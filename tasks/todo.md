@@ -3998,6 +3998,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            3 à 7 µs par entité portée, au niveau du bruit) et joueurs le 2026-12-02 (`--joueurs 1 [--sol]`, environ
            25 µs par joueur porté) ; client sur une passe (`portage.py --profil`, trois échantillons : de l'ordre de
            0,1 ms par tick), à étoffer si besoin.
+     - [ ] CAP-34, restes de M5 : [ADR-188](../docs/decisions/ADR-188.md) **proposé** le 2026-12-02 (joints engrenage et
+           crémaillère par couplage de deux joints, échelle d'une definition ; ABI 45, schéma 9) ; l'échelle d'une instance
+           par commande reste à part. Attend Killian (Q1 à Q4).
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en
            œuvre : écouteurs de la vie d'une assembly, des chocs et des commandes du conducteur ; coût d'un écouteur de
            chocs non mesuré.
