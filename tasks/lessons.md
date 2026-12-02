@@ -2980,3 +2980,18 @@ physique.
 **Règle.** Avant un essai long, lancer la CI locale : elle attrape ces deux défauts en une minute. Un texte de
 configuration se change à sa source, puis se régénère ; l'état d'une assembly sans simulation va dans `dev.axion.entity`.
 
+## 2026-12-02 | monter `COMPILER_VERSION` : quatre fichiers d'empreintes, et pas de Gradle pendant la CI locale
+
+**Ce qui a mal tourné.** (1) Monter `COMPILER_VERSION` à 16 a fait rougir `r562_la_sortie_du_compilateur_ne_change_pas…` : les
+empreintes du corpus portent l'en-tête de l'A3D, donc la version. (2) Un `./gradlew :axion-mod:test` lancé pendant que
+`local_ci.py test-gametest` construisait le mod a produit des erreurs de compilation absurdes (« cannot find symbol » sur des
+classes qui existent) — deux Gradle sur les mêmes `build/`.
+
+**Cause.** (1) Le test attend `tests/golden/compiler-v<N>-<plateforme>.txt` pour chacune des quatre plateformes. (2) Un seul
+arbre `build/`, deux constructions concurrentes.
+
+**Règle.** (1) `AXION_R562_BLESS=1 cargo test -p ax-asset --test compiler_fingerprints` sur Windows, puis copier le fichier
+obtenu sous les trois autres noms en changeant le seul nom de plateforme de l'en-tête (les corps sont identiques d'une plateforme
+à l'autre : c'est ce que R-562 garantit) ; monter aussi `CompilerVersion.CURRENT` (Java) et lancer
+`tools/ci/check_compiler_version.py`. (2) Pas de Gradle, ni de Cargo qui reconstruit la bibliothèque native, tant qu'une CI
+locale ou un GameTest tourne dans le dépôt.

@@ -385,8 +385,10 @@ public final class DefinitionRegistry {
         controllersOf(root, rules.extensions());
         widgetsOf(root, rules.extensions());
 
-        // ADR-162 D4 : l'empreinte porte sur la forme canonique, pas sur les octets du fichier.
-        return new Definition(id, location, schema, asset, kind, root, CanonicalJson.sha256(root));
+        // ADR-162 D4 : l'empreinte porte sur la forme canonique, pas sur les octets du fichier. Elle est celle de ce que
+        // l'auteur a écrit : l'échelle (ADR-188 D6) est appliquée ensuite, et une definition à l'échelle 0,5 se reconnaît
+        // à sa révision et à son empreinte, non à ses mètres.
+        return new Definition(id, location, schema, asset, kind, DefinitionScale.apply(root), CanonicalJson.sha256(root));
     }
 
     /**

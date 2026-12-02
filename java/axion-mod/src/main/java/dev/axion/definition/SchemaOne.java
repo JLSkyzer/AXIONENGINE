@@ -209,6 +209,8 @@ final class SchemaOne {
                 .opt("repair_rule", id())
                 .opt("custom", new Dict(new TextRule.Free(), any(), Integer.MAX_VALUE));
         if (version >= 9) {
+            // ADR-188 D6 : l'échelle de la géométrie de la definition ; ce qu'elle change se lit dans DefinitionScale.
+            root.opt("scale", new Num(DefinitionScale.MIN, DefinitionScale.MAX, false, false));
             // ADR-188 D4 : jusqu'à 16 couplages, chacun entre deux joints déclarés ; leurs types et leur rapport se jugent
             // ensemble (Couplings.check).
             root.opt("couplings", cap(obj()

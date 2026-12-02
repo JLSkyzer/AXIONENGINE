@@ -689,6 +689,17 @@ public final class DefinitionBuilder {
     }
 
     /**
+     * {@code scale} : au moins 0.1 ; au plus 10.
+     *
+     * @param value la valeur
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder scale(double value) {
+        values.put("scale", value);
+        return this;
+    }
+
+    /**
      * {@code seats} : au plus 16 éléments.
      *
      * @param name le champ obligatoire {@code name}

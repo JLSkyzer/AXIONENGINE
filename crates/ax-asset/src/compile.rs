@@ -17,7 +17,7 @@
 
 use crate::a3d::{
     encode_animations, encode_bones, encode_colliders, encode_materials, encode_nodes,
-    encode_textures, A3dWriter, SectionTag,
+    encode_textures, A3dWriter, AnimationTable, SectionTag,
 };
 use crate::collider::build_colliders;
 use crate::import::{
@@ -27,6 +27,7 @@ use crate::import::{
 use crate::optimize::{optimize, Aabb, LodTable};
 use crate::options::{AssetOptions, MaterialDefaults, NormalsMode, OptionsOrigin, UpAxis};
 use crate::validate::{validate, AssetView, NamedEntry, ValidationReport};
+use ax_model::dm::animation::channel;
 use ax_model::dm::geometry::{MeshDesc, Vertex};
 use ax_model::dm::material::{texture_source, MaterialDesc};
 use core::fmt;
@@ -65,8 +66,9 @@ use core::fmt;
 /// la décomposition compte au plus 100 000 voxels par défaut, au lieu de la résolution
 /// par axe de `parry3d`. 15 — sections `SKEL` et `ANIM` (DM-10, ADR-155) : les skins
 /// glTF fusionnés en un squelette, les indices d'os des sommets traduits dans ce squelette, les
-/// animations importées.
-pub const COMPILER_VERSION: u32 = 15;
+/// animations importées. 16 — l'échelle d'un asset suit aussi les translations de ses clips et la liaison de ses os, et
+/// l'échelle d'une definition s'y compose (ADR-188 D6) : un asset à l'échelle 1 garde ses octets.
+pub const COMPILER_VERSION: u32 = 16;
 
 /// Empreinte FNV-1a 64 bits d'une source, champ `source_hash` de l'en-tête A3D.
 ///
@@ -216,8 +218,11 @@ pub fn compile(
     let authored = &options.authored;
     // Sans option, l'asset n'est pas touché : la sortie reste celle d'avant, au bit
     // près (R-870).
-    if authored.scale != 1.0 || authored.up_axis != UpAxis::Y {
-        reframe(&mut asset, authored.scale, authored.up_axis);
+    // L'échelle d'une definition (ADR-188 D6) se compose avec celle de l'asset par produit : à 1, le produit est l'échelle
+    // de l'asset, au bit près.
+    let scale = authored.scale * authored.definition_scale;
+    if scale != 1.0 || authored.up_axis != UpAxis::Y {
+        reframe(&mut asset, scale, authored.up_axis);
     }
     warnings.extend(oversized_textures(&asset, authored.max_texture_size));
     // R-142, R-542, ADR-159 : ce qui ne se voit pas ne refuse pas un modèle, et l'auteur en est averti.
@@ -431,8 +436,12 @@ fn effective_options(
     }
     let parsed = crate::options::parse_gltf_block(&block).map_err(CompileError::Options)?;
     warnings.extend(parsed.warnings);
+    // L'échelle d'une definition suit l'asset, d'où qu'il tire ses options (ADR-188 D6).
     Ok(CompileOptions {
-        authored: parsed.options,
+        authored: AssetOptions {
+            definition_scale: options.authored.definition_scale,
+            ..parsed.options
+        },
         ..*options
     })
 }
@@ -449,6 +458,10 @@ fn effective_options(
 ///
 /// La rotation `(x, y, z) → (x, z, −y)` est une permutation : exacte, normales
 /// quantifiées comprises.
+///
+/// L'échelle ne s'arrête pas aux sommets et aux nodes (ADR-188 D6) : les clés de translation des animations et la
+/// translation de la matrice de liaison inverse de chaque os la suivent, sans quoi un clip qui fait coulisser une pièce
+/// ou un maillage skinné ne suivraient pas un asset réduit ou agrandi.
 fn reframe(asset: &mut ImportedAsset, scale: f32, up_axis: UpAxis) {
     let z_up = up_axis == UpAxis::Z;
     let turn = |v: [f32; 3]| if z_up { [v[0], v[2], -v[1]] } else { v };
@@ -487,6 +500,36 @@ fn reframe(asset: &mut ImportedAsset, scale: f32, up_axis: UpAxis) {
         if z_up {
             let own = node.local.scale;
             node.local.scale = [own[0], own[2], own[1]];
+        }
+    }
+    if scale != 1.0 {
+        scale_animation_translations(&mut asset.animations, scale);
+        for bone in &mut asset.bones {
+            // Colonne par colonne comme glTF : la translation est la quatrième colonne.
+            for component in &mut bone.inverse_bind[12..15] {
+                *component *= scale;
+            }
+        }
+    }
+}
+
+/// Multiplie par `scale` les valeurs des pistes de translation — le temps d'une clé ne bouge pas, ni les rotations et
+/// les échelles propres. En `CUBIC_SPLINE`, les tangentes sont des longueurs par seconde : elles suivent la valeur.
+fn scale_animation_translations(table: &mut AnimationTable, scale: f32) {
+    for track in &table.tracks {
+        if track.channel != channel::TRANSLATION {
+            continue;
+        }
+        let Some(stride) = track.key_stride() else {
+            continue;
+        };
+        for key in 0..track.key_count as usize {
+            let start = track.key_offset as usize + key * stride;
+            if let Some(values) = table.keys.get_mut(start + 1..start + stride) {
+                for value in values {
+                    *value *= scale;
+                }
+            }
         }
     }
 }
@@ -827,6 +870,52 @@ f 2 7 3
                 ax_model::dm::physics::ColliderShape::Box { .. }
             ),
             "une boîte englobante"
+        );
+    }
+
+    #[test]
+    fn adr188_les_colliders_et_la_masse_calculee_suivent_l_echelle_d_une_definition() {
+        // Une boîte auto-générée à l'échelle 0,5 mesure la moitié de chaque côté : à densité égale, un huitième du volume,
+        // donc de la masse que le natif en tire quand la definition n'en déclare pas.
+        let demi_cotes = |echelle: f32| {
+            let options = CompileOptions {
+                authored: AssetOptions {
+                    definition_scale: echelle,
+                    ..AssetOptions::with_collider_mode(ColliderMode::AutoBox)
+                },
+                ..OPTIONS
+            };
+            let compiled = compile(CUBE_OBJ.as_bytes(), SourceFormat::Obj, &options, |_| None)
+                .expect("compilation refusée");
+            let file = A3dFile::open(&compiled.bytes, A3dLimits::new(1 << 20)).expect("relecture");
+            let phys = file
+                .section(SectionTag::PHYS)
+                .expect("PHYS")
+                .expect("section absente");
+            let (colliders, _points, _children) =
+                crate::a3d::decode_colliders(&phys).expect("décodage PHYS");
+            let ax_model::dm::physics::ColliderShape::Box { half_extents } = colliders[0].shape
+            else {
+                panic!("une boîte englobante");
+            };
+            (half_extents, colliders[0].density)
+        };
+        let (entier, densite_entiere) = demi_cotes(1.0);
+        let (moitie, densite_moitie) = demi_cotes(0.5);
+        for axe in 0..3 {
+            assert!(
+                (moitie[axe] - entier[axe] * 0.5).abs() < 1e-6,
+                "axe {axe} : {entier:?} puis {moitie:?}"
+            );
+        }
+        assert_eq!(
+            densite_entiere, densite_moitie,
+            "la densité ne suit pas l'échelle"
+        );
+        let volume = |c: [f32; 3]| 8.0 * c[0] * c[1] * c[2];
+        assert!(
+            (volume(moitie) * 8.0 - volume(entier)).abs() < 1e-5,
+            "un huitième du volume"
         );
     }
 
@@ -1339,6 +1428,115 @@ f 2 7 3
             "{:?}",
             compiled.warnings
         );
+    }
+
+    #[test]
+    fn adr188_l_echelle_suit_les_translations_des_clips_et_la_liaison_des_os() {
+        use ax_model::dm::animation::{interp, BoneDesc, TrackDesc};
+        let piste = |channel, interp, key_offset, key_count| TrackDesc {
+            target_node: 0,
+            channel,
+            interp,
+            _pad: [0; 2],
+            key_offset,
+            key_count,
+        };
+        let mut asset = ImportedAsset {
+            animations: AnimationTable {
+                tracks: vec![
+                    // Translation linéaire : temps, puis x y z — deux clés, de 0 à 5 floats.
+                    piste(channel::TRANSLATION, interp::LINEAR, 0, 2),
+                    // Rotation : le temps et le quaternion ne bougent pas.
+                    piste(channel::ROTATION, interp::LINEAR, 8, 1),
+                    // Translation en spline cubique : temps, tangente d'entrée, valeur, tangente de sortie.
+                    piste(channel::TRANSLATION, interp::CUBIC_SPLINE, 13, 1),
+                ],
+                keys: vec![
+                    0.0, 1.0, 2.0, 3.0, //
+                    0.5, 4.0, 5.0, 6.0, //
+                    1.0, 0.0, 0.0, 0.0, 1.0, //
+                    0.25, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0,
+                ],
+                ..AnimationTable::default()
+            },
+            bones: vec![BoneDesc {
+                name_hash: 0,
+                parent: 0,
+                _pad: 0,
+                node: 0,
+                inverse_bind: [
+                    1.0, 0.0, 0.0, 0.0, //
+                    0.0, 1.0, 0.0, 0.0, //
+                    0.0, 0.0, 1.0, 0.0, //
+                    -1.0, -2.0, -3.0, 1.0,
+                ],
+            }],
+            ..ImportedAsset::default()
+        };
+        reframe(&mut asset, 0.5, UpAxis::Y);
+        assert_eq!(
+            asset.animations.keys,
+            vec![
+                0.0, 0.5, 1.0, 1.5, //
+                0.5, 2.0, 2.5, 3.0, //
+                1.0, 0.0, 0.0, 0.0, 1.0, //
+                0.25, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 1.5, 1.5, 1.5,
+            ]
+        );
+        assert_eq!(
+            &asset.bones[0].inverse_bind[12..],
+            &[-0.5, -1.0, -1.5, 1.0],
+            "la translation de la quatrième colonne, pas son dernier élément"
+        );
+        // À 1, rien ne bouge : aucun octet de plus pour qui n'échelonne pas.
+        let avant = asset.clone();
+        reframe(&mut asset, 1.0, UpAxis::Y);
+        assert_eq!(asset, avant);
+    }
+
+    #[test]
+    fn adr188_l_echelle_d_une_definition_se_compose_par_produit_avec_celle_de_l_asset() {
+        // ADR-188 D6 : un triangle de 1 sur 1 ; l'asset dit 2, la definition 0,25.
+        let source = gltf_triangle(r#"{"axion":{"schema":1,"scale":2}}"#);
+        let sans = compile(source.as_bytes(), SourceFormat::Gltf, &OPTIONS, |_| None)
+            .expect("compilation refusée");
+        let composee = compile(
+            source.as_bytes(),
+            SourceFormat::Gltf,
+            &avec(AssetOptions {
+                definition_scale: 0.25,
+                ..AssetOptions::DEFAULT
+            }),
+            |_| None,
+        )
+        .expect("compilation refusée");
+        let (sans, composee) = (
+            sans.bounds.expect("bornes"),
+            composee.bounds.expect("bornes"),
+        );
+        assert!((sans.max[0] - 2.0).abs() < 1e-3, "l'asset seul : {sans:?}");
+        // Le bloc des extras n'est pas écarté par l'échelle de la definition : 2 × 0,25.
+        assert!(
+            (composee.max[0] - 0.5).abs() < 1e-3,
+            "le produit : {composee:?}"
+        );
+    }
+
+    #[test]
+    fn adr188_l_echelle_d_une_definition_a_1_laisse_l_asset_a_ses_bits() {
+        let source = gltf_triangle(r#"{"axion":{"schema":1,"scale":2}}"#);
+        let a = compile(source.as_bytes(), SourceFormat::Gltf, &OPTIONS, |_| None).unwrap();
+        let b = compile(
+            source.as_bytes(),
+            SourceFormat::Gltf,
+            &avec(AssetOptions {
+                definition_scale: 1.0,
+                ..AssetOptions::DEFAULT
+            }),
+            |_| None,
+        )
+        .unwrap();
+        assert_eq!(a.bytes, b.bytes);
     }
 
     #[test]

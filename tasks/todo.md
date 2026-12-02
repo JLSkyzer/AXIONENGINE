@@ -4003,7 +4003,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            definition ; ABI 45, schéma 9. Tranches : 1 couplage natif et ABI 45 (FAITE le 2026-12-02) ; 2 schéma 9, compilation, validateur (FAITE le 2026-12-02,
            preuve en jeu le même jour : `test/joints/engrenage`, GameTest `adr188_unCouplageEntraineLaSecondeRoue`) ;
            3 rapport réglable par instance (FAITE le 2026-12-02 : `coupling.<nom>.ratio` en valeur absolue,
-           `SET_PARAMETERS` de 168 octets, ABI 46) ; 4 échelle. L'échelle d'une instance par commande reste à part.
+           `SET_PARAMETERS` de 168 octets, ABI 46) ; 4 échelle d'une definition (FAITE le 2026-12-02 : `scale` au schéma 9,
+           option d'asset `definition_scale`, variante du registre, `DefinitionScale`, `COMPILER_VERSION` 16, GameTest
+           `adr188_uneDefinitionALEchelleDeMoitieMesureEtPeseEnConsequence`). L'échelle d'une instance par commande reste
+           à part (ADR à écrire). Non prouvé en jeu : l'échelle d'un véhicule à roues.
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en
            œuvre : écouteurs de la vie d'une assembly, des chocs et des commandes du conducteur ; coût d'un écouteur de
            chocs non mesuré.

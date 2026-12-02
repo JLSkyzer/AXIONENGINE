@@ -49,6 +49,12 @@ pub const DEFAULT_RESOLUTION: u32 = 100_000;
 /// Plus grande taille de texture admise (R-570).
 pub const MAX_TEXTURE_SIZE: u32 = 4096;
 
+/// La plus petite échelle qu'une definition ajoute à celle de l'asset (ADR-188 D6).
+pub const DEFINITION_SCALE_MIN: f32 = 0.1;
+
+/// La plus grande (ADR-188 D6).
+pub const DEFINITION_SCALE_MAX: f32 = 10.0;
+
 /// Axe vertical de la source (R-871).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UpAxis {
@@ -123,6 +129,10 @@ pub enum OptionsOrigin {
 pub struct AssetOptions {
     /// Échelle uniforme de l'asset entier.
     pub scale: f32,
+    /// L'échelle qu'une definition ajoute à celle de l'asset (ADR-188 D6) : un facteur de plus, de 0,1 à 10, que le moteur
+    /// pose lui-même dans le texte des options — jamais l'auteur de l'asset — et qui se compose avec `scale` par produit.
+    /// Il suit l'asset d'où qu'il tire ses options : un bloc `axion` des `extras` glTF ne l'écarte pas.
+    pub definition_scale: f32,
     /// Axe vertical de la source.
     pub up_axis: UpAxis,
     /// Génération des tangentes (C-23, étape 3).
@@ -153,6 +163,7 @@ impl AssetOptions {
     /// Les défauts de R-870 : ceux de la compilation d'aujourd'hui.
     pub const DEFAULT: Self = Self {
         scale: 1.0,
+        definition_scale: 1.0,
         up_axis: UpAxis::Y,
         generate_tangents: true,
         generate_normals: NormalsMode::IfMissing,
@@ -275,6 +286,17 @@ pub fn parse_gltf_block(text: &str) -> Result<ParsedOptions, OptionsError> {
     parse_from(text, OptionsOrigin::GltfExtras, "$.extras.axion")
 }
 
+/// Vrai si le texte ne porte que `schema` et `definition_scale`, et le second.
+fn carries_only_definition_scale(value: &Json) -> bool {
+    let Json::Object(entries) = value else {
+        return false;
+    };
+    entries.iter().any(|(key, _)| key == "definition_scale")
+        && entries
+            .iter()
+            .all(|(key, _)| key == "schema" || key == "definition_scale")
+}
+
 fn parse_from(
     text: &str,
     origin: OptionsOrigin,
@@ -293,6 +315,11 @@ fn parse_from(
     let mut reader = Reader::default();
     let mut options = reader.root(&value);
     options.origin = origin;
+    // Un texte qui ne porte que la version et l'échelle d'une definition ne dit rien de l'asset : les `extras` d'un glTF
+    // gardent la parole (ADR-188 D6).
+    if origin == OptionsOrigin::File && carries_only_definition_scale(&value) {
+        options.origin = OptionsOrigin::Defaults;
+    }
     if reader.faults.is_empty() {
         Ok(ParsedOptions {
             options,
@@ -606,9 +633,10 @@ impl Reader {
         let Some(entries) = self.object(value, "$") else {
             return options;
         };
-        const KEYS: [&str; 12] = [
+        const KEYS: [&str; 13] = [
             "schema",
             "scale",
+            "definition_scale",
             "up_axis",
             "generate_tangents",
             "generate_normals",
@@ -634,6 +662,20 @@ impl Reader {
                 "scale" => {
                     if let Some(scale) = self.positive(value, &path) {
                         options.scale = scale;
+                    }
+                }
+                "definition_scale" => {
+                    if let Some(scale) = self.positive(value, &path) {
+                        if (DEFINITION_SCALE_MIN..=DEFINITION_SCALE_MAX).contains(&scale) {
+                            options.definition_scale = scale;
+                        } else {
+                            self.fault(
+                                &path,
+                                format!(
+                                    "{scale} : de {DEFINITION_SCALE_MIN} à {DEFINITION_SCALE_MAX} attendu"
+                                ),
+                            );
+                        }
                     }
                 }
                 "up_axis" => match self.text(value, &path) {
@@ -1165,6 +1207,40 @@ mod tests {
                 (E_INVALID_OPTION, "$.structure.default_link".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn adr188_definition_scale_se_lit_et_laisse_la_parole_aux_extras() {
+        // Le moteur ne pose que la version et le facteur : l'asset garde ses extras.
+        let seule = parse(r#"{ "schema": 1, "definition_scale": 0.5 }"#).unwrap();
+        assert_eq!(seule.options.definition_scale, 0.5);
+        assert_eq!(seule.options.scale, 1.0);
+        assert_eq!(seule.options.origin, OptionsOrigin::Defaults);
+        // Avec une option d'auteur, c'est un fichier, qui l'emporte comme avant.
+        let fichier = parse(r#"{ "schema": 1, "scale": 2, "definition_scale": 0.5 }"#).unwrap();
+        assert_eq!(fichier.options.scale, 2.0);
+        assert_eq!(fichier.options.definition_scale, 0.5);
+        assert_eq!(fichier.options.origin, OptionsOrigin::File);
+        // Sans le facteur, un fichier qui ne dit que sa version reste un fichier.
+        assert_eq!(
+            parse(r#"{ "schema": 1 }"#).unwrap().options.origin,
+            OptionsOrigin::File
+        );
+    }
+
+    #[test]
+    fn adr188_definition_scale_refuse_ce_qui_sort_de_0_1_a_10() {
+        for texte in [
+            r#"{ "schema": 1, "definition_scale": 0.05 }"#,
+            r#"{ "schema": 1, "definition_scale": 11 }"#,
+            r#"{ "schema": 1, "definition_scale": 0 }"#,
+            r#"{ "schema": 1, "definition_scale": "1" }"#,
+        ] {
+            let refus = parse(texte).unwrap_err();
+            assert_eq!(refus.faults[0].path, "$.definition_scale", "{texte}");
+        }
+        assert!(parse(r#"{ "schema": 1, "definition_scale": 0.1 }"#).is_ok());
+        assert!(parse(r#"{ "schema": 1, "definition_scale": 10 }"#).is_ok());
     }
 
     #[test]

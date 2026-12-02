@@ -101,6 +101,11 @@ public final class DefinitionCompilation {
      */
     public record AssetStatus(long assetId, byte[] compiled, boolean unavailable) {
 
+        /** {@return l'état d'un asset dont l'entrée n'est pas encore créée : la definition l'attend, elle n'est pas refusée} */
+        public static AssetStatus waiting() {
+            return new AssetStatus(0, null, false);
+        }
+
         /**
          * {@return l'état d'une entrée du registre d'assets}
          *
@@ -126,7 +131,7 @@ public final class DefinitionCompilation {
         long start = clock.getAsLong();
         int done = 0;
         for (Definition definition : List.copyOf(pending.values())) {
-            AssetStatus asset = assets.apply(definition.asset());
+            AssetStatus asset = assets.apply(definition.assetKey());
             byte[] a3d = asset.compiled();
             if (a3d == null && !asset.unavailable()) {
                 continue;

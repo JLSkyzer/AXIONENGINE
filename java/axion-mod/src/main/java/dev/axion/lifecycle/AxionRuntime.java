@@ -376,6 +376,7 @@ public final class AxionRuntime {
             // vide entre deux rechargements.
             int aCompiler = registry.discover();
             assets = registry;
+            requestScaledAssets(loadedDefinitions);
             transitions.add(aCompiler + " asset(s) à compiler, " + reused(registry) + " repris du cache");
             // ADR-156 D3 : une definition se compile contre l'asset du registre en vigueur.
             if (!remoteDefinitions) {
@@ -414,6 +415,7 @@ public final class AxionRuntime {
             // vers leur boîte de repli.
             pending[0] = registry.discover();
             clientAssets = registry;
+            requestScaledAssets(loadedDefinitions);
             // ADR-156 D5 : un client distant compile contre ses propres assets.
             if (remoteDefinitions) {
                 recompileDefinitions(loadedDefinitions);
@@ -1273,6 +1275,7 @@ public final class AxionRuntime {
             definitions = registry;
             return;
         }
+        requestScaledAssets(registry);
         DefinitionCompilation compiling = compilation;
         if (compiling == null) {
             compiling = new DefinitionCompilation(
@@ -1286,6 +1289,29 @@ public final class AxionRuntime {
     }
 
     /**
+     * Demande aux registres d'assets les variantes que lisent les definitions à l'échelle (ADR-188 D6) : l'asset d'une
+     * definition qui échelonne se compile à son échelle, sous son propre chemin. Une demande ne crée pas l'entrée :
+     * elle se crée au prochain passage du registre, sur son thread (les definitions d'un serveur arrivent par celui
+     * de la connexion). Sans échelle, rien n'est demandé.
+     */
+    private void requestScaledAssets(DefinitionRegistry registry) {
+        AssetRegistry server = assets;
+        AssetRegistry client = clientAssets;
+        for (String id : registry.ids()) {
+            registry.get(id).ifPresent(definition -> {
+                if (definition.scale() != 1.0) {
+                    if (server != null) {
+                        server.scaled(definition.asset(), definition.scale());
+                    }
+                    if (client != null) {
+                        client.scaled(definition.asset(), definition.scale());
+                    }
+                }
+            });
+        }
+    }
+
+    /**
      * Compile les definitions dont l'asset est prêt (ADR-156 D3), sous un budget ; {@code 0} pour
      * toutes. Une definition refusée quitte la registry effective.
      */
@@ -1294,8 +1320,10 @@ public final class AxionRuntime {
         if (compiling == null || compiling.isSettled()) {
             return;
         }
-        if (compiling.pump(path -> DefinitionCompilation.AssetStatus.of(registry.entry(path)), budgetNanos,
-                System::nanoTime)) {
+        if (compiling.pump(path -> registry.isAwaited(path)
+                        ? DefinitionCompilation.AssetStatus.waiting()
+                        : DefinitionCompilation.AssetStatus.of(registry.entry(path)),
+                budgetNanos, System::nanoTime)) {
             definitions = compiling.effective();
         }
     }

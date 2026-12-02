@@ -1162,12 +1162,12 @@ public final class AxionRenderPass {
         if (missing != null) {
             LOGGER.warn("AXION : {}", missing);
         }
-        AssetRegistry.Published source = assets.published(definition.asset());
+        AssetRegistry.Published source = assets.published(definition.assetKey());
         if (source == null) {
             return null;
         }
         MeshCache cache = meshCache(runtime);
-        return cache == null ? null : cache.get(definition.asset(), source);
+        return cache == null ? null : cache.get(definition.assetKey(), source);
     }
 
     /**
@@ -1251,7 +1251,7 @@ public final class AxionRenderPass {
     private static Rig known(AxionRuntime runtime, AxionEntity assembly) {
         Definition definition = runtime.definitions().get(assembly.definitionId()).orElse(null);
         AssetRegistry assets = runtime.clientAssets();
-        AssetRegistry.Published source = definition == null || assets == null ? null : assets.published(definition.asset());
+        AssetRegistry.Published source = definition == null || assets == null ? null : assets.published(definition.assetKey());
         if (source == null) {
             return null;
         }

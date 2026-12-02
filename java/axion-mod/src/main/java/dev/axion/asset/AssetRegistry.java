@@ -43,6 +43,15 @@ public final class AssetRegistry {
     /** Sans fichier d'options : aucun octet, ni dans la clé ni à la frontière. */
     private static final byte[] NO_OPTIONS = new byte[0];
 
+    /**
+     * Ce qui sépare le chemin d'un asset de l'échelle qu'une definition lui ajoute (ADR-188 D6) : la variante est une
+     * entrée de plus du registre, à son propre identifiant, compilée de la même source avec le facteur en plus.
+     */
+    private static final String SCALE_MARK = "#scale=";
+
+    /** Le nom que le texte des options donne au facteur d'une definition ; il appartient au moteur. */
+    private static final String SCALE_KEY = "definition_scale";
+
     /** `E-3001` : asset requis indisponible au démarrage. */
     private static final int STARTUP_TIMEOUT_CODE = -3001;
 
@@ -54,6 +63,16 @@ public final class AssetRegistry {
     private final AssetCache cache;
 
     private final Map<String, AssetEntry> entries = new LinkedHashMap<>();
+    /**
+     * Les variantes à l'échelle d'une definition qu'on a demandées, par leur chemin (ADR-188 D6).
+     *
+     * <p>Une demande peut venir d'un autre thread que celui qui tient les entrées — la connexion qui reçoit les
+     * definitions d'un serveur —, d'où ce dictionnaire concurrent ; l'entrée, elle, se crée au prochain passage du
+     * thread propriétaire, par {@link #pump}.
+     */
+    private final Map<String, Variant> variants = new ConcurrentHashMap<>();
+    /** Une variante a été demandée depuis le dernier passage : {@link #pump} doit en créer l'entrée. */
+    private volatile boolean variantsToSync;
     private final List<String> diagnostics = new ArrayList<>();
     /**
      * Diagnostics déjà rendus au journal (ADR-148) : ceux du registre, puis ceux du cache. Les
@@ -161,56 +180,191 @@ public final class AssetRegistry {
             }
 
             SortedMap<String, byte[]> siblings = siblingsOf(path, paths);
-            AssetKey key = AssetKey.of(content, siblings, options, compilerVersion, abiVersion);
-            AssetEntry existing = entries.get(path);
-            if (existing != null && key.equals(existing.key())) {
-                // R-520 : rien n'a changé, rien n'est refait.
-                continue;
+            if (install(path, format, content, options, siblings)) {
+                changed++;
             }
-            if (existing != null) {
-                abandon(existing);
-            }
-
-            AssetEntry entry = new AssetEntry(path, format, key, content, options, siblings);
-            entries.put(path, entry);
-            // L'ancien contenu n'est plus celui de la source : il cesse d'être servi.
-            published.remove(path);
-
-            // C-25 : une entree valide evite toute la compilation. C'est le
-            // seul cas ou un asset atteint son contenu sans passer par le pool.
-            byte[] cached = cache == null ? null : cache.get(key);
-            if (cached != null) {
-                // La clé ne tient qu'au contenu : une source aux mêmes octets sous un autre chemin
-                // a pu écrire l'entrée, à son nom. L'A3D se reprend sous celui de cette entrée.
-                try {
-                    cached = A3dSections.withAssetId(cached, entry.assetId());
-                } catch (IllegalArgumentException illisible) {
-                    diagnostics.add(path + " — entrée du cache illisible, recompilée : "
-                            + illisible.getMessage());
-                    cached = null;
-                }
-            }
-            if (cached != null) {
-                entry.transitionTo(AssetState.CACHED);
-                entry.setCompiled(cached);
-                publish(entry);
-                continue;
-            }
-            changed++;
         }
 
         // Une source disparue laisse son entrée derrière elle : la retirer est
-        // ce qui distingue un pack rechargé d'un pack qui grossit sans fin.
+        // ce qui distingue un pack rechargé d'un pack qui grossit sans fin. Une variante n'est pas une source : elle
+        // suit la sienne, ci-dessous.
         entries.values().removeIf(entry -> {
-            if (listed.contains(entry.path())) {
+            if (listed.contains(entry.path()) || variants.containsKey(entry.path())) {
                 return false;
             }
             abandon(entry);
             return true;
         });
-        published.keySet().removeIf(path -> !listed.contains(path));
+        published.keySet().removeIf(path -> !listed.contains(path) && !variants.containsKey(path));
+        changed += syncVariants();
         return changed;
     }
+
+    /** Met en accord avec leur asset toutes les variantes demandées ; vrai pour chacune qui attend sa compilation. */
+    private int syncVariants() {
+        variantsToSync = false;
+        int waiting = 0;
+        for (String variant : List.copyOf(variants.keySet())) {
+            if (syncVariant(variant)) {
+                waiting++;
+            }
+        }
+        return waiting;
+    }
+
+    /**
+     * Pose l'entrée d'un chemin si sa clé a changé, et la sert du cache quand il l'a.
+     *
+     * @return vrai si l'entrée attend sa compilation
+     */
+    private boolean install(String path, int format, byte[] content, byte[] options,
+            SortedMap<String, byte[]> siblings) {
+        AssetKey key = AssetKey.of(content, siblings, options, compilerVersion, abiVersion);
+        AssetEntry existing = entries.get(path);
+        if (existing != null && key.equals(existing.key())) {
+            // R-520 : rien n'a changé, rien n'est refait.
+            return false;
+        }
+        if (existing != null) {
+            abandon(existing);
+        }
+
+        AssetEntry entry = new AssetEntry(path, format, key, content, options, siblings);
+        entries.put(path, entry);
+        // L'ancien contenu n'est plus celui de la source : il cesse d'être servi.
+        published.remove(path);
+
+        // C-25 : une entree valide evite toute la compilation. C'est le
+        // seul cas ou un asset atteint son contenu sans passer par le pool.
+        byte[] cached = cache == null ? null : cache.get(key);
+        if (cached != null) {
+            // La clé ne tient qu'au contenu : une source aux mêmes octets sous un autre chemin
+            // a pu écrire l'entrée, à son nom. L'A3D se reprend sous celui de cette entrée.
+            try {
+                cached = A3dSections.withAssetId(cached, entry.assetId());
+            } catch (IllegalArgumentException illisible) {
+                diagnostics.add(path + " — entrée du cache illisible, recompilée : "
+                        + illisible.getMessage());
+                cached = null;
+            }
+        }
+        if (cached != null) {
+            entry.transitionTo(AssetState.CACHED);
+            entry.setCompiled(cached);
+            publish(entry);
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Le chemin sous lequel un asset se sert à l'échelle d'une definition (ADR-188 D6).
+     *
+     * <p>À l'échelle 1, c'est le chemin de l'asset lui-même : une definition qui n'échelonne pas ne change rien à ce qui
+     * se compile, ni à la clé de cache.
+     *
+     * @param path chemin de l'asset
+     * @param scale échelle de la definition, de 0,1 à 10
+     * @return le chemin de l'asset, ou celui de sa variante
+     */
+    public static String variantPath(String path, double scale) {
+        return scale == 1.0 ? path : path + SCALE_MARK + scale;
+    }
+
+    /**
+     * Demande l'asset à l'échelle d'une definition, et le chemin sous lequel le lire.
+     *
+     * <p>La variante se compile de la même source et des mêmes options, plus le facteur : le natif cuit l'échelle dans
+     * l'asset (sommets, nodes, clips, os), comme son option {@code scale}. Elle est une entrée du registre comme une
+     * autre — clé de cache, journal, état — et se renouvelle avec sa source. Demander deux fois la même ne coûte rien.
+     *
+     * @param path chemin de l'asset
+     * @param scale échelle de la definition, de 0,1 à 10 ; 1 rend le chemin de l'asset
+     * @return le chemin à lire, à passer à {@link #entry} ou {@link #published}
+     */
+    public String scaled(String path, double scale) {
+        String variant = variantPath(path, scale);
+        if (scale != 1.0 && variants.putIfAbsent(variant, new Variant(path, scale)) == null) {
+            variantsToSync = true;
+        }
+        return variant;
+    }
+
+    /**
+     * {@return vrai si ce chemin est une variante demandée dont l'entrée n'est pas encore créée} Elle le sera au
+     * prochain {@link #pump} : l'attendre, plutôt que de la tenir pour absente.
+     *
+     * @param path chemin de la ressource
+     */
+    public boolean isAwaited(String path) {
+        return variantsToSync && variants.containsKey(path) && !entries.containsKey(path);
+    }
+
+    /**
+     * Met une variante en accord avec son asset : la crée, la renouvelle si sa source a changé, la retire si elle a
+     * disparu.
+     *
+     * @return vrai si la variante attend sa compilation
+     */
+    private boolean syncVariant(String path) {
+        Variant variant = variants.get(path);
+        AssetEntry base = entries.get(variant.base());
+        if (base == null || base.key() == null) {
+            // Une source disparue ou illisible ne laisse pas de variante derrière elle ; la definition qui la demande est
+            // refusée (E-3001) comme pour l'asset.
+            AssetEntry old = entries.remove(path);
+            if (old != null) {
+                abandon(old);
+            }
+            published.remove(path);
+            return false;
+        }
+        byte[] options = withDefinitionScale(base.options(), variant.scale());
+        if (options == null) {
+            fail(path, base.format(), 0,
+                    "options : « " + SCALE_KEY + " » est réservé au moteur, il ne s'écrit pas dans un fichier d'options");
+            return false;
+        }
+        return install(path, base.format(), base.content(), options, base.siblings());
+    }
+
+    /**
+     * Les options d'un asset, plus le facteur d'une definition.
+     *
+     * <p>Sans fichier d'options, le texte ne porte que la version et le facteur : les {@code extras} du glTF gardent la
+     * parole. Avec un fichier, le facteur entre en tête de son objet, tout le reste intact.
+     *
+     * @param options le texte du fichier d'options voisin, vide sans fichier
+     * @param scale le facteur
+     * @return les nouvelles options, ou {@code null} si le fichier n'est pas un objet ou écrit déjà le facteur
+     */
+    static byte[] withDefinitionScale(byte[] options, double scale) {
+        String entry = '"' + SCALE_KEY + "\":" + scale;
+        if (options.length == 0) {
+            return ("{\"schema\":1," + entry + "}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String text = new String(options, java.nio.charset.StandardCharsets.UTF_8);
+        if (text.contains('"' + SCALE_KEY + '"')) {
+            return null;
+        }
+        int open = 0;
+        while (open < text.length() && Character.isWhitespace(text.charAt(open))) {
+            open++;
+        }
+        if (open == text.length() || text.charAt(open) != '{') {
+            return null;
+        }
+        int next = open + 1;
+        while (next < text.length() && Character.isWhitespace(text.charAt(next))) {
+            next++;
+        }
+        boolean empty = next < text.length() && text.charAt(next) == '}';
+        return (text.substring(0, open + 1) + entry + (empty ? "" : ",") + text.substring(open + 1))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** Une variante demandée : l'asset dont elle part, et le facteur qu'elle y ajoute. */
+    private record Variant(String base, double scale) {}
 
     /**
      * Lit les fichiers voisins possibles d'une source (ADR-139).
@@ -264,6 +418,10 @@ public final class AssetRegistry {
         long start = clock.getAsLong();
         int submitted = 0;
         int completed = 0;
+        if (variantsToSync) {
+            // Les variantes demandées depuis le dernier passage prennent leur entrée ici, sur le thread qui les tient.
+            syncVariants();
+        }
 
         for (AssetEntry entry : entries.values()) {
             if (budgetNanos > 0 && clock.getAsLong() - start >= budgetNanos) {
@@ -425,7 +583,7 @@ public final class AssetRegistry {
 
     /** {@return vrai si aucun asset n'attend plus rien} */
     public boolean isSettled() {
-        return entries.values().stream().noneMatch(entry -> entry.state().isPending());
+        return !variantsToSync && entries.values().stream().noneMatch(entry -> entry.state().isPending());
     }
 
     /** {@return les diagnostics accumules, chacun emis une seule fois} */

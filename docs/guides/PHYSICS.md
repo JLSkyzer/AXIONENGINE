@@ -178,6 +178,31 @@ schéma 9) :
   couple constant. Deux couplages qui se contredisent — une boucle d'engrenages qui ne tourne pas — ne sont pas jugés : le
   solveur les tient comme il peut.
 
+### Échelle d'une definition
+
+Un champ racine `scale` (schéma 9, de 0,1 à 10, 1 par défaut) agrandit ou réduit **la géométrie** de la definition
+([ADR-188](../decisions/ADR-188.md) D6) :
+
+```json
+{ "schema": 9, "asset": "mymod:models/jouet.glb", "kind": "vehicle", "scale": 0.5 }
+```
+
+- **Ce qui suit l'échelle** : le modèle (sommets, nodes, clips d'animation, os) et donc les colliders, que le compilateur
+  d'assets refait à cette échelle ; et ce que la definition écrit en blocs — centre de masse, ancrages de joints, limites et
+  cibles des joints `prismatic`, longueurs de ressort et de corde, rayon, largeur et suspension des roues, sorties de siège,
+  vues (`eye`, `distance`, `height`), capteurs, attaches, particules, pistes procédurales de translation, rayon du pignon
+  d'une crémaillère (et la plage que `tuning.ranges` donne à son rapport). Les surfaces (`aero.frontal_area`, `surfaces[].area`)
+  suivent le carré.
+- **Ce qui ne bouge pas** : tout ce qui est déclaré en unités physiques ou sans unité — masse, couple, raideurs,
+  amortissements, forces de rupture, rapports d'engrenage, angles, vitesses, courbes, durées. Une masse **déclarée** reste ce
+  qu'on a écrit ; une masse **calculée** (densité × volume des colliders) suit le cube de l'échelle : à 0,5, un huitième.
+  L'échelle des occupants (`seats[].occupant.scale`) reste la leur.
+- Un asset qui a déjà son échelle (`scale` d'un `.axion.json`) la garde : les deux se multiplient. À 1, rien ne change, pas
+  un octet. L'empreinte de la definition et sa révision sont celles de ce que l'auteur a écrit.
+- Deux definitions du même modèle à deux échelles compilent le modèle deux fois, sous deux identifiants : chacune lit le sien.
+- L'échelle est celle de la definition, pas d'une instance : une commande qui agrandit une assembly posée est un autre
+  chantier.
+
 ### Erreurs, réseau et debug
 
 - Au chargement, un réglage sans objet pour son type, un champ obligatoire manquant, un axe nul, des

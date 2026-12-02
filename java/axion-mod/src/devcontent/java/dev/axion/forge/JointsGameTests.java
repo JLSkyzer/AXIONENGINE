@@ -1,5 +1,8 @@
 package dev.axion.forge;
 
+import dev.axion.api.AxionApi;
+import dev.axion.api.assembly.Assembly;
+import dev.axion.api.content.DefinitionRef;
 import dev.axion.forge.net.JoueurSimule;
 import dev.axion.net.AssemblyState;
 import java.util.Arrays;
@@ -8,9 +11,11 @@ import java.util.List;
 import java.util.Set;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import org.joml.Quaternionf;
 
 /**
  * ADR-151 D10 : les joints de bout en bout, sur le contenu que génère {@code tools/assets/joints_essai.py} —
@@ -213,6 +218,59 @@ public final class JointsGameTests {
                     helper.assertTrue(a > 0.5, "la première roue a encore avancé de 0,5 rad : " + a);
                     double b = autourDeZ(etat.bodies().get(1).quaternion()) - depart[1];
                     helper.assertTrue(Math.abs(b + a) < 0.2 * a, "la seconde suit à 1 : 1, à l'envers : a=" + a + ", b=" + b);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * ADR-188 D6 : une definition à l'échelle 0,5 mesure la moitié de chaque côté, et le natif le sait. Quatre cubes en l'air
+     * reçoivent la même impulsion : sans masse déclarée, la masse se calcule sur le collider, un huitième de celle du cube
+     * entier, donc huit fois sa vitesse ; avec une masse déclarée, l'échelle n'y change rien, et les deux vont à la même
+     * vitesse — celle de l'impulsion sur 20 kg.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 200)
+    public static void adr188_uneDefinitionALEchelleDeMoitieMesureEtPeseEnConsequence(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionApi api = AxionApi.get();
+        String[] noms = {"entier", "reduit", "entier_masse", "reduit_masse"};
+        Assembly[] cubes = new Assembly[noms.length];
+        for (int rang = 0; rang < noms.length; rang++) {
+            cubes[rang] = api.assemblies().spawn(helper.getLevel(),
+                    new DefinitionRef(new ResourceLocation("axion", "test/echelle/cube_" + noms[rang])),
+                    helper.absoluteVec(new Vec3(3.0 + 3.0 * rang, DESSUS_DALLE + 5.0, 8.0)), new Quaternionf());
+        }
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    for (Assembly cube : cubes) {
+                        helper.assertTrue(((AxionEntity) cube.entity()).hasPhysicalBounds(), "les cubes sont simulés");
+                    }
+                })
+                .thenExecute(() -> {
+                    double[] attendu = {1.0, 0.5, 1.0, 0.5};
+                    for (int rang = 0; rang < cubes.length; rang++) {
+                        double cote = cubes[rang].entity().getBoundingBox().getXsize();
+                        helper.assertTrue(Math.abs(cote - attendu[rang]) < 0.02,
+                                "cube_" + noms[rang] + " : côté " + cote + ", attendu " + attendu[rang]);
+                        cubes[rang].applyImpulse(new Vec3(0, 0, 300), null);
+                    }
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    double entier = cubes[0].linearVelocity().z;
+                    double reduit = cubes[1].linearVelocity().z;
+                    helper.assertTrue(entier > 0.05, "le cube entier est parti : " + entier);
+                    helper.assertTrue(Math.abs(reduit / entier - 8.0) < 0.8,
+                            "un huitième de la masse calculée : " + reduit + " contre " + entier + ", rapport "
+                                    + reduit / entier);
+                    double declaree = cubes[2].linearVelocity().z;
+                    double declareeReduite = cubes[3].linearVelocity().z;
+                    helper.assertTrue(Math.abs(declaree - 15.0) < 1.5,
+                            "300 N·s sur 20 kg font 15 m/s : " + declaree);
+                    helper.assertTrue(Math.abs(declareeReduite - declaree) < 0.05 * declaree,
+                            "la masse déclarée ne suit pas l'échelle : " + declareeReduite + " contre " + declaree);
+                    for (Assembly cube : cubes) {
+                        cube.remove();
+                    }
                 })
                 .thenSucceed();
     }

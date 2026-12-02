@@ -1,0 +1,6 @@
+{
+  "schema": 9,
+  "asset": "axion:models/test/cube.gltf",
+  "kind": "rigid_object",
+  "scale": 0.5
+}

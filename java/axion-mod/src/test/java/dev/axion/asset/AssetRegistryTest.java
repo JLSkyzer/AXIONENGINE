@@ -840,4 +840,98 @@ class AssetRegistryTest {
         assertFalse(registry.awaitSettled(10));
         assertEquals(List.of(a, b, c, a2, c2), compiler.abandonnes);
     }
+
+    private static String texte(byte[] octets) {
+        return new String(octets, StandardCharsets.UTF_8);
+    }
+
+    @Test
+    @DisplayName("ADR-188 D6 : à l'échelle 1, l'asset reste lui-même ; sinon une variante à son identifiant, compilée avec le facteur")
+    void uneVarianteALEchelleDUneDefinition() {
+        FakeSource source = new FakeSource().put("ns:axion/models/voiture.glb", "glTF...");
+        FakeCompiler compiler = new FakeCompiler();
+        AssetRegistry registry = registry(source, compiler);
+        registry.discover();
+
+        assertEquals("ns:axion/models/voiture.glb", registry.scaled("ns:axion/models/voiture.glb", 1.0));
+        assertEquals(1, registry.entries().size(), "l'échelle 1 n'ajoute rien au registre");
+
+        String variante = registry.scaled("ns:axion/models/voiture.glb", 0.5);
+        assertEquals("ns:axion/models/voiture.glb#scale=0.5", variante);
+        assertEquals(variante, AssetRegistry.variantPath("ns:axion/models/voiture.glb", 0.5));
+        assertEquals(variante, registry.scaled("ns:axion/models/voiture.glb", 0.5), "la demander deux fois ne coûte rien");
+        // L'entrée se crée au passage du thread qui tient le registre, pas à la demande : la connexion qui reçoit les
+        // definitions n'est pas ce thread. D'ici là, la variante s'attend, elle ne manque pas.
+        assertEquals(1, registry.entries().size());
+        assertTrue(registry.isAwaited(variante));
+        assertFalse(registry.isSettled());
+
+        settle(registry);
+        assertFalse(registry.isAwaited(variante));
+        assertEquals(2, registry.entries().size());
+        AssetEntry base = registry.entry("ns:axion/models/voiture.glb");
+        AssetEntry scaled = registry.entry(variante);
+        assertNotEquals(base.assetId(), scaled.assetId(), "deux assets : l'un échelonné, l'autre non");
+        assertEquals(0, compiler.optionsRecues.get(base.assetId()).length, "l'asset garde ses options, aucune");
+        assertEquals("{\"schema\":1,\"definition_scale\":0.5}", texte(compiler.optionsRecues.get(scaled.assetId())));
+        assertEquals(scaled.assetId(), assetIdOf(registry.published(variante).a3d()), "il se lit sous son identifiant");
+        assertNotEquals(base.key(), scaled.key(), "le facteur entre dans la clé de cache");
+    }
+
+    @Test
+    @DisplayName("ADR-188 D6 : le facteur entre en tête d'un fichier d'options, le reste intact ; et le fichier ne l'écrit pas")
+    void laVarianteGardeLesOptionsDuFichier() {
+        FakeSource source = new FakeSource().put("ns:axion/models/voiture.glb", "glTF...");
+        source.files.put("ns:axion/models/voiture.axion.json", "{ \"schema\": 1, \"scale\": 2.0 }".getBytes(StandardCharsets.UTF_8));
+        FakeCompiler compiler = new FakeCompiler();
+        AssetRegistry registry = registry(source, compiler);
+        registry.discover();
+        String variante = registry.scaled("ns:axion/models/voiture.glb", 4.0);
+        settle(registry);
+        assertEquals("{\"definition_scale\":4.0, \"schema\": 1, \"scale\": 2.0 }",
+                texte(compiler.optionsRecues.get(registry.entry(variante).assetId())));
+
+        byte[] nul = "{}".getBytes(StandardCharsets.UTF_8);
+        assertEquals("{\"definition_scale\":2.0}", texte(AssetRegistry.withDefinitionScale(nul, 2.0)), "un objet vide");
+        assertNull(AssetRegistry.withDefinitionScale("{\"definition_scale\": 3}".getBytes(StandardCharsets.UTF_8), 2.0),
+                "le facteur n'appartient pas à l'auteur du fichier");
+        assertNull(AssetRegistry.withDefinitionScale("[1]".getBytes(StandardCharsets.UTF_8), 2.0), "pas un objet");
+    }
+
+    @Test
+    @DisplayName("ADR-188 D6 : une variante suit sa source — R-520, rechargement, disparition — et un fichier qui écrit le facteur la refuse")
+    void laVarianteSuitSaSource() {
+        FakeSource source = new FakeSource().put("ns:axion/models/voiture.glb", "glTF...");
+        FakeCompiler compiler = new FakeCompiler();
+        AssetRegistry registry = registry(source, compiler);
+        registry.discover();
+        String variante = registry.scaled("ns:axion/models/voiture.glb", 0.5);
+        settle(registry);
+        int soumis = compiler.submitted.size();
+
+        assertEquals(0, registry.discover(), "R-520 : rien n'a changé, ni l'asset ni sa variante");
+        assertEquals(soumis, compiler.submitted.size());
+        assertNotNull(registry.published(variante));
+
+        source.put("ns:axion/models/voiture.glb", "glTF modifié");
+        assertEquals(2, registry.discover(), "la source a changé : l'asset et sa variante repartent");
+        settle(registry);
+        assertEquals(soumis + 2, compiler.submitted.size());
+        assertNotNull(registry.published(variante));
+
+        source.files.remove("ns:axion/models/voiture.glb");
+        registry.discover();
+        assertNull(registry.entry(variante), "sans source, plus de variante");
+        assertNull(registry.published(variante));
+
+        FakeSource ecrit = new FakeSource().put("ns:axion/models/roue.glb", "glTF...");
+        ecrit.files.put("ns:axion/models/roue.axion.json", "{\"schema\": 1, \"definition_scale\": 3}".getBytes(StandardCharsets.UTF_8));
+        AssetRegistry refuse = registry(ecrit, new FakeCompiler());
+        refuse.discover();
+        String refusee = refuse.scaled("ns:axion/models/roue.glb", 0.5);
+        refuse.pump(0);
+        assertEquals(AssetState.FAILED, refuse.entry(refusee).state());
+        assertTrue(refuse.diagnostics().stream().anyMatch(ligne -> ligne.contains("réservé au moteur")), refuse.diagnostics().toString());
+        assertEquals(AssetRegistry.FALLBACK_ID, refuse.resolve(refusee));
+    }
 }

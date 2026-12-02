@@ -1,0 +1,9 @@
+# R-562 : empreintes de la sortie du compilateur d'assets, COMPILER_VERSION 16, plateforme windows-x86_64.
+# Une ligne par source du corpus de `compiler_fingerprints.rs` : nom, octets, FNV-1a 64 du conteneur A3D.
+grille.obj 11296 fcce49f037e9ebe5
+grille.stl 9456 d77c62fba0501cf8
+grille.gltf 11312 bfb2da30a333f7c6
+grille-x2.gltf 11264 39619e1f60fce0d9
+grille.glb 11312 343a11112c32b845
+encoche.gltf 1376 936b5ca0e34399af
+coque.gltf 704 90841f3e9c0ebec9

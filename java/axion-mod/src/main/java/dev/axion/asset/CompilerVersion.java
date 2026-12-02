@@ -28,7 +28,8 @@ package dev.axion.asset;
  * réduites au lieu de refusées ou écartées, et l'asset entier en {@code auto_capsule},
  * {@code convex} et {@code auto_convex} ; 14 — {@code collision.resolution} prend effet
  * (ADR-147) ; 15 — sections {@code SKEL} et {@code ANIM}, squelette et animations importés
- * (DM-10, ADR-155). À incrémenter des deux côtés à toute modification de
+ * (DM-10, ADR-155) ; 16 — l'échelle d'un asset suit les translations de ses clips et la liaison de ses os,
+ * et celle d'une definition s'y compose (ADR-188 D6). À incrémenter des deux côtés à toute modification de
  * C-21, C-22, C-23, C-24, C-28 ou C-32 qui change la sortie.
  */
 public final class CompilerVersion {
@@ -39,7 +40,7 @@ public final class CompilerVersion {
      * <p>La CI ({@code tools/ci/check_compiler_version.py}) refuse tout écart
      * entre cette valeur et celle du crate {@code ax-asset}.
      */
-    public static final int CURRENT = 15;
+    public static final int CURRENT = 16;
 
     private CompilerVersion() {
         throw new AssertionError("classe utilitaire, non instanciable");

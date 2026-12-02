@@ -176,6 +176,30 @@ A **coupling** ties two already-declared joints together and imposes a speed rat
   torque. Two couplings that contradict each other — a gear loop that cannot turn — are not judged: the solver holds them
   as best it can.
 
+### Scale of a definition
+
+A root field `scale` (schema 9, 0.1 to 10, 1 by default) enlarges or shrinks the definition's **geometry**
+([ADR-188](../decisions/ADR-188.md) D6):
+
+```json
+{ "schema": 9, "asset": "mymod:models/toy.glb", "kind": "vehicle", "scale": 0.5 }
+```
+
+- **What follows the scale**: the model (vertices, nodes, animation clips, bones) and so the colliders, which the asset
+  compiler rebuilds at that scale; and whatever the definition writes in blocks — centre of mass, joint anchors, limits and
+  targets of `prismatic` joints, spring and rope lengths, wheel radius, width and suspension, seat exits, views (`eye`,
+  `distance`, `height`), sensors, attachments, particles, translation procedural tracks, the pinion radius of a rack (and
+  the range `tuning.ranges` gives its ratio). Areas (`aero.frontal_area`, `surfaces[].area`) follow the square.
+- **What does not move**: everything declared in physical or dimensionless units — mass, torque, stiffness, damping, break
+  forces, gear ratios, angles, speeds, curves, durations. A **declared** mass stays what was written; a **computed** mass
+  (density × collider volume) follows the cube of the scale: at 0.5, one eighth. The occupants' scale
+  (`seats[].occupant.scale`) stays its own.
+- An asset that already has its scale (`scale` in an `.axion.json`) keeps it: the two multiply. At 1 nothing changes, not
+  one byte. The definition's hash and revision are those of what the author wrote.
+- Two definitions of the same model at two scales compile the model twice, under two identifiers: each reads its own.
+- The scale is the definition's, not an instance's: a command that enlarges an assembly already placed is a separate
+  piece of work.
+
 ### Errors, network and debugging
 
 - At load time, a setting that does not apply to its type, a missing required field, a zero axis,

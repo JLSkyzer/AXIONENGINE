@@ -16,7 +16,8 @@ import java.util.Objects;
  * @param schema version de schéma, {@code 1}
  * @param asset modèle désigné, sous la forme {@code <ns>:axion/<chemin>}
  * @param kind genre d'assembly
- * @param root document complet
+ * @param root document complet ; à l'échelle de son champ {@code scale}, dont les longueurs sont déjà multipliées
+ *     (ADR-188 D6, {@link DefinitionScale})
  * @param sha256 empreinte SHA-256 de sa forme canonique ({@link CanonicalJson}, ADR-162 D4), en hexadécimal : la
  *     même pour un même contenu, qu'il vienne d'un fichier ou du builder
  */
@@ -43,6 +44,20 @@ public record Definition(
     @Override
     public JsonObject root() {
         return root.deepCopy();
+    }
+
+    /** {@return l'échelle de la definition (ADR-188 D6), 1 sans le champ {@code scale}} */
+    public double scale() {
+        return DefinitionScale.of(root);
+    }
+
+    /**
+     * {@return le chemin sous lequel lire l'asset de cette definition dans le registre d'assets}
+     *
+     * <p>C'est {@link #asset()} à l'échelle 1 ; sinon la variante compilée à son échelle (ADR-188 D6).
+     */
+    public String assetKey() {
+        return dev.axion.asset.AssetRegistry.variantPath(asset, scale());
     }
 
     /** {@return l'identifiant 64 bits de la definition, tel que le NBT le porte} */
