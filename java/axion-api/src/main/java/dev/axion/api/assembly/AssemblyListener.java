@@ -3,7 +3,7 @@ package dev.axion.api.assembly;
 import dev.axion.api.Experimental;
 
 /**
- * Suit, au serveur, l'apparition et la disparition des assemblies (ADR-187 D1, CAP-11) : un registre de véhicules, un
+ * Suit, au serveur, l'apparition, la disparition et le changement d'échelle des assemblies (ADR-187 D1, ADR-189, CAP-11) : un registre de véhicules, un
  * garage, une plaque. Un mod l'enregistre avec {@link dev.axion.api.content.ContentRegistrar#registerAssemblyListener} ;
  * AXION l'appelle sur le thread autoritatif, dans l'ordre des mods puis de leur enregistrement.
  *
@@ -47,4 +47,15 @@ public interface AssemblyListener {
      * @param cause {@link Cause#DESTROYED}, {@link Cause#UNLOADED} ou {@link Cause#LEFT_DIMENSION}
      */
     default void removed(Assembly assembly, Cause cause) {}
+
+    /**
+     * Le corps de l'assembly vient d'être recréé à une autre échelle (ADR-189) : {@code setScale}, {@code /axion scale}, ou
+     * la reprise d'une échelle gardée que le plafond de variantes avait refusée. Appelée une fois la reliure faite ; l'assembly
+     * lit déjà sa nouvelle échelle, et son corps de simulation est recréé au tick suivant.
+     *
+     * @param assembly l'assembly
+     * @param from le facteur d'instance qu'elle tenait
+     * @param to le facteur d'instance qu'elle tient
+     */
+    default void scaled(Assembly assembly, double from, double to) {}
 }

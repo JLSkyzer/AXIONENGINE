@@ -110,7 +110,7 @@ final class ClientProxies {
             if (assemblies.containsKey(other.getId())) {
                 continue;
             }
-            Definition definition = runtime.definitions().get(other.definitionId()).orElse(null);
+            Definition definition = other.readDefinition();
             DefinitionCompiler.Summary summary = definition == null ? null
                     : runtime.compiledDefinition(definition.id().toString()).orElse(null);
             if (summary == null) {

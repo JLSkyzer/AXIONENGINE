@@ -113,6 +113,17 @@ public record Definition(
         return new Definition(variantId(id, product), location, schema, asset, kind, scaled, sha256);
     }
 
+    /**
+     * {@return l'identifiant de la definition de base d'un identifiant de variante d'échelle ; l'identifiant lui-même
+     * sinon} Ce que {@link #variantId} a fabriqué, à l'envers.
+     *
+     * @param id l'identifiant d'une definition ou de sa variante
+     */
+    public static String baseOf(String id) {
+        int mark = id.indexOf(VARIANT_MARK);
+        return mark < 0 ? id : id.substring(0, mark);
+    }
+
     /** {@return l'identifiant 64 bits de la definition, tel que le NBT le porte} */
     public long hash() {
         return DefinitionIds.hash(id);

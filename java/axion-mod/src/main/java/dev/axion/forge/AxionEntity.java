@@ -446,6 +446,13 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private static final String SEATS_KEY = "s";
 
     /**
+     * Le facteur d'échelle voulu de l'instance (ADR-189 D4) : le client en tire la variante d'asset et de definition qu'il
+     * lit, et garde l'ancienne jusqu'à ce qu'elle soit prête.
+     */
+    private static final EntityDataAccessor<Float> SCALE =
+            SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.FLOAT);
+
+    /**
      * Clé, dans les données persistantes d'un joueur, du nom du siège qu'il occupe (ADR-158 D3) : à son
      * retour, {@link SeatReturns} le lui rend.
      */
@@ -519,6 +526,25 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // (ADR-150 D2). Seuls les sièges passent par Minecraft : ils changent à la montée et à la descente,
         // et la position que le suivi de Minecraft renvoie alors est ignorée ({@link #lerpTo}).
         entityData.define(SEATS, new CompoundTag());
+        entityData.define(SCALE, 1.0f);
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (SCALE.equals(key) && level().isClientSide()) {
+            syncClientScale();
+        }
+    }
+
+    /** Client : le facteur que le serveur a annoncé devient le facteur voulu, et sa variante se prend (ADR-189 D4). */
+    private void syncClientScale() {
+        double wanted = Definition.roundedFactor(entityData.get(SCALE));
+        if (!inert && wanted != wantedScale) {
+            dropWanted();
+            wantedScale = wanted;
+            tryWanted();
+        }
     }
 
     /**
@@ -551,11 +577,173 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     definitionId = registry.current(definitionId);
                 }
             }
+            // ADR-189 D4 : la variante d'échelle voulue prend la place de l'ancienne quand elle est compilée ; d'ici là, le
+            // client dessine l'ancienne, entièrement. Le facteur annoncé avant que l'instance soit liée se relit ici.
+            syncClientScale();
+            if (!inert && wantedScale != scale) {
+                if (wantedId == null && level().getGameTime() % 20 == 0) {
+                    tryWanted();
+                }
+                if (wantedId != null && AxionEntities.held(wantedId).isPresent()) {
+                    takeWanted();
+                    held = null;
+                }
+            }
         }
         if (held == null && !inert) {
-            held = AxionEntities.held(definitionId).orElse(null);
+            held = AxionEntities.held(compiledId()).orElse(null);
         }
         return held;
+    }
+
+    /** L'identifiant dont l'instance lit sa definition : la variante à son échelle, la definition elle-même sans (ADR-189). */
+    private String compiledId;
+
+    /** Le facteur dont {@link #compiledId} est la variante : celui du corps natif, et du {@link #held}. */
+    private double scale = 1.0;
+
+    /** Le facteur voulu : celui qu'on a demandé, et que la sauvegarde garde ({@link AssemblyTags#SCALE}). */
+    private double wantedScale = 1.0;
+
+    /** La variante du facteur voulu, prise mais pas encore tenue ; {@code null} : rien n'attend, ou pas encore prise. */
+    private String wantedId;
+
+    private boolean scalesReleased;
+    private boolean scaleRefusalSaid;
+
+    /** {@return l'identifiant dont l'instance lit sa definition compilée : sa variante d'échelle, sinon la definition} */
+    String compiledId() {
+        return compiledId != null ? compiledId : definitionId;
+    }
+
+    /** {@return le facteur dont l'instance tient la variante : celui de son corps, qui rattrape {@link #scale()}} */
+    double heldScale() {
+        return scale;
+    }
+
+    /**
+     * {@return le facteur d'échelle de l'instance (ADR-189), 1 sans} Celui qu'on lui a demandé : son corps le prend à la
+     * reliure du tick suivant, quand sa variante est compilée.
+     */
+    public double scale() {
+        return wantedScale;
+    }
+
+    /**
+     * Demande un autre facteur d'échelle (serveur, ADR-189 D3) : la variante de definition est prise, et l'instance est
+     * reliée à elle, comme à une definition rechargée, par {@code AssemblyRuntime}.
+     *
+     * @param factor le facteur, de 0,1 à 10, arrondi au millième ; l'échelle de la definition le multiplie
+     * @throws IllegalArgumentException hors bornes, ou plafond {@code content.max_scale_variants} atteint
+     * @throws IllegalStateException chez un client, pour une assembly inerte, ou dont la definition n'est pas compilée
+     */
+    public void setScale(double factor) {
+        AuthoritativeThread.require();
+        if (level().isClientSide()) {
+            throw new IllegalStateException("setScale : l'échelle se change au serveur");
+        }
+        if (inert || held() == null) {
+            throw new IllegalStateException("setScale : l'assembly de " + definitionId
+                    + (inert ? " est inerte" : " n'a pas encore sa definition compilée"));
+        }
+        double wanted = Definition.roundedFactor(factor);
+        if (wanted == wantedScale) {
+            return;
+        }
+        String id = null;
+        if (wanted != scale) {
+            try {
+                id = AxionEntities.acquireScale(definitionId, wanted);
+            } catch (dev.axion.definition.DefinitionCompilation.VariantRefusal refusal) {
+                throw new IllegalArgumentException(refusal.getMessage(), refusal);
+            }
+        }
+        dropWanted();
+        wantedId = id;
+        wantedScale = wanted;
+        entityData.set(SCALE, (float) wanted);
+        LOGGER.info("AXION : assembly {} de {} : échelle {} demandée (tenue : {})", getUUID(), definitionId, wanted, scale);
+    }
+
+    /** Rend la variante voulue, prise mais pas tenue. */
+    private void dropWanted() {
+        if (wantedId != null) {
+            AxionEntities.releaseScale(wantedId);
+            wantedId = null;
+        }
+    }
+
+    /**
+     * Prend la variante du facteur voulu, si elle ne l'est pas encore ; un refus se dit une fois, et se retente.
+     *
+     * @return vrai si la variante vient d'être prise
+     */
+    private boolean tryWanted() {
+        if (wantedId != null || wantedScale == scale) {
+            return false;
+        }
+        try {
+            wantedId = AxionEntities.acquireScale(definitionId, wantedScale);
+            return true;
+        } catch (dev.axion.definition.DefinitionCompilation.VariantRefusal refusal) {
+            if (!scaleRefusalSaid) {
+                scaleRefusalSaid = true;
+                LOGGER.warn("AXION : assembly {} de {} : l'échelle {} n'est pas prise, l'instance garde l'échelle {} : {}",
+                        getUUID(), definitionId, wantedScale, scale, refusal.getMessage());
+            }
+            return false;
+        }
+    }
+
+    /** La variante voulue devient celle que l'instance tient ; l'ancienne est rendue. */
+    private void takeWanted() {
+        AxionEntities.releaseScale(compiledId());
+        compiledId = wantedId.equals(definitionId) ? null : wantedId;
+        scale = wantedScale;
+        wantedId = null;
+    }
+
+    /** Rend ce que l'instance tient et ce qu'elle a pris (ADR-189 D2), une fois : elle sort du monde, ou se relit. */
+    private void releaseScales() {
+        if (scalesReleased) {
+            return;
+        }
+        scalesReleased = true;
+        if (compiledId != null) {
+            AxionEntities.releaseScale(compiledId);
+        }
+        dropWanted();
+    }
+
+    /**
+     * Lit le facteur d'échelle gardé et prend la variante qui le sert (serveur, ADR-189 D4) : la sauvegarde a été écrite à
+     * cette échelle, le corps naît donc de la variante, sans reliure. Si elle ne peut pas être prise — plafond, definition
+     * pas encore là —, l'état est ramené à l'échelle de la definition, dit une fois, et l'instance garde le facteur voulu :
+     * elle le retente à chaque seconde.
+     */
+    private void loadScale() {
+        scalesReleased = false;
+        scaleRefusalSaid = false;
+        compiledId = null;
+        scale = 1.0;
+        wantedId = null;
+        wantedScale = AssemblyTags.scale(stored,
+                note -> LOGGER.warn("AXION : assembly {} de {} — {}", getUUID(), definitionId, note));
+        if (inert || wantedScale == 1.0) {
+            return;
+        }
+        try {
+            String id = AxionEntities.acquireScale(definitionId, wantedScale);
+            compiledId = id.equals(definitionId) ? null : id;
+            scale = wantedScale;
+        } catch (dev.axion.definition.DefinitionCompilation.VariantRefusal refusal) {
+            scaleRefusalSaid = true;
+            LOGGER.warn("AXION : assembly {} de {} : l'échelle {} gardée n'est pas prise, l'instance repart à l'échelle de sa"
+                    + " definition et la reprendra dès que possible : {}", getUUID(), definitionId, wantedScale,
+                    refusal.getMessage());
+            AssemblyTags.scaleLengths(stored, 1.0 / wantedScale);
+        }
+        entityData.set(SCALE, (float) scale);
     }
 
     /** Le registre dont {@link #held} a été pris, au client. */
@@ -573,12 +761,35 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         Definition now = AxionEntities.definitions().byHash(dev.axion.definition.DefinitionIds.hash(definitionId))
                 .orElse(null);
-        // Une empreinte de modèle absente dit une compilation en cours : rien à relier encore.
-        if (now == null || (now.sha256().equals(tenue.definition().sha256()) && now.id().equals(definitionId)
-                && AxionEntities.assetStamp(now.id()).map(tenue.assetStamp()::equals).orElse(true))) {
+        if (now == null) {
             return false;
         }
-        return AxionEntities.held(now.id()).filter(compiled -> compiled.definition().sha256().equals(now.sha256()))
+        // Une empreinte de modèle absente dit une compilation en cours : rien à relier encore.
+        boolean changed = !(now.sha256().equals(tenue.definition().sha256()) && now.id().equals(definitionId)
+                && AxionEntities.assetStamp(compiledId()).map(tenue.assetStamp()::equals).orElse(true));
+        if (!changed && wantedScale != scale && wantedId == null && tickCount % 20 == 0 && tryWanted()) {
+            // Reprise après un refus au chargement : les clients apprennent enfin le facteur.
+            AuthoritativeThread.require();
+            entityData.set(SCALE, (float) wantedScale);
+        }
+        if (changed && !now.id().equals(definitionId) && wantedScale != 1.0 && tickCount % 20 == 0
+                && (wantedId == null || !Definition.baseOf(wantedId).equals(now.id()))) {
+            // ADR-175 D3 : une definition qui en remplace une porte un autre identifiant ; sa variante, à l'échelle de
+            // l'instance, se prend avant que l'instance lui soit reliée.
+            try {
+                String id = AxionEntities.acquireScale(now.id(), wantedScale);
+                dropWanted();
+                wantedId = id;
+            } catch (dev.axion.definition.DefinitionCompilation.VariantRefusal refusal) {
+                LOGGER.warn("AXION : assembly {} de {} : {} remplace sa definition, mais l'échelle {} n'y est pas prise : {}",
+                        getUUID(), definitionId, now.id(), wantedScale, refusal.getMessage());
+            }
+        }
+        String target = wantedId != null ? wantedId : compiledId();
+        if (!changed && target.equals(compiledId())) {
+            return false;
+        }
+        return AxionEntities.held(target).filter(compiled -> compiled.definition().sha256().equals(now.sha256()))
                 .isPresent();
     }
 
@@ -595,6 +806,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         int from = definitionRevision();
         CompoundTag snapshot = new CompoundTag();
         addAdditionalSaveData(snapshot);
+        // ADR-189 D3 : changer d'échelle, c'est se relier à la variante ; les longueurs de l'état suivent le rapport des
+        // facteurs, le corps racine reste où il est, les vitesses, les angles et les masses gardent leur valeur.
+        double scaledFrom = Double.NaN;
+        if (wantedId != null && !wantedId.equals(compiledId())) {
+            double ratio = wantedScale / scale;
+            AssemblyTags.scaleLengths(snapshot, ratio);
+            LOGGER.info("AXION : assembly {} de {} : échelle {} → {} (état × {})", getUUID(), definitionId, scale,
+                    wantedScale, ratio);
+            scaledFrom = scale;
+            takeWanted();
+        }
         // ADR-175 D3 : ce que l'instance garde vivant — variables, modificateurs — suit les mêmes renommages que le NBT.
         reboundFrom = from;
         held = null;
@@ -609,6 +831,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             remapSeats(old, fresh, seated, from);
         }
         reboundFrom = NOT_REBOUND;
+        if (!Double.isNaN(scaledFrom)) {
+            AssemblyEvents.scaled(this, scaledFrom, scale);
+        }
     }
 
     /**
@@ -661,7 +886,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (!inert && (held == null || held.summary() != summary)) {
             // Le corps natif naît de ce résumé : l'instance suit la compilation dont il vient, même si un rechargement
             // l'a remplacée entre-temps.
-            held = AxionEntities.held(definitionId).filter(candidate -> candidate.summary() == summary).orElse(held);
+            held = AxionEntities.held(compiledId()).filter(candidate -> candidate.summary() == summary).orElse(held);
         }
         return held();
     }
@@ -687,6 +912,21 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private Definition document() {
         dev.axion.definition.HeldDefinition tenue = held();
         return tenue != null ? tenue.definition() : inert ? null : AxionEntities.definitions().get(definitionId).orElse(null);
+    }
+
+    /**
+     * {@return la definition que l'instance lit, à son échelle (ADR-189) : la variante tenue si elle est à une autre échelle
+     * que sa definition, sinon celle du registre ; {@code null} : inerte, ou inconnue} Ce que dessinent, prédisent et
+     * affichent les clients.
+     */
+    public Definition readDefinition() {
+        if (compiledId != null) {
+            dev.axion.definition.HeldDefinition tenue = held();
+            if (tenue != null) {
+                return tenue.definition();
+            }
+        }
+        return inert ? null : AxionEntities.definitions().get(definitionId).orElse(null);
     }
 
     private DefinitionCompiler.Summary summaryHeld() {
@@ -4554,6 +4794,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         inert = binding.isInert();
         inertReason = binding.inertReason();
         definitionId = binding.bound().map(Definition::id).orElse(AssemblyTags.describe(stored));
+        // ADR-189 D4 : le facteur d'échelle gardé, et la variante dont le corps naîtra. Une reliure à chaud (rebind) tient déjà
+        // la sienne.
+        if (reboundFrom == NOT_REBOUND) {
+            releaseScales();
+            loadScale();
+        }
         // ADR-175 D3 : une definition qui en remplace une, ou qui a changé de révision, mène l'état à elle avant
         // qu'il soit lu : ses renommages s'appliquent aux noms que le NBT garde.
         binding.bound().ifPresent(bound -> AssemblyTags.evolve(stored, dev.axion.definition.Revisions.of(bound.root()),
@@ -4651,6 +4897,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             }
         }
         super.remove(reason);
+        // ADR-189 D2 : les variantes d'échelle qu'elle tenait ne sont plus tenues par elle ; la dernière instance qui rend
+        // une variante la retire.
+        releaseScales();
         if (level().isClientSide()) {
             // ADR-171 D7 : ses attaches reçues ne valent plus pour les autres.
             RECEIVED_LINKS.remove(getId());
@@ -4682,6 +4931,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (!inert) {
             java.util.Optional.ofNullable(document()).ifPresent(bound -> AssemblyTags.putRevision(stored,
                     dev.axion.definition.Revisions.of(bound.root()).revision(), bound.sha256()));
+        }
+        // ADR-189 D4 : le facteur d'échelle voulu ; à 1, la clé est retirée.
+        if (!inert) {
+            AssemblyTags.putScale(stored, wantedScale);
         }
         // ADR-163 D2 : les variables gardées, si l'assembly en a déjà ; sinon, celles que son NBT portait restent.
         if (!inert && variables != null) {

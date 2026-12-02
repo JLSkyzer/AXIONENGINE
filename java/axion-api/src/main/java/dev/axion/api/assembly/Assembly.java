@@ -41,7 +41,8 @@ public interface Assembly {
     /**
      * {@return la transformation monde courante du corps racine}
      *
-     * <p>Thread : autoritatif ou rendu. L'échelle vaut 1 : une assembly n'est pas mise à l'échelle au monde.
+     * <p>Thread : autoritatif ou rendu. L'échelle de cette transformation vaut 1 : l'échelle d'une instance
+     * ({@link #scale()}) est celle de sa definition, compilée à cette taille, non un facteur appliqué au monde.
      */
     Transform transform();
 
@@ -164,6 +165,33 @@ public interface Assembly {
      */
     default net.minecraft.world.phys.Vec3 angularVelocity() {
         throw new UnsupportedOperationException("angularVelocity : cette assembly ne dit pas sa vitesse");
+    }
+
+    /**
+     * {@return le facteur d'échelle de l'instance (ADR-189) : 1 par défaut, celui qu'on lui a demandé par
+     * {@link #setScale(double)} ou par {@code /axion scale}} L'échelle effective est ce facteur multiplié par celle de
+     * sa definition ({@code scale}, ADR-188). Au client, celui que le serveur a annoncé. Thread : quelconque.
+     */
+    default double scale() {
+        return 1.0;
+    }
+
+    /**
+     * Change l'échelle de l'instance (ADR-189) : ses longueurs — emprise, collisions, masses calculées, sockets, rayons —
+     * sont celles de sa definition multipliées par {@code factor}. Le corps natif est recréé au tick suivant, à la manière
+     * d'une definition rechargée : son état est repris (vitesses, angles et masses gardent leur valeur ; les longueurs
+     * suivent le rapport des facteurs), son corps racine reste où il est, ses occupants gardent leur siège.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param factor le facteur, de 0,1 à 10, arrondi au millième ; l'échelle effective doit elle aussi tenir de 0,1 à 10
+     * @throws IllegalArgumentException si le facteur ou l'échelle effective est hors bornes, ou si le plafond de variantes
+     *     {@code content.max_scale_variants} est atteint
+     * @throws IllegalStateException chez un client, pour une assembly inerte ou dont la definition n'est pas encore
+     *     compilée
+     */
+    default void setScale(double factor) {
+        throw new UnsupportedOperationException("setScale : cette assembly ne se met pas à l'échelle");
     }
 
     /**

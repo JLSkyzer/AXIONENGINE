@@ -83,6 +83,14 @@ public final class AxionEntities {
             id -> Optional.empty();
     private static volatile Function<String, Optional<String>> assetStamps = id -> Optional.empty();
 
+    /** Prend la variante d'échelle d'une definition (ADR-189 D2) : sans runtime, elle refuse. */
+    private static volatile java.util.function.BiFunction<String, Double, String> scaleAcquire = (id, factor) -> {
+        throw new dev.axion.definition.DefinitionCompilation.VariantRefusal("aucune definition n'est compilée");
+    };
+
+    /** Rend une variante d'échelle (ADR-189 D2). */
+    private static volatile java.util.function.Consumer<String> scaleRelease = id -> { };
+
     /** Les paramètres réglables d'une definition compilée (ADR-167 D1), par identifiant. */
     private static volatile Function<String, Optional<dev.axion.definition.Tuning>> tunings = id -> Optional.empty();
 
@@ -170,6 +178,8 @@ public final class AxionEntities {
         bodyRests = runtime::bodyRests;
         held = runtime::heldDefinition;
         assetStamps = runtime::assetStamp;
+        scaleAcquire = runtime::acquireScale;
+        scaleRelease = runtime::releaseScale;
         tunings = runtime::tuning;
         rays = runtime::raycastAssembly;
         boxes = runtime::boxTouchesAssembly;
@@ -232,6 +242,27 @@ public final class AxionEntities {
      */
     static Optional<dev.axion.definition.HeldDefinition> held(String id) {
         return held.apply(id);
+    }
+
+    /**
+     * Prend la variante d'échelle d'une definition pour une instance (ADR-189 D2).
+     *
+     * @param baseId la definition de base
+     * @param factor le facteur d'instance, arrondi au millième
+     * @return l'identifiant à lire : la definition à 1, sinon sa variante
+     * @throws dev.axion.definition.DefinitionCompilation.VariantRefusal hors bornes, definition inconnue, ou plafond
+     */
+    static String acquireScale(String baseId, double factor) {
+        return scaleAcquire.apply(baseId, factor);
+    }
+
+    /**
+     * Rend ce que {@link #acquireScale} a rendu ; sans effet pour une definition de base.
+     *
+     * @param id l'identifiant
+     */
+    static void releaseScale(String id) {
+        scaleRelease.accept(id);
     }
 
     /**

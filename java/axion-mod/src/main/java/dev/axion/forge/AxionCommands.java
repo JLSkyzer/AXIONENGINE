@@ -122,7 +122,8 @@ final class AxionCommands {
                                                                         .toString(),
                                                                 cle -> RegisteredContent
                                                                         .entry(ContentKind.DEFINITION, cle)
-                                                                        .map(entree -> entree.source())))))))
+                                                                        .map(entree -> entree.source()),
+                                                                runtime::scaleVariantsOf))))))
                         .then(Commands.literal("dev")
                                 .then(Commands.literal("reload")
                                         .executes(context -> devReload.run(context.getSource()))))
@@ -321,6 +322,15 @@ final class AxionCommands {
                                                                 Vec3Argument.getVec3(context, "position"),
                                                                 com.mojang.brigadier.arguments.FloatArgumentType
                                                                         .getFloat(context, "lacet")))))))
+                        // ADR-189 D3, D5 : l'échelle d'une instance, qui multiplie celle de sa definition.
+                        .then(Commands.literal("scale")
+                                .then(Commands.argument("cible", EntityArgument.entity())
+                                        .executes(context -> scaleShow(context.getSource(),
+                                                EntityArgument.getEntity(context, "cible")))
+                                        .then(Commands.argument("facteur", DoubleArgumentType.doubleArg(0.1, 10.0))
+                                                .executes(context -> scale(context.getSource(),
+                                                        EntityArgument.getEntity(context, "cible"),
+                                                        DoubleArgumentType.getDouble(context, "facteur"))))))
                         // ADR-183 D3 : figer une assembly, ou la rendre au moteur.
                         .then(Commands.literal("freeze")
                                 .then(Commands.argument("cible", EntityArgument.entity())
@@ -796,6 +806,46 @@ final class AxionCommands {
         List<String> lines = wearLines(assembly);
         source.sendSuccess(() -> Component.literal(String.join("\n", lines)), false);
         return assembly.wheelNodes().size();
+    }
+
+    /**
+     * Ce que l'instance tient comme échelle (ADR-189) : son facteur, ce qu'elle a demandé, et l'échelle de sa definition.
+     */
+    private static int scaleShow(CommandSourceStack source, Entity target) {
+        if (!(target instanceof AxionEntity assembly)) {
+            source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly"));
+            return 0;
+        }
+        double own = AxionEntities.definitions().get(assembly.definitionId())
+                .map(dev.axion.definition.Definition::scale).orElse(1.0);
+        double wanted = assembly.scale();
+        String pending = wanted == assembly.heldScale() ? "" : " (demandé : " + wanted + ", la reliure suit)";
+        source.sendSuccess(() -> Component.literal("AXION : " + assembly.definitionId() + " : facteur d'instance "
+                + assembly.heldScale() + pending + ", échelle de la definition " + own + ", échelle effective "
+                + Math.round(own * assembly.heldScale() * 10000.0) / 10000.0 + ", lit " + assembly.compiledId()), false);
+        return 1;
+    }
+
+    /**
+     * Change l'échelle d'une assembly (ADR-189 D3, D5) : l'instance est reliée à la variante de sa definition au tick suivant.
+     */
+    private static int scale(CommandSourceStack source, Entity target, double factor) {
+        AuthoritativeThread.require();
+        if (!(target instanceof AxionEntity assembly)) {
+            source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly"));
+            return 0;
+        }
+        try {
+            assembly.setScale(factor);
+        } catch (IllegalArgumentException | IllegalStateException refused) {
+            source.sendFailure(Component.literal("AXION : " + refused.getMessage()));
+            return 0;
+        }
+        LOGGER.info("AXION : /axion scale {} ({}) à {} demandé par {}", target.getUUID(), assembly.definitionId(),
+                assembly.scale(), source.getTextName());
+        source.sendSuccess(() -> Component.literal("AXION : " + assembly.definitionId() + " à l'échelle " + assembly.scale()
+                + " (reliée à sa variante au tick suivant)"), true);
+        return 1;
     }
 
     /**

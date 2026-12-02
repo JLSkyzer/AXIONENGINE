@@ -344,6 +344,18 @@ latency, the more. For a lasting effect on a driven vehicle, a predicted vehicle
 Given again on every tick, a force pushes continuously; given once, it amounts to `F × 0.05` N·s. It wakes the body;
 given before the engine simulates the assembly, or to a suspended one, it is lost.
 
+An administrator **changes its size**: `/axion scale <target> <factor>` (0.1 to 10); without a factor, the command says what
+the assembly holds. Your mod, through the API:
+
+```java
+assembly.setScale(0.5);   // on the server; assembly.scale() reads the requested factor back
+```
+
+The factor **multiplies** the definition's scale; the engine rebinds the assembly to a variant of its definition at that
+scale on the next tick, like a reload: its occupants keep their seat, its velocities their value, its root body stays where
+it is. The scale is saved with the assembly. See [an instance's scale](../PHYSICS.en.md#an-instances-scale) for the bounds and
+the variant cap (`content.max_scale_variants`). An assembly listener receives it: `scaled(assembly, from, to)`.
+
 An administrator **names** an assembly, like any entity: `/axion rename <target> <name>`. The name shows above it and
 is saved.
 

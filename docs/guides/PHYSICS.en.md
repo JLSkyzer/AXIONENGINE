@@ -197,8 +197,31 @@ A root field `scale` (schema 9, 0.1 to 10, 1 by default) enlarges or shrinks the
 - An asset that already has its scale (`scale` in an `.axion.json`) keeps it: the two multiply. At 1 nothing changes, not
   one byte. The definition's hash and revision are those of what the author wrote.
 - Two definitions of the same model at two scales compile the model twice, under two identifiers: each reads its own.
-- The scale is the definition's, not an instance's: a command that enlarges an assembly already placed is a separate
-  piece of work.
+- This scale is the definition's; an instance's is set separately, below.
+
+### An instance's scale
+
+A placed assembly can change size without touching its definition ([ADR-189](../decisions/ADR-189.md)):
+
+```java
+assembly.setScale(0.5);   // on the server; assembly.scale() reads the factor back
+```
+
+- The **factor** runs from 0.1 to 10 (rounded to the thousandth) and **multiplies** the definition's scale; the product
+  must also stay within 0.1 to 10 (a definition at 4 refuses 3). Out of bounds, or at the cap, `setScale` throws an
+  `IllegalArgumentException` that says why.
+- The engine compiles **one variant of the definition per scale** (`<id>#scale=<scale>`), on demand, shared by every
+  instance at the same scale and removed with the last. A session holds at most `content.max_scale_variants` (64 by
+  default); the variant over the cap is refused, naming that setting.
+- Changing scale **rebinds the instance** to its variant, like a definition reload: its native body is recreated on the next
+  tick. Its **occupants** keep their seat, its attachments are re-established, its velocities, angles and masses keep their
+  value; the lengths in its state — secondary body poses, joint misalignment, attachment lengths — follow the ratio of the
+  scales. The **root body stays put**, its origin in place: an assembly resting on the ground may be inside it or in the
+  air for a moment, and physics settles it.
+- The factor is **saved** (`axion:scale`, [persistence](../schema/persistence-6.md)) and read back: the instance is reborn
+  at its size. Clients receive it, take the variant and keep the old one until it is ready: never half of one and half of
+  the other.
+- A scale that **animates** (growing before your eyes) is not provided: the change is instantaneous.
 
 ### Errors, network and debugging
 

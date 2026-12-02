@@ -112,6 +112,63 @@ class PersistedStateTest {
     }
 
     @Test
+    @DisplayName("ADR-189 D3 : à une autre échelle, les longueurs suivent le rapport autour du corps racine, le reste ne bouge pas")
+    void misALEchelle() {
+        PersistedState etat = etat();
+        assertSame(etat, etat.scaled(1.0), "rapport 1 : le même état");
+        PersistedState demi = etat.scaled(0.5);
+        assertArrayEquals(etat.position(), demi.position(), "le corps racine reste en place");
+        assertArrayEquals(etat.rotation(), demi.rotation());
+        assertArrayEquals(etat.linear(), demi.linear(), "les vitesses gardent leur valeur");
+        assertArrayEquals(etat.angular(), demi.angular());
+        // Le premier corps est à (+1, -1, +0,25) de la racine : à moitié, (+0,5, -0,5, +0,125).
+        assertEquals(2.0, demi.bodies().get(0).x());
+        assertEquals(63.5, demi.bodies().get(0).y());
+        assertEquals(-3.125, demi.bodies().get(0).z());
+        assertArrayEquals(etat.bodies().get(0).rotation(), demi.bodies().get(0).rotation());
+        assertArrayEquals(etat.bodies().get(0).linear(), demi.bodies().get(0).linear());
+        assertEquals(0.25f, demi.joints().get(1).misalignment(), "le désalignement est une longueur");
+        assertEquals(etat.joints().get(0).broken(), demi.joints().get(0).broken());
+        PersistedState aller = etat.scaled(2.0).scaled(0.5);
+        assertEquals(etat.bodies().get(0).x(), aller.bodies().get(0).x(), "× 2 puis × 0,5 : exact (puissances de deux)");
+        assertEquals(etat.joints(), aller.joints());
+    }
+
+    @Test
+    @DisplayName("ADR-189 D3 : axion:scale, les longueurs du NBT et des attaches changent d'échelle ; les bornes se lisent")
+    void leNbtChangeDEchelle() {
+        CompoundTag stored = new CompoundTag();
+        etat().write(stored);
+        AssemblyTags.putAttachments(stored, List.of(
+                new dev.axion.attach.AttachmentRecord("treuil", null, null, new int[] {1, 2, 3}, "winch", 4.0, "axion", 0),
+                new dev.axion.attach.AttachmentRecord("rigide", null, null, new int[] {1, 2, 3}, "weld", Double.NaN,
+                        "axion", 0)));
+        AssemblyTags.scaleLengths(stored, 2.0);
+        PersistedState doubled = PersistedState.read(stored).orElseThrow();
+        assertEquals(3.5, doubled.bodies().get(0).x());
+        assertEquals(1.0f, doubled.joints().get(1).misalignment());
+        List<dev.axion.attach.AttachmentRecord> posees = AssemblyTags.attachments(stored);
+        assertEquals(8.0, posees.get(0).length());
+        assertTrue(Double.isNaN(posees.get(1).length()), "sans longueur, rien à changer");
+
+        java.util.List<String> dits = new java.util.ArrayList<>();
+        assertEquals(1.0, AssemblyTags.scale(stored, dits::add), "sans clé : 1");
+        AssemblyTags.putScale(stored, 2.5);
+        assertEquals(2.5, AssemblyTags.scale(stored, dits::add));
+        AssemblyTags.putScale(stored, 1.0);
+        assertFalse(stored.contains(AssemblyTags.SCALE), "à 1, la clé est retirée");
+        stored.putDouble(AssemblyTags.SCALE, 0.0334);
+        assertEquals(1.0, AssemblyTags.scale(stored, dits::add), "hors bornes : lue comme 1");
+        stored.putDouble(AssemblyTags.SCALE, Double.NaN);
+        assertEquals(1.0, AssemblyTags.scale(stored, dits::add));
+        stored.putString(AssemblyTags.SCALE, "grand");
+        assertEquals(1.0, AssemblyTags.scale(stored, dits::add));
+        assertEquals(3, dits.size(), "chaque valeur refusée est dite");
+        stored.putDouble(AssemblyTags.SCALE, 1.23456);
+        assertEquals(1.235, AssemblyTags.scale(stored, dits::add), 1e-12, "arrondie au millième");
+    }
+
+    @Test
     @DisplayName("ADR-153 D2 : le sommeil est le bit 0 de axion:flags, les bits réservés restent")
     void drapeaux() {
         CompoundTag gardees = new CompoundTag();

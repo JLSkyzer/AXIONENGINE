@@ -218,7 +218,7 @@ public final class DashboardOverlay {
             return assembly.predictedView();
         }
         Interpolation.VehiclePose vehicle = shown.vehicle();
-        Definition definition = runtime.definitions().get(assembly.definitionId()).orElse(null);
+        Definition definition = assembly.readDefinition();
         List<dev.axion.entity.VehicleSnapshot.Wheel> wheels = new java.util.ArrayList<>();
         List<String> variableNames = new java.util.ArrayList<>();
         double[] variableValues = new double[0];
@@ -370,7 +370,7 @@ public final class DashboardOverlay {
             probes.clear();
             probedFor = runtime;
         }
-        Definition definition = runtime.definitions().get(assembly.definitionId()).orElse(null);
+        Definition definition = assembly.readDefinition();
         List<VehicleDashboard.Gauge> gauges = dashboard.gauges();
         if (definition == null) {
             return new ProceduralTracks.Probe[gauges.size()];

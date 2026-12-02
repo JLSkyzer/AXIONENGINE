@@ -520,6 +520,16 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public double scale() {
+            return entity.scale();
+        }
+
+        @Override
+        public void setScale(double factor) {
+            serverSide().setScale(factor);
+        }
+
+        @Override
         public Transform transform() {
             return new Transform(entity.position(), entity.orientation(), new Vec3(1, 1, 1));
         }

@@ -351,6 +351,19 @@ il suffit (couple aux roues, paramètres).
 Redonnée à chaque tick, une force pousse en continu ; donnée une seule fois, elle vaut `F × 0,05` N·s. Elle réveille
 le corps ; donnée avant que le moteur ne simule l'assembly, ou à une assembly suspendue, elle se perd.
 
+Un administrateur **change sa taille** : `/axion scale <cible> <facteur>` (de 0,1 à 10) ; sans facteur, la commande dit ce que
+l'assembly tient. Ton mod, par l'API :
+
+```java
+assembly.setScale(0.5);   // au serveur ; assembly.scale() relit le facteur demandé
+```
+
+Le facteur **multiplie** l'échelle de la definition ; le moteur relie l'assembly à une variante de sa definition à cette
+échelle, au tick suivant, comme à un rechargement : ses occupants gardent leur siège, ses vitesses leur valeur, son corps
+racine reste où il est. L'échelle se sauve avec l'assembly. Voir [l'échelle d'une instance](../PHYSICS.md#échelle-dune-instance)
+pour les bornes et le plafond de variantes (`content.max_scale_variants`). Un écouteur d'assemblies la reçoit :
+`scaled(assembly, from, to)`.
+
 Un administrateur **nomme** une assembly, comme toute entité : `/axion rename <cible> <nom>`. Le nom s'affiche
 au-dessus d'elle et se sauvegarde.
 

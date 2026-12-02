@@ -4009,8 +4009,11 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            cube à 0,5 saute de 3,25 m contre 5 cm, à masse déclarée les deux de 1,27 m). L'échelle d'une instance par commande reste
            à part : [ADR-189](../docs/decisions/ADR-189.md) **accepté** par Killian le 2026-12-02 (Q1 à Q4 comme recommandé ; A41) :
            1 variantes de definition, plafond (FAITE le 2026-12-02 : `acquire`/`release`, `content.max_scale_variants`) ;
-           2 facteur d'instance, sauvegarde, API, reliure à l'échelle, réseau, client ;
-           3 `/axion scale`, `defs info`, événement, film. Véhicule à roues à l'échelle 0,5 posé sur ses quatre roues en jeu (GameTest
+           2 facteur d'instance, sauvegarde, API, reliure à l'échelle, réseau, client (FAITE le 2026-12-02 : `setScale`,
+           `axion:scale`, `PersistedState.scaled`, GameTests `EchelleDInstanceGameTests` ; l'origine du corps racine, non son
+           centre de masse, reste en place) ;
+           3 `/axion scale`, `defs info`, événement (FAITE le 2026-12-02 : commande, `scaleVariantsOf`,
+           `AssemblyListener.scaled`, GameTest `adr189_laCommandeEtLEcouteurDisentLEchelle` ; film à tourner). Véhicule à roues à l'échelle 0,5 posé sur ses quatre roues en jeu (GameTest
            `adr188_unVehiculeAEchelleDeMoitieSePoseSurSesQuatreRoues`) ; non prouvé : qu'il roule, ni sièges et vues.
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en
            œuvre : écouteurs de la vie d'une assembly, des chocs et des commandes du conducteur ; coût d'un écouteur de

@@ -2997,3 +2997,19 @@ montré au premier push). Pour lui, prendre le bloc « Contenu obtenu » du jour
 (`gh run view <id> --log-failed`) plutôt que de supposer. Monter aussi `CompilerVersion.CURRENT` (Java), lancer
 `tools/ci/check_compiler_version.py`, et chercher les tests qui épinglent la valeur (`grep -rn "COMPILER_VERSION, 1" crates`).
 (2) Pas de Gradle, ni de Cargo qui reconstruit la bibliothèque native, tant qu'une CI locale ou un GameTest tourne dans le dépôt.
+
+## 2026-12-02 — ADR-189 : une clé NBT publiée, et chaque écriture de donnée synchronisée sous garde
+
+**Ce qui a mal tourné.** Deux tests ont échoué après l'ajout de l'échelle d'instance : `PublishedPersistenceSchemaTest`
+(la clé `axion:scale` figurait dans `persistence-6.md` mais pas dans l'étiquette du test) et `AuthoritativeThreadTest` (INV-03 :
+un `entityData.set` appelé depuis un chemin non gardé).
+
+**Cause.** (1) Ce test compare les clés du document publié à celles que le code écrit : ajouter une clé au document sans que
+l'étiquette de test la porte fait diverger les deux. (2) `tryWanted()` écrivait la donnée synchronisée sans passer par
+`AuthoritativeThread.require()`.
+
+**Règle.** (1) Une clé NBT facultative s'ajoute **ensemble** au code d'écriture, au document `docs/schema/persistence-N.md` et à
+l'étiquette de `PublishedPersistenceSchemaTest`. (2) Tout chemin qui appelle `SynchedEntityData.set` assert `AuthoritativeThread`
+avant ; une fonction partagée avec le client ne l'écrit pas, elle rend un booléen et c'est l'appelant serveur qui écrit.
+(3) Le point qui reste en place quand une instance change d'échelle est l'**origine du corps racine**, non son centre de masse
+(Java ne connaît pas ce dernier) : écart consigné en précision d'ADR-189.

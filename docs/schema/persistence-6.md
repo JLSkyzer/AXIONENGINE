@@ -36,6 +36,7 @@ axion:rev     int       révision de la definition à laquelle l'état a été �
 axion:sha     string    empreinte SHA-256 du contenu de cette definition, en hexadécimal
 axion:energy  compound  contenu de chaque réserve d'énergie, par nom (ADR-176 D3, ADR-182), absente sans énergie
 axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), absente si aucun pneu n'est usé
+axion:scale   double    facteur d'échelle de l'instance (ADR-189 D4), de 0,1 à 10, absente : 1
 ```
 
 - **`axion:bodies`**, pour chaque corps autre que le corps racine : `node u32` (node racine du corps dans
@@ -60,6 +61,16 @@ axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), abse
   la position de son entité. Une orientation unitaire au flottant près est rendue au bit près.
 - **Chargement.** Toute assembly chargée est créée endormie (22.4), puis réveillée par la gestion
   d'activité ; ses vitesses lui sont rendues au réveil.
+
+### `axion:scale`
+
+Le facteur d'échelle de l'instance (ADR-189), en `double` arrondi au millième : l'assembly est écrite à l'échelle de sa
+definition multipliée par ce facteur, et son état — poses des corps secondaires, désalignement des joints, longueur des
+attaches — est en blocs à cette échelle. Absente, elle vaut 1 ; à 1 elle n'est pas écrite. Une valeur qui n'est pas un
+nombre de 0,1 à 10 se lit 1, et se dit au journal. C'est une clé optionnelle du schéma 6 : le format garde sa version, un
+lecteur d'avant l'ignore (il la garde et la réécrit, comme toute clé qu'il ne comprend pas, R-1710) et rend l'instance à
+l'échelle de sa definition — avec un état écrit à l'échelle `f`, ses corps secondaires s'y trouvent à une distance qui n'est pas
+la leur : à ne pas lire avec une version qui ne connaît pas ADR-189.
 
 ### `axion:atts`
 

@@ -66,6 +66,17 @@ class DefinitionsReportTest {
     }
 
     @Test
+    @DisplayName("ADR-189 : le détail d'une definition dit les variantes d'échelle que le moteur en tient")
+    void detailAvecVariantes() {
+        List<String> sans = DefinitionsReport.info(registre(), "mymod:caisse", cle -> Optional.empty());
+        assertTrue(sans.stream().noneMatch(ligne -> ligne.contains("variantes d'échelle")), sans::toString);
+        List<String> avec = DefinitionsReport.info(registre(), "mymod:caisse", cle -> Optional.empty(),
+                base -> List.of(base + "#scale=0.5", base + "#scale=2.0"));
+        assertTrue(avec.stream().anyMatch(ligne -> ligne.startsWith("  variantes d'échelle tenues : mymod:caisse#scale=0.5,"
+                + " mymod:caisse#scale=2.0")), avec::toString);
+    }
+
+    @Test
     @DisplayName("ADR-170 : le détail d'un véhicule dit ses vues et son tableau de bord, déclarés ou par défaut")
     void vuesEtTableau() {
         String siege = "\"seats\": [{\"name\": \"pilote\", \"node\": \"n\", \"role\": \"driver\"}]";

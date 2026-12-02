@@ -1312,6 +1312,23 @@ public final class AxionRuntime {
     }
 
     /**
+     * {@return les identifiants des variantes d'échelle en vie d'une definition de base, dans l'ordre (ADR-189 D2)}
+     *
+     * @param baseId la definition de base
+     */
+    public List<String> scaleVariantsOf(String baseId) {
+        DefinitionCompilation compiling = compilation;
+        return compiling == null ? List.of() : compiling.variantDefinitions().stream().map(Definition::id)
+                .filter(id -> Definition.baseOf(id).equals(baseId)).sorted().toList();
+    }
+
+    /** {@return le nombre de variantes d'échelle en vie, que tiennent les instances (ADR-189 D2)} */
+    public int scaleVariantCount() {
+        DefinitionCompilation compiling = compilation;
+        return compiling == null ? 0 : compiling.variantCount();
+    }
+
+    /**
      * Rend une variante d'échelle que prenait une instance (ADR-189 D2).
      *
      * @param id ce que {@link #acquireScale} a rendu

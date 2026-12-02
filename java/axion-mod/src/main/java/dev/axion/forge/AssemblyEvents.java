@@ -56,6 +56,23 @@ final class AssemblyEvents {
     }
 
     /**
+     * Une assembly vient de changer d'échelle (ADR-189).
+     *
+     * @param assembly l'assembly, reliée à sa nouvelle variante
+     * @param from le facteur d'instance qu'elle tenait
+     * @param to le facteur d'instance qu'elle tient
+     */
+    static void scaled(AxionEntity assembly, double from, double to) {
+        var listeners = ContentListeners.assemblyListeners();
+        if (listeners.isEmpty()) {
+            return;
+        }
+        Assembly view = ForgeAxionApi.view(assembly);
+        ContentListeners.notify(listeners, listener -> listener.scaled(view, from, to),
+                "le changement d'échelle d'une assembly");
+    }
+
+    /**
      * {@return la cause de disparition que dit une raison de retrait de Minecraft}
      *
      * @param reason la raison

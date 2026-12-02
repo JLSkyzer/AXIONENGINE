@@ -66,6 +66,20 @@ public final class DefinitionsReport {
      * @return les lignes du rapport
      */
     public static List<String> info(DefinitionRegistry registry, String id, Function<String, Optional<String>> source) {
+        return info(registry, id, source, base -> List.of());
+    }
+
+    /**
+     * Le détail d'une definition, avec les variantes d'échelle que le moteur en tient (ADR-189).
+     *
+     * @param registry les definitions chargées
+     * @param id l'identifiant demandé
+     * @param source qui a enregistré une definition, par son emplacement
+     * @param variants les identifiants des variantes d'échelle en vie d'une definition de base
+     * @return les lignes du rapport
+     */
+    public static List<String> info(DefinitionRegistry registry, String id, Function<String, Optional<String>> source,
+            Function<String, List<String>> variants) {
         Optional<Definition> loaded = registry.get(id);
         if (loaded.isPresent()) {
             Definition definition = loaded.get();
@@ -76,6 +90,14 @@ public final class DefinitionsReport {
             lines.add("  schéma : " + definition.schema());
             lines.add("  enregistrée par : " + source.apply(definition.location()).orElse(definition.location()));
             lines.add("  empreinte : " + definition.sha256().substring(0, 16));
+            if (definition.scale() != 1.0) {
+                lines.add("  échelle de la definition : " + number(definition.scale()) + " (ADR-188)");
+            }
+            List<String> held = variants.apply(id);
+            if (!held.isEmpty()) {
+                lines.add("  variantes d'échelle tenues : " + String.join(", ", held)
+                        + " (une par échelle effective, partagée par les instances ; ADR-189)");
+            }
             energy(definition.root(), lines);
             seated(definition.root(), lines);
             sockets(definition.root(), lines);

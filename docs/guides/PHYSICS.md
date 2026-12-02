@@ -200,8 +200,31 @@ Un champ racine `scale` (schéma 9, de 0,1 à 10, 1 par défaut) agrandit ou ré
 - Un asset qui a déjà son échelle (`scale` d'un `.axion.json`) la garde : les deux se multiplient. À 1, rien ne change, pas
   un octet. L'empreinte de la definition et sa révision sont celles de ce que l'auteur a écrit.
 - Deux definitions du même modèle à deux échelles compilent le modèle deux fois, sous deux identifiants : chacune lit le sien.
-- L'échelle est celle de la definition, pas d'une instance : une commande qui agrandit une assembly posée est un autre
-  chantier.
+- Cette échelle est celle de la definition ; celle d'une instance se règle à part, ci-dessous.
+
+### Échelle d'une instance
+
+Une assembly posée peut changer de taille, sans toucher à sa definition ([ADR-189](../decisions/ADR-189.md)) :
+
+```java
+assembly.setScale(0.5);   // au serveur ; assembly.scale() relit le facteur
+```
+
+- Le **facteur** va de 0,1 à 10 (arrondi au millième) et **multiplie** l'échelle de la definition ; le produit doit lui aussi
+  tenir de 0,1 à 10 (une definition à 4 refuse 3). Hors bornes, ou plafond atteint, `setScale` lève une
+  `IllegalArgumentException` qui dit pourquoi.
+- Le moteur compile **une variante de la definition par échelle** (`<id>#scale=<échelle>`), à la demande, partagée par toutes
+  les instances de la même échelle et retirée avec la dernière. Une session en tient au plus `content.max_scale_variants`
+  (64 par défaut) ; la variante de trop est refusée en nommant ce réglage.
+- Changer d'échelle **relie l'instance** à sa variante, comme un rechargement de definition : son corps natif est recréé au
+  tick suivant. Ses **occupants** gardent leur siège, ses attaches se rétablissent, ses vitesses, ses angles et ses masses
+  gardent leur valeur ; les longueurs de son état — position des corps secondaires, désalignement des joints, longueur des
+  attaches — suivent le rapport des échelles. Le **corps racine reste où il est**, son origine en place : une assembly posée
+  au sol peut se trouver un instant dans le sol ou en l'air, la physique la remet d'aplomb.
+- Le facteur **se sauve** (`axion:scale`, [persistance](../schema/persistence-6.md)) et se relit : l'instance renaît à sa
+  taille. Les clients le reçoivent, prennent la variante et gardent l'ancienne jusqu'à ce qu'elle soit prête : jamais une
+  moitié de l'une et de l'autre.
+- Une échelle qui **s'anime** (grandir sous les yeux) n'est pas prévue : le changement est instantané.
 
 ### Erreurs, réseau et debug
 

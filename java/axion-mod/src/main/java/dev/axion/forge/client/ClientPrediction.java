@@ -746,7 +746,7 @@ public final class ClientPrediction {
                     || !(level.getEntity(id) instanceof AxionEntity entity)) {
                 continue;
             }
-            Definition definition = runtime.definitions().get(entity.definitionId()).orElse(null);
+            Definition definition = entity.readDefinition();
             DefinitionCompiler.Summary summary = definition == null ? null
                     : runtime.compiledDefinition(definition.id().toString()).orElse(null);
             if (summary == null) {
@@ -829,7 +829,7 @@ public final class ClientPrediction {
     private static boolean open(AxionEntity assembly, ClientLevel level) {
         close();
         AxionRuntime runtime = RuntimeAccess.get();
-        Definition definition = runtime.definitions().get(assembly.definitionId()).orElse(null);
+        Definition definition = assembly.readDefinition();
         DefinitionCompiler.Summary summary = definition == null ? null
                 : runtime.compiledDefinition(definition.id().toString()).orElse(null);
         if (summary == null) {

@@ -127,6 +127,25 @@ record PersistedState(
     }
 
     /**
+     * {@return le même état à une autre échelle, autour de l'origine du corps racine (ADR-189 D3)} Les longueurs sont
+     * multipliées par {@code ratio} : la pose de chaque corps secondaire par rapport au corps racine, qui reste en place,
+     * et le désalignement de chaque joint. Les vitesses, les angles et les orientations gardent leur valeur.
+     *
+     * @param ratio échelle d'arrivée sur échelle de départ, fini et positif
+     */
+    PersistedState scaled(double ratio) {
+        if (ratio == 1.0) {
+            return this;
+        }
+        List<Body> scaled = bodies.stream().map(body -> new Body(body.node(), body.name(),
+                position[0] + (body.x() - position[0]) * ratio, position[1] + (body.y() - position[1]) * ratio,
+                position[2] + (body.z() - position[2]) * ratio, body.rotation(), body.linear(), body.angular())).toList();
+        List<Joint> joints = this.joints.stream()
+                .map(joint -> new Joint(joint.broken(), (float) (joint.misalignment() * ratio), joint.name())).toList();
+        return new PersistedState(position, rotation, linear, angular, sleeping, scaled, joints);
+    }
+
+    /**
      * Écrit l'état dans les clés gardées d'une entité. Les bits réservés de {@link #FLAGS} qu'elles
      * portent déjà restent.
      */

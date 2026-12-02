@@ -61,6 +61,11 @@ registrar.registerAssemblyListener(new AssemblyListener() {
     public void removed(Assembly assembly, Cause cause) {
         // DESTROYED, UNLOADED (son chunk se décharge) ou LEFT_DIMENSION ; l'assembly est encore lisible
     }
+
+    @Override
+    public void scaled(Assembly assembly, double from, double to) {
+        // setScale ou /axion scale : l'assembly lit déjà le facteur `to`, son corps est recréé au tick suivant (ADR-189)
+    }
 });
 
 registrar.registerContactListener(new ContactListener() {

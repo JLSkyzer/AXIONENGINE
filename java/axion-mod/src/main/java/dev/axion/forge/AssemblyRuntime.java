@@ -274,8 +274,16 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         if (assembly.isInert()) {
             return false;
         }
-        Definition definition = definitions.get().get(assembly.definitionId()).orElse(null);
+        // ADR-189 : une instance à l'échelle lit la variante de sa definition, compilée sous son propre identifiant.
+        String compiledId = assembly.compiledId();
+        boolean scaled = !compiledId.equals(assembly.definitionId());
+        Definition definition = scaled
+                ? AxionEntities.held(compiledId).map(dev.axion.definition.HeldDefinition::definition).orElse(null)
+                : definitions.get().get(compiledId).orElse(null);
         if (definition == null) {
+            if (scaled && definitions.get().get(assembly.definitionId()).isPresent()) {
+                awaiting.add(assembly);
+            }
             return false;
         }
         DefinitionCompiler.Summary summary = compiled.apply(definition.id().toString()).orElse(null);
@@ -361,7 +369,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         for (int rootNode : Arrays.copyOfRange(roots, 1, roots.length)) {
             bodyNames.add(StateMatching.nameOf(nodeNames, rootNode));
         }
-        dev.axion.definition.Definition definition = AxionEntities.definitions().get(definitionId).orElse(null);
+        dev.axion.definition.Definition definition = held != null ? held.definition()
+                : AxionEntities.definitions().get(definitionId).orElse(null);
         StateMatching.Outcome outcome = StateMatching.match(saved, bodyNames,
                 StateMatching.jointNames(definition == null ? null : definition.root(), summary.joints()),
                 summary.joints(), nodeNames,

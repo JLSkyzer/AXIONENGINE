@@ -71,6 +71,12 @@ final class AssemblyTags {
     /** Le carburant et la batterie (ADR-176 D3) : {@code {fuel, battery}}, en {@code double}. */
     static final String ENERGY = "axion:energy";
 
+    /**
+     * Le facteur d'échelle de l'instance (ADR-189 D4), en {@code double} de 0,1 à 10 ; absente, il vaut 1. Une clé
+     * optionnelle du schéma 6 : un lecteur d'avant l'ignore et rend l'instance à l'échelle de sa definition.
+     */
+    static final String SCALE = "axion:scale";
+
     /** L'usure des pneus (ADR-176 D4) : un compound {@code <node de la roue> : double}, par nom de roue. */
     static final String WHEELS = "axion:wheels";
 
@@ -302,6 +308,63 @@ final class AssemblyTags {
             }
         }
         return saved;
+    }
+
+    /**
+     * {@return le facteur d'échelle gardé, arrondi au millième ; 1 sans clé, ou si la valeur n'est pas un nombre de 0,1 à
+     * 10} Un NBT ne fait pas foi (obligation 3.13) : une valeur hors bornes se lit comme l'absence, et {@code problem} le
+     * dit.
+     *
+     * @param stored les clés gardées
+     * @param problem reçoit ce qui n'a pas pu être lu
+     */
+    static double scale(CompoundTag stored, java.util.function.Consumer<String> problem) {
+        if (!stored.contains(SCALE)) {
+            return 1.0;
+        }
+        double factor = stored.contains(SCALE, Tag.TAG_ANY_NUMERIC) ? stored.getDouble(SCALE) : Double.NaN;
+        if (!(factor >= dev.axion.definition.DefinitionScale.MIN && factor <= dev.axion.definition.DefinitionScale.MAX)) {
+            problem.accept(SCALE + " vaut " + stored.get(SCALE) + ", hors de "
+                    + dev.axion.definition.DefinitionScale.MIN + " à " + dev.axion.definition.DefinitionScale.MAX
+                    + " : lue comme 1");
+            return 1.0;
+        }
+        return dev.axion.definition.Definition.roundedFactor(factor);
+    }
+
+    /**
+     * Écrit le facteur d'échelle ; à 1, la clé est retirée.
+     *
+     * @param stored les clés gardées
+     * @param factor le facteur
+     */
+    static void putScale(CompoundTag stored, double factor) {
+        if (factor == 1.0) {
+            stored.remove(SCALE);
+        } else {
+            stored.putDouble(SCALE, factor);
+        }
+    }
+
+    /**
+     * Met à une autre échelle ce qu'un NBT d'assembly garde en longueurs (ADR-189 D3) : les corps secondaires et les joints
+     * de l'état, autour de l'origine du corps racine, et la longueur des attaches. Les vitesses, les angles, les masses et
+     * le reste ne changent pas.
+     *
+     * @param stored les clés gardées, modifiées en place
+     * @param ratio échelle d'arrivée sur échelle de départ
+     */
+    static void scaleLengths(CompoundTag stored, double ratio) {
+        if (ratio == 1.0) {
+            return;
+        }
+        PersistedState.read(stored).ifPresent(state -> state.scaled(ratio).write(stored));
+        java.util.List<dev.axion.attach.AttachmentRecord> records = attachments(stored);
+        if (!records.isEmpty()) {
+            putAttachments(stored, records.stream()
+                    .map(record -> Double.isFinite(record.length()) ? record.withLength(record.length() * ratio) : record)
+                    .toList());
+        }
     }
 
     /**

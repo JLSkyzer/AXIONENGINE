@@ -1153,7 +1153,7 @@ public final class AxionRenderPass {
         if (runtime == null) {
             return null;
         }
-        Definition definition = runtime.definitions().get(assembly.definitionId()).orElse(null);
+        Definition definition = assembly.readDefinition();
         AssetRegistry assets = runtime.clientAssets();
         if (definition == null || assets == null) {
             return null;
@@ -1249,7 +1249,7 @@ public final class AxionRenderPass {
 
     /** {@return ce qu'on tire une fois d'une definition et de son conteneur compilé, ou {@code null} s'ils manquent} */
     private static Rig known(AxionRuntime runtime, AxionEntity assembly) {
-        Definition definition = runtime.definitions().get(assembly.definitionId()).orElse(null);
+        Definition definition = assembly.readDefinition();
         AssetRegistry assets = runtime.clientAssets();
         AssetRegistry.Published source = definition == null || assets == null ? null : assets.published(definition.assetKey());
         if (source == null) {
