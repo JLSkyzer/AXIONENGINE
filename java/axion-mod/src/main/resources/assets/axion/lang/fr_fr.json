@@ -23,6 +23,7 @@
   "axion.parameter.transmission.gear": "Rapport %s",
   "axion.parameter.motor.torque": "Couple du moteur électrique %s",
   "axion.parameter.motor.regen": "Récupération du moteur électrique %s",
+  "axion.parameter.coupling.ratio": "Rapport du couplage %s",
   "axion.parameter.brakes.front": "Freins avant",
   "axion.parameter.brakes.rear": "Freins arrière",
   "axion.parameter.brakes.handbrake": "Frein à main",

@@ -337,8 +337,11 @@ public final class SimCommandStream {
     /** Opcode {@code SET_PARAMETERS} (ADR-167 D6). */
     public static final int OP_SET_PARAMETERS = 18;
 
-    /** Taille de l'en-tête {@code SetParameters}, en octets : le handle, quinze valeurs, le nombre de rapports. */
-    public static final int SET_PARAMETERS_BYTES = 104;
+    /**
+     * Taille de l'en-tête {@code SetParameters}, en octets : le handle, trente-neuf valeurs, le nombre de rapports.
+     * 168 depuis le rapport de chaque couplage (ADR-188 D5).
+     */
+    public static final int SET_PARAMETERS_BYTES = 168;
 
     /**
      * Les paramètres que porte l'en-tête de {@code SET_PARAMETERS}, dans son ordre (ADR-167 D6) ; les rapports
@@ -354,7 +357,16 @@ public final class SimCommandStream {
             AssemblyParameters.MOTOR_SLOT + 3,
             // ADR-182, F : le facteur de la récupération de chacun.
             AssemblyParameters.REGEN_SLOT + 0, AssemblyParameters.REGEN_SLOT + 1, AssemblyParameters.REGEN_SLOT + 2,
-            AssemblyParameters.REGEN_SLOT + 3);
+            AssemblyParameters.REGEN_SLOT + 3,
+            // ADR-188 D5 : le rapport de chaque couplage, en valeur absolue, à son rang dans la definition.
+            AssemblyParameters.COUPLING_SLOT + 0, AssemblyParameters.COUPLING_SLOT + 1,
+            AssemblyParameters.COUPLING_SLOT + 2, AssemblyParameters.COUPLING_SLOT + 3,
+            AssemblyParameters.COUPLING_SLOT + 4, AssemblyParameters.COUPLING_SLOT + 5,
+            AssemblyParameters.COUPLING_SLOT + 6, AssemblyParameters.COUPLING_SLOT + 7,
+            AssemblyParameters.COUPLING_SLOT + 8, AssemblyParameters.COUPLING_SLOT + 9,
+            AssemblyParameters.COUPLING_SLOT + 10, AssemblyParameters.COUPLING_SLOT + 11,
+            AssemblyParameters.COUPLING_SLOT + 12, AssemblyParameters.COUPLING_SLOT + 13,
+            AssemblyParameters.COUPLING_SLOT + 14, AssemblyParameters.COUPLING_SLOT + 15);
 
     /** Opcode {@code SET_WHEEL_TORQUES} : le couple posé sur chaque roue d'un véhicule (R-1082, ADR-167 D9). */
     public static final int OP_SET_WHEEL_TORQUES = 19;

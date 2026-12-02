@@ -180,4 +180,40 @@ public final class JointsGameTests {
             helper.assertTrue(Math.abs(b + 2 * a) < 0.15 * 2 * a, "la seconde tourne deux fois, à l'envers : a=" + a + ", b=" + b);
         });
     }
+
+    /**
+     * ADR-188 D5 : le rapport d'un couplage se règle par instance, en route. Un modificateur pose 1 au lieu de 2 pendant
+     * que la première roue tourne ; dès lors, la seconde ne tourne plus qu'autant que la première, toujours à l'envers.
+     * Sans le réglage, elle aurait fait deux fois sa course.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 500)
+    public static void adr188_unRapportRegleEnRouteEstSuivi(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity engrenage = AssembliesDeTest.poser(
+                helper, "axion:test/joints/engrenage", new Vec3(3.5, DESSUS_DALLE + 0.05, 4.0), DROIT);
+        double[] depart = new double[2];
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    AssemblyState etat = engrenage.netState();
+                    helper.assertTrue(engrenage.parameters() != null && etat != null && etat.bodies().size() == 2,
+                            "compilée");
+                    helper.assertTrue(autourDeZ(etat.bodies().get(0).quaternion()) > 0.4, "la roue menée tourne déjà");
+                })
+                .thenExecute(() -> {
+                    AssemblyState etat = engrenage.netState();
+                    depart[0] = autourDeZ(etat.bodies().get(0).quaternion());
+                    depart[1] = autourDeZ(etat.bodies().get(1).quaternion());
+                    engrenage.parameters().modify(new dev.axion.api.assembly.Modifier("essai:direct",
+                            dev.axion.api.assembly.Parameters.couplingRatio("reducteur"),
+                            dev.axion.api.assembly.Modifier.Operation.ADD, -1.0), dev.axion.entity.AssemblyParameters.API);
+                })
+                .thenWaitUntil(() -> {
+                    AssemblyState etat = engrenage.netState();
+                    double a = autourDeZ(etat.bodies().get(0).quaternion()) - depart[0];
+                    helper.assertTrue(a > 0.5, "la première roue a encore avancé de 0,5 rad : " + a);
+                    double b = autourDeZ(etat.bodies().get(1).quaternion()) - depart[1];
+                    helper.assertTrue(Math.abs(b + a) < 0.2 * a, "la seconde suit à 1 : 1, à l'envers : a=" + a + ", b=" + b);
+                })
+                .thenSucceed();
+    }
 }

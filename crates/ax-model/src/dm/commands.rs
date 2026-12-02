@@ -315,7 +315,7 @@ impl SetVehicleInput {
     pub const BYTES: usize = 36;
 }
 
-/// En-tête de `SET_PARAMETERS` (ADR-167 D6) : 88 octets, puis `gear_count` rapports en `f32`.
+/// En-tête de `SET_PARAMETERS` (ADR-167 D6) : 168 octets, puis `gear_count` rapports en `f32`.
 ///
 /// Chaque champ porte la **valeur effective** d'un paramètre, dans l'unité de la definition, ou **NaN** pour garder
 /// la base : une assembly sans masse déclarée, un véhicule sans moteur, une assembly qui n'est pas un véhicule. Les
@@ -361,6 +361,9 @@ pub struct SetParameters {
     pub motor_torque: [f32; 4],
     /// `motor.<nom>.regen` de chaque moteur électrique, à son rang : le facteur de sa récupération (ADR-182, F).
     pub motor_regen: [f32; 4],
+    /// `coupling.<nom>.ratio` de chaque couplage, à son rang dans la definition : la **valeur absolue** de son rapport,
+    /// que le natif remet au signe de celui de la fiche (ADR-188 D5). NaN garde la fiche.
+    pub coupling_ratio: [f32; super::joints::MAX_COUPLINGS],
     /// Nombre de rapports qui suivent : celui de la table de la definition, ou 0.
     pub gear_count: u16,
     /// Réservé, à zéro.
@@ -369,7 +372,10 @@ pub struct SetParameters {
 
 impl SetParameters {
     /// Taille de l'en-tête sur la frontière, en octets.
-    pub const BYTES: usize = 104;
+    pub const BYTES: usize = 168;
+
+    /// Rang, dans l'en-tête, du nombre de rapports (`u16`).
+    pub const GEAR_COUNT_OFFSET: usize = 164;
 }
 
 /// En-tête de `SET_WHEEL_TORQUES` (R-1082, ADR-167 D9) : 12 octets, puis `count` couples en `f32`.
@@ -1331,7 +1337,8 @@ mod tests {
         assert_eq!(offset_of!(SetParameters, downforce_rear), 64);
         assert_eq!(offset_of!(SetParameters, motor_torque), 68);
         assert_eq!(offset_of!(SetParameters, motor_regen), 84);
-        assert_eq!(offset_of!(SetParameters, gear_count), 100);
+        assert_eq!(offset_of!(SetParameters, coupling_ratio), 100);
+        assert_eq!(offset_of!(SetParameters, gear_count), 164);
     }
 
     #[test]

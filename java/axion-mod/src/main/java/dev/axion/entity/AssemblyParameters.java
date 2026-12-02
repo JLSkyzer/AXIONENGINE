@@ -331,7 +331,9 @@ public final class AssemblyParameters {
                     ? motorTorque(Integer.parseInt(name.substring(MOTOR_SLOT.length())))
                     : name.startsWith(REGEN_SLOT)
                             ? motorRegen(Integer.parseInt(name.substring(REGEN_SLOT.length())))
-                            : tuning.indexOf(name);
+                            : name.startsWith(COUPLING_SLOT)
+                                    ? couplingRatio(Integer.parseInt(name.substring(COUPLING_SLOT.length())))
+                                    : tuning.indexOf(name);
             fields[i] = index < 0 ? Float.NaN : (float) values[index];
         }
         return fields;
@@ -345,6 +347,24 @@ public final class AssemblyParameters {
 
     /** Le préfixe d'un champ qui désigne la récupération d'un moteur électrique par son rang (ADR-182, F). */
     public static final String REGEN_SLOT = "regen#";
+
+    /**
+     * Le préfixe d'un champ qui désigne le rapport d'un couplage par son rang dans la definition (ADR-188 D5) :
+     * {@code coupling#0} est celui du premier couplage déclaré, quel que soit son nom.
+     */
+    public static final String COUPLING_SLOT = "coupling#";
+
+    /** {@return le rang, dans la table, du rapport du couplage de rang {@code coupling} ; -1 sans} */
+    private int couplingRatio(int coupling) {
+        int seen = 0;
+        for (int i = 0; i < tuning.size(); i++) {
+            String name = tuning.get(i).name();
+            if (name.startsWith("coupling.") && name.endsWith(".ratio") && name.indexOf(':') < 0 && seen++ == coupling) {
+                return i;
+            }
+        }
+        return -1;
+    }
 
     /** {@return le rang, dans la table, du facteur de récupération du moteur électrique de rang {@code motor} ; -1 sans} */
     private int motorRegen(int motor) {

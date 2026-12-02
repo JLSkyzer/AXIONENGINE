@@ -63,6 +63,54 @@ class TuningTest {
         assertEquals(1800, base(tuning, Parameters.BRAKES_REAR), "le défaut de 12.6");
     }
 
+    /** Un mécanisme à deux couplages, dont l'un à l'envers (ADR-188). */
+    private static final String MECANISME = "{\"schema\": 9, \"asset\": \"mymod:models/pickup.glb\","
+            + " \"kind\": \"articulated\", \"physics\": {\"mass\": 30.0, \"collides_with\": [\"world\"]},"
+            + " \"bodies\": [{\"name\": \"chassis\", \"root_node\": \"chassis\", \"mass\": 10.0}],"
+            + " \"joints\": [{\"name\": \"arbre_a\", \"type\": \"revolute\", \"a\": \"chassis\","
+            + " \"b_node\": \"roue_a\", \"axis\": [0, 0, 1]}, {\"name\": \"arbre_b\", \"type\": \"revolute\","
+            + " \"a\": \"chassis\", \"b_node\": \"roue_b\", \"axis\": [0, 0, 1]}, {\"name\": \"coulisse\","
+            + " \"type\": \"prismatic\", \"a\": \"chassis\", \"b_node\": \"chariot\", \"axis\": [1, 0, 0]}],"
+            + " \"couplings\": [{\"name\": \"reducteur\", \"type\": \"gear\", \"joints\": [\"arbre_a\","
+            + " \"arbre_b\"], \"ratio\": -2.0}, {\"name\": \"cremaillere\", \"type\": \"rack\","
+            + " \"joints\": [\"arbre_b\", \"coulisse\"], \"ratio\": 0.25}] RANGES}";
+
+    private static Tuning mecanisme(String ranges) throws DefinitionException {
+        Definition definition = DefinitionRegistry.read("mymod:axion/definitions/pickup.json",
+                MECANISME.replace(" RANGES", ranges).getBytes(StandardCharsets.UTF_8), REGLES);
+        return Tuning.of("mymod:essai", definition.root());
+    }
+
+    @Test
+    @DisplayName("ADR-188 D5 : un paramètre par couplage, sa valeur absolue, de 0,001 à 1000 ; le signe reste celui de la fiche")
+    void rapportsDeCouplage() throws DefinitionException {
+        Tuning tuning = mecanisme("");
+        assertEquals(List.of(Parameters.MASS, Parameters.couplingRatio("reducteur"),
+                Parameters.couplingRatio("cremaillere")), tuning.names());
+        assertEquals("coupling.reducteur.ratio", Parameters.couplingRatio("reducteur"));
+        assertEquals(2.0, base(tuning, Parameters.couplingRatio("reducteur")), "la valeur absolue de -2");
+        assertEquals(0.25, base(tuning, Parameters.couplingRatio("cremaillere")));
+        Tuning.Parameter rapport = tuning.get(tuning.indexOf(Parameters.couplingRatio("reducteur")));
+        assertNull(rapport.refusal(3.0));
+        assertTrue(rapport.refusal(0.0005) != null, "sous 0,001 : refusé");
+        assertTrue(rapport.refusal(0.0) != null, "nul : refusé");
+        assertTrue(rapport.refusal(2000.0) != null, "au-delà de 1000 : refusé");
+        assertTrue(rapport.refusal(-3.0) != null, "négatif : le sens est celui de la fiche, il ne se règle pas");
+        assertEquals("axion.parameter.coupling.ratio", Parameters.translationKey(rapport.name()));
+    }
+
+    @Test
+    @DisplayName("ADR-188 D5 : tuning.ranges borne le rapport d'un couplage, et refuse un couplage qui n'existe pas")
+    void plageDUnRapportDeCouplage() throws DefinitionException {
+        Tuning borne = mecanisme(", \"tuning\": {\"ranges\": {\"coupling.reducteur.ratio\": {\"min\": 1.0, \"max\": 4.0}}}");
+        Tuning.Parameter rapport = borne.get(borne.indexOf(Parameters.couplingRatio("reducteur")));
+        assertNull(rapport.refusal(4.0));
+        assertTrue(rapport.refusal(5.0) != null, "au-delà de la plage de la definition");
+        DefinitionException inconnu = assertThrows(DefinitionException.class, () -> mecanisme(
+                ", \"tuning\": {\"ranges\": {\"coupling.absent.ratio\": {\"min\": 1.0, \"max\": 4.0}}}"));
+        assertTrue(inconnu.getMessage().contains("coupling.absent.ratio"), inconnu.getMessage());
+    }
+
     @Test
     @DisplayName("D1 : sans masse déclarée ni moteur, ni mass ni moteur ; une boîte directe n'a ni rapports ni passage")
     void ceQuiNExistePas() throws DefinitionException {

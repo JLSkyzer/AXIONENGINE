@@ -409,3 +409,85 @@ fn les_couplages_partent_avec_les_joints_de_leur_assembly() {
         "le couplage a disparu avec ses joints"
     );
 }
+
+/// Un engrenage de rapport `base` sur le train d'essai.
+fn train_couple(base: f32) -> (Train, ax_physics::CouplingId) {
+    let mut t = train();
+    let id = t
+        .world
+        .add_coupling(
+            ASSEMBLY,
+            0,
+            &CouplingSpec {
+                kind: CouplingKind::Gear,
+                joint_a: t.arbre_entree,
+                joint_b: t.arbre_sortie,
+                ratio: base,
+            },
+        )
+        .unwrap();
+    (t, id)
+}
+
+/// Les rapports d'une assembly : `magnitude` au rang 0, NaN ailleurs.
+fn regler(magnitude: f32) -> [f32; MAX_COUPLINGS] {
+    let mut rapports = [f32::NAN; MAX_COUPLINGS];
+    rapports[0] = magnitude;
+    rapports
+}
+
+#[test]
+fn un_rapport_regle_en_route_est_tenu_aussitot() {
+    // ADR-188 D5 : le rapport change sans que le couplage rattrape l'écart de position que l'ancien aurait laissé.
+    let (mut t, id) = train_couple(2.0);
+    mener(&mut t, 60, 40.0);
+    assert_eq!(t.world.set_coupling_ratios(ASSEMBLY, &regler(3.0)), 1);
+    assert_eq!(t.world.coupling_ratio(id), Some(3.0));
+    let vitesses = mener(&mut t, 90, 40.0);
+    let pire = vitesses
+        .iter()
+        .skip(3)
+        .map(|(e, s)| ((s + 3.0 * e).abs()) / (3.0 * e.abs()))
+        .fold(0.0f32, f32::max);
+    assert!(
+        pire < TOLERANCE_RAPPORT,
+        "le nouveau rapport est tenu à {:.2} %",
+        pire * 100.0
+    );
+    let ecart = t.world.coupling_report(id).unwrap().position_error.abs();
+    assert!(ecart < 0.05, "écart de position {ecart} rad, sans saut");
+}
+
+#[test]
+fn le_signe_de_la_fiche_ne_change_pas_et_nan_la_rend() {
+    // Un engrenage de rapport −2 tourne dans le même sens : la valeur absolue réglée garde ce sens.
+    let (mut t, id) = train_couple(-2.0);
+    assert_eq!(t.world.set_coupling_ratios(ASSEMBLY, &regler(3.0)), 1);
+    assert_eq!(t.world.coupling_ratio(id), Some(-3.0));
+    // Hors de 0,001 à 1000, ou non fini : la fiche.
+    for invalide in [0.0, 0.0005, 5000.0, f32::INFINITY, -3.0, f32::NAN] {
+        t.world.set_coupling_ratios(ASSEMBLY, &regler(3.0));
+        t.world.set_coupling_ratios(ASSEMBLY, &regler(invalide));
+        assert_eq!(t.world.coupling_ratio(id), Some(-2.0), "{invalide}");
+    }
+    // Une assembly inconnue, ou sans couplage, ne change rien.
+    let autre = Handle {
+        index: 9,
+        generation: 1,
+    };
+    assert_eq!(t.world.set_coupling_ratios(autre, &regler(3.0)), 0);
+}
+
+#[test]
+fn un_rapport_regle_donne_les_memes_bits() {
+    let mesure = || {
+        let (mut t, _) = train_couple(2.0);
+        mener(&mut t, 40, 40.0);
+        t.world.set_coupling_ratios(ASSEMBLY, &regler(0.5));
+        mener(&mut t, 40, 40.0)
+            .into_iter()
+            .map(|(e, s)| (e.to_bits(), s.to_bits()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(mesure(), mesure());
+}

@@ -109,6 +109,17 @@ public interface Parameters {
     }
 
     /**
+     * {@return le nom du paramètre du rapport d'un couplage (ADR-188 D5)} C'est la <strong>valeur absolue</strong> du
+     * rapport, de 0,001 à 1000 : le signe, qui dit le sens d'un engrenage ou d'une crémaillère, reste celui de la
+     * definition. Seulement pour une definition qui déclare ce couplage.
+     *
+     * @param coupling le nom du couplage dans {@code couplings}
+     */
+    static String couplingRatio(String coupling) {
+        return "coupling." + coupling + ".ratio";
+    }
+
+    /**
      * {@return la clé de traduction du nom d'un paramètre (ADR-167 D10)}, pour l'écran d'un mod d'améliorations :
      * <ul>
      *   <li>{@code axion.parameter.<nom>} pour un paramètre d'AXION, traduit par AXION en français et en anglais
@@ -117,6 +128,7 @@ public interface Parameters {
      *       ({@code Component.translatable(clé, rang)}) ;</li>
      *   <li>{@code axion.parameter.motor.torque} pour le couple d'un moteur électrique : son nom se passe en
      *       argument ;</li>
+     *   <li>{@code axion.parameter.coupling.ratio} pour le rapport d'un couplage : son nom se passe en argument ;</li>
      *   <li>{@code <espace de noms>.parameter.<chemin>} pour le paramètre d'un addon, que son mod traduit
      *       ({@code turbo:boost_max} → {@code turbo.parameter.boost_max}).</li>
      * </ul>
@@ -130,6 +142,9 @@ public interface Parameters {
         }
         if (name.startsWith("motor.") && name.endsWith(".regen")) {
             return "axion.parameter.motor.regen";
+        }
+        if (name.startsWith("coupling.") && name.endsWith(".ratio")) {
+            return "axion.parameter.coupling.ratio";
         }
         if (name.startsWith("motor.") && name.endsWith(".torque")) {
             return "axion.parameter.motor.torque";

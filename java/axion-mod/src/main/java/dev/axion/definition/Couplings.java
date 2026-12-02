@@ -40,6 +40,29 @@ final class Couplings {
     private Couplings() {}
 
     /**
+     * Ajoute à la table des paramètres le rapport de chaque couplage d'une definition (ADR-188 D5) : {@code
+     * coupling.<nom>.ratio}, sa valeur absolue, dans les bornes du natif ; le signe est celui de la fiche et ne se règle
+     * pas. L'ordre est celui de {@code couplings}, que le natif suit par rang.
+     *
+     * @param root la definition acceptée
+     * @param found la table en cours
+     */
+    static void parameters(JsonObject root, List<Tuning.Parameter> found) {
+        if (!(root.get("couplings") instanceof JsonArray couplings)) {
+            return;
+        }
+        for (JsonElement element : couplings) {
+            if (element instanceof JsonObject coupling && coupling.get("name") instanceof JsonPrimitive name
+                    && coupling.get("ratio") instanceof JsonPrimitive ratio) {
+                found.add(new Tuning.Parameter(dev.axion.api.assembly.Parameters.couplingRatio(name.getAsString()), "",
+                        Math.abs(ratio.getAsDouble()),
+                        new dev.axion.api.assembly.Parameters.Range(RATIO_MIN, true, RATIO_MAX, true),
+                        Tuning.unbounded()));
+            }
+        }
+    }
+
+    /**
      * Juge les couplages d'une definition de schéma 9.
      *
      * @param root la definition

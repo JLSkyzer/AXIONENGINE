@@ -169,6 +169,10 @@ schéma 9) :
 - Le couplage n'a ni plage, ni moteur, ni friction : ceux des deux joints valent. Une charge sur l'un se transmet à l'autre,
   multipliée ou divisée par le rapport ; un joint qui rompt rompt le couplage.
 - Le `ratio` va de 0,001 à 1000 en valeur absolue ; seize couplages au plus par assembly ; les deux joints sont distincts.
+- Le rapport se règle **par instance**, comme les autres [paramètres](addons/regler.fr.md) : `coupling.<nom>.ratio`, sa
+  valeur absolue, de 0,001 à 1000 (et dans la plage de `tuning.ranges`, si la definition en donne une). Le sens reste celui
+  de la fiche : un engrenage ne change pas de sens en route. Un rapport qui change prend effet au sous-pas suivant, sans
+  rattraper la position que l'ancien aurait laissée.
 - Le natif l'impose à chaque sous-pas, après la résolution des joints : le rapport des vitesses est tenu à la fin du
   sous-pas, et la position garde un écart que l'essai a mesuré, **0,025 rad** (1,5°) pour un engrenage de 2:1 mené par un
   couple constant. Deux couplages qui se contredisent — une boucle d'engrenages qui ne tourne pas — ne sont pas jugés : le

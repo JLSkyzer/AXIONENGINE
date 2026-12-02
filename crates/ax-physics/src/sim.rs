@@ -20,7 +20,7 @@ use crate::forces::FluidEnvironment;
 use crate::forces::FluidVolume;
 use crate::governor::{DegradationLevel, DegradationTransition, Governor};
 use crate::groups::CollisionGroups;
-use crate::joint::JointSpec;
+use crate::joint::{JointSpec, MAX_COUPLINGS};
 use crate::materials::MaterialTable;
 use crate::proxies::EntityProxy;
 use crate::query::AssemblyRayHit;
@@ -1737,6 +1737,24 @@ impl SimDriver {
             }
         }
         sim.world.set_vehicle_tuning(handle, tuning);
+        true
+    }
+
+    /// Applique, de `SET_PARAMETERS`, le rapport de chaque couplage de l'assembly (ADR-188 D5) : la valeur absolue de chacun,
+    /// à son rang dans la definition ; NaN garde la fiche. Faux pour une assembly inconnue.
+    pub fn apply_set_coupling_ratios(
+        &mut self,
+        handle: Handle,
+        magnitudes: &[f32; MAX_COUPLINGS],
+    ) -> bool {
+        let Some((dimension, _)) = self.routes.get(&handle_key(handle)) else {
+            return false;
+        };
+        let dimension = *dimension;
+        let Some(sim) = self.dimensions.get_mut(&dimension) else {
+            return false;
+        };
+        sim.world.set_coupling_ratios(handle, magnitudes);
         true
     }
 

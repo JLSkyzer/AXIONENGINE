@@ -4002,7 +4002,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            Q1 à Q4 comme recommandé) : joints engrenage et crémaillère par couplage de deux joints, échelle d'une
            definition ; ABI 45, schéma 9. Tranches : 1 couplage natif et ABI 45 (FAITE le 2026-12-02) ; 2 schéma 9, compilation, validateur (FAITE le 2026-12-02,
            preuve en jeu le même jour : `test/joints/engrenage`, GameTest `adr188_unCouplageEntraineLaSecondeRoue`) ;
-           3 rapport réglable par instance ; 4 échelle. L'échelle d'une instance par commande reste à part.
+           3 rapport réglable par instance (FAITE le 2026-12-02 : `coupling.<nom>.ratio` en valeur absolue,
+           `SET_PARAMETERS` de 168 octets, ABI 46) ; 4 échelle. L'échelle d'une instance par commande reste à part.
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en
            œuvre : écouteurs de la vie d'une assembly, des chocs et des commandes du conducteur ; coût d'un écouteur de
            chocs non mesuré.

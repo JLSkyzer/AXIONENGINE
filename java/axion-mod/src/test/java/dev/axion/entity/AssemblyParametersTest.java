@@ -88,6 +88,28 @@ class AssemblyParametersTest {
     }
 
     @Test
+    @DisplayName("ADR-188 D5 : le champ natif d'un couplage suit son rang dans la definition, NaN sans couplage de ce rang")
+    void adr188ChampsDesCouplages() {
+        Parameters.Range bornes = new Parameters.Range(0.001, true, 1000, true);
+        AssemblyParameters parametres = new AssemblyParameters(new Tuning(List.of(
+                new Tuning.Parameter(Parameters.MASS, "kg", 30, new Parameters.Range(0.001, true, 1e6, true), TOUT),
+                new Tuning.Parameter(Parameters.couplingRatio("reducteur"), "", 2, bornes, TOUT),
+                new Tuning.Parameter(Parameters.couplingRatio("cremaillere"), "", 0.25, bornes, TOUT))));
+        parametres.modify(new Modifier("essai:demultiplie", Parameters.couplingRatio("reducteur"), Operation.ADD, 1),
+                AssemblyParameters.API);
+        float[] champs = parametres.fields(dev.axion.physics.SimCommandStream.PARAMETER_FIELDS);
+        List<String> noms = dev.axion.physics.SimCommandStream.PARAMETER_FIELDS;
+        assertEquals(3f, champs[noms.indexOf(AssemblyParameters.COUPLING_SLOT + 0)], "le premier couplage déclaré");
+        assertEquals(0.25f, champs[noms.indexOf(AssemblyParameters.COUPLING_SLOT + 1)], "le second, à sa fiche");
+        for (int rang = 2; rang < 16; rang++) {
+            assertTrue(Float.isNaN(champs[noms.indexOf(AssemblyParameters.COUPLING_SLOT + rang)]), "rang " + rang);
+        }
+        assertThrows(IllegalArgumentException.class, () -> parametres.modify(
+                new Modifier("essai:nul", Parameters.couplingRatio("reducteur"), Operation.ADD, -2.9995),
+                AssemblyParameters.API), "sous 0,001 : refusé, jamais borné");
+    }
+
+    @Test
     @DisplayName("D3 : poser, remplacer par la même cause, retirer par cause ; les autres paramètres n'en voient rien")
     void poserEtRetirer() {
         AssemblyParameters parametres = new AssemblyParameters(tuning());

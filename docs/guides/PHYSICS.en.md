@@ -167,6 +167,10 @@ A **coupling** ties two already-declared joints together and imposes a speed rat
   other, multiplied or divided by the ratio; a joint that breaks breaks the coupling.
 - The `ratio` runs from 0.001 to 1000 in absolute value; at most sixteen couplings per assembly; the two joints are
   distinct.
+- The ratio is tuned **per instance**, like the other [parameters](addons/regler.en.md): `coupling.<name>.ratio`, its
+  absolute value, 0.001 to 1000 (and within the definition's `tuning.ranges`, if it gives one). The direction stays the
+  sheet's: a gear does not reverse on the way. A changed ratio takes effect at the next substep, without catching up the
+  position the old one would have left.
 - The native side imposes it at every substep, after the joints are solved: the speed ratio holds at the end of the
   substep, and the position keeps an error the trial measured, **0.025 rad** (1.5°) for a 2:1 gear driven by a constant
   torque. Two couplings that contradict each other — a gear loop that cannot turn — are not judged: the solver holds them

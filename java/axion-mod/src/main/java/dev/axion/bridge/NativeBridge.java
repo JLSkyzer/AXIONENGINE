@@ -31,7 +31,8 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 45 depuis les couplages de joints (ADR-188 D3) : {@code DEFN} version 7, {@code CouplingDesc}.
+     * {@code E-1002}. 46 depuis le rapport de couplage réglé par instance (ADR-188 D5) : {@code SET_PARAMETERS} de 168
+     * octets. 45 depuis les couplages de joints (ADR-188 D3) : {@code DEFN} version 7, {@code CouplingDesc}.
      * 44 depuis les assemblies figées (ADR-183 D3, D4) : {@code SET_FROZEN} ; 43 depuis la
      * téléportation (ADR-183 D2) : {@code MOVE_ASSEMBLY}.
      * 42 depuis {@code motor.<nom>.regen} (ADR-182, F) : {@code SET_PARAMETERS} de 104 octets.
@@ -66,7 +67,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 45;
+    public static final int EXPECTED_ABI_VERSION = 46;
 
     /** Succès. */
     public static final int OK = 0;

@@ -37,7 +37,10 @@ pub(super) struct CouplingEntry {
     pub(super) kind: CouplingKind,
     /// Les clés de ses deux joints dans `PhysicsWorld::joints`.
     pub(super) joints: [u64; 2],
+    /// Le rapport en vigueur : celui de la fiche, ou celui qu'une instance a réglé (ADR-188 D5).
     pub(super) ratio: f32,
+    /// Le rapport de la fiche : ce que NaN rend, et dont le signe ne change jamais.
+    base_ratio: f32,
     /// Les dernières coordonnées lues de chaque joint (angle ramené à ]−π, π], ou position) ; `None` avant la première.
     last: Option<[f32; 2]>,
     /// Les mêmes, déroulées : un engrenage tourne de plusieurs tours.
@@ -124,6 +127,7 @@ impl PhysicsWorld {
                 kind: spec.kind,
                 joints: [spec.joint_a.0, spec.joint_b.0],
                 ratio: spec.ratio,
+                base_ratio: spec.ratio,
                 last: None,
                 unwound: [0.0; 2],
                 offset: 0.0,
@@ -145,6 +149,51 @@ impl PhysicsWorld {
         self.couplings
             .get(&id.0)
             .map(|entry| (entry.assembly, entry.index))
+    }
+
+    /// Règle le rapport de chaque couplage d'une assembly, à son rang dans la definition (ADR-188 D5) : `magnitudes[rang]`
+    /// est la **valeur absolue** du rapport, que le natif remet au signe de celui de la fiche — un engrenage ne change pas
+    /// de sens en route. NaN, ou une valeur hors de [`RATIO_MIN`] à [`RATIO_MAX`], garde le rapport de la fiche. Un rapport
+    /// qui change reprend la position à zéro écart : le couplage tient ce qu'il trouve, il ne rattrape pas l'écart que le
+    /// nouveau rapport aurait fait. Rend le nombre de couplages dont le rapport a changé.
+    pub fn set_coupling_ratios(
+        &mut self,
+        assembly: Handle,
+        magnitudes: &[f32; MAX_COUPLINGS],
+    ) -> usize {
+        let mut changed = 0;
+        for entry in self.couplings.values_mut() {
+            if entry.assembly != assembly {
+                continue;
+            }
+            let magnitude = magnitudes
+                .get(usize::from(entry.index))
+                .copied()
+                .unwrap_or(f32::NAN);
+            let wanted = if magnitude.is_finite() && (RATIO_MIN..=RATIO_MAX).contains(&magnitude) {
+                magnitude.copysign(entry.base_ratio)
+            } else {
+                entry.base_ratio
+            };
+            if wanted.to_bits() == entry.ratio.to_bits() {
+                continue;
+            }
+            entry.ratio = wanted;
+            // Le décalage se refait avec le nouveau rapport, sur les coordonnées déroulées d'aujourd'hui.
+            entry.offset = match entry.kind {
+                CouplingKind::Gear => entry.unwound[1] + wanted * entry.unwound[0],
+                CouplingKind::Rack => entry.unwound[1] - wanted * entry.unwound[0],
+            };
+            entry.report.position_error = 0.0;
+            changed += 1;
+        }
+        changed
+    }
+
+    /// Le rapport en vigueur d'un couplage ; `None` pour un couplage inconnu.
+    #[must_use]
+    pub fn coupling_ratio(&self, id: CouplingId) -> Option<f32> {
+        self.couplings.get(&id.0).map(|entry| entry.ratio)
     }
 
     /// Retire les couplages d'une assembly : ses joints partent, ils partent avec eux.

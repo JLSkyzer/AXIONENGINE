@@ -339,6 +339,8 @@ public record Tuning(List<Parameter> parameters, List<Declared> declared, List<S
         if (VehicleSpec.declared(root)) {
             VehicleSpec.parameters(root, found);
         }
+        // ADR-188 D5 : le rapport de chaque couplage.
+        Couplings.parameters(root, found);
         List<String> controllers = controllers(root);
         for (VehicleExtensions.Parameter parameter : extensions.parametersFor(controllers)) {
             found.add(parameter.tuning());
