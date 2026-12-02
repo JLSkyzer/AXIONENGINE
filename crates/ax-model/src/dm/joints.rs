@@ -25,6 +25,120 @@ pub mod joint_kind {
     pub const SPRING: u8 = 6;
 }
 
+/// Types de couplage (ADR-188 D1), champ `kind` de [`CouplingDesc`].
+pub mod coupling_kind {
+    /// Deux rotations : `ω_b = −rapport × ω_a`.
+    pub const GEAR: u8 = 0;
+    /// Une rotation puis une translation : `v_b = rapport × ω_a`.
+    pub const RACK: u8 = 1;
+}
+
+/// Le plus de couplages qu'une assembly déclare (ADR-188 D2).
+pub const MAX_COUPLINGS: usize = 16;
+
+/// Le rapport d'un couplage, en valeur absolue : au plus et au moins (ADR-188 D4).
+pub const COUPLING_RATIO_MIN: f32 = 1.0e-3;
+/// Voir [`COUPLING_RATIO_MIN`].
+pub const COUPLING_RATIO_MAX: f32 = 1.0e3;
+
+/// Un couplage entre deux joints de la definition (ADR-188 D1, D3).
+///
+/// **Disposition figée** : 16 octets, alignement 4 — `kind` `u8`, `flags` `u8`, rang du joint `a` `u16`, rang du joint
+/// `b` `u16`, un réservé `u16`, `ratio` `f32`, un réservé `u32`. Les réservés valent zéro, `flags` aussi (aucun drapeau
+/// n'est défini). Le test de disposition la verrouille.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CouplingDesc {
+    /// Type, voir [`coupling_kind`].
+    pub kind: u8,
+    /// Drapeaux : aucun n'est défini.
+    pub flags: u8,
+    /// Rang, parmi les joints de la definition, du premier joint : une rotation.
+    pub joint_a: u16,
+    /// Rang du second : une rotation (`GEAR`) ou une translation (`RACK`).
+    pub joint_b: u16,
+    /// Réservé, à zéro.
+    pub reserved: u16,
+    /// Le rapport ; son signe dit le sens.
+    pub ratio: f32,
+    /// Réservé, à zéro.
+    pub reserved_tail: u32,
+}
+
+impl CouplingDesc {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+
+    /// Écrit le couplage en little-endian, dans sa disposition figée, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.push(self.kind);
+        out.push(self.flags);
+        out.extend_from_slice(&self.joint_a.to_le_bytes());
+        out.extend_from_slice(&self.joint_b.to_le_bytes());
+        out.extend_from_slice(&self.reserved.to_le_bytes());
+        out.extend_from_slice(&self.ratio.to_le_bytes());
+        out.extend_from_slice(&self.reserved_tail.to_le_bytes());
+    }
+
+    /// Lit un couplage au début de `bytes` ; `None` s'il est tronqué.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let u16_at = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        Some(Self {
+            kind: bytes[0],
+            flags: bytes[1],
+            joint_a: u16_at(2),
+            joint_b: u16_at(4),
+            reserved: u16_at(6),
+            ratio: f32::from_le_bytes(bytes[8..12].try_into().expect("borne")),
+            reserved_tail: u32::from_le_bytes(bytes[12..16].try_into().expect("borne")),
+        })
+    }
+
+    /// Vérifie ce qu'un couplage venu de Java doit tenir, contre les joints de la definition ; rend le nom du premier
+    /// champ fautif.
+    ///
+    /// # Errors
+    ///
+    /// Le nom du champ : type ou drapeau inconnu, réservé non nul, rang de joint hors de la table, les deux bouts au
+    /// même joint, types de joints qui ne vont pas avec celui du couplage (`GEAR` : deux rotations ; `RACK` : une
+    /// rotation puis une translation), rapport nul, non fini ou hors de 0,001 à 1000 en valeur absolue.
+    pub fn validate(&self, joints: &[JointDesc]) -> Result<(), &'static str> {
+        if self.flags != 0 {
+            return Err("couplings.flags");
+        }
+        if self.reserved != 0 || self.reserved_tail != 0 {
+            return Err("couplings.reserved");
+        }
+        let (Some(a), Some(b)) = (
+            joints.get(usize::from(self.joint_a)),
+            joints.get(usize::from(self.joint_b)),
+        ) else {
+            return Err("couplings.joint");
+        };
+        if self.joint_a == self.joint_b {
+            return Err("couplings.joint");
+        }
+        let compatible = match self.kind {
+            coupling_kind::GEAR => a.kind == joint_kind::REVOLUTE && b.kind == joint_kind::REVOLUTE,
+            coupling_kind::RACK => {
+                a.kind == joint_kind::REVOLUTE && b.kind == joint_kind::PRISMATIC
+            }
+            _ => return Err("couplings.kind"),
+        };
+        if !compatible {
+            return Err("couplings.joint");
+        }
+        if !self.ratio.is_finite()
+            || !(COUPLING_RATIO_MIN..=COUPLING_RATIO_MAX).contains(&self.ratio.abs())
+        {
+            return Err("couplings.ratio");
+        }
+        Ok(())
+    }
+}
+
 /// Drapeaux de [`JointDesc`], champ `flags` : ce que la definition déclare.
 pub mod joint_flags {
     /// `limits` porte la plage de l'axe libre (`revolute`, `prismatic`).
@@ -386,6 +500,34 @@ impl JointState {
 mod tests {
     use super::*;
     use core::mem::{align_of, offset_of, size_of};
+
+    #[test]
+    fn la_disposition_d_un_couplage_est_figee() {
+        assert_eq!(size_of::<CouplingDesc>(), CouplingDesc::BYTES);
+        assert_eq!(CouplingDesc::BYTES, 16);
+        assert_eq!(align_of::<CouplingDesc>(), 4);
+        assert_eq!(offset_of!(CouplingDesc, kind), 0);
+        assert_eq!(offset_of!(CouplingDesc, flags), 1);
+        assert_eq!(offset_of!(CouplingDesc, joint_a), 2);
+        assert_eq!(offset_of!(CouplingDesc, joint_b), 4);
+        assert_eq!(offset_of!(CouplingDesc, reserved), 6);
+        assert_eq!(offset_of!(CouplingDesc, ratio), 8);
+        assert_eq!(offset_of!(CouplingDesc, reserved_tail), 12);
+        let couplage = CouplingDesc {
+            kind: coupling_kind::RACK,
+            flags: 0,
+            joint_a: 3,
+            joint_b: 7,
+            reserved: 0,
+            ratio: 0.25,
+            reserved_tail: 0,
+        };
+        let mut octets = Vec::new();
+        couplage.write_le(&mut octets);
+        assert_eq!(octets.len(), CouplingDesc::BYTES);
+        assert_eq!(CouplingDesc::read_le(&octets), Some(couplage));
+        assert_eq!(CouplingDesc::read_le(&octets[..15]), None, "tronqué");
+    }
 
     /// Une charnière de porte : limites, servo, friction, seuils et grippage.
     fn charniere() -> JointDesc {

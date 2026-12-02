@@ -76,6 +76,8 @@ pub(crate) struct CompiledDefinition {
     pub bodies: Vec<AssemblyBody>,
     /// Les joints, dans l'ordre de la definition.
     pub joints: Vec<AssemblyJoint>,
+    /// Les couplages entre joints, dans l'ordre de la definition (ADR-188).
+    pub couplings: Vec<ax_physics::AssemblyCoupling>,
     /// Les groupes de collision de l'assembly (R-980).
     pub groups: CollisionGroups,
     /// L'animation que le serveur joue, si un collider dépend d'un node animé (R-1430).
@@ -490,6 +492,22 @@ fn finish(
         roots: entries.iter().map(|entry| entry.root_node).collect(),
         bodies: prepared.bodies,
         joints: prepared.joints,
+        couplings: definition
+            .couplings
+            .iter()
+            .enumerate()
+            .map(|(rank, coupling)| ax_physics::AssemblyCoupling {
+                index: u16::try_from(rank).unwrap_or(u16::MAX),
+                kind: if coupling.kind == ax_model::dm::joints::coupling_kind::RACK {
+                    ax_physics::CouplingKind::Rack
+                } else {
+                    ax_physics::CouplingKind::Gear
+                },
+                joint_a: coupling.joint_a,
+                joint_b: coupling.joint_b,
+                ratio: coupling.ratio,
+            })
+            .collect(),
         groups: prepared.groups,
         animation,
         colliders,
@@ -795,6 +813,7 @@ mod tests {
                 joint_count: 0,
                 jam_points: 0,
                 part_count: 0,
+                coupling_count: 0,
                 physics,
                 implicit: BodyDesc::undeclared(2),
             },
@@ -802,6 +821,7 @@ mod tests {
             bodies: Vec::new(),
             joints: Vec::new(),
             jam_points: Vec::new(),
+            couplings: Vec::new(),
             parts: Vec::new(),
             vehicle: None,
         }

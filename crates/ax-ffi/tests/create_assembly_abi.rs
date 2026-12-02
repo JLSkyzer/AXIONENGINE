@@ -16,7 +16,7 @@ use ax_model::buffer::{BufferHeader, BufferKind, HEADER_BYTES};
 use ax_model::dm::commands::{opcode, AssemblyBodyEntry, CommandStreamHeader};
 use ax_model::dm::geometry::{Transform, WorldTransform};
 use ax_model::dm::handle::Handle;
-use ax_model::dm::joints::{joint_kind, JointDesc, JointState};
+use ax_model::dm::joints::{coupling_kind, joint_kind, CouplingDesc, JointDesc, JointState};
 use ax_model::dm::physics::{BodyDesc, ColliderDesc, ColliderShape};
 use ax_model::dm::scene::{name_hash, NodeDesc, NONE_U16, NONE_U32, NO_PARENT};
 use axion_native::abi::{
@@ -446,6 +446,97 @@ fn adr151_un_joint_venu_par_l_abi_relie_les_corps_de_l_assembly() {
     let (libre, _, aucun) = hauteur(&[]);
     assert!(aucun.is_empty(), "sans joint, aucun JointState");
     assert!(libre < 10.0 - 1e-3, "libre, elle tombe : {libre}");
+}
+
+/// Un bâti statique et deux roues dynamiques, chacune sur son arbre `kind` (ADR-188), couplées par `couplings`.
+fn deux_roues_couplees(arbre_b: u8, couplings: Vec<CouplingDesc>) -> Cas {
+    let node = |name: &str, parent: u32, x: f32, collider: u32| NodeDesc {
+        name_hash: name_hash(name),
+        parent,
+        local: Transform {
+            translation: [x, 0.0, 0.0],
+            ..Transform::identity()
+        },
+        flags: 0,
+        mesh: NONE_U32,
+        collider,
+        bone: NONE_U32,
+        part: NONE_U16,
+        region: NONE_U16,
+        lod_mask: u8::MAX,
+        state: 0,
+        mesh_count: 0,
+    };
+    let corps = |kind, root_node| AssemblyBodyEntry {
+        desc: BodyDesc::undeclared(kind),
+        root_node,
+    };
+    let arbre = |kind, b_node| JointDesc {
+        kind,
+        body_b: 0xFFFF,
+        b_node,
+        axis: [1.0, 0.0, 0.0],
+        ..soudure()
+    };
+    let modele = Modele {
+        nodes: vec![
+            node("bati", NO_PARENT, 0.0, 0),
+            node("roue_a", 0, -0.5, 1),
+            node("roue_b", 0, 0.5, 2),
+        ],
+        names: vec!["bati".to_owned(), "roue_a".to_owned(), "roue_b".to_owned()],
+        bodies: vec![corps(0, 0), corps(2, 1), corps(2, 2)],
+        joints: vec![arbre(joint_kind::REVOLUTE, 1), arbre(arbre_b, 2)],
+        couplings,
+        ..Modele::seul(
+            vec![box_collider(), box_collider(), box_collider()],
+            BodyDesc::undeclared(0),
+        )
+    };
+    (modele, flux(DEFINITION))
+}
+
+fn couplage(kind: u8, a: u16, b: u16, ratio: f32) -> CouplingDesc {
+    CouplingDesc {
+        kind,
+        flags: 0,
+        joint_a: a,
+        joint_b: b,
+        reserved: 0,
+        ratio,
+        reserved_tail: 0,
+    }
+}
+
+#[test]
+fn adr188_un_couplage_venu_par_l_abi_naît_avec_l_assembly() {
+    // Deux roues sur deux arbres, couplées : la definition se compile, l'assembly naît avec ses deux joints, et un tick
+    // passe sans que rien casse.
+    let (etats, _, joints, compilation) = etats_et_joints(&deux_roues_couplees(
+        joint_kind::REVOLUTE,
+        vec![couplage(coupling_kind::GEAR, 0, 1, 2.0)],
+    ));
+    assert_eq!(compilation, AXION_OK, "un couplage valide se compile");
+    assert_eq!(joints.len(), 2, "les deux arbres");
+    let nodes: Vec<u32> = etats.iter().map(|(node, _)| *node).collect();
+    assert!(
+        nodes.contains(&1) && nodes.contains(&2),
+        "les deux roues rapportent un état : {nodes:?}"
+    );
+}
+
+#[test]
+fn adr188_un_couplage_incompatible_est_refuse_a_la_compilation() {
+    // Un engrenage lie deux rotations : un arbre prismatique n'en est pas une. Refusé en nommant le champ, sans assembly.
+    let (etats, _, _, compilation) = etats_et_joints(&deux_roues_couplees(
+        joint_kind::PRISMATIC,
+        vec![couplage(coupling_kind::GEAR, 0, 1, 2.0)],
+    ));
+    assert_eq!(
+        compilation, AXION_E_INVALID_BUFFER,
+        "types qui ne s'accordent pas"
+    );
+    assert!(etats.is_empty(), "aucun corps à moitié formé");
 }
 
 /// Lance un rayon par l'ABI : le code, et ce que `out` a reçu.

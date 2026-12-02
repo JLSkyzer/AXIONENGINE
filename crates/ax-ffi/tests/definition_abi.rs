@@ -143,6 +143,7 @@ fn definition(bodies: Vec<AssemblyBodyEntry>, noms: &[&str]) -> Vec<u8> {
             joint_count: 0,
             jam_points: 0,
             part_count: 0,
+            coupling_count: 0,
             physics: BodyDesc::undeclared(1),
             implicit: BodyDesc::undeclared(2),
         },
@@ -156,6 +157,7 @@ fn definition(bodies: Vec<AssemblyBodyEntry>, noms: &[&str]) -> Vec<u8> {
         bodies,
         joints: Vec::new(),
         jam_points: Vec::new(),
+        couplings: Vec::new(),
         parts: Vec::new(),
         vehicle: None,
     }

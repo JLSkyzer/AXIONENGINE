@@ -72,6 +72,21 @@ pub struct AssemblyJoint {
     pub spec: JointSpec,
 }
 
+/// Un couplage d'une assembly, créé avec ses joints (ADR-188 D1, D3).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AssemblyCoupling {
+    /// Son rang dans la definition.
+    pub index: u16,
+    /// Son type.
+    pub kind: crate::joint::CouplingKind,
+    /// Le rang du premier joint parmi ceux de l'assembly : une rotation.
+    pub joint_a: u16,
+    /// Le rang du second : une rotation (`Gear`) ou une translation (`Rack`).
+    pub joint_b: u16,
+    /// Le rapport.
+    pub ratio: f32,
+}
+
 /// L'état d'un corps d'assembly que sa sauvegarde a gardé (ADR-153 D3) : sa pose monde et ses
 /// vitesses monde.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1302,6 +1317,35 @@ impl SimDriver {
         assembly_mass: f32,
         self_collision: bool,
     ) -> Option<Vec<BodyId>> {
+        self.create_assembly_bodies_coupled(
+            dimension,
+            handle,
+            spawn,
+            bodies,
+            joints,
+            &[],
+            groups,
+            assembly_mass,
+            self_collision,
+        )
+    }
+
+    /// Comme [`Self::create_assembly_bodies`], et lie ensuite des joints par des couplages (ADR-188 D1) : un couplage
+    /// refusé — un rang de joint hors de l'assembly, ce que le monde refuse — défait tout, corps et joints compris.
+    // Neuf paramètres, chacun lu d'un champ ou d'une section de `CREATE_ASSEMBLY` et de la definition compilée.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_assembly_bodies_coupled(
+        &mut self,
+        dimension: u64,
+        handle: Handle,
+        spawn: WorldTransform,
+        bodies: &[AssemblyBody],
+        joints: &[AssemblyJoint],
+        couplings: &[AssemblyCoupling],
+        groups: CollisionGroups,
+        assembly_mass: f32,
+        self_collision: bool,
+    ) -> Option<Vec<BodyId>> {
         if bodies.is_empty() {
             return None;
         }
@@ -1340,7 +1384,9 @@ impl SimDriver {
             self.discard_bodies(dimension, &created);
             return None;
         }
-        if !self.join_assembly_bodies(dimension, handle, &created, joints) {
+        if !self.join_assembly_bodies(dimension, handle, &created, joints)
+            || !self.couple_assembly_joints(dimension, handle, couplings)
+        {
             self.discard_bodies(dimension, &created);
             return None;
         }
@@ -1559,6 +1605,45 @@ impl SimDriver {
             if sim
                 .world
                 .add_joint(handle, joint.index, *a, *b, &joint.spec)
+                .is_err()
+            {
+                sim.world.remove_assembly_joints(handle);
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Lie des joints d'une assembly par ses couplages. Faux, sans joint ni couplage restant, si l'un est refusé.
+    fn couple_assembly_joints(
+        &mut self,
+        dimension: u64,
+        handle: Handle,
+        couplings: &[AssemblyCoupling],
+    ) -> bool {
+        if couplings.is_empty() {
+            return true;
+        }
+        let Some(sim) = self.dimensions.get_mut(&dimension) else {
+            return false;
+        };
+        for coupling in couplings {
+            let (Some(a), Some(b)) = (
+                sim.world.assembly_joint(handle, coupling.joint_a),
+                sim.world.assembly_joint(handle, coupling.joint_b),
+            ) else {
+                sim.world.remove_assembly_joints(handle);
+                return false;
+            };
+            let spec = crate::joint::CouplingSpec {
+                kind: coupling.kind,
+                joint_a: a,
+                joint_b: b,
+                ratio: coupling.ratio,
+            };
+            if sim
+                .world
+                .add_coupling(handle, coupling.index, &spec)
                 .is_err()
             {
                 sim.world.remove_assembly_joints(handle);

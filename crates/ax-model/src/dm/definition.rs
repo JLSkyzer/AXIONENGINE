@@ -24,12 +24,13 @@
 //! JointDesc[joint_count]                   160 o — b_node : rang d'une référence NODE ;
 //!                                                  body_b : NONE_U16, tranché par le natif
 //! [f32; 2][jam_points]                       8 o chacun
+//! CouplingDesc[coupling_count]              16 o chacun — rangs de deux joints (ADR-188 D3)
 //! DefinitionPart[part_count]                 8 o chacune
 //! VehicleDesc                                 si `VEHICLE` : voir [`super::vehicle`] (ADR-159)
 //! ```
 
 use super::commands::{AssemblyBodyEntry, MAX_ASSEMBLY_BODIES};
-use super::joints::JointDesc;
+use super::joints::{CouplingDesc, JointDesc, MAX_COUPLINGS};
 use super::physics::BodyDesc;
 use super::scene::{NONE_U16, NONE_U32};
 use super::vehicle::VehicleDesc;
@@ -37,10 +38,10 @@ use super::vehicle::VehicleDesc;
 /// Signature d'un `DEFN`.
 pub const DEFN_MAGIC: [u8; 4] = *b"DEFN";
 
-/// Version du format : 6 depuis le prolongateur d'autonomie (ADR-182 D4), 5 depuis les moteurs électriques (D3), 4 depuis les 4 réserves d'énergie (D1), 3 depuis
+/// Version du format : 7 depuis les couplages de joints (ADR-188 D3), 6 depuis le prolongateur d'autonomie (ADR-182 D4), 5 depuis les moteurs électriques (D3), 4 depuis les 4 réserves d'énergie (D1), 3 depuis
 /// l'antipatinage et le contrôle de stabilité de la section véhicule (ADR-159, tranche 3), 2 depuis la section
 /// véhicule (tranche 1).
-pub const DEFN_VERSION: u16 = 6;
+pub const DEFN_VERSION: u16 = 7;
 
 /// Drapeaux de [`DefinitionHeader`], champ `flags`.
 pub mod definition_flags {
@@ -80,7 +81,8 @@ pub mod part_flags {
 ///
 /// **Disposition figée** : signature (4 o), version `u16`, drapeaux `u16`, appartenance `u32`,
 /// filtre `u32`, masse `f32`, `ref_count` `u32`, `body_count`, `joint_count`, `jam_points` et
-/// `part_count` en `u16` — 32 octets —, puis les deux [`BodyDesc`] de 56 octets.
+/// `part_count` en `u16` — 32 octets —, `coupling_count` `u16` et un réservé `u16` (ADR-188 D3, version 7) — 36 octets —,
+/// puis les deux [`BodyDesc`] de 56 octets.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DefinitionHeader {
     /// Drapeaux, voir [`definition_flags`].
@@ -102,6 +104,8 @@ pub struct DefinitionHeader {
     pub jam_points: u16,
     /// Nombre de parts.
     pub part_count: u16,
+    /// Nombre de couplages entre joints (ADR-188) ; 0 sans joint.
+    pub coupling_count: u16,
     /// Description de l'assembly entière, quand elle n'a qu'un corps : le bloc `physics`.
     pub physics: BodyDesc,
     /// Description d'un corps que le `b_node` d'un joint crée sans qu'il soit déclaré : dynamique,
@@ -111,7 +115,7 @@ pub struct DefinitionHeader {
 
 impl DefinitionHeader {
     /// Taille de l'en-tête, en octets.
-    pub const BYTES: usize = 32 + 2 * BodyDesc::WIRE_BYTES;
+    pub const BYTES: usize = 36 + 2 * BodyDesc::WIRE_BYTES;
 
     /// Écrit l'en-tête en little-endian à la fin de `out`.
     pub fn write_le(&self, out: &mut Vec<u8>) {
@@ -127,6 +131,8 @@ impl DefinitionHeader {
             self.joint_count,
             self.jam_points,
             self.part_count,
+            self.coupling_count,
+            0,
         ] {
             out.extend_from_slice(&count.to_le_bytes());
         }
@@ -144,9 +150,12 @@ impl DefinitionHeader {
         if u16_at(4) != DEFN_VERSION {
             return Err(DefnError::Version(u16_at(4)));
         }
-        let physics = BodyDesc::read_le(&bytes[32..]).ok_or(DefnError::Truncated)?;
+        if u16_at(34) != 0 {
+            return Err(DefnError::Field("reserved"));
+        }
+        let physics = BodyDesc::read_le(&bytes[36..]).ok_or(DefnError::Truncated)?;
         let implicit =
-            BodyDesc::read_le(&bytes[32 + BodyDesc::WIRE_BYTES..]).ok_or(DefnError::Truncated)?;
+            BodyDesc::read_le(&bytes[36 + BodyDesc::WIRE_BYTES..]).ok_or(DefnError::Truncated)?;
         Ok(Self {
             flags: u16_at(6),
             group: u32_at(8),
@@ -157,6 +166,7 @@ impl DefinitionHeader {
             joint_count: u16_at(26),
             jam_points: u16_at(28),
             part_count: u16_at(30),
+            coupling_count: u16_at(32),
             physics,
             implicit,
         })
@@ -253,6 +263,8 @@ pub struct Definition {
     pub joints: Vec<JointDesc>,
     /// Les points des courbes de grippage.
     pub jam_points: Vec<[f32; 2]>,
+    /// Les couplages entre joints (ADR-188), dans l'ordre de la definition.
+    pub couplings: Vec<CouplingDesc>,
     /// Les parts.
     pub parts: Vec<DefinitionPart>,
     /// Le véhicule qu'elle déclare, s'il en est un (ADR-159).
@@ -273,6 +285,7 @@ impl Definition {
             joint_count: count(self.joints.len()),
             jam_points: count(self.jam_points.len()),
             part_count: count(self.parts.len()),
+            coupling_count: count(self.couplings.len()),
             flags: if self.vehicle.is_some() {
                 self.header.flags | definition_flags::VEHICLE
             } else {
@@ -293,6 +306,9 @@ impl Definition {
         for [x, y] in &self.jam_points {
             out.extend_from_slice(&x.to_le_bytes());
             out.extend_from_slice(&y.to_le_bytes());
+        }
+        for coupling in &self.couplings {
+            coupling.write_le(out);
         }
         for part in &self.parts {
             part.write_le(out);
@@ -395,6 +411,17 @@ impl Definition {
             jam_points.push([f32_at(0), f32_at(4)]);
         }
 
+        if usize::from(header.coupling_count) > MAX_COUPLINGS {
+            return Err(DefnError::Field("couplings"));
+        }
+        let mut couplings = Vec::with_capacity(usize::from(header.coupling_count));
+        for _ in 0..header.coupling_count {
+            let coupling =
+                CouplingDesc::read_le(take(CouplingDesc::BYTES)?).ok_or(DefnError::Truncated)?;
+            coupling.validate(&joints).map_err(DefnError::Field)?;
+            couplings.push(coupling);
+        }
+
         let mut parts = Vec::with_capacity(usize::from(header.part_count));
         for _ in 0..header.part_count {
             let part = DefinitionPart::read_le(take(DefinitionPart::BYTES)?)
@@ -425,6 +452,7 @@ impl Definition {
             bodies,
             joints,
             jam_points,
+            couplings,
             parts,
             vehicle,
         })
@@ -711,7 +739,7 @@ fn take_u32(rest: &mut &[u8]) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dm::joints::{joint_axis_mode, joint_kind};
+    use crate::dm::joints::{coupling_kind, joint_axis_mode, joint_kind};
 
     fn charniere(b_node: u32) -> JointDesc {
         JointDesc {
@@ -756,6 +784,7 @@ mod tests {
                 joint_count: 0,
                 jam_points: 0,
                 part_count: 0,
+                coupling_count: 0,
                 physics: BodyDesc::undeclared(2),
                 implicit: BodyDesc::undeclared(2),
             },
@@ -781,6 +810,7 @@ mod tests {
             ],
             joints: vec![charniere(0)],
             jam_points: vec![[0.1, 0.5]],
+            couplings: Vec::new(),
             parts: vec![DefinitionPart {
                 root: 0,
                 material: 3,
@@ -798,14 +828,14 @@ mod tests {
 
     #[test]
     fn la_disposition_est_figee() {
-        assert_eq!(DefinitionHeader::BYTES, 144);
+        assert_eq!(DefinitionHeader::BYTES, 148);
         assert_eq!(DefinitionRef::BYTES, 16);
         assert_eq!(DefinitionPart::BYTES, 8);
         let bytes = octets(&porte());
         assert_eq!(&bytes[..4], b"DEFN");
         assert_eq!(
             bytes.len(),
-            144 + 2 * 16 + 2 * 64 + JointDesc::BYTES + 8 + 8,
+            148 + 2 * 16 + 2 * 64 + JointDesc::BYTES + 8 + 8,
             "en-tête, références, corps, joint, point, part, sans remplissage"
         );
     }
@@ -824,6 +854,101 @@ mod tests {
         assert_eq!(relu.header.group, 0b10);
         assert_eq!(relu.header.body_count, 2);
         assert_eq!(relu.header.flags, definition_flags::SELF_COLLISION);
+    }
+
+    /// Une definition à deux charnières et un prismatique, couplées (ADR-188).
+    fn mecanisme(couplings: Vec<CouplingDesc>) -> Definition {
+        let mut definition = porte();
+        let mut coulisse = charniere(0);
+        coulisse.kind = joint_kind::PRISMATIC;
+        definition.joints = vec![charniere(0), charniere(0), coulisse];
+        definition.jam_points = Vec::new();
+        definition.couplings = couplings;
+        definition
+    }
+
+    fn couplage(kind: u8, a: u16, b: u16, ratio: f32) -> CouplingDesc {
+        CouplingDesc {
+            kind,
+            flags: 0,
+            joint_a: a,
+            joint_b: b,
+            reserved: 0,
+            ratio,
+            reserved_tail: 0,
+        }
+    }
+
+    #[test]
+    fn des_couplages_s_ecrivent_dans_leur_disposition_et_se_relisent() {
+        let definition = mecanisme(vec![
+            couplage(coupling_kind::GEAR, 0, 1, -2.0),
+            couplage(coupling_kind::RACK, 1, 2, 0.25),
+        ]);
+        let octets = octets(&definition);
+        assert_eq!(
+            octets.len(),
+            148 + 2 * 16 + 2 * 64 + 3 * JointDesc::BYTES + 2 * CouplingDesc::BYTES + 8,
+            "les couplages suivent les points de grippage, avant les parts"
+        );
+        let relu = Definition::read_le(&octets).expect("lisible");
+        assert_eq!(relu.couplings, definition.couplings);
+        assert_eq!(relu.header.coupling_count, 2);
+    }
+
+    #[test]
+    fn un_couplage_mal_forme_est_refuse_et_nomme() {
+        let refus = |couplings: Vec<CouplingDesc>| {
+            let octets = octets(&mecanisme(couplings));
+            match Definition::read_le(&octets) {
+                Err(DefnError::Field(champ)) => champ,
+                autre => panic!("un refus attendu : {autre:?}"),
+            }
+        };
+        assert_eq!(
+            refus(vec![couplage(coupling_kind::GEAR, 0, 0, 2.0)]),
+            "couplings.joint"
+        );
+        assert_eq!(
+            refus(vec![couplage(coupling_kind::GEAR, 0, 9, 2.0)]),
+            "couplings.joint"
+        );
+        assert_eq!(
+            refus(vec![couplage(coupling_kind::GEAR, 0, 2, 2.0)]),
+            "couplings.joint",
+            "un engrenage lie deux rotations"
+        );
+        assert_eq!(
+            refus(vec![couplage(coupling_kind::RACK, 0, 1, 2.0)]),
+            "couplings.joint",
+            "une crémaillère lie une rotation et une translation"
+        );
+        assert_eq!(refus(vec![couplage(7, 0, 1, 2.0)]), "couplings.kind");
+        for ratio in [0.0, f32::NAN, f32::INFINITY, 0.0005, 2000.0] {
+            assert_eq!(
+                refus(vec![couplage(coupling_kind::GEAR, 0, 1, ratio)]),
+                "couplings.ratio",
+                "rapport {ratio}"
+            );
+        }
+        let mut drapeau = couplage(coupling_kind::GEAR, 0, 1, 2.0);
+        drapeau.flags = 1;
+        assert_eq!(refus(vec![drapeau]), "couplings.flags");
+        let mut reserve = couplage(coupling_kind::GEAR, 0, 1, 2.0);
+        reserve.reserved_tail = 1;
+        assert_eq!(refus(vec![reserve]), "couplings.reserved");
+        let beaucoup = vec![couplage(coupling_kind::GEAR, 0, 1, 2.0); MAX_COUPLINGS + 1];
+        assert_eq!(refus(beaucoup), "couplings");
+    }
+
+    #[test]
+    fn un_reserve_d_en_tete_non_nul_est_refuse() {
+        let mut octets = octets(&porte());
+        octets[34] = 1;
+        assert_eq!(
+            Definition::read_le(&octets),
+            Err(DefnError::Field("reserved"))
+        );
     }
 
     #[test]

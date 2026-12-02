@@ -28,24 +28,26 @@ import java.util.function.ToIntFunction;
  *
  * <p>Disposition, celle d'{@code ax_model::dm::definition}, little-endian et sans remplissage :
  * <pre>
- * en-tête       144 o : "DEFN", version u16, drapeaux u16, groupes u32, filtre u32, masse f32,
+ * en-tête       148 o : "DEFN", version u16, drapeaux u16, groupes u32, filtre u32, masse f32,
  *                       références u32, corps u16, joints u16, points u16, parts u16,
+ *                       couplages u16, 0 u16 (ADR-188 D3, version 7),
  *                       DM-08 de l'assembly entière, DM-08 d'un corps implicite
  * référence      16 o : empreinte u64, catégorie u8, 7 octets à zéro
  * corps          64 o : DM-08, rang de la référence de son root_node (u32, -1 : racine de l'asset), 0 u32
  * joint         160 o : JointDescription, b_node au rang de sa référence, corps b à 0xFFFF
  * point           8 o : f32, f32
+ * couplage      16 o : CouplingDesc (ADR-188), rangs de deux joints
  * part            8 o : rang de la référence de son root_node u32, matériau u16 (0xFFFF sans), drapeaux u16
  * véhicule          : si {@link #FLAG_VEHICLE}, voir {@link VehicleSpec} (ADR-159)
  * </pre>
  */
 public final class DefinitionEncoder {
 
-    /** Version du format : 3 depuis les correcteurs de la section véhicule (ADR-159, tranche 3). */
-    public static final int VERSION = 6;
+    /** Version du format : 7 depuis les couplages de joints (ADR-188 D3), 3 depuis les correcteurs de la section véhicule (ADR-159, tranche 3). */
+    public static final int VERSION = 7;
 
     /** Taille de l'en-tête, en octets. */
-    public static final int HEADER_BYTES = 32 + 2 * BodyDescription.WIRE_BYTES;
+    public static final int HEADER_BYTES = 36 + 2 * BodyDescription.WIRE_BYTES;
 
     /** Taille d'une référence, en octets. */
     public static final int REFERENCE_BYTES = 16;
@@ -261,6 +263,8 @@ public final class DefinitionEncoder {
         out.putShort((short) joints.size());
         out.putShort((short) jamPoints.size());
         out.putShort((short) parts.size());
+        out.putShort((short) 0);
+        out.putShort((short) 0);
         physics.writeTo(out);
         physics.asSecondaryBody(0.0f).writeTo(out);
         for (DefinitionChecker.AssetReference reference : references) {

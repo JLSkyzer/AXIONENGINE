@@ -98,7 +98,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 44;
+pub const AXION_ABI_VERSION: u32 = 45;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2120,6 +2120,12 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     } else {
         compiled.joints.clone()
     };
+    // ADR-188 : les couplages lient des joints ; sans eux, aucun.
+    let couplings = if kinematic {
+        Vec::new()
+    } else {
+        compiled.couplings.clone()
+    };
     let groups = compiled.groups;
     let assembly_mass = if kinematic {
         0.0
@@ -2139,12 +2145,13 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     };
     let restored = if kinematic { None } else { restored };
     let physics = session.physics();
-    let Some(created) = physics.create_assembly_bodies(
+    let Some(created) = physics.create_assembly_bodies_coupled(
         header.dimension,
         header.handle,
         header.spawn,
         &bodies,
         &joints,
+        &couplings,
         groups,
         assembly_mass,
         self_collision,

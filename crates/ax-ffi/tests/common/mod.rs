@@ -54,6 +54,8 @@ pub struct Modele {
     pub joints: Vec<JointDesc>,
     /// Les points des courbes de grippage.
     pub jam_points: Vec<[f32; 2]>,
+    /// Les couplages entre joints (ADR-188).
+    pub couplings: Vec<ax_model::dm::joints::CouplingDesc>,
     /// Les parts, `root` au rang de leur node dans [`Self::nodes`] : leur matériau, leur
     /// déformabilité (ADR-149 D2, R-623).
     pub parts: Vec<DefinitionPart>,
@@ -82,6 +84,7 @@ impl Modele {
             bodies: Vec::new(),
             joints: Vec::new(),
             jam_points: Vec::new(),
+            couplings: Vec::new(),
             parts: Vec::new(),
             group: u32::MAX,
             mask: u32::MAX,
@@ -146,6 +149,7 @@ impl Modele {
                 joint_count: 0,
                 jam_points: 0,
                 part_count: 0,
+                coupling_count: 0,
                 physics: self.physics,
                 implicit: BodyDesc::undeclared(2),
             },
@@ -153,6 +157,7 @@ impl Modele {
             bodies,
             joints,
             jam_points: self.jam_points.clone(),
+            couplings: self.couplings.clone(),
             parts,
             vehicle: None,
         }

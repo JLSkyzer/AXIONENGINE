@@ -67,8 +67,10 @@ class DefinitionEncoderTest {
         assertEquals(1, in.getShort(26), "joints");
         assertEquals(1, in.getShort(28), "points de grippage");
         assertEquals(1, in.getShort(30), "parts");
+        assertEquals(0, in.getShort(32), "couplages (ADR-188) : aucun avant le schéma 9");
+        assertEquals(0, in.getShort(34), "réservé");
         // Le corps implicite, après la description de l'assembly : dynamique, sans masse ni centre propres.
-        int implicit = 32 + dev.axion.physics.BodyDescription.WIRE_BYTES;
+        int implicit = 36 + dev.axion.physics.BodyDescription.WIRE_BYTES;
         assertEquals(2, in.get(implicit), "dynamique");
         assertEquals(0.0f, in.getFloat(implicit + 4), "sans masse propre");
         assertTrue(Float.isNaN(in.getFloat(implicit + 8)), "centre de masse de ses densités");
@@ -117,7 +119,7 @@ class DefinitionEncoderTest {
                 """, true).bytes());
         assertEquals(0, in.getInt(20));
         assertEquals(0, in.getShort(24));
-        assertEquals(2, in.get(32), "dynamique");
+        assertEquals(2, in.get(36), "dynamique");
     }
 
     @Test
@@ -147,7 +149,7 @@ class DefinitionEncoderTest {
         String rust = Files.readString(source);
         for (String fragment : List.of(
                 "pub const DEFN_VERSION: u16 = " + DefinitionEncoder.VERSION + ";",
-                "pub const BYTES: usize = 32 + 2 * BodyDesc::WIRE_BYTES;",
+                "pub const BYTES: usize = 36 + 2 * BodyDesc::WIRE_BYTES;",
                 "pub const BYTES: usize = " + DefinitionEncoder.REFERENCE_BYTES + ";",
                 "pub const BYTES: usize = " + DefinitionEncoder.PART_BYTES + ";",
                 "pub const SELF_COLLISION: u16 = 1 << 0;",
@@ -159,7 +161,7 @@ class DefinitionEncoderTest {
         }
         assertEquals(1, DefinitionEncoder.FLAG_SELF_COLLISION);
         assertEquals(1, DefinitionEncoder.PART_DEFORMABLE);
-        assertEquals(144, DefinitionEncoder.HEADER_BYTES);
+        assertEquals(148, DefinitionEncoder.HEADER_BYTES);
     }
 
     /** Les bits des groupes réservés que le test attend, ceux de R-980. */
