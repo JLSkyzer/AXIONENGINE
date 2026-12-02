@@ -21,6 +21,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
@@ -41,6 +42,10 @@ import org.slf4j.LoggerFactory;
  * <p>Sous {@code AXION_MESURE_PORTES=k} ({@code mesure.py --portes k}, CAP-14), k porte-armures par véhicule : lâchés
  * dessus, il les porte ; sous {@code AXION_MESURE_PORTES_SOL=1} ({@code --sol}), les mêmes au sol, à l'écart de toute
  * assembly, pour témoin. Un seul palier alors.
+ *
+ * <p>Sous {@code AXION_MESURE_JOUEURS=k} ({@code mesure.py --joueurs k}, CAP-14), k joueurs simulés
+ * ({@link dev.axion.forge.net.JoueurSimule}) par véhicule, debout dessus, ou au sol à l'écart sous
+ * {@code AXION_MESURE_PORTES_SOL=1} : le transport d'un joueur au serveur ({@code ServerCarry}) en fait la différence.
  *
  * <p>Sous {@code AXION_MESURE_CLIENT=1} ({@code mesure.py --client}), le serveur attend un joueur, le pose en spectateur
  * devant la grille, ouvre la première fenêtre après {@value #CHARGEMENT} ticks, et lui dit chaque marque : son client la
@@ -79,6 +84,10 @@ public final class MesurePerformance {
     private static final int PARTIR = 100;
     private static long portesCumules;
     private static int portesReleves;
+    private static final int JOUEURS = Integer.parseInt(System.getenv().getOrDefault("AXION_MESURE_JOUEURS", "0"));
+    private static final List<dev.axion.forge.net.JoueurSimule> SIMULES = new ArrayList<>();
+    private static long joueursCumules;
+    private static int joueursReleves;
 
     private static int[] paliers;
     private static int palier;
@@ -133,7 +142,15 @@ public final class MesurePerformance {
         if (PORTES > 0 && tick == LACHER) {
             lacher(monde);
         }
-        if (PORTES == 0 || tick >= PARTIR) {
+        if (JOUEURS > 0 && tick == LACHER) {
+            lacherJoueurs(monde);
+        }
+        for (dev.axion.forge.net.JoueurSimule simule : SIMULES) {
+            if (simule.connecte()) {
+                simule.tick();
+            }
+        }
+        if ((PORTES == 0 && JOUEURS == 0) || tick >= PARTIR) {
             for (AxionEntity vehicule : VEHICULES) {
                 ForgeAxionApi.view(vehicule).vehicle().ifPresent(commande -> commande.drive(
                         new DriverInput(0.3, 0, 0.45, 0, 0, 1)));
@@ -238,6 +255,25 @@ public final class MesurePerformance {
         LOGGER.info("[mesure] {} porte-armures lâchés {}", rang, AU_SOL ? "au sol, à l'écart" : "sur les véhicules");
     }
 
+    /** Fait entrer les joueurs simulés : debout sur chaque véhicule, ou au sol dans une bande sans véhicule. */
+    private static void lacherJoueurs(ServerLevel monde) {
+        int rang = 0;
+        for (AxionEntity vehicule : VEHICULES) {
+            for (int i = 0; i < JOUEURS; i++, rang++) {
+                Vec3 ou = AU_SOL
+                        ? new Vec3((rang % 32 - 16) * 2.0, SOL, 80.0 + (rang / 32) * 2.0)
+                        : new Vec3(vehicule.getX() + (i % 2 == 0 ? -0.4 : 0.4), vehicule.getY() + 2.5, vehicule.getZ());
+                dev.axion.forge.net.JoueurSimule simule =
+                        dev.axion.forge.net.JoueurSimule.rejoindre(monde, "mesure" + rang, ou);
+                simule.joueur().setGameMode(GameType.SURVIVAL);
+                // Posé sur ce qu'il y a dessous : sur le véhicule, il y trouve son support.
+                simule.joueur().move(MoverType.SELF, new Vec3(0.0, -3.0, 0.0));
+                SIMULES.add(simule);
+            }
+        }
+        LOGGER.info("[mesure] {} joueurs simulés entrés {}", rang, AU_SOL ? "au sol, à l'écart" : "sur les véhicules");
+    }
+
     private static void commencer() {
         ThreadMXBean threads = ManagementFactory.getThreadMXBean();
         muraleDebut = System.nanoTime();
@@ -254,6 +290,8 @@ public final class MesurePerformance {
         parcours = 0;
         portesCumules = 0;
         portesReleves = 0;
+        joueursCumules = 0;
+        joueursReleves = 0;
     }
 
     private static void relever(MinecraftServer serveur, int ticks) {
@@ -271,6 +309,14 @@ public final class MesurePerformance {
                 portesCumules += ForgeAxionApi.view(vehicule).carried().size();
             }
             portesReleves++;
+        }
+        if (JOUEURS > 0) {
+            for (dev.axion.forge.net.JoueurSimule simule : SIMULES) {
+                if (CarrySupports.of(simule.joueur()) != null) {
+                    joueursCumules++;
+                }
+            }
+            joueursReleves++;
         }
         String export = RuntimeAccess.get().metricsJson();
         StepBreakdown pas = export == null ? null : StepBreakdown.parse(export);
@@ -299,11 +345,13 @@ public final class MesurePerformance {
                         + " \"integration_ms\": %.3f, \"contacts_ms\": %.3f, \"joints_ms\": %.3f,"
                         + " \"colliders\": %d, \"palier_gouverneur\": %d, \"vitesse_moyenne_m_s\": %.2f,"
                         + " \"portes_par_vehicule\": %d, \"au_sol\": %b, \"portes_moyens\": %.1f,"
+                        + " \"joueurs_par_vehicule\": %d, \"joueurs_portes_moyens\": %.1f,"
                         + " \"coeurs_logiques\": %d}%n",
                 paliers[palier], RELEVER, murale, serveurCpu, processus, gc() - gcDebut, moyenne(VANILLE),
                 moyenne(PAS), p95(PAS), moyenne(INTEGRATION), moyenne(CONTACTS), moyenne(JOINTS), colliders,
                 palierGouverneur, VEHICULES.isEmpty() ? 0.0 : parcours / VEHICULES.size() / (RELEVER / 20.0),
                 PORTES, AU_SOL, portesReleves == 0 ? 0.0 : (double) portesCumules / portesReleves,
+                JOUEURS, joueursReleves == 0 ? 0.0 : (double) joueursCumules / joueursReleves,
                 Runtime.getRuntime().availableProcessors());
         LOGGER.info("[mesure] releve {}", ligne.trim());
         try {

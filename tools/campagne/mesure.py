@@ -18,9 +18,10 @@ grille et relève la durée de chaque image sur les mêmes fenêtres ; le serveu
 (portée de diffusion des entités à 300 %, distance de vue de 20 chunks), réglés le temps de la campagne.
 
 Avec --portes K (CAP-14), chaque véhicule d'un palier unique porte K porte-armures ; avec --sol en plus, les mêmes sont
-au sol à l'écart de toute assembly : la différence des deux est le coût du portage au serveur.
+au sol à l'écart de toute assembly : la différence des deux est le coût du portage au serveur. Avec --joueurs K, de
+même pour K joueurs simulés par véhicule (leur transport, `ServerCarry`, que des porte-armures ne passent pas par là).
 
-Usage : python tools/campagne/mesure.py [--paliers 0,1,8,32,64,128] [--client] [--portes K [--sol]]
+Usage : python tools/campagne/mesure.py [--paliers 0,1,8,32,64,128] [--client] [--portes K | --joueurs K [--sol]]
 (JAVA_HOME : un JDK 17)
 Rapport : .runs/campagne/mesure/rapport.md et rapport.json
 """
@@ -131,7 +132,7 @@ def rendre_serveur(avant: str | None) -> None:
 
 
 def campagne(paliers: str, avec_client: bool = False, profil: bool = False, portes: int = 0,
-             au_sol: bool = False) -> list[dict]:
+             au_sol: bool = False, joueurs: int = 0) -> list[dict]:
     SORTIES.mkdir(parents=True, exist_ok=True)
     for fichier in (JOURNAL_SERVEUR, RELEVE_SERVEUR, RELEVE_CLIENT):
         fichier.unlink(missing_ok=True)
@@ -144,6 +145,7 @@ def campagne(paliers: str, avec_client: bool = False, profil: bool = False, port
     journal = SORTIES / "serveur.log"
     environnement.pop("AXION_MESURE_CLIENT", None)
     environnement.pop("AXION_MESURE_PORTES", None)
+    environnement.pop("AXION_MESURE_JOUEURS", None)
     environnement.pop("AXION_MESURE_PORTES_SOL", None)
     environnement.pop("AXION_MESURE_PROFIL", None)
     if profil:
@@ -152,8 +154,10 @@ def campagne(paliers: str, avec_client: bool = False, profil: bool = False, port
         RELEVE_SERVEUR.parent.mkdir(parents=True, exist_ok=True)
     if portes:
         environnement["AXION_MESURE_PORTES"] = str(portes)
-        if au_sol:
-            environnement["AXION_MESURE_PORTES_SOL"] = "1"
+    if joueurs:
+        environnement["AXION_MESURE_JOUEURS"] = str(joueurs)
+    if (portes or joueurs) and au_sol:
+        environnement["AXION_MESURE_PORTES_SOL"] = "1"
     proprietes_avant = None
     client = None
     sortie_client = None
@@ -258,6 +262,11 @@ def rapport(releves: list[dict], materiel: str, avant: int) -> str:
             lignes.append(f"- porte-armures : {r['portes_par_vehicule']} par véhicule, "
                           + ("au sol, à l'écart" if r["au_sol"] else "lâchés dessus")
                           + f" ; portés en moyenne sur la fenêtre : {r['portes_moyens']}")
+    for r in releves:
+        if r.get("joueurs_par_vehicule"):
+            lignes.append(f"- joueurs simulés : {r['joueurs_par_vehicule']} par véhicule, "
+                          + ("au sol, à l'écart" if r["au_sol"] else "debout dessus")
+                          + f" ; portés en moyenne sur la fenêtre : {r['joueurs_portes_moyens']}")
     clients = [r["client"] for r in releves if r.get("client")]
     if clients:
         c0 = clients[0]
@@ -287,14 +296,19 @@ def main() -> int:
                         help="enregistrer des profils JFR du serveur (.runs/server/mesure/profil.jfr) et, avec"
                              " --client, du client (.runs/essai-mesure/profil.jfr)")
     parser.add_argument("--portes", type=int, default=0, help="porte-armures par véhicule (CAP-14), un seul palier")
-    parser.add_argument("--sol", action="store_true", help="avec --portes : les mêmes au sol, à l'écart, pour témoin")
+    parser.add_argument("--joueurs", type=int, default=0, help="joueurs simulés par véhicule (CAP-14), un seul palier")
+    parser.add_argument("--sol", action="store_true",
+                        help="avec --portes ou --joueurs : les mêmes au sol, à l'écart, pour témoin")
     arguments = parser.parse_args()
-    if arguments.portes and "," in arguments.paliers:
-        parser.error("--portes va avec un seul palier")
+    if (arguments.portes or arguments.joueurs) and "," in arguments.paliers:
+        parser.error("--portes et --joueurs vont avec un seul palier")
+    if arguments.portes and arguments.joueurs:
+        parser.error("--portes et --joueurs ne vont pas ensemble")
     materiel = machine()
     avant = autres_java()
     try:
-        releves = campagne(arguments.paliers, arguments.client, arguments.profil, arguments.portes, arguments.sol)
+        releves = campagne(arguments.paliers, arguments.client, arguments.profil, arguments.portes, arguments.sol,
+                           arguments.joueurs)
     except (RuntimeError, subprocess.TimeoutExpired) as faute:
         print(f"ÉCHEC : {faute}")
         return 1
