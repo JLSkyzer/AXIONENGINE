@@ -4005,7 +4005,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            3 rapport réglable par instance (FAITE le 2026-12-02 : `coupling.<nom>.ratio` en valeur absolue,
            `SET_PARAMETERS` de 168 octets, ABI 46) ; 4 échelle d'une definition (FAITE le 2026-12-02 : `scale` au schéma 9,
            option d'asset `definition_scale`, variante du registre, `DefinitionScale`, `COMPILER_VERSION` 16, GameTest
-           `adr188_uneDefinitionALEchelleDeMoitieMesureEtPeseEnConsequence`). L'échelle d'une instance par commande reste
+           `adr188_uneDefinitionALEchelleDeMoitieMesureEtPeseEnConsequence` ; film `runFilmEchelle` du 2026-12-02 : à masse calculée le
+           cube à 0,5 saute de 3,25 m contre 5 cm, à masse déclarée les deux de 1,27 m). L'échelle d'une instance par commande reste
            à part : [ADR-189](../docs/decisions/ADR-189.md) **accepté** par Killian le 2026-12-02 (Q1 à Q4 comme recommandé ; A41) :
            1 variantes de definition, plafond (FAITE le 2026-12-02 : `acquire`/`release`, `content.max_scale_variants`) ;
            2 facteur d'instance, sauvegarde, API, reliure à l'échelle, réseau, client ;
