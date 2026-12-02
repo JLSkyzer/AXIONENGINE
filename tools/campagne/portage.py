@@ -123,7 +123,7 @@ def poussee_jugee(journal: list[str], latence: int) -> bool:
 
 
 def essai(latence: int, film: bool, observateur: bool = False, assis: bool = False, gigue: int = 0,
-          ascenseur: bool = False, poussee: bool = False) -> bool:
+          ascenseur: bool = False, poussee: bool = False, profil: bool = False) -> bool:
     """Joue l'essai ; rend vrai si le client est vert et le serveur sans correction ni expulsion."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     for fichier in (JOURNAL_SERVEUR, RAPPORT, RAPPORT_OBSERVATEUR):
@@ -140,6 +140,7 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
     environnement.pop("AXION_ESSAI_PORTEUR_DEUX", None)
     environnement.pop("AXION_ESSAI_ASCENSEUR", None)
     environnement.pop("AXION_ESSAI_POUSSEE", None)
+    (ESSAI / "profil.jfr").unlink(missing_ok=True)
     if poussee:
         environnement["AXION_ESSAI_POUSSEE"] = "1"
     if ascenseur:
@@ -169,6 +170,7 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
             # Avec un observateur, c'est lui qu'on filme : deux clients qui encodent à la fois se ralentiraient.
             commande += ["-PessaiFilm"] if film and not observateur else []
             commande += ["-PessaiAscenseur"] if ascenseur else []
+            commande += ["-PessaiProfil"] if profil else []
             client = subprocess.run(commande, cwd=RACINE, stdout=sortie, stderr=subprocess.STDOUT,
                                     timeout=CLIENT_MAX_S)
         if client.returncode != 0 and not assis and not poussee:
@@ -186,6 +188,8 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
         if sortie_regard is not None:
             sortie_regard.close()
         arreter(serveur)
+    if profil and (ESSAI / "profil.jfr").exists():
+        shutil.copy(ESSAI / "profil.jfr", SORTIES / f"profil-client-{latence}.jfr")
     if not RAPPORT.exists():
         raise RuntimeError("aucun rapport : le client n'a rien mesuré")
     lignes = RAPPORT.read_text("utf-8").splitlines()
@@ -233,6 +237,8 @@ def main() -> int:
     parser.add_argument("--observateur", action="store_true", help="un second client juge ce qu'il voit du porté")
     parser.add_argument("--ascenseur", action="store_true",
                         help="le plateau figé et mené vers le haut, le bas et de côté au lieu d'être conduit (ADR-183 D4)")
+    parser.add_argument("--profil", action="store_true",
+                        help="un profil JFR du client (.runs/campagne/portage/profil-client-<latence>.jfr)")
     parser.add_argument("--poussee", action="store_true",
                         help="le véhicule figé et mené contre le joueur debout au sol ; seul le serveur juge (ADR-183 D4)")
     parser.add_argument("--gigue", type=int, default=0, metavar="MS",
@@ -256,7 +262,7 @@ def main() -> int:
         if arguments.retard:
             os.environ["AXION_ESSAI_RETARD"] = "1"
         vert = essai(arguments.latence, arguments.film, arguments.observateur or bool(arguments.siege),
-                     bool(arguments.siege), arguments.gigue, arguments.ascenseur, arguments.poussee)
+                     bool(arguments.siege), arguments.gigue, arguments.ascenseur, arguments.poussee, arguments.profil)
     except (RuntimeError, subprocess.TimeoutExpired) as faute:
         print(f"ÉCHEC : {faute}")
         vert = False

@@ -181,6 +181,10 @@ minecraft {
             // -PessaiAscenseur : le plateau mené vers le haut, le bas et de côté (ADR-183 D4).
             property 'axion.essai.ascenseur', project.hasProperty('essaiAscenseur').toString()
             property 'axion.souris.libre', 'true'
+            // -PessaiProfil (portage.py --profil) : un enregistrement JFR du client, pour dire ce que le portage lui coûte.
+            if (project.hasProperty('essaiProfil')) {
+                jvmArg "-XX:StartFlightRecording=settings=profile,filename=${rootProject.file('.runs/essai-porteur/profil.jfr')},dumponexit=true"
+            }
         }
 
         essaiClientAddons {

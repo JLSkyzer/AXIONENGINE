@@ -3993,7 +3993,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           (`portage.py --poussee`).
      - [ ] CAP-14, coût (CAP-53) : entités au serveur **mesurées** le 2026-11-27 (`mesure.py --portes 8 [--sol]`,
            3 à 7 µs par entité portée, au niveau du bruit) et joueurs le 2026-12-02 (`--joueurs 1 [--sol]`, environ
-           20 µs par joueur porté) ; reste le client (collision et poussée chez lui).
+           25 µs par joueur porté) ; client sur une passe (`portage.py --profil`, trois échantillons : de l'ordre de
+           0,1 ms par tick), à étoffer si besoin.
      - [ ] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **proposé** le 2026-11-27 (écouteurs de la
            vie d'une assembly, des chocs et des commandes du conducteur), attend Killian.
      - [x] `motor.<nom>.regen` (ADR-182, question F) — FAIT le 2026-11-27, ABI 42.

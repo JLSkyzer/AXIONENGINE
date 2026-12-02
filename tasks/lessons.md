@@ -2945,6 +2945,17 @@ pas, avait lui aussi plus que doublé.
 **Règle.** Une mesure se relève avec son témoin et avec une grandeur que le changement ne peut pas toucher ; si elle
 bouge, la passe ne vaut rien. Au moins deux paires avant de dire un chiffre, et le bruit entre témoins à côté de l'écart.
 
+## 2026-12-02 | `jfr print` tronquait les piles à cinq frames et sous-comptait mes attributions
+
+**Ce qui a mal tourné.** Les parts « sous le portage » d'une mesure commitée venaient de piles lues par `jfr print`,
+qui n'en montre que cinq frames par défaut : 8,4 % au lieu de 10,0 %, 0,8 % au lieu de 1,3 %.
+
+**Cause.** Une attribution par pile exige la pile entière (`--stack-depth 64`) ; vu en analysant le profil du client, où
+rien n'apparaissait. La note existait déjà dans `D:\BDC` (« jfr print ne rend que 5 cadres… »), non consultée.
+
+**Règle.** Chercher dans `D:\BDC` avant d'employer un outil qu'on connaît mal ; avant de compter les piles d'un profil,
+vérifier qu'elles ne sont pas coupées (`...` en bas), et recalculer quand une analyse ne trouve rien là où elle devrait.
+
 ## 2026-11-27 | une tâche de fond arrêtée a pris le verrou Minecraft ensuite
 
 **Ce qui a mal tourné.** Après l'arrêt d'une mesure qui attendait ou tenait le verrou, ses processus ont continué : le
