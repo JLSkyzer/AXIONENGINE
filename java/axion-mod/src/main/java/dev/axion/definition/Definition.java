@@ -60,6 +60,59 @@ public record Definition(
         return dev.axion.asset.AssetRegistry.variantPath(asset, scale());
     }
 
+    /** Le séparateur de la variante d'échelle d'une instance dans un identifiant (ADR-189 D2). */
+    public static final String VARIANT_MARK = "#scale=";
+
+    /**
+     * {@return le facteur d'instance arrondi au millième (ADR-189 D1)}
+     *
+     * @param factor le facteur demandé
+     */
+    public static double roundedFactor(double factor) {
+        return Math.round(factor * 1000.0) / 1000.0;
+    }
+
+    /**
+     * {@return l'identifiant de la variante d'échelle d'une definition} Le produit des deux échelles, arrondi à 4
+     * décimales, le dit : deux facteurs qui donnent la même taille partagent une variante.
+     *
+     * @param id identifiant de la definition de base
+     * @param product l'échelle effective, celle de la definition fois celle de l'instance
+     */
+    public static String variantId(String id, double product) {
+        return id + VARIANT_MARK + roundedProduct(product);
+    }
+
+    private static double roundedProduct(double product) {
+        return Math.round(product * 10000.0) / 10000.0;
+    }
+
+    /**
+     * La definition à l'échelle d'une instance (ADR-189 D1) : le même document dont chaque longueur est multipliée par
+     * {@code factor} ({@link DefinitionScale}), sous l'identifiant de sa variante, avec son champ {@code scale} porté à
+     * l'échelle effective — l'asset se lit donc sous la variante de cette échelle. Son empreinte reste celle du document
+     * de l'auteur.
+     *
+     * @param factor le facteur d'instance, déjà arrondi ({@link #roundedFactor})
+     * @return la variante
+     * @throws IllegalArgumentException si le facteur, ou l'échelle effective, sort de {@link DefinitionScale#MIN} à
+     *     {@link DefinitionScale#MAX}
+     */
+    public Definition scaledBy(double factor) {
+        double product = roundedProduct(scale() * factor);
+        if (!(factor >= DefinitionScale.MIN && factor <= DefinitionScale.MAX)) {
+            throw new IllegalArgumentException("facteur d'échelle " + factor + " hors de " + DefinitionScale.MIN + " à "
+                    + DefinitionScale.MAX);
+        }
+        if (!(product >= DefinitionScale.MIN && product <= DefinitionScale.MAX)) {
+            throw new IllegalArgumentException("échelle effective " + product + " (definition " + scale() + " × instance "
+                    + factor + ") hors de " + DefinitionScale.MIN + " à " + DefinitionScale.MAX);
+        }
+        JsonObject scaled = DefinitionScale.apply(root, factor).deepCopy();
+        scaled.addProperty("scale", product);
+        return new Definition(variantId(id, product), location, schema, asset, kind, scaled, sha256);
+    }
+
     /** {@return l'identifiant 64 bits de la definition, tel que le NBT le porte} */
     public long hash() {
         return DefinitionIds.hash(id);

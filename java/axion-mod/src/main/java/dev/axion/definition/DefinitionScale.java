@@ -172,7 +172,18 @@ public final class DefinitionScale {
      * @return la definition à l'échelle de son champ {@code scale}
      */
     public static JsonObject apply(JsonObject root) {
-        double scale = of(root);
+        return apply(root, of(root));
+    }
+
+    /**
+     * Multiplie les longueurs d'un document par un facteur donné, sans lire le champ {@code scale} du document : celui
+     * d'une instance (ADR-189 D1), qui se compose par produit avec celui de la definition.
+     *
+     * @param root le document, qui n'est pas modifié ; à 1, c'est lui-même qu'on rend
+     * @param scale le facteur, de {@link #MIN} à {@link #MAX}
+     * @return le document dont les longueurs sont multipliées
+     */
+    public static JsonObject apply(JsonObject root, double scale) {
         if (scale == 1.0) {
             return root;
         }

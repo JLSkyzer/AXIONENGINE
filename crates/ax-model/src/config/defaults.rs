@@ -503,6 +503,10 @@ pub const COMMON: &[ConfigOption] = &[
     i("content.rebind_per_tick", 4, 1, 256, "Assemblies vivantes reliées par tick à leur definition rechargée (ADR-175 D5) : le reste attend le tick suivant, et vit d'ici là sur la definition d'avant.")
         .en("Live assemblies rebound per tick to their reloaded definition (ADR-175 D5): the rest waits for the next tick, and lives on the previous definition until then."),
 
+    // ADR-189 D2 : une instance à l'échelle propre tient une variante de sa definition, plafonnée.
+    i("content.max_scale_variants", 64, 1, 4096, "Échelles différentes qu'une même session tient à la fois pour ses assemblies (ADR-189 D2) : au-delà, changer l'échelle d'une instance vers une nouvelle échelle est refusé.")
+        .en("Different scales a session holds at once for its assemblies (ADR-189 D2): beyond it, changing an instance to a new scale is refused."),
+
     // [integration.rustforgex]
     e("integration.rustforgex.mode", "auto", &["auto", "off"], "Détection d'un mod d'optimisation tiers. AXION n'en dépend jamais et fonctionne identiquement en son absence.")
         .en("Detection of a third-party optimisation mod. AXION never depends on it and works the same without it."),

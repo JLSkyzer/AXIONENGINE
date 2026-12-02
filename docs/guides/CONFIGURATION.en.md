@@ -250,6 +250,7 @@ ignored (R-1830).
 | `dev_reload` | boolean | `false` | `true \| false` | yes | no | Allows `/axion dev reload` (operator): calls each mod's registration again, rereads its folder from disk when it runs from its sources, and sends the registry back to clients (ADR-162 D9). For development only. |
 | `listener_strikes` | integer | `20` | `1..1200` | no | no | Consecutive exceptions of a mod's listener (seats, interactions, attachments) that disable it for the session. |
 | `rebind_per_tick` | integer | `4` | `1..256` | no | no | Live assemblies rebound per tick to their reloaded definition (ADR-175 D5): the rest waits for the next tick, and lives on the previous definition until then. |
+| `max_scale_variants` | integer | `64` | `1..4096` | no | no | Different scales a session holds at once for its assemblies (ADR-189 D2): beyond it, changing an instance to a new scale is refused. |
 
 ### `[integration.rustforgex]`
 

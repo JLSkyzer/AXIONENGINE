@@ -2,6 +2,7 @@ package dev.axion.definition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.axion.asset.AnimClips;
@@ -234,5 +235,129 @@ class DefinitionCompilationTest {
                 journal::toString);
         assertTrue(compilation.effective().get(id(PORTE)).isPresent());
         assertTrue(compilation.effective().get(id(CAISSE)).isEmpty());
+    }
+
+    /** Une definition de schéma 9 à l'échelle de sa definition, centre de masse à 1 bloc de haut. */
+    private static DefinitionRegistry registreEchelle(double echelle) {
+        String json = "{ \"schema\": 9, \"scale\": " + echelle + ", \"asset\": \"mymod:models/porte.glb\","
+                + " \"kind\": \"rigid_object\", \"physics\": { \"center_of_mass\": [0.0, 1.0, 0.0] } }";
+        AssetSource source = new AssetSource() {
+            @Override
+            public List<String> list() {
+                return List.of(CAISSE);
+            }
+
+            @Override
+            public byte[] read(String path) {
+                return json.getBytes(StandardCharsets.UTF_8);
+            }
+        };
+        return DefinitionRegistry.load(source, new DefinitionRules(true, Set.of(MODELE)::contains));
+    }
+
+    private static double hauteurDuCentre(Definition definition) {
+        return definition.root().getAsJsonObject("physics").getAsJsonArray("center_of_mass").get(1).getAsDouble();
+    }
+
+    @Test
+    @DisplayName("ADR-189 D2 : une variante d'échelle se compile sous son identifiant, à l'échelle composée, et se partage")
+    void uneVarianteSeCompileEtSePartage() {
+        FakeCompiler natif = new FakeCompiler();
+        DefinitionCompilation compilation = new DefinitionCompilation(natif, true, name -> 0);
+        compilation.reset(registreEchelle(0.5));
+        assertTrue(compilation.effective().get(id(CAISSE)).isPresent(), "la definition à 0,5 est acceptée");
+
+        assertEquals(id(CAISSE), compilation.acquire(id(CAISSE), 1.0), "à 1, la definition elle-même");
+        assertEquals(0, compilation.variantCount());
+        String variante = compilation.acquire(id(CAISSE), 2.0);
+        assertEquals(id(CAISSE) + "#scale=1.0", variante, "0,5 × 2 : l'échelle effective nomme la variante");
+        assertEquals(variante, compilation.acquire(id(CAISSE), 2.0), "le même facteur partage la variante");
+        assertEquals(variante, compilation.acquire(id(CAISSE), 2.0004), "arrondi au millième : 2,000");
+        assertEquals(1, compilation.variantCount());
+
+        compilation.pump(DefinitionCompilationTest::pret, 0, System::nanoTime);
+        assertTrue(natif.compiled.contains(DefinitionIds.hash(variante)), "compilée sous sa propre empreinte");
+        HeldDefinition tenue = compilation.held(variante).orElseThrow();
+        HeldDefinition base = compilation.held(id(CAISSE)).orElseThrow();
+        assertEquals(variante, tenue.definition().id());
+        assertEquals(1.0, tenue.definition().scale(), "l'asset se lit à l'échelle composée");
+        assertEquals(0.5, hauteurDuCentre(base.definition()), "la definition à 0,5 : 1 devient 0,5");
+        assertEquals(1.0, hauteurDuCentre(tenue.definition()), "la variante double encore : 1, la taille d'origine");
+        assertEquals(base.definition().sha256(), tenue.definition().sha256(),
+                "l'empreinte est celle du document de l'auteur");
+    }
+
+    @Test
+    @DisplayName("ADR-189 D2 : la dernière instance qui rend une variante la retire, du natif aussi")
+    void laDerniereQuiRendLaRetire() {
+        FakeCompiler natif = new FakeCompiler();
+        DefinitionCompilation compilation = new DefinitionCompilation(natif, true, name -> 0);
+        compilation.reset(registreEchelle(1.0));
+        String variante = compilation.acquire(id(CAISSE), 3.0);
+        compilation.acquire(id(CAISSE), 3.0);
+        compilation.pump(DefinitionCompilationTest::pret, 0, System::nanoTime);
+
+        compilation.release(variante);
+        assertEquals(1, compilation.variantCount(), "une instance la tient encore");
+        assertTrue(compilation.held(variante).isPresent());
+        compilation.release(variante);
+        assertEquals(0, compilation.variantCount());
+        assertTrue(compilation.held(variante).isEmpty(), "retirée");
+        assertTrue(natif.removed.contains(DefinitionIds.hash(variante)), "et retirée du natif");
+        compilation.release(variante);
+        compilation.release(id(CAISSE));
+        assertTrue(compilation.held(id(CAISSE)).isPresent(), "rendre la definition de base ne la retire pas");
+    }
+
+    @Test
+    @DisplayName("ADR-189 D2 : au plafond de variantes, une échelle de plus est refusée en se nommant ; une connue passe")
+    void lePlafondRefuse() {
+        DefinitionCompilation compilation = new DefinitionCompilation(new FakeCompiler(), true, name -> 0);
+        compilation.maxVariants(2);
+        compilation.reset(registreEchelle(1.0));
+        compilation.acquire(id(CAISSE), 2.0);
+        compilation.acquire(id(CAISSE), 3.0);
+        DefinitionCompilation.VariantRefusal refus = assertThrows(
+                DefinitionCompilation.VariantRefusal.class, () -> compilation.acquire(id(CAISSE), 4.0));
+        assertTrue(refus.getMessage().contains("content.max_scale_variants"), refus.getMessage());
+        assertTrue(refus.getMessage().contains(id(CAISSE)), refus.getMessage());
+        compilation.acquire(id(CAISSE), 2.0);
+        compilation.release(id(CAISSE) + "#scale=3.0");
+        compilation.acquire(id(CAISSE), 4.0);
+        assertEquals(2, compilation.variantCount(), "une place rendue, une place reprise");
+    }
+
+    @Test
+    @DisplayName("ADR-189 D1 : un facteur ou une échelle effective hors de 0,1 à 10, ou une definition inconnue, sont refusés")
+    void lesBornesRefusent() {
+        DefinitionCompilation compilation = new DefinitionCompilation(new FakeCompiler(), true, name -> 0);
+        compilation.reset(registreEchelle(4.0));
+        for (double facteur : new double[] {0.05, 11.0, 3.0, Double.NaN}) {
+            assertThrows(DefinitionCompilation.VariantRefusal.class, () -> compilation.acquire(id(CAISSE), facteur),
+                    "facteur " + facteur + " (definition à 4)");
+        }
+        assertThrows(DefinitionCompilation.VariantRefusal.class, () -> compilation.acquire("mymod:rien", 2.0));
+        assertEquals(0, compilation.variantCount(), "aucun refus ne laisse de variante");
+        assertEquals(id(CAISSE) + "#scale=8.0", compilation.acquire(id(CAISSE), 2.0), "4 × 2, sous la borne");
+    }
+
+    @Test
+    @DisplayName("ADR-189 D2 : un rechargement refait les variantes de la definition rechargée, et abandonne celles sans base")
+    void unRechargementRefaitLesVariantes() {
+        FakeCompiler natif = new FakeCompiler();
+        DefinitionCompilation compilation = new DefinitionCompilation(natif, true, name -> 0);
+        compilation.reset(registreEchelle(1.0));
+        String variante = compilation.acquire(id(CAISSE), 2.0);
+        compilation.pump(DefinitionCompilationTest::pret, 0, System::nanoTime);
+        assertEquals(2.0, hauteurDuCentre(compilation.held(variante).orElseThrow().definition()));
+
+        compilation.reset(registreEchelle(1.0));
+        assertEquals(1, compilation.variantCount(), "la variante survit au rechargement");
+        assertTrue(compilation.held(variante).isEmpty(), "mais attend de nouveau sa compilation");
+        compilation.pump(DefinitionCompilationTest::pret, 0, System::nanoTime);
+        assertTrue(compilation.held(variante).isPresent());
+
+        compilation.reset(registry(PORTE));
+        assertEquals(0, compilation.variantCount(), "sans sa definition de base, plus de variante");
     }
 }

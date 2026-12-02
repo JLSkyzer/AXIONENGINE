@@ -8313,6 +8313,7 @@ examples = false
 dev_reload = false                # /axion dev reload (ADR-162 D9, amendement A13)
 listener_strikes = 20             # 1..1200 ; écouteurs d'un mod : sièges, interactions, attaches (ADR-174 D1, amendement A25)
 rebind_per_tick = 4               # 1..256 ; assemblies vivantes reliées par tick à leur definition rechargée (ADR-175 D5)
+max_scale_variants = 64           # 1..4096 ; échelles différentes tenues à la fois pour les assemblies (ADR-189 D2)
 
 [integration.rustforgex]
 mode = "auto"                     # auto | off

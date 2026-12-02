@@ -1274,6 +1274,14 @@ public final class ConfigSchema {
                     false,
                     "Assemblies vivantes reliées par tick à leur definition rechargée (ADR-175 D5) : le reste attend le tick suivant, et vit d'ici là sur la definition d'avant."),
             new Option(
+                    "content.max_scale_variants",
+                    Kind.INTEGER,
+                    64L,
+                    new Domain(DomainKind.INT_RANGE, 1.0, 4096.0, List.of()),
+                    false,
+                    false,
+                    "Échelles différentes qu'une même session tient à la fois pour ses assemblies (ADR-189 D2) : au-delà, changer l'échelle d'une instance vers une nouvelle échelle est refusé."),
+            new Option(
                     "integration.rustforgex.mode",
                     Kind.STRING,
                     "auto",

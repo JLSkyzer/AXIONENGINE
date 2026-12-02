@@ -13,6 +13,7 @@ import dev.axion.config.ConfigSchema;
 import dev.axion.config.ConfigSchema.Scope;
 import dev.axion.definition.BlockMaterialMappings;
 import dev.axion.definition.CollisionGroupRegistry;
+import dev.axion.definition.Definition;
 import dev.axion.definition.DefinitionCompilation;
 import dev.axion.definition.DefinitionRegistry;
 import dev.axion.definition.DefinitionRules;
@@ -1282,10 +1283,60 @@ public final class AxionRuntime {
                     new NativeDefinitionCompiler(outcome.context()),
                     outcome.config().getBoolean("modules.joints"),
                     this::physicsMaterialIndex);
+            compiling.maxVariants((int) outcome.config().getInt("content.max_scale_variants"));
             compilation = compiling;
         }
         compiling.reset(registry);
+        requestVariantAssets(compiling);
         definitions = compiling.effective();
+    }
+
+    /**
+     * Prend la variante d'échelle d'une definition pour une instance (ADR-189 D2) et demande aux registres d'assets
+     * l'asset à cette échelle.
+     *
+     * @param baseId identifiant de la definition de base
+     * @param factor le facteur d'instance, de 0,1 à 10
+     * @return l'identifiant de la definition à lire : la définition elle-même à 1, sinon sa variante
+     * @throws DefinitionCompilation.VariantRefusal si la definition est inconnue, le facteur hors bornes, ou le plafond
+     *     {@code content.max_scale_variants} atteint
+     */
+    public String acquireScale(String baseId, double factor) {
+        DefinitionCompilation compiling = compilation;
+        if (compiling == null) {
+            throw new DefinitionCompilation.VariantRefusal("aucune definition n'est compilée");
+        }
+        String id = compiling.acquire(baseId, factor);
+        requestVariantAssets(compiling);
+        return id;
+    }
+
+    /**
+     * Rend une variante d'échelle que prenait une instance (ADR-189 D2).
+     *
+     * @param id ce que {@link #acquireScale} a rendu
+     */
+    public void releaseScale(String id) {
+        DefinitionCompilation compiling = compilation;
+        if (compiling != null) {
+            compiling.release(id);
+        }
+    }
+
+    /** Demande aux registres d'assets l'asset de chaque variante d'échelle en vie ; une demande déjà faite ne coûte rien. */
+    private void requestVariantAssets(DefinitionCompilation compiling) {
+        AssetRegistry server = assets;
+        AssetRegistry client = clientAssets;
+        for (Definition variant : compiling.variantDefinitions()) {
+            if (variant.scale() != 1.0) {
+                if (server != null) {
+                    server.scaled(variant.asset(), variant.scale());
+                }
+                if (client != null) {
+                    client.scaled(variant.asset(), variant.scale());
+                }
+            }
+        }
     }
 
     /**

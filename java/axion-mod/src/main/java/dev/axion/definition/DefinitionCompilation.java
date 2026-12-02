@@ -49,6 +49,25 @@ public final class DefinitionCompilation {
     private final Map<String, Tuning> tunings = new HashMap<>();
     private final SortedMap<String, String> refused = new TreeMap<>();
 
+    /** Le nombre de variantes d'échelle simultanées que le monde accepte par défaut (ADR-189 D2, Q2). */
+    public static final int DEFAULT_MAX_VARIANTS = 64;
+
+    /**
+     * Une variante d'échelle d'instance (ADR-189 D2) : la definition de base à un facteur, compilée comme une autre sous
+     * son identifiant {@link Definition#variantId}, tenue par autant d'instances que de {@code holders}.
+     */
+    private record Variant(String base, double factor, Definition definition, int holders) {
+
+        Variant held(int count) {
+            return new Variant(base, factor, definition, count);
+        }
+    }
+
+    /** Les variantes d'échelle en vie, par identifiant. */
+    private final SortedMap<String, Variant> variants = new TreeMap<>();
+
+    private int maxVariants = DEFAULT_MAX_VARIANTS;
+
     /** Les assets dont les avertissements sont déjà au journal depuis le dernier {@link #reset}. */
     private final Set<String> warnedAssets = new HashSet<>();
     private final List<String> journal = new ArrayList<>();
@@ -89,7 +108,138 @@ public final class DefinitionCompilation {
         for (String id : registry.ids()) {
             registry.get(id).ifPresent(definition -> pending.put(id, definition));
         }
+        // Une variante se refait de la definition rechargée ; si celle-ci a disparu, la variante disparaît avec elle.
+        for (Map.Entry<String, Variant> entry : List.copyOf(variants.entrySet())) {
+            Variant variant = entry.getValue();
+            Definition base = registry.get(variant.base()).orElse(null);
+            if (base == null) {
+                variants.remove(entry.getKey());
+                continue;
+            }
+            Definition rebuilt;
+            try {
+                rebuilt = base.scaledBy(variant.factor());
+            } catch (IllegalArgumentException outOfRange) {
+                variants.remove(entry.getKey());
+                journal.add("AXION : échelle " + variant.factor() + " de « " + variant.base() + " » abandonnée au rechargement : "
+                        + outOfRange.getMessage());
+                continue;
+            }
+            variants.put(entry.getKey(), new Variant(variant.base(), variant.factor(), rebuilt, variant.holders()));
+            pending.put(rebuilt.id(), rebuilt);
+        }
         effective = registry;
+    }
+
+    /** Le refus d'une variante d'échelle : plafond atteint, facteur hors bornes, definition inconnue (ADR-189 D2). */
+    public static final class VariantRefusal extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        /** @param message ce qui est refusé, et pourquoi */
+        public VariantRefusal(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * Règle le plafond de variantes d'échelle simultanées ({@code content.max_scale_variants}, ADR-189 D2).
+     *
+     * @param max le plafond, 1 au moins
+     */
+    public synchronized void maxVariants(int max) {
+        this.maxVariants = Math.max(1, max);
+    }
+
+    /**
+     * Prend une variante d'échelle d'une definition pour une instance (ADR-189 D2) : elle se crée si aucune instance ne
+     * la tient, se compile comme une definition, et se partage entre les instances du même facteur.
+     *
+     * @param baseId identifiant de la definition de base
+     * @param factor le facteur d'instance, de 0,1 à 10 ; il est arrondi au millième
+     * @return l'identifiant à lire ({@link #held}) : celui de la definition elle-même à 1, sinon celui de la variante
+     * @throws VariantRefusal si la definition est inconnue, si le facteur ou l'échelle effective sort de 0,1 à 10, ou si
+     *     le monde tient déjà le plafond de variantes et que celle-ci serait une de plus
+     */
+    public synchronized String acquire(String baseId, double factor) {
+        double rounded = Definition.roundedFactor(factor);
+        Definition base = loaded.get(baseId).orElseThrow(() -> new VariantRefusal("definition « " + baseId + " » inconnue"));
+        if (rounded == 1.0) {
+            return baseId;
+        }
+        Definition scaled;
+        try {
+            scaled = base.scaledBy(rounded);
+        } catch (IllegalArgumentException outOfRange) {
+            throw new VariantRefusal(outOfRange.getMessage());
+        }
+        Variant existing = variants.get(scaled.id());
+        if (existing != null) {
+            variants.put(scaled.id(), existing.held(existing.holders() + 1));
+            return scaled.id();
+        }
+        if (variants.size() >= maxVariants) {
+            throw new VariantRefusal("plafond de " + maxVariants + " échelles différentes atteint (content.max_scale_variants) :"
+                    + " « " + baseId + " » à " + rounded + " serait une de plus");
+        }
+        variants.put(scaled.id(), new Variant(baseId, rounded, scaled, 1));
+        pending.put(scaled.id(), scaled);
+        return scaled.id();
+    }
+
+    /**
+     * Rend une variante d'échelle que prenait une instance ; la dernière à la rendre la retire, avec sa compilation.
+     *
+     * @param id ce que {@link #acquire} a rendu ; la definition de base elle-même ne se rend pas, c'est sans effet
+     */
+    public synchronized void release(String id) {
+        Variant variant = variants.get(id);
+        if (variant == null) {
+            return;
+        }
+        if (variant.holders() > 1) {
+            variants.put(id, variant.held(variant.holders() - 1));
+            return;
+        }
+        variants.remove(id);
+        pending.remove(id);
+        if (compiled.remove(id) != null) {
+            compiler.remove(DefinitionIds.hash(id));
+        }
+        seatings.remove(id);
+        nodeNames.remove(id);
+        bodyRests.remove(id);
+        assetStamps.remove(id);
+        tunings.remove(id);
+        if (refused.remove(id) != null) {
+            effective = loaded.without(refused);
+        }
+    }
+
+    /**
+     * {@return les definitions des variantes d'échelle en vie} Ce dont le registre d'assets doit tenir la variante.
+     */
+    public synchronized List<Definition> variantDefinitions() {
+        List<Definition> out = new ArrayList<>();
+        for (Variant variant : variants.values()) {
+            out.add(variant.definition());
+        }
+        return out;
+    }
+
+    /** {@return le nombre de variantes d'échelle en vie} */
+    public synchronized int variantCount() {
+        return variants.size();
+    }
+
+    /**
+     * {@return la definition d'un identifiant : celle du registre, ou une variante d'échelle en vie}
+     *
+     * @param id identifiant de la definition, ou de sa variante
+     */
+    private Definition definitionOf(String id) {
+        Variant variant = variants.get(id);
+        return variant != null ? variant.definition() : loaded.get(id).orElse(null);
     }
 
     /**
@@ -238,7 +388,7 @@ public final class DefinitionCompilation {
      * @param id identifiant de la definition
      */
     public synchronized Optional<HeldDefinition> held(String id) {
-        Definition definition = loaded.get(id).orElse(null);
+        Definition definition = definitionOf(id);
         DefinitionCompiler.Summary summary = compiled.get(id);
         Seating seating = seatings.get(id);
         Tuning tuning = tunings.get(id);
