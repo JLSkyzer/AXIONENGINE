@@ -4006,7 +4006,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            `SET_PARAMETERS` de 168 octets, ABI 46) ; 4 échelle d'une definition (FAITE le 2026-12-02 : `scale` au schéma 9,
            option d'asset `definition_scale`, variante du registre, `DefinitionScale`, `COMPILER_VERSION` 16, GameTest
            `adr188_uneDefinitionALEchelleDeMoitieMesureEtPeseEnConsequence`). L'échelle d'une instance par commande reste
-           à part : [ADR-189](../docs/decisions/ADR-189.md) **proposé** le 2026-12-02 (Q1 à Q4 en attente de Killian). Véhicule à roues à l'échelle 0,5 posé sur ses quatre roues en jeu (GameTest
+           à part : [ADR-189](../docs/decisions/ADR-189.md) **accepté** par Killian le 2026-12-02 (Q1 à Q4 comme recommandé ; A41) :
+           1 facteur d'instance, variante de definition, plafond, sauvegarde, API ; 2 reliure à l'échelle, réseau, client ;
+           3 `/axion scale`, `defs info`, événement, film. Véhicule à roues à l'échelle 0,5 posé sur ses quatre roues en jeu (GameTest
            `adr188_unVehiculeAEchelleDeMoitieSePoseSurSesQuatreRoues`) ; non prouvé : qu'il roule, ni sièges et vues.
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en
            œuvre : écouteurs de la vie d'une assembly, des chocs et des commandes du conducteur ; coût d'un écouteur de
