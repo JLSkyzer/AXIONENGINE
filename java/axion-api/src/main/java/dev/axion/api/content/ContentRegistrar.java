@@ -180,6 +180,42 @@ public interface ContentRegistrar {
     }
 
     /**
+     * Enregistre un écouteur de la vie des assemblies (ADR-187 D1, CAP-11) : au serveur, chaque apparition et chaque
+     * disparition, avec sa cause. Les écouteurs sont appelés dans l'ordre des mods, puis de leur enregistrement.
+     *
+     * @param listener l'écouteur
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerAssemblyListener(dev.axion.api.assembly.AssemblyListener listener) {
+        throw new UnsupportedOperationException("registerAssemblyListener : ce registraire ne suit pas la vie des"
+                + " assemblies");
+    }
+
+    /**
+     * Enregistre un écouteur des chocs (ADR-187 D2, CAP-11) : au serveur, ceux d'au moins l'impulsion que l'écouteur
+     * déclare. Les écouteurs sont appelés dans l'ordre des mods, puis de leur enregistrement.
+     *
+     * @param listener l'écouteur
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerContactListener(dev.axion.api.assembly.ContactListener listener) {
+        throw new UnsupportedOperationException("registerContactListener : ce registraire ne suit pas les chocs");
+    }
+
+    /**
+     * Enregistre un écouteur des commandes du conducteur (ADR-187 D3, CAP-11) : au serveur, chaque changement de l'entrée
+     * appliquée à son siège, sans pouvoir la modifier. Les écouteurs sont appelés dans l'ordre des mods, puis de leur
+     * enregistrement.
+     *
+     * @param listener l'écouteur
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerDriverInputListener(dev.axion.api.assembly.DriverInputListener listener) {
+        throw new UnsupportedOperationException("registerDriverInputListener : ce registraire ne suit pas les"
+                + " commandes du conducteur");
+    }
+
+    /**
      * Enregistre un écouteur des événements de contenu (ADR-174 D2, CAP-02) : au serveur, chaque événement émis ; chez
      * un client, ceux qui lui sont envoyés. Les écouteurs sont appelés dans l'ordre des mods, puis de leur
      * enregistrement.

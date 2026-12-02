@@ -75,10 +75,12 @@ public final class EntityImpactEffects implements SimEventSink {
 
     @Override
     public void applyEvents(long tick, List<PhysicsEvent> events) {
+        AuthoritativeThread.require();
+        // ADR-187 D2 : les chocs que des mods écoutent, quels que soient les réglages de poussée et de dégâts.
+        AssemblyEvents.contacts(assemblies, events);
         if (!push && !damage) {
             return;
         }
-        AuthoritativeThread.require();
         for (EntityImpacts.Impact impact : EntityImpacts.gather(events)) {
             AxionEntity assembly =
                     assemblies.assembly(impact.assemblyIndex(), impact.assemblyGeneration());

@@ -254,6 +254,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         if (!ledger.hasBody(handleIndexOf(assembly))) {
             loading.offer(assembly);
         }
+        // ADR-187 D1 : les mods apprennent son apparition, créée ou relue.
+        AssemblyEvents.added(assembly, event.loadedFromDisk());
     }
 
     /**
@@ -392,6 +394,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             return;
         }
         EntityMetrics.GLOBAL.left();
+        // ADR-187 D1 : sa disparition se dit avant que son corps soit rendu, l'assembly encore lisible.
+        AssemblyEvents.removed(assembly);
         releaseBody(assembly, assembly.getRemovalReason() != null);
     }
 

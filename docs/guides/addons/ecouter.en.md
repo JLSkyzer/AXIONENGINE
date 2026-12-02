@@ -45,6 +45,49 @@ registrar.registerInteractionListener(new InteractionListener() {
 - An **exception** is logged naming your mod, and refuses nothing. After `content.listener_strikes` consecutive
   exceptions (20), the listener is **disabled for the session** (`E-1012`).
 
+## An assembly's life, its impacts, its driver
+
+Three more listeners, on the server ([ADR-187](../../decisions/ADR-187.md)):
+
+```java
+registrar.registerAssemblyListener(new AssemblyListener() {
+    @Override
+    public void added(Assembly assembly, Cause cause) {
+        // CREATED: appeared (command, API, item); LOADED: read back from a save
+    }
+
+    @Override
+    public void removed(Assembly assembly, Cause cause) {
+        // DESTROYED, UNLOADED (its chunk unloads) or LEFT_DIMENSION; the assembly is still readable
+    }
+});
+
+registrar.registerContactListener(new ContactListener() {
+    @Override
+    public double minimumImpulse() {
+        return 2000.0; // N·s: below this, you do not care about the impact
+    }
+
+    @Override
+    public void contact(Assembly assembly, Contact contact) {
+        // contact.kind(): ASSEMBLY, ENTITY or WORLD; point, normal, impulse, approach speed
+    }
+});
+
+registrar.registerDriverInputListener(new DriverInputListener() {
+    @Override
+    public void driverInput(Assembly assembly, ServerPlayer driver, DriverInput input) {
+        // each time the driver seat's input changes; never twice the same
+    }
+});
+```
+
+- An impact between two assemblies is told to **both**, with opposite normals. `minimumImpulse` is judged before
+  anything is computed: with no impact listener, the engine computes nothing more.
+- The driver listener **observes**. To act on the vehicle, use a controller or a variable ([Tune](regler.md)), which are
+  predicted at the driver: an input changed here would not be, and the driver would be corrected in a loop.
+- An assembly that changes world is told `LEFT_DIMENSION`, then `CREATED` in the other: its UUID recognises it.
+
 ## Content events
 
 From schema 7, a definition declares its events, and who each one goes to:

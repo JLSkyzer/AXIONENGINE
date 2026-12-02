@@ -156,6 +156,10 @@ final class ContentRegistration {
         ContentListeners.publish(registry.seatListeners(), registry.interactionListeners());
         ContentListeners.publishEvents(registry.eventListeners());
         ContentListeners.publishCarry(registry.carryListeners());
+        // ADR-187 : la vie des assemblies, leurs chocs et les commandes de leur conducteur.
+        ContentListeners.publishAssembly(registry.assemblyListeners());
+        ContentListeners.publishContacts(registry.contactListeners());
+        ContentListeners.publishDriverInputs(registry.driverInputListeners());
         if (extensions.size() > 0) {
             LOGGER.info("AXION : contrôleurs de véhicule enregistrés : {}", extensions.controllers().stream()
                     .map(dev.axion.definition.VehicleExtensions.Controller::id).toList());

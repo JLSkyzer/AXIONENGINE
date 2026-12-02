@@ -46,6 +46,50 @@ registrar.registerInteractionListener(new InteractionListener() {
 - Une **exception** est journalisée en nommant ton mod, et ne refuse rien. Après `content.listener_strikes`
   exceptions de suite (20), l'écouteur est **désactivé pour la session** (`E-1012`).
 
+## La vie d'une assembly, ses chocs, son conducteur
+
+Trois écouteurs de plus, au serveur ([ADR-187](../../decisions/ADR-187.md)) :
+
+```java
+registrar.registerAssemblyListener(new AssemblyListener() {
+    @Override
+    public void added(Assembly assembly, Cause cause) {
+        // CREATED : apparue (commande, API, objet) ; LOADED : relue d'une sauvegarde
+    }
+
+    @Override
+    public void removed(Assembly assembly, Cause cause) {
+        // DESTROYED, UNLOADED (son chunk se décharge) ou LEFT_DIMENSION ; l'assembly est encore lisible
+    }
+});
+
+registrar.registerContactListener(new ContactListener() {
+    @Override
+    public double minimumImpulse() {
+        return 2000.0; // N·s : en dessous, ce choc ne t'intéresse pas
+    }
+
+    @Override
+    public void contact(Assembly assembly, Contact contact) {
+        // contact.kind() : ASSEMBLY, ENTITY ou WORLD ; point, normale, impulsion, vitesse d'approche
+    }
+});
+
+registrar.registerDriverInputListener(new DriverInputListener() {
+    @Override
+    public void driverInput(Assembly assembly, ServerPlayer driver, DriverInput input) {
+        // à chaque changement de l'entrée du siège conducteur ; jamais deux fois la même
+    }
+});
+```
+
+- Un choc entre deux assemblies est dit **aux deux**, de normales opposées. `minimumImpulse` se juge avant tout calcul :
+  sans écouteur de chocs, le moteur ne calcule rien de plus.
+- L'écouteur du conducteur **observe**. Pour agir sur le véhicule, utilise un contrôleur ou une variable
+  ([Régler](regler.md)), qui sont prédits chez le conducteur : une entrée modifiée ici ne le serait pas, et il serait
+  corrigé en boucle.
+- Une assembly qui change de monde est dite `LEFT_DIMENSION`, puis `CREATED` dans l'autre : son UUID la reconnaît.
+
 ## Les événements de contenu
 
 Une definition déclare ses événements au schéma 7, et à qui chacun part :

@@ -61,6 +61,53 @@ final class ContentListeners {
         return carriers;
     }
 
+    private static volatile List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> lives = List.of();
+    private static volatile List<ListenerEntry<dev.axion.api.assembly.ContactListener>> contacts = List.of();
+    private static volatile List<ListenerEntry<dev.axion.api.assembly.DriverInputListener>> drivers = List.of();
+
+    /**
+     * Publie les écouteurs de la vie des assemblies (ADR-187 D1).
+     *
+     * @param listeners les écouteurs, dans l'ordre
+     */
+    static synchronized void publishAssembly(List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> listeners) {
+        lives = List.copyOf(listeners);
+    }
+
+    /** {@return les écouteurs de la vie des assemblies} */
+    static List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> assemblyListeners() {
+        return lives;
+    }
+
+    /**
+     * Publie les écouteurs des chocs (ADR-187 D2).
+     *
+     * @param listeners les écouteurs, dans l'ordre
+     */
+    static synchronized void publishContacts(List<ListenerEntry<dev.axion.api.assembly.ContactListener>> listeners) {
+        contacts = List.copyOf(listeners);
+    }
+
+    /** {@return les écouteurs des chocs} */
+    static List<ListenerEntry<dev.axion.api.assembly.ContactListener>> contactListeners() {
+        return contacts;
+    }
+
+    /**
+     * Publie les écouteurs des commandes du conducteur (ADR-187 D3).
+     *
+     * @param listeners les écouteurs, dans l'ordre
+     */
+    static synchronized void publishDriverInputs(
+            List<ListenerEntry<dev.axion.api.assembly.DriverInputListener>> listeners) {
+        drivers = List.copyOf(listeners);
+    }
+
+    /** {@return les écouteurs des commandes du conducteur} */
+    static List<ListenerEntry<dev.axion.api.assembly.DriverInputListener>> driverInputListeners() {
+        return drivers;
+    }
+
     /**
      * Publie les écouteurs des événements de contenu (ADR-174 D2).
      *

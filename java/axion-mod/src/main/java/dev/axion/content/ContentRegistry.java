@@ -85,6 +85,10 @@ public final class ContentRegistry {
     /** Les écouteurs des sièges et des interactions (ADR-174 D1), avec leur mod, dans l'ordre d'enregistrement. */
     private final List<ListenerEntry<dev.axion.api.assembly.SeatListener>> seatListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.CarryListener>> carryListeners = new ArrayList<>();
+    private final List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> assemblyListeners = new ArrayList<>();
+    private final List<ListenerEntry<dev.axion.api.assembly.ContactListener>> contactListeners = new ArrayList<>();
+    private final List<ListenerEntry<dev.axion.api.assembly.DriverInputListener>> driverInputListeners =
+            new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.InteractionListener>> interactionListeners =
             new ArrayList<>();
     /** Les écouteurs des événements de contenu (ADR-174 D2), avec leur mod, dans l'ordre d'enregistrement. */
@@ -112,6 +116,21 @@ public final class ContentRegistry {
     /** {@return les écouteurs de ce qui est porté, dans l'ordre} */
     public List<ListenerEntry<dev.axion.api.assembly.CarryListener>> carryListeners() {
         return List.copyOf(carryListeners);
+    }
+
+    /** {@return les écouteurs de la vie des assemblies, dans l'ordre (ADR-187 D1)} */
+    public List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> assemblyListeners() {
+        return List.copyOf(assemblyListeners);
+    }
+
+    /** {@return les écouteurs des chocs, dans l'ordre (ADR-187 D2)} */
+    public List<ListenerEntry<dev.axion.api.assembly.ContactListener>> contactListeners() {
+        return List.copyOf(contactListeners);
+    }
+
+    /** {@return les écouteurs des commandes du conducteur, dans l'ordre (ADR-187 D3)} */
+    public List<ListenerEntry<dev.axion.api.assembly.DriverInputListener>> driverInputListeners() {
+        return List.copyOf(driverInputListeners);
     }
 
     /** {@return les écouteurs des interactions enregistrés, dans l'ordre (ADR-174 D1)} */
@@ -486,6 +505,24 @@ public final class ContentRegistry {
         public void registerCarryListener(dev.axion.api.assembly.CarryListener listener) {
             ensureOpen();
             carryListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
+        }
+
+        @Override
+        public void registerAssemblyListener(dev.axion.api.assembly.AssemblyListener listener) {
+            ensureOpen();
+            assemblyListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
+        }
+
+        @Override
+        public void registerContactListener(dev.axion.api.assembly.ContactListener listener) {
+            ensureOpen();
+            contactListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
+        }
+
+        @Override
+        public void registerDriverInputListener(dev.axion.api.assembly.DriverInputListener listener) {
+            ensureOpen();
+            driverInputListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
         }
 
         @Override

@@ -5643,6 +5643,8 @@ public interface PartView {
 }
 ```
 
+**Écouteurs d'assembly** (ADR-187, A39) : `AssemblyListener` (`added`, `removed`, avec leur cause), `ContactListener` (`contact`, filtré par `minimumImpulse`) et `DriverInputListener` (`driverInput`, observation seule), enregistrés par `ContentRegistrar` ; ils tiennent `AssemblySpawnEvent`, `AssemblyRemoveEvent`, `ContactEvent` et `VehicleInputEvent`.
+
 **Événements** : `AssemblySpawnEvent`, `AssemblyRemoveEvent`, `ContactEvent`, `SensorEvent`, `ImpactEvent`, `PartStageChangeEvent`, `PartDeformedEvent`, `LinkBrokenEvent`, `PartDetachedEvent`, `DebrisSpawnedEvent`, `RepairEvent`, `AttachEvent`, `DetachEvent`, `SeatEnterEvent`, `SeatExitEvent`, `VehicleInputEvent`, `QualityChangeEvent`, `DegradationEvent`.
 
 - R-1760 : tous les événements sont émis sur le **thread autoritatif**, dans la phase `TICK_COLLECT`. Aucun événement depuis un worker.
@@ -8045,6 +8047,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A36 | 2026-11-26 | ADR-185, accepté par Killian ; mis en œuvre le jour même | 21.4 : `C2S_Carried`, protocole 21 ; 21.5 : R-1665 précisée, R-1666 ; 21.9 : R-1690, les places portées comptées à part (CAP-14) |
 | A37 | 2026-12-02 | ADR-186, accepté par Killian (Q1 comme recommandé) ; mis en œuvre le jour même | 21.9 : R-1690, chaque genre de message du client (entrées, places portées, reste) a son compte sous le même plafond ; ni le protocole, ni la configuration, ni la sauvegarde ne changent |
 | A38 | 2026-12-02 | ADR-183 (question K), accepté par Killian, option 1 comme recommandé ; mis en œuvre le jour même | 22.2 : `axion:freeze_causes` ; 23.2 : `freeze`, `unfreeze`, `freezeCauses` ; C-71 : `/axion freeze <cible> causes`, `on|off` pose et retire `axion:admin` (CAP-34) ; l'assembly est figée tant qu'une cause tient |
+| A39 | 2026-12-02 | ADR-187, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre le jour même | 23.2 : `AssemblyListener`, `ContactListener`, `DriverInputListener` ; `ContentRegistrar.registerAssemblyListener`, `registerContactListener`, `registerDriverInputListener` ; R-1760 et R-1761 valent pour eux (CAP-11) |
 
 ---
 

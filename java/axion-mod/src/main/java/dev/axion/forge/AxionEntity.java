@@ -2042,8 +2042,13 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 hold(seat, declared, skipped);
             }
             hold(seat, declared, step.applied());
+            VehicleInput before = inputs.applied;
             inputs.applied = step.applied().input();
             inputs.appliedTick = tickCount;
+            // ADR-187 D3 : les mods apprennent que l'entrée du conducteur a changé, jamais qu'elle est restée la même.
+            if (declared.driver() && !inputs.applied.equals(before)) {
+                AssemblyEvents.driverInput(this, seat, inputs.applied);
+            }
         }
     }
 

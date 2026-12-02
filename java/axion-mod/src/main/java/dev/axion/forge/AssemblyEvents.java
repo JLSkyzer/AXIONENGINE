@@ -1,0 +1,177 @@
+package dev.axion.forge;
+
+import dev.axion.api.assembly.Assembly;
+import dev.axion.api.assembly.AssemblyListener;
+import dev.axion.api.assembly.Contact;
+import dev.axion.api.assembly.ContactListener;
+import dev.axion.content.ContentRegistry.ListenerEntry;
+import dev.axion.physics.PhysicsEvent;
+import dev.axion.physics.PhysicsEventCodes;
+import dev.axion.seat.VehicleInput;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Ce que les mods apprennent d'une assembly (ADR-187, CAP-11) : son apparition et sa disparition, ses chocs, et ce que
+ * son conducteur commande. Au serveur, sur le thread autoritatif ; chaque écouteur est isolé (R-1770) par
+ * {@link ContentListeners}.
+ */
+final class AssemblyEvents {
+
+    private AssemblyEvents() {}
+
+    /**
+     * Une assembly entre dans un monde (ADR-187 D1).
+     *
+     * @param assembly l'assembly
+     * @param loaded vrai si elle est relue d'une sauvegarde, faux si elle apparaît
+     */
+    static void added(AxionEntity assembly, boolean loaded) {
+        var listeners = ContentListeners.assemblyListeners();
+        if (listeners.isEmpty()) {
+            return;
+        }
+        Assembly view = ForgeAxionApi.view(assembly);
+        AssemblyListener.Cause cause = loaded ? AssemblyListener.Cause.LOADED : AssemblyListener.Cause.CREATED;
+        ContentListeners.notify(listeners, listener -> listener.added(view, cause), "l'apparition d'une assembly");
+    }
+
+    /**
+     * Une assembly quitte un monde (ADR-187 D1).
+     *
+     * @param assembly l'assembly, encore lisible
+     */
+    static void removed(AxionEntity assembly) {
+        var listeners = ContentListeners.assemblyListeners();
+        Entity.RemovalReason reason = assembly.getRemovalReason();
+        if (listeners.isEmpty() || reason == null) {
+            return;
+        }
+        Assembly view = ForgeAxionApi.view(assembly);
+        AssemblyListener.Cause cause = removalCause(reason);
+        ContentListeners.notify(listeners, listener -> listener.removed(view, cause), "la disparition d'une assembly");
+    }
+
+    /**
+     * {@return la cause de disparition que dit une raison de retrait de Minecraft}
+     *
+     * @param reason la raison
+     */
+    static AssemblyListener.Cause removalCause(Entity.RemovalReason reason) {
+        return switch (reason) {
+            case KILLED, DISCARDED -> AssemblyListener.Cause.DESTROYED;
+            case UNLOADED_TO_CHUNK, UNLOADED_WITH_PLAYER -> AssemblyListener.Cause.UNLOADED;
+            case CHANGED_DIMENSION -> AssemblyListener.Cause.LEFT_DIMENSION;
+        };
+    }
+
+    /**
+     * Les chocs d'un tick (ADR-187 D2) : un écouteur ne reçoit que ceux d'au moins l'impulsion qu'il déclare, jugée avant
+     * qu'aucun objet soit créé ; sans écouteur, rien n'est lu.
+     *
+     * @param assemblies les assemblies dotées d'un corps
+     * @param events les événements du tick, dans l'ordre du natif
+     */
+    static void contacts(AssemblyRuntime assemblies, List<PhysicsEvent> events) {
+        var listeners = ContentListeners.contactListeners();
+        if (listeners.isEmpty() || events.isEmpty()) {
+            return;
+        }
+        double[] minimums = new double[listeners.size()];
+        double lowest = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < minimums.length; i++) {
+            ListenerEntry<ContactListener> entry = listeners.get(i);
+            double minimum = ContentListeners.call(entry.listener(), entry.modId(), "l'impulsion minimale d'un écouteur",
+                    entry.listener()::minimumImpulse, Double.POSITIVE_INFINITY);
+            minimums[i] = Double.isNaN(minimum) ? Double.POSITIVE_INFINITY : Math.max(0.0, minimum);
+            lowest = Math.min(lowest, minimums[i]);
+        }
+        for (PhysicsEvent event : events) {
+            if (event.kind() != PhysicsEventCodes.Kind.CONTACT_IMPULSE || !(event.impulse() >= lowest)
+                    || Float.isInfinite(event.impulse())) {
+                continue;
+            }
+            boolean entity = (event.data() & PhysicsEventCodes.Data.CONTACT_OTHER_ENTITY) != 0
+                    && event.assemblyBGeneration() == 0;
+            // Le natif ordonne la paire comme le solveur : contre le décor, c'est parfois lui qui est en A. L'assembly est
+            // alors en B, et le choc se dit de son côté : normale retournée — la vitesse d'approche, elle, ne change pas.
+            boolean swapped = !entity && event.assemblyAGeneration() == 0 && event.assemblyBGeneration() != 0;
+            int firstIndex = swapped ? event.assemblyBIndex() : event.assemblyAIndex();
+            int firstGeneration = swapped ? event.assemblyBGeneration() : event.assemblyAGeneration();
+            AxionEntity first = assemblies.assembly(firstIndex, firstGeneration);
+            if (first == null) {
+                continue;
+            }
+            AxionEntity second = entity || swapped ? null
+                    : assemblies.assembly(event.assemblyBIndex(), event.assemblyBGeneration());
+            if (!entity && !swapped && event.assemblyBGeneration() != 0 && second == null) {
+                continue;
+            }
+            Entity touched = entity ? first.level().getEntity(event.assemblyBIndex()) : null;
+            if (entity && touched == null) {
+                continue;
+            }
+            Vec3 point = new Vec3(event.point()[0], event.point()[1], event.point()[2]);
+            Vec3 normal = new Vec3(event.normal()[0], event.normal()[1], event.normal()[2]);
+            if (swapped) {
+                normal = normal.scale(-1.0);
+            }
+            Assembly viewFirst = ForgeAxionApi.view(first);
+            Assembly viewSecond = second == null ? null : ForgeAxionApi.view(second);
+            Contact seenByFirst = new Contact(
+                    entity ? Contact.Kind.ENTITY : second == null ? Contact.Kind.WORLD : Contact.Kind.ASSEMBLY,
+                    viewSecond, touched, point, normal, event.impulse(), event.relativeVelocity(),
+                    swapped ? event.nodeB() : event.nodeA(), second == null ? 0 : event.nodeB());
+            tell(listeners, minimums, event.impulse(), viewFirst, seenByFirst);
+            if (second != null) {
+                Contact seenBySecond = new Contact(Contact.Kind.ASSEMBLY, viewFirst, null, point, normal.scale(-1.0),
+                        event.impulse(), event.relativeVelocity(), event.nodeB(), event.nodeA());
+                tell(listeners, minimums, event.impulse(), viewSecond, seenBySecond);
+            }
+        }
+    }
+
+    private static void tell(List<ListenerEntry<ContactListener>> listeners, double[] minimums, double impulse,
+            Assembly assembly, Contact contact) {
+        List<ListenerEntry<ContactListener>> interested = new ArrayList<>(listeners.size());
+        for (int i = 0; i < minimums.length; i++) {
+            if (impulse >= minimums[i]) {
+                interested.add(listeners.get(i));
+            }
+        }
+        ContentListeners.notify(interested, listener -> listener.contact(assembly, contact), "un choc d'assembly");
+    }
+
+    /**
+     * L'entrée que le serveur applique au siège conducteur vient de changer (ADR-187 D3).
+     *
+     * @param assembly l'assembly
+     * @param seat le rang du siège conducteur
+     * @param input la nouvelle entrée
+     */
+    static void driverInput(AxionEntity assembly, int seat, VehicleInput input) {
+        var listeners = ContentListeners.driverInputListeners();
+        if (listeners.isEmpty()) {
+            return;
+        }
+        ServerPlayer driver = null;
+        for (Entity passenger : assembly.getPassengers()) {
+            if (passenger instanceof ServerPlayer player && assembly.seatOf(player) == seat) {
+                driver = player;
+                break;
+            }
+        }
+        if (driver == null) {
+            return;
+        }
+        Assembly view = ForgeAxionApi.view(assembly);
+        ServerPlayer at = driver;
+        dev.axion.api.vehicle.DriverInput seen = new dev.axion.api.vehicle.DriverInput(input.throttle(), input.brake(),
+                input.steer(), input.clutch(), input.handbrake(), input.gear());
+        ContentListeners.notify(listeners, listener -> listener.driverInput(view, at, seen),
+                "les commandes d'un conducteur");
+    }
+}
