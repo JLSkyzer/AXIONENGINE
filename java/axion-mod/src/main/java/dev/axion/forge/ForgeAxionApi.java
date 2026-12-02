@@ -584,6 +584,22 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public void freeze(String cause) {
+            serverSide().addFreezeCause(cause);
+        }
+
+        @Override
+        public boolean unfreeze(String cause) {
+            return serverSide().removeFreezeCause(cause);
+        }
+
+        @Override
+        public java.util.List<String> freezeCauses() {
+            AuthoritativeThread.require();
+            return entity.freezeCauses();
+        }
+
+        @Override
         public boolean isFrozen() {
             AuthoritativeThread.require();
             return entity.isFrozen();

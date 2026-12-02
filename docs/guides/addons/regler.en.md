@@ -364,6 +364,19 @@ nothing pushes it and it does not fall, it carries and blocks like scenery, its 
 passengers stay, and the game saves it frozen. Its driver does not predict it while it is. Handed back to the engine, it
 starts again at rest.
 
+Freezing is held **by cause**: the assembly is frozen as long as one cause holds, and each one is withdrawn on its own.
+`setFrozen(true)` sets the cause `axion:api` and `setFrozen(false)` withdraws it — that one only: an administrator's
+freeze does not lapse because a mod lets the assembly go. To name your own:
+
+```java
+assembly.freeze("mymod:lift");             // namespace:path in lowercase, sixteen causes at most
+assembly.unfreeze("mymod:lift");           // true if you held it; the assembly starts again if it was the last
+List<String> causes = assembly.freezeCauses();
+```
+
+`/axion freeze <target> on|off` sets and withdraws the cause `axion:admin`; `/axion freeze <target> causes` says who holds
+the freeze.
+
 A frozen assembly, your mod **drives** it — a lift, a lifting bridge, an animated prop:
 
 ```java

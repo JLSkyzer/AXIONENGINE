@@ -59,8 +59,14 @@ final class AssemblyTags {
      */
     static final String PARAMETERS = "axion:params";
 
-    /** Figée (ADR-183 D3) : un booléen vrai ; absente sans le gel. */
+    /** Figée (ADR-183 D3) : un booléen vrai ; absente sans le gel. Toujours écrit avec le gel, pour une version d'avant. */
     static final String FROZEN = "axion:frozen";
+
+    /**
+     * Les causes du gel (ADR-183, question K) : la liste, dans l'ordre de leur pose, de celles qui tiennent l'assembly
+     * figée ; absente sans gel. Une sauvegarde sans elle, mais figée, se relit figée par {@code axion:admin}.
+     */
+    static final String FREEZE_CAUSES = "axion:freeze_causes";
 
     /** Le carburant et la batterie (ADR-176 D3) : {@code {fuel, battery}}, en {@code double}. */
     static final String ENERGY = "axion:energy";
@@ -348,6 +354,44 @@ final class AssemblyTags {
             list.add(net.minecraft.nbt.StringTag.valueOf(id));
         }
         stored.put(CONTROLLERS, list);
+    }
+
+    /**
+     * Les causes de gel gardées (ADR-183, question K), telles qu'elles sont écrites : {@link
+     * dev.axion.entity.FreezeCauses#restore} en tire celles qui se lisent. Au plus quatre fois la limite est lue : un NBT
+     * ne fait pas foi (obligation 3.13).
+     *
+     * @param stored les clés gardées
+     * @return les textes de la liste, vide sans elle
+     */
+    static java.util.List<String> freezeCauses(CompoundTag stored) {
+        java.util.List<String> saved = new java.util.ArrayList<>();
+        if (!stored.contains(FREEZE_CAUSES, Tag.TAG_LIST)) {
+            return saved;
+        }
+        ListTag list = stored.getList(FREEZE_CAUSES, Tag.TAG_STRING);
+        for (int i = 0; i < list.size() && i < 4 * dev.axion.entity.FreezeCauses.MAX_CAUSES; i++) {
+            saved.add(list.getString(i));
+        }
+        return saved;
+    }
+
+    /**
+     * Écrit les causes du gel (ADR-183, question K) ; sans aucune, la clé est retirée.
+     *
+     * @param stored les clés gardées
+     * @param causes les causes, dans l'ordre de leur pose
+     */
+    static void putFreezeCauses(CompoundTag stored, java.util.List<String> causes) {
+        if (causes.isEmpty()) {
+            stored.remove(FREEZE_CAUSES);
+            return;
+        }
+        ListTag list = new ListTag();
+        for (String cause : causes) {
+            list.add(net.minecraft.nbt.StringTag.valueOf(cause));
+        }
+        stored.put(FREEZE_CAUSES, list);
     }
 
     /**

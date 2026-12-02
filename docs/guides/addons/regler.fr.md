@@ -371,6 +371,18 @@ la pousse ni ne la fait tomber, elle porte et bloque comme un décor, son moteur
 les passagers restent, et le jeu la sauvegarde figée. Son conducteur ne la prédit plus tant qu'elle l'est. Rendue au
 moteur, elle repart à l'arrêt.
 
+Le gel se tient **par cause** : l'assembly est figée tant qu'une cause tient, et chacune se retire seule.
+`setFrozen(true)` pose la cause `axion:api` et `setFrozen(false)` la retire — elle seule : le gel d'un administrateur ne
+saute pas parce qu'un mod rend l'assembly. Pour nommer la tienne :
+
+```java
+assembly.freeze("montmod:ascenseur");      // espace:chemin en minuscules, seize causes au plus
+assembly.unfreeze("montmod:ascenseur");    // vrai si tu la tenais ; l'assembly repart si c'était la dernière
+List<String> causes = assembly.freezeCauses();
+```
+
+`/axion freeze <cible> on|off` pose et retire la cause `axion:admin` ; `/axion freeze <cible> causes` dit qui tient le gel.
+
 Une assembly figée, ton mod la **mène** — un ascenseur, un pont levant, un décor animé :
 
 ```java

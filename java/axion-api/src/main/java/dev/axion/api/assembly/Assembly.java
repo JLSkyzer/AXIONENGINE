@@ -238,6 +238,10 @@ public interface Assembly {
      * restent, et les assemblies que des attaches lui relient restent simulées. La sauvegarde la garde figée. Rendue au
      * moteur, elle repart à l'arrêt.
      *
+     * <p>Une assembly est figée tant qu'<b>une cause</b> tient (ADR-183, question K) : {@code setFrozen(true)} pose la cause
+     * {@link #FREEZE_CAUSE_API}, {@code setFrozen(false)} la retire — et elle seule : le gel d'un administrateur
+     * ({@code /axion freeze}) ou d'un autre mod tient encore. Pour nommer la sienne, {@link #freeze(String)}.
+     *
      * <p>Thread : autoritatif uniquement (R-1755), au serveur.
      *
      * @param frozen vrai pour la figer
@@ -247,8 +251,51 @@ public interface Assembly {
         throw new UnsupportedOperationException("setFrozen : cette assembly ne se fige pas");
     }
 
+    /** La cause que {@link #setFrozen(boolean)} pose et retire. */
+    String FREEZE_CAUSE_API = "axion:api";
+
     /**
-     * {@return vrai si l'assembly est figée} (ADR-183 D3) Chez un client, faux : il n'en est pas informé.
+     * Fige l'assembly pour une cause (ADR-183, question K) : elle l'est tant que l'une des causes tient, et chacune se
+     * retire seule, par {@link #unfreeze(String)}. Une cause se nomme {@code espace:chemin} en minuscules, comme celle
+     * d'un modificateur — {@code montmod:ascenseur} —, au plus 256 caractères ; seize à la fois au plus. La commande
+     * {@code /axion freeze} pose {@code axion:admin}. La sauvegarde les garde.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param cause la cause
+     * @throws IllegalArgumentException si la cause est mal formée
+     * @throws IllegalStateException chez un client, ou si seize causes tiennent déjà l'assembly
+     */
+    default void freeze(String cause) {
+        throw new UnsupportedOperationException("freeze : cette assembly ne se fige pas");
+    }
+
+    /**
+     * Retire une cause de gel (ADR-183, question K) ; l'assembly ne repart que si aucune autre ne la tient.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param cause la cause
+     * @return vrai si elle était tenue
+     * @throws IllegalStateException chez un client
+     */
+    default boolean unfreeze(String cause) {
+        throw new UnsupportedOperationException("unfreeze : cette assembly ne se fige pas");
+    }
+
+    /**
+     * {@return les causes qui figent l'assembly, dans l'ordre de leur pose ; vide si elle est libre} (ADR-183, question K)
+     * Chez un client, vide : il n'en est pas informé.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755).
+     */
+    default java.util.List<String> freezeCauses() {
+        return java.util.List.of();
+    }
+
+    /**
+     * {@return vrai si l'assembly est figée, par une cause au moins} (ADR-183 D3) Chez un client, faux : il n'en est pas
+     * informé.
      *
      * <p>Thread : autoritatif uniquement (R-1755).
      */

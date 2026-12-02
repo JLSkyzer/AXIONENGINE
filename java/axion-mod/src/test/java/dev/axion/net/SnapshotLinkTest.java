@@ -188,6 +188,52 @@ class SnapshotLinkTest {
                 "chaque seconde repart de zéro : 41 trames n'en ignorent qu'une — " + abus);
     }
 
+    /** Une entrée de conducteur, séquence {@code sequence}, telle que le client l'envoie. */
+    private static byte[] entree(int sequence) {
+        return Fragments.split(new InputMessage(sequence, 1, 0, dev.axion.seat.VehicleInput.NONE).encode(), 0).get(0);
+    }
+
+    @Test
+    @DisplayName("ADR-186 : un conducteur honnête — vingt entrées, vingt accusés et deux entrées de plus en une seconde —"
+            + " n'est limité sur rien : chaque genre de message a son compte sous le plafond")
+    void lesEntreesEtLesAccusesNeSeDisputentPasLePlafond() {
+        PlayerSync serveur = new PlayerSync(new SnapshotSender(20, 32_768), 40);
+        byte[] ack = Fragments.split(new AckMessage(0, List.of()).encode(), 0).get(0);
+        int sequence = 0;
+        for (int index = 0; index < 22; index++) {
+            serveur.onClientFrame(entree(sequence++));
+        }
+        for (int index = 0; index < 20; index++) {
+            serveur.onClientFrame(ack);
+        }
+        // Quarante-deux messages : au-delà du plafond de quarante pris ensemble, sous lui pris par genre.
+        serveur.tick(1, handle -> null, 0);
+        assertEquals(0, serveur.lastTickLimited(), "rien d'ignoré");
+        for (int tick = 2; tick <= 20; tick++) {
+            serveur.tick(tick, handle -> null, 0);
+        }
+        assertEquals(List.of(), serveur.drainJournal(), "aucune ligne « limitation »");
+    }
+
+    @Test
+    @DisplayName("ADR-186 : cent entrées par seconde sont ignorées au-delà du plafond, et cinq secondes de suite coupent")
+    void desEntreesEnRafaleRestentLimitees() {
+        PlayerSync serveur = new PlayerSync(new SnapshotSender(20, 32_768), 40);
+        int sequence = 0;
+        long tick = 0;
+        for (int seconde = 1; seconde <= PlayerSync.ABUSE_SECONDS; seconde++) {
+            for (int index = 0; index < 100; index++) {
+                serveur.onClientFrame(entree(sequence++));
+            }
+            serveur.tick(++tick, handle -> null, 0);
+            assertEquals(60, serveur.lastTickLimited(), "cent entrées, quarante gardées : soixante ignorées");
+            for (int pas = 1; pas < 20; pas++) {
+                serveur.tick(++tick, handle -> null, 0);
+            }
+            assertEquals(seconde == PlayerSync.ABUSE_SECONDS, serveur.abusive(), "après " + seconde + " seconde(s)");
+        }
+    }
+
     @Test
     @DisplayName("T-422 : un acquittement fautif est ignoré et dit, sans lever")
     void unAcquittementFautifEstIgnore() {

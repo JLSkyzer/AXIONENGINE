@@ -2966,3 +2966,17 @@ verrou s'est retrouvé pris, un serveur lancé.
 
 **Règle.** Après tout arrêt : lister les processus qui portent les arguments de la tâche, les arrêter nommément (et leur
 serveur), puis relire le verrou et la file. Découper un lancement long en tours courts plutôt que de devoir l'arrêter.
+
+## 2026-12-02 | deux défauts vus tard : un guide généré édité à la main, une classe rangée dans `physics`
+
+**Ce qui a mal tourné.** (1) J'ai modifié à la main `CONFIGURATION.md` et `.en.md`, générés ; le préalable d'un essai de
+prédiction a échoué sur la conformité, et l'essai long n'a rien mesuré. (2) `FreezeCauses`, de l'état d'assembly sans
+simulation, rangée dans `dev.axion.physics`, a fait rougir le test d'architecture R-701 (`EntityTickPhysicsTest`).
+
+**Cause.** (1) La source est `crates/ax-model/src/config/defaults.rs` (`.en(...)` pour l'anglais), régénérée par
+`cargo run -p ax-model --bin gen_config_docs`. (2) Tout ce que `tick()` atteint dans `dev.axion.physics` compte comme
+physique.
+
+**Règle.** Avant un essai long, lancer la CI locale : elle attrape ces deux défauts en une minute. Un texte de
+configuration se change à sa source, puis se régénère ; l'état d'une assembly sans simulation va dans `dev.axion.entity`.
+

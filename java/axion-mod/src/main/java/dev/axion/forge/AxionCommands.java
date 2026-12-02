@@ -331,7 +331,11 @@ final class AxionCommands {
                                                         EntityArgument.getEntity(context, "cible"), true)))
                                         .then(Commands.literal("off")
                                                 .executes(context -> freeze(context.getSource(),
-                                                        EntityArgument.getEntity(context, "cible"), false)))))
+                                                        EntityArgument.getEntity(context, "cible"), false)))
+                                        // ADR-183, question K : qui tient le gel.
+                                        .then(Commands.literal("causes")
+                                                .executes(context -> freezeCauses(context.getSource(),
+                                                        EntityArgument.getEntity(context, "cible"))))))
                         // ADR-183 D5 : le nom d'une assembly, celui de toute entité de Minecraft.
                         .then(Commands.literal("rename")
                                 .then(Commands.argument("cible", EntityArgument.entity())
@@ -826,8 +830,9 @@ final class AxionCommands {
     }
 
     /**
-     * Fige une assembly, ou la rend au moteur (ADR-183 D3). Commande d'administration, mutante, journalisée avec son
-     * auteur (R-810).
+     * Fige une assembly par la cause {@code axion:admin}, ou retire cette cause (ADR-183 D3, question K) : l'assembly que
+     * le gel d'un mod tient encore reste figée, et la réponse le dit. Commande d'administration, mutante, journalisée
+     * avec son auteur (R-810).
      */
     private static int freeze(CommandSourceStack source, Entity target, boolean frozen) {
         AuthoritativeThread.require();
@@ -835,12 +840,32 @@ final class AxionCommands {
             source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly"));
             return 0;
         }
-        assembly.setFrozen(frozen);
+        if (frozen) {
+            assembly.addFreezeCause(dev.axion.entity.FreezeCauses.ADMIN);
+        } else {
+            assembly.removeFreezeCause(dev.axion.entity.FreezeCauses.ADMIN);
+        }
+        java.util.List<String> causes = assembly.freezeCauses();
         LOGGER.info("AXION : /axion freeze {} {} ({}) demandé par {}", frozen ? "on" : "off", target.getUUID(),
                 assembly.definitionId(), source.getTextName());
-        source.sendSuccess(() -> Component.literal("AXION : " + assembly.definitionId()
-                + (frozen ? " figée" : " rendue au moteur")), true);
+        String reply = causes.isEmpty() ? assembly.definitionId() + " rendue au moteur"
+                : assembly.definitionId() + (frozen ? " figée" : " : gel de l'administrateur retiré, toujours figée")
+                        + " par : " + String.join(", ", causes);
+        source.sendSuccess(() -> Component.literal("AXION : " + reply), true);
         return 1;
+    }
+
+    /** Dit qui tient le gel d'une assembly (ADR-183, question K). Lecture seule. */
+    private static int freezeCauses(CommandSourceStack source, Entity target) {
+        AuthoritativeThread.require();
+        if (!(target instanceof AxionEntity assembly)) {
+            source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly"));
+            return 0;
+        }
+        java.util.List<String> causes = assembly.freezeCauses();
+        source.sendSuccess(() -> Component.literal("AXION : " + assembly.definitionId()
+                + (causes.isEmpty() ? " n'est pas figée" : " figée par : " + String.join(", ", causes))), false);
+        return causes.size();
     }
 
     /**

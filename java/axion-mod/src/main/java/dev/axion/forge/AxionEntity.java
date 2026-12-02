@@ -274,8 +274,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** Le déplacement qu'une téléportation attend d'envoyer au natif (serveur, ADR-183 D2). */
     private Move pendingMove;
-    /** Figée (serveur, ADR-183 D3) : cinématique ; sauvegardée. */
+    /** Figée (serveur, ADR-183 D3) : cinématique ; sauvegardée. Vrai tant qu'une des {@link #freezeCauses} tient. */
     private boolean frozen;
+    /** Les causes du gel (serveur, ADR-183, question K) : chacune se retire seule. */
+    private dev.axion.entity.FreezeCauses freezeCauses = new dev.axion.entity.FreezeCauses();
     /** Vrai tant que le natif n'a pas reçu le gel ({@code SET_FROZEN}). */
     private boolean frozenPending;
     /** La pose où mener l'assembly figée au prochain pas (ADR-183 D4). */
@@ -3963,13 +3965,55 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
-     * Fige l'assembly, ou la rend au moteur (serveur, ADR-183 D3) : le natif le reçoit au prochain pas, et la
-     * sauvegarde le garde. Figée, elle est à l'arrêt ; son conducteur est averti aussitôt.
+     * Fige l'assembly par la cause de l'API, ou retire cette cause (serveur, ADR-183 D3) : elle ne repart que si aucune
+     * autre cause ne la tient.
      *
      * @param value vrai pour la figer
      */
     void setFrozen(boolean value) {
+        if (value) {
+            addFreezeCause(dev.axion.entity.FreezeCauses.API);
+        } else {
+            removeFreezeCause(dev.axion.entity.FreezeCauses.API);
+        }
+    }
+
+    /**
+     * Ajoute une cause de gel (serveur, ADR-183, question K).
+     *
+     * @param cause {@code espace:chemin}
+     * @return vrai si elle n'y était pas
+     * @throws IllegalArgumentException si la cause est mal formée
+     * @throws IllegalStateException si seize causes tiennent déjà l'assembly
+     */
+    boolean addFreezeCause(String cause) {
         AuthoritativeThread.require();
+        boolean added = freezeCauses.add(cause);
+        settleFrozen();
+        return added;
+    }
+
+    /**
+     * Retire une cause de gel (serveur, ADR-183, question K) : l'assembly repart si c'était la dernière.
+     *
+     * @param cause la cause
+     * @return vrai si elle était tenue
+     */
+    boolean removeFreezeCause(String cause) {
+        AuthoritativeThread.require();
+        boolean removed = freezeCauses.remove(cause);
+        settleFrozen();
+        return removed;
+    }
+
+    /** {@return les causes du gel, dans l'ordre de leur pose ; vide si l'assembly est libre} */
+    java.util.List<String> freezeCauses() {
+        return freezeCauses.list();
+    }
+
+    /** Fige ou libère l'assembly selon que des causes tiennent : le natif le reçoit au prochain pas. */
+    private void settleFrozen() {
+        boolean value = freezeCauses.frozen();
         if (frozen == value) {
             return;
         }
@@ -4514,7 +4558,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // secondaires sont aussi ceux que la sauvegarde suivante réécrit, tant que l'assembly dort.
         // ADR-176 D3 : le carburant et la batterie gardés, bornés aux capacités de la definition quand elle est connue.
         // ADR-183 D3 : relue figée, elle le redit au corps qu'on lui crée.
-        frozen = stored.getBoolean(AssemblyTags.FROZEN);
+        freezeCauses = dev.axion.entity.FreezeCauses.restore(stored.getBoolean(AssemblyTags.FROZEN),
+                AssemblyTags.freezeCauses(stored));
+        frozen = freezeCauses.frozen();
         frozenPending = frozen;
         pendingDrive = null;
         savedWheels = AssemblyTags.wheels(stored);
@@ -4626,6 +4672,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         } else {
             stored.remove(AssemblyTags.FROZEN);
         }
+        AssemblyTags.putFreezeCauses(stored, freezeCauses.list());
         // ADR-175 D3 : la révision et l'empreinte de la definition à laquelle cet état est écrit.
         if (!inert) {
             java.util.Optional.ofNullable(document()).ifPresent(bound -> AssemblyTags.putRevision(stored,

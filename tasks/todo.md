@@ -3981,12 +3981,15 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            assembly corrigé).
      - [ ] R-1690 : des messages d'un conducteur honnête ignorés au plafond (7 des 12 essais de prédiction à 20 ms de
            gigue, et à 100 ms le 2026-11-27 ; aucune déconnexion vue) — [ADR-186](../docs/decisions/ADR-186.md)
-           **proposé** (compter par genre), attend Killian.
+           **accepté** par Killian le 2026-12-02 (A37) et mis en œuvre : chaque genre de message a son compte ;
+           l'essai de prédiction rejoué aux deux réglages : aucune ligne « limitation » ; T-416 échoué une fois sur
+           trois à 100 ms (29,8 cm, 263 %), cause non établie — à surveiller.
      - [x] ADR-183 (CAP-34, CAP-11) — **accepté** le 2026-11-26 (A34) : forces et couples, téléporter, figer,
            renommer ; tranches de l'ADR. **Tranche 1** (renommer, forces et couples, ABI 41) FAITE le 2026-11-27.
            **Tranche 2** (téléporter, ABI 43) FAITE le 2026-11-27 ; non éprouvé : conducteur prédit téléporté, arrivée
            hors de portée de chargement. **Tranche 3** (figer et mener, ABI 44) FAITE le 2026-11-27 ; essai à deux
-           processus du gel au volant réussi. **Tranche 4** (grille D7, bornes, téléportation dessinée) FAITE le 2026-11-27 ; question K (gel à plusieurs causes) à Killian.
+           processus du gel au volant réussi. **Tranche 4** (grille D7, bornes, téléportation dessinée) FAITE le 2026-11-27 ; question K (gel à plusieurs causes) : accepté
+           par Killian le 2026-12-02 (A38) et mis en œuvre.
            Le 2026-11-27 aussi : passagers téléportés au loin, `/tp` de Minecraft et NBT recopié ailleurs corrigés (le
            point non éprouvé de la tranche 2 l'est : GameTests et essai `prediction.py --tp`) ; film `runFilmGel`.
           Éprouvés à deux processus : l'ascenseur (`portage.py --ascenseur`) et la poussée d'un joueur au sol

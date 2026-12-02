@@ -2475,7 +2475,8 @@ Spécifiée intégralement en **PARTIE 23**.
 /axion spawn <definition> [pos] [nbt] | remove <selector>
 /axion rename <selector> <nom>       (le nom d'entité de Minecraft, ADR-183 D5, amendement A34)
 /axion tp <selector> <x y z> [lacet] (l'ensemble attaché, même monde, ancres aux blocs défaites ; ADR-183 D2, A34)
-/axion freeze <selector> [on|off]    (figer une assembly, ou la rendre au moteur ; ADR-183 D3, A34)
+/axion freeze <selector> [on|off]    (figer par la cause `axion:admin`, ou la retirer ; ADR-183 D3, A34, K, A38)
+/axion freeze <selector> causes      (qui tient le gel, lecture seule ; ADR-183, K, A38)
 /axion variables <selector>          (amendement A10 ; par siège, amendement A25)
 /axion events [selector]             (les derniers événements de contenu, amendement A25)
 /axion dev reload                    (amendement A13 ; seulement si content.dev_reload)
@@ -5261,7 +5262,7 @@ seq          varint
 
 ## 21.9 Sécurité réseau
 
-- R-1690 : limitation de débit C→S (`net.max_packets_per_second`, défaut 40) ; abus soutenu → déconnexion. Les `C2S_Carried` se comptent à part, sous le même plafond (ADR-185, amendement A36).
+- R-1690 : limitation de débit C→S (`net.max_packets_per_second`, défaut 40) ; abus soutenu → déconnexion. Les `C2S_Input`, les `C2S_Carried` et le reste (acquittements) se comptent chacun à part, sous le même plafond ; un fragment se compte avec le reste (ADR-185 et ADR-186, amendements A36 et A37).
 - R-1691 : toute donnée décompressée est bornée ; un `S2C_Registry` ou un `S2C_DeformSnapshot` malformé ne peut pas provoquer d'allocation non bornée.
 - R-1692 : aucun paquet ne transporte de chemin de fichier, de nom de classe ou de donnée sérialisée Java.
 - R-1693 : les `ImpactDesc` reçus par le client sont **validés et bornés** avant rejeu (énergie, aire, indices) ; un impact invalide est ignoré et déclenche une demande d'instantané.
@@ -5368,6 +5369,8 @@ axion:energy    compound contenu de chaque réserve d'énergie déclarée, par s
 axion:wheels    compound usure du pneu de chaque roue, par nom de roue (le node), en double de 0 à 1 ;
                          absente si aucun pneu n'est usé (ADR-176 D4, R-1072, amendement A27)
 axion:frozen    byte     vrai tant que l'assembly est figée ; absente sinon (ADR-183 D3, amendement A34)
+axion:freeze_causes list  les causes du gel, des textes `espace:chemin`, dans l'ordre de leur pose, seize au plus ;
+                         absente sans gel ; sans elle, `axion:frozen` se relit comme `axion:admin` (ADR-183, K, A38)
 axion:atts      list     attaches que l'assembly a posées : socket, autre assembly (UUID), son socket et la
                          révision de sa definition à laquelle ce nom vaut (ADR-179, amendement A30), ou bloc
                          d'ancrage ; type, longueur, mod (ADR-171 D7, R-692, amendement A21)
@@ -5550,8 +5553,11 @@ public interface Assembly {
     void applyForce(Vec3 f, @Nullable Vec3 worldPoint);   // le prochain pas, à chaque sous-pas (ADR-183 D1, A34)
     void applyImpulse(Vec3 j, @Nullable Vec3 worldPoint);
     void applyTorque(Vec3 t);                              // de même (ADR-183 D1, A34)
-    void setFrozen(boolean frozen);                        // figée : cinématique, sauvegardée (ADR-183 D3, A34)
-    boolean isFrozen();
+    void setFrozen(boolean frozen);                        // figée : cinématique, sauvegardée ; la cause `axion:api` (ADR-183 D3, A34)
+    void freeze(String cause);                             // figée tant qu'une cause tient (ADR-183, K, A38)
+    boolean unfreeze(String cause);                        // retire cette cause seule ; vrai si elle était tenue
+    List<String> freezeCauses();                           // dans l'ordre de leur pose
+    boolean isFrozen();                                    // une cause au moins
     void setKinematicTransform(Transform t);               // une figée, au prochain pas (ADR-183 D4, A34)
     void teleport(Transform t, boolean reset);              // l'ensemble attaché, ancres défaites (ADR-183 D2, A34)
 
@@ -8037,6 +8043,8 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A34 | 2026-11-26 | ADR-183, accepté par Killian, Q1 à Q4 comme recommandé (tranche par tranche) | forces et couples d'un tick, `MOVE_ASSEMBLY`, assembly figée et `setKinematicTransform`, `/axion tp|freeze|rename` (CAP-34, CAP-11) ; chaque tranche précise 22.2, 23.2, C-71 et l'ABI ; tranche 1 le 2026-11-27 : D5 et D1, ABI 41, `APPLY_FORCE` tenue et `APPLY_TORQUE`, C-71 `/axion rename` ; tranche 2 le 2026-11-27 : D2, `MOVE_ASSEMBLY`, ABI 43, `Assembly.teleport`, C-71 `/axion tp` ; tranche 3 le 2026-11-27 : D3 et D4, `SET_FROZEN`, `SET_KINEMATIC`, ABI 44, `axion:frozen`, `setFrozen`, `setKinematicTransform`, C-71 `/axion freeze`, 21.4 ; corrections le 2026-11-27 : `Entity#teleportTo` (donc `/tp`) suit D2 dans son monde ; 22.2, les corps sauvegardés suivent le `Pos` de l'entité |
 | A35 | 2026-11-26 | ADR-184, accepté par Killian, Q1 et Q2 comme recommandé ; mis en œuvre le jour même | 21.5 : le serveur réplique les entités qu'une assembly porte, le corps et leur place dans son repère ; le client les dessine sur le corps qu'il dessine (CAP-14) ; descripteur 18, protocole 20, R-1665, R-1662 précisée |
 | A36 | 2026-11-26 | ADR-185, accepté par Killian ; mis en œuvre le jour même | 21.4 : `C2S_Carried`, protocole 21 ; 21.5 : R-1665 précisée, R-1666 ; 21.9 : R-1690, les places portées comptées à part (CAP-14) |
+| A37 | 2026-12-02 | ADR-186, accepté par Killian (Q1 comme recommandé) ; mis en œuvre le jour même | 21.9 : R-1690, chaque genre de message du client (entrées, places portées, reste) a son compte sous le même plafond ; ni le protocole, ni la configuration, ni la sauvegarde ne changent |
+| A38 | 2026-12-02 | ADR-183 (question K), accepté par Killian, option 1 comme recommandé ; mis en œuvre le jour même | 22.2 : `axion:freeze_causes` ; 23.2 : `freeze`, `unfreeze`, `freezeCauses` ; C-71 : `/axion freeze <cible> causes`, `on|off` pose et retire `axion:admin` (CAP-34) ; l'assembly est figée tant qu'une cause tient |
 
 ---
 
@@ -8496,7 +8504,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-31 | Pilotage autonome et trajets | M10 |
 | CAP-32 | ~~Logique sans Java~~ : **retirée** par Killian le 2026-11-10 — tout passe par un mod Java et l'API (D9) | — |
 | CAP-33 | Rechargement à chaud des assemblies déjà au monde (elles gardent leur definition compilée, ADR-156) | M5 |
-| CAP-34 | Joints engrenage et crémaillère ; commandes d'administration (téléporter, échelle, renommer, figer) ; masse variable (aux garanties de D6 ; tenue par le paramètre `mass`, R-1084, amendement A15) ; échelle par definition | M5 — téléporter (`/axion tp`, API et `/tp` de Minecraft), figer, mener une figée et renommer tenus par ADR-183 (2026-11-27, grille D7 dans l'ADR, question K ouverte) ; restent les joints engrenage et crémaillère et l'échelle |
+| CAP-34 | Joints engrenage et crémaillère ; commandes d'administration (téléporter, échelle, renommer, figer) ; masse variable (aux garanties de D6 ; tenue par le paramètre `mass`, R-1084, amendement A15) ; échelle par definition | M5 — téléporter (`/axion tp`, API et `/tp` de Minecraft), figer, mener une figée et renommer tenus par ADR-183 (2026-11-27, grille D7 dans l'ADR ; le gel se tient par cause depuis le 2026-12-02, A38) ; restent les joints engrenage et crémaillère et l'échelle |
 | CAP-35 | Chunks non chargés (traversée, chargement par un véhicule) et changement de dimension (R-023). un véhicule piloté charge les chunks de sa trajectoire dans un rayon borné, au budget du gouverneur (Q5, amendement A5) | M11 |
 | CAP-36 | Documentation créateur : les fichiers de la PARTIE 33, chaque jalon pour ce qu'il livre | chaque jalon, complète en M14 |
 | CAP-37 | Ensemble attaché et périmètre de la prédiction : un ensemble attaché (remorque, voiture remorquée) se prédit, se cadence, s'endort et se décharge comme un tout ; les rivaux proches sont avancés au temps prédit, ou leurs contacts ne sont pas prédits (R-1680 amendé, Q7, A5) ; la vue de poursuite cadre l'emprise de l'ensemble, pas du seul véhicule (ADR-170 D1, amendement A20) — tenue (R-613, R-692, R-1680, ADR-171 D7) | M5 |

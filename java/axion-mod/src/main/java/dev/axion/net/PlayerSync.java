@@ -18,8 +18,10 @@ import java.util.Set;
  * ignoré se dit au journal en une ligne. Après {@link #ABUSE_SECONDS} secondes de suite, le client est
  * abusif : son serveur le déconnecte. Un client honnête n'envoie qu'un acquittement par snapshot, vingt par
  * seconde au plus ; une seconde isolée au-delà — un client qui rattrape son retard d'un coup — ne coupe rien.
- * Les places qu'un joueur porté envoie à chaque tick (ADR-185) se comptent à part, sous le même plafond : ajoutées
- * aux acquittements, elles mèneraient un client honnête au plafond, et une gigue l'y ferait passer.
+ * Les messages se comptent par genre, chacun sous le même plafond (ADR-186) : les entrées d'un conducteur, les places
+ * qu'un joueur porté envoie à chaque tick (ADR-185), et le reste, les acquittements. Réunis, ils mèneraient un client
+ * honnête au plafond, et une gigue l'y ferait passer ; un client ne peut ainsi en envoyer que trois fois le plafond, et
+ * l'abus se juge toujours sur cinq secondes de suite.
  */
 public final class PlayerSync {
 
@@ -45,6 +47,7 @@ public final class PlayerSync {
     private final int maxPacketsPerSecond;
     private int packetsThisSecond;
     private int carriedThisSecond;
+    private int inputsThisSecond;
     /** La dernière place portée reçue (ADR-185 D2), et son âge en ticks. */
     private AssemblyState.CarriedEntity carried;
     private int carriedAge;
@@ -273,6 +276,7 @@ public final class PlayerSync {
         }
         packetsThisSecond = 0;
         carriedThisSecond = 0;
+        inputsThisSecond = 0;
         limitedThisSecond = 0;
         ticksThisSecond = 0;
     }
@@ -312,8 +316,12 @@ public final class PlayerSync {
      * @param frame trame reçue, ou {@code null} si le canal l'a écartée pour sa taille
      */
     public void onClientFrame(byte[] frame) {
-        boolean place = frame != null && frame.length > 1 && frame[0] == 0 && frame[1] == MessageKinds.CARRIED;
-        if ((place ? ++carriedThisSecond : ++packetsThisSecond) > maxPacketsPerSecond) {
+        // Le genre se lit sur une trame entière : drapeaux à zéro, puis le genre. Un fragment n'en dit rien, et se compte
+        // avec les acquittements.
+        int kind = frame != null && frame.length > 1 && frame[0] == 0 ? frame[1] & 0xFF : -1;
+        int counted = kind == MessageKinds.CARRIED ? ++carriedThisSecond
+                : kind == MessageKinds.INPUT ? ++inputsThisSecond : ++packetsThisSecond;
+        if (counted > maxPacketsPerSecond) {
             limitedThisSecond++;
             limitedSinceTick++;
             return;

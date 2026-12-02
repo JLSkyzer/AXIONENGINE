@@ -69,6 +69,62 @@ public final class GelGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * ADR-183, question K : le gel se tient par cause. L'administrateur et un mod figent la même assembly ; le mod qui
+     * la rend, ou {@code setFrozen(false)}, ne lève pas le gel de l'administrateur, et la commande dit qui tient. Les
+     * causes se sauvent, et une sauvegarde d'avant (un simple booléen) se relit figée par l'administrateur.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 200)
+    public static void adr183_leGelSeTientParCause(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, CAISSE, new Vec3(4.5, DESSUS_DALLE + 3.0, 4.5), DROIT);
+        MinecraftServer serveur = helper.getLevel().getServer();
+        Assembly api = ForgeAxionApi.view(assembly);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    ParametresGameTests.commande(serveur, "axion freeze " + assembly.getUUID());
+                    api.freeze("garage:ascenseur");
+                    helper.assertTrue(api.freezeCauses().equals(java.util.List.of("axion:admin", "garage:ascenseur")),
+                            "les deux causes : " + api.freezeCauses());
+                    api.setFrozen(false);
+                    helper.assertTrue(api.isFrozen(), "setFrozen(false) ne retire que sa propre cause");
+                    java.util.List<String> dit = ParametresGameTests.commande(serveur,
+                            "axion freeze " + assembly.getUUID() + " causes");
+                    helper.assertTrue(dit.size() == 1 && dit.get(0).contains("axion:admin")
+                            && dit.get(0).contains("garage:ascenseur"), "la commande dit qui tient : " + dit);
+                    CompoundTag sauvegarde = new CompoundTag();
+                    assembly.saveWithoutId(sauvegarde);
+                    helper.assertTrue(sauvegarde.getList("axion:freeze_causes", 8).size() == 2
+                            && sauvegarde.getBoolean("axion:frozen"), "les causes se sauvent : " + sauvegarde);
+                    AxionEntity relue = AxionEntities.ASSEMBLY.get().create(helper.getLevel());
+                    relue.load(sauvegarde);
+                    helper.assertTrue(ForgeAxionApi.view(relue).freezeCauses()
+                            .equals(java.util.List.of("axion:admin", "garage:ascenseur")), "relues dans l'ordre");
+                    sauvegarde.remove("axion:freeze_causes");
+                    AxionEntity ancienne = AxionEntities.ASSEMBLY.get().create(helper.getLevel());
+                    ancienne.load(sauvegarde);
+                    helper.assertTrue(ForgeAxionApi.view(ancienne).freezeCauses().equals(java.util.List.of("axion:admin")),
+                            "une sauvegarde d'avant se relit figée par l'administrateur");
+                    java.util.List<String> retire = ParametresGameTests.commande(serveur,
+                            "axion freeze " + assembly.getUUID() + " off");
+                    helper.assertTrue(retire.size() == 1 && retire.get(0).contains("toujours figée")
+                            && retire.get(0).contains("garage:ascenseur"), "le mod tient encore : " + retire);
+                    helper.assertTrue(api.isFrozen(), "figée par le seul mod");
+                    helper.assertTrue(api.unfreeze("garage:ascenseur"), "la cause était tenue");
+                    helper.assertFalse(api.unfreeze("garage:ascenseur"), "plus tenue");
+                    helper.assertFalse(api.isFrozen(), "plus aucune cause : libre");
+                    try {
+                        api.freeze("MAL FORMEE");
+                        helper.fail("une cause mal formée est refusée");
+                    } catch (IllegalArgumentException refusee) {
+                        helper.assertTrue(api.freezeCauses().isEmpty(), "rien n'a été posé");
+                    }
+                })
+                .thenExecute(assembly::discard)
+                .thenSucceed();
+    }
+
     /** {@code setKinematicTransform} mène une assembly figée à la pose demandée ; une dynamique le refuse. */
     @GameTest(template = "test/plancher_16", timeoutTicks = 200)
     public static void adr183_uneAssemblyFigeeSeMene(GameTestHelper helper) {
