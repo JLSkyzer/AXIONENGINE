@@ -47,6 +47,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(crate) mod attachments;
 pub use attachments::{AttachEnd, AttachError, AttachmentSpec};
+mod couplings;
 mod joints;
 pub mod state;
 pub mod vehicles;
@@ -379,6 +380,9 @@ pub struct PhysicsWorld {
     members: BTreeMap<u64, Vec<BodyId>>,
     /// Joints du monde (C-34, ADR-151 D4), par rang de création : l'ordre de l'étape 5 (R-1020).
     joints: BTreeMap<u64, joints::JointEntry>,
+    /// Les couplages entre deux joints d'une assembly, par ordre de création (ADR-188).
+    couplings: BTreeMap<u64, couplings::CouplingEntry>,
+    next_coupling: u64,
     /// Rang du prochain joint créé.
     next_joint: u64,
     /// Attaches du monde (C-48, ADR-171 D6), par identifiant : l'ordre de leurs rapports (R-1020).
@@ -652,6 +656,8 @@ impl PhysicsWorld {
             identity: HashMap::new(),
             members: BTreeMap::new(),
             joints: BTreeMap::new(),
+            couplings: BTreeMap::new(),
+            next_coupling: 0,
             next_joint: 0,
             attachments: BTreeMap::new(),
             joints_solved: 0,
@@ -998,6 +1004,8 @@ impl PhysicsWorld {
             self.apply_external_forces();
             self.update_automatic_ccd(dt);
             self.record_pre_step_motion();
+            // ADR-188 D2 : les couplages, sur les vitesses qu'auront leurs corps une fois les forces intégrées.
+            self.couple_ahead(dt);
             let collector = ContactCollector::default();
             let hooks = ContactHooks {
                 cells: &self.cell_materials,
@@ -1013,6 +1021,8 @@ impl PhysicsWorld {
             // énergie absorbée, ruptures.
             let joints_start = Instant::now();
             self.resolve_joints(dt);
+            // ADR-188 D2 : les couplages, après la résolution des joints qu'ils lient.
+            self.resolve_couplings(dt);
             self.stage_log
                 .record(Stage::Joints, elapsed_nanos(joints_start));
 

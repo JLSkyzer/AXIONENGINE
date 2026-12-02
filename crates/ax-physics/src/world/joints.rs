@@ -127,6 +127,8 @@ impl PhysicsWorld {
     /// partent avec elle (ADR-171 D6).
     pub fn remove_assembly_joints(&mut self, assembly: Handle) {
         self.remove_assembly_attachments(assembly);
+        // ADR-188 : ses couplages partent avec ses joints.
+        self.remove_assembly_couplings(assembly);
         let gone: Vec<u64> = self
             .joints
             .iter()

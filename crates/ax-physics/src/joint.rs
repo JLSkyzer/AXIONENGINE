@@ -194,6 +194,78 @@ impl core::fmt::Display for JointError {
 
 impl std::error::Error for JointError {}
 
+/// Le plus de couplages qu'une assembly tient (ADR-188 D2).
+pub const MAX_COUPLINGS: usize = 16;
+
+/// Le type d'un couplage (ADR-188 D1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CouplingKind {
+    /// Deux rotations : `ω_b = −rapport × ω_a`.
+    Gear,
+    /// Une rotation puis une translation : `v_b = rapport × ω_a`, le rapport étant le rayon du pignon, en blocs.
+    Rack,
+}
+
+/// Un couplage entre deux joints déjà créés d'une même assembly (ADR-188 D1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CouplingSpec {
+    /// Son type.
+    pub kind: CouplingKind,
+    /// Le premier joint : une rotation.
+    pub joint_a: JointId,
+    /// Le second : une rotation (`Gear`) ou une translation (`Rack`).
+    pub joint_b: JointId,
+    /// Le rapport, de 0,001 à 1000 en valeur absolue ; son signe dit le sens.
+    pub ratio: f32,
+}
+
+/// Référence d'un couplage dans un [`PhysicsWorld`](crate::PhysicsWorld).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CouplingId(pub(crate) u64);
+
+/// Ce qu'un couplage ne peut pas être.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CouplingError {
+    /// Un de ses joints n'existe pas.
+    MissingJoint,
+    /// Les deux bouts sont le même joint.
+    SameJoint,
+    /// Un joint n'est pas celui de l'assembly du couplage.
+    DifferentAssembly,
+    /// Les types des joints ne vont pas avec celui du couplage.
+    IncompatibleKinds,
+    /// Un rapport nul, non fini, ou hors de 0,001 à 1000.
+    InvalidRatio,
+    /// L'assembly tient déjà [`MAX_COUPLINGS`] couplages.
+    TooMany,
+}
+
+impl core::fmt::Display for CouplingError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            CouplingError::MissingJoint => "joint du couplage absent",
+            CouplingError::SameJoint => "couplage d'un joint à lui-même",
+            CouplingError::DifferentAssembly => "joint d'une autre assembly",
+            CouplingError::IncompatibleKinds => "types de joints qui ne s'accordent pas",
+            CouplingError::InvalidRatio => "rapport de couplage invalide",
+            CouplingError::TooMany => "trop de couplages sur une assembly",
+        })
+    }
+}
+
+impl std::error::Error for CouplingError {}
+
+/// Ce que le dernier sous-pas a vu d'un couplage.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct CouplingReport {
+    /// L'écart de vitesse à son rapport avant la correction, en rad/s ou en blocs/s.
+    pub velocity_error: f32,
+    /// L'écart de position à ce qu'il tenait à la première lecture, en radians ou en blocs.
+    pub position_error: f32,
+    /// Vrai si un de ses joints est rompu : il ne tient plus rien.
+    pub broken: bool,
+}
+
 /// Ce que l'étape 5 a vu d'un joint au dernier sous-pas.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct JointReport {
