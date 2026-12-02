@@ -2990,8 +2990,10 @@ classes qui existent) — deux Gradle sur les mêmes `build/`.
 **Cause.** (1) Le test attend `tests/golden/compiler-v<N>-<plateforme>.txt` pour chacune des quatre plateformes. (2) Un seul
 arbre `build/`, deux constructions concurrentes.
 
-**Règle.** (1) `AXION_R562_BLESS=1 cargo test -p ax-asset --test compiler_fingerprints` sur Windows, puis copier le fichier
-obtenu sous les trois autres noms en changeant le seul nom de plateforme de l'en-tête (les corps sont identiques d'une plateforme
-à l'autre : c'est ce que R-562 garantit) ; monter aussi `CompilerVersion.CURRENT` (Java) et lancer
-`tools/ci/check_compiler_version.py`. (2) Pas de Gradle, ni de Cargo qui reconstruit la bibliothèque native, tant qu'une CI
-locale ou un GameTest tourne dans le dépôt.
+**Règle.** (1) `AXION_R562_BLESS=1 cargo test -p ax-asset --test compiler_fingerprints` sur Windows fige `windows-x86_64` ;
+`linux-x86_64` et `macos-x86_64` ont le même corps (copier en changeant le seul nom de plateforme de l'en-tête), mais
+**`macos-aarch64` diffère** (les sources `grille.*` font 16 octets de moins : le v15 déjà différait, et seule la CI GitHub l'a
+montré au premier push). Pour lui, prendre le bloc « Contenu obtenu » du journal du job `platform (macos-aarch64)` de la CI
+(`gh run view <id> --log-failed`) plutôt que de supposer. Monter aussi `CompilerVersion.CURRENT` (Java), lancer
+`tools/ci/check_compiler_version.py`, et chercher les tests qui épinglent la valeur (`grep -rn "COMPILER_VERSION, 1" crates`).
+(2) Pas de Gradle, ni de Cargo qui reconstruit la bibliothèque native, tant qu'une CI locale ou un GameTest tourne dans le dépôt.
