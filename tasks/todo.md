@@ -4013,7 +4013,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            `axion:scale`, `PersistedState.scaled`, GameTests `EchelleDInstanceGameTests` ; l'origine du corps racine, non son
            centre de masse, reste en place) ;
            3 `/axion scale`, `defs info`, événement (FAITE le 2026-12-02 : commande, `scaleVariantsOf`,
-           `AssemblyListener.scaled`, GameTest `adr189_laCommandeEtLEcouteurDisentLEchelle` ; film à tourner). Véhicule à roues à l'échelle 0,5 posé sur ses quatre roues en jeu (GameTest
+           `AssemblyListener.scaled`, GameTest `adr189_laCommandeEtLEcouteurDisentLEchelle` ; film `runFilmEchelleInstance` du 2026-12-02 : le buggy change d'échelle sous les yeux, hauteurs mesurées ×0,504, ×1,993, ×1,000 pour 0,5, 2 et 1). Véhicule à roues à l'échelle 0,5 posé sur ses quatre roues en jeu (GameTest
            `adr188_unVehiculeAEchelleDeMoitieSePoseSurSesQuatreRoues`) ; non prouvé : qu'il roule, ni sièges et vues.
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en
            œuvre : écouteurs de la vie d'une assembly, des chocs et des commandes du conducteur ; coût d'un écouteur de
