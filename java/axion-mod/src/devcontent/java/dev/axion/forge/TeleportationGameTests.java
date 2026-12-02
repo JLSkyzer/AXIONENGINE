@@ -132,6 +132,10 @@ public final class TeleportationGameTests {
         AxionEntity[] paire = new AxionEntity[2];
         Vec3[] attendus = new Vec3[2];
         helper.startSequence()
+                // Un rechargement d'un lot voisin peut laisser la definition en cours de compilation : les sockets sont ceux
+                // de la definition compilée, que le maillon lit dès son apparition (le corps natif, lui, vient après).
+                .thenWaitUntil(() -> helper.assertTrue(AxionEntities.held(MAILLON).isPresent(),
+                        "la definition du maillon est compilée"))
                 .thenExecute(() -> {
                     // Dans le même tick que leur apparition : aucun corps natif.
                     AxionEntity a = AssembliesDeTest.poser(helper, MAILLON,

@@ -196,7 +196,10 @@ public final class JointsGameTests {
         ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
         AxionEntity engrenage = AssembliesDeTest.poser(
                 helper, "axion:test/joints/engrenage", new Vec3(3.5, DESSUS_DALLE + 0.05, 4.0), DROIT);
-        double[] depart = new double[2];
+        // Le chemin parcouru par chaque roue depuis le réglage, cumulé de tick en tick : un angle lu modulo un tour
+        // (le quaternion et son opposé) ferait sauter la différence d'un tour quand un tick de serveur dure longtemps.
+        double[] dernier = new double[2];
+        double[] parcouru = new double[2];
         helper.startSequence()
                 .thenWaitUntil(() -> {
                     AssemblyState etat = engrenage.netState();
@@ -206,17 +209,25 @@ public final class JointsGameTests {
                 })
                 .thenExecute(() -> {
                     AssemblyState etat = engrenage.netState();
-                    depart[0] = autourDeZ(etat.bodies().get(0).quaternion());
-                    depart[1] = autourDeZ(etat.bodies().get(1).quaternion());
+                    dernier[0] = autourDeZ(etat.bodies().get(0).quaternion());
+                    dernier[1] = autourDeZ(etat.bodies().get(1).quaternion());
                     engrenage.parameters().modify(new dev.axion.api.assembly.Modifier("essai:direct",
                             dev.axion.api.assembly.Parameters.couplingRatio("reducteur"),
                             dev.axion.api.assembly.Modifier.Operation.ADD, -1.0), dev.axion.entity.AssemblyParameters.API);
                 })
                 .thenWaitUntil(() -> {
                     AssemblyState etat = engrenage.netState();
-                    double a = autourDeZ(etat.bodies().get(0).quaternion()) - depart[0];
+                    for (int roue = 0; roue < 2; roue++) {
+                        double angle = autourDeZ(etat.bodies().get(roue).quaternion());
+                        double pas = angle - dernier[roue];
+                        // Le plus court chemin entre deux lectures, dans ]-π, π].
+                        pas -= 2 * Math.PI * Math.floor((pas + Math.PI) / (2 * Math.PI));
+                        parcouru[roue] += pas;
+                        dernier[roue] = angle;
+                    }
+                    double a = parcouru[0];
                     helper.assertTrue(a > 0.5, "la première roue a encore avancé de 0,5 rad : " + a);
-                    double b = autourDeZ(etat.bodies().get(1).quaternion()) - depart[1];
+                    double b = parcouru[1];
                     helper.assertTrue(Math.abs(b + a) < 0.2 * a, "la seconde suit à 1 : 1, à l'envers : a=" + a + ", b=" + b);
                 })
                 .thenSucceed();

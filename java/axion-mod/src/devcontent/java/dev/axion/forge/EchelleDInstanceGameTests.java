@@ -33,6 +33,8 @@ public final class EchelleDInstanceGameTests {
 
     private static final float[] QUART = {0f, (float) Math.sqrt(0.5), 0f, (float) Math.sqrt(0.5)};
 
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(EchelleDInstanceGameTests.class);
+
     private EchelleDInstanceGameTests() {}
 
     /** La somme des trois dimensions de l'emprise : elle suit l'échelle, quelle que soit la forme. */
@@ -252,6 +254,121 @@ public final class EchelleDInstanceGameTests {
                             "la relue a la taille du double : " + taille(relue[0]) / taille[0]);
                     relue[0].discard();
                     helper.assertTrue(runtime.scaleVariantCount() == 0, "retirée, la variante l'est");
+                })
+                .thenSucceed();
+    }
+
+    /** Les variantes que le test du plafond prend pour le remplir : un facteur de plus à chaque pas. */
+    private static final int POUR_LE_PLAFOND = 64;
+
+    /**
+     * ADR-189 D4, le plafond atteint au chargement : une assembly sauvée à 0,5 est relue alors que les 64 variantes
+     * permises sont prises. Elle naît à l'échelle de sa definition, garde le facteur voulu, et dès qu'une variante se libère
+     * elle se relie à la moitié, sans perdre son corps.
+     */
+    // Un lot à lui : il remplit le plafond de variantes du monde.
+    @GameTest(template = "test/plancher", batch = "echelle_plafond", timeoutTicks = 600)
+    public static void adr189_lePlafondAtteintAuChargementRamenePuisRetente(GameTestHelper helper) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        helper.assertTrue(runtime != null && runtime.scaleVariantCount() == 0, "aucune variante au départ");
+        String base = "axion:test/echelle/cube_entier";
+        AxionEntity assembly = AssembliesDeTest.poser(helper, base, new Vec3(4.5, DESSUS_DALLE + 0.1, 4.5), DROIT);
+        double[] taille = new double[1];
+        CompoundTag nbt = new CompoundTag();
+        List<String> prises = new ArrayList<>();
+        AxionEntity[] relue = new AxionEntity[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    taille[0] = taille(assembly);
+                    assembly.setScale(0.5);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(tient(assembly, base + "#scale=0.5"), "à la moitié"))
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    helper.assertTrue(assembly.save(nbt), "l'entité se sauve");
+                    assembly.discard();
+                    helper.assertTrue(runtime.scaleVariantCount() == 0, "la variante est rendue");
+                    for (int k = 0; k < POUR_LE_PLAFOND; k++) {
+                        prises.add(AxionEntities.acquireScale(base, 1.001 + k * 0.001));
+                    }
+                    helper.assertTrue(runtime.scaleVariantCount() == POUR_LE_PLAFOND,
+                            "le plafond est atteint : " + runtime.scaleVariantCount());
+                    Entity copie = EntityType.create(nbt, helper.getLevel()).orElseThrow();
+                    helper.getLevel().addFreshEntity(copie);
+                    relue[0] = (AxionEntity) copie;
+                    helper.assertTrue(relue[0].scale() == 0.5, "le facteur voulu est gardé : " + relue[0].scale());
+                    helper.assertTrue(tient(relue[0], base), "mais elle lit sa definition : " + relue[0].compiledId());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(relue[0].hasPhysicalBounds(), "la relue est simulée, malgré le refus"))
+                .thenExecute(() -> {
+                    helper.assertTrue(Math.abs(taille(relue[0]) / taille[0] - 1.0) < 0.1,
+                            "à l'échelle de sa definition : " + taille(relue[0]) / taille[0]);
+                    AxionEntities.releaseScale(prises.remove(prises.size() - 1));
+                })
+                .thenWaitUntil(() -> helper.assertTrue(tient(relue[0], base + "#scale=0.5"),
+                        "une place libre : elle se relie à la moitié, lit " + relue[0].compiledId()))
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    helper.assertTrue(Math.abs(taille(relue[0]) / taille[0] - 0.5) < 0.05,
+                            "à la moitié : " + taille(relue[0]) / taille[0]);
+                    prises.forEach(AxionEntities::releaseScale);
+                    relue[0].discard();
+                    helper.assertTrue(runtime.scaleVariantCount() == 0, "tout est rendu : " + runtime.scaleVariantCount());
+                })
+                .thenSucceed();
+    }
+
+    /** Combien d'assemblies le test de coût fait changer d'échelle d'un coup. */
+    private static final int POUR_LE_COUT = 24;
+
+    /**
+     * ADR-189, le coût : {@value #POUR_LE_COUT} assemblies passent à la moitié ensemble, reliées à raison de
+     * {@code content.rebind_per_tick} par tick, et ce que coûte un tick de reliure se mesure — la valeur est écrite au
+     * journal, c'est elle que consigne l'ADR.
+     */
+    // Un lot à lui, comme la mesure de la reliure d'ADR-175.
+    @GameTest(template = "test/plancher", batch = "echelle_cout", timeoutTicks = 600)
+    public static void adr189_leChangementDEchelleDeNAssembliesSeFaitParTickEtSeMesure(GameTestHelper helper) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        helper.assertTrue(runtime != null && runtime.outcome() != null, "AXION n'est pas chargé");
+        List<AxionEntity> lot = new ArrayList<>();
+        for (int i = 0; i < POUR_LE_COUT; i++) {
+            lot.add(AssembliesDeTest.poser(helper, "axion:test/siege",
+                    new Vec3(2.5 + (i % 4) * 1.5, DESSUS_DALLE + 2.0 + (i / 4) * 2.5, 2.5 + (i % 3) * 1.5), DROIT));
+        }
+        dev.axion.diag.JavaMetrics.Metric reliees = dev.axion.diag.JavaMetrics.GLOBAL
+                .counter(dev.axion.diag.EntityMetrics.PREFIX + "rebound", "count");
+        dev.axion.diag.JavaMetrics.Metric duree = dev.axion.diag.JavaMetrics.GLOBAL
+                .gauge(dev.axion.diag.EntityMetrics.PREFIX + "rebind_ns", "ns");
+        long[] depart = {0L};
+        long[] pire = {0L};
+        int[] ticks = {0};
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(
+                        lot.stream().allMatch(a -> a.hasPhysicalBounds() && a.held() != null), "les assemblies sont simulées"))
+                .thenExecute(() -> {
+                    depart[0] = reliees.value();
+                    lot.forEach(a -> a.setScale(0.5));
+                })
+                .thenWaitUntil(() -> {
+                    if (duree.value() > pire[0]) {
+                        pire[0] = duree.value();
+                    }
+                    ticks[0]++;
+                    helper.assertTrue(lot.stream().allMatch(a -> tient(a, "axion:test/siege#scale=0.5")),
+                            "les " + POUR_LE_COUT + " assemblies sont reliées à la moitié");
+                })
+                .thenExecute(() -> {
+                    long n = reliees.value() - depart[0];
+                    helper.assertTrue(n >= POUR_LE_COUT, "au moins " + POUR_LE_COUT + " reliures comptées : " + n);
+                    helper.assertTrue(runtime.scaleVariantCount() == 1,
+                            "une seule variante partagée : " + runtime.scaleVariantCount());
+                    helper.assertTrue(lot.stream().noneMatch(AxionEntity::isInert), "aucune n'est devenue inerte");
+                    LOGGER.info("AXION : MESURE échelle d'instance — {} assemblies reliées, au plus {} µs"
+                            + " pour un tick (content.rebind_per_tick = {}), {} ticks d'attente", n, pire[0] / 1000,
+                            runtime.outcome().config().getInt("content.rebind_per_tick"), ticks[0]);
+                    lot.forEach(AxionEntity::discard);
                 })
                 .thenSucceed();
     }

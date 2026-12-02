@@ -3013,3 +3013,19 @@ l'étiquette de `PublishedPersistenceSchemaTest`. (2) Tout chemin qui appelle `S
 avant ; une fonction partagée avec le client ne l'écrit pas, elle rend un booléen et c'est l'appelant serveur qui écrit.
 (3) Le point qui reste en place quand une instance change d'échelle est l'**origine du corps racine**, non son centre de masse
 (Java ne connaît pas ce dernier) : écart consigné en précision d'ADR-189.
+
+## 2026-12-03 — Ajouter un lot de GameTests change l'ordre des autres : deux tests déjà là en dépendaient
+
+**Ce qui a mal tourné.** Deux nouveaux lots de GameTests (`batch = "echelle_plafond"`, `"echelle_cout"`) ont fait échouer des tests
+sans rapport : `unAvertissementDeCompilationEntreUneFoisAuJournal`, `adr183_unEnsembleSansCorpsSeTeleporteEnsemble`, puis
+`adr188_unRapportRegleEnRouteEstSuivi`.
+
+**Cause.** Minecraft range les tests par nom de lot dans une table de hachage : un lot de plus déplace les autres, et les
+lots qui rechargent les assets ou les definitions passent avant `defaultBatch`. (1) Un asset repris du cache ne rejoue pas son
+avertissement, le registre d'assets d'un rechargement ne l'a plus. (2) Un test qui pose des assemblies dans le tick de
+l'appel supposait la definition compilée. (3) Un angle lu modulo un tour saute d'un tour quand un tick dure longtemps.
+
+**Règle.** Un test ne suppose ni l'ordre des lots ni l'état laissé par un autre : il attend ce dont il a besoin (`held(id)`
+présent), et mesure un chemin parcouru en le cumulant d'un tick à l'autre. Après avoir ajouté un lot, relire l'ordre des lots du
+journal (`Running test batch`) et relancer tout. Pas de rustine qui retire une garantie : ce qu'un test ne peut plus voir
+(l'avertissement d'un asset repris du cache) est vu ailleurs (la CI locale lit le journal du démarrage).

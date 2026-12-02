@@ -40,10 +40,14 @@ public final class JournalDesAssetsGameTests {
                 triangle.state().isUsable(),
                 TRIANGLE + " " + triangle.state() + " — un avertissement ne refuse pas l'asset");
         long fois = assets.diagnostics().stream().filter(LIGNE::equals).count();
+        // Un asset repris du cache (CACHED) ne rejoue pas ses avertissements : un rechargement de modèles venu avant ce test,
+        // dans un autre lot — l'ordre des lots est celui d'une table de hachage —, renouvelle le registre. L'avertissement
+        // est alors dans le journal du démarrage, que la CI locale lit à part (« Avertissement de compilation au journal »).
+        boolean repris = triangle.state() == dev.axion.asset.AssetState.CACHED;
         helper.assertTrue(
-                fois == 1,
+                repris ? fois <= 1 : fois == 1,
                 "avertissement consigné " + fois + " fois (état " + triangle.state()
-                        + ", repris du cache s'il est CACHED) : " + assets.diagnostics());
+                        + ", jamais deux fois) : " + assets.diagnostics());
         helper.succeed();
     }
 }
