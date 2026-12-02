@@ -274,4 +274,54 @@ public final class JointsGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * ADR-188 D6, le cas que la lecture de la definition ne prouvait pas : un véhicule à roues à l'échelle 0,5. Deux buggys
+     * du même modèle, l'un entier, l'autre réduit, se posent sur la dalle : le réduit mesure la moitié, ses quatre roues
+     * touchent, immobile sur la dalle — sa suspension, ses rayons et son centre de masse ont suivi l'échelle (mesuré : 0,525 contre 1,05 de haut).
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 300)
+    public static void adr188_unVehiculeAEchelleDeMoitieSePoseSurSesQuatreRoues(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionApi api = AxionApi.get();
+        String[] noms = {"vehicule_reduit", "vehicule"};
+        String[] ids = {"axion:test/echelle/vehicule_reduit", "axion:test/vehicule"};
+        Assembly[] vehicules = new Assembly[2];
+        for (int rang = 0; rang < 2; rang++) {
+            vehicules[rang] = api.assemblies().spawn(helper.getLevel(), new DefinitionRef(new ResourceLocation(ids[rang])),
+                    helper.absoluteVec(new Vec3(4.0 + 6.0 * rang, DESSUS_DALLE + 0.3, 8.0)), new Quaternionf());
+        }
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    for (Assembly v : vehicules) {
+                        helper.assertTrue(((AxionEntity) v.entity()).hasPhysicalBounds(), "les véhicules sont simulés");
+                    }
+                })
+                .thenIdle(80)
+                .thenExecute(() -> {
+                    double sol = helper.absoluteVec(new Vec3(0, DESSUS_DALLE, 0)).y;
+                    double[] hauteur = new double[2];
+                    for (int rang = 0; rang < 2; rang++) {
+                        Assembly v = vehicules[rang];
+                        hauteur[rang] = v.entity().getBoundingBox().getYsize();
+                        int auSol = 0;
+                        for (var roue : v.vehicle().orElseThrow().state().wheels()) {
+                            if (roue.grounded()) {
+                                auSol++;
+                            }
+                        }
+                        helper.assertTrue(auSol == 4, noms[rang] + " : quatre roues au sol, " + auSol);
+                        helper.assertTrue(Math.abs(v.vehicle().orElseThrow().state().speed()) < 0.05,
+                                noms[rang] + " : posé, il ne bouge plus");
+                        helper.assertTrue(Math.abs(v.entity().getY() - sol) < 0.05,
+                                noms[rang] + " : sur la dalle, à " + (v.entity().getY() - sol));
+                    }
+                    helper.assertTrue(Math.abs(hauteur[0] / hauteur[1] - 0.5) < 0.02,
+                            "le réduit mesure la moitié : " + hauteur[0] + " contre " + hauteur[1]);
+                    for (Assembly v : vehicules) {
+                        v.remove();
+                    }
+                })
+                .thenSucceed();
+    }
 }

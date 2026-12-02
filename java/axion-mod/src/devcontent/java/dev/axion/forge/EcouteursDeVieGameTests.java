@@ -218,6 +218,10 @@ public final class EcouteursDeVieGameTests {
         DriverInputListener casse = new DriverInputListener() {
             @Override
             public void driverInput(Assembly a, ServerPlayer driver, dev.axion.api.vehicle.DriverInput input) {
+                // Les tests d'un même lot tournent ensemble : l'écouteur est global, il ne compte que son assembly.
+                if (a.entity() != assembly) {
+                    return;
+                }
                 pannes[0]++;
                 throw new IllegalStateException("écouteur en panne");
             }
