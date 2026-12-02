@@ -1,5 +1,5 @@
 // Fichier généré par `cargo run -p axion-codegen --bin gen_definition_builder` depuis
-// docs/schema/definition-8.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
+// docs/schema/definition-9.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
 // parite_builder échoue s'il diverge du schéma.
 package dev.axion.api.content;
 
@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 8, dont il est généré.
+ * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 9, dont il est généré.
  *
  * <p>Il produit le même document qu'un fichier JSON : {@link #build()} rend un {@link DefinitionDocument}
  * que {@link ContentRegistrar#register} enregistre, que le même schéma valide au chargement et dont
@@ -35,7 +35,7 @@ import java.util.function.Consumer;
 public final class DefinitionBuilder {
 
     /** La version du schéma que ce builder écrit dans le champ {@code schema}. */
-    public static final int SCHEMA = 8;
+    public static final int SCHEMA = 9;
 
     private final Map<String, Object> values = new LinkedHashMap<>();
 
@@ -250,6 +250,40 @@ public final class DefinitionBuilder {
     public DefinitionBuilder carry(boolean value) {
         values.put("carry", value);
         return this;
+    }
+
+    /**
+     * {@code couplings} : au plus 16 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param type le champ obligatoire {@code type}
+     * @param joints le champ obligatoire {@code joints}
+     * @param ratio le champ obligatoire {@code ratio}
+     * @param config règle l'élément, ajouté à la suite des précédents
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder coupling(String name, String type, String[] joints, double ratio, Consumer<Coupling> config) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("name", Objects.requireNonNull(name, "name"));
+        item.put("type", Objects.requireNonNull(type, "type"));
+        item.put("joints", texts(Objects.requireNonNull(joints, "joints")));
+        item.put("ratio", ratio);
+        Objects.requireNonNull(config, "config").accept(new Coupling(item));
+        list(values, "couplings").add(item);
+        return this;
+    }
+
+    /**
+     * {@code couplings} : au plus 16 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param type le champ obligatoire {@code type}
+     * @param joints le champ obligatoire {@code joints}
+     * @param ratio le champ obligatoire {@code ratio}
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder coupling(String name, String type, String[] joints, double ratio) {
+        return coupling(name, type, joints, ratio, item -> { });
     }
 
     /**
@@ -1479,6 +1513,61 @@ public final class DefinitionBuilder {
          */
         public Camera smoothingMs(double value) {
             values.put("smoothing_ms", value);
+            return this;
+        }
+    }
+
+    /** {@code couplings[]}. */
+    @Experimental
+    public static final class Coupling {
+
+        private final Map<String, Object> values;
+
+        private Coupling(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code couplings[].joints} : 2 éléments ; nom (joint) dans le modèle.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public Coupling joints(String... items) {
+            values.put("joints", texts(items));
+            return this;
+        }
+
+        /**
+         * {@code couplings[].name} : déclare un nom (coupling).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Coupling name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code couplings[].ratio}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Coupling ratio(double value) {
+            values.put("ratio", value);
+            return this;
+        }
+
+        /**
+         * {@code couplings[].type} : parmi {@code gear}, {@code rack}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Coupling type(String value) {
+            values.put("type", Objects.requireNonNull(value, "type"));
             return this;
         }
     }

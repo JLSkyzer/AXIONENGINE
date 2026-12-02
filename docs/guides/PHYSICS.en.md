@@ -148,6 +148,30 @@ All types accept `break` and `collide`.
   in game produces misalignment yet: C-42 (M6) then the `jam_joint` action (M7) will.
 - A missing setting does nothing: no limit, no motor, no friction, no threshold, no jamming.
 
+### Gears and racks
+
+A **coupling** ties two already-declared joints together and imposes a speed ratio on them
+([ADR-188](../decisions/ADR-188.md), schema 9):
+
+```json
+"couplings": [
+  { "name": "reducer", "type": "gear", "joints": ["input_shaft", "output_shaft"], "ratio": 2.0 },
+  { "name": "rack_door", "type": "rack", "joints": ["pinion", "slide"], "ratio": 0.15 }
+]
+```
+
+- `gear` ties two `revolute` joints: `ω_output = −ratio × ω_input` — the sign of `ratio` sets the direction, an external
+  gear reverses. `rack` ties a `revolute` then a `prismatic`: `v_slide = ratio × ω_pinion`, the `ratio` being the pinion
+  radius, in blocks.
+- The coupling has no range, motor or friction of its own: those of the two joints apply. A load on one is passed to the
+  other, multiplied or divided by the ratio; a joint that breaks breaks the coupling.
+- The `ratio` runs from 0.001 to 1000 in absolute value; at most sixteen couplings per assembly; the two joints are
+  distinct.
+- The native side imposes it at every substep, after the joints are solved: the speed ratio holds at the end of the
+  substep, and the position keeps an error the trial measured, **0.025 rad** (1.5°) for a 2:1 gear driven by a constant
+  torque. Two couplings that contradict each other — a gear loop that cannot turn — are not judged: the solver holds them
+  as best it can.
+
 ### Errors, network and debugging
 
 - At load time, a setting that does not apply to its type, a missing required field, a zero axis,

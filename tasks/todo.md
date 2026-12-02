@@ -4000,7 +4000,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            0,1 ms par tick), à étoffer si besoin.
      - [ ] CAP-34, restes de M5 : [ADR-188](../docs/decisions/ADR-188.md) **accepté** par Killian le 2026-12-02 (A40,
            Q1 à Q4 comme recommandé) : joints engrenage et crémaillère par couplage de deux joints, échelle d'une
-           definition ; ABI 45, schéma 9. Tranches : 1 couplage natif et ABI 45 (FAITE le 2026-12-02) ; 2 schéma 9, compilation, validateur ;
+           definition ; ABI 45, schéma 9. Tranches : 1 couplage natif et ABI 45 (FAITE le 2026-12-02) ; 2 schéma 9, compilation, validateur (FAITE le 2026-12-02,
+           sauf une preuve en jeu : aucune definition d'essai ne couple encore deux joints, il y faut un modèle à deux arbres) ;
            3 rapport réglable par instance ; 4 échelle. L'échelle d'une instance par commande reste à part.
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en
            œuvre : écouteurs de la vie d'une assembly, des chocs et des commandes du conducteur ; coût d'un écouteur de

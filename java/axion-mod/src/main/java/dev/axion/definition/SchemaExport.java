@@ -64,9 +64,10 @@ public final class SchemaExport {
      * {@code docs/schema/definition-3.json}, le schéma 4 (ADR-167) dans {@code docs/schema/definition-4.json}, le
      * schéma 5 (ADR-170) dans {@code docs/schema/definition-5.json}, le schéma 6 (ADR-171) dans
      * {@code docs/schema/definition-6.json}, le schéma 7 (ADR-174) dans {@code docs/schema/definition-7.json}, le schéma
-     * 8 (ADR-182) dans {@code docs/schema/definition-8.json}.
+     * 8 (ADR-182) dans {@code docs/schema/definition-8.json}, le schéma 9 (ADR-188) dans
+     * {@code docs/schema/definition-9.json}.
      *
-     * @param version de 1 à 8
+     * @param version de 1 à 9
      */
     public static String render(int version) {
         return new GsonBuilder()
@@ -97,6 +98,8 @@ public final class SchemaExport {
                                 : version == 7 ? ", l'ADR-151 D3, l'ADR-163 D2, l'ADR-167, l'ADR-170, l'ADR-171 et l'ADR-174"
                                 : version == 8 ? ", l'ADR-151 D3, l'ADR-163 D2, l'ADR-167, l'ADR-170, l'ADR-171,"
                                         + " l'ADR-174 et l'ADR-182"
+                                : version == 9 ? ", l'ADR-151 D3, l'ADR-163 D2, l'ADR-167, l'ADR-170, l'ADR-171,"
+                                        + " l'ADR-174, l'ADR-182 et l'ADR-188"
                                 : "")
                         + ". AXION vérifie en plus, au chargement, "
                         + "ce que JSON Schema n'exprime pas : unicité des noms par catégorie "

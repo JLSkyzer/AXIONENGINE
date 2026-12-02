@@ -117,6 +117,9 @@ final class DefinitionChecker {
         if (checker.version >= 6 && checker.issues.isEmpty()) {
             Sockets.check(root, checker::invalid);
         }
+        if (checker.version >= 9 && checker.issues.isEmpty()) {
+            Couplings.check(root, checker::invalid);
+        }
         return List.copyOf(checker.issues);
     }
 
@@ -366,6 +369,9 @@ final class DefinitionChecker {
     private static int versionOf(JsonObject root) {
         if (root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()) {
             double number = schema.getAsDouble();
+            if (number == 9) {
+                return 9;
+            }
             if (number == 8) {
                 return 8;
             }

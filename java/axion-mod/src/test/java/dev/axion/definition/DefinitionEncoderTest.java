@@ -142,6 +142,60 @@ class DefinitionEncoderTest {
         assertEquals("$", encoded.locate(3));
     }
 
+    /** Un engrenage et une crémaillère sur deux charnières et une coulisse (ADR-188). */
+    private static final String MECANISME = """
+            {
+              "schema": 9,
+              "asset": "mymod:models/pickup.glb",
+              "kind": "articulated",
+              "physics": { "mass": 30.0, "collides_with": ["world"] },
+              "bodies": [ { "name": "cadre", "root_node": "cadre", "mass": 10.0 } ],
+              "joints": [
+                { "name": "arbre_a", "type": "revolute", "a": "cadre", "b_node": "roue_a", "axis": [0, 0, 1] },
+                { "name": "arbre_b", "type": "revolute", "a": "cadre", "b_node": "roue_b", "axis": [0, 0, 1] },
+                { "name": "coulisse", "type": "prismatic", "a": "cadre", "b_node": "chariot", "axis": [1, 0, 0] } ],
+              "couplings": [
+                { "name": "reducteur", "type": "gear", "joints": ["arbre_a", "arbre_b"], "ratio": -2.0 },
+                { "name": "cremaillere", "type": "rack", "joints": ["arbre_b", "coulisse"], "ratio": 0.25 } ]
+            }
+            """;
+
+    @Test
+    @DisplayName("ADR-188 D3 : les couplages suivent les joints, avec leur type, le rang des joints et leur rapport")
+    void couplages() throws DefinitionException {
+        DefinitionEncoder.Encoded encoded = encode(MECANISME, true);
+        ByteBuffer in = le(encoded.bytes());
+        assertEquals(DefinitionEncoder.VERSION, in.getShort(4));
+        assertEquals(3, in.getShort(26), "joints");
+        assertEquals(2, in.getShort(32), "couplages");
+        int refs = DefinitionEncoder.HEADER_BYTES;
+        int bodies = refs + in.getInt(20) * DefinitionEncoder.REFERENCE_BYTES;
+        int joints = bodies + in.getShort(24) * DefinitionEncoder.BODY_BYTES;
+        int jam = joints + in.getShort(26) * dev.axion.physics.JointDescription.BYTES;
+        int couplings = jam + in.getShort(28) * dev.axion.physics.JointDescription.JAM_POINT_BYTES;
+        // Un engrenage (0) des joints 0 et 1, à l'envers ; une crémaillère (1) des joints 1 et 2.
+        assertEquals(0, in.get(couplings), "gear");
+        assertEquals(0, in.get(couplings + 1), "aucun drapeau");
+        assertEquals(0, in.getShort(couplings + 2), "joint a");
+        assertEquals(1, in.getShort(couplings + 4), "joint b");
+        assertEquals(0, in.getShort(couplings + 6), "réservé");
+        assertEquals(-2.0f, in.getFloat(couplings + 8), "rapport");
+        assertEquals(0, in.getInt(couplings + 12), "réservé");
+        int rack = couplings + DefinitionEncoder.COUPLING_BYTES;
+        assertEquals(1, in.get(rack), "rack");
+        assertEquals(1, in.getShort(rack + 2));
+        assertEquals(2, in.getShort(rack + 4));
+        assertEquals(0.25f, in.getFloat(rack + 8));
+    }
+
+    @Test
+    @DisplayName("ADR-188 D3 : sans joints encodés, aucun couplage ne l'est")
+    void sansJointsAucunCouplage() throws DefinitionException {
+        ByteBuffer in = le(encode(MECANISME, false).bytes());
+        assertEquals(0, in.getShort(26), "joints");
+        assertEquals(0, in.getShort(32), "couplages");
+    }
+
     @Test
     @DisplayName("ADR-156 D2 : la disposition est celle d'ax_model::dm::definition")
     void pariteAvecLeNatif() throws IOException {

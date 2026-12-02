@@ -463,17 +463,84 @@ class DefinitionSchemaTest {
     }
 
     @Test
-    @DisplayName("ADR-151 D3 : le schéma 1 reste lu comme avant, sans les champs du schéma 2 ; le 9 est inconnu")
+    @DisplayName("ADR-151 D3 : le schéma 1 reste lu comme avant, sans les champs du schéma 2 ; le 10 est inconnu")
     void schemaUnInchange() {
         DefinitionException friction = refus(root -> at(root, "joints", "0").addProperty("friction", 4.0));
         assertEquals("$.joints[0].friction", friction.path());
         assertTrue(friction.getMessage().contains("clé inconnue du schéma 1"), friction.getMessage());
         assertEquals("$.bodies[0].mass",
                 refus(root -> at(root, "bodies", "0").addProperty("mass", 10.0)).path());
-        DefinitionException quatre = refus(root -> root.addProperty("schema", 9));
+        DefinitionException quatre = refus(root -> root.addProperty("schema", 10));
         assertEquals(DefinitionException.UNKNOWN_SCHEMA, quatre.code());
         assertEquals("$.variables", refus(root -> root.add("variables", new JsonObject())).path(),
                 "les variables n'existent qu'au schéma 3");
+    }
+
+    /** Un mécanisme au schéma 9 (ADR-188) : deux rotations en engrenage, puis un pignon et une coulisse en crémaillère. */
+    private static JsonObject mecanisme() {
+        return JsonParser.parseString("""
+                {
+                  "schema": 9,
+                  "asset": "mymod:models/pickup.glb",
+                  "kind": "articulated",
+                  "physics": { "mass": 30.0, "collides_with": ["world"] },
+                  "bodies": [ { "name": "chassis", "root_node": "chassis", "mass": 10.0 } ],
+                  "joints": [
+                    { "name": "arbre_a", "type": "revolute", "a": "chassis", "b_node": "roue_a", "axis": [0, 0, 1] },
+                    { "name": "arbre_b", "type": "revolute", "a": "chassis", "b_node": "roue_b", "axis": [0, 0, 1] },
+                    { "name": "coulisse", "type": "prismatic", "a": "chassis", "b_node": "chariot",
+                      "axis": [1, 0, 0] } ],
+                  "couplings": [
+                    { "name": "reducteur", "type": "gear", "joints": ["arbre_a", "arbre_b"], "ratio": -2.0 },
+                    { "name": "cremaillere", "type": "rack", "joints": ["arbre_b", "coulisse"], "ratio": 0.25 } ]
+                }
+                """).getAsJsonObject();
+    }
+
+    private static DefinitionException refusMecanisme(Consumer<JsonObject> mutation) {
+        JsonObject root = mecanisme();
+        mutation.accept(root);
+        return assertThrows(DefinitionException.class, () -> read(root));
+    }
+
+    @Test
+    @DisplayName("ADR-188 D4 : le schéma 9 lit les couplages entre joints ; le schéma 8 ne les connaît pas")
+    void schemaNeuf() throws DefinitionException {
+        assertEquals(9, read(mecanisme()).schema());
+        // Au schéma 8, le champ est inconnu.
+        assertEquals("$.couplings", refusMecanisme(r -> r.addProperty("schema", 8)).path());
+    }
+
+    @Test
+    @DisplayName("ADR-188 D4 : un couplage dont les types, le rapport ou les noms ne vont pas est refusé, à son chemin")
+    void couplagesRefuses() {
+        // Un engrenage lie deux rotations : la coulisse est une translation.
+        assertEquals("$.couplings[0].joints[1]", refusMecanisme(r ->
+                at(r, "couplings", "0").add("joints", JsonParser.parseString("[\"arbre_a\", \"coulisse\"]"))).path());
+        // Une crémaillère lie une rotation puis une translation : deux rotations ne vont pas.
+        assertEquals("$.couplings[1].joints[1]", refusMecanisme(r ->
+                at(r, "couplings", "1").add("joints", JsonParser.parseString("[\"arbre_a\", \"arbre_b\"]"))).path());
+        // Dans l'autre sens : la translation d'abord.
+        assertEquals("$.couplings[1].joints[0]", refusMecanisme(r ->
+                at(r, "couplings", "1").add("joints", JsonParser.parseString("[\"coulisse\", \"arbre_b\"]"))).path());
+        // Le rapport : hors de 0,001 à 1000 en valeur absolue.
+        for (double rapport : new double[] {0.0, 0.0005, 5000.0}) {
+            assertEquals("$.couplings[0].ratio", refusMecanisme(r ->
+                    at(r, "couplings", "0").addProperty("ratio", rapport)).path(), "rapport " + rapport);
+        }
+        // Un joint qui n'existe pas, et le même joint deux fois.
+        assertTrue(refusMecanisme(r ->
+                at(r, "couplings", "0").add("joints", JsonParser.parseString("[\"arbre_a\", \"absent\"]")))
+                .path().startsWith("$.couplings[0].joints"));
+        assertTrue(refusMecanisme(r ->
+                at(r, "couplings", "0").add("joints", JsonParser.parseString("[\"arbre_a\", \"arbre_a\"]")))
+                .path().startsWith("$.couplings[0].joints"));
+        // Deux couplages du même nom.
+        assertEquals("$.couplings[1].name", refusMecanisme(r ->
+                at(r, "couplings", "1").addProperty("name", "reducteur")).path());
+        // Un type inconnu.
+        assertEquals("$.couplings[0].type", refusMecanisme(r ->
+                at(r, "couplings", "0").addProperty("type", "vis")).path());
     }
 
     /**

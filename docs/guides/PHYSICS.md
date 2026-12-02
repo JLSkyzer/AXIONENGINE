@@ -151,6 +151,29 @@ Tous les types acceptent `break` et `collide`.
 - Un réglage absent n'agit pas : pas de limite, pas de moteur, pas de friction, pas de seuil, pas de
   grippage.
 
+### Engrenages et crémaillères
+
+Un **couplage** lie deux joints déjà déclarés et leur impose un rapport de vitesses ([ADR-188](../decisions/ADR-188.md),
+schéma 9) :
+
+```json
+"couplings": [
+  { "name": "reducteur", "type": "gear", "joints": ["arbre_entree", "arbre_sortie"], "ratio": 2.0 },
+  { "name": "porte_a_cremaillere", "type": "rack", "joints": ["pignon", "coulisse"], "ratio": 0.15 }
+]
+```
+
+- `gear` lie deux joints `revolute` : `ω_sortie = −ratio × ω_entrée` — le signe de `ratio` dit le sens, un engrenage
+  extérieur inverse. `rack` lie un `revolute` puis un `prismatic` : `v_coulisse = ratio × ω_pignon`, le `ratio` étant le
+  rayon du pignon, en blocs.
+- Le couplage n'a ni plage, ni moteur, ni friction : ceux des deux joints valent. Une charge sur l'un se transmet à l'autre,
+  multipliée ou divisée par le rapport ; un joint qui rompt rompt le couplage.
+- Le `ratio` va de 0,001 à 1000 en valeur absolue ; seize couplages au plus par assembly ; les deux joints sont distincts.
+- Le natif l'impose à chaque sous-pas, après la résolution des joints : le rapport des vitesses est tenu à la fin du
+  sous-pas, et la position garde un écart que l'essai a mesuré, **0,025 rad** (1,5°) pour un engrenage de 2:1 mené par un
+  couple constant. Deux couplages qui se contredisent — une boucle d'engrenages qui ne tourne pas — ne sont pas jugés : le
+  solveur les tient comme il peut.
+
 ### Erreurs, réseau et debug
 
 - Au chargement, un réglage sans objet pour son type, un champ obligatoire manquant, un axe nul, des

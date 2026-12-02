@@ -40,6 +40,8 @@ enum NameCategory {
     SENSOR("capteur", true),
     /** Réserve d'énergie, {@code energy.stores[].name} (schéma 8, ADR-182 D1). */
     STORE("réserve", true),
+    /** Couplage entre deux joints, {@code couplings[].name} (schéma 9, ADR-188 D4). */
+    COUPLING("couplage", true),
     /** Moteur électrique, {@code powertrain.electric_motors[].name} (schéma 8, ADR-182 D3). */
     MOTOR("moteur électrique", true),
     /** Vue de véhicule, {@code cameras[].name} (ADR-170). */

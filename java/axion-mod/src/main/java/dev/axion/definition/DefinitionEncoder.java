@@ -55,6 +55,9 @@ public final class DefinitionEncoder {
     /** Taille d'un corps, en octets. */
     public static final int BODY_BYTES = BodyDescription.WIRE_BYTES + 8;
 
+    /** Taille d'un couplage, en octets (ADR-188 D3). */
+    public static final int COUPLING_BYTES = 16;
+
     /** Taille d'une part, en octets. */
     public static final int PART_BYTES = 8;
 
@@ -221,6 +224,9 @@ public final class DefinitionEncoder {
             }
         }
 
+        // ADR-188 D3 : les couplages lient des joints encodés ; sans eux, aucun.
+        List<double[]> couplings = joints.isEmpty() ? List.of() : Couplings.of(root);
+
         // ADR-149 D2, R-623 : chaque part par son root_node, son matériau et sa déformabilité.
         List<int[]> parts = new ArrayList<>();
         if (root.get("parts") instanceof JsonArray declared) {
@@ -249,6 +255,7 @@ public final class DefinitionEncoder {
                 + bodies.size() * BODY_BYTES
                 + joints.size() * JointDescription.BYTES
                 + jamPoints.size() * JointDescription.JAM_POINT_BYTES
+                + couplings.size() * COUPLING_BYTES
                 + parts.size() * PART_BYTES
                 + (vehicle ? VehicleSpec.size(root) : 0);
         ByteBuffer out = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
@@ -263,7 +270,7 @@ public final class DefinitionEncoder {
         out.putShort((short) joints.size());
         out.putShort((short) jamPoints.size());
         out.putShort((short) parts.size());
-        out.putShort((short) 0);
+        out.putShort((short) couplings.size());
         out.putShort((short) 0);
         physics.writeTo(out);
         physics.asSecondaryBody(0.0f).writeTo(out);
@@ -288,6 +295,15 @@ public final class DefinitionEncoder {
         for (float[] point : jamPoints) {
             out.putFloat(point[0]);
             out.putFloat(point[1]);
+        }
+        for (double[] coupling : couplings) {
+            out.put((byte) coupling[0]);
+            out.put((byte) 0);
+            out.putShort((short) coupling[1]);
+            out.putShort((short) coupling[2]);
+            out.putShort((short) 0);
+            out.putFloat((float) coupling[3]);
+            out.putInt(0);
         }
         for (int[] part : parts) {
             out.putInt(part[0]);

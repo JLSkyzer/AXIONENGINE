@@ -146,6 +146,9 @@ final class SchemaOne {
     /** Racine du schéma 8 (ADR-182) : le schéma 7 et les réserves d'énergie typées. */
     static final SchemaNode ROOT_EIGHT = root(8);
 
+    /** Racine du schéma 9 (ADR-188) : le schéma 8 et les couplages entre joints. */
+    static final SchemaNode ROOT_NINE = root(9);
+
 
     private SchemaOne() {}
 
@@ -156,6 +159,7 @@ final class SchemaOne {
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 9 -> ROOT_NINE;
             case 8 -> ROOT_EIGHT;
             case 7 -> ROOT_SEVEN;
             case 6 -> ROOT_SIX;
@@ -204,6 +208,16 @@ final class SchemaOne {
                 .opt("interaction", list(interaction(version)))
                 .opt("repair_rule", id())
                 .opt("custom", new Dict(new TextRule.Free(), any(), Integer.MAX_VALUE));
+        if (version >= 9) {
+            // ADR-188 D4 : jusqu'à 16 couplages, chacun entre deux joints déclarés ; leurs types et leur rapport se jugent
+            // ensemble (Couplings.check).
+            root.opt("couplings", cap(obj()
+                    .req("name", declares(NameCategory.COUPLING))
+                    .req("type", oneOf("gear", "rack"))
+                    .req("joints", new Arr(refers(NameCategory.JOINT), 2, 2, true))
+                    .req("ratio", number())
+                    .build(), Couplings.MAX));
+        }
         if (version >= 3) {
             // ADR-163 D2 : 64 variables au plus, chacune par instance.
             root.opt("variables",

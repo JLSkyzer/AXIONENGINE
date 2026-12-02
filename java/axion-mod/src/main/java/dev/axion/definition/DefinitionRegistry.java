@@ -75,6 +75,9 @@ public final class DefinitionRegistry {
     /** Schéma 8 (ADR-182) : les réserves d'énergie nommées et typées. */
     public static final int SCHEMA_EIGHT = 8;
 
+    /** Schéma 9 (ADR-188) : les couplages entre joints. */
+    public static final int SCHEMA_NINE = 9;
+
     /** Espace de noms d'une {@code ResourceLocation}. */
     static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
 
@@ -500,7 +503,8 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_FIVE)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SIX)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SEVEN)) != 0
-                && number.compareTo(BigDecimal.valueOf(SCHEMA_EIGHT)) != 0) {
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_EIGHT)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_NINE)) != 0) {
             throw DefinitionException.unknownSchema(
                     "$.schema", "version " + number.toPlainString() + " inconnue, seules "
                             + SCHEMA + ", " + SCHEMA_TWO + ", " + SCHEMA_THREE + ", " + SCHEMA_FOUR + ", " + SCHEMA_FIVE
