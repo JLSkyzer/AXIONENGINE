@@ -154,4 +154,30 @@ public final class JointsGameTests {
             helper.assertTrue(places.size() == 8, "chaque plaque à sa place : " + places);
         });
     }
+
+    /** L'angle d'une rotation relative autour de z, en radians. */
+    private static double autourDeZ(float[] q) {
+        return 2 * Math.atan2(q[2], q[3]);
+    }
+
+    /**
+     * ADR-188 : la première roue, menée par un moteur en vitesse, entraîne la seconde par le couplage {@code gear}
+     * de rapport 2 — la seconde tourne deux fois plus, en sens inverse. Sans couplage, la seconde roue, libre sur
+     * son arbre, resterait immobile : ce qui est vu ici traverse la compilation, la frontière et le natif.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 400)
+    public static void adr188_unCouplageEntraineLaSecondeRoue(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity engrenage = AssembliesDeTest.poser(
+                helper, "axion:test/joints/engrenage", new Vec3(3.5, DESSUS_DALLE + 0.05, 4.0), DROIT);
+        helper.succeedWhen(() -> {
+            AssemblyState etat = engrenage.netState();
+            helper.assertTrue(etat != null && etat.bodies().size() == 2, "deux roues");
+            double a = autourDeZ(etat.bodies().get(0).quaternion());
+            double b = autourDeZ(etat.bodies().get(1).quaternion());
+            helper.assertTrue(a > 0.6, "la roue menée par le moteur a tourné : " + a);
+            helper.assertTrue(a < 1.4, "avant que la seconde ne fasse le tour : " + a);
+            helper.assertTrue(Math.abs(b + 2 * a) < 0.15 * 2 * a, "la seconde tourne deux fois, à l'envers : a=" + a + ", b=" + b);
+        });
+    }
 }

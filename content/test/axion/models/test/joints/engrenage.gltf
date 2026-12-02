@@ -1,0 +1,224 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "AXION tools/assets/joints_essai.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0,
+    3,
+    6
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "carter",
+   "translation": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "children": [
+    1,
+    2
+   ]
+  },
+  {
+   "name": "carter_vue",
+   "mesh": 0
+  },
+  {
+   "name": "carter_collideur",
+   "mesh": 0,
+   "extras": {
+    "axion": {
+     "role": "collider",
+     "shape": "auto_box"
+    }
+   }
+  },
+  {
+   "name": "roue_a",
+   "translation": [
+    -0.5,
+    1.0,
+    0.0
+   ],
+   "children": [
+    4,
+    5
+   ]
+  },
+  {
+   "name": "roue_a_vue",
+   "mesh": 1
+  },
+  {
+   "name": "roue_a_collideur",
+   "mesh": 1,
+   "extras": {
+    "axion": {
+     "role": "collider",
+     "shape": "auto_box"
+    }
+   }
+  },
+  {
+   "name": "roue_b",
+   "translation": [
+    0.5,
+    1.0,
+    0.0
+   ],
+   "children": [
+    7,
+    8
+   ]
+  },
+  {
+   "name": "roue_b_vue",
+   "mesh": 1
+  },
+  {
+   "name": "roue_b_collideur",
+   "mesh": 1,
+   "extras": {
+    "axion": {
+     "role": "collider",
+     "shape": "auto_box"
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "boite_0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1
+     },
+     "indices": 2
+    }
+   ]
+  },
+  {
+   "name": "boite_1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 3,
+      "NORMAL": 4
+     },
+     "indices": 5
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 24,
+   "type": "VEC3",
+   "min": [
+    -0.1,
+    -0.3,
+    -0.1
+   ],
+   "max": [
+    0.1,
+    0.3,
+    0.1
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 24,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5123,
+   "count": 36,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 24,
+   "type": "VEC3",
+   "min": [
+    -0.25,
+    -0.25,
+    -0.1
+   ],
+   "max": [
+    0.25,
+    0.25,
+    0.1
+   ]
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 24,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5123,
+   "count": 36,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 288,
+   "byteLength": 288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 576,
+   "byteLength": 72,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 648,
+   "byteLength": 288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 936,
+   "byteLength": 288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1224,
+   "byteLength": 72,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 1296,
+   "uri": "data:application/octet-stream;base64,zczMPZqZmb7NzMw9zczMPZqZmb7NzMy9zczMPZqZmT7NzMy9zczMPZqZmT7NzMw9zczMvZqZmb7NzMy9zczMvZqZmb7NzMw9zczMvZqZmT7NzMw9zczMvZqZmT7NzMy9zczMvZqZmT7NzMw9zczMPZqZmT7NzMw9zczMPZqZmT7NzMy9zczMvZqZmT7NzMy9zczMvZqZmb7NzMy9zczMPZqZmb7NzMy9zczMPZqZmb7NzMw9zczMvZqZmb7NzMw9zczMvZqZmb7NzMw9zczMPZqZmb7NzMw9zczMPZqZmT7NzMw9zczMvZqZmT7NzMw9zczMPZqZmb7NzMy9zczMvZqZmb7NzMy9zczMvZqZmT7NzMy9zczMPZqZmT7NzMy9AACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAAACAPgAAgL7NzMw9AACAPgAAgL7NzMy9AACAPgAAgD7NzMy9AACAPgAAgD7NzMw9AACAvgAAgL7NzMy9AACAvgAAgL7NzMw9AACAvgAAgD7NzMw9AACAvgAAgD7NzMy9AACAvgAAgD7NzMw9AACAPgAAgD7NzMw9AACAPgAAgD7NzMy9AACAvgAAgD7NzMy9AACAvgAAgL7NzMy9AACAPgAAgL7NzMy9AACAPgAAgL7NzMw9AACAvgAAgL7NzMw9AACAvgAAgL7NzMw9AACAPgAAgL7NzMw9AACAPgAAgD7NzMw9AACAvgAAgD7NzMw9AACAPgAAgL7NzMy9AACAvgAAgL7NzMy9AACAvgAAgD7NzMy9AACAPgAAgD7NzMy9AACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcA"
+  }
+ ]
+}

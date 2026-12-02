@@ -1,0 +1,61 @@
+{
+  "schema": 9,
+  "asset": "axion:models/test/joints/engrenage.gltf",
+  "kind": "static",
+  "bodies": [
+    {
+      "name": "carter",
+      "root_node": "carter"
+    }
+  ],
+  "joints": [
+    {
+      "name": "arbre_a",
+      "type": "revolute",
+      "a": "carter",
+      "b_node": "roue_a",
+      "anchor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "motor": {
+        "speed": 0.4,
+        "damping": 200,
+        "max_force": 500
+      }
+    },
+    {
+      "name": "arbre_b",
+      "type": "revolute",
+      "a": "carter",
+      "b_node": "roue_b",
+      "anchor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ]
+    }
+  ],
+  "couplings": [
+    {
+      "name": "reducteur",
+      "type": "gear",
+      "joints": [
+        "arbre_a",
+        "arbre_b"
+      ],
+      "ratio": 2.0
+    }
+  ]
+}

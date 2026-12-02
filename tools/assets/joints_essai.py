@@ -8,7 +8,9 @@ enfants : ``<corps>_vue`` (le maillage dessiné) et ``<corps>_collideur`` (le m�
   servo ouvre à 1,2 rad, et qu'un demi-bloc de désalignement grippe tout à fait ;
 - ``pendule`` : une masse au bout d'un bras invisible d'un bloc et demi, sur un pivot fixe, sans limite ;
 - ``chaine`` : six maillons pendus en rotules sous une ancre fixe ;
-- ``grille`` : neuf plaques soudées en carré, qui tombent d'un seul tenant.
+- ``grille`` : neuf plaques soudées en carré, qui tombent d'un seul tenant ;
+- ``engrenage`` (schéma 9, ADR-188) : deux roues sur un carter fixe, la première menée par un moteur en vitesse,
+  liées par un couplage ``gear`` de rapport 2.
 
 Le script n'utilise que la bibliothèque standard et ne tire aucun hasard : deux exécutions écrivent
 les mêmes octets. Usage, depuis la racine du dépôt :
@@ -190,11 +192,32 @@ def grille():
     })
 
 
+def engrenage():
+    # Un carter fixe entre deux roues d'un demi-bloc, assez écartées pour ne jamais se toucher en tournant.
+    corps = [("carter", (0.0, 1.0, 0.0), (0.1, 0.3, 0.1)),
+             ("roue_a", (-0.5, 1.0, 0.0), (0.25, 0.25, 0.1)),
+             ("roue_b", (0.5, 1.0, 0.0), (0.25, 0.25, 0.1))]
+    ecrire("engrenage", corps, {
+        "schema": 9,
+        "kind": "static",
+        "bodies": [{"name": "carter", "root_node": "carter"}],
+        "joints": [
+            {"name": "arbre_a", "type": "revolute", "a": "carter", "b_node": "roue_a",
+             "anchor": [0.0, 0.0, 0.0], "axis": [0, 0, 1],
+             "motor": {"speed": 0.4, "damping": 200, "max_force": 500}},
+            {"name": "arbre_b", "type": "revolute", "a": "carter", "b_node": "roue_b",
+             "anchor": [0.0, 0.0, 0.0], "axis": [0, 0, 1]},
+        ],
+        "couplings": [{"name": "reducteur", "type": "gear", "joints": ["arbre_a", "arbre_b"], "ratio": 2.0}],
+    })
+
+
 def main():
     porte()
     pendule()
     chaine()
     grille()
+    engrenage()
 
 
 if __name__ == "__main__":
