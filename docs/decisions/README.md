@@ -65,7 +65,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
-| [ADR-188](ADR-188.md) | Joints engrenage et crémaillère, échelle d'une definition (CAP-34) | 2026-12-02 | proposé |
+| [ADR-188](ADR-188.md) | Joints engrenage et crémaillère, échelle d'une definition (CAP-34) | 2026-12-02 | accepté |
 | [ADR-181](ADR-181.md) | Le matériau sous la roue, à l'API et à l'écran (CAP-20, CAP-11) | 2026-11-25 | accepté |
 | [ADR-180](ADR-180.md) | Le matériau du sol sous chaque roue (CAP-20) | 2026-11-25 | accepté |
 | [ADR-152](ADR-152.md) | Rapier 0.35.3 vendorisé et corrigé : moteurs et friction résolus avec les axes bloqués, impulsion publiée par joint | 2026-10-22 | accepté |
