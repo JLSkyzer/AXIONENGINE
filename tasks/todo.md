@@ -4026,8 +4026,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            (Q1 à Q4 comme recommandé ; A42). Tranches : 1 nodes par l'API (FAITE le 2026-12-03) ; 2 sections de pièce, schéma 10 (FAITE le 2026-12-03) ; 3 sources
            d'addon (FAITE le 2026-12-03 : `AddonSource`, R-1451, `ExampleSources`, 203 GameTests verts) ; 4 canaux d'addon (FAITE le 2026-12-03 : `ChannelSink`, R-1452, `ExampleExhaust`) ; 5 données envoyées aux clients (FAITE le 2026-12-03 : `SyncedDataListener`, `S2C_CustomData`, protocole 22, R-1667, `ExamplePlates`) ; 6 grille D7, guides, exemples, et un film 60 Hz de CAP-11
            (canaux et données, mod témoin) dans `local/films/`.
-     - [ ] CAP-11, services de l'API : [ADR-191](../docs/decisions/ADR-191.md) **proposé** le 2026-12-03 (état,
-           diagnostic, definitions et registres, rayon, sockets, qualité), à répondre par Killian avant la grille D7.
+     - [ ] CAP-11, services de l'API : [ADR-191](../docs/decisions/ADR-191.md) **accepté** par Killian le 2026-12-03
+           (Q1 à Q4 comme recommandé ; A43), tout en M5. Tranches : 1 `state`, `diagnostics`, `quality` ; 2
+           `ContentQuery.describe`, matériaux, pneus, groupes ; 3 rayon et sockets ; puis la grille D7 de CAP-11.
      - [ ] Proposition (ADR-190, précision de la tranche 4) : un canal d'addon qui suive aussi un node **animé** (clip ou
            piste procédurale) ; il faut les matrices par node du natif, donc un changement d'ABI — à proposer à Killian
            si un contenu en a besoin.
