@@ -170,6 +170,18 @@ joueur avec le snapshot.
   ramène l'original. Dans Blender, modélise le remplaçant **au même endroit** que l'original, de préférence comme son
   enfant : il suit alors ses mouvements. Un node nommé par un `with` n'est pas dessiné tant qu'aucun `swap_mesh` ne
   l'appelle ; un node ne se remplace pas par lui-même.
+- **Depuis le Java** ([ADR-190](../decisions/ADR-190.md) D5) : `assembly.nodes()` fait les mêmes choses par le nom du
+  node — `hide`, `show`, `swapMesh`, `setEmissive`, `setColor`, et leurs lectures —, pour **tout** node du modèle, qu'une
+  action le nomme ou non. Mêmes bornes (une valeur hors bornes ou un node inconnu lève), même sauvegarde et même envoi
+  aux joueurs ; au plus 256 nodes d'une assembly portent un état changé. Au serveur seulement, une fois la definition
+  compilée.
+
+  ```java
+  Nodes nodes = assembly.nodes();
+  nodes.swapMesh("pare_brise", "pare_brise_casse");
+  nodes.setColor("feu_arriere", new Vec3(1.0, 0.1, 0.1));
+  nodes.setEmissive("feu_arriere", 4.0);
+  ```
 
 ## Ressources GPU
 

@@ -17,6 +17,12 @@ public record NodeStates(List<State> states) {
     /** Nodes d'une assembly dont l'état se porte, au plus. */
     public static final int MAX = 256;
 
+    /** L'émission la plus forte qu'une action ou un mod pose sur un node (ADR-174 D3). */
+    public static final double MAX_EMISSIVE = 16.0;
+
+    /** La composante de teinte la plus forte qu'une action ou un mod pose sur un node (ADR-174 D3). */
+    public static final double MAX_TINT = 4.0;
+
     /** Aucun node touché. */
     public static final NodeStates NONE = new NodeStates(List.of());
 
@@ -135,6 +141,57 @@ public record NodeStates(List<State> states) {
             next.add(state);
         }
         return new NodeStates(next);
+    }
+
+    /**
+     * {@return ces états, un node caché ({@code hide_node}) ou son masque levé ({@code show_node}), le reste gardé}
+     *
+     * @param node son index
+     * @param hidden caché
+     * @throws IllegalArgumentException au-delà de {@link #MAX} nodes changés
+     */
+    public NodeStates hidden(int node, boolean hidden) {
+        State current = of(node);
+        return with(current == null ? new State(node, hidden, Float.NaN, null)
+                : new State(node, hidden, current.emissive(), current.color(), current.swapped()));
+    }
+
+    /**
+     * {@return ces états, l'émission ou la teinte d'un node posée ({@code set_material_param}), le reste gardé}
+     *
+     * @param node son index
+     * @param emissive l'émission, {@code NaN} : gardée
+     * @param color la teinte, {@code null} : gardée
+     * @throws IllegalArgumentException au-delà de {@link #MAX} nodes changés
+     */
+    public NodeStates material(int node, float emissive, float[] color) {
+        State current = of(node);
+        if (current == null) {
+            return with(new State(node, false, emissive, color));
+        }
+        return with(new State(node, current.hidden(), Float.isNaN(emissive) ? current.emissive() : emissive,
+                color == null ? current.color() : color, current.swapped()));
+    }
+
+    /**
+     * {@return ces états, un node remplacé par un autre ({@code swap_mesh}, ADR-174 D3)} L'original se cache et le
+     * remplaçant se montre ; le remplaçant d'avant retourne à l'ombre ; sans remplaçant, l'original revient.
+     *
+     * @param node l'index du node remplacé
+     * @param with l'index du remplaçant, {@code -1} : l'original revient
+     * @throws IllegalArgumentException au-delà de {@link #MAX} nodes changés, ou un node remplacé par lui-même
+     */
+    public NodeStates swapped(int node, int with) {
+        State current = of(node);
+        NodeStates next = this;
+        if (current != null && current.swapped() >= 0) {
+            next = next.hidden(current.swapped(), true);
+        }
+        if (with >= 0) {
+            next = next.hidden(with, false);
+        }
+        return next.with(new State(node, with >= 0, current == null ? Float.NaN : current.emissive(),
+                current == null ? null : current.color(), with));
     }
 
     private static int varintSize(long value) {

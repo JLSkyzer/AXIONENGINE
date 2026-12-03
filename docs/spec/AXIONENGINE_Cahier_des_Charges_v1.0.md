@@ -5582,6 +5582,8 @@ public interface Assembly {
     Attachments attachments();            // ADR-171 D4 : poser, ancrer, défaire, lister, piloter un treuil ;
                                           // au serveur (amendement A21)
     CustomData customData();
+    Nodes nodes();             // ADR-190 D5 : cacher, montrer, remplacer, émission et teinte d'un node par son nom, aux
+                               // bornes d'ADR-174 D3, sauvegardé et répliqué ; au serveur (amendement A42)
     Parameters parameters();   // ADR-167 D5 : paramètres réglables de l'instance, lus au client (R-1084, amendement A15)
 
     boolean isValid(); void remove();
@@ -8055,7 +8057,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A40 | 2026-12-02 | ADR-188, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre tranche par tranche ; tranche 1 le 2026-12-02 : couplage natif, `CouplingDesc` de 16 octets, `DEFN` 7, ABI 45 ; tranche 2 le 2026-12-02 : schéma de definition 9, `couplings`, R-633 ; tranche 3 le 2026-12-02 : rapport réglable par instance (`coupling.<nom>.ratio`, valeur absolue), `SET_PARAMETERS` de 168 octets, ABI 46 ; tranche 4 le 2026-12-02 : échelle d'une definition (`scale`, option d'asset `definition_scale`, R-634), `COMPILER_VERSION` 16 | joints engrenage et crémaillère par couplage de deux joints (`CouplingDesc`, ABI 45, `DEFN` 7), schéma de definition 9 (`couplings`, `scale`), `coupling.<nom>.ratio` réglable par instance, échelle d'une definition sur la géométrie seule (CAP-34) ; chaque tranche précise 5.26, 22.2, 23.2 et l'ABI |
 | A41 | 2026-12-02 | ADR-189, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre tranche par tranche ; tranche 1 le 2026-12-02 : variantes de definition, plafond ; tranche 2 le 2026-12-02 : facteur d'instance, `axion:scale`, API, reliure à l'échelle, réseau et client (R-635) ; tranche 3 le 2026-12-02 : `/axion scale`, `defs info`, `AssemblyListener.scaled` | échelle d'une instance : facteur d'instance de 0,1 à 10 (arrondi au millième), variante de definition `<id>#scale=<f>` à la demande plafonnée par `content.max_scale_variants` (64), reliure d'ADR-175 pour recréer le corps, clé de sauvegarde optionnelle `axion:scale`, champ d'entité synchronisé, `/axion scale` (niveau 2) et `Assembly.setScale` (CAP-34) ; chaque tranche précise 5.26, 22.2, 23.2 et A.3 |
 | A39 | 2026-12-02 | ADR-187, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre le jour même | 23.2 : `AssemblyListener`, `ContactListener`, `DriverInputListener` ; `ContentRegistrar.registerAssemblyListener`, `registerContactListener`, `registerDriverInputListener` ; R-1760 et R-1761 valent pour eux (CAP-11) |
-| A42 | 2026-12-03 | ADR-190, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre tranche par tranche | sources et canaux d'addon, données d'un mod envoyées aux clients (`S2C_CustomData`, protocole), sections d'extension par pièce (schéma de definition 10), nodes par l'API ; les axes de siège analogiques de plus partent avec M5b (CAP-11, CAP-17) ; chaque tranche précise 21.4, 23.2, 23.4 et A.3 |
+| A42 | 2026-12-03 | ADR-190, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre tranche par tranche | sources et canaux d'addon, données d'un mod envoyées aux clients (`S2C_CustomData`, protocole), sections d'extension par pièce (schéma de definition 10), nodes par l'API (tranche 1, le 2026-12-03 : `Assembly.nodes()`, 23.2) ; les axes de siège analogiques de plus partent avec M5b (CAP-11, CAP-17) ; chaque tranche précise 21.4, 23.2, 23.4 et A.3 |
 
 ---
 

@@ -56,6 +56,15 @@ public interface Assembly {
     Variables variables();
 
     /**
+     * {@return l'état des nodes de l'assembly, par leur nom dans le modèle (ADR-190 D5)}
+     *
+     * @throws UnsupportedOperationException pour une implémentation qui ne les expose pas
+     */
+    default Nodes nodes() {
+        throw new UnsupportedOperationException("nodes : cette assembly n'expose pas ses nodes");
+    }
+
+    /**
      * {@return les paramètres réglables de l'assembly (ADR-167)} : sa masse, et pour un véhicule son moteur, sa boîte,
      * ses freins, ses pneus… réglés pour elle seule. Thread : autoritatif ; au client, en lecture seulement.
      */

@@ -106,6 +106,74 @@ public final class ActionsGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * ADR-190 D5 : un mod change l'état des nodes par l'API comme une action le fait — cacher, montrer, émission, teinte,
+     * remplacement —, avec les mêmes bornes ; l'état part avec le snapshot et se sauvegarde par nom, y compris pour un node
+     * qu'aucune action de la definition ne nomme.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void adr190_UnModChangeLesNodes(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, DEFINITION, new Vec3(4.5, DESSUS_DALLE, 4.5),
+                new float[] {0f, 0f, 0f, 1f});
+        AxionEntity[] relue = new AxionEntity[1];
+        NodeStates[] attendu = new NodeStates[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    dev.axion.api.assembly.Nodes nodes = ForgeAxionApi.view(assembly).nodes();
+                    helper.assertTrue(nodes.names().containsAll(java.util.List.of("caisse_vue", "siege_d", "porte_d")),
+                            "les nodes du modèle : " + nodes.names());
+                    // siege_d et porte_d : aucune action de la definition ne les nomme.
+                    nodes.hide("siege_d");
+                    helper.assertTrue(nodes.isHidden("siege_d"), "caché");
+                    nodes.setEmissive("porte_d", 3.0);
+                    nodes.setColor("porte_d", new Vec3(0.5, 1.0, 2.0));
+                    helper.assertTrue(nodes.emissive("porte_d").orElse(-1) == 3.0
+                            && nodes.color("porte_d").orElseThrow().equals(new Vec3(0.5, 1.0, 2.0)), "émission et teinte");
+                    nodes.swapMesh("caisse_vue", "porte_d_collideur");
+                    helper.assertTrue(nodes.swappedWith("caisse_vue").orElse("").equals("porte_d_collideur")
+                            && nodes.isHidden("caisse_vue") && !nodes.isHidden("porte_d_collideur"), "remplacé");
+                    helper.assertTrue(assembly.netState().nodes().equals(assembly.nodeStates()),
+                            "le snapshot porte l'état des nodes");
+                    refuse(helper, () -> nodes.hide("inconnu"), "node inconnu");
+                    refuse(helper, () -> nodes.setEmissive("porte_d", 16.5), "émission hors bornes");
+                    refuse(helper, () -> nodes.setColor("porte_d", new Vec3(1, 5, 1)), "teinte hors bornes");
+                    refuse(helper, () -> nodes.swapMesh("porte_d", "porte_d"), "remplacé par lui-même");
+                    attendu[0] = assembly.nodeStates();
+
+                    CompoundTag sauvegarde = new CompoundTag();
+                    helper.assertTrue(assembly.save(sauvegarde), "sauvegarde refusée");
+                    assembly.discard();
+                    Entity entite = EntityType.loadEntityRecursive(sauvegarde, helper.getLevel(), e -> e);
+                    helper.assertTrue(entite instanceof AxionEntity, "la sauvegarde ne rend pas une assembly");
+                    helper.assertTrue(helper.getLevel().addFreshEntity(entite), "l'assembly relue n'entre pas");
+                    relue[0] = (AxionEntity) entite;
+                })
+                .thenWaitUntil(() -> helper.assertTrue(!relue[0].nodeStates().equals(NodeStates.NONE), "état relu"))
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    helper.assertTrue(relue[0].nodeStates().equals(attendu[0]),
+                            "relu tel quel : " + relue[0].nodeStates() + ", attendu " + attendu[0]);
+                    dev.axion.api.assembly.Nodes nodes = ForgeAxionApi.view(relue[0]).nodes();
+                    nodes.swapMesh("caisse_vue", null);
+                    nodes.show("siege_d");
+                    helper.assertTrue(!nodes.isHidden("siege_d") && nodes.swappedWith("caisse_vue").isEmpty()
+                            && !nodes.isHidden("caisse_vue"), "montré et revenu : " + relue[0].nodeStates());
+                    relue[0].discard();
+                })
+                .thenSucceed();
+    }
+
+    private static void refuse(GameTestHelper helper, Runnable geste, String quoi) {
+        try {
+            geste.run();
+        } catch (IllegalArgumentException refus) {
+            return;
+        }
+        helper.assertTrue(false, "accepté : " + quoi);
+    }
+
     /** Les mesures de l'exécuteur : appels chauds, puis mesurés. */
     private static final int CHAUFFE = 200;
     private static final int MESURES = 2000;

@@ -1181,7 +1181,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             Seating seating = seating();
             if (seating != null) {
                 nodesRestored = true;
-                java.util.Map<String, Integer> named = seating.actionNodes();
+                java.util.Map<String, Integer> named = namedNodes();
                 java.util.Map<String, AssemblyTags.SavedNode> kept = AssemblyTags.nodes(stored);
                 dev.axion.net.NodeStates restored = dev.axion.net.NodeStates.NONE;
                 for (java.util.Map.Entry<String, AssemblyTags.SavedNode> saved : kept.entrySet()) {
@@ -1210,6 +1210,36 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             }
         }
         return nodeStates;
+    }
+
+    /**
+     * {@return l'index de chaque node de l'assembly par son nom (ADR-190 D5)} : ceux du modèle, premier du nom, puis ceux
+     * que les actions de la definition nomment, tels que le natif les a résolus. Vide avant compilation.
+     */
+    java.util.Map<String, Integer> namedNodes() {
+        Seating seating = seating();
+        if (seating == null) {
+            return java.util.Map.of();
+        }
+        java.util.Map<String, Integer> named = new java.util.LinkedHashMap<>();
+        List<String> asset = heldNodeNames();
+        for (int node = 0; node < asset.size(); node++) {
+            if (asset.get(node) != null && !asset.get(node).isEmpty()) {
+                named.putIfAbsent(asset.get(node), node);
+            }
+        }
+        named.putAll(seating.actionNodes());
+        return named;
+    }
+
+    /**
+     * Remplace l'état des nodes par celui qu'un mod change par l'API (serveur, ADR-190 D5) ; il part avec le snapshot
+     * suivant et se sauvegarde.
+     *
+     * @param changed le nouvel état, calculé sur {@link #nodeStates()}
+     */
+    void setNodeStates(dev.axion.net.NodeStates changed) {
+        nodeStates = java.util.Objects.requireNonNull(changed, "changed");
     }
 
     /**
@@ -1242,10 +1272,6 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     next = nodeStates;
                     continue;
                 }
-                dev.axion.net.NodeStates.State current = next.of(action.node());
-                boolean hidden = current != null && current.hidden();
-                float emissive = current == null ? Float.NaN : current.emissive();
-                float[] color = current == null ? null : current.color();
                 if (action.kind() == Seating.NodeActionKind.EMIT) {
                     emitEvent(action.name(), action.value(), writer);
                     continue;
@@ -1263,34 +1289,14 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     setWearByName(action.name().isEmpty() ? null : action.name(), action.value());
                     continue;
                 }
-                int swapped = current == null ? -1 : current.swapped();
-                switch (action.kind()) {
-                    case HIDE -> hidden = true;
-                    case SHOW -> hidden = false;
-                    case MATERIAL -> {
-                        if (!Float.isNaN(action.emissive())) {
-                            emissive = action.emissive();
-                        }
-                        if (action.color() != null) {
-                            color = action.color();
-                        }
-                    }
-                    case EMIT, REFUEL, SET_WEAR -> {
-                        // Traités plus haut : un événement, un plein ou un pneu changé ne changent aucun node.
-                    }
-                    case SWAP -> {
-                        // Le remplaçant d'avant retourne à l'ombre ; le nouveau se montre, l'original se cache.
-                        if (swapped >= 0) {
-                            next = next.with(visibility(next, swapped, true));
-                        }
-                        swapped = action.with();
-                        hidden = swapped >= 0;
-                        if (swapped >= 0) {
-                            next = next.with(visibility(next, swapped, false));
-                        }
-                    }
-                }
-                next = next.with(new dev.axion.net.NodeStates.State(action.node(), hidden, emissive, color, swapped));
+                next = switch (action.kind()) {
+                    case HIDE -> next.hidden(action.node(), true);
+                    case SHOW -> next.hidden(action.node(), false);
+                    case MATERIAL -> next.material(action.node(), action.emissive(), action.color());
+                    case SWAP -> next.swapped(action.node(), action.with());
+                    // Traités plus haut : un événement, un plein ou un pneu changé ne changent aucun node.
+                    case EMIT, REFUEL, SET_WEAR, ADDON -> next;
+                };
             }
         } catch (IllegalArgumentException refused) {
             // Plus de nodes touchés que le snapshot n'en porte : rien ne change, et le journal le dit.
@@ -1508,14 +1514,6 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             counts[i] = sensorOccupants.get(i).size();
         }
         return counts;
-    }
-
-    /** {@return l'état d'un node, caché ou montré, le reste gardé} */
-    private static dev.axion.net.NodeStates.State visibility(dev.axion.net.NodeStates states, int node, boolean hidden) {
-        dev.axion.net.NodeStates.State current = states.of(node);
-        return current == null ? new dev.axion.net.NodeStates.State(node, hidden, Float.NaN, null)
-                : new dev.axion.net.NodeStates.State(node, hidden, current.emissive(), current.color(),
-                        current.swapped());
     }
 
     /**
@@ -4975,7 +4973,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (!inert && nodesRestored) {
             Seating seating = seating();
             if (seating != null) {
-                java.util.Map<String, Integer> named = seating.actionNodes();
+                java.util.Map<String, Integer> named = namedNodes();
                 java.util.Map<String, String> names = new java.util.HashMap<>();
                 named.forEach((name, node) -> names.putIfAbsent(String.valueOf(node), name));
                 java.util.Set<String> targets = seating.swapTargets().keySet();

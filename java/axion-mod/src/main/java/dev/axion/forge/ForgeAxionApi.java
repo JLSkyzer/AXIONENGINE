@@ -140,6 +140,124 @@ public final class ForgeAxionApi implements AxionApi {
      * Les variables d'une assembly vues par l'API (ADR-163 D2) : une fenêtre sur celles de son entité, lues et écrites
      * sur le thread autoritatif ; une écriture se signe « API ».
      */
+    /** L'état des nodes d'une assembly vu par un mod (ADR-190 D5) : les actions d'ADR-174 D3, par nom. */
+    private record NodesView(AxionEntity entity) implements dev.axion.api.assembly.Nodes {
+
+        private java.util.Map<String, Integer> named() {
+            AuthoritativeThread.require();
+            return entity.namedNodes();
+        }
+
+        private int index(String node) {
+            Integer index = named().get(java.util.Objects.requireNonNull(node, "node"));
+            if (index == null) {
+                throw new IllegalArgumentException("node « " + node + " » que le modèle de " + entity.definitionId()
+                        + " n'a pas" + (entity.namedNodes().isEmpty() ? ", ou pas encore compilé" : ""));
+            }
+            return index;
+        }
+
+        private dev.axion.net.NodeStates.State state(String node) {
+            int index = index(node);
+            return entity.nodeStates().of(index);
+        }
+
+        private void change(java.util.function.Function<dev.axion.net.NodeStates, dev.axion.net.NodeStates> change) {
+            dev.axion.net.NodeStates current = entity.nodeStates();
+            dev.axion.net.NodeStates changed;
+            try {
+                changed = change.apply(current);
+            } catch (IllegalArgumentException full) {
+                throw new IllegalStateException("au plus " + dev.axion.net.NodeStates.MAX
+                        + " nodes d'une assembly portent un état changé : " + full.getMessage(), full);
+            }
+            entity.setNodeStates(changed);
+        }
+
+        @Override
+        public java.util.List<String> names() {
+            return java.util.List.copyOf(named().keySet());
+        }
+
+        @Override
+        public boolean isHidden(String node) {
+            dev.axion.net.NodeStates.State state = state(node);
+            return state != null && state.hidden();
+        }
+
+        @Override
+        public java.util.OptionalDouble emissive(String node) {
+            dev.axion.net.NodeStates.State state = state(node);
+            return state == null || Float.isNaN(state.emissive()) ? java.util.OptionalDouble.empty()
+                    : java.util.OptionalDouble.of(state.emissive());
+        }
+
+        @Override
+        public java.util.Optional<Vec3> color(String node) {
+            dev.axion.net.NodeStates.State state = state(node);
+            float[] color = state == null ? null : state.color();
+            return color == null ? java.util.Optional.empty()
+                    : java.util.Optional.of(new Vec3(color[0], color[1], color[2]));
+        }
+
+        @Override
+        public java.util.Optional<String> swappedWith(String node) {
+            dev.axion.net.NodeStates.State state = state(node);
+            if (state == null || state.swapped() < 0) {
+                return java.util.Optional.empty();
+            }
+            return named().entrySet().stream().filter(entry -> entry.getValue() == state.swapped())
+                    .map(java.util.Map.Entry::getKey).findFirst();
+        }
+
+        @Override
+        public void hide(String node) {
+            int index = index(node);
+            change(states -> states.hidden(index, true));
+        }
+
+        @Override
+        public void show(String node) {
+            int index = index(node);
+            change(states -> states.hidden(index, false));
+        }
+
+        @Override
+        public void swapMesh(String node, String with) {
+            int index = index(node);
+            int replacement = with == null ? -1 : index(with);
+            if (replacement == index) {
+                throw new IllegalArgumentException("un node ne se remplace pas par lui-même ; sans remplaçant,"
+                        + " l'original revient");
+            }
+            change(states -> states.swapped(index, replacement));
+        }
+
+        @Override
+        public void setEmissive(String node, double value) {
+            int index = index(node);
+            if (!(value >= 0.0 && value <= dev.axion.net.NodeStates.MAX_EMISSIVE)) {
+                throw new IllegalArgumentException("l'émission est un nombre de 0 à "
+                        + dev.axion.net.NodeStates.MAX_EMISSIVE + " : " + value);
+            }
+            change(states -> states.material(index, (float) value, null));
+        }
+
+        @Override
+        public void setColor(String node, Vec3 rgb) {
+            int index = index(node);
+            java.util.Objects.requireNonNull(rgb, "rgb");
+            for (double channel : new double[] {rgb.x, rgb.y, rgb.z}) {
+                if (!(channel >= 0.0 && channel <= dev.axion.net.NodeStates.MAX_TINT)) {
+                    throw new IllegalArgumentException("chaque composante de la teinte va de 0 à "
+                            + dev.axion.net.NodeStates.MAX_TINT + " : " + rgb);
+                }
+            }
+            float[] color = {(float) rgb.x, (float) rgb.y, (float) rgb.z};
+            change(states -> states.material(index, Float.NaN, color));
+        }
+    }
+
     private record VariablesView(AxionEntity entity) implements Variables {
 
         private dev.axion.entity.AssemblyVariables held() {
@@ -542,6 +660,11 @@ public final class ForgeAxionApi implements AxionApi {
         @Override
         public CustomData customData() {
             return entity.customData();
+        }
+
+        @Override
+        public dev.axion.api.assembly.Nodes nodes() {
+            return new NodesView(entity);
         }
 
         @Override

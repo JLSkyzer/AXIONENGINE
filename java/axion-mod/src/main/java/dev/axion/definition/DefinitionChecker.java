@@ -805,10 +805,10 @@ final class DefinitionChecker {
     }
 
     /** Bornes de l'émission qu'une action pose (ADR-174 D3) : de 0 à 16 fois celle du matériau. */
-    static final double MAX_EMISSIVE = 16.0;
+    static final double MAX_EMISSIVE = dev.axion.net.NodeStates.MAX_EMISSIVE;
 
     /** Bornes d'une composante de la teinte qu'une action pose (ADR-174 D3) : de 0 à 4. */
-    static final double MAX_TINT = 4.0;
+    static final double MAX_TINT = dev.axion.net.NodeStates.MAX_TINT;
 
     /**
      * ADR-174 D3 : une action est un objet à une seule clé, pour que la liste garde son ordre ; {@code

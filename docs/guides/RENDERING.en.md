@@ -168,6 +168,17 @@ snapshot.
   original back. In Blender, model the replacement **at the same place** as the original, preferably as its child: it
   then follows its movements. A node named by a `with` is not drawn until a `swap_mesh` calls it; a node does not
   replace itself.
+- **From Java** ([ADR-190](../decisions/ADR-190.md) D5): `assembly.nodes()` does the same by node name — `hide`, `show`,
+  `swapMesh`, `setEmissive`, `setColor`, and their reads —, for **any** node of the model, named by an action or not.
+  Same bounds (an out-of-range value or an unknown node throws), same save and same replication to players; at most 256
+  nodes of an assembly carry a changed state. Server only, once the definition is compiled.
+
+  ```java
+  Nodes nodes = assembly.nodes();
+  nodes.swapMesh("windshield", "windshield_broken");
+  nodes.setColor("tail_light", new Vec3(1.0, 0.1, 0.1));
+  nodes.setEmissive("tail_light", 4.0);
+  ```
 
 ## GPU resources
 

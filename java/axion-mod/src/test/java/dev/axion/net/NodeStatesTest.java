@@ -35,6 +35,43 @@ class NodeStatesTest {
     }
 
     @Test
+    @DisplayName("ADR-190 D5 : cacher, montrer, poser et remplacer, comme les actions d'ADR-174 D3")
+    void lesChangementsSAppliquent() {
+        NodeStates cache = NodeStates.NONE.hidden(4, true);
+        assertEquals(true, cache.of(4).hidden());
+        assertEquals(NodeStates.NONE, cache.hidden(4, false), "montré, il sort de l'état");
+
+        NodeStates teint = cache.material(4, 2.5f, null).material(4, Float.NaN, new float[] {1f, 0f, 0f});
+        assertEquals(2.5f, teint.of(4).emissive(), "la teinte laisse l'émission");
+        assertEquals(1f, teint.of(4).color()[0]);
+        assertEquals(true, teint.of(4).hidden(), "poser un matériau ne montre pas le node");
+
+        NodeStates remplace = NodeStates.NONE.swapped(4, 9);
+        assertEquals(true, remplace.of(4).hidden(), "l'original se cache");
+        assertEquals(9, remplace.of(4).swapped());
+        assertNull(remplace.of(9), "le remplaçant se montre");
+
+        NodeStates autre = remplace.swapped(4, 12);
+        assertEquals(true, autre.of(9).hidden(), "le remplaçant d'avant retourne à l'ombre");
+        assertEquals(12, autre.of(4).swapped());
+
+        NodeStates revenu = autre.swapped(4, -1);
+        assertNull(revenu.of(4), "l'original revient");
+        assertEquals(true, revenu.of(12).hidden());
+    }
+
+    @Test
+    @DisplayName("ADR-190 D5 : au-delà de 256 nodes changés, le changement est refusé")
+    void leDepassementEstRefuse() {
+        NodeStates plein = NodeStates.NONE;
+        for (int node = 0; node < NodeStates.MAX; node++) {
+            plein = plein.hidden(node, true);
+        }
+        NodeStates complet = plein;
+        assertThrows(IllegalArgumentException.class, () -> complet.hidden(NodeStates.MAX, true));
+    }
+
+    @Test
     @DisplayName("ADR-174 D3 : l'encodage se relit à l'identique, de la taille annoncée")
     void lEncodageSeRelit() throws MalformedPacketException {
         WireWriter writer = new WireWriter(64);
