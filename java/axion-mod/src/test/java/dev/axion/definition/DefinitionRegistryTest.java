@@ -75,7 +75,7 @@ class DefinitionRegistryTest {
         assertEquals(DefinitionException.INVALID, refus("{\"schema\": \"1\"" + suite).code());
         assertEquals(DefinitionException.INVALID, refus("{\"schema\": 1.5" + suite).code());
 
-        DefinitionException inconnu = refus("{\"schema\": 10" + suite);
+        DefinitionException inconnu = refus("{\"schema\": 11" + suite);
         assertEquals(DefinitionException.UNKNOWN_SCHEMA, inconnu.code());
         assertEquals("E-7003", inconnu.codeName());
         assertEquals("$.schema", inconnu.path());
@@ -119,7 +119,7 @@ class DefinitionRegistryTest {
         FakeSource source = new FakeSource()
                 .put("mymod:axion/definitions/a.json",
                         "{\"schema\": 1, \"asset\": \"mymod:models/pickup.glb\", \"kind\": \"visual\"}")
-                .put("mymod:axion/definitions/b.json", "{\"schema\": 10}")
+                .put("mymod:axion/definitions/b.json", "{\"schema\": 11}")
                 .put("mymod:axion/definitions/c.json",
                         "{\"schema\": 1, \"asset\": \"mymod:models/pickup.glb\", \"kind\": \"static\"}");
 

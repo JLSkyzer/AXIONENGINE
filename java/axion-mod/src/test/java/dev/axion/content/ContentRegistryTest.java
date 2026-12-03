@@ -164,6 +164,21 @@ class ContentRegistryTest {
     }
 
     @Test
+    @DisplayName("ADR-190 D4 : un mod valide ses sections une fois ; un second validateur est refusé et consigné")
+    void unModValideSesSections() throws IOException {
+        ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);
+        try (ContentRegistry.Session session = registry.open("mod", jar("mod", Map.of()))) {
+            session.registerDefinitionSection(section -> java.util.Optional.empty());
+            session.registerDefinitionSection(section -> java.util.Optional.of("second"));
+        }
+        assertEquals(java.util.Optional.empty(), registry.extensions().sectionValidator("mod").orElseThrow()
+                .refusal(new dev.axion.api.content.DefinitionSection("mod:x", java.util.Optional.empty(), "mod", 1.0)));
+        assertTrue(registry.extensions().sectionValidator("autre").isEmpty());
+        assertEquals(1, registry.errors().size());
+        assertTrue(registry.errors().get(0).contains("doublon"), registry.errors().get(0));
+    }
+
+    @Test
     @DisplayName("ADR-162 D3 : un mod remplace explicitement l'entrée d'un autre, et la trace nomme les deux")
     void unModRemplaceLEntreeDUnAutre() throws IOException {
         ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);

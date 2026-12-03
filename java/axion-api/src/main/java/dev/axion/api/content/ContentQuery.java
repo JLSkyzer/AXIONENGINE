@@ -55,4 +55,15 @@ public interface ContentQuery {
 
     /** {@return les identifiants des definitions chargées} */
     Set<String> definitions();
+
+    /**
+     * {@return les sections d'extension d'un mod sur une definition chargée (ADR-190 D4) : celles de la racine, puis
+     * celles des pièces dans l'ordre déclaré ; vide si la definition n'est pas chargée ou n'en porte pas}
+     *
+     * @param definitionId identifiant, {@code <modId>:<chemin>}
+     * @param modId le mod dont les clés sont lues : {@code <modId>} et {@code <modId>:<nom>}
+     */
+    default java.util.List<DefinitionSection> sections(String definitionId, String modId) {
+        return java.util.List.of();
+    }
 }

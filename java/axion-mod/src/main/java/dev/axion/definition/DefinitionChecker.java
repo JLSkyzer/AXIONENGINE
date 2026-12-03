@@ -369,6 +369,9 @@ final class DefinitionChecker {
     private static int versionOf(JsonObject root) {
         if (root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()) {
             double number = schema.getAsDouble();
+            if (number == 10) {
+                return 10;
+            }
             if (number == 9) {
                 return 9;
             }

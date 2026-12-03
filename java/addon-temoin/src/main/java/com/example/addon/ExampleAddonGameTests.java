@@ -42,6 +42,17 @@ public final class ExampleAddonGameTests {
         helper.succeed();
     }
 
+    // --8<-- [start:sections]
+    /** The definition passed this mod's validator, and its slots are read back: 9 on the crate, 3 on its lid. */
+    @GameTest(template = AxionGameTests.DALLE)
+    public static void slotsAreRead(GameTestHelper helper) {
+        AxionGameTests.assertLoaded(helper, "example_addon:slotted_crate");
+        int slots = ExampleSections.slots("example_addon:slotted_crate");
+        helper.assertTrue(slots == 12, "9 on the crate, 3 on its lid: " + slots);
+        helper.succeed();
+    }
+    // --8<-- [end:sections]
+
     // --8<-- [start:upgrade]
     /** The stage 1 kit lightens the crate; another mod cannot take it out of its range; the kit comes off. */
     @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 100)

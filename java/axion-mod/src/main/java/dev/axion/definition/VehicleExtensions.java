@@ -146,6 +146,7 @@ public final class VehicleExtensions {
 
     private Map<String, Handler> actions = Map.of();
     private Map<String, Handler> interactions = Map.of();
+    private Map<String, dev.axion.api.content.SectionValidator> sections = Map.of();
 
     /**
      * {@return ces extensions, avec les actions et les interactions des mods (ADR-174 D6)}
@@ -155,9 +156,37 @@ public final class VehicleExtensions {
      */
     public VehicleExtensions withHandlers(Map<String, Handler> registeredActions,
             Map<String, Handler> registeredInteractions) {
-        VehicleExtensions copy = new VehicleExtensions(controllers, parameters, widgets, codeAbsent);
+        VehicleExtensions copy = copy();
         copy.actions = Map.copyOf(registeredActions);
         copy.interactions = Map.copyOf(registeredInteractions);
+        return copy;
+    }
+
+    /**
+     * {@return ces extensions, avec les validateurs de sections des mods (ADR-190 D4)}
+     *
+     * @param validators les validateurs, par modId
+     */
+    public VehicleExtensions withSections(Map<String, dev.axion.api.content.SectionValidator> validators) {
+        VehicleExtensions copy = copy();
+        copy.sections = Map.copyOf(validators);
+        return copy;
+    }
+
+    /**
+     * {@return le validateur des sections d'un mod}
+     *
+     * @param modId le mod
+     */
+    public Optional<dev.axion.api.content.SectionValidator> sectionValidator(String modId) {
+        return Optional.ofNullable(sections.get(modId));
+    }
+
+    private VehicleExtensions copy() {
+        VehicleExtensions copy = new VehicleExtensions(controllers, parameters, widgets, codeAbsent);
+        copy.actions = actions;
+        copy.interactions = interactions;
+        copy.sections = sections;
         return copy;
     }
 

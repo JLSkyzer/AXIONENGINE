@@ -181,6 +181,35 @@ The definition names them `<modId>:<name>`, from schema 7 — an action as a ste
 - **Who is in a sensor**: `assembly.sensorOccupants("door")` returns the entities and assemblies inside it; the
   sensor's events only give their number.
 
+## Your own sections in a definition
+
+`custom` takes whatever you want, at the root of a definition and, since schema 10, on each part. The key `<modId>`, or
+`<modId>:<name>`, belongs to your mod ([ADR-190](../../decisions/ADR-190.md) D4):
+
+```json
+--8<-- "java/addon-temoin/src/main/resources/axion/definitions/slotted_crate.json"
+```
+
+Register a validator: when definitions load, it judges each of your sections, even in another mod's definition. A
+refusal refuses the whole definition, and the log names the path, your mod and your message.
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSections.java:register"
+
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSections.java:validate"
+```
+
+Then read them back on any loaded definition:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSections.java:read"
+```
+
+- Values arrive like an action's parameters: `Map`, `List`, `Double`, `String`, `Boolean` or `null`.
+- A validator that throws or returns `null` refuses the definition, without stopping the load. It only reads the section.
+- A section no mod validates stays free.
+- Outside the game (`checkAxionContent`), your code is not loaded: each section is reported as unchecked, as a warning.
+
 ## Seeing what happens
 
 | Command | What it shows |

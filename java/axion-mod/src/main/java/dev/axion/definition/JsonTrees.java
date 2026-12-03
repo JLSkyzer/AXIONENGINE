@@ -33,7 +33,8 @@ public final class JsonTrees {
         return tree;
     }
 
-    private static Object value(JsonElement element) {
+    /** {@return la valeur d'un élément JSON, aux règles de la classe} */
+    static Object value(JsonElement element) {
         if (element == null || element.isJsonNull()) {
             return null;
         }

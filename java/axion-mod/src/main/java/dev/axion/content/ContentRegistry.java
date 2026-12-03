@@ -67,6 +67,7 @@ public final class ContentRegistry {
     /** Les contrôleurs de véhicule et les paramètres d'addon enregistrés (ADR-167 D1, D9), par identifiant. */
     private final Map<String, dev.axion.definition.VehicleExtensions.Controller> controllers = new TreeMap<>();
     private final Map<String, dev.axion.definition.VehicleExtensions.Widget> widgets = new TreeMap<>();
+    private final Map<String, dev.axion.api.content.SectionValidator> sectionValidators = new TreeMap<>();
     /** Les actions et les interactions des mods (ADR-174 D6), par identifiant. */
     private final Map<String, dev.axion.definition.VehicleExtensions.Handler> actions = new TreeMap<>();
     private final Map<String, dev.axion.definition.VehicleExtensions.Handler> interactions = new TreeMap<>();
@@ -173,7 +174,8 @@ public final class ContentRegistry {
     /** {@return les contrôleurs et les paramètres d'addon enregistrés (ADR-167 D1, D9)} */
     public dev.axion.definition.VehicleExtensions extensions() {
         return new dev.axion.definition.VehicleExtensions(controllers, parameters, widgets)
-                .withHandlers(actions, interactions);
+                .withHandlers(actions, interactions)
+                .withSections(sectionValidators);
     }
 
     /** {@return les erreurs consignées, dans leur ordre} */
@@ -559,6 +561,15 @@ public final class ContentRegistry {
                 return;
             }
             interactions.put(id, new dev.axion.definition.VehicleExtensions.Handler(id, modId, handler));
+        }
+
+        @Override
+        public void registerDefinitionSection(dev.axion.api.content.SectionValidator validator) {
+            ensureOpen();
+            Objects.requireNonNull(validator, "validator");
+            if (sectionValidators.putIfAbsent(modId, validator) != null) {
+                errors.add("doublon refusé : " + modId + " valide déjà ses sections de definition");
+            }
         }
 
         @Override

@@ -44,6 +44,8 @@ public final class ExampleAddon {
                     ExampleSpeedLimiter.register(registrar);
                     // A dashboard widget, drawn on the client.
                     ExampleTachometer.register(registrar);
+                    // This mod's own sections in definitions, judged when they load.
+                    ExampleSections.register(registrar);
                 });
     }
     // --8<-- [end:provider]

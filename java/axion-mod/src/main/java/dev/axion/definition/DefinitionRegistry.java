@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import dev.axion.api.content.SectionValidator;
 import dev.axion.asset.AssetSource;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -16,6 +17,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
@@ -77,6 +79,9 @@ public final class DefinitionRegistry {
 
     /** Schéma 9 (ADR-188) : les couplages entre joints. */
     public static final int SCHEMA_NINE = 9;
+
+    /** Schéma 10 (ADR-190 D4) : les sections d'extension des pièces. */
+    public static final int SCHEMA_TEN = 10;
 
     /** Espace de noms d'une {@code ResourceLocation}. */
     static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
@@ -263,6 +268,11 @@ public final class DefinitionRegistry {
                         + widgets.get(index) + " »" + cause);
             }
         }
+        for (DefinitionSections.Located found : DefinitionSections.located(definition.id(), definition.root())) {
+            warnings.add(definition.location() + " — " + found.path() + " : section « " + found.section().key() + " » "
+                    + "non vérifiée : le code de son mod ne se charge pas hors jeu ; s'il la valide, elle se juge au"
+                    + " chargement en jeu");
+        }
         Tuning table = Tuning.of(definition.id(), definition.root(), extensions);
         for (String name : Tuning.namedParameters(definition.root())) {
             if (table.indexOf(name) < 0) {
@@ -384,6 +394,7 @@ public final class DefinitionRegistry {
         collisionGroupsOf(root, rules.collisionGroups());
         controllersOf(root, rules.extensions());
         widgetsOf(root, rules.extensions());
+        sectionsOf(id, root, rules.extensions());
 
         // ADR-162 D4 : l'empreinte porte sur la forme canonique, pas sur les octets du fichier. Elle est celle de ce que
         // l'auteur a écrit : l'échelle (ADR-188 D6) est appliquée ensuite, et une definition à l'échelle 0,5 se reconnaît
@@ -436,6 +447,28 @@ public final class DefinitionRegistry {
             if (extensions.widget(widgets.get(index)).isEmpty()) {
                 throw DefinitionException.invalid("$.dashboard.widgets[" + index + "]", "widget « "
                         + widgets.get(index) + " » inconnu ; aucun mod ne l'enregistre (ADR-170 D6)");
+            }
+        }
+    }
+
+    /** ADR-190 D4 : chaque section d'extension passe au validateur de son mod, s'il en a enregistré un. */
+    private static void sectionsOf(String id, JsonObject root, VehicleExtensions extensions)
+            throws DefinitionException {
+        for (DefinitionSections.Located found : DefinitionSections.located(id, root)) {
+            Optional<SectionValidator> validator = extensions.sectionValidator(found.owner());
+            if (validator.isEmpty()) {
+                continue;
+            }
+            Optional<String> refusal;
+            try {
+                refusal = Objects.requireNonNull(validator.get().refusal(found.section()), "réponse nulle");
+            } catch (RuntimeException failure) {
+                throw DefinitionException.invalid(found.path(), "section refusée : le validateur du mod « "
+                        + found.owner() + " » a échoué (" + failure + ")");
+            }
+            if (refusal.isPresent()) {
+                throw DefinitionException.invalid(found.path(), "section refusée par le mod « " + found.owner()
+                        + " » : " + refusal.get() + " (ADR-190 D4)");
             }
         }
     }
@@ -506,11 +539,13 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SIX)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SEVEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_EIGHT)) != 0
-                && number.compareTo(BigDecimal.valueOf(SCHEMA_NINE)) != 0) {
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_NINE)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_TEN)) != 0) {
             throw DefinitionException.unknownSchema(
                     "$.schema", "version " + number.toPlainString() + " inconnue, seules "
                             + SCHEMA + ", " + SCHEMA_TWO + ", " + SCHEMA_THREE + ", " + SCHEMA_FOUR + ", " + SCHEMA_FIVE
-                            + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + " et " + SCHEMA_EIGHT + " sont lues");
+                            + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
+                            + " et " + SCHEMA_TEN + " sont lues");
         }
         return number.intValueExact();
     }

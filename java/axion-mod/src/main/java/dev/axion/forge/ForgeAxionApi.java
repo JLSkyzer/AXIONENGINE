@@ -84,6 +84,14 @@ public final class ForgeAxionApi implements AxionApi {
         public Set<String> definitions() {
             return Set.copyOf(registry().ids());
         }
+
+        @Override
+        public java.util.List<dev.axion.api.content.DefinitionSection> sections(String definitionId, String modId) {
+            java.util.Objects.requireNonNull(modId, "modId");
+            return registry().get(definitionId)
+                    .map(definition -> dev.axion.definition.DefinitionSections.of(definition, modId))
+                    .orElse(java.util.List.of());
+        }
     }
 
     /** Le service des assemblies. */

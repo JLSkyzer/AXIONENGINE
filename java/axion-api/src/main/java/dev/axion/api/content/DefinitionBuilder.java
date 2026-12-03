@@ -1,5 +1,5 @@
 // Fichier généré par `cargo run -p axion-codegen --bin gen_definition_builder` depuis
-// docs/schema/definition-9.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
+// docs/schema/definition-10.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
 // parite_builder échoue s'il diverge du schéma.
 package dev.axion.api.content;
 
@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 9, dont il est généré.
+ * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 10, dont il est généré.
  *
  * <p>Il produit le même document qu'un fichier JSON : {@link #build()} rend un {@link DefinitionDocument}
  * que {@link ContentRegistrar#register} enregistre, que le même schéma valide au chargement et dont
@@ -35,7 +35,7 @@ import java.util.function.Consumer;
 public final class DefinitionBuilder {
 
     /** La version du schéma que ce builder écrit dans le champ {@code schema}. */
-    public static final int SCHEMA = 9;
+    public static final int SCHEMA = 10;
 
     private final Map<String, Object> values = new LinkedHashMap<>();
 
@@ -4485,6 +4485,54 @@ public final class DefinitionBuilder {
         public Part colliderVariant(String name, String value) {
             Map<String, Object> table = object(values, "collider_variants");
             table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "collider_variants"));
+            return this;
+        }
+
+        /**
+         * {@code parts[].custom}.
+         *
+         * @param key clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Part custom(String key, boolean value) {
+            object(values, "custom").put(Objects.requireNonNull(key, "key"), value);
+            return this;
+        }
+
+        /**
+         * {@code parts[].custom}.
+         *
+         * @param key clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Part custom(String key, double value) {
+            object(values, "custom").put(Objects.requireNonNull(key, "key"), value);
+            return this;
+        }
+
+        /**
+         * {@code parts[].custom}.
+         *
+         * @param key clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Part custom(String key, String value) {
+            object(values, "custom").put(Objects.requireNonNull(key, "key"), value);
+            return this;
+        }
+
+        /**
+         * {@code parts[].custom}. Toute valeur de JSON, vérifiée par {@link DefinitionDocument}.
+         *
+         * @param key clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Part custom(String key, Object value) {
+            object(values, "custom").put(Objects.requireNonNull(key, "key"), value);
             return this;
         }
 

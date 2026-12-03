@@ -149,16 +149,20 @@ final class SchemaOne {
     /** Racine du schéma 9 (ADR-188) : le schéma 8 et les couplages entre joints. */
     static final SchemaNode ROOT_NINE = root(9);
 
+    /** Le schéma 10 (ADR-190 D4) : les sections d'extension des pièces. */
+    static final SchemaNode ROOT_TEN = root(10);
+
 
     private SchemaOne() {}
 
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version 1, 2, 3, 4, 5, 6 ou 7
+     * @param version de 1 à 10
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 10 -> ROOT_TEN;
             case 9 -> ROOT_NINE;
             case 8 -> ROOT_EIGHT;
             case 7 -> ROOT_SEVEN;
@@ -188,7 +192,7 @@ final class SchemaOne {
                 .opt("steering", steering())
                 .opt("brakes", brakes())
                 .opt("aero", aero())
-                .opt("parts", cap(part(), 64))
+                .opt("parts", cap(part(version), 64))
                 .opt("structural_links", cap(link(), 256))
                 .opt("damage_zones", list(zone()))
                 .opt("deformation", deformation())
@@ -588,8 +592,8 @@ final class SchemaOne {
     }
 
     /** DM-11. */
-    private static SchemaNode part() {
-        return obj()
+    private static SchemaNode part(int version) {
+        ObjBuilder part = obj()
                 .req("name", declares(NameCategory.PART))
                 .opt("root_node", refers(NameCategory.NODE))
                 .opt("material", id())
@@ -609,8 +613,12 @@ final class SchemaOne {
                 .opt("deform_regions", list(refers(NameCategory.REGION)))
                 .opt("collider_variants", new Dict(new TextRule.OneOf(STAGES),
                         refers(NameCategory.COLLIDER), Integer.MAX_VALUE))
-                .opt("repair_item", id())
-                .build();
+                .opt("repair_item", id());
+        if (version >= 10) {
+            // ADR-190 D4 : les sections d'extension d'une pièce, libres comme celles de la racine.
+            part.opt("custom", new Dict(new TextRule.Free(), any(), Integer.MAX_VALUE));
+        }
+        return part.build();
     }
 
     /** DM-14 ; capacités strictement positives, comme le validateur d'asset. */

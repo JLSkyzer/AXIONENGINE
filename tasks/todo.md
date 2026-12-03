@@ -4023,7 +4023,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            reproduite, non élucidée : voir la précision d'ADR-189. Longueur d'un treuil à l'échelle prouvée (GameTest rouge sous mutation de `scaleLengths`, 2026-12-03).
            Ouverts : client sans l'addon, assembly portée, origine du mod appelant, mutation de `PersistedState.scaled`.
      - [ ] CAP-11, derniers manques de M5 : [ADR-190](../docs/decisions/ADR-190.md) **accepté** par Killian le 2026-12-03
-           (Q1 à Q4 comme recommandé ; A42). Tranches : 1 nodes par l'API (FAITE le 2026-12-03) ; 2 sections de pièce (schéma 10) ; 3 sources
+           (Q1 à Q4 comme recommandé ; A42). Tranches : 1 nodes par l'API (FAITE le 2026-12-03) ; 2 sections de pièce, schéma 10 (FAITE le 2026-12-03) ; 3 sources
            d'addon ; 4 canaux d'addon ; 5 données envoyées aux clients (protocole) ; 6 grille D7, guides, exemples.
      - [ ] CAP-52 : `japicmp` en CI (Killian, 2026-12-03).
      - [ ] CAP-53 : mesurer les autres sous-systèmes, puis proposer l'extension du parallélisme sans la coder (Killian,

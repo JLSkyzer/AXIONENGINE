@@ -148,6 +148,23 @@ public interface ContentRegistrar {
     void registerDashboardWidget(String name, dev.axion.api.hud.DashboardWidget widget);
 
     /**
+     * Enregistre le validateur des sections d'extension de ce mod (ADR-190 D4, CAP-11) : chaque entrée de
+     * {@code custom} dont la clé est le modId, ou commence par {@code <modId>:}, à la racine d'une definition ou dans
+     * une pièce, lui passe au chargement, quel que soit le mod qui livre la definition. Il peut la refuser, et la
+     * definition avec elle. Une section dont aucun mod n'a enregistré de validateur reste libre. Un mod n'en
+     * enregistre qu'un : un second est un doublon, refusé et consigné.
+     *
+     * <p>Hors jeu ({@code checkAxionContent}), le code des mods ne se charge pas : chaque section est dite non
+     * vérifiée.
+     *
+     * @param validator le validateur
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerDefinitionSection(SectionValidator validator) {
+        throw new UnsupportedOperationException("registerDefinitionSection : ce registraire ne juge pas les sections");
+    }
+
+    /**
      * Enregistre un écouteur des attaches (ADR-171 D4, CAP-16) : il suit chaque attache posée ou défaite sur le serveur,
      * et peut en refuser. Les écouteurs sont appelés dans l'ordre des mods, puis de leur enregistrement.
      *

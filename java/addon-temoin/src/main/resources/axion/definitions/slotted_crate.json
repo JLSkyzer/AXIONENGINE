@@ -1,0 +1,8 @@
+{
+  "schema": 10,
+  "asset": "example_addon:models/crate.gltf",
+  "kind": "rigid_object",
+  "physics": { "mass": 60 },
+  "parts": [ { "name": "lid", "custom": { "example_addon": { "slots": 3 } } } ],
+  "custom": { "example_addon": { "slots": 9 } }
+}

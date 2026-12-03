@@ -182,6 +182,36 @@ dans son `action`, avec ses `parameters` :
 - **Qui est dans un capteur** : `assembly.sensorOccupants("porte")` rend les entités et les assemblies qui y sont ; les
   événements du capteur ne disent que leur nombre.
 
+## Vos propres sections dans une definition
+
+`custom` accepte ce que vous voulez, à la racine d'une definition et, au schéma 10, dans chaque pièce. La clé
+`<modId>`, ou `<modId>:<nom>`, est à votre mod ([ADR-190](../../decisions/ADR-190.md) D4) :
+
+```json
+--8<-- "java/addon-temoin/src/main/resources/axion/definitions/slotted_crate.json"
+```
+
+Enregistrez un validateur : au chargement, il juge chacune de vos sections, même dans la definition d'un autre mod. Un
+refus refuse la definition entière, et le journal nomme le chemin, votre mod et votre message.
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSections.java:register"
+
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSections.java:validate"
+```
+
+Puis relisez-les sur toute definition chargée :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSections.java:read"
+```
+
+- Les valeurs arrivent comme les paramètres d'une action : `Map`, `List`, `Double`, `String`, `Boolean` ou `null`.
+- Un validateur qui lève ou répond `null` refuse la definition, sans arrêter le chargement. Il ne lit que la section.
+- Une section dont aucun mod n'a de validateur reste libre.
+- Hors jeu (`checkAxionContent`), votre code ne se charge pas : chaque section est signalée non vérifiée, en
+  avertissement.
+
 ## Voir ce qui se passe
 
 | Commande | Ce qu'elle montre |

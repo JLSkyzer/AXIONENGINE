@@ -181,8 +181,8 @@ class DefinitionBuilderTest {
         assertEquals(Map.of("hide_node", "capot", "set_variable", Map.of("x", 1.0)),
                 ((Map<?, ?>) ((Map<?, ?>) racine.get("on_part_stage")).get("capot")).get("destroyed"));
         assertEquals(Map.of("monmod:reglage", 3.5), racine.get("custom"));
-        assertEquals(9L, racine.get("schema"), "le builder écrit le dernier schéma publié (ADR-188)");
-        assertEquals(9, DefinitionBuilder.SCHEMA);
+        assertEquals(10L, racine.get("schema"), "le builder écrit le dernier schéma publié (ADR-190)");
+        assertEquals(10, DefinitionBuilder.SCHEMA);
     }
 
     @Test
