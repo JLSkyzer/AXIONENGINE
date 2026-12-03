@@ -86,6 +86,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-192](ADR-192.md) | Le gouverneur de qualité (C-77), le palier `SAFE` et l'overlay (C-73) en M5 | 2026-12-03 | proposé |
 | [ADR-164](ADR-164.md) | Le filtrage anisotrope des textures d'AXION | 2026-11-11 | accepté |
 | [ADR-157](ADR-157.md) | L'emprise exacte des assemblies articulées et animées au culling | 2026-11-05 | accepté |
 | [ADR-154](ADR-154.md) | Culling, LOD et instancing de M4 : IF-05, contexte de rendu séparé, ABI 9 | 2026-10-28 | accepté |
