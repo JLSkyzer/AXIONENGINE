@@ -198,6 +198,13 @@ public final class ControleursGameTests {
                 .thenExecute(() -> helper.assertTrue(AxionEntities.controllerCosts().stream().noneMatch(cout ->
                         cout.id().equals("axion:test/excessif") && cout.disabled()),
                         "une sortie écartée n'est pas une faute"))
+                .thenExecute(() -> {
+                    var erreurs = dev.axion.api.AxionApi.get().diagnostics().recentErrors();
+                    helper.assertTrue(erreurs.stream().anyMatch(erreur -> erreur.code().equals("E-1011")
+                                    && erreur.message().contains("axion:test/casse")
+                                    && erreur.modId().equals(java.util.Optional.of("axion"))),
+                            "ADR-191 D2 : l'erreur et son mod se lisent par l'API : " + erreurs);
+                })
                 .thenSucceed();
     }
 

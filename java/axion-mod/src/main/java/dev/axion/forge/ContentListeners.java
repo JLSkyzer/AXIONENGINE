@@ -275,8 +275,11 @@ final class ContentListeners {
         int count = strikes.merge(entry.listener(), 1, Integer::sum);
         if (count >= maxStrikes) {
             disabled.add(entry.listener());
-            LOGGER.error("AXION : E-1012 l'écouteur {} de {} est désactivé pour la session : {} exception(s) de suite,"
-                    + " la dernière sur {}", entry.listener().getClass().getName(), entry.modId(), count, what, failure);
+            try (var ignored = dev.axion.diag.LogCapture.blaming(entry.modId())) {
+                LOGGER.error("AXION : E-1012 l'écouteur {} de {} est désactivé pour la session : {} exception(s) de"
+                        + " suite, la dernière sur {}", entry.listener().getClass().getName(), entry.modId(), count,
+                        what, failure);
+            }
         } else {
             LOGGER.error("AXION : l'écouteur {} de {} a levé sur {} ; rien n'est refusé (faute {} sur {})",
                     entry.listener().getClass().getName(), entry.modId(), what, count, maxStrikes, failure);

@@ -117,6 +117,26 @@ class MetricsReportTest {
     }
 
     @Test
+    @DisplayName("ADR-191 D2 : une métrique se lit par son nom, avec ce que son genre porte")
+    void uneMetriqueParSonNom() {
+        String json = "{\"metrics\": [{\"name\": \"axion.a\", \"kind\": \"gauge\", \"unit\": \"ns\", \"value\": 12},"
+                + "{\"name\": \"axion.b\", \"kind\": \"duration\", \"unit\": \"ns\", \"value\": 300,"
+                + " \"count\": 3, \"max\": 200, \"mean\": 100}]}";
+
+        assertEquals(java.util.Optional.of(new dev.axion.api.diag.MetricReading("axion.a",
+                dev.axion.api.diag.MetricReading.Kind.GAUGE, "ns", 12, java.util.OptionalLong.empty(),
+                java.util.OptionalLong.empty(), java.util.OptionalDouble.empty())),
+                MetricsReport.read(json, "axion.a"));
+        assertEquals(java.util.Optional.of(new dev.axion.api.diag.MetricReading("axion.b",
+                dev.axion.api.diag.MetricReading.Kind.DURATION, "ns", 300, java.util.OptionalLong.of(3),
+                java.util.OptionalLong.of(200), java.util.OptionalDouble.of(100))),
+                MetricsReport.read(json, "axion.b"));
+        assertEquals(java.util.Optional.empty(), MetricsReport.read(json, "axion.absente"));
+        assertEquals(java.util.Optional.empty(), MetricsReport.read("pas du json", "axion.a"));
+        assertEquals(java.util.Optional.empty(), MetricsReport.read(null, "axion.a"));
+    }
+
+    @Test
     @DisplayName("T-201 : un export sans tableau de métriques ne casse rien")
     void unExportSansMetriquesNeCassePas() {
         String report = joined(MetricsReport.summary("{\"schema_version\": 1}"));

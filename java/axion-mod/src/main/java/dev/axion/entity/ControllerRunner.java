@@ -86,19 +86,27 @@ public final class ControllerRunner {
      * @param torques le couple de chaque roue, en N·m, sommé sur les contrôleurs
      * @param writes les écritures de variables, dans l'ordre des contrôleurs
      * @param journal les lignes à journaliser : exceptions, à débit limité, et désactivations
+     * @param blamed le mod de chaque ligne du journal (ADR-191 D2)
      */
-    public record Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal) {
+    public record Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal,
+            Map<String, String> blamed) {
         /** Copie les listes et le tableau. */
         public Outcome {
             modifiers = List.copyOf(modifiers);
             torques = torques.clone();
             writes = List.copyOf(writes);
+            blamed = Map.copyOf(blamed);
             journal = List.copyOf(journal);
         }
 
         @Override
         public float[] torques() {
             return torques.clone();
+        }
+
+        /** {@return le mod d'une ligne du journal, vide si elle n'en vient d'aucun} */
+        public java.util.Optional<String> modOf(String line) {
+            return java.util.Optional.ofNullable(blamed.get(line));
         }
     }
 
@@ -153,6 +161,7 @@ public final class ControllerRunner {
         float[] torques = new float[view.wheels().size()];
         List<Write> writes = new ArrayList<>();
         List<String> journal = new ArrayList<>();
+        Map<String, String> blamed = new java.util.HashMap<>();
         for (VehicleExtensions.Controller controller : controllers) {
             Health state = health.computeIfAbsent(controller.id(), id -> new Health(controller.owner()));
             if (state.reason != null) {
@@ -168,7 +177,9 @@ public final class ControllerRunner {
             }
             long spent = clock.getAsLong() - start;
             out.closed = true;
+            int told = journal.size();
             measure(controller, state, spent, failure, journal);
+            journal.subList(told, journal.size()).forEach(line -> blamed.put(line, controller.owner()));
             if (failure != null) {
                 continue;
             }
@@ -180,7 +191,7 @@ public final class ControllerRunner {
                 writes.add(new Write(controller.id(), write.getKey(), write.getValue()));
             }
         }
-        return new Outcome(modifiers, torques, writes, journal);
+        return new Outcome(modifiers, torques, writes, journal, blamed);
     }
 
     /** Compte l'appel, sa durée et sa faute éventuelle ; désactive le contrôleur à la dernière tolérée. */

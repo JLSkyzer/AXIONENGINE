@@ -54,8 +54,10 @@ public final class AddonSinks {
             int count = strikes.merge(entry.id(), 1, Integer::sum);
             if (count >= limit) {
                 disabled.add(entry.id());
-                LOGGER.error("AXION : E-1012 le canal {} de {} est désactivé pour la session : {} faute(s) de suite, la"
-                        + " dernière : {}", entry.id(), entry.owner(), count, failure.toString());
+                try (var ignored = dev.axion.diag.LogCapture.blaming(entry.owner())) {
+                    LOGGER.error("AXION : E-1012 le canal {} de {} est désactivé pour la session : {} faute(s) de"
+                            + " suite, la dernière : {}", entry.id(), entry.owner(), count, failure.toString());
+                }
             } else if (count == 1) {
                 LOGGER.error("AXION : le canal {} de {} a levé (faute {} sur {})", entry.id(), entry.owner(), count,
                         limit, failure);

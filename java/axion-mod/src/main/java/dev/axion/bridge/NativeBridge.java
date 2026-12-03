@@ -78,6 +78,9 @@ public final class NativeBridge {
     /** Contexte déjà initialisé ({@code E-1004}). */
     public static final int E_ALREADY_INITIALIZED = -1004;
 
+    /** Panic native capturée à la frontière ({@code E-2000}) : le contexte est empoisonné (R-310). */
+    public static final int E_PANIC = -2000;
+
     /** Contexte ou handle invalide ({@code E-2001}). */
     public static final int E_INVALID_HANDLE = -2001;
 

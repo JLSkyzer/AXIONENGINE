@@ -57,6 +57,8 @@ public final class StatusReport {
             lines.add("  cause : " + outcome.detail());
         }
 
+        runtime.nativeFault().ifPresent(fault -> lines.add("  contexte natif : " + fault));
+
         if (runtime.isOperational()) {
             // R-1880 : le palier de dégradation de la simulation (SM-02) et, hors du nominal, le
             // p95 qui l'explique.

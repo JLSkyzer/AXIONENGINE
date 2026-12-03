@@ -195,6 +195,16 @@ class AxionBootstrapTest {
     }
 
     @Test
+    @DisplayName("ADR-191 D1 : une empreinte invalide désactive avec son code, E-1003")
+    void empreinteInvalide() {
+        BootstrapOutcome outcome =
+                start(loaderThatFails(NativeLoadResult.Reason.CHECKSUM_MISMATCH), new FakeNative(), new Properties());
+
+        assertEquals(Reason.NATIVE_UNAVAILABLE, outcome.reason());
+        assertTrue(outcome.detail().startsWith("E-1003 "), outcome.detail());
+    }
+
+    @Test
     @DisplayName("T-113 : une ABI incompatible désactive avec un message actionnable")
     void abiIncompatible() {
         FakeNative api = new FakeNative();
@@ -207,6 +217,8 @@ class AxionBootstrapTest {
         // Le message doit dire quoi faire : une ABI qui ne correspond pas
         // signale un JAR partiellement remplacé.
         assertTrue(outcome.detail().contains("réinstaller"), outcome.detail());
+        // ADR-191 D1 : le code de l'annexe A.1 se lit dans la cause.
+        assertTrue(outcome.detail().startsWith("E-1002 "), outcome.detail());
         assertEquals(0L, outcome.context());
     }
 

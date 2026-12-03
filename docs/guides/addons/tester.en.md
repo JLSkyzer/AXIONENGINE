@@ -111,3 +111,35 @@ AXION ENGINE — example_addon:crate
 
 For a refused sheet, the answer is its reason, the same as in the log and the validator. The Tab key completes names,
 refused sheets included.
+
+## 4. Is the engine running, and what did it say about your mod?
+
+A server without the native library, a mismatched version, a failure: AXION then stays inactive, and assemblies wait,
+inert, losing nothing. Your mod can know it and say so, instead of looking broken:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleHealth.java:state"
+```
+
+`READY`: everything is nominal. `DEGRADED`: the engine runs reduced (an overloaded simulation, or a disabled hook).
+`DISABLED`: it does not run. Each cause carries the log's `E-xxxx` code when it has one.
+
+When AXION switches off a listener, a source, a channel, a controller or a widget of your mod, the error can also be
+read through the API, with your `modId`:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleHealth.java:errors"
+```
+
+`recentErrors()` keeps the last 500 AXION errors of the session. A metric of `/axion metrics export` can be read by its
+name — for a command or a check, not every tick:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleHealth.java:metric"
+```
+
+And a GameTest can require that your mod broke nothing:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAddonGameTests.java:health"
+```

@@ -657,6 +657,9 @@ class NativeBridgeTest {
         assertTrue(vide.bodies().isEmpty());
         assertTrue(vide.events().isEmpty());
 
+        // ADR-191 D1 : un contexte sain ne passe pas pour refusé.
+        assertFalse(simulation.contextRefused(1L));
+
         // Un tick portant une commande SET_DIMENSION_ENV : le flux SimIn est écrit,
         // soumis et appliqué (le natif crée la dimension). Toujours aucun corps,
         // mais tout le chemin submit→collect avec commande est traversé.
@@ -1134,5 +1137,7 @@ class NativeBridgeTest {
         // Les tampons du cycle ont été relâchés à chaque tick : la fermeture ne
         // signale aucune fuite (R-322).
         assertEquals(NativeBridge.OK, NativeBridge.close(reprise));
+        // Fermé, le contexte refuse même un cycle vide : la même réponse qu'un contexte empoisonné (R-311).
+        assertTrue(simulation.contextRefused(3L));
     }
 }

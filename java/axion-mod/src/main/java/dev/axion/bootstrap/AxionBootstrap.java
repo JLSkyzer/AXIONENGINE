@@ -161,7 +161,9 @@ public final class AxionBootstrap {
             return disabled(
                     config,
                     Reason.NATIVE_UNAVAILABLE,
-                    failed.reason() + " — " + failed.detail(),
+                    // ADR-191 D1 : le code de l'annexe A.1 en tête, quand la cause en a un.
+                    (failed.code() == 0 ? "" : "E-" + -failed.code() + " : ")
+                            + failed.reason() + " — " + failed.detail(),
                     diagnostics);
         }
         NativeLoadResult.Loaded ok = (NativeLoadResult.Loaded) loaded;
@@ -176,14 +178,14 @@ public final class AxionBootstrap {
             return disabled(
                     config,
                     Reason.ABI_MISMATCH,
-                    "la bibliothèque n'expose pas de version d'ABI : " + failure,
+                    "E-1002 : la bibliothèque n'expose pas de version d'ABI : " + failure,
                     diagnostics);
         }
         if (abi != NativeBridge.EXPECTED_ABI_VERSION) {
             return disabled(
                     config,
                     Reason.ABI_MISMATCH,
-                    "ABI " + abi + " côté natif, " + NativeBridge.EXPECTED_ABI_VERSION
+                    "E-1002 : ABI " + abi + " côté natif, " + NativeBridge.EXPECTED_ABI_VERSION
                             + " attendue — réinstaller le JAR complet",
                     diagnostics);
         }

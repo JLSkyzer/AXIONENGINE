@@ -2,7 +2,9 @@ package dev.axion.api;
 
 import dev.axion.api.assembly.AssemblyService;
 import dev.axion.api.content.ContentQuery;
+import dev.axion.api.diag.Diagnostics;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -16,9 +18,8 @@ import java.util.Optional;
  * <p><strong>Une surface réelle.</strong> La façade ne porte que les services que
  * le moteur rend vraiment (ADR-162 D1) : aucun accesseur ne lève « pas encore
  * disponible ». Les services que le §23.2 nomme et que leur composant n'a pas
- * encore livrés — physique, dommage, déformation, attaches, événements, registres,
- * diagnostics, qualité — y entrent à leur jalon, en méthodes {@code default} qui ne
- * cassent aucun mod. Le contenu, lui, ne s'enregistre pas par cette façade : un mod
+ * encore livrés — requêtes physiques, dommage, déformation, qualité — y entrent à
+ * leur jalon, en méthodes {@code default} qui ne cassent aucun mod. Le contenu, lui, ne s'enregistre pas par cette façade : un mod
  * l'envoie à AXION avant qu'elle existe ({@link dev.axion.api.content.ContentProvider}) ; elle dit
  * ensuite ce qu'AXION en a fait ({@link #content()}).
  */
@@ -30,8 +31,9 @@ public interface AxionApi {
      *
      * <p>Effet : résout le fournisseur d'implémentation. Thread : quelconque.
      * Coût : négligeable après le premier appel (résultat mémorisé). Échec : lève
-     * {@link IllegalStateException} si AXION est absent ou désactivé — préférer
-     * {@link #getIfReady()} en cas de doute.
+     * {@link IllegalStateException} si AXION est absent — préférer
+     * {@link #getIfReady()} en cas de doute. Installé mais désactivé, AXION se
+     * rend quand même : {@link #state()} le dit.
      */
     static AxionApi get() {
         return AxionApiProvider.require();
@@ -41,8 +43,8 @@ public interface AxionApi {
      * {@return l'API d'AXION si elle est disponible}
      *
      * <p>Effet : résout le fournisseur sans lever. Thread : quelconque. Coût :
-     * négligeable après le premier appel. Échec : vide si AXION est absent ou pas
-     * encore prêt.
+     * négligeable après le premier appel. Échec : vide si AXION est absent. Sa
+     * présence ne dit pas qu'il tourne : voir {@link #state()}.
      */
     static Optional<AxionApi> getIfReady() {
         return AxionApiProvider.get();
@@ -64,5 +66,29 @@ public interface AxionApi {
     @Experimental
     default ContentQuery content() {
         return ContentQuery.NONE;
+    }
+
+    /**
+     * {@return où en est le moteur dans ce processus (ADR-191 D1)} Thread : le thread autoritatif ou le thread principal
+     * du client. Un fournisseur qui ne suit pas le moteur — un double de test — se dit {@link RuntimeState#READY}.
+     */
+    @Experimental
+    default RuntimeState state() {
+        return RuntimeState.READY;
+    }
+
+    /**
+     * {@return pourquoi {@link #state()} n'est pas {@link RuntimeState#READY} ; vide quand il l'est} Copie à chaque
+     * appel. Thread : comme {@link #state()}.
+     */
+    @Experimental
+    default List<StateCause> stateCauses() {
+        return List.of();
+    }
+
+    /** {@return les erreurs récentes et les métriques d'AXION (ADR-191 D2)} Thread : quelconque. */
+    @Experimental
+    default Diagnostics diagnostics() {
+        return Diagnostics.NONE;
     }
 }

@@ -89,6 +89,23 @@ public final class NativeSimulation {
     }
 
     /**
+     * Demande au contexte s'il sert encore, après un cycle refusé (ADR-191 D1) : un cycle vide, aussitôt annulé. Un
+     * contexte empoisonné par une panic (R-311) ou fermé refuse même celui-là ; un refus passager d'une commande ou
+     * d'un tampon, non.
+     *
+     * @param tick numéro de tick
+     * @return vrai si le contexte ne répond plus
+     */
+    public boolean contextRefused(long tick) {
+        int code = NativeBridge.submit(context, tick, 0, 0);
+        if (code == NativeBridge.OK) {
+            cancel();
+            return false;
+        }
+        return code == NativeBridge.E_INVALID_HANDLE || code == NativeBridge.E_PANIC;
+    }
+
+    /**
      * Écrit les commandes dans {@code SIM_IN} et les soumet (IF-03).
      *
      * <p>Sans commande, aucun tampon n'est touché : {@code submit} ouvre le cycle

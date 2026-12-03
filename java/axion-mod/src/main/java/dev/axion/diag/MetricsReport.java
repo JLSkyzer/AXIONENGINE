@@ -5,8 +5,14 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
+import dev.axion.api.diag.MetricReading;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalLong;
 
 /**
  * Lecture de l'export de métriques natif (C-15, C-71).
@@ -32,6 +38,44 @@ public final class MetricsReport {
 
     private MetricsReport() {
         throw new AssertionError("classe utilitaire, non instanciable");
+    }
+
+    /**
+     * {@return la métrique de ce nom dans un export, vide si l'export manque, est illisible ou ne la porte pas}
+     * (ADR-191 D2)
+     *
+     * @param json export des métriques, ou {@code null}
+     * @param name le nom cherché
+     */
+    public static Optional<MetricReading> read(String json, String name) {
+        Objects.requireNonNull(name, "name");
+        if (json == null) {
+            return Optional.empty();
+        }
+        try {
+            if (!(JsonParser.parseString(json) instanceof JsonObject root)
+                    || !(root.get("metrics") instanceof JsonArray metrics)) {
+                return Optional.empty();
+            }
+            for (JsonElement element : metrics) {
+                if (element instanceof JsonObject metric && metric.has("name")
+                        && name.equals(metric.get("name").getAsString())) {
+                    return Optional.of(new MetricReading(
+                            name,
+                            MetricReading.Kind.valueOf(metric.get("kind").getAsString().toUpperCase(Locale.ROOT)),
+                            metric.get("unit").getAsString(),
+                            metric.get("value").getAsLong(),
+                            metric.has("count") ? OptionalLong.of(metric.get("count").getAsLong())
+                                    : OptionalLong.empty(),
+                            metric.has("max") ? OptionalLong.of(metric.get("max").getAsLong()) : OptionalLong.empty(),
+                            metric.has("mean") ? OptionalDouble.of(metric.get("mean").getAsDouble())
+                                    : OptionalDouble.empty()));
+                }
+            }
+            return Optional.empty();
+        } catch (RuntimeException unreadable) {
+            return Optional.empty();
+        }
     }
 
     /**

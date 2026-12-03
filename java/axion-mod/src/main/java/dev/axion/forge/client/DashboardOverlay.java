@@ -203,8 +203,10 @@ public final class DashboardOverlay {
         if (strikes >= STRIKES) {
             disabled.add(widget.id());
             faults.remove(widget.id());
-            LOGGER.warn("AXION : E-1011 widget {} (mod {}) désactivé pour la session : {} faute(s) consécutive(s), la"
-                    + " dernière : {}", widget.id(), widget.owner(), strikes, fault);
+            try (var ignored = dev.axion.diag.LogCapture.blaming(widget.owner())) {
+                LOGGER.warn("AXION : E-1011 widget {} (mod {}) désactivé pour la session : {} faute(s) consécutive(s),"
+                        + " la dernière : {}", widget.id(), widget.owner(), strikes, fault);
+            }
         }
     }
 

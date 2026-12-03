@@ -4027,17 +4027,23 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            d'addon (FAITE le 2026-12-03 : `AddonSource`, R-1451, `ExampleSources`, 203 GameTests verts) ; 4 canaux d'addon (FAITE le 2026-12-03 : `ChannelSink`, R-1452, `ExampleExhaust`) ; 5 données envoyées aux clients (FAITE le 2026-12-03 : `SyncedDataListener`, `S2C_CustomData`, protocole 22, R-1667, `ExamplePlates`) ; 6 grille D7, guides, exemples, et un film 60 Hz de CAP-11
            (canaux et données, mod témoin) dans `local/films/`.
      - [ ] CAP-11, services de l'API : [ADR-191](../docs/decisions/ADR-191.md) **accepté** par Killian le 2026-12-03
-           (Q1 à Q4 comme recommandé ; A43), tout en M5. Tranches : 1 `state`, `diagnostics`, `quality` ; 2
-           `ContentQuery.describe`, matériaux, pneus, groupes ; 3 rayon et sockets ; puis la grille D7 de CAP-11.
+           (Q1 à Q4 comme recommandé ; A43), tout en M5. Tranches : 1 `state`, `diagnostics` ; 2
+           `ContentQuery.describe`, matériaux, pneus, groupes ; 3 rayon et sockets ; `quality` avec C-77 ; puis la
+           grille D7 de CAP-11.
+       - [x] Tranche 1 (2026-12-03) : `AxionApi.state`, `stateCauses`, `diagnostics` (R-1763, R-1764) ; panne native
+             désormais rangée en `DISABLED` (25.7) ; exemple et GameTest du mod témoin, guides « Tester ton addon ».
+       - [ ] Tranche 2 : `ContentQuery.describe`, `materials`, `tires`, `collisionGroups`.
+       - [ ] Tranche 3 : `AxionApi.physics().raycast`, `Assembly.socketNames` et `socket`.
+       - [ ] D7 `quality()` : avec le chantier C-77.
      - [ ] Proposition (ADR-190, précision de la tranche 4) : un canal d'addon qui suive aussi un node **animé** (clip ou
            piste procédurale) ; il faut les matrices par node du natif, donc un changement d'ABI — à proposer à Killian
            si un contenu en a besoin.
      - [ ] CAP-52 : `japicmp` en CI (Killian, 2026-12-03).
      - [ ] CAP-53 : mesurer les autres sous-systèmes, puis proposer l'extension du parallélisme sans la coder (Killian,
+           2026-12-03).
        - [x] 2026-12-03 : attaches, corde et treuil selon le pas physique (`docs/mesures/CAP-53-attaches-2026-12-03.md`) —
              la corde s'allonge selon la fréquence (101 / 155 / 269 mm à 30 / 60 / 120 Hz sous 500 kg) : rien changé,
              à traiter avant toute fréquence réglable. Restent : animation et prédiction du client, puis la proposition.
-           2026-12-03).
      - [ ] Traque de `adr188_unRapportRegleEnRouteEstSuivi` : passes de GameTests une par une autorisées (5 au plus,
            2026-12-03). Vert à toutes les passes du 2026-12-03 au soir (18:25 dédiée, 18:44, 19:01, 19:05, 19:41) ; aucune
            reproduction, la cause reste à trouver à la prochaine occurrence.

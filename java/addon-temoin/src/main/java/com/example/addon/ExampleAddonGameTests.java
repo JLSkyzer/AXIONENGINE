@@ -53,6 +53,20 @@ public final class ExampleAddonGameTests {
     }
     // --8<-- [end:sections]
 
+    // --8<-- [start:health]
+    /** On a server that simulates, AXION is not disabled, a physics step is measured, and this mod caused no error. */
+    @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 100)
+    public static void engineHealthIsReadable(GameTestHelper helper) {
+        AxionGameTests.spawn(helper, "example_addon:crate", new Vec3(4.5, AxionGameTests.DESSUS_DALLE + 2, 4.5));
+        helper.runAfterDelay(20, () -> {
+            helper.assertTrue(!ExampleHealth.summary().startsWith("AXION is DISABLED"), ExampleHealth.summary());
+            helper.assertTrue(ExampleHealth.meanStepNanos().orElse(0) > 0, "a physics step was measured");
+            helper.assertTrue(ExampleHealth.ourErrors().isEmpty(), ExampleHealth.ourErrors().toString());
+            helper.succeed();
+        });
+    }
+    // --8<-- [end:health]
+
     // --8<-- [start:plate]
     /** A plate is kept on the assembly; one too long to travel to the clients is refused, and the old one stays. */
     @GameTest(template = AxionGameTests.DALLE)

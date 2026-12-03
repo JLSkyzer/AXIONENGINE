@@ -2039,7 +2039,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     void applyControl(dev.axion.entity.ControllerRunner.Outcome outcome) {
         AuthoritativeThread.require();
-        outcome.journal().forEach(line -> LOGGER.warn("AXION : {}", line));
+        for (String line : outcome.journal()) {
+            try (var ignored = dev.axion.diag.LogCapture.blaming(outcome.modOf(line).orElse(""))) {
+                LOGGER.warn("AXION : {}", line);
+            }
+        }
         dev.axion.entity.AssemblyParameters table = parameters();
         List<String> lines = new ArrayList<>(table == null ? List.of() : table.control(outcome.modifiers()));
         AssemblyVariables held = outcome.writes().isEmpty() ? null : variables();

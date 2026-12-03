@@ -59,6 +59,40 @@ public final class ForgeAxionApi implements AxionApi {
         return content;
     }
 
+    @Override
+    public dev.axion.api.RuntimeState state() {
+        return dev.axion.diag.RuntimeStates.of(RuntimeAccess.get()).state();
+    }
+
+    @Override
+    public java.util.List<dev.axion.api.StateCause> stateCauses() {
+        return dev.axion.diag.RuntimeStates.of(RuntimeAccess.get()).causes();
+    }
+
+    @Override
+    public dev.axion.api.diag.Diagnostics diagnostics() {
+        return DIAGNOSTICS;
+    }
+
+    /** ADR-191 D2 : l'historique des erreurs du processus et l'export des métriques, lus à l'appel. */
+    private static final dev.axion.api.diag.Diagnostics DIAGNOSTICS = new dev.axion.api.diag.Diagnostics() {
+        @Override
+        public java.util.List<dev.axion.api.diag.ErrorReport> recentErrors() {
+            return dev.axion.diag.ErrorHistory.GLOBAL.recent().stream()
+                    .map(entry -> new dev.axion.api.diag.ErrorReport(entry.time(), entry.code(), entry.message(),
+                            entry.modId()))
+                    .toList();
+        }
+
+        @Override
+        public Optional<dev.axion.api.diag.MetricReading> metric(String name) {
+            java.util.Objects.requireNonNull(name, "name");
+            AxionRuntime runtime = RuntimeAccess.get();
+            return runtime == null ? Optional.empty()
+                    : dev.axion.diag.MetricsReport.read(runtime.metricsJson(), name);
+        }
+    };
+
     /**
      * ADR-166 D2 : le registre effectif des definitions — celles que leur compilation a refusées en sont retirées —,
      * lu tel qu'il est à l'appel. Avant le chargement d'un monde, il est vide.

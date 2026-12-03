@@ -81,8 +81,10 @@ public final class AddonReads {
         int count = strikes.merge(entry.id(), 1, Integer::sum);
         if (count >= limit) {
             disabled.add(entry.id());
-            LOGGER.error("AXION : E-1012 la source {} de {} est désactivée pour la session et vaut 0 : {} faute(s) de"
-                    + " suite, la dernière : {}", entry.id(), entry.owner(), count, what);
+            try (var ignored = dev.axion.diag.LogCapture.blaming(entry.owner())) {
+                LOGGER.error("AXION : E-1012 la source {} de {} est désactivée pour la session et vaut 0 : {} faute(s)"
+                        + " de suite, la dernière : {}", entry.id(), entry.owner(), count, what);
+            }
         } else if (count == 1) {
             LOGGER.error("AXION : la source {} de {} vaut 0 : {} (faute {} sur {})", entry.id(), entry.owner(), what,
                     count, limit);

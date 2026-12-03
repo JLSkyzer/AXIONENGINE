@@ -112,3 +112,35 @@ AXION ENGINE — example_addon:crate
 
 Pour une fiche refusée, la réponse est sa cause, la même que dans le journal et le validateur. La touche Tab complète
 les noms, ceux des fiches refusées compris.
+
+## 4. Le moteur tourne-t-il, et qu'a-t-il dit de ton mod ?
+
+Un serveur sans la bibliothèque native, une version qui ne correspond pas, une panne : AXION reste alors inactif et les
+assemblies attendent, inertes, sans rien perdre. Ton mod peut le savoir et le dire, au lieu de paraître cassé :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleHealth.java:state"
+```
+
+`READY` : tout est nominal. `DEGRADED` : le moteur tourne en réduit (simulation trop chargée, ou un hook désactivé).
+`DISABLED` : il ne tourne pas. Chaque cause porte le code `E-xxxx` du journal quand il y en a un.
+
+Quand AXION désactive un écouteur, une source, un canal, un contrôleur ou un widget de ton mod, l'erreur se lit aussi
+par l'API, avec ton `modId` :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleHealth.java:errors"
+```
+
+`recentErrors()` garde les 500 dernières erreurs d'AXION de la session. Une métrique de `/axion metrics export` se lit
+par son nom — pour une commande ou un contrôle, pas à chaque tick :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleHealth.java:metric"
+```
+
+Et un GameTest peut exiger que ton mod n'ait rien cassé :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAddonGameTests.java:health"
+```

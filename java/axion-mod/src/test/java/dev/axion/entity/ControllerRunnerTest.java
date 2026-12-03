@@ -98,6 +98,7 @@ class ControllerRunnerTest {
         assertEquals(1, sorties.journal().size());
         assertTrue(sorties.journal().get(0).contains("m:maladroit") && sorties.journal().get(0).contains("faute 1"),
                 sorties.journal().get(0));
+        assertEquals(java.util.Optional.of("m"), sorties.modOf(sorties.journal().get(0)), "ADR-191 D2");
         assertThrows(IllegalStateException.class, () -> garde.get().wheelTorque(0, 1),
                 "une sortie ne vaut que pendant l'appel");
     }

@@ -95,6 +95,27 @@ public final class ApiPubliqueGameTests {
      * quart de tour, ce qui prouve que le point du monde est bien ramené au corps. Les deux cubes sont en l'air, sans
      * frottement.
      */
+    /**
+     * ADR-191 D1 et D2 : sur un serveur qui simule, le moteur se dit en marche — nominal, ou dégradé avec sa cause sous
+     * la charge des essais —, et une métrique du pas physique se lit par son nom.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 100)
+    public static void adr191_LEtatEtLesMetriquesSeLisent(GameTestHelper helper) {
+        AxionApi api = AxionApi.get();
+        helper.runAfterDelay(5, () -> {
+            helper.assertTrue(api.state() != dev.axion.api.RuntimeState.DISABLED,
+                    "le moteur tourne : " + api.stateCauses());
+            helper.assertTrue(api.stateCauses().isEmpty() == (api.state() == dev.axion.api.RuntimeState.READY),
+                    "des causes quand, et seulement quand, il n'est pas nominal : " + api.state() + " "
+                            + api.stateCauses());
+            var pas = api.diagnostics().metric("axion.sim.step_ns");
+            helper.assertTrue(pas.isPresent() && pas.get().kind() == dev.axion.api.diag.MetricReading.Kind.DURATION
+                    && pas.get().count().orElse(0) > 0, "le pas physique est mesuré : " + pas);
+            helper.assertTrue(api.diagnostics().metric("axion.inexistante").isEmpty(), "une métrique inconnue");
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "test/plancher_16", timeoutTicks = 100)
     public static void cap11_UnModPousseUneAssemblyEtLitSaVitesse(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));

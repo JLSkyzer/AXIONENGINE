@@ -3047,3 +3047,13 @@ entrée de la tâche de test, qui est restée à jour (up-to-date).
 
 **Règle.** Tout fichier du dépôt qu'un test lit hors de son propre module se déclare par `inputs.files` sur la tâche de test.
 Après avoir ajouté un fichier de contenu, chercher les tests qui comptent ce contenu.
+
+## Frontière native
+
+**[2026-12-03] | Après une panic native, AXION restait « actif » et chaque tick était refusé | Un commentaire qui promet un comportement de l'autre côté d'une frontière ne vaut rien tant qu'un test ne le joue pas.**
+
+**Ce qui a mal tourné.** `abi.rs` disait « `AXION_E_PANIC` est renvoyé à Java, qui bascule en `DISABLED` » (25.7) ; aucun code Java ne le faisait.
+
+**Cause.** La promesse était écrite côté natif, le travail dû côté Java ; aucun test ne couvrait les deux ensemble.
+
+**Règle.** Quand un côté d'une frontière écrit ce que l'autre « fera », chercher le code qui le fait avant de le croire, et le couvrir par un test.

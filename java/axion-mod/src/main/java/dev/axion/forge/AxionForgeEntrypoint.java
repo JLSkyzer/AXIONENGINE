@@ -98,6 +98,8 @@ public final class AxionForgeEntrypoint {
      * n'autorise pas à employer une API absente de la version visée.
      */
     public AxionForgeEntrypoint() {
+        // ADR-191 D2 : les erreurs du démarrage comptent aussi ; le relevé vaut pour le processus.
+        dev.axion.diag.LogCapture.attach(dev.axion.diag.ErrorHistory.GLOBAL);
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         modBus.addListener(EventPriority.HIGHEST, this::onCommonSetup);
         modBus.addListener(EventPriority.LOWEST, this::onLoadComplete);

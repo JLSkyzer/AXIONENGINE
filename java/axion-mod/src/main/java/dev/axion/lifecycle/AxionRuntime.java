@@ -226,6 +226,9 @@ public final class AxionRuntime {
      */
     private boolean simulationHealthy = true;
 
+    /** La panne du contexte natif, {@code null} tant qu'il répond (25.7). */
+    private volatile String nativeFault;
+
     /** Crée un runtime qui démarre AXION par la séquence normale. */
     public AxionRuntime() {
         this(AxionRuntime::defaultBootstrap, NativeApi.real());
@@ -630,12 +633,40 @@ public final class AxionRuntime {
         if (result.ok() && (result.degraded() || simulationJournal.degradationLevel() != 0)) {
             readDegradation(tick);
         }
+        if (!result.ok() && nativeFault == null
+                && (result.code() == dev.axion.bridge.NativeBridge.E_PANIC || simulation.contextRefused(tick))) {
+            recordNativeFault(result.code());
+        }
         if (result.ok() != simulationHealthy) {
             simulationHealthy = result.ok();
             simulationJournal.note(!result.ok(), result.ok()
                     ? "cycle de simulation rétabli au tick " + tick
                     : "collect refusé au tick " + tick + " (code " + result.code() + ")");
         }
+    }
+
+    /**
+     * 25.7 : un contexte natif qui ne répond plus — une panic l'a empoisonné — désactive AXION jusqu'au redémarrage. La
+     * panne se journalise une fois, avec ce que le natif en dit (R-311 le laisse lire).
+     *
+     * @param code le code du cycle refusé
+     */
+    private void recordNativeFault(int code) {
+        String said;
+        try {
+            said = nativeApi.lastErrorMessage(outcome.context());
+        } catch (RuntimeException | UnsatisfiedLinkError failure) {
+            said = failure.toString();
+        }
+        nativeFault = "E-2000 : le contexte natif ne répond plus (code " + code + ")"
+                + (said == null || said.isBlank() ? "" : " — " + said)
+                + " ; AXION est désactivé jusqu'au redémarrage";
+        simulationJournal.note(true, nativeFault);
+    }
+
+    /** {@return la panne du contexte natif, vide tant qu'il répond} */
+    public Optional<String> nativeFault() {
+        return Optional.ofNullable(nativeFault);
     }
 
     /**
@@ -1776,7 +1807,7 @@ public final class AxionRuntime {
      * {@return vrai si le runtime natif est utilisable en ce moment}
      */
     public boolean isOperational() {
-        return outcome != null && outcome.isReady() && phase.isRunning();
+        return outcome != null && outcome.isReady() && phase.isRunning() && nativeFault == null;
     }
 
     /** {@return la phase courante} */

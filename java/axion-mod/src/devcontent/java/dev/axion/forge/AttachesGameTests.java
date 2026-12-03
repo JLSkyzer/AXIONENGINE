@@ -148,6 +148,10 @@ public final class AttachesGameTests {
                 helper.assertTrue(appels[0] == 2, "désactivé à la deuxième faute, il n'est plus appelé : " + appels[0]
                         + " appel(s)");
                 vue(a).attachments().detach("avant");
+                var erreurs = dev.axion.api.AxionApi.get().diagnostics().recentErrors();
+                helper.assertTrue(erreurs.stream().anyMatch(erreur -> erreur.code().equals("E-1012")
+                                && erreur.modId().equals(java.util.Optional.of("essai"))),
+                        "ADR-191 D2 : l'écouteur désactivé se lit par l'API, avec son mod : " + erreurs);
             } finally {
                 AttachmentRuntime.publishListeners(avant);
                 ContentListeners.limit((int) RuntimeAccess.get().outcome().config().getInt("content.listener_strikes"));
