@@ -425,4 +425,56 @@ public final class EchelleDInstanceGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * ADR-189 D4, la longueur d'une attache : un treuil déroulé à 1,5 bloc, dont l'assembly qui l'a posé passe à la moitié,
+     * n'en déroule plus que 0,75 — une longueur est une longueur, elle suit le facteur de l'assembly qui la porte ; l'attache
+     * reste, de chaque côté.
+     */
+    // Dans le lot des maillons attachés : ses voisins posent leurs maillons dans leur propre structure.
+    @GameTest(template = "test/plancher_16", batch = "echelle_attache", timeoutTicks = 400)
+    public static void adr189_laLongueurDUnTreuilSuitLeFacteurDeCeluiQuiLePose(GameTestHelper helper) {
+        // Le maillon d'essai n'accepte que corde, crochet et rigide : le treuil d'exemple, lui, en est un.
+        String maillon = "axion:example/winch_rope";
+        AxionEntity[] paire = new AxionEntity[2];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(AxionEntities.held(maillon).isPresent(),
+                        "la definition du maillon est compilée"))
+                .thenExecute(() -> {
+                    paire[0] = AssembliesDeTest.poser(helper, maillon, new Vec3(4.5, DESSUS_DALLE + 0.05, 4.0), DROIT);
+                    paire[1] = AssembliesDeTest.poser(helper, maillon, new Vec3(4.5, DESSUS_DALLE + 0.05, 6.0), DROIT);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(paire[0].hasPhysicalBounds() && paire[1].hasPhysicalBounds(),
+                        "les deux sont simulés"))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    dev.axion.api.attach.AttachResult treuil = ForgeAxionApi.view(paire[0]).attachments()
+                            .attach("sortie_cable", ForgeAxionApi.view(paire[1]), "sortie_cable", "winch");
+                    helper.assertTrue(treuil.attached(), "attaché : " + treuil.message());
+                    helper.assertTrue(ForgeAxionApi.view(paire[0]).attachments().setWinchLength("sortie_cable", 1.5),
+                            "le treuil se règle à 1,5 bloc");
+                })
+                .thenWaitUntil(() -> {
+                    // La longueur vient du rapport physique : le treuil la déroule vers sa consigne, il ne la saute pas.
+                    var liste = ForgeAxionApi.view(paire[0]).attachments().list();
+                    helper.assertTrue(!liste.isEmpty() && Math.abs(liste.get(0).length() - 1.5) < 0.02,
+                            "le treuil dit sa longueur : " + (liste.isEmpty() ? "aucune attache" : liste.get(0).length()));
+                })
+                .thenExecute(() -> paire[0].setScale(0.5))
+                .thenWaitUntil(() -> helper.assertTrue(tient(paire[0], maillon + "#scale=0.5"),
+                        "le premier est relié à la moitié : " + paire[0].compiledId()))
+                .thenWaitUntil(() -> {
+                    var attaches = ForgeAxionApi.view(paire[0]).attachments().list();
+                    helper.assertTrue(attaches.size() == 1, "le treuil tient : " + attaches.size() + " attache(s)");
+                    helper.assertTrue("winch".equals(attaches.get(0).kind()), "il reste un treuil : " + attaches.get(0).kind());
+                    helper.assertTrue(Math.abs(attaches.get(0).length() - 0.75) < 0.02,
+                            "il ne déroule plus que la moitié : " + attaches.get(0).length());
+                })
+                .thenExecute(() -> {
+                    ForgeAxionApi.view(paire[0]).attachments().detach("sortie_cable");
+                    paire[0].discard();
+                    paire[1].discard();
+                })
+                .thenSucceed();
+    }
 }

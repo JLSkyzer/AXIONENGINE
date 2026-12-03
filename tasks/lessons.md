@@ -3029,3 +3029,10 @@ l'appel supposait la definition compilée. (3) Un angle lu modulo un tour saute 
 présent), et mesure un chemin parcouru en le cumulant d'un tick à l'autre. Après avoir ajouté un lot, relire l'ordre des lots du
 journal (`Running test batch`) et relancer tout. Pas de rustine qui retire une garantie : ce qu'un test ne peut plus voir
 (l'avertissement d'un asset repris du cache) est vu ailleurs (la CI locale lit le journal du démarrage).
+
+## [2026-12-03] Un test de longueur lit un rapport physique, et un test d'angle supporte les ticks lents
+
+**Ce qui a mal tourné.** (1) `adr188_unCouplageEntraineLaSecondeRoue` lisait une fenêtre d'angle étroite : sous des ticks lents, le rattrapage de pas physiques la saute. (2) Le test de longueur d'un treuil lisait `length()` dans le tick de `setWinchLength` (0,0), puis après un délai fixe (1,6) : la longueur vient du rapport physique et le treuil la déroule vers sa consigne. (3) Un fichier de test modifié pendant une passe rendait la passe ininterprétable.
+
+**Règle.** Cumuler le chemin parcouru d'un tick à l'autre plutôt que lire une fenêtre ; attendre la convergence d'une grandeur physique (`thenWaitUntil`, tolérance), jamais un délai fixe ni la lecture dans le tick de la consigne. Une corde sans longueur déclarée dit 0. Ne pas toucher aux sources pendant un lancement de GameTests. Un test qui échoue avant son `discard` laisse ses variantes tenues : les tests de comptage de variantes suivants rougissent par ricochet (hypothèse, vue à la passe mutée du 2026-12-03).
+

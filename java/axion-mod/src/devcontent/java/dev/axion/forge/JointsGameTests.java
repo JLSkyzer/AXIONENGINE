@@ -160,6 +160,11 @@ public final class JointsGameTests {
         });
     }
 
+    /** {@return l'angle ramené dans ]-π, π] : le plus court chemin entre deux lectures, ou l'écart modulo un tour} */
+    private static double unTour(double angle) {
+        return angle - 2 * Math.PI * Math.floor((angle + Math.PI) / (2 * Math.PI));
+    }
+
     /** L'angle d'une rotation relative autour de z, en radians. */
     private static double autourDeZ(float[] q) {
         return 2 * Math.atan2(q[2], q[3]);
@@ -175,14 +180,30 @@ public final class JointsGameTests {
         ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
         AxionEntity engrenage = AssembliesDeTest.poser(
                 helper, "axion:test/joints/engrenage", new Vec3(3.5, DESSUS_DALLE + 0.05, 4.0), DROIT);
+        // Le chemin parcouru par chaque roue depuis la première lecture, cumulé de tick en tick, et le rapport jugé modulo un
+        // tour : un tick de serveur qui dure longtemps rattrape plusieurs pas d'un coup, et la roue traverse sans qu'on la lise
+        // une fenêtre d'angles étroite (vu à la CI du 2026-12-03, 2,94 rad lus).
+        double[] dernier = new double[2];
+        double[] parcouru = new double[2];
+        boolean[] lu = new boolean[1];
         helper.succeedWhen(() -> {
             AssemblyState etat = engrenage.netState();
             helper.assertTrue(etat != null && etat.bodies().size() == 2, "deux roues");
-            double a = autourDeZ(etat.bodies().get(0).quaternion());
-            double b = autourDeZ(etat.bodies().get(1).quaternion());
-            helper.assertTrue(a > 0.6, "la roue menée par le moteur a tourné : " + a);
-            helper.assertTrue(a < 1.4, "avant que la seconde ne fasse le tour : " + a);
-            helper.assertTrue(Math.abs(b + 2 * a) < 0.15 * 2 * a, "la seconde tourne deux fois, à l'envers : a=" + a + ", b=" + b);
+            double[] angle = {autourDeZ(etat.bodies().get(0).quaternion()), autourDeZ(etat.bodies().get(1).quaternion())};
+            if (!lu[0]) {
+                lu[0] = true;
+                dernier[0] = angle[0];
+                dernier[1] = angle[1];
+            }
+            for (int roue = 0; roue < 2; roue++) {
+                parcouru[roue] += unTour(angle[roue] - dernier[roue]);
+                dernier[roue] = angle[roue];
+            }
+            helper.assertTrue(parcouru[0] > 0.6, "la roue menée par le moteur a tourné : " + parcouru[0]);
+            helper.assertTrue(parcouru[1] < -1.0, "la seconde a tourné, à l'envers : " + parcouru[1]);
+            double ecart = unTour(angle[1] + 2 * angle[0]);
+            helper.assertTrue(Math.abs(ecart) < 0.4, "la seconde tourne deux fois, à l'envers, à un tour près : a=" + angle[0]
+                    + ", b=" + angle[1] + ", écart au rapport " + ecart);
         });
     }
 
