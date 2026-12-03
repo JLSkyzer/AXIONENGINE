@@ -148,6 +148,22 @@ public interface ContentRegistrar {
     void registerDashboardWidget(String name, dev.axion.api.hud.DashboardWidget widget);
 
     /**
+     * Enregistre une source procédurale (ADR-190 D1, CAP-11) : {@code <modId>:<name>}, qu'une definition nomme au
+     * schéma 10 partout où une source de l'ANNEXE A.4 se nomme. Elle s'enregistre sur le serveur comme chez le client,
+     * avec le mod qui la livre : un joueur sans ce mod ne rejoint pas un serveur dont une definition la nomme
+     * (ADR-165). Une definition qui nomme une source que rien n'enregistre est refusée. Un doublon est refusé et
+     * consigné.
+     *
+     * @param name chemin de la source dans l'espace de noms du mod, par exemple {@code "usure"}
+     * @param source sa valeur
+     * @throws IllegalArgumentException si le nom est vide ou sort de {@code [a-z0-9_./-]}
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerSource(String name, dev.axion.api.vehicle.AddonSource source) {
+        throw new UnsupportedOperationException("registerSource : ce registraire n'enregistre pas de sources");
+    }
+
+    /**
      * Enregistre le validateur des sections d'extension de ce mod (ADR-190 D4, CAP-11) : chaque entrée de
      * {@code custom} dont la clé est le modId, ou commence par {@code <modId>:}, à la racine d'une definition ou dans
      * une pièce, lui passe au chargement, quel que soit le mod qui livre la definition. Il peut la refuser, et la

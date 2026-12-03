@@ -46,6 +46,8 @@ public final class ExampleAddon {
                     ExampleTachometer.register(registrar);
                     // This mod's own sections in definitions, judged when they load.
                     ExampleSections.register(registrar);
+                    // A procedural source of this mod, which definitions name.
+                    ExampleSources.register(registrar);
                 });
     }
     // --8<-- [end:provider]

@@ -148,6 +148,47 @@ whose `max` is not above `min`.
 Without `offset`, gauges sharing an anchor stack one above the other, towards the inside of the screen, never over the
 hotbar. The default dashboard comes first in the bottom right corner.
 
+### Your own source
+
+When the list is not enough — a remaining range, the energy of motion, a turbo pressure computed your way —, your mod
+**registers** one. The witness addon computes the kinetic energy, in kilojoules:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSources.java:source"
+```
+
+and registers it during its registration phase:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSources.java:register"
+```
+
+A definition at `schema` **10** names it `<your mod>:<name>` wherever a source is named: a gauge, a warning light, a
+procedural track and its `gate`, the weight of an animation layer. Your code reads it too, through `Assembly.source`
+and `VehicleView.source`.
+
+```json
+{ "name": "motion_energy", "kind": "bar", "source": "example_addon:kinetic_energy", "min": 0, "max": 40 }
+```
+
+Its rules:
+
+- it reads only the **view** it is given: the state players receive, the variables, the parameters, other sources.
+  So it has the same value on the server, on every client and in the driver's prediction. The view carries no wheel
+  slip, no wheel material and no clutch;
+- it keeps nothing from one call to the next and changes nothing: a track reads it on every drawn frame;
+- an exception, a non-finite value, or two sources that read each other give 0 and count one failure;
+  `content.listener_strikes` failures in a row (20) **disable it for the session** (`E-1012`), and the log names your
+  mod;
+- your mod is **required from players** as soon as a definition names it; a definition that names a source no mod
+  registers is refused at load time.
+
+The witness GameTest reads it and compares it with the same computation done by hand:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAddonGameTests.java:source_test"
+```
+
 ## 5. Draw a dial in Java: a widget
 
 A declared gauge covers the common cases. For a dial of your own — a tachometer with its red zone, a GPS, a radio

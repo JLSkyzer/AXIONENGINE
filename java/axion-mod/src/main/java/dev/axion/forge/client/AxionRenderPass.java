@@ -1197,7 +1197,8 @@ public final class AxionRenderPass {
                 pose.vehicle(), pose.variables(), entity.seatsOccupied(), renderTick * ServerClock.TICK_MILLIS / 1000.0,
                 ProceduralTracks.worldTime(level.getDayTime()), level.getBrightness(LightLayer.SKY, at),
                 level.getRainLevel(partialTick), entity.socketReadings(), ClientPrediction.localSeat(entity),
-                entity.sensorState());
+                entity.sensorState())
+                .withParameters(() -> ProceduralTracks.ParameterValues.of(entity.parameters()));
     }
 
     /**

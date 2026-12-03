@@ -4,7 +4,12 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.axion.definition.EnergySpec;
+import dev.axion.api.vehicle.DriverInput;
+import dev.axion.api.vehicle.VehicleView;
+import dev.axion.api.vehicle.WheelView;
 import dev.axion.definition.Variables;
+import dev.axion.definition.VehicleExtensions;
+import dev.axion.entity.VehicleSnapshot;
 import dev.axion.net.AssemblyState;
 import dev.axion.net.Interpolation;
 import dev.axion.net.ServerClock;
@@ -16,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Le bloc {@code procedural} d'une definition (§18.3, ADR-159 D9, ADR-163 D1), évalué au client depuis l'état
@@ -61,7 +67,8 @@ import java.util.function.Consumer;
 public final class ProceduralTracks {
 
     /** Aucune piste. */
-    public static final ProceduralTracks NONE = new ProceduralTracks(new Track[0], new int[0], new double[0], EnergySpec.NONE);
+    public static final ProceduralTracks NONE =
+            new ProceduralTracks(new Track[0], new int[0], new double[0], EnergySpec.NONE, new JsonObject());
 
     /** Flottants d'un delta : translation x, y, z, puis rotation x, y, z, w. */
     public static final int DELTA_FLOATS = 7;
@@ -82,10 +89,14 @@ public final class ProceduralTracks {
      * @param seat pour une variable par siège, le siège nommé ({@code var.<nom>.<siège>}) ;
      *     {@link Variables.Reading#READER} : celui du lecteur (ADR-174 D2)
      */
-    private record Reading(Source source, int index, int seat) {
+    private record Reading(Source source, int index, int seat, String addon) {
 
         Reading(Source source, int index) {
-            this(source, index, Variables.Reading.READER);
+            this(source, index, Variables.Reading.READER, null);
+        }
+
+        Reading(Source source, int index, int seat) {
+            this(source, index, seat, null);
         }
     }
 
@@ -102,7 +113,8 @@ public final class ProceduralTracks {
         ATTACH_LENGTH, ATTACH_TENSION, ATTACHED, SOCKET_MISALIGNMENT,
         SECONDS,
         VARIABLE,
-        WORLD_TIME, SKY_LIGHT, RAIN
+        WORLD_TIME, SKY_LIGHT, RAIN,
+        ADDON
     }
 
     /**
@@ -173,10 +185,46 @@ public final class ProceduralTracks {
      * @param seat le siège du lecteur — celui qu'occupe le joueur local —, -1 sans : ce que lit {@code var.<nom>}
      *     d'une variable par siège (ADR-174 D2)
      * @param sensors ce que compte chaque capteur déclaré : la source {@code sensor.<nom>.count} (ADR-174 D5)
+     * @param parameters les paramètres de l'instance, que seule la vue d'une source d'addon lit (ADR-190 D1) ;
+     *     construits à la première lecture
      */
     public record Frame(List<Interpolation.WheelPose> wheels, double[] spinAngles, Interpolation.VehiclePose vehicle,
             AssemblyState.VariableValues variables, boolean[] seats, double seconds, float worldTime, float skyLight,
-            float rain, double[] sockets, int seat, AssemblyState.SensorCounts sensors) {
+            float rain, double[] sockets, int seat, AssemblyState.SensorCounts sensors,
+            Supplier<ParameterValues> parameters) {
+
+        /**
+         * Un cadre sans paramètres.
+         *
+         * @param wheels état de chaque roue
+         * @param spinAngles angle de chaque roue
+         * @param vehicle état du véhicule
+         * @param variables variables reçues
+         * @param seats occupation de chaque siège
+         * @param seconds temps du serveur, en secondes
+         * @param worldTime heure du jour
+         * @param skyLight lumière du ciel
+         * @param rain pluie
+         * @param sockets lectures des sockets
+         * @param seat le siège du lecteur, -1 sans
+         * @param sensors comptes des capteurs
+         */
+        public Frame(List<Interpolation.WheelPose> wheels, double[] spinAngles, Interpolation.VehiclePose vehicle,
+                AssemblyState.VariableValues variables, boolean[] seats, double seconds, float worldTime,
+                float skyLight, float rain, double[] sockets, int seat, AssemblyState.SensorCounts sensors) {
+            this(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets, seat,
+                    sensors, () -> ParameterValues.NONE);
+        }
+
+        /**
+         * {@return ce cadre, avec les paramètres de l'instance (ADR-190 D1)}
+         *
+         * @param values les construit à la première lecture
+         */
+        public Frame withParameters(Supplier<ParameterValues> values) {
+            return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
+                    seat, sensors, values);
+        }
 
         /**
          * Un cadre sans capteur compté.
@@ -227,7 +275,7 @@ public final class ProceduralTracks {
          */
         public Frame from(int reader) {
             return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
-                    reader, sensors);
+                    reader, sensors, parameters);
         }
 
         /**
@@ -237,7 +285,7 @@ public final class ProceduralTracks {
          */
         public Frame withSensors(AssemblyState.SensorCounts counts) {
             return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
-                    seat, counts);
+                    seat, counts, parameters);
         }
 
         /** Les lectures d'un socket dans {@link #sockets} : attaché, longueur, tension, désalignement. */
@@ -271,6 +319,35 @@ public final class ProceduralTracks {
         public static Frame ofWheels(List<Interpolation.WheelPose> wheels, double[] spinAngles) {
             return new Frame(wheels, spinAngles, Interpolation.VehiclePose.NONE, AssemblyState.VariableValues.NONE,
                     new boolean[0], 0.0, 0f, 0f, 0f);
+        }
+    }
+
+    /**
+     * Les paramètres d'une instance, composés sans les sorties des contrôleurs, comme {@code VehicleView.parameter}.
+     *
+     * @param names leurs noms
+     * @param values leurs valeurs, dans le même ordre
+     */
+    public record ParameterValues(List<String> names, double[] values) {
+
+        /** Aucun paramètre. */
+        public static final ParameterValues NONE = new ParameterValues(List.of(), new double[0]);
+
+        /**
+         * {@return les paramètres d'une table d'instance, {@link #NONE} sans}
+         *
+         * @param table la table, {@code null} sans
+         */
+        public static ParameterValues of(dev.axion.entity.AssemblyParameters table) {
+            if (table == null) {
+                return NONE;
+            }
+            List<String> names = table.tuning().names();
+            double[] values = new double[names.size()];
+            for (int i = 0; i < values.length; i++) {
+                values[i] = table.uncontrolled(i);
+            }
+            return new ParameterValues(names, values);
         }
     }
 
@@ -330,7 +407,13 @@ public final class ProceduralTracks {
     /** Vrai si une piste pilote l'apparence d'un nœud. */
     private final boolean looked;
 
-    private ProceduralTracks(Track[] tracks, int[] nodes, double[] defaults, EnergySpec energy) {
+    /** Le document : de quoi lire la vue qu'une source d'addon reçoit (ADR-190 D1). */
+    private final JsonObject root;
+    /** Les sondes que les vues des sources d'addon ont demandées, une par nom. */
+    private final Map<String, Probe> viewProbes = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private ProceduralTracks(Track[] tracks, int[] nodes, double[] defaults, EnergySpec energy, JsonObject root) {
+        this.root = root;
         this.tracks = tracks;
         this.nodes = nodes;
         this.defaults = defaults;
@@ -380,7 +463,7 @@ public final class ProceduralTracks {
         }
         return new ProceduralTracks(
                 tracks.toArray(new Track[0]), slots.keySet().stream().mapToInt(Integer::intValue).toArray(), defaults,
-                energy);
+                energy, root);
     }
 
     /**
@@ -426,7 +509,7 @@ public final class ProceduralTracks {
         for (int i = 0; i < defaults.length; i++) {
             defaults[i] = variables.get(i).initial();
         }
-        return new Probe(new ProceduralTracks(new Track[0], new int[0], defaults, EnergySpec.of(root)),
+        return new Probe(new ProceduralTracks(new Track[0], new int[0], defaults, EnergySpec.of(root), root),
                 reading);
     }
 
@@ -495,6 +578,12 @@ public final class ProceduralTracks {
     private static Reading reading(String source, Map<String, Integer> wheels, Map<String, Integer> seats,
             Map<String, Integer> sockets, Map<String, Integer> sensors,
             Variables variables, EnergySpec energy, List<String> motors) {
+        if (source != null && VehicleExtensions.ADDON_SOURCE.matcher(source).matches()) {
+            // ADR-190 D1 : la source d'un mod, lue sur la vue de la trame ; que la definition ait le droit de la nommer
+            // se juge à son chargement.
+            return VehicleExtensions.current().addonSource(source).isPresent()
+                    ? new Reading(Source.ADDON, 0, Variables.Reading.READER, source) : null;
+        }
         Source kind = kind(source);
         Integer index = kind == null ? null
                 : index(kind, source, wheels, seats, sockets, sensors, variables, energy, motors);
@@ -808,7 +897,99 @@ public final class ProceduralTracks {
             case WORLD_TIME -> (double) frame.worldTime();
             case SKY_LIGHT -> (double) frame.skyLight();
             case RAIN -> (double) frame.rain();
+            case ADDON -> VehicleExtensions.current().addonSource(track.addon())
+                    .map(entry -> AddonReads.read(entry, new FrameView(frame)))
+                    .orElse(null);
         };
+    }
+
+    /**
+     * La vue qu'une source d'addon reçoit (ADR-190 D1) : l'état de la trame, répliqué, le même au serveur, au client et
+     * dans la prédiction. Ni glissement, ni matériau de roue, ni embrayage : rien de cela n'est répliqué.
+     */
+    private final class FrameView implements VehicleView {
+
+        private final Frame frame;
+
+        private FrameView(Frame frame) {
+            this.frame = frame;
+        }
+
+        @Override
+        public double speed() {
+            return frame.vehicle().forwardSpeed();
+        }
+
+        @Override
+        public double rpm() {
+            return frame.vehicle().rpm();
+        }
+
+        @Override
+        public int gear() {
+            return frame.vehicle().gear();
+        }
+
+        @Override
+        public DriverInput input() {
+            Interpolation.VehiclePose vehicle = frame.vehicle();
+            return new DriverInput(vehicle.throttle(), vehicle.brake(), vehicle.steer(), 0, vehicle.handbrake(),
+                    vehicle.gear());
+        }
+
+        @Override
+        public List<WheelView> wheels() {
+            List<WheelView> wheels = new ArrayList<>();
+            if (root.get("wheels") instanceof JsonArray declared) {
+                for (int i = 0; i < declared.size() && i < frame.wheels().size(); i++) {
+                    Interpolation.WheelPose wheel = frame.wheels().get(i);
+                    wheels.add(new VehicleSnapshot.Wheel(text(declared.get(i).getAsJsonObject(), "node"),
+                            wheel.onGround(), wheel.compression(), wheel.spin(), wheel.steer(), 0.0, 0.0,
+                            wheel.wear()));
+                }
+            }
+            return List.copyOf(wheels);
+        }
+
+        @Override
+        public double variable(String name) {
+            Variables variables = Variables.of(root);
+            for (int i = 0; i < variables.size() && i < defaults.length; i++) {
+                if (variables.get(i).name().equals(name)) {
+                    return ProceduralTracks.this.variable(new Reading(Source.VARIABLE, i), frame);
+                }
+            }
+            throw new IllegalArgumentException("variable « " + name + " » inconnue de cette definition");
+        }
+
+        @Override
+        public double parameter(String name) {
+            ParameterValues table = frame.parameters().get();
+            int index = table.names().indexOf(name);
+            if (index < 0) {
+                throw new IllegalArgumentException("paramètre « " + name + " » inconnu de cette assembly ; elle a : "
+                        + String.join(", ", table.names()));
+            }
+            return table.values()[index];
+        }
+
+        @Override
+        public boolean hasParameter(String name) {
+            return frame.parameters().get().names().contains(name);
+        }
+
+        @Override
+        public double source(String name) {
+            Probe probe = viewProbes.get(name);
+            if (probe == null) {
+                probe = probe(root, name);
+                if (probe == null) {
+                    throw new IllegalArgumentException("source « " + name + " » inconnue de cette definition");
+                }
+                viewProbes.put(name, probe);
+            }
+            return probe.read(frame);
+        }
     }
 
     /**

@@ -179,6 +179,20 @@ class ContentRegistryTest {
     }
 
     @Test
+    @DisplayName("ADR-190 D1 : une source d'un mod porte son espace de noms ; un doublon est refusé et consigné")
+    void unModEnregistreSesSources() throws IOException {
+        ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);
+        try (ContentRegistry.Session session = registry.open("mod", jar("mod", Map.of()))) {
+            session.registerSource("usure", view -> 1.0);
+            session.registerSource("usure", view -> 2.0);
+        }
+        assertEquals("mod", registry.extensions().addonSource("mod:usure").orElseThrow().owner());
+        assertTrue(registry.extensions().addonSource("mod:autre").isEmpty());
+        assertEquals(1, registry.errors().size());
+        assertTrue(registry.errors().get(0).contains("doublon"), registry.errors().get(0));
+    }
+
+    @Test
     @DisplayName("ADR-162 D3 : un mod remplace explicitement l'entrée d'un autre, et la trace nomme les deux")
     void unModRemplaceLEntreeDUnAutre() throws IOException {
         ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);

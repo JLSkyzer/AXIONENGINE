@@ -4024,12 +4024,13 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            Ouverts : client sans l'addon, assembly portée, origine du mod appelant, mutation de `PersistedState.scaled`.
      - [ ] CAP-11, derniers manques de M5 : [ADR-190](../docs/decisions/ADR-190.md) **accepté** par Killian le 2026-12-03
            (Q1 à Q4 comme recommandé ; A42). Tranches : 1 nodes par l'API (FAITE le 2026-12-03) ; 2 sections de pièce, schéma 10 (FAITE le 2026-12-03) ; 3 sources
-           d'addon ; 4 canaux d'addon ; 5 données envoyées aux clients (protocole) ; 6 grille D7, guides, exemples.
+           d'addon (FAITE le 2026-12-03 : `AddonSource`, R-1451, `ExampleSources`, 203 GameTests verts) ; 4 canaux d'addon ; 5 données envoyées aux clients (protocole) ; 6 grille D7, guides, exemples.
      - [ ] CAP-52 : `japicmp` en CI (Killian, 2026-12-03).
      - [ ] CAP-53 : mesurer les autres sous-systèmes, puis proposer l'extension du parallélisme sans la coder (Killian,
            2026-12-03).
      - [ ] Traque de `adr188_unRapportRegleEnRouteEstSuivi` : passes de GameTests une par une autorisées (5 au plus,
-           2026-12-03).
+           2026-12-03). Vert à toutes les passes du 2026-12-03 au soir (18:25 dédiée, 18:44, 19:01, 19:05, 19:41) ; aucune
+           reproduction, la cause reste à trouver à la prochaine occurrence.
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en
            œuvre : écouteurs de la vie d'une assembly, des chocs et des commandes du conducteur ; coût d'un écouteur de
            chocs non mesuré.

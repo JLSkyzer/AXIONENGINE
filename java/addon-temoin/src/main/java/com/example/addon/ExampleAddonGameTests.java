@@ -181,6 +181,30 @@ public final class ExampleAddonGameTests {
     }
     // --8<-- [end:electric]
 
+    // --8<-- [start:source_test]
+    /** The mod's source, read like any source of the engine: half the mass times the speed squared, in kJ. */
+    @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 200)
+    public static void kineticEnergySourceIsRead(GameTestHelper helper) {
+        Assembly buggy = AxionGameTests.spawn(helper, "example_addon:electric_buggy",
+                new Vec3(4.5, AxionGameTests.DESSUS_DALLE, 6.0));
+        helper.startSequence()
+                .thenWaitUntil(() -> ready(helper, buggy, Parameters.motorTorque("rear")))
+                .thenExecute(() -> {
+                    buggy.variables().set("power", 1);
+                    buggy.vehicle().orElseThrow().drive(new DriverInput(0.4, 0, 0, 0, 0, 1));
+                })
+                .thenWaitUntil(() -> {
+                    double speed = buggy.source("vehicle.forward_speed");
+                    double expected = 0.5 * buggy.parameters().value(Parameters.MASS) * speed * speed / 1000.0;
+                    double energy = buggy.source(ExampleSources.KINETIC_ENERGY);
+                    helper.assertTrue(Math.abs(speed) > 0.5 && Math.abs(energy - expected) < 1e-6,
+                            "speed " + speed + " m/s: " + energy + " kJ, expected " + expected);
+                })
+                .thenExecute(() -> buggy.vehicle().orElseThrow().drive(new DriverInput(0, 0, 0, 0, 1, 1)))
+                .thenSucceed();
+    }
+    // --8<-- [end:source_test]
+
     // --8<-- [start:diesel]
     /** The diesel buggy: its tank takes diesel only, and its engine starts with the ignition and burns it. */
     @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 200)

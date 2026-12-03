@@ -150,6 +150,47 @@ ne dépasse pas `min` — aussi.
 Sans `offset`, les jauges d'une même ancre se rangent l'une au-dessus de l'autre, vers l'intérieur de l'écran, sans
 jamais recouvrir la barre d'objets. Le tableau par défaut est le premier du coin bas droit.
 
+### Ta propre source
+
+Quand la liste ne suffit pas — une autonomie restante, l'énergie du mouvement, la pression d'un turbo calculée à ta
+façon —, ton mod en **enregistre** une. Le témoin calcule l'énergie cinétique, en kilojoules :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSources.java:source"
+```
+
+et l'enregistre pendant sa phase d'enregistrement :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSources.java:register"
+```
+
+Une fiche au `schema` **10** la nomme `<ton mod>:<nom>` partout où une source se nomme : une jauge, un voyant, une
+piste procédurale et sa porte (`gate`), le poids d'une couche d'animation. Ton code la lit aussi, par
+`Assembly.source` et `VehicleView.source`.
+
+```json
+{ "name": "motion_energy", "kind": "bar", "source": "example_addon:kinetic_energy", "min": 0, "max": 40 }
+```
+
+Ses règles :
+
+- elle ne lit que la **vue** qu'on lui donne : l'état que les joueurs reçoivent, les variables, les paramètres, les
+  autres sources. Elle vaut ainsi la même chose au serveur, chez chaque joueur et dans la prédiction du conducteur.
+  La vue ne porte ni glissement ni matériau de roue, ni embrayage ;
+- elle ne garde rien d'un appel à l'autre et ne modifie rien : une piste la lit à chaque image dessinée ;
+- une exception, une valeur non finie, ou deux sources qui se lisent l'une l'autre valent 0 et comptent une faute ;
+  `content.listener_strikes` fautes de suite (20) la **désactivent pour la session** (`E-1012`), et le journal nomme
+  ton mod ;
+- ton mod est **exigé des joueurs** dès qu'une fiche la nomme ; une fiche qui nomme une source qu'aucun mod
+  n'enregistre est refusée au chargement.
+
+Le GameTest du témoin la lit et la compare au calcul fait à la main :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAddonGameTests.java:source_test"
+```
+
 ## 5. Dessiner un cadran en Java : un widget
 
 Une jauge déclarée couvre les cas courants. Pour un cadran à toi — un compte-tours avec sa zone rouge, un GPS, un écran

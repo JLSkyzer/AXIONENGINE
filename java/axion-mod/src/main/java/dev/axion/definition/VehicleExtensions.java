@@ -126,6 +126,27 @@ public final class VehicleExtensions {
         return new VehicleExtensions(Map.of(), Map.of(), Map.of(), true);
     }
 
+    /** La forme du nom d'une source d'addon, {@code <modId>:<chemin>} ; aucune famille de l'ANNEXE A.4 ne l'a. */
+    public static final java.util.regex.Pattern ADDON_SOURCE =
+            java.util.regex.Pattern.compile("[a-z][a-z0-9_]{1,63}:[a-z0-9_./-]+");
+
+    /**
+     * Une source procédurale qu'un mod enregistre (ADR-190 D1).
+     *
+     * @param id son nom, {@code <modId>:<chemin>}
+     * @param owner le mod qui la livre
+     * @param source sa valeur
+     */
+    public record SourceEntry(String id, String owner, dev.axion.api.vehicle.AddonSource source) {
+
+        /** Refuse un champ absent. */
+        public SourceEntry {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(owner, "owner");
+            Objects.requireNonNull(source, "source");
+        }
+    }
+
     /**
      * Une action ou une interaction qu'un mod enregistre (ADR-174 D6).
      *
@@ -147,6 +168,7 @@ public final class VehicleExtensions {
     private Map<String, Handler> actions = Map.of();
     private Map<String, Handler> interactions = Map.of();
     private Map<String, dev.axion.api.content.SectionValidator> sections = Map.of();
+    private Map<String, SourceEntry> addonSources = Map.of();
 
     /**
      * {@return ces extensions, avec les actions et les interactions des mods (ADR-174 D6)}
@@ -182,11 +204,32 @@ public final class VehicleExtensions {
         return Optional.ofNullable(sections.get(modId));
     }
 
+    /**
+     * {@return ces extensions, avec les sources procédurales des mods (ADR-190 D1)}
+     *
+     * @param registered les sources, par nom
+     */
+    public VehicleExtensions withAddonSources(Map<String, SourceEntry> registered) {
+        VehicleExtensions copy = copy();
+        copy.addonSources = Map.copyOf(registered);
+        return copy;
+    }
+
+    /**
+     * {@return une source d'addon enregistrée}
+     *
+     * @param id son nom
+     */
+    public Optional<SourceEntry> addonSource(String id) {
+        return Optional.ofNullable(addonSources.get(id));
+    }
+
     private VehicleExtensions copy() {
         VehicleExtensions copy = new VehicleExtensions(controllers, parameters, widgets, codeAbsent);
         copy.actions = actions;
         copy.interactions = interactions;
         copy.sections = sections;
+        copy.addonSources = addonSources;
         return copy;
     }
 

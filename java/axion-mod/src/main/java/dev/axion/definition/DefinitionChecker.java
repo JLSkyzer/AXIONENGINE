@@ -49,6 +49,18 @@ final class DefinitionChecker {
 
     private record Reference(NameCategory category, String name, String path) {}
 
+    /**
+     * Une source d'addon qu'une definition nomme (ADR-190 D1).
+     *
+     * @param id son nom
+     * @param path son chemin JSON
+     */
+    record SourceReference(String id, String path) {}
+
+    private final List<SourceReference> addonSources = new ArrayList<>();
+    /** Ce que les mods ont enregistré : de quoi juger une source d'addon. */
+    private VehicleExtensions extensions = VehicleExtensions.NONE;
+
     /** Longueur maximale d'un nom, en octets (C-22). */
     static final int MAX_NAME_BYTES = 64;
 
@@ -85,6 +97,7 @@ final class DefinitionChecker {
      */
     static List<Issue> check(JsonObject root, VehicleExtensions extensions) {
         DefinitionChecker checker = new DefinitionChecker();
+        checker.extensions = extensions;
         checker.version = versionOf(root);
         checker.walk(SchemaOne.rootOf(checker.version), root, "$");
         checker.resolve();
@@ -400,8 +413,28 @@ final class DefinitionChecker {
         return 1;
     }
 
-    /** ANNEXE A.4 : famille, nom éventuel, champ. */
+    /**
+     * {@return les sources d'addon qu'une definition acceptée nomme, dans l'ordre du document}
+     *
+     * @param root document d'une definition acceptée aux étapes 1 à 3
+     */
+    static List<SourceReference> addonSources(JsonObject root) {
+        DefinitionChecker checker = new DefinitionChecker();
+        checker.extensions = VehicleExtensions.withoutCode();
+        checker.version = versionOf(root);
+        checker.walk(SchemaOne.rootOf(checker.version), root, "$");
+        return List.copyOf(checker.addonSources);
+    }
+
+    /** ANNEXE A.4 : famille, nom éventuel, champ ; au schéma 10, ou la source qu'un mod enregistre (ADR-190 D1). */
     private void source(String value, String path) {
+        if (version >= 10 && VehicleExtensions.ADDON_SOURCE.matcher(value).matches()) {
+            addonSources.add(new SourceReference(value, path));
+            if (!extensions.codeAbsent() && extensions.addonSource(value).isEmpty()) {
+                invalid(path, "source « " + value + " » inconnue : aucun mod ne l'enregistre (ADR-190 D1)");
+            }
+            return;
+        }
         for (SourceFamily family : SchemaOne.SOURCES) {
             String head = family.prefix() + ".";
             if (!value.startsWith(head) || family.since() > version) {

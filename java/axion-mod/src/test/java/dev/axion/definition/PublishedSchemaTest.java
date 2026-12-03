@@ -36,18 +36,22 @@ class PublishedSchemaTest {
     private static final String NAMESPACE = "axion";
 
     /**
-     * Les contrôleurs de véhicule que le contenu de développement enregistre ({@code ControleursDeTest}, ADR-167 D9) :
-     * du code, qu'aucun fichier ne déclare. Le serveur les tient de leur enregistrement ; ce parcours, qui ne lit que
-     * des fichiers, les reçoit d'ici. Une fiche du dépôt qui en nommerait un autre est refusée, comme en jeu.
+     * Les contrôleurs de véhicule que le contenu de développement enregistre ({@code ControleursDeTest}, ADR-167 D9),
+     * et la source du mod témoin : du code, qu'aucun fichier ne déclare. Le serveur les tient de leur
+     * enregistrement ; ce parcours, qui ne lit que des fichiers, les reçoit d'ici. Une fiche du dépôt qui en nommerait
+     * un autre est refusée, comme en jeu.
      */
-    private static final VehicleExtensions CONTROLEURS_DE_TEST = new VehicleExtensions(Map.of(
+    private static final VehicleExtensions CODE_DE_TEST = new VehicleExtensions(Map.of(
             "axion:test/propulsion", new VehicleExtensions.Controller("axion:test/propulsion", NAMESPACE,
                     (vue, sortie) -> { }),
             "axion:test/compteur", new VehicleExtensions.Controller("axion:test/compteur", NAMESPACE,
                     (vue, sortie) -> { }),
             "axion:test/adherence", new VehicleExtensions.Controller("axion:test/adherence", NAMESPACE,
                     (vue, sortie) -> { })),
-            Map.of());
+            Map.of())
+            // La source que le mod temoin enregistre et que sa buggy electrique nomme (ADR-190 D1).
+            .withAddonSources(Map.of("example_addon:kinetic_energy", new VehicleExtensions.SourceEntry(
+                    "example_addon:kinetic_energy", "example_addon", vue -> 0.0)));
 
     /** Répertoires sans definition, dont le parcours ne ferait que coûter. */
     private static final Set<String> SKIPPED =
@@ -497,7 +501,7 @@ class PublishedSchemaTest {
             DefinitionRules rules = new DefinitionRules(true, asset -> {
                 String path = asset.substring(asset.indexOf(':') + 1);
                 return racines.stream().anyMatch(r -> Files.isRegularFile(r.resolve(path)));
-            }, false, registre, PhysicsMaterials.empty(), TireProfiles.empty(), CONTROLEURS_DE_TEST);
+            }, false, registre, PhysicsMaterials.empty(), TireProfiles.empty(), CODE_DE_TEST);
             try {
                 DefinitionRegistry.read(location, Files.readAllBytes(file), rules);
             } catch (DefinitionException refusal) {

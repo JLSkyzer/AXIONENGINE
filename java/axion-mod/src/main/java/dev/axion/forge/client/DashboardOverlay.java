@@ -361,7 +361,8 @@ public final class DashboardOverlay {
                 shown.variables(), assembly.seatsOccupied(), renderTick * ServerClock.TICK_MILLIS / 1000.0,
                 ProceduralTracks.worldTime(level.getDayTime()), level.getBrightness(LightLayer.SKY, at),
                 level.getRainLevel(partialTick), assembly.socketReadings(), ClientPrediction.localSeat(assembly),
-                assembly.sensorState());
+                assembly.sensorState())
+                .withParameters(() -> ProceduralTracks.ParameterValues.of(assembly.parameters()));
     }
 
     private static ProceduralTracks.Probe[] probes(AxionRuntime runtime, AxionEntity assembly,

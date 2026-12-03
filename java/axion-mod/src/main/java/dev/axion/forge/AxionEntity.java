@@ -2026,7 +2026,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 AssemblyState.VariableValues.of(values, seats), seatsOccupied(),
                 tick * dev.axion.net.ServerClock.TICK_MILLIS / 1000.0, ProceduralTracks.worldTime(here.getDayTime()),
                 here.getBrightness(net.minecraft.world.level.LightLayer.SKY, at), here.getRainLevel(1f),
-                socketReadings(), -1, sensorState());
+                socketReadings(), -1, sensorState())
+                .withParameters(() -> ProceduralTracks.ParameterValues.of(parameters()));
     }
 
     /**

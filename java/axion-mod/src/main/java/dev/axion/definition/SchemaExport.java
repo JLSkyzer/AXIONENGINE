@@ -276,6 +276,10 @@ public final class SchemaExport {
                 alternatives.add(family.prefix() + "\\.[ -~]{1,64}\\." + fields);
             }
         }
+        if (version >= 10) {
+            // ADR-190 D1 : la source qu'un mod enregistre.
+            alternatives.add(VehicleExtensions.ADDON_SOURCE.pattern());
+        }
         return alternatives.toString();
     }
 

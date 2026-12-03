@@ -380,6 +380,7 @@ public final class AxionForgeEntrypoint {
             // les tuiles passent d'abord, ce que ces corps occupent en tête.
             // ADR-174 D1 : l'isolement des écouteurs des mods.
             ContentListeners.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
+            dev.axion.render.AddonReads.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
             assemblyRuntime = new AssemblyRuntime(
                     runtime::definitions,
                     runtime::compiledDefinition,

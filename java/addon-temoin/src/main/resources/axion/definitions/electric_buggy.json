@@ -1,5 +1,5 @@
 {
-  "schema": 8,
+  "schema": 10,
   "asset": "axion:models/example/buggy.glb",
   "kind": "vehicle",
   "physics": { "mass": 380.0, "center_of_mass": [0.0, 0.45, 0.0] },
@@ -52,7 +52,9 @@
     "default": true,
     "gauges": [
       { "name": "battery", "kind": "bar", "source": "energy.battery_pack.ratio", "min": 0, "max": 1, "label": "gauge.example_addon.battery",
-        "anchor": "bottom_right", "offset": [-110, -40] }
+        "anchor": "bottom_right", "offset": [-110, -40] },
+      { "name": "motion_energy", "kind": "bar", "source": "example_addon:kinetic_energy", "min": 0, "max": 40, "label": "gauge.example_addon.motion_energy",
+        "anchor": "bottom_right", "offset": [-110, -56] }
     ]
   }
 }
