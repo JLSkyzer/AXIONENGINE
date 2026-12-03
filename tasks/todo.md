@@ -4022,6 +4022,14 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            `setScale` en 0,85 ms. Une première course rouge à 408 ms de latence (coupure de la prédiction à 400 ms), non
            reproduite, non élucidée : voir la précision d'ADR-189. Longueur d'un treuil à l'échelle prouvée (GameTest rouge sous mutation de `scaleLengths`, 2026-12-03).
            Ouverts : client sans l'addon, assembly portée, origine du mod appelant, mutation de `PersistedState.scaled`.
+     - [ ] CAP-11, derniers manques de M5 : [ADR-190](../docs/decisions/ADR-190.md) **accepté** par Killian le 2026-12-03
+           (Q1 à Q4 comme recommandé ; A42). Tranches : 1 nodes par l'API ; 2 sections de pièce (schéma 10) ; 3 sources
+           d'addon ; 4 canaux d'addon ; 5 données envoyées aux clients (protocole) ; 6 grille D7, guides, exemples.
+     - [ ] CAP-52 : `japicmp` en CI (Killian, 2026-12-03).
+     - [ ] CAP-53 : mesurer les autres sous-systèmes, puis proposer l'extension du parallélisme sans la coder (Killian,
+           2026-12-03).
+     - [ ] Traque de `adr188_unRapportRegleEnRouteEstSuivi` : passes de GameTests une par une autorisées (5 au plus,
+           2026-12-03).
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en
            œuvre : écouteurs de la vie d'une assembly, des chocs et des commandes du conducteur ; coût d'un écouteur de
            chocs non mesuré.

@@ -132,7 +132,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
-| [ADR-190](ADR-190.md) | Les derniers manques de l'API d'addon en M5 : sources, canaux, données envoyées aux clients, sections de pièce, nodes (CAP-11) | 2026-12-03 | proposé |
+| [ADR-190](ADR-190.md) | Les derniers manques de l'API d'addon en M5 : sources, canaux, données envoyées aux clients, sections de pièce, nodes (CAP-11) | 2026-12-03 | accepté |
 | [ADR-187](ADR-187.md) | Écouter la vie d'une assembly : apparition, retrait, chocs, commandes du conducteur (CAP-11) | 2026-11-27 | accepté |
 | [ADR-166](ADR-166.md) | La version d'API qu'un addon exige, le kit de GameTest et le validateur hors jeu | 2026-11-12 | accepté |
 | [ADR-165](ADR-165.md) | Les addons exigés à la connexion, et ce qu'un administrateur règle sans code | 2026-11-11 | accepté |
