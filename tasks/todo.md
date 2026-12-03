@@ -4001,7 +4001,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
      - [ ] CAP-34, restes de M5 : [ADR-188](../docs/decisions/ADR-188.md) **accepté** par Killian le 2026-12-02 (A40,
            Q1 à Q4 comme recommandé) : joints engrenage et crémaillère par couplage de deux joints, échelle d'une
            definition ; ABI 45, schéma 9. Tranches : 1 couplage natif et ABI 45 (FAITE le 2026-12-02) ; 2 schéma 9, compilation, validateur (FAITE le 2026-12-02,
-           preuve en jeu le même jour : `test/joints/engrenage`, GameTest `adr188_unCouplageEntraineLaSecondeRoue`) ;
+           preuve en jeu le même jour : `test/joints/engrenage`, GameTest `adr188_unCouplageEntraineLaSecondeRoue`) ; **intermittent à surveiller** (2026-12-03) : `adr188_unRapportRegleEnRouteEstSuivi` a échoué
+           3 fois sur 8 lancements locaux (« première roue a encore avancé de 0,5 rad : -2,86 puis -9,14 ») avant et après le cumul de l'angle ; le test
+           dit maintenant les angles lus à l'échec, la cause reste à trouver à la prochaine occurrence ;
            3 rapport réglable par instance (FAITE le 2026-12-02 : `coupling.<nom>.ratio` en valeur absolue,
            `SET_PARAMETERS` de 168 octets, ABI 46) ; 4 échelle d'une definition (FAITE le 2026-12-02 : `scale` au schéma 9,
            option d'asset `definition_scale`, variante du registre, `DefinitionScale`, `COMPILER_VERSION` 16, GameTest
