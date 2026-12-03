@@ -521,3 +521,179 @@ fn t891_une_corde_posee_a_n_importe_quel_instant_se_tend_et_rompt() {
         "posée à ces pas, la corde ne s'est jamais tendue : {ratees:?}"
     );
 }
+
+/// Un monde au pas `dt`, avec de quoi rattraper un tick de jeu au pas le plus long.
+fn monde_au_pas(dt: f32, gravite: bool) -> PhysicsWorld {
+    let mut world = PhysicsWorld::new(PhysicsConfig::new(dt, 8).expect("configuration"));
+    if !gravite {
+        world.set_gravity(Vec3::ZERO);
+    }
+    world
+}
+
+/// La chaîne de huit attelages de T-893, poussée au bout : l'écart le plus grand entre deux ancrages, en mètres,
+/// pendant dix secondes puis au dernier tick.
+fn chaine(dt: f32) -> (f32, f32) {
+    let mut world = monde_au_pas(dt, true);
+    let maillons: Vec<BodyId> = (0..9)
+        .map(|rang| {
+            caisse(
+                &mut world,
+                Vec3::new(0.0, -1.0 - rang as f32, 0.0),
+                Vec3::splat(0.3),
+            )
+        })
+        .collect();
+    let (haut, bas) = (Vec3::new(0.0, 0.5, 0.0), Vec3::new(0.0, -0.5, 0.0));
+    world
+        .attach(
+            100,
+            assembly(1),
+            maillons[0],
+            AttachEnd::World(Vec3::new(0.0, -0.5, 0.0)),
+            &attache(attachment_kind::HITCH, haut),
+        )
+        .unwrap();
+    for rang in 0..8 {
+        world
+            .attach(
+                rang as u32,
+                assembly(rang as u32 + 1),
+                maillons[rang],
+                AttachEnd::Body {
+                    assembly: assembly(rang as u32 + 2),
+                    body: maillons[rang + 1],
+                    frame: (haut, Quat::IDENTITY),
+                },
+                &attache(attachment_kind::HITCH, bas),
+            )
+            .unwrap();
+    }
+    world.apply_impulse(maillons[8], Vec3::new(200.0, 0.0, 0.0), Vec3::ZERO, false);
+    let (mut pire, mut fin) = (0.0f32, 0.0f32);
+    for _ in 0..200 {
+        world.advance(TICK);
+        fin = (0..8)
+            .map(|rang| {
+                ancrage(&world, maillons[rang], bas).distance(ancrage(
+                    &world,
+                    maillons[rang + 1],
+                    haut,
+                ))
+            })
+            .fold(0.0, f32::max);
+        pire = pire.max(fin);
+    }
+    (pire, fin)
+}
+
+/// 500 kg lâchés au bout d'une corde de 3 m molle de 50 cm : le dépassement le plus grand de sa longueur, en mètres,
+/// puis celui qui reste au bout de cinq secondes.
+fn corde_retendue(dt: f32) -> (f32, f32) {
+    let mut world = monde_au_pas(dt, true);
+    let charge = caisse(&mut world, Vec3::new(0.0, -3.0, 0.0), Vec3::splat(0.5));
+    let haut = Vec3::new(0.0, 0.5, 0.0);
+    world
+        .attach(
+            1,
+            assembly(1),
+            charge,
+            AttachEnd::World(Vec3::ZERO),
+            &attache(attachment_kind::ROPE, haut),
+        )
+        .unwrap();
+    let (mut pire, mut fin) = (0.0f32, 0.0f32);
+    for _ in 0..100 {
+        world.advance(TICK);
+        fin = ancrage(&world, charge, haut).length() - 3.0;
+        pire = pire.max(fin);
+    }
+    (pire, fin)
+}
+
+/// Un treuil remonte 256 kg de 5 m à 2 m à 1 m/s : le dépassement le plus grand de la longueur de la corde, en
+/// mètres, et la hauteur de la charge au bout de quatre secondes.
+fn treuil_qui_remonte(dt: f32) -> (f32, f32) {
+    let mut world = monde_au_pas(dt, true);
+    let charge = caisse(&mut world, Vec3::new(0.0, -5.0, 0.0), Vec3::splat(0.4));
+    let mut treuil = attache(attachment_kind::WINCH, Vec3::ZERO);
+    treuil.length = 5.0;
+    world
+        .attach(
+            1,
+            assembly(1),
+            charge,
+            AttachEnd::World(Vec3::ZERO),
+            &treuil,
+        )
+        .unwrap();
+    assert!(world.set_attachment_target(1, 2.0));
+    let mut pire = 0.0f32;
+    for _ in 0..80 {
+        world.advance(TICK);
+        let longueur = world.attachment_reports()[0].length;
+        pire = pire.max(position(&world, charge).length() - longueur);
+    }
+    (pire, position(&world, charge).y)
+}
+
+/// Le temps réel d'un tick de jeu pour 32 attelages de deux caisses qui tombent, avec ou sans leurs attaches, en
+/// millisecondes ; le minimum de cinq passes.
+fn cout_des_attelages(dt: f32, attaches: bool) -> f64 {
+    (0..5)
+        .map(|_| {
+            let mut world = monde_au_pas(dt, true);
+            for rang in 0..32u32 {
+                let x = rang as f32 * 10.0;
+                let voiture = caisse(&mut world, Vec3::new(x, 0.0, 0.0), Vec3::new(1.0, 0.5, 0.5));
+                let remorque = caisse(
+                    &mut world,
+                    Vec3::new(x - 2.2, 0.0, 0.0),
+                    Vec3::new(1.0, 0.4, 0.5),
+                );
+                if attaches {
+                    world
+                        .attach(
+                            rang,
+                            assembly(2 * rang + 1),
+                            voiture,
+                            AttachEnd::Body {
+                                assembly: assembly(2 * rang + 2),
+                                body: remorque,
+                                frame: (Vec3::new(1.1, 0.0, 0.0), Quat::IDENTITY),
+                            },
+                            &attache(attachment_kind::HITCH, Vec3::new(-1.1, 0.0, 0.0)),
+                        )
+                        .unwrap();
+                }
+                world.apply_impulse(voiture, Vec3::new(400.0, 0.0, 100.0), Vec3::ZERO, false);
+            }
+            let debut = std::time::Instant::now();
+            for _ in 0..400 {
+                world.advance(TICK);
+            }
+            debut.elapsed().as_secs_f64() * 1e3 / 400.0
+        })
+        .fold(f64::MAX, f64::min)
+}
+
+#[test]
+#[ignore = "mesure : à lancer à la main, en release"]
+fn cap53_frequences_des_attaches() {
+    for hz in [30.0f32, 60.0, 120.0] {
+        let dt = 1.0 / hz;
+        let (chaine_pire, chaine_fin) = chaine(dt);
+        let (corde_pire, corde_fin) = corde_retendue(dt);
+        let (treuil_pire, treuil_haut) = treuil_qui_remonte(dt);
+        println!(
+            "CAP53 attaches {hz:>3} Hz : chaîne écart max {:.1} mm, fin {:.1} mm ; corde dépassement max {:.1} mm,              fin {:.1} mm ; treuil dépassement max {:.1} mm, charge à {treuil_haut:.3} m ; 32 attelages {:.3} ms/tick,              sans attaches {:.3}",
+            chaine_pire * 1e3,
+            chaine_fin * 1e3,
+            corde_pire * 1e3,
+            corde_fin * 1e3,
+            treuil_pire * 1e3,
+            cout_des_attelages(dt, true),
+            cout_des_attelages(dt, false)
+        );
+    }
+}

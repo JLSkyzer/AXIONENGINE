@@ -4034,6 +4034,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            si un contenu en a besoin.
      - [ ] CAP-52 : `japicmp` en CI (Killian, 2026-12-03).
      - [ ] CAP-53 : mesurer les autres sous-systèmes, puis proposer l'extension du parallélisme sans la coder (Killian,
+       - [x] 2026-12-03 : attaches, corde et treuil selon le pas physique (`docs/mesures/CAP-53-attaches-2026-12-03.md`) —
+             la corde s'allonge selon la fréquence (101 / 155 / 269 mm à 30 / 60 / 120 Hz sous 500 kg) : rien changé,
+             à traiter avant toute fréquence réglable. Restent : animation et prédiction du client, puis la proposition.
            2026-12-03).
      - [ ] Traque de `adr188_unRapportRegleEnRouteEstSuivi` : passes de GameTests une par une autorisées (5 au plus,
            2026-12-03). Vert à toutes les passes du 2026-12-03 au soir (18:25 dédiée, 18:44, 19:01, 19:05, 19:41) ; aucune
