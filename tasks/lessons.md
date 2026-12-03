@@ -3036,3 +3036,14 @@ journal (`Running test batch`) et relancer tout. Pas de rustine qui retire une g
 
 **Règle.** Cumuler le chemin parcouru d'un tick à l'autre plutôt que lire une fenêtre ; attendre la convergence d'une grandeur physique (`thenWaitUntil`, tolérance), jamais un délai fixe ni la lecture dans le tick de la consigne. Une corde sans longueur déclarée dit 0. Ne pas toucher aux sources pendant un lancement de GameTests. Un test qui échoue avant son `discard` laisse ses variantes tenues : les tests de comptage de variantes suivants rougissent par ricochet (hypothèse, vue à la passe mutée du 2026-12-03).
 
+
+## 2026-12-03 — Un build vert peut cacher un test rouge quand ce que le test lit n'est pas déclaré en entrée
+
+**Ce qui a mal tourné.** `slotted_crate.json`, ajoutée au mod témoin (ADR-190 tranche 2), portait à 6 le nombre de definitions que
+`ContentCheckTest.leTemoinPasse` attend à 5. `./gradlew build` est sorti vert et la tranche a été poussée.
+
+**Cause.** Le test lit `java/addon-temoin/src/main/resources` par une propriété système ; Gradle ne connaît pas ces fichiers comme
+entrée de la tâche de test, qui est restée à jour (up-to-date).
+
+**Règle.** Tout fichier du dépôt qu'un test lit hors de son propre module se déclare par `inputs.files` sur la tâche de test.
+Après avoir ajouté un fichier de contenu, chercher les tests qui comptent ce contenu.

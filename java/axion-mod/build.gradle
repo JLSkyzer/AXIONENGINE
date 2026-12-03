@@ -1027,6 +1027,8 @@ tasks.named('test', Test).configure {
     // Les schemas publies (definition, persistence-5.md) sont lus par les tests : declares en
     // entree, un document modifie seul relance les tests au lieu de les laisser a jour.
     inputs.files(rootProject.fileTree('docs/schema')).withPropertyName('axion.publishedSchemas')
+    // ContentCheckTest lit le contenu du temoin : un fichier de plus doit relancer les tests.
+    inputs.files(rootProject.fileTree('java/addon-temoin/src/main/resources')).withPropertyName('axion.temoinResources')
     systemProperty 'axion.schema.update', System.getProperty('axion.schema.update', 'false')
     testLogging {
         events 'failed'
