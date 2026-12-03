@@ -580,7 +580,7 @@ pub const CLIENT: &[ConfigOption] = &[
     .en("Allows compute shaders. Used only if GL 4.3 is available."),
     ip(
         "render.max_skinned_instances",
-        64,
+        128,
         "Nombre maximal d'instances skinnées par frame ; au-delà, les plus lointaines se dessinent au repos (R-791).",
     )
     .en("Maximum number of skinned instances per frame; beyond it, the farthest are drawn at rest (R-791)."),

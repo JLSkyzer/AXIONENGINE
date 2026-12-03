@@ -86,13 +86,50 @@ dessin. Un mesh skinné suit la palette de ses os — `monde(node de l'os) × li
 par sommet, et se pose à la racine de l'assembly :
 
 - **backend natif** : sur le GPU (variante `SKINNED`), la palette lue dans un TBO, ou par pages d'un UBO
-  quand le TBO ne suffit pas (C-66). `render.max_skinned_instances` (64) la réserve aux instances les
-  plus proches ; les autres se dessinent au repos, comptées par `axion.render.skinned_capped` ;
+  quand le TBO ne suffit pas (C-66). Le niveau de qualité `skinning` la réserve aux 16, 32, 64 ou 128
+  instances les plus proches (voir « Qualité »), sans dépasser `render.max_skinned_instances` (128) ; les
+  autres se dessinent au repos, comptées par `axion.render.skinned_capped`. Forcé à `off`, il skinne au CPU
+  comme le vanilla, sous le même plafond de sommets, dans un tampon de sommets à lui : un dessin par mesh et
+  par instance, sans instancing ;
 - **backend vanilla** : sur le CPU, à l'émission des sommets, chaque mesh une fois par frame (R-742).
   `render.vanilla_max_skinned_vertices` (50 000 par frame) borne les sommets skinnés, les instances les
   plus proches d'abord ; les autres restent au repos, comptées par `axion.render.vanilla_skinned_capped`.
 
 La déformation continue, qui s'y ajoute, vient avec la M6.
+
+## Qualité
+
+Le gouverneur de qualité (C-77, [ADR-192](../decisions/ADR-192.md)) règle ce que le rendu sait déjà faire
+varier. En M5, deux sous-systèmes ont des niveaux, de Q-0 à Q-4 (`off`, `low`, `medium`, `high`, `ultra`) :
+
+| Sous-système | Niveaux | Choix automatique |
+|---|---|---|
+| `skinning` | `off` : au CPU ; `low` à `ultra` : 16, 32, 64, 128 instances sur le GPU | part de `medium`, entre `low` et `ultra` |
+| `lighting` | `off` : backend vanilla ; `low` : backend natif | celui du backend en place |
+
+Les autres (`deformation`, `particles`, `shadows`, `decals`, `occlusion`, `collider_refit`, `reflections`,
+`parallax`) n'ont pas encore de niveau : le demander est refusé, en nommant le jalon qui l'apporte.
+
+Le gouverneur mesure le temps CPU des passes d'AXION par fenêtres de 100 images, et décide sur leur p95 :
+au-dessus de `budgets.render_prep_ns` trois fenêtres de suite, il descend `skinning` d'un niveau ; sous 60 %
+du budget pendant 30 s, il le remonte ; jamais deux changements en moins de 10 s. Chaque changement est
+journalisé avec sa cause. Un budget à 0 ne limite rien : le niveau monte alors jusqu'au plus haut utile.
+Un niveau forcé n'est jamais changé.
+
+La commande, côté client, vaut pour la session :
+
+```text
+/axion render quality                       état de chaque sous-système, et la machine
+/axion render quality skinning              un seul
+/axion render quality skinning high         forcer un niveau
+/axion render quality skinning auto         le rendre au gouverneur
+/axion render quality lighting off          passer au backend vanilla
+```
+
+Dans `axion-client.toml`, `quality.<sous-système>` (`auto` par défaut) rend un niveau durable.
+`render.backend = native` ou `vanilla` l'emporte sur `quality.lighting`. Au démarrage, le journal dit le
+profil retenu, les cœurs et la mémoire vidéo quand le pilote la donne (`GL_NVX_gpu_memory_info` ou
+`GL_ATI_meminfo`).
 
 ## Déclencher un clip sans Java
 
@@ -231,7 +268,8 @@ le temps CPU des passes d'AXION par frame (`budgets.render_prep_ns`), la mémoir
 dépassements (`budgets.gpu_mem_bytes`), les instances et les triangles dessinés
 (`budgets.max_visible_instances`, `budgets.max_triangles_frame`), et les jauges `axion.render.*` :
 backend actif, octets de textures et de maillages, évictions, palier de dégradation, objets GL
-vivants, état des shaders du natif. Sur un client relié à un serveur distant, où la commande
+vivants, état des shaders du natif, et les niveaux de qualité (`axion.quality.skinning_level`,
+`axion.quality.lighting_level`, `axion.quality.changes`). Sur un client relié à un serveur distant, où la commande
 tourne sur le serveur, `/axion metrics export client` écrit l'export du client (ADR-144 §2). Sous
 le backend natif, le temps GPU de ses passes opaque et translucide est relevé par horodatages GPU,
 lus quelques frames plus tard sans jamais attendre le GPU (`axion.render.gpu_opaque_ns`,
@@ -255,7 +293,8 @@ travers la peau. La CI le joue à chaque push.
 
 ## Ce qui n'existe pas encore
 
-Niveaux de qualité Q-0 à Q-4, sonde d'environnement (C-81) et tone mapping (C-83), effet des
+Niveaux de qualité des sous-systèmes autres que `skinning` et `lighting`, dégradation de la distance et
+du LOD par le gouverneur (ADR-192 D3, à venir en M5), sonde d'environnement (C-81) et tone mapping (C-83), effet des
 définitions autres que `CUTOUT` et `SKINNED` (déformation, parallax, clearcoat, sheen, anisotropie,
 décalques, ombres reçues, SSR), occlusion culling (C-82, M9), temps GPU par matériau, d'ombre et de
 décalques (M9, avec ces passes).

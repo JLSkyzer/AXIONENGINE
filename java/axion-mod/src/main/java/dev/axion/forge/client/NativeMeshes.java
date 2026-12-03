@@ -34,6 +34,9 @@ import org.lwjgl.system.MemoryUtil;
  * tient dans {@code MeshCache}, qui fait {@link #evict} les maillages des assets qu'il décharge (R-750,
  * ADR-133 D3).
  *
+ * <p>Les sommets que le backend skinne au CPU (ADR-192 D3) passent par un tampon de flux et son VAO, au même
+ * format, qui lit les indices dans l'arène de l'asset.
+ *
  * <p>Les téléversements passent par {@code GL_COPY_WRITE_BUFFER}, jamais par le tampon d'indices,
  * qui appartient au VAO lié. Render thread seul (R-751, INV-12).
  */
@@ -48,8 +51,9 @@ final class NativeMeshes implements AutoCloseable {
      *
      * @param allocation sa place dans son arène
      * @param vao le VAO de son arène
+     * @param indexBuffer le tampon d'indices de son arène
      */
-    record GpuAsset(ArenaAllocator.Allocation allocation, int vao) {
+    record GpuAsset(ArenaAllocator.Allocation allocation, int vao, int indexBuffer) {
 
         /** {@return le décalage de base d'un dessin de ce mesh : son premier sommet dans l'arène} */
         int baseVertex(GeometryTransfer.Mesh mesh) {
@@ -71,6 +75,14 @@ final class NativeMeshes implements AutoCloseable {
     private final int instanceBuffer;
     private long instanceCapacity;
     private long frame;
+
+    /** Le tampon de flux des sommets skinnés au CPU et son VAO, créés au premier usage ; 0 d'ici là. */
+    private int skinnedBuffer;
+    private int skinnedVao;
+    private long skinnedCapacity;
+
+    /** Le tampon d'indices que le VAO de flux désigne, ou 0. */
+    private int skinnedIndices;
 
     NativeMeshes() {
         RenderSystem.assertOnRenderThread();
@@ -116,6 +128,41 @@ final class NativeMeshes implements AutoCloseable {
     }
 
     /**
+     * Téléverse les sommets skinnés au CPU d'une passe (ADR-192 D3), depuis le début du tampon de flux :
+     * orphelin, puis rempli ; agrandi par doublement.
+     *
+     * @param vertices sommets au format du §19.4, de la position à la limite, dans un tampon direct
+     */
+    void uploadSkinned(ByteBuffer vertices) {
+        RenderSystem.assertOnRenderThread();
+        if (skinnedVao == 0) {
+            createSkinned();
+        }
+        long needed = vertices.remaining();
+        if (needed > skinnedCapacity) {
+            skinnedCapacity = Math.max(needed, Math.max(ArenaAllocator.VERTEX_BYTES * 4096L, skinnedCapacity * 2));
+        }
+        GL15.glBindBuffer(GL31.GL_COPY_WRITE_BUFFER, skinnedBuffer);
+        GL15.glBufferData(GL31.GL_COPY_WRITE_BUFFER, skinnedCapacity, GL15.GL_STREAM_DRAW);
+        GL15.glBufferSubData(GL31.GL_COPY_WRITE_BUFFER, 0, vertices);
+        GL15.glBindBuffer(GL31.GL_COPY_WRITE_BUFFER, 0);
+    }
+
+    /**
+     * Lie le VAO de flux, ses indices pris dans l'arène d'un asset.
+     *
+     * @param gpu l'asset dont un mesh skinné au CPU se dessine
+     * @return le VAO lié
+     */
+    int bindSkinned(GpuAsset gpu) {
+        RenderSystem.assertOnRenderThread();
+        GL30.glBindVertexArray(skinnedVao);
+        GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, gpu.indexBuffer());
+        skinnedIndices = gpu.indexBuffer();
+        return skinnedVao;
+    }
+
+    /**
      * Pointe les attributs d'instance du VAO lié sur le bloc de rang {@code index}.
      *
      * @param index rang du bloc dans le tampon d'instances
@@ -155,7 +202,7 @@ final class NativeMeshes implements AutoCloseable {
      * place déjà rendue.
      */
     long gpuBytes() {
-        return allocator.gpuBytes() + instanceCapacity;
+        return allocator.gpuBytes() + instanceCapacity + skinnedCapacity;
     }
 
     /** Tout est rendu sans délai — rechargement de ressources (R-752), sortie du monde. */
@@ -179,6 +226,15 @@ final class NativeMeshes implements AutoCloseable {
     @Override
     public void close() {
         releaseAll();
+        if (skinnedVao != 0) {
+            GL30.glDeleteVertexArrays(skinnedVao);
+            GL15.glDeleteBuffers(skinnedBuffer);
+            NativeGlObjects.deleted();
+            NativeGlObjects.deleted();
+            skinnedVao = 0;
+            skinnedBuffer = 0;
+            skinnedCapacity = 0;
+        }
         GL15.glDeleteBuffers(instanceBuffer);
         NativeGlObjects.deleted();
     }
@@ -198,7 +254,7 @@ final class NativeMeshes implements AutoCloseable {
         if (indexBytes > 0) {
             write(arena.indexBuffer(), place.indexOffset(), mesh.indexData());
         }
-        return new GpuAsset(place, arena.vao());
+        return new GpuAsset(place, arena.vao(), arena.indexBuffer());
     }
 
     /** Le maillage d'un asset que le budget GPU décharge rend sa place (R-750). */
@@ -245,6 +301,22 @@ final class NativeMeshes implements AutoCloseable {
                 GL15.GL_STATIC_DRAW);
         GL15.glBindBuffer(GL31.GL_COPY_WRITE_BUFFER, 0);
 
+        int vao = vertexArray(vertexBuffer);
+        // Le tampon d'indices est un état du VAO : lié ici, une fois.
+        GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
+        instanceLocations();
+        return new ArenaGl(vertexBuffer, indexBuffer, vao);
+    }
+
+    private void createSkinned() {
+        skinnedBuffer = GL15.glGenBuffers();
+        NativeGlObjects.created();
+        skinnedVao = vertexArray(skinnedBuffer);
+        instanceLocations();
+    }
+
+    /** Un VAO, laissé lié, dont les sommets se lisent dans {@code vertexBuffer} au format du §19.4. */
+    private static int vertexArray(int vertexBuffer) {
         int vao = GL30.glGenVertexArrays();
         NativeGlObjects.created();
         GL30.glBindVertexArray(vao);
@@ -261,8 +333,11 @@ final class NativeMeshes implements AutoCloseable {
         intAttribute(6, 4, GL11.GL_UNSIGNED_BYTE, stride, 32);
         floatAttribute(7, 4, GL11.GL_UNSIGNED_BYTE, true, stride, 36);
         intAttribute(8, 2, GL11.GL_UNSIGNED_BYTE, stride, 40);
-        // Le tampon d'indices est un état du VAO : lié ici, une fois.
-        GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
+        return vao;
+    }
+
+    /** Branche les attributs d'instance sur le VAO lié, puis le délie. */
+    private void instanceLocations() {
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, instanceBuffer);
         for (int location = InstanceLayout.MODEL_LOCATION; location <= InstanceLayout.LAST_LOCATION; location++) {
             GL20.glEnableVertexAttribArray(location);
@@ -271,7 +346,6 @@ final class NativeMeshes implements AutoCloseable {
         instanceAttributes(0);
         GL30.glBindVertexArray(0);
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-        return new ArenaGl(vertexBuffer, indexBuffer, vao);
     }
 
     /** Les attributs du bloc d'instance, lus à {@code base} dans le tampon d'instances lié. */
@@ -300,7 +374,14 @@ final class NativeMeshes implements AutoCloseable {
         GL30.glVertexAttribIPointer(location, size, type, stride, offset);
     }
 
-    private static void destroy(ArenaGl arena) {
+    private void destroy(ArenaGl arena) {
+        if (arena.indexBuffer() == skinnedIndices) {
+            // Un VAO délié garde son tampon d'indices en vie : le VAO de flux rend celui-ci.
+            GL30.glBindVertexArray(skinnedVao);
+            GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0);
+            GL30.glBindVertexArray(0);
+            skinnedIndices = 0;
+        }
         GL30.glDeleteVertexArrays(arena.vao());
         GL15.glDeleteBuffers(arena.vertexBuffer());
         GL15.glDeleteBuffers(arena.indexBuffer());

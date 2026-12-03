@@ -36,6 +36,11 @@ public enum QualitySubsystem {
         return name().toLowerCase(Locale.ROOT);
     }
 
+    /** {@return l'option qui force son niveau, ou vide : le refit n'en a pas} */
+    public Optional<String> option() {
+        return this == COLLIDER_REFIT ? Optional.empty() : Optional.of("quality." + token());
+    }
+
     /** {@return vrai si ce sous-système a des niveaux} */
     public boolean delivered() {
         return highest != null;

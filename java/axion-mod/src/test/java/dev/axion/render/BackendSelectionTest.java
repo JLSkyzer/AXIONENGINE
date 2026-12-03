@@ -27,6 +27,14 @@ class BackendSelectionTest {
     }
 
     @Test
+    void unEclairageForceAQ0DemandeVanillaSaufSiRenderBackendNommeLeNatif() {
+        // ADR-192 D1 : lighting est le choix du backend ; render.backend explicite l'emporte.
+        assertEquals(Kind.VANILLA, BackendSelection.select("auto", true, false, true).kind());
+        assertEquals(Kind.NATIVE, BackendSelection.select("native", true, false, true).kind());
+        assertEquals(Kind.VANILLA, BackendSelection.select("vanilla", true, false, false).kind());
+    }
+
+    @Test
     void sansNatifToutRetombeSurVanilla() {
         // R-1491 : vanilla est le repli universel, jamais un chemin mort.
         assertEquals(Kind.VANILLA, BackendSelection.select("auto", false, false).kind());

@@ -40,6 +40,21 @@ public final class BackendSelection {
      * @return le backend retenu et sa raison
      */
     public static Selection select(String requested, boolean nativeAvailable, boolean shaderpackActive) {
+        return select(requested, nativeAvailable, shaderpackActive, false);
+    }
+
+    /**
+     * Choisit le backend, l'éclairage forcé compris (ADR-192 D1) : Q-0 demande le backend vanilla quand
+     * {@code render.backend} ne nomme rien.
+     *
+     * @param requested valeur de {@code render.backend}
+     * @param nativeAvailable vrai si le backend natif est livré et initialisable
+     * @param shaderpackActive vrai si un shaderpack est en usage
+     * @param vanillaLighting vrai si {@code lighting} est forcé à Q-0
+     * @return le backend retenu et sa raison
+     */
+    public static Selection select(
+            String requested, boolean nativeAvailable, boolean shaderpackActive, boolean vanillaLighting) {
         if (shaderpackActive) {
             return new Selection(Kind.VANILLA, "shaderpack en usage : backend vanilla obligatoire");
         }
@@ -47,6 +62,9 @@ public final class BackendSelection {
             return new Selection(Kind.VANILLA, "render.backend = vanilla");
         }
         String asked = "native".equals(requested) ? "native" : "auto";
+        if (vanillaLighting && "auto".equals(asked)) {
+            return new Selection(Kind.VANILLA, "éclairage forcé à Q-0 : backend vanilla");
+        }
         if (nativeAvailable) {
             return new Selection(Kind.NATIVE, "render.backend = " + asked);
         }

@@ -2440,7 +2440,7 @@ clé = (programme, matériau, mesh, LOD, blend, variante de déformation)
 ```
 
 - R-790 : le chemin TBO est le chemin par défaut ; l'UBO paginé est le repli (H-04).
-- R-791 : plafond `render.max_skinned_instances` (défaut 64) ; au-delà, pose de repos, avec métrique.
+- R-791 : plafond `render.max_skinned_instances` (défaut 128, porté de 64 par ADR-192 Q3, amendement A44 : Q-4 y tient) ; au-delà, pose de repos, avec métrique.
 - R-792 : **ordre d'application** : skinning **puis** déformation. Le sommet est d'abord transformé par la palette de bones, puis déplacé par le champ de déformation exprimé dans l'espace de la région. Cet ordre est figé et documenté (PARTIE 14.6) ; il permet à une créature animée d'être cabossée sans que la déformation ne suive les os.
 
 **Tests.** T-540..T-542, T-908 (skinning + déformation combinés).
@@ -2571,6 +2571,9 @@ Spécifié en **PARTIE 27**.
 - R-841 : le gouverneur n'affecte **jamais** la simulation autoritative serveur d'une façon qui changerait le résultat du jeu : côté serveur, il n'agit que sur des paramètres explicitement déclarés comme sans effet sur la correction (résolution de refit de collider, fréquence d'usure, LOD de particules serveur). La liste de ces paramètres est fermée et documentée.
 - R-842 : `/axion render quality <subsystem> <level>` et `/axion deform quality <level>` permettent le pilotage manuel.
 - R-843 : **le profil traverse par `axion_set_quality`** (ADR-192 D6, amendement A44). La logique du gouverneur est en Java (`dev.axion.quality`) ; le natif reçoit le `QualityProfile` de DM-18, seize octets, au changement. Un niveau au-delà de Q-4 ou un octet réservé non nul se refuse (`E-2002`) ; le profil vaut jusqu'au suivant, et borne les palettes d'os d'une frame au nombre de la table 24.2 sous `render.max_skinned_instances` — au skinning CPU (Q-0), à ce seul plafond.
+- R-844 : **ce que M5 gouverne** (ADR-192 D1, D3, amendement A44). `skinning` : Q-0 au CPU sous `render.vanilla_max_skinned_vertices`, **dans les deux backends**, Q-1 à Q-4 à 16, 32, 64, 128 instances en palettes GPU sous `render.max_skinned_instances` ; le gouverneur ne descend jamais à Q-0 sous le backend natif. `lighting` : Q-0 vanilla-compat, Q-1 PBR sans sonde ; le forcer choisit le backend, un `render.backend` explicite l'emporte, et le gouverneur n'en change pas en route. Un sous-système pas encore livré n'a aucun niveau, et le demander se refuse en nommant son jalon (R-1810).
+- R-845 : **la machine du rendu** (ADR-192 D2) : fenêtres de 100 images de préparation de rendu, décision au p95 ; trois fenêtres au-dessus de `budgets.render_prep_ns` font descendre d'un niveau, 30 s sous 60 % font remonter, au plus un changement toutes les 10 s ; un budget nul ne limite rien. Chaque changement est journalisé avec sa cause ; `axion.quality.skinning_level`, `axion.quality.lighting_level` et `axion.quality.changes` le mesurent.
+- R-846 : **le profil initial et le pilotage** (ADR-192 D7, D8) : `skinning` part de Q-2, `lighting` est celui du backend ; le journal dit le profil, les cœurs et la mémoire vidéo (`GL_NVX_gpu_memory_info` ou `GL_ATI_meminfo`, sinon inconnue). La commande de R-842 est propre au client et vaut pour la session ; l'option `quality.<sous-système>` la rend durable ; `/axion deform quality` arrive avec la déformation (M6).
 
 **Budget.** Coût propre négligeable, mesuré, sous 0,1 % d'un cœur.
 
@@ -8354,7 +8357,7 @@ anisotropy = 16                   # 1..16 ; filtrage anisotrope, borné par le G
 instancing_threshold = 4
 indirect = true                   # utilisé seulement si GL 4.3
 compute = true                    # idem
-max_skinned_instances = 64
+max_skinned_instances = 128
 max_palette_bones = 128
 max_deform_pages_per_frame = 256
 max_decals_per_assembly = 64

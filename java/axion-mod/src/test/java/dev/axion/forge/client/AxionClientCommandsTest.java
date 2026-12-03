@@ -90,6 +90,22 @@ class AxionClientCommandsTest {
     }
 
     @Test
+    @DisplayName("R-842 : /axion render quality, d'un sous-système et de son niveau, est une commande du client")
+    void qualiteDuRendu() {
+        CommandDispatcher<CommandSourceStack> dispatcher = arbre();
+        for (String commande : new String[] {"axion render quality", "axion render quality skinning",
+                "axion render quality skinning auto", "axion render quality deformation high"}) {
+            ParseResults<CommandSourceStack> parse = dispatcher.parse(commande, null);
+            assertTrue(parse.getExceptions().isEmpty(), commande);
+            assertFalse(parse.getReader().canRead(), commande);
+            assertNotNull(parse.getContext().getCommand(), commande);
+        }
+        CommandSyntaxException echec = assertThrows(
+                CommandSyntaxException.class, () -> dispatcher.execute("axion render", null));
+        assertEquals(CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand(), echec.getType());
+    }
+
+    @Test
     @DisplayName("ADR-121 : une autre racine que axion reste inconnue du client")
     void autreRacine() {
         CommandDispatcher<CommandSourceStack> dispatcher = arbre();

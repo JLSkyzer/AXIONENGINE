@@ -147,7 +147,7 @@ public final class QualityController {
         }
         if (subsystem == QualitySubsystem.LIGHTING && level(subsystem) != wanted.get()) {
             return Optional.of(nativeBackend
-                    ? "le backend natif reste en place jusqu'à la prochaine sélection"
+                    ? "render.backend = native l'emporte"
                     : "le backend natif n'est pas en place (shaderpack, render.backend ou OpenGL)");
         }
         return Optional.empty();

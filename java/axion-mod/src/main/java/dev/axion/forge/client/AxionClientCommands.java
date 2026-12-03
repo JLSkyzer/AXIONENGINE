@@ -6,11 +6,16 @@ import dev.axion.AxionMod;
 import dev.axion.debug.DebugOverlays;
 import dev.axion.debug.DevMode;
 import dev.axion.diag.MetricsExport;
+import dev.axion.quality.QualityCommands;
+import dev.axion.quality.QualityLevel;
+import dev.axion.quality.QualitySubsystem;
 import dev.axion.forge.RuntimeAccess;
 import dev.axion.lifecycle.AxionRuntime;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -23,11 +28,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Commandes client d'AXION (C-71) : {@code /axion debug <overlay> on|off} (C-67, ADR-121) et
- * {@code /axion metrics export client} (ADR-133 D1, ADR-144).
+ * Commandes client d'AXION (C-71) : {@code /axion debug <overlay> on|off} (C-67, ADR-121),
+ * {@code /axion metrics export client} (ADR-133 D1, ADR-144) et {@code /axion render quality} (R-842, ADR-192 D8).
  *
- * <p>L'état d'un overlay est propre au client (R-800) : la commande ne quitte pas le client.
- * Sa racine {@code axion} ne porte que ces deux branches complètes ; Forge transmet au serveur
+ * <p>L'état d'un overlay et les niveaux de qualité sont propres au client (R-800) : la commande ne quitte pas le
+ * client. Sa racine {@code axion} ne porte que ces branches complètes ; Forge transmet au serveur
  * toute commande client inconnue, incomplète ou à argument inconnu, si bien que
  * {@code /axion spawn}, {@code /axion metrics} et {@code /axion metrics export} y arrivent comme
  * avant. Ne sont proposés que les overlays implémentés.
@@ -53,8 +58,8 @@ public final class AxionClientCommands {
     }
 
     /**
-     * Ajoute {@code /axion debug <overlay> on|off} et {@code /axion metrics export client} au
-     * répartiteur des commandes client.
+     * Ajoute {@code /axion debug <overlay> on|off}, {@code /axion metrics export client} et
+     * {@code /axion render quality [<sous-système> [<niveau|auto>]]} au répartiteur des commandes client.
      *
      * @param dispatcher répartiteur des commandes client
      */
@@ -73,7 +78,53 @@ public final class AxionClientCommands {
                 .then(Commands.literal("export")
                         .then(Commands.literal("client")
                                 .executes(context -> exportClient(context.getSource()))));
-        dispatcher.register(Commands.literal("axion").then(debug).then(metrics));
+        LiteralArgumentBuilder<CommandSourceStack> quality = Commands.literal("quality")
+                .executes(context -> showQuality(context.getSource()));
+        List<String> words = new ArrayList<>();
+        for (QualityLevel level : QualityLevel.values()) {
+            words.add(level.token());
+        }
+        words.add("auto");
+        for (QualitySubsystem subsystem : QualitySubsystem.values()) {
+            LiteralArgumentBuilder<CommandSourceStack> branch = Commands.literal(subsystem.token())
+                    .executes(context -> say(context.getSource(),
+                            List.of(QualityCommands.describe(AxionRenderPass.quality(), subsystem))));
+            for (String word : words) {
+                branch.then(Commands.literal(word)
+                        .executes(context -> setQuality(context.getSource(), subsystem, word)));
+            }
+            quality.then(branch);
+        }
+        dispatcher.register(Commands.literal("axion")
+                .then(debug)
+                .then(metrics)
+                .then(Commands.literal("render").then(quality)));
+    }
+
+    /** L'état de la qualité de ce client, et la machine qu'il décrit (ADR-192 D7, D8). */
+    private static int showQuality(CommandSourceStack source) {
+        List<String> lines = new ArrayList<>(QualityCommands.report(AxionRenderPass.quality()));
+        lines.add(RenderHardware.probe().describe());
+        return say(source, lines);
+    }
+
+    /** Force un niveau pour la session, ou rend un sous-système au gouverneur (R-842). */
+    private static int setQuality(CommandSourceStack source, QualitySubsystem subsystem, String word) {
+        QualityCommands.Answer answer = QualityCommands.set(AxionRenderPass.quality(), subsystem, word);
+        if (!answer.applied()) {
+            source.sendFailure(Component.literal("AXION : " + String.join("\n", answer.lines())));
+            return 0;
+        }
+        // Commande qui change un état : journalisée avec son auteur (R-810).
+        LOGGER.info("AXION : qualité {} = {} demandée par {}", subsystem.token(), word, source.getTextName());
+        return say(source, answer.lines());
+    }
+
+    private static int say(CommandSourceStack source, List<String> lines) {
+        for (String line : lines) {
+            source.sendSuccess(() -> Component.literal(line), false);
+        }
+        return 1;
     }
 
     /**

@@ -7,6 +7,7 @@ import dev.axion.asset.A3dSections;
 import dev.axion.asset.AssetRegistry;
 import dev.axion.asset.NativeAssetLoader;
 import dev.axion.bootstrap.BootstrapOutcome;
+import dev.axion.bridge.NativeBridge;
 import dev.axion.config.AxionConfig;
 import dev.axion.config.ConfigLoader;
 import dev.axion.config.ConfigSchema.Scope;
@@ -22,6 +23,12 @@ import dev.axion.net.AnimationLayers;
 import dev.axion.net.Interpolation;
 import dev.axion.net.ServerClock;
 import dev.axion.physics.AssemblyBodies;
+import dev.axion.quality.QualityChange;
+import dev.axion.quality.QualityCommands;
+import dev.axion.quality.QualityController;
+import dev.axion.quality.QualityOptions;
+import dev.axion.quality.QualityProfile;
+import dev.axion.quality.QualitySubsystem;
 import dev.axion.render.AddonSinks;
 import dev.axion.render.AnimationCommands;
 import dev.axion.render.AnimationSync;
@@ -49,6 +56,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -160,6 +168,17 @@ public final class AxionRenderPass {
     private static float maxDistance = 128f;
     private static int lodBias;
 
+    /** Le gouverneur de qualité (C-77, ADR-192) : les niveaux, que la commande client force. Render thread. */
+    private static final QualityController QUALITY = new QualityController();
+
+    /** Ce que l'éclairage forcé demandait au dernier choix du backend (ADR-192 D1). */
+    private static Optional<Boolean> lightingAtSelection = Optional.empty();
+
+    /** Le contexte qui a reçu le dernier profil de qualité, et ce profil : il n'est remis qu'au changement. */
+    private static NativeCulling qualityTarget;
+    private static QualityProfile qualitySent;
+    private static boolean qualityRefusalLogged;
+
     /** {@code render.vanilla_max_skinned_vertices}, lu au choix du backend (R-742). */
     private static long vanillaMaxSkinnedVertices = 50_000L;
 
@@ -221,13 +240,18 @@ public final class AxionRenderPass {
     private static final JavaMetrics.Metric SKINNED = METRICS.gauge("axion.render.skinned", "count");
     private static final JavaMetrics.Metric SKINNED_CAPPED = METRICS.counter("axion.render.skinned_capped", "count");
     /**
-     * R-742 : les sommets que le backend vanilla a skinnés sur le CPU à la dernière frame, et les retenus que
-     * {@code render.vanilla_max_skinned_vertices} a laissés au repos.
+     * R-742 : les sommets skinnés sur le CPU à la dernière frame — par le backend vanilla, ou par le natif quand
+     * {@code skinning} y est à Q-0 (ADR-192 D3) —, et les retenus que {@code render.vanilla_max_skinned_vertices}
+     * a laissés au repos.
      */
     private static final JavaMetrics.Metric VANILLA_SKINNED_VERTICES =
             METRICS.gauge("axion.render.vanilla_skinned_vertices", "count");
     private static final JavaMetrics.Metric VANILLA_SKINNED_CAPPED =
             METRICS.counter("axion.render.vanilla_skinned_capped", "count");
+    // C-77 (ADR-192 D2) : les niveaux en vigueur et les changements qu'a décidés le gouverneur.
+    private static final JavaMetrics.Metric SKINNING_LEVEL = METRICS.gauge("axion.quality.skinning_level", "level");
+    private static final JavaMetrics.Metric LIGHTING_LEVEL = METRICS.gauge("axion.quality.lighting_level", "level");
+    private static final JavaMetrics.Metric QUALITY_CHANGES = METRICS.counter("axion.quality.changes", "count");
     private static final JavaMetrics.Metric SHADER_REFUSED = METRICS.gauge("axion.render.shader.refused", "count");
     private static final JavaMetrics.Metric SHADER_CACHE_HITS = METRICS.gauge("axion.render.shader.cache_hits", "count");
     private static final JavaMetrics.Metric SHADER_CACHE_MISSES =
@@ -442,6 +466,14 @@ public final class AxionRenderPass {
         return backend instanceof NativeGlBackend active && active.palettes().ubo();
     }
 
+    /**
+     * {@return le gouverneur de qualité du client} La commande client le lit et le force ; le banc de rendu force un
+     * niveau pour juger ce qu'il vaut. Render thread.
+     */
+    public static QualityController quality() {
+        return QUALITY;
+    }
+
     /** {@return {@code render.vanilla_max_skinned_vertices}, tel que lu au choix du backend (R-742)} */
     public static long vanillaMaxSkinnedVertices() {
         return vanillaMaxSkinnedVertices;
@@ -623,6 +655,7 @@ public final class AxionRenderPass {
             // Premier stage de la frame : le temps de la précédente se publie (INV-19).
             if (frameMeasured) {
                 RENDER_PREP.report(framePrepNanos, renderPrepLimit);
+                QUALITY.observe(framePrepNanos, System.nanoTime()).ifPresent(AxionRenderPass::journal);
             }
             framePrepNanos = 0;
             frameMeasured = true;
@@ -748,6 +781,8 @@ public final class AxionRenderPass {
         TRIANGLES.report(triangles, trianglesLimit);
         BACKEND.set(backend == null ? 0 : backend.kind() == BackendSelection.Kind.NATIVE ? 2 : 1);
         GL_OBJECTS.set(NativeGlObjects.live());
+        SKINNING_LEVEL.set(QUALITY.level(QualitySubsystem.SKINNING).value());
+        LIGHTING_LEVEL.set(QUALITY.level(QualitySubsystem.LIGHTING).value());
         if (backend instanceof NativeGlBackend natif) {
             NativeShaders.Stats stats = natif.shaderStats();
             SHADER_COMPILED.set(stats.compiled());
@@ -885,6 +920,10 @@ public final class AxionRenderPass {
         if (count == 0) {
             return looked(all, event.getPartialTick());
         }
+        pushQuality(active);
+        // Q-0 sous le natif : les palettes sont lues pour le CPU, comme en vanilla (ADR-192 D3).
+        NativeGlBackend gpuSkinning = backend instanceof NativeGlBackend natif && !QUALITY.cpuSkinning()
+                ? natif : null;
         double renderTick = ClientSnapshots.renderTick();
         float partialTick = event.getPartialTick();
         AnimationSync sync = animations;
@@ -951,7 +990,7 @@ public final class AxionRenderPass {
                     assembly.asset().nativeGeneration(), tested ? 0 : RenderPrepCodec.NO_CULL,
                     (float) (pose.x() - camera.x), (float) (pose.y() - camera.y), (float) (pose.z() - camera.z),
                     1f, rotation, tested ? sphere : null);
-        }, renderPrepLimit, renderTick, backend instanceof NativeGlBackend natif ? natif.palettes() : null);
+        }, renderPrepLimit, renderTick, gpuSkinning == null ? null : gpuSkinning.palettes());
         if (outcome.code() == 0
                 && (OVERLAYS.isOn(DebugOverlays.Overlay.LOD) || OVERLAYS.isOn(DebugOverlays.Overlay.CULLING))) {
             for (int rank = 0; rank < count; rank++) {
@@ -981,7 +1020,9 @@ public final class AxionRenderPass {
         int[] retained = outcome.retained();
         for (int rank = 0; rank < retained.length; rank++) {
             int at = candidates[retained[rank]];
-            kept[at] = all.get(at).withMeshes(outcome.meshes()[rank], outcome.matrices()[rank], outcome.palettes()[rank])
+            kept[at] = all.get(at)
+                    .withMeshes(outcome.meshes()[rank], outcome.matrices()[rank],
+                            gpuSkinning == null ? RenderPrepCodec.NO_PALETTE : outcome.palettes()[rank])
                     .withLooks(looks[retained[rank]]);
         }
         SKINNED_CAPPED.add(outcome.skinnedCapped());
@@ -991,7 +1032,7 @@ public final class AxionRenderPass {
         } catch (RuntimeException failure) {
             disableOverlays(failure);
         }
-        if (backend instanceof NativeGlBackend) {
+        if (gpuSkinning != null) {
             SKINNED.set(outcome.skinned());
             VANILLA_SKINNED_VERTICES.set(0);
         } else {
@@ -1006,11 +1047,36 @@ public final class AxionRenderPass {
         return drawn;
     }
 
+    /** Remet au natif le profil de qualité (ADR-192 D6), à son changement et à chaque nouveau contexte. */
+    private static void pushQuality(NativeCulling target) {
+        QualityProfile profile = QUALITY.profile();
+        if (target == qualityTarget && profile.equals(qualitySent)) {
+            return;
+        }
+        int code = target.quality(profile.encode());
+        if (code != NativeBridge.OK && !qualityRefusalLogged) {
+            qualityRefusalLogged = true;
+            LOGGER.warn("AXION : profil de qualité refusé par le natif, code {}", code);
+        }
+        qualityTarget = target;
+        qualitySent = profile;
+    }
+
+    /** Journalise un changement de qualité avec sa cause (C-77 point 3, R-1880). */
+    private static void journal(QualityChange change) {
+        QUALITY_CHANGES.increment();
+        if (change.degrades()) {
+            LOGGER.warn("AXION : {}", change.describe());
+        } else {
+            LOGGER.info("AXION : {}", change.describe());
+        }
+    }
+
     /**
-     * R-742 : le backend vanilla skinne sur le CPU, à l'émission, jusqu'à
-     * {@code render.vanilla_max_skinned_vertices} sommets par frame — les retenus les plus proches d'abord,
-     * parmi ceux que le natif a dotés d'une palette ; les autres se dessinent au repos, et la métrique les
-     * compte.
+     * R-742 : le skinning sur le CPU — celui du backend vanilla, à l'émission, ou celui du natif à Q-0
+     * (ADR-192 D3) —, jusqu'à {@code render.vanilla_max_skinned_vertices} sommets par frame : les retenus les plus
+     * proches d'abord, parmi ceux que le natif a dotés d'une palette ; les autres se dessinent au repos, et la
+     * métrique les compte.
      *
      * @param kept les assemblies de la frame, à la place de leur candidate
      * @param candidates la place de chaque candidate parmi elles
@@ -1069,7 +1135,8 @@ public final class AxionRenderPass {
      * test de drapeau.
      */
     private static void selectIfNeeded(RenderLevelStageEvent event) {
-        if (backend != null && shaderpack().inUse() == shaderpackAtSelection) {
+        if (backend != null && shaderpack().inUse() == shaderpackAtSelection
+                && QUALITY.requestedNative().equals(lightingAtSelection)) {
             return;
         }
         // Le natif crée et rend des objets GL : sous garde, comme une passe (R-1502, R-1503).
@@ -1394,10 +1461,13 @@ public final class AxionRenderPass {
         lodBias = (int) config.getInt("render.lod_bias");
         TextureAnisotropy.configure(config.getInt("render.anisotropy"));
         vanillaMaxSkinnedVertices = config.getInt("render.vanilla_max_skinned_vertices");
-        NativeGlBackend candidate =
-                shaderpackInUse || nativeRefused || "vanilla".equals(requested) ? null : startNative();
+        configureQuality(config);
+        lightingAtSelection = QUALITY.requestedNative();
+        boolean vanillaLighting = lightingAtSelection.equals(Optional.of(false)) && !"native".equals(requested);
+        NativeGlBackend candidate = shaderpackInUse || nativeRefused || vanillaLighting || "vanilla".equals(requested)
+                ? null : startNative();
         BackendSelection.Selection selection =
-                BackendSelection.select(requested, candidate != null, shaderpackInUse);
+                BackendSelection.select(requested, candidate != null, shaderpackInUse, vanillaLighting);
         RenderCapabilities capabilities = RenderCapabilities.of(selection);
         // R-1493 : une entrée unique au démarrage du backend, ce qu'il ne sait pas faire compris.
         LOGGER.info("AXION : rendu — {}", String.join("\n  ", capabilities.describe()));
@@ -1409,6 +1479,10 @@ public final class AxionRenderPass {
         }
         // ADR-127 §5 : le natif se sert des cartes de normales et ORM, le vanilla non (R-1513).
         boolean natif = selection.kind() == BackendSelection.Kind.NATIVE;
+        QUALITY.backend(natif);
+        // ADR-192 D7 : le profil dont la session part, et la machine qu'il décrit.
+        LOGGER.info("AXION : qualité — {}\n  {}", RenderHardware.probe().describe(),
+                String.join("\n  ", QualityCommands.report(QUALITY)));
         if (meshes != null) {
             meshes.setMaterialMaps(natif);
         }
@@ -1419,6 +1493,17 @@ public final class AxionRenderPass {
             candidate.close();
         }
         return new VanillaConsumerBackend();
+    }
+
+    /** Donne au gouverneur les options du client, et le budget de la préparation de rendu (ADR-192 D7). */
+    private static void configureQuality(AxionConfig config) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        BootstrapOutcome outcome = runtime == null ? null : runtime.outcome();
+        long budget = outcome == null || !outcome.isReady() ? 0 : outcome.config().getInt("budgets.render_prep_ns");
+        int ceiling = (int) Math.min(Integer.MAX_VALUE, config.getInt("render.max_skinned_instances"));
+        for (String refused : QUALITY.configure(QualityOptions.forced(config::getString), ceiling, budget)) {
+            LOGGER.warn("AXION : {}", refused);
+        }
     }
 
     /**

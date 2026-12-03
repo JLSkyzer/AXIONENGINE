@@ -1,16 +1,19 @@
 package dev.axion.render;
 
 import dev.axion.asset.GeometryTransfer;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.IntStream;
 
 /**
- * Le skinning du backend vanilla (C-61, R-742) : sur le CPU, à l'émission des sommets, par la palette d'os
- * que le natif a évaluée pour l'instance ({@code RENDER_OUT} schéma 4). Le calcul est celui du shader du
- * backend natif (C-66) : chaque sommet porté par la somme de ses quatre os pondérés, sa position par la
- * matrice entière, sa normale par sa partie 3×3 — le backend la renormalise ensuite. Logique pure.
+ * Le skinning sur le CPU (Q-0) : celui du backend vanilla (C-61, R-742), à l'émission des sommets, et celui
+ * du backend natif quand {@code skinning} y est forcé à Q-0 (ADR-192 D3), dans un tampon de sommets de la
+ * passe. Par la palette d'os que le natif a évaluée pour l'instance ({@code RENDER_OUT} schéma 4), le calcul
+ * est celui du shader du backend natif (C-66) : chaque sommet porté par la somme de ses quatre os pondérés,
+ * sa position par la matrice entière, sa normale et sa tangente par sa partie 3×3. Logique pure.
  *
  * <p>Une instance de cette classe tient la palette d'une assembly pour une frame, et skinne chacun de ses
  * meshes une seule fois : la surface d'un mesh et son émission partagent les mêmes sommets. Render thread
@@ -26,10 +29,17 @@ public final class CpuSkinning {
      */
     public record Skinned(float[] positions, float[] normals) {}
 
+    /** Place de la normale puis de la tangente dans un sommet de DM-04, en octets. */
+    private static final int NORMAL_AT = 12;
+    private static final int TANGENT_AT = 16;
+
     private final float[] palette;
 
     /** Les meshes déjà skinnés à cette frame, par rang ; alloué à la première demande. */
     private Skinned[] meshes;
+
+    /** Les blocs au format GPU déjà calculés à cette frame, par rang ; alloué à la première demande. */
+    private byte[][] blocks;
 
     /**
      * @param palette la palette d'os de l'instance, {@link RenderPrepCodec#MATRIX_FLOATS} flottants par os
@@ -60,6 +70,64 @@ public final class CpuSkinning {
     }
 
     /**
+     * {@return les sommets skinnés d'un mesh au format GPU du §19.4, calculés à leur première demande} Chacun
+     * est celui du repos, sa position, sa normale et sa tangente remplacées ; ces deux dernières renormalisées
+     * puis requantifiées en {@code i8}, comme le natif les écrit, le sens de la tangente inchangé. Une normale
+     * ou une tangente que la palette annule reste celle du repos.
+     *
+     * @param geometry la géométrie de l'asset
+     * @param mesh rang du mesh
+     */
+    public byte[] vertexBlock(GeometryTransfer geometry, int mesh) {
+        if (blocks == null) {
+            blocks = new byte[geometry.meshes().size()][];
+        }
+        byte[] block = blocks[mesh];
+        if (block == null) {
+            GeometryTransfer.Mesh desc = geometry.meshes().get(mesh);
+            int count = desc.vertexCount();
+            block = new byte[count * GeometryTransfer.VERTEX_BYTES];
+            geometry.vertexData().get(desc.vertexOffset() * GeometryTransfer.VERTEX_BYTES, block);
+            float[] tangents = new float[count * 3];
+            for (int rank = 0; rank < count; rank++) {
+                for (int axis = 0; axis < 3; axis++) {
+                    // Tangente i8 normalisée, comme la normale (DM-04).
+                    tangents[rank * 3 + axis] =
+                            Math.max(-1.0f, block[rank * GeometryTransfer.VERTEX_BYTES + TANGENT_AT + axis] / 127.0f);
+                }
+            }
+            float[] positions = new float[count * 3];
+            float[] normals = new float[count * 3];
+            skin(geometry, desc.vertexOffset(), count, palette, positions, normals, tangents);
+            ByteBuffer out = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
+            for (int rank = 0; rank < count; rank++) {
+                int at = rank * GeometryTransfer.VERTEX_BYTES;
+                for (int axis = 0; axis < 3; axis++) {
+                    out.putFloat(at + axis * Float.BYTES, positions[rank * 3 + axis]);
+                }
+                quantize(block, at + NORMAL_AT, normals, rank * 3);
+                quantize(block, at + TANGENT_AT, tangents, rank * 3);
+            }
+            blocks[mesh] = block;
+        }
+        return block;
+    }
+
+    /** Écrit la direction de trois flottants, renormalisée, en {@code i8} ; nulle, elle laisse ce qui est écrit. */
+    private static void quantize(byte[] block, int at, float[] values, int from) {
+        float x = values[from];
+        float y = values[from + 1];
+        float z = values[from + 2];
+        double length = Math.sqrt(x * x + y * y + z * z);
+        if (length < 1e-6) {
+            return;
+        }
+        block[at] = (byte) Math.round(x / length * 127.0);
+        block[at + 1] = (byte) Math.round(y / length * 127.0);
+        block[at + 2] = (byte) Math.round(z / length * 127.0);
+    }
+
+    /**
      * Skinne des sommets consécutifs.
      *
      * @param geometry la géométrie de l'asset
@@ -71,6 +139,12 @@ public final class CpuSkinning {
      */
     public static void skin(
             GeometryTransfer geometry, int first, int count, float[] palette, float[] positions, float[] normals) {
+        skin(geometry, first, count, palette, positions, normals, null);
+    }
+
+    /** Comme ci-dessus ; {@code tangents}, s'il est donné, porte les tangentes au repos et les reçoit skinnées. */
+    private static void skin(GeometryTransfer geometry, int first, int count, float[] palette, float[] positions,
+            float[] normals, float[] tangents) {
         float[] restPositions = geometry.positions();
         float[] restNormals = geometry.normals();
         float[] m = new float[RenderPrepCodec.MATRIX_FLOATS];
@@ -101,6 +175,14 @@ public final class CpuSkinning {
             normals[rank * 3] = m[0] * nx + m[3] * ny + m[6] * nz;
             normals[rank * 3 + 1] = m[1] * nx + m[4] * ny + m[7] * nz;
             normals[rank * 3 + 2] = m[2] * nx + m[5] * ny + m[8] * nz;
+            if (tangents != null) {
+                float tx = tangents[rank * 3];
+                float ty = tangents[rank * 3 + 1];
+                float tz = tangents[rank * 3 + 2];
+                tangents[rank * 3] = m[0] * tx + m[3] * ty + m[6] * tz;
+                tangents[rank * 3 + 1] = m[1] * tx + m[4] * ty + m[7] * tz;
+                tangents[rank * 3 + 2] = m[2] * tx + m[5] * ty + m[8] * tz;
+            }
         }
     }
 
@@ -126,7 +208,7 @@ public final class CpuSkinning {
     }
 
     /**
-     * {@return les instances que {@code render.vanilla_max_skinned_vertices} laisse skinner (R-742)} Les plus
+     * {@return les instances que {@code render.vanilla_max_skinned_vertices} laisse skinner au CPU (R-742)} Les plus
      * proches d'abord, à distance égale dans l'ordre donné. La première qui ferait dépasser le plafond reste
      * au repos, et toutes les plus lointaines avec elle : jamais une instance lointaine animée quand une plus
      * proche ne l'est pas. Une instance sans sommet skinné n'entre pas dans le compte.

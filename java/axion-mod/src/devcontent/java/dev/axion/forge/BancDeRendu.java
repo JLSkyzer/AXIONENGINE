@@ -12,6 +12,8 @@ import dev.axion.forge.client.AxionRenderPass;
 import dev.axion.forge.client.GlStateCheck;
 import dev.axion.diag.StatusReport;
 import dev.axion.lifecycle.AxionRuntime;
+import dev.axion.quality.QualityLevel;
+import dev.axion.quality.QualitySubsystem;
 import dev.axion.render.BackendSelection;
 import dev.axion.render.GpuPassTimings;
 import dev.axion.render.RenderCapabilities;
@@ -232,7 +234,7 @@ public final class BancDeRendu {
     private static final float BRAS_PIED = 0.5f;
     private static final float BRAS_SEGMENT = 1.0f;
 
-    /** R-791 : le défaut de {@code render.max_skinned_instances}, que le banc ne change pas. */
+    /** R-791 : les instances skinnées à Q-3, niveau que le banc force sous le natif (ADR-192 D1). */
     private static final int PLAFOND_SKINNES = 64;
 
     /** Un quart de tour autour de y, vers la droite : l'axe x de l'asset part vers +z. */
@@ -1502,6 +1504,19 @@ public final class BancDeRendu {
             plierLeBras();
             une("juger T-908", mc -> jugerBrasPlie("T-908", "au GPU", capturer(mc, "t908.png"), derniereVue));
             jugerLesOverlaysDuBras();
+            // ADR-192 D3 : skinning forcé à Q-0, le natif porte les sommets sur le CPU dans son flux de la passe ;
+            // le bras plié se dessine là où la même référence le place.
+            une("forcer le skinning au CPU", mc -> AxionRenderPass.quality()
+                    .force(QualitySubsystem.SKINNING, QualityLevel.OFF));
+            stabiliser("le bras plié, skinné au CPU par le natif");
+            une("juger le skinning CPU du natif", mc -> {
+                jugerBrasPlie("ADR-192 D3", "sur le CPU par le natif", capturer(mc, "adr192_cpu.png"), derniereVue);
+                RAPPORT.noter("ADR-192 D3, flux", sommetsSkinnesVanilla() > 0 && skinnes() == 1, String.format(
+                        Locale.ROOT, "%d sommets skinnés sur le CPU, %d bras skinné", sommetsSkinnesVanilla(),
+                        skinnes()));
+            });
+            une("forcer le skinning à Q-3", mc -> AxionRenderPass.quality()
+                    .force(QualitySubsystem.SKINNING, QualityLevel.HIGH));
             plierLesCopies(mc -> skinnes() == PLAFOND_SKINNES && plafonnes() > plafonnesAvant);
             une("juger T-542", mc -> jugerT542());
             // T-541 sur les 65 bras : leurs palettes s'étalent dans la table, bien au-delà de la première page.
@@ -1511,6 +1526,7 @@ public final class BancDeRendu {
             stabiliser("les bras pliés, en UBO");
             une("juger T-541", mc -> jugerT541(capturer(mc, "t541_ubo.png")));
             une("rendre le TBO", mc -> AxionRenderPass.setPaletteUbo(false));
+            une("rendre le skinning au gouverneur", mc -> AxionRenderPass.quality().auto(QualitySubsystem.SKINNING));
             retirerLesBras();
 
             // R-761 : une variante refusée à la demande, sur un natif qui avait démarré, fait aussi
@@ -1885,7 +1901,7 @@ public final class BancDeRendu {
         long skinnes = skinnes();
         long plafonnes = plafonnes() - plafonnesAvant;
         RAPPORT.noter("T-542", skinnes == PLAFOND_SKINNES && plafonnes > 0, String.format(Locale.ROOT,
-                "%d bras pliés en vue : %d skinnés (render.max_skinned_instances = %d), %d laissé(s) au repos"
+                "%d bras pliés en vue : %d skinnés (skinning à Q-3, %d instances), %d laissé(s) au repos"
                         + " depuis le relevé", PLAFOND_SKINNES + 1, skinnes, PLAFOND_SKINNES, plafonnes));
     }
 

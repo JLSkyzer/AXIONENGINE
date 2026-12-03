@@ -1399,7 +1399,7 @@ public final class ConfigSchema {
             new Option(
                     "render.max_skinned_instances",
                     Kind.INTEGER,
-                    64L,
+                    128L,
                     new Domain(DomainKind.INT_RANGE, 0.0, Double.MAX_VALUE, List.of()),
                     false,
                     false,

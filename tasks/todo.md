@@ -4151,7 +4151,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [x] `wip/c-48` fusionnée dans master (avance rapide), la CI GitHub y rejoue tout.
   9. C-77 gouverneur, C-73 overlay : [ADR-192](../docs/decisions/ADR-192.md) **accepté** par Killian le 2026-12-03
      (annotation des nodes de détail en M5, logique en Java, `render.max_skinned_instances` à 128), A44. Tranches :
-     - [ ] 1 : D1, D2, D6, D7 et `/axion render quality` (T-981, T-982) ;
+     - [x] 1 : D1, D2, D6, D7 et `/axion render quality` (T-981, T-982), avec le skinning CPU du backend natif (D3) —
+       faite le 2026-12-03, bancs de rendu vanilla et natif verts ;
      - [ ] 2 : D3, la chaîne de 19.12 et l'annotation des nodes de détail (T-980, T-640, T-641) ;
      - [ ] 3 : D4, D5, le palier `SAFE` (T-642, T-983, T-984) ;
      - [ ] 4 : D8, l'API `quality()` (ADR-191 D7), l'overlay C-73 et `/axion diag dump` (T-570) ;

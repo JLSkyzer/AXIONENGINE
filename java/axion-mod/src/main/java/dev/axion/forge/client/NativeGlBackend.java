@@ -16,6 +16,7 @@ import dev.axion.render.RenderAsset;
 import dev.axion.render.RenderPrepCodec;
 import dev.axion.render.ShaderVariant;
 import dev.axion.render.ShaderVariants;
+import dev.axion.render.SkinStream;
 import dev.axion.render.SurfacePass;
 import dev.axion.render.TextureBinding;
 import dev.axion.render.TextureRegion;
@@ -73,6 +74,10 @@ import org.slf4j.LoggerFactory;
  * aucun VAO ni programme lié, et le traqueur de {@code BufferUploader} invalidé ; le garde de la passe
  * centrale rend ensuite les liaisons qu'il a trouvées (R-1502).
  *
+ * <p>Quand {@code skinning} est forcé à Q-0 (ADR-192 D3), une assembly arrive avec sa palette pour le CPU : ses
+ * meshes skinnés sont portés par leurs os dans un flux de sommets de la passe, puis dessinés un à un par le
+ * programme sans skinning.
+ *
  * <p>Tant que rien n'est prêt, l'assembly reçoit la boîte de repli du backend vanilla, à l'identique.
  *
  * <p>Render thread seul (R-1504, INV-12).
@@ -90,6 +95,9 @@ final class NativeGlBackend implements RenderBackend {
     /** La transformation de repos d'un mesh skinné : l'identité, sa palette le porte dans l'espace de l'asset. */
     private static final float[] SKINNED_REST = {1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f};
 
+    /** Un mesh posé qui ne se dessine pas depuis le flux des sommets skinnés au CPU. */
+    private static final int NOT_STREAMED = -1;
+
     /** Teinte d'une instance : aucune, en M3. */
     private static final float[] NO_TINT = {1.0f, 1.0f, 1.0f, 1.0f};
 
@@ -98,6 +106,9 @@ final class NativeGlBackend implements RenderBackend {
 
     /** Les palettes d'os des meshes skinnés (C-66), que le culling natif remet à chaque frame. */
     private final NativePalettes palettes = new NativePalettes();
+
+    /** Les sommets que la passe en cours skinne au CPU (ADR-192 D3). */
+    private final SkinStream skinStream = new SkinStream();
 
     /** Les boîtes de repli : celles du backend vanilla. */
     private final VanillaConsumerBackend boxes = new VanillaConsumerBackend();
@@ -124,7 +135,8 @@ final class NativeGlBackend implements RenderBackend {
     private static final Comparator<Part> OPAQUE_ORDER = Comparator.comparingInt((Part part) -> part.gpu().vao())
             .thenComparingInt(Part::rank)
             .thenComparing(part -> InstanceLayout.mirrors(part.rows()))
-            .thenComparing(Part::skinned);
+            .thenComparing(Part::skinned)
+            .thenComparing(Part::streams);
 
     /** {@code render.instancing_threshold} : taille minimale d'une série dessinée d'un seul appel. */
     private int instancingThreshold = 4;
@@ -334,10 +346,12 @@ final class NativeGlBackend implements RenderBackend {
     /**
      * {@return vrai si deux meshes posés ont la même clé de regroupement : même asset, mesh, sens des faces}
      * Un mesh skinné ne s'instancie qu'avec un skinné, et jamais sous le repli UBO : chaque dessin y lie la
-     * page de sa palette (C-66).
+     * page de sa palette (C-66). Un mesh skinné au CPU a ses sommets à lui : il ne s'instancie pas.
      */
     private boolean sameKey(Part a, Part b) {
-        return a.gpu() == b.gpu()
+        return !a.streams()
+                && !b.streams()
+                && a.gpu() == b.gpu()
                 && a.rank() == b.rank()
                 && InstanceLayout.mirrors(a.rows()) == InstanceLayout.mirrors(b.rows())
                 && a.skinned() == b.skinned()
@@ -349,7 +363,9 @@ final class NativeGlBackend implements RenderBackend {
      * textures, plage d'UV, faces : un seul appel indirect peut alors les dessiner (R-782).
      */
     private static boolean sameState(Part a, Part b) {
-        return a.gpu() == b.gpu()
+        return !a.streams()
+                && !b.streams()
+                && a.gpu() == b.gpu()
                 && a.look().pass() == b.look().pass()
                 && a.look().material() == b.look().material()
                 && a.look().doubleSided() == b.look().doubleSided()
@@ -457,6 +473,7 @@ final class NativeGlBackend implements RenderBackend {
      * qu'aucun VAO ne soit lié pour dessiner.
      */
     private List<Part> gather(Frame frame, boolean translucent) {
+        skinStream.reset();
         List<Part> parts = new ArrayList<>();
         Vec3 camera = frame.camera();
         for (Assembly assembly : frame.assemblies()) {
@@ -487,13 +504,18 @@ final class NativeGlBackend implements RenderBackend {
                 // leur node. Sans palette, un mesh skinné se dessine au repos, comme les autres.
                 boolean skinned = mesh.has(GeometryTransfer.MESH_SKINNED)
                         && assembly.palette() != RenderPrepCodec.NO_PALETTE;
-                AssemblyPlacement at = skinned ? root : bodies.at(draw);
+                // ADR-192 D3 : au CPU (Q-0), les sommets portés par les os vont au flux de la passe.
+                int streamed = mesh.has(GeometryTransfer.MESH_SKINNED) && assembly.skin() != null
+                        ? skinStream.add(assembly.skin(), asset.mesh(), draw.mesh())
+                        : NOT_STREAMED;
+                boolean carried = skinned || streamed != NOT_STREAMED;
+                AssemblyPlacement at = carried ? root : bodies.at(draw);
                 Quaternionf q = at.rotation();
                 float[] rows = InstanceLayout.modelRows(
                         at.x() - camera.x, at.y() - camera.y, at.z() - camera.z,
-                        q.x(), q.y(), q.z(), q.w(), skinned ? SKINNED_REST : bodies.model(draw));
+                        q.x(), q.y(), q.z(), q.w(), carried ? SKINNED_REST : bodies.model(draw));
                 parts.add(new Part(asset, gpu, mesh, draw.mesh(), look, rows, at.light(),
-                        skinned ? assembly.palette() : RenderPrepCodec.NO_PALETTE, assembly.looks(), rank));
+                        skinned ? assembly.palette() : RenderPrepCodec.NO_PALETTE, assembly.looks(), rank, streamed));
             }
         }
         return parts;
@@ -528,9 +550,12 @@ final class NativeGlBackend implements RenderBackend {
         meshes.uploadInstances(instances);
     }
 
-    /** Ouvre une passe : blocs d'instance téléversés, lightmap liée, unité de l'albedo active. */
+    /** Ouvre une passe : blocs d'instance et sommets skinnés au CPU téléversés, lightmap liée, unité de l'albedo active. */
     private void begin(List<Part> parts, Environment environment) {
         uploadInstances(parts, false);
+        if (!skinStream.isEmpty()) {
+            meshes.uploadSkinned(skinStream.data());
+        }
 
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + NativeShaders.LIGHTMAP_UNIT);
         RenderSystem.bindTexture(environment.lightmap());
@@ -592,7 +617,7 @@ final class NativeGlBackend implements RenderBackend {
                 regionUniform(program, "u_orm_region", orm);
                 GL20.glUniform1f(program.uniform("u_occlusion_strength"), material.occlusionStrength());
             }
-            if (indirect && run.instanced()) {
+            if (indirect && run.instanced() && !part.streams()) {
                 // R-782 : les séries instanciées suivantes au même état partent du même appel.
                 int last = index;
                 while (last + 1 < runs.size()
@@ -719,13 +744,15 @@ final class NativeGlBackend implements RenderBackend {
                 GL11.GL_UNSIGNED_INT,
                 part.gpu().indexByteOffset(part.mesh()),
                 count,
-                part.gpu().baseVertex(part.mesh()));
+                part.streams() ? part.streamed() : part.gpu().baseVertex(part.mesh()));
         drawCalls++;
     }
 
     /** Lie l'arène et l'albedo d'un mesh posé, et règle ses faces : ce que tout dessin demande. */
     private void bindForDraw(Part part, TextureRegion region) {
-        if (part.gpu().vao() != boundVao) {
+        if (part.streams()) {
+            boundVao = meshes.bindSkinned(part.gpu());
+        } else if (part.gpu().vao() != boundVao) {
             GL30.glBindVertexArray(part.gpu().vao());
             boundVao = part.gpu().vao();
         }
@@ -806,6 +833,8 @@ final class NativeGlBackend implements RenderBackend {
      *     skinne pas (C-66)
      * @param looks l'apparence des dessins de son assembly (ADR-163 D3), ou {@code null}
      * @param draw le rang de son dessin dans son assembly
+     * @param streamed le premier de ses sommets dans le flux des sommets skinnés au CPU (ADR-192 D3), ou
+     *     {@link #NOT_STREAMED}
      */
     private record Part(
             RenderAsset asset,
@@ -817,11 +846,17 @@ final class NativeGlBackend implements RenderBackend {
             int light,
             int palette,
             float[] looks,
-            int draw) {
+            int draw,
+            int streamed) {
 
-        /** {@return vrai si le mesh se skinne : il l'est, et son assembly porte une palette} */
+        /** {@return vrai si le mesh se skinne au GPU : il l'est, et son assembly porte une palette} */
         boolean skinned() {
             return palette != RenderPrepCodec.NO_PALETTE;
+        }
+
+        /** {@return vrai si le mesh se dessine depuis le flux des sommets skinnés au CPU} */
+        boolean streams() {
+            return streamed != NOT_STREAMED;
         }
     }
 

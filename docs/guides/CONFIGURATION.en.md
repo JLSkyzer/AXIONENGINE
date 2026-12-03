@@ -282,7 +282,7 @@ ignored (R-1830).
 | `instancing_threshold` | integer | `4` | `0..` | no | no | Number of identical instances from which GPU instancing is used. |
 | `indirect` | boolean | `true` | `true \| false` | no | no | Allows indirect rendering. Used only if GL 4.3 is available. |
 | `compute` | boolean | `true` | `true \| false` | no | no | Allows compute shaders. Used only if GL 4.3 is available. |
-| `max_skinned_instances` | integer | `64` | `0..` | no | no | Maximum number of skinned instances per frame; beyond it, the farthest are drawn at rest (R-791). |
+| `max_skinned_instances` | integer | `128` | `0..` | no | no | Maximum number of skinned instances per frame; beyond it, the farthest are drawn at rest (R-791). |
 | `max_palette_bones` | integer | `128` | `0..` | no | no | Maximum number of bones in a skinning palette. |
 | `max_deform_pages_per_frame` | integer | `256` | `0..` | no | no | Maximum number of deformation pages uploaded to the GPU per frame. |
 | `max_decals_per_assembly` | integer | `64` | `0..` | no | no | Maximum number of decals carried by an assembly. |

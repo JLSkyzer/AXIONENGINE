@@ -85,13 +85,49 @@ matrix of each draw. A skinned mesh follows its bones' palette — `world(bone n
 bones per vertex, and is placed at the assembly's root:
 
 - **native backend**: on the GPU (`SKINNED` variant), the palette read from a TBO, or in pages of a UBO
-  when the TBO is not enough (C-66). `render.max_skinned_instances` (64) reserves it for the nearest
-  instances; the others are drawn at rest, counted by `axion.render.skinned_capped`;
+  when the TBO is not enough (C-66). The `skinning` quality level reserves it for the nearest 16, 32, 64 or
+  128 instances (see “Quality”), never beyond `render.max_skinned_instances` (128); the others are drawn at
+  rest, counted by `axion.render.skinned_capped`. Forced to `off`, it skins on the CPU like the vanilla
+  backend, under the same vertex cap, into a vertex buffer of its own: one draw per mesh and per instance,
+  with no instancing;
 - **vanilla backend**: on the CPU, when vertices are emitted, each mesh once per frame (R-742).
   `render.vanilla_max_skinned_vertices` (50,000 per frame) caps the skinned vertices, nearest instances
   first; the others stay at rest, counted by `axion.render.vanilla_skinned_capped`.
 
 Continuous deformation, which adds to this, comes with M6.
+
+## Quality
+
+The quality governor (C-77, [ADR-192](../decisions/ADR-192.md)) tunes what rendering can already vary. In
+M5, two subsystems have levels, from Q-0 to Q-4 (`off`, `low`, `medium`, `high`, `ultra`):
+
+| Subsystem | Levels | Automatic choice |
+|---|---|---|
+| `skinning` | `off`: on the CPU; `low` to `ultra`: 16, 32, 64, 128 instances on the GPU | starts at `medium`, between `low` and `ultra` |
+| `lighting` | `off`: vanilla backend; `low`: native backend | that of the running backend |
+
+The others (`deformation`, `particles`, `shadows`, `decals`, `occlusion`, `collider_refit`, `reflections`,
+`parallax`) have no level yet: asking for one is refused, naming the milestone that brings it.
+
+The governor measures the CPU time of AXION's passes over windows of 100 frames, and decides on their p95:
+above `budgets.render_prep_ns` for three windows in a row, it lowers `skinning` by one level; below 60 % of
+the budget for 30 s, it raises it; never two changes within 10 s. Every change is logged with its cause. A
+budget of 0 limits nothing: the level then rises to the highest useful one. A forced level is never changed.
+
+The client command lasts for the session:
+
+```text
+/axion render quality                       state of every subsystem, and the machine
+/axion render quality skinning              a single one
+/axion render quality skinning high         force a level
+/axion render quality skinning auto         give it back to the governor
+/axion render quality lighting off          switch to the vanilla backend
+```
+
+In `axion-client.toml`, `quality.<subsystem>` (`auto` by default) makes a level last.
+`render.backend = native` or `vanilla` wins over `quality.lighting`. At startup, the log states the profile
+chosen, the cores, and the video memory when the driver reports it (`GL_NVX_gpu_memory_info` or
+`GL_ATI_meminfo`).
 
 ## Triggering a clip without Java
 

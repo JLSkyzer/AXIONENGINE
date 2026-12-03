@@ -9,6 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 import dev.axion.asset.GeometryTransfer;
 import dev.axion.asset.MaterialTransfer;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -20,7 +23,7 @@ class CpuSkinningTest {
     private static final float EPSILON = 1e-6f;
 
     /** Os 0 : une translation de (1, 2, 3). Os 1 : un quart de tour autour de z, x vers y. */
-    private static final float[] PALETTE = {
+    static final float[] PALETTE = {
         1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 2, 3,
         0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0,
     };
@@ -29,7 +32,11 @@ class CpuSkinningTest {
      * Deux meshes skinnés de trois sommets ; ceux du second, en (1, v, 0) de normale +y, suivent l'os 0, les
      * os 0 et 1 à 0,2 et 0,8, puis l'os 1.
      */
-    private static GeometryTransfer geometry() {
+    static GeometryTransfer geometry() {
+        return GeometryTransfer.parse(bytes());
+    }
+
+    private static byte[] bytes() {
         TestGeometry.Mesh skinned = TestGeometry.white(0, GeometryTransfer.MESH_SKINNED);
         byte[] bytes = TestGeometry.bytes(skinned, skinned);
         int vertices = GeometryTransfer.HEADER_BYTES + 2 * GeometryTransfer.MESH_BYTES;
@@ -38,6 +45,17 @@ class CpuSkinningTest {
         bytes[middle + 36] = 51;
         bytes[middle + 37] = (byte) 204;
         bytes[vertices + 5 * GeometryTransfer.VERTEX_BYTES + 32] = 1;
+        return bytes;
+    }
+
+    /** La même géométrie, chaque sommet de son second mesh portant la tangente +x de sens -1. */
+    static GeometryTransfer tangented() {
+        byte[] bytes = bytes();
+        int vertices = GeometryTransfer.HEADER_BYTES + 2 * GeometryTransfer.MESH_BYTES;
+        for (int vertex = 3; vertex < 6; vertex++) {
+            bytes[vertices + vertex * GeometryTransfer.VERTEX_BYTES + 16] = 127;
+            bytes[vertices + vertex * GeometryTransfer.VERTEX_BYTES + 19] = -127;
+        }
         return GeometryTransfer.parse(bytes);
     }
 
@@ -77,6 +95,36 @@ class CpuSkinningTest {
 
         assertSame(first, skin.mesh(geometry, 0));
         assertArrayEquals(new float[] {1, 2, 3, 1, 3, 3, 1, 4, 3}, first.positions(), EPSILON);
+    }
+
+    @Test
+    @DisplayName("ADR-192 D3 : le bloc au format GPU porte la position, la normale et la tangente skinnées")
+    void blocAuFormatGpu() {
+        GeometryTransfer geometry = tangented();
+        CpuSkinning skin = new CpuSkinning(PALETTE);
+
+        byte[] block = skin.vertexBlock(geometry, 1);
+
+        assertEquals(3 * GeometryTransfer.VERTEX_BYTES, block.length);
+        ByteBuffer read = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
+        int second = GeometryTransfer.VERTEX_BYTES;
+        assertEquals(0.2f * 2 - 0.8f * 1, read.getFloat(second), EPSILON);
+        assertEquals(0.2f * 3 + 0.8f * 1, read.getFloat(second + 4), EPSILON);
+        assertEquals(0.2f * 3, read.getFloat(second + 8), EPSILON);
+        // Renormalisées puis requantifiées en i8, comme le natif les écrit ; le sens de la tangente reste.
+        assertArrayEquals(new byte[] {0, 127, 0, 0, 127, 0, 0, -127}, Arrays.copyOfRange(block, 12, 20));
+        assertArrayEquals(new byte[] {-123, 31, 0, 0, 31, 123, 0, -127},
+                Arrays.copyOfRange(block, second + 12, second + 20));
+        assertArrayEquals(new byte[] {-127, 0, 0, 0, 0, 127, 0, -127},
+                Arrays.copyOfRange(block, 2 * second + 12, 2 * second + 20));
+        byte[] rest = new byte[block.length];
+        geometry.vertexData().get(3 * GeometryTransfer.VERTEX_BYTES, rest);
+        for (int vertex = 0; vertex < 3; vertex++) {
+            int at = vertex * second;
+            assertArrayEquals(Arrays.copyOfRange(rest, at + 20, at + second),
+                    Arrays.copyOfRange(block, at + 20, at + second), "uv, couleur, os, poids et région au repos");
+        }
+        assertSame(block, skin.vertexBlock(geometry, 1), "calculé une fois par instance et par mesh");
     }
 
     @Test
