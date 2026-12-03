@@ -200,6 +200,8 @@ public final class JointsGameTests {
         // (le quaternion et son opposé) ferait sauter la différence d'un tour quand un tick de serveur dure longtemps.
         double[] dernier = new double[2];
         double[] parcouru = new double[2];
+        // Les angles lus à chaque tick depuis le réglage, pour que l'échec dise ce que la roue a fait.
+        StringBuilder trace = new StringBuilder();
         helper.startSequence()
                 .thenWaitUntil(() -> {
                     AssemblyState etat = engrenage.netState();
@@ -225,8 +227,12 @@ public final class JointsGameTests {
                         parcouru[roue] += pas;
                         dernier[roue] = angle;
                     }
+                    if (trace.length() < 400) {
+                        trace.append(String.format(java.util.Locale.ROOT, " [%.2f %.2f]", dernier[0], dernier[1]));
+                    }
                     double a = parcouru[0];
-                    helper.assertTrue(a > 0.5, "la première roue a encore avancé de 0,5 rad : " + a);
+                    helper.assertTrue(a > 0.5, "la première roue a encore avancé de 0,5 rad : " + a
+                            + " ; angles lus (première, seconde) :" + trace);
                     double b = parcouru[1];
                     helper.assertTrue(Math.abs(b + a) < 0.2 * a, "la seconde suit à 1 : 1, à l'envers : a=" + a + ", b=" + b);
                 })

@@ -75,7 +75,7 @@ public final class EchelleDInstanceGameTests {
                         }
                         helper.assertTrue(refuse, "le facteur " + hors + " est refusé");
                     }
-                    helper.assertTrue(a.scale() == 1.0 && runtime.scaleVariantCount() == 0, "un refus ne laisse rien");
+                    helper.assertTrue(a.scale() == 1.0 && runtime.scaleVariantsOf("axion:test/deux_corps").size() == 0, "un refus ne laisse rien");
                     avant[0] = taille(a);
                     avant[1] = distanceDesCorps(a);
                     racine[0] = a.position();
@@ -87,8 +87,8 @@ public final class EchelleDInstanceGameTests {
                         "axion:test/deux_corps#scale=0.5"), "reliées à la variante : " + a.compiledId()))
                 .thenIdle(3)
                 .thenExecute(() -> {
-                    helper.assertTrue(runtime.scaleVariantCount() == 1, "deux instances, une variante : "
-                            + runtime.scaleVariantCount());
+                    helper.assertTrue(runtime.scaleVariantsOf("axion:test/deux_corps").size() == 1, "deux instances, une variante : "
+                            + runtime.scaleVariantsOf("axion:test/deux_corps").size());
                     double rapport = taille(a) / avant[0];
                     helper.assertTrue(Math.abs(rapport - 0.5) < 0.05, "l'emprise est à la moitié : " + rapport);
                     double ecart = distanceDesCorps(a) / avant[1];
@@ -103,11 +103,11 @@ public final class EchelleDInstanceGameTests {
                 .thenExecute(() -> {
                     helper.assertTrue(Math.abs(taille(a) / avant[0] - 1.0) < 0.05, "l'emprise est rendue : "
                             + taille(a) / avant[0]);
-                    helper.assertTrue(runtime.scaleVariantCount() == 1, "l'autre instance tient encore la variante");
+                    helper.assertTrue(runtime.scaleVariantsOf("axion:test/deux_corps").size() == 1, "l'autre instance tient encore la variante");
                     b.discard();
                     a.discard();
-                    helper.assertTrue(runtime.scaleVariantCount() == 0, "la dernière instance retirée, la variante l'est : "
-                            + runtime.scaleVariantCount());
+                    helper.assertTrue(runtime.scaleVariantsOf("axion:test/deux_corps").size() == 0, "la dernière instance retirée, la variante l'est : "
+                            + runtime.scaleVariantsOf("axion:test/deux_corps").size());
                 })
                 .thenSucceed();
     }
@@ -162,10 +162,14 @@ public final class EchelleDInstanceGameTests {
     public static void adr189_laCommandeEtLEcouteurDisentLEchelle(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
         List<double[]> dits = new ArrayList<>();
+        // L'écouteur est celui du monde entier : les tests voisins changent d'échelle aussi, il ne retient que la sienne.
+        java.util.UUID[] soi = {null};
         AssemblyListener ecoute = new AssemblyListener() {
             @Override
             public void scaled(Assembly assembly, double from, double to) {
-                dits.add(new double[] {from, to, assembly.scale()});
+                if (assembly.entity().getUUID().equals(soi[0])) {
+                    dits.add(new double[] {from, to, assembly.scale()});
+                }
             }
         };
         List<ListenerEntry<AssemblyListener>> avant = ContentListeners.assemblyListeners();
@@ -180,6 +184,7 @@ public final class EchelleDInstanceGameTests {
             ContentListeners.publishAssembly(avant);
             throw refus;
         }
+        soi[0] = assembly.getUUID();
         var serveur = helper.getLevel().getServer();
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
@@ -246,14 +251,14 @@ public final class EchelleDInstanceGameTests {
                     helper.assertTrue(relue[0].scale() == 2.0, "relue à 2 : " + relue[0].scale());
                     helper.assertTrue(tient(relue[0], "axion:test/echelle/cube_entier#scale=2.0"),
                             "tient la variante dès la lecture : " + relue[0].compiledId());
-                    helper.assertTrue(runtime.scaleVariantCount() == 1, "une variante : " + runtime.scaleVariantCount());
+                    helper.assertTrue(runtime.scaleVariantsOf("axion:test/echelle/cube_entier").contains("axion:test/echelle/cube_entier#scale=2.0"), "la variante à 2 est tenue");
                 })
                 .thenWaitUntil(() -> helper.assertTrue(relue[0].hasPhysicalBounds(), "la relue est simulée"))
                 .thenExecute(() -> {
                     helper.assertTrue(Math.abs(taille(relue[0]) / taille[0] - 2.0) < 0.1,
                             "la relue a la taille du double : " + taille(relue[0]) / taille[0]);
                     relue[0].discard();
-                    helper.assertTrue(runtime.scaleVariantCount() == 0, "retirée, la variante l'est");
+                    helper.assertTrue(!runtime.scaleVariantsOf("axion:test/echelle/cube_entier").contains("axion:test/echelle/cube_entier#scale=2.0"), "retirée, la variante l'est");
                 })
                 .thenSucceed();
     }
@@ -369,6 +374,54 @@ public final class EchelleDInstanceGameTests {
                             + " pour un tick (content.rebind_per_tick = {}), {} ticks d'attente", n, pire[0] / 1000,
                             runtime.outcome().config().getInt("content.rebind_per_tick"), ticks[0]);
                     lot.forEach(AxionEntity::discard);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * ADR-189, un groupe attaché : deux maillons reliés par une corde, dont l'un change d'échelle. La corde tient, l'autre
+     * maillon garde la sienne, et l'attache dit encore le même crochet de chaque côté — le facteur vaut pour l'assembly visée
+     * seule, les attaches suivent.
+     */
+    // Un lot à lui : il pose ses maillons sans voisins.
+    @GameTest(template = "test/plancher_16", batch = "echelle_attache", timeoutTicks = 400)
+    public static void adr189_uneAssemblyAttacheeChangeDEchelleSeuleEtGardeSaCorde(GameTestHelper helper) {
+        String maillon = "axion:test/maillon";
+        AxionEntity[] paire = new AxionEntity[2];
+        double[] taille = new double[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(AxionEntities.held(maillon).isPresent(),
+                        "la definition du maillon est compilée"))
+                .thenExecute(() -> {
+                    paire[0] = AssembliesDeTest.poser(helper, maillon, new Vec3(4.5, DESSUS_DALLE + 0.05, 4.0), DROIT);
+                    paire[1] = AssembliesDeTest.poser(helper, maillon, new Vec3(4.5, DESSUS_DALLE + 0.05, 6.0), DROIT);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(paire[0].hasPhysicalBounds() && paire[1].hasPhysicalBounds(),
+                        "les deux sont simulés"))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    dev.axion.api.attach.AttachResult corde = ForgeAxionApi.view(paire[0]).attachments()
+                            .attach("avant", ForgeAxionApi.view(paire[1]), "arriere", "rope");
+                    helper.assertTrue(corde.attached(), "attachée : " + corde.message());
+                    taille[0] = taille(paire[0]);
+                    paire[0].setScale(0.5);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(tient(paire[0], maillon + "#scale=0.5"),
+                        "le premier est relié à la moitié : " + paire[0].compiledId()))
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    helper.assertTrue(paire[0].hasPhysicalBounds() && !paire[0].isInert(), "le premier est simulé");
+                    helper.assertTrue(Math.abs(taille(paire[0]) / taille[0] - 0.5) < 0.05,
+                            "le premier est à la moitié : " + taille(paire[0]) / taille[0]);
+                    helper.assertTrue(paire[1].scale() == 1.0 && tient(paire[1], maillon),
+                            "l'autre garde son échelle : " + paire[1].scale() + ", lit " + paire[1].compiledId());
+                    var attaches = ForgeAxionApi.view(paire[0]).attachments().list();
+                    helper.assertTrue(attaches.size() == 1, "la corde tient : " + attaches.size() + " attache(s)");
+                    helper.assertTrue("arriere".equals(attaches.get(0).otherSocket()),
+                            "elle garde son crochet : " + attaches.get(0).otherSocket());
+                    ForgeAxionApi.view(paire[0]).attachments().detach("avant");
+                    paire[0].discard();
+                    paire[1].discard();
                 })
                 .thenSucceed();
     }
