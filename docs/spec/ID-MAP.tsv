@@ -81,7 +81,7 @@ ADR-188	ADR		2053	3	5.26 C-34 : Joints & Constraints
 ADR-189	ADR		2055	4	5.26 C-34 : Joints & Constraints
 ADR-190	ADR		4596	15	18.3 Animation procédurale déclarative
 ADR-191	ADR		5542	7	23.2 Surface de l'API
-ADR-192	ADR		2443	7	5.53 C-66 : Skinning GPU
+ADR-192	ADR		2443	8	5.53 C-66 : Skinning GPU
 B-01	B	6650	6017	9	30.2 Ce qui est mesuré
 B-02	B	6651	6651	3	30.2 Ce qui est mesuré
 B-03	B	6652	6652	1	30.2 Ce qui est mesuré
@@ -660,7 +660,7 @@ R-843	R	2573	2573	1	5.64 C-77 : Gouverneur de qualité
 R-844	R	2574	2574	1	5.64 C-77 : Gouverneur de qualité
 R-845	R	2575	2575	1	5.64 C-77 : Gouverneur de qualité
 R-846	R	2576	2576	1	5.64 C-77 : Gouverneur de qualité
-R-847	R	2577	2575	2	5.64 C-77 : Gouverneur de qualité
+R-847	R	2577	2575	3	5.64 C-77 : Gouverneur de qualité
 R-850	R	2634	2634	1	6.2 Décisions figées
 R-860	R	2672	2672	1	6.3 Pipeline complet
 R-861	R	2673	2673	1	6.3 Pipeline complet

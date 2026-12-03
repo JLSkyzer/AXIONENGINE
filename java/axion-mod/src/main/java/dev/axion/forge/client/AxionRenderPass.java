@@ -42,6 +42,7 @@ import dev.axion.render.GpuPassTimings;
 import dev.axion.render.LayerWeights;
 import dev.axion.render.MeshCache;
 import dev.axion.render.MissingClientAssets;
+import dev.axion.render.DetailNodes;
 import dev.axion.render.NodeLooks;
 import dev.axion.render.NativeCulling;
 import dev.axion.render.ProceduralTracks;
@@ -1334,12 +1335,14 @@ public final class AxionRenderPass {
     }
 
     /**
-     * {@return l'apparence de chaque dessin d'une assembly à cette image (ADR-163 D3, ADR-174 D3), ou {@code null} si
-     * ni ses pistes ni ses actions ne la changent} Chaque dessin hérite du nœud qui le porte et de ses ancêtres.
+     * {@return l'apparence de chaque dessin d'une assembly à cette image (ADR-163 D3, ADR-174 D3, ADR-192 D3), ou
+     * {@code null} si ni ses pistes, ni ses actions, ni la qualité ne la changent} Chaque dessin hérite du nœud qui le
+     * porte et de ses ancêtres. L'assembly où le joueur se trouve garde ses nodes de détail : il est dedans.
      */
     private static float[] drawLooks(AxionRuntime runtime, RenderBackend.Assembly assembly, ProceduralTracks.Pose pose) {
         dev.axion.net.NodeStates states = assembly.entity().nodeStates();
-        if (runtime == null || ((pose == null || pose.looks() == null) && states.states().isEmpty())) {
+        boolean masking = QUALITY.detailsHidden() && !occupied(assembly.entity());
+        if (runtime == null || ((pose == null || pose.looks() == null) && states.states().isEmpty() && !masking)) {
             return null;
         }
         Rig known = known(runtime, assembly.entity());
@@ -1350,7 +1353,13 @@ public final class AxionRenderPass {
         for (dev.axion.asset.GeometryTransfer.Draw draw : assembly.draws()) {
             nodes.add(draw.node());
         }
-        return NodeLooks.ofDraws(known.parents(), pose, states, nodes);
+        return NodeLooks.ofDraws(known.parents(), pose, states, masking ? known.details() : null, nodes);
+    }
+
+    /** {@return vrai si le joueur local est monté dans cette assembly, sur l'un de ses sièges} */
+    private static boolean occupied(AxionEntity assembly) {
+        Entity player = Minecraft.getInstance().player;
+        return player != null && player.getRootVehicle() == assembly;
     }
 
     /**
@@ -1380,7 +1389,7 @@ public final class AxionRenderPass {
                     note -> LOGGER.warn("AXION : {} — {}", key, note));
             LayerWeights weights = LayerWeights.of(definition.root(), note -> LOGGER.warn("AXION : {} — {}", key, note));
             known = new Rig(source, rootNode < 0 ? null : new BodyRig(nodes, rootNode), tracks, weights,
-                    NodeLooks.parents(nodes));
+                    NodeLooks.parents(nodes), DetailNodes.of(definition.root(), AssemblyBodies.names(nodes)));
             RIGS.put(key, known);
         }
         return known;
@@ -1388,10 +1397,11 @@ public final class AxionRenderPass {
 
     /**
      * Les corps d'une definition, ses pistes procédurales, le poids piloté de ses couches (ADR-174 D4), le parent de
-     * chaque nœud de son asset (ADR-163 D3), et le conteneur compilé dont ils viennent.
+     * chaque nœud de son asset (ADR-163 D3), ses nodes de détail (ADR-192 D3, {@code null} sans), et le conteneur
+     * compilé dont ils viennent.
      */
     private record Rig(AssetRegistry.Published source, BodyRig rig, ProceduralTracks tracks, LayerWeights weights,
-            int[] parents) {}
+            int[] parents, boolean[] details) {}
 
     /**
      * Rechargement des ressources du client (R-752) : maillages, textures et ressources GPU du backend

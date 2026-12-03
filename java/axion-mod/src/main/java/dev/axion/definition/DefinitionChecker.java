@@ -381,41 +381,18 @@ final class DefinitionChecker {
     }
 
     /**
-     * {@return le schéma qu'une definition déclare} Le numéro a déjà été jugé (R-1780) : 2 lit le schéma 2 (ADR-151
-     * D3), 3 le schéma 3 (ADR-163 D2), tout le reste le 1.
+     * {@return le schéma qu'une definition déclare} Le numéro a déjà été jugé (R-1780) : un schéma connu au-delà
+     * du 1 se lit tel quel, tout le reste comme le 1.
      */
     private static int versionOf(JsonObject root) {
         if (root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()) {
             double number = schema.getAsDouble();
-            if (number == 10) {
-                return 10;
-            }
-            if (number == 9) {
-                return 9;
-            }
-            if (number == 8) {
-                return 8;
-            }
-            if (number == 7) {
-                return 7;
-            }
-            if (number == 6) {
-                return 6;
-            }
-            if (number == 5) {
-                return 5;
-            }
-            if (number == 4) {
-                return 4;
-            }
-            if (number == 3) {
-                return 3;
-            }
-            if (number == 2) {
-                return 2;
+            if (number == Math.rint(number) && number >= DefinitionRegistry.SCHEMA_TWO
+                    && number <= DefinitionRegistry.SCHEMA_ELEVEN) {
+                return (int) number;
             }
         }
-        return 1;
+        return DefinitionRegistry.SCHEMA;
     }
 
     /**

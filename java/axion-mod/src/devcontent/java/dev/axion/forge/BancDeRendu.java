@@ -12,6 +12,7 @@ import dev.axion.forge.client.AxionRenderPass;
 import dev.axion.forge.client.GlStateCheck;
 import dev.axion.diag.StatusReport;
 import dev.axion.lifecycle.AxionRuntime;
+import dev.axion.quality.QualityController;
 import dev.axion.quality.QualityLevel;
 import dev.axion.quality.QualitySubsystem;
 import dev.axion.render.BackendSelection;
@@ -32,6 +33,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -350,10 +352,10 @@ public final class BancDeRendu {
             ? List.of("backend", "T-490", "T-470", "T-480", "cartes de matériau", "ADR-164", "R-1490, changement de shaderpack",
                     "T-491d, journal et statut", "T-472", "T-473", "erreurs AXION")
             : NATIF
-            ? List.of("backend", "T-512", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-190 D2", "ADR-190 D3", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
+            ? List.of("backend", "T-512", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
                     "T-491c", "T-905", "T-904", "T-492", "T-481", "T-491d, journal et statut", "T-472", "T-473", "ADR-177 D1, rendu",
                     "erreurs AXION")
-            : List.of("backend", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-190 D2", "ADR-190 D3", "T-471", "T-491d, journal et statut", "T-472", "T-473", "ADR-177 D1, rendu",
+            : List.of("backend", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-491d, journal et statut", "T-472", "T-473", "ADR-177 D1, rendu",
                     "erreurs AXION"));
 
     private static JournalDuBanc journal;
@@ -444,6 +446,10 @@ public final class BancDeRendu {
     private static CapturesDuBanc.Capture apparenceEteint;
     private static CapturesDuBanc.Capture apparenceTeint;
     private static CapturesDuBanc.Capture apparenceCache;
+    /** ADR-192 D3 : le panneau, la chaîne de qualité menée jusqu'à ses détails, puis rendue. */
+    private static CapturesDuBanc.Capture apparenceSansDetails;
+    private static CapturesDuBanc.Capture apparenceDetailsRendus;
+    private static int cransAuxDetails;
 
     /** ADR-190 D2 : ce que le canal de test a reçu du panneau allumé puis éteint, et ses appels à son retrait. */
     private static dev.axion.api.content.ChannelOutput canalAllume;
@@ -1083,6 +1089,18 @@ public final class BancDeRendu {
                 canalDistance = canalAllume == null || auClient == null ? Double.NaN
                         : auClient.position().distanceTo(new Vec3(canalAllume.x(), canalAllume.y(), canalAllume.z()));
             });
+            // ADR-192 D3 : des préparations de rendu simulées au-dessus du budget mènent la chaîne jusqu'aux nodes de
+            // détail — la grille, que la definition annote — ; puis au calme, tous les crans rendus.
+            une("mener la chaîne de qualité jusqu'aux détails", mc -> {
+                cransAuxDetails = menerLaChaine(TimeUnit.SECONDS.toNanos(1), QualityController::detailsHidden);
+            });
+            stabiliser("le panneau sans ses détails");
+            une("capturer le panneau sans ses détails",
+                    mc -> apparenceSansDetails = capturer(mc, "adr192_details.png"));
+            une("rendre les crans", mc -> menerLaChaine(0L, qualite -> qualite.renderDepth() == 0));
+            stabiliser("le panneau, ses détails rendus");
+            une("capturer le panneau, ses détails rendus",
+                    mc -> apparenceDetailsRendus = capturer(mc, "adr192_rendus.png"));
             serveur("éteindre la grille", s -> panneauPilote.variables().set(ECLAIRAGE, 0, "banc"));
             jusqua("la grille éteinte chez le client", 60, mc -> recue(mc, ECLAIRAGE, 0f));
             stabiliser("le panneau éteint");
@@ -1098,6 +1116,7 @@ public final class BancDeRendu {
             stabiliser("le panneau sans grille");
             une("capturer le panneau sans grille", mc -> apparenceCache = capturer(mc, "adr163_cache.png"));
             une("juger ADR-163 D3", mc -> jugerApparence());
+            une("juger ADR-192 D3, détails", mc -> jugerDetails());
             serveur("écrire la plaque du panneau", s -> donnees(panneauPilote).put("axion", PLAQUE));
             jusqua("la plaque chez le client", 60, mc -> plaques(panneauPilote).contains("AX-190"));
             une("relever la plaque chez le client", mc -> {
@@ -2418,6 +2437,53 @@ public final class BancDeRendu {
         return mc.level.getEntity(panneauPilote.getId()) instanceof AxionEntity auClient
                 && auClient.renderPose(mc.getFrameTime()).variables().has(variable)
                 && auClient.renderPose(mc.getFrameTime()).variables().value(variable) == valeur;
+    }
+
+    /**
+     * Donne au gouverneur des préparations de rendu simulées, 16 ms l'une de l'autre sur une horloge en avance,
+     * jusqu'à l'état voulu ; le rendu n'est lâché que le temps de la boucle.
+     *
+     * @return les crans pris à la fin
+     */
+    private static int menerLaChaine(long prepNanos, Predicate<QualityController> atteint) {
+        QualityController qualite = AxionRenderPass.quality();
+        qualite.holdRender(false);
+        long horloge = System.nanoTime();
+        for (int image = 0; image < 100_000 && !atteint.test(qualite); image++) {
+            horloge += TimeUnit.MILLISECONDS.toNanos(16);
+            qualite.observe(prepNanos, horloge);
+        }
+        qualite.holdRender(true);
+        return qualite.renderDepth();
+    }
+
+    /**
+     * ADR-192 D3, étape 10 : sous la chaîne menée jusqu'aux détails, la grille annotée disparaît — les pixels qui
+     * changent sont ceux que son extinction change, sa silhouette, et couvrent ceux que sa piste cache — ; les crans
+     * rendus, le panneau retrouve son image. La silhouette se prend à l'extinction : cachée par sa piste, une partie
+     * de la grille éteinte a la couleur du panneau derrière elle.
+     */
+    private static void jugerDetails() {
+        CapturesDuBanc.Masque detail = CapturesDuBanc.masque(apparenceAllume, apparenceSansDetails);
+        CapturesDuBanc.Masque silhouette = CapturesDuBanc.masque(apparenceAllume, apparenceEteint);
+        CapturesDuBanc.Masque cachee = CapturesDuBanc.masque(apparenceTeint, apparenceCache);
+        int communs = 0;
+        int reunis = 0;
+        int horsDeLaChaine = 0;
+        for (int i = 0; i < detail.change().length; i++) {
+            communs += detail.change()[i] && silhouette.change()[i] ? 1 : 0;
+            reunis += detail.change()[i] || silhouette.change()[i] ? 1 : 0;
+            horsDeLaChaine += cachee.change()[i] && !detail.change()[i] ? 1 : 0;
+        }
+        int ecart = CapturesDuBanc.masque(apparenceAllume, apparenceDetailsRendus).nombre();
+        boolean vert = silhouette.nombre() > 0 && cachee.nombre() > 0 && communs * 100 >= reunis * 99
+                && horsDeLaChaine * 100 <= cachee.nombre() && ecart * 100 <= silhouette.nombre();
+        RAPPORT.noter("ADR-192 D3, détails", vert, String.format(Locale.ROOT,
+                "%d crans pris jusqu'aux détails ; %d pixels changés sous la chaîne, %d à la grille éteinte, %d communs"
+                        + " sur %d ; %d des %d pixels de la grille cachée par sa piste hors de ceux de la chaîne ;"
+                        + " crans rendus, %d pixels d'écart avec le panneau d'avant",
+                cransAuxDetails, detail.nombre(), silhouette.nombre(), communs, reunis, horsDeLaChaine,
+                cachee.nombre(), ecart));
     }
 
     /** {@return la moyenne de chaque composante, rouge, vert, bleu, sur les pixels du masque} */

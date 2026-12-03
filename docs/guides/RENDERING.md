@@ -121,12 +121,25 @@ Les crans suivent l'ordre de dégradation du rendu, un à la fois :
 |---|---|---|
 | 1 | biais de LOD | +1 puis +2 ; avec la dégradation de mémoire GPU, le plus sévère des deux s'applique |
 | 2 | distance de rendu | `render.max_distance` réduite de 16 blocs en 16, jusqu'à 32 |
-| 3 | nodes de détail et d'intérieur | masqués, quand une definition les annote (schéma 11, à venir) |
+| 3 | nodes de détail et d'intérieur | ceux que la definition annote, masqués avec leurs descendants |
 | 4 | `skinning` | descendu jusqu'à `low` (Q-1), jamais jusqu'au CPU ; passé sous le backend vanilla ou forcé |
 | 5 | plafond d'instances | `budgets.max_visible_instances` divisé par deux, jusqu'à 64 |
 
 Sans cran pris, le calme fait monter `skinning` jusqu'au plus haut niveau utile. Un niveau forcé n'est jamais
 changé. `axion.quality.render_depth` compte les crans pris.
+
+Au schéma 11, une definition annote ses nodes de détail et d'intérieur — ceux dont l'absence se voit peu à
+distance ou en nombre :
+
+```json
+{
+  "schema": 11,
+  "render": { "detail_nodes": ["volant", "sieges", "retroviseurs"] }
+}
+```
+
+Chaque nom est un node de l'asset, vérifié à la compilation. L'assembly dans laquelle le joueur est monté garde
+ses détails. L'annotation ne change ni la physique ni la collision.
 
 La commande, côté client, vaut pour la session :
 
@@ -305,8 +318,7 @@ travers la peau. La CI le joue à chaque push.
 
 ## Ce qui n'existe pas encore
 
-Niveaux de qualité des sous-systèmes autres que `skinning` et `lighting`, masquage des nodes de détail et
-d'intérieur (annotation du schéma 11, à venir en M5), sonde d'environnement (C-81) et tone mapping (C-83), effet des
+Niveaux de qualité des sous-systèmes autres que `skinning` et `lighting`, sonde d'environnement (C-81) et tone mapping (C-83), effet des
 définitions autres que `CUTOUT` et `SKINNED` (déformation, parallax, clearcoat, sheen, anisotropie,
 décalques, ombres reçues, SSR), occlusion culling (C-82, M9), temps GPU par matériau, d'ombre et de
 décalques (M9, avec ces passes).

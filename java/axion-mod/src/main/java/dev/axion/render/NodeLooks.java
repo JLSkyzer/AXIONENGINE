@@ -74,8 +74,26 @@ public final class NodeLooks {
      */
     public static float[] ofDraws(int[] parents, ProceduralTracks.Pose pose, dev.axion.net.NodeStates states,
             List<Integer> drawNodes) {
+        return ofDraws(parents, pose, states, null, drawNodes);
+    }
+
+    /**
+     * {@return l'apparence de chaque dessin, pistes, état des nodes et nodes masqués par la qualité (ADR-192 D3)
+     * composés ; {@code null} si rien de cela n'en donne, ou sans table de parents}
+     *
+     * <p>Un node masqué l'est quoi que disent ses pistes et ses actions ; ses enfants en héritent.
+     *
+     * @param parents le parent de chaque nœud, voir {@link #parents}
+     * @param pose la pose des pistes, ou {@code null}
+     * @param states l'état des nodes que les actions ont changé
+     * @param masked les nodes de détail et d'intérieur que la qualité masque, voir {@link DetailNodes}, ou
+     *     {@code null}
+     * @param drawNodes le nœud qui porte chaque dessin
+     */
+    public static float[] ofDraws(int[] parents, ProceduralTracks.Pose pose, dev.axion.net.NodeStates states,
+            boolean[] masked, List<Integer> drawNodes) {
         boolean tracked = pose != null && pose.looks() != null;
-        if (parents == null || (!tracked && states.states().isEmpty())) {
+        if (parents == null || (!tracked && states.states().isEmpty() && masked == null)) {
             return null;
         }
         int width = ProceduralTracks.LOOK_FLOATS;
@@ -103,6 +121,11 @@ public final class NodeLooks {
             }
             if (state.color() != null) {
                 System.arraycopy(state.color(), 0, nodes, at + 2, 3);
+            }
+        }
+        for (int node = 0; masked != null && node < Math.min(masked.length, parents.length); node++) {
+            if (masked[node]) {
+                nodes[node * width] = 0f;
             }
         }
         // Un parent précède son enfant : un seul passage porte l'apparence de chaque ancêtre.

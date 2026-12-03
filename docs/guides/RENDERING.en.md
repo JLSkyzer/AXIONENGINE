@@ -120,12 +120,25 @@ Steps follow the render degradation order, one at a time:
 |---|---|---|
 | 1 | LOD bias | +1 then +2; with the GPU memory degradation, the stronger of the two applies |
 | 2 | render distance | `render.max_distance` reduced 16 blocks at a time, down to 32 |
-| 3 | detail and interior nodes | hidden, when a definition annotates them (schema 11, coming) |
+| 3 | detail and interior nodes | those the definition annotates, hidden with their descendants |
 | 4 | `skinning` | lowered down to `low` (Q-1), never to the CPU; skipped under the vanilla backend or when forced |
 | 5 | instance cap | `budgets.max_visible_instances` halved, down to 64 |
 
 With no step taken, calm raises `skinning` up to the highest useful level. A forced level is never changed.
 `axion.quality.render_depth` counts the steps taken.
+
+From schema 11, a definition annotates its detail and interior nodes — those whose absence barely shows at a
+distance or in large numbers:
+
+```json
+{
+  "schema": 11,
+  "render": { "detail_nodes": ["volant", "sieges", "retroviseurs"] }
+}
+```
+
+Each name is a node of the asset, checked at compile time. The assembly the player is riding keeps its
+details. The annotation changes neither physics nor collision.
 
 The client command lasts for the session:
 
@@ -299,8 +312,7 @@ counted (T-542, T-493), bones seen through the skin. CI runs it on every push.
 
 ## What does not exist yet
 
-Quality levels of subsystems other than `skinning` and `lighting`, hiding of detail and interior nodes
-(schema 11 annotation, coming in M5), the environment probe (C-81) and tone mapping (C-83), the effect of defines
+Quality levels of subsystems other than `skinning` and `lighting`, the environment probe (C-81) and tone mapping (C-83), the effect of defines
 other than `CUTOUT` and `SKINNED` (deformation, parallax, clearcoat, sheen, anisotropy, decals, received
 shadows, SSR), occlusion culling (C-82, M9), GPU time per material, for shadows and for decals (M9, with
 those passes).

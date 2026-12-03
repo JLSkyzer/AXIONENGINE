@@ -83,6 +83,9 @@ public final class DefinitionRegistry {
     /** Schéma 10 (ADR-190 D4) : les sections d'extension des pièces. */
     public static final int SCHEMA_TEN = 10;
 
+    /** Schéma 11 (ADR-192 D3) : les nodes de détail et d'intérieur que le rendu peut masquer. */
+    public static final int SCHEMA_ELEVEN = 11;
+
     /** Espace de noms d'une {@code ResourceLocation}. */
     static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
 
@@ -554,12 +557,13 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SEVEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_EIGHT)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_NINE)) != 0
-                && number.compareTo(BigDecimal.valueOf(SCHEMA_TEN)) != 0) {
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_TEN)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_ELEVEN)) != 0) {
             throw DefinitionException.unknownSchema(
                     "$.schema", "version " + number.toPlainString() + " inconnue, seules "
                             + SCHEMA + ", " + SCHEMA_TWO + ", " + SCHEMA_THREE + ", " + SCHEMA_FOUR + ", " + SCHEMA_FIVE
                             + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
-                            + " et " + SCHEMA_TEN + " sont lues");
+                            + ", " + SCHEMA_TEN + " et " + SCHEMA_ELEVEN + " sont lues");
         }
         return number.intValueExact();
     }

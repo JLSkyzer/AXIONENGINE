@@ -83,4 +83,30 @@ class NodeLooksTest {
         assertNull(NodeLooks.ofDraws(parents, null, dev.axion.net.NodeStates.NONE, List.of(0)),
                 "ni piste ni action : rien");
     }
+
+    @Test
+    @DisplayName("ADR-192 D3 : les nodes de détail masqués le sont avec leurs descendants, sans piste ni action")
+    void detailsMasques() {
+        int[] parents = {-1, 0, 1, 0};
+        float[] looks = NodeLooks.ofDraws(parents, null, dev.axion.net.NodeStates.NONE,
+                new boolean[] {false, true, false, false}, List.of(0, 1, 2, 3));
+        assertFalse(NodeLooks.hidden(looks, 0));
+        assertTrue(NodeLooks.hidden(looks, 1));
+        assertTrue(NodeLooks.hidden(looks, 2), "l'enfant d'un node de détail");
+        assertFalse(NodeLooks.hidden(looks, 3));
+        assertNull(NodeLooks.ofDraws(parents, null, dev.axion.net.NodeStates.NONE, null, List.of(0)),
+                "ni piste, ni action, ni détail : rien");
+    }
+
+    @Test
+    @DisplayName("ADR-192 D3 : les nodes que render.detail_nodes nomme, résolus contre l'asset")
+    void detailsDeLaDefinition() {
+        com.google.gson.JsonObject definition = com.google.gson.JsonParser
+                .parseString("{\"render\": {\"detail_nodes\": [\"volant\", \"absent\"]}}")
+                .getAsJsonObject();
+        assertArrayEquals(new boolean[] {false, true, false},
+                DetailNodes.of(definition, List.of("caisse", "volant", "roue")));
+        assertNull(DetailNodes.of(new com.google.gson.JsonObject(), List.of("caisse")), "sans annotation");
+        assertNull(DetailNodes.of(definition, List.of("caisse")), "aucun nom trouvé");
+    }
 }

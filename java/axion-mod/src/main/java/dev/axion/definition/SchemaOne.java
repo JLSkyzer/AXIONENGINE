@@ -152,16 +152,20 @@ final class SchemaOne {
     /** Le schéma 10 (ADR-190 D4) : les sections d'extension des pièces. */
     static final SchemaNode ROOT_TEN = root(10);
 
+    /** Le schéma 11 (ADR-192 D3) : les nodes de détail et d'intérieur que le rendu peut masquer. */
+    static final SchemaNode ROOT_ELEVEN = root(11);
+
 
     private SchemaOne() {}
 
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 10
+     * @param version de 1 à 11
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 11 -> ROOT_ELEVEN;
             case 10 -> ROOT_TEN;
             case 9 -> ROOT_NINE;
             case 8 -> ROOT_EIGHT;
@@ -208,7 +212,7 @@ final class SchemaOne {
                         Integer.MAX_VALUE))
                 .opt("on_detach",
                         new Dict(new TextRule.Refers(NameCategory.PART), actions(version), Integer.MAX_VALUE))
-                .opt("render", render())
+                .opt("render", render(version))
                 .opt("interaction", list(interaction(version)))
                 .opt("repair_rule", id())
                 .opt("custom", new Dict(new TextRule.Free(), any(), Integer.MAX_VALUE));
@@ -836,13 +840,17 @@ final class SchemaOne {
     }
 
     /** Clés de configuration homonymes (ANNEXE A.3) : liste et plage reprises. */
-    private static SchemaNode render() {
-        return obj()
+    private static SchemaNode render(int version) {
+        ObjBuilder render = obj()
                 .opt("shadow", oneOf("map", "contact", "none"))
                 .opt("max_distance", number())
                 .opt("lod_bias", new Num(-2, 3, false, true))
-                .opt("decals", bool())
-                .build();
+                .opt("decals", bool());
+        if (version >= 11) {
+            // ADR-192 D3 : les nodes de détail et d'intérieur, masqués avec leurs descendants à l'étape 10 de 19.12.
+            render.opt("detail_nodes", list(refers(NameCategory.NODE)));
+        }
+        return render.build();
     }
 
     /** C-53 : actions d'interaction, liste fermée (R-1782) ; au schéma 3, la variable et la valeur qu'elle pose. */
