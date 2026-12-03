@@ -44,6 +44,12 @@ public final class MessageKinds {
     /** {@code C2S_Carried} (ADR-185 D1) : la place que le joueur porté se connaît. Ajouté par le protocole 21. */
     public static final int CARRIED = 10;
 
+    /**
+     * {@code S2C_CustomData} (ADR-190 D3) : les données qu'un mod fait envoyer aux clients qui suivent une assembly.
+     * Ajouté par le protocole 22.
+     */
+    public static final int CUSTOM_DATA = 11;
+
     private MessageKinds() {
         throw new AssertionError("classe de constantes, non instanciable");
     }

@@ -15,7 +15,11 @@ import java.util.Set;
  * seule une écriture qui l'agrandirait est refusée. Une table illisible reste intacte, et rien ne
  * s'y écrit.
  *
- * <p>Thread : autoritatif.
+ * <p>Au client, seules les données qu'un mod fait envoyer ({@link dev.axion.api.content.ContentRegistrar#registerSyncedData},
+ * ADR-190 D3) se lisent, en lecture seule : {@link #put} rend faux, {@link #remove} ne fait rien. Au serveur, l'espace
+ * de noms ainsi envoyé est en plus plafonné par {@code net.max_synced_custom_bytes}.
+ *
+ * <p>Thread : autoritatif ; au client, son thread principal, en lecture.
  */
 @Stable
 public interface CustomData {

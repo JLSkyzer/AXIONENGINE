@@ -112,6 +112,7 @@ public final class PlayerSync {
      */
     public void track(int handle) {
         tracked.add(handle);
+        forgetCustomData(handle);
     }
 
     /**
@@ -122,6 +123,7 @@ public final class PlayerSync {
     public void untrack(int handle) {
         tracked.remove(handle);
         sender.forget(handle);
+        forgetCustomData(handle);
     }
 
     /** {@return les assemblies que le joueur suit, copie} */
@@ -208,6 +210,88 @@ public final class PlayerSync {
         }
         eventsSent += count;
         return Fragments.split(message, sequence);
+    }
+
+    /** Octets de données visés par message, au-delà de la première entrée. */
+    private static final int CUSTOM_DATA_MESSAGE_BYTES = 32768;
+
+    /** L'assembly et l'espace de noms de données qui attendent. */
+    private record CustomDataKey(int entity, String namespace) {}
+
+    /** Les données de mods en attente vers ce joueur (ADR-190 D3), la plus fraîche de chaque clé, dans leur ordre. */
+    private final java.util.Map<CustomDataKey, CustomDataMessage.Entry> customData = new java.util.LinkedHashMap<>();
+    /** Ce que le joueur aura de chaque clé une fois parti ce qui attend : une écriture identique ne repart pas. */
+    private final java.util.Map<CustomDataKey, byte[]> customDataKnown = new java.util.HashMap<>();
+    private long customDataHeld;
+
+    /** Une assembly dont le client n'a plus rien : ce qui attendait et ce qu'il avait s'oublient. */
+    private void forgetCustomData(int handle) {
+        customData.keySet().removeIf(key -> key.entity() == handle);
+        customDataKnown.keySet().removeIf(key -> key.entity() == handle);
+    }
+
+    /**
+     * Pose des données qu'un mod fait envoyer (ADR-190 D3). Elles remplacent celles de la même assembly et du même
+     * espace de noms qui n'étaient pas parties. Pour une assembly que le joueur ne suit pas, ou si elles ne changent
+     * rien à ce qu'il a, rien.
+     *
+     * @param entry les données
+     */
+    public void customData(CustomDataMessage.Entry entry) {
+        CustomDataKey key = new CustomDataKey(entry.entity(), entry.namespace());
+        if (!tracked.contains(entry.entity()) || java.util.Arrays.equals(customDataKnown.get(key), entry.data())) {
+            return;
+        }
+        if (entry.data() == null) {
+            customDataKnown.remove(key);
+        } else {
+            customDataKnown.put(key, entry.data());
+        }
+        customData.put(key, entry);
+    }
+
+    /**
+     * Les trames des données en attente, après le snapshot, dans le débit du joueur (21.10) : un message par tick, d'au
+     * plus {@link CustomDataMessage#MAX_ENTRIES} entrées et 32 Kio, une entrée au moins. Sans débit, rien ne part et
+     * rien ne se perd.
+     *
+     * @param sequence numéro du message pour sa fragmentation, positif ou nul
+     * @return leurs trames ; vide sans données, ou si le débit les retient
+     */
+    public List<byte[]> customDataFrames(int sequence) {
+        if (customData.isEmpty()) {
+            return List.of();
+        }
+        List<CustomDataMessage.Entry> batch = new ArrayList<>();
+        int bytes = 0;
+        for (CustomDataMessage.Entry entry : customData.values()) {
+            int size = entry.namespace().length() + (entry.data() == null ? 0 : entry.data().length) + 8;
+            if (!batch.isEmpty()
+                    && (batch.size() >= CustomDataMessage.MAX_ENTRIES || bytes + size > CUSTOM_DATA_MESSAGE_BYTES)) {
+                break;
+            }
+            batch.add(entry);
+            bytes += size;
+        }
+        byte[] message = new CustomDataMessage(batch).encode();
+        if (!sender.spend(message.length)) {
+            customDataHeld++;
+            return List.of();
+        }
+        for (CustomDataMessage.Entry sent : batch) {
+            customData.remove(new CustomDataKey(sent.entity(), sent.namespace()));
+        }
+        return Fragments.split(message, sequence);
+    }
+
+    /** {@return les données qui attendent leur envoi vers ce joueur} */
+    public int customDataPending() {
+        return customData.size();
+    }
+
+    /** {@return les ticks où le débit a retenu des données de mods depuis la connexion} */
+    public long customDataHeld() {
+        return customDataHeld;
     }
 
     /** {@return les événements partis vers ce joueur depuis la connexion} */

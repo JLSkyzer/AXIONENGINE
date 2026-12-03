@@ -348,10 +348,10 @@ public final class BancDeRendu {
             ? List.of("backend", "T-490", "T-470", "T-480", "cartes de matériau", "ADR-164", "R-1490, changement de shaderpack",
                     "T-491d, journal et statut", "T-472", "T-473", "erreurs AXION")
             : NATIF
-            ? List.of("backend", "T-512", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-190 D2", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
+            ? List.of("backend", "T-512", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-190 D2", "ADR-190 D3", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
                     "T-491c", "T-905", "T-904", "T-492", "T-481", "T-491d, journal et statut", "T-472", "T-473", "ADR-177 D1, rendu",
                     "erreurs AXION")
-            : List.of("backend", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-190 D2", "T-471", "T-491d, journal et statut", "T-472", "T-473", "ADR-177 D1, rendu",
+            : List.of("backend", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-190 D2", "ADR-190 D3", "T-471", "T-491d, journal et statut", "T-472", "T-473", "ADR-177 D1, rendu",
                     "erreurs AXION"));
 
     private static JournalDuBanc journal;
@@ -448,6 +448,10 @@ public final class BancDeRendu {
     private static dev.axion.api.content.ChannelOutput canalEteint;
     private static double canalDistance;
     private static int canalAuRetrait;
+    /** ADR-190 D3 : la plaque lue chez le client, ce que sa lecture seule a refusé, et sa disparition. */
+    private static String plaqueLue;
+    private static boolean plaqueEnLectureSeule;
+    private static boolean plaqueRetiree;
     private static double[] angleRoues = new double[0];
     private static double[] angleVu;
     private static Vec3 poseVue;
@@ -1092,6 +1096,21 @@ public final class BancDeRendu {
             stabiliser("le panneau sans grille");
             une("capturer le panneau sans grille", mc -> apparenceCache = capturer(mc, "adr163_cache.png"));
             une("juger ADR-163 D3", mc -> jugerApparence());
+            serveur("écrire la plaque du panneau", s -> donnees(panneauPilote).put("axion", PLAQUE));
+            jusqua("la plaque chez le client", 60, mc -> plaques(panneauPilote).contains("AX-190"));
+            une("relever la plaque chez le client", mc -> {
+                dev.axion.api.assembly.CustomData chezLeClient = donnees(mc.level.getEntity(panneauPilote.getId()));
+                plaqueLue = chezLeClient.get("axion")
+                        .map(octets -> new String(octets, java.nio.charset.StandardCharsets.UTF_8)).orElse("rien");
+                boolean ecrite = chezLeClient.put("axion", new byte[] {1});
+                chezLeClient.remove("axion");
+                plaqueEnLectureSeule = !ecrite && chezLeClient.get("axion").isPresent();
+            });
+            serveur("retirer la plaque du panneau", s -> donnees(panneauPilote).remove("axion"));
+            jusqua("la plaque retirée chez le client", 60, mc -> plaques(panneauPilote).contains("(retiré)"));
+            une("relever la plaque retirée", mc -> plaqueRetiree =
+                    donnees(mc.level.getEntity(panneauPilote.getId())).get("axion").isEmpty());
+            une("juger ADR-190 D3", mc -> jugerPlaque());
             serveur("retirer le panneau piloté", s -> panneauPilote.discard());
             jusqua("le panneau piloté retiré", 120,
                     mc -> AxionRenderPass.lastFrame().assemblies() == DERRIERE.size() + 1);
@@ -2439,6 +2458,29 @@ public final class BancDeRendu {
         RAPPORT.noter("ADR-190 D2", valeurs && identite && canalDistance < 2.0 && silence, String.format(Locale.ROOT,
                 "allumé : %s ; éteint : %s ; à %.2f bloc de l'entité ; %d appels au retrait, %d ensuite",
                 canalAllume, canalEteint == null ? "rien" : canalEteint.value(), canalDistance, canalAuRetrait, apres));
+    }
+
+    /** ADR-190 D3 : la plaque que le serveur écrit sur le panneau piloté. */
+    private static final byte[] PLAQUE = "AX-190".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+    private static dev.axion.api.assembly.CustomData donnees(net.minecraft.world.entity.Entity entite) {
+        return dev.axion.api.AxionApi.get().assemblies().byEntity(entite).orElseThrow().customData();
+    }
+
+    private static List<String> plaques(AxionEntity panneau) {
+        return ControleursDeTest.DONNEES_RECUES.getOrDefault(panneau.getUUID(), List.of());
+    }
+
+    /**
+     * ADR-190 D3 : écrite au serveur, la plaque arrive au vrai client, qui la lit par l'API et ne peut ni la changer ni
+     * l'ôter ; retirée au serveur, elle s'en va chez lui. L'écouteur du client a été appelé une fois pour chaque.
+     */
+    private static void jugerPlaque() {
+        List<String> appels = plaques(panneauPilote);
+        RAPPORT.noter("ADR-190 D3", "AX-190".equals(plaqueLue) && plaqueEnLectureSeule && plaqueRetiree
+                && appels.equals(List.of("AX-190", "(retiré)")), String.format(Locale.ROOT,
+                "lue chez le client : %s ; lecture seule : %s ; retirée : %s ; appels de l'écouteur : %s",
+                plaqueLue, plaqueEnLectureSeule, plaqueRetiree, appels));
     }
 
     /**

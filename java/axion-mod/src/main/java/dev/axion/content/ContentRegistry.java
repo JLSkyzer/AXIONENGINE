@@ -111,6 +111,15 @@ public final class ContentRegistry {
      */
     public record ListenerEntry<T>(String modId, T listener) {}
 
+    /** Les mods qui font envoyer leurs données aux clients (ADR-190 D3), un écouteur par mod. */
+    private final Map<String, dev.axion.api.assembly.SyncedDataListener> syncedData = new TreeMap<>();
+
+    /** {@return les écouteurs des données envoyées aux clients, un par mod, par modId (ADR-190 D3)} */
+    public List<ListenerEntry<dev.axion.api.assembly.SyncedDataListener>> syncedDataListeners() {
+        return syncedData.entrySet().stream()
+                .map(entry -> new ListenerEntry<>(entry.getKey(), entry.getValue())).toList();
+    }
+
     /** {@return les écouteurs des sièges enregistrés, dans l'ordre (ADR-174 D1)} */
     public List<ListenerEntry<dev.axion.api.assembly.SeatListener>> seatListeners() {
         return List.copyOf(seatListeners);
@@ -529,6 +538,15 @@ public final class ContentRegistry {
         public void registerDriverInputListener(dev.axion.api.assembly.DriverInputListener listener) {
             ensureOpen();
             driverInputListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
+        }
+
+        @Override
+        public void registerSyncedData(dev.axion.api.assembly.SyncedDataListener listener) {
+            ensureOpen();
+            Objects.requireNonNull(listener, "listener");
+            if (syncedData.putIfAbsent(modId, listener) != null) {
+                errors.add("doublon refusé : " + modId + " fait déjà envoyer ses données");
+            }
         }
 
         @Override

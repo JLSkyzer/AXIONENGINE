@@ -71,6 +71,9 @@ public final class AxionEntities {
     /** Plafond des données personnalisées, que le point d'entrée relie au runtime ; nul avant. */
     private static volatile LongSupplier maxCustomBytes = () -> 0;
 
+    /** Le plafond d'un espace de noms envoyé aux clients (ADR-190 D3), relié de même ; nul avant. */
+    private static volatile LongSupplier maxSyncedCustomBytes = () -> 0;
+
     /** Le résumé de la compilation d'une definition (ADR-156 D4), par identifiant. */
     private static volatile Function<String, Optional<DefinitionCompiler.Summary>> summaries = id -> Optional.empty();
 
@@ -172,6 +175,7 @@ public final class AxionEntities {
         ENTITY_TYPES.register(modBus);
         definitions = runtime::definitions;
         maxCustomBytes = runtime::maxCustomBytes;
+        maxSyncedCustomBytes = runtime::maxSyncedCustomBytes;
         summaries = runtime::compiledDefinition;
         seatings = runtime::seating;
         nodeNames = runtime::assetNodeNames;
@@ -203,6 +207,11 @@ public final class AxionEntities {
     /** {@return le plafond des données personnalisées d'une assembly, en octets (ADR-153 D7)} */
     static long maxCustomBytes() {
         return maxCustomBytes.getAsLong();
+    }
+
+    /** {@return le plafond d'un espace de noms envoyé aux clients, en octets (ADR-190 D3)} */
+    static int maxSyncedCustomBytes() {
+        return (int) maxSyncedCustomBytes.getAsLong();
     }
 
     /**

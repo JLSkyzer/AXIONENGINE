@@ -1074,6 +1074,14 @@ public final class ConfigSchema {
                     false,
                     "Événements de contenu qu'un tick du serveur envoie au plus à un joueur ; au-delà, ils ne partent pas, comptés et journalisés."),
             new Option(
+                    "net.max_synced_custom_bytes",
+                    Kind.INTEGER,
+                    1024L,
+                    new Domain(DomainKind.INT_RANGE, 16.0, 32768.0, List.of()),
+                    false,
+                    false,
+                    "Octets d'un espace de noms de données qu'un mod fait envoyer aux clients ; une écriture plus grosse est refusée."),
+            new Option(
                     "persistence.max_bytes_per_assembly",
                     Kind.INTEGER,
                     65536L,

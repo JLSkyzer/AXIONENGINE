@@ -4,9 +4,12 @@ import dev.axion.api.ApiVersion;
 import dev.axion.api.AxionApi;
 import dev.axion.api.assembly.Assembly;
 import dev.axion.api.content.DefinitionRef;
+import dev.axion.forge.net.JoueurSimule;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -234,5 +237,84 @@ public final class ApiPubliqueGameTests {
             }
             helper.assertTrue(refusee, "un nom inconnu ne lève pas IllegalArgumentException en se nommant");
         });
+    }
+
+    /**
+     * ADR-190 D3 (CAP-11) : ce qu'un mod écrit sous son espace de noms part aux clients qui suivent l'assembly — au
+     * début du suivi, puis quand les octets changent, une fois. Un autre espace de noms reste au serveur, une valeur
+     * au-delà de {@code net.max_synced_custom_bytes} est refusée sans rien changer, un retrait part comme tel, et qui
+     * commence à suivre plus tard reçoit la valeur du moment.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void adr190_LesDonneesDUnModArriventAQuiSuitLAssembly(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        Assembly assembly = AxionApi.get().assemblies().spawn(helper.getLevel(),
+                new DefinitionRef(new ResourceLocation("axion", "test_cube")),
+                helper.absoluteVec(new Vec3(4.5, DESSUS_DALLE + 0.6, 4.5)), new Quaternionf());
+        int entite = assembly.entity().getId();
+        helper.assertTrue(assembly.customData().put("axion", octets("un")), "écriture avant tout suivi refusée");
+        helper.assertTrue(assembly.customData().put("atelier_test", new byte[2048]),
+                "le plafond d'envoi ne vaut pas pour un espace de noms qui ne part pas");
+        JoueurSimule premier = JoueurSimule.rejoindre(
+                helper.getLevel(), "donnees_premier", helper.absoluteVec(new Vec3(4.0, DESSUS_DALLE, 7.0)));
+        List<String> chezLePremier = new ArrayList<>();
+        List<String> chezLeSecond = new ArrayList<>();
+        JoueurSimule[] second = {null};
+        int[] etape = {0};
+        int[] depuis = {0};
+        helper.onEachTick(() -> {
+            premier.tick();
+            relever(premier, entite, chezLePremier);
+            if (second[0] != null) {
+                second[0].tick();
+                relever(second[0], entite, chezLeSecond);
+            }
+            if (etape[0] == 0 && chezLePremier.equals(List.of("un"))) {
+                helper.assertTrue(assembly.customData().put("axion", octets("deux")), "changement refusé");
+                etape[0] = 1;
+            } else if (etape[0] == 1 && chezLePremier.equals(List.of("un", "deux"))) {
+                helper.assertTrue(assembly.customData().put("axion", octets("deux")), "écriture identique refusée");
+                helper.assertTrue(!assembly.customData().put("axion", new byte[1025]),
+                        "une valeur de plus de net.max_synced_custom_bytes est admise");
+                helper.assertTrue(assembly.customData().get("axion").map(d -> Arrays.equals(d, octets("deux")))
+                        .orElse(false), "le refus a changé la valeur");
+                depuis[0] = (int) helper.getTick();
+                etape[0] = 2;
+            } else if (etape[0] == 2 && helper.getTick() >= depuis[0] + 10) {
+                helper.assertTrue(chezLePremier.equals(List.of("un", "deux")),
+                        "ni l'écriture identique ni la refusée ne repartent : " + chezLePremier);
+                second[0] = JoueurSimule.rejoindre(
+                        helper.getLevel(), "donnees_second", helper.absoluteVec(new Vec3(5.0, DESSUS_DALLE, 7.0)));
+                etape[0] = 3;
+            } else if (etape[0] == 3 && chezLeSecond.equals(List.of("deux"))) {
+                assembly.customData().remove("axion");
+                etape[0] = 4;
+            } else if (etape[0] == 4 && chezLePremier.equals(List.of("un", "deux", "(retiré)"))
+                    && chezLeSecond.equals(List.of("deux", "(retiré)"))) {
+                etape[0] = 5;
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(etape[0] == 5, "étape " + etape[0] + ", premier " + chezLePremier
+                    + ", second " + chezLeSecond);
+            premier.quitter();
+            second[0].quitter();
+            assembly.remove();
+        });
+    }
+
+    private static byte[] octets(String texte) {
+        return texte.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** Ajoute à un relevé les données reçues d'une entité, sous « axion » ; tout autre espace de noms s'y nomme. */
+    private static void relever(JoueurSimule joueur, int entite, List<String> releve) {
+        for (dev.axion.net.CustomDataMessage.Entry entree : joueur.drainDonneesDeMods()) {
+            if (entree.entity() != entite) {
+                continue;
+            }
+            String valeur = entree.data() == null ? "(retiré)" : new String(entree.data(), StandardCharsets.UTF_8);
+            releve.add(entree.namespace().equals("axion") ? valeur : entree.namespace() + " : " + valeur);
+        }
     }
 }

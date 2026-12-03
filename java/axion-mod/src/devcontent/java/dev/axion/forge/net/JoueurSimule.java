@@ -89,6 +89,8 @@ public final class JoueurSimule {
     private final List<Recu> recus = new ArrayList<>();
     /** Les corrections reçues (ADR-168 D4), dans l'ordre de leur arrivée. */
     private final List<dev.axion.net.CorrectionMessage> corrections = new ArrayList<>();
+    /** Les données de mods reçues (ADR-190 D3), dans l'ordre de leur arrivée. */
+    private final List<dev.axion.net.CustomDataMessage.Entry> donneesDeMods = new ArrayList<>();
     private final List<DefinitionRegistry> registres = new ArrayList<>();
     private final List<String> journal = new ArrayList<>();
     private ServerPlayer joueur;
@@ -217,6 +219,7 @@ public final class JoueurSimule {
                 long avant = session.corrections();
                 byte[] acquittement = session.onPlayFrame(trame);
                 journal.addAll(session.drainJournal());
+                donneesDeMods.addAll(session.drainCustomData());
                 if (session.corrections() != avant) {
                     corrections.add(session.lastCorrection());
                 }
@@ -327,6 +330,13 @@ public final class JoueurSimule {
     public List<dev.axion.net.CorrectionMessage> drainCorrections() {
         List<dev.axion.net.CorrectionMessage> lues = new ArrayList<>(corrections);
         corrections.clear();
+        return lues;
+    }
+
+    /** {@return les données de mods reçues depuis le dernier appel, retirées (ADR-190 D3)} */
+    public List<dev.axion.net.CustomDataMessage.Entry> drainDonneesDeMods() {
+        List<dev.axion.net.CustomDataMessage.Entry> lues = new ArrayList<>(donneesDeMods);
+        donneesDeMods.clear();
         return lues;
     }
 

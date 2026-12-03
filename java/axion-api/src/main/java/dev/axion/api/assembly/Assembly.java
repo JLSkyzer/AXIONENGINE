@@ -49,7 +49,10 @@ public interface Assembly {
     /** {@return le contrôle des animations}. Thread : autoritatif ou rendu. */
     AnimationControl animation();
 
-    /** {@return les données personnalisées des mods tiers}. Thread : autoritatif. */
+    /**
+     * {@return les données personnalisées des mods tiers} Au client, celles que le serveur envoie (ADR-190 D3), en
+     * lecture seule. Thread : autoritatif ; au client, son thread principal.
+     */
     CustomData customData();
 
     /** {@return les variables de contenu de l'assembly (ADR-163 D2)}. Thread : autoritatif. */

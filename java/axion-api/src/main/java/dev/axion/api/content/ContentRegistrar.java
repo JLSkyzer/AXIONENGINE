@@ -164,6 +164,19 @@ public interface ContentRegistrar {
     }
 
     /**
+     * Fait envoyer aux clients les données de ce mod (ADR-190 D3, CAP-11) : ce qu'il écrit sous son modId dans les
+     * {@code customData()} d'une assembly part aux clients qui la suivent, et {@code listener} en est prévenu chez eux.
+     * Une valeur de plus de {@code net.max_synced_custom_bytes} octets est refusée à l'écriture. Un mod l'enregistre une
+     * fois, sur le serveur comme chez le client ; un second est un doublon refusé et consigné.
+     *
+     * @param listener prévenu, chez le client, de chaque changement
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerSyncedData(dev.axion.api.assembly.SyncedDataListener listener) {
+        throw new UnsupportedOperationException("registerSyncedData : ce registraire n'envoie pas de données");
+    }
+
+    /**
      * Enregistre un canal de sortie au client (ADR-190 D2, CAP-11) : {@code <modId>:<name>}, qu'une piste procédurale
      * nomme au schéma 10. Il s'enregistre sur le serveur comme chez le client, avec le mod qui le livre : un joueur
      * sans ce mod ne rejoint pas un serveur dont une definition le nomme (ADR-165). Une definition qui nomme un canal

@@ -206,6 +206,10 @@ public final class AxionNetwork {
             if (!events.isEmpty()) {
                 clientEvents.accept(events);
             }
+            List<dev.axion.net.CustomDataMessage.Entry> data = session.drainCustomData();
+            if (!data.isEmpty()) {
+                clientCustomData.accept(data);
+            }
             if (ack != null) {
                 AxionChannel.CHANNEL.sendTo(new ChannelFrames.PlayToServer(ack), context.getNetworkManager(),
                         NetworkDirection.PLAY_TO_SERVER);
@@ -395,6 +399,53 @@ public final class AxionNetwork {
         clientEvents = sink;
     }
 
+    /** Ce que le client fait des données de mods reçues (ADR-190 D3) ; rien tant que son code ne l'a pas posé. */
+    private static volatile java.util.function.Consumer<List<dev.axion.net.CustomDataMessage.Entry>> clientCustomData =
+            entries -> { };
+
+    /**
+     * Pose ce que le client fait des données de mods reçues (ADR-190 D3). Appelé par le code du client, à son
+     * démarrage.
+     *
+     * @param sink appelé sur le thread de Netty, avec les entrées d'un message
+     */
+    public static void installClientCustomData(
+            java.util.function.Consumer<List<dev.axion.net.CustomDataMessage.Entry>> sink) {
+        clientCustomData = sink;
+    }
+
+    /** Les espaces de noms envoyés écrits depuis le dernier envoi, par assembly (ADR-190 D3). Thread du serveur. */
+    private static final java.util.Map<AxionEntity, java.util.Set<String>> CHANGED_DATA = new java.util.LinkedHashMap<>();
+
+    /**
+     * Note qu'un mod vient d'écrire, sur une assembly, un espace de noms qui part aux clients (ADR-190 D3) : il partira à
+     * la fin de ce tick, tel qu'il sera alors. Sur le thread du serveur.
+     *
+     * @param assembly l'assembly
+     * @param namespace l'espace de noms
+     */
+    public static void customDataChanged(AxionEntity assembly, String namespace) {
+        if (!SYNCS.isEmpty()) {
+            CHANGED_DATA.computeIfAbsent(assembly, key -> new java.util.LinkedHashSet<>()).add(namespace);
+        }
+    }
+
+    /** Pose chez chaque joueur qui les suit les données écrites à ce tick. */
+    private static void queueChangedData() {
+        for (java.util.Map.Entry<AxionEntity, java.util.Set<String>> changed : CHANGED_DATA.entrySet()) {
+            if (changed.getKey().isRemoved()) {
+                continue;
+            }
+            for (String namespace : changed.getValue()) {
+                dev.axion.net.CustomDataMessage.Entry entry = changed.getKey().syncedData(namespace);
+                for (PlayerSync sync : SYNCS.values()) {
+                    sync.customData(entry);
+                }
+            }
+        }
+        CHANGED_DATA.clear();
+    }
+
     /**
      * Pose ce que le client fait des états reçus. Appelé par le code du client, à son démarrage.
      *
@@ -437,10 +488,12 @@ public final class AxionNetwork {
      * @param target entité suivie
      */
     public static void onStartTracking(ServerPlayer player, Entity target) {
-        if (target instanceof AxionEntity) {
+        if (target instanceof AxionEntity assembly) {
             PlayerSync sync = sync(player);
             if (sync != null) {
                 sync.track(target.getId());
+                // ADR-190 D3 : les données que des mods font envoyer, telles qu'elles sont quand le suivi commence.
+                assembly.syncedData().forEach(sync::customData);
             }
         }
     }
@@ -470,9 +523,11 @@ public final class AxionNetwork {
             return;
         }
         if (SYNCS.isEmpty()) {
+            CHANGED_DATA.clear();
             NetworkMetrics.GLOBAL.tick(new NetworkMetrics.Tick(0, 0, 0, 0, 0, 0, 0, 0));
             return;
         }
+        queueChangedData();
         long start = System.nanoTime();
         int players = 0;
         int tracked = 0;
@@ -516,6 +571,11 @@ public final class AxionNetwork {
                 }
                 // ADR-174 D2 : les événements de contenu de ce tick, après le snapshot.
                 for (byte[] frame : sync.eventFrames(SEQUENCE.getAndIncrement() & Integer.MAX_VALUE)) {
+                    AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                            new ChannelFrames.PlayToClient(frame));
+                }
+                // ADR-190 D3 : les données de mods qui attendent ce joueur, dans le même débit.
+                for (byte[] frame : sync.customDataFrames(SEQUENCE.getAndIncrement() & Integer.MAX_VALUE)) {
                     AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                             new ChannelFrames.PlayToClient(frame));
                 }

@@ -211,6 +211,28 @@ class ContentRegistryTest {
     }
 
     @Test
+    @DisplayName("ADR-190 D3 : un mod fait envoyer ses données, sous son identifiant ; un second écouteur est refusé et consigné")
+    void unModFaitEnvoyerSesDonnees() throws IOException {
+        ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);
+        dev.axion.api.assembly.SyncedDataListener premier = (assembly, data) -> { };
+        try (ContentRegistry.Session session = registry.open("garage", jar("garage", Map.of()))) {
+            session.registerSyncedData(premier);
+            session.registerSyncedData((assembly, data) -> { });
+            assertThrows(NullPointerException.class, () -> session.registerSyncedData(null));
+        }
+        try (ContentRegistry.Session session = registry.open("autre", jar("autre", Map.of()))) {
+            session.registerSyncedData((assembly, data) -> { });
+        }
+        assertEquals(List.of("autre", "garage"),
+                registry.syncedDataListeners().stream().map(entree -> entree.modId()).sorted().toList());
+        assertEquals(premier, registry.syncedDataListeners().stream()
+                .filter(entree -> entree.modId().equals("garage")).findFirst().orElseThrow().listener(),
+                "le premier enregistrement reste");
+        assertEquals(1, registry.errors().size());
+        assertTrue(registry.errors().get(0).contains("doublon"), registry.errors().get(0));
+    }
+
+    @Test
     @DisplayName("ADR-162 D3 : un mod remplace explicitement l'entrée d'un autre, et la trace nomme les deux")
     void unModRemplaceLEntreeDUnAutre() throws IOException {
         ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);

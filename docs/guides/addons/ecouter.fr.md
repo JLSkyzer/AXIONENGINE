@@ -248,6 +248,46 @@ node : sa position et son orientation dans le monde.
 - Ton mod est **exigé des joueurs** dès qu'une fiche nomme son canal ; un canal qu'aucun mod n'enregistre refuse la
   fiche au chargement.
 
+## Tes données chez le joueur
+
+Une plaque d'immatriculation, un propriétaire, la couleur choisie à l'achat : ce que ton mod range sur une assembly
+dans `customData` est au serveur, sauvegardé avec elle. Pour que les joueurs qui la **voient** le lisent aussi, ton mod
+enregistre un écouteur de données ([ADR-190](../../decisions/ADR-190.md) D3) ; ce qu'il écrit sous **son identifiant de
+mod** leur est alors envoyé.
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExamplePlates.java:register"
+```
+
+Le serveur écrit, comme avant :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExamplePlates.java:write"
+```
+
+et chacun relit avec le même appel, au serveur comme chez le joueur :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExamplePlates.java:read"
+```
+
+Le code client reste dans sa propre classe :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExamplePlateNotice.java:notice"
+```
+
+- Un joueur reçoit tes données quand l'assembly entre dans son champ, puis après le tick qui les change — une fois par
+  tick au plus, la dernière valeur gagne. Réécrire les mêmes octets n'envoie rien. `remove` les retire chez lui aussi.
+- Une valeur envoyée tient en **1 Kio** (`net.max_synced_custom_bytes`, réglable jusqu'à 32 Kio) : au-delà, `put` rend
+  `false` et rien ne change. Une valeur plus grosse relue d'une sauvegarde reste au serveur, avec un avertissement.
+- Chez le joueur, `customData` est en **lecture seule** : `put` rend `false`, `remove` ne fait rien. Pour changer une
+  donnée depuis le client, passe par une interaction ou une action, que le serveur joue.
+- L'écouteur n'est appelé **que chez le joueur**, sur son thread principal, avec la valeur ou vide quand elle s'en va.
+  Une exception compte une faute ; `content.listener_strikes` de suite (20) le désactivent pour la session (`E-1012`).
+- Seul l'espace de noms de ton mod part ; les autres clés de `customData` restent au serveur. Ces données ne rendent pas
+  ton mod exigé des joueurs : qui ne l'a pas les reçoit et les ignore.
+
 ## Voir ce qui se passe
 
 | Commande | Ce qu'elle montre |

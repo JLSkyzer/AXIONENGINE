@@ -54,6 +54,11 @@ the ground ([ADR-168](../decisions/ADR-168.md), clarification 6d-1).
 says. A player receives at most `net.events_per_player_tick` per tick (16); beyond, they are not sent, and the server
 log says so once per second.
 
+**The data of a mod** that asks for it — a number plate, an owner — follows (`S2C_CustomData`, protocol 22,
+[ADR-190](../decisions/ADR-190.md) D3): to whoever starts tracking the assembly, then on the tick that changes it,
+within the player's bandwidth; at most 1 KiB per mod (`net.max_synced_custom_bytes`). The addon guide shows how to
+[write and read it](addons/ecouter.md#your-data-on-the-players-side).
+
 ### Per-seat variables
 
 From schema 7, a variable declares `"scope": "seat"` to have **one value per seat** — each place's radio, the

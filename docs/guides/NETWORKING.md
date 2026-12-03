@@ -54,6 +54,11 @@ Les **événements de contenu** — un klaxon, une portière qui claque — part
 occupants, selon la definition. Un joueur en reçoit au plus `net.events_per_player_tick` par tick (16) ; au-delà, ils
 ne partent pas, et le journal du serveur le dit une fois par seconde.
 
+Les **données d'un mod** qui en fait la demande — une plaque, un propriétaire — partent ensuite (`S2C_CustomData`,
+protocole 22, [ADR-190](../decisions/ADR-190.md) D3) : à qui commence à suivre l'assembly, puis au tick qui les change,
+dans le débit du joueur ; au plus 1 Kio par mod (`net.max_synced_custom_bytes`). Le guide d'addon dit comment
+[les écrire et les lire](addons/ecouter.md#tes-données-chez-le-joueur).
+
 ### Les variables par siège
 
 Au schéma 7, une variable déclare `"scope": "seat"` pour avoir **une valeur par siège** — la radio de chaque place, la

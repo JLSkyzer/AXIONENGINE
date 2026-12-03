@@ -440,6 +440,10 @@ pub const COMMON: &[ConfigOption] = &[
     i("net.events_per_player_tick", 16, 1, 256, "Événements de contenu qu'un tick du serveur envoie au plus à un joueur ; au-delà, ils ne partent pas, comptés et journalisés.")
         .en("Content events a server tick sends to a player at most; beyond, they are not sent, counted and logged."),
 
+    // ADR-190 D3 : la borne d'un espace de noms de données qu'un mod fait envoyer aux clients.
+    i("net.max_synced_custom_bytes", 1024, 16, 32768, "Octets d'un espace de noms de données qu'un mod fait envoyer aux clients ; une écriture plus grosse est refusée.")
+        .en("Bytes of a data namespace a mod has sent to clients; a larger write is refused."),
+
     // [persistence]
     ip("persistence.max_bytes_per_assembly", 65536, "Taille maximale de l'état persisté d'une assembly, en octets.")
         .en("Maximum size of an assembly's persisted state, in bytes."),

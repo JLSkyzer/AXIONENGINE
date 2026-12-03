@@ -5005,12 +5005,58 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         JournalBridge.saved(this, stored);
     }
 
+    /** Chez le client, les données de mods que le serveur a envoyées (ADR-190 D3). */
+    private final dev.axion.entity.ReceivedCustomData receivedData = new dev.axion.entity.ReceivedCustomData();
+
+    /** Les espaces de noms trop gros pour partir, déjà journalisés. */
+    private final java.util.Set<String> unsentData = new java.util.HashSet<>();
+
     /**
-     * {@return les données personnalisées des mods (serveur, thread autoritatif, ADR-153 D7)} En lecture
-     * seule pour une assembly inerte. Pas encore exposées aux mods par {@code AxionApi}.
+     * {@return les données personnalisées des mods (ADR-153 D7)} Au serveur, sur le thread autoritatif, en lecture
+     * seule pour une assembly inerte ; une écriture d'un espace de noms envoyé aux clients part à la fin du tick. Au
+     * client, ce qu'il a reçu, en lecture seule (ADR-190 D3).
      */
     CustomData customData() {
-        return custom;
+        if (level().isClientSide()) {
+            return receivedData;
+        }
+        return new dev.axion.entity.SyncedCustomData(custom, ContentListeners.syncedNamespaces()::contains,
+                AxionEntities::maxSyncedCustomBytes,
+                namespace -> dev.axion.forge.net.AxionNetwork.customDataChanged(this, namespace));
+    }
+
+    /**
+     * {@return ce qui d'un espace de noms envoyé part maintenant aux clients (ADR-190 D3) : ses octets, ou le fait qu'il
+     * n'y en a pas} Une valeur au-delà de {@code net.max_synced_custom_bytes}, relue d'une sauvegarde, ne part pas ; le
+     * journal le dit une fois.
+     *
+     * @param namespace l'espace de noms
+     */
+    public dev.axion.net.CustomDataMessage.Entry syncedData(String namespace) {
+        int max = AxionEntities.maxSyncedCustomBytes();
+        byte[] value = dev.axion.entity.SyncedCustomData.sendable(custom, namespace, max).orElse(null);
+        if (value == null && custom.get(namespace).isPresent() && unsentData.add(namespace)) {
+            LOGGER.warn("AXION : assembly {}, données de « {} » au-delà de net.max_synced_custom_bytes ({} octets) :"
+                    + " gardées, elles ne partent pas aux clients", getUUID(), namespace, max);
+        }
+        return new dev.axion.net.CustomDataMessage.Entry(getId(), namespace, value);
+    }
+
+    /** {@return les données qu'un client reçoit quand il commence à suivre cette assembly (ADR-190 D3)} */
+    public List<dev.axion.net.CustomDataMessage.Entry> syncedData() {
+        return ContentListeners.syncedNamespaces().stream().sorted()
+                .filter(namespace -> custom.get(namespace).isPresent())
+                .map(this::syncedData)
+                .toList();
+    }
+
+    /**
+     * Pose chez le client ce que le serveur annonce d'un espace de noms (ADR-190 D3).
+     *
+     * @return vrai si cela change ce qui se lit
+     */
+    boolean receiveCustomData(String namespace, byte[] data) {
+        return receivedData.receive(namespace, data);
     }
 
     /** {@return l'état que le NBT garde au schéma 3, au dernier tick simulé (serveur, ADR-153 D2)} */

@@ -50,6 +50,8 @@ public final class ExampleAddon {
                     ExampleSources.register(registrar);
                     // A procedural channel of this mod: what a definition's tracks send to this mod, on the client.
                     ExampleExhaust.register(registrar);
+                    // This mod's data on assemblies travels to the clients that see them.
+                    ExamplePlates.register(registrar);
                 });
     }
     // --8<-- [end:provider]

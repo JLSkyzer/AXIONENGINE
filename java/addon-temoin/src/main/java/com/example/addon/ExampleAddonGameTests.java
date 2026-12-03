@@ -53,6 +53,19 @@ public final class ExampleAddonGameTests {
     }
     // --8<-- [end:sections]
 
+    // --8<-- [start:plate]
+    /** A plate is kept on the assembly; one too long to travel to the clients is refused, and the old one stays. */
+    @GameTest(template = AxionGameTests.DALLE)
+    public static void plateIsKeptAndBounded(GameTestHelper helper) {
+        Assembly crate = AxionGameTests.spawn(helper, "example_addon:crate",
+                new Vec3(4.5, AxionGameTests.DESSUS_DALLE + 1, 4.5));
+        helper.assertTrue(ExamplePlates.write(crate, "AX-190"), "a short plate is written");
+        helper.assertTrue(!ExamplePlates.write(crate, "A".repeat(5000)), "5000 bytes do not travel");
+        helper.assertTrue(ExamplePlates.read(crate).equals(java.util.Optional.of("AX-190")), "the plate stays");
+        helper.succeed();
+    }
+    // --8<-- [end:plate]
+
     // --8<-- [start:upgrade]
     /** The stage 1 kit lightens the crate; another mod cannot take it out of its range; the kit comes off. */
     @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 100)

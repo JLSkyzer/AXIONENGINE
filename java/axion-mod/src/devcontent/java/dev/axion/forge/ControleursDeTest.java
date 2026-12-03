@@ -126,6 +126,13 @@ public final class ControleursDeTest {
     static final java.util.concurrent.atomic.AtomicInteger APPELS_AU_CANAL =
             new java.util.concurrent.atomic.AtomicInteger();
 
+    /**
+     * ADR-190 D3 : ce que l'écouteur des données envoyées a reçu chez le client, par assembly — le texte, ou
+     * « (retiré) » ; le banc de rendu le juge.
+     */
+    static final java.util.Map<java.util.UUID, java.util.List<String>> DONNEES_RECUES =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private ControleursDeTest() {
         throw new AssertionError("non instanciable");
     }
@@ -154,6 +161,11 @@ public final class ControleursDeTest {
                 CANAL.put(sortie.assembly(), sortie);
                 APPELS_AU_CANAL.incrementAndGet();
             });
+            // ADR-190 D3 : les données écrites sous « axion » partent aux clients qui suivent l'assembly.
+            registrar.registerSyncedData((assembly, donnees) -> DONNEES_RECUES
+                    .computeIfAbsent(assembly.id(), id -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(donnees.map(octets -> new String(octets, java.nio.charset.StandardCharsets.UTF_8))
+                            .orElse("(retiré)")));
             if (ESSAI_SERVEUR_SEUL != null) {
                 registrar.registerController("test/serveur_seul", PROPULSION);
                 registrar.register("test/vehicule_serveur_seul",

@@ -904,6 +904,14 @@ public final class AxionRuntime {
         return commonLimit(MAX_CUSTOM_BYTES);
     }
 
+    /**
+     * {@return le plafond d'un espace de noms de données envoyé aux clients, en octets :
+     * {@code net.max_synced_custom_bytes} (ADR-190 D3)} Sans runtime natif, la valeur par défaut du registre.
+     */
+    public long maxSyncedCustomBytes() {
+        return commonLimit("net.max_synced_custom_bytes");
+    }
+
     /** {@return une option entière commune : celle de la configuration chargée, sinon son défaut} */
     private long commonLimit(String path) {
         if (hasNativeRuntime()) {

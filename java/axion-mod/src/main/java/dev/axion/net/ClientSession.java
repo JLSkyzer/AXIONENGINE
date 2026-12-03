@@ -176,6 +176,13 @@ public final class ClientSession {
             } catch (MalformedPacketException error) {
                 journal.add(error.report("événements"));
             }
+        } else if (kind == MessageKinds.CUSTOM_DATA) {
+            // ADR-190 D3 : les données de mods, que le client pose sur ses assemblies.
+            try {
+                receivedData.addAll(CustomDataMessage.decode(message).entries());
+            } catch (MalformedPacketException error) {
+                journal.add(error.report("données de mods"));
+            }
         } else if (kind == MessageKinds.REGISTRY) {
             applyRegistry(message, "registre en jeu");
         } else {
@@ -199,6 +206,16 @@ public final class ClientSession {
     public synchronized List<EventMessage.Event> drainEvents() {
         List<EventMessage.Event> drained = List.copyOf(receivedEvents);
         receivedEvents.clear();
+        return drained;
+    }
+
+    /** Les données de mods reçues et pas encore posées (ADR-190 D3). */
+    private final List<CustomDataMessage.Entry> receivedData = new java.util.ArrayList<>();
+
+    /** {@return les données de mods reçues depuis le dernier appel, dans l'ordre (ADR-190 D3)} */
+    public synchronized List<CustomDataMessage.Entry> drainCustomData() {
+        List<CustomDataMessage.Entry> drained = List.copyOf(receivedData);
+        receivedData.clear();
         return drained;
     }
 

@@ -246,6 +246,46 @@ Each call carries the assembly, its entity, its definition, the channel, the nod
 - Your mod is **required of players** as soon as a definition names its channel; a channel no mod registers refuses the
   definition when it loads.
 
+## Your data on the player's side
+
+A number plate, an owner, the colour chosen at purchase: what your mod keeps on an assembly in `customData` lives on
+the server, saved with it. So that the players who **see** it can read it too, your mod registers a data listener
+([ADR-190](../../decisions/ADR-190.md) D3); what it writes under **its mod id** is then sent to them.
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExamplePlates.java:register"
+```
+
+The server writes, as before:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExamplePlates.java:write"
+```
+
+and both sides read it back with the same call:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExamplePlates.java:read"
+```
+
+The client code stays in a class of its own:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExamplePlateNotice.java:notice"
+```
+
+- A player receives your data when the assembly comes into their tracking range, then after the tick that changes it —
+  once per tick at most, the latest value wins. Writing the same bytes again sends nothing. `remove` takes it away on
+  their side too.
+- A sent value fits in **1 KiB** (`net.max_synced_custom_bytes`, up to 32 KiB): beyond, `put` returns `false` and
+  nothing changes. A larger value read back from a save stays on the server, with a warning.
+- On the player's side, `customData` is **read-only**: `put` returns `false`, `remove` does nothing. To change data from
+  the client, go through an interaction or an action, which the server runs.
+- The listener is only called **on the player's side**, on its main thread, with the value, or empty when it goes away.
+  An exception counts as a fault; `content.listener_strikes` in a row (20) disable it for the session (`E-1012`).
+- Only your mod's namespace is sent; the other `customData` keys stay on the server. This data does not make your mod
+  required of players: whoever lacks it receives it and ignores it.
+
 ## Seeing what happens
 
 | Command | What it shows |

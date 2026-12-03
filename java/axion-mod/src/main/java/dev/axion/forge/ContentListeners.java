@@ -122,6 +122,31 @@ final class ContentListeners {
         return events;
     }
 
+    private static volatile List<ListenerEntry<dev.axion.api.assembly.SyncedDataListener>> syncedData = List.of();
+    private static volatile Set<String> syncedNamespaces = Set.of();
+
+    /**
+     * Publie les mods qui font envoyer leurs données aux clients (ADR-190 D3).
+     *
+     * @param listeners leurs écouteurs
+     */
+    static synchronized void publishSyncedData(
+            List<ListenerEntry<dev.axion.api.assembly.SyncedDataListener>> listeners) {
+        syncedData = List.copyOf(listeners);
+        syncedNamespaces = listeners.stream().map(ListenerEntry::modId)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    /** {@return les écouteurs des données envoyées aux clients} */
+    static List<ListenerEntry<dev.axion.api.assembly.SyncedDataListener>> syncedDataListeners() {
+        return syncedData;
+    }
+
+    /** {@return les espaces de noms dont les données partent aux clients} */
+    static Set<String> syncedNamespaces() {
+        return syncedNamespaces;
+    }
+
     /**
      * Prévient chaque écouteur d'un fait arrivé chez le client, sur son thread principal (ADR-174 D2).
      *

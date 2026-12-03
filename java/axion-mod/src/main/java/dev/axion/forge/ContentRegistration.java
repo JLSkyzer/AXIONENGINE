@@ -155,6 +155,7 @@ final class ContentRegistration {
         // ADR-174 D1 : les écouteurs des sièges et des interactions.
         ContentListeners.publish(registry.seatListeners(), registry.interactionListeners());
         ContentListeners.publishEvents(registry.eventListeners());
+        ContentListeners.publishSyncedData(registry.syncedDataListeners());
         ContentListeners.publishCarry(registry.carryListeners());
         // ADR-187 : la vie des assemblies, leurs chocs et les commandes de leur conducteur.
         ContentListeners.publishAssembly(registry.assemblyListeners());
