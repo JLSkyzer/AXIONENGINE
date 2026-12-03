@@ -171,6 +171,9 @@ and `VehicleView.source`.
 { "name": "motion_energy", "kind": "bar", "source": "example_addon:kinetic_energy", "min": 0, "max": 40 }
 ```
 
+The other way round — the definition sending a value to your code, for smoke or a sound — is a **channel**:
+[Listening](ecouter.md#an-effect-of-your-own-driven-by-the-definition-a-channel).
+
 Its rules:
 
 - it reads only the **view** it is given: the state players receive, the variables, the parameters, other sources.

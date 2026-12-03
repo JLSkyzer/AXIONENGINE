@@ -1551,12 +1551,19 @@
           },
           "channel": {
             "type": "string",
-            "enum": [
-              "rotation",
-              "translation",
-              "visibility",
-              "emissive",
-              "color"
+            "anyOf": [
+              {
+                "enum": [
+                  "rotation",
+                  "translation",
+                  "visibility",
+                  "emissive",
+                  "color"
+                ]
+              },
+              {
+                "pattern": "^[a-z0-9_.-]+:[a-z0-9/._-]+$"
+              }
             ]
           },
           "axis": {

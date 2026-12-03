@@ -325,6 +325,11 @@ final class DefinitionChecker {
                 invalid(path, "« " + value + " » inconnu ; admis : " + String.join(", ", oneOf.values())
                         + ", ou <modId>:<nom> d'un mod (ADR-174 D6)");
             }
+        } else if (rule instanceof TextRule.OneOfOrChannel channels) {
+            if (!channels.values().contains(value) && !DefinitionRegistry.isId(value)) {
+                invalid(path, "« " + value + " » inconnu ; admis : " + String.join(", ", channels.values())
+                        + ", ou <modId>:<nom> d'un canal de mod (ADR-190 D2)");
+            }
         } else if (rule instanceof TextRule.Declares declares) {
             if (validName(value, path)) {
                 Map<String, String> names =
@@ -424,6 +429,24 @@ final class DefinitionChecker {
         checker.version = versionOf(root);
         checker.walk(SchemaOne.rootOf(checker.version), root, "$");
         return List.copyOf(checker.addonSources);
+    }
+
+    /**
+     * {@return les canaux d'addon qu'une definition acceptée nomme, dans l'ordre du document}
+     *
+     * @param root document d'une definition acceptée aux étapes 1 à 3
+     */
+    static List<SourceReference> addonChannels(JsonObject root) {
+        List<SourceReference> found = new ArrayList<>();
+        if (versionOf(root) >= 10 && root.get("procedural") instanceof JsonArray tracks) {
+            for (int i = 0; i < tracks.size(); i++) {
+                if (tracks.get(i) instanceof JsonObject track && track.get("channel") instanceof JsonPrimitive channel
+                        && DefinitionRegistry.isId(channel.getAsString())) {
+                    found.add(new SourceReference(channel.getAsString(), "$.procedural[" + i + "].channel"));
+                }
+            }
+        }
+        return found;
     }
 
     /** ANNEXE A.4 : famille, nom éventuel, champ ; au schéma 10, ou la source qu'un mod enregistre (ADR-190 D1). */
@@ -1023,6 +1046,11 @@ final class DefinitionChecker {
         String channel = string(track, "channel");
         String axis = string(track, "axis");
         if (channel == null) {
+            return;
+        }
+        if (version >= 10 && DefinitionRegistry.isId(channel) && !extensions.codeAbsent()
+                && extensions.addonChannel(channel).isEmpty()) {
+            invalid(path + ".channel", "canal « " + channel + " » inconnu : aucun mod ne l'enregistre (ADR-190 D2)");
             return;
         }
         boolean spatial = "rotation".equals(channel) || "translation".equals(channel);

@@ -118,6 +118,14 @@ public final class ControleursDeTest {
         return true;
     };
 
+    /** ADR-190 D2 : la dernière sortie que le canal de test a reçue, par assembly ; le banc de rendu la juge. */
+    static final java.util.Map<java.util.UUID, dev.axion.api.content.ChannelOutput> CANAL =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Les appels reçus par le canal de test, toutes assemblies confondues. */
+    static final java.util.concurrent.atomic.AtomicInteger APPELS_AU_CANAL =
+            new java.util.concurrent.atomic.AtomicInteger();
+
     private ControleursDeTest() {
         throw new AssertionError("non instanciable");
     }
@@ -141,6 +149,11 @@ public final class ControleursDeTest {
             registrar.registerAction("test/compte", COMPTE);
             registrar.registerInteraction("test/coffre", COFFRE);
             registrar.registerInteraction("open_container", CONTENEUR);
+            // ADR-190 D2 : un canal, que le panneau piloté du banc de rendu alimente.
+            registrar.registerChannel("test/canal", sortie -> {
+                CANAL.put(sortie.assembly(), sortie);
+                APPELS_AU_CANAL.incrementAndGet();
+            });
             if (ESSAI_SERVEUR_SEUL != null) {
                 registrar.registerController("test/serveur_seul", PROPULSION);
                 registrar.register("test/vehicule_serveur_seul",

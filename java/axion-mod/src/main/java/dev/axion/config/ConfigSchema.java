@@ -1264,7 +1264,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.INT_RANGE, 1.0, 1200.0, List.of()),
                     false,
                     false,
-                    "Fautes de suite d'un écouteur d'un mod (sièges, interactions, attaches) ou d'une de ses sources procédurales, qui le désactivent pour la session."),
+                    "Fautes de suite d'un écouteur d'un mod (sièges, interactions, attaches), d'une de ses sources procédurales ou d'un de ses canaux, qui le désactivent pour la session."),
             new Option(
                     "content.rebind_per_tick",
                     Kind.INTEGER,

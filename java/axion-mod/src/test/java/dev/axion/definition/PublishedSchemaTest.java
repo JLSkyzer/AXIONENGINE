@@ -51,7 +51,12 @@ class PublishedSchemaTest {
             Map.of())
             // La source que le mod temoin enregistre et que sa buggy electrique nomme (ADR-190 D1).
             .withAddonSources(Map.of("example_addon:kinetic_energy", new VehicleExtensions.SourceEntry(
-                    "example_addon:kinetic_energy", "example_addon", vue -> 0.0)));
+                    "example_addon:kinetic_energy", "example_addon", vue -> 0.0)))
+            // Les canaux du contenu de test et du mod témoin (ADR-190 D2).
+            .withAddonChannels(Map.of("axion:test/canal",
+                    new VehicleExtensions.ChannelEntry("axion:test/canal", "axion", sortie -> { }),
+                    "example_addon:exhaust",
+                    new VehicleExtensions.ChannelEntry("example_addon:exhaust", "example_addon", sortie -> { })));
 
     /** Répertoires sans definition, dont le parcours ne ferait que coûter. */
     private static final Set<String> SKIPPED =

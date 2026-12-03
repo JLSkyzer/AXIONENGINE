@@ -2,6 +2,7 @@ package dev.axion.forge.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.axion.AxionMod;
+import dev.axion.api.content.ChannelOutput;
 import dev.axion.asset.A3dSections;
 import dev.axion.asset.AssetRegistry;
 import dev.axion.asset.NativeAssetLoader;
@@ -12,6 +13,7 @@ import dev.axion.config.ConfigSchema.Scope;
 import dev.axion.debug.DebugGeometry;
 import dev.axion.debug.DebugOverlays;
 import dev.axion.definition.Definition;
+import dev.axion.definition.VehicleExtensions;
 import dev.axion.forge.AxionEntity;
 import dev.axion.forge.RuntimeAccess;
 import dev.axion.lifecycle.AxionRuntime;
@@ -20,6 +22,7 @@ import dev.axion.net.AnimationLayers;
 import dev.axion.net.Interpolation;
 import dev.axion.net.ServerClock;
 import dev.axion.physics.AssemblyBodies;
+import dev.axion.render.AddonSinks;
 import dev.axion.render.AnimationCommands;
 import dev.axion.render.AnimationSync;
 import dev.axion.render.ArticulatedBounds;
@@ -40,6 +43,7 @@ import dev.axion.render.RenderCapabilities;
 import dev.axion.render.RenderPrepCodec;
 import dev.axion.render.ShaderVariants;
 import dev.axion.render.ShaderpackProbe;
+import dev.axion.seat.SeatPlacement;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -652,6 +656,7 @@ public final class AxionRenderPass {
             frameAssemblies = assemblies;
             lastFrame = FrameStats.of(assemblies);
             reportFrame(assemblies);
+            channels(assemblies, event.getPartialTick());
         }
         if (assemblies.isEmpty()) {
             return;
@@ -1185,8 +1190,42 @@ public final class AxionRenderPass {
     }
 
     /**
-     * {@return la trame d'une assembly à cette image, que lisent ses pistes et ses poids pilotés} Appelée une fois par
-     * image : l'angle de chaque roue s'y intègre. Le monde se lit au bloc où l'assembly est dessinée.
+     * Remet aux canaux des mods les valeurs de leurs pistes, pour les assemblies dessinées à cette image (ADR-190 D2) :
+     * le node à sa place dans la pose courante de son corps. La trame relue à la même heure n'avance pas les roues une
+     * seconde fois.
+     */
+    private static void channels(List<RenderBackend.Assembly> drawn, float partialTick) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        if (runtime == null) {
+            return;
+        }
+        double renderTick = ClientSnapshots.renderTick();
+        for (RenderBackend.Assembly assembly : drawn) {
+            AxionEntity entity = assembly.entity();
+            Rig known = known(runtime, entity);
+            if (known == null || !known.tracks().hasSinks()) {
+                continue;
+            }
+            ProceduralTracks tracks = known.tracks();
+            AxionEntity.RenderPose shown = entity.renderPose(partialTick);
+            for (ProceduralTracks.Sent sent : tracks.sinks(frameOf(entity, partialTick, renderTick),
+                    entity.trackState())) {
+                VehicleExtensions.ChannelEntry channel = VehicleExtensions.current()
+                        .addonChannel(sent.channel()).orElse(null);
+                SeatPlacement.Pose pose = channel == null ? null : entity.nodePoseAt(sent.node(), shown);
+                if (pose != null) {
+                    float[] q = pose.rotation();
+                    AddonSinks.send(channel, new ChannelOutput(entity.getUUID(), entity.getId(), entity.definitionId(),
+                            sent.channel(), tracks.nodeName(sent.node()), sent.value(), pose.x(), pose.y(), pose.z(),
+                            q[0], q[1], q[2], q[3]));
+                }
+            }
+        }
+    }
+
+    /**
+     * {@return la trame d'une assembly à cette image, que lisent ses pistes, ses poids pilotés et ses canaux de mods}
+     * L'angle de chaque roue s'y intègre depuis la trame d'avant. Le monde se lit au bloc où l'assembly est dessinée.
      */
     private static ProceduralTracks.Frame frameOf(AxionEntity entity, float partialTick, double renderTick) {
         AxionEntity.RenderPose pose = entity.renderPose(partialTick);

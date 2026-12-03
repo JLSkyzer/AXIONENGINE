@@ -210,6 +210,42 @@ Then read them back on any loaded definition:
 - A section no mod validates stays free.
 - Outside the game (`checkAxionContent`), your code is not loaded: each section is reported as unchecked, as a warning.
 
+## An effect of your own, driven by the definition: a channel
+
+A smoking exhaust pipe, a sound that follows the engine speed, a text over a gauge: AXION does not draw your effects,
+but a definition can **drive** them. Your mod registers a **channel** ([ADR-190](../../decisions/ADR-190.md) D2), and a
+procedural track at `schema` **10** names it like any channel, with a source, a scale, smoothing, a gate — but no
+`axis`. The witness diesel buggy smokes at its hitch, with the engine speed, while the engine runs:
+
+```json
+{ "node": "attelage", "channel": "example_addon:exhaust", "source": "engine.rpm", "scale": 0.00022,
+  "gate": "engine.running" }
+```
+
+The witness registers its channel with the rest of its content:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleExhaust.java:register"
+```
+
+and keeps its client code in a class of its own, which only the sink calls:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleExhaustSmoke.java:smoke"
+```
+
+Each call carries the assembly, its entity, its definition, the channel, the node name, the **value**, and the node's
+**place**: its position and orientation in the world.
+
+- The sink is only called **on the player's side**, on every image where the vehicle is drawn — never on the server,
+  never for a vehicle out of view or too far. Count in ticks if your effect must not depend on the frame rate.
+- The place follows the vehicle's body and its joints (a door, a tipper), like a camera or a seat; an animation clip or
+  a procedural track that moves this node does not move it.
+- A sink changes nothing in the simulation: it shows. An exception counts as a fault; `content.listener_strikes` faults
+  in a row (20) **disable it for the session** (`E-1012`).
+- Your mod is **required of players** as soon as a definition names its channel; a channel no mod registers refuses the
+  definition when it loads.
+
 ## Seeing what happens
 
 | Command | What it shows |

@@ -173,6 +173,9 @@ piste procédurale et sa porte (`gate`), le poids d'une couche d'animation. Ton 
 { "name": "motion_energy", "kind": "bar", "source": "example_addon:kinetic_energy", "min": 0, "max": 40 }
 ```
 
+Le sens inverse — la fiche qui envoie une valeur à ton code, pour une fumée ou un son — est un **canal** :
+[Écouter](ecouter.md#un-effet-à-toi-piloté-par-la-fiche--un-canal).
+
 Ses règles :
 
 - elle ne lit que la **vue** qu'on lui donne : l'état que les joueurs reçoivent, les variables, les paramètres, les

@@ -775,7 +775,11 @@ final class SchemaOne {
                 .opt("node", refers(NameCategory.NODE))
                 .opt("bone", refers(NameCategory.BONE));
         if (version >= 3) {
-            track.req("channel", oneOf("rotation", "translation", "visibility", "emissive", "color"))
+            String[] channels = {"rotation", "translation", "visibility", "emissive", "color"};
+            // ADR-190 D2 : au schéma 10, le canal qu'un mod enregistre, <modId>:<nom>.
+            track.req("channel", version >= 10
+                            ? new Text(new TextRule.OneOfOrChannel(new java.util.LinkedHashSet<>(List.of(channels))))
+                            : oneOf(channels))
                     .opt("axis", oneOf("x", "y", "z", "r", "g", "b"))
                     .opt("period", new Num(0, Double.POSITIVE_INFINITY, true, false))
                     .opt("smoothing", new Num(0, Double.POSITIVE_INFINITY, false, false))

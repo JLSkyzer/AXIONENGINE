@@ -275,6 +275,13 @@ public final class DefinitionRegistry {
                         + " jeu");
             }
         }
+        for (DefinitionChecker.SourceReference channel : DefinitionChecker.addonChannels(definition.root())) {
+            if (extensions.addonChannel(channel.id()).isEmpty()) {
+                warnings.add(definition.location() + " — " + channel.path() + " : canal « " + channel.id()
+                        + " » non vérifié : le code de son mod ne se charge pas hors jeu ; il se juge au chargement en"
+                        + " jeu");
+            }
+        }
         for (DefinitionSections.Located found : DefinitionSections.located(definition.id(), definition.root())) {
             warnings.add(definition.location() + " — " + found.path() + " : section « " + found.section().key() + " » "
                     + "non vérifiée : le code de son mod ne se charge pas hors jeu ; s'il la valide, elle se juge au"
@@ -806,9 +813,12 @@ public final class DefinitionRegistry {
             for (String widget : widgets(definition.root())) {
                 extensions.widget(widget).ifPresent(found -> owners.add(found.owner()));
             }
-            // ADR-190 D1 : de même les mods des sources que les definitions nomment.
+            // ADR-190 D1 et D2 : de même les mods des sources et des canaux que les definitions nomment.
             for (DefinitionChecker.SourceReference source : DefinitionChecker.addonSources(definition.root())) {
                 extensions.addonSource(source.id()).ifPresent(found -> owners.add(found.owner()));
+            }
+            for (DefinitionChecker.SourceReference channel : DefinitionChecker.addonChannels(definition.root())) {
+                extensions.addonChannel(channel.id()).ifPresent(found -> owners.add(found.owner()));
             }
             // ADR-174 D6 : et ceux de leurs actions et interactions, open_container délégué compris.
             boolean container = false;

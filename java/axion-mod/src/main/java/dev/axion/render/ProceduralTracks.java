@@ -68,7 +68,8 @@ public final class ProceduralTracks {
 
     /** Aucune piste. */
     public static final ProceduralTracks NONE =
-            new ProceduralTracks(new Track[0], new int[0], new double[0], EnergySpec.NONE, new JsonObject());
+            new ProceduralTracks(new Track[0], new int[0], new double[0], EnergySpec.NONE, new JsonObject(),
+                    new Track[0], List.of());
 
     /** Flottants d'un delta : translation x, y, z, puis rotation x, y, z, w. */
     public static final int DELTA_FLOATS = 7;
@@ -78,7 +79,7 @@ public final class ProceduralTracks {
 
     /** Le canal d'une piste. */
     private enum Channel {
-        ROTATION, TRANSLATION, VISIBILITY, EMISSIVE, COLOR
+        ROTATION, TRANSLATION, VISIBILITY, EMISSIVE, COLOR, ADDON
     }
 
     /**
@@ -120,7 +121,7 @@ public final class ProceduralTracks {
     /**
      * Une piste valide.
      *
-     * @param slot rang de son node dans {@link #nodes}
+     * @param slot rang de son node dans {@link #nodes} ; pour le canal d'un mod, le rang du node dans l'asset
      * @param channel son canal
      * @param axis axe, de 0 à 2 : x, y, z, ou r, g, b pour {@code color} ; 0 pour {@code visibility} et
      *     {@code emissive}
@@ -133,9 +134,19 @@ public final class ProceduralTracks {
      * @param period période de la source, 0 sans
      * @param smoothing constante de temps du lissage, en secondes, 0 sans
      * @param gate ce qui l'ouvre, {@code null} sans
+     * @param sink pour {@link Channel#ADDON}, le canal du mod ; {@code null} sinon
      */
     private record Track(int slot, Channel channel, int axis, Reading reading, double scale, double[] mapX,
-            double[] mapY, double low, double high, double period, double smoothing, Reading gate) {}
+            double[] mapY, double low, double high, double period, double smoothing, Reading gate, String sink) {}
+
+    /**
+     * Ce qu'une piste remet au canal d'un mod (ADR-190 D2).
+     *
+     * @param channel le canal, {@code <modId>:<nom>}
+     * @param node le node qu'elle nomme, rang dans l'asset
+     * @param value sa valeur à cette image
+     */
+    public record Sent(String channel, int node, double value) {}
 
     /**
      * Les deltas et l'apparence d'une image, à pousser au natif.
@@ -166,6 +177,9 @@ public final class ProceduralTracks {
 
         private double[] values = new double[0];
         private double lastSeconds = Double.NaN;
+        /** De même pour les pistes des canaux de mods, évaluées à part, quand l'assembly est dessinée. */
+        private double[] sent = new double[0];
+        private double sentSeconds = Double.NaN;
     }
 
     /**
@@ -412,7 +426,15 @@ public final class ProceduralTracks {
     /** Les sondes que les vues des sources d'addon ont demandées, une par nom. */
     private final Map<String, Probe> viewProbes = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private ProceduralTracks(Track[] tracks, int[] nodes, double[] defaults, EnergySpec energy, JsonObject root) {
+    /** Les pistes des canaux de mods (ADR-190 D2), qui ne posent rien au natif. */
+    private final Track[] sinks;
+    /** Les noms des nodes de l'asset. */
+    private final List<String> nodeNames;
+
+    private ProceduralTracks(Track[] tracks, int[] nodes, double[] defaults, EnergySpec energy, JsonObject root,
+            Track[] sinks, List<String> nodeNames) {
+        this.sinks = sinks;
+        this.nodeNames = nodeNames;
         this.root = root;
         this.tracks = tracks;
         this.nodes = nodes;
@@ -462,8 +484,10 @@ public final class ProceduralTracks {
             defaults[i] = variables.get(i).initial();
         }
         return new ProceduralTracks(
-                tracks.toArray(new Track[0]), slots.keySet().stream().mapToInt(Integer::intValue).toArray(), defaults,
-                energy, root);
+                tracks.stream().filter(track -> track.channel() != Channel.ADDON).toArray(Track[]::new),
+                slots.keySet().stream().mapToInt(Integer::intValue).toArray(), defaults, energy, root,
+                tracks.stream().filter(track -> track.channel() == Channel.ADDON).toArray(Track[]::new),
+                List.copyOf(nodeNames));
     }
 
     /**
@@ -509,7 +533,8 @@ public final class ProceduralTracks {
         for (int i = 0; i < defaults.length; i++) {
             defaults[i] = variables.get(i).initial();
         }
-        return new Probe(new ProceduralTracks(new Track[0], new int[0], defaults, EnergySpec.of(root), root),
+        return new Probe(new ProceduralTracks(new Track[0], new int[0], defaults, EnergySpec.of(root), root,
+                        new Track[0], List.of()),
                 reading);
     }
 
@@ -568,10 +593,12 @@ public final class ProceduralTracks {
             return;
         }
         double[] clamp = clamp(entry.get("clamp"));
-        tracks.add(new Track(slots.computeIfAbsent(node, key -> slots.size()), channel, axis, reading,
+        boolean addon = channel == Channel.ADDON;
+        // Le canal d'un mod ne pose aucun delta : son node ne rejoint pas ceux que le natif anime.
+        tracks.add(new Track(addon ? node : slots.computeIfAbsent(node, key -> slots.size()), channel, axis, reading,
                 entry.has("scale") ? entry.get("scale").getAsDouble() : 1.0,
                 map == null ? null : map[0], map == null ? null : map[1],
-                clamp[0], clamp[1], period, smoothing, gate));
+                clamp[0], clamp[1], period, smoothing, gate, addon ? text(entry, "channel") : null));
     }
 
     /** {@return ce que lit une source, ou {@code null} si ce jeu ne la prend pas en charge ou que son élément manque} */
@@ -613,6 +640,10 @@ public final class ProceduralTracks {
         if (channel == null) {
             return null;
         }
+        if (channel.indexOf(':') >= 0) {
+            // ADR-190 D2 : le canal d'un mod.
+            return VehicleExtensions.current().addonChannel(channel).isPresent() ? Channel.ADDON : null;
+        }
         return switch (channel) {
             case "rotation" -> Channel.ROTATION;
             case "translation" -> Channel.TRANSLATION;
@@ -631,7 +662,7 @@ public final class ProceduralTracks {
         return switch (channel) {
             case ROTATION, TRANSLATION -> axis == null ? -1 : "xyz".indexOf(axis.length() == 1 ? axis : "?");
             case COLOR -> axis == null ? -1 : "rgb".indexOf(axis.length() == 1 ? axis : "?");
-            case VISIBILITY, EMISSIVE -> axis == null ? 0 : -1;
+            case VISIBILITY, EMISSIVE, ADDON -> axis == null ? 0 : -1;
         };
     }
 
@@ -776,9 +807,82 @@ public final class ProceduralTracks {
         return new double[] {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
     }
 
-    /** {@return vrai s'il n'y a aucune piste à évaluer} */
+    /** {@return vrai s'il n'y a aucune piste à évaluer pour le dessin : les canaux des mods n'en sont pas} */
     public boolean isEmpty() {
         return tracks.length == 0;
+    }
+
+    /** {@return vrai si une piste alimente le canal d'un mod} */
+    public boolean hasSinks() {
+        return sinks.length > 0;
+    }
+
+    /**
+     * {@return le nom d'un node de l'asset}
+     *
+     * @param node son rang
+     */
+    public String nodeName(int node) {
+        return nodeNames.get(node);
+    }
+
+    /**
+     * Évalue les pistes des canaux des mods à une image où l'assembly est dessinée (ADR-190 D2). Une piste dont la roue
+     * ou le siège n'a pas d'état ne remet rien.
+     *
+     * @param frame ce que l'image donne à lire
+     * @param state ce que l'assembly garde pour ses pistes lissées, {@code null} pour ne pas lisser
+     * @return les valeurs, dans l'ordre des pistes
+     */
+    public List<Sent> sinks(Frame frame, State state) {
+        if (sinks.length == 0) {
+            return List.of();
+        }
+        double elapsed = 0.0;
+        double[] smoothed = null;
+        if (state != null) {
+            if (state.sent.length != sinks.length) {
+                state.sent = new double[sinks.length];
+                java.util.Arrays.fill(state.sent, Double.NaN);
+            }
+            elapsed = Double.isNaN(state.sentSeconds) ? 0.0 : Math.max(0.0, frame.seconds() - state.sentSeconds);
+            state.sentSeconds = frame.seconds();
+            smoothed = state.sent;
+        }
+        List<Sent> out = new ArrayList<>(sinks.length);
+        for (int rank = 0; rank < sinks.length; rank++) {
+            Double value = follow(sinks[rank], frame, smoothed, rank, elapsed);
+            if (value != null) {
+                out.add(new Sent(sinks[rank].sink(), sinks[rank].slot(), value));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * {@return la valeur d'une piste à cette image, porte et lissage compris ; {@code null} si sa source n'a pas d'état}
+     * Le lissage avance dans {@code smoothed}, {@code null} sans.
+     */
+    private Double follow(Track track, Frame frame, double[] smoothed, int rank, double elapsed) {
+        Double raw = raw(track.reading(), frame);
+        if (raw == null) {
+            return null;
+        }
+        double value = value(track, raw);
+        if (track.gate() != null) {
+            Double gate = raw(track.gate(), frame);
+            if (gate == null || !(gate > 0.5)) {
+                value = 0.0;
+            }
+        }
+        if (smoothed != null && track.smoothing() > 0.0) {
+            double previous = smoothed[rank];
+            value = Double.isNaN(previous)
+                    ? value
+                    : previous + (value - previous) * (1.0 - Math.exp(-elapsed / track.smoothing()));
+            smoothed[rank] = value;
+        }
+        return value;
     }
 
     /**
@@ -821,26 +925,10 @@ public final class ProceduralTracks {
             state.lastSeconds = frame.seconds();
         }
         for (int rank = 0; rank < tracks.length; rank++) {
-            Track track = tracks[rank];
-            Double raw = raw(track.reading(), frame);
-            if (raw == null) {
-                continue;
+            Double value = follow(tracks[rank], frame, state == null ? null : state.values, rank, elapsed);
+            if (value != null) {
+                apply(tracks[rank], value, deltas, looks);
             }
-            double value = value(track, raw);
-            if (track.gate() != null) {
-                Double gate = raw(track.gate(), frame);
-                if (gate == null || !(gate > 0.5)) {
-                    value = 0.0;
-                }
-            }
-            if (state != null && track.smoothing() > 0.0) {
-                double previous = state.values[rank];
-                value = Double.isNaN(previous)
-                        ? value
-                        : previous + (value - previous) * (1.0 - Math.exp(-elapsed / track.smoothing()));
-                state.values[rank] = value;
-            }
-            apply(track, value, deltas, looks);
         }
         return new Pose(nodes.clone(), deltas, looks);
     }

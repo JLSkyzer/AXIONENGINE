@@ -169,6 +169,7 @@ public final class VehicleExtensions {
     private Map<String, Handler> interactions = Map.of();
     private Map<String, dev.axion.api.content.SectionValidator> sections = Map.of();
     private Map<String, SourceEntry> addonSources = Map.of();
+    private Map<String, ChannelEntry> addonChannels = Map.of();
 
     /**
      * {@return ces extensions, avec les actions et les interactions des mods (ADR-174 D6)}
@@ -224,12 +225,50 @@ public final class VehicleExtensions {
         return Optional.ofNullable(addonSources.get(id));
     }
 
+    /**
+     * Un canal de sortie qu'un mod enregistre (ADR-190 D2).
+     *
+     * @param id son nom, {@code <modId>:<chemin>}
+     * @param owner le mod qui le livre
+     * @param sink ce qui reçoit ses valeurs
+     */
+    public record ChannelEntry(String id, String owner, dev.axion.api.content.ChannelSink sink) {
+
+        /** Refuse un champ absent. */
+        public ChannelEntry {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(owner, "owner");
+            Objects.requireNonNull(sink, "sink");
+        }
+    }
+
+    /**
+     * {@return ces extensions, avec les canaux de sortie des mods (ADR-190 D2)}
+     *
+     * @param registered les canaux, par nom
+     */
+    public VehicleExtensions withAddonChannels(Map<String, ChannelEntry> registered) {
+        VehicleExtensions copy = copy();
+        copy.addonChannels = Map.copyOf(registered);
+        return copy;
+    }
+
+    /**
+     * {@return un canal d'addon enregistré}
+     *
+     * @param id son nom
+     */
+    public Optional<ChannelEntry> addonChannel(String id) {
+        return Optional.ofNullable(addonChannels.get(id));
+    }
+
     private VehicleExtensions copy() {
         VehicleExtensions copy = new VehicleExtensions(controllers, parameters, widgets, codeAbsent);
         copy.actions = actions;
         copy.interactions = interactions;
         copy.sections = sections;
         copy.addonSources = addonSources;
+        copy.addonChannels = addonChannels;
         return copy;
     }
 

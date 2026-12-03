@@ -212,6 +212,42 @@ Puis relisez-les sur toute definition chargée :
 - Hors jeu (`checkAxionContent`), votre code ne se charge pas : chaque section est signalée non vérifiée, en
   avertissement.
 
+## Un effet à toi, piloté par la fiche : un canal
+
+Un pot d'échappement qui fume, un son qui suit le régime, un texte au-dessus d'une jauge : AXION ne dessine pas tes
+effets, mais une fiche peut les **piloter**. Ton mod enregistre un **canal** ([ADR-190](../../decisions/ADR-190.md) D2),
+et une piste procédurale au `schema` **10** le nomme comme n'importe quel canal, avec une source, une échelle, un
+lissage, une porte — mais sans `axis`. Le buggy diesel du témoin fume à son attelage, selon le régime, moteur tournant :
+
+```json
+{ "node": "attelage", "channel": "example_addon:exhaust", "source": "engine.rpm", "scale": 0.00022,
+  "gate": "engine.running" }
+```
+
+Le témoin enregistre son canal avec le reste de son contenu :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleExhaust.java:register"
+```
+
+et met son code client dans une classe à part, que seul le puits appelle :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleExhaustSmoke.java:smoke"
+```
+
+Chaque appel porte l'assembly, son entité, sa definition, le canal, le nom du node, la **valeur**, et la **place** du
+node : sa position et son orientation dans le monde.
+
+- Le puits n'est appelé que **chez le joueur**, à chaque image où le véhicule est dessiné — jamais au serveur, jamais
+  pour un véhicule hors champ ou trop loin. Compte en ticks si ton effet ne doit pas dépendre des images par seconde.
+- La place suit le corps du véhicule et ses joints (une portière, une benne), comme une caméra ou un siège ; un clip
+  d'animation ou une piste procédurale qui déplacerait ce node ne la déplace pas.
+- Un puits ne change rien à la simulation : il montre. Une exception compte une faute ; `content.listener_strikes`
+  fautes de suite (20) le **désactivent pour la session** (`E-1012`).
+- Ton mod est **exigé des joueurs** dès qu'une fiche nomme son canal ; un canal qu'aucun mod n'enregistre refuse la
+  fiche au chargement.
+
 ## Voir ce qui se passe
 
 | Commande | Ce qu'elle montre |

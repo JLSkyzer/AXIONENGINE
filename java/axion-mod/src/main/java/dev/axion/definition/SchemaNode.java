@@ -110,6 +110,14 @@ sealed interface SchemaNode {
         record OneOfOrAddon(Set<String> values) implements TextRule {}
 
         /**
+         * Le canal d'une piste au schéma 10 : un canal d'AXION, ou {@code <modId>:<nom>} d'un canal qu'un mod
+         * enregistre (ADR-190 D2). Publié en deux branches, que le constructeur Java documente.
+         *
+         * @param values les canaux d'AXION, dans l'ordre de la documentation
+         */
+        record OneOfOrChannel(Set<String> values) implements TextRule {}
+
+        /**
          * Nom qui déclare un élément.
          *
          * @param category catégorie du nom

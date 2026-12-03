@@ -164,6 +164,21 @@ public interface ContentRegistrar {
     }
 
     /**
+     * Enregistre un canal de sortie au client (ADR-190 D2, CAP-11) : {@code <modId>:<name>}, qu'une piste procédurale
+     * nomme au schéma 10. Il s'enregistre sur le serveur comme chez le client, avec le mod qui le livre : un joueur
+     * sans ce mod ne rejoint pas un serveur dont une definition le nomme (ADR-165). Une definition qui nomme un canal
+     * que rien n'enregistre est refusée. Un doublon est refusé et consigné.
+     *
+     * @param name chemin du canal dans l'espace de noms du mod, par exemple {@code "fumee"}
+     * @param sink ce qui reçoit ses valeurs, chez le client
+     * @throws IllegalArgumentException si le nom est vide ou sort de {@code [a-z0-9_./-]}
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerChannel(String name, ChannelSink sink) {
+        throw new UnsupportedOperationException("registerChannel : ce registraire n'enregistre pas de canaux");
+    }
+
+    /**
      * Enregistre le validateur des sections d'extension de ce mod (ADR-190 D4, CAP-11) : chaque entrée de
      * {@code custom} dont la clé est le modId, ou commence par {@code <modId>:}, à la racine d'une definition ou dans
      * une pièce, lui passe au chargement, quel que soit le mod qui livre la definition. Il peut la refuser, et la

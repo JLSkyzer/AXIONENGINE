@@ -218,6 +218,17 @@ public final class SchemaExport {
             StringJoiner values = new StringJoiner("|", "^(?:", "|[a-z0-9_.-]+:[a-z0-9/._-]+)$");
             oneOf.values().forEach(values::add);
             out.addProperty("pattern", values.toString());
+        } else if (rule instanceof TextRule.OneOfOrChannel channels) {
+            JsonArray builtin = new JsonArray();
+            channels.values().forEach(builtin::add);
+            JsonObject names = new JsonObject();
+            names.add("enum", builtin);
+            JsonObject ids = new JsonObject();
+            ids.addProperty("pattern", ID_PATTERN);
+            JsonArray either = new JsonArray();
+            either.add(names);
+            either.add(ids);
+            out.add("anyOf", either);
         } else if (rule instanceof TextRule.Declares declares) {
             out.addProperty("pattern", NAME_PATTERN);
             out.addProperty("x-axion-declares", declares.category().jsonName());

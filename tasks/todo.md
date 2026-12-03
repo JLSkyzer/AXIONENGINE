@@ -4024,7 +4024,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            Ouverts : client sans l'addon, assembly portée, origine du mod appelant, mutation de `PersistedState.scaled`.
      - [ ] CAP-11, derniers manques de M5 : [ADR-190](../docs/decisions/ADR-190.md) **accepté** par Killian le 2026-12-03
            (Q1 à Q4 comme recommandé ; A42). Tranches : 1 nodes par l'API (FAITE le 2026-12-03) ; 2 sections de pièce, schéma 10 (FAITE le 2026-12-03) ; 3 sources
-           d'addon (FAITE le 2026-12-03 : `AddonSource`, R-1451, `ExampleSources`, 203 GameTests verts) ; 4 canaux d'addon ; 5 données envoyées aux clients (protocole) ; 6 grille D7, guides, exemples.
+           d'addon (FAITE le 2026-12-03 : `AddonSource`, R-1451, `ExampleSources`, 203 GameTests verts) ; 4 canaux d'addon (FAITE le 2026-12-03 : `ChannelSink`, R-1452, `ExampleExhaust`) ; 5 données envoyées aux clients (protocole) ; 6 grille D7, guides, exemples.
+     - [ ] Proposition (ADR-190, précision de la tranche 4) : un canal d'addon qui suive aussi un node **animé** (clip ou
+           piste procédurale) ; il faut les matrices par node du natif, donc un changement d'ABI — à proposer à Killian
+           si un contenu en a besoin.
      - [ ] CAP-52 : `japicmp` en CI (Killian, 2026-12-03).
      - [ ] CAP-53 : mesurer les autres sous-systèmes, puis proposer l'extension du parallélisme sans la coder (Killian,
            2026-12-03).

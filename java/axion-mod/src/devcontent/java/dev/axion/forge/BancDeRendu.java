@@ -348,10 +348,10 @@ public final class BancDeRendu {
             ? List.of("backend", "T-490", "T-470", "T-480", "cartes de matériau", "ADR-164", "R-1490, changement de shaderpack",
                     "T-491d, journal et statut", "T-472", "T-473", "erreurs AXION")
             : NATIF
-            ? List.of("backend", "T-512", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
+            ? List.of("backend", "T-512", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-190 D2", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
                     "T-491c", "T-905", "T-904", "T-492", "T-481", "T-491d, journal et statut", "T-472", "T-473", "ADR-177 D1, rendu",
                     "erreurs AXION")
-            : List.of("backend", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "T-471", "T-491d, journal et statut", "T-472", "T-473", "ADR-177 D1, rendu",
+            : List.of("backend", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-190 D2", "T-471", "T-491d, journal et statut", "T-472", "T-473", "ADR-177 D1, rendu",
                     "erreurs AXION"));
 
     private static JournalDuBanc journal;
@@ -442,6 +442,12 @@ public final class BancDeRendu {
     private static CapturesDuBanc.Capture apparenceEteint;
     private static CapturesDuBanc.Capture apparenceTeint;
     private static CapturesDuBanc.Capture apparenceCache;
+
+    /** ADR-190 D2 : ce que le canal de test a reçu du panneau allumé puis éteint, et ses appels à son retrait. */
+    private static dev.axion.api.content.ChannelOutput canalAllume;
+    private static dev.axion.api.content.ChannelOutput canalEteint;
+    private static double canalDistance;
+    private static int canalAuRetrait;
     private static double[] angleRoues = new double[0];
     private static double[] angleVu;
     private static Vec3 poseVue;
@@ -1065,10 +1071,18 @@ public final class BancDeRendu {
                     && AxionRenderPass.lastFrame().withAsset() == DERRIERE.size() + 2);
             stabiliser("le panneau allumé");
             une("capturer le panneau allumé", mc -> apparenceAllume = capturer(mc, "adr163_allume.png"));
+            une("relever le canal, panneau allumé", mc -> {
+                canalAllume = ControleursDeTest.CANAL.get(panneauPilote.getUUID());
+                net.minecraft.world.entity.Entity auClient = mc.level.getEntity(panneauPilote.getId());
+                canalDistance = canalAllume == null || auClient == null ? Double.NaN
+                        : auClient.position().distanceTo(new Vec3(canalAllume.x(), canalAllume.y(), canalAllume.z()));
+            });
             serveur("éteindre la grille", s -> panneauPilote.variables().set(ECLAIRAGE, 0, "banc"));
             jusqua("la grille éteinte chez le client", 60, mc -> recue(mc, ECLAIRAGE, 0f));
             stabiliser("le panneau éteint");
             une("capturer le panneau éteint", mc -> apparenceEteint = capturer(mc, "adr163_eteint.png"));
+            une("relever le canal, panneau éteint",
+                    mc -> canalEteint = ControleursDeTest.CANAL.get(panneauPilote.getUUID()));
             serveur("ôter le rouge", s -> panneauPilote.variables().set(ROUGE, 0, "banc"));
             jusqua("le rouge ôté chez le client", 60, mc -> recue(mc, ROUGE, 0f));
             stabiliser("le panneau sans rouge");
@@ -1081,6 +1095,9 @@ public final class BancDeRendu {
             serveur("retirer le panneau piloté", s -> panneauPilote.discard());
             jusqua("le panneau piloté retiré", 120,
                     mc -> AxionRenderPass.lastFrame().assemblies() == DERRIERE.size() + 1);
+            une("relever les appels au canal", mc -> canalAuRetrait = ControleursDeTest.APPELS_AU_CANAL.get());
+            stabiliser("le canal sans le panneau");
+            une("juger ADR-190 D2", mc -> jugerCanal());
         }
 
         // ADR-155, tranche 4 : la glissière, tournée pour que son coulisseau glisse en travers de l'image. Le
@@ -2405,6 +2422,23 @@ public final class BancDeRendu {
                         + " vert %.1f → %.1f, bleu %.1f → %.1f ; grille cachée : %d pixels changés",
                 eteinte.nombre(), allumee, eteint, sansRouge.nombre(), avant[0], apres[0], avant[1], apres[1], avant[2],
                 apres[2], cachee.nombre()));
+    }
+
+    /**
+     * ADR-190 D2 : le puits du canal de test a reçu, du panneau dessiné, la valeur de sa piste (1 allumé, 0 éteint),
+     * le nom de son node et une position près de lui ; le panneau retiré, plus aucun appel.
+     */
+    private static void jugerCanal() {
+        boolean recu = canalAllume != null && canalEteint != null;
+        boolean valeurs = recu && canalAllume.value() == 1.0 && canalEteint.value() == 0.0;
+        boolean identite = recu && "grille_lumineuse".equals(canalAllume.node())
+                && "axion:test/canal".equals(canalAllume.channel())
+                && canalAllume.definitionId().equals(panneauPilote.definitionId());
+        int apres = ControleursDeTest.APPELS_AU_CANAL.get();
+        boolean silence = canalAuRetrait > 0 && apres == canalAuRetrait;
+        RAPPORT.noter("ADR-190 D2", valeurs && identite && canalDistance < 2.0 && silence, String.format(Locale.ROOT,
+                "allumé : %s ; éteint : %s ; à %.2f bloc de l'entité ; %d appels au retrait, %d ensuite",
+                canalAllume, canalEteint == null ? "rien" : canalEteint.value(), canalDistance, canalAuRetrait, apres));
     }
 
     /**

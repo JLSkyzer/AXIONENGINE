@@ -193,6 +193,24 @@ class ContentRegistryTest {
     }
 
     @Test
+    @DisplayName("ADR-190 D2 : un canal d'un mod porte son espace de noms ; un doublon est refusé et consigné")
+    void unModEnregistreSesCanaux() throws IOException {
+        ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);
+        dev.axion.api.content.ChannelSink premier = output -> { };
+        try (ContentRegistry.Session session = registry.open("mod", jar("mod", Map.of()))) {
+            session.registerChannel("fumee", premier);
+            session.registerChannel("fumee", output -> { });
+            assertThrows(IllegalArgumentException.class, () -> session.registerChannel("Pas Un Nom", premier));
+        }
+        assertEquals(premier, registry.extensions().addonChannel("mod:fumee").orElseThrow().sink(),
+                "le premier enregistrement reste");
+        assertEquals("mod", registry.extensions().addonChannel("mod:fumee").orElseThrow().owner());
+        assertTrue(registry.extensions().addonChannel("mod:autre").isEmpty());
+        assertEquals(1, registry.errors().size());
+        assertTrue(registry.errors().get(0).contains("doublon"), registry.errors().get(0));
+    }
+
+    @Test
     @DisplayName("ADR-162 D3 : un mod remplace explicitement l'entrée d'un autre, et la trace nomme les deux")
     void unModRemplaceLEntreeDUnAutre() throws IOException {
         ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);

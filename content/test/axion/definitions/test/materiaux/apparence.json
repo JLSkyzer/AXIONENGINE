@@ -1,5 +1,5 @@
 {
-  "schema": 3,
+  "schema": 10,
   "asset": "axion:models/test/materiaux/panneau_emissif.glb",
   "kind": "rigid_object",
   "variables": {
@@ -10,6 +10,7 @@
   "procedural": [
     { "node": "grille_lumineuse", "channel": "emissive", "source": "var.eclairage" },
     { "node": "panneau", "channel": "color", "axis": "r", "source": "var.rouge" },
-    { "node": "grille_lumineuse", "channel": "visibility", "source": "var.visible" }
+    { "node": "grille_lumineuse", "channel": "visibility", "source": "var.visible" },
+    { "node": "grille_lumineuse", "channel": "axion:test/canal", "source": "var.eclairage" }
   ]
 }

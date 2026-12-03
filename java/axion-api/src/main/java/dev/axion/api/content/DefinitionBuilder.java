@@ -5516,7 +5516,7 @@ public final class DefinitionBuilder {
 
         /**
          * {@code procedural[].channel} : parmi {@code rotation}, {@code translation}, {@code visibility},
-         * {@code emissive}, {@code color}.
+         * {@code emissive}, {@code color} ; ou un identifiant {@code <ns>:<chemin>}.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner

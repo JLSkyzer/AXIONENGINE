@@ -48,6 +48,8 @@ public final class ExampleAddon {
                     ExampleSections.register(registrar);
                     // A procedural source of this mod, which definitions name.
                     ExampleSources.register(registrar);
+                    // A procedural channel of this mod: what a definition's tracks send to this mod, on the client.
+                    ExampleExhaust.register(registrar);
                 });
     }
     // --8<-- [end:provider]

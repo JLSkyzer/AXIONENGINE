@@ -69,6 +69,7 @@ public final class ContentRegistry {
     private final Map<String, dev.axion.definition.VehicleExtensions.Widget> widgets = new TreeMap<>();
     private final Map<String, dev.axion.api.content.SectionValidator> sectionValidators = new TreeMap<>();
     private final Map<String, dev.axion.definition.VehicleExtensions.SourceEntry> addonSources = new TreeMap<>();
+    private final Map<String, dev.axion.definition.VehicleExtensions.ChannelEntry> addonChannels = new TreeMap<>();
     /** Les actions et les interactions des mods (ADR-174 D6), par identifiant. */
     private final Map<String, dev.axion.definition.VehicleExtensions.Handler> actions = new TreeMap<>();
     private final Map<String, dev.axion.definition.VehicleExtensions.Handler> interactions = new TreeMap<>();
@@ -177,7 +178,8 @@ public final class ContentRegistry {
         return new dev.axion.definition.VehicleExtensions(controllers, parameters, widgets)
                 .withHandlers(actions, interactions)
                 .withSections(sectionValidators)
-                .withAddonSources(addonSources);
+                .withAddonSources(addonSources)
+                .withAddonChannels(addonChannels);
     }
 
     /** {@return les erreurs consignées, dans leur ordre} */
@@ -575,6 +577,18 @@ public final class ContentRegistry {
                 return;
             }
             addonSources.put(id, new dev.axion.definition.VehicleExtensions.SourceEntry(id, modId, source));
+        }
+
+        @Override
+        public void registerChannel(String name, dev.axion.api.content.ChannelSink sink) {
+            ensureOpen();
+            Objects.requireNonNull(sink, "sink");
+            String id = modId + ":" + checkedName(name);
+            if (addonChannels.containsKey(id)) {
+                errors.add("doublon refusé : le canal " + id + " est déjà enregistré par " + modId);
+                return;
+            }
+            addonChannels.put(id, new dev.axion.definition.VehicleExtensions.ChannelEntry(id, modId, sink));
         }
 
         @Override

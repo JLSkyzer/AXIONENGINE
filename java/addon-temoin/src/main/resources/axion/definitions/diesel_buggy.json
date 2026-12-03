@@ -1,5 +1,5 @@
 {
-  "schema": 8,
+  "schema": 10,
   "asset": "axion:models/example/buggy.glb",
   "kind": "vehicle",
   "physics": { "mass": 420.0, "center_of_mass": [0.0, 0.45, 0.0] },
@@ -47,7 +47,9 @@
     { "node": "roue_avant_gauche", "channel": "rotation", "axis": "x", "source": "wheel.roue_avant_gauche.spin_angle" },
     { "node": "roue_avant_droite", "channel": "rotation", "axis": "x", "source": "wheel.roue_avant_droite.spin_angle" },
     { "node": "roue_arriere_gauche", "channel": "rotation", "axis": "x", "source": "wheel.roue_arriere_gauche.spin_angle" },
-    { "node": "roue_arriere_droite", "channel": "rotation", "axis": "x", "source": "wheel.roue_arriere_droite.spin_angle" }
+    { "node": "roue_arriere_droite", "channel": "rotation", "axis": "x", "source": "wheel.roue_arriere_droite.spin_angle" },
+    { "node": "attelage", "channel": "example_addon:exhaust", "source": "engine.rpm", "scale": 0.00022,
+      "gate": "engine.running" }
   ],
   "dashboard": {
     "default": true,
