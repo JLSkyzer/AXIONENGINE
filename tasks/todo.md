@@ -4017,6 +4017,11 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            3 `/axion scale`, `defs info`, événement (FAITE le 2026-12-02 : commande, `scaleVariantsOf`,
            `AssemblyListener.scaled`, GameTest `adr189_laCommandeEtLEcouteurDisentLEchelle` ; film `runFilmEchelleInstance` du 2026-12-02 : le buggy change d'échelle sous les yeux, hauteurs mesurées ×0,504, ×1,993, ×1,000 pour 0,5, 2 et 1). Véhicule à roues à l'échelle 0,5 posé sur ses quatre roues en jeu (GameTest
            `adr188_unVehiculeAEchelleDeMoitieSePoseSurSesQuatreRoues`) ; non prouvé : qu'il roule, ni sièges et vues.
+           Essais à deux processus du 2026-12-03 : porté assis et véhicule vu à ×0,504 (`portage.py --siege --echelle 0.5`) ;
+           conducteur à pleine vitesse (`prediction.py --echelle 0.5`) : T-415, T-416 (12,2 cm au trajet) et ECHELLE verts,
+           `setScale` en 0,85 ms. Une première course rouge à 408 ms de latence (coupure de la prédiction à 400 ms), non
+           reproduite, non élucidée : voir la précision d'ADR-189. Ouverts : client sans l'addon, assembly portée, longueur
+           d'une corde, origine du mod appelant, mutation de la reliure.
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en
            œuvre : écouteurs de la vie d'une assembly, des chocs et des commandes du conducteur ; coût d'un écouteur de
            chocs non mesuré.

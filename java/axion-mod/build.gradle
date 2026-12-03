@@ -212,6 +212,9 @@ minecraft {
             property 'axion.essai.gel', project.hasProperty('essaiGel').toString()
             // -PessaiTp : le client juge la téléportation au volant (ADR-183 D2 ; le serveur sous AXION_ESSAI_TP=1).
             property 'axion.essai.tp', project.hasProperty('essaiTp').toString()
+            // -PessaiEchelle=<facteur> : le client juge le changement d'échelle au volant (ADR-189 ; le serveur sous
+            // AXION_ESSAI_ECHELLE=<facteur>).
+            property 'axion.essai.echelle', project.findProperty('essaiEchelle') ?: '0'
             // -PessaiBasculer=<variable> : la commande liée à cette variable s'enfonce un tick (ADR-168 D6, 6d-2).
             property 'axion.essai.basculer', (project.findProperty('essaiBasculer') ?: '').toString()
             // -PessaiBasculeTick=<n> : le tick de cette bascule (60, en pleine accélération ; 20 pour un contact, avant elle).

@@ -119,6 +119,13 @@ public final class EssaiPrediction {
     private static final boolean GEL = "1".equals(System.getenv("AXION_ESSAI_GEL"));
     /** Le client juge ce gel. */
     private static final boolean GEL_CLIENT = Boolean.getBoolean("axion.essai.gel");
+    /**
+     * ADR-189 : sous {@code AXION_ESSAI_ECHELLE=<facteur>}, le serveur change l'échelle du véhicule en pleine conduite, à
+     * {@link #AVANT_LE_GEL} ticks du premier accélérateur ; le client, sous {@code -Daxion.essai.echelle=<facteur>}, juge
+     * ce qu'il en suit (verdict {@code ECHELLE}).
+     */
+    private static final double ECHELLE = Double.parseDouble(System.getenv().getOrDefault("AXION_ESSAI_ECHELLE", "0"));
+    private static final double ECHELLE_CLIENT = Double.parseDouble(System.getProperty("axion.essai.echelle", "0"));
     /** Ticks de conduite avant le gel ou la téléportation, et durée du gel. */
     private static final int AVANT_LE_GEL = 40;
     private static final int GELE = 60;
@@ -169,6 +176,8 @@ public final class EssaiPrediction {
     public static final class Serveur {
 
         private static long debut;
+        /** L'heure du tick précédent du serveur, pour mesurer ce que coûte un changement d'échelle en pleine conduite. */
+        private static long dernierTick;
         private static ServerPlayer conducteur;
         private static AxionEntity vehicule;
         private static AxionEntity obstacle;
@@ -195,6 +204,13 @@ public final class EssaiPrediction {
                 return;
             }
             depuisLAccelerateur++;
+            if (ECHELLE > 0 && depuisLAccelerateur == AVANT_LE_GEL) {
+                long avant = System.nanoTime();
+                vehicule.setScale(ECHELLE);
+                LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : échelle %.2f demandée en %.2f ms à %s, le"
+                        + " conducteur est assis : %b", ECHELLE, (System.nanoTime() - avant) / 1e6, vehicule.position(),
+                        vehicule.seatOf(conducteur) >= 0));
+            }
             if (TP && depuisLAccelerateur == AVANT_LE_GEL) {
                 Vec3 arrivee = vehicule.position().add(DECALAGE_TP, 0.5, 0.0);
                 ForgeAxionApi.view(vehicule).teleport(new dev.axion.api.assembly.Transform(arrivee,
@@ -273,6 +289,11 @@ public final class EssaiPrediction {
             }
             MinecraftServer serveur = event.getServer();
             long maintenant = System.nanoTime();
+            if (ECHELLE > 0 && depuisLAccelerateur >= AVANT_LE_GEL - 2 && depuisLAccelerateur <= AVANT_LE_GEL + 12) {
+                LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : tick de conduite %d, %.1f ms depuis le tick"
+                        + " précédent", depuisLAccelerateur, (maintenant - dernierTick) / 1e6));
+            }
+            dernierTick = maintenant;
             if (debut == 0) {
                 debut = maintenant;
             }
@@ -378,7 +399,7 @@ public final class EssaiPrediction {
                     conduit = -1;
                 }
             }
-            if ((GEL || TP) && assis) {
+            if ((GEL || TP || ECHELLE > 0) && assis) {
                 perturber();
             }
             if (assis && serveur.getTickCount() % 20 == 0) {
@@ -726,6 +747,9 @@ public final class EssaiPrediction {
             if (TP_CLIENT) {
                 suivreLaTeleportation(minecraft, assembly);
             }
+            if (ECHELLE_CLIENT > 0) {
+                suivreLEchelle(assembly);
+            }
             int[] proxies = ClientPrediction.proxyCounts();
             proxiesAssemblies = Math.max(proxiesAssemblies, proxies[0]);
             proxiesEntites = Math.max(proxiesEntites, proxies[1]);
@@ -1031,6 +1055,9 @@ public final class EssaiPrediction {
             if (TP_CLIENT) {
                 rapport.add(teleportation());
             }
+            if (ECHELLE_CLIENT > 0) {
+                rapport.add(echelle());
+            }
             if (RECHARGE_CLIENT) {
                 rapport.add(recharge(minecraft));
             }
@@ -1140,6 +1167,56 @@ public final class EssaiPrediction {
                     + " %.2f bloc(s) de son véhicule au plus une seconde après ; prédiction ouverte au tick %d ; %d"
                     + " correction(s) après la reprise, pire écart %.4f m (au moins 10, sous 0,3 m)",
                     reussi ? "réussi" : "ÉCHOUÉ", tickTp, horsVolant, joueurLoin, predictionApresTp, apres.length, pire);
+        }
+
+        /** La hauteur dessinée du véhicule avant le changement d'échelle, et la dernière vue. */
+        private static double tailleAvant;
+        private static double tailleApres;
+        /** Le tick où le client voit le facteur demandé, et celui où son monde prédit s'ouvre sur la variante ; -1 avant. */
+        private static int tickEchelle = -1;
+        private static int tickVariante = -1;
+        private static String varianteOuverte = "";
+        private static boolean predisaitAvantEchelle;
+
+        private static void suivreLEchelle(AxionEntity vehicule) {
+            if (tick < ATTENTE) {
+                return;
+            }
+            if (tickEchelle < 0) {
+                tailleAvant = vehicule.getBoundingBox().getYsize();
+                predisaitAvantEchelle |= ClientPrediction.predicting();
+                if (Math.abs(vehicule.scale() - ECHELLE_CLIENT) < 1e-6) {
+                    tickEchelle = tick;
+                }
+            }
+            String ouverte = ClientPrediction.openedDefinition();
+            if (tickEchelle >= 0) {
+                tailleApres = vehicule.getBoundingBox().getYsize();
+                if (tickVariante < 0 && ouverte != null && ouverte.contains("#scale=")) {
+                    tickVariante = tick;
+                    varianteOuverte = ouverte;
+                }
+            }
+        }
+
+        /**
+         * {@return le verdict du changement d'échelle au volant (ADR-189)} Le client voit le facteur, dessine le véhicule
+         * à sa taille nouvelle, rouvre son monde prédit sur la variante sans proxy périmé, et ses corrections se resserrent
+         * une fois la reprise passée.
+         */
+        private static String echelle() {
+            int perimes = ClientPrediction.staleProxies();
+            double rapport = tailleAvant > 0 ? tailleApres / tailleAvant : Double.NaN;
+            double[] apres = ecarts.stream().filter(e -> tickVariante >= 0 && e[3] >= tickVariante + REPRISE)
+                    .mapToDouble(e -> e[0]).toArray();
+            double pire = java.util.Arrays.stream(apres).max().orElse(Double.NaN);
+            boolean reussi = tickEchelle > 0 && tickVariante >= 0 && predisaitAvantEchelle && perimes == 0
+                    && Math.abs(rapport - ECHELLE_CLIENT) <= 0.05 * ECHELLE_CLIENT && apres.length >= 10 && pire < 0.3;
+            return String.format(Locale.ROOT, "ECHELLE : %s — facteur %.2f vu au tick %d, monde prédit rouvert sur %s au"
+                    + " tick %d, taille dessinée ×%.3f (à 5 %% près), %d proxy(s) périmé(s) ; %d correction(s) après la"
+                    + " reprise, pire écart %.4f m (au moins 10, sous 0,3 m)", reussi ? "réussi" : "ÉCHOUÉ",
+                    ECHELLE_CLIENT, tickEchelle, varianteOuverte.isEmpty() ? "?" : varianteOuverte, tickVariante, rapport,
+                    perimes, apres.length, pire);
         }
 
         /** La prédiction a tourné avant le gel ; la position au premier relevé. */
