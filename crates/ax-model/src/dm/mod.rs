@@ -15,7 +15,8 @@
 //! parts), DM-06 (colliders), DM-12 et DM-14 (régions de déformation, graphe
 //! structurel), et les plafonds de [`limits`]. Ce sont ceux que le validateur
 //! C-22 examine. DM-05 (matériaux) et le descripteur de texture d'ADR-122 sont
-//! venus avec C-26, DM-10 (squelette, animations) avec C-37 (ADR-155).
+//! venus avec C-26, DM-10 (squelette, animations) avec C-37 (ADR-155), DM-18 (profil de qualité) avec
+//! C-77.
 //!
 //! Les autres viendront avec les composants qui les emploient. Les transcrire
 //! en avance figerait des dispositions mémoire avant que la première fonction
@@ -33,6 +34,7 @@ pub mod joints;
 pub mod limits;
 pub mod material;
 pub mod physics;
+pub mod quality;
 pub mod render;
 pub mod scene;
 pub mod state;

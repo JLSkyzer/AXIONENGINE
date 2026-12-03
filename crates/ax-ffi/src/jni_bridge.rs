@@ -44,12 +44,13 @@ use crate::abi::{
     axion_collide_box_definition, axion_debug_fill, axion_definition_compile,
     axion_definition_remove, axion_det_profile, axion_init, axion_last_error, axion_metrics_export,
     axion_net_compress, axion_net_decompress, axion_render_debug, axion_render_prepare,
-    axion_render_release, axion_shutdown, axion_sim_cancel, axion_sim_collect, axion_sim_submit,
-    AxionBufferInfo, AxionCollectResult, AxionDetProfile, AxionRenderResult, AXION_BOX_INPUT,
-    AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT, AXION_COLLIDE_POSE, AXION_E_INVALID_BUFFER,
-    AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
+    axion_render_release, axion_set_quality, axion_shutdown, axion_sim_cancel, axion_sim_collect,
+    axion_sim_submit, AxionBufferInfo, AxionCollectResult, AxionDetProfile, AxionRenderResult,
+    AXION_BOX_INPUT, AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT, AXION_COLLIDE_POSE,
+    AXION_E_INVALID_BUFFER, AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
 };
 use ax_model::dm::handle::Handle;
+use ax_model::dm::quality::QualityProfile;
 
 /// Classe Java qui déclare les méthodes natives (R-492 : une seule).
 const BRIDGE_CLASS: &str = "dev/axion/bridge/NativeBridge";
@@ -237,6 +238,11 @@ fn register(vm: &JavaVM) -> Result<(), jni::errors::Error> {
             name: "renderAnimate".into(),
             sig: "(J[B)I".into(),
             fn_ptr: jni_render_animate as *mut c_void,
+        },
+        NativeMethod {
+            name: "setQuality".into(),
+            sig: "(J[B)I".into(),
+            fn_ptr: jni_set_quality as *mut c_void,
         },
         NativeMethod {
             name: "renderRelease".into(),
@@ -639,6 +645,26 @@ extern "system" fn jni_render_animate(
     } else {
         code
     }
+}
+
+/// `setQuality` : le profil de qualité de DM-18, seize octets (ADR-192 D6).
+extern "system" fn jni_set_quality(
+    env: JNIEnv,
+    _class: JClass,
+    ctx: jlong,
+    profile: JByteArray,
+) -> jint {
+    if profile.is_null() {
+        return AXION_E_INVALID_BUFFER;
+    }
+    let Ok(bytes) = env.convert_byte_array(&profile) else {
+        return AXION_E_INVALID_BUFFER;
+    };
+    let Ok(bytes) = <[u8; QualityProfile::BYTES]>::try_from(bytes) else {
+        return AXION_E_INVALID_BUFFER;
+    };
+    // SAFETY: `bytes` reste vivant pendant l'appel, et compte les octets d'un profil.
+    unsafe { axion_set_quality(ctx as u64, bytes.as_ptr().cast()) }
 }
 
 extern "system" fn jni_render_release(

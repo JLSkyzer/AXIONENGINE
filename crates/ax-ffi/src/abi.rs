@@ -46,6 +46,7 @@ use ax_model::dm::definition::{summary_flags, Definition, DefinitionRefusal, Def
 use ax_model::dm::handle::Handle;
 use ax_model::dm::joints::JointState;
 use ax_model::dm::physics::{BodyBounds, BodyState};
+use ax_model::dm::quality::QualityProfile;
 use ax_model::dm::scene::NONE_U32;
 use ax_model::dm::state::AssemblyStateReport;
 use ax_model::dm::vehicle::{VehicleReport, WheelReport};
@@ -446,6 +447,34 @@ pub unsafe extern "C" fn axion_last_error(
                 unsafe { out_len.write(written) };
                 AXION_OK
             }
+            Err(code) => code,
+        }
+    })
+}
+
+/// Remet au natif le profil de qualité que C-77 a choisi (IF-01, DM-18, ADR-192 D6). Il vaut jusqu'au
+/// prochain appel ; avant le premier, le rendu n'est borné que par la configuration.
+///
+/// Rend `E-2002` si `q` est nul, porte un niveau au-delà de Q-4 ou un octet réservé non nul, `E-2001` si
+/// le jeton ne désigne pas le contexte vivant.
+///
+/// # Safety
+///
+/// `q` doit pointer sur les [`QualityProfile::BYTES`] octets d'un profil, accessibles en lecture.
+#[no_mangle]
+pub unsafe extern "C" fn axion_set_quality(ctx: u64, q: *const QualityProfile) -> i32 {
+    shielded(Some(ctx), || {
+        if q.is_null() {
+            return AXION_E_INVALID_BUFFER;
+        }
+        // SAFETY: `q` est non nul, et le contrat impose ses seize octets lisibles ; un tableau d'octets
+        // n'exige aucun alignement.
+        let bytes = unsafe { q.cast::<[u8; QualityProfile::BYTES]>().read() };
+        let Some(profile) = QualityProfile::from_bytes(bytes) else {
+            return AXION_E_INVALID_BUFFER;
+        };
+        match crate::render::with(ctx, |render| render.set_quality(profile)) {
+            Ok(()) => AXION_OK,
             Err(code) => code,
         }
     })

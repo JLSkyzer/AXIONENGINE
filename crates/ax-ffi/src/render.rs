@@ -43,6 +43,7 @@ use ax_model::dm::animation::{anim_action, AnimCommand, PoseDelta, RenderAnimate
 use ax_model::dm::debug::{debug_flags, debug_frame, encode_debug_payload, overlay};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::limits::MAX_NODES;
+use ax_model::dm::quality::QualityProfile;
 use ax_physics::{select_drafts, DebugDraft, Stage, StageLog};
 use ax_render_prep::lod::{biased, projected_px, LodState};
 use ax_render_prep::{cull_batched, Camera, Candidate, CullStats, Frustum, LocalBounds, Visible};
@@ -232,6 +233,9 @@ pub struct RenderContext {
     animation_cursor: Option<u32>,
     telemetry: RenderTelemetry,
     limits: RenderLimits,
+    /// Les retenus skinnés dotés d'une palette par frame : le plafond de la configuration, resserré par le
+    /// profil de qualité (ADR-192 D6).
+    skinned_cap: u32,
 }
 
 fn recover<T>(result: Result<T, PoisonError<T>>) -> T {
@@ -266,6 +270,7 @@ pub(crate) fn open(
         stages: StageLog::default(),
         animation_cursor: None,
         telemetry,
+        skinned_cap: limits.max_skinned_instances,
         limits,
     });
 }
@@ -407,6 +412,11 @@ fn add(total: &mut CullStats, part: CullStats) {
 }
 
 impl RenderContext {
+    /// Prend le profil de qualité (ADR-192 D6) : il borne les palettes d'os des frames suivantes.
+    pub fn set_quality(&mut self, profile: QualityProfile) {
+        self.skinned_cap = profile.skinned_cap(self.limits.max_skinned_instances);
+    }
+
     /// Les tampons du rendu : `RENDER_IN` et `RENDER_OUT`.
     pub fn buffers(&mut self) -> &mut BufferPool {
         &mut self.buffers
@@ -743,8 +753,8 @@ impl RenderContext {
             self.stats.animation_deferred += deferred as u64;
         }
         let mut triangles = 0u32;
-        // R-791 : une palette aux `render.max_skinned_instances` retenus skinnés les plus proches ; les
-        // autres se dessinent au repos, et sont comptés.
+        // R-791 : une palette aux retenus skinnés les plus proches, au plus `render.max_skinned_instances`
+        // et ce que le profil de qualité laisse ; les autres se dessinent au repos, et sont comptés.
         let mut skinnable: Vec<(f32, u32, usize)> = visible
             .iter()
             .enumerate()
@@ -752,7 +762,7 @@ impl RenderContext {
             .map(|(rank, v)| (v.distance, v.id, rank))
             .collect();
         skinnable.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let allowed = (self.limits.max_skinned_instances as usize).min(skinnable.len());
+        let allowed = (self.skinned_cap as usize).min(skinnable.len());
         let mut palettes = vec![false; visible.len()];
         for &(_, _, rank) in &skinnable[..allowed] {
             palettes[rank] = true;
@@ -1047,6 +1057,7 @@ mod tests {
             stages: StageLog::default(),
             animation_cursor: None,
             telemetry: RenderTelemetry::standalone(),
+            skinned_cap: 64,
             limits: RenderLimits {
                 max_skinned_instances: 64,
             },

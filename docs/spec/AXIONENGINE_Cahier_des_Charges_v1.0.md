@@ -2570,6 +2570,7 @@ Spécifié en **PARTIE 27**.
 - R-840 : un niveau forcé par l'utilisateur est respecté ; le gouverneur ne le contourne jamais silencieusement.
 - R-841 : le gouverneur n'affecte **jamais** la simulation autoritative serveur d'une façon qui changerait le résultat du jeu : côté serveur, il n'agit que sur des paramètres explicitement déclarés comme sans effet sur la correction (résolution de refit de collider, fréquence d'usure, LOD de particules serveur). La liste de ces paramètres est fermée et documentée.
 - R-842 : `/axion render quality <subsystem> <level>` et `/axion deform quality <level>` permettent le pilotage manuel.
+- R-843 : **le profil traverse par `axion_set_quality`** (ADR-192 D6, amendement A44). La logique du gouverneur est en Java (`dev.axion.quality`) ; le natif reçoit le `QualityProfile` de DM-18, seize octets, au changement. Un niveau au-delà de Q-4 ou un octet réservé non nul se refuse (`E-2002`) ; le profil vaut jusqu'au suivant, et borne les palettes d'os d'une frame au nombre de la table 24.2 sous `render.max_skinned_instances` — au skinning CPU (Q-0), à ce seul plafond.
 
 **Budget.** Coût propre négligeable, mesuré, sous 0,1 % d'un cœur.
 

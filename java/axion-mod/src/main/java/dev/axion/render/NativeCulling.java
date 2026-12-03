@@ -165,6 +165,16 @@ public final class NativeCulling {
     }
 
     /**
+     * Remet au natif le profil de qualité (ADR-192 D6).
+     *
+     * @param profile les seize octets de DM-18
+     * @return {@link NativeBridge#OK}, ou un code d'erreur négatif
+     */
+    public int quality(byte[] profile) {
+        return NativeBridge.setQualityProfile(context, profile);
+    }
+
+    /**
      * Lit les retenus de la frame préparée dans {@code RENDER_OUT}, remet sa table des matrices au GPU si
      * un retenu porte une palette — ou, sans GPU qui la reçoive, en copie les palettes pour le CPU (R-742) —,
      * puis relâche le tampon.

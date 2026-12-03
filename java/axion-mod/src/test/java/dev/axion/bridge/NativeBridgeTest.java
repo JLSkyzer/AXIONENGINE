@@ -308,6 +308,14 @@ class NativeBridgeTest {
             // Un contexte par processus.
             assertEquals(NativeBridge.E_ALREADY_INITIALIZED, NativeBridge.initialize(cbor, NativeBridge.SIDE_SERVER));
 
+            // ADR-192 D6 : le profil de DM-18 traverse la frontière ; mal formé, il se refuse.
+            byte[] qualite = new byte[dev.axion.quality.QualityProfile.BYTES];
+            qualite[6] = 1;
+            assertEquals(NativeBridge.OK, NativeBridge.setQualityProfile(ctx, qualite));
+            qualite[6] = 9;
+            assertEquals(NativeBridge.E_INVALID_BUFFER, NativeBridge.setQualityProfile(ctx, qualite));
+            assertEquals(NativeBridge.E_INVALID_BUFFER, NativeBridge.setQualityProfile(ctx, new byte[4]));
+
             ByteBuffer buffer = NativeBridge.acquire(ctx, BufferKinds.SIM_OUT, 128);
             assertNotNull(buffer, "acquisition refusée");
             assertTrue(buffer.isDirect(), "le tampon devrait être direct");

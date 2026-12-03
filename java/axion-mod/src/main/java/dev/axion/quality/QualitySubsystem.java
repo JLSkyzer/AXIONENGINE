@@ -1,0 +1,77 @@
+package dev.axion.quality;
+
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * Les sous-systèmes de la table 24.2, dans l'ordre des champs du {@code QualityProfile} de DM-18.
+ *
+ * <p>Un sous-système n'a de niveaux que lorsque son composant est livré (R-1810, ADR-144 §1) : d'ici là il
+ * n'en a aucun, et le demander se refuse en nommant le jalon qui l'apporte.
+ */
+public enum QualitySubsystem {
+    DEFORMATION(null, "M6"),
+    PARTICLES(null, "M8"),
+    SHADOWS(null, "M9"),
+    DECALS(null, "M9"),
+    OCCLUSION(null, "M9"),
+    /** Les deux niveaux du backend : Q-0 vanilla-compat, Q-1 PBR sans sonde (ADR-192 D1). */
+    LIGHTING(QualityLevel.LOW, "M9"),
+    /** Les cinq niveaux (ADR-192 D1). */
+    SKINNING(QualityLevel.ULTRA, null),
+    COLLIDER_REFIT(null, "M6"),
+    REFLECTIONS(null, "M9"),
+    PARALLAX(null, "M9");
+
+    private final QualityLevel highest;
+    private final String later;
+
+    QualitySubsystem(QualityLevel highest, String later) {
+        this.highest = highest;
+        this.later = later;
+    }
+
+    /** {@return le nom des options et des commandes} */
+    public String token() {
+        return name().toLowerCase(Locale.ROOT);
+    }
+
+    /** {@return vrai si ce sous-système a des niveaux} */
+    public boolean delivered() {
+        return highest != null;
+    }
+
+    /** {@return son niveau le plus haut livré, ou vide} */
+    public Optional<QualityLevel> highest() {
+        return Optional.ofNullable(highest);
+    }
+
+    /**
+     * {@return pourquoi ce niveau ne se demande pas encore, ou vide s'il existe}
+     *
+     * @param level le niveau demandé
+     */
+    public Optional<String> refusal(QualityLevel level) {
+        if (highest == null) {
+            return Optional.of(token() + " arrive en " + later);
+        }
+        if (level.value() > highest.value()) {
+            return Optional.of(token() + " " + level.describe() + " arrive en " + later);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * {@return le sous-système nommé, ou vide}
+     *
+     * @param token le mot d'une commande
+     */
+    public static Optional<QualitySubsystem> parse(String token) {
+        for (QualitySubsystem subsystem : values()) {
+            if (subsystem.token().equals(token)) {
+                return Optional.of(subsystem);
+            }
+        }
+        return Optional.empty();
+    }
+}

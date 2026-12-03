@@ -198,6 +198,8 @@ public final class NativeBridge {
 
     static native int renderAnimate(long ctx, byte[] commands);
 
+    static native int setQuality(long ctx, byte[] profile);
+
     static native int renderDebug(long ctx, long overlayMask, int maxSegments, long[] out);
 
     static native int debugFill(
@@ -995,6 +997,22 @@ public final class NativeBridge {
         }
         CROSSINGS.increment();
         return renderAnimate(ctx, commands);
+    }
+
+    /**
+     * Remet au rendu natif le profil de qualité de DM-18 ({@code axion_set_quality}, ADR-192 D6). Il vaut
+     * jusqu'au prochain appel.
+     *
+     * @param ctx jeton de contexte
+     * @param profile les seize octets de DM-18
+     * @return {@link #OK}, {@link #E_INVALID_BUFFER} pour un profil mal formé, ou {@link #E_INVALID_HANDLE}
+     */
+    public static int setQualityProfile(long ctx, byte[] profile) {
+        if (profile == null) {
+            throw new IllegalArgumentException("profil attendu");
+        }
+        CROSSINGS.increment();
+        return setQuality(ctx, profile);
     }
 
     /**
