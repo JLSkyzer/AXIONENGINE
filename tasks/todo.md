@@ -4043,7 +4043,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            2026-12-03).
        - [x] 2026-12-03 : attaches, corde et treuil selon le pas physique (`docs/mesures/CAP-53-attaches-2026-12-03.md`) —
              la corde s'allonge selon la fréquence (101 / 155 / 269 mm à 30 / 60 / 120 Hz sous 500 kg) : rien changé,
-             à traiter avant toute fréquence réglable. Restent : animation et prédiction du client, puis la proposition.
+             à traiter avant toute fréquence réglable. Killian garde ce comportement, documenté dans les guides et
+             ADR-171. Restent : animation et prédiction du client, puis la proposition.
      - [ ] Traque de `adr188_unRapportRegleEnRouteEstSuivi` : passes de GameTests une par une autorisées (5 au plus,
            2026-12-03). Vert à toutes les passes du 2026-12-03 au soir (18:25 dédiée, 18:44, 19:01, 19:05, 19:41) ; aucune
            reproduction, la cause reste à trouver à la prochaine occurrence.
@@ -4148,7 +4149,13 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [x] la grille vérifiée axe par axe ; CAP-15 (sauf le transfert de dommage, M6) et CAP-37 tenues en A.7 ;
              C-71 corrigé (les commandes des attaches telles qu'elles sont) ;
        - [x] `wip/c-48` fusionnée dans master (avance rapide), la CI GitHub y rejoue tout.
-  9. C-77 gouverneur, C-73 overlay.
+  9. C-77 gouverneur, C-73 overlay : [ADR-192](../docs/decisions/ADR-192.md) **accepté** par Killian le 2026-12-03
+     (annotation des nodes de détail en M5, logique en Java, `render.max_skinned_instances` à 128), A44. Tranches :
+     - [ ] 1 : D1, D2, D6, D7 et `/axion render quality` (T-981, T-982) ;
+     - [ ] 2 : D3, la chaîne de 19.12 et l'annotation des nodes de détail (T-980, T-640, T-641) ;
+     - [ ] 3 : D4, D5, le palier `SAFE` (T-642, T-983, T-984) ;
+     - [ ] 4 : D8, l'API `quality()` (ADR-191 D7), l'overlay C-73 et `/axion diag dump` (T-570) ;
+     - [ ] 5 : D9, les budgets (R-1850, T-007).
   10. Definition of Done de M5, prononcée par Killian (R-2394 : toutes ses capacités fermées).
 - **Suite décidée par Killian, dans cet ordre** :
   - [x] Audit 4 : vision « développeur d'addon Java » (V3) → CAP-44 à CAP-52, axe Propriété ; onze questions

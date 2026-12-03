@@ -46,6 +46,7 @@ Les précisions sont identiques aux trois passes ; les coûts varient de moins d
 - À 60 Hz, la « sangle de 3 Hz » d'ADR-171 (précision 8d) s'étire en fait comme un ressort bien plus mou
   (≈ 1,3 Hz pour 500 kg, calculé depuis les 155 mm). **Rien n'est changé** : le choc de retension mesuré au film
   (3,5 kN) tient à ce comportement ; le rendre fidèle à 3 Hz raidirait la corde et relèverait ce choc.
+  Killian a gardé le comportement et demandé qu'il soit documenté (2026-12-03).
 
 ## Ce que la mesure ne dit pas
 

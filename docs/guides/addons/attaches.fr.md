@@ -130,8 +130,9 @@ Le type retenu est le premier que les deux sockets acceptent, dans l'ordre `rigi
 Une attache `rigid`, `hitch` ou `magnet` dont les sockets s'écartent de plus que `misalignment` pendant une seconde
 rompt. Une corde s'écarte par nature : seule sa force la rompt.
 
-Une corde `rope` tendue s'étire comme une sangle de remorquage, quelques centimètres sous l'effort : molle puis
-retendue d'un coup, elle amortit le choc au lieu de le transmettre en un instant. Un câble de treuil reste raide, pour
+Une corde `rope` tendue s'étire comme une sangle de remorquage : environ 15 cm sous 500 kg pendus (mesuré ; la
+charge finit donc un peu plus bas que `rope.length`). Molle puis retendue d'un coup, elle amortit le choc au lieu
+de le transmettre en un instant. Un câble de treuil reste raide, pour
 suivre sa longueur. Une corde tient donc mieux qu'un attelage rigide aux à-coups d'une conduite au clavier ; elle ne
 pousse jamais : un véhicule remorqué qui ne freine pas rattrape celui qui le tire.
 

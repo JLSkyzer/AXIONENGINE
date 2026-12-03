@@ -130,8 +130,9 @@ The kind chosen is the first both sockets accept, in the order `rigid`, `hitch`,
 A `rigid`, `hitch` or `magnet` attachment whose sockets drift apart by more than `misalignment` for one second breaks. A
 rope drifts apart by nature: only its force breaks it.
 
-A taut `rope` stretches like a tow strap, a few centimetres under load: slack then pulled tight at once, it cushions the
-jolt instead of passing it on in an instant. A winch cable stays stiff, to follow its length. A rope therefore takes the
+A taut `rope` stretches like a tow strap: about 15 cm under a hanging 500 kg (measured, so the load ends up a little
+lower than `rope.length`). Slack then pulled tight at once, it cushions the jolt instead of passing it on in an
+instant. A winch cable stays stiff, to follow its length. A rope therefore takes the
 jerks of keyboard driving better than a rigid link; it never pushes: a towed vehicle that does not brake catches up
 with the one pulling it.
 

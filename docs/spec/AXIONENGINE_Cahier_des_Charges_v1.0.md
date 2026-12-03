@@ -6884,7 +6884,6 @@ axion-engine/
 │   ├── ax-render-prep/          C-64, C-82 (culling, occlusion, LOD, pages)
 │   ├── ax-net/                  C-51 (sérialisation, quantification, empreintes)
 │   ├── ax-persist/              C-52 (sérialisation des blobs)
-│   ├── ax-quality/              C-77 (partie native)
 │   ├── ax-cli/                  C-74
 │   └── ax-bench/                C-72 (criterion)
 ├── java/
@@ -8069,6 +8068,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A39 | 2026-12-02 | ADR-187, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre le jour même | 23.2 : `AssemblyListener`, `ContactListener`, `DriverInputListener` ; `ContentRegistrar.registerAssemblyListener`, `registerContactListener`, `registerDriverInputListener` ; R-1760 et R-1761 valent pour eux (CAP-11) |
 | A42 | 2026-12-03 | ADR-190, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre tranche par tranche | sources et canaux d'addon, données d'un mod envoyées aux clients (`S2C_CustomData`, protocole), sections d'extension par pièce (schéma de definition 10), nodes par l'API (tranche 1, le 2026-12-03 : `Assembly.nodes()`, 23.2) ; tranche 2 le 2026-12-03 : schéma 10, `registerDefinitionSection`, `ContentQuery.sections`, R-1783 et R-1784, 23.3 ; tranche 3 le 2026-12-03 : `AddonSource`, `registerSource`, R-1451, R-1640, R-1757, R-1783, 23.3, A.1 `E-1012`, A.3 `content.listener_strikes`, A.4 ; tranche 4 le 2026-12-03 : `ChannelSink`, `ChannelOutput`, `registerChannel`, R-1452, R-1640, R-1757, R-1783, 23.3, A.1 `E-1012`, A.3 `content.listener_strikes` ; tranche 5 le 2026-12-03 : `SyncedDataListener`, `registerSyncedData`, `S2C_CustomData` et protocole 22 au 21.4, R-1667, 23.2, 23.3, A.3 `net.max_synced_custom_bytes` ; les axes de siège analogiques de plus partent avec M5b (CAP-11, CAP-17) ; chaque tranche précise 21.4, 23.2, 23.4 et A.3 |
 | A43 | 2026-12-03 | ADR-191, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre tranche par tranche | 23.2 : l'`EventBus` retiré, les événements arrivent comme écouteurs typés ; A.7 : CAP-11 le dit ; chaque tranche précise 23.2 et 23.3 pour `state`, `diagnostics`, `physics`, `quality`, les sockets d'une assembly, et `ContentQuery` qui réunit `assets`, `definitions` et `registries` | services de l'API que M0 à M5 devaient encore, avant la DoD de M5 (CAP-11) ; tranche 1 le 2026-12-03 : `state`, `stateCauses` et `diagnostics`, R-1763 et R-1764, 23.2 |
+| A44 | 2026-12-03 | ADR-192, accepté par Killian (Q1 à Q3 comme recommandé) ; mis en œuvre tranche par tranche | arborescence : la crate `ax-quality` retirée, la logique de C-77 est en Java (`dev.axion.quality`) et le natif reçoit le profil par `axion_set_quality` ; chaque tranche précise 5.60, 5.64, 19.12, 24.2, 25.6 et 23.2, l'annotation des nodes de détail au schéma des definitions et `render.max_skinned_instances` porté à 128 | gouverneur de qualité et overlay, derniers chantiers de M5 ; aucune option `quality.*` n'était lue |
 
 ---
 
