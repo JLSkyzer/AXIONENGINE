@@ -111,10 +111,22 @@ Les autres (`deformation`, `particles`, `shadows`, `decals`, `occlusion`, `colli
 `parallax`) n'ont pas encore de niveau : le demander est refusé, en nommant le jalon qui l'apporte.
 
 Le gouverneur mesure le temps CPU des passes d'AXION par fenêtres de 100 images, et décide sur leur p95 :
-au-dessus de `budgets.render_prep_ns` trois fenêtres de suite, il descend `skinning` d'un niveau ; sous 60 %
-du budget pendant 30 s, il le remonte ; jamais deux changements en moins de 10 s. Chaque changement est
-journalisé avec sa cause. Un budget à 0 ne limite rien : le niveau monte alors jusqu'au plus haut utile.
-Un niveau forcé n'est jamais changé.
+au-dessus de `budgets.render_prep_ns` trois fenêtres de suite, il prend un cran de dégradation ; sous 60 %
+du budget pendant 30 s, il rend le dernier cran pris ; jamais deux changements en moins de 10 s. Chaque
+changement est journalisé avec sa cause. Un budget à 0 ne limite rien.
+
+Les crans suivent l'ordre de dégradation du rendu, un à la fois :
+
+| Ordre | Cran | Détail |
+|---|---|---|
+| 1 | biais de LOD | +1 puis +2 ; avec la dégradation de mémoire GPU, le plus sévère des deux s'applique |
+| 2 | distance de rendu | `render.max_distance` réduite de 16 blocs en 16, jusqu'à 32 |
+| 3 | nodes de détail et d'intérieur | masqués, quand une definition les annote (schéma 11, à venir) |
+| 4 | `skinning` | descendu jusqu'à `low` (Q-1), jamais jusqu'au CPU ; passé sous le backend vanilla ou forcé |
+| 5 | plafond d'instances | `budgets.max_visible_instances` divisé par deux, jusqu'à 64 |
+
+Sans cran pris, le calme fait monter `skinning` jusqu'au plus haut niveau utile. Un niveau forcé n'est jamais
+changé. `axion.quality.render_depth` compte les crans pris.
 
 La commande, côté client, vaut pour la session :
 
@@ -269,7 +281,7 @@ dépassements (`budgets.gpu_mem_bytes`), les instances et les triangles dessiné
 (`budgets.max_visible_instances`, `budgets.max_triangles_frame`), et les jauges `axion.render.*` :
 backend actif, octets de textures et de maillages, évictions, palier de dégradation, objets GL
 vivants, état des shaders du natif, et les niveaux de qualité (`axion.quality.skinning_level`,
-`axion.quality.lighting_level`, `axion.quality.changes`). Sur un client relié à un serveur distant, où la commande
+`axion.quality.lighting_level`, `axion.quality.render_depth`, `axion.quality.changes`). Sur un client relié à un serveur distant, où la commande
 tourne sur le serveur, `/axion metrics export client` écrit l'export du client (ADR-144 §2). Sous
 le backend natif, le temps GPU de ses passes opaque et translucide est relevé par horodatages GPU,
 lus quelques frames plus tard sans jamais attendre le GPU (`axion.render.gpu_opaque_ns`,
@@ -293,8 +305,8 @@ travers la peau. La CI le joue à chaque push.
 
 ## Ce qui n'existe pas encore
 
-Niveaux de qualité des sous-systèmes autres que `skinning` et `lighting`, dégradation de la distance et
-du LOD par le gouverneur (ADR-192 D3, à venir en M5), sonde d'environnement (C-81) et tone mapping (C-83), effet des
+Niveaux de qualité des sous-systèmes autres que `skinning` et `lighting`, masquage des nodes de détail et
+d'intérieur (annotation du schéma 11, à venir en M5), sonde d'environnement (C-81) et tone mapping (C-83), effet des
 définitions autres que `CUTOUT` et `SKINNED` (déformation, parallax, clearcoat, sheen, anisotropie,
 décalques, ombres reçues, SSR), occlusion culling (C-82, M9), temps GPU par matériau, d'ombre et de
 décalques (M9, avec ces passes).

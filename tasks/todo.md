@@ -4153,10 +4153,15 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
      (annotation des nodes de détail en M5, logique en Java, `render.max_skinned_instances` à 128), A44. Tranches :
      - [x] 1 : D1, D2, D6, D7 et `/axion render quality` (T-981, T-982), avec le skinning CPU du backend natif (D3) —
        faite le 2026-12-03, bancs de rendu vanilla et natif verts ;
-     - [ ] 2 : D3, la chaîne de 19.12 et l'annotation des nodes de détail (T-980, T-640, T-641) ;
+     - [ ] 2 : D3, la chaîne de 19.12 et l'annotation des nodes de détail (T-980, T-640, T-641) :
+       - [x] 2a : les crans du rendu (LOD, distance, détails, skinning, instances) et leur ordre, R-847 (2026-12-03) ;
+       - [ ] 2b : `render.detail_nodes` au schéma 11, masquage, preuve au banc de rendu ;
      - [ ] 3 : D4, D5, le palier `SAFE` (T-642, T-983, T-984) ;
      - [ ] 4 : D8, l'API `quality()` (ADR-191 D7), l'overlay C-73 et `/axion diag dump` (T-570) ;
      - [ ] 5 : D9, les budgets (R-1850, T-007).
+  - **Manque constaté le 2026-12-03** : la section `render` d'une definition (`shadow`, `max_distance`,
+    `lod_bias`, `decals`, exemple du CDC §13) est acceptée par le schéma et lue nulle part — l'appliquer ou la
+    refuser (R-1810) ; à proposer à Killian avant la DoD de M5.
   10. Definition of Done de M5, prononcée par Killian (R-2394 : toutes ses capacités fermées).
 - **Suite décidée par Killian, dans cet ordre** :
   - [x] Audit 4 : vision « développeur d'addon Java » (V3) → CAP-44 à CAP-52, axe Propriété ; onze questions

@@ -7,15 +7,20 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Le gouverneur de qualité du client (C-77, ADR-192 D1, D2, D7) : le niveau de chaque sous-système livré,
- * d'après le backend, les options {@code quality.*}, les commandes de la session et le budget de la
- * préparation de rendu. Logique pure, horloge injectée.
+ * Le gouverneur de qualité du client (C-77, ADR-192 D1 à D3, D7) : le niveau de chaque sous-système livré et les
+ * crans de dégradation du rendu, d'après le backend, les options {@code quality.*}, les commandes de la session et
+ * le budget de la préparation de rendu. Logique pure, horloge injectée.
  *
  * <p>Deux sous-systèmes ont des niveaux. L'éclairage est celui du backend : Q-0 en vanilla, Q-1 en natif ; le
  * forcer choisit le backend, et le gouverneur ne le change jamais en route. Le skinning part de Q-2 sous le
- * backend natif et le gouverneur le fait descendre jusqu'à Q-1 ou monter jusqu'au plus haut niveau utile sous
- * {@code render.max_skinned_instances} ; le backend vanilla ne skinne qu'au CPU (Q-0). Un niveau forcé n'est
- * jamais changé (R-840) ; quand il ne peut pas être tenu tel quel, {@link #constraint} le dit.
+ * backend natif et monte au calme jusqu'au plus haut niveau utile sous {@code render.max_skinned_instances} ; le
+ * backend vanilla ne skinne qu'au CPU (Q-0). Un niveau forcé n'est jamais changé (R-840) ; quand il ne peut pas
+ * être tenu tel quel, {@link #constraint} le dit.
+ *
+ * <p>Au-dessus du budget, le gouverneur prend un cran de {@link RenderStep}, dans l'ordre : biais de LOD, distance,
+ * nodes de détail, skinning jusqu'à Q-1, plafond d'instances ; au calme, il rend le dernier pris, puis, plus rien à
+ * rendre, monte le skinning. Un levier qui ne peut rien (distance déjà au plancher, skinning forcé ou au CPU) est
+ * passé.
  *
  * <p>Fil de rendu seul.
  */
@@ -23,6 +28,13 @@ public final class QualityController {
 
     /** Le plafond d'instances skinnées avant toute configuration. */
     private static final int DEFAULT_CEILING = 128;
+    /** Étape 8 de 19.12 : deux niveaux de LOD au plus. */
+    private static final int LOD_STEPS = 2;
+    /** Étape 9 : le pas de la distance et son plancher, en blocs. */
+    private static final double DISTANCE_STEP = 16;
+    private static final double DISTANCE_FLOOR = 32;
+    /** Étape 12 : le plancher du plafond d'instances. */
+    private static final long INSTANCE_FLOOR = 64;
 
     private final Map<QualitySubsystem, QualityLevel> configured = new EnumMap<>(QualitySubsystem.class);
     /** Ce que les commandes de la session imposent ; une valeur vide : « auto », option comprise. */
@@ -31,7 +43,15 @@ public final class QualityController {
     private int ceiling = DEFAULT_CEILING;
     private BudgetWatch watch = new BudgetWatch(0);
     private boolean nativeBackend;
+    /** Le niveau de skinning acquis : Q-2 au départ, monté au calme ; les crans pris s'en retranchent. */
     private QualityLevel skinning = QualityLevel.MEDIUM;
+    /** Crans pris par levier, lus bornés par ce que chaque levier peut encore. */
+    private final Map<RenderStep, Integer> taken = new EnumMap<>(RenderStep.class);
+    /** {@code render.max_distance} et {@code budgets.max_visible_instances} ; nuls : rien à réduire. */
+    private double maxDistance;
+    private long maxInstances;
+    private QualityChange lastRenderChange;
+    private boolean renderHeld;
 
     /**
      * Prend les options du client.
@@ -64,6 +84,27 @@ public final class QualityController {
     }
 
     /**
+     * Prend les limites du rendu que les crans réduisent.
+     *
+     * @param distance {@code render.max_distance}, en blocs
+     * @param instances {@code budgets.max_visible_instances}
+     */
+    public void renderLimits(double distance, long instances) {
+        maxDistance = distance;
+        maxInstances = instances;
+    }
+
+    /**
+     * Tient le rendu tel quel : tant que cela dure, aucun cran n'est pris ; ceux déjà pris se rendent. Les bancs de
+     * rendu, qui jugent des images, s'en servent.
+     *
+     * @param held vrai pour le tenir
+     */
+    public void holdRender(boolean held) {
+        renderHeld = held;
+    }
+
+    /**
      * Le backend en place ; en changer repart du profil initial.
      *
      * @param isNative vrai pour le backend natif
@@ -72,7 +113,9 @@ public final class QualityController {
         if (isNative != nativeBackend) {
             nativeBackend = isNative;
             skinning = QualityLevel.MEDIUM;
+            taken.clear();
             changes.clear();
+            lastRenderChange = null;
         }
     }
 
@@ -118,7 +161,7 @@ public final class QualityController {
         return switch (subsystem) {
             case LIGHTING -> nativeBackend ? QualityLevel.LOW : QualityLevel.OFF;
             case SKINNING -> nativeBackend
-                    ? forced(QualitySubsystem.SKINNING).orElseGet(this::automaticSkinning)
+                    ? forced(QualitySubsystem.SKINNING).orElseGet(this::degradedSkinning)
                     : QualityLevel.OFF;
             default -> QualityLevel.OFF;
         };
@@ -163,24 +206,149 @@ public final class QualityController {
      *
      * @param renderPrepNanos sa durée
      * @param nowNanos horloge monotone
-     * @return le changement de niveau qu'elle provoque, déjà appliqué
+     * @return le cran qu'elle fait prendre ou rendre, déjà appliqué
      */
     public Optional<QualityChange> observe(long renderPrepNanos, long nowNanos) {
         Optional<BudgetWatch.Decision> decision = watch.observe(renderPrepNanos, nowNanos);
-        if (decision.isEmpty() || !nativeBackend || forced(QualitySubsystem.SKINNING).isPresent()) {
+        if (decision.isEmpty()) {
             return Optional.empty();
+        }
+        Optional<QualityChange> change = decision.get().verdict() == BudgetWatch.Verdict.LOWER
+                ? degrade(decision.get())
+                : restore(decision.get());
+        change.ifPresent(applied -> {
+            watch.changed(nowNanos);
+            lastRenderChange = applied;
+            if (applied.step() == RenderStep.SKINNING) {
+                changes.put(QualitySubsystem.SKINNING, applied);
+            }
+        });
+        return change;
+    }
+
+    /** Prend le premier cran encore possible, dans l'ordre du §19.12. */
+    private Optional<QualityChange> degrade(BudgetWatch.Decision cause) {
+        if (renderHeld) {
+            return Optional.empty();
+        }
+        for (RenderStep step : RenderStep.values()) {
+            int count = count(step);
+            if (count < available(step)) {
+                return Optional.of(move(step, count + 1, true, cause));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Rend le dernier cran pris ; plus aucun, monte le skinning vers le plus haut niveau utile. */
+    private Optional<QualityChange> restore(BudgetWatch.Decision cause) {
+        RenderStep[] steps = RenderStep.values();
+        for (int rank = steps.length - 1; rank >= 0; rank--) {
+            int count = count(steps[rank]);
+            if (count > 0) {
+                return Optional.of(move(steps[rank], count - 1, false, cause));
+            }
         }
         QualityLevel from = automaticSkinning();
-        boolean lower = decision.get().verdict() == BudgetWatch.Verdict.LOWER;
-        if (lower ? from.value() <= QualityLevel.LOW.value() : from.value() >= highestUseful().value()) {
+        if (!governsSkinning() || from.value() >= highestUseful().value()) {
             return Optional.empty();
         }
-        skinning = QualityLevel.values()[from.ordinal() + (lower ? -1 : 1)];
-        watch.changed(nowNanos);
-        QualityChange change = new QualityChange(QualitySubsystem.SKINNING, from, skinning,
-                decision.get().p95Nanos(), decision.get().budgetNanos());
-        changes.put(QualitySubsystem.SKINNING, change);
-        return Optional.of(change);
+        skinning = QualityLevel.values()[from.ordinal() + 1];
+        return Optional.of(new QualityChange(
+                RenderStep.SKINNING, from.value(), skinning.value(), false, cause.p95Nanos(), cause.budgetNanos()));
+    }
+
+    private QualityChange move(RenderStep step, int count, boolean degrades, BudgetWatch.Decision cause) {
+        long from = value(step);
+        taken.put(step, count);
+        return new QualityChange(step, from, value(step), degrades, cause.p95Nanos(), cause.budgetNanos());
+    }
+
+    /** {@return les crans que ce levier peut prendre dans l'état présent} */
+    private int available(RenderStep step) {
+        return switch (step) {
+            case LOD -> LOD_STEPS;
+            case DISTANCE -> maxDistance > DISTANCE_FLOOR
+                    ? (int) Math.ceil((maxDistance - DISTANCE_FLOOR) / DISTANCE_STEP)
+                    : 0;
+            case DETAILS -> 1;
+            case SKINNING -> governsSkinning()
+                    ? Math.max(0, automaticSkinning().value() - QualityLevel.LOW.value())
+                    : 0;
+            case INSTANCES -> {
+                int halvings = 0;
+                for (long cap = maxInstances; cap > INSTANCE_FLOOR; cap = halved(cap)) {
+                    halvings++;
+                }
+                yield halvings;
+            }
+        };
+    }
+
+    private int count(RenderStep step) {
+        return Math.min(taken.getOrDefault(step, 0), available(step));
+    }
+
+    private long value(RenderStep step) {
+        return switch (step) {
+            case LOD -> lodBias();
+            case DISTANCE -> Math.round(renderDistance());
+            case DETAILS -> count(step);
+            case SKINNING -> degradedSkinning().value();
+            case INSTANCES -> instanceCap();
+        };
+    }
+
+    /** {@return vrai si le gouverneur choisit le niveau de skinning : backend natif, rien de forcé} */
+    private boolean governsSkinning() {
+        return nativeBackend && forced(QualitySubsystem.SKINNING).isEmpty();
+    }
+
+    /** {@return les crans pris, tous leviers réunis} */
+    public int renderDepth() {
+        int depth = 0;
+        for (RenderStep step : RenderStep.values()) {
+            depth += count(step);
+        }
+        return depth;
+    }
+
+    /** {@return les crans que le rendu peut prendre au plus dans l'état présent} */
+    public int renderSteps() {
+        int steps = 0;
+        for (RenderStep step : RenderStep.values()) {
+            steps += available(step);
+        }
+        return steps;
+    }
+
+    /** {@return le biais de LOD que le budget impose, de 0 à 2} */
+    public int lodBias() {
+        return count(RenderStep.LOD);
+    }
+
+    /** {@return la distance de rendu en vigueur, en blocs} */
+    public double renderDistance() {
+        int count = count(RenderStep.DISTANCE);
+        return count == 0 ? maxDistance : Math.max(DISTANCE_FLOOR, maxDistance - count * DISTANCE_STEP);
+    }
+
+    /** {@return vrai si les nodes de détail et d'intérieur sont masqués} */
+    public boolean detailsHidden() {
+        return count(RenderStep.DETAILS) > 0;
+    }
+
+    /** {@return le plafond d'instances rendues en vigueur} */
+    public long instanceCap() {
+        long cap = maxInstances;
+        for (int halving = count(RenderStep.INSTANCES); halving > 0; halving--) {
+            cap = halved(cap);
+        }
+        return cap;
+    }
+
+    private static long halved(long cap) {
+        return Math.max(INSTANCE_FLOOR, cap / 2);
     }
 
     /**
@@ -190,6 +358,11 @@ public final class QualityController {
      */
     public Optional<QualityChange> lastChange(QualitySubsystem subsystem) {
         return Optional.ofNullable(changes.get(subsystem));
+    }
+
+    /** {@return le dernier cran pris ou rendu depuis ce backend, ou vide} */
+    public Optional<QualityChange> lastRenderChange() {
+        return Optional.ofNullable(lastRenderChange);
     }
 
     /**
@@ -235,5 +408,9 @@ public final class QualityController {
 
     private QualityLevel automaticSkinning() {
         return skinning.value() > highestUseful().value() ? highestUseful() : skinning;
+    }
+
+    private QualityLevel degradedSkinning() {
+        return QualityLevel.values()[automaticSkinning().ordinal() - count(RenderStep.SKINNING)];
     }
 }

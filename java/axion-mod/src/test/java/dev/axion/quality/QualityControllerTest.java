@@ -52,29 +52,94 @@ class QualityControllerTest {
         assertTrue(vanilla.cpuSkinning());
     }
 
+    private static QualityController chaine(boolean nativeBackend, Map<QualitySubsystem, QualityLevel> configured) {
+        QualityController controller = controller(nativeBackend, 128, configured);
+        controller.renderLimits(128, 512);
+        return controller;
+    }
+
+    private static List<String> steps(List<QualityChange> changes) {
+        return changes.stream().map(change -> change.step() + " " + change.from() + ">" + change.to()).toList();
+    }
+
+    private static final List<String> NATIVE_LADDER = List.of(
+            "LOD 0>1", "LOD 1>2",
+            "DISTANCE 128>112", "DISTANCE 112>96", "DISTANCE 96>80", "DISTANCE 80>64", "DISTANCE 64>48",
+            "DISTANCE 48>32",
+            "DETAILS 0>1",
+            "SKINNING 2>1",
+            "INSTANCES 512>256", "INSTANCES 256>128", "INSTANCES 128>64");
+
     @Test
-    @DisplayName("T-980 : sous surcharge le niveau baisse, sa cause dite, jamais jusqu'au CPU")
-    void sousSurchargeLeNiveauBaisse() {
-        QualityController controller = controller(true, 128, Map.of());
-        List<QualityChange> changes = windows(controller, OVER, 40);
-        assertEquals(1, changes.size(), "un seul cran à descendre : de Q-2 à Q-1");
-        QualityChange change = changes.get(0);
-        assertEquals(QualitySubsystem.SKINNING, change.subsystem());
-        assertEquals(QualityLevel.MEDIUM, change.from());
-        assertEquals(QualityLevel.LOW, change.to());
-        assertTrue(change.describe().contains("budgets.render_prep_ns"), change.describe());
-        assertTrue(change.describe().contains("3000000"), change.describe());
+    @DisplayName("T-640, T-980 : sous surcharge les crans du rendu avancent dans l'ordre de 19.12, jusqu'au dernier")
+    void sousSurchargeLesCransAvancentDansLOrdre() {
+        QualityController controller = chaine(true, Map.of());
+        List<QualityChange> changes = windows(controller, OVER, 120);
+
+        assertEquals(NATIVE_LADDER, steps(changes));
+        assertTrue(changes.stream().allMatch(QualityChange::degrades));
+        assertEquals(13, controller.renderDepth());
+        assertEquals(2, controller.lodBias());
+        assertEquals(32.0, controller.renderDistance());
+        assertTrue(controller.detailsHidden());
+        assertEquals(QualityLevel.LOW, controller.level(QualitySubsystem.SKINNING), "jamais jusqu'au CPU");
         assertEquals(16, controller.skinnedCap());
-        assertEquals(Optional.of(change), controller.lastChange(QualitySubsystem.SKINNING));
+        assertEquals(64, controller.instanceCap());
+        QualityChange first = changes.get(0);
+        assertTrue(first.describe().contains("biais de LOD +0 → +1"), first.describe());
+        assertTrue(first.describe().contains("budgets.render_prep_ns"), first.describe());
+        assertTrue(first.describe().contains("3000000"), first.describe());
+        assertEquals(Optional.of(changes.get(9)), controller.lastChange(QualitySubsystem.SKINNING));
+        assertEquals(Optional.of(changes.get(12)), controller.lastRenderChange());
     }
 
     @Test
-    @DisplayName("T-981 : au calme le niveau remonte cran par cran jusqu'au plus haut utile")
+    @DisplayName("T-641 : au calme les crans reculent dans l'ordre inverse, un par dix secondes au plus, puis le skinning monte")
+    void auCalmeLesCransReculentDansLOrdreInverse() {
+        QualityController controller = chaine(true, Map.of());
+        windows(controller, OVER, 120);
+
+        assertTrue(windows(controller, CALM, 18).isEmpty(), "pas avant trente secondes");
+        List<QualityChange> changes = windows(controller, CALM, 140);
+
+        assertEquals(List.of(
+                "INSTANCES 64>128", "INSTANCES 128>256", "INSTANCES 256>512",
+                "SKINNING 1>2",
+                "DETAILS 1>0",
+                "DISTANCE 32>48", "DISTANCE 48>64", "DISTANCE 64>80", "DISTANCE 80>96", "DISTANCE 96>112",
+                "DISTANCE 112>128",
+                "LOD 2>1", "LOD 1>0",
+                "SKINNING 2>3", "SKINNING 3>4"), steps(changes));
+        assertTrue(changes.stream().noneMatch(QualityChange::degrades));
+        assertEquals(0, controller.renderDepth());
+        assertEquals(128.0, controller.renderDistance());
+        assertEquals(512, controller.instanceCap());
+        assertFalse(controller.detailsHidden());
+    }
+
+    @Test
+    @DisplayName("T-641 : une charge qui oscille autour du budget ne fait rien osciller")
+    void pasDOscillation() {
+        QualityController controller = chaine(true, Map.of());
+        windows(controller, OVER, 3);
+        assertEquals(1, controller.renderDepth());
+
+        List<QualityChange> changes = new ArrayList<>();
+        for (int round = 0; round < 30; round++) {
+            changes.addAll(windows(controller, OVER, 2));
+            changes.addAll(windows(controller, 1_500_000, 1));
+            changes.addAll(windows(controller, CALM, 10));
+        }
+        assertEquals(List.of(), steps(changes), "ni trois fenêtres au-dessus ni trente secondes de calme");
+    }
+
+    @Test
+    @DisplayName("T-981 : sans dégradation, le calme fait monter le skinning jusqu'au plus haut utile")
     void auCalmeLeNiveauRemonte() {
-        QualityController controller = controller(true, 128, Map.of());
+        QualityController controller = chaine(true, Map.of());
         assertTrue(windows(controller, CALM, 18).isEmpty(), "pas avant trente secondes");
         List<QualityChange> changes = windows(controller, CALM, 40);
-        assertEquals(List.of(QualityLevel.HIGH, QualityLevel.ULTRA), changes.stream().map(QualityChange::to).toList());
+        assertEquals(List.of("SKINNING 2>3", "SKINNING 3>4"), steps(changes));
         assertEquals(128, controller.skinnedCap());
     }
 
@@ -82,18 +147,17 @@ class QualityControllerTest {
     void lOptionResteUnPlafond() {
         QualityController controller = controller(true, 64, Map.of());
         List<QualityChange> changes = windows(controller, CALM, 60);
-        assertEquals(List.of(QualityLevel.HIGH), changes.stream().map(QualityChange::to).toList(),
-                "Q-4 ne donnerait rien de plus sous un plafond de 64");
+        assertEquals(List.of("SKINNING 2>3"), steps(changes), "Q-4 ne donnerait rien de plus sous un plafond de 64");
         assertEquals(64, controller.skinnedCap());
     }
 
     @Test
-    @DisplayName("T-982 : un niveau forcé n'est jamais changé par le gouverneur")
+    @DisplayName("T-982 : un niveau forcé n'est jamais changé par le gouverneur, qui passe ses crans")
     void unNiveauForceEstRespecte() {
-        QualityController controller =
-                controller(true, 128, Map.of(QualitySubsystem.SKINNING, QualityLevel.HIGH));
-        assertTrue(windows(controller, OVER, 40).isEmpty());
-        assertTrue(windows(controller, CALM, 40).isEmpty());
+        QualityController controller = chaine(true, Map.of(QualitySubsystem.SKINNING, QualityLevel.HIGH));
+        List<String> over = steps(windows(controller, OVER, 120));
+        assertEquals(NATIVE_LADDER.stream().filter(step -> !step.startsWith("SKINNING")).toList(), over);
+        assertTrue(windows(controller, CALM, 160).stream().noneMatch(change -> change.step() == RenderStep.SKINNING));
         assertEquals(QualityLevel.HIGH, controller.level(QualitySubsystem.SKINNING));
         assertEquals(Optional.of(QualityLevel.HIGH), controller.forced(QualitySubsystem.SKINNING));
         assertEquals(64, controller.skinnedCap());
@@ -104,7 +168,7 @@ class QualityControllerTest {
     void laCommandeForceEtRend() {
         QualityController controller = controller(true, 128, Map.of());
         controller.force(QualitySubsystem.SKINNING, QualityLevel.ULTRA);
-        assertTrue(windows(controller, OVER, 40).isEmpty());
+        assertTrue(windows(controller, OVER, 40).stream().noneMatch(change -> change.step() == RenderStep.SKINNING));
         assertEquals(128, controller.skinnedCap());
         controller.auto(QualitySubsystem.SKINNING);
         assertEquals(Optional.empty(), controller.forced(QualitySubsystem.SKINNING));
@@ -114,6 +178,49 @@ class QualityControllerTest {
                 controller(true, 128, Map.of(QualitySubsystem.SKINNING, QualityLevel.LOW));
         configured.auto(QualitySubsystem.SKINNING);
         assertEquals(Optional.empty(), configured.forced(QualitySubsystem.SKINNING), "auto lève aussi l'option");
+    }
+
+    @Test
+    @DisplayName("Le backend vanilla dégrade aussi le rendu, sans cran de skinning ; en changer repart du profil")
+    void leBackendVanillaDegradeAussiLeRendu() {
+        QualityController controller = chaine(false, Map.of());
+        List<String> over = steps(windows(controller, OVER, 120));
+        assertEquals(NATIVE_LADDER.stream().filter(step -> !step.startsWith("SKINNING")).toList(), over);
+
+        controller.backend(true);
+        assertEquals(0, controller.renderDepth());
+        assertEquals(Optional.empty(), controller.lastRenderChange());
+    }
+
+    @Test
+    @DisplayName("Un rendu tenu ne prend aucun cran, et rend ceux qu'il avait")
+    void unRenduTenuNePrendAucunCran() {
+        QualityController controller = chaine(true, Map.of());
+        windows(controller, OVER, 3);
+        controller.holdRender(true);
+
+        assertTrue(windows(controller, OVER, 40).isEmpty());
+        assertEquals(1, controller.renderDepth());
+        assertEquals(List.of("LOD 1>0"), steps(windows(controller, CALM, 20)));
+
+        controller.holdRender(false);
+        assertEquals(List.of("LOD 0>1"), steps(windows(controller, OVER, 8)), "dix secondes après le cran rendu");
+    }
+
+    @Test
+    @DisplayName("Une distance de 32 blocs ou moins et un plafond de 64 instances ou moins ne se réduisent pas")
+    void lesPlanchers() {
+        QualityController controller = controller(true, 128, Map.of());
+        controller.renderLimits(24, 40);
+        assertEquals(List.of("LOD 0>1", "LOD 1>2", "DETAILS 0>1", "SKINNING 2>1"),
+                steps(windows(controller, OVER, 80)));
+        assertEquals(24.0, controller.renderDistance());
+        assertEquals(40, controller.instanceCap());
+
+        QualityController uneven = controller(true, 128, Map.of());
+        uneven.renderLimits(40, 100);
+        assertEquals(List.of("LOD 0>1", "LOD 1>2", "DISTANCE 40>32", "DETAILS 0>1", "SKINNING 2>1",
+                "INSTANCES 100>64"), steps(windows(uneven, OVER, 80)));
     }
 
     @Test

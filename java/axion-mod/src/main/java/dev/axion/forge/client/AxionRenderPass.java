@@ -251,6 +251,7 @@ public final class AxionRenderPass {
     // C-77 (ADR-192 D2) : les niveaux en vigueur et les changements qu'a décidés le gouverneur.
     private static final JavaMetrics.Metric SKINNING_LEVEL = METRICS.gauge("axion.quality.skinning_level", "level");
     private static final JavaMetrics.Metric LIGHTING_LEVEL = METRICS.gauge("axion.quality.lighting_level", "level");
+    private static final JavaMetrics.Metric RENDER_DEPTH = METRICS.gauge("axion.quality.render_depth", "count");
     private static final JavaMetrics.Metric QUALITY_CHANGES = METRICS.counter("axion.quality.changes", "count");
     private static final JavaMetrics.Metric SHADER_REFUSED = METRICS.gauge("axion.render.shader.refused", "count");
     private static final JavaMetrics.Metric SHADER_CACHE_HITS = METRICS.gauge("axion.render.shader.cache_hits", "count");
@@ -783,6 +784,7 @@ public final class AxionRenderPass {
         GL_OBJECTS.set(NativeGlObjects.live());
         SKINNING_LEVEL.set(QUALITY.level(QualitySubsystem.SKINNING).value());
         LIGHTING_LEVEL.set(QUALITY.level(QualitySubsystem.LIGHTING).value());
+        RENDER_DEPTH.set(QUALITY.renderDepth());
         if (backend instanceof NativeGlBackend natif) {
             NativeShaders.Stats stats = natif.shaderStats();
             SHADER_COMPILED.set(stats.compiled());
@@ -920,6 +922,8 @@ public final class AxionRenderPass {
         if (count == 0) {
             return looked(all, event.getPartialTick());
         }
+        // ADR-192 D3 : les limites que les crans réduisent ; le budget d'instances n'est connu qu'avec le cache.
+        QUALITY.renderLimits(maxDistance, visibleLimit);
         pushQuality(active);
         // Q-0 sous le natif : les palettes sont lues pour le CPU, comme en vanilla (ADR-192 D3).
         NativeGlBackend gpuSkinning = backend instanceof NativeGlBackend natif && !QUALITY.cpuSkinning()
@@ -959,9 +963,9 @@ public final class AxionRenderPass {
         event.getProjectionMatrix().get(projection);
         Quaternionf view = event.getPoseStack().last().pose().getNormalizedRotation(new Quaternionf());
         byte[] desc = RenderPrepCodec.camera(projection, new float[] {view.x, view.y, view.z, view.w},
-                minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(), maxDistance,
-                lodBias + (gpuDegradation == null ? 0 : appliedGpuLevel().lodBias()), 0, count,
-                (int) Math.min(visibleLimit, Integer.MAX_VALUE));
+                minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(), (float) QUALITY.renderDistance(),
+                lodBias + degradedLodBias(), 0, count,
+                (int) Math.min(QUALITY.instanceCap(), Integer.MAX_VALUE));
         int[] ranks = candidates;
         float[] rotation = new float[4];
         NativeCulling.Outcome outcome = active.cull(desc, count, (buffer, offset, rank) -> {
@@ -1045,6 +1049,11 @@ public final class AxionRenderPass {
             }
         }
         return drawn;
+    }
+
+    /** {@return le biais de LOD imposé : le plus sévère du budget de préparation et de la mémoire GPU (ADR-192 D3)} */
+    private static int degradedLodBias() {
+        return Math.max(QUALITY.lodBias(), gpuDegradation == null ? 0 : appliedGpuLevel().lodBias());
     }
 
     /** Remet au natif le profil de qualité (ADR-192 D6), à son changement et à chaque nouveau contexte. */

@@ -110,9 +110,22 @@ The others (`deformation`, `particles`, `shadows`, `decals`, `occlusion`, `colli
 `parallax`) have no level yet: asking for one is refused, naming the milestone that brings it.
 
 The governor measures the CPU time of AXION's passes over windows of 100 frames, and decides on their p95:
-above `budgets.render_prep_ns` for three windows in a row, it lowers `skinning` by one level; below 60 % of
-the budget for 30 s, it raises it; never two changes within 10 s. Every change is logged with its cause. A
-budget of 0 limits nothing: the level then rises to the highest useful one. A forced level is never changed.
+above `budgets.render_prep_ns` for three windows in a row, it takes one degradation step; below 60 % of the
+budget for 30 s, it gives back the last step taken; never two changes within 10 s. Every change is logged
+with its cause. A budget of 0 limits nothing.
+
+Steps follow the render degradation order, one at a time:
+
+| Order | Step | Detail |
+|---|---|---|
+| 1 | LOD bias | +1 then +2; with the GPU memory degradation, the stronger of the two applies |
+| 2 | render distance | `render.max_distance` reduced 16 blocks at a time, down to 32 |
+| 3 | detail and interior nodes | hidden, when a definition annotates them (schema 11, coming) |
+| 4 | `skinning` | lowered down to `low` (Q-1), never to the CPU; skipped under the vanilla backend or when forced |
+| 5 | instance cap | `budgets.max_visible_instances` halved, down to 64 |
+
+With no step taken, calm raises `skinning` up to the highest useful level. A forced level is never changed.
+`axion.quality.render_depth` counts the steps taken.
 
 The client command lasts for the session:
 
@@ -262,7 +275,8 @@ the CPU time of AXION's passes per frame (`budgets.render_prep_ns`), the GPU mem
 overruns (`budgets.gpu_mem_bytes`), the instances and triangles drawn
 (`budgets.max_visible_instances`, `budgets.max_triangles_frame`), and the `axion.render.*` gauges:
 active backend, texture and mesh bytes, evictions, degradation step, live GL objects, state of the
-native backend's shaders. On a client connected to a remote server, where the command runs on the server,
+native backend's shaders, and quality levels (`axion.quality.skinning_level`, `axion.quality.lighting_level`,
+`axion.quality.render_depth`, `axion.quality.changes`). On a client connected to a remote server, where the command runs on the server,
 `/axion metrics export client` writes the client's export (ADR-144 §2). Under the native backend, the
 GPU time of its opaque and translucent passes is recorded with GPU timestamps, read a few frames later
 without ever waiting for the GPU (`axion.render.gpu_opaque_ns`, `axion.render.gpu_translucent_ns`, lost
@@ -285,7 +299,8 @@ counted (T-542, T-493), bones seen through the skin. CI runs it on every push.
 
 ## What does not exist yet
 
-Quality levels Q-0 to Q-4, the environment probe (C-81) and tone mapping (C-83), the effect of defines
+Quality levels of subsystems other than `skinning` and `lighting`, hiding of detail and interior nodes
+(schema 11 annotation, coming in M5), the environment probe (C-81) and tone mapping (C-83), the effect of defines
 other than `CUTOUT` and `SKINNED` (deformation, parallax, clearcoat, sheen, anisotropy, decals, received
 shadows, SSR), occlusion culling (C-82, M9), GPU time per material, for shadows and for decals (M9, with
 those passes).

@@ -1637,6 +1637,8 @@ public final class BancDeRendu {
         options.framerateLimit().set(260);
         minecraft.getToasts().clear();
         minecraft.mouseHandler.releaseMouse();
+        // ADR-192 D3 : le banc juge des images ; sur un rendu logiciel lent, des crans les dégraderaient.
+        AxionRenderPass.quality().holdRender(true);
     }
 
     /** Sur le thread du serveur : décor, heure, caméra, assemblies derrière elle. */

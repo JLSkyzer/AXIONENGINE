@@ -25,8 +25,8 @@ public final class QualityCommands {
     public record Answer(boolean applied, List<String> lines) {}
 
     /**
-     * {@return l'état de la qualité : chaque sous-système livré, son dernier changement, puis le jalon de ceux qui ne
-     * le sont pas}
+     * {@return l'état de la qualité : chaque sous-système livré et son dernier changement, les crans du rendu, puis
+     * le jalon des sous-systèmes pas encore livrés}
      *
      * @param controller le gouverneur
      */
@@ -42,8 +42,21 @@ public final class QualityCommands {
             controller.lastChange(subsystem)
                     .ifPresent(change -> lines.add("  dernier changement : " + change.describe()));
         }
+        lines.add(describeRender(controller));
+        controller.lastRenderChange().ifPresent(change -> lines.add("  dernier cran : " + change.describe()));
         lines.add(later.toString());
         return lines;
+    }
+
+    /** {@return les crans de dégradation du rendu en une ligne (ADR-192 D3)} */
+    private static String describeRender(QualityController controller) {
+        int depth = controller.renderDepth();
+        String taken = depth == 0 ? "aucun cran pris" : depth + (depth == 1 ? " cran pris" : " crans pris");
+        return "rendu (19.12) : " + taken + " sur " + controller.renderSteps()
+                + " — biais de LOD +" + controller.lodBias()
+                + ", distance " + Math.round(controller.renderDistance()) + " blocs"
+                + ", nodes de détail " + (controller.detailsHidden() ? "masqués" : "montrés")
+                + ", plafond d'instances " + controller.instanceCap();
     }
 
     /**

@@ -38,6 +38,27 @@ class QualityCommandsTest {
     }
 
     @Test
+    @DisplayName("ADR-192 D3 : l'état dit les crans de dégradation du rendu et le dernier pris, avec sa cause")
+    void crans() {
+        QualityController controller = natif();
+        controller.renderLimits(128, 512);
+        assertTrue(joined(QualityCommands.report(controller))
+                        .contains("rendu (19.12) : aucun cran pris sur 13 — biais de LOD +0, distance 128 blocs, "
+                                + "nodes de détail montrés, plafond d'instances 512"),
+                joined(QualityCommands.report(controller)));
+
+        Frames frames = new Frames();
+        for (int window = 0; window < 10; window++) {
+            frames.window(3_000_000L, (nanos, now) -> controller.observe(nanos, now));
+        }
+        String report = joined(QualityCommands.report(controller));
+        assertTrue(report.contains("rendu (19.12) : 2 crans pris sur 13 — biais de LOD +2, distance 128 blocs"),
+                report);
+        assertTrue(report.contains("dernier cran : qualité rendu, biais de LOD +1 → +2 : "
+                + "préparation de rendu au-dessus du budget"), report);
+    }
+
+    @Test
     @DisplayName("T-982 : forcer un niveau le tient, le rendre au gouverneur aussi")
     void forcerEtRendre() {
         QualityController controller = natif();
