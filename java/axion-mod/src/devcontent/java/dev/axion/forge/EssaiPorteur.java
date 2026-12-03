@@ -64,6 +64,13 @@ public final class EssaiPorteur {
      */
     private static final boolean VALEURS = "1".equals(System.getenv("AXION_ESSAI_VALEURS"));
     /**
+     * Sous {@code AXION_ESSAI_ECHELLE=<facteur>}, avec un siège : le serveur change l'échelle du véhicule occupé en cours de
+     * mesure ({@code Assembly.setScale}, ADR-189) ; l'observateur juge ce qu'il en voit.
+     */
+    private static final double ECHELLE = Double.parseDouble(System.getenv().getOrDefault("AXION_ESSAI_ECHELLE", "0"));
+    /** Le tick de conduite où le véhicule change d'échelle : le porté est assis depuis un moment, la mesure bat son plein. */
+    private static final int ECHELLE_A = 40;
+    /**
      * Sous {@code AXION_ESSAI_RETARD=1} : les deux processus disent au journal de quoi calculer le retard réel du porté face
      * à celui que le serveur lui prête ({@code tools/campagne/retard.py}, ADR-184).
      */
@@ -337,6 +344,11 @@ public final class EssaiPorteur {
                 return;
             }
             var commande = ForgeAxionApi.view(vehicule).vehicle().orElseThrow();
+            if (ECHELLE > 0 && conduite == ECHELLE_A) {
+                ForgeAxionApi.view(vehicule).setScale(ECHELLE);
+                LOGGER.info("[porteur] échelle : setScale({}) au tick {}, le porté est assis : {}", ECHELLE, tick,
+                        joueur.getVehicle() == vehicule);
+            }
             if (VALEURS && conduite % 20 == 0) {
                 var reservoir = ForgeAxionApi.view(vehicule).energy().stores().get(0);
                 LOGGER.info(String.format(Locale.ROOT, "[porteur] valeurs serveur : carburant %.3f, mouillé %.3f, usure %.3f",

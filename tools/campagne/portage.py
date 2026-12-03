@@ -20,6 +20,9 @@ et juge ce qu'un autre joueur voit : ses jambes au repos, et sa place sur le vé
 Avec --ascenseur, le serveur fige le véhicule et le mène en hauteur puis de côté (ADR-183 D4). Avec --poussee, il le mène
 contre le joueur debout au sol, que son client doit sortir du chemin (ADR-178 D5) : seul le journal du serveur juge.
 
+Avec --siege VEHICULE --echelle FACTEUR, le serveur change l'échelle du véhicule occupé en cours de mesure (ADR-189) : un
+second client juge que le véhicule vu a pris la taille, que le porté est resté assis, et que sa place dans le véhicule a suivi.
+
 Usage : python tools/campagne/portage.py [--latence MS] [--film] [--observateur | --ascenseur | --poussee]   (JAVA_HOME : un JDK 17)
 Défaut : 100 ms par sens.
 """
@@ -250,6 +253,9 @@ def main() -> int:
     parser.add_argument("--valeurs", action="store_true",
                         help="avec --siege et un véhicule à réservoir : l'observateur doit lire le carburant, le mouillé et"
                              " l'usure que le serveur a posés")
+    parser.add_argument("--echelle", type=float, metavar="FACTEUR",
+                        help="avec --siege : le serveur change l'échelle du véhicule occupé en cours de mesure (ADR-189) ;"
+                             " l'observateur juge sa taille vue, que le porté reste assis, et sa place suivie")
     parser.add_argument("--place", default="conducteur",
                         help="avec --siege : la place (conducteur : la voiture reste ; une autre : le serveur la conduit)")
     arguments = parser.parse_args()
@@ -257,6 +263,12 @@ def main() -> int:
         if arguments.siege:
             os.environ["AXION_ESSAI_SIEGE"] = arguments.siege
             os.environ["AXION_ESSAI_PLACE"] = arguments.place
+        if arguments.echelle:
+            if not arguments.siege:
+                raise RuntimeError("--echelle demande --siege : le porté doit être assis dans le véhicule")
+            os.environ["AXION_ESSAI_ECHELLE"] = str(arguments.echelle)
+        else:
+            os.environ.pop("AXION_ESSAI_ECHELLE", None)
         if arguments.valeurs:
             os.environ["AXION_ESSAI_VALEURS"] = "1"
         if arguments.retard:
