@@ -127,6 +127,10 @@ Steps follow the render degradation order, one at a time:
 With no step taken, calm raises `skinning` up to the highest useful level. A forced level is never changed.
 `axion.quality.render_depth` counts the steps taken.
 
+The governor never touches the server simulation: in M5 none of its levels affects it, and the same scene
+runs bit for bit under every profile (R-841). Server overload is handled by the simulation's own degradation
+(`axion.sim.degradation_level`, [PHYSICS.md](PHYSICS.md#degradation)).
+
 From schema 11, a definition annotates its detail and interior nodes — those whose absence barely shows at a
 distance or in large numbers:
 

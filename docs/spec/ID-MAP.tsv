@@ -81,7 +81,7 @@ ADR-188	ADR		2053	3	5.26 C-34 : Joints & Constraints
 ADR-189	ADR		2055	4	5.26 C-34 : Joints & Constraints
 ADR-190	ADR		4596	15	18.3 Animation procédurale déclarative
 ADR-191	ADR		5542	7	23.2 Surface de l'API
-ADR-192	ADR		2443	8	5.53 C-66 : Skinning GPU
+ADR-192	ADR		2443	9	5.53 C-66 : Skinning GPU
 B-01	B	6650	6017	9	30.2 Ce qui est mesuré
 B-02	B	6651	6651	3	30.2 Ce qui est mesuré
 B-03	B	6652	6652	1	30.2 Ce qui est mesuré
@@ -273,7 +273,7 @@ DM-14	DM	1078	1078	3	3.14 DM-14 : Intégrité structurelle
 DM-15	DM	1102	1102	2	3.15 DM-15 : Surface, usure et décalques
 DM-16	DM	1132	1132	2	3.16 DM-16 : Particules (tissu, cordes, câbles, filets, corps souples)
 DM-17	DM	1154	1154	5	3.17 DM-17 : Attache entre assemblies
-DM-18	DM	1175	1175	5	3.18 DM-18 : Niveaux de qualité et budgets
+DM-18	DM	1175	1175	6	3.18 DM-18 : Niveaux de qualité et budgets
 DM-19	DM	1213	1213	1	3.19 DM-19 : codes d'erreur
 E-1001	E		1498	2	5.1 C-01 : Forge Integration
 E-1002	E		1311	2	4.3 IF-01 : ABI, versionnement, contrôle
@@ -1495,6 +1495,6 @@ T-971	T		6599	7	29.6 Test de bout en bout obligatoire (T-970)
 T-980	T		2514	3	5.60 C-73 : Overlay diagnostics
 T-981	T		2583	1	5.64 C-77 : Gouverneur de qualité
 T-982	T		2583	1	5.64 C-77 : Gouverneur de qualité
-T-983	T		2583	3	5.64 C-77 : Gouverneur de qualité
-T-984	T		2583	3	5.64 C-77 : Gouverneur de qualité
+T-983	T		2571	4	5.64 C-77 : Gouverneur de qualité
+T-984	T		2571	4	5.64 C-77 : Gouverneur de qualité
 T-999	T		7912	1	38.7 Registre des changements de la révision 2

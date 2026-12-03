@@ -4156,7 +4156,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
      - [x] 2 : D3, la chaîne de 19.12 et l'annotation des nodes de détail (T-980, T-640, T-641) :
        - [x] 2a : les crans du rendu (LOD, distance, détails, skinning, instances) et leur ordre, R-847 (2026-12-03) ;
        - [x] 2b : `render.detail_nodes` au schéma 11, masquage, preuve au banc de rendu (2026-12-03) ;
-     - [ ] 3 : D4, D5, le palier `SAFE` (T-642, T-983, T-984) ;
+     - [ ] 3 : D4, D5, le palier `SAFE` (T-642, T-983, T-984) :
+       - [x] 3a : D4, T-983 et T-984 en Rust (`quality_sim.rs`, 2026-12-04) ;
+       - [ ] 3b : D5, le palier `SAFE` (T-642) ;
      - [ ] 4 : D8, l'API `quality()` (ADR-191 D7), l'overlay C-73 et `/axion diag dump` (T-570) ;
      - [ ] 5 : D9, les budgets (R-1850, T-007).
   - **Manque constaté le 2026-12-03** : la section `render` d'une definition (`shadow`, `max_distance`,

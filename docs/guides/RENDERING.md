@@ -128,6 +128,10 @@ Les crans suivent l'ordre de dégradation du rendu, un à la fois :
 Sans cran pris, le calme fait monter `skinning` jusqu'au plus haut niveau utile. Un niveau forcé n'est jamais
 changé. `axion.quality.render_depth` compte les crans pris.
 
+Le gouverneur ne touche jamais la simulation du serveur : en M5, aucun de ses niveaux n'a d'effet sur elle,
+et la même scène avance au bit près sous chaque profil (R-841). La surcharge du serveur relève de sa propre
+dégradation (`axion.sim.degradation_level`, [PHYSICS.md](PHYSICS.md#dégradation)).
+
 Au schéma 11, une definition annote ses nodes de détail et d'intérieur — ceux dont l'absence se voit peu à
 distance ou en nombre :
 
