@@ -173,8 +173,9 @@ impl BufferKind {
     /// - `ASSET_OUT` = 1 (ADR-122 §6) : selon la fonction qui l'a déposée, le
     ///   conteneur A3D compilé ou la géométrie d'ADR-119, inchangés, la table
     ///   des matériaux et des textures, ou les octets PNG d'une texture ;
-    /// - `RENDER_IN` = 2 (ADR-155) : le tick de rendu en tête, puis les candidats d'une frame, 48 octets
-    ///   chacun (ADR-154 D3) ;
+    /// - `RENDER_IN` = 4 (ADR-192 : le biais de niveau de détail d'une definition dans les drapeaux d'un
+    ///   candidat ; 3 depuis ADR-157 D2, 64 octets) : le tick de rendu en tête, puis les candidats d'une frame
+    ///   (ADR-154 D3, ADR-155) ;
     /// - `RENDER_OUT` = 4 (ADR-155, tranche 5b) : un en-tête de frame, un enregistrement de 32 octets
     ///   par candidat retenu — son niveau de détail, la plage de ses meshes, sa première matrice et sa
     ///   palette —, la table des meshes à dessiner, un par dessin au repos, puis celle des matrices ;
@@ -186,7 +187,7 @@ impl BufferKind {
         match self {
             BufferKind::Debug | BufferKind::RenderDebug => 2,
             BufferKind::SimOut => 10,
-            BufferKind::RenderIn => 3,
+            BufferKind::RenderIn => 4,
             BufferKind::RenderOut => 4,
             BufferKind::AssetOut => 1,
             _ => 0,
@@ -538,13 +539,13 @@ mod tests {
     fn versions_de_schema_des_kinds() {
         // ADR-151 : SIM_OUT au schéma 2 (états à node, puis emprises) ; A1 d'ADR-121 : DEBUG
         // au schéma 2 (plages par overlay et repère) ; ADR-122 : ASSET_OUT au
-        // schéma 1 (matériaux et textures) ; ADR-155 : RENDER_IN au schéma 2 (tick de rendu en tête),
+        // schéma 1 (matériaux et textures) ; ADR-192 : RENDER_IN au schéma 4 (biais d'une definition),
         // RENDER_OUT au schéma 4 (matrices des retenus animés, puis leurs palettes d'os), RENDER_DEBUG
         // au schéma de DEBUG. Les autres kinds ne sont pas versionnés.
         for kind in BufferKind::ALL {
             let attendue = match kind {
                 BufferKind::RenderOut => 4,
-                BufferKind::RenderIn => 3,
+                BufferKind::RenderIn => 4,
                 BufferKind::Debug | BufferKind::RenderDebug => 2,
                 BufferKind::SimOut => 10,
                 BufferKind::AssetOut => 1,

@@ -379,3 +379,29 @@ fn no_cull_est_toujours_retenu() {
         assert_eq!(stats.culled_frustum, 1);
     }
 }
+
+#[test]
+fn adr192_le_biais_de_lod_d_une_definition_se_lit_dans_les_drapeaux() {
+    for bias in -2..=3 {
+        let flags = Candidate::NO_CULL | Candidate::lod_bias_flags(bias);
+        let mut one = candidate(7, 0, Vec3::new(0.0, 0.0, -5.0));
+        one.flags = flags;
+        let read = Candidate::read_all(&one.to_bytes()).expect("un biais de -2 à 3 se lit");
+        assert_eq!(read[0].lod_bias(), bias);
+        assert_eq!(read[0].flags & Candidate::NO_CULL, Candidate::NO_CULL);
+    }
+    assert_eq!(
+        candidate(7, 0, Vec3::ZERO).lod_bias(),
+        0,
+        "sans biais déclaré, aucun"
+    );
+    // Les valeurs que trois bits portent hors de -2..3 (-4, -3) sont refusées.
+    for raw in [4u32, 5] {
+        let mut one = candidate(7, 0, Vec3::new(0.0, 0.0, -5.0));
+        one.flags = raw << Candidate::LOD_BIAS_SHIFT;
+        assert_eq!(
+            Candidate::read_all(&one.to_bytes()),
+            Err(CandidateError::Invalid(0))
+        );
+    }
+}

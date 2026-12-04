@@ -666,12 +666,12 @@ impl RenderContext {
 
         // Étape 6 : au-delà du plafond, toute la frame descend d'un niveau, et les retenus les plus
         // lointains sont écartés — par distance, puis par `id` —, l'ordre des candidats gardé.
-        let mut bias = camera.lod_bias;
+        let mut capped_step = 0;
         let cap = camera.max_instances as usize;
         if cap > 0 && visible.len() > cap {
             flags |= AXION_RENDER_CAPPED;
             self.stats.capped += 1;
-            bias = bias.saturating_add(1);
+            capped_step = 1;
             let mut ranked: Vec<usize> = (0..visible.len()).collect();
             ranked.sort_by(|&a, &b| {
                 visible[a]
@@ -775,6 +775,13 @@ impl RenderContext {
                 .get(candidate.asset as usize)
                 .and_then(Option::as_ref)
                 .filter(|a| a.generation == candidate.generation);
+            // ADR-192 : le biais de la frame (joueur et dégradation) plus celui de la definition,
+            // borné comme `render.lod_bias` ; le plafond d'instances s'y ajoute ensuite.
+            let bias = camera
+                .lod_bias
+                .saturating_add(candidate.lod_bias())
+                .clamp(Candidate::LOD_BIAS_MIN, Candidate::LOD_BIAS_MAX)
+                .saturating_add(capped_step);
             let level = match asset {
                 None => 0,
                 Some(a) if partial.contains(&candidate.id) => {
@@ -1374,6 +1381,47 @@ mod tests {
         // Sous le plafond, rien ne change.
         let under = context.prepare(&camera(5, 5), LARGE).unwrap();
         assert_eq!((under.flags, under.instance_count), (0, 5));
+    }
+
+    #[test]
+    fn adr192_le_biais_d_une_definition_s_ajoute_a_celui_de_la_frame_borne_de_moins_deux_a_trois() {
+        let mut context = context();
+        // Deux candidats à la même distance, loin : sans biais, un niveau grossier.
+        let mut pareil = [
+            candidate(1, Vec3::new(-1.0, 0.0, -40.0)),
+            candidate(2, Vec3::new(1.0, 0.0, -40.0)),
+        ];
+        write(&mut context, &pareil);
+        let outcome = context.prepare(&camera(2, 0), LARGE).unwrap();
+        let sans: HashMap<u32, u32> = retained(&mut context, outcome.instance_count)
+            .into_iter()
+            .collect();
+        let niveau = sans[&1];
+        assert_eq!(niveau, sans[&2]);
+        assert!(
+            niveau >= 1,
+            "assez loin pour descendre d'un niveau : {niveau}"
+        );
+
+        pareil[1].flags = Candidate::lod_bias_flags(-1);
+        write(&mut context, &pareil);
+        let outcome = context.prepare(&camera(2, 0), LARGE).unwrap();
+        let avec: HashMap<u32, u32> = retained(&mut context, outcome.instance_count)
+            .into_iter()
+            .collect();
+        assert_eq!((avec[&1], avec[&2]), (niveau, niveau - 1));
+
+        // La somme est bornée à -2 : -2 (frame) et -2 (definition) ne font pas -4.
+        pareil[1].flags = Candidate::lod_bias_flags(-2);
+        write(&mut context, &pareil);
+        let mut desc = camera(2, 0);
+        desc[92..96].copy_from_slice(&(-2i32).to_le_bytes());
+        let outcome = context.prepare(&desc, LARGE).unwrap();
+        let borne: HashMap<u32, u32> = retained(&mut context, outcome.instance_count)
+            .into_iter()
+            .collect();
+        assert_eq!(borne[&1], borne[&2], "-2 plus -2 vaut -2");
+        assert_eq!(borne[&2], niveau.saturating_sub(2));
     }
 
     #[test]

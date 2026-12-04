@@ -62,7 +62,26 @@ public final class RenderPrepCodec {
      */
     public static final int BOUNDS = 2;
 
+    /** Premier bit du biais de niveau de détail d'un candidat, dans ses drapeaux (ADR-192, {@code RENDER_IN} 4). */
+    public static final int LOD_BIAS_SHIFT = 8;
+
+    private static final int LOD_BIAS_BITS = 0b111;
+
+    private static final int LOD_BIAS_MIN = -2;
+
+    private static final int LOD_BIAS_MAX = 3;
+
     private RenderPrepCodec() {}
+
+    /**
+     * {@return les bits des drapeaux d'un candidat qui portent le {@code render.lod_bias} de sa definition} Trois bits
+     * en complément à deux, à partir de {@link #LOD_BIAS_SHIFT} ; la valeur est bornée de -2 à 3.
+     *
+     * @param bias biais de la definition
+     */
+    public static int lodBiasFlags(int bias) {
+        return (Math.max(LOD_BIAS_MIN, Math.min(LOD_BIAS_MAX, bias)) & LOD_BIAS_BITS) << LOD_BIAS_SHIFT;
+    }
 
     /**
      * {@return un {@code AxionCameraDesc}}

@@ -33,7 +33,5 @@
     { "name": "lisse", "part": "glissiere", "multiplier": 1.0, "deform_multiplier": 1.3 }
   ],
 
-  "deformation": { "enabled": true, "min_quality": "low" },
-
-  "render": { "shadow": "map" }
+  "deformation": { "enabled": true, "min_quality": "low" }
 }

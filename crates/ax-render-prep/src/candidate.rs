@@ -32,7 +32,8 @@ pub enum CandidateError {
     /// La liste n'est pas un multiple de [`Candidate::BYTES`] octets.
     Length(usize),
     /// Le candidat à cet index porte une valeur non finie, une échelle non positive, une rotation
-    /// nulle, ou, sous [`Candidate::BOUNDS`], une sphère non finie ou de rayon non positif.
+    /// nulle, un biais de niveau de détail hors de -2..3, ou, sous [`Candidate::BOUNDS`], une sphère
+    /// non finie ou de rayon non positif.
     Invalid(usize),
 }
 
@@ -67,6 +68,33 @@ impl Candidate {
     /// une assembly dont des corps articulés s'écartent de leur pose de repos : Java unit l'emprise de
     /// chaque corps, à sa pose.
     pub const BOUNDS: u32 = 1 << 1;
+
+    /// Position, dans `flags`, des trois bits du biais de niveau de détail de la definition
+    /// (`render.lod_bias`, ADR-192), en complément à deux : nuls, aucun biais.
+    pub const LOD_BIAS_SHIFT: u32 = 8;
+
+    /// Les trois bits du biais dans `flags`.
+    pub const LOD_BIAS_MASK: u32 = 0b111 << Self::LOD_BIAS_SHIFT;
+
+    /// Le plus petit biais de niveau de détail, d'une definition comme de la somme d'une frame.
+    pub const LOD_BIAS_MIN: i32 = -2;
+
+    /// Le plus grand.
+    pub const LOD_BIAS_MAX: i32 = 3;
+
+    /// Les bits de `flags` qui portent `bias`, borné à [`Candidate::LOD_BIAS_MIN`]..=
+    /// [`Candidate::LOD_BIAS_MAX`].
+    #[must_use]
+    pub fn lod_bias_flags(bias: i32) -> u32 {
+        let bounded = bias.clamp(Self::LOD_BIAS_MIN, Self::LOD_BIAS_MAX);
+        ((bounded as u32) << Self::LOD_BIAS_SHIFT) & Self::LOD_BIAS_MASK
+    }
+
+    /// Le biais de niveau de détail de la definition de ce candidat.
+    #[must_use]
+    pub fn lod_bias(&self) -> i32 {
+        decoded_lod_bias(self.flags)
+    }
 
     /// Taille d'un candidat, en octets : `id`, index et génération du handle de l'asset, `flags`
     /// (`u32`), position `f32[3]`, échelle `f32`, rotation `f32[4]`, puis la sphère `[cx, cy, cz, r]`
@@ -106,6 +134,9 @@ impl Candidate {
                 rotation = rotation.normalize();
             }
             let flags = u32_at(raw, 12);
+            if !(Self::LOD_BIAS_MIN..=Self::LOD_BIAS_MAX).contains(&decoded_lod_bias(flags)) {
+                return Err(CandidateError::Invalid(i));
+            }
             let bounds = if flags & Self::BOUNDS == 0 {
                 None
             } else {
@@ -152,6 +183,16 @@ impl Candidate {
             out[60..64].copy_from_slice(&bounds.radius.to_le_bytes());
         }
         out
+    }
+}
+
+/// Les trois bits du biais, en complément à deux : de -4 à 3.
+fn decoded_lod_bias(flags: u32) -> i32 {
+    let raw = ((flags & Candidate::LOD_BIAS_MASK) >> Candidate::LOD_BIAS_SHIFT) as i32;
+    if raw >= 4 {
+        raw - 8
+    } else {
+        raw
     }
 }
 

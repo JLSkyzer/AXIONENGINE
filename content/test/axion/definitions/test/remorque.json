@@ -385,8 +385,5 @@
         "size": 12
       }
     ]
-  },
-  "render": {
-    "shadow": "map"
   }
 }

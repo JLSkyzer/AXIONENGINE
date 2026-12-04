@@ -220,6 +220,7 @@ public final class DefinitionRegistry {
             tireWarnings(definition, rules.tires(), warnings);
             unjudgedWarnings(definition, rules.extensions(), warnings);
             handlerWarnings(definition, rules.extensions(), warnings);
+            renderWarnings(definition, warnings);
         }
         return new DefinitionRegistry(accepted, byHash, refusals, refusalById, rules.collisionGroups(),
                 rules.physicsMaterials(), rules.tires(), rules.extensions(), warnings);
@@ -245,6 +246,23 @@ public final class DefinitionRegistry {
                             + " l'acier générique en tient lieu (R-1032)");
                 }
             }
+        }
+    }
+
+    /**
+     * R-1785 : {@code render.shadow} ({@code map}, {@code contact}) et {@code render.decals} sont acceptés et pas encore
+     * livrés (M9) ; la definition le dit plutôt que de laisser attendre un effet.
+     */
+    private static void renderWarnings(Definition definition, List<String> warnings) {
+        if (!(definition.root().get("render") instanceof JsonObject render)) {
+            return;
+        }
+        String absent = " : pas encore livré (M9), sans effet";
+        if (render.get("shadow") instanceof JsonPrimitive shadow && !"none".equals(shadow.getAsString())) {
+            warnings.add(definition.location() + " — $.render.shadow : « " + shadow.getAsString() + " »" + absent);
+        }
+        if (render.get("decals") instanceof JsonPrimitive decals && decals.getAsBoolean()) {
+            warnings.add(definition.location() + " — $.render.decals" + absent);
         }
     }
 

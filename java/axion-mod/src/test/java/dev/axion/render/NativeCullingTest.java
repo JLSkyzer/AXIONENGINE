@@ -88,6 +88,18 @@ class NativeCullingTest {
     }
 
     @Test
+    @DisplayName("ADR-192, RENDER_IN 4 : le biais de LOD d'une definition, 3 bits des drapeaux à partir du huitième")
+    void leBiaisDUnCandidat() {
+        assertEquals(0, RenderPrepCodec.lodBiasFlags(0));
+        assertEquals(0x100, RenderPrepCodec.lodBiasFlags(1));
+        assertEquals(0x300, RenderPrepCodec.lodBiasFlags(3));
+        assertEquals(0x700, RenderPrepCodec.lodBiasFlags(-1), "complément à deux sur trois bits");
+        assertEquals(0x600, RenderPrepCodec.lodBiasFlags(-2));
+        assertEquals(0x300, RenderPrepCodec.lodBiasFlags(40), "borné à 3");
+        assertEquals(0x600, RenderPrepCodec.lodBiasFlags(-40), "borné à -2");
+    }
+
+    @Test
     @DisplayName("IF-05 à travers JNI : un cube chargé, ses candidats culés par le natif")
     void uneFrameCuleeParLeNatif() {
         NativeLoadResult loaded = NativeLoader.load(gameDir);
@@ -150,6 +162,17 @@ class NativeCullingTest {
             assertTrue(lod.levels()[1] > 0, "à 120 blocs, le tore prend un LOD");
             assertEquals(lod.meshes()[0].length, lod.meshes()[1].length, "un mesh par dessin au repos");
             assertTrue(!java.util.Arrays.equals(lod.meshes()[0], lod.meshes()[1]), "le LOD dessine d'autres meshes");
+
+            // ADR-192, ABI 48 : à la même distance, le biais écrit dans les drapeaux du candidat change son niveau.
+            NativeCulling.Outcome biaise = culling.cull(
+                    RenderPrepCodec.camera(perspective(), IDENTITY, 1920, 1080, 128f, 0, 0, 2, 0), 2,
+                    (buffer, offset, rank) -> RenderPrepCodec.putCandidate(buffer, offset, 300 + rank, anneau.index(),
+                            anneau.generation(), rank == 0 ? 0 : RenderPrepCodec.lodBiasFlags(3), 0f, 0f, -5f, 1f,
+                            IDENTITY),
+                    1_000_000_000L, 0.0, null);
+            assertEquals(NativeBridge.OK, biaise.code());
+            assertEquals(0, biaise.levels()[0]);
+            assertTrue(biaise.levels()[1] > 0, "à 5 blocs, le biais 3 grossit le niveau");
             assertEquals(NativeBridge.OK, loader.unload(anneau.index(), anneau.generation()));
         } finally {
             // Tampons relâchés et frames rendues à chaque appel : l'arrêt ne signale aucune fuite.

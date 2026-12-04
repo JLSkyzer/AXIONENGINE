@@ -157,7 +157,5 @@
       { "name": "sport", "kind": "light", "source": "var.sport", "label": "axion.example.buggy.sport",
         "anchor": "bottom_right", "offset": [-150, -30], "size": 12 }
     ]
-  },
-
-  "render": { "shadow": "map" }
+  }
 }

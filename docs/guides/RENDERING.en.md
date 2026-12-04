@@ -61,7 +61,8 @@ The vanilla backend has no PBR: Minecraft's `RenderType`s do not expose its inpu
 Each frame, the client hands the native library the assemblies Minecraft gives it to draw, with their pose
 relative to the camera, and the native library decides (C-64, C-65, [ADR-154](../decisions/ADR-154.md)):
 
-- **Culling**: an assembly beyond `render.max_distance`, or entirely out of view, is not drawn. An assembly
+- **Culling**: an assembly beyond `render.max_distance` — yours or its definition's
+  ([below](#distance-and-detail-of-a-definition)), whichever is shorter —, or entirely out of view, is not drawn. An assembly
   whose articulated bodies have moved away from their rest pose, or that is marked `noCulling`, is always
   drawn; so is one drawn as a fallback box. Occlusion will come with C-82 (M9).
 - **Levels of detail**: the compiled asset carries its LODs (4 by default); the native library picks the level
@@ -143,6 +144,25 @@ distance or in large numbers:
 
 Each name is a node of the asset, checked at compile time. The assembly the player is riding keeps its
 details. The annotation changes neither physics nor collision.
+
+### Distance and detail of a definition
+
+The `render` section of a definition, at any schema, tunes how its assemblies are drawn:
+
+```json
+{
+  "render": { "max_distance": 48, "lod_bias": 1 }
+}
+```
+
+| Field | Effect |
+|---|---|
+| `max_distance` | beyond this distance, in blocks, from the camera to the assembly's box, it is not drawn; with the player's `render.max_distance`, the shorter wins |
+| `lod_bias` | from -2 to 3: positive, coarser levels of detail; negative, finer; added to the player's bias and the degradation's, the sum bounded from -2 to 3 |
+| `shadow` | `map` or `contact`: accepted, not shipped yet (M9), the definition says so with a warning; `none` |
+| `decals` | `true`: accepted, not shipped yet (M9), with the same warning |
+
+None of this changes physics, collision, or the distance at which the server tracks the assembly.
 
 The client command lasts for the session:
 

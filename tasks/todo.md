@@ -4165,10 +4165,11 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              `driver`, drapeau `SUSPENDED` : décisions de Killian) ;
      - [ ] 4 : D8, l'API `quality()` (ADR-191 D7), l'overlay C-73 et `/axion diag dump` (T-570) ;
      - [ ] 5 : D9, les budgets (R-1850, T-007).
-  - [ ] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
+  - [x] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
     `lod_bias`, `decals`, acceptée par le schéma et lue nulle part). Décision de Killian le 2026-12-04 :
     **appliquer** `max_distance` et `lod_bias` par definition en M5, **accepter avec un avertissement**
-    « pas encore livré (M9) » `shadow` et `decals`.
+    « pas encore livré (M9) » `shadow` et `decals`. Fait le 2026-12-04 (R-1785) : la plus courte des deux
+    distances, biais sommé borné de -2 à 3 dans 3 bits des drapeaux du candidat, `RENDER_IN` 4, ABI 48.
   10. Definition of Done de M5, prononcée par Killian (R-2394 : toutes ses capacités fermées).
 - **Suite décidée par Killian, dans cet ordre** :
   - [x] Audit 4 : vision « développeur d'addon Java » (V3) → CAP-44 à CAP-52, axe Propriété ; onze questions

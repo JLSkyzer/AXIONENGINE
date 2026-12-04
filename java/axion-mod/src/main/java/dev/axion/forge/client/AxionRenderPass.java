@@ -42,6 +42,7 @@ import dev.axion.render.GpuPassTimings;
 import dev.axion.render.LayerWeights;
 import dev.axion.render.MeshCache;
 import dev.axion.render.MissingClientAssets;
+import dev.axion.render.DefinitionRender;
 import dev.axion.render.DetailNodes;
 import dev.axion.render.NodeLooks;
 import dev.axion.render.NativeCulling;
@@ -902,10 +903,11 @@ public final class AxionRenderPass {
      * contienne.
      */
     private static List<RenderBackend.Assembly> cull(
-            RenderLevelStageEvent event, Minecraft minecraft, List<RenderBackend.Assembly> all) {
+            RenderLevelStageEvent event, Minecraft minecraft, List<RenderBackend.Assembly> loaded) {
         FRAME_DECISIONS.clear();
         DEBUG.forgetAnimation();
         NativeCulling active = culling;
+        List<RenderBackend.Assembly> all = withinDefinitionReach(event.getCamera().getPosition(), loaded);
         if (all.isEmpty()) {
             return all;
         }
@@ -936,9 +938,11 @@ public final class AxionRenderPass {
         boolean[] posed = new boolean[count];
         boolean[] weighted = new boolean[count];
         float[][] looks = new float[count][];
+        int[] biases = new int[count];
         for (int rank = 0; rank < count; rank++) {
             RenderBackend.Assembly assembly = all.get(candidates[rank]);
             Rig known = runtime == null ? null : known(runtime, assembly.entity());
+            biases[rank] = known == null ? 0 : known.render().lodBiasFlags();
             ProceduralTracks.Frame frame = known == null || (known.tracks().isEmpty() && known.weights().isEmpty())
                     ? null : frameOf(assembly.entity(), partialTick, renderTick);
             ProceduralTracks.Pose pose = frame == null || known.tracks().isEmpty() ? null
@@ -992,7 +996,7 @@ public final class AxionRenderPass {
             }
             boolean tested = bounded && !assembly.entity().noCulling && !posed[rank];
             RenderPrepCodec.putCandidate(buffer, offset, assembly.entity().getId(), assembly.asset().nativeIndex(),
-                    assembly.asset().nativeGeneration(), tested ? 0 : RenderPrepCodec.NO_CULL,
+                    assembly.asset().nativeGeneration(), (tested ? 0 : RenderPrepCodec.NO_CULL) | biases[rank],
                     (float) (pose.x() - camera.x), (float) (pose.y() - camera.y), (float) (pose.z() - camera.z),
                     1f, rotation, tested ? sphere : null);
         }, renderPrepLimit, renderTick, gpuSkinning == null ? null : gpuSkinning.palettes());
@@ -1050,6 +1054,29 @@ public final class AxionRenderPass {
             }
         }
         return drawn;
+    }
+
+    /**
+     * {@return les assemblies que le {@code render.max_distance} de leur definition laisse dessiner (R-1785)} La
+     * distance est celle de la caméra au point le plus proche de leur boîte ; celle du joueur reste jugée par le natif,
+     * la plus courte des deux l'emporte. Sans definition lisible, rien n'est écarté ici.
+     */
+    private static List<RenderBackend.Assembly> withinDefinitionReach(Vec3 camera, List<RenderBackend.Assembly> all) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        if (runtime == null) {
+            return all;
+        }
+        boolean decisions = OVERLAYS.isOn(DebugOverlays.Overlay.LOD) || OVERLAYS.isOn(DebugOverlays.Overlay.CULLING);
+        List<RenderBackend.Assembly> near = new ArrayList<>(all.size());
+        for (RenderBackend.Assembly assembly : all) {
+            Rig known = known(runtime, assembly.entity());
+            if (known == null || !known.render().hides(assembly.entity().getBoundingBox().distanceToSqr(camera))) {
+                near.add(assembly);
+            } else if (decisions) {
+                FRAME_DECISIONS.put(assembly.entity(), -1);
+            }
+        }
+        return near.size() == all.size() ? all : near;
     }
 
     /** {@return le biais de LOD imposé : le plus sévère du budget de préparation et de la mémoire GPU (ADR-192 D3)} */
@@ -1389,7 +1416,8 @@ public final class AxionRenderPass {
                     note -> LOGGER.warn("AXION : {} — {}", key, note));
             LayerWeights weights = LayerWeights.of(definition.root(), note -> LOGGER.warn("AXION : {} — {}", key, note));
             known = new Rig(source, rootNode < 0 ? null : new BodyRig(nodes, rootNode), tracks, weights,
-                    NodeLooks.parents(nodes), DetailNodes.of(definition.root(), AssemblyBodies.names(nodes)));
+                    NodeLooks.parents(nodes), DetailNodes.of(definition.root(), AssemblyBodies.names(nodes)),
+                    DefinitionRender.of(definition.root()));
             RIGS.put(key, known);
         }
         return known;
@@ -1397,11 +1425,11 @@ public final class AxionRenderPass {
 
     /**
      * Les corps d'une definition, ses pistes procédurales, le poids piloté de ses couches (ADR-174 D4), le parent de
-     * chaque nœud de son asset (ADR-163 D3), ses nodes de détail (ADR-192 D3, {@code null} sans), et le conteneur
-     * compilé dont ils viennent.
+     * chaque nœud de son asset (ADR-163 D3), ses nodes de détail (ADR-192 D3, {@code null} sans), sa distance et son
+     * biais de dessin (R-1785), et le conteneur compilé dont ils viennent.
      */
     private record Rig(AssetRegistry.Published source, BodyRig rig, ProceduralTracks tracks, LayerWeights weights,
-            int[] parents, boolean[] details) {}
+            int[] parents, boolean[] details, DefinitionRender render) {}
 
     /**
      * Rechargement des ressources du client (R-752) : maillages, textures et ressources GPU du backend

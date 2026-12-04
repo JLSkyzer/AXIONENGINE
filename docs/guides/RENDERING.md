@@ -62,7 +62,8 @@ Le backend vanilla n'a pas de PBR : les `RenderType` de Minecraft n'en exposent 
 Chaque frame, le client remet au natif les assemblies que Minecraft lui donne à dessiner, leur pose
 relative à la caméra, et le natif décide (C-64, C-65, [ADR-154](../decisions/ADR-154.md)) :
 
-- **Culling** : une assembly au-delà de `render.max_distance`, ou entière hors du champ, n'est pas
+- **Culling** : une assembly au-delà de `render.max_distance` — la vôtre ou celle de sa definition
+  ([ci-dessous](#distance-et-détail-dune-definition)), la plus courte —, ou entière hors du champ, n'est pas
   dessinée. Une assembly aux corps articulés écartés de leur repos, ou marquée `noCulling`, l'est
   toujours ; une boîte de repli aussi. L'occlusion viendra avec C-82 (M9).
 - **Niveaux de détail** : l'asset compilé porte ses LOD (4 par défaut) ; le natif choisit le niveau
@@ -144,6 +145,25 @@ distance ou en nombre :
 
 Chaque nom est un node de l'asset, vérifié à la compilation. L'assembly dans laquelle le joueur est monté garde
 ses détails. L'annotation ne change ni la physique ni la collision.
+
+### Distance et détail d'une definition
+
+La section `render` d'une definition, à tout schéma, règle le dessin de ses assemblies :
+
+```json
+{
+  "render": { "max_distance": 48, "lod_bias": 1 }
+}
+```
+
+| Champ | Effet |
+|---|---|
+| `max_distance` | au-delà de cette distance, en blocs, de la caméra à la boîte de l'assembly, elle n'est pas dessinée ; avec `render.max_distance` du joueur, la plus courte l'emporte |
+| `lod_bias` | de -2 à 3 : positif, des niveaux de détail plus grossiers ; négatif, plus fins ; ajouté au biais du joueur et à celui de la dégradation, la somme bornée de -2 à 3 |
+| `shadow` | `map` ou `contact` : acceptés, pas encore livrés (M9), la definition le dit en avertissement ; `none` |
+| `decals` | `true` : accepté, pas encore livré (M9), avec le même avertissement |
+
+Rien de tout cela ne change la physique, la collision ni la distance à laquelle le serveur suit l'assembly.
 
 La commande, côté client, vaut pour la session :
 

@@ -252,6 +252,28 @@ class DefinitionRegistryTest {
     }
 
     @Test
+    @DisplayName("R-1785 : render.shadow et render.decals sont acceptés, et avertis tant qu'ils ne sont pas livrés")
+    void lesOmbresEtDecalsPasEncoreLivres() {
+        FakeSource source = new FakeSource()
+                .put("mymod:axion/definitions/ombre.json", "{\"schema\": 1, \"asset\": \"mymod:models/pickup.glb\","
+                        + " \"kind\": \"vehicle\", \"render\": {\"shadow\": \"map\", \"decals\": true,"
+                        + " \"lod_bias\": 1, \"max_distance\": 40}}")
+                .put("mymod:axion/definitions/pickup.json", "{\"schema\": 1, \"asset\": \"mymod:models/pickup.glb\","
+                        + " \"kind\": \"vehicle\", \"render\": {\"shadow\": \"contact\", \"decals\": false}}")
+                .put("mymod:axion/definitions/sans.json", "{\"schema\": 1, \"asset\": \"mymod:models/pickup.glb\","
+                        + " \"kind\": \"vehicle\", \"render\": {\"shadow\": \"none\"}}");
+
+        DefinitionRegistry registry = DefinitionRegistry.load(source, RULES);
+
+        assertEquals(3, registry.size(), registry.refusals().toString());
+        assertEquals(List.of(
+                "mymod:axion/definitions/ombre.json — $.render.shadow : « map » : pas encore livré (M9), sans effet",
+                "mymod:axion/definitions/ombre.json — $.render.decals : pas encore livré (M9), sans effet",
+                "mymod:axion/definitions/pickup.json — $.render.shadow : « contact » : pas encore livré (M9), sans effet"),
+                registry.warnings());
+    }
+
+    @Test
     @DisplayName("R-1032 : un matériau non déclaré avertit, avec son chemin ; la definition reste acceptée")
     void unMateriauNonDeclareAvertit() {
         PhysicsMaterials materiaux = PhysicsMaterials.load(new FakeSource()

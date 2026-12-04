@@ -23,7 +23,5 @@
       "propagation": 0.3, "flags": ["severable"] }
   ],
 
-  "deformation": { "enabled": true, "min_quality": "low" },
-
-  "render": { "shadow": "map" }
+  "deformation": { "enabled": true, "min_quality": "low" }
 }

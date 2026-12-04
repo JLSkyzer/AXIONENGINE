@@ -19,7 +19,5 @@
                                "radius": 0.03, "height": 2.9 } ],
       "max_distance_from_anchor": 1.5,
       "material": "axion:fabric" }
-  ],
-
-  "render": { "shadow": "map" }
+  ]
 }

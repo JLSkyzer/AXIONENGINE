@@ -106,7 +106,6 @@ class DefinitionBuilderTest {
                         c -> c.distance(7.0).height(2.2).smoothingMs(200.0).recenterMs(1500.0))
                 .dashboard(d -> d.default_(true).gauge("sport", "light", "var.sport", g -> g
                         .label("axion.example.buggy.sport").anchor("bottom_right").offset(-150.0, -30.0).size(12.0)))
-                .render(r -> r.shadow("map"))
                 .build();
     }
 
