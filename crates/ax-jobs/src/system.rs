@@ -574,15 +574,15 @@ mod tests {
         let jobs = system(1, 1_000_000_000);
         let handle = jobs.submit(JobKind::Cull, |_| 7_u32);
 
-        // Le cycle courant interroge trop tôt : ce n'est pas une erreur.
-        let mut cycles = 0;
+        // Le cycle courant interroge trop tôt : ce n'est pas une erreur. L'attente se borne en temps, pas en
+        // tours : sur une machine chargée, des milliers de tours passent avant que le worker soit ordonnancé.
+        let debut = std::time::Instant::now();
         loop {
             if let Some(result) = handle.poll() {
                 assert_eq!(result.outcome, JobOutcome::Done(7));
                 break;
             }
-            cycles += 1;
-            assert!(cycles < 100_000, "résultat jamais rendu");
+            assert!(debut.elapsed() < SECONDE, "résultat jamais rendu");
             std::thread::yield_now();
         }
 
