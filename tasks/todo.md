@@ -4067,6 +4067,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              la corde s'allonge selon la fréquence (101 / 155 / 269 mm à 30 / 60 / 120 Hz sous 500 kg) : rien changé,
              à traiter avant toute fréquence réglable. Killian garde ce comportement, documenté dans les guides et
              ADR-171. Restent : animation et prédiction du client, puis la proposition.
+       - [x] 2026-12-04 : échantillonnage natif de l'animation, B-05 ajouté à `ax-bench`
+             (`docs/mesures/CAP-53-animation-2026-12-04.md`) : 8,2 µs par instance de 64 bones à 192 pistes.
+             Restent : la prédiction du client, puis la proposition.
      - [x] Traque de `adr188_unRapportRegleEnRouteEstSuivi` — cause trouvée le 2026-12-04 : le test lisait les corps par
            leur rang, l'arène de Rapier le change (voir `lessons.md`) ; corrigé avec le test jumeau, échoué en CI. Historique :
            passes de GameTests une par une autorisées (5 au plus,

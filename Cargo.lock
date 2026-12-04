@@ -81,6 +81,7 @@ dependencies = [
 name = "ax-bench"
 version = "1.0.0"
 dependencies = [
+ "ax-anim",
  "ax-asset",
  "ax-math",
  "ax-mem",

@@ -25,6 +25,8 @@ serde_json.workspace = true
 # pas seulement de test. Le harnais mesure ces crates, il est donc normal qu'il
 # en depende.
 ax-scene.workspace = true
+# B-05 : l'echantillonnage des clips.
+ax-anim.workspace = true
 ax-model.workspace = true
 ax-asset.workspace = true
 # B-08 (ADR-133 D2) : la charge physique de référence, et l'allocateur compteur que
@@ -83,4 +85,9 @@ harness = false
 # B-09 : compilation d'asset par format, taille et options (PARTIE 30.2).
 [[bench]]
 name = "asset"
+harness = false
+
+# B-05 : animation, par assembly et par bone (PARTIE 30.2).
+[[bench]]
+name = "animation"
 harness = false
