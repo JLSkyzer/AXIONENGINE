@@ -1695,8 +1695,19 @@ public final class BancDeRendu {
                 "setblock 1 " + (surface + 1) + " -5 minecraft:blue_stained_glass");
         // Derrière la caméra, au sud : hors de vue au nord comme à l'ouest.
         for (int i = 0; i < DERRIERE.size(); i++) {
-            AssembliesDeTest.poser(monde, DERRIERE.get(i), new Vec3(1.5 + 2 * i, surface, 6.5), IDENTITE);
+            AssembliesDeTest.poser(monde, DERRIERE.get(i), placeDerriere(i), IDENTITE);
         }
+    }
+
+    /**
+     * {@return la place de la {@code i}-ième assembly de {@link #DERRIERE}} Une rangée à deux blocs d'écart ; le
+     * capteur, dont le modèle en couvre cinq, a la sienne plus au sud : posé dans la rangée, il chevauchait le
+     * maillon, et la physique les départageait d'une façon qui changeait d'une exécution à l'autre.
+     */
+    private static Vec3 placeDerriere(int i) {
+        return "axion:test/capteur".equals(DERRIERE.get(i))
+                ? new Vec3(9.5, surface, 10.5)
+                : new Vec3(1.5 + 2 * i, surface, 6.5);
     }
 
     private static boolean scenePrete(Minecraft minecraft) {
@@ -3965,8 +3976,8 @@ public final class BancDeRendu {
     /**
      * ADR-191 D5 et D6 chez un client, qui n'a que la definition posée et la pose dessinée : sur le maillon posé
      * derrière la caméra, au repos, {@code socket("avant")} répond comme au serveur ; un rayon parti 5 cm au-dessus de
-     * lui le touche des deux côtés ; un rayon parti 3 blocs au-dessus de son centre — rien ne garantit cette colonne
-     * libre — touche des deux côtés la même assembly, à la même distance.
+     * lui le touche des deux côtés ; un rayon parti 3 blocs au-dessus de son centre touche des deux côtés la même
+     * assembly, à la même distance.
      */
     private static void jugerLeRayonEtLeSocketChezLeClient() {
         AxionEntity[] auServeur = new AxionEntity[1];
