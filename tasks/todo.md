@@ -4045,8 +4045,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              du mod témoin, guides « Écouter et refuser un geste ».
        - [x] Grille D7 d'ADR-191 (2026-12-04), en précision de l'ADR ; onze mutations tuées, quatre tests renforcés.
        - [ ] Points ouverts de la grille qui tiennent à M5, à trancher avant sa DoD : coût du rayon (ni budget ni
-             mesure) ; un rayon n'exclut pas ce qui est attaché ou porté ; `socket` chez un client sans essai ;
-             registres résolus sans commande, et matériaux, pneus et groupes sans enregistrement par objet Java.
+             mesure) ; un rayon n'exclut pas ce qui est attaché ou porté ; registres résolus sans commande, et
+             matériaux, pneus et groupes sans enregistrement par objet Java.
+       - [x] `socket` et le rayon chez un vrai client, au banc de rendu (2026-12-04) : verts aux 2e et 3e passages. Le
+             1er était rouge, une assembly non identifiée au-dessus du maillon ; si l'essai rougit, il la nomme.
        - [x] D7 `quality()` (2026-12-04, avec C-77, `fe14e56c`) : `quality()`, `registerQualityListener`, R-1769.
      - [ ] Proposition (ADR-190, précision de la tranche 4) : un canal d'addon qui suive aussi un node **animé** (clip ou
            piste procédurale) ; il faut les matrices par node du natif, donc un changement d'ABI — à proposer à Killian

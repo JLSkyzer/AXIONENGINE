@@ -1539,6 +1539,7 @@ public final class BancDeRendu {
                                 && AxionApi.get().quality().subsystem("skinning").orElseThrow().forced(),
                         dites.toString());
             });
+            jugerLeRayonEtLeSocketChezLeClient();
             une("juger le skinning CPU du natif", mc -> {
                 jugerBrasPlie("ADR-192 D3", "sur le CPU par le natif", capturer(mc, "adr192_cpu.png"), derniereVue);
                 RAPPORT.noter("ADR-192 D3, flux", sommetsSkinnesVanilla() > 0 && skinnes() == 1, String.format(
@@ -3956,6 +3957,60 @@ public final class BancDeRendu {
             }
             return false;
         });
+    }
+
+    /**
+     * ADR-191 D5 et D6 chez un client, qui n'a que la definition posée et la pose dessinée : sur le maillon posé
+     * derrière la caméra, au repos, {@code socket("avant")} répond comme au serveur ; un rayon parti 5 cm au-dessus de
+     * lui le touche des deux côtés ; un rayon parti 3 blocs au-dessus de son centre — rien ne garantit cette colonne
+     * libre — touche des deux côtés la même assembly, à la même distance.
+     */
+    private static void jugerLeRayonEtLeSocketChezLeClient() {
+        AxionEntity[] auServeur = new AxionEntity[1];
+        Vec3[][] rayons = new Vec3[2][];
+        dev.axion.api.physics.RayHit[] vus = new dev.axion.api.physics.RayHit[2];
+        org.joml.Vector3d[] place = new org.joml.Vector3d[1];
+        serveur("viser le maillon et lire son socket au serveur", s -> {
+            for (Entity entite : s.overworld().getAllEntities()) {
+                if (entite instanceof AxionEntity assembly && "axion:test/maillon".equals(assembly.definitionId())) {
+                    auServeur[0] = assembly;
+                }
+            }
+            net.minecraft.world.phys.AABB boite = auServeur[0].getBoundingBox();
+            Vec3 centre = boite.getCenter();
+            rayons[0] = new Vec3[] {new Vec3(centre.x, boite.maxY + 0.05, centre.z), centre};
+            rayons[1] = new Vec3[] {centre.add(0.0, 3.0, 0.0), centre};
+            for (int i = 0; i < rayons.length; i++) {
+                vus[i] = AxionApi.get().physics().raycast(s.overworld(), rayons[i][0], rayons[i][1]).orElseThrow();
+            }
+            place[0] = ForgeAxionApi.view(auServeur[0]).socket("avant").orElseThrow().worldPosition();
+        });
+        une("juger ADR-191 D5 et D6 chez le client", mc -> {
+            AxionEntity client = (AxionEntity) mc.level.getEntity(auServeur[0].getId());
+            var socket = ForgeAxionApi.view(client).socket("avant").orElseThrow();
+            double ecart = socket.worldPosition().distance(place[0]);
+            boolean juste = socket.isValid() && ecart < 0.02 && vus[0].assembly().id().equals(client.getUUID());
+            StringBuilder dit = new StringBuilder(
+                    String.format(Locale.ROOT, "socket à %.4f m de sa place au serveur", ecart));
+            for (int i = 0; i < rayons.length; i++) {
+                var chezLeClient = AxionApi.get().physics().raycast(mc.level, rayons[i][0], rayons[i][1]);
+                var serveurVu = vus[i];
+                juste &= chezLeClient.isPresent()
+                        && chezLeClient.get().assembly().id().equals(serveurVu.assembly().id())
+                        && Math.abs(chezLeClient.get().distance() - serveurVu.distance()) < 0.02
+                        && chezLeClient.get().normal().distanceTo(serveurVu.normal()) < 0.02;
+                dit.append(i == 0 ? " ; rayon court : " : " ; rayon long : ").append(impact(serveurVu))
+                        .append(" au serveur, ")
+                        .append(chezLeClient.map(BancDeRendu::impact).orElse("rien")).append(" chez le client");
+            }
+            RAPPORT.noter("ADR-191 D5 et D6 chez le client", juste, dit.toString());
+        });
+    }
+
+    /** {@return un impact en une ligne : la definition touchée, la distance et la normale} */
+    private static String impact(dev.axion.api.physics.RayHit touche) {
+        return String.format(Locale.ROOT, "%s à %.4f m (normale %.3f %.3f %.3f)", touche.assembly().definition(),
+                touche.distance(), touche.normal().x, touche.normal().y, touche.normal().z);
     }
 
     /** Confie une action au thread du serveur intégré, et attend qu'elle soit faite. */
