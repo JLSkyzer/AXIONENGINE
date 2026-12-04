@@ -325,6 +325,16 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmAddons {
+            // ADR-190 (CAP-11) : le film des derniers services d'addon (FilmDesAddons) : le canal et les données du témoin.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-addons')
+            property 'axion.film', 'addons'
+            property 'axion.souris.libre', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmGel {
             // ADR-183 : le film du gel (FilmDuGel) : figer, mener comme un pont élévateur, rendre au moteur, téléporter.
             parent minecraft.runs.client
@@ -868,7 +878,8 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 }
 
 ['runFilmEchelle': 'echelle', 'runFilmEchelleInstance': 'instance', 'runFilmGel': 'gel', 'runFilmParametres': 'parametres', 'runFilmSport': 'sport', 'runFilmLimiteur': 'limiteur', 'runFilmMoteur': 'moteur',
-        'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin'].each { tache, scene ->
+        'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin',
+        'runFilmAddons': 'addons'].each { tache, scene ->
     tasks.matching { it.name == tache }.configureEach {
         standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
         doFirst {
