@@ -272,8 +272,8 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Time during which the display is frozen for lack of server state, in milliseconds."),
 
     // [budgets]
-    ip("budgets.sim_ns_per_tick", 3000000, "Budget de la simulation physique, en nanosecondes par tick.")
-        .en("Physics simulation budget, in nanoseconds per tick."),
+    ip("budgets.sim_ns_per_tick", 3000000, "Budget de la simulation physique, en nanosecondes par tick ; 0 : sans limite.")
+        .en("Physics simulation budget, in nanoseconds per tick; 0: no limit."),
     ip("budgets.damage_ns_per_tick", 1000000, "Budget de la chaîne de dommage, en nanosecondes par tick.")
         .en("Damage chain budget, in nanoseconds per tick."),
     ip("budgets.deformation_ns_per_tick", 1500000, "Budget de la déformation, en nanosecondes par tick.")

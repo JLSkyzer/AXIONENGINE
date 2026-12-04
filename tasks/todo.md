@@ -4050,6 +4050,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [x] `socket` et le rayon chez un vrai client, au banc de rendu (2026-12-04) : verts aux 2e et 3e passages. Le
              1er était rouge, une assembly non identifiée au-dessus du maillon ; si l'essai rougit, il la nomme.
        - [x] D7 `quality()` (2026-12-04, avec C-77, `fe14e56c`) : `quality()`, `registerQualityListener`, R-1769.
+       - [ ] Restes de la grille D7, décidés par Killian le 2026-12-04, avant la DoD de M5 :
+             - [ ] mesurer le coût du rayon et lui donner un budget ;
+             - [ ] option du rayon : exclure aussi ce qui est attaché à l'assembly exclue ou porté par elle ;
+             - [ ] commande `/axion` qui montre les matériaux, pneus et groupes de collision résolus.
      - [ ] Proposition (ADR-190, précision de la tranche 4) : un canal d'addon qui suive aussi un node **animé** (clip ou
            piste procédurale) ; il faut les matrices par node du natif, donc un changement d'ABI — à proposer à Killian
            si un contenu en a besoin.
@@ -4186,7 +4190,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
      - [ ] 5 : D9, les budgets (R-1850, T-007).
        - [x] 5a (2026-12-04) : `budgets.render_prep_ns = 0` veut dire sans limite des deux côtés (R-300).
        - [x] 5b : `budgets.asset_ns_per_tick = 0` laisse aussi les definitions sans limite (elles tombaient à une par tick).
-       - [ ] à trancher à la tranche 5 : `budgets.sim_ns_per_tick = 0` compte comme un budget nul au natif (dégradation jusqu'à SAFE).
+       - [x] 5c (2026-12-04, décision de Killian) : `budgets.sim_ns_per_tick = 0` veut dire sans limite, la simulation ne se dégrade plus.
   - [x] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
     `lod_bias`, `decals`, acceptée par le schéma et lue nulle part). Décision de Killian le 2026-12-04 :
     **appliquer** `max_distance` et `lod_bias` par definition en M5, **accepter avec un avertissement**

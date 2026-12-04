@@ -528,16 +528,14 @@ impl Session {
         let registry = &metrics.registry;
         // INV-19 : la consommation du budget de simulation est le temps mural du dernier pas,
         // et son dépassement se compte comme le gouverneur le voit — un pas plus long que le
-        // budget, budget nul compris —, pour que les métriques ne contredisent pas FM-21.
-        let over = wall > self.physics.settings().sim_budget_ns;
-        metrics
-            .budgets
-            .report_consumed(registry, Budget::SimNsPerTick, wall);
-        if over {
-            metrics
-                .budgets
-                .report_overrun(registry, Budget::SimNsPerTick);
-        }
+        // budget, un budget nul voulant dire sans limite (ADR-192 D9) —, pour que les métriques
+        // ne contredisent pas FM-21.
+        let over = metrics.budgets.report(
+            registry,
+            Budget::SimNsPerTick,
+            wall,
+            self.physics.settings().sim_budget_ns,
+        );
         registry.record(metrics.sim_step, wall);
         if let Some(cpu) = cpu {
             registry.record(metrics.sim_step_cpu, cpu);

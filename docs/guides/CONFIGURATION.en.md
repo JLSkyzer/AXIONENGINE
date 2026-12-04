@@ -108,7 +108,7 @@ ignored (R-1830).
 
 | Option | Type | Default | Domain | Hot | Server | Description |
 |---|---|---|---|---|---|---|
-| `sim_ns_per_tick` | integer | `3000000` | `0..` | no | no | Physics simulation budget, in nanoseconds per tick. |
+| `sim_ns_per_tick` | integer | `3000000` | `0..` | no | no | Physics simulation budget, in nanoseconds per tick; 0: no limit. |
 | `damage_ns_per_tick` | integer | `1000000` | `0..` | no | no | Damage chain budget, in nanoseconds per tick. |
 | `deformation_ns_per_tick` | integer | `1500000` | `0..` | no | no | Deformation budget, in nanoseconds per tick. |
 | `particles_ns_per_tick` | integer | `1000000` | `0..` | no | no | Particle solver budget, in nanoseconds per tick. |

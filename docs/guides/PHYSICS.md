@@ -296,6 +296,7 @@ palier : une itération de solveur et un sous-pas de moins, puis le rayon de sim
 quart, puis le plafond de corps actifs réduit de moitié. Il remonte d'un palier après 30 s sous
 60 % du budget. Chaque transition est journalisée avec sa cause (R-1880). Sous surcharge, la
 reproductibilité cède : c'est la définition même d'une dégradation (R-1890).
+Un budget à 0 veut dire sans limite : aucune dégradation, aucun tick dit lent (ADR-192 D9).
 
 Trois fenêtres encore au-dessus au troisième palier mènent au palier **`SAFE`** (ADR-192 D5) : seules
 restent simulées les assemblies dont **un joueur tient le siège `driver`**, avec ou sans roues, avec tout

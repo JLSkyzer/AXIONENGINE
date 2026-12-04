@@ -108,7 +108,7 @@ alors ignorée (R-1830).
 
 | Option | Type | Défaut | Domaine | Chaud | Serveur | Description |
 |---|---|---|---|---|---|---|
-| `sim_ns_per_tick` | entier | `3000000` | `0..` | non | non | Budget de la simulation physique, en nanosecondes par tick. |
+| `sim_ns_per_tick` | entier | `3000000` | `0..` | non | non | Budget de la simulation physique, en nanosecondes par tick ; 0 : sans limite. |
 | `damage_ns_per_tick` | entier | `1000000` | `0..` | non | non | Budget de la chaîne de dommage, en nanosecondes par tick. |
 | `deformation_ns_per_tick` | entier | `1500000` | `0..` | non | non | Budget de la déformation, en nanosecondes par tick. |
 | `particles_ns_per_tick` | entier | `1000000` | `0..` | non | non | Budget du solveur de particules, en nanosecondes par tick. |

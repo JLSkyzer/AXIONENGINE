@@ -230,6 +230,21 @@ class SimulationJournalTest {
     }
 
     @Test
+    void unBudgetNulNeDitAucunTickLent() {
+        // ADR-192 D9 : budgets.sim_ns_per_tick = 0 veut dire sans limite.
+        SimulationJournal journal = new SimulationJournal();
+        int[] lectures = {0};
+
+        journal.recordCycle(10L, 8_000_000_000L, 0L, () -> {
+            lectures[0]++;
+            return pas(7_900_000_000L, 0L);
+        });
+
+        assertTrue(journal.drain().isEmpty());
+        assertEquals(0, lectures[0]);
+    }
+
+    @Test
     void lePremierTickLentEstDitAussitotAvecLePasQuiLExplique() {
         SimulationJournal journal = new SimulationJournal();
 

@@ -17,11 +17,11 @@ use axion_native::abi::{
     AXION_SIDE_SERVER, AXION_SIM_DEGRADED,
 };
 
-/// Configuration IF-01 : un budget de simulation nul, que tout tick dépasse.
+/// Configuration IF-01 : un budget de simulation d'une nanoseconde, que tout tick dépasse.
 fn config_cbor() -> Vec<u8> {
     let map = ciborium::Value::Map(vec![(
         ciborium::Value::Text("budgets.sim_ns_per_tick".to_owned()),
-        ciborium::Value::Integer(0.into()),
+        ciborium::Value::Integer(1.into()),
     )]);
     let mut out = Vec::new();
     ciborium::into_writer(&map, &mut out).unwrap();

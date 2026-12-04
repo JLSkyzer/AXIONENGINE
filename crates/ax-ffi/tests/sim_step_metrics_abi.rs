@@ -19,11 +19,11 @@ use axion_native::abi::{
 /// Ticks joués : moins d'une fenêtre du gouverneur suffit à ce qui est vérifié.
 const TICKS: u64 = 50;
 
-/// Configuration IF-01 : un budget de simulation de dix secondes, qu'aucun pas ne dépasse.
-fn config_cbor() -> Vec<u8> {
+/// Configuration IF-01 : le budget de simulation, en nanosecondes.
+fn config_cbor(budget: u64) -> Vec<u8> {
     let map = ciborium::Value::Map(vec![(
         ciborium::Value::Text("budgets.sim_ns_per_tick".to_owned()),
-        ciborium::Value::Integer(10_000_000_000u64.into()),
+        ciborium::Value::Integer(budget.into()),
     )]);
     let mut out = Vec::new();
     ciborium::into_writer(&map, &mut out).unwrap();
@@ -119,7 +119,14 @@ fn metrique(ctx: u64, nom: &str) -> u64 {
 
 #[test]
 fn un_pas_dans_son_budget_est_mesure_sans_son_temps_cpu() {
-    let config = config_cbor();
+    // Dix secondes : aucun pas ne les dépasse. Puis zéro, qui veut dire sans limite (ADR-192 D9).
+    // L'une après l'autre : un seul contexte par côté à la fois.
+    jouer(10_000_000_000);
+    jouer(0);
+}
+
+fn jouer(budget: u64) {
+    let config = config_cbor(budget);
     let mut ctx = 0u64;
     let code = unsafe {
         axion_init(

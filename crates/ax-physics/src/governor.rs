@@ -103,7 +103,7 @@ pub struct Governor {
 }
 
 impl Governor {
-    /// Un gouverneur au palier nominal, pour le budget `budgets.sim_ns_per_tick`.
+    /// Un gouverneur au palier nominal, pour le budget `budgets.sim_ns_per_tick` ; nul, il ne descend jamais.
     #[must_use]
     pub fn new(budget_ns: u64) -> Self {
         Self {
@@ -140,7 +140,8 @@ impl Governor {
         self.window.clear();
         self.last_p95_ns = Some(p95);
 
-        if p95 > self.budget_ns {
+        // Un budget nul veut dire sans limite (ADR-192 D9) : rien ne le dépasse.
+        if self.budget_ns > 0 && p95 > self.budget_ns {
             self.calm_windows = 0;
             self.over_windows += 1;
             if self.over_windows >= OVER_WINDOWS && self.level != DegradationLevel::Safe {
@@ -217,6 +218,15 @@ mod tests {
         assert_eq!(p95(&mut [7]), 7);
         let mut twenty: Vec<u64> = (1..=20).collect();
         assert_eq!(p95(&mut twenty), 19);
+    }
+
+    #[test]
+    fn un_budget_nul_ne_degrade_jamais() {
+        // ADR-192 D9 : `budgets.sim_ns_per_tick = 0` veut dire sans limite.
+        let mut governor = Governor::new(0);
+        assert!(windows(&mut governor, 20, 4_000_000).is_empty());
+        assert_eq!(governor.level(), DegradationLevel::Normal);
+        assert_eq!(governor.last_p95_ns(), Some(4_000_000));
     }
 
     #[test]

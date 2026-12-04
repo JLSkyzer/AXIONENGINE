@@ -228,7 +228,8 @@ public final class SimulationJournal {
         }
         lastCycleTick = tick;
         lastBudgetNs = budgetNs;
-        if (cycleNs > budgetNs) {
+        // Un budget nul veut dire sans limite (ADR-192 D9) : aucun tick n'est dit lent.
+        if (budgetNs > 0 && cycleNs > budgetNs) {
             StepBreakdown read = step.get();
             SlowTick slow = new SlowTick(tick, cycleNs, read, SlowKind.of(read, budgetNs));
             if (slowPending == 0 && (lastSlowLine < 0 || tick - lastSlowLine >= PERIOD_TICKS)) {

@@ -293,6 +293,7 @@ solver iteration and one substep fewer, then the simulation radius cut by a quar
 active body cap cut by half. It goes back up one level after 30 s under 60% of the budget. Each
 transition is logged with its cause (R-1880). Under overload, reproducibility gives way: that is
 the very definition of a degradation (R-1890).
+A budget of 0 means no limit: no degradation, no tick reported as slow (ADR-192 D9).
 
 Three more windows over budget on the third level lead to the **`SAFE`** level (ADR-192 D5): only
 the assemblies whose **`driver` seat a player holds** stay simulated, wheels or not, together with
