@@ -4,6 +4,12 @@ Ton addon est compilé contre une version de l'API d'AXION. Si un joueur l'insta
 méthode dont ton addon a besoin peut manquer. Plutôt qu'un plantage incompréhensible, AXION peut le prévenir — à
 condition que tu dises quelle version il te faut.
 
+## Ce qu'AXION te garantit
+
+Ce que l'API marque `@Stable` ne change pas de signature et ne disparaît pas dans la série 1.x : ton addon compilé
+aujourd'hui marche avec les AXION 1.x suivants. La CI d'AXION le vérifie à chaque envoi, en comparant l'API à une
+version de référence. Ce qui est marqué `@Experimental` peut encore changer d'une version à l'autre.
+
 ## Dire quelle version de l'API il te faut
 
 Dans `src/main/resources/META-INF/mods.toml`, sans une ligne de Java :

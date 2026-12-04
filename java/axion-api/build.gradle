@@ -57,3 +57,36 @@ publishing {
         }
     }
 }
+
+// CAP-52 (ADR-162 D11) : garde de compatibilite binaire. japicmp compare le JAR d'axion-api a celui du commit de
+// reference (java/axion-api/api-reference.txt), que tools/ci/api_compat.py reconstruit. Seul ce qui n'est pas
+// @Experimental (R-1752) est tenu ; une rupture, binaire ou source, fait echouer.
+repositories {
+    mavenCentral()
+}
+
+configurations {
+    apiGuard
+}
+
+dependencies {
+    apiGuard('com.github.siom79.japicmp:japicmp:0.28.0:jar-with-dependencies') {
+        transitive = false
+    }
+}
+
+tasks.register('apiCompat', JavaExec) {
+    group = 'verification'
+    description = 'Compare axion-api a son commit de reference (CAP-52).'
+    classpath = configurations.apiGuard
+    mainClass = 'japicmp.JApiCmp'
+    dependsOn jar
+    def reference = providers.gradleProperty('axion.apiReference')
+    def current = jar.archiveFile
+    argumentProviders.add({
+        ['--old', reference.get(), '--new', current.get().asFile.absolutePath,
+         '--only-modified', '--ignore-missing-classes',
+         '--exclude', '@dev.axion.api.Experimental;@dev.axion.api.Internal',
+         '--error-on-binary-incompatibility', '--error-on-source-incompatibility']
+    } as CommandLineArgumentProvider)
+}

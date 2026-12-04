@@ -1,0 +1,3 @@
+# CAP-52 : le commit dont axion-api reste compatible, hors @Experimental (tools/ci/api_compat.py).
+# Il ne change que lorsqu'une rupture est acceptee ; a la premiere release, il devient celui de la release.
+fe14e56c13eb70805e6acc035ecc5cda9e3cd9fd

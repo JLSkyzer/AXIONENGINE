@@ -124,6 +124,32 @@ jobs:
       - name: R-001 — aucune fiction dans un module livre
         run: python3 tools/ci/lint_no_fiction.py
 
+  # CAP-52 (ADR-162 D11) : axion-api reste compatible de son commit de reference
+  # (java/axion-api/api-reference.txt), hors @Experimental. Il faut l'historique jusqu'a lui.
+  api-compat:
+    name: api-compat
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: japicmp contre la reference
+        run: python3 tools/ci/api_compat.py
+
   # R-2122 : un crate qui contient du `unsafe` est couvert par Miri sur ses tests.
   # ax-mem porte l'allocateur global compteur de la bibliotheque native (ADR-133 D2) :
   # pointeurs bruts, en-tete devant chaque bloc, realloc. Miri y verifie l'absence de
@@ -539,7 +565,7 @@ jobs:
   # a l'ecriture de dev/axion) ; tant qu'ils manquent, le job le dit et ne publie rien.
   publication-maven:
     name: publication-maven
-    needs: [platform, build-and-test, test-gametest]
+    needs: [platform, build-and-test, test-gametest, api-compat]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:

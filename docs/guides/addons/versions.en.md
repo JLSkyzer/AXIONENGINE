@@ -4,6 +4,12 @@ Your addon is compiled against a version of AXION's API. If a player installs it
 addon needs may be missing. Rather than an unintelligible crash, AXION can warn them — provided you say which version
 you need.
 
+## What AXION guarantees
+
+What the API marks `@Stable` does not change signature and does not disappear within the 1.x series: your addon
+compiled today works with later 1.x AXIONs. AXION's CI checks it on every push, by comparing the API with a reference
+version. What is marked `@Experimental` may still change from one version to the next.
+
 ## Say which API version you need
 
 In `src/main/resources/META-INF/mods.toml`, without a line of Java:

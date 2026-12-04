@@ -57,6 +57,9 @@ JOBS: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ("lint-no-fiction", [
         ("R-001", [PYTHON, "tools/ci/lint_no_fiction.py"]),
     ]),
+    ("api-compat", [
+        ("CAP-52", [PYTHON, "tools/ci/api_compat.py"]),
+    ]),
     ("compiler-version", [
         ("R-562", [PYTHON, "tools/ci/check_compiler_version.py"]),
     ]),

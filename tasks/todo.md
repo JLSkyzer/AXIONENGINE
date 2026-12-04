@@ -4047,7 +4047,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
      - [ ] Proposition (ADR-190, précision de la tranche 4) : un canal d'addon qui suive aussi un node **animé** (clip ou
            piste procédurale) ; il faut les matrices par node du natif, donc un changement d'ABI — à proposer à Killian
            si un contenu en a besoin.
-     - [ ] CAP-52 : `japicmp` en CI (Killian, 2026-12-03).
+     - [x] CAP-52 : `japicmp` en CI (Killian, 2026-12-03) — fait le 2026-12-04 : `tools/ci/api_compat.py`, job
+           `api-compat`, référence dans `java/axion-api/api-reference.txt`. Au prononcé de M5 : surface `@Stable` et
+           référence avancée.
      - [ ] CAP-53 : mesurer les autres sous-systèmes, puis proposer l'extension du parallélisme sans la coder (Killian,
            2026-12-03).
        - [x] 2026-12-03 : attaches, corde et treuil selon le pas physique (`docs/mesures/CAP-53-attaches-2026-12-03.md`) —
