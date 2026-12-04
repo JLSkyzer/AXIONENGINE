@@ -632,7 +632,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.INT_RANGE, 0.0, Double.MAX_VALUE, List.of()),
                     false,
                     false,
-                    "Budget du chargement et de la compilation d'assets, en nanosecondes par tick."),
+                    "Budget du chargement et de la compilation d'assets, en nanosecondes par tick ; 0 : sans limite."),
             new Option(
                     "budgets.idle_hook_ns",
                     Kind.INTEGER,

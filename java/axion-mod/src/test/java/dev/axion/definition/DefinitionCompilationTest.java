@@ -360,4 +360,13 @@ class DefinitionCompilationTest {
         compilation.reset(registry(PORTE));
         assertEquals(0, compilation.variantCount(), "sans sa definition de base, plus de variante");
     }
+
+    @Test
+    @DisplayName("budgets.asset_ns_per_tick : les definitions prennent le reste ; nul, elles restent sans limite")
+    void leResteDuBudgetDuTick() {
+        assertEquals(0, DefinitionCompilation.remaining(0, 5_000), "nul : sans limite, comme la passe des assets");
+        assertEquals(600, DefinitionCompilation.remaining(1_000, 400));
+        assertEquals(1, DefinitionCompilation.remaining(1_000, 1_000), "épuisé : jamais sans limite");
+        assertEquals(1, DefinitionCompilation.remaining(1_000, 4_000));
+    }
 }

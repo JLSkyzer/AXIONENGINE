@@ -269,6 +269,17 @@ public final class DefinitionCompilation {
     }
 
     /**
+     * {@return le budget qui reste à la passe des definitions après celle des assets, pour {@link #pump}}
+     *
+     * @param budgetNanos {@code budgets.asset_ns_per_tick} ; {@code 0} ou moins, sans limite
+     * @param spentNanos ce que la passe des assets a pris
+     */
+    public static long remaining(long budgetNanos, long spentNanos) {
+        // Un budget épuisé laisse une nanoseconde : zéro le dirait sans limite.
+        return budgetNanos <= 0 ? 0 : Math.max(1, budgetNanos - spentNanos);
+    }
+
+    /**
      * Compile les definitions en attente dont l'asset est compilé.
      *
      * @param assets l'état d'un asset par son chemin ({@code <ns>:axion/<chemin>})

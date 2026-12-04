@@ -4185,6 +4185,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [ ] 4c : l'overlay C-73 (`overlay.enabled`, `overlay.key`, R-820, T-570) ;
      - [ ] 5 : D9, les budgets (R-1850, T-007).
        - [x] 5a (2026-12-04) : `budgets.render_prep_ns = 0` veut dire sans limite des deux côtés (R-300).
+       - [x] 5b : `budgets.asset_ns_per_tick = 0` laisse aussi les definitions sans limite (elles tombaient à une par tick).
+       - [ ] à trancher à la tranche 5 : `budgets.sim_ns_per_tick = 0` compte comme un budget nul au natif (dégradation jusqu'à SAFE).
   - [x] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
     `lod_bias`, `decals`, acceptée par le schéma et lue nulle part). Décision de Killian le 2026-12-04 :
     **appliquer** `max_distance` et `lod_bias` par definition en M5, **accepter avec un avertissement**

@@ -114,7 +114,7 @@ alors ignorée (R-1830).
 | `particles_ns_per_tick` | entier | `1000000` | `0..` | non | non | Budget du solveur de particules, en nanosecondes par tick. |
 | `render_prep_ns` | entier | `2000000` | `0..` | non | non | Budget de préparation du rendu, en nanosecondes par frame ; 0 : sans limite. |
 | `occlusion_ns` | entier | `800000` | `0..` | non | non | Budget de l'occlusion culling logiciel, en nanosecondes par frame. |
-| `asset_ns_per_tick` | entier | `1000000` | `0..` | non | non | Budget du chargement et de la compilation d'assets, en nanosecondes par tick. |
+| `asset_ns_per_tick` | entier | `1000000` | `0..` | non | non | Budget du chargement et de la compilation d'assets, en nanosecondes par tick ; 0 : sans limite. |
 | `idle_hook_ns` | entier | `50000` | `0..` | non | non | Surcoût maximal des hooks Forge par tick lorsqu'aucune assembly n'est présente, en nanosecondes. |
 | `submit_ns` | entier | `200000` | `0..` | non | non | Budget de soumission des commandes de rendu, en nanosecondes par frame. |
 | `native_mem_bytes` | entier | `536870912` | `0..` | non | non | Plafond de mémoire native, en octets. |

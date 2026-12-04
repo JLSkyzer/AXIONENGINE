@@ -343,7 +343,7 @@ public final class AxionRuntime {
                     registry.pump(budget);
                 }
                 if (remoteDefinitions) {
-                    pumpDefinitions(registry, Math.max(1, budget - (System.nanoTime() - start)));
+                    pumpDefinitions(registry, DefinitionCompilation.remaining(budget, System.nanoTime() - start));
                 }
             }
         });
@@ -535,7 +535,7 @@ public final class AxionRuntime {
                 }
                 // ADR-156 D3 : les definitions dont l'asset est prêt se compilent dans le reste du budget.
                 if (!remoteDefinitions) {
-                    pumpDefinitions(registry, Math.max(1, budget - (System.nanoTime() - started)));
+                    pumpDefinitions(registry, DefinitionCompilation.remaining(budget, System.nanoTime() - started));
                 }
             }
             driveSimulation();

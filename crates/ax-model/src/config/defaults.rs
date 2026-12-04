@@ -284,8 +284,8 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Render preparation budget, in nanoseconds per frame; 0: no limit."),
     ip("budgets.occlusion_ns", 800000, "Budget de l'occlusion culling logiciel, en nanosecondes par frame.")
         .en("Software occlusion culling budget, in nanoseconds per frame."),
-    ip("budgets.asset_ns_per_tick", 1000000, "Budget du chargement et de la compilation d'assets, en nanosecondes par tick.")
-        .en("Asset loading and compilation budget, in nanoseconds per tick."),
+    ip("budgets.asset_ns_per_tick", 1000000, "Budget du chargement et de la compilation d'assets, en nanosecondes par tick ; 0 : sans limite.")
+        .en("Asset loading and compilation budget, in nanoseconds per tick; 0: no limit."),
     ip("budgets.idle_hook_ns", 50000, "Surcoût maximal des hooks Forge par tick lorsqu'aucune assembly n'est présente, en nanosecondes.")
         .en("Maximum overhead of the Forge hooks per tick when no assembly is present, in nanoseconds."),
     ip("budgets.submit_ns", 200000, "Budget de soumission des commandes de rendu, en nanosecondes par frame.")

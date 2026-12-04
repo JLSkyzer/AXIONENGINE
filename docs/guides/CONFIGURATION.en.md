@@ -114,7 +114,7 @@ ignored (R-1830).
 | `particles_ns_per_tick` | integer | `1000000` | `0..` | no | no | Particle solver budget, in nanoseconds per tick. |
 | `render_prep_ns` | integer | `2000000` | `0..` | no | no | Render preparation budget, in nanoseconds per frame; 0: no limit. |
 | `occlusion_ns` | integer | `800000` | `0..` | no | no | Software occlusion culling budget, in nanoseconds per frame. |
-| `asset_ns_per_tick` | integer | `1000000` | `0..` | no | no | Asset loading and compilation budget, in nanoseconds per tick. |
+| `asset_ns_per_tick` | integer | `1000000` | `0..` | no | no | Asset loading and compilation budget, in nanoseconds per tick; 0: no limit. |
 | `idle_hook_ns` | integer | `50000` | `0..` | no | no | Maximum overhead of the Forge hooks per tick when no assembly is present, in nanoseconds. |
 | `submit_ns` | integer | `200000` | `0..` | no | no | Render command submission budget, in nanoseconds per frame. |
 | `native_mem_bytes` | integer | `536870912` | `0..` | no | no | Native memory cap, in bytes. |
