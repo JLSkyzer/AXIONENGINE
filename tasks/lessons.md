@@ -3086,3 +3086,8 @@ que sur un rapport frais, et « tuée » que sur `There were failing tests`. Une
 `budgets.sim_ns_per_tick = 0` compte au natif comme un budget nul, et `budgets.asset_ns_per_tick = 0` bridait les
 definitions à une par tick | Avant d'écrire qu'un sens vaut pour « les autres », lire chaque consommateur des options
 voisines ; un zéro corrigé se vérifie sur toute la famille.**
+
+**[2026-12-04] | CI rouge sur les cinq jobs après un budget ajouté : un test d'`ax-telemetry` attendait 40 métriques,
+et la vérification locale (Gradle, GameTests, `local_ci.py` lint) n'avait pas lancé `cargo test` | Après toute
+modification d'un crate, `cargo test --workspace --all-features` avant de commiter : ni Gradle ni les lints de
+`local_ci.py` ne rejouent les tests Rust. Un compte attendu se dérive de la liste, il ne s'écrit pas.**

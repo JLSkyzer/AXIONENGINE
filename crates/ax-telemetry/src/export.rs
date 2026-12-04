@@ -154,7 +154,9 @@ mod tests {
             assert!(json.contains(&budget.consumed_metric()), "{budget} absent");
             assert!(json.contains(&budget.overrun_metric()), "{budget} absent");
         }
-        assert!(json.contains("\"metric_count\": 40"), "{json}");
+        // Deux métriques par budget, ni plus ni moins.
+        let count = format!("\"metric_count\": {}", Budget::ALL.len() * 2);
+        assert!(json.contains(&count), "{json}");
     }
 
     #[test]
