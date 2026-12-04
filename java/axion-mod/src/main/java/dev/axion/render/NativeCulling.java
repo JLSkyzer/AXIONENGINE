@@ -115,7 +115,7 @@ public final class NativeCulling {
      *     {@code count} candidats
      * @param count nombre de candidats
      * @param candidates qui écrit chacun d'eux
-     * @param budgetNs budget de la préparation, {@code budgets.render_prep_ns}
+     * @param budgetNs budget de la préparation, {@code budgets.render_prep_ns} ; nul : sans limite
      * @param renderTick tick de rendu de l'image (ADR-155)
      * @param table qui reçoit la table des matrices quand un retenu porte une palette, ou {@code null} : aucun
      *     skinning sur le GPU (backend vanilla), et les palettes sont lues pour le CPU (R-742)
@@ -139,7 +139,9 @@ public final class NativeCulling {
             for (int rank = 0; rank < count; rank++) {
                 candidates.write(in, first + rank * RenderPrepCodec.CANDIDATE_BYTES, rank);
             }
-            int code = NativeBridge.prepareRender(context, camera, 0f, budgetNs, result);
+            // Au natif, le budget est une échéance : un budget nul la rendrait immédiate (ADR-192 D9).
+            int code = NativeBridge.prepareRender(context, camera, 0f, budgetNs == 0 ? Long.MAX_VALUE : budgetNs,
+                    result);
             if (code != NativeBridge.OK) {
                 return Outcome.failed(code);
             }

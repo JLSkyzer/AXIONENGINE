@@ -112,7 +112,7 @@ ignored (R-1830).
 | `damage_ns_per_tick` | integer | `1000000` | `0..` | no | no | Damage chain budget, in nanoseconds per tick. |
 | `deformation_ns_per_tick` | integer | `1500000` | `0..` | no | no | Deformation budget, in nanoseconds per tick. |
 | `particles_ns_per_tick` | integer | `1000000` | `0..` | no | no | Particle solver budget, in nanoseconds per tick. |
-| `render_prep_ns` | integer | `2000000` | `0..` | no | no | Render preparation budget, in nanoseconds per frame. |
+| `render_prep_ns` | integer | `2000000` | `0..` | no | no | Render preparation budget, in nanoseconds per frame; 0: no limit. |
 | `occlusion_ns` | integer | `800000` | `0..` | no | no | Software occlusion culling budget, in nanoseconds per frame. |
 | `asset_ns_per_tick` | integer | `1000000` | `0..` | no | no | Asset loading and compilation budget, in nanoseconds per tick. |
 | `idle_hook_ns` | integer | `50000` | `0..` | no | no | Maximum overhead of the Forge hooks per tick when no assembly is present, in nanoseconds. |

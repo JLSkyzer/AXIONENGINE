@@ -616,7 +616,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.INT_RANGE, 0.0, Double.MAX_VALUE, List.of()),
                     false,
                     false,
-                    "Budget de préparation du rendu, en nanosecondes par frame."),
+                    "Budget de préparation du rendu, en nanosecondes par frame ; 0 : sans limite."),
             new Option(
                     "budgets.occlusion_ns",
                     Kind.INTEGER,

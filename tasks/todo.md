@@ -4184,6 +4184,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [x] 4b : `AxionApi.quality()` et `registerQualityListener` (ADR-191 D7, R-1769, 2026-12-04) ;
        - [ ] 4c : l'overlay C-73 (`overlay.enabled`, `overlay.key`, R-820, T-570) ;
      - [ ] 5 : D9, les budgets (R-1850, T-007).
+       - [x] 5a (2026-12-04) : `budgets.render_prep_ns = 0` veut dire sans limite des deux côtés (R-300).
   - [x] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
     `lod_bias`, `decals`, acceptée par le schéma et lue nulle part). Décision de Killian le 2026-12-04 :
     **appliquer** `max_distance` et `lod_bias` par definition en M5, **accepter avec un avertissement**

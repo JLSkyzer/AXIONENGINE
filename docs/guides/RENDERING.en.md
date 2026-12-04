@@ -70,8 +70,8 @@ relative to the camera, and the native library decides (C-64, C-65, [ADR-154](..
   the `render.lod_bias` offset, and tells the client the mesh for each draw.
 - **Cap**: beyond `budgets.max_visible_instances`, the frame drops one level and the farthest
   assemblies are left out.
-- **Deadline**: preparation never goes past `budgets.render_prep_ns`; an assembly it had no time to
-  examine keeps its decision from the previous frame. It never waits for the physics step, even in single
+- **Deadline**: preparation never goes past `budgets.render_prep_ns` (0: no limit); an assembly it had no
+  time to examine keeps its decision from the previous frame. It never waits for the physics step, even in single
   player, where the integrated server shares the native library.
 - **Instancing** (native backend): opaques are sorted by asset, mesh and face winding; a run of at least
   `render.instancing_threshold` identical meshes (4 by default) is drawn in a single call, a shorter one draw

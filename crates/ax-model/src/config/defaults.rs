@@ -280,8 +280,8 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Deformation budget, in nanoseconds per tick."),
     ip("budgets.particles_ns_per_tick", 1000000, "Budget du solveur de particules, en nanosecondes par tick.")
         .en("Particle solver budget, in nanoseconds per tick."),
-    ip("budgets.render_prep_ns", 2000000, "Budget de préparation du rendu, en nanosecondes par frame.")
-        .en("Render preparation budget, in nanoseconds per frame."),
+    ip("budgets.render_prep_ns", 2000000, "Budget de préparation du rendu, en nanosecondes par frame ; 0 : sans limite.")
+        .en("Render preparation budget, in nanoseconds per frame; 0: no limit."),
     ip("budgets.occlusion_ns", 800000, "Budget de l'occlusion culling logiciel, en nanosecondes par frame.")
         .en("Software occlusion culling budget, in nanoseconds per frame."),
     ip("budgets.asset_ns_per_tick", 1000000, "Budget du chargement et de la compilation d'assets, en nanosecondes par tick.")

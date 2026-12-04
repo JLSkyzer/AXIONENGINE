@@ -180,6 +180,39 @@ class NativeCullingTest {
         }
     }
 
+    /** Assez de candidats pour que la frame parte en cinquante lots, un seul se faisant sur le thread appelant. */
+    private static final int MANY = 50 * 1024;
+
+    @Test
+    @DisplayName("ADR-192 D9 : budgets.render_prep_ns = 0 veut dire sans limite, et non une échéance immédiate")
+    void unBudgetNulNeCoupePasLaFrame() {
+        NativeLoadResult loaded = NativeLoader.load(gameDir);
+        assumeTrue(loaded instanceof NativeLoadResult.Loaded,
+                () -> "bibliotheque native absente — la produire avec : ./gradlew :axion-mod:packageNatives");
+        long ctx = NativeBridge.initialize(new byte[0], NativeBridge.SIDE_CLIENT);
+        assertTrue(ctx > 0, () -> "initialisation refusée, code " + ctx);
+        try {
+            byte[] a3d = compile(ctx, ASSET_ID, CUBE);
+            NativeAssetLoader loader = new NativeAssetLoader(ctx);
+            AssetLoader.Loaded asset = loader.load(ASSET_ID, a3d);
+            assertTrue(asset.ok(), () -> "chargement refusé, code " + asset.code());
+
+            NativeCulling.Outcome outcome = new NativeCulling(ctx).cull(
+                    RenderPrepCodec.camera(perspective(), IDENTITY, 1920, 1080, 128f, 0, 0, MANY, 0), MANY,
+                    (buffer, offset, rank) -> RenderPrepCodec.putCandidate(buffer, offset, 1000 + rank, asset.index(),
+                            asset.generation(), 0, 0f, 0f, -10f, 1f, IDENTITY),
+                    0L, 0.0, null);
+
+            // L'asset rendu avant de juger : un échec se dirait sinon en fuite à l'arrêt.
+            assertEquals(NativeBridge.OK, loader.unload(asset.index(), asset.generation()));
+            assertEquals(NativeBridge.OK, outcome.code());
+            assertEquals(0, outcome.flags(), "aucune frame coupée sans limite");
+            assertEquals(MANY, outcome.retained().length);
+        } finally {
+            assertEquals(NativeBridge.OK, NativeBridge.close(ctx));
+        }
+    }
+
     /** Un tore de rayons 1 et 0,4, assez fin pour que le compilateur en tire des LOD. */
     private static String torus() {
         int around = 48;

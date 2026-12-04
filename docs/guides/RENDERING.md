@@ -71,8 +71,8 @@ relative à la caméra, et le natif décide (C-64, C-65, [ADR-154](../decisions/
   de 10 % et le décalage `render.lod_bias`, et dit au client le mesh de chaque dessin.
 - **Plafond** : au-delà de `budgets.max_visible_instances`, la frame descend d'un niveau et les
   assemblies les plus lointaines sont écartées.
-- **Échéance** : la préparation ne dépasse pas `budgets.render_prep_ns` ; une assembly qu'elle n'a pas
-  eu le temps d'examiner reprend sa décision de la frame d'avant. Elle n'attend jamais le pas
+- **Échéance** : la préparation ne dépasse pas `budgets.render_prep_ns` (0 : sans limite) ; une assembly qu'elle
+  n'a pas eu le temps d'examiner reprend sa décision de la frame d'avant. Elle n'attend jamais le pas
   physique, même en solo, où le serveur intégré partage la bibliothèque native.
 - **Instancing** (backend natif) : les opaques sont triés par asset, mesh et sens des faces ; une série
   d'au moins `render.instancing_threshold` meshes identiques (4 par défaut) se dessine d'un seul appel,

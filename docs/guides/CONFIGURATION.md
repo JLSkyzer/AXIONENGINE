@@ -112,7 +112,7 @@ alors ignorée (R-1830).
 | `damage_ns_per_tick` | entier | `1000000` | `0..` | non | non | Budget de la chaîne de dommage, en nanosecondes par tick. |
 | `deformation_ns_per_tick` | entier | `1500000` | `0..` | non | non | Budget de la déformation, en nanosecondes par tick. |
 | `particles_ns_per_tick` | entier | `1000000` | `0..` | non | non | Budget du solveur de particules, en nanosecondes par tick. |
-| `render_prep_ns` | entier | `2000000` | `0..` | non | non | Budget de préparation du rendu, en nanosecondes par frame. |
+| `render_prep_ns` | entier | `2000000` | `0..` | non | non | Budget de préparation du rendu, en nanosecondes par frame ; 0 : sans limite. |
 | `occlusion_ns` | entier | `800000` | `0..` | non | non | Budget de l'occlusion culling logiciel, en nanosecondes par frame. |
 | `asset_ns_per_tick` | entier | `1000000` | `0..` | non | non | Budget du chargement et de la compilation d'assets, en nanosecondes par tick. |
 | `idle_hook_ns` | entier | `50000` | `0..` | non | non | Surcoût maximal des hooks Forge par tick lorsqu'aucune assembly n'est présente, en nanosecondes. |

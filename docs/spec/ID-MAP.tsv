@@ -82,7 +82,7 @@ ADR-188	ADR		2054	3	5.26 C-34 : Joints & Constraints
 ADR-189	ADR		2056	4	5.26 C-34 : Joints & Constraints
 ADR-190	ADR		4599	16	18.3 Animation procédurale déclarative
 ADR-191	ADR		2325	19	5.44 C-53 : Interaction & Sièges
-ADR-192	ADR		1558	14	5.5 C-05 : Diagnostics & Logging
+ADR-192	ADR		1416	15	4.7 IF-05 : cycle de rendu
 B-01	B	6669	6036	9	30.2 Ce qui est mesuré
 B-02	B	6670	6670	3	30.2 Ce qui est mesuré
 B-03	B	6671	6671	1	30.2 Ce qui est mesuré
@@ -495,7 +495,7 @@ R-282	R	1369	1369	3	4.5 IF-03 : cycle de simulation
 R-283	R	1370	1370	1	4.5 IF-03 : cycle de simulation
 R-290	R	1394	1394	1	4.6 IF-04 : déformation
 R-291	R	1395	1395	1	4.6 IF-04 : déformation
-R-300	R	1416	1416	1	4.7 IF-05 : cycle de rendu
+R-300	R	1416	1416	2	4.7 IF-05 : cycle de rendu
 R-301	R	1417	1417	1	4.7 IF-05 : cycle de rendu
 R-310	R	1440	1440	1	4.9 IF-07 : erreurs et panics
 R-311	R	1441	1441	1	4.9 IF-07 : erreurs et panics
