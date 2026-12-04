@@ -710,7 +710,7 @@ impl PhysicsWorld {
             .iter()
             .filter(|v| !self.vehicle_asleep(v))
             .map(|vehicle| {
-                if self.frozen.contains_key(&handle_key(vehicle.assembly)) {
+                if self.is_stilled(vehicle.assembly) {
                     return still_report(vehicle);
                 }
                 let mut flags = 0;
@@ -805,8 +805,8 @@ impl PhysicsWorld {
         }
         let mut vehicles = std::mem::take(&mut self.vehicles);
         for vehicle in &mut vehicles {
-            // ADR-183 D3 : figé, ses roues et ses moteurs ne tournent pas ; rien ne s'y consomme.
-            if self.frozen.contains_key(&handle_key(vehicle.assembly)) {
+            // ADR-183 D3, ADR-192 D5 : figé, ses roues et ses moteurs ne tournent pas ; rien ne s'y consomme.
+            if self.is_stilled(vehicle.assembly) {
                 continue;
             }
             // Un couple posé sur une roue fait avancer le véhicule comme un conducteur qui accélère (R-1082).

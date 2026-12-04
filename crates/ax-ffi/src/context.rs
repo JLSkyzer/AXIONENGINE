@@ -93,6 +93,7 @@ struct SessionMetrics {
     sim_slept_cap: MetricId,
     sim_slept_budget: MetricId,
     sim_woken: MetricId,
+    sim_safe_held: MetricId,
     sim_events_dropped: MetricId,
     sim_events_aggregated: MetricId,
     sim_velocity_clamps: MetricId,
@@ -402,6 +403,9 @@ impl Session {
         add(metrics.sim_slept_cap, report.slept_by_cap);
         add(metrics.sim_slept_budget, report.slept_by_budget);
         add(metrics.sim_woken, report.woken);
+        metrics
+            .registry
+            .set(metrics.sim_safe_held, report.safe_held as u64);
         metrics.budgets.report_consumed(
             &metrics.registry,
             Budget::MaxActiveBodies,
@@ -1096,7 +1100,7 @@ fn build_metrics() -> SessionMetrics {
     let sim_colliders = builder
         .gauge("axion.sim.colliders", "count")
         .expect("métrique de colliders");
-    // FM-21 (ADR-123 §9) : le palier de dégradation de la simulation, de 0 à 3, et le p95
+    // FM-21 (ADR-123 §9) : le palier de dégradation de la simulation, de 0 à 4 (`SAFE`), et le p95
     // de la dernière fenêtre qui l'a décidé.
     let sim_degradation_level = builder
         .gauge("axion.sim.degradation_level", "level")
@@ -1135,6 +1139,10 @@ fn build_metrics() -> SessionMetrics {
     let sim_velocity_clamps = counter("axion.sim.velocity_clamps");
     let sim_invalid_states = counter("axion.sim.invalid_states");
     let sim_bounds_unavailable = counter("axion.sim.bounds_unavailable");
+    // ADR-192 D5 : les assemblies que le palier `SAFE` tient figées.
+    let sim_safe_held = builder
+        .gauge("axion.sim.safe_held", "count")
+        .expect("métrique d'assemblies figées par SAFE");
     // §31.1, INV-08 (ADR-133 D2) : la mémoire native par arène, comptée par l'allocateur.
     let memory = ArenaClass::ALL.map(|class| {
         builder
@@ -1197,6 +1205,7 @@ fn build_metrics() -> SessionMetrics {
         sim_slept_cap,
         sim_slept_budget,
         sim_woken,
+        sim_safe_held,
         sim_events_dropped,
         sim_events_aggregated,
         sim_velocity_clamps,

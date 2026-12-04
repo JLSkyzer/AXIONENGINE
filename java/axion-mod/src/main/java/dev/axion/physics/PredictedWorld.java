@@ -64,8 +64,10 @@ public final class PredictedWorld implements AutoCloseable {
         if (materials != null) {
             world.pending.setPhysicsMaterials(materials.entries(), materials.count());
         }
+        // ADR-192 D5 : le véhicule prédit est piloté par définition ; un palier SAFE du client ne le fige pas.
         world.pending.createAssembly(handle, GENERATION, dimension, position, rotation, definition)
-                .setStateExport(handle, GENERATION, true);
+                .setStateExport(handle, GENERATION, true)
+                .setPiloted(handle, GENERATION, true);
         return world;
     }
 

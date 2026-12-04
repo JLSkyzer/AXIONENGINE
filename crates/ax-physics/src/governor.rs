@@ -41,10 +41,12 @@ pub enum DegradationLevel {
     Degraded2,
     /// En plus, plafond de corps actifs réduit de moitié.
     Degraded3,
+    /// En plus, seuls les ensembles qu'un joueur conduit sont simulés (ADR-192 D5).
+    Safe,
 }
 
 impl DegradationLevel {
-    /// Rang du palier, de 0 (nominal) à 3 — la valeur de `axion.sim.degradation_level`.
+    /// Rang du palier, de 0 (nominal) à 4 — la valeur de `axion.sim.degradation_level`.
     #[must_use]
     pub const fn rank(self) -> u8 {
         match self {
@@ -52,6 +54,7 @@ impl DegradationLevel {
             Self::Degraded1 => 1,
             Self::Degraded2 => 2,
             Self::Degraded3 => 3,
+            Self::Safe => 4,
         }
     }
 
@@ -59,7 +62,8 @@ impl DegradationLevel {
         match self {
             Self::Normal => Self::Degraded1,
             Self::Degraded1 => Self::Degraded2,
-            Self::Degraded2 | Self::Degraded3 => Self::Degraded3,
+            Self::Degraded2 => Self::Degraded3,
+            Self::Degraded3 | Self::Safe => Self::Safe,
         }
     }
 
@@ -68,6 +72,7 @@ impl DegradationLevel {
             Self::Normal | Self::Degraded1 => Self::Normal,
             Self::Degraded2 => Self::Degraded1,
             Self::Degraded3 => Self::Degraded2,
+            Self::Safe => Self::Degraded3,
         }
     }
 }
@@ -138,7 +143,7 @@ impl Governor {
         if p95 > self.budget_ns {
             self.calm_windows = 0;
             self.over_windows += 1;
-            if self.over_windows >= OVER_WINDOWS && self.level != DegradationLevel::Degraded3 {
+            if self.over_windows >= OVER_WINDOWS && self.level != DegradationLevel::Safe {
                 self.over_windows = 0;
                 return Some(self.change_to(self.level.lower(), p95));
             }
@@ -244,9 +249,23 @@ mod tests {
         assert_eq!(governor.level(), DegradationLevel::Degraded2);
         assert_eq!(windows(&mut governor, 3, 4_000_000).len(), 1);
         assert_eq!(governor.level(), DegradationLevel::Degraded3);
-        // Le palier SAFE est hors de portée : D3 est le plancher.
+        // ADR-192 D5 : trois fenêtres encore au-dessus en D3 font entrer en SAFE, le plancher.
+        assert!(windows(&mut governor, 2, 4_000_000).is_empty());
+        assert_eq!(
+            windows(&mut governor, 1, 4_000_000)
+                .first()
+                .map(|t| (t.from, t.to)),
+            Some((DegradationLevel::Degraded3, DegradationLevel::Safe))
+        );
+        assert_eq!(DegradationLevel::Safe.rank(), 4);
         assert!(windows(&mut governor, 9, 4_000_000).is_empty());
-        assert_eq!(governor.level(), DegradationLevel::Degraded3);
+        // La remontée en sort par D3, comme d'un palier.
+        assert_eq!(
+            windows(&mut governor, 6, 1_500_000)
+                .first()
+                .map(|t| (t.from, t.to)),
+            Some((DegradationLevel::Safe, DegradationLevel::Degraded3))
+        );
     }
 
     #[test]

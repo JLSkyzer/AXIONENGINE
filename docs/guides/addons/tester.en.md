@@ -122,6 +122,8 @@ inert, losing nothing. Your mod can know it and say so, instead of looking broke
 ```
 
 `READY`: everything is nominal. `DEGRADED`: the engine runs reduced (an overloaded simulation, or a disabled hook).
+`SAFE`: the overload is such that only assemblies driven by a player are simulated, the others are frozen without
+losing anything ([the `SAFE` level](../PHYSICS.md#degradation)).
 `DISABLED`: it does not run. Each cause carries the log's `E-xxxx` code when it has one.
 
 When AXION switches off a listener, a source, a channel, a controller or a widget of your mod, the error can also be

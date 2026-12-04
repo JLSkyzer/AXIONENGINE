@@ -61,6 +61,10 @@ public final class SimCommandStream {
     public static final int OP_SET_FROZEN = 33;
     /** Taille du payload de {@code SET_FROZEN}, en octets. */
     public static final int SET_FROZEN_BYTES = 16;
+    /** Opcode {@code SET_PILOTED} (ADR-192 D5). */
+    public static final int OP_SET_PILOTED = 34;
+    /** Octets de la charge de {@code SET_PILOTED}. */
+    public static final int SET_PILOTED_BYTES = 16;
 
     /** Opcode de {@code APPLY_IMPULSE}. */
     public static final int OP_APPLY_IMPULSE = 4;
@@ -1155,6 +1159,24 @@ public final class SimCommandStream {
         command.putInt(handleIndex);
         command.putInt(handleGeneration);
         command.putInt(frozen ? 1 : 0);
+        command.putInt(0);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_PILOTED} (ADR-192 D5) : dire si un joueur est aux commandes d'une assembly.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param piloted vrai quand un joueur tient les commandes
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setPiloted(int handleIndex, int handleGeneration, boolean piloted) {
+        ByteBuffer command = beginCommand(OP_SET_PILOTED, SET_PILOTED_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putInt(piloted ? 1 : 0);
         command.putInt(0);
         commands.add(command.array());
         return this;

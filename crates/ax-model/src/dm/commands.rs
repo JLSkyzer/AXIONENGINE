@@ -103,6 +103,8 @@ pub mod opcode {
     pub const MOVE_ASSEMBLY: u32 = 32;
     /// Figer une assembly, ou la rendre au moteur ([`super::SetFrozen`]). ADR-183 D3.
     pub const SET_FROZEN: u32 = 33;
+    /// Un joueur aux commandes d'une assembly, ou plus ([`super::SetPiloted`]). ADR-192 D5.
+    pub const SET_PILOTED: u32 = 34;
 }
 
 /// Les formes d'un capteur déclaré, champ `shape` de [`SetSensor`] (ADR-174 D5).
@@ -552,6 +554,25 @@ pub struct MoveAssembly {
 impl MoveAssembly {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 56;
+}
+
+/// Payload de `SET_PILOTED` (ADR-192 D5) : 16 octets. Dit si un joueur est aux commandes de l'assembly ; au palier
+/// `SAFE` de la simulation, seuls les ensembles attachés dont une assembly l'est sont simulés. Vaut jusqu'à la
+/// commande suivante.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetPiloted {
+    /// L'assembly.
+    pub handle: Handle,
+    /// 1 quand un joueur est aux commandes, 0 sinon.
+    pub piloted: u32,
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl SetPiloted {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
 }
 
 /// Payload de `SET_FROZEN` (ADR-183 D3) : 16 octets. Une assembly figée est cinématique : rien ne la pousse, elle
@@ -1284,6 +1305,9 @@ mod tests {
         assert_eq!(opcode::SET_FROZEN, 33);
         assert_eq!(size_of::<SetFrozen>(), SetFrozen::BYTES);
         assert_eq!(offset_of!(SetFrozen, frozen), 8);
+        assert_eq!(opcode::SET_PILOTED, 34);
+        assert_eq!(size_of::<SetPiloted>(), SetPiloted::BYTES);
+        assert_eq!(offset_of!(SetPiloted, piloted), 8);
         assert_eq!(size_of::<MoveAssembly>(), MoveAssembly::BYTES);
         assert_eq!(offset_of!(MoveAssembly, transform), 8);
         assert_eq!(offset_of!(MoveAssembly, flags), 48);

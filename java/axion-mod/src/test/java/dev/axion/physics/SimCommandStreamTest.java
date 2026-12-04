@@ -427,6 +427,28 @@ class SimCommandStreamTest {
     }
 
     @Test
+    void encodeLePiloteDUneAssembly() throws IOException {
+        // ADR-192 D5 : SetPiloted, 16 octets, l'opcode et la taille que le natif déclare.
+        byte[] bytes = new SimCommandStream().setPiloted(7, 3, true).setPiloted(7, 3, false).toBytes();
+        assertEquals(8 + (8 + 16) * 2, bytes.length);
+        ByteBuffer b = wrap(bytes);
+        assertEquals(34, b.getInt(8), "opcode::SET_PILOTED du natif");
+        assertEquals(16, b.getInt(12), "payload_len");
+        assertEquals(7, b.getInt(16), "handle.index");
+        assertEquals(3, b.getInt(20), "handle.generation");
+        assertEquals(1, b.getInt(24), "pilotée");
+        assertEquals(0, b.getInt(28), "réservé");
+        assertEquals(0, b.getInt(8 + 24 + 8 + 8), "quittée");
+
+        Path source = Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm", "commands.rs");
+        String rust = Files.readString(source, StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_PILOTED: u32 = " + SimCommandStream.OP_SET_PILOTED + ";"));
+        Matcher taille = Pattern.compile("impl SetPiloted \\{[^}]*?pub const BYTES: usize = (\\d+);").matcher(rust);
+        assertTrue(taille.find(), "SetPiloted::BYTES dans commands.rs");
+        assertEquals(Integer.parseInt(taille.group(1)), SimCommandStream.SET_PILOTED_BYTES);
+    }
+
+    @Test
     void encodeLesCommandesDAttache() {
         // ADR-171 D6 : Attach, 152 octets, dans la disposition figée d'ax-model ; Detach et SetAttachmentLength, 8.
         float[] a = {1, 2, 3, 0, 0, 0, 1};

@@ -34,7 +34,7 @@ class RuntimeStatesTest {
     @Test
     @DisplayName("Avant le démarrage : DISABLED, sans code")
     void pasDemarre() {
-        RuntimeStates.Report report = RuntimeStates.of(null, null, null, List.of());
+        RuntimeStates.Report report = RuntimeStates.of(null, null, null, false, List.of());
         assertEquals(RuntimeState.DISABLED, report.state());
         assertEquals(1, report.causes().size());
         assertEquals(Optional.empty(), report.causes().get(0).code());
@@ -45,19 +45,19 @@ class RuntimeStatesTest {
     @DisplayName("Un démarrage refusé : DISABLED, avec le code que son détail porte")
     void refuse() {
         RuntimeStates.Report report = RuntimeStates.of(outcome(BootstrapOutcome.Phase.DISABLED,
-                BootstrapOutcome.Reason.ABI_MISMATCH, "E-1002 : ABI 45 côté natif"), null, null, List.of());
+                BootstrapOutcome.Reason.ABI_MISMATCH, "E-1002 : ABI 45 côté natif"), null, null, false, List.of());
         assertEquals(RuntimeState.DISABLED, report.state());
         assertEquals(Optional.of("E-1002"), report.causes().get(0).code());
 
         RuntimeStates.Report voulu = RuntimeStates.of(outcome(BootstrapOutcome.Phase.DISABLED,
-                BootstrapOutcome.Reason.CONFIGURATION, "general.enabled vaut faux"), null, null, List.of());
+                BootstrapOutcome.Reason.CONFIGURATION, "general.enabled vaut faux"), null, null, false, List.of());
         assertEquals(Optional.empty(), voulu.causes().get(0).code(), "une désactivation voulue n'est pas une erreur");
     }
 
     @Test
     @DisplayName("Prêt et nominal : READY, sans cause")
     void nominal() {
-        RuntimeStates.Report report = RuntimeStates.of(ready(), null, null, List.of());
+        RuntimeStates.Report report = RuntimeStates.of(ready(), null, null, false, List.of());
         assertEquals(RuntimeState.READY, report.state());
         assertEquals(List.<StateCause>of(), report.causes());
     }
@@ -71,7 +71,7 @@ class RuntimeStatesTest {
                 throw new IllegalStateException("échec simulé");
             });
         }
-        RuntimeStates.Report report = RuntimeStates.of(ready(), null, "DEGRADED_2 (p95 9 ms)", List.of(guard));
+        RuntimeStates.Report report = RuntimeStates.of(ready(), null, "DEGRADED_2 (p95 9 ms)", false, List.of(guard));
         assertEquals(RuntimeState.DEGRADED, report.state());
         assertEquals(2, report.causes().size(), report.causes().toString());
         assertTrue(report.causes().get(0).message().contains("DEGRADED_2"), report.causes().toString());
@@ -80,10 +80,18 @@ class RuntimeStatesTest {
     }
 
     @Test
+    @DisplayName("Le palier SAFE : SAFE, sa cause dite (ADR-192 D5)")
+    void sur() {
+        RuntimeStates.Report report = RuntimeStates.of(ready(), null, "simulation : palier SAFE", true, List.of());
+        assertEquals(RuntimeState.SAFE, report.state());
+        assertEquals(List.of(new StateCause(Optional.empty(), "simulation : palier SAFE")), report.causes());
+    }
+
+    @Test
     @DisplayName("Un contexte natif empoisonné : DISABLED (25.7), quel que soit le palier")
     void empoisonne() {
         RuntimeStates.Report report =
-                RuntimeStates.of(ready(), "E-2000 : panic native : essai", "DEGRADED_1", List.of());
+                RuntimeStates.of(ready(), "E-2000 : panic native : essai", "SAFE", true, List.of());
         assertEquals(RuntimeState.DISABLED, report.state());
         assertEquals(List.of(new StateCause(Optional.of("E-2000"), "E-2000 : panic native : essai")),
                 report.causes());

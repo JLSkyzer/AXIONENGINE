@@ -297,6 +297,22 @@ quart, puis le plafond de corps actifs réduit de moitié. Il remonte d'un palie
 60 % du budget. Chaque transition est journalisée avec sa cause (R-1880). Sous surcharge, la
 reproductibilité cède : c'est la définition même d'une dégradation (R-1890).
 
+Trois fenêtres encore au-dessus au troisième palier mènent au palier **`SAFE`** (ADR-192 D5) : seules
+restent simulées les assemblies dont **un joueur tient le siège `driver`**, avec ou sans roues, avec tout
+ce qui leur est attaché — un ensemble attaché se simule ou se fige entier. Un véhicule qu'un mob ou un
+mod conduit est figé comme le reste.
+
+- Une assembly figée est **arrêtée et cinématique** : rien ne la pousse, elle porte et bloque, ses roues
+  et ses moteurs sont en pause. Elle **garde ses vitesses** ou son sommeil, que la remontée, ou un joueur
+  qui prend le volant, lui rend. Rien n'est supprimé ni téléporté.
+- Elle est **signalée** : ses corps portent `SLEEPING` et `SUSPENDED`, un événement `SLEEP` part pour
+  ceux qui étaient éveillés, le journal la nomme, la métrique `axion.sim.safe_held` les compte et
+  `AxionApi.state()` vaut `SAFE`.
+- Une impulsion, une force ou un couple d'un mod sur une assembly figée est perdu, comme sur une
+  assembly que `setFrozen` fige. `setFrozen` garde la main : une assembly figée par l'API le reste à la
+  remontée.
+- Le véhicule que le client prédit reste simulé chez lui, quel que soit le palier du client.
+
 ## Mesures
 
 `/axion metrics export` écrit les métriques de la session, dont la consommation et les

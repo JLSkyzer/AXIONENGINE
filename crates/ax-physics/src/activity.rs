@@ -50,6 +50,8 @@ pub struct ActivityReport {
     pub slept_by_budget: usize,
     /// Corps endormis par la gestion et réveillés : revenus à portée, avec une place.
     pub woken: usize,
+    /// Assemblies que le palier `SAFE` tient figées après ce tick (ADR-192 D5).
+    pub safe_held: usize,
     /// Corps que la gestion laisse actifs ce tick : ceux à portée, sous le plafond en
     /// vigueur — la consommation du budget `budgets.max_active_bodies`.
     pub active: usize,

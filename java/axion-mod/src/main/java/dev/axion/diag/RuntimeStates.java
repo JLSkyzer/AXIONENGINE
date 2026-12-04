@@ -29,7 +29,7 @@ public final class RuntimeStates {
     /** {@return l'état d'un runtime, tel qu'il est à l'appel ; {@code null} : AXION n'a pas démarré} */
     public static Report of(AxionRuntime runtime) {
         if (runtime == null) {
-            return of(null, null, null, List.of());
+            return of(null, null, null, false, List.of());
         }
         BootstrapOutcome outcome = runtime.outcome();
         String degradation = outcome != null && outcome.isReady() && runtime.degradationLevel() > 0
@@ -37,6 +37,7 @@ public final class RuntimeStates {
                         runtime.degradationP95Ns(), outcome.config().getInt("budgets.sim_ns_per_tick"))
                 : null;
         return of(outcome, runtime.nativeFault().orElse(null), degradation,
+                runtime.degradationLevel() >= SimulationJournal.SAFE_LEVEL,
                 runtime.guards().values().stream()
                         .filter(HookGuard::isDisabled)
                         .sorted(Comparator.comparing(HookGuard::name))
@@ -49,9 +50,11 @@ public final class RuntimeStates {
      * @param outcome l'issue du démarrage, {@code null} s'il n'a pas eu lieu
      * @param nativeFault la panne du contexte natif, {@code null} s'il répond
      * @param degradation le palier de dégradation décrit, {@code null} au nominal
+     * @param safe la simulation est au palier {@code SAFE} (ADR-192 D5)
      * @param disabledHooks les hooks désactivés
      */
-    static Report of(BootstrapOutcome outcome, String nativeFault, String degradation, List<HookGuard> disabledHooks) {
+    static Report of(BootstrapOutcome outcome, String nativeFault, String degradation, boolean safe,
+            List<HookGuard> disabledHooks) {
         if (outcome == null) {
             return disabled("AXION n'a pas encore démarré", Optional.empty());
         }
@@ -70,7 +73,8 @@ public final class RuntimeStates {
             causes.add(new StateCause(Optional.of("E-1010"), "E-1010 : le hook " + guard.name()
                     + " est désactivé après " + guard.consecutiveFailures() + " échecs consécutifs"));
         }
-        return new Report(causes.isEmpty() ? RuntimeState.READY : RuntimeState.DEGRADED, List.copyOf(causes));
+        RuntimeState reduced = safe ? RuntimeState.SAFE : RuntimeState.DEGRADED;
+        return new Report(causes.isEmpty() ? RuntimeState.READY : reduced, List.copyOf(causes));
     }
 
     private static Report disabled(String message, Optional<String> code) {

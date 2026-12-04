@@ -49,6 +49,7 @@ pub(crate) mod attachments;
 pub use attachments::{AttachEnd, AttachError, AttachmentSpec};
 mod couplings;
 mod joints;
+mod safe;
 pub mod state;
 pub mod vehicles;
 
@@ -465,6 +466,10 @@ pub struct PhysicsWorld {
     frozen: HashMap<u64, Vec<BodyId>>,
     /// Où mener les corps figés au prochain pas (ADR-183 D4).
     frozen_targets: HashMap<u64, Vec<FrozenTarget>>,
+    /// Les assemblies qu'un joueur conduit (`SET_PILOTED`, ADR-192 D5), par clé.
+    piloted: HashSet<u64>,
+    /// Les corps que le palier `SAFE` tient figés, par clé d'assembly (ADR-192 D5).
+    safe_held: BTreeMap<u64, Vec<safe::SafeHeld>>,
     /// Forces et couples demandés pour le prochain pas (ADR-183 D1), dans l'ordre de leurs commandes (R-1020) ;
     /// vidés après lui.
     external: Vec<ExternalForce>,
@@ -687,6 +692,8 @@ impl PhysicsWorld {
             forced_sleep: HashMap::new(),
             frozen: HashMap::new(),
             frozen_targets: HashMap::new(),
+            piloted: HashSet::new(),
+            safe_held: BTreeMap::new(),
             external: Vec::new(),
             births: HashMap::new(),
             ccd_threshold: HashMap::new(),
@@ -2290,6 +2297,8 @@ impl PhysicsWorld {
         if frozen == self.frozen.contains_key(&key) {
             return true;
         }
+        // Une assembly que `SAFE` tient revient au moteur avant que l'API ne la fige.
+        self.release_safe(key);
         if frozen {
             let mut held = Vec::with_capacity(members.len());
             for id in members {
@@ -2447,6 +2456,10 @@ impl PhysicsWorld {
     /// Sans effet si le corps n'existe pas. Sur un corps non cinématique,
     /// `rapier` ignore l'ordre.
     pub fn set_kinematic_pose(&mut self, id: BodyId, position: Vec3, rotation: Quat) {
+        // Un corps que `SAFE` tient n'est mené par personne (ADR-192 D5).
+        if self.is_safe_held(id) {
+            return;
+        }
         if let Some(body) = self.inner.bodies.get_mut(id.handle()) {
             body.set_next_kinematic_position(RapierPose::from_parts(position, rotation));
         }
@@ -2948,13 +2961,13 @@ impl PhysicsWorld {
             let mut flags = self.guard_flags.get(&id).copied().unwrap_or(0);
             let sleeping = if fixed {
                 members.iter().all(|member| {
-                    self.inner
-                        .bodies
-                        .get(member.handle())
-                        .is_none_or(|other| !other.is_dynamic_or_kinematic() || other.is_sleeping())
+                    self.is_safe_held(*member)
+                        || self.inner.bodies.get(member.handle()).is_none_or(|other| {
+                            !other.is_dynamic_or_kinematic() || other.is_sleeping()
+                        })
                 })
             } else {
-                body.is_sleeping()
+                body.is_sleeping() || self.is_safe_held(id)
             };
             if sleeping {
                 flags |= body_state_flags::SLEEPING;
@@ -3602,6 +3615,7 @@ impl PhysicsWorld {
         self.guard_flags.remove(&id);
         self.clamp_journal_at.remove(&id);
         self.forced_sleep.remove(&id);
+        self.forget_safe(id);
         for held in self.frozen.values_mut() {
             held.retain(|member| *member != id);
         }

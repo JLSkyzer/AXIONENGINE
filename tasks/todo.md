@@ -4156,14 +4156,16 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
      - [x] 2 : D3, la chaîne de 19.12 et l'annotation des nodes de détail (T-980, T-640, T-641) :
        - [x] 2a : les crans du rendu (LOD, distance, détails, skinning, instances) et leur ordre, R-847 (2026-12-03) ;
        - [x] 2b : `render.detail_nodes` au schéma 11, masquage, preuve au banc de rendu (2026-12-03) ;
-     - [ ] 3 : D4, D5, le palier `SAFE` (T-642, T-983, T-984) :
+     - [x] 3 : D4, D5, le palier `SAFE` (T-642, T-983, T-984) :
        - [x] 3a : D4, T-983 et T-984 en Rust (`quality_sim.rs`, 2026-12-04) ;
-       - [ ] 3b : D5, le palier `SAFE` (T-642) ;
+       - [x] 3b : D5, le palier `SAFE` (T-642, R-1893), `SET_PILOTED`, ABI 47 (2026-12-04 ; joueur au siège
+             `driver`, drapeau `SUSPENDED` : décisions de Killian) ;
      - [ ] 4 : D8, l'API `quality()` (ADR-191 D7), l'overlay C-73 et `/axion diag dump` (T-570) ;
      - [ ] 5 : D9, les budgets (R-1850, T-007).
-  - **Manque constaté le 2026-12-03** : la section `render` d'une definition (`shadow`, `max_distance`,
-    `lod_bias`, `decals`, exemple du CDC §13) est acceptée par le schéma et lue nulle part — l'appliquer ou la
-    refuser (R-1810) ; à proposer à Killian avant la DoD de M5.
+  - [ ] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
+    `lod_bias`, `decals`, acceptée par le schéma et lue nulle part). Décision de Killian le 2026-12-04 :
+    **appliquer** `max_distance` et `lod_bias` par definition en M5, **accepter avec un avertissement**
+    « pas encore livré (M9) » `shadow` et `decals`.
   10. Definition of Done de M5, prononcée par Killian (R-2394 : toutes ses capacités fermées).
 - **Suite décidée par Killian, dans cet ordre** :
   - [x] Audit 4 : vision « développeur d'addon Java » (V3) → CAP-44 à CAP-52, axe Propriété ; onze questions

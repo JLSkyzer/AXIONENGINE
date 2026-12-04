@@ -202,6 +202,7 @@ class SimulationJournalTest {
         assertEquals(
                 "DEGRADED_2 — p95 du tick 3.42 ms pour un budget de 3.00 ms",
                 SimulationJournal.describe(2, 3_420_000L, 3_000_000L));
+        assertEquals("SAFE", SimulationJournal.levelName(SimulationJournal.SAFE_LEVEL));
         assertEquals("palier 7", SimulationJournal.levelName(7), "un palier inconnu reste nommé");
         assertEquals("palier -1", SimulationJournal.levelName(-1));
     }

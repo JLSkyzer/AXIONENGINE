@@ -44,7 +44,10 @@ public final class SimulationJournal {
     public static final int MAX_FACTS_PER_TICK = 8;
 
     /** Noms des paliers de SM-02 (§25.6), par rang : celui de {@code axion.sim.degradation_level}. */
-    private static final String[] LEVELS = {"NORMAL", "DEGRADED_1", "DEGRADED_2", "DEGRADED_3"};
+    private static final String[] LEVELS = {"NORMAL", "DEGRADED_1", "DEGRADED_2", "DEGRADED_3", "SAFE"};
+
+    /** Rang du palier {@code SAFE} (ADR-192 D5). */
+    public static final int SAFE_LEVEL = 4;
 
     /**
      * Une ligne du journal.
@@ -406,7 +409,7 @@ public final class SimulationJournal {
                     new Entry(false, "vitesse de " + assembly + " bornée (R-180)");
             case PhysicsEventCodes.Data.CLAMPED_BUDGET ->
                     new Entry(false, assembly + " endormie par la dégradation du budget de"
-                            + " simulation (FM-21)");
+                            + " simulation (FM-21) ; au palier SAFE, figée tant qu'aucun joueur n'est aux commandes");
             case PhysicsEventCodes.Data.CLAMPED_STACKING ->
                     new Entry(false, assembly + " agitée sur place dans un empilement : amortie,"
                             + " puis endormie si elle ne se calme pas (FM-22)");

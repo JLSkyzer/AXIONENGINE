@@ -294,6 +294,22 @@ active body cap cut by half. It goes back up one level after 30 s under 60% of t
 transition is logged with its cause (R-1880). Under overload, reproducibility gives way: that is
 the very definition of a degradation (R-1890).
 
+Three more windows over budget on the third level lead to the **`SAFE`** level (ADR-192 D5): only
+the assemblies whose **`driver` seat a player holds** stay simulated, wheels or not, together with
+everything attached to them — an attached ensemble is simulated or frozen as a whole. A vehicle driven
+by a mob or by a mod is frozen like the rest.
+
+- A frozen assembly is **stopped and kinematic**: nothing pushes it, it carries and blocks, its wheels
+  and motors pause. It **keeps its velocities** or its sleep, handed back when the level goes up again,
+  or when a player takes the wheel. Nothing is removed or teleported.
+- It is **flagged**: its bodies carry `SLEEPING` and `SUSPENDED`, a `SLEEP` event is emitted for those
+  that were awake, the log names it, the `axion.sim.safe_held` metric counts them and
+  `AxionApi.state()` returns `SAFE`.
+- A mod's impulse, force or torque on a frozen assembly is lost, as on an assembly frozen with
+  `setFrozen`. `setFrozen` keeps the last word: an assembly frozen through the API stays so once the
+  level goes up.
+- The vehicle the client predicts stays simulated on that client, whatever its own level.
+
 ## Measurements
 
 `/axion metrics export` writes the session's metrics, including the consumption and overruns of

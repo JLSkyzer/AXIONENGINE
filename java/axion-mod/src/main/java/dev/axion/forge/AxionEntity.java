@@ -2100,6 +2100,23 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
+     * {@return vrai si un joueur tient le siège {@code driver} (ADR-192 D5)} Roues ou non ; ni un mob ni un mod qui
+     * conduit ne comptent.
+     */
+    boolean pilotedByPlayer() {
+        int occupant = driverOccupant();
+        if (occupant == SeatOccupancy.FREE) {
+            return false;
+        }
+        for (Entity passenger : getPassengers()) {
+            if (passenger.getId() == occupant) {
+                return passenger instanceof Player;
+            }
+        }
+        return false;
+    }
+
+    /**
      * {@return le joueur que la correction suit (serveur, ADR-168 D4) : celui qui tient le siège {@code driver} d'un
      * véhicule, {@code null} sans} Un mod qui conduit n'en reçoit pas : rien ne prédit chez lui.
      */

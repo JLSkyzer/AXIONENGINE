@@ -18,9 +18,9 @@ use ax_model::dm::commands::{
     ApplyForce, AssemblyBodyPose, BreakJoint, CommandStreamHeader, EntityProxyDesc, JamJoint,
     MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose, SetAssemblyState,
     SetDimensionEnv, SetEnergy, SetEntityProxies, SetFrozen, SetKinematic, SetObservers,
-    SetParameters, SetPhysicsMaterials, SetSensor, SetSimMode, SetStateExport, SetVehicleInput,
-    SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield,
-    SimCommandHeader, MAX_TILE_PALETTE,
+    SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode, SetStateExport,
+    SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid,
+    SetWorldHeightfield, SimCommandHeader, MAX_TILE_PALETTE,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -203,6 +203,12 @@ fn apply_one(
             );
             let reset = read_u32(payload, 48) & move_flags::RESET != 0;
             driver.move_assembly(read_handle(payload, 0), position, rotation, reset);
+            outcome.applied += 1;
+        }
+        // ADR-192 D5 : un joueur aux commandes, ou plus.
+        opcode::SET_PILOTED => {
+            expect_len(payload, SetPiloted::BYTES)?;
+            driver.set_piloted(read_handle(payload, 0), read_u32(payload, 8) != 0);
             outcome.applied += 1;
         }
         // ADR-183 D3 : figer une assembly, ou la rendre au moteur.
@@ -1016,6 +1022,40 @@ mod tests {
             world.angular_velocity(ball).unwrap().y > 0.1,
             "le couple fait tourner"
         );
+    }
+
+    #[test]
+    fn adr192_d5_set_piloted_se_lit_et_tient_la_pilotee_en_safe() {
+        let mut driver = SimDriver::with_settings(crate::sim::SimSettings {
+            sim_budget_ns: 1_000,
+            ..crate::sim::SimSettings::default()
+        });
+        let handle = Handle::new(5, 1);
+        body_in(&mut driver, 0, handle);
+        // Douze fenêtres en dépassement : le palier `SAFE`.
+        for _ in 0..12 * crate::governor::WINDOW_TICKS {
+            driver.record_tick_duration(2_000);
+        }
+        let mut figees = |pilote: u32| {
+            let mut payload = handle.index.to_le_bytes().to_vec();
+            payload.extend_from_slice(&handle.generation.to_le_bytes());
+            payload.extend_from_slice(&pilote.to_le_bytes());
+            payload.extend_from_slice(&0u32.to_le_bytes());
+            assert_eq!(payload.len(), SetPiloted::BYTES);
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_PILOTED, &payload);
+            driver.begin_tick();
+            assert_eq!(
+                apply_command_stream(&mut driver, &bytes, 1)
+                    .unwrap()
+                    .applied,
+                1
+            );
+            driver.set_observers(0, &[ax_math::DVec3::ZERO]);
+            driver.manage_activity().safe_held
+        };
+        assert_eq!(figees(1), 0, "conduite, elle reste simulée");
+        assert_eq!(figees(0), 1, "quittée, elle se fige");
     }
 
     #[test]

@@ -123,6 +123,8 @@ assemblies attendent, inertes, sans rien perdre. Ton mod peut le savoir et le di
 ```
 
 `READY` : tout est nominal. `DEGRADED` : le moteur tourne en réduit (simulation trop chargée, ou un hook désactivé).
+`SAFE` : la surcharge est telle que seules les assemblies conduites par un joueur sont simulées, les autres sont figées
+sans rien perdre ([le palier `SAFE`](../PHYSICS.md#dégradation)).
 `DISABLED` : il ne tourne pas. Chaque cause porte le code `E-xxxx` du journal quand il y en a un.
 
 Quand AXION désactive un écouteur, une source, un canal, un contrôleur ou un widget de ton mod, l'erreur se lit aussi

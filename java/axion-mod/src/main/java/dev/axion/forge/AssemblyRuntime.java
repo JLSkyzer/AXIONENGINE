@@ -127,6 +127,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      * ne part que si elle a changé. Un corps créé repart sans conducteur, ce que le natif suppose.
      */
     private final Map<Integer, AxionEntity.DriverInput> driveSent = new HashMap<>();
+    /** Les assemblies dont le natif sait qu'un joueur tient les commandes (ADR-192 D5). */
+    private final Set<Integer> pilotedSent = new HashSet<>();
 
     /** La table de paramètres et sa version que le natif a reçues, par handle (ADR-167 D6). */
     private final Map<Integer, ParametersSent> parametersSent = new HashMap<>();
@@ -508,6 +510,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 animationSent.remove(cmd.index());
             }
             driveSent.remove(cmd.index());
+            pilotedSent.remove(cmd.index());
             parametersSent.remove(cmd.index());
             torquesSent.remove(cmd.index());
             // Le natif oublie l'export d'une assembly retirée ; une assembly créée part sans.
@@ -518,6 +521,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         // ADR-167 D9 : les contrôleurs lisent l'état du début du tick, avant que les entrées partent au natif.
         control(stream);
         drive(stream);
+        pilots(stream);
         // Le gel d'abord : une impulsion du même tick pousse une assembly qu'on vient de rendre au moteur.
         freezes(stream);
         impulses(stream);
@@ -753,6 +757,19 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             }
             stream.setVehicleInput(index, GENERATION, now.input(), now.present());
             driveSent.put(index, now);
+        });
+    }
+
+    /**
+     * Dit au natif, à chaque changement, si un joueur tient le siège {@code driver} d'une assembly (ADR-192 D5) :
+     * au palier {@code SAFE}, elles seules restent simulées. Un corps créé part sans pilote.
+     */
+    private void pilots(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            boolean now = assembly.pilotedByPlayer();
+            if (now ? pilotedSent.add(index) : pilotedSent.remove(index)) {
+                stream.setPiloted(index, GENERATION, now);
+            }
         });
     }
 
@@ -1050,6 +1067,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         rootNodes.clear();
         animationSent.clear();
         driveSent.clear();
+        pilotedSent.clear();
         torquesSent.clear();
         parametersSent.clear();
         exporting.clear();

@@ -521,7 +521,10 @@ impl PhysicsWorld {
         linvel: Vec3,
         angvel: Vec3,
     ) {
-        // Endormi par la gestion d'activité, il en sort : ses vitesses gelées ne valent plus.
+        // Tenu par `SAFE` ou endormi par la gestion d'activité, il en sort : ses vitesses gelées ne valent plus.
+        if let Some(assembly) = self.identity.get(&id).map(|identity| identity.assembly) {
+            self.release_safe(crate::sim::handle_key(assembly));
+        }
         self.forced_sleep.remove(&id);
         let Some(body) = self.inner.bodies.get_mut(id.handle()) else {
             return;

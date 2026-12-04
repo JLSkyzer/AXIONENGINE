@@ -914,7 +914,8 @@ pub struct BodyState {
     pub handle: BodyHandle,
     pub position: [f64;3], pub rotation: [f32;4],
     pub lin_vel: [f32;3],  pub ang_vel: [f32;3],
-    pub flags: u32,        // SLEEPING, TOUCHING_GROUND, IN_FLUID, CLAMPED, DEFORMED, DAMAGED
+    pub flags: u32,        // SLEEPING, TOUCHING_GROUND, IN_FLUID, CLAMPED, DEFORMED, DAMAGED,
+                           // SUSPENDED : vitesses gelées, rendues au réveil (ADR-153 D4, R-1893)
 }
 ```
 
@@ -5539,7 +5540,7 @@ public interface AxionApi {
     static Optional<AxionApi> getIfReady();
 
     ApiVersion        version();
-    RuntimeState      state();       // ADR-191 D1 : READY, DEGRADED, DISABLED (R-1763, amendement A43)
+    RuntimeState      state();       // ADR-191 D1 : READY, DEGRADED, SAFE, DISABLED (R-1763, amendements A43, A44)
     List<StateCause>  stateCauses(); // pourquoi, avec le code E-xxxx quand il y en a un ; vide à l'état nominal
     QualityProfile    quality();
     AssetService      assets();
@@ -5666,7 +5667,7 @@ public interface PartView {
 - R-1760 : tous les événements sont émis sur le **thread autoritatif**, dans la phase `TICK_COLLECT`. Aucun événement depuis un worker.
 - R-1761 : un handler qui lève une exception est isolé, journalisé avec le mod propriétaire quand il est identifiable, et désactivé après 5 échecs.
 - R-1762 : `ImpactSpec.Builder.build()` **valide et borne** toutes les valeurs : un mod tiers ne peut pas injecter une énergie aberrante.
-- R-1763 : **l'état du moteur se lit** (ADR-191 D1, amendement A43). `state()` vaut `READY` au régime nominal ; `DEGRADED` quand un palier de la dégradation de la simulation (25.6) ou un hook désactivé (`E-1010`) le réduit ; `DISABLED` avant le démarrage, après un démarrage refusé, ou quand le contexte natif ne répond plus — une panic l'a empoisonné (25.7, `E-2000`), et AXION reste inactif jusqu'au redémarrage. `stateCauses()` dit chaque cause en une ligne, avec son code quand il en a un. AXION installé mais désactivé se rend toujours par `AxionApi.get()`.
+- R-1763 : **l'état du moteur se lit** (ADR-191 D1, amendement A43). `state()` vaut `READY` au régime nominal ; `DEGRADED` quand un palier de la dégradation de la simulation (25.6) ou un hook désactivé (`E-1010`) le réduit ; `SAFE` au palier `SAFE` de cette dégradation (R-1893, ADR-192, amendement A44) ; `DISABLED` avant le démarrage, après un démarrage refusé, ou quand le contexte natif ne répond plus — une panic l'a empoisonné (25.7, `E-2000`), et AXION reste inactif jusqu'au redémarrage. `stateCauses()` dit chaque cause en une ligne, avec son code quand il en a un. AXION installé mais désactivé se rend toujours par `AxionApi.get()`.
 - R-1764 : **le diagnostic se lit** (ADR-191 D2, amendement A43). `diagnostics().recentErrors()` rend les lignes `WARN` et `ERROR` des journaux d'AXION qui portent un code `E-xxxx`, les 500 dernières au plus, avec leur heure et le mod en cause quand AXION le connaît (écouteur, source, canal, contrôleur ou widget en faute) ; `metric(nom)` rend une métrique de l'export (R-502). En lecture seule, pour ce processus ; rien n'est écrit ni envoyé (R-440).
 
 ## 23.3 Points d'extension
@@ -5990,6 +5991,7 @@ SAFE        seules les assemblies pilotées par un joueur sont simulées ;
 - R-1890 : la dégradation ne modifie jamais le résultat de la simulation d'une façon non observable : elle endort, elle diffère, elle réduit la finesse — elle ne supprime ni ne téléporte.
 - R-1891 : en mode `SAFE`, les impacts en attente sont **conservés** et traités progressivement. Aucun dommage n'est perdu à cause d'une surcharge (T-848).
 - R-1892 : le mode `SAFE` reste jouable.
+- R-1893 : **qui reste simulé en `SAFE`** (ADR-192 D5, amendement A44). Une assembly est pilotée quand **un joueur tient son siège `driver`**, avec ou sans roues ; un mob ou un mod qui conduit ne compte pas. Java le dit au natif à chaque changement par `SET_PILOTED` (opcode 34, ABI 47) ; le véhicule qu'un client prédit y est toujours piloté. Un ensemble attaché se simule dès qu'une de ses assemblies est pilotée, et se fige entier sinon. Une assembly figée est cinématique et à l'arrêt, ses vitesses ou son sommeil gardés puis rendus ; elle porte `SLEEPING` et `SUSPENDED`, émet `SLEEP` et un `CLAMPED` de code 2, et `axion.sim.safe_held` la compte ; les impulsions, forces et couples qu'elle reçoit sont perdus. Une assembly figée par l'API (ADR-183) reste à l'API (T-642).
 
 ## 25.7 Modes SAFE et DISABLED
 

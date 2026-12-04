@@ -981,6 +981,14 @@ impl SimDriver {
     /// vitesse qu'il avait ; un corps endormi naturellement n'est jamais réveillé.
     /// Endort, jamais ne supprime. Rend les comptes du tick, que la frontière journalise.
     pub fn manage_activity(&mut self) -> ActivityReport {
+        // ADR-192 D5 : au palier `SAFE`, ce qu'aucun joueur ne conduit se fige avant la gestion ; en deçà,
+        // tout revient au moteur.
+        let safe = self.governor.level() >= DegradationLevel::Safe;
+        let safe_held = self
+            .dimensions
+            .values_mut()
+            .map(|sim| sim.world.apply_safe(safe))
+            .sum();
         let limits = self.activity_limits();
         let mut candidates = Vec::new();
         for (&dimension, sim) in &mut self.dimensions {
@@ -1005,6 +1013,7 @@ impl SimDriver {
             .sum();
         let mut report = ActivityReport {
             over_cap: in_reach > limits.nominal_cap,
+            safe_held,
             ..ActivityReport::default()
         };
         let decisions = activity::plan(&candidates, limits);
@@ -1969,6 +1978,13 @@ impl SimDriver {
         }
     }
 
+    /// Applique `SET_PILOTED` (ADR-192 D5) : un joueur est, ou n'est plus, aux commandes d'une assembly. Faux pour
+    /// une assembly inconnue.
+    pub fn set_piloted(&mut self, handle: Handle, piloted: bool) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_piloted(handle, piloted))
+    }
+
     /// Applique `SET_FROZEN` (ADR-183 D3) : fige une assembly, ou la rend au moteur, à l'arrêt. Faux pour une assembly
     /// inconnue.
     pub fn set_frozen(&mut self, handle: Handle, frozen: bool) -> bool {
@@ -2792,6 +2808,176 @@ mod tests {
             .find(|state| state.handle == Handle::new(index, 1))
             .expect("corps rapporté")
             .lin_vel
+    }
+
+    /// Le palier SAFE atteint : douze fenêtres en dépassement.
+    fn en_safe(driver: &mut SimDriver) {
+        fenetres(driver, 12, 2_000);
+        assert_eq!(driver.degradation_level(), DegradationLevel::Safe);
+    }
+
+    fn drapeaux(driver: &mut SimDriver, index: u32) -> u32 {
+        driver
+            .collect_states()
+            .into_iter()
+            .find(|state| state.handle == Handle::new(index, 1))
+            .expect("corps rapporté")
+            .flags
+    }
+
+    #[test]
+    fn t642_en_safe_seul_le_conduit_par_un_joueur_est_simule_le_reste_attend_intact() {
+        use ax_model::dm::physics::{body_state_flags, event_data, event_kind};
+        let mut driver = pilote_degradable(128.0, 2048);
+        bille_en(&mut driver, 0, Handle::new(1, 1), [0.0, 0.0, 0.0]);
+        bille_en(&mut driver, 0, Handle::new(2, 1), [0.0, 0.0, 10.0]);
+        for index in [1, 2] {
+            driver.apply_impulse(
+                Handle::new(index, 1),
+                Vec3::new(500.0, 0.0, 0.0),
+                Vec3::ZERO,
+                false,
+            );
+        }
+        assert!(driver.set_piloted(Handle::new(1, 1), true));
+        assert!(
+            !driver.set_piloted(Handle::new(9, 1), true),
+            "assembly inconnue"
+        );
+        driver.advance_all(0.05);
+        let vitesse = vitesse_de(&mut driver, 2);
+        en_safe(&mut driver);
+        driver.world_mut(0).unwrap().drain_events();
+
+        let report = gestion_autour_de_l_origine(&mut driver);
+
+        assert_eq!(report.safe_held, 1);
+        let places = [position_de(&mut driver, 1), position_de(&mut driver, 2)];
+        for _ in 0..10 {
+            driver.advance_all(0.05);
+        }
+        assert!(
+            position_de(&mut driver, 1)[0] > places[0][0] + 0.1,
+            "le conduit avance"
+        );
+        proche(
+            position_de(&mut driver, 2),
+            places[1],
+            "l'autre est figée, sans téléportation",
+        );
+        assert_eq!(vitesse_de(&mut driver, 2), [0.0; 3]);
+        assert_eq!(
+            drapeaux(&mut driver, 2) & (body_state_flags::SLEEPING | body_state_flags::SUSPENDED),
+            body_state_flags::SLEEPING | body_state_flags::SUSPENDED,
+            "signalée"
+        );
+        let signaux: Vec<PhysicsEvent> = driver
+            .world_mut(0)
+            .unwrap()
+            .drain_events()
+            .into_iter()
+            .filter(|event| event.kind == event_kind::CLAMPED)
+            .collect();
+        assert_eq!(signaux.len(), 1);
+        assert_eq!(
+            (signaux[0].assembly_a, signaux[0].data),
+            (Handle::new(2, 1), event_data::CLAMPED_BUDGET)
+        );
+
+        // Remonté, elle repart avec la vitesse qu'elle avait.
+        fenetres(&mut driver, 6, 100);
+        assert_eq!(driver.degradation_level(), DegradationLevel::Degraded3);
+        assert_eq!(gestion_autour_de_l_origine(&mut driver).safe_held, 0);
+        assert_eq!(drapeaux(&mut driver, 2) & body_state_flags::SUSPENDED, 0);
+        assert_eq!(vitesse_de(&mut driver, 2), vitesse);
+    }
+
+    #[test]
+    fn t642_en_safe_le_volant_change_de_main_et_la_figee_suit() {
+        let mut driver = pilote_degradable(128.0, 2048);
+        bille_en(&mut driver, 0, Handle::new(1, 1), [0.0, 0.0, 0.0]);
+        bille_en(&mut driver, 0, Handle::new(2, 1), [0.0, 0.0, 10.0]);
+        assert!(driver.set_piloted(Handle::new(1, 1), true));
+        en_safe(&mut driver);
+        assert_eq!(gestion_autour_de_l_origine(&mut driver).safe_held, 1);
+
+        assert!(driver.set_piloted(Handle::new(1, 1), false));
+        assert!(driver.set_piloted(Handle::new(2, 1), true));
+        assert_eq!(gestion_autour_de_l_origine(&mut driver).safe_held, 1);
+        for index in [1, 2] {
+            driver.apply_impulse(
+                Handle::new(index, 1),
+                Vec3::new(500.0, 0.0, 0.0),
+                Vec3::ZERO,
+                false,
+            );
+        }
+        driver.advance_all(0.05);
+        assert_eq!(vitesse_de(&mut driver, 1), [0.0; 3]);
+        assert!(vitesse_de(&mut driver, 2)[0] > 0.1);
+    }
+
+    #[test]
+    fn t642_en_safe_un_ensemble_attache_se_simule_ou_se_fige_entier() {
+        let mut driver = pilote_degradable(128.0, 2048);
+        proxy_bille(&mut driver, 1, BodyKind::Dynamic, 0.0);
+        proxy_bille(&mut driver, 2, BodyKind::Dynamic, 2.0);
+        assert!(driver.apply_attach(&attache_rigide(1, 2, 2.0)));
+        en_safe(&mut driver);
+        assert_eq!(gestion_autour_de_l_origine(&mut driver).safe_held, 2);
+
+        assert!(driver.set_piloted(Handle::new(2, 1), true));
+        assert_eq!(gestion_autour_de_l_origine(&mut driver).safe_held, 0);
+    }
+
+    #[test]
+    fn t642_en_safe_une_figee_arrete_ce_qui_la_heurte_sans_se_reveiller() {
+        let mut driver = pilote_degradable(128.0, 2048);
+        bille_en(&mut driver, 0, Handle::new(1, 1), [0.0, 0.0, 0.0]);
+        bille_en(&mut driver, 0, Handle::new(2, 1), [2.0, 0.0, 0.0]);
+        assert!(driver.set_piloted(Handle::new(1, 1), true));
+        en_safe(&mut driver);
+        gestion_autour_de_l_origine(&mut driver);
+        driver.apply_impulse(
+            Handle::new(1, 1),
+            Vec3::new(2_000.0, 0.0, 0.0),
+            Vec3::ZERO,
+            false,
+        );
+        for _ in 0..20 {
+            gestion_autour_de_l_origine(&mut driver);
+            driver.advance_all(0.05);
+        }
+        proche(
+            position_de(&mut driver, 2),
+            [2.0, 0.0, 0.0],
+            "elle ne cède pas",
+        );
+        assert!(position_de(&mut driver, 1)[0] < 1.1, "et arrête le conduit");
+    }
+
+    #[test]
+    fn t642_en_safe_figer_par_l_api_reprend_la_main() {
+        let mut driver = pilote_degradable(128.0, 2048);
+        bille_en(&mut driver, 0, Handle::new(1, 1), [0.0, 0.0, 0.0]);
+        driver.apply_impulse(
+            Handle::new(1, 1),
+            Vec3::new(500.0, 0.0, 0.0),
+            Vec3::ZERO,
+            false,
+        );
+        driver.advance_all(0.05);
+        en_safe(&mut driver);
+        gestion_autour_de_l_origine(&mut driver);
+        assert!(driver.set_frozen(Handle::new(1, 1), true));
+        assert_eq!(gestion_autour_de_l_origine(&mut driver).safe_held, 0);
+
+        // Rendue au moteur en SAFE, sans joueur : figée de nouveau, à l'arrêt.
+        assert!(driver.set_frozen(Handle::new(1, 1), false));
+        assert_eq!(gestion_autour_de_l_origine(&mut driver).safe_held, 1);
+        fenetres(&mut driver, 6, 100);
+        gestion_autour_de_l_origine(&mut driver);
+        assert_eq!(vitesse_de(&mut driver, 1), [0.0; 3]);
     }
 
     #[test]
