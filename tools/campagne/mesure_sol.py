@@ -76,7 +76,7 @@ def mesurer(arbre: Path, etiquette: str, profil: bool = False) -> Path:
     try:
         with open(sortie_serveur, "w", encoding="utf-8") as sortie:
             serveur = subprocess.Popen([str(gradle), ":axion-mod:runServer"], cwd=arbre, env=environnement,
-                                       stdout=sortie, stderr=subprocess.STDOUT)
+                                       stdin=subprocess.DEVNULL, stdout=sortie, stderr=subprocess.STDOUT)
         try:
             debut = time.monotonic()
             while serveur.poll() is None:

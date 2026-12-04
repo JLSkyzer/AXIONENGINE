@@ -167,8 +167,10 @@ def campagne(paliers: str, avec_client: bool = False, profil: bool = False, port
         (CLIENT / "config").mkdir(parents=True, exist_ok=True)
     familles: dict[int, dict[str, float]] = {}
     with open(journal, "w", encoding="utf-8") as sortie:
+        # Une entrée propre à chaque lancement : héritant du même tube, le client attendait que le serveur, qui
+        # lit le sien, s'arrête (2026-12-05).
         serveur = subprocess.Popen([str(GRADLE), ":axion-mod:runServer"], cwd=RACINE, env=environnement,
-                                   stdout=sortie, stderr=subprocess.STDOUT)
+                                   stdin=subprocess.DEVNULL, stdout=sortie, stderr=subprocess.STDOUT)
     try:
         depart = time.monotonic()
         lu = 0
@@ -189,7 +191,7 @@ def campagne(paliers: str, avec_client: bool = False, profil: bool = False, port
             if avec_client and client is None and "Done (" in texte:
                 sortie_client = open(SORTIES / "client.log", "w", encoding="utf-8")
                 commande = [str(GRADLE), ":axion-mod:runEssaiClientMesure"] + (["-PmesureProfil"] if profil else [])
-                client = subprocess.Popen(commande, cwd=RACINE,
+                client = subprocess.Popen(commande, cwd=RACINE, stdin=subprocess.DEVNULL,
                                           stdout=sortie_client, stderr=subprocess.STDOUT)
             if client is not None and client.poll() is not None and "[mesure] terminee" not in texte:
                 raise RuntimeError(f"client sorti avant la fin (voir {SORTIES / 'client.log'})")

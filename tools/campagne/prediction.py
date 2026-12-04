@@ -49,6 +49,7 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parents[2]
 GRADLE = RACINE / ("gradlew.bat" if os.name == "nt" else "gradlew")
 JOURNAL_SERVEUR = RACINE / ".runs/server/logs/latest.log"
+MONDE = RACINE / ".runs/server/essai-prediction"
 ESSAI = RACINE / ".runs/essai-prediction"
 RAPPORT = ESSAI / "rapport-prediction.txt"
 SORTIES = RACINE / ".runs/campagne/prediction"
@@ -81,6 +82,9 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     nom = f"{vehicule}-{latence}-{gigue}" + ("-mixte" if sol_mixte else "")
     for fichier in (JOURNAL_SERVEUR, RAPPORT):
         fichier.unlink(missing_ok=True)
+    # Un monde neuf : les véhicules d'un essai d'avant, que le journal latéral rend, heurtaient le nouveau à sa pose
+    # avant que l'essai ne les retire — posé 5 cm à côté, 73 % de corrections démenties (2026-12-05).
+    shutil.rmtree(MONDE, ignore_errors=True)
     # Les défauts du dépôt, pas une configuration générée par un lancement d'avant : un budget de rejeu de 2 ms, resté
     # d'un fichier du 2026-11-13, a faussé une campagne entière. Chaque côté régénère les siens au démarrage.
     for dossier in (RACINE / ".runs/server/config", ESSAI / "config"):
@@ -112,8 +116,10 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         # sa prédiction (2026-11-18).
         shutil.rmtree(ESSAI / "axion-film", ignore_errors=True)
     with open(SORTIES / f"serveur-{nom}.log", "w", encoding="utf-8") as sortie:
+        # Une entrée propre à chaque lancement : héritant du même tube, le client attendait que le serveur, qui
+        # lit le sien, s'arrête (2026-12-05).
         serveur = subprocess.Popen([str(GRADLE), ":axion-mod:runServer"], cwd=RACINE, env=environnement,
-                                   stdout=sortie, stderr=subprocess.STDOUT)
+                                   stdin=subprocess.DEVNULL, stdout=sortie, stderr=subprocess.STDOUT)
     try:
         debut = time.monotonic()
         while not (JOURNAL_SERVEUR.exists() and "Done (" in JOURNAL_SERVEUR.read_text("utf-8", "replace")):
@@ -128,8 +134,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                             ["-PessaiTp", "-PessaiProlonger=3"] if tp else []) + (
                             [f"-PessaiEchelle={echelle}", "-PessaiProlonger=3"] if echelle else []) + (
                             ["-PessaiBasculer=contact", "-PessaiBasculeTick=20"] if energie else [])
-            client = subprocess.run(commande, cwd=RACINE, stdout=sortie, stderr=subprocess.STDOUT,
-                                    timeout=CLIENT_MAX_S)
+            client = subprocess.run(commande, cwd=RACINE, stdin=subprocess.DEVNULL, stdout=sortie,
+                                    stderr=subprocess.STDOUT, timeout=CLIENT_MAX_S)
         if client.returncode != 0:
             raise RuntimeError(f"client sorti en {client.returncode} (voir {SORTIES / f'client-{nom}.log'})")
         # Le serveur d'essai s'arrête de lui-même quand son conducteur part.

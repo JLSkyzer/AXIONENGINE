@@ -3114,3 +3114,13 @@ fixe de ticks sont tombés dans les lots chargés, un jour l'un, un autre jour t
 session tournant à côté : il laissait 100 000 tours de `yield_now` au worker | Une attente de test sur un autre thread se
 borne par une durée, jamais par un nombre de tours.**
 
+**[2026-12-05] | Campagne de prédiction perdue deux fois (« T-415 absent du rapport ») : lancée d'un script en
+arrière-plan, le serveur et le client Gradle héritaient du même tube en entrée ; le client est resté bloqué jusqu'à ce
+que le serveur d'essai, sans conducteur, s'arrête au bout de 5 min | Un script qui lance deux processus de jeu leur
+donne à chacun une entrée propre (`stdin=subprocess.DEVNULL`). Devant un client « lent à démarrer », comparer l'heure
+de naissance de son démon Gradle à la fin du serveur : à 2 s près, c'est un blocage, pas de la lenteur.**
+
+**[2026-12-05] | Une passe de prédiction à 73 % de corrections démenties : le monde d'essai gardait les véhicules des
+essais précédents, et le véhicule neuf apparaissait poussé de 5 cm avant qu'ils ne soient retirés | Une mesure en jeu
+part d'un monde neuf. Un verdict qui change d'une passe à l'autre sans changement de code : comparer d'abord la pose
+de départ et l'état du monde, avant le code.**

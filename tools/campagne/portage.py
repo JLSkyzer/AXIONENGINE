@@ -154,8 +154,10 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
     sortie_regard = None
     journal_serveur = SORTIES / f"serveur-{latence}.log"
     with open(journal_serveur, "w", encoding="utf-8") as sortie:
+        # Une entrée propre à chaque lancement : héritant du même tube, le client attendait que le serveur, qui
+        # lit le sien, s'arrête (2026-12-05).
         serveur = subprocess.Popen([str(GRADLE), ":axion-mod:runServer"], cwd=RACINE, env=environnement,
-                                   stdout=sortie, stderr=subprocess.STDOUT)
+                                   stdin=subprocess.DEVNULL, stdout=sortie, stderr=subprocess.STDOUT)
     try:
         debut = time.monotonic()
         while not (JOURNAL_SERVEUR.exists() and "Done (" in JOURNAL_SERVEUR.read_text("utf-8", "replace")):
@@ -165,7 +167,8 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
         if observateur:
             sortie_regard = open(SORTIES / f"observateur-{latence}.log", "w", encoding="utf-8")
             commande = [str(GRADLE), ":axion-mod:runEssaiClientObservateur"] + (["-PessaiFilm"] if film else [])
-            regard = subprocess.Popen(commande, cwd=RACINE, stdout=sortie_regard, stderr=subprocess.STDOUT)
+            regard = subprocess.Popen(commande, cwd=RACINE, stdin=subprocess.DEVNULL, stdout=sortie_regard,
+                                      stderr=subprocess.STDOUT)
         journal_client = SORTIES / f"client-{latence}.log"
         with open(journal_client, "w", encoding="utf-8") as sortie:
             commande = [str(GRADLE), ":axion-mod:runEssaiClientPorteur", f"-PessaiLatence={latence}",
@@ -174,8 +177,8 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
             commande += ["-PessaiFilm"] if film and not observateur else []
             commande += ["-PessaiAscenseur"] if ascenseur else []
             commande += ["-PessaiProfil"] if profil else []
-            client = subprocess.run(commande, cwd=RACINE, stdout=sortie, stderr=subprocess.STDOUT,
-                                    timeout=CLIENT_MAX_S)
+            client = subprocess.run(commande, cwd=RACINE, stdin=subprocess.DEVNULL, stdout=sortie,
+                                    stderr=subprocess.STDOUT, timeout=CLIENT_MAX_S)
         if client.returncode != 0 and not assis and not poussee:
             raise RuntimeError(f"client sorti en {client.returncode} (voir {journal_client})")
         # Le serveur d'essai s'arrête de lui-même quand son joueur part.
