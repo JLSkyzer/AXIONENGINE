@@ -485,6 +485,12 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
         return graph.ensemble(assembly.getUUID());
     }
 
+    /** Aucune attache vivante, en file ou à rétablir, et aucun chunk tenu à rendre. */
+    @Override
+    public boolean quiet() {
+        return live.isEmpty() && pending.isEmpty() && restoring.isEmpty() && heldChunks.isEmpty();
+    }
+
     @Override
     public SimCommandStream commandsForTick(long tick) {
         SimCommandStream stream = new SimCommandStream();

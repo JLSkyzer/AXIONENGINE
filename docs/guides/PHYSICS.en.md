@@ -311,6 +311,14 @@ by a mob or by a mod is frozen like the rest.
   level goes up.
 - The vehicle the client predicts stays simulated on that client, whatever its own level.
 
+## A world with nothing to simulate
+
+A tick whose previous collection was empty and that has nothing to send to the native side or to follow — no assembly,
+command, attachment, world tile, compiling asset, trace or ongoing degradation — calls neither the command providers
+nor the native side: without bodies, a step changes nothing. The first assembly brings the whole cycle back on that very
+tick. What these idle ticks still cost is measured against `budgets.idle_hook_ns`; above it at p95 for three windows of
+100 ticks in a row, the log says so once (ADR-192 D9).
+
 ## Measurements
 
 `/axion metrics export` writes the session's metrics, including the consumption and overruns of

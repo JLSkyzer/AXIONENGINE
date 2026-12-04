@@ -465,6 +465,12 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         return assembly.getId();
     }
 
+    /** Aucune assembly dotée d'un corps ou à suivre, aucune création en file, aucune commande en attente. */
+    @Override
+    public boolean quiet() {
+        return ledger.bodies() == 0 && ledger.aside() == 0 && loading.size() == 0 && awaiting.isEmpty() && pending.isEmpty();
+    }
+
     @Override
     public SimCommandStream commandsForTick(long tick) {
         rebind();

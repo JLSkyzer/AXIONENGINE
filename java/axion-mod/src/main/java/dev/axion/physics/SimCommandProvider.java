@@ -18,4 +18,12 @@ public interface SimCommandProvider {
      * @param tick numéro du tick courant
      */
     SimCommandStream commandsForTick(long tick);
+
+    /**
+     * {@return vrai si ce fournisseur n'a rien à dire ni à suivre : un tick sans corps peut alors se passer de lui et du
+     * natif ({@link IdleGate})} Faux par défaut.
+     */
+    default boolean quiet() {
+        return false;
+    }
 }

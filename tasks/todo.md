@@ -4196,6 +4196,12 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [x] 5a (2026-12-04) : `budgets.render_prep_ns = 0` veut dire sans limite des deux côtés (R-300).
        - [x] 5b : `budgets.asset_ns_per_tick = 0` laisse aussi les definitions sans limite (elles tombaient à une par tick).
        - [x] 5c (2026-12-04, décision de Killian) : `budgets.sim_ns_per_tick = 0` veut dire sans limite, la simulation ne se dégrade plus.
+       - [x] 5d (2026-12-04, décision de Killian « réduire le coût ») : le tick à vide saute la simulation (R-403,
+             `IdleGate`) — 204 µs → 13 µs en médiane sur serveur dédié (`docs/mesures/ADR-192-tick-a-vide-2026-12-04.md`).
+       - [ ] 5e (décision de Killian « cran de qualité ») : `budgets.max_triangles_frame` entre dans la chaîne du rendu.
+       - [ ] 5f (décision de Killian « étaler les créations ») : `budgets.submit_ns` ralentit la file des créations.
+       - [ ] 5g : T-007 confronte le registre à l'inventaire (colonnes surcharge et repli en 25.2 ;
+             `persistence.journal_ns_per_tick` manque à la table) ; puis grille D7 d'ADR-192.
   - [x] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
     `lod_bias`, `decals`, acceptée par le schéma et lue nulle part). Décision de Killian le 2026-12-04 :
     **appliquer** `max_distance` et `lod_bias` par definition en M5, **accepter avec un avertissement**

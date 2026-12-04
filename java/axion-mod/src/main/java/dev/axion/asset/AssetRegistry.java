@@ -583,7 +583,16 @@ public final class AssetRegistry {
 
     /** {@return vrai si aucun asset n'attend plus rien} */
     public boolean isSettled() {
-        return !variantsToSync && entries.values().stream().noneMatch(entry -> entry.state().isPending());
+        if (variantsToSync) {
+            return false;
+        }
+        // Une boucle plutôt qu'un flux : le tick à vide la parcourt, souvent avant que la JVM l'ait compilée.
+        for (AssetEntry entry : entries.values()) {
+            if (entry.state().isPending()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** {@return les diagnostics accumules, chacun emis une seule fois} */

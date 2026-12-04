@@ -65,6 +65,12 @@ public final class EntityPresenceBridge implements SimCommandProvider {
         this.assemblies = assemblies;
     }
 
+    /** Sans assembly, ni joueurs observateurs ni entités autour n'ont d'effet : tout repart avec la première. */
+    @Override
+    public boolean quiet() {
+        return assemblies.quiet();
+    }
+
     @Override
     public SimCommandStream commandsForTick(long tick) {
         Map<Level, List<EntityProxySelector.Assembly>> zones = new HashMap<>();

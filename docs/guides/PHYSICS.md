@@ -314,6 +314,14 @@ mod conduit est figé comme le reste.
   remontée.
 - Le véhicule que le client prédit reste simulé chez lui, quel que soit le palier du client.
 
+## Un monde sans rien à simuler
+
+Un tick dont la récolte précédente était vide et qui n'a rien à porter au natif ni à en suivre — ni assembly, ni
+commande, ni attache, ni tuile du monde, ni asset en compilation, ni trace, ni dégradation en cours — n'appelle ni les
+fournisseurs de commandes ni le natif : sans corps, un pas ne change rien. La première assembly rend le cycle entier au
+tick même. Ce que coûtent encore ces ticks à vide se mesure sous `budgets.idle_hook_ns` ; au-delà au p95 trois
+fenêtres de 100 ticks de suite, le journal le dit une fois (ADR-192 D9).
+
 ## Mesures
 
 `/axion metrics export` écrit les métriques de la session, dont la consommation et les

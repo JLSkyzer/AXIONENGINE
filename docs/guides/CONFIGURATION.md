@@ -115,7 +115,7 @@ alors ignorée (R-1830).
 | `render_prep_ns` | entier | `2000000` | `0..` | non | non | Budget de préparation du rendu, en nanosecondes par frame ; 0 : sans limite. |
 | `occlusion_ns` | entier | `800000` | `0..` | non | non | Budget de l'occlusion culling logiciel, en nanosecondes par frame. |
 | `asset_ns_per_tick` | entier | `1000000` | `0..` | non | non | Budget du chargement et de la compilation d'assets, en nanosecondes par tick ; 0 : sans limite. |
-| `idle_hook_ns` | entier | `50000` | `0..` | non | non | Surcoût maximal des hooks Forge par tick lorsqu'aucune assembly n'est présente, en nanosecondes. |
+| `idle_hook_ns` | entier | `50000` | `0..` | non | non | Surcoût maximal d'un tick sans rien à simuler, en nanosecondes ; dépassé au p95 trois fenêtres de 100 ticks de suite, il se dit une fois au journal. |
 | `submit_ns` | entier | `200000` | `0..` | non | non | Budget de soumission des commandes de rendu, en nanosecondes par frame. |
 | `native_mem_bytes` | entier | `536870912` | `0..` | non | non | Plafond de mémoire native, en octets. |
 | `deform_mem_bytes` | entier | `134217728` | `0..` | non | non | Plafond de mémoire des champs de déformation, en octets. |

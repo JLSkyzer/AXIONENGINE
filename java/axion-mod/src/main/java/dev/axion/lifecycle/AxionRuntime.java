@@ -23,6 +23,7 @@ import dev.axion.definition.TireProfiles;
 import dev.axion.definition.VehicleExtensions;
 import dev.axion.physics.CollectResult;
 import dev.axion.physics.DegradationGauges;
+import dev.axion.physics.IdleGate;
 import dev.axion.physics.NativeSimulation;
 import dev.axion.physics.SimCommandProvider;
 import dev.axion.physics.SimCommandStream;
@@ -175,6 +176,9 @@ public final class AxionRuntime {
 
     /** Le dernier tick n'a simulé ni corps ni événement. */
     private boolean lastTickIdle;
+
+    /** Ce qui fait d'un tick à vide un tick sans simulation, et dit son coût (ADR-192 D9) ; né avec le pilote. */
+    private IdleGate idleGate;
 
     /** INV-19 : le hook de tick à vide, mesuré côté Java (ADR-133 D1). */
     private static final JavaMetrics.Budget IDLE_HOOK =
@@ -542,9 +546,21 @@ public final class AxionRuntime {
             // INV-19 : un tick sans corps ni événement ne coûte que ce passage, que
             // `budgets.idle_hook_ns` plafonne.
             if (lastTickIdle) {
-                IDLE_HOOK.report(System.nanoTime() - started, idleHookBudgetNs);
+                long now = System.nanoTime();
+                IDLE_HOOK.report(now - started, idleHookBudgetNs);
+                if (idleGate != null) {
+                    idleGate.idleTick(now - started, now).ifPresent(line -> simulationJournal.note(true, line));
+                }
             }
         });
+    }
+
+    /** {@return vrai si aucun asset ni aucune definition du serveur n'attend sa compilation} */
+    private boolean assetsSettled() {
+        AssetRegistry registry = assets;
+        DefinitionCompilation compiling = compilation;
+        return (registry == null || registry.isSettled())
+                && (remoteDefinitions || compiling == null || compiling.isSettled());
     }
 
     /**
@@ -556,6 +572,10 @@ public final class AxionRuntime {
      * traversée à chaque tick, et le bilan d'allocations reste équilibré (R-322).
      * L'application des états aux entités et l'envoi de commandes de dimension
      * arrivent avec la création de corps.
+     *
+     * <p>Un tick dont la dernière récolte était vide et qui n'a rien à porter au natif ni à en suivre — ni commande, ni
+     * assembly, ni attache, ni tuile, ni asset en compilation, ni table des matériaux changée, ni trace, ni dégradation
+     * en cours — se passe de tout cela ({@link IdleGate}, ADR-192 D9).
      *
      * <p>Un {@code collect} refusé n'est jamais un abandon silencieux (R-281) ; il
      * est journalisé, mais seulement à la transition sain → refusé, pour ne pas
@@ -571,12 +591,20 @@ public final class AxionRuntime {
      * tick lent avec le pas qui l'explique (C-15), lu dans l'export pour les seuls ticks lents.
      */
     private void driveSimulation() {
+        if (idleGate != null && simulationHealthy && trace == null && simulationJournal.degradationLevel() == 0
+                && !materialTable.changed() && assetsSettled()
+                && idleGate.skippable(commandProviders, false)) {
+            // ADR-192 D9 : rien à porter au natif ni à en suivre.
+            lastTickIdle = true;
+            return;
+        }
         if (simulation == null) {
             simulation = new NativeSimulation(outcome.context());
             // Une session native neuve n'a pas reçu la table des matériaux (ADR-149).
             materialTable.markChanged();
             simBudgetNs = outcome.config().getInt("budgets.sim_ns_per_tick");
             idleHookBudgetNs = outcome.config().getInt("budgets.idle_hook_ns");
+            idleGate = new IdleGate(idleHookBudgetNs);
         }
         long tick = platform.currentTick();
         // Étape 1 (C-40) : les commandes de tick viennent des fournisseurs Forge branchés
@@ -596,6 +624,7 @@ public final class AxionRuntime {
         CollectResult result = simulation.tick(tick, commands, 0L);
         long cycleNs = System.nanoTime() - started;
         lastTickIdle = result.bodies().isEmpty() && result.events().isEmpty();
+        idleGate.collected(result);
         // Étape 15 (C-40) : les états collectés sont réappliqués aux entités liées via le
         // puits Forge (boucle C-40 ↔ C-50). Absent → rien à piloter.
         if (stateSink != null) {
@@ -1752,6 +1781,7 @@ public final class AxionRuntime {
         // Le pilote de simulation référençait le contexte qu'on vient de fermer :
         // un redémarrage en recréera un sur le nouveau contexte.
         simulation = null;
+        idleGate = null;
         simulationHealthy = true;
         // Un nouveau contexte a un gouverneur neuf, au palier NORMAL : le journal qui suivait
         // l'ancien n'a plus rien à comparer.

@@ -123,6 +123,21 @@ public final class WorldTileBridge implements SimCommandProvider {
         MinecraftForge.EVENT_BUS.register(this);
     }
 
+    /**
+     * Aucune tuile tenue ni en file : les invalidations en attente ne désignent alors rien — une tuile désirée plus tard
+     * se lit entière —, elles se vident ici plutôt que de s'amonceler.
+     */
+    @Override
+    public boolean quiet() {
+        if (service.loadedCount() != 0 || service.pendingCount() != 0) {
+            return false;
+        }
+        for (SectionKey key = invalidated.poll(); key != null; key = invalidated.poll()) {
+            awaiting.remove(key);
+        }
+        return true;
+    }
+
     @Override
     public SimCommandStream commandsForTick(long tick) {
         for (SectionKey key = invalidated.poll(); key != null; key = invalidated.poll()) {

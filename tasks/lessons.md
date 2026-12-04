@@ -3096,3 +3096,13 @@ modification d'un crate, `cargo test --workspace --all-features` avant de commit
 budgets : il ne comparait que des lignes et un compte de pixels | Un texte affiché par Minecraft lit `§` comme un code de
 couleur, même dans `Component.literal` : aucune référence au cahier (« §19.5 ») dans un texte montré au joueur. Tout
 rendu nouveau se regarde sur sa capture avant le commit, et le verdict juge ce qui a manqué (lignes cachées, `§`).**
+
+**[2026-12-04] | Banc de rendu natif rouge sur le rayon vers `axion:test/maillon`, une seule fois : `axion:test/capteur`,
+posé dans la même rangée, emprunte `siege.gltf` (cinq blocs, sièges à ±2) et chevauchait le maillon ; la physique
+écartait les deux d'une façon qui dépend du moment | Une fixture posée dans une rangée se pose selon l'emprise de son
+asset, pas selon son nom : avant d'en ajouter une, lire la taille du modèle qu'elle emprunte, ou lui donner sa place.**
+
+**[2026-12-04] | Mesure « après » du tick à vide perdue : les commandes envoyées par l'entrée standard après un délai fixe
+ont couru pendant la compilation, le serveur les a lues à son premier tick | Une commande envoyée à un serveur de
+développement attend la ligne `Done (` de son journal, jamais un délai compté depuis le lancement de Gradle.**
+

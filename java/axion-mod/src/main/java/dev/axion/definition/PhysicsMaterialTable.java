@@ -103,6 +103,11 @@ public final class PhysicsMaterialTable {
         return index > 0 && index < ids.size() ? ids.get(index) : null;
     }
 
+    /** {@return vrai si la table a changé depuis son dernier envoi} */
+    public synchronized boolean changed() {
+        return changed;
+    }
+
     /** {@return la table encodée si elle a changé depuis l'appel précédent, sinon {@code null}} */
     public synchronized Encoded takeIfChanged() {
         if (!changed) {

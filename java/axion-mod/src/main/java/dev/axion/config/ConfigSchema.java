@@ -640,7 +640,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.INT_RANGE, 0.0, Double.MAX_VALUE, List.of()),
                     false,
                     false,
-                    "Surcoût maximal des hooks Forge par tick lorsqu'aucune assembly n'est présente, en nanosecondes."),
+                    "Surcoût maximal d'un tick sans rien à simuler, en nanosecondes ; dépassé au p95 trois fenêtres de 100 ticks de suite, il se dit une fois au journal."),
             new Option(
                     "budgets.submit_ns",
                     Kind.INTEGER,
