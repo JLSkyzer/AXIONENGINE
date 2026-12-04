@@ -3,12 +3,18 @@ package dev.axion.forge.client;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.axion.AxionMod;
+import dev.axion.config.ConfigLoader;
+import dev.axion.config.ConfigSchema.Scope;
 import dev.axion.debug.DebugOverlays;
 import dev.axion.debug.DevMode;
+import dev.axion.diag.DiagDump;
+import dev.axion.diag.DiagReport;
+import dev.axion.diag.ErrorHistory;
 import dev.axion.diag.MetricsExport;
 import dev.axion.quality.QualityCommands;
 import dev.axion.quality.QualityLevel;
 import dev.axion.quality.QualitySubsystem;
+import dev.axion.forge.DiagInstall;
 import dev.axion.forge.RuntimeAccess;
 import dev.axion.lifecycle.AxionRuntime;
 import java.io.IOException;
@@ -24,12 +30,14 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.loading.FMLPaths;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Commandes client d'AXION (C-71) : {@code /axion debug <overlay> on|off} (C-67, ADR-121),
- * {@code /axion metrics export client} (ADR-133 D1, ADR-144) et {@code /axion render quality} (R-842, ADR-192 D8).
+ * {@code /axion metrics export client} (ADR-133 D1, ADR-144), {@code /axion render quality} (R-842, ADR-192 D8) et
+ * {@code /axion diag dump client} (R-442).
  *
  * <p>L'état d'un overlay et les niveaux de qualité sont propres au client (R-800) : la commande ne quitte pas le
  * client. Sa racine {@code axion} ne porte que ces branches complètes ; Forge transmet au serveur
@@ -58,8 +66,9 @@ public final class AxionClientCommands {
     }
 
     /**
-     * Ajoute {@code /axion debug <overlay> on|off}, {@code /axion metrics export client} et
-     * {@code /axion render quality [<sous-système> [<niveau|auto>]]} au répartiteur des commandes client.
+     * Ajoute {@code /axion debug <overlay> on|off}, {@code /axion metrics export client},
+     * {@code /axion render quality [<sous-système> [<niveau|auto>]]} et {@code /axion diag dump client} au répartiteur
+     * des commandes client.
      *
      * @param dispatcher répartiteur des commandes client
      */
@@ -95,9 +104,13 @@ public final class AxionClientCommands {
             }
             quality.then(branch);
         }
+        LiteralArgumentBuilder<CommandSourceStack> diag = Commands.literal("diag")
+                .then(Commands.literal("dump")
+                        .then(Commands.literal("client").executes(context -> dumpClient(context.getSource()))));
         dispatcher.register(Commands.literal("axion")
                 .then(debug)
                 .then(metrics)
+                .then(diag)
                 .then(Commands.literal("render").then(quality)));
     }
 
@@ -155,6 +168,49 @@ public final class AxionClientCommands {
         }
         LOGGER.info("AXION : métriques du client exportées dans {} par {}", target, source.getTextName());
         source.sendSuccess(() -> Component.literal("AXION : métriques du client exportées dans " + target), false);
+        return 1;
+    }
+
+    /**
+     * Écrit l'archive de diagnostic de ce client (R-442) : celle du serveur, plus ce que lui seul connaît — la machine
+     * graphique, les capacités du rendu, la qualité et ses causes, sa configuration. Les noms des joueurs vus sont
+     * masqués.
+     */
+    private static int dumpClient(CommandSourceStack source) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        Path gameDir = runtime == null ? null : runtime.gameDir();
+        if (gameDir == null) {
+            source.sendFailure(Component.literal("AXION : répertoire de jeu inconnu"));
+            return 0;
+        }
+        List<DiagDump.Section> sections = new ArrayList<>(DiagReport.sections(runtime, DiagInstall.versions(),
+                DiagInstall.mods(), ErrorHistory.GLOBAL.recent()));
+        List<String> graphics = new ArrayList<>();
+        graphics.add(RenderHardware.probe().describe());
+        if (runtime.renderCapabilities() != null) {
+            graphics.addAll(runtime.renderCapabilities().describe());
+        }
+        sections.add(new DiagDump.Section("rendu.txt", graphics));
+        sections.add(new DiagDump.Section("qualite.txt", QualityCommands.report(AxionRenderPass.quality())));
+        sections.add(new DiagDump.Section("configuration-client.txt", DiagReport.configuration(
+                ConfigLoader.load(Scope.CLIENT, FMLPaths.CONFIGDIR.get(), System.getProperties()))));
+        Minecraft minecraft = Minecraft.getInstance();
+        List<String> players = new ArrayList<>();
+        players.add(minecraft.getUser().getName());
+        if (minecraft.getConnection() != null) {
+            minecraft.getConnection().getOnlinePlayers()
+                    .forEach(info -> players.add(info.getProfile().getName()));
+        }
+        Path target;
+        try {
+            target = DiagDump.write(gameDir, "diag-client-", sections, LocalDateTime.now(),
+                    new DiagDump.Redaction(players, System.getProperty("user.home", "")));
+        } catch (IOException failure) {
+            source.sendFailure(Component.literal("AXION : archive de diagnostic impossible — " + failure.getMessage()));
+            return 0;
+        }
+        LOGGER.info("AXION : /axion diag dump client demandé par {} — {}", source.getTextName(), target);
+        source.sendSuccess(() -> Component.literal("AXION : diagnostic du client écrit dans " + target), false);
         return 1;
     }
 

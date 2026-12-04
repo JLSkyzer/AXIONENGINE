@@ -10,7 +10,10 @@ import dev.axion.diag.AssetsReport;
 import dev.axion.diag.DefinitionsReport;
 import dev.axion.diag.BenchRunner;
 import dev.axion.diag.BuildInfo;
+import dev.axion.diag.DiagDump;
+import dev.axion.diag.DiagReport;
 import dev.axion.diag.EntityMetrics;
+import dev.axion.diag.ErrorHistory;
 import dev.axion.diag.MetricsExport;
 import dev.axion.diag.MetricsReport;
 import dev.axion.diag.SchemaTwoWriter;
@@ -84,6 +87,10 @@ final class AxionCommands {
                                     // l'afficher.
                                     return send(context.getSource(), StatusReport.of(runtime));
                                 }))
+                        // R-442 : l'archive de diagnostic, locale.
+                        .then(Commands.literal("diag")
+                                .then(Commands.literal("dump")
+                                        .executes(context -> dump(context.getSource(), runtime))))
                         .then(Commands.literal("metrics")
                                 .executes(context -> metrics(context.getSource(), runtime))
                                 .then(Commands.literal("export")
@@ -1168,6 +1175,33 @@ final class AxionCommands {
             return 0;
         }
         return send(source, MetricsReport.summary(json));
+    }
+
+    /**
+     * Écrit l'archive de diagnostic du serveur dans {@code <gameDir>/axion/diag/} (R-442) : rien n'est envoyé, et les
+     * noms des joueurs connectés sont masqués.
+     */
+    private static int dump(CommandSourceStack source, AxionRuntime runtime) {
+        Path gameDir = runtime.gameDir();
+        if (gameDir == null) {
+            source.sendFailure(Component.literal("AXION : répertoire de jeu inconnu"));
+            return 0;
+        }
+        Path target;
+        try {
+            target = DiagDump.write(gameDir, "diag-",
+                    DiagReport.sections(runtime, DiagInstall.versions(), DiagInstall.mods(),
+                            ErrorHistory.GLOBAL.recent()),
+                    LocalDateTime.now(),
+                    new DiagDump.Redaction(List.of(source.getServer().getPlayerList().getPlayerNamesArray()),
+                            System.getProperty("user.home", "")));
+        } catch (IOException failure) {
+            source.sendFailure(Component.literal("AXION : archive de diagnostic impossible — " + failure.getMessage()));
+            return 0;
+        }
+        LOGGER.info("AXION : /axion diag dump demandé par {} — {}", source.getTextName(), target);
+        source.sendSuccess(() -> Component.literal("AXION : diagnostic écrit dans " + target), true);
+        return 1;
     }
 
     /**

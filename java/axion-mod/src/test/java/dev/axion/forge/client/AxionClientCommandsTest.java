@@ -106,6 +106,19 @@ class AxionClientCommandsTest {
     }
 
     @Test
+    @DisplayName("R-442 : /axion diag dump client est une commande du client ; /axion diag dump part au serveur")
+    void dumpDuClient() {
+        CommandDispatcher<CommandSourceStack> dispatcher = arbre();
+        ParseResults<CommandSourceStack> parse = dispatcher.parse("axion diag dump client", null);
+        assertTrue(parse.getExceptions().isEmpty());
+        assertFalse(parse.getReader().canRead());
+        assertNotNull(parse.getContext().getCommand());
+        CommandSyntaxException echec = assertThrows(
+                CommandSyntaxException.class, () -> dispatcher.execute("axion diag dump", null));
+        assertEquals(CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand(), echec.getType());
+    }
+
+    @Test
     @DisplayName("ADR-121 : une autre racine que axion reste inconnue du client")
     void autreRacine() {
         CommandDispatcher<CommandSourceStack> dispatcher = arbre();

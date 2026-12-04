@@ -180,6 +180,9 @@ Dans `axion-client.toml`, `quality.<sous-système>` (`auto` par défaut) rend un
 profil retenu, les cœurs et la mémoire vidéo quand le pilote la donne (`GL_NVX_gpu_memory_info` ou
 `GL_ATI_meminfo`).
 
+`/axion diag dump client` écrit dans `<dossier du jeu>/axion/diag/` une archive locale avec cet état, les capacités du
+rendu et la configuration du client, en plus de ce que `/axion diag dump` écrit sur le serveur ; rien n'est envoyé.
+
 ## Déclencher un clip sans Java
 
 Au schéma 7, une animation déclare ce qui la joue (`trigger`), dans une grammaire fermée que le serveur évalue

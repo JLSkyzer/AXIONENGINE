@@ -179,6 +179,9 @@ In `axion-client.toml`, `quality.<subsystem>` (`auto` by default) makes a level 
 chosen, the cores, and the video memory when the driver reports it (`GL_NVX_gpu_memory_info` or
 `GL_ATI_meminfo`).
 
+`/axion diag dump client` writes to `<game directory>/axion/diag/` a local archive with this state, the rendering
+capabilities and the client configuration, on top of what `/axion diag dump` writes on the server; nothing is sent.
+
 ## Triggering a clip without Java
 
 From schema 7, an animation declares what plays it (`trigger`), in a closed grammar the server evaluates

@@ -4168,6 +4168,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [x] 3b : D5, le palier `SAFE` (T-642, R-1893), `SET_PILOTED`, ABI 47 (2026-12-04 ; joueur au siège
              `driver`, drapeau `SUSPENDED` : décisions de Killian) ;
      - [ ] 4 : D8, l'API `quality()` (ADR-191 D7), l'overlay C-73 et `/axion diag dump` (T-570) ;
+       - [x] 4a : `/axion diag dump` et `/axion diag dump client` (R-442, 2026-12-04) ;
      - [ ] 5 : D9, les budgets (R-1850, T-007).
   - [x] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
     `lod_bias`, `decals`, acceptée par le schéma et lue nulle part). Décision de Killian le 2026-12-04 :

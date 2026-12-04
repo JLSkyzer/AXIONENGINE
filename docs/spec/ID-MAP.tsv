@@ -82,7 +82,7 @@ ADR-188	ADR		2054	3	5.26 C-34 : Joints & Constraints
 ADR-189	ADR		2056	4	5.26 C-34 : Joints & Constraints
 ADR-190	ADR		4599	16	18.3 Animation procédurale déclarative
 ADR-191	ADR		2325	15	5.44 C-53 : Interaction & Sièges
-ADR-192	ADR		2444	12	5.53 C-66 : Skinning GPU
+ADR-192	ADR		1558	13	5.5 C-05 : Diagnostics & Logging
 B-01	B	6664	6031	9	30.2 Ce qui est mesuré
 B-02	B	6665	6665	3	30.2 Ce qui est mesuré
 B-03	B	6666	6666	1	30.2 Ce qui est mesuré
@@ -516,7 +516,7 @@ R-431	R	1549	1549	1	5.4 C-04 : Configuration
 R-432	R	1550	1550	1	5.4 C-04 : Configuration
 R-440	R	1556	1556	2	5.5 C-05 : Diagnostics & Logging
 R-441	R	1557	1557	1	5.5 C-05 : Diagnostics & Logging
-R-442	R	1558	1558	1	5.5 C-05 : Diagnostics & Logging
+R-442	R	1558	1558	2	5.5 C-05 : Diagnostics & Logging
 R-443	R	1559	1559	1	5.5 C-05 : Diagnostics & Logging
 R-450	R	1576	1576	1	5.6 C-10 : Native Core
 R-460	R	1584	1584	1	5.7 C-11 : Math

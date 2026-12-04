@@ -24,7 +24,7 @@ class StatusReportTest {
     @TempDir
     Path dir;
 
-    private record FakePlatform(Path dir) implements PlatformAdapter {
+    record FakePlatform(Path dir) implements PlatformAdapter {
         @Override
         public String platformName() {
             return "test-1";

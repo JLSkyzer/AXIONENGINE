@@ -140,6 +140,11 @@ name — for a command or a check, not every tick:
 --8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleHealth.java:metric"
 ```
 
+When a player reports a problem, ask for their diagnostic archive: `/axion diag dump` on the server (operator),
+`/axion diag dump client` on their side. It is written to `<game directory>/axion/diag/` and sent nowhere; it holds the
+versions, the engine state, the configuration, the metrics, the errors, the assets and the installed mods — on the
+player's side, the rendering and the quality too. Player names, identifiers and the home directory are masked.
+
 And a GameTest can require that your mod broke nothing:
 
 ```java
