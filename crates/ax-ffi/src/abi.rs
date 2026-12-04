@@ -58,7 +58,8 @@ use ax_physics::{
 ///
 /// Versionnée indépendamment du produit (R-261) : toute rupture de
 /// compatibilité binaire l'incrémente. Java la compare à la sienne avant tout
-/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 48 depuis le biais de niveau de détail d'une
+/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 49 depuis le rang du collider dans la réponse du balayage d'une boîte (ADR-191 D5) : la case 6
+/// d'`axion_collide_box_definition`. 48 depuis le biais de niveau de détail d'une
 /// definition (ADR-192) : bits 8 à 10 des drapeaux d'un candidat, `RENDER_IN` au schéma 4. 47 depuis le palier `SAFE` (ADR-192 D5) : opcode
 /// `SET_PILOTED`. 46 depuis le rapport de couplage réglé par instance
 /// (ADR-188 D5) : `SET_PARAMETERS` de 168 octets. 45 depuis les couplages de joints (ADR-188 D3) : `DEFN` version 7. 44 depuis les assemblies figées (ADR-183 D3,
@@ -102,7 +103,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 48;
+pub const AXION_ABI_VERSION: u32 = 49;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2383,7 +2384,7 @@ pub const AXION_COLLIDE_POSE: usize = 7;
 /// Nombre de valeurs que lit `axion_collide_box_definition` pour la boîte (min, max) puis le déplacement.
 pub const AXION_COLLIDE_INPUT: usize = 9;
 /// Nombre de valeurs qu'`axion_collide_box_definition` écrit : touché (0 ou 1), corps, fraction ou profondeur,
-/// normale (3), puis deux réservées à zéro.
+/// normale (3), rang du collider dans ce corps (ADR-191 D5), puis une réservée à zéro.
 pub const AXION_COLLIDE_OUTPUT: usize = 8;
 
 /// Balaie une boîte alignée sur le monde contre les colliders d'une definition **posée** (ADR-178 D1, CAP-14) :
@@ -2393,7 +2394,8 @@ pub const AXION_COLLIDE_OUTPUT: usize = 8;
 /// `poses` porte `pose_count` fois [`AXION_COLLIDE_POSE`] valeurs — la pose monde de chaque corps de la
 /// definition, dans son ordre — ; `input` porte [`AXION_COLLIDE_INPUT`] valeurs : le coin minimal, le coin maximal
 /// de la boîte, puis son déplacement. En mode [`AXION_COLLIDE_SWEEP`], `out` reçoit `1`, le rang du corps, la part du
-/// déplacement parcourue avant le contact, la normale (du collider vers la boîte) ; `0` partout si rien n'est
+/// déplacement parcourue avant le contact, la normale (du collider vers la boîte), puis le rang du collider heurté
+/// parmi ceux de son corps dans la definition — celui que nomme son node porteur ; `0` partout si rien n'est
 /// heurté. En mode [`AXION_COLLIDE_PENETRATION`], le même, avec la profondeur à la place de la part, et la normale
 /// de la plus courte sortie. Lecture seule (R-650).
 ///
@@ -2460,7 +2462,7 @@ pub unsafe extern "C" fn axion_collide_box_definition(
                         f64::from(hit.normal.x),
                         f64::from(hit.normal.y),
                         f64::from(hit.normal.z),
-                        0.0,
+                        hit.collider as f64,
                         0.0,
                     ];
                 }
@@ -2472,7 +2474,7 @@ pub unsafe extern "C" fn axion_collide_box_definition(
                     f64::from(hit.normal.x),
                     f64::from(hit.normal.y),
                     f64::from(hit.normal.z),
-                    0.0,
+                    hit.collider as f64,
                     0.0,
                 ];
             }

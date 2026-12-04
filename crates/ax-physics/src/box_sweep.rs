@@ -14,9 +14,11 @@ use ax_math::{DVec3, Quat, Vec3};
 use rapier3d::parry::query::{self, ShapeCastOptions};
 use rapier3d::prelude::{Pose as RapierPose, SharedShape};
 
-/// Un collider prêt à servir : sa forme construite, et sa pose dans le repère de son corps.
+/// Un collider prêt à servir : sa forme construite, son rang parmi ceux de son corps dans la
+/// definition, et sa pose dans le repère de ce corps.
 #[derive(Debug, Clone)]
 struct PreparedCollider {
+    rank: usize,
     shape: SharedShape,
     translation: Vec3,
     rotation: Quat,
@@ -39,9 +41,11 @@ impl PreparedBody {
     pub fn new(colliders: &[BodyCollider]) -> Self {
         let colliders = colliders
             .iter()
-            .filter_map(|collider| {
+            .enumerate()
+            .filter_map(|(rank, collider)| {
                 let shape = prepared_shape(&collider.shape).ok()?;
                 Some(PreparedCollider {
+                    rank,
                     shape,
                     translation: collider.translation,
                     rotation: collider.rotation,
@@ -77,11 +81,13 @@ pub struct BodyPose {
     pub rotation: Quat,
 }
 
-/// Ce que heurte un balayage : le corps, la part du déplacement parcourue, la normale.
+/// Ce que heurte un balayage : le corps, son collider, la part du déplacement parcourue, la normale.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoxHit {
     /// Le rang du corps heurté, parmi ceux qu'on a posés.
     pub body: usize,
+    /// Le rang du collider heurté parmi ceux de ce corps, dans la definition (ADR-191 D5).
+    pub collider: usize,
     /// La part du déplacement que la boîte parcourt avant le contact : `0` si elle touche déjà, `1`
     /// au plus.
     pub fraction: f32,
@@ -89,11 +95,14 @@ pub struct BoxHit {
     pub normal: Vec3,
 }
 
-/// Ce qui empêche la boîte d'être là où elle est : le corps, la direction et la profondeur de la sortie.
+/// Ce qui empêche la boîte d'être là où elle est : le corps, son collider, la direction et la
+/// profondeur de la sortie.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoxPenetration {
     /// Le rang du corps où la boîte s'enfonce le plus.
     pub body: usize,
+    /// Le rang du collider où elle s'enfonce le plus parmi ceux de ce corps, dans la definition.
+    pub collider: usize,
     /// La direction de la plus courte sortie, unitaire, du collider vers la boîte.
     pub normal: Vec3,
     /// La profondeur, en blocs, strictement positive.
@@ -170,6 +179,7 @@ pub fn sweep_box(
                 let normal = (at.rotation * hit.normal1).normalize_or_zero();
                 best = Some(BoxHit {
                     body: rank,
+                    collider: collider.rank,
                     fraction: hit.time_of_impact.clamp(0.0, 1.0),
                     normal,
                 });
@@ -207,6 +217,7 @@ pub fn penetration(
             if depth > 0.0 && deepest.is_none_or(|current| depth > current.depth) {
                 deepest = Some(BoxPenetration {
                     body: rank,
+                    collider: collider.rank,
                     normal: contact.normal1.normalize_or_zero(),
                     depth,
                 });
@@ -437,5 +448,33 @@ mod tests {
         let poses = [at(0.0, 0.0, 0.0)];
         let (min, max) = player(0.0, 5.0, 0.0);
         assert!(sweep_box(&prepared, &poses, min, max, Vec3::new(0.0, -9.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn t_adr191_le_contact_dit_le_collider_du_corps_par_son_rang_d_origine() {
+        // Un collider invalide en tête, écarté : les rangs restent ceux de la definition, ceux qui
+        // nomment le node porteur (ADR-158 D2).
+        let degenerate = BodyCollider {
+            shape: Shape::ConvexHull {
+                points: vec![[0.0; 3]; 4],
+            },
+            density: 1000.0,
+            material: crate::body::ContactMaterial::default(),
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+        };
+        let mut far = cuboid([0.5, 0.5, 0.5]);
+        far.translation = Vec3::new(5.0, 0.0, 0.0);
+        let bodies = [
+            body(&[cuboid([0.1, 0.1, 0.1])]),
+            body(&[degenerate, cuboid([0.5, 0.5, 0.5]), far]),
+        ];
+        let poses = [at(-20.0, 0.0, 0.0), at(0.0, 0.0, 0.0)];
+        let (min, max) = player(5.0, 4.0, 0.0);
+        let hit = sweep_box(&bodies, &poses, min, max, Vec3::new(0.0, -6.0, 0.0)).expect("loin");
+        assert_eq!((hit.body, hit.collider), (1, 2));
+        let (min, max) = player(0.0, 0.2, 0.0);
+        let inside = penetration(&bodies, &poses, min, max).expect("dedans");
+        assert_eq!((inside.body, inside.collider), (1, 1));
     }
 }

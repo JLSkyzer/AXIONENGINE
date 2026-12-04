@@ -42,6 +42,9 @@
   "variables": {
     "power": { "type": "bool", "default": false, "replicate": "all", "write": "driver" }
   },
+  "sockets": [
+    { "name": "attelage", "accepts": ["hitch"], "tag": "ball_50", "max_force": 40000.0, "hitch": { "cone": 40.0 } }
+  ],
   "procedural": [
     { "node": "volant", "channel": "rotation", "axis": "y", "source": "vehicle.steer", "scale": -3.0 },
     { "node": "roue_avant_gauche", "channel": "rotation", "axis": "x", "source": "wheel.roue_avant_gauche.spin_angle" },

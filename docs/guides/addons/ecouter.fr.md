@@ -240,6 +240,35 @@ l'administrateur comprises ([ADR-191](../../decisions/ADR-191.md) D4) :
 
 Ces listes se reconstruisent à chaque appel : garde le résultat si tu le lis à chaque tick.
 
+## Viser une pièce et trouver un socket
+
+La collision d'une assembly est faite de ses formes, pas d'une boîte : le rayon de Minecraft ne les voit pas. AXION
+lance le sien ([ADR-191](../../decisions/ADR-191.md) D5), et dit l'assembly, le point, la normale, la distance, le node
+et la pièce touchés. Le témoin sait ce qu'un joueur vise :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAim.java:aim"
+```
+
+- Les blocs ne comptent pas : lance d'abord le rayon de Minecraft et arrête celui d'AXION sur le bloc trouvé, comme
+  ci-dessus. Les roues et les capteurs ne sont pas touchés non plus.
+- La **pièce** est celle dont le `root_node` est le plus proche au-dessus du node touché ; elle manque hors de toute
+  pièce.
+- Parti de l'intérieur d'une forme, le rayon la touche à la distance 0.
+- Le même appel marche au serveur et chez le joueur. Chez le joueur, il vise les formes de la fiche posées là où le
+  véhicule est connu : une forme sur une porte qui s'ouvre y reste à sa place fermée. Une action qui compte se juge au
+  serveur.
+
+Un **socket** que la fiche déclare se trouve de même ([ADR-191](../../decisions/ADR-191.md) D6), pour y attacher, y
+dessiner ou en faire partir quelque chose :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAim.java:hitch"
+```
+
+`socket(nom)` rend un instantané — `worldPosition()` en double précision, `worldTransform()` pour dessiner — : rappelle-le
+pour suivre un véhicule qui bouge. `socketNames()` les liste.
+
 ## Un effet à toi, piloté par la fiche : un canal
 
 Un pot d'échappement qui fume, un son qui suit le régime, un texte au-dessus d'une jauge : AXION ne dessine pas tes

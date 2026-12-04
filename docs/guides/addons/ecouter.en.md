@@ -238,6 +238,34 @@ included ([ADR-191](../../decisions/ADR-191.md) D4):
 
 These lists are rebuilt on every call: keep the result if you read it every tick.
 
+## Aiming at a part and finding a socket
+
+An assembly collides with its shapes, not with a box: Minecraft's ray does not see them. AXION casts its own
+([ADR-191](../../decisions/ADR-191.md) D5), and tells the assembly, the point, the normal, the distance, the node and
+the part it hits. The witness knows what a player aims at:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAim.java:aim"
+```
+
+- Blocks do not count: cast Minecraft's ray first and stop AXION's at the block it finds, as above. Wheels and sensors
+  are not hit either.
+- The **part** is the one whose `root_node` is the closest above the node hit; it is empty outside any part.
+- Starting inside a shape, the ray hits it at distance 0.
+- The same call works on the server and on the player's side. There, it aims at the definition's shapes placed where the
+  vehicle is known: a shape on an opening door stays where it is when closed. An action that matters is judged on the
+  server.
+
+A **socket** the definition declares is found the same way ([ADR-191](../../decisions/ADR-191.md) D6), to attach, draw
+or emit something there:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAim.java:hitch"
+```
+
+`socket(name)` returns a snapshot — `worldPosition()` in double precision, `worldTransform()` to draw —: ask again to
+follow a moving vehicle. `socketNames()` lists them.
+
 ## An effect of your own, driven by the definition: a channel
 
 A smoking exhaust pipe, a sound that follows the engine speed, a text over a gauge: AXION does not draw your effects,

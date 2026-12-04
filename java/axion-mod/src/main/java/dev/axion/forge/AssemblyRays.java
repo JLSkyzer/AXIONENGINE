@@ -1,0 +1,135 @@
+package dev.axion.forge;
+
+import dev.axion.api.assembly.Assembly;
+import dev.axion.api.physics.RayHit;
+import dev.axion.asset.DefinitionCompiler;
+import dev.axion.bridge.NativeBridge;
+import dev.axion.definition.Definition;
+import dev.axion.definition.PartNodes;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Le rayon d'un mod contre les assemblies (ADR-191 D5, {@code AxionApi.physics()}) : au serveur, contre les colliders
+ * simulés de chaque assembly que le segment peut atteindre ({@code axion_assembly_raycast}) ; au client, qui n'a pas de
+ * simulation des autres, contre les colliders de leur definition posés là où il les connaît, une boîte de 0,2 mm jouant
+ * le rayon ({@code axion_collide_box_definition}).
+ */
+final class AssemblyRays {
+
+    /** Demi-côté de la boîte qui joue le rayon chez le client, en blocs : 0,1 mm. */
+    private static final double HALF = 1.0e-4;
+
+    /** La marge autour d'une emprise, celle de la collision. */
+    private static final double MARGIN = 0.25;
+
+    private AssemblyRays() {}
+
+    /** Un impact contre une assembly : le corps, le collider dans ce corps, la distance, le point et la normale. */
+    record Touch(int body, int collider, double distance, Vec3 point, Vec3 normal) {}
+
+    /** {@link dev.axion.api.physics.PhysicsService#raycast(Level, Vec3, Vec3, Assembly)}. */
+    static Optional<RayHit> cast(Level level, Vec3 from, Vec3 to, Assembly excluded) {
+        Objects.requireNonNull(level, "level");
+        requireFinite(from, "from");
+        requireFinite(to, "to");
+        boolean client = level.isClientSide();
+        if (client) {
+            AuthoritativeThread.requireClient();
+        } else {
+            AuthoritativeThread.require();
+        }
+        Vec3 motion = to.subtract(from);
+        double length = motion.length();
+        if (!(length > 0.0)) {
+            return Optional.empty();
+        }
+        AxionEntity touched = null;
+        Touch best = null;
+        for (AxionEntity assembly : AssemblyIndex.near(level, new AABB(from, to).inflate(MARGIN))) {
+            if (excluded != null && excluded.id().equals(assembly.getUUID())) {
+                continue;
+            }
+            AABB reach = assembly.getBoundingBox().inflate(MARGIN);
+            if (!reach.contains(from) && reach.clip(from, to).isEmpty()) {
+                continue;
+            }
+            Touch touch = client ? posed(assembly, from, motion) : simulated(assembly, from, motion);
+            if (touch != null && (best == null || touch.distance() < best.distance())) {
+                best = touch;
+                touched = assembly;
+            }
+        }
+        return best == null ? Optional.empty() : Optional.of(describe(touched, best));
+    }
+
+    /** {@return l'impact contre les colliders simulés d'une assembly, au serveur, ou {@code null}} */
+    static Touch simulated(AxionEntity assembly, Vec3 from, Vec3 motion) {
+        double length = motion.length();
+        Vec3 direction = motion.scale(1.0 / length);
+        double[] ray = {from.x, from.y, from.z, direction.x, direction.y, direction.z, length};
+        double[] out = new double[NativeBridge.RAY_OUTPUT];
+        int code = AxionEntities.rays().cast(AssemblyRuntime.handleIndexOf(assembly), AssemblyRuntime.GENERATION, ray,
+                out);
+        if (code != NativeBridge.OK || out[0] < 0) {
+            return null;
+        }
+        // Parti de l'intérieur d'une forme : la même réponse des deux côtés.
+        Vec3 normal = out[2] > 0.0 ? new Vec3(out[6], out[7], out[8]) : direction.reverse();
+        return new Touch((int) out[0], (int) out[1], out[2], new Vec3(out[3], out[4], out[5]), normal);
+    }
+
+    /** {@return l'impact contre les colliders de la definition posés là où l'assembly est connue, ou {@code null}} */
+    static Touch posed(AxionEntity assembly, Vec3 from, Vec3 motion) {
+        long key = assembly.collisionKey();
+        double[] poses = key == 0L ? null : assembly.collisionPoses();
+        if (poses == null) {
+            return null;
+        }
+        int count = poses.length / NativeBridge.COLLIDE_POSE;
+        double[] input = {from.x - HALF, from.y - HALF, from.z - HALF, from.x + HALF, from.y + HALF, from.z + HALF,
+            motion.x, motion.y, motion.z};
+        double[] out = new double[NativeBridge.COLLIDE_OUTPUT];
+        // Le balayage laisse sortir une boîte déjà dedans : le départ à l'intérieur se juge d'abord.
+        if (AxionEntities.collider().collide(key, NativeBridge.COLLIDE_PENETRATION, poses, count, input, out)
+                == NativeBridge.OK && out[0] > 0.5) {
+            return new Touch((int) out[1], (int) out[6], 0.0, from, motion.normalize().reverse());
+        }
+        if (AxionEntities.collider().collide(key, NativeBridge.COLLIDE_SWEEP, poses, count, input, out)
+                != NativeBridge.OK || out[0] <= 0.5) {
+            return null;
+        }
+        Vec3 point = from.add(motion.scale(out[2]));
+        return new Touch((int) out[1], (int) out[6], out[2] * motion.length(), point, new Vec3(out[3], out[4], out[5]));
+    }
+
+    /** {@return l'impact tel qu'un mod le lit : l'assembly, le node porteur et la pièce} */
+    static RayHit describe(AxionEntity assembly, Touch touch) {
+        Optional<String> node = Optional.empty();
+        Optional<String> part = Optional.empty();
+        DefinitionCompiler.Summary summary = assembly.summaryHeld();
+        if (summary != null) {
+            int carrier = summary.anatomy().carrier(touch.body(), touch.collider());
+            List<String> names = AxionEntities.nodeNames(assembly.definitionId()).orElse(List.of());
+            if (carrier >= 0 && carrier < names.size()) {
+                node = Optional.of(names.get(carrier)).filter(name -> !name.isEmpty());
+            }
+            Definition definition = assembly.document();
+            if (definition != null) {
+                part = PartNodes.partOf(definition.root(), summary.anatomy(), names, carrier);
+            }
+        }
+        return new RayHit(ForgeAxionApi.view(assembly), touch.point(), touch.normal(), touch.distance(), node, part);
+    }
+
+    private static void requireFinite(Vec3 value, String name) {
+        Objects.requireNonNull(value, name);
+        if (!Double.isFinite(value.x) || !Double.isFinite(value.y) || !Double.isFinite(value.z)) {
+            throw new IllegalArgumentException(name + " : point non fini " + value);
+        }
+    }
+}

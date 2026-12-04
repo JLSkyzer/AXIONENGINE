@@ -909,7 +909,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return name;
     }
 
-    private Definition document() {
+    Definition document() {
         dev.axion.definition.HeldDefinition tenue = held();
         return tenue != null ? tenue.definition() : inert ? null : AxionEntities.definitions().get(definitionId).orElse(null);
     }
@@ -929,7 +929,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return inert ? null : AxionEntities.definitions().get(definitionId).orElse(null);
     }
 
-    private DefinitionCompiler.Summary summaryHeld() {
+    DefinitionCompiler.Summary summaryHeld() {
         dev.axion.definition.HeldDefinition tenue = held();
         return tenue == null ? null : tenue.summary();
     }

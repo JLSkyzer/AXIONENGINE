@@ -118,6 +118,100 @@ public final class ApiPubliqueGameTests {
         });
     }
 
+    /**
+     * ADR-191 D5 et D6 : un rayon trouve la première assembly, la pièce et le node touchés, des deux façons dont AXION le
+     * lance — colliders simulés au serveur, definition posée chez un client — ; un socket se lit à sa place.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 200)
+    public static void adr191_UnRayonTrouveLaPieceEtUnSocketSaPlace(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity remorque = AssembliesDeTest.poser(helper, "axion:test/remorque",
+                new Vec3(8.0, DESSUS_DALLE + 0.3, 8.0), new float[] {0f, 0f, 0f, 1f});
+        AxionEntity cube = AssembliesDeTest.poser(helper, "axion:test_cube", new Vec3(2.0, DESSUS_DALLE + 8.0, 2.0),
+                new float[] {0f, 0f, 0f, 1f});
+        // Trois formes écartées sur un même corps : le rang de la forme touchée doit désigner son node.
+        AxionEntity banc = AssembliesDeTest.poser(helper, "axion:test/siege", new Vec3(8.0, DESSUS_DALLE + 0.1, 3.0),
+                new float[] {0f, 0f, 0f, 1f});
+        helper.runAfterDelay(2, () -> ForgeAxionApi.view(cube).setFrozen(true));
+        helper.runAfterDelay(40, () -> {
+            AxionApi api = AxionApi.get();
+            Assembly vue = ForgeAxionApi.view(remorque);
+
+            helper.assertTrue(vue.socketNames().equals(List.of("attelage")), "les sockets : " + vue.socketNames());
+            var attelage = vue.socket("attelage").orElseThrow();
+            var attendu = remorque.nodePose(remorque.sockets().named("attelage").orElseThrow().node());
+            var place = attelage.worldPosition();
+            helper.assertTrue(attelage.name().equals("attelage") && attelage.isValid() && attelage.misalignment() == 0f
+                    && place.distance(attendu.x(), attendu.y(), attendu.z()) < 1e-9,
+                    "l'attelage : " + place + " attendu " + attendu);
+            var translation = attelage.worldTransform().getTranslation(new org.joml.Vector3f());
+            helper.assertTrue(translation.distance((float) attendu.x(), (float) attendu.y(), (float) attendu.z())
+                    < 1e-2f, "sa transformation : " + translation);
+            helper.assertTrue(vue.socket("rien").isEmpty(), "un socket non déclaré");
+
+            var noms = AxionEntities.nodeNames(banc.definitionId()).orElseThrow();
+            for (String forme : new String[] {"siege_g", "caisse", "porte_d"}) {
+                var pose = banc.nodePose(noms.indexOf(forme));
+                Vec3 dessus = new Vec3(pose.x(), banc.getBoundingBox().maxY + 2.0, pose.z());
+                var simulee = api.physics().raycast(helper.getLevel(), dessus, dessus.add(0.0, -6.0, 0.0)).orElseThrow(
+                        () -> new net.minecraft.gametest.framework.GameTestAssertException("rien au-dessus de " + forme));
+                var posee = AssemblyRays.posed(banc, dessus, new Vec3(0.0, -6.0, 0.0));
+                helper.assertTrue(posee != null, "la definition posée ne touche pas " + forme);
+                var colle = java.util.Optional.of(forme + "_collideur");
+                helper.assertTrue(simulee.node().equals(colle)
+                        && AssemblyRays.describe(banc, posee).node().equals(colle) && simulee.part().isEmpty(),
+                        forme + " : serveur " + simulee + " ; client " + AssemblyRays.describe(banc, posee));
+            }
+
+            // Le capot de la remorque est tout entier dans l'enveloppe du châssis : vu d'en haut, c'est elle.
+            int node = AxionEntities.nodeNames(remorque.definitionId()).orElseThrow().indexOf("capot");
+            var capot = remorque.nodePose(node);
+            Vec3 depart = new Vec3(capot.x(), remorque.getBoundingBox().maxY + 3.0, capot.z());
+            Vec3 arrivee = depart.add(0.0, -8.0, 0.0);
+            var touche = api.physics().raycast(helper.getLevel(), depart, arrivee).orElseThrow(() ->
+                    new net.minecraft.gametest.framework.GameTestAssertException("le rayon passe à travers le capot"));
+            helper.assertTrue(touche.assembly().id().equals(remorque.getUUID()), "la remorque : " + touche);
+            helper.assertTrue(touche.normal().y > 0.7
+                    && Math.abs(touche.distance() - (depart.y - touche.point().y)) < 1e-4, "l'impact : " + touche);
+            helper.assertTrue(touche.part().equals(java.util.Optional.of("chassis"))
+                    && touche.node().equals(java.util.Optional.of("chassis_collider")), "la pièce : " + touche);
+
+            var chezLeClient = AssemblyRays.posed(remorque, depart, arrivee.subtract(depart));
+            helper.assertTrue(chezLeClient != null, "la definition posée ne touche rien");
+            var pose = AssemblyRays.describe(remorque, chezLeClient);
+            helper.assertTrue(Math.abs(pose.distance() - touche.distance()) < 1e-3
+                    && pose.node().equals(touche.node()) && pose.part().equals(touche.part())
+                    && pose.normal().distanceTo(touche.normal()) < 1e-2, "client " + pose + " ; serveur " + touche);
+
+            helper.assertTrue(api.physics().raycast(helper.getLevel(), depart, arrivee, vue).isEmpty(),
+                    "la remorque exclue");
+            helper.assertTrue(api.physics().raycast(helper.getLevel(), depart.add(20, 0, 0), arrivee.add(20, 0, 0))
+                    .isEmpty(), "à côté de tout");
+
+            Vec3 dedans = touche.point().add(0.0, -0.02, 0.0);
+            Vec3 descente = new Vec3(0.0, -3.0, 0.0);
+            var interieur = api.physics().raycast(helper.getLevel(), dedans, dedans.add(descente)).orElseThrow();
+            var interieurPose = AssemblyRays.posed(remorque, dedans, descente);
+            helper.assertTrue(interieur.distance() == 0.0 && interieur.normal().distanceTo(new Vec3(0, 1, 0)) < 1e-6,
+                    "parti de l'intérieur : " + interieur);
+            helper.assertTrue(interieurPose != null && interieurPose.distance() == 0.0
+                    && interieurPose.normal().distanceTo(interieur.normal()) < 1e-6,
+                    "parti de l'intérieur chez le client : " + interieurPose);
+
+            // Le cube figé posé sur le chemin : le plus près l'emporte, et exclu, la remorque revient.
+            ForgeAxionApi.view(cube).teleport(new dev.axion.api.assembly.Transform(
+                    new Vec3(depart.x, depart.y - 1.0, depart.z), new Quaternionf(), new Vec3(1, 1, 1)), true);
+            helper.runAfterDelay(5, () -> {
+                var devant = api.physics().raycast(helper.getLevel(), depart.add(0, 1, 0), arrivee).orElseThrow();
+                helper.assertTrue(devant.assembly().id().equals(cube.getUUID()), "le cube d'abord : " + devant);
+                var derriere = api.physics()
+                        .raycast(helper.getLevel(), depart.add(0, 1, 0), arrivee, devant.assembly()).orElseThrow();
+                helper.assertTrue(derriere.assembly().id().equals(remorque.getUUID()), "puis la remorque : " + derriere);
+                helper.succeed();
+            });
+        });
+    }
+
     private static java.util.Map<String, Object> entree(List<dev.axion.api.content.RegistryEntry> entrees, String id) {
         return entrees.stream().filter(e -> e.id().equals(id)).findFirst()
                 .orElseThrow(() -> new net.minecraft.gametest.framework.GameTestAssertException(

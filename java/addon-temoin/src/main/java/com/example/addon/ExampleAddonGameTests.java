@@ -6,6 +6,7 @@ import dev.axion.api.assembly.EnergyStore;
 import dev.axion.api.assembly.Modifier;
 import dev.axion.api.assembly.Parameters;
 import dev.axion.api.content.DefinitionDescription;
+import dev.axion.api.physics.RayHit;
 import dev.axion.api.testing.AxionGameTests;
 import dev.axion.api.vehicle.DriverInput;
 import dev.axion.api.vehicle.VehicleControl;
@@ -13,9 +14,12 @@ import java.util.Optional;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import org.joml.Vector3d;
 
 /**
  * The addon's GameTests: they run in a real game server with `./gradlew runGameTestServer`, and never in a player's
@@ -303,6 +307,29 @@ public final class ExampleAddonGameTests {
                 .thenSucceed();
     }
     // --8<-- [end:hybrid]
+
+    // --8<-- [start:aim_test]
+    /** A player looking down at the diesel buggy aims at it, and its tow hitch is on it. */
+    @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 200)
+    public static void playerAimsAtTheBuggy(GameTestHelper helper) {
+        Assembly buggy = AxionGameTests.spawn(helper, "example_addon:diesel_buggy",
+                new Vec3(4.5, AxionGameTests.DESSUS_DALLE, 6.0));
+        Player player = helper.makeMockPlayer();
+        helper.startSequence()
+                .thenWaitUntil(() -> ready(helper, buggy, Parameters.ENGINE_TORQUE))
+                .thenIdle(20) // It settles on its wheels.
+                .thenWaitUntil(() -> {
+                    AABB box = buggy.entity().getBoundingBox();
+                    player.moveTo(box.getCenter().x, box.maxY, box.getCenter().z, 0f, 90f); // Looking straight down.
+                    RayHit hit = ExampleAim.aimedAt(player, 6.0).orElse(null);
+                    helper.assertTrue(hit != null && hit.assembly().id().equals(buggy.id()) && hit.node().isPresent(),
+                            "aimed at: " + hit);
+                    Vector3d hitch = ExampleAim.hitch(buggy).orElseThrow();
+                    helper.assertTrue(box.inflate(1.0).contains(hitch.x, hitch.y, hitch.z), "the hitch: " + hitch);
+                })
+                .thenSucceed();
+    }
+    // --8<-- [end:aim_test]
 
     /** Waits until the definition is compiled: a parameter exists and the vehicle view answers. */
     private static void ready(GameTestHelper helper, Assembly vehicle, String parameter) {

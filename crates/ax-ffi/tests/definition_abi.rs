@@ -391,8 +391,15 @@ fn adr178_une_boite_se_balaie_contre_les_colliders_d_une_definition_posee() {
         AXION_SECTION_NODE | AXION_SECTION_PHYS | AXION_SECTION_ANIM | AXION_SECTION_SKEL,
     )
     .expect("chargement");
-    let (code, _) = compile(ctx, 10, asset, &definition(Vec::new(), &[]));
+    let (code, reponse) = compile(ctx, 10, asset, &definition(Vec::new(), &["porte"]));
     assert_eq!(code, AXION_OK);
+    let resume = DefinitionSummary::read_le(&reponse.expect("résumé")).expect("lisible");
+    // ADR-191 D5 : le rang du collider de la porte, celui qui nomme son node porteur.
+    let porte = resume.carriers[0]
+        .iter()
+        .position(|node| *node == resume.nodes[0])
+        .expect("la porte porte un collider");
+    assert!(porte > 0, "un rang qui ne se confond pas avec la case vide");
 
     // Un corps à (100, 64, -20), sans rotation : sa boîte du node « porte » est à x = 102, dessus à y = 64,25.
     let pose = [100.0, 64.0, -20.0, 0.0, 0.0, 0.0, 1.0];
@@ -411,6 +418,11 @@ fn adr178_une_boite_se_balaie_contre_les_colliders_d_une_definition_posee() {
     assert!(
         (sortie[4] - 1.0).abs() < 1e-4,
         "la normale monte : {sortie:?}"
+    );
+    assert_eq!(
+        (sortie[6], sortie[7]),
+        (porte as f64, 0.0),
+        "le collider touché, une case réservée"
     );
 
     // À côté, rien n'est touché : zéro partout.
@@ -435,6 +447,7 @@ fn adr178_une_boite_se_balaie_contre_les_colliders_d_une_definition_posee() {
     assert_eq!(sortie[0], 1.0);
     assert!((sortie[2] - 0.2).abs() < 1e-3, "profondeur {}", sortie[2]);
     assert!(sortie[4] > 0.99, "sortie vers le haut : {sortie:?}");
+    assert_eq!(sortie[6], porte as f64, "le collider où elle s'enfonce");
 
     // Les refus : une definition inconnue, un nombre de corps faux, un mode inconnu, une valeur non finie, un pointeur nul.
     let boite = [101.7, 66.0, -20.3, 102.3, 67.8, -19.7, 0.0, -4.0, 0.0];

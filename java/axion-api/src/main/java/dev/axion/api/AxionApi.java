@@ -3,6 +3,7 @@ package dev.axion.api;
 import dev.axion.api.assembly.AssemblyService;
 import dev.axion.api.content.ContentQuery;
 import dev.axion.api.diag.Diagnostics;
+import dev.axion.api.physics.PhysicsService;
 
 import java.util.List;
 import java.util.Optional;
@@ -18,7 +19,7 @@ import java.util.Optional;
  * <p><strong>Une surface réelle.</strong> La façade ne porte que les services que
  * le moteur rend vraiment (ADR-162 D1) : aucun accesseur ne lève « pas encore
  * disponible ». Les services que le §23.2 nomme et que leur composant n'a pas
- * encore livrés — requêtes physiques, dommage, déformation, qualité — y entrent à
+ * encore livrés — dommage, déformation, qualité — y entrent à
  * leur jalon, en méthodes {@code default} qui ne cassent aucun mod. Le contenu, lui, ne s'enregistre pas par cette façade : un mod
  * l'envoie à AXION avant qu'elle existe ({@link dev.axion.api.content.ContentProvider}) ; elle dit
  * ensuite ce qu'AXION en a fait ({@link #content()}).
@@ -84,6 +85,12 @@ public interface AxionApi {
     @Experimental
     default List<StateCause> stateCauses() {
         return List.of();
+    }
+
+    /** {@return les requêtes physiques contre les assemblies (ADR-191 D5)} Thread : quelconque ; chaque méthode dit le sien. */
+    @Experimental
+    default PhysicsService physics() {
+        return PhysicsService.NONE;
     }
 
     /** {@return les erreurs récentes et les métriques d'AXION (ADR-191 D2)} Thread : quelconque. */

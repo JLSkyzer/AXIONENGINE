@@ -3071,3 +3071,7 @@ inverse).
 **Règle.** Un corps secondaire se cherche par son node (`Body.node()`, `secondaryBody(node)`), jamais par son rang dans une
 liste d'états — dans un test comme dans le moteur. Et quand une valeur lue est exactement celle d'un voisin, vérifier
 d'abord qu'on lit le bon objet avant d'accuser le temps.
+
+**[2026-12-04] | un GameTest attendait que le rayon venu d'en haut touche la pièce « capot » du buggy ; il touche le
+châssis | Avant d'attendre qu'une forme soit touchée, lire les bornes des colliders du modèle : une enveloppe convexe
+cache tout ce qu'elle englobe.**

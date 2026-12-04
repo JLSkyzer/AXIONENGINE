@@ -100,6 +100,9 @@ public final class AxionEntities {
     /** Le rayon contre les colliders d'une assembly (ADR-158 D2) ; sans runtime, il ne touche rien. */
     private static volatile Rays rays = (index, generation, ray, out) -> -2001;
 
+    /** La fraction de tick de l'image en cours chez le client (ADR-191 D6) ; sans client, la pose du dernier tick. */
+    private static volatile java.util.function.DoubleSupplier clientPartialTick = () -> 1.0;
+
     /** Délai des entrées d'un siège, en millisecondes (ADR-158 D4). */
     private static volatile LongSupplier inputTimeoutMillis = () -> 0;
 
@@ -164,6 +167,20 @@ public final class AxionEntities {
     }
 
     private AxionEntities() {}
+
+    /**
+     * Relie la fraction de tick de l'image en cours, que seul le client connaît (ADR-191 D6).
+     *
+     * @param partialTick la fraction de tick de l'image
+     */
+    public static void installClientPartialTick(java.util.function.DoubleSupplier partialTick) {
+        clientPartialTick = java.util.Objects.requireNonNull(partialTick, "partialTick");
+    }
+
+    /** {@return la fraction de tick de l'image en cours chez le client} */
+    static float clientPartialTick() {
+        return (float) clientPartialTick.getAsDouble();
+    }
 
     /**
      * Enregistre l'entité et la relie au runtime.

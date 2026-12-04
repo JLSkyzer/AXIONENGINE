@@ -31,7 +31,8 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 48 depuis le biais de niveau de détail d'une definition (ADR-192) : bits 8 à 10 des drapeaux d'un
+     * {@code E-1002}. 49 depuis le rang du collider dans la réponse de {@link #collideBox} (ADR-191 D5). 48 depuis le
+     * biais de niveau de détail d'une definition (ADR-192) : bits 8 à 10 des drapeaux d'un
      * candidat, {@code RENDER_IN} au schéma 4. 47 depuis le palier {@code SAFE} (ADR-192 D5) : {@code SET_PILOTED}.
      * 46 depuis le rapport de couplage réglé par instance (ADR-188 D5) : {@code SET_PARAMETERS} de 168
      * octets. 45 depuis les couplages de joints (ADR-188 D3) : {@code DEFN} version 7, {@code CouplingDesc}.
@@ -69,7 +70,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 48;
+    public static final int EXPECTED_ABI_VERSION = 49;
 
     /** Succès. */
     public static final int OK = 0;
@@ -893,7 +894,7 @@ public final class NativeBridge {
     /** Valeurs de l'entrée de {@link #collideBox} : le coin minimal, le coin maximal, puis le déplacement. */
     public static final int COLLIDE_INPUT = 9;
 
-    /** Valeurs de la réponse de {@link #collideBox} : touché, corps, part ou profondeur, normale (3), deux réservées. */
+    /** Valeurs de la réponse de {@link #collideBox} : touché, corps, part ou profondeur, normale (3), collider, réservée. */
     public static final int COLLIDE_OUTPUT = 8;
 
     /**
@@ -907,7 +908,7 @@ public final class NativeBridge {
      * @param poseCount le nombre de corps ; celui de la definition
      * @param input {@link #COLLIDE_INPUT} valeurs : la boîte (min, max) en coordonnées monde, puis son déplacement
      * @param out {@link #COLLIDE_OUTPUT} valeurs : touché (0 ou 1), corps, part du déplacement parcourue (ou profondeur),
-     *     normale du collider vers la boîte, deux à zéro
+     *     normale du collider vers la boîte, rang du collider dans ce corps (ADR-191 D5), une case à zéro
      * @return {@link #OK} ; {@link #E_INVALID_HANDLE} pour une definition inconnue ; {@link #E_INVALID_BUFFER} si le
      *     nombre de corps n'est pas celui de la definition ou si une valeur n'est pas finie
      */

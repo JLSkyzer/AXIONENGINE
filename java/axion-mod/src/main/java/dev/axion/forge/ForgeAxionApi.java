@@ -70,6 +70,11 @@ public final class ForgeAxionApi implements AxionApi {
     }
 
     @Override
+    public dev.axion.api.physics.PhysicsService physics() {
+        return AssemblyRays::cast;
+    }
+
+    @Override
     public dev.axion.api.diag.Diagnostics diagnostics() {
         return DIAGNOSTICS;
     }
@@ -685,6 +690,43 @@ public final class ForgeAxionApi implements AxionApi {
         }
     }
 
+    /** INV-03 : l'état d'une entité se lit sur le thread qui le tient. */
+    private static void requireSide(AxionEntity entity) {
+        if (entity.level().isClientSide()) {
+            AuthoritativeThread.requireClient();
+        } else {
+            AuthoritativeThread.require();
+        }
+    }
+
+    /** Un socket tel qu'il était à l'appel (ADR-191 D6) ; seule sa validité se relit. */
+    private record SocketView(AxionEntity entity, String name, dev.axion.seat.SeatPlacement.Pose pose)
+            implements dev.axion.api.assembly.Socket {
+
+        @Override
+        public org.joml.Matrix4f worldTransform() {
+            float[] r = pose.rotation();
+            return new org.joml.Matrix4f()
+                    .translationRotate((float) pose.x(), (float) pose.y(), (float) pose.z(),
+                            new org.joml.Quaternionf(r[0], r[1], r[2], r[3]));
+        }
+
+        @Override
+        public org.joml.Vector3d worldPosition() {
+            return new org.joml.Vector3d(pose.x(), pose.y(), pose.z());
+        }
+
+        @Override
+        public boolean isValid() {
+            return !entity.isRemoved();
+        }
+
+        @Override
+        public float misalignment() {
+            return 0f;
+        }
+    }
+
     /** Une assembly vue par l'API : une fenêtre sur son entité, sans état propre. */
     private record View(AxionEntity entity) implements Assembly {
 
@@ -731,6 +773,25 @@ public final class ForgeAxionApi implements AxionApi {
         @Override
         public dev.axion.api.assembly.Nodes nodes() {
             return new NodesView(entity);
+        }
+
+        @Override
+        public java.util.Collection<String> socketNames() {
+            requireSide(entity);
+            return entity.sockets().sockets().stream().map(dev.axion.definition.SocketTable.Spec::name).toList();
+        }
+
+        @Override
+        public java.util.Optional<dev.axion.api.assembly.Socket> socket(String name) {
+            java.util.Objects.requireNonNull(name, "name");
+            requireSide(entity);
+            return entity.sockets().named(name).flatMap(spec -> {
+                dev.axion.seat.SeatPlacement.Pose pose = entity.level().isClientSide()
+                        ? entity.nodePoseAt(spec.node(), entity.renderPose(AxionEntities.clientPartialTick()))
+                        : entity.nodePose(spec.node());
+                return java.util.Optional.ofNullable(pose)
+                        .map(found -> new SocketView(entity, spec.name(), found));
+            });
         }
 
         @Override

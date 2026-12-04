@@ -369,4 +369,26 @@ public interface Assembly {
     default java.util.List<Entity> carried() {
         throw new UnsupportedOperationException("carried : cette assembly ne dit pas ce qu'elle porte");
     }
+
+    /**
+     * {@return les noms des sockets que la definition déclare, dans son ordre (ADR-191 D6)} Une copie ; vide tant que la
+     * definition n'est pas compilée, et avant le schéma 6, dont les sockets n'étaient que des noms.
+     *
+     * <p>Thread : autoritatif au serveur, principal au client.
+     */
+    default java.util.Collection<String> socketNames() {
+        return java.util.List.of();
+    }
+
+    /**
+     * {@return la place dans le monde d'un socket (9.3, ADR-191 D6), ou vide si la definition ne le déclare pas ou si sa
+     * pose n'est pas encore connue}
+     *
+     * <p>Thread : autoritatif au serveur, principal au client.
+     *
+     * @param name son nom
+     */
+    default java.util.Optional<Socket> socket(String name) {
+        return java.util.Optional.empty();
+    }
 }

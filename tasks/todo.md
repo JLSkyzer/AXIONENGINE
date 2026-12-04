@@ -4036,7 +4036,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              désormais rangée en `DISABLED` (25.7) ; exemple et GameTest du mod témoin, guides « Tester ton addon ».
        - [x] Tranche 2 (2026-12-04) : `ContentQuery.describe`, `materials`, `tires`, `collisionGroups` (R-1765, R-1766) ;
             `ExampleCatalogue` du mod témoin, guides « Écouter et refuser un geste ».
-       - [ ] Tranche 3 : `AxionApi.physics().raycast`, `Assembly.socketNames` et `socket`.
+       - [x] Tranche 3 (2026-12-04) : `AxionApi.physics().raycast`, `Assembly.socketNames` et `socket` (R-1767,
+             R-1768) ; la pièce aussi au client (Killian) : le balayage dit le collider touché, ABI 49 ; `ExampleAim`
+             du mod témoin, guides « Écouter et refuser un geste ».
        - [ ] D7 `quality()` : avec le chantier C-77.
      - [ ] Proposition (ADR-190, précision de la tranche 4) : un canal d'addon qui suive aussi un node **animé** (clip ou
            piste procédurale) ; il faut les matrices par node du natif, donc un changement d'ABI — à proposer à Killian
