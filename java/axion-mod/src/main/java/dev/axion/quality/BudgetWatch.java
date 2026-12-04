@@ -5,7 +5,7 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 /**
- * La surveillance d'un budget de durée côté client (C-77, 25.5, 25.6) : logique pure, horloge injectée.
+ * La surveillance d'un budget côté client (C-77, 25.5, 25.6), de durée ou de compte : logique pure, horloge injectée.
  *
  * <p>Elle décide sur le p95 de fenêtres de {@value #WINDOW_FRAMES} frames, jamais sur un pic (R-1870) :
  * descendre quand le p95 dépasse le budget trois fenêtres de suite ; remonter quand il reste sous 60 % du
@@ -108,6 +108,15 @@ public final class BudgetWatch {
         return nowNanos - calmSince >= CALM_NANOS && spaced
                 ? Optional.of(new Decision(Verdict.RAISE, p95, budgetNanos))
                 : Optional.empty();
+    }
+
+    /**
+     * {@return vrai si les fenêtres closes sont au calme depuis assez longtemps pour une remontée}
+     *
+     * @param nowNanos horloge monotone
+     */
+    public boolean calm(long nowNanos) {
+        return calm && nowNanos - calmSince >= CALM_NANOS;
     }
 
     /**

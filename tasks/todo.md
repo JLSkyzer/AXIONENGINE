@@ -4198,7 +4198,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [x] 5c (2026-12-04, décision de Killian) : `budgets.sim_ns_per_tick = 0` veut dire sans limite, la simulation ne se dégrade plus.
        - [x] 5d (2026-12-04, décision de Killian « réduire le coût ») : le tick à vide saute la simulation (R-403,
              `IdleGate`) — 204 µs → 13 µs en médiane sur serveur dédié (`docs/mesures/ADR-192-tick-a-vide-2026-12-04.md`).
-       - [ ] 5e (décision de Killian « cran de qualité ») : `budgets.max_triangles_frame` entre dans la chaîne du rendu.
+       - [x] 5e (2026-12-04, décision de Killian « cran de qualité ») : `budgets.max_triangles_frame` entre dans la chaîne
+             du rendu (R-845, R-847) ; la métrique ne compte plus les dessins cachés.
        - [ ] 5f (décision de Killian « étaler les créations ») : `budgets.submit_ns` ralentit la file des créations.
        - [ ] 5g : T-007 confronte le registre à l'inventaire (colonnes surcharge et repli en 25.2 ;
              `persistence.journal_ns_per_tick` manque à la table) ; puis grille D7 d'ADR-192.

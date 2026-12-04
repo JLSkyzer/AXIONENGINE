@@ -304,8 +304,8 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Maximum number of collider refits per tick."),
     ip("budgets.max_visible_instances", 512, "Nombre maximal d'instances rendues par frame.")
         .en("Maximum number of instances rendered per frame."),
-    ip("budgets.max_triangles_frame", 3000000, "Nombre maximal de triangles rendus par frame.")
-        .en("Maximum number of triangles rendered per frame."),
+    ip("budgets.max_triangles_frame", 3000000, "Nombre maximal de triangles rendus par frame ; dépassé au p95 trois fenêtres de 100 frames de suite, le rendu prend un cran de dégradation. 0 : sans limite.")
+        .en("Maximum number of triangles rendered per frame; exceeded at p95 over three windows of 100 frames in a row, rendering takes one degradation step. 0: no limit."),
     ip("budgets.max_decals_frame", 512, "Nombre maximal de décalques rendus par frame.")
         .en("Maximum number of decals rendered per frame."),
     ip("budgets.max_shadow_instances", 128, "Nombre maximal d'instances projetant une ombre AXION.")

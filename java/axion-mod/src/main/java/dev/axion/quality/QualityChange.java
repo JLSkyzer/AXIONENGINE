@@ -8,22 +8,40 @@ package dev.axion.quality;
  *     de skinning, plafond d'instances
  * @param to valeur atteinte, dans la même unité
  * @param degrades vrai si le cran dégrade
- * @param p95Nanos p95 de la préparation de rendu qui a décidé
- * @param budgetNanos {@code budgets.render_prep_ns} ; nul : sans limite
+ * @param measure ce dont la mesure a décidé
+ * @param p95 p95 de cette mesure, dans son unité
+ * @param budget son budget, dans la même unité ; nul : sans limite
  */
 public record QualityChange(
-        RenderStep step, long from, long to, boolean degrades, long p95Nanos, long budgetNanos) {
+        RenderStep step, long from, long to, boolean degrades, Measure measure, long p95, long budget) {
+
+    /** Ce que le gouverneur du client mesure, contre le budget qui le borne. */
+    public enum Measure {
+        /** La préparation de rendu d'une image. */
+        RENDER_PREP("préparation de rendu", "budgets.render_prep_ns", "ns"),
+        /** Les triangles dessinés par image. */
+        TRIANGLES("triangles par image", "budgets.max_triangles_frame", "triangles");
+
+        private final String subject;
+        private final String key;
+        private final String unit;
+
+        Measure(String subject, String key, String unit) {
+            this.subject = subject;
+            this.key = key;
+            this.unit = unit;
+        }
+    }
 
     /** {@return le changement dit en une ligne, cause comprise (R-820)} */
     public String describe() {
         return effect() + " : " + cause();
     }
 
-    /** {@return pourquoi : la préparation de rendu mesurée face à son budget} */
+    /** {@return pourquoi : la mesure face à son budget} */
     public String cause() {
-        String budget = "budgets.render_prep_ns = " + budgetNanos + (budgetNanos == 0 ? " (sans limite)" : "");
-        return (degrades ? "préparation de rendu au-dessus du budget" : "préparation de rendu au calme")
-                + ", p95 " + p95Nanos + " ns, " + budget;
+        return measure.subject + (degrades ? " au-dessus du budget" : " au calme") + ", p95 " + p95 + " " + measure.unit
+                + ", " + measure.key + " = " + budget + (budget == 0 ? " (sans limite)" : "");
     }
 
     private String effect() {

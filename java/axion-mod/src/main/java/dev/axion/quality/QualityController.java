@@ -7,9 +7,9 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Le gouverneur de qualité du client (C-77, ADR-192 D1 à D3, D7) : le niveau de chaque sous-système livré et les
- * crans de dégradation du rendu, d'après le backend, les options {@code quality.*}, les commandes de la session et
- * le budget de la préparation de rendu. Logique pure, horloge injectée.
+ * Le gouverneur de qualité du client (C-77, ADR-192 D1 à D3, D7, D9) : le niveau de chaque sous-système livré et les
+ * crans de dégradation du rendu, d'après le backend, les options {@code quality.*}, les commandes de la session, le
+ * budget de la préparation de rendu et celui des triangles par image. Logique pure, horloge injectée.
  *
  * <p>Deux sous-systèmes ont des niveaux. L'éclairage est celui du backend : Q-0 en vanilla, Q-1 en natif ; le
  * forcer choisit le backend, et le gouverneur ne le change jamais en route. Le skinning part de Q-2 sous le
@@ -17,10 +17,11 @@ import java.util.Optional;
  * backend vanilla ne skinne qu'au CPU (Q-0). Un niveau forcé n'est jamais changé (R-840) ; quand il ne peut pas
  * être tenu tel quel, {@link #constraint} le dit.
  *
- * <p>Au-dessus du budget, le gouverneur prend un cran de {@link RenderStep}, dans l'ordre : biais de LOD, distance,
- * nodes de détail, skinning jusqu'à Q-1, plafond d'instances ; au calme, il rend le dernier pris, puis, plus rien à
- * rendre, monte le skinning. Un levier qui ne peut rien (distance déjà au plancher, skinning forcé ou au CPU) est
- * passé.
+ * <p>Au-dessus du budget de préparation ou de triangles, le gouverneur prend un cran de {@link RenderStep}, dans
+ * l'ordre : biais de LOD, distance, nodes de détail, skinning jusqu'à Q-1, plafond d'instances ; contre les triangles,
+ * il passe le skinning, qui n'en retire aucun. Les deux budgets au calme, il rend le dernier cran pris, puis, plus
+ * rien à rendre, monte le skinning. Un levier qui ne peut rien (distance déjà au plancher, skinning forcé ou au CPU)
+ * est passé.
  *
  * <p>Fil de rendu seul.
  */
@@ -42,6 +43,8 @@ public final class QualityController {
     private final Map<QualitySubsystem, QualityChange> changes = new EnumMap<>(QualitySubsystem.class);
     private int ceiling = DEFAULT_CEILING;
     private BudgetWatch watch = new BudgetWatch(0);
+    /** Les triangles dessinés par image ; sans limite tant qu'aucun budget n'est donné. */
+    private BudgetWatch triangles = new BudgetWatch(0);
     private boolean nativeBackend;
     /** Le niveau de skinning acquis : Q-2 au départ, monté au calme ; les crans pris s'en retranchent. */
     private QualityLevel skinning = QualityLevel.MEDIUM;
@@ -82,6 +85,18 @@ public final class QualityController {
             watch = new BudgetWatch(renderPrepBudgetNanos);
         }
         return refused;
+    }
+
+    /**
+     * Prend le budget de triangles par image (R-1850) : au-dessus, il fait prendre des crans comme la préparation de
+     * rendu, et aucun ne se rend tant que les deux ne sont pas au calme.
+     *
+     * @param budget {@code budgets.max_triangles_frame} ; nul : sans limite
+     */
+    public void triangleBudget(long budget) {
+        if (triangles.budgetNanos() != Math.max(0, budget)) {
+            triangles = new BudgetWatch(budget);
+        }
     }
 
     /**
@@ -204,22 +219,31 @@ public final class QualityController {
     }
 
     /**
-     * Prend en compte la préparation de rendu d'une frame.
+     * Prend en compte une image : sa préparation de rendu et ce qu'elle a dessiné.
      *
-     * @param renderPrepNanos sa durée
+     * @param renderPrepNanos la durée de la préparation
+     * @param drawnTriangles les triangles dessinés
      * @param nowNanos horloge monotone
-     * @return le cran qu'elle fait prendre ou rendre, déjà appliqué
+     * @return le cran qu'elles font prendre ou rendre, déjà appliqué
      */
-    public Optional<QualityChange> observe(long renderPrepNanos, long nowNanos) {
-        Optional<BudgetWatch.Decision> decision = watch.observe(renderPrepNanos, nowNanos);
-        if (decision.isEmpty()) {
+    public Optional<QualityChange> observe(long renderPrepNanos, long drawnTriangles, long nowNanos) {
+        Optional<BudgetWatch.Decision> prep = watch.observe(renderPrepNanos, nowNanos);
+        Optional<BudgetWatch.Decision> drawn = triangles.observe(drawnTriangles, nowNanos);
+        Optional<QualityChange> change;
+        if (lowers(prep)) {
+            change = degrade(QualityChange.Measure.RENDER_PREP, prep.get());
+        } else if (lowers(drawn)) {
+            change = degrade(QualityChange.Measure.TRIANGLES, drawn.get());
+        } else if ((prep.isPresent() || drawn.isPresent()) && watch.calm(nowNanos) && triangles.calm(nowNanos)) {
+            change = prep.isPresent()
+                    ? restore(QualityChange.Measure.RENDER_PREP, prep.get())
+                    : restore(QualityChange.Measure.TRIANGLES, drawn.get());
+        } else {
             return Optional.empty();
         }
-        Optional<QualityChange> change = decision.get().verdict() == BudgetWatch.Verdict.LOWER
-                ? degrade(decision.get())
-                : restore(decision.get());
         change.ifPresent(applied -> {
             watch.changed(nowNanos);
+            triangles.changed(nowNanos);
             lastRenderChange = applied;
             if (applied.degrades()) {
                 lastRenderDegradation = applied;
@@ -231,27 +255,34 @@ public final class QualityController {
         return change;
     }
 
-    /** Prend le premier cran encore possible, dans l'ordre du §19.12. */
-    private Optional<QualityChange> degrade(BudgetWatch.Decision cause) {
+    private static boolean lowers(Optional<BudgetWatch.Decision> decision) {
+        return decision.isPresent() && decision.get().verdict() == BudgetWatch.Verdict.LOWER;
+    }
+
+    /** Prend le premier cran encore possible, dans l'ordre du §19.12 ; contre les triangles, un cran qui en retire. */
+    private Optional<QualityChange> degrade(QualityChange.Measure measure, BudgetWatch.Decision cause) {
         if (renderHeld) {
             return Optional.empty();
         }
         for (RenderStep step : RenderStep.values()) {
+            if (measure == QualityChange.Measure.TRIANGLES && step == RenderStep.SKINNING) {
+                continue;
+            }
             int count = count(step);
             if (count < available(step)) {
-                return Optional.of(move(step, count + 1, true, cause));
+                return Optional.of(move(step, count + 1, true, measure, cause));
             }
         }
         return Optional.empty();
     }
 
     /** Rend le dernier cran pris ; plus aucun, monte le skinning vers le plus haut niveau utile. */
-    private Optional<QualityChange> restore(BudgetWatch.Decision cause) {
+    private Optional<QualityChange> restore(QualityChange.Measure measure, BudgetWatch.Decision cause) {
         RenderStep[] steps = RenderStep.values();
         for (int rank = steps.length - 1; rank >= 0; rank--) {
             int count = count(steps[rank]);
             if (count > 0) {
-                return Optional.of(move(steps[rank], count - 1, false, cause));
+                return Optional.of(move(steps[rank], count - 1, false, measure, cause));
             }
         }
         QualityLevel from = automaticSkinning();
@@ -259,14 +290,15 @@ public final class QualityController {
             return Optional.empty();
         }
         skinning = QualityLevel.values()[from.ordinal() + 1];
-        return Optional.of(new QualityChange(
-                RenderStep.SKINNING, from.value(), skinning.value(), false, cause.p95Nanos(), cause.budgetNanos()));
+        return Optional.of(new QualityChange(RenderStep.SKINNING, from.value(), skinning.value(), false, measure,
+                cause.p95Nanos(), cause.budgetNanos()));
     }
 
-    private QualityChange move(RenderStep step, int count, boolean degrades, BudgetWatch.Decision cause) {
+    private QualityChange move(RenderStep step, int count, boolean degrades, QualityChange.Measure measure,
+            BudgetWatch.Decision cause) {
         long from = value(step);
         taken.put(step, count);
-        return new QualityChange(step, from, value(step), degrades, cause.p95Nanos(), cause.budgetNanos());
+        return new QualityChange(step, from, value(step), degrades, measure, cause.p95Nanos(), cause.budgetNanos());
     }
 
     /** {@return les crans que ce levier peut prendre dans l'état présent} */

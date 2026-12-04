@@ -111,10 +111,12 @@ varier. En M5, deux sous-systèmes ont des niveaux, de Q-0 à Q-4 (`off`, `low`,
 Les autres (`deformation`, `particles`, `shadows`, `decals`, `occlusion`, `collider_refit`, `reflections`,
 `parallax`) n'ont pas encore de niveau : le demander est refusé, en nommant le jalon qui l'apporte.
 
-Le gouverneur mesure le temps CPU des passes d'AXION par fenêtres de 100 images, et décide sur leur p95 :
-au-dessus de `budgets.render_prep_ns` trois fenêtres de suite, il prend un cran de dégradation ; sous 60 %
-du budget pendant 30 s, il rend le dernier cran pris ; jamais deux changements en moins de 10 s. Chaque
-changement est journalisé avec sa cause. Un budget à 0 ne limite rien.
+Le gouverneur mesure par fenêtres de 100 images le temps CPU des passes d'AXION et les triangles qu'elles
+dessinent, et décide sur leur p95 : au-dessus de `budgets.render_prep_ns` ou de `budgets.max_triangles_frame`
+trois fenêtres de suite, il prend un cran de dégradation ; les deux sous 60 % de leur budget pendant 30 s, il
+rend le dernier cran pris ; jamais deux changements en moins de 10 s. Contre les triangles, le cran de
+`skinning`, qui n'en retire aucun, est passé. Chaque changement est journalisé avec sa cause. Un budget à 0 ne
+limite rien.
 
 Les crans suivent l'ordre de dégradation du rendu, un à la fois :
 

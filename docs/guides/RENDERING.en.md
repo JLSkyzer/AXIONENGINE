@@ -110,10 +110,11 @@ M5, two subsystems have levels, from Q-0 to Q-4 (`off`, `low`, `medium`, `high`,
 The others (`deformation`, `particles`, `shadows`, `decals`, `occlusion`, `collider_refit`, `reflections`,
 `parallax`) have no level yet: asking for one is refused, naming the milestone that brings it.
 
-The governor measures the CPU time of AXION's passes over windows of 100 frames, and decides on their p95:
-above `budgets.render_prep_ns` for three windows in a row, it takes one degradation step; below 60 % of the
-budget for 30 s, it gives back the last step taken; never two changes within 10 s. Every change is logged
-with its cause. A budget of 0 limits nothing.
+Over windows of 100 frames, the governor measures the CPU time of AXION's passes and the triangles they
+draw, and decides on their p95: above `budgets.render_prep_ns` or `budgets.max_triangles_frame` for three
+windows in a row, it takes one degradation step; with both below 60 % of their budget for 30 s, it gives back
+the last step taken; never two changes within 10 s. Against triangles, the `skinning` step, which removes
+none, is skipped. Every change is logged with its cause. A budget of 0 limits nothing.
 
 Steps follow the render degradation order, one at a time:
 

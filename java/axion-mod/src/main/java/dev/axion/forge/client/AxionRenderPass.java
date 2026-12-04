@@ -676,7 +676,7 @@ public final class AxionRenderPass {
             // Premier stage de la frame : le temps de la précédente se publie (INV-19).
             if (frameMeasured) {
                 RENDER_PREP.report(framePrepNanos, renderPrepLimit);
-                QUALITY.observe(framePrepNanos, System.nanoTime()).ifPresent(AxionRenderPass::journal);
+                QUALITY.observe(framePrepNanos, lastTriangles, System.nanoTime()).ifPresent(AxionRenderPass::journal);
             }
             framePrepNanos = 0;
             frameMeasured = true;
@@ -788,13 +788,15 @@ public final class AxionRenderPass {
      * les objets GL vivants et l'état des shaders du natif.
      */
     private static void reportFrame(List<RenderBackend.Assembly> assemblies) {
-        // Les triangles des dessins de la frame, au niveau de détail choisi : ni ceux des autres niveaux,
-        // ni ceux des meshes qu'aucun dessin ne désigne.
+        // Les triangles des dessins montrés à cette frame, au niveau de détail choisi : ni ceux des autres niveaux,
+        // ni ceux des meshes qu'aucun dessin ne désigne, ni ceux des dessins cachés (pistes, actions, crans).
         long triangles = 0;
         for (RenderBackend.Assembly assembly : assemblies) {
             if (assembly.asset() != null) {
-                for (dev.axion.asset.GeometryTransfer.Draw draw : assembly.draws()) {
-                    triangles += assembly.asset().mesh().meshes().get(draw.mesh()).indexCount() / 3;
+                for (int rank = 0; rank < assembly.draws().size(); rank++) {
+                    if (!NodeLooks.hidden(assembly.looks(), rank)) {
+                        triangles += assembly.asset().mesh().meshes().get(assembly.draws().get(rank).mesh()).indexCount() / 3;
+                    }
                 }
             }
         }
@@ -1561,7 +1563,7 @@ public final class AxionRenderPass {
         return new VanillaConsumerBackend();
     }
 
-    /** Donne au gouverneur les options du client, et le budget de la préparation de rendu (ADR-192 D7). */
+    /** Donne au gouverneur les options du client et ses deux budgets, préparation de rendu et triangles (ADR-192 D7, D9). */
     private static void configureQuality(AxionConfig config) {
         AxionRuntime runtime = RuntimeAccess.get();
         BootstrapOutcome outcome = runtime == null ? null : runtime.outcome();
@@ -1570,6 +1572,9 @@ public final class AxionRenderPass {
         for (String refused : QUALITY.configure(QualityOptions.forced(config::getString), ceiling, budget)) {
             LOGGER.warn("AXION : {}", refused);
         }
+        QUALITY.triangleBudget(outcome == null || !outcome.isReady()
+                ? 0
+                : outcome.config().getInt("budgets.max_triangles_frame"));
     }
 
     /**

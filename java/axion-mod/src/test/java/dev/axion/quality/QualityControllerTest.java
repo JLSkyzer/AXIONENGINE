@@ -18,6 +18,7 @@ class QualityControllerTest {
     private static final long BUDGET = 2_000_000;
     private static final long OVER = 3_000_000;
     private static final long CALM = 200_000;
+    private static final long TRIANGLE_BUDGET = 3_000_000;
 
     private final Frames frames = new Frames();
 
@@ -30,11 +31,43 @@ class QualityControllerTest {
     }
 
     private List<QualityChange> windows(QualityController controller, long nanos, int count) {
+        return windows(controller, nanos, 0, count);
+    }
+
+    private List<QualityChange> windows(QualityController controller, long nanos, long drawn, int count) {
         List<QualityChange> changes = new ArrayList<>();
         for (int rank = 0; rank < count; rank++) {
-            frames.window(nanos, (sample, now) -> controller.observe(sample, now).ifPresent(changes::add));
+            frames.window(nanos, (sample, now) -> controller.observe(sample, drawn, now).ifPresent(changes::add));
         }
         return changes;
+    }
+
+    @Test
+    @DisplayName("R-1850 : trop de triangles seuls font avancer la chaîne, sans le skinning qui n'en retire aucun")
+    void tropDeTrianglesAvanceLaChaine() {
+        QualityController controller = chaine(true, Map.of());
+        controller.triangleBudget(TRIANGLE_BUDGET);
+        List<QualityChange> changes = windows(controller, CALM, 4_000_000, 120);
+
+        assertEquals(NATIVE_LADDER.stream().filter(step -> !step.startsWith("SKINNING")).toList(), steps(changes));
+        assertTrue(changes.stream().allMatch(QualityChange::degrades));
+        assertEquals(QualityLevel.MEDIUM, controller.level(QualitySubsystem.SKINNING));
+        String first = changes.get(0).describe();
+        assertTrue(first.contains("triangles par image au-dessus du budget"), first);
+        assertTrue(first.contains("p95 4000000 triangles"), first);
+        assertTrue(first.contains("budgets.max_triangles_frame = 3000000"), first);
+    }
+
+    @Test
+    @DisplayName("R-1850 : un cran ne se rend que préparation et triangles au calme ensemble")
+    void unCranNeSeRendQuAuCalmeDesDeux() {
+        QualityController controller = chaine(true, Map.of());
+        controller.triangleBudget(TRIANGLE_BUDGET);
+        windows(controller, OVER, 0, 3);
+        assertEquals(1, controller.renderDepth());
+
+        assertEquals(List.of(), steps(windows(controller, CALM, 2_000_000, 60)), "66 % des triangles : pas au calme");
+        assertEquals("LOD 1>0", steps(windows(controller, CALM, 1_000_000, 40)).get(0));
     }
 
     @Test

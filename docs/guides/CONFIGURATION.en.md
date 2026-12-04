@@ -124,7 +124,7 @@ ignored (R-1830).
 | `max_deformed_assemblies` | integer | `256` | `0..` | no | no | Maximum number of assemblies carrying a deformation field. |
 | `max_collider_refits_per_tick` | integer | `8` | `0..` | no | no | Maximum number of collider refits per tick. |
 | `max_visible_instances` | integer | `512` | `0..` | no | no | Maximum number of instances rendered per frame. |
-| `max_triangles_frame` | integer | `3000000` | `0..` | no | no | Maximum number of triangles rendered per frame. |
+| `max_triangles_frame` | integer | `3000000` | `0..` | no | no | Maximum number of triangles rendered per frame; exceeded at p95 over three windows of 100 frames in a row, rendering takes one degradation step. 0: no limit. |
 | `max_decals_frame` | integer | `512` | `0..` | no | no | Maximum number of decals rendered per frame. |
 | `max_shadow_instances` | integer | `128` | `0..` | no | no | Maximum number of instances casting an AXION shadow. |
 | `query_ns_per_tick` | integer | `1000000` | `0..` | no | no | Budget of the rays mods cast against assemblies, in nanoseconds per tick; past it, the next ones only test bounding boxes and say they are approximate; 0: no limit. |

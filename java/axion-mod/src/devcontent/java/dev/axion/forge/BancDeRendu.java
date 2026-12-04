@@ -2477,7 +2477,7 @@ public final class BancDeRendu {
         long horloge = System.nanoTime();
         for (int image = 0; image < 100_000 && !atteint.test(qualite); image++) {
             horloge += TimeUnit.MILLISECONDS.toNanos(16);
-            qualite.observe(prepNanos, horloge);
+            qualite.observe(prepNanos, 0, horloge);
         }
         qualite.holdRender(true);
         return qualite.renderDepth();

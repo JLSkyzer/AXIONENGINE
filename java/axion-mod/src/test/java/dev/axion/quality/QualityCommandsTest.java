@@ -49,7 +49,7 @@ class QualityCommandsTest {
 
         Frames frames = new Frames();
         for (int window = 0; window < 10; window++) {
-            frames.window(3_000_000L, (nanos, now) -> controller.observe(nanos, now));
+            frames.window(3_000_000L, (nanos, now) -> controller.observe(nanos, 0, now));
         }
         String report = joined(QualityCommands.report(controller));
         assertTrue(report.contains("rendu (19.12) : 2 crans pris sur 13 — biais de LOD +2, distance 128 blocs"),

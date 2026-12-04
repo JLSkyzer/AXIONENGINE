@@ -125,7 +125,7 @@ class OverlayReportTest {
         QualityController controller = natif();
         Frames frames = new Frames();
         for (int window = 0; window < 10; window++) {
-            frames.window(3_000_000L, (nanos, now) -> controller.observe(nanos, now));
+            frames.window(3_000_000L, (nanos, now) -> controller.observe(nanos, 0, now));
         }
         var health = new OverlayReport.Health(Optional.of("contexte perdu"), List.of("rendu après 3 échecs"),
                 Optional.of("2 (Q-1), p95 9 ms pour un budget de 5 ms"),
@@ -146,10 +146,10 @@ class OverlayReportTest {
         QualityController controller = natif();
         Frames frames = new Frames();
         for (int window = 0; window < 10; window++) {
-            frames.window(3_000_000L, (nanos, now) -> controller.observe(nanos, now));
+            frames.window(3_000_000L, (nanos, now) -> controller.observe(nanos, 0, now));
         }
         for (int window = 0; window < 200 && controller.renderDepth() == 2; window++) {
-            frames.window(100_000L, (nanos, now) -> controller.observe(nanos, now));
+            frames.window(100_000L, (nanos, now) -> controller.observe(nanos, 0, now));
         }
         assertTrue(controller.renderDepth() == 1, "un cran rendu : " + controller.renderDepth());
         has(report(controller, SAIN),

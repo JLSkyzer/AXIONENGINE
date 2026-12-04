@@ -48,7 +48,7 @@ class QualityViewsTest {
         assertTrue(calm.cause().isEmpty());
 
         for (int window = 0; window < 3; window++) {
-            frames.window(3_000_000, (sample, now) -> controller.observe(sample, now));
+            frames.window(3_000_000, (sample, now) -> controller.observe(sample, 0, now));
         }
 
         RenderQuality degraded = QualityViews.render(controller);

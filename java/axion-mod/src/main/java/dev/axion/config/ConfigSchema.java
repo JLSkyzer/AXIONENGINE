@@ -712,7 +712,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.INT_RANGE, 0.0, Double.MAX_VALUE, List.of()),
                     false,
                     false,
-                    "Nombre maximal de triangles rendus par frame."),
+                    "Nombre maximal de triangles rendus par frame ; dépassé au p95 trois fenêtres de 100 frames de suite, le rendu prend un cran de dégradation. 0 : sans limite."),
             new Option(
                     "budgets.max_decals_frame",
                     Kind.INTEGER,
