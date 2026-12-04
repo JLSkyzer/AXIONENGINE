@@ -3075,3 +3075,9 @@ d'abord qu'on lit le bon objet avant d'accuser le temps.
 **[2026-12-04] | un GameTest attendait que le rayon venu d'en haut touche la pièce « capot » du buggy ; il touche le
 châssis | Avant d'attendre qu'une forme soit touchée, lire les bornes des colliders du modèle : une enveloppe convexe
 cache tout ce qu'elle englobe.**
+
+**[2026-12-04] | après une correction, trois essais « encore rouges » lus dans un XML périmé : Gradle s'arrêtait avant
+les tests (`codegen`, description d'option changée dans le fichier Java généré) ; la même nuit, un script de mutations
+déclarait « tuées » des mutations sans que Gradle ait démarré | Effacer le XML avant chaque essai ; un verdict ne vaut
+que sur un rapport frais, et « tuée » que sur `There were failing tests`. Une option de configuration se change dans
+`crates/ax-model/src/config/defaults.rs`, puis `gen_config_docs` et `gen_java_config`.**
