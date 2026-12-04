@@ -129,7 +129,7 @@ public final class ApiPubliqueGameTests {
      * ADR-191 D5 et D6 : un rayon trouve la première assembly, la pièce et le node touchés, des deux façons dont AXION le
      * lance — colliders simulés au serveur, definition posée chez un client — ; un socket se lit à sa place.
      */
-    @GameTest(template = "test/plancher_16", timeoutTicks = 200)
+    @GameTest(template = "test/plancher_16", timeoutTicks = 600)
     public static void adr191_UnRayonTrouveLaPieceEtUnSocketSaPlace(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
         AxionEntity remorque = AssembliesDeTest.poser(helper, "axion:test/remorque",
@@ -139,8 +139,15 @@ public final class ApiPubliqueGameTests {
         // Trois formes écartées sur un même corps : le rang de la forme touchée doit désigner son node.
         AxionEntity banc = AssembliesDeTest.poser(helper, "axion:test/siege", new Vec3(8.0, DESSUS_DALLE + 0.1, 3.0),
                 new float[] {0f, 0f, 0f, 1f});
-        helper.runAfterDelay(2, () -> ForgeAxionApi.view(cube).setFrozen(true));
-        helper.runAfterDelay(40, () -> {
+        // Les corps passent par la file des créations (R-1730, R-280) : au milieu d'un lot, ils attendent leur tour. On
+        // attend que les colliders répondent, puis qu'ils se posent.
+        helper.startSequence().thenWaitUntil(() -> {
+            for (AxionEntity assembly : List.of(remorque, cube, banc)) {
+                Vec3 centre = assembly.getBoundingBox().getCenter();
+                helper.assertTrue(rayonsExacts().raycast(helper.getLevel(), centre.add(0.0, 4.0, 0.0),
+                        centre.add(0.0, -4.0, 0.0)).isPresent(), "pas encore de corps : " + assembly.definitionId());
+            }
+        }).thenExecute(() -> ForgeAxionApi.view(cube).setFrozen(true)).thenExecuteAfter(40, () -> {
             AxionApi api = AxionApi.get();
             Assembly vue = ForgeAxionApi.view(remorque);
 

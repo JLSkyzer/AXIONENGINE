@@ -288,8 +288,8 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Asset loading and compilation budget, in nanoseconds per tick; 0: no limit."),
     ip("budgets.idle_hook_ns", 50000, "Surcoût maximal d'un tick sans rien à simuler, en nanosecondes ; dépassé au p95 trois fenêtres de 100 ticks de suite, il se dit une fois au journal.")
         .en("Maximum overhead of a tick with nothing to simulate, in nanoseconds; exceeded at p95 over three windows of 100 ticks in a row, it is logged once."),
-    ip("budgets.submit_ns", 200000, "Budget de soumission des commandes de rendu, en nanosecondes par frame.")
-        .en("Render command submission budget, in nanoseconds per frame."),
+    ip("budgets.submit_ns", 200000, "Budget de soumission des commandes au moteur natif, en nanosecondes par tick ; les créations d'assemblies s'étalent sur plusieurs ticks pour le tenir, quatre par tick au moins, les autres commandes partent toujours. 0 : sans limite.")
+        .en("Command submission budget to the native engine, in nanoseconds per tick; assembly creations spread over several ticks to hold it, at least four per tick, other commands are always sent. 0: no limit."),
     ip("budgets.native_mem_bytes", 536870912, "Plafond de mémoire native, en octets.")
         .en("Native memory cap, in bytes."),
     ip("budgets.deform_mem_bytes", 134217728, "Plafond de mémoire des champs de déformation, en octets.")
@@ -453,8 +453,8 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Maximum size of the custom data persisted by an assembly, in bytes."),
     ip("persistence.max_persisted_decals", 16, "Nombre maximal de décalques sauvegardés par assembly.")
         .en("Maximum number of decals saved per assembly."),
-    ip("persistence.max_load_ns_per_tick", 500000, "Budget de chargement d'état persisté, en nanosecondes par tick.")
-        .en("Budget for loading persisted state, in nanoseconds per tick."),
+    ip("persistence.max_load_ns_per_tick", 500000, "Budget de chargement d'état persisté, en nanosecondes par tick ; quatre créations d'assemblies par tick passent avant lui.")
+        .en("Budget for loading persisted state, in nanoseconds per tick; four assembly creations per tick go before it."),
     b("persistence.journal_enabled", true, "Active le journal latéral de récupération (22.5.2).")
         .en("Enables the side recovery journal (22.5.2)."),
     i("persistence.journal_ns_per_tick", 200000, 0, 2000000, "Budget d'écriture du journal, en nanosecondes par tick.")

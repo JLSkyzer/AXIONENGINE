@@ -7,20 +7,27 @@ import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
 /**
- * La file des créations d'assemblies, avancée sous budget à chaque tick (R-1730, ADR-153 D4) : une
- * création au chargement n'occupe pas le thread autoritatif au-delà de
- * {@code persistence.max_load_ns_per_tick}, l'excédent attend le tick suivant, et la file avance d'au
- * moins une création par tick — elle ne s'arrête jamais.
+ * La file des créations d'assemblies, avancée sous budget à chaque tick (R-1730, ADR-153 D4) : au-delà de son
+ * plancher de {@value #FLOOR} créations par tick, une création au chargement n'occupe pas le thread
+ * autoritatif au-delà de {@code persistence.max_load_ns_per_tick}, et l'excédent attend le tick suivant. Le
+ * plancher passe avant les budgets : une rafale apparaît à {@value #FLOOR} corps par tick au moins, même à
+ * froid (ADR-192 D9, décision de Killian).
  *
  * <p>Le coût d'une création est sa préparation Java, mesurée, plus son coût natif : la durée de la
  * soumission du tick précédent rapportée aux créations qu'elle portait. Les autres commandes du tick y
  * entrent aussi : c'est une majoration, qui ralentit la file sans jamais dépasser le budget.
+ *
+ * <p>La part native a aussi son budget, {@code budgets.submit_ns} (R-280, ADR-192 D9) : les créations sont la
+ * seule charge de la soumission qui se diffère sans fausser la physique ; les autres commandes partent toujours.
  *
  * <p>Logique pure, sans Forge ; sur le thread autoritatif seulement.
  *
  * @param <T> ce qui se crée
  */
 public final class LoadQueue<T> {
+
+    /** Créations qu'un tick fait avant que les budgets arrêtent la file. */
+    static final int FLOOR = 4;
 
     private final ArrayDeque<T> waiting = new ArrayDeque<>();
     private final Set<T> queued = new HashSet<>();
@@ -67,22 +74,27 @@ public final class LoadQueue<T> {
     }
 
     /**
-     * Avance la file pour ce tick : traite dans l'ordre d'arrivée tant que le coût cumulé — préparations
-     * mesurées et coûts natifs estimés — laisse l'élément suivant, à son coût prévu (dernière préparation,
-     * plus le coût natif), sous le budget ; et au moins un élément, pour que la file ne s'arrête jamais.
-     * {@code create} rend faux pour ce qui ne se crée pas (retiré, inerte) : sans coût natif, il ne
-     * compte pas parmi les créations du tick.
+     * Avance la file pour ce tick, dans l'ordre d'arrivée. Aucun budget n'arrête la file avant {@value #FLOOR}
+     * créations. Au-delà, elle s'arrête quand l'élément suivant, à son coût prévu (dernière préparation, plus le
+     * coût natif), dépasserait le budget du chargement, ou quand la création suivante ne tiendrait plus dans la
+     * soumission. {@code create} rend faux pour ce qui ne se crée pas (retiré, inerte, asset attendu) : sans coût
+     * natif, il ne compte pas parmi les créations du tick ; passé {@value #FLOOR} de ceux-là, le budget du
+     * chargement arrête aussi la file, pour qu'une file d'attentes ne le déborde pas.
      *
      * @param budgetNs budget du tick, en nanosecondes
+     * @param submitBudgetNs {@code budgets.submit_ns}, que la part native des créations ne dépasse pas au-delà
+     *     du plancher ; nul ou négatif : sans limite
      * @param create crée, et rend vrai si une création part au natif
      * @return le nombre de créations du tick
      */
-    public int drain(long budgetNs, Predicate<T> create) {
+    public int drain(long budgetNs, long submitBudgetNs, Predicate<T> create) {
         long spent = 0;
         int created = 0;
-        int processed = 0;
+        int skipped = 0;
         while (!waiting.isEmpty()) {
-            if (processed > 0 && spent + lastPrepNs + nativeEstimateNs > budgetNs) {
+            boolean loadOver = spent + lastPrepNs + nativeEstimateNs > budgetNs;
+            boolean submitOver = submitBudgetNs > 0 && (created + 1) * nativeEstimateNs > submitBudgetNs;
+            if (created >= FLOOR && (loadOver || submitOver) || skipped >= FLOOR && loadOver) {
                 break;
             }
             T item = waiting.pollFirst();
@@ -91,10 +103,11 @@ public final class LoadQueue<T> {
             boolean sent = create.test(item);
             lastPrepNs = clock.getAsLong() - start;
             spent += lastPrepNs;
-            processed++;
             if (sent) {
                 spent += nativeEstimateNs;
                 created++;
+            } else {
+                skipped++;
             }
         }
         createdLastTick = created;

@@ -82,7 +82,7 @@ ADR-188	ADR		2056	3	5.26 C-34 : Joints & Constraints
 ADR-189	ADR		2058	4	5.26 C-34 : Joints & Constraints
 ADR-190	ADR		4604	16	18.3 Animation procédurale déclarative
 ADR-191	ADR		2327	20	5.44 C-53 : Interaction & Sièges
-ADR-192	ADR		1416	17	4.7 IF-05 : cycle de rendu
+ADR-192	ADR		1367	19	4.5 IF-03 : cycle de simulation
 ADR-193	ADR		2503	6	5.58 C-71 : Commandes
 B-01	B	6680	6047	9	30.2 Ce qui est mesuré
 B-02	B	6681	6681	3	30.2 Ce qui est mesuré
@@ -490,7 +490,7 @@ R-264	R	1316	1316	1	4.3 IF-01 : ABI, versionnement, contrôle
 R-265	R	1317	1317	1	4.3 IF-01 : ABI, versionnement, contrôle
 R-270	R	1343	1343	1	4.4 IF-02 : mémoire partagée et anneaux de transfert
 R-271	R	1344	1344	1	4.4 IF-02 : mémoire partagée et anneaux de transfert
-R-280	R	1367	1367	1	4.5 IF-03 : cycle de simulation
+R-280	R	1367	1367	3	4.5 IF-03 : cycle de simulation
 R-281	R	1368	1368	1	4.5 IF-03 : cycle de simulation
 R-282	R	1369	1369	3	4.5 IF-03 : cycle de simulation
 R-283	R	1370	1370	1	4.5 IF-03 : cycle de simulation
@@ -939,7 +939,7 @@ R-1711	R	5405	5405	1	22.2 Format NBT
 R-1720	R	5416	5416	1	22.3 Sérialisation du champ de déformation
 R-1721	R	5417	5417	1	22.3 Sérialisation du champ de déformation
 R-1722	R	5418	5418	1	22.3 Sérialisation du champ de déformation
-R-1730	R	5430	5430	1	22.4 Chargement et déchargement de chunk
+R-1730	R	5430	1367	3	22.4 Chargement et déchargement de chunk
 R-1740	R	5475	5475	2	22.5.3 Matrice de comportement (normative)
 R-1741	R	5477	5477	1	22.5.3 Matrice de comportement (normative)
 R-1742	R	5481	5481	2	22.5.3 Matrice de comportement (normative)

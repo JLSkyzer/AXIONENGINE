@@ -116,7 +116,7 @@ ignored (R-1830).
 | `occlusion_ns` | integer | `800000` | `0..` | no | no | Software occlusion culling budget, in nanoseconds per frame. |
 | `asset_ns_per_tick` | integer | `1000000` | `0..` | no | no | Asset loading and compilation budget, in nanoseconds per tick; 0: no limit. |
 | `idle_hook_ns` | integer | `50000` | `0..` | no | no | Maximum overhead of a tick with nothing to simulate, in nanoseconds; exceeded at p95 over three windows of 100 ticks in a row, it is logged once. |
-| `submit_ns` | integer | `200000` | `0..` | no | no | Render command submission budget, in nanoseconds per frame. |
+| `submit_ns` | integer | `200000` | `0..` | no | no | Command submission budget to the native engine, in nanoseconds per tick; assembly creations spread over several ticks to hold it, at least four per tick, other commands are always sent. 0: no limit. |
 | `native_mem_bytes` | integer | `536870912` | `0..` | no | no | Native memory cap, in bytes. |
 | `deform_mem_bytes` | integer | `134217728` | `0..` | no | no | Memory cap of deformation fields, in bytes. |
 | `gpu_mem_bytes` | integer | `536870912` | `0..` | no | no | Cap on GPU memory managed by AXION, in bytes. |
@@ -210,7 +210,7 @@ ignored (R-1830).
 | `max_bytes_per_assembly` | integer | `65536` | `0..` | no | no | Maximum size of an assembly's persisted state, in bytes. |
 | `max_custom_bytes` | integer | `16384` | `0..` | no | no | Maximum size of the custom data persisted by an assembly, in bytes. |
 | `max_persisted_decals` | integer | `16` | `0..` | no | no | Maximum number of decals saved per assembly. |
-| `max_load_ns_per_tick` | integer | `500000` | `0..` | no | no | Budget for loading persisted state, in nanoseconds per tick. |
+| `max_load_ns_per_tick` | integer | `500000` | `0..` | no | no | Budget for loading persisted state, in nanoseconds per tick; four assembly creations per tick go before it. |
 | `journal_enabled` | boolean | `true` | `true \| false` | no | no | Enables the side recovery journal (22.5.2). |
 | `journal_ns_per_tick` | integer | `200000` | `0..2000000` | no | no | Journal write budget, in nanoseconds per tick. |
 | `journal_max_bytes` | integer | `268435456` | `16777216..8589934592` | no | no | Maximum size of the journal, in bytes. |

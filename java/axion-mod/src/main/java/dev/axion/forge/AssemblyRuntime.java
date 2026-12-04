@@ -152,6 +152,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     /** {@code persistence.max_load_ns_per_tick}, en nanosecondes. */
     private final long loadBudgetNs;
 
+    /** {@code budgets.submit_ns} : ce que la part native des créations d'un tick ne dépasse pas (ADR-192 D9). */
+    private final long submitBudgetNs;
+
     /** {@code physics.wet_rise_seconds} et {@code physics.wet_dry_seconds} : le mouillé suit la pluie (ADR-176 D5). */
     private final double wetRiseSeconds;
 
@@ -207,6 +210,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      *     qu'elle attend son asset ou sa compilation
      * @param joints {@code modules.joints} : faux, les joints des definitions sont ignorés
      * @param loadBudgetNs {@code persistence.max_load_ns_per_tick}, en nanosecondes
+     * @param submitBudgetNs {@code budgets.submit_ns}, en nanosecondes ; {@code 0} : sans limite
      * @param wetRiseSeconds {@code physics.wet_rise_seconds} (ADR-176 D5)
      * @param wetDrySeconds {@code physics.wet_dry_seconds} (ADR-176 D5)
      * @param lastSubmitNs la durée de la dernière soumission native
@@ -221,6 +225,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             Function<String, Optional<DefinitionCompiler.Summary>> compiled,
             boolean joints,
             long loadBudgetNs,
+            long submitBudgetNs,
             double wetRiseSeconds,
             double wetDrySeconds,
             LongSupplier lastSubmitNs,
@@ -232,6 +237,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         this.compiled = compiled;
         this.joints = joints;
         this.loadBudgetNs = loadBudgetNs;
+        this.submitBudgetNs = submitBudgetNs;
         this.wetRiseSeconds = wetRiseSeconds;
         this.wetDrySeconds = wetDrySeconds;
         this.lastSubmitNs = lastSubmitNs;
@@ -476,9 +482,10 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         rebind();
         reconcile();
         // R-1730, ADR-153 D4 : la soumission du tick précédent portait les créations de la file ; son coût
-        // fait celui d'une création, et la file avance sous le budget, d'un corps au moins.
+        // fait celui d'une création, et la file avance sous le budget du chargement et celui de la soumission
+        // (R-280, ADR-192 D9), jamais sous son plancher de créations.
         loading.submitted(lastSubmitNs.getAsLong());
-        loading.drain(loadBudgetNs, assembly -> !assembly.isRemoved()
+        loading.drain(loadBudgetNs, submitBudgetNs, assembly -> !assembly.isRemoved()
                 && !ledger.hasBody(handleIndexOf(assembly))
                 && createBody(assembly, assembly.level()));
         // ADR-156 D3 : une definition qui attend sa compilation garde son assembly en file, au tick suivant.

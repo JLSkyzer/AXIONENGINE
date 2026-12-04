@@ -319,6 +319,14 @@ nor the native side: without bodies, a step changes nothing. The first assembly 
 tick. What these idle ticks still cost is measured against `budgets.idle_hook_ns`; above it at p95 for three windows of
 100 ticks in a row, the log says so once (ADR-192 D9).
 
+## Many assemblies at once
+
+Body creation goes through a queue. It creates at least four per tick, that is 80 per second, then goes on while it
+fits under `persistence.max_load_ns_per_tick` and, for its native share, under `budgets.submit_ns`; the rest waits for
+the next ticks. Right after startup a creation costs more, and those four may exceed both budgets while the burst
+lasts. Other commands — driving, impulses, removals — are always sent on their tick: deferring them would falsify the
+physics.
+
 ## Measurements
 
 `/axion metrics export` writes the session's metrics, including the consumption and overruns of

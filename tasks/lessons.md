@@ -3106,6 +3106,10 @@ asset, pas selon son nom : avant d'en ajouter une, lire la taille du modèle qu'
 ont couru pendant la compilation, le serveur les a lues à son premier tick | Une commande envoyée à un serveur de
 développement attend la ligne `Done (` de son journal, jamais un délai compté depuis le lancement de Gradle.**
 
+**[2026-12-04] | Les créations d'assemblies étalées d'une au moins par tick : des GameTests attendant leurs corps un nombre
+fixe de ticks sont tombés dans les lots chargés, un jour l'un, un autre jour trois autres | Un GameTest attend la condition
+(`thenWaitUntil` : le corps répond), jamais un nombre de ticks ; et un étalement garde un plancher de débit.**
+
 **[2026-12-04] | `t171_le_resultat_reste_disponible_au_cycle_suivant` rouge une fois, un client Minecraft d'une autre
 session tournant à côté : il laissait 100 000 tours de `yield_now` au worker | Une attente de test sur un autre thread se
 borne par une durée, jamais par un nombre de tours.**

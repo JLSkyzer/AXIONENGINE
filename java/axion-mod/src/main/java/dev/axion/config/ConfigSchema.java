@@ -648,7 +648,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.INT_RANGE, 0.0, Double.MAX_VALUE, List.of()),
                     false,
                     false,
-                    "Budget de soumission des commandes de rendu, en nanosecondes par frame."),
+                    "Budget de soumission des commandes au moteur natif, en nanosecondes par tick ; les créations d'assemblies s'étalent sur plusieurs ticks pour le tenir, quatre par tick au moins, les autres commandes partent toujours. 0 : sans limite."),
             new Option(
                     "budgets.native_mem_bytes",
                     Kind.INTEGER,
@@ -1120,7 +1120,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.INT_RANGE, 0.0, Double.MAX_VALUE, List.of()),
                     false,
                     false,
-                    "Budget de chargement d'état persisté, en nanosecondes par tick."),
+                    "Budget de chargement d'état persisté, en nanosecondes par tick ; quatre créations d'assemblies par tick passent avant lui."),
             new Option(
                     "persistence.journal_enabled",
                     Kind.BOOLEAN,

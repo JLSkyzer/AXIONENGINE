@@ -322,6 +322,14 @@ fournisseurs de commandes ni le natif : sans corps, un pas ne change rien. La pr
 tick même. Ce que coûtent encore ces ticks à vide se mesure sous `budgets.idle_hook_ns` ; au-delà au p95 trois
 fenêtres de 100 ticks de suite, le journal le dit une fois (ADR-192 D9).
 
+## Beaucoup d'assemblies à la fois
+
+La création des corps passe par une file. Elle en fait quatre par tick au moins, soit 80 par seconde, puis continue
+tant qu'elle tient sous `persistence.max_load_ns_per_tick` et, pour sa part au natif, sous `budgets.submit_ns` ; le
+reste attend les ticks suivants. Juste après le démarrage, une création coûte plus cher et ces quatre peuvent dépasser
+les deux budgets le temps de la rafale. Les autres commandes — pilotage, impulsions, retraits — partent toujours au
+tick même : les différer fausserait la physique.
+
 ## Mesures
 
 `/axion metrics export` écrit les métriques de la session, dont la consommation et les

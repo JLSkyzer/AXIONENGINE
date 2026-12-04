@@ -116,7 +116,7 @@ alors ignorée (R-1830).
 | `occlusion_ns` | entier | `800000` | `0..` | non | non | Budget de l'occlusion culling logiciel, en nanosecondes par frame. |
 | `asset_ns_per_tick` | entier | `1000000` | `0..` | non | non | Budget du chargement et de la compilation d'assets, en nanosecondes par tick ; 0 : sans limite. |
 | `idle_hook_ns` | entier | `50000` | `0..` | non | non | Surcoût maximal d'un tick sans rien à simuler, en nanosecondes ; dépassé au p95 trois fenêtres de 100 ticks de suite, il se dit une fois au journal. |
-| `submit_ns` | entier | `200000` | `0..` | non | non | Budget de soumission des commandes de rendu, en nanosecondes par frame. |
+| `submit_ns` | entier | `200000` | `0..` | non | non | Budget de soumission des commandes au moteur natif, en nanosecondes par tick ; les créations d'assemblies s'étalent sur plusieurs ticks pour le tenir, quatre par tick au moins, les autres commandes partent toujours. 0 : sans limite. |
 | `native_mem_bytes` | entier | `536870912` | `0..` | non | non | Plafond de mémoire native, en octets. |
 | `deform_mem_bytes` | entier | `134217728` | `0..` | non | non | Plafond de mémoire des champs de déformation, en octets. |
 | `gpu_mem_bytes` | entier | `536870912` | `0..` | non | non | Plafond de mémoire GPU gérée par AXION, en octets. |
@@ -210,7 +210,7 @@ alors ignorée (R-1830).
 | `max_bytes_per_assembly` | entier | `65536` | `0..` | non | non | Taille maximale de l'état persisté d'une assembly, en octets. |
 | `max_custom_bytes` | entier | `16384` | `0..` | non | non | Taille maximale des données personnalisées persistées par une assembly, en octets. |
 | `max_persisted_decals` | entier | `16` | `0..` | non | non | Nombre maximal de décalques sauvegardés par assembly. |
-| `max_load_ns_per_tick` | entier | `500000` | `0..` | non | non | Budget de chargement d'état persisté, en nanosecondes par tick. |
+| `max_load_ns_per_tick` | entier | `500000` | `0..` | non | non | Budget de chargement d'état persisté, en nanosecondes par tick ; quatre créations d'assemblies par tick passent avant lui. |
 | `journal_enabled` | booléen | `true` | `true \| false` | non | non | Active le journal latéral de récupération (22.5.2). |
 | `journal_ns_per_tick` | entier | `200000` | `0..2000000` | non | non | Budget d'écriture du journal, en nanosecondes par tick. |
 | `journal_max_bytes` | entier | `268435456` | `16777216..8589934592` | non | non | Taille maximale du journal, en octets. |
