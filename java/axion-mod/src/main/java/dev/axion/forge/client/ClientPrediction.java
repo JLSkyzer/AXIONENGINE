@@ -173,6 +173,10 @@ public final class ClientPrediction {
     /** Qui regarde chaque comparaison de la boucle ; les essais y mesurent l'écart. */
     private static java.util.function.BiConsumer<byte[], byte[]> observer = (predicted, server) -> {};
 
+    /** R-500, CAP-53 : ce que la prédiction fait, et le temps qu'elle prend au fil principal. */
+    private static final dev.axion.net.PredictionMetrics METRICS =
+            new dev.axion.net.PredictionMetrics(dev.axion.diag.JavaMetrics.GLOBAL);
+
     /** Le monde prédit vu de la boucle : l'observateur à chaque pas, les tuiles au pas d'une entrée neuve. */
     private static final Prediction.World PORT = new Prediction.World() {
         @Override
@@ -401,6 +405,7 @@ public final class ClientPrediction {
         Prediction.Reconciliation done =
                 prediction.reconcile(PORT, correction.serverTick(), correction.appliedSequence(),
                         EnsembleState.encode(serverEnsemble));
+        METRICS.reconciled(done);
         // R-1682, précision 6e : acceptée sans rejeu, le monde prédit repart en retard ; son pas suivant se lisse.
         if (done.outcome() == Prediction.Outcome.ACCEPTED) {
             acceptedSinceStep = true;
@@ -502,7 +507,9 @@ public final class ClientPrediction {
         liveStep = true;
         drivingSeat = seat;
         try {
+            long before = System.nanoTime();
             prediction.advance(PORT, sequence, assembly.sanitizedInput(seat, input));
+            METRICS.advanced(System.nanoTime() - before);
             recreateIfIrreconcilable();
         } catch (RuntimeException | LinkageError failure) {
             LOGGER.error("AXION : prédiction : pas non fait — {}", failure.toString());

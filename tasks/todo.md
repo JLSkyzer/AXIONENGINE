@@ -4070,6 +4070,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [x] 2026-12-04 : échantillonnage natif de l'animation, B-05 ajouté à `ax-bench`
              (`docs/mesures/CAP-53-animation-2026-12-04.md`) : 8,2 µs par instance de 64 bones à 192 pistes.
              Restent : la prédiction du client, puis la proposition.
+       - [x] 2026-12-05 : prédiction du client (`docs/mesures/CAP-53-prediction-2026-12-05.md`, métriques
+             `axion.prediction.*`) : premier pas 85 ms (monde prédit ouvert), puis p50 0,7 ms, p99 8 à 9 ms ; rejeux
+             nés du contact avec le véhicule garé, remorqueuse à 48 % démentis, sous le plafond de 50 %. Campagne
+             corrigée (entrée propre à chaque lancement, monde neuf). Reste : la proposition d'extension (Killian).
      - [x] Traque de `adr188_unRapportRegleEnRouteEstSuivi` — cause trouvée le 2026-12-04 : le test lisait les corps par
            leur rang, l'arène de Rapier le change (voir `lessons.md`) ; corrigé avec le test jumeau, échoué en CI. Historique :
            passes de GameTests une par une autorisées (5 au plus,

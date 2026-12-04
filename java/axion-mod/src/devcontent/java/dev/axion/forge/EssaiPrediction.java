@@ -664,6 +664,7 @@ public final class EssaiPrediction {
                 return;
             }
             ticksClient++;
+            releverLeCout();
             Minecraft minecraft = Minecraft.getInstance();
             if (!annonce) {
                 annonce = true;
@@ -1012,6 +1013,59 @@ public final class EssaiPrediction {
                     ClientPrediction.pacingAdjustments()[0], ClientPrediction.pacingAdjustments()[1]));
         }
 
+        /** CAP-53 : la durée de chaque pas neuf et de chaque correction, relevée tick après tick, en nanosecondes. */
+        private static final List<Long> dureesDesPas = new ArrayList<>();
+        private static final List<Long> dureesDesCorrections = new ArrayList<>();
+        /** Les compteurs au relevé précédent : pas, leur durée, corrections, leur durée. */
+        private static final long[] releves = new long[4];
+
+        /** Range ce que les compteurs ont gagné depuis le relevé précédent ; un tick à plusieurs compte leur moyenne. */
+        private static void releverLeCout() {
+            dev.axion.diag.JavaMetrics metriques = dev.axion.diag.JavaMetrics.GLOBAL;
+            ranger(dureesDesPas, 0, metriques.counter("axion.prediction.steps", "count").value(),
+                    metriques.counter("axion.prediction.step_ns", "ns").value());
+            ranger(dureesDesCorrections, 2, metriques.counter("axion.prediction.corrections", "count").value(),
+                    metriques.counter("axion.prediction.reconcile_ns", "ns").value());
+        }
+
+        private static void ranger(List<Long> durees, int rang, long nombre, long total) {
+            long gagnes = nombre - releves[rang];
+            for (long i = 0; i < gagnes; i++) {
+                durees.add((total - releves[rang + 1]) / gagnes);
+            }
+            releves[rang] = nombre;
+            releves[rang + 1] = total;
+        }
+
+        /** {@return la répartition des durées après la première, dite à part : elle ouvre le monde prédit} */
+        private static String repartitionDesDurees(String nom, List<Long> durees) {
+            if (durees.size() < 2) {
+                return nom + " : " + durees.size() + " relevé(s), pas de répartition";
+            }
+            long[] suite = durees.stream().skip(1).mapToLong(Long::longValue).sorted().toArray();
+            int n = suite.length;
+            return String.format(Locale.ROOT, "%s : premier %.3f ms ; %d ensuite, p50 %.3f, p90 %.3f, p99 %.3f,"
+                    + " max %.3f ms", nom, durees.get(0) / 1e6, n, suite[n / 2] / 1e6,
+                    suite[Math.min(n - 1, n * 9 / 10)] / 1e6, suite[Math.min(n - 1, n * 99 / 100)] / 1e6,
+                    suite[n - 1] / 1e6);
+        }
+
+        /** CAP-53 : ce que la prédiction a pris au fil principal du client depuis son lancement (R-500). */
+        private static String coutDuFilPrincipal() {
+            dev.axion.diag.JavaMetrics metriques = dev.axion.diag.JavaMetrics.GLOBAL;
+            long pas = metriques.counter("axion.prediction.steps", "count").value();
+            long pasNs = metriques.counter("axion.prediction.step_ns", "ns").value();
+            long corrections = metriques.counter("axion.prediction.corrections", "count").value();
+            long correctionsNs = metriques.counter("axion.prediction.reconcile_ns", "ns").value();
+            long rejoues = metriques.counter("axion.prediction.replayed_steps", "count").value();
+            long acceptees = metriques.counter("axion.prediction.accepted", "count").value();
+            return String.format(Locale.ROOT, "fil principal : %d pas neufs, %.1f µs en moyenne ; %d corrections,"
+                    + " %.1f µs en moyenne, %d pas rejoués, %d acceptées sans rejeu ; %.1f ms au total", pas,
+                    pas == 0 ? 0.0 : pasNs / 1e3 / pas, corrections,
+                    corrections == 0 ? 0.0 : correctionsNs / 1e3 / corrections, rejoues, acceptees,
+                    (pasNs + correctionsNs) / 1e6);
+        }
+
         private static void terminer(Minecraft minecraft) {
             minecraft.options.keyUp.setDown(false);
             minecraft.options.keyLeft.setDown(false);
@@ -1031,6 +1085,10 @@ public final class EssaiPrediction {
             rapport.add(String.format(Locale.ROOT, "corrections : %d égales, %d rejouées, %d acceptées sans rejeu",
                     boucle.matches(), boucle.replays(), boucle.accepted()));
             rapport.add(String.format(Locale.ROOT, "coût lissé d'un pas rejoué : %.0f ns", boucle.stepNanos()));
+            rapport.add(coutDuFilPrincipal());
+            releverLeCout();
+            rapport.add(repartitionDesDurees("durée d'un pas neuf", dureesDesPas));
+            rapport.add(repartitionDesDurees("durée d'une correction", dureesDesCorrections));
             rapport.add(repartition("écart de position à l'acquittement (m)", 0));
             rapport.add(repartition("écart de rotation à l'acquittement (rad)", 1));
             rapport.add(repartition("écart de vitesse à l'acquittement (m/s)", 2));

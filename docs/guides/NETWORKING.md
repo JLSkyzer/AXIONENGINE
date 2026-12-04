@@ -97,6 +97,11 @@ La prédiction ne tourne pas :
 - si plus de `net.prediction_max_corrections` des 100 dernières corrections l'ont démentie : elle se retente d'elle-même
   100 corrections plus tard.
 
+`/axion metrics export client` dit ce qu'elle coûte au fil principal du client : les pas neufs prédits et leur temps
+(`axion.prediction.steps`, `.step_ns`), les corrections traitées et leur temps, rejeu compris
+(`axion.prediction.corrections`, `.reconcile_ns`), les pas rejoués (`.replayed_steps`) et les corrections acceptées
+sans rejeu (`.accepted`).
+
 Coupée, le véhicule s'affiche comme les autres, interpolé ; le passage d'un affichage à l'autre se lisse aussi. Le
 client règle lui-même la file de ses entrées au serveur (protocole 10) : il la tient au plus juste, une entrée par tick,
 pour n'ajouter aucune latence.

@@ -98,6 +98,11 @@ Prediction does not run:
 - if more than `net.prediction_max_corrections` of the last 100 corrections contradicted it: it tries again by itself
   100 corrections later.
 
+`/axion metrics export client` says what it costs the client's main thread: new predicted steps and their time
+(`axion.prediction.steps`, `.step_ns`), corrections handled and their time, replay included
+(`axion.prediction.corrections`, `.reconcile_ns`), replayed steps (`.replayed_steps`) and corrections accepted without
+replay (`.accepted`).
+
 When it is off, the vehicle is shown like the others, interpolated; switching from one display to the other is smoothed
 too. The client paces its own input queue on the server (protocol 10): it keeps it as short as it can, one input per
 tick, so as to add no latency.
