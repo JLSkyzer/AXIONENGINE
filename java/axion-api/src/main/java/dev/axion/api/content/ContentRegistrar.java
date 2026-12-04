@@ -277,6 +277,19 @@ public interface ContentRegistrar {
     }
 
     /**
+     * Enregistre un écouteur de la qualité (ADR-191 D7, R-1769, CAP-11) : il apprend chaque changement, une fois, avec
+     * sa cause. Chez un client, sur le thread client : les niveaux et les crans du rendu ; sur un serveur, sur son
+     * thread : le palier de la simulation. Les écouteurs sont appelés dans l'ordre des mods, puis de leur
+     * enregistrement.
+     *
+     * @param listener l'écouteur
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerQualityListener(dev.axion.api.quality.QualityListener listener) {
+        throw new UnsupportedOperationException("registerQualityListener : ce registraire ne suit pas la qualité");
+    }
+
+    /**
      * Enregistre un écouteur des événements de contenu (ADR-174 D2, CAP-02) : au serveur, chaque événement émis ; chez
      * un client, ceux qui lui sont envoyés. Les écouteurs sont appelés dans l'ordre des mods, puis de leur
      * enregistrement.

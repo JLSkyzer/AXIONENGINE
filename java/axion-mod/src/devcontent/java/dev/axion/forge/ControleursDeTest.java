@@ -133,6 +133,12 @@ public final class ControleursDeTest {
     static final java.util.Map<java.util.UUID, java.util.List<String>> DONNEES_RECUES =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    /**
+     * ADR-191 D7 : chaque changement de qualité dit à l'écouteur de test, avec le thread qui l'a dit et le niveau de
+     * skinning du profil reçu ; le banc de rendu le juge.
+     */
+    static final java.util.List<String> QUALITE_DITE = new java.util.concurrent.CopyOnWriteArrayList<>();
+
     private ControleursDeTest() {
         throw new AssertionError("non instanciable");
     }
@@ -166,6 +172,10 @@ public final class ControleursDeTest {
                     .computeIfAbsent(assembly.id(), id -> new java.util.concurrent.CopyOnWriteArrayList<>())
                     .add(donnees.map(octets -> new String(octets, java.nio.charset.StandardCharsets.UTF_8))
                             .orElse("(retiré)")));
+            // ADR-191 D7 : un écouteur de la qualité, que le banc de rendu juge.
+            registrar.registerQualityListener((profil, cause) -> QUALITE_DITE.add(Thread.currentThread().getName()
+                    + " | " + cause + " | " + profil.subsystem("skinning")
+                    .map(sousSysteme -> "Q-" + sousSysteme.level()).orElse("-")));
             if (ESSAI_SERVEUR_SEUL != null) {
                 registrar.registerController("test/serveur_seul", PROPULSION);
                 registrar.register("test/vehicule_serveur_seul",

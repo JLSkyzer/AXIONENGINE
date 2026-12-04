@@ -211,6 +211,22 @@ class ContentRegistryTest {
     }
 
     @Test
+    @DisplayName("ADR-191 D7 : les écouteurs de la qualité sont gardés avec leur mod, dans l'ordre")
+    void lesEcouteursDeLaQualiteSontGardesAvecLeurMod() throws IOException {
+        ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);
+        dev.axion.api.quality.QualityListener premier = (profile, cause) -> { };
+        dev.axion.api.quality.QualityListener second = (profile, cause) -> { };
+        try (ContentRegistry.Session session = registry.open("garage", jar("garage", Map.of()))) {
+            session.registerQualityListener(premier);
+            session.registerQualityListener(second);
+            assertThrows(NullPointerException.class, () -> session.registerQualityListener(null));
+        }
+        assertEquals(List.of(new ContentRegistry.ListenerEntry<>("garage", premier),
+                new ContentRegistry.ListenerEntry<>("garage", second)), registry.qualityListeners());
+        assertEquals(List.of(), registry.errors());
+    }
+
+    @Test
     @DisplayName("ADR-190 D3 : un mod fait envoyer ses données, sous son identifiant ; un second écouteur est refusé et consigné")
     void unModFaitEnvoyerSesDonnees() throws IOException {
         ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);

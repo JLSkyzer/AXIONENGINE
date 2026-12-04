@@ -52,6 +52,8 @@ public final class ExampleAddon {
                     ExampleExhaust.register(registrar);
                     // This mod's data on assemblies travels to the clients that see them.
                     ExamplePlates.register(registrar);
+                    // This mod hears every change of AXION's quality.
+                    ExampleQuality.register(registrar);
                 });
     }
     // --8<-- [end:provider]

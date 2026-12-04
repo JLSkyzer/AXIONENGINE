@@ -345,6 +345,29 @@ Le code client reste dans sa propre classe :
 - Seul l'espace de noms de ton mod part ; les autres clés de `customData` restent au serveur. Ces données ne rendent pas
   ton mod exigé des joueurs : qui ne l'a pas les reçoit et les ignore.
 
+## Suivre la qualité
+
+AXION allège ce qu'il dessine ou simule quand la machine ne suit plus. Ton mod peut le savoir et faire de même
+([ADR-191](../../decisions/ADR-191.md) D7). Un écouteur apprend chaque changement une fois, avec sa cause :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleQuality.java:listen"
+```
+
+Et à tout moment, tu peux demander où en est la qualité :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleQuality.java:ask"
+```
+
+| Où tu appelles | Ce que `quality()` rend |
+|---|---|
+| Chez le joueur, sur son thread principal | chaque sous-système (`lighting`, `skinning`) avec son niveau et s'il est forcé, les crans pris sur le rendu, le palier de la simulation |
+| Sur le serveur, sur son thread | le palier de la simulation seul : le rendu est propre à chaque joueur |
+
+L'écouteur est appelé de même : sur le serveur pour la simulation, chez le joueur pour le rendu. En solo, aucun
+changement n'arrive deux fois. Ces réglages sont décrits dans [Rendu](../RENDERING.md).
+
 ## Voir ce qui se passe
 
 | Commande | Ce qu'elle montre |

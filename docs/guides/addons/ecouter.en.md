@@ -342,6 +342,29 @@ The client code stays in a class of its own:
 - Only your mod's namespace is sent; the other `customData` keys stay on the server. This data does not make your mod
   required of players: whoever lacks it receives it and ignores it.
 
+## Following the quality
+
+AXION lightens what it draws or simulates when the machine cannot keep up. Your mod can know it and do the same
+([ADR-191](../../decisions/ADR-191.md) D7). A listener hears every change once, with its cause:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleQuality.java:listen"
+```
+
+And at any time you can ask how the quality stands:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleQuality.java:ask"
+```
+
+| Where you call | What `quality()` returns |
+|---|---|
+| On the player's side, on its main thread | each subsystem (`lighting`, `skinning`) with its level and whether it is forced, the render steps taken, the simulation tier |
+| On the server, on its thread | the simulation tier alone: rendering belongs to each player |
+
+The listener is called the same way: on the server for the simulation, on the player's side for rendering. In single
+player, no change arrives twice. These settings are described in [Rendering](../RENDERING.en.md).
+
 ## Seeing what happens
 
 | Command | What it shows |

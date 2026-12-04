@@ -30,6 +30,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import dev.axion.api.AxionApi;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
@@ -1525,9 +1526,19 @@ public final class BancDeRendu {
             jugerLesOverlaysDuBras();
             // ADR-192 D3 : skinning forcé à Q-0, le natif porte les sommets sur le CPU dans son flux de la passe ;
             // le bras plié se dessine là où la même référence le place.
-            une("forcer le skinning au CPU", mc -> AxionRenderPass.quality()
-                    .force(QualitySubsystem.SKINNING, QualityLevel.OFF));
+            une("forcer le skinning au CPU", mc -> {
+                ControleursDeTest.QUALITE_DITE.clear();
+                AxionRenderPass.quality().force(QualitySubsystem.SKINNING, QualityLevel.OFF);
+            });
             stabiliser("le bras plié, skinné au CPU par le natif");
+            une("juger ADR-191 D7 chez le client", mc -> {
+                List<String> dites = List.copyOf(ControleursDeTest.QUALITE_DITE);
+                RAPPORT.noter("ADR-191 D7, écouteur et quality()",
+                        dites.stream().filter(ligne -> ligne.startsWith("Render thread | qualité skinning Q-")
+                                && ligne.contains("→ Q-0, forcé") && ligne.endsWith("| Q-0")).count() == 1
+                                && AxionApi.get().quality().subsystem("skinning").orElseThrow().forced(),
+                        dites.toString());
+            });
             une("juger le skinning CPU du natif", mc -> {
                 jugerBrasPlie("ADR-192 D3", "sur le CPU par le natif", capturer(mc, "adr192_cpu.png"), derniereVue);
                 RAPPORT.noter("ADR-192 D3, flux", sommetsSkinnesVanilla() > 0 && skinnes() == 1, String.format(

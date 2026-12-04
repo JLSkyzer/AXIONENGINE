@@ -47,6 +47,8 @@ public final class AxionClientSetup {
         // ADR-191 D6 : un socket lu chez le client se pose là où l'image en cours dessine son assembly.
         dev.axion.forge.AxionEntities.installClientPartialTick(
                 () -> net.minecraft.client.Minecraft.getInstance().getFrameTime());
+        // ADR-191 D7 : la qualité de ce client, pour les mods.
+        ClientQuality.install();
         // ADR-168 D4 : les corrections du serveur, au véhicule que ce joueur conduit.
         ClientPrediction.install();
         // ADR-162 D9 : en solo, /axion dev reload recompile aussi les modèles du client.

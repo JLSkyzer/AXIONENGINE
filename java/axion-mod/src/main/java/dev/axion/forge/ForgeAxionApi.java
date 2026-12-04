@@ -75,6 +75,11 @@ public final class ForgeAxionApi implements AxionApi {
     }
 
     @Override
+    public dev.axion.api.quality.QualityProfile quality() {
+        return QualityNotices.profile();
+    }
+
+    @Override
     public dev.axion.api.diag.Diagnostics diagnostics() {
         return DIAGNOSTICS;
     }

@@ -161,6 +161,8 @@ final class ContentRegistration {
         ContentListeners.publishAssembly(registry.assemblyListeners());
         ContentListeners.publishContacts(registry.contactListeners());
         ContentListeners.publishDriverInputs(registry.driverInputListeners());
+        // ADR-191 D7 : la qualité.
+        QualityNotices.publish(registry.qualityListeners());
         if (extensions.size() > 0) {
             LOGGER.info("AXION : contrôleurs de véhicule enregistrés : {}", extensions.controllers().stream()
                     .map(dev.axion.definition.VehicleExtensions.Controller::id).toList());

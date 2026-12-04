@@ -3371,6 +3371,10 @@ ne définit pas, définis par l'ADR. Occlusion (C-82) en M9, hors du chantier.
       passes d'AXION, variantes, collectes de la JVM, le reste hors d'AXION. Sept passages du banc natif, aucun
       pic ; le seul à-coup relevé (4,36 ms, série hors verdict) était à 4,11 ms hors d'AXION, sans collecte.
       Le prochain pic dira où il est.
+      **Le 2026-12-04** (banc natif, API qualité), l'instrumentation le dit : frame 42 de la série « compilée » à
+      14,25 ms contre 8,25 de plafond, dont 0,92 ms de passes d'AXION et 0,001 ms de variantes, aucune collecte de la
+      JVM, **13,32 ms hors d'AXION** ; les deux autres séries sans à-coup. Cinquième pic isolé, premier localisé. Tout
+      le reste du banc vert. D'autres sessions compilaient sur la machine à ce moment ; cause non établie.
 - [ ] `bench-quick` rouge sans cause de code, le 2026-11-05 : B-02 et B-09 à +28,4 % et +29,6 % de p95 pour
       d66d5a6, dont le diff ne touche aucun code Rust (banc de rendu Java, un accesseur, le todo) ; vert pour
       8ca91ea, au même code Rust. Bruit du runner partagé au-delà du seuil de 20 % de R-2251. Un second cas
@@ -4169,6 +4173,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              `driver`, drapeau `SUSPENDED` : décisions de Killian) ;
      - [ ] 4 : D8, l'API `quality()` (ADR-191 D7), l'overlay C-73 et `/axion diag dump` (T-570) ;
        - [x] 4a : `/axion diag dump` et `/axion diag dump client` (R-442, 2026-12-04) ;
+       - [x] 4b : `AxionApi.quality()` et `registerQualityListener` (ADR-191 D7, R-1769, 2026-12-04) ;
+       - [ ] 4c : l'overlay C-73 (`overlay.enabled`, `overlay.key`, R-820, T-570) ;
      - [ ] 5 : D9, les budgets (R-1850, T-007).
   - [x] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
     `lod_bias`, `decals`, acceptée par le schéma et lue nulle part). Décision de Killian le 2026-12-04 :

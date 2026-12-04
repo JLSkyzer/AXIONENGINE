@@ -900,6 +900,11 @@ public final class AxionRuntime {
         return simulationJournal.lastP95Ns();
     }
 
+    /** {@return le budget du tick de simulation que les paliers jugent, en ns ; 0 tant que rien n'est simulé} */
+    public long degradationBudgetNs() {
+        return simBudgetNs;
+    }
+
     /**
      * {@return le délai de la barrière de démarrage, en nanosecondes}
      *

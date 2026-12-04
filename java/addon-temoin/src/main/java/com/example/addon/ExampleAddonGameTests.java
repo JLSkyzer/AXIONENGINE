@@ -7,6 +7,7 @@ import dev.axion.api.assembly.Modifier;
 import dev.axion.api.assembly.Parameters;
 import dev.axion.api.content.DefinitionDescription;
 import dev.axion.api.physics.RayHit;
+import dev.axion.api.quality.QualityProfile;
 import dev.axion.api.testing.AxionGameTests;
 import dev.axion.api.vehicle.DriverInput;
 import dev.axion.api.vehicle.VehicleControl;
@@ -90,6 +91,20 @@ public final class ExampleAddonGameTests {
         });
     }
     // --8<-- [end:health]
+
+    // --8<-- [start:quality_test]
+    /** On the server thread the quality is the simulation's alone: no subsystem, no render step, a named tier. */
+    @GameTest(template = AxionGameTests.DALLE)
+    public static void qualityIsReadableOnTheServer(GameTestHelper helper) {
+        QualityProfile quality = AxionApi.get().quality();
+        helper.assertTrue(quality.subsystems().isEmpty() && quality.render().isEmpty(), quality.toString());
+        boolean nominal = quality.simulation().level() == 0;
+        helper.assertTrue(quality.simulation().tier().equals("NORMAL") == nominal
+                && quality.simulation().cause().isEmpty() == nominal, quality.toString());
+        helper.assertTrue(ExampleQuality.particlesPerPuff() == (nominal ? 8 : 4), quality.toString());
+        helper.succeed();
+    }
+    // --8<-- [end:quality_test]
 
     // --8<-- [start:plate]
     /** A plate is kept on the assembly; one too long to travel to the clients is refused, and the old one stays. */

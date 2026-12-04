@@ -495,6 +495,7 @@ public final class AxionForgeEntrypoint {
         runtime.stopTrace();
         runtime.flushSimulationJournal();
         logSimulationJournal();
+        QualityNotices.serverStopped();
         logTransitions(runtime::onServerStopping);
         platform.setServer(null);
         reportHookFailures();
@@ -572,6 +573,8 @@ public final class AxionForgeEntrypoint {
                 journal.tick();
             }
             logSimulationJournal();
+            // ADR-191 D7 : les mods apprennent un changement de palier après sa ligne de journal.
+            QualityNotices.serverTick(runtime);
             logAssetJournal();
             reportHookFailures();
         }

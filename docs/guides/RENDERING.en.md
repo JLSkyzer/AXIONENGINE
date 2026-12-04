@@ -179,6 +179,9 @@ In `axion-client.toml`, `quality.<subsystem>` (`auto` by default) makes a level 
 chosen, the cores, and the video memory when the driver reports it (`GL_NVX_gpu_memory_info` or
 `GL_ATI_meminfo`).
 
+A mod reads the same through `AxionApi.quality()` and hears every change through a listener: see
+[Listening and refusing](addons/ecouter.en.md), "Following the quality".
+
 `/axion diag dump client` writes to `<game directory>/axion/diag/` a local archive with this state, the rendering
 capabilities and the client configuration, on top of what `/axion diag dump` writes on the server; nothing is sent.
 

@@ -94,6 +94,8 @@ public final class ContentRegistry {
             new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.InteractionListener>> interactionListeners =
             new ArrayList<>();
+    /** Les écouteurs de la qualité (ADR-191 D7), avec leur mod, dans l'ordre d'enregistrement. */
+    private final List<ListenerEntry<dev.axion.api.quality.QualityListener>> qualityListeners = new ArrayList<>();
     /** Les écouteurs des événements de contenu (ADR-174 D2), avec leur mod, dans l'ordre d'enregistrement. */
     private final List<ListenerEntry<dev.axion.api.assembly.ContentEventListener>> eventListeners = new ArrayList<>();
 
@@ -143,6 +145,11 @@ public final class ContentRegistry {
     /** {@return les écouteurs des commandes du conducteur, dans l'ordre (ADR-187 D3)} */
     public List<ListenerEntry<dev.axion.api.assembly.DriverInputListener>> driverInputListeners() {
         return List.copyOf(driverInputListeners);
+    }
+
+    /** {@return les écouteurs de la qualité, dans l'ordre (ADR-191 D7)} */
+    public List<ListenerEntry<dev.axion.api.quality.QualityListener>> qualityListeners() {
+        return List.copyOf(qualityListeners);
     }
 
     /** {@return les écouteurs des interactions enregistrés, dans l'ordre (ADR-174 D1)} */
@@ -538,6 +545,12 @@ public final class ContentRegistry {
         public void registerDriverInputListener(dev.axion.api.assembly.DriverInputListener listener) {
             ensureOpen();
             driverInputListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
+        }
+
+        @Override
+        public void registerQualityListener(dev.axion.api.quality.QualityListener listener) {
+            ensureOpen();
+            qualityListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
         }
 
         @Override
