@@ -4032,7 +4032,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            grille D7 de CAP-11.
        - [x] Tranche 1 (2026-12-03) : `AxionApi.state`, `stateCauses`, `diagnostics` (R-1763, R-1764) ; panne native
              désormais rangée en `DISABLED` (25.7) ; exemple et GameTest du mod témoin, guides « Tester ton addon ».
-       - [ ] Tranche 2 : `ContentQuery.describe`, `materials`, `tires`, `collisionGroups`.
+       - [x] Tranche 2 (2026-12-04) : `ContentQuery.describe`, `materials`, `tires`, `collisionGroups` (R-1765, R-1766) ;
+            `ExampleCatalogue` du mod témoin, guides « Écouter et refuser un geste ».
        - [ ] Tranche 3 : `AxionApi.physics().raycast`, `Assembly.socketNames` et `socket`.
        - [ ] D7 `quality()` : avec le chantier C-77.
      - [ ] Proposition (ADR-190, précision de la tranche 4) : un canal d'addon qui suive aussi un node **animé** (clip ou

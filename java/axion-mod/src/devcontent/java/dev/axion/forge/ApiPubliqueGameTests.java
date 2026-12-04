@@ -90,6 +90,42 @@ public final class ApiPubliqueGameTests {
     }
 
     /**
+     * ADR-191 D3 et D4 : une definition chargée se décrit sans lire de fichier, et les registres résolus se lisent — un
+     * matériau avec ce qu'il hérite de son parent, un pneu, un groupe de collision avec ce qu'il heurte.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 100)
+    public static void adr191_UneDefinitionEtLesRegistresSeLisent(GameTestHelper helper) {
+        var contenu = AxionApi.get().content();
+        helper.assertTrue(contenu.describe("axion:test/absente").isEmpty(), "une definition inconnue");
+        var balle = entree(contenu.materials(), "axion:test/balle");
+        var caoutchouc = entree(contenu.materials(), "axion:rubber");
+        helper.assertTrue(balle.get("friction").equals(0.8) && balle.get("restitution_combine").equals("max")
+                && balle.get("density").equals(caoutchouc.get("density")), "le matériau hérite : " + balle);
+        var pneu = entree(contenu.tires(), "axion:tire/test/usable");
+        helper.assertTrue(((java.util.Map<?, ?>) pneu.get("wear")).get("rate").equals(0.5), "le pneu : " + pneu);
+        helper.assertTrue(contenu.collisionGroups().contains(new dev.axion.api.content.CollisionGroup(
+                "axion:test/fantome", java.util.Optional.of(List.of("world")))),
+                "les groupes : " + contenu.collisionGroups());
+        helper.succeedWhen(() -> {
+            var buggy = contenu.describe("axion:example/buggy").orElseThrow();
+            helper.assertTrue(buggy.kind().equals("vehicle")
+                    && buggy.seats().stream().anyMatch(s -> s.name().equals("conducteur") && s.driver())
+                    && buggy.wheels().size() == 4 && buggy.sockets().contains("attelage")
+                    && buggy.variables().stream().anyMatch(v -> v.name().equals("sport") && v.type().equals("bool"))
+                    && buggy.events().contains("capot_touche")
+                    && buggy.assetPresence() == dev.axion.api.content.DefinitionDescription.AssetPresence.LOADED,
+                    "le buggy : " + buggy);
+        });
+    }
+
+    private static java.util.Map<String, Object> entree(List<dev.axion.api.content.RegistryEntry> entrees, String id) {
+        return entrees.stream().filter(e -> e.id().equals(id)).findFirst()
+                .orElseThrow(() -> new net.minecraft.gametest.framework.GameTestAssertException(
+                        id + " absent de " + entrees.stream().map(dev.axion.api.content.RegistryEntry::id).toList()))
+                .values();
+    }
+
+    /**
      * CAP-11 (23.2) : un mod pousse une assembly et lit sa vitesse. Au centre de masse, elle part sans tourner ; à
      * côté, elle tourne autour de la verticale, du côté et de la mesure que donne le bras de levier — même tournée d'un
      * quart de tour, ce qui prouve que le point du monde est bien ramené au corps. Les deux cubes sont en l'air, sans

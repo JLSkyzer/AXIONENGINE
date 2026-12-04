@@ -66,4 +66,32 @@ public interface ContentQuery {
     default java.util.List<DefinitionSection> sections(String definitionId, String modId) {
         return java.util.List.of();
     }
+
+    /**
+     * {@return ce qu'une definition chargée déclare (ADR-191 D3) : genre, modèle et sa présence dans ce processus,
+     * pièces, sièges, roues, sockets, variables et événements ; vide si elle n'est pas chargée}
+     *
+     * @param definitionId identifiant, {@code <modId>:<chemin>}
+     */
+    default Optional<DefinitionDescription> describe(String definitionId) {
+        return Optional.empty();
+    }
+
+    /**
+     * {@return les matériaux physiques résolus (ADR-191 D4), dans l'ordre des identifiants : parents hérités, défauts
+     * du moteur et surcharges de l'administrateur compris}
+     */
+    default java.util.List<RegistryEntry> materials() {
+        return java.util.List.of();
+    }
+
+    /** {@return les profils de pneu résolus (ADR-191 D4), dans l'ordre des identifiants, surcharges comprises} */
+    default java.util.List<RegistryEntry> tires() {
+        return java.util.List.of();
+    }
+
+    /** {@return les groupes de collision que les mods déclarent (ADR-191 D4), dans l'ordre de leurs identifiants} */
+    default java.util.List<CollisionGroup> collisionGroups() {
+        return java.util.List.of();
+    }
 }

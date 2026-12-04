@@ -212,6 +212,34 @@ Puis relisez-les sur toute definition chargée :
 - Hors jeu (`checkAxionContent`), votre code ne se charge pas : chaque section est signalée non vérifiée, en
   avertissement.
 
+## Lire une fiche et les registres sans ouvrir un fichier
+
+Pour s'adapter à un contenu qu'il n'a pas écrit — le véhicule d'un autre mod, les pneus du serveur —, ton mod demande à
+AXION ce que la fiche déclare ([ADR-191](../../decisions/ADR-191.md) D3) :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleCatalogue.java:describe"
+```
+
+`describe(id)` rend le genre, le modèle (et ce que ce côté en a : `LOADED`, `PENDING` pendant la compilation,
+`FALLBACK` si le modèle a été refusé, `ABSENT`), les pièces, les sièges et lequel conduit, les nodes des roues, les
+sockets, les variables avec leur type et leurs bornes, et les événements. Une fiche non chargée rend vide.
+
+Les registres se lisent résolus, tels qu'AXION les applique — parents hérités, valeurs par défaut et surcharges de
+l'administrateur comprises ([ADR-191](../../decisions/ADR-191.md) D4) :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleCatalogue.java:registries"
+```
+
+| Appel | Chaque entrée |
+|---|---|
+| `materials()` | les matériaux physiques, sous les clés de leur fichier (`friction`, `density`, `flags`…) |
+| `tires()` | les pneus : `mu_long`, `mu_lat`, `long` et `lat` (les courbes), `wear`, `wet_grip` |
+| `collisionGroups()` | les groupes de collision des mods et ce que chacun heurte par défaut (vide : tout) |
+
+Ces listes se reconstruisent à chaque appel : garde le résultat si tu le lis à chaque tick.
+
 ## Un effet à toi, piloté par la fiche : un canal
 
 Un pot d'échappement qui fume, un son qui suit le régime, un texte au-dessus d'une jauge : AXION ne dessine pas tes

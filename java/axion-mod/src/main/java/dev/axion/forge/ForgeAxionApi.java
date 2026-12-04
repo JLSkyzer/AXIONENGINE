@@ -120,6 +120,30 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public Optional<dev.axion.api.content.DefinitionDescription> describe(String definitionId) {
+            AxionRuntime runtime = RuntimeAccess.get();
+            return registry().get(definitionId).map(definition -> dev.axion.definition.ContentDescriptions.describe(
+                    definition, dev.axion.definition.ContentDescriptions.presence(
+                            runtime == null || runtime.assets() == null
+                                    ? null : runtime.assets().entry(definition.assetKey()))));
+        }
+
+        @Override
+        public java.util.List<dev.axion.api.content.RegistryEntry> materials() {
+            return dev.axion.definition.ContentDescriptions.materials(registry().physicsMaterials());
+        }
+
+        @Override
+        public java.util.List<dev.axion.api.content.RegistryEntry> tires() {
+            return dev.axion.definition.ContentDescriptions.tires(registry().tires());
+        }
+
+        @Override
+        public java.util.List<dev.axion.api.content.CollisionGroup> collisionGroups() {
+            return dev.axion.definition.ContentDescriptions.collisionGroups(registry().collisionGroups());
+        }
+
+        @Override
         public java.util.List<dev.axion.api.content.DefinitionSection> sections(String definitionId, String modId) {
             java.util.Objects.requireNonNull(modId, "modId");
             return registry().get(definitionId)

@@ -262,6 +262,26 @@ public final class CollisionGroupRegistry {
         return mask == null ? OptionalInt.empty() : OptionalInt.of(mask);
     }
 
+    /** {@return les noms des groupes qu'un groupe heurte par défaut, dans l'ordre de leurs bits ; vide sans masque} */
+    java.util.Optional<List<String>> defaultCollidesWith(String group) {
+        OptionalInt mask = defaultMask(group);
+        if (mask.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        List<String> names = new ArrayList<>();
+        for (int index = 0; index < CollisionFilter.RESERVED.size(); index++) {
+            if ((mask.getAsInt() & 1 << index) != 0) {
+                names.add(CollisionFilter.RESERVED.get(index));
+            }
+        }
+        bits.forEach((name, index) -> {
+            if ((mask.getAsInt() & 1 << index) != 0) {
+                names.add(name);
+            }
+        });
+        return java.util.Optional.of(List.copyOf(names));
+    }
+
     /**
      * {@return le groupe dont le corps est membre, en masque} {@code assembly} sans déclaration.
      *

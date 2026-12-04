@@ -1,12 +1,15 @@
 package com.example.addon;
 
+import dev.axion.api.AxionApi;
 import dev.axion.api.assembly.Assembly;
 import dev.axion.api.assembly.EnergyStore;
 import dev.axion.api.assembly.Modifier;
 import dev.axion.api.assembly.Parameters;
+import dev.axion.api.content.DefinitionDescription;
 import dev.axion.api.testing.AxionGameTests;
 import dev.axion.api.vehicle.DriverInput;
 import dev.axion.api.vehicle.VehicleControl;
+import java.util.Optional;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -52,6 +55,23 @@ public final class ExampleAddonGameTests {
         helper.succeed();
     }
     // --8<-- [end:sections]
+
+    // --8<-- [start:describe]
+    /** The diesel buggy of this mod is described without opening its file: kind, driver seat, variable, model. */
+    @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 100)
+    public static void buggyDescribesItself(GameTestHelper helper) {
+        AxionGameTests.assertLoaded(helper, "example_addon:diesel_buggy");
+        helper.assertTrue(ExampleCatalogue.driverSeat("example_addon:diesel_buggy").equals(Optional.of("driver")),
+                "the driver seat of the diesel buggy");
+        helper.assertTrue(ExampleCatalogue.driverSeat("example_addon:nothing").isEmpty(), "an unknown definition");
+        helper.succeedWhen(() -> {
+            DefinitionDescription buggy = AxionApi.get().content().describe("example_addon:diesel_buggy").orElseThrow();
+            helper.assertTrue(buggy.kind().equals("vehicle") && buggy.wheels().size() == 4
+                    && buggy.variables().stream().anyMatch(variable -> variable.name().equals("power"))
+                    && buggy.assetPresence() == DefinitionDescription.AssetPresence.LOADED, buggy.toString());
+        });
+    }
+    // --8<-- [end:describe]
 
     // --8<-- [start:health]
     /** On a server that simulates, AXION is not disabled, a physics step is measured, and this mod caused no error. */

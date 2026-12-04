@@ -210,6 +210,34 @@ Then read them back on any loaded definition:
 - A section no mod validates stays free.
 - Outside the game (`checkAxionContent`), your code is not loaded: each section is reported as unchecked, as a warning.
 
+## Reading a definition and the registries without opening a file
+
+To adapt to content it did not write — another mod's vehicle, the server's tires —, your mod asks AXION what the
+definition declares ([ADR-191](../../decisions/ADR-191.md) D3):
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleCatalogue.java:describe"
+```
+
+`describe(id)` returns the kind, the model (and what this side has of it: `LOADED`, `PENDING` while it compiles,
+`FALLBACK` if the model was refused, `ABSENT`), the parts, the seats and which one drives, the wheel nodes, the
+sockets, the variables with their type and bounds, and the events. A definition that is not loaded returns empty.
+
+The registries are read resolved, as AXION applies them — inherited parents, defaults and the administrator's overrides
+included ([ADR-191](../../decisions/ADR-191.md) D4):
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleCatalogue.java:registries"
+```
+
+| Call | Each entry |
+|---|---|
+| `materials()` | physical materials, under the keys of their file (`friction`, `density`, `flags`…) |
+| `tires()` | tires: `mu_long`, `mu_lat`, `long` and `lat` (the curves), `wear`, `wet_grip` |
+| `collisionGroups()` | the mods' collision groups and what each one hits by default (empty: everything) |
+
+These lists are rebuilt on every call: keep the result if you read it every tick.
+
 ## An effect of your own, driven by the definition: a channel
 
 A smoking exhaust pipe, a sound that follows the engine speed, a text over a gauge: AXION does not draw your effects,
