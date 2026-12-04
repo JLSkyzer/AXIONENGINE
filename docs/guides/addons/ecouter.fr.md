@@ -257,6 +257,10 @@ et la pièce touchés. Le témoin sait ce qu'un joueur vise :
 - Le rayon traverse l'assembly que tu exclus. Avec `RayExclusion.ENSEMBLE`, il traverse aussi tout ce que des attaches
   lui relient, de proche en proche : la remorque d'un tracteur, la charge d'un treuil. Une caisse simplement posée
   dans la benne reste touchable ([ADR-193](../../decisions/ADR-193.md) D2).
+- Les rayons d'un tick ont un budget commun, `budgets.query_ns_per_tick` (1 ms par défaut, `0` : sans limite). Au-delà,
+  les suivants répondent toujours, mais contre les boîtes englobantes : `approximate()` est vrai, le point et la normale
+  sont ceux de la boîte, sans node ni pièce. Une action qui compte sur la forme exacte vérifie `approximate()`
+  ([ADR-193](../../decisions/ADR-193.md) D3).
 - La **pièce** est celle dont le `root_node` est le plus proche au-dessus du node touché ; elle manque hors de toute
   pièce.
 - Parti de l'intérieur d'une forme, le rayon la touche à la distance 0.

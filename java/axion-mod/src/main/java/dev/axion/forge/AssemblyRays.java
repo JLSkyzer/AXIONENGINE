@@ -5,15 +5,21 @@ import dev.axion.api.physics.PhysicsService;
 import dev.axion.api.physics.RayExclusion;
 import dev.axion.api.physics.RayHit;
 import dev.axion.asset.DefinitionCompiler;
+import dev.axion.bootstrap.BootstrapOutcome;
 import dev.axion.bridge.NativeBridge;
 import dev.axion.definition.Definition;
 import dev.axion.definition.PartNodes;
+import dev.axion.diag.JavaMetrics;
+import dev.axion.lifecycle.AxionRuntime;
+import dev.axion.physics.BoxRay;
+import dev.axion.physics.QueryBudget;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -45,7 +51,30 @@ final class AssemblyRays {
         }
     };
 
+    /** Le budget des rayons de chaque côté, le serveur d'abord (ADR-193 D3). */
+    private static final QueryBudget[] BUDGETS = {budget(), budget()};
+
     private AssemblyRays() {}
+
+    private static QueryBudget budget() {
+        return new QueryBudget(JavaMetrics.GLOBAL.budget("budgets.query_ns_per_tick", "ns"));
+    }
+
+    /** {@return le budget des rayons de ce côté} */
+    static QueryBudget budgetOf(boolean client) {
+        return BUDGETS[client ? 1 : 0];
+    }
+
+    /** {@return le tick qui compte les rayons de ce monde} */
+    static long budgetTick(Level level) {
+        return level instanceof ServerLevel server ? server.getServer().getTickCount() : level.getGameTime();
+    }
+
+    private static long limit() {
+        AxionRuntime runtime = RuntimeAccess.get();
+        BootstrapOutcome outcome = runtime == null ? null : runtime.outcome();
+        return outcome == null || !outcome.isReady() ? 0 : outcome.config().getInt("budgets.query_ns_per_tick");
+    }
 
     /** Un impact contre une assembly : le corps, le collider dans ce corps, la distance, le point et la normale. */
     record Touch(int body, int collider, double distance, Vec3 point, Vec3 normal) {}
@@ -66,6 +95,12 @@ final class AssemblyRays {
         if (!(length > 0.0)) {
             return Optional.empty();
         }
+        // ADR-193 D3 : le budget du tick épuisé, ce rayon ne teste que les boîtes.
+        QueryBudget budget = budgetOf(client);
+        long tick = budgetTick(level);
+        long limit = limit();
+        boolean boxes = budget.exhausted(tick, limit);
+        long started = System.nanoTime();
         Set<UUID> through = through(level, excluded, exclusion);
         AxionEntity touched = null;
         Touch best = null;
@@ -77,13 +112,21 @@ final class AssemblyRays {
             if (!reach.contains(from) && reach.clip(from, to).isEmpty()) {
                 continue;
             }
-            Touch touch = client ? posed(assembly, from, motion) : simulated(assembly, from, motion);
+            Touch touch = boxes ? boxed(assembly, from, to) : client
+                    ? posed(assembly, from, motion) : simulated(assembly, from, motion);
             if (touch != null && (best == null || touch.distance() < best.distance())) {
                 best = touch;
                 touched = assembly;
             }
         }
-        return best == null ? Optional.empty() : Optional.of(describe(touched, best));
+        budget.spend(tick, System.nanoTime() - started, limit);
+        if (best == null) {
+            return Optional.empty();
+        }
+        return Optional.of(boxes
+                ? new RayHit(ForgeAxionApi.view(touched), best.point(), best.normal(), best.distance(), Optional.empty(),
+                        Optional.empty(), true)
+                : describe(touched, best));
     }
 
     /** {@return les assemblies que le rayon traverse : l'exclue, et son ensemble quand il le faut (ADR-193 D2)} */
@@ -123,6 +166,13 @@ final class AssemblyRays {
         // Parti de l'intérieur d'une forme : la même réponse des deux côtés.
         Vec3 normal = out[2] > 0.0 ? new Vec3(out[6], out[7], out[8]) : direction.reverse();
         return new Touch((int) out[0], (int) out[1], out[2], new Vec3(out[3], out[4], out[5]), normal);
+    }
+
+    /** {@return l'impact contre la boîte englobante d'une assembly, ou {@code null}} (mode approché, ADR-193 D3) */
+    private static Touch boxed(AxionEntity assembly, Vec3 from, Vec3 to) {
+        return BoxRay.cast(assembly.getBoundingBox(), from, to)
+                .map(hit -> new Touch(-1, -1, hit.distance(), hit.point(), hit.normal()))
+                .orElse(null);
     }
 
     /** {@return l'impact contre les colliders de la definition posés là où l'assembly est connue, ou {@code null}} */

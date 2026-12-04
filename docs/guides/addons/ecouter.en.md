@@ -255,6 +255,10 @@ the part it hits. The witness knows what a player aims at:
 - The ray goes through the assembly you exclude. With `RayExclusion.ENSEMBLE`, it also goes through everything
   attachments link to it, step by step: a tractor's trailer, a winch's load. A crate merely resting in the bed can
   still be hit ([ADR-193](../../decisions/ADR-193.md) D2).
+- The rays of a tick share a budget, `budgets.query_ns_per_tick` (1 ms by default, `0`: no limit). Beyond it, further
+  rays still answer, but against bounding boxes: `approximate()` is true, the point and the normal are the box's, with
+  no node nor part. An action that relies on the exact shape checks `approximate()`
+  ([ADR-193](../../decisions/ADR-193.md) D3).
 - The **part** is the one whose `root_node` is the closest above the node hit; it is empty outside any part.
 - Starting inside a shape, the ray hits it at distance 0.
 - The same call works on the server and on the player's side. There, it aims at the definition's shapes placed where the

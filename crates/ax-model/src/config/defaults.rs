@@ -310,6 +310,8 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Maximum number of decals rendered per frame."),
     ip("budgets.max_shadow_instances", 128, "Nombre maximal d'instances projetant une ombre AXION.")
         .en("Maximum number of instances casting an AXION shadow."),
+    ip("budgets.query_ns_per_tick", 1000000, "Budget des rayons que les mods lancent contre les assemblies, en nanosecondes par tick ; au-delà, les suivants ne testent que les boîtes englobantes et se disent approchés ; 0 : sans limite.")
+        .en("Budget of the rays mods cast against assemblies, in nanoseconds per tick; past it, the next ones only test bounding boxes and say they are approximate; 0: no limit."),
 
     // [jobs]
     ip("jobs.max_workers", 0, "Nombre de threads du pool de jobs. 0 laisse AXION le déduire du nombre de cœurs disponibles.")

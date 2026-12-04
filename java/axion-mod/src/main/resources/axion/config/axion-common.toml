@@ -90,6 +90,7 @@ max_visible_instances = 512       # 0..
 max_triangles_frame = 3000000     # 0..
 max_decals_frame = 512            # 0..
 max_shadow_instances = 128        # 0..
+query_ns_per_tick = 1000000       # 0..
 
 [jobs]
 max_workers = 0                   # 0..

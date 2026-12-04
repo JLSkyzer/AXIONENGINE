@@ -127,6 +127,7 @@ ignored (R-1830).
 | `max_triangles_frame` | integer | `3000000` | `0..` | no | no | Maximum number of triangles rendered per frame. |
 | `max_decals_frame` | integer | `512` | `0..` | no | no | Maximum number of decals rendered per frame. |
 | `max_shadow_instances` | integer | `128` | `0..` | no | no | Maximum number of instances casting an AXION shadow. |
+| `query_ns_per_tick` | integer | `1000000` | `0..` | no | no | Budget of the rays mods cast against assemblies, in nanoseconds per tick; past it, the next ones only test bounding boxes and say they are approximate; 0: no limit. |
 
 ### `[jobs]`
 

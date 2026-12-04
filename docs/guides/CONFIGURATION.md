@@ -127,6 +127,7 @@ alors ignorée (R-1830).
 | `max_triangles_frame` | entier | `3000000` | `0..` | non | non | Nombre maximal de triangles rendus par frame. |
 | `max_decals_frame` | entier | `512` | `0..` | non | non | Nombre maximal de décalques rendus par frame. |
 | `max_shadow_instances` | entier | `128` | `0..` | non | non | Nombre maximal d'instances projetant une ombre AXION. |
+| `query_ns_per_tick` | entier | `1000000` | `0..` | non | non | Budget des rayons que les mods lancent contre les assemblies, en nanosecondes par tick ; au-delà, les suivants ne testent que les boîtes englobantes et se disent approchés ; 0 : sans limite. |
 
 ### `[jobs]`
 

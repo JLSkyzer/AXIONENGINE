@@ -4044,14 +4044,15 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              R-1768) ; la pièce aussi au client (Killian) : le balayage dit le collider touché, ABI 49 ; `ExampleAim`
              du mod témoin, guides « Écouter et refuser un geste ».
        - [x] Grille D7 d'ADR-191 (2026-12-04), en précision de l'ADR ; onze mutations tuées, quatre tests renforcés.
-       - [ ] Points ouverts de la grille qui tiennent à M5, à trancher avant sa DoD : coût du rayon (ni budget ni
+       - [x] Points ouverts de la grille qui tiennent à M5 (faits, ADR-193) : coût du rayon (ni budget ni
              mesure) ; un rayon n'exclut pas ce qui est attaché ou porté ; registres résolus sans commande, et
              matériaux, pneus et groupes sans enregistrement par objet Java.
        - [x] `socket` et le rayon chez un vrai client, au banc de rendu (2026-12-04) : verts aux 2e et 3e passages. Le
              1er était rouge, une assembly non identifiée au-dessus du maillon ; si l'essai rougit, il la nomme.
        - [x] D7 `quality()` (2026-12-04, avec C-77, `fe14e56c`) : `quality()`, `registerQualityListener`, R-1769.
-       - [ ] Restes de la grille D7, décidés par Killian le 2026-12-04, avant la DoD de M5 :
-             - [ ] mesurer le coût du rayon et lui donner un budget, avec mode approché au-delà (ADR-193 D3, A45) ;
+       - [x] Restes de la grille D7, décidés par Killian le 2026-12-04, avant la DoD de M5 (ADR-193, grille remplie) :
+             - [x] mesurer le coût du rayon et lui donner un budget, avec mode approché au-delà (ADR-193 D3, R-1775,
+               2026-12-04) : 14,6 µs en médiane sur une remorque, défaut 1 ms par tick ; 217 GameTests verts ;
              - [x] option du rayon : l'ensemble relié par des attaches (ADR-193 D2, R-1774, 2026-12-04) ;
              - [x] commande `/axion registry materials|tires|groups` (ADR-193 D1, R-1773, 2026-12-04).
      - [ ] Proposition (ADR-190, précision de la tranche 4) : un canal d'addon qui suive aussi un node **animé** (clip ou

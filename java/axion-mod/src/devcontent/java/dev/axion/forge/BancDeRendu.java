@@ -3981,7 +3981,7 @@ public final class BancDeRendu {
             rayons[0] = new Vec3[] {new Vec3(centre.x, boite.maxY + 0.05, centre.z), centre};
             rayons[1] = new Vec3[] {centre.add(0.0, 3.0, 0.0), centre};
             for (int i = 0; i < rayons.length; i++) {
-                vus[i] = AxionApi.get().physics().raycast(s.overworld(), rayons[i][0], rayons[i][1]).orElseThrow();
+                vus[i] = ApiPubliqueGameTests.rayonsExacts().raycast(s.overworld(), rayons[i][0], rayons[i][1]).orElseThrow();
             }
             place[0] = ForgeAxionApi.view(auServeur[0]).socket("avant").orElseThrow().worldPosition();
         });
@@ -3993,7 +3993,7 @@ public final class BancDeRendu {
             StringBuilder dit = new StringBuilder(
                     String.format(Locale.ROOT, "socket à %.4f m de sa place au serveur", ecart));
             for (int i = 0; i < rayons.length; i++) {
-                var chezLeClient = AxionApi.get().physics().raycast(mc.level, rayons[i][0], rayons[i][1]);
+                var chezLeClient = ApiPubliqueGameTests.rayonsExacts().raycast(mc.level, rayons[i][0], rayons[i][1]);
                 var serveurVu = vus[i];
                 juste &= chezLeClient.isPresent()
                         && chezLeClient.get().assembly().id().equals(serveurVu.assembly().id())

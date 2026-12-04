@@ -730,6 +730,14 @@ public final class ConfigSchema {
                     false,
                     "Nombre maximal d'instances projetant une ombre AXION."),
             new Option(
+                    "budgets.query_ns_per_tick",
+                    Kind.INTEGER,
+                    1000000L,
+                    new Domain(DomainKind.INT_RANGE, 0.0, Double.MAX_VALUE, List.of()),
+                    false,
+                    false,
+                    "Budget des rayons que les mods lancent contre les assemblies, en nanosecondes par tick ; au-delà, les suivants ne testent que les boîtes englobantes et se disent approchés ; 0 : sans limite."),
+            new Option(
                     "jobs.max_workers",
                     Kind.INTEGER,
                     0L,

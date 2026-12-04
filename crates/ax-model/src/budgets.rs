@@ -100,13 +100,15 @@ pub enum Budget {
     MaxDecalsFrame,
     /// Instances projetant une ombre AXION.
     MaxShadowInstances,
+    /// Rayons des mods, par tick ; au-delà, ils ne testent que les boîtes (ADR-193 D3).
+    QueryNsPerTick,
     /// Bande passante AXION par joueur.
     NetBytesPerSecondPerPlayer,
 }
 
 impl Budget {
     /// Tous les budgets de la table 25.2.
-    pub const ALL: [Budget; 20] = [
+    pub const ALL: [Budget; 21] = [
         Budget::SimNsPerTick,
         Budget::DamageNsPerTick,
         Budget::DeformationNsPerTick,
@@ -126,6 +128,7 @@ impl Budget {
         Budget::MaxTrianglesFrame,
         Budget::MaxDecalsFrame,
         Budget::MaxShadowInstances,
+        Budget::QueryNsPerTick,
         Budget::NetBytesPerSecondPerPlayer,
     ];
 
@@ -156,6 +159,7 @@ impl Budget {
             Budget::MaxTrianglesFrame => "budgets.max_triangles_frame",
             Budget::MaxDecalsFrame => "budgets.max_decals_frame",
             Budget::MaxShadowInstances => "budgets.max_shadow_instances",
+            Budget::QueryNsPerTick => "budgets.query_ns_per_tick",
             Budget::NetBytesPerSecondPerPlayer => "net.max_bytes_per_second_per_player",
         }
     }
@@ -190,7 +194,8 @@ impl Budget {
             | Budget::OcclusionNs
             | Budget::AssetNsPerTick
             | Budget::IdleHookNs
-            | Budget::SubmitNs => BudgetUnit::Nanoseconds,
+            | Budget::SubmitNs
+            | Budget::QueryNsPerTick => BudgetUnit::Nanoseconds,
             Budget::NativeMemBytes | Budget::DeformMemBytes | Budget::GpuMemBytes => {
                 BudgetUnit::Bytes
             }
@@ -302,7 +307,7 @@ mod tests {
     #[test]
     fn les_budgets_de_temps_sont_ceux_en_nanosecondes() {
         let durees = Budget::ALL.iter().filter(|b| b.is_duration()).count();
-        assert_eq!(durees, 9, "le nombre de budgets de temps a changé");
+        assert_eq!(durees, 10, "le nombre de budgets de temps a changé");
         assert!(Budget::SimNsPerTick.is_duration());
         assert!(!Budget::NativeMemBytes.is_duration());
         assert!(!Budget::NetBytesPerSecondPerPlayer.is_duration());

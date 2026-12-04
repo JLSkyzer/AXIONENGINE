@@ -4,17 +4,22 @@ import dev.axion.api.ApiVersion;
 import dev.axion.api.AxionApi;
 import dev.axion.api.assembly.Assembly;
 import dev.axion.api.attach.AttachResult;
+import dev.axion.api.physics.PhysicsService;
 import dev.axion.api.physics.RayExclusion;
 import dev.axion.api.content.DefinitionRef;
+import dev.axion.api.physics.RayHit;
 import dev.axion.forge.net.JoueurSimule;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -155,7 +160,7 @@ public final class ApiPubliqueGameTests {
             for (String forme : new String[] {"siege_g", "caisse", "porte_d"}) {
                 var pose = banc.nodePose(noms.indexOf(forme));
                 Vec3 dessus = new Vec3(pose.x(), banc.getBoundingBox().maxY + 2.0, pose.z());
-                var simulee = api.physics().raycast(helper.getLevel(), dessus, dessus.add(0.0, -6.0, 0.0)).orElseThrow(
+                var simulee = rayonsExacts().raycast(helper.getLevel(), dessus, dessus.add(0.0, -6.0, 0.0)).orElseThrow(
                         () -> new net.minecraft.gametest.framework.GameTestAssertException("rien au-dessus de " + forme));
                 var posee = AssemblyRays.posed(banc, dessus, new Vec3(0.0, -6.0, 0.0));
                 helper.assertTrue(posee != null, "la definition posée ne touche pas " + forme);
@@ -170,7 +175,7 @@ public final class ApiPubliqueGameTests {
             var capot = remorque.nodePose(node);
             Vec3 depart = new Vec3(capot.x(), remorque.getBoundingBox().maxY + 3.0, capot.z());
             Vec3 arrivee = depart.add(0.0, -8.0, 0.0);
-            var touche = api.physics().raycast(helper.getLevel(), depart, arrivee).orElseThrow(() ->
+            var touche = rayonsExacts().raycast(helper.getLevel(), depart, arrivee).orElseThrow(() ->
                     new net.minecraft.gametest.framework.GameTestAssertException("le rayon passe à travers le capot"));
             helper.assertTrue(touche.assembly().id().equals(remorque.getUUID()), "la remorque : " + touche);
             helper.assertTrue(touche.normal().y > 0.7
@@ -185,14 +190,14 @@ public final class ApiPubliqueGameTests {
                     && pose.node().equals(touche.node()) && pose.part().equals(touche.part())
                     && pose.normal().distanceTo(touche.normal()) < 1e-2, "client " + pose + " ; serveur " + touche);
 
-            helper.assertTrue(api.physics().raycast(helper.getLevel(), depart, arrivee, vue).isEmpty(),
+            helper.assertTrue(rayonsExacts().raycast(helper.getLevel(), depart, arrivee, vue).isEmpty(),
                     "la remorque exclue");
-            helper.assertTrue(api.physics().raycast(helper.getLevel(), depart.add(20, 0, 0), arrivee.add(20, 0, 0))
+            helper.assertTrue(rayonsExacts().raycast(helper.getLevel(), depart.add(20, 0, 0), arrivee.add(20, 0, 0))
                     .isEmpty(), "à côté de tout");
 
             Vec3 dedans = touche.point().add(0.0, -0.02, 0.0);
             Vec3 descente = new Vec3(0.0, -3.0, 0.0);
-            var interieur = api.physics().raycast(helper.getLevel(), dedans, dedans.add(descente)).orElseThrow();
+            var interieur = rayonsExacts().raycast(helper.getLevel(), dedans, dedans.add(descente)).orElseThrow();
             var interieurPose = AssemblyRays.posed(remorque, dedans, descente);
             helper.assertTrue(interieur.distance() == 0.0 && interieur.normal().distanceTo(new Vec3(0, 1, 0)) < 1e-6,
                     "parti de l'intérieur : " + interieur);
@@ -204,9 +209,9 @@ public final class ApiPubliqueGameTests {
             ForgeAxionApi.view(cube).teleport(new dev.axion.api.assembly.Transform(
                     new Vec3(depart.x, depart.y - 1.0, depart.z), new Quaternionf(), new Vec3(1, 1, 1)), true);
             helper.runAfterDelay(5, () -> {
-                var devant = api.physics().raycast(helper.getLevel(), depart.add(0, 1, 0), arrivee).orElseThrow();
+                var devant = rayonsExacts().raycast(helper.getLevel(), depart.add(0, 1, 0), arrivee).orElseThrow();
                 helper.assertTrue(devant.assembly().id().equals(cube.getUUID()), "le cube d'abord : " + devant);
-                var derriere = api.physics()
+                var derriere = rayonsExacts()
                         .raycast(helper.getLevel(), depart.add(0, 1, 0), arrivee, devant.assembly()).orElseThrow();
                 helper.assertTrue(derriere.assembly().id().equals(remorque.getUUID()), "puis la remorque : " + derriere);
                 helper.succeed();
@@ -238,7 +243,7 @@ public final class ApiPubliqueGameTests {
                 })
                 .thenIdle(20)
                 .thenExecute(() -> {
-                    var rayons = AxionApi.get().physics();
+                    var rayons = rayonsExacts();
                     Assembly vueA = ForgeAxionApi.view(a);
                     for (var cas : List.of(
                             new Cas(b, vueA, RayExclusion.ASSEMBLY, true),
@@ -256,6 +261,66 @@ public final class ApiPubliqueGameTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    /** ADR-193 D3, R-1775 : le budget du tick épuisé, le rayon ne teste que les boîtes et le dit. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 200)
+    public static void r1775_LeBudgetEpuiseLeRayonSeDitApproche(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity remorque = AssembliesDeTest.poser(helper, "axion:test/remorque",
+                new Vec3(8.0, DESSUS_DALLE + 0.3, 8.0), new float[] {0f, 0f, 0f, 1f});
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(remorque.hasPhysicalBounds(), "la remorque est simulée"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    var level = helper.getLevel();
+                    var rayons = AxionApi.get().physics();
+                    AABB boite = remorque.getBoundingBox();
+                    Vec3 depart = new Vec3(boite.getCenter().x, boite.maxY + 3.0, boite.getCenter().z);
+                    Vec3 arrivee = depart.add(0.0, -8.0, 0.0);
+                    var exact = rayonsExacts().raycast(level, depart, arrivee).orElseThrow();
+                    helper.assertTrue(!exact.approximate() && exact.part().isPresent(), "exact : " + exact);
+                    var budget = AssemblyRays.budgetOf(false);
+                    long tick = AssemblyRays.budgetTick(level);
+                    try {
+                        budget.spend(tick, Long.MAX_VALUE, 1);
+                        var approche = rayons.raycast(level, depart, arrivee).orElseThrow();
+                        helper.assertTrue(approche.approximate() && approche.node().isEmpty()
+                                        && approche.part().isEmpty()
+                                        && Math.abs(approche.point().y - boite.maxY) < 1e-6
+                                        && approche.assembly().id().equals(remorque.getUUID()),
+                                "approché : " + approche + ", boîte " + boite);
+                        // Loin au-dessus : à côté, les boîtes des essais voisins seraient sur le chemin.
+                        var haut = rayons.raycast(level, depart.add(0, 60, 0), depart.add(0, 52, 0));
+                        helper.assertTrue(haut.isEmpty(), "loin au-dessus de tout, rien non plus : " + haut);
+                    } finally {
+                        // Les autres essais du même tick gardent leurs rayons exacts.
+                        budget.forget();
+                    }
+                    var apres = rayons.raycast(level, depart, arrivee).orElseThrow();
+                    helper.assertTrue(!apres.approximate(), "le budget oublié : " + apres);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * {@return le service des rayons, le budget du tick remis à zéro avant chacun} Un essai qui juge la forme exacte ne
+     * dépend pas du temps qu'ont pris les rayons précédents du tick, les siens ou ceux d'un autre essai (R-1775).
+     */
+    static PhysicsService rayonsExacts() {
+        return new PhysicsService() {
+            @Override
+            public Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to, Assembly excluded) {
+                return raycast(level, from, to, excluded, RayExclusion.ASSEMBLY);
+            }
+
+            @Override
+            public Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to, Assembly excluded,
+                    RayExclusion exclusion) {
+                AssemblyRays.budgetOf(level.isClientSide()).forget();
+                return AxionApi.get().physics().raycast(level, from, to, excluded, exclusion);
+            }
+        };
     }
 
     /** Un rayon vers {@code visee}, qui exclut {@code exclue} sur la portée donnée, et ce qu'il doit toucher. */

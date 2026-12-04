@@ -11,6 +11,9 @@ import net.minecraft.world.phys.Vec3;
  * Les requêtes physiques d'un mod contre les assemblies (23.2, C-39, ADR-191 D5) : ce que Minecraft ne sait pas voir,
  * leur collision étant faite de leurs formes et non d'une boîte.
  *
+ * <p>Les rayons d'un tick ont un budget, {@code budgets.query_ns_per_tick} : au-delà, les suivants ne testent que les
+ * boîtes englobantes et se disent {@linkplain RayHit#approximate() approchés} (ADR-193 D3).
+ *
  * <p>Les blocs ne comptent pas : {@link Level#clip} les lance. Un mod qui veut le plus proche des deux compare les
  * distances.
  */
