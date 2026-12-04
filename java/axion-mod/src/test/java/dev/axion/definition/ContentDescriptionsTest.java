@@ -55,7 +55,8 @@ class ContentDescriptionsTest {
     void uneDefinitionSeDecrit() {
         Definition pickup = definition("""
                 {"parts": [{"name": "porte"}, {"name": "benne"}],
-                 "seats": [{"name": "conducteur", "role": "driver"}, {"name": "passager"}],
+                 "seats": [{"name": "conducteur", "role": "driver"}, {"name": "passager", "role": "passenger"},
+                           {"name": "strapontin"}],
                  "wheels": [{"node": "roue_ag"}, {"node": "roue_ad"}],
                  "sockets": [{"name": "attelage"}, "crochet"],
                  "variables": {"phares": {"type": "bool"},
@@ -71,7 +72,8 @@ class ContentDescriptionsTest {
         assertEquals(DefinitionDescription.AssetPresence.LOADED, d.assetPresence());
         assertEquals(List.of("porte", "benne"), d.parts());
         assertEquals(List.of(new DefinitionDescription.Seat("conducteur", true),
-                new DefinitionDescription.Seat("passager", false)), d.seats());
+                new DefinitionDescription.Seat("passager", false),
+                new DefinitionDescription.Seat("strapontin", false)), d.seats());
         assertEquals(List.of("roue_ag", "roue_ad"), d.wheels());
         assertEquals(List.of("attelage", "crochet"), d.sockets());
         assertEquals(List.of(
@@ -126,12 +128,13 @@ class ContentDescriptionsTest {
 
         assertEquals(List.of("mymod:tire/route"), entries.stream().map(RegistryEntry::id).toList());
         Map<String, Object> route = entries.get(0).values();
-        assertEquals(1.2, (Double) route.get("mu_long"), 1e-6);
-        assertEquals(0.5, (Double) route.get("wet_grip"), 1e-6);
+        // Sans tolérance : un réel venu d'un float se dit tel qu'il s'écrit, 1,2 et non 1.2000000476837158.
+        assertEquals(Double.valueOf(1.2), route.get("mu_long"));
+        assertEquals(Double.valueOf(0.5), route.get("wet_grip"));
         Map<?, ?> curve = (Map<?, ?>) route.get("lat");
-        assertEquals(0.6, (Double) curve.get("tail_slip"), 1e-6);
+        assertEquals(Double.valueOf(0.6), curve.get("tail_slip"));
         Map<?, ?> wear = (Map<?, ?>) route.get("wear");
-        assertEquals(0.0, (Double) wear.get("rate"), 0.0);
+        assertEquals(Double.valueOf(0.0), wear.get("rate"));
     }
 
     @Test

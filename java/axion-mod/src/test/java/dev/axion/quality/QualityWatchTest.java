@@ -21,11 +21,11 @@ class QualityWatchTest {
     void depuisLeNominal() {
         QualityWatch watch = new QualityWatch(QualityDiff::simulation, at(0));
 
-        assertEquals(Optional.empty(), watch.observe(at(0)));
         assertEquals(true, watch.observe(at(1)).orElseThrow().startsWith("simulation NORMAL → DEGRADED_1"));
         assertEquals(Optional.empty(), watch.observe(at(1)), "dit une seule fois");
         watch.reset();
-        assertEquals(Optional.empty(), watch.observe(at(0)), "un serveur neuf repart du nominal");
+        assertEquals(true, watch.observe(at(1)).orElseThrow().startsWith("simulation NORMAL → DEGRADED_1"),
+                "un serveur neuf repart du nominal");
     }
 
     @Test
