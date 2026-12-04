@@ -8,10 +8,12 @@
 //! # Ce que le registre n'est pas
 //!
 //! Ce n'est **pas** la structure `Budgets` de DM-18. Celle-ci en porte dix-sept
-//! sur vingt : `budgets.idle_hook_ns` et `budgets.submit_ns` sont déclarés par
-//! les fiches de composants, et `net.max_bytes_per_second_per_player` par les
-//! budgets réseau. Prendre `Budgets` pour le registre laissait trois budgets
-//! hors audit — c'est ce qu'a montré la première exécution de T-007.
+//! sur vingt-deux : `budgets.idle_hook_ns` et `budgets.submit_ns` sont déclarés
+//! par les fiches de composants, `budgets.query_ns_per_tick` par ADR-193,
+//! `persistence.journal_ns_per_tick` par le journal latéral (R-1744) et
+//! `net.max_bytes_per_second_per_player` par les budgets réseau. Prendre
+//! `Budgets` pour le registre laissait des budgets hors audit — c'est ce qu'a
+//! montré la première exécution de T-007.
 //!
 //! Ce module ne déclare que les **identifiants** : chemin de configuration,
 //! unité, noms de métriques. Ni valeurs — elles vivent dans [`crate::config`],
@@ -102,13 +104,15 @@ pub enum Budget {
     MaxShadowInstances,
     /// Rayons des mods, par tick ; au-delà, ils ne testent que les boîtes (ADR-193 D3).
     QueryNsPerTick,
+    /// Écriture du journal latéral, par tick (R-1744).
+    JournalNsPerTick,
     /// Bande passante AXION par joueur.
     NetBytesPerSecondPerPlayer,
 }
 
 impl Budget {
     /// Tous les budgets de la table 25.2.
-    pub const ALL: [Budget; 21] = [
+    pub const ALL: [Budget; 22] = [
         Budget::SimNsPerTick,
         Budget::DamageNsPerTick,
         Budget::DeformationNsPerTick,
@@ -129,6 +133,7 @@ impl Budget {
         Budget::MaxDecalsFrame,
         Budget::MaxShadowInstances,
         Budget::QueryNsPerTick,
+        Budget::JournalNsPerTick,
         Budget::NetBytesPerSecondPerPlayer,
     ];
 
@@ -160,6 +165,7 @@ impl Budget {
             Budget::MaxDecalsFrame => "budgets.max_decals_frame",
             Budget::MaxShadowInstances => "budgets.max_shadow_instances",
             Budget::QueryNsPerTick => "budgets.query_ns_per_tick",
+            Budget::JournalNsPerTick => "persistence.journal_ns_per_tick",
             Budget::NetBytesPerSecondPerPlayer => "net.max_bytes_per_second_per_player",
         }
     }
@@ -195,7 +201,8 @@ impl Budget {
             | Budget::AssetNsPerTick
             | Budget::IdleHookNs
             | Budget::SubmitNs
-            | Budget::QueryNsPerTick => BudgetUnit::Nanoseconds,
+            | Budget::QueryNsPerTick
+            | Budget::JournalNsPerTick => BudgetUnit::Nanoseconds,
             Budget::NativeMemBytes | Budget::DeformMemBytes | Budget::GpuMemBytes => {
                 BudgetUnit::Bytes
             }
@@ -307,7 +314,7 @@ mod tests {
     #[test]
     fn les_budgets_de_temps_sont_ceux_en_nanosecondes() {
         let durees = Budget::ALL.iter().filter(|b| b.is_duration()).count();
-        assert_eq!(durees, 10, "le nombre de budgets de temps a changé");
+        assert_eq!(durees, 11, "le nombre de budgets de temps a changé");
         assert!(Budget::SimNsPerTick.is_duration());
         assert!(!Budget::NativeMemBytes.is_duration());
         assert!(!Budget::NetBytesPerSecondPerPlayer.is_duration());

@@ -4202,8 +4202,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              du rendu (R-845, R-847) ; la métrique ne compte plus les dessins cachés.
        - [x] 5f (2026-12-04, décisions de Killian « étaler les créations » puis « plancher 4 par tick ») : la part native
              de la file des créations tient sous `budgets.submit_ns`, au-delà de quatre créations par tick (R-280, R-1730).
-       - [ ] 5g : T-007 confronte le registre à l'inventaire (colonnes surcharge et repli en 25.2 ;
-             `persistence.journal_ns_per_tick` manque à la table) ; puis grille D7 d'ADR-192.
+       - [x] 5g (2026-12-05) : T-007 confronte la table 25.2 (surcharge et repli par budget, journal latéral ajouté) aux fiches
+             de composants et aux budgets mesurés en Java.
+       - [ ] Grille D7 d'ADR-192.
   - [x] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
     `lod_bias`, `decals`, acceptée par le schéma et lue nulle part). Décision de Killian le 2026-12-04 :
     **appliquer** `max_distance` et `lod_bias` par definition en M5, **accepter avec un avertissement**

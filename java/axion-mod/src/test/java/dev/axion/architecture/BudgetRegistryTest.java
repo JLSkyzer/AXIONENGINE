@@ -8,11 +8,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -23,23 +27,27 @@ import org.junit.jupiter.api.Test;
  * consommation, une métrique de dépassement, un comportement en surcharge et un
  * fallback. L'absence de l'un des cinq est un défaut bloquant. »
  *
- * <p>Ce test tient les deux premiers maillons : la table 25.2 du cahier des
- * charges est <strong>la</strong> liste des budgets, et le registre natif doit
- * la porter entièrement. Les tests de {@code ax-model} vérifient ensuite que
- * chaque budget a une valeur configurable et ses deux métriques ; ils comparent
- * deux listes que nous écrivons toutes les deux, et ne verraient donc pas un
- * budget oublié des deux côtés. C'est ce que ce test-ci voit.
- *
- * <p>Les deux maillons restants — comportement en surcharge et fallback —
- * relèvent de la machine de dégradation SM-02 (PARTIE 25.6), qui arrive avec
- * C-77. Ils ne sont pas vérifiés ici, et le dire vaut mieux que le laisser
- * croire.
+ * <p>La table 25.2 du cahier des charges est <strong>la</strong> liste des
+ * budgets, avec pour chacun sa surcharge et son repli ; le registre natif doit
+ * la porter entièrement, et c'est de lui que dérivent les deux métriques. Les
+ * tests de {@code ax-model} vérifient que chaque budget a une valeur
+ * configurable et ses deux métriques ; ils comparent deux listes que nous
+ * écrivons toutes les deux, et ne verraient donc pas un budget oublié des deux
+ * côtés. Ce test-ci confronte la table à l'inventaire : les fiches de composants
+ * qui annoncent un budget, et les budgets que Java mesure.
  */
 class BudgetRegistryTest {
 
-    /** Ligne de la table 25.2 : {@code | Libellé | `clé` | défaut | portée |}. */
-    private static final Pattern TABLE_ROW =
-            Pattern.compile("^\\|[^|]+\\|\\s*`([a-z0-9_.]+)`\\s*\\|[^|]+\\|[^|]+\\|\\s*$");
+    /** Ligne de la table 25.2 : {@code | Libellé | `clé` | défaut | portée | surcharge | repli |}. */
+    private static final Pattern TABLE_ROW = Pattern.compile(
+            "^\\|[^|]+\\|\\s*`([a-z0-9_.]+)`\\s*\\|[^|]+\\|[^|]+\\|([^|]*)\\|([^|]*)\\|\\s*$");
+
+    /** Un budget cité par la ligne {@code **Budget.**} d'une fiche de composant. */
+    private static final Pattern CITED = Pattern.compile("`((?:budgets|net|persistence)\\.[a-z0-9_]+)`");
+
+    /** Un budget que Java mesure : {@code JavaMetrics.budget("chemin", unité)}. */
+    private static final Pattern MEASURED =
+            Pattern.compile("\\.budget\\(\\s*\"((?:budgets|net|persistence)\\.[a-z0-9_]+)\"");
 
     /** Titre de la section qui porte la table. */
     private static final String SECTION = "## 25.2 Budgets par défaut";
@@ -50,22 +58,75 @@ class BudgetRegistryTest {
         return Files.readString(Path.of(path), StandardCharsets.UTF_8);
     }
 
-    /** {@return les clés de configuration que la table 25.2 déclare} */
-    private static Set<String> declaredBudgets(String spec) {
+    /** {@return les lignes de la table 25.2, la clé de chaque budget avec sa surcharge et son repli} */
+    private static Map<String, String[]> table(String spec) {
         int start = spec.indexOf(SECTION);
         assertTrue(start >= 0, () -> "section absente du cahier des charges : " + SECTION);
         int end = spec.indexOf("\n## ", start + 1);
         String section = end < 0 ? spec.substring(start) : spec.substring(start, end);
 
-        Set<String> keys = new LinkedHashSet<>();
+        Map<String, String[]> rows = new LinkedHashMap<>();
         for (String line : section.lines().toList()) {
             Matcher matcher = TABLE_ROW.matcher(line);
             if (matcher.matches()) {
-                keys.add(matcher.group(1));
+                rows.put(matcher.group(1), new String[] {matcher.group(2).strip(), matcher.group(3).strip()});
             }
         }
-        assertFalse(keys.isEmpty(), "aucun budget lu dans la table 25.2");
-        return keys;
+        assertFalse(rows.isEmpty(), "aucun budget lu dans la table 25.2");
+        return rows;
+    }
+
+    /** {@return les clés de configuration que la table 25.2 déclare} */
+    private static Set<String> declaredBudgets(String spec) {
+        return table(spec).keySet();
+    }
+
+    @Test
+    @DisplayName("T-007 : chaque budget de la table 25.2 dit sa surcharge et son repli")
+    void chaqueBudgetDitSaSurchargeEtSonRepli() throws IOException {
+        List<String> muets = new ArrayList<>();
+        table(spec()).forEach((key, cells) -> {
+            if (cells[0].isEmpty() || cells[0].equals("—") || cells[1].isEmpty() || cells[1].equals("—")) {
+                muets.add(key);
+            }
+        });
+        assertTrue(muets.isEmpty(), () -> "INV-19 violé — budgets sans surcharge ou sans repli :\n  "
+                + String.join("\n  ", muets));
+    }
+
+    @Test
+    @DisplayName("T-007 : tout budget qu'une fiche de composant annonce figure à la table 25.2")
+    void toutBudgetDUneFicheFigureALaTable() throws IOException {
+        String spec = spec();
+        Set<String> cited = new LinkedHashSet<>();
+        for (String line : spec.lines().filter(line -> line.startsWith("**Budget.**")).toList()) {
+            Matcher matcher = CITED.matcher(line);
+            while (matcher.find()) {
+                cited.add(matcher.group(1));
+            }
+        }
+        assertFalse(cited.isEmpty(), "aucune fiche de composant n'annonce de budget");
+        cited.removeAll(declaredBudgets(spec));
+        assertTrue(cited.isEmpty(), () -> "budgets de fiches absents de la table 25.2 : " + cited);
+    }
+
+    @Test
+    @DisplayName("T-007 : tout budget que Java mesure figure à la table 25.2")
+    void toutBudgetMesureEnJavaFigureALaTable() throws IOException {
+        Path sources = Path.of(System.getProperty("axion.crates.dir"))
+                .resolve("../java/axion-mod/src/main/java").normalize();
+        Set<String> measured = new TreeSet<>();
+        try (Stream<Path> files = Files.walk(sources)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+                Matcher matcher = MEASURED.matcher(Files.readString(file, StandardCharsets.UTF_8));
+                while (matcher.find()) {
+                    measured.add(matcher.group(1));
+                }
+            }
+        }
+        assertFalse(measured.isEmpty(), () -> "aucun budget mesuré lu sous " + sources);
+        measured.removeAll(declaredBudgets(spec()));
+        assertTrue(measured.isEmpty(), () -> "budgets mesurés en Java absents de la table 25.2 : " + measured);
     }
 
     private static Path registry() {
@@ -102,7 +163,7 @@ class BudgetRegistryTest {
 
         // Les chemins de configuration cités par le registre, tels qu'il les
         // écrit : `"budgets.quelque_chose"`.
-        Matcher matcher = Pattern.compile("\"((?:budgets|net)\\.[a-z0-9_]+)\"").matcher(content);
+        Matcher matcher = Pattern.compile("\"((?:budgets|net|persistence)\\.[a-z0-9_]+)\"").matcher(content);
         List<String> unexpected = new ArrayList<>();
         while (matcher.find()) {
             String key = matcher.group(1);

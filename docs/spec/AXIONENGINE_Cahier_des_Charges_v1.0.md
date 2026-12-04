@@ -5924,29 +5924,32 @@ Aucun chiffre de performance n'est affirmé dans ce document. Les valeurs ci-des
 
 ## 25.2 Budgets par défaut
 
-| Budget | Clé | Défaut | Portée |
-|---|---|---|---|
-| Simulation physique par tick | `budgets.sim_ns_per_tick` | 3 000 000 | serveur |
-| Chaîne de dommage par tick | `budgets.damage_ns_per_tick` | 1 000 000 | serveur |
-| Déformation par tick | `budgets.deformation_ns_per_tick` | 1 500 000 | both |
-| Particules par tick | `budgets.particles_ns_per_tick` | 1 000 000 | both |
-| Préparation de rendu par frame | `budgets.render_prep_ns` | 2 000 000 | client |
-| Occlusion logicielle | `budgets.occlusion_ns` | 800 000 | client |
-| Assets par tick | `budgets.asset_ns_per_tick` | 1 000 000 | both |
-| Hooks à vide | `budgets.idle_hook_ns` | 50 000 | both |
-| Soumission FFI | `budgets.submit_ns` | 200 000 | both |
-| Mémoire native | `budgets.native_mem_bytes` | 512 MiB | both |
-| Mémoire de déformation | `budgets.deform_mem_bytes` | 128 MiB | both |
-| Mémoire GPU | `budgets.gpu_mem_bytes` | 512 MiB | client |
-| Bodies actifs | `budgets.max_active_bodies` | 2048 | serveur |
-| Assemblies déformées | `budgets.max_deformed_assemblies` | 256 | both |
-| Refits de collider par tick | `budgets.max_collider_refits_per_tick` | 8 | serveur |
-| Instances visibles | `budgets.max_visible_instances` | 512 | client |
-| Triangles par frame | `budgets.max_triangles_frame` | 3 000 000 | client |
-| Décalques par frame | `budgets.max_decals_frame` | 512 | client |
-| Instances d'ombre | `budgets.max_shadow_instances` | 128 | client |
-| Rayons des mods par tick | `budgets.query_ns_per_tick` | 1 000 000 | both |
-| Débit réseau par joueur | `net.max_bytes_per_second_per_player` | 32 768 | serveur |
+La surcharge est ce que le moteur fait quand le budget est dépassé ; le repli, ce qui reste quand elle ne suffit pas. La mention « M6 », « M8 » ou « M9 » désigne un budget dont le sous-système arrive avec ce jalon.
+
+| Budget | Clé | Défaut | Portée | Surcharge | Repli |
+|---|---|---|---|---|---|
+| Simulation physique par tick | `budgets.sim_ns_per_tick` | 3 000 000 | serveur | paliers `DEGRADED_1` à `DEGRADED_3` (25.6) | `SAFE` : seules les assemblies pilotées par un joueur sont simulées (R-1893) |
+| Chaîne de dommage par tick | `budgets.damage_ns_per_tick` | 1 000 000 | serveur | report des impacts de moindre énergie, file bornée (13.6), M6 | agrégation forcée au-delà de `damage.pending_queue_max` (R-1190) |
+| Déformation par tick | `budgets.deformation_ns_per_tick` | 1 500 000 | both | traitement par lots avec report borné (14), M6 | niveau de déformation abaissé par C-77 |
+| Particules par tick | `budgets.particles_ns_per_tick` | 1 000 000 | both | moins d'itérations, puis moins d'ensembles (17.4), M8 | ensembles écartés figés en pose de repos, repris sans saut (R-1390) |
+| Préparation de rendu par frame | `budgets.render_prep_ns` | 2 000 000 | client | à l'échéance, résultat partiel : les candidats non examinés reprennent leur décision d'avant (R-300) | un cran de la chaîne de dégradation du rendu (R-847) |
+| Occlusion logicielle | `budgets.occlusion_ns` | 800 000 | client | résolution réduite (R-1531), M9 | occlusion désactivée et journalisée (R-1531) |
+| Assets par tick | `budgets.asset_ns_per_tick` | 1 000 000 | both | les compilations restantes attendent les ticks suivants | boîte de remplacement tant que l'asset n'est pas prêt |
+| Hooks à vide | `budgets.idle_hook_ns` | 50 000 | both | un tick sans rien à simuler n'appelle ni les fournisseurs ni le natif (R-403) | rien d'autre à différer : le dépassement se dit une fois au journal |
+| Soumission FFI | `budgets.submit_ns` | 200 000 | both | les créations d'assemblies s'étalent sur les ticks suivants (R-280) | quatre créations par tick au moins ; les autres commandes partent toujours |
+| Mémoire native | `budgets.native_mem_bytes` | 512 MiB | both | l'arène persistante refuse l'asset qui la dépasserait | boîte de remplacement à sa place |
+| Mémoire de déformation | `budgets.deform_mem_bytes` | 128 MiB | both | sous-échantillonnage, puis éviction LRU des assemblies lointaines (14), M6 | refus avec `E-8001` |
+| Mémoire GPU | `budgets.gpu_mem_bytes` | 512 MiB | client | déchargement LRU des assets non visibles, puis LOD et mips réduits (R-750) | le dépassement restant se dit au journal ; la qualité de déformation s'y ajoute en M6 |
+| Bodies actifs | `budgets.max_active_bodies` | 2048 | serveur | les plus éloignés et les plus anciens s'endorment, un ensemble attaché en entier (R-613) | ils restent endormis, jamais supprimés |
+| Assemblies déformées | `budgets.max_deformed_assemblies` | 256 | both | les excédentaires gardent leur champ sans nouveaux impacts déformants (14), M6 | elles reçoivent toujours le dommage structurel |
+| Refits de collider par tick | `budgets.max_collider_refits_per_tick` | 8 | serveur | les refits en trop attendent, par ordre de priorité (14.9), M6 | le collider garde sa forme (R-1271) |
+| Instances visibles | `budgets.max_visible_instances` | 512 | client | toute la frame descend d'un niveau de détail | les retenus les plus lointains sont écartés |
+| Triangles par frame | `budgets.max_triangles_frame` | 3 000 000 | client | un cran de la chaîne de dégradation du rendu (R-847) | au dernier cran, plus rien à réduire : le dépassement reste compté |
+| Décalques par frame | `budgets.max_decals_frame` | 512 | client | les plus lointains sont ignorés (20), M9 | passe des décalques désactivée au niveau `Q-1` |
+| Instances d'ombre | `budgets.max_shadow_instances` | 128 | client | les instances en trop ne projettent pas dans la carte d'ombre (19.8), M9 | ombre de contact, dès `Q-1` |
+| Rayons des mods par tick | `budgets.query_ns_per_tick` | 1 000 000 | both | mode approché : les rayons suivants du tick ne testent que les boîtes (R-1775) | aucun rayon n'est refusé, `RayHit.approximate()` dit la réponse approchée |
+| Journal latéral par tick | `persistence.journal_ns_per_tick` | 200 000 | serveur | la copie est différée, la plus récente remplaçant la précédente (R-1744) | en fin de tick, une copie au moins, pour que le journal avance toujours |
+| Débit réseau par joueur | `net.max_bytes_per_second_per_player` | 32 768 | serveur | dégradation par priorité (R-1664) | ce qui attend part en premier au tick suivant, compté, jamais omis en silence |
 
 - R-1850 : **tout sous-système possède un budget déclaré, une métrique de consommation, une métrique de dépassement, un comportement en surcharge et un fallback** (INV-19). L'absence de l'un des cinq est un défaut bloquant, vérifié par T-007 qui compare le registre de budgets à l'inventaire des composants.
 
@@ -8103,7 +8106,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A39 | 2026-12-02 | ADR-187, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre le jour même | 23.2 : `AssemblyListener`, `ContactListener`, `DriverInputListener` ; `ContentRegistrar.registerAssemblyListener`, `registerContactListener`, `registerDriverInputListener` ; R-1760 et R-1761 valent pour eux (CAP-11) |
 | A42 | 2026-12-03 | ADR-190, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre tranche par tranche | sources et canaux d'addon, données d'un mod envoyées aux clients (`S2C_CustomData`, protocole), sections d'extension par pièce (schéma de definition 10), nodes par l'API (tranche 1, le 2026-12-03 : `Assembly.nodes()`, 23.2) ; tranche 2 le 2026-12-03 : schéma 10, `registerDefinitionSection`, `ContentQuery.sections`, R-1783 et R-1784, 23.3 ; tranche 3 le 2026-12-03 : `AddonSource`, `registerSource`, R-1451, R-1640, R-1757, R-1783, 23.3, A.1 `E-1012`, A.3 `content.listener_strikes`, A.4 ; tranche 4 le 2026-12-03 : `ChannelSink`, `ChannelOutput`, `registerChannel`, R-1452, R-1640, R-1757, R-1783, 23.3, A.1 `E-1012`, A.3 `content.listener_strikes` ; tranche 5 le 2026-12-03 : `SyncedDataListener`, `registerSyncedData`, `S2C_CustomData` et protocole 22 au 21.4, R-1667, 23.2, 23.3, A.3 `net.max_synced_custom_bytes` ; tranche 6 le 2026-12-04 : grille D7 en précision d'ADR-190 et film ; les axes de siège analogiques de plus partent avec M5b (CAP-11, CAP-17) ; chaque tranche précise 21.4, 23.2, 23.4 et A.3 |
 | A43 | 2026-12-03 | ADR-191, accepté par Killian (Q1 à Q4 comme recommandé) ; mis en œuvre tranche par tranche | 23.2 : l'`EventBus` retiré, les événements arrivent comme écouteurs typés ; A.7 : CAP-11 le dit ; chaque tranche précise 23.2 et 23.3 pour `state`, `diagnostics`, `physics`, `quality`, les sockets d'une assembly, et `ContentQuery` qui réunit `assets`, `definitions` et `registries` | services de l'API que M0 à M5 devaient encore, avant la DoD de M5 (CAP-11) ; tranche 1 le 2026-12-03 : `state`, `stateCauses` et `diagnostics`, R-1763 et R-1764, 23.2 ; tranche 2 le 2026-12-04 : `ContentQuery.describe`, `materials`, `tires`, `collisionGroups`, R-1765 et R-1766, 23.2 ; tranche 3 le 2026-12-04 : `physics()`, `PhysicsService`, `RayHit`, `Assembly.socketNames` et `socket`, R-1767 et R-1768, 9.3, 23.2 ; R-714 et le rang du collider dans la réponse du balayage, ABI 49 ; D7 le 2026-12-04, après le gouverneur (C-77) : `quality()` et `QualityListener`, R-1769, 23.2 ; grille D7 en précision d'ADR-191 le 2026-12-04, points ouverts nommés |
-| A44 | 2026-12-03 | ADR-192, accepté par Killian (Q1 à Q3 comme recommandé) ; mis en œuvre tranche par tranche (tranche 5 le 2026-12-04 : 5.1 R-403, le tick à vide ; R-845 et R-847, le budget de triangles ; R-280 et R-1730, les créations étalées, quatre par tick au moins) | arborescence : la crate `ax-quality` retirée, la logique de C-77 est en Java (`dev.axion.quality`) et le natif reçoit le profil par `axion_set_quality` ; chaque tranche précise 5.60, 5.64, 19.12, 24.2, 25.6 et 23.2, l'annotation des nodes de détail au schéma des definitions et `render.max_skinned_instances` porté à 128 ; R-300 : un budget nul veut dire sans limite (D9, le 2026-12-04), et `budgets.asset_ns_per_tick` nul laisse aussi les definitions sans limite ; `budgets.sim_ns_per_tick` nul veut dire sans limite, la simulation ne se dégrade plus (décision de Killian) | gouverneur de qualité et overlay, derniers chantiers de M5 ; aucune option `quality.*` n'était lue ; section `render` le 2026-12-04 : R-1785, `max_distance` et `lod_bias` par definition, `shadow` et `decals` avertis, `RENDER_IN` 4 et ABI 48 ; `/axion diag dump` le 2026-12-04 : R-442 précisée |
+| A44 | 2026-12-03 | ADR-192, accepté par Killian (Q1 à Q3 comme recommandé) ; mis en œuvre tranche par tranche (tranche 5 le 2026-12-04 : 5.1 R-403, le tick à vide ; R-845 et R-847, le budget de triangles ; R-280 et R-1730, les créations étalées, quatre par tick au moins ; le 2026-12-05 : T-007, la table 25.2 dit surcharge et repli et gagne le journal latéral) | arborescence : la crate `ax-quality` retirée, la logique de C-77 est en Java (`dev.axion.quality`) et le natif reçoit le profil par `axion_set_quality` ; chaque tranche précise 5.60, 5.64, 19.12, 24.2, 25.6 et 23.2, l'annotation des nodes de détail au schéma des definitions et `render.max_skinned_instances` porté à 128 ; R-300 : un budget nul veut dire sans limite (D9, le 2026-12-04), et `budgets.asset_ns_per_tick` nul laisse aussi les definitions sans limite ; `budgets.sim_ns_per_tick` nul veut dire sans limite, la simulation ne se dégrade plus (décision de Killian) | gouverneur de qualité et overlay, derniers chantiers de M5 ; aucune option `quality.*` n'était lue ; section `render` le 2026-12-04 : R-1785, `max_distance` et `lod_bias` par definition, `shadow` et `decals` avertis, `RENDER_IN` 4 et ABI 48 ; `/axion diag dump` le 2026-12-04 : R-442 précisée |
 | A45 | 2026-12-04 | ADR-193, accepté par Killian (questions M à O, Q et R) ; mis en œuvre tranche par tranche | 5.58 : `/axion registry`, R-1773 ; 23.2 : `RayExclusion`, R-1774, `RayHit.approximate`, R-1775 ; table 25.2 et annexe : `budgets.query_ns_per_tick` | trois points ouverts de la grille D7 d'ADR-191 qui tiennent à M5 |
 
 ---
