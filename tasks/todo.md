@@ -4045,7 +4045,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              la corde s'allonge selon la fréquence (101 / 155 / 269 mm à 30 / 60 / 120 Hz sous 500 kg) : rien changé,
              à traiter avant toute fréquence réglable. Killian garde ce comportement, documenté dans les guides et
              ADR-171. Restent : animation et prédiction du client, puis la proposition.
-     - [ ] Traque de `adr188_unRapportRegleEnRouteEstSuivi` : passes de GameTests une par une autorisées (5 au plus,
+     - [x] Traque de `adr188_unRapportRegleEnRouteEstSuivi` — cause trouvée le 2026-12-04 : le test lisait les corps par
+           leur rang, l'arène de Rapier le change (voir `lessons.md`) ; corrigé avec le test jumeau, échoué en CI. Historique :
+           passes de GameTests une par une autorisées (5 au plus,
            2026-12-03). Vert à toutes les passes du 2026-12-03 au soir (18:25 dédiée, 18:44, 19:01, 19:05, 19:41) ; aucune
            reproduction, la cause reste à trouver à la prochaine occurrence.
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en

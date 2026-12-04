@@ -3057,3 +3057,17 @@ Après avoir ajouté un fichier de contenu, chercher les tests qui comptent ce c
 **Cause.** La promesse était écrite côté natif, le travail dû côté Java ; aucun test ne couvrait les deux ensemble.
 
 **Règle.** Quand un côté d'une frontière écrit ce que l'autre « fera », chercher le code qui le fait avant de le croire, et le couvrir par un test.
+
+## 2026-12-04 — Un test lisait les corps secondaires par leur rang : l'arène du natif ne garde pas l'ordre
+
+**Ce qui a mal tourné.** `adr188_unCouplageEntraineLaSecondeRoue` en CI (« la roue menée a tourné : -15,9 ») et, depuis le
+2026-12-03, `adr188_unRapportRegleEnRouteEstSuivi` par intermittence (« -2,86 puis -9,14 »), attribué à des ticks lents.
+
+**Cause.** Les tests prenaient `netState().bodies().get(0)` pour la roue menée. Les états arrivent dans l'ordre de l'arène
+de Rapier, qui réutilise les places libérées (la dernière libérée, la première reprise) : selon les assemblies détruites
+avant, la seconde roue passait devant. Les valeurs lues étaient exactement celles de l'autre roue (-2 fois, en sens
+inverse).
+
+**Règle.** Un corps secondaire se cherche par son node (`Body.node()`, `secondaryBody(node)`), jamais par son rang dans une
+liste d'états — dans un test comme dans le moteur. Et quand une valeur lue est exactement celle d'un voisin, vérifier
+d'abord qu'on lit le bon objet avant d'accuser le temps.

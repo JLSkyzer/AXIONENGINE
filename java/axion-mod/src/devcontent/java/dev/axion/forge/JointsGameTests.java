@@ -165,6 +165,20 @@ public final class JointsGameTests {
         return angle - 2 * Math.PI * Math.floor((angle + Math.PI) / (2 * Math.PI));
     }
 
+    /**
+     * L'angle autour de z de la roue de rang {@code roue} de l'engrenage : {@code 0}, la roue menée ({@code roue_a}),
+     * {@code 1}, la seconde. Le corps se cherche par son node : les états arrivent dans l'ordre de l'arène du natif, qui
+     * réutilise les places libérées — le premier de la liste peut être la seconde roue (CI du 2026-12-04, -15,9 rad lus
+     * sur « la première »).
+     */
+    private static double angleDeRoue(AxionEntity engrenage, AssemblyState etat, int roue) {
+        String nom = roue == 0 ? "roue_a" : "roue_b";
+        int node = AxionEntities.nodeNames(engrenage.definitionId()).orElseThrow().indexOf(nom);
+        return autourDeZ(etat.bodies().stream().filter(corps -> corps.node() == node).findFirst()
+                .orElseThrow(() -> new net.minecraft.gametest.framework.GameTestAssertException("pas de corps " + nom))
+                .quaternion());
+    }
+
     /** L'angle d'une rotation relative autour de z, en radians. */
     private static double autourDeZ(float[] q) {
         return 2 * Math.atan2(q[2], q[3]);
@@ -189,7 +203,7 @@ public final class JointsGameTests {
         helper.succeedWhen(() -> {
             AssemblyState etat = engrenage.netState();
             helper.assertTrue(etat != null && etat.bodies().size() == 2, "deux roues");
-            double[] angle = {autourDeZ(etat.bodies().get(0).quaternion()), autourDeZ(etat.bodies().get(1).quaternion())};
+            double[] angle = {angleDeRoue(engrenage, etat, 0), angleDeRoue(engrenage, etat, 1)};
             if (!lu[0]) {
                 lu[0] = true;
                 dernier[0] = angle[0];
@@ -228,12 +242,12 @@ public final class JointsGameTests {
                     AssemblyState etat = engrenage.netState();
                     helper.assertTrue(engrenage.parameters() != null && etat != null && etat.bodies().size() == 2,
                             "compilée");
-                    helper.assertTrue(autourDeZ(etat.bodies().get(0).quaternion()) > 0.4, "la roue menée tourne déjà");
+                    helper.assertTrue(angleDeRoue(engrenage, etat, 0) > 0.4, "la roue menée tourne déjà");
                 })
                 .thenExecute(() -> {
                     AssemblyState etat = engrenage.netState();
-                    dernier[0] = autourDeZ(etat.bodies().get(0).quaternion());
-                    dernier[1] = autourDeZ(etat.bodies().get(1).quaternion());
+                    dernier[0] = angleDeRoue(engrenage, etat, 0);
+                    dernier[1] = angleDeRoue(engrenage, etat, 1);
                     engrenage.parameters().modify(new dev.axion.api.assembly.Modifier("essai:direct",
                             dev.axion.api.assembly.Parameters.couplingRatio("reducteur"),
                             dev.axion.api.assembly.Modifier.Operation.ADD, -1.0), dev.axion.entity.AssemblyParameters.API);
@@ -241,7 +255,7 @@ public final class JointsGameTests {
                 .thenWaitUntil(() -> {
                     AssemblyState etat = engrenage.netState();
                     for (int roue = 0; roue < 2; roue++) {
-                        double angle = autourDeZ(etat.bodies().get(roue).quaternion());
+                        double angle = angleDeRoue(engrenage, etat, roue);
                         double pas = angle - dernier[roue];
                         // Le plus court chemin entre deux lectures, dans ]-π, π].
                         pas -= 2 * Math.PI * Math.floor((pas + Math.PI) / (2 * Math.PI));
