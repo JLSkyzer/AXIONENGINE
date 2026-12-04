@@ -3,6 +3,7 @@ package com.example.addon;
 import dev.axion.api.AxionApi;
 import dev.axion.api.assembly.Assembly;
 import dev.axion.api.assembly.Socket;
+import dev.axion.api.physics.RayExclusion;
 import dev.axion.api.physics.RayHit;
 import java.util.Optional;
 import net.minecraft.world.entity.player.Player;
@@ -22,7 +23,7 @@ public final class ExampleAim {
     // --8<-- [start:aim]
     /**
      * The assembly a player aims at within reach, on either side. A block in front of it hides it; the vehicle the
-     * player rides is seen through.
+     * player rides is seen through, and so is everything attached to it.
      */
     public static Optional<RayHit> aimedAt(Player player, double reach) {
         Level level = player.level();
@@ -33,7 +34,7 @@ public final class ExampleAim {
         Assembly ridden = Optional.ofNullable(player.getVehicle())
                 .flatMap(AxionApi.get().assemblies()::byEntity)
                 .orElse(null);
-        return AxionApi.get().physics().raycast(level, eye, end, ridden);
+        return AxionApi.get().physics().raycast(level, eye, end, ridden, RayExclusion.ENSEMBLE);
     }
     // --8<-- [end:aim]
 

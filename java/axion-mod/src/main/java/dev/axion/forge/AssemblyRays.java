@@ -1,14 +1,19 @@
 package dev.axion.forge;
 
 import dev.axion.api.assembly.Assembly;
+import dev.axion.api.physics.PhysicsService;
+import dev.axion.api.physics.RayExclusion;
 import dev.axion.api.physics.RayHit;
 import dev.axion.asset.DefinitionCompiler;
 import dev.axion.bridge.NativeBridge;
 import dev.axion.definition.Definition;
 import dev.axion.definition.PartNodes;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -27,13 +32,26 @@ final class AssemblyRays {
     /** La marge autour d'une emprise, celle de la collision. */
     private static final double MARGIN = 0.25;
 
+    /** Le service que {@code AxionApi.physics()} rend. */
+    static final PhysicsService SERVICE = new PhysicsService() {
+        @Override
+        public Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to, Assembly excluded) {
+            return cast(level, from, to, excluded, RayExclusion.ASSEMBLY);
+        }
+
+        @Override
+        public Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to, Assembly excluded, RayExclusion exclusion) {
+            return cast(level, from, to, excluded, Objects.requireNonNull(exclusion, "exclusion"));
+        }
+    };
+
     private AssemblyRays() {}
 
     /** Un impact contre une assembly : le corps, le collider dans ce corps, la distance, le point et la normale. */
     record Touch(int body, int collider, double distance, Vec3 point, Vec3 normal) {}
 
-    /** {@link dev.axion.api.physics.PhysicsService#raycast(Level, Vec3, Vec3, Assembly)}. */
-    static Optional<RayHit> cast(Level level, Vec3 from, Vec3 to, Assembly excluded) {
+    /** {@link PhysicsService#raycast(Level, Vec3, Vec3, Assembly, RayExclusion)}. */
+    private static Optional<RayHit> cast(Level level, Vec3 from, Vec3 to, Assembly excluded, RayExclusion exclusion) {
         Objects.requireNonNull(level, "level");
         requireFinite(from, "from");
         requireFinite(to, "to");
@@ -48,10 +66,11 @@ final class AssemblyRays {
         if (!(length > 0.0)) {
             return Optional.empty();
         }
+        Set<UUID> through = through(level, excluded, exclusion);
         AxionEntity touched = null;
         Touch best = null;
         for (AxionEntity assembly : AssemblyIndex.near(level, new AABB(from, to).inflate(MARGIN))) {
-            if (excluded != null && excluded.id().equals(assembly.getUUID())) {
+            if (through.contains(assembly.getUUID())) {
                 continue;
             }
             AABB reach = assembly.getBoundingBox().inflate(MARGIN);
@@ -65,6 +84,29 @@ final class AssemblyRays {
             }
         }
         return best == null ? Optional.empty() : Optional.of(describe(touched, best));
+    }
+
+    /** {@return les assemblies que le rayon traverse : l'exclue, et son ensemble quand il le faut (ADR-193 D2)} */
+    private static Set<UUID> through(Level level, Assembly excluded, RayExclusion exclusion) {
+        if (excluded == null) {
+            return Set.of();
+        }
+        if (exclusion == RayExclusion.ASSEMBLY) {
+            return Set.of(excluded.id());
+        }
+        Set<UUID> through = new HashSet<>();
+        through.add(excluded.id());
+        for (AxionEntity assembly : AssemblyIndex.all(level)) {
+            if (!assembly.getUUID().equals(excluded.id())) {
+                continue;
+            }
+            if (level.isClientSide()) {
+                assembly.clientEnsemble().forEach(member -> through.add(member.getUUID()));
+            } else if (AttachmentRuntime.current() != null) {
+                through.addAll(AttachmentRuntime.current().ensemble(assembly));
+            }
+        }
+        return through;
     }
 
     /** {@return l'impact contre les colliders simulés d'une assembly, au serveur, ou {@code null}} */

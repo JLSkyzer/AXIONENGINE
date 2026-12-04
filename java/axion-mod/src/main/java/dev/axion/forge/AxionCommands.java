@@ -3,19 +3,22 @@ package dev.axion.forge;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import dev.axion.bridge.NativeBridge;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.axion.api.content.ContentKind;
+import dev.axion.bridge.NativeBridge;
 import dev.axion.content.RegisteredContent;
+import dev.axion.definition.ContentDescriptions;
 import dev.axion.diag.AssetsReport;
-import dev.axion.diag.DefinitionsReport;
 import dev.axion.diag.BenchRunner;
 import dev.axion.diag.BuildInfo;
+import dev.axion.diag.DefinitionsReport;
 import dev.axion.diag.DiagDump;
 import dev.axion.diag.DiagReport;
 import dev.axion.diag.EntityMetrics;
 import dev.axion.diag.ErrorHistory;
 import dev.axion.diag.MetricsExport;
 import dev.axion.diag.MetricsReport;
+import dev.axion.diag.RegistriesReport;
 import dev.axion.diag.SchemaTwoWriter;
 import dev.axion.diag.StatusReport;
 import dev.axion.entity.AssemblySpawns;
@@ -29,6 +32,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -131,6 +137,18 @@ final class AxionCommands {
                                                                         .entry(ContentKind.DEFINITION, cle)
                                                                         .map(entree -> entree.source()),
                                                                 runtime::scaleVariantsOf))))))
+                        // ADR-193 D1, R-1773 : les registres résolus, tels qu'un mod les lit.
+                        .then(Commands.literal("registry")
+                                .then(registry("materials", () -> ids(runtime.definitions().physicsMaterials().ids()),
+                                        asked -> RegistriesReport.entries("matériaux",
+                                                ContentDescriptions.materials(runtime.definitions().physicsMaterials()),
+                                                asked)))
+                                .then(registry("tires", () -> ids(runtime.definitions().tires().ids()),
+                                        asked -> RegistriesReport.entries("pneus",
+                                                ContentDescriptions.tires(runtime.definitions().tires()), asked)))
+                                .then(registry("groups", () -> ids(runtime.definitions().collisionGroups().ids()),
+                                        asked -> RegistriesReport.groups(ContentDescriptions
+                                                .collisionGroups(runtime.definitions().collisionGroups()), asked))))
                         .then(Commands.literal("dev")
                                 .then(Commands.literal("reload")
                                         .executes(context -> devReload.run(context.getSource()))))
@@ -1283,6 +1301,21 @@ final class AxionCommands {
         List<String> ids = new ArrayList<>(runtime.definitions().ids());
         ids.addAll(runtime.definitions().refusedIds());
         return ids;
+    }
+
+    /** {@return la branche d'un registre : tout, ou l'entrée de l'identifiant donné (ADR-193 D1)} */
+    private static LiteralArgumentBuilder<CommandSourceStack> registry(String name, Supplier<List<String>> ids,
+            Function<Optional<String>, List<String>> report) {
+        return Commands.literal(name)
+                .executes(context -> send(context.getSource(), report.apply(Optional.empty())))
+                .then(Commands.argument("id", ResourceLocationArgument.id())
+                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(ids.get(), builder))
+                        .executes(context -> send(context.getSource(), report.apply(
+                                Optional.of(ResourceLocationArgument.getId(context, "id").toString())))));
+    }
+
+    private static List<String> ids(Collection<String> ids) {
+        return ids.stream().sorted().toList();
     }
 
     private static int send(CommandSourceStack source, List<String> lines) {

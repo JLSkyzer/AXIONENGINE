@@ -105,6 +105,8 @@ When two colliders touch:
 A reload that changes a material reaches bodies and tiles already in place. The other groups are used by
 deformation, fracture and wear, with their components (M6 and later).
 
+In game, `/axion registry materials [identifier]` shows the materials as the engine applies them ([ADR-193](../decisions/ADR-193.md) D1).
+
 ## AXION's library
 
 Eighteen materials, in `content/examples/axion/physics_materials/` (under `axion/` at the root of the JAR): the

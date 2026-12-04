@@ -106,6 +106,8 @@ Quand deux colliders se touchent :
 Un rechargement qui change un matériau atteint les corps et les tuiles déjà posés. Les autres groupes
 servent à la déformation, à la rupture et à l'usure, avec leurs composants (M6 et suivants).
 
+En jeu, `/axion registry materials [identifiant]` dit les matériaux tels que le moteur les applique ([ADR-193](../decisions/ADR-193.md) D1).
+
 ## La bibliothèque d'AXION
 
 Dix-huit matériaux, dans `content/examples/axion/physics_materials/` (sous `axion/` à la racine du JAR) : les onze de R-1030 et sept de

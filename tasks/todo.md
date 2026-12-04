@@ -4051,9 +4051,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              1er était rouge, une assembly non identifiée au-dessus du maillon ; si l'essai rougit, il la nomme.
        - [x] D7 `quality()` (2026-12-04, avec C-77, `fe14e56c`) : `quality()`, `registerQualityListener`, R-1769.
        - [ ] Restes de la grille D7, décidés par Killian le 2026-12-04, avant la DoD de M5 :
-             - [ ] mesurer le coût du rayon et lui donner un budget ;
-             - [ ] option du rayon : exclure aussi ce qui est attaché à l'assembly exclue ou porté par elle ;
-             - [ ] commande `/axion` qui montre les matériaux, pneus et groupes de collision résolus.
+             - [ ] mesurer le coût du rayon et lui donner un budget, avec mode approché au-delà (ADR-193 D3, A45) ;
+             - [x] option du rayon : l'ensemble relié par des attaches (ADR-193 D2, R-1774, 2026-12-04) ;
+             - [x] commande `/axion registry materials|tires|groups` (ADR-193 D1, R-1773, 2026-12-04).
      - [ ] Proposition (ADR-190, précision de la tranche 4) : un canal d'addon qui suive aussi un node **animé** (clip ou
            piste procédurale) ; il faut les matrices par node du natif, donc un changement d'ABI — à proposer à Killian
            si un contenu en a besoin.

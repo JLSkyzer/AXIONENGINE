@@ -238,7 +238,9 @@ l'administrateur comprises ([ADR-191](../../decisions/ADR-191.md) D4) :
 | `tires()` | les pneus : `mu_long`, `mu_lat`, `long` et `lat` (les courbes), `wear`, `wet_grip` |
 | `collisionGroups()` | les groupes de collision des mods et ce que chacun heurte par défaut (vide : tout) |
 
-Ces listes se reconstruisent à chaque appel : garde le résultat si tu le lis à chaque tick.
+Ces listes se reconstruisent à chaque appel : garde le résultat si tu le lis à chaque tick. En jeu, un opérateur lit les
+mêmes avec `/axion registry materials`, `tires` ou `groups`, suivi d'un identifiant pour une seule entrée
+([ADR-193](../../decisions/ADR-193.md) D1).
 
 ## Viser une pièce et trouver un socket
 
@@ -252,6 +254,9 @@ et la pièce touchés. Le témoin sait ce qu'un joueur vise :
 
 - Les blocs ne comptent pas : lance d'abord le rayon de Minecraft et arrête celui d'AXION sur le bloc trouvé, comme
   ci-dessus. Les roues et les capteurs ne sont pas touchés non plus.
+- Le rayon traverse l'assembly que tu exclus. Avec `RayExclusion.ENSEMBLE`, il traverse aussi tout ce que des attaches
+  lui relient, de proche en proche : la remorque d'un tracteur, la charge d'un treuil. Une caisse simplement posée
+  dans la benne reste touchable ([ADR-193](../../decisions/ADR-193.md) D2).
 - La **pièce** est celle dont le `root_node` est le plus proche au-dessus du node touché ; elle manque hors de toute
   pièce.
 - Parti de l'intérieur d'une forme, le rayon la touche à la distance 0.

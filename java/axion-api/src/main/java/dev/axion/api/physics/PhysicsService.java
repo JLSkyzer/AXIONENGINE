@@ -2,6 +2,7 @@ package dev.axion.api.physics;
 
 import dev.axion.api.Experimental;
 import dev.axion.api.assembly.Assembly;
+import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -17,7 +18,17 @@ import net.minecraft.world.phys.Vec3;
 public interface PhysicsService {
 
     /** Un service qui ne touche rien : celui d'un double de test. */
-    PhysicsService NONE = (level, from, to, excluded) -> Optional.empty();
+    PhysicsService NONE = new PhysicsService() {
+        @Override
+        public Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to, Assembly excluded) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to, Assembly excluded, RayExclusion exclusion) {
+            return Optional.empty();
+        }
+    };
 
     /**
      * {@return la première assembly que le segment touche, ou vide}
@@ -39,6 +50,28 @@ public interface PhysicsService {
      * @throws IllegalStateException sur un mauvais thread
      */
     Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to, Assembly excluded);
+
+    /**
+     * {@return la première assembly que le segment touche, ou vide} Comme {@link #raycast(Level, Vec3, Vec3, Assembly)},
+     * en disant ce que le rayon traverse avec l'assembly exclue (ADR-193 D2) : lancé d'un tracteur,
+     * {@link RayExclusion#ENSEMBLE} traverse aussi sa remorque. Au client, l'ensemble se lit des attaches reçues.
+     *
+     * @param level le monde
+     * @param from le départ
+     * @param to l'arrivée
+     * @param excluded l'assembly que le rayon traverse ; {@code null} sans
+     * @param exclusion ce qu'il traverse avec elle
+     * @throws IllegalArgumentException si un point n'est pas fini
+     * @throws IllegalStateException sur un mauvais thread
+     * @throws UnsupportedOperationException si ce service ne sait pas traverser un ensemble
+     */
+    default Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to, Assembly excluded, RayExclusion exclusion) {
+        Objects.requireNonNull(exclusion, "exclusion");
+        if (excluded == null || exclusion == RayExclusion.ASSEMBLY) {
+            return raycast(level, from, to, excluded);
+        }
+        throw new UnsupportedOperationException("raycast : ce service ne traverse pas un ensemble");
+    }
 
     /**
      * {@return la première assembly que le segment touche, ou vide} Comme {@link #raycast(Level, Vec3, Vec3, Assembly)}

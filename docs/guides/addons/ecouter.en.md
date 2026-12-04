@@ -236,7 +236,9 @@ included ([ADR-191](../../decisions/ADR-191.md) D4):
 | `tires()` | tires: `mu_long`, `mu_lat`, `long` and `lat` (the curves), `wear`, `wet_grip` |
 | `collisionGroups()` | the mods' collision groups and what each one hits by default (empty: everything) |
 
-These lists are rebuilt on every call: keep the result if you read it every tick.
+These lists are rebuilt on every call: keep the result if you read it every tick. In game, an operator reads the same
+with `/axion registry materials`, `tires` or `groups`, followed by an identifier for a single entry
+([ADR-193](../../decisions/ADR-193.md) D1).
 
 ## Aiming at a part and finding a socket
 
@@ -250,6 +252,9 @@ the part it hits. The witness knows what a player aims at:
 
 - Blocks do not count: cast Minecraft's ray first and stop AXION's at the block it finds, as above. Wheels and sensors
   are not hit either.
+- The ray goes through the assembly you exclude. With `RayExclusion.ENSEMBLE`, it also goes through everything
+  attachments link to it, step by step: a tractor's trailer, a winch's load. A crate merely resting in the bed can
+  still be hit ([ADR-193](../../decisions/ADR-193.md) D2).
 - The **part** is the one whose `root_node` is the closest above the node hit; it is empty outside any part.
 - Starting inside a shape, the ray hits it at distance 0.
 - The same call works on the server and on the player's side. There, it aims at the definition's shapes placed where the

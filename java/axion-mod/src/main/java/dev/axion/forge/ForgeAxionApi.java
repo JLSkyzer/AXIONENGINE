@@ -71,7 +71,7 @@ public final class ForgeAxionApi implements AxionApi {
 
     @Override
     public dev.axion.api.physics.PhysicsService physics() {
-        return AssemblyRays::cast;
+        return AssemblyRays.SERVICE;
     }
 
     @Override

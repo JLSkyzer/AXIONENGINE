@@ -3,6 +3,8 @@ package dev.axion.forge;
 import dev.axion.api.ApiVersion;
 import dev.axion.api.AxionApi;
 import dev.axion.api.assembly.Assembly;
+import dev.axion.api.attach.AttachResult;
+import dev.axion.api.physics.RayExclusion;
 import dev.axion.api.content.DefinitionRef;
 import dev.axion.forge.net.JoueurSimule;
 import java.nio.charset.StandardCharsets;
@@ -211,6 +213,53 @@ public final class ApiPubliqueGameTests {
             });
         });
     }
+
+    /** ADR-193 D2, R-1774 : un rayon traverse tout l'ensemble de l'assembly exclue, dans les deux sens. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 200)
+    public static void r1774_UnRayonTraverseLEnsembleDeLExclue(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity a = AssembliesDeTest.poser(
+                helper, "axion:test/maillon", new Vec3(6.0, DESSUS_DALLE + 0.05, 4.0), new float[] {0f, 0f, 0f, 1f});
+        AxionEntity b = AssembliesDeTest.poser(
+                helper, "axion:test/maillon", new Vec3(7.2, DESSUS_DALLE + 0.05, 4.0), new float[] {0f, 0f, 0f, 1f});
+        AxionEntity seul = AssembliesDeTest.poser(
+                helper, "axion:test/maillon", new Vec3(11.0, DESSUS_DALLE + 0.05, 4.0), new float[] {0f, 0f, 0f, 1f});
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(
+                        a.hasPhysicalBounds() && b.hasPhysicalBounds() && seul.hasPhysicalBounds(),
+                        "les maillons sont simulés"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    var attache = ForgeAxionApi.view(a).attachments().attach("avant", ForgeAxionApi.view(b), "arriere",
+                            "rope");
+                    helper.assertTrue(
+                            attache.status() == AttachResult.Status.ATTACHED,
+                            "attachés : " + attache.message());
+                })
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    var rayons = AxionApi.get().physics();
+                    Assembly vueA = ForgeAxionApi.view(a);
+                    for (var cas : List.of(
+                            new Cas(b, vueA, RayExclusion.ASSEMBLY, true),
+                            new Cas(b, vueA, RayExclusion.ENSEMBLE, false),
+                            new Cas(a, ForgeAxionApi.view(b), RayExclusion.ENSEMBLE, false),
+                            new Cas(seul, vueA, RayExclusion.ENSEMBLE, true),
+                            new Cas(b, null, RayExclusion.ENSEMBLE, true))) {
+                        Vec3 centre = cas.visee().getBoundingBox().getCenter();
+                        var touche = rayons.raycast(helper.getLevel(), centre.add(0.0, 3.0, 0.0), centre,
+                                cas.exclue(), cas.portee());
+                        helper.assertTrue(cas.touchee()
+                                        ? touche.isPresent() && touche.get().assembly().id().equals(cas.visee().getUUID())
+                                        : touche.isEmpty(),
+                                "vers " + cas.visee().getX() + " sans " + cas.portee() + " : " + touche);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /** Un rayon vers {@code visee}, qui exclut {@code exclue} sur la portée donnée, et ce qu'il doit toucher. */
+    private record Cas(AxionEntity visee, Assembly exclue, RayExclusion portee, boolean touchee) {}
 
     private static java.util.Map<String, Object> entree(List<dev.axion.api.content.RegistryEntry> entrees, String id) {
         return entrees.stream().filter(e -> e.id().equals(id)).findFirst()
