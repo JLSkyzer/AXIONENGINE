@@ -9,6 +9,7 @@ import dev.axion.api.content.ContentKind;
 import dev.axion.AxionMod;
 import dev.axion.asset.AssetRegistry;
 import dev.axion.forge.client.AxionRenderPass;
+import dev.axion.forge.client.DiagnosticOverlay;
 import dev.axion.forge.client.GlStateCheck;
 import dev.axion.diag.StatusReport;
 import dev.axion.lifecycle.AxionRuntime;
@@ -351,13 +352,14 @@ public final class BancDeRendu {
     private static final List<Etape> SCENARIO = new ArrayList<>();
     private static final RapportDuBanc RAPPORT = new RapportDuBanc(SHADERS
             ? List.of("backend", "T-490", "T-470", "T-480", "cartes de matériau", "ADR-164", "R-1490, changement de shaderpack",
-                    "T-491d, journal et statut", "T-472", "T-473", "erreurs AXION")
+                    "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472", "T-473", "erreurs AXION")
             : NATIF
             ? List.of("backend", "T-512", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
-                    "T-491c", "T-905", "T-904", "T-492", "T-481", "T-491d, journal et statut", "T-472", "T-473", "ADR-177 D1, rendu",
+                    "T-491c", "T-905", "T-904", "T-492", "T-481", "ADR-191 D7, écouteur et quality()",
+                    "ADR-191 D5 et D6 chez le client", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472", "T-473", "ADR-177 D1, rendu",
                     "erreurs AXION")
-            : List.of("backend", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-491d, journal et statut", "T-472", "T-473", "ADR-177 D1, rendu",
-                    "erreurs AXION"));
+            : List.of("backend", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472",
+                    "T-473", "ADR-177 D1, rendu", "erreurs AXION"));
 
     private static JournalDuBanc journal;
     private static int courante;
@@ -1580,12 +1582,13 @@ public final class BancDeRendu {
         // T-491d, pour sa part jouable en M3 (ADR-128) : un dernier démarrage du backend, dans les
         // deux passages, puis son entrée au journal et la sortie de /axion status, réellement
         // exécutée, confrontées à la matrice active. « Sans artefact » est jugé par T-470 et par
-        // les cartes de matériau, ignorées en vanilla (R-1513) ; l'overlay viendra avec C-73.
+        // les cartes de matériau, ignorées en vanilla (R-1513) ; l'indicateur de l'overlay, par C-73.
         recharger("pour T-491d");
         jusqua("le backend redémarré — T-491d", 120, mc -> AxionRenderPass.backendStarts() > demarragesAvantRechargement
                 && AxionRenderPass.activeBackend() != null);
         serveur("exécuter /axion status", s -> sortieDuStatut = sortieDe(s, "axion status"));
         une("juger T-491d", mc -> jugerT491d());
+        jugerLOverlayDeDiagnostic();
 
         if (!SHADERS) {
             // T-410 (21.11) : connexion, apparition, mouvement, sur la vraie connexion du monde solo. Une
@@ -3464,7 +3467,7 @@ public final class BancDeRendu {
                 && description.subList(1, description.size()).stream().allMatch(l -> statut.contains("    " + l));
         RAPPORT.noter("T-491d, journal et statut", actif && journalComplet && derniere && rapporte && signalees > 0 && absentes == 0,
                 String.format(Locale.ROOT,
-                        "overlay : C-73 (ADR-128) ; backend %s ; journal : %d entrée(s) pour %d démarrage(s), la dernière %s ; /axion status :"
+                        "overlay : verdict C-73 ; backend %s ; journal : %d entrée(s) pour %d démarrage(s), la dernière %s ; /axion status :"
                                 + " %d ligne(s), matrice %s, %d capacité(s) sans repli dit sur %d non disponible(s)",
                         matrice.selection().kind(), entrees.size(), demarres,
                         derniere ? "conforme à la matrice active" : "DIFFÉRENTE de la matrice active",
@@ -4005,6 +4008,52 @@ public final class BancDeRendu {
             }
             RAPPORT.noter("ADR-191 D5 et D6 chez le client", juste, dit.toString());
         });
+    }
+
+    /**
+     * C-73 (ADR-192 D8, T-570) : l'overlay de diagnostic, montré par-dessus l'interface, écrit ses sections et les
+     * dessine ; il indique le backend actif et ses capacités, disponibles ou non (la part de T-491d qu'ADR-128 lui
+     * laisse) ; {@code overlay.key} se lit comme un nom de touche de Minecraft.
+     */
+    private static void jugerLOverlayDeDiagnostic() {
+        boolean[] interfaceCachee = new boolean[1];
+        CapturesDuBanc.Capture[] sans = new CapturesDuBanc.Capture[1];
+        une("montrer l'interface sans l'overlay", mc -> {
+            interfaceCachee[0] = mc.options.hideGui;
+            mc.options.hideGui = false;
+            DiagnosticOverlay.forceShown(false);
+        });
+        frames(3);
+        une("montrer l'overlay de diagnostic", mc -> {
+            sans[0] = capturer(mc, "c73_sans.png");
+            DiagnosticOverlay.forceShown(true);
+        });
+        frames(3);
+        une("juger C-73", mc -> {
+            List<String> lignes = DiagnosticOverlay.shownLines();
+            var avec = capturer(mc, "c73_overlay.png");
+            int pixels = CapturesDuBanc.masque(sans[0], avec).nombre();
+            boolean ecrit = lignes.stream().anyMatch(l -> l.startsWith("FPS "))
+                    && indiquees(lignes, RuntimeAccess.get().renderCapabilities())
+                    && lignes.stream().anyMatch(l -> l.startsWith("dégradations actives"))
+                    && lignes.stream().anyMatch(l -> l.startsWith("assemblies : "))
+                    && lignes.stream().anyMatch(l -> l.startsWith("budgets (consommé / limite)"));
+            boolean touche = DiagnosticOverlay.key("key.keyboard.f8").isPresent()
+                    && DiagnosticOverlay.key("unbound").isEmpty() && DiagnosticOverlay.key("key.keyboard").isEmpty();
+            int caches = DiagnosticOverlay.hiddenLines();
+            boolean lisible = caches == 0 && lignes.stream().noneMatch(l -> l.indexOf('\u00a7') >= 0);
+            RAPPORT.noter("C-73 : l'overlay de diagnostic", ecrit && lisible && touche && pixels > 2_000,
+                    pixels + " pixels changés ; " + caches + " ligne(s) cachée(s) ; touches " + touche + " ; " + lignes);
+            DiagnosticOverlay.forceShown(null);
+            mc.options.hideGui = interfaceCachee[0];
+        });
+    }
+
+    /** {@return vrai si les lignes disent le backend et nomment chacune des capacités de sa matrice} */
+    private static boolean indiquees(List<String> lignes, RenderCapabilities matrice) {
+        String tout = String.join("\n", lignes);
+        return lignes.contains(matrice.describe().get(0))
+                && matrice.entries().stream().allMatch(e -> tout.contains(e.capability().label()));
     }
 
     /** {@return un impact en une ligne : la definition touchée, la distance et la normale} */

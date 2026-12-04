@@ -147,6 +147,13 @@ part ; elle porte les versions, l'état du moteur, la configuration, les métriq
 installés — chez le joueur, aussi le rendu et la qualité. Les noms des joueurs, les identifiants et le dossier personnel
 y sont masqués.
 
+En jeu, l'**overlay de diagnostic** montre en continu ce qui coûte et ce qui est dégradé, avec la cause de chaque baisse
+de qualité ([ADR-192](../../decisions/ADR-192.md) D8). Dans `axion-client.toml`, `overlay.enabled = true` le montre ;
+`overlay.key = "key.keyboard.f8"` (n'importe quel nom de touche de Minecraft) le bascule. F1 et F3 le masquent. Ce
+qui presse vient d'abord — dégradations, qualité, budgets consommés —, puis les capacités du backend, nommées (leur
+détail : `/axion status`). Trop long pour ton écran, il s'écrit plus petit. Les temps et les budgets sont ceux de ton
+processus : sur un serveur distant, la simulation se lit au serveur (`/axion status`).
+
 Et un GameTest peut exiger que ton mod n'ait rien cassé :
 
 ```java

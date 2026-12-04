@@ -4398,6 +4398,14 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return sleeping;
     }
 
+    /** Ce que le dernier snapshot reçu dit du sommeil (client). */
+    private boolean receivedSleeping;
+
+    /** {@return vrai si la physique a endormi l'assembly, au serveur ou d'après le dernier snapshot reçu} */
+    public boolean asleep() {
+        return level().isClientSide() ? receivedSleeping : sleeping;
+    }
+
     void updateNetState(float[] linear, float[] angular, boolean sleeping, boolean suspended) {
         // ADR-153 D4 : endormi par la gestion d'activité, le corps a des vitesses gelées que l'état
         // rapporte nulles ; la sauvegarde garde celles d'avant, que le réveil lui rendra.
@@ -4590,6 +4598,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // du serveur prime.
         if (serverTick >= receivedJointsTick) {
             receivedJoints = state.joints();
+            receivedSleeping = state.sleeping();
             receivedAnimation = state.animation();
             // ADR-167 D8 : les modificateurs non plus, ni les variables qui règlent les déclarés (D4) ; le miroir se
             // refait à la lecture suivante.

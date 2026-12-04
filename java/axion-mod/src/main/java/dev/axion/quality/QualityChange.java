@@ -16,9 +16,13 @@ public record QualityChange(
 
     /** {@return le changement dit en une ligne, cause comprise (R-820)} */
     public String describe() {
+        return effect() + " : " + cause();
+    }
+
+    /** {@return pourquoi : la préparation de rendu mesurée face à son budget} */
+    public String cause() {
         String budget = "budgets.render_prep_ns = " + budgetNanos + (budgetNanos == 0 ? " (sans limite)" : "");
-        return effect() + " : "
-                + (degrades ? "préparation de rendu au-dessus du budget" : "préparation de rendu au calme")
+        return (degrades ? "préparation de rendu au-dessus du budget" : "préparation de rendu au calme")
                 + ", p95 " + p95Nanos + " ns, " + budget;
     }
 

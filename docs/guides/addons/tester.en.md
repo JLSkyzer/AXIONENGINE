@@ -145,6 +145,13 @@ When a player reports a problem, ask for their diagnostic archive: `/axion diag 
 versions, the engine state, the configuration, the metrics, the errors, the assets and the installed mods — on the
 player's side, the rendering and the quality too. Player names, identifiers and the home directory are masked.
 
+In game, the **diagnostic overlay** keeps showing what costs and what is degraded, with the cause of each quality drop
+([ADR-192](../../decisions/ADR-192.md) D8). In `axion-client.toml`, `overlay.enabled = true` shows it;
+`overlay.key = "key.keyboard.f8"` (any Minecraft key name) toggles it. F1 and F3 hide it. What matters comes first —
+degradations, quality, consumed budgets —, then the backend capabilities, by name (details: `/axion status`). Too long
+for your screen, it is written smaller. Times and budgets are those of your own process: on a remote server, read the
+simulation on the server (`/axion status`).
+
 And a GameTest can require that your mod broke nothing:
 
 ```java

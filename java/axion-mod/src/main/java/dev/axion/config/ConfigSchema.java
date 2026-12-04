@@ -1635,7 +1635,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.FREE_TEXT, 0.0, 0.0, List.of()),
                     true,
                     false,
-                    "Touche d'activation de l'overlay. unbound laisse l'overlay sans raccourci."),
+                    "Touche du clavier qui bascule l'overlay, nommée comme Minecraft la nomme (key.keyboard.f8). unbound le laisse sans raccourci."),
             new Option(
                     "hud.dashboard",
                     Kind.BOOLEAN,

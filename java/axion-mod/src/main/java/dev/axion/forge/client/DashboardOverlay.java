@@ -328,7 +328,8 @@ public final class DashboardOverlay {
         }
     }
 
-    private static AxionConfig client() {
+    /** {@return {@code axion-client.toml}, relu au plus une fois par seconde s'il a changé} */
+    static AxionConfig client() {
         long now = System.nanoTime();
         if (client != null && now - checkedAt < 1_000_000_000L) {
             return client;

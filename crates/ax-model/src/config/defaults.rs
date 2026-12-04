@@ -766,9 +766,9 @@ pub const CLIENT: &[ConfigOption] = &[
         "overlay.key",
         ConfigValue::Str("unbound"),
         ConfigDomain::FreeText,
-        "Touche d'activation de l'overlay. unbound laisse l'overlay sans raccourci.",
+        "Touche du clavier qui bascule l'overlay, nommée comme Minecraft la nomme (key.keyboard.f8). unbound le laisse sans raccourci.",
     ))
-    .en("Key that toggles the overlay. unbound leaves the overlay without a shortcut."),
+    .en("Keyboard key that toggles the overlay, named as Minecraft names it (key.keyboard.f8). unbound leaves the overlay without a shortcut."),
     // [hud] — ADR-170 D4 : le tableau de bord du véhicule, au réglage du joueur.
     hot(b(
         "hud.dashboard",

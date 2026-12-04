@@ -69,7 +69,7 @@ class RenderCapabilitiesTest {
         RenderCapabilities natif = RenderCapabilities.of(NATIVE);
         assertEquals(Availability.AVAILABLE, natif.availability(Capability.LIGHTING));
         Entry eclairage = natif.entries().get(Capability.LIGHTING.ordinal());
-        assertTrue(eclairage.detail().contains("§19.5") && eclairage.detail().contains("C-81"), eclairage.detail());
+        assertTrue(eclairage.detail().contains("section 19.5") && eclairage.detail().contains("C-81"), eclairage.detail());
         // ADR-154 : séries instanciées au seuil, et multi-draw indirect sous sa condition.
         assertEquals(Availability.AVAILABLE, natif.availability(Capability.INSTANCING));
         Entry instancing = natif.entries().get(Capability.INSTANCING.ordinal());
@@ -101,5 +101,26 @@ class RenderCapabilitiesTest {
         assertEquals(3, natif.size(), String.join("\n", natif));
         assertTrue(natif.get(1).startsWith("disponibles : éclairage"), natif.get(1));
         assertTrue(natif.get(2).startsWith("pas encore livrées : ombres AXION"), natif.get(2));
+    }
+
+    @Test
+    @DisplayName("Aucun signe §, que Minecraft lirait comme un code de couleur, dans l'overlay comme dans le statut")
+    void sansCodeDeCouleur() {
+        for (BackendSelection.Selection selection : List.of(VANILLA, NATIVE)) {
+            for (String ligne : RenderCapabilities.of(selection).describe()) {
+                assertEquals(-1, ligne.indexOf('§'), ligne);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("R-1776 : le résumé nomme les capacités par état, sans leur détail")
+    void resume() {
+        assertEquals(List.of(
+                "disponibles : éclairage",
+                "indisponibles dans ce backend : parallax, clearcoat, sheen, anisotropie, cartes normal, ORM,"
+                        + " hauteur et dommage, SSR, instancing et multi-draw indirect",
+                "pas encore livrées : ombres AXION, décalques, skinning et déformation, occlusion culling logiciel"),
+                RenderCapabilities.of(VANILLA).summary());
     }
 }

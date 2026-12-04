@@ -3091,3 +3091,8 @@ voisines ; un zéro corrigé se vérifie sur toute la famille.**
 et la vérification locale (Gradle, GameTests, `local_ci.py` lint) n'avait pas lancé `cargo test` | Après toute
 modification d'un crate, `cargo test --workspace --all-features` avant de commiter : ni Gradle ni les lints de
 `local_ci.py` ne rejouent les tests Rust. Un compte attendu se dérive de la liste, il ne s'écrit pas.**
+
+**[2026-12-04] | Le verdict de banc « C-73 » était vert alors que l'overlay s'écrivait en bleu et violet et cachait les
+budgets : il ne comparait que des lignes et un compte de pixels | Un texte affiché par Minecraft lit `§` comme un code de
+couleur, même dans `Component.literal` : aucune référence au cahier (« §19.5 ») dans un texte montré au joueur. Tout
+rendu nouveau se regarde sur sa capture avant le commit, et le verdict juge ce qui a manqué (lignes cachées, `§`).**

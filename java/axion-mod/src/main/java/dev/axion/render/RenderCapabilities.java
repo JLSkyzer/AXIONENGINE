@@ -2,6 +2,7 @@ package dev.axion.render;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Capacités visuelles du backend de rendu retenu (R-1493, §19.2bis) — logique pure, sans
@@ -14,8 +15,9 @@ import java.util.List;
  * nommé, plutôt que de la déclarer disponible avant qu'elle n'existe.
  *
  * <p>La même description sert à l'entrée de journal unique du démarrage du backend et à la
- * section « rendu » de {@code /axion status} (R-1493). L'indicateur de l'overlay de
- * diagnostic viendra avec lui (C-73).
+ * section « rendu » de {@code /axion status} (R-1493) ; l'overlay de diagnostic (C-73) en nomme
+ * les capacités par état ({@link #summary}). Aucun texte ne porte le signe de section, que
+ * Minecraft lirait comme un code de couleur.
  */
 public final class RenderCapabilities {
 
@@ -125,7 +127,7 @@ public final class RenderCapabilities {
     private static List<Entry> nativeGl() {
         return List.of(
                 new Entry(Capability.LIGHTING, Availability.AVAILABLE,
-                        "PBR du §19.5 (GGX, Smith, Schlick) sous le soleil ou la lune, ambiante ciel-sol"
+                        "PBR de la section 19.5 (GGX, Smith, Schlick) sous le soleil ou la lune, ambiante ciel-sol"
                                 + " synthétisée, lightmap (R-1511), spéculaire analytique (Q-1), brouillard ;"
                                 + " sonde d'environnement : C-81"),
                 new Entry(Capability.SHADOWS, Availability.NOT_DELIVERED, "passe SHADOW : C-80"),
@@ -133,7 +135,7 @@ public final class RenderCapabilities {
                 new Entry(Capability.ADVANCED_MATERIALS, Availability.NOT_DELIVERED,
                         "variantes PARALLAX, CLEARCOAT, SHEEN et ANISO de R-762 : C-63"),
                 new Entry(Capability.MATERIAL_MAPS, Availability.NOT_DELIVERED,
-                        "normal et ORM appliquées (ADR-127 §5) ; hauteur, avec la variante PARALLAX : C-63 ;"
+                        "normal et ORM appliquées (ADR-127, point 5) ; hauteur, avec la variante PARALLAX : C-63 ;"
                                 + " dommage : C-69"),
                 new Entry(Capability.SSR, Availability.NOT_DELIVERED, "expérimental, Q-4 (R-1560) : C-83"),
                 new Entry(Capability.INSTANCING, Availability.AVAILABLE,
@@ -180,21 +182,33 @@ public final class RenderCapabilities {
     public List<String> describe() {
         List<String> lines = new ArrayList<>();
         lines.add("backend " + selection.kind() + " (" + selection.reason() + ")");
-        addGroup(lines, Availability.AVAILABLE, "disponibles");
-        addGroup(lines, Availability.UNAVAILABLE, "indisponibles dans ce backend");
-        addGroup(lines, Availability.NOT_DELIVERED, "pas encore livrées");
+        lines.addAll(groups(entry -> entry.capability().label() + " — " + entry.detail(), " ; "));
         return List.copyOf(lines);
     }
 
-    private void addGroup(List<String> lines, Availability availability, String title) {
+    /** {@return les capacités nommées sans leur détail, une ligne par état représenté} */
+    public List<String> summary() {
+        return List.copyOf(groups(entry -> entry.capability().label(), ", "));
+    }
+
+    private List<String> groups(Function<Entry, String> item, String separator) {
+        List<String> lines = new ArrayList<>();
+        addGroup(lines, Availability.AVAILABLE, "disponibles", item, separator);
+        addGroup(lines, Availability.UNAVAILABLE, "indisponibles dans ce backend", item, separator);
+        addGroup(lines, Availability.NOT_DELIVERED, "pas encore livrées", item, separator);
+        return lines;
+    }
+
+    private void addGroup(List<String> lines, Availability availability, String title, Function<Entry, String> item,
+            String separator) {
         List<String> items = new ArrayList<>();
         for (Entry entry : entries) {
             if (entry.availability() == availability) {
-                items.add(entry.capability().label() + " — " + entry.detail());
+                items.add(item.apply(entry));
             }
         }
         if (!items.isEmpty()) {
-            lines.add(title + " : " + String.join(" ; ", items));
+            lines.add(title + " : " + String.join(separator, items));
         }
     }
 }

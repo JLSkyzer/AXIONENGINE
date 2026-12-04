@@ -3612,7 +3612,7 @@ T-980..T-984.
         - C-77 : profil de qualité initial tiré des capacités GPU ; surcharge et fallback des budgets
           (R-1850), budgets de frame du rendu compris (ADR-146 §7) ; revue de la table 25.2 (R-474) ;
           palier `SAFE` de SM-02 ;
-        - C-73 : indicateur des capacités du rendu ;
+        - C-73 : indicateur des capacités du rendu (fait le 2026-12-04, ADR-192 D8) ;
         - C-33 : la moitié Java de R-651 (requêtes) avec les roues ; T-365 (sources procédurales de
           véhicule, ADR-155) ; T-415..T-417 (prédiction, ADR-150) ; la priorité HIGH du véhicule piloté
           (ADR-150) ;
@@ -4184,10 +4184,11 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [x] 3a : D4, T-983 et T-984 en Rust (`quality_sim.rs`, 2026-12-04) ;
        - [x] 3b : D5, le palier `SAFE` (T-642, R-1893), `SET_PILOTED`, ABI 47 (2026-12-04 ; joueur au siège
              `driver`, drapeau `SUSPENDED` : décisions de Killian) ;
-     - [ ] 4 : D8, l'API `quality()` (ADR-191 D7), l'overlay C-73 et `/axion diag dump` (T-570) ;
+     - [x] 4 : D8, l'API `quality()` (ADR-191 D7), l'overlay C-73 et `/axion diag dump` (T-570) ;
        - [x] 4a : `/axion diag dump` et `/axion diag dump client` (R-442, 2026-12-04) ;
        - [x] 4b : `AxionApi.quality()` et `registerQualityListener` (ADR-191 D7, R-1769, 2026-12-04) ;
-       - [ ] 4c : l'overlay C-73 (`overlay.enabled`, `overlay.key`, R-820, T-570) ;
+       - [x] 4c : l'overlay C-73 (`overlay.enabled`, `overlay.key`, R-820, R-1776, T-570), avec l'indicateur de
+             capacités laissé par T-491d (ADR-128) ; la déformation s'y dit « avec la M6 » (2026-12-04) ;
      - [ ] 5 : D9, les budgets (R-1850, T-007).
        - [x] 5a (2026-12-04) : `budgets.render_prep_ns = 0` veut dire sans limite des deux côtés (R-300).
        - [x] 5b : `budgets.asset_ns_per_tick = 0` laisse aussi les definitions sans limite (elles tombaient à une par tick).

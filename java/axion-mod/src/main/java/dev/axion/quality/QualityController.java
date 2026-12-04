@@ -51,6 +51,7 @@ public final class QualityController {
     private double maxDistance;
     private long maxInstances;
     private QualityChange lastRenderChange;
+    private QualityChange lastRenderDegradation;
     private boolean renderHeld;
 
     /**
@@ -116,6 +117,7 @@ public final class QualityController {
             taken.clear();
             changes.clear();
             lastRenderChange = null;
+            lastRenderDegradation = null;
         }
     }
 
@@ -219,6 +221,9 @@ public final class QualityController {
         change.ifPresent(applied -> {
             watch.changed(nowNanos);
             lastRenderChange = applied;
+            if (applied.degrades()) {
+                lastRenderDegradation = applied;
+            }
             if (applied.step() == RenderStep.SKINNING) {
                 changes.put(QualitySubsystem.SKINNING, applied);
             }
@@ -363,6 +368,11 @@ public final class QualityController {
     /** {@return le dernier cran pris ou rendu depuis ce backend, ou vide} */
     public Optional<QualityChange> lastRenderChange() {
         return Optional.ofNullable(lastRenderChange);
+    }
+
+    /** {@return le dernier cran pris, qui explique ceux encore en place, ou vide} */
+    public Optional<QualityChange> lastRenderDegradation() {
+        return Optional.ofNullable(lastRenderDegradation);
     }
 
     /**

@@ -392,6 +392,24 @@ public final class AxionRenderPass {
         return backend instanceof NativeGlBackend active ? active.lastDrawCalls() : -1;
     }
 
+    /** La dernière dégradation du budget GPU, dont la cause explique le palier en place. */
+    private static GpuDegradation.Transition lastGpuDegradation;
+
+    /** {@return le palier du budget GPU hors du nominal, avec la cause du dernier cran pris (R-820), ou vide} */
+    static Optional<String> gpuDegraded() {
+        if (gpuDegradation == null || appliedGpuLevel() == GpuDegradation.Level.NOMINAL) {
+            return Optional.empty();
+        }
+        return Optional.of("palier " + appliedGpuLevel()
+                + (forcedGpuLevel != null ? " imposé par le banc" : lastGpuDegradation == null ? ""
+                        : " — " + lastGpuDegradation.describe()));
+    }
+
+    /** {@return les octets des maillages d'AXION sur le GPU, ou 0 sans backend} */
+    static long meshBytes() {
+        return backend == null ? 0 : backend.gpuBytes();
+    }
+
     /** Palier de la tenue du budget GPU imposé par le banc de rendu (T-484) ; {@code null} hors essai. */
     private static GpuDegradation.Level forcedGpuLevel;
 
@@ -753,6 +771,7 @@ public final class AxionRenderPass {
         GpuDegradation.Transition transition = gpuDegradation.observe(lastResidency, System.nanoTime());
         if (transition != null) {
             if (transition.degrades()) {
+                lastGpuDegradation = transition;
                 LOGGER.warn("AXION : {}", transition.describe());
             } else {
                 LOGGER.info("AXION : {}", transition.describe());
