@@ -3081,3 +3081,8 @@ les tests (`codegen`, description d'option changée dans le fichier Java génér
 déclarait « tuées » des mutations sans que Gradle ait démarré | Effacer le XML avant chaque essai ; un verdict ne vaut
 que sur un rapport frais, et « tuée » que sur `There were failing tests`. Une option de configuration se change dans
 `crates/ax-model/src/config/defaults.rs`, puis `gen_config_docs` et `gen_java_config`.**
+
+**[2026-12-04] | ADR-192 écrivait « sans limite, le sens des autres budgets » après avoir lu la seule métrique Java :
+`budgets.sim_ns_per_tick = 0` compte au natif comme un budget nul, et `budgets.asset_ns_per_tick = 0` bridait les
+definitions à une par tick | Avant d'écrire qu'un sens vaut pour « les autres », lire chaque consommateur des options
+voisines ; un zéro corrigé se vérifie sur toute la famille.**
