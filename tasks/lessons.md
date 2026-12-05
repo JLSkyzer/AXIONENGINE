@@ -3125,3 +3125,6 @@ essais précédents, et le véhicule neuf apparaissait poussé de 5 cm avant qu'
 part d'un monde neuf. Un verdict qui change d'une passe à l'autre sans changement de code : comparer d'abord la pose
 de départ et l'état du monde, avant le code.**
 [2026-12-05] | une extension du parallélisme proposée à Killian (préparer le monde prédit hors du thread) reposait sur une image longue non décomposée ; la mesure suivante montre qu'à chaud le même geste coûte 4 ms | le premier appel d'un chemin paie le chargement des classes et les lambdas, et l'ouverture du monde n'était même pas dans la métrique | avant de proposer un mécanisme contre une latence : rejouer le geste deux fois dans la même JVM (froid, chaud), décomposer, et vérifier que la métrique couvre tout le geste
+
+[2026-12-05] | Un mob assis au siège conducteur faisait refuser le pilotage par un mod, effaçait son entrée et la remplaçait par une entrée nulle ; découvert par un film, aucun test ne le voyait | `driverName()` et le choix de l'entrée lisaient « le siège est occupé » là où le contrat dit « un joueur tient le volant » | Quand un contrat dit « joueur », le test le passe avec un joueur **et** avec un mob ; un seul prédicat (`driverEntity() instanceof Player`) sert aux deux lectures.
+

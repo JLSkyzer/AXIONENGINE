@@ -2111,20 +2111,25 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
-     * {@return le nom du joueur qui tient le volant, {@code null} si le siège {@code driver} est libre ou que la
-     * definition n'en déclare pas}
+     * {@return le nom du joueur qui tient le volant, {@code null} si le siège {@code driver} est libre, tenu par autre
+     * chose qu'un joueur, ou absent de la definition} Un mob assis là n'est pas un conducteur (ADR-167 D9, ADR-192 D5).
      */
     String driverName() {
+        return driverEntity() instanceof Player player ? player.getName().getString() : null;
+    }
+
+    /** {@return le passager qui occupe le siège {@code driver}, {@code null} sans} */
+    private Entity driverEntity() {
         int occupant = driverOccupant();
         if (occupant == SeatOccupancy.FREE) {
             return null;
         }
         for (Entity passenger : getPassengers()) {
             if (passenger.getId() == occupant) {
-                return passenger.getName().getString();
+                return passenger;
             }
         }
-        return "#" + occupant;
+        return null;
     }
 
     /** {@return l'identifiant de l'occupant du siège {@code driver}, {@link SeatOccupancy#FREE} sans} */
@@ -2147,16 +2152,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * conduit ne comptent.
      */
     boolean pilotedByPlayer() {
-        int occupant = driverOccupant();
-        if (occupant == SeatOccupancy.FREE) {
-            return false;
-        }
-        for (Entity passenger : getPassengers()) {
-            if (passenger.getId() == occupant) {
-                return passenger instanceof Player;
-            }
-        }
-        return false;
+        return driverEntity() instanceof Player;
     }
 
     /**
@@ -2529,7 +2525,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             if (seating.seats().get(seat).driver()) {
                 int occupant = occupancy(seating).occupant(seat);
                 boolean present = occupant != SeatOccupancy.FREE && occupant != SeatOccupancy.LOST;
-                if (present) {
+                // Un mod conduit tant qu'aucun joueur ne tient le volant : un mob assis là n'y change rien.
+                if (present && (modDrive == null || driverName() != null)) {
                     return new DriverInput(seatInput(seat), true);
                 }
                 return modDrive != null ? modDrive : DriverInput.ABSENT;

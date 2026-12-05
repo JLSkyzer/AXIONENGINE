@@ -16,6 +16,8 @@ import java.util.UUID;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.gametest.GameTestHolder;
@@ -255,6 +257,49 @@ public final class ControleursGameTests {
                 .thenIdle(20)
                 .thenExecute(() -> helper.assertTrue(entite.position().distanceTo(repere[0]) < 0.02,
                         "Q3 : sans conducteur, frein de stationnement serré, il est arrêté"))
+                .thenSucceed();
+    }
+
+    /**
+     * D9 : seul un <b>joueur</b> au volant retire la conduite à un mod. Un mob assis au siège {@code driver}, avant ou après
+     * le premier appel, ne la lui refuse pas, n'efface pas son entrée et ne la remplace pas par la sienne.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 300)
+    public static void unMobAuVolantNArretePasLeMod(GameTestHelper helper) {
+        Vec3 depart = new Vec3(8.0, DESSUS_DALLE, 12.5);
+        ObservateursDeTest.declarer(helper, depart);
+        AxionEntity entite = AssembliesDeTest.poser(helper, "axion:test/vehicule", depart, IDENTITE);
+        Villager mob = EntityType.VILLAGER.create(helper.getLevel());
+        mob.setNoAi(true);
+        mob.setPos(helper.absoluteVec(depart.add(0.0, 2.0, 0.0)));
+        helper.getLevel().addFreshEntity(mob);
+        Vec3[] repere = new Vec3[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(entite.hasPhysicalBounds(), "le véhicule est simulé"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    vehicule(entite).drive(new DriverInput(1, 0, 0, 0, 0, 0));
+                    helper.assertTrue(entite.reseat(mob, "conducteur"), "le mob s'assoit au volant");
+                })
+                .thenIdle(2)
+                .thenExecute(() -> repere[0] = entite.position())
+                .thenIdle(30)
+                .thenExecute(() -> {
+                    Vec3 parcouru = entite.position().subtract(repere[0]);
+                    helper.assertTrue(vehicule(entite).state().input().throttle() == 1.0,
+                            "l'entrée du mod reste : " + vehicule(entite).state().input());
+                    helper.assertTrue(parcouru.z < -1.0, "il avance toujours vers son -Z : " + parcouru);
+                    // Appeler de nouveau, le mob au volant, n'est pas refusé.
+                    vehicule(entite).drive(new DriverInput(0.5, 0, 0, 0, 0, 0));
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    helper.assertTrue(vehicule(entite).state().input().throttle() == 0.5,
+                            "la nouvelle entrée vaut : " + vehicule(entite).state().input());
+                    helper.assertTrue(mob.getVehicle() == entite, "le mob est toujours assis");
+                    mob.discard();
+                    entite.discard();
+                })
                 .thenSucceed();
     }
 

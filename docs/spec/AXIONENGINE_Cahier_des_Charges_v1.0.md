@@ -5597,7 +5597,8 @@ public interface Assembly {
     DeformationView deformation();
     SurfaceView surface();
 
-    Optional<VehicleControl> vehicle();   // ADR-167 D9 : état du début du tick, contrôleurs, pilotage par un mod ;
+    Optional<VehicleControl> vehicle();   // ADR-167 D9 : état du début du tick, contrôleurs, pilotage par un mod
+                                          // (seul un joueur au volant le refuse, jamais un mob) ;
                                           // vide sans roues ; état et pilotage au serveur (amendement A15)
     AnimationControl animation();
     Collection<ParticleSetView> particleSets();

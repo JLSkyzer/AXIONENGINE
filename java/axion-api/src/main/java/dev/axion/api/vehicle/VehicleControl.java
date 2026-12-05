@@ -67,7 +67,8 @@ public interface VehicleControl {
      * Conduit le véhicule à la place d'un joueur (pilotage par un mod) : l'entrée vaut jusqu'à la suivante, et relâche
      * le frein de stationnement qu'un véhicule sans conducteur garde serré ; pour le tenir à l'arrêt, serrer le frein à
      * main ({@code handbrake} à 1). Un joueur qui prend le volant reprend la conduite ; sorti, il laisse le véhicule
-     * sans conducteur, frein de stationnement serré.
+     * sans conducteur, frein de stationnement serré. Un mob assis au siège {@code driver} n'est pas un joueur : le mod
+     * conduit toujours, et son entrée vaut.
      *
      * @param input l'entrée
      * @throws IllegalStateException si un joueur tient le volant — le message le nomme —, au client, ou hors du
