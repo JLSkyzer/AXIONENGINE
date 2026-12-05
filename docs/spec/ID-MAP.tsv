@@ -58,34 +58,34 @@ ADR-164	ADR		1873	3	5.19 C-26 : Textures & Matériaux (client)
 ADR-165	ADR		5134	6	21.3 Handshake
 ADR-166	ADR		5541	4	23.1 Principes
 ADR-167	ADR		3373	17	12.5 Groupe motopropulseur
-ADR-168	ADR		3349	14	12.4 Modèle de pneu
+ADR-168	ADR		3349	15	12.4 Modèle de pneu
 ADR-169	ADR		8097	1	38.9 Registre des amendements postérieurs au gel
 ADR-170	ADR		2044	11	5.25 C-33 : Vehicle System
 ADR-171	ADR		1158	23	3.17 DM-17 : Attache entre assemblies
 ADR-172	ADR		7600	19	M12 — Optimisation client et serveur (amendement A22)
 ADR-173	ADR		8104	4	38.9 Registre des amendements postérieurs au gel
 ADR-174	ADR		4587	21	18.2 Échantillonnage et blending
-ADR-175	ADR		2058	8	5.26 C-34 : Joints & Constraints
+ADR-175	ADR		2058	12	5.26 C-34 : Joints & Constraints
 ADR-176	ADR		3349	19	12.4 Modèle de pneu
-ADR-177	ADR		2332	10	5.44 C-53 : Interaction & Sièges
-ADR-178	ADR		2327	14	5.44 C-53 : Interaction & Sièges
-ADR-179	ADR		2281	3	5.40 C-48 : Attachment System
+ADR-177	ADR		2332	13	5.44 C-53 : Interaction & Sièges
+ADR-178	ADR		2327	15	5.44 C-53 : Interaction & Sièges
+ADR-179	ADR		2281	4	5.40 C-48 : Attachment System
 ADR-180	ADR		2096	5	5.30 C-38 : World Collision Provider
 ADR-181	ADR		3351	3	12.4 Modèle de pneu
 ADR-182	ADR		3373	17	12.5 Groupe motopropulseur
 ADR-183	ADR		2483	19	5.58 C-71 : Commandes
 ADR-184	ADR		5226	3	21.5 Snapshots, quantification, delta
-ADR-185	ADR		5166	5	21.4 Paquets
+ADR-185	ADR		5166	6	21.4 Paquets
 ADR-186	ADR		5291	2	21.9 Sécurité réseau
 ADR-187	ADR		5693	2	23.2 Surface de l'API
-ADR-188	ADR		2056	3	5.26 C-34 : Joints & Constraints
-ADR-189	ADR		2058	4	5.26 C-34 : Joints & Constraints
+ADR-188	ADR		2056	5	5.26 C-34 : Joints & Constraints
+ADR-189	ADR		2058	6	5.26 C-34 : Joints & Constraints
 ADR-190	ADR		4607	16	18.3 Animation procédurale déclarative
 ADR-191	ADR		2327	20	5.44 C-53 : Interaction & Sièges
 ADR-192	ADR		1367	27	4.5 IF-03 : cycle de simulation
 ADR-193	ADR		2505	6	5.58 C-71 : Commandes
 ADR-194	ADR		2487	4	5.58 C-71 : Commandes
-ADR-195	ADR		5287	2	21.8 Prédiction et réconciliation
+ADR-195	ADR		5287	3	21.8 Prédiction et réconciliation
 ADR-196	ADR		7621	3	M14 — Espace, après la 1.0 (amendements A22, A50)
 B-01	B	6695	6062	9	30.2 Ce qui est mesuré
 B-02	B	6696	6696	3	30.2 Ce qui est mesuré
@@ -217,7 +217,7 @@ CAP-29	CAP	8589	8589	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (A
 CAP-30	CAP	8590	8590	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
 CAP-31	CAP	8591	8591	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
 CAP-32	CAP	8592	8086	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-33	CAP	8593	8106	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-33	CAP	8593	8106	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
 CAP-34	CAP	8594	5845	8	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
 CAP-35	CAP	8595	2093	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
 CAP-36	CAP	8596	8102	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
@@ -326,7 +326,7 @@ E-7002	E		2992	2	9.2 États de node (SM-03)
 E-7003	E		5839	2	23.4 Schéma de Definition (normatif)
 E-7010	E		3382	3	12.5 Groupe motopropulseur
 E-7011	E		3375	5	12.5 Groupe motopropulseur
-E-7012	E		3379	5	12.5 Groupe motopropulseur
+E-7012	E		3379	6	12.5 Groupe motopropulseur
 E-8001	E		1614	4	5.9 C-13 : Memory / Arenas
 E-8010	E		1978	2	5.21 C-28 : Compilateur de déformation et de structure
 E-8011	E		1978	2	5.21 C-28 : Compilateur de déformation et de structure
@@ -932,7 +932,7 @@ R-1681	R	5283	5283	2	21.8 Prédiction et réconciliation
 R-1682	R	5284	5284	3	21.8 Prédiction et réconciliation
 R-1683	R	5285	5285	3	21.8 Prédiction et réconciliation
 R-1684	R	5286	5286	2	21.8 Prédiction et réconciliation
-R-1685	R	5287	5287	2	21.8 Prédiction et réconciliation
+R-1685	R	5287	5287	3	21.8 Prédiction et réconciliation
 R-1690	R	5291	5291	3	21.9 Sécurité réseau
 R-1691	R	5292	5292	1	21.9 Sécurité réseau
 R-1692	R	5293	5293	1	21.9 Sécurité réseau
