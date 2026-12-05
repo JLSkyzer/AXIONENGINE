@@ -377,6 +377,30 @@ Et à tout moment, tu peux demander où en est la qualité :
 L'écouteur est appelé de même : sur le serveur pour la simulation, chez le joueur pour le rendu. En solo, aucun
 changement n'arrive deux fois. Ces réglages sont décrits dans [Rendu](../RENDERING.md).
 
+### Tenir un niveau
+
+Pour une cinématique ou un mode photo, ton mod peut demander un niveau et le rendre ensuite
+([ADR-192](../../decisions/ADR-192.md) D10) :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleQuality.java:force"
+```
+
+La demande se fait chez le joueur, sur son thread principal (le serveur n'a pas de rendu : l'appel y lève). **Le
+joueur passe toujours devant** :
+
+| Issue | Quand |
+|---|---|
+| `HELD` | le sous-système est automatique : la prise s'applique, le gouverneur n'y touche plus |
+| `PLAYER_FORCED` | le joueur le force par une option `quality.*`, par `/axion render quality`, ou, pour `lighting`, par `render.backend` |
+| `ALREADY_HELD` | un mod le tient déjà, nommé dans le message |
+| `NOT_DELIVERED` | le sous-système ou ce niveau arrive avec un jalon ultérieur |
+| `UNKNOWN_SUBSYSTEM` | aucun sous-système de ce nom |
+
+Si le joueur force pendant que tu tiens, son niveau s'applique (`hold.active()` devient faux) et ta prise reprend quand
+il revient à l'automatique. Rends-la avec `hold.release()` ; quitter le monde la rend aussi. Le journal et
+`/axion render quality` nomment le mod.
+
 ## Voir ce qui se passe
 
 | Commande | Ce qu'elle montre |

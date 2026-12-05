@@ -106,6 +106,17 @@ public final class ExampleAddonGameTests {
     }
     // --8<-- [end:quality_test]
 
+    /** A level is held on the player's own screen: on the server thread there is nothing to force. */
+    @GameTest(template = AxionGameTests.DALLE)
+    public static void qualityIsNotForcedOnTheServer(GameTestHelper helper) {
+        try {
+            ExampleQuality.holdForCinematic();
+            helper.fail("the server thread forced a rendering quality");
+        } catch (IllegalStateException expected) {
+            helper.succeed();
+        }
+    }
+
     // --8<-- [start:plate]
     /** A plate is kept on the assembly; one too long to travel to the clients is refused, and the old one stays. */
     @GameTest(template = AxionGameTests.DALLE)

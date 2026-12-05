@@ -9,7 +9,8 @@ import java.util.Optional;
  *
  * @param name son nom, celui de l'option {@code quality.<nom>}
  * @param level son niveau, de 0 (éteint, Q-0) à 4 (ultra, Q-4)
- * @param forced vrai si une option ou une commande l'impose ; le gouverneur ne le change alors jamais (R-840)
+ * @param forced vrai si une option, une commande ou un mod (R-848) l'impose ; le gouverneur ne le change alors jamais
+ *     (R-840)
  * @param constraint pourquoi un niveau forcé n'est pas tenu tel quel, ou vide
  * @param cause le dernier changement du gouverneur, métrique, valeur et budget en une ligne, ou vide
  */

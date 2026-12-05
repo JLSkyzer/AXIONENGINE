@@ -71,17 +71,22 @@ public final class QualityCommands {
             return subsystem.refusal(QualityLevel.OFF).orElseThrow();
         }
         QualityLevel level = controller.level(subsystem);
-        boolean forced = controller.forced(subsystem).isPresent();
+        String forced = controller.forced(subsystem).isPresent()
+                ? controller.forcingMod(subsystem).map(owner -> ", forcé par le mod " + owner).orElse(", forcé")
+                : null;
         StringBuilder line = new StringBuilder(subsystem.token()).append(" : ").append(level.describe());
         if (subsystem == QualitySubsystem.LIGHTING) {
-            line.append(forced ? ", forcé" : ", le backend");
+            line.append(forced != null ? forced : ", le backend");
         } else {
-            line.append(forced ? ", forcé" : ", automatique");
+            line.append(forced != null ? forced : ", automatique");
             line.append(controller.cpuSkinning()
                     ? ", au CPU sous render.vanilla_max_skinned_vertices"
                     : ", " + controller.skinnedCap() + " instances en palettes GPU au plus");
         }
         controller.constraint(subsystem).ifPresent(constraint -> line.append(" (").append(constraint).append(')'));
+        controller.waitingMod(subsystem).ifPresent(owner -> line.append(" ; le mod ").append(owner)
+                .append(" le tient, sans effet tant que ")
+                .append(controller.pinned(subsystem).map(pin -> pin + " est réglé").orElse("ton niveau reste forcé")));
         return line.toString();
     }
 
@@ -104,13 +109,18 @@ public final class QualityCommands {
         }
         level.ifPresentOrElse(value -> controller.force(subsystem, value), () -> controller.auto(subsystem));
         List<String> lines = new ArrayList<>();
+        // Rendu à l'automatique alors qu'un mod le tient : c'est sa prise qui s'applique de nouveau.
+        Optional<String> taker = level.isEmpty() ? controller.forcingMod(subsystem) : Optional.empty();
         if (subsystem == QualitySubsystem.LIGHTING) {
             lines.add("lighting : "
-                    + level.map(value -> value.describe() + " demandé").orElse("rendu au choix du backend")
+                    + level.map(value -> value.describe() + " demandé")
+                            .or(() -> taker.map(owner -> "rendu pour la session ; le mod " + owner + " le tient"))
+                            .orElse("rendu au choix du backend")
                     + " ; le backend est choisi de nouveau à la prochaine image, un render.backend explicite prime");
         } else {
             if (level.isEmpty()) {
-                lines.add(subsystem.token() + " : rendu au gouverneur pour la session");
+                lines.add(subsystem.token() + taker.map(owner -> " : rendu pour la session ; le mod " + owner
+                        + " le tient").orElse(" : rendu au gouverneur pour la session"));
             }
             lines.add(describe(controller, subsystem));
         }

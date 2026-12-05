@@ -6,6 +6,8 @@ import dev.axion.net.ServerSnapshot;
 import dev.axion.asset.AssetSource;
 import dev.axion.content.RegisteredContent;
 import dev.axion.api.content.ContentKind;
+import dev.axion.api.quality.QualityForceResult;
+import dev.axion.api.quality.QualityHold;
 import dev.axion.AxionMod;
 import dev.axion.asset.AssetRegistry;
 import dev.axion.forge.client.AxionRenderPass;
@@ -354,7 +356,7 @@ public final class BancDeRendu {
             ? List.of("backend", "T-490", "T-470", "T-480", "cartes de matériau", "ADR-164", "R-1490, changement de shaderpack",
                     "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472", "T-473", "erreurs AXION")
             : NATIF
-            ? List.of("backend", "T-512", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
+            ? List.of("backend", "T-512", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "ADR-192 D10, prise d'un mod", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
                     "T-491c", "T-905", "T-904", "T-492", "T-481", "ADR-191 D7, écouteur et quality()",
                     "ADR-191 D5 et D6 chez le client", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472", "T-473", "ADR-177 D1, rendu",
                     "erreurs AXION")
@@ -482,6 +484,7 @@ public final class BancDeRendu {
     private static AxionEntity bras;
     private static CapturesDuBanc.Capture fondBras;
     private static CapturesDuBanc.Capture brasTbo;
+    private static QualityForceResult priseDeMod;
     private static final List<AxionEntity> brasCopies = new ArrayList<>();
     private static long plafonnesAvant;
     /** R-742 : les sommets que skinne un bras sur le CPU, et les bras laissés au repos avant de plier les copies. */
@@ -1560,6 +1563,11 @@ public final class BancDeRendu {
             une("juger T-541", mc -> jugerT541(capturer(mc, "t541_ubo.png")));
             une("rendre le TBO", mc -> AxionRenderPass.setPaletteUbo(false));
             une("rendre le skinning au gouverneur", mc -> AxionRenderPass.quality().auto(QualitySubsystem.SKINNING));
+            // ADR-192 D10, R-848 : un mod tient le skinning par l'API chez le client, le joueur passe devant.
+            une("un mod tient le skinning à Q-0", mc -> priseDeMod = AxionApi.get().forceQuality("axion_banc",
+                    "skinning", 0));
+            stabiliser("les bras pliés, skinnés au CPU à la demande d'un mod");
+            une("juger ADR-192 D10 chez le client", mc -> jugerPriseDeMod());
             retirerLesBras();
 
             // R-761 : une variante refusée à la demande, sur un natif qui avait démarré, fait aussi
@@ -1806,6 +1814,25 @@ public final class BancDeRendu {
     }
 
     /** {@return les sommets skinnés sur le CPU à la dernière frame : {@code axion.render.vanilla_skinned_vertices}} */
+    /** ADR-192 D10 : la prise s'applique, cède au joueur, reprend, puis se rend ; l'API du client le dit. */
+    private static void jugerPriseDeMod() {
+        long sommets = sommetsSkinnesVanilla();
+        boolean tenue = priseDeMod.granted() && priseDeMod.hold().orElseThrow().active() && sommets > 0
+                && AxionApi.get().quality().subsystem("skinning").orElseThrow().forced();
+        AxionRenderPass.quality().force(QualitySubsystem.SKINNING, QualityLevel.MEDIUM);
+        QualityForceResult autre = AxionApi.get().forceQuality("axion_banc_bis", "skinning", 4);
+        boolean devant = tenue && !priseDeMod.hold().orElseThrow().active()
+                && autre.status() == QualityForceResult.Status.PLAYER_FORCED;
+        AxionRenderPass.quality().auto(QualitySubsystem.SKINNING);
+        boolean reprise = tenue && priseDeMod.hold().orElseThrow().active();
+        priseDeMod.hold().ifPresent(QualityHold::release);
+        boolean rendue = tenue && priseDeMod.hold().orElseThrow().released()
+                && !AxionApi.get().quality().subsystem("skinning").orElseThrow().forced();
+        RAPPORT.noter("ADR-192 D10, prise d'un mod", tenue && devant && reprise && rendue, String.format(Locale.ROOT,
+                "%s %s, %d sommets au CPU ; devant le joueur : %s ; reprise : %b ; rendue : %b",
+                priseDeMod.status(), priseDeMod.message(), sommets, autre.status(), reprise, rendue));
+    }
+
     private static long sommetsSkinnesVanilla() {
         return dev.axion.diag.JavaMetrics.GLOBAL.gauge("axion.render.vanilla_skinned_vertices", "count").value();
     }

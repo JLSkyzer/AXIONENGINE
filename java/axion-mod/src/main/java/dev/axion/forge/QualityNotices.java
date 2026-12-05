@@ -1,9 +1,11 @@
 package dev.axion.forge;
 
+import dev.axion.api.quality.QualityForceResult;
 import dev.axion.api.quality.QualityListener;
 import dev.axion.api.quality.QualityProfile;
 import dev.axion.content.ContentRegistry.ListenerEntry;
 import dev.axion.lifecycle.AxionRuntime;
+import dev.axion.quality.ModQuality;
 import dev.axion.quality.QualityDiff;
 import dev.axion.quality.QualityViews;
 import dev.axion.quality.QualityWatch;
@@ -22,6 +24,7 @@ public final class QualityNotices {
     private static volatile List<ListenerEntry<QualityListener>> listeners = List.of();
     private static volatile BooleanSupplier onClientThread = () -> false;
     private static volatile Supplier<QualityProfile> clientProfile;
+    private static volatile ModQuality clientMods;
     /** Thread du serveur. */
     private static final QualityWatch SERVER = new QualityWatch(QualityDiff::simulation,
             QualityViews.server(0, -1, 0));
@@ -35,10 +38,26 @@ public final class QualityNotices {
      *
      * @param clientThread vrai sur le thread principal du client
      * @param profile la qualité de ce client ; lue sur ce thread seulement
+     * @param mods les demandes des mods sur cette qualité
      */
-    public static void installClient(BooleanSupplier clientThread, Supplier<QualityProfile> profile) {
+    public static void installClient(BooleanSupplier clientThread, Supplier<QualityProfile> profile,
+            ModQuality mods) {
         onClientThread = clientThread;
         clientProfile = profile;
+        clientMods = mods;
+    }
+
+    /**
+     * {@return la demande d'un mod sur la qualité de ce client ({@code AxionApi.forceQuality}, ADR-192 D10)}
+     *
+     * @throws IllegalStateException hors du thread principal d'un client
+     */
+    static QualityForceResult force(String modId, String subsystem, int level) {
+        ModQuality mods = clientMods;
+        if (mods == null || !onClientThread.getAsBoolean()) {
+            throw new IllegalStateException("la qualité se force sur le thread principal d'un client");
+        }
+        return mods.force(modId, subsystem, level);
     }
 
     /**

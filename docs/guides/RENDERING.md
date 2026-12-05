@@ -183,7 +183,10 @@ profil retenu, les cœurs et la mémoire vidéo quand le pilote la donne (`GL_NV
 `GL_ATI_meminfo`).
 
 Un mod lit la même chose par `AxionApi.quality()` et apprend chaque changement par un écouteur : voir
-[Écouter et refuser un geste](addons/ecouter.fr.md), « Suivre la qualité ».
+[Écouter et refuser un geste](addons/ecouter.fr.md), « Suivre la qualité ». Il peut aussi **tenir** un niveau, le temps
+d'une cinématique par exemple (`AxionApi.forceQuality`), mais seulement sur ce que vous laissez en automatique : une
+option `quality.*`, la commande ci-dessus ou un `render.backend` explicite passent devant lui. L'état dit alors « forcé
+par le mod … », et quitter le monde rend ce qu'un mod tenait.
 
 `/axion diag dump client` écrit dans `<dossier du jeu>/axion/diag/` une archive locale avec cet état, les capacités du
 rendu et la configuration du client, en plus de ce que `/axion diag dump` écrit sur le serveur ; rien n'est envoyé.

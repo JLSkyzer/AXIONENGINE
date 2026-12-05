@@ -1565,6 +1565,11 @@ public final class AxionRenderPass {
 
     /** Donne au gouverneur les options du client et ses deux budgets, préparation de rendu et triangles (ADR-192 D7, D9). */
     private static void configureQuality(AxionConfig config) {
+        String backendChoice = config.getString("render.backend");
+        // ADR-192 D10 : un backend nommé est le choix d'éclairage du joueur ; aucun mod ne passe devant.
+        QUALITY.pinLighting("auto".equals(backendChoice)
+                ? Optional.empty()
+                : Optional.of("render.backend = " + backendChoice));
         AxionRuntime runtime = RuntimeAccess.get();
         BootstrapOutcome outcome = runtime == null ? null : runtime.outcome();
         long budget = outcome == null || !outcome.isReady() ? 0 : outcome.config().getInt("budgets.render_prep_ns");

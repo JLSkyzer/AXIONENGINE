@@ -4,6 +4,7 @@ import dev.axion.api.assembly.AssemblyService;
 import dev.axion.api.content.ContentQuery;
 import dev.axion.api.diag.Diagnostics;
 import dev.axion.api.physics.PhysicsService;
+import dev.axion.api.quality.QualityForceResult;
 import dev.axion.api.quality.QualityProfile;
 import dev.axion.api.quality.SimulationQuality;
 
@@ -105,6 +106,27 @@ public interface AxionApi {
     @Experimental
     default QualityProfile quality() {
         return new QualityProfile(List.of(), Optional.empty(), new SimulationQuality(0, "NORMAL", Optional.empty()));
+    }
+
+    /**
+     * Demande qu'un niveau de qualité soit tenu chez ce joueur, par exemple le temps d'une cinématique (ADR-192 D10,
+     * R-848). Le mod n'agit que sur ce que le joueur laisse en automatique : un sous-système que le joueur force, ou
+     * qu'un autre mod tient, se refuse en disant pourquoi. La demande ne lève pas pour un refus.
+     *
+     * <p>Thread : le thread principal du client ; la qualité du rendu est propre à chaque joueur. Coût : nul tant que
+     * le niveau tenu ne change rien ; tenir ou rendre {@code lighting} peut changer de backend à l'image suivante.
+     *
+     * @param modId le mod qui demande, tel qu'il sera nommé au joueur
+     * @param subsystem le nom du sous-système, comme {@code skinning} ou {@code lighting}
+     * @param level le niveau, de 0 (Q-0) à 4 (Q-4)
+     * @return la prise, ou le refus et sa cause ; un fournisseur qui ne force rien répond {@code UNAVAILABLE}
+     * @throws IllegalArgumentException si le modId est vide ou le niveau hors de 0 à 4
+     * @throws IllegalStateException hors du thread principal d'un client
+     */
+    @Experimental
+    default QualityForceResult forceQuality(String modId, String subsystem, int level) {
+        return QualityForceResult.refused(QualityForceResult.Status.UNAVAILABLE,
+                "ce fournisseur de l'API ne force aucune qualité");
     }
 
     /** {@return les erreurs récentes et les métriques d'AXION (ADR-191 D2)} Thread : quelconque. */

@@ -374,6 +374,30 @@ And at any time you can ask how the quality stands:
 The listener is called the same way: on the server for the simulation, on the player's side for rendering. In single
 player, no change arrives twice. These settings are described in [Rendering](../RENDERING.en.md).
 
+### Holding a level
+
+For a cinematic or a photo mode, your mod can ask for a level and give it back afterwards
+([ADR-192](../../decisions/ADR-192.md) D10):
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleQuality.java:force"
+```
+
+The request is made on the player's side, on its main thread (the server renders nothing: the call throws there).
+**The player always comes first**:
+
+| Outcome | When |
+|---|---|
+| `HELD` | the subsystem is automatic: the hold applies, and the governor leaves it alone |
+| `PLAYER_FORCED` | the player forces it with a `quality.*` option, with `/axion render quality`, or, for `lighting`, with `render.backend` |
+| `ALREADY_HELD` | a mod already holds it; the message names it |
+| `NOT_DELIVERED` | the subsystem, or this level, comes with a later milestone |
+| `UNKNOWN_SUBSYSTEM` | no subsystem by that name |
+
+If the player forces it while you hold it, their level applies (`hold.active()` turns false) and your hold resumes when
+they go back to automatic. Give it back with `hold.release()`; leaving the world gives it back too. The log and
+`/axion render quality` name the mod.
+
 ## Seeing what happens
 
 | Command | What it shows |

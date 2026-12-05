@@ -4208,8 +4208,13 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              de la file des créations tient sous `budgets.submit_ns`, au-delà de quatre créations par tick (R-280, R-1730).
        - [x] 5g (2026-12-05) : T-007 confronte la table 25.2 (surcharge et repli par budget, journal latéral ajouté) aux fiches
              de composants et aux budgets mesurés en Java.
-       - [ ] Grille D7 d'ADR-192 : écrite le 2026-12-05 ; trois manques (forcer un niveau par l'API, `render` à chaud par
-             assembly, textes du diagnostic traduisibles) attendent Killian.
+       - [ ] Grille D7 d'ADR-192 : écrite le 2026-12-05 ; trois manques répondus par Killian le même jour :
+         - [x] D10 : forcer un niveau par l'API (`AxionApi.forceQuality`, R-848, A46) ; la priorité au joueur ;
+         - [ ] D11 : overlay et `/axion render quality` en FR et EN, touche de l'overlay dans le menu Contrôles ;
+         - [ ] D12 : distance et biais de LOD par assembly, à chaud et répliqués, remplaçant ceux de la definition
+               (ADR-194).
+  - [ ] **CAP-53, extension du parallélisme à proposer** (Killian, 2026-12-05 : « la prise du volant » — préparer le
+        monde prédit hors du thread du jeu) : ADR à écrire, **sans le coder**.
   - [x] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
     `lod_bias`, `decals`, acceptée par le schéma et lue nulle part). Décision de Killian le 2026-12-04 :
     **appliquer** `max_distance` et `lod_bias` par definition en M5, **accepter avec un avertissement**

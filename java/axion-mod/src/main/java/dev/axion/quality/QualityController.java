@@ -41,6 +41,10 @@ public final class QualityController {
     /** Ce que les commandes de la session imposent ; une valeur vide : « auto », option comprise. */
     private final Map<QualitySubsystem, Optional<QualityLevel>> session = new EnumMap<>(QualitySubsystem.class);
     private final Map<QualitySubsystem, QualityChange> changes = new EnumMap<>(QualitySubsystem.class);
+    /** Les prises des mods (ADR-192 D10) ; elles ne s'appliquent que sur ce que le joueur laisse en automatique. */
+    private final Map<QualitySubsystem, ModForce> mods = new EnumMap<>(QualitySubsystem.class);
+    /** {@code render.backend} quand il nomme un backend : le choix d'éclairage du joueur, devant tout mod. */
+    private Optional<String> lightingPin = Optional.empty();
     private int ceiling = DEFAULT_CEILING;
     private BudgetWatch watch = new BudgetWatch(0);
     /** Les triangles dessinés par image ; sans limite tant qu'aucun budget n'est donné. */
@@ -160,13 +164,90 @@ public final class QualityController {
     }
 
     /**
-     * {@return le niveau forcé, par la session ou à défaut par l'option, ou vide}
+     * {@return le niveau forcé : par le joueur, sinon par le mod qui tient le sous-système, ou vide}
      *
      * @param subsystem le sous-système
      */
     public Optional<QualityLevel> forced(QualitySubsystem subsystem) {
+        Optional<QualityLevel> player = playerForced(subsystem);
+        return player.isPresent() ? player : activeMod(subsystem).map(ModForce::level);
+    }
+
+    /**
+     * {@return le niveau que le joueur force, par la session ou à défaut par l'option, ou vide}
+     *
+     * @param subsystem le sous-système
+     */
+    public Optional<QualityLevel> playerForced(QualitySubsystem subsystem) {
         Optional<QualityLevel> command = session.get(subsystem);
         return command != null ? command : Optional.ofNullable(configured.get(subsystem));
+    }
+
+    /**
+     * {@return le mod dont le niveau s'impose en ce moment, ou vide}
+     *
+     * @param subsystem le sous-système
+     */
+    public Optional<String> forcingMod(QualitySubsystem subsystem) {
+        return playerForced(subsystem).isPresent() ? Optional.empty() : activeMod(subsystem).map(ModForce::owner);
+    }
+
+    /**
+     * {@return le mod qui tient le sous-système sans effet, le choix du joueur passant devant, ou vide}
+     *
+     * @param subsystem le sous-système
+     */
+    public Optional<String> waitingMod(QualitySubsystem subsystem) {
+        ModForce held = mods.get(subsystem);
+        return held == null || forcingMod(subsystem).isPresent() ? Optional.empty() : Optional.of(held.owner());
+    }
+
+    /**
+     * Prend {@code render.backend} quand il nomme un backend : aucun mod ne force alors l'éclairage.
+     *
+     * @param pin le réglage, comme {@code render.backend = native}, ou vide sous {@code auto}
+     */
+    public void pinLighting(Optional<String> pin) {
+        lightingPin = pin;
+    }
+
+    /** {@return ce qui fixe le sous-système en dehors du gouverneur et des niveaux, ou vide} */
+    Optional<String> pinned(QualitySubsystem subsystem) {
+        return subsystem == QualitySubsystem.LIGHTING ? lightingPin : Optional.empty();
+    }
+
+    /** {@return la prise en place sur ce sous-système, appliquée ou non} */
+    Optional<ModForce> holder(QualitySubsystem subsystem) {
+        return Optional.ofNullable(mods.get(subsystem));
+    }
+
+    /** Pose la prise d'un mod ; l'appelant a vérifié qu'elle se peut ({@link ModQuality}). */
+    ModForce take(String owner, QualitySubsystem subsystem, QualityLevel level) {
+        ModForce force = new ModForce(owner, subsystem, level);
+        mods.put(subsystem, force);
+        return force;
+    }
+
+    /** {@return vrai si la prise était en place et ne l'est plus} */
+    boolean give(ModForce force) {
+        return mods.remove(force.subsystem(), force);
+    }
+
+    /** {@return les prises en place, toutes rendues par cet appel} */
+    List<ModForce> giveAll() {
+        List<ModForce> given = new ArrayList<>(mods.values());
+        mods.clear();
+        return given;
+    }
+
+    /** {@return vrai si le niveau de cette prise est celui qui s'impose} */
+    boolean applies(ModForce force) {
+        return mods.get(force.subsystem()) == force && playerForced(force.subsystem()).isEmpty()
+                && activeMod(force.subsystem()).isPresent();
+    }
+
+    private Optional<ModForce> activeMod(QualitySubsystem subsystem) {
+        return pinned(subsystem).isPresent() ? Optional.empty() : holder(subsystem);
     }
 
     /**
@@ -425,6 +506,32 @@ public final class QualityController {
     /** {@return le profil de DM-18} */
     public QualityProfile profile() {
         return new QualityProfile(this::level);
+    }
+
+    /** La prise d'un mod ; comparée par identité : une prise rendue n'en rend pas une autre, même identique. */
+    static final class ModForce {
+
+        private final String owner;
+        private final QualitySubsystem subsystem;
+        private final QualityLevel level;
+
+        private ModForce(String owner, QualitySubsystem subsystem, QualityLevel level) {
+            this.owner = owner;
+            this.subsystem = subsystem;
+            this.level = level;
+        }
+
+        String owner() {
+            return owner;
+        }
+
+        QualitySubsystem subsystem() {
+            return subsystem;
+        }
+
+        QualityLevel level() {
+            return level;
+        }
     }
 
     /** {@return les instances en palettes GPU d'un niveau de skinning, de Q-1 à Q-4 (table 24.2)} */

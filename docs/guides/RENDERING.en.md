@@ -181,7 +181,10 @@ chosen, the cores, and the video memory when the driver reports it (`GL_NVX_gpu_
 `GL_ATI_meminfo`).
 
 A mod reads the same through `AxionApi.quality()` and hears every change through a listener: see
-[Listening and refusing](addons/ecouter.en.md), "Following the quality".
+[Listening and refusing](addons/ecouter.en.md), "Following the quality". It can also **hold** a level, for a
+cinematic for instance (`AxionApi.forceQuality`), but only over what you leave automatic: a `quality.*` option, the
+command above or an explicit `render.backend` come first. The state then reads "forcé par le mod …", and leaving the
+world gives back what a mod held.
 
 `/axion diag dump client` writes to `<game directory>/axion/diag/` a local archive with this state, the rendering
 capabilities and the client configuration, on top of what `/axion diag dump` writes on the server; nothing is sent.
