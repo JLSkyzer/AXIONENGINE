@@ -3585,7 +3585,7 @@ Ouvert le 2026-11-05, au prononcé de M4. Fiche du jalon (PARTIE 37.2) :
 `grep -n '^### M5 ' docs/spec/AXIONENGINE_Cahier_des_Charges_v1.0.md` — C-33, C-48, C-53, C-73, C-77. Livrable :
 véhicule pilotable en multijoueur avec prédiction ; remorquage. Acceptance : 10 tests véhicules ;
 montée/descente sûres ; entrées validées ; attaches persistées ; gouverneur qui baisse et remonte les
-niveaux, cause affichée. Tests : T-320..T-329, T-415..T-417, T-440..T-444, T-570, T-890..T-895,
+niveaux, cause affichée. Tests : T-320..T-329, T-415..T-417, T-440..T-444, T-570, T-890..T-894 (T-895 en M6, A21),
 T-980..T-984.
 
 - [x] **Séquencement de M5** — lecture faite le 2026-11-05 (fiches 5.25, 5.40, 5.44, 5.60, 5.64, PARTIE 12,
@@ -3650,7 +3650,9 @@ T-980..T-984.
 
 - [ ] **Véhicules (C-33)** — [ADR-159](../docs/decisions/ADR-159.md) proposé le 2026-11-09 : modèle pur dans `ax-vehicle`,
       rayons au sous-pas, ABI 18, réplication (descripteur 4), monde natif au client pour la prédiction (protocole 4),
-      six tranches. **Accepté par Killian le 2026-11-09**, Q1 à Q4 comme proposé.
+      six tranches. **Accepté par Killian le 2026-11-09**, Q1 à Q4 comme proposé. Tranches 1 à 3 ci-dessous ; 4 à 6
+      dans la feuille de route des capacités (plus bas, étapes 4 à 6), la 6 faite (6a à 6e). Reste ouvert sous C-33 : le
+      choc prédit contre un proxy cinématique (étape 6, « Ouvert, hors 6e »).
       - [x] Tranche 1 (2026-11-09) : `DEFN` 2 et ABI 18, pneus (`axion/tires/`, protocole 4), essieux, règles de forme,
             crate `ax-vehicle` (suspension, pneu). Rien de visible en jeu : les roues agissent à la tranche 2.
       - [x] Tranche 2b (2026-11-10) : véhicule posé à sa hauteur de modèle, hitbox réelle par pièce, roues à l'image (ABI 19,
@@ -3668,9 +3670,10 @@ T-980..T-984.
             ne tournait pas avec elle. Corrigé : `SeatedPassengers` le pose à chaque image au siège de la pose dessinée ;
             le film le juge (écart ≤ 2 cm, regard ≤ 0,5°), mutation rouge à 0,98 m.
       - [x] Côté serveur, le lacet d'un passager qui n'est pas un joueur suit le véhicule (2026-11-26, précision d'ADR-158).
-      - [ ] Échelle des occupants (Killian, 2026-11-10 : « scale la voiture ») : un joueur assis a la tête 1,29 m au-dessus
+      - [x] Échelle des occupants (Killian, 2026-11-10 : « scale la voiture ») : un joueur assis a la tête 1,29 m au-dessus
             du coussin ; une voiture à l'échelle réelle ne le contient pas. La Charger locale est passée à ×1,5. Aucun
-            champ ne règle la pose ni l'échelle d'un occupant (audit, point 13).
+            champ ne règle la pose ni l'échelle d'un occupant (audit, point 13). Fait par ADR-177 (`seats[].occupant` :
+            pose, échelle, œil ; CAP-13 tenue, grille D7 vérifiée le 2026-11-25).
 
 
 ---
@@ -3810,7 +3813,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            chaque tick où son véhicule avance, variables en `f64`, dans le débit du joueur ; `axion-server.toml` lu
            par Java (`AxionRuntime.serverConfig()`), le handshake porte `server.allow_client_prediction`. À mesurer en
            6e : le coût des corrections envoyées à un client qui ne prédit pas (précisions 6b d'ADR-168).
-     - [ ] 6c — client : monde prédit, tuiles du niveau client (découpage commun), proxies extrapolés, boucle prédite,
+     - [x] 6c — client : monde prédit, tuiles du niveau client (découpage commun), proxies extrapolés, boucle prédite,
            historique de 64, réconciliation, lissage, désactivation, rendu à la pose prédite. Killian, 2026-11-13 :
            T-415 et T-416 par un essai à deux processus (serveur dédié + vrai client, latence injectée), le natif en
            Rust (deux mondes), la boucle Java en tests unitaires ; une connexion en mémoire ne prédit pas (un contexte
@@ -3848,7 +3851,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
                  prédit quand ils changent.
            - [x] 6d-4 (2026-11-14) : contrôleurs au client, à chaque tick prédit et rejoué, sur l'état du début du tick du monde
                  prédit ; sorties au monde prédit et aux variables prédites ; `VehicleControl.state()` au client.
-     - [ ] 6e — **d'abord** : la cadence des entrées au serveur (ADR-168 précision 6e). Killian, 2026-11-14 : le
+     - [x] 6e — **d'abord** : la cadence des entrées au serveur (ADR-168 précision 6e). Killian, 2026-11-14 : le
            client règle sa file.
            - [x] 6e-1 (1eb8939) : cadence relevée dans la file du serveur, gigue du relais, essai prolongé ; le relais
                  de latence connecte (ADR-169) ; clients lancés par un agent sur l'écran secondaire.
@@ -3856,7 +3859,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
                  rafale, D8 qui se rétablit (la latence se mesure à chaque correction) ; CAP-57 à CAP-59.
            - [x] 6e-3 (9dd431e) : `net.prediction_reenable_ratio` = 0,9 (Killian), amendement A18.
            - [x] 6e-4 (fc00445) : film de la prédiction avec la Charger — envoyé à Killian le 2026-11-14.
-     - [ ] 6e — T-415..T-417 sous latence injectée (essai à deux processus, T-417 en GameTest), défauts mesurés
+     - [x] 6e — T-415..T-417 sous latence injectée (essai à deux processus, T-417 en GameTest), défauts mesurés
            (`net.prediction_replay_budget_ns`,
            `net.prediction_max_corrections`), CDC (21.3, 21.4, 21.8, A.3), guide réseau, fusion.
            - [x] 6e-5 (2026-11-14) : campagne `tools/campagne/prediction.py` (T-415, T-416 jugés par l'essai), T-417 en
@@ -3928,12 +3931,14 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              entrées ; forces, sockets, état des nodes et sièges sur `Assembly` ; registres (commandes de siège,
              canaux, sources) ; données d'addon synchronisées ; sections d'extension par pièce ; échelle par definition et
              par instance ; joints à engrenages et crémaillère ; texte du CDC 23.2 et A.7. Ce qui touche un contrat, l'ABI
-             ou le protocole demande un ADR accepté.
+             ou le protocole demande un ADR accepté. État au 2026-12-05 : ces manques ont depuis leurs ADR mis en œuvre
+             — CAP-34 par ADR-183, ADR-188 et ADR-189 ; CAP-11 par ADR-187, ADR-190, ADR-191 et ADR-193 — et leurs restes
+             ouverts sont aux lignes « CAP-34, restes de M5 » et « CAP-11 » plus bas.
            - CAP-13, 33, 38, 56 : au-delà des défauts ci-dessus, grille D7 d'ADR-175 (ouverte). Faits le 2026-11-25 : l'API
              des sièges (`Assembly.seats()`) et la grille D7 d'ADR-177 vérifiée ; le 2026-11-26 : le banc de rendu juge
              l'échelle, la pose debout et l'œil (`ADR-177 D1, rendu`) et mesure leur coût. Essai à deux joueurs des
              occupants fait le 2026-11-26 (`portage.py --siege`) ; corrigé : un passager debout marchait chez les autres.
-     - [ ] **ADR-180, le matériau sous chaque roue** (accepté le 2026-11-25, A31).
+     - [x] **ADR-180, le matériau sous chaque roue** (accepté le 2026-11-25, A31).
            - [x] 14a (2026-11-25) — natif, ABI 36 : palette dans les deux commandes de tuile, boîtes groupées par matériau,
                  matériau par cellule du champ de hauteurs lu par la roue.
            - [x] 14b (2026-11-25) — Java : palette et fusion par matériau, replis, champ de hauteurs par colonne ; R-643
@@ -3962,8 +3967,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            2026-11-26 (`--client`, `docs/mesures/CAP-53-client-2026-11-26.md`) : environ 390 images/s à 128 véhicules à
            l'écran, p95 3,4 ms (une première passe nettement plus lente, écartée : non reproduite) ; serveur seul
            sans régression nette. Fréquences de la physique et du groupe motopropulseur mesurées le même jour
-           (`docs/mesures/CAP-53-sous-pas-2026-11-26.md`, rien de changé). Restent : les autres sous-systèmes, une passe
-           répétée avec joueurs, et l'ADR de l'extension du parallélisme (déterminisme C-16) avant tout code.
+           (`docs/mesures/CAP-53-sous-pas-2026-11-26.md`, rien de changé). Restaient : les autres sous-systèmes, une passe
+           répétée avec joueurs, et l'ADR de l'extension du parallélisme (déterminisme C-16) avant tout code. Depuis :
+           les autres sous-systèmes mesurés et l'extension tranchée par ADR-195 (voir « CAP-53 : mesurer les autres
+           sous-systèmes », plus bas). Reste : la passe répétée avec joueurs, absente des relevés de `docs/mesures/CAP-53-*` (relu le 2026-12-05).
      - [x] CAP-42 (2026-11-18) : `ContentCheck` dit non vérifiés, sans les refuser, les contrôleurs, widgets et
            paramètres d'addon dont le code ne se charge pas hors jeu (`VehicleExtensions.withoutCode()`).
      - [x] ADR-174, tranches 9a1 et 9a2 (2026-11-18) : schéma 7, `actions` d'une interaction (`hide_node`,
@@ -3972,7 +3979,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
      - [x] ADR-174, tranche 9b (2026-11-18) : `events` au schéma 7, `emit_event`, `ContentEventListener`, `Assembly.emit`,
            `S2C_Event` et protocole 13, `net.events_per_player_tick`.
      - [ ] ADR-176, tranche 11c (usure) : 11c1 natif et contrat FAIT (2026-11-20, ABI 32, formule : travail de frottement) →
-           11c2 instance/sauvegarde par nom FAIT (2026-11-24) → 11c3 réseau/source/tolérance FAIT (2026-11-24) → 11c4 API/commande/action/overlay/guide FAIT (2026-11-24, ffb8bb46) → films moteur (FAIT, vérifié sur images) et pneus (à rejouer : seuil de contrôle corrigé) FAIT dans FilmDesParametres (`runFilmMoteur`, `runFilmPneus`) → 11d météo en quatre pas, voir la précision d'ADR-176 : 11d1 natif (DM-07 `wet`, roue `wet_grip`, `SET_WET`, bloc v4, ABI 33) FAIT (2026-11-24, 27fc2fbd) → 11d2 Java (pluie lue, intégrateur, `SET_WET`) et 11d3 réseau (descripteur 15, protocole 16, `vehicle.wet`, tolérance) FAITS (2026-11-24, CI locale à passer) → 11d4 neige, GameTest, guide, mesure de coût, film, clôture D7 FAIT (2026-11-24, a7778e18) ; ADR-176 clos, restent ouverts le rendu de l'usure est réglé (Killian, 2026-11-24 : l'API suffit, `visibility`/`map`/`color` sur `wheel.<roue>.wear`, guide « Montrer l'usure », test ProceduralTracksTest ; le moteur ne fournit aucun pneu usé), le mouillé sans vue d'API ni commande, un essai à deux clients. ADR-177 : 12c FAIT (`axion.mixins.json`), 12a1 FAIT (schéma `occupant`, rendu, œil, pose debout, guide), 12a2 FAIT (overlay `seats`, film `runFilmOccupants` : œil mesuré à 0,635 m comme attendu ; la Charger ×1 non faite, demande Blender), la Charger aux deux conventions FAITE le 2026-11-25 (`runFilmOccupants -PfilmCharger`, accord Blender de Killian) ; 12b FAIT (mannequin du joueur généré par `./gradlew genMannequin`, jugé par le banc de rendu, `axion-cli mannequin`) ; ADR-177 clos hors CAP-14 : **ADR-178 (CAP-14) ACCEPTÉ par Killian le 2026-11-25 (Q1 à Q7 comme recommandé)** : collision par `Entity.collide`, support, transport client puis serveur (access transformer), poussée, masse du proxy ; 13a FAIT (le balayage natif `axion_collide_box_definition`, ABI 34, tests natifs et d'ABI) → 13b FAIT (Mixin `Entity.collide`, `AssemblyCollision`, `BoxSlide`, `physics.player_carry`, deux GameTests) → 13c FAIT (support, transport client, banc ADR-178 D3 : 1,81 bloc porté, dérive 0 ; corrigé : registres par côté) → 13d FAIT (transport au serveur compensé par la latence, access transformer, `net.carry_tolerance`, banc ADR-178 D4 en survie) → 13e FAIT (poussée au client, proxy du joueur de 80 kg, ABI 35, `/axion carry`) → 13f FAIT (`carry: false`, API `carried`/`CarryListener`, overlay `supports`, guide ; corrigé : la poussée s'arrête aux blocs, le support meurt à la reliure) → 13g FAIT (essai réseau `tools/campagne/portage.py` vert à 100 ms par sens ; corrigé : les entités portées freinaient leur support, glissement sur les pentes, support perdu au serveur) → film. CAP-14 OUVERTE tant que deux joueurs et la mesure de coût (CAP-53) manquent ; aussi ouvert : la prédiction du conducteur voit en retard un passager debout sur son toit ; un autre client voit marcher un joueur ou un mob porté (non vérifié à deux). t891 (corde fragile) : CORRIGÉ le 2026-11-25 — une attache posée au pas où un corps allait s'endormir ne se tendait jamais ; elle réveille désormais ce qu'elle joint (ADR-171, précision). À examiner : `axion:test/siege` posée au sol ne bouge que de quelques centimètres sous 15 000 N·s dans un GameTest, alors qu'une forme semblable glisse de 2,5 blocs en natif (couture de tuiles comprise, et la même forme à trois cubes avec le sommeil géré, 2026-11-25) — cause non trouvée, côté jeu. EXAMINÉ le 2026-11-26 : ne se reproduit pas (2,12 blocs en jeu comme en natif, la caisse pèse environ 3 t ; un cochon posé devant l'arrête à 0,25 bloc, comme un mur — la scène du 25 n'a pas été conservée). En cherchant, un vrai défaut : l'impulsion d'un événement de contact était celle d'un seul point (R-615 demande la paire), un véhicule ne poussait presque pas ce qu'il heurtait ; CORRIGÉ (ADR-149 et ADR-123, précisions). Tranché par Killian le 2026-11-26 et FAIT : avec une entité, l'événement du tick porte la somme des sous-pas (ADR-123, précision). Suite M5 : CAP-53 (mesure), CAP-52 au gel, DoD à prononcer par Killian. Banc D5 (sortie au sneak, 0,068 à 0,093 bloc sur GitHub) : cause lue dans le run du 2026-11-25 17:09 — le joueur, posé en l'air, tombe puis la poussée d'ADR-178 le sort de la caisse ; le banc juge désormais la sortie au plus près de la descente et l'accord client-serveur (2026-11-26 ; vert sur GitHub à sa première passe).
+           11c2 instance/sauvegarde par nom FAIT (2026-11-24) → 11c3 réseau/source/tolérance FAIT (2026-11-24) → 11c4 API/commande/action/overlay/guide FAIT (2026-11-24, ffb8bb46) → films moteur (FAIT, vérifié sur images) et pneus (à rejouer : seuil de contrôle corrigé) FAIT dans FilmDesParametres (`runFilmMoteur`, `runFilmPneus`) → 11d météo en quatre pas, voir la précision d'ADR-176 : 11d1 natif (DM-07 `wet`, roue `wet_grip`, `SET_WET`, bloc v4, ABI 33) FAIT (2026-11-24, 27fc2fbd) → 11d2 Java (pluie lue, intégrateur, `SET_WET`) et 11d3 réseau (descripteur 15, protocole 16, `vehicle.wet`, tolérance) FAITS (2026-11-24, CI locale à passer) → 11d4 neige, GameTest, guide, mesure de coût, film, clôture D7 FAIT (2026-11-24, a7778e18) ; ADR-176 clos, restent ouverts le rendu de l'usure est réglé (Killian, 2026-11-24 : l'API suffit, `visibility`/`map`/`color` sur `wheel.<roue>.wear`, guide « Montrer l'usure », test ProceduralTracksTest ; le moteur ne fournit aucun pneu usé), le mouillé sans vue d'API ni commande (depuis : lu par `/axion wear`, ADR-181, 2026-11-26 ; la source `vehicle.wet` le donne), un essai à deux clients (FAIT le 2026-11-26, `portage.py --valeurs`). ADR-177 : 12c FAIT (`axion.mixins.json`), 12a1 FAIT (schéma `occupant`, rendu, œil, pose debout, guide), 12a2 FAIT (overlay `seats`, film `runFilmOccupants` : œil mesuré à 0,635 m comme attendu ; la Charger ×1 non faite, demande Blender), la Charger aux deux conventions FAITE le 2026-11-25 (`runFilmOccupants -PfilmCharger`, accord Blender de Killian) ; 12b FAIT (mannequin du joueur généré par `./gradlew genMannequin`, jugé par le banc de rendu, `axion-cli mannequin`) ; ADR-177 clos hors CAP-14 : **ADR-178 (CAP-14) ACCEPTÉ par Killian le 2026-11-25 (Q1 à Q7 comme recommandé)** : collision par `Entity.collide`, support, transport client puis serveur (access transformer), poussée, masse du proxy ; 13a FAIT (le balayage natif `axion_collide_box_definition`, ABI 34, tests natifs et d'ABI) → 13b FAIT (Mixin `Entity.collide`, `AssemblyCollision`, `BoxSlide`, `physics.player_carry`, deux GameTests) → 13c FAIT (support, transport client, banc ADR-178 D3 : 1,81 bloc porté, dérive 0 ; corrigé : registres par côté) → 13d FAIT (transport au serveur compensé par la latence, access transformer, `net.carry_tolerance`, banc ADR-178 D4 en survie) → 13e FAIT (poussée au client, proxy du joueur de 80 kg, ABI 35, `/axion carry`) → 13f FAIT (`carry: false`, API `carried`/`CarryListener`, overlay `supports`, guide ; corrigé : la poussée s'arrête aux blocs, le support meurt à la reliure) → 13g FAIT (essai réseau `tools/campagne/portage.py` vert à 100 ms par sens ; corrigé : les entités portées freinaient leur support, glissement sur les pentes, support perdu au serveur) → film. CAP-14 OUVERTE — état au 2026-12-05 : deux joueurs FAITS (ADR-184, ADR-185 : l'autre client voit le joueur porté à sa place, jambes immobiles, essais verts le 2026-11-27 ; un mob porté suit la même règle, ADR-184 D3, sans essai à deux trouvé) ; coût mesuré au serveur, au client sur une passe (ligne « CAP-14, coût » plus bas) ; la grille d'ADR-178 garde ouverts le coût du client et l'ensemble en mouvement. Aussi ouvert, sans trace de correction trouvée : la prédiction du conducteur voit en retard un passager debout sur son toit. t891 (corde fragile) : CORRIGÉ le 2026-11-25 — une attache posée au pas où un corps allait s'endormir ne se tendait jamais ; elle réveille désormais ce qu'elle joint (ADR-171, précision). À examiner : `axion:test/siege` posée au sol ne bouge que de quelques centimètres sous 15 000 N·s dans un GameTest, alors qu'une forme semblable glisse de 2,5 blocs en natif (couture de tuiles comprise, et la même forme à trois cubes avec le sommeil géré, 2026-11-25) — cause non trouvée, côté jeu. EXAMINÉ le 2026-11-26 : ne se reproduit pas (2,12 blocs en jeu comme en natif, la caisse pèse environ 3 t ; un cochon posé devant l'arrête à 0,25 bloc, comme un mur — la scène du 25 n'a pas été conservée). En cherchant, un vrai défaut : l'impulsion d'un événement de contact était celle d'un seul point (R-615 demande la paire), un véhicule ne poussait presque pas ce qu'il heurtait ; CORRIGÉ (ADR-149 et ADR-123, précisions). Tranché par Killian le 2026-11-26 et FAIT : avec une entité, l'événement du tick porte la somme des sous-pas (ADR-123, précision). Suite M5 : CAP-53 (mesure), CAP-52 au gel, DoD à prononcer par Killian. Banc D5 (sortie au sneak, 0,068 à 0,093 bloc sur GitHub) : cause lue dans le run du 2026-11-25 17:09 — le joueur, posé en l'air, tombe puis la poussée d'ADR-178 le sort de la caisse ; le banc juge désormais la sortie au plus près de la descente et l'accord client-serveur (2026-11-26 ; vert sur GitHub à sa première passe).
      - [x] ADR-184 (CAP-14) — **accepté** le 2026-11-26 (A35), **mis en œuvre** le même jour (descripteur 18,
            `AXION-20`, R-1665) : essai à deux joueurs vert sans film (2/2), **rouge filmé (2/2)**. Reste : sous charge,
            le retard estimé par le serveur varie (7 à 10 ticks relevés) et la place répliquée glisse jusqu'à 1,05 bloc
@@ -4005,9 +4012,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
      - [ ] CAP-34, restes de M5 : [ADR-188](../docs/decisions/ADR-188.md) **accepté** par Killian le 2026-12-02 (A40,
            Q1 à Q4 comme recommandé) : joints engrenage et crémaillère par couplage de deux joints, échelle d'une
            definition ; ABI 45, schéma 9. Tranches : 1 couplage natif et ABI 45 (FAITE le 2026-12-02) ; 2 schéma 9, compilation, validateur (FAITE le 2026-12-02,
-           preuve en jeu le même jour : `test/joints/engrenage`, GameTest `adr188_unCouplageEntraineLaSecondeRoue`) ; **intermittent à surveiller** (2026-12-03) : `adr188_unRapportRegleEnRouteEstSuivi` a échoué
-           3 fois sur 8 lancements locaux (« première roue a encore avancé de 0,5 rad : -2,86 puis -9,14 ») avant et après le cumul de l'angle ; le test
-           dit maintenant les angles lus à l'échec, la cause reste à trouver à la prochaine occurrence ; **trouvée et corrigée le 2026-12-04** (le test lisait les corps par leur rang) ;
+           preuve en jeu le même jour : `test/joints/engrenage`, GameTest `adr188_unCouplageEntraineLaSecondeRoue`) ; intermittent du 2026-12-03 : `adr188_unRapportRegleEnRouteEstSuivi` a échoué
+           3 fois sur 8 lancements locaux (« première roue a encore avancé de 0,5 rad : -2,86 puis -9,14 ») avant et après le cumul de l'angle ;
+           **cause trouvée et corrigée le 2026-12-04** : le test lisait les corps par leur rang (voir « Traque », plus bas) ;
            3 rapport réglable par instance (FAITE le 2026-12-02 : `coupling.<nom>.ratio` en valeur absolue,
            `SET_PARAMETERS` de 168 octets, ABI 46) ; 4 échelle d'une definition (FAITE le 2026-12-02 : `scale` au schéma 9,
            option d'asset `definition_scale`, variante du registre, `DefinitionScale`, `COMPILER_VERSION` 16, GameTest
@@ -4026,16 +4033,21 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            `setScale` en 0,85 ms. Une première course rouge à 408 ms de latence (coupure de la prédiction à 400 ms), non
            reproduite, non élucidée : voir la précision d'ADR-189. Longueur d'un treuil à l'échelle prouvée (GameTest rouge sous mutation de `scaleLengths`, 2026-12-03).
            Ouverts : client sans l'addon, assembly portée, origine du mod appelant, mutation de `PersistedState.scaled`.
+           Grille D7 d'ADR-188 écrite le 2026-12-05 (elle manquait) ; ses axes ouverts : coût d'un couplage non mesuré,
+           types de couplage sans registre, sauvegarde et réseau non éprouvés, état du couplage absent de l'état prédit
+           exporté, révision qui garde ses couplages non testée, aucun diagnostic en jeu, aucun exemple créateur, aucune
+           mutation.
      - [x] CAP-11, derniers manques de M5 : [ADR-190](../docs/decisions/ADR-190.md) **accepté** par Killian le 2026-12-03
            (Q1 à Q4 comme recommandé ; A42). Tranches : 1 nodes par l'API (FAITE le 2026-12-03) ; 2 sections de pièce, schéma 10 (FAITE le 2026-12-03) ; 3 sources
            d'addon (FAITE le 2026-12-03 : `AddonSource`, R-1451, `ExampleSources`, 203 GameTests verts) ; 4 canaux d'addon (FAITE le 2026-12-03 : `ChannelSink`, R-1452, `ExampleExhaust`) ; 5 données envoyées aux clients (FAITE le 2026-12-03 : `SyncedDataListener`, `S2C_CustomData`, protocole 22, R-1667, `ExamplePlates`) ; 6 grille D7, guides, exemples, et un film 60 Hz de CAP-11
            (FAITE le 2026-12-04 : grille en précision d'ADR-190, film `local/films/2026-12-04_adr190_addons.mp4`).
            Ouverts par la grille : coût d'une source ou d'un puits non mesuré, aucune mutation ciblée, aucune commande
            `/axion` pour voir ces surfaces en jeu, retrait par cause d'un node.
-     - [ ] CAP-11, services de l'API : [ADR-191](../docs/decisions/ADR-191.md) **accepté** par Killian le 2026-12-03
+     - [x] CAP-11, services de l'API : [ADR-191](../docs/decisions/ADR-191.md) **accepté** par Killian le 2026-12-03
            (Q1 à Q4 comme recommandé ; A43), tout en M5. Tranches : 1 `state`, `diagnostics` ; 2
            `ContentQuery.describe`, matériaux, pneus, groupes ; 3 rayon et sockets ; `quality` avec C-77 ; puis la
-           grille D7 de CAP-11.
+           grille D7 de CAP-11. Tout fait le 2026-12-04 (sous-cases ci-dessous) ; CAP-11 elle-même n'est pas déclarée
+           tenue en A.7.
        - [x] Tranche 1 (2026-12-03) : `AxionApi.state`, `stateCauses`, `diagnostics` (R-1763, R-1764) ; panne native
              désormais rangée en `DISABLED` (25.7) ; exemple et GameTest du mod témoin, guides « Tester ton addon ».
        - [x] Tranche 2 (2026-12-04) : `ContentQuery.describe`, `materials`, `tires`, `collisionGroups` (R-1765, R-1766) ;
@@ -4078,14 +4090,14 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            leur rang, l'arène de Rapier le change (voir `lessons.md`) ; corrigé avec le test jumeau, échoué en CI. Historique :
            passes de GameTests une par une autorisées (5 au plus,
            2026-12-03). Vert à toutes les passes du 2026-12-03 au soir (18:25 dédiée, 18:44, 19:01, 19:05, 19:41) ; aucune
-           reproduction, la cause reste à trouver à la prochaine occurrence.
+           reproduction ce soir-là, la cause restait alors à trouver.
      - [x] CAP-11, restes de M5 : [ADR-187](../docs/decisions/ADR-187.md) **accepté** par Killian le 2026-12-02 (A39) et mis en
            œuvre : écouteurs de la vie d'une assembly, des chocs et des commandes du conducteur ; coût d'un écouteur de
            chocs non mesuré.
      - [x] `motor.<nom>.regen` (ADR-182, question F) — FAIT le 2026-11-27, ABI 42.
-     - [ ] ADR-176, tranche 11b (énergie) : plan et contrats C1 à C7 dans l'ADR (précision « découpage et contrats de
-           11b »). 11b1 natif et contrat FAIT (2026-11-20, ABI 31) → 11b2 instance Java/sauvegarde/masse FAIT (2026-11-20) → 11b3 réseau/prédiction/sources FAIT (2026-11-20) → 11b4 API/commande/action/buggy FAIT (2026-11-20, film à faire) →
-           réseau/prédiction/sources → 11b4 API/commande/action/buggy/film.
+     - [x] ADR-176, tranche 11b (énergie) : plan et contrats C1 à C7 dans l'ADR (précision « découpage et contrats de
+           11b »). 11b1 natif et contrat FAIT (2026-11-20, ABI 31) → 11b2 instance Java/sauvegarde/masse FAIT (2026-11-20) → 11b3 réseau/prédiction/sources FAIT (2026-11-20) → 11b4 API/commande/action/buggy FAIT (2026-11-20) ;
+           le film du plein (`runFilmPlein`) FAIT le 2026-11-26 ; ADR-176 clos le 2026-11-24.
      - [x] ADR-176, tranche 11a (2026-11-20) : moteur à démarreur (`powertrain.engine.starter`, contact = variable
            booléenne non sauvegardée), `EngineState` natif, `VehicleInput::native_flags` (`IGNITION`), ABI 30, point mort
            automatique moteur arrêté. Écarts : bit hors de `flags` (pris par les commandes), buggy d'exemple reporté à 11b
@@ -4126,6 +4138,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            déclencheurs : CAP-02, 04, 05, 11, 16), ADR-175 (CAP-38, CAP-33 ; sa tranche 10a a commencé : le siège non
            retrouvé se journalise), ADR-176 (CAP-12, CAP-20), ADR-177 (CAP-13, CAP-56, direction de CAP-14). Restent
            ensuite l'ADR de CAP-14 (cible Mixin à accepter), CAP-53 avec C-77, CAP-52 au gel de l'API.
+           État au 2026-12-05 : ADR-173 tenu, ADR-174 et ADR-176 clos, ADR-177 clos hors CAP-14 ; ADR-175 garde des axes
+           ouverts à sa grille (film, médiane du coût, deux clients) ; ADR-178 (CAP-14) accepté le 2026-11-25 ; CAP-53
+           mesurée, extension tranchée par ADR-195 ; CAP-52 : japicmp en CI, la surface `@Stable` au prononcé de M5.
      - [ ] CAP-10, caméra de véhicule et tableau de bord : **ADR-170 accepté par Killian le 2026-11-15** (F5 fait
            défiler les vues, vues et nodes `camera` déclarés, tableau de bord par défaut + jauges + widgets d'API ;
            sans Mixin). Branche `wip/cap-10`.
@@ -4137,7 +4152,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
                  (p50 72 µs) ; compte-tours de l'addon témoin, GameTest en CI.
            - [x] 7e (2026-11-15) — guide « Caméras et tableau de bord » (FR, EN), CDC amendement A20 (12.10,
                  R-1111..R-1115, R-910), `/axion defs info` dit les vues ; CAP-10 tenue. Reste : confirmer par un
-                 export Blender réel l'axe de regard d'un empty (flèche Y), puis fusionner `wip/cap-10`.
+                 export Blender réel l'axe de regard d'un empty (flèche Y), puis fusionner `wip/cap-10`. La fusion est
+                 faite (les commits 7a à 7e sont dans `master`, vérifié le 2026-12-05) ; l'export Blender réel reste à
+                 faire (ADR-170, 7e : « à confirmer par un export réel »).
   8. C-48 attaches : remorquage, ancrage au monde (CAP-15, CAP-16), et l'ensemble attaché (CAP-37) —
      **ADR-171 accepté le 2026-11-15**, branche `wip/c-48`, doc dans chaque commit :
      - [x] 8a (2026-11-15) — schéma 6 : sockets en objets (types, forme, seuils, treuil, aimant, prise de
@@ -4160,7 +4177,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            remorque qui freine avec la voiture ; corde molle posée sur le sol ; rétablissement d'une attache
            après que le natif a créé ses deux extrémités (course révélée par T-894) ; redressement en
            remorquage en 12 s.
-     - [ ] 8e — l'ensemble (CAP-37), décidé le 2026-11-18 (ADR-171 Q8 protocole 12, Q9 ticket de chunk) :
+     - [x] 8e — l'ensemble (CAP-37), décidé le 2026-11-18 (ADR-171 Q8 protocole 12, Q9 ticket de chunk) :
        - [x] 8e1 (2026-11-18) — activité native par ensemble : sommeil, réveil, relevé et plafond sur la composante d'attaches.
        - [x] 8e2 (2026-11-18) — déchargement commun : ticket de chunk sur les chunks de tout l'ensemble.
        - [x] 8e3 (2026-11-18) — la poursuite cadre l'emprise de l'ensemble (graphe client des attaches répliquées).
