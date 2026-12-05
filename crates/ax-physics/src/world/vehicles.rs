@@ -788,7 +788,8 @@ impl PhysicsWorld {
     fn wake_vehicle_bodies(&mut self, bodies: &[RigidBodyHandle]) {
         for &handle in bodies {
             let id = BodyId::from_handle(handle);
-            if !self.is_safe_held(id) {
+            // Un véhicule conduit passe ici à chaque sous-pas : l'ensemble ne se parcourt que s'il y a une vitesse à rendre.
+            if self.forced_sleep.contains_key(&id) && !self.is_safe_held(id) {
                 self.end_forced_sleep(id);
             }
             if let Some(body) = self.inner.bodies.get_mut(handle) {
