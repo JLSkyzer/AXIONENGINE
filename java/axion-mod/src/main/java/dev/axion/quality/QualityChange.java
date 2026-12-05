@@ -1,5 +1,7 @@
 package dev.axion.quality;
 
+import dev.axion.diag.Texts;
+
 /**
  * Un cran que le gouverneur a pris ou rendu, avec sa cause (C-77 point 3, R-1880).
  *
@@ -18,12 +20,13 @@ public record QualityChange(
     /** Ce que le gouverneur du client mesure, contre le budget qui le borne. */
     public enum Measure {
         /** La préparation de rendu d'une image. */
-        RENDER_PREP("préparation de rendu", "budgets.render_prep_ns", "ns"),
+        RENDER_PREP("axion.diag.measure.render_prep", "budgets.render_prep_ns", null),
         /** Les triangles dessinés par image. */
-        TRIANGLES("triangles par image", "budgets.max_triangles_frame", "triangles");
+        TRIANGLES("axion.diag.measure.triangles", "budgets.max_triangles_frame", "axion.diag.measure.unit_triangles");
 
         private final String subject;
         private final String key;
+        /** La clé de l'unité ; nulle : des nanosecondes, qui ne se traduisent pas. */
         private final String unit;
 
         Measure(String subject, String key, String unit) {
@@ -35,22 +38,41 @@ public record QualityChange(
 
     /** {@return le changement dit en une ligne, cause comprise (R-820)} */
     public String describe() {
-        return effect() + " : " + cause();
+        return describe(Texts.FRENCH);
+    }
+
+    /**
+     * {@return la même ligne, dans la langue demandée}
+     *
+     * @param texts la langue
+     */
+    public String describe(Texts texts) {
+        return texts.get("axion.diag.change.line", effect(texts), cause(texts));
     }
 
     /** {@return pourquoi : la mesure face à son budget} */
     public String cause() {
-        return measure.subject + (degrades ? " au-dessus du budget" : " au calme") + ", p95 " + p95 + " " + measure.unit
-                + ", " + measure.key + " = " + budget + (budget == 0 ? " (sans limite)" : "");
+        return cause(Texts.FRENCH);
     }
 
-    private String effect() {
+    /**
+     * {@return la même cause, dans la langue demandée}
+     *
+     * @param texts la langue
+     */
+    public String cause(Texts texts) {
+        return texts.get(degrades ? "axion.diag.change.over" : "axion.diag.change.calm", texts.get(measure.subject), p95,
+                measure.unit == null ? "ns" : texts.get(measure.unit), measure.key, budget)
+                + (budget == 0 ? texts.get("axion.diag.change.unlimited") : "");
+    }
+
+    private String effect(Texts texts) {
         return switch (step) {
-            case LOD -> "qualité rendu, biais de LOD +" + from + " → +" + to;
-            case DISTANCE -> "qualité rendu, distance " + from + " → " + to + " blocs";
-            case DETAILS -> "qualité rendu, nodes de détail et d'intérieur " + (to == 1 ? "masqués" : "montrés");
-            case SKINNING -> "qualité " + QualitySubsystem.SKINNING.token() + " " + level(from) + " → " + level(to);
-            case INSTANCES -> "qualité rendu, plafond d'instances " + from + " → " + to;
+            case LOD -> texts.get("axion.diag.change.lod", from, to);
+            case DISTANCE -> texts.get("axion.diag.change.distance", from, to);
+            case DETAILS -> texts.get(to == 1 ? "axion.diag.change.details_hidden" : "axion.diag.change.details_shown");
+            case SKINNING -> texts.get("axion.diag.change.skinning", level(from), level(to));
+            case INSTANCES -> texts.get("axion.diag.change.instances", from, to);
         };
     }
 

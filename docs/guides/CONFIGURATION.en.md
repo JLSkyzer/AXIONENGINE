@@ -321,7 +321,6 @@ ignored (R-1830).
 | Option | Type | Default | Domain | Hot | Server | Description |
 |---|---|---|---|---|---|---|
 | `enabled` | boolean | `false` | `true \| false` | yes | no | Shows the diagnostic overlay. |
-| `key` | string | `"unbound"` | `free text` | yes | no | Keyboard key that toggles the overlay, named as Minecraft names it (key.keyboard.f8). unbound leaves the overlay without a shortcut. |
 
 ### `[hud]`
 

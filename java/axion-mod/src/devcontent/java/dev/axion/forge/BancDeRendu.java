@@ -1,5 +1,6 @@
 package dev.axion.forge;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.nio.charset.StandardCharsets;
 import dev.axion.forge.net.AxionNetwork;
 import dev.axion.net.ServerSnapshot;
@@ -42,11 +43,13 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import net.minecraft.client.CloudStatus;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.Options;
 import net.minecraft.client.ParticleStatus;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
@@ -4050,8 +4053,8 @@ public final class BancDeRendu {
 
     /**
      * C-73 (ADR-192 D8, T-570) : l'overlay de diagnostic, montré par-dessus l'interface, écrit ses sections et les
-     * dessine ; il indique le backend actif et ses capacités, disponibles ou non (la part de T-491d qu'ADR-128 lui
-     * laisse) ; {@code overlay.key} se lit comme un nom de touche de Minecraft.
+     * dessine, dans la langue du jeu (D11) ; il indique le backend actif et ses capacités, disponibles ou non (la part
+     * de T-491d qu'ADR-128 lui laisse).
      */
     private static void jugerLOverlayDeDiagnostic() {
         boolean[] interfaceCachee = new boolean[1];
@@ -4072,17 +4075,53 @@ public final class BancDeRendu {
             var avec = capturer(mc, "c73_overlay.png");
             int pixels = CapturesDuBanc.masque(sans[0], avec).nombre();
             boolean ecrit = lignes.stream().anyMatch(l -> l.startsWith("FPS "))
+                    && lignes.contains(I18n.get("axion.diag.overlay.title"))
                     && indiquees(lignes, RuntimeAccess.get().renderCapabilities())
-                    && lignes.stream().anyMatch(l -> l.startsWith("dégradations actives"))
-                    && lignes.stream().anyMatch(l -> l.startsWith("assemblies : "))
-                    && lignes.stream().anyMatch(l -> l.startsWith("budgets (consommé / limite)"));
-            boolean touche = DiagnosticOverlay.key("key.keyboard.f8").isPresent()
-                    && DiagnosticOverlay.key("unbound").isEmpty() && DiagnosticOverlay.key("key.keyboard").isEmpty();
+                    && (lignes.contains(I18n.get("axion.diag.overlay.degradations"))
+                            || lignes.contains(I18n.get("axion.diag.overlay.no_degradation")))
+                    && lignes.contains(I18n.get("axion.diag.overlay.budgets"));
             int caches = DiagnosticOverlay.hiddenLines();
             boolean lisible = caches == 0 && lignes.stream().noneMatch(l -> l.indexOf('\u00a7') >= 0);
-            RAPPORT.noter("C-73 : l'overlay de diagnostic", ecrit && lisible && touche && pixels > 2_000,
-                    pixels + " pixels changés ; " + caches + " ligne(s) cachée(s) ; touches " + touche + " ; " + lignes);
+            RAPPORT.noter("C-73 : l'overlay de diagnostic", ecrit && lisible && pixels > 2_000,
+                    pixels + " pixels changés ; " + caches + " ligne(s) cachée(s) ; langue "
+                            + mc.getLanguageManager().getSelected() + " ; " + lignes);
+        });
+        jugerLaToucheDeLOverlay(interfaceCachee);
+    }
+
+    /**
+     * ADR-192 D11 : la touche de l'overlay est dans les Contrôles du jeu, sans touche au départ ; liée, elle le montre
+     * puis le cache, comme sous les doigts d'un joueur.
+     */
+    private static void jugerLaToucheDeLOverlay(boolean[] interfaceCachee) {
+        boolean[] vu = new boolean[3];
+        une("lier une touche à l'overlay", mc -> {
+            vu[0] = Arrays.asList(mc.options.keyMappings).contains(DiagnosticOverlay.TOGGLE)
+                    && DiagnosticOverlay.TOGGLE.isUnbound();
+            DiagnosticOverlay.TOGGLE.setKey(InputConstants.getKey("key.keyboard.f8"));
+            KeyMapping.resetMapping();
             DiagnosticOverlay.forceShown(null);
+        });
+        pendant("l'overlay sans appui", 5);
+        une("appuyer sur la touche de l'overlay", mc -> {
+            vu[1] = DiagnosticOverlay.shownLines().isEmpty();
+            KeyMapping.click(DiagnosticOverlay.TOGGLE.getKey());
+        });
+        pendant("l'overlay après l'appui", 5);
+        frames(3);
+        une("appuyer de nouveau", mc -> {
+            vu[2] = !DiagnosticOverlay.shownLines().isEmpty();
+            KeyMapping.click(DiagnosticOverlay.TOGGLE.getKey());
+        });
+        pendant("l'overlay après le second appui", 5);
+        frames(3);
+        une("juger la touche de l'overlay", mc -> {
+            boolean cache = DiagnosticOverlay.shownLines().isEmpty();
+            RAPPORT.noter("ADR-192 D11 : la touche de l'overlay", vu[0] && vu[1] && vu[2] && cache,
+                    "dans les Contrôles et sans touche : " + vu[0] + " ; caché avant : " + vu[1]
+                            + " ; montré après un appui : " + vu[2] + " ; caché après le second : " + cache);
+            DiagnosticOverlay.TOGGLE.setKey(InputConstants.UNKNOWN);
+            KeyMapping.resetMapping();
             mc.options.hideGui = interfaceCachee[0];
         });
     }
@@ -4090,8 +4129,8 @@ public final class BancDeRendu {
     /** {@return vrai si les lignes disent le backend et nomment chacune des capacités de sa matrice} */
     private static boolean indiquees(List<String> lignes, RenderCapabilities matrice) {
         String tout = String.join("\n", lignes);
-        return lignes.contains(matrice.describe().get(0))
-                && matrice.entries().stream().allMatch(e -> tout.contains(e.capability().label()));
+        return lignes.contains(matrice.backendLine(I18n::get))
+                && matrice.entries().stream().allMatch(e -> tout.contains(e.capability().label(I18n::get)));
     }
 
     /** {@return un impact en une ligne : la definition touchée, la distance et la normale} */

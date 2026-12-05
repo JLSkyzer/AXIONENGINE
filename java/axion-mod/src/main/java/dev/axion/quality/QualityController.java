@@ -1,5 +1,6 @@
 package dev.axion.quality;
 
+import dev.axion.diag.Texts;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -271,6 +272,16 @@ public final class QualityController {
      * @param subsystem le sous-système
      */
     public Optional<String> constraint(QualitySubsystem subsystem) {
+        return constraint(subsystem, Texts.FRENCH);
+    }
+
+    /**
+     * {@return la même contrainte, dans la langue demandée}
+     *
+     * @param subsystem le sous-système
+     * @param texts la langue
+     */
+    public Optional<String> constraint(QualitySubsystem subsystem, Texts texts) {
         Optional<QualityLevel> wanted = forced(subsystem);
         if (wanted.isEmpty()) {
             return Optional.empty();
@@ -279,17 +290,17 @@ public final class QualityController {
             if (!nativeBackend) {
                 return wanted.get() == QualityLevel.OFF
                         ? Optional.empty()
-                        : Optional.of("le backend vanilla ne skinne qu'au CPU (Q-0)");
+                        : Optional.of(texts.get("axion.diag.constraint.vanilla_skinning"));
             }
             if (wanted.get() != QualityLevel.OFF && instances(wanted.get()) > ceiling) {
-                return Optional.of("plafonné à " + ceiling + " instances par render.max_skinned_instances");
+                return Optional.of(texts.get("axion.diag.constraint.skinned_ceiling", ceiling));
             }
             return Optional.empty();
         }
         if (subsystem == QualitySubsystem.LIGHTING && level(subsystem) != wanted.get()) {
-            return Optional.of(nativeBackend
-                    ? "render.backend = native l'emporte"
-                    : "le backend natif n'est pas en place (shaderpack, render.backend ou OpenGL)");
+            return Optional.of(texts.get(nativeBackend
+                    ? "axion.diag.constraint.backend_native"
+                    : "axion.diag.constraint.native_missing"));
         }
         return Optional.empty();
     }

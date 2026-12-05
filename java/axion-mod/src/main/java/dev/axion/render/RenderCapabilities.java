@@ -1,7 +1,9 @@
 package dev.axion.render;
 
+import dev.axion.diag.Texts;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Function;
 
 /**
@@ -27,33 +29,36 @@ public final class RenderCapabilities {
      */
     public enum Capability {
         /** Modèle d'éclairage. */
-        LIGHTING("éclairage"),
+        LIGHTING,
         /** Ombres AXION (C-80). */
-        SHADOWS("ombres AXION"),
+        SHADOWS,
         /** Décalques (C-69). */
-        DECALS("décalques"),
+        DECALS,
         /** Parallax, clearcoat, sheen, anisotropie. */
-        ADVANCED_MATERIALS("parallax, clearcoat, sheen, anisotropie"),
+        ADVANCED_MATERIALS,
         /** Cartes normal, ORM, hauteur et dommage d'un matériau (ADR-122 §7). */
-        MATERIAL_MAPS("cartes normal, ORM, hauteur et dommage"),
+        MATERIAL_MAPS,
         /** Réflexions en espace écran (R-1560). */
-        SSR("SSR"),
+        SSR,
         /** Instancing et multi-draw indirect (C-65). */
-        INSTANCING("instancing et multi-draw indirect"),
+        INSTANCING,
         /** Skinning et déformation. */
-        SKINNING_DEFORMATION("skinning et déformation"),
+        SKINNING_DEFORMATION,
         /** Occlusion culling logiciel (C-82). */
-        OCCLUSION_CULLING("occlusion culling logiciel");
-
-        private final String label;
-
-        Capability(String label) {
-            this.label = label;
-        }
+        OCCLUSION_CULLING;
 
         /** {@return le nom de la capacité, tel que le journal et le rapport l'affichent} */
         public String label() {
-            return label;
+            return label(Texts.FRENCH);
+        }
+
+        /**
+         * {@return le même nom, dans la langue demandée}
+         *
+         * @param texts la langue
+         */
+        public String label(Texts texts) {
+            return texts.get("axion.diag.capability." + name().toLowerCase(Locale.ROOT));
         }
     }
 
@@ -181,26 +186,39 @@ public final class RenderCapabilities {
      */
     public List<String> describe() {
         List<String> lines = new ArrayList<>();
-        lines.add("backend " + selection.kind() + " (" + selection.reason() + ")");
-        lines.addAll(groups(entry -> entry.capability().label() + " — " + entry.detail(), " ; "));
+        lines.add(backendLine(Texts.FRENCH));
+        lines.addAll(groups(Texts.FRENCH, entry -> entry.capability().label() + " — " + entry.detail(), " ; "));
         return List.copyOf(lines);
     }
 
-    /** {@return les capacités nommées sans leur détail, une ligne par état représenté} */
-    public List<String> summary() {
-        return List.copyOf(groups(entry -> entry.capability().label(), ", "));
+    /**
+     * {@return le backend retenu et la raison de ce choix, en une ligne}
+     *
+     * @param texts la langue
+     */
+    public String backendLine(Texts texts) {
+        return texts.get("axion.diag.backend.line", selection.kind(), selection.reason(texts));
     }
 
-    private List<String> groups(Function<Entry, String> item, String separator) {
+    /**
+     * {@return les capacités nommées sans leur détail, une ligne par état représenté}
+     *
+     * @param texts la langue
+     */
+    public List<String> summary(Texts texts) {
+        return List.copyOf(groups(texts, entry -> entry.capability().label(texts), ", "));
+    }
+
+    private List<String> groups(Texts texts, Function<Entry, String> item, String separator) {
         List<String> lines = new ArrayList<>();
-        addGroup(lines, Availability.AVAILABLE, "disponibles", item, separator);
-        addGroup(lines, Availability.UNAVAILABLE, "indisponibles dans ce backend", item, separator);
-        addGroup(lines, Availability.NOT_DELIVERED, "pas encore livrées", item, separator);
+        addGroup(lines, Availability.AVAILABLE, texts, "axion.diag.capability.available", item, separator);
+        addGroup(lines, Availability.UNAVAILABLE, texts, "axion.diag.capability.unavailable", item, separator);
+        addGroup(lines, Availability.NOT_DELIVERED, texts, "axion.diag.capability.not_delivered", item, separator);
         return lines;
     }
 
-    private void addGroup(List<String> lines, Availability availability, String title, Function<Entry, String> item,
-            String separator) {
+    private void addGroup(List<String> lines, Availability availability, Texts texts, String title,
+            Function<Entry, String> item, String separator) {
         List<String> items = new ArrayList<>();
         for (Entry entry : entries) {
             if (entry.availability() == availability) {
@@ -208,7 +226,7 @@ public final class RenderCapabilities {
             }
         }
         if (!items.isEmpty()) {
-            lines.add(title + " : " + String.join(separator, items));
+            lines.add(texts.get(title, String.join(separator, items)));
         }
     }
 }

@@ -321,7 +321,6 @@ alors ignorée (R-1830).
 | Option | Type | Défaut | Domaine | Chaud | Serveur | Description |
 |---|---|---|---|---|---|---|
 | `enabled` | booléen | `false` | `true \| false` | oui | non | Affiche l'overlay de diagnostic. |
-| `key` | chaîne | `"unbound"` | `texte libre` | oui | non | Touche du clavier qui bascule l'overlay, nommée comme Minecraft la nomme (key.keyboard.f8). unbound le laisse sans raccourci. |
 
 ### `[hud]`
 

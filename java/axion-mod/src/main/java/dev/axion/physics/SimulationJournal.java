@@ -1,5 +1,6 @@
 package dev.axion.physics;
 
+import dev.axion.diag.Texts;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -377,7 +378,11 @@ public final class SimulationJournal {
      * @param rank rang du palier, celui de {@code axion.sim.degradation_level}
      */
     public static String levelName(int rank) {
-        return rank >= 0 && rank < LEVELS.length ? LEVELS[rank] : "palier " + rank;
+        return levelName(rank, Texts.FRENCH);
+    }
+
+    private static String levelName(int rank, Texts texts) {
+        return rank >= 0 && rank < LEVELS.length ? LEVELS[rank] : texts.get("axion.diag.simulation.tier", rank);
     }
 
     /**
@@ -389,11 +394,23 @@ public final class SimulationJournal {
      * @param budgetNs budget de la simulation, en ns
      */
     public static String describe(int rank, long p95Ns, long budgetNs) {
+        return describe(rank, p95Ns, budgetNs, Texts.FRENCH);
+    }
+
+    /**
+     * {@return la même ligne, dans la langue demandée}
+     *
+     * @param rank rang du palier
+     * @param p95Ns p95 du dernier relevé, en ns (-1 sans relevé)
+     * @param budgetNs budget de la simulation, en ns
+     * @param texts la langue
+     */
+    public static String describe(int rank, long p95Ns, long budgetNs, Texts texts) {
         if (rank == 0 || p95Ns < 0) {
-            return levelName(rank);
+            return levelName(rank, texts);
         }
-        return levelName(rank) + " — p95 du tick " + millis(p95Ns) + " pour un budget de "
-                + millis(budgetNs);
+        return texts.get("axion.diag.simulation.p95", levelName(rank, texts), millis(p95Ns, texts),
+                millis(budgetNs, texts));
     }
 
     private Entry entryOf(PhysicsEvent event) {
@@ -436,6 +453,11 @@ public final class SimulationJournal {
     }
 
     private static String millis(long nanos) {
-        return nanos < 0 ? "inconnu" : String.format(Locale.ROOT, "%.2f ms", nanos / 1_000_000.0);
+        return millis(nanos, Texts.FRENCH);
+    }
+
+    private static String millis(long nanos, Texts texts) {
+        return nanos < 0 ? texts.get("axion.diag.simulation.unknown")
+                : String.format(Locale.ROOT, "%.2f ms", nanos / 1_000_000.0);
     }
 }

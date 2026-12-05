@@ -3,6 +3,7 @@ package dev.axion.render;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.axion.diag.Texts;
 import dev.axion.render.RenderCapabilities.Availability;
 import dev.axion.render.RenderCapabilities.Capability;
 import dev.axion.render.RenderCapabilities.Entry;
@@ -14,11 +15,9 @@ import org.junit.jupiter.api.Test;
 /** R-1493 — matrice de capacités du §19.2bis, ramenée à ce qui est livré. */
 class RenderCapabilitiesTest {
 
-    private static final BackendSelection.Selection VANILLA = new BackendSelection.Selection(
-            BackendSelection.Kind.VANILLA, "render.backend = auto, backend natif indisponible : repli vanilla");
+    private static final BackendSelection.Selection VANILLA = BackendSelection.select("auto", false, false);
 
-    private static final BackendSelection.Selection NATIVE =
-            new BackendSelection.Selection(BackendSelection.Kind.NATIVE, "render.backend = native");
+    private static final BackendSelection.Selection NATIVE = BackendSelection.select("native", true, false);
 
     @Test
     @DisplayName("R-1493 : chaque backend déclare toute la matrice du §19.2bis, dans son ordre")
@@ -121,6 +120,6 @@ class RenderCapabilitiesTest {
                 "indisponibles dans ce backend : parallax, clearcoat, sheen, anisotropie, cartes normal, ORM,"
                         + " hauteur et dommage, SSR, instancing et multi-draw indirect",
                 "pas encore livrées : ombres AXION, décalques, skinning et déformation, occlusion culling logiciel"),
-                RenderCapabilities.of(VANILLA).summary());
+                RenderCapabilities.of(VANILLA).summary(Texts.FRENCH));
     }
 }

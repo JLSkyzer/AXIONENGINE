@@ -149,7 +149,8 @@ y sont masqués.
 
 En jeu, l'**overlay de diagnostic** montre en continu ce qui coûte et ce qui est dégradé, avec la cause de chaque baisse
 de qualité ([ADR-192](../../decisions/ADR-192.md) D8). Dans `axion-client.toml`, `overlay.enabled = true` le montre ;
-`overlay.key = "key.keyboard.f8"` (n'importe quel nom de touche de Minecraft) le bascule. F1 et F3 le masquent. Ce
+la touche « Overlay de diagnostic » des Contrôles du jeu (catégorie AXION ENGINE, sans touche au départ) le
+bascule. F1 et F3 le masquent. Il parle la langue du jeu, en français ou en anglais. Ce
 qui presse vient d'abord — dégradations, qualité, budgets consommés —, puis les capacités du backend, nommées (leur
 détail : `/axion status`). Trop long pour ton écran, il s'écrit plus petit. Les temps et les budgets sont ceux de ton
 processus : sur un serveur distant, la simulation se lit au serveur (`/axion status`).

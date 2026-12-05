@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -97,7 +98,7 @@ public final class AxionClientCommands {
         for (QualitySubsystem subsystem : QualitySubsystem.values()) {
             LiteralArgumentBuilder<CommandSourceStack> branch = Commands.literal(subsystem.token())
                     .executes(context -> say(context.getSource(),
-                            List.of(QualityCommands.describe(AxionRenderPass.quality(), subsystem))));
+                            List.of(QualityCommands.describe(AxionRenderPass.quality(), subsystem, I18n::get))));
             for (String word : words) {
                 branch.then(Commands.literal(word)
                         .executes(context -> setQuality(context.getSource(), subsystem, word)));
@@ -114,18 +115,19 @@ public final class AxionClientCommands {
                 .then(Commands.literal("render").then(quality)));
     }
 
-    /** L'état de la qualité de ce client, et la machine qu'il décrit (ADR-192 D7, D8). */
+    /** L'état de la qualité de ce client, et la machine qu'il décrit (ADR-192 D7, D8), dans la langue du jeu (D11). */
     private static int showQuality(CommandSourceStack source) {
-        List<String> lines = new ArrayList<>(QualityCommands.report(AxionRenderPass.quality()));
-        lines.add(RenderHardware.probe().describe());
+        List<String> lines = new ArrayList<>(QualityCommands.report(AxionRenderPass.quality(), I18n::get));
+        lines.add(RenderHardware.probe().describe(I18n::get));
         return say(source, lines);
     }
 
     /** Force un niveau pour la session, ou rend un sous-système au gouverneur (R-842). */
     private static int setQuality(CommandSourceStack source, QualitySubsystem subsystem, String word) {
-        QualityCommands.Answer answer = QualityCommands.set(AxionRenderPass.quality(), subsystem, word);
+        QualityCommands.Answer answer = QualityCommands.set(AxionRenderPass.quality(), subsystem, word, I18n::get);
         if (!answer.applied()) {
-            source.sendFailure(Component.literal("AXION : " + String.join("\n", answer.lines())));
+            source.sendFailure(
+                    Component.translatable("axion.diag.quality.failure", String.join("\n", answer.lines())));
             return 0;
         }
         // Commande qui change un état : journalisée avec son auteur (R-810).

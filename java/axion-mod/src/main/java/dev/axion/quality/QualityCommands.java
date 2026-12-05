@@ -1,5 +1,6 @@
 package dev.axion.quality;
 
+import dev.axion.diag.Texts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -25,38 +26,68 @@ public final class QualityCommands {
     public record Answer(boolean applied, List<String> lines) {}
 
     /**
-     * {@return l'état de la qualité : chaque sous-système livré et son dernier changement, les crans du rendu, puis
-     * le jalon des sous-systèmes pas encore livrés}
+     * {@return l'état de la qualité, en français : celui des journaux et de l'archive de diagnostic}
      *
      * @param controller le gouverneur
      */
     public static List<String> report(QualityController controller) {
+        return report(controller, Texts.FRENCH);
+    }
+
+    /**
+     * {@return l'état de la qualité : chaque sous-système livré et son dernier changement, les crans du rendu, puis
+     * le jalon des sous-systèmes pas encore livrés}
+     *
+     * @param controller le gouverneur
+     * @param texts la langue
+     */
+    public static List<String> report(QualityController controller, Texts texts) {
         List<String> lines = new ArrayList<>();
-        StringJoiner later = new StringJoiner(" ; ", "pas encore livrés : ", "");
+        StringJoiner later = new StringJoiner(" ; ");
         for (QualitySubsystem subsystem : QualitySubsystem.values()) {
             if (!subsystem.delivered()) {
-                later.add(subsystem.refusal(QualityLevel.OFF).orElseThrow());
+                later.add(subsystem.refusal(QualityLevel.OFF, texts).orElseThrow());
                 continue;
             }
-            lines.add(describe(controller, subsystem));
-            controller.lastChange(subsystem)
-                    .ifPresent(change -> lines.add("  dernier changement : " + change.describe()));
+            lines.add(describe(controller, subsystem, texts));
+            controller.lastChange(subsystem).ifPresent(
+                    change -> lines.add(texts.get("axion.diag.quality.last_change", change.describe(texts))));
         }
-        lines.add(describeRender(controller));
-        controller.lastRenderChange().ifPresent(change -> lines.add("  dernier cran : " + change.describe()));
-        lines.add(later.toString());
+        lines.add(describeRender(controller, texts));
+        controller.lastRenderChange()
+                .ifPresent(change -> lines.add(texts.get("axion.diag.quality.last_step", change.describe(texts))));
+        lines.add(texts.get("axion.diag.quality.later", later.toString()));
+        return lines;
+    }
+
+    /**
+     * {@return l'état présent seul : chaque sous-système livré et les crans du rendu, sans les derniers changements
+     * ni les sous-systèmes à venir ; ce que l'overlay montre}
+     *
+     * @param controller le gouverneur
+     * @param texts la langue
+     */
+    public static List<String> state(QualityController controller, Texts texts) {
+        List<String> lines = new ArrayList<>();
+        for (QualitySubsystem subsystem : QualitySubsystem.values()) {
+            if (subsystem.delivered()) {
+                lines.add(describe(controller, subsystem, texts));
+            }
+        }
+        lines.add(describeRender(controller, texts));
         return lines;
     }
 
     /** {@return les crans de dégradation du rendu en une ligne (ADR-192 D3)} */
-    private static String describeRender(QualityController controller) {
+    private static String describeRender(QualityController controller, Texts texts) {
         int depth = controller.renderDepth();
-        String taken = depth == 0 ? "aucun cran pris" : depth + (depth == 1 ? " cran pris" : " crans pris");
-        return "rendu (19.12) : " + taken + " sur " + controller.renderSteps()
-                + " — biais de LOD +" + controller.lodBias()
-                + ", distance " + Math.round(controller.renderDistance()) + " blocs"
-                + ", nodes de détail " + (controller.detailsHidden() ? "masqués" : "montrés")
-                + ", plafond d'instances " + controller.instanceCap();
+        String taken = depth == 0
+                ? texts.get("axion.diag.quality.steps_none")
+                : texts.get(depth == 1 ? "axion.diag.quality.steps_one" : "axion.diag.quality.steps_many", depth);
+        return texts.get("axion.diag.quality.render", taken, controller.renderSteps(), controller.lodBias(),
+                Math.round(controller.renderDistance()),
+                texts.get(controller.detailsHidden() ? "axion.diag.quality.hidden" : "axion.diag.quality.shown"),
+                controller.instanceCap());
     }
 
     /**
@@ -65,28 +96,32 @@ public final class QualityCommands {
      *
      * @param controller le gouverneur
      * @param subsystem le sous-système
+     * @param texts la langue
      */
-    public static String describe(QualityController controller, QualitySubsystem subsystem) {
+    public static String describe(QualityController controller, QualitySubsystem subsystem, Texts texts) {
         if (!subsystem.delivered()) {
-            return subsystem.refusal(QualityLevel.OFF).orElseThrow();
+            return subsystem.refusal(QualityLevel.OFF, texts).orElseThrow();
         }
         QualityLevel level = controller.level(subsystem);
-        String forced = controller.forced(subsystem).isPresent()
-                ? controller.forcingMod(subsystem).map(owner -> ", forcé par le mod " + owner).orElse(", forcé")
-                : null;
-        StringBuilder line = new StringBuilder(subsystem.token()).append(" : ").append(level.describe());
+        String forced = controller.forced(subsystem).isEmpty() ? null : controller.forcingMod(subsystem)
+                .map(owner -> texts.get("axion.diag.quality.forced_by_mod", owner))
+                .orElseGet(() -> texts.get("axion.diag.quality.forced"));
+        StringBuilder line = new StringBuilder(
+                texts.get("axion.diag.quality.line", subsystem.token(), level.describe()));
         if (subsystem == QualitySubsystem.LIGHTING) {
-            line.append(forced != null ? forced : ", le backend");
+            line.append(forced != null ? forced : texts.get("axion.diag.quality.backend"));
         } else {
-            line.append(forced != null ? forced : ", automatique");
+            line.append(forced != null ? forced : texts.get("axion.diag.quality.automatic"));
             line.append(controller.cpuSkinning()
-                    ? ", au CPU sous render.vanilla_max_skinned_vertices"
-                    : ", " + controller.skinnedCap() + " instances en palettes GPU au plus");
+                    ? texts.get("axion.diag.quality.cpu")
+                    : texts.get("axion.diag.quality.palettes", controller.skinnedCap()));
         }
-        controller.constraint(subsystem).ifPresent(constraint -> line.append(" (").append(constraint).append(')'));
-        controller.waitingMod(subsystem).ifPresent(owner -> line.append(" ; le mod ").append(owner)
-                .append(" le tient, sans effet tant que ")
-                .append(controller.pinned(subsystem).map(pin -> pin + " est réglé").orElse("ton niveau reste forcé")));
+        controller.constraint(subsystem, texts)
+                .ifPresent(constraint -> line.append(texts.get("axion.diag.quality.constraint", constraint)));
+        controller.waitingMod(subsystem).ifPresent(owner -> line.append(texts.get("axion.diag.quality.waiting", owner,
+                controller.pinned(subsystem)
+                        .map(pin -> texts.get("axion.diag.quality.pinned", pin))
+                        .orElseGet(() -> texts.get("axion.diag.quality.player_level")))));
         return line.toString();
     }
 
@@ -96,14 +131,15 @@ public final class QualityCommands {
      * @param controller le gouverneur
      * @param subsystem le sous-système
      * @param word un niveau, ou {@code auto}
+     * @param texts la langue de la réponse
      * @return la réponse
      */
-    public static Answer set(QualityController controller, QualitySubsystem subsystem, String word) {
+    public static Answer set(QualityController controller, QualitySubsystem subsystem, String word, Texts texts) {
         Optional<QualityLevel> level = QualityLevel.parse(word);
         if (level.isEmpty() && !"auto".equals(word)) {
-            return refused("niveau inconnu : " + word + " (" + LEVELS + ")");
+            return refused(texts.get("axion.diag.quality.unknown_level", word, LEVELS));
         }
-        Optional<String> refusal = subsystem.refusal(level.orElse(QualityLevel.OFF));
+        Optional<String> refusal = subsystem.refusal(level.orElse(QualityLevel.OFF), texts);
         if (refusal.isPresent()) {
             return refused(refusal.get());
         }
@@ -112,20 +148,21 @@ public final class QualityCommands {
         // Rendu à l'automatique alors qu'un mod le tient : c'est sa prise qui s'applique de nouveau.
         Optional<String> taker = level.isEmpty() ? controller.forcingMod(subsystem) : Optional.empty();
         if (subsystem == QualitySubsystem.LIGHTING) {
-            lines.add("lighting : "
-                    + level.map(value -> value.describe() + " demandé")
-                            .or(() -> taker.map(owner -> "rendu pour la session ; le mod " + owner + " le tient"))
-                            .orElse("rendu au choix du backend")
-                    + " ; le backend est choisi de nouveau à la prochaine image, un render.backend explicite prime");
+            lines.add(texts.get("axion.diag.quality.lighting_set", level
+                    .map(value -> texts.get("axion.diag.quality.requested", value.describe()))
+                    .or(() -> taker.map(owner -> texts.get("axion.diag.quality.back_to_mod", owner)))
+                    .orElseGet(() -> texts.get("axion.diag.quality.back_to_backend"))));
         } else {
             if (level.isEmpty()) {
-                lines.add(subsystem.token() + taker.map(owner -> " : rendu pour la session ; le mod " + owner
-                        + " le tient").orElse(" : rendu au gouverneur pour la session"));
+                lines.add(taker
+                        .map(owner -> texts.get("axion.diag.quality.subsystem_back_to_mod", subsystem.token(), owner))
+                        .orElseGet(() -> texts.get("axion.diag.quality.subsystem_back_to_governor",
+                                subsystem.token())));
             }
-            lines.add(describe(controller, subsystem));
+            lines.add(describe(controller, subsystem, texts));
         }
         if (level.isPresent()) {
-            lines.add("pour la session ; l'option quality." + subsystem.token() + " le rend durable");
+            lines.add(texts.get("axion.diag.quality.session_only", subsystem.token()));
         }
         return new Answer(true, lines);
     }

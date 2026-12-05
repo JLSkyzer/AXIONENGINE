@@ -762,13 +762,6 @@ pub const CLIENT: &[ConfigOption] = &[
         "Affiche l'overlay de diagnostic.",
     ))
     .en("Shows the diagnostic overlay."),
-    hot(opt(
-        "overlay.key",
-        ConfigValue::Str("unbound"),
-        ConfigDomain::FreeText,
-        "Touche du clavier qui bascule l'overlay, nommée comme Minecraft la nomme (key.keyboard.f8). unbound le laisse sans raccourci.",
-    ))
-    .en("Keyboard key that toggles the overlay, named as Minecraft names it (key.keyboard.f8). unbound leaves the overlay without a shortcut."),
     // [hud] — ADR-170 D4 : le tableau de bord du véhicule, au réglage du joueur.
     hot(b(
         "hud.dashboard",

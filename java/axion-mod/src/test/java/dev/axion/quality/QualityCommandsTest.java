@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.axion.diag.Texts;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,14 +64,14 @@ class QualityCommandsTest {
     void forcerEtRendre() {
         QualityController controller = natif();
 
-        QualityCommands.Answer forced = QualityCommands.set(controller, QualitySubsystem.SKINNING, "ultra");
+        QualityCommands.Answer forced = QualityCommands.set(controller, QualitySubsystem.SKINNING, "ultra", Texts.FRENCH);
 
         assertTrue(forced.applied());
         assertTrue(joined(forced.lines()).contains("skinning : Q-4 (ultra), forcé"), joined(forced.lines()));
         assertTrue(joined(forced.lines()).contains("quality.skinning"), "comment le rendre durable");
         assertEquals(QualityLevel.ULTRA, controller.level(QualitySubsystem.SKINNING));
 
-        QualityCommands.Answer given = QualityCommands.set(controller, QualitySubsystem.SKINNING, "auto");
+        QualityCommands.Answer given = QualityCommands.set(controller, QualitySubsystem.SKINNING, "auto", Texts.FRENCH);
 
         assertTrue(given.applied());
         assertEquals(Optional.empty(), controller.forced(QualitySubsystem.SKINNING));
@@ -82,7 +83,7 @@ class QualityCommandsTest {
     void skinningCpu() {
         QualityController controller = natif();
 
-        String answer = joined(QualityCommands.set(controller, QualitySubsystem.SKINNING, "off").lines());
+        String answer = joined(QualityCommands.set(controller, QualitySubsystem.SKINNING, "off", Texts.FRENCH).lines());
 
         assertTrue(answer.contains("Q-0 (off), forcé, au CPU sous render.vanilla_max_skinned_vertices"), answer);
         assertTrue(controller.cpuSkinning());
@@ -93,14 +94,14 @@ class QualityCommandsTest {
     void refus() {
         QualityController controller = natif();
         for (String level : new String[] {"high", "auto"}) {
-            QualityCommands.Answer answer = QualityCommands.set(controller, QualitySubsystem.DEFORMATION, level);
+            QualityCommands.Answer answer = QualityCommands.set(controller, QualitySubsystem.DEFORMATION, level, Texts.FRENCH);
             assertFalse(answer.applied(), level);
             assertTrue(joined(answer.lines()).contains("deformation arrive en M6"), joined(answer.lines()));
         }
-        QualityCommands.Answer above = QualityCommands.set(controller, QualitySubsystem.LIGHTING, "ultra");
+        QualityCommands.Answer above = QualityCommands.set(controller, QualitySubsystem.LIGHTING, "ultra", Texts.FRENCH);
         assertFalse(above.applied());
         assertTrue(joined(above.lines()).contains("M9"), joined(above.lines()));
-        QualityCommands.Answer unknown = QualityCommands.set(controller, QualitySubsystem.SKINNING, "max");
+        QualityCommands.Answer unknown = QualityCommands.set(controller, QualitySubsystem.SKINNING, "max", Texts.FRENCH);
         assertFalse(unknown.applied());
         assertTrue(joined(unknown.lines()).contains("off, low, medium, high, ultra, auto"), joined(unknown.lines()));
     }
@@ -111,7 +112,7 @@ class QualityCommandsTest {
         QualityController vanilla = new QualityController();
         vanilla.backend(false);
 
-        String answer = joined(QualityCommands.set(vanilla, QualitySubsystem.SKINNING, "high").lines());
+        String answer = joined(QualityCommands.set(vanilla, QualitySubsystem.SKINNING, "high", Texts.FRENCH).lines());
 
         assertTrue(answer.contains("le backend vanilla ne skinne qu'au CPU (Q-0)"), answer);
     }
@@ -121,7 +122,7 @@ class QualityCommandsTest {
     void eclairage() {
         QualityController controller = natif();
 
-        String answer = joined(QualityCommands.set(controller, QualitySubsystem.LIGHTING, "off").lines());
+        String answer = joined(QualityCommands.set(controller, QualitySubsystem.LIGHTING, "off", Texts.FRENCH).lines());
 
         assertTrue(answer.contains("le backend est choisi de nouveau à la prochaine image"), answer);
         assertEquals(Optional.of(false), controller.requestedNative());

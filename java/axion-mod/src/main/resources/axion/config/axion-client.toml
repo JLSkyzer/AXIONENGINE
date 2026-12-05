@@ -40,7 +40,6 @@ parallax = "auto"                 # auto | off | low | medium | high | ultra
 
 [overlay]
 enabled = false
-key = "unbound"                   # texte libre
 
 [hud]
 dashboard = true

@@ -175,6 +175,9 @@ The client command lasts for the session:
 /axion render quality lighting off          switch to the vanilla backend
 ```
 
+Its answers follow the language of the game, as does the diagnostic overlay (`overlay.enabled`, or the "Diagnostic
+overlay" key of the Controls menu); the logs and the diagnostic archive stay in French.
+
 In `axion-client.toml`, `quality.<subsystem>` (`auto` by default) makes a level last.
 `render.backend = native` or `vanilla` wins over `quality.lighting`. At startup, the log states the profile
 chosen, the cores, and the video memory when the driver reports it (`GL_NVX_gpu_memory_info` or
@@ -183,7 +186,7 @@ chosen, the cores, and the video memory when the driver reports it (`GL_NVX_gpu_
 A mod reads the same through `AxionApi.quality()` and hears every change through a listener: see
 [Listening and refusing](addons/ecouter.en.md), "Following the quality". It can also **hold** a level, for a
 cinematic for instance (`AxionApi.forceQuality`), but only over what you leave automatic: a `quality.*` option, the
-command above or an explicit `render.backend` come first. The state then reads "forcé par le mod …", and leaving the
+command above or an explicit `render.backend` come first. The state then reads "forced by the … mod", and leaving the
 world gives back what a mod held.
 
 `/axion diag dump client` writes to `<game directory>/axion/diag/` a local archive with this state, the rendering

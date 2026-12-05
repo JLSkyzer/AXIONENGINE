@@ -177,6 +177,9 @@ La commande, côté client, vaut pour la session :
 /axion render quality lighting off          passer au backend vanilla
 ```
 
+Ses réponses suivent la langue du jeu, comme l'overlay de diagnostic (`overlay.enabled`, ou la touche « Overlay de
+diagnostic » des Contrôles) ; les journaux et l'archive de diagnostic restent en français.
+
 Dans `axion-client.toml`, `quality.<sous-système>` (`auto` par défaut) rend un niveau durable.
 `render.backend = native` ou `vanilla` l'emporte sur `quality.lighting`. Au démarrage, le journal dit le
 profil retenu, les cœurs et la mémoire vidéo quand le pilote la donne (`GL_NVX_gpu_memory_info` ou

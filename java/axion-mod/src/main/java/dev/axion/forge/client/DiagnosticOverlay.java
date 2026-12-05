@@ -5,6 +5,7 @@ import dev.axion.AxionMod;
 import dev.axion.config.AxionConfig;
 import dev.axion.diag.OverlayReport;
 import dev.axion.diag.OverlayVisibility;
+import dev.axion.diag.Texts;
 import dev.axion.diag.TickRate;
 import dev.axion.forge.AxionEntity;
 import dev.axion.forge.RuntimeAccess;
@@ -16,45 +17,47 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.Entity;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
+import net.minecraftforge.client.settings.KeyConflictContext;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import org.lwjgl.glfw.GLFW;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
- * L'overlay de diagnostic à l'écran (C-73, fiche 5.60, ADR-192 D8) : {@code overlay.enabled} le montre,
- * {@code overlay.key} — le nom d'une touche du clavier tel que Minecraft le nomme, comme
- * {@code key.keyboard.f8} — le bascule hors de tout écran. Ses lignes ({@link OverlayReport}) se relèvent deux fois
- * par seconde, et seulement quand il se montre. F3 le masque, F1 aussi avec le reste de l'interface.
+ * L'overlay de diagnostic à l'écran (C-73, fiche 5.60, ADR-192 D8 et D11) : {@code overlay.enabled} le montre,
+ * {@link #TOGGLE} — sans touche au départ, à lier dans le menu Contrôles du jeu — le bascule hors de tout écran. Ses
+ * lignes ({@link OverlayReport}), dans la langue du jeu, se relèvent deux fois par seconde, et seulement quand il se
+ * montre. F3 le masque, F1 aussi avec le reste de l'interface.
  */
 public final class DiagnosticOverlay {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(DiagnosticOverlay.class);
     private static final int BACKGROUND = 0x90000000;
     private static final int TEXT = 0xFFE0E0E0;
     private static final int LINE = 10;
     private static final long PERIOD_NANOS = 500_000_000L;
+
+    /** La touche qui bascule l'overlay (ADR-192 D11), rangée avec les autres touches d'AXION. */
+    public static final KeyMapping TOGGLE = new KeyMapping(
+            "key.axion.overlay", KeyConflictContext.IN_GAME, InputConstants.UNKNOWN, VehicleKeys.CATEGORY);
 
     private static final OverlayVisibility VISIBILITY = new OverlayVisibility();
     private static final TickRate TICK_RATE = new TickRate();
     private static List<String> lines = List.of();
     private static long collectedAt;
     private static int hidden;
-    /** La dernière valeur d'{@code overlay.key} refusée, pour ne la dire qu'une fois. */
-    private static String refusedKey;
     /** Ce que le banc de rendu impose ; {@code null} hors essai. */
     private static Boolean forced;
 
@@ -70,6 +73,11 @@ public final class DiagnosticOverlay {
         public static void register(RegisterGuiOverlaysEvent event) {
             event.registerAboveAll("diagnostics", DiagnosticOverlay::render);
         }
+
+        @SubscribeEvent
+        public static void registerKey(RegisterKeyMappingsEvent event) {
+            event.register(TOGGLE);
+        }
     }
 
     /** La touche, et l'oubli à la déconnexion. */
@@ -79,15 +87,14 @@ public final class DiagnosticOverlay {
         private Events() {}
 
         @SubscribeEvent
-        public static void onKey(InputEvent.Key event) {
-            if (event.getAction() != GLFW.GLFW_PRESS || Minecraft.getInstance().screen != null) {
+        public static void onClientTick(TickEvent.ClientTickEvent event) {
+            if (event.phase != TickEvent.Phase.END) {
                 return;
             }
-            AxionConfig config = DashboardOverlay.client();
-            Optional<InputConstants.Key> bound = key(config.getString("overlay.key"));
-            if (bound.isPresent() && bound.get().equals(InputConstants.getKey(event.getKey(), event.getScanCode()))) {
-                VISIBILITY.toggle(config.getBoolean("overlay.enabled"));
+            for (int press = VehicleKeys.presses(TOGGLE); press > 0; press--) {
+                VISIBILITY.toggle(DashboardOverlay.client().getBoolean("overlay.enabled"));
                 collectedAt = 0;
+                lines = List.of();
             }
         }
 
@@ -120,23 +127,6 @@ public final class DiagnosticOverlay {
         return hidden;
     }
 
-    /** {@return la touche nommée, ou vide pour {@code unbound} et pour un nom inconnu, refusé au journal} */
-    public static Optional<InputConstants.Key> key(String name) {
-        if (name.isBlank() || name.equals("unbound")) {
-            return Optional.empty();
-        }
-        try {
-            return Optional.of(InputConstants.getKey(name));
-        } catch (RuntimeException unknown) {
-            if (!name.equals(refusedKey)) {
-                refusedKey = name;
-                LOGGER.warn("AXION : overlay.key = « {} » n'est pas un nom de touche (comme key.keyboard.f8 ou unbound) :"
-                        + " l'overlay reste sans raccourci", name);
-            }
-            return Optional.empty();
-        }
-    }
-
     private static void render(ForgeGui gui, GuiGraphics graphics, float partialTick, int width, int height) {
         Minecraft minecraft = Minecraft.getInstance();
         AxionRuntime runtime = RuntimeAccess.get();
@@ -156,6 +146,7 @@ public final class DiagnosticOverlay {
     }
 
     private static List<String> collect(Minecraft minecraft, AxionRuntime runtime, long now) {
+        Texts texts = I18n::get;
         MinecraftServer server = minecraft.getSingleplayerServer();
         OptionalDouble tps;
         if (server != null) {
@@ -180,8 +171,8 @@ public final class DiagnosticOverlay {
         RenderCapabilities capabilities = runtime.renderCapabilities();
         AxionRenderPass.FrameStats frame = AxionRenderPass.lastFrame();
         var render = new OverlayReport.Render(
-                capabilities == null ? "rendu : aucun backend" : capabilities.describe().get(0),
-                capabilities == null ? List.of() : capabilities.summary(),
+                capabilities == null ? texts.get("axion.diag.backend.none") : capabilities.backendLine(texts),
+                capabilities == null ? List.of() : capabilities.summary(texts),
                 frame == null ? 0 : frame.assemblies(), frame == null ? 0 : frame.withAsset(),
                 AxionRenderPass.lastTriangles(), AxionRenderPass.nativeDrawCalls(), AxionRenderPass.textureBytes(),
                 AxionRenderPass.meshBytes());
@@ -189,15 +180,16 @@ public final class DiagnosticOverlay {
         List<String> hooks = new ArrayList<>();
         for (HookGuard guard : runtime.guards().values()) {
             if (guard.isDisabled()) {
-                hooks.add(guard.name() + " après " + guard.consecutiveFailures() + " échecs consécutifs");
+                hooks.add(texts.get("axion.diag.overlay.hook_failures", guard.name(), guard.consecutiveFailures()));
             }
         }
         boolean operational = runtime.isOperational();
         Optional<String> simulation = operational && runtime.degradationLevel() > 0
                 ? Optional.of(SimulationJournal.describe(runtime.degradationLevel(), runtime.degradationP95Ns(),
-                        runtime.degradationBudgetNs()))
+                        runtime.degradationBudgetNs(), texts))
                 : Optional.empty();
-        var health = new OverlayReport.Health(runtime.nativeFault(), hooks, simulation, AxionRenderPass.gpuDegraded());
+        var health = new OverlayReport.Health(
+                runtime.nativeFault(), hooks, simulation, AxionRenderPass.gpuDegraded(texts));
 
         AxionConfig common = operational ? runtime.outcome().config() : null;
         AxionConfig own = DashboardOverlay.client();
@@ -207,7 +199,7 @@ public final class DiagnosticOverlay {
                 value = own.values().get(key);
             }
             return value instanceof Long limit ? limit : -1;
-        });
+        }, texts);
     }
 
     /**
@@ -247,7 +239,7 @@ public final class DiagnosticOverlay {
         }
         hidden = wrapped.size() - shown;
         if (hidden > 0) {
-            line(graphics, font, Component.literal("… " + hidden + " ligne(s) de plus").getVisualOrderText(),
+            line(graphics, font, Component.translatable("axion.diag.overlay.more", hidden).getVisualOrderText(),
                     4 + width / 2, 4 + (rows - 1) * LINE);
         }
     }

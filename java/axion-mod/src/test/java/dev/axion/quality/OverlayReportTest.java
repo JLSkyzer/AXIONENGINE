@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.axion.diag.OverlayReport;
+import dev.axion.diag.Texts;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -54,7 +55,7 @@ class OverlayReportTest {
     }
 
     private static String report(QualityController controller, OverlayReport.Health health) {
-        return String.join("\n", OverlayReport.lines(CLIENT, RENDER, controller, health, EXPORT, LIMITS));
+        return String.join("\n", OverlayReport.lines(CLIENT, RENDER, controller, health, EXPORT, LIMITS, Texts.FRENCH));
     }
 
     private static void has(String report, String... pieces) {
@@ -112,11 +113,11 @@ class OverlayReportTest {
     void inconnus() {
         var client = new OverlayReport.Client(30, OptionalDouble.of(14.26), true, 0, 0);
         var render = new OverlayReport.Render("backend VANILLA (shaderpack)", List.of(), 0, 0, 0, -1, 0, 0);
-        String report = String.join("\n", OverlayReport.lines(client, render, natif(), SAIN, null, LIMITS));
+        String report = String.join("\n", OverlayReport.lines(client, render, natif(), SAIN, null, LIMITS, Texts.FRENCH));
         has(report, "TPS ~14.3 (estimé)", "appels de dessin inconnus sous ce backend", "mémoire : native inconnue",
                 "corps actifs : inconnus", "budgets : export natif absent");
         var sans = new OverlayReport.Client(30, OptionalDouble.empty(), true, 0, 0);
-        has(String.join("\n", OverlayReport.lines(sans, render, natif(), SAIN, null, LIMITS)), "TPS inconnu");
+        has(String.join("\n", OverlayReport.lines(sans, render, natif(), SAIN, null, LIMITS, Texts.FRENCH)), "TPS inconnu");
     }
 
     @Test

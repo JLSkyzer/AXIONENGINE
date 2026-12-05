@@ -73,82 +73,89 @@ public final class OverlayReport {
      * @param health les fautes et les paliers
      * @param metricsJson l'export des métriques (R-502), ou {@code null}
      * @param limits la valeur d'une option de budget, ou -1 si elle n'existe pas
+     * @param texts la langue : celle du jeu du joueur (ADR-192 D11)
      */
     public static List<String> lines(Client client, Render render, QualityController quality, Health health,
-            String metricsJson, ToLongFunction<String> limits) {
+            String metricsJson, ToLongFunction<String> limits, Texts texts) {
         Map<String, JsonObject> metrics = metrics(metricsJson);
         List<String> lines = new ArrayList<>();
-        lines.add("AXION ENGINE — diagnostic");
-        lines.add("FPS " + client.fps() + " — " + tps(client));
+        lines.add(texts.get("axion.diag.overlay.title"));
+        lines.add(texts.get("axion.diag.overlay.fps", client.fps(), tps(client, texts)));
         lines.add(render.backend());
-        degradations(lines, quality, health);
-        lines.add("qualité :");
-        QualityCommands.report(quality).stream()
-                .filter(line -> !line.startsWith("pas encore livrés") && !line.startsWith("  dernier"))
-                .forEach(line -> lines.add("  " + line));
-        lines.add("assemblies : " + client.assemblies() + " connues du client, dont " + client.asleep()
-                + " endormies ; corps actifs : " + bodies(metrics));
-        lines.add("dessin : " + render.drawn() + " assemblies (" + render.withAsset() + " avec leur asset), "
-                + render.triangles() + " triangles, "
-                + (render.drawCalls() < 0 ? "appels de dessin inconnus sous ce backend"
-                        : render.drawCalls() + " appels de dessin"));
+        degradations(lines, quality, health, texts);
+        lines.add(texts.get("axion.diag.overlay.quality"));
+        QualityCommands.state(quality, texts).forEach(line -> lines.add("  " + line));
+        lines.add(texts.get("axion.diag.overlay.assemblies", client.assemblies(), client.asleep(),
+                bodies(metrics, texts)));
+        lines.add(texts.get("axion.diag.overlay.drawing", render.drawn(), render.withAsset(), render.triangles(),
+                render.drawCalls() < 0 ? texts.get("axion.diag.overlay.draw_calls_unknown")
+                        : texts.get("axion.diag.overlay.draw_calls", render.drawCalls())));
         JsonObject nativeMemory = metrics.get(PREFIX + "native_mem_bytes" + CONSUMED);
-        lines.add("mémoire : native " + (nativeMemory == null ? "inconnue" : mebibytes(value(nativeMemory)))
-                + " ; GPU : textures " + mebibytes(render.textureBytes()) + ", maillages "
-                + mebibytes(render.meshBytes()));
-        lines.add("déformation (assemblies déformées, mémoire) : avec la M6");
-        budgets(lines, metrics, limits);
+        lines.add(texts.get("axion.diag.overlay.memory",
+                nativeMemory == null ? texts.get("axion.diag.overlay.memory_unknown")
+                        : mebibytes(value(nativeMemory), texts),
+                mebibytes(render.textureBytes(), texts), mebibytes(render.meshBytes(), texts)));
+        lines.add(texts.get("axion.diag.overlay.deformation"));
+        budgets(lines, metrics, limits, texts);
         lines.addAll(render.capabilities());
         // Le signe de section ouvre un code de couleur dans la police de Minecraft.
         return lines.stream().map(line -> line.replace("\u00a7", "")).toList();
     }
 
-    private static String tps(Client client) {
+    private static String tps(Client client, Texts texts) {
         if (client.tps().isEmpty()) {
-            return "TPS inconnu";
+            return texts.get("axion.diag.overlay.tps_unknown");
         }
         String value = String.format(Locale.ROOT, "%.1f", client.tps().getAsDouble());
-        return client.tpsEstimated() ? "TPS ~" + value + " (estimé)" : "TPS " + value;
+        return texts.get(client.tpsEstimated() ? "axion.diag.overlay.tps_estimated" : "axion.diag.overlay.tps", value);
     }
 
     /** R-820 : une ligne lisible par dégradation active, avec sa cause. */
-    private static void degradations(List<String> lines, QualityController quality, Health health) {
+    private static void degradations(List<String> lines, QualityController quality, Health health, Texts texts) {
         List<String> active = new ArrayList<>();
-        health.nativeFault().ifPresent(fault -> active.add("contexte natif en faute : " + fault));
-        health.simulation().ifPresent(level -> active.add("simulation dégradée : " + level));
+        health.nativeFault().ifPresent(fault -> active.add(texts.get("axion.diag.overlay.native_fault", fault)));
+        health.simulation()
+                .ifPresent(level -> active.add(texts.get("axion.diag.overlay.simulation_degraded", level)));
         int depth = quality.renderDepth();
         if (depth > 0) {
-            active.add("rendu dégradé, " + depth + (depth == 1 ? " cran" : " crans")
-                    + quality.lastRenderDegradation().map(change -> " : " + change.cause()).orElse(""));
+            String cause = quality.lastRenderDegradation()
+                    .map(change -> texts.get("axion.diag.overlay.cause", change.cause(texts)))
+                    .orElse("");
+            active.add(texts.get(depth == 1 ? "axion.diag.overlay.render_degraded_one"
+                    : "axion.diag.overlay.render_degraded_many", depth, cause));
         }
         for (QualitySubsystem subsystem : QualitySubsystem.values()) {
             if (subsystem.delivered()) {
-                quality.constraint(subsystem).ifPresent(constraint -> active.add("qualité " + subsystem.token() + " : "
-                        + quality.level(subsystem).describe() + " — " + constraint));
+                quality.constraint(subsystem, texts).ifPresent(constraint -> active.add(texts.get(
+                        "axion.diag.overlay.constraint", subsystem.token(), quality.level(subsystem).describe(),
+                        constraint)));
             }
         }
-        health.gpu().ifPresent(level -> active.add("mémoire GPU : " + level));
-        health.disabledHooks().forEach(hook -> active.add("hook désactivé (E-1010) : " + hook));
-        lines.add(active.isEmpty() ? "dégradations actives : aucune" : "dégradations actives :");
+        health.gpu().ifPresent(level -> active.add(texts.get("axion.diag.overlay.gpu", level)));
+        health.disabledHooks().forEach(hook -> active.add(texts.get("axion.diag.overlay.hook", hook)));
+        lines.add(texts.get(active.isEmpty() ? "axion.diag.overlay.no_degradation"
+                : "axion.diag.overlay.degradations"));
         active.forEach(line -> lines.add("  " + line));
     }
 
-    private static String bodies(Map<String, JsonObject> metrics) {
+    private static String bodies(Map<String, JsonObject> metrics, Texts texts) {
         JsonObject active = metrics.get(PREFIX + "max_active_bodies" + CONSUMED);
         if (active == null) {
-            return "inconnus";
+            return texts.get("axion.diag.overlay.bodies_unknown");
         }
         JsonObject all = metrics.get("axion.entity.bodies");
-        return value(active) + (all == null ? "" : " sur " + value(all));
+        return all == null ? Long.toString(value(active))
+                : texts.get("axion.diag.overlay.bodies_of", value(active), value(all));
     }
 
     /** Chaque budget consommé de l'export, sa limite et ses dépassements ; les autres, nommés sur une ligne. */
-    private static void budgets(List<String> lines, Map<String, JsonObject> metrics, ToLongFunction<String> limits) {
+    private static void budgets(List<String> lines, Map<String, JsonObject> metrics, ToLongFunction<String> limits,
+            Texts texts) {
         if (metrics.isEmpty()) {
-            lines.add("budgets : export natif absent");
+            lines.add(texts.get("axion.diag.overlay.budgets_missing"));
             return;
         }
-        lines.add("budgets (consommé / limite) :");
+        lines.add(texts.get("axion.diag.overlay.budgets"));
         List<String> unused = new ArrayList<>();
         metrics.forEach((name, metric) -> {
             if (!name.startsWith(PREFIX) || !name.endsWith(CONSUMED)) {
@@ -163,33 +170,34 @@ public final class OverlayReport {
             }
             long limit = limits.applyAsLong(budget.indexOf('.') < 0 ? "budgets." + budget : budget);
             String unit = metric.has("unit") ? metric.get("unit").getAsString() : "";
-            StringBuilder line = new StringBuilder("  ").append(budget).append(" : ")
-                    .append(amount(value(metric), unit));
+            StringBuilder line = new StringBuilder(
+                    texts.get("axion.diag.overlay.budget", budget, amount(value(metric), unit, texts)));
             if (limit > 0) {
-                line.append(" / ").append(amount(limit, unit));
+                line.append(" / ").append(amount(limit, unit, texts));
             } else if (limit == 0) {
-                line.append(", sans limite");
+                line.append(texts.get("axion.diag.overlay.budget_no_limit"));
             }
             if (exceeded > 0) {
-                line.append(", ").append(exceeded).append(" dépassement(s)");
+                line.append(texts.get("axion.diag.overlay.budget_overruns", exceeded));
             }
             lines.add(line.toString());
         });
         if (!unused.isEmpty()) {
-            lines.add("budgets sans consommation : " + String.join(", ", unused));
+            lines.add(texts.get("axion.diag.overlay.budgets_unused", String.join(", ", unused)));
         }
     }
 
-    private static String amount(long value, String unit) {
+    private static String amount(long value, String unit, Texts texts) {
         return switch (unit) {
             case "ns" -> String.format(Locale.ROOT, "%.2f ms", value / 1.0e6);
-            case "bytes" -> mebibytes(value);
+            case "bytes" -> mebibytes(value, texts);
             default -> Long.toString(value);
         };
     }
 
-    private static String mebibytes(long bytes) {
-        return String.format(Locale.ROOT, "%.1f Mio", bytes / (double) (1 << 20));
+    private static String mebibytes(long bytes, Texts texts) {
+        return texts.get("axion.diag.overlay.mebibytes",
+                String.format(Locale.ROOT, "%.1f", bytes / (double) (1 << 20)));
     }
 
     private static long value(JsonObject metric) {

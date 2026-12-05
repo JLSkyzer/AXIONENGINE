@@ -147,7 +147,8 @@ player's side, the rendering and the quality too. Player names, identifiers and 
 
 In game, the **diagnostic overlay** keeps showing what costs and what is degraded, with the cause of each quality drop
 ([ADR-192](../../decisions/ADR-192.md) D8). In `axion-client.toml`, `overlay.enabled = true` shows it;
-`overlay.key = "key.keyboard.f8"` (any Minecraft key name) toggles it. F1 and F3 hide it. What matters comes first —
+the "Diagnostic overlay" key of the game's Controls menu (AXION ENGINE category, unbound at first) toggles it.
+F1 and F3 hide it. It speaks the language of the game, French or English. What matters comes first —
 degradations, quality, consumed budgets —, then the backend capabilities, by name (details: `/axion status`). Too long
 for your screen, it is written smaller. Times and budgets are those of your own process: on a remote server, read the
 simulation on the server (`/axion status`).

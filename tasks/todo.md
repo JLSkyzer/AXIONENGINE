@@ -4210,7 +4210,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              de composants et aux budgets mesurés en Java.
        - [ ] Grille D7 d'ADR-192 : écrite le 2026-12-05 ; trois manques répondus par Killian le même jour :
          - [x] D10 : forcer un niveau par l'API (`AxionApi.forceQuality`, R-848, A46) ; la priorité au joueur ;
-         - [ ] D11 : overlay et `/axion render quality` en FR et EN, touche de l'overlay dans le menu Contrôles ;
+         - [x] D11 : overlay et `/axion render quality` en FR et EN, touche de l'overlay dans le menu Contrôles
+           (`overlay.key` retirée, R-1776, A47) ;
          - [ ] D12 : distance et biais de LOD par assembly, à chaud et répliqués, remplaçant ceux de la definition
                (ADR-194).
   - [ ] **CAP-53, extension du parallélisme à proposer** (Killian, 2026-12-05 : « la prise du volant » — préparer le

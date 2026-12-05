@@ -15,6 +15,7 @@ import dev.axion.debug.DebugGeometry;
 import dev.axion.debug.DebugOverlays;
 import dev.axion.definition.Definition;
 import dev.axion.definition.VehicleExtensions;
+import dev.axion.diag.Texts;
 import dev.axion.forge.AxionEntity;
 import dev.axion.forge.RuntimeAccess;
 import dev.axion.lifecycle.AxionRuntime;
@@ -395,14 +396,18 @@ public final class AxionRenderPass {
     /** La dernière dégradation du budget GPU, dont la cause explique le palier en place. */
     private static GpuDegradation.Transition lastGpuDegradation;
 
-    /** {@return le palier du budget GPU hors du nominal, avec la cause du dernier cran pris (R-820), ou vide} */
-    static Optional<String> gpuDegraded() {
+    /**
+     * {@return le palier du budget GPU hors du nominal, avec la cause du dernier cran pris (R-820), ou vide}
+     *
+     * @param texts la langue
+     */
+    static Optional<String> gpuDegraded(Texts texts) {
         if (gpuDegradation == null || appliedGpuLevel() == GpuDegradation.Level.NOMINAL) {
             return Optional.empty();
         }
-        return Optional.of("palier " + appliedGpuLevel()
-                + (forcedGpuLevel != null ? " imposé par le banc" : lastGpuDegradation == null ? ""
-                        : " — " + lastGpuDegradation.describe()));
+        return Optional.of(texts.get("axion.diag.gpu.tier", appliedGpuLevel())
+                + (forcedGpuLevel != null ? texts.get("axion.diag.gpu.forced") : lastGpuDegradation == null ? ""
+                        : texts.get("axion.diag.gpu.transition", lastGpuDegradation.describe(texts))));
     }
 
     /** {@return les octets des maillages d'AXION sur le GPU, ou 0 sans backend} */

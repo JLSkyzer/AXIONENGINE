@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.axion.api.quality.QualityForceResult;
 import dev.axion.api.quality.QualityForceResult.Status;
 import dev.axion.api.quality.QualityHold;
+import dev.axion.diag.Texts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -58,9 +59,9 @@ class ModQualityTest {
         }
         assertEquals(QualityLevel.ULTRA, controller.level(QualitySubsystem.SKINNING));
         assertTrue(controller.renderDepth() > 0, "les autres crans se prennent toujours");
-        assertTrue(QualityCommands.describe(controller, QualitySubsystem.SKINNING)
+        assertTrue(QualityCommands.describe(controller, QualitySubsystem.SKINNING, Texts.FRENCH)
                         .startsWith("skinning : Q-4 (ultra), forcé par le mod cinema"),
-                QualityCommands.describe(controller, QualitySubsystem.SKINNING));
+                QualityCommands.describe(controller, QualitySubsystem.SKINNING, Texts.FRENCH));
         assertEquals(1, journal.size(), journal.toString());
         assertTrue(journal.get(0).contains("cinema") && journal.get(0).contains("skinning"), journal.get(0));
     }
@@ -108,15 +109,15 @@ class ModQualityTest {
         QualityController controller = natif(Map.of());
         QualityHold hold = held(mods(controller).force("cinema", "skinning", 4));
 
-        QualityCommands.set(controller, QualitySubsystem.SKINNING, "low");
+        QualityCommands.set(controller, QualitySubsystem.SKINNING, "low", Texts.FRENCH);
 
         assertEquals(QualityLevel.LOW, controller.level(QualitySubsystem.SKINNING));
         assertFalse(hold.active());
         assertFalse(hold.released());
-        String forced = QualityCommands.describe(controller, QualitySubsystem.SKINNING);
+        String forced = QualityCommands.describe(controller, QualitySubsystem.SKINNING, Texts.FRENCH);
         assertTrue(forced.contains("Q-1 (low), forcé") && forced.contains("le mod cinema"), forced);
 
-        QualityCommands.set(controller, QualitySubsystem.SKINNING, "auto");
+        QualityCommands.set(controller, QualitySubsystem.SKINNING, "auto", Texts.FRENCH);
 
         assertTrue(hold.active());
         assertEquals(QualityLevel.ULTRA, controller.level(QualitySubsystem.SKINNING));

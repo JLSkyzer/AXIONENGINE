@@ -174,8 +174,7 @@ class StatusReportTest {
     @DisplayName("R-1493 : la section rendu donne le backend du client et ce qu'il ne sait pas faire")
     void renduDuClient() {
         AxionRuntime runtime = new AxionRuntime((p, q) -> null);
-        runtime.setRenderCapabilities(RenderCapabilities.of(new BackendSelection.Selection(
-                BackendSelection.Kind.VANILLA, "render.backend = vanilla")));
+        runtime.setRenderCapabilities(RenderCapabilities.of(BackendSelection.select("vanilla", true, false)));
 
         String report = joined(StatusReport.of(runtime));
 

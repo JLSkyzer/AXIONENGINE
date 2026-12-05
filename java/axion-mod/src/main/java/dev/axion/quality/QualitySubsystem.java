@@ -1,5 +1,6 @@
 package dev.axion.quality;
 
+import dev.axion.diag.Texts;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -57,11 +58,21 @@ public enum QualitySubsystem {
      * @param level le niveau demandé
      */
     public Optional<String> refusal(QualityLevel level) {
+        return refusal(level, Texts.FRENCH);
+    }
+
+    /**
+     * {@return le même refus, dans la langue demandée}
+     *
+     * @param level le niveau demandé
+     * @param texts la langue
+     */
+    public Optional<String> refusal(QualityLevel level, Texts texts) {
         if (highest == null) {
-            return Optional.of(token() + " arrive en " + later);
+            return Optional.of(texts.get("axion.diag.quality.arrives", token(), later));
         }
         if (level.value() > highest.value()) {
-            return Optional.of(token() + " " + level.describe() + " arrive en " + later);
+            return Optional.of(texts.get("axion.diag.quality.level_arrives", token(), level.describe(), later));
         }
         return Optional.empty();
     }

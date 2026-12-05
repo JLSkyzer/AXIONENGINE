@@ -1,5 +1,7 @@
 package dev.axion.render;
 
+import dev.axion.diag.Texts;
+
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -76,23 +78,25 @@ public final class GpuDegradation {
 
         /** {@return la transition dite pour le journal, cause comprise} */
         public String describe() {
-            String cause = bytes + " octets tenus pour un budget de " + budgetBytes
-                    + " (budgets.gpu_mem_bytes)";
+            return describe(Texts.FRENCH);
+        }
+
+        /**
+         * {@return la même ligne, dans la langue demandée}
+         *
+         * @param texts la langue
+         */
+        public String describe(Texts texts) {
+            String cause = texts.get("axion.diag.gpu.cause", bytes, budgetBytes);
             return switch (to) {
                 case FORCED_LOD_1, FORCED_LOD_2 -> degrades()
-                        ? "budget GPU dépassé par des assets visibles — palier " + from + " → " + to
-                                + " : LOD forcé de " + to.lodBias() + " niveau(x), " + to.mipSkip()
-                                + " mip(s) de texture retiré(s), " + cause
-                        : "budget GPU tenu depuis 30 s — palier " + from + " → " + to + ", " + cause;
+                        ? texts.get("axion.diag.gpu.forced_lod", from, to, to.lodBias(), to.mipSkip(), cause)
+                        : texts.get("axion.diag.gpu.held", from, to, cause);
                 case UNLOADING -> degrades()
-                        ? "budget GPU dépassé — palier " + from + " → " + to
-                                + " : déchargement des assets non visibles, " + evicted
-                                + " asset(s) déchargé(s), " + cause
-                        : "budget GPU tenu depuis 30 s — palier " + from + " → " + to + ", " + cause;
-                case UNRESOLVED -> "budget GPU dépassé malgré le LOD forcé — palier " + from
-                        + " → " + to + ", " + cause + " ; le dernier levier de R-750, la qualité de"
-                        + " déformation, arrive avec la M6";
-                case NOMINAL -> "budget GPU tenu depuis 30 s — palier " + from + " → " + to + ", " + cause;
+                        ? texts.get("axion.diag.gpu.unloading", from, to, evicted, cause)
+                        : texts.get("axion.diag.gpu.held", from, to, cause);
+                case UNRESOLVED -> texts.get("axion.diag.gpu.unresolved", from, to, cause);
+                case NOMINAL -> texts.get("axion.diag.gpu.held", from, to, cause);
             };
         }
     }

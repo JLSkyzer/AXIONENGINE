@@ -1,8 +1,8 @@
 package dev.axion.diag;
 
 /**
- * Si l'overlay de diagnostic se montre (ADR-192 D8) : {@code overlay.enabled}, que la touche bascule jusqu'à ce que
- * l'option change. Logique pure.
+ * Si l'overlay de diagnostic se montre (ADR-192 D8) : {@code overlay.enabled}, que la touche des Contrôles (D11)
+ * bascule jusqu'à ce que l'option change. Logique pure.
  */
 public final class OverlayVisibility {
 

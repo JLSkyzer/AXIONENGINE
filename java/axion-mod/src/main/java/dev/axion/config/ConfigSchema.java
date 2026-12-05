@@ -1629,14 +1629,6 @@ public final class ConfigSchema {
                     false,
                     "Affiche l'overlay de diagnostic."),
             new Option(
-                    "overlay.key",
-                    Kind.STRING,
-                    "unbound",
-                    new Domain(DomainKind.FREE_TEXT, 0.0, 0.0, List.of()),
-                    true,
-                    false,
-                    "Touche du clavier qui bascule l'overlay, nommée comme Minecraft la nomme (key.keyboard.f8). unbound le laisse sans raccourci."),
-            new Option(
                     "hud.dashboard",
                     Kind.BOOLEAN,
                     true,

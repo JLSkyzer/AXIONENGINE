@@ -1,5 +1,7 @@
 package dev.axion.render;
 
+import dev.axion.diag.Texts;
+
 /**
  * Choix du backend de rendu (R-1490, ADR-118) — logique pure, sans Forge.
  *
@@ -23,10 +25,25 @@ public final class BackendSelection {
      * Résultat d'un choix.
      *
      * @param kind backend retenu
-     * @param reason pourquoi, tel que le journal l'affichera (R-1493 : entrée unique au
-     *     démarrage du backend)
+     * @param why la clé de la raison
+     * @param requested la valeur de {@code render.backend} que la raison cite
      */
-    public record Selection(Kind kind, String reason) {}
+    public record Selection(Kind kind, String why, String requested) {
+
+        /** {@return pourquoi, tel que le journal l'affichera (R-1493 : entrée unique au démarrage du backend)} */
+        public String reason() {
+            return reason(Texts.FRENCH);
+        }
+
+        /**
+         * {@return la même raison, dans la langue demandée}
+         *
+         * @param texts la langue
+         */
+        public String reason(Texts texts) {
+            return texts.get(why, requested);
+        }
+    }
 
     private BackendSelection() {}
 
@@ -56,19 +73,18 @@ public final class BackendSelection {
     public static Selection select(
             String requested, boolean nativeAvailable, boolean shaderpackActive, boolean vanillaLighting) {
         if (shaderpackActive) {
-            return new Selection(Kind.VANILLA, "shaderpack en usage : backend vanilla obligatoire");
+            return new Selection(Kind.VANILLA, "axion.diag.backend.shaderpack", "");
         }
         if ("vanilla".equals(requested)) {
-            return new Selection(Kind.VANILLA, "render.backend = vanilla");
+            return new Selection(Kind.VANILLA, "axion.diag.backend.requested", "vanilla");
         }
         String asked = "native".equals(requested) ? "native" : "auto";
         if (vanillaLighting && "auto".equals(asked)) {
-            return new Selection(Kind.VANILLA, "éclairage forcé à Q-0 : backend vanilla");
+            return new Selection(Kind.VANILLA, "axion.diag.backend.lighting_off", asked);
         }
         if (nativeAvailable) {
-            return new Selection(Kind.NATIVE, "render.backend = " + asked);
+            return new Selection(Kind.NATIVE, "axion.diag.backend.requested", asked);
         }
-        return new Selection(
-                Kind.VANILLA, "render.backend = " + asked + ", backend natif indisponible : repli vanilla");
+        return new Selection(Kind.VANILLA, "axion.diag.backend.unavailable", asked);
     }
 }

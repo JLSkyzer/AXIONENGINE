@@ -1,5 +1,7 @@
 package dev.axion.quality;
 
+import dev.axion.diag.Texts;
+
 /**
  * Ce que le profil initial dit de la machine (ADR-192 D7) : les cœurs, et la mémoire vidéo quand une extension du
  * contexte la donne. Les deux niveaux livrés en M5 n'en dépendent pas : ils sont dits, et serviront aux
@@ -23,11 +25,20 @@ public record Hardware(int cores, long videoMemoryKib, Source source) {
 
     /** {@return la machine dite en une ligne} */
     public String describe() {
+        return describe(Texts.FRENCH);
+    }
+
+    /**
+     * {@return la même ligne, dans la langue demandée}
+     *
+     * @param texts la langue
+     */
+    public String describe(Texts texts) {
         String memory = switch (source) {
-            case NVX -> videoMemoryKib / 1024 + " Mio au total (GL_NVX_gpu_memory_info)";
-            case ATI -> videoMemoryKib / 1024 + " Mio libres (GL_ATI_meminfo)";
-            case UNKNOWN -> "inconnue";
+            case NVX -> texts.get("axion.diag.hardware.nvx", videoMemoryKib / 1024);
+            case ATI -> texts.get("axion.diag.hardware.ati", videoMemoryKib / 1024);
+            case UNKNOWN -> texts.get("axion.diag.hardware.unknown");
         };
-        return "cœurs : " + cores + " ; mémoire vidéo : " + memory;
+        return texts.get("axion.diag.hardware.line", cores, memory);
     }
 }

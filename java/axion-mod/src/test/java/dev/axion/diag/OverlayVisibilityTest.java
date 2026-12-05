@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** ADR-192 D8 : {@code overlay.enabled} dit si l'overlay se montre, {@code overlay.key} le bascule. */
+/** ADR-192 D8 : {@code overlay.enabled} dit si l'overlay se montre, la touche des Contrôles le bascule (D11). */
 class OverlayVisibilityTest {
 
     private final OverlayVisibility visibility = new OverlayVisibility();
