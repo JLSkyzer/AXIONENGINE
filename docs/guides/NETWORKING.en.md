@@ -107,6 +107,11 @@ When it is off, the vehicle is shown like the others, interpolated; switching fr
 too. The client paces its own input queue on the server (protocol 10): it keeps it as short as it can, one input per
 tick, so as to add no latency.
 
+The first time a player takes the wheel after launching the game would otherwise pay, on the game thread, for loading
+the classes of that path. On the first connection to a remote server, a low-priority background thread loads them and
+rehearses the prediction logic on made-up data ([ADR-195](../decisions/ADR-195.md)). There is nothing to configure; in
+single player, nothing starts.
+
 The client log says so, once per change:
 
 | Line (AXION's logs are in French) | When |
@@ -115,6 +120,7 @@ The client log says so, once per change:
 | `AXION : prédiction coupée — <cause>` | it turns off, or its cause changes: latency, correction rate, a setting |
 | `AXION : prédiction rétablie` | the cause has gone |
 | `AXION : prédiction : monde prédit fermé` | the player gets out, or prediction turns off |
+| `AXION : prédiction échauffée en arrière-plan : <n> classes, <m> ms` | after the first connection to a remote server; `échauffée en partie`, followed by the causes, if a step failed |
 
 ## What can be tuned
 

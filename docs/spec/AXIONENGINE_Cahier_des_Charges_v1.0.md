@@ -5284,6 +5284,7 @@ seq          varint
 - R-1682 : réconciliation : historique de 64 entrées, rejeu depuis l'état serveur ; si le rejeu dépasse son budget (`net.prediction_replay_budget_ns`), le client accepte l'état serveur sans rejeu. La reprise se lisse à l'écran en 200 ms, ou se téléporte au-delà de `net.snap_threshold` (ADR-168 D5).
 - R-1683 : la prédiction est désactivable et automatiquement désactivée au-delà de `net.prediction_max_ping` (400 ms) ou si la part des 100 dernières corrections qui l'ont démentie (rejouées, ou acceptées sans rejeu) dépasse `net.prediction_max_corrections`. Coupée par sa latence, elle se rétablit sous `net.prediction_reenable_ratio` × `net.prediction_max_ping` ; coupée par son taux, elle se retente 100 corrections plus tard (ADR-168 D8, amendements A18 et A19).
 - R-1684 : le serveur applique une entrée par tick et par siège, dans l'ordre des séquences ; la file d'un client qui la règle (octet de cadence) ne rattrape qu'au-delà de 10 entrées, celle d'un autre au-delà de 2 ; immobile, une file rattrape aussi les entrées égales à celle qu'elle applique (ADR-168 D3, précision 6e).
+- R-1685 : **la prédiction s'échauffe à la connexion** (ADR-195, amendement A49, CAP-53). À la première connexion à un serveur distant, un fil de fond de basse priorité initialise les classes du chemin de la prédiction, désignées par référence dans le code, et répète à blanc sa logique pure sur des données inventées. Il ne touche ni le contexte natif (R-450), ni le niveau, ni un objet vivant de Minecraft. Une faute se journalise une fois et ne change rien d'autre. Rien ne part sur une connexion en mémoire, qui n'a pas de monde prédit. Aucune option.
 
 ## 21.9 Sécurité réseau
 
@@ -8121,6 +8122,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A46 | 2026-12-05 | ADR-192 D10, décision de Killian (priorité au joueur) ; mis en œuvre le jour même | 5.64 : R-848 ; 23.2 : `AxionApi.forceQuality`, `QualityHold`, `QualityForceResult` | un mod ne pouvait forcer aucun niveau (grille D7 d'ADR-192, axe API) |
 | A47 | 2026-12-05 | ADR-192 D11, décision de Killian ; mis en œuvre le jour même | 5.60 : R-1776 ; A.3 : `overlay.key` retirée, la touche passe aux Contrôles du jeu | l'overlay et `/axion render quality` ne parlaient que français, et la touche de l'overlay était une option (grille D7 d'ADR-192, axe présentation) |
 | A48 | 2026-12-05 | ADR-194, accepté par Killian ; mis en œuvre le jour même | 23.4 : R-1786 ; 5.58 : `/axion view` ; 22.2 : `axion:render_distance`, `axion:lod_bias` ; 23.2 : `renderDistance`, `lodBias` et leurs écritures ; protocole 23 | la section `render` ne se réglait que par definition (grille D7 d'ADR-192, axe instance) |
+| A49 | 2026-12-05 | ADR-195, accepté par Killian ; mis en œuvre le jour même | 21.8 : R-1685 | la première prise du volant d'un lancement payait l'échauffement de la JVM au fil du jeu (CAP-53) |
 
 ---
 

@@ -104,8 +104,29 @@ essai à 100 ms par sens, gigue de 0 à 20 ms, véhicule `axion:test/vehicule` ;
 - **Lecture** : l'image longue est surtout l'échauffement de la JVM, pas la préparation du monde. Proposition :
   [ADR-195](../decisions/ADR-195.md).
 
+## Après l'échauffement (ADR-195 D2, 03:28 à 03:38)
+
+Le code livré, sous la même instrumentation temporaire. Six lancements alternés, avec puis sans échauffement (sans :
+son démarrage neutralisé le temps du lancement) ; même essai à 100 ms par sens, gigue de 0 à 20 ms ; verrou des
+lancements Minecraft tenu, aucun autre jeu lancé. T-415 et T-416 réussis aux six. **Trois passes par réglage.**
+
+| prise du volant à froid (ms) | ouverture | premier pas | total |
+|---|---|---|---|
+| avec échauffement | 4,0 / 4,3 / 4,3 | 30,1 / 35,8 / 27,2 | **34 / 40 / 32** |
+| sans échauffement | 36,6 / 54,7 / 36,3 | 131,2 / 65,1 / 82,8 | **168 / 120 / 119** |
+| à chaud, réouverture (les six) | 0,1 à 0,2 | 2,1 à 2,2 | 2,2 à 2,4 |
+
+- Médiane à froid : 34 ms avec l'échauffement, 120 ms sans.
+- L'échauffement lui-même : 110 classes en 346 à 518 ms, au fil de fond. Dans cet essai le volant est pris environ deux
+  secondes après la connexion : il avait fini.
+- Ce qui reste au premier pas à froid, avec échauffement : tuiles du niveau 14 à 18 ms ; proxies, contrôle et
+  paramètres 10 à 15 ms ; monde prédit 1,9 à 2,6 ms, dont 1,4 à 2,1 ms d'appel natif. Le premier de ces postes touche
+  le niveau, que le fil de fond ne lit pas.
+- Le deuxième pas ne change pas : 7,0 à 10,5 ms avec, 7,6 à 9,3 ms sans.
+
 ## Suite
 
 Avec les mesures du serveur, du client, des sous-pas, des attaches et de l'animation, la partie mesure de CAP-53 est
-faite pour les sous-systèmes relevés. L'extension du parallélisme se propose à Killian et se décide dans un ADR avant
-tout code (C-16).
+faite pour les sous-systèmes relevés. La prise du volant est traitée par l'échauffement
+([ADR-195](../decisions/ADR-195.md)), sans parallélisme ; toute autre extension se propose à Killian et se décide dans un
+ADR avant tout code (C-16).

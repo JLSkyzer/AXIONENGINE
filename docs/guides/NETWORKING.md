@@ -106,6 +106,11 @@ Coupée, le véhicule s'affiche comme les autres, interpolé ; le passage d'un a
 client règle lui-même la file de ses entrées au serveur (protocole 10) : il la tient au plus juste, une entrée par tick,
 pour n'ajouter aucune latence.
 
+La première prise du volant d'un lancement paierait sinon, au fil du jeu, le chargement des classes de ce chemin. À la
+première connexion à un serveur distant, un fil de fond de basse priorité les charge et répète à blanc la logique de la
+prédiction sur des données inventées ([ADR-195](../decisions/ADR-195.md)). Il n'y a rien à régler ; en solo, rien ne
+part.
+
 Le journal du client le dit, une fois par changement :
 
 | Ligne | Quand |
@@ -114,6 +119,7 @@ Le journal du client le dit, une fois par changement :
 | `AXION : prédiction coupée — <cause>` | elle se coupe, ou sa cause change : la latence, le taux de corrections, un réglage |
 | `AXION : prédiction rétablie` | la cause a cessé |
 | `AXION : prédiction : monde prédit fermé` | le joueur descend, ou la prédiction se coupe |
+| `AXION : prédiction échauffée en arrière-plan : <n> classes, <m> ms` | après la première connexion à un serveur distant ; `échauffée en partie`, suivi des causes, si une étape a échoué |
 
 ## Ce qui se règle
 

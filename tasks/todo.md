@@ -4007,7 +4007,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            definition ; ABI 45, schéma 9. Tranches : 1 couplage natif et ABI 45 (FAITE le 2026-12-02) ; 2 schéma 9, compilation, validateur (FAITE le 2026-12-02,
            preuve en jeu le même jour : `test/joints/engrenage`, GameTest `adr188_unCouplageEntraineLaSecondeRoue`) ; **intermittent à surveiller** (2026-12-03) : `adr188_unRapportRegleEnRouteEstSuivi` a échoué
            3 fois sur 8 lancements locaux (« première roue a encore avancé de 0,5 rad : -2,86 puis -9,14 ») avant et après le cumul de l'angle ; le test
-           dit maintenant les angles lus à l'échec, la cause reste à trouver à la prochaine occurrence ;
+           dit maintenant les angles lus à l'échec, la cause reste à trouver à la prochaine occurrence ; **trouvée et corrigée le 2026-12-04** (le test lisait les corps par leur rang) ;
            3 rapport réglable par instance (FAITE le 2026-12-02 : `coupling.<nom>.ratio` en valeur absolue,
            `SET_PARAMETERS` de 168 octets, ABI 46) ; 4 échelle d'une definition (FAITE le 2026-12-02 : `scale` au schéma 9,
            option d'asset `definition_scale`, variante du registre, `DefinitionScale`, `COMPILER_VERSION` 16, GameTest
@@ -4061,7 +4061,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
      - [x] CAP-52 : `japicmp` en CI (Killian, 2026-12-03) — fait le 2026-12-04 : `tools/ci/api_compat.py`, job
            `api-compat`, référence dans `java/axion-api/api-reference.txt`. Au prononcé de M5 : surface `@Stable` et
            référence avancée.
-     - [ ] CAP-53 : mesurer les autres sous-systèmes, puis proposer l'extension du parallélisme sans la coder (Killian,
+     - [x] CAP-53 : mesurer les autres sous-systèmes, puis proposer l'extension du parallélisme sans la coder (Killian,
            2026-12-03).
        - [x] 2026-12-03 : attaches, corde et treuil selon le pas physique (`docs/mesures/CAP-53-attaches-2026-12-03.md`) —
              la corde s'allonge selon la fréquence (101 / 155 / 269 mm à 30 / 60 / 120 Hz sous 500 kg) : rien changé,
@@ -4073,7 +4073,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [x] 2026-12-05 : prédiction du client (`docs/mesures/CAP-53-prediction-2026-12-05.md`, métriques
              `axion.prediction.*`) : premier pas 85 ms (monde prédit ouvert), puis p50 0,7 ms, p99 8 à 9 ms ; rejeux
              nés du contact avec le véhicule garé, remorqueuse à 48 % démentis, sous le plafond de 50 %. Campagne
-             corrigée (entrée propre à chaque lancement, monde neuf). Reste : la proposition d'extension (Killian).
+             corrigée (entrée propre à chaque lancement, monde neuf). La proposition d'extension : ADR-195.
      - [x] Traque de `adr188_unRapportRegleEnRouteEstSuivi` — cause trouvée le 2026-12-04 : le test lisait les corps par
            leur rang, l'arène de Rapier le change (voir `lessons.md`) ; corrigé avec le test jumeau, échoué en CI. Historique :
            passes de GameTests une par une autorisées (5 au plus,
@@ -4215,10 +4215,11 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
          - [x] D12 : distance et biais de LOD par assembly, à chaud et répliqués, remplaçant ceux de la definition
                (ADR-194, accepté et mis en œuvre le 2026-12-05 : R-1786, A48, protocole AXION-23).
   - [x] CAP-53, prise du volant décomposée (2026-12-05) : à froid 116 à 196 ms, à chaud environ 4 ms ; préchargement
-        des classes à la connexion : 64 ms (prototype). [ADR-195](../docs/decisions/ADR-195.md) **proposé** : échauffer
-        en arrière-plan, pas de parallélisme.
-  - [ ] **CAP-53, extension du parallélisme à proposer** (Killian, 2026-12-05 : « la prise du volant » — préparer le
-        monde prédit hors du thread du jeu) : ADR à écrire, **sans le coder**.
+        des classes à la connexion : 64 ms (prototype). [ADR-195](../docs/decisions/ADR-195.md) **accepté** par Killian
+        (échauffement) et FAIT le même jour (R-1685, A49) : à froid 32 à 40 ms avec, 119 à 168 ms sans, trois passes
+        chacun. Rien de plus proposé.
+  - [x] **CAP-53, extension du parallélisme à proposer** (Killian, 2026-12-05 : « la prise du volant ») : proposée et
+        tranchée par ADR-195 — pas de parallélisme, la mesure contredisait la prémisse.
   - [x] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,
     `lod_bias`, `decals`, acceptée par le schéma et lue nulle part). Décision de Killian le 2026-12-04 :
     **appliquer** `max_distance` et `lod_bias` par definition en M5, **accepter avec un avertissement**
