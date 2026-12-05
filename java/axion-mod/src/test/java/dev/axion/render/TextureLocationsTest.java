@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.axion.asset.AssetRegistry;
 import dev.axion.asset.MaterialTransfer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,22 @@ class TextureLocationsTest {
         // Deux chargements du même asset ne partagent jamais un nom.
         assertTrue(!TextureLocations.registered(ASSET, 7, TextureKey.plain(0))
                 .equals(TextureLocations.registered(ASSET, 8, TextureKey.plain(0))));
+    }
+
+    @Test
+    @DisplayName("ADR-189 : la variante à une autre échelle enregistre ses textures sous un nom qu'une ResourceLocation admet")
+    void uneVarianteAEchelleADesNomsAdmis() {
+        String variante = AssetRegistry.variantPath(ASSET, 1.3);
+        String[] noms = {
+            TextureLocations.registered(variante, 7, TextureKey.plain(2)),
+            TextureLocations.registered(variante, 7, TextureKey.cutout(2, 0.5f)),
+            TextureLocations.registered(variante, 7, TextureKey.masked(1, 0, 0.5f)),
+            TextureLocations.atlas(variante, 7, 0)};
+        for (String nom : noms) {
+            assertTrue(nom.matches("axion:[a-z0-9/._-]+"), nom);
+        }
+        // La ressource d'une variante se lit où se lit celle de son asset.
+        assertEquals("axion:axion/models/test/tex/a.png", TextureLocations.resolveResource(variante, "tex/a.png"));
     }
 
     @Test

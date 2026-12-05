@@ -14,6 +14,9 @@ public final class TextureLocations {
     /** Ce qu'admet le chemin d'une {@code ResourceLocation}. */
     private static final Pattern RESOURCE_PATH = Pattern.compile("[a-z0-9/._-]+");
 
+    /** Ce qu'il n'admet pas. */
+    private static final Pattern FORBIDDEN = Pattern.compile("[^a-z0-9/._-]");
+
     private TextureLocations() {}
 
     /**
@@ -68,8 +71,7 @@ public final class TextureLocations {
      * @param key texture et variante
      */
     public static String registered(String asset, long load, TextureKey key) {
-        String base = NAMESPACE + ":texture/" + asset.replace(':', '/') + "/" + load + "/"
-                + (key.white() ? "blanc" : Integer.toString(key.rank()));
+        String base = prefix(asset, load) + (key.white() ? "blanc" : Integer.toString(key.rank()));
         String threshold = Integer.toHexString(Float.floatToIntBits(key.threshold()));
         if (key.masked()) {
             return base + "/masque/" + key.mask() + "/" + threshold;
@@ -88,6 +90,15 @@ public final class TextureLocations {
      * @param page rang de la page parmi celles du chargement
      */
     public static String atlas(String asset, long load, int page) {
-        return NAMESPACE + ":texture/" + asset.replace(':', '/') + "/" + load + "/atlas/" + page;
+        return prefix(asset, load) + "atlas/" + page;
+    }
+
+    /**
+     * Le début d'un nom enregistré. La variante d'un asset à une autre échelle porte une marque ({@code #scale=}, ADR-189)
+     * qu'une {@code ResourceLocation} refuse : chaque caractère refusé devient {@code _}. Le numéro de chargement suffit à
+     * garder les noms uniques.
+     */
+    private static String prefix(String asset, long load) {
+        return NAMESPACE + ":texture/" + FORBIDDEN.matcher(asset.replace(':', '/')).replaceAll("_") + "/" + load + "/";
     }
 }
