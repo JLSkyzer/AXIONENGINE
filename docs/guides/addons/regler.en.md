@@ -356,6 +356,16 @@ scale on the next tick, like a reload: its occupants keep their seat, its veloci
 it is. The scale is saved with the assembly. See [an instance's scale](../PHYSICS.en.md#an-instances-scale) for the bounds and
 the variant cap (`content.max_scale_variants`). An assembly listener receives it: `scaled(assembly, from, to)`.
 
+Its **draw distance** and **LOD bias** are set per instance too — `/axion view`, or the API:
+
+```java
+assembly.setRenderDistance(OptionalDouble.of(80));   // on the server; empty: the definition's
+assembly.setLodBias(OptionalInt.of(2));              // from -2 to 3; empty: the definition's
+```
+
+See [distance and detail of one assembly](../RENDERING.en.md#distance-and-detail-of-one-assembly), and the tracking
+range beyond which Minecraft no longer sends the assembly.
+
 An administrator **names** an assembly, like any entity: `/axion rename <target> <name>`. The name shows above it and
 is saved.
 

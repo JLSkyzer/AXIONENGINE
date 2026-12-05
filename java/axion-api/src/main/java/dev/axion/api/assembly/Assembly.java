@@ -3,6 +3,8 @@ package dev.axion.api.assembly;
 import dev.axion.api.Experimental;
 import dev.axion.api.content.DefinitionRef;
 
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.UUID;
 import net.minecraft.world.entity.Entity;
 
@@ -204,6 +206,54 @@ public interface Assembly {
      */
     default void setScale(double factor) {
         throw new UnsupportedOperationException("setScale : cette assembly ne se met pas à l'échelle");
+    }
+
+    /**
+     * {@return la distance de dessin que l'assembly règle pour elle seule, en blocs (ADR-194) ; vide : celle de sa
+     * definition vaut ({@code render.max_distance})} Au client, celle que le serveur a annoncée. Thread : quelconque.
+     */
+    default OptionalDouble renderDistance() {
+        return OptionalDouble.empty();
+    }
+
+    /**
+     * {@return le biais de LOD que l'assembly règle pour elle seule (ADR-194) ; vide : celui de sa definition vaut
+     * ({@code render.lod_bias})} Au client, celui que le serveur a annoncé. Thread : quelconque.
+     */
+    default OptionalInt lodBias() {
+        return OptionalInt.empty();
+    }
+
+    /**
+     * Règle la distance de dessin de l'assembly (ADR-194). Elle remplace celle de sa definition ; les réglages du joueur
+     * restent respectés : la distance de dessin est la plus courte des deux. Elle se sauve avec l'assembly et chaque
+     * joueur qui la suit la reçoit. Minecraft n'envoie une assembly à un joueur que dans la portée de suivi de son type
+     * d'entité (96 blocs, ou la distance de vue du serveur si elle est plus courte) : une distance plus grande ne fait
+     * rien voir de plus loin.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param blocks la distance, de 0 à 100 000 ; vide : rendre l'assembly à sa definition
+     * @throws IllegalArgumentException hors bornes
+     * @throws IllegalStateException chez un client
+     */
+    default void setRenderDistance(OptionalDouble blocks) {
+        throw new UnsupportedOperationException("setRenderDistance : cette assembly ne règle pas son dessin");
+    }
+
+    /**
+     * Règle le biais de LOD de l'assembly (ADR-194) : négatif, plus de détail ; positif, moins. Il remplace celui de sa
+     * definition et s'ajoute à celui du joueur et de la dégradation, la somme bornée de -2 à 3. Il se sauve avec
+     * l'assembly et chaque joueur qui la suit le reçoit.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param bias le biais, de -2 à 3 ; vide : rendre l'assembly à sa definition
+     * @throws IllegalArgumentException hors bornes
+     * @throws IllegalStateException chez un client
+     */
+    default void setLodBias(OptionalInt bias) {
+        throw new UnsupportedOperationException("setLodBias : cette assembly ne règle pas son dessin");
     }
 
     /**

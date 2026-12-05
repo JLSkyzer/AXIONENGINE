@@ -37,6 +37,8 @@ axion:sha     string    empreinte SHA-256 du contenu de cette definition, en hex
 axion:energy  compound  contenu de chaque réserve d'énergie, par nom (ADR-176 D3, ADR-182), absente sans énergie
 axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), absente si aucun pneu n'est usé
 axion:scale   double    facteur d'échelle de l'instance (ADR-189 D4), de 0,1 à 10, absente : 1
+axion:render_distance double  distance de dessin de l'instance (ADR-194 D4), en blocs, absente : celle de la definition
+axion:lod_bias int      biais de LOD de l'instance (ADR-194 D4), de -2 à 3, absente : celui de la definition
 ```
 
 - **`axion:bodies`**, pour chaque corps autre que le corps racine : `node u32` (node racine du corps dans
@@ -71,6 +73,13 @@ nombre de 0,1 à 10 se lit 1, et se dit au journal. C'est une clé optionnelle d
 lecteur d'avant l'ignore (il la garde et la réécrit, comme toute clé qu'il ne comprend pas, R-1710) et rend l'instance à
 l'échelle de sa definition — avec un état écrit à l'échelle `f`, ses corps secondaires s'y trouvent à une distance qui n'est pas
 la leur : à ne pas lire avec une version qui ne connaît pas ADR-189.
+
+### `axion:render_distance` et `axion:lod_bias`
+
+La distance de dessin (en blocs, de 0 à 100 000) et le biais de LOD (de -2 à 3) que l'assembly règle pour elle seule
+(ADR-194). Chaque clé n'est écrite que si la valeur est réglée ; absente, la section `render` de la definition vaut. Une
+valeur illisible ou hors bornes se lit comme l'absence, et se dit au journal en nommant la clé. Clés optionnelles du
+schéma 6 : le format garde sa version, un lecteur d'avant les garde, les réécrit et les ignore (R-1710).
 
 ### `axion:atts`
 

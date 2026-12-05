@@ -933,7 +933,7 @@ public final class AxionRenderPass {
         FRAME_DECISIONS.clear();
         DEBUG.forgetAnimation();
         NativeCulling active = culling;
-        List<RenderBackend.Assembly> all = withinDefinitionReach(event.getCamera().getPosition(), loaded);
+        List<RenderBackend.Assembly> all = withinDrawDistance(event.getCamera().getPosition(), loaded);
         if (all.isEmpty()) {
             return all;
         }
@@ -968,7 +968,7 @@ public final class AxionRenderPass {
         for (int rank = 0; rank < count; rank++) {
             RenderBackend.Assembly assembly = all.get(candidates[rank]);
             Rig known = runtime == null ? null : known(runtime, assembly.entity());
-            biases[rank] = known == null ? 0 : known.render().lodBiasFlags();
+            biases[rank] = effectiveRender(assembly.entity(), known).lodBiasFlags();
             ProceduralTracks.Frame frame = known == null || (known.tracks().isEmpty() && known.weights().isEmpty())
                     ? null : frameOf(assembly.entity(), partialTick, renderTick);
             ProceduralTracks.Pose pose = frame == null || known.tracks().isEmpty() ? null
@@ -1083,11 +1083,19 @@ public final class AxionRenderPass {
     }
 
     /**
-     * {@return les assemblies que le {@code render.max_distance} de leur definition laisse dessiner (R-1785)} La
+     * {@return ce qui vaut pour dessiner cette assembly : ce qu'elle règle (ADR-194), sinon sa definition (R-1785)} Sans
+     * definition lisible, seul son réglage compte.
+     */
+    private static DefinitionRender effectiveRender(AxionEntity assembly, Rig known) {
+        return assembly.view().over(known == null ? DefinitionRender.NONE : known.render());
+    }
+
+    /**
+     * {@return les assemblies que leur distance de dessin laisse dessiner (R-1785, ADR-194)} La
      * distance est celle de la caméra au point le plus proche de leur boîte ; celle du joueur reste jugée par le natif,
      * la plus courte des deux l'emporte. Sans definition lisible, rien n'est écarté ici.
      */
-    private static List<RenderBackend.Assembly> withinDefinitionReach(Vec3 camera, List<RenderBackend.Assembly> all) {
+    private static List<RenderBackend.Assembly> withinDrawDistance(Vec3 camera, List<RenderBackend.Assembly> all) {
         AxionRuntime runtime = RuntimeAccess.get();
         if (runtime == null) {
             return all;
@@ -1096,7 +1104,7 @@ public final class AxionRenderPass {
         List<RenderBackend.Assembly> near = new ArrayList<>(all.size());
         for (RenderBackend.Assembly assembly : all) {
             Rig known = known(runtime, assembly.entity());
-            if (known == null || !known.render().hides(assembly.entity().getBoundingBox().distanceToSqr(camera))) {
+            if (!effectiveRender(assembly.entity(), known).hides(assembly.entity().getBoundingBox().distanceToSqr(camera))) {
                 near.add(assembly);
             } else if (decisions) {
                 FRAME_DECISIONS.put(assembly.entity(), -1);

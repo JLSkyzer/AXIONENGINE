@@ -364,6 +364,16 @@ racine reste où il est. L'échelle se sauve avec l'assembly. Voir [l'échelle d
 pour les bornes et le plafond de variantes (`content.max_scale_variants`). Un écouteur d'assemblies la reçoit :
 `scaled(assembly, from, to)`.
 
+Sa **distance de dessin** et son **biais de LOD** se règlent aussi à l'instance — `/axion view`, ou l'API :
+
+```java
+assembly.setRenderDistance(OptionalDouble.of(80));   // au serveur ; vide : celle de la definition
+assembly.setLodBias(OptionalInt.of(2));              // de -2 à 3 ; vide : celui de la definition
+```
+
+Voir [la distance et le détail d'une assembly](../RENDERING.md#distance-et-détail-dune-assembly), et la portée de
+suivi au-delà de laquelle Minecraft n'envoie plus l'assembly.
+
 Un administrateur **nomme** une assembly, comme toute entité : `/axion rename <cible> <nom>`. Le nom s'affiche
 au-dessus d'elle et se sauvegarde.
 

@@ -1,6 +1,7 @@
 package dev.axion.forge;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.axion.render.InstanceView;
 import java.nio.charset.StandardCharsets;
 import dev.axion.forge.net.AxionNetwork;
 import dev.axion.net.ServerSnapshot;
@@ -37,6 +38,8 @@ import java.util.Comparator;
 import dev.axion.api.AxionApi;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -359,11 +362,11 @@ public final class BancDeRendu {
             ? List.of("backend", "T-490", "T-470", "T-480", "cartes de matériau", "ADR-164", "R-1490, changement de shaderpack",
                     "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472", "T-473", "erreurs AXION")
             : NATIF
-            ? List.of("backend", "T-512", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "ADR-192 D10, prise d'un mod", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
+            ? List.of("backend", "T-512", "T-470", "T-474", "ADR-194, dessin par assembly", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "ADR-192 D10, prise d'un mod", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
                     "T-491c", "T-905", "T-904", "T-492", "T-481", "ADR-191 D7, écouteur et quality()",
                     "ADR-191 D5 et D6 chez le client", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472", "T-473", "ADR-177 D1, rendu",
                     "erreurs AXION")
-            : List.of("backend", "T-470", "T-474", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472",
+            : List.of("backend", "T-470", "T-474", "ADR-194, dessin par assembly", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472",
                     "T-473", "ADR-177 D1, rendu", "erreurs AXION"));
 
     private static JournalDuBanc journal;
@@ -404,6 +407,10 @@ public final class BancDeRendu {
 
     /** Les ballons proche et lointain de T-475, et les relevés de décisions de T-906. */
     private static AxionEntity ballonPres;
+
+    private static List<Integer> niveauxDesBallons = List.of();
+
+    private static List<Integer> niveauxRegles = List.of();
     private static AxionEntity ballonMilieu;
     private static AxionEntity ballonLoin;
     private static final List<java.util.Map<Integer, Integer>> releves = new ArrayList<>();
@@ -1312,6 +1319,28 @@ public final class BancDeRendu {
                 return releves.size() >= 60;
             });
             une("juger T-906", mc -> jugerT906());
+            // ADR-194 : chaque ballon règle son dessin — le proche allégé de trois niveaux, le lointain détaillé de deux,
+            // celui du milieu limité à dix blocs, donc disparu — ; rendus à leur definition, les trois retrouvent leur
+            // niveau.
+            une("relever les niveaux des ballons", mc -> niveauxDesBallons = niveaux(mc));
+            serveur("régler le dessin de chaque ballon", s -> {
+                ballonPres.setView(InstanceView.NONE.withLodBias(OptionalInt.of(3)));
+                ballonMilieu.setView(InstanceView.NONE.withRenderDistance(OptionalDouble.of(10.0)));
+                ballonLoin.setView(InstanceView.NONE.withLodBias(OptionalInt.of(-2)));
+            });
+            jusqua("les réglages chez le client", 120, mc -> reglageRecu(mc, ballonPres) && reglageRecu(mc, ballonMilieu)
+                    && reglageRecu(mc, ballonLoin));
+            stabiliser("les ballons réglés");
+            une("relever les niveaux réglés", mc -> niveauxRegles = niveaux(mc));
+            serveur("rendre les ballons à leur definition", s -> {
+                ballonPres.setView(InstanceView.NONE);
+                ballonMilieu.setView(InstanceView.NONE);
+                ballonLoin.setView(InstanceView.NONE);
+            });
+            jusqua("les réglages ôtés chez le client", 120, mc -> reglageRecu(mc, ballonPres)
+                    && reglageRecu(mc, ballonMilieu) && reglageRecu(mc, ballonLoin));
+            stabiliser("les ballons rendus");
+            une("juger ADR-194", mc -> jugerLeDessinParAssembly(niveaux(mc)));
             une("éteindre lod", mc -> AxionRenderPass.setOverlay(dev.axion.debug.DebugOverlays.Overlay.LOD, false));
             serveur("retirer les ballons", s -> {
                 ballonPres.discard();
@@ -2969,6 +2998,32 @@ public final class BancDeRendu {
     }
 
     /** T-906 (C-64, R-770) : caméra immobile, le culling et le LOD ne changent pas d'un relevé à l'autre. */
+    /** {@return les décisions du culling des trois ballons, du plus proche au plus loin} */
+    private static List<Integer> niveaux(Minecraft minecraft) {
+        return java.util.Arrays.asList(niveau(minecraft, ballonPres), niveau(minecraft, ballonMilieu),
+                niveau(minecraft, ballonLoin));
+    }
+
+    /** {@return si le client tient le réglage de dessin que le serveur a posé sur cette assembly} */
+    private static boolean reglageRecu(Minecraft minecraft, AxionEntity posee) {
+        return minecraft.level.getEntity(posee.getId()) instanceof AxionEntity client
+                && client.view().equals(posee.view());
+    }
+
+    /**
+     * ADR-194 : le biais et la distance d'une assembly changent son dessin chez le client, chacune le sien — plus
+     * grossier, disparue, plus fin —, et rendue à sa definition elle retrouve son niveau.
+     */
+    private static void jugerLeDessinParAssembly(List<Integer> rendus) {
+        boolean decides = !niveauxDesBallons.contains(null) && !niveauxRegles.contains(null);
+        boolean vert = decides && niveauxRegles.get(0) > niveauxDesBallons.get(0) && niveauxRegles.get(1) == -1
+                && niveauxDesBallons.get(1) >= 0 && niveauxRegles.get(2) >= 0
+                && niveauxRegles.get(2) < niveauxDesBallons.get(2) && rendus.equals(niveauxDesBallons);
+        RAPPORT.noter("ADR-194, dessin par assembly", vert, String.format(Locale.ROOT,
+                "niveaux (proche, milieu, loin) : %s ; réglés biais 3, distance 10, biais -2 : %s ; rendus : %s",
+                niveauxDesBallons, niveauxRegles, rendus));
+    }
+
     private static void jugerT906() {
         int changements = 0;
         for (int i = 1; i < releves.size(); i++) {

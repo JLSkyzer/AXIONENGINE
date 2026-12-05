@@ -216,4 +216,31 @@ class AssemblyTagsTest {
         assertFalse(gardees.contains(AssemblyTags.CONTROLLERS), "sans contrôleur, pas de clé");
         assertEquals(java.util.List.of(), AssemblyTags.controllers(gardees));
     }
+
+    @Test
+    @DisplayName("ADR-194 D4 : la distance et le biais d'une assembly se gardent, l'un sans l'autre ; un NBT ne fait pas foi")
+    void reglagesDeDessinGardes() {
+        CompoundTag gardees = new CompoundTag();
+        java.util.List<String> problemes = new java.util.ArrayList<>();
+        var reglage = new dev.axion.render.InstanceView(java.util.OptionalDouble.of(200.25), java.util.OptionalInt.of(-2));
+        AssemblyTags.putView(gardees, reglage);
+        assertEquals(200.25, gardees.getDouble("axion:render_distance"));
+        assertEquals(-2, gardees.getInt("axion:lod_bias"));
+        assertEquals(reglage, AssemblyTags.view(gardees, problemes::add));
+        assertTrue(problemes.isEmpty(), problemes::toString);
+
+        AssemblyTags.putView(gardees, reglage.withRenderDistance(java.util.OptionalDouble.empty()));
+        assertFalse(gardees.contains("axion:render_distance"), "absente : celle de la definition, sans clé");
+        assertEquals(-2, gardees.getInt("axion:lod_bias"));
+
+        gardees.putDouble("axion:render_distance", -4.0);
+        gardees.putString("axion:lod_bias", "deux");
+        assertEquals(dev.axion.render.InstanceView.NONE, AssemblyTags.view(gardees, problemes::add));
+        assertEquals(2, problemes.size(), problemes::toString);
+        assertTrue(problemes.get(0).contains("axion:render_distance"), problemes.get(0));
+        assertTrue(problemes.get(1).contains("axion:lod_bias"), problemes.get(1));
+
+        AssemblyTags.putView(gardees, dev.axion.render.InstanceView.NONE);
+        assertTrue(gardees.isEmpty(), gardees::toString);
+    }
 }

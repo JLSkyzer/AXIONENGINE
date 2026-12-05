@@ -67,6 +67,8 @@ class PublishedPersistenceSchemaTest {
         AssemblyTags.putEnergy(stored, java.util.Map.of("fuel", 12.5, "battery", 0.75));
         AssemblyTags.putWheels(stored, java.util.Map.of("roue_arriere_gauche", 0.5));
         AssemblyTags.putScale(stored, 0.5);
+        AssemblyTags.putView(stored,
+                new dev.axion.render.InstanceView(java.util.OptionalDouble.of(200.0), java.util.OptionalInt.of(1)));
 
         Set<String> publiees = new TreeSet<>();
         Matcher matcher = KEY_LINE.matcher(published());

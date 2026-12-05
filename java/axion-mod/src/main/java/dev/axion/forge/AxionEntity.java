@@ -7,6 +7,7 @@ import dev.axion.asset.DefinitionCompiler;
 import dev.axion.camera.ViewRig;
 import dev.axion.definition.Definition;
 import dev.axion.definition.Seating;
+import dev.axion.render.InstanceView;
 import dev.axion.seat.GearRange;
 import dev.axion.seat.SeatEjection;
 import dev.axion.seat.SeatExit;
@@ -452,6 +453,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private static final EntityDataAccessor<Float> SCALE =
             SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.FLOAT);
 
+    /** La distance de dessin que l'instance règle (ADR-194 D3) ; -1 sans. */
+    private static final EntityDataAccessor<Float> RENDER_DISTANCE =
+            SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.FLOAT);
+
+    /** Le biais de LOD que l'instance règle (ADR-194 D3) ; 127 sans. */
+    private static final EntityDataAccessor<Byte> LOD_BIAS =
+            SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.BYTE);
+
+    /** Le réglage de dessin de l'instance : posé au serveur, annoncé au client. */
+    private InstanceView view = InstanceView.NONE;
+
     /**
      * Clé, dans les données persistantes d'un joueur, du nom du siège qu'il occupe (ADR-158 D3) : à son
      * retour, {@link SeatReturns} le lui rend.
@@ -527,6 +539,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // et la position que le suivi de Minecraft renvoie alors est ignorée ({@link #lerpTo}).
         entityData.define(SEATS, new CompoundTag());
         entityData.define(SCALE, 1.0f);
+        entityData.define(RENDER_DISTANCE, InstanceView.NONE.distanceData());
+        entityData.define(LOD_BIAS, InstanceView.NONE.biasData());
     }
 
     @Override
@@ -534,6 +548,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         super.onSyncedDataUpdated(key);
         if (SCALE.equals(key) && level().isClientSide()) {
             syncClientScale();
+        }
+        if ((RENDER_DISTANCE.equals(key) || LOD_BIAS.equals(key)) && level().isClientSide()) {
+            view = InstanceView.ofData(entityData.get(RENDER_DISTANCE), entityData.get(LOD_BIAS));
         }
     }
 
@@ -619,6 +636,32 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** {@return le facteur dont l'instance tient la variante : celui de son corps, qui rattrape {@link #scale()}} */
     double heldScale() {
         return scale;
+    }
+
+    /** {@return la distance de dessin et le biais de LOD que l'instance règle pour elle seule (ADR-194)} */
+    public InstanceView view() {
+        return view;
+    }
+
+    /**
+     * Règle la distance de dessin et le biais de LOD de l'instance (serveur, ADR-194 D1) : chaque client suivant
+     * l'assembly les reçoit, la sauvegarde les garde.
+     *
+     * @param wanted le réglage ; {@link InstanceView#NONE} rend l'instance à sa definition
+     * @throws IllegalStateException chez un client
+     */
+    public void setView(InstanceView wanted) {
+        AuthoritativeThread.require();
+        if (level().isClientSide()) {
+            throw new IllegalStateException("setView : le réglage de dessin se pose au serveur");
+        }
+        applyView(wanted);
+    }
+
+    private void applyView(InstanceView wanted) {
+        view = wanted;
+        entityData.set(RENDER_DISTANCE, wanted.distanceData());
+        entityData.set(LOD_BIAS, wanted.biasData());
     }
 
     /**
@@ -4829,6 +4872,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             releaseScales();
             loadScale();
         }
+        // ADR-194 D4 : le réglage de dessin gardé.
+        applyView(AssemblyTags.view(stored,
+                note -> LOGGER.warn("AXION : assembly {} de {} — {}", getUUID(), definitionId, note)));
         // ADR-175 D3 : une definition qui en remplace une, ou qui a changé de révision, mène l'état à elle avant
         // qu'il soit lu : ses renommages s'appliquent aux noms que le NBT garde.
         binding.bound().ifPresent(bound -> AssemblyTags.evolve(stored, dev.axion.definition.Revisions.of(bound.root()),
@@ -4965,6 +5011,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (!inert) {
             AssemblyTags.putScale(stored, wantedScale);
         }
+        // ADR-194 D4 : le réglage de dessin, valeur par valeur.
+        AssemblyTags.putView(stored, view);
         // ADR-163 D2 : les variables gardées, si l'assembly en a déjà ; sinon, celles que son NBT portait restent.
         if (!inert && variables != null) {
             AssemblyTags.putVariables(stored, variables.persisted());

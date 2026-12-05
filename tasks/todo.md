@@ -4196,7 +4196,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
        - [x] 4b : `AxionApi.quality()` et `registerQualityListener` (ADR-191 D7, R-1769, 2026-12-04) ;
        - [x] 4c : l'overlay C-73 (`overlay.enabled`, `overlay.key`, R-820, R-1776, T-570), avec l'indicateur de
              capacités laissé par T-491d (ADR-128) ; la déformation s'y dit « avec la M6 » (2026-12-04) ;
-     - [ ] 5 : D9, les budgets (R-1850, T-007).
+     - [x] 5 : D9, les budgets (R-1850, T-007).
        - [x] 5a (2026-12-04) : `budgets.render_prep_ns = 0` veut dire sans limite des deux côtés (R-300).
        - [x] 5b : `budgets.asset_ns_per_tick = 0` laisse aussi les definitions sans limite (elles tombaient à une par tick).
        - [x] 5c (2026-12-04, décision de Killian) : `budgets.sim_ns_per_tick = 0` veut dire sans limite, la simulation ne se dégrade plus.
@@ -4208,12 +4208,12 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
              de la file des créations tient sous `budgets.submit_ns`, au-delà de quatre créations par tick (R-280, R-1730).
        - [x] 5g (2026-12-05) : T-007 confronte la table 25.2 (surcharge et repli par budget, journal latéral ajouté) aux fiches
              de composants et aux budgets mesurés en Java.
-       - [ ] Grille D7 d'ADR-192 : écrite le 2026-12-05 ; trois manques répondus par Killian le même jour :
+       - [x] Grille D7 d'ADR-192 : écrite le 2026-12-05 ; trois manques répondus par Killian le même jour, fermés :
          - [x] D10 : forcer un niveau par l'API (`AxionApi.forceQuality`, R-848, A46) ; la priorité au joueur ;
          - [x] D11 : overlay et `/axion render quality` en FR et EN, touche de l'overlay dans le menu Contrôles
            (`overlay.key` retirée, R-1776, A47) ;
-         - [ ] D12 : distance et biais de LOD par assembly, à chaud et répliqués, remplaçant ceux de la definition
-               (ADR-194).
+         - [x] D12 : distance et biais de LOD par assembly, à chaud et répliqués, remplaçant ceux de la definition
+               (ADR-194, accepté et mis en œuvre le 2026-12-05 : R-1786, A48, protocole AXION-23).
   - [x] CAP-53, prise du volant décomposée (2026-12-05) : à froid 116 à 196 ms, à chaud environ 4 ms ; préchargement
         des classes à la connexion : 64 ms (prototype). [ADR-195](../docs/decisions/ADR-195.md) **proposé** : échauffer
         en arrière-plan, pas de parallélisme.

@@ -31,12 +31,12 @@ public final class NetProtocol {
      * puissance des moteurs électriques (ADR-182 D5), 19 avec le bloc d'état 6, le prolongateur d'autonomie (D4), 20 avec le
      * descripteur d'états 18, les entités qu'une assembly porte (ADR-184 D1), 21 avec {@code C2S_Carried}, la place que le
      * joueur porté se connaît (ADR-185 D1), 22 avec {@code S2C_CustomData}, les données qu'un mod fait envoyer
-     * (ADR-190 D3).
+     * (ADR-190 D3), 23 avec la distance de dessin et le biais de LOD d'une assembly dans ses données d'entité (ADR-194 D3).
      */
-    public static final String VERSION = "AXION-22";
+    public static final String VERSION = "AXION-23";
 
     /** {@code protocol_version} du handshake (21.3) : le numéro de {@link #VERSION}. */
-    public static final int PROTOCOL_VERSION = 22;
+    public static final int PROTOCOL_VERSION = 23;
 
     /**
      * Taille maximale d'une trame AXION, en-tête de fragment compris, dans les deux sens.

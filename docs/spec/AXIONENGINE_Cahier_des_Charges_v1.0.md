@@ -2483,6 +2483,8 @@ Spécifiée intégralement en **PARTIE 23**.
 /axion rename <selector> <nom>       (le nom d'entité de Minecraft, ADR-183 D5, amendement A34)
 /axion tp <selector> <x y z> [lacet] (l'ensemble attaché, même monde, ancres aux blocs défaites ; ADR-183 D2, A34)
 /axion scale <selector> [facteur]    (l'échelle de l'instance, de 0,1 à 10 ; sans facteur, lecture ; ADR-189 D3, D5, A41)
+/axion view <selector> [distance <blocs> | lod <biais> | reset]
+                                     (distance de dessin et biais de LOD de l'instance ; ADR-194 D6, R-1786, A48)
 /axion freeze <selector> [on|off]    (figer par la cause `axion:admin`, ou la retirer ; ADR-183 D3, A34, K, A38)
 /axion freeze <selector> causes      (qui tient le gel, lecture seule ; ADR-183, K, A38)
 /axion variables <selector>          (amendement A10 ; par siège, amendement A25)
@@ -5394,6 +5396,9 @@ axion:wheels    compound usure du pneu de chaque roue, par nom de roue (le node)
 axion:frozen    byte     vrai tant que l'assembly est figée ; absente sinon (ADR-183 D3, amendement A34)
 axion:freeze_causes list  les causes du gel, des textes `espace:chemin`, dans l'ordre de leur pose, seize au plus ;
                          absente sans gel ; sans elle, `axion:frozen` se relit comme `axion:admin` (ADR-183, K, A38)
+axion:render_distance double  distance de dessin de l'instance, en blocs ; absente : celle de la definition
+                         (ADR-194, R-1786, amendement A48)
+axion:lod_bias  int      biais de LOD de l'instance, de -2 à 3 ; absente : celui de la definition (R-1786, A48)
 axion:atts      list     attaches que l'assembly a posées : socket, autre assembly (UUID), son socket et la
                          révision de sa definition à laquelle ce nom vaut (ADR-179, amendement A30), ou bloc
                          d'ancrage ; type, longueur, mod (ADR-171 D7, R-692, amendement A21)
@@ -5597,6 +5602,8 @@ public interface Assembly {
     Collection<ParticleSetView> particleSets();
     Attachments attachments();            // ADR-171 D4 : poser, ancrer, défaire, lister, piloter un treuil ;
                                           // au serveur (amendement A21)
+    OptionalDouble renderDistance(); OptionalInt lodBias();   // le dessin de l'instance ; vide : sa definition (R-1786, A48)
+    void setRenderDistance(OptionalDouble blocks); void setLodBias(OptionalInt bias);   // au serveur
     CustomData customData();   // au client, en lecture : les données qu'un mod fait envoyer (R-1667, amendement A42)
     Nodes nodes();             // ADR-190 D5 : cacher, montrer, remplacer, émission et teinte d'un node par son nom, aux
                                // bornes d'ADR-174 D3, sauvegardé et répliqué ; au serveur (amendement A42)
@@ -5833,6 +5840,7 @@ fermée du schéma s'étend par un registre de l'API (ADR-160 D5).
 - R-1783 : le schéma JSON complet est publié dans `docs/schema/definition-1.json` et validé en CI contre toutes les definitions du dépôt ; chaque version suivante l'est de même (`definition-2.json`, `definition-3.json`, amendement A10 ; `definition-4.json` et sa section `tuning` — `ranges`, dont chaque plage contient la base et s'exprime dans l'unité de son paramètre, et `modifiers` (R-1087) —, puis `vehicle.controllers`, au plus huit contrôleurs qu'un mod enregistre, sur une definition qui a des roues, amendement A15 ; `definition-5.json`, ses `cameras` et son `dashboard`, R-1112, R-1114 et R-1115, amendement A20 ; `definition-6.json` et ses sockets en objets, ADR-171 D2, amendement A21 ; `definition-7.json` et les actions d'une interaction, ADR-174 D3, amendement A25 ; sa `revision`, ses `migrations` de renommage et ses `replaces`, ADR-175 D3, amendement A26). `definition-8.json`, ses réserves d'énergie nommées et typées, ses moteurs électriques et son prolongateur, ADR-182, amendement A33. `definition-10.json`, le `custom` d'une pièce (R-1784), les sources (R-1451) et les canaux (R-1452) d'addon, amendement A42. `definition-11.json`, les nodes de détail et d'intérieur de `render.detail_nodes` (R-847, ADR-192, amendement A44).
 - R-1784 : **une section d'extension appartient au mod que sa clé nomme** (ADR-190 D4). `custom`, à la racine d'une definition et, au schéma 10, dans chaque pièce, reste libre ; la clé `<modId>` ou `<modId>:<nom>` est au mod `<modId>`. Un mod enregistre au plus un `SectionValidator` (`ContentRegistrar.registerDefinitionSection`, un second est un doublon consigné) : au chargement d'une definition, il juge chacune de ses sections, racine puis pièces, quel que soit le mod qui la livre ; un refus, une exception ou une réponse nulle refuse la definition en nommant le chemin, le mod et la cause. Les sections d'une definition chargée se relisent par `ContentQuery.sections(definition, modId)`. Hors jeu, chacune est dite non vérifiée (R-1757).
 - R-1785 : **la section `render` d'une definition** (ADR-192, amendement A44). `max_distance` : une assembly dont la boîte est tout entière au-delà de cette distance de la caméra n'est pas dessinée ; elle se compose avec `render.max_distance` du joueur par la plus courte des deux. `lod_bias` : il s'ajoute au biais du joueur et à celui de la dégradation, la somme bornée de -2 à 3 ; il traverse la frontière dans trois bits des drapeaux du candidat de `RENDER_IN` (schéma 4, ABI 48). `shadow` (`map`, `contact`) et `decals` sont acceptés et pas encore livrés (M9) : la definition le dit en avertissement ; `none` et `false` n'avertissent pas.
+- R-1786 : **une assembly règle son dessin** (ADR-194, amendement A48, CAP-11, CAP-34). `renderDistance` (de 0 à 100 000 blocs) et `lodBias` (de -2 à 3), optionnels, remplacent chacun **sa** valeur de la section `render` de la definition (R-1785), l'une sans l'autre ; la composition avec le joueur ne change pas — la distance la plus courte, le biais en somme bornée. Posés au serveur par `Assembly.setRenderDistance` / `setLodBias` (23.2) ou `/axion view` (5.58), répliqués par deux données d'entité (-1 et 127 : absents ; protocole 23), sauvés dans `axion:render_distance` et `axion:lod_bias` (22.2). Ni la physique, ni la collision, ni le suivi n'en changent : une assembly n'est vue au plus qu'à la portée de suivi de son type d'entité (96 blocs, ou la distance de vue du serveur).
 
 ## 23.5 Contenu de démonstration
 
@@ -8112,6 +8120,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A45 | 2026-12-04 | ADR-193, accepté par Killian (questions M à O, Q et R) ; mis en œuvre tranche par tranche | 5.58 : `/axion registry`, R-1773 ; 23.2 : `RayExclusion`, R-1774, `RayHit.approximate`, R-1775 ; table 25.2 et annexe : `budgets.query_ns_per_tick` | trois points ouverts de la grille D7 d'ADR-191 qui tiennent à M5 |
 | A46 | 2026-12-05 | ADR-192 D10, décision de Killian (priorité au joueur) ; mis en œuvre le jour même | 5.64 : R-848 ; 23.2 : `AxionApi.forceQuality`, `QualityHold`, `QualityForceResult` | un mod ne pouvait forcer aucun niveau (grille D7 d'ADR-192, axe API) |
 | A47 | 2026-12-05 | ADR-192 D11, décision de Killian ; mis en œuvre le jour même | 5.60 : R-1776 ; A.3 : `overlay.key` retirée, la touche passe aux Contrôles du jeu | l'overlay et `/axion render quality` ne parlaient que français, et la touche de l'overlay était une option (grille D7 d'ADR-192, axe présentation) |
+| A48 | 2026-12-05 | ADR-194, accepté par Killian ; mis en œuvre le jour même | 23.4 : R-1786 ; 5.58 : `/axion view` ; 22.2 : `axion:render_distance`, `axion:lod_bias` ; 23.2 : `renderDistance`, `lodBias` et leurs écritures ; protocole 23 | la section `render` ne se réglait que par definition (grille D7 d'ADR-192, axe instance) |
 
 ---
 

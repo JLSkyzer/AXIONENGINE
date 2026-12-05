@@ -165,6 +165,30 @@ The `render` section of a definition, at any schema, tunes how its assemblies ar
 
 None of this changes physics, collision, or the distance at which the server tracks the assembly.
 
+### Distance and detail of one assembly
+
+An assembly can replace either value of its definition, in game, without declaring another one (ADR-194): show a
+race vehicle from further away, lighten the wrecks of a scrapyard.
+
+```text
+/axion view <target>                   the assembly's values, the definition's, and those in effect
+/axion view <target> distance 80       from 0 to 100,000 blocks
+/axion view <target> lod 2             from -2 to 3
+/axion view <target> reset             back to the definition
+```
+
+From a mod, on the server:
+
+```java
+assembly.setRenderDistance(OptionalDouble.of(80));
+assembly.setLodBias(OptionalInt.empty());        // the definition's
+```
+
+Every player tracking the assembly receives the values; the save keeps them (`axion:render_distance`,
+`axion:lod_bias`). They combine with the player's settings as the definition's do: a shorter player render distance
+wins, and the player's bias is added. Minecraft only sends an assembly to a player within its entity type's tracking
+range — 96 blocks, or the server's view distance if shorter: a larger distance does not make it visible any further.
+
 The client command lasts for the session:
 
 ```text

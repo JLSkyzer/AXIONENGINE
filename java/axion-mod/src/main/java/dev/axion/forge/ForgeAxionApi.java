@@ -766,6 +766,28 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public java.util.OptionalDouble renderDistance() {
+            return entity.view().renderDistance();
+        }
+
+        @Override
+        public java.util.OptionalInt lodBias() {
+            return entity.view().lodBias();
+        }
+
+        @Override
+        public void setRenderDistance(java.util.OptionalDouble blocks) {
+            AxionEntity assembly = serverSide();
+            assembly.setView(assembly.view().withRenderDistance(blocks));
+        }
+
+        @Override
+        public void setLodBias(java.util.OptionalInt bias) {
+            AxionEntity assembly = serverSide();
+            assembly.setView(assembly.view().withLodBias(bias));
+        }
+
+        @Override
         public Transform transform() {
             return new Transform(entity.position(), entity.orientation(), new Vec3(1, 1, 1));
         }

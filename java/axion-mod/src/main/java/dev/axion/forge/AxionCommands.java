@@ -2,6 +2,7 @@ package dev.axion.forge;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.axion.api.content.ContentKind;
@@ -23,6 +24,8 @@ import dev.axion.diag.SchemaTwoWriter;
 import dev.axion.diag.StatusReport;
 import dev.axion.entity.AssemblySpawns;
 import dev.axion.lifecycle.AxionRuntime;
+import dev.axion.render.DefinitionRender;
+import dev.axion.render.InstanceView;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -33,8 +36,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -356,6 +362,30 @@ final class AxionCommands {
                                                 .executes(context -> scale(context.getSource(),
                                                         EntityArgument.getEntity(context, "cible"),
                                                         DoubleArgumentType.getDouble(context, "facteur"))))))
+                        // ADR-194 D6 : la distance de dessin et le biais de LOD d'une instance.
+                        .then(Commands.literal("view")
+                                .then(Commands.argument("cible", EntityArgument.entity())
+                                        .executes(context -> viewShow(context.getSource(),
+                                                EntityArgument.getEntity(context, "cible")))
+                                        .then(Commands.literal("distance")
+                                                .then(Commands.argument("blocs",
+                                                                DoubleArgumentType.doubleArg(0.0, InstanceView.MAX_DISTANCE))
+                                                        .executes(context -> view(context.getSource(),
+                                                                EntityArgument.getEntity(context, "cible"),
+                                                                view -> view.withRenderDistance(OptionalDouble.of(
+                                                                        DoubleArgumentType.getDouble(context, "blocs")))))))
+                                        .then(Commands.literal("lod")
+                                                .then(Commands.argument("biais",
+                                                                IntegerArgumentType.integer(InstanceView.MIN_BIAS,
+                                                                        InstanceView.MAX_BIAS))
+                                                        .executes(context -> view(context.getSource(),
+                                                                EntityArgument.getEntity(context, "cible"),
+                                                                view -> view.withLodBias(OptionalInt.of(
+                                                                        IntegerArgumentType.getInteger(context, "biais")))))))
+                                        .then(Commands.literal("reset")
+                                                .executes(context -> view(context.getSource(),
+                                                        EntityArgument.getEntity(context, "cible"),
+                                                        view -> InstanceView.NONE)))))
                         // ADR-183 D3 : figer une assembly, ou la rendre au moteur.
                         .then(Commands.literal("freeze")
                                 .then(Commands.argument("cible", EntityArgument.entity())
@@ -871,6 +901,35 @@ final class AxionCommands {
         source.sendSuccess(() -> Component.literal("AXION : " + assembly.definitionId() + " à l'échelle " + assembly.scale()
                 + " (reliée à sa variante au tick suivant)"), true);
         return 1;
+    }
+
+    /** Ce que l'instance règle de son dessin, ce que sa definition écrit et ce qui vaut (ADR-194 D6). */
+    private static int viewShow(CommandSourceStack source, Entity target) {
+        if (!(target instanceof AxionEntity assembly)) {
+            source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly"));
+            return 0;
+        }
+        DefinitionRender written = AxionEntities.definitions().get(assembly.definitionId())
+                .map(definition -> DefinitionRender.of(definition.root())).orElse(DefinitionRender.NONE);
+        source.sendSuccess(() -> Component.literal("AXION : " + assembly.definitionId() + " : "
+                + assembly.view().describe(written)), false);
+        return 1;
+    }
+
+    /**
+     * Règle la distance de dessin ou le biais de LOD d'une assembly (ADR-194 D6). Commande d'administration, mutante,
+     * journalisée avec son auteur (R-810).
+     */
+    private static int view(CommandSourceStack source, Entity target, UnaryOperator<InstanceView> change) {
+        AuthoritativeThread.require();
+        if (!(target instanceof AxionEntity assembly)) {
+            source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly"));
+            return 0;
+        }
+        assembly.setView(change.apply(assembly.view()));
+        LOGGER.info("AXION : /axion view {} ({}) à {} demandé par {}", target.getUUID(), assembly.definitionId(),
+                assembly.view(), source.getTextName());
+        return viewShow(source, target);
     }
 
     /**

@@ -3,9 +3,11 @@ package dev.axion.forge;
 import dev.axion.entity.AssemblyBinding;
 import dev.axion.entity.CustomTable;
 import dev.axion.net.SnapshotMessage;
+import dev.axion.render.InstanceView;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.function.LongSupplier;
@@ -76,6 +78,15 @@ final class AssemblyTags {
      * optionnelle du schéma 6 : un lecteur d'avant l'ignore et rend l'instance à l'échelle de sa definition.
      */
     static final String SCALE = "axion:scale";
+
+    /**
+     * La distance de dessin de l'instance (ADR-194 D4), en {@code double} de 0 à 100 000 blocs ; absente, celle de la
+     * definition.
+     */
+    static final String RENDER_DISTANCE = "axion:render_distance";
+
+    /** Le biais de LOD de l'instance (ADR-194 D4), en {@code int} de -2 à 3 ; absente, celui de la definition. */
+    static final String LOD_BIAS = "axion:lod_bias";
 
     /** L'usure des pneus (ADR-176 D4) : un compound {@code <node de la roue> : double}, par nom de roue. */
     static final String WHEELS = "axion:wheels";
@@ -343,6 +354,56 @@ final class AssemblyTags {
             stored.remove(SCALE);
         } else {
             stored.putDouble(SCALE, factor);
+        }
+    }
+
+    /**
+     * {@return le réglage de dessin gardé (ADR-194 D4)} Un NBT ne fait pas foi (obligation 3.13) : une valeur illisible ou
+     * hors bornes se lit comme l'absence, et {@code problem} la nomme.
+     *
+     * @param stored les clés gardées
+     * @param problem reçoit ce qui n'a pas pu être lu
+     */
+    static InstanceView view(CompoundTag stored, java.util.function.Consumer<String> problem) {
+        InstanceView view = InstanceView.NONE;
+        if (stored.contains(RENDER_DISTANCE)) {
+            double blocks = stored.contains(RENDER_DISTANCE, Tag.TAG_ANY_NUMERIC)
+                    ? stored.getDouble(RENDER_DISTANCE) : Double.NaN;
+            if (InstanceView.distanceInRange(blocks)) {
+                view = view.withRenderDistance(OptionalDouble.of(blocks));
+            } else {
+                problem.accept(RENDER_DISTANCE + " vaut " + stored.get(RENDER_DISTANCE) + ", hors de 0 à "
+                        + Math.round(InstanceView.MAX_DISTANCE) + " : la distance de la definition vaut");
+            }
+        }
+        if (stored.contains(LOD_BIAS)) {
+            int bias = stored.contains(LOD_BIAS, Tag.TAG_ANY_NUMERIC) ? stored.getInt(LOD_BIAS) : Integer.MIN_VALUE;
+            if (InstanceView.biasInRange(bias)) {
+                view = view.withLodBias(OptionalInt.of(bias));
+            } else {
+                problem.accept(LOD_BIAS + " vaut " + stored.get(LOD_BIAS) + ", hors de " + InstanceView.MIN_BIAS + " à "
+                        + InstanceView.MAX_BIAS + " : le biais de la definition vaut");
+            }
+        }
+        return view;
+    }
+
+    /**
+     * Écrit le réglage de dessin ; une valeur absente retire sa clé.
+     *
+     * @param stored les clés gardées
+     * @param view le réglage
+     */
+    static void putView(CompoundTag stored, InstanceView view) {
+        if (view.renderDistance().isPresent()) {
+            stored.putDouble(RENDER_DISTANCE, view.renderDistance().getAsDouble());
+        } else {
+            stored.remove(RENDER_DISTANCE);
+        }
+        if (view.lodBias().isPresent()) {
+            stored.putInt(LOD_BIAS, view.lodBias().getAsInt());
+        } else {
+            stored.remove(LOD_BIAS);
         }
     }
 

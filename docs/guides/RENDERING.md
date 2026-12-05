@@ -167,6 +167,31 @@ La section `render` d'une definition, à tout schéma, règle le dessin de ses a
 
 Rien de tout cela ne change la physique, la collision ni la distance à laquelle le serveur suit l'assembly.
 
+### Distance et détail d'une assembly
+
+Une assembly peut remplacer l'une ou l'autre valeur de sa definition, en jeu, sans en déclarer une autre
+(ADR-194) : montrer de loin le véhicule d'une course, alléger les épaves d'une casse.
+
+```text
+/axion view <cible>                    les valeurs de l'assembly, de la definition, et celles qui valent
+/axion view <cible> distance 80        de 0 à 100 000 blocs
+/axion view <cible> lod 2              de -2 à 3
+/axion view <cible> reset              rendre à la definition
+```
+
+Du côté d'un mod, au serveur :
+
+```java
+assembly.setRenderDistance(OptionalDouble.of(80));
+assembly.setLodBias(OptionalInt.empty());        // celui de la definition
+```
+
+Chaque joueur qui suit l'assembly reçoit les valeurs ; la sauvegarde les garde (`axion:render_distance`,
+`axion:lod_bias`). La composition avec le joueur est la même que pour la definition : sa distance de rendu, plus
+courte, l'emporte, et son biais s'ajoute. Minecraft n'envoie une assembly à un joueur que dans la portée de suivi de
+son type d'entité — 96 blocs, ou la distance de vue du serveur si elle est plus courte : une distance plus grande ne
+fait rien voir de plus loin.
+
 La commande, côté client, vaut pour la session :
 
 ```text
