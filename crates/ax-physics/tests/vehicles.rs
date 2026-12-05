@@ -3378,3 +3378,50 @@ fn adr183_d3_un_moteur_a_combustion_fige_ne_tourne_pas() {
     avancer(&mut world, 0.5);
     assert!(rapport(&world).rpm > 0.0, "il tourne de nouveau");
 }
+
+/// Un véhicule lancé puis suspendu, comme à un chargement ou une reliure (ADR-153 D4) : sa vitesse est mise de côté.
+fn lance_puis_suspendu() -> (PhysicsWorld, BodyId, f32) {
+    let (mut world, v) = sur_le_plat(berline(), [400.0, 400.0], 1.0);
+    world.set_body_identity(v, ASSEMBLY, 0);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 3.0);
+    let avant = vers_l_avant(&world, v);
+    assert!(avant > 3.0, "lancé : {avant}");
+    conduire(&mut world, VehicleInput::NONE);
+    world.suspend_assembly(v);
+    assert_eq!(world.is_sleeping(v), Some(true));
+    (world, v, avant)
+}
+
+#[test]
+fn adr153_d4_l_entree_qui_reveille_un_vehicule_suspendu_lui_rend_sa_vitesse() {
+    let (mut world, v, avant) = lance_puis_suspendu();
+    conduire(&mut world, entree(0.3, 0.0, 0.0));
+    assert_eq!(
+        world.is_sleeping(v),
+        Some(false),
+        "ADR-159 : une entrée qui fait bouger réveille"
+    );
+    avancer(&mut world, TICK);
+    let apres = vers_l_avant(&world, v);
+    assert!(
+        apres > 0.9 * avant,
+        "il repart avec sa vitesse : {avant} puis {apres}"
+    );
+}
+
+#[test]
+fn adr153_d4_le_conducteur_qui_commande_deja_reveille_un_vehicule_suspendu_avec_sa_vitesse() {
+    let (mut world, v) = sur_le_plat(berline(), [400.0, 400.0], 1.0);
+    world.set_body_identity(v, ASSEMBLY, 0);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 3.0);
+    let avant = vers_l_avant(&world, v);
+    world.suspend_assembly(v);
+    avancer(&mut world, TICK);
+    let apres = vers_l_avant(&world, v);
+    assert!(
+        apres > 0.9 * avant,
+        "il repart avec sa vitesse : {avant} puis {apres}"
+    );
+}

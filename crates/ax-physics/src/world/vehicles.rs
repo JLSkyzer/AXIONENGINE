@@ -395,7 +395,6 @@ impl PhysicsWorld {
     /// un couple non fini compte pour zéro. Un couple non nul réveille le véhicule. Rend `None` si l'assembly n'est pas
     /// un véhicule, ou si la liste n'a pas autant de couples que de roues.
     pub fn set_wheel_torques(&mut self, assembly: Handle, torques: &[f32]) -> Option<()> {
-        let bodies = &mut self.inner.bodies;
         let vehicle = self
             .vehicles
             .iter_mut()
@@ -408,11 +407,8 @@ impl PhysicsWorld {
             drive.torque = if torque.is_finite() { torque } else { 0.0 };
         }
         if vehicle.drives.iter().any(|drive| drive.torque != 0.0) {
-            for handle in &vehicle.bodies {
-                if let Some(body) = bodies.get_mut(*handle) {
-                    body.wake_up(true);
-                }
-            }
+            let woken = vehicle.bodies.clone();
+            self.wake_vehicle_bodies(&woken);
         }
         Some(())
     }
@@ -431,11 +427,7 @@ impl PhysicsWorld {
         if let Some(&root) = bodies.first() {
             self.set_drag(BodyId::from_handle(root), drag, 1.0);
         }
-        for handle in bodies {
-            if let Some(body) = self.inner.bodies.get_mut(handle) {
-                body.wake_up(true);
-            }
-        }
+        self.wake_vehicle_bodies(&bodies);
         Some(())
     }
 
@@ -477,7 +469,6 @@ impl PhysicsWorld {
         driver: bool,
     ) -> Option<bool> {
         let (clean, non_finite) = input.sanitized();
-        let bodies = &mut self.inner.bodies;
         let vehicle = self
             .vehicles
             .iter_mut()
@@ -490,11 +481,8 @@ impl PhysicsWorld {
         vehicle.input = clean;
         vehicle.driver = driver;
         if (driver && clean.moves()) || ignition_changed {
-            for handle in &vehicle.bodies {
-                if let Some(body) = bodies.get_mut(*handle) {
-                    body.wake_up(true);
-                }
-            }
+            let woken = vehicle.bodies.clone();
+            self.wake_vehicle_bodies(&woken);
         }
         Some(non_finite)
     }
@@ -773,6 +761,7 @@ impl PhysicsWorld {
     /// ADR-159 D3 : réveille les véhicules à portée d'un volume de tuile qui change. Leur châssis ne
     /// touche pas le sol : Rapier ne les réveillerait jamais.
     pub fn wake_vehicles_near(&mut self, min: Vec3, max: Vec3) {
+        let mut woken = Vec::new();
         for vehicle in &self.vehicles {
             let Some(&root) = vehicle.bodies.first() else {
                 continue;
@@ -787,11 +776,23 @@ impl PhysicsWorld {
             };
             let gap = (min - center).max(center - max).max(Vec3::ZERO);
             if gap.length() <= vehicle.reach {
-                for handle in &vehicle.bodies {
-                    if let Some(body) = self.inner.bodies.get_mut(*handle) {
-                        body.wake_up(true);
-                    }
-                }
+                woken.extend_from_slice(&vehicle.bodies);
+            }
+        }
+        self.wake_vehicle_bodies(&woken);
+    }
+
+    /// Réveille les corps d'un véhicule. Suspendu par la gestion d'activité — un chargement, une reliure, le budget —, il
+    /// repart avec la vitesse mise de côté (ADR-153 D4, R-1890) : Rapier la remet à zéro en l'endormant, et un simple
+    /// réveil la perdrait. Un corps que `SAFE` tient figé garde la sienne jusqu'à ce que `SAFE` le rende.
+    fn wake_vehicle_bodies(&mut self, bodies: &[RigidBodyHandle]) {
+        for &handle in bodies {
+            let id = BodyId::from_handle(handle);
+            if !self.is_safe_held(id) {
+                self.end_forced_sleep(id);
+            }
+            if let Some(body) = self.inner.bodies.get_mut(handle) {
+                body.wake_up(true);
             }
         }
     }
@@ -819,11 +820,7 @@ impl PhysicsWorld {
                 || charging
                 || vehicle.engine.cranking()
             {
-                for handle in &vehicle.bodies {
-                    if let Some(body) = self.inner.bodies.get_mut(*handle) {
-                        body.wake_up(true);
-                    }
-                }
+                self.wake_vehicle_bodies(&vehicle.bodies);
             } else if self.vehicle_asleep(vehicle) {
                 continue;
             }
