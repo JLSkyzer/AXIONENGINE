@@ -335,6 +335,19 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmReliure {
+            // ADR-175, tranche 10e : le film de la reliure a chaud (FilmDeLaReliure) : la definition d'un vehicule qui
+            // roule, rechargee en pleine route.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-reliure')
+            property 'axion.film', 'reliure'
+            property 'axion.souris.libre', 'true'
+            def local = rootProject.file('local/contenu/axion/definitions/local/charger.json').exists()
+            property 'axion.film.definition', local ? 'axion:local/charger' : 'axion:test/vehicule'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmGel {
             // ADR-183 : le film du gel (FilmDuGel) : figer, mener comme un pont élévateur, rendre au moteur, téléporter.
             parent minecraft.runs.client
@@ -879,7 +892,7 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 
 ['runFilmEchelle': 'echelle', 'runFilmEchelleInstance': 'instance', 'runFilmGel': 'gel', 'runFilmParametres': 'parametres', 'runFilmSport': 'sport', 'runFilmLimiteur': 'limiteur', 'runFilmMoteur': 'moteur',
         'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin',
-        'runFilmAddons': 'addons'].each { tache, scene ->
+        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure'].each { tache, scene ->
     tasks.matching { it.name == tache }.configureEach {
         standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
         doFirst {

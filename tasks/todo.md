@@ -4089,11 +4089,13 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
      - [x] ADR-176, tranche 11a (2026-11-20) : moteur à démarreur (`powertrain.engine.starter`, contact = variable
            booléenne non sauvegardée), `EngineState` natif, `VehicleInput::native_flags` (`IGNITION`), ABI 30, point mort
            automatique moteur arrêté. Écarts : bit hors de `flags` (pris par les commandes), buggy d'exemple reporté à 11b
-           (cinq exemples, R-1790). Suite : 11b (énergie), 11c (usure), 11d (météo) ; film d'ADR-175 10e toujours à faire.
+           (cinq exemples, R-1790). Suite : 11b (énergie), 11c (usure), 11d (météo) ; film d'ADR-175 10e fait le 2026-12-05.
      - [x] ADR-175, tranche 10e (2026-11-20) : reliure à chaud des assemblies vivantes après un rechargement
            (`content.rebind_per_tick`), occupants repris par nom de siège ; écart avec D6 : pas de clé native
-           `(id, sha256)`, inutile (le natif clone à la création). Reste : le film (un modèle qui change entre deux
-           révisions, Blender), puis la clôture d'ADR-175 (grille ADR-160 D7). `Assembly.revision()` ajoutée ; coût
+           `(id, sha256)`, inutile (le natif clone à la création). Film FAIT le 2026-12-05 (changement d'échelle,
+           `runFilmReliure`, précision d'ADR-175) ; il a fait corriger l'élan perdu à la reliure et les textures d'une
+           variante. Restent avant la clôture : le dessin du client pendant 3,95 s en boîte de repli (à décider),
+           l'ordre des paquets sans test dédié, la médiane du coût en jeu, deux clients. `Assembly.revision()` ajoutée ; coût
            mesuré : pire tick de reliure à 4 assemblies = 27,9 ms (maximum, JVM froide, avec journal).
      - [x] ADR-175, tranche 10d (2026-11-20) : une instance tient sa definition (`HeldDefinition`), prise à la
            création de son corps natif. Suite : 10e (reliure à chaud, clé native `(id, sha256)`, film).
