@@ -51,8 +51,8 @@ passe de 00:31, le véhicule à 32 proxies donnait un p99 de 8,32 ms.
 
 ## Ce que la mesure montre
 
-- **Prendre le volant coûte une image longue au client** : le premier pas neuf, qui ouvre le monde prédit, prend 85 ms
-  (65 et 94 ms à la passe de 00:36).
+- **Prendre le volant coûte une image longue au client** : le premier pas neuf prend 85 ms (65 et 94 ms à la passe de
+  00:36). L'ouverture du monde prédit le précède et n'est pas dans ce chiffre : voir la décomposition plus bas.
 - Ensuite, un pas neuf coûte moins d'1 ms une fois sur deux, mais 8 à 9 ms une fois sur cent et jusqu'à 18 ms : à
   haute fréquence d'images, ces ticks allongent des images.
 - Un pas neuf coûte plusieurs fois un pas rejoué (0,17 à 0,20 ms). **Hypothèse non profilée** : la différence est la
@@ -77,8 +77,32 @@ passe de 00:31, le véhicule à 32 proxies donnait un p99 de 8,32 ms.
 ## Ce que la mesure ne dit pas
 
 - Une passe retenue, deux véhicules simples, un seul conducteur, un seul rival ; ni ensemble attaché, ni terrain mixte.
-- Le coût d'un pas neuf n'est pas décomposé.
+- Le coût d'un pas neuf en régime n'est pas décomposé ; celui de la prise du volant l'est plus bas.
 - Ni temps d'image du client pendant la conduite, ni effet des pics sur la fluidité.
+
+## Ce que coûte la prise du volant (décomposition, 02:20 à 02:33)
+
+Instrumentation temporaire, jamais commitée : des relevés `System.nanoTime` autour de l'ouverture du monde prédit, des
+étapes du pas et de l'appel natif ; le monde prédit fermé de force au 60e pas, pour le rouvrir dans la même JVM. Même
+essai à 100 ms par sens, gigue de 0 à 20 ms, véhicule `axion:test/vehicule` ; T-415 et T-416 réussis à chaque passe.
+**Une passe par ligne.**
+
+| passe (ms) | ouverture | premier pas | prise du volant |
+|---|---|---|---|
+| à froid, 02:20 | 78,8 | 117,5 | 196 |
+| à froid, 02:29, chargement des classes journalisé (`-Xlog:class+load`) | 30,2 | 86,0 | 116 |
+| à froid, 02:33, classes préchargées à la connexion | 3,6 | 60,3 | 64 |
+| à chaud, réouverture (les trois passes) | 0,2 à 0,3 | 3,4 à 4,3 | 3,6 à 4,5 |
+
+- L'ouverture se fait dans le traitement d'une correction : `axion.prediction.step_ns` ne la compte pas.
+- Premier pas à froid, 02:20 : tuiles du niveau 68,8 ms ; proxies, contrôle et paramètres 34,9 ms ; monde prédit
+  10,7 ms, dont 10,2 ms d'appel natif. À chaud : 2,0 ; 0,4 ; 1,2 ms (02:29).
+- Dans les 150 ms qui suivent la première classe de l'ouverture : environ 116 classes chargées, surtout celles d'AXION
+  et des lambdas.
+- Le prototype de préchargement charge les 66 classes nommées de cette fenêtre sur un fil de fond à la connexion
+  (124,5 ms, aucune refusée) ; les lambdas ne se chargent pas par leur nom.
+- **Lecture** : l'image longue est surtout l'échauffement de la JVM, pas la préparation du monde. Proposition :
+  [ADR-195](../decisions/ADR-195.md).
 
 ## Suite
 

@@ -4214,6 +4214,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            (`overlay.key` retirée, R-1776, A47) ;
          - [ ] D12 : distance et biais de LOD par assembly, à chaud et répliqués, remplaçant ceux de la definition
                (ADR-194).
+  - [x] CAP-53, prise du volant décomposée (2026-12-05) : à froid 116 à 196 ms, à chaud environ 4 ms ; préchargement
+        des classes à la connexion : 64 ms (prototype). [ADR-195](../docs/decisions/ADR-195.md) **proposé** : échauffer
+        en arrière-plan, pas de parallélisme.
   - [ ] **CAP-53, extension du parallélisme à proposer** (Killian, 2026-12-05 : « la prise du volant » — préparer le
         monde prédit hors du thread du jeu) : ADR à écrire, **sans le coder**.
   - [x] **Section `render` d'une definition** (manque constaté le 2026-12-03 : `shadow`, `max_distance`,

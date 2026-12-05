@@ -3124,3 +3124,4 @@ de naissance de son démon Gradle à la fin du serveur : à 2 s près, c'est un 
 essais précédents, et le véhicule neuf apparaissait poussé de 5 cm avant qu'ils ne soient retirés | Une mesure en jeu
 part d'un monde neuf. Un verdict qui change d'une passe à l'autre sans changement de code : comparer d'abord la pose
 de départ et l'état du monde, avant le code.**
+[2026-12-05] | une extension du parallélisme proposée à Killian (préparer le monde prédit hors du thread) reposait sur une image longue non décomposée ; la mesure suivante montre qu'à chaud le même geste coûte 4 ms | le premier appel d'un chemin paie le chargement des classes et les lambdas, et l'ouverture du monde n'était même pas dans la métrique | avant de proposer un mécanisme contre une latence : rejouer le geste deux fois dans la même JVM (froid, chaud), décomposer, et vérifier que la métrique couvre tout le geste
