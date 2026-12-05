@@ -24,6 +24,10 @@ autorité, le client prédit le véhicule qu'on pilote.
 
 ## Les jalons
 
+Le texte d'origine, gelé, allait de M0 à M12 (la release). Depuis : M5 scindé en M5 et M5b (2026-11-10, amendement
+A5) ; M5b élargi, M12 Optimisation et M13 Espace ajoutés, la release devenue M14 (2026-11-18, amendement A22,
+[ADR-172](decisions/ADR-172.md)).
+
 ### Déjà prononcés : M0 à M4
 
 - Socle Java/Rust, démarrage sûr, commandes.
