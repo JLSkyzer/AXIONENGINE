@@ -4139,7 +4139,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            retrouvé se journalise), ADR-176 (CAP-12, CAP-20), ADR-177 (CAP-13, CAP-56, direction de CAP-14). Restent
            ensuite l'ADR de CAP-14 (cible Mixin à accepter), CAP-53 avec C-77, CAP-52 au gel de l'API.
            État au 2026-12-05 : ADR-173 tenu, ADR-174 et ADR-176 clos, ADR-177 clos hors CAP-14 ; ADR-175 garde des axes
-           ouverts à sa grille (film, médiane du coût, deux clients) ; ADR-178 (CAP-14) accepté le 2026-11-25 ; CAP-53
+           ouverts à sa grille (médiane du coût, deux clients ; film fait le 2026-12-05) ; ADR-178 (CAP-14) accepté le 2026-11-25 ; CAP-53
            mesurée, extension tranchée par ADR-195 ; CAP-52 : japicmp en CI, la surface `@Stable` au prononcé de M5.
      - [ ] CAP-10, caméra de véhicule et tableau de bord : **ADR-170 accepté par Killian le 2026-11-15** (F5 fait
            défiler les vues, vues et nodes `camera` déclarés, tableau de bord par défaut + jauges + widgets d'API ;
