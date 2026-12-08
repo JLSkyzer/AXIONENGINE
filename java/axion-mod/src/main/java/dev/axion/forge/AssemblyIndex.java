@@ -1,6 +1,8 @@
 package dev.axion.forge;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -12,6 +14,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -29,6 +32,12 @@ import net.minecraftforge.fml.common.Mod;
 public final class AssemblyIndex {
 
     private static final Map<Level, Set<AxionEntity>> BY_LEVEL = new WeakHashMap<>();
+    /**
+     * Les assemblies que leur monde a cessé de suivre sans les retirer — leur tronçon caché. Forge ne dit pas quand il
+     * les suit de nouveau (bytecode de {@code PersistentEntitySectionManager}, Forge 47.4.23, lu le 2026-12-05) : chaque
+     * tick les réconcilie (C-40 en fait autant pour leur corps, {@code BodyLedger}).
+     */
+    private static final Map<Level, Set<AxionEntity>> ASIDE = new WeakHashMap<>();
     private static final AtomicInteger TOTAL = new AtomicInteger();
 
     private AssemblyIndex() {}
@@ -37,10 +46,14 @@ public final class AssemblyIndex {
     @SubscribeEvent
     public static void onJoin(EntityJoinLevelEvent event) {
         if (event.getEntity() instanceof AxionEntity assembly) {
-            synchronized (BY_LEVEL) {
-                if (BY_LEVEL.computeIfAbsent(event.getLevel(), level -> new CopyOnWriteArraySet<>()).add(assembly)) {
-                    TOTAL.incrementAndGet();
-                }
+            add(event.getLevel(), assembly);
+        }
+    }
+
+    private static void add(Level level, AxionEntity assembly) {
+        synchronized (BY_LEVEL) {
+            if (BY_LEVEL.computeIfAbsent(level, ignored -> new CopyOnWriteArraySet<>()).add(assembly)) {
+                TOTAL.incrementAndGet();
             }
         }
     }
@@ -54,7 +67,43 @@ public final class AssemblyIndex {
                 if (here != null && here.remove(assembly)) {
                     TOTAL.decrementAndGet();
                 }
+                // Cachée, pas retirée : elle reviendra peut-être, sans que rien ne le dise.
+                if (!assembly.isRemoved()) {
+                    ASIDE.computeIfAbsent(event.getLevel(), ignored -> new HashSet<>()).add(assembly);
+                }
             }
+        }
+    }
+
+    /**
+     * @param event le début du tick d'un monde : ses assemblies mises de côté qu'il suit de nouveau se réinscrivent,
+     *     celles qu'il a retirées depuis — déchargées avec leur tronçon — s'oublient
+     */
+    @SubscribeEvent
+    public static void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.START) {
+            return;
+        }
+        Level level = event.level;
+        List<AxionEntity> back = new ArrayList<>(1);
+        synchronized (BY_LEVEL) {
+            Set<AxionEntity> aside = ASIDE.get(level);
+            if (aside == null || aside.isEmpty()) {
+                return;
+            }
+            Iterator<AxionEntity> each = aside.iterator();
+            while (each.hasNext()) {
+                AxionEntity assembly = each.next();
+                if (assembly.isRemoved()) {
+                    each.remove();
+                } else if (level.getEntity(assembly.getId()) == assembly) {
+                    each.remove();
+                    back.add(assembly);
+                }
+            }
+        }
+        for (AxionEntity assembly : back) {
+            add(level, assembly);
         }
     }
 

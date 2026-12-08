@@ -29,6 +29,14 @@ by tag, then the default (§11.4, ADR-145); materials and their format are descr
 [MATERIALS.md](MATERIALS.md). Fluid blocks become fluid volumes, at the density of water whatever
 the fluid, for now: a body that enters one is subject to buoyancy and drag.
 
+A body is only created on **built, up-to-date** ground (R-644, ADR-197): while the tile of its section, or of a
+section it occupies, waits in the queue — a hundred assemblies placed at once, ground that has just changed — its
+creation waits its turn. The `axion.world.tiles_pending` gauge reports the length of that queue.
+
+An assembly whose chunk stops being tracked without being unloaded — hidden then restored by Minecraft — loses its
+native body, but not its state: the next body resumes from its poses, velocities and joints, asleep as after a load
+(ADR-153, clarification of 2026-12-08).
+
 **Vanilla entities** near an assembly — those Minecraft considers solid or pushable, alive and not
 spectators, players included — are represented by kinematic proxies (a capsule for a living
 creature, a box otherwise), recomputed every tick (R-614, ADR-123). An impact against an assembly

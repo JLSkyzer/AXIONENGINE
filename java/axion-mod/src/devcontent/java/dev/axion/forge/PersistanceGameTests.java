@@ -4,16 +4,22 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.axion.net.AssemblyState;
+import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.FullChunkStatus;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -351,6 +357,141 @@ public final class PersistanceGameTests {
             helper.assertTrue(bits.count() == 1 && bits.flags(0) == AssemblyState.JointBits.BROKEN,
                     "le joint rompu dès le premier pas : " + bits);
         });
+    }
+
+    /**
+     * ADR-153 D2, D3 : un tronçon qui se décharge en jeu cesse d'abord de suivre ses entités — le corps natif part —,
+     * puis les écrit sur le disque. Relue, la charnière rompue le reste, et son second corps est où il était.
+     *
+     * <p>Seul dans son lot : il décharge les entités d'un tronçon, un autre test n'a pas à le subir.
+     */
+    @GameTest(template = "test/plancher", batch = "troncon_decharge", timeoutTicks = 600)
+    public static void uneAssemblyDechargeeAvecSonTronconGardeSonEtat(GameTestHelper helper) {
+        AxionEntity charniere = charniereFragile(helper);
+        ServerLevel level = helper.getLevel();
+        UUID identifiant = charniere.getUUID();
+        AxionEntity.BodyPose[] avant = {null};
+        ChunkPos[] troncon = {null};
+        FullChunkStatus[] statut = {null};
+        AxionEntity[] relue = {null};
+        int[] etape = {0};
+        int[] attente = {0};
+        helper.onEachTick(() -> {
+            if (etape[0] == 0 && rompueEtImmobile(charniere)) {
+                avant[0] = charniere.secondaryBodies().get(0);
+                troncon[0] = new ChunkPos(charniere.blockPosition());
+                statut[0] = statut(level, troncon[0]);
+                suivre(level, troncon[0], FullChunkStatus.INACCESSIBLE);
+                etape[0] = 1;
+            } else if (etape[0] == 1 && charniere.isRemoved()) {
+                suivre(level, troncon[0], statut[0]);
+                etape[0] = 2;
+            } else if (etape[0] == 2 && level.getEntity(identifiant) instanceof AxionEntity entite
+                    && entite != charniere && entite.simulated() && ++attente[0] == 5) {
+                relue[0] = entite;
+                etape[0] = 3;
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(etape[0] == 3, "étape " + etape[0]);
+            String fautes = ecartsDeLaCharniere(relue[0].secondaryBodies().get(0), relue[0].jointBits(), avant[0]);
+            helper.assertTrue(fautes.isEmpty(), fautes);
+            // Vivante après le test, elle garderait chargé le terrain natif autour d'elle : un gabarit posé là ensuite,
+            // sans avertir ses voisins, n'y entrerait pas.
+            relue[0].discard();
+        });
+    }
+
+    /**
+     * ADR-153 D3 : un tronçon caché puis redevenu accessible avant d'être déchargé fait suivre de nouveau la même
+     * entité, sans entrée au monde. Elle reprend son état, et les entités la heurtent encore (ADR-178).
+     */
+    @GameTest(template = "test/plancher", batch = "suivi_perdu", timeoutTicks = 600)
+    public static void uneAssemblyCacheePuisSuivieDeNouveauGardeSonEtat(GameTestHelper helper) {
+        AxionEntity charniere = charniereFragile(helper);
+        ServerLevel level = helper.getLevel();
+        AxionEntity.BodyPose[] avant = {null};
+        AxionEntity.BodyPose[] premier = {null};
+        AssemblyState.JointBits[] bitsPremier = {null};
+        int[] etape = {0};
+        helper.onEachTick(() -> {
+            if (etape[0] == 0 && rompueEtImmobile(charniere)) {
+                avant[0] = charniere.secondaryBodies().get(0);
+                ChunkPos troncon = new ChunkPos(charniere.blockPosition());
+                FullChunkStatus statut = statut(level, troncon);
+                suivre(level, troncon, FullChunkStatus.INACCESSIBLE);
+                suivre(level, troncon, statut);
+                helper.assertTrue(!charniere.simulated(), "le monde ne l'a pas cessé de suivre : son corps est resté");
+                etape[0] = 2;
+            } else if (etape[0] == 2 && charniere.simulated()) {
+                // Le premier état du corps recréé : la charnière fragile se recasserait sous le poids, il faut la
+                // juger avant (comme T-430).
+                premier[0] = charniere.secondaryBodies().get(0);
+                bitsPremier[0] = charniere.jointBits();
+                etape[0] = 3;
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(etape[0] == 3, "étape " + etape[0]);
+            String fautes = ecartsDeLaCharniere(premier[0], bitsPremier[0], avant[0]);
+            if (!AssemblyIndex.near(level, charniere.getBoundingBox()).contains(charniere)) {
+                fautes += "les entités ne la heurtent plus : absente de l'index ; ";
+            }
+            helper.assertTrue(fautes.isEmpty(), fautes);
+            charniere.discard();
+        });
+    }
+
+    /** La charnière fragile posée au-dessus de la dalle, son second corps promis à une pierre. */
+    private static AxionEntity charniereFragile(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        helper.setBlock(BlockPos.containing(4.0, DESSUS_DALLE, 4.0), Blocks.STONE);
+        return AssembliesDeTest.poser(
+                helper, "axion:test/charniere_fragile", new Vec3(4.5, DESSUS_DALLE + 1.0, 4.5), DROIT);
+    }
+
+    /** Endormie, son joint rompu, son second corps immobile sur la dalle. */
+    private static boolean rompueEtImmobile(AxionEntity charniere) {
+        AssemblyState etat = charniere.netState();
+        return etat != null && etat.sleeping() && charniere.jointBits().count() == 1
+                && charniere.jointBits().flags(0) == AssemblyState.JointBits.BROKEN
+                && immobile(charniere.secondaryBodies().get(0));
+    }
+
+    /** {@return ce que la charnière a perdu de son état, ou une chaîne vide} */
+    private static String ecartsDeLaCharniere(
+            AxionEntity.BodyPose b, AssemblyState.JointBits bits, AxionEntity.BodyPose avant) {
+        StringBuilder fautes = new StringBuilder();
+        if (bits.count() != 1 || bits.flags(0) != AssemblyState.JointBits.BROKEN) {
+            fautes.append("le joint s'est ressoudé : ").append(bits).append(" ; ");
+        }
+        double ecart = Math.sqrt(Math.pow(b.x() - avant.x(), 2) + Math.pow(b.y() - avant.y(), 2)
+                + Math.pow(b.z() - avant.z(), 2));
+        if (ecart >= 0.05) {
+            fautes.append("b a quitté sa place, de ").append(ecart).append(" bloc ; ");
+        }
+        return fautes.toString();
+    }
+
+    /**
+     * {@return l'accès que le gestionnaire d'entités donne à ce tronçon} Le rendre tel quel après l'avoir caché : un
+     * tronçon que la carte des tronçons tient suivi sans le faire tourner, remis à tourner, changerait les tests voisins
+     * qui le partagent.
+     */
+    private static FullChunkStatus statut(ServerLevel level, ChunkPos troncon) {
+        return level.isPositionEntityTicking(troncon.getWorldPosition())
+                ? FullChunkStatus.ENTITY_TICKING : FullChunkStatus.FULL;
+    }
+
+    /** Dit au gestionnaire d'entités à quel point un tronçon est accessible, comme le fait la carte des tronçons. */
+    private static void suivre(ServerLevel level, ChunkPos troncon, FullChunkStatus acces) {
+        try {
+            Field champ = ServerLevel.class.getDeclaredField("entityManager");
+            champ.setAccessible(true);
+            ((PersistentEntitySectionManager<?>) champ.get(level)).updateChunkStatus(troncon, acces);
+        } catch (ReflectiveOperationException faute) {
+            throw new IllegalStateException("le gestionnaire d'entités est hors d'atteinte", faute);
+        }
     }
 
     private static AxionEntity.BodyPose pose(int node, float[] linear, float[] angular) {

@@ -2094,6 +2094,7 @@ Spécifié en **PARTIE 18**.
 - R-641 : au-delà de 4096 boîtes, la tuile est représentée par une heightfield conservative, avec avertissement.
 - R-642 : les fluides sont des **volumes de flottabilité** (capteurs) ; poussée d'Archimède et traînée appliquées selon le volume immergé approché par échantillonnage de 8 points de l'AABB. Modèle explicitement approximatif, documenté.
 - R-643 : chaque bloc d'une tuile garde le **matériau physique** que résout le mappage data-driven `block_materials` (héritage par tag, défaut générique). Aucun nom de bloc n'est codé en dur. Une tuile porte une palette d'au plus 16 matériaux — au-delà, les moins nombreux prennent le dominant —, ses blocs pleins se fusionnant matériau par matériau ; trop découpée ainsi mais pas sans matériau, elle porte son seul dominant. La roue lit le matériau qu'elle touche, champ de hauteurs compris. Le contact d'un corps avec un champ de hauteurs prend la cellule touchée — frottement et rebond en moyenne sur les points d'une variété, le roulement et l'événement au point retenu ; la fin d'un contact garde le dominant (ADR-180, amendement A31).
+- R-644 : un corps ne naît que sur un sol **bâti et à jour** : l'abri de son assembly et tout ce qu'il occupe en tête ont leur tuile au natif, hors de la file des invalidations. Sinon sa création attend son tour, l'assembly remise en file (ADR-197, amendement A51).
 
 **Tests.** T-370..T-375.
 
@@ -8128,6 +8129,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A48 | 2026-12-05 | ADR-194, accepté par Killian ; mis en œuvre le jour même | 23.4 : R-1786 ; 5.58 : `/axion view` ; 22.2 : `axion:render_distance`, `axion:lod_bias` ; 23.2 : `renderDistance`, `lodBias` et leurs écritures ; protocole 23 | la section `render` ne se réglait que par definition (grille D7 d'ADR-192, axe instance) |
 | A49 | 2026-12-05 | ADR-195, accepté par Killian ; mis en œuvre le jour même | 21.8 : R-1685 | la première prise du volant d'un lancement payait l'échauffement de la JVM au fil du jeu (CAP-53) |
 | A50 | 2026-12-08 | ADR-196, décision de Killian | 37.2 : la Release 1.0.0 passe en M13, l'espace en M14, après la 1.0 ; ANNEXE A.7 : CAP-65 à CAP-71 en M14, CAP-36 complète en M13 ; 36.2 : l'espace entre aux extensions V1.x | Killian sortira la 1.0 avant l'espace ; le monde spatial sera un mod à part, bâti plus tard sur l'API d'AXION |
+| A51 | 2026-12-08 | ADR-197, proposé et mis en œuvre par Claude, à ratifier par Killian | 5.30 : R-644 | un corps créé pendant une longue file de tuiles naissait sur une tuile absente ou périmée et traversait son sol (cent assemblies posées d'un coup, essai du 2026-12-08) |
 
 ---
 

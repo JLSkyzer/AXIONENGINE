@@ -8,6 +8,7 @@ import dev.axion.world.WorldTilePlanner.Footprint;
 import dev.axion.world.WorldTilePlanner.SectionKey;
 import dev.axion.world.WorldTilePlanner.TilePlan;
 import java.util.List;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
@@ -163,6 +164,34 @@ class WorldTilePlannerTest {
         TilePlan borne = demesuree.plan(List.of(new Footprint(abri, new double[] {-1e6, -1e6, -1e6, 1e6, 1e6, 1e6}, 300.0)));
         assertEquals(27, borne.urgent(), "le voisinage de rayon 1, pas davantage");
         assertEquals(27, demesuree.loadedCount());
+    }
+
+    @Test
+    void unCorpsNeNaitQueSurDesTuilesBatiesEtAJour() {
+        // L'essai du 2026-12-08 : cent assemblies posées d'un coup, autant d'abris en tête de file, quatre bâtis par
+        // tick dans l'ordre (x, y, z). Un corps créé avant le tour du sien tombait à travers une dalle que la tuile
+        // tenue, bâtie avant la dalle et invalidée depuis, ignorait encore.
+        WorldTilePlanner planner = new WorldTilePlanner(1, 4);
+        List<Footprint> corps = IntStream.range(0, 10)
+                .mapToObj(i -> Footprint.at(new SectionKey(0L, 4 * i, 0, 0)))
+                .toList();
+
+        planner.plan(corps);
+        assertTrue(planner.ready(corps.get(0)), "son abri est bâti au premier lot");
+        assertFalse(planner.ready(corps.get(9)), "le sien attend encore son tour");
+
+        while (planner.pendingCount() > 0) {
+            planner.plan(corps);
+        }
+        assertTrue(planner.ready(corps.get(9)), "bâti à son tour");
+
+        planner.invalidate(corps.get(9).host());
+        assertFalse(planner.ready(corps.get(9)), "invalidée, sa tuile tenue est périmée jusqu'à sa reconstruction");
+        planner.plan(corps);
+        assertTrue(planner.ready(corps.get(9)), "reconstruite en tête");
+
+        Footprint inconnu = Footprint.at(new SectionKey(0L, 100, 0, 0));
+        assertFalse(planner.ready(inconnu), "une section jamais désirée n'a pas de tuile");
     }
 
     /** {@return des corps réduits à leur section, sans emprise connue} */

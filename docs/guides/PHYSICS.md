@@ -32,6 +32,14 @@ Les blocs de fluide deviennent des volumes de fluide, à la
 densité de l'eau quel que soit le fluide pour l'instant : un corps qui y entre subit poussée
 d'Archimède et traînée.
 
+Un corps ne naît que sur un sol **bâti et à jour** (R-644, ADR-197) : tant que la tuile de sa section, ou d'une
+section qu'il occupe, attend dans la file — cent assemblies posées d'un coup, un sol qui vient de changer —, sa
+création attend son tour. La jauge `axion.world.tiles_pending` dit la longueur de cette file.
+
+Une assembly dont le chunk cesse d'être suivi sans être déchargé — caché puis rendu par Minecraft — perd son corps
+natif, mais pas son état : le corps suivant repart de ses poses, de ses vitesses et de ses joints, endormi comme à un
+chargement (ADR-153, précision du 2026-12-08).
+
 Les **entités vanilla** proches d'une assembly — celles que Minecraft tient pour solides ou
 poussables, vivantes et non spectatrices, joueurs compris — y sont représentées par des proxies
 cinématiques (capsule pour un être vivant, boîte sinon), recalculés à chaque tick (R-614,

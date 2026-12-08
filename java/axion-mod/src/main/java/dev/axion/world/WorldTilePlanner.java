@@ -235,6 +235,29 @@ public final class WorldTilePlanner {
         return Math.max(host - tileRadius, Math.min(host + tileRadius, section));
     }
 
+    /**
+     * {@return vrai si l'abri d'un corps et tout ce qu'il occupe en tête ont leur tuile, à jour} Une section en file
+     * n'a pas encore la sienne, ou garde au natif une tuile périmée par une invalidation : un corps créé là tomberait au
+     * travers d'un sol qu'elle ignore. La création attend ce moment (essai du 2026-12-08).
+     *
+     * @param body le corps à créer
+     */
+    public boolean ready(Footprint body) {
+        if (!built(body.host())) {
+            return false;
+        }
+        for (SectionKey key : occupiedBy(body)) {
+            if (!built(key)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean built(SectionKey key) {
+        return loaded.contains(key) && !dirty.contains(key);
+    }
+
     /** {@return le nombre de sections en attente de construction} */
     public int pendingCount() {
         return dirty.size();

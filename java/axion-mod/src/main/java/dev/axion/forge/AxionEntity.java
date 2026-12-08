@@ -4052,6 +4052,24 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return simulated;
     }
 
+    /**
+     * Son corps natif va partir sans qu'elle quitte le monde — fin de suivi, ou reliure (ADR-153 D3) : ce que ce corps
+     * tenait passe dans son NBT, et le suivant en part, endormi comme à un chargement (D4). Parti avant son premier
+     * rapport, il n'a rien changé : ce que le NBT garde sert à nouveau.
+     */
+    void keepStateForNextBody() {
+        if (inert) {
+            return;
+        }
+        if (simulated) {
+            persistedState().write(stored);
+        }
+        savedState = PersistedState.read(stored).orElse(null);
+        if (savedState != null) {
+            loadedFromSave = true;
+        }
+    }
+
     /** Son corps natif est retiré (fin de suivi) : jusqu'à son prochain état, ses corps n'existent plus. */
     void forgetSimulation() {
         simulated = false;

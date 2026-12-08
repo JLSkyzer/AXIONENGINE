@@ -151,20 +151,7 @@ public final class WorldTileBridge implements SimCommandProvider {
             long dim = DimensionId.of(level.dimension().location().toString());
             for (Entity entity : level.getAllEntities()) {
                 if (entity instanceof AxionEntity assembly) {
-                    BlockPos pos = assembly.blockPosition();
-                    SectionKey host =
-                            new SectionKey(
-                                    dim,
-                                    WorldTileGeometry.sectionOfBlock(pos.getX()),
-                                    WorldTileGeometry.sectionOfBlock(pos.getY()),
-                                    WorldTileGeometry.sectionOfBlock(pos.getZ()));
-                    // L'emprise du corps (R-702), ou la hitbox provisoire avant son premier état.
-                    AABB box = assembly.getBoundingBox();
-                    bodies.add(
-                            new Footprint(
-                                    host,
-                                    new double[] {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ},
-                                    speeds.getOrDefault(assembly, 0.0)));
+                    bodies.add(footprint(dim, assembly, speeds.getOrDefault(assembly, 0.0)));
                 }
             }
         }
@@ -176,6 +163,29 @@ public final class WorldTileBridge implements SimCommandProvider {
                 service.lastTiles(), service.lastUnchanged(), service.pendingCount(), service.loadedCount(), nanos);
         trace.tiles(tick, service.lastTiles(), service.pendingCount());
         return stream;
+    }
+
+    /**
+     * {@return vrai si l'assembly trouve au natif, à jour, les tuiles de ce qu'elle occupe en tête} Lu après les tuiles
+     * du tick : le pont passe avant les assemblies, et ses tuiles précèdent leurs créations dans le flux.
+     */
+    public boolean groundReady(AxionEntity assembly) {
+        long dim = DimensionId.of(assembly.level().dimension().location().toString());
+        return service.ready(footprint(dim, assembly, 0.0));
+    }
+
+    /** Ce qu'une assembly occupe : la section qui l'abrite, l'emprise de son corps (R-702) et sa vitesse. */
+    private static Footprint footprint(long dim, AxionEntity assembly, double speed) {
+        BlockPos pos = assembly.blockPosition();
+        SectionKey host =
+                new SectionKey(
+                        dim,
+                        WorldTileGeometry.sectionOfBlock(pos.getX()),
+                        WorldTileGeometry.sectionOfBlock(pos.getY()),
+                        WorldTileGeometry.sectionOfBlock(pos.getZ()));
+        // L'emprise du corps, ou la hitbox provisoire avant son premier état.
+        AABB box = assembly.getBoundingBox();
+        return new Footprint(host, new double[] {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ}, speed);
     }
 
     /** Résout une clé de dimension en son {@code ServerLevel}, ou {@code null}. */

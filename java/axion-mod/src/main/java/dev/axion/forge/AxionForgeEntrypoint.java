@@ -410,6 +410,8 @@ public final class AxionForgeEntrypoint {
                             runtime::traceTiles);
             runtime.addCommandProvider(worldTileBridge);
             runtime.addCommandProvider(assemblyRuntime);
+            // C-38 : un corps naît sur des tuiles bâties et à jour, jamais au travers d'un sol encore en file.
+            assemblyRuntime.groundReadyWhen(worldTileBridge::groundReady);
             runtime.setStateSink(assemblyRuntime);
             // ADR-171 : les attaches, après les assemblies du tick — une attache peut viser une assembly que ce même
             // flux crée — ; elles lisent le résultat entier du tick, rapports et événements.

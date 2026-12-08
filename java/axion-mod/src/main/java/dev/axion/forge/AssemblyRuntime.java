@@ -35,6 +35,7 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
@@ -180,6 +181,11 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     /** Ce qui envoie la correction d'un conducteur (ADR-168 D4) : le canal, en fin de tick. */
     private final BiConsumer<ServerPlayer, byte[]> corrections;
 
+    /**
+     * Le sol d'une assembly est-il au natif, à jour (C-38) ? Les tuiles le disent ; sans elles, toujours.
+     */
+    private Predicate<AxionEntity> groundReady = assembly -> true;
+
     /** Les assemblies dont le natif exporte l'état complet, à chaque collecte (ADR-168 D1). */
     private final Set<Integer> exporting = new HashSet<>();
 
@@ -249,6 +255,14 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     }
 
     /**
+     * @param ready vrai quand les tuiles de ce qu'une assembly occupe en tête sont bâties et à jour ; sa création
+     *     attend ce moment
+     */
+    void groundReadyWhen(Predicate<AxionEntity> ready) {
+        this.groundReady = ready;
+    }
+
+    /**
      * Apparition d'une entité (serveur) : met en file la création de son corps natif, que la file des
      * chargements fait partir sous budget (R-1730).
      */
@@ -301,6 +315,13 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         }
         if (!joints && definition.root().has("joints") && jointsIgnored.add(definition.id().toString())) {
             LOGGER.warn("AXION : modules.joints est désactivé ; les joints de {} sont ignorés", definition.id());
+        }
+        // C-38 : son sol d'abord. Les tuiles de ce qu'elle occupe en tête encore en file — absentes, ou tenues mais
+        // périmées par une invalidation —, son corps tomberait au travers d'un sol que le natif ignore (essai du
+        // 2026-12-08 : cent assemblies posées d'un coup). Elle attend leur tour, remise en file au passage suivant.
+        if (!groundReady.test(assembly)) {
+            awaiting.add(assembly);
+            return false;
         }
         int index = handleIndexOf(assembly);
         long dimension = DimensionId.of(level.dimension().location().toString());
@@ -851,7 +872,10 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         rootNodes.remove(index);
         pending.add(new Pending(false, index, 0L, null, null, 0L, null, false, List.of()));
         // Son corps natif part, et ses attaches avec lui (REMOVE_ASSEMBLY) : sans être détruite, elle les retrouve
-        // quand on la suit de nouveau et que le natif l'a recréée (ADR-171, 8e).
+        // quand on la suit de nouveau et que le natif l'a recréée (ADR-171, 8e). Son état aussi (ADR-153 D3).
+        if (!removed) {
+            assembly.keepStateForNextBody();
+        }
         assembly.forgetSimulation();
         AttachmentRuntime attachments = AttachmentRuntime.current();
         if (attachments != null) {

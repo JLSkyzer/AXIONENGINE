@@ -138,6 +138,15 @@ public final class WorldTileService {
         return lastUnchanged;
     }
 
+    /**
+     * {@return vrai si l'abri d'un corps et ce qu'il occupe en tête ont leur tuile, à jour, après le dernier tick}
+     *
+     * @param body le corps à créer
+     */
+    public boolean ready(Footprint body) {
+        return planner.ready(body);
+    }
+
     /** {@return le nombre de sections encore en file après le dernier tick} */
     public int pendingCount() {
         return planner.pendingCount();

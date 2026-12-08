@@ -4244,6 +4244,13 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
     **appliquer** `max_distance` et `lod_bias` par definition en M5, **accepter avec un avertissement**
     « pas encore livré (M9) » `shadow` et `decals`. Fait le 2026-12-04 (R-1785) : la plus courte des deux
     distances, biais sommé borné de -2 à 3 dans 3 bits des drapeaux du candidat, `RENDER_IN` 4, ABI 48.
+  - [x] **Persistance d'un tronçon caché puis rendu** (2026-12-08, précision d'ADR-153) : l'assembly garde son état
+        et revient dans l'index des collisions ; GameTests `uneAssemblyCacheePuisSuivieDeNouveauGardeSonEtat` (rouge
+        puis vert) et `uneAssemblyDechargeeAvecSonTronconGardeSonEtat`. Mis de côté, sans test qui le prouve : le cas
+        d'une assembly cachée alors qu'elle attend encore son corps (`orphelins.patch`, hors du dépôt).
+  - [x] **Un corps naît sur un sol bâti** (2026-12-08, ADR-197, R-644, A51) : la création attend les tuiles de ce
+        qu'il occupe en tête. Révélé par le test du passager quand les deux tests ci-dessus ont décalé la passe.
+        **À ratifier par Killian.**
   10. Definition of Done de M5, prononcée par Killian (R-2394 : toutes ses capacités fermées).
 - **Suite décidée par Killian, dans cet ordre** :
   - [x] Audit 4 : vision « développeur d'addon Java » (V3) → CAP-44 à CAP-52, axe Propriété ; onze questions
