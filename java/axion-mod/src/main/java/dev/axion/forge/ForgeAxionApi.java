@@ -946,6 +946,24 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public java.util.Optional<net.minecraft.world.entity.Entity> occupant(String seat) {
+            AuthoritativeThread.require();
+            return entity.occupantOf(seat);
+        }
+
+        @Override
+        public dev.axion.api.assembly.SeatResult seat(String seat, net.minecraft.world.entity.Entity passenger) {
+            AuthoritativeThread.require();
+            return entity.seatNamed(seat, java.util.Objects.requireNonNull(passenger, "passenger"));
+        }
+
+        @Override
+        public boolean eject(String seat) {
+            AuthoritativeThread.require();
+            return entity.ejectSeat(seat);
+        }
+
+        @Override
         public dev.axion.api.assembly.Energy energy() {
             return new dev.axion.api.assembly.Energy() {
                 @Override

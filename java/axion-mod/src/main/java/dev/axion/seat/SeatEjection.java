@@ -19,6 +19,8 @@ public record SeatEjection(String seat, int occupant, Cause cause) {
         /** L'assembly est supprimée. */
         ASSEMBLY_REMOVED,
         /** Plus aucun siège pour lui : un rechargement a retiré le sien, ou l'assembly est pleine. */
-        NO_SEAT
+        NO_SEAT,
+        /** Un mod l'a fait descendre par l'API ({@code Assembly.eject}, ADR-199 D3). */
+        API
     }
 }

@@ -4253,7 +4253,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
         **À ratifier par Killian.**
   - [x] **Une attache suspendue revient à sa longueur** (2026-12-08, précision d'ADR-171) : GameTest
         `adr171_UnTreuilSuspenduPuisRetabliGardeSaLongueur`, rouge puis vert.
-  - [ ] **Audit des pertes d'état, suite** (2026-12-08) : trois questions à Killian dans `local/questions-pour-killian.md`
+  - [x] **Audit des pertes d'état, suite** (2026-12-08), clos le jour même, quatre questions tranchées par Killian
+        « comme recommandé » : A (ADR-123, 1eae364f), B (ADR-171, a4f62393), C (ADR-167, c24d6fdd), D (ADR-198,
+        4fb45acb). Le constat d'origine : trois questions à Killian dans `local/questions-pour-killian.md`
         — impulsion d'un mod sur un corps suspendu (contre ADR-123, correctif prêt dans `local/sauvegardes/`), consigne
         du treuil par l'API, conduite par un mod après rechargement. Restent : l'état du moteur, de la boîte et de la
         direction à la recréation d'un corps : analysé dans le code : le moteur qui tournait redémarre (démarreur
@@ -4262,8 +4264,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
   - [x] **Audit 7 (visions V4 engins articulés, V5 parcs et mini-jeux)** inscrit le 2026-12-08 sur décision de
         Killian : CAP-77 (joints commandés) et CAP-78 (surface mobile) en M5b, précisions de CAP-11, CAP-17, CAP-19 et
         CAP-34 (amendement A52, ADR-160 D8).
-  - [ ] **L'API des sièges (CAP-11, précision A52), en M5 avant sa clôture** : l'occupant d'un siège, asseoir
-        quelqu'un à un siège nommé, éjecter un siège.
+  - [x] **L'API des sièges (CAP-11, précision A52), en M5 avant sa clôture** : l'occupant d'un siège, asseoir
+        quelqu'un à un siège nommé, éjecter un siège — ADR-199, A55 : `Assembly.occupant`, `seat`, `eject`,
+        `SeatResult` ; GameTest `adr199_UnModAssoitLitEtEjecteParLeNomDuSiege`.
   - [x] **Q-B : la consigne du treuil gardée** (`axion:atts`, clé `target`, amendement A53) — GameTest
     `adr171_UnTreuilSuspenduEnCourseFinitDEnroulerJusquASaConsigne`, rouge sans `restoreWinchTarget`.
   - [x] **Q-D : l'état du moteur rendu au corps recréé** (ADR-198, A54, ABI 50) : bit 1 de `axion:flags`, drapeau

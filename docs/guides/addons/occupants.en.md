@@ -92,6 +92,27 @@ for (Seat seat : assembly.seats()) {
 
 The list is empty for an assembly without seats, or until its definition is ready.
 
+## Seating, reading the occupant, ejecting
+
+Three methods name a seat ([ADR-199](../../decisions/ADR-199.md)), on the server:
+
+```java
+SeatResult result = assembly.seat("passager", player);   // seats, or says why not
+if (!result.seated()) {
+    // result.status(): UNKNOWN_SEAT, OCCUPIED, REFUSED (result.message() is the refusal key), CANNOT_RIDE
+}
+Optional<Entity> who = assembly.occupant("conducteur");  // empty if the seat is free
+boolean left = assembly.eject("passager");                // false if nobody was there
+```
+
+- **`seat`** goes through your `SeatListener`s, like a player's click: a refusal comes back as `REFUSED`, and the
+  player reads the reason in their action bar. A passenger of this assembly changes seat; someone already in that
+  seat stays there (`SEATED`).
+- **`eject`** is an ejection: nothing refuses it, and your listeners receive `exited(…, "ejected")`. The passenger
+  gets off where an ejection finds room (the seat's exits, then the nearest spot).
+- **An unknown seat name** makes `occupant` and `eject` throw an `IllegalArgumentException` that names it; `seat`
+  returns it as `UNKNOWN_SEAT`. Until the definition is ready, no name is known.
+
 ## Seeing what the seat sets
 
 `/axion debug seats on` draws, at each seat, the occupant at the set scale and a cross at its eye in orange, and a player's collision box in grey,

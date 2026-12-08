@@ -93,6 +93,27 @@ for (Seat siege : assembly.seats()) {
 
 La liste est vide pour une assembly sans siège, ou tant que sa definition n'est pas prête.
 
+## Asseoir, lire l'occupant, éjecter
+
+Trois méthodes désignent un siège par son nom ([ADR-199](../../decisions/ADR-199.md)), sur le serveur :
+
+```java
+SeatResult issue = assembly.seat("passager", joueur);   // assoit, ou dit pourquoi pas
+if (!issue.seated()) {
+    // issue.status() : UNKNOWN_SEAT, OCCUPIED, REFUSED (issue.message() est la clé du refus), CANNOT_RIDE
+}
+Optional<Entity> qui = assembly.occupant("conducteur");  // vide si le siège est libre
+boolean descendu = assembly.eject("passager");            // faux si personne n'y était
+```
+
+- **`seat`** passe par tes `SeatListener`, comme le clic d'un joueur : un refus revient en `REFUSED`, et le joueur
+  lit la raison dans sa barre d'action. Un passager de cette assembly change de siège ; quelqu'un déjà assis à ce
+  siège l'est encore (`SEATED`).
+- **`eject`** est une éjection : rien ne la refuse, et tes écouteurs reçoivent `exited(…, "ejected")`. Le passager
+  descend à la place qu'une éjection trouve (les sorties du siège, puis la plus proche).
+- **Un nom de siège inconnu** fait lever une `IllegalArgumentException` à `occupant` et `eject`, qui le nomme ;
+  `seat` le rend en `UNKNOWN_SEAT`. Tant que la definition n'est pas prête, aucun nom n'est connu.
+
 ## Voir ce que le siège règle
 
 `/axion debug seats on` dessine, à chaque siège, en orange l'occupant à l'échelle réglée et une croix à son œil, et en gris la boîte de collision d'un

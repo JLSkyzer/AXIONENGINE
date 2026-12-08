@@ -91,6 +91,41 @@ public interface Assembly {
     }
 
     /**
+     * {@return l'entité assise à ce siège, vide s'il est libre (ADR-199 D1)} Thread : autoritatif uniquement (R-1755).
+     *
+     * @param seat le nom du siège, l'un de ceux de {@link #seats()}
+     * @throws IllegalArgumentException si la definition n'a pas de siège de ce nom, ou n'est pas encore prête
+     */
+    default java.util.Optional<net.minecraft.world.entity.Entity> occupant(String seat) {
+        throw new UnsupportedOperationException("occupant : cette assembly n'expose pas ses sièges");
+    }
+
+    /**
+     * Assoit une entité au siège nommé (ADR-199 D1, D2). Les {@link SeatListener} jugent la montée comme celle d'un
+     * joueur qui clique. Une entité déjà passagère de cette assembly change de siège. Thread : autoritatif uniquement
+     * (R-1755).
+     *
+     * @param seat le nom du siège
+     * @param passenger l'entité à asseoir
+     * @return l'issue ; jamais {@code null}
+     */
+    default SeatResult seat(String seat, net.minecraft.world.entity.Entity passenger) {
+        throw new UnsupportedOperationException("seat : cette assembly n'expose pas ses sièges");
+    }
+
+    /**
+     * Fait descendre l'occupant du siège nommé (ADR-199 D3). C'est une éjection : elle ne se refuse pas (R-712), et
+     * l'écouteur reçoit {@code exited(…, "ejected")}. Thread : autoritatif uniquement (R-1755).
+     *
+     * @param seat le nom du siège
+     * @return vrai si quelqu'un en est descendu ; faux si le siège était libre
+     * @throws IllegalArgumentException si la definition n'a pas de siège de ce nom, ou n'est pas encore prête
+     */
+    default boolean eject(String seat) {
+        throw new UnsupportedOperationException("eject : cette assembly n'expose pas ses sièges");
+    }
+
+    /**
      * {@return son énergie (ADR-176 D3) : le carburant de son réservoir et la charge de sa batterie ; zéro partout si sa
      * definition n'en déclare pas} Thread : autoritatif uniquement (R-1755).
      */

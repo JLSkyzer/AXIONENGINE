@@ -142,6 +142,87 @@ public final class SiegesGameTests {
     }
 
     /**
+     * ADR-199 : un mod assoit, lit et éjecte par le nom du siège. Un siège pris, un nom inconnu, un écouteur qui refuse et
+     * une entité qui ne peut pas monter ont chacun leur issue ; l'éjection ne se refuse pas et se dit {@code ejected}.
+     * Tout se joue dans un seul tick : l'écouteur d'essai n'est publié que le temps de ce tick.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void adr199_UnModAssoitLitEtEjecteParLeNomDuSiege(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(
+                helper, "axion:test/siege", new Vec3(4.5, DESSUS_DALLE, 4.5), QUART);
+        ServerPlayer a = joueur(helper, "api_a");
+        ServerPlayer b = joueur(helper, "api_b");
+        java.util.List<String> journal = new java.util.ArrayList<>();
+        dev.axion.api.assembly.SeatListener ecoute = new dev.axion.api.assembly.SeatListener() {
+            @Override
+            public String allowEnter(dev.axion.api.assembly.Assembly vue, String seat, Entity passenger) {
+                return vue.entity() == assembly && passenger == b ? "axion.test.siege_refuse" : null;
+            }
+
+            @Override
+            public void exited(dev.axion.api.assembly.Assembly vue, String seat, Entity passenger, String cause) {
+                if (vue.entity() == assembly) {
+                    journal.add("descendu " + seat + " " + cause);
+                }
+            }
+        };
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    dev.axion.api.assembly.Assembly vue = ForgeAxionApi.view(assembly);
+                    EcouteursDeTest.ecouterSieges(ecoute);
+                    try {
+                        statut(helper, vue.seat("conducteur", a), dev.axion.api.assembly.SeatResult.Status.SEATED,
+                                "a s'assoit au conducteur");
+                        helper.assertTrue(a.getVehicle() == assembly && assembly.seatOf(a) == 0, "a est au siège 0");
+                        helper.assertTrue(vue.occupant("conducteur").orElse(null) == a, "l'occupant du conducteur est a");
+                        helper.assertTrue(vue.occupant("passager").isEmpty(), "le passager est libre");
+                        statut(helper, vue.seat("conducteur", a), dev.axion.api.assembly.SeatResult.Status.SEATED,
+                                "déjà assis : rien à faire");
+                        statut(helper, vue.seat("conducteur", b), dev.axion.api.assembly.SeatResult.Status.OCCUPIED,
+                                "le conducteur est pris");
+                        statut(helper, vue.seat("toit", b), dev.axion.api.assembly.SeatResult.Status.UNKNOWN_SEAT,
+                                "un siège que la definition n'a pas");
+                        dev.axion.api.assembly.SeatResult refus = vue.seat("passager", b);
+                        statut(helper, refus, dev.axion.api.assembly.SeatResult.Status.REFUSED, "l'écouteur refuse b");
+                        helper.assertTrue(refus.message().equals("axion.test.siege_refuse"), "la clé : " + refus.message());
+                        helper.assertTrue(b.getVehicle() == null, "b reste debout");
+                        statut(helper, vue.seat("passager", assembly),
+                                dev.axion.api.assembly.SeatResult.Status.CANNOT_RIDE, "l'assembly ne monte pas en elle");
+                        inconnu(helper, () -> vue.occupant("toit"), "occupant d'un siège inconnu");
+                        inconnu(helper, () -> vue.eject("toit"), "éjection d'un siège inconnu");
+                        helper.assertTrue(vue.eject("conducteur"), "a est éjecté");
+                        helper.assertTrue(a.getVehicle() == null && vue.occupant("conducteur").isEmpty(),
+                                "le conducteur est libre");
+                        helper.assertTrue(!vue.eject("conducteur"), "un siège libre : rien à éjecter");
+                        helper.assertTrue(journal.equals(java.util.List.of("descendu conducteur ejected")),
+                                "journal : " + journal);
+                    } finally {
+                        EcouteursDeTest.oublierSieges(ecoute);
+                        a.stopRiding();
+                        b.stopRiding();
+                    }
+                })
+                .thenSucceed();
+    }
+
+    private static void statut(GameTestHelper helper, dev.axion.api.assembly.SeatResult issue,
+            dev.axion.api.assembly.SeatResult.Status attendu, String quoi) {
+        helper.assertTrue(issue.status() == attendu, quoi + " : " + issue);
+    }
+
+    private static void inconnu(GameTestHelper helper, Runnable appel, String quoi) {
+        try {
+            appel.run();
+        } catch (IllegalArgumentException attendue) {
+            helper.assertTrue(attendue.getMessage().contains("toit"), quoi + " : le message nomme le siège");
+            return;
+        }
+        throw new GameTestAssertException(quoi + " : aucun refus");
+    }
+
+    /**
      * T-444 : un siège pris refuse un second joueur ; un siège libéré par la descente se reprend ; une
      * entité remontée de force dans une
      * assembly pleine en descend au tick suivant.

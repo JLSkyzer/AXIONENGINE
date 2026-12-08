@@ -1,6 +1,7 @@
 package dev.axion.forge;
 
 import dev.axion.api.assembly.ContentEventListener;
+import dev.axion.api.assembly.SeatListener;
 import dev.axion.content.ContentRegistry.ListenerEntry;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,6 +38,32 @@ final class EcouteursDeTest {
             List<ListenerEntry<ContentEventListener>> sans = new ArrayList<>(ContentListeners.events());
             sans.removeIf(entree -> entree.listener() == ecoute);
             ContentListeners.publishEvents(sans);
+        }
+    }
+
+    /**
+     * Ajoute un écouteur de sièges à ceux que la liste tient à cet instant ; les écouteurs d'interactions restent.
+     *
+     * @param ecoute l'écouteur
+     */
+    static void ecouterSieges(SeatListener ecoute) {
+        synchronized (ContentListeners.class) {
+            List<ListenerEntry<SeatListener>> avec = new ArrayList<>(ContentListeners.seats());
+            avec.add(new ListenerEntry<>("essai", ecoute));
+            ContentListeners.publish(avec, ContentListeners.interactions());
+        }
+    }
+
+    /**
+     * Retire cet écouteur de sièges, et lui seul, de la liste du moment.
+     *
+     * @param ecoute l'écouteur
+     */
+    static void oublierSieges(SeatListener ecoute) {
+        synchronized (ContentListeners.class) {
+            List<ListenerEntry<SeatListener>> sans = new ArrayList<>(ContentListeners.seats());
+            sans.removeIf(entree -> entree.listener() == ecoute);
+            ContentListeners.publish(sans, ContentListeners.interactions());
         }
     }
 }

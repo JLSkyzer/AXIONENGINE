@@ -2663,21 +2663,40 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @return vrai si elle y est assise
      */
     boolean sit(Entity passenger, int seat) {
+        return place(passenger, seat).seated();
+    }
+
+    /**
+     * Assoit une entité à un siège et dit l'issue (ADR-199 D2) : ce que {@link #sit} fait d'un clic, et ce que l'API
+     * demande. Un passager de cette assembly change de siège ; sinon les écouteurs des sièges jugent la montée.
+     */
+    private dev.axion.api.assembly.SeatResult place(Entity passenger, int seat) {
         Seating seating = seating();
         if (seating == null || seat < 0 || seat >= seating.seats().size()) {
-            return false;
+            return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.UNKNOWN_SEAT,
+                    "siège de rang " + seat);
         }
         SeatOccupancy occupancy = occupancy(seating);
+        int occupant = occupancy.occupant(seat);
+        if (occupant == passenger.getId() && passenger.getVehicle() == this) {
+            return dev.axion.api.assembly.SeatResult.ok();
+        }
+        if (occupant != SeatOccupancy.FREE) {
+            return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.OCCUPIED,
+                    "le siège " + seating.seats().get(seat).name() + " est pris");
+        }
         if (passenger.getVehicle() == this) {
             if (!occupancy.sit(passenger.getId(), seat)) {
-                return false;
+                return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.OCCUPIED,
+                        "le siège " + seating.seats().get(seat).name() + " est pris");
             }
             storeOccupancy(occupancy);
             remember(passenger, seating.seats().get(seat));
-            return true;
+            return dev.axion.api.assembly.SeatResult.ok();
         }
-        if (occupancy.occupant(seat) != SeatOccupancy.FREE) {
-            return false;
+        if (passenger == this || passenger.isRemoved() || passenger.level() != level()) {
+            return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.CANNOT_RIDE,
+                    "l'entité ne peut pas monter dans cette assembly");
         }
         // ADR-174 D1 : les écouteurs des sièges jugent la montée.
         String name = seating.seats().get(seat).name();
@@ -2686,14 +2705,66 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 listener -> listener.allowEnter(view, name, passenger), "la montée au siège " + name);
         if (refused != null) {
             refuse(passenger, refused);
-            return false;
+            return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.REFUSED,
+                    refused.reason());
         }
         mountingSeat = seat;
         try {
-            return passenger.startRiding(this);
+            return passenger.startRiding(this) ? dev.axion.api.assembly.SeatResult.ok()
+                    : new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.CANNOT_RIDE,
+                            "Minecraft refuse la montée");
         } finally {
             mountingSeat = SeatOccupancy.FREE;
         }
+    }
+
+    /**
+     * {@return le rang du siège de ce nom} Une definition pas encore prête n'a aucun siège.
+     *
+     * @throws IllegalArgumentException si la definition n'a pas ce siège (ADR-199 D4)
+     */
+    private int seatNamedRank(String name) {
+        Seating seating = seating();
+        if (seating != null) {
+            for (int i = 0; i < seating.seats().size(); i++) {
+                if (seating.seats().get(i).name().equals(name)) {
+                    return i;
+                }
+            }
+        }
+        throw new IllegalArgumentException("siège inconnu de " + definitionId + " : " + name);
+    }
+
+    /** {@return l'entité assise au siège de ce nom, vide s'il est libre (serveur, ADR-199 D1)} */
+    Optional<Entity> occupantOf(String name) {
+        int seat = seatNamedRank(name);
+        int occupant = occupancy(seating()).occupant(seat);
+        return occupant == SeatOccupancy.FREE ? Optional.empty()
+                : getPassengers().stream().filter(passenger -> passenger.getId() == occupant).findFirst();
+    }
+
+    /** {@return l'issue de la demande d'asseoir {@code passenger} au siège de ce nom (serveur, ADR-199 D2)} */
+    dev.axion.api.assembly.SeatResult seatNamed(String name, Entity passenger) {
+        AuthoritativeThread.require();
+        int seat;
+        try {
+            seat = seatNamedRank(name);
+        } catch (IllegalArgumentException unknown) {
+            return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.UNKNOWN_SEAT,
+                    unknown.getMessage());
+        }
+        return place(passenger, seat);
+    }
+
+    /** Fait descendre l'occupant du siège de ce nom, sans refus possible (serveur, ADR-199 D3) ; faux s'il est libre. */
+    boolean ejectSeat(String name) {
+        AuthoritativeThread.require();
+        Optional<Entity> occupant = occupantOf(name);
+        if (occupant.isEmpty()) {
+            return false;
+        }
+        eject(occupant.get(), SeatEjection.Cause.API);
+        return true;
     }
 
     private void remember(Entity passenger, Seating.Seat seat) {
