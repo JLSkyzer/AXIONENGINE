@@ -4274,6 +4274,27 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
   - [x] **Un capteur recréé garde ce qu'il tenait** (2026-12-08) : il redonnait `enter` sans `exit` ; le contenu passe
         au corps neuf, qui le réconcilie à son premier rapport (ADR-174, précision du 2026-12-08). Deux GameTests ;
         les écouteurs d'essai ne s'effacent plus l'un l'autre (`EcouteursDeTest`).
+  - [ ] **Clôture de M5** (inventaire du 2026-12-09, trois décisions de Killian le même jour « comme recommandé »),
+        du plus petit au plus gros :
+    - [ ] CAP-12 : inscrire en A.7 le renvoi de la réserve d'énergie d'un objet sans roue (décision du 2026-11-26).
+    - [ ] CAP-20 : une vue API de la route mouillée ; enquête sur les +11 à 14 % du pas natif sur un monde plat
+          (banc `adr180_cout`).
+    - [ ] CAP-33/38 : garder l'ancien modèle pendant la reliure (décidé) ; test de l'ordre registre puis
+          instantanés ; coût médian d'une reliure en jeu ; essai à deux clients.
+    - [ ] CAP-14 : mesure du coût client plus complète ; ensemble attaché en mouvement ; mob porté vu par deux
+          clients ; passager debout vu tard par la prédiction du conducteur.
+    - [ ] CAP-11 (sauf la poussée prédite, renvoyée en M12) : mutations et tests des nœuds d'ADR-190, relecture d'un
+          nœud disparu ; essais à deux processus (autre version d'addon, `ENSEMBLE` sur un vrai client) ; commandes
+          `/axion` des sources, canaux, sections, données, nœuds et d'un rayon ; nom du mod sur un geste de nœud et sur
+          l'usage du budget ; retrait d'un nœud par cause (CAP-39) ; coût d'un écouteur de choc et d'une source.
+    - [ ] CAP-34 : grille d'ADR-188 (coût du couplage, registre des types, sauvegarde, réseau, état de prédiction,
+          révision qui garde ses couplages, diagnostic, exemple, mutation) ; grille d'ADR-189 (client sans l'addon,
+          assembly portée, origine de `setScale`, mutation de `PersistedState.scaled`, latence près de la coupure) ;
+          points mineurs d'ADR-183.
+    - [ ] CAP-53 : refaire la campagne de mesures serveur avec des joueurs, A.7 à jour.
+    - [ ] CAP-10 : confirmer la direction du regard d'un empty par un vrai export Blender.
+    - [ ] Avant le prononcé : statuts d'A.7 à jour, bilan de la DoD de M5 pour Killian ; au prononcé, CAP-52 : la
+          surface passe `@Stable` et `api-reference.txt` avance.
   10. Definition of Done de M5, prononcée par Killian (R-2394 : toutes ses capacités fermées).
 - **Suite décidée par Killian, dans cet ordre** :
   - [x] Audit 4 : vision « développeur d'addon Java » (V3) → CAP-44 à CAP-52, axe Propriété ; onze questions
