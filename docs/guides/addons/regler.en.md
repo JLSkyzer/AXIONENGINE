@@ -252,6 +252,10 @@ ground's speed: a limiter cuts the engine, not the momentum of the wheels:
 `vehicle().drive(input)` drives a vehicle nobody drives — an autopilot, a test. It releases the parking brake; to hold
 the vehicle, apply the handbrake. If a player holds the wheel, the call is refused and names them.
 
+The input is not saved: it is your mod's intent, not the vehicle's state — saved, it would keep driving a vehicle whose
+mod is gone. An assembly unloaded then read back (chunk reloaded, server restarted) starts without input, parking brake
+applied. Give it again in `AssemblyListener.added` when the cause is `LOADED`.
+
 ## 7. Test it
 
 A GameTest places the object, tunes it, and checks:

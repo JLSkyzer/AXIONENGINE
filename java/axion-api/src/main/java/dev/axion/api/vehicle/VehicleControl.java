@@ -68,7 +68,9 @@ public interface VehicleControl {
      * le frein de stationnement qu'un véhicule sans conducteur garde serré ; pour le tenir à l'arrêt, serrer le frein à
      * main ({@code handbrake} à 1). Un joueur qui prend le volant reprend la conduite ; sorti, il laisse le véhicule
      * sans conducteur, frein de stationnement serré. Un mob assis au siège {@code driver} n'est pas un joueur : le mod
-     * conduit toujours, et son entrée vaut.
+     * conduit toujours, et son entrée vaut. L'entrée n'est pas sauvegardée : une assembly déchargée puis relue (chunk,
+     * redémarrage) repart sans, et le mod la redonne dans {@link dev.axion.api.assembly.AssemblyListener#added}, cause
+     * {@code LOADED}. Un corps recréé sans que l'assembly quitte le monde la garde.
      *
      * @param input l'entrée
      * @throws IllegalStateException si un joueur tient le volant — le message le nomme —, au client, ou hors du

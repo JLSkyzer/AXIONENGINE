@@ -258,6 +258,10 @@ vitesse du sol : un limiteur coupe le moteur, pas l'élan des roues :
 frein de stationnement ; pour tenir le véhicule à l'arrêt, serre le frein à main. Si un joueur tient le volant,
 l'appel est refusé et le nomme.
 
+L'entrée n'est pas sauvegardée : c'est une intention de ton mod, pas un état du véhicule — sauvegardée, elle ferait
+rouler seul un véhicule dont le mod a disparu. Une assembly déchargée puis relue (chunk rechargé, serveur redémarré)
+repart sans entrée, frein de stationnement serré. Redonne-la dans `AssemblyListener.added` quand la cause est `LOADED`.
+
 ## 7. Le tester
 
 Un GameTest pose l'objet, le règle, et vérifie :
