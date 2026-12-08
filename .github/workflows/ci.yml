@@ -190,10 +190,15 @@ jobs:
           key: cargo-deps-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'deny.toml') }}
           restore-keys: cargo-deps-${{ runner.os }}-
 
+      # Version epinglee : la derniere publiee peut exiger un rustc plus recent que
+      # celui de rust-toolchain.toml (cargo-deny 0.22.3 veut 1.95, le 2026-12-08).
+      # Un binaire en cache d'une autre version est remplace.
       - name: Installer cargo-deny
+        env:
+          CARGO_DENY_VERSION: 0.20.2
         run: |
-          if ! command -v cargo-deny >/dev/null; then
-            cargo install cargo-deny --locked
+          if [ "$(cargo deny --version 2>/dev/null)" != "cargo-deny $CARGO_DENY_VERSION" ]; then
+            cargo install cargo-deny --locked --force --version "$CARGO_DENY_VERSION"
           fi
           cargo deny --version
 
