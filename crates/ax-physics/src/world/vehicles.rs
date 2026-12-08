@@ -223,6 +223,19 @@ fn transfer_anti_roll(vehicle: &mut Vehicle) {
 }
 
 /// La traînée d'un véhicule sur son corps racine (12.7) : la sienne, plus celle de chaque surface portante.
+/// Le régime d'un moteur à la création, en rad/s : le ralenti s'il tourne ; zéro s'il attend son démarreur, s'il est
+/// absent, ou si la transmission est directe.
+fn starting_speed(desc: &VehicleDesc, engine: &EngineState) -> f32 {
+    if desc.transmission.kind == transmission_kind::DIRECT
+        || !engine.running()
+        || desc.flags & vehicle_flags::NO_ENGINE != 0
+    {
+        0.0
+    } else {
+        desc.engine.idle_rpm / engine::RPM_PER_RAD_S
+    }
+}
+
 fn vehicle_drag(desc: &VehicleDesc) -> f32 {
     desc.aero.drag_coefficient * desc.aero.frontal_area
         + desc
@@ -342,15 +355,7 @@ impl PhysicsWorld {
             .collect();
         let fronts = front.iter().filter(|f| **f).count() as f32;
         let engine = EngineState::new(desc.engine.starter_time);
-        // Un moteur qui attend son démarreur ne tourne pas, un moteur absent non plus : le régime part de zéro.
-        let engine_speed = if desc.transmission.kind == transmission_kind::DIRECT
-            || !engine.running()
-            || desc.flags & vehicle_flags::NO_ENGINE != 0
-        {
-            0.0
-        } else {
-            desc.engine.idle_rpm / engine::RPM_PER_RAD_S
-        };
+        let engine_speed = starting_speed(&desc, &engine);
         self.attach_aero(bodies, &desc, surfaces);
         let wheels = vec![WheelState::default(); count];
         self.vehicles.push(Vehicle {
@@ -485,6 +490,21 @@ impl PhysicsWorld {
             self.wake_vehicle_bodies(&woken);
         }
         Some(non_finite)
+    }
+
+    /// Rend tournant le moteur d'un véhicule tout juste créé (ADR-198 D2) : celui de son corps précédent tournait. Le
+    /// régime part du ralenti. Rend faux si l'assembly n'est pas un véhicule.
+    pub fn start_vehicle_engine(&mut self, assembly: Handle) -> bool {
+        let Some(vehicle) = self
+            .vehicles
+            .iter_mut()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))
+        else {
+            return false;
+        };
+        vehicle.engine = EngineState::resumed();
+        vehicle.engine_speed = starting_speed(&vehicle.desc, &vehicle.engine);
+        true
     }
 
     /// Pose le contenu des réserves d'un véhicule (ADR-176 D3, ADR-182) : un NaN garde la valeur, une valeur négative

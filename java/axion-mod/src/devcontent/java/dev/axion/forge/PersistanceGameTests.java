@@ -442,6 +442,46 @@ public final class PersistanceGameTests {
         });
     }
 
+    /**
+     * ADR-198 : un véhicule à démarreur, moteur lancé, dont le tronçon cesse d'être suivi puis l'est de nouveau, tourne
+     * encore dès son corps neuf. Avant, le contact encore mis y faisait un front montant : le démarreur repartait, et le
+     * moteur restait arrêté le temps d'un démarrage (0,8 s, seize ticks).
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 400)
+    public static void adr198_UnMoteurQuiTournaitTourneEncoreQuandSonCorpsRenait(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        ServerLevel level = helper.getLevel();
+        AxionEntity vehicule = AssembliesDeTest.poser(helper, "axion:test/vehicule_demarreur",
+                new Vec3(4.5, DESSUS_DALLE + 0.6, 4.5), DROIT);
+        int[] etape = {0};
+        int[] ticksRenes = {0};
+        helper.onEachTick(() -> {
+            double tourne = vehicule.sources().applyAsDouble("engine.running");
+            if (etape[0] == 0 && vehicule.simulated() && vehicule.ignitionVariable() >= 0) {
+                vehicule.drive(new dev.axion.api.vehicle.DriverInput(0.0, 0, 0, 0, 0, 1));
+                vehicule.variables().set(vehicule.ignitionVariable(), 1.0, "test");
+                etape[0] = 1;
+            } else if (etape[0] == 1 && tourne == 1.0) {
+                ChunkPos troncon = new ChunkPos(vehicule.blockPosition());
+                FullChunkStatus statut = statut(level, troncon);
+                suivre(level, troncon, FullChunkStatus.INACCESSIBLE);
+                suivre(level, troncon, statut);
+                helper.assertTrue(!vehicule.simulated(), "le monde ne l'a pas cessé de suivre : son corps est resté");
+                etape[0] = 2;
+            } else if (etape[0] == 2 && vehicule.simulated()) {
+                etape[0] = 3;
+            } else if (etape[0] == 3) {
+                // Chaque rapport du corps neuf : le démarreur relancé le dirait arrêté seize ticks durant.
+                helper.assertTrue(tourne == 1.0, "le moteur du corps neuf tourne, tick " + ticksRenes[0]);
+                ticksRenes[0]++;
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(etape[0] == 3 && ticksRenes[0] >= 30, "étape " + etape[0] + ", " + ticksRenes[0] + " ticks");
+            vehicule.discard();
+        });
+    }
+
     /** La charnière fragile posée au-dessus de la dalle, son second corps promis à une pierre. */
     private static AxionEntity charniereFragile(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));

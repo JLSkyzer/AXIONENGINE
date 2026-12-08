@@ -60,8 +60,15 @@ record PersistedState(
     /** Le nom de chaque joint de {@link #JOINTS}, dans le même ordre (schéma 6, ADR-175 D1). */
     static final String JOINT_NAMES = "axion:joint_names";
 
-    /** Drapeau de {@link #FLAGS} : l'assembly dort. Les autres bits sont réservés. */
+    /** Drapeau de {@link #FLAGS} : l'assembly dort. */
     static final int SLEEPING = 1;
+
+    /**
+     * Drapeau de {@link #FLAGS} : le moteur de son véhicule tournait (ADR-198 D1). Il ne fait pas partie de l'état
+     * lu ici : {@link #write} le laisse en place, et l'entité le pose par {@link #putEngineRunning}. Les autres bits sont
+     * réservés.
+     */
+    static final int ENGINE_RUNNING = 2;
 
     /**
      * Un corps autre que le corps racine : son node racine, sa position monde, son orientation et ses
@@ -176,6 +183,17 @@ record PersistedState(
         // ADR-175 D1 : les noms, que la lecture rapproche de la definition ; sans nom pour tous, aucune clé.
         putNames(stored, BODY_NAMES, bodies.stream().map(Body::name).toList());
         putNames(stored, JOINT_NAMES, this.joints.stream().map(Joint::name).toList());
+    }
+
+    /** Pose dans les clés gardées d'une entité si le moteur de son véhicule tournait (ADR-198 D1). */
+    static void putEngineRunning(CompoundTag stored, boolean running) {
+        int flags = stored.getInt(FLAGS);
+        stored.putInt(FLAGS, running ? flags | ENGINE_RUNNING : flags & ~ENGINE_RUNNING);
+    }
+
+    /** {@return vrai si les clés gardées disent que le moteur tournait} Une sauvegarde d'avant ADR-198 : faux. */
+    static boolean engineRunning(CompoundTag stored) {
+        return (stored.getInt(FLAGS) & ENGINE_RUNNING) != 0;
     }
 
     private static void putNames(CompoundTag stored, String key, List<String> names) {

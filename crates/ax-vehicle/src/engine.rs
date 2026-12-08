@@ -77,6 +77,17 @@ impl EngineState {
         }
     }
 
+    /// L'état d'un moteur rendu tournant à un corps neuf (ADR-198 D2) : il tourne, contact tenu pour mis, de sorte que le
+    /// contact encore mis au premier pas ne relance pas le démarreur. Un contact coupé l'arrête, comme toujours.
+    #[must_use]
+    pub fn resumed() -> Self {
+        Self {
+            phase: EnginePhase::Running,
+            remaining: 0.0,
+            ignition: true,
+        }
+    }
+
     /// Le moteur donne du couple.
     #[must_use]
     pub fn running(&self) -> bool {

@@ -31,7 +31,8 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 49 depuis le rang du collider dans la réponse de {@link #collideBox} (ADR-191 D5). 48 depuis le
+     * {@code E-1002}. 50 depuis le moteur rendu tournant au corps recréé (ADR-198 D2) : drapeau {@code ENGINE_RUNNING}
+     * de {@code CREATE_ASSEMBLY}. 49 depuis le rang du collider dans la réponse de {@link #collideBox} (ADR-191 D5). 48 depuis le
      * biais de niveau de détail d'une definition (ADR-192) : bits 8 à 10 des drapeaux d'un
      * candidat, {@code RENDER_IN} au schéma 4. 47 depuis le palier {@code SAFE} (ADR-192 D5) : {@code SET_PILOTED}.
      * 46 depuis le rapport de couplage réglé par instance (ADR-188 D5) : {@code SET_PARAMETERS} de 168
@@ -70,7 +71,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 49;
+    public static final int EXPECTED_ABI_VERSION = 50;
 
     /** Succès. */
     public static final int OK = 0;

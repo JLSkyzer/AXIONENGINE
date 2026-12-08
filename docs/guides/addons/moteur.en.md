@@ -37,7 +37,11 @@ At schema 7, in `powertrain.engine`:
   its gear, like a car, and engine braking remains. The parking brake stays on with no driver.
 - **A driver getting out does not stop the engine**: the variable says whether the ignition is on.
 - **A parked vehicle starts**: the ignition alone wakes it.
-- **Saving**: the engine is not saved; on load it is stopped, ignition off.
+- **Body recreated**: when the world stops tracking your vehicle and then picks it up again, an engine that was
+  running is still running, without the starter turning again ([ADR-198](../../decisions/ADR-198.md)). The
+  ignition, still on, keeps it running.
+- **Saving**: the save records whether the engine was running. On load the ignition, which is not saved, is off: the
+  engine stops on the first step. Turn the ignition on again to start it.
 - **A running engine does not stall** (ADR-159 D6): nothing here opens stalling.
 
 ## Reading it

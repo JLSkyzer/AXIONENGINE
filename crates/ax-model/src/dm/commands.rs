@@ -671,9 +671,12 @@ pub mod create_assembly_flags {
     /// L'assembly est un proxy du monde prédit d'un client (ADR-168, précision 6c-C2) : ses corps naissent
     /// cinématiques, sans joint, sans véhicule, sans animation, et se posent par `SET_ASSEMBLY_POSE`.
     pub const KINEMATIC: u8 = 1 << 4;
+    /// Le moteur du véhicule naît tournant, contact tenu pour mis : celui du corps précédent tournait (ADR-198 D2).
+    /// Sans effet sur une assembly qui n'est pas un véhicule, ni sur un proxy.
+    pub const ENGINE_RUNNING: u8 = 1 << 5;
     /// Tous les drapeaux connus. Le bit 0 (autocollision) et le bit 3 (section `ANIM`) d'avant
     /// ADR-156 viennent désormais de la definition compilée ; ils ne reprennent pas de sens.
-    pub const ALL: u8 = RESTORED | ASLEEP | KINEMATIC;
+    pub const ALL: u8 = RESTORED | ASLEEP | KINEMATIC | ENGINE_RUNNING;
 }
 
 /// Plafond de corps par assembly (R-190, `E-3050`).
@@ -1200,6 +1203,15 @@ mod tests {
             RestoredBody::read_le(&restaure[CreateAssembly::RESTORED_OFFSET..]),
             Some(corps)
         );
+    }
+
+    #[test]
+    fn adr198_le_moteur_tournant_se_lit_dans_l_en_tete() {
+        let mut tete = en_tete();
+        tete.flags |= create_assembly_flags::ENGINE_RUNNING;
+        let octets = create_assembly_payload(&tete, None);
+        assert_eq!(octets[64], (1 << 2) | (1 << 5), "le bit 5");
+        assert_eq!(CreateAssembly::read_le(&octets), Some(tete));
     }
 
     #[test]

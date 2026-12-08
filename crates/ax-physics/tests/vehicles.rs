@@ -1855,6 +1855,44 @@ fn adr176_d1_couper_le_contact_arrete_le_moteur_et_la_boite_automatique_passe_au
 }
 
 #[test]
+fn adr198_un_moteur_rendu_tournant_tourne_des_le_premier_pas_sans_demarreur() {
+    let (mut world, v) = sur_le_plat(berline_a_demarreur(0.5), [100.0, 100.0], 1.0);
+    assert!(world.start_vehicle_engine(ASSEMBLY), "c'est un véhicule");
+    let ne = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+    assert!(ne.engine.running(), "il naît tournant : {ne:?}");
+    assert!(ne.engine_speed > 0.0, "au ralenti : {ne:?}");
+    conduire(&mut world, avec_contact(entree(1.0, 0.0, 0.0), true));
+    avancer(&mut world, 0.1);
+    let apres = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+    assert!(
+        apres.engine.running(),
+        "le contact encore mis ne relance pas le démarreur : {apres:?}"
+    );
+    avancer(&mut world, 3.0);
+    assert!(
+        vers_l_avant(&world, v) > 3.0,
+        "il roule : {}",
+        vers_l_avant(&world, v)
+    );
+}
+
+#[test]
+fn adr198_un_moteur_rendu_tournant_s_arrete_si_le_contact_est_coupe() {
+    let (mut world, _) = sur_le_plat(berline_a_demarreur(0.5), [100.0, 100.0], 1.0);
+    assert!(world.start_vehicle_engine(ASSEMBLY));
+    conduire(&mut world, avec_contact(entree(1.0, 0.0, 0.0), false));
+    avancer(&mut world, 0.1);
+    let etat = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+    assert!(!etat.engine.running(), "contact coupé : arrêté ({etat:?})");
+}
+
+#[test]
+fn adr198_rendre_le_moteur_d_une_assembly_sans_vehicule_ne_fait_rien() {
+    let (mut world, _) = sur_le_plat(berline_a_demarreur(0.5), [100.0, 100.0], 1.0);
+    assert!(!world.start_vehicle_engine(Handle::new(999, 1)));
+}
+
+#[test]
 fn adr176_d1_le_contact_seul_reveille_un_vehicule_gare() {
     let (mut world, _) = sur_le_plat(berline_a_demarreur(0.4), [100.0, 100.0], 1.0);
     avancer(&mut world, 1.0);

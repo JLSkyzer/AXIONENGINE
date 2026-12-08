@@ -201,6 +201,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             long definition,
             SimCommandStream.Restored restored,
             boolean asleep,
+            boolean engineRunning,
             List<SensorCommand> sensors) {}
 
     /** Un capteur déclaré à poser avec le corps (ADR-174 D5). */
@@ -345,8 +346,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         // ADR-174 D4 : et ses nodes, que nomme le masque d'une couche.
         assembly.animation().bind(summary.clips(), held != null ? held.nodeNames()
                 : AxionEntities.nodeNames(definition.id().toString()).orElse(List.of()));
+        // ADR-198 D1, D2 : le moteur que son corps précédent — ou sa sauvegarde — faisait tourner tourne encore.
         pending.add(new Pending(true, index, dimension, position, rotation, definition.hash(), restored, asleep,
-                sensorsOf(assembly, definition)));
+                assembly.savedEngineRunning(), sensorsOf(assembly, definition)));
         ledger.attach(index, assembly);
         return true;
     }
@@ -554,7 +556,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             }
             if (cmd.create()) {
                 stream.createAssembly(cmd.index(), GENERATION, cmd.dimension(), cmd.position(), cmd.rotation(),
-                        cmd.definition(), cmd.restored(), cmd.asleep());
+                        cmd.definition(), cmd.restored(), cmd.asleep(), cmd.engineRunning());
                 // ADR-174 D5 : ses capteurs, après sa création — la frontière applique les créations d'un flux d'abord.
                 for (SensorCommand sensor : cmd.sensors()) {
                     stream.setSensor(cmd.index(), GENERATION, sensor.index(), sensor.bodyNode(), sensor.frame(),
@@ -892,7 +894,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         implausibleBounds.remove(index);
         speeds.remove(index);
         rootNodes.remove(index);
-        pending.add(new Pending(false, index, 0L, null, null, 0L, null, false, List.of()));
+        pending.add(new Pending(false, index, 0L, null, null, 0L, null, false, false, List.of()));
         // Son corps natif part, et ses attaches avec lui (REMOVE_ASSEMBLY) : sans être détruite, elle les retrouve
         // quand on la suit de nouveau et que le natif l'a recréée (ADR-171, 8e). Son état aussi (ADR-153 D3).
         if (!removed) {

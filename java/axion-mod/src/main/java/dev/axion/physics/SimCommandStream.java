@@ -101,6 +101,12 @@ public final class SimCommandStream {
      */
     public static final int CREATE_ASSEMBLY_KINEMATIC = 16;
 
+    /**
+     * Drapeau {@code ENGINE_RUNNING} de {@code CreateAssembly} (ADR-198 D2) : le moteur du véhicule naît tournant, contact
+     * tenu pour mis ; celui du corps précédent tournait.
+     */
+    public static final int CREATE_ASSEMBLY_ENGINE_RUNNING = 32;
+
     /** Opcode {@code SET_ASSEMBLY_POSE} (ADR-168, précision 6c-C2). */
     public static final int OP_SET_ASSEMBLY_POSE = 23;
 
@@ -583,6 +589,36 @@ public final class SimCommandStream {
             long definition,
             Restored restored,
             boolean asleep) {
+        return createAssembly(handleIndex, handleGeneration, dimension, position, rotation, definition, restored, asleep,
+                false);
+    }
+
+    /**
+     * Comme {@link #createAssembly(int, int, long, double[], float[], long, Restored, boolean)}, le moteur du véhicule
+     * rendu tournant si {@code engineRunning} (ADR-198 D2) : celui du corps précédent tournait, le démarreur ne repart
+     * pas. Sans effet natif sur une assembly qui n'est pas un véhicule.
+     *
+     * @param handleIndex rang du handle d'assembly (routage des corps)
+     * @param handleGeneration génération du handle ({@code 0} est invalide)
+     * @param dimension dimension d'accueil (R-610)
+     * @param position position monde de spawn {@code [x, y, z]}, en blocs
+     * @param rotation quaternion de spawn {@code [x, y, z, w]}
+     * @param definition empreinte de la definition compilée, celle que porte le NBT
+     * @param restored l'état restauré, un par corps et par joint de la definition ; {@code null} : aucun
+     * @param asleep vrai si l'assembly naît endormie, ses vitesses gelées
+     * @param engineRunning vrai si son moteur naît tournant
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream createAssembly(
+            int handleIndex,
+            int handleGeneration,
+            long dimension,
+            double[] position,
+            float[] rotation,
+            long definition,
+            Restored restored,
+            boolean asleep,
+            boolean engineRunning) {
         if (position.length != 3) {
             throw new IllegalArgumentException("la position est un vecteur à 3 composantes");
         }
@@ -615,7 +651,8 @@ public final class SimCommandStream {
         command.putFloat(rotation[3]);
         command.putLong(definition);
         command.put((byte) ((restored != null ? CREATE_ASSEMBLY_RESTORED : 0)
-                | (asleep ? CREATE_ASSEMBLY_ASLEEP : 0) | (kinematicNext ? CREATE_ASSEMBLY_KINEMATIC : 0)));
+                | (asleep ? CREATE_ASSEMBLY_ASLEEP : 0) | (kinematicNext ? CREATE_ASSEMBLY_KINEMATIC : 0)
+                | (engineRunning ? CREATE_ASSEMBLY_ENGINE_RUNNING : 0)));
         kinematicNext = false;
         command.position(COMMAND_HEADER_BYTES + CREATE_ASSEMBLY_HEADER_BYTES);
         if (restored != null) {

@@ -185,6 +185,22 @@ class PersistedStateTest {
     }
 
     @Test
+    @DisplayName("ADR-198 D1 : le moteur tournant est le bit 1 de axion:flags ; l'état écrit le laisse en place")
+    void moteurTournant() {
+        CompoundTag gardees = new CompoundTag();
+        assertFalse(PersistedState.engineRunning(gardees), "une sauvegarde d'avant : arrêté");
+        PersistedState.putEngineRunning(gardees, true);
+        assertEquals(0b10, gardees.getInt(PersistedState.FLAGS));
+        assertTrue(PersistedState.engineRunning(gardees));
+        etat().write(gardees);
+        assertEquals(0b11, gardees.getInt(PersistedState.FLAGS), "le sommeil s'écrit à côté");
+        assertTrue(PersistedState.engineRunning(gardees));
+        PersistedState.putEngineRunning(gardees, false);
+        assertEquals(0b01, gardees.getInt(PersistedState.FLAGS), "le sommeil reste");
+        assertFalse(PersistedState.engineRunning(gardees));
+    }
+
+    @Test
     @DisplayName("ADR-153 D2 : un état illisible n'est pas lu — l'assembly repart de sa pose de repos")
     void illisible() {
         CompoundTag base = new CompoundTag();

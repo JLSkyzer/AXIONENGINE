@@ -1784,6 +1784,13 @@ impl SimDriver {
         })
     }
 
+    /// Rend tournant le moteur d'un véhicule tout juste créé (ADR-198 D2, drapeau `ENGINE_RUNNING` de `CREATE_ASSEMBLY`).
+    /// Faux si l'assembly est inconnue ou n'est pas un véhicule.
+    pub fn start_vehicle_engine(&mut self, handle: Handle) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.start_vehicle_engine(handle))
+    }
+
     /// Applique `SET_ENERGY` (ADR-176 D3, ADR-182) : les réserves d'un véhicule ; NaN garde la valeur. Faux si
     /// l'assembly est inconnue ou n'est pas un véhicule.
     pub fn apply_set_energy(&mut self, handle: Handle, stores: [f32; MAX_STORES]) -> bool {

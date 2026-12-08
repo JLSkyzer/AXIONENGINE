@@ -133,6 +133,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * un véhicule.
      */
     private VehicleReport vehicleReport;
+    /**
+     * Le dernier rapport du natif disait son moteur tournant (ADR-198 D1) : ce que la sauvegarde et le départ de son
+     * corps gardent. Un booléen, pour que la sauvegarde n'ait rien à lire du rapport (R-701).
+     */
+    private boolean engineRunning;
 
     /** Le contenu des réserves, au rang du natif (ADR-176 D3, ADR-182) ; {@code null} tant qu'on ne les a pas lues. */
     private double[] stores;
@@ -413,6 +418,14 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         PersistedState state = savedState;
         savedState = null;
         return Optional.ofNullable(state).map(saved -> saved.movedTo(getX(), getY(), getZ()));
+    }
+
+    /**
+     * {@return vrai si le moteur tournait quand son corps précédent est parti, ou à sa sauvegarde (ADR-198 D1)} Son
+     * prochain corps naît moteur tournant (D2). Sans véhicule, le natif n'en fait rien.
+     */
+    boolean savedEngineRunning() {
+        return !inert && PersistedState.engineRunning(stored);
     }
 
     /** {@return vrai si l'entité sort d'une sauvegarde : son assembly naît endormie (22.4)} Rendu une fois. */
@@ -3776,6 +3789,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     void setVehicleState(VehicleReport report) {
         AuthoritativeThread.require();
         vehicleReport = report;
+        engineRunning = (report.flags() & VehicleReport.RUNNING) != 0;
         // ADR-176 D3 : le natif tient l'énergie ; ce que Java en sait vient de ses rapports. Tant que l'énergie relue
         // d'une sauvegarde n'est pas partie au natif, un rapport ne la remplace pas.
         if (energySpec().declared() && !energyPending) {
@@ -4129,6 +4143,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         if (simulated) {
             persistedState().write(stored);
+            PersistedState.putEngineRunning(stored, engineRunning);
         }
         savedState = PersistedState.read(stored).orElse(null);
         if (savedState != null) {
@@ -5072,6 +5087,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // simulée depuis sa lecture, elle garde l'état que son NBT portait (ADR-153 D2).
         if (!inert && simulated) {
             persistedState().write(stored);
+            PersistedState.putEngineRunning(stored, engineRunning);
         } else if (!inert) {
             AssemblyTags.putRotation(stored, bodyRotation);
         }

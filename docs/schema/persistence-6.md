@@ -23,7 +23,7 @@ axion:pos     [double]  3, position monde du corps racine, en blocs
 axion:rot     [float]   4, orientation du corps racine, quaternion (x, y, z, w)
 axion:lvel    [float]   3, vitesse linéaire du corps racine, m/s
 axion:avel    [float]   3, vitesse angulaire du corps racine, rad/s
-axion:flags   int       bit 0 : endormie ; les autres réservés, écrits à 0, gardés
+axion:flags   int       bit 0 : endormie ; bit 1 : moteur tournant (ADR-198) ; les autres réservés, écrits à 0, gardés
 axion:bodies  byte[]    68 octets par corps secondaire
 axion:joints  byte[]    8 octets par joint, dans l'ordre de la definition
 axion:body_names  list  le nom du node racine de chaque corps de axion:bodies, dans le même ordre

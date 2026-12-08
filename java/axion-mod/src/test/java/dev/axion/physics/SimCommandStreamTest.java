@@ -187,6 +187,15 @@ class SimCommandStreamTest {
     }
 
     @Test
+    void unMoteurRenduTournantPorteSonDrapeau() {
+        // ADR-198 D2 : le bit 5, qui suit celui de ax-model.
+        SimCommandStream stream = new SimCommandStream().createAssembly(7, 1, 0L, new double[] {0, 64, 0},
+                new float[] {0, 0, 0, 1}, DEFINITION, null, false, true);
+        assertEquals(SimCommandStream.CREATE_ASSEMBLY_ENGINE_RUNNING, wrap(stream.toBytes()).get(80));
+        assertEquals(1 << 5, SimCommandStream.CREATE_ASSEMBLY_ENGINE_RUNNING);
+    }
+
+    @Test
     void sansEtatRestaureLeDrapeauRestoredEstNul() {
         SimCommandStream stream = new SimCommandStream().createAssembly(7, 1, 0L, new double[] {0, 64, 0},
                 new float[] {0, 0, 0, 1}, DEFINITION, null, true);
@@ -925,6 +934,8 @@ class SimCommandStreamTest {
                 + ";"));
         assertTrue(commandes.contains("pub const KINEMATIC: u8 = 1 << 4;")
                 && SimCommandStream.CREATE_ASSEMBLY_KINEMATIC == 1 << 4);
+        assertTrue(commandes.contains("pub const ENGINE_RUNNING: u8 = 1 << 5;")
+                && SimCommandStream.CREATE_ASSEMBLY_ENGINE_RUNNING == 1 << 5);
         assertTrue(commandes.contains("pub const MAX_ASSEMBLY_BODIES: usize = " + SimCommandStream.MAX_ASSEMBLY_BODIES
                 + ";"));
     }

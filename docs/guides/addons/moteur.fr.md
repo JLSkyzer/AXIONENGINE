@@ -38,7 +38,10 @@ Au schéma 7, dans `powertrain.engine` :
   conducteur.
 - **Le conducteur qui descend ne coupe pas le moteur** : c'est la variable qui dit le contact.
 - **Un véhicule garé démarre** : le contact seul le réveille.
-- **Sauvegarde** : le moteur n'est pas sauvegardé ; à un chargement, il est arrêté, contact coupé.
+- **Corps recréé** : quand le monde cesse de suivre ton véhicule puis le reprend, son moteur qui tournait tourne
+  encore, sans relancer le démarreur ([ADR-198](../../decisions/ADR-198.md)). Le contact, toujours mis, le garde.
+- **Sauvegarde** : la sauvegarde retient si le moteur tournait. Au chargement, le contact, qui n'est pas sauvegardé,
+  est coupé : le moteur s'arrête au premier pas. Il faut remettre le contact pour démarrer.
 - **Un moteur qui tourne ne cale pas** (ADR-159 D6) : rien ici n'ouvre le calage.
 
 ## Le lire

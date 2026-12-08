@@ -58,7 +58,8 @@ use ax_physics::{
 ///
 /// Versionnée indépendamment du produit (R-261) : toute rupture de
 /// compatibilité binaire l'incrémente. Java la compare à la sienne avant tout
-/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 49 depuis le rang du collider dans la réponse du balayage d'une boîte (ADR-191 D5) : la case 6
+/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 50 depuis le moteur rendu tournant au corps
+/// recréé (ADR-198 D2) : drapeau `ENGINE_RUNNING` de `CREATE_ASSEMBLY`. 49 depuis le rang du collider dans la réponse du balayage d'une boîte (ADR-191 D5) : la case 6
 /// d'`axion_collide_box_definition`. 48 depuis le biais de niveau de détail d'une
 /// definition (ADR-192) : bits 8 à 10 des drapeaux d'un candidat, `RENDER_IN` au schéma 4. 47 depuis le palier `SAFE` (ADR-192 D5) : opcode
 /// `SET_PILOTED`. 46 depuis le rapport de couplage réglé par instance
@@ -103,7 +104,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 49;
+pub const AXION_ABI_VERSION: u32 = 50;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2232,6 +2233,10 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
             &vehicle.surfaces,
             groups,
         );
+        // ADR-198 D2 : le moteur du corps précédent tournait ; le corps neuf ne relance pas son démarreur.
+        if header.flags & create_assembly_flags::ENGINE_RUNNING != 0 {
+            physics.start_vehicle_engine(header.handle);
+        }
     }
     // 22.4, ADR-153 D4 : une assembly chargée naît endormie, ses vitesses gelées.
     if header.flags & create_assembly_flags::ASLEEP != 0 && !kinematic {

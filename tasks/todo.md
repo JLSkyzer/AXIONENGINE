@@ -4266,7 +4266,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
         quelqu'un à un siège nommé, éjecter un siège.
   - [x] **Q-B : la consigne du treuil gardée** (`axion:atts`, clé `target`, amendement A53) — GameTest
     `adr171_UnTreuilSuspenduEnCourseFinitDEnroulerJusquASaConsigne`, rouge sans `restoreWinchTarget`.
-  - [ ] **Q-D : l'état du moteur rendu au corps recréé** (ABI).
+  - [x] **Q-D : l'état du moteur rendu au corps recréé** (ADR-198, A54, ABI 50) : bit 1 de `axion:flags`, drapeau
+    `ENGINE_RUNNING` de la création ; GameTest `adr198_UnMoteurQuiTournaitTourneEncoreQuandSonCorpsRenait`.
   - [x] **Un capteur recréé garde ce qu'il tenait** (2026-12-08) : il redonnait `enter` sans `exit` ; le contenu passe
         au corps neuf, qui le réconcilie à son premier rapport (ADR-174, précision du 2026-12-08). Deux GameTests ;
         les écouteurs d'essai ne s'effacent plus l'un l'autre (`EcouteursDeTest`).
