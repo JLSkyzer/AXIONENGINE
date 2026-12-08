@@ -4251,6 +4251,13 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
   - [x] **Un corps naît sur un sol bâti** (2026-12-08, ADR-197, R-644, A51) : la création attend les tuiles de ce
         qu'il occupe en tête. Révélé par le test du passager quand les deux tests ci-dessus ont décalé la passe.
         **À ratifier par Killian.**
+  - [x] **Une attache suspendue revient à sa longueur** (2026-12-08, précision d'ADR-171) : GameTest
+        `adr171_UnTreuilSuspenduPuisRetabliGardeSaLongueur`, rouge puis vert.
+  - [ ] **Audit des pertes d'état, suite** (2026-12-08) : trois questions à Killian dans `local/questions-pour-killian.md`
+        — impulsion d'un mod sur un corps suspendu (contre ADR-123, correctif prêt dans `local/sauvegardes/`), consigne
+        du treuil par l'API, conduite par un mod après rechargement. Restent : l'état du moteur, de la boîte et de la
+        direction à la recréation d'un corps (à concevoir), les capteurs qui redonnent leurs entrées après
+        recréation (à prouver).
   10. Definition of Done de M5, prononcée par Killian (R-2394 : toutes ses capacités fermées).
 - **Suite décidée par Killian, dans cet ordre** :
   - [x] Audit 4 : vision « développeur d'addon Java » (V3) → CAP-44 à CAP-52, axe Propriété ; onze questions

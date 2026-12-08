@@ -434,7 +434,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         EntityMetrics.GLOBAL.left();
         // ADR-187 D1 : sa disparition se dit avant que son corps soit rendu, l'assembly encore lisible.
         AssemblyEvents.removed(assembly);
-        releaseBody(assembly, assembly.getRemovalReason() != null);
+        releaseBody(assembly, assembly.getRemovalReason() != null, assembly.getRemovalReason() == null);
     }
 
     /**
@@ -847,7 +847,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         long start = System.nanoTime();
         for (AxionEntity assembly : due) {
             assembly.rebind();
-            releaseBody(assembly, false);
+            releaseBody(assembly, false, false);
             LOGGER.info("AXION : assembly {} reliée à la definition rechargée {}", assembly.getUUID(),
                     assembly.definitionId());
         }
@@ -860,7 +860,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      *
      * @return vrai si elle avait un corps
      */
-    private boolean releaseBody(AxionEntity assembly, boolean removed) {
+    private boolean releaseBody(AxionEntity assembly, boolean removed, boolean untracked) {
         int index = handleIndexOf(assembly);
         boolean detached = ledger.detach(index, assembly, removed);
         EntityMetrics.GLOBAL.bodies(ledger.bodies());
@@ -879,7 +879,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         assembly.forgetSimulation();
         AttachmentRuntime attachments = AttachmentRuntime.current();
         if (attachments != null) {
-            attachments.bodyRemoved(assembly);
+            attachments.bodyRemoved(assembly, untracked);
         }
         return true;
     }

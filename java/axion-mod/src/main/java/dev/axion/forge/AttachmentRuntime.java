@@ -998,11 +998,15 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
      * en silence (REMOVE_ASSEMBLY). Une assembly détruite ou déchargée est déjà traitée au tick ; une assembly
      * seulement mise de côté — son chunk n'est plus suivi, elle existe encore — n'était vue par rien, et ses attaches
      * restaient crues vivantes sans plus aucun joint (ADR-171, 8e). Elles sont suspendues, et se rétablissent quand le
-     * natif l'a recréée.
+     * natif l'a recréée. Quittée par le suivi, elles reviennent à la longueur qu'elles avaient, gardée comme à une
+     * sauvegarde (D7) : un treuil enroulé revenait sinon à la longueur de sa pose. Une reliure garde la sienne à sa façon,
+     * mise à l'échelle de la nouvelle definition (ADR-189 D4), et le nom d'un socket avec la révision qui le dit
+     * (ADR-179) : elle ne passe pas par là.
      *
      * @param assembly l'assembly dont le corps est retiré
+     * @param untracked vrai si le monde a cessé de la suivre ; faux pour une reliure
      */
-    void bodyRemoved(AxionEntity assembly) {
+    void bodyRemoved(AxionEntity assembly, boolean untracked) {
         AuthoritativeThread.require();
         if (assembly.isRemoved()) {
             return;
@@ -1011,6 +1015,9 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
             if (attached.a == assembly || attached.b == assembly) {
                 LOGGER.info("AXION : attache {} suspendue — {} n'est plus suivie, à {} ; elle se rétablira à son retour",
                         attached.id, assembly.definitionId(), assembly.blockPosition());
+                if (untracked) {
+                    refreshLengths(attached.a);
+                }
                 drop(attached.id, SUSPENDED, false);
             }
         }

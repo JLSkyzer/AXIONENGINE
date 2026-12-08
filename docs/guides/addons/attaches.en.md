@@ -211,8 +211,9 @@ and refuses nothing; `content.listener_strikes` consecutive exceptions (20) disa
 ## 9. Saving and chunks
 
 An attachment is saved with the assembly it starts from. If the other end is unloaded — its chunk, the player gone —
-or moves to another dimension, the attachment is **suspended**, not deleted: it comes back when the other end does.
-When the server restarts, each attachment is restored as soon as both its ends are loaded. Only destroying an end
+or moves to another dimension, the attachment is **suspended**, not deleted: it comes back when the other end does,
+at the length it had — a reeled-in winch stays reeled in. The target set with `setWinchLength` is not kept: a mod sets
+it again when the assembly comes back. When the server restarts, each attachment is restored as soon as both its ends are loaded. Only destroying an end
 undoes it for good.
 
 Attached assemblies form an **ensemble**, which loads and unloads as a whole: while one of its members is within a
