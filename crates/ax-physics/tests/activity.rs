@@ -155,6 +155,40 @@ fn t302_un_corps_fige_reprend_sa_course_au_retour_d_un_joueur() {
 }
 
 #[test]
+fn adr153_d4_l_impulsion_d_un_mod_sur_un_corps_suspendu_s_ajoute_a_sa_vitesse() {
+    // ADR-153 D4, R-1890 : suspendu, un corps garde sa vitesse de côté. L'impulsion d'un mod (CAP-11) le réveille :
+    // elle s'ajoute à cette vitesse, elle ne la remplace pas — comme un conducteur qui réveille un véhicule (ADR-175,
+    // précision du 2026-12-05).
+    let mut driver = pilote(32.0, 2048);
+    let corps = bille(&mut driver, 0, 1, [0.0; 3]);
+    driver.apply_impulse(
+        Handle::new(1, 1),
+        Vec3::new(5000.0, 0.0, 0.0),
+        Vec3::ZERO,
+        false,
+    );
+    let elan = driver.world_mut(0).unwrap().velocity(corps).unwrap();
+    assert_eq!(
+        tick(&mut driver, 0, &[[500.0, 0.0, 0.0]]).slept_by_radius,
+        1
+    );
+    assert!(dort(&mut driver, 0, corps));
+
+    driver.apply_impulse(
+        Handle::new(1, 1),
+        Vec3::new(0.0, 0.0, 5000.0),
+        Vec3::ZERO,
+        false,
+    );
+
+    let apres = driver.world_mut(0).unwrap().velocity(corps).unwrap();
+    assert!(
+        (apres.x - elan.x).abs() < 1e-3 && (apres.z - elan.x).abs() < 1e-3,
+        "la vitesse mise de côté ({elan}) et l'impulsion s'additionnent : {apres}"
+    );
+}
+
+#[test]
 fn t302_un_corps_endormi_naturellement_n_est_pas_reveille() {
     // R-612 ne réveille que les corps qu'il a endormis : un corps au repos dort à portée.
     let mut driver = SimDriver::new();
@@ -187,14 +221,16 @@ fn sol(driver: &mut SimDriver) {
         .expect("un sol est valide");
 }
 
-/// Fige en l'air, sans joueur, une bille lancée à l'horizontale ; le jeu la réveille
-/// ensuite d'une poussée vers le bas. Rend la bille, éveillée, son élan suspendu oublié.
+/// Fige en l'air, sans joueur, une bille lancée vers le haut ; le jeu la réveille ensuite
+/// d'une poussée vers le bas. Elle retrouve d'abord son élan, auquel la poussée s'ajoute
+/// (ADR-123, précision du 2026-12-08) : lancée à la verticale, elle retombe sur le sol au
+/// lieu d'en rouler hors. Rend la bille, éveillée.
 fn bille_figee_puis_reveillee_par_le_jeu(driver: &mut SimDriver, pas_avant: bool) -> BodyId {
     let corps = bille(driver, 0, 1, [0.0, 3.0, 0.0]);
     sol(driver);
     driver.apply_impulse(
         Handle::new(1, 1),
-        Vec3::new(5000.0, 0.0, 0.0),
+        Vec3::new(0.0, 5000.0, 0.0),
         Vec3::ZERO,
         false,
     );
@@ -231,9 +267,10 @@ fn se_pose_et_s_endort(driver: &mut SimDriver, corps: BodyId, avec_gestion: bool
 
 #[test]
 fn t302_reveille_par_le_jeu_un_corps_fige_oublie_son_elan_suspendu() {
-    // Une impulsion venue du jeu réveille un corps figé : il repart de son état courant.
-    // Rendormi de lui-même, il ne doit pas recevoir au retour d'un joueur l'élan d'avant —
-    // ce serait une vitesse fantôme. Ici, le relevé d'activité constate le réveil.
+    // Une impulsion venue du jeu réveille un corps figé : il retrouve l'élan mis de côté, et
+    // l'impulsion s'y ajoute (ADR-123, précision du 2026-12-08). Rendormi de lui-même, il ne
+    // doit pas recevoir au retour d'un joueur cet élan une seconde fois — ce serait une
+    // vitesse fantôme. Ici, le relevé d'activité constate le réveil.
     let mut driver = SimDriver::new();
     let corps = bille_figee_puis_reveillee_par_le_jeu(&mut driver, false);
     assert!(se_pose_et_s_endort(&mut driver, corps, true));

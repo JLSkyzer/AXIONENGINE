@@ -2508,8 +2508,13 @@ impl PhysicsWorld {
     ///
     /// Sans effet si le corps n'existe pas ou n'est pas dynamique. Au point
     /// `local_point` (coordonnées locales du corps) si `at_point`, sinon au
-    /// centre de masse ; réveille le corps.
+    /// centre de masse ; réveille le corps. Suspendu par la gestion d'activité, il retrouve d'abord la vitesse mise
+    /// de côté, à laquelle l'impulsion s'ajoute (ADR-153 D4, R-1890) : un simple réveil la perdrait. Un corps que
+    /// `SAFE` tient figé garde la sienne jusqu'à ce que `SAFE` le rende.
     pub fn apply_impulse(&mut self, id: BodyId, impulse: Vec3, local_point: Vec3, at_point: bool) {
+        if self.forced_sleep.contains_key(&id) && !self.is_safe_held(id) {
+            self.end_forced_sleep(id);
+        }
         if let Some(body) = self.inner.bodies.get_mut(id.handle()) {
             if at_point {
                 let world_point = body.position().transform_point(local_point);
