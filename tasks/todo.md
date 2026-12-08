@@ -4259,10 +4259,13 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
         direction à la recréation d'un corps : analysé dans le code : le moteur qui tournait redémarre (démarreur
         0,8 s), la boîte automatique remonte ses rapports (temps non mesuré), le rapport manuel est redemandé par
         l'entrée ; question Q-2026-12-08-D, car rendre l'état du moteur change l'ABI.
-  - [ ] **Audit 7 (visions V4 engins articulés, V5 parcs et mini-jeux)**, jamais inscrit : CAP-77 (joints commandés)
-        et CAP-78 (surface mobile) proposées, quatre précisions pour M5b, et l'API des sièges (occupant, asseoir à un
-        siège précis, éjecter) pour M5 — question Q-2026-12-08-E ; recommandé : tout en A.7, les sièges avant la
-        clôture de M5.
+  - [x] **Audit 7 (visions V4 engins articulés, V5 parcs et mini-jeux)** inscrit le 2026-12-08 sur décision de
+        Killian : CAP-77 (joints commandés) et CAP-78 (surface mobile) en M5b, précisions de CAP-11, CAP-17, CAP-19 et
+        CAP-34 (amendement A52, ADR-160 D8).
+  - [ ] **L'API des sièges (CAP-11, précision A52), en M5 avant sa clôture** : l'occupant d'un siège, asseoir
+        quelqu'un à un siège nommé, éjecter un siège.
+  - [ ] **Q-B : la consigne du treuil gardée** (`axion:atts`, clé `target`) — en cours.
+  - [ ] **Q-D : l'état du moteur rendu au corps recréé** (ABI).
   - [x] **Un capteur recréé garde ce qu'il tenait** (2026-12-08) : il redonnait `enter` sans `exit` ; le contenu passe
         au corps neuf, qui le réconcilie à son premier rapport (ADR-174, précision du 2026-12-08). Deux GameTests ;
         les écouteurs d'essai ne s'effacent plus l'un l'autre (`EcouteursDeTest`).
