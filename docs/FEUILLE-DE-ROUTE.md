@@ -26,7 +26,8 @@ autorité, le client prédit le véhicule qu'on pilote.
 
 Le texte d'origine, gelé, allait de M0 à M12 (la release). Depuis : M5 scindé en M5 et M5b (2026-11-10, amendement
 A5) ; M5b élargi, M12 Optimisation et M13 Espace ajoutés, la release devenue M14 (2026-11-18, amendement A22,
-[ADR-172](decisions/ADR-172.md)).
+[ADR-172](decisions/ADR-172.md)) ; la release ramenée en M13 et l'espace passé en M14, après la 1.0 (2026-12-08,
+amendement A50, [ADR-196](decisions/ADR-196.md)).
 
 ### Déjà prononcés : M0 à M4
 
@@ -96,14 +97,15 @@ Autres mods, shaders, RustForge-X, tests de robustesse ; chunks non chargés et 
 
 TPS, FPS, RAM et réseau mesurés sous charge ; plafonds par véhicule relevés sur mesure (128, 256, 512 corps).
 
-### M13 — espace
+### M13 — version 1.0.0
+
+Documentation complète, benchmarks, empaquetage, vérification finale.
+
+### M14 — espace, après la 1.0
 
 Vaisseaux et fusées : six degrés de liberté, gravité par zone, apesanteur, étages qui se séparent, amarrage,
 grands vaisseaux où l'on marche, passage de l'atmosphère à l'espace, très grandes distances et vitesses.
-
-### M14 — version 1.0.0
-
-Documentation complète, benchmarks, empaquetage, vérification finale.
+L'univers lui-même (planètes, orbites, secteurs) n'est pas dans AXION : un mod à part pourra le bâtir sur son API.
 
 ## Après la 1.0 (extensions 1.x)
 

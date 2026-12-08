@@ -7381,6 +7381,7 @@ COMPATIBILITÉ
 - déformation volumétrique multi-région couplée (propagation inter-régions
   physiquement fondée)
 - ombres en cascade couvrant une zone étendue
+- espace : vaisseaux et fusées, jalon M14 (CAP-65 à CAP-71, amendement A50)
 ```
 
 ## 36.3 Hors périmètre — exclu de la V1
@@ -7606,24 +7607,26 @@ Acceptance : les capacités de l'ANNEXE A.7 affectées à M12 (CAP-72 à CAP-75,
              sans sa mesure.
 ```
 
-### M13 — Espace (amendement A22)
-```text
-C-33 (six degrés de liberté, gravité par zone, transitions), C-48 (amarrage,
-étagement) (ADR-172)
-Livrable : vaisseaux et fusées pilotables en multijoueur avec prédiction :
-           vol à six degrés de liberté, gravité par zone et joueur en
-           apesanteur, étagement, amarrage, grands vaisseaux habitables, du sol
-           à l'espace, grandes distances et grandes vitesses.
-Acceptance : les capacités de l'ANNEXE A.7 affectées à M13 (CAP-65 à CAP-71,
-             R-2394), à la grille transversale d'ADR-160 D7.
-```
-
-### M14 — Release 1.0.0
+### M13 — Release 1.0.0 (amendement A50)
 ```text
 Documentation complète, benchmarks archivés (B-01..B-30), SBOM, packaging.
 Acceptance : checklist PARTIE 38 intégralement cochée ; build reproductible ;
              installation propre validée ; aucune fonctionnalité EXPERIMENTAL
              activée par défaut ; documentation générée sans divergence.
+```
+
+### M14 — Espace, après la 1.0 (amendements A22, A50)
+```text
+C-33 (six degrés de liberté, gravité par zone, transitions), C-48 (amarrage,
+étagement) (ADR-172, ADR-196)
+Livrable : vaisseaux et fusées pilotables en multijoueur avec prédiction :
+           vol à six degrés de liberté, gravité par zone et joueur en
+           apesanteur, étagement, amarrage, grands vaisseaux habitables, du sol
+           à l'espace, grandes distances et grandes vitesses. Le monde spatial
+           lui-même (astres, orbites, secteurs) n'est pas d'AXION : un mod à
+           part peut le bâtir sur cette API (ADR-196).
+Acceptance : les capacités de l'ANNEXE A.7 affectées à M14 (CAP-65 à CAP-71,
+             R-2394), à la grille transversale d'ADR-160 D7.
 ```
 
 ## 37.3 Definition of Done
@@ -8124,6 +8127,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A47 | 2026-12-05 | ADR-192 D11, décision de Killian ; mis en œuvre le jour même | 5.60 : R-1776 ; A.3 : `overlay.key` retirée, la touche passe aux Contrôles du jeu | l'overlay et `/axion render quality` ne parlaient que français, et la touche de l'overlay était une option (grille D7 d'ADR-192, axe présentation) |
 | A48 | 2026-12-05 | ADR-194, accepté par Killian ; mis en œuvre le jour même | 23.4 : R-1786 ; 5.58 : `/axion view` ; 22.2 : `axion:render_distance`, `axion:lod_bias` ; 23.2 : `renderDistance`, `lodBias` et leurs écritures ; protocole 23 | la section `render` ne se réglait que par definition (grille D7 d'ADR-192, axe instance) |
 | A49 | 2026-12-05 | ADR-195, accepté par Killian ; mis en œuvre le jour même | 21.8 : R-1685 | la première prise du volant d'un lancement payait l'échauffement de la JVM au fil du jeu (CAP-53) |
+| A50 | 2026-12-08 | ADR-196, décision de Killian | 37.2 : la Release 1.0.0 passe en M13, l'espace en M14, après la 1.0 ; ANNEXE A.7 : CAP-65 à CAP-71 en M14, CAP-36 complète en M13 ; 36.2 : l'espace entre aux extensions V1.x | Killian sortira la 1.0 avant l'espace ; le monde spatial sera un mod à part, bâti plus tard sur l'API d'AXION |
 
 ---
 
@@ -8589,7 +8593,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-33 | Rechargement à chaud des assemblies déjà au monde (elles gardent leur definition compilée, ADR-156) | M5 |
 | CAP-34 | Joints engrenage et crémaillère ; commandes d'administration (téléporter, échelle, renommer, figer) ; masse variable (aux garanties de D6 ; tenue par le paramètre `mass`, R-1084, amendement A15) ; échelle par definition | M5 — téléporter (`/axion tp`, API et `/tp` de Minecraft), figer, mener une figée et renommer tenus par ADR-183 (2026-11-27, grille D7 dans l'ADR ; le gel se tient par cause depuis le 2026-12-02, A38) ; restent les joints engrenage et crémaillère et l'échelle |
 | CAP-35 | Chunks non chargés (traversée, chargement par un véhicule) et changement de dimension (R-023). un véhicule piloté charge les chunks de sa trajectoire dans un rayon borné, au budget du gouverneur (Q5, amendement A5) | M11 |
-| CAP-36 | Documentation créateur : les fichiers de la PARTIE 33, chaque jalon pour ce qu'il livre | chaque jalon, complète en M14 |
+| CAP-36 | Documentation créateur : les fichiers de la PARTIE 33, chaque jalon pour ce qu'il livre | chaque jalon, complète en M13 (Release 1.0.0) ; M14 documente l'espace |
 | CAP-37 | Ensemble attaché et périmètre de la prédiction : un ensemble attaché (remorque, voiture remorquée) se prédit, se cadence, s'endort et se décharge comme un tout ; les rivaux proches sont avancés au temps prédit, ou leurs contacts ne sont pas prédits (R-1680 amendé, Q7, A5) ; la vue de poursuite cadre l'emprise de l'ensemble, pas du seul véhicule (ADR-170 D1, amendement A20) — tenue (R-613, R-692, R-1680, ADR-171 D7) | M5 |
 | CAP-38 | Le contenu évolue sous des assemblies sauvegardées : identités par nom (corps, joint, pièce, région), version de definition, migrations déclarées, restauration partielle et nommée plutôt que tout abandonner | M5 |
 | CAP-39 | Plusieurs causes sur une même valeur (definition, amélioration, dommage, usure, météo, variable, addon) : ordre et opération définis, chaque cause retirable seule, valeur et origines lisibles — tenue (R-1084, amendement A15) ; les causes du moteur (dommage, usure, météo, énergie) s'y brancheront avec leur composant | M5 |
@@ -8618,13 +8622,13 @@ ses trouvailles s'ajoutent ici.
 | CAP-62 | Sous-marins : flottabilité pilotée par des ballasts (une variable les remplit et les vide), plongée, assiette et profondeur ; densité du fluide et profondeur lisibles comme sources ; prolonge CAP-18 (ADR-172) | M5b |
 | CAP-63 | Plus léger que l'air : flottabilité dans l'air d'une enveloppe déclarée (volume, densité du gaz porteur ; température pilotée pour une montgolfière) ; densité de l'air selon l'altitude ; prolonge CAP-18 et 10.6 (ADR-172) | M5b |
 | CAP-64 | Marcheurs : locomotion à pattes pilotée — pieds en contact avec le sol, placement des pieds par cinématique inverse, cycle de marche piloté par les entrées, équilibre du corps porté ; un véhicule, pas une créature à IA (CAP-29) (ADR-172) | M5b |
-| CAP-65 | Vol à six degrés de liberté : translation sur trois axes et rotation sur trois ; propulseurs de manœuvre déclarés, chacun sa poussée et son repère ; stabilisation assistée débrayable, en contrôleur (ADR-167) ; s'appuie sur CAP-17 et CAP-60 (ADR-172) | M13 |
-| CAP-66 | Gravité par zone : champs déclarés, nuls, uniformes ou centrés sur un astre, par dimension et par volume, et leurs transitions ; les assemblies les subissent, et les joueurs aussi : un joueur en apesanteur flotte et se déplace, dans un vaisseau ou dehors (cible Mixin acceptée dans son principe, décidée dans l'ADR de M13) (ADR-172 Q4) | M13 |
-| CAP-67 | Étagement : un étage se sépare (une attache qui se défait, ou une pièce détachée, M7) et devient une assembly à part ; masse et centre de masse suivent le carburant brûlé (CAP-12, CAP-34) (ADR-172) | M13 |
-| CAP-68 | Amarrage : deux vaisseaux en mouvement s'amarrent par un sas ou un port déclaré, avec un guidage d'alignement, puis une attache (C-48) ; l'ensemble amarré se prédit et se cadence comme un tout (CAP-37) ; on passe à pied de l'un à l'autre (CAP-14) (ADR-172) | M13 |
-| CAP-69 | Grands vaisseaux habitables : un vaisseau ou un avion de ligne avec intérieur où l'on marche (CAP-14), portes, sièges et consoles ; plafonds de R-190 relevés pour lui (CAP-72) ; collisions intérieures fiables à toute vitesse ; niveaux de détail de l'intérieur vu de dehors (R-950) (ADR-172) | M13 |
-| CAP-70 | Du sol à l'espace : la densité de l'air décroît avec l'altitude (traînée et portance de 10.6) ; on passe de l'atmosphère à l'espace et d'une dimension à l'autre (CAP-35) sans perdre le véhicule, ses occupants ni son ensemble ; la rentrée échauffe (CAP-23). L'espace n'est pas au-dessus du monde, que borne la hauteur de construction : il est une dimension, ou une zone déclarée spatiale (ADR-172) | M13 |
-| CAP-71 | Grandes distances et grandes vitesses : l'origine flottante (R-462) éprouvée aux vitesses et distances spatiales — précision des poses, prédiction et réseau, CCD et sommeil à très haute vitesse (ADR-172) | M13 |
+| CAP-65 | Vol à six degrés de liberté : translation sur trois axes et rotation sur trois ; propulseurs de manœuvre déclarés, chacun sa poussée et son repère ; stabilisation assistée débrayable, en contrôleur (ADR-167) ; s'appuie sur CAP-17 et CAP-60 (ADR-172) | M14 |
+| CAP-66 | Gravité par zone : champs déclarés, nuls, uniformes ou centrés sur un astre, par dimension et par volume, et leurs transitions ; les assemblies les subissent, et les joueurs aussi : un joueur en apesanteur flotte et se déplace, dans un vaisseau ou dehors (cible Mixin acceptée dans son principe, décidée dans l'ADR de M13) (ADR-172 Q4) | M14 |
+| CAP-67 | Étagement : un étage se sépare (une attache qui se défait, ou une pièce détachée, M7) et devient une assembly à part ; masse et centre de masse suivent le carburant brûlé (CAP-12, CAP-34) (ADR-172) | M14 |
+| CAP-68 | Amarrage : deux vaisseaux en mouvement s'amarrent par un sas ou un port déclaré, avec un guidage d'alignement, puis une attache (C-48) ; l'ensemble amarré se prédit et se cadence comme un tout (CAP-37) ; on passe à pied de l'un à l'autre (CAP-14) (ADR-172) | M14 |
+| CAP-69 | Grands vaisseaux habitables : un vaisseau ou un avion de ligne avec intérieur où l'on marche (CAP-14), portes, sièges et consoles ; plafonds de R-190 relevés pour lui (CAP-72) ; collisions intérieures fiables à toute vitesse ; niveaux de détail de l'intérieur vu de dehors (R-950) (ADR-172) | M14 |
+| CAP-70 | Du sol à l'espace : la densité de l'air décroît avec l'altitude (traînée et portance de 10.6) ; on passe de l'atmosphère à l'espace et d'une dimension à l'autre (CAP-35) sans perdre le véhicule, ses occupants ni son ensemble ; la rentrée échauffe (CAP-23). L'espace n'est pas au-dessus du monde, que borne la hauteur de construction : il est une dimension, ou une zone déclarée spatiale (ADR-172) | M14 |
+| CAP-71 | Grandes distances et grandes vitesses : l'origine flottante (R-462) éprouvée aux vitesses et distances spatiales — précision des poses, prédiction et réseau, CCD et sommeil à très haute vitesse (ADR-172) | M14 |
 | CAP-72 | Plafonds par assembly relevés sur mesure : ce que coûtent 128, 256 et 512 corps (simulation, réseau, rendu, sauvegarde) est mesuré, puis Killian choisit les plafonds de R-190 ; chaque plafond relevé a son budget, son LOD ou son repli (ADR-172 Q6) | M12 |
 | CAP-73 | Campagne de performance serveur : TPS sous charge réelle (assemblies, joueurs, attaches, corps actifs), part du thread principal, mémoire native et Java, débit réseau ; chaque amélioration mesurée avant et après, aucun chiffre inventé ; prolonge CAP-53 (ADR-172) | M12 |
 | CAP-74 | Campagne de performance client : FPS et temps d'image, rendu (lots, instanciation, LOD, culling), interpolation et prédiction, mémoire GPU et RAM, chargement des assets, sous shaders comme sans (ADR-172) | M12 |

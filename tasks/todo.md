@@ -4479,10 +4479,11 @@ Fiches complètes : `sed -n '7180,7319p' docs/spec/AXIONENGINE_Cahier_des_Charge
         deux addons qui remplacent le même objet, packs de ressources, shaderpacks — dans la matrice
 - [ ] **M12** Optimisation client et serveur — TPS, FPS, RAM mesurés ; plafonds de R-190 relevés sur mesure
       (CAP-72 à CAP-75 ; ADR-172, amendement A22, 2026-11-18)
-- [ ] **M13** Espace — six degrés de liberté, gravité par zone et apesanteur, étagement, amarrage, grands
-      vaisseaux habitables, du sol à l'espace (CAP-65 à CAP-71 ; ADR-172, A22)
-- [ ] **M14** Release 1.0.0 — documentation, benchmarks B-01..B-30, SBOM, packaging (l'ancien M12 ; un ADR
-      antérieur à A22 qui dit « M12 » pour la Release la désigne)
+- [ ] **M13** Release 1.0.0 — documentation, benchmarks B-01..B-30, SBOM, packaging (ADR-196, A50, 2026-12-08 ;
+      un ADR qui dit « M12 » pour la Release, avant A22, ou « M14 », de A22 à A50, la désigne)
+- [ ] **M14** Espace, après la 1.0 — six degrés de liberté, gravité par zone et apesanteur, étagement, amarrage,
+      grands vaisseaux habitables, du sol à l'espace (CAP-65 à CAP-71 ; ADR-172, A22 ; ADR-196, A50). Le monde
+      spatial est un mod à part, plus tard, sur l'API d'AXION
 
 Règles de jalon (R-2390..R-2393) : chaque jalon se termine par un **JAR
 installable et jouable**, préserve intégralement les jalons précédents, et voit
