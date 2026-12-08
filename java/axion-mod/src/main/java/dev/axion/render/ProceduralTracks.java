@@ -1040,6 +1040,11 @@ public final class ProceduralTracks {
         }
 
         @Override
+        public double wet() {
+            return frame.vehicle().wet();
+        }
+
+        @Override
         public double variable(String name) {
             Variables variables = Variables.of(root);
             for (int i = 0; i < variables.size() && i < defaults.length; i++) {

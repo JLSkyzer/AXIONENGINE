@@ -65,11 +65,11 @@ public final class PredictedControl {
             float rest = settled != null && i < settled.length ? settled[i] : 0f;
             float compression = Math.max(-1f, Math.min(1f, wheel.compression())) - rest;
             wheels.add(new VehicleSnapshot.Wheel(wheelNodes.get(i), wheel.onGround(), compression, wheel.spin(),
-                    wheel.steer(), wheel.slipLong(), wheel.slipLat(), 0.0,
+                    wheel.steer(), wheel.slipLong(), wheel.slipLat(), wheel.wear(),
                     wheel.onGround() ? at(surfaces, i) : null));
         }
         return snapshot(Interpolation.forwardSpeed(root.linear(), root.rotation()), vehicle.rpm(), vehicle.gear(),
-                wheels, variableNames, variableValues, table, input);
+                wheels, vehicle.wet(), variableNames, variableValues, table, input);
     }
 
     /**
@@ -86,10 +86,12 @@ public final class PredictedControl {
      * @param table les paramètres du tick, avant les sorties des contrôleurs
      * @param input l'entrée du conducteur pour ce tick
      * @param surfaces le matériau sous chaque roue, celui de cette collecte compris ({@link #surfaces})
+     * @param wet le mouillé que le serveur a envoyé, celui que le natif prédit a reçu (ADR-176 D5) : la collecte ne le
+     *     porte pas
      */
     public static VehicleSnapshot view(dev.axion.physics.CollectResult result, int handle, int generation, int rootNode,
             List<String> wheelNodes, List<String> variableNames, double[] variableValues, AssemblyParameters table,
-            VehicleInput input, String[] surfaces) {
+            VehicleInput input, String[] surfaces, double wet) {
         if (table == null || wheelNodes.isEmpty()) {
             return null;
         }
@@ -115,7 +117,7 @@ public final class PredictedControl {
                     && wheel.index() < wheels.length) {
                 wheels[wheel.index()] = new VehicleSnapshot.Wheel(wheelNodes.get(wheel.index()), wheel.onGround(),
                         wheel.compression(), wheel.spinSpeed(), wheel.steerAngle(), wheel.slipLong(), wheel.slipLat(),
-                        0.0, at(surfaces, wheel.index()));
+                        wheel.wear(), at(surfaces, wheel.index()));
             }
         }
         List<VehicleSnapshot.Wheel> list = new ArrayList<>(wheels.length);
@@ -124,7 +126,7 @@ public final class PredictedControl {
                     : new VehicleSnapshot.Wheel(wheelNodes.get(i), false, 0.0, 0.0, 0.0, 0.0, 0.0));
         }
         return snapshot(Interpolation.forwardSpeed(root.linearVelocity(), root.rotation()), engine.rpm(),
-                engine.gear(), list, variableNames, variableValues, table, input);
+                engine.gear(), list, wet, variableNames, variableValues, table, input);
     }
 
     /**
@@ -190,14 +192,15 @@ public final class PredictedControl {
     }
 
     private static VehicleSnapshot snapshot(double speed, float rpm, int gear, List<VehicleSnapshot.Wheel> wheels,
-            List<String> variableNames, double[] variableValues, AssemblyParameters table, VehicleInput input) {
+            double wet, List<String> variableNames, double[] variableValues, AssemblyParameters table,
+            VehicleInput input) {
         double[] parameters = new double[table.tuning().size()];
         for (int i = 0; i < parameters.length; i++) {
             parameters[i] = table.uncontrolled(i);
         }
         DriverInput driver = new DriverInput(input.throttle(), input.brake(), input.steer(), input.clutch(),
                 input.handbrake(), input.gear());
-        return new VehicleSnapshot(speed, rpm, gear, driver, wheels, variableNames, variableValues,
+        return new VehicleSnapshot(speed, rpm, gear, driver, wheels, wet, variableNames, variableValues,
                 table.tuning().names(), parameters);
     }
 

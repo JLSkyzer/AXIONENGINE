@@ -64,6 +64,8 @@ material the prediction saw under the wheel.
 ## Reading it
 
 - The procedural source `vehicle.wet` (0 to 1, schema 7): a gauge, a material track, wipers.
+- The Java API: `assembly.vehicle().orElseThrow().state().wet()`, and `vehicle.wet()` in a controller or an addon source.
+  On the server, the wetness the server holds; on the predicting client, the one it received.
 - The client receives it from the server, in one byte; it does not read the rain itself, so it predicts the same thing as the server.
 
 ## What it does not do

@@ -4277,8 +4277,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
   - [ ] **Clôture de M5** (inventaire du 2026-12-09, trois décisions de Killian le même jour « comme recommandé »),
         du plus petit au plus gros :
     - [x] CAP-12 : inscrire en A.7 le renvoi de la réserve d'énergie d'un objet sans roue (décision du 2026-11-26).
-    - [ ] CAP-20 : une vue API de la route mouillée ; enquête sur les +11 à 14 % du pas natif sur un monde plat
-          (banc `adr180_cout`).
+    - [ ] CAP-20 : une vue API de la route mouillée — **faite le 2026-12-09** (`VehicleView.wet()`, A57 ; la vue
+          prédite rendait aussi une usure à 0, corrigé) ; enquête sur les +11 à 14 % du pas natif sur un monde plat
+          (banc `adr180_cout`) : l'écart est dans l'étape d'intégration, la vitesse des véhicules est la même.
     - [ ] CAP-33/38 : garder l'ancien modèle pendant la reliure (décidé) ; test de l'ordre registre puis
           instantanés ; coût médian d'une reliure en jeu ; essai à deux clients.
     - [ ] CAP-14 : mesure du coût client plus complète ; ensemble attaché en mouvement ; mob porté vu par deux

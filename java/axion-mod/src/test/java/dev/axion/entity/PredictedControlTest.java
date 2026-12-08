@@ -45,7 +45,7 @@ class PredictedControlTest {
             }
             b.putInt(0);
             // ADR-182 : les 4 réserves, quatre f64 ; ADR-176 D5 : le mouillé, un f64.
-            b.putDouble(0).putDouble(0).putDouble(0).putDouble(0).putDouble(0);
+            b.putDouble(0).putDouble(0).putDouble(0).putDouble(0).putDouble(0.6);
             // ADR-182 D4 : le prolongateur, sur huit octets.
             b.putLong(0);
             for (int i = 0; i < roues; i++) {
@@ -127,5 +127,30 @@ class PredictedControlTest {
         assertEquals("sport", sorties.writes().get(0).variable());
         // Rejoué sur la même vue, il rend les mêmes sorties (CAP-40).
         assertArrayEquals(sorties.torques(), controle.run(List.of(abs), vue).torques());
+    }
+
+    @Test
+    @DisplayName("CAP-20 : la vue prédite rend le mouillé et l'usure de chaque pneu, comme celle du serveur")
+    void mouilleEtUsure() {
+        VehicleSnapshot duBloc = PredictedControl.view(bloc(true), null, List.of("av", "ar"), List.of(),
+                new double[0], table(), VehicleInput.NONE, null);
+        assertEquals(0.6, duBloc.wet(), 1e-9, "après une correction, le mouillé du bloc du serveur");
+        assertEquals(0.0, duBloc.wheels().get(0).wear(), 1e-9);
+        assertEquals(0.25, duBloc.wheels().get(1).wear(), 1e-9, "l'usure de la roue, pas 0");
+
+        List<dev.axion.physics.WheelReport> roues = List.of(
+                new dev.axion.physics.WheelReport(7, 1, 0, 1, 0f, 0.2f, 0f, 0f, 0f, 0.4f, 4),
+                new dev.axion.physics.WheelReport(7, 1, 1, 1, 0f, 0.2f, 0f, 0f, 0f, 0.7f, 4));
+        dev.axion.physics.BodyState racine = new dev.axion.physics.BodyState(7, 1, new double[3],
+                new float[] {0f, 0f, 0f, 1f}, new float[3], new float[3], 0, 0);
+        dev.axion.physics.VehicleReport moteur = new dev.axion.physics.VehicleReport(7, 1, 900f, 0f, 1, 0, 0f, 0f, 0f,
+                0f, 0f, dev.axion.net.MotorStates.NONE);
+        dev.axion.physics.CollectResult collecte = new dev.axion.physics.CollectResult(0, 0, 0, 0, 0, 0, 0, 0,
+                List.of(racine), List.of(), List.of(), roues, List.of(moteur), List.of(), List.of(), List.of());
+        VehicleSnapshot deLaCollecte = PredictedControl.view(collecte, 7, 1, 0, List.of("av", "ar"), List.of(),
+                new double[0], table(), VehicleInput.NONE, null, 0.3);
+        assertEquals(0.3, deLaCollecte.wet(), 1e-9, "après un pas prédit, le mouillé reçu du serveur");
+        assertEquals(0.4, deLaCollecte.wheels().get(0).wear(), 1e-6);
+        assertEquals(0.7, deLaCollecte.wheels().get(1).wear(), 1e-6);
     }
 }

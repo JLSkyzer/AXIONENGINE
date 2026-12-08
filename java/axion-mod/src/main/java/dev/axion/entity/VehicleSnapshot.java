@@ -60,6 +60,7 @@ public final class VehicleSnapshot implements VehicleView {
     private final int gear;
     private final DriverInput input;
     private final List<WheelView> wheels;
+    private final double wet;
     private final List<String> variableNames;
     private final double[] variableValues;
     private final List<String> parameterNames;
@@ -72,13 +73,14 @@ public final class VehicleSnapshot implements VehicleView {
      * @param gear le rapport engagé
      * @param input l'entrée qui le conduit
      * @param wheels ses roues, dans l'ordre de la definition
+     * @param wet le mouillé de la route sous lui, de 0 à 1 (ADR-176 D5)
      * @param variableNames les noms de ses variables, dans l'ordre de la definition
      * @param variableValues leurs valeurs, dans le même ordre
      * @param parameterNames les noms de ses paramètres
      * @param parameterValues leurs valeurs composées sans les sorties des contrôleurs, dans le même ordre
      */
     public VehicleSnapshot(double speed, double rpm, int gear, DriverInput input, List<? extends WheelView> wheels,
-            List<String> variableNames, double[] variableValues, List<String> parameterNames,
+            double wet, List<String> variableNames, double[] variableValues, List<String> parameterNames,
             double[] parameterValues) {
         if (variableNames.size() != variableValues.length || parameterNames.size() != parameterValues.length) {
             throw new IllegalArgumentException("autant de valeurs que de noms attendues");
@@ -88,6 +90,7 @@ public final class VehicleSnapshot implements VehicleView {
         this.gear = gear;
         this.input = Objects.requireNonNull(input, "input");
         this.wheels = List.copyOf(wheels);
+        this.wet = wet;
         this.variableNames = List.copyOf(variableNames);
         this.variableValues = variableValues.clone();
         this.parameterNames = List.copyOf(parameterNames);
@@ -101,6 +104,7 @@ public final class VehicleSnapshot implements VehicleView {
         this.gear = from.gear;
         this.input = from.input;
         this.wheels = from.wheels;
+        this.wet = from.wet;
         this.variableNames = from.variableNames;
         this.variableValues = from.variableValues;
         this.parameterNames = from.parameterNames;
@@ -141,6 +145,11 @@ public final class VehicleSnapshot implements VehicleView {
     @Override
     public List<WheelView> wheels() {
         return wheels;
+    }
+
+    @Override
+    public double wet() {
+        return wet;
     }
 
     @Override

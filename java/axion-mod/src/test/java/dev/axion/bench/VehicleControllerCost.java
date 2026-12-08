@@ -71,7 +71,7 @@ public class VehicleControllerCost {
                         new VehicleSnapshot.Wheel("ad", true, 0.1, 61, 0.05, 0.05, 0.01),
                         new VehicleSnapshot.Wheel("rg", true, 0.12, 75, 0.0, 0.32, 0.02),
                         new VehicleSnapshot.Wheel("rd", true, 0.12, 70, 0.0, 0.18, 0.02)),
-                List.of("antipatinage"), new double[] {0},
+                0.0, List.of("antipatinage"), new double[] {0},
                 List.of(Parameters.ENGINE_TORQUE, "banc:seuil"), new double[] {260, 0.15});
     }
 

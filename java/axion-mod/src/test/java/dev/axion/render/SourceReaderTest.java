@@ -107,8 +107,8 @@ class SourceReaderTest {
     @Test
     @DisplayName("ADR-173 D1 : la vue d'un contrôleur lit les sources qu'on lui donne ; sans elles, elle le dit")
     void laVueDUnControleur() {
-        VehicleSnapshot vue = new VehicleSnapshot(11.0, 4200.0, 2, DriverInput.NONE, List.of(), List.of(),
-                new double[0], List.of(), new double[0]);
+        VehicleSnapshot vue = new VehicleSnapshot(11.0, 4200.0, 2, DriverInput.NONE, List.of(), 0.0,
+                List.of(), new double[0], List.of(), new double[0]);
         assertThrows(UnsupportedOperationException.class, () -> vue.source("world.time"));
         VehicleSnapshot lue = vue.withSources(new SourceReader(DEFINITION).at(SourceReaderTest::trame));
         assertEquals(0.7, lue.source("world.rain"), 1e-6);

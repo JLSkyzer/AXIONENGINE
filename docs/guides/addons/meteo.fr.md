@@ -66,6 +66,8 @@ dernier matériau que la prédiction a vu sous la roue.
 ## Le lire
 
 - La source procédurale `vehicle.wet` (de 0 à 1, schéma 7) : une jauge, une piste de matériau, des essuie-glaces.
+- L'API, en Java : `assembly.vehicle().orElseThrow().state().wet()`, et `vehicle.wet()` dans un contrôleur ou une source
+  d'addon. Au serveur, le mouillé que le serveur tient ; au client qui prédit, celui qu'il a reçu.
 - Le client le reçoit du serveur, en un octet ; il ne lit pas la pluie lui-même, donc il prédit la même chose que le serveur.
 
 ## Ce que ça ne fait pas

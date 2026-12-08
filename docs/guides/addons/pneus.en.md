@@ -34,7 +34,7 @@ The definition names this profile like any tyre: `"tire": "mymod:tire/road"` in 
 ## Changing it
 
 - **API**: `assembly.vehicle().orElseThrow().setWear("rear_left", 0.0)` — a garage's tyre change —; `state().wheels().get(i).wear()`
-  reads it.
+  reads it, on the server as in a controller on the predicting client.
 - **Command**: `/axion wear <target>` shows it, with what each wheel touches and how wet the road is; `/axion wear <target> set <wheel> <0..1>` and `reset` set it (operators, logged).
 - **Interaction**: a `set_wear { "wheel": "rear_left", "value": 0 }` action in an interaction's `actions` list (without `wheel`, all
   the wheels).

@@ -2085,7 +2085,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                         driver.input().steer(), driver.input().clutch(), driver.input().handbrake(),
                         driver.input().gear());
         return new dev.axion.entity.VehicleSnapshot(speed, vehicleReport == null ? 0.0 : vehicleReport.rpm(),
-                vehicleReport == null ? 0 : vehicleReport.gear(), input, wheels, variableNames, variableValues,
+                vehicleReport == null ? 0 : vehicleReport.gear(), input, wheels, wetness, variableNames, variableValues,
                 table.tuning().names(), parameterValues).withSources(sources());
     }
 

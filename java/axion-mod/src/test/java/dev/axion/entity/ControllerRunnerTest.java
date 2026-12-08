@@ -32,7 +32,7 @@ class ControllerRunnerTest {
         return new VehicleSnapshot(12.5, 3200, 2, new DriverInput(0.8, 0, 0.1, 0, 0, 2),
                 List.of(new VehicleSnapshot.Wheel("roue_g", true, 0.1, 40, 0.05, 0.3, 0.02),
                         new VehicleSnapshot.Wheel("roue_d", true, 0.1, 30, 0.05, 0.05, 0.01)),
-                List.of("mode"), new double[] {1}, List.of(Parameters.ENGINE_TORQUE), new double[] {260});
+                0.0, List.of("mode"), new double[] {1}, List.of(Parameters.ENGINE_TORQUE), new double[] {260});
     }
 
     private static VehicleExtensions.Controller controleur(String id, VehicleController controller) {

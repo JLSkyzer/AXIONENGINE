@@ -230,7 +230,7 @@ public final class DashboardOverlay {
                     Interpolation.WheelPose wheel = shown.wheels().get(i);
                     wheels.add(new dev.axion.entity.VehicleSnapshot.Wheel(
                             declared.get(i).getAsJsonObject().get("node").getAsString(), wheel.onGround(),
-                            wheel.compression(), wheel.spin(), wheel.steer(), 0, 0));
+                            wheel.compression(), wheel.spin(), wheel.steer(), 0, 0, wheel.wear()));
                 }
             }
             dev.axion.definition.Variables variables = dev.axion.definition.Variables.of(definition.root());
@@ -256,7 +256,7 @@ public final class DashboardOverlay {
         dev.axion.api.vehicle.DriverInput input = new dev.axion.api.vehicle.DriverInput(vehicle.throttle(),
                 vehicle.brake(), vehicle.steer(), 0, vehicle.handbrake(), vehicle.gear());
         return new dev.axion.entity.VehicleSnapshot(vehicle.forwardSpeed(), vehicle.rpm(), vehicle.gear(), input,
-                wheels, variableNames, variableValues, parameterNames, parameterValues);
+                wheels, vehicle.wet(), variableNames, variableValues, parameterNames, parameterValues);
     }
 
     /** Le défaut : la vitesse en grand, le rapport à côté, le régime dessous. */

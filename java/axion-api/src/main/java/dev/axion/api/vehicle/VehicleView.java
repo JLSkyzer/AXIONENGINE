@@ -26,6 +26,15 @@ public interface VehicleView {
     List<WheelView> wheels();
 
     /**
+     * {@return le mouillé de la route sous lui, de 0 (sec) à 1 (ADR-176 D5)} : il monte sous la pluie qui l'atteint et
+     * redescend à l'abri ; l'adhérence de ses pneus le suit. Au client, celui que le serveur a envoyé. 0 pour une vue
+     * qui ne le porte pas.
+     */
+    default double wet() {
+        return 0.0;
+    }
+
+    /**
      * {@return la valeur d'une variable du véhicule}
      *
      * @param name son nom dans la definition

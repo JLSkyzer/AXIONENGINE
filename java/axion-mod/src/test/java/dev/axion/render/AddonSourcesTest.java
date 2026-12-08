@@ -53,7 +53,7 @@ class AddonSourcesTest {
 
     private static ProceduralTracks.Frame trame() {
         Interpolation.VehiclePose vehicule = new Interpolation.VehiclePose(1500f, 0.5f, 2, 0, 0.8f, 0.1f, -0.2f, 1f,
-                6f, -6f, 0f, 0f, 0f, 0f, 0f);
+                6f, -6f, 0f, 0f, 0f, 0f, 0.5f);
         return new ProceduralTracks.Frame(
                 List.of(new Interpolation.WheelPose(0.25f, 4f, 0.1f, true, 0.5f)), new double[] {0.0}, vehicule,
                 new AssemblyState.VariableValues(1, 1L, new float[] {7f}), new boolean[0], 3.0, 0f, 0f, 0f)
@@ -66,14 +66,16 @@ class AddonSourcesTest {
     }
 
     @Test
-    @DisplayName("D1 : la source d'un mod lit la vue de la trame : vitesse, entrée, roues, variables, paramètres, A.4")
+    @DisplayName("D1 : la source d'un mod lit la vue de la trame : vitesse, entrée, roues, mouillé, variables, paramètres,"
+            + " A.4")
     void laVueEstCelleDeLaTrame() {
         List<String> vu = new ArrayList<>();
         publier(Map.of("monmod:tout", view -> {
             vu.add("v=" + view.speed() + " rpm=" + view.rpm() + " g=" + view.gear());
             vu.add("acc=" + view.input().throttle() + " dir=" + view.input().steer());
             vu.add("roue=" + view.wheels().get(0).node() + " c=" + view.wheels().get(0).compression() + " sol="
-                    + view.wheels().get(0).grounded() + " u=" + view.wheels().get(0).wear());
+                    + view.wheels().get(0).grounded() + " u=" + view.wheels().get(0).wear() + " mouillé="
+                    + view.wet());
             vu.add("var=" + view.variable("charge") + " m=" + view.parameter("mass") + " a="
                     + view.hasParameter("mass") + " b=" + view.hasParameter("drag"));
             vu.add("t=" + view.source("time.seconds"));
@@ -81,7 +83,7 @@ class AddonSourcesTest {
         }));
         assertEquals(42.0, lire("monmod:tout"));
         assertEquals(List.of("v=-6.0 rpm=1500.0 g=2", "acc=" + (double) 0.8f + " dir=" + (double) -0.2f,
-                "roue=roue_avant c=0.25 sol=true u=0.5", "var=7.0 m=900.0 a=true b=false", "t=3.0"), vu);
+                "roue=roue_avant c=0.25 sol=true u=0.5 mouillé=0.5", "var=7.0 m=900.0 a=true b=false", "t=3.0"), vu);
     }
 
     @Test

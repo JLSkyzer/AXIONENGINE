@@ -858,7 +858,7 @@ public final class VehiculesGameTests {
     /**
      * ADR-176 D5 : le mouillé d'un véhicule suit la pluie qu'il reçoit, lue à sa position — ciel visible, biome non froid. À
      * l'air libre il se mouille en {@code physics.wet_rise_seconds} ; sous un toit, au même instant, il reste sec ; sans
-     * pluie, il sèche.
+     * pluie, il sèche. Un mod lit le mouillé de chacun par {@code VehicleView.wet()} (CAP-20).
      */
     @GameTest(template = "test/plancher", timeoutTicks = 600)
     public static void adr176_LaPluieMouilleUnVehiculeALAirLibreEtPasSousUnToit(GameTestHelper helper) {
@@ -884,6 +884,13 @@ public final class VehiculesGameTests {
                         "à l'air libre il se mouille : " + dehors.wetness()))
                 .thenExecute(() -> {
                     helper.assertTrue(dessous.wetness() == 0.0, "sous un toit il reste sec : " + dessous.wetness());
+                    // CAP-20 : un mod le lit par l'API, sur la vue du véhicule.
+                    double vuDehors = dev.axion.api.AxionApi.get().assemblies().byEntity(dehors).orElseThrow().vehicle()
+                            .orElseThrow().state().wet();
+                    double vuDessous = dev.axion.api.AxionApi.get().assemblies().byEntity(dessous).orElseThrow()
+                            .vehicle().orElseThrow().state().wet();
+                    helper.assertTrue(vuDehors >= 1.0 && vuDessous == 0.0,
+                            "l'API rend le mouillé de chacun : " + vuDehors + ", " + vuDessous);
                     // Plus de pluie : il sèche, en physics.wet_dry_seconds (30 s) ; deux demi-minutes le vident.
                     helper.getLevel().setWeatherParameters(12000, 0, false, false);
                 })

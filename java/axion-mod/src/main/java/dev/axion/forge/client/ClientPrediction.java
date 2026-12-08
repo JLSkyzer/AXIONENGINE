@@ -1048,7 +1048,8 @@ public final class ClientPrediction {
         // Après un pas prédit, sa collecte, comme au serveur ; après une restauration, le bloc du serveur.
         dev.axion.entity.VehicleSnapshot view = resultBefore != null
                 ? dev.axion.entity.PredictedControl.view(resultBefore, world.handle(), PredictedWorld.GENERATION,
-                        rootNode, vehicle.wheelNodes(), variableNames(), values, table, input, surfaces.current())
+                        rootNode, vehicle.wheelNodes(), variableNames(), values, table, input, surfaces.current(),
+                        vehicle.receivedWet())
                 : stateBefore == null ? null
                         : dev.axion.entity.PredictedControl.view(stateBefore, settled, vehicle.wheelNodes(),
                                 variableNames(), values, table, input, surfaces.current());
