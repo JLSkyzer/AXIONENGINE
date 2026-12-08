@@ -4276,7 +4276,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
         les écouteurs d'essai ne s'effacent plus l'un l'autre (`EcouteursDeTest`).
   - [ ] **Clôture de M5** (inventaire du 2026-12-09, trois décisions de Killian le même jour « comme recommandé »),
         du plus petit au plus gros :
-    - [ ] CAP-12 : inscrire en A.7 le renvoi de la réserve d'énergie d'un objet sans roue (décision du 2026-11-26).
+    - [x] CAP-12 : inscrire en A.7 le renvoi de la réserve d'énergie d'un objet sans roue (décision du 2026-11-26).
     - [ ] CAP-20 : une vue API de la route mouillée ; enquête sur les +11 à 14 % du pas natif sur un monde plat
           (banc `adr180_cout`).
     - [ ] CAP-33/38 : garder l'ancien modèle pendant la reliure (décidé) ; test de l'ordre registre puis
