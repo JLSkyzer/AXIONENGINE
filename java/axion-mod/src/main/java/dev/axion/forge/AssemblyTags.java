@@ -304,6 +304,11 @@ final class AssemblyTags {
                 continue;
             }
             double length = entry.contains("length", Tag.TAG_DOUBLE) ? entry.getDouble("length") : Double.NaN;
+            // La consigne d'un treuil posée par l'API : absente, ou ni finie ni positive, elle n'existe pas.
+            double target = entry.contains("target", Tag.TAG_DOUBLE) ? entry.getDouble("target") : Double.NaN;
+            if (!(target >= 0.0 && target < Double.POSITIVE_INFINITY)) {
+                target = Double.NaN;
+            }
             if (entry.hasUUID("other")) {
                 String otherSocket = entry.getString("other_socket");
                 if (ATTACHMENT_NAME.matcher(otherSocket).matches()) {
@@ -311,11 +316,11 @@ final class AssemblyTags {
                     int revision = entry.contains("other_rev", Tag.TAG_INT)
                             ? Math.max(0, entry.getInt("other_rev")) : 0;
                     saved.add(new dev.axion.attach.AttachmentRecord(socket, entry.getUUID("other"), otherSocket, null,
-                            kind, length, owner, revision));
+                            kind, length, owner, revision, target));
                 }
             } else if (entry.contains("anchor", Tag.TAG_INT_ARRAY) && entry.getIntArray("anchor").length == 3) {
                 saved.add(new dev.axion.attach.AttachmentRecord(socket, null, null, entry.getIntArray("anchor"), kind,
-                        length, owner, 0));
+                        length, owner, 0, target));
             }
         }
         return saved;
@@ -424,6 +429,8 @@ final class AssemblyTags {
         if (!records.isEmpty()) {
             putAttachments(stored, records.stream()
                     .map(record -> Double.isFinite(record.length()) ? record.withLength(record.length() * ratio) : record)
+                    .map(record -> Double.isFinite(record.winchTarget())
+                            ? record.withWinchTarget(record.winchTarget() * ratio) : record)
                     .toList());
         }
     }
@@ -455,6 +462,9 @@ final class AssemblyTags {
             entry.putString("kind", record.kind());
             if (Double.isFinite(record.length())) {
                 entry.putDouble("length", record.length());
+            }
+            if (Double.isFinite(record.winchTarget())) {
+                entry.putDouble("target", record.winchTarget());
             }
             entry.putString("owner", record.owner());
             list.add(entry);

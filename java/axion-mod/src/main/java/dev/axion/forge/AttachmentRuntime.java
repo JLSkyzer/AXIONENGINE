@@ -339,7 +339,7 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
                     sb == null ? null : sb.name(),
                     anchor == null ? null : new int[] {anchor.getX(), anchor.getY(), anchor.getZ()}, kind,
                     "rope".equals(kind) || "winch".equals(kind) ? length : Double.NaN, owner,
-                    b == null ? 0 : b.definitionRevision()));
+                    b == null ? 0 : b.definitionRevision(), Double.NaN));
         }
         float maxForce = (float) Math.min(sa.maxForce(), sb == null ? Double.POSITIVE_INFINITY : sb.maxForce());
         float maxTorque = (float) Math.min(sa.maxTorque(), sb == null ? Double.POSITIVE_INFINITY : sb.maxTorque());
@@ -569,10 +569,7 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
      * reprend la main sur une longueur posée par l'API.
      */
     private void steerWinch(Live attached) {
-        String variable = attached.aSocket.winchVariable() != null ? attached.aSocket.winchVariable()
-                : attached.bSocket == null ? null : attached.bSocket.winchVariable();
-        AxionEntity owner = attached.aSocket.winchVariable() != null ? attached.a : attached.b;
-        double command = variable == null || owner == null ? Double.NaN : value(owner, variable);
+        double command = winchCommand(attached);
         if (Double.isNaN(command) || command == attached.winchCommand) {
             return;
         }
@@ -589,6 +586,30 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
             float sent = (float) target;
             pending.add(new PendingLength(attached.id, sent));
         }
+    }
+
+    /** {@return la valeur de la variable de commande du treuil, {@code NaN} s'il n'en a pas} */
+    private static double winchCommand(Live attached) {
+        String variable = attached.aSocket.winchVariable() != null ? attached.aSocket.winchVariable()
+                : attached.bSocket == null ? null : attached.bSocket.winchVariable();
+        AxionEntity owner = attached.aSocket.winchVariable() != null ? attached.a : attached.b;
+        return variable == null || owner == null ? Double.NaN : value(owner, variable);
+    }
+
+    /**
+     * Rend à un treuil rétabli la consigne que l'API lui avait donnée (ADR-171, précision du 2026-12-08). Sa variable de
+     * commande est lue tout de suite : elle ne reprend la main qu'en changeant, comme avant la suspension.
+     */
+    private void restoreWinchTarget(AxionEntity assembly, AttachmentRecord record) {
+        if (!Double.isFinite(record.winchTarget())) {
+            return;
+        }
+        Live attached = graph.socketLink(assembly.getUUID(), record.socket()).map(found -> live.get(found.id()))
+                .orElse(null);
+        if (attached == null || !setWinchLength(assembly, record.socket(), record.winchTarget())) {
+            return;
+        }
+        attached.winchCommand = winchCommand(attached);
     }
 
     /** La prise de force (ADR-171 D5) : les variables de {@code from} recopiées dans celles de {@code to}. */
@@ -897,8 +918,8 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
     }
 
     /**
-     * Garde dans les attaches d'une assembly la longueur de leur dernier tick, avant qu'elle se sauvegarde : un treuil
-     * rétabli reprend où il était.
+     * Garde dans les attaches d'une assembly la longueur de leur dernier tick, et la consigne qu'un mod a donnée à un
+     * treuil, avant qu'elle se sauvegarde : un treuil rétabli reprend où il était, et finit d'aller où on l'envoyait.
      *
      * @param assembly l'assembly
      */
@@ -910,6 +931,12 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
             Live attached = link.map(found -> live.get(found.id())).orElse(null);
             if (attached != null && Double.isFinite(attached.lastLength) && Double.isFinite(record.length())) {
                 record = record.withLength(attached.lastLength);
+                records.set(i, record);
+            }
+            // La consigne de l'API se garde tant que la variable de commande ne l'a pas reprise (précision du
+            // 2026-12-08) : un treuil relu en course finit d'enrouler.
+            if (attached != null && "winch".equals(attached.kind)) {
+                record = record.withWinchTarget(attached.winchByApi ? attached.winchTarget : Double.NaN);
                 records.set(i, record);
             }
             // ADR-179 D1 : le nom du socket de l'autre se garde avec la révision où il vaut, tant qu'elle est là et que
@@ -1080,7 +1107,9 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
                                 record.withOther(otherSocket.get().name(), other.definitionRevision()));
                     }
                 }
-                if (!result.attached()) {
+                if (result.attached()) {
+                    restoreWinchTarget(assembly, record);
+                } else {
                     waiting = true;
                     if (result.status() == Status.CYCLE || result.status() == Status.CHAIN
                             || result.status() == Status.INCOMPATIBLE) {

@@ -211,9 +211,10 @@ session (`E-1012`).
 
 Une attache se sauvegarde avec l'assembly d'où elle part. Si l'autre extrémité est déchargée — son chunk, le joueur
 parti — ou passe dans une autre dimension, l'attache est **suspendue**, pas supprimée : elle revient quand l'autre
-revient, à la longueur qu'elle avait — un treuil enroulé le reste. La consigne donnée par `setWinchLength`, elle, ne se
-garde pas : un mod la redonne quand l'assembly revient. Au redémarrage du serveur, chaque attache se rétablit dès que ses deux extrémités sont chargées. Seule la
-destruction d'une extrémité la défait pour de bon.
+revient, à la longueur qu'elle avait — un treuil enroulé le reste. La consigne donnée par `setWinchLength` se garde
+aussi, à la suspension comme à la sauvegarde : un treuil suspendu en course finit d'aller où tu l'envoyais. Elle tient
+jusqu'à ce que la variable de commande du treuil change, comme avant. Au redémarrage du serveur, chaque attache se
+rétablit dès que ses deux extrémités sont chargées. Seule la destruction d'une extrémité la défait pour de bon.
 
 Des assemblies attachées forment un **ensemble**, qui se charge et se décharge comme un tout : tant qu'un de ses membres
 est à portée de simulation d'un joueur, les chunks de tous ses membres restent chargés. Une remorque ne reste pas

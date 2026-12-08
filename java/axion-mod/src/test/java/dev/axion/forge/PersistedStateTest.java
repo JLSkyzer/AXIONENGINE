@@ -140,15 +140,17 @@ class PersistedStateTest {
         CompoundTag stored = new CompoundTag();
         etat().write(stored);
         AssemblyTags.putAttachments(stored, List.of(
-                new dev.axion.attach.AttachmentRecord("treuil", null, null, new int[] {1, 2, 3}, "winch", 4.0, "axion", 0),
+                new dev.axion.attach.AttachmentRecord("treuil", null, null, new int[] {1, 2, 3}, "winch", 4.0, "axion", 0,
+                        1.5),
                 new dev.axion.attach.AttachmentRecord("rigide", null, null, new int[] {1, 2, 3}, "weld", Double.NaN,
-                        "axion", 0)));
+                        "axion", 0, Double.NaN)));
         AssemblyTags.scaleLengths(stored, 2.0);
         PersistedState doubled = PersistedState.read(stored).orElseThrow();
         assertEquals(3.5, doubled.bodies().get(0).x());
         assertEquals(1.0f, doubled.joints().get(1).misalignment());
         List<dev.axion.attach.AttachmentRecord> posees = AssemblyTags.attachments(stored);
         assertEquals(8.0, posees.get(0).length());
+        assertEquals(3.0, posees.get(0).winchTarget(), "la consigne d'un treuil suit l'échelle comme sa longueur");
         assertTrue(Double.isNaN(posees.get(1).length()), "sans longueur, rien à changer");
 
         java.util.List<String> dits = new java.util.ArrayList<>();

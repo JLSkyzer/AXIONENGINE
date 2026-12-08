@@ -86,7 +86,9 @@ schéma 6 : le format garde sa version, un lecteur d'avant les garde, les rééc
 Les attaches que l'assembly a posées (ADR-171 D7), une entrée par attache : `socket`, `kind`, `owner`, `length` (corde et
 treuil), puis soit `anchor` (le bloc, trois entiers), soit `other` (UUID), `other_socket` et **`other_rev`** : la révision
 de la definition de l'autre à laquelle `other_socket` est écrit (ADR-179). Au rétablissement, le nom suit les migrations de
-l'autre depuis cette révision. Absente — une sauvegarde d'avant —, le nom se lit tel quel.
+l'autre depuis cette révision. Absente — une sauvegarde d'avant —, le nom se lit tel quel. Un treuil porte aussi
+**`target`** (double, en blocs) quand une consigne donnée par `setWinchLength` tient encore : au rétablissement, le treuil
+repart vers elle (ADR-171, précision du 2026-12-08). Absente, négative ou non finie, il n'y a pas de consigne.
 
 ### `axion:rev` et `axion:sha`
 

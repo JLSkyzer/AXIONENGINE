@@ -25,9 +25,10 @@ class AssemblyTagsTest {
     void attachesGardees() {
         java.util.UUID autre = new java.util.UUID(7, 9);
         java.util.List<dev.axion.attach.AttachmentRecord> posees = java.util.List.of(
-                new dev.axion.attach.AttachmentRecord("attelage", autre, "timon", null, "hitch", Double.NaN, "axion", 3),
+                new dev.axion.attach.AttachmentRecord("attelage", autre, "timon", null, "hitch", Double.NaN, "axion", 3,
+                        Double.NaN),
                 new dev.axion.attach.AttachmentRecord("treuil", null, null, new int[] {12, 64, -3}, "winch", 4.5,
-                        "monaddon", 0));
+                        "monaddon", 0, 1.5));
         CompoundTag stored = new CompoundTag();
         AssemblyTags.putAttachments(stored, posees);
         java.util.List<dev.axion.attach.AttachmentRecord> relues = AssemblyTags.attachments(stored);
@@ -46,6 +47,17 @@ class AssemblyTagsTest {
         davant.getList(AssemblyTags.ATTACHMENTS, Tag.TAG_COMPOUND).getCompound(0).remove("other_rev");
         assertEquals(0, AssemblyTags.attachments(davant).get(0).otherRevision());
         assertEquals("timon", AssemblyTags.attachments(davant).get(0).otherSocket());
+        // Précision d'ADR-171 du 2026-12-08 : la consigne d'un treuil donnée par l'API se garde ; sans elle, ou illisible,
+        // il n'y en a pas.
+        assertEquals(1.5, relues.get(1).winchTarget());
+        assertTrue(Double.isNaN(relues.get(0).winchTarget()), "une rotule n'a pas de consigne");
+        assertFalse(stored.getList(AssemblyTags.ATTACHMENTS, Tag.TAG_COMPOUND).getCompound(0).contains("target"),
+                "sans consigne, la clé n'est pas écrite");
+        CompoundTag illisible = stored.copy();
+        illisible.getList(AssemblyTags.ATTACHMENTS, Tag.TAG_COMPOUND).getCompound(1).putDouble("target", -2.0);
+        assertTrue(Double.isNaN(AssemblyTags.attachments(illisible).get(1).winchTarget()), "négative, elle n'existe pas");
+        illisible.getList(AssemblyTags.ATTACHMENTS, Tag.TAG_COMPOUND).getCompound(1).putDouble("target", Double.NaN);
+        assertTrue(Double.isNaN(AssemblyTags.attachments(illisible).get(1).winchTarget()), "non finie non plus");
 
         // Une entrée sans autre extrémité ni bloc, ou au socket vide, est ignorée ; sans attache, la clé part.
         ListTag liste = stored.getList(AssemblyTags.ATTACHMENTS, Tag.TAG_COMPOUND);

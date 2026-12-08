@@ -5403,7 +5403,8 @@ axion:render_distance double  distance de dessin de l'instance, en blocs ; absen
 axion:lod_bias  int      biais de LOD de l'instance, de -2 à 3 ; absente : celui de la definition (R-1786, A48)
 axion:atts      list     attaches que l'assembly a posées : socket, autre assembly (UUID), son socket et la
                          révision de sa definition à laquelle ce nom vaut (ADR-179, amendement A30), ou bloc
-                         d'ancrage ; type, longueur, mod (ADR-171 D7, R-692, amendement A21)
+                         d'ancrage ; type, longueur, mod (ADR-171 D7, R-692, amendement A21) ; la consigne
+                         d'un treuil donnée par l'API, tant qu'elle tient (`target`, amendement A53)
 axion:nodes     compound état des nodes que les actions ont changé, par nom : caché, émission, teinte ; un
                          node que la definition ne nomme plus garde l'état lu (ADR-174 D3, amendement A25)
                          (R-1086, amendement A15)
@@ -8132,6 +8133,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A50 | 2026-12-08 | ADR-196, décision de Killian | 37.2 : la Release 1.0.0 passe en M13, l'espace en M14, après la 1.0 ; ANNEXE A.7 : CAP-65 à CAP-71 en M14, CAP-36 complète en M13 ; 36.2 : l'espace entre aux extensions V1.x | Killian sortira la 1.0 avant l'espace ; le monde spatial sera un mod à part, bâti plus tard sur l'API d'AXION |
 | A51 | 2026-12-08 | ADR-197, proposé et mis en œuvre par Claude, ratifié par Killian le jour même | 5.30 : R-644 | un corps créé pendant une longue file de tuiles naissait sur une tuile absente ou périmée et traversait son sol (cent assemblies posées d'un coup, essai du 2026-12-08) |
 | A52 | 2026-12-08 | ADR-160 D8, audit 7 (visions V4 et V5, du 2026-12-05), inscrit sur décision de Killian du 2026-12-08 (« comme recommandé ») | ANNEXE A.7 : CAP-77 (joints commandés) et CAP-78 (surface mobile), affectées à M5b ; précisions de CAP-11 (API des sièges, en M5 ; corps nommé, en M5b), CAP-17, CAP-19 et CAP-34 ; 37.2 : M5b les reçoit | l'audit 7 a lu le code sans rien lancer ; ses preuves sont à refaire à la mise en œuvre |
+| A53 | 2026-12-08 | ADR-171, précision du 2026-12-08, sur décision de Killian du même jour (« comme recommandé », Q-2026-12-08-B) | 22.2 : `axion:atts` garde `target`, la consigne d'un treuil donnée par `setWinchLength` ; R-692 : un treuil suspendu ou rechargé repart vers elle ; schéma NBT inchangé (6) ; DM-17 inchangé | — |
 
 ---
 

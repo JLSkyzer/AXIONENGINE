@@ -212,9 +212,10 @@ and refuses nothing; `content.listener_strikes` consecutive exceptions (20) disa
 
 An attachment is saved with the assembly it starts from. If the other end is unloaded — its chunk, the player gone —
 or moves to another dimension, the attachment is **suspended**, not deleted: it comes back when the other end does,
-at the length it had — a reeled-in winch stays reeled in. The target set with `setWinchLength` is not kept: a mod sets
-it again when the assembly comes back. When the server restarts, each attachment is restored as soon as both its ends are loaded. Only destroying an end
-undoes it for good.
+at the length it had — a reeled-in winch stays reeled in. The target set with `setWinchLength` is kept too, through
+suspension as through saving: a winch suspended mid-travel finishes going where you sent it. It holds until the winch's
+command variable changes, as before. When the server restarts, each attachment is restored as soon as both its ends
+are loaded. Only destroying an end undoes it for good.
 
 Attached assemblies form an **ensemble**, which loads and unloads as a whole: while one of its members is within a
 player's simulation distance, the chunks of all its members stay loaded. A trailer is not left alone at the edge of a

@@ -15,9 +15,11 @@ import java.util.UUID;
  * @param owner le mod qui l'a posée
  * @param otherRevision la révision de la definition de l'autre à laquelle {@code otherSocket} est écrit (ADR-179) ;
  *     0 inconnue — une sauvegarde d'avant — ou pour un ancrage
+ * @param winchTarget la consigne qu'un mod a donnée au treuil par l'API, en blocs ; {@code NaN} sans — la variable de
+ *     commande du treuil, ou aucune (ADR-171, précision du 2026-12-08)
  */
 public record AttachmentRecord(String socket, UUID other, String otherSocket, int[] anchor, String kind,
-        double length, String owner, int otherRevision) {
+        double length, String owner, int otherRevision, double winchTarget) {
 
     /** Au plus autant d'attaches gardées par assembly : ses sockets (ADR-171 D2). */
     public static final int MAX = 32;
@@ -33,7 +35,17 @@ public record AttachmentRecord(String socket, UUID other, String otherSocket, in
      * @param newLength la longueur, en blocs
      */
     public AttachmentRecord withLength(double newLength) {
-        return new AttachmentRecord(socket, other, otherSocket, anchor, kind, newLength, owner, otherRevision);
+        return new AttachmentRecord(socket, other, otherSocket, anchor, kind, newLength, owner, otherRevision,
+                winchTarget);
+    }
+
+    /**
+     * {@return la même attache, avec cette consigne de treuil}
+     *
+     * @param target la consigne, en blocs ; {@code NaN} sans
+     */
+    public AttachmentRecord withWinchTarget(double target) {
+        return new AttachmentRecord(socket, other, otherSocket, anchor, kind, length, owner, otherRevision, target);
     }
 
     /**
@@ -43,6 +55,6 @@ public record AttachmentRecord(String socket, UUID other, String otherSocket, in
      * @param revision la révision de sa definition
      */
     public AttachmentRecord withOther(String name, int revision) {
-        return new AttachmentRecord(socket, other, name, anchor, kind, length, owner, revision);
+        return new AttachmentRecord(socket, other, name, anchor, kind, length, owner, revision, winchTarget);
     }
 }

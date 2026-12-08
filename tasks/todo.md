@@ -4264,7 +4264,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
         CAP-34 (amendement A52, ADR-160 D8).
   - [ ] **L'API des sièges (CAP-11, précision A52), en M5 avant sa clôture** : l'occupant d'un siège, asseoir
         quelqu'un à un siège nommé, éjecter un siège.
-  - [ ] **Q-B : la consigne du treuil gardée** (`axion:atts`, clé `target`) — en cours.
+  - [x] **Q-B : la consigne du treuil gardée** (`axion:atts`, clé `target`, amendement A53) — GameTest
+    `adr171_UnTreuilSuspenduEnCourseFinitDEnroulerJusquASaConsigne`, rouge sans `restoreWinchTarget`.
   - [ ] **Q-D : l'état du moteur rendu au corps recréé** (ABI).
   - [x] **Un capteur recréé garde ce qu'il tenait** (2026-12-08) : il redonnait `enter` sans `exit` ; le contenu passe
         au corps neuf, qui le réconcilie à son premier rapport (ADR-174, précision du 2026-12-08). Deux GameTests ;

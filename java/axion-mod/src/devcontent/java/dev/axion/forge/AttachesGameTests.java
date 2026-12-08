@@ -278,6 +278,63 @@ public final class AttachesGameTests {
     }
 
     /**
+     * ADR-171, précision du 2026-12-08 (Q-2026-12-08-B) : la consigne qu'un mod donne au treuil par l'API survit à la
+     * suspension de l'attache — le treuil rétabli finit d'enrouler jusqu'à elle, au lieu de s'arrêter où il était.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 400)
+    public static void adr171_UnTreuilSuspenduEnCourseFinitDEnroulerJusquASaConsigne(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        String treuil = "axion:example/winch_rope";
+        AxionEntity[] paire = new AxionEntity[2];
+        double[] enCourse = new double[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(AxionEntities.held(treuil).isPresent(),
+                        "la definition du treuil est compilée"))
+                .thenExecute(() -> {
+                    paire[0] = AssembliesDeTest.poser(helper, treuil, new Vec3(8.5, DESSUS_DALLE + 0.05, 5.0), DROIT);
+                    paire[1] = AssembliesDeTest.poser(helper, treuil, new Vec3(8.5, DESSUS_DALLE + 0.05, 9.0), DROIT);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(paire[0].hasPhysicalBounds() && paire[1].hasPhysicalBounds(),
+                        "les deux sont simulés"))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    attendu(helper, vue(paire[0]).attachments().attach("sortie_cable", vue(paire[1]), "sortie_cable",
+                            "winch"), AttachResult.Status.ATTACHED);
+                    helper.assertTrue(vue(paire[0]).attachments().setWinchLength("sortie_cable", 1.5),
+                            "le treuil vise 1,5 bloc");
+                })
+                // En course : il a commencé d'enrouler, il est loin d'arriver. Avant le premier rapport du natif, la
+                // longueur lue vaut 0 : elle ne compte pas.
+                .thenWaitUntil(() -> {
+                    var liste = vue(paire[0]).attachments().list();
+                    helper.assertTrue(!liste.isEmpty() && liste.get(0).length() > 1.0 && liste.get(0).length() < 3.6,
+                            "il enroule : " + (liste.isEmpty() ? "aucune attache" : liste.get(0).length()));
+                })
+                .thenExecute(() -> {
+                    enCourse[0] = vue(paire[0]).attachments().list().get(0).length();
+                    helper.assertTrue(enCourse[0] > 2.5, "suspendu en course, pas arrivé : " + enCourse[0]);
+                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                            new net.minecraftforge.event.entity.EntityLeaveLevelEvent(paire[1], helper.getLevel()));
+                })
+                .thenExecute(() -> net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                        new net.minecraftforge.event.entity.EntityJoinLevelEvent(paire[1], helper.getLevel())))
+                .thenWaitUntil(() -> helper.assertTrue(vue(paire[0]).attachments().list().size() == 1
+                        && AttachmentRuntime.current().suspended(paire[0]) == 0, "l'autre revenu, le treuil est rétabli"))
+                .thenWaitUntil(() -> {
+                    double longueur = vue(paire[0]).attachments().list().get(0).length();
+                    helper.assertTrue(Math.abs(longueur - 1.5) < 0.05,
+                            "il finit d'enrouler jusqu'à sa consigne, 1,5 bloc (suspendu à " + enCourse[0] + ") : "
+                                    + longueur);
+                })
+                .thenExecute(() -> {
+                    vue(paire[0]).attachments().detach("sortie_cable");
+                    paire[0].discard();
+                    paire[1].discard();
+                })
+                .thenSucceed();
+    }
+
+    /**
      * ADR-171, 8e : une attache posée dans le tick où ses deux extrémités apparaissent, avant que le natif ne les crée,
      * attend leurs corps au lieu d'être refusée puis oubliée.
      */
