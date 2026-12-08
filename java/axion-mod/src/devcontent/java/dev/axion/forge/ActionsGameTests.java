@@ -294,6 +294,77 @@ public final class ActionsGameTests {
     }
 
     /**
+     * ADR-174 D5 : un capteur dont le corps est recréé — son tronçon cesse d'être suivi puis revient — ne redit pas
+     * l'entrée de ce qui y est resté.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 300)
+    public static void adr174_UnCapteurRecreeNeRedonnePasLEntreeDeCeQuiYEstReste(GameTestHelper helper) {
+        capteurRecree(helper, false, java.util.List.of("enter 1"));
+    }
+
+    /**
+     * ADR-174 D5 : ce qui part d'un capteur pendant que son corps est recréé en sort au premier pas du corps neuf, même
+     * si le natif n'a plus de capteur pour le dire.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 300)
+    public static void adr174_UnCapteurRecreeFaitSortirCeQuiEstPartiEntreTemps(GameTestHelper helper) {
+        capteurRecree(helper, true, java.util.List.of("enter 1", "exit 0"));
+    }
+
+    /**
+     * Un ballon entre dans la porte d'un capteur ; le tronçon du capteur cesse d'être suivi puis revient, le ballon
+     * disparaissant entre les deux si {@code ballonPart} ; ce que la porte a dit est comparé à {@code attendu}.
+     */
+    private static void capteurRecree(GameTestHelper helper, boolean ballonPart, java.util.List<String> attendu) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity capteur = AssembliesDeTest.poser(helper, "axion:test/capteur", new Vec3(4.5, DESSUS_DALLE, 4.5),
+                new float[] {0f, 0f, 0f, 1f});
+        AxionEntity[] ballon = new AxionEntity[1];
+        java.util.List<String> vus = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        dev.axion.api.assembly.ContentEventListener ecoute = new dev.axion.api.assembly.ContentEventListener() {
+            @Override
+            public void onEvent(dev.axion.api.assembly.Assembly assembly, String event, double value) {
+                if (assembly.entity() == capteur && event.startsWith("sensor.porte.")) {
+                    vus.add(event.substring("sensor.porte.".length()) + " " + (int) value);
+                }
+            }
+        };
+        EcouteursDeTest.ecouter(ecoute);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(capteur.hasPhysicalBounds(), "le capteur est simulé"))
+                .thenExecute(() -> ballon[0] = AssembliesDeTest.poser(helper, "axion:test/ballon",
+                        new Vec3(4.5, DESSUS_DALLE + 5, 4.5), new float[] {0f, 0f, 0f, 1f}))
+                .thenWaitUntil(() -> helper.assertTrue(capteur.sensorCounts()[0] == 1,
+                        "le ballon entre dans la porte : " + Arrays.toString(capteur.sensorCounts())))
+                .thenIdle(10)
+                // Ce que Minecraft fait quand le tronçon du capteur cesse d'être suivi, puis revient.
+                .thenExecute(() -> {
+                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                            new net.minecraftforge.event.entity.EntityLeaveLevelEvent(capteur, helper.getLevel()));
+                    if (ballonPart) {
+                        ballon[0].discard();
+                    }
+                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                            new net.minecraftforge.event.entity.EntityJoinLevelEvent(capteur, helper.getLevel()));
+                })
+                .thenWaitUntil(() -> helper.assertTrue(capteur.hasPhysicalBounds() && !capteur.sensorsSettling(),
+                        "le capteur a son corps, réconcilié"))
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    try {
+                        helper.assertTrue(capteur.sensorCounts()[0] == (ballonPart ? 0 : 1),
+                                "ce que la porte compte : " + Arrays.toString(capteur.sensorCounts()));
+                        helper.assertTrue(vus.equals(attendu), "la porte a dit " + vus + ", attendu " + attendu);
+                    } finally {
+                        EcouteursDeTest.oublier(ecoute);
+                        ballon[0].discard();
+                        capteur.discard();
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
      * ADR-174 D2 : une variable par siège — l'interaction l'écrit au siège de qui clique, debout elle est refusée ; la
      * valeur de chaque siège part avec le snapshot et se sauvegarde par nom de siège.
      */

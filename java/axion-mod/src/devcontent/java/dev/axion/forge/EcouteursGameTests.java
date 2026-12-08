@@ -159,10 +159,7 @@ public final class EcouteursGameTests {
                 }
             }
         };
-        List<ListenerEntry<dev.axion.api.assembly.ContentEventListener>> avant = ContentListeners.events();
-        List<ListenerEntry<dev.axion.api.assembly.ContentEventListener>> avec = new ArrayList<>(avant);
-        avec.add(new ListenerEntry<>("essai", ecoute));
-        ContentListeners.publishEvents(avec);
+        EcouteursDeTest.ecouter(ecoute);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
                 .thenIdle(20)
@@ -185,7 +182,7 @@ public final class EcouteursGameTests {
                         }
                         helper.assertTrue(refuse, "un événement non déclaré est refusé, en se nommant");
                     } finally {
-                        ContentListeners.publishEvents(avant);
+                        EcouteursDeTest.oublier(ecoute);
                     }
                 })
                 .thenSucceed();

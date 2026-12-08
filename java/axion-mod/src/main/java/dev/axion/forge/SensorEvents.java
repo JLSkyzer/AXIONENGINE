@@ -39,5 +39,7 @@ final class SensorEvents implements Consumer<CollectResult> {
                     : ((long) event.assemblyBIndex() << 32) | (event.assemblyBGeneration() & 0xFFFF_FFFFL);
             assembly.sensorChanged(sensor, enter, other);
         }
+        // Les entrées du premier pas d'un corps neuf sont passées : ce qu'il n'a pas revu sort (ADR-174 D5).
+        assemblies.settleSensors();
     }
 }

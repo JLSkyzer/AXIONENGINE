@@ -355,9 +355,11 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      * Les capteurs que la definition déclare (ADR-174 D5), chacun sur le corps de son node, au repère de ce node dans
      * ce corps. Un capteur dont le node n'a pas de corps se journalise et ne se pose pas.
      */
-    private static List<SensorCommand> sensorsOf(AxionEntity assembly, Definition definition) {
+    private List<SensorCommand> sensorsOf(AxionEntity assembly, Definition definition) {
         dev.axion.definition.Sensors sensors = dev.axion.definition.Sensors.of(definition.root());
-        assembly.resetSensors(sensors.declared().size());
+        if (assembly.resetSensors(sensors.declared().stream().map(dev.axion.definition.Sensors.Sensor::name).toList())) {
+            settlingSensors.add(assembly);
+        }
         if (sensors.declared().isEmpty()) {
             return List.of();
         }
@@ -455,6 +457,26 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      */
     public AxionEntity assembly(int index, int generation) {
         return generation == GENERATION ? ledger.entity(index) : null;
+    }
+
+    /** Les assemblies dont le corps neuf doit confirmer ce que leurs capteurs reprenaient (ADR-174 D5). */
+    private final java.util.Set<AxionEntity> settlingSensors = new java.util.LinkedHashSet<>();
+
+    /**
+     * Ferme la réconciliation des capteurs de chaque assembly dont le corps neuf a rapporté son état : appelé après
+     * les événements de capteurs de la collecte, qui viennent après ses états (R-1010).
+     */
+    void settleSensors() {
+        java.util.Iterator<AxionEntity> each = settlingSensors.iterator();
+        while (each.hasNext()) {
+            AxionEntity assembly = each.next();
+            if (assembly.isRemoved() || !assembly.sensorsSettling()) {
+                each.remove();
+            } else if (assembly.simulated()) {
+                each.remove();
+                assembly.settleSensors();
+            }
+        }
     }
 
     /**
@@ -875,6 +897,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         // quand on la suit de nouveau et que le natif l'a recréée (ADR-171, 8e). Son état aussi (ADR-153 D3).
         if (!removed) {
             assembly.keepStateForNextBody();
+            assembly.carrySensors();
         }
         assembly.forgetSimulation();
         AttachmentRuntime attachments = AttachmentRuntime.current();

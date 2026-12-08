@@ -147,6 +147,10 @@ creatures) enter and leave. From schema 7 ([ADR-174](../../decisions/ADR-174.md)
 - The source `sensor.door.count` reads what the sensor counts, on the server as on the client.
 - The other bodies of the same assembly do not count, nor does the terrain. An assembly that disappears inside it
   leaves it.
+- When the assembly's body is recreated while it stays in the world — its chunk stops being tracked then comes back,
+  or a rebind rebuilds it —, its sensors keep what they held: what is still inside does not enter a second time, what
+  left in the meantime leaves at the new body's first step. An assembly read back from a save starts with empty
+  sensors, and what is inside enters.
 
 ## Adding an action or an interaction
 

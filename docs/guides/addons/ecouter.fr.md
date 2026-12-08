@@ -148,6 +148,10 @@ entités (joueurs, créatures). Au schéma 7 ([ADR-174](../../decisions/ADR-174.
   (`event:sensor.porte.enter`), ton écouteur les reçoit comme les autres.
 - La source `sensor.porte.count` lit ce que le capteur compte, au serveur comme au client.
 - Les autres corps de la même assembly n'y comptent pas, ni le terrain. Une assembly qui disparaît dedans en sort.
+- Quand le corps de l'assembly est recréé sans qu'elle quitte le monde — son tronçon cesse d'être suivi puis revient,
+  ou une reliure la reconstruit —, ses capteurs gardent ce qu'ils tenaient : ce qui y est encore n'y rentre pas une
+  seconde fois, ce qui est parti entre-temps en sort au premier pas du corps neuf. Une assembly relue d'une sauvegarde
+  part de capteurs vides, et ce qui y est y entre.
 
 ## Ajouter une action ou une interaction
 

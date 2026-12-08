@@ -1,0 +1,42 @@
+package dev.axion.forge;
+
+import dev.axion.api.assembly.ContentEventListener;
+import dev.axion.content.ContentRegistry.ListenerEntry;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Les écouteurs d'événements de contenu qu'un essai ajoute le temps de sa séquence. Les essais tournent ensemble : un
+ * essai qui republie la liste qu'il avait lue à son départ efface l'écouteur qu'un autre a ajouté entre-temps. Ajout et
+ * retrait se font donc sur la liste du moment, sous le verrou de {@link ContentListeners}.
+ */
+final class EcouteursDeTest {
+
+    private EcouteursDeTest() {}
+
+    /**
+     * Ajoute un écouteur à ceux que la liste tient à cet instant.
+     *
+     * @param ecoute l'écouteur
+     */
+    static void ecouter(ContentEventListener ecoute) {
+        synchronized (ContentListeners.class) {
+            List<ListenerEntry<ContentEventListener>> avec = new ArrayList<>(ContentListeners.events());
+            avec.add(new ListenerEntry<>("essai", ecoute));
+            ContentListeners.publishEvents(avec);
+        }
+    }
+
+    /**
+     * Retire cet écouteur, et lui seul, de la liste du moment.
+     *
+     * @param ecoute l'écouteur
+     */
+    static void oublier(ContentEventListener ecoute) {
+        synchronized (ContentListeners.class) {
+            List<ListenerEntry<ContentEventListener>> sans = new ArrayList<>(ContentListeners.events());
+            sans.removeIf(entree -> entree.listener() == ecoute);
+            ContentListeners.publishEvents(sans);
+        }
+    }
+}

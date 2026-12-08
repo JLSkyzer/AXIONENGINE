@@ -1484,17 +1484,73 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** Ce qui est dans chaque capteur déclaré (ADR-174 D5) : une assembly, ou une entité, par une clé. */
     private java.util.List<java.util.Set<Long>> sensorOccupants = java.util.List.of();
 
+    /** Les noms des capteurs dont {@link #sensorOccupants} tient le contenu, dans l'ordre de la definition. */
+    private java.util.List<String> sensorNames = java.util.List.of();
+
+    /** Son corps est parti sans qu'elle quitte le monde : le suivant reprend ce que ses capteurs tenaient. */
+    private boolean sensorsCarried;
+
     /**
-     * Le corps se crée : ses capteurs repartent vides (serveur, ADR-174 D5).
-     *
-     * @param count le nombre de capteurs que la definition déclare
+     * Ce que le corps neuf a revu dans chaque capteur depuis sa création, tant que la réconciliation est ouverte ;
+     * {@code null} sinon.
      */
-    void resetSensors(int count) {
-        java.util.List<java.util.Set<Long>> fresh = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) {
+    private java.util.List<java.util.Set<Long>> sensorsConfirmed;
+
+    /**
+     * Son corps natif va partir sans qu'elle quitte le monde — fin de suivi, ou reliure (ADR-174 D5, précision du
+     * 2026-12-08) : ce que ses capteurs tiennent passe au corps suivant, qui le confirmera ou le fera sortir.
+     */
+    void carrySensors() {
+        sensorsCarried = true;
+    }
+
+    /**
+     * Le corps se crée (serveur, ADR-174 D5). Un corps qui en remplace un autre, aux mêmes capteurs, en reprend le
+     * contenu sans le redire, et ouvre une réconciliation que {@link #settleSensors} ferme ; sinon les capteurs
+     * repartent vides.
+     *
+     * @param names les noms des capteurs que la definition déclare, dans son ordre
+     * @return vrai si une réconciliation s'ouvre
+     */
+    boolean resetSensors(java.util.List<String> names) {
+        boolean carry = sensorsCarried && names.equals(sensorNames);
+        sensorsCarried = false;
+        sensorNames = java.util.List.copyOf(names);
+        java.util.List<java.util.Set<Long>> fresh = new ArrayList<>(names.size());
+        for (int i = 0; i < names.size(); i++) {
             fresh.add(new java.util.LinkedHashSet<>());
         }
+        if (carry) {
+            sensorsConfirmed = fresh;
+            return true;
+        }
+        sensorsConfirmed = null;
         sensorOccupants = fresh;
+        return false;
+    }
+
+    /** {@return vrai tant que le corps neuf n'a pas confirmé ce que ses capteurs reprenaient} */
+    boolean sensorsSettling() {
+        return sensorsConfirmed != null;
+    }
+
+    /**
+     * Le corps neuf a rapporté son premier état, et les entrées de son premier pas sont passées : ce qu'il n'a pas revu
+     * dans un capteur en sort, chacun avec son événement (ADR-174 D5, précision du 2026-12-08).
+     */
+    void settleSensors() {
+        java.util.List<java.util.Set<Long>> confirmed = sensorsConfirmed;
+        if (confirmed == null) {
+            return;
+        }
+        sensorsConfirmed = null;
+        for (int sensor = 0; sensor < sensorOccupants.size() && sensor < confirmed.size(); sensor++) {
+            for (long other : new ArrayList<>(sensorOccupants.get(sensor))) {
+                if (!confirmed.get(sensor).contains(other)) {
+                    sensorChanged(sensor, false, other);
+                }
+            }
+        }
     }
 
     /**
@@ -1512,6 +1568,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             return;
         }
         java.util.Set<Long> inside = sensorOccupants.get(sensor);
+        if (sensorsConfirmed != null) {
+            // Réconciliation ouverte : l'entrée confirme ce qui y était, sans se redire. La sortie de ce que le corps
+            // neuf n'a pas encore revu est l'adieu du corps parti — le handle est le même : settleSensors la tranchera.
+            java.util.Set<Long> seen = sensorsConfirmed.get(sensor);
+            if (enter) {
+                seen.add(other);
+            } else if (!seen.remove(other)) {
+                return;
+            }
+        }
         if (!(enter ? inside.add(other) : inside.remove(other))) {
             return;
         }

@@ -4256,8 +4256,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
   - [ ] **Audit des pertes d'état, suite** (2026-12-08) : trois questions à Killian dans `local/questions-pour-killian.md`
         — impulsion d'un mod sur un corps suspendu (contre ADR-123, correctif prêt dans `local/sauvegardes/`), consigne
         du treuil par l'API, conduite par un mod après rechargement. Restent : l'état du moteur, de la boîte et de la
-        direction à la recréation d'un corps (à concevoir), les capteurs qui redonnent leurs entrées après
-        recréation (à prouver).
+        direction à la recréation d'un corps (à concevoir).
+  - [x] **Un capteur recréé garde ce qu'il tenait** (2026-12-08) : il redonnait `enter` sans `exit` ; le contenu passe
+        au corps neuf, qui le réconcilie à son premier rapport (ADR-174, précision du 2026-12-08). Deux GameTests ;
+        les écouteurs d'essai ne s'effacent plus l'un l'autre (`EcouteursDeTest`).
   10. Definition of Done de M5, prononcée par Killian (R-2394 : toutes ses capacités fermées).
 - **Suite décidée par Killian, dans cet ordre** :
   - [x] Audit 4 : vision « développeur d'addon Java » (V3) → CAP-44 à CAP-52, axe Propriété ; onze questions
