@@ -4291,7 +4291,9 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
     - [ ] CAP-14 : mesure du coût client plus complète ; ensemble attaché en mouvement ; mob porté vu par deux
           clients ; passager debout vu tard par la prédiction du conducteur.
     - [ ] CAP-11 (sauf la poussée prédite, renvoyée en M12) : mutations et tests des nœuds d'ADR-190 — **faits le 2026-12-09** (21 mutants tués ; restent sources, canaux,
-          sections et données) ; relecture d'un
+          sections et données — `SyncedCustomData` passée le 2026-12-09 : 8 tués sur 11, survivants à tester :
+          `put` sans validation du nom, `remove` qui annonce un espace absent ou non envoyé ; `CustomDataMessage`,
+          `AddonReads`, `AddonSinks`, sections : passes interrompues ou non lancées) ; relecture d'un
           nœud disparu — **faite le 2026-12-09** (un remplacement par un node disparu cachait le node, corrigé) ; essais à deux processus (autre version d'addon, `ENSEMBLE` sur un vrai client) ; commandes
           `/axion` des sources, canaux, sections, données, nœuds — **faites le 2026-12-09** (A61) — et d'un rayon ; nom du mod sur un geste de nœud et sur
           l'usage du budget ; retrait d'un nœud par cause (CAP-39) ; coût d'un écouteur de choc et d'une source.
