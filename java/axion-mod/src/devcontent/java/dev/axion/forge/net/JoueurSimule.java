@@ -65,8 +65,10 @@ public final class JoueurSimule {
      * @param handle identifiant réseau de l'entité
      * @param serverTick tick du serveur qui l'a produit
      * @param state état reconstitué
+     * @param registres le nombre de registres que le client avait appliqués quand l'état est arrivé : l'ordre du
+     *     registre renvoyé et des états qui en dépendent (ADR-175 D5)
      */
-    public record Recu(int handle, long serverTick, AssemblyState state) {}
+    public record Recu(int handle, long serverTick, AssemblyState state, int registres) {}
 
     /** Les joueurs simulés entrés et pas encore partis, dans l'ordre de leur entrée. */
     private static final java.util.Set<JoueurSimule> EN_JEU = new java.util.LinkedHashSet<>();
@@ -245,7 +247,7 @@ public final class JoueurSimule {
         for (SnapshotReceiver.Applied etat : etats) {
             interpolations.computeIfAbsent(etat.handle(), handle -> Interpolation.of(runtime.outcome().config()))
                     .push(etat.serverTick(), etat.state(), rendu, local);
-            recus.add(new Recu(etat.handle(), etat.serverTick(), etat.state()));
+            recus.add(new Recu(etat.handle(), etat.serverTick(), etat.state(), registres.size()));
         }
     }
 

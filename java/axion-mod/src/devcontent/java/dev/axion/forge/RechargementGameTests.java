@@ -279,6 +279,87 @@ public final class RechargementGameTests {
             }
             """;
 
+    /** La révision 2 du siège à deux variables : une troisième, que les états reliés portent en plus. */
+    private static final String SIEGE_A_TROIS_VARIABLES = """
+            {
+              "schema": 7,
+              "asset": "axion:models/test/siege.gltf",
+              "kind": "rigid_object",
+              "revision": 2,
+              "variables": { "phare": { "type": "int", "min": 0, "max": 10, "persist": true },
+                             "klaxon": { "type": "bool" },
+                             "essuie": { "type": "bool" } },
+              "seats": [ { "name": "conducteur", "node": "siege_g", "role": "driver" },
+                         { "name": "passager", "node": "siege_d" } ]
+            }
+            """;
+
+    /**
+     * ADR-175 D5, CAP-33 : un client reçoit le registre rechargé avant tout état de la forme nouvelle. Un état se décode
+     * contre la definition que le client tient : arrivé avant le registre, il se lirait contre l'ancienne. Le joueur
+     * simulé passe par le vrai canal ; chaque état reçu dit combien de registres le client avait alors appliqués.
+     */
+    @GameTest(template = "test/plancher", batch = "rechargement_ordre", timeoutTicks = 400)
+    public static void adr175_LeRegistreRechargeArriveAvantLesEtatsRelies(GameTestHelper helper) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        helper.assertTrue(runtime != null && runtime.outcome() != null, "AXION n'est pas chargé");
+        AssetSource courantes = RegisteredContent.source(ContentKind.DEFINITION);
+        recharger(runtime, avecLeSiege(courantes, SIEGE_NOMME));
+        dev.axion.forge.net.JoueurSimule joueur = dev.axion.forge.net.JoueurSimule.rejoindre(helper.getLevel(),
+                "sim-ordre", helper.absoluteVec(new Vec3(4.5, DESSUS_DALLE, 6.5)));
+        AxionEntity[] assembly = {null};
+        int[] registresAuRechargement = {-1};
+        List<dev.axion.forge.net.JoueurSimule.Recu> recus = new ArrayList<>();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(AxionEntities.held("axion:test/siege")
+                        .filter(held -> held.definition().root().has("variables")).isPresent(),
+                        "la révision 1 est compilée"))
+                .thenExecute(() -> assembly[0] = AssembliesDeTest.poser(
+                        helper, "axion:test/siege", new Vec3(4.5, DESSUS_DALLE, 4.5), new float[] {0f, 0f, 0f, 1f}))
+                .thenWaitUntil(() -> {
+                    joueur.tick();
+                    recus.addAll(joueur.drainRecus());
+                    helper.assertTrue(recus.stream().anyMatch(recu -> recu.handle() == assembly[0].getId()
+                            && recu.state().variables().count() == 2), "le client reçoit l'assembly à deux variables");
+                })
+                .thenExecute(() -> {
+                    registresAuRechargement[0] = joueur.registres().size();
+                    recus.clear();
+                    recharger(runtime, avecLeSiege(courantes, SIEGE_A_TROIS_VARIABLES));
+                })
+                .thenWaitUntil(() -> {
+                    joueur.tick();
+                    recus.addAll(joueur.drainRecus());
+                    helper.assertTrue(recus.stream().anyMatch(recu -> recu.handle() == assembly[0].getId()
+                            && recu.state().variables().count() == 3), "le client reçoit l'assembly reliée");
+                })
+                .thenExecute(() -> {
+                    List<String> fautes = joueur.journal().stream()
+                            .filter(ligne -> ligne.startsWith("E-") || ligne.contains("inattendu")).toList();
+                    dev.axion.forge.net.JoueurSimule.Recu premier = recus.stream()
+                            .filter(recu -> recu.handle() == assembly[0].getId()
+                                    && recu.state().variables().count() == 3)
+                            .findFirst().orElseThrow();
+                    joueur.quitter();
+                    assembly[0].discard();
+                    // Les autres tests retrouvent les definitions enregistrées.
+                    runtime.onDefinitionReload(courantes);
+                    helper.assertTrue(premier.registres() > registresAuRechargement[0],
+                            "le premier état relié est arrivé avec " + premier.registres()
+                                    + " registre(s) appliqué(s), autant qu'avant le rechargement : "
+                                    + registresAuRechargement[0]);
+                    helper.assertTrue(fautes.isEmpty(), "le client simulé a relevé : " + fautes);
+                })
+                .thenSucceed();
+    }
+
+    /** Ce que fait le rechargement des definitions côté serveur ({@code AxionForgeEntrypoint}) : le registre repart. */
+    private static void recharger(AxionRuntime runtime, AssetSource definitions) {
+        dev.axion.net.ServerSnapshot avant = runtime.netSnapshot();
+        runtime.onDefinitionReload(definitions);
+        dev.axion.forge.net.AxionNetwork.onRegistryReloaded(avant, runtime.netSnapshot());
+    }
+
     private static AssetSource avecLeSiege(AssetSource courantes, String definition) {
         return new AssetSource() {
             @Override

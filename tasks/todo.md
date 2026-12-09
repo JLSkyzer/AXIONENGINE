@@ -4282,8 +4282,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           **cause établie le 2026-12-09** (précision d'ADR-180, A58) — la roche-mère sous la terre fait un collider
           de plus par tuile ; une surcharge qui les réunit rend le coût d'avant (passes alternées).
     - [ ] CAP-33/38 : garder l'ancien modèle pendant la reliure — **fait le 2026-12-09** (précision d'ADR-175, A59 ;
-          film : 0 image en boîte de repli sur 1 188) ; test de l'ordre registre puis instantanés ; coût médian d'une
-          reliure en jeu ; essai à deux clients.
+          film : 0 image en boîte de repli sur 1 188) ; test de l'ordre registre puis instantanés — **fait le
+          2026-12-09** (A60, rouge si le registre ne part pas) ; coût médian d'une reliure en jeu ; essai à deux clients.
     - [x] Enquête : `prediction.py --recharge` échouait sur l'écart après la reprise (0,30 m) — **établi le
           2026-12-09** (précision d'ADR-175) : le véhicule rechargé, qui garde son élan depuis le 2026-12-05, heurtait
           de face le véhicule garé de l'essai et le poussait au serveur ; le monde prédit bute sur son proxy (poussée
