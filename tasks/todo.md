@@ -4277,9 +4277,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
   - [ ] **Clôture de M5** (inventaire du 2026-12-09, trois décisions de Killian le même jour « comme recommandé »),
         du plus petit au plus gros :
     - [x] CAP-12 : inscrire en A.7 le renvoi de la réserve d'énergie d'un objet sans roue (décision du 2026-11-26).
-    - [ ] CAP-20 : une vue API de la route mouillée — **faite le 2026-12-09** (`VehicleView.wet()`, A57 ; la vue
-          prédite rendait aussi une usure à 0, corrigé) ; enquête sur les +11 à 14 % du pas natif sur un monde plat
-          (banc `adr180_cout`) : l'écart est dans l'étape d'intégration, la vitesse des véhicules est la même.
+    - [x] CAP-20 : une vue API de la route mouillée — faite le 2026-12-09 (`VehicleView.wet()`, A57 ; la vue
+          prédite rendait aussi une usure à 0, corrigé) ; enquête sur les +11 à 14 % du pas natif sur un monde plat :
+          **cause établie le 2026-12-09** (précision d'ADR-180, A58) — la roche-mère sous la terre fait un collider
+          de plus par tuile ; une surcharge qui les réunit rend le coût d'avant (passes alternées).
     - [ ] CAP-33/38 : garder l'ancien modèle pendant la reliure (décidé) ; test de l'ordre registre puis
           instantanés ; coût médian d'une reliure en jeu ; essai à deux clients.
     - [ ] CAP-14 : mesure du coût client plus complète ; ensemble attaché en mouvement ; mob porté vu par deux
@@ -4514,6 +4515,8 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
 - **Un jalon d'optimisation client et serveur**, M12 (A22) : TPS, FPS, RAM ; ce qu'on peut accélérer, changer de manière, pour
   apporter un plus des deux côtés. Comprend de relever le plafond de 64 corps par assembly (R-190), contraignant pour
   les grands vaisseaux, avec mesures avant/après (aucun chiffre inventé).
+  · Piste relevée le 2026-12-09 (précision d'ADR-180) : une couche de matériau qu'aucune face libre ne rend
+    atteignable (la roche-mère d'un monde plat) coûte un collider de plus par tuile, environ 0,1 ms par tick.
 
 ## Jalons suivants
 
