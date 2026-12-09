@@ -3,6 +3,7 @@ package dev.axion.net;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -61,6 +62,44 @@ class NodeStatesTest {
     }
 
     @Test
+    @DisplayName("ADR-190 D5 : chaque geste garde ce que les autres ont posé")
+    void lesGestesSeComposent() {
+        NodeStates allume = NodeStates.NONE.material(4, 2f, new float[] {1f, 0f, 0f});
+        NodeStates cache = allume.hidden(4, true);
+        assertEquals(2f, cache.of(4).emissive(), "cacher garde l'émission");
+        assertEquals(1f, cache.of(4).color()[0], "cacher garde la teinte");
+        assertEquals(true, cache.hidden(4, false).of(4) != null, "montré, il garde son matériau");
+
+        NodeStates remplace = allume.swapped(4, 9);
+        assertEquals(2f, remplace.of(4).emissive(), "remplacer garde l'émission de l'original");
+        assertEquals(1f, remplace.of(4).color()[0], "et sa teinte");
+
+        NodeStates ombre = NodeStates.NONE.hidden(9, true).swapped(4, 9);
+        assertNull(ombre.of(9), "un remplaçant caché d'avance se montre");
+    }
+
+    @Test
+    @DisplayName("ADR-174 D3 : un état qui ne porte qu'un remplacement n'est pas neutre")
+    void unRemplacementSeulNEstPasNeutre() {
+        NodeStates.State remplace = new NodeStates.State(4, false, Float.NaN, null, 9);
+        assertEquals(false, remplace.neutral());
+        assertEquals(9, NodeStates.NONE.with(remplace).of(4).swapped(), "il reste dans l'état");
+    }
+
+    @Test
+    @DisplayName("ADR-190 D5 : une teinte se copie et ses composantes doivent être finies")
+    void laTeinteEstGardee() {
+        float[] teinte = {1f, 0.5f, 0.25f};
+        NodeStates.State etat = new NodeStates.State(4, false, Float.NaN, teinte);
+        teinte[0] = 3f;
+        assertEquals(1f, etat.color()[0], "l'appelant ne change pas l'état après coup");
+        assertThrows(IllegalArgumentException.class,
+                () -> new NodeStates.State(4, false, Float.NaN, new float[] {1f, Float.NaN, 0f}));
+        assertThrows(IllegalArgumentException.class,
+                () -> new NodeStates.State(4, false, Float.NaN, new float[] {Float.POSITIVE_INFINITY, 0f, 0f}));
+    }
+
+    @Test
     @DisplayName("ADR-190 D5 : au-delà de 256 nodes changés, le changement est refusé")
     void leDepassementEstRefuse() {
         NodeStates plein = NodeStates.NONE;
@@ -87,12 +126,17 @@ class NodeStatesTest {
     @Test
     @DisplayName("R-1650 : trop de nodes, des drapeaux inconnus, une émission non finie ou un doublon : refusés")
     void unEtatMalFormeEstRefuse() {
-        assertThrows(MalformedPacketException.class, () -> NodeStates.read(
+        MalformedPacketException trop = assertThrows(MalformedPacketException.class, () -> NodeStates.read(
                 new WireReader(new WireWriter(4).varUInt(NodeStates.MAX + 1).toByteArray()), 7));
+        assertTrue(trop.getMessage().contains("au-delà de " + NodeStates.MAX),
+                "refusé au compte, avant de rien lire : " + trop.getMessage());
         assertThrows(MalformedPacketException.class, () -> NodeStates.read(
-                new WireReader(new WireWriter(4).varUInt(1).varUInt(2).u8(8).toByteArray()), 7));
+                new WireReader(new WireWriter(4).varUInt(1).varUInt(2).u8(16 | 1).toByteArray()), 7),
+                "drapeau inconnu, sur un état caché qui serait valide sans lui");
+        // Caché et une émission NaN : l'état serait valide (NaN dit « sans émission ») si le drapeau ne mentait pas.
         assertThrows(MalformedPacketException.class, () -> NodeStates.read(
-                new WireReader(new WireWriter(8).varUInt(1).varUInt(2).u8(2).f32(Float.NaN).toByteArray()), 7));
+                new WireReader(new WireWriter(8).varUInt(1).varUInt(2).u8(3).f32(Float.NaN).toByteArray()), 7),
+                "émission annoncée mais NaN");
         assertThrows(MalformedPacketException.class, () -> NodeStates.read(new WireReader(new WireWriter(8)
                 .varUInt(2).varUInt(2).u8(1).varUInt(2).u8(1).toByteArray()), 7));
     }
