@@ -1240,12 +1240,20 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 java.util.Map<String, Integer> named = namedNodes();
                 java.util.Map<String, AssemblyTags.SavedNode> kept = AssemblyTags.nodes(stored);
                 dev.axion.net.NodeStates restored = dev.axion.net.NodeStates.NONE;
+                List<String> unswapped = new ArrayList<>();
                 for (java.util.Map.Entry<String, AssemblyTags.SavedNode> saved : kept.entrySet()) {
                     Integer node = named.get(saved.getKey());
                     if (node != null) {
                         AssemblyTags.SavedNode state = saved.getValue();
                         Integer swapped = state.swap() == null ? null : named.get(state.swap());
-                        restored = restored.with(new dev.axion.net.NodeStates.State(node, state.hidden(),
+                        boolean hidden = state.hidden();
+                        if (state.swap() != null && swapped == null) {
+                            // ADR-190, Évolution : son remplaçant a quitté le modèle. Le remplacement tombe et le node se
+                            // montre, comme rendu par swapMesh(node, null) ; caché, il ne laisserait rien à sa place.
+                            hidden = false;
+                            unswapped.add(saved.getKey() + " → " + state.swap());
+                        }
+                        restored = restored.with(new dev.axion.net.NodeStates.State(node, hidden,
                                 state.emissive(), state.color(), swapped == null ? -1 : swapped));
                     }
                 }
@@ -1253,6 +1261,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 if (!unnamed.isEmpty()) {
                     LOGGER.warn("AXION : E-7012 assembly {} — état gardé de nodes que {} ne nomme plus, sans effet : {}",
                             getUUID(), definitionId, unnamed);
+                }
+                if (!unswapped.isEmpty()) {
+                    LOGGER.warn("AXION : E-7012 assembly {} — remplacements gardés dont le node remplaçant a quitté le"
+                            + " modèle de {}, retirés : {}", getUUID(), definitionId, unswapped);
                 }
                 // Un node de remplacement n'est pas dessiné à sa place tant qu'aucun swap_mesh ne l'y appelle ; ce que
                 // le NBT gardait de lui l'emporte (il le garde aussi montré, pour ce cas).

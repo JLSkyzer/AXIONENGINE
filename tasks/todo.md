@@ -4290,8 +4290,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           prédite, M12). Obstacle garé de côté sous `--recharge` : réussi, 0,019 m. Relevés dans `.runs/campagne/cap33/`.
     - [ ] CAP-14 : mesure du coût client plus complète ; ensemble attaché en mouvement ; mob porté vu par deux
           clients ; passager debout vu tard par la prédiction du conducteur.
-    - [ ] CAP-11 (sauf la poussée prédite, renvoyée en M12) : mutations et tests des nœuds d'ADR-190, relecture d'un
-          nœud disparu ; essais à deux processus (autre version d'addon, `ENSEMBLE` sur un vrai client) ; commandes
+    - [ ] CAP-11 (sauf la poussée prédite, renvoyée en M12) : mutations et tests des nœuds d'ADR-190 ; relecture d'un
+          nœud disparu — **faite le 2026-12-09** (un remplacement par un node disparu cachait le node, corrigé) ; essais à deux processus (autre version d'addon, `ENSEMBLE` sur un vrai client) ; commandes
           `/axion` des sources, canaux, sections, données, nœuds et d'un rayon ; nom du mod sur un geste de nœud et sur
           l'usage du budget ; retrait d'un nœud par cause (CAP-39) ; coût d'un écouteur de choc et d'une source.
     - [ ] CAP-34 : grille d'ADR-188 (coût du couplage, registre des types, sauvegarde, réseau, état de prédiction,

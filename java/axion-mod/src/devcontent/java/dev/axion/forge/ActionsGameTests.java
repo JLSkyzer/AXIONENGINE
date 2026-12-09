@@ -165,6 +165,79 @@ public final class ActionsGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * ADR-190, axe Évolution : la relecture d'un node disparu du modèle. La sauvegarde nomme un node que le modèle n'a
+     * plus, et un remplacement par un node qu'il n'a plus. Le premier reste sans effet mais gardé au NBT, prêt si le
+     * modèle le rend (R-1710) ; le remplacement tombe, et le node remplacé se montre — sans quoi il resterait caché sans
+     * rien à sa place. Les nodes encore là reprennent leur état.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void adr190_UnNodeDisparuDuModeleSeRelitSansEffet(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, DEFINITION, new Vec3(4.5, DESSUS_DALLE, 4.5),
+                new float[] {0f, 0f, 0f, 1f});
+        AxionEntity[] relue = new AxionEntity[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    dev.axion.api.assembly.Nodes nodes = ForgeAxionApi.view(assembly).nodes();
+                    nodes.hide("siege_d");
+                    nodes.swapMesh("caisse_vue", "porte_d_collideur");
+                    CompoundTag sauvegarde = new CompoundTag();
+                    helper.assertTrue(assembly.save(sauvegarde), "sauvegarde refusée");
+                    assembly.discard();
+                    // Le modèle d'avant avait deux nodes de plus : la sauvegarde les nomme encore.
+                    CompoundTag gardes = etatDesNodes(sauvegarde);
+                    helper.assertTrue(gardes != null, "la sauvegarde ne garde pas l'état des nodes : " + sauvegarde);
+                    CompoundTag disparu = new CompoundTag();
+                    disparu.putBoolean("hidden", true);
+                    gardes.put("node_disparu", disparu);
+                    gardes.getCompound("caisse_vue").putString("swap", "porte_disparue");
+                    Entity entite = EntityType.loadEntityRecursive(sauvegarde, helper.getLevel(), e -> e);
+                    helper.assertTrue(entite instanceof AxionEntity, "la sauvegarde ne rend pas une assembly");
+                    helper.assertTrue(helper.getLevel().addFreshEntity(entite), "l'assembly relue n'entre pas");
+                    relue[0] = (AxionEntity) entite;
+                })
+                .thenWaitUntil(() -> helper.assertTrue(!relue[0].nodeStates().equals(NodeStates.NONE), "état relu"))
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    dev.axion.api.assembly.Nodes nodes = ForgeAxionApi.view(relue[0]).nodes();
+                    boolean siegeCache = nodes.isHidden("siege_d");
+                    boolean caisseCachee = nodes.isHidden("caisse_vue");
+                    String remplace = nodes.swappedWith("caisse_vue").orElse("");
+                    boolean nomme = nodes.names().contains("node_disparu");
+                    CompoundTag resauvee = new CompoundTag();
+                    relue[0].save(resauvee);
+                    CompoundTag gardes = etatDesNodes(resauvee);
+                    relue[0].discard();
+                    helper.assertTrue(siegeCache, "le node encore là ne reprend pas son état");
+                    helper.assertTrue(!caisseCachee && remplace.isEmpty(),
+                            "le node remplacé par un node disparu reste caché (" + caisseCachee + ") ou remplacé par « "
+                                    + remplace + " »");
+                    helper.assertTrue(!nomme, "le node disparu se nomme parmi ceux du modèle");
+                    helper.assertTrue(gardes != null && gardes.contains("node_disparu")
+                            && gardes.getCompound("node_disparu").getBoolean("hidden"),
+                            "l'état du node disparu n'est plus gardé : " + gardes);
+                })
+                .thenSucceed();
+    }
+
+    /** {@return le compound {@code axion:nodes} d'une sauvegarde, où qu'il soit, ou {@code null}} */
+    private static CompoundTag etatDesNodes(CompoundTag tag) {
+        if (tag.contains("axion:nodes", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+            return tag.getCompound("axion:nodes");
+        }
+        for (String cle : tag.getAllKeys()) {
+            if (tag.contains(cle, net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+                CompoundTag trouve = etatDesNodes(tag.getCompound(cle));
+                if (trouve != null) {
+                    return trouve;
+                }
+            }
+        }
+        return null;
+    }
+
     private static void refuse(GameTestHelper helper, Runnable geste, String quoi) {
         try {
             geste.run();

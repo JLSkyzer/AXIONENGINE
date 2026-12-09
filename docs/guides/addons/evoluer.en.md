@@ -32,7 +32,9 @@ lost — body "trunk", joint "hitch"; new, at its rest pose — body "door"
 Nothing else changes: the assembly lives, at rest wherever it has no state.
 
 Saved variables and node state your definition no longer takes up are named under the same code. These stay in the
-save, without effect: they come back if you declare them again.
+save, without effect: they come back if you declare them again, or if your model brings the node back. A node replaced
+(`swap_mesh`) by a node your model no longer has is shown again, and the replacement is dropped, named as well: hidden,
+it would leave nothing in its place.
 
 ## Revision, migrations and replacement
 
