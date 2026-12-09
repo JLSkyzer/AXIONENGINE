@@ -222,6 +222,54 @@ public final class ActionsGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * ADR-190, axe Diagnostic : les commandes montrent en jeu ce que les mods ont enregistré — sources, canaux, actions,
+     * interactions, sections, données envoyées, chacun avec son mod — et, pour une assembly, l'état de ses nodes et les
+     * données que les mods y gardent.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void adr190_LesCommandesMontrentLesExtensionsEtLEtat(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, DEFINITION, new Vec3(4.5, DESSUS_DALLE, 4.5),
+                new float[] {0f, 0f, 0f, 1f});
+        net.minecraft.server.MinecraftServer serveur = helper.getLevel().getServer();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    contient(helper, serveur, "axion registry sources",
+                            "  example_addon:kinetic_energy : enregistrée par example_addon");
+                    contient(helper, serveur, "axion registry channels",
+                            "  example_addon:exhaust : enregistrée par example_addon");
+                    java.util.List<String> action = DefinitionsCommandGameTests.commande(serveur,
+                            "axion registry actions axion:test/compte");
+                    helper.assertTrue(action.size() == 2 && action.get(1).equals("  axion:test/compte : enregistrée par axion"),
+                            "une action demandée : " + action);
+                    contient(helper, serveur, "axion registry interactions",
+                            "  axion:test/coffre : enregistrée par axion");
+                    contient(helper, serveur, "axion registry sections", "  example_addon : valide ses sections");
+                    contient(helper, serveur, "axion registry data", "  axion : envoie ses données aux clients");
+
+                    dev.axion.api.assembly.Assembly vue = ForgeAxionApi.view(assembly);
+                    vue.nodes().hide("siege_d");
+                    vue.nodes().setEmissive("porte_d", 3.0);
+                    vue.customData().put("axion", "AB-123".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    String cible = assembly.getUUID().toString();
+                    contient(helper, serveur, "axion nodes " + cible, "  siege_d : caché");
+                    contient(helper, serveur, "axion nodes " + cible, "  porte_d : émission 3.00");
+                    contient(helper, serveur, "axion data " + cible, "  axion : 6 octets, envoyées aux clients");
+                    java.util.List<String> refus = DefinitionsCommandGameTests.commande(serveur, "axion nodes @s");
+                    helper.assertTrue(!refus.isEmpty(), "une cible qui n'est pas une assembly se dit : " + refus);
+                    assembly.discard();
+                })
+                .thenSucceed();
+    }
+
+    private static void contient(GameTestHelper helper, net.minecraft.server.MinecraftServer serveur, String ligne,
+            String attendue) {
+        java.util.List<String> sortie = DefinitionsCommandGameTests.commande(serveur, ligne);
+        helper.assertTrue(sortie.contains(attendue), "« /" + ligne + " » ne dit pas « " + attendue + " » : " + sortie);
+    }
+
     /** {@return le compound {@code axion:nodes} d'une sauvegarde, où qu'il soit, ou {@code null}} */
     private static CompoundTag etatDesNodes(CompoundTag tag) {
         if (tag.contains("axion:nodes", net.minecraft.nbt.Tag.TAG_COMPOUND)) {

@@ -112,6 +112,34 @@ AXION ENGINE — example_addon:crate
 For a refused sheet, the answer is its reason, the same as in the log and the validator. The Tab key completes names,
 refused sheets included.
 
+### What your code registered, and the state of an assembly
+
+Your source, channel or action never fires? First check that the game knows it, and under which name
+([ADR-190](../../decisions/ADR-190.md)):
+
+```text
+/axion registry sources        (and channels, actions, interactions)
+/axion registry sections       the mods that validate their definition sections
+/axion registry data           the mods that send their data to clients
+```
+
+```text
+AXION ENGINE — sources : 1 résolu(s)
+  example_addon:kinetic_energy : enregistrée par example_addon
+```
+
+An identifier after the registry shows only its entry. For one assembly, target it (Tab completes):
+
+```text
+/axion nodes <target>    the nodes that actions or the API changed: hidden, replaced, emission, tint
+/axion data <target>     the data mods keep on it, its size, and whether it goes to clients
+```
+
+```text
+AXION ENGINE — données des mods de example_addon:diesel_buggy : 1 espace(s) de noms
+  example_addon : 9 octets, envoyées aux clients
+```
+
 ## 4. Is the engine running, and what did it say about your mod?
 
 A server without the native library, a mismatched version, a failure: AXION then stays inactive, and assemblies wait,

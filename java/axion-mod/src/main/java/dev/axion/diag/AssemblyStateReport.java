@@ -1,0 +1,94 @@
+package dev.axion.diag;
+
+import dev.axion.api.assembly.CustomData;
+import dev.axion.api.assembly.Nodes;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.function.Predicate;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Ce que {@code /axion nodes} et {@code /axion data} écrivent (ADR-190, axe Diagnostic) : l'état des nodes d'une
+ * assembly et les données que les mods y gardent, tels que l'API les rend. Logique pure.
+ */
+public final class AssemblyStateReport {
+
+    /** Lignes montrées au plus : au-delà, le chat ne se relit plus. */
+    static final int MAX_LINES = 50;
+
+    private AssemblyStateReport() {}
+
+    /**
+     * {@return les nodes changés, une ligne chacun, dans l'ordre du modèle}
+     *
+     * @param definitionId la definition de l'assembly
+     * @param nodes ses nodes
+     */
+    public static List<String> nodes(String definitionId, Nodes nodes) {
+        List<String> changed = new ArrayList<>();
+        for (String node : nodes.names()) {
+            List<String> state = new ArrayList<>();
+            if (nodes.isHidden(node)) {
+                state.add("caché");
+            }
+            nodes.swappedWith(node).ifPresent(with -> state.add("remplacé par " + with));
+            nodes.emissive(node).ifPresent(value -> state.add(String.format(Locale.ROOT, "émission %.2f", value)));
+            nodes.color(node).ifPresent(rgb -> state.add(color(rgb)));
+            if (!state.isEmpty()) {
+                changed.add("  " + node + " : " + String.join(", ", state));
+            }
+        }
+        List<String> lines = new ArrayList<>();
+        lines.add("AXION ENGINE — nodes de " + definitionId + " : " + nodes.names().size() + " dans le modèle, "
+                + changed.size() + " changé(s)");
+        if (changed.isEmpty()) {
+            lines.add("  tous à leur état de départ");
+        }
+        lines.addAll(changed.subList(0, Math.min(MAX_LINES, changed.size())));
+        if (changed.size() > MAX_LINES) {
+            lines.add("  … et " + (changed.size() - MAX_LINES) + " autre(s)");
+        }
+        return List.copyOf(lines);
+    }
+
+    private static String color(Vec3 rgb) {
+        return String.format(Locale.ROOT, "teinte (%.2f, %.2f, %.2f)", rgb.x, rgb.y, rgb.z);
+    }
+
+    /**
+     * {@return les données gardées, une ligne par espace de noms, rangées : leur taille, et si elles partent}
+     *
+     * @param definitionId la definition de l'assembly
+     * @param data ses données
+     * @param synced vrai pour un espace de noms dont le mod envoie les données aux clients
+     * @param maxBytes {@code net.max_synced_custom_bytes}
+     */
+    public static List<String> data(String definitionId, CustomData data, Predicate<String> synced, int maxBytes) {
+        List<String> lines = new ArrayList<>();
+        List<String> namespaces = data.namespaces().stream().sorted().toList();
+        lines.add("AXION ENGINE — données des mods de " + definitionId + " : " + namespaces.size()
+                + " espace(s) de noms");
+        if (namespaces.isEmpty()) {
+            lines.add("  aucune");
+        }
+        for (String namespace : namespaces.subList(0, Math.min(MAX_LINES, namespaces.size()))) {
+            Optional<byte[]> value = data.get(namespace);
+            int size = value.map(bytes -> bytes.length).orElse(0);
+            String fate;
+            if (!synced.test(namespace)) {
+                fate = "gardées ; le mod ne les envoie pas aux clients";
+            } else if (size > maxBytes) {
+                fate = "gardées ; au-delà de net.max_synced_custom_bytes (" + maxBytes + "), ne partent pas";
+            } else {
+                fate = "envoyées aux clients";
+            }
+            lines.add("  " + namespace + " : " + size + " octets, " + fate);
+        }
+        if (namespaces.size() > MAX_LINES) {
+            lines.add("  … et " + (namespaces.size() - MAX_LINES) + " autre(s)");
+        }
+        return List.copyOf(lines);
+    }
+}

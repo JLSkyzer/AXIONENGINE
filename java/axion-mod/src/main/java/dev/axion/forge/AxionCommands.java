@@ -9,6 +9,7 @@ import dev.axion.api.content.ContentKind;
 import dev.axion.bridge.NativeBridge;
 import dev.axion.content.RegisteredContent;
 import dev.axion.definition.ContentDescriptions;
+import dev.axion.definition.VehicleExtensions;
 import dev.axion.diag.AssetsReport;
 import dev.axion.diag.BenchRunner;
 import dev.axion.diag.BuildInfo;
@@ -154,7 +155,38 @@ final class AxionCommands {
                                                 ContentDescriptions.tires(runtime.definitions().tires()), asked)))
                                 .then(registry("groups", () -> ids(runtime.definitions().collisionGroups().ids()),
                                         asked -> RegistriesReport.groups(ContentDescriptions
-                                                .collisionGroups(runtime.definitions().collisionGroups()), asked))))
+                                                .collisionGroups(runtime.definitions().collisionGroups()), asked)))
+                                // ADR-190, axe Diagnostic : ce que les mods ont enregistré, et qui.
+                                .then(registered("sources", "sources", () -> owned(
+                                        VehicleExtensions.current().addonSources(),
+                                        VehicleExtensions.SourceEntry::id, VehicleExtensions.SourceEntry::owner)))
+                                .then(registered("channels", "canaux", () -> owned(
+                                        VehicleExtensions.current().addonChannels(),
+                                        VehicleExtensions.ChannelEntry::id, VehicleExtensions.ChannelEntry::owner)))
+                                .then(registered("actions", "actions", () -> owned(
+                                        VehicleExtensions.current().actions(),
+                                        VehicleExtensions.Handler::id, VehicleExtensions.Handler::owner)))
+                                .then(registered("interactions", "interactions", () -> owned(
+                                        VehicleExtensions.current().interactions(),
+                                        VehicleExtensions.Handler::id, VehicleExtensions.Handler::owner)))
+                                .then(Commands.literal("sections")
+                                        .executes(context -> send(context.getSource(), RegistriesReport.mods(
+                                                "sections de definition",
+                                                VehicleExtensions.current().sectionOwners(),
+                                                "valide ses sections"))))
+                                .then(Commands.literal("data")
+                                        .executes(context -> send(context.getSource(), RegistriesReport.mods(
+                                                "données envoyées", ContentListeners.syncedNamespaces(),
+                                                "envoie ses données aux clients")))))
+                        // ADR-190, axe Diagnostic : l'état des nodes et les données des mods d'une assembly.
+                        .then(Commands.literal("nodes")
+                                .then(Commands.argument("cible", EntityArgument.entity())
+                                        .executes(context -> nodes(context.getSource(),
+                                                EntityArgument.getEntity(context, "cible")))))
+                        .then(Commands.literal("data")
+                                .then(Commands.argument("cible", EntityArgument.entity())
+                                        .executes(context -> data(context.getSource(),
+                                                EntityArgument.getEntity(context, "cible")))))
                         .then(Commands.literal("dev")
                                 .then(Commands.literal("reload")
                                         .executes(context -> devReload.run(context.getSource()))))
@@ -1371,6 +1403,52 @@ final class AxionCommands {
                         .suggests((context, builder) -> SharedSuggestionProvider.suggest(ids.get(), builder))
                         .executes(context -> send(context.getSource(), report.apply(
                                 Optional.of(ResourceLocationArgument.getId(context, "id").toString())))));
+    }
+
+    /** Un registre d'extensions de mods (ADR-190, axe Diagnostic) : chaque entrée avec le mod qui l'a posée. */
+    private static LiteralArgumentBuilder<CommandSourceStack> registered(String name, String title,
+            Supplier<List<RegistriesReport.Registered>> entries) {
+        return registry(name, () -> ids(entries.get().stream().map(RegistriesReport.Registered::id).toList()),
+                asked -> RegistriesReport.registered(title, entries.get(), asked));
+    }
+
+    private static <T> List<RegistriesReport.Registered> owned(Collection<T> entries, Function<T, String> id,
+            Function<T, String> owner) {
+        return entries.stream().map(entry -> new RegistriesReport.Registered(id.apply(entry), owner.apply(entry)))
+                .toList();
+    }
+
+    /** {@return l'assembly compilée d'une cible, ou {@code null} après avoir dit pourquoi elle ne l'est pas} */
+    private static AxionEntity compiled(CommandSourceStack source, Entity target) {
+        if (!(target instanceof AxionEntity assembly)) {
+            source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly"));
+            return null;
+        }
+        if (assembly.variables() == null) {
+            source.sendFailure(Component.literal("AXION : definition " + assembly.definitionId()
+                    + " pas encore compilée"));
+            return null;
+        }
+        return assembly;
+    }
+
+    private static int nodes(CommandSourceStack source, Entity target) {
+        AxionEntity assembly = compiled(source, target);
+        if (assembly == null) {
+            return 0;
+        }
+        return send(source, dev.axion.diag.AssemblyStateReport.nodes(assembly.definitionId(),
+                ForgeAxionApi.view(assembly).nodes()));
+    }
+
+    private static int data(CommandSourceStack source, Entity target) {
+        AxionEntity assembly = compiled(source, target);
+        if (assembly == null) {
+            return 0;
+        }
+        return send(source, dev.axion.diag.AssemblyStateReport.data(assembly.definitionId(),
+                ForgeAxionApi.view(assembly).customData(), ContentListeners.syncedNamespaces()::contains,
+                AxionEntities.maxSyncedCustomBytes()));
     }
 
     private static List<String> ids(Collection<String> ids) {

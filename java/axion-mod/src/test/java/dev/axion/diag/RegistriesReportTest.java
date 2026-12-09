@@ -80,4 +80,31 @@ class RegistriesReportTest {
                         new CollisionGroup("mymod:ghost", Optional.of(List.of("world", "entities"))),
                         new CollisionGroup("mymod:solid", Optional.empty())), Optional.empty()));
     }
+
+    @Test
+    @DisplayName("ADR-190, Diagnostic : une extension enregistrée se montre avec le mod qui l'a posée")
+    void lesExtensionsNommentLeurMod() {
+        List<RegistriesReport.Registered> sources = List.of(
+                new RegistriesReport.Registered("mymod:turbo", "mymod"),
+                new RegistriesReport.Registered("example_addon:exhaust", "example_addon"));
+        assertEquals(List.of(
+                        "AXION ENGINE — sources : 2 résolu(s)",
+                        "  example_addon:exhaust : enregistrée par example_addon",
+                        "  mymod:turbo : enregistrée par mymod"),
+                RegistriesReport.registered("sources", sources, Optional.empty()), "rangées par identifiant");
+        assertEquals(List.of("AXION ENGINE — sources : 2 résolu(s)", "  mymod:turbo : enregistrée par mymod"),
+                RegistriesReport.registered("sources", sources, Optional.of("mymod:turbo")));
+    }
+
+    @Test
+    @DisplayName("ADR-190, Diagnostic : les mods qui valident leurs sections ou envoient leurs données")
+    void lesModsSeNomment() {
+        assertEquals(List.of(
+                        "AXION ENGINE — données envoyées : 2 mod(s)",
+                        "  alpha : envoie ses données aux clients",
+                        "  zeta : envoie ses données aux clients"),
+                RegistriesReport.mods("données envoyées", List.of("zeta", "alpha"), "envoie ses données aux clients"));
+        assertEquals(List.of("AXION ENGINE — sections : 0 mod(s)", "  aucun"),
+                RegistriesReport.mods("sections", List.of(), "valide ses sections"));
+    }
 }

@@ -2478,6 +2478,10 @@ Spécifiée intégralement en **PARTIE 23**.
 ```text
 /axion status | metrics [export] | diag dump | compat
 /axion registry materials|tires|groups [id]   (les registres résolus, R-1773, amendement A45)
+/axion registry sources|channels|actions|interactions [id] | sections | data
+                                     (ce que les mods ont enregistré, et qui ; ADR-190, R-1773, A61)
+/axion nodes <selector> | data <selector>
+                                     (l'état des nodes, les données des mods ; ADR-190, R-1773, A61)
 /axion assets list | info <id> | reload
 /axion defs list | info <id>
 /axion spawn <definition> [pos] [nbt] | remove <selector>
@@ -2503,7 +2507,7 @@ Spécifiée intégralement en **PARTIE 23**.
 /axion config reload | get <k> | set <k> <v>
 ```
 
-- R-1773 : **les registres résolus se montrent** (ADR-193 D1, amendement A45). `/axion registry materials`, `tires` et `groups` écrivent une ligne par entrée telle que `ContentQuery` la rend (R-1766) — identifiant et valeurs, ou ce que le groupe heurte par défaut — ; un identifiant ne montre que son entrée, et au-delà de 50 entrées le reste se compte.
+- R-1773 : **les registres résolus se montrent** (ADR-193 D1, amendement A45). `/axion registry materials`, `tires` et `groups` écrivent une ligne par entrée telle que `ContentQuery` la rend (R-1766) — identifiant et valeurs, ou ce que le groupe heurte par défaut — ; un identifiant ne montre que son entrée, et au-delà de 50 entrées le reste se compte. Depuis A61 (ADR-190, axe Diagnostic) : `/axion registry sources`, `channels`, `actions` et `interactions` montrent chaque extension enregistrée et le mod qui l'a posée ; `sections` et `data` les mods qui valident leurs sections et ceux qui envoient leurs données ; `/axion nodes` les nodes changés d'une assembly (caché, remplacé, émission, teinte), `/axion data` les données qu'y gardent les mods, leur taille et si elles partent aux clients.
 - R-810 : toute commande mutante est journalisée avec auteur et paramètres ; `/axion damage` et `/axion deform` sont des outils de test soumis à permission 2.
 - R-811 : `/axion spawn` refuse au-delà de `limits.max_spawn_per_command` (défaut 64).
 
@@ -8146,6 +8150,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A58 | 2026-12-09 | ADR-180, précision : l'enquête sur le pas natif sur monde plat (clôture de M5, CAP-20) | A.7 : CAP-20 tenue pour M5, la cause du surcoût établie | la réduction, piste de M12 |
 | A59 | 2026-12-09 | ADR-175, précision : l'ancien modèle reste affiché pendant la reliure (décision de Killian du 2026-12-09) | A.7 : CAP-33, le dessin pendant la reliure | — |
 | A60 | 2026-12-09 | ADR-175, précision : un GameTest dédié à l'ordre du registre rechargé et des états reliés | A.7 : CAP-33, ce qui reste ouvert | — |
+| A61 | 2026-12-09 | ADR-190, précision : les commandes de diagnostic des extensions de mods, des nodes et des données | 5.58 : bloc des commandes, R-1773 ; A.7 : CAP-11 | — |
 
 ---
 

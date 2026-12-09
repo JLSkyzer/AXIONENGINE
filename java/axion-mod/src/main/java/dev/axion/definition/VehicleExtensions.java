@@ -262,6 +262,31 @@ public final class VehicleExtensions {
         return Optional.ofNullable(addonChannels.get(id));
     }
 
+    /** {@return les sources d'addon enregistrées (ADR-190 D1), pour {@code /axion registry sources}} */
+    public Collection<SourceEntry> addonSources() {
+        return addonSources.values();
+    }
+
+    /** {@return les canaux d'addon enregistrés (ADR-190 D2), pour {@code /axion registry channels}} */
+    public Collection<ChannelEntry> addonChannels() {
+        return addonChannels.values();
+    }
+
+    /** {@return les actions de mod enregistrées (ADR-174), pour {@code /axion registry actions}} */
+    public Collection<Handler> actions() {
+        return actions.values();
+    }
+
+    /** {@return les interactions de mod enregistrées (ADR-174), pour {@code /axion registry interactions}} */
+    public Collection<Handler> interactions() {
+        return interactions.values();
+    }
+
+    /** {@return les mods qui valident leurs sections de definition (ADR-190 D4)} */
+    public java.util.Set<String> sectionOwners() {
+        return sections.keySet();
+    }
+
     private VehicleExtensions copy() {
         VehicleExtensions copy = new VehicleExtensions(controllers, parameters, widgets, codeAbsent);
         copy.actions = actions;

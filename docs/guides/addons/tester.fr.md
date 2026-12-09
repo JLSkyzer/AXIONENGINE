@@ -113,6 +113,34 @@ AXION ENGINE — example_addon:crate
 Pour une fiche refusée, la réponse est sa cause, la même que dans le journal et le validateur. La touche Tab complète
 les noms, ceux des fiches refusées compris.
 
+### Ce que ton code a enregistré, et l'état d'une assembly
+
+Ta source, ton canal ou ton action ne se déclenche pas ? Vérifie d'abord que le jeu les connaît, et sous quel nom
+([ADR-190](../../decisions/ADR-190.md)) :
+
+```text
+/axion registry sources        (et channels, actions, interactions)
+/axion registry sections       les mods qui valident leurs sections de definition
+/axion registry data           les mods qui envoient leurs données aux clients
+```
+
+```text
+AXION ENGINE — sources : 1 résolu(s)
+  example_addon:kinetic_energy : enregistrée par example_addon
+```
+
+Un identifiant après le registre ne montre que son entrée. Pour une assembly précise, vise-la (Tab complète) :
+
+```text
+/axion nodes <cible>     les nodes que les actions ou l'API ont changés : caché, remplacé, émission, teinte
+/axion data <cible>      les données que les mods y gardent, leur taille, et si elles partent aux clients
+```
+
+```text
+AXION ENGINE — données des mods de example_addon:diesel_buggy : 1 espace(s) de noms
+  example_addon : 9 octets, envoyées aux clients
+```
+
 ## 4. Le moteur tourne-t-il, et qu'a-t-il dit de ton mod ?
 
 Un serveur sans la bibliothèque native, une version qui ne correspond pas, une panne : AXION reste alors inactif et les

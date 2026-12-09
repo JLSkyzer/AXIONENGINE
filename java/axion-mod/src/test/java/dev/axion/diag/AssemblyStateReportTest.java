@@ -1,0 +1,145 @@
+package dev.axion.diag;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import dev.axion.api.assembly.CustomData;
+import dev.axion.api.assembly.Nodes;
+import net.minecraft.world.phys.Vec3;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.Set;
+import java.util.TreeSet;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/** ADR-190, axe Diagnostic : {@code /axion nodes} et {@code /axion data} montrent l'état d'une assembly. */
+class AssemblyStateReportTest {
+
+    /** Des nodes en lecture seule : un état par nom, comme l'API le rend. */
+    private record FauxNodes(List<String> names, Set<String> hidden, Map<String, Double> emissive,
+            Map<String, Vec3> color, Map<String, String> swapped) implements Nodes {
+
+        @Override
+        public boolean isHidden(String node) {
+            return hidden.contains(node);
+        }
+
+        @Override
+        public OptionalDouble emissive(String node) {
+            return emissive.containsKey(node) ? OptionalDouble.of(emissive.get(node)) : OptionalDouble.empty();
+        }
+
+        @Override
+        public Optional<Vec3> color(String node) {
+            return Optional.ofNullable(color.get(node));
+        }
+
+        @Override
+        public Optional<String> swappedWith(String node) {
+            return Optional.ofNullable(swapped.get(node));
+        }
+
+        @Override
+        public void hide(String node) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void show(String node) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void swapMesh(String node, String with) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void setEmissive(String node, double value) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void setColor(String node, Vec3 rgb) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    @Test
+    @DisplayName("Les nodes changés, un par ligne, dans l'ordre du modèle ; les autres se comptent")
+    void lesNodesChanges() {
+        Nodes nodes = new FauxNodes(List.of("caisse", "porte", "siege", "phare", "roue"),
+                Set.of("caisse", "siege"), Map.of("phare", 3.0), Map.of("phare", new Vec3(1, 0.5, 0.25)),
+                Map.of("caisse", "porte"));
+        assertEquals(List.of(
+                        "AXION ENGINE — nodes de mymod:car : 5 dans le modèle, 3 changé(s)",
+                        "  caisse : caché, remplacé par porte",
+                        "  siege : caché",
+                        "  phare : émission 3.00, teinte (1.00, 0.50, 0.25)"),
+                AssemblyStateReport.nodes("mymod:car", nodes));
+    }
+
+    @Test
+    @DisplayName("Aucun node changé : le modèle est à son état de départ")
+    void aucunNodeChange() {
+        Nodes nodes = new FauxNodes(List.of("caisse"), Set.of(), Map.of(), Map.of(), Map.of());
+        assertEquals(List.of("AXION ENGINE — nodes de mymod:car : 1 dans le modèle, 0 changé(s)",
+                        "  tous à leur état de départ"), AssemblyStateReport.nodes("mymod:car", nodes));
+    }
+
+    @Test
+    @DisplayName("Au-delà de 50 nodes changés, le reste se compte")
+    void lesNodesSeBornent() {
+        List<String> noms = java.util.stream.IntStream.range(0, 60).mapToObj(i -> "n" + i).toList();
+        List<String> lignes = AssemblyStateReport.nodes("mymod:car",
+                new FauxNodes(noms, new TreeSet<>(noms), Map.of(), Map.of(), Map.of()));
+        assertEquals(52, lignes.size());
+        assertEquals("  … et 10 autre(s)", lignes.get(51));
+    }
+
+    /** Des données gardées, en lecture seule. */
+    private record FausseDonnees(Map<String, byte[]> valeurs) implements CustomData {
+
+        @Override
+        public Set<String> namespaces() {
+            return new TreeSet<>(valeurs.keySet());
+        }
+
+        @Override
+        public Optional<byte[]> get(String namespace) {
+            return Optional.ofNullable(valeurs.get(namespace));
+        }
+
+        @Override
+        public boolean put(String namespace, byte[] value) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void remove(String namespace) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    @Test
+    @DisplayName("Les données gardées, par mod : leur taille, et si elles partent aux clients")
+    void lesDonneesParMod() {
+        Map<String, byte[]> valeurs = new LinkedHashMap<>();
+        valeurs.put("plaques", "AB-123-CD".getBytes(StandardCharsets.UTF_8));
+        valeurs.put("gros", new byte[40]);
+        valeurs.put("interne", new byte[3]);
+        assertEquals(List.of(
+                        "AXION ENGINE — données des mods de mymod:car : 3 espace(s) de noms",
+                        "  gros : 40 octets, gardées ; au-delà de net.max_synced_custom_bytes (32), ne partent pas",
+                        "  interne : 3 octets, gardées ; le mod ne les envoie pas aux clients",
+                        "  plaques : 9 octets, envoyées aux clients"),
+                AssemblyStateReport.data("mymod:car", new FausseDonnees(valeurs), Set.of("plaques", "gros")::contains,
+                        32));
+        assertEquals(List.of("AXION ENGINE — données des mods de mymod:car : 0 espace(s) de noms", "  aucune"),
+                AssemblyStateReport.data("mymod:car", new FausseDonnees(Map.of()), ns -> true, 32));
+    }
+}

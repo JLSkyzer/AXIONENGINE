@@ -44,6 +44,44 @@ public final class RegistriesReport {
                 .orElse("aucun défaut, heurte tout"));
     }
 
+    /**
+     * Une extension qu'un mod a enregistrée (ADR-190, axe Diagnostic) : source, canal, action ou interaction.
+     *
+     * @param id son identifiant, {@code <modId>:<nom>}
+     * @param owner le mod qui l'a enregistrée
+     */
+    public record Registered(String id, String owner) {}
+
+    /**
+     * {@return les extensions enregistrées, une ligne chacune, rangées par identifiant}
+     *
+     * @param title le nom du registre
+     * @param entries ses entrées
+     * @param asked l'identifiant demandé, ou vide pour tout montrer
+     */
+    public static List<String> registered(String title, List<Registered> entries, Optional<String> asked) {
+        List<Registered> sorted = entries.stream().sorted(java.util.Comparator.comparing(Registered::id)).toList();
+        return report(title, sorted, asked, Registered::id, entry -> "enregistrée par " + entry.owner());
+    }
+
+    /**
+     * {@return les mods qui tiennent un rôle unique, une ligne chacun, rangés} : ceux qui valident leurs sections de
+     * definition, ou qui envoient leurs données aux clients (ADR-190, axe Diagnostic).
+     *
+     * @param title le nom du rôle
+     * @param mods les mods
+     * @param role ce que chacun fait
+     */
+    public static List<String> mods(String title, java.util.Collection<String> mods, String role) {
+        List<String> lines = new ArrayList<>();
+        lines.add("AXION ENGINE — " + title + " : " + mods.size() + " mod(s)");
+        if (mods.isEmpty()) {
+            lines.add("  aucun");
+        }
+        mods.stream().sorted().forEach(mod -> lines.add("  " + mod + " : " + role));
+        return List.copyOf(lines);
+    }
+
     private static <T> List<String> report(String title, List<T> entries, Optional<String> asked,
             Function<T, String> id, Function<T, String> detail) {
         List<String> lines = new ArrayList<>();
