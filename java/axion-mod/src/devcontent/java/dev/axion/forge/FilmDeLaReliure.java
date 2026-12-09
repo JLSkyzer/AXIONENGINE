@@ -96,6 +96,9 @@ public final class FilmDeLaReliure {
     private static double hauteurAvant;
     private static double demandeA = -1.0;
     private static double reliéeA = -1.0;
+    /** CAP-33 : les images depuis la demande, et celles où une assembly était dessinée en boîte de repli. */
+    private static int imagesDepuisLaDemande;
+    private static int imagesEnBoite;
 
     // Les mesures, au serveur : une ligne par tick du tournage — instant, x, vitesse horizontale, endormie, révision.
     private static final java.util.Queue<double[]> serveur = new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -416,6 +419,13 @@ public final class FilmDeLaReliure {
         }
         Vec3 position = vehicule.getPosition(partiel);
         traces.add(new double[] {secondes, position.x, position.y, position.z});
+        if (demandeA >= 0) {
+            dev.axion.forge.client.AxionRenderPass.FrameStats image = dev.axion.forge.client.AxionRenderPass.lastFrame();
+            imagesDepuisLaDemande++;
+            if (image.withAsset() < image.assemblies()) {
+                imagesEnBoite++;
+            }
+        }
         if (reliéeA < 0 && demandeA >= 0 && vehicule.getBoundingBox().getYsize() > 1.15 * hauteurAvant) {
             reliéeA = secondes;
             LOGGER.info("[film] le client voit la nouvelle taille {} ms après la demande",
@@ -527,10 +537,11 @@ public final class FilmDeLaReliure {
         double hauteur = vehicule == null ? 0.0 : vehicule.getBoundingBox().getYsize();
         return String.format(Locale.ROOT, "\"definition\": \"%s\", \"rapportHauteur\": %.3f, \"delaiMs\": %d,"
                         + " \"vitesseAvant\": %.2f, \"vitesseApres\": %.2f, \"vitesseFin\": %.2f, \"plusGrandSaut\": %.3f,"
-                        + " \"revision\": %d, \"siege\": \"%s\"",
+                        + " \"revision\": %d, \"siege\": \"%s\", \"imagesEnBoite\": %d, \"imagesDepuisLaDemande\": %d",
                 DEFINITION, hauteurAvant > 0 ? hauteur / hauteurAvant : 0.0,
                 reliéeA < 0 ? -1 : Math.round((reliéeA - demandeA) * 1000), vitesseEntre(demandeA - 0.5, demandeA),
-                vitesseEntre(reliéeA + 0.3, reliéeA + 0.8), vitesse(0.5), plusGrandSaut(), revisionFinale, siegeFinal);
+                vitesseEntre(reliéeA + 0.3, reliéeA + 0.8), vitesse(0.5), plusGrandSaut(), revisionFinale, siegeFinal,
+                imagesEnBoite, imagesDepuisLaDemande);
     }
 
     /** La reliure a eu lieu, sans arrêt ni téléportation, et le conducteur a gardé son siège par son nom. */
@@ -551,6 +562,10 @@ public final class FilmDeLaReliure {
         }
         if (plusGrandSaut() > 1.5) {
             faute.append(String.format(Locale.ROOT, "saut de %.2f bloc entre deux images ; ", plusGrandSaut()));
+        }
+        if (imagesDepuisLaDemande == 0 || imagesEnBoite > 0) {
+            faute.append(String.format(Locale.ROOT, "%d image(s) en boîte de repli sur %d depuis la demande ; ",
+                    imagesEnBoite, imagesDepuisLaDemande));
         }
         if (revisionFinale != 2 || !siegeFinal.startsWith("conducteur")) {
             faute.append("révision ").append(revisionFinale).append(", siège ").append(siegeFinal);

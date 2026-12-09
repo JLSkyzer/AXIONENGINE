@@ -80,6 +80,9 @@ attachments and occupants. The log reports each rebind.
 - **Pace**: `content.rebind_per_tick` (4 by default) assemblies per tick. The others live, until their turn, entirely on
   the previous definition — never on a mix of both.
 - **One tick without a body**: the native body is removed then recreated on the next tick; the assembly has not moved.
+- **On screen**: while the client prepares the new model — a variant at another scale, a recompiled model —, it keeps
+  drawing the old one, animated parts included, then switches to the new one at once (CAP-33). The fallback box only
+  comes back if the old one is gone: the new one failed, or GPU memory had it unloaded.
 - **Reading the revision**: `assembly.revision()` gives the revision of the definition the assembly reads; it goes up
   once the rebind has happened. `axion.entity.rebound` and `axion.entity.rebind_ns` measure rebinds.
 

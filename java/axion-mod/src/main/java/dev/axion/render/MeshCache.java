@@ -52,7 +52,7 @@ import java.util.function.LongSupplier;
  * le même contenu — le décodage est déterministe. Une texture refusée ne bloque pas l'asset : la
  * texture neutre la remplace, et le refus est rapporté une fois.
  */
-public final class MeshCache {
+public final class MeshCache implements ShownModels.Assets<RenderAsset> {
 
     private final AssetLoader loader;
     private final TexturePipeline textures;
@@ -148,6 +148,30 @@ public final class MeshCache {
         }
         schedule(path, source, current);
         return null;
+    }
+
+    /**
+     * {@return l'asset prêt de ce contenu, s'il est encore tenu ; {@code null} sinon} Prêt, ou gardé pendant que son
+     * chemin charge un contenu neuf (CAP-33) : une assembly dont le modèle change continue de dessiner l'ancien
+     * jusqu'à ce que le neuf soit prêt, au lieu de la boîte de repli. Ne demande aucun chargement ; un asset servi
+     * ainsi compte comme vu à la frame, et n'est pas déchargé pour le budget. Appelé sur le fil de rendu.
+     *
+     * @param path le chemin de l'asset
+     * @param source le contenu qu'on a dessiné jusqu'ici
+     */
+    public RenderAsset held(String path, Published source) {
+        if (closed) {
+            return null;
+        }
+        State current = states.get(path);
+        Ready ready = current instanceof Ready r ? r : current instanceof Loading loading ? loading.stale : null;
+        if (ready == null || !sameContent(ready.source, source)) {
+            return null;
+        }
+        synchronized (residency) {
+            residency.seen(path, frame);
+        }
+        return ready.asset;
     }
 
     /**
@@ -308,28 +332,16 @@ public final class MeshCache {
      * et ses textures au passage suivant du fil de rendu.
      */
     private void schedule(String path, Published source, State previous) {
-        Loading loading = new Loading(source, epoch, loads.incrementAndGet());
+        // CAP-33 : l'asset prêt de l'ancien contenu reste tenu, et dessiné, jusqu'à ce que le nouveau s'installe ou
+        // échoue ; un chargement supplanté passe le sien au suivant.
+        Ready stale = previous instanceof Ready ready ? ready : previous instanceof Loading prior ? prior.stale : null;
+        Loading loading = new Loading(source, epoch, loads.incrementAndGet(), stale);
         boolean installed = previous == null
                 ? states.putIfAbsent(path, loading) == null
                 : states.replace(path, previous, loading);
         if (!installed) {
             // Une libération est passée entre-temps ; la frame suivante redemandera.
             return;
-        }
-        if (previous instanceof Ready ready) {
-            synchronized (residency) {
-                residency.discharge(path);
-            }
-            // Une autre assembly de cette frame a pu recevoir l'ancien asset juste avant que son
-            // contenu change : ses textures se libèrent la frame finie. Refusé, ce passage n'aura
-            // pas lieu — on est déjà sur le fil de rendu, la libération se fait ici.
-            Runnable release = () -> ready.registered.forEach(textures::release);
-            if (!submit(renderThread, release)) {
-                release.run();
-            }
-            // Refusé, le retrait n'est pas perdu : le handle reste dans `live`, rendu à la
-            // prochaine libération.
-            submit(executor, () -> retire(ready.handle));
         }
         if (!submit(executor, () -> load(path, loading))) {
             settleFailed(path, loading, "chargement impossible, exécuteur arrêté");
@@ -706,6 +718,12 @@ public final class MeshCache {
             submit(executor, () -> retire(decoded.handle));
             return;
         }
+        if (loading.stale != null) {
+            // Sur le fil de rendu, après les dessins de la frame qui a pu lier l'ancien asset.
+            loading.stale.registered.forEach(textures::release);
+            Handle handle = loading.stale.handle;
+            submit(executor, () -> retire(handle));
+        }
         // Un asset sans texture y compte aussi, pour zéro octet : ses maillages restent à décharger.
         synchronized (residency) {
             residency.discharge(path);
@@ -717,7 +735,27 @@ public final class MeshCache {
     private void settleFailed(String path, Loading loading, String reason) {
         if (states.replace(path, loading, new Failed(loading.source))) {
             diagnostics.accept(path + " — " + reason + " ; boîte de repli affichée");
+            if (loading.stale != null) {
+                synchronized (residency) {
+                    residency.discharge(path);
+                }
+                releaseStale(loading);
+            }
         }
+    }
+
+    /**
+     * Rend l'ancien asset qu'un chargement tenait (CAP-33) : ses textures sur le fil de rendu, la frame finie — ou sur
+     * place s'il refuse —, son handle sur le thread de fond ; refusé, le handle reste dans {@code live}, rendu à la
+     * prochaine libération.
+     */
+    private void releaseStale(Loading loading) {
+        Ready stale = loading.stale;
+        Runnable release = () -> stale.registered.forEach(textures::release);
+        if (!submit(renderThread, release)) {
+            release.run();
+        }
+        submit(executor, () -> retire(stale.handle));
     }
 
     /** Rend le handle d'un asset remplacé ou abandonné. */
@@ -751,6 +789,8 @@ public final class MeshCache {
         for (State state : states.values()) {
             if (state instanceof Ready ready) {
                 registered.addAll(ready.registered);
+            } else if (state instanceof Loading loading && loading.stale != null) {
+                registered.addAll(loading.stale.registered);
             }
         }
         states.clear();
@@ -830,15 +870,20 @@ public final class MeshCache {
         }
     }
 
-    /** Chargement demandé, à l'époque où il l'a été, sous son numéro. */
+    /**
+     * Chargement demandé, à l'époque où il l'a été, sous son numéro, avec l'asset prêt de l'ancien contenu du même
+     * chemin, tenu jusqu'à ce qu'il s'installe ou échoue ({@code null} sans).
+     */
     private static final class Loading extends State {
         final long epoch;
         final long serial;
+        final Ready stale;
 
-        Loading(Published source, long epoch, long serial) {
+        Loading(Published source, long epoch, long serial, Ready stale) {
             super(source);
             this.epoch = epoch;
             this.serial = serial;
+            this.stale = stale;
         }
     }
 

@@ -53,6 +53,7 @@ import dev.axion.render.RenderCapabilities;
 import dev.axion.render.RenderPrepCodec;
 import dev.axion.render.ShaderVariants;
 import dev.axion.render.ShaderpackProbe;
+import dev.axion.render.ShownModels;
 import dev.axion.seat.SeatPlacement;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -203,6 +204,11 @@ public final class AxionRenderPass {
 
     /** Les corps de chaque definition dessinée, par identifiant (ADR-151 D9), sur le fil de rendu. */
     private static final Map<String, Rig> RIGS = new HashMap<>();
+
+    /**
+     * Le modèle que dessine chaque assembly (CAP-33) : l'ancien, avec ses corps, tant qu'un neuf charge. Fil de rendu.
+     */
+    private static final ShownModels<AxionEntity, RenderAsset, Rig> SHOWN = new ShownModels<>();
 
     /** Overlays de debug allumés : la commande client les modifie, la passe les lit. */
     private static final DebugOverlays OVERLAYS = new DebugOverlays();
@@ -894,8 +900,9 @@ public final class AxionRenderPass {
         AxionRuntime runtime = withAssets ? RuntimeAccess.get() : null;
         for (Entity entity : level.entitiesForRendering()) {
             if (entity instanceof AxionEntity assembly && !assembly.isInert()) {
-                RenderAsset asset = withAssets ? assetOf(runtime, assembly) : null;
-                BodyRig rig = asset == null ? null : rigOf(runtime, assembly);
+                ShownModels.Drawn<RenderAsset, Rig> drawn = withAssets ? assetOf(runtime, assembly) : null;
+                RenderAsset asset = drawn == null ? null : drawn.asset();
+                BodyRig rig = drawn == null || drawn.rig() == null ? null : drawn.rig().rig();
                 assemblies.add(new RenderBackend.Assembly(assembly, asset, rig));
             }
         }
@@ -1290,9 +1297,10 @@ public final class AxionRenderPass {
      * serveur. Chaque maillon peut manquer : runtime natif absent, definition inconnue (un client
      * distant les reçoit avec le handshake, tranche 3 d'ADR-150), modèle absent chez ce client —
      * averti une fois, R-1640 —, asset en compilation ou refusé, chargement en cours. Le backend
-     * dessine alors la boîte de repli.
+     * dessine alors la boîte de repli ; sauf si l'assembly dessinait déjà un modèle et que le cache le
+     * tient encore : il reste à l'écran, avec ses corps, jusqu'à ce que le neuf soit prêt (CAP-33).
      */
-    private static RenderAsset assetOf(AxionRuntime runtime, AxionEntity assembly) {
+    private static ShownModels.Drawn<RenderAsset, Rig> assetOf(AxionRuntime runtime, AxionEntity assembly) {
         if (runtime == null) {
             return null;
         }
@@ -1305,12 +1313,12 @@ public final class AxionRenderPass {
         if (missing != null) {
             LOGGER.warn("AXION : {}", missing);
         }
-        AssetRegistry.Published source = assets.published(definition.assetKey());
-        if (source == null) {
+        MeshCache cache = meshCache(runtime);
+        if (cache == null) {
             return null;
         }
-        MeshCache cache = meshCache(runtime);
-        return cache == null ? null : cache.get(definition.assetKey(), source);
+        AssetRegistry.Published source = assets.published(definition.assetKey());
+        return SHOWN.draw(assembly, definition.assetKey(), source, latest(runtime, assembly), cache);
     }
 
     /**
@@ -1424,17 +1432,16 @@ public final class AxionRenderPass {
     }
 
     /**
-     * {@return les corps de l'asset d'une assembly sous sa definition (ADR-151 D9), ou {@code null} si la
-     * definition ou l'asset manquent, ou si son corps racine ne se résout pas} Calculés une fois par
-     * definition et par conteneur compilé : un asset recompilé en donne d'autres.
+     * {@return ce qu'on tire du modèle que l'assembly dessine à cette image, ou {@code null} sans} L'ancien tant qu'un
+     * neuf charge (CAP-33) : pistes, poids et apparence lisent les nœuds de l'asset dessiné.
      */
-    private static BodyRig rigOf(AxionRuntime runtime, AxionEntity assembly) {
-        Rig known = known(runtime, assembly);
-        return known == null ? null : known.rig();
+    private static Rig known(AxionRuntime runtime, AxionEntity assembly) {
+        Rig held = SHOWN.holding(assembly);
+        return held != null ? held : latest(runtime, assembly);
     }
 
     /** {@return ce qu'on tire une fois d'une definition et de son conteneur compilé, ou {@code null} s'ils manquent} */
-    private static Rig known(AxionRuntime runtime, AxionEntity assembly) {
+    private static Rig latest(AxionRuntime runtime, AxionEntity assembly) {
         Definition definition = assembly.readDefinition();
         AssetRegistry assets = runtime.clientAssets();
         AssetRegistry.Published source = definition == null || assets == null ? null : assets.published(definition.assetKey());
@@ -1474,6 +1481,7 @@ public final class AxionRenderPass {
         closeBackend();
         nativeRefused = false;
         RIGS.clear();
+        SHOWN.clear();
         if (meshes != null) {
             meshes.releaseAll();
         }

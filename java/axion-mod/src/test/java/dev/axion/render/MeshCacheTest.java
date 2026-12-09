@@ -587,7 +587,7 @@ class MeshCacheTest {
     }
 
     @Test
-    @DisplayName("Un nouveau contenu libère les textures de l'ancien, la frame en cours finie")
+    @DisplayName("CAP-33 : un nouveau contenu libère les textures de l'ancien quand il est prêt, pas avant")
     void unNouveauContenuLibereLesTexturesDeLAncien() {
         oneEmbeddedTexture();
         cache.get(PATH, published("v1"));
@@ -595,11 +595,11 @@ class MeshCacheTest {
         String ancienne = textures.uploaded.get(0);
 
         cache.get(PATH, published("v2"));
-        // La frame qui découvre le nouveau contenu peut encore dessiner l'ancien asset.
-        assertTrue(textures.released.isEmpty(), "libérée pendant la frame qui peut encore la lier");
+        // L'ancien asset reste dessiné tant que le nouveau charge.
         render.runAll();
-        assertEquals(List.of(ancienne), textures.released);
+        assertTrue(textures.released.isEmpty(), "libérée pendant que l'ancien asset se dessine encore");
         settle();
+        assertEquals(List.of(ancienne), textures.released);
         assertEquals(2, textures.uploaded.size());
         assertTrue(!textures.uploaded.get(1).equals(ancienne), "deux chargements, un même nom");
     }
@@ -614,7 +614,91 @@ class MeshCacheTest {
 
         render.refuse = true;
         cache.get(PATH, published("v2"));
+        executor.runAll();
+        assertEquals(List.of(ancienne), textures.released, "le nouveau ne s'installe pas : l'ancien part sur place");
+    }
+
+    @Test
+    @DisplayName("CAP-33 : pendant qu'un nouveau contenu charge, l'ancien reste tenu ; prêt, le nouveau le remplace")
+    void lAncienContenuResteTenuPendantLeChargement() {
+        Published v1 = published("v1");
+        cache.get(PATH, v1);
+        settle();
+        RenderAsset ancien = cache.get(PATH, v1);
+
+        Published v2 = published("v2");
+        assertNull(cache.get(PATH, v2), "le nouveau contenu n'est pas encore là");
+        assertSame(ancien, cache.held(PATH, v1), "l'ancien reste tenu pendant le chargement");
+        assertNull(cache.held(PATH, v2), "rien de prêt pour le nouveau");
+        executor.runAll();
+        assertSame(ancien, cache.held(PATH, v1), "toujours tenu tant que le nouveau n'est pas installé");
+        assertTrue(loader.unloads.isEmpty(), "l'ancien handle rendu avant que le nouveau soit prêt");
+
+        settle();
+        RenderAsset nouveau = cache.get(PATH, v2);
+        assertNotNull(nouveau);
+        assertSame(nouveau, cache.held(PATH, v2));
+        assertNull(cache.held(PATH, v1), "l'ancien n'est plus tenu");
+        assertEquals(List.of(1), loader.unloads);
+        assertEquals(1, cache.liveHandles());
+    }
+
+    @Test
+    @DisplayName("CAP-33 : un chargement supplanté passe l'ancien contenu tenu au suivant")
+    void unChargementSupplantePasseLAncienAuSuivant() {
+        Published v1 = published("v1");
+        cache.get(PATH, v1);
+        settle();
+        RenderAsset ancien = cache.get(PATH, v1);
+
+        cache.get(PATH, published("v2"));
+        Published v3 = published("v3");
+        cache.get(PATH, v3);
+        assertSame(ancien, cache.held(PATH, v1), "l'ancien n'est plus tenu après un second changement");
+        settle();
+        assertNotNull(cache.get(PATH, v3));
+        assertNull(cache.held(PATH, v1));
+        assertEquals(1, cache.liveHandles(), "un handle de trop : " + loader.unloads);
+    }
+
+    @Test
+    @DisplayName("CAP-33 : si le nouveau contenu échoue, l'ancien est rendu et la boîte de repli prend le relais")
+    void unNouveauContenuEnEchecRendLAncien() {
+        Published v1 = published("v1");
+        cache.get(PATH, v1);
+        settle();
+
+        loader.failCode = -3007;
+        cache.get(PATH, published("v2"));
+        settle();
+        assertNull(cache.held(PATH, v1));
+        assertEquals(List.of(1), loader.unloads);
+        assertEquals(0, cache.liveHandles());
+    }
+
+    @Test
+    @DisplayName("CAP-33 : tenir un asset ne demande aucun chargement ; un contenu jamais chargé n'est pas tenu")
+    void tenirNeChargeRien() {
+        assertNull(cache.held(PATH, published("v1")));
+        settle();
+        assertTrue(loader.loads.isEmpty());
+    }
+
+    @Test
+    @DisplayName("CAP-33 : une libération rend aussi l'ancien contenu tenu pendant un chargement")
+    void uneLiberationRendLAncienTenu() {
+        oneEmbeddedTexture();
+        Published v1 = published("v1");
+        cache.get(PATH, v1);
+        settle();
+        String ancienne = textures.uploaded.get(0);
+
+        cache.get(PATH, published("v2"));
+        cache.releaseAll();
         assertEquals(List.of(ancienne), textures.released);
+        assertNull(cache.held(PATH, v1));
+        settle();
+        assertEquals(0, cache.liveHandles());
     }
 
     @Test

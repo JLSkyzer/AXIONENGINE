@@ -896,7 +896,11 @@ public final class EssaiPrediction {
          */
         @SubscribeEvent
         public static void image(TickEvent.RenderTickEvent event) {
-            if (DELAI_MS < 0 || fini || event.phase != TickEvent.Phase.END || !ClientPrediction.predicting()) {
+            if (DELAI_MS < 0 || fini || event.phase != TickEvent.Phase.END) {
+                return;
+            }
+            compterLesBoites();
+            if (!ClientPrediction.predicting()) {
                 return;
             }
             AxionEntity vehicule = ClientPrediction.vehicle();
@@ -1227,6 +1231,25 @@ public final class EssaiPrediction {
                     reussi ? "réussi" : "ÉCHOUÉ", tickTp, horsVolant, joueurLoin, predictionApresTp, apres.length, pire);
         }
 
+        /** Les images depuis le changement d'échelle ou de definition, et celles où une assembly était en boîte de repli. */
+        private static int imagesApresChangement;
+        private static int imagesEnBoite;
+
+        /**
+         * CAP-33 : depuis que le client voit le changement d'échelle ou la definition remplacée, compte les images où une
+         * assembly reçoit la boîte de repli plutôt que son modèle — l'ancien, tant que le neuf charge.
+         */
+        private static void compterLesBoites() {
+            if (tickEchelle < 0 && tickRemplacee < 0) {
+                return;
+            }
+            dev.axion.forge.client.AxionRenderPass.FrameStats image = dev.axion.forge.client.AxionRenderPass.lastFrame();
+            imagesApresChangement++;
+            if (image.withAsset() < image.assemblies()) {
+                imagesEnBoite++;
+            }
+        }
+
         /** La hauteur dessinée du véhicule avant le changement d'échelle, et la dernière vue. */
         private static double tailleAvant;
         private static double tailleApres;
@@ -1269,12 +1292,14 @@ public final class EssaiPrediction {
                     .mapToDouble(e -> e[0]).toArray();
             double pire = java.util.Arrays.stream(apres).max().orElse(Double.NaN);
             boolean reussi = tickEchelle > 0 && tickVariante >= 0 && predisaitAvantEchelle && perimes == 0
-                    && Math.abs(rapport - ECHELLE_CLIENT) <= 0.05 * ECHELLE_CLIENT && apres.length >= 10 && pire < 0.3;
+                    && Math.abs(rapport - ECHELLE_CLIENT) <= 0.05 * ECHELLE_CLIENT && apres.length >= 10 && pire < 0.3
+                    && imagesApresChangement > 0 && imagesEnBoite == 0;
             return String.format(Locale.ROOT, "ECHELLE : %s — facteur %.2f vu au tick %d, monde prédit rouvert sur %s au"
-                    + " tick %d, taille dessinée ×%.3f (à 5 %% près), %d proxy(s) périmé(s) ; %d correction(s) après la"
-                    + " reprise, pire écart %.4f m (au moins 10, sous 0,3 m)", reussi ? "réussi" : "ÉCHOUÉ",
+                    + " tick %d, taille dessinée ×%.3f (à 5 %% près), %d proxy(s) périmé(s), %d image(s) en boîte de"
+                    + " repli sur %d depuis (aucune, CAP-33) ; %d correction(s) après la reprise, pire écart %.4f m (au"
+                    + " moins 10, sous 0,3 m)", reussi ? "réussi" : "ÉCHOUÉ",
                     ECHELLE_CLIENT, tickEchelle, varianteOuverte.isEmpty() ? "?" : varianteOuverte, tickVariante, rapport,
-                    perimes, apres.length, pire);
+                    perimes, imagesEnBoite, imagesApresChangement, apres.length, pire);
         }
 
         /** La prédiction a tourné avant le gel ; la position au premier relevé. */
@@ -1377,11 +1402,12 @@ public final class EssaiPrediction {
                     .mapToDouble(e -> e[0]).toArray();
             double pire = java.util.Arrays.stream(apres).max().orElse(Double.NaN);
             boolean reussi = REMPLACEE.equals(suivie) && REMPLACEE.equals(ouverte) && perimes == 0 && dessinees > 0
-                    && apres.length >= 10 && pire < 0.3;
+                    && apres.length >= 10 && pire < 0.3 && imagesApresChangement > 0 && imagesEnBoite == 0;
             return String.format(Locale.ROOT, "RECHARGE : %s — definition suivie %s au tick %d, monde prédit sur %s, %d"
-                    + " proxy(s) périmé(s), %d assembly(s) dessinée(s) avec asset ; %d correction(s) après la reprise,"
-                    + " pire écart %.4f m (au moins 10, sous 0,3 m)", reussi ? "réussi" : "ÉCHOUÉ", suivie, tickRemplacee,
-                    ouverte, perimes, dessinees, apres.length, pire);
+                    + " proxy(s) périmé(s), %d assembly(s) dessinée(s) avec asset, %d image(s) en boîte de repli sur %d"
+                    + " depuis (aucune, CAP-33) ; %d correction(s) après la reprise, pire écart %.4f m (au moins 10, sous"
+                    + " 0,3 m)", reussi ? "réussi" : "ÉCHOUÉ", suivie, tickRemplacee, ouverte, perimes, dessinees,
+                    imagesEnBoite, imagesApresChangement, apres.length, pire);
         }
 
         /**

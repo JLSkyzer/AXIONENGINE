@@ -4281,8 +4281,13 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           prédite rendait aussi une usure à 0, corrigé) ; enquête sur les +11 à 14 % du pas natif sur un monde plat :
           **cause établie le 2026-12-09** (précision d'ADR-180, A58) — la roche-mère sous la terre fait un collider
           de plus par tuile ; une surcharge qui les réunit rend le coût d'avant (passes alternées).
-    - [ ] CAP-33/38 : garder l'ancien modèle pendant la reliure (décidé) ; test de l'ordre registre puis
-          instantanés ; coût médian d'une reliure en jeu ; essai à deux clients.
+    - [ ] CAP-33/38 : garder l'ancien modèle pendant la reliure — **fait le 2026-12-09** (précision d'ADR-175, A59 ;
+          film : 0 image en boîte de repli sur 1 188) ; test de l'ordre registre puis instantanés ; coût médian d'une
+          reliure en jeu ; essai à deux clients.
+    - [ ] Enquête : `prediction.py --recharge` échoue sur l'écart après la reprise (pire 0,319 m pour 0,3 ; 4,6 m/s
+          d'écart de vitesse au tick 108-110, remplacement au tick 68), quand il donnait 0,0000 m le 2026-11-25.
+          Piste : le correctif du 2026-12-05 garde l'élan au serveur pendant la reliure ; le monde prédit le reprend-il ?
+          Relevés dans `.runs/campagne/cap33/`.
     - [ ] CAP-14 : mesure du coût client plus complète ; ensemble attaché en mouvement ; mob porté vu par deux
           clients ; passager debout vu tard par la prédiction du conducteur.
     - [ ] CAP-11 (sauf la poussée prédite, renvoyée en M12) : mutations et tests des nœuds d'ADR-190, relecture d'un

@@ -81,6 +81,9 @@ leur vitesse, leurs corps, leurs attaches et leurs occupants. Le journal dit cha
 - **Le rythme** : `content.rebind_per_tick` (4 par défaut) assemblies par tick. Les autres vivent, jusqu'à leur tour,
   entièrement sur la definition d'avant — jamais sur un mélange des deux.
 - **Un tick sans corps** : le corps natif est retiré puis recréé au tick suivant ; l'assembly n'a pas bougé.
+- **À l'écran** : tant que le client prépare le modèle nouveau — une variante à une autre échelle, un modèle recompilé
+  —, il continue de dessiner l'ancien, avec ses pièces animées, puis passe au nouveau d'un coup (CAP-33). La boîte de
+  repli ne revient que si l'ancien n'est plus là : le nouveau a échoué, ou la mémoire du GPU l'a fait décharger.
 - **Lire la révision** : `assembly.revision()` dit la révision de la definition que l'assembly lit ; elle monte quand
   la reliure a eu lieu. `axion.entity.rebound` et `axion.entity.rebind_ns` mesurent les reliures.
 
