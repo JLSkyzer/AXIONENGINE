@@ -4284,10 +4284,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
     - [ ] CAP-33/38 : garder l'ancien modèle pendant la reliure — **fait le 2026-12-09** (précision d'ADR-175, A59 ;
           film : 0 image en boîte de repli sur 1 188) ; test de l'ordre registre puis instantanés ; coût médian d'une
           reliure en jeu ; essai à deux clients.
-    - [ ] Enquête : `prediction.py --recharge` échoue sur l'écart après la reprise (pire 0,319 m pour 0,3 ; 4,6 m/s
-          d'écart de vitesse au tick 108-110, remplacement au tick 68), quand il donnait 0,0000 m le 2026-11-25.
-          Piste : le correctif du 2026-12-05 garde l'élan au serveur pendant la reliure ; le monde prédit le reprend-il ?
-          Relevés dans `.runs/campagne/cap33/`.
+    - [x] Enquête : `prediction.py --recharge` échouait sur l'écart après la reprise (0,30 m) — **établi le
+          2026-12-09** (précision d'ADR-175) : le véhicule rechargé, qui garde son élan depuis le 2026-12-05, heurtait
+          de face le véhicule garé de l'essai et le poussait au serveur ; le monde prédit bute sur son proxy (poussée
+          prédite, M12). Obstacle garé de côté sous `--recharge` : réussi, 0,019 m. Relevés dans `.runs/campagne/cap33/`.
     - [ ] CAP-14 : mesure du coût client plus complète ; ensemble attaché en mouvement ; mob porté vu par deux
           clients ; passager debout vu tard par la prédiction du conducteur.
     - [ ] CAP-11 (sauf la poussée prédite, renvoyée en M12) : mutations et tests des nœuds d'ADR-190, relecture d'un
@@ -4520,6 +4520,8 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
 - **Un jalon d'optimisation client et serveur**, M12 (A22) : TPS, FPS, RAM ; ce qu'on peut accélérer, changer de manière, pour
   apporter un plus des deux côtés. Comprend de relever le plafond de 64 corps par assembly (R-190), contraignant pour
   les grands vaisseaux, avec mesures avant/après (aucun chiffre inventé).
+  · Poussée prédite (CAP-11, renvoyée en M12 le 2026-12-09) : un véhicule prédit qui pousse une assembly proxy bute
+    sur elle jusqu'à la correction — vu à l'essai `--recharge` du 2026-12-09, 0,30 m d'écart (précision d'ADR-175).
   · Piste relevée le 2026-12-09 (précision d'ADR-180) : une couche de matériau qu'aucune face libre ne rend
     atteignable (la roche-mère d'un monde plat) coûte un collider de plus par tuile, environ 0,1 ms par tick.
 

@@ -342,9 +342,13 @@ public final class EssaiPrediction {
                     return;
                 }
                 // ADR-168, précision 6c-C2 : un second véhicule garé sur la trajectoire, que le premier heurte en
-                // virant ; au client, il est un proxy du monde prédit.
+                // virant ; au client, il est un proxy du monde prédit. Sous RECHARGE, garé sur le bord droit, encore
+                // proxy (son rebâti sur la definition nouvelle est jugé) mais hors du chemin : le véhicule rechargé
+                // garde son élan (2026-12-05) et le heurtait de face vers le tick 103, poussant au serveur un proxy que
+                // le monde prédit ne pousse pas — la poussée prédite est renvoyée en M12 (décision du 2026-12-09) ;
+                // l'écart de 0,30 m qui en venait faisait échouer le verdict sur autre chose que la reliure.
                 try {
-                    obstacle = AssembliesDeTest.poser(monde, VEHICULE, new Vec3(8.5, SOL_Y + 1.0,
+                    obstacle = AssembliesDeTest.poser(monde, VEHICULE, new Vec3(RECHARGE ? 14.0 : 8.5, SOL_Y + 1.0,
                             SOL_LONGUEUR - 12.0 - OBSTACLE),
                             new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
