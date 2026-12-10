@@ -640,8 +640,9 @@ final class AssemblyTags {
      * @param emissive émission posée, {@code NaN} sans
      * @param color teinte posée, {@code null} sans
      * @param swap le nom du node montré à sa place, {@code null} sans
+     * @param causes ce qui le cache (CAP-39) ; vide s'il est montré, ou gardé par une version sans les causes
      */
-    record SavedNode(boolean hidden, float emissive, float[] color, String swap) {}
+    record SavedNode(boolean hidden, float emissive, float[] color, String swap, java.util.List<String> causes) {}
 
     /**
      * {@return l'état gardé de chaque node, par nom ; vide sans {@code axion:nodes}} Une entrée mal formée est ignorée.
@@ -666,8 +667,13 @@ final class AssemblyTags {
                     }
                 }
                 String swap = node.contains("swap", Tag.TAG_STRING) ? node.getString("swap") : null;
+                java.util.List<String> causes = new java.util.ArrayList<>();
+                ListTag list = node.getList("causes", Tag.TAG_STRING);
+                for (int i = 0; i < list.size() && i < 4 * dev.axion.entity.NodeCauses.MAX; i++) {
+                    causes.add(list.getString(i));
+                }
                 if (Float.isFinite(emissive) || Float.isNaN(emissive)) {
-                    saved.put(name, new SavedNode(node.getBoolean("hidden"), emissive, color, swap));
+                    saved.put(name, new SavedNode(node.getBoolean("hidden"), emissive, color, swap, causes));
                 }
             }
         }
@@ -703,6 +709,11 @@ final class AssemblyTags {
             }
             if (state.swap() != null) {
                 node.putString("swap", state.swap());
+            }
+            if (!state.causes().isEmpty()) {
+                ListTag causes = new ListTag();
+                state.causes().forEach(cause -> causes.add(net.minecraft.nbt.StringTag.valueOf(cause)));
+                node.put("causes", causes);
             }
             nodes.put(name, node);
         });

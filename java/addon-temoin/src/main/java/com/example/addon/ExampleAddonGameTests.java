@@ -258,6 +258,34 @@ public final class ExampleAddonGameTests {
     }
     // --8<-- [end:electric]
 
+    // --8<-- [start:hide]
+    /**
+     * A node stays hidden while one cause holds it, and each cause is taken back alone: the mod's own (named after the
+     * mod, read from the call stack) and one it names, say for a repair stand that takes a part off.
+     */
+    @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 200)
+    public static void aPartStaysHiddenWhileACauseHolds(GameTestHelper helper) {
+        Assembly buggy = AxionGameTests.spawn(helper, "axion:example/buggy",
+                new Vec3(4.5, AxionGameTests.DESSUS_DALLE, 6.0));
+        String stand = ExampleAddon.MOD_ID + ":repair_stand";
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(!buggy.nodes().names().isEmpty(), "not compiled yet"))
+                .thenExecute(() -> {
+                    String part = buggy.nodes().names().get(0);
+                    buggy.nodes().hide(part);
+                    buggy.nodes().hide(part, stand);
+                    helper.assertTrue(buggy.nodes().hiddenBy(part)
+                            .equals(java.util.List.of(ExampleAddon.MOD_ID + ":api", stand)),
+                            "hidden by " + buggy.nodes().hiddenBy(part));
+                    buggy.nodes().show(part);
+                    helper.assertTrue(buggy.nodes().isHidden(part), "the stand still holds it");
+                    buggy.nodes().show(part, stand);
+                    helper.assertTrue(!buggy.nodes().isHidden(part), "shown again");
+                })
+                .thenSucceed();
+    }
+    // --8<-- [end:hide]
+
     // --8<-- [start:source_test]
     /** The mod's source, read like any source of the engine: half the mass times the speed squared, in kJ. */
     @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 200)

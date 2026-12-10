@@ -36,6 +36,7 @@ axion:rev     int       révision de la definition à laquelle l'état a été �
 axion:sha     string    empreinte SHA-256 du contenu de cette definition, en hexadécimal
 axion:energy  compound  contenu de chaque réserve d'énergie, par nom (ADR-176 D3, ADR-182), absente sans énergie
 axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), absente si aucun pneu n'est usé
+axion:nodes   compound  état de chaque node changé, par nom (ADR-174 D3), absente sans lui
 axion:scale   double    facteur d'échelle de l'instance (ADR-189 D4), de 0,1 à 10, absente : 1
 axion:render_distance double  distance de dessin de l'instance (ADR-194 D4), en blocs, absente : celle de la definition
 axion:lod_bias int      biais de LOD de l'instance (ADR-194 D4), de -2 à 3, absente : celui de la definition
@@ -103,6 +104,28 @@ l'état a été écrit (ADR-175 D3), réécrites à chaque sauvegarde. À la lec
   le dit une fois, en avertissement ;
 - `axion:def` suit l'identifiant que la definition a pris : une definition qui en `replaces` une autre reprend ses
   assemblies sauvegardées, sauf si une definition porte encore l'ancien identifiant.
+
+### `axion:nodes`
+
+L'état que les actions et l'API ont posé sur les nodes (ADR-174 D3, ADR-190 D5) : un compound qui associe le **nom du
+node** à un compound. La lecture rapproche par nom, une fois la definition compilée ; un nom que le modèle n'a plus est
+gardé tel quel, sans effet (R-1710), et dit au journal (`E-7012`). Les clés d'un node, chacune facultative :
+
+- **`hidden`** (byte, 0 ou 1) : le node est caché.
+- **`emissive`** (float) : l'émission posée.
+- **`color`** (liste de 3 floats) : la teinte posée.
+- **`swap`** (string) : le nom du node montré à sa place. S'il a quitté le modèle, le remplacement tombe.
+- **`causes`** (liste de strings, CAP-39, précision d'ADR-190 du 2026-12-10) : ce qui cache le node, dans l'ordre de la
+  pose — `axion:action`, `axion:swap`, `<modId>:api` ou un `espace:chemin` qu'un mod a nommé ; seize au plus, absente
+  d'un node montré. Une cause d'un mod absent est gardée et tient : `/axion nodes <cible> show <node> <cause>` la
+  retire.
+
+**Lecture sans confiance** : au plus 64 entrées de `causes` sont lues ; une cause mal formée ou en double est ignorée,
+et le surplus au-delà de seize aussi. Un node gardé caché dont aucune cause ne se lit — une sauvegarde d'avant les
+causes — se relit caché par `axion:action` ; par `axion:swap` si c'est un remplacement qui le cachait (il est remplacé,
+ou c'est le remplaçant qu'aucun `swap_mesh` n'appelle), sans quoi le `swap_mesh` inverse ne le rendrait pas. Une cause
+lisible cache le node, quoi que dise `hidden`. Clé optionnelle du schéma 6 : un lecteur d'avant garde `hidden` et le
+node reste caché ; réécrivant le node, il perd la liste.
 
 ### `axion:vars`
 

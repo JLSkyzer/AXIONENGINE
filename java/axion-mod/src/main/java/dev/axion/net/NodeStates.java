@@ -1,7 +1,9 @@
 package dev.axion.net;
 
+import dev.axion.entity.NodeCauses;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 
@@ -9,6 +11,9 @@ import java.util.Objects;
  * L'état des nodes d'une assembly que ses actions ont changé (ADR-174 D3, descripteur 9) : caché, émission posée,
  * teinte posée. Un état, pas un instant : il se sauvegarde ({@code axion:nodes}) et part aux joueurs avec le snapshot.
  * Seuls les nodes qu'une action a touchés y figurent, rangés par index, chacun une fois. Logique pure, sans Forge.
+ *
+ * <p>Au serveur, un node caché porte les causes qui le cachent (CAP-39, précision d'ADR-190 du 2026-12-10) : il le
+ * reste tant qu'une tient. Elles ne partent pas sur le réseau : le client reçoit « caché ».
  *
  * @param states l'état de chaque node touché ; copie, triée par index
  */
@@ -39,8 +44,22 @@ public record NodeStates(List<State> states) {
      * @param emissive l'émission posée, qui remplace celle de son canal ; {@code NaN} sans
      * @param color la teinte posée, {@code r, g, b}, qui remplace celle de son canal ; {@code null} sans
      * @param swapped le node dont un {@code swap_mesh} montre les maillages à sa place, {@code -1} sans
+     * @param causes ce qui le cache, dans l'ordre de leur pose (CAP-39) ; vide chez le client
      */
-    public record State(int node, boolean hidden, float emissive, float[] color, int swapped) {
+    public record State(int node, boolean hidden, float emissive, float[] color, int swapped, List<String> causes) {
+
+        /**
+         * L'état d'un node sans cause connue : celui que le réseau porte.
+         *
+         * @param node son index
+         * @param hidden caché
+         * @param emissive émission posée, {@code NaN} sans
+         * @param color teinte posée, {@code null} sans
+         * @param swapped le node montré à sa place, {@code -1} sans
+         */
+        public State(int node, boolean hidden, float emissive, float[] color, int swapped) {
+            this(node, hidden, emissive, color, swapped, List.of());
+        }
 
         /**
          * L'état d'un node que rien ne remplace.
@@ -54,7 +73,10 @@ public record NodeStates(List<State> states) {
             this(node, hidden, emissive, color, -1);
         }
 
-        /** Refuse un index négatif, une émission ou une teinte non finie ; copie la teinte. */
+        /**
+         * Refuse un index négatif, une émission ou une teinte non finie, une cause mal formée, en double, au-delà de
+         * {@link NodeCauses#MAX} ou sur un node montré ; copie la teinte et les causes.
+         */
         public State {
             if (node < 0 || swapped < -1 || swapped == node) {
                 throw new IllegalArgumentException("node " + node + ", remplacé par " + swapped);
@@ -73,6 +95,15 @@ public record NodeStates(List<State> states) {
                 }
                 color = color.clone();
             }
+            causes = List.copyOf(causes);
+            causes.forEach(NodeCauses::check);
+            if (causes.size() > NodeCauses.MAX || new HashSet<>(causes).size() != causes.size()) {
+                throw new IllegalArgumentException("node " + node + " : au plus " + NodeCauses.MAX
+                        + " causes, chacune une fois : " + causes);
+            }
+            if (!hidden && !causes.isEmpty()) {
+                throw new IllegalArgumentException("node " + node + " montré, caché par " + causes);
+            }
         }
 
         /** {@return vrai si l'état ne change rien : ni caché, ni émission, ni teinte} */
@@ -84,12 +115,12 @@ public record NodeStates(List<State> states) {
         public boolean equals(Object other) {
             return other instanceof State that && node == that.node && hidden == that.hidden
                     && Float.floatToIntBits(emissive) == Float.floatToIntBits(that.emissive)
-                    && Arrays.equals(color, that.color) && swapped == that.swapped;
+                    && Arrays.equals(color, that.color) && swapped == that.swapped && causes.equals(that.causes);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(node, hidden, Float.floatToIntBits(emissive), Arrays.hashCode(color), swapped);
+            return Objects.hash(node, hidden, Float.floatToIntBits(emissive), Arrays.hashCode(color), swapped, causes);
         }
     }
 
@@ -144,16 +175,87 @@ public record NodeStates(List<State> states) {
     }
 
     /**
-     * {@return ces états, un node caché ({@code hide_node}) ou son masque levé ({@code show_node}), le reste gardé}
+     * {@return ce qui cache un node, dans l'ordre de la pose ; vide s'il est montré, ou chez le client}
      *
      * @param node son index
-     * @param hidden caché
-     * @throws IllegalArgumentException au-delà de {@link #MAX} nodes changés
      */
-    public NodeStates hidden(int node, boolean hidden) {
+    public List<String> causes(int node) {
         State current = of(node);
-        return with(current == null ? new State(node, hidden, Float.NaN, null)
-                : new State(node, hidden, current.emissive(), current.color(), current.swapped()));
+        return current == null ? List.of() : current.causes();
+    }
+
+    /**
+     * {@return ces états, un node caché par une cause de plus ({@code hide_node}, {@code Nodes.hide}), le reste gardé}
+     *
+     * @param node son index
+     * @param cause {@code espace:chemin} ; déjà tenue, rien ne change
+     * @throws IllegalArgumentException si la cause est mal formée, au-delà de {@link NodeCauses#MAX} causes sur le node
+     *     ou de {@link #MAX} nodes changés
+     */
+    public NodeStates hide(int node, String cause) {
+        NodeCauses.check(cause);
+        State current = of(node);
+        if (current == null) {
+            return with(new State(node, true, Float.NaN, null, -1, List.of(cause)));
+        }
+        if (current.causes().contains(cause)) {
+            return this;
+        }
+        List<String> causes = new ArrayList<>(current.causes());
+        causes.add(cause);
+        return with(new State(node, true, current.emissive(), current.color(), current.swapped(), causes));
+    }
+
+    /**
+     * {@return ces états, une cause d'un node retirée, elle seule} Il reste caché tant qu'une autre tient.
+     *
+     * @param node son index
+     * @param cause {@code espace:chemin} ; non tenue, rien ne change
+     * @throws IllegalArgumentException si la cause est mal formée
+     */
+    public NodeStates release(int node, String cause) {
+        NodeCauses.check(cause);
+        State current = of(node);
+        if (current == null || !current.causes().contains(cause)) {
+            return this;
+        }
+        List<String> causes = new ArrayList<>(current.causes());
+        causes.remove(cause);
+        return kept(current, causes);
+    }
+
+    /**
+     * {@return ces états, un node montré par un auteur ({@code show_node}, {@code Nodes.show})} L'auteur retire sa cause ;
+     * s'il n'en tenait aucune, il lève celle d'un remplacement. Les causes des autres tiennent.
+     *
+     * @param node son index
+     * @param cause la cause de l'auteur
+     * @throws IllegalArgumentException si la cause est mal formée
+     */
+    public NodeStates show(int node, String cause) {
+        NodeCauses.check(cause);
+        State current = of(node);
+        if (current == null) {
+            return this;
+        }
+        return release(node, current.causes().contains(cause) ? cause : NodeCauses.SWAP);
+    }
+
+    private NodeStates kept(State current, List<String> causes) {
+        return with(new State(current.node(), !causes.isEmpty(), current.emissive(), current.color(),
+                current.swapped(), causes));
+    }
+
+    /** Un remplacement montre son remplaçant : il lève le masque d'un remplacement et la cause de son auteur. */
+    private NodeStates reveal(int node, String cause) {
+        State current = of(node);
+        if (current == null) {
+            return this;
+        }
+        List<String> causes = new ArrayList<>(current.causes());
+        causes.remove(NodeCauses.SWAP);
+        causes.remove(cause);
+        return kept(current, causes);
     }
 
     /**
@@ -170,28 +272,32 @@ public record NodeStates(List<State> states) {
             return with(new State(node, false, emissive, color));
         }
         return with(new State(node, current.hidden(), Float.isNaN(emissive) ? current.emissive() : emissive,
-                color == null ? current.color() : color, current.swapped()));
+                color == null ? current.color() : color, current.swapped(), current.causes()));
     }
 
     /**
      * {@return ces états, un node remplacé par un autre ({@code swap_mesh}, ADR-174 D3)} L'original se cache et le
-     * remplaçant se montre ; le remplaçant d'avant retourne à l'ombre ; sans remplaçant, l'original revient.
+     * remplaçant se montre ; le remplaçant d'avant retourne à l'ombre ; sans remplaçant, l'original revient. Le
+     * remplacement cache par {@link NodeCauses#SWAP} ; il montre comme son auteur le ferait, sans lever la cause d'un
+     * autre.
      *
      * @param node l'index du node remplacé
      * @param with l'index du remplaçant, {@code -1} : l'original revient
-     * @throws IllegalArgumentException au-delà de {@link #MAX} nodes changés, ou un node remplacé par lui-même
+     * @param cause la cause de l'auteur du remplacement
+     * @throws IllegalArgumentException au-delà de {@link #MAX} nodes changés, un node remplacé par lui-même, ou une cause
+     *     mal formée
      */
-    public NodeStates swapped(int node, int with) {
-        State current = of(node);
+    public NodeStates swapped(int node, int with, String cause) {
+        NodeCauses.check(cause);
+        State before = of(node);
         NodeStates next = this;
-        if (current != null && current.swapped() >= 0) {
-            next = next.hidden(current.swapped(), true);
+        if (before != null && before.swapped() >= 0) {
+            next = next.hide(before.swapped(), NodeCauses.SWAP);
         }
-        if (with >= 0) {
-            next = next.hidden(with, false);
-        }
-        return next.with(new State(node, with >= 0, current == null ? Float.NaN : current.emissive(),
-                current == null ? null : current.color(), with));
+        next = with >= 0 ? next.reveal(with, cause).hide(node, NodeCauses.SWAP) : next.reveal(node, cause);
+        State current = next.of(node);
+        return next.with(current == null ? new State(node, false, Float.NaN, null, with)
+                : new State(node, current.hidden(), current.emissive(), current.color(), with, current.causes()));
     }
 
     private static int varintSize(long value) {

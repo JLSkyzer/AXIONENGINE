@@ -1246,15 +1246,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     if (node != null) {
                         AssemblyTags.SavedNode state = saved.getValue();
                         Integer swapped = state.swap() == null ? null : named.get(state.swap());
-                        boolean hidden = state.hidden();
-                        if (state.swap() != null && swapped == null) {
-                            // ADR-190, Évolution : son remplaçant a quitté le modèle. Le remplacement tombe et le node se
-                            // montre, comme rendu par swapMesh(node, null) ; caché, il ne laisserait rien à sa place.
-                            hidden = false;
+                        // ADR-190, Évolution : son remplaçant a quitté le modèle. Le remplacement tombe et le node se
+                        // montre, comme rendu par swapMesh(node, null) ; caché, il ne laisserait rien à sa place. La cause
+                        // d'un mod, elle, tient (CAP-39).
+                        boolean gone = state.swap() != null && swapped == null;
+                        if (gone) {
                             unswapped.add(saved.getKey() + " → " + state.swap());
                         }
-                        restored = restored.with(new dev.axion.net.NodeStates.State(node, hidden,
-                                state.emissive(), state.color(), swapped == null ? -1 : swapped));
+                        List<String> causes = dev.axion.entity.NodeCauses.restore(state.hidden(), state.causes(),
+                                swapped != null || seating.swapTargets().containsKey(saved.getKey()), gone);
+                        restored = restored.with(new dev.axion.net.NodeStates.State(node, !causes.isEmpty(),
+                                state.emissive(), state.color(), swapped == null ? -1 : swapped, causes));
                     }
                 }
                 List<String> unnamed = kept.keySet().stream().filter(name -> !named.containsKey(name)).toList();
@@ -1270,8 +1272,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 // le NBT gardait de lui l'emporte (il le garde aussi montré, pour ce cas).
                 for (java.util.Map.Entry<String, Integer> target : seating.swapTargets().entrySet()) {
                     if (!kept.containsKey(target.getKey())) {
-                        restored = restored.with(new dev.axion.net.NodeStates.State(target.getValue(), true,
-                                Float.NaN, null));
+                        restored = restored.hide(target.getValue(), dev.axion.entity.NodeCauses.SWAP);
                     }
                 }
                 nodeStates = restored;
@@ -1357,11 +1358,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     setWearByName(action.name().isEmpty() ? null : action.name(), action.value());
                     continue;
                 }
+                // CAP-39 : une action de definition cache et montre sous axion:action, jamais la cause d'un mod.
                 next = switch (action.kind()) {
-                    case HIDE -> next.hidden(action.node(), true);
-                    case SHOW -> next.hidden(action.node(), false);
+                    case HIDE -> next.hide(action.node(), dev.axion.entity.NodeCauses.ACTION);
+                    case SHOW -> next.show(action.node(), dev.axion.entity.NodeCauses.ACTION);
                     case MATERIAL -> next.material(action.node(), action.emissive(), action.color());
-                    case SWAP -> next.swapped(action.node(), action.with());
+                    case SWAP -> next.swapped(action.node(), action.with(), dev.axion.entity.NodeCauses.ACTION);
                     // Traités plus haut : un événement, un plein ou un pneu changé ne changent aucun node.
                     case EMIT, REFUEL, SET_WEAR, ADDON -> next;
                 };
@@ -5241,10 +5243,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     dev.axion.net.NodeStates.State state = nodeStates.of(node);
                     if (state != null) {
                         current.put(name, new AssemblyTags.SavedNode(state.hidden(), state.emissive(), state.color(),
-                                state.swapped() < 0 ? null : names.get(String.valueOf(state.swapped()))));
+                                state.swapped() < 0 ? null : names.get(String.valueOf(state.swapped())),
+                                state.causes()));
                     } else if (targets.contains(name)) {
                         // Un remplaçant montré : gardé tel, pour que la relecture ne le recache pas.
-                        current.put(name, new AssemblyTags.SavedNode(false, Float.NaN, null, null));
+                        current.put(name, new AssemblyTags.SavedNode(false, Float.NaN, null, null, List.of()));
                     }
                 });
                 AssemblyTags.putNodes(stored, current, named.keySet());

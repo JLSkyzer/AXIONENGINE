@@ -288,6 +288,9 @@ joueur avec le snapshot.
 - **Une action prime sur le canal** de son node (`visibility`, `emissive`, `color`) : un node caché par `hide_node`
   l'est quel que soit son canal, et une émission ou une teinte posée remplace celle de la piste. Ses enfants en
   héritent, comme d'un canal. `show_node` lève le masque ; le canal reprend la main.
+- **Un node caché le reste tant qu'une cause tient** ([ADR-190](../decisions/ADR-190.md), CAP-39) : `hide_node` et
+  `show_node` posent et retirent la cause `axion:action`, et elle seule — la porte qu'un mod a cachée ne réapparaît pas
+  parce qu'une action passe par là, et inversement. Un remplacement cache par `axion:swap`.
 - **Les bornes** : une émission de 0 à 16, une teinte de trois composantes de 0 à 4. Hors bornes, la definition est
   refusée et le journal dit le chemin.
 - **Remplacer un maillage** : `{ "swap_mesh": { "node": "pare_brise", "with": "pare_brise_casse" } }` cache
@@ -300,6 +303,11 @@ joueur avec le snapshot.
   action le nomme ou non. Mêmes bornes (une valeur hors bornes ou un node inconnu lève), même sauvegarde et même envoi
   aux joueurs ; au plus 256 nodes d'une assembly portent un état changé. Au serveur seulement, une fois la definition
   compilée.
+- **Les causes, depuis le Java** : `hide(node)` pose la cause de ton mod (`<modId>:api`), `show(node)` la retire. Pour
+  plusieurs raisons de cacher la même pièce, nomme-les : `hide(node, "monmod:atelier")`, `show(node, "monmod:atelier")`
+  ne retire qu'elle, et `hiddenBy(node)` dit lesquelles tiennent. Les causes sont sauvegardées. Si un mod est retiré
+  alors qu'il tenait une pièce cachée, elle le reste : `/axion nodes <cible>` montre la cause, et
+  `/axion nodes <cible> show <node> <cause>` la retire.
 
   ```java
   Nodes nodes = assembly.nodes();

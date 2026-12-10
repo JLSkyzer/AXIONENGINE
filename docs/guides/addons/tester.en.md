@@ -131,7 +131,9 @@ AXION ENGINE — sources : 1 résolu(s)
 An identifier after the registry shows only its entry. For one assembly, target it (Tab completes):
 
 ```text
-/axion nodes <target>    the nodes that actions or the API changed: hidden, replaced, emission, tint
+/axion nodes <target>    the nodes that actions or the API changed: hidden (by which causes), replaced,
+                         emission, tint
+/axion nodes <target> show <node> <cause>  removes a cause hiding a node, even that of a removed mod
 /axion data <target>     the data mods keep on it, its size, and whether it goes to clients
 ```
 

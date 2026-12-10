@@ -284,6 +284,9 @@ snapshot.
 - **An action wins over the channel** of its node (`visibility`, `emissive`, `color`): a node hidden by `hide_node` is
   hidden whatever its channel, and a set emission or tint replaces the track's. Its children inherit it, as from a
   channel. `show_node` lifts the mask; the channel takes over again.
+- **A node stays hidden while one cause holds it** ([ADR-190](../decisions/ADR-190.md), CAP-39): `hide_node` and
+  `show_node` add and remove the cause `axion:action`, and only it — a door a mod hid does not come back because an
+  action passes by, and the other way round. A swap hides by `axion:swap`.
 - **Bounds**: an emission from 0 to 16, a tint of three components from 0 to 4. Out of bounds, the definition is
   refused and the log gives the path.
 - **Swapping a mesh**: `{ "swap_mesh": { "node": "windshield", "with": "windshield_broken" } }` hides the original
@@ -295,6 +298,10 @@ snapshot.
   `swapMesh`, `setEmissive`, `setColor`, and their reads —, for **any** node of the model, named by an action or not.
   Same bounds (an out-of-range value or an unknown node throws), same save and same replication to players; at most 256
   nodes of an assembly carry a changed state. Server only, once the definition is compiled.
+- **Causes, from Java**: `hide(node)` adds your mod's cause (`<modId>:api`), `show(node)` removes it. For several
+  reasons to hide the same part, name them: `hide(node, "mymod:workshop")`; `show(node, "mymod:workshop")` removes only
+  that one, and `hiddenBy(node)` says which hold. Causes are saved. If a mod is removed while it held a part hidden, the
+  part stays hidden: `/axion nodes <target>` shows the cause, and `/axion nodes <target> show <node> <cause>` removes it.
 
   ```java
   Nodes nodes = assembly.nodes();

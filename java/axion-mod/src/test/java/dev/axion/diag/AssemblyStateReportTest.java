@@ -21,7 +21,17 @@ class AssemblyStateReportTest {
 
     /** Des nodes en lecture seule : un état par nom, comme l'API le rend. */
     private record FauxNodes(List<String> names, Set<String> hidden, Map<String, Double> emissive,
-            Map<String, Vec3> color, Map<String, String> swapped) implements Nodes {
+            Map<String, Vec3> color, Map<String, String> swapped, Map<String, List<String>> causes) implements Nodes {
+
+        FauxNodes(List<String> names, Set<String> hidden, Map<String, Double> emissive, Map<String, Vec3> color,
+                Map<String, String> swapped) {
+            this(names, hidden, emissive, color, swapped, Map.of());
+        }
+
+        @Override
+        public List<String> hiddenBy(String node) {
+            return causes.getOrDefault(node, List.of());
+        }
 
         @Override
         public boolean isHidden(String node) {
@@ -81,6 +91,15 @@ class AssemblyStateReportTest {
                         "  siege : caché",
                         "  phare : émission 3.00, teinte (1.00, 0.50, 0.25)"),
                 AssemblyStateReport.nodes("mymod:car", nodes));
+    }
+
+    @Test
+    @DisplayName("CAP-39 : un node caché dit par quelles causes")
+    void lesCausesDUnNodeCache() {
+        Nodes nodes = new FauxNodes(List.of("porte"), Set.of("porte"), Map.of(), Map.of(), Map.of(),
+                Map.of("porte", List.of("ascenseur:porte", "axion:action")));
+        assertEquals("  porte : caché (par ascenseur:porte, axion:action)",
+                AssemblyStateReport.nodes("mymod:car", nodes).get(1));
     }
 
     @Test

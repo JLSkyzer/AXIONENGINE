@@ -43,11 +43,16 @@ public final class FreezeCauses {
      * @throws IllegalArgumentException si elle est absente, trop longue ou mal formée
      */
     public static String check(String cause) {
-        if (cause == null || cause.isEmpty() || cause.length() > MAX_LENGTH || !FORM.matcher(cause).matches()) {
+        if (!wellFormed(cause)) {
             throw new IllegalArgumentException("cause de gel mal formée (espace:chemin, " + MAX_LENGTH
                     + " caractères au plus) : " + cause);
         }
         return cause;
+    }
+
+    /** {@return vrai si c'est un {@code espace:chemin} de {@link #MAX_LENGTH} caractères au plus} */
+    static boolean wellFormed(String cause) {
+        return cause != null && cause.length() <= MAX_LENGTH && FORM.matcher(cause).matches();
     }
 
     /**
@@ -104,7 +109,7 @@ public final class FreezeCauses {
             if (restored.causes.size() >= MAX_CAUSES) {
                 break;
             }
-            if (cause != null && cause.length() <= MAX_LENGTH && FORM.matcher(cause).matches()) {
+            if (wellFormed(cause)) {
                 restored.causes.add(cause);
             }
         }

@@ -67,6 +67,8 @@ class PublishedPersistenceSchemaTest {
         AssemblyTags.putEnergy(stored, java.util.Map.of("fuel", 12.5, "battery", 0.75));
         AssemblyTags.putWheels(stored, java.util.Map.of("roue_arriere_gauche", 0.5));
         AssemblyTags.putScale(stored, 0.5);
+        AssemblyTags.putNodes(stored, java.util.Map.of("porte_d", new AssemblyTags.SavedNode(true, 2f,
+                new float[] {1f, 0f, 0f}, "porte_d_ouverte", List.of("ascenseur:porte"))), java.util.Set.of("porte_d"));
         AssemblyTags.putView(stored,
                 new dev.axion.render.InstanceView(java.util.OptionalDouble.of(200.0), java.util.OptionalInt.of(1)));
 
@@ -87,6 +89,21 @@ class PublishedPersistenceSchemaTest {
         assertEquals(PersistedState.Joint.BYTES, number(doc, "^axion:joints\\s+byte\\[\\]\\s+(\\d+) octets"));
         assertEquals(PersistedState.SLEEPING, 1L << number(doc, "^axion:flags\\s+int\\s+bit (\\d+) : endormie"));
         assertEquals(PersistedState.Joint.BROKEN, 1L << number(doc, "`flags u8` \\(bit (\\d+) : rompu"));
+    }
+
+    @Test
+    @DisplayName("CAP-39 : les clés d'un node gardé sont celles que le schéma publié nomme")
+    void clesDUnNode() throws IOException {
+        CompoundTag stored = new CompoundTag();
+        AssemblyTags.putNodes(stored, java.util.Map.of("porte_d", new AssemblyTags.SavedNode(true, 2f,
+                new float[] {1f, 0f, 0f}, "porte_d_ouverte", List.of("ascenseur:porte"))), java.util.Set.of("porte_d"));
+        String doc = published();
+        int section = doc.indexOf("### `axion:nodes`");
+        assertTrue(section >= 0, "le schéma publié ne décrit pas axion:nodes");
+        String nodes = doc.substring(section, doc.indexOf("\n### ", section + 4));
+        for (String key : stored.getCompound("axion:nodes").getCompound("porte_d").getAllKeys()) {
+            assertTrue(nodes.contains("- **`" + key + "`**"), "clé de node non publiée : " + key);
+        }
     }
 
     @Test

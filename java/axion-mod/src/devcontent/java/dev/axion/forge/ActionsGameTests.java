@@ -48,8 +48,8 @@ public final class ActionsGameTests {
                     helper.assertTrue(nodes.keySet().equals(Set.of("caisse_vue", "siege_g", "porte_d_collideur")),
                             "nodes : " + nodes);
                     int remplacant = nodes.get("porte_d_collideur");
-                    helper.assertTrue(assembly.nodeStates().equals(new NodeStates(java.util.List.of(
-                            new NodeStates.State(remplacant, true, Float.NaN, null)))),
+                    helper.assertTrue(assembly.nodeStates().equals(
+                            NodeStates.NONE.hide(remplacant, dev.axion.entity.NodeCauses.SWAP)),
                             "au départ, seul le remplaçant d'un swap_mesh est caché : " + assembly.nodeStates());
 
                     helper.assertTrue(SiegesGameTests.cliquer(assembly, joueur, 2f, 0.5f, 0f) == InteractionResult.CONSUME,
@@ -254,12 +254,116 @@ public final class ActionsGameTests {
                     vue.nodes().setEmissive("porte_d", 3.0);
                     vue.customData().put("axion", "AB-123".getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     String cible = assembly.getUUID().toString();
-                    contient(helper, serveur, "axion nodes " + cible, "  siege_d : caché");
+                    contient(helper, serveur, "axion nodes " + cible, "  siege_d : caché (par axion:api)");
                     contient(helper, serveur, "axion nodes " + cible, "  porte_d : émission 3.00");
                     contient(helper, serveur, "axion data " + cible, "  axion : 6 octets, envoyées aux clients");
                     java.util.List<String> refus = DefinitionsCommandGameTests.commande(serveur, "axion nodes @s");
                     helper.assertTrue(!refus.isEmpty(), "une cible qui n'est pas une assembly se dit : " + refus);
                     assembly.discard();
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * CAP-39 (précision d'ADR-190 du 2026-12-10) : un node reste caché tant qu'une cause tient. Le {@code show_node}
+     * d'une definition ne lève pas celle d'un mod, un remplacement non plus ; les causes font l'aller-retour de la
+     * sauvegarde ; celle d'un mod absent tient, et la commande la retire.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void cap39_UnNodeSeCacheParCause(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, DEFINITION, new Vec3(4.5, DESSUS_DALLE, 4.5),
+                new float[] {0f, 0f, 0f, 1f});
+        net.minecraft.server.MinecraftServer serveur = helper.getLevel().getServer();
+        AxionEntity[] relue = new AxionEntity[1];
+        String absent = "mod_absent:porte";
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    Seating seating = AxionEntities.seating(DEFINITION).orElseThrow();
+                    dev.axion.api.assembly.Nodes nodes = ForgeAxionApi.view(assembly).nodes();
+                    nodes.hide("caisse_vue", absent);
+                    // Interaction 0 : hide_node de caisse_vue ; 1 : show_node.
+                    assembly.runActions(seating.interactions().get(0).actions(), "test");
+                    helper.assertTrue(nodes.hiddenBy("caisse_vue").equals(java.util.List.of(absent, "axion:action")),
+                            "deux causes : " + nodes.hiddenBy("caisse_vue"));
+                    assembly.runActions(seating.interactions().get(1).actions(), "test");
+                    helper.assertTrue(nodes.hiddenBy("caisse_vue").equals(java.util.List.of(absent)),
+                            "show_node ne lève que la cause des actions : " + nodes.hiddenBy("caisse_vue"));
+                    // swap_mesh puis son inverse (interactions 2 et 3).
+                    assembly.runActions(seating.interactions().get(2).actions(), "test");
+                    assembly.runActions(seating.interactions().get(3).actions(), "test");
+                    helper.assertTrue(nodes.isHidden("caisse_vue")
+                            && nodes.hiddenBy("caisse_vue").equals(java.util.List.of(absent)),
+                            "un aller-retour de remplacement garde la cause : " + nodes.hiddenBy("caisse_vue"));
+                    CompoundTag sauvegarde = new CompoundTag();
+                    helper.assertTrue(assembly.save(sauvegarde), "sauvegarde refusée");
+                    assembly.discard();
+                    Entity entite = EntityType.loadEntityRecursive(sauvegarde, helper.getLevel(), e -> e);
+                    helper.assertTrue(entite instanceof AxionEntity, "la sauvegarde ne rend pas une assembly");
+                    helper.assertTrue(helper.getLevel().addFreshEntity(entite), "l'assembly relue n'entre pas");
+                    relue[0] = (AxionEntity) entite;
+                })
+                .thenWaitUntil(() -> helper.assertTrue(!relue[0].nodeStates().equals(NodeStates.NONE), "état relu"))
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    dev.axion.api.assembly.Nodes nodes = ForgeAxionApi.view(relue[0]).nodes();
+                    helper.assertTrue(nodes.hiddenBy("caisse_vue").equals(java.util.List.of(absent)),
+                            "la cause relue : " + nodes.hiddenBy("caisse_vue"));
+                    String cible = relue[0].getUUID().toString();
+                    contient(helper, serveur, "axion nodes " + cible, "  caisse_vue : caché (par " + absent + ")");
+                    contient(helper, serveur, "axion nodes " + cible + " show caisse_vue mod_absent:autre",
+                            "AXION : caisse_vue n'est pas caché par mod_absent:autre ; causes : " + absent);
+                    contient(helper, serveur, "axion nodes " + cible + " show caisse_vue " + absent,
+                            "AXION : caisse_vue montré, " + absent + " retirée");
+                    helper.assertTrue(!nodes.isHidden("caisse_vue"), "montré par la commande");
+                    relue[0].discard();
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * CAP-39 : une sauvegarde d'avant les causes — {@code hidden} seul — se relit cachée par {@code axion:action}, et
+     * par {@code axion:swap} ce qu'un remplacement cachait, que le {@code swap_mesh} inverse rend donc toujours.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void cap39_UneSauvegardeDAvantSeRelit(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, DEFINITION, new Vec3(4.5, DESSUS_DALLE, 4.5),
+                new float[] {0f, 0f, 0f, 1f});
+        AxionEntity[] relue = new AxionEntity[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    dev.axion.api.assembly.Nodes nodes = ForgeAxionApi.view(assembly).nodes();
+                    nodes.hide("siege_d");
+                    nodes.swapMesh("caisse_vue", "porte_d");
+                    CompoundTag sauvegarde = new CompoundTag();
+                    helper.assertTrue(assembly.save(sauvegarde), "sauvegarde refusée");
+                    assembly.discard();
+                    CompoundTag gardes = etatDesNodes(sauvegarde);
+                    helper.assertTrue(gardes != null, "la sauvegarde ne garde pas l'état des nodes : " + sauvegarde);
+                    for (String nom : gardes.getAllKeys()) {
+                        gardes.getCompound(nom).remove("causes");
+                    }
+                    Entity entite = EntityType.loadEntityRecursive(sauvegarde, helper.getLevel(), e -> e);
+                    helper.assertTrue(entite instanceof AxionEntity, "la sauvegarde ne rend pas une assembly");
+                    helper.assertTrue(helper.getLevel().addFreshEntity(entite), "l'assembly relue n'entre pas");
+                    relue[0] = (AxionEntity) entite;
+                })
+                .thenWaitUntil(() -> helper.assertTrue(!relue[0].nodeStates().equals(NodeStates.NONE), "état relu"))
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    dev.axion.api.assembly.Nodes nodes = ForgeAxionApi.view(relue[0]).nodes();
+                    helper.assertTrue(nodes.hiddenBy("siege_d").equals(java.util.List.of("axion:action")),
+                            "caché sans cause : " + nodes.hiddenBy("siege_d"));
+                    helper.assertTrue(nodes.hiddenBy("caisse_vue").equals(java.util.List.of("axion:swap")),
+                            "l'original remplacé : " + nodes.hiddenBy("caisse_vue"));
+                    helper.assertTrue(nodes.hiddenBy("porte_d_collideur").equals(java.util.List.of("axion:swap")),
+                            "le remplaçant à l'ombre : " + nodes.hiddenBy("porte_d_collideur"));
+                    nodes.swapMesh("caisse_vue", null);
+                    helper.assertTrue(!nodes.isHidden("caisse_vue"), "l'original revient");
+                    relue[0].discard();
                 })
                 .thenSucceed();
     }

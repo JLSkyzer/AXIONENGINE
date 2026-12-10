@@ -182,7 +182,17 @@ final class AxionCommands {
                         .then(Commands.literal("nodes")
                                 .then(Commands.argument("cible", EntityArgument.entity())
                                         .executes(context -> nodes(context.getSource(),
-                                                EntityArgument.getEntity(context, "cible")))))
+                                                EntityArgument.getEntity(context, "cible")))
+                                        // CAP-39 : retirer une cause d'un node, celle d'un mod absent comprise.
+                                        .then(Commands.literal("show")
+                                                .then(Commands.argument("node", StringArgumentType.string())
+                                                        .then(Commands.argument("cause",
+                                                                StringArgumentType.greedyString())
+                                                                .executes(context -> showNode(context.getSource(),
+                                                                        EntityArgument.getEntity(context, "cible"),
+                                                                        StringArgumentType.getString(context, "node"),
+                                                                        StringArgumentType.getString(context,
+                                                                                "cause"))))))))
                         .then(Commands.literal("data")
                                 .then(Commands.argument("cible", EntityArgument.entity())
                                         .executes(context -> data(context.getSource(),
@@ -1439,6 +1449,37 @@ final class AxionCommands {
         }
         return send(source, dev.axion.diag.AssemblyStateReport.nodes(assembly.definitionId(),
                 ForgeAxionApi.view(assembly).nodes()));
+    }
+
+    /**
+     * Retire une cause qui cache un node (CAP-39) : la sortie d'une cause qu'aucun mod présent ne retirera. Commande
+     * d'administration, mutante, journalisée avec son auteur (R-810). Les autres causes tiennent.
+     */
+    private static int showNode(CommandSourceStack source, Entity target, String node, String cause) {
+        AxionEntity assembly = compiled(source, target);
+        if (assembly == null) {
+            return 0;
+        }
+        dev.axion.api.assembly.Nodes nodes = ForgeAxionApi.view(assembly).nodes();
+        if (!nodes.names().contains(node)) {
+            source.sendFailure(Component.literal(
+                    "AXION : " + assembly.definitionId() + " n'a pas de node « " + node + " »"));
+            return 0;
+        }
+        List<String> before = nodes.hiddenBy(node);
+        if (!before.contains(cause)) {
+            source.sendFailure(Component.literal("AXION : " + node + " n'est pas caché par " + cause + " ; causes : "
+                    + (before.isEmpty() ? "aucune" : String.join(", ", before))));
+            return 0;
+        }
+        nodes.show(node, cause);
+        List<String> rest = nodes.hiddenBy(node);
+        LOGGER.info("AXION : /axion nodes {} show {} {} ({}) demandé par {}", target.getUUID(), node, cause,
+                assembly.definitionId(), source.getTextName());
+        String reply = rest.isEmpty() ? node + " montré, " + cause + " retirée"
+                : cause + " retirée ; " + node + " reste caché par : " + String.join(", ", rest);
+        source.sendSuccess(() -> Component.literal("AXION : " + reply), true);
+        return 1;
     }
 
     private static int data(CommandSourceStack source, Entity target) {

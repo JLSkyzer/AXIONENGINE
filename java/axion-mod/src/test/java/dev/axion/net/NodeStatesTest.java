@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.axion.entity.NodeCauses;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,25 +39,25 @@ class NodeStatesTest {
     @Test
     @DisplayName("ADR-190 D5 : cacher, montrer, poser et remplacer, comme les actions d'ADR-174 D3")
     void lesChangementsSAppliquent() {
-        NodeStates cache = NodeStates.NONE.hidden(4, true);
+        NodeStates cache = NodeStates.NONE.hide(4, NodeCauses.ACTION);
         assertEquals(true, cache.of(4).hidden());
-        assertEquals(NodeStates.NONE, cache.hidden(4, false), "montré, il sort de l'état");
+        assertEquals(NodeStates.NONE, cache.show(4, NodeCauses.ACTION), "montré, il sort de l'état");
 
         NodeStates teint = cache.material(4, 2.5f, null).material(4, Float.NaN, new float[] {1f, 0f, 0f});
         assertEquals(2.5f, teint.of(4).emissive(), "la teinte laisse l'émission");
         assertEquals(1f, teint.of(4).color()[0]);
         assertEquals(true, teint.of(4).hidden(), "poser un matériau ne montre pas le node");
 
-        NodeStates remplace = NodeStates.NONE.swapped(4, 9);
+        NodeStates remplace = NodeStates.NONE.swapped(4, 9, NodeCauses.ACTION);
         assertEquals(true, remplace.of(4).hidden(), "l'original se cache");
         assertEquals(9, remplace.of(4).swapped());
         assertNull(remplace.of(9), "le remplaçant se montre");
 
-        NodeStates autre = remplace.swapped(4, 12);
+        NodeStates autre = remplace.swapped(4, 12, NodeCauses.ACTION);
         assertEquals(true, autre.of(9).hidden(), "le remplaçant d'avant retourne à l'ombre");
         assertEquals(12, autre.of(4).swapped());
 
-        NodeStates revenu = autre.swapped(4, -1);
+        NodeStates revenu = autre.swapped(4, -1, NodeCauses.ACTION);
         assertNull(revenu.of(4), "l'original revient");
         assertEquals(true, revenu.of(12).hidden());
     }
@@ -65,16 +66,16 @@ class NodeStatesTest {
     @DisplayName("ADR-190 D5 : chaque geste garde ce que les autres ont posé")
     void lesGestesSeComposent() {
         NodeStates allume = NodeStates.NONE.material(4, 2f, new float[] {1f, 0f, 0f});
-        NodeStates cache = allume.hidden(4, true);
+        NodeStates cache = allume.hide(4, NodeCauses.ACTION);
         assertEquals(2f, cache.of(4).emissive(), "cacher garde l'émission");
         assertEquals(1f, cache.of(4).color()[0], "cacher garde la teinte");
-        assertEquals(true, cache.hidden(4, false).of(4) != null, "montré, il garde son matériau");
+        assertEquals(true, cache.show(4, NodeCauses.ACTION).of(4) != null, "montré, il garde son matériau");
 
-        NodeStates remplace = allume.swapped(4, 9);
+        NodeStates remplace = allume.swapped(4, 9, NodeCauses.ACTION);
         assertEquals(2f, remplace.of(4).emissive(), "remplacer garde l'émission de l'original");
         assertEquals(1f, remplace.of(4).color()[0], "et sa teinte");
 
-        NodeStates ombre = NodeStates.NONE.hidden(9, true).swapped(4, 9);
+        NodeStates ombre = NodeStates.NONE.hide(9, NodeCauses.SWAP).swapped(4, 9, NodeCauses.ACTION);
         assertNull(ombre.of(9), "un remplaçant caché d'avance se montre");
     }
 
@@ -104,10 +105,10 @@ class NodeStatesTest {
     void leDepassementEstRefuse() {
         NodeStates plein = NodeStates.NONE;
         for (int node = 0; node < NodeStates.MAX; node++) {
-            plein = plein.hidden(node, true);
+            plein = plein.hide(node, NodeCauses.ACTION);
         }
         NodeStates complet = plein;
-        assertThrows(IllegalArgumentException.class, () -> complet.hidden(NodeStates.MAX, true));
+        assertThrows(IllegalArgumentException.class, () -> complet.hide(NodeStates.MAX, NodeCauses.ACTION));
     }
 
     @Test

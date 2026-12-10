@@ -249,8 +249,10 @@ public final class ForgeAxionApi implements AxionApi {
             try {
                 changed = change.apply(current);
             } catch (IllegalArgumentException full) {
+                // Les arguments sont vérifiés avant : ne reste que le plafond, des nodes ou des causes d'un node.
                 throw new IllegalStateException("au plus " + dev.axion.net.NodeStates.MAX
-                        + " nodes d'une assembly portent un état changé : " + full.getMessage(), full);
+                        + " nodes d'une assembly portent un état changé, et " + dev.axion.entity.NodeCauses.MAX
+                        + " causes par node : " + full.getMessage(), full);
             }
             entity.setNodeStates(changed);
         }
@@ -293,14 +295,34 @@ public final class ForgeAxionApi implements AxionApi {
 
         @Override
         public void hide(String node) {
-            int index = index(node);
-            change(states -> states.hidden(index, true));
+            hide(node, CallingMod.cause());
         }
 
         @Override
         public void show(String node) {
             int index = index(node);
-            change(states -> states.hidden(index, false));
+            String cause = CallingMod.cause();
+            change(states -> states.show(index, cause));
+        }
+
+        @Override
+        public void hide(String node, String cause) {
+            int index = index(node);
+            dev.axion.entity.NodeCauses.check(cause);
+            change(states -> states.hide(index, cause));
+        }
+
+        @Override
+        public void show(String node, String cause) {
+            int index = index(node);
+            dev.axion.entity.NodeCauses.check(cause);
+            change(states -> states.release(index, cause));
+        }
+
+        @Override
+        public java.util.List<String> hiddenBy(String node) {
+            int index = index(node);
+            return entity.nodeStates().causes(index);
         }
 
         @Override
@@ -311,7 +333,8 @@ public final class ForgeAxionApi implements AxionApi {
                 throw new IllegalArgumentException("un node ne se remplace pas par lui-même ; sans remplaçant,"
                         + " l'original revient");
             }
-            change(states -> states.swapped(index, replacement));
+            String cause = CallingMod.cause();
+            change(states -> states.swapped(index, replacement, cause));
         }
 
         @Override

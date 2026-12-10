@@ -31,7 +31,8 @@ public final class AssemblyStateReport {
         for (String node : nodes.names()) {
             List<String> state = new ArrayList<>();
             if (nodes.isHidden(node)) {
-                state.add("caché");
+                List<String> causes = nodes.hiddenBy(node);
+                state.add(causes.isEmpty() ? "caché" : "caché (par " + String.join(", ", causes) + ")");
             }
             nodes.swappedWith(node).ifPresent(with -> state.add("remplacé par " + with));
             nodes.emissive(node).ifPresent(value -> state.add(String.format(Locale.ROOT, "émission %.2f", value)));

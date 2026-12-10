@@ -132,7 +132,9 @@ AXION ENGINE — sources : 1 résolu(s)
 Un identifiant après le registre ne montre que son entrée. Pour une assembly précise, vise-la (Tab complète) :
 
 ```text
-/axion nodes <cible>     les nodes que les actions ou l'API ont changés : caché, remplacé, émission, teinte
+/axion nodes <cible>     les nodes que les actions ou l'API ont changés : caché (par quelles causes), remplacé,
+                         émission, teinte
+/axion nodes <cible> show <node> <cause>   retire une cause qui cache un node, même celle d'un mod retiré
 /axion data <cible>      les données que les mods y gardent, leur taille, et si elles partent aux clients
 ```
 
