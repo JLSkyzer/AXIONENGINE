@@ -496,10 +496,138 @@ impl JointState {
     }
 }
 
+/// Drapeaux de [`CouplingState`], champ `flags`.
+pub mod coupling_state_flags {
+    /// Le couplage est rompu : l'un de ses joints l'est, ou a disparu (ADR-188 D2).
+    pub const BROKEN: u16 = 1 << 0;
+}
+
+/// Ce que le dernier sous-pas a vu d'un couplage (ADR-201 D2), dans `SIM_OUT` après les attaches (schéma 11) : ce que
+/// `/axion couplings` montre.
+///
+/// **Disposition figée** : 24 octets, alignement 4. Un enregistrement par couplage d'une assembly dont un corps est éveillé,
+/// dans l'ordre de leur création, précédés de leur nombre (`u32`) et de 4 octets réservés
+/// ([`CouplingState::write_section`]).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CouplingState {
+    /// L'assembly du couplage.
+    pub handle: super::handle::Handle,
+    /// Son rang dans la definition.
+    pub index: u16,
+    /// Voir [`coupling_state_flags`].
+    pub flags: u16,
+    /// Le rapport en vigueur, signé : celui de la fiche, ou celui qu'une instance a réglé (ADR-188 D5).
+    pub ratio: f32,
+    /// L'écart de vitesse des deux joints à leur rapport, en rad/s ou en blocs/s, après la passe qui suit le pas.
+    pub velocity_error: f32,
+    /// L'écart de position que la correction de dérive ramène, en radians ou en blocs.
+    pub position_error: f32,
+}
+
+impl CouplingState {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 24;
+
+    /// Taille de l'en-tête de la section : le nombre de couplages et 4 octets réservés.
+    pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Écrit la section des couplages de `SIM_OUT` à la fin de `out`.
+    ///
+    /// # Panics
+    ///
+    /// Au-delà de `u32::MAX` couplages.
+    pub fn write_section(couplings: &[Self], out: &mut Vec<u8>) {
+        let count = u32::try_from(couplings.len()).expect("au plus u32::MAX couplages");
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        for coupling in couplings {
+            coupling.write_le(out);
+        }
+    }
+
+    /// Lit la section des couplages au début de `bytes` ; `None` si elle est tronquée.
+    #[must_use]
+    pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
+        let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
+        let records = bytes.get(Self::SECTION_HEADER_BYTES..)?;
+        (0..count)
+            .map(|rank| Self::read_le(records.get(rank.checked_mul(Self::BYTES)?..)?))
+            .collect()
+    }
+
+    /// Écrit l'état en little-endian, dans sa disposition figée, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.handle.index.to_le_bytes());
+        out.extend_from_slice(&self.handle.generation.to_le_bytes());
+        out.extend_from_slice(&self.index.to_le_bytes());
+        out.extend_from_slice(&self.flags.to_le_bytes());
+        out.extend_from_slice(&self.ratio.to_le_bytes());
+        out.extend_from_slice(&self.velocity_error.to_le_bytes());
+        out.extend_from_slice(&self.position_error.to_le_bytes());
+    }
+
+    /// Lit un état au début de `bytes` ; `None` s'il est tronqué.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let u16_at = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        let f32_at = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        Some(Self {
+            handle: super::handle::Handle::new(u32_at(0), u32_at(4)),
+            index: u16_at(8),
+            flags: u16_at(10),
+            ratio: f32_at(12),
+            velocity_error: f32_at(16),
+            position_error: f32_at(20),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use core::mem::{align_of, offset_of, size_of};
+
+    #[test]
+    fn adr201_d2_la_disposition_de_l_etat_d_un_couplage_est_figee() {
+        assert_eq!(size_of::<CouplingState>(), CouplingState::BYTES);
+        assert_eq!(align_of::<CouplingState>(), 4);
+        assert_eq!(offset_of!(CouplingState, index), 8);
+        assert_eq!(offset_of!(CouplingState, flags), 10);
+        assert_eq!(offset_of!(CouplingState, ratio), 12);
+        assert_eq!(offset_of!(CouplingState, velocity_error), 16);
+        assert_eq!(offset_of!(CouplingState, position_error), 20);
+        let etat = CouplingState {
+            handle: super::super::handle::Handle::new(7, 3),
+            index: 2,
+            flags: coupling_state_flags::BROKEN,
+            ratio: -2.5,
+            velocity_error: 0.125,
+            position_error: -0.0625,
+        };
+        let mut octets = Vec::new();
+        etat.write_le(&mut octets);
+        assert_eq!(octets.len(), CouplingState::BYTES);
+        assert_eq!(&octets[12..16], &(-2.5f32).to_le_bytes());
+        assert_eq!(CouplingState::read_le(&octets), Some(etat));
+        assert_eq!(CouplingState::read_le(&octets[..23]), None);
+        let mut section = Vec::new();
+        CouplingState::write_section(&[etat, etat], &mut section);
+        assert_eq!(
+            section.len(),
+            CouplingState::SECTION_HEADER_BYTES + 2 * CouplingState::BYTES
+        );
+        assert_eq!(
+            CouplingState::read_section(&section),
+            Some(vec![etat, etat])
+        );
+        assert_eq!(
+            CouplingState::read_section(&section[..section.len() - 1]),
+            None
+        );
+    }
 
     #[test]
     fn la_disposition_d_un_couplage_est_figee() {

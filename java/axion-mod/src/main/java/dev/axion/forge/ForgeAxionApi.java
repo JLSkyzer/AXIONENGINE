@@ -796,6 +796,17 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public void setScale(double factor, String cause) {
+            serverSide().setScale(factor, cause);
+        }
+
+        @Override
+        public java.util.Optional<String> scaleCause() {
+            return entity.level().isClientSide() ? java.util.Optional.empty()
+                    : java.util.Optional.ofNullable(entity.scaleCause());
+        }
+
+        @Override
         public java.util.OptionalDouble renderDistance() {
             return entity.view().renderDistance();
         }

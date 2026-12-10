@@ -210,7 +210,7 @@ fn une_cremaillere_tient_son_rapport() {
             &arbre(JointKind::Prismatic, Vec3::X, Vec3::new(0.0, -0.5, 0.0)),
         )
         .unwrap();
-    world
+    let cremaillere = world
         .add_coupling(
             ASSEMBLY,
             0,
@@ -241,6 +241,13 @@ fn une_cremaillere_tient_son_rapport() {
         "rapport tenu à {:.2} %",
         pire * 100.0
     );
+    // La position aussi : le chariot a fait un quart du chemin du pignon, à l'écart que le rapport laisse près.
+    let ecart = world
+        .coupling_report(cremaillere)
+        .unwrap()
+        .position_error
+        .abs();
+    assert!(ecart < 0.05, "écart de position {ecart} bloc");
 }
 
 #[test]
@@ -410,6 +417,102 @@ fn les_couplages_partent_avec_les_joints_de_leur_assembly() {
     );
 }
 
+/// ADR-188 D2 : un couplage posé sur des roues qui ont déjà tourné tient la position qu'il trouve, il ne ramène pas la
+/// sortie vers un zéro qu'elle n'a jamais eu.
+#[test]
+fn un_couplage_pose_en_route_tient_la_position_qu_il_trouve() {
+    let mut t = train();
+    mener(&mut t, 30, 40.0);
+    let id = t
+        .world
+        .add_coupling(
+            ASSEMBLY,
+            0,
+            &CouplingSpec {
+                kind: CouplingKind::Gear,
+                joint_a: t.arbre_entree,
+                joint_b: t.arbre_sortie,
+                ratio: 2.0,
+            },
+        )
+        .unwrap();
+    // L'entrée a tourné : le couplage trouve un angle qui n'est pas nul, qu'il doit garder.
+    let depart = angle(&t.world, t.entree);
+    assert!(
+        depart.abs() > 0.5,
+        "l'entrée a tourné avant le couplage : {depart} rad"
+    );
+    let mut derniers = [depart, angle(&t.world, t.sortie)];
+    let mut chemins = [0.0f32; 2];
+    for _ in 0..60 {
+        mener(&mut t, 1, 40.0);
+        for (rang, roue) in [t.entree, t.sortie].into_iter().enumerate() {
+            let a = angle(&t.world, roue);
+            let d = a - derniers[rang];
+            chemins[rang] += d - core::f32::consts::TAU * (d / core::f32::consts::TAU).round();
+            derniers[rang] = a;
+        }
+    }
+    let ecart = t.world.coupling_report(id).unwrap().position_error.abs();
+    assert!(ecart < 0.05, "écart de position {ecart} rad");
+    // La sortie a fait deux fois le chemin de l'entrée depuis la pose, à l'envers : elle n'a pas couru vers un zéro.
+    assert!(
+        (chemins[1] + 2.0 * chemins[0]).abs() < 0.1,
+        "chemins depuis la pose : entrée {}, sortie {}",
+        chemins[0],
+        chemins[1]
+    );
+}
+
+/// L'angle d'une roue autour de z, en radians.
+fn angle(world: &PhysicsWorld, id: BodyId) -> f32 {
+    let q = world.pose(id).unwrap().rotation;
+    2.0 * q.z.atan2(q.w)
+}
+
+/// ADR-201 D2 : un joint rompu rompt son couplage, que le rapport et l'état de `SIM_OUT` disent.
+#[test]
+fn un_joint_rompu_se_dit_dans_l_etat_du_couplage() {
+    let (mut t, id) = train_couple(2.0);
+    mener(&mut t, 10, 40.0);
+    assert!(!t.world.coupling_report(id).unwrap().broken);
+    assert_eq!(t.world.coupling_states()[0].flags, 0);
+    assert!(t.world.break_joint(t.arbre_sortie));
+    mener(&mut t, 1, 40.0);
+    assert!(
+        t.world.coupling_report(id).unwrap().broken,
+        "le couplage est rompu"
+    );
+    let etats = t.world.coupling_states();
+    assert_eq!(etats.len(), 1, "l'entrée, menée, tient l'assembly éveillée");
+    assert_eq!(
+        etats[0].flags & ax_model::dm::joints::coupling_state_flags::BROKEN,
+        ax_model::dm::joints::coupling_state_flags::BROKEN,
+        "l'état le dit"
+    );
+}
+
+/// ADR-201 D2 : une assembly endormie ne rapporte pas ses couplages — `SIM_OUT` ne porte que les éveillées, et Java garde
+/// leur dernier état.
+#[test]
+fn une_assembly_endormie_ne_rapporte_pas_ses_couplages() {
+    let (mut t, _) = train_couple(2.0);
+    mener(&mut t, 10, 40.0);
+    assert_eq!(
+        t.world.coupling_states().len(),
+        1,
+        "éveillée, elle rapporte"
+    );
+    // La gestion d'activité l'endort (22.4) : ses roues ne bougent plus, son couplage n'a rien à dire.
+    t.world.suspend_assembly(t.entree);
+    t.world.suspend_assembly(t.sortie);
+    assert_eq!(t.world.is_sleeping(t.entree), Some(true));
+    assert!(
+        t.world.coupling_states().is_empty(),
+        "endormie, elle ne rapporte rien"
+    );
+}
+
 /// Un engrenage de rapport `base` sur le train d'essai.
 fn train_couple(base: f32) -> (Train, ax_physics::CouplingId) {
     let mut t = train();
@@ -441,8 +544,14 @@ fn un_rapport_regle_en_route_est_tenu_aussitot() {
     // ADR-188 D5 : le rapport change sans que le couplage rattrape l'écart de position que l'ancien aurait laissé.
     let (mut t, id) = train_couple(2.0);
     mener(&mut t, 60, 40.0);
+    assert_ne!(t.world.coupling_report(id).unwrap().position_error, 0.0);
     assert_eq!(t.world.set_coupling_ratios(ASSEMBLY, &regler(3.0)), 1);
     assert_eq!(t.world.coupling_ratio(id), Some(3.0));
+    assert_eq!(
+        t.world.coupling_report(id).unwrap().position_error,
+        0.0,
+        "le nouveau rapport repart de la position d'aujourd'hui"
+    );
     let vitesses = mener(&mut t, 90, 40.0);
     let pire = vitesses
         .iter()
@@ -490,4 +599,80 @@ fn un_rapport_regle_donne_les_memes_bits() {
             .collect::<Vec<_>>()
     };
     assert_eq!(mesure(), mesure());
+}
+
+/// Le temps réel d'un tick de jeu pour `trains` réducteurs menés, chacun dans son assembly, avec ou sans leur engrenage,
+/// en millisecondes ; le minimum de cinq passes de 400 ticks.
+fn cout_des_reducteurs(trains: u32, couples: bool) -> f64 {
+    (0..5)
+        .map(|_| {
+            let mut world = monde();
+            let fixe = bati(&mut world);
+            let mut entrees = Vec::new();
+            for rang in 0..trains {
+                let assembly = Handle {
+                    index: rang + 1,
+                    generation: 1,
+                };
+                let x = rang as f32 * 3.0;
+                let entree = corps(&mut world, Vec3::new(x - 0.5, 0.0, 0.0));
+                let sortie = corps(&mut world, Vec3::new(x + 0.5, 0.0, 0.0));
+                let a = world
+                    .add_joint(
+                        assembly,
+                        0,
+                        fixe,
+                        entree,
+                        &arbre(JointKind::Revolute, Vec3::Z, Vec3::new(x - 0.5, 0.0, 0.0)),
+                    )
+                    .unwrap();
+                let b = world
+                    .add_joint(
+                        assembly,
+                        1,
+                        fixe,
+                        sortie,
+                        &arbre(JointKind::Revolute, Vec3::Z, Vec3::new(x + 0.5, 0.0, 0.0)),
+                    )
+                    .unwrap();
+                if couples {
+                    world
+                        .add_coupling(
+                            assembly,
+                            0,
+                            &CouplingSpec {
+                                kind: CouplingKind::Gear,
+                                joint_a: a,
+                                joint_b: b,
+                                ratio: 2.0,
+                            },
+                        )
+                        .unwrap();
+                }
+                entrees.push(entree);
+            }
+            let debut = std::time::Instant::now();
+            for _ in 0..400 {
+                for entree in &entrees {
+                    world.apply_torque(*entree, Vec3::new(0.0, 0.0, 40.0));
+                }
+                world.advance(TICK);
+            }
+            debut.elapsed().as_secs_f64() * 1e3 / 400.0
+        })
+        .fold(f64::MAX, f64::min)
+}
+
+#[test]
+#[ignore = "mesure : à lancer à la main, en release, la machine au calme"]
+fn adr188_cout_des_couplages() {
+    for trains in [16u32, 64] {
+        let avec = cout_des_reducteurs(trains, true);
+        let sans = cout_des_reducteurs(trains, false);
+        println!(
+            "ADR188 coût : {trains} réducteurs menés, {avec:.4} ms/tick avec leur engrenage, {sans:.4} sans ; \
+             {:.2} µs par couplage et par tick",
+            (avec - sans) * 1e3 / f64::from(trains)
+        );
+    }
 }

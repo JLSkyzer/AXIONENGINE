@@ -1,4 +1,4 @@
-//! T-630..T-634, moitié native — les modèles des cinq definitions de démonstration (R-1790)
+//! T-630..T-635, moitié native — les modèles des six definitions de démonstration (R-1790)
 //! compilent par la chaîne d'assets du jeu, puis se chargent (ADR-134, option A).
 //!
 //! L'autre moitié, la definition elle-même (embarquée, filtrée par `content.examples`, schéma 1
@@ -206,6 +206,27 @@ fn t634_winch_rope_compile_et_se_charge() {
     for part in ["socle", "tambour", "cable_enroule", "manivelle", "crochet"] {
         assert!(winch.visible(part), "{part} est rendu");
     }
+}
+
+/// T-635 (ADR-201, A67) : le réducteur — un socle et trois roues, chacune un corps à son collider (le moyeu), ses
+/// vues et un repère qui montre qu'elle tourne.
+#[test]
+fn t635_gearbox_compile_et_se_charge() {
+    let gearbox = compile("gearbox");
+    assert_eq!(gearbox.colliders, 4, "un collider par corps");
+    for body in [
+        "socle",
+        "pignon_moteur",
+        "roue_intermediaire",
+        "roue_sortie",
+    ] {
+        assert!(!gearbox.visible(&format!("{body}_collider")));
+        assert!(gearbox.visible(&format!("{body}_vue")), "{body} est rendu");
+    }
+    for wheel in ["pignon_moteur", "roue_intermediaire", "roue_sortie"] {
+        assert!(gearbox.visible(&format!("{wheel}_repere")));
+    }
+    assert!(gearbox.visible("roue_intermediaire_pignon"));
 }
 
 /// ADR-177 D2 : le mannequin du joueur compile par la chaîne d'assets du jeu et se charge, comme n'importe quel modèle ;

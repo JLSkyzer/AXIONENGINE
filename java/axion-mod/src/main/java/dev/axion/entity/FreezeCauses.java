@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
  * Les causes qui figent une assembly (ADR-183, question K) : elle est figée tant qu'<b>une</b> cause tient, et chacune
@@ -17,18 +16,16 @@ import java.util.regex.Pattern;
 public final class FreezeCauses {
 
     /** Le gel d'un administrateur, par {@code /axion freeze}, et celui d'une sauvegarde d'avant les causes. */
-    public static final String ADMIN = "axion:admin";
+    public static final String ADMIN = Causes.ADMIN;
 
     /** Le gel qu'un mod pose par {@code setFrozen(boolean)}, sans nommer sa cause. */
-    public static final String API = "axion:api";
+    public static final String API = Causes.API;
 
     /** Le plus de causes qu'une assembly tient à la fois : de quoi nommer un administrateur et des mods, pas une liste sans fin. */
     public static final int MAX_CAUSES = 16;
 
     /** La longueur d'une cause, comme celle d'un modificateur. */
-    public static final int MAX_LENGTH = 256;
-
-    private static final Pattern FORM = Pattern.compile("[a-z0-9_.-]+:[a-z0-9/._-]+");
+    public static final int MAX_LENGTH = Causes.MAX_LENGTH;
 
     private final LinkedHashSet<String> causes = new LinkedHashSet<>();
 
@@ -43,16 +40,12 @@ public final class FreezeCauses {
      * @throws IllegalArgumentException si elle est absente, trop longue ou mal formée
      */
     public static String check(String cause) {
-        if (!wellFormed(cause)) {
-            throw new IllegalArgumentException("cause de gel mal formée (espace:chemin, " + MAX_LENGTH
-                    + " caractères au plus) : " + cause);
-        }
-        return cause;
+        return Causes.check(cause, "de gel");
     }
 
     /** {@return vrai si c'est un {@code espace:chemin} de {@link #MAX_LENGTH} caractères au plus} */
     static boolean wellFormed(String cause) {
-        return cause != null && cause.length() <= MAX_LENGTH && FORM.matcher(cause).matches();
+        return Causes.valid(cause);
     }
 
     /**
@@ -109,7 +102,7 @@ public final class FreezeCauses {
             if (restored.causes.size() >= MAX_CAUSES) {
                 break;
             }
-            if (wellFormed(cause)) {
+            if (Causes.valid(cause)) {
                 restored.causes.add(cause);
             }
         }

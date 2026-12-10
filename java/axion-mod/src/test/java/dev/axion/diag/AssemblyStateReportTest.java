@@ -172,4 +172,19 @@ class AssemblyStateReportTest {
         assertEquals(List.of("AXION ENGINE — données des mods de mymod:car : 0 espace(s) de noms", "  aucune"),
                 AssemblyStateReport.data("mymod:car", new FausseDonnees(Map.of()), ns -> true, 32));
     }
+
+    @Test
+    @DisplayName("ADR-201 D2 : chaque couplage à son rang, son rapport tenu et ses écarts ; rompu ou pas encore rapporté")
+    void lesCouplages() {
+        assertEquals(List.of("AXION ENGINE — couplages de mymod:boite : 3",
+                        "  reducteur : rapport tenu -2.000, écart de vitesse 0.0100, écart de position -0.00200",
+                        "  cremaillere : rompu (un de ses joints l'est)",
+                        "  inverseur : rien rapporté : l'assembly n'a pas encore été éveillée"),
+                AssemblyStateReport.couplings("mymod:boite", List.of("reducteur", "cremaillere", "inverseur"), List.of(
+                        new dev.axion.physics.CouplingState(1, 1, 1, dev.axion.physics.CouplingState.BROKEN, 0.5f, 0f,
+                                0f),
+                        new dev.axion.physics.CouplingState(1, 1, 0, 0, -2f, 0.01f, -0.002f))));
+        assertEquals(List.of("AXION ENGINE — couplages de mymod:caisse : 0", "  aucun : la definition n'en déclare pas"),
+                AssemblyStateReport.couplings("mymod:caisse", List.of(), List.of()));
+    }
 }

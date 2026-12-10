@@ -79,6 +79,9 @@ final class AssemblyTags {
      */
     static final String SCALE = "axion:scale";
 
+    /** Qui a demandé le facteur d'échelle (ADR-201 D3), {@code espace:chemin} ; absente tant que personne ne l'a changé. */
+    static final String SCALE_CAUSE = "axion:scale_cause";
+
     /**
      * La distance de dessin de l'instance (ADR-194 D4), en {@code double} de 0 à 100 000 blocs ; absente, celle de la
      * definition.
@@ -359,6 +362,40 @@ final class AssemblyTags {
             stored.remove(SCALE);
         } else {
             stored.putDouble(SCALE, factor);
+        }
+    }
+
+    /**
+     * {@return la cause gardée du facteur d'échelle, ou {@code null} sans clé} Un NBT ne fait pas foi : une cause qui n'a
+     * pas la forme {@code espace:chemin} se lit comme l'absence, et {@code problem} le dit.
+     *
+     * @param stored les clés gardées
+     * @param problem reçoit ce qui n'a pas pu être lu
+     */
+    static String scaleCause(CompoundTag stored, java.util.function.Consumer<String> problem) {
+        if (!stored.contains(SCALE_CAUSE)) {
+            return null;
+        }
+        String cause = stored.contains(SCALE_CAUSE, Tag.TAG_STRING) ? stored.getString(SCALE_CAUSE) : null;
+        if (!dev.axion.entity.Causes.valid(cause)) {
+            problem.accept(SCALE_CAUSE + " vaut " + stored.get(SCALE_CAUSE) + ", qui n'est pas une cause espace:chemin :"
+                    + " ignorée");
+            return null;
+        }
+        return cause;
+    }
+
+    /**
+     * Écrit la cause du facteur d'échelle ; {@code null}, la clé est retirée.
+     *
+     * @param stored les clés gardées
+     * @param cause la cause, ou {@code null}
+     */
+    static void putScaleCause(CompoundTag stored, String cause) {
+        if (cause == null) {
+            stored.remove(SCALE_CAUSE);
+        } else {
+            stored.putString(SCALE_CAUSE, cause);
         }
     }
 

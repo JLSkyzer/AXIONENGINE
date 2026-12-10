@@ -185,6 +185,17 @@ schéma 9) :
   sous-pas, et la position garde un écart que l'essai a mesuré, **0,025 rad** (1,5°) pour un engrenage de 2:1 mené par un
   couple constant. Deux couplages qui se contredisent — une boucle d'engrenages qui ne tourne pas — ne sont pas jugés : le
   solveur les tient comme il peut.
+- Les types sont `gear` et `rack`, et la liste est fermée ([ADR-201](../decisions/ADR-201.md) D4) : toute transmission à
+  rapport constant entre une rotation et une rotation (engrenage, courroie, chaîne : le signe du `ratio` dit le sens) ou
+  une translation s'y écrit ; un couplage entre deux translations n'existe pas.
+- Un exemple complet : `axion:example/gearbox` (`content/examples/`, chargé avec `content.examples`), un réducteur à deux
+  étages de rapport 1/3, le moteur sur le petit pignon ; son modèle est écrit par `tools/assets/exemple_reducteur.py`.
+- **En jeu**, `/axion couplings <cible>` dit, pour chaque couplage, le rapport que le natif tient et ses écarts de vitesse
+  et de position au dernier tick où l'assembly était éveillée ([ADR-201](../decisions/ADR-201.md) D2).
+- Le rapport réglé se sauve avec l'assembly ; l'écart de position, non : relue, elle tient la position qu'elle trouve. Un
+  client qui prédit reçoit, lui, l'écart de chaque couplage dans l'état du serveur, et rejoue comme lui (D1).
+- Une révision de la definition peut réordonner ou renommer (par une migration) les joints : le couplage les retrouve par
+  leur nom, et le rapport qu'une instance a réglé reste.
 
 ### Échelle d'une definition
 
@@ -233,6 +244,12 @@ assembly.setScale(0.5);   // au serveur ; assembly.scale() relit le facteur
   taille. Les clients le reçoivent, prennent la variante et gardent l'ancienne jusqu'à ce qu'elle soit prête : jamais une
   moitié de l'une et de l'autre.
 - Une échelle qui **s'anime** (grandir sous les yeux) n'est pas prévue : le changement est instantané.
+- **Qui l'a demandée** se garde ([ADR-201](../decisions/ADR-201.md) D3) : `assembly.setScale(0.5, "monmod:retrecir")`
+  nomme sa cause (`espace:chemin`, comme le gel), `setScale(0.5)` vaut `axion:api`, la commande `axion:admin`.
+  `assembly.scaleCause()` la relit, `/axion scale <cible>` la dit (« demandé par … »), et elle se sauve
+  (`axion:scale_cause`).
+- Une assembly **portée** sur une autre qui change d'échelle reste dessus : elle monte ou descend avec le dessus de son
+  porteur, à sa propre taille (GameTest `adr189_uneAssemblyPorteeResteSurSonPorteurQuiChangeDEchelle`).
 
 ### Erreurs, réseau et debug
 

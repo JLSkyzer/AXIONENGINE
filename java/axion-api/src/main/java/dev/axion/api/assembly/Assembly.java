@@ -231,6 +231,9 @@ public interface Assembly {
      * d'une definition rechargée : son état est repris (vitesses, angles et masses gardent leur valeur ; les longueurs
      * suivent le rapport des facteurs), son corps racine reste où il est, ses occupants gardent leur siège.
      *
+     * <p>Le changement est attribué à la cause {@code axion:api} ; pour nommer la sienne, {@link #setScale(double,
+     * String)}.
+     *
      * <p>Thread : autoritatif uniquement (R-1755), au serveur.
      *
      * @param factor le facteur, de 0,1 à 10, arrondi au millième ; l'échelle effective doit elle aussi tenir de 0,1 à 10
@@ -241,6 +244,32 @@ public interface Assembly {
      */
     default void setScale(double factor) {
         throw new UnsupportedOperationException("setScale : cette assembly ne se met pas à l'échelle");
+    }
+
+    /**
+     * Change l'échelle de l'instance comme {@link #setScale(double)}, en nommant qui la demande (ADR-201 D3) : la cause
+     * est gardée avec le facteur, sauvegardée, rendue par {@link #scaleCause()} et dite par {@code /axion scale}. Le
+     * facteur reste un état — la dernière demande l'emporte —, la cause dit seulement de qui elle vient.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param factor le facteur, de 0,1 à 10, arrondi au millième
+     * @param cause qui demande, {@code espace:chemin} en minuscules, 256 caractères au plus — d'ordinaire l'identifiant du
+     *     mod
+     * @throws IllegalArgumentException si la cause est mal formée, ou pour les raisons de {@link #setScale(double)}
+     * @throws IllegalStateException pour les raisons de {@link #setScale(double)}
+     */
+    default void setScale(double factor, String cause) {
+        throw new UnsupportedOperationException("setScale : cette assembly ne se met pas à l'échelle");
+    }
+
+    /**
+     * {@return la cause du facteur d'échelle demandé (ADR-201 D3) : {@code axion:admin} pour {@code /axion scale},
+     * {@code axion:api} pour {@link #setScale(double)}, celle qu'un mod a nommée sinon ; vide tant que personne n'a changé
+     * l'échelle de l'instance} Au serveur ; au client, toujours vide.
+     */
+    default java.util.Optional<String> scaleCause() {
+        return java.util.Optional.empty();
     }
 
     /**

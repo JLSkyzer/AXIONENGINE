@@ -275,6 +275,215 @@ public final class JointsGameTests {
     }
 
     /**
+     * Le chemin parcouru par chaque roue de l'engrenage depuis un départ, cumulé de tick en tick : un angle lu modulo un
+     * tour ferait sauter la différence d'un tour quand un tick de serveur dure longtemps.
+     */
+    private static final class Parcours {
+        private final double[] dernier = new double[2];
+        private final double[] parcouru = new double[2];
+
+        /** Repart de zéro, aux angles d'aujourd'hui. */
+        void depart(AxionEntity engrenage) {
+            AssemblyState etat = engrenage.netState();
+            for (int roue = 0; roue < 2; roue++) {
+                dernier[roue] = angleDeRoue(engrenage, etat, roue);
+                parcouru[roue] = 0.0;
+            }
+        }
+
+        /** {@return le chemin de chaque roue depuis le départ, la lecture de ce tick comprise} */
+        double[] suivre(AxionEntity engrenage) {
+            AssemblyState etat = engrenage.netState();
+            for (int roue = 0; roue < 2; roue++) {
+                double angle = angleDeRoue(engrenage, etat, roue);
+                parcouru[roue] += unTour(angle - dernier[roue]);
+                dernier[roue] = angle;
+            }
+            return parcouru.clone();
+        }
+    }
+
+    /**
+     * ADR-201 D2 : {@code /axion couplings} dit le rapport que le natif tient et ses écarts, tels que {@code SIM_OUT}
+     * les rapporte. Le rapport de la fiche (2) se lit, puis celui qu'un modificateur règle (1).
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 400)
+    public static void adr201_lesCouplagesSeDisentEnJeu(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity engrenage = AssembliesDeTest.poser(
+                helper, "axion:test/joints/engrenage", new Vec3(3.5, DESSUS_DALLE + 0.05, 4.0), DROIT);
+        net.minecraft.server.MinecraftServer serveur = helper.getLevel().getServer();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(engrenage.couplingStates().size() == 1,
+                        "le natif rapporte le couplage : " + engrenage.couplingStates()))
+                .thenExecute(() -> {
+                    List<String> dit = DefinitionsCommandGameTests.commande(serveur,
+                            "axion couplings " + engrenage.getUUID());
+                    helper.assertTrue(dit.size() == 2 && dit.get(0).endsWith("couplages de axion:test/joints/engrenage : 1")
+                            && dit.get(1).startsWith("  reducteur : rapport tenu 2.000, écart de vitesse "),
+                            "le rapport de la fiche : " + dit);
+                    engrenage.parameters().modify(new dev.axion.api.assembly.Modifier("essai:diagnostic",
+                            dev.axion.api.assembly.Parameters.couplingRatio("reducteur"),
+                            dev.axion.api.assembly.Modifier.Operation.ADD, -1.0), dev.axion.entity.AssemblyParameters.API);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(!engrenage.couplingStates().isEmpty()
+                        && engrenage.couplingStates().get(0).ratio() == 1.0f, "le natif tient 1"))
+                .thenExecute(() -> {
+                    List<String> dit = DefinitionsCommandGameTests.commande(serveur,
+                            "axion couplings " + engrenage.getUUID());
+                    helper.assertTrue(dit.size() == 2 && dit.get(1).startsWith("  reducteur : rapport tenu 1.000"),
+                            "le rapport réglé : " + dit);
+                    engrenage.discard();
+                })
+                .thenSucceed();
+    }
+
+    /** L'engrenage d'essai, tel que le contenu de test l'enregistre. */
+    private static final String CHEMIN_ENGRENAGE = "axion:axion/definitions/test/joints/engrenage.json";
+
+    /**
+     * La révision 2 de l'engrenage d'essai : ses deux joints déclarés dans l'autre ordre, la seconde roue renommée par une
+     * migration, et le rapport de la fiche passé de 2 à 3. Le couplage nomme ses joints : il doit les retrouver.
+     */
+    private static final String ENGRENAGE_REVISE = """
+            {
+              "schema": 9,
+              "asset": "axion:models/test/joints/engrenage.gltf",
+              "kind": "static",
+              "revision": 2,
+              "migrations": [ { "from": 1, "rename": { "joints": { "arbre_b": "arbre_sortie" } } } ],
+              "bodies": [ { "name": "carter", "root_node": "carter" } ],
+              "joints": [
+                { "name": "arbre_sortie", "type": "revolute", "a": "carter", "b_node": "roue_b",
+                  "anchor": [0.0, 0.0, 0.0], "axis": [0, 0, 1] },
+                { "name": "arbre_a", "type": "revolute", "a": "carter", "b_node": "roue_a",
+                  "anchor": [0.0, 0.0, 0.0], "axis": [0, 0, 1],
+                  "motor": { "speed": 0.4, "damping": 200, "max_force": 500 } }
+              ],
+              "couplings": [ { "name": "reducteur", "type": "gear", "joints": ["arbre_a", "arbre_sortie"], "ratio": 3.0 } ]
+            }
+            """;
+
+    /**
+     * ADR-188, grille D7 (sauvegarde) : le rapport réglé d'un couplage se sauve avec l'assembly et se relit. Un
+     * modificateur pose 1 au lieu de 2 ; l'assembly est sauvée, retirée, puis relue de son NBT : elle garde le
+     * modificateur, et sa seconde roue suit la première à 1 : 1, à l'envers — sans lui, elle ferait deux fois sa course.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 600)
+    public static void adr188_unRapportRegleSeSauveEtSeRelit(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity engrenage = AssembliesDeTest.poser(
+                helper, "axion:test/joints/engrenage", new Vec3(3.5, DESSUS_DALLE + 0.05, 4.0), DROIT);
+        AxionEntity[] relue = {null};
+        Parcours parcours = new Parcours();
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    AssemblyState etat = engrenage.netState();
+                    helper.assertTrue(engrenage.parameters() != null && etat != null && etat.bodies().size() == 2,
+                            "compilée");
+                })
+                .thenExecute(() -> {
+                    engrenage.parameters().modify(new dev.axion.api.assembly.Modifier("essai:sauve",
+                            dev.axion.api.assembly.Parameters.couplingRatio("reducteur"),
+                            dev.axion.api.assembly.Modifier.Operation.ADD, -1.0), dev.axion.entity.AssemblyParameters.API);
+                    net.minecraft.nbt.CompoundTag nbt = new net.minecraft.nbt.CompoundTag();
+                    helper.assertTrue(engrenage.save(nbt), "l'entité se sauve");
+                    helper.assertTrue(nbt.getList("axion:params", net.minecraft.nbt.Tag.TAG_COMPOUND).size() == 1,
+                            "le modificateur est dans axion:params : " + nbt.get("axion:params"));
+                    engrenage.discard();
+                    relue[0] = (AxionEntity) net.minecraft.world.entity.EntityType.create(nbt, helper.getLevel())
+                            .orElseThrow();
+                    helper.getLevel().addFreshEntity(relue[0]);
+                })
+                .thenWaitUntil(() -> {
+                    AssemblyState etat = relue[0].netState();
+                    helper.assertTrue(relue[0].hasPhysicalBounds() && relue[0].parameters() != null && etat != null
+                            && etat.bodies().size() == 2, "la relue est simulée");
+                })
+                .thenExecute(() -> {
+                    helper.assertTrue(relue[0].parameters().modifiers().stream()
+                            .anyMatch(m -> m.cause().equals("essai:sauve")
+                                    && m.parameter().equals(dev.axion.api.assembly.Parameters.couplingRatio("reducteur"))),
+                            "la relue garde le modificateur : " + relue[0].parameters().modifiers());
+                    parcours.depart(relue[0]);
+                })
+                .thenWaitUntil(() -> {
+                    double[] chemin = parcours.suivre(relue[0]);
+                    helper.assertTrue(chemin[0] > 0.5, "la première roue a avancé de 0,5 rad : " + chemin[0]);
+                    helper.assertTrue(Math.abs(chemin[1] + chemin[0]) < 0.2 * chemin[0],
+                            "la seconde suit à 1 : 1, à l'envers : a=" + chemin[0] + ", b=" + chemin[1]);
+                })
+                .thenExecute(() -> relue[0].discard())
+                .thenSucceed();
+    }
+
+    /**
+     * ADR-188, grille D7 (évolution, CAP-38) : une assembly vivante qui change de révision garde ses couplages. La révision
+     * 2 déclare les joints dans l'autre ordre, renomme le second par une migration et porte le rapport de la fiche à 3 ;
+     * l'instance avait réglé -1. Reliée à chaud, elle tient le couplage par les noms de la nouvelle fiche, et son réglage
+     * avec lui : la seconde roue suit à 2 : 1 — rapport 3 de la fiche, -1 de l'instance. Rangs gardés, elle irait à 1 : 1 ;
+     * couplage perdu, elle ne tournerait pas.
+     */
+    // Un lot à lui : il recharge les definitions, ses voisins verraient la sienne sous leurs pieds.
+    @GameTest(template = "test/plancher", batch = "rechargement_couplage", timeoutTicks = 600)
+    public static void adr188_uneRevisionGardeSesCouplages(GameTestHelper helper) {
+        dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
+        helper.assertTrue(runtime != null && runtime.outcome() != null, "AXION n'est pas chargé");
+        dev.axion.asset.AssetSource courantes = dev.axion.content.RegisteredContent.source(
+                dev.axion.api.content.ContentKind.DEFINITION);
+        dev.axion.asset.AssetSource revisee = new dev.axion.asset.AssetSource() {
+            @Override
+            public List<String> list() {
+                return courantes.list();
+            }
+
+            @Override
+            public byte[] read(String path) throws java.io.IOException {
+                return CHEMIN_ENGRENAGE.equals(path)
+                        ? ENGRENAGE_REVISE.getBytes(java.nio.charset.StandardCharsets.UTF_8) : courantes.read(path);
+            }
+        };
+        AxionEntity engrenage = AssembliesDeTest.poser(
+                helper, "axion:test/joints/engrenage", new Vec3(3.5, DESSUS_DALLE + 0.05, 4.0), DROIT);
+        dev.axion.definition.HeldDefinition[] avant = {null};
+        Parcours parcours = new Parcours();
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    AssemblyState etat = engrenage.netState();
+                    helper.assertTrue(engrenage.parameters() != null && engrenage.held() != null && etat != null
+                            && etat.bodies().size() == 2, "compilée");
+                })
+                .thenExecute(() -> {
+                    engrenage.parameters().modify(new dev.axion.api.assembly.Modifier("essai:revision",
+                            dev.axion.api.assembly.Parameters.couplingRatio("reducteur"),
+                            dev.axion.api.assembly.Modifier.Operation.ADD, -1.0), dev.axion.entity.AssemblyParameters.API);
+                    avant[0] = engrenage.held();
+                    runtime.onDefinitionReload(revisee);
+                })
+                .thenWaitUntil(() -> {
+                    AssemblyState etat = engrenage.netState();
+                    helper.assertTrue(engrenage.held() != avant[0] && engrenage.hasPhysicalBounds()
+                            && engrenage.definitionRevision() == 2 && etat != null && etat.bodies().size() == 2,
+                            "l'engrenage est relié à la révision 2");
+                })
+                .thenIdle(5)
+                .thenExecute(() -> parcours.depart(engrenage))
+                .thenWaitUntil(() -> {
+                    double[] chemin = parcours.suivre(engrenage);
+                    helper.assertTrue(chemin[0] > 0.5, "la première roue a avancé de 0,5 rad : " + chemin[0]);
+                    helper.assertTrue(Math.abs(chemin[1] + 2 * chemin[0]) < 0.4 * chemin[0],
+                            "la seconde suit à 2 : 1, à l'envers (3 de la fiche, -1 de l'instance) : a=" + chemin[0]
+                                    + ", b=" + chemin[1]);
+                })
+                .thenExecute(() -> {
+                    engrenage.discard();
+                    // Les autres tests retrouvent les definitions enregistrées.
+                    runtime.onDefinitionReload(courantes);
+                })
+                .thenSucceed();
+    }
+
+    /**
      * ADR-188 D6 : une definition à l'échelle 0,5 mesure la moitié de chaque côté, et le natif le sait. Quatre cubes en l'air
      * reçoivent la même impulsion : sans masse déclarée, la masse se calcule sur le collider, un huitième de celle du cube
      * entier, donc huit fois sa vitesse ; avec une masse déclarée, l'échelle n'y change rien, et les deux vont à la même

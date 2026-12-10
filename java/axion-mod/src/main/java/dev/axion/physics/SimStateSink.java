@@ -38,4 +38,13 @@ public interface SimStateSink {
      * @param exported les états exportés, dans l'ordre du natif
      */
     default void applyAssemblyStates(long tick, List<AssemblyStateReport> exported) {}
+
+    /**
+     * Reçoit l'état des couplages des assemblies éveillées au tick donné (ADR-201 D2), après {@link #applyStates}. Par
+     * défaut, rien.
+     *
+     * @param tick tick serveur du collect
+     * @param couplings les états, dans l'ordre du natif
+     */
+    default void applyCouplings(long tick, List<CouplingState> couplings) {}
 }

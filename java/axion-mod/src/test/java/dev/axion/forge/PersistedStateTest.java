@@ -132,6 +132,21 @@ class PersistedStateTest {
         PersistedState aller = etat.scaled(2.0).scaled(0.5);
         assertEquals(etat.bodies().get(0).x(), aller.bodies().get(0).x(), "× 2 puis × 0,5 : exact (puissances de deux)");
         assertEquals(etat.joints(), aller.joints());
+        // Ce qui n'est pas une longueur traverse tel quel : le sommeil, le node, les vitesses angulaires de chaque corps,
+        // et les noms d'un état de schéma 6 (ADR-201, mutation de `scaled`).
+        assertEquals(etat.sleeping(), demi.sleeping(), "le sommeil");
+        assertEquals(7, demi.bodies().get(0).node());
+        assertArrayEquals(etat.bodies().get(0).angular(), demi.bodies().get(0).angular());
+        assertEquals(List.of(true, false), demi.joints().stream().map(PersistedState.Joint::broken).toList(),
+                "chaque joint garde son état rompu");
+        PersistedState nomme = new PersistedState(etat.position(), etat.rotation(), etat.linear(), etat.angular(), false,
+                List.of(new PersistedState.Body(7, "roue", 2.5, 63.0, -3.0, new float[] {0f, 0f, 0f, 1f},
+                        new float[3], new float[3])),
+                List.of(new PersistedState.Joint(false, 0.5f, "gond")));
+        PersistedState nommeDemi = nomme.scaled(0.5);
+        assertEquals("roue", nommeDemi.bodies().get(0).name(), "le corps garde son nom");
+        assertEquals("gond", nommeDemi.joints().get(0).name(), "le joint garde son nom");
+        assertEquals(false, nommeDemi.sleeping(), "éveillé reste éveillé");
     }
 
     @Test
@@ -168,6 +183,31 @@ class PersistedStateTest {
         assertEquals(3, dits.size(), "chaque valeur refusée est dite");
         stored.putDouble(AssemblyTags.SCALE, 1.23456);
         assertEquals(1.235, AssemblyTags.scale(stored, dits::add), 1e-12, "arrondie au millième");
+    }
+
+    @Test
+    @DisplayName("ADR-201 D3 : la cause d'une échelle se garde, se retire, et une cause mal formée se lit comme l'absence")
+    void laCauseDUneEchelle() {
+        CompoundTag stored = new CompoundTag();
+        java.util.List<String> dits = new java.util.ArrayList<>();
+        assertNull(AssemblyTags.scaleCause(stored, dits::add), "sans clé : personne");
+        AssemblyTags.putScaleCause(stored, "atelier:agrandir");
+        assertEquals("atelier:agrandir", stored.getString(AssemblyTags.SCALE_CAUSE));
+        assertEquals("atelier:agrandir", AssemblyTags.scaleCause(stored, dits::add));
+        AssemblyTags.putScaleCause(stored, null);
+        assertFalse(stored.contains(AssemblyTags.SCALE_CAUSE), "sans cause, la clé est retirée");
+        stored.putString(AssemblyTags.SCALE_CAUSE, "Pas Une Cause");
+        assertNull(AssemblyTags.scaleCause(stored, dits::add));
+        stored.putInt(AssemblyTags.SCALE_CAUSE, 3);
+        assertNull(AssemblyTags.scaleCause(stored, dits::add));
+        assertEquals(2, dits.size(), "chaque cause refusée est dite : " + dits);
+        assertTrue(dev.axion.entity.Causes.valid("axion:admin"));
+        assertFalse(dev.axion.entity.Causes.valid("x".repeat(250) + ":" + "y".repeat(10)), "257 caractères");
+        assertTrue(dev.axion.entity.Causes.valid("x".repeat(250) + ":" + "y".repeat(5)), "256 caractères");
+        assertFalse(dev.axion.entity.Causes.valid(""));
+        assertFalse(dev.axion.entity.Causes.valid(null));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> dev.axion.entity.Causes.check("sans_espace", "d'échelle"));
     }
 
     @Test

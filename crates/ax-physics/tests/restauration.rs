@@ -516,3 +516,214 @@ fn adr168_d1_le_monde_predit_avance_le_client_qui_interpole_non() {
         );
     }
 }
+
+/// Un réducteur (ADR-188) : un bâti fixe, deux roues de part et d'autre sur des arbres d'axe Z, la première menée par un
+/// moteur, la seconde couplée à elle par un engrenage de rapport 1,5.
+fn creer_reducteur(driver: &mut SimDriver) -> Vec<BodyId> {
+    let axe = Quat::from_rotation_arc(Vec3::X, Vec3::Z);
+    let arbre = |ancre: Vec3, moteur: bool| JointSpec {
+        frame_a: (ancre, axe),
+        frame_b: (Vec3::ZERO, axe),
+        motor: moteur.then_some(ax_physics::JointMotor::Velocity {
+            speed: 3.0,
+            max_force: 400.0,
+        }),
+        ..joint(JointKind::Revolute, Vec3::ZERO, None)
+    };
+    let bati = AssemblyBody {
+        kind: BodyKind::Static,
+        desc: BodyDesc::undeclared(0),
+        ..corps(0, Vec3::ZERO)
+    };
+    driver
+        .create_assembly_bodies_coupled(
+            0,
+            ASSEMBLY,
+            WorldTransform {
+                position: [0.0, 64.0, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+            },
+            &[
+                bati,
+                corps(1, Vec3::new(1.5, 0.0, 0.0)),
+                corps(2, Vec3::new(-1.5, 0.0, 0.0)),
+            ],
+            &[
+                AssemblyJoint {
+                    index: 0,
+                    body_a: 0,
+                    body_b: 1,
+                    spec: arbre(Vec3::new(1.5, 0.0, 0.0), true),
+                },
+                AssemblyJoint {
+                    index: 1,
+                    body_a: 0,
+                    body_b: 2,
+                    spec: arbre(Vec3::new(-1.5, 0.0, 0.0), false),
+                },
+            ],
+            &[ax_physics::AssemblyCoupling {
+                index: 0,
+                kind: ax_physics::CouplingKind::Gear,
+                joint_a: 0,
+                joint_b: 1,
+                // Un rapport qui n'est pas entier : les tours que chaque roue a faits ne se compensent pas dans l'écart.
+                ratio: 1.5,
+            }],
+            CollisionGroups::ALL,
+            0.0,
+            false,
+        )
+        .expect("un réducteur valide")
+}
+
+/// Le plus grand écart d'orientation, en radians, entre les corps de deux états.
+fn ecart_d_orientation(a: &[u8], b: &[u8]) -> f32 {
+    let (a, b) = (
+        ax_physics::state::AssemblyState::decode(a).unwrap(),
+        ax_physics::state::AssemblyState::decode(b).unwrap(),
+    );
+    a.bodies
+        .iter()
+        .zip(&b.bodies)
+        // Petit angle : deux fois la partie vectorielle de la rotation relative, exacte là où `acos` ne l'est plus.
+        .map(|(a, b)| 2.0 * (a.rotation.inverse() * b.rotation).xyz().length())
+        .fold(0.0, f32::max)
+}
+
+/// Un réducteur à deux étages dont la definition déclare ses couplages dans le désordre : le rang 1 avant le rang 0.
+fn creer_reducteur_a_deux_etages(driver: &mut SimDriver) {
+    let axe = Quat::from_rotation_arc(Vec3::X, Vec3::Z);
+    let arbre = |ancre: Vec3, moteur: bool| JointSpec {
+        frame_a: (ancre, axe),
+        frame_b: (Vec3::ZERO, axe),
+        motor: moteur.then_some(ax_physics::JointMotor::Velocity {
+            speed: 3.0,
+            max_force: 400.0,
+        }),
+        ..joint(JointKind::Revolute, Vec3::ZERO, None)
+    };
+    let bati = AssemblyBody {
+        kind: BodyKind::Static,
+        desc: BodyDesc::undeclared(0),
+        ..corps(0, Vec3::ZERO)
+    };
+    let roues = [-2.0f32, 0.0, 2.0];
+    let couplage =
+        |index: u16, joint_a: u16, joint_b: u16, ratio: f32| ax_physics::AssemblyCoupling {
+            index,
+            kind: ax_physics::CouplingKind::Gear,
+            joint_a,
+            joint_b,
+            ratio,
+        };
+    driver
+        .create_assembly_bodies_coupled(
+            0,
+            ASSEMBLY,
+            WorldTransform {
+                position: [0.0, 64.0, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+            },
+            &[
+                bati,
+                corps(1, Vec3::new(roues[0], 0.0, 0.0)),
+                corps(2, Vec3::new(roues[1], 0.0, 0.0)),
+                corps(3, Vec3::new(roues[2], 0.0, 0.0)),
+            ],
+            &[0u16, 1, 2].map(|rang| AssemblyJoint {
+                index: rang,
+                body_a: 0,
+                body_b: usize::from(rang) + 1,
+                spec: arbre(Vec3::new(roues[usize::from(rang)], 0.0, 0.0), rang == 0),
+            }),
+            &[couplage(1, 1, 2, 3.0), couplage(0, 0, 1, 2.0)],
+            CollisionGroups::ALL,
+            0.0,
+            false,
+        )
+        .expect("un réducteur valide");
+}
+
+#[test]
+fn adr201_d1_l_etat_range_les_couplages_dans_l_ordre_de_la_definition() {
+    let mut serveur = pilote();
+    creer_reducteur_a_deux_etages(&mut serveur);
+    for _ in 0..30 {
+        tick(&mut serveur);
+    }
+    let lu = ax_physics::state::AssemblyState::decode(
+        &serveur
+            .export_assembly_state(ASSEMBLY)
+            .expect("assembly vivante"),
+    )
+    .expect("un bloc lisible");
+    let etats = serveur.world_mut(0).expect("le monde").coupling_states();
+    assert_eq!(etats.len(), 2, "les deux couplages sont rapportés");
+    assert_ne!(
+        etats[0].position_error, etats[1].position_error,
+        "deux écarts distincts : l'ordre se voit"
+    );
+    for etat in &etats {
+        assert_eq!(
+            lu.couplings[usize::from(etat.index)],
+            etat.position_error,
+            "l'écart du couplage de rang {} est à son rang dans l'état",
+            etat.index
+        );
+    }
+}
+
+#[test]
+fn adr201_d1_un_client_qui_restaure_un_reducteur_le_rejoue_comme_le_serveur() {
+    // Le serveur mène le réducteur depuis sa création ; le couplage a un sous-pas de retard, d'où un écart de position
+    // que la correction de dérive ramène. Le client, lui, crée l'assembly plus tard et restaure l'état du serveur : sans
+    // l'écart de chaque couplage dans l'état, il tiendrait ce qu'il trouve, et rejouerait une autre course.
+    let mut serveur = pilote();
+    creer_reducteur(&mut serveur);
+    for _ in 0..30 {
+        tick(&mut serveur);
+    }
+    let exporte = serveur
+        .export_assembly_state(ASSEMBLY)
+        .expect("assembly vivante");
+    let lu = ax_physics::state::AssemblyState::decode(&exporte).expect("un bloc lisible");
+    assert_eq!(lu.couplings.len(), 1, "le couplage est dans l'état");
+    assert!(
+        lu.couplings[0].abs() > 1.0e-4,
+        "le serveur a un écart de position à tenir : {}",
+        lu.couplings[0]
+    );
+    assert_eq!(lu.encode(), exporte, "relu puis réécrit : les mêmes octets");
+
+    let mut client = pilote();
+    client.set_mode(ax_physics::SimMode::ClientPredicted);
+    creer_reducteur(&mut client);
+    tick(&mut client);
+    client
+        .import_assembly_state(ASSEMBLY, &exporte)
+        .expect("le même réducteur");
+    let mut pire: f32 = 0.0;
+    // Deux corrections : à la seconde, le client a lui-même roulé plus d'un demi-tour depuis la première, et ce qu'il
+    // avait déroulé ne vaut plus rien une fois l'état du serveur posé.
+    for correction in 0..2 {
+        if correction == 1 {
+            client
+                .import_assembly_state(ASSEMBLY, &serveur.export_assembly_state(ASSEMBLY).unwrap())
+                .expect("le même réducteur");
+        }
+        for _ in 0..40 {
+            tick(&mut serveur);
+            tick(&mut client);
+            pire = pire.max(ecart_d_orientation(
+                &serveur.export_assembly_state(ASSEMBLY).unwrap(),
+                &client.export_assembly_state(ASSEMBLY).unwrap(),
+            ));
+        }
+    }
+    println!("MESURE réducteur restauré : écart d'orientation au pire {pire} rad en 2 × 40 ticks");
+    assert!(
+        pire < 1.0e-6,
+        "le client rejoue la course du serveur : {pire} rad d'écart"
+    );
+}

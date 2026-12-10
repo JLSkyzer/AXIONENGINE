@@ -2053,9 +2053,9 @@ Chaque joint supporte limites, moteur (vitesse cible + force max), amortissement
 
 - R-630 : la rupture d'un joint est un événement synchronisé, jamais un effet client.
 - R-631 : un joint dont les deux bodies dorment n'est pas résolu.
-- R-633 : **un couplage lie deux joints** (ADR-188, amendement A40, schéma de definition 9). `couplings[]` : `name`, `type` — `gear`, deux `revolute`, `ω_b = −rapport × ω_a` ; `rack`, un `revolute` puis un `prismatic`, `v_b = rapport × ω_a`, le rapport étant le rayon du pignon en blocs —, `joints` (deux noms de joints distincts) et `ratio` (de 0,001 à 1000 en valeur absolue ; le signe dit le sens). Seize couplages au plus par assembly. Le natif l'impose à chaque sous-pas, avant puis après la résolution de `rapier` : sur les vitesses que les corps auront une fois leurs forces intégrées, puis sur ce que le solveur a laissé ; il a un sous-pas de retard sur lui. Ce que les deux joints déclarent — limites, moteur, friction — vaut ; un joint rompu rompt le couplage. `DEFN` 7, `CouplingDesc` de 16 octets, ABI 45.
+- R-633 : **un couplage lie deux joints** (ADR-188, amendement A40, schéma de definition 9). `couplings[]` : `name`, `type` — `gear`, deux `revolute`, `ω_b = −rapport × ω_a` ; `rack`, un `revolute` puis un `prismatic`, `v_b = rapport × ω_a`, le rapport étant le rayon du pignon en blocs —, `joints` (deux noms de joints distincts) et `ratio` (de 0,001 à 1000 en valeur absolue ; le signe dit le sens). Seize couplages au plus par assembly. Le natif l'impose à chaque sous-pas, avant puis après la résolution de `rapier` : sur les vitesses que les corps auront une fois leurs forces intégrées, puis sur ce que le solveur a laissé ; il a un sous-pas de retard sur lui. Ce que les deux joints déclarent — limites, moteur, friction — vaut ; un joint rompu rompt le couplage. `DEFN` 7, `CouplingDesc` de 16 octets, ABI 45. Depuis ADR-201 (amendement A65) : la liste des types est **fermée** (`gear`, `rack` ; une transmission entre deux translations n'existe pas, un type de plus serait une contrainte native, D4) ; le bloc d'état d'ADR-168 (version 7) porte l'écart de position de chaque couplage, que le client qui restaure reprend aux poses posées et rejoue comme le serveur (D1) ; `SIM_OUT` (schéma 11) porte, après les attaches, l'état de chaque couplage éveillé (un corps dynamique de ses joints ne dort pas) — `CouplingState`, 24 octets : handle, rang, drapeau rompu, rapport tenu, écart de vitesse, écart de position — que `/axion couplings` montre (D2) ; ABI 51. Le rapport réglé se sauve par `axion:params` ; l'écart de position ne se sauve pas : relu, le couplage tient la position qu'il trouve.
 - R-634 : **une definition a une échelle** (ADR-188 D6, amendement A40, schéma de definition 9). `scale`, de 0,1 à 10, 1 par défaut : le compilateur d'assets cuit le facteur dans l'asset (option `definition_scale`, qui se compose par produit avec `scale` de l'asset — sommets, nodes, translations des clips, liaison des os), et la definition acceptée voit ses longueurs multipliées (le reste du document intact, ce que `DefinitionScale` classe champ par champ) ; une surface suit le carré, le rayon du pignon d'une crémaillère et la plage de son rapport suivent. Ni masse, ni couple, ni raideur, ni rapport d'engrenage, ni force de rupture, ni vitesse : une masse déclarée reste, une masse calculée suit le cube. L'empreinte est celle du texte de l'auteur. Un asset à l'échelle 1 garde ses octets ; `COMPILER_VERSION` 16.
-- R-635 : **une instance a une échelle** (ADR-189, amendement A41). `Assembly.scale()` / `Assembly.setScale(double)` : un facteur de 0,1 à 10 (arrondi au millième) qui multiplie celui de la definition, l'échelle effective tenant elle aussi de 0,1 à 10. Le moteur compile une variante de definition par échelle (`<id>#scale=<échelle>`, `content.max_scale_variants`, 64 par défaut, refus nommé au-delà) ; changer d'échelle relie l'instance à sa variante (ADR-175 D5) : longueurs de l'état × `f_nouveau / f_ancien`, origine du corps racine en place, vitesses, angles et masses gardés, occupants gardés par siège. Le facteur se sauve (`axion:scale`, clé optionnelle du schéma 6, 22.2) et se réplique (donnée d'entité) ; le client garde l'ancienne variante jusqu'à ce que la nouvelle soit prête.
+- R-635 : **une instance a une échelle** (ADR-189, amendement A41). `Assembly.scale()` / `Assembly.setScale(double)` : un facteur de 0,1 à 10 (arrondi au millième) qui multiplie celui de la definition, l'échelle effective tenant elle aussi de 0,1 à 10. Le moteur compile une variante de definition par échelle (`<id>#scale=<échelle>`, `content.max_scale_variants`, 64 par défaut, refus nommé au-delà) ; changer d'échelle relie l'instance à sa variante (ADR-175 D5) : longueurs de l'état × `f_nouveau / f_ancien`, origine du corps racine en place, vitesses, angles et masses gardés, occupants gardés par siège. Le facteur se sauve (`axion:scale`, clé optionnelle du schéma 6, 22.2) et se réplique (donnée d'entité) ; le client garde l'ancienne variante jusqu'à ce que la nouvelle soit prête. Depuis ADR-201 D3 (amendement A65) : `Assembly.setScale(double, String cause)` nomme qui demande (`espace:chemin`, comme le gel), `setScale(double)` vaut `axion:api` et `/axion scale` `axion:admin` ; `Assembly.scaleCause()` la relit, `/axion scale <cible>` la dit, `axion:scale_cause` la sauve (22.2).
 - R-632 : un joint peut être **grippé** (`JAMMED`) : sa friction interne et ses limites sont modifiées par la déformation de la région qui porte son ancrage (PARTIE 18.5). Le grippage est un état déclaratif et réversible par réparation.
 
 **Tests.** T-330..T-334, T-950..T-953.
@@ -2495,6 +2495,8 @@ Spécifiée intégralement en **PARTIE 23**.
                                      (distance de dessin et biais de LOD de l'instance ; ADR-194 D6, R-1786, A48)
 /axion freeze <selector> [on|off]    (figer par la cause `axion:admin`, ou la retirer ; ADR-183 D3, A34, K, A38)
 /axion freeze <selector> causes      (qui tient le gel, lecture seule ; ADR-183, K, A38)
+/axion freeze list                   (toutes les figées des mondes chargés et leurs causes, lecture seule ; ADR-183, A66)
+/axion couplings <selector>          (rapport tenu et écarts de chaque couplage, lecture seule ; ADR-201 D2, A65)
 /axion variables <selector>          (amendement A10 ; par siège, amendement A25)
 /axion events [selector]             (les derniers événements de contenu, amendement A25)
 /axion dev reload                    (amendement A13 ; seulement si content.dev_reload)
@@ -5408,6 +5410,8 @@ axion:freeze_causes list  les causes du gel, des textes `espace:chemin`, dans l'
 axion:render_distance double  distance de dessin de l'instance, en blocs ; absente : celle de la definition
                          (ADR-194, R-1786, amendement A48)
 axion:lod_bias  int      biais de LOD de l'instance, de -2 à 3 ; absente : celui de la definition (R-1786, A48)
+axion:scale_cause string qui a demandé l'échelle de l'instance, `espace:chemin` ; absente tant que personne ne l'a
+                         changée ; mal formée, elle se lit comme absente (ADR-201 D3, R-635, amendement A65)
 axion:atts      list     attaches que l'assembly a posées : socket, autre assembly (UUID), son socket et la
                          révision de sa definition à laquelle ce nom vaut (ADR-179, amendement A30), ou bloc
                          d'ancrage ; type, longueur, mod (ADR-171 D7, R-692, amendement A21) ; la consigne
@@ -5593,6 +5597,8 @@ public interface Assembly {
     void freeze(String cause);                             // figée tant qu'une cause tient (ADR-183, K, A38)
     boolean unfreeze(String cause);                        // retire cette cause seule ; vrai si elle était tenue
     List<String> freezeCauses();                           // dans l'ordre de leur pose
+    void setScale(double factor, String cause);            // l'échelle d'une instance, au nom de sa cause (ADR-201 D3, A65)
+    Optional<String> scaleCause();                         // qui a demandé l'échelle tenue ; vide au client
     boolean isFrozen();                                    // une cause au moins
     void setKinematicTransform(Transform t);               // une figée, au prochain pas (ADR-183 D4, A34)
     void teleport(Transform t, boolean reset);              // l'ensemble attaché, ancres défaites (ADR-183 D2, A34)
@@ -5861,16 +5867,17 @@ fermée du schéma s'étend par un registre de l'API (ADR-160 D5).
 
 ## 23.5 Contenu de démonstration
 
-- R-1790 : le mod embarque **exactement cinq** definitions de démonstration, désactivables (`content.examples`, défaut `false` en release), sous `axion/` à la racine de son JAR, qu'il enregistre comme un addon (amendement A8) :
+- R-1790 : le mod embarque **exactement six** definitions de démonstration (cinq jusqu'à l'amendement A67), désactivables (`content.examples`, défaut `false` en release), sous `axion/` à la racine de son JAR, qu'il enregistre comme un addon (amendement A8) :
   1. `axion:example/crate` — caisse physique déformable (bois)
   2. `axion:example/buggy` — véhicule 4 roues minimal, carrosserie déformable, capot détachable
   3. `axion:example/flag` — drapeau (particules `VISUAL`)
   4. `axion:example/barrier` — barrière métallique déformable et cassable (structure)
   5. `axion:example/winch_rope` — treuil et corde (`SERVER_SIMPLE`, attache)
+  6. `axion:example/gearbox` — réducteur à deux étages de rapport 1/3, mené par un moteur (couplages `gear`, schéma 9 ; ADR-201, amendement A67)
 
   Elles servent de tests vivants et de documentation exécutable, et couvrent l'ensemble des systèmes de la révision 2.
 
-**Tests.** T-630..T-634, T-970 (les 5 exemples fonctionnent de bout en bout).
+**Tests.** T-630..T-635, T-970 (les 6 exemples fonctionnent de bout en bout).
 
 ---
 
@@ -8157,6 +8164,9 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A61 | 2026-12-09 | ADR-190, précision : les commandes de diagnostic des extensions de mods, des nodes et des données | 5.58 : bloc des commandes, R-1773 ; A.7 : CAP-11 | — |
 | A62 | 2026-12-10 | ADR-190, précision : un node caché par causes (décision de Killian du 2026-12-10, « par causes ») | 5.58 : `/axion nodes <selector> show` ; 23.2 : `Nodes.hide` et `show` par cause, `hiddenBy` ; R-1782 ; A.7 : CAP-39 | — |
 | A63 | 2026-12-10 | ADR-193, précision : la commande du rayon et le budget par mod ; ADR-190, précision : le dernier geste sur un node | 5.58 : `/axion raycast`, R-1773 ; R-1775 | — |
+| A65 | 2026-12-10 | ADR-201, proposé et mis en œuvre comme recommandé (questions à Killian) : l'état des couplages et la cause d'une échelle | R-633 : liste des types fermée, écart de chaque couplage dans le bloc d'état (version 7), section `CouplingState` de `SIM_OUT` (schéma 11), ABI 51 ; R-635 : cause d'une échelle ; 22.2 : `axion:scale_cause` ; 23.2 : `setScale(double, String)`, `scaleCause()` ; 5.58 : `/axion couplings` ; A.7 : CAP-34 | réversible avant la 1.0 |
+| A66 | 2026-12-10 | ADR-183, ADR-188, ADR-189 : grilles D7 refaites sur le code (restes de CAP-34) | 5.58 : `/axion freeze list` ; A.7 : CAP-34, ce qui reste ouvert | — |
+| A67 | 2026-12-10 | ADR-201, axe Créateur d'ADR-188 : un exemple de couplage livré avec le moteur | 23.5 : R-1790, six definitions de démonstration, `axion:example/gearbox`, T-635 | — |
 
 ---
 

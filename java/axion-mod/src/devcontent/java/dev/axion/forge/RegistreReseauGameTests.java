@@ -100,6 +100,32 @@ public final class RegistreReseauGameTests {
     }
 
     /**
+     * ADR-189 D2, côté client : un client calcule la variante d'échelle d'une instance à partir du document que le
+     * serveur lui a envoyé (ADR-162 D7), et non d'une copie locale qui pourrait être d'une autre version. La variante
+     * qu'il en tire — document, identifiant, asset lu, empreinte — est celle du serveur, au bit près, pour une
+     * definition sans échelle comme pour une definition déjà à l'échelle.
+     */
+    @GameTest(template = "test/plancher")
+    public static void adr189_unClientTireLaVarianteDuDocumentDuServeur(GameTestHelper helper) {
+        AxionRuntime runtime = runtime(helper);
+        ServerSnapshot instantane = runtime.netSnapshot();
+        helper.assertTrue(instantane != null && instantane.hasRegistry(), "aucun registre réseau");
+        DefinitionRegistry tenues = connecter(helper, runtime, instantane, new ServerPeer(instantane.handshake().det()));
+        for (String id : List.of("axion:test/vehicule", "axion:test/echelle/cube_reduit")) {
+            dev.axion.definition.Definition serveur = runtime.definitions().get(id).orElseThrow();
+            dev.axion.definition.Definition client = tenues.get(id).orElseThrow();
+            for (double facteur : new double[] {0.5, 1.3, 2.0}) {
+                dev.axion.definition.Definition attendue = serveur.scaledBy(facteur);
+                dev.axion.definition.Definition tiree = client.scaledBy(facteur);
+                helper.assertTrue(tiree.id().equals(attendue.id()) && tiree.assetKey().equals(attendue.assetKey())
+                        && tiree.sha256().equals(attendue.sha256()) && tiree.root().equals(attendue.root()),
+                        id + " à " + facteur + " : le client tire " + tiree.id() + ", le serveur " + attendue.id());
+            }
+        }
+        helper.succeed();
+    }
+
+    /**
      * Un rechargement des definitions rebâtit l'instantané : le registre change d'empreinte, et la
      * definition ajoutée part vers les clients distants.
      */

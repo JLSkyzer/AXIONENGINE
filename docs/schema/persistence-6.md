@@ -38,6 +38,7 @@ axion:energy  compound  contenu de chaque réserve d'énergie, par nom (ADR-176 
 axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), absente si aucun pneu n'est usé
 axion:nodes   compound  état de chaque node changé, par nom (ADR-174 D3), absente sans lui
 axion:scale   double    facteur d'échelle de l'instance (ADR-189 D4), de 0,1 à 10, absente : 1
+axion:scale_cause string  qui a demandé ce facteur (ADR-201 D3), espace:chemin, absente tant que personne ne l'a changé
 axion:render_distance double  distance de dessin de l'instance (ADR-194 D4), en blocs, absente : celle de la definition
 axion:lod_bias int      biais de LOD de l'instance (ADR-194 D4), de -2 à 3, absente : celui de la definition
 ```
@@ -74,6 +75,11 @@ nombre de 0,1 à 10 se lit 1, et se dit au journal. C'est une clé optionnelle d
 lecteur d'avant l'ignore (il la garde et la réécrit, comme toute clé qu'il ne comprend pas, R-1710) et rend l'instance à
 l'échelle de sa definition — avec un état écrit à l'échelle `f`, ses corps secondaires s'y trouvent à une distance qui n'est pas
 la leur : à ne pas lire avec une version qui ne connaît pas ADR-189.
+
+**`axion:scale_cause`** (ADR-201 D3) : la cause de la dernière demande d'échelle — `axion:admin` pour `/axion scale`,
+`axion:api` pour `Assembly.setScale(double)`, celle qu'un mod nomme par `setScale(double, String)`. Écrite dès qu'une demande
+a changé le facteur, y compris un retour à 1 ; absente sinon. Une valeur qui n'a pas la forme `espace:chemin` se lit comme
+l'absence, et se dit au journal. Clé optionnelle du schéma 6 : un lecteur d'avant la garde et l'ignore (R-1710).
 
 ### `axion:render_distance` et `axion:lod_bias`
 

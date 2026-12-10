@@ -498,8 +498,8 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Enables the 3D blocks and items module."),
 
     // [content]
-    srv(b("content.examples", false, "Charge les cinq definitions de démonstration embarquées (R-1790), rangées sous `axion/definitions/example/` à la racine du JAR et enregistrées par AXION comme un addon (ADR-162)."))
-        .en("Loads the five built-in demonstration definitions (R-1790), stored under `axion/definitions/example/` at the root of the JAR and registered by AXION like an addon (ADR-162)."),
+    srv(b("content.examples", false, "Charge les six definitions de démonstration embarquées (R-1790), rangées sous `axion/definitions/example/` à la racine du JAR et enregistrées par AXION comme un addon (ADR-162)."))
+        .en("Loads the six built-in demonstration definitions (R-1790), stored under `axion/definitions/example/` at the root of the JAR and registered by AXION like an addon (ADR-162)."),
     hot(b("content.dev_reload", false, "Autorise `/axion dev reload` (opérateur) : rappelle l'enregistrement de chaque mod, relit son dossier depuis le disque quand il tourne depuis ses sources, et renvoie le registre aux clients (ADR-162 D9). Réservé au développement."))
         .en("Allows `/axion dev reload` (operator): calls each mod's registration again, rereads its folder from disk when it runs from its sources, and sends the registry back to clients (ADR-162 D9). For development only."),
     // ADR-174 D1 (attaches : ADR-171) : un écouteur d'un mod qui lève de suite est désactivé (R-1770).

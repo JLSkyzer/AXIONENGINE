@@ -577,6 +577,8 @@ pub struct BodyReports {
     pub vehicles: Vec<VehicleReport>,
     /// États des attaches, après les états complets exportés dans `SIM_OUT` (ADR-171 D6, schéma 7).
     pub attachments: Vec<ax_model::dm::attachments::AttachmentReport>,
+    /// États des couplages éveillés, après les attaches dans `SIM_OUT` (ADR-201 D2, schéma 11).
+    pub couplings: Vec<ax_model::dm::joints::CouplingState>,
 }
 
 impl BodyReports {
@@ -589,6 +591,7 @@ impl BodyReports {
         self.wheels.append(&mut other.wheels);
         self.vehicles.append(&mut other.vehicles);
         self.attachments.append(&mut other.attachments);
+        self.couplings.append(&mut other.couplings);
     }
 }
 
@@ -3006,6 +3009,7 @@ impl PhysicsWorld {
         }
         reports.joints = self.joint_states();
         reports.attachments = self.attachment_reports();
+        reports.couplings = self.coupling_states();
         reports.wheels = self.wheel_reports();
         reports.vehicles = self.vehicle_reports();
         reports

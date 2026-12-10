@@ -96,6 +96,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private int[] jointFlags = new int[0];
 
     /**
+     * Ce que le natif a rapporté en dernier de chaque couplage de l'assembly, par rang dans la definition (serveur,
+     * ADR-201 D2) : ce que {@code /axion couplings} montre. Vide tant qu'aucun tick ne l'a rapportée éveillée.
+     */
+    private final java.util.TreeMap<Integer, dev.axion.physics.CouplingState> couplingStates = new java.util.TreeMap<>();
+
+    /**
      * Le désalignement que Java a commandé en dernier à chaque joint, en blocs (serveur, ADR-153 D2) :
      * en M4, la seule source d'un grippage, que le NBT garde.
      */
@@ -638,6 +644,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** La variante du facteur voulu, prise mais pas encore tenue ; {@code null} : rien n'attend, ou pas encore prise. */
     private String wantedId;
 
+    /** Qui a demandé {@link #wantedScale} (ADR-201 D3) ; {@code null} tant que personne n'a changé l'échelle. */
+    private String scaleCause;
+
     private boolean scalesReleased;
     private boolean scaleRefusalSaid;
 
@@ -686,15 +695,36 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
+     * {@return qui a demandé le facteur d'échelle (ADR-201 D3) : {@code axion:admin}, {@code axion:api} ou la cause d'un
+     * mod ; {@code null} tant que personne n'a changé l'échelle de l'instance} Au serveur.
+     */
+    public String scaleCause() {
+        return scaleCause;
+    }
+
+    /**
+     * Demande un autre facteur d'échelle par l'API, sans nommer de cause : {@code axion:api}.
+     *
+     * @param factor le facteur
+     * @see #setScale(double, String)
+     */
+    public void setScale(double factor) {
+        setScale(factor, dev.axion.entity.Causes.API);
+    }
+
+    /**
      * Demande un autre facteur d'échelle (serveur, ADR-189 D3) : la variante de definition est prise, et l'instance est
      * reliée à elle, comme à une definition rechargée, par {@code AssemblyRuntime}.
      *
      * @param factor le facteur, de 0,1 à 10, arrondi au millième ; l'échelle de la definition le multiplie
-     * @throws IllegalArgumentException hors bornes, ou plafond {@code content.max_scale_variants} atteint
+     * @param cause qui le demande (ADR-201 D3), {@code espace:chemin} ; gardée avec le facteur
+     * @throws IllegalArgumentException cause mal formée, hors bornes, ou plafond {@code content.max_scale_variants}
+     *     atteint
      * @throws IllegalStateException chez un client, pour une assembly inerte, ou dont la definition n'est pas compilée
      */
-    public void setScale(double factor) {
+    public void setScale(double factor, String cause) {
         AuthoritativeThread.require();
+        dev.axion.entity.Causes.check(cause, "d'échelle");
         if (level().isClientSide()) {
             throw new IllegalStateException("setScale : l'échelle se change au serveur");
         }
@@ -717,8 +747,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         dropWanted();
         wantedId = id;
         wantedScale = wanted;
+        scaleCause = cause;
         entityData.set(SCALE, (float) wanted);
-        LOGGER.info("AXION : assembly {} de {} : échelle {} demandée (tenue : {})", getUUID(), definitionId, wanted, scale);
+        LOGGER.info("AXION : assembly {} de {} : échelle {} demandée par {} (tenue : {})", getUUID(), definitionId, wanted,
+                cause, scale);
     }
 
     /** Rend la variante voulue, prise mais pas tenue. */
@@ -784,6 +816,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         scale = 1.0;
         wantedId = null;
         wantedScale = AssemblyTags.scale(stored,
+                note -> LOGGER.warn("AXION : assembly {} de {} — {}", getUUID(), definitionId, note));
+        scaleCause = AssemblyTags.scaleCause(stored,
                 note -> LOGGER.warn("AXION : assembly {} de {} — {}", getUUID(), definitionId, note));
         if (inert || wantedScale == 1.0) {
             return;
@@ -3671,6 +3705,22 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     void resetJoints(int count) {
         jointFlags = new int[count];
         jointMisalignment = new float[count];
+        couplingStates.clear();
+    }
+
+    /**
+     * Retient ce que le natif a vu d'un couplage au dernier tick (serveur, ADR-201 D2) ; un couplage d'une assembly
+     * endormie garde son dernier état.
+     *
+     * @param state l'état rapporté
+     */
+    void setCouplingState(dev.axion.physics.CouplingState state) {
+        couplingStates.put(state.index(), state);
+    }
+
+    /** {@return ce que le natif a rapporté en dernier de chaque couplage, par rang dans la definition (serveur)} */
+    public java.util.List<dev.axion.physics.CouplingState> couplingStates() {
+        return java.util.List.copyOf(couplingStates.values());
     }
 
     /**
@@ -5220,6 +5270,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // ADR-189 D4 : le facteur d'échelle voulu ; à 1, la clé est retirée.
         if (!inert) {
             AssemblyTags.putScale(stored, wantedScale);
+            AssemblyTags.putScaleCause(stored, scaleCause);
         }
         // ADR-194 D4 : le réglage de dessin, valeur par valeur.
         AssemblyTags.putView(stored, view);

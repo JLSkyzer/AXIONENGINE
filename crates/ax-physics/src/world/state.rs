@@ -6,10 +6,13 @@
 //! vivante, valeurs finies, quaternions normés (R-1650, R-1693).
 //!
 //! ```text
-//! en-tête    16 o : version u16 | drapeaux u16 (bit 0 : véhicule) | corps u16 | joints u16 | roues u16 | 6 o à 0
+//! en-tête    16 o : version u16 | drapeaux u16 (bit 0 : véhicule) | corps u16 | joints u16 | roues u16 |
+//!            couplages u16 (ADR-201 D1) | 4 o à 0
 //! corps      64 o chacun, dans l'ordre de l'assembly : position monde f64×3 | rotation f32×4 | vitesse f32×3 |
 //!            vitesse angulaire f32×3
 //! joints      8 o chacun, dans l'ordre de la definition : rompu u8 | 7 o à 0
+//! couplages   8 o chacun, dans l'ordre de la definition : écart de position f32 (radians ou blocs) | 4 o à 0
+//!            (ADR-201 D1 : ce que la correction de dérive de chaque couplage a encore à ramener)
 //! véhicule   96 o : entrée (accélérateur, frein, direction, embrayage, frein à main f32 | rapport i8 | drapeaux u8) |
 //!            conducteur u8 | contact tenu u8 (ADR-176 D1) | régime f32 | boîte (rang i8, cible i8) |
 //!            moteur (phase u8, contact du pas précédent u8) | minuteur f32 | maintien f32 | direction f32 | patinage f32 |
@@ -33,13 +36,15 @@ use crate::body::BodyId;
 use ax_model::dm::handle::Handle;
 
 /// Version du format.
-pub const STATE_VERSION: u16 = 6;
+pub const STATE_VERSION: u16 = 7;
 /// Octets de l'en-tête.
 pub const HEADER_BYTES: usize = 16;
 /// Octets d'un corps.
 pub const BODY_BYTES: usize = 64;
 /// Octets d'un joint.
 pub const JOINT_BYTES: usize = 8;
+/// Octets d'un couplage (ADR-201 D1).
+pub const COUPLING_BYTES: usize = 8;
 /// Octets de l'état du véhicule, roues à part.
 pub const VEHICLE_BYTES: usize = 104;
 /// Octets d'une roue.
@@ -52,11 +57,13 @@ const UNIT_TOLERANCE: f32 = 1e-3;
 const MAX_BODIES: usize = 64;
 const MAX_JOINTS: usize = 128;
 const MAX_WHEELS: usize = 32;
+const MAX_COUPLINGS: usize = crate::joint::MAX_COUPLINGS;
 
 /// Le plus grand bloc possible, en octets : de quoi borner toute lecture.
 pub const MAX_STATE_BYTES: usize = HEADER_BYTES
     + MAX_BODIES * BODY_BYTES
     + MAX_JOINTS * JOINT_BYTES
+    + MAX_COUPLINGS * COUPLING_BYTES
     + VEHICLE_BYTES
     + MAX_WHEELS * WHEEL_BYTES;
 
@@ -154,6 +161,9 @@ pub struct AssemblyState {
     pub bodies: Vec<LiveBody>,
     /// Chacun de ses joints est-il rompu, dans l'ordre de la definition.
     pub joints: Vec<bool>,
+    /// L'écart de position de chacun de ses couplages, dans l'ordre de la definition (ADR-201 D1) : sans lui, un client qui
+    /// restaure tiendrait la position qu'il trouve, et sa correction de dérive ne serait pas celle du serveur.
+    pub couplings: Vec<f32>,
     /// Son véhicule, s'il en est un.
     pub vehicle: Option<VehicleSnapshot>,
 }
@@ -170,6 +180,7 @@ impl AssemblyState {
             HEADER_BYTES
                 + self.bodies.len() * BODY_BYTES
                 + self.joints.len() * JOINT_BYTES
+                + self.couplings.len() * COUPLING_BYTES
                 + if self.vehicle.is_some() {
                     VEHICLE_BYTES
                 } else {
@@ -184,10 +195,15 @@ impl AssemblyState {
             0
         };
         out.extend_from_slice(&flags.to_le_bytes());
-        for count in [self.bodies.len(), self.joints.len(), wheels] {
+        for count in [
+            self.bodies.len(),
+            self.joints.len(),
+            wheels,
+            self.couplings.len(),
+        ] {
             out.extend_from_slice(&u16::try_from(count).unwrap_or(u16::MAX).to_le_bytes());
         }
-        out.extend_from_slice(&[0; 6]);
+        out.extend_from_slice(&[0; 4]);
         for body in &self.bodies {
             for value in body.position.to_array() {
                 out.extend_from_slice(&value.to_le_bytes());
@@ -207,6 +223,10 @@ impl AssemblyState {
         for broken in &self.joints {
             out.push(u8::from(*broken));
             out.extend_from_slice(&[0; 7]);
+        }
+        for drift in &self.couplings {
+            out.extend_from_slice(&drift.to_le_bytes());
+            out.extend_from_slice(&[0; 4]);
         }
         if let Some(vehicle) = &self.vehicle {
             let input = &vehicle.input;
@@ -288,14 +308,20 @@ impl AssemblyState {
         let bodies = usize::from(reader.u16()?);
         let joints = usize::from(reader.u16()?);
         let wheels = usize::from(reader.u16()?);
-        reader.skip(6)?;
-        if bodies > MAX_BODIES || joints > MAX_JOINTS || wheels > MAX_WHEELS {
+        let couplings = usize::from(reader.u16()?);
+        reader.skip(4)?;
+        if bodies > MAX_BODIES
+            || joints > MAX_JOINTS
+            || wheels > MAX_WHEELS
+            || couplings > MAX_COUPLINGS
+        {
             return Err(StateError::TooLarge);
         }
         let vehicle = flags & FLAG_VEHICLE != 0;
         let expected = HEADER_BYTES
             + bodies * BODY_BYTES
             + joints * JOINT_BYTES
+            + couplings * COUPLING_BYTES
             + if vehicle {
                 VEHICLE_BYTES + wheels * WHEEL_BYTES
             } else {
@@ -307,6 +333,7 @@ impl AssemblyState {
         let mut state = AssemblyState {
             bodies: Vec::with_capacity(bodies),
             joints: Vec::with_capacity(joints),
+            couplings: Vec::with_capacity(couplings),
             vehicle: None,
         };
         for _ in 0..bodies {
@@ -337,6 +364,14 @@ impl AssemblyState {
         for _ in 0..joints {
             state.joints.push(reader.u8()? != 0);
             reader.skip(7)?;
+        }
+        for _ in 0..couplings {
+            let drift = reader.f32()?;
+            if !drift.is_finite() {
+                return Err(StateError::NotFinite);
+            }
+            state.couplings.push(drift);
+            reader.skip(4)?;
         }
         if vehicle {
             let mut input = VehicleInput {

@@ -517,6 +517,23 @@ class SimCommandStreamTest {
     }
 
     @Test
+    void decodeLaSectionDesCouplages() {
+        // ADR-201 D2 : miroir de CouplingState::write_le, 24 octets.
+        ByteBuffer section = ByteBuffer.allocate(8 + 2 * 24).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        section.putInt(2).putInt(0);
+        section.putInt(7).putInt(3).putShort((short) 0).putShort((short) 0).putFloat(-2f).putFloat(0.01f)
+                .putFloat(-0.002f);
+        section.putInt(7).putInt(3).putShort((short) 65535).putShort((short) CouplingState.BROKEN).putFloat(0.5f)
+                .putFloat(0f).putFloat(0f);
+        java.util.List<CouplingState> lus = CouplingState.decodeSection(section, 0);
+        assertEquals(java.util.List.of(new CouplingState(7, 3, 0, 0, -2f, 0.01f, -0.002f),
+                new CouplingState(7, 3, 65535, 1, 0.5f, 0f, 0f)), lus);
+        assertTrue(lus.get(1).broken());
+        assertEquals(java.util.List.of(), CouplingState.decodeSection(section.limit(20).slice()
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN), 0), "tronquée");
+    }
+
+    @Test
     void encodeUnJamJoint() {
         // ADR-151 D7 : JamJoint, 16 octets — handle, rang u16, 2 octets réservés, désalignement.
         byte[] bytes = new SimCommandStream().jamJoint(7, 3, 0xFFFF, 0.25f).toBytes();
@@ -890,7 +907,8 @@ class SimCommandStreamTest {
             return Integer.parseInt(m.group(1));
         };
         assertEquals(constante.applyAsInt("HEADER_BYTES") + 64 * constante.applyAsInt("BODY_BYTES")
-                + 128 * constante.applyAsInt("JOINT_BYTES") + constante.applyAsInt("VEHICLE_BYTES")
+                + 128 * constante.applyAsInt("JOINT_BYTES") + 16 * constante.applyAsInt("COUPLING_BYTES")
+                + constante.applyAsInt("VEHICLE_BYTES")
                 + 32 * constante.applyAsInt("WHEEL_BYTES"), SimCommandStream.MAX_ASSEMBLY_STATE_BYTES,
                 "le plus grand bloc, miroir de world::state::MAX_STATE_BYTES");
     }

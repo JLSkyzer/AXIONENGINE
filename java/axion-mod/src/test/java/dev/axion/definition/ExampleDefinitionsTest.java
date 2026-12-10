@@ -28,7 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * T-630..T-634 — les cinq definitions de démonstration de R-1790, option A d'ADR-134.
+ * T-630..T-635 — les six definitions de démonstration de R-1790, option A d'ADR-134 (la sixième : ADR-201, A67).
  *
  * <p>Chacune est embarquée sous {@code axion/definitions/example/}, ne se charge que
  * si {@code content.examples} est vrai, passe le validateur du schéma 1 (C-27, le même qui juge
@@ -37,7 +37,7 @@ import org.junit.jupiter.api.Test;
  * <p>Que ce modèle compile par la chaîne d'assets du jeu est l'autre moitié de chaque test, côté
  * natif : {@code crates/ax-cli/tests/example_models.rs}. JUnit ne peut pas la porter : la tâche
  * {@code test} ne dépend pas de la construction des natifs, et un test qui exigerait la
- * bibliothèque se déclarerait non applicable en CI sans rien prouver. Que les cinq soient bien
+ * bibliothèque se déclarerait non applicable en CI sans rien prouver. Que les six soient bien
  * dans l'artefact, et seules, {@code validateJar} le vérifie sur le JAR produit.
  */
 class ExampleDefinitionsTest {
@@ -229,5 +229,11 @@ class ExampleDefinitionsTest {
     @DisplayName("T-634 : axion:example/winch_rope — embarquée, chargée si content.examples, schéma 6 sans faute")
     void t634Treuil() throws IOException, DefinitionException {
         verifie("winch_rope", AssemblyKind.MACHINE);
+    }
+
+    @Test
+    @DisplayName("T-635 : axion:example/gearbox — embarquée, chargée si content.examples, schéma 9 sans faute")
+    void t635Reducteur() throws IOException, DefinitionException {
+        verifie("gearbox", AssemblyKind.STATIC);
     }
 }

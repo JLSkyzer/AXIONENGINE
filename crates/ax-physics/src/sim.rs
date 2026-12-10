@@ -1458,6 +1458,7 @@ impl SimDriver {
         let mut state = crate::world::state::AssemblyState {
             bodies: Vec::with_capacity(bodies.len()),
             joints: Vec::new(),
+            couplings: sim.world.assembly_coupling_drifts(handle),
             vehicle: sim.world.vehicle_snapshot(handle),
         };
         for id in bodies {
@@ -1506,6 +1507,7 @@ impl SimDriver {
         let joints = sim.world.assembly_joint_count(handle);
         if state.bodies.len() != bodies.len()
             || state.joints.len() != usize::from(joints)
+            || state.couplings.len() != sim.world.assembly_coupling_drifts(handle).len()
             || state.vehicle.is_some() != sim.world.vehicle_snapshot(handle).is_some()
             || state.vehicle.as_ref().is_some_and(|vehicle| {
                 sim.world
@@ -1536,6 +1538,8 @@ impl SimDriver {
                 }
             }
         }
+        // ADR-201 D1 : chaque couplage reprend, aux poses qu'on vient de poser, l'écart que le serveur avait à ramener.
+        sim.world.restore_coupling_drifts(handle, &state.couplings);
         if let Some(vehicle) = &state.vehicle {
             sim.world.restore_vehicle(handle, vehicle);
         }

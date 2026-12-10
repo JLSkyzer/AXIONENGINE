@@ -354,6 +354,16 @@ public final class AssemblyParameters {
      */
     public static final String COUPLING_SLOT = "coupling#";
 
+    /** {@return le nom de chaque couplage de la definition, à son rang (ADR-201 D2) : ce que le natif rapporte par rang} */
+    public List<String> couplingNames() {
+        List<String> names = new java.util.ArrayList<>();
+        for (int rank = 0; couplingRatio(rank) >= 0; rank++) {
+            String name = tuning.get(couplingRatio(rank)).name();
+            names.add(name.substring("coupling.".length(), name.length() - ".ratio".length()));
+        }
+        return List.copyOf(names);
+    }
+
     /** {@return le rang, dans la table, du rapport du couplage de rang {@code coupling} ; -1 sans} */
     private int couplingRatio(int coupling) {
         int seen = 0;

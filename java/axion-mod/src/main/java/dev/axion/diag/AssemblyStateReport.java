@@ -67,6 +67,34 @@ public final class AssemblyStateReport {
         return List.copyOf(lines);
     }
 
+    /**
+     * {@return ce que {@code /axion couplings} écrit (ADR-201 D2) : chaque couplage de la definition, son rapport tenu
+     * et les écarts que le natif a rapportés au dernier tick où l'assembly était éveillée}
+     *
+     * @param definitionId la definition de l'assembly
+     * @param names le nom de chaque couplage, à son rang dans la definition
+     * @param states ce que le natif a rapporté, par rang ; un rang absent n'a encore rien rapporté
+     */
+    public static List<String> couplings(String definitionId, List<String> names,
+            List<dev.axion.physics.CouplingState> states) {
+        List<String> lines = new ArrayList<>();
+        lines.add("AXION ENGINE — couplages de " + definitionId + " : " + names.size());
+        if (names.isEmpty()) {
+            lines.add("  aucun : la definition n'en déclare pas");
+        }
+        for (int rank = 0; rank < names.size(); rank++) {
+            int index = rank;
+            Optional<dev.axion.physics.CouplingState> state =
+                    states.stream().filter(s -> s.index() == index).findFirst();
+            lines.add("  " + names.get(rank) + " : " + state.map(s -> s.broken()
+                            ? "rompu (un de ses joints l'est)"
+                            : String.format(Locale.ROOT, "rapport tenu %.4g, écart de vitesse %.3g, écart de position %.3g",
+                                    s.ratio(), s.velocityError(), s.positionError()))
+                    .orElse("rien rapporté : l'assembly n'a pas encore été éveillée"));
+        }
+        return List.copyOf(lines);
+    }
+
     private static String color(Vec3 rgb) {
         return String.format(Locale.ROOT, "teinte (%.2f, %.2f, %.2f)", rgb.x, rgb.y, rgb.z);
     }

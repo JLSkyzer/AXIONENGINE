@@ -125,6 +125,36 @@ public final class GelGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * ADR-183, axe Diagnostic : {@code /axion freeze list} dit chaque figée des mondes chargés, avec les causes qui la
+     * tiennent ; une assembly rendue au moteur n'y est plus.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 200)
+    public static void adr183_laListeDesFigees(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, CAISSE, new Vec3(4.5, DESSUS_DALLE + 3.0, 4.5), DROIT);
+        MinecraftServer serveur = helper.getLevel().getServer();
+        Assembly api = ForgeAxionApi.view(assembly);
+        String uuid = assembly.getUUID().toString();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    api.freeze("garage:liste");
+                    java.util.List<String> dit = ParametresGameTests.commande(serveur, "axion freeze list");
+                    helper.assertTrue(!dit.isEmpty() && dit.get(0).contains("figée(s) dans les mondes chargés"),
+                            "l'en-tête : " + dit);
+                    helper.assertTrue(dit.stream().anyMatch(ligne -> ligne.contains(uuid)
+                            && ligne.contains(CAISSE) && ligne.endsWith(": garage:liste")
+                            && ligne.contains("minecraft:overworld")), "la figée et sa cause : " + dit);
+                    helper.assertTrue(api.unfreeze("garage:liste"), "la cause était tenue");
+                    java.util.List<String> apres = ParametresGameTests.commande(serveur, "axion freeze list");
+                    helper.assertTrue(apres.stream().noneMatch(ligne -> ligne.contains(uuid)),
+                            "rendue au moteur, elle n'y est plus : " + apres);
+                })
+                .thenExecute(assembly::discard)
+                .thenSucceed();
+    }
+
     /** {@code setKinematicTransform} mène une assembly figée à la pose demandée ; une dynamique le refuse. */
     @GameTest(template = "test/plancher_16", timeoutTicks = 200)
     public static void adr183_uneAssemblyFigeeSeMene(GameTestHelper helper) {

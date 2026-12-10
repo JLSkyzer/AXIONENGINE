@@ -1011,6 +1011,18 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     }
 
     @Override
+    public void applyCouplings(long tick, List<dev.axion.physics.CouplingState> couplings) {
+        AuthoritativeThread.require();
+        // ADR-201 D2 : comme les joints, retenu sur l'entité ; un couplage endormi garde son dernier état.
+        for (dev.axion.physics.CouplingState coupling : couplings) {
+            AxionEntity entity = coupling.handleGeneration() == GENERATION ? ledger.entity(coupling.handleIndex()) : null;
+            if (entity != null) {
+                entity.setCouplingState(coupling);
+            }
+        }
+    }
+
+    @Override
     public void applyStates(long tick, List<BodyState> states, List<BodyBounds> bounds, List<JointState> joints,
             List<WheelReport> wheels, List<VehicleReport> vehicles) {
         AuthoritativeThread.require();

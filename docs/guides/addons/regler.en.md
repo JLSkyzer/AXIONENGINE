@@ -352,8 +352,12 @@ An administrator **changes its size**: `/axion scale <target> <factor>` (0.1 to 
 the assembly holds. Your mod, through the API:
 
 ```java
-assembly.setScale(0.5);   // on the server; assembly.scale() reads the requested factor back
+assembly.setScale(0.5);                    // on the server; assembly.scale() reads the requested factor back
+assembly.setScale(0.5, "mymod:shrink");    // the same, naming your cause; assembly.scaleCause() reads it back
 ```
+
+`/axion scale <target>` tells who asked for the scale it holds: your cause, `axion:api` for an unnamed `setScale`,
+`axion:admin` for the command ([ADR-201](../../decisions/ADR-201.md) D3).
 
 The factor **multiplies** the definition's scale; the engine rebinds the assembly to a variant of its definition at that
 scale on the next tick, like a reload: its occupants keep their seat, its velocities their value, its root body stays where
@@ -402,7 +406,7 @@ List<String> causes = assembly.freezeCauses();
 ```
 
 `/axion freeze <target> on|off` sets and withdraws the cause `axion:admin`; `/axion freeze <target> causes` says who holds
-the freeze.
+the freeze, and `/axion freeze list` lists every frozen assembly in the loaded worlds, each with its causes.
 
 A frozen assembly, your mod **drives** it — a lift, a lifting bridge, an animated prop:
 

@@ -34,6 +34,8 @@ import java.util.List;
  *     {@code SIM_OUT} du natif précède le schéma 6
  * @param attachments états des attaches (ADR-171 D6), dans l'ordre de leurs identifiants ; liste vide si le
  *     {@code SIM_OUT} du natif précède le schéma 7
+ * @param couplings états des couplages des assemblies éveillées (ADR-201 D2), dans l'ordre de leur création ; liste vide
+ *     si le {@code SIM_OUT} du natif précède le schéma 11
  * @param events événements décodés, dans l'ordre d'émission
  */
 public record CollectResult(
@@ -52,13 +54,23 @@ public record CollectResult(
         List<VehicleReport> vehicles,
         List<AssemblyStateReport> states,
         List<AttachmentReport> attachments,
+        List<CouplingState> couplings,
         List<PhysicsEvent> events) {
+
+    /** Un résultat sans couplages : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction, essais). */
+    public CollectResult(int code, int stateCount, int eventCount, int deformPageCount, int refitCount,
+            int detachCount, int netBytes, int flags, List<BodyState> bodies, List<BodyBounds> bounds,
+            List<JointState> joints, List<WheelReport> wheels, List<VehicleReport> vehicles,
+            List<AssemblyStateReport> states, List<AttachmentReport> attachments, List<PhysicsEvent> events) {
+        this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
+                joints, wheels, vehicles, states, attachments, List.of(), events);
+    }
 
     /** Résultat d'un collect en échec (code négatif), sans donnée. */
     static CollectResult failed(int code) {
         return new CollectResult(
                 code, 0, 0, 0, 0, 0, 0, 0, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of());
+                List.of(), List.of(), List.of());
     }
 
     /** {@return vrai si le collect a abouti} */

@@ -359,8 +359,12 @@ Un administrateur **change sa taille** : `/axion scale <cible> <facteur>` (de 0,
 l'assembly tient. Ton mod, par l'API :
 
 ```java
-assembly.setScale(0.5);   // au serveur ; assembly.scale() relit le facteur demandé
+assembly.setScale(0.5);                      // au serveur ; assembly.scale() relit le facteur demandé
+assembly.setScale(0.5, "montmod:retrecir");  // le même, en nommant ta cause ; assembly.scaleCause() la relit
 ```
+
+`/axion scale <cible>` dit qui a demandé l'échelle tenue : ta cause, `axion:api` pour un `setScale` sans nom,
+`axion:admin` pour la commande ([ADR-201](../../decisions/ADR-201.md) D3).
 
 Le facteur **multiplie** l'échelle de la definition ; le moteur relie l'assembly à une variante de sa definition à cette
 échelle, au tick suivant, comme à un rechargement : ses occupants gardent leur siège, ses vitesses leur valeur, son corps
@@ -409,7 +413,8 @@ assembly.unfreeze("montmod:ascenseur");    // vrai si tu la tenais ; l'assembly 
 List<String> causes = assembly.freezeCauses();
 ```
 
-`/axion freeze <cible> on|off` pose et retire la cause `axion:admin` ; `/axion freeze <cible> causes` dit qui tient le gel.
+`/axion freeze <cible> on|off` pose et retire la cause `axion:admin` ; `/axion freeze <cible> causes` dit qui tient le gel,
+et `/axion freeze list` dit toutes les figées des mondes chargés, chacune avec ses causes.
 
 Une assembly figée, ton mod la **mène** — un ascenseur, un pont levant, un décor animé :
 

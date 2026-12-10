@@ -136,6 +136,8 @@ An identifier after the registry shows only its entry. For one assembly, target 
 /axion nodes <target> show <node> <cause>  removes a cause hiding a node, even that of a removed mod
 /axion data <target>     the data mods keep on it, its size, and whether it goes to clients
 /axion raycast [<from> <to>]  what a ray hits, and what each mod took of the ray budget
+/axion couplings <target> each coupling: the ratio the native side holds, its speed and position errors (ADR-201)
+/axion freeze list       every frozen assembly in the loaded worlds, and the causes holding them (ADR-183)
 ```
 
 ```text

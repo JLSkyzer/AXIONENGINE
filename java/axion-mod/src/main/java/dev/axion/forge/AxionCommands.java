@@ -205,6 +205,11 @@ final class AxionCommands {
                                 .then(Commands.argument("cible", EntityArgument.entity())
                                         .executes(context -> data(context.getSource(),
                                                 EntityArgument.getEntity(context, "cible")))))
+                        // ADR-201 D2 : le rapport tenu et les écarts de chaque couplage d'une assembly.
+                        .then(Commands.literal("couplings")
+                                .then(Commands.argument("cible", EntityArgument.entity())
+                                        .executes(context -> couplings(context.getSource(),
+                                                EntityArgument.getEntity(context, "cible")))))
                         .then(Commands.literal("dev")
                                 .then(Commands.literal("reload")
                                         .executes(context -> devReload.run(context.getSource()))))
@@ -438,6 +443,9 @@ final class AxionCommands {
                                                         view -> InstanceView.NONE)))))
                         // ADR-183 D3 : figer une assembly, ou la rendre au moteur.
                         .then(Commands.literal("freeze")
+                                // ADR-183, axe Diagnostic : toutes les figées des mondes chargés, et qui les tient.
+                                .then(Commands.literal("list")
+                                        .executes(context -> frozenList(context.getSource())))
                                 .then(Commands.argument("cible", EntityArgument.entity())
                                         .executes(context -> freeze(context.getSource(),
                                                 EntityArgument.getEntity(context, "cible"), true))
@@ -925,8 +933,10 @@ final class AxionCommands {
                 .map(dev.axion.definition.Definition::scale).orElse(1.0);
         double wanted = assembly.scale();
         String pending = wanted == assembly.heldScale() ? "" : " (demandé : " + wanted + ", la reliure suit)";
+        // ADR-201 D3 : qui a demandé le facteur, s'il a été changé.
+        String cause = assembly.scaleCause() == null ? "" : ", demandé par " + assembly.scaleCause();
         source.sendSuccess(() -> Component.literal("AXION : " + assembly.definitionId() + " : facteur d'instance "
-                + assembly.heldScale() + pending + ", échelle de la definition " + own + ", échelle effective "
+                + assembly.heldScale() + pending + cause + ", échelle de la definition " + own + ", échelle effective "
                 + Math.round(own * assembly.heldScale() * 10000.0) / 10000.0 + ", lit " + assembly.compiledId()), false);
         return 1;
     }
@@ -941,7 +951,7 @@ final class AxionCommands {
             return 0;
         }
         try {
-            assembly.setScale(factor);
+            assembly.setScale(factor, dev.axion.entity.Causes.ADMIN);
         } catch (IllegalArgumentException | IllegalStateException refused) {
             source.sendFailure(Component.literal("AXION : " + refused.getMessage()));
             return 0;
@@ -1040,6 +1050,38 @@ final class AxionCommands {
     }
 
     /** Dit qui tient le gel d'une assembly (ADR-183, question K). Lecture seule. */
+    /** Lignes de {@code /axion freeze list} au plus : au-delà, le chat ne se relit plus. */
+    private static final int MAX_FROZEN_LINES = 50;
+
+    /**
+     * Dit chaque assembly figée des mondes chargés (ADR-183, axe Diagnostic) : sa definition, son UUID, sa position, sa
+     * dimension et les causes qui la tiennent. Lecture seule.
+     */
+    private static int frozenList(CommandSourceStack source) {
+        AuthoritativeThread.require();
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        for (net.minecraft.server.level.ServerLevel level : source.getServer().getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (entity instanceof AxionEntity assembly && !assembly.freezeCauses().isEmpty()) {
+                    lines.add(String.format(java.util.Locale.ROOT, "  %s %s à (%.1f, %.1f, %.1f) dans %s : %s",
+                            assembly.definitionId(), assembly.getUUID(), assembly.getX(), assembly.getY(),
+                            assembly.getZ(), level.dimension().location(), String.join(", ",
+                                    assembly.freezeCauses())));
+                }
+            }
+        }
+        int count = lines.size();
+        source.sendSuccess(() -> Component.literal("AXION : " + count + " assembly(s) figée(s) dans les mondes chargés"),
+                false);
+        for (String line : lines.subList(0, Math.min(MAX_FROZEN_LINES, count))) {
+            source.sendSuccess(() -> Component.literal(line), false);
+        }
+        if (count > MAX_FROZEN_LINES) {
+            source.sendSuccess(() -> Component.literal("  … et " + (count - MAX_FROZEN_LINES) + " autre(s)"), false);
+        }
+        return count;
+    }
+
     private static int freezeCauses(CommandSourceStack source, Entity target) {
         AuthoritativeThread.require();
         if (!(target instanceof AxionEntity assembly)) {
@@ -1527,6 +1569,16 @@ final class AxionCommands {
         return send(source, dev.axion.diag.AssemblyStateReport.data(assembly.definitionId(),
                 ForgeAxionApi.view(assembly).customData(), ContentListeners.syncedNamespaces()::contains,
                 AxionEntities.maxSyncedCustomBytes()));
+    }
+
+    private static int couplings(CommandSourceStack source, Entity target) {
+        AxionEntity assembly = compiled(source, target);
+        if (assembly == null) {
+            return 0;
+        }
+        return send(source, dev.axion.diag.AssemblyStateReport.couplings(assembly.definitionId(),
+                assembly.parameters() == null ? List.of() : assembly.parameters().couplingNames(),
+                assembly.couplingStates()));
     }
 
     private static List<String> ids(Collection<String> ids) {

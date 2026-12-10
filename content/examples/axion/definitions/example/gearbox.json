@@ -1,0 +1,86 @@
+{
+  "schema": 9,
+  "asset": "axion:models/example/gearbox.glb",
+  "kind": "static",
+  "bodies": [
+    {
+      "name": "socle",
+      "root_node": "socle"
+    }
+  ],
+  "joints": [
+    {
+      "name": "arbre_moteur",
+      "type": "revolute",
+      "a": "socle",
+      "anchor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "b_node": "pignon_moteur",
+      "motor": {
+        "speed": 2.0,
+        "damping": 200,
+        "max_force": 400
+      }
+    },
+    {
+      "name": "arbre_intermediaire",
+      "type": "revolute",
+      "a": "socle",
+      "anchor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "b_node": "roue_intermediaire"
+    },
+    {
+      "name": "arbre_sortie",
+      "type": "revolute",
+      "a": "socle",
+      "anchor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "b_node": "roue_sortie"
+    }
+  ],
+  "couplings": [
+    {
+      "name": "premier_etage",
+      "type": "gear",
+      "joints": [
+        "arbre_moteur",
+        "arbre_intermediaire"
+      ],
+      "ratio": 0.3333333333333333
+    },
+    {
+      "name": "second_etage",
+      "type": "gear",
+      "joints": [
+        "arbre_intermediaire",
+        "arbre_sortie"
+      ],
+      "ratio": 0.3333333333333333
+    }
+  ]
+}

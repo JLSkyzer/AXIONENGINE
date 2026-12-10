@@ -183,6 +183,17 @@ A **coupling** ties two already-declared joints together and imposes a speed rat
   substep, and the position keeps an error the trial measured, **0.025 rad** (1.5°) for a 2:1 gear driven by a constant
   torque. Two couplings that contradict each other — a gear loop that cannot turn — are not judged: the solver holds them
   as best it can.
+- The types are `gear` and `rack`, and the list is closed ([ADR-201](../decisions/ADR-201.md) D4): any constant-ratio
+  transmission between a rotation and a rotation (gear, belt, chain: the sign of `ratio` gives the direction) or a
+  translation is written with them; there is no coupling between two translations.
+- A complete example: `axion:example/gearbox` (`content/examples/`, loaded with `content.examples`), a two-stage reducer
+  of ratio 1/3, the motor on the small pinion; its model is written by `tools/assets/exemple_reducteur.py`.
+- **In game**, `/axion couplings <target>` tells, for each coupling, the ratio the native side holds and its speed and
+  position errors at the last tick the assembly was awake ([ADR-201](../decisions/ADR-201.md) D2).
+- The tuned ratio is saved with the assembly; the position error is not: reloaded, it holds the position it finds. A
+  predicting client receives the error of each coupling in the server's state, and replays as the server does (D1).
+- A revision of the definition may reorder or rename (through a migration) the joints: the coupling finds them by name,
+  and the ratio an instance tuned stays.
 
 ### Scale of a definition
 
@@ -230,6 +241,12 @@ assembly.setScale(0.5);   // on the server; assembly.scale() reads the factor ba
   at its size. Clients receive it, take the variant and keep the old one until it is ready: never half of one and half of
   the other.
 - A scale that **animates** (growing before your eyes) is not provided: the change is instantaneous.
+- **Who asked for it** is kept ([ADR-201](../decisions/ADR-201.md) D3): `assembly.setScale(0.5, "mymod:shrink")` names
+  its cause (`namespace:path`, like freezing), `setScale(0.5)` counts as `axion:api`, the command as `axion:admin`.
+  `assembly.scaleCause()` reads it back, `/axion scale <target>` tells it ("demandé par …"), and it is saved
+  (`axion:scale_cause`).
+- An assembly **carried** on another that changes scale stays on top: it rises or sinks with its carrier's top, at its own
+  size (GameTest `adr189_uneAssemblyPorteeResteSurSonPorteurQuiChangeDEchelle`).
 
 ### Errors, network and debugging
 

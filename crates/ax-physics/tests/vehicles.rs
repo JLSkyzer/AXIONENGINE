@@ -1695,6 +1695,7 @@ fn adr168_d1_l_etat_du_vehicule_se_relit_et_se_rend() {
     let bloc = ax_physics::state::AssemblyState {
         bodies: Vec::new(),
         joints: Vec::new(),
+        couplings: Vec::new(),
         vehicle: Some(etat.clone()),
     };
     let relu = ax_physics::state::AssemblyState::decode(&bloc.encode()).expect("lisible");
@@ -1934,6 +1935,7 @@ fn adr176_d1_l_etat_du_moteur_et_le_contact_passent_dans_le_bloc_d_etat() {
     let bloc = ax_physics::state::AssemblyState {
         bodies: Vec::new(),
         joints: Vec::new(),
+        couplings: Vec::new(),
         vehicle: Some(etat.clone()),
     };
     let relu = ax_physics::state::AssemblyState::decode(&bloc.encode()).expect("lisible");
@@ -2096,6 +2098,7 @@ fn adr176_d3_l_energie_se_relit_dans_le_bloc_d_etat_et_reste_dans_les_capacites(
     let bloc = ax_physics::state::AssemblyState {
         bodies: Vec::new(),
         joints: Vec::new(),
+        couplings: Vec::new(),
         vehicle: Some(etat.clone()),
     };
     let octets = bloc.encode();
@@ -2281,6 +2284,7 @@ fn adr176_d4_l_usure_se_relit_dans_le_bloc_d_etat_et_se_rend() {
     let bloc = ax_physics::state::AssemblyState {
         bodies: Vec::new(),
         joints: Vec::new(),
+        couplings: Vec::new(),
         vehicle: Some(etat.clone()),
     };
     let octets = bloc.encode();
@@ -2434,6 +2438,7 @@ fn adr176_d5_le_mouille_se_relit_dans_le_bloc_d_etat_et_se_rend() {
     let bloc = ax_physics::state::AssemblyState {
         bodies: Vec::new(),
         joints: Vec::new(),
+        couplings: Vec::new(),
         vehicle: Some(etat.clone()),
     };
     let octets = bloc.encode();

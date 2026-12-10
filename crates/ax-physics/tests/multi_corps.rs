@@ -781,3 +781,93 @@ fn adr183_d4_une_assembly_a_plusieurs_corps_menee_tourne_d_un_bloc() {
         "le second corps tourne autour de la racine : {ecart:?}"
     );
 }
+
+/// Ce que l'appelant fait à chaque assembly, à chaque tick, dans [`cout_des_gestes`].
+#[derive(Clone, Copy, PartialEq)]
+enum Geste {
+    Rien,
+    Force,
+    Teleportation,
+    Menee,
+}
+
+/// Le temps réel d'un tick de jeu pour 64 assemblies de deux corps, chacune recevant `geste` à chaque tick, en
+/// millisecondes : le minimum de cinq passes de 200 ticks. Le geste et le pas sont comptés ensemble, comme au serveur.
+fn cout_des_gestes(geste: Geste) -> f64 {
+    (0..5)
+        .map(|_| {
+            let mut driver = pilote(1024.0, 4096);
+            // Sous la pesanteur, toutes tombent et restent éveillées : le témoin simule autant de corps que les gestes.
+            driver.apply_dimension_env(0, Vec3::new(0.0, -9.81, 0.0), Vec3::ZERO, None);
+            let handles: Vec<Handle> = (0..64u32)
+                .map(|rang| {
+                    let handle = Handle {
+                        index: rang + 1,
+                        generation: 1,
+                    };
+                    creer(
+                        &mut driver,
+                        handle,
+                        spawn([f64::from(rang) * 6.0, 10.0, 0.0], Quat::IDENTITY),
+                        &[corps(0, Vec3::ZERO), corps(1, Vec3::new(2.0, 0.0, 0.0))],
+                        false,
+                    )
+                    .expect("assembly créée");
+                    if geste == Geste::Menee {
+                        assert!(driver.set_frozen(handle, true));
+                    }
+                    handle
+                })
+                .collect();
+            driver.set_observers(0, &[DVec3::new(192.0, 10.0, 0.0)]);
+            let debut = std::time::Instant::now();
+            for tick in 0..200u32 {
+                let t = tick as f32 * 0.05;
+                for (rang, handle) in handles.iter().enumerate() {
+                    let x = rang as f64 * 6.0;
+                    match geste {
+                        Geste::Rien => {}
+                        Geste::Force => driver.apply_force(
+                            *handle,
+                            Vec3::new(0.0, 500.0, 0.0),
+                            Vec3::ZERO,
+                            false,
+                        ),
+                        Geste::Teleportation => driver.move_assembly(
+                            *handle,
+                            DVec3::new(x, 10.0 + f64::from(t.sin()), 0.0),
+                            Quat::IDENTITY,
+                            false,
+                        ),
+                        Geste::Menee => driver.apply_set_kinematic(
+                            *handle,
+                            DVec3::new(x, 10.0, 0.0),
+                            Quat::from_rotation_y(t),
+                        ),
+                    }
+                }
+                driver.manage_activity();
+                driver.advance_all(0.05);
+            }
+            debut.elapsed().as_secs_f64() * 1e3 / 200.0
+        })
+        .fold(f64::MAX, f64::min)
+}
+
+#[test]
+#[ignore = "mesure : à lancer à la main, en release, la machine au calme"]
+fn adr183_cout_des_gestes() {
+    let rien = cout_des_gestes(Geste::Rien);
+    for (nom, geste) in [
+        ("force", Geste::Force),
+        ("téléportation", Geste::Teleportation),
+        ("menée", Geste::Menee),
+    ] {
+        let cout = cout_des_gestes(geste);
+        println!(
+            "ADR183 coût : 64 assemblies, {nom} à chaque tick : {cout:.4} ms/tick, sans geste {rien:.4} ; \
+             {:.2} µs par geste",
+            (cout - rien) * 1e3 / 64.0
+        );
+    }
+}

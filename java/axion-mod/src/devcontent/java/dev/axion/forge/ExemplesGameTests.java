@@ -24,7 +24,7 @@ public final class ExemplesGameTests {
     private static final double DESSUS_DALLE = 2.0;
 
     private static final List<String> EXEMPLES = List.of("axion:example/barrier", "axion:example/buggy",
-            "axion:example/crate", "axion:example/flag", "axion:example/winch_rope");
+            "axion:example/crate", "axion:example/flag", "axion:example/gearbox", "axion:example/winch_rope");
 
     private ExemplesGameTests() {}
 
@@ -63,6 +63,54 @@ public final class ExemplesGameTests {
                             "adhérence : " + parametres.value(Parameters.TIRES_GRIP));
                     buggy.variables().set("sport", 0);
                     helper.assertTrue(parametres.value(Parameters.ENGINE_TORQUE) == couple, "coupé : la base");
+                })
+                .thenSucceed();
+    }
+
+    /** L'angle autour de z du corps dont {@code node} est la racine, lu dans l'état publié. */
+    private static double angle(AxionEntity entite, String node) {
+        int rang = AxionEntities.nodeNames(entite.definitionId()).orElseThrow().indexOf(node);
+        float[] q = entite.netState().bodies().stream().filter(corps -> corps.node() == rang).findFirst()
+                .orElseThrow(() -> new net.minecraft.gametest.framework.GameTestAssertException("pas de corps " + node))
+                .quaternion();
+        return 2 * Math.atan2(q[2], q[3]);
+    }
+
+    /** Un écart d'angle ramené dans [-π, π[. */
+    private static double unTour(double angle) {
+        return angle - 2 * Math.PI * Math.floor((angle + Math.PI) / (2 * Math.PI));
+    }
+
+    /**
+     * T-635 (ADR-201, A67) : le réducteur d'exemple, deux étages de rapport 1/3 — la roue de sortie fait un neuvième du
+     * chemin du pignon moteur, dans le même sens (deux engrenages extérieurs).
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 400)
+    public static void leReducteurDExemple(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity reducteur = AssembliesDeTest.poser(helper, "axion:example/gearbox",
+                new Vec3(4.5, DESSUS_DALLE + 0.05, 4.5), new float[] {0f, 0f, 0f, 1f});
+        String[] roues = {"pignon_moteur", "roue_sortie"};
+        double[] dernier = new double[2];
+        double[] parcouru = new double[2];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(reducteur.netState() != null
+                        && reducteur.netState().bodies().size() == 4, "le réducteur est compilé"))
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    for (int i = 0; i < 2; i++) {
+                        dernier[i] = angle(reducteur, roues[i]);
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    for (int i = 0; i < 2; i++) {
+                        double a = angle(reducteur, roues[i]);
+                        parcouru[i] += unTour(a - dernier[i]);
+                        dernier[i] = a;
+                    }
+                    helper.assertTrue(Math.abs(parcouru[0]) > 4.0, "le pignon moteur a fait 4 rad : " + parcouru[0]);
+                    helper.assertTrue(Math.abs(parcouru[1] - parcouru[0] / 9) < 0.15 * Math.abs(parcouru[0] / 9),
+                            "la sortie fait un neuvième, même sens : moteur=" + parcouru[0] + ", sortie=" + parcouru[1]);
                 })
                 .thenSucceed();
     }

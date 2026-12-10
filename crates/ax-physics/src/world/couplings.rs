@@ -42,11 +42,10 @@ pub(super) struct CouplingEntry {
     /// Le rapport de la fiche : ce que NaN rend, et dont le signe ne change jamais.
     base_ratio: f32,
     /// Les dernières coordonnées lues de chaque joint (angle ramené à ]−π, π], ou position) ; `None` avant la première.
+    /// L'écart de position (`report.position_error`) s'accumule de leurs pas, chaque angle ramené au plus court : un
+    /// engrenage tourne de plusieurs tours, et l'écart reste petit — un client qui le reçoit du serveur (ADR-201 D1) le
+    /// continue au bit près, sans coordonnées déroulées que l'état ne porte pas.
     last: Option<[f32; 2]>,
-    /// Les mêmes, déroulées : un engrenage tourne de plusieurs tours.
-    unwound: [f32; 2],
-    /// L'écart de la combinaison des deux à la première lecture : le couplage tient ce qu'il a trouvé.
-    offset: f32,
     report: CouplingReport,
 }
 
@@ -129,8 +128,6 @@ impl PhysicsWorld {
                 ratio: spec.ratio,
                 base_ratio: spec.ratio,
                 last: None,
-                unwound: [0.0; 2],
-                offset: 0.0,
                 report: CouplingReport::default(),
             },
         );
@@ -179,11 +176,7 @@ impl PhysicsWorld {
                 continue;
             }
             entry.ratio = wanted;
-            // Le décalage se refait avec le nouveau rapport, sur les coordonnées déroulées d'aujourd'hui.
-            entry.offset = match entry.kind {
-                CouplingKind::Gear => entry.unwound[1] + wanted * entry.unwound[0],
-                CouplingKind::Rack => entry.unwound[1] - wanted * entry.unwound[0],
-            };
+            // Le couplage tient la position d'aujourd'hui sous le nouveau rapport.
             entry.report.position_error = 0.0;
             changed += 1;
         }
@@ -194,6 +187,86 @@ impl PhysicsWorld {
     #[must_use]
     pub fn coupling_ratio(&self, id: CouplingId) -> Option<f32> {
         self.couplings.get(&id.0).map(|entry| entry.ratio)
+    }
+
+    /// Les couplages d'une assembly, triés par leur rang dans la definition : l'ordre de l'état exporté (ADR-201 D1).
+    fn assembly_couplings(&self, assembly: Handle) -> Vec<u64> {
+        let mut keys: Vec<(u16, u64)> = self
+            .couplings
+            .iter()
+            .filter(|(_, entry)| entry.assembly == assembly)
+            .map(|(key, entry)| (entry.index, *key))
+            .collect();
+        keys.sort_unstable();
+        keys.into_iter().map(|(_, key)| key).collect()
+    }
+
+    /// L'écart de position de chaque couplage d'une assembly, dans l'ordre de la definition (ADR-201 D1) : ce que la
+    /// correction de dérive a encore à ramener, et que l'état exporté porte.
+    #[must_use]
+    pub(crate) fn assembly_coupling_drifts(&self, assembly: Handle) -> Vec<f32> {
+        self.assembly_couplings(assembly)
+            .into_iter()
+            .filter_map(|key| self.couplings.get(&key))
+            .map(|entry| entry.report.position_error)
+            .collect()
+    }
+
+    /// Rend à chaque couplage d'une assembly l'écart de position d'un état restauré (ADR-201 D1), dans l'ordre de la
+    /// definition. Les coordonnées se relisent aux poses posées : le couplage tient désormais **cet** écart, et sa correction
+    /// de dérive le ramène comme celle du serveur. Un couplage dont un joint est rompu garde ce qu'il a.
+    pub(crate) fn restore_coupling_drifts(&mut self, assembly: Handle, drifts: &[f32]) {
+        for (key, drift) in self.assembly_couplings(assembly).into_iter().zip(drifts) {
+            let Some(joints) = self.couplings.get(&key).map(|entry| entry.joints) else {
+                continue;
+            };
+            let (Some(first), Some(second)) = (self.reading(joints[0]), self.reading(joints[1]))
+            else {
+                continue;
+            };
+            let raw = [first.coordinate, second.coordinate];
+            let Some(entry) = self.couplings.get_mut(&key) else {
+                continue;
+            };
+            entry.last = Some(raw);
+            entry.report.position_error = *drift;
+        }
+    }
+
+    /// Ce que le dernier sous-pas a vu des couplages éveillés (ADR-201 D2), dans l'ordre de leur création : la section des
+    /// couplages de `SIM_OUT`. Un couplage est éveillé tant qu'un corps dynamique de ses deux joints l'est ; celui d'un joint rompu
+    /// se rapporte tant que l'autre joint tourne.
+    #[must_use]
+    pub fn coupling_states(&self) -> Vec<ax_model::dm::joints::CouplingState> {
+        use ax_model::dm::joints::{coupling_state_flags, CouplingState};
+        self.couplings
+            .values()
+            .filter(|entry| {
+                entry
+                    .joints
+                    .iter()
+                    .filter_map(|key| self.joints.get(key))
+                    .flat_map(|joint| joint.bodies)
+                    .any(|id| {
+                        self.inner
+                            .bodies
+                            .get(id.handle())
+                            .is_some_and(|body| body.is_dynamic() && !body.is_sleeping())
+                    })
+            })
+            .map(|entry| CouplingState {
+                handle: entry.assembly,
+                index: entry.index,
+                flags: if entry.report.broken {
+                    coupling_state_flags::BROKEN
+                } else {
+                    0
+                },
+                ratio: entry.ratio,
+                velocity_error: entry.report.velocity_error,
+                position_error: entry.report.position_error,
+            })
+            .collect()
     }
 
     /// Retire les couplages d'une assembly : ses joints partent, ils partent avec eux.
@@ -270,31 +343,23 @@ impl PhysicsWorld {
             }
             return;
         };
-        // Les coordonnées, déroulées : l'écart de position se lit depuis la première. Avant le pas, rien ne bouge encore.
+        // L'écart de position : nul à la première lecture — le couplage tient ce qu'il trouve —, puis accru de ce que la
+        // combinaison des deux pas, chaque angle ramené au plus court, a laissé. Avant le pas, rien ne bouge encore.
         let mut drift = 0.0;
         if !ahead {
             let raw = [first.coordinate, second.coordinate];
-            let combination = |unwound: [f32; 2]| match kind {
-                CouplingKind::Gear => unwound[1] + ratio * unwound[0],
-                CouplingKind::Rack => unwound[1] - ratio * unwound[0],
-            };
             let Some(entry) = self.couplings.get_mut(&key) else {
                 return;
             };
-            match entry.last {
-                None => {
-                    entry.unwound = raw;
-                    entry.offset = combination(raw);
+            if let Some(last) = entry.last {
+                let mut step = [0.0f32; 2];
+                for (rank, reading) in [&first, &second].into_iter().enumerate() {
+                    let delta = raw[rank] - last[rank];
+                    step[rank] = if reading.rotary { wrap(delta) } else { delta };
                 }
-                Some(last) => {
-                    for (rank, reading) in [&first, &second].into_iter().enumerate() {
-                        let delta = raw[rank] - last[rank];
-                        entry.unwound[rank] += if reading.rotary { wrap(delta) } else { delta };
-                    }
-                }
+                drift = entry.report.position_error + combination(kind, ratio, step);
             }
             entry.last = Some(raw);
-            drift = combination(entry.unwound) - entry.offset;
         }
 
         // L'écart de vitesse, et les lignes de la contrainte (ADR-188 D2).
@@ -405,6 +470,15 @@ fn translation_row(body: RigidBodyHandle, axis: Vec3) -> Row {
         body,
         linear: axis,
         angular: Vec3::ZERO,
+    }
+}
+
+/// La combinaison des deux coordonnées qu'un couplage tient constante : `b + r·a` pour un engrenage, `b − r·a` pour une
+/// crémaillère. Linéaire : elle vaut aussi pour leurs pas.
+fn combination(kind: CouplingKind, ratio: f32, coordinates: [f32; 2]) -> f32 {
+    match kind {
+        CouplingKind::Gear => coordinates[1] + ratio * coordinates[0],
+        CouplingKind::Rack => coordinates[1] - ratio * coordinates[0],
     }
 }
 

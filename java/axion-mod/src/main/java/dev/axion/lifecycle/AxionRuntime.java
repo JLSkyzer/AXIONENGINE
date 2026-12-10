@@ -633,6 +633,9 @@ public final class AxionRuntime {
             if (!result.states().isEmpty()) {
                 stateSink.applyAssemblyStates(tick, result.states());
             }
+            if (!result.couplings().isEmpty()) {
+                stateSink.applyCouplings(tick, result.couplings());
+            }
         }
         // R-1010 : les événements, sur ce thread, après les états — une entité liée est déjà à sa
         // place quand un effet la touche. Les faits qu'ils portent vont au journal d'abord : un

@@ -137,6 +137,8 @@ Un identifiant après le registre ne montre que son entrée. Pour une assembly p
 /axion nodes <cible> show <node> <cause>   retire une cause qui cache un node, même celle d'un mod retiré
 /axion data <cible>      les données que les mods y gardent, leur taille, et si elles partent aux clients
 /axion raycast [<de> <à>]  ce que touche un rayon, et ce que chaque mod a pris du budget des rayons
+/axion couplings <cible> chaque couplage : le rapport que le natif tient, ses écarts de vitesse et de position (ADR-201)
+/axion freeze list       toutes les assemblies figées des mondes chargés, et les causes qui les tiennent (ADR-183)
 ```
 
 ```text

@@ -367,11 +367,11 @@ tasks.register('validateJar') {
             }
         }
 
-        // R-1790 (ADR-134) : le mod embarque exactement cinq definitions de
-        // demonstration, chacune avec le modele qu'elle designe. Une sixieme, ou
-        // un modele oublie, ne se verrait qu'en jeu, et seulement avec
-        // content.examples.
-        List<String> examples = ['barrier', 'buggy', 'crate', 'flag', 'winch_rope']
+        // R-1790 (ADR-134, ADR-201 A67) : le mod embarque exactement six
+        // definitions de demonstration, chacune avec le modele qu'elle designe.
+        // Une septieme, ou un modele oublie, ne se verrait qu'en jeu, et
+        // seulement avec content.examples.
+        List<String> examples = ['barrier', 'buggy', 'crate', 'flag', 'gearbox', 'winch_rope']
         String exampleDefinitions = 'axion/definitions/example/'
         List<String> shipped = entries.findAll {
             it.startsWith(exampleDefinitions) && it.endsWith('.json')

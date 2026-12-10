@@ -54,6 +54,9 @@ public final class NativeSimulation {
     /** Schéma de {@code SIM_OUT} depuis lequel les attaches suivent les états complets (ADR-171 D6). */
     private static final int ATTACHMENTS_SINCE_SCHEMA = 7;
 
+    /** Premier schéma de {@code SIM_OUT} qui porte la section des couplages, après les attaches (ADR-201 D2). */
+    private static final int COUPLINGS_SINCE_SCHEMA = 11;
+
     private final long context;
 
     /** Réutilisé à chaque {@code collect} : aucune allocation par tick. */
@@ -190,6 +193,7 @@ public final class NativeSimulation {
                 simOut.vehicles(),
                 simOut.states(),
                 simOut.attachments(),
+                simOut.couplings(),
                 events);
     }
 
@@ -208,7 +212,7 @@ public final class NativeSimulation {
      */
     private record SimOut(List<BodyState> bodies, List<BodyBounds> bounds, List<JointState> joints,
             List<WheelReport> wheels, List<VehicleReport> vehicles, List<AssemblyStateReport> states,
-            List<AttachmentReport> attachments) {}
+            List<AttachmentReport> attachments, List<CouplingState> couplings) {}
 
     /**
      * Lit les {@code state_count} états de {@code SIM_OUT}, depuis le schéma 1 leurs emprises
@@ -223,7 +227,7 @@ public final class NativeSimulation {
     private SimOut readSimOut(int count) {
         ByteBuffer buffer = NativeBridge.acquire(context, BufferKinds.SIM_OUT, 0);
         if (buffer == null) {
-            return new SimOut(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+            return new SimOut(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
         }
         int generation = buffer.getInt(GENERATION_OFFSET);
         int schema = buffer.getInt(SCHEMA_OFFSET);
@@ -234,6 +238,7 @@ public final class NativeSimulation {
         List<VehicleReport> vehicles = List.of();
         List<AssemblyStateReport> states = List.of();
         List<AttachmentReport> attachments = List.of();
+        List<CouplingState> couplings = List.of();
         long available = Math.max(0, buffer.capacity() - BufferKinds.HEADER_BYTES);
         if ((long) count * BodyState.BYTES <= available) {
             for (int i = 0; i < count; i++) {
@@ -265,8 +270,14 @@ public final class NativeSimulation {
                                 states = AssemblyStateReport.decodeSection(buffer, statesAt);
                                 if (schema >= ATTACHMENTS_SINCE_SCHEMA) {
                                     // ADR-171 D6 : les attaches.
-                                    attachments = AttachmentReport.decodeSection(buffer,
-                                            statesAt + AssemblyStateReport.sectionBytes(states));
+                                    int attachmentsAt = statesAt + AssemblyStateReport.sectionBytes(states);
+                                    attachments = AttachmentReport.decodeSection(buffer, attachmentsAt);
+                                    if (schema >= COUPLINGS_SINCE_SCHEMA) {
+                                        // ADR-201 D2 : les couplages.
+                                        couplings = CouplingState.decodeSection(buffer, attachmentsAt
+                                                + AttachmentReport.SECTION_HEADER_BYTES
+                                                + attachments.size() * AttachmentReport.BYTES);
+                                    }
                                 }
                             }
                         }
@@ -275,7 +286,7 @@ public final class NativeSimulation {
             }
         }
         NativeBridge.release(context, BufferKinds.SIM_OUT, generation);
-        return new SimOut(bodies, bounds, joints, wheels, vehicles, states, attachments);
+        return new SimOut(bodies, bounds, joints, wheels, vehicles, states, attachments, couplings);
     }
 
     /** Lit les {@code event_count} événements d'{@code EVENTS}, puis relâche (R-322). */

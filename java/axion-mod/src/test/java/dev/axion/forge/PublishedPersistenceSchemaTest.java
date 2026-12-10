@@ -69,6 +69,7 @@ class PublishedPersistenceSchemaTest {
         AssemblyTags.putScale(stored, 0.5);
         AssemblyTags.putNodes(stored, java.util.Map.of("porte_d", new AssemblyTags.SavedNode(true, 2f,
                 new float[] {1f, 0f, 0f}, "porte_d_ouverte", List.of("ascenseur:porte"))), java.util.Set.of("porte_d"));
+        AssemblyTags.putScaleCause(stored, "atelier:agrandir");
         AssemblyTags.putView(stored,
                 new dev.axion.render.InstanceView(java.util.OptionalDouble.of(200.0), java.util.OptionalInt.of(1)));
 

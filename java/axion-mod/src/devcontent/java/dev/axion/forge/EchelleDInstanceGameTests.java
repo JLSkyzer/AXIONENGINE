@@ -3,6 +3,7 @@ package dev.axion.forge;
 import dev.axion.api.assembly.Assembly;
 import dev.axion.api.assembly.AssemblyListener;
 import dev.axion.content.ContentRegistry.ListenerEntry;
+import dev.axion.entity.Causes;
 import dev.axion.lifecycle.AxionRuntime;
 import java.util.ArrayList;
 import java.util.List;
@@ -205,7 +206,8 @@ public final class EchelleDInstanceGameTests {
                                 "l'écouteur est prévenu une fois, 1 → 0,5 : " + dits.stream().map(java.util.Arrays::toString).toList());
                         List<String> lecture = DefinitionsCommandGameTests.commande(serveur, "axion scale " + assembly.getUUID());
                         helper.assertTrue(lecture.stream().anyMatch(ligne -> ligne.contains("facteur d'instance 0.5")
-                                && ligne.contains("échelle effective 0.5")), "la lecture : " + lecture);
+                                && ligne.contains("échelle effective 0.5") && ligne.contains("demandé par axion:admin")),
+                                "la lecture : " + lecture);
                         List<String> info = DefinitionsCommandGameTests.commande(serveur, "axion defs info axion:test/echelle/cube_entier");
                         helper.assertTrue(info.stream().anyMatch(ligne -> ligne.contains("variantes d'échelle tenues : "
                                 + "axion:test/echelle/cube_entier#scale=0.5")), "defs info : " + info);
@@ -213,6 +215,65 @@ public final class EchelleDInstanceGameTests {
                         ContentListeners.publishAssembly(avant);
                         assembly.discard();
                     }
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * ADR-201 D3 : qui demande une échelle se garde avec elle — un mod qui nomme sa cause, la commande au nom de
+     * l'administrateur, l'API sans nom —, se lit par l'API et par {@code /axion scale}, se sauve et se relit ; une cause
+     * mal formée est refusée sans rien changer.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 300)
+    public static void adr201_laCauseDUneEchelleSeDitEtSeGarde(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(
+                helper, "axion:test/echelle/cube_entier", new Vec3(4.5, DESSUS_DALLE + 0.1, 4.5), DROIT);
+        Assembly vue = ForgeAxionApi.view(assembly);
+        var serveur = helper.getLevel().getServer();
+        AxionEntity[] relue = new AxionEntity[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    helper.assertTrue(vue.scaleCause().isEmpty(), "personne n'a encore changé l'échelle : " + vue.scaleCause());
+                    boolean refuse = false;
+                    try {
+                        vue.setScale(0.5, "Pas Une Cause");
+                    } catch (IllegalArgumentException refus) {
+                        refuse = true;
+                    }
+                    helper.assertTrue(refuse && assembly.scale() == 1.0 && vue.scaleCause().isEmpty(),
+                            "une cause mal formée est refusée, rien ne change : " + assembly.scale() + ", " + vue.scaleCause());
+                    vue.setScale(0.5, "atelier:reduire");
+                    helper.assertTrue(vue.scaleCause().equals(java.util.Optional.of("atelier:reduire")),
+                            "la cause du mod se lit : " + vue.scaleCause());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(tient(assembly, "axion:test/echelle/cube_entier#scale=0.5"),
+                        "reliée à la variante : " + assembly.compiledId()))
+                .thenExecute(() -> {
+                    List<String> lecture = DefinitionsCommandGameTests.commande(serveur, "axion scale " + assembly.getUUID());
+                    helper.assertTrue(lecture.stream().anyMatch(ligne -> ligne.contains("demandé par atelier:reduire")),
+                            "la commande dit qui l'a demandée, après la reliure : " + lecture);
+                    CompoundTag nbt = new CompoundTag();
+                    helper.assertTrue(assembly.save(nbt), "l'entité se sauve");
+                    helper.assertTrue("atelier:reduire".equals(nbt.getString("axion:scale_cause")),
+                            "axion:scale_cause est sauvée : " + nbt.get("axion:scale_cause"));
+                    assembly.discard();
+                    Entity copie = EntityType.create(nbt, helper.getLevel()).orElseThrow();
+                    helper.getLevel().addFreshEntity(copie);
+                    relue[0] = (AxionEntity) copie;
+                    helper.assertTrue("atelier:reduire".equals(relue[0].scaleCause()), "relue avec sa cause : "
+                            + relue[0].scaleCause());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(relue[0].hasPhysicalBounds(), "la relue est simulée"))
+                .thenExecute(() -> {
+                    DefinitionsCommandGameTests.commande(serveur, "axion scale " + relue[0].getUUID() + " 2");
+                    helper.assertTrue(relue[0].scale() == 2.0 && Causes.ADMIN.equals(relue[0].scaleCause()),
+                            "la commande demande au nom de l'administrateur : " + relue[0].scaleCause());
+                    ForgeAxionApi.view(relue[0]).setScale(1.0);
+                    helper.assertTrue(relue[0].scale() == 1.0 && Causes.API.equals(relue[0].scaleCause()),
+                            "l'API sans nom demande au nom d'axion:api : " + relue[0].scaleCause());
+                    relue[0].discard();
                 })
                 .thenSucceed();
     }
@@ -259,6 +320,58 @@ public final class EchelleDInstanceGameTests {
                             "la relue a la taille du double : " + taille(relue[0]) / taille[0]);
                     relue[0].discard();
                     helper.assertTrue(!runtime.scaleVariantsOf("axion:test/echelle/cube_entier").contains("axion:test/echelle/cube_entier#scale=2.0"), "retirée, la variante l'est");
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * ADR-189, une assembly portée par une autre (CAP-37) : un cube posé sur un autre. Le porteur double — il grandit vers
+     * le haut, son origine est au sol — : le porté se retrouve sur lui, sans être lancé. Puis le porté passe à la moitié,
+     * posé : il reste dessus. Le plus haut que le porté atteint est relevé à chaque tick et dit au journal.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 600)
+    public static void adr189_uneAssemblyPorteeResteSurSonPorteurQuiChangeDEchelle(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        String cube = "axion:test/echelle/cube_entier";
+        AxionEntity porteur = AssembliesDeTest.poser(helper, cube, new Vec3(4.5, DESSUS_DALLE + 0.01, 4.5), DROIT);
+        AxionEntity porte = AssembliesDeTest.poser(helper, cube, new Vec3(4.5, DESSUS_DALLE + 1.03, 4.5), DROIT);
+        double[] plusHaut = {Double.NEGATIVE_INFINITY};
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(porteur.hasPhysicalBounds() && porte.hasPhysicalBounds(),
+                        "les deux cubes sont simulés"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    helper.assertTrue(Math.abs(porte.getY() - porteur.getY() - 1.0) < 0.1,
+                            "le porté est posé sur le porteur : " + (porte.getY() - porteur.getY()));
+                    porteur.setScale(2.0);
+                })
+                .thenWaitUntil(() -> {
+                    plusHaut[0] = Math.max(plusHaut[0], porte.getY() - porteur.getY());
+                    helper.assertTrue(tient(porteur, cube + "#scale=2.0"), "le porteur est relié au double");
+                })
+                .thenExecuteFor(40, () -> plusHaut[0] = Math.max(plusHaut[0], porte.getY() - porteur.getY()))
+                .thenExecute(() -> {
+                    double dessus = porte.getY() - porteur.getY();
+                    double cote = Math.hypot(porte.getX() - porteur.getX(), porte.getZ() - porteur.getZ());
+                    LOGGER.info("AXION : MESURE porté sur un porteur qui double — posé à {} du pied du porteur, à {} de son"
+                            + " axe, au plus haut à {}", dessus, cote, plusHaut[0]);
+                    helper.assertTrue(Math.abs(dessus - 2.0) < 0.1, "le porté est sur le porteur doublé : " + dessus);
+                    helper.assertTrue(cote < 0.9, "le porté est resté sur le porteur, de côté : " + cote);
+                    helper.assertTrue(plusHaut[0] - dessus < 0.5, "le porté n'a pas été lancé : monté à " + plusHaut[0]
+                            + " pour se poser à " + dessus);
+                    porte.setScale(0.5);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(tient(porte, cube + "#scale=0.5"), "le porté est relié à la moitié"))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    double dessus = porte.getY() - porteur.getY();
+                    double cote = Math.hypot(porte.getX() - porteur.getX(), porte.getZ() - porteur.getZ());
+                    helper.assertTrue(Math.abs(dessus - 2.0) < 0.1, "le porté réduit reste posé dessus : " + dessus);
+                    helper.assertTrue(cote < 0.9, "le porté réduit reste sur le porteur : " + cote);
+                    helper.assertTrue(Math.abs(taille(porte) / taille(porteur) - 0.25) < 0.03,
+                            "le porté est au quart du porteur : " + taille(porte) / taille(porteur));
+                    porte.discard();
+                    porteur.discard();
                 })
                 .thenSucceed();
     }
