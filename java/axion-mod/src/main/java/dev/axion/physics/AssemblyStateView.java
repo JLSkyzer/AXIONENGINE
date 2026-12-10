@@ -9,9 +9,11 @@ import java.nio.ByteOrder;
  * contrôleurs du client lisent l'état du début du tick que le serveur a lu (D6). Le reste demeure opaque pour Java.
  *
  * <pre>
- * en-tête   16 o : version u16 | drapeaux u16 (1 : véhicule) | corps u16 | joints u16 | roues u16 | 6 o à zéro
+ * en-tête   16 o : version u16 | drapeaux u16 (1 : véhicule) | corps u16 | joints u16 | roues u16 | couplages u16
+ *                  | 4 o à zéro
  * corps     64 o : position monde f64×3 | rotation f32×4 | vitesse f32×3 | vitesse angulaire f32×3
  * joint      8 o : rompu u8 | 7 o à zéro
+ * couplage   8 o : écart de position f32 | 4 o à zéro (ADR-201 D1, version 7)
  * véhicule  96 o : entrée f32×5 | rapport demandé i8 | drapeaux u8 | conducteur u8 | contact natif u8 | moteur rad/s f32
  *                  | rapport engagé i8 | visé i8 | phase du moteur u8 | contact du pas précédent u8 | changement f32
  *                  | maintien f32 | direction f32 | patinage f32 | charge f32 | temps restant au démarreur f32
@@ -26,12 +28,14 @@ public final class AssemblyStateView {
     private static final int HEADER_BYTES = 16;
     private static final int BODY_BYTES = 64;
     private static final int JOINT_BYTES = 8;
+    private static final int COUPLING_BYTES = 8;
     private static final int VEHICLE_BYTES = 104;
     private static final int WHEEL_BYTES = 40;
     private static final int FLAGS_OFFSET = 2;
     private static final int BODIES_OFFSET = 4;
     private static final int JOINTS_OFFSET = 6;
     private static final int WHEELS_OFFSET = 8;
+    private static final int COUPLINGS_OFFSET = 10;
     private static final int FLAG_VEHICLE = 1;
 
     /** {@code ax_vehicle::engine::RPM_PER_RAD_S} : le natif rapporte le régime ainsi, en {@code f32}. */
@@ -119,7 +123,8 @@ public final class AssemblyStateView {
         }
         int joints = b.getShort(JOINTS_OFFSET) & 0xFFFF;
         int wheels = b.getShort(WHEELS_OFFSET) & 0xFFFF;
-        int at = HEADER_BYTES + bodies * BODY_BYTES + joints * JOINT_BYTES;
+        int couplings = b.getShort(COUPLINGS_OFFSET) & 0xFFFF;
+        int at = HEADER_BYTES + bodies * BODY_BYTES + joints * JOINT_BYTES + couplings * COUPLING_BYTES;
         if (state.length < at + VEHICLE_BYTES + wheels * WHEEL_BYTES) {
             return null;
         }

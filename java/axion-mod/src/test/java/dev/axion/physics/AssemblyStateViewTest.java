@@ -152,4 +152,26 @@ class AssemblyStateViewTest {
         assertTrue(AssemblyStateView.errors(blocAUneRoue(0.1), blocAUneRoue(0.1 + 0.003)).within(1, 1, 1, 1, 0.01),
                 "un cran d'écart ne corrige pas");
     }
+    /** Un bloc v7 d'un corps, d'un joint, de deux couplages et d'un véhicule à une roue (ADR-201 D1). */
+    private static byte[] blocCouple(double usure) {
+        ByteBuffer b = ByteBuffer.allocate(16 + 64 + 8 + 2 * 8 + 104 + 40).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort((short) 7).putShort((short) 1).putShort((short) 1).putShort((short) 1).putShort((short) 1)
+                .putShort((short) 2);
+        b.putFloat(16 + 64 + 8, 0.25f).putFloat(16 + 64 + 16, -0.5f);
+        int vehicule = 16 + 64 + 8 + 16;
+        b.putDouble(vehicule + 56, 30.0).putDouble(vehicule + 88, 0.25);
+        b.putDouble(vehicule + 104 + 32, usure);
+        return b.array();
+    }
+
+    @Test
+    @DisplayName("ADR-201 D1 : le véhicule se lit après les couplages du bloc v7")
+    void vehiculeApresLesCouplages() {
+        AssemblyStateView.Vehicle v = AssemblyStateView.vehicle(blocCouple(0.375));
+        assertEquals(30.0, v.store(0));
+        assertEquals(0.25, v.wet());
+        assertEquals(1, v.wheels().size());
+        assertEquals(0.375, v.wheels().get(0).wear());
+        assertEquals(0.25, AssemblyStateView.errors(blocCouple(0.125), blocCouple(0.375)).wear(), 1e-12);
+    }
 }
