@@ -68,37 +68,23 @@ contrat d'implémentation final, sections 3 et 4 ; leurs plages de lignes :
 
 ## Choix du modèle
 
-Le modèle se choisit **à l'ouverture d'une session** et ne change plus jusqu'à
-sa fin : basculer en cours de route force la relecture de toute la session.
+Aucun modèle n'est imposé. **Le modèle d'un sous-agent se choisit tâche par tâche**, au niveau qu'elle
+demande, et jamais le plus fort par défaut : le quota est partagé et un agent cher sur une tâche simple
+le gaspille (Killian, 2026-12-10).
 
-**Modèle : Opus. Effort élevé par défaut.** L'essentiel du travail est spécifié
-ligne par ligne par le cahier des charges, mais l'effort élevé n'est pas
-optionnel : ce projet interdit les raccourcis — pas de placeholder, pas de
-périmètre réduit « pour raison de coût » — et c'est vers là que dérive un modèle
-pressé.
+- **Haiku** : recherche, inventaire, relevés, lecture.
+- **Sonnet**, le cas courant : code spécifié que des tests jugent — tests, mutation, commandes de
+  diagnostic, guides, tâches Gradle, essais et mesures.
+- **Opus** : seulement quand **l'erreur serait silencieuse ou coûteuse à défaire** — frontière FFI, ABI
+  et mémoire partagée (M0.4), noyau déterministe (C-16, bit-exactitude, FMA, ordre d'itération),
+  déformation continue (M6), crash natif ou comportement indéfini, contrat `IF-xx`, `DM-xx`, `INV-xx`,
+  dépendance structurante, cible Mixin — ou quand un bug a résisté à un modèle moins fort. Quand un test
+  peut dire que c'est faux, Sonnet suffit.
 
-**Effort maximal pour les tâches ci-dessous. Claude ne peut pas changer son
-propre niveau d'effort : avant d'entamer l'une d'elles, l'annoncer à
-l'utilisateur, recommander de passer à l'effort maximal, et attendre sa réponse
-avant d'écrire du code.** Les tâches concernées portent le marqueur
-`[EFFORT MAX]` dans `tasks/todo.md`.
+Les tâches marquées `[EFFORT MAX]` dans `tasks/todo.md` se font en effort « extra » (Killian, 2026-10-17),
+sans demander à basculer.
 
-- M0.4 — frontière FFI, ABI, mémoire partagée et anneaux de transfert
-- C-16 — noyau déterministe (bit-exactitude, FMA, ordre d'itération)
-- M6 — déformation continue
-- tout crash natif : SIGSEGV, corruption mémoire, comportement indéfini —
-  celui-ci n'est pas planifiable : le signaler dès qu'il survient
-
-Le critère : **effort maximal quand l'erreur serait silencieuse ou coûteuse à
-défaire** — une divergence de bit qui ne se voit que des mois plus tard, un
-layout mémoire qu'on ne peut plus changer après M3. Quand un test peut dire que
-c'est faux, l'effort élevé suffit. Ce critère recouvre la liste du CDC de ce
-qu'un agent ne décide pas seul : contrat `IF-xx`, ABI, `DM-xx`, `INV-xx`,
-dépendance structurante, cible Mixin.
-
-Inutile de pousser au maximum sur le travail mécanique — créer des crates,
-écrire des tests déjà nommés, les tâches Gradle : le résultat est le même et le
-budget manquera sur M6.
+Quel que soit le modèle, les règles absolues ci-dessus s'appliquent : ni raccourci, ni périmètre réduit.
 
 **Si un bug résiste après trois tentatives, ne pas monter l'effort en cours de
 session.** Consigner l'état dans `tasks/todo.md` et les pistes écartées dans
