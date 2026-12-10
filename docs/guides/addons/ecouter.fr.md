@@ -265,6 +265,8 @@ et la pièce touchés. Le témoin sait ce qu'un joueur vise :
   les suivants répondent toujours, mais contre les boîtes englobantes : `approximate()` est vrai, le point et la normale
   sont ceux de la boîte, sans node ni pièce. Une action qui compte sur la forme exacte vérifie `approximate()`
   ([ADR-193](../../decisions/ADR-193.md) D3).
+- Un opérateur lance un rayon avec `/axion raycast` (droit devant, ou `/axion raycast <de> <à>`) : il dit ce qui est
+  touché et ce que chaque mod a pris du budget, rayons approchés et dépassements compris. Le tien y est sous ton modId.
 - La **pièce** est celle dont le `root_node` est le plus proche au-dessus du node touché ; elle manque hors de toute
   pièce.
 - Parti de l'intérieur d'une forme, le rayon la touche à la distance 0.

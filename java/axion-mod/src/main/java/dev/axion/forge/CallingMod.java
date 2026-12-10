@@ -10,6 +10,9 @@ import net.minecraftforge.fml.ModList;
  */
 final class CallingMod {
 
+    /** L'appelant est près du haut de la pile ; sans mod, la recherche s'arrête là plutôt qu'au fond. */
+    private static final int FRAMES = 32;
+
     private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
 
     private CallingMod() {}
@@ -17,7 +20,7 @@ final class CallingMod {
     /** {@return le mod appelant, vide s'il n'y en a aucun dans la pile} */
     static Optional<String> id() {
         return WALKER.walk(frames -> CallerMods.first(
-                frames.map(frame -> frame.getDeclaringClass().getModule().getName()),
+                frames.limit(FRAMES).map(frame -> frame.getDeclaringClass().getModule().getName()),
                 name -> ModList.get().isLoaded(name)));
     }
 

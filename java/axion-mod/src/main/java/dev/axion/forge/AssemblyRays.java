@@ -70,7 +70,8 @@ final class AssemblyRays {
         return level instanceof ServerLevel server ? server.getServer().getTickCount() : level.getGameTime();
     }
 
-    private static long limit() {
+    /** {@return {@code budgets.query_ns_per_tick}, {@code 0} sans limite ou avant que la configuration soit lue} */
+    static long limit() {
         AxionRuntime runtime = RuntimeAccess.get();
         BootstrapOutcome outcome = runtime == null ? null : runtime.outcome();
         return outcome == null || !outcome.isReady() ? 0 : outcome.config().getInt("budgets.query_ns_per_tick");
@@ -100,7 +101,29 @@ final class AssemblyRays {
         long tick = budgetTick(level);
         long limit = limit();
         boolean boxes = budget.exhausted(tick, limit);
+        // Qui le lance, lu avant de compter : le chercher n'est pas à sa charge.
+        String caller = CallingMod.id().orElse("");
         long started = System.nanoTime();
+        Optional<RayHit> hit = trace(level, from, to, excluded, exclusion, boxes);
+        budget.spend(tick, System.nanoTime() - started, limit, caller, boxes);
+        return hit;
+    }
+
+    /**
+     * Le rayon de {@code /axion raycast} : exact, au serveur, hors du budget des mods — un diagnostic ne le consomme pas.
+     */
+    static Optional<RayHit> probe(ServerLevel level, Vec3 from, Vec3 to, Assembly excluded) {
+        AuthoritativeThread.require();
+        if (!(to.subtract(from).length() > 0.0)) {
+            return Optional.empty();
+        }
+        return trace(level, from, to, excluded, RayExclusion.ENSEMBLE, false);
+    }
+
+    private static Optional<RayHit> trace(Level level, Vec3 from, Vec3 to, Assembly excluded, RayExclusion exclusion,
+            boolean boxes) {
+        boolean client = level.isClientSide();
+        Vec3 motion = to.subtract(from);
         Set<UUID> through = through(level, excluded, exclusion);
         AxionEntity touched = null;
         Touch best = null;
@@ -119,7 +142,6 @@ final class AssemblyRays {
                 touched = assembly;
             }
         }
-        budget.spend(tick, System.nanoTime() - started, limit);
         if (best == null) {
             return Optional.empty();
         }

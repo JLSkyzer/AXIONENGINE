@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.axion.diag.JavaMetrics;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -48,6 +49,37 @@ class QueryBudgetTest {
         assertFalse(budget.exhausted(3, 0));
         assertEquals(0, metric.overruns().value());
         assertEquals(Long.MAX_VALUE, metric.consumed().value());
+    }
+
+    @Test
+    @DisplayName("ADR-193, Propriété : le temps de chaque mod, ses rayons approchés et les dépassements qu'il a causés")
+    void parMod() {
+        budget.spend(1, 600, 1_000, "radar", false);
+        budget.spend(1, 600, 1_000, "phare", false);
+        budget.spend(1, 10, 1_000, "radar", true);
+        assertEquals(Map.of("radar", new QueryBudget.Usage(2, 610, 1, 0), "phare", new QueryBudget.Usage(1, 600, 0, 1)),
+                budget.usage());
+        assertEquals(1_210, budget.spent(1));
+        assertEquals(0, budget.spent(2), "un autre tick n'a encore rien pris");
+
+        budget.spend(2, 1_500, 1_000, "radar", false);
+        assertEquals(new QueryBudget.Usage(3, 2_110, 1, 1), budget.usage().get("radar"), "cumulé d'un tick à l'autre");
+        budget.forget();
+        assertEquals(2, budget.usage().size(), "oublier le tick garde les comptes");
+    }
+
+    @Test
+    @DisplayName("Un temps négatif compte zéro, et les cumuls ne débordent pas")
+    void bornes() {
+        budget.spend(1, 100, 0, "radar", false);
+        budget.spend(1, -5, 0, "radar", false);
+        assertEquals(100, budget.usage().get("radar").nanos(), "un temps négatif ne retire rien");
+        assertEquals(100, budget.spent(1));
+        budget.spend(1, Long.MAX_VALUE, 0, "radar", false);
+        budget.spend(1, Long.MAX_VALUE, 0, "radar", false);
+        assertEquals(new QueryBudget.Usage(4, Long.MAX_VALUE, 0, 0), budget.usage().get("radar"));
+        budget.spend(1, 1, 0);
+        assertEquals(1, budget.usage().size(), "sans appelant, rien n'est attribué");
     }
 
     @Test

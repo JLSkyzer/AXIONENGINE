@@ -263,6 +263,8 @@ the part it hits. The witness knows what a player aims at:
   rays still answer, but against bounding boxes: `approximate()` is true, the point and the normal are the box's, with
   no node nor part. An action that relies on the exact shape checks `approximate()`
   ([ADR-193](../../decisions/ADR-193.md) D3).
+- An operator casts a ray with `/axion raycast` (straight ahead, or `/axion raycast <from> <to>`): it tells what is hit
+  and what each mod took of the budget, approximate rays and overruns included. Yours are listed under your mod id.
 - The **part** is the one whose `root_node` is the closest above the node hit; it is empty outside any part.
 - Starting inside a shape, the ray hits it at distance 0.
 - The same call works on the server and on the player's side. There, it aims at the definition's shapes placed where the

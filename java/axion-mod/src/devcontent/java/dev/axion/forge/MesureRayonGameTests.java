@@ -60,6 +60,10 @@ public final class MesureRayonGameTests {
                     try {
                         // La première passe chauffe, la seconde se lit.
                         for (String passe : new String[] {"chauffe", "mesure"}) {
+                            // Chercher quel mod lance un rayon, compté à part de son temps : ici aucun, le cas le plus
+                            // long, la pile parcourue jusqu'à sa borne.
+                            mesurer(passe + " : chercher le mod appelant, sans mod dans la pile", () ->
+                                    helper.assertTrue(CallingMod.id().isEmpty(), "aucun mod"));
                             mesurer(passe + " : exact, à la verticale d'une remorque", () -> {
                                 budget.forget();
                                 helper.assertTrue(rayons.raycast(level, depart, depart.add(chute)).isPresent(),

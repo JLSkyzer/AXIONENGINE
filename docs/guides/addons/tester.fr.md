@@ -133,9 +133,10 @@ Un identifiant après le registre ne montre que son entrée. Pour une assembly p
 
 ```text
 /axion nodes <cible>     les nodes que les actions ou l'API ont changés : caché (par quelles causes), remplacé,
-                         émission, teinte
+                         émission, teinte, et qui a fait le dernier geste
 /axion nodes <cible> show <node> <cause>   retire une cause qui cache un node, même celle d'un mod retiré
 /axion data <cible>      les données que les mods y gardent, leur taille, et si elles partent aux clients
+/axion raycast [<de> <à>]  ce que touche un rayon, et ce que chaque mod a pris du budget des rayons
 ```
 
 ```text

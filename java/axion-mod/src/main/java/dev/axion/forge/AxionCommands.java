@@ -193,6 +193,14 @@ final class AxionCommands {
                                                                         StringArgumentType.getString(context, "node"),
                                                                         StringArgumentType.getString(context,
                                                                                 "cause"))))))))
+                        // ADR-193, axe Diagnostic : ce que touche un rayon, et qui prend le budget.
+                        .then(Commands.literal("raycast")
+                                .executes(context -> raycast(context.getSource(), null, null))
+                                .then(Commands.argument("de", Vec3Argument.vec3())
+                                        .then(Commands.argument("a", Vec3Argument.vec3())
+                                                .executes(context -> raycast(context.getSource(),
+                                                        Vec3Argument.getVec3(context, "de"),
+                                                        Vec3Argument.getVec3(context, "a"))))))
                         .then(Commands.literal("data")
                                 .then(Commands.argument("cible", EntityArgument.entity())
                                         .executes(context -> data(context.getSource(),
@@ -1447,8 +1455,9 @@ final class AxionCommands {
         if (assembly == null) {
             return 0;
         }
+        java.util.Map<String, Integer> named = assembly.namedNodes();
         return send(source, dev.axion.diag.AssemblyStateReport.nodes(assembly.definitionId(),
-                ForgeAxionApi.view(assembly).nodes()));
+                ForgeAxionApi.view(assembly).nodes(), node -> assembly.nodeAuthor(named.get(node))));
     }
 
     /**
@@ -1480,6 +1489,34 @@ final class AxionCommands {
                 : cause + " retirée ; " + node + " reste caché par : " + String.join(", ", rest);
         source.sendSuccess(() -> Component.literal("AXION : " + reply), true);
         return 1;
+    }
+
+    /** La portée de {@code /axion raycast} sans points, en blocs. */
+    private static final double RAYCAST_REACH = 64.0;
+
+    /**
+     * Ce que touche un rayon des assemblies, et ce que les rayons des mods ont pris du budget (ADR-193). Sans points :
+     * depuis les yeux de l'appelant, droit devant ; ce qu'il conduit et ce qui y est attaché sont traversés. Lecture
+     * seule, hors budget.
+     */
+    private static int raycast(CommandSourceStack source, Vec3 from, Vec3 to) {
+        AuthoritativeThread.require();
+        Entity caller = source.getEntity();
+        if (from == null) {
+            from = caller != null ? caller.getEyePosition() : source.getPosition();
+            Vec3 look = caller != null ? caller.getLookAngle() : Vec3.directionFromRotation(source.getRotation());
+            to = from.add(look.scale(RAYCAST_REACH));
+        }
+        dev.axion.api.assembly.Assembly ridden = caller != null && caller.getRootVehicle() instanceof AxionEntity seat
+                ? ForgeAxionApi.view(seat) : null;
+        java.util.Optional<dev.axion.diag.RayReport.Hit> hit = AssemblyRays.probe(source.getLevel(), from, to, ridden)
+                .map(found -> new dev.axion.diag.RayReport.Hit(
+                        found.assembly().definition().id().toString(), found.assembly().id(),
+                        found.distance(), found.point(), found.normal(), found.node(), found.part()));
+        dev.axion.physics.QueryBudget server = AssemblyRays.budgetOf(false);
+        return send(source, dev.axion.diag.RayReport.lines(from, to, hit,
+                server.spent(AssemblyRays.budgetTick(source.getLevel())), AssemblyRays.limit(), server.usage(),
+                AssemblyRays.budgetOf(true).usage()));
     }
 
     private static int data(CommandSourceStack source, Entity target) {

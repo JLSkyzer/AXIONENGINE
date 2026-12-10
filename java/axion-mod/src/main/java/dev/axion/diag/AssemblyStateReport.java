@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import net.minecraft.world.phys.Vec3;
 
@@ -21,12 +22,23 @@ public final class AssemblyStateReport {
     private AssemblyStateReport() {}
 
     /**
-     * {@return les nodes changés, une ligne chacun, dans l'ordre du modèle}
+     * {@return les nodes changés, une ligne chacun, dans l'ordre du modèle, sans auteur}
      *
      * @param definitionId la definition de l'assembly
      * @param nodes ses nodes
      */
     public static List<String> nodes(String definitionId, Nodes nodes) {
+        return nodes(definitionId, nodes, node -> Optional.empty());
+    }
+
+    /**
+     * {@return les nodes changés, une ligne chacun, dans l'ordre du modèle}
+     *
+     * @param definitionId la definition de l'assembly
+     * @param nodes ses nodes
+     * @param author qui a changé un node en dernier depuis que l'assembly est chargée, vide sans le savoir
+     */
+    public static List<String> nodes(String definitionId, Nodes nodes, Function<String, Optional<String>> author) {
         List<String> changed = new ArrayList<>();
         for (String node : nodes.names()) {
             List<String> state = new ArrayList<>();
@@ -38,7 +50,8 @@ public final class AssemblyStateReport {
             nodes.emissive(node).ifPresent(value -> state.add(String.format(Locale.ROOT, "émission %.2f", value)));
             nodes.color(node).ifPresent(rgb -> state.add(color(rgb)));
             if (!state.isEmpty()) {
-                changed.add("  " + node + " : " + String.join(", ", state));
+                changed.add("  " + node + " : " + String.join(", ", state)
+                        + author.apply(node).map(who -> " — dernier geste : " + who).orElse(""));
             }
         }
         List<String> lines = new ArrayList<>();

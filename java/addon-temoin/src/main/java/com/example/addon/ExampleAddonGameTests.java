@@ -286,6 +286,67 @@ public final class ExampleAddonGameTests {
     }
     // --8<-- [end:hide]
 
+    /** The commands name this mod: who changed a node last, and what its rays took of the ray budget. */
+    @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 200)
+    public static void theCommandsNameThisMod(GameTestHelper helper) {
+        Assembly buggy = AxionGameTests.spawn(helper, "axion:example/buggy",
+                new Vec3(4.5, AxionGameTests.DESSUS_DALLE, 6.0));
+        helper.startSequence()
+                // The ray tests the shapes the physics holds: wait until it finds the buggy.
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(!buggy.nodes().names().isEmpty(), "not compiled yet");
+                    Vec3 centre = buggy.entity().getBoundingBox().getCenter();
+                    var hit = AxionApi.get().physics()
+                            .raycast(helper.getLevel(), centre.add(0, 6, 0), centre.add(0, -6, 0), null);
+                    helper.assertTrue(hit.isPresent() && hit.get().assembly().id().equals(buggy.id()), "no hit yet");
+                })
+                .thenExecute(() -> {
+                    String part = buggy.nodes().names().get(0);
+                    buggy.nodes().setEmissive(part, 2.0);
+                    Vec3 above = buggy.entity().getBoundingBox().getCenter().add(0, 6, 0);
+                    String nodes = String.join("\n", command(helper, "axion nodes " + buggy.id()));
+                    helper.assertTrue(nodes.contains("— dernier geste : " + ExampleAddon.MOD_ID), nodes);
+                    String ray = String.join("\n",
+                            command(helper, "axion raycast " + coordinates(above) + " "
+                                    + coordinates(above.add(0, -12, 0))));
+                    helper.assertTrue(ray.contains("touche axion:example/buggy " + buggy.id()), ray);
+                    helper.assertTrue(ray.contains("    " + ExampleAddon.MOD_ID + " : "), ray);
+                })
+                .thenSucceed();
+    }
+
+    private static String coordinates(Vec3 at) {
+        return String.format(java.util.Locale.ROOT, "%.4f %.4f %.4f", at.x, at.y, at.z);
+    }
+
+    private static java.util.List<String> command(GameTestHelper helper, String line) {
+        java.util.List<String> output = new java.util.ArrayList<>();
+        net.minecraft.commands.CommandSource collector = new net.minecraft.commands.CommandSource() {
+            @Override
+            public void sendSystemMessage(net.minecraft.network.chat.Component message) {
+                output.add(message.getString());
+            }
+
+            @Override
+            public boolean acceptsSuccess() {
+                return true;
+            }
+
+            @Override
+            public boolean acceptsFailure() {
+                return true;
+            }
+
+            @Override
+            public boolean shouldInformAdmins() {
+                return false;
+            }
+        };
+        var server = helper.getLevel().getServer();
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSource(collector), line);
+        return output;
+    }
+
     // --8<-- [start:source_test]
     /** The mod's source, read like any source of the engine: half the mass times the speed squared, in kJ. */
     @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 200)

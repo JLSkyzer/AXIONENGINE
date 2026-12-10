@@ -877,6 +877,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         reboundFrom = from;
         held = null;
         nodesRestored = false;
+        // Les index des nodes sont ceux de la variante d'avant.
+        nodeAuthors.clear();
         // ADR-178 : les poses gardées pour porter sont celles de la definition d'avant.
         carryHistory.clear();
         readAdditionalSaveData(snapshot);
@@ -1224,6 +1226,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private dev.axion.net.NodeStates nodeStates = dev.axion.net.NodeStates.NONE;
     /** Vrai une fois l'état gardé par nom relu contre la definition compilée (serveur). */
     private boolean nodesRestored;
+    /** Qui a changé chaque node en dernier, au serveur, pour le diagnostic (ADR-190, Propriété) ; non sauvegardé. */
+    private final java.util.Map<Integer, String> nodeAuthors = new java.util.HashMap<>();
     /** La révision d'avant, le temps d'une reliure à chaud ({@link #rebind}) ; {@link #NOT_REBOUND} hors d'elle. */
     private static final int NOT_REBOUND = -1;
     private int reboundFrom = NOT_REBOUND;
@@ -1302,6 +1306,21 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
+     * Note qui vient de changer un node.
+     *
+     * @param node son index
+     * @param author le mod, ou l'action ; vide si on ne le sait pas, ce qui efface l'auteur d'avant
+     */
+    void noteNodeAuthor(int node, java.util.Optional<String> author) {
+        author.ifPresentOrElse(who -> nodeAuthors.put(node, who), () -> nodeAuthors.remove(node));
+    }
+
+    /** {@return qui a changé ce node en dernier depuis que l'assembly est chargée, vide sans le savoir} */
+    java.util.Optional<String> nodeAuthor(int node) {
+        return java.util.Optional.ofNullable(nodeAuthors.get(node));
+    }
+
+    /**
      * Remplace l'état des nodes par celui qu'un mod change par l'API (serveur, ADR-190 D5) ; il part avec le snapshot
      * suivant et se sauvegarde.
      *
@@ -1332,6 +1351,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     void runActions(List<Seating.NodeAction> actions, String writer, Player actor) {
         dev.axion.net.NodeStates next = nodeStates();
+        // Les nodes que la liste change elle-même ; notés une fois la liste acceptée.
+        List<Integer> written = new ArrayList<>();
         try {
             for (Seating.NodeAction action : actions) {
                 if (action.kind() == Seating.NodeActionKind.ADDON) {
@@ -1358,6 +1379,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     setWearByName(action.name().isEmpty() ? null : action.name(), action.value());
                     continue;
                 }
+                if (action.kind() != Seating.NodeActionKind.EMIT) {
+                    written.add(action.node());
+                    if (action.kind() == Seating.NodeActionKind.SWAP && action.with() >= 0) {
+                        written.add(action.with());
+                    }
+                }
                 // CAP-39 : une action de definition cache et montre sous axion:action, jamais la cause d'un mod.
                 next = switch (action.kind()) {
                     case HIDE -> next.hide(action.node(), dev.axion.entity.NodeCauses.ACTION);
@@ -1374,6 +1401,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             return;
         }
         nodeStates = next;
+        written.forEach(node -> noteNodeAuthor(node, java.util.Optional.of("une action de definition")));
     }
 
     /** Les déclencheurs des animations de la definition, relus quand elle change (ADR-174 D4). */

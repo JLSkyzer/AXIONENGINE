@@ -103,6 +103,17 @@ class AssemblyStateReportTest {
     }
 
     @Test
+    @DisplayName("ADR-190, Propriété : un node changé dit qui a fait le dernier geste, quand on le sait")
+    void leDernierGeste() {
+        Nodes nodes = new FauxNodes(List.of("porte", "phare", "roue"), Set.of(), Map.of("porte", 1.0, "phare", 3.0),
+                Map.of(), Map.of());
+        assertEquals(List.of("  porte : émission 1.00", "  phare : émission 3.00 — dernier geste : eclairage"),
+                AssemblyStateReport.nodes("mymod:car", nodes,
+                        node -> Optional.ofNullable(Map.of("phare", "eclairage", "roue", "autre").get(node)))
+                        .subList(1, 3));
+    }
+
+    @Test
     @DisplayName("Aucun node changé : le modèle est à son état de départ")
     void aucunNodeChange() {
         Nodes nodes = new FauxNodes(List.of("caisse"), Set.of(), Map.of(), Map.of(), Map.of());

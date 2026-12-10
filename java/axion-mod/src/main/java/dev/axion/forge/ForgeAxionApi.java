@@ -243,7 +243,8 @@ public final class ForgeAxionApi implements AxionApi {
             return entity.nodeStates().of(index);
         }
 
-        private void change(java.util.function.Function<dev.axion.net.NodeStates, dev.axion.net.NodeStates> change) {
+        private void change(java.util.function.Function<dev.axion.net.NodeStates, dev.axion.net.NodeStates> change,
+                int... nodes) {
             dev.axion.net.NodeStates current = entity.nodeStates();
             dev.axion.net.NodeStates changed;
             try {
@@ -255,6 +256,12 @@ public final class ForgeAxionApi implements AxionApi {
                         + " causes par node : " + full.getMessage(), full);
             }
             entity.setNodeStates(changed);
+            java.util.Optional<String> author = CallingMod.id();
+            for (int node : nodes) {
+                if (node >= 0) {
+                    entity.noteNodeAuthor(node, author);
+                }
+            }
         }
 
         @Override
@@ -302,21 +309,21 @@ public final class ForgeAxionApi implements AxionApi {
         public void show(String node) {
             int index = index(node);
             String cause = CallingMod.cause();
-            change(states -> states.show(index, cause));
+            change(states -> states.show(index, cause), index);
         }
 
         @Override
         public void hide(String node, String cause) {
             int index = index(node);
             dev.axion.entity.NodeCauses.check(cause);
-            change(states -> states.hide(index, cause));
+            change(states -> states.hide(index, cause), index);
         }
 
         @Override
         public void show(String node, String cause) {
             int index = index(node);
             dev.axion.entity.NodeCauses.check(cause);
-            change(states -> states.release(index, cause));
+            change(states -> states.release(index, cause), index);
         }
 
         @Override
@@ -334,7 +341,7 @@ public final class ForgeAxionApi implements AxionApi {
                         + " l'original revient");
             }
             String cause = CallingMod.cause();
-            change(states -> states.swapped(index, replacement, cause));
+            change(states -> states.swapped(index, replacement, cause), index, replacement);
         }
 
         @Override
@@ -344,7 +351,7 @@ public final class ForgeAxionApi implements AxionApi {
                 throw new IllegalArgumentException("l'émission est un nombre de 0 à "
                         + dev.axion.net.NodeStates.MAX_EMISSIVE + " : " + value);
             }
-            change(states -> states.material(index, (float) value, null));
+            change(states -> states.material(index, (float) value, null), index);
         }
 
         @Override
@@ -358,7 +365,7 @@ public final class ForgeAxionApi implements AxionApi {
                 }
             }
             float[] color = {(float) rgb.x, (float) rgb.y, (float) rgb.z};
-            change(states -> states.material(index, Float.NaN, color));
+            change(states -> states.material(index, Float.NaN, color), index);
         }
     }
 
