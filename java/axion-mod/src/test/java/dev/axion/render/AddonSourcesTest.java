@@ -110,6 +110,12 @@ class AddonSourcesTest {
         assertEquals(0.0, lire("monmod:fragile"));
         reponse[0] = 5.0;
         assertEquals(5.0, lire("monmod:fragile"), "un succès efface les fautes");
+        // Deux fautes neuves puis un succès : s'il restait les deux d'avant, la troisième aurait désactivé la source.
+        reponse[0] = Double.NaN;
+        assertEquals(0.0, lire("monmod:fragile"));
+        assertEquals(0.0, lire("monmod:fragile"));
+        reponse[0] = 5.0;
+        assertEquals(5.0, lire("monmod:fragile"));
         reponse[0] = -1.0;
         assertEquals(0.0, lire("monmod:fragile"));
         reponse[0] = Double.POSITIVE_INFINITY;
@@ -122,8 +128,43 @@ class AddonSourcesTest {
     @Test
     @DisplayName("D1 : deux sources qui se lisent l'une l'autre ne débordent pas la pile : la boucle est une faute")
     void uneBoucleEstUneFaute() {
-        publier(Map.of("aa:x", view -> view.source("bb:y") + 1, "bb:y", view -> view.source("aa:x") + 1));
-        assertTrue(Double.isFinite(lire("aa:x")));
+        publier(Map.of("aa:x", view -> view.source("bb:y") + 1, "bb:y", view -> view.source("aa:x") + 1,
+                "cc:z", view -> 7.0));
+        assertEquals(0.0, lire("aa:x"));
+        assertEquals(7.0, lire("cc:z"), "après une boucle, une source sans boucle se lit");
+    }
+
+    @Test
+    @DisplayName("D1 : toutes les sources d'une boucle sont fautives, la dernière lue comprise")
+    void toutesLesSourcesDUneBoucle() {
+        double[] recu = {Double.NaN};
+        publier(Map.of("aa:x", view -> {
+            recu[0] = view.source("bb:y");
+            return 1.0;
+        }, "bb:y", view -> view.source("aa:x") + 7));
+        assertEquals(0.0, lire("aa:x"));
+        assertEquals(0.0, recu[0], "la dernière de la boucle vaut 0 chez celle qui l'a lue");
+    }
+
+    @Test
+    @DisplayName("D1 : une boucle passée ne compte plus : la source qui n'en fait plus partie rend sa valeur")
+    void uneBouclePasseeSOublie() {
+        boolean[] boucle = {true};
+        publier(Map.of("aa:parfois", view -> boucle[0] ? view.source("aa:parfois") + 1 : 3.0));
+        assertEquals(0.0, lire("aa:parfois"));
+        boucle[0] = false;
+        assertEquals(3.0, lire("aa:parfois"));
+    }
+
+    @Test
+    @DisplayName("D1 : une source qui en lit une prise dans une boucle n'est pas la fautive")
+    void quiLitUneBoucleNEstPasFautif() {
+        publier(Map.of("aa:boucle", view -> view.source("aa:boucle") + 1,
+                "bb:lectrice", view -> view.source("aa:boucle") + 5));
+        for (int image = 0; image < 5; image++) {
+            assertEquals(5.0, lire("bb:lectrice"), "image " + image + " : la boucle vaut 0, la lectrice sa valeur");
+        }
+        assertEquals(0.0, lire("aa:boucle"));
     }
 
     @Test

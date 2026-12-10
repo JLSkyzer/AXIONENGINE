@@ -61,8 +61,39 @@ class CustomDataMessageTest {
         assertThrows(IllegalArgumentException.class, () -> new CustomDataMessage(trop));
         assertThrows(IllegalArgumentException.class, () -> new CustomDataMessage.Entry(-1, "garage", null));
         assertThrows(IllegalArgumentException.class, () -> new CustomDataMessage.Entry(1, "Garage", null));
+        assertEquals(64, new CustomDataMessage.Entry(1, "a".repeat(64), null).namespace().length());
+        assertThrows(IllegalArgumentException.class, () -> new CustomDataMessage.Entry(1, "a".repeat(65), null));
         assertThrows(IllegalArgumentException.class,
                 () -> new CustomDataMessage.Entry(1, "garage", new byte[CustomDataMessage.MAX_VALUE_BYTES + 1]));
+    }
+
+    @Test
+    @DisplayName("D3 : la liste d'un message est copiée : l'appelant ne la change plus")
+    void listeCopiee() {
+        List<CustomDataMessage.Entry> entrees = new ArrayList<>();
+        entrees.add(new CustomDataMessage.Entry(1, "garage", null));
+        CustomDataMessage message = new CustomDataMessage(entrees);
+        entrees.clear();
+        assertEquals(1, message.entries().size());
+    }
+
+    @Test
+    @DisplayName("R-1650 : un compte au-delà de 256 entrées se refuse à la lecture, entrées présentes")
+    void tropDEntreesALaLecture() throws MalformedPacketException {
+        List<CustomDataMessage.Entry> pleines = new ArrayList<>();
+        for (int i = 0; i < CustomDataMessage.MAX_ENTRIES; i++) {
+            pleines.add(new CustomDataMessage.Entry(1, "g", null));
+        }
+        byte[] plein = new CustomDataMessage(pleines).encode();
+        assertEquals(256, CustomDataMessage.decode(plein).entries().size());
+        // 256 s'écrit 0x80 0x02 après le genre : 257, 0x81 0x02, avec une entrée de plus à la suite.
+        assertEquals((byte) 0x80, plein[1]);
+        assertEquals((byte) 0x02, plein[2]);
+        int entree = (plein.length - 3) / CustomDataMessage.MAX_ENTRIES;
+        byte[] trop = Arrays.copyOf(plein, plein.length + entree);
+        trop[1] = (byte) 0x81;
+        System.arraycopy(plein, 3, trop, plein.length, entree);
+        assertThrows(MalformedPacketException.class, () -> CustomDataMessage.decode(trop));
     }
 
     private static int indice(byte[] octets, byte cherche) {

@@ -497,7 +497,7 @@ public final class DefinitionRegistry {
             Optional<String> refusal;
             try {
                 refusal = Objects.requireNonNull(validator.get().refusal(found.section()), "réponse nulle");
-            } catch (RuntimeException failure) {
+            } catch (RuntimeException | LinkageError | StackOverflowError failure) {
                 throw DefinitionException.invalid(found.path(), "section refusée : le validateur du mod « "
                         + found.owner() + " » a échoué (" + failure + ")");
             }

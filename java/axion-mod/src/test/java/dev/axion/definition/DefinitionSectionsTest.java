@@ -113,6 +113,18 @@ class DefinitionSectionsTest {
         assertTrue(leve.getMessage().contains("garage") && leve.getMessage().contains("cassé"), leve.getMessage());
         DefinitionException rien = assertThrows(DefinitionException.class, () -> lire(PORTES, garage(section -> null)));
         assertTrue(rien.getMessage().contains("garage"), rien.getMessage());
+        // Quelle que soit l'exception, et le lien qui casse ou la pile qui déborde d'un mod compilé contre une autre
+        // version : le chargement des definitions continue.
+        for (Throwable panne : new Throwable[] {new NullPointerException("vide"), new NoSuchMethodError("absente"),
+                new StackOverflowError("récursion")}) {
+            DefinitionException refus = assertThrows(DefinitionException.class, () -> lire(PORTES, garage(section -> {
+                if (panne instanceof Error erreur) {
+                    throw erreur;
+                }
+                throw (RuntimeException) panne;
+            })), panne.toString());
+            assertTrue(refus.getMessage().contains(panne.getMessage()), refus.getMessage());
+        }
     }
 
     @Test

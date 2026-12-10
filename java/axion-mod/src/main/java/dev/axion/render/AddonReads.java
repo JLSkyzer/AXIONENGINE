@@ -2,7 +2,9 @@ package dev.axion.render;
 
 import dev.axion.api.vehicle.VehicleView;
 import dev.axion.definition.VehicleExtensions;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,10 +26,10 @@ public final class AddonReads {
     private static final Set<String> disabled = ConcurrentHashMap.newKeySet();
     private static final ThreadLocal<Reading> current = ThreadLocal.withInitial(Reading::new);
 
-    /** Les sources en cours de lecture sur ce thread, et s'il s'y est refermé une boucle. */
+    /** Les sources en cours de lecture sur ce thread, la plus ancienne d'abord, et celles prises dans une boucle. */
     private static final class Reading {
-        private final Set<String> active = new HashSet<>();
-        private boolean looped;
+        private final List<String> active = new ArrayList<>();
+        private final Set<String> looped = new HashSet<>();
     }
 
     private AddonReads() {}
@@ -53,13 +55,16 @@ public final class AddonReads {
             return 0.0;
         }
         Reading reading = current.get();
-        if (!reading.active.add(entry.id())) {
-            reading.looped = true;
+        int first = reading.active.indexOf(entry.id());
+        if (first >= 0) {
+            // La boucle va de cette source à la dernière lue : celles d'avant ne font que la lire, sans faute.
+            reading.looped.addAll(reading.active.subList(first, reading.active.size()));
             return 0.0;
         }
+        reading.active.add(entry.id());
         try {
             double value = entry.source().value(view);
-            if (reading.looped) {
+            if (reading.looped.contains(entry.id())) {
                 return fault(entry, "une boucle de sources qui se lisent entre elles");
             }
             if (!Double.isFinite(value)) {
@@ -70,10 +75,8 @@ public final class AddonReads {
         } catch (RuntimeException | LinkageError | StackOverflowError failure) {
             return fault(entry, failure.toString());
         } finally {
-            reading.active.remove(entry.id());
-            if (reading.active.isEmpty()) {
-                reading.looped = false;
-            }
+            reading.active.remove(reading.active.size() - 1);
+            reading.looped.remove(entry.id());
         }
     }
 

@@ -45,6 +45,28 @@ class SyncedCustomDataTest {
     }
 
     @Test
+    @DisplayName("D3 : un retrait ne se signale que s'il retire quelque chose d'un espace envoyé")
+    void retraitSansEffet() {
+        seen.remove("garage");
+        assertEquals(List.of(), changes, "un espace envoyé absent : rien n'a changé");
+        assertTrue(seen.put("autre", new byte[] {1}));
+        seen.remove("autre");
+        assertTrue(seen.get("autre").isEmpty());
+        assertEquals(List.of(), changes, "un espace non envoyé, même retiré, ne part pas");
+    }
+
+    @Test
+    @DisplayName("D3 : un nom d'espace invalide est refusé par une exception avant le plafond d'envoi, quels que "
+            + "soient les espaces envoyés")
+    void nomInvalideAvantLePlafond() {
+        SyncedCustomData tout = new SyncedCustomData(table, namespace -> true, () -> 4, changes::add);
+        assertThrows(IllegalArgumentException.class, () -> tout.put("Garage", new byte[5]),
+                "un nom invalide n'est pas une valeur trop grosse");
+        assertTrue(table.namespaces().isEmpty());
+        assertEquals(List.of(), changes);
+    }
+
+    @Test
     @DisplayName("D3 : ce qui part est la valeur présente, si elle tient sous le plafond ; une table relue trop grosse "
             + "ne part pas")
     void ceQuiPart() {

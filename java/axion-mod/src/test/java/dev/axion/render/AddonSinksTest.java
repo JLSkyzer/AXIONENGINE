@@ -120,6 +120,28 @@ class AddonSinksTest {
         assertEquals(List.of(3.0), recues);
     }
 
+    @Test
+    @DisplayName("D2 : un succès efface les fautes : deux avant, deux après, le puits reçoit encore")
+    void unSuccesEfface() {
+        List<Double> recues = new ArrayList<>();
+        boolean[] casse = {true};
+        VehicleExtensions.ChannelEntry entree = new VehicleExtensions.ChannelEntry("monmod:fragile", "monmod",
+                output -> {
+                    if (casse[0]) {
+                        throw new IllegalStateException("cassé");
+                    }
+                    recues.add(output.value());
+                });
+        for (int tour = 0; tour < 2; tour++) {
+            casse[0] = true;
+            AddonSinks.send(entree, sortie(1.0));
+            AddonSinks.send(entree, sortie(2.0));
+            casse[0] = false;
+            AddonSinks.send(entree, sortie(3.0 + tour));
+        }
+        assertEquals(List.of(3.0, 4.0), recues);
+    }
+
     private static ChannelOutput sortie(double value) {
         return new ChannelOutput(new UUID(1L, 2L), 7, "monmod:objet", "monmod:fragile", "pot", value, 0, 0, 0,
                 0f, 0f, 0f, 1f);
