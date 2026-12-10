@@ -95,7 +95,7 @@ public final class ExemplesGameTests {
         double[] parcouru = new double[2];
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(reducteur.netState() != null
-                        && reducteur.netState().bodies().size() == 4, "le réducteur est compilé"))
+                        && reducteur.netState().bodies().size() == 3, "trois roues autour du socle"))
                 .thenIdle(10)
                 .thenExecute(() -> {
                     for (int i = 0; i < 2; i++) {
