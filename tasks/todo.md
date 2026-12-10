@@ -4033,6 +4033,12 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            `setScale` en 0,85 ms. Une première course rouge à 408 ms de latence (coupure de la prédiction à 400 ms), non
            reproduite, non élucidée : voir la précision d'ADR-189. Longueur d'un treuil à l'échelle prouvée (GameTest rouge sous mutation de `scaleLengths`, 2026-12-03).
            Ouverts : client sans l'addon, assembly portée, origine du mod appelant, mutation de `PersistedState.scaled`.
+           **Restes repris le 2026-12-10 (lot cap34, [ADR-201](../docs/decisions/ADR-201.md), A65 à A67)** : client sans
+           l'addon sans objet (refusé au handshake), autre version de la definition (GameTest), assembly portée (GameTest),
+           cause d'une échelle (`setScale(f, cause)`, `axion:scale_cause`), écart des couplages dans l'état prédit (bloc 7,
+           ABI 51), `SIM_OUT` 11 et `/axion couplings`, `/axion freeze list`, liste des types de couplage fermée par décision,
+           rapport réglé sauvé et relu, révision qui garde ses couplages, exemple `axion:example/gearbox` (R-1790 : six) ;
+           grilles d'ADR-183, 188 et 189 refaites ; ce qui reste est à la ligne CAP-34 de « Clôture de M5 ».
            Grille D7 d'ADR-188 écrite le 2026-12-05 (elle manquait) ; ses axes ouverts : coût d'un couplage non mesuré,
            types de couplage sans registre, sauvegarde et réseau non éprouvés, état du couplage absent de l'état prédit
            exporté, révision qui garde ses couplages non testée, aucun diagnostic en jeu, aucun exemple créateur, aucune
@@ -4297,10 +4303,15 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           nœud disparu — **faite le 2026-12-09** (un remplacement par un node disparu cachait le node, corrigé) ; essais à deux processus (autre version d'addon, `ENSEMBLE` sur un vrai client) ; commandes
           `/axion` des sources, canaux, sections, données, nœuds — **faites le 2026-12-09** (A61) — et d'un rayon ; nom du mod sur un geste de nœud et sur
           l'usage du budget ; retrait d'un nœud par cause (CAP-39) ; coût d'un écouteur de choc et d'une source.
-    - [ ] CAP-34 : grille d'ADR-188 (coût du couplage, registre des types, sauvegarde, réseau, état de prédiction,
-          révision qui garde ses couplages, diagnostic, exemple, mutation) ; grille d'ADR-189 (client sans l'addon,
-          assembly portée, origine de `setScale`, mutation de `PersistedState.scaled`, latence près de la coupure) ;
-          points mineurs d'ADR-183.
+    - [ ] CAP-34 : grilles d'ADR-183, 188 et 189 refaites le 2026-12-10 (lot cap34, ADR-201, A65 à A67) — coût d'un
+          couplage mesuré (`docs/mesures/CAP-34-couplages-et-gestes-2026-12-10.md`), types fermés par décision, sauvegarde
+          et révision (GameTests), état de prédiction (bloc 7), diagnostic (`/axion couplings`, `/axion freeze list`),
+          exemple `gearbox` et son film (`local/films/cap34-reducteur-gearbox-2026-12-10.mp4`), mutations 20/20 et 15/15,
+          client sans l'addon, assembly portée, cause de `setScale` : **faits**. **Reste** : (1) **régression** — le monde
+          prédit d'un conducteur ne se rouvre plus sur la variante d'une échelle (ECHELLE rouge à 100 ms par sens sur le
+          code d'avant le lot, `a03212b7`, comme sur le sien ; vert le 2026-12-03) : rechercher entre `578e02d0` et
+          `a03212b7`, puis rejouer T-416 sur le code du lot (deux courses rouges, une par latence, non départagées) ;
+          (2) un essai à deux processus avec un véhicule à couplage.
     - [ ] CAP-53 : refaire la campagne de mesures serveur avec des joueurs, A.7 à jour.
     - [ ] CAP-10 : confirmer la direction du regard d'un empty par un vrai export Blender.
     - [ ] Avant le prononcé : statuts d'A.7 à jour, bilan de la DoD de M5 pour Killian ; au prononcé, CAP-52 : la

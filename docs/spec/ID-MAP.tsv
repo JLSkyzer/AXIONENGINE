@@ -78,7 +78,7 @@ ADR-184	ADR		5236	3	21.5 Snapshots, quantification, delta
 ADR-185	ADR		5176	6	21.4 Paquets
 ADR-186	ADR		5301	2	21.9 Sécurité réseau
 ADR-187	ADR		5714	2	23.2 Surface de l'API
-ADR-188	ADR		2056	7	5.26 C-34 : Joints & Constraints
+ADR-188	ADR		2056	6	5.26 C-34 : Joints & Constraints
 ADR-189	ADR		2058	7	5.26 C-34 : Joints & Constraints
 ADR-190	ADR		2482	23	5.58 C-71 : Commandes
 ADR-191	ADR		2328	20	5.44 C-53 : Interaction & Sièges
@@ -90,7 +90,7 @@ ADR-196	ADR		7644	3	M14 — Espace, après la 1.0 (amendements A22, A50)
 ADR-197	ADR		2097	2	5.30 C-38 : World Collision Provider
 ADR-198	ADR		3386	4	12.5 Groupe motopropulseur
 ADR-199	ADR		5630	5	23.2 Surface de l'API
-ADR-201	ADR		2056	8	5.26 C-34 : Joints & Constraints
+ADR-201	ADR		2056	9	5.26 C-34 : Joints & Constraints
 B-01	B	6717	6084	9	30.2 Ce qui est mesuré
 B-02	B	6718	6718	3	30.2 Ce qui est mesuré
 B-03	B	6719	6719	1	30.2 Ce qui est mesuré
