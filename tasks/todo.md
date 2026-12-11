@@ -4321,6 +4321,14 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           processus (autre version d'addon refusée, `ENSEMBLE` chez le client au banc natif). Grille D7 d'ADR-190 et
           A.7 à jour ; CAP-11 garde ses services des jalons suivants. Reste dû à la preuve : la mutation du choix du
           rayon et des sockets (code Forge, grille d'ADR-191), sans test unitaire possible.
+    - [ ] **Contact fantôme à la jointure de deux tuiles du sol** (trouvé le 2026-12-11 par
+          `adr187_UnChocEstDitSelonLImpulsionMinimale`, hors CAP-11). Une caisse qui tombe, une face sur la face commune
+          de deux sections d'un sol plat, reçoit en plus du sol un contact de côté (sonde Rust : deux `set_world_tile`
+          voisines, boîte à 0,1 mm de la jointure : normale horizontale, 62 N·s contre 3 684 au sol ; au milieu d'une
+          tuile : aucun). Il n'apparaît que dans un ordre de pose des deux tuiles, et l'ordre des événements suit celui
+          des colliders, donc l'arrivée des tronçons : le même monde donne deux résultats. À corriger dans C-38 /
+          `ax-physics` (modèle fort : noyau déterministe), avec ce cas en test Rust. L'essai adr187 pose désormais sa
+          caisse seule loin d'une face de section ; son assertion n'a pas changé.
     - [x] CAP-34 : grilles d'ADR-183, 188 et 189 refaites le 2026-12-10 (lot cap34, ADR-201, A65 à A67) — coût d'un
           couplage mesuré (`docs/mesures/CAP-34-couplages-et-gestes-2026-12-10.md`), types fermés par décision, sauvegarde
           et révision (GameTests), état de prédiction (bloc 7), diagnostic (`/axion couplings`, `/axion freeze list`),

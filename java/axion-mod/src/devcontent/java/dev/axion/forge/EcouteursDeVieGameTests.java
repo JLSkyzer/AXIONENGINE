@@ -149,7 +149,12 @@ public final class EcouteursDeVieGameTests {
         ContentListeners.publishContacts(avec);
         AxionEntity dessous = AssembliesDeTest.poser(helper, CAISSE, new Vec3(4.5, DESSUS_DALLE, 4.5), DROIT);
         AxionEntity dessus = AssembliesDeTest.poser(helper, CAISSE, new Vec3(4.5, DESSUS_DALLE + 4.0, 4.5), DROIT);
-        AxionEntity seule = AssembliesDeTest.poser(helper, CAISSE, new Vec3(11.5, DESSUS_DALLE + 3.0, 11.5), DROIT);
+        // Elle tombe loin d'une face de section : le sol y est fait de deux colliders, et sur leur face commune naît un
+        // contact de côté, dit avant ou après celui du sol selon la section posée la première (tasks/todo.md). La place
+        // de la structure change avec le nombre d'essais : la caisse se pose en conséquence.
+        Vec3 origine = helper.absoluteVec(Vec3.ZERO);
+        AxionEntity seule = AssembliesDeTest.poser(helper, CAISSE, new Vec3(horsDUneFace(origine.x, 2.5, 11.5, 8.5, 5.5),
+                DESSUS_DALLE + 3.0, horsDUneFace(origine.z, 0.5, 11.5, 9.5, 13.5)), DROIT);
         helper.startSequence()
                 .thenWaitUntil(() -> {
                     helper.assertTrue(contactDe(recus, dessus, Contact.Kind.ASSEMBLY) != null,
@@ -186,6 +191,19 @@ public final class EcouteursDeVieGameTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * {@return la première des places proposées, relatives à la structure, dont l'emprise de demi-largeur {@code demi}
+     * reste à un demi-bloc au moins de toute face de section}
+     */
+    private static double horsDUneFace(double origine, double demi, double... places) {
+        for (double place : places) {
+            if (Math.floor((origine + place - demi - 0.5) / 16.0) == Math.floor((origine + place + demi + 0.5) / 16.0)) {
+                return place;
+            }
+        }
+        throw new IllegalStateException("aucune place loin d'une face de section depuis " + origine);
     }
 
     private static Contact contactDe(List<Object[]> recus, Entity assembly, Contact.Kind kind) {
