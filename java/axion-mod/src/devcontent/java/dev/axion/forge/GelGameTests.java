@@ -111,6 +111,17 @@ public final class GelGameTests {
                     helper.assertTrue(retire.size() == 1 && retire.get(0).contains("toujours figée")
                             && retire.get(0).contains("garage:ascenseur"), "le mod tient encore : " + retire);
                     helper.assertTrue(api.isFrozen(), "figée par le seul mod");
+                    // CAP-39 : la cause d'un mod absent n'a que la commande pour partir.
+                    java.util.List<String> inconnue = ParametresGameTests.commande(serveur,
+                            "axion freeze " + assembly.getUUID() + " off garage:pont");
+                    helper.assertTrue(inconnue.size() == 1 && inconnue.get(0).contains("n'est pas tenue par")
+                            && inconnue.get(0).contains("garage:ascenseur") && api.isFrozen(),
+                            "une cause qui ne tient pas : " + inconnue);
+                    java.util.List<String> nommee = ParametresGameTests.commande(serveur,
+                            "axion freeze " + assembly.getUUID() + " off garage:ascenseur");
+                    helper.assertTrue(nommee.size() == 1 && nommee.get(0).contains("rendue au moteur")
+                            && !api.isFrozen(), "la cause nommée part : " + nommee);
+                    api.freeze("garage:ascenseur");
                     helper.assertTrue(api.unfreeze("garage:ascenseur"), "la cause était tenue");
                     helper.assertFalse(api.unfreeze("garage:ascenseur"), "plus tenue");
                     helper.assertFalse(api.isFrozen(), "plus aucune cause : libre");

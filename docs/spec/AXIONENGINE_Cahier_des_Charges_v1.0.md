@@ -2494,6 +2494,7 @@ Spécifiée intégralement en **PARTIE 23**.
 /axion view <selector> [distance <blocs> | lod <biais> | reset]
                                      (distance de dessin et biais de LOD de l'instance ; ADR-194 D6, R-1786, A48)
 /axion freeze <selector> [on|off]    (figer par la cause `axion:admin`, ou la retirer ; ADR-183 D3, A34, K, A38)
+/axion freeze <selector> off <cause> (retirer une cause nommée, celle d'un mod absent comprise ; ADR-183, A64)
 /axion freeze <selector> causes      (qui tient le gel, lecture seule ; ADR-183, K, A38)
 /axion freeze list                   (toutes les figées des mondes chargés et leurs causes, lecture seule ; ADR-183, A66)
 /axion couplings <selector>          (rapport tenu et écarts de chaque couplage, lecture seule ; ADR-201 D2, A65)
@@ -8164,7 +8165,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A61 | 2026-12-09 | ADR-190, précision : les commandes de diagnostic des extensions de mods, des nodes et des données | 5.58 : bloc des commandes, R-1773 ; A.7 : CAP-11 | — |
 | A62 | 2026-12-10 | ADR-190, précision : un node caché par causes (décision de Killian du 2026-12-10, « par causes ») | 5.58 : `/axion nodes <selector> show` ; 23.2 : `Nodes.hide` et `show` par cause, `hiddenBy` ; R-1782 ; A.7 : CAP-39 | — |
 | A63 | 2026-12-10 | ADR-193, précision : la commande du rayon et le budget par mod ; ADR-190, précision : le dernier geste sur un node | 5.58 : `/axion raycast`, R-1773 ; R-1775 | — |
-| A64 | 2026-12-11 | ADR-158, précision : les clés écrites chez un joueur assis entrent dans R-1711 | R-1711 ; schéma publié `persistence-6.md` : `axion:atts`, `axion:frozen`, `axion:freeze_causes`, les clés du joueur ; A.7 : CAP-11 | réversible avant la 1.0 |
+| A64 | 2026-12-11 | ADR-158 et ADR-183, précisions : les clés écrites chez un joueur assis entrent dans R-1711 ; le retrait d'une cause de gel nommée | R-1711 ; 5.58 : `/axion freeze <selector> off <cause>` ; schéma publié `persistence-6.md` : `axion:atts`, `axion:frozen`, `axion:freeze_causes`, les clés du joueur ; A.7 : CAP-11 | réversible avant la 1.0 |
 | A65 | 2026-12-10 | ADR-201, proposé et mis en œuvre comme recommandé (questions à Killian) : l'état des couplages et la cause d'une échelle | R-633 : liste des types fermée, écart de chaque couplage dans le bloc d'état (version 7), section `CouplingState` de `SIM_OUT` (schéma 11), ABI 51 ; R-635 : cause d'une échelle ; 22.2 : `axion:scale_cause` ; 23.2 : `setScale(double, String)`, `scaleCause()` ; 5.58 : `/axion couplings` ; A.7 : CAP-34 | réversible avant la 1.0 |
 | A66 | 2026-12-10 | ADR-183, ADR-188, ADR-189 : grilles D7 refaites sur le code (restes de CAP-34) | 5.58 : `/axion freeze list` ; A.7 : CAP-34, ce qui reste ouvert | — |
 | A67 | 2026-12-10 | ADR-201, axe Créateur d'ADR-188 : un exemple de couplage livré avec le moteur | 23.5 : R-1790, six definitions de démonstration, `axion:example/gearbox`, T-635 | — |

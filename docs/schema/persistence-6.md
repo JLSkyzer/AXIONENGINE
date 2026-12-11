@@ -100,7 +100,7 @@ Une assembly est figée tant qu'une cause tient (ADR-183). `axion:freeze_causes`
 version d'avant les causes. À la lecture, au plus 64 entrées sont lues ; une cause mal formée ou en double est
 ignorée, et le surplus au-delà de seize aussi. Une assembly gardée figée dont aucune cause ne se lit — une sauvegarde
 d'avant les causes — se relit figée par `axion:admin`. La cause d'un mod absent est gardée et tient :
-seul ce mod, par l'API, la retire. Clés optionnelles du schéma 6.
+`/axion freeze <cible> off <cause>` la retire. Clés optionnelles du schéma 6.
 
 ### `axion:atts`
 

@@ -406,7 +406,8 @@ List<String> causes = assembly.freezeCauses();
 ```
 
 `/axion freeze <target> on|off` sets and withdraws the cause `axion:admin`; `/axion freeze <target> causes` says who holds
-the freeze, and `/axion freeze list` lists every frozen assembly in the loaded worlds, each with its causes.
+the freeze, and `/axion freeze list` lists every frozen assembly in the loaded worlds, each with its causes. A cause
+stays saved even when the mod that set it is no longer installed: `/axion freeze <target> off <cause>` then withdraws it.
 
 A frozen assembly, your mod **drives** it — a lift, a lifting bridge, an animated prop:
 

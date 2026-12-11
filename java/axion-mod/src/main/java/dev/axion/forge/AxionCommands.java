@@ -454,7 +454,12 @@ final class AxionCommands {
                                                         EntityArgument.getEntity(context, "cible"), true)))
                                         .then(Commands.literal("off")
                                                 .executes(context -> freeze(context.getSource(),
-                                                        EntityArgument.getEntity(context, "cible"), false)))
+                                                        EntityArgument.getEntity(context, "cible"), false))
+                                                // CAP-39 : retirer une cause nommée, celle d'un mod absent comprise.
+                                                .then(Commands.argument("cause", StringArgumentType.greedyString())
+                                                        .executes(context -> unfreeze(context.getSource(),
+                                                                EntityArgument.getEntity(context, "cible"),
+                                                                StringArgumentType.getString(context, "cause")))))
                                         // ADR-183, question K : qui tient le gel.
                                         .then(Commands.literal("causes")
                                                 .executes(context -> freezeCauses(context.getSource(),
@@ -1045,6 +1050,31 @@ final class AxionCommands {
         String reply = causes.isEmpty() ? assembly.definitionId() + " rendue au moteur"
                 : assembly.definitionId() + (frozen ? " figée" : " : gel de l'administrateur retiré, toujours figée")
                         + " par : " + String.join(", ", causes);
+        source.sendSuccess(() -> Component.literal("AXION : " + reply), true);
+        return 1;
+    }
+
+    /**
+     * Retire une cause de gel nommée (ADR-183, question K ; CAP-39) : celle d'un mod absent n'a pas d'autre moyen de
+     * partir. Commande d'administration, mutante, journalisée avec son auteur (R-810).
+     */
+    private static int unfreeze(CommandSourceStack source, Entity target, String cause) {
+        AuthoritativeThread.require();
+        if (!(target instanceof AxionEntity assembly)) {
+            source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly"));
+            return 0;
+        }
+        if (!assembly.removeFreezeCause(cause)) {
+            source.sendFailure(Component.literal("AXION : " + assembly.definitionId() + " n'est pas tenue par « " + cause
+                    + " » ; causes : " + (assembly.freezeCauses().isEmpty() ? "aucune"
+                            : String.join(", ", assembly.freezeCauses()))));
+            return 0;
+        }
+        LOGGER.info("AXION : /axion freeze off {} {} ({}) demandé par {}", cause, target.getUUID(),
+                assembly.definitionId(), source.getTextName());
+        java.util.List<String> causes = assembly.freezeCauses();
+        String reply = causes.isEmpty() ? assembly.definitionId() + " rendue au moteur"
+                : assembly.definitionId() + " : cause retirée, toujours figée par : " + String.join(", ", causes);
         source.sendSuccess(() -> Component.literal("AXION : " + reply), true);
         return 1;
     }

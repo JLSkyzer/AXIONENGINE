@@ -414,7 +414,8 @@ List<String> causes = assembly.freezeCauses();
 ```
 
 `/axion freeze <cible> on|off` pose et retire la cause `axion:admin` ; `/axion freeze <cible> causes` dit qui tient le gel,
-et `/axion freeze list` dit toutes les figées des mondes chargés, chacune avec ses causes.
+et `/axion freeze list` dit toutes les figées des mondes chargés, chacune avec ses causes. La cause reste sauvegardée
+même si le mod qui l'a posée n'est plus installé : `/axion freeze <cible> off <cause>` retire alors la cause nommée.
 
 Une assembly figée, ton mod la **mène** — un ascenseur, un pont levant, un décor animé :
 
