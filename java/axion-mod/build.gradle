@@ -219,7 +219,7 @@ minecraft {
             // -PessaiPassager : le client juge le proxy d'un passager debout sur le toit (CAP-14 ; le serveur sous
             // AXION_ESSAI_PASSAGER=1).
             property 'axion.essai.passager', project.hasProperty('essaiPassager').toString()
-            // -PessaiAttenteStable (prediction.py --passager et --passager-temoin) : la conduite attend une prédiction qui
+            // -PessaiAttenteStable (prediction.py --passager, --passager-temoin, --couplage) : la conduite attend une prédiction qui
             // tient, sans quoi un client figé à son premier rendu part d'une latence qui la coupe (CAP-14).
             property 'axion.essai.attente_stable', project.hasProperty('essaiAttenteStable').toString()
             // -PessaiGel : le client juge le gel au volant (ADR-183 D3 ; le serveur sous AXION_ESSAI_GEL=1).

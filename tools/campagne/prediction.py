@@ -6,8 +6,10 @@ assoit le premier joueur ; un vrai client (`runEssaiClientPrediction`) se connec
 développement, conduit par ses touches, puis écrit son rapport (`EssaiPrediction`, contenu de développement). Le
 rapport porte les deux verdicts, que cette campagne relit :
 
-- T-415, « prédiction : réponse immédiate du véhicule piloté » : le véhicule prédit bouge au plus un tick après
-  l'appui, sans attendre l'aller-retour du serveur, et la prédiction tient pendant la seconde qui suit ;
+- T-415, « prédiction : réponse immédiate du véhicule piloté » : le véhicule prédit répond au plus un tick après
+  l'appui, sans attendre l'aller-retour du serveur, et la prédiction tient pendant la seconde qui suit. Répondre : sa
+  position horizontale s'écarte d'au moins 0,25 mm de celle de l'appui (A76, `ReponsePredite`) — le rebond vertical d'un
+  véhicule qui se réveille ne compte pas ;
 - T-416, « réconciliation : correction douce » : des corrections sont rejouées, et aucune image ne dessine le
   véhicule plus de 5 cm au-delà du trajet que sa vitesse explique.
 
@@ -30,7 +32,9 @@ verdict PASSAGER dit à quelle vitesse le monde prédit pose son proxy. --passag
 lire l'effet. Dans les deux, l'obstacle est garé de côté.
 
 Avec --couplage (CAP-34), le véhicule est celui à deux disques couplés par un engrenage : T-415, T-416 et le verdict
-COUPLAGE — les disques tournent, et le monde prédit les porte comme le serveur, écart du couplage compris.
+COUPLAGE — les disques tournent, et le monde prédit les porte comme le serveur, écart du couplage compris. Comme avec
+--passager, la conduite y attend une prédiction qui tient : un client figé à son premier rendu part d'une latence qui
+dépasse la coupure à l'appui (relevé à 410 ms le 2026-12-11).
 
 Avec --sol-mixte, les roues gauches passent un tronçon sur deux sur de la glace (ADR-180) : les verdicts T-415 et T-416
 valent sur ce sol, et le rapport dit les sections à plusieurs matériaux que le client coupe.
@@ -39,7 +43,7 @@ Avec --energie (ADR-176), le véhicule est celui à démarreur et réservoir, so
 avant d'accélérer et juge en plus les verdicts ENERGIE — le contact prédit avant la réponse du serveur, la masse du
 carburant dans le monde prédit — et MOUILLE — le mouillé que la prédiction lit. Seuls ces deux verdicts comptent :
 T-415 et T-416 se jugent sur leur véhicule de référence, au sec ; plus lourd et sur route mouillée, celui-ci démarre
-sous le seuil de 1 mm de T-415 au premier tick.
+plus lentement.
 
 Usage : python tools/campagne/prediction.py [--reglage LATENCE:GIGUE ...]   (JAVA_HOME doit désigner un JDK 17)
 Défaut : 100 ms par sens et 20 ms de gigue (un aller-retour de 200 ms au moins, celui de T-413), puis 50:20.
@@ -167,7 +171,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                         f"-PessaiGigue={gigue}"] + (["-PessaiFilm"] if film else []) + (
                             ["-PessaiRecharge", "-PessaiProlonger=3"] if recharge else []) + (
                             ["-PessaiPassager"] if passager == "1" else []) + (
-                            ["-PessaiAttenteStable"] if passager else []) + (
+                            ["-PessaiAttenteStable"] if passager or couplage else []) + (
                             ["-PessaiGel", "-PessaiProlonger=3"] if gel else []) + (
                             ["-PessaiTp", "-PessaiProlonger=3"] if tp else []) + (
                             [f"-PessaiEchelle={echelle}", "-PessaiProlonger=3"] if echelle else []) + (

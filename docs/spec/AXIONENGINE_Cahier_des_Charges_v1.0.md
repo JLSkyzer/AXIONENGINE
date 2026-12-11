@@ -5339,6 +5339,12 @@ T-825  audit de paquets : aucune donnée par sommet ni par nœud en régime norm
 T-829  100 impacts par seconde sur 20 assemblies : trafic mesuré et borné
 ```
 
+- T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
+  0,25 mm de celle qu'il avait au tick de l'appui, au plus **un tick** après lui, la prédiction tenant la seconde qui
+  suit. Le mouvement vertical ne compte pas : à l'appui, la conduite avance le véhicule de 0,5 à 0,6 mm, et le réveil
+  d'un véhicule endormi le soulève de 1,9 mm sans que l'entrée y soit pour rien ; au repos, le bruit horizontal est de
+  0,1 mm au plus (relevés du 2026-12-11, précision d'ADR-168). Joué par `tools/campagne/prediction.py`.
+
 ---
 
 # PARTIE 22 : PERSISTANCE
@@ -8174,6 +8180,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A71 | 2026-12-11 | ADR-189, précision : la prédiction d'un conducteur suit la variante d'une échelle ; essai à deux processus d'un véhicule à couplage (ADR-188) | A.7 : CAP-34, ce qui reste ouvert (couplage sous charge) | — |
 | A72 | 2026-12-11 | ADR-190, précision : l'audit « ce qu'une definition déclare se fait par l'API, et inversement » ; le poids d'une couche et la bascule d'un clip par l'API | 23.2 : `AnimationControl.setWeight` et `toggle` ; A.7 : CAP-11 | — |
 | A73 | 2026-12-11 | ADR-191, précision : le choix du rayon et les sockets passés à la mutation ; CAP-11 tenue pour M5 | A.7 : CAP-11 | — |
+| A76 | 2026-12-11 | ADR-168, précision : ce que T-415 mesure ; critère recommandé par le lot regpred, appliqué par la consigne « trancher avec l'option recommandée », réversible | 21.11 : T-415 — la réponse au déplacement horizontal seul, 0,25 mm au moins, au plus un tick après l'appui | l'ancien critère de l'essai (1 mm, toutes directions) ne mesurait pas la réponse : un véhicule endormi passait par le rebond de son réveil, un véhicule éveillé rougissait pour la même avance |
 
 ---
 

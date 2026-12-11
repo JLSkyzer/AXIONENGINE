@@ -4343,7 +4343,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
     - [ ] CAP-34, restes de M5 : un couplage ne tient pas une pièce menée légère sous charge (frein ou ressort de
           joint, poids désaxé) — reproduit au natif, table à la précision d'ADR-188 du 2026-12-11 ; correctif au solveur
           (D2), `[EFFORT MAX]`.
-    - [ ] T-415 verdit un véhicule endormi par son réveil, pas par la conduite (précision d'ADR-168 du 2026-12-11) : critère à trancher par Killian.
+    - [x] T-415 verdissait un véhicule endormi par son réveil, pas par la conduite : critère au déplacement horizontal,
+          0,25 mm (A76, précision d'ADR-168 du 2026-12-11, réversible).
     - [ ] CAP-53 : refaire la campagne de mesures serveur avec des joueurs, A.7 à jour.
     - [x] CAP-10 : confirmer la direction du regard d'un empty par un vrai export Blender — fait le 2026-12-11
           (Blender 5.3.1 sans fenêtre, six empties, écart nul ; ADR-170, 7e). La convention du guide est la bonne.

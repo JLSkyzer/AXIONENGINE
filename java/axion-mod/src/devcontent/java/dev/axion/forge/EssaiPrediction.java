@@ -579,9 +579,9 @@ public final class EssaiPrediction {
         private static final List<long[]> cumuls = new ArrayList<>();
         private static double[] poseAppui;
         private static int reponsePredite = -1;
+        /** T-415 : le déplacement horizontal au tick qui suit l'appui, en mètres ; négatif tant qu'il n'est pas lu. */
+        private static double premierPas = -1;
         private static boolean predictionTenueApresAppui = true;
-        /** T-415 : la réponse prédite attendue, en ticks après l'appui — le pas même de l'appui, visible au suivant. */
-        private static final int REPONSE_MAX = 1;
         /** Une paire d'images qui couvre plus d'un tick — un gel, une coupure — ne se compare pas. */
         private static final double IMAGE_MAX_TICKS = 1.0;
         /** Le plus de proxies posés en un tick : assemblies, entités vanilla. */
@@ -1153,9 +1153,11 @@ public final class EssaiPrediction {
             if (tick > ATTENTE && tick <= ATTENTE + 20 && !ClientPrediction.predicting()) {
                 predictionTenueApresAppui = false;
             }
+            if (tick == ATTENTE + 1 && poseAppui != null && racine != null) {
+                premierPas = ReponsePredite.horizontal(poseAppui, predite);
+            }
             if (tick > ATTENTE && poseAppui != null && reponsePredite < 0 && racine != null
-                    && Math.hypot(Math.hypot(predite[0] - poseAppui[0], predite[1] - poseAppui[1]),
-                            predite[2] - poseAppui[2]) >= 0.001) {
+                    && ReponsePredite.aRepondu(poseAppui, predite)) {
                 reponsePredite = tick - ATTENTE;
             }
             trajectoire.add(String.format(Locale.ROOT, "%d;%d;%d;%d;%.4f;%.4f;%.4f;%.4f;%.4f;%.4f;%.1f;%d;%d;%d;%d;%.0f;%d;%d;%d",
@@ -1678,16 +1680,17 @@ public final class EssaiPrediction {
 
         /**
          * {@return le verdict de T-415, « prédiction : réponse immédiate du véhicule piloté » (ADR-168, 6e)} Le véhicule
-         * prédit bouge au plus {@link #REPONSE_MAX} tick après l'appui, sans attendre l'aller-retour du serveur, et la
-         * prédiction tient de l'appui jusqu'à une seconde après.
+         * prédit répond au plus {@link ReponsePredite#TICKS_MAX} tick après l'appui, sans attendre l'aller-retour du
+         * serveur, et la prédiction tient de l'appui jusqu'à une seconde après.
          */
         private static String t415(Prediction boucle) {
-            boolean reussi = poseAppui != null && reponsePredite >= 0 && reponsePredite <= REPONSE_MAX
+            boolean reussi = poseAppui != null && reponsePredite >= 0 && reponsePredite <= ReponsePredite.TICKS_MAX
                     && predictionTenueApresAppui;
             String detail = poseAppui == null ? "la prédiction ne tournait pas à l'appui"
-                    : String.format(Locale.ROOT, "le véhicule prédit bouge %s après l'appui ; sans prédiction, il"
-                            + " attendrait l'aller-retour mesuré de %.0f ms, soit %.1f ticks ; prédiction %s pendant la"
+                    : String.format(Locale.ROOT, "le véhicule prédit répond %s après l'appui (%.2f mm à l'horizontale au"
+                            + " tick suivant, %.2f demandés) ; sans prédiction, il attendrait l'aller-retour mesuré de %.0f ms, soit %.1f ticks ; prédiction %s pendant la"
                             + " seconde qui suit", reponsePredite < 0 ? "jamais" : reponsePredite + " tick(s)",
+                            premierPas * 1000, ReponsePredite.SEUIL_M * 1000,
                             boucle.latencyMillis(), boucle.latencyMillis() / dev.axion.net.ServerClock.TICK_MILLIS,
                             predictionTenueApresAppui ? "tenue" : "coupée");
             return "T-415 : " + (reussi ? "réussi" : "ÉCHOUÉ") + " — " + detail;
