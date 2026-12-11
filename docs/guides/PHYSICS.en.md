@@ -296,6 +296,10 @@ assembly.setScale(0.5);   // on the server; assembly.scale() reads the factor ba
   ensemble, which activity handles as a whole: it stays awake while one of its members is within
   reach of a player, falls asleep and wakes up at once, and counts under the cap whole or not at
   all. An anchor to the world links nothing (ADR-171 D7).
+- **Vehicle driven by a mod.** A vehicle that `drive` commands, that receives a per-wheel torque, or whose range
+  extender is charging is woken at every substep, even outside the **nominal** radius or beyond the **nominal** cap:
+  it is simulated far from any player (open question, ADR-192). The **degradation** keeps it asleep, though: outside
+  the reduced radius of level 2 or beyond the reduced cap of level 3 it sleeps whatever its command (R-1894).
 - **CCD.** When declared, it stays on. Otherwise, it turns itself on at the substep where the
   body travels more than half its smallest dimension (`|v|·dt > 0,5 × min_dim`, section
   5.23), and turns off below that. The smallest dimension is that of the body's thinnest part.
@@ -332,6 +336,10 @@ active body cap cut by half. It goes back up one level after 30 s under 60% of t
 transition is logged with its cause (R-1880). Under overload, reproducibility gives way: that is
 the very definition of a degradation (R-1890).
 A budget of 0 means no limit: no degradation, no tick reported as slow (ADR-192 D9).
+What a level puts to sleep stays asleep, whoever drives it, and is flagged once (`SLEEP`, `CLAMPED` code 2); only
+activity management wakes it, with its velocity, when the level goes up again (R-1894, T-329). Under a sustained
+overload that `SAFE` relieves, the governor goes up after 30 s and down again after three windows: a 45 s cycle that
+freezes and releases the unpiloted vehicles (open question, ADR-192).
 
 Three more windows over budget on the third level lead to the **`SAFE`** level (ADR-192 D5): only
 the assemblies whose **`driver` seat a player holds** stay simulated, wheels or not, together with

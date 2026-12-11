@@ -3441,7 +3441,7 @@ T-325  franchissement d'escalier de blocs sans blocage ni éjection
 T-326  chute de 10 blocs : atterrissage sans explosion numérique
 T-327  véhicules à 6 roues et à 1 roue fonctionnels sans code spécifique
 T-328  différentiel : roue en l'air ne consomme pas tout le couple en locked
-T-329  100 véhicules simultanés : budget respecté ou dégradation propre
+T-329  100 véhicules simultanés : budget respecté ou dégradation propre (R-1870 à R-1894, A83)
 T-960  moteur DISABLED par dommage -> couple nul selon la definition
 T-961  passage de roue enfoncé -> décalage d'ancrage borné puis JAMMED
 T-962  pneu endommagé -> adhérence et rayon réduits selon la definition
@@ -6066,6 +6066,8 @@ SAFE        seules les assemblies pilotées par un joueur sont simulées ;
 - R-1892 : le mode `SAFE` reste jouable.
 - R-1893 : **qui reste simulé en `SAFE`** (ADR-192 D5, amendement A44). Une assembly est pilotée quand **un joueur tient son siège `driver`**, avec ou sans roues ; un mob ou un mod qui conduit ne compte pas. Java le dit au natif à chaque changement par `SET_PILOTED` (opcode 34, ABI 47) ; le véhicule qu'un client prédit y est toujours piloté. Un ensemble attaché se simule dès qu'une de ses assemblies est pilotée, et se fige entier sinon. Une assembly figée est cinématique et à l'arrêt, ses vitesses ou son sommeil gardés puis rendus ; elle porte `SLEEPING` et `SUSPENDED`, émet `SLEEP` et un `CLAMPED` de code 2, et `axion.sim.safe_held` la compte ; les impulsions, forces et couples qu'elle reçoit sont perdus. Une assembly figée par l'API (ADR-183) reste à l'API (T-642).
 
+- R-1894 : **ce que la dégradation endort reste endormi** (ADR-192, précision du 2026-12-11, amendement A83). Un véhicule qu'un palier a endormi — hors du rayon réduit du palier 2, au-delà du plafond réduit du palier 3 — le reste quelle que soit la commande de son conducteur, joueur, mob ou mod : seule la gestion d'activité le réveille, avec la vitesse qu'elle a mise de côté (R-1890). Il signale son sommeil une fois, `SLEEP` et `CLAMPED` de code 2, à l'instant où il s'endort. Le rayon et le plafond **nominaux** (R-612, R-613) ne sont pas changés par cette règle ; ils sont dits ouverts pour un véhicule qu'un mod conduit, qui reçoit un couple ou qui charge sa réserve (ADR-192, questions).
+
 ## 25.7 Modes SAFE et DISABLED
 
 ```text
@@ -8189,6 +8191,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A80 | 2026-12-11 | CAP-53 : la passe de performance du serveur répétée avec des joueurs connectés, trois courses par série, deux sans gouverneur (`docs/mesures/CAP-53-serveur-joueurs-2026-12-11.md`) ; outil `tools/campagne/mesure.py` étendu (`--clients`, `--vehicule`, `--corps`, `--budget-sim`, `--agreger`, `--autres-max`), tests `tools/campagne/test_mesure.py` ajoutés à la CI | A.7 : CAP-53 tenue pour M5 | le dépassement relevé n'est pas corrigé : question à Killian |
 | A81 | 2026-12-11 | correction de R-1711, relevée en A64 et vérifiée au code (`AxionRegistryData`, `AssemblyTags.ATTACHMENTS`) | 22.2 : R-1711 — `axion_registry` ne tient que le jeton du journal latéral (ADR-153, précision) ; les attaches sont dans le NBT des entités (`axion:atts`). Aucun format ni comportement changé | la phrase annonçait un registre des attaches qu'ADR-171 n'a pas écrit |
 | A82 | 2026-12-11 | clôture documentaire de M5 : constat sur le dépôt, sans règle changée | A.7 : CAP-76 tenue pour M5 ; CAP-36 non tenue pour M5, ce qui manque nommé | R-2394 demande un état pour chaque capacité de M5 |
+| A83 | 2026-12-11 | T-329 (100 véhicules) écrit et prouvé par mutation ; ce qu'il a trouvé, corrigé : un véhicule endormi par la dégradation était réveillé par la commande de son conducteur (ADR-192, précision ; option corrigée par défaut, réversible) | 25.6 : R-1894 ; T-329 renvoie à R-1870..R-1894 ; ADR-192 : précision, questions sur le rayon nominal et sur l'oscillation de `SAFE` | un mod qui conduit un véhicule hors du rayon réduit ou au-delà du plafond réduit ne le simule plus tant que la dégradation dure ; réversible : retirer la garde de `step_vehicles` |
 | A84 | 2026-12-11 | précision de CAP-36 : option recommandée posée à Killian le 2026-12-11, appliquée faute de réponse | A.7 : CAP-36 tenue pour M5 — guide « déclarer un véhicule à roues », `ASSETS.md` (R-850), `API.md` et `INSTALLATION.md` écrits, en français et en anglais ; `TROUBLESHOOTING.md`, `ARCHITECTURE.md`, `BUILDING.md`, `BENCHMARKS.md`, `CONTRIBUTING.md` et `SECURITY.md` renvoyés à M13. Aucune règle ni aucun comportement changés | un créateur lit ces quatre guides à M5 ; réversible : écrire les six autres plus tôt |
 
 ---

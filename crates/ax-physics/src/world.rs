@@ -290,6 +290,9 @@ struct ValidPose {
 struct ForcedSleep {
     linvel: Vec3,
     angvel: Vec3,
+    /// Endormi par la dégradation (ADR-192, R-1890) : hors du rayon réduit ou du plafond réduit, là où le palier
+    /// nominal l'aurait laissé simulé. Une commande de son conducteur ne le réveille pas.
+    degraded: bool,
 }
 
 /// Le chemin d'un corps figé qu'on mène (ADR-183 D4) : d'où il part, où il arrive au prochain pas.
@@ -3590,6 +3593,7 @@ impl PhysicsWorld {
             let frozen = ForcedSleep {
                 linvel: body.linvel(),
                 angvel: body.angvel(),
+                degraded: budget,
             };
             body.sleep();
             self.forced_sleep.insert(member, frozen);
@@ -3643,6 +3647,13 @@ impl PhysicsWorld {
     /// ADR-153 D4) : ses vitesses gelées, rendues quand cette gestion la réveille.
     pub fn suspend_assembly(&mut self, id: BodyId) {
         self.force_sleep(id, false);
+    }
+
+    /// Vrai pour un corps que la dégradation tient endormi (ADR-192, R-1890).
+    pub(super) fn is_degraded_sleep(&self, id: BodyId) -> bool {
+        self.forced_sleep
+            .get(&id)
+            .is_some_and(|sleep| sleep.degraded)
     }
 
     /// Réveille un seul corps endormi par la gestion d'activité, avec sa vitesse ; sans

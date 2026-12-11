@@ -111,6 +111,7 @@ impl PhysicsWorld {
                     ForcedSleep {
                         linvel: body.linvel(),
                         angvel: body.angvel(),
+                        degraded: false,
                     },
                 );
             }

@@ -299,6 +299,10 @@ assembly.setScale(0.5);   // au serveur ; assembly.scale() relit le facteur
   forment un ensemble, que l'activité traite comme un tout : il reste éveillé tant qu'un de ses
   membres est à portée d'un joueur, s'endort et se réveille d'un bloc, et compte sous le plafond
   entier ou pas du tout. Un ancrage au monde n'y relie rien (ADR-171 D7).
+- **Véhicule conduit par un mod.** Un véhicule que `drive` commande, qui reçoit un couple par roue ou dont le
+  prolongateur charge est réveillé à chaque sous-pas, même hors du rayon ou au-delà du plafond **nominaux** : il est
+  simulé loin de tout joueur (question ouverte, ADR-192). La **dégradation**, elle, le tient endormi : hors du rayon
+  réduit du palier 2 ou au-delà du plafond réduit du palier 3, il dort quelle que soit sa commande (R-1894).
 - **CCD.** Déclarée, elle reste active. Sinon, elle s'active d'elle-même au sous-pas où le
   corps parcourt plus de la moitié de sa plus petite dimension (`|v|·dt > 0,5 × min_dim`, fiche
   5.23), et se coupe en deçà. La plus petite dimension est celle de la pièce la plus fine du
@@ -336,6 +340,10 @@ quart, puis le plafond de corps actifs réduit de moitié. Il remonte d'un palie
 60 % du budget. Chaque transition est journalisée avec sa cause (R-1880). Sous surcharge, la
 reproductibilité cède : c'est la définition même d'une dégradation (R-1890).
 Un budget à 0 veut dire sans limite : aucune dégradation, aucun tick dit lent (ADR-192 D9).
+Ce qu'un palier endort reste endormi, quel que soit son conducteur, et se signale une fois (`SLEEP`, `CLAMPED` de code 2) ;
+seule la gestion d'activité le réveille, avec sa vitesse, à la remontée (R-1894, T-329). Sous une surcharge durable que
+`SAFE` soulage, le gouverneur remonte après 30 s puis redescend après trois fenêtres : un cycle de 45 s qui fige et
+relâche les véhicules sans pilote (question ouverte, ADR-192).
 
 Trois fenêtres encore au-dessus au troisième palier mènent au palier **`SAFE`** (ADR-192 D5) : seules
 restent simulées les assemblies dont **un joueur tient le siège `driver`**, avec ou sans roues, avec tout

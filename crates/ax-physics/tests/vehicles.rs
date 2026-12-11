@@ -1,7 +1,11 @@
 //! Tests de C-33 : les roues par rayon, la suspension et les pneus dans le pas (ADR-159, tranche 2),
 //! puis le moteur, la direction, les freins, l'aérodynamique et le conducteur (tranche 3).
 
-use ax_math::{Quat, Vec3};
+use std::collections::BTreeSet;
+
+use ax_math::{DVec3, Quat, Vec3};
+use ax_model::dm::geometry::WorldTransform;
+use ax_model::dm::physics::{body_state_flags, event_data, event_kind, BodyState};
 use ax_model::dm::scene::NONE_U16;
 use ax_model::dm::vehicle::{
     differential_kind, motor_coupling, native_input_flags, transmission_kind, vehicle_flags,
@@ -12,7 +16,8 @@ use ax_model::dm::vehicle::{
 };
 use ax_physics::{
     BodyCollider, BodyId, BodyKind, CellMaterials, CollisionGroups, CombineRule, ContactMaterial,
-    Handle, PhysicsConfig, PhysicsWorld, Shape, WheelMount, NO_MATERIAL,
+    DegradationLevel, DegradationTransition, Handle, PhysicsConfig, PhysicsWorld, Shape, SimDriver,
+    SimSettings, WheelMount, NO_MATERIAL, WINDOW_TICKS,
 };
 
 const TICK: f32 = 1.0 / 60.0;
@@ -3466,5 +3471,439 @@ fn adr153_d4_le_conducteur_qui_commande_deja_reveille_un_vehicule_suspendu_avec_
     assert!(
         apres > 0.9 * avant,
         "il repart avec sa vitesse : {avant} puis {apres}"
+    );
+}
+
+// --- T-329 : cent véhicules simultanés, budget respecté ou dégradation propre ---------------------
+//
+// La « dégradation propre » se lit dans le cahier des charges, pas dans le code : un palier à la fois, après
+// trois fenêtres au-dessus du budget (R-1870, §25.6), avec sa cause (R-1880) ; elle endort, diffère, réduit la
+// finesse, sans supprimer ni téléporter (R-1890) ; ce qu'elle dit endormi dort, et ce qui s'endort est dit ;
+// hors du rayon et au-delà du plafond, rien ne se simule (R-612, R-613) ; au palier `SAFE`, seuls les conduits
+// par un joueur sont simulés et répondent, les autres sont figés, signalés, et repartent avec leur vitesse
+// (R-1892, R-1893) ; la remontée attend 30 s au calme, puis 10 s par palier.
+//
+// Le temps d'un tick est injecté — tant de nanosecondes par véhicule simulé —, jamais lu à l'horloge (R-2220) :
+// l'essai ne dépend pas de la machine.
+
+/// Cent véhicules (§12.9).
+const CENT: u32 = 100;
+/// Quatre joueurs au volant ; les autres véhicules ont un conducteur qui n'en est pas un (mod, mob).
+const PILOTES: u32 = 4;
+/// `budgets.sim_ns_per_tick` par défaut.
+const BUDGET_NS: u64 = 3_000_000;
+/// `budgets.max_active_bodies` de l'essai : au palier 3, 80 corps pour 100 véhicules.
+const PLAFOND: usize = 160;
+const TICK_SERVEUR: f32 = 1.0 / 20.0;
+
+/// La flotte et ce qu'on a vu d'elle au tick précédent.
+struct Flotte {
+    driver: SimDriver,
+    etats: Vec<BodyState>,
+    /// La vitesse de chaque véhicule au dernier tick où il était éveillé.
+    vitesse_eveillee: Vec<f32>,
+    /// Le chemin parcouru par chaque véhicule depuis la dernière remise à zéro, en blocs.
+    chemin: Vec<f64>,
+    ticks: u64,
+    transitions: Vec<(u64, DegradationTransition)>,
+    /// Les joueurs au volant freinent.
+    pilotes_freinent: bool,
+}
+
+fn handle(rang: u32) -> Handle {
+    Handle::new(rang + 1, 1)
+}
+
+/// Les joueurs conduisent les véhicules du milieu de la grille.
+fn est_pilote(rang: u32) -> bool {
+    [44, 45, 54, 55].contains(&rang)
+}
+
+fn eveille(etat: &BodyState) -> bool {
+    etat.flags & body_state_flags::SLEEPING == 0
+}
+
+fn vitesse(etat: &BodyState) -> f32 {
+    Vec3::from_array(etat.lin_vel).length()
+}
+
+impl Flotte {
+    /// Cent berlines sur une dalle, dix par rang tous les dix-huit blocs : les coins de la grille sont au-delà du rayon du palier 2.
+    fn new() -> Self {
+        let mut driver = SimDriver::with_settings(SimSettings {
+            max_active_bodies: PLAFOND,
+            sim_budget_ns: BUDGET_NS,
+            ..SimSettings::default()
+        });
+        let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+        let montures: Vec<WheelMount> = QUATRE
+            .iter()
+            .map(|&(x, z)| WheelMount {
+                body: 0,
+                center: Vec3::new(x, -REPOS, z),
+            })
+            .collect();
+        for rang in 0..CENT {
+            let x = (f64::from(rang % 10) - 4.5) * 18.0;
+            let z = (f64::from(rang / 10) - 4.5) * 18.0;
+            let chassis = driver
+                .create_assembly(
+                    0,
+                    handle(rang),
+                    WorldTransform {
+                        position: [x, f64::from(hauteur_equilibre()), z],
+                        rotation: [0.0, 0.0, 0.0, 1.0],
+                    },
+                    BodyKind::Dynamic,
+                    &[collider(DEMI, MASSE / volume, 0.5)],
+                )
+                .expect("châssis");
+            driver.attach_vehicle(
+                0,
+                handle(rang),
+                &[chassis],
+                berline(),
+                &montures,
+                &[],
+                CollisionGroups::ALL,
+            );
+            if est_pilote(rang) {
+                assert!(driver.set_piloted(handle(rang), true));
+            }
+        }
+        dalle(
+            driver.world_mut(0).expect("monde"),
+            0.0,
+            0.0,
+            0.0,
+            [200.0, 200.0],
+            1.0,
+        );
+        let etats = Self::releves(&driver);
+        Self {
+            driver,
+            etats,
+            vitesse_eveillee: vec![0.0; CENT as usize],
+            chemin: vec![0.0; CENT as usize],
+            ticks: 0,
+            transitions: Vec::new(),
+            pilotes_freinent: false,
+        }
+    }
+
+    /// Les états des véhicules, par rang : tous là, une fois chacun, finis (R-1890).
+    fn releves(driver: &SimDriver) -> Vec<BodyState> {
+        let mut etats = driver.collect_states();
+        etats.sort_by_key(|etat| etat.handle.index);
+        assert_eq!(etats.len(), CENT as usize, "aucun véhicule supprimé");
+        for (rang, etat) in etats.iter().enumerate() {
+            assert_eq!(etat.handle, handle(rang as u32));
+            assert!(
+                etat.position.iter().all(|v| v.is_finite())
+                    && etat.lin_vel.iter().all(|v| v.is_finite()),
+                "véhicule {rang} : {etat:?}"
+            );
+        }
+        etats
+    }
+
+    /// Un tick du serveur, `par_vehicule` nanosecondes comptées par véhicule simulé ; juge ce qui doit tenir
+    /// à chaque tick, quel que soit le palier.
+    fn tick(&mut self, par_vehicule: u64) {
+        self.ticks += 1;
+        // Ce que le tick précédent a laissé : chaque conducteur roule en rond à 3 m/s.
+        for (rang, etat) in self.etats.iter().enumerate() {
+            let rang = rang as u32;
+            let commande = if est_pilote(rang) && self.pilotes_freinent {
+                entree(0.0, 1.0, 0.0)
+            } else {
+                entree(if vitesse(etat) < 3.0 { 0.4 } else { 0.0 }, 0.0, 1.0)
+            };
+            self.driver.world_mut(0).expect("monde").set_vehicle_input(
+                handle(rang),
+                &commande,
+                true,
+            );
+        }
+        // Le joueur du milieu et ceux qui conduisent : le rayon se mesure au plus proche (R-612).
+        let mut observateurs = vec![DVec3::ZERO];
+        observateurs.extend(
+            self.etats
+                .iter()
+                .enumerate()
+                .filter(|(rang, _)| est_pilote(*rang as u32))
+                .map(|(_, etat)| DVec3::from_array(etat.position)),
+        );
+        self.driver.begin_tick();
+        self.driver.set_observers(0, &observateurs);
+        let activite = self.driver.manage_activity();
+        self.driver.advance_all(TICK_SERVEUR);
+        let apres = Self::releves(&self.driver);
+        let simules = apres.iter().filter(|etat| eveille(etat)).count() as u64;
+        let transition = self.driver.record_tick_duration(simules * par_vehicule);
+        let niveau_du_tick = transition.map_or(self.driver.degradation_level(), |t| t.from);
+        if let Some(transition) = transition {
+            self.transitions.push((self.ticks, transition));
+        }
+        let evenements = self.driver.drain_events();
+        let signales: BTreeSet<u32> = evenements
+            .iter()
+            .filter(|e| e.kind == event_kind::CLAMPED && e.data == event_data::CLAMPED_BUDGET)
+            .map(|e| e.assembly_a.index - 1)
+            .collect();
+        let endormis: BTreeSet<u32> = evenements
+            .iter()
+            .filter(|e| e.kind == event_kind::SLEEP)
+            .map(|e| e.assembly_a.index - 1)
+            .collect();
+        let tick = self.ticks;
+        let degrade = niveau_du_tick != DegradationLevel::Normal;
+        let rayon = if niveau_du_tick >= DegradationLevel::Degraded2 {
+            96.0
+        } else {
+            128.0
+        };
+        for (rang, (avant, etat)) in self.etats.iter().zip(&apres).enumerate() {
+            let rang = rang as u32;
+            let ou = |quoi: &str| {
+                format!("tick {tick}, palier {niveau_du_tick:?}, véhicule {rang} : {quoi}")
+            };
+            // R-1890 : rien n'est téléporté ni jeté en l'air.
+            let pas = DVec3::from_array(etat.position) - DVec3::from_array(avant.position);
+            let permis = f64::from((vitesse(avant).max(vitesse(etat)) + 1.0) * TICK_SERVEUR) + 0.05;
+            assert!(
+                pas.length() <= permis,
+                "{}",
+                ou(&format!("déplacé de {} blocs", pas.length()))
+            );
+            assert!(
+                (0.4..2.0).contains(&etat.position[1]),
+                "{}",
+                ou(&format!("hauteur {}", etat.position[1]))
+            );
+            self.chemin[rang as usize] += pas.length();
+            // Ce qui est dit endormi dort, et ce qui s'endort est dit (R-1880, R-1893).
+            if signales.contains(&rang) || endormis.contains(&rang) {
+                assert!(!eveille(etat), "{}", ou("signalé endormi, et simulé"));
+            }
+            if eveille(avant) && !eveille(etat) {
+                assert!(degrade, "{}", ou("endormi au nominal"));
+                assert!(
+                    endormis.contains(&rang) && signales.contains(&rang),
+                    "{}",
+                    ou("endormi sans signal")
+                );
+            }
+            if eveille(etat) {
+                // R-612 : rien ne se simule au-delà du rayon de tout joueur.
+                let distance = observateurs
+                    .iter()
+                    .map(|o| o.distance(DVec3::from_array(etat.position)))
+                    .fold(f64::INFINITY, f64::min);
+                assert!(
+                    distance <= rayon + 1.0,
+                    "{}",
+                    ou(&format!("simulé à {distance} blocs, rayon {rayon}"))
+                );
+                // Un réveil rend la vitesse d'avant (R-1890, « elle diffère »).
+                if !eveille(avant) {
+                    let gardee = self.vitesse_eveillee[rang as usize];
+                    assert!(
+                        (vitesse(etat) - gardee).abs() < 1.0,
+                        "{}",
+                        ou(&format!(
+                            "reparti à {} m/s au lieu de {gardee}",
+                            vitesse(etat)
+                        ))
+                    );
+                }
+                self.vitesse_eveillee[rang as usize] = vitesse(etat);
+            } else {
+                // Un corps cinématique tenu par `SAFE` garde le bruit d'arrondi de rapier sur sa vitesse, un millimètre par
+                // seconde à 80 blocs de l'origine : c'est sa position, plus bas, qui dit qu'il ne bouge pas.
+                assert!(
+                    vitesse(etat) < 0.01,
+                    "{}",
+                    ou(&format!("endormi et en mouvement : {} m/s", vitesse(etat)))
+                );
+                if !eveille(avant) {
+                    assert!(pas.length() < 1.0e-6, "{}", ou("endormi et déplacé"));
+                }
+            }
+        }
+        // R-613 : le plafond de corps actifs, divisé par deux au palier 3.
+        if niveau_du_tick >= DegradationLevel::Degraded3 {
+            let actifs = apres.iter().filter(|etat| eveille(etat)).count();
+            assert!(
+                actifs <= PLAFOND / 2,
+                "tick {tick} : {actifs} actifs pour un plafond de {}",
+                PLAFOND / 2
+            );
+        }
+        // R-1893 : en `SAFE`, les seuls conduits par un joueur ; les autres figés et signalés tels.
+        if niveau_du_tick == DegradationLevel::Safe {
+            assert_eq!(activite.safe_held, (CENT - PILOTES) as usize, "tick {tick}");
+            for (rang, etat) in apres.iter().enumerate() {
+                let pilote = est_pilote(rang as u32);
+                assert_eq!(eveille(etat), pilote, "tick {tick}, véhicule {rang}");
+                assert_eq!(
+                    etat.flags & body_state_flags::SUSPENDED != 0,
+                    !pilote,
+                    "tick {tick}, véhicule {rang}"
+                );
+            }
+        } else {
+            assert_eq!(activite.safe_held, 0, "tick {tick}");
+        }
+        self.etats = apres;
+    }
+
+    fn jouer(&mut self, ticks: usize, par_vehicule: u64) {
+        for _ in 0..ticks {
+            self.tick(par_vehicule);
+        }
+    }
+
+    fn niveau(&self) -> DegradationLevel {
+        self.driver.degradation_level()
+    }
+
+    /// Joue jusqu'au palier voulu, en `max` ticks au plus.
+    fn jusqu_a(&mut self, palier: DegradationLevel, par_vehicule: u64, max: usize) {
+        for _ in 0..max {
+            if self.niveau() == palier {
+                return;
+            }
+            self.tick(par_vehicule);
+        }
+        assert_eq!(self.niveau(), palier, "pas atteint en {max} ticks");
+    }
+}
+
+#[test]
+fn t329_cent_vehicules_tiennent_le_budget_ou_se_degradent_proprement() {
+    use DegradationLevel::{Degraded1, Degraded2, Degraded3, Normal, Safe};
+    let mut flotte = Flotte::new();
+
+    // Budget tenu : 20 µs par véhicule, 2 ms pour les cent. Rien ne se dégrade, tous roulent.
+    flotte.jouer(4 * WINDOW_TICKS, 20_000);
+    assert_eq!(flotte.niveau(), Normal);
+    assert!(flotte.etats.iter().all(eveille), "les cent sont simulés");
+    assert!(
+        flotte.chemin.iter().all(|c| *c > 10.0),
+        "les cent roulent : {:?}",
+        flotte.chemin
+    );
+
+    // Surcharge : 40 µs par véhicule, 4 ms pour les cent. Les paliers descendent jusqu'à `SAFE`.
+    flotte.jusqu_a(Safe, 40_000, 20 * WINDOW_TICKS);
+    flotte.chemin.fill(0.0);
+    flotte.jouer(WINDOW_TICKS, 40_000);
+    // R-1892 : jouable — les joueurs roulent, leur frein répond, les figés ne bougent pas.
+    for (rang, chemin) in flotte.chemin.iter().enumerate() {
+        if est_pilote(rang as u32) {
+            assert!(*chemin > 10.0, "le joueur {rang} roule : {chemin}");
+        } else {
+            assert!(*chemin < 1.0e-3, "le figé {rang} ne bouge pas : {chemin}");
+        }
+    }
+    // Le frein d'un joueur répond (R-1892) : une demi-seconde suffit à le presque arrêter. Plus longtemps, la boîte
+    // automatique passerait la marche arrière.
+    let allure: Vec<f32> = [44usize, 45, 54, 55]
+        .iter()
+        .map(|&r| vitesse(&flotte.etats[r]))
+        .collect();
+    assert!(
+        allure.iter().all(|v| *v > 2.0),
+        "ils roulaient : {allure:?}"
+    );
+    flotte.pilotes_freinent = true;
+    flotte.jouer(10, 40_000);
+    for rang in [44usize, 45, 54, 55] {
+        let v = vitesse(&flotte.etats[rang]);
+        assert!(v < 0.5, "le joueur {rang} freine : {v} m/s");
+    }
+    flotte.pilotes_freinent = false;
+    flotte.jouer(40, 40_000);
+
+    let descente: Vec<_> = flotte
+        .transitions
+        .iter()
+        .map(|(_, t)| (t.from, t.to))
+        .collect();
+    assert_eq!(
+        descente,
+        [
+            (Normal, Degraded1),
+            (Degraded1, Degraded2),
+            (Degraded2, Degraded3),
+            (Degraded3, Safe)
+        ],
+        "un palier à la fois, dans l'ordre (T-640)"
+    );
+    for paire in flotte.transitions.windows(2) {
+        assert!(
+            paire[1].0 - paire[0].0 >= 3 * WINDOW_TICKS as u64,
+            "trois fenêtres : {paire:?}"
+        );
+    }
+    assert!(
+        flotte
+            .transitions
+            .iter()
+            .all(|(_, t)| t.budget_ns == BUDGET_NS && t.p95_ns > BUDGET_NS),
+        "chaque descente dit sa cause (R-1880) : {:?}",
+        flotte.transitions
+    );
+
+    // La surcharge passée : 10 µs par véhicule, 1 ms pour les cent. La remontée rend tout. Ce qui se passe quand la
+    // surcharge dure plus de 30 s après `SAFE` n'est pas jugé ici : la question est posée (ADR-192, précisions).
+    let entree_safe = flotte.transitions.last().expect("descente").0;
+    flotte.transitions.clear();
+    flotte.jusqu_a(Normal, 10_000, 20 * WINDOW_TICKS);
+    flotte.chemin.fill(0.0);
+    flotte.jouer(2 * WINDOW_TICKS, 10_000);
+    let remontee: Vec<_> = flotte
+        .transitions
+        .iter()
+        .map(|(_, t)| (t.from, t.to))
+        .collect();
+    assert_eq!(
+        remontee,
+        [
+            (Safe, Degraded3),
+            (Degraded3, Degraded2),
+            (Degraded2, Degraded1),
+            (Degraded1, Normal)
+        ],
+        "un palier à la fois (T-641)"
+    );
+    // Trente secondes au calme avant la première remontée, dix entre deux.
+    assert!(
+        flotte.transitions[0].0 - entree_safe >= 6 * WINDOW_TICKS as u64,
+        "30 s au calme après `SAFE` : {entree_safe}, {:?}",
+        flotte.transitions
+    );
+    for paire in flotte.transitions.windows(2) {
+        assert!(
+            paire[1].0 - paire[0].0 >= 200,
+            "10 s par palier : {paire:?}"
+        );
+    }
+    assert!(
+        flotte.etats.iter().all(eveille),
+        "les cent sont de nouveau simulés"
+    );
+    assert!(
+        flotte
+            .etats
+            .iter()
+            .all(|e| e.flags & body_state_flags::SUSPENDED == 0),
+        "aucun ne reste figé"
+    );
+    assert!(
+        flotte.chemin.iter().all(|c| *c > 10.0),
+        "les cent roulent de nouveau : {:?}",
+        flotte.chemin
     );
 }

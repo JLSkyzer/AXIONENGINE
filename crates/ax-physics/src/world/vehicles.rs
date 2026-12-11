@@ -831,6 +831,16 @@ impl PhysicsWorld {
             if self.is_stilled(vehicle.assembly) {
                 continue;
             }
+            // R-1890 : ce que la dégradation endort — hors du rayon réduit, au-delà du plafond réduit — dort, quoi que son
+            // conducteur commande ; seule la gestion d'activité le réveille. Sans cela, il se simulait malgré son
+            // `CLAMPED`, et la dégradation ne retirait rien de la charge d'un véhicule conduit par un mod.
+            if vehicle
+                .bodies
+                .iter()
+                .any(|&body| self.is_degraded_sleep(BodyId::from_handle(body)))
+            {
+                continue;
+            }
             // Un couple posé sur une roue fait avancer le véhicule comme un conducteur qui accélère (R-1082).
             let driven = vehicle.drives.iter().any(|drive| drive.torque != 0.0);
             // Le démarreur tourne : le véhicule reste éveillé jusqu'à ce que son moteur ait pris (ADR-176 D1) ; un
