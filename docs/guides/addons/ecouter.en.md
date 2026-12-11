@@ -413,5 +413,6 @@ they go back to automatic. Give it back with `hold.release()`; leaving the world
 | `/axion variables <target>` | each variable, each seat's value for a per-seat variable |
 | `/axion debug sensors on` | each sensor's volume in game, in purple, at its node |
 
-The example `axion:example/buggy` emits `capot_touche` when its hood is clicked, and carries a three-block sensor
-`abords` around its chassis: `/axion events` shows them.
+The example `axion:example/buggy` declares `capot_touche` on its hood and carries a three-block sensor `abords`
+around its chassis: `/axion events` shows what the sensor emits. Closed, the hood lies entirely inside the chassis
+collider's hull: a click on it hits the chassis and seats the player, so it does not emit `capot_touche`.

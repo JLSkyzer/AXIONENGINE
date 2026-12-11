@@ -91,13 +91,15 @@ class DefinitionBuilderTest {
                         .map(new double[] {0, 1}, new double[] {0.25, 1}, new double[] {0.27, 0},
                                 new double[] {0.77, 0}, new double[] {0.79, 1}, new double[] {1, 1})
                         .smoothing(0.5))
-                .procedural("rotation", "wheel.roue_avant_gauche.spin_angle", p -> p.node("roue_avant_gauche").axis("x"))
-                .procedural("rotation", "wheel.roue_avant_droite.spin_angle", p -> p.node("roue_avant_droite").axis("x"))
+                .procedural("rotation", "wheel.roue_avant_gauche.spin_angle",
+                        p -> p.node("roue_avant_gauche").axis("x").scale(-1.0))
+                .procedural("rotation", "wheel.roue_avant_droite.spin_angle",
+                        p -> p.node("roue_avant_droite").axis("x").scale(-1.0))
                 .procedural("rotation", "wheel.roue_arriere_gauche.spin_angle",
-                        p -> p.node("roue_arriere_gauche").axis("x"))
+                        p -> p.node("roue_arriere_gauche").axis("x").scale(-1.0))
                 .procedural("rotation", "wheel.roue_arriere_droite.spin_angle",
-                        p -> p.node("roue_arriere_droite").axis("x"))
-                .interaction("sit", i -> i.node("siege_conducteur").seat("conducteur"))
+                        p -> p.node("roue_arriere_droite").axis("x").scale(-1.0))
+                .interaction("sit", i -> i.node("chassis").seat("conducteur"))
                 .interaction("emit_event", i -> i.node("capot").event("capot_touche"))
                 .event("capot_touche", e -> e.replicate("all"))
                 .sensor("abords", "chassis", c -> c.shape("sphere").radius(3.0).replicate("none"))

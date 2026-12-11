@@ -117,13 +117,13 @@
     { "node": "phares", "channel": "emissive", "source": "world.time",
       "map": [[0, 1], [0.25, 1], [0.27, 0], [0.77, 0], [0.79, 1], [1, 1]], "smoothing": 0.5 },
     { "node": "roue_avant_gauche", "channel": "rotation", "axis": "x",
-      "source": "wheel.roue_avant_gauche.spin_angle" },
+      "source": "wheel.roue_avant_gauche.spin_angle", "scale": -1.0 },
     { "node": "roue_avant_droite", "channel": "rotation", "axis": "x",
-      "source": "wheel.roue_avant_droite.spin_angle" },
+      "source": "wheel.roue_avant_droite.spin_angle", "scale": -1.0 },
     { "node": "roue_arriere_gauche", "channel": "rotation", "axis": "x",
-      "source": "wheel.roue_arriere_gauche.spin_angle" },
+      "source": "wheel.roue_arriere_gauche.spin_angle", "scale": -1.0 },
     { "node": "roue_arriere_droite", "channel": "rotation", "axis": "x",
-      "source": "wheel.roue_arriere_droite.spin_angle" }
+      "source": "wheel.roue_arriere_droite.spin_angle", "scale": -1.0 }
   ],
 
   "interaction": [

@@ -416,5 +416,6 @@ il revient à l'automatique. Rends-la avec `hold.release()` ; quitter le monde l
 | `/axion variables <cible>` | chaque variable, la valeur de chaque siège pour une variable par siège |
 | `/axion debug sensors on` | le volume de chaque capteur en jeu, en violet, à son node |
 
-L'exemple `axion:example/buggy` émet `capot_touche` quand on clique son capot, et porte un capteur `abords` de trois
-blocs autour de son châssis : `/axion events` les montre.
+L'exemple `axion:example/buggy` déclare `capot_touche` sur son capot et porte un capteur `abords` de trois blocs autour
+de son châssis : `/axion events` montre ce que le capteur émet. Fermé, le capot est tout entier dans l'enveloppe du
+collider du châssis : un clic dessus touche le châssis et assoit le joueur, il n'émet donc pas `capot_touche`.

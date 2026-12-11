@@ -4656,15 +4656,29 @@ ses critères vérifiés **mécaniquement**.
 
 À traiter le moment venu, pas oubliés :
 
-- [ ] **Les roues des buggys d'exemple tournent à l'envers à l'image** (relevé le 2026-12-11 en écrivant le guide
-      véhicule, par lecture, **non vu en jeu**) : leurs pistes `wheel.<n>.spin_angle` n'ont pas de `scale` -1, alors
-      que `spin_angle` positif vaut marche avant et qu'une rotation positive autour de +X recule pour un avant en -Z
-      (`content/test/.../vehicule.json` porte -1). Fichiers : `content/examples/axion/definitions/example/buggy.json`
-      (que `DefinitionBuilderTest` compare au builder), `diesel_buggy`, `electric_buggy`, `hybrid_buggy` de l'addon
-      témoin, et l'exemple du CDC. À confirmer en jeu, puis corriger les cinq ensemble.
-- [ ] **Ces mêmes buggys ne se montent pas au clic droit** (même relevé, par lecture de `Seating.target`, non vu en
-      jeu) : le node du siège n'a pas de collider, et aucun ancêtre de `chassis_collider` ne porte de siège. Une
-      interaction `{"node": "chassis", "action": "sit", "seat": "conducteur"}` suffit (le guide la montre).
+- [x] **Les roues des buggys d'exemple tournaient à l'envers à l'image** (relevé le 2026-12-11, par lecture ; corrigé
+      le même jour, amendement A85). Cause : les définitions, pas le moteur ni le modèle. `spin_angle` croît à la marche
+      avant, une rotation positive autour de +X recule le haut de la roue pour un avant en -Z, et la convention n'était
+      écrite nulle part : le CDC (18.3 et A.4) la dit désormais. Six fichiers portent `"scale": -1.0` sur leurs quatre
+      pistes (`example/buggy.json`, `diesel_buggy`, `electric_buggy`, `hybrid_buggy`, et `remorque.json` et
+      `remorqueuse.json` de `content/test`, qui copiaient le buggy). `VehiculesDuDepotTest` balaie toutes les
+      définitions du dépôt, calcule la rotation que chaque piste donne et exige que le haut de la roue parte vers -Z.
+- [x] **Ces mêmes buggys ne se montaient pas au clic droit** (même relevé ; confirmé par quatre GameTests rouges
+      « le clic sur le flanc n'assoit pas : PASS », verts après correctif) : le node du siège n'a pas de collider et
+      aucun ancêtre de `chassis_collider` ne portait de siège. Une interaction `sit` sur `chassis` les monte ; le buggy
+      d'exemple portait la sienne sur `siege_conducteur`, inatteignable ; les trois de l'addon n'en avaient pas.
+- [ ] **Le capot du buggy d'exemple ne reçoit aucun clic** (trouvé en vérifiant le défaut précédent) : `capot_collider`
+      est tout entier dans l'enveloppe convexe de `chassis_collider` (marge d'au moins 1,2 cm), le rayon du serveur
+      touche le châssis d'abord. Avant le correctif, un clic sur le capot ne faisait rien (PASS) ; après, il assoit le
+      joueur (CONSUME, mesuré en GameTest). `capot_touche` n'est donc pas atteignable au clic capot fermé et le guide
+      `ecouter` ne le dit plus. Pour qu'il le soit : un collider de capot qui dépasse l'enveloppe du châssis (modèle),
+      ou un clic qui choisit le plus petit collider touché (moteur) : une décision de contenu, à prendre.
+- [ ] **Le buggy d'exemple n'a ni piste `steer_angle` ni piste `compression`** : ses roues avant ne braquent pas et ses
+      roues ne s'enfoncent pas à l'image. Hors du périmètre des deux défauts ci-dessus.
+- [ ] **Le sens des roues se voit mal sur le modèle livré** : ce sont des solides de révolution lisses, sans texture
+      (28 segments, normales lissées). Le film des buggys passe par `axion:test/buggy_marque` (le même buggy, un repère
+      clair peint par roue, `tools/assets/buggy_marque.py`). Ajouter un repère au modèle livré rendrait le défaut visible
+      à tout joueur : une décision de contenu, à prendre.
 
 - [ ] **Nom de l'artefact de release.** Le critère final attend
       `axion-1.0.0-mc1.20.1-forge47.jar` ; le build produit aujourd'hui

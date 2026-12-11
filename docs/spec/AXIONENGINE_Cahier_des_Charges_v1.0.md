@@ -4603,7 +4603,7 @@ T-945  1000 ensembles VISUAL : dégradation propre, framerate borné
 ```json
 "procedural": [
   { "node": "wheel_fl", "channel": "rotation", "axis": "x",
-    "source": "wheel.wheel_fl.spin_angle" },
+    "source": "wheel.wheel_fl.spin_angle", "scale": -1.0 },
   { "node": "steering_wheel", "channel": "rotation", "axis": "z",
     "source": "vehicle.steer", "scale": 8.0 },
   { "node": "needle_rpm", "channel": "rotation", "axis": "z",
@@ -8193,6 +8193,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A82 | 2026-12-11 | clôture documentaire de M5 : constat sur le dépôt, sans règle changée | A.7 : CAP-76 tenue pour M5 ; CAP-36 non tenue pour M5, ce qui manque nommé | R-2394 demande un état pour chaque capacité de M5 |
 | A83 | 2026-12-11 | T-329 (100 véhicules) écrit et prouvé par mutation ; ce qu'il a trouvé, corrigé : un véhicule endormi par la dégradation était réveillé par la commande de son conducteur (ADR-192, précision ; option corrigée par défaut, réversible) | 25.6 : R-1894 ; T-329 renvoie à R-1870..R-1894 ; ADR-192 : précision, questions sur le rayon nominal et sur l'oscillation de `SAFE` | un mod qui conduit un véhicule hors du rayon réduit ou au-delà du plafond réduit ne le simule plus tant que la dégradation dure ; réversible : retirer la garde de `step_vehicles` |
 | A84 | 2026-12-11 | précision de CAP-36 : option recommandée posée à Killian le 2026-12-11, appliquée faute de réponse | A.7 : CAP-36 tenue pour M5 — guide « déclarer un véhicule à roues », `ASSETS.md` (R-850), `API.md` et `INSTALLATION.md` écrits, en français et en anglais ; `TROUBLESHOOTING.md`, `ARCHITECTURE.md`, `BUILDING.md`, `BENCHMARKS.md`, `CONTRIBUTING.md` et `SECURITY.md` renvoyés à M13. Aucune règle ni aucun comportement changés | un créateur lit ces quatre guides à M5 ; réversible : écrire les six autres plus tôt |
+| A85 | 2026-12-11 | constat sur les buggys d'exemple, relevé par lecture le 2026-12-11 ; le clic droit confirmé en jeu (quatre GameTests rouges puis verts), le sens des roues par le calcul de la rotation que chaque piste donne (`VehiculesDuDepotTest`, rouge puis vert) : le sens de `spin_angle` n'était écrit nulle part, et l'exemple de 18.3 le laissait à l'envers | 18.3 : l'exemple de la roue porte `"scale": -1.0` ; ANNEXE A.4 : l'angle croît à la marche avant, la piste de rotation autour de `x` porte `-1.0` ; les buggys d'exemple (`axion:example/buggy` et les trois de l'addon témoin) portent ce `scale` et une interaction `sit` sur `chassis` : aucun de leurs sièges n'a de collider, un clic droit ne les montait pas |
 
 ---
 
@@ -8558,6 +8559,10 @@ VARIABLE      var.<n>   (définie par l'API ou par une action déclarative) ; va
 ```
 
 - R-2410 : l'ajout d'une source est une évolution de schéma versionnée.
+- Sens de `wheel.<n>.spin_angle` (amendement A85, 2026-12-11) : l'angle **croît quand la roue roule vers l'avant** (la
+  vitesse de la bande de roulement, `spin × rayon`, est celle du véhicule vers l'avant). Sur un modèle conforme au 6.5
+  (avant en `-Z`, `+X` à droite), une rotation positive autour de `x` fait reculer le haut de la roue : la piste de rotation
+  d'une roue porte donc `"scale": -1.0`, comme celle du braquage autour de `y`. Sans lui, la roue se dessine à l'envers.
 - V1.1 (amendement A9, ADR-163 D1) : `world.time` est l'heure du jour, de 0 à minuit à 0,5 à midi ; `world.sky_light`,
   la lumière du ciel au bloc de l'assembly, de 0 à 15, sans l'heure ; `world.rain`, la pluie, de 0 à 1. Le client et
   le serveur les lisent de même, depuis le niveau.

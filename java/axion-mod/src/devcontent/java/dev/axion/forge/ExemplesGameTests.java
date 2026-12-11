@@ -7,6 +7,8 @@ import dev.axion.api.testing.AxionGameTests;
 import java.util.List;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -74,6 +76,51 @@ public final class ExemplesGameTests {
                 .orElseThrow(() -> new net.minecraft.gametest.framework.GameTestAssertException("pas de corps " + node))
                 .quaternion();
         return 2 * Math.atan2(q[2], q[3]);
+    }
+
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void leBuggyDExempleSeMonteAuClic(GameTestHelper helper) {
+        monterAuClic(helper, "axion:example/buggy", "clic_exemple");
+    }
+
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void leBuggyDieselDuTemoinSeMonteAuClic(GameTestHelper helper) {
+        monterAuClic(helper, "example_addon:diesel_buggy", "clic_diesel");
+    }
+
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void leBuggyElectriqueDuTemoinSeMonteAuClic(GameTestHelper helper) {
+        monterAuClic(helper, "example_addon:electric_buggy", "clic_electrique");
+    }
+
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void leBuggyHybrideDuTemoinSeMonteAuClic(GameTestHelper helper) {
+        monterAuClic(helper, "example_addon:hybrid_buggy", "clic_hybride");
+    }
+
+    /**
+     * Un buggy livré se monte au clic droit (ADR-158 D2) : un joueur vise son flanc, le rayon du serveur touche le
+     * collider du châssis, et le joueur est assis au premier siège. Aucun de ses sièges n'a de collider : sans
+     * interaction {@code sit} sur un node porteur, ce clic ne fait rien.
+     */
+    private static void monterAuClic(GameTestHelper helper, String definition, String nom) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity buggy = AssembliesDeTest.poser(helper, definition, new Vec3(4.5, DESSUS_DALLE + 0.05, 4.5),
+                new float[] {0f, 0f, 0f, 1f});
+        ServerPlayer joueur = SiegesGameTests.joueur(helper, nom);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(buggy.hasPhysicalBounds() && buggy.seatingKnown(),
+                        "le buggy est simulé"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    InteractionResult resultat = SiegesGameTests.cliquer(buggy, joueur, 0.3f, 0.5f, 0.5f);
+                    helper.assertTrue(resultat == InteractionResult.CONSUME,
+                            definition + " : le clic sur le flanc n'assoit pas : " + resultat);
+                    helper.assertTrue(joueur.getVehicle() == buggy && buggy.seatOf(joueur) == 0,
+                            definition + " : au siège conducteur");
+                    joueur.stopRiding();
+                })
+                .thenSucceed();
     }
 
     /** Un écart d'angle ramené dans [-π, π[. */

@@ -48,12 +48,15 @@
   "variables": {
     "power": { "type": "bool", "default": false, "replicate": "all", "write": "driver" }
   },
+  "interaction": [
+    { "node": "chassis", "action": "sit", "seat": "driver" }
+  ],
   "procedural": [
     { "node": "volant", "channel": "rotation", "axis": "y", "source": "vehicle.steer", "scale": -3.0 },
-    { "node": "roue_avant_gauche", "channel": "rotation", "axis": "x", "source": "wheel.roue_avant_gauche.spin_angle" },
-    { "node": "roue_avant_droite", "channel": "rotation", "axis": "x", "source": "wheel.roue_avant_droite.spin_angle" },
-    { "node": "roue_arriere_gauche", "channel": "rotation", "axis": "x", "source": "wheel.roue_arriere_gauche.spin_angle" },
-    { "node": "roue_arriere_droite", "channel": "rotation", "axis": "x", "source": "wheel.roue_arriere_droite.spin_angle" }
+    { "node": "roue_avant_gauche", "channel": "rotation", "axis": "x", "source": "wheel.roue_avant_gauche.spin_angle", "scale": -1.0 },
+    { "node": "roue_avant_droite", "channel": "rotation", "axis": "x", "source": "wheel.roue_avant_droite.spin_angle", "scale": -1.0 },
+    { "node": "roue_arriere_gauche", "channel": "rotation", "axis": "x", "source": "wheel.roue_arriere_gauche.spin_angle", "scale": -1.0 },
+    { "node": "roue_arriere_droite", "channel": "rotation", "axis": "x", "source": "wheel.roue_arriere_droite.spin_angle", "scale": -1.0 }
   ],
   "dashboard": {
     "default": true,
