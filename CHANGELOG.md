@@ -13,6 +13,9 @@ Definition of Done (PARTIE 37.3).
 Entrées de M5, du 11 novembre au 11 décembre 2026 (M5 est en cours, son jalon n'est pas prononcé). ADR-201, ADR-202
 et ADR-203 sont mis en œuvre mais encore au statut « proposé ».
 
+- Documentation créateur (CAP-36, A84), en français et en anglais : déclarer un véhicule à roues, les modèles 3D
+  (`ASSETS.md`, R-850), l'API Java (`API.md`, liste des types générée et vérifiée en CI par
+  `tools/docs/api_reference.py`) et l'installation.
 - Mesures (CAP-53) : relevés du serveur, du client, des sous-pas, des attaches, de l'animation, de la prédiction et
   des couplages sous `docs/mesures/`, outil `tools/campagne/mesure.py`. Avec quatre joueurs connectés, le budget de
   simulation est dépassé à partir de 32 véhicules à couplage accompagnés chacun d'un corps posé, et le gouverneur

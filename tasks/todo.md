@@ -24,7 +24,8 @@ voir la section M3. Ce qui en part est nommé, avec son jalon, dans la colonne 3
 voir la section M4.
 **Jalon en cours : M5 — véhicules, sièges, attaches, gouverneur, overlay**, ouvert le 2026-11-05 ; voir la section
 M5. Le code est livré, **le jalon n'est pas prononcé**. Au bilan de clôture du 2026-12-11 (sur `288e8481`), il restait :
-T-329 sans test, les bancs du périmètre à archiver, CAP-36 non tenue pour M5 (annexe A.7, amendement A82), la surface
+T-329 sans test, les bancs du périmètre à archiver, CAP-36 non tenue pour M5 (annexe A.7, amendement A82 ; tenue
+depuis le même jour, A84), la surface
 de l'API à passer `@Stable` au prononcé (CAP-52) et les questions à Killian (dont la ratification d'ADR-201, 202 et
 203) ; le CHANGELOG, qui manquait aussi, est à jour depuis le même jour. Seul Killian prononce.
 Valeurs du jour : ABI 51, protocole `AXION-23`, schéma de definition 11, schéma NBT 6.
@@ -4373,6 +4374,13 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           question à Killian. A.7 : CAP-53 tenue pour M5.
     - [x] CAP-10 : confirmer la direction du regard d'un empty par un vrai export Blender — fait le 2026-12-11
           (Blender 5.3.1 sans fenêtre, six empties, écart nul ; ADR-170, 7e). La convention du guide est la bonne.
+    - [x] CAP-36 **tenue pour M5** (2026-12-11, amendement A84, lot m5-guides) : guide « déclarer un véhicule à roues »,
+          `ASSETS.md` (R-850), `API.md` et `INSTALLATION.md`, en français et en anglais ; la liste des types d'`API.md`
+          est générée (`tools/docs/api_reference.py`, `--check` dans le job de documentation et `local_ci.py docs-site`).
+          `TROUBLESHOOTING`, `ARCHITECTURE`, `BUILDING`, `BENCHMARKS`, `CONTRIBUTING` et `SECURITY` renvoyés à M13
+          (option recommandée posée à Killian, réversible). Vérifié sans lancer le jeu : champs lus au code et au
+          schéma, definition d'exemple du guide validée par le schéma 11, site construit en strict. Non vérifié en jeu :
+          la definition du guide, les gestes de Blender, la montée à bord, le sens de rotation des roues.
     - [ ] Avant le prononcé : statuts d'A.7 à jour, bilan de la DoD de M5 pour Killian ; au prononcé, CAP-52 : la
           surface passe `@Stable` et `api-reference.txt` avance.
   10. Definition of Done de M5, prononcée par Killian (R-2394 : toutes ses capacités fermées).
@@ -4648,6 +4656,16 @@ ses critères vérifiés **mécaniquement**.
 
 À traiter le moment venu, pas oubliés :
 
+- [ ] **Les roues des buggys d'exemple tournent à l'envers à l'image** (relevé le 2026-12-11 en écrivant le guide
+      véhicule, par lecture, **non vu en jeu**) : leurs pistes `wheel.<n>.spin_angle` n'ont pas de `scale` -1, alors
+      que `spin_angle` positif vaut marche avant et qu'une rotation positive autour de +X recule pour un avant en -Z
+      (`content/test/.../vehicule.json` porte -1). Fichiers : `content/examples/axion/definitions/example/buggy.json`
+      (que `DefinitionBuilderTest` compare au builder), `diesel_buggy`, `electric_buggy`, `hybrid_buggy` de l'addon
+      témoin, et l'exemple du CDC. À confirmer en jeu, puis corriger les cinq ensemble.
+- [ ] **Ces mêmes buggys ne se montent pas au clic droit** (même relevé, par lecture de `Seating.target`, non vu en
+      jeu) : le node du siège n'a pas de collider, et aucun ancêtre de `chassis_collider` ne porte de siège. Une
+      interaction `{"node": "chassis", "action": "sit", "seat": "conducteur"}` suffit (le guide la montre).
+
 - [ ] **Nom de l'artefact de release.** Le critère final attend
       `axion-1.0.0-mc1.20.1-forge47.jar` ; le build produit aujourd'hui
       `axion-1.0.0-SNAPSHOT.jar`. À régler au packaging (M12).
@@ -4655,7 +4673,8 @@ ses critères vérifiés **mécaniquement**.
       `BUILDING.md`, `INSTALLATION.md`, `CONFIGURATION.md`, `COMPATIBILITY.md`,
       `ASSETS.md`, `PHYSICS.md`, `DAMAGE.md`, `DEFORMATION.md`, `RENDERING.md`,
       `NETWORKING.md`, `API.md`, `BENCHMARKS.md`, `TROUBLESHOOTING.md`,
-      `RELEASING.md`, `SECURITY.md`, `CONTRIBUTING.md`. Aucun n'existe. Les
+      `RELEASING.md`, `SECURITY.md`, `CONTRIBUTING.md`. Existent au 2026-12-11 : `INSTALLATION`, `CONFIGURATION`,
+      `ASSETS`, `API`, `PHYSICS`, `RENDERING`, `NETWORKING` (dans `docs/guides/`) ; six sont renvoyés à M13 (A84). Les
       écrire au fil des jalons concernés, jamais en bloc à la fin, et **jamais
       vides** : un fichier vide vaut un placeholder.
 

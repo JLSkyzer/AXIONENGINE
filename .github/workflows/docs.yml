@@ -1,5 +1,5 @@
-# Le site de la documentation (ADR-101) : construit en mode strict à chaque changement des guides, du glossaire ou de
-# l'addon témoin (dont le guide tire ses extraits), publié sur GitHub Pages depuis master. Une pull request le construit sans le publier : un lien cassé y fait échouer la vérification.
+# Le site de la documentation (ADR-101) : construit en mode strict à chaque changement des guides, du glossaire, de
+# l'addon témoin (dont le guide tire ses extraits) ou de l'API (dont API.md liste les types), publié sur GitHub Pages depuis master. Une pull request le construit sans le publier : un lien cassé y fait échouer la vérification.
 #
 # Le site se construit aussi sur la machine : python tools/docs/site.py build (ou serve pour un aperçu), et par la
 # CI locale : python tools/ci/local_ci.py docs-site.
@@ -13,6 +13,7 @@ on:
       - "docs/guides/**"
       - "docs/glossaire.yml"
       - "java/addon-temoin/**"
+      - "java/axion-api/src/**"
       - "mkdocs.yml"
       - "tools/docs/**"
       - ".github/workflows/docs.yml"
@@ -21,6 +22,7 @@ on:
       - "docs/guides/**"
       - "docs/glossaire.yml"
       - "java/addon-temoin/**"
+      - "java/axion-api/src/**"
       - "mkdocs.yml"
       - "tools/docs/**"
       - ".github/workflows/docs.yml"
@@ -45,6 +47,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: La liste des types d'axion-api dans API.md est à jour
+        run: python tools/docs/api_reference.py --check
 
       - name: Construire le site (strict, versions épinglées)
         run: python tools/docs/site.py build

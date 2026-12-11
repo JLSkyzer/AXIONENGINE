@@ -67,6 +67,8 @@ plugins:
             Ton premier addon: Your first addon
             Tester ton addon: Test your addon
             Versions: Versions
+            Les modèles 3D: 3D models
+            Déclarer un véhicule à roues: Declare a wheeled vehicle
             Régler un véhicule: Tune a vehicle
             Caméras et tableau de bord: Vehicle cameras and dashboard
             Attaches: Attachments
@@ -74,8 +76,13 @@ plugins:
             Faire évoluer son contenu: Evolving your content
             Mettre un siège à l'échelle: Scaling a seat
             Plateaux, ponts et ascenseurs: Platforms, bridges and lifts
+            Moteur, démarreur et contact: Engine, starter and ignition
+            Pneus et usure: Tires and wear
+            Pluie, neige et adhérence: Rain, snow and grip
+            L'API Java: The Java API
             Glossaire: Glossary
             Jouer et héberger: Play and host
+            Installation: Installation
             Configuration: Configuration
             Réseau: Networking
             Comprendre le moteur: Engine reference
@@ -92,6 +99,8 @@ nav:
       - Ton premier addon: addons/premier-addon.md
       - Tester ton addon: addons/tester.md
       - Versions: addons/versions.md
+      - Les modèles 3D: ASSETS.md
+      - Déclarer un véhicule à roues: addons/vehicule.md
       - Régler un véhicule: addons/regler.md
       - Caméras et tableau de bord: addons/cameras.md
       - Attaches: addons/attaches.md
@@ -102,8 +111,10 @@ nav:
       - Moteur, démarreur et contact: addons/moteur.md
       - Pneus et usure: addons/pneus.md
       - Pluie, neige et adhérence: addons/meteo.md
+      - L'API Java: API.md
       - Glossaire: addons/glossaire.md
   - Jouer et héberger:
+      - Installation: INSTALLATION.md
       - Configuration: CONFIGURATION.md
       - Réseau: NETWORKING.md
   - Comprendre le moteur:

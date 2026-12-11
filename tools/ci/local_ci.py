@@ -96,6 +96,7 @@ JOBS: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ]),
     # Le site de la documentation (ADR-101), comme le construit .github/workflows/docs.yml.
     ("docs-site", [
+        ("liste des types de API.md", [PYTHON, "tools/docs/api_reference.py", "--check"]),
         ("site de la documentation (strict)", [PYTHON, "tools/docs/site.py", "build"]),
     ]),
     ("platform-hote", [

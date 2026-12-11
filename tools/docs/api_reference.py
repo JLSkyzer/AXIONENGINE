@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Génère la liste des types d'`axion-api` dans docs/guides/API.md et API.en.md (34.3, ADR-101).
+
+La liste se lit dans les sources de `java/axion-api` : paquet, nom, genre, stabilité, et, en français, la première
+phrase de la Javadoc. La Javadoc est en français : la phrase anglaise de chaque type est dans `ANGLAIS`, ci-dessous, et
+un type sans la sienne fait échouer.
+
+    python tools/docs/api_reference.py            # réécrit les deux listes
+    python tools/docs/api_reference.py --check    # échoue si une liste n'est pas à jour
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parents[2]
+SOURCES = RACINE / "java" / "axion-api" / "src" / "main" / "java" / "dev" / "axion" / "api"
+PAGES = {"fr": RACINE / "docs" / "guides" / "API.md", "en": RACINE / "docs" / "guides" / "API.en.md"}
+DEBUT = "<!-- api:types:debut -->"
+FIN = "<!-- api:types:fin -->"
+
+# Les paquets dans l'ordre de lecture, et ce que chacun porte.
+PAQUETS = [
+    ("", "La façade, l'état du moteur, la version", "The facade, the engine state, the version"),
+    ("content", "Déclarer du contenu et lire ce qui est chargé", "Declare content and read what is loaded"),
+    ("assembly", "Les objets en jeu : créer, lire, agir, écouter", "The objects in the world: create, read, act, listen"),
+    ("vehicle", "Les véhicules : état, conduite, contrôleurs", "Vehicles: state, driving, controllers"),
+    ("attach", "Les attaches", "Attachments"),
+    ("physics", "Les requêtes physiques", "Physics queries"),
+    ("hud", "Le tableau de bord", "The dashboard"),
+    ("quality", "La qualité", "Quality"),
+    ("damage", "La description d'un impact", "The description of an impact"),
+    ("diag", "Le diagnostic", "Diagnostics"),
+    ("testing", "Les tests d'un addon", "An addon's tests"),
+]
+
+ANGLAIS = {
+    "ApiVersion": "Version of the public API, in semantic versioning.",
+    "AxionApi": "The facade of AXION ENGINE's public API: `AxionApi.get()`.",
+    "Experimental": "Marks an experimental API element: it may change.",
+    "Internal": "Marks an element reserved to the implementation.",
+    "RuntimeState": "Where the engine stands.",
+    "Stable": "Marks a stable API element.",
+    "StateCause": "One cause of the engine state.",
+    "content/AxionContent": "The names a mod uses to send its content to AXION through Forge's inter-mod messages.",
+    "content/BlockMaterialMapping": "Block to physics material mappings written in Java.",
+    "content/ChannelOutput": "What a procedural track hands to a mod's channel, on one frame.",
+    "content/ChannelSink": "A mod's channel: a `procedural` track names it as its `channel`.",
+    "content/CollisionGroup": "A collision group a mod declares.",
+    "content/ContentKind": "The families of content a mod registers with AXION.",
+    "content/ContentProvider": "A mod's content, as it declares it to AXION.",
+    "content/ContentQuery": "What AXION did with the registered content: which definitions are loaded, and why another "
+                            "was refused.",
+    "content/ContentRegistrar": "What a `ContentProvider` receives: the means to declare its mod's content.",
+    "content/DefinitionBuilder": "The builder of a definition: one method per schema field.",
+    "content/DefinitionDescription": "What a loaded definition declares, as its document writes it.",
+    "content/DefinitionDocument": "A definition built in Java: the same document as a JSON definition file.",
+    "content/DefinitionRef": "A reference to a definition, by its id.",
+    "content/DefinitionSection": "An extension section of a definition: an entry of `custom`.",
+    "content/RegistryEntry": "A resolved entry of a content registry: a physics material or a tire, with the values "
+                             "AXION applies.",
+    "content/SectionValidator": "Judges a mod's extension sections.",
+    "assembly/ActionHandler": "An action a mod adds to the closed list of a definition's actions.",
+    "assembly/AnimationControl": "Drives an assembly's animations.",
+    "assembly/Assembly": "A runtime assembly: the AXION object behind an `AxionEntity`.",
+    "assembly/AssemblyListener": "Follows, on the server, assemblies appearing, disappearing and changing scale.",
+    "assembly/AssemblyService": "Spawns and finds assemblies.",
+    "assembly/CarryListener": "Follows, on the server, what gets onto an assembly and off it.",
+    "assembly/Contact": "A contact of an assembly, as the engine reports it to its listeners.",
+    "assembly/ContactListener": "Follows, on the server, the impacts of assemblies.",
+    "assembly/ContentEventListener": "Receives the content events of assemblies, declared in `events`.",
+    "assembly/CustomData": "Custom data a third-party mod attaches to an assembly.",
+    "assembly/DriverInputListener": "Observes, on the server, what the driver of an assembly commands.",
+    "assembly/Energy": "A vehicle's energy: its stores, as the native engine simulates them.",
+    "assembly/EnergyStore": "One energy store of an assembly, named in `energy.stores`.",
+    "assembly/InteractionHandler": "An interaction a mod adds to the closed list of a definition's interactions.",
+    "assembly/InteractionListener": "Follows the interactions of assemblies on the server, and may refuse them.",
+    "assembly/Modifier": "A modifier: what one cause does to a parameter of one instance.",
+    "assembly/Nodes": "The state of an assembly's nodes, by their name in the model.",
+    "assembly/Parameters": "The adjustable parameters of one assembly: mass, engine torque, brakes, tire grip...",
+    "assembly/Seat": "A seat of an assembly, as its definition declares it.",
+    "assembly/SeatListener": "Follows the seats of assemblies on the server, and may refuse a mount or a dismount.",
+    "assembly/SeatResult": "What became of a request to seat an entity.",
+    "assembly/Socket": "The place in the world of a socket a definition declares.",
+    "assembly/SyncedDataListener": "Told, on the client, of a mod's data the server sends.",
+    "assembly/Transform": "Position, orientation and scale of an assembly or of a node in the world.",
+    "assembly/Variables": "The content variables of one assembly, as its definition declares them.",
+    "vehicle/AddonSource": "A mod's procedural source, named `<modId>:<name>` wherever a source is named.",
+    "vehicle/ControllerOutput": "What a controller writes for one tick; valid during its call only.",
+    "vehicle/DriverInput": "What drives a vehicle: a seated player's input, or the one a mod sets.",
+    "vehicle/VehicleControl": "A vehicle as the API sees it: its state, its controllers, its driving by a mod.",
+    "vehicle/VehicleController": "A vehicle controller: each tick it reads the vehicle and writes its outputs.",
+    "vehicle/VehicleView": "The state of a vehicle at the start of a tick.",
+    "vehicle/WheelView": "The state of one wheel at the start of a tick.",
+    "attach/AttachmentListener": "Follows the attachments of the server, and may refuse them.",
+    "attach/Attachments": "The attachments of an assembly: those of its sockets.",
+    "attach/AttachResult": "What became of a request to attach.",
+    "physics/PhysicsService": "A mod's physics queries against assemblies.",
+    "physics/RayExclusion": "What a ray goes through when it excludes an assembly.",
+    "physics/RayHit": "What a ray hit.",
+    "hud/DashboardCanvas": "The canvas of a dashboard widget: its rectangle on screen.",
+    "hud/DashboardWidget": "A dashboard widget: what an addon draws for the player seated in a vehicle that names it.",
+    "quality/QualityForceResult": "What became of a request to force a quality level.",
+    "quality/QualityHold": "A quality level a mod holds on this player until it releases it.",
+    "quality/QualityListener": "Learns of every quality change.",
+    "quality/QualityProfile": "What quality is worth right now, and why.",
+    "quality/RenderQuality": "The rendering degradation steps taken on this player.",
+    "quality/SimulationQuality": "The degradation tier of the simulation.",
+    "quality/SubsystemQuality": "The level of one subsystem on this player.",
+    "damage/ImpactFlag": "The nature of an impact.",
+    "damage/ImpactSource": "The origin of an impact.",
+    "damage/ImpactSpec": "The description of a physical impact.",
+    "damage/ImpactSpecFactory": "Builds `ImpactSpec` builders; provided by the implementation.",
+    "diag/Diagnostics": "What the engine says about itself: its recent errors and its metrics.",
+    "diag/ErrorReport": "An error AXION logged.",
+    "diag/MetricReading": "The value of a metric at the time of the call.",
+    "testing/AxionGameTests": "Helpers for an addon's GameTests, using the public API only.",
+}
+
+DECLARATION = re.compile(
+    r"/\*\*((?:(?!\*/).)*)\*/\s*((?:@[\w.]+(?:\([^)]*\))?\s*)*)"
+    r"public\s+(?:final\s+|abstract\s+|sealed\s+|non-sealed\s+)?(class|interface|record|enum|@interface)\s+(\w+)",
+    re.S)
+REFERENCE = re.compile(r"^(?:ADR-|CAP-|R-\d|C-\d|DM-|IF-|INV-|§|\d+\.\d|PARTIE |ANNEXE |table |SM-|T-\d|D\d+$)")
+
+
+def nettoyer(javadoc: str) -> str:
+    """{@return la première phrase d'une Javadoc, en Markdown, sans les renvois au cahier des charges}"""
+    texte = " ".join(ligne.strip().lstrip("*").strip() for ligne in javadoc.splitlines())
+    texte = re.split(r"<p>|<pre>|<ul>| @param | @return ", texte)[0].strip()
+    # `{@code {…}}` porte des accolades : la plus longue portée équilibrée à un niveau.
+    texte = re.sub(r"\{@code ((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}", r"`\1`", texte)
+    texte = re.sub(r"\{@(?:link|linkplain) ([^\s}(]+(?:\([^)]*\))?)\s+([^}]*)\}", r"\2", texte)
+    texte = re.sub(r"\{@(?:link|linkplain) ([^}]*)\}", lambda m: "`" + m.group(1).lstrip("#") + "`", texte)
+    texte = re.sub(r"</?(?:strong|em|code)>", "", texte)
+    texte = re.sub(r" (?:de l'ANNEXE A\.\d+|d'ADR-\d+(?: D\d+)?)", "", texte)
+
+    def renvois(parentheses: re.Match) -> str:
+        gardes = [partie for partie in parentheses.group(1).split(", ") if not REFERENCE.match(partie)]
+        return " (" + ", ".join(gardes) + ")" if gardes else ""
+
+    texte = re.sub(r" \(([^()]*)\)", renvois, texte)
+    return re.split(r"(?<=\.)\s+(?=[A-ZÉÈÀÇÊ«`])", texte)[0].strip()
+
+
+def types() -> dict[str, list[tuple[str, str, str, str]]]:
+    """{@return par paquet, (nom, genre, stabilité, phrase française) de chaque type public}"""
+    trouves: dict[str, list[tuple[str, str, str, str]]] = {}
+    for source in sorted(SOURCES.rglob("*.java")):
+        if source.name == "package-info.java":
+            continue
+        declaration = DECLARATION.search(source.read_text(encoding="utf-8"))
+        if not declaration:
+            continue  # Un type du paquet seul : il n'est pas de l'API.
+        javadoc, annotations, genre, nom = declaration.groups()
+        paquet = source.parent.relative_to(SOURCES).as_posix()
+        paquet = "" if paquet == "." else paquet
+        stabilite = ("@Stable" if "Stable" in annotations
+                     else "@Experimental" if "Experimental" in annotations else "annotation")
+        trouves.setdefault(paquet, []).append((nom, genre, stabilite, nettoyer(javadoc)))
+    return trouves
+
+
+def liste(langue: str) -> str:
+    """{@return la liste des types en Markdown, dans une langue}"""
+    trouves = types()
+    connus = {paquet for paquet, _, _ in PAQUETS}
+    inconnus = sorted(set(trouves) - connus)
+    if inconnus:
+        sys.exit(f"paquets sans titre dans {Path(__file__).name} : {', '.join(inconnus)}")
+    cles = {f"{paquet}/{nom}".lstrip("/") for paquet, liste_ in trouves.items() for nom, *_ in liste_}
+    manquants, perimes = sorted(cles - set(ANGLAIS)), sorted(set(ANGLAIS) - cles)
+    if manquants or perimes:
+        sys.exit(f"ANGLAIS, dans {Path(__file__).name} : sans phrase {manquants} ; sans type {perimes}")
+    entete = ("| Type | Genre | Stabilité | Rôle |" if langue == "fr" else "| Type | Kind | Stability | Role |")
+    lignes: list[str] = []
+    for paquet, titre_fr, titre_en in PAQUETS:
+        if paquet not in trouves:
+            continue
+        nom_paquet = "dev.axion.api" + (f".{paquet}" if paquet else "")
+        titre = titre_fr if langue == "fr" else titre_en
+        lignes += [f"### `{nom_paquet}`", "", f"{titre}.", "", entete, "|---|---|---|---|"]
+        for nom, genre, stabilite, phrase in sorted(trouves[paquet]):
+            role = phrase if langue == "fr" else ANGLAIS[f"{paquet}/{nom}".lstrip("/")]
+            role = role.replace("|", "\\|")
+            stabilite = "" if stabilite == "annotation" else f"`{stabilite}`"
+            lignes.append(f"| `{nom}` | {genre.replace('@interface', 'annotation')} | {stabilite} | {role} |")
+        lignes.append("")
+    return "\n".join(lignes)
+
+
+def main(argv: list[str]) -> int:
+    verifier = argv[1:] == ["--check"]
+    if argv[1:] and not verifier:
+        print(__doc__)
+        return 2
+    perimees = []
+    for langue, page in PAGES.items():
+        brut = page.read_bytes().decode("utf-8")
+        fin_de_ligne = "\r\n" if "\r\n" in brut else "\n"
+        texte = brut.replace("\r\n", "\n")
+        if DEBUT not in texte or FIN not in texte:
+            sys.exit(f"{page} : marqueurs {DEBUT} et {FIN} absents")
+        avant, reste = texte.split(DEBUT, 1)
+        apres = reste.split(FIN, 1)[1]
+        neuf = f"{avant}{DEBUT}\n\n{liste(langue)}\n{FIN}{apres}"
+        if neuf == texte:
+            continue
+        if verifier:
+            perimees.append(page.relative_to(RACINE).as_posix())
+        else:
+            page.write_bytes(neuf.replace("\n", fin_de_ligne).encode("utf-8"))
+            print(f"{page.relative_to(RACINE).as_posix()} : liste réécrite")
+    if perimees:
+        print("liste des types périmée dans " + ", ".join(perimees) + " : python tools/docs/api_reference.py")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

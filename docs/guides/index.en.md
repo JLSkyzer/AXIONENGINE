@@ -24,9 +24,9 @@ in Java or with JSON files the mod loads.
 
     ---
 
-    Configuration options, what a server requires from its clients, and what an administrator can tune.
+    Installation, configuration options, what a server requires from its clients, and what an administrator can tune.
 
-    [:octicons-arrow-right-24: Configuration](CONFIGURATION.md) · [Networking](NETWORKING.md)
+    [:octicons-arrow-right-24: Installation](INSTALLATION.md) · [Configuration](CONFIGURATION.md) · [Networking](NETWORKING.md)
 
 -   **Engine reference**
 

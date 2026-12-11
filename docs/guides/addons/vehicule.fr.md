@@ -1,0 +1,388 @@
+# Déclarer un véhicule à roues
+
+Un véhicule AXION, c'est un **modèle 3D** et une **definition** en JSON (`"kind": "vehicle"`) qui dit quels nodes du
+modèle sont des roues, ce qui les entraîne et qui les conduit. Aucun Java n'est nécessaire : le moteur est le même
+pour tous les véhicules, tout se règle dans le fichier.
+
+Avant cette page : [ton premier addon](premier-addon.md) (le dossier, `registerFolder`, `/axion spawn`). Les formats
+de modèle sont détaillés dans [Les modèles 3D](../ASSETS.md).
+
+## Ce que le moteur simule
+
+- La **carrosserie** est un corps rigide : sa forme vient des **colliders** du modèle, sa masse de `physics.mass`.
+- Une **roue n'est pas un corps** : c'est un rayon lancé vers le bas depuis son attache, qui porte la caisse par un
+  ressort et un amortisseur, puis un **pneu** qui transmet la traction, le freinage et le guidage. Les colliders posés
+  sur une roue sont retirés : le rayon en tient lieu.
+- Le **moteur**, l'embrayage automatique, la boîte, le différentiel, les freins, la direction et l'air sont calculés
+  au serveur.
+- Un véhicule **sans conducteur** serre son frein à main (frein de stationnement).
+
+Ce que le moteur ne fait pas encore à ce jalon : les dommages et la déformation. Une definition peut déjà déclarer
+des pièces (`parts`) et un bloc `deformation` ; leur effet en jeu viendra aux jalons suivants.
+
+## 1. Préparer le modèle
+
+Le format est **glTF 2.0 ou GLB**. Un OBJ ou un STL n'a ni hiérarchie ni position par node : toutes ses roues seraient
+à l'origine, il ne convient pas à un véhicule.
+
+| Règle | Pourquoi |
+|---|---|
+| 1 unité = 1 bloc = 1 m | AXION ne convertit rien |
+| **`-Z` est l'avant**, `+X` la droite, `+Y` le haut | une roue est « avant » si elle est devant le centre de masse |
+| `Y = 0` au contact des roues avec le sol | le modèle montre le véhicule **posé** |
+| Un node par roue, **son origine au centre de la roue** | c'est la position que le moteur lit, et le centre de rotation à l'image |
+| Un node par siège, par volant, par pièce mobile | pour les nommer dans la definition |
+| Noms en ASCII, sans espaces, `snake_case`, uniques | la definition les cite tels quels |
+
+Dans Blender, l'export glTF convertit le repère : construis la voiture **avec l'avant vers `+Y`** (et le haut vers `+Z`),
+elle sortira avec l'avant en `-Z`. Applique les transformations (`Ctrl+A`) et les modificateurs avant d'exporter. Une
+échelle non uniforme qui sépare une roue de son corps est refusée.
+
+Le buggy d'exemple d'AXION (`axion:models/example/buggy.glb`) suit ces règles :
+
+```text
+buggy
+├── chassis
+│   ├── carrosserie ── capot, phares
+│   ├── chassis_collider      collider « convex »
+│   ├── siege_conducteur      siège
+│   ├── volant
+│   └── attelage              socket
+├── roue_avant_gauche         (-0,7 ; 0,30 ; -0,90)
+├── roue_avant_droite         ( 0,7 ; 0,30 ; -0,90)
+├── roue_arriere_gauche       (-0,7 ; 0,30 ;  0,90)
+└── roue_arriere_droite       ( 0,7 ; 0,30 ;  0,90)
+```
+
+La hauteur des roues (0,30) est leur rayon.
+
+### Les colliders
+
+Un node dont les `extras` portent `{"axion": {"role": "collider", "shape": "..."}}` donne une forme de collision, à
+partir de son mesh (qui n'est pas dessiné). Dans Blender, c'est une **propriété personnalisée** nommée `axion` sur
+l'objet, exportée avec l'option « Custom Properties » du glTF.
+
+| `shape` | Forme |
+|---|---|
+| `convex` | l'enveloppe convexe des sommets du mesh |
+| `auto_box`, `auto_sphere`, `auto_capsule` | la boîte, la sphère ou la capsule (axe Y) englobante |
+| `auto_compound` | les boîtes des nodes enfants, réunies |
+| `auto_convex` | une décomposition convexe d'un mesh concave |
+
+Un corps en mouvement n'a jamais de maillage concave. Sans aucun collider, le véhicule ne heurte rien : mets-en au
+moins un. À défaut de node collider, un fichier `<modèle>.axion.json` peut en demander un pour tout le modèle
+(voir [Les modèles 3D](../ASSETS.md#les-options-de-compilation)).
+
+## 2. La definition complète
+
+Un buggy à boîte automatique, quatre roues, propulsion arrière, contact et phares. Pose-la dans
+`src/main/resources/axion/definitions/mon_buggy.json` ; avec `registerFolder("axion/")` (l'addon témoin le fait), son
+identifiant est `<ton_modid>:mon_buggy`.
+
+```json
+{
+  "schema": 11,
+  "asset": "axion:models/example/buggy.glb",
+  "kind": "vehicle",
+
+  "physics": { "mass": 420.0, "center_of_mass": [0.0, 0.45, 0.0] },
+
+  "wheels": [
+    { "node": "roue_avant_gauche", "radius": 0.30, "width": 0.22, "mass": 12.0, "axle": "avant",
+      "suspension": { "rest_length": 0.25, "max_travel": 0.18, "stiffness": 25.0, "damping_compression": 2.0,
+                      "damping_rebound": 2.5, "max_force": 20000.0, "anti_roll": 3.0 } },
+    { "node": "roue_avant_droite", "radius": 0.30, "width": 0.22, "mass": 12.0, "axle": "avant",
+      "suspension": { "rest_length": 0.25, "max_travel": 0.18, "stiffness": 25.0, "damping_compression": 2.0,
+                      "damping_rebound": 2.5, "max_force": 20000.0, "anti_roll": 3.0 } },
+    { "node": "roue_arriere_gauche", "radius": 0.30, "width": 0.22, "mass": 12.0, "axle": "arriere",
+      "suspension": { "rest_length": 0.25, "max_travel": 0.18, "stiffness": 25.0, "damping_compression": 2.0,
+                      "damping_rebound": 2.5, "max_force": 20000.0 } },
+    { "node": "roue_arriere_droite", "radius": 0.30, "width": 0.22, "mass": 12.0, "axle": "arriere",
+      "suspension": { "rest_length": 0.25, "max_travel": 0.18, "stiffness": 25.0, "damping_compression": 2.0,
+                      "damping_rebound": 2.5, "max_force": 20000.0 } }
+  ],
+
+  "powertrain": {
+    "engine": { "torque_curve": [[0, 0], [1200, 150], [2500, 170], [4000, 120], [4500, 80]],
+                "idle_rpm": 850, "max_rpm": 4500, "inertia": 0.3, "braking_torque": 35.0,
+                "starter": { "time": 1.2, "variable": "contact" } },
+    "transmission": { "type": "automatic", "gears": [-3.0, 0.0, 3.0, 1.9, 1.3, 0.95], "final_drive": 3.4,
+                      "auto_shift_up_rpm": 3800, "auto_shift_down_rpm": 1600 },
+    "differential": { "type": "limited_slip", "lock": 0.4 },
+    "drive_wheels": ["roue_arriere_gauche", "roue_arriere_droite"],
+    "traction_control": { "enabled": true, "slip_threshold": 0.2 }
+  },
+
+  "steering": { "max_angle": 0.6, "speed": 3.0, "return_speed": 4.0, "speed_sensitivity": 0.5, "ackermann": 1.0,
+                "steered_wheels": ["roue_avant_gauche", "roue_avant_droite"] },
+
+  "brakes": { "max_torque_front": 1200.0, "max_torque_rear": 800.0, "handbrake_torque": 1500.0,
+              "handbrake_wheels": ["roue_arriere_gauche", "roue_arriere_droite"],
+              "abs": { "enabled": true, "slip_threshold": 0.15 } },
+
+  "aero": { "drag_coefficient": 0.5, "frontal_area": 1.4 },
+
+  "seats": [
+    { "name": "conducteur", "node": "siege_conducteur", "role": "driver", "exit_offsets": [[1.0, 0.0, 0.0]],
+      "controls": ["throttle", "brake", "steer", "gear", "handbrake"],
+      "bindings": [
+        { "command": 1, "label": "key.example_addon.ignition", "variable": "contact", "mode": "toggle" },
+        { "command": 2, "label": "key.example_addon.lights", "variable": "phares", "mode": "toggle" }
+      ] }
+  ],
+
+  "variables": {
+    "contact": { "type": "bool", "default": false, "replicate": "all", "write": "driver" },
+    "phares": { "type": "bool", "default": false, "persist": true, "replicate": "all", "write": "driver" }
+  },
+
+  "interaction": [
+    { "node": "chassis", "action": "sit", "seat": "conducteur" }
+  ],
+
+  "procedural": [
+    { "node": "roue_avant_gauche", "channel": "translation", "axis": "y",
+      "source": "wheel.roue_avant_gauche.compression", "scale": 0.18 },
+    { "node": "roue_avant_gauche", "channel": "rotation", "axis": "y",
+      "source": "wheel.roue_avant_gauche.steer_angle", "scale": -1.0 },
+    { "node": "roue_avant_gauche", "channel": "rotation", "axis": "x",
+      "source": "wheel.roue_avant_gauche.spin_angle", "scale": -1.0 },
+    { "node": "roue_avant_droite", "channel": "translation", "axis": "y",
+      "source": "wheel.roue_avant_droite.compression", "scale": 0.18 },
+    { "node": "roue_avant_droite", "channel": "rotation", "axis": "y",
+      "source": "wheel.roue_avant_droite.steer_angle", "scale": -1.0 },
+    { "node": "roue_avant_droite", "channel": "rotation", "axis": "x",
+      "source": "wheel.roue_avant_droite.spin_angle", "scale": -1.0 },
+    { "node": "roue_arriere_gauche", "channel": "translation", "axis": "y",
+      "source": "wheel.roue_arriere_gauche.compression", "scale": 0.18 },
+    { "node": "roue_arriere_gauche", "channel": "rotation", "axis": "x",
+      "source": "wheel.roue_arriere_gauche.spin_angle", "scale": -1.0 },
+    { "node": "roue_arriere_droite", "channel": "translation", "axis": "y",
+      "source": "wheel.roue_arriere_droite.compression", "scale": 0.18 },
+    { "node": "roue_arriere_droite", "channel": "rotation", "axis": "x",
+      "source": "wheel.roue_arriere_droite.spin_angle", "scale": -1.0 },
+    { "node": "volant", "channel": "rotation", "axis": "y", "source": "vehicle.steer", "scale": -3.0 },
+    { "node": "phares", "channel": "emissive", "source": "var.phares" }
+  ]
+}
+```
+
+Les deux libellés des commandes sont des clés de traduction : ajoute `key.example_addon.ignition` et
+`key.example_addon.lights` (avec ton modid) à `assets/<ton_modid>/lang/fr_fr.json` et `en_us.json`.
+
+La définition **exacte et complète** de chaque champ, avec ses bornes, est le schéma
+[`docs/schema/definition-11.json`](../../schema/definition-11.json). Un champ inconnu est refusé, avec son chemin.
+
+## 3. Les roues et la suspension
+
+`wheels` : de 1 à 32 roues. Il exige `"kind": "vehicle"`.
+
+| Champ | Sans déclaration | Ce que c'est |
+|---|---|---|
+| `node` | **obligatoire** | le node de la roue ; son nom est celui de la roue (`wheel.<nom>.…`) |
+| `radius` | **obligatoire**, > 0 | rayon, m |
+| `width` | 0,24 | largeur, m |
+| `mass` | 20 | masse de la roue, kg, > 0 |
+| `steering` | faux | la roue braque (voir aussi `steering.steered_wheels`) |
+| `powered` | faux | la roue est motrice (voir aussi `powertrain.drive_wheels`) |
+| `tire` | pneu générique (adhérence 1,0) | un pneu, [`<modid>:tire/<chemin>`](pneus.md) |
+| `axle` | aucun | un nom d'essieu ; il couple les roues motrices au différentiel et porte l'anti-roulis |
+| `suspension` | défauts ci-dessous | |
+
+| `suspension` | Défaut | Ce que c'est |
+|---|---|---|
+| `rest_length` | 0,35 | longueur du ressort au repos, m |
+| `max_travel` | 0,25 | course, m, > 0 |
+| `stiffness` | 30 | raideur, **par kg porté** (s⁻²) |
+| `damping_compression` | 2,3 | amortissement à l'écrasement, par kg porté |
+| `damping_rebound` | 2,8 | amortissement à la détente |
+| `max_force` | 60 000 | plafond de la force, N, > 0 |
+| `anti_roll` | 0 | barre anti-roulis, par kg porté |
+
+La **position d'une roue dans le modèle est sa position posée**, sur un sol plat. Le moteur place l'attache au-dessus
+en conséquence. La part de la course écrasée par le poids vaut `9,81 / stiffness` : avec 25, 39 % ; avec une raideur
+sous 9,81, le véhicule serait posé en butée. Le rayon part de l'attache et descend de
+`rest_length + max_travel + radius` ; garde `rest_length ≥ max_travel`.
+
+`anti_roll` demande un `axle` qui porte **exactement deux roues**, avec la même valeur pour les deux.
+
+!!! warning "Un drapeau et une liste ne se contredisent pas"
+    Une liste (`drive_wheels`, `steered_wheels`) l'emporte sur les drapeaux des roues ; un drapeau qui la contredit fait
+    refuser la definition. Choisis l'un ou l'autre.
+
+## 4. Le moteur, la boîte, le différentiel
+
+Un véhicule à moteur déclare `powertrain` ; une remorque ne le déclare pas. Il lui faut au moins une roue motrice.
+
+### `engine`
+
+| Champ | Sans déclaration | Ce que c'est |
+|---|---|---|
+| `torque_curve` | **obligatoire** | points `[tr/min, N·m]`, au moins deux, régimes strictement croissants ; plate au-delà des extrêmes |
+| `idle_rpm` | 800 | ralenti |
+| `max_rpm` | 7000 | régime maximal, au-dessus du ralenti |
+| `inertia` | 0,3 | inertie du moteur, > 0 |
+| `braking_torque` | 25 | frein moteur, N·m |
+| `starter` | aucun : le moteur tourne toujours | [démarreur et contact](moteur.md) |
+
+Les moteurs électriques, les réservoirs, la batterie et l'hybride : [Moteur, démarreur et contact](moteur.md).
+
+### `transmission`
+
+Sans ce bloc, la boîte est `direct` : un rapport avant et un rapport arrière, pont de 1,0, sans perte ni délai.
+
+| Champ | Défaut du bloc déclaré | Ce que c'est |
+|---|---|---|
+| `type` | `manual` | `manual`, `automatic` ou `direct` |
+| `gears` | exigé hors `direct` | rapports : négatifs = marche arrière, **exactement un `0`** (point mort), au moins un positif |
+| `final_drive` | 3,7 | rapport de pont, > 0 |
+| `shift_time` | 0,25 | durée d'un changement, s |
+| `auto_shift_up_rpm` | 6200 | l'automatique monte à ce régime |
+| `auto_shift_down_rpm` | 2200 | l'automatique descend à ce régime |
+| `efficiency` | 0,92 | rendement, dans `]0, 1]` |
+
+- **Manuelle** : démarre au point mort ; le conducteur monte et descend avec les touches de rapport.
+- **Automatique** et **directe** : démarrent en première ; **maintiens la touche de l'autre sens** (arrière) presque à
+  l'arrêt (moins de 0,5 m/s) pendant 0,3 s pour passer en marche arrière. En marche arrière, la touche arrière accélère
+  et la touche avant freine.
+
+### `differential`, `drive_wheels`, `traction_control`
+
+| Champ | Défaut | Ce que c'est |
+|---|---|---|
+| `differential.type` | `open` | `open`, `locked`, `limited_slip` |
+| `differential.lock` | 0 | blocage du `limited_slip`, de 0 à 1 |
+| `differential.front_rear_split` | 0 | part du couple à l'avant quand les deux essieux sont moteurs, de 0 à 1 ; 0 : parts égales par roue |
+| `drive_wheels` | les roues `powered` | noms des roues motrices |
+| `traction_control.enabled` | faux | coupe les gaz quand une roue patine |
+| `traction_control.slip_threshold` | 0,2 | glissement toléré |
+
+Le différentiel couple les roues d'un même `axle`, ou, sans essieu déclaré, celles de l'avant entre elles et de
+l'arrière entre elles.
+
+## 5. La direction
+
+| `steering` | Défaut | Ce que c'est |
+|---|---|---|
+| `max_angle` | 0,61 | braquage maximal, rad, entre 0 et π/2 |
+| `speed` | 3,0 | vitesse du volant, en fraction du braquage maximal par seconde |
+| `return_speed` | 4,0 | vitesse de retour au centre, même unité |
+| `speed_sensitivity` | 0,6 | réduction du braquage avec la vitesse (0 à 1), entière à 30 m/s |
+| `ackermann` | 1,0 | 1 : géométrie d'Ackermann ; 0 : roues parallèles |
+| `steered_wheels` | les roues `steering` | noms des roues braquées |
+
+Une roue braquée derrière le centre des roues non braquées tourne à l'opposé : un essieu arrière directeur se déclare
+de la même façon.
+
+## 6. Les freins
+
+Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roues devant le centre de masse.
+
+| `brakes` | Défaut | Ce que c'est |
+|---|---|---|
+| `max_torque_front` | 3000 | frein au pied, roues avant |
+| `max_torque_rear` | 1800 | frein au pied, roues arrière |
+| `handbrake_torque` | 4000 | frein à main |
+| `handbrake_wheels` | **toutes les roues** | celles que le frein à main serre |
+| `abs.enabled` / `abs.slip_threshold` | faux / 0,15 | antiblocage |
+| `stability_control.enabled` / `.yaw_tolerance` | faux / 0,15 rad/s | correction du lacet par un frein |
+
+## 7. L'aérodynamique
+
+| `aero` | Défaut | Ce que c'est |
+|---|---|---|
+| `drag_coefficient`, `frontal_area` | 0, 0 | traînée : `½ · 1,225 · Cd · S · v²` |
+| `downforce_front`, `downforce_rear` | 0, 0 | appui par essieu : `½ · 1,225 · k · v²` (`k` s'entend comme un coefficient × surface) |
+| `surfaces[]` | aucune | surfaces portantes : `node`, `area` (> 0), `cl`, `cd` ; la normale est le `+Y` du node |
+
+## 8. Les sièges, les commandes, les variables
+
+| `seats[]` | Sans déclaration | Ce que c'est |
+|---|---|---|
+| `name` | obligatoire | nom du siège |
+| `node` | obligatoire | où l'occupant est posé |
+| `role` | — | `driver` (au plus un) ou `passenger` |
+| `exit_offsets` | — | positions de sortie essayées, dans le repère du siège |
+| `controls` | — | parmi `throttle`, `brake`, `steer`, `clutch`, `handbrake`, `gear` : ce qu'un siège ne nomme pas est ignoré |
+| `bindings` | — | jusqu'à 8 commandes liées à des variables |
+| `occupant` | assis, échelle 1 | [pose, échelle, œil](occupants.md) |
+
+Une **liaison** : `command` (de 1 à 8, unique par siège), `label` (clé de traduction), `variable`, et `mode`
+(`toggle`, `hold`, `press`, `cycle`) ; `values` pour choisir les valeurs (au moins deux pour `cycle`).
+
+Une **variable** (`variables`, 64 au plus) : `type` (`bool`, `int`, `float`), `default`, `min`, `max`, `persist` (faux),
+`replicate` (`all`, `driver`, `none` ; défaut `all`), `write` (`driver`, `seat`, `none` ; défaut `driver`), `scope`
+(`assembly` ; `seat` à partir du schéma 7). La variable d'un démarreur est un booléen de l'assembly, sans `persist`.
+
+### Comment le joueur conduit
+
+| Commande | Touche |
+|---|---|
+| Accélérer / freiner / braquer | les touches de déplacement |
+| Frein à main | saut |
+| Rapport supérieur / inférieur (boîte manuelle) | `R` / `F` |
+| Commandes 1 à 8 | `G`, `H`, `J`, `K`, `Y`, `U`, `B`, `N` |
+| Descendre | s'accroupir |
+
+Toutes sont réassignables (catégorie « AXION ENGINE » des contrôles). Quand il prend un siège, le joueur lit une fois
+`touche : libellé` pour chaque liaison.
+
+### Monter à bord
+
+Un clic droit assoit le joueur quand le collider qu'il vise est porté par le node du siège, par l'un de ses
+descendants, ou par un node (ou l'un de ses ancêtres) qui a une interaction `sit`. Le siège `siege_conducteur` du
+buggy n'a pas de collider : c'est pourquoi la definition ci-dessus pose l'interaction sur `chassis`, dont le collider
+`chassis_collider` est un descendant. Sans clic possible, la commande `/ride` fait monter aussi :
+
+```text
+/ride @s mount @e[type=axion:assembly,sort=nearest,limit=1]
+```
+
+## 9. Animer les roues et le volant
+
+Le moteur ne tourne aucune node de lui-même : les pistes `procedural` le font, au client.
+
+| Effet | `channel` | `axis` | `source` | `scale` |
+|---|---|---|---|---|
+| Suspension | `translation` | `y` | `wheel.<roue>.compression` | `max_travel` |
+| Braquage | `rotation` | `y` | `wheel.<roue>.steer_angle` | `-1` |
+| Rotation de la roue | `rotation` | `x` | `wheel.<roue>.spin_angle` | `-1` |
+| Volant | `rotation` | selon le modèle | `vehicle.steer` | de ton choix |
+
+`compression` vaut 0 à la pose du modèle. Déclare le braquage **avant** la rotation : chaque piste tourne dans le
+repère de la précédente. Les `scale` négatifs sont ceux d'un modèle dont l'avant est en `-Z` : avec `scale` positif,
+la roue tournerait à l'envers.
+
+Autres sources utiles : `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<nom>`,
+`seat.<n>.occupied`. Les canaux `visibility`, `emissive` et `color` règlent l'apparence.
+
+## 10. Le mettre en jeu
+
+1. Vérifie sans lancer le jeu : `./gradlew checkAxionContent` ([tester](tester.md)).
+2. Lance `./gradlew runClient`, ouvre un monde en créatif avec les commandes (`/axion` demande le niveau opérateur 2).
+3. `/axion spawn <ton_modid>:mon_buggy ^ ^1 ^3`
+4. Monte, mets le contact (`G`), roule.
+
+Pour voir ce que le moteur calcule, côté client : `/axion debug wheels on`, `/axion debug suspension on`,
+`/axion debug raycasts on`, `/axion debug colliders on`.
+
+### Quand ça ne marche pas
+
+| Symptôme | Cause probable |
+|---|---|
+| La definition ne charge pas | le journal (`logs/latest.log`) nomme le fichier et le chemin JSON en cause ; `/axion defs list` |
+| `une roue déclare son rayon` | `radius` manque |
+| `contredit $.steering.steered_wheels` (ou `drive_wheels`) | un drapeau et une liste se contredisent |
+| Le véhicule s'enfonce ou est posé en butée | `stiffness` trop faible, ou roues mal placées dans le modèle |
+| Il ne heurte pas les murs | aucun collider |
+| Il ne bouge pas | contact coupé (démarreur), pas de roue motrice, ou frein à main |
+| Les roues ne tournent pas à l'image | pas de piste `procedural` sur le node de la roue |
+| Le clic droit ne fait rien | aucun collider sur le siège et aucune interaction `sit` (section 8) |
+
+## Aller plus loin
+
+- [Régler un véhicule](regler.md) : un moteur, des freins, des pneus changés sur un seul exemplaire.
+- [Pneus et usure](pneus.md) · [Pluie, neige et adhérence](meteo.md) · [Moteur, démarreur et contact](moteur.md)
+- [Caméras et tableau de bord](cameras.md) · [Attaches](attaches.md) · [Écouter et refuser un geste](ecouter.md)
+- [L'API Java](../API.md) : créer, conduire et modifier un véhicule depuis ton mod.
+- [Les definitions d'exemple de l'addon témoin](moteur.md) : buggys au gazole, électrique et hybride.

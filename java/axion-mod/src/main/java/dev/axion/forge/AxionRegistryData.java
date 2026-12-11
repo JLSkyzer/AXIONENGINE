@@ -7,10 +7,10 @@ import net.minecraft.world.level.saveddata.SavedData;
 
 /**
  * L'unique {@code SavedData} d'AXION, {@code axion_registry} (R-1711). Il porte le jeton du journal latéral
- * du monde (ADR-153 D6) : une UUID tirée au premier démarrage avec AXION ; les correspondances d'attaches
- * inter-assemblies que R-1711 y place viendront avec C-48. Vanilla garde les fichiers de
- * {@code data/} qu'il ne connaît pas : le jeton survit à un monde joué sans AXION. Sans ce fichier, un
- * jeton neuf est tiré, et le journal existant est mis de côté, intact.
+ * du monde (ADR-153 D6) : une UUID tirée au premier démarrage avec AXION. Il ne tient rien d'autre : les
+ * attaches inter-assemblies se sauvegardent dans le NBT des entités ({@code axion:atts}, R-1711). Vanilla
+ * garde les fichiers de {@code data/} qu'il ne connaît pas : le jeton survit à un monde joué sans AXION.
+ * Sans ce fichier, un jeton neuf est tiré, et le journal existant est mis de côté, intact.
  */
 final class AxionRegistryData extends SavedData {
 

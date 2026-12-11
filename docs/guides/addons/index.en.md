@@ -17,9 +17,12 @@ rest of the documentation without getting lost.
 | [3. Your first addon](premier-addon.md) | Declare a crate in JSON then in Java, and reload it without restarting | 30 min |
 | [4. Test your addon](tester.md) | Check your content without launching the game, then in a real server | 15 min |
 | [5. Versions](versions.md) | Say which AXION version you need, and what a player without it sees | 5 min |
-| [6. Tune a vehicle](regler.md) | Change the engine, the brakes or the weight of one vehicle, like an upgrade kit | 15 min |
-| [7. Vehicle cameras and dashboard](cameras.md) | The vehicle's views, a camera placed in Blender, gauges, a dial drawn in Java | 20 min |
-| [8. Attachments](attaches.md) | Your model's sockets: where it hitches, gets towed, anchors | 15 min |
+| [6. Declare a wheeled vehicle](vehicule.md) | From the model to the definition: wheels, suspension, gearbox, steering, brakes, seats | 45 min |
+| [7. Tune a vehicle](regler.md) | Change the engine, the brakes or the weight of one vehicle, like an upgrade kit | 15 min |
+| [8. Vehicle cameras and dashboard](cameras.md) | The vehicle's views, a camera placed in Blender, gauges, a dial drawn in Java | 20 min |
+| [9. Attachments](attaches.md) | Your model's sockets: where it hitches, gets towed, anchors | 15 min |
+| [3D models](../ASSETS.md) | The formats AXION reads, what they cannot carry, how to prepare a model | for reference |
+| [The Java API](../API.md) | Act on vehicles from your mod, and the list of types | for reference |
 | [Glossary](glossaire.md) | AXION's words, explained simply | keep it at hand |
 
 Times are indicative: take the time you need.

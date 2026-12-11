@@ -1,0 +1,249 @@
+# L'API Java
+
+L'API (`dev.axion.api`) est ce qu'un mod compile pour parler à AXION. Le contenu courant (véhicules, pièces, sons) se
+déclare en JSON, **sans Java** ; l'API sert à ce que le JSON ne dit pas : construire des definitions, agir sur les objets
+en jeu, écouter, étendre.
+
+La référence de chaque méthode est la **Javadoc**, publiée avec l'artefact (ton IDE l'affiche). Cette page dit par où
+entrer et liste les types.
+
+## La prendre
+
+```groovy
+--8<-- "java/addon-temoin/modele/build.gradle:depot"
+```
+
+`axion-api` se compile (`compileOnly`) et n'est **jamais embarquée** dans ton JAR : AXION la fournit en jeu. Dans
+`mods.toml`, dis la version d'API qu'il te faut et dépends d'AXION ([Versions](addons/versions.md)).
+
+## Y entrer
+
+| Pour | Où |
+|---|---|
+| Agir en jeu | `AxionApi.get()` (ou `getIfReady()`, vide tant qu'AXION n'est pas prêt) |
+| Déclarer du contenu et des extensions | un message inter-mods qui porte un `ContentProvider` |
+
+Les extensions s'enregistrent au chargement des mods, pendant `InterModEnqueueEvent` :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAddon.java:constructor"
+```
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAddon.java:provider"
+```
+
+Le `ContentRegistrar` reçu déclare :
+
+| Quoi | Méthode |
+|---|---|
+| Un dossier de definitions, modèles et registres | `registerFolder("axion/")` |
+| Une definition construite en Java, ou le remplacement d'une autre | `register`, `replace` |
+| Des correspondances bloc → matériau | `registerBlockMaterials`, `replaceBlockMaterials` |
+| Un contrôleur de véhicule, un paramètre réglable | `registerController`, `registerParameter` |
+| Une source ou un canal procédural, un widget de tableau de bord | `registerSource`, `registerChannel`, `registerDashboardWidget` |
+| Une action, une interaction, une section `custom` d'une definition | `registerAction`, `registerInteraction`, `registerDefinitionSection` |
+| Des données envoyées aux clients | `registerSyncedData` |
+| Des écouteurs (sièges, chocs, apparition, attaches, interactions, qualité...) | les `register…Listener` |
+
+## Agir sur un véhicule
+
+```java
+AxionApi axion = AxionApi.get();
+Assembly buggy = axion.assemblies().spawn(
+        level, new DefinitionRef(new ResourceLocation("my_addon", "my_buggy")), position, new Quaternionf());
+
+buggy.seat("conducteur", player);                        // asseoir une entité
+buggy.variables();                                       // les variables de la definition
+buggy.vehicle().ifPresent(vehicle -> {
+    vehicle.state();                                     // vitesse, régime, rapport, roues
+    vehicle.drive(new DriverInput(1.0, 0, 0, 0, 0, 0));  // gaz, frein, direction, embrayage, frein à main, rapport
+});
+```
+
+`AssemblyService` retrouve aussi une assembly depuis son entité (`byEntity`) ou dans un rayon (`inRange`). Pour modifier
+un exemplaire (moteur, freins, pneus), voir [Régler un véhicule](addons/regler.md).
+
+Un contrôleur, lui, agit à chaque tick de simulation. Le limiteur de vitesse de l'addon témoin :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSpeedLimiter.java:controller"
+```
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSpeedLimiter.java:register"
+```
+
+## Les règles
+
+- **Le fil.** Ce qui modifie le monde ou une assembly se fait sur le fil qui fait autorité (le fil du serveur) ; ailleurs,
+  `IllegalStateException`. Les lectures rendent des instantanés.
+- **Les côtés.** Le serveur fait autorité : la simulation, les variables et les réglages se changent côté serveur.
+- **La stabilité.** `@Stable` ne change ni de signature ni ne disparaît dans la série 1.x ; `@Experimental` peut encore
+  changer. La CI d'AXION compare l'API à une version de référence à chaque envoi.
+- **La version.** `AxionApi.get().version()` ; `ApiVersion.satisfies(requise)`.
+- **Pas de recompilation d'AXION.** Un addon ajoute du contenu et du comportement par ces points d'entrée ; il n'a pas à
+  toucher aux classes hors de `dev.axion.api`, qui peuvent changer sans prévenir.
+
+## Tous les types
+
+Liste générée depuis les sources (`python tools/docs/api_reference.py`) ; une colonne Stabilité vide est une annotation.
+
+<!-- api:types:debut -->
+
+### `dev.axion.api`
+
+La façade, l'état du moteur, la version.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `ApiVersion` | record | `@Stable` | Version de l'API publique, en versionnement sémantique. |
+| `AxionApi` | interface | `@Experimental` | Façade de l'API publique d'AXION ENGINE. |
+| `Experimental` | annotation |  | Marque un élément d'API expérimental. |
+| `Internal` | annotation |  | Marque un élément réservé à l'implémentation. |
+| `RuntimeState` | enum | `@Experimental` | Où en est le moteur. |
+| `Stable` | annotation |  | Marque un élément d'API stable. |
+| `StateCause` | record | `@Experimental` | Une cause de l'état du moteur. |
+
+### `dev.axion.api.content`
+
+Déclarer du contenu et lire ce qui est chargé.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `AxionContent` | class | `@Experimental` | Les noms qu'un mod emploie pour envoyer son contenu à AXION par les communications entre mods de Forge. |
+| `BlockMaterialMapping` | record | `@Experimental` | Des correspondances bloc vers matériau physique écrites en Java : ce que dit un fichier `block_materials/<nom>.json`. |
+| `ChannelOutput` | record | `@Experimental` | Ce qu'une piste procédurale remet au canal d'un mod, à une image (`ChannelSink`). |
+| `ChannelSink` | interface | `@Experimental` | Le canal d'un mod (`ContentRegistrar.registerChannel`) : au schéma 10, une piste `procedural` le nomme en `channel`, sans axe. |
+| `CollisionGroup` | record | `@Experimental` | Un groupe de collision qu'un mod déclare. |
+| `ContentKind` | enum | `@Experimental` | Les familles de contenu qu'un mod enregistre auprès d'AXION. |
+| `ContentProvider` | interface | `@Experimental` | Le contenu d'un mod, tel qu'il le déclare à AXION. |
+| `ContentQuery` | interface | `@Experimental` | Ce qu'AXION a fait du contenu enregistré : quelles definitions sont chargées, et pourquoi une autre a été refusée. |
+| `ContentRegistrar` | interface | `@Experimental` | Ce que reçoit un `ContentProvider` : le moyen de déclarer à AXION le contenu de son mod. |
+| `DefinitionBuilder` | class | `@Experimental` | Le builder d'une definition : une méthode par champ du schéma 11, dont il est généré. |
+| `DefinitionDescription` | record | `@Experimental` | Ce qu'une definition chargée déclare, tel que son document l'écrit : un mod s'y adapte sans lire de fichier. |
+| `DefinitionDocument` | class | `@Experimental` | Une definition construite en Java : le même document qu'un fichier JSON de definition, sous forme d'arbre de valeurs, sans dépendance. |
+| `DefinitionRef` | record | `@Stable` | Référence à une definition data-driven, par son identifiant. |
+| `DefinitionSection` | record | `@Experimental` | Une section d'extension d'une definition : une entrée de `custom`, à la racine ou, au schéma 10, dans une pièce. |
+| `RegistryEntry` | record | `@Experimental` | Une entrée résolue d'un registre de contenu : un matériau physique ou un pneu, avec les valeurs qu'AXION applique — parents hérités, valeurs par défaut et surcharges de l'administrateur comprises. |
+| `SectionValidator` | interface | `@Experimental` | Juge les sections d'extension d'un mod (`ContentRegistrar#registerDefinitionSection`). |
+
+### `dev.axion.api.assembly`
+
+Les objets en jeu : créer, lire, agir, écouter.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `ActionHandler` | interface | `@Experimental` | Une action qu'un mod ajoute à la liste fermée d'une definition : une étape `{"<modId>:<nom>": {…}}` de la liste `actions` d'une interaction, jouée à son rang, au même tick que les autres. |
+| `AnimationControl` | interface | `@Stable` | Pilotage des animations d'une assembly. |
+| `Assembly` | interface | `@Experimental` | Une assembly runtime : l'objet AXION derrière une `AxionEntity`. |
+| `AssemblyListener` | interface | `@Experimental` | Suit, au serveur, l'apparition, la disparition et le changement d'échelle des assemblies : un registre de véhicules, un garage, une plaque. |
+| `AssemblyService` | interface | `@Experimental` | Création et recherche d'assemblies. |
+| `CarryListener` | interface | `@Experimental` | Suit, au serveur, ce qui monte sur une assembly et en descend : un joueur ou une entité posés sur un de ses corps, qu'elle porte. |
+| `Contact` | record | `@Experimental` | Un choc d'une assembly, tel que le moteur le rapporte à ses écouteurs. |
+| `ContactListener` | interface | `@Experimental` | Suit, au serveur, les chocs des assemblies : un son de choc, des points de police, une amende. |
+| `ContentEventListener` | interface | `@Experimental` | Reçoit les événements de contenu des assemblies : ceux qu'une definition déclare dans `events` et qu'émettent une action `emit_event`, une interaction, ou un mod par `Assembly#emit`. |
+| `CustomData` | interface | `@Stable` | Données personnalisées qu'un mod tiers attache à une assembly. |
+| `DriverInputListener` | interface | `@Experimental` | Observe, au serveur, ce que le conducteur d'une assembly commande : un limiteur, un frein de parc automatique, un journal. |
+| `Energy` | interface | `@Experimental` | L'énergie d'un véhicule : ses réserves, telles que le natif les simule — il brûle celle du moteur, décharge et recharge celle du démarreur, arrête le moteur au réservoir vide. |
+| `EnergyStore` | interface | `@Experimental` | Une réserve d'énergie d'une assembly : ce que sa definition nomme dans `energy.stores` — au schéma 7, `fuel` et `battery`. |
+| `InteractionHandler` | interface | `@Experimental` | Une interaction qu'un mod ajoute à la liste fermée d'une definition : une entrée `interaction` dont l'`action` est `<modId>:<nom>`, ou `open_container`, qu'AXION délègue à l'interaction de ce nom qu'un mod enregistre. |
+| `InteractionListener` | interface | `@Experimental` | Suit les interactions des assemblies au serveur, et peut en refuser : le clic d'un joueur sur un node qui porte une interaction de la definition. |
+| `Modifier` | record | `@Experimental` | Un modificateur : ce qu'une cause fait à un paramètre d'une instance. |
+| `Nodes` | interface | `@Experimental` | L'état des nodes d'une assembly, par leur nom dans le modèle : ce que les actions d'interaction font, un mod le fait ici, avec les mêmes bornes, la même sauvegarde (`axion:nodes`) et la même réplication aux joueurs. |
+| `Parameters` | interface | `@Experimental` | Les paramètres réglables d'une assembly : des grandeurs de sa definition — sa masse, le couple de son moteur, ses freins, l'adhérence de ses pneus… — qu'une instance règle à chaud, sans toucher aux autres instances. |
+| `Seat` | record | `@Experimental` | Un siège d'une assembly, tel que sa definition le déclare, avec ce qu'il règle du dessin de son occupant. |
+| `SeatListener` | interface | `@Experimental` | Suit les sièges des assemblies au serveur, et peut refuser qu'on y monte ou qu'on en descende. |
+| `SeatResult` | record | `@Experimental` | Ce qu'est devenue une demande d'asseoir une entité à un siège (`Assembly#seat`). |
+| `Socket` | interface | `@Experimental` | La place dans le monde d'un socket qu'une definition déclare : où attacher, dessiner ou faire partir quelque chose. |
+| `SyncedDataListener` | interface | `@Experimental` | Prévenu, chez le client, des données d'un mod que le serveur lui envoie. |
+| `Transform` | record | `@Stable` | Position, orientation et échelle d'une assembly ou d'un node dans le monde. |
+| `Variables` | interface | `@Experimental` | Les variables de contenu d'une assembly : celles que sa definition déclare, par instance, que les commandes liées des sièges, les interactions et l'API écrivent, et qu'une piste procédurale lit comme `var.<nom>`. |
+
+### `dev.axion.api.vehicle`
+
+Les véhicules : état, conduite, contrôleurs.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `AddonSource` | interface | `@Experimental` | La source procédurale d'un mod (`ContentRegistrar.registerSource`) : au schéma 10, une definition la nomme `<modId>:<nom>` partout où une source se nomme — pistes et portes, jauges et voyants, poids d'une couche —, et `Assembly.source` et `VehicleView.source` la lisent. |
+| `ControllerOutput` | interface | `@Experimental` | Ce qu'un contrôleur écrit pour un tick : valable pendant son appel seulement. |
+| `DriverInput` | record | `@Experimental` | Ce qui conduit un véhicule : celle d'un joueur au volant, ou celle qu'un mod pose (`VehicleControl#drive`). |
+| `VehicleControl` | interface | `@Experimental` | Un véhicule vu par l'API, rendu par `dev.axion.api.assembly.Assembly#vehicle()` : son état, ses contrôleurs, et son pilotage par un mod. |
+| `VehicleController` | interface | `@Experimental` | Un contrôleur de véhicule (registre `axion:vehicle_controller`) : à chaque tick, il lit l'état du véhicule au début du tick et écrit ses sorties — des modificateurs pour ce tick, le couple de chaque roue, des variables. |
+| `VehicleView` | interface | `@Experimental` | L'état d'un véhicule au début d'un tick : ce que ses contrôleurs lisent, et ce que `VehicleControl#state()` rend. |
+| `WheelView` | interface | `@Experimental` | L'état d'une roue au début d'un tick : ce qu'un contrôleur en lit. |
+
+### `dev.axion.api.attach`
+
+Les attaches.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `AttachResult` | record | `@Experimental` | Ce qu'est devenue une demande d'attache. |
+| `AttachmentListener` | interface | `@Experimental` | Suit les attaches du serveur, et peut en refuser. |
+| `Attachments` | interface | `@Experimental` | Les attaches d'une assembly : celles de ses sockets, qu'elle soit d'un côté ou de l'autre. |
+
+### `dev.axion.api.physics`
+
+Les requêtes physiques.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `PhysicsService` | interface | `@Experimental` | Les requêtes physiques d'un mod contre les assemblies : ce que Minecraft ne sait pas voir, leur collision étant faite de leurs formes et non d'une boîte. |
+| `RayExclusion` | enum | `@Experimental` | Ce qu'un rayon traverse quand il exclut une assembly. |
+| `RayHit` | record | `@Experimental` | Ce qu'un rayon a touché. |
+
+### `dev.axion.api.hud`
+
+Le tableau de bord.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `DashboardCanvas` | interface | `@Experimental` | La toile d'un widget du tableau de bord : son rectangle à l'écran, en pixels de l'interface de Minecraft, origine en haut à gauche, à l'échelle que le joueur a choisie (`hud.dashboard_scale`). |
+| `DashboardWidget` | interface | `@Experimental` | Un widget du tableau de bord : ce qu'un addon dessine à l'écran du joueur assis dans un véhicule dont la definition le nomme (`dashboard.widgets`). |
+
+### `dev.axion.api.quality`
+
+La qualité.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `QualityForceResult` | record | `@Experimental` | Ce qu'est devenue une demande de niveau de qualité. |
+| `QualityHold` | interface | `@Experimental` | Un niveau de qualité qu'un mod tient chez ce joueur, jusqu'à ce qu'il le rende. |
+| `QualityListener` | interface | `@Experimental` | Apprend chaque changement de qualité : un niveau ou un cran de rendu chez un joueur, un palier de la simulation. |
+| `QualityProfile` | record | `@Experimental` | Ce que la qualité vaut, et pourquoi : le niveau de chaque sous-système livré, les crans de dégradation du rendu et le palier de la simulation. |
+| `RenderQuality` | record | `@Experimental` | Les crans de dégradation du rendu chez ce joueur : ce que le gouverneur a retiré pour tenir son budget de préparation, dans l'ordre. |
+| `SimulationQuality` | record | `@Experimental` | Le palier de dégradation de la simulation : le serveur le décide, un client n'a que celui de sa propre simulation. |
+| `SubsystemQuality` | record | `@Experimental` | Le niveau d'un sous-système chez ce joueur. |
+
+### `dev.axion.api.damage`
+
+La description d'un impact.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `ImpactFlag` | enum | `@Stable` | Nature d'un impact (`ImpactSpec.Builder#flags`). |
+| `ImpactSource` | interface | `@Stable` | Origine d'un impact, portée par un `ImpactSpec`. |
+| `ImpactSpec` | interface | `@Stable` | Description d'un impact physique. |
+| `ImpactSpecFactory` | interface | `@Stable` | Fabrique de constructeurs d'`ImpactSpec`, fournie par l'implémentation. |
+
+### `dev.axion.api.diag`
+
+Le diagnostic.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `Diagnostics` | interface | `@Experimental` | Ce que le moteur dit de lui-même : ses erreurs récentes et ses métriques, pour ce processus — le serveur, le client, ou les deux en solo. |
+| `ErrorReport` | record | `@Experimental` | Une erreur qu'AXION a journalisée. |
+| `MetricReading` | record | `@Experimental` | La valeur d'une métrique au moment de l'appel. |
+
+### `dev.axion.api.testing`
+
+Les tests d'un addon.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `AxionGameTests` | class | `@Experimental` | Les aides aux GameTests d'un addon : un addon teste son contenu dans un vrai serveur de GameTests, par l'API publique seule. |
+
+<!-- api:types:fin -->
