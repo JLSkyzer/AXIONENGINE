@@ -173,6 +173,10 @@ A **coupling** ties two already-declared joints together and imposes a speed rat
   radius, in blocks.
 - The coupling has no range, motor or friction of its own: those of the two joints apply. A load on one is passed to the
   other, multiplied or divided by the ratio; a joint that breaks breaks the coupling.
+- **Known limit** ([ADR-188](../decisions/ADR-188.md), precision of 2026-12-11): a load on the **driven** part — a brake
+  or a spring (a joint motor), an off-centre weight — only holds if the part is heavy enough for it. On the test bench, a
+  4 kg wheel braked at 5 N·m, or off-centre under gravity, turns 4.6 and 2.1 rad instead of 15, and the driving wheel
+  does not feel it; the same load on 14 or 65 kg holds within 0.2 rad.
 - The `ratio` runs from 0.001 to 1000 in absolute value; at most sixteen couplings per assembly; the two joints are
   distinct.
 - The ratio is tuned **per instance**, like the other [parameters](addons/regler.en.md): `coupling.<name>.ratio`, its

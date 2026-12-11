@@ -4339,7 +4339,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           exemple `gearbox` et son film (`local/films/cap34-reducteur-gearbox-2026-12-10.mp4`), mutations 20/20 et 15/15,
           client sans l'addon, assembly portée, cause de `setScale` : **faits**. La prédiction d'un conducteur à l'échelle :
           **corrigée le 2026-12-11** (lot regpred, précision d'ADR-189, A71) — le monde prédit n'avait jamais suivi la
-          variante, aucune régression ; T-416 rejoué. Essai à deux processus d'un véhicule à couplage fait le 2026-12-11 (`prediction.py --couplage`) : plus aucun axe ouvert, A.7 dit CAP-34 tenue en M5.
+          variante, aucune régression ; T-416 rejoué. Essai à deux processus d'un véhicule à couplage fait le 2026-12-11 (`prediction.py --couplage`) : les grilles n'ont plus d'axe en partie.
+    - [ ] CAP-34, restes de M5 : un couplage ne tient pas une pièce menée légère sous charge (frein ou ressort de
+          joint, poids désaxé) — reproduit au natif, table à la précision d'ADR-188 du 2026-12-11 ; correctif au solveur
+          (D2), `[EFFORT MAX]`.
     - [ ] T-415 verdit un véhicule endormi par son réveil, pas par la conduite (précision d'ADR-168 du 2026-12-11) : critère à trancher par Killian.
     - [ ] CAP-53 : refaire la campagne de mesures serveur avec des joueurs, A.7 à jour.
     - [x] CAP-10 : confirmer la direction du regard d'un empty par un vrai export Blender — fait le 2026-12-11
