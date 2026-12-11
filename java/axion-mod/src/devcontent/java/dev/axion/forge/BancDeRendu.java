@@ -364,7 +364,7 @@ public final class BancDeRendu {
             : NATIF
             ? List.of("backend", "T-512", "T-470", "T-474", "ADR-194, dessin par assembly", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "ADR-192 D10, prise d'un mod", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
                     "T-491c", "T-905", "T-904", "T-492", "T-481", "ADR-191 D7, écouteur et quality()",
-                    "ADR-191 D5 et D6 chez le client", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472", "T-473", "ADR-177 D1, rendu",
+                    "ADR-191 D5 et D6 chez le client", "ADR-193 D2 chez le client", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472", "T-473", "ADR-177 D1, rendu",
                     "erreurs AXION")
             : List.of("backend", "T-470", "T-474", "ADR-194, dessin par assembly", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472",
                     "T-473", "ADR-177 D1, rendu", "erreurs AXION"));
@@ -1577,6 +1577,7 @@ public final class BancDeRendu {
                         dites.toString());
             });
             jugerLeRayonEtLeSocketChezLeClient();
+            jugerLEnsembleChezLeClient();
             une("juger le skinning CPU du natif", mc -> {
                 jugerBrasPlie("ADR-192 D3", "sur le CPU par le natif", capturer(mc, "adr192_cpu.png"), derniereVue);
                 RAPPORT.noter("ADR-192 D3, flux", sommetsSkinnesVanilla() > 0 && skinnes() == 1, String.format(
@@ -4104,6 +4105,52 @@ public final class BancDeRendu {
             }
             RAPPORT.noter("ADR-191 D5 et D6 chez le client", juste, dit.toString());
         });
+    }
+
+    /**
+     * ADR-193 D2 chez un client, qui ne connaît les attaches que par ce que le serveur lui en envoie : un second maillon
+     * attaché au maillon posé derrière la caméra, un rayon lancé sur lui en excluant le premier le touche avec
+     * {@code ASSEMBLY} et le traverse avec {@code ENSEMBLE}. Le second maillon est retiré ensuite.
+     */
+    private static void jugerLEnsembleChezLeClient() {
+        AxionEntity[] paire = new AxionEntity[2];
+        serveur("poser un second maillon à côté du premier", s -> {
+            for (Entity entite : s.overworld().getAllEntities()) {
+                if (entite instanceof AxionEntity assembly && "axion:test/maillon".equals(assembly.definitionId())) {
+                    paire[0] = assembly;
+                }
+            }
+            paire[1] = AssembliesDeTest.poser(s.overworld(), "axion:test/maillon",
+                    paire[0].position().add(0.0, 0.0, 1.5), IDENTITE);
+        });
+        jusqua("le second maillon simulé", 60, mc -> paire[1].hasPhysicalBounds());
+        serveur("attacher les deux maillons", s -> {
+            var attache = ForgeAxionApi.view(paire[0]).attachments().attach("avant", ForgeAxionApi.view(paire[1]),
+                    "arriere", "rope");
+            if (attache.status() != dev.axion.api.attach.AttachResult.Status.ATTACHED) {
+                throw new IllegalStateException("maillons non attachés : " + attache.message());
+            }
+        });
+        jusqua("le client connaît l'attache", 60, mc -> mc.level.getEntity(paire[0].getId()) instanceof AxionEntity a
+                && mc.level.getEntity(paire[1].getId()) instanceof AxionEntity b && b.hasPhysicalBounds()
+                && a.clientEnsemble().contains(b));
+        une("juger ADR-193 D2 chez le client", mc -> {
+            AxionEntity premier = (AxionEntity) mc.level.getEntity(paire[0].getId());
+            AxionEntity second = (AxionEntity) mc.level.getEntity(paire[1].getId());
+            Vec3 centre = second.getBoundingBox().getCenter();
+            var exclue = ForgeAxionApi.view(premier);
+            var seule = ApiPubliqueGameTests.rayonsExacts().raycast(mc.level, centre.add(0.0, 3.0, 0.0), centre,
+                    exclue, dev.axion.api.physics.RayExclusion.ASSEMBLY);
+            var ensemble = ApiPubliqueGameTests.rayonsExacts().raycast(mc.level, centre.add(0.0, 3.0, 0.0), centre,
+                    exclue, dev.axion.api.physics.RayExclusion.ENSEMBLE);
+            boolean juste = seule.isPresent() && seule.get().assembly().id().equals(second.getUUID())
+                    && ensemble.isEmpty();
+            RAPPORT.noter("ADR-193 D2 chez le client", juste, "second maillon attaché, le premier exclu : ASSEMBLY "
+                    + seule.map(BancDeRendu::impact).orElse("rien") + ", ENSEMBLE "
+                    + ensemble.map(BancDeRendu::impact).orElse("rien"));
+        });
+        serveur("retirer le second maillon", s -> paire[1].discard());
+        jusqua("le second maillon retiré", 60, mc -> mc.level.getEntity(paire[1].getId()) == null);
     }
 
     /**

@@ -80,10 +80,10 @@ ADR-186	ADR		5301	2	21.9 Sécurité réseau
 ADR-187	ADR		5714	2	23.2 Surface de l'API
 ADR-188	ADR		2056	6	5.26 C-34 : Joints & Constraints
 ADR-189	ADR		2058	7	5.26 C-34 : Joints & Constraints
-ADR-190	ADR		2482	23	5.58 C-71 : Commandes
-ADR-191	ADR		2328	20	5.44 C-53 : Interaction & Sièges
+ADR-190	ADR		2482	24	5.58 C-71 : Commandes
+ADR-191	ADR		2328	22	5.44 C-53 : Interaction & Sièges
 ADR-192	ADR		1367	27	4.5 IF-03 : cycle de simulation
-ADR-193	ADR		2487	8	5.58 C-71 : Commandes
+ADR-193	ADR		2487	9	5.58 C-71 : Commandes
 ADR-194	ADR		2495	4	5.58 C-71 : Commandes
 ADR-195	ADR		5297	3	21.8 Prédiction et réconciliation
 ADR-196	ADR		7644	3	M14 — Espace, après la 1.0 (amendements A22, A50)

@@ -4296,13 +4296,14 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           prédite, M12). Obstacle garé de côté sous `--recharge` : réussi, 0,019 m. Relevés dans `.runs/campagne/cap33/`.
     - [ ] CAP-14 : mesure du coût client plus complète ; ensemble attaché en mouvement ; mob porté vu par deux
           clients ; passager debout vu tard par la prédiction du conducteur.
-    - [ ] CAP-11 (sauf la poussée prédite, renvoyée en M12) : mutations et tests des nœuds d'ADR-190 — **faits le 2026-12-09** (21 mutants tués ; restent sources, canaux,
-          sections et données — `SyncedCustomData` passée le 2026-12-09 : 8 tués sur 11, survivants à tester :
-          `put` sans validation du nom, `remove` qui annonce un espace absent ou non envoyé ; `CustomDataMessage`,
-          `AddonReads`, `AddonSinks`, sections : passes interrompues ou non lancées) ; relecture d'un
-          nœud disparu — **faite le 2026-12-09** (un remplacement par un node disparu cachait le node, corrigé) ; essais à deux processus (autre version d'addon, `ENSEMBLE` sur un vrai client) ; commandes
-          `/axion` des sources, canaux, sections, données, nœuds — **faites le 2026-12-09** (A61) — et d'un rayon ; nom du mod sur un geste de nœud et sur
-          l'usage du budget ; retrait d'un nœud par cause (CAP-39) ; coût d'un écouteur de choc et d'une source.
+    - [x] CAP-11, restes de M5 (sauf la poussée prédite, renvoyée en M12) — **faits les 2026-12-09 et 10** : mutation
+          des nodes, des sources, canaux, sections et données (deux défauts corrigés : une source qui lit une boucle,
+          un validateur de section qui casse) ; relecture d'un node disparu ; commandes `/axion` des extensions et
+          `/axion raycast` (A61, A63) ; le mod nommé sur un geste de node et sur le budget des rayons ; node caché par
+          causes (CAP-39, A62) ; coût d'un écouteur de chocs, d'une source et d'un canal mesuré ; essais à deux
+          processus (autre version d'addon refusée, `ENSEMBLE` chez le client au banc natif). Grille D7 d'ADR-190 et
+          A.7 à jour ; CAP-11 garde ses services des jalons suivants. Reste dû à la preuve : la mutation du choix du
+          rayon et des sockets (code Forge, grille d'ADR-191), sans test unitaire possible.
     - [ ] CAP-34 : grilles d'ADR-183, 188 et 189 refaites le 2026-12-10 (lot cap34, ADR-201, A65 à A67) — coût d'un
           couplage mesuré (`docs/mesures/CAP-34-couplages-et-gestes-2026-12-10.md`), types fermés par décision, sauvegarde
           et révision (GameTests), état de prédiction (bloc 7), diagnostic (`/axion couplings`, `/axion freeze list`),
