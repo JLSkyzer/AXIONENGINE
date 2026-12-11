@@ -1,6 +1,7 @@
 package dev.axion.forge.client;
 
 import dev.axion.AxionMod;
+import dev.axion.diag.CarryMetrics;
 import dev.axion.forge.AssemblyCollision;
 import dev.axion.forge.AuthoritativeThread;
 import dev.axion.forge.AxionEntity;
@@ -53,11 +54,13 @@ public final class CarriedPlayer {
             return;
         }
         AuthoritativeThread.requireClient();
+        long before = System.nanoTime();
         if (event.phase == TickEvent.Phase.START) {
             start(player);
         } else {
             end(player);
         }
+        CarryMetrics.GLOBAL.ticked(System.nanoTime() - before);
     }
 
     private static void start(LocalPlayer player) {
@@ -122,6 +125,13 @@ public final class CarriedPlayer {
             turnedWith = null;
             return;
         }
+        long start = System.nanoTime();
+        pose(player, support, partialTick);
+        CarryMetrics.GLOBAL.framed(System.nanoTime() - start);
+    }
+
+    /** Pose le joueur porté à la pose dessinée de son corps, et le tourne de ce que le corps a tourné. */
+    private static void pose(LocalPlayer player, CarrySupports.Support support, float partialTick) {
         AxionEntity assembly = support.assembly();
         double[] poses = assembly.framePoses(assembly.renderPose(partialTick));
         if (poses == null) {

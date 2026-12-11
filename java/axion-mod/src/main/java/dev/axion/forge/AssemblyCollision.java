@@ -1,6 +1,7 @@
 package dev.axion.forge;
 
 import dev.axion.bridge.NativeBridge;
+import dev.axion.diag.CarryMetrics;
 import dev.axion.physics.BoxSlide;
 import java.util.ArrayList;
 import java.util.List;
@@ -66,7 +67,13 @@ public final class AssemblyCollision {
             return null;
         }
         try {
-            return compute(entity, vanilla);
+            if (!entity.level().isClientSide()) {
+                return compute(entity, vanilla);
+            }
+            long start = System.nanoTime();
+            Vec3 adjusted = compute(entity, vanilla);
+            CarryMetrics.GLOBAL.collided(System.nanoTime() - start);
+            return adjusted;
         } catch (RuntimeException | LinkageError failure) {
             if (FAILURES.incrementAndGet() == 1) {
                 LOGGER.warn("AXION : la collision des entités avec les assemblies a échoué ; vanilla garde son"

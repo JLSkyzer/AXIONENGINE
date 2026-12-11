@@ -1,6 +1,7 @@
 package dev.axion.forge.client;
 
 import dev.axion.AxionMod;
+import dev.axion.diag.CarryMetrics;
 import dev.axion.forge.AuthoritativeThread;
 import dev.axion.forge.AxionEntity;
 import dev.axion.net.CarriedTrack;
@@ -71,7 +72,8 @@ public final class CarriedOthers {
         if (minecraft.isPaused()) {
             return;
         }
-        ticked = ridden(level, System.nanoTime());
+        long start = System.nanoTime();
+        ticked = ridden(level, start);
         for (var held = HELD.keySet().iterator(); held.hasNext(); ) {
             int id = held.next();
             if (!ticked.containsKey(id)) {
@@ -79,6 +81,7 @@ public final class CarriedOthers {
                 held.remove();
             }
         }
+        CarryMetrics.GLOBAL.ticked(System.nanoTime() - start);
     }
 
     /** @param event le tick d'un être vivant, avant que Minecraft ne l'avance vers sa position */
@@ -93,6 +96,13 @@ public final class CarriedOthers {
         if (ridden == null || !follows(entity)) {
             return;
         }
+        long start = System.nanoTime();
+        repose(entity, ridden);
+        CarryMetrics.GLOBAL.ticked(System.nanoTime() - start);
+    }
+
+    /** Repose un porté sur son corps à la pose du tick, sa place d'avant comprise. */
+    private static void repose(LivingEntity entity, Ridden ridden) {
         double[] poses = ridden.assembly().collisionPoses();
         int body = ridden.place().body();
         if (poses == null || body >= poses.length / BodyFrame.POSE) {
@@ -133,6 +143,7 @@ public final class CarriedOthers {
         if (level == null || minecraft.isPaused()) {
             return;
         }
+        long start = System.nanoTime();
         for (Map.Entry<Integer, Held> entry : HELD.entrySet()) {
             Held held = entry.getValue();
             double[] poses = held.assembly().collisionPoses();
@@ -156,6 +167,7 @@ public final class CarriedOthers {
             entity.lerpY = world[1];
             entity.lerpZ = world[2];
         }
+        CarryMetrics.GLOBAL.ticked(System.nanoTime() - start);
     }
 
     /**
@@ -170,6 +182,7 @@ public final class CarriedOthers {
         if (level == null || minecraft.isPaused()) {
             return;
         }
+        long start = System.nanoTime();
         for (Map.Entry<Integer, Ridden> entry : ridden(level, 0L).entrySet()) {
             Entity entity = level.getEntity(entry.getKey());
             if (entity == null || !follows(entity)) {
@@ -185,6 +198,7 @@ public final class CarriedOthers {
             double[] world = BodyFrame.toWorld(poses, body, ridden.place().local());
             SeatedPassengers.place(entity, world[0], world[1], world[2]);
         }
+        CarryMetrics.GLOBAL.framed(System.nanoTime() - start);
     }
 
     /**
