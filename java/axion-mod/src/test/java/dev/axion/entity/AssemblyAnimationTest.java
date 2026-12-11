@@ -153,6 +153,9 @@ class AssemblyAnimationTest {
         assertEquals(new Layer(0, 100L, 0f, 1f, 0.25f, 2f), animation.state().layer(0),
                 "ni le tick, ni le fondu ne repartent");
         AnimationLayers same = animation.state();
+        assertEquals(List.of(new AnimationLayers.Change(AnimationLayers.Change.PLAY, 0, 100L, 0, 0.25f, 2f, 0f, 1f)),
+                same.changesFrom(AnimationLayers.NONE.with(0, new Layer(0, 100L, 0f, 1f, 1f, 2f))),
+                "le nouveau poids part vers le natif et les clients, au tick du clip");
         api.setWeight(0, 0.25f);
         assertSame(same, animation.state(), "le même poids ne change rien");
         api.setWeight(1, 0.5f);
