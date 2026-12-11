@@ -21,6 +21,8 @@ Usage :
     python tools/bench/bench.py check   [--root DIR]
     python tools/bench/bench.py summary [--root DIR]
     python tools/bench/bench.py compare [--root DIR] [--all | --benchmark B --platform P]
+    python tools/bench/bench.py import-mesure <rapport.json>... --commit SHA --date ISO --cpu MODELE
+                                              --os OS --cores N --jvm VERSION [--root DIR]
 """
 from __future__ import annotations
 
@@ -255,6 +257,96 @@ def jmh_to_results(
             }
         )
     return results
+
+
+# --- Harnais en jeu (tools/campagne/mesure.py --banc) -> schema 2 ---------------
+
+# Version du pont du harnais en jeu, comme JMH_BRIDGE_VERSION.
+MESURE_BRIDGE_VERSION = 1
+# La fenetre relevee et l'echauffement de `mesure.py --banc` (PARTIE 30.3).
+MESURE_ECHAUFFEMENT_MS = 30_000
+MESURE_FENETRE_MS = 60_000
+
+
+def mesure_to_results(
+    courses: list, *, commit: str, date: str, cpu: str, os_name: str, cores: int, jvm: str
+) -> list:
+    """Convertit des courses de `mesure.py --banc` en resultats B-13 et B-16.
+
+    Une course est un `rapport.json` ; elle donne une execution a chaque palier. Les echantillons sont les ticks
+    de la fenetre : le temps des ecouteurs de fin de tick d'AXION (B-16), le temps d'encodage et d'envoi (B-13).
+    `series` garde les autres releves bruts : le tick entier, les octets envoyes a chaque tick. Leve `KeyError`
+    pour un releve sans donnees brutes : il ne s'archive pas (R-2231).
+    """
+    paliers: dict[int, list[dict]] = {}
+    for course in courses:
+        for releve in course["releves"]:
+            paliers.setdefault(releve["vehicules"], []).append(releve)
+    results = []
+    for benchmark, cle, serie in (("B-13", "envois_ns", "octets_par_tick"), ("B-16", "fins_ns", "ticks_ns")):
+        for vehicules, releves in sorted(paliers.items()):
+            runs = [{"samples_ns": [int(v) for v in releve[cle]]} for releve in releves]
+            pooled = [v for run in runs for v in run["samples_ns"]]
+            if not pooled:
+                raise KeyError(f"{cle} vide au palier {vehicules}")
+            result = {
+                "schema": SCHEMA_VERSION,
+                "benchmark": benchmark,
+                "commit": commit,
+                "date": date,
+                "platform": {"os": os_name, "cpu": cpu, "cores": cores, "gpu": "", "driver": "", "jvm": jvm},
+                "config": {
+                    HARNESS_VERSION_KEY: MESURE_BRIDGE_VERSION,
+                    "harness": "en-jeu",
+                    "measure": "serveur dedie, definition " + str(releves[0]["definition"]),
+                    "warmup_ms": MESURE_ECHAUFFEMENT_MS,
+                    "runs": len(runs),
+                    "run_ms": MESURE_FENETRE_MS,
+                    "reglages": "defauts",
+                    # Le poste de developpement n'est pas le materiel de reference : R-2252 ne laisse pas publier
+                    # ces chiffres comme tels (ADR-131, ADR-133 D2).
+                    "reference_hardware": False,
+                    "paliers_du_gouverneur": [releve["ticks_par_palier"] for releve in releves],
+                },
+                "parameters": {"vehicules": vehicules, "joueurs": releves[0]["joueurs"]},
+                "runs": runs,
+                "stats": compute_stats(pooled),
+                "series": {serie: [releve[serie] for releve in releves]},
+            }
+            if benchmark == "B-13":
+                debits = []
+                par_assembly = []
+                for releve in releves:
+                    octets = releve["octets_par_tick"]
+                    # Vingt ticks par seconde de jeu : la duree de jeu, pas celle du mur.
+                    debit = sum(octets) / (len(octets) / 20.0) / max(1, releve["joueurs"])
+                    debits.append(debit)
+                    # Le moteur compte les paires joueur-assembly : chaque joueur en suit sa part.
+                    suivies = releve["assemblies_suivies_moyen"] / max(1, releve["joueurs"])
+                    par_assembly.append(debit / suivies if suivies else 0.0)
+                result["derives"] = {
+                    "octets_par_s_par_joueur": debits,
+                    "octets_par_s_par_assembly_et_joueur": par_assembly,
+                }
+            results.append(result)
+    return results
+
+
+def cmd_import_mesure(root: pathlib.Path, rapports: list, **provenance) -> int:
+    try:
+        courses = [json.loads(pathlib.Path(p).read_text(encoding="utf-8")) for p in rapports]
+        results = mesure_to_results(courses, **provenance)
+    except (OSError, json.JSONDecodeError, KeyError, TypeError) as error:
+        print(f"bench import-mesure : conversion impossible ({error})", file=sys.stderr)
+        return 1
+    for result in results:
+        problems = validate_result(result)
+        if problems:
+            print(f"bench import-mesure : resultat mal forme ({result['benchmark']}) : {problems}", file=sys.stderr)
+            return 1
+        path = archive_result(root, result)
+        print(f"{result['benchmark']} {result['parameters']} : p95={result['stats']['p95_ns']} ns -> {path}")
+    return 0
 
 
 def params_signature(result: dict) -> str:
@@ -509,6 +601,19 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--os", dest="os_name", required=True, help="systeme, p. ex. windows")
     imp.add_argument("--cores", type=int, required=True, help="nombre de coeurs logiques")
 
+    mesure = sub.add_parser(
+        "import-mesure",
+        parents=[common],
+        help="convertit des rapport.json de `mesure.py --banc` en resultats B-13 et B-16 archives",
+    )
+    mesure.add_argument("rapports", type=pathlib.Path, nargs="+", help="un rapport.json par course")
+    mesure.add_argument("--commit", required=True, help="empreinte du commit mesure")
+    mesure.add_argument("--date", required=True, help="date ISO 8601 de la mesure")
+    mesure.add_argument("--cpu", required=True, help="modele de processeur (provenance)")
+    mesure.add_argument("--os", dest="os_name", required=True, help="systeme, p. ex. windows")
+    mesure.add_argument("--cores", type=int, required=True, help="nombre de coeurs logiques")
+    mesure.add_argument("--jvm", required=True, help="version de la JVM du serveur")
+
     args = parser.parse_args(argv)
 
     if args.command == "check":
@@ -520,6 +625,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "import-jmh":
         return cmd_import_jmh(
             args.root, args.jmh, args.commit, args.date, args.cpu, args.os_name, args.cores
+        )
+    if args.command == "import-mesure":
+        return cmd_import_mesure(
+            args.root, args.rapports, commit=args.commit, date=args.date, cpu=args.cpu, os_name=args.os_name,
+            cores=args.cores, jvm=args.jvm
         )
     parser.error("commande inconnue")
     return 2

@@ -235,6 +235,29 @@ mod tests {
         assert_eq!(case.benchmark, "B-09");
         assert!(case.runs.iter().all(|r| !r.samples_ns.is_empty()));
     }
+
+    #[test]
+    fn b04_les_vehicules_mesures_roulent_et_restent_simules() {
+        let mut fleet = super::vehicles::Fleet::new(14);
+        let avant: Vec<[f64; 3]> = fleet.states().iter().map(|s| s.position).collect();
+        for _ in 0..10 {
+            fleet.tick();
+        }
+        assert_eq!(fleet.states().len(), 14);
+        for (etat, avant) in fleet.states().iter().zip(avant) {
+            assert_eq!(
+                etat.flags & ax_model::dm::physics::body_state_flags::SLEEPING,
+                0,
+                "un véhicule mesuré dort : {etat:?}"
+            );
+            let chemin = (etat.position[0] - avant[0]).hypot(etat.position[2] - avant[2]);
+            assert!(chemin > 0.5, "il ne roule pas : {chemin}");
+            assert!(
+                (1.4..2.5).contains(&etat.position[1]),
+                "hors du sol : {etat:?}"
+            );
+        }
+    }
 }
 
 /// B-08 — surcoût de l'instrumentation : l'allocateur compteur (R-501, ADR-133 D2).
@@ -360,5 +383,253 @@ pub mod memory {
                 }
             })
             .collect()
+    }
+}
+
+/// B-04 — véhicules : temps d'un tick de simulation selon le nombre de véhicules qui roulent (PARTIE 30.2).
+///
+/// Des berlines à moteur, boîte automatique et quatre roues sur un sol de tuiles, chacune conduite en rond à
+/// 3 m/s par un conducteur : ce qu'un tick coûte, gestion d'activité et sortie des états comprises, sans le
+/// pont JNI ni Minecraft (B-16 mesure ceux-là).
+pub mod vehicles {
+    use crate::measure::{measure, MeasureConfig};
+    use crate::result::Run;
+    use ax_math::{DVec3, Quat, Vec3};
+    use ax_model::dm::geometry::WorldTransform;
+    use ax_model::dm::physics::BodyState;
+    use ax_model::dm::scene::NONE_U16;
+    use ax_model::dm::vehicle::{
+        transmission_kind, vehicle_flags, wheel_flags, AeroDesc, AssistDesc, BrakesDesc,
+        DifferentialDesc, EnergyDesc, EngineDesc, SteeringDesc, SuspensionDesc, TireCurve,
+        TransmissionDesc, VehicleDesc, VehicleInput, WheelDesc,
+    };
+    use ax_physics::{
+        BodyCollider, BodyKind, CollisionGroups, ContactMaterial, Handle, Shape, SimDriver,
+        WheelMount,
+    };
+    use std::hint::black_box;
+
+    /// Les nombres de véhicules mesurés : le passage à l'échelle, jusqu'à deux au-delà de T-329.
+    pub const COUNTS: [u32; 5] = [1, 8, 32, 100, 128];
+    /// Ticks serveur par échantillon : 5 s de jeu.
+    pub const TICKS_PER_SAMPLE: u32 = 100;
+    /// Ticks joués avant la première mesure : les véhicules posent leurs roues et prennent leur allure.
+    const SETTLE_TICKS: u32 = 200;
+    const PER_ROW: u32 = 12;
+    const SPACING: f64 = 16.0;
+    const HALF: [f32; 3] = [0.9, 0.2, 2.0];
+    const MASS: f32 = 1200.0;
+    const RADIUS: f32 = 0.45;
+    const REST: f32 = 0.5;
+
+    fn wheel(flags: u16) -> WheelDesc {
+        let curve = TireCurve {
+            peak_slip: 0.12,
+            peak_value: 1.0,
+            tail_slip: 0.5,
+            tail_value: 0.75,
+        };
+        WheelDesc {
+            node: 0,
+            flags,
+            axle: NONE_U16,
+            radius: RADIUS,
+            width: 0.24,
+            mass: 20.0,
+            suspension: SuspensionDesc {
+                rest_length: REST,
+                max_travel: 0.3,
+                stiffness: 30.0,
+                damping_compression: 2.3,
+                damping_rebound: 2.8,
+                max_force: 60_000.0,
+                anti_roll: 0.0,
+            },
+            mu_long: 1.0,
+            mu_lat: 1.0,
+            long: curve,
+            lat: curve,
+            wear_rate: 0.0,
+            wear_grip_loss: 0.4,
+            wet_grip: 1.0,
+        }
+    }
+
+    fn sedan() -> VehicleDesc {
+        let front = wheel_flags::STEERED;
+        let rear = wheel_flags::DRIVEN | wheel_flags::HANDBRAKE;
+        VehicleDesc {
+            flags: vehicle_flags::POWERTRAIN,
+            energy: EnergyDesc::NONE,
+            motors: Vec::new(),
+            generator: None,
+            engine: EngineDesc {
+                idle_rpm: 800.0,
+                max_rpm: 7000.0,
+                inertia: 0.3,
+                braking_torque: 25.0,
+                starter_time: 0.0,
+            },
+            transmission: TransmissionDesc {
+                kind: transmission_kind::AUTOMATIC,
+                final_drive: 3.7,
+                shift_time: 0.25,
+                auto_shift_up_rpm: 6200.0,
+                auto_shift_down_rpm: 2200.0,
+                efficiency: 0.92,
+            },
+            differential: DifferentialDesc {
+                kind: 0,
+                front_rear_split: 0.0,
+                lock: 0.0,
+            },
+            steering: SteeringDesc {
+                max_angle: 0.61,
+                speed: 3.0,
+                return_speed: 4.0,
+                speed_sensitivity: 0.6,
+                ackermann: 1.0,
+            },
+            brakes: BrakesDesc {
+                max_torque_front: 3000.0,
+                max_torque_rear: 1800.0,
+                handbrake_torque: 4000.0,
+                abs_slip_threshold: 0.15,
+            },
+            aero: AeroDesc {
+                drag_coefficient: 0.0,
+                frontal_area: 0.0,
+                downforce_front: 0.0,
+                downforce_rear: 0.0,
+            },
+            assists: AssistDesc {
+                traction_slip_threshold: 0.2,
+                stability_yaw_tolerance: 0.15,
+            },
+            wheels: vec![wheel(front), wheel(front), wheel(rear), wheel(rear)],
+            torque_curve: vec![
+                [0.0, 0.0],
+                [1000.0, 180.0],
+                [3000.0, 260.0],
+                [5500.0, 240.0],
+                [7000.0, 180.0],
+            ],
+            gears: vec![-3.2, 0.0, 3.5, 2.1, 1.4, 1.0, 0.8],
+            surfaces: Vec::new(),
+        }
+    }
+
+    /// Une flotte qui roule.
+    pub struct Fleet {
+        driver: SimDriver,
+        states: Vec<BodyState>,
+    }
+
+    impl Fleet {
+        /// Pose `count` véhicules sur un sol de tuiles et les laisse prendre leur allure.
+        #[must_use]
+        pub fn new(count: u32) -> Self {
+            let mut driver = SimDriver::new();
+            // Un sol de 224 blocs de côté, une tuile par section comme au jeu.
+            for x in -7..7 {
+                for z in -7..7 {
+                    driver.set_world_tile(
+                        0,
+                        [x, 0, z],
+                        &[[0.0, 0.0, 0.0, 16.0, 1.0, 16.0]],
+                        ContactMaterial::default(),
+                    );
+                }
+            }
+            let [hx, hy, hz] = HALF;
+            let mounts: Vec<WheelMount> = [(-0.8, -1.4), (0.8, -1.4), (-0.8, 1.4), (0.8, 1.4)]
+                .iter()
+                .map(|&(x, z)| WheelMount {
+                    body: 0,
+                    center: Vec3::new(x, -REST, z),
+                })
+                .collect();
+            for rank in 0..count {
+                let handle = Handle::new(rank + 1, 1);
+                let x = (f64::from(rank % PER_ROW) - 5.5) * SPACING;
+                let z = (f64::from(rank / PER_ROW) - 5.0) * SPACING;
+                let chassis = driver
+                    .create_assembly(
+                        0,
+                        handle,
+                        WorldTransform {
+                            position: [x, 1.95, z],
+                            rotation: [0.0, 0.0, 0.0, 1.0],
+                        },
+                        BodyKind::Dynamic,
+                        &[BodyCollider {
+                            shape: Shape::Cuboid { half_extents: HALF },
+                            density: MASS / (8.0 * hx * hy * hz),
+                            material: ContactMaterial::default(),
+                            translation: Vec3::ZERO,
+                            rotation: Quat::IDENTITY,
+                        }],
+                    )
+                    .expect("châssis");
+                driver.attach_vehicle(
+                    0,
+                    handle,
+                    &[chassis],
+                    sedan(),
+                    &mounts,
+                    &[],
+                    CollisionGroups::ALL,
+                );
+            }
+            let mut fleet = Self {
+                states: driver.collect_states(),
+                driver,
+            };
+            for _ in 0..SETTLE_TICKS {
+                fleet.tick();
+            }
+            fleet
+        }
+
+        /// Les états des véhicules après le dernier tick.
+        #[must_use]
+        pub fn states(&self) -> &[BodyState] {
+            &self.states
+        }
+
+        /// Un tick du serveur : entrées des conducteurs, gestion d'activité, pas, états et événements.
+        pub fn tick(&mut self) {
+            if let Some(world) = self.driver.world_mut(0) {
+                for state in &self.states {
+                    let speed = Vec3::from_array(state.lin_vel).length();
+                    let input = VehicleInput {
+                        throttle: if speed < 3.0 { 0.4 } else { 0.0 },
+                        steer: 1.0,
+                        ..VehicleInput::NONE
+                    };
+                    world.set_vehicle_input(state.handle, &input, true);
+                }
+            }
+            self.driver.begin_tick();
+            self.driver.set_observers(0, &[DVec3::ZERO]);
+            black_box(self.driver.manage_activity());
+            self.driver.advance_all(1.0 / 20.0);
+            self.states = self.driver.collect_states();
+            black_box(self.driver.drain_events());
+        }
+
+        /// Un échantillon : [`TICKS_PER_SAMPLE`] ticks.
+        pub fn sample(&mut self) {
+            for _ in 0..TICKS_PER_SAMPLE {
+                self.tick();
+            }
+        }
+    }
+
+    /// Mesure une flotte de `count` véhicules.
+    #[must_use]
+    pub fn measure_count(count: u32, config: &MeasureConfig) -> Vec<Run> {
+        let mut fleet = Fleet::new(count);
+        measure(config, || fleet.sample())
     }
 }

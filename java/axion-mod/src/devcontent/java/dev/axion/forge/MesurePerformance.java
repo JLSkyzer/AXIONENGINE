@@ -71,6 +71,11 @@ import org.slf4j.LoggerFactory;
  * {@code AXION_MESURE_CORPS=r} ({@code --corps r}) pose à côté de la grille r corps rigides par véhicule, au sol, une
  * partie à cheval sur la jointure de deux sections, tenus éveillés par une impulsion infime tous les {@value #REVEIL}
  * ticks : ce que coûtent les contacts d'un corps posé (ADR-202).
+ *
+ * <p>Sous {@code AXION_MESURE_BANC=1} ({@code mesure.py --banc}), la mesure archivable des bancs B-13 et B-16 (PARTIE
+ * 30.3) : une fenêtre de 60 s après 30 s d'établissement, et chaque tick gardé tel quel — le tick entier, les écouteurs
+ * de fin de tick, l'encodage et l'envoi, les octets envoyés. {@code AXION_MESURE_SPECTATEURS=k} ({@code --spectateurs
+ * k}) fait entrer k joueurs simulés en vol au-dessus de la grille, qui reçoivent ses instantanés.
  */
 @Mod.EventBusSubscriber(modid = AxionMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class MesurePerformance {
@@ -104,7 +109,16 @@ public final class MesurePerformance {
     private static final int SOL = -60;
     /** Les ticks d'établissement, puis ceux de la fenêtre relevée. */
     private static final int ETABLIR = 600;
-    private static final int RELEVER = 600;
+    /** Sous {@code AXION_MESURE_BANC=1}, la fenêtre des bancs et ses relevés bruts, tick par tick. */
+    private static final boolean BANC = "1".equals(System.getenv("AXION_MESURE_BANC"));
+    private static final int RELEVER = BANC ? 1200 : 600;
+    private static final int SPECTATEURS =
+            Integer.parseInt(System.getenv().getOrDefault("AXION_MESURE_SPECTATEURS", "0"));
+    private static final List<Long> TICKS_NS = new ArrayList<>();
+    private static final List<Long> FINS_NS = new ArrayList<>();
+    private static final List<Long> ENVOIS_NS = new ArrayList<>();
+    private static final List<Long> OCTETS = new ArrayList<>();
+    private static long octetsAuTick;
     /** Les ticks gardés au même palier après la fenêtre : le relevé des threads, pris du dehors, y trouve le même régime. */
     private static final int MARGE = 200;
     /** Un relevé des métriques natives tous les tant de ticks : l'export coûte, il ne se lit pas à chaque tick. */
@@ -220,6 +234,7 @@ public final class MesurePerformance {
         if (paliers == null) {
             paliers = Arrays.stream(PALIERS.split(",")).map(String::trim).mapToInt(Integer::parseInt).toArray();
             preparer(monde);
+            regarder(monde);
         }
         tick++;
         if (tick < 0) {
@@ -275,6 +290,14 @@ public final class MesurePerformance {
         } else if (tick > ETABLIR && tick <= ETABLIR + RELEVER) {
             TICKS.add((arrivee - debutDeTick) / 1e6);
             FINS.add((arrivee - debutDeFin) / 1e6);
+            if (BANC) {
+                TICKS_NS.add(arrivee - debutDeTick);
+                FINS_NS.add(arrivee - debutDeFin);
+                ENVOIS_NS.add(jauge(dev.axion.diag.NetworkMetrics.PREFIX + "send_ns"));
+                long envoyes = octetsEnvoyes();
+                OCTETS.add(envoyes - octetsAuTick);
+                octetsAuTick = envoyes;
+            }
             relever(serveur, tick - ETABLIR);
             if (tick == ETABLIR + RELEVER) {
                 LOGGER.info("[mesure] fin {}", paliers[palier]);
@@ -522,6 +545,18 @@ public final class MesurePerformance {
         monde.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, monde.getServer());
     }
 
+    /** Fait entrer les joueurs simulés qui regardent la grille et reçoivent ses instantanés. */
+    private static void regarder(ServerLevel monde) {
+        for (int i = 0; i < SPECTATEURS; i++) {
+            Vec3 ou = new Vec3(i * 2.0, SOL + 20.0, 0.0);
+            dev.axion.forge.net.JoueurSimule simule =
+                    dev.axion.forge.net.JoueurSimule.rejoindre(monde, "banc" + i, ou);
+            simule.joueur().setGameMode(GameType.CREATIVE);
+            enVol(monde, simule.joueur(), ou.x, ou.z);
+            SIMULES.add(simule);
+        }
+    }
+
     /** Ajoute des véhicules jusqu'au palier : une grille de douze par ligne, un tous les seize blocs. */
     private static void completer(ServerLevel monde, int voulu) {
         while (VEHICULES.size() < voulu) {
@@ -579,6 +614,11 @@ public final class MesurePerformance {
         TAS.clear();
         TICKS_PAR_PALIER.clear();
         octetsDebut = octetsEnvoyes();
+        octetsAuTick = octetsDebut;
+        TICKS_NS.clear();
+        FINS_NS.clear();
+        ENVOIS_NS.clear();
+        OCTETS.clear();
         gcNombreDebut = gcNombre();
         corpsActifsMax = 0;
         joueursMin = Integer.MAX_VALUE;
@@ -728,7 +768,19 @@ public final class MesurePerformance {
         ligne.addProperty("joueurs_portes_moyens",
                 arrondi(joueursReleves == 0 ? 0.0 : (double) joueursCumules / joueursReleves));
         ligne.addProperty("coeurs_logiques", Runtime.getRuntime().availableProcessors());
+        if (BANC) {
+            ligne.add("ticks_ns", liste(TICKS_NS));
+            ligne.add("fins_ns", liste(FINS_NS));
+            ligne.add("envois_ns", liste(ENVOIS_NS));
+            ligne.add("octets_par_tick", liste(OCTETS));
+        }
         ajouterAuRapport(serveur, ligne + "\n");
+    }
+
+    private static JsonArray liste(List<Long> valeurs) {
+        JsonArray liste = new JsonArray(valeurs.size());
+        valeurs.forEach(liste::add);
+        return liste;
     }
 
     private static double arrondi(double valeur) {
@@ -788,7 +840,8 @@ public final class MesurePerformance {
     }
 
     private static void ajouterAuRapport(MinecraftServer serveur, String ligne) {
-        LOGGER.info("[mesure] releve {}", ligne.trim());
+        // Les relevés bruts d'un banc sont longs : au journal, leur place seule.
+        LOGGER.info("[mesure] releve {}", ligne.length() > 4000 ? ligne.substring(0, 4000) + "..." : ligne.trim());
         try {
             Path dossier = serveur.getServerDirectory().toPath().resolve("mesure");
             Files.createDirectories(dossier);

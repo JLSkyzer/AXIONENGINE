@@ -359,6 +359,48 @@ def t_compare_separates_by_harness():
         assert bench.cmd_compare(root, None, None, every=True) == 0
 
 
+def releve(vehicules: int, fins: list[int], envois: list[int], octets: list[int], joueurs: int = 4) -> dict:
+    return {"vehicules": vehicules, "joueurs": joueurs, "definition": "axion:test/vehicule",
+            "assemblies_suivies_moyen": float(vehicules * joueurs), "ticks_par_palier": {"0": len(fins)},
+            "ticks_ns": [fin + 1_000_000 for fin in fins], "fins_ns": fins, "envois_ns": envois,
+            "octets_par_tick": octets}
+
+
+def t_import_mesure_archives_b13_and_b16_with_raw_data():
+    # Deux courses, deux paliers : une execution par course, les ticks de la fenetre en echantillons.
+    courses = [{"releves": [releve(0, [10, 20], [1, 2], [0, 0]), releve(8, [100, 300], [5, 7], [4000, 4400])]},
+               {"releves": [releve(0, [30, 40], [3, 4], [0, 0]), releve(8, [200, 400], [6, 8], [4200, 4200])]}]
+    results = bench.mesure_to_results(courses, commit="abc", date="2026-12-11T00:00:00Z", cpu="cpu-test",
+                                      os_name="windows", cores=16, jvm="17.0.0")
+    assert [(r["benchmark"], r["parameters"]["vehicules"]) for r in results] == [
+        ("B-13", 0), ("B-13", 8), ("B-16", 0), ("B-16", 8)], results
+    for result_ in results:
+        assert bench.validate_result(result_) == [], result_
+        assert result_["config"]["harness"] == "en-jeu" and result_["config"]["runs"] == 2
+        # Le poste de developpement n'est pas le materiel de reference (R-2252) : l'archive le dit.
+        assert result_["config"]["reference_hardware"] is False, result_["config"]
+    b13, b16 = results[1], results[3]
+    assert b16["runs"] == [{"samples_ns": [100, 300]}, {"samples_ns": [200, 400]}]
+    assert b16["series"]["ticks_ns"] == [[1_000_100, 1_000_300], [1_000_200, 1_000_400]]
+    assert b13["runs"] == [{"samples_ns": [5, 7]}, {"samples_ns": [6, 8]}]
+    assert b13["series"]["octets_par_tick"] == [[4000, 4400], [4200, 4200]]
+    # Deux ticks de 50 ms, 8400 octets pour quatre joueurs qui suivent chacun huit assemblies : 21 000 o/s par joueur.
+    assert b13["derives"]["octets_par_s_par_joueur"] == [21000.0, 21000.0], b13["derives"]
+    assert b13["derives"]["octets_par_s_par_assembly_et_joueur"] == [2625.0, 2625.0], b13["derives"]
+
+
+def t_import_mesure_refuses_a_run_without_raw_data():
+    sans = releve(8, [1], [1], [1])
+    del sans["fins_ns"]
+    try:
+        bench.mesure_to_results([{"releves": [sans]}], commit="abc", date="d", cpu="c", os_name="windows",
+                                cores=1, jvm="17")
+    except KeyError as faute:
+        assert "fins_ns" in str(faute)
+    else:
+        raise AssertionError("un releve sans donnees brutes ne s'archive pas")
+
+
 def run() -> int:
     tests = [value for name, value in sorted(globals().items()) if name.startswith("t_")]
     failures = 0

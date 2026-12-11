@@ -18,6 +18,7 @@ python tools/bench/bench.py check   [--root DIR]
 python tools/bench/bench.py summary [--root DIR]
 python tools/bench/bench.py compare [--root DIR] [--all | --benchmark B --platform P]
 python tools/bench/bench.py import-jmh <jmh.json> --commit SHA --date ISO --cpu MODELE --os OS --cores N [--root DIR]
+python tools/bench/bench.py import-mesure <rapport.json>... --commit SHA --date ISO --cpu MODELE --os OS --cores N --jvm VERSION [--root DIR]
 ```
 
 `--root` vaut `benchmarks/results` par défaut.
@@ -42,6 +43,15 @@ python tools/bench/bench.py import-jmh <jmh.json> --commit SHA --date ISO --cpu 
   provenance que JMH ne connaît pas — commit, date, machine — est passée en
   argument (R-2231). Une fois importés, ces résultats se `summary`ent et se
   `compare`nt comme les autres : JMH devient un producteur de premier rang.
+
+- **`import-mesure`** — convertit les `rapport.json` de `python tools/campagne/mesure.py --banc --spectateurs 4` (une
+  course par fichier, au moins cinq : PARTIE 30.3) en résultats **B-13** (coût CPU d'encodage et d'envoi par tick,
+  octets envoyés par tick, d'où octets par seconde par joueur et par assembly) et **B-16** (ce que les écouteurs de
+  fin de tick d'AXION prennent, le tick entier gardé en `series`), un résultat par palier de véhicules, une exécution
+  par course. Le harnais en jeu est `MesurePerformance` (contenu de développement) ; il garde chaque tick de sa fenêtre
+  de 60 s, après 30 s d'établissement, sur un serveur dédié sans client et avec quatre joueurs simulés. La
+  configuration archivée dit `reference_hardware: false` : un poste de développement n'est pas le matériel de
+  référence (R-2252).
 
 ## Benchmarks paramétrés et facettes
 

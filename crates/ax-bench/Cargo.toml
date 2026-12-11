@@ -91,3 +91,8 @@ harness = false
 [[bench]]
 name = "animation"
 harness = false
+
+# B-04 : temps d'un tick selon le nombre de vehicules qui roulent (PARTIE 30.2).
+[[bin]]
+name = "bench-vehicles"
+path = "src/bin/bench_vehicles.rs"

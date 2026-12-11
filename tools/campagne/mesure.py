@@ -24,6 +24,10 @@ même pour K joueurs simulés par véhicule (leur transport, `ServerCarry`, que 
 Avec --reliure N (CAP-33), au lieu de la fenêtre ordinaire, les véhicules sont reliés N fois à une definition rechargée et
 la durée par assembly se dit en médiane (.runs/campagne/mesure/reliure.md).
 
+Avec --banc, la course des bancs B-13 et B-16 : fenêtres de 60 s, chaque tick gardé dans rapport.json ;
+`tools/bench/bench.py import-mesure` en fait les résultats archivés de benchmarks/results. --spectateurs K fait entrer K
+joueurs simulés, sans client, qui reçoivent les instantanés.
+
 Avec --clients N (CAP-53), N vrais clients se connectent, bridés (30 images/s, rendu 8 chunks, fenêtre 854×480, tas de
 2 Go) : à chaque palier, ceux des véhicules les plus proches du milieu de la grille les conduisent par les touches du jeu,
 les autres volent au-dessus. --vehicule choisit la definition posée (axion:test/vehicule_engrenage porte un couplage),
@@ -268,7 +272,8 @@ def lancer_client(numero: int, sortie) -> subprocess.Popen:
 def campagne(paliers: str, avec_client: bool = False, profil: bool = False, portes: int = 0,
              au_sol: bool = False, joueurs: int = 0, reliures: int = 0, clients: int = 0,
              vehicule: str = "", corps: float = 0.0, verrou: Path | None = None, mien: str = "",
-             sorties: Path = SORTIES, budget_sim: int | None = None) -> dict:
+             sorties: Path = SORTIES, budget_sim: int | None = None, banc: bool = False,
+             spectateurs: int = 0) -> dict:
     sorties.mkdir(parents=True, exist_ok=True)
     for fichier in (JOURNAL_SERVEUR, RELEVE_SERVEUR, RELEVE_CLIENT):
         fichier.unlink(missing_ok=True)
@@ -296,6 +301,12 @@ def campagne(paliers: str, avec_client: bool = False, profil: bool = False, port
     environnement.pop("AXION_MESURE_CLIENTS", None)
     environnement.pop("AXION_MESURE_VEHICULE", None)
     environnement.pop("AXION_MESURE_CORPS", None)
+    environnement.pop("AXION_MESURE_BANC", None)
+    environnement.pop("AXION_MESURE_SPECTATEURS", None)
+    if banc:
+        environnement["AXION_MESURE_BANC"] = "1"
+    if spectateurs:
+        environnement["AXION_MESURE_SPECTATEURS"] = str(spectateurs)
     if clients:
         environnement["AXION_MESURE_CLIENTS"] = str(clients)
     if vehicule:
@@ -646,6 +657,11 @@ def main() -> int:
     parser.add_argument("--corps", type=float, default=0.0, help="corps rigides posés au sol par véhicule (ADR-202)")
     parser.add_argument("--budget-sim", type=int, metavar="NS",
                         help="budgets.sim_ns_per_tick de la course ; 0 : sans limite, le coût sans gouverneur")
+    parser.add_argument("--banc", action="store_true",
+                        help="bancs B-13 et B-16 : fenêtres de 60 s, chaque tick gardé dans rapport.json, pour"
+                             " tools/bench/bench.py import-mesure")
+    parser.add_argument("--spectateurs", type=int, default=0,
+                        help="joueurs simulés en vol au-dessus de la grille, qui reçoivent ses instantanés")
     parser.add_argument("--nom", default="", help="sous-dossier du rapport, pour garder plusieurs courses")
     parser.add_argument("--verrou", type=Path, help="le fichier de verrou des lancements : ses lignes étrangères notées")
     parser.add_argument("--mien", default="", help="avec --verrou : le texte qui désigne la ligne de ce lancement")
@@ -670,7 +686,8 @@ def main() -> int:
     try:
         resultat = campagne(arguments.paliers, arguments.client, arguments.profil, arguments.portes, arguments.sol,
                             arguments.joueurs, arguments.reliure, arguments.clients, arguments.vehicule,
-                            arguments.corps, arguments.verrou, arguments.mien, sorties, arguments.budget_sim)
+                            arguments.corps, arguments.verrou, arguments.mien, sorties, arguments.budget_sim,
+                            arguments.banc, arguments.spectateurs)
         releves = resultat["releves"]
     except (RuntimeError, subprocess.TimeoutExpired) as faute:
         print(f"ÉCHEC : {faute}")
