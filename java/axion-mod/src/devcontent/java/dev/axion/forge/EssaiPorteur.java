@@ -44,6 +44,10 @@ import org.slf4j.LoggerFactory;
  *   <li>Le client ({@code runEssaiClientPorteur}), sous {@code -Daxion.essai.porteur=<délai d'un sens, ms>}, se connecte par le
  *       relais, relève {@value #MESURE} ticks de portage dès que le véhicule part, écrit {@code rapport-porteur.txt}, puis
  *       s'arrête. Sous {@code -Daxion.essai.film}, il se filme à la troisième personne.</li>
+ *   <li>CAP-14 : sous {@code AXION_ESSAI_PORTEUR_ATTELAGE=1}, le serveur attelle à la corde une remorque derrière le
+ *       véhicule, et le joueur est lâché sur elle : il est porté par un membre d'un ensemble en mouvement. Sous
+ *       {@code AXION_ESSAI_PORTEUR_MOB=1}, un cochon sans IA est posé sur le même plateau ; sous {@code -Daxion.essai.mob},
+ *       le client juge ce qu'il en voit ({@link SuiviDuCochon}).</li>
  * </ul>
  */
 public final class EssaiPorteur {
@@ -75,6 +79,20 @@ public final class EssaiPorteur {
      * à celui que le serveur lui prête ({@code tools/campagne/retard.py}, ADR-184).
      */
     private static final boolean RETARD = "1".equals(System.getenv("AXION_ESSAI_RETARD"));
+    private static final boolean ATTELAGE = "1".equals(System.getenv("AXION_ESSAI_PORTEUR_ATTELAGE"));
+    private static final boolean MOB = "1".equals(System.getenv("AXION_ESSAI_PORTEUR_MOB"));
+    private static final boolean MOB_CLIENT = Boolean.getBoolean("axion.essai.mob");
+    /** CAP-14 : le client relève à chaque tick le temps que le portage lui a pris ({@link dev.axion.diag.CarryMetrics}). */
+    private static final boolean COUT = Boolean.getBoolean("axion.essai.cout");
+    /** Le véhicule à attelage et sa remorque, du contenu de développement (ADR-171). */
+    private static final String REMORQUEUSE = "axion:test/remorqueuse";
+    private static final String REMORQUE = "axion:test/remorque";
+    /**
+     * Le cochon, derrière le joueur sur le même plateau, sans le toucher à aucun lacet : les boîtes de vanilla ne tournent
+     * pas avec le véhicule, et se poussent dès que leurs centres sont à moins de 0,75 bloc sur les deux axes, soit 1,06 en
+     * diagonale. Posé à 0,8, il poussait le joueur de 0,67 bloc dans les virages.
+     */
+    private static final double MOB_ARRIERE = 1.2;
     private static final long DELAI_MS = Long.getLong("axion.essai.porteur", -1L);
     /** La gigue du relais, en millisecondes : chaque morceau attend de 0 à tant de plus, au hasard. */
     private static final long GIGUE_MS = Long.getLong("axion.essai.gigue", 0L);
@@ -138,6 +156,11 @@ public final class EssaiPorteur {
         private static ServerPlayer joueur;
         private static ServerPlayer spectateur;
         private static AxionEntity vehicule;
+        /** Ce sur quoi le joueur est lâché et que la mesure suit : le véhicule, ou la remorque sous ATTELAGE. */
+        private static AxionEntity plateau;
+        private static boolean attelee;
+        private static net.minecraft.world.entity.animal.Pig cochon;
+        private static int cochonPorte;
         private static int tick;
         private static int portes;
         private static double parcours;
@@ -254,6 +277,10 @@ public final class EssaiPorteur {
                 LOGGER.info("[porteur] fin du serveur d'essai : porté {} ticks sur {} de conduite, parcours {} blocs", portes,
                         Math.max(0, Math.min(tick - CHARGEMENT - POSE, CONDUITE)),
                         String.format(Locale.ROOT, "%.1f", parcours));
+                if (cochon != null) {
+                    LOGGER.info("[porteur] cochon porté {} ticks sur {} de conduite", cochonPorte,
+                            Math.max(0, Math.min(tick - CHARGEMENT - POSE, CONDUITE)));
+                }
                 serveur.halt(false);
                 return;
             }
@@ -279,11 +306,14 @@ public final class EssaiPorteur {
                 monde.setDayTime(6000);
                 joueur = porte;
                 joueur.setGameMode(GameType.SURVIVAL);
-                joueur.teleportTo(monde, SOL_COTE / 2.0, SOL_Y + 1.0, SOL_COTE / 2.0 + 5.0, 180f, 15f);
+                // Sous ATTELAGE, la remorque occupe les cinq blocs derrière le véhicule : le joueur attend plus loin.
+                joueur.teleportTo(monde, SOL_COTE / 2.0, SOL_Y + 1.0, SOL_COTE / 2.0 + (ATTELAGE ? 14.0 : 5.0), 180f, 15f);
                 try {
-                    vehicule = AssembliesDeTest.poser(monde, SIEGE == null ? VEHICULE : SIEGE,
-                            new Vec3(SOL_COTE / 2.0 + 0.5, SOL_Y + 1.3, SOL_COTE / 2.0 + 0.5),
-                            new float[] {0f, 0f, 0f, 1f});
+                    Vec3 depart = new Vec3(SOL_COTE / 2.0 + 0.5, SOL_Y + 1.3, SOL_COTE / 2.0 + 0.5);
+                    vehicule = AssembliesDeTest.poser(monde, SIEGE != null ? SIEGE : ATTELAGE ? REMORQUEUSE : VEHICULE,
+                            depart, new float[] {0f, 0f, 0f, 1f});
+                    plateau = ATTELAGE ? AssembliesDeTest.poser(monde, REMORQUE, depart.add(0.0, 0.0, 5.0),
+                            new float[] {0f, 0f, 0f, 1f}) : vehicule;
                 } catch (IllegalStateException refus) {
                     LOGGER.error("[porteur] ÉCHEC : véhicule non posé — {}", refus.getMessage());
                     serveur.halt(false);
@@ -291,6 +321,17 @@ public final class EssaiPorteur {
                 return;
             }
             tick++;
+            if (ATTELAGE && !attelee && vehicule != null && plateau != null && vehicule.hasPhysicalBounds()
+                    && plateau.hasPhysicalBounds() && AttachmentRuntime.current() != null) {
+                dev.axion.api.attach.AttachResult corde = AttachmentRuntime.current().attach(vehicule, "attelage",
+                        plateau, "attelage", java.util.Set.of("rope"), "axion");
+                attelee = corde.attached();
+                LOGGER.info("[porteur] corde vers la remorque au tick {} : {}", tick,
+                        attelee ? "posée" : corde.message());
+                if (attelee) {
+                    ForgeAxionApi.view(plateau).vehicle().orElseThrow().drive(DriverInput.NONE);
+                }
+            }
             if (spectateur != null && vehicule != null) {
                 // L'observateur suit le véhicule, de trois quarts et au-dessus.
                 spectateur.teleportTo(monde, vehicule.getX() + 5.0, vehicule.getY() + 3.5, vehicule.getZ() + 6.0, 140f,
@@ -336,8 +377,16 @@ public final class EssaiPorteur {
                 joueur.teleportTo(monde, vehicule.getX() + DEVANT, SOL_Y + 1.0, vehicule.getZ(), 90f, 10f);
                 LOGGER.info("[porteur] joueur lâché au sol devant le véhicule");
             } else if (tick == CHARGEMENT) {
-                joueur.teleportTo(monde, vehicule.getX(), vehicule.getY() + 2.5, vehicule.getZ(), 180f, 15f);
+                joueur.teleportTo(monde, plateau.getX(), plateau.getY() + 2.5, plateau.getZ(), 180f, 15f);
                 LOGGER.info("[porteur] joueur lâché au-dessus du véhicule");
+                if (MOB) {
+                    cochon = net.minecraft.world.entity.EntityType.PIG.create(monde);
+                    cochon.setNoAi(true);
+                    monde.addFreshEntity(cochon);
+                    cochon.moveTo(plateau.getX(), plateau.getY() + 2.5, plateau.getZ() + MOB_ARRIERE, 0f, 0f);
+                    cochon.move(net.minecraft.world.entity.MoverType.SELF, new Vec3(0.0, -3.0, 0.0));
+                    LOGGER.info("[porteur] cochon posé à l'arrière du plateau, porté {}", CarrySupports.of(cochon) != null);
+                }
             }
             int conduite = tick - CHARGEMENT - POSE;
             if (conduite < 0) {
@@ -374,19 +423,25 @@ public final class EssaiPorteur {
             if (conduite < CONDUITE) {
                 commande.drive(CONDUIRE);
                 CarrySupports.Support support = CarrySupports.of(joueur);
-                if (support != null && support.assembly() == vehicule) {
+                if (support != null && support.assembly() == plateau) {
                     portes++;
                 }
-                if (avant != null) {
-                    parcours += vehicule.position().subtract(avant).horizontalDistance();
+                if (cochon != null) {
+                    CarrySupports.Support dessous = CarrySupports.of(cochon);
+                    if (dessous != null && dessous.assembly() == plateau) {
+                        cochonPorte++;
+                    }
                 }
-                avant = vehicule.position();
+                if (avant != null) {
+                    parcours += plateau.position().subtract(avant).horizontalDistance();
+                }
+                avant = plateau.position();
                 if (conduite % 40 == 0) {
                     LOGGER.info(String.format(Locale.ROOT, "[porteur] conduite %d : %s, écart horizontal %.2f bloc, joueur à"
                             + " %.2f au-dessus, véhicule à %.2f blocs parcourus", conduite, support == null ? "sans support"
                                     : "corps " + support.body() + ", retard " + support.lag(),
-                            Math.hypot(joueur.getX() - vehicule.getX(), joueur.getZ() - vehicule.getZ()),
-                            joueur.getY() - vehicule.getY(), parcours));
+                            Math.hypot(joueur.getX() - plateau.getX(), joueur.getZ() - plateau.getZ()),
+                            joueur.getY() - plateau.getY(), parcours));
                 }
             } else {
                 commande.drive(new DriverInput(0, 1, 0, 0, 1, 0));
@@ -417,6 +472,10 @@ public final class EssaiPorteur {
         private static AxionEntity porteur;
         private static Vec3 avant;
         private static final List<String> lignes = new ArrayList<>();
+        private static final SuiviDuCochon cochonVu = new SuiviDuCochon();
+        /** Ce que le portage a pris à chaque tick mesuré, en nanosecondes : le total, puis la collision et l'image. */
+        private static final List<long[]> couts = new ArrayList<>();
+        private static long[] coutAvant;
 
         private Client() {}
 
@@ -466,6 +525,18 @@ public final class EssaiPorteur {
                         "AXION ENGINE, ADR-178");
             }
             mesures++;
+            if (COUT) {
+                dev.axion.diag.CarryMetrics m = dev.axion.diag.CarryMetrics.GLOBAL;
+                long[] maintenant = {m.totalNanos(), m.collideNanos(), m.frameNanos()};
+                if (coutAvant != null) {
+                    couts.add(new long[] {maintenant[0] - coutAvant[0], maintenant[1] - coutAvant[1],
+                            maintenant[2] - coutAvant[2]});
+                }
+                coutAvant = maintenant;
+            }
+            if (MOB_CLIENT) {
+                cochonVu.tick(minecraft);
+            }
             if (RETARD && support != null && support.assembly() == porteur && support.local() != null) {
                 double[] sienne = support.local();
                 LOGGER.info("[retard] envoye {} {} {} {} {} {}", minecraft.player.getX(), minecraft.player.getY(),
@@ -490,6 +561,47 @@ public final class EssaiPorteur {
             }
             if (mesures == MESURE) {
                 terminer(minecraft);
+            }
+        }
+
+        /** Les ticks où la boîte du porté et celle du cochon se coupaient : vanilla les pousse alors. */
+        private static int chevauchements;
+
+        /**
+         * @param event le tick du cochon, après qu'AXION l'a reposé et avant que vanilla ne pousse : quand sa boîte coupe
+         *     celle du porté, la place de chacun et ce qui sépare le porté de sa place sur la pose de ce tick
+         */
+        @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+        public static void voirLaPoussee(net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent event) {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (!MOB_CLIENT || DELAI_MS < 0 || fini || mesures == 0 || minecraft.player == null
+                    || !(event.getEntity() instanceof net.minecraft.world.entity.animal.Pig cochon)
+                    || !cochon.level().isClientSide()
+                    || !cochon.getBoundingBox().intersects(minecraft.player.getBoundingBox())) {
+                return;
+            }
+            if (chevauchements++ >= 12) {
+                return;
+            }
+            var support = CarrySupports.of(minecraft.player);
+            double retard = Double.NaN;
+            if (support != null && support.local() != null) {
+                double[] poses = support.assembly().collisionPoses();
+                if (poses != null) {
+                    double[] place = dev.axion.physics.BodyFrame.toWorld(poses, support.body(), support.local());
+                    retard = Math.sqrt(minecraft.player.distanceToSqr(place[0], place[1], place[2]));
+                }
+            }
+            LOGGER.info(String.format(Locale.ROOT, "[porteur] chevauchement %d, mesure %d : cochon à dx %.2f, dz %.2f du"
+                    + " porté ; porté à %.2f bloc de sa place sur la pose du tick", chevauchements, mesures,
+                    cochon.getX() - minecraft.player.getX(), cochon.getZ() - minecraft.player.getZ(), retard));
+        }
+
+        /** @param event la fin d'une image : la place dessinée du cochon porté, pendant la mesure */
+        @SubscribeEvent
+        public static void voirLeCochon(TickEvent.RenderTickEvent event) {
+            if (MOB_CLIENT && DELAI_MS >= 0 && !fini && mesures > 0 && event.phase == TickEvent.Phase.END) {
+                cochonVu.image(Minecraft.getInstance(), event.renderTickTime);
             }
         }
 
@@ -552,12 +664,33 @@ public final class EssaiPorteur {
             fini = true;
             double part = (double) portes / mesures;
             boolean vert = part >= PORTE_MIN && derive <= DERIVE_MAX && parcours >= PARCOURS_MIN;
+            if (MOB_CLIENT) {
+                lignes.add(cochonVu.verdict());
+            }
+            if (COUT) {
+                lignes.add(cout());
+            }
             lignes.add(String.format(Locale.ROOT, "%s : porté %d ticks sur %d (au moins %.0f %%), dérive max %.3f bloc (au plus"
                     + " %.2f), parcours %.1f blocs (au moins %.0f), %d ms par sens, %d tentative(s)", vert ? "VERT" : "ROUGE",
                     portes, mesures, PORTE_MIN * 100, derive, DERIVE_MAX, parcours, PARCOURS_MIN, DELAI_MS, tentatives));
             ecrire(minecraft);
             fermerLeFilm(minecraft, null);
             arreter(minecraft);
+        }
+
+        /** {@return le temps du portage par tick du client : moyenne, médiane, p95 et pire, en microsecondes} */
+        private static String cout() {
+            if (couts.isEmpty()) {
+                return "COUT : aucun tick relevé";
+            }
+            long[] total = couts.stream().mapToLong(c -> c[0]).sorted().toArray();
+            double moyenne = couts.stream().mapToLong(c -> c[0]).average().orElse(0);
+            double collision = couts.stream().mapToLong(c -> c[1]).average().orElse(0);
+            double image = couts.stream().mapToLong(c -> c[2]).average().orElse(0);
+            return String.format(Locale.ROOT, "COUT : %d ticks, portage au client par tick : moyenne %.1f µs, médiane"
+                    + " %.1f µs, p95 %.1f µs, pire %.1f µs ; dont, en moyenne, collision %.1f µs et images %.1f µs",
+                    total.length, moyenne / 1e3, total[total.length / 2] / 1e3, total[total.length * 95 / 100] / 1e3,
+                    total[total.length - 1] / 1e3, collision / 1e3, image / 1e3);
         }
 
         private static void echec(Minecraft minecraft, String raison) {

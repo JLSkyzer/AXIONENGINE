@@ -21,6 +21,9 @@ Avec --portes K (CAP-14), chaque véhicule d'un palier unique porte K porte-armu
 au sol à l'écart de toute assembly : la différence des deux est le coût du portage au serveur. Avec --joueurs K, de
 même pour K joueurs simulés par véhicule (leur transport, `ServerCarry`, que des porte-armures ne passent pas par là).
 
+Avec --reliure N (CAP-33), au lieu de la fenêtre ordinaire, les véhicules sont reliés N fois à une definition rechargée et
+la durée par assembly se dit en médiane (.runs/campagne/mesure/reliure.md).
+
 Usage : python tools/campagne/mesure.py [--paliers 0,1,8,32,64,128] [--client] [--portes K | --joueurs K [--sol]]
 (JAVA_HOME : un JDK 17)
 Rapport : .runs/campagne/mesure/rapport.md et rapport.json
@@ -132,7 +135,7 @@ def rendre_serveur(avant: str | None) -> None:
 
 
 def campagne(paliers: str, avec_client: bool = False, profil: bool = False, portes: int = 0,
-             au_sol: bool = False, joueurs: int = 0) -> list[dict]:
+             au_sol: bool = False, joueurs: int = 0, reliures: int = 0) -> list[dict]:
     SORTIES.mkdir(parents=True, exist_ok=True)
     for fichier in (JOURNAL_SERVEUR, RELEVE_SERVEUR, RELEVE_CLIENT):
         fichier.unlink(missing_ok=True)
@@ -148,6 +151,9 @@ def campagne(paliers: str, avec_client: bool = False, profil: bool = False, port
     environnement.pop("AXION_MESURE_JOUEURS", None)
     environnement.pop("AXION_MESURE_PORTES_SOL", None)
     environnement.pop("AXION_MESURE_PROFIL", None)
+    environnement.pop("AXION_MESURE_RELIURE", None)
+    if reliures:
+        environnement["AXION_MESURE_RELIURE"] = str(reliures)
     if profil:
         environnement["AXION_MESURE_PROFIL"] = "1"
         # JFR n'ouvre pas son fichier dans un dossier absent.
@@ -290,6 +296,23 @@ def rapport(releves: list[dict], materiel: str, avant: int) -> str:
     return "\n".join(lignes) + "\n"
 
 
+def rapport_de_reliure(releves: list[dict], materiel: str, avant: int) -> str:
+    lignes = [f"# Mesure de la reliure à chaud (CAP-33), {datetime.datetime.now():%Y-%m-%d %H:%M}", "",
+              f"Machine : {materiel}. Processus `java.exe` présents avant le lancement : {avant}.",
+              "Serveur dédié de développement, sans joueur, véhicules d'essai conduits en cercle ; la definition rechargée"
+              " change la masse, puis la rend. Valeurs de cette machine seulement.", "",
+              "| véhicules | rechargements | ticks de reliure | reliure par assembly, médiane / p95 / max (µs) |"
+              " fin de tick d'AXION à la reliure, médiane (ms) | au tick suivant (ms) | aux autres ticks (ms) | reliées par tick"
+              " au plus |",
+              "|---|---|---|---|---|---|---|---|"]
+    for r in releves:
+        lignes.append(f"| {r['vehicules']} | {r['rechargements']} | {r['ticks_de_reliure']} |"
+                      f" {r['reliure_us_mediane']} / {r['reliure_us_p95']} / {r['reliure_us_max']} |"
+                      f" {r['fin_reliure_ms_mediane']} | {r['fin_suivant_ms_mediane']} |"
+                      f" {r['fin_autre_ms_mediane']} | {r['reliure_par_tick']} |")
+    return "\n".join(lignes) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--paliers", default="0,1,8,32,64,128", help="nombres de véhicules, séparés par des virgules")
@@ -299,6 +322,8 @@ def main() -> int:
                              " --client, du client (.runs/essai-mesure/profil.jfr)")
     parser.add_argument("--portes", type=int, default=0, help="porte-armures par véhicule (CAP-14), un seul palier")
     parser.add_argument("--joueurs", type=int, default=0, help="joueurs simulés par véhicule (CAP-14), un seul palier")
+    parser.add_argument("--reliure", type=int, default=0, metavar="N",
+                        help="relier les véhicules N fois à une definition rechargée et dire la durée par assembly (CAP-33)")
     parser.add_argument("--sol", action="store_true",
                         help="avec --portes ou --joueurs : les mêmes au sol, à l'écart, pour témoin")
     arguments = parser.parse_args()
@@ -306,20 +331,28 @@ def main() -> int:
         parser.error("--portes et --joueurs vont avec un seul palier")
     if arguments.portes and arguments.joueurs:
         parser.error("--portes et --joueurs ne vont pas ensemble")
+    if arguments.reliure and (arguments.client or arguments.portes or arguments.joueurs):
+        parser.error("--reliure mesure le serveur seul, sans porté ni client")
     materiel = machine()
     avant = autres_java()
     try:
         releves = campagne(arguments.paliers, arguments.client, arguments.profil, arguments.portes, arguments.sol,
-                           arguments.joueurs)
+                           arguments.joueurs, arguments.reliure)
     except (RuntimeError, subprocess.TimeoutExpired) as faute:
         print(f"ÉCHEC : {faute}")
         return 1
+    attendus = len(arguments.paliers.split(","))
+    if arguments.reliure:
+        texte = rapport_de_reliure(releves, materiel, avant)
+        (SORTIES / "reliure.md").write_text(texte, encoding="utf-8")
+        print(texte)
+        return 0 if len(releves) == attendus and all(
+            r["ticks_de_reliure"] > 0 and not r["fins_trop_courtes"] for r in releves) else 1
     texte = rapport(releves, materiel, avant)
     (SORTIES / "rapport.md").write_text(texte, encoding="utf-8")
     (SORTIES / "rapport.json").write_text(json.dumps({"machine": materiel, "releves": releves}, ensure_ascii=False,
                                                      indent=1), encoding="utf-8")
     print(texte)
-    attendus = len(arguments.paliers.split(","))
     return 0 if len(releves) == attendus else 1
 
 

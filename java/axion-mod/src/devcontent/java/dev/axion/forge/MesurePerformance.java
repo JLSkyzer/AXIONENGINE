@@ -85,6 +85,23 @@ public final class MesurePerformance {
     private static long portesCumules;
     private static int portesReleves;
     private static final int JOUEURS = Integer.parseInt(System.getenv().getOrDefault("AXION_MESURE_JOUEURS", "0"));
+
+    /**
+     * Sous {@code AXION_MESURE_RELIURE=n} ({@code mesure.py --reliure n}, CAP-33) : établis et roulants, les véhicules sont
+     * reliés n fois à une definition rechargée — la même, sa masse changée puis rendue, tous les {@value #PERIODE} ticks —,
+     * et chaque tick de reliure donne sa durée par assembly. La mesure remplace la fenêtre ordinaire.
+     */
+    private static final int RELIURES = Integer.parseInt(System.getenv().getOrDefault("AXION_MESURE_RELIURE", "0"));
+    private static final int PERIODE = 20;
+    private static final String CHEMIN_VEHICULE = "axion:axion/definitions/test/vehicule.json";
+    private static final List<Double> PAR_ASSEMBLY = new ArrayList<>();
+    private static final List<Double> TICKS_DE_RELIURE = new ArrayList<>();
+    private static final List<Double> TICKS_SUIVANTS = new ArrayList<>();
+    private static final List<Double> TICKS_AUTRES = new ArrayList<>();
+    private static long reliees;
+    private static int dernierTickRelie;
+    private static int finsTropCourtes;
+    private static long debutDeFin;
     private static final List<dev.axion.forge.net.JoueurSimule> SIMULES = new ArrayList<>();
     private static long joueursCumules;
     private static int joueursReleves;
@@ -108,6 +125,14 @@ public final class MesurePerformance {
     private static double parcours;
 
     private MesurePerformance() {}
+
+    /** @param event la fin d'un tick du serveur, avant tout écouteur d'AXION */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void debuterLaFin(TickEvent.ServerTickEvent event) {
+        if (PALIERS != null && event.phase == TickEvent.Phase.END) {
+            debutDeFin = System.nanoTime();
+        }
+    }
 
     /** @param event un tick du serveur ; après le pas de la simulation */
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -156,6 +181,12 @@ public final class MesurePerformance {
                         new DriverInput(0.3, 0, 0.45, 0, 0, 1)));
             }
         }
+        if (RELIURES > 0 && tick >= ETABLIR) {
+            if (relier(serveur, tick - ETABLIR)) {
+                palierSuivant(serveur);
+            }
+            return;
+        }
         if (tick == ETABLIR) {
             commencer();
             LOGGER.info("[mesure] debut {} pid {}", paliers[palier], ProcessHandle.current().pid());
@@ -168,20 +199,106 @@ public final class MesurePerformance {
                 ecrire(serveur);
             }
         } else if (tick == ETABLIR + RELEVER + MARGE) {
-            palier++;
-            tick = -1;
-            if (palier == paliers.length) {
-                LOGGER.info("[mesure] terminee");
-                if (CLIENT) {
-                    dire(serveur, "terminee");
-                    depart = 0;
-                } else {
-                    serveur.halt(false);
-                }
-                paliers = new int[0];
-                tick = Integer.MIN_VALUE / 2;
-            }
+            palierSuivant(serveur);
         }
+    }
+
+    private static void palierSuivant(MinecraftServer serveur) {
+        palier++;
+        tick = -1;
+        if (palier == paliers.length) {
+            LOGGER.info("[mesure] terminee");
+            if (CLIENT) {
+                dire(serveur, "terminee");
+                depart = 0;
+            } else {
+                serveur.halt(false);
+            }
+            paliers = new int[0];
+            tick = Integer.MIN_VALUE / 2;
+        }
+    }
+
+    /**
+     * Un tick de la mesure de la reliure : un rechargement tous les {@value #PERIODE} ticks ; le temps que la fin de ce
+     * tick a pris, rangé selon qu'il reliait, suivait une reliure ou non, et la durée par assembly.
+     *
+     * @return vrai quand tout est mesuré et écrit
+     */
+    private static boolean relier(MinecraftServer serveur, int t) {
+        dev.axion.diag.JavaMetrics.Metric compte = dev.axion.diag.JavaMetrics.GLOBAL
+                .counter(dev.axion.diag.EntityMetrics.PREFIX + "rebound", "count");
+        if (t == 0) {
+            reliees = compte.value();
+            PAR_ASSEMBLY.clear();
+            TICKS_DE_RELIURE.clear();
+            TICKS_SUIVANTS.clear();
+            TICKS_AUTRES.clear();
+            dernierTickRelie = Integer.MIN_VALUE;
+            finsTropCourtes = 0;
+        }
+        long nouvelles = compte.value() - reliees;
+        reliees = compte.value();
+        // Le pas d'AXION, ses reliures et ses instantanés passent à la fin du tick, après que vanilla a écrit sa durée
+        // (tickTimes ne les compte pas) : c'est le temps de ces écouteurs qui se range.
+        double fin = (System.nanoTime() - debutDeFin) / 1e6;
+        if (nouvelles > 0) {
+            double parAssembly = dev.axion.diag.JavaMetrics.GLOBAL
+                    .gauge(dev.axion.diag.EntityMetrics.PREFIX + "rebind_ns", "ns").value() / 1e3 / nouvelles;
+            PAR_ASSEMBLY.add(parAssembly);
+            dernierTickRelie = t;
+            TICKS_DE_RELIURE.add(fin);
+            // L'intervalle qui n'enveloppe pas les reliures qu'il mesure : l'ordre des écouteurs n'est pas celui attendu.
+            if (fin * 1000.0 < parAssembly * nouvelles) {
+                finsTropCourtes++;
+            }
+        } else {
+            (dernierTickRelie == t - 1 ? TICKS_SUIVANTS : TICKS_AUTRES).add(fin);
+        }
+        if (t % PERIODE == 0 && t / PERIODE < RELIURES) {
+            recharger(t / PERIODE % 2 == 0);
+        }
+        if (t < RELIURES * PERIODE + PERIODE) {
+            return false;
+        }
+        String ligne = String.format(Locale.ROOT, "{\"vehicules\": %d, \"rechargements\": %d, \"ticks_de_reliure\": %d,"
+                + " \"reliure_us_mediane\": %.1f, \"reliure_us_p95\": %.1f, \"reliure_us_max\": %.1f,"
+                + " \"fin_reliure_ms_mediane\": %.3f, \"fin_suivant_ms_mediane\": %.3f, \"fin_autre_ms_mediane\": %.3f,"
+                + " \"reliure_par_tick\": %d, \"fins_trop_courtes\": %d}%n", paliers[palier], RELIURES,
+                PAR_ASSEMBLY.size(), mediane(PAR_ASSEMBLY),
+                p95(PAR_ASSEMBLY), PAR_ASSEMBLY.stream().mapToDouble(Double::doubleValue).max().orElse(0),
+                mediane(TICKS_DE_RELIURE), mediane(TICKS_SUIVANTS), mediane(TICKS_AUTRES),
+                RuntimeAccess.get().outcome().config().getInt("content.rebind_per_tick"),
+                finsTropCourtes);
+        ajouterAuRapport(serveur, ligne);
+        return true;
+    }
+
+    /** Recharge les definitions, le véhicule à sa masse d'origine ou à une autre : chacun change son contenu. */
+    private static void recharger(boolean autreMasse) {
+        dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
+        dev.axion.asset.AssetSource courantes = dev.axion.content.RegisteredContent.source(
+                dev.axion.api.content.ContentKind.DEFINITION);
+        dev.axion.asset.AssetSource source = !autreMasse ? courantes : new dev.axion.asset.AssetSource() {
+            @Override
+            public List<String> list() {
+                return courantes.list();
+            }
+
+            @Override
+            public byte[] read(String chemin) throws IOException {
+                if (!chemin.equals(CHEMIN_VEHICULE)) {
+                    return courantes.read(chemin);
+                }
+                com.google.gson.JsonObject definition = com.google.gson.JsonParser
+                        .parseString(new String(courantes.read(chemin), StandardCharsets.UTF_8)).getAsJsonObject();
+                definition.getAsJsonObject("physics").addProperty("mass", 360.0);
+                return definition.toString().getBytes(StandardCharsets.UTF_8);
+            }
+        };
+        dev.axion.net.ServerSnapshot avant = runtime.netSnapshot();
+        runtime.onDefinitionReload(source);
+        dev.axion.forge.net.AxionNetwork.onRegistryReloaded(avant, runtime.netSnapshot());
     }
 
     /**
@@ -353,6 +470,10 @@ public final class MesurePerformance {
                 PORTES, AU_SOL, portesReleves == 0 ? 0.0 : (double) portesCumules / portesReleves,
                 JOUEURS, joueursReleves == 0 ? 0.0 : (double) joueursCumules / joueursReleves,
                 Runtime.getRuntime().availableProcessors());
+        ajouterAuRapport(serveur, ligne);
+    }
+
+    private static void ajouterAuRapport(MinecraftServer serveur, String ligne) {
         LOGGER.info("[mesure] releve {}", ligne.trim());
         try {
             Path dossier = serveur.getServerDirectory().toPath().resolve("mesure");
@@ -379,6 +500,16 @@ public final class MesurePerformance {
 
     private static double moyenne(List<Double> valeurs) {
         return valeurs.stream().mapToDouble(Double::doubleValue).average().orElse(0);
+    }
+
+    private static double mediane(List<Double> valeurs) {
+        if (valeurs.isEmpty()) {
+            return 0;
+        }
+        List<Double> tries = new ArrayList<>(valeurs);
+        tries.sort(Double::compare);
+        int milieu = tries.size() / 2;
+        return tries.size() % 2 == 1 ? tries.get(milieu) : (tries.get(milieu - 1) + tries.get(milieu)) / 2;
     }
 
     private static double p95(List<Double> valeurs) {

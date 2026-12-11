@@ -51,6 +51,8 @@ public final class EssaiObservateur {
     /** Ce que le porté peut se déplacer par rapport à son siège, en blocs, quand le véhicule change d'échelle. */
     private static final double SIEGE_TOLERANCE = 0.05;
     private static final boolean FILM = Boolean.getBoolean("axion.essai.film");
+    /** CAP-14 : sous {@code -Daxion.essai.mob}, l'observateur juge aussi le cochon porté ({@link SuiviDuCochon}). */
+    private static final boolean MOB = Boolean.getBoolean("axion.essai.mob");
     /** Les ticks relevés dès que le véhicule porte le joueur et roule. */
     private static final int MESURE = 200;
     /** Ticks en jeu laissés pour que le joueur porté et le véhicule roulant paraissent ; au-delà, l'essai échoue. */
@@ -92,6 +94,7 @@ public final class EssaiObservateur {
         private static Tournage tournage;
         private static Vec3 avant;
         private static final List<String> lignes = new ArrayList<>();
+        private static final SuiviDuCochon cochonVu = new SuiviDuCochon();
 
         private Observateur() {}
 
@@ -154,6 +157,9 @@ public final class EssaiObservateur {
                 }
             }
             mesures++;
+            if (MOB) {
+                cochonVu.tick(minecraft);
+            }
             tailleDebut = mesures == 1 ? vehicule.getBoundingBox().getYsize() : tailleDebut;
             tailleFin = vehicule.getBoundingBox().getYsize();
             var siege = vehicule.seatPose(0);
@@ -221,6 +227,9 @@ public final class EssaiObservateur {
                     porte = autre;
                 }
             }
+            if (MOB) {
+                cochonVu.image(minecraft, event.renderTickTime);
+            }
             for (Entity entite : minecraft.level.entitiesForRendering()) {
                 if (porte != null && entite instanceof AxionEntity assembly && assembly.distanceToSqr(porte) < 36.0) {
                     double[] poses = assembly.framePoses(assembly.renderPose(event.renderTickTime));
@@ -283,6 +292,9 @@ public final class EssaiObservateur {
                             + " %.2f), listé %d ticks, assis dans le véhicule %d ticks",
                     juste ? "VERT" : "ROUGE", mesures, moyenne, MARCHE_MAX, marcheMax, ecartMax, deriveDessinee, images,
                     ECART_MAX, listes, assis) + echelle;
+            if (MOB && faute == null) {
+                lignes.add(cochonVu.verdict());
+            }
             lignes.add(ligne);
             LOGGER.info("[observateur] {}", ligne);
             try {

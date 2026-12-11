@@ -114,6 +114,10 @@ public final class ClientPrediction {
     private static dev.axion.entity.PredictedControl control;
     /** Le bloc d'état de la fin du tick précédent : celui du dernier pas, ou celui du serveur juste restauré. */
     private static byte[] stateBefore;
+    /** Les corps de chaque pas prédit, par séquence : où sont posées, avant un pas, les entités portées (R-717). */
+    private static final java.util.TreeMap<Long, java.util.List<BodyState>> bodiesAfter = new java.util.TreeMap<>();
+    /** Le nombre de pas gardés : plus que ce qu'une correction fait rejouer. */
+    private static final int BODIES_KEPT = 128;
     /** La collecte du tick précédent, quand il a été un pas prédit ; {@code null} juste après une restauration. */
     private static dev.axion.physics.CollectResult resultBefore;
     /** La compression de repos de chaque roue, relevée sur les pas prédits ; {@code null} avant le premier. */
@@ -193,8 +197,11 @@ public final class ClientPrediction {
                 around.merge(tiles.tick(vehicle, at[0], at[1], at[2], predictedSpeed()));
                 ClientLevel level = Minecraft.getInstance().level;
                 if (level != null) {
+                    java.util.Set<AxionEntity> together = new java.util.HashSet<>();
+                    together.add(vehicle);
+                    members.values().forEach(member -> together.add(member.entity()));
                     around.merge(proxies.select(level, vehicle, predictedSpeed(),
-                            runtime.outcome().config().getFloat("net.prediction_proxy_radius"), notProxies));
+                            runtime.outcome().config().getFloat("net.prediction_proxy_radius"), notProxies, together));
                 }
             }
             // ADR-168 D6 : les commandes du siège basculent les variables prédites au pas même, avant la physique,
@@ -214,7 +221,8 @@ public final class ClientPrediction {
             // Les proxies au tick du serveur où s'applique l'entrée de ce pas, rejeu compris.
             long stepTick = loop.serverTickOf(sequence);
             if (stepTick >= 0) {
-                around.merge(proxies.poses(stepTick, loop.lastServerTick()));
+                around.merge(proxies.poses(stepTick, loop.lastServerTick(),
+                        (assembly, node) -> bodiesBefore(sequence, assembly, node)));
             }
             // ADR-176 D1 : le contact est la variable prédite que le démarreur lit ; le natif prédit le reçoit comme le serveur.
             int ignitionVariable = vehicle.ignitionVariable();
@@ -227,6 +235,10 @@ public final class ClientPrediction {
             stepped = stepped.withMotors(dev.axion.definition.ElectricMotors.enabled(vehicle.motorVariables(),
                     rank -> predicted != null && rank < predicted.length ? predicted[rank] : 0.0));
             lastStep = world.step(stepped, around);
+            bodiesAfter.put(sequence, lastStep.result().bodies());
+            while (bodiesAfter.size() > BODIES_KEPT) {
+                bodiesAfter.pollFirstEntry();
+            }
             for (BodyState state : lastStep.result().bodies()) {
                 if (state.handleIndex() == world.handle() && state.handleGeneration() == PredictedWorld.GENERATION
                         && state.node() == rootNode) {
@@ -588,6 +600,11 @@ public final class ClientPrediction {
         return proxies == null ? new int[2] : new int[] {proxies.assemblyCount(), proxies.entityCount()};
     }
 
+    /** {@return les proxies d'entités tels que le dernier pas, rejoué ou neuf, les a posés} Les essais les lisent. */
+    public static List<SimCommandStream.EntityProxy> entityProxies() {
+        return proxies == null ? List.of() : List.copyOf(proxies.posed());
+    }
+
     /** {@return la definition sur laquelle le monde prédit est ouvert, {@code null} sans} Les essais la lisent. */
     public static String openedDefinition() {
         return world == null ? null : openedDefinition;
@@ -856,6 +873,7 @@ public final class ClientPrediction {
         openedSha = definition.sha256();
         lastStep = null;
         lastRoot = null;
+        bodiesAfter.clear();
         irreconcilable = false;
         track = new PredictedTrack(Interpolation.of(runtime.outcome().config()));
         pacing = new dev.axion.net.InputPacing();
@@ -926,6 +944,7 @@ public final class ClientPrediction {
         irreconcilable = false;
         lastStep = null;
         lastRoot = null;
+        bodiesAfter.clear();
         if (loop != null) {
             loop.reset();
         }
@@ -1173,6 +1192,30 @@ public final class ClientPrediction {
     /** {@return l'état prédit du corps racine du véhicule, {@code null} avant le premier pas qui l'a rapporté} */
     public static BodyState predictedRoot() {
         return lastRoot;
+    }
+
+    /**
+     * Les poses d'un corps d'une assembly prédite avant un pas : après le pas d'avant, et après celui d'avant lui, comme
+     * le serveur lit ses deux derniers ticks. Une correction restaure l'état du serveur sans refaire cette suite : au
+     * rejeu, les poses sont celles qui avaient été prédites. {@code null} si elles ne sont pas gardées.
+     */
+    private static double[][] bodiesBefore(long sequence, AxionEntity assembly, int node) {
+        int handle = assembly == vehicle ? world.handle() : assembly.getId();
+        double[] now = bodyAfter(sequence - 1, handle, node);
+        double[] before = bodyAfter(sequence - 2, handle, node);
+        return now == null || before == null ? null : new double[][] {now, before};
+    }
+
+    private static double[] bodyAfter(long sequence, int handle, int node) {
+        for (BodyState state : bodiesAfter.getOrDefault(sequence, java.util.List.of())) {
+            if (state.handleIndex() == handle && state.handleGeneration() == PredictedWorld.GENERATION
+                    && state.node() == node) {
+                double[] p = state.position();
+                float[] q = state.rotation();
+                return new double[] {p[0], p[1], p[2], q[0], q[1], q[2], q[3]};
+            }
+        }
+        return null;
     }
 
     /** {@return la position prédite du véhicule, celle de son entité avant le premier pas} */

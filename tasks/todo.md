@@ -4287,15 +4287,32 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           prédite rendait aussi une usure à 0, corrigé) ; enquête sur les +11 à 14 % du pas natif sur un monde plat :
           **cause établie le 2026-12-09** (précision d'ADR-180, A58) — la roche-mère sous la terre fait un collider
           de plus par tuile ; une surcharge qui les réunit rend le coût d'avant (passes alternées).
-    - [ ] CAP-33/38 : garder l'ancien modèle pendant la reliure — **fait le 2026-12-09** (précision d'ADR-175, A59 ;
+    - [x] CAP-33/38 : garder l'ancien modèle pendant la reliure — **fait le 2026-12-09** (précision d'ADR-175, A59 ;
           film : 0 image en boîte de repli sur 1 188) ; test de l'ordre registre puis instantanés — **fait le
-          2026-12-09** (A60, rouge si le registre ne part pas) ; coût médian d'une reliure en jeu ; essai à deux clients.
+          2026-12-09** (A60, rouge si le registre ne part pas) ; coût médian d'une reliure en jeu — **0,29 ms par assembly**
+          (0,41 à une première série), fin de tick de 1,1 à 3,8 ms au tick de reliure (`mesure.py --reliure 20`) ; deux clients — **verdict `RELIURE_VUE` réussi**, rouge si le
+          registre rechargé ne part pas au second client. Grille D7 d'ADR-175 close, CAP-33 et CAP-38 tenues (A68).
     - [x] Enquête : `prediction.py --recharge` échouait sur l'écart après la reprise (0,30 m) — **établi le
           2026-12-09** (précision d'ADR-175) : le véhicule rechargé, qui garde son élan depuis le 2026-12-05, heurtait
           de face le véhicule garé de l'essai et le poussait au serveur ; le monde prédit bute sur son proxy (poussée
           prédite, M12). Obstacle garé de côté sous `--recharge` : réussi, 0,019 m. Relevés dans `.runs/campagne/cap33/`.
-    - [ ] CAP-14 : mesure du coût client plus complète ; ensemble attaché en mouvement ; mob porté vu par deux
+    - [x] CAP-14 : mesure du coût client plus complète ; ensemble attaché en mouvement ; mob porté vu par deux
           clients ; passager debout vu tard par la prédiction du conducteur.
+      Plan (2026-12-10) : un scénario et un verdict par point, rouge avant d'être cru vert.
+      - Passager debout : `prediction.py --passager`, témoin `--passager-temoin` (obstacle garé de côté dans les deux) ;
+        verdict `PASSAGER` : au monde prédit du conducteur, le proxy du passager va à la vitesse de son support. La cause
+        s'établit par ce verdict avant toute correction ; l'effet (écarts, rejeux) se lit face au témoin.
+      - Ensemble en mouvement : `portage.py --attelage`, le joueur sur la remorque tirée à la corde ; seuils du portage.
+      - Mob vu par deux clients : `portage.py --observateur --mob` ; le client porté et l'observateur mesurent chacun la
+        dérive du mob dans le repère du corps.
+      - Coût client : compteurs `axion.carry.*` au client, au moins trois passes de `portage.py --cout`.
+      - Reliure (CAP-33/38) : médiane par `mesure.py --reliure` ; deux clients par `prediction.py --recharge
+        --observateur`.
+      Fait les 2026-12-10 et 11 (précision d'ADR-178, A69) : coût client 0,25 ms par tick (une passe à 0,57) ; remorque
+      tirée VERT (dérive 0,015) ; cochon : juste chez les deux, mais il poussait le porté (0,37 bloc, boîtes à un tick
+      d'écart) — corrigé, 0,009 ; passager : proxy posé sur le corps prédit, 10 rejouées au lieu de 67 (`PASSAGER`
+      réussi, rouge par sabotage). Restent dits et non isolés : 10 rejouées contre 1 au témoin ; `T-415` à 2 ticks avec
+      le passager, au seuil de 1 mm.
     - [x] CAP-11, restes de M5 (sauf la poussée prédite, renvoyée en M12) — **faits les 2026-12-09 et 10** : mutation
           des nodes, des sources, canaux, sections et données (deux défauts corrigés : une source qui lit une boucle,
           un validateur de section qui casse) ; relecture d'un node disparu ; commandes `/axion` des extensions et

@@ -162,8 +162,12 @@ minecraft {
             // porté en spectateur ; le serveur sous AXION_ESSAI_PORTEUR=1 et AXION_ESSAI_PORTEUR_DEUX=1.
             parent minecraft.runs.client
             workingDirectory rootProject.file('.runs/essai-observateur')
-            property 'axion.essai.observateur', 'true'
+            // -PessaiRegard (prediction.py --observateur) : il regarde la reliure au volant à la place du porté (CAP-33).
+            property 'axion.essai.observateur', (!project.hasProperty('essaiRegard')).toString()
+            property 'axion.essai.regard', project.hasProperty('essaiRegard').toString()
             property 'axion.essai.film', project.hasProperty('essaiFilm').toString()
+            // -PessaiMob (portage.py --mob) : il juge aussi le cochon porté (CAP-14).
+            property 'axion.essai.mob', project.hasProperty('essaiMob').toString()
             property 'axion.souris.libre', 'true'
             args '--username', 'Observateur'
         }
@@ -180,6 +184,10 @@ minecraft {
             property 'axion.essai.film', project.hasProperty('essaiFilm').toString()
             // -PessaiAscenseur : le plateau mené vers le haut, le bas et de côté (ADR-183 D4).
             property 'axion.essai.ascenseur', project.hasProperty('essaiAscenseur').toString()
+            // -PessaiMob (portage.py --mob) : le porté juge aussi le cochon porté avec lui (CAP-14).
+            property 'axion.essai.mob', project.hasProperty('essaiMob').toString()
+            // -PessaiCout (portage.py --cout) : le temps que le portage prend à chaque tick du client (CAP-14).
+            property 'axion.essai.cout', project.hasProperty('essaiCout').toString()
             property 'axion.souris.libre', 'true'
             // -PessaiProfil (portage.py --profil) : un enregistrement JFR du client, pour dire ce que le portage lui coûte.
             if (project.hasProperty('essaiProfil')) {
@@ -208,6 +216,12 @@ minecraft {
             property 'axion.essai.connexion_seule', project.hasProperty('essaiConnexionSeule').toString()
             // -PessaiRecharge : le client juge le rechargement au volant (ADR-175 D5 ; le serveur sous AXION_ESSAI_RECHARGE=1).
             property 'axion.essai.recharge', project.hasProperty('essaiRecharge').toString()
+            // -PessaiPassager : le client juge le proxy d'un passager debout sur le toit (CAP-14 ; le serveur sous
+            // AXION_ESSAI_PASSAGER=1).
+            property 'axion.essai.passager', project.hasProperty('essaiPassager').toString()
+            // -PessaiAttenteStable (prediction.py --passager et --passager-temoin) : la conduite attend une prédiction qui
+            // tient, sans quoi un client figé à son premier rendu part d'une latence qui la coupe (CAP-14).
+            property 'axion.essai.attente_stable', project.hasProperty('essaiAttenteStable').toString()
             // -PessaiGel : le client juge le gel au volant (ADR-183 D3 ; le serveur sous AXION_ESSAI_GEL=1).
             property 'axion.essai.gel', project.hasProperty('essaiGel').toString()
             // -PessaiTp : le client juge la téléportation au volant (ADR-183 D2 ; le serveur sous AXION_ESSAI_TP=1).

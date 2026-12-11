@@ -43,6 +43,9 @@ public final class CarriedPlayer {
     /** Le lacet du corps à la dernière image, pour tourner le joueur de ce qu'il a tourné. */
     private static CarrySupports.Support turnedWith;
     private static float lastYaw;
+    /** L'assembly qui a porté le joueur local à ce tick, et la pose sur laquelle il a été posé. */
+    private static AxionEntity placedOn;
+    private static double[] placed;
 
     private CarriedPlayer() {}
 
@@ -63,6 +66,23 @@ public final class CarriedPlayer {
         CarryMetrics.GLOBAL.ticked(System.nanoTime() - before);
     }
 
+    /** Un tick du client commence : le joueur local n'y est pas encore posé. */
+    static void newTick() {
+        placedOn = null;
+        placed = null;
+    }
+
+    /**
+     * {@return la pose de cette assembly sur laquelle le joueur local a été posé à ce tick, {@code null} sinon} Ce
+     * qu'elle porte d'autre s'y pose aussi avant que vanilla ne compare les boîtes : posé sur la pose suivante, il
+     * aurait un tick de véhicule d'avance et pousserait le joueur à côté duquel il se tient.
+     *
+     * @param assembly l'assembly porteuse
+     */
+    static double[] placedPoses(AxionEntity assembly) {
+        return assembly == placedOn ? placed : null;
+    }
+
     private static void start(LocalPlayer player) {
         carry = Vec3.ZERO;
         carried = CarrySupports.of(player);
@@ -73,6 +93,8 @@ public final class CarriedPlayer {
         if (poses == null) {
             return;
         }
+        placedOn = carried.assembly();
+        placed = poses.clone();
         double[] world = BodyFrame.toWorld(poses, carried.body(), carried.local());
         carry = new Vec3(world[0] - player.getX(), world[1] - player.getY(), world[2] - player.getZ());
         player.setPos(world[0], world[1], world[2]);

@@ -72,6 +72,7 @@ public final class CarriedOthers {
         if (minecraft.isPaused()) {
             return;
         }
+        CarriedPlayer.newTick();
         long start = System.nanoTime();
         ticked = ridden(level, start);
         for (var held = HELD.keySet().iterator(); held.hasNext(); ) {
@@ -103,7 +104,11 @@ public final class CarriedOthers {
 
     /** Repose un porté sur son corps à la pose du tick, sa place d'avant comprise. */
     private static void repose(LivingEntity entity, Ridden ridden) {
-        double[] poses = ridden.assembly().collisionPoses();
+        // La pose qui vient de porter le joueur local, quand la même assembly porte les deux ; celle du tick sinon.
+        double[] poses = CarriedPlayer.placedPoses(ridden.assembly());
+        if (poses == null) {
+            poses = ridden.assembly().collisionPoses();
+        }
         int body = ridden.place().body();
         if (poses == null || body >= poses.length / BodyFrame.POSE) {
             return;

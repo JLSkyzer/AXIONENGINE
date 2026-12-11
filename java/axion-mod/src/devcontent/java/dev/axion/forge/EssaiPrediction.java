@@ -80,6 +80,7 @@ public final class EssaiPrediction {
     /** Le sol : seize blocs de large, cent soixante-seize de long vers -Z, à cette hauteur. */
     private static final int SOL_Y = 200;
     private static final int SOL_LONGUEUR = 176;
+    private static final int SOL_LARGEUR = 16;
 
     /** Le véhicule de l'essai : il avance vers son -Z, de l'extrémité du sol. */
     private static final String VEHICULE = System.getenv().getOrDefault("AXION_ESSAI_VEHICULE", "axion:test/vehicule");
@@ -137,6 +138,27 @@ public final class EssaiPrediction {
     private static final int DECALAGE_TP = 640;
     private static final String REMPLACEE = "axion:test/vehicule_remplace";
 
+    /**
+     * CAP-14 : sous {@code AXION_ESSAI_PASSAGER=1}, un joueur simulé se tient sur le toit du véhicule pendant que le client
+     * conduit ; sous {@code AXION_ESSAI_PASSAGER=temoin}, personne — la même piste, pour comparer. Obstacle garé de côté
+     * dans les deux, pour que rien d'autre ne diffère. Le client, sous {@code -Daxion.essai.passager}, juge à quelle vitesse
+     * le monde prédit pose le proxy du passager (verdict {@code PASSAGER}).
+     */
+    private static final String PASSAGER = System.getenv().getOrDefault("AXION_ESSAI_PASSAGER", "");
+    private static final boolean PASSAGER_CLIENT = Boolean.getBoolean("axion.essai.passager");
+    /** La conduite attend une prédiction qui tient, avec le passager comme avec son témoin. */
+    private static final boolean ATTENTE_STABLE = Boolean.getBoolean("axion.essai.attente_stable");
+    /**
+     * CAP-33 : sous {@code AXION_ESSAI_REGARD=1}, un second client ({@link RegardDeReliure}, {@code Observateur}) regarde
+     * le conducteur en spectateur ; le serveur l'attend avant de poser la piste, et le place à côté du véhicule.
+     */
+    private static final boolean REGARD = "1".equals(System.getenv("AXION_ESSAI_REGARD"));
+    private static final String NOM_DU_REGARD = "Observateur";
+    /** La vitesse, en m/s, au-delà de laquelle un proxy resté immobile se distingue d'un proxy porté. */
+    private static final double VITESSE_JUGEE = 4.0;
+    /** L'écart de vitesse accepté entre le proxy et le véhicule : le toit tourne autour de l'origine du corps. */
+    private static final double ECART_PROXY_MAX = 1.5;
+
     /** Les rapports passés avant d'accélérer : la première d'une boîte manuelle, qui part au neutre. */
     private static final int RAPPORTS = Integer.getInteger("axion.essai.rapports", 0);
 
@@ -179,9 +201,11 @@ public final class EssaiPrediction {
         /** L'heure du tick précédent du serveur, pour mesurer ce que coûte un changement d'échelle en pleine conduite. */
         private static long dernierTick;
         private static ServerPlayer conducteur;
+        private static ServerPlayer regard;
         private static AxionEntity vehicule;
         private static AxionEntity obstacle;
         private static AxionEntity remorque;
+        private static dev.axion.forge.net.JoueurSimule passager;
         private static boolean cordePosee;
         private static boolean assis;
         /** Les ticks où le conducteur a accéléré, avant le rechargement. */
@@ -227,6 +251,14 @@ public final class EssaiPrediction {
         }
 
         /** Recharge les definitions : {@link #VEHICULE} disparaît, {@link #REMPLACEE} le remplace, deux fois plus lourde. */
+        private static void poserLePassager(ServerLevel monde) {
+            passager = dev.axion.forge.net.JoueurSimule.rejoindre(monde, "passager",
+                    vehicule.position().add(0.0, 2.5, 0.0));
+            passager.joueur().setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            passager.joueur().move(net.minecraft.world.entity.MoverType.SELF, new Vec3(0.0, -3.0, 0.0));
+            LOGGER.info("[essai] passager posé sur le toit, porté {}", CarrySupports.of(passager.joueur()) != null);
+        }
+
         private static void recharger() {
             dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
             dev.axion.asset.AssetSource courantes = dev.axion.content.RegisteredContent.source(
@@ -300,13 +332,27 @@ public final class EssaiPrediction {
             if (maintenant - debut > DUREE_SERVEUR_S * 1_000_000_000L
                     || (conducteur != null && conducteur.hasDisconnected())) {
                 LOGGER.info("[essai] fin du serveur d'essai de la prédiction");
+                if (passager != null) {
+                    passager.quitter();
+                }
                 serveur.halt(false);
                 return;
             }
             ServerLevel monde = serveur.overworld();
             if (conducteur == null) {
-                if (serveur.getPlayerList().getPlayers().isEmpty()) {
+                ServerPlayer premier = null;
+                for (ServerPlayer present : serveur.getPlayerList().getPlayers()) {
+                    if (REGARD && NOM_DU_REGARD.equals(present.getGameProfile().getName())) {
+                        regard = present;
+                    } else {
+                        premier = present;
+                    }
+                }
+                if (premier == null || REGARD && regard == null) {
                     return;
+                }
+                if (regard != null) {
+                    regard.setGameMode(net.minecraft.world.level.GameType.SPECTATOR);
                 }
                 if (PLUIE) {
                     // ADR-176 D5 : il pleut sur la piste, à ciel ouvert. Le biome du monde de l'essai est quelconque — sans
@@ -320,8 +366,8 @@ public final class EssaiPrediction {
                     // Le film se tourne par temps clair : la pluie cache le véhicule.
                     serveur.overworld().setWeatherParameters(20 * 60 * 20, 0, false, false);
                 }
-                conducteur = serveur.getPlayerList().getPlayers().get(0);
-                for (int x = 0; x < 16; x++) {
+                conducteur = premier;
+                for (int x = 0; x < SOL_LARGEUR; x++) {
                     for (int z = 0; z < SOL_LONGUEUR; z++) {
                         boolean glace = SOL_MIXTE && x < 8 && Math.floorMod(Math.floorDiv(z, 8), 2) == 1;
                         monde.setBlockAndUpdate(new BlockPos(x, SOL_Y, z),
@@ -348,7 +394,8 @@ public final class EssaiPrediction {
                 // le monde prédit ne pousse pas — la poussée prédite est renvoyée en M12 (décision du 2026-12-09) ;
                 // l'écart de 0,30 m qui en venait faisait échouer le verdict sur autre chose que la reliure.
                 try {
-                    obstacle = AssembliesDeTest.poser(monde, VEHICULE, new Vec3(RECHARGE ? 14.0 : 8.5, SOL_Y + 1.0,
+                    obstacle = AssembliesDeTest.poser(monde, VEHICULE,
+                            new Vec3(RECHARGE || !PASSAGER.isEmpty() ? 14.0 : 8.5, SOL_Y + 1.0,
                             SOL_LONGUEUR - 12.0 - OBSTACLE),
                             new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
@@ -395,6 +442,16 @@ public final class EssaiPrediction {
             if (!assis && vehicule.hasPhysicalBounds() && vehicule.reseat(conducteur, "conducteur")) {
                 assis = true;
                 LOGGER.info("[essai] {} est au volant", conducteur.getGameProfile().getName());
+                if ("1".equals(PASSAGER)) {
+                    poserLePassager(monde);
+                }
+            }
+            if (passager != null && passager.connecte()) {
+                passager.tick();
+            }
+            if (regard != null && !regard.hasDisconnected()) {
+                // De trois quarts et au-dessus, vers lui : le véhicule reste à l'image.
+                regard.teleportTo(monde, vehicule.getX() + 5.0, vehicule.getY() + 3.5, vehicule.getZ() + 6.0, 140f, 22f);
             }
             if (RECHARGE && assis && conduit >= 0) {
                 int auVolant = vehicule.seatOf(conducteur);
@@ -416,6 +473,11 @@ public final class EssaiPrediction {
                 if (PLUIE) {
                     LOGGER.info("[essai] serveur : mouillé {}, pluie sur le véhicule {}", vehicule.wetness(),
                             monde.isRainingAt(vehicule.blockPosition().above(2)));
+                }
+                if (passager != null) {
+                    LOGGER.info("[essai] serveur : passager porté {}, à {} bloc(s) du véhicule",
+                            CarrySupports.of(passager.joueur()) != null,
+                            String.format(Locale.ROOT, "%.2f", passager.joueur().position().distanceTo(vehicule.position())));
                 }
                 long[] cadence = siege < 0 ? null : vehicule.seatCadence(siege);
                 if (cadence != null) {
@@ -476,6 +538,13 @@ public final class EssaiPrediction {
         /** L'écart de chaque correction à la prédiction (position m, rotation rad, vitesse m/s), et les sans-prédiction. */
         private static final List<double[]> ecarts = new ArrayList<>();
         private static int sansPrediction;
+        /** CAP-14 : les pas relevés au-delà de la vitesse jugée, ceux sans proxy du passager, et les vitesses des proxies. */
+        private static int pasDuPassager;
+        private static int pasSansProxy;
+        private static double ecartProxyMax;
+        private static double ecartProxySomme;
+        private static double vitesseProxyMax;
+        private static double passagerDernierEcart = Double.NaN;
         /**
          * À chaque image prédite : l'heure en nanosecondes, le tick de rendu (ticks du client + fraction de l'image), la
          * pose dessinée du véhicule (x, z), et le dernier pas prédit.
@@ -709,9 +778,10 @@ public final class EssaiPrediction {
                 }
                 return;
             }
-            if (FILM && tick < 0) {
+            if ((FILM || ATTENTE_STABLE) && tick < 0) {
                 // Un modèle lourd se prépare d'abord chez le client, et la file des entrées se règle : le film part
-                // sur une prédiction qui tient.
+                // sur une prédiction qui tient. De même l'essai du passager : un client figé à son premier rendu rattrape
+                // ses ticks d'un coup, et la latence de la file coupe la prédiction à l'appui.
                 predictionTenue = ClientPrediction.predicting() ? predictionTenue + 1 : 0;
                 if (++enJeu > VOLANT_MAX) {
                     echec(minecraft, "prédiction jamais stable en " + VOLANT_MAX / 20 + " s");
@@ -754,6 +824,9 @@ public final class EssaiPrediction {
             }
             if (ECHELLE_CLIENT > 0) {
                 suivreLEchelle(assembly);
+            }
+            if (PASSAGER_CLIENT) {
+                suivreLePassager(minecraft, assembly);
             }
             int[] proxies = ClientPrediction.proxyCounts();
             proxiesAssemblies = Math.max(proxiesAssemblies, proxies[0]);
@@ -1126,6 +1199,9 @@ public final class EssaiPrediction {
             }
             if (RECHARGE_CLIENT) {
                 rapport.add(recharge(minecraft));
+            }
+            if (PASSAGER_CLIENT) {
+                rapport.add(passager());
             }
             long[] reglage = ClientPrediction.pacingAdjustments();
             rapport.add("cadence réglée par le client : " + reglage[0] + " tick(s) à deux entrées, " + reglage[1]
@@ -1532,6 +1608,67 @@ public final class EssaiPrediction {
          * déplace l'image d'au plus {@code net.snap_threshold} × sa durée / 200 ms au-delà du trajet que sa vitesse
          * explique (la médiane, composante par composante, des vitesses de treize images autour).
          */
+        /**
+         * CAP-14 : à chaque tick au-dessus du sol, la vitesse que le monde prédit donne au proxy du passager, face à celle
+         * du point du véhicule où il se tient, {@code v + ω × r} de l'état prédit. Un proxy posé à la vitesse de son seul
+         * mouvement propre, nulle debout, freine le véhicule prédit ; le serveur, lui, lui donne la vitesse du point
+         * d'appui (R-717). Hors du sol le véhicule culbute, et l'écart d'un tick entre les deux relevés n'est plus petit.
+         */
+        private static void suivreLePassager(Minecraft minecraft, AxionEntity vehicule) {
+            net.minecraft.world.entity.player.Player autre = minecraft.level.players().stream()
+                    .filter(joueur -> joueur != minecraft.player).findFirst().orElse(null);
+            if (autre == null) {
+                return;
+            }
+            passagerDernierEcart = Math.hypot(autre.getX() - vehicule.getX(), autre.getZ() - vehicule.getZ());
+            dev.axion.physics.BodyState racine = ClientPrediction.predictedRoot();
+            if (racine == null) {
+                return;
+            }
+            double[] p = racine.position();
+            float[] vl = racine.linearVelocity();
+            float[] w = racine.angularVelocity();
+            double allure = Math.sqrt(vl[0] * vl[0] + vl[1] * vl[1] + vl[2] * vl[2]);
+            if (allure <= VITESSE_JUGEE || p[0] < 0.0 || p[0] >= SOL_LARGEUR) {
+                return;
+            }
+            pasDuPassager++;
+            dev.axion.physics.SimCommandStream.EntityProxy proxy = ClientPrediction.entityProxies().stream()
+                    .filter(candidat -> candidat.entity() == autre.getId()).findFirst().orElse(null);
+            if (proxy == null) {
+                pasSansProxy++;
+                return;
+            }
+            float[] v = proxy.velocity();
+            double[] c = proxy.center();
+            double[] r = {c[0] - p[0], c[1] - p[1], c[2] - p[2]};
+            double[] point = {vl[0] + w[1] * r[2] - w[2] * r[1], vl[1] + w[2] * r[0] - w[0] * r[2],
+                    vl[2] + w[0] * r[1] - w[1] * r[0]};
+            double vitesse = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            double ecart = Math.sqrt(Math.pow(v[0] - point[0], 2) + Math.pow(v[1] - point[1], 2)
+                    + Math.pow(v[2] - point[2], 2));
+            vitesseProxyMax = Math.max(vitesseProxyMax, vitesse);
+            ecartProxyMax = Math.max(ecartProxyMax, ecart);
+            ecartProxySomme += ecart;
+            if (ecart > ECART_PROXY_MAX) {
+                // Le pas fautif au journal : la vitesse du proxy et celle du point, la place du proxy face au véhicule.
+                LOGGER.info(String.format(Locale.ROOT, "[essai] passager : écart %.2f m/s ; proxy v=(%.2f, %.2f, %.2f),"
+                        + " point v=(%.2f, %.2f, %.2f), à (%.2f, %.2f, %.2f) du corps", ecart, v[0], v[1], v[2], point[0],
+                        point[1], point[2], r[0], r[1], r[2]));
+            }
+        }
+
+        private static String passager() {
+            int poses = pasDuPassager - pasSansProxy;
+            boolean reussi = pasDuPassager >= 20 && pasSansProxy <= pasDuPassager / 10 && ecartProxyMax <= ECART_PROXY_MAX
+                    && passagerDernierEcart < 3.0;
+            return String.format(Locale.ROOT, "PASSAGER : %s — %d pas à plus de %.0f m/s, %d sans proxy du passager, écart"
+                    + " de vitesse du proxy au point d'appui %.2f m/s au pire, %.2f en moyenne (proxy à %.2f m/s au plus),"
+                    + " passager à %.2f m du véhicule à la fin", reussi ? "réussi" : "échec", pasDuPassager, VITESSE_JUGEE,
+                    pasSansProxy, ecartProxyMax, poses == 0 ? 0.0 : ecartProxySomme / poses, vitesseProxyMax,
+                    passagerDernierEcart);
+        }
+
         private static String t416(Prediction boucle) {
             double seuil = RuntimeAccess.get().outcome().config().getFloat("net.snap_threshold");
             List<double[]> paires = new ArrayList<>();

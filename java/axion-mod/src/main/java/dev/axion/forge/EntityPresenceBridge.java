@@ -1,7 +1,7 @@
 package dev.axion.forge;
 
 import com.mojang.logging.LogUtils;
-import dev.axion.physics.BodyFrame;
+import dev.axion.physics.CarriedMotion;
 import dev.axion.physics.EntityProxySelector;
 import dev.axion.physics.SimCommandProvider;
 import dev.axion.physics.SimCommandStream;
@@ -179,21 +179,30 @@ public final class EntityPresenceBridge implements SimCommandProvider {
             double[] now = support.assembly().carryPoses(0);
             double[] before = support.assembly().carryPoses(1);
             if (now != null && before != null) {
-                // Ce qu'une assembly porte ne la heurte pas comme un mur : sans masse réglée, la physique ne le voit pas.
-                mass = AxionEntities.playerProxyMass();
-                if (mass <= 0.0) {
-                    return null;
-                }
-                double[] here = BodyFrame.toWorld(now, support.body(), local);
-                double[] was = BodyFrame.toWorld(before, support.body(), local);
-                box = box.move(here[0] - entity.getX(), here[1] - entity.getY(), here[2] - entity.getZ());
-                for (int axis = 0; axis < 3; axis++) {
-                    velocity[axis] = (here[axis] - was[axis]) * TICKS_PER_SECOND;
-                }
+                return carriedCandidate(entity, CarriedMotion.between(now, before, support.body(), local));
             }
         }
         return new EntityProxySelector.Candidate(
                 entity.getId(), boxOf(box), velocity, entity instanceof LivingEntity, mass);
+    }
+
+    /**
+     * {@return une entité portée en candidate : sa boîte à sa place sur son support, la vitesse de ce point, et la masse
+     * d'un joueur ; {@code null} quand {@code physics.player_proxy_mass} est nul — ce qu'une assembly porte ne la heurte
+     * pas comme un mur} Au serveur comme dans le monde prédit (R-717).
+     *
+     * @param entity l'entité
+     * @param motion la place et la vitesse du point où elle est posée ({@link CarriedMotion})
+     */
+    public static EntityProxySelector.Candidate carriedCandidate(Entity entity, double[] motion) {
+        double mass = AxionEntities.playerProxyMass();
+        if (mass <= 0.0) {
+            return null;
+        }
+        AABB box = entity.getBoundingBox()
+                .move(motion[0] - entity.getX(), motion[1] - entity.getY(), motion[2] - entity.getZ());
+        return new EntityProxySelector.Candidate(entity.getId(), boxOf(box),
+                new double[] {motion[3], motion[4], motion[5]}, entity instanceof LivingEntity, mass);
     }
 
     /**

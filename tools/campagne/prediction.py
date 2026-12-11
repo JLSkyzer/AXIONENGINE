@@ -22,6 +22,13 @@ ADR-183 D3). Avec --tp, il le téléporte au loin en pleine conduite (verdict TP
 Avec --echelle FACTEUR, il change l'échelle du véhicule en pleine conduite (ADR-189) : T-415, T-416 et le verdict ECHELLE
 — le client voit le facteur, dessine la taille nouvelle, rouvre son monde prédit sur la variante — valent tous les trois.
 
+Avec --observateur en plus de --recharge (CAP-33), un second client regarde le conducteur en spectateur et juge ce qu'il
+voit de la reliure (verdict RELIURE_VUE, `RegardDeReliure`).
+
+Avec --passager (CAP-14), un joueur simulé se tient sur le toit pendant la conduite ; en plus de T-415 et T-416, le
+verdict PASSAGER dit à quelle vitesse le monde prédit pose son proxy. --passager-temoin joue la même piste sans lui, pour
+lire l'effet. Dans les deux, l'obstacle est garé de côté.
+
 Avec --sol-mixte, les roues gauches passent un tronçon sur deux sur de la glace (ADR-180) : les verdicts T-415 et T-416
 valent sur ce sol, et le rapport dit les sections à plusieurs matériaux que le client coupe.
 
@@ -53,6 +60,8 @@ MONDE = RACINE / ".runs/server/essai-prediction"
 ESSAI = RACINE / ".runs/essai-prediction"
 RAPPORT = ESSAI / "rapport-prediction.txt"
 SORTIES = RACINE / ".runs/campagne/prediction"
+OBSERVATEUR = RACINE / ".runs/essai-observateur"
+RAPPORT_REGARD = OBSERVATEUR / "rapport-regard.txt"
 
 SERVEUR_PRET_S = 300
 CLIENT_MAX_S = 900
@@ -73,13 +82,14 @@ def arreter(processus: subprocess.Popen) -> None:
 
 def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           sol_mixte: bool = False, energie: bool = False, gel: bool = False,
-          tp: bool = False, echelle: float = 0.0) -> dict[str, str]:
+          tp: bool = False, echelle: float = 0.0, passager: str = "", observateur: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = "axion:test/vehicule_reservoir" if energie else "axion:test/vehicule"
     pose = os.environ.get("AXION_ESSAI_VEHICULE", defaut)
     vehicule = pose.rsplit("/", 1)[-1]
-    nom = f"{vehicule}-{latence}-{gigue}" + ("-mixte" if sol_mixte else "")
+    nom = f"{vehicule}-{latence}-{gigue}" + ("-mixte" if sol_mixte else "") + (
+        {"": "", "1": "-passager", "temoin": "-passager-temoin"}[passager])
     for fichier in (JOURNAL_SERVEUR, RAPPORT):
         fichier.unlink(missing_ok=True)
     # Un monde neuf : les véhicules d'un essai d'avant, que le journal latéral rend, heurtaient le nouveau à sa pose
@@ -106,6 +116,15 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     environnement.pop("AXION_ESSAI_TP", None)
     if tp:
         environnement["AXION_ESSAI_TP"] = "1"
+    environnement.pop("AXION_ESSAI_REGARD", None)
+    if observateur:
+        environnement["AXION_ESSAI_REGARD"] = "1"
+        RAPPORT_REGARD.unlink(missing_ok=True)
+        for fichier in ("axion-common.toml", "axion-client.toml", "axion-server.toml"):
+            (OBSERVATEUR / "config" / fichier).unlink(missing_ok=True)
+    environnement.pop("AXION_ESSAI_PASSAGER", None)
+    if passager:
+        environnement["AXION_ESSAI_PASSAGER"] = passager
     environnement.pop("AXION_ESSAI_ECHELLE", None)
     if echelle:
         environnement["AXION_ESSAI_ECHELLE"] = str(echelle)
@@ -120,16 +139,30 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         # lit le sien, s'arrête (2026-12-05).
         serveur = subprocess.Popen([str(GRADLE), ":axion-mod:runServer"], cwd=RACINE, env=environnement,
                                    stdin=subprocess.DEVNULL, stdout=sortie, stderr=subprocess.STDOUT)
+    regard = None
+    sortie_regard = None
     try:
         debut = time.monotonic()
         while not (JOURNAL_SERVEUR.exists() and "Done (" in JOURNAL_SERVEUR.read_text("utf-8", "replace")):
             if serveur.poll() is not None or time.monotonic() - debut > SERVEUR_PRET_S:
                 raise RuntimeError(f"serveur pas prêt (voir {SORTIES / f'serveur-{nom}.log'})")
             time.sleep(1)
+        if observateur:
+            sortie_regard = open(SORTIES / f"regard-{nom}.log", "w", encoding="utf-8")
+            regard = subprocess.Popen([str(GRADLE), ":axion-mod:runEssaiClientObservateur", "-PessaiRegard"],
+                                      cwd=RACINE, stdin=subprocess.DEVNULL, stdout=sortie_regard,
+                                      stderr=subprocess.STDOUT)
+            # Le conducteur n'arrive qu'après : le serveur attend les deux, et lui compte ses secondes au volant.
+            while "Observateur joined the game" not in JOURNAL_SERVEUR.read_text("utf-8", "replace"):
+                if regard.poll() is not None or time.monotonic() - debut > SERVEUR_PRET_S + CLIENT_MAX_S:
+                    raise RuntimeError(f"observateur jamais entré (voir {SORTIES / f'regard-{nom}.log'})")
+                time.sleep(1)
         with open(SORTIES / f"client-{nom}.log", "w", encoding="utf-8") as sortie:
             commande = [str(GRADLE), ":axion-mod:runEssaiClientPrediction", f"-PessaiLatence={latence}",
                         f"-PessaiGigue={gigue}"] + (["-PessaiFilm"] if film else []) + (
                             ["-PessaiRecharge", "-PessaiProlonger=3"] if recharge else []) + (
+                            ["-PessaiPassager"] if passager == "1" else []) + (
+                            ["-PessaiAttenteStable"] if passager else []) + (
                             ["-PessaiGel", "-PessaiProlonger=3"] if gel else []) + (
                             ["-PessaiTp", "-PessaiProlonger=3"] if tp else []) + (
                             [f"-PessaiEchelle={echelle}", "-PessaiProlonger=3"] if echelle else []) + (
@@ -140,10 +173,16 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
             raise RuntimeError(f"client sorti en {client.returncode} (voir {SORTIES / f'client-{nom}.log'})")
         # Le serveur d'essai s'arrête de lui-même quand son conducteur part.
         try:
+            if regard is not None:
+                regard.wait(timeout=120)
             serveur.wait(timeout=SERVEUR_FIN_S)
         except subprocess.TimeoutExpired:
             pass
     finally:
+        if regard is not None:
+            arreter(regard)
+        if sortie_regard is not None:
+            sortie_regard.close()
         arreter(serveur)
     if not RAPPORT.exists():
         raise RuntimeError("aucun rapport : le client n'a pas conduit")
@@ -154,12 +193,17 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
             (SORTIES / f"{releve[:-4]}-{nom}.csv").write_bytes((ESSAI / releve).read_bytes())
     verdicts = {}
     attendus = (("RECHARGE",) if recharge else ("ENERGIE", "MOUILLE") if energie else ("GEL",) if gel
-                else ("TP",) if tp else VERDICTS + ("ECHELLE",) if echelle else VERDICTS)
+                else ("TP",) if tp else VERDICTS + ("ECHELLE",) if echelle
+                else VERDICTS + ("PASSAGER",) if passager == "1" else VERDICTS)
     for test in attendus:
         ligne = next((l for l in lignes if l.startswith(test + " : ")), None)
         if ligne is None:
             raise RuntimeError(f"{test} absent du rapport")
         verdicts[test] = ligne
+    if observateur:
+        vu = RAPPORT_REGARD.read_text("utf-8").splitlines() if RAPPORT_REGARD.exists() else []
+        verdicts["RELIURE_VUE"] = vu[0] if vu else "RELIURE_VUE : ÉCHOUÉ — aucun rapport de l'observateur"
+        (SORTIES / f"rapport-regard-{nom}.txt").write_text(verdicts["RELIURE_VUE"] + "\n", encoding="utf-8")
     return verdicts
 
 
@@ -181,14 +225,23 @@ def main() -> int:
                         help="téléporter le véhicule conduit au loin (ADR-183 D2) ; seul le verdict TP compte")
     parser.add_argument("--echelle", type=float, metavar="FACTEUR",
                         help="changer l'échelle du véhicule en pleine conduite (ADR-189) ; seul le verdict ECHELLE compte")
+    parser.add_argument("--passager", action="store_const", const="1", default="", dest="passager",
+                        help="un joueur simulé debout sur le toit pendant la conduite (CAP-14) ; verdict PASSAGER en plus")
+    parser.add_argument("--passager-temoin", action="store_const", const="temoin", dest="passager",
+                        help="la même piste sans le passager, pour comparer (CAP-14)")
+    parser.add_argument("--observateur", action="store_true",
+                        help="avec --recharge : un second client juge ce qu'il voit de la reliure (CAP-33)")
     arguments = parser.parse_args()
+    if arguments.observateur and not arguments.recharge:
+        parser.error("--observateur accompagne --recharge")
     reglages = [tuple(int(x) for x in r.split(":")) for r in (arguments.reglage or ["100:20", "50:20"])]
     echecs = 0
     for latence, gigue in reglages:
         print(f"--- {latence} ms par sens, gigue de 0 à {gigue} ms", flush=True)
         try:
             verdicts = essai(latence, gigue, arguments.film, arguments.recharge, arguments.sol_mixte,
-                             arguments.energie, arguments.gel, arguments.tp, arguments.echelle)
+                             arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
+                             arguments.observateur)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}")
             echecs += 1

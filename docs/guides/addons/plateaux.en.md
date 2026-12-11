@@ -19,6 +19,10 @@ the collision reads its colliders.
   what hits them keeps some momentum, instead of stopping dead as against a wall.
 - Other entities (mobs, items) are stopped and carried on the server. While carried, they weigh like a player
   (`physics.player_proxy_mass`): a loaded vehicle accelerates a little slower, without being stopped.
+- **For the driver**: their prediction sees a standing passenger or a carried mob at its place on the vehicle, with its weight,
+  as the server does.
+- A mob carried next to a carried player, without touching them, does not push them away while the vehicle drives: their boxes
+  are compared at the same pose.
 - **Seen by others**: the server tells every client whom an assembly carries, and where on it. Another player sees a standing
   passenger, a mob or an item at that place on the vehicle **as they see it**, with still legs if it does not move; once off, a
   player or a mob reaches its position within a fifth of a second. A player's place is the one their own game sends, checked by
@@ -52,6 +56,9 @@ registrar.registerCarryListener(new CarryListener() {
 
 - `/axion carry` lists, on the server, who is carried, by which assembly, on which body, and at what delay.
 - `/axion debug supports on` draws, in turquoise, a line from the carried player's place to the origin of the body that holds them.
+- `/axion metrics export client` gives the time carrying takes on the client's main thread, added up since the start:
+  `axion.carry.client_tick_ns` (player and other entities put back on their body every tick), `.client_frame_ns` (placed on the
+  drawn pose every frame) and `.client_collide_ns` (entity collision against assemblies).
 
 ## Settings
 
@@ -66,6 +73,6 @@ registrar.registerCarryListener(new CarryListener() {
 ## Good to know
 
 - Carrying a player has been tried in single player, and on a dedicated server with one survival player: twenty seconds standing on a
-  vehicle driven in a circle up to about 9 m/s, with 100 ms of latency each way, without any server correction. Two players have not
-  been tried yet.
+  vehicle driven in a circle up to about 9 m/s, with 100 ms of latency each way, without any server correction. What a second
+  player sees of the carried one has been tried with two players, with 0 to 100 ms of jitter (drawn drift: 0.008 block).
 - `carry` is declared in the definition: it cannot be changed assembly by assembly in game.

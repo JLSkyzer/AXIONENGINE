@@ -19,6 +19,10 @@ se tient debout sur un plateau qui roule, un ascenseur monte ceux qu'il porte, u
   (`physics.player_proxy_mass`) : ce qui le heurte garde de l'élan, au lieu de s'arrêter net comme contre un mur.
 - Les autres entités (mobs, objets) sont arrêtées et portées au serveur. Portées, elles pèsent comme un joueur
   (`physics.player_proxy_mass`) : un véhicule chargé accélère un peu moins vite, sans être arrêté.
+- **Chez le conducteur** : sa prédiction voit un passager debout ou un mob porté à sa place sur le véhicule, avec son poids,
+  comme le serveur.
+- Un mob porté à côté d'un joueur porté, sans le toucher, ne le repousse pas quand le véhicule roule : leurs boîtes se comparent
+  à la même pose.
 - **Vu par les autres** : le serveur dit à chaque client qui une assembly porte, et à quelle place sur elle. Un autre joueur voit un
   passager debout, un mob ou un objet à cette place sur le véhicule **tel que lui le voit**, sans que ses jambes marchent s'il ne
   bouge pas ; un joueur ou un mob descendu rejoint sa position en un cinquième de seconde. La place d'un joueur est celle que
@@ -52,6 +56,9 @@ registrar.registerCarryListener(new CarryListener() {
 
 - `/axion carry` liste, au serveur, qui est porté, par quelle assembly, sur quel corps, et à quel retard.
 - `/axion debug supports on` relie, en turquoise, la place du joueur porté à l'origine du corps qui le porte.
+- `/axion metrics export client` donne le temps que le portage prend au fil principal du client, cumulé depuis le lancement :
+  `axion.carry.client_tick_ns` (joueur et autres entités reposés à chaque tick), `.client_frame_ns` (posés à la pose dessinée
+  à chaque image) et `.client_collide_ns` (collision des entités contre les assemblies).
 
 ## Les réglages
 
@@ -66,6 +73,6 @@ registrar.registerCarryListener(new CarryListener() {
 ## À savoir
 
 - Le transport d'un joueur a été éprouvé en solo, et sur un serveur dédié avec un joueur en survie : vingt secondes debout sur un
-  véhicule conduit en cercle jusqu'à environ 9 m/s, 100 ms de latence dans chaque sens, sans correction du serveur. Deux joueurs ne
-  l'ont pas encore été.
+  véhicule conduit en cercle jusqu'à environ 9 m/s, 100 ms de latence dans chaque sens, sans correction du serveur. Ce qu'un
+  second joueur voit du porté a été éprouvé à deux, avec une gigue de 0 à 100 ms (dérive dessinée : 0,008 bloc).
 - `carry` se déclare dans la definition : il ne se change pas assembly par assembly en jeu.

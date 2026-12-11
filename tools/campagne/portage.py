@@ -17,6 +17,11 @@ de Minecraft avant de la lancer, là où il y en a un.
 Avec --observateur, un second client (`runEssaiClientObservateur`, `EssaiObservateur`) regarde le porté en spectateur
 et juge ce qu'un autre joueur voit : ses jambes au repos, et sa place sur le véhicule.
 
+Avec --attelage (CAP-14), une remorque est tirée à la corde et le joueur est lâché sur elle : porté par un membre d'un
+ensemble en mouvement, mêmes seuils. Avec --mob, un cochon sans IA est posé sur le même plateau ; le porté, et
+l'observateur s'il y est, jugent aussi la dérive de sa place (ligne MOB). Avec --cout, le porté relève à chaque tick le
+temps que le portage lui a pris (ligne COUT).
+
 Avec --ascenseur, le serveur fige le véhicule et le mène en hauteur puis de côté (ADR-183 D4). Avec --poussee, il le mène
 contre le joueur debout au sol, que son client doit sortir du chemin (ADR-178 D5) : seul le journal du serveur juge.
 
@@ -126,9 +131,12 @@ def poussee_jugee(journal: list[str], latence: int) -> bool:
 
 
 def essai(latence: int, film: bool, observateur: bool = False, assis: bool = False, gigue: int = 0,
-          ascenseur: bool = False, poussee: bool = False, profil: bool = False) -> bool:
+          ascenseur: bool = False, poussee: bool = False, profil: bool = False, attelage: bool = False,
+          mob: bool = False, cout: bool = False) -> bool:
     """Joue l'essai ; rend vrai si le client est vert et le serveur sans correction ni expulsion."""
     SORTIES.mkdir(parents=True, exist_ok=True)
+    # Les variantes de CAP-14 gardent chacune leurs relevés ; les essais d'avant gardent leurs noms (retard.py les lit).
+    suffixe = ("-attelage" if attelage else "") + ("-mob" if mob else "") + ("-cout" if cout else "")
     for fichier in (JOURNAL_SERVEUR, RAPPORT, RAPPORT_OBSERVATEUR):
         fichier.unlink(missing_ok=True)
     # Les défauts du dépôt, pas une configuration restée d'un lancement d'avant.
@@ -143,6 +151,12 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
     environnement.pop("AXION_ESSAI_PORTEUR_DEUX", None)
     environnement.pop("AXION_ESSAI_ASCENSEUR", None)
     environnement.pop("AXION_ESSAI_POUSSEE", None)
+    environnement.pop("AXION_ESSAI_PORTEUR_ATTELAGE", None)
+    environnement.pop("AXION_ESSAI_PORTEUR_MOB", None)
+    if attelage:
+        environnement["AXION_ESSAI_PORTEUR_ATTELAGE"] = "1"
+    if mob:
+        environnement["AXION_ESSAI_PORTEUR_MOB"] = "1"
     (ESSAI / "profil.jfr").unlink(missing_ok=True)
     if poussee:
         environnement["AXION_ESSAI_POUSSEE"] = "1"
@@ -166,7 +180,8 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
             time.sleep(1)
         if observateur:
             sortie_regard = open(SORTIES / f"observateur-{latence}.log", "w", encoding="utf-8")
-            commande = [str(GRADLE), ":axion-mod:runEssaiClientObservateur"] + (["-PessaiFilm"] if film else [])
+            commande = [str(GRADLE), ":axion-mod:runEssaiClientObservateur"] + (["-PessaiFilm"] if film else []) + (
+                ["-PessaiMob"] if mob else [])
             regard = subprocess.Popen(commande, cwd=RACINE, stdin=subprocess.DEVNULL, stdout=sortie_regard,
                                       stderr=subprocess.STDOUT)
         journal_client = SORTIES / f"client-{latence}.log"
@@ -176,6 +191,8 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
             # Avec un observateur, c'est lui qu'on filme : deux clients qui encodent à la fois se ralentiraient.
             commande += ["-PessaiFilm"] if film and not observateur else []
             commande += ["-PessaiAscenseur"] if ascenseur else []
+            commande += ["-PessaiMob"] if mob else []
+            commande += ["-PessaiCout"] if cout else []
             commande += ["-PessaiProfil"] if profil else []
             client = subprocess.run(commande, cwd=RACINE, stdin=subprocess.DEVNULL, stdout=sortie,
                                     stderr=subprocess.STDOUT, timeout=CLIENT_MAX_S)
@@ -200,8 +217,8 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
         raise RuntimeError("aucun rapport : le client n'a rien mesuré")
     lignes = RAPPORT.read_text("utf-8").splitlines()
     journal = JOURNAL_SERVEUR.read_text("utf-8", "replace").splitlines()
-    (SORTIES / f"rapport-{latence}.txt").write_text("\n".join(lignes) + "\n", encoding="utf-8")
-    (SORTIES / f"journal-serveur-{latence}.log").write_text("\n".join(journal) + "\n", encoding="utf-8")
+    (SORTIES / f"rapport-{latence}{suffixe}.txt").write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    (SORTIES / f"journal-serveur-{latence}{suffixe}.log").write_text("\n".join(journal) + "\n", encoding="utf-8")
     for ligne in lignes:
         print(ligne)
     for ligne in journal:
@@ -224,6 +241,8 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
         for ligne in releve or ["ÉCHEC : aucun rapport de l'observateur"]:
             print("observateur : " + ligne)
         vu = bool(releve) and releve[-1].startswith("VERT")
+        if mob:
+            vu = any(ligne.startswith("MOB : VERT") for ligne in releve) and vu
         if os.environ.get("AXION_ESSAI_VALEURS") == "1":
             vu = valeurs_lues(releve, journal) and vu
     if assis:
@@ -231,6 +250,8 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
         return vu
     if poussee:
         return poussee_jugee(journal, latence) and not fautes
+    if mob and not any(ligne.startswith("MOB : VERT") for ligne in lignes):
+        return False
     return bool(lignes) and lignes[-1].startswith("VERT") and not fautes and part >= SUPPORT_MIN and vu
 
 
@@ -243,6 +264,12 @@ def main() -> int:
     parser.add_argument("--observateur", action="store_true", help="un second client juge ce qu'il voit du porté")
     parser.add_argument("--ascenseur", action="store_true",
                         help="le plateau figé et mené vers le haut, le bas et de côté au lieu d'être conduit (ADR-183 D4)")
+    parser.add_argument("--attelage", action="store_true",
+                        help="une remorque tirée à la corde, le joueur lâché sur elle (CAP-14)")
+    parser.add_argument("--mob", action="store_true",
+                        help="un cochon porté avec le joueur, jugé par chaque client (CAP-14)")
+    parser.add_argument("--cout", action="store_true",
+                        help="le temps que le portage prend à chaque tick du client, dans son rapport (CAP-14)")
     parser.add_argument("--profil", action="store_true",
                         help="un profil JFR du client (.runs/campagne/portage/profil-client-<latence>.jfr)")
     parser.add_argument("--poussee", action="store_true",
@@ -277,7 +304,8 @@ def main() -> int:
         if arguments.retard:
             os.environ["AXION_ESSAI_RETARD"] = "1"
         vert = essai(arguments.latence, arguments.film, arguments.observateur or bool(arguments.siege),
-                     bool(arguments.siege), arguments.gigue, arguments.ascenseur, arguments.poussee, arguments.profil)
+                     bool(arguments.siege), arguments.gigue, arguments.ascenseur, arguments.poussee, arguments.profil,
+                     arguments.attelage, arguments.mob, arguments.cout)
     except (RuntimeError, subprocess.TimeoutExpired) as faute:
         print(f"ÉCHEC : {faute}")
         vert = False

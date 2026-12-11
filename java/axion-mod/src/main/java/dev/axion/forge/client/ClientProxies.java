@@ -5,16 +5,21 @@ import dev.axion.definition.Definition;
 import dev.axion.forge.AxionEntity;
 import dev.axion.forge.EntityPresenceBridge;
 import dev.axion.lifecycle.AxionRuntime;
+import dev.axion.net.CarriedTrack;
 import dev.axion.net.Interpolation;
 import dev.axion.net.ServerClock;
+import dev.axion.physics.BodyFrame;
+import dev.axion.physics.CarriedMotion;
 import dev.axion.physics.EntityProxySelector;
 import dev.axion.physics.PredictedWorld;
 import dev.axion.physics.SimCommandStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
@@ -41,10 +46,31 @@ final class ClientProxies {
     /** Un proxy d'assembly vivant dans le monde prédit : son handle est l'id de son entité. */
     private record Proxy(AxionEntity entity, int rootNode, String sha256) {}
 
+    /** Ce qui porte une entité, et sa place dans le repère d'un de ses corps. */
+    private record Carried(AxionEntity assembly, int body, double[] local, long tick) {}
+
+    /** Les poses d'un corps d'une assembly prédite avant un pas : celle du tick d'avant, et celle d'avant elle. */
+    interface PredictedBodies {
+
+        /**
+         * {@return les deux poses, de sept valeurs chacune, la plus récente d'abord, ou {@code null} si elles ne sont pas
+         * connues}
+         *
+         * @param assembly l'assembly prédite
+         * @param node le node racine du corps
+         */
+        double[][] poses(AxionEntity assembly, int node);
+    }
+
     private final AxionRuntime runtime;
     private final long dimension;
     private final Map<Integer, Proxy> assemblies = new LinkedHashMap<>();
     private List<SimCommandStream.EntityProxy> entities = List.of();
+    private List<SimCommandStream.EntityProxy> posed = List.of();
+    /** Les entités qu'une assembly du monde prédit porte, par identifiant réseau (R-717). */
+    private Map<Integer, Carried> carried = Map.of();
+    /** Les assemblies prédites au dernier choix : le véhicule et ses membres. */
+    private Set<AxionEntity> predicted = Set.of();
 
     /**
      * @param runtime le runtime du client, qui tient les definitions compilées
@@ -86,10 +112,11 @@ final class ClientProxies {
      * @param speed sa vitesse prédite, en m/s
      * @param radius {@code net.prediction_proxy_radius}, en blocs
      * @param excluded les assemblies prédites avec le véhicule, ou qui viennent de l'être (ADR-171 D7) : jamais proxies
+     * @param together le véhicule et les membres de son ensemble, prédits : ce qu'ils portent se pose sur leurs poses
      * @return les créations et retraits à soumettre
      */
     SimCommandStream select(ClientLevel level, AxionEntity vehicle, double speed, double radius,
-            java.util.Set<Integer> excluded) {
+            java.util.Set<Integer> excluded, Set<AxionEntity> together) {
         SimCommandStream out = new SimCommandStream();
         AABB around = vehicle.getBoundingBox().inflate(radius);
         Map<Integer, AxionEntity> wanted = new LinkedHashMap<>();
@@ -123,9 +150,26 @@ final class ClientProxies {
                     new float[] {rotation.x(), rotation.y(), rotation.z(), rotation.w()}, definition.hash());
             assemblies.put(other.getId(), new Proxy(other, summary.rootNode(), definition.sha256()));
         }
+        // R-717 : une entité portée se pose à sa place sur son support, comme au serveur ; lue là où le client la voit, elle
+        // serait un corps sans vitesse au travers du véhicule qui la porte.
+        predicted = together;
+        Map<Integer, Carried> riding = new HashMap<>();
+        together.forEach(assembly -> ride(riding, assembly));
+        assemblies.values().forEach(proxy -> ride(riding, proxy.entity()));
+        carried = riding;
         List<EntityProxySelector.Candidate> candidates = new ArrayList<>();
         for (Entity entity : level.getEntities((Entity) null, around, EntityPresenceBridge::eligible)) {
-            candidates.add(EntityPresenceBridge.candidateOf(entity));
+            Carried held = riding.get(entity.getId());
+            double[] poses = held == null ? null : held.assembly().collisionPoses();
+            if (poses == null || held.body() >= poses.length / BodyFrame.POSE) {
+                candidates.add(EntityPresenceBridge.candidateOf(entity));
+                continue;
+            }
+            EntityProxySelector.Candidate candidate = EntityPresenceBridge.carriedCandidate(entity,
+                    CarriedMotion.between(poses, poses, held.body(), held.local()));
+            if (candidate != null) {
+                candidates.add(candidate);
+            }
         }
         List<SimCommandStream.EntityProxy> chosen = EntityProxySelector.select(
                 List.of(new EntityProxySelector.Assembly(EntityPresenceBridge.boxOf(around), speed)), candidates);
@@ -140,9 +184,10 @@ final class ClientProxies {
      * @param stepTick le tick du serveur où s'applique l'entrée du pas
      * @param displayedTick le tick du serveur que le client voit pour les entités vanilla : celui de la dernière
      *     correction reçue
+     * @param bodies les poses des assemblies prédites avant ce pas
      * @return les poses à soumettre avec le pas
      */
-    SimCommandStream poses(long stepTick, long displayedTick) {
+    SimCommandStream poses(long stepTick, long displayedTick, PredictedBodies bodies) {
         SimCommandStream out = new SimCommandStream();
         double millis = stepTick * ServerClock.TICK_MILLIS;
         for (Map.Entry<Integer, Proxy> entry : assemblies.entrySet()) {
@@ -155,6 +200,11 @@ final class ClientProxies {
             double lead = Math.max(0, stepTick - displayedTick) * ServerClock.TICK_MILLIS / 1000.0;
             List<SimCommandStream.EntityProxy> moved = new ArrayList<>(entities.size());
             for (SimCommandStream.EntityProxy proxy : entities) {
+                Carried held = carried.get(proxy.entity());
+                if (held != null) {
+                    moved.add(ridden(proxy, held, stepTick, bodies));
+                    continue;
+                }
                 double[] c = proxy.center();
                 float[] v = proxy.velocity();
                 moved.add(new SimCommandStream.EntityProxy(proxy.entity(),
@@ -162,8 +212,69 @@ final class ClientProxies {
                         v, proxy.shape(), proxy.mass()));
             }
             out.setEntityProxies(dimension, moved);
+            posed = moved;
+        } else {
+            posed = List.of();
         }
         return out;
+    }
+
+    /** Ajoute ce qu'une assembly porte ; listée par deux, le temps d'un changement de support, la plus récente gagne. */
+    private static void ride(Map<Integer, Carried> riding, AxionEntity assembly) {
+        for (Map.Entry<Integer, CarriedTrack.Place> entry : assembly.carriedAt(0L).entrySet()) {
+            CarriedTrack.Place place = entry.getValue();
+            riding.merge(entry.getKey(), new Carried(assembly, place.body(), place.local(), place.tick()),
+                    (one, other) -> one.tick() >= other.tick() ? one : other);
+        }
+    }
+
+    /**
+     * Le proxy d'une entité portée pour un pas : sa place sur le corps tel qu'il est avant le pas, à la vitesse de ce point,
+     * comme au serveur. Poses inconnues, il reste où le choix l'a mis.
+     */
+    private SimCommandStream.EntityProxy ridden(SimCommandStream.EntityProxy proxy, Carried held, long stepTick,
+            PredictedBodies bodies) {
+        DefinitionCompiler.Summary summary = runtime.compiledDefinition(held.assembly().definitionId().toString())
+                .orElse(null);
+        if (summary == null || held.body() >= summary.roots().length) {
+            return proxy;
+        }
+        int node = summary.roots()[held.body()];
+        double[][] pair = predicted.contains(held.assembly()) ? bodies.poses(held.assembly(), node)
+                : seen(held.assembly(), node, stepTick);
+        if (pair == null) {
+            return proxy;
+        }
+        double[] motion = CarriedMotion.between(pair[0], pair[1], 0, held.local());
+        return new SimCommandStream.EntityProxy(proxy.entity(),
+                new double[] {motion[0], motion[1] + proxy.halfExtents()[1], motion[2]}, proxy.halfExtents(),
+                new float[] {(float) motion[3], (float) motion[4], (float) motion[5]}, proxy.shape(), proxy.mass());
+    }
+
+    /** Les deux poses d'un corps d'une assembly vue, avant le pas : à ses snapshots, comme son proxy. */
+    private double[][] seen(AxionEntity assembly, int node, long stepTick) {
+        Proxy proxy = assemblies.get(assembly.getId());
+        if (proxy == null) {
+            return null;
+        }
+        double[] now = bodyAt(proxy, node, (stepTick - 1) * ServerClock.TICK_MILLIS);
+        double[] before = bodyAt(proxy, node, (stepTick - 2) * ServerClock.TICK_MILLIS);
+        return now == null || before == null ? null : new double[][] {now, before};
+    }
+
+    private static double[] bodyAt(Proxy proxy, int node, double millis) {
+        Interpolation.Pose pose = proxy.entity().poseAt(millis);
+        if (pose == null) {
+            return null;
+        }
+        for (SimCommandStream.KinematicPose body : bodies(pose, proxy.rootNode())) {
+            if (body.node() == node) {
+                double[] p = body.position();
+                float[] q = body.rotation();
+                return new double[] {p[0], p[1], p[2], q[0], q[1], q[2], q[3]};
+            }
+        }
+        return null;
     }
 
     /** {@return les retraits de tous les proxies d'assembly, à la fermeture du monde prédit} */
@@ -174,6 +285,9 @@ final class ClientProxies {
         }
         assemblies.clear();
         entities = List.of();
+        posed = List.of();
+        carried = Map.of();
+        predicted = Set.of();
         return out;
     }
 
@@ -185,6 +299,11 @@ final class ClientProxies {
     /** {@return le nombre d'entités vanilla posées en proxies} */
     int entityCount() {
         return entities.size();
+    }
+
+    /** {@return les proxies d'entités tels que le dernier pas, rejoué ou neuf, les a posés} */
+    List<SimCommandStream.EntityProxy> posed() {
+        return posed;
     }
 
     /** La pose monde de chaque corps : le corps racine à la pose, les autres composés de leur pose relative. */
