@@ -4319,8 +4319,12 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           `/axion raycast` (A61, A63) ; le mod nommé sur un geste de node et sur le budget des rayons ; node caché par
           causes (CAP-39, A62) ; coût d'un écouteur de chocs, d'une source et d'un canal mesuré ; essais à deux
           processus (autre version d'addon refusée, `ENSEMBLE` chez le client au banc natif). Grille D7 d'ADR-190 et
-          A.7 à jour ; CAP-11 garde ses services des jalons suivants. Reste dû à la preuve : la mutation du choix du
-          rayon et des sockets (code Forge, grille d'ADR-191), sans test unitaire possible.
+          A.7 à jour ; CAP-11 garde ses services des jalons suivants.
+    - [x] CAP-11 **tenue pour M5** (2026-12-11, amendements A64, A72 et A73) : audit « definition et API » (ADR-190,
+          `AnimationControl.setWeight` et `toggle`), `/axion freeze <cible> off <cause>`, schéma de persistance complet,
+          choix du rayon et sockets passés à douze mutations en jeu (ADR-191). Restent à leurs jalons : sièges et joints
+          commandés, force sur un corps nommé (M5b) ; réparation refusable et `drives_joint` (M6) ; sons et lumières
+          (M8, M9) ; poussée prédite (M12).
     - [ ] **Contact fantôme à la jointure de deux tuiles du sol** (trouvé le 2026-12-11 par
           `adr187_UnChocEstDitSelonLImpulsionMinimale`, hors CAP-11). Une caisse qui tombe, une face sur la face commune
           de deux sections d'un sol plat, reçoit en plus du sol un contact de côté (sonde Rust : deux `set_world_tile`
