@@ -7,8 +7,9 @@ les joints rangés par nom par [ADR-175](../decisions/ADR-175.md) D1 ; ce docume
 en donne les octets. `PublishedPersistenceSchemaTest` et `PublishedJournalFormatTest` confrontent les
 valeurs ci-dessous au code : un changement de format qui n'y est pas reporté fait échouer le build.
 
-AXION n'écrit rien d'autre que le NBT de ses propres entités, l'unique `SavedData` `axion_registry` et
-`<gameDir>/axion/` (R-1711, vérifié par T-437).
+AXION n'écrit rien d'autre que le NBT de ses propres entités, l'unique `SavedData` `axion_registry`,
+`<gameDir>/axion/`, et deux clés dans les données persistantes d'un joueur assis (§4) (R-1711, vérifié par
+T-437).
 
 ## 1. Le NBT d'une assembly
 
@@ -41,6 +42,9 @@ axion:scale   double    facteur d'échelle de l'instance (ADR-189 D4), de 0,1 à
 axion:scale_cause string  qui a demandé ce facteur (ADR-201 D3), espace:chemin, absente tant que personne ne l'a changé
 axion:render_distance double  distance de dessin de l'instance (ADR-194 D4), en blocs, absente : celle de la definition
 axion:lod_bias int      biais de LOD de l'instance (ADR-194 D4), de -2 à 3, absente : celui de la definition
+axion:atts    list      attaches posées par l'assembly (ADR-171 D7), absente sans elles
+axion:frozen  byte      1 : figée (ADR-183 D3), absente sinon
+axion:freeze_causes list  causes du gel, dans l'ordre de leur pose (ADR-183), absente sans gel
 ```
 
 - **`axion:bodies`**, pour chaque corps autre que le corps racine : `node u32` (node racine du corps dans
@@ -87,6 +91,16 @@ La distance de dessin (en blocs, de 0 à 100 000) et le biais de LOD (de -2 à 3
 (ADR-194). Chaque clé n'est écrite que si la valeur est réglée ; absente, la section `render` de la definition vaut. Une
 valeur illisible ou hors bornes se lit comme l'absence, et se dit au journal en nommant la clé. Clés optionnelles du
 schéma 6 : le format garde sa version, un lecteur d'avant les garde, les réécrit et les ignore (R-1710).
+
+### `axion:frozen` et `axion:freeze_causes`
+
+Une assembly est figée tant qu'une cause tient (ADR-183). `axion:freeze_causes` est la liste de ces causes, des textes
+`<espace de noms>:<chemin>` en minuscules, 256 caractères au plus, seize au plus — `axion:admin` pour `/axion freeze`,
+`axion:api` pour `setFrozen(boolean)`, celle qu'un mod nomme. `axion:frozen` (byte 1) est écrit avec elles, pour une
+version d'avant les causes. À la lecture, au plus 64 entrées sont lues ; une cause mal formée ou en double est
+ignorée, et le surplus au-delà de seize aussi. Une assembly gardée figée dont aucune cause ne se lit — une sauvegarde
+d'avant les causes — se relit figée par `axion:admin`. La cause d'un mod absent est gardée et tient :
+seul ce mod, par l'API, la retire. Clés optionnelles du schéma 6.
 
 ### `axion:atts`
 
@@ -274,3 +288,17 @@ Chaque restauration ajoute une ligne à `restaurations.log` :
 
 Le journal n'est qu'un filet de sécurité : tant que l'entité existe, son NBT fait foi (R-1745). Les options
 qui le règlent sont dans `CONFIGURATION.md`, section `[persistence]`.
+
+## 4. Les données d'un joueur assis
+
+Dans les données persistantes de Forge d'un joueur (`ForgeData`, sauvées avec son fichier `playerdata`), AXION pose deux
+clés tant que le joueur est assis dans une assembly (ADR-158, décision de Killian du 2026-11-09), et les retire à sa
+descente. Minecraft sauve le joueur avant de le faire descendre à la déconnexion : le fichier les garde, et son retour
+le rassoit.
+
+- **`axion:seat`** (string) : le nom du siège.
+- **`axion:seat_assembly`** (UUID) : l'assembly.
+
+À la reconnexion, le siège est rendu pendant 10 s, le temps que l'assembly se charge : le siège de ce nom s'il est
+libre, sinon le premier libre ; rien si le joueur a bougé de plus de 2 blocs ou si l'assembly n'est pas là. Les deux
+clés sont retirées dans tous les cas.

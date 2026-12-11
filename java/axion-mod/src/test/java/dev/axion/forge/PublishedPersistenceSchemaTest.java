@@ -72,13 +72,52 @@ class PublishedPersistenceSchemaTest {
         AssemblyTags.putScaleCause(stored, "atelier:agrandir");
         AssemblyTags.putView(stored,
                 new dev.axion.render.InstanceView(java.util.OptionalDouble.of(200.0), java.util.OptionalInt.of(1)));
+        stored.putBoolean(AssemblyTags.FROZEN, true);
+        AssemblyTags.putFreezeCauses(stored, List.of("axion:admin"));
+        AssemblyTags.putAttachments(stored, List.of(new dev.axion.attach.AttachmentRecord("attelage", null, null,
+                new int[] {1, 64, 1}, "axion:rope", 4.0, "demo", 0, Double.NaN)));
+        AssemblyTags.putRotation(stored, new org.joml.Quaternionf());
 
+        assertEquals(new TreeSet<>(stored.getAllKeys()), publiees());
+    }
+
+    private static Set<String> publiees() throws IOException {
         Set<String> publiees = new TreeSet<>();
         Matcher matcher = KEY_LINE.matcher(published());
         while (matcher.find()) {
             publiees.add(matcher.group(1));
         }
-        assertEquals(new TreeSet<>(stored.getAllKeys()), publiees);
+        return publiees;
+    }
+
+    @Test
+    @DisplayName("ADR-153 D2 : toute clé d'assembly que le code nomme est au bloc publié, une nouvelle comprise")
+    void toutesLesClesNommees() throws Exception {
+        Set<String> nommees = new TreeSet<>();
+        for (Class<?> owner : List.of(AssemblyTags.class, PersistedState.class)) {
+            for (java.lang.reflect.Field field : owner.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) && field.getType() == String.class) {
+                    field.setAccessible(true);
+                    String value = (String) field.get(null);
+                    if (value.startsWith(AssemblyTags.PREFIX) && value.length() > AssemblyTags.PREFIX.length()) {
+                        nommees.add(value);
+                    }
+                }
+            }
+        }
+        assertTrue(nommees.size() > 20, () -> "clés trouvées : " + nommees);
+        Set<String> publiees = publiees();
+        nommees.removeAll(publiees);
+        assertEquals(Set.of(), nommees, "clés écrites que le schéma publié ne nomme pas");
+    }
+
+    @Test
+    @DisplayName("ADR-158 : les deux clés qu'AXION pose dans les données d'un joueur assis sont publiées")
+    void clesDUnJoueurAssis() throws IOException {
+        String doc = published();
+        for (String key : List.of(AxionEntity.REMEMBERED_SEAT, AxionEntity.REMEMBERED_ASSEMBLY)) {
+            assertTrue(doc.contains("- **`" + key + "`**"), "clé de joueur non publiée : " + key);
+        }
     }
 
     @Test

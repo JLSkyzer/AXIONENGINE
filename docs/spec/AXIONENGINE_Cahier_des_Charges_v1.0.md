@@ -5422,7 +5422,7 @@ axion:nodes     compound état des nodes que les actions ont changé, par nom : 
 ```
 
 - R-1710 : le schéma est versionné ; une version **supérieure** rend l'assembly inerte **sans perte** (les octets sont conservés et réécrits tels quels). Une version inférieure est migrée par une fonction explicite et testée.
-- R-1711 : AXION n'écrit rien en dehors du NBT de ses propres entités, du NBT de ses `BlockEntity`, et de `<gameDir>/axion/` (INV-10). Un unique `SavedData` `axion_registry` conserve les correspondances d'attaches inter-assemblies ; son absence est tolérée et n'entraîne que la perte des attaches.
+- R-1711 : AXION n'écrit rien en dehors du NBT de ses propres entités, du NBT de ses `BlockEntity`, de `<gameDir>/axion/` (INV-10) et, dans les données persistantes d'un joueur assis, des clés `axion:seat` et `axion:seat_assembly`, retirées à sa descente (ADR-158 ; amendement A64). Un unique `SavedData` `axion_registry` conserve les correspondances d'attaches inter-assemblies ; son absence est tolérée et n'entraîne que la perte des attaches.
 
 ## 22.3 Sérialisation du champ de déformation
 
@@ -5615,7 +5615,7 @@ public interface Assembly {
     Optional<VehicleControl> vehicle();   // ADR-167 D9 : état du début du tick, contrôleurs, pilotage par un mod
                                           // (seul un joueur au volant le refuse, jamais un mob) ;
                                           // vide sans roues ; état et pilotage au serveur (amendement A15)
-    AnimationControl animation();
+    AnimationControl animation(); // play, stop, setSpeed, playing ; setWeight et toggle (ADR-190, amendement A72)
     Collection<ParticleSetView> particleSets();
     Attachments attachments();            // ADR-171 D4 : poser, ancrer, défaire, lister, piloter un treuil ;
                                           // au serveur (amendement A21)
@@ -8164,9 +8164,11 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A61 | 2026-12-09 | ADR-190, précision : les commandes de diagnostic des extensions de mods, des nodes et des données | 5.58 : bloc des commandes, R-1773 ; A.7 : CAP-11 | — |
 | A62 | 2026-12-10 | ADR-190, précision : un node caché par causes (décision de Killian du 2026-12-10, « par causes ») | 5.58 : `/axion nodes <selector> show` ; 23.2 : `Nodes.hide` et `show` par cause, `hiddenBy` ; R-1782 ; A.7 : CAP-39 | — |
 | A63 | 2026-12-10 | ADR-193, précision : la commande du rayon et le budget par mod ; ADR-190, précision : le dernier geste sur un node | 5.58 : `/axion raycast`, R-1773 ; R-1775 | — |
+| A64 | 2026-12-11 | ADR-158, précision : les clés écrites chez un joueur assis entrent dans R-1711 | R-1711 ; schéma publié `persistence-6.md` : `axion:atts`, `axion:frozen`, `axion:freeze_causes`, les clés du joueur ; A.7 : CAP-11 | réversible avant la 1.0 |
 | A65 | 2026-12-10 | ADR-201, proposé et mis en œuvre comme recommandé (questions à Killian) : l'état des couplages et la cause d'une échelle | R-633 : liste des types fermée, écart de chaque couplage dans le bloc d'état (version 7), section `CouplingState` de `SIM_OUT` (schéma 11), ABI 51 ; R-635 : cause d'une échelle ; 22.2 : `axion:scale_cause` ; 23.2 : `setScale(double, String)`, `scaleCause()` ; 5.58 : `/axion couplings` ; A.7 : CAP-34 | réversible avant la 1.0 |
 | A66 | 2026-12-10 | ADR-183, ADR-188, ADR-189 : grilles D7 refaites sur le code (restes de CAP-34) | 5.58 : `/axion freeze list` ; A.7 : CAP-34, ce qui reste ouvert | — |
 | A67 | 2026-12-10 | ADR-201, axe Créateur d'ADR-188 : un exemple de couplage livré avec le moteur | 23.5 : R-1790, six definitions de démonstration, `axion:example/gearbox`, T-635 | — |
+| A72 | 2026-12-11 | ADR-190, précision : l'audit « ce qu'une definition déclare se fait par l'API, et inversement » ; le poids d'une couche et la bascule d'un clip par l'API | 23.2 : `AnimationControl.setWeight` et `toggle` ; A.7 : CAP-11 | — |
 
 ---
 
