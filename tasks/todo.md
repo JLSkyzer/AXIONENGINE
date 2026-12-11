@@ -20,11 +20,20 @@ colonne 3 d'ADR-137 et son amendement A1.
 **Jalon M3 : terminé, Definition of Done prononcée par Killian le 2026-10-17** (ADR-146) —
 voir la section M3. Ce qui en part est nommé, avec son jalon, dans la colonne 3 d'ADR-146 et ses
 §1 à §7 ; ce qui nomme M4 est repris dans la section M4.
-**Jalon en cours : M4 — réseau, animation, culling/LOD, joints, persistance**, ouvert le 2026-10-17.
+**Jalon M4 : terminé, Definition of Done prononcée par Killian le 2026-11-05** (ADR-146, « Prononcé de M4 ») —
+voir la section M4.
+**Jalon en cours : M5 — véhicules, sièges, attaches, gouverneur, overlay**, ouvert le 2026-11-05 ; voir la section
+M5. Le code est livré, **le jalon n'est pas prononcé**. Au bilan de clôture du 2026-12-11 (sur `288e8481`), il restait :
+T-329 sans test, les bancs du périmètre à archiver, CAP-36 non tenue pour M5 (annexe A.7, amendement A82), la surface
+de l'API à passer `@Stable` au prononcé (CAP-52) et les questions à Killian (dont la ratification d'ADR-201, 202 et
+203) ; le CHANGELOG, qui manquait aussi, est à jour depuis le même jour. Seul Killian prononce.
+Valeurs du jour : ABI 51, protocole `AXION-23`, schéma de definition 11, schéma NBT 6.
 
 **CI disponible de nouveau depuis le 2026-10-03** : le dépôt est public, les jobs GitHub
 Actions sont gratuits sur les quatre plateformes de la matrice (run 37147205392, vert). En
 secours, `python tools/ci/local_ci.py` rejoue les jobs sur la machine hôte.
+
+### Instantané de M0 (historique, conservé tel qu'écrit alors)
 
 Ce qui est en place :
 
@@ -3652,7 +3661,7 @@ T-980..T-984.
       rayons au sous-pas, ABI 18, réplication (descripteur 4), monde natif au client pour la prédiction (protocole 4),
       six tranches. **Accepté par Killian le 2026-11-09**, Q1 à Q4 comme proposé. Tranches 1 à 3 ci-dessous ; 4 à 6
       dans la feuille de route des capacités (plus bas, étapes 4 à 6), la 6 faite (6a à 6e). Reste ouvert sous C-33 : le
-      choc prédit contre un proxy cinématique (étape 6, « Ouvert, hors 6e »).
+      choc prédit contre un proxy cinématique (étape 6, « Ouvert, hors 6e »), renvoyé en M12 avec la poussée prédite.
       - [x] Tranche 1 (2026-11-09) : `DEFN` 2 et ABI 18, pneus (`axion/tires/`, protocole 4), essieux, règles de forme,
             crate `ax-vehicle` (suspension, pneu). Rien de visible en jeu : les roues agissent à la tranche 2.
       - [x] Tranche 2b (2026-11-10) : véhicule posé à sa hauteur de modèle, hitbox réelle par pièce, roues à l'image (ABI 19,
@@ -3874,6 +3883,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
                  T-415 et T-416 réussis aux trois réglages, Charger comprise (47 % de ce que D5 permet).
            - [ ] Ouvert, hors 6e : le choc prédit contre un proxy cinématique rebondit plus fort qu'au serveur (masse
                  infinie) ; un proxy de masse finie serait une décision à part.
+                 **Rattaché à la poussée prédite, renvoyée en M12** (2026-12-11) : la précision CAP-33 d'ADR-175 nomme ainsi
+                 ce même effet (le véhicule prédit bute sur un obstacle que le serveur, lui, pousse). La décision de Killian
+                 du 2026-12-09 parlait de la poussée prédite d'un mod : ce rattachement suit ADR-175, il n'ajoute aucune
+                 décision.
   7. Le reste des capacités de M5 : caméra de véhicule (CAP-10), API (CAP-11), occupants (CAP-13), joueurs portés
      (CAP-14), énergie et démarrage (CAP-12), pneus et météo (CAP-20), rechargement à chaud (CAP-33), commandes
      (CAP-34), contenu qui évolue (CAP-38), addons d'un seul côté (CAP-40), validation hors jeu (CAP-42 : une fiche
@@ -4617,7 +4630,8 @@ Fiches complètes : `sed -n '7180,7319p' docs/spec/AXIONENGINE_Cahier_des_Charge
       · CAP-57 et CAP-58 face aux autres mods : rendus d'armure ou du joueur tiers, items déjà rendus par leur mod,
         deux addons qui remplacent le même objet, packs de ressources, shaderpacks — dans la matrice
 - [ ] **M12** Optimisation client et serveur — TPS, FPS, RAM mesurés ; plafonds de R-190 relevés sur mesure
-      (CAP-72 à CAP-75 ; ADR-172, amendement A22, 2026-11-18)
+      (CAP-72 à CAP-75 ; ADR-172, amendement A22, 2026-11-18). Y entre aussi la **poussée prédite** (décision du
+      2026-12-09 ; avec elle le choc prédit contre un proxy cinématique, C-33)
 - [ ] **M13** Release 1.0.0 — documentation, benchmarks B-01..B-30, SBOM, packaging (ADR-196, A50, 2026-12-08 ;
       un ADR qui dit « M12 » pour la Release, avant A22, ou « M14 », de A22 à A50, la désigne)
 - [ ] **M14** Espace, après la 1.0 — six degrés de liberté, gravité par zone et apesanteur, étagement, amarrage,

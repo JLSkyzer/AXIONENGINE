@@ -10,6 +10,73 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Entrées de M5, du 11 novembre au 11 décembre 2026 (M5 est en cours, son jalon n'est pas prononcé). ADR-201, ADR-202
+et ADR-203 sont mis en œuvre mais encore au statut « proposé ».
+
+- Mesures (CAP-53) : relevés du serveur, du client, des sous-pas, des attaches, de l'animation, de la prédiction et
+  des couplages sous `docs/mesures/`, outil `tools/campagne/mesure.py`. Avec quatre joueurs connectés, le budget de
+  simulation est dépassé à partir de 32 véhicules à couplage accompagnés chacun d'un corps posé, et le gouverneur
+  descend au palier `SAFE` (`docs/mesures/CAP-53-serveur-joueurs-2026-12-11.md`, amendement A80).
+- API (CAP-52, R-1751) : la compatibilité binaire est gardée en CI par japicmp contre un commit de référence, hors
+  éléments `@Experimental`.
+- Couplages entre joints (C-34, CAP-34, ADR-188) : engrenage et crémaillère (`couplings`, schéma 9), rapport réglable
+  par instance, exemple `axion:example/gearbox` ; le couplage se résout dans le solveur, en bloc avec ses deux joints,
+  et tient une pièce menée légère sous charge (ADR-203, correctif P5 du Rapier vendorisé) ; son état est prédit et
+  montré par `/axion couplings` (ADR-201).
+- Échelle (CAP-34) : d'une definition, sur la géométrie seule (ADR-188), et d'une instance de 0,1 à 10
+  (`/axion scale`, `Assembly.setScale` avec sa cause, ADR-189 et ADR-201), plafonnée par
+  `content.max_scale_variants`.
+- Commandes et gestes d'administration (CAP-34, ADR-183) : forces et couples tenus un tick, téléportation d'une
+  assembly et de ce qui lui est attaché (`/axion tp`, `/tp`), gel par causes et pilotage d'une assembly figée
+  (`/axion freeze`), `/axion rename` ; un mod lit la vitesse d'une assembly et la pousse.
+- API d'addon (CAP-11, ADR-187, ADR-190, ADR-191, ADR-193, ADR-194, ADR-199) : écouteurs de la vie d'une assembly, de
+  ses chocs et des commandes de son conducteur ; sources et canaux d'addon, données d'un mod envoyées aux clients,
+  sections d'extension à la racine et à la pièce (schéma 10) ; nodes (cachés par causes), état et diagnostic,
+  registres résolus, rayons avec exclusions et budget (`budgets.query_ns_per_tick`), sockets ; qualité (lecture,
+  écouteur, niveau tenu par un mod) ; distance de dessin et biais de LOD par assembly (`/axion view`) ; occupant d'un
+  siège, asseoir et éjecter ; `AnimationControl.setWeight` et `toggle` ; commandes `/axion registry`, `raycast`,
+  `nodes` et de lecture des extensions et des données des mods.
+- Gouverneur de qualité (C-77, ADR-192) : niveaux ajustés selon les budgets mesurés, chaîne de dégradation du rendu,
+  skinning au processeur en repli, nodes de détail (schéma 11), palier `SAFE` qui ne simule que ce qu'un joueur
+  conduit, `/axion render quality`, `/axion diag dump`.
+- Overlay de diagnostic (C-73, R-1776) : à la demande, avec la cause de chaque baisse de qualité, en français et en
+  anglais ; sa touche se règle dans les Contrôles du jeu.
+- Prise du volant (C-51, ADR-195, R-1685) : la prédiction s'échauffe à la connexion ; à froid, la prise du volant
+  passe de 120 à 34 ms sur le poste mesuré.
+- Contenu qui évolue (CAP-38, CAP-33, ADR-175, ADR-179) : corps et joints sauvegardés par nom (NBT 6), restauration
+  partielle nommée (`E-7012`), `revision`, `migrations` et `replaces` (schéma 7), reliure à chaud des assemblies
+  vivantes, l'ancien modèle restant affiché ; une attache suit le crochet renommé de l'autre assembly.
+- Joueurs et entités sur une assembly (CAP-14, ADR-178, ADR-184, ADR-185) : collision (première cible Mixin,
+  `Entity.collide`), support et transport d'un joueur debout, poussée, masse finie de son proxy, vue des autres
+  joueurs, `/axion carry`, `physics.player_carry`.
+- Occupants (CAP-13, CAP-56, ADR-177) : pose, échelle et œil par siège (`seats[].occupant`), `Assembly.seats()`,
+  mannequin du joueur généré par le jeu (`./gradlew genMannequin`).
+- Pneus, météo et sol (CAP-20, ADR-176, ADR-180, ADR-181) : usure des pneus, route mouillée par la pluie, première
+  couche de neige, matériau du bloc sous chaque roue (jusqu'à 16 par tuile), lu par l'API et `/axion wear` ;
+  correspondances bloc vers matériau écrites en Java.
+- Énergie (CAP-12, CAP-76, ADR-176, ADR-182) : démarreur et contact, réservoir et batterie, réserves nommées et typées
+  (schéma 8), moteurs électriques avec récupération réglable, hybride et prolongateur d'autonomie, `/axion energy`.
+- Événements et actions de contenu (CAP-02, CAP-04, CAP-05, CAP-16, CAP-43, ADR-173, ADR-174) : actions qui changent
+  l'état des nodes, `emit_event` et écouteurs, `trigger` à grammaire fermée, poids et masque de couche, variables par
+  siège, capteurs, actions et interactions de mods, écouteurs qui refusent un siège ou une interaction, sources du
+  monde lues par l'API des deux côtés.
+- Attaches (C-48, CAP-15, CAP-37, ADR-171) : sockets (schéma 6), liaisons entre assemblies et vers le monde, corde,
+  treuil, aimant, prise de force, sauvegarde et rétablissement ; l'ensemble attaché s'endort, se décharge et se
+  prédit d'un bloc.
+- Caméras et tableau de bord (CAP-10, ADR-170) : vues cockpit, poursuite et fixes (F5), jauges déclarées et widgets
+  d'addon (schéma 5).
+- Prédiction du véhicule piloté (C-33, C-51, ADR-168, ADR-186) : monde prédit chez le client, rejeu et corrections
+  lissées, proxies de ce qui entoure le véhicule ; chaque genre de message du client a son compte (R-1690).
+- Connexion (ADR-169) : le client rattrape la course de connexion de Forge 47 qui le laissait expirer
+  (`net.connection_read_rescue`).
+- Réglage à chaud (CAP-03, CAP-39, ADR-167) : paramètres d'une instance à causes composées, plages et modificateurs
+  déclarés (schéma 4), contrôleurs de véhicule d'addon, `/axion params`.
+- Addons (ADR-162, ADR-165, ADR-166) : builder Java des définitions généré du schéma, `/axion dev reload`,
+  `/axion defs`, addons exigés à la connexion, `axion-server-overrides.toml`, version d'API exigée, kit de GameTests
+  et validateur hors jeu, publication Maven d'`axion-api` et d'un modèle de mod, site de documentation bilingue.
+- Textures (ADR-164) : filtrage anisotrope en option (`render.anisotropy`).
+- Variables et commandes (CAP-01, CAP-02, ADR-163) : état du véhicule répliqué, variables de contenu, huit commandes
+  réassignables, pistes de visibilité, d'émission et de couleur, phares du buggy d'exemple selon l'heure.
 - Vehicules (C-33, ADR-159, tranche 3) : la voiture se conduit au clavier.
   Moteur, embrayage automatique, boites manuelle, automatique (marche arriere
   par la touche de frein tenue a l'arret) et directe, differentiels libre,
@@ -466,6 +533,10 @@ Definition of Done (PARTIE 37.3).
 
 ### Modifie
 
+- Versions depuis le 11 novembre 2026 : ABI 20 vers 51, protocole 5 vers `AXION-23`, schéma de definition 2 vers 11,
+  schéma NBT 3 vers 6, `COMPILER_VERSION` 15 vers 16.
+- Jalons (ADR-172, ADR-196) : M5b reçoit les véhicules qui manquaient, M12 devient Optimisation, la Release 1.0.0
+  passe en M13 et l'espace en M14.
 - Le buggy d'exemple a son avant en `-z`, comme le veut le repere des
   vehicules (§6.5) ; l'axe de la charniere de son capot suit.
 - `AxionApi.get()` a son fournisseur (ADR-162 D1) : la facade ne porte plus que
@@ -512,6 +583,23 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Sol (C-38, ADR-202, R-645, R-615) : à la jointure de deux tuiles, un corps pouvait recevoir un contact de côté
+  fantôme, selon l'ordre d'arrivée des tronçons ; un événement ne lit plus que les points que le solveur a vus.
+- Sol (C-38, ADR-197, R-644) : un corps créé pendant une longue file de tuiles naissait avant son sol et le
+  traversait ; un tronçon caché puis rendu garde l'état de ses assemblies.
+- Contacts (C-31, R-614, R-615) : chocs, roulement et overlay lisent les variétés du solveur ; l'impulsion d'un
+  événement est celle de la paire, et une entité reçoit celles de tous les sous-pas : un véhicule pousse ce qu'il
+  heurte.
+- Corps recréés ou suspendus (ADR-153, ADR-198, R-1890) : un moteur qui tournait tourne encore, une impulsion
+  s'ajoute à la vitesse mise de côté, un véhicule réveillé garde son élan, un capteur garde ce qu'il tenait.
+- Véhicules : l'anti-roulis d'un essieu agit enfin dans le pas (R-1061) ; un passager non joueur tourne avec le
+  véhicule ; un centre de masse déclaré n'empêche plus `physics.mass` d'atteindre le corps (R-622).
+- Monde (ADR-117) : une tuile relue à l'identique n'est plus renvoyée au natif ; une horloge de redstone ne réveille
+  plus sa section.
+- Budgets (ADR-192 D9, R-1850) : à 0, `budgets.sim_ns_per_tick`, `budgets.render_prep_ns` et
+  `budgets.asset_ns_per_tick` veulent dire sans limite, et non une échéance immédiate.
+- Dépendances (R-2290, R-2301) : serde 1.0.230, la 1.0.229 ayant été retirée de crates.io ; serde_json 1.0.157 contre
+  RUSTSEC-2026-0649 et 0650.
 - Import glTF (C-21, R-903) : un accesseur au `count` demesure faisait
   paniquer `gltf` 1.4.1, qui calcule son etendue sans arithmetique verifiee ;
   trouve par la campagne de fuzzing du 2026-10-31. L'etendue de chaque
