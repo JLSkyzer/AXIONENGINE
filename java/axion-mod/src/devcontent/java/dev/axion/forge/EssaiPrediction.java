@@ -695,7 +695,10 @@ public final class EssaiPrediction {
          */
         private static final List<double[]> couplagesSuivis = new ArrayList<>();
         private static int couplagesDuBloc;
-        /** Ce que le premier corps sur joint a tourné par rapport à la caisse, au serveur, en radians cumulés. */
+        /**
+         * Ce que le dernier corps sur joint a tourné par rapport à la caisse, au serveur, en radians cumulés : la roue
+         * menée, sans moteur, que seul le couplage fait tourner.
+         */
         private static double tourDuDisque;
         private static org.joml.Quaternionf disqueAvant;
 
@@ -710,7 +713,7 @@ public final class EssaiPrediction {
                 return;
             }
             couplagesDuBloc = couplages;
-            org.joml.Quaternionf disque = rotationDuCorps(s, 0).conjugate().mul(rotationDuCorps(s, 1));
+            org.joml.Quaternionf disque = rotationDuCorps(s, 0).conjugate().mul(rotationDuCorps(s, corps - 1));
             if (disqueAvant != null) {
                 tourDuDisque += angle(disqueAvant, disque);
             }
@@ -741,15 +744,16 @@ public final class EssaiPrediction {
         }
 
         /**
-         * {@return le verdict d'un véhicule à couplage (CAP-34)} Ses disques tournent au serveur, la prédiction confirme
-         * des corrections sans rejeu, et les corps couplés comme l'écart du couplage restent ceux du serveur.
+         * {@return le verdict d'un véhicule à couplage (CAP-34)} Sa roue sans moteur tourne au serveur — le couplage la mène —,
+         * la prédiction confirme des corrections sans rejeu, et les corps couplés comme l'écart du couplage restent ceux
+         * du serveur.
          */
         private static String couplage(Prediction boucle) {
             double rotation = couplagesSuivis.stream().mapToDouble(c -> c[0]).max().orElse(Double.NaN);
             double ecart = couplagesSuivis.stream().mapToDouble(c -> c[1]).max().orElse(Double.NaN);
             boolean reussi = couplagesSuivis.size() >= 20 && tourDuDisque > 3.0 && boucle.matches() > 0
                     && rotation < 0.05 && ecart < 0.05;
-            return String.format(Locale.ROOT, "COUPLAGE : %s — %d couplage(s) au bloc d'état, disque tourné de %.1f rad"
+            return String.format(Locale.ROOT, "COUPLAGE : %s — %d couplage(s) au bloc d'état, roue menée tournée de %.1f rad"
                     + " (plus de 3) ; %d correction(s) comparées (au moins 20), pire écart de rotation d'un corps sur"
                     + " joint %.4f rad (sous 0,05), pire écart du couplage %.4f (sous 0,05) ; %d correction(s) confirmées",
                     reussi ? "réussi" : "ÉCHOUÉ", couplagesDuBloc, tourDuDisque, couplagesSuivis.size(), rotation,

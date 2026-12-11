@@ -1,7 +1,9 @@
 """Génère le véhicule d'essai à couplage (CAP-34) : ``axion:test/vehicule_engrenage``.
 
 Le buggy d'essai, plus deux disques sur pivot au-dessus de l'arrière : ``pignon``, mené par un moteur en vitesse, et
-``roue_dentee``, liés par un couplage ``gear``. Il roule comme ``axion:test/vehicule`` (la definition en est tirée) et
+``roue_dentee``, sans moteur, liés par un couplage ``gear`` : au serveur, elle ne tourne que parce que le couplage la
+mène. Elle n'est ni freinée ni désaxée : un couplage ne tient pas une pièce aussi légère sous charge (précision
+d'ADR-188 du 2026-12-11). Il roule comme ``axion:test/vehicule`` (la definition en est tirée) et
 sert à l'essai à deux processus de la prédiction (``tools/campagne/prediction.py --couplage``).
 
 Le modèle est le GLB du buggy auquel s'ajoutent, sous le châssis, deux nodes portant chacun une vue et un collider
