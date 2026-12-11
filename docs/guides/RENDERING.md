@@ -263,7 +263,9 @@ Une animation du schéma 7 peut aussi déclarer ([ADR-174](../decisions/ADR-174.
 
 Depuis Java, `AnimationControl.play(clip, couche, poids, fondu, masque)` joue un clip la couche restreinte aux nodes
 nommés ; une liste vide lui rend tous les nodes, et `play` sans masque garde celui de la couche. Un node inconnu de
-l'asset lève `IllegalArgumentException`.
+l'asset lève `IllegalArgumentException`. `setWeight(couche, poids)` change le poids du clip qui joue sans le relancer —
+sans effet visible sur une couche à `weight_source`, que sa source pilote —, et `toggle(clip, couche)` fait comme
+`toggle_animation` : le clip repart en sens inverse de là où il en est.
 
 ## Cacher un node, poser son émission ou sa teinte
 

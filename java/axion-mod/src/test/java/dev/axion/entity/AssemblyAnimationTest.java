@@ -142,6 +142,51 @@ class AssemblyAnimationTest {
     }
 
     @Test
+    @DisplayName("CAP-11 : le poids d'une couche se règle par l'API sans relancer son clip ni son fondu")
+    void poids() {
+        AssemblyAnimation animation = animation(MARCHE);
+        dev.axion.api.assembly.AnimationControl api = animation;
+        now = 100;
+        api.play("marche", 0, 1f, 2f);
+        now = 110;
+        api.setWeight(0, 0.25f);
+        assertEquals(new Layer(0, 100L, 0f, 1f, 0.25f, 2f), animation.state().layer(0),
+                "ni le tick, ni le fondu ne repartent");
+        AnimationLayers same = animation.state();
+        api.setWeight(0, 0.25f);
+        assertSame(same, animation.state(), "le même poids ne change rien");
+        api.setWeight(1, 0.5f);
+        assertSame(same, animation.state(), "une couche arrêtée n'a pas de poids à régler");
+        api.setWeight(0, 0f);
+        assertEquals(0f, animation.state().layer(0).weight());
+        api.setWeight(0, 1f);
+        assertEquals(1f, animation.state().layer(0).weight());
+        for (float hors : new float[] {-0.1f, 1.1f, Float.NaN}) {
+            assertThrows(IllegalArgumentException.class, () -> api.setWeight(0, hors), "poids " + hors);
+            assertThrows(IllegalArgumentException.class, () -> api.setWeight(1, hors),
+                    "refusé aussi sur une couche arrêtée : " + hors);
+        }
+        assertThrows(IllegalArgumentException.class, () -> api.setWeight(4, 0.5f), "une couche hors de 0..3");
+        authoritative = false;
+        assertThrows(IllegalStateException.class, () -> api.setWeight(0, 0.5f));
+    }
+
+    @Test
+    @DisplayName("CAP-11 : un mod bascule un clip comme l'interaction toggle_animation")
+    void basculeParLApi() {
+        AssemblyAnimation animation = animation(MARCHE);
+        dev.axion.api.assembly.AnimationControl api = animation;
+        now = 100;
+        api.toggle("marche", 2);
+        assertEquals(1f, animation.state().layer(2).speed());
+        now = 120;
+        api.toggle("marche", 2);
+        assertEquals(-1f, animation.state().layer(2).speed(), "il repart en sens inverse");
+        authoritative = false;
+        assertThrows(IllegalStateException.class, () -> api.toggle("marche", 2));
+    }
+
+    @Test
     @DisplayName("R-1755 : hors du thread autoritatif, ce qui change l'animation lève IllegalStateException")
     void thread() {
         AssemblyAnimation animation = animation(MARCHE);

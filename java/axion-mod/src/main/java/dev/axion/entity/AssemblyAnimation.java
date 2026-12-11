@@ -117,9 +117,7 @@ public final class AssemblyAnimation implements AnimationControl {
         if (index < 0) {
             throw new IllegalArgumentException("clip inconnu : « " + clip + " », clips " + clips.names());
         }
-        if (!(weight >= 0f && weight <= 1f)) {
-            throw new IllegalArgumentException("poids hors de [0, 1] : " + weight);
-        }
+        checkWeight(weight);
         checkFade(fadeSeconds);
         long now = ticks.getAsLong();
         int others = 0;
@@ -149,6 +147,7 @@ public final class AssemblyAnimation implements AnimationControl {
      * @param layer couche
      * @throws IllegalArgumentException si le clip est inconnu, ou le serait au-delà de R-200
      */
+    @Override
     public void toggle(String clip, int layer) {
         authoritative.run();
         checkLayer(layer);
@@ -207,6 +206,19 @@ public final class AssemblyAnimation implements AnimationControl {
     }
 
     @Override
+    public void setWeight(int layer, float weight) {
+        authoritative.run();
+        checkLayer(layer);
+        checkWeight(weight);
+        AnimationLayers.Layer current = state.layer(layer);
+        if (!current.playing() || current.weight() == weight) {
+            return;
+        }
+        state = state.with(layer, new AnimationLayers.Layer(current.clip(), current.tick(), current.origin(),
+                current.speed(), weight, current.fade(), current.mask()));
+    }
+
+    @Override
     public Optional<String> playing(int layer) {
         checkLayer(layer);
         AnimationLayers.Layer current = state.layer(layer);
@@ -248,6 +260,12 @@ public final class AssemblyAnimation implements AnimationControl {
     private static void checkLayer(int layer) {
         if (layer < 0 || layer >= AnimationLayers.LAYERS) {
             throw new IllegalArgumentException("couche hors de 0..3 : " + layer);
+        }
+    }
+
+    private static void checkWeight(float weight) {
+        if (!(weight >= 0f && weight <= 1f)) {
+            throw new IllegalArgumentException("poids hors de [0, 1] : " + weight);
         }
     }
 

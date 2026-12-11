@@ -259,7 +259,9 @@ A schema-7 animation can also declare ([ADR-174](../decisions/ADR-174.md) D4):
 
 From Java, `AnimationControl.play(clip, layer, weight, fade, mask)` plays a clip with the layer restricted to the
 named nodes; an empty list gives it back every node, and `play` without a mask keeps the layer's. A node the asset
-does not have throws `IllegalArgumentException`.
+does not have throws `IllegalArgumentException`. `setWeight(layer, weight)` changes the weight of the playing clip without
+restarting it — with no visible effect on a layer with `weight_source`, which its source drives —, and
+`toggle(clip, layer)` does what `toggle_animation` does: the clip goes back the other way from where it is.
 
 ## Hiding a node, setting its emission or its tint
 

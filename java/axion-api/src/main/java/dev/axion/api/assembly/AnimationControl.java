@@ -74,6 +74,33 @@ public interface AnimationControl {
     void setSpeed(int layer, float speed);
 
     /**
+     * Règle le poids du clip qui joue sur une couche, sans le relancer ni toucher à son fondu. Sans effet sur une
+     * couche arrêtée. Une couche dont la definition pilote le poids ({@code weight_source}) garde le poids de sa
+     * source : celui-ci ne se voit pas.
+     *
+     * @param layer couche, de 0 à 3
+     * @param weight poids, de 0 à 1
+     * @throws IllegalArgumentException si la couche est hors de 0..3, ou le poids hors de [0, 1]
+     * @throws UnsupportedOperationException si l'implémentation ne règle pas le poids
+     */
+    default void setWeight(int layer, float weight) {
+        throw new UnsupportedOperationException("poids d'une couche non pris en charge");
+    }
+
+    /**
+     * Bascule un clip, comme l'interaction {@code toggle_animation} : le clip que la couche joue repart en sens inverse
+     * de là où il en est ; sinon il part de son début, à la vitesse 1 et au poids 1.
+     *
+     * @param clip nom du clip
+     * @param layer couche, de 0 à 3
+     * @throws IllegalArgumentException comme {@link #play(String, int, float, float)}
+     * @throws UnsupportedOperationException si l'implémentation ne bascule pas
+     */
+    default void toggle(String clip, int layer) {
+        throw new UnsupportedOperationException("bascule d'un clip non prise en charge");
+    }
+
+    /**
      * {@return le nom du clip que joue une couche, ou vide si elle est arrêtée}
      *
      * @param layer couche, de 0 à 3
