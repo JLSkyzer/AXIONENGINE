@@ -51,6 +51,22 @@ class ContentCheckTest {
     }
 
     @Test
+    @DisplayName("CAP-34 : le véhicule d'essai à couplage se charge comme en jeu, modèle compris, sans faute")
+    void leVehiculeACouplagePasse() throws IOException {
+        Path essai = Path.of("../../content/test/axion");
+        ecrire("axion/definitions/vehicule_engrenage.json",
+                Files.readString(essai.resolve("definitions/test/vehicule_engrenage.json"), StandardCharsets.UTF_8)
+                        .replace("axion:models/", "essai:models/"));
+        Files.copy(essai.resolve("models/test/vehicule_engrenage.glb"),
+                Files.createDirectories(temp.resolve("ressources/axion/models/test")).resolve("vehicule_engrenage.glb"));
+
+        ContentCheck.Report report = ContentCheck.check("essai", temp.resolve("ressources"), TRAVAIL);
+
+        assertEquals(List.of(), report.faults(), () -> String.join("\n", report.faults()));
+        assertEquals(1, report.counts().get(ContentKind.DEFINITION));
+    }
+
+    @Test
     @DisplayName("ADR-166 D4 : chaque faute est nommée — schéma, modèle absent, modèle illisible")
     void lesFautesSontNommees() throws IOException {
         Files.copy(TEMOIN.resolve("axion/models/crate.gltf"),

@@ -264,6 +264,12 @@ class NativeBridgeTest {
         return etat;
     }
 
+    /** Les corps qu'un pas du monde prédit rapporte pour l'assembly {@code rang}. */
+    private static long corpsDe(dev.axion.physics.PredictedWorld.Step pas, int rang) {
+        assertTrue(pas.result().ok(), () -> "pas prédit refusé, code " + pas.result().code());
+        return pas.result().bodies().stream().filter(corps -> corps.handleIndex() == rang).count();
+    }
+
     /** Un joueur près du corps de l'essai de simulation : sans lui, R-612 l'endormirait. */
     private static final double[][] JOUEUR_PRES_DU_CORPS = {{0.0, 100.0, 0.0}};
 
@@ -1134,6 +1140,36 @@ class NativeBridgeTest {
         assertEquals(NativeBridge.E_INVALID_BUFFER, NativeBridge.touchesAssembly(reprise, 6L, new double[6]), "boîte vide");
         assertEquals(NativeBridge.E_INVALID_HANDLE, NativeBridge.raycastAssembly(reprise, 99, 1,
                 new double[] {0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0}, rayonBras), "une assembly inconnue");
+
+        // ADR-189 D4 : le monde prédit refait un corps sur une autre definition, au même rang — la variante
+        // d'échelle d'un véhicule conduit. La frontière applique les créations d'un flux avant ses retraits : le
+        // retrait part seul, avant la création.
+        dev.axion.physics.PredictedWorld predit = dev.axion.physics.PredictedWorld.open(simulation, null, 900, 9L,
+                new double[] {0.0, 100.0, 0.0}, new float[] {0.0f, 0.0f, 0.0f, 1.0f}, cube.hash());
+        dev.axion.physics.SimCommandStream autour = new dev.axion.physics.SimCommandStream()
+                .setObservers(9L, JOUEUR_PRES_DU_CORPS);
+        assertEquals(1, corpsDe(predit.step(dev.axion.seat.VehicleInput.NONE, autour), 900), "le cube, un corps");
+        // Un membre ajouté sans pas depuis : ce qui attendait part avant le retrait, rien ne se perd. Un rang que ce
+        // monde ne tient pas ne crée rien.
+        predit.addMember(901, new double[] {5.0, 100.0, 0.0}, new float[] {0.0f, 0.0f, 0.0f, 1.0f}, cube.hash());
+        predit.recreate(900, new double[] {0.0, 100.0, 0.0}, new float[] {0.0f, 0.0f, 0.0f, 1.0f},
+                brasDeclare.hash());
+        predit.recreate(902, new double[] {9.0, 100.0, 0.0}, new float[] {0.0f, 0.0f, 0.0f, 1.0f},
+                brasDeclare.hash());
+        dev.axion.physics.PredictedWorld.Step refait = predit.step(dev.axion.seat.VehicleInput.NONE,
+                new dev.axion.physics.SimCommandStream().setObservers(9L, JOUEUR_PRES_DU_CORPS));
+        assertEquals(2, corpsDe(refait, 900), "le même rang, bâti sur l'autre definition");
+        assertNotNull(refait.state(), "et son état s'exporte toujours");
+        assertEquals(1, corpsDe(refait, 901), "le membre qui attendait est là");
+        assertEquals(0, corpsDe(refait, 902), "un rang inconnu");
+        predit.recreate(901, new double[] {5.0, 100.0, 0.0}, new float[] {0.0f, 0.0f, 0.0f, 1.0f},
+                brasDeclare.hash());
+        dev.axion.physics.PredictedWorld.Step membreRefait = predit.step(dev.axion.seat.VehicleInput.NONE,
+                new dev.axion.physics.SimCommandStream().setObservers(9L, JOUEUR_PRES_DU_CORPS));
+        assertEquals(2, corpsDe(membreRefait, 901), "un membre se refait de même");
+        assertTrue(membreRefait.members().containsKey(901), "et son état s'exporte toujours");
+        assertEquals(2, corpsDe(membreRefait, 900), "le véhicule reste");
+        predit.close();
 
         // Le registre de la session rend ce qu'il tient, une fois chacune (ADR-156 D3).
         assertTrue(compilateurDefinitions.remove(charniereDeclaree.hash()), "le registre de la session la tenait");

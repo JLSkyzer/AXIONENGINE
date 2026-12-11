@@ -4321,15 +4321,14 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           processus (autre version d'addon refusée, `ENSEMBLE` chez le client au banc natif). Grille D7 d'ADR-190 et
           A.7 à jour ; CAP-11 garde ses services des jalons suivants. Reste dû à la preuve : la mutation du choix du
           rayon et des sockets (code Forge, grille d'ADR-191), sans test unitaire possible.
-    - [ ] CAP-34 : grilles d'ADR-183, 188 et 189 refaites le 2026-12-10 (lot cap34, ADR-201, A65 à A67) — coût d'un
+    - [x] CAP-34 : grilles d'ADR-183, 188 et 189 refaites le 2026-12-10 (lot cap34, ADR-201, A65 à A67) — coût d'un
           couplage mesuré (`docs/mesures/CAP-34-couplages-et-gestes-2026-12-10.md`), types fermés par décision, sauvegarde
           et révision (GameTests), état de prédiction (bloc 7), diagnostic (`/axion couplings`, `/axion freeze list`),
           exemple `gearbox` et son film (`local/films/cap34-reducteur-gearbox-2026-12-10.mp4`), mutations 20/20 et 15/15,
-          client sans l'addon, assembly portée, cause de `setScale` : **faits**. **Reste** : (1) **régression** — le monde
-          prédit d'un conducteur ne se rouvre plus sur la variante d'une échelle (ECHELLE rouge à 100 ms par sens sur le
-          code d'avant le lot, `a03212b7`, comme sur le sien ; vert le 2026-12-03) : rechercher entre `578e02d0` et
-          `a03212b7`, puis rejouer T-416 sur le code du lot (deux courses rouges, une par latence, non départagées) ;
-          (2) un essai à deux processus avec un véhicule à couplage.
+          client sans l'addon, assembly portée, cause de `setScale` : **faits**. La prédiction d'un conducteur à l'échelle :
+          **corrigée le 2026-12-11** (lot regpred, précision d'ADR-189, A71) — le monde prédit n'avait jamais suivi la
+          variante, aucune régression ; T-416 rejoué. Essai à deux processus d'un véhicule à couplage fait le 2026-12-11 (`prediction.py --couplage`) : plus aucun axe ouvert, A.7 dit CAP-34 tenue en M5.
+    - [ ] T-415 verdit un véhicule endormi par son réveil, pas par la conduite (précision d'ADR-168 du 2026-12-11) : critère à trancher par Killian.
     - [ ] CAP-53 : refaire la campagne de mesures serveur avec des joueurs, A.7 à jour.
     - [x] CAP-10 : confirmer la direction du regard d'un empty par un vrai export Blender — fait le 2026-12-11
           (Blender 5.3.1 sans fenêtre, six empties, écart nul ; ADR-170, 7e). La convention du guide est la bonne.

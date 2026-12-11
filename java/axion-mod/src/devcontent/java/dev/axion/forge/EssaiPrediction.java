@@ -689,6 +689,73 @@ public final class EssaiPrediction {
         /** Ce que {@code VehicleControl.state()} a rendu au client, au tick 100. */
         private static String vueAuClient = "état non lu au client : aucune vue prédite";
 
+        /**
+         * CAP-34 : à chaque correction d'un véhicule à couplage, passé l'attente, le pire écart de rotation de ses corps
+         * sur joint entre prédit et serveur, et le pire écart de leurs couplages (bloc d'état, ADR-201 D1).
+         */
+        private static final List<double[]> couplagesSuivis = new ArrayList<>();
+        private static int couplagesDuBloc;
+        /** Ce que le premier corps sur joint a tourné par rapport à la caisse, au serveur, en radians cumulés. */
+        private static double tourDuDisque;
+        private static org.joml.Quaternionf disqueAvant;
+
+        /** Le bloc d'état d'ADR-201 : en-tête de 16 octets, corps de 64, joints de 8, couplages de 8. */
+        private static void suivreLeCouplage(byte[] predit, byte[] serveur) {
+            java.nio.ByteBuffer p = java.nio.ByteBuffer.wrap(predit).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            java.nio.ByteBuffer s = java.nio.ByteBuffer.wrap(serveur).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            int corps = s.getShort(4);
+            int joints = s.getShort(6);
+            int couplages = s.getShort(10);
+            if (couplages == 0 || corps < 2 || predit.length != serveur.length) {
+                return;
+            }
+            couplagesDuBloc = couplages;
+            org.joml.Quaternionf disque = rotationDuCorps(s, 0).conjugate().mul(rotationDuCorps(s, 1));
+            if (disqueAvant != null) {
+                tourDuDisque += angle(disqueAvant, disque);
+            }
+            disqueAvant = disque;
+            if (tick < ATTENTE) {
+                return;
+            }
+            double rotation = 0;
+            for (int i = 1; i < corps; i++) {
+                rotation = Math.max(rotation, angle(rotationDuCorps(p, i), rotationDuCorps(s, i)));
+            }
+            double ecart = 0;
+            for (int i = 0; i < couplages; i++) {
+                int a = 16 + corps * 64 + joints * 8 + i * 8;
+                ecart = Math.max(ecart, Math.abs(p.getFloat(a) - s.getFloat(a)));
+            }
+            couplagesSuivis.add(new double[] {rotation, ecart});
+        }
+
+        private static org.joml.Quaternionf rotationDuCorps(java.nio.ByteBuffer bloc, int corps) {
+            int a = 16 + corps * 64 + 24;
+            return new org.joml.Quaternionf(bloc.getFloat(a), bloc.getFloat(a + 4), bloc.getFloat(a + 8),
+                    bloc.getFloat(a + 12));
+        }
+
+        private static double angle(org.joml.Quaternionf a, org.joml.Quaternionf b) {
+            return 2.0 * Math.acos(Math.min(1.0, Math.abs(a.dot(b))));
+        }
+
+        /**
+         * {@return le verdict d'un véhicule à couplage (CAP-34)} Ses disques tournent au serveur, la prédiction confirme
+         * des corrections sans rejeu, et les corps couplés comme l'écart du couplage restent ceux du serveur.
+         */
+        private static String couplage(Prediction boucle) {
+            double rotation = couplagesSuivis.stream().mapToDouble(c -> c[0]).max().orElse(Double.NaN);
+            double ecart = couplagesSuivis.stream().mapToDouble(c -> c[1]).max().orElse(Double.NaN);
+            boolean reussi = couplagesSuivis.size() >= 20 && tourDuDisque > 3.0 && boucle.matches() > 0
+                    && rotation < 0.05 && ecart < 0.05;
+            return String.format(Locale.ROOT, "COUPLAGE : %s — %d couplage(s) au bloc d'état, disque tourné de %.1f rad"
+                    + " (plus de 3) ; %d correction(s) comparées (au moins 20), pire écart de rotation d'un corps sur"
+                    + " joint %.4f rad (sous 0,05), pire écart du couplage %.4f (sous 0,05) ; %d correction(s) confirmées",
+                    reussi ? "réussi" : "ÉCHOUÉ", couplagesDuBloc, tourDuDisque, couplagesSuivis.size(), rotation,
+                    ecart, boucle.matches());
+        }
+
         /** Les ticks du client depuis le début de l'essai. */
         private static long ticksClient;
 
@@ -713,6 +780,7 @@ public final class EssaiPrediction {
                     }
                     dev.axion.physics.AssemblyStateView.Errors e =
                             dev.axion.physics.AssemblyStateView.errors(predit, serveur);
+                    suivreLeCouplage(predit, serveur);
                     if (e != null && e.velocity() > 1.0 && corpsDivergents.size() < 12) {
                         corpsDivergents.add(corpsDivergents(tick, predit, serveur));
                     }
@@ -1187,6 +1255,9 @@ public final class EssaiPrediction {
             rapport.add(tauxGlissant());
             rapport.add(t415(boucle));
             rapport.add(t416(boucle));
+            if (couplagesDuBloc > 0) {
+                rapport.add(couplage(boucle));
+            }
             rapport.add(vueAuClient);
             if (GEL_CLIENT) {
                 rapport.add(gel(boucle));
@@ -1330,7 +1401,13 @@ public final class EssaiPrediction {
             }
         }
 
-        /** La hauteur dessinée du véhicule avant le changement d'échelle, et la dernière vue. */
+        /**
+         * La hauteur dessinée se relit ce nombre de ticks après le facteur vu : le véhicule roule encore droit sur la piste,
+         * avant le virage. La boîte est alignée sur le monde ; lue au dernier tick, elle mesurait l'attitude d'une voiture
+         * tombée au bord de la piste, pas sa taille.
+         */
+        private static final int MESURE_TAILLE = 20;
+        /** La hauteur dessinée du véhicule avant le changement d'échelle, et {@link #MESURE_TAILLE} ticks après. */
         private static double tailleAvant;
         private static double tailleApres;
         /** Le tick où le client voit le facteur demandé, et celui où son monde prédit s'ouvre sur la variante ; -1 avant. */
@@ -1338,6 +1415,12 @@ public final class EssaiPrediction {
         private static int tickVariante = -1;
         private static String varianteOuverte = "";
         private static boolean predisaitAvantEchelle;
+        /**
+         * Les ticks sans monde prédit entre le facteur vu et la variante ouverte. La prédiction suit le changement sans se
+         * couper : une coupure pour latence rouvrait le monde sur la variante et faisait passer un client qui ne la suivait
+         * pas (précision du 2026-12-11 d'ADR-189).
+         */
+        private static int sansMondeEchelle;
 
         private static void suivreLEchelle(AxionEntity vehicule) {
             if (tick < ATTENTE) {
@@ -1352,18 +1435,23 @@ public final class EssaiPrediction {
             }
             String ouverte = ClientPrediction.openedDefinition();
             if (tickEchelle >= 0) {
-                tailleApres = vehicule.getBoundingBox().getYsize();
+                if (tick == tickEchelle + MESURE_TAILLE) {
+                    tailleApres = vehicule.getBoundingBox().getYsize();
+                }
                 if (tickVariante < 0 && ouverte != null && ouverte.contains("#scale=")) {
                     tickVariante = tick;
                     varianteOuverte = ouverte;
+                }
+                if (tickVariante < 0 && !ClientPrediction.predicting()) {
+                    sansMondeEchelle++;
                 }
             }
         }
 
         /**
          * {@return le verdict du changement d'échelle au volant (ADR-189)} Le client voit le facteur, dessine le véhicule
-         * à sa taille nouvelle, rouvre son monde prédit sur la variante sans proxy périmé, et ses corrections se resserrent
-         * une fois la reprise passée.
+         * à sa taille nouvelle, passe son monde prédit sur la variante sans un tick coupé ni proxy périmé, et ses
+         * corrections se resserrent une fois la reprise passée.
          */
         private static String echelle() {
             int perimes = ClientPrediction.staleProxies();
@@ -1371,15 +1459,15 @@ public final class EssaiPrediction {
             double[] apres = ecarts.stream().filter(e -> tickVariante >= 0 && e[3] >= tickVariante + REPRISE)
                     .mapToDouble(e -> e[0]).toArray();
             double pire = java.util.Arrays.stream(apres).max().orElse(Double.NaN);
-            boolean reussi = tickEchelle > 0 && tickVariante >= 0 && predisaitAvantEchelle && perimes == 0
-                    && Math.abs(rapport - ECHELLE_CLIENT) <= 0.05 * ECHELLE_CLIENT && apres.length >= 10 && pire < 0.3
+            boolean reussi = tickEchelle > 0 && tickVariante >= 0 && predisaitAvantEchelle && sansMondeEchelle == 0
+                    && perimes == 0 && Math.abs(rapport - ECHELLE_CLIENT) <= 0.05 * ECHELLE_CLIENT && apres.length >= 10 && pire < 0.3
                     && imagesApresChangement > 0 && imagesEnBoite == 0;
-            return String.format(Locale.ROOT, "ECHELLE : %s — facteur %.2f vu au tick %d, monde prédit rouvert sur %s au"
-                    + " tick %d, taille dessinée ×%.3f (à 5 %% près), %d proxy(s) périmé(s), %d image(s) en boîte de"
+            return String.format(Locale.ROOT, "ECHELLE : %s — facteur %.2f vu au tick %d, monde prédit passé sur %s au"
+                    + " tick %d, %d tick(s) sans monde prédit entre les deux (aucun), taille dessinée ×%.3f (à 5 %% près), %d proxy(s) périmé(s), %d image(s) en boîte de"
                     + " repli sur %d depuis (aucune, CAP-33) ; %d correction(s) après la reprise, pire écart %.4f m (au"
                     + " moins 10, sous 0,3 m)", reussi ? "réussi" : "ÉCHOUÉ",
-                    ECHELLE_CLIENT, tickEchelle, varianteOuverte.isEmpty() ? "?" : varianteOuverte, tickVariante, rapport,
-                    perimes, imagesEnBoite, imagesApresChangement, apres.length, pire);
+                    ECHELLE_CLIENT, tickEchelle, varianteOuverte.isEmpty() ? "?" : varianteOuverte, tickVariante,
+                    sansMondeEchelle, rapport, perimes, imagesEnBoite, imagesApresChangement, apres.length, pire);
         }
 
         /** La prédiction a tourné avant le gel ; la position au premier relevé. */

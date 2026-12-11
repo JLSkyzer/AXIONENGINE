@@ -64,11 +64,18 @@ public final class PredictedWorld implements AutoCloseable {
         if (materials != null) {
             world.pending.setPhysicsMaterials(materials.entries(), materials.count());
         }
-        // ADR-192 D5 : le véhicule prédit est piloté par définition ; un palier SAFE du client ne le fige pas.
-        world.pending.createAssembly(handle, GENERATION, dimension, position, rotation, definition)
-                .setStateExport(handle, GENERATION, true)
-                .setPiloted(handle, GENERATION, true);
+        world.create(handle, position, rotation, definition);
         return world;
+    }
+
+    /** Crée avant le pas suivant le corps du véhicule, ou d'un membre, son état exporté à chaque pas. */
+    private void create(int body, double[] position, float[] rotation, long definition) {
+        pending.createAssembly(body, GENERATION, dimension, position, rotation, definition)
+                .setStateExport(body, GENERATION, true);
+        if (body == handle) {
+            // ADR-192 D5 : le véhicule prédit est piloté par définition ; un palier SAFE du client ne le fige pas.
+            pending.setPiloted(body, GENERATION, true);
+        }
     }
 
     /** {@return le rang du véhicule prédit} */
@@ -99,8 +106,35 @@ public final class PredictedWorld implements AutoCloseable {
         if (member == handle || !members.add(member)) {
             return;
         }
-        pending.createAssembly(member, GENERATION, dimension, position, rotation, definition)
-                .setStateExport(member, GENERATION, true);
+        create(member, position, rotation, definition);
+    }
+
+    /**
+     * Refait le corps du véhicule, ou d'un membre, sur une autre definition compilée, au même rang (ADR-189 D4) : la
+     * variante d'un facteur d'échelle. Les tuiles, les proxies et les autres corps restent ; les attaches du corps retiré
+     * partent avec lui. Le retrait part aussitôt, seul — la frontière applique les créations d'un flux avant ses
+     * retraits, et un rang créé puis retiré dans le même y serait perdu —, la création au pas suivant, où l'appelant
+     * rend aussi l'état du serveur. Sans effet pour un rang que ce monde ne tient pas.
+     *
+     * @param body le rang du véhicule ou d'un membre
+     * @param position sa position monde, en blocs
+     * @param rotation sa rotation, quaternion {@code x, y, z, w}
+     * @param definition l'empreinte de la definition compilée
+     * @throws IllegalStateException si le monde est fermé
+     */
+    public void recreate(int body, double[] position, float[] rotation, long definition) {
+        if (closed) {
+            throw new IllegalStateException("monde prédit fermé");
+        }
+        if (body != handle && !members.contains(body)) {
+            return;
+        }
+        if (pending.count() > 0) {
+            simulation.tick(++tick, pending, 0L);
+        }
+        simulation.tick(++tick, new SimCommandStream().removeAssembly(body, GENERATION), 0L);
+        pending = new SimCommandStream();
+        create(body, position, rotation, definition);
     }
 
     /**

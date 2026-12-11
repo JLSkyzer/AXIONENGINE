@@ -45,6 +45,8 @@ import org.slf4j.Logger;
  *   <li>Le monde prédit s'ouvre à la première correction reçue pour le véhicule dont le joueur tient le siège
  *       {@code driver}, et en reprend l'état ; il se ferme quand le joueur en sort, ou que la prédiction est
  *       coupée.</li>
+ *   <li>Une assembly prédite qui change de facteur d'échelle est refaite sur sa variante sans que le monde se ferme ;
+ *       une definition remplacée ou rechargée le rouvre (ADR-189 D4).</li>
  *   <li>Chaque entrée envoyée s'y applique aussitôt ({@link Prediction#advance}) ; chaque correction se réconcilie
  *       ({@link Prediction#reconcile}).</li>
  *   <li>Il ne s'ouvre pas sur une connexion en mémoire (un contexte natif par processus, R-450 : le client y partage
@@ -69,9 +71,8 @@ public final class ClientPrediction {
     private static ClientProxies proxies;
     private static AxionEntity vehicle;
     private static int rootNode;
-    /** La definition sur laquelle {@link #world} a été ouvert, et l'empreinte de son contenu. */
-    private static String openedDefinition;
-    private static String openedSha;
+    /** Ce sur quoi le véhicule et chaque membre sont bâtis dans le monde prédit (ADR-189 D4). */
+    private static final dev.axion.net.PredictedBuilds builds = new dev.axion.net.PredictedBuilds();
     /** Le dernier pas du monde prédit. */
     private static PredictedWorld.Step lastStep;
     /** L'état du corps racine au dernier pas qui l'a rapporté : un corps endormi ne l'est plus. */
@@ -379,6 +380,9 @@ public final class ClientPrediction {
         if (vehicle != assembly && !open(assembly, level)) {
             return;
         }
+        if (!followDefinitions(prediction, level)) {
+            return;
+        }
         lastServerState = correction.states().get(0).bytes();
         followEnsemble(level, correction);
         List<EnsembleState.Member> serverEnsemble = new java.util.ArrayList<>();
@@ -429,6 +433,83 @@ public final class ClientPrediction {
             correctionRate.record(prediction.replays() + prediction.accepted() > divergedBefore);
         }
         recreateIfIrreconcilable();
+    }
+
+    /**
+     * ADR-189 D4 : une assembly du monde prédit lit une autre definition que celle sur laquelle elle y est bâtie. Un
+     * facteur d'échelle qui change la refait sur sa variante, au même rang : la boucle, la piste, les tuiles et les
+     * proxies restent, la correction en cours rend l'état du serveur et rejoue les entrées en attente, et l'écart à
+     * l'écran se résorbe comme un rejeu. Un autre document — rechargé ou remplacé — peut changer les variables, les
+     * sièges et les roues : le monde prédit se rouvre.
+     *
+     * @return faux s'il s'est rouvert sans pouvoir l'être : la correction n'a plus de monde
+     */
+    private static boolean followDefinitions(Prediction prediction, ClientLevel level) {
+        List<Integer> changed = builds.outdated(id -> predictedEntity(id).readDefinition());
+        if (changed.isEmpty()) {
+            return true;
+        }
+        for (int id : changed) {
+            if (!builds.rescaled(id, predictedEntity(id).readDefinition())) {
+                AxionEntity driven = vehicle;
+                close();
+                return open(driven, level);
+            }
+        }
+        AxionRuntime runtime = RuntimeAccess.get();
+        boolean rebuilt = false;
+        for (int id : changed) {
+            AxionEntity entity = predictedEntity(id);
+            Definition definition = entity.readDefinition();
+            DefinitionCompiler.Summary summary = runtime.compiledDefinition(definition.id()).orElse(null);
+            if (summary == null) {
+                // La variante n'est pas encore compilée chez ce client : la correction suivante la refera.
+                continue;
+            }
+            if (!rebuilt) {
+                // Les attaches d'un corps retiré partent avec lui : toutes se défont, et se reposent à la longueur et aux
+                // repères que la correction en cours rend (followEnsemble).
+                attached.forEach(world::detach);
+                attached.clear();
+                rebuilt = true;
+            }
+            Quaternionf rotation = entity.orientation();
+            double[] position = {entity.getX(), entity.getY(), entity.getZ()};
+            float[] facing = {rotation.x(), rotation.y(), rotation.z(), rotation.w()};
+            if (entity == vehicle && lastRoot != null) {
+                position = lastRoot.position();
+                facing = lastRoot.rotation();
+            }
+            world.recreate(id, position, facing, definition.hash());
+            builds.built(id, definition);
+            if (entity == vehicle) {
+                rootNode = summary.rootNode();
+                forgetBodyState();
+            } else {
+                members.put(id, new Member(entity, members.get(id).track(), summary.rootNode()));
+            }
+            LOGGER.info("AXION : prédiction : entité {} refaite sur {}", id, definition.id());
+        }
+        if (rebuilt) {
+            prediction.invalidate();
+        }
+        return true;
+    }
+
+    /** {@return le véhicule prédit, ou le membre de ce rang} */
+    private static AxionEntity predictedEntity(int id) {
+        return id == vehicle.getId() ? vehicle : members.get(id).entity();
+    }
+
+    /** Ce que le monde prédit tenait du corps du véhicule : un corps neuf repart des paramètres et des couples. */
+    private static void forgetBodyState() {
+        sentFields = null;
+        sentGears = null;
+        stateBefore = null;
+        resultBefore = null;
+        settled = null;
+        sentTorques = null;
+        torquesUnknown = false;
     }
 
     /** Un joint que la restauration n'a pu recoudre : le monde prédit se ferme, et se rouvre à la correction suivante. */
@@ -605,9 +686,9 @@ public final class ClientPrediction {
         return proxies == null ? List.of() : List.copyOf(proxies.posed());
     }
 
-    /** {@return la definition sur laquelle le monde prédit est ouvert, {@code null} sans} Les essais la lisent. */
+    /** {@return la definition sur laquelle le véhicule du monde prédit est bâti, {@code null} sans} Les essais la lisent. */
     public static String openedDefinition() {
-        return world == null ? null : openedDefinition;
+        return world == null ? null : builds.id(vehicle.getId());
     }
 
     /** {@return les proxies d'assemblies bâtis sur une definition qui n'est plus celle de leur assembly} */
@@ -759,6 +840,7 @@ public final class ClientPrediction {
         for (Integer gone : new java.util.ArrayList<>(members.keySet())) {
             if (!wanted.contains(gone)) {
                 world.removeMember(gone);
+                builds.forget(gone);
                 members.remove(gone).entity().predictWith(null);
                 leaving.add(gone);
             }
@@ -781,6 +863,7 @@ public final class ClientPrediction {
                     new float[] {rotation.x(), rotation.y(), rotation.z(), rotation.w()}, definition.hash());
             PredictedTrack memberTrack = new PredictedTrack(Interpolation.of(runtime.outcome().config()));
             members.put(id, new Member(entity, memberTrack, summary.rootNode()));
+            builds.built(id, definition);
             entity.predictWith(memberTrack);
         }
         // Les attaches entre le véhicule et ses membres prédits, et celles d'un membre au monde.
@@ -869,8 +952,7 @@ public final class ClientPrediction {
                 new float[] {rotation.x(), rotation.y(), rotation.z(), rotation.w()}, definition.hash());
         vehicle = assembly;
         rootNode = summary.rootNode();
-        openedDefinition = definition.id();
-        openedSha = definition.sha256();
+        builds.built(assembly.getId(), definition);
         lastStep = null;
         lastRoot = null;
         bodiesAfter.clear();
@@ -878,14 +960,8 @@ public final class ClientPrediction {
         track = new PredictedTrack(Interpolation.of(runtime.outcome().config()));
         pacing = new dev.axion.net.InputPacing();
         variables = predictedVariables(assembly);
-        sentFields = null;
-        sentGears = null;
-        stateBefore = null;
-        resultBefore = null;
-        settled = null;
+        forgetBodyState();
         surfaces.clear();
-        sentTorques = null;
-        torquesUnknown = false;
         AxionConfig config = runtime.outcome().config();
         control = new dev.axion.entity.PredictedControl(new dev.axion.entity.ControllerRunner.Limits(
                 config.getInt("vehicle.controller_budget_ns"), (int) config.getInt("vehicle.controller_strikes")),
@@ -923,6 +999,7 @@ public final class ClientPrediction {
             member.entity().predictWith(null);
         }
         members.clear();
+        builds.clear();
         notProxies.clear();
         leaving.clear();
         attached.clear();

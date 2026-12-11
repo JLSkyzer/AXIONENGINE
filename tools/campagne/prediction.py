@@ -29,6 +29,9 @@ Avec --passager (CAP-14), un joueur simulé se tient sur le toit pendant la cond
 verdict PASSAGER dit à quelle vitesse le monde prédit pose son proxy. --passager-temoin joue la même piste sans lui, pour
 lire l'effet. Dans les deux, l'obstacle est garé de côté.
 
+Avec --couplage (CAP-34), le véhicule est celui à deux disques couplés par un engrenage : T-415, T-416 et le verdict
+COUPLAGE — les disques tournent, et le monde prédit les porte comme le serveur, écart du couplage compris.
+
 Avec --sol-mixte, les roues gauches passent un tronçon sur deux sur de la glace (ADR-180) : les verdicts T-415 et T-416
 valent sur ce sol, et le rapport dit les sections à plusieurs matériaux que le client coupe.
 
@@ -82,10 +85,12 @@ def arreter(processus: subprocess.Popen) -> None:
 
 def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           sol_mixte: bool = False, energie: bool = False, gel: bool = False,
-          tp: bool = False, echelle: float = 0.0, passager: str = "", observateur: bool = False) -> dict[str, str]:
+          tp: bool = False, echelle: float = 0.0, passager: str = "", observateur: bool = False,
+          couplage: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
-    defaut = "axion:test/vehicule_reservoir" if energie else "axion:test/vehicule"
+    defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
+              else "axion:test/vehicule")
     pose = os.environ.get("AXION_ESSAI_VEHICULE", defaut)
     vehicule = pose.rsplit("/", 1)[-1]
     nom = f"{vehicule}-{latence}-{gigue}" + ("-mixte" if sol_mixte else "") + (
@@ -194,7 +199,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     verdicts = {}
     attendus = (("RECHARGE",) if recharge else ("ENERGIE", "MOUILLE") if energie else ("GEL",) if gel
                 else ("TP",) if tp else VERDICTS + ("ECHELLE",) if echelle
-                else VERDICTS + ("PASSAGER",) if passager == "1" else VERDICTS)
+                else VERDICTS + ("PASSAGER",) if passager == "1"
+                else VERDICTS + ("COUPLAGE",) if couplage else VERDICTS)
     for test in attendus:
         ligne = next((l for l in lignes if l.startswith(test + " : ")), None)
         if ligne is None:
@@ -223,6 +229,8 @@ def main() -> int:
                         help="figer le véhicule en pleine conduite (ADR-183 D3) ; seul le verdict GEL compte")
     parser.add_argument("--tp", action="store_true",
                         help="téléporter le véhicule conduit au loin (ADR-183 D2) ; seul le verdict TP compte")
+    parser.add_argument("--couplage", action="store_true",
+                        help="véhicule à deux disques couplés (CAP-34) ; T-415, T-416 et le verdict COUPLAGE")
     parser.add_argument("--echelle", type=float, metavar="FACTEUR",
                         help="changer l'échelle du véhicule en pleine conduite (ADR-189) ; seul le verdict ECHELLE compte")
     parser.add_argument("--passager", action="store_const", const="1", default="", dest="passager",
@@ -241,7 +249,7 @@ def main() -> int:
         try:
             verdicts = essai(latence, gigue, arguments.film, arguments.recharge, arguments.sol_mixte,
                              arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
-                             arguments.observateur)
+                             arguments.observateur, arguments.couplage)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}")
             echecs += 1

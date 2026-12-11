@@ -39,12 +39,13 @@ import org.joml.Vector3d;
  * </ul>
  *
  * <p>Le choix se refait à chaque pas d'une entrée neuve, dans {@code net.prediction_proxy_radius} autour du véhicule.
- * Thread du client seul.
+ * Le proxy d'une assembly qui lit une autre definition — un autre facteur d'échelle, un contenu rechargé (ADR-189 D4) —
+ * est retiré à ce pas et refait au suivant. Thread du client seul.
  */
 final class ClientProxies {
 
     /** Un proxy d'assembly vivant dans le monde prédit : son handle est l'id de son entité. */
-    private record Proxy(AxionEntity entity, int rootNode, String sha256) {}
+    private record Proxy(AxionEntity entity, int rootNode) {}
 
     /** Ce qui porte une entité, et sa place dans le repère d'un de ses corps. */
     private record Carried(AxionEntity assembly, int body, double[] local, long tick) {}
@@ -65,6 +66,8 @@ final class ClientProxies {
     private final AxionRuntime runtime;
     private final long dimension;
     private final Map<Integer, Proxy> assemblies = new LinkedHashMap<>();
+    /** Ce sur quoi chaque proxy est bâti. */
+    private final dev.axion.net.PredictedBuilds builds = new dev.axion.net.PredictedBuilds();
     private List<SimCommandStream.EntityProxy> entities = List.of();
     private List<SimCommandStream.EntityProxy> posed = List.of();
     /** Les entités qu'une assembly du monde prédit porte, par identifiant réseau (R-717). */
@@ -92,15 +95,9 @@ final class ClientProxies {
         return assemblies.containsKey(id);
     }
 
-    /** {@return les proxies bâtis sur une definition qui n'est plus celle de leur assembly} */
+    /** {@return les proxies bâtis sur une definition qui n'est plus celle que lit leur assembly} */
     int stale() {
-        return (int) assemblies.values().stream().filter(this::outdated).count();
-    }
-
-    /** Vrai si l'assembly d'un proxy se lit désormais sous un autre contenu de definition. */
-    private boolean outdated(Proxy proxy) {
-        return runtime.definitions().get(proxy.entity().definitionId())
-                .map(definition -> !definition.sha256().equals(proxy.sha256())).orElse(false);
+        return builds.outdated(id -> assemblies.get(id).entity().readDefinition()).size();
     }
 
     /**
@@ -128,8 +125,15 @@ final class ClientProxies {
         }
         for (Iterator<Map.Entry<Integer, Proxy>> it = assemblies.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<Integer, Proxy> entry = it.next();
-            if (!wanted.containsKey(entry.getKey())) {
-                out.removeAssembly(entry.getKey(), PredictedWorld.GENERATION);
+            int id = entry.getKey();
+            // Un proxy périmé part à ce pas et se refait au suivant : la frontière applique les créations d'un flux avant
+            // ses retraits. Il reste tant que ce client n'a pas compilé la definition nouvelle.
+            Definition now = entry.getValue().entity().readDefinition();
+            boolean outdated = builds.outdated(id, now) && runtime.compiledDefinition(now.id()).isPresent();
+            if (!wanted.containsKey(id) || outdated) {
+                out.removeAssembly(id, PredictedWorld.GENERATION);
+                builds.forget(id);
+                wanted.remove(id);
                 it.remove();
             }
         }
@@ -139,7 +143,7 @@ final class ClientProxies {
             }
             Definition definition = other.readDefinition();
             DefinitionCompiler.Summary summary = definition == null ? null
-                    : runtime.compiledDefinition(definition.id().toString()).orElse(null);
+                    : runtime.compiledDefinition(definition.id()).orElse(null);
             if (summary == null) {
                 // Une definition que ce client n'a pas compilée : rien à poser, la correction du serveur rattrape.
                 continue;
@@ -148,7 +152,8 @@ final class ClientProxies {
             out.createKinematicAssembly(other.getId(), PredictedWorld.GENERATION, dimension,
                     new double[] {other.getX(), other.getY(), other.getZ()},
                     new float[] {rotation.x(), rotation.y(), rotation.z(), rotation.w()}, definition.hash());
-            assemblies.put(other.getId(), new Proxy(other, summary.rootNode(), definition.sha256()));
+            assemblies.put(other.getId(), new Proxy(other, summary.rootNode()));
+            builds.built(other.getId(), definition);
         }
         // R-717 : une entité portée se pose à sa place sur son support, comme au serveur ; lue là où le client la voit, elle
         // serait un corps sans vitesse au travers du véhicule qui la porte.
@@ -284,6 +289,7 @@ final class ClientProxies {
             out.removeAssembly(handle, PredictedWorld.GENERATION);
         }
         assemblies.clear();
+        builds.clear();
         entities = List.of();
         posed = List.of();
         carried = Map.of();

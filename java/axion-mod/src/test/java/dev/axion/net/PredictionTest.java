@@ -110,6 +110,27 @@ class PredictionTest {
     }
 
     @Test
+    @DisplayName("ADR-189 D4 : le monde prédit refait sous la boucle, même une correction égale reprend et rejoue")
+    void mondeRefait() {
+        long[] clock = {0};
+        Prediction prediction = new Prediction(() -> clock[0], 10 * MS);
+        Mobile client = new Mobile(clock, 0);
+        Mobile serveur = new Mobile(new long[1], 0);
+        envoyer(prediction, client, clock, 0, 1f, 1f, 0.5f, 0f);
+        serveur.step(0, gaz(1f));
+        byte[] etat = serveur.step(0, gaz(1f));
+        // Le monde est refait, au repos : ses états d'avant ne disent plus rien de lui.
+        client.position = 0;
+        client.speed = 0;
+        prediction.invalidate();
+        Prediction.Reconciliation bilan = prediction.reconcile(client, 7, 1, etat);
+        assertEquals(Prediction.Outcome.REPLAYED, bilan.outcome(), "une correction égale à un état d'avant");
+        assertEquals(2, bilan.replayed(), "les deux entrées non acquittées, sur le monde refait");
+        serveur.step(2, gaz(0.5f));
+        assertArrayEquals(serveur.step(3, gaz(0f)), client.state(), "l'état du serveur, puis les entrées en attente");
+    }
+
+    @Test
     @DisplayName("D5 : un écart reprend l'état du serveur et rejoue les entrées postérieures, au résultat exact")
     void rejeu() {
         long[] clock = {0};

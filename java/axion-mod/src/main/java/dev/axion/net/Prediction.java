@@ -262,9 +262,7 @@ public final class Prediction {
     }
 
     private Reconciliation acceptWithoutReplay(long start) {
-        for (Entry entry : history) {
-            entry.predicted = null;
-        }
+        invalidate();
         accepted++;
         return new Reconciliation(Outcome.ACCEPTED, 0, clock.getAsLong() - start);
     }
@@ -319,6 +317,16 @@ public final class Prediction {
         }
         double sample = (now - sentNanos) / 1e6;
         latencyMillis = latencyMillis < 0 ? sample : latencyMillis + SMOOTHING * (sample - latencyMillis);
+    }
+
+    /**
+     * Le monde prédit a été refait sous la boucle (ADR-189 D4) : les états gardés ne le décrivent plus. Les entrées
+     * restent : la correction suivante reprend l'état du serveur et les rejoue.
+     */
+    public void invalidate() {
+        for (Entry entry : history) {
+            entry.predicted = null;
+        }
     }
 
     /**
