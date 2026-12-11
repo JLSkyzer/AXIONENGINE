@@ -171,7 +171,12 @@ public final class EcouteursDeVieGameTests {
                                 "impulsion : " + vuDessus.impulse());
                         Contact vuSeule = contactDe(recus, seule, Contact.Kind.WORLD);
                         helper.assertTrue(vuSeule.otherAssembly() == null && vuSeule.otherEntity() == null
-                                && vuSeule.normal().y < -0.5, "le monde est dessous, normale vers lui : " + vuSeule.normal());
+                                && vuSeule.normal().y < -0.5, "le monde est dessous, normale vers lui : " + vuSeule.normal()
+                                + ", au point " + vuSeule.point() + " ; la caisse en " + seule.position()
+                                + ", la structure en " + helper.absoluteVec(Vec3.ZERO) + " ; impulsion "
+                                + vuSeule.impulse() + " ; " + recus.stream().filter(vu -> vu[0] == seule)
+                                        .map(vu -> ((Contact) vu[1]).kind() + " " + ((Contact) vu[1]).normal() + " "
+                                                + ((Contact) vu[1]).point()).toList());
                         helper.assertTrue(sourds.isEmpty(), "l'écouteur exigeant n'a rien reçu : " + sourds.size());
                     } finally {
                         ContentListeners.publishContacts(avant);

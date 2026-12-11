@@ -133,7 +133,8 @@ public final class ApiPubliqueGameTests {
     public static void adr191_UnRayonTrouveLaPieceEtUnSocketSaPlace(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
         AxionEntity remorque = AssembliesDeTest.poser(helper, "axion:test/remorque",
-                new Vec3(8.0, DESSUS_DALLE + 0.3, 8.0), new float[] {0f, 0f, 0f, 1f});
+                // Tournée de 30° : l'orientation d'un socket n'est pas l'identité.
+                new Vec3(8.0, DESSUS_DALLE + 0.3, 8.0), new float[] {0f, 0.25881905f, 0f, 0.9659258f});
         AxionEntity cube = AssembliesDeTest.poser(helper, "axion:test_cube", new Vec3(2.0, DESSUS_DALLE + 8.0, 2.0),
                 new float[] {0f, 0f, 0f, 1f});
         // Trois formes écartées sur un même corps : le rang de la forme touchée doit désigner son node.
@@ -161,6 +162,10 @@ public final class ApiPubliqueGameTests {
             var translation = attelage.worldTransform().getTranslation(new org.joml.Vector3f());
             helper.assertTrue(translation.distance((float) attendu.x(), (float) attendu.y(), (float) attendu.z())
                     < 1e-2f, "sa transformation : " + translation);
+            float[] tourne = attendu.rotation();
+            var rotation = attelage.worldTransform().getNormalizedRotation(new Quaternionf());
+            helper.assertTrue(Math.abs(rotation.dot(new Quaternionf(tourne[0], tourne[1], tourne[2], tourne[3]))) > 1.0f - 1e-4f,
+                    "son orientation : " + rotation + " attendu " + java.util.Arrays.toString(tourne));
             helper.assertTrue(vue.socket("rien").isEmpty(), "un socket non déclaré");
 
             var noms = AxionEntities.nodeNames(banc.definitionId()).orElseThrow();
@@ -190,6 +195,14 @@ public final class ApiPubliqueGameTests {
             helper.assertTrue(touche.part().equals(java.util.Optional.of("chassis"))
                     && touche.node().equals(java.util.Optional.of("chassis_collider")), "la pièce : " + touche);
 
+            // Un segment court, tout entier dans la boîte élargie de l'assembly, touche aussi.
+            Vec3 ras = touche.point().add(0.0, 0.1, 0.0);
+            Vec3 sous = touche.point().add(0.0, -0.1, 0.0);
+            var emprise = remorque.getBoundingBox().inflate(0.25);
+            helper.assertTrue(emprise.contains(ras) && emprise.contains(sous), "le segment court : " + emprise);
+            helper.assertTrue(rayonsExacts().raycast(helper.getLevel(), ras, sous).isPresent(),
+                    "un segment parti de la boîte ne touche rien");
+
             var chezLeClient = AssemblyRays.posed(remorque, depart, arrivee.subtract(depart));
             helper.assertTrue(chezLeClient != null, "la definition posée ne touche rien");
             var pose = AssemblyRays.describe(remorque, chezLeClient);
@@ -201,6 +214,25 @@ public final class ApiPubliqueGameTests {
                     "la remorque exclue");
             helper.assertTrue(rayonsExacts().raycast(helper.getLevel(), depart.add(20, 0, 0), arrivee.add(20, 0, 0))
                     .isEmpty(), "à côté de tout");
+            // Juste au-dessus de la remorque : dans sa boîte élargie, à côté de toutes ses formes.
+            var boite = remorque.getBoundingBox();
+            Vec3 frole = new Vec3(boite.minX - 1.0, boite.maxY + 0.1, boite.getCenter().z);
+            Vec3 plusLoin = new Vec3(boite.maxX + 1.0, boite.maxY + 0.1, boite.getCenter().z);
+            helper.assertTrue(rayonsExacts().raycast(helper.getLevel(), frole, plusLoin).isEmpty(),
+                    "un rayon qui frôle sans toucher");
+            helper.assertTrue(AssemblyRays.posed(remorque, frole, plusLoin.subtract(frole)) == null,
+                    "le même chez le client");
+            helper.assertTrue(rayonsExacts().raycast(helper.getLevel(), depart, depart).isEmpty(), "un segment nul");
+            for (Vec3[] segment : new Vec3[][] {{new Vec3(Double.NaN, 0, 0), arrivee},
+                    {depart, new Vec3(0, Double.POSITIVE_INFINITY, 0)}}) {
+                boolean refuse = false;
+                try {
+                    rayonsExacts().raycast(helper.getLevel(), segment[0], segment[1]);
+                } catch (IllegalArgumentException attendue) {
+                    refuse = true;
+                }
+                helper.assertTrue(refuse, "un point non fini passe : " + segment[0] + " " + segment[1]);
+            }
 
             Vec3 dedans = touche.point().add(0.0, -0.02, 0.0);
             Vec3 descente = new Vec3(0.0, -3.0, 0.0);
@@ -221,6 +253,8 @@ public final class ApiPubliqueGameTests {
                 var derriere = rayonsExacts()
                         .raycast(helper.getLevel(), depart.add(0, 1, 0), arrivee, devant.assembly()).orElseThrow();
                 helper.assertTrue(derriere.assembly().id().equals(remorque.getUUID()), "puis la remorque : " + derriere);
+                remorque.discard();
+                helper.assertTrue(!attelage.isValid(), "le socket d'une assembly retirée reste valide");
                 helper.succeed();
             });
         });
