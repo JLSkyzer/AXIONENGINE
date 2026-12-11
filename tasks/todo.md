@@ -3961,7 +3961,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            `SIM_OUT` 8), `WheelView.surface()`, prédiction, `/axion wear`. Essai à deux processus d'un contrôleur qui le lit
            fait le 2026-11-26 (`axion:test/vehicule_adherence`) ; corrigé : un rejeu recevait le sol d'un autre pas. À surveiller :
            sur cette piste, T-416 a échoué deux fois sur sept (téléportation au choc contre l'obstacle ou au démarrage).
-     - [ ] CAP-53, mesure et parallélisme. Serveur mesuré le 2026-11-25 (`tools/campagne/mesure.py`,
+     - [x] CAP-53, mesure et parallélisme. Serveur mesuré le 2026-11-25 (`tools/campagne/mesure.py`,
            `docs/mesures/CAP-53-serveur-2026-11-25.md`) : 20 TPS jusqu'à 128 véhicules ; budget de 3 ms dépassé à 128
            (gouverneur au palier 3) ; tout le pas sur le thread du serveur, pool `axion-job` à zéro. Client mesuré le
            2026-11-26 (`--client`, `docs/mesures/CAP-53-client-2026-11-26.md`) : environ 390 images/s à 128 véhicules à
@@ -3970,7 +3970,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            (`docs/mesures/CAP-53-sous-pas-2026-11-26.md`, rien de changé). Restaient : les autres sous-systèmes, une passe
            répétée avec joueurs, et l'ADR de l'extension du parallélisme (déterminisme C-16) avant tout code. Depuis :
            les autres sous-systèmes mesurés et l'extension tranchée par ADR-195 (voir « CAP-53 : mesurer les autres
-           sous-systèmes », plus bas). Reste : la passe répétée avec joueurs, absente des relevés de `docs/mesures/CAP-53-*` (relu le 2026-12-05).
+           sous-systèmes », plus bas). La passe avec joueurs, qui manquait, est faite le 2026-12-11 (A80).
      - [x] CAP-42 (2026-11-18) : `ContentCheck` dit non vérifiés, sans les refuser, les contrôleurs, widgets et
            paramètres d'addon dont le code ne se charge pas hors jeu (`VehicleExtensions.withoutCode()`).
      - [x] ADR-174, tranches 9a1 et 9a2 (2026-11-18) : schéma 7, `actions` d'une interaction (`hide_node`,
@@ -4354,7 +4354,10 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           mesuré (44 à 72,5 µs par couplage et par tick, `docs/mesures/ADR-203-couplage-dans-le-solveur-2026-12-11.md`), mutations (16 sur 16 au bloc, 9 sur 10 sur `couplings.rs`, le dernier équivalent). Q1 d'ADR-203 en attente de Killian (appliquée comme recommandé).
     - [x] T-415 verdissait un véhicule endormi par son réveil, pas par la conduite : critère au déplacement horizontal,
           0,25 mm (A76, précision d'ADR-168 du 2026-12-11, réversible).
-    - [ ] CAP-53 : refaire la campagne de mesures serveur avec des joueurs, A.7 à jour.
+    - [x] CAP-53 : campagne de mesures serveur refaite avec des joueurs (2026-12-11, A80 ;
+          `docs/mesures/CAP-53-serveur-joueurs-2026-12-11.md`, `mesure.py --clients 4`) : 20 TPS partout ; budget de
+          simulation dépassé dès 32 véhicules à couplage avec un corps posé chacun, gouverneur à `SAFE` — non corrigé,
+          question à Killian. A.7 : CAP-53 tenue pour M5.
     - [x] CAP-10 : confirmer la direction du regard d'un empty par un vrai export Blender — fait le 2026-12-11
           (Blender 5.3.1 sans fenêtre, six empties, écart nul ; ADR-170, 7e). La convention du guide est la bonne.
     - [ ] Avant le prononcé : statuts d'A.7 à jour, bilan de la DoD de M5 pour Killian ; au prononcé, CAP-52 : la

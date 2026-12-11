@@ -147,10 +147,23 @@ minecraft {
             // runServer, lancé sous AXION_MESURE et AXION_MESURE_CLIENT=1 (tools/campagne/mesure.py --client), relève la
             // durée de chaque image par palier, puis s'arrête.
             parent minecraft.runs.client
-            workingDirectory rootProject.file('.runs/essai-mesure')
+            // -PmesureClient=<k> (mesure.py --clients) : plusieurs clients côte à côte, chacun son dossier et son nom.
+            def numero = (project.findProperty('mesureClient') ?: '').toString()
+            workingDirectory rootProject.file(".runs/essai-mesure${numero}")
             property 'axion.mesure.client', 'true'
             property 'axion.souris.libre', 'true'
-            args '--width', '1920', '--height', '1080'
+            // Bridés, plusieurs clients tiennent sur la machine du serveur ; sans ces propriétés, la mesure du client.
+            property 'axion.mesure.images', (project.findProperty('mesureImages') ?: '260').toString()
+            property 'axion.mesure.distance', (project.findProperty('mesureDistance') ?: '20').toString()
+            args '--width', (project.findProperty('mesureLargeur') ?: '1920').toString(),
+                    '--height', (project.findProperty('mesureHauteur') ?: '1080').toString()
+            if (!numero.isEmpty()) {
+                args '--username', "Mesure${numero}"
+            }
+            // -PmesureXmx=<taille> : la limite du tas du client ; le défaut de la JVM (un quart de la mémoire) sinon.
+            if (project.hasProperty('mesureXmx')) {
+                jvmArg "-Xmx${project.property('mesureXmx')}"
+            }
             // -PmesureProfil (mesure.py --profil) : un enregistrement JFR du client, pour dire où passe son temps.
             if (project.hasProperty('mesureProfil')) {
                 jvmArg "-XX:StartFlightRecording=settings=profile,filename=${rootProject.file('.runs/essai-mesure/profil.jfr')},dumponexit=true"
@@ -790,7 +803,7 @@ tasks.matching { it.name == 'runEssaiClientPrediction' }.configureEach {
 tasks.matching { it.name == 'runEssaiClientMesure' }.configureEach {
     standardInput = new ByteArrayInputStream("n${System.lineSeparator()}".getBytes('US-ASCII'))
     doFirst {
-        clientSilencieux(rootProject.file('.runs/essai-mesure'))
+        clientSilencieux(rootProject.file(".runs/essai-mesure${project.findProperty('mesureClient') ?: ''}"))
     }
 }
 

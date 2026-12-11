@@ -264,6 +264,9 @@ jobs:
       - name: test-unit (outils)
         run: python3 -B tools/bench/test_bench.py
 
+      - name: test-unit (mesure CAP-53)
+        run: python3 -B tools/campagne/test_mesure.py
+
       # `gradlew build` enchaine codegen (T-005, codegen-parity), la compilation
       # Java, la suite JUnit — dont T-007, T-014, T-020..T-023 et R-2392 —,
       # la Javadoc d'axion-api (doclint complet, -Werror : « API documentee », 37.2),

@@ -4,9 +4,15 @@ import dev.axion.AxionMod;
 import dev.axion.api.vehicle.DriverInput;
 import dev.axion.physics.DegradationGauges;
 import dev.axion.physics.StepBreakdown;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryPoolMXBean;
+import java.lang.management.MemoryType;
+import java.lang.management.MemoryUsage;
 import java.lang.management.ThreadMXBean;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,8 +20,13 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -23,6 +34,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
@@ -50,6 +62,15 @@ import org.slf4j.LoggerFactory;
  * <p>Sous {@code AXION_MESURE_CLIENT=1} ({@code mesure.py --client}), le serveur attend un joueur, le pose en spectateur
  * devant la grille, ouvre la première fenêtre après {@value #CHARGEMENT} ticks, et lui dit chaque marque : son client la
  * relève ({@link MesureClient}).
+ *
+ * <p>Sous {@code AXION_MESURE_CLIENTS=n} ({@code mesure.py --clients n}), le serveur attend n vrais joueurs : à chaque
+ * palier, ceux des véhicules les plus proches du milieu de la grille les reçoivent au volant — leur client conduit
+ * ({@link MesureClient}), le serveur ne leur commande plus rien —, les autres volent au-dessus du milieu.
+ *
+ * <p>{@code AXION_MESURE_VEHICULE} choisit la definition conduite ({@code mesure.py --vehicule}), et
+ * {@code AXION_MESURE_CORPS=r} ({@code --corps r}) pose à côté de la grille r corps rigides par véhicule, au sol, une
+ * partie à cheval sur la jointure de deux sections, tenus éveillés par une impulsion infime tous les {@value #REVEIL}
+ * ticks : ce que coûtent les contacts d'un corps posé (ADR-202).
  */
 @Mod.EventBusSubscriber(modid = AxionMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class MesurePerformance {
@@ -57,8 +78,22 @@ public final class MesurePerformance {
     private static final Logger LOGGER = LoggerFactory.getLogger("AXION mesure");
 
     private static final String PALIERS = System.getenv("AXION_MESURE");
-    private static final String VEHICULE = "axion:test/vehicule";
+    private static final String VEHICULE = System.getenv().getOrDefault("AXION_MESURE_VEHICULE", "axion:test/vehicule");
     private static final boolean CLIENT = "1".equals(System.getenv("AXION_MESURE_CLIENT"));
+    /** Les vrais joueurs attendus ({@code AXION_MESURE_CLIENTS}) ; zéro, aucun. */
+    private static final int CLIENTS = Integer.parseInt(System.getenv().getOrDefault("AXION_MESURE_CLIENTS", "0"));
+    /** Le rapport des corps posés aux véhicules ({@code AXION_MESURE_CORPS}) ; zéro, aucun. */
+    private static final double CORPS = Double.parseDouble(System.getenv().getOrDefault("AXION_MESURE_CORPS", "0"));
+    private static final String CORPS_POSE = "axion:test/echelle/cube_entier";
+    /** Une impulsion tous les tant de ticks tient un corps posé éveillé : il s'endort après dix (0,5 s). */
+    private static final int REVEIL = 5;
+    /** L'impulsion, en N·s, vers le haut : assez pour réveiller, trop peu pour décoller. */
+    private static final double IMPULSION = 0.001;
+    /** Les ticks entre deux tentatives d'asseoir les conducteurs. */
+    private static final int ASSEOIR = 10;
+    private static final List<AxionEntity> POSES = new ArrayList<>();
+    /** Le véhicule de chaque joueur au volant. */
+    private static final Map<UUID, AxionEntity> PILOTES = new LinkedHashMap<>();
     /** Les ticks laissés au client posé à son point de vue pour charger le monde. */
     private static final int CHARGEMENT = 400;
     /** Au plus tant de ticks pour qu'il parte après la dernière fenêtre ; le serveur s'arrête ensuite. */
@@ -124,7 +159,32 @@ public final class MesurePerformance {
     private static int palierGouverneur;
     private static double parcours;
 
+    private static long debutDeTick;
+    /** La durée de chaque tick de la fenêtre, du premier écouteur de son début au dernier de sa fin, en ms. */
+    private static final List<Double> TICKS = new ArrayList<>();
+    /** La part de ce temps passée dans les écouteurs de fin de tick : le pas d'AXION, ses états et ses instantanés. */
+    private static final List<Double> FINS = new ArrayList<>();
+    private static final List<Double> ENVOIS = new ArrayList<>();
+    private static final List<Double> SUIVIES = new ArrayList<>();
+    private static final List<Double> TAS = new ArrayList<>();
+    private static final TreeMap<Integer, Integer> TICKS_PAR_PALIER = new TreeMap<>();
+    private static long octetsDebut;
+    private static long gcNombreDebut;
+    private static long corpsActifsMax;
+    private static int joueursMin;
+    private static long ticksPilotes;
+    private static double parcoursPilotes;
+    private static final Map<UUID, long[]> SEQUENCES = new LinkedHashMap<>();
+
     private MesurePerformance() {}
+
+    /** @param event le début d'un tick du serveur, avant tout écouteur */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void ouvrirLeTick(TickEvent.ServerTickEvent event) {
+        if (PALIERS != null && event.phase == TickEvent.Phase.START) {
+            debutDeTick = System.nanoTime();
+        }
+    }
 
     /** @param event la fin d'un tick du serveur, avant tout écouteur d'AXION */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -140,6 +200,8 @@ public final class MesurePerformance {
         if (PALIERS == null || event.phase != TickEvent.Phase.END) {
             return;
         }
+        // Avant tout travail de la mesure : ce que le tick, puis ses écouteurs de fin, ont pris.
+        long arrivee = System.nanoTime();
         MinecraftServer serveur = event.getServer();
         ServerLevel monde = serveur.overworld();
         if (depart >= 0) {
@@ -152,6 +214,9 @@ public final class MesurePerformance {
         if (CLIENT && attente <= CHARGEMENT && !spectateurPret(serveur, monde)) {
             return;
         }
+        if (CLIENTS > 0 && attente <= CHARGEMENT && !joueursPrets(serveur)) {
+            return;
+        }
         if (paliers == null) {
             paliers = Arrays.stream(PALIERS.split(",")).map(String::trim).mapToInt(Integer::parseInt).toArray();
             preparer(monde);
@@ -162,7 +227,20 @@ public final class MesurePerformance {
         }
         if (tick == 0) {
             completer(monde, paliers[palier]);
+            poserLesCorps(monde, (int) Math.ceil(CORPS * paliers[palier]));
+            liberer(serveur, monde);
             LOGGER.info("[mesure] palier {} véhicules : établissement", paliers[palier]);
+        }
+        if (CLIENTS > 0 && tick == LACHER) {
+            attribuer(serveur);
+        }
+        if (CLIENTS > 0 && tick > LACHER && tick < ETABLIR && tick % ASSEOIR == 0) {
+            asseoir(serveur);
+        }
+        if (tick % REVEIL == 0) {
+            for (AxionEntity corps : POSES) {
+                ForgeAxionApi.view(corps).applyImpulse(new Vec3(0.0, IMPULSION, 0.0), null);
+            }
         }
         if (PORTES > 0 && tick == LACHER) {
             lacher(monde);
@@ -177,6 +255,9 @@ public final class MesurePerformance {
         }
         if ((PORTES == 0 && JOUEURS == 0) || tick >= PARTIR) {
             for (AxionEntity vehicule : VEHICULES) {
+                if (PILOTES.containsValue(vehicule)) {
+                    continue;
+                }
                 ForgeAxionApi.view(vehicule).vehicle().ifPresent(commande -> commande.drive(
                         new DriverInput(0.3, 0, 0.45, 0, 0, 1)));
             }
@@ -188,10 +269,12 @@ public final class MesurePerformance {
             return;
         }
         if (tick == ETABLIR) {
-            commencer();
+            commencer(serveur);
             LOGGER.info("[mesure] debut {} pid {}", paliers[palier], ProcessHandle.current().pid());
             dire(serveur, "debut " + paliers[palier]);
         } else if (tick > ETABLIR && tick <= ETABLIR + RELEVER) {
+            TICKS.add((arrivee - debutDeTick) / 1e6);
+            FINS.add((arrivee - debutDeFin) / 1e6);
             relever(serveur, tick - ETABLIR);
             if (tick == ETABLIR + RELEVER) {
                 LOGGER.info("[mesure] fin {}", paliers[palier]);
@@ -208,7 +291,7 @@ public final class MesurePerformance {
         tick = -1;
         if (palier == paliers.length) {
             LOGGER.info("[mesure] terminee");
-            if (CLIENT) {
+            if (CLIENT || CLIENTS > 0) {
                 dire(serveur, "terminee");
                 depart = 0;
             } else {
@@ -320,8 +403,103 @@ public final class MesurePerformance {
         return ++attente > CHARGEMENT;
     }
 
+    /** Attend les joueurs de la mesure, les met en créatif et en vol, puis compte leur temps de chargement. */
+    private static boolean joueursPrets(MinecraftServer serveur) {
+        List<ServerPlayer> joueurs = serveur.getPlayerList().getPlayers();
+        if (joueurs.size() < CLIENTS) {
+            attente = 0;
+            return false;
+        }
+        if (attente == 0) {
+            for (ServerPlayer joueur : joueurs) {
+                joueur.setGameMode(GameType.CREATIVE);
+                enVol(serveur.overworld(), joueur, 0.0, 0.0);
+            }
+        }
+        return ++attente > CHARGEMENT;
+    }
+
+    /** Pose un joueur en vol au-dessus d'un point : il observe sans toucher au sol ni aux véhicules. */
+    private static void enVol(ServerLevel monde, ServerPlayer joueur, double x, double z) {
+        joueur.getAbilities().flying = true;
+        joueur.onUpdateAbilities();
+        joueur.teleportTo(monde, x, SOL + 20.0, z, 0f, 40f);
+    }
+
+    /** Fait descendre les conducteurs du palier précédent et les remet en vol au-dessus du milieu de la grille. */
+    private static void liberer(MinecraftServer serveur, ServerLevel monde) {
+        if (CLIENTS == 0) {
+            return;
+        }
+        PILOTES.clear();
+        Vec3 milieu = milieu();
+        for (ServerPlayer joueur : serveur.getPlayerList().getPlayers()) {
+            joueur.stopRiding();
+            enVol(monde, joueur, milieu.x, milieu.z);
+        }
+    }
+
+    /** Le milieu des véhicules posés ; l'origine sans véhicule. */
+    private static Vec3 milieu() {
+        double x = 0;
+        double z = 0;
+        for (AxionEntity vehicule : VEHICULES) {
+            x += vehicule.getX();
+            z += vehicule.getZ();
+        }
+        int n = Math.max(1, VEHICULES.size());
+        return new Vec3(x / n, SOL, z / n);
+    }
+
+    /**
+     * Donne un véhicule à chaque joueur : les plus proches du milieu, pour que leur portée de diffusion couvre le plus
+     * de la grille. Les joueurs sans véhicule restent en vol.
+     */
+    private static void attribuer(MinecraftServer serveur) {
+        Vec3 milieu = milieu();
+        List<AxionEntity> proches = new ArrayList<>(VEHICULES);
+        proches.sort(Comparator.comparingDouble(v -> v.position().distanceToSqr(milieu.x, v.getY(), milieu.z)));
+        int rang = 0;
+        for (ServerPlayer joueur : serveur.getPlayerList().getPlayers()) {
+            if (rang < proches.size()) {
+                PILOTES.put(joueur.getUUID(), proches.get(rang++));
+            }
+        }
+        asseoir(serveur);
+    }
+
+    /** Assoit au volant chaque joueur attribué qui ne l'est pas encore. */
+    private static void asseoir(MinecraftServer serveur) {
+        for (ServerPlayer joueur : serveur.getPlayerList().getPlayers()) {
+            AxionEntity vehicule = PILOTES.get(joueur.getUUID());
+            if (vehicule != null && joueur.getVehicle() != vehicule && vehicule.hasPhysicalBounds()) {
+                joueur.getAbilities().flying = false;
+                joueur.onUpdateAbilities();
+                joueur.teleportTo(serveur.overworld(), vehicule.getX() + 1.5, vehicule.getY() + 0.5,
+                        vehicule.getZ(), joueur.getYRot(), 20f);
+                if (vehicule.reseat(joueur, "conducteur")) {
+                    LOGGER.info("[mesure] {} au volant", joueur.getGameProfile().getName());
+                }
+            }
+        }
+    }
+
+    /**
+     * Pose des corps rigides jusqu'au nombre voulu, dans une bande sans véhicule : un tous les quatre blocs, seize par
+     * rang — un sur quatre à cheval sur la face de deux sections le long de x, un rang sur quatre le long de z.
+     */
+    private static void poserLesCorps(ServerLevel monde, int voulu) {
+        while (POSES.size() < voulu) {
+            int rang = POSES.size();
+            double x = (rang % 16 - 8) * 4.0;
+            double z = 96.0 + (rang / 16) * 4.0;
+            POSES.add(AssembliesDeTest.poser(monde, CORPS_POSE, new Vec3(x, SOL + 0.6, z),
+                    new float[] {0f, 0f, 0f, 1f}));
+        }
+    }
+
     private static void dire(MinecraftServer serveur, String marque) {
-        if (CLIENT) {
+        if (CLIENT || CLIENTS > 0) {
             serveur.getPlayerList().broadcastSystemMessage(Component.literal("[mesure-client] " + marque), false);
         }
     }
@@ -340,6 +518,8 @@ public final class MesurePerformance {
             }
         }
         monde.setWeatherParameters(20 * 60 * 60, 0, false, false);
+        // Un joueur présent ferait naître des monstres (des gelées sur un monde plat) : une charge étrangère à la mesure.
+        monde.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, monde.getServer());
     }
 
     /** Ajoute des véhicules jusqu'au palier : une grille de douze par ligne, un tous les seize blocs. */
@@ -391,7 +571,23 @@ public final class MesurePerformance {
         LOGGER.info("[mesure] {} joueurs simulés entrés {}", rang, AU_SOL ? "au sol, à l'écart" : "sur les véhicules");
     }
 
-    private static void commencer() {
+    private static void commencer(MinecraftServer serveur) {
+        TICKS.clear();
+        FINS.clear();
+        ENVOIS.clear();
+        SUIVIES.clear();
+        TAS.clear();
+        TICKS_PAR_PALIER.clear();
+        octetsDebut = octetsEnvoyes();
+        gcNombreDebut = gcNombre();
+        corpsActifsMax = 0;
+        joueursMin = Integer.MAX_VALUE;
+        ticksPilotes = 0;
+        parcoursPilotes = 0;
+        SEQUENCES.clear();
+        for (Map.Entry<UUID, AxionEntity> pilote : PILOTES.entrySet()) {
+            SEQUENCES.put(pilote.getKey(), new long[] {pilote.getValue().driverSequence(), fileVide(pilote.getValue())});
+        }
         ThreadMXBean threads = ManagementFactory.getThreadMXBean();
         muraleDebut = System.nanoTime();
         cpuServeurDebut = threads.getCurrentThreadCpuTime();
@@ -414,13 +610,26 @@ public final class MesurePerformance {
     private static void relever(MinecraftServer serveur, int ticks) {
         // Le temps que vanilla compte à son tick, hors les fins de tick (où AXION simule).
         VANILLE.add(serveur.tickTimes[serveur.getTickCount() % 100] / 1e6);
-        palierGouverneur = Math.max(palierGouverneur, AxionEntities.degradationLevel());
+        int gouverneur = AxionEntities.degradationLevel();
+        palierGouverneur = Math.max(palierGouverneur, gouverneur);
+        TICKS_PAR_PALIER.merge(gouverneur, 1, Integer::sum);
         for (AxionEntity vehicule : VEHICULES) {
             parcours += Math.hypot(vehicule.getX() - vehicule.xo, vehicule.getZ() - vehicule.zo);
+        }
+        ENVOIS.add(jauge(dev.axion.diag.NetworkMetrics.PREFIX + "send_ns") / 1e6);
+        SUIVIES.add((double) jauge(dev.axion.diag.NetworkMetrics.PREFIX + "assemblies_tracked"));
+        joueursMin = Math.min(joueursMin, serveur.getPlayerList().getPlayers().size());
+        for (ServerPlayer joueur : serveur.getPlayerList().getPlayers()) {
+            AxionEntity vehicule = PILOTES.get(joueur.getUUID());
+            if (vehicule != null && joueur.getVehicle() == vehicule) {
+                ticksPilotes++;
+                parcoursPilotes += Math.hypot(vehicule.getX() - vehicule.xo, vehicule.getZ() - vehicule.zo);
+            }
         }
         if (ticks % ECHANTILLON != 0) {
             return;
         }
+        TAS.add(ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed() / 1048576.0);
         if (PORTES > 0) {
             for (AxionEntity vehicule : VEHICULES) {
                 portesCumules += ForgeAxionApi.view(vehicule).carried().size();
@@ -444,6 +653,7 @@ public final class MesurePerformance {
             JOINTS.add(pas.jointsNs() / 1e6);
             colliders = pas.colliders();
         }
+        corpsActifsMax = Math.max(corpsActifsMax, metrique(export, "axion.budget.max_active_bodies.consumed"));
         DegradationGauges jauges = export == null ? null : DegradationGauges.parse(export);
         if (jauges == null && pas == null) {
             LOGGER.warn("[mesure] export des métriques illisible");
@@ -455,22 +665,126 @@ public final class MesurePerformance {
         double murale = (System.nanoTime() - muraleDebut) / 1e9;
         double serveurCpu = (threads.getCurrentThreadCpuTime() - cpuServeurDebut) / 1e9;
         double processus = (cpuProcessus() - cpuProcessusDebut) / 1e9;
-        String ligne = String.format(Locale.ROOT,
-                "{\"vehicules\": %d, \"ticks\": %d, \"murale_s\": %.3f, \"cpu_thread_serveur_s\": %.3f,"
-                        + " \"cpu_processus_s\": %.3f, \"gc_ms\": %d,"
-                        + " \"tick_vanilla_ms\": %.3f, \"pas_ms_moyen\": %.3f, \"pas_ms_p95\": %.3f,"
-                        + " \"integration_ms\": %.3f, \"contacts_ms\": %.3f, \"joints_ms\": %.3f,"
-                        + " \"colliders\": %d, \"palier_gouverneur\": %d, \"vitesse_moyenne_m_s\": %.2f,"
-                        + " \"portes_par_vehicule\": %d, \"au_sol\": %b, \"portes_moyens\": %.1f,"
-                        + " \"joueurs_par_vehicule\": %d, \"joueurs_portes_moyens\": %.1f,"
-                        + " \"coeurs_logiques\": %d}%n",
-                paliers[palier], RELEVER, murale, serveurCpu, processus, gc() - gcDebut, moyenne(VANILLE),
-                moyenne(PAS), p95(PAS), moyenne(INTEGRATION), moyenne(CONTACTS), moyenne(JOINTS), colliders,
-                palierGouverneur, VEHICULES.isEmpty() ? 0.0 : parcours / VEHICULES.size() / (RELEVER / 20.0),
-                PORTES, AU_SOL, portesReleves == 0 ? 0.0 : (double) portesCumules / portesReleves,
-                JOUEURS, joueursReleves == 0 ? 0.0 : (double) joueursCumules / joueursReleves,
-                Runtime.getRuntime().availableProcessors());
-        ajouterAuRapport(serveur, ligne);
+        JsonObject ligne = new JsonObject();
+        ligne.addProperty("vehicules", paliers[palier]);
+        ligne.addProperty("definition", VEHICULE);
+        ligne.addProperty("ticks", RELEVER);
+        ligne.addProperty("murale_s", arrondi(murale));
+        ligne.addProperty("cpu_thread_serveur_s", arrondi(serveurCpu));
+        ligne.addProperty("cpu_processus_s", arrondi(processus));
+        ligne.addProperty("gc_ms", gc() - gcDebut);
+        ligne.addProperty("gc_nombre", gcNombre() - gcNombreDebut);
+        ligne.addProperty("tick_ms_moyen", arrondi(moyenne(TICKS)));
+        ligne.addProperty("tick_ms_p95", arrondi(p95(TICKS)));
+        ligne.addProperty("tick_ms_max", arrondi(maximum(TICKS)));
+        ligne.addProperty("ticks_au_dela_de_50_ms", TICKS.stream().filter(t -> t > 50.0).count());
+        ligne.addProperty("fin_ms_moyen", arrondi(moyenne(FINS)));
+        ligne.addProperty("fin_ms_p95", arrondi(p95(FINS)));
+        ligne.addProperty("envoi_ms_moyen", arrondi(moyenne(ENVOIS)));
+        ligne.addProperty("envoi_ms_p95", arrondi(p95(ENVOIS)));
+        ligne.addProperty("tick_vanilla_ms", arrondi(moyenne(VANILLE)));
+        ligne.addProperty("pas_ms_moyen", arrondi(moyenne(PAS)));
+        ligne.addProperty("pas_ms_p95", arrondi(p95(PAS)));
+        ligne.addProperty("integration_ms", arrondi(moyenne(INTEGRATION)));
+        ligne.addProperty("contacts_ms", arrondi(moyenne(CONTACTS)));
+        ligne.addProperty("joints_ms", arrondi(moyenne(JOINTS)));
+        ligne.addProperty("colliders", colliders);
+        ligne.addProperty("corps_actifs_max", corpsActifsMax);
+        ligne.addProperty("corps_poses", POSES.size());
+        ligne.addProperty("palier_gouverneur", palierGouverneur);
+        JsonObject histogramme = new JsonObject();
+        TICKS_PAR_PALIER.forEach((niveau, n) -> histogramme.addProperty(String.valueOf(niveau), n));
+        ligne.add("ticks_par_palier", histogramme);
+        ligne.addProperty("vitesse_moyenne_m_s",
+                arrondi(VEHICULES.isEmpty() ? 0.0 : parcours / VEHICULES.size() / (RELEVER / 20.0)));
+        ligne.addProperty("tas_moyen_mo", arrondi(moyenne(TAS)));
+        ligne.addProperty("tas_max_mo", arrondi(maximum(TAS)));
+        ligne.addProperty("tas_apres_gc_mo", arrondi(tasApresRamassage() / 1048576.0));
+        ligne.addProperty("tas_limite_mo", Runtime.getRuntime().maxMemory() >> 20);
+        ligne.addProperty("joueurs", serveur.getPlayerList().getPlayers().size());
+        ligne.addProperty("joueurs_min", joueursMin == Integer.MAX_VALUE ? 0 : joueursMin);
+        ligne.addProperty("conducteurs", PILOTES.size());
+        ligne.addProperty("ticks_conduits", ticksPilotes);
+        ligne.addProperty("vitesse_conducteurs_m_s",
+                arrondi(ticksPilotes == 0 ? 0.0 : parcoursPilotes / ticksPilotes * 20.0));
+        JsonArray entrees = new JsonArray();
+        JsonArray videsListe = new JsonArray();
+        for (Map.Entry<UUID, long[]> depart : SEQUENCES.entrySet()) {
+            AxionEntity vehicule = PILOTES.get(depart.getKey());
+            if (vehicule != null) {
+                entrees.add(arrondi((vehicule.driverSequence() - depart.getValue()[0]) / (double) RELEVER));
+                videsListe.add(fileVide(vehicule) - depart.getValue()[1]);
+            }
+        }
+        ligne.add("entrees_par_tick", entrees);
+        ligne.add("ticks_sur_file_vide", videsListe);
+        ligne.addProperty("assemblies_suivies_moyen", arrondi(moyenne(SUIVIES)));
+        ligne.addProperty("octets_snapshots_par_s", Math.round((octetsEnvoyes() - octetsDebut) / murale));
+        ligne.addProperty("portes_par_vehicule", PORTES);
+        ligne.addProperty("au_sol", AU_SOL);
+        ligne.addProperty("portes_moyens",
+                arrondi(portesReleves == 0 ? 0.0 : (double) portesCumules / portesReleves));
+        ligne.addProperty("joueurs_par_vehicule", JOUEURS);
+        ligne.addProperty("joueurs_portes_moyens",
+                arrondi(joueursReleves == 0 ? 0.0 : (double) joueursCumules / joueursReleves));
+        ligne.addProperty("coeurs_logiques", Runtime.getRuntime().availableProcessors());
+        ajouterAuRapport(serveur, ligne + "\n");
+    }
+
+    private static double arrondi(double valeur) {
+        return Math.round(valeur * 1000.0) / 1000.0;
+    }
+
+    private static double maximum(List<Double> valeurs) {
+        return valeurs.stream().mapToDouble(Double::doubleValue).max().orElse(0);
+    }
+
+    private static long jauge(String nom) {
+        String unite = nom.endsWith("_ns") ? "ns" : "count";
+        return dev.axion.diag.JavaMetrics.GLOBAL.gauge(nom, unite).value();
+    }
+
+    private static long octetsEnvoyes() {
+        return dev.axion.diag.JavaMetrics.GLOBAL
+                .counter(dev.axion.diag.NetworkMetrics.PREFIX + "snapshot_bytes_sent", "bytes").value();
+    }
+
+    /** Les ticks du siège conducteur passés sur une file d'entrées vide (ADR-168 D3) ; zéro sans entrée reçue. */
+    private static long fileVide(AxionEntity vehicule) {
+        long[] cadence = vehicule.seatCadence(0);
+        return cadence == null ? 0 : cadence[0];
+    }
+
+    /** Une métrique de l'export natif, ou zéro. */
+    private static long metrique(String export, String nom) {
+        if (export == null) {
+            return 0;
+        }
+        for (var element : JsonParser.parseString(export).getAsJsonObject().getAsJsonArray("metrics")) {
+            JsonObject metrique = element.getAsJsonObject();
+            if (nom.equals(metrique.get("name").getAsString())) {
+                return metrique.get("value").getAsLong();
+            }
+        }
+        return 0;
+    }
+
+    private static long gcNombre() {
+        long total = 0;
+        for (GarbageCollectorMXBean un : ManagementFactory.getGarbageCollectorMXBeans()) {
+            total += Math.max(0, un.getCollectionCount());
+        }
+        return total;
+    }
+
+    /** Ce que le tas tenait encore après le dernier ramassage de chaque zone : au plus près du vivant. */
+    private static long tasApresRamassage() {
+        long total = 0;
+        for (MemoryPoolMXBean zone : ManagementFactory.getMemoryPoolMXBeans()) {
+            MemoryUsage apres = zone.getType() == MemoryType.HEAP ? zone.getCollectionUsage() : null;
+            total += apres == null ? 0 : apres.getUsed();
+        }
+        return total;
     }
 
     private static void ajouterAuRapport(MinecraftServer serveur, String ligne) {
