@@ -244,6 +244,18 @@ public final class ApiPubliqueGameTests {
                     && interieurPose.normal().distanceTo(interieur.normal()) < 1e-6,
                     "parti de l'intérieur chez le client : " + interieurPose);
 
+            // En biais depuis le cœur d'un pavé, la normale reste le rayon retourné : le natif n'en rend aucune pour un
+            // départ dans une boîte.
+            Vec3 coeur = cube.getBoundingBox().getCenter();
+            Vec3 biais = new Vec3(1.0, -3.0, 0.0);
+            Vec3 retourne = biais.normalize().reverse();
+            var enBiais = rayonsExacts().raycast(helper.getLevel(), coeur, coeur.add(biais)).orElseThrow();
+            var enBiaisPose = AssemblyRays.posed(cube, coeur, biais);
+            helper.assertTrue(enBiais.distance() == 0.0 && enBiais.normal().distanceTo(retourne) < 1e-6,
+                    "en biais depuis l'intérieur : " + enBiais);
+            helper.assertTrue(enBiaisPose != null && enBiaisPose.normal().distanceTo(retourne) < 1e-6,
+                    "en biais depuis l'intérieur chez le client : " + enBiaisPose);
+
             // Le cube figé posé sur le chemin : le plus près l'emporte, et exclu, la remorque revient.
             ForgeAxionApi.view(cube).teleport(new dev.axion.api.assembly.Transform(
                     new Vec3(depart.x, depart.y - 1.0, depart.z), new Quaternionf(), new Vec3(1, 1, 1)), true);
