@@ -4159,8 +4159,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
            - [x] 7e (2026-11-15) — guide « Caméras et tableau de bord » (FR, EN), CDC amendement A20 (12.10,
                  R-1111..R-1115, R-910), `/axion defs info` dit les vues ; CAP-10 tenue. Reste : confirmer par un
                  export Blender réel l'axe de regard d'un empty (flèche Y), puis fusionner `wip/cap-10`. La fusion est
-                 faite (les commits 7a à 7e sont dans `master`, vérifié le 2026-12-05) ; l'export Blender réel reste à
-                 faire (ADR-170, 7e : « à confirmer par un export réel »).
+                 faite (les commits 7a à 7e sont dans `master`, vérifié le 2026-12-05) ; export Blender réel fait le
+                 2026-12-11, convention confirmée (ADR-170, 7e).
   8. C-48 attaches : remorquage, ancrage au monde (CAP-15, CAP-16), et l'ensemble attaché (CAP-37) —
      **ADR-171 accepté le 2026-11-15**, branche `wip/c-48`, doc dans chaque commit :
      - [x] 8a (2026-11-15) — schéma 6 : sockets en objets (types, forme, seuils, treuil, aimant, prise de
@@ -4331,7 +4331,8 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           `a03212b7`, puis rejouer T-416 sur le code du lot (deux courses rouges, une par latence, non départagées) ;
           (2) un essai à deux processus avec un véhicule à couplage.
     - [ ] CAP-53 : refaire la campagne de mesures serveur avec des joueurs, A.7 à jour.
-    - [ ] CAP-10 : confirmer la direction du regard d'un empty par un vrai export Blender.
+    - [x] CAP-10 : confirmer la direction du regard d'un empty par un vrai export Blender — fait le 2026-12-11
+          (Blender 5.3.1 sans fenêtre, six empties, écart nul ; ADR-170, 7e). La convention du guide est la bonne.
     - [ ] Avant le prononcé : statuts d'A.7 à jour, bilan de la DoD de M5 pour Killian ; au prononcé, CAP-52 : la
           surface passe `@Stable` et `api-reference.txt` avance.
   10. Definition of Done de M5, prononcée par Killian (R-2394 : toutes ses capacités fermées).
