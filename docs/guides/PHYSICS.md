@@ -36,6 +36,12 @@ Un corps ne naît que sur un sol **bâti et à jour** (R-644, ADR-197) : tant qu
 section qu'il occupe, attend dans la file — cent assemblies posées d'un coup, un sol qui vient de changer —, sa
 création attend son tour. La jauge `axion.world.tiles_pending` dit la longueur de cette file.
 
+Deux tuiles voisines, ou deux colliders d'une même tuile (deux matériaux côte à côte), se touchent par une face que le
+sol cache. Ce n'est pas une surface : un corps posé, roulant ou glissant sur la jointure ne reçoit que le contact du
+dessus, jamais un contact de côté sur la face cachée, quel que soit l'ordre d'arrivée des tuiles (R-645, ADR-202). Un
+corps à cheval sur deux tuiles touche les deux, et le solveur résout ces deux contacts dans l'ordre de leurs paires :
+d'un ordre de pose à l'autre, sa pose finale peut différer de moins d'un millimètre.
+
 Une assembly dont le chunk cesse d'être suivi sans être déchargé — caché puis rendu par Minecraft — perd son corps
 natif, mais pas son état : le corps suivant repart de ses poses, de ses vitesses et de ses joints, endormi comme à un
 chargement (ADR-153, précision du 2026-12-08).

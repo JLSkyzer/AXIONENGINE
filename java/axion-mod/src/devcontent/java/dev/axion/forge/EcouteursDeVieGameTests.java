@@ -12,10 +12,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.gametest.GameTestHolder;
@@ -188,6 +190,77 @@ public final class EcouteursDeVieGameTests {
                         dessous.discard();
                         dessus.discard();
                         seule.discard();
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * ADR-202 (C-38) : la caisse d'{@code adr187_UnChocEstDitSelonLImpulsionMinimale} posée là où cet essai l'écartait —
+     * une face de son emprise sur la face commune de deux sections du sol, la géométrie de l'échec du 2026-12-11 —
+     * ne reçoit du monde que le contact du sol, jamais un contact de côté sur la face que l'autre section cache.
+     *
+     * <p>La jointure se cherche le long de x, puis de z ; si la structure tombe sur une section entière dans les deux
+     * axes, une bande de pierre posée contre son bord, au niveau du sol, fait la seconde section (retirée ensuite).
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 200)
+    public static void adr202_UneCaisseSurLaJointureDeDeuxSectionsNeToucheQueLeSol(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        Vec3 origine = helper.absoluteVec(Vec3.ZERO);
+        // La face de section la plus proche, relative à la structure : 0 si la structure commence sur une section.
+        int jointureX = Math.floorMod(-(int) Math.floor(origine.x), 16);
+        int jointureZ = Math.floorMod(-(int) Math.floor(origine.z), 16);
+        // L'emprise de la caisse : 2,5 blocs de demi-largeur le long de x, 0,5 le long de z.
+        double x;
+        double z = 8.0;
+        boolean bande = false;
+        if (jointureX != 0) {
+            x = jointureX >= 6 ? jointureX - 2.5 : jointureX + 2.5;
+        } else if (jointureZ != 0) {
+            x = 8.0;
+            z = jointureZ >= 2 ? jointureZ - 0.5 : jointureZ + 0.5;
+        } else {
+            bande = true;
+            x = 13.5;
+            for (int dz = 0; dz < 16; dz++) {
+                helper.setBlock(new BlockPos(16, 1, dz), Blocks.STONE);
+            }
+        }
+        boolean bandePosee = bande;
+        List<Contact> recus = new ArrayList<>();
+        AxionEntity[] caisse = new AxionEntity[1];
+        ContactListener ecoute = new ContactListener() {
+            @Override
+            public void contact(Assembly assembly, Contact contact) {
+                if (assembly.entity() == caisse[0] && contact.kind() == Contact.Kind.WORLD) {
+                    recus.add(contact);
+                }
+            }
+        };
+        List<ListenerEntry<ContactListener>> avant = ContentListeners.contactListeners();
+        List<ListenerEntry<ContactListener>> avec = new ArrayList<>(avant);
+        avec.add(new ListenerEntry<>("essai", ecoute));
+        ContentListeners.publishContacts(avec);
+        caisse[0] = AssembliesDeTest.poser(helper, CAISSE, new Vec3(x, DESSUS_DALLE + 3.0, z), DROIT);
+        String scene = "caisse en " + x + ", " + z + " (relatif), structure en " + origine + ", jointures x " + jointureX
+                + " z " + jointureZ + (bandePosee ? ", bande de pierre" : "");
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(!recus.isEmpty(), "la caisse n'a pas touché le sol ; " + scene))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    try {
+                        for (Contact contact : recus) {
+                            helper.assertTrue(contact.normal().y < -0.999, "contact de côté : normale " + contact.normal()
+                                    + " au point " + contact.point() + ", impulsion " + contact.impulse() + " ; " + scene);
+                        }
+                    } finally {
+                        ContentListeners.publishContacts(avant);
+                        caisse[0].discard();
+                        if (bandePosee) {
+                            for (int dz = 0; dz < 16; dz++) {
+                                helper.setBlock(new BlockPos(16, 1, dz), Blocks.AIR);
+                            }
+                        }
                     }
                 })
                 .thenSucceed();

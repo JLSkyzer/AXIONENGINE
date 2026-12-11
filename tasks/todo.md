@@ -4325,7 +4325,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           choix du rayon et sockets passés à douze mutations en jeu (ADR-191). Restent à leurs jalons : sièges et joints
           commandés, force sur un corps nommé (M5b) ; réparation refusable et `drives_joint` (M6) ; sons et lumières
           (M8, M9) ; poussée prédite (M12).
-    - [ ] **Contact fantôme à la jointure de deux tuiles du sol** (trouvé le 2026-12-11 par
+    - [x] **Contact fantôme à la jointure de deux tuiles du sol** (trouvé le 2026-12-11 par
           `adr187_UnChocEstDitSelonLImpulsionMinimale`, hors CAP-11). Une caisse qui tombe, une face sur la face commune
           de deux sections d'un sol plat, reçoit en plus du sol un contact de côté (sonde Rust : deux `set_world_tile`
           voisines, boîte à 0,1 mm de la jointure : normale horizontale, 62 N·s contre 3 684 au sol ; au milieu d'une
@@ -4333,6 +4333,13 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           des colliders, donc l'arrivée des tronçons : le même monde donne deux résultats. À corriger dans C-38 /
           `ax-physics` (modèle fort : noyau déterministe), avec ce cas en test Rust. L'essai adr187 pose désormais sa
           caisse seule loin d'une face de section ; son assertion n'a pas changé.
+          **Corrigé le 2026-12-11** (lot joint, ADR-202, R-645, A74, A75) : cause, la face commune de deux boîtes du
+          monde que Rapier teste collider par collider ; un crochet de contact écarte les points posés sur une face cachée
+          ou qui penchent vers elle, selon la seule géométrie des tuiles posées. Les événements ne lisent plus que les
+          points vus par le solveur (une impulsion périmée y passait). Essais `t376_*` (trois axes, deux ordres, quatre
+          tuiles dans les 24 ordres, deux matériaux, caisse et bille qui traversent), 22 mutants sur 22 tués, GameTest
+          `adr202_UneCaisseSurLaJointureDeDeuxSectionsNeToucheQueLeSol`. Reste, en question à Killian : un corps posé sur
+          plusieurs tuiles à la fois voit ses contacts réels résolus dans l'ordre de leurs paires (écart < 1 mm).
     - [x] CAP-34 : grilles d'ADR-183, 188 et 189 refaites le 2026-12-10 (lot cap34, ADR-201, A65 à A67) — coût d'un
           couplage mesuré (`docs/mesures/CAP-34-couplages-et-gestes-2026-12-10.md`), types fermés par décision, sauvegarde
           et révision (GameTests), état de prédiction (bloc 7), diagnostic (`/axion couplings`, `/axion freeze list`),

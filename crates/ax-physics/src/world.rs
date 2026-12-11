@@ -50,6 +50,7 @@ pub use attachments::{AttachEnd, AttachError, AttachmentSpec};
 mod couplings;
 mod joints;
 mod safe;
+mod solids;
 pub mod state;
 pub mod vehicles;
 
@@ -155,9 +156,13 @@ const PAIR_ASSEMBLY_SHIFT: u32 = 64;
 /// - Le contact d'un champ de hauteurs du monde (ADR-180 D2) : le frottement et le rebond d'une variété sont la moyenne,
 ///   sur ses points, de ceux de la cellule touchée combinés à ceux de l'autre collider — Rapier n'en tient qu'un jeu par
 ///   variété. Posé par [`PhysicsWorld::set_cell_materials`].
+/// - Les faces enfouies des tuiles en boîtes (C-38, ADR-202) : un point de contact sur la face commune de deux boîtes du
+///   monde — deux tuiles voisines, deux colliders d'une tuile — est retiré avant le solveur. Posé par
+///   [`PhysicsWorld::set_world_solids`].
 struct ContactHooks<'a> {
     cells: &'a HashMap<ColliderHandle, CellMaterials>,
     materials: &'a HashMap<ColliderHandle, ContactMaterial>,
+    solids: &'a solids::WorldSolids,
 }
 
 impl PhysicsHooks for ContactHooks<'_> {
@@ -180,6 +185,7 @@ impl PhysicsHooks for ContactHooks<'_> {
     }
 
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
+        self.drop_buried_contacts(context);
         let (field, other, field_is_first) = match (
             self.cells.get(&context.collider1),
             self.cells.get(&context.collider2),
@@ -217,6 +223,46 @@ impl PhysicsHooks for ContactHooks<'_> {
             *context.friction = friction / count as f32;
             *context.restitution = restitution / count as f32;
         }
+    }
+}
+
+impl ContactHooks<'_> {
+    /// Retire les points de contact posés sur une face enfouie d'une tuile en boîtes (ADR-202) : la face commune de
+    /// deux boîtes du monde n'est pas une surface, et le contact qu'elle donnait à un corps enfoncé d'un rien près de la
+    /// jointure dépendait de l'ordre de pose des tuiles. Le point est jugé sur la tuile, la normale tournée vers son
+    /// dehors ; la réponse ne dépend que de la géométrie des tuiles posées.
+    fn drop_buried_contacts(&self, context: &mut ContactModificationContext) {
+        let (tile, tile_is_first) = match (
+            self.solids.section_of(context.collider1),
+            self.solids.section_of(context.collider2),
+        ) {
+            // Deux tuiles ne se touchent pas : statiques toutes deux.
+            (Some(_), Some(_)) | (None, None) => return,
+            (Some(tile), None) => (tile, true),
+            (None, Some(tile)) => (tile, false),
+        };
+        let (section, body) = tile;
+        let Some(origin) = context.bodies.get(body).map(|b| b.position().translation) else {
+            return;
+        };
+        let outward = if tile_is_first {
+            *context.normal
+        } else {
+            -*context.normal
+        };
+        let solids = self.solids;
+        let Some(boxes) = solids.section(section) else {
+            return;
+        };
+        context.solver_contacts.retain(|contact| {
+            // Dans le crochet, les ancres sont les points du monde.
+            let on_tile = if tile_is_first {
+                contact.anchor1
+            } else {
+                contact.anchor2
+            };
+            !solids.buried_in(section, boxes, on_tile - origin, outward)
+        });
     }
 }
 
@@ -404,6 +450,8 @@ pub struct PhysicsWorld {
     collider_materials: HashMap<ColliderHandle, ContactMaterial>,
     /// Les matériaux par cellule des champs de hauteurs du monde (ADR-180 D1).
     cell_materials: HashMap<ColliderHandle, CellMaterials>,
+    /// Les boîtes des tuiles du monde, par section, dont le crochet de contact écarte les faces enfouies (ADR-202).
+    world_solids: solids::WorldSolids,
     /// Les véhicules, dans leur ordre d'apparition (ADR-159).
     vehicles: Vec<vehicles::Vehicle>,
     /// Dernier état de sommeil connu de chaque corps dynamique, pour détecter les
@@ -674,6 +722,7 @@ impl PhysicsWorld {
             joints_reported_once: BTreeSet::new(),
             collider_materials: HashMap::new(),
             cell_materials: HashMap::new(),
+            world_solids: solids::WorldSolids::default(),
             vehicles: Vec::new(),
             sleep_state: HashMap::new(),
             events: Vec::new(),
@@ -1020,6 +1069,7 @@ impl PhysicsWorld {
             let hooks = ContactHooks {
                 cells: &self.cell_materials,
                 materials: &self.collider_materials,
+                solids: &self.world_solids,
             };
             self.inner.step_with_events(&hooks, &collector);
             self.enforce_body_guardrails();
@@ -2822,6 +2872,26 @@ impl PhysicsWorld {
         }
     }
 
+    /// Déclare un corps comme la tuile en boîtes d'une section (C-38, ADR-202) : `boxes`, en blocs relatifs à l'origine
+    /// de la section, sont celles que portent ses colliders, et le corps est posé à cette origine. Le crochet de contact
+    /// retire dès lors les points posés sur une face de ces boîtes qu'une autre boîte du monde cache — de cette tuile ou
+    /// d'une voisine. Remplace ce que la section portait ; le retrait du corps l'oublie.
+    pub fn set_world_solids(&mut self, body: BodyId, section: [i32; 3], boxes: Vec<[f32; 6]>) {
+        let Some(rigid) = self.inner.bodies.get(body.handle()) else {
+            return;
+        };
+        let colliders: Vec<ColliderHandle> = rigid.colliders().to_vec();
+        for handle in &colliders {
+            if let Some(collider) = self.inner.colliders.get_mut(*handle) {
+                collider.set_active_hooks(
+                    collider.active_hooks() | ActiveHooks::MODIFY_SOLVER_CONTACTS,
+                );
+            }
+        }
+        self.world_solids
+            .insert(section, body.handle(), &colliders, boxes);
+    }
+
     /// Les matériaux de contact des colliders d'un corps, dans l'ordre de ses colliders.
     #[must_use]
     pub fn body_materials(&self, id: BodyId) -> Vec<ContactMaterial> {
@@ -3645,6 +3715,7 @@ impl PhysicsWorld {
             for collider in body.colliders() {
                 self.collider_materials.remove(collider);
                 self.cell_materials.remove(collider);
+                self.world_solids.remove_collider(*collider);
             }
         }
         self.inner.remove_body(id.handle()).is_some()
@@ -4004,34 +4075,48 @@ fn solver_rule(rule: CombineRule) -> CoefficientCombineRule {
     }
 }
 
-/// Les impulsions d'une paire sur le sous-pas, normale puis tangentielle : la somme des modules de tous les points que
-/// le solveur a vus. Un événement vaut pour la paire entière (R-615, R-1011) ; un seul de ses points n'en porte qu'une
-/// part — le quart pour une face posée à plat —, ou rien.
-fn pair_impulses(pair: &ContactPair) -> (f32, f32) {
-    pair.solver_manifolds()
+/// Les points d'une variété que le solveur a vus à ce sous-pas, dans l'ordre de la variété. Un point qu'il n'a pas vu —
+/// au-delà de la distance de prédiction, hors des quatre qu'il retient, ou retiré par le crochet des faces enfouies
+/// (ADR-202) — garde l'impulsion du dernier sous-pas où il l'a été : elle n'est pas de ce sous-pas.
+fn solved_points(manifold: &ContactManifold) -> impl Iterator<Item = &Contact> {
+    manifold
+        .points
         .iter()
-        .flat_map(|manifold| manifold.points.iter())
-        .fold((0.0, 0.0), |(normal, tangent), contact| {
+        .enumerate()
+        .filter(move |(index, _)| {
+            manifold
+                .data
+                .solver_contacts
+                .iter()
+                .any(|solver| solver.contact_indices()[0] as usize == *index)
+        })
+        .map(|(_, contact)| contact)
+}
+
+/// Les impulsions d'une paire sur le sous-pas, normale puis tangentielle : la somme des modules de tous les points que
+/// le solveur a vus ([`solved_points`]). Un événement vaut pour la paire entière (R-615, R-1011) ; un seul de ses points
+/// n'en porte qu'une part — le quart pour une face posée à plat —, ou rien.
+fn pair_impulses(pair: &ContactPair) -> (f32, f32) {
+    pair.solver_manifolds().iter().flat_map(solved_points).fold(
+        (0.0, 0.0),
+        |(normal, tangent), contact| {
             (
                 normal + contact.data.impulse,
                 tangent + contact.data.tangent_impulse.norm(),
             )
-        })
+        },
+    )
 }
 
 /// Le contact d'une paire que lisent ses événements et son roulement (R-615, ADR-149 D6), avec sa variété : le plus
 /// profond de ceux qui ont porté une impulsion, sinon le plus profond ; à égalité, le premier. Lu dans les variétés
 /// que le solveur a vues : quand une paire en a plusieurs — formes composées, champ de hauteurs —, Rapier les regroupe
-/// et range les impulsions dans ses grappes, celles des variétés d'origine restant nulles.
+/// et range les impulsions dans ses grappes, celles des variétés d'origine restant nulles. Seuls comptent les points
+/// que le solveur a vus à ce sous-pas ([`solved_points`]).
 fn solved_contact(pair: &ContactPair) -> Option<(&ContactManifold, &Contact)> {
     pair.solver_manifolds()
         .iter()
-        .flat_map(|manifold| {
-            manifold
-                .points
-                .iter()
-                .map(move |contact| (manifold, contact))
-        })
+        .flat_map(|manifold| solved_points(manifold).map(move |contact| (manifold, contact)))
         .min_by(|(_, a), (_, b)| {
             (a.data.impulse <= 0.0)
                 .cmp(&(b.data.impulse <= 0.0))

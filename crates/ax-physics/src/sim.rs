@@ -503,6 +503,8 @@ impl SimDriver {
         self.remove_world_tile(dimension, section);
 
         let mut parts = Vec::with_capacity(boxes.len());
+        // Les boîtes retenues, pour le crochet des faces enfouies (ADR-202).
+        let mut solids = Vec::with_capacity(boxes.len());
         for (b, &rank) in boxes.iter().zip(ranks) {
             if usize::from(rank) >= palette.len() {
                 continue;
@@ -522,6 +524,7 @@ impl SimDriver {
                 (b[1] + b[4]) * 0.5,
                 (b[2] + b[5]) * 0.5,
             );
+            solids.push(*b);
             parts.push((
                 (rank, morton_in_section(center)),
                 CompoundPart {
@@ -560,6 +563,7 @@ impl SimDriver {
         };
         sim.world
             .set_collision_groups(body, CollisionGroups::WORLD_TILE);
+        sim.world.set_world_solids(body, section, solids);
         self.tiles.insert((dimension, section), body);
         self.wake_vehicles_at_tile(dimension, section);
         true

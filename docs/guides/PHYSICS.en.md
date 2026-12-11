@@ -33,6 +33,12 @@ A body is only created on **built, up-to-date** ground (R-644, ADR-197): while t
 section it occupies, waits in the queue — a hundred assemblies placed at once, ground that has just changed — its
 creation waits its turn. The `axion.world.tiles_pending` gauge reports the length of that queue.
 
+Two neighbouring tiles, or two colliders of the same tile (two materials side by side), touch through a face that the
+ground hides. It is not a surface: a body resting, rolling or sliding over the seam only gets the contact from the top,
+never a side contact on the hidden face, whatever order the tiles arrived in (R-645, ADR-202). A body straddling two
+tiles touches both, and the solver resolves those two contacts in the order of their pairs: from one placement order to
+another, its final pose may differ by less than a millimetre.
+
 An assembly whose chunk stops being tracked without being unloaded — hidden then restored by Minecraft — loses its
 native body, but not its state: the next body resumes from its poses, velocities and joints, asleep as after a load
 (ADR-153, clarification of 2026-12-08).
