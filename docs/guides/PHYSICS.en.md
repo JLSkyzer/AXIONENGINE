@@ -173,19 +173,22 @@ A **coupling** ties two already-declared joints together and imposes a speed rat
   radius, in blocks.
 - The coupling has no range, motor or friction of its own: those of the two joints apply. A load on one is passed to the
   other, multiplied or divided by the ratio; a joint that breaks breaks the coupling.
-- **Known limit** ([ADR-188](../decisions/ADR-188.md), precision of 2026-12-11): a load on the **driven** part — a brake
-  or a spring (a joint motor), an off-centre weight — only holds if the part is heavy enough for it. On the test bench, a
-  4 kg wheel braked at 5 N·m, or off-centre under gravity, turns 4.6 and 2.1 rad instead of 15, and the driving wheel
-  does not feel it; the same load on 14 or 65 kg holds within 0.2 rad.
+- A load on the **driven** part — a brake or a spring (its joint motor), an off-centre weight — reaches the driving
+  part whatever the driven part's mass ([ADR-203](../decisions/ADR-203.md)): a 4 kg wheel braked at 50 N·m keeps its
+  ratio, and a motor too weak for the load sent back stalls with it rather than leaving it behind. Coupled parts fall
+  asleep and wake up together: a still wheel does not hold the other back.
 - The `ratio` runs from 0.001 to 1000 in absolute value; at most sixteen couplings per assembly; the two joints are
   distinct.
 - The ratio is tuned **per instance**, like the other [parameters](addons/regler.en.md): `coupling.<name>.ratio`, its
   absolute value, 0.001 to 1000 (and within the definition's `tuning.ranges`, if it gives one). The direction stays the
   sheet's: a gear does not reverse on the way. A changed ratio takes effect at the next substep, without catching up the
   position the old one would have left.
-- The native side imposes it at every substep, after the joints are solved: the speed ratio holds at the end of the
-  substep, and the position keeps an error the trial measured, **0.025 rad** (1.5°) for a 2:1 gear driven by a constant
-  torque. Two couplings that contradict each other — a gear loop that cannot turn — are not judged: the solver holds them
+- The native side imposes it inside the solver, together with the two joints, at every pass of every substep
+  ([ADR-203](../decisions/ADR-203.md)): the position keeps an error the trial measured, at most **2·10⁻⁵ rad** for a
+  driving part on its motor, loaded or not, and **0.014 rad** for a 2:1 gear driven by a constant torque until its
+  output caps at 47 rad/s — the highest rotation speed a body takes on the native side (π/4 per 1/60 s substep); the
+  ratio holds there, the driving part caps with it. Two couplings sharing a joint — a two-stage reducer — are solved one after the other:
+  the second keeps a steady error, **1.2·10⁻³ rad** on the bench (stages of 2 and 3, driving part at 3 rad/s). Two couplings that contradict each other — a gear loop that cannot turn — are not judged: the solver holds them
   as best it can.
 - The types are `gear` and `rack`, and the list is closed ([ADR-201](../decisions/ADR-201.md) D4): any constant-ratio
   transmission between a rotation and a rotation (gear, belt, chain: the sign of `ratio` gives the direction) or a

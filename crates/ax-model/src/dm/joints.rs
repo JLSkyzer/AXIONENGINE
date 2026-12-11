@@ -519,7 +519,8 @@ pub struct CouplingState {
     pub flags: u16,
     /// Le rapport en vigueur, signé : celui de la fiche, ou celui qu'une instance a réglé (ADR-188 D5).
     pub ratio: f32,
-    /// L'écart de vitesse des deux joints à leur rapport, en rad/s ou en blocs/s, après la passe qui suit le pas.
+    /// L'écart de vitesse des deux joints à leur rapport, en rad/s ou en blocs/s, à la fin du pas : le solveur le tient
+    /// avec les joints (ADR-203), il n'y reste que ce que les contacts, résolus après, y ont mis.
     pub velocity_error: f32,
     /// L'écart de position que la correction de dérive ramène, en radians ou en blocs.
     pub position_error: f32,

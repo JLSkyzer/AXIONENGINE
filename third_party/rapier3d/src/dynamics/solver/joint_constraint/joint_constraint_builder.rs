@@ -1,3 +1,4 @@
+// Modified for AXION ENGINE (ADR-203, 2026-12-11): `joint_index`, for the coupling block solve (patch P5).
 // Modified for AXION ENGINE (ADR-152, 2026-10-22): the scalar builder sums, over the substeps
 // of a step, the impulse its rows apply to the second body, and publishes it on the joint
 // (`ImpulseJoint::applied_held`, `applied_driven`). See third_party/rapier3d/AXION.md.
@@ -42,6 +43,11 @@ pub struct JointConstraintBuilder {
 }
 
 impl JointConstraintBuilder {
+    /// AXION (ADR-203, P5): the joint this builder solves, as an index into the joint graph's edges.
+    pub(crate) fn joint_index(&self) -> JointIndex {
+        self.joint_id
+    }
+
     pub fn generate(
         joint: &ImpulseJoint,
         bodies: &RigidBodySet,

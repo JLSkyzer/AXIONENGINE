@@ -176,18 +176,22 @@ schéma 9) :
   rayon du pignon, en blocs.
 - Le couplage n'a ni plage, ni moteur, ni friction : ceux des deux joints valent. Une charge sur l'un se transmet à l'autre,
   multipliée ou divisée par le rapport ; un joint qui rompt rompt le couplage.
-- **Limite connue** ([ADR-188](../decisions/ADR-188.md), précision du 2026-12-11) : une charge qui pèse sur la pièce
-  **menée** — frein ou ressort (le moteur d'un joint), poids désaxé — n'est tenue que si la pièce est assez lourde pour
-  elle. Au banc, une roue de 4 kg freinée à 5 N·m ou désaxée sous la gravité fait 4,6 et 2,1 rad au lieu de 15, sans que
-  la menante le sente ; la même charge sur 14 ou 65 kg est tenue à 0,2 rad près.
+- Une charge sur la pièce **menée** — frein ou ressort (le moteur de son joint), poids désaxé — passe à la menante quelle
+  que soit la masse de la menée ([ADR-203](../decisions/ADR-203.md)) : une roue de 4 kg freinée à 50 N·m suit son
+  rapport, et un moteur trop faible pour la charge renvoyée cale avec elle, il ne la laisse pas en arrière. Les pièces
+  couplées s'endorment et se réveillent ensemble : une roue immobile ne retient pas l'autre.
 - Le `ratio` va de 0,001 à 1000 en valeur absolue ; seize couplages au plus par assembly ; les deux joints sont distincts.
 - Le rapport se règle **par instance**, comme les autres [paramètres](addons/regler.fr.md) : `coupling.<nom>.ratio`, sa
   valeur absolue, de 0,001 à 1000 (et dans la plage de `tuning.ranges`, si la definition en donne une). Le sens reste celui
   de la fiche : un engrenage ne change pas de sens en route. Un rapport qui change prend effet au sous-pas suivant, sans
   rattraper la position que l'ancien aurait laissée.
-- Le natif l'impose à chaque sous-pas, après la résolution des joints : le rapport des vitesses est tenu à la fin du
-  sous-pas, et la position garde un écart que l'essai a mesuré, **0,025 rad** (1,5°) pour un engrenage de 2:1 mené par un
-  couple constant. Deux couplages qui se contredisent — une boucle d'engrenages qui ne tourne pas — ne sont pas jugés : le
+- Le natif l'impose dans le solveur, avec les deux joints, à chaque passe de chaque sous-pas
+  ([ADR-203](../decisions/ADR-203.md)) : la position garde un écart que l'essai a mesuré, **2·10⁻⁵ rad** au plus pour
+  une menante à son moteur, chargée ou non, et **0,014 rad** pour un engrenage de 2:1 mené par un couple constant
+  jusqu'à ce que sa sortie plafonne à 47 rad/s — la vitesse de rotation la plus haute qu'un corps prenne au natif
+  (π/4 par sous-pas de 1/60 s) ; le rapport y tient, la menante plafonne avec elle. Deux couplages qui partagent un joint — un réducteur à deux étages — se
+  résolvent l'un après l'autre : le second garde un écart stable, **1,2·10⁻³ rad** au banc (étages de 2 et 3, menante à
+  3 rad/s). Deux couplages qui se contredisent — une boucle d'engrenages qui ne tourne pas — ne sont pas jugés : le
   solveur les tient comme il peut.
 - Les types sont `gear` et `rack`, et la liste est fermée ([ADR-201](../decisions/ADR-201.md) D4) : toute transmission à
   rapport constant entre une rotation et une rotation (engrenage, courroie, chaîne : le signe du `ratio` dit le sens) ou

@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-203, 2026-12-11): the `axion_coupling` module. See third_party/rapier3d/AXION.md,
+// patch P5.
 use self::velocity_solver::VelocitySolver;
 use crate::alloc_prelude::*;
 
@@ -6,6 +8,10 @@ pub(crate) use joint_constraint::MotorParameters;
 pub use joint_constraint::*;
 use solver_body::SolverVel;
 
+// AXION (ADR-203, P5): couplings between joints, solved with them.
+mod axion_coupling;
+pub use axion_coupling::{AXION_COUPLING_MAX_BODIES, AxionCoupling, AxionCouplingRow};
+pub(crate) use axion_coupling::SolverCoupling;
 mod categorization;
 mod contact_constraint;
 mod interaction_groups;

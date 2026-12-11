@@ -258,7 +258,8 @@ impl std::error::Error for CouplingError {}
 /// Ce que le dernier sous-pas a vu d'un couplage.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CouplingReport {
-    /// L'écart de vitesse à son rapport avant la correction, en rad/s ou en blocs/s.
+    /// L'écart de vitesse à son rapport que le pas a laissé, en rad/s ou en blocs/s : le solveur le tient avec les
+    /// joints (ADR-203), il ne reste que ce que les contacts, résolus après, y ont mis.
     pub velocity_error: f32,
     /// L'écart de position à ce qu'il tenait à la première lecture, en radians ou en blocs.
     pub position_error: f32,

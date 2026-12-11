@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-203, 2026-12-11): the joint couplings, solved by worker 0 with the joints. See
+// third_party/rapier3d/AXION.md, patch P5.
 //! Intra-island parallel solver: contacts are colored so same-color
 //! constraints touch pairwise-disjoint bodies (SIMD-packed per color); persistent workers claim
 //! batches between spin-barrier stages; joints/multibody solve in worker-0-exclusive stages.
@@ -172,6 +174,9 @@ struct SharedCtx<'a> {
     /// Constraint-row range of each SIMD joint chunk in
     /// `joint_constraints.simd_velocity_constraints`.
     joint_chunk_rows: &'a [Range<usize>],
+    /// AXION (ADR-203, P5): the couplings between joints, in the user's order; solved by worker 0 right after the
+    /// joints of their group, in every pass.
+    couplings: &'a [crate::dynamics::solver::SolverCoupling],
     island_bodies: &'a [RigidBodyHandle],
     /// Sleeping bodies filled as read-only (kinematic-like) solver bodies after
     /// the island's own bodies (slot id = `island_bodies.len() + position`).
@@ -263,6 +268,8 @@ pub(crate) struct StagedIslandSolver {
     /// `joint_constraints.velocity_constraints` (a joint yields several rows which
     /// must be solved by a same worker since they touch the same bodies).
     joint_rows: Vec<Range<usize>>,
+    /// AXION (ADR-203, P5): this step's couplings on the solver slots.
+    couplings: Vec<crate::dynamics::solver::SolverCoupling>,
     // Staged joint-assembly persistence: coloring/chunk layout/builders reused while the joint
     // list, island layout, assembly inputs AND every parallel-joint-chunk body's
     // contact color mask are unchanged (a color-`c` joint chunk must still avoid contact-color-`c` bodies).
@@ -312,6 +319,7 @@ impl StagedIslandSolver {
             joint_overflow_scratch: Vec::new(),
             joint_overflow_range: 0..0,
             joint_rows: Vec::new(),
+            couplings: Vec::new(),
             staged_joints_valid: false,
             prev_staged_active_set_epoch: 0,
             prev_staged_assembly_epoch: 0,

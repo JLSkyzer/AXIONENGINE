@@ -4340,9 +4340,11 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           client sans l'addon, assembly portée, cause de `setScale` : **faits**. La prédiction d'un conducteur à l'échelle :
           **corrigée le 2026-12-11** (lot regpred, précision d'ADR-189, A71) — le monde prédit n'avait jamais suivi la
           variante, aucune régression ; T-416 rejoué. Essai à deux processus d'un véhicule à couplage fait le 2026-12-11 (`prediction.py --couplage`) : les grilles n'ont plus d'axe en partie.
-    - [ ] CAP-34, restes de M5 : un couplage ne tient pas une pièce menée légère sous charge (frein ou ressort de
-          joint, poids désaxé) — reproduit au natif, table à la précision d'ADR-188 du 2026-12-11 ; correctif au solveur
-          (D2), `[EFFORT MAX]`.
+    - [x] CAP-34, restes de M5 : un couplage ne tient pas une pièce menée légère sous charge (frein ou ressort de
+          joint, poids désaxé) — reproduit au natif, table à la précision d'ADR-188 du 2026-12-11 ; **corrigé le
+          2026-12-11** (lot couplage, [ADR-203](../docs/decisions/ADR-203.md), A78, A79) : le couplage est une ligne du
+          solveur de `rapier` (correctif P5), résolue en bloc avec ses deux joints ; tests `couplings_charge.rs`, coût
+          mesuré (44 à 72,5 µs par couplage et par tick, `docs/mesures/ADR-203-couplage-dans-le-solveur-2026-12-11.md`), mutations (16 sur 16 au bloc, 9 sur 10 sur `couplings.rs`, le dernier équivalent). Q1 d'ADR-203 en attente de Killian (appliquée comme recommandé).
     - [x] T-415 verdissait un véhicule endormi par son réveil, pas par la conduite : critère au déplacement horizontal,
           0,25 mm (A76, précision d'ADR-168 du 2026-12-11, réversible).
     - [ ] CAP-53 : refaire la campagne de mesures serveur avec des joueurs, A.7 à jour.

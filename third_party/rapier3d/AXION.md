@@ -16,13 +16,15 @@ ajout dans le code est marqué `AXION`.
 | P2 | `generic_joint.rs`, `joint_velocity_constraint.rs`, `src/dynamics/solver/contact_constraint/contact_constraints_set.rs` | `GenericJoint::friction`, `friction_axes`, `set_friction`, `GenericJointBuilder::friction` ; une ligne de friction par axe libre non couplé, comptée par `joint_data_num_constraints`. |
 | P3 | `src/dynamics/joint/impulse_joint/impulse_joint.rs`, `impulse_joint_set.rs`, `src/dynamics/solver/joint_constraint/joint_constraint_builder.rs`, `joint_constraints_set.rs` | `ImpulseJoint::applied_held` et `applied_driven` : l'impulsion appliquée au second corps sur le pas, sommée sur les sous-pas internes, linéaire puis angulaire autour de l'ancrage. |
 | P4 | `src/pipeline/user_changes.rs` ; test `tests/axion_fixed_body_insert_keeps_partner_asleep.rs`, déclaré dans `Cargo.toml` | Un corps fixe tout juste inséré — tous ses drapeaux de changement posés — ne réveille pas ses partenaires de joint : l'insertion du joint en décide (`wake_up`). Un corps fixe déplacé les réveille comme avant. Sans lui, une assembly qui naît endormie sur une racine fixe se réveillait à son premier pas ([ADR-153](../../docs/decisions/ADR-153.md) D4). |
+| P5 | `src/dynamics/solver/axion_coupling.rs` (nouveau) ; `src/dynamics/solver/mod.rs`, `src/dynamics/mod.rs`, `src/pipeline/physics_pipeline/mod.rs`, `solve.rs`, `src/dynamics/solver/staged_island_solver/mod.rs`, `init.rs`, `solve.rs`, `src/dynamics/solver/joint_constraint/mod.rs`, `joint_constraint_builder.rs` | `PhysicsPipeline::axion_couplings` : les couplages entre joints d'AXION (engrenage, crémaillère, [ADR-203](../../docs/decisions/ADR-203.md)), une ligne de vitesse sur jusqu'à quatre corps et les deux joints qu'elle lie. Le travailleur 0 les résout à chaque passe de chaque sous-pas, juste après les joints et avant les contacts, **en bloc** avec toutes les lignes de leurs deux joints : égalités (axes bloqués, couplage) exactes par LDLᵀ, lignes bornées (moteurs, butées, frictions) par Gauss-Seidel projeté dans leur sous-espace (complément de Schur), seize balayages. Sans couplage, rien ne change. |
 
 ## Monter de version
 
 1. Copier le nouveau paquet publié à la place de celui-ci (`~/.cargo/registry/src/*/rapier3d-<version>`).
-2. Réappliquer P0 à P4 : la différence avec le paquet d'origine se lit en comparant ce répertoire à
+2. Réappliquer P0 à P5 : la différence avec le paquet d'origine se lit en comparant ce répertoire à
    `rapier3d-0.35.3`. Le test de P4 se redéclare dans le `Cargo.toml` du paquet (`autotests = false`).
 3. Rejouer les tests de Rapier, depuis ce répertoire :
    `cargo test --release --features enhanced-determinism`.
-4. Rejouer `cargo test -p ax-physics --test joints` (T-330 à T-334), S-05 et `--test restauration`.
+4. Rejouer `cargo test -p ax-physics --test joints` (T-330 à T-334), S-05, `--test restauration`, `--test couplings` et
+   `--test couplings_charge` (P5).
 5. Mettre à jour ce fichier et ADR-152.

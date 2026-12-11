@@ -517,66 +517,6 @@ fn adr168_d1_le_monde_predit_avance_le_client_qui_interpole_non() {
     }
 }
 
-/// Un réducteur (ADR-188) : un bâti fixe, deux roues de part et d'autre sur des arbres d'axe Z, la première menée par un
-/// moteur, la seconde couplée à elle par un engrenage de rapport 1,5.
-fn creer_reducteur(driver: &mut SimDriver) -> Vec<BodyId> {
-    let axe = Quat::from_rotation_arc(Vec3::X, Vec3::Z);
-    let arbre = |ancre: Vec3, moteur: bool| JointSpec {
-        frame_a: (ancre, axe),
-        frame_b: (Vec3::ZERO, axe),
-        motor: moteur.then_some(ax_physics::JointMotor::Velocity {
-            speed: 3.0,
-            max_force: 400.0,
-        }),
-        ..joint(JointKind::Revolute, Vec3::ZERO, None)
-    };
-    let bati = AssemblyBody {
-        kind: BodyKind::Static,
-        desc: BodyDesc::undeclared(0),
-        ..corps(0, Vec3::ZERO)
-    };
-    driver
-        .create_assembly_bodies_coupled(
-            0,
-            ASSEMBLY,
-            WorldTransform {
-                position: [0.0, 64.0, 0.0],
-                rotation: [0.0, 0.0, 0.0, 1.0],
-            },
-            &[
-                bati,
-                corps(1, Vec3::new(1.5, 0.0, 0.0)),
-                corps(2, Vec3::new(-1.5, 0.0, 0.0)),
-            ],
-            &[
-                AssemblyJoint {
-                    index: 0,
-                    body_a: 0,
-                    body_b: 1,
-                    spec: arbre(Vec3::new(1.5, 0.0, 0.0), true),
-                },
-                AssemblyJoint {
-                    index: 1,
-                    body_a: 0,
-                    body_b: 2,
-                    spec: arbre(Vec3::new(-1.5, 0.0, 0.0), false),
-                },
-            ],
-            &[ax_physics::AssemblyCoupling {
-                index: 0,
-                kind: ax_physics::CouplingKind::Gear,
-                joint_a: 0,
-                joint_b: 1,
-                // Un rapport qui n'est pas entier : les tours que chaque roue a faits ne se compensent pas dans l'écart.
-                ratio: 1.5,
-            }],
-            CollisionGroups::ALL,
-            0.0,
-            false,
-        )
-        .expect("un réducteur valide")
-}
-
 /// Le plus grand écart d'orientation, en radians, entre les corps de deux états.
 fn ecart_d_orientation(a: &[u8], b: &[u8]) -> f32 {
     let (a, b) = (
@@ -599,7 +539,9 @@ fn creer_reducteur_a_deux_etages(driver: &mut SimDriver) {
         frame_b: (Vec3::ZERO, axe),
         motor: moteur.then_some(ax_physics::JointMotor::Velocity {
             speed: 3.0,
-            max_force: 400.0,
+            // Le train ramène 6 850 kg·m² sur l'arbre moteur : depuis qu'il sent la charge (ADR-203), 400 N·m ne le
+            // menaient qu'à 0,02 rad/s, sous le seuil de sommeil, et l'assembly s'endormait.
+            max_force: 40_000.0,
         }),
         ..joint(JointKind::Revolute, Vec3::ZERO, None)
     };
@@ -664,6 +606,17 @@ fn adr201_d1_l_etat_range_les_couplages_dans_l_ordre_de_la_definition() {
         etats[0].position_error, etats[1].position_error,
         "deux écarts distincts : l'ordre se voit"
     );
+    // Les deux étages partagent l'arbre du milieu et se résolvent l'un après l'autre (ADR-203) : le second garde un
+    // écart de vitesse stable, que l'état rapporte.
+    let second = etats
+        .iter()
+        .find(|etat| etat.index == 1)
+        .expect("le second étage");
+    assert!(
+        second.velocity_error.abs() > 1.0e-4,
+        "l'écart de vitesse du second étage est rapporté : {}",
+        second.velocity_error
+    );
     for etat in &etats {
         assert_eq!(
             lu.couplings[usize::from(etat.index)],
@@ -676,11 +629,13 @@ fn adr201_d1_l_etat_range_les_couplages_dans_l_ordre_de_la_definition() {
 
 #[test]
 fn adr201_d1_un_client_qui_restaure_un_reducteur_le_rejoue_comme_le_serveur() {
-    // Le serveur mène le réducteur depuis sa création ; le couplage a un sous-pas de retard, d'où un écart de position
-    // que la correction de dérive ramène. Le client, lui, crée l'assembly plus tard et restaure l'état du serveur : sans
-    // l'écart de chaque couplage dans l'état, il tiendrait ce qu'il trouve, et rejouerait une autre course.
+    // Le serveur mène le réducteur depuis sa création. Un couplage seul se tient au solveur, en bloc avec ses joints
+    // (ADR-203) : son écart reste de l'ordre de 10⁻⁷ rad. Deux étages partagent l'arbre du milieu et se résolvent l'un
+    // après l'autre : le second garde un écart de position, que la correction de dérive tient. Le client, lui, crée
+    // l'assembly plus tard et restaure l'état du serveur : sans l'écart de chaque couplage dans l'état, il tiendrait ce
+    // qu'il trouve, et rejouerait une autre course.
     let mut serveur = pilote();
-    creer_reducteur(&mut serveur);
+    creer_reducteur_a_deux_etages(&mut serveur);
     for _ in 0..30 {
         tick(&mut serveur);
     }
@@ -688,17 +643,17 @@ fn adr201_d1_un_client_qui_restaure_un_reducteur_le_rejoue_comme_le_serveur() {
         .export_assembly_state(ASSEMBLY)
         .expect("assembly vivante");
     let lu = ax_physics::state::AssemblyState::decode(&exporte).expect("un bloc lisible");
-    assert_eq!(lu.couplings.len(), 1, "le couplage est dans l'état");
+    assert_eq!(lu.couplings.len(), 2, "les couplages sont dans l'état");
     assert!(
-        lu.couplings[0].abs() > 1.0e-4,
+        lu.couplings[1].abs() > 1.0e-4,
         "le serveur a un écart de position à tenir : {}",
-        lu.couplings[0]
+        lu.couplings[1]
     );
     assert_eq!(lu.encode(), exporte, "relu puis réécrit : les mêmes octets");
 
     let mut client = pilote();
     client.set_mode(ax_physics::SimMode::ClientPredicted);
-    creer_reducteur(&mut client);
+    creer_reducteur_a_deux_etages(&mut client);
     tick(&mut client);
     client
         .import_assembly_state(ASSEMBLY, &exporte)
@@ -725,5 +680,51 @@ fn adr201_d1_un_client_qui_restaure_un_reducteur_le_rejoue_comme_le_serveur() {
     assert!(
         pire < 1.0e-6,
         "le client rejoue la course du serveur : {pire} rad d'écart"
+    );
+}
+
+#[test]
+fn adr203_un_ecart_restaure_se_rattrape_sans_vitesse_residuelle() {
+    // Un état restauré porte un écart de 0,3 rad sur le premier étage : la correction de dérive le ramène dans le pas
+    // (ADR-188, β = 0,2 par sous-pas), et le pas rend des vitesses **au rapport** — la correction sert aux positions,
+    // elle ne reste pas dans les vitesses (ADR-203 D1 : sans biais à la passe de stabilisation).
+    let mut serveur = pilote();
+    creer_reducteur_a_deux_etages(&mut serveur);
+    for _ in 0..30 {
+        tick(&mut serveur);
+    }
+    let mut lu = ax_physics::state::AssemblyState::decode(
+        &serveur
+            .export_assembly_state(ASSEMBLY)
+            .expect("assembly vivante"),
+    )
+    .expect("un bloc lisible");
+    lu.couplings[0] = 0.3;
+    let mut client = pilote();
+    client.set_mode(ax_physics::SimMode::ClientPredicted);
+    creer_reducteur_a_deux_etages(&mut client);
+    tick(&mut client);
+    client
+        .import_assembly_state(ASSEMBLY, &lu.encode())
+        .expect("le même réducteur");
+    tick(&mut client);
+    let etats = client.world_mut(0).expect("le monde").coupling_states();
+    let premier = etats
+        .iter()
+        .find(|etat| etat.index == 0)
+        .expect("le premier étage est rapporté");
+    println!(
+        "MESURE écart restauré : vitesse {} rad/s, position {} rad après un tick",
+        premier.velocity_error, premier.position_error
+    );
+    assert!(
+        premier.position_error.abs() < 0.25,
+        "la dérive se rattrape : {} rad",
+        premier.position_error
+    );
+    assert!(
+        premier.velocity_error.abs() < 0.05,
+        "aucune vitesse de correction ne reste au rapport : {} rad/s",
+        premier.velocity_error
     );
 }

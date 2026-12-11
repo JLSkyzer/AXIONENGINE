@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-203, 2026-12-11): the joint couplings are resolved against this step's solver
+// bodies. See third_party/rapier3d/AXION.md, patch P5.
 //! Per-step assembly and launch: substep solve-groups, the SIMD chunk layout
 //! over the persistent contact buckets, and the worker spawn/inline run.
 
@@ -47,6 +49,8 @@ impl StagedIslandSolver {
         // The narrow-phase's per-body masks of persistent contact solver colors,
         // used to color the joints in the same color space as the contacts.
         contact_color_masks: &[u128],
+        // AXION (ADR-203, P5): the couplings between joints, solved with them.
+        axion_couplings: &[crate::dynamics::AxionCoupling],
     ) {
         counters.solver.velocity_assembly_time.resume();
         // Substep solve-groups: each group (contiguous constraint-closed awake-body range, keyed
@@ -93,6 +97,23 @@ impl StagedIslandSolver {
             });
         }
         let num_solver_iterations = base_params.num_solver_iterations + max_extra;
+
+        // AXION (ADR-203, P5): each coupling on this step's solver slots, in the user's order.
+        self.couplings.clear();
+        {
+            let groups = &self.groups;
+            let group_of = |slot: u32| {
+                groups
+                    .iter()
+                    .find(|g| g.bodies.contains(&(slot as usize)))
+                    .map_or(usize::MAX, |g| g.bodies.start)
+            };
+            self.couplings.extend(
+                axion_couplings
+                    .iter()
+                    .filter_map(|c| crate::dynamics::solver::SolverCoupling::new(c, bodies, group_of)),
+            );
+        }
 
         // `params` keeps the FIRST group's substep dt (multibody precompute uses it; multibody
         // scenes are always single-group). The worker loop re-derives each group's dt from
@@ -146,6 +167,20 @@ impl StagedIslandSolver {
             joint_indices,
             contact_color_masks,
         );
+        // AXION (ADR-203, P5): each coupling solves its two joints' rows with it; find their scalar builders.
+        if !self.couplings.is_empty() {
+            for (builder_id, builder) in self
+                .joint_constraints
+                .velocity_constraints_builder
+                .iter()
+                .enumerate()
+            {
+                let handle = impulse_joints[builder.joint_index()].weight.handle;
+                for coupling in &mut self.couplings {
+                    coupling.bind_builders(builder_id, handle);
+                }
+            }
+        }
         // Refill the per-step group layouts from the (freshly built or reused)
         // per-group joint layout slices.
         debug_assert_eq!(self.groups.len(), self.staged_group_joint_layout.len());
@@ -474,6 +509,7 @@ impl StagedIslandSolver {
             joint_color_ranges: &self.joint_color_ranges,
             joint_rows: &self.joint_rows,
             joint_chunk_rows: &self.joint_chunk_rows,
+            couplings: &self.couplings,
             island_bodies,
             has_multibodies: !self.velocity_solver.multibody_roots.is_empty(),
             base_params,

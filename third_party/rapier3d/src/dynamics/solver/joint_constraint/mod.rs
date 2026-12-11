@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-203, 2026-12-11): `joint_velocity_constraint` is visible to the crate, for the
+// coupling block solve. See third_party/rapier3d/AXION.md, patch P5.
 pub use joint_velocity_constraint::{JointSolverBody, MotorParameters, WritebackId};
 
 pub use any_joint_constraint::AnyJointConstraintMut;
@@ -17,4 +19,5 @@ mod generic_joint_constraint_builder;
 mod joint_constraint_builder;
 mod joint_constraint_helper;
 mod joint_constraints_set;
-mod joint_velocity_constraint;
+// AXION (ADR-203, P5): the coupling block solve reads the joints' scalar rows.
+pub(crate) mod joint_velocity_constraint;

@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-203, 2026-12-11): re-exports `AxionCoupling`. See third_party/rapier3d/AXION.md,
+// patch P5.
 //! Structures related to dynamics: bodies, impulse_joints, etc.
 
 #[cfg(feature = "alloc")]
@@ -23,6 +25,9 @@ pub use self::rigid_body_handle::RigidBodyHandle;
 pub(crate) use self::rigid_body_set::ModifiedRigidBodies;
 #[cfg(feature = "alloc")]
 pub(crate) use self::solver::StagedIslandSolver;
+// AXION (ADR-203, P5): couplings between joints, solved with them.
+#[cfg(feature = "alloc")]
+pub use self::solver::{AXION_COUPLING_MAX_BODIES, AxionCoupling, AxionCouplingRow};
 pub use parry::mass_properties::MassProperties;
 
 #[cfg(feature = "alloc")]

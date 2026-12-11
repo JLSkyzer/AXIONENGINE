@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-203, 2026-12-11): the joint couplings are solved by worker 0 right after the
+// joints. See third_party/rapier3d/AXION.md, patch P5.
 //! One solve pass of a substep: joint colors, worker-0 joint overflow, contact
 //! colors, then the worker-0 contact overflow (all completion-gated stages).
 
@@ -124,10 +126,16 @@ pub(super) unsafe fn solve_pass(
         stage = sync.sync(stage, virt.end);
     }
 
+    // AXION (ADR-203, P5): this group's couplings between joints.
+    let has_couplings = ctx
+        .couplings
+        .iter()
+        .any(|c| c.group_start == group.bodies.start);
+
     // Overflow + generic joints, solved exclusively by worker 0 (they write body
     // velocities, so no other worker may access solver bodies concurrently: they
     // wait at the barrier). Skipped entirely when empty (the jointless case).
-    if !group.joint_overflow.is_empty() || has_generic_joints {
+    if !group.joint_overflow.is_empty() || has_generic_joints || has_couplings {
         if worker_id == 0 {
             for joint_id in group.joint_overflow.clone() {
                 solve_joint(joint_id);
@@ -150,6 +158,24 @@ pub(super) unsafe fn solve_pass(
                         &mut vs.solver_bodies,
                         &mut vs.generic_solver_vels,
                     );
+                }
+            }
+
+            // AXION (ADR-203, P5): after every joint, so that the velocities the positions integrate keep the
+            // couplings; in the user's order (C-16).
+            if has_couplings {
+                let vs = unsafe { &mut *ctx.velocity_solver };
+                let joints = unsafe { &mut *ctx.joint_constraints };
+                for c in ctx.couplings {
+                    if c.group_start == group.bodies.start {
+                        let rows = c.builders.map(|b| b.map(|b| ctx.joint_rows[b].clone()));
+                        c.solve(
+                            &mut joints.velocity_constraints,
+                            rows,
+                            &mut vs.solver_bodies,
+                            !wo_bias,
+                        );
+                    }
                 }
             }
             sync.complete(stage, 1, 1);

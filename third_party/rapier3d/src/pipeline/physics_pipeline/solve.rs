@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-203, 2026-12-11): the joint couplings reach the staged solver. See
+// third_party/rapier3d/AXION.md, patch P5.
 //! Per-substep pipeline stages: broad/narrow-phase collision detection and the
 //! island build + staged velocity constraint solve.
 
@@ -385,6 +387,7 @@ impl PhysicsPipeline {
                 joint_assembly_epoch,
                 multibody_joints,
                 unsafe { contact_color_masks.as_slice() },
+                &self.axion_couplings,
             );
         }
 

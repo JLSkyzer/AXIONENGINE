@@ -1,12 +1,14 @@
-//! Les couplages d'une assembly (C-34, ADR-188 D1, D2) : un engrenage lie deux rotations, une crémaillère une rotation et
-//! une translation, par un rapport de vitesses.
+//! Les couplages d'une assembly (C-34, ADR-188 D1, D2, ADR-203) : un engrenage lie deux rotations, une crémaillère une
+//! rotation et une translation, par un rapport de vitesses.
 //!
-//! `rapier` n'a pas de joint de ce genre. Le couplage se résout donc **après** lui, à chaque sous-pas, comme une ligne de
-//! contrainte de plus : l'écart de vitesse `C` des deux joints à leur rapport, une impulsion `λ = −(C + β·e/Δt) / K` répartie
-//! sur leurs corps selon l'inertie effective de chacun — `K` somme, corps par corps, la ligne de contrainte au carré sur la
-//! masse ou l'inertie inverse, si bien qu'un corps partagé entre les deux joints compte une fois — et `e`, l'écart de
-//! position, que la correction de dérive ramène de `β` à chaque sous-pas, borné. Elle a un sous-pas de retard sur le solveur
-//! de `rapier` : l'erreur de rapport est celle que l'essai mesure, pas zéro.
+//! `rapier` n'a pas de joint de ce genre. Avant chaque pas, le couplage lui donne une **ligne de contrainte** de plus :
+//! l'écart de vitesse `C` de ses deux joints à leur rapport, porté par les deux, trois ou quatre corps de ces joints — un
+//! corps partagé entre les deux joints compte une fois, ses lignes sommées —, et ces deux joints. Le solveur de
+//! `rapier` (correctif P5 du paquet vendorisé, ADR-203) la résout à chaque sous-pas interne, juste après les joints et
+//! avant les contacts, puis intègre les positions : une charge qui pèse sur l'un des corps — le moteur d'un joint, frein
+//! ou ressort, ou le poids d'une pièce désaxée que les axes bloqués de son joint font tourner — passe aux autres dans le
+//! pas même. La correction de dérive ramène, de `β` par sous-pas d'AXION et bornée, l'écart de position `e` que le
+//! couplage garde entre les pas.
 //!
 //! L'ordre est celui de la création (C-16) ; aucune structure à parcours indéterminé.
 
@@ -16,6 +18,7 @@ use crate::joint::{
 };
 use ax_math::Vec3;
 use ax_model::dm::handle::Handle;
+use rapier3d::dynamics::{AxionCoupling, AxionCouplingRow};
 use rapier3d::prelude::RigidBodyHandle;
 
 /// Le rapport que le natif accepte, en valeur absolue : en deçà ou au-delà, aucun mécanisme ne se tient.
@@ -26,8 +29,6 @@ pub(crate) const RATIO_MAX: f32 = 1.0e3;
 const BAUMGARTE: f32 = 0.2;
 /// La plus grande vitesse corrective, en rad/s ou en blocs/s : une correction n'éjecte rien.
 const MAX_BIAS: f32 = 2.0;
-/// En deçà, l'écart de vitesse n'est que du bruit : aucune impulsion, et aucun réveil.
-const EPSILON: f32 = 1.0e-4;
 
 /// Un couplage du monde : ses deux joints, son rapport et ce qu'il suit de leur position.
 #[derive(Debug, Clone)]
@@ -274,22 +275,28 @@ impl PhysicsWorld {
         self.couplings.retain(|_, entry| entry.assembly != assembly);
     }
 
-    /// Avant le pas (ADR-188 D2) : chaque couplage impose son rapport aux vitesses **telles qu'elles seront** une fois les
-    /// forces et les couples demandés intégrés par `rapier`, au début de son pas — sans quoi la roue qu'on mène prendrait
-    /// sa part de couple hors du rapport, et la position l'intégrerait avant que le couplage la rattrape.
+    /// Avant le pas (ADR-188 D2, ADR-203) : chaque couplage donne au solveur de `rapier` sa ligne de contrainte — l'écart
+    /// de vitesse de ses deux joints à leur rapport, réparti sur leurs corps — et la correction de dérive de l'écart de
+    /// position qu'il garde. Le solveur la résout avec les joints, à chaque sous-pas interne, avant d'intégrer les
+    /// positions : un frein, un ressort ou un poids sur la pièce menée passe à la menante dans le pas même.
     pub(super) fn couple_ahead(&mut self, dt: f32) {
+        let mut couplings = core::mem::take(&mut self.inner.physics_pipeline.axion_couplings);
+        couplings.clear();
         let keys: Vec<u64> = self.couplings.keys().copied().collect();
         for key in keys {
-            self.resolve_coupling(key, dt, true);
+            if let Some(coupling) = self.coupling_constraint(key, dt) {
+                couplings.push(coupling);
+            }
         }
+        self.inner.physics_pipeline.axion_couplings = couplings;
     }
 
-    /// Étape 5, suite (ADR-188 D2) : chaque couplage impose son rapport à ses deux joints, après leur résolution, dans
-    /// l'ordre de leur création ; il ramène aussi l'écart de position que ce qui précède a laissé.
-    pub(super) fn resolve_couplings(&mut self, dt: f32) {
+    /// Après le pas (ADR-188 D2, ADR-203) : ce que chaque couplage a tenu — l'écart de vitesse laissé, l'écart de position
+    /// accru de ce que la combinaison des deux pas a laissé, et la rupture d'un joint —, dans l'ordre de leur création.
+    pub(super) fn resolve_couplings(&mut self) {
         let keys: Vec<u64> = self.couplings.keys().copied().collect();
         for key in keys {
-            self.resolve_coupling(key, dt, false);
+            self.measure_coupling(key);
         }
     }
 
@@ -329,131 +336,130 @@ impl PhysicsWorld {
         })
     }
 
-    fn resolve_coupling(&mut self, key: u64, dt: f32, ahead: bool) {
-        let (kind, keys, ratio) = {
-            let Some(entry) = self.couplings.get(&key) else {
-                return;
-            };
-            (entry.kind, entry.joints, entry.ratio)
+    /// Les deux lectures d'un couplage, ou `None` si un de ses joints est rompu ou disparu.
+    fn readings(&self, key: u64) -> Option<(CouplingKind, f32, Reading, Reading)> {
+        let entry = self.couplings.get(&key)?;
+        let (kind, joints, ratio) = (entry.kind, entry.joints, entry.ratio);
+        Some((
+            kind,
+            ratio,
+            self.reading(joints[0])?,
+            self.reading(joints[1])?,
+        ))
+    }
+
+    /// La ligne de contrainte d'un couplage pour le prochain pas, ou `None` : joint rompu, ou aucun corps dynamique
+    /// éveillé. Un corps endormi du couplage est réveillé dès qu'un autre l'est : le solveur tient un corps endormi pour
+    /// fixe, et un couplage entre deux îles de `rapier` — l'une éveillée, l'autre non — bloquerait la première contre
+    /// la seconde. Le corps réveillé prend le temps d'immobilité du plus actif des corps éveillés : il ne se rendort pas
+    /// avant lui, et les deux îles se rendorment au même pas quand toutes deux sont immobiles — sans se réveiller l'une
+    /// l'autre à tour de rôle.
+    fn coupling_constraint(&mut self, key: u64, dt: f32) -> Option<AxionCoupling> {
+        let (kind, ratio, first, second) = self.readings(key)?;
+        let (_, rows) = constraint_rows(kind, ratio, &first, &second);
+        // La correction de dérive se pose là où la vitesse sert à intégrer la position : dans le pas.
+        let stored = self
+            .couplings
+            .get(&key)
+            .map_or(0.0, |entry| entry.report.position_error);
+        let bias = (BAUMGARTE * stored / dt).clamp(-MAX_BIAS, MAX_BIAS);
+        // Un corps partagé par les deux joints y paraît deux fois : le solveur somme ses lignes, il compte une fois.
+        let awake = rows.iter().any(|row| {
+            self.inner
+                .bodies
+                .get(row.body)
+                .is_some_and(|body| body.is_dynamic() && !body.is_sleeping())
+        });
+        if !awake {
+            return None;
+        }
+        let clock = rows
+            .iter()
+            .filter_map(|row| self.inner.bodies.get(row.body))
+            .filter(|body| body.is_dynamic() && !body.is_sleeping())
+            .map(|body| body.activation().time_since_can_sleep)
+            .fold(f32::INFINITY, f32::min);
+        for row in &rows {
+            if let Some(body) = self.inner.bodies.get_mut(row.body) {
+                if body.is_dynamic() && body.is_sleeping() {
+                    body.wake_up(true);
+                    body.activation_mut().time_since_can_sleep = clock;
+                }
+            }
+        }
+        let joints = self.couplings.get(&key)?.joints;
+        let mut coupling = AxionCoupling {
+            bias,
+            joints: joints.map(|joint| self.joints.get(&joint).and_then(|entry| entry.joint)),
+            ..AxionCoupling::default()
         };
-        // Un joint rompu ou disparu rompt le couplage avec lui.
-        let (Some(first), Some(second)) = (self.reading(keys[0]), self.reading(keys[1])) else {
+        for (slot, row) in coupling.rows.iter_mut().zip(&rows) {
+            *slot = Some(AxionCouplingRow {
+                body: row.body,
+                linear: row.linear,
+                angular: row.angular,
+            });
+        }
+        Some(coupling)
+    }
+
+    /// Ce que le pas a laissé d'un couplage : l'écart de position, nul à la première lecture — le couplage tient ce qu'il
+    /// trouve —, puis accru de ce que la combinaison des deux pas, chaque angle ramené au plus court, a laissé ; l'écart
+    /// de vitesse ; la rupture d'un joint.
+    fn measure_coupling(&mut self, key: u64) {
+        let Some((kind, ratio, first, second)) = self.readings(key) else {
             if let Some(entry) = self.couplings.get_mut(&key) {
                 entry.report.broken = true;
             }
             return;
         };
-        // L'écart de position : nul à la première lecture — le couplage tient ce qu'il trouve —, puis accru de ce que la
-        // combinaison des deux pas, chaque angle ramené au plus court, a laissé. Avant le pas, rien ne bouge encore.
-        let mut drift = 0.0;
-        if !ahead {
-            let raw = [first.coordinate, second.coordinate];
-            let Some(entry) = self.couplings.get_mut(&key) else {
-                return;
-            };
-            if let Some(last) = entry.last {
-                let mut step = [0.0f32; 2];
-                for (rank, reading) in [&first, &second].into_iter().enumerate() {
-                    let delta = raw[rank] - last[rank];
-                    step[rank] = if reading.rotary { wrap(delta) } else { delta };
-                }
-                drift = entry.report.position_error + combination(kind, ratio, step);
-            }
-            entry.last = Some(raw);
-        }
-
-        // L'écart de vitesse, et les lignes de la contrainte (ADR-188 D2).
-        let (speed, rows) = match kind {
-            CouplingKind::Gear => (
-                second.rate + ratio * first.rate,
-                [
-                    rotation_row(second.bodies[1], second.axis),
-                    rotation_row(second.bodies[0], -second.axis),
-                    rotation_row(first.bodies[1], first.axis * ratio),
-                    rotation_row(first.bodies[0], -first.axis * ratio),
-                ],
-            ),
-            CouplingKind::Rack => (
-                second.rate - ratio * first.rate,
-                [
-                    translation_row(second.bodies[1], second.axis),
-                    translation_row(second.bodies[0], -second.axis),
-                    rotation_row(first.bodies[1], -first.axis * ratio),
-                    rotation_row(first.bodies[0], first.axis * ratio),
-                ],
-            ),
-        };
-        // La correction de dérive se pose là où la vitesse sert à intégrer la position : avant le pas. Après lui, elle serait
-        // défaite par l'anticipation du pas suivant.
-        let bias = if ahead {
-            let stored = self
-                .couplings
-                .get(&key)
-                .map_or(0.0, |entry| entry.report.position_error);
-            (BAUMGARTE * stored / dt).clamp(-MAX_BIAS, MAX_BIAS)
-        } else {
-            0.0
-        };
-        if !ahead {
-            let Some(entry) = self.couplings.get_mut(&key) else {
-                return;
-            };
-            let report = &mut entry.report;
-            report.velocity_error = speed;
-            report.position_error = drift;
-            report.broken = false;
-        }
-        // Un corps partagé par les deux joints ne compte qu'une fois : les lignes se somment par corps.
-        let mut merged: Vec<Row> = Vec::with_capacity(4);
-        for row in rows {
-            match merged.iter_mut().find(|known| known.body == row.body) {
-                Some(known) => {
-                    known.linear += row.linear;
-                    known.angular += row.angular;
-                }
-                None => merged.push(row),
-            }
-        }
-        let mut stiffness = 0.0f32;
-        let mut awake = false;
-        let mut predicted = 0.0f32;
-        for row in &merged {
-            let Some(body) = self.inner.bodies.get(row.body) else {
-                continue;
-            };
-            if !body.is_dynamic() {
-                continue;
-            }
-            awake |= !body.is_sleeping();
-            let props = body.mass_properties();
-            stiffness += row.linear.dot(props.effective_inv_mass * row.linear)
-                + row
-                    .angular
-                    .dot(props.effective_world_inv_inertia.mul_vec(row.angular));
-            if ahead {
-                // Ce que `rapier` ajoutera à ce corps au début de son pas : ses forces, ses couples et la pesanteur.
-                let gained_linear = props.effective_inv_mass * body.user_force() * dt
-                    + self.inner.gravity * (body.gravity_scale() * dt);
-                let gained_angular = props
-                    .effective_world_inv_inertia
-                    .mul_vec(body.user_torque())
-                    * dt;
-                predicted += row.linear.dot(gained_linear) + row.angular.dot(gained_angular);
-            }
-        }
-        let error = speed + predicted + bias;
-        if error.abs() <= EPSILON || !awake || stiffness <= f32::EPSILON {
+        let (speed, _) = constraint_rows(kind, ratio, &first, &second);
+        let raw = [first.coordinate, second.coordinate];
+        let Some(entry) = self.couplings.get_mut(&key) else {
             return;
-        }
-        let lambda = -error / stiffness;
-        for row in &merged {
-            if let Some(body) = self.inner.bodies.get_mut(row.body) {
-                if body.is_dynamic() {
-                    body.apply_impulse(row.linear * lambda, true);
-                    body.apply_torque_impulse(row.angular * lambda, true);
-                }
+        };
+        let mut drift = 0.0;
+        if let Some(last) = entry.last {
+            let mut step = [0.0f32; 2];
+            for (rank, reading) in [&first, &second].into_iter().enumerate() {
+                let delta = raw[rank] - last[rank];
+                step[rank] = if reading.rotary { wrap(delta) } else { delta };
             }
+            drift = entry.report.position_error + combination(kind, ratio, step);
         }
+        entry.last = Some(raw);
+        entry.report.velocity_error = speed;
+        entry.report.position_error = drift;
+        entry.report.broken = false;
+    }
+}
+
+/// L'écart de vitesse d'un couplage à son rapport, et les lignes de sa contrainte (ADR-188 D2).
+fn constraint_rows(
+    kind: CouplingKind,
+    ratio: f32,
+    first: &Reading,
+    second: &Reading,
+) -> (f32, [Row; 4]) {
+    match kind {
+        CouplingKind::Gear => (
+            second.rate + ratio * first.rate,
+            [
+                rotation_row(second.bodies[1], second.axis),
+                rotation_row(second.bodies[0], -second.axis),
+                rotation_row(first.bodies[1], first.axis * ratio),
+                rotation_row(first.bodies[0], -first.axis * ratio),
+            ],
+        ),
+        CouplingKind::Rack => (
+            second.rate - ratio * first.rate,
+            [
+                translation_row(second.bodies[1], second.axis),
+                translation_row(second.bodies[0], -second.axis),
+                rotation_row(first.bodies[1], -first.axis * ratio),
+                rotation_row(first.bodies[0], first.axis * ratio),
+            ],
+        ),
     }
 }
 

@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-203, 2026-12-11): `axion_couplings`, the joint couplings solved with the joints.
+// See third_party/rapier3d/AXION.md, patch P5.
 //! Physics pipeline structures.
 
 use crate::alloc_prelude::*;
@@ -45,6 +47,9 @@ mod test_staged;
 pub struct PhysicsPipeline {
     /// Counters used for benchmarking only.
     pub counters: Counters,
+    /// AXION (ADR-203, P5): the couplings between joints for the next steps, solved in this order on worker 0 with the
+    /// joints of every substep. The user rewrites them before each step.
+    pub axion_couplings: Vec<crate::dynamics::AxionCoupling>,
     joint_constraint_indices: Vec<ContactManifoldIndex>,
     /// Whether [`Self::joint_constraint_indices`] has been filled by this pipeline yet.
     /// The joint set memoizes its selection against the buffer the caller keeps, so a
@@ -105,6 +110,7 @@ impl PhysicsPipeline {
     pub fn new() -> PhysicsPipeline {
         PhysicsPipeline {
             counters: Counters::new(true),
+            axion_couplings: Vec::new(),
             #[cfg(feature = "parallel")]
             active_body_handles: vec![],
             sleep_observations: Vec::new(),

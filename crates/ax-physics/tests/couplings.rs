@@ -159,6 +159,7 @@ fn un_engrenage_deux_pour_un_tient_son_rapport() {
     assert!(entree.abs() > 1.0, "la roue d'entrée tourne : {entree}");
     // L'écart de position que le rapport laisse, une fois installé : borné, pas nul (ADR-188 D2).
     let ecart = t.world.coupling_report(id).unwrap().position_error.abs();
+    println!("ADR188 engrenage 2:1 : écart de position {ecart} rad");
     assert!(ecart < 0.05, "écart de position {ecart} rad");
     let pire = vitesses
         .iter()
@@ -247,6 +248,7 @@ fn une_cremaillere_tient_son_rapport() {
         .unwrap()
         .position_error
         .abs();
+    println!("ADR188 crémaillère : écart de position {ecart} bloc");
     assert!(ecart < 0.05, "écart de position {ecart} bloc");
 }
 
