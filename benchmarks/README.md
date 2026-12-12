@@ -11,9 +11,13 @@ Aucun chiffre de performance ne se publie — README, notes de version, sorties 
 et rangé sous [`results/`](results/). Un nombre sans fichier n'a pas sa place
 dans le dépôt.
 
-C'est pourquoi ce dossier ne contient, à ce stade, **aucun résultat** : les
-chiffres publiés proviennent de mesures sur matériel de référence documenté
-(R-2252), pas d'une exécution sur une machine de développement quelconque.
+Les fichiers de ce dossier sont donc des **résultats archivés**, pas des chiffres publiables : chacun dit sur quel
+matériel il a été pris, et `config.reference_hardware` vaut `false` tant que ce n'est pas le matériel de référence
+documenté (R-2252). Les chiffres publiés (README, notes de version) viendront de mesures sur ce matériel, pas d'une
+exécution sur un poste de développement.
+
+Archivés aujourd'hui, tous sur un poste de développement (AMD Ryzen 7 5800X) : B-08 (M2/M3, ADR-133 D2) et B-04
+(M5, [`docs/mesures/B-04-cent-vehicules-2026-12-12.md`](../docs/mesures/B-04-cent-vehicules-2026-12-12.md)).
 
 ## Le harnais
 
@@ -50,8 +54,13 @@ date rend l'ordre lexicographique chronologique.
 
 ## Ce qui est mesurable aujourd'hui
 
-Les benchmarks des sous-systèmes déjà écrits sont branchés au fil des jalons.
-Ceux qui visent la physique, le rendu, les véhicules, l'animation, les
-particules ou la déformation attendent l'existence de ces composants : le
-harnais ne mesure pas ce qui n'existe pas encore, et n'inscrit aucun benchmark
-vide.
+Les benchmarks des sous-systèmes déjà écrits sont branchés au fil des jalons ; le harnais ne mesure pas ce qui n'existe
+pas encore, et n'inscrit aucun benchmark vide.
+
+| Banc | Harnais | Comment le rejouer |
+|---|---|---|
+| B-04 (véhicules simultanés, pas natif) | `ax-bench`, binaire `bench-vehicles` | `cargo run --release -p ax-bench --bin bench-vehicles -- --normative --out benchmarks/results --commit <sha> --date <UTC> --cpu "<modèle>"` |
+| B-13 (octets réseau par tick) et B-16 (fin de tick du serveur) | banc en jeu `MesurePerformance`, par `tools/campagne/mesure.py --banc` | `bench.py import-mesure` range les courses (voir [`tools/bench/README.md`](../tools/bench/README.md)) |
+| B-02, B-08, B-09 | `criterion`, `bench-ci` | `tools/bench/README.md` |
+
+Ceux qui visent le rendu, l'animation, les particules ou la déformation attendent l'existence de ces composants.
