@@ -4615,6 +4615,9 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       CAP-79 à CAP-83 confirmées en M5b, chargement de la trajectoire (CAP-35) avancé. Un ADR de frontière par chantier,
       accepté avant son code :
   - [ ] 1. le véhicule sans roues (CAP-17 socle, CAP-79, CAP-11 corps nommé)
+    · [ADR-204](../docs/decisions/ADR-204.md) **proposé** le 2026-12-12, en attente de Killian (Q1 à Q4) : `kind`
+      fait le véhicule au schéma 12, blocs non exécutés refusés et nommés, propulseurs, sources `body.*` et `joint.*`,
+      forces d'un contrôleur sur un corps nommé ; cinq tranches. Aucun code avant son acceptation.
   - [ ] 2. origine flottante (CAP-82)
   - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)
   - [ ] 4. assiette vue (CAP-80)
