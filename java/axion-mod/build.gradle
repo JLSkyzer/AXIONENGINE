@@ -371,6 +371,8 @@ minecraft {
             property 'axion.film', 'buggys'
             property 'axion.film.temoin', (findProperty('filmTemoin') ?: '').toString()
             property 'axion.souris.libre', 'true'
+            // Le buggy d'exemple est du contenu de demonstration (R-1790), eteint par defaut.
+            property 'axion.content.examples', 'true'
             jvmArgs '-Xmx4G'
             args '--width', '1920', '--height', '984'
         }

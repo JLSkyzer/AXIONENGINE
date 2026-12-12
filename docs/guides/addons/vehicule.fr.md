@@ -338,6 +338,9 @@ buggy n'a pas de collider : c'est pourquoi la definition ci-dessus pose l'intera
 /ride @s mount @e[type=axion:assembly,sort=nearest,limit=1]
 ```
 
+Limite connue : le capot des buggys d'exemple n'est pas cliquable. Fermé, son collider est tout entier dans celui du
+châssis (`chassis_collider`) : un clic dessus touche le châssis et assoit le joueur.
+
 ## 9. Animer les roues et le volant
 
 Le moteur ne tourne aucune node de lui-même : les pistes `procedural` le font, au client.
@@ -354,10 +357,11 @@ repère de la précédente. Les `scale` négatifs sont ceux d'un modèle dont l'
 la roue tournerait à l'envers.
 
 !!! tip "Juger le sens d'une roue"
-    Une roue de révolution (un cylindre lisse, comme celles du buggy d'exemple) ne montre pas son sens : tournée dans un
-    sens ou dans l'autre, elle se dessine pareil. Peins un repère sur la roue de ton modèle, une barre du moyeu à la
-    bande de roulement par exemple. Le dépôt en porte un sur `axion:test/buggy_marque`, que `./gradlew runFilmBuggys`
-    filme en roulant : le repère doit tourner dans le sens des aiguilles d'une montre, vu du côté droit du véhicule.
+    Une roue de révolution (un cylindre lisse) ne montre pas son sens : tournée dans un sens ou dans l'autre, elle se
+    dessine pareil. Peins un repère sur la roue de ton modèle, une barre du moyeu à la bande de roulement par exemple.
+    Les buggys d'exemple en portent un, une barre claire sur la face extérieure de chaque roue ;
+    `./gradlew runFilmBuggys` filme `axion:example/buggy` en roulant : le repère doit tourner dans le sens des aiguilles
+    d'une montre, vu du côté droit du véhicule.
 
 Autres sources utiles : `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<nom>`,
 `seat.<n>.occupied`. Les canaux `visibility`, `emissive` et `color` règlent l'apparence.

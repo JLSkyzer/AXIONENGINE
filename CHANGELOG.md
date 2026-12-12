@@ -13,6 +13,8 @@ Definition of Done (PARTIE 37.3).
 Entrées de M5, du 11 novembre au 11 décembre 2026 (M5 est en cours, son jalon n'est pas prononcé). ADR-201, ADR-202
 et ADR-203 sont mis en œuvre mais encore au statut « proposé ».
 
+- Buggys d'exemple (ADR-158, A85) : chaque roue porte un repère clair sur sa face extérieure, qui montre qu'elle
+  tourne et dans quel sens (`tools/assets/buggy_repere.py`).
 - Documentation créateur (CAP-36, A84), en français et en anglais : déclarer un véhicule à roues, les modèles 3D
   (`ASSETS.md`, R-850), l'API Java (`API.md`, liste des types générée et vérifiée en CI par
   `tools/docs/api_reference.py`) et l'installation.

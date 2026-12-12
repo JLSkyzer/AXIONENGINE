@@ -3,12 +3,14 @@ package dev.axion.render;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import dev.axion.definition.CanonicalJson;
 import dev.axion.net.Interpolation.WheelPose;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +22,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Les véhicules que le dépôt livre ou essaie : leurs roues, dessinées, tournent dans le sens où elles roulent.
+ *
+ * <p>Celles du buggy livré portent de plus un repère : un solide de révolution ne montre pas son sens.
  *
  * <p>{@code wheel.<roue>.spin_angle} croît quand la roue roule vers l'avant (le natif compte {@code spin × rayon} comme
  * la vitesse de la bande de roulement vers l'avant), et l'avant d'un modèle est en {@code -Z} (CDC §6.5). Le haut d'une
@@ -122,13 +126,66 @@ class VehiculesDuDepotTest {
         assertTrue(roues >= 4 * 5, "les cinq buggys livrés au moins ont été lus : " + roues + " roues");
     }
 
+    /** Le JSON d'un GLB : son premier chunk, après les douze octets d'en-tête et les huit du chunk. */
+    private static JsonObject glb(Path fichier) {
+        try {
+            byte[] octets = Files.readAllBytes(fichier);
+            int longueur = ByteBuffer.wrap(octets).order(ByteOrder.LITTLE_ENDIAN).getInt(12);
+            return JsonParser.parseString(new String(octets, 20, longueur, StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (IOException faute) {
+            throw new UncheckedIOException(faute);
+        }
+    }
+
+    /** L'accesseur des positions d'une primitive : ses bornes {@code min} et {@code max} suffisent ici. */
+    private static JsonObject bornes(JsonObject document, JsonElement primitive) {
+        int accesseur = primitive.getAsJsonObject().getAsJsonObject("attributes").get("POSITION").getAsInt();
+        return document.getAsJsonArray("accessors").get(accesseur).getAsJsonObject();
+    }
+
+    private static double borne(JsonObject accesseur, String cle, int axe) {
+        return accesseur.getAsJsonArray(cle).get(axe).getAsDouble();
+    }
+
     @Test
-    @DisplayName("le buggy à repères du film déclare exactement ce que déclare le buggy d'exemple, au modèle près")
-    void leBuggyDuFilmEstLeBuggyDExemple() {
-        JsonObject exemple = lire(DEPOT.resolve("content/examples/axion/definitions/example/buggy.json"));
-        JsonObject film = lire(DEPOT.resolve("content/test/axion/definitions/test/buggy_marque.json"));
-        assertEquals("axion:models/test/buggy_marque.glb", film.get("asset").getAsString());
-        film.add("asset", exemple.get("asset"));
-        assertEquals(CanonicalJson.of(exemple), CanonicalJson.of(film));
+    @DisplayName("chaque roue du buggy livré porte un repère clair, du moyeu à la bande de roulement, sur sa face extérieure")
+    void lesRouesDuBuggyLivrePortentUnRepere() {
+        JsonObject document = glb(DEPOT.resolve("content/examples/axion/models/example/buggy.glb"));
+        int roues = 0;
+        for (JsonElement element : document.getAsJsonArray("nodes")) {
+            JsonObject node = element.getAsJsonObject();
+            String nom = node.has("name") ? node.get("name").getAsString() : "";
+            if (!nom.startsWith("roue_")) {
+                continue;
+            }
+            roues++;
+            double cote = Math.signum(node.getAsJsonArray("translation").get(0).getAsDouble());
+            List<JsonObject> reperes = new ArrayList<>();
+            double flanc = 0;
+            double rayon = 0;
+            for (JsonElement primitive : document.getAsJsonArray("meshes").get(node.get("mesh").getAsInt())
+                    .getAsJsonObject().getAsJsonArray("primitives")) {
+                JsonObject positions = bornes(document, primitive);
+                String materiau = document.getAsJsonArray("materials")
+                        .get(primitive.getAsJsonObject().get("material").getAsInt())
+                        .getAsJsonObject().get("name").getAsString();
+                if (materiau.equals("repere_roue")) {
+                    reperes.add(positions);
+                } else {
+                    flanc = Math.max(flanc, borne(positions, "max", 0));
+                    rayon = Math.max(rayon, borne(positions, "max", 1));
+                }
+            }
+            assertEquals(1, reperes.size(), nom + " : un repère");
+            JsonObject repere = reperes.get(0);
+            double dehors = cote > 0 ? borne(repere, "max", 0) : -borne(repere, "min", 0);
+            assertTrue(dehors > flanc, nom + " : le repère dépasse le flanc du pneu, côté extérieur : " + dehors);
+            assertTrue(borne(repere, "min", 1) <= 0.05 && borne(repere, "max", 1) > 0.85 * rayon,
+                    nom + " : le repère va du moyeu à la bande de roulement");
+            assertTrue(borne(repere, "max", 1) <= rayon, nom + " : le repère ne dépasse pas la roue");
+            assertTrue(borne(repere, "max", 2) - borne(repere, "min", 2) < 0.25 * rayon,
+                    nom + " : une barre étroite, pas une forme de révolution");
+        }
+        assertEquals(4, roues);
     }
 }

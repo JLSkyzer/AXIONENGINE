@@ -337,6 +337,9 @@ Without a clickable shape, the `/ride` command also seats the player:
 /ride @s mount @e[type=axion:assembly,sort=nearest,limit=1]
 ```
 
+Known limitation: the hood of the example buggies cannot be clicked. Closed, its collider lies entirely inside the
+chassis one (`chassis_collider`): a click on it hits the chassis and seats the player.
+
 ## 9. Animate the wheels and the steering wheel
 
 The engine turns no node by itself: `procedural` tracks do it, on the client.
@@ -353,10 +356,10 @@ one. The negative `scale` values are those of a model facing `-Z`: with a positi
 backwards.
 
 !!! tip "Judging a wheel's direction"
-    A wheel of revolution (a smooth cylinder, like the example buggy's) does not show its direction: turned either way,
-    it is drawn the same. Paint a mark on your model's wheel, a bar from the hub to the tread for instance. The repository
-    carries one on `axion:test/buggy_marque`, which `./gradlew runFilmBuggys` films while driving: the mark must turn
-    clockwise, seen from the vehicle's right side.
+    A wheel of revolution (a smooth cylinder) does not show its direction: turned either way, it is drawn the same.
+    Paint a mark on your model's wheel, a bar from the hub to the tread for instance. The example buggies carry one, a
+    light bar on the outer face of each wheel; `./gradlew runFilmBuggys` films `axion:example/buggy` while driving: the
+    mark must turn clockwise, seen from the vehicle's right side.
 
 Other useful sources: `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<name>`,
 `seat.<n>.occupied`. The `visibility`, `emissive` and `color` channels set the appearance.

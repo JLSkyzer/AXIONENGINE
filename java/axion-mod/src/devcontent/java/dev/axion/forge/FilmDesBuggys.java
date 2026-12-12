@@ -32,8 +32,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Le film des buggys d'exemple : on y monte au clic droit (ADR-158 D2) et leurs roues tournent dans le sens de la marche.
- * Le joueur vise le flanc d'{@code axion:test/buggy_marque} — le buggy d'exemple, un repère peint sur chaque roue — et
- * clique ; il roule, vu de côté. Si {@code -Daxion.film.temoin} nomme une definition, la même scène se joue d'abord sur
+ * Le joueur vise le flanc d'{@code axion:example/buggy}, dont chaque roue porte un repère, et clique ; il roule, vu de
+ * côté. Si {@code -Daxion.film.temoin} nomme une definition, la même scène se joue d'abord sur
  * elle (un témoin de l'ancien comportement : le clic n'y fait rien, le joueur y est assis par le serveur).
  *
  * <p>Le film se juge sur ce qui se passe — le clic assoit ou non, le véhicule avance, la caméra le tient — ; le sens des
@@ -46,7 +46,7 @@ public final class FilmDesBuggys {
     private static final Logger LOGGER = LoggerFactory.getLogger("AXION film");
     private static final boolean ACTIF = "buggys".equals(System.getProperty("axion.film"));
     private static final String MONDE = "axion-film-buggys";
-    private static final String DEFINITION = "axion:test/buggy_marque";
+    private static final String DEFINITION = "axion:example/buggy";
     private static final String TEMOIN = System.getProperty("axion.film.temoin", "");
 
     /** Le sol du monde plat : la première couche d'air. */

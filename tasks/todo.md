@@ -4669,21 +4669,24 @@ ses critères vérifiés **mécaniquement**.
       « le clic sur le flanc n'assoit pas : PASS », verts après correctif) : le node du siège n'a pas de collider et
       aucun ancêtre de `chassis_collider` ne portait de siège. Une interaction `sit` sur `chassis` les monte ; le buggy
       d'exemple portait la sienne sur `siege_conducteur`, inatteignable ; les trois de l'addon n'en avaient pas.
-- [ ] **Le capot du buggy d'exemple ne reçoit aucun clic** (trouvé en vérifiant le défaut précédent) : `capot_collider`
+- [x] **Le capot du buggy d'exemple ne reçoit aucun clic** (trouvé en vérifiant le défaut précédent) : `capot_collider`
       est tout entier dans l'enveloppe convexe de `chassis_collider` (marge d'au moins 1,2 cm), le rayon du serveur
       touche le châssis d'abord. Avant le correctif, un clic sur le capot ne faisait rien (PASS) ; après, il assoit le
       joueur (CONSUME, mesuré en GameTest). `capot_touche` n'est donc pas atteignable au clic capot fermé et le guide
       `ecouter` ne le dit plus. Pour qu'il le soit : un collider de capot qui dépasse l'enveloppe du châssis (modèle),
-      ou un clic qui choisit le plus petit collider touché (moteur) : une décision de contenu, à prendre.
+      ou un clic qui choisit le plus petit collider touché (moteur). Décidé par Killian le 2026-12-12 : capot tel quel,
+      la limite est écrite aux guides `vehicule`.
 - [ ] **Un joueur assis garde son orientation de corps** (vu au film des buggys, 2026-12-12) : le passager du buggy
       reste tourné vers l'endroit où il visait avant de monter (ici le flanc, donc de côté par rapport au véhicule),
       vu de l'extérieur. À examiner : suivre l'orientation du siège, ou la borner. Non chiffré, non traité.
 - [ ] **Le buggy d'exemple n'a ni piste `steer_angle` ni piste `compression`** : ses roues avant ne braquent pas et ses
       roues ne s'enfoncent pas à l'image. Hors du périmètre des deux défauts ci-dessus.
-- [ ] **Le sens des roues se voit mal sur le modèle livré** : ce sont des solides de révolution lisses, sans texture
-      (28 segments, normales lissées). Le film des buggys passe par `axion:test/buggy_marque` (le même buggy, un repère
-      clair peint par roue, `tools/assets/buggy_marque.py`). Ajouter un repère au modèle livré rendrait le défaut visible
-      à tout joueur : une décision de contenu, à prendre.
+- [x] **Le sens des roues se voyait mal sur le modèle livré** (solides de révolution lisses). Décidé par Killian le
+      2026-12-12 : un repère sur les roues. `tools/assets/buggy_repere.py` pose une barre claire, du moyeu à la bande de
+      roulement, sur la face extérieure des quatre roues de `example/buggy.glb` (les trois buggys de l'addon témoin et
+      les definitions d'essai du buggy l'ont avec) ; `vehicule_engrenage.glb`, qui en dérive, est régénéré. Le modèle et
+      la definition `test/buggy_marque`, devenus des doublons, sont retirés : `runFilmBuggys` filme
+      `axion:example/buggy`. `VehiculesDuDepotTest` exige le repère sur chaque roue (rouge puis vert).
 
 - [ ] **Nom de l'artefact de release.** Le critère final attend
       `axion-1.0.0-mc1.20.1-forge47.jar` ; le build produit aujourd'hui
