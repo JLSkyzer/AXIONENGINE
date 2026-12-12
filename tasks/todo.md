@@ -4663,6 +4663,9 @@ ses critères vérifiés **mécaniquement**.
       pistes (`example/buggy.json`, `diesel_buggy`, `electric_buggy`, `hybrid_buggy`, et `remorque.json` et
       `remorqueuse.json` de `content/test`, qui copiaient le buggy). `VehiculesDuDepotTest` balaie toutes les
       définitions du dépôt, calcule la rotation que chaque piste donne et exige que le haut de la roue parte vers -Z.
+      Vu à l'image le 2026-12-12 (`./gradlew runFilmBuggys -PfilmTemoin=<definition>`, film
+      `local/films/2026-12-12_buggys_exemple.mp4`) : avant, le repère tourne dans le sens inverse des aiguilles ; après,
+      dans le sens des aiguilles d'une montre, le véhicule allant vers la droite de l'image.
 - [x] **Ces mêmes buggys ne se montaient pas au clic droit** (même relevé ; confirmé par quatre GameTests rouges
       « le clic sur le flanc n'assoit pas : PASS », verts après correctif) : le node du siège n'a pas de collider et
       aucun ancêtre de `chassis_collider` ne portait de siège. Une interaction `sit` sur `chassis` les monte ; le buggy
@@ -4673,6 +4676,9 @@ ses critères vérifiés **mécaniquement**.
       joueur (CONSUME, mesuré en GameTest). `capot_touche` n'est donc pas atteignable au clic capot fermé et le guide
       `ecouter` ne le dit plus. Pour qu'il le soit : un collider de capot qui dépasse l'enveloppe du châssis (modèle),
       ou un clic qui choisit le plus petit collider touché (moteur) : une décision de contenu, à prendre.
+- [ ] **Un joueur assis garde son orientation de corps** (vu au film des buggys, 2026-12-12) : le passager du buggy
+      reste tourné vers l'endroit où il visait avant de monter (ici le flanc, donc de côté par rapport au véhicule),
+      vu de l'extérieur. À examiner : suivre l'orientation du siège, ou la borner. Non chiffré, non traité.
 - [ ] **Le buggy d'exemple n'a ni piste `steer_angle` ni piste `compression`** : ses roues avant ne braquent pas et ses
       roues ne s'enfoncent pas à l'image. Hors du périmètre des deux défauts ci-dessus.
 - [ ] **Le sens des roues se voit mal sur le modèle livré** : ce sont des solides de révolution lisses, sans texture

@@ -352,6 +352,12 @@ The engine turns no node by itself: `procedural` tracks do it, on the client.
 one. The negative `scale` values are those of a model facing `-Z`: with a positive `scale` the wheel would turn
 backwards.
 
+!!! tip "Judging a wheel's direction"
+    A wheel of revolution (a smooth cylinder, like the example buggy's) does not show its direction: turned either way,
+    it is drawn the same. Paint a mark on your model's wheel, a bar from the hub to the tread for instance. The repository
+    carries one on `axion:test/buggy_marque`, which `./gradlew runFilmBuggys` films while driving: the mark must turn
+    clockwise, seen from the vehicle's right side.
+
 Other useful sources: `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<name>`,
 `seat.<n>.occupied`. The `visibility`, `emissive` and `color` channels set the appearance.
 

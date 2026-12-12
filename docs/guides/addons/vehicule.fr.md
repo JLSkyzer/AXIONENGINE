@@ -353,6 +353,12 @@ Le moteur ne tourne aucune node de lui-même : les pistes `procedural` le font, 
 repère de la précédente. Les `scale` négatifs sont ceux d'un modèle dont l'avant est en `-Z` : avec `scale` positif,
 la roue tournerait à l'envers.
 
+!!! tip "Juger le sens d'une roue"
+    Une roue de révolution (un cylindre lisse, comme celles du buggy d'exemple) ne montre pas son sens : tournée dans un
+    sens ou dans l'autre, elle se dessine pareil. Peins un repère sur la roue de ton modèle, une barre du moyeu à la
+    bande de roulement par exemple. Le dépôt en porte un sur `axion:test/buggy_marque`, que `./gradlew runFilmBuggys`
+    filme en roulant : le repère doit tourner dans le sens des aiguilles d'une montre, vu du côté droit du véhicule.
+
 Autres sources utiles : `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<nom>`,
 `seat.<n>.occupied`. Les canaux `visibility`, `emissive` et `color` règlent l'apparence.
 

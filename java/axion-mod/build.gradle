@@ -363,6 +363,18 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmBuggys {
+            // Le film des buggys d'exemple (FilmDesBuggys) : monter au clic droit et des roues qui tournent dans le sens
+            // de la marche. -PfilmTemoin=<definition> joue d'abord la même scène sur un témoin de l'ancien comportement.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-buggys')
+            property 'axion.film', 'buggys'
+            property 'axion.film.temoin', (findProperty('filmTemoin') ?: '').toString()
+            property 'axion.souris.libre', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmAddons {
             // ADR-190 (CAP-11) : le film des derniers services d'addon (FilmDesAddons) : le canal et les données du témoin.
             parent minecraft.runs.client
@@ -872,6 +884,17 @@ tasks.matching { it.name == 'runFilmPlein' }.configureEach {
         delete rootProject.file('.runs/film-plein/saves/axion-film-plein')
         delete fileTree(rootProject.file('.runs/film-plein/axion-film'))
         delete rootProject.file('.runs/film-plein/axion/world')
+    }
+}
+
+// Le film des buggys d'exemple (FilmDesBuggys), de meme.
+tasks.matching { it.name == 'runFilmBuggys' }.configureEach {
+    standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
+    doFirst {
+        clientSilencieux(rootProject.file('.runs/film-buggys'))
+        delete rootProject.file('.runs/film-buggys/saves/axion-film-buggys')
+        delete fileTree(rootProject.file('.runs/film-buggys/axion-film'))
+        delete rootProject.file('.runs/film-buggys/axion/world')
     }
 }
 
