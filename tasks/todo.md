@@ -24,7 +24,8 @@ voir la section M3. Ce qui en part est nommé, avec son jalon, dans la colonne 3
 voir la section M4.
 **Jalon M5 : terminé, Definition of Done prononcée par Killian le 2026-12-12** (ADR-160, « Prononcé de M5 ») —
 voir la section M5.
-**Jalon suivant : M5b** (hors roues, avant M6) : il s'ouvre par l'audit d'ADR-160 D8, avant tout code.
+**Jalon suivant : M5b** (hors roues, avant M6) : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
+aucun code ; le séquencement de ses chantiers est à décider par Killian — voir la section M5b.
 Valeurs du jour : ABI 51, protocole `AXION-23`, schéma de definition 11, schéma NBT 6.
 
 **CI disponible de nouveau depuis le 2026-10-03** : le dépôt est public, les jobs GitHub
@@ -4606,6 +4607,18 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
   · Piste relevée le 2026-12-09 (précision d'ADR-180) : une couche de matériau qu'aucune face libre ne rend
     atteignable (la roche-mère d'un monde plat) coûte un collider de plus par tuile, environ 0,1 ms par tick.
 
+## M5b — Véhicules hors roues (audit d'ouverture le 2026-12-12)
+
+- [x] **Audit 8, avant tout code** (ADR-160, « Audit 8 » ; A87) : vision V6 (base de sauvetage en mer), V1 à V5
+      rejouées. Lecture du code seule. CAP-79 à CAP-83 inscrites, précisions de CAP-17, 18, 19, 35 et 61.
+- [ ] **Séquencement** : proposition et quatre questions dans `local/seq-M5b.md` ; l'ordre est à Killian.
+- [ ] Confirmer le jalon de CAP-79 à CAP-83 (proposées en M5b).
+- À corriger par le premier chantier, relevé par l'audit : sans roue, `powertrain`, `steering`, `brakes` et `aero` sont
+  acceptés puis ignorés sans un mot ; les sources `body.*` et `joint.*` sont acceptées par le schéma et ne sont pas
+  produites (`Assembly.source` lève) ; l'origine flottante de R-462 n'est jamais rebasée.
+
+---
+
 ## Jalons suivants
 
 Fiches complètes : `sed -n '7180,7319p' docs/spec/AXIONENGINE_Cahier_des_Charges_v1.0.md`
@@ -4621,6 +4634,8 @@ Fiches complètes : `sed -n '7180,7319p' docs/spec/AXIONENGINE_Cahier_des_Charge
 - [ ] **M5b** Véhicules hors roues — C-33 : bateaux, avions, hélicoptères, deux-roues, rails (CAP-17 à CAP-19) ;
       chenilles, sous-marins, plus léger que l'air, marcheurs, entrées progressives (CAP-60 à CAP-64, A22) ;
       scindé de M5 par Killian le 2026-11-10 (CDC 37.2, amendement A5)
+      · joints commandés, surface mobile (CAP-77, CAP-78, A52), précisions de CAP-11 et CAP-34 ; CAP-79 à CAP-83
+        (A87, jalon proposé)
 - [ ] **M6** Impacts et déformation continue *(jalon central)* — C-28, C-41, C-42, C-45, C-68
       · **`[EFFORT MAX]`** sur tout le jalon, prévenir avant de commencer
 - [ ] **M7** Structure, rupture, détachement, réparation — C-43, C-44, C-46

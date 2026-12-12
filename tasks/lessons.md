@@ -3178,3 +3178,13 @@ de départ et l'état du monde, avant le code.**
 [2026-12-12] | `adr189_lEchelleSeSauveEtSeRelit` rouge deux fois de suite en CI (tentatives 1 et 2 de 809ddcc5), alors que le commit ne touchait ni l'échelle ni ce fichier | Les GameTests sans `batch` se découpent en tranches de cent ; quatre essais ajoutés (246 → 250) ont déplacé la coupure et réuni dans une même tranche deux essais qui tiennent la même variante globale (`cube_entier#scale=2.0`) : l'un affirme qu'elle disparaît, l'autre la tient. Cause établie par lecture du code et des lots du journal, rejouée seulement en CI | Un essai qui affirme l'état d'un registre du monde (« cette variante n'existe plus », « zéro variante ») prend un `batch` à lui, comme `echelle_plafond` ; ajouter des GameTests peut en faire échouer un autre sans le toucher — un rouge constant sans rapport avec le diff se cherche d'abord dans la composition des lots.
 [2026-12-12] | T-416 échouait une course sur huit (122 % du permis, 8,8 cm sur une seule paire d'images) | la durée d'une paire se prenait à `System.nanoTime()` en fin d'image, la pose est datée du début d'image : un rendu long déplace du temps d'une paire à la suivante | un critère qui juge ce qui est dessiné se date sur l'horloge qui date la pose (`frameNanos`), jamais sur celle d'un autre moment de l'image ; garder la colonne des deux dans le fichier d'images, c'est ce qui a permis de le voir (ADR-168, précision du 2026-12-12).
 [2026-12-12] | un banc B-13 à 0 et 1 véhicule archivé vide | les joueurs simulés ne suivaient aucune assembly à ces paliers (`assemblies_suivies_moyen` = 0) | lire le nombre d'éléments suivis avant d'archiver une série d'octets, et le dire dans la note de mesure au lieu de laisser un zéro se lire comme une mesure.
+
+## 2026-12-12 | Une exigence « tenue » par les tests d'un type que rien n'appelle
+
+**Ce qui a mal tourné.** R-462 (origine flottante rebasée au-delà de 1 024 blocs) avait son type dans `ax-math`, ses
+tests et son seuil ; la physique crée chaque origine à zéro et n'appelle jamais `rebase_to`. Même famille : les sources
+`body.*` acceptées par le schéma et jamais produites, les blocs `aero` d'une definition sans roue acceptés et ignorés.
+
+**Règle.** Une exigence se prouve chez son **appelant** : un essai du comportement (loin de l'origine, une source lue,
+un bloc déclaré qui agit ou qui est refusé), pas un test du type qui saurait le faire. À l'audit, chercher qui appelle
+avant d'écrire « existe ».
