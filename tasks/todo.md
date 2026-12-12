@@ -23,11 +23,10 @@ voir la section M3. Ce qui en part est nommé, avec son jalon, dans la colonne 3
 **Jalon M4 : terminé, Definition of Done prononcée par Killian le 2026-11-05** (ADR-146, « Prononcé de M4 ») —
 voir la section M4.
 **Jalon en cours : M5 — véhicules, sièges, attaches, gouverneur, overlay**, ouvert le 2026-11-05 ; voir la section
-M5. Le code est livré, **le jalon n'est pas prononcé**. Au bilan de clôture du 2026-12-11 (sur `288e8481`), il restait :
-T-329 sans test, les bancs du périmètre à archiver, CAP-36 non tenue pour M5 (annexe A.7, amendement A82 ; tenue
-depuis le même jour, A84), la surface
-de l'API à passer `@Stable` au prononcé (CAP-52) et les questions à Killian (dont la ratification d'ADR-201, 202 et
-203) ; le CHANGELOG, qui manquait aussi, est à jour depuis le même jour. Seul Killian prononce.
+M5. Le code est livré, **le jalon n'est pas prononcé**. Les manques du bilan du 2026-12-11 sont comblés au 2026-12-12 :
+T-329 (A83), les bancs B-04, B-13 et B-16 archivés, CAP-36 (A84), et les questions à Killian tranchées (A86 : ADR-201,
+202 et 203 acceptés, CAP-52 tenue sans rien passer `@Stable`, T-415 ratifié). **Reste le prononcé de M5 par Killian**,
+et le geste qui le suit (`COMPLETED_MILESTONES`, CHANGELOG « M5 », statuts, index).
 Valeurs du jour : ABI 51, protocole `AXION-23`, schéma de definition 11, schéma NBT 6.
 
 **CI disponible de nouveau depuis le 2026-10-03** : le dépôt est public, les jobs GitHub
@@ -4365,7 +4364,7 @@ lui est affectée reste ouverte. Les points ci-dessous sont les constats des deu
           joint, poids désaxé) — reproduit au natif, table à la précision d'ADR-188 du 2026-12-11 ; **corrigé le
           2026-12-11** (lot couplage, [ADR-203](../docs/decisions/ADR-203.md), A78, A79) : le couplage est une ligne du
           solveur de `rapier` (correctif P5), résolue en bloc avec ses deux joints ; tests `couplings_charge.rs`, coût
-          mesuré (44 à 72,5 µs par couplage et par tick, `docs/mesures/ADR-203-couplage-dans-le-solveur-2026-12-11.md`), mutations (16 sur 16 au bloc, 9 sur 10 sur `couplings.rs`, le dernier équivalent). Q1 d'ADR-203 en attente de Killian (appliquée comme recommandé).
+          mesuré (44 à 72,5 µs par couplage et par tick, `docs/mesures/ADR-203-couplage-dans-le-solveur-2026-12-11.md`), mutations (16 sur 16 au bloc, 9 sur 10 sur `couplings.rs`, le dernier équivalent). Q1 d'ADR-203 tranchée par Killian le 2026-12-12 (oui, A86).
     - [x] T-415 verdissait un véhicule endormi par son réveil, pas par la conduite : critère au déplacement horizontal,
           0,25 mm (A76, précision d'ADR-168 du 2026-12-11, réversible).
     - [x] CAP-53 : campagne de mesures serveur refaite avec des joueurs (2026-12-11, A80 ;
