@@ -1055,8 +1055,9 @@ public final class EssaiPrediction {
             AxionEntity vehicule = ClientPrediction.vehicle();
             if (vehicule != null) {
                 AxionEntity.RenderPose pose = vehicule.renderPose(event.renderTickTime);
+                // L'heure de fin d'image, puis celle où la pose est datée (début d'image) : la correction se résorbe sur celle-là.
                 images.add(new double[] {System.nanoTime(), ticksClient + event.renderTickTime, pose.x(), pose.z(),
-                    ClientPrediction.loop() == null ? -1 : ClientPrediction.loop().pending()});
+                    ClientPrediction.loop() == null ? -1 : ClientPrediction.loop().pending(), vehicule.frameNanos()});
             }
         }
 
@@ -1330,9 +1331,9 @@ public final class EssaiPrediction {
                 csv.addAll(trajectoire);
                 Files.write(dossier.resolve("trajectoire-prediction.csv"), csv, StandardCharsets.UTF_8);
                 List<String> lignes = new ArrayList<>();
-                lignes.add("nanos;tick_rendu;x;z;en_attente");
+                lignes.add("nanos;tick_rendu;x;z;en_attente;nanos_pose");
                 for (double[] i : images) {
-                    lignes.add(String.format(Locale.ROOT, "%.0f;%.5f;%.5f;%.5f;%.0f", i[0], i[1], i[2], i[3], i[4]));
+                    lignes.add(String.format(Locale.ROOT, "%.0f;%.5f;%.5f;%.5f;%.0f;%.0f", i[0], i[1], i[2], i[3], i[4], i[5]));
                 }
                 Files.write(dossier.resolve("images-prediction.csv"), lignes, StandardCharsets.UTF_8);
             } catch (IOException faute) {
@@ -1777,7 +1778,9 @@ public final class EssaiPrediction {
                     continue;
                 }
                 // Déplacement x et z, durée en ticks, durée réelle en ms, rang de l'image.
-                paires.add(new double[] {b[2] - a[2], b[3] - a[3], ticks, (b[0] - a[0]) / 1e6, i});
+                // La durée est celle des dates des poses (début d'image, colonne 5), pas des fins d'image : la correction
+                // se résorbe sur celles-là, et la fin d'une image dérive de la sienne de la durée de son rendu (ADR-168, 6f).
+                paires.add(new double[] {b[2] - a[2], b[3] - a[3], ticks, (b[5] - a[5]) / 1e6, i});
             }
             double pire = 0;
             double pireCm = 0;
