@@ -81,7 +81,7 @@ is `<your_modid>:my_buggy`. Node names are those of AXION's example model, which
 
 ```json
 {
-  "schema": 11,
+  "schema": 12,
   "asset": "axion:models/example/buggy.glb",
   "kind": "vehicle",
 
@@ -171,7 +171,28 @@ The two command labels are translation keys: add `key.example_addon.ignition` an
 mod id) to `assets/<your_modid>/lang/en_us.json` and `fr_fr.json`.
 
 The **exact and complete** definition of every field, with its bounds, is the schema
-[`docs/schema/definition-11.json`](../../schema/definition-11.json). An unknown field is refused, with its path.
+[`docs/schema/definition-12.json`](../../schema/definition-12.json). An unknown field is refused, with its path.
+
+### What makes a vehicle
+
+At **schema 12**, it is `"kind": "vehicle"`. At schemas 1 to 11, it is having at least one wheel, and nothing changes
+there.
+
+At schema 12, a block the engine would not execute is **refused**, with its path:
+
+| Block | Refused when |
+|---|---|
+| `powertrain`, `energy`, `aero`, `vehicle.controllers` | the definition is not a vehicle |
+| `steering`, `brakes` | there is no wheel |
+| `powertrain.differential`, `.drive_wheels`, `.traction_control` | the vehicle has no wheel |
+| `powertrain` | it drives no wheel |
+
+The engine **does not simulate** a wheelless vehicle yet: at schema 12, a `"kind": "vehicle"` without a wheel is refused
+at `$.kind` rather than half executed.
+
+A wheelless definition from **before** schema 12 loads as before, but the `powertrain`, `steering`, `brakes`, `aero` and
+`energy` blocks it declares have no effect. Each one is named: a warning in the log, and an "ignored" line (« ignoré »,
+the report is in French) in `/axion defs list` and `/axion defs info`.
 
 ## 3. Wheels and suspension
 

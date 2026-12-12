@@ -4618,7 +4618,10 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
     · [ADR-204](../docs/decisions/ADR-204.md) **accepté** le 2026-12-12 (Q1 à Q4 comme recommandé, A89) : `kind`
       fait le véhicule au schéma 12, blocs non exécutés refusés et nommés, propulseurs, sources `body.*` et `joint.*`,
       forces d'un contrôleur sur un corps nommé ; T-335 à T-339.
-    - [ ] tranche 1 : schéma 12, `kind`, refus et avertissements de D1, `DefinitionBuilder`
+    - [x] tranche 1 : schéma 12, `kind`, refus et avertissements de D1, `DefinitionBuilder` (rien de visible : pas de
+      film). Un véhicule sans roue reste refusé à `$.kind` au schéma 12 jusqu'à la tranche 2, qui ajoute aussi
+      `propulsion` au schéma 12. 1 761 tests du mod et `local_ci` (lint-no-fiction, docs-site, api-compat) verts ;
+      38 mutants tués sur 38 ; aucun GameTest rejoué en local pour la tranche (la CI les passe).
     - [ ] tranche 2 : natif sans roue, propulseurs, conduite, prédiction, sauvegarde, la luge
     - [ ] tranche 3 : sources `body.*` et `joint.*`, `BodyView`, réplication, `/axion sources`
     - [ ] tranche 4 : corps nommé (API, contrôleurs, `SET_BODY_FORCES`, overlay `forces`)

@@ -151,4 +151,60 @@ class DefinitionsReportTest {
                 "  capteur porte : au node seuil, boîte 1.0 × 2.0 × 0.5",
                 "  de mods : action cadrans:bip, interaction coffres:coffre"), lines);
     }
+
+    @Test
+    @DisplayName("ADR-204 D1, CAP-42 : un bloc ignoré d'une definition d'avant le schéma 12 est une ligne de la liste et"
+            + " du détail")
+    void blocsIgnores() {
+        Map<String, byte[]> fichiers = Map.of("mymod:axion/definitions/epave.json",
+                ("{\"schema\": 11, \"asset\": \"mymod:models/caisse.glb\", \"kind\": \"vehicle\","
+                        + " \"aero\": {}}").getBytes(StandardCharsets.UTF_8));
+        DefinitionRegistry registry = DefinitionRegistry.load(new AssetSource() {
+            @Override
+            public List<String> list() {
+                return List.copyOf(fichiers.keySet());
+            }
+
+            @Override
+            public byte[] read(String path) {
+                return fichiers.get(path);
+            }
+        }, new DefinitionRules(true, CAISSE::equals, false));
+
+        List<String> liste = DefinitionsReport.list(registry);
+        assertEquals("AXION ENGINE — definitions : 1 chargée(s), 0 refusée(s)", liste.get(0));
+        assertTrue(liste.get(1).startsWith("  ignoré : mymod:axion/definitions/epave.json — $.aero : "), liste.get(1));
+        assertEquals("  mymod (1) : epave", liste.get(2));
+        List<String> detail = DefinitionsReport.info(registry, "mymod:epave", cle -> Optional.empty());
+        assertTrue(detail.stream().anyMatch(ligne -> ligne.startsWith("  ignoré : ") && ligne.contains("$.aero")),
+                detail::toString);
+        assertTrue(DefinitionsReport.info(registre(), "mymod:caisse", cle -> Optional.empty()).stream()
+                .noneMatch(ligne -> ligne.startsWith("  ignoré : ")));
+    }
+
+    @Test
+    @DisplayName("CAP-42 : la liste des blocs ignorés est bornée comme celle des refus, et le dit")
+    void blocsIgnoresBornes() {
+        Map<String, byte[]> fichiers = new LinkedHashMap<>();
+        for (int i = 0; i < DefinitionsReport.MAX_LINES + 3; i++) {
+            fichiers.put("mymod:axion/definitions/e" + i + ".json",
+                    ("{\"schema\": 11, \"asset\": \"mymod:models/caisse.glb\", \"kind\": \"vehicle\","
+                            + " \"aero\": {}}").getBytes(StandardCharsets.UTF_8));
+        }
+        DefinitionRegistry registry = DefinitionRegistry.load(new AssetSource() {
+            @Override
+            public List<String> list() {
+                return List.copyOf(fichiers.keySet());
+            }
+
+            @Override
+            public byte[] read(String path) {
+                return fichiers.get(path);
+            }
+        }, new DefinitionRules(true, CAISSE::equals, false));
+
+        List<String> liste = DefinitionsReport.list(registry);
+        assertEquals(DefinitionsReport.MAX_LINES, liste.stream().filter(l -> l.startsWith("  ignoré : ")).count());
+        assertTrue(liste.contains("  … et 3 autre(s) bloc(s) ignoré(s) : voir le journal du jeu"), liste::toString);
+    }
 }

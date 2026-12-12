@@ -86,6 +86,9 @@ public final class DefinitionRegistry {
     /** Schéma 11 (ADR-192 D3) : les nodes de détail et d'intérieur que le rendu peut masquer. */
     public static final int SCHEMA_ELEVEN = 11;
 
+    /** Schéma 12 (ADR-204 D1) : {@code kind} fait le véhicule, et un bloc que le moteur n'exécute pas est refusé. */
+    public static final int SCHEMA_TWELVE = 12;
+
     /** Espace de noms d'une {@code ResourceLocation}. */
     static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
 
@@ -102,6 +105,7 @@ public final class DefinitionRegistry {
     private final TireProfiles tires;
     private final VehicleExtensions extensions;
     private final List<String> warnings;
+    private final SortedMap<String, List<String>> ignored;
 
     private DefinitionRegistry(
             SortedMap<String, Definition> definitions,
@@ -112,7 +116,8 @@ public final class DefinitionRegistry {
             PhysicsMaterials physicsMaterials,
             TireProfiles tires,
             VehicleExtensions extensions,
-            List<String> warnings) {
+            List<String> warnings,
+            SortedMap<String, List<String>> ignored) {
         this.definitions = definitions;
         this.byHash = byHash;
         this.refusals = List.copyOf(refusals);
@@ -123,13 +128,14 @@ public final class DefinitionRegistry {
         this.tires = tires;
         this.extensions = extensions;
         this.warnings = List.copyOf(warnings);
+        this.ignored = Collections.unmodifiableSortedMap(new TreeMap<>(ignored));
     }
 
     /** {@return une registry vide, avant tout rechargement} */
     public static DefinitionRegistry empty() {
         return new DefinitionRegistry(
                 new TreeMap<>(), new HashMap<>(), List.of(), new TreeMap<>(), CollisionGroupRegistry.empty(),
-                PhysicsMaterials.empty(), TireProfiles.empty(), VehicleExtensions.NONE, List.of());
+                PhysicsMaterials.empty(), TireProfiles.empty(), VehicleExtensions.NONE, List.of(), new TreeMap<>());
     }
 
     /**
@@ -222,8 +228,45 @@ public final class DefinitionRegistry {
             handlerWarnings(definition, rules.extensions(), warnings);
             renderWarnings(definition, warnings);
         }
+        SortedMap<String, List<String>> ignored = new TreeMap<>();
+        for (Definition definition : accepted.values()) {
+            List<String> lines = ignoredWarnings(definition);
+            if (!lines.isEmpty()) {
+                ignored.put(definition.id(), lines);
+                warnings.addAll(lines);
+            }
+        }
         return new DefinitionRegistry(accepted, byHash, refusals, refusalById, rules.collisionGroups(),
-                rules.physicsMaterials(), rules.tires(), rules.extensions(), warnings);
+                rules.physicsMaterials(), rules.tires(), rules.extensions(), warnings, ignored);
+    }
+
+    /**
+     * ADR-204 D1, R-1096 : avant le schéma 12, une definition sans roue charge avec les blocs que rien n'exécute ;
+     * chacun est nommé, pour que son auteur le sache (CAP-42).
+     */
+    private static List<String> ignoredWarnings(Definition definition) {
+        return VehicleSpec.ignoredBlocks(definition.root()).stream()
+                .map(path -> definition.location() + " — " + path + " : bloc ignoré, la definition ne déclare pas de"
+                        + " roue et n'est donc pas un véhicule au schéma " + definition.schema()
+                        + " ; il est sans effet (ADR-204)")
+                .toList();
+    }
+
+    /**
+     * {@return les lignes des blocs ignorés des definitions chargées, dans l'ordre des identifiants} Elles sont aussi
+     * parmi les avertissements.
+     */
+    public List<String> ignoredBlocks() {
+        return ignored.values().stream().flatMap(List::stream).toList();
+    }
+
+    /**
+     * {@return les lignes des blocs ignorés d'une definition, vide si elle n'en a pas}
+     *
+     * @param id identifiant
+     */
+    public List<String> ignoredBlocks(String id) {
+        return ignored.getOrDefault(id, List.of());
     }
 
     /**
@@ -576,12 +619,13 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_EIGHT)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_NINE)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_TEN)) != 0
-                && number.compareTo(BigDecimal.valueOf(SCHEMA_ELEVEN)) != 0) {
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_ELEVEN)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_TWELVE)) != 0) {
             throw DefinitionException.unknownSchema(
                     "$.schema", "version " + number.toPlainString() + " inconnue, seules "
                             + SCHEMA + ", " + SCHEMA_TWO + ", " + SCHEMA_THREE + ", " + SCHEMA_FOUR + ", " + SCHEMA_FIVE
                             + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
-                            + ", " + SCHEMA_TEN + " et " + SCHEMA_ELEVEN + " sont lues");
+                            + ", " + SCHEMA_TEN + ", " + SCHEMA_ELEVEN + " et " + SCHEMA_TWELVE + " sont lues");
         }
         return number.intValueExact();
     }
@@ -701,16 +745,22 @@ public final class DefinitionRegistry {
         Map<Long, Definition> hashes = new HashMap<>(byHash);
         List<String> lines = new ArrayList<>(refusals);
         SortedMap<String, String> byId = new TreeMap<>(refusalById);
+        SortedMap<String, List<String>> stillIgnored = new TreeMap<>(ignored);
+        List<String> stillWarned = new ArrayList<>(warnings);
         for (Map.Entry<String, String> refusal : refused.entrySet()) {
             Definition removed = kept.remove(refusal.getKey());
             if (removed != null) {
                 hashes.values().removeIf(definition -> definition == removed);
                 lines.add(refusal.getValue());
                 byId.put(refusal.getKey(), refusal.getValue());
+                List<String> gone = stillIgnored.remove(refusal.getKey());
+                if (gone != null) {
+                    stillWarned.removeAll(gone);
+                }
             }
         }
         return new DefinitionRegistry(kept, hashes, lines, byId, collisionGroups, physicsMaterials, tires, extensions,
-                warnings);
+                stillWarned, stillIgnored);
     }
 
     /**

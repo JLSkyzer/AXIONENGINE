@@ -10,6 +10,15 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+M5b (en cours), ADR-204, tranche 1 :
+
+- Schéma de definition 12 : `"kind": "vehicle"` fait le véhicule ; un bloc que le moteur n'exécuterait pas
+  (`powertrain`, `energy`, `aero`, `vehicle.controllers` hors d'un véhicule ; `steering`, `brakes`, différentiel, roues
+  motrices et antipatinage sans roue) est refusé avec son chemin (R-1096). Un véhicule sans roue reste refusé tant que
+  le moteur ne le simule pas. `DefinitionBuilder` écrit le schéma 12.
+- Aux schémas 1 à 11, rien ne change de sens ; une definition sans roue qui déclare de tels blocs est avertie, bloc par
+  bloc, au journal et dans `/axion defs`.
+
 M5 (terminé le 2026-12-12, Definition of Done prononcée par Killian) — véhicules, sièges, attaches, gouverneur,
 overlay ; entrées du 11 novembre au 12 décembre 2026. ADR-201, ADR-202 et ADR-203 sont acceptés (A86).
 

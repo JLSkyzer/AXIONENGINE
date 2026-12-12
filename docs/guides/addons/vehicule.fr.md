@@ -81,7 +81,7 @@ identifiant est `<ton_modid>:mon_buggy`.
 
 ```json
 {
-  "schema": 11,
+  "schema": 12,
   "asset": "axion:models/example/buggy.glb",
   "kind": "vehicle",
 
@@ -171,7 +171,28 @@ Les deux libellés des commandes sont des clés de traduction : ajoute `key.exam
 `key.example_addon.lights` (avec ton modid) à `assets/<ton_modid>/lang/fr_fr.json` et `en_us.json`.
 
 La définition **exacte et complète** de chaque champ, avec ses bornes, est le schéma
-[`docs/schema/definition-11.json`](../../schema/definition-11.json). Un champ inconnu est refusé, avec son chemin.
+[`docs/schema/definition-12.json`](../../schema/definition-12.json). Un champ inconnu est refusé, avec son chemin.
+
+### Ce qui fait un véhicule
+
+Au **schéma 12**, c'est `"kind": "vehicle"`. Aux schémas 1 à 11, c'est la présence d'au moins une roue, et rien n'y
+change.
+
+Au schéma 12, un bloc que le moteur n'exécuterait pas est **refusé**, avec son chemin :
+
+| Bloc | Refusé quand |
+|---|---|
+| `powertrain`, `energy`, `aero`, `vehicle.controllers` | la definition n'est pas un véhicule |
+| `steering`, `brakes` | aucune roue |
+| `powertrain.differential`, `.drive_wheels`, `.traction_control` | un véhicule sans roue |
+| `powertrain` | il n'entraîne aucune roue |
+
+Le moteur **ne simule pas encore** de véhicule sans roue : au schéma 12, un `"kind": "vehicle"` sans roue est refusé à
+`$.kind` plutôt qu'à moitié exécuté.
+
+Une definition d'**avant** le schéma 12 et sans roue charge comme avant, mais les blocs `powertrain`, `steering`,
+`brakes`, `aero` et `energy` qu'elle déclare sont sans effet. Chacun est nommé : un avertissement au journal, et une
+ligne « ignoré » dans `/axion defs list` et `/axion defs info`.
 
 ## 3. Les roues et la suspension
 

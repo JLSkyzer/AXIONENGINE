@@ -1112,6 +1112,7 @@ tasks.named('test', Test).configure {
     systemProperty 'axion.schema10.file', rootProject.file('docs/schema/definition-10.json').absolutePath
     // Le schema 11 (ADR-192) : les nodes de detail et d'interieur.
     systemProperty 'axion.schema11.file', rootProject.file('docs/schema/definition-11.json').absolutePath
+    systemProperty 'axion.schema12.file', rootProject.file('docs/schema/definition-12.json').absolutePath
     systemProperty 'axion.repo.dir', rootProject.projectDir.absolutePath
     // Les schemas publies (definition, persistence-5.md) sont lus par les tests : declares en
     // entree, un document modifie seul relance les tests au lieu de les laisser a jour.

@@ -3201,3 +3201,12 @@ sol entre les deux mesures et le frottement rabattait sa vitesse. Reproduit en a
 qu'il est encore en l'air à la mesure, avec un message qui le dit. Une attente d'un état du moteur a une durée inconnue :
 rien de ce qui évolue pendant elle (chute, refroidissement, charge) ne se suppose. Un essai intermittent se prouve en
 forçant le retard, puis se rejoue avec le même retard une fois corrigé.
+
+## 2026-12-12 | Des GameTests lancés en priorité basse pendant qu'un jeu tourne
+
+**Ce qui a mal tourné.** Une preuve par retard forcé, lancée avec `--priority=low` pendant une partie de Fortnite :
+71 GameTests en échec, presque tous avec des vitesses nulles, là où le passage à priorité normale n'en avait que les 2
+attendus. L'essai n'a rien prouvé et a coûté 11 minutes de verrou.
+
+**Règle.** Un GameTest qui mesure une simulation ne se juge pas sur une machine affamée : priorité normale et CPU
+disponible, sinon on attend. Que la priorité basse soit la cause des vitesses nulles est **supposé**, pas vérifié.

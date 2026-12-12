@@ -29,8 +29,8 @@ public final class DefinitionsReport {
     }
 
     /**
-     * Compose {@code /axion defs list} : le compte, les refus d'abord — c'est eux qu'on cherche —, puis les
-     * definitions chargées, mod par mod.
+     * Compose {@code /axion defs list} : le compte, les refus d'abord — c'est eux qu'on cherche —, les blocs que des
+     * definitions chargées déclarent sans que rien les exécute (ADR-204 D1), puis les definitions, mod par mod.
      *
      * @param registry le registre effectif des definitions
      * @return les lignes du rapport
@@ -43,6 +43,11 @@ public final class DefinitionsReport {
         refusals.stream().limit(MAX_LINES).forEach(refusal -> lines.add("  refusée : " + refusal));
         if (refusals.size() > MAX_LINES) {
             lines.add("  … et " + (refusals.size() - MAX_LINES) + " autre(s) refus : voir le journal du jeu");
+        }
+        List<String> ignored = registry.ignoredBlocks();
+        ignored.stream().limit(MAX_LINES).forEach(line -> lines.add("  ignoré : " + line));
+        if (ignored.size() > MAX_LINES) {
+            lines.add("  … et " + (ignored.size() - MAX_LINES) + " autre(s) bloc(s) ignoré(s) : voir le journal du jeu");
         }
         Map<String, List<String>> parMod = new TreeMap<>();
         for (String id : registry.ids()) {
@@ -88,6 +93,7 @@ public final class DefinitionsReport {
             lines.add("  genre : " + definition.kind());
             lines.add("  modèle : " + definition.asset());
             lines.add("  schéma : " + definition.schema());
+            registry.ignoredBlocks(id).forEach(line -> lines.add("  ignoré : " + line));
             lines.add("  enregistrée par : " + source.apply(definition.location()).orElse(definition.location()));
             lines.add("  empreinte : " + definition.sha256().substring(0, 16));
             if (definition.scale() != 1.0) {

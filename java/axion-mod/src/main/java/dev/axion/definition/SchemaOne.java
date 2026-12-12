@@ -155,16 +155,23 @@ final class SchemaOne {
     /** Le schéma 11 (ADR-192 D3) : les nodes de détail et d'intérieur que le rendu peut masquer. */
     static final SchemaNode ROOT_ELEVEN = root(11);
 
+    /**
+     * Le schéma 12 (ADR-204 D1) : la forme du 11. Ce qu'il change est un jugement — {@code kind} fait le véhicule
+     * ({@code VehicleSpec}) — et les tranches suivantes d'ADR-204 lui ajoutent leurs clés.
+     */
+    static final SchemaNode ROOT_TWELVE = root(12);
+
 
     private SchemaOne() {}
 
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 11
+     * @param version de 1 à 12
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 12 -> ROOT_TWELVE;
             case 11 -> ROOT_ELEVEN;
             case 10 -> ROOT_TEN;
             case 9 -> ROOT_NINE;

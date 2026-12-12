@@ -388,7 +388,7 @@ final class DefinitionChecker {
         if (root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()) {
             double number = schema.getAsDouble();
             if (number == Math.rint(number) && number >= DefinitionRegistry.SCHEMA_TWO
-                    && number <= DefinitionRegistry.SCHEMA_ELEVEN) {
+                    && number <= DefinitionRegistry.SCHEMA_TWELVE) {
                 return (int) number;
             }
         }

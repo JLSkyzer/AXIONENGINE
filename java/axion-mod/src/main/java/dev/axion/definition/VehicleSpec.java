@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.stream.Stream;
 
 /**
  * Le véhicule d'une definition (PARTIE 12, ADR-159) : ses règles de forme, ses valeurs par défaut et
@@ -123,11 +124,96 @@ final class VehicleSpec {
     private static final List<String> TRANSMISSIONS = List.of("manual", "automatic", "direct");
     private static final List<String> DIFFERENTIALS = List.of("open", "locked", "limited_slip");
 
+    /** ADR-204 D1 : la raison d'un bloc de véhicule sur une definition qui n'en est pas un. */
+    private static final String VEHICLE_ONLY =
+            "seul un véhicule l'exécute : la definition déclare \"kind\": \"vehicle\" (ADR-204)";
+
+    /** ADR-204 D1 : la raison d'un bloc qui agit sur des roues quand il n'y en a pas. */
+    private static final String WHEELS_ONLY = "agit sur des roues ; la definition n'en déclare pas";
+
     private VehicleSpec() {}
 
-    /** {@return vrai si la definition déclare au moins une roue} */
+    /**
+     * {@return vrai si la definition est un véhicule} À partir du schéma 12, {@code kind} le dit, roues ou non ; avant,
+     * au moins une roue (ADR-204 D1, R-1096).
+     */
     static boolean declared(JsonObject root) {
+        return kindDecides(root)
+                ? root.get("kind") instanceof JsonPrimitive kind && "vehicle".equals(kind.getAsString())
+                : wheeled(root);
+    }
+
+    /** {@return vrai si la definition déclare au moins une roue} */
+    private static boolean wheeled(JsonObject root) {
         return root.get("wheels") instanceof JsonArray wheels && !wheels.isEmpty();
+    }
+
+    /** {@return vrai si le schéma de la definition juge ses blocs par {@code kind} (ADR-204 D1)} */
+    private static boolean kindDecides(JsonObject root) {
+        return root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()
+                && schema.getAsInt() >= DefinitionRegistry.SCHEMA_TWELVE;
+    }
+
+    /**
+     * {@return les blocs qu'une definition sans roue d'avant le schéma 12 déclare sans que rien les exécute, par leur
+     * chemin} Elle charge comme avant (R-1970), et chacun est nommé à son auteur (ADR-204 D1, CAP-42).
+     *
+     * @param root la definition, déjà acceptée
+     */
+    static List<String> ignoredBlocks(JsonObject root) {
+        if (kindDecides(root) || wheeled(root)) {
+            return List.of();
+        }
+        return Stream.of("powertrain", "steering", "brakes", "aero", "energy")
+                .filter(root::has)
+                .map(block -> "$." + block)
+                .toList();
+    }
+
+    /** ADR-204 D1, R-1096 : au schéma 12, aucun bloc n'est accepté puis ignoré. */
+    private static void checkUnexecuted(JsonObject root, BiConsumer<String, String> fault) {
+        boolean vehicle = declared(root);
+        if (!vehicle) {
+            for (String block : List.of("powertrain", "energy", "aero")) {
+                if (root.has(block)) {
+                    fault.accept("$." + block, VEHICLE_ONLY);
+                }
+            }
+            if (object(root, "vehicle") != null
+                    && object(root, "vehicle").get("controllers") instanceof JsonArray controllers
+                    && !controllers.isEmpty()) {
+                fault.accept("$.vehicle.controllers", VEHICLE_ONLY);
+            }
+        }
+        if (wheeled(root)) {
+            return;
+        }
+        for (String block : List.of("steering", "brakes")) {
+            if (root.has(block)) {
+                fault.accept("$." + block, WHEELS_ONLY);
+            }
+        }
+        JsonObject powertrain = object(root, "powertrain");
+        if (vehicle && powertrain != null) {
+            for (String key : List.of("differential", "drive_wheels", "traction_control")) {
+                if (powertrain.has(key)) {
+                    fault.accept("$.powertrain." + key, WHEELS_ONLY);
+                }
+            }
+        }
+    }
+
+    /** ADR-204 D1 : ce qu'un véhicule sans roue déclare, à partir du schéma 12. */
+    private static void checkWheelless(JsonObject root, BiConsumer<String, String> fault) {
+        // Le natif refuse encore un véhicule sans roue : la definition l'est au chargement, plutôt qu'à moitié
+        // exécutée. La tranche 2 d'ADR-204, qui le simule, retire ce refus.
+        fault.accept("$.kind", "le moteur ne simule pas encore de véhicule sans roue : la definition est refusée plutôt"
+                + " qu'à moitié exécutée (ADR-204)");
+        if (object(root, "powertrain") != null) {
+            fault.accept("$.powertrain", "un groupe motopropulseur entraîne au moins une roue");
+        }
+        checkEnergy(root, fault);
+        checkAero(object(root, "aero"), fault);
     }
 
     /**
@@ -137,9 +223,16 @@ final class VehicleSpec {
      * @param fault reçoit le chemin JSON et le message de chaque faute
      */
     static void check(JsonObject root, BiConsumer<String, String> fault) {
-        if (!declared(root)) {
-            // ADR-182 : une réserve vit au natif, dans la section d'un véhicule.
-            if (object(root, "energy") != null && object(root, "energy").get("stores") != null) {
+        if (kindDecides(root)) {
+            checkUnexecuted(root, fault);
+        }
+        if (!wheeled(root)) {
+            if (kindDecides(root)) {
+                if (declared(root)) {
+                    checkWheelless(root, fault);
+                }
+            } else if (object(root, "energy") != null && object(root, "energy").get("stores") != null) {
+                // ADR-182 : une réserve vit au natif, dans la section d'un véhicule.
                 fault.accept("$.energy.stores", "les réserves vivent sur un véhicule : la definition déclare des roues"
                         + " (wheels)");
             }
