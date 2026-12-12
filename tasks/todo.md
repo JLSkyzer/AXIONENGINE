@@ -4611,8 +4611,21 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
 
 - [x] **Audit 8, avant tout code** (ADR-160, « Audit 8 » ; A87) : vision V6 (base de sauvetage en mer), V1 à V5
       rejouées. Lecture du code seule. CAP-79 à CAP-83 inscrites, précisions de CAP-17, 18, 19, 35 et 61.
-- [ ] **Séquencement** : proposition et quatre questions dans `local/seq-M5b.md` ; l'ordre est à Killian.
-- [ ] Confirmer le jalon de CAP-79 à CAP-83 (proposées en M5b).
+- [x] **Séquencement** décidé par Killian le 2026-12-12 (ADR-160, « M5b — séquencement décidé » ; A88) : un seul jalon,
+      CAP-79 à CAP-83 confirmées en M5b, chargement de la trajectoire (CAP-35) avancé. Un ADR de frontière par chantier,
+      accepté avant son code :
+  - [ ] 1. le véhicule sans roues (CAP-17 socle, CAP-79, CAP-11 corps nommé)
+  - [ ] 2. origine flottante (CAP-82)
+  - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)
+  - [ ] 4. assiette vue (CAP-80)
+  - [ ] 5. chargement de la trajectoire (CAP-35)
+  - [ ] 6. eau (CAP-18, CAP-62)
+  - [ ] 7. air (CAP-17, CAP-63, CAP-83)
+  - [ ] 8. deux-roues (CAP-19)
+  - [ ] 9. joints commandés et surface mobile (CAP-77, CAP-78)
+  - [ ] 10. chenilles et charge portée (CAP-61, CAP-34)
+  - [ ] 11. rails (CAP-19)
+  - [ ] 12. marcheurs (CAP-64)
 - À corriger par le premier chantier, relevé par l'audit : sans roue, `powertrain`, `steering`, `brakes` et `aero` sont
   acceptés puis ignorés sans un mot ; les sources `body.*` et `joint.*` sont acceptées par le schéma et ne sont pas
   produites (`Assembly.source` lève) ; l'origine flottante de R-462 n'est jamais rebasée.
@@ -4629,13 +4642,14 @@ Fiches complètes : `sed -n '7180,7319p' docs/spec/AXIONENGINE_Cahier_des_Charge
 - [x] **M3** Physique et premier rendu — C-31, C-32, C-38, C-39, C-40, C-60..C-63, C-67, C-26
 - [x] **M4** Réseau, animation, culling/LOD, joints, persistance — C-34, C-37, C-51, C-52, C-64, C-65, C-66 —
       **prononcé par Killian le 2026-11-05** (ADR-146, « Prononcé de M4 »)
-- [ ] **M5** Véhicules, sièges, attaches, gouverneur, overlay — C-33, C-48, C-53, C-73, C-77
+- [x] **M5** Véhicules, sièges, attaches, gouverneur, overlay — C-33, C-48, C-53, C-73, C-77 —
+      **prononcé par Killian le 2026-12-12** (ADR-160, « Prononcé de M5 »)
       · reprend l'étape 14 côté serveur (C-30), avec C-48 et C-53 (ADR-156 D6)
 - [ ] **M5b** Véhicules hors roues — C-33 : bateaux, avions, hélicoptères, deux-roues, rails (CAP-17 à CAP-19) ;
       chenilles, sous-marins, plus léger que l'air, marcheurs, entrées progressives (CAP-60 à CAP-64, A22) ;
       scindé de M5 par Killian le 2026-11-10 (CDC 37.2, amendement A5)
       · joints commandés, surface mobile (CAP-77, CAP-78, A52), précisions de CAP-11 et CAP-34 ; CAP-79 à CAP-83
-        (A87, jalon proposé)
+        (A87 ; jalon confirmé, A88)
 - [ ] **M6** Impacts et déformation continue *(jalon central)* — C-28, C-41, C-42, C-45, C-68
       · **`[EFFORT MAX]`** sur tout le jalon, prévenir avant de commencer
 - [ ] **M7** Structure, rupture, détachement, réparation — C-43, C-44, C-46
