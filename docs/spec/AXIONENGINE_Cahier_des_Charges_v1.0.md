@@ -3442,6 +3442,16 @@ T-326  chute de 10 blocs : atterrissage sans explosion numérique
 T-327  véhicules à 6 roues et à 1 roue fonctionnels sans code spécifique
 T-328  différentiel : roue en l'air ne consomme pas tout le couple en locked
 T-329  100 véhicules simultanés : budget respecté ou dégradation propre (R-1870 à R-1894, A83)
+T-335  véhicule sans roue (schéma 12) : un propulseur direct puis un propulseur mené par l'arbre le font avancer,
+       la réserve se vide, le moteur trouve son régime contre la charge ; deux exécutions, mêmes bits (ADR-204, A89)
+T-336  bloc non exécuté : refusé et nommé au schéma 12 (chaque ligne du tableau d'ADR-204 D1) ; aux schémas 1 à 11,
+       accepté, inchangé, et nommé au journal et dans /axion defs (ADR-204, A89)
+T-337  sources body.* et joint.* : conventions de signe sur des poses connues, mêmes valeurs au serveur, au client qui
+       prédit et chez un passager (à la quantification près) ; une piste qui les lit bouge (ADR-204, A89)
+T-338  contrôleur qui pousse et tourne un corps nommé : effet au serveur, et le monde prédit le reproduit sans
+       correction due à la force ; plafond de 64 entrées, surplus écarté et nommé (ADR-204, A89)
+T-339  API sur un corps nommé : impulsion, force, couple, pose cinématique d'une assembly figée ; un nom inconnu lève
+       (ADR-204, A89)
 T-960  moteur DISABLED par dommage -> couple nul selon la definition
 T-961  passage de roue enfoncé -> décalage d'ancrage borné puis JAMMED
 T-962  pneu endommagé -> adhérence et rayon réduits selon la definition
@@ -8198,6 +8208,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A86 | 2026-12-12 | réponses de Killian aux questions de clôture de M5 (posées à choix le 2026-12-12) | ADR-201, 202 et 203 **acceptés** ; A.7 : CAP-52 tenue pour M5, la surface nouvelle reste `@Experimental` (le choix `@Stable` en M13) ; T-415 : critère d'A76 ratifié ; `SAFE` et son cycle de 45 s jugés propres pour M5 (ADR-192), R-612 et R-613 restent non appliquées à un véhicule commandé par un mod jusqu'à un lot postérieur au prononcé ; les bancs B-04, B-13 et B-16 « exécutés et archivés » suffisent à la DoD de M5, leur publication reste sur le matériel de référence (R-2252) ; buggys d'exemple : un repère sur les roues, le capot reste non cliquable | aucun contrat changé ; réversible avant la 1.0 |
 | A87 | 2026-12-12 | ADR-160 D8, audit 8 (ouverture de M5b, avant tout code : vision V6 nouvelle, V1 à V5 rejouées) | ANNEXE A.7 : CAP-79 à CAP-83, précisions de CAP-17, CAP-18, CAP-19, CAP-35 et CAP-61 ; 37.2 : M5b les reçoit et nomme les précisions M5b de CAP-11 et CAP-34 | audit par lecture du code, rien d'exécuté ; le jalon des cinq capacités nouvelles est proposé, à confirmer par Killian |
 | A88 | 2026-12-12 | réponses de Killian à l'ouverture de M5b (posées à choix) | CAP-79 à CAP-83 confirmées en M5b ; CAP-35 : le chargement de la trajectoire d'un véhicule piloté avancé en M5b ; M5b reste un seul jalon ; ordre des chantiers : socle sans roues, origine flottante, entrées, assiette, chargement de trajectoire, eau, air, deux-roues, joints commandés et surface mobile, chenilles et charge portée, rails, marcheurs | aucun contrat changé |
+| A89 | 2026-12-12 | ADR-204, accepté par Killian (questions posées à choix, Q1 à Q4 comme recommandé) ; mis en œuvre tranche par tranche | le véhicule sans roues (CAP-17 socle, CAP-79, CAP-11 corps nommé) : propulseurs directs et menés par le moteur dans ce chantier ; les definitions des schémas 1 à 11 chargent avec un avertissement nommant chaque bloc ignoré ; le serveur n'envoie que les valeurs que la definition affiche ; un corps nommé n'est posé cinématiquement que sur une assembly figée. 12.9 : T-335 à T-339 |
 
 ---
 

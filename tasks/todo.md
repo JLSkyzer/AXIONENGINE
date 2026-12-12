@@ -24,8 +24,8 @@ voir la section M3. Ce qui en part est nommé, avec son jalon, dans la colonne 3
 voir la section M4.
 **Jalon M5 : terminé, Definition of Done prononcée par Killian le 2026-12-12** (ADR-160, « Prononcé de M5 ») —
 voir la section M5.
-**Jalon suivant : M5b** (hors roues, avant M6) : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
-aucun code ; le séquencement de ses chantiers est à décider par Killian — voir la section M5b.
+**Jalon courant : M5b** (hors roues, avant M6) : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
+séquencé par Killian (A88) ; chantier 1 en cours (ADR-204 accepté, A89) — voir la section M5b.
 Valeurs du jour : ABI 51, protocole `AXION-23`, schéma de definition 11, schéma NBT 6.
 
 **CI disponible de nouveau depuis le 2026-10-03** : le dépôt est public, les jobs GitHub
@@ -4615,9 +4615,14 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       CAP-79 à CAP-83 confirmées en M5b, chargement de la trajectoire (CAP-35) avancé. Un ADR de frontière par chantier,
       accepté avant son code :
   - [ ] 1. le véhicule sans roues (CAP-17 socle, CAP-79, CAP-11 corps nommé)
-    · [ADR-204](../docs/decisions/ADR-204.md) **proposé** le 2026-12-12, en attente de Killian (Q1 à Q4) : `kind`
+    · [ADR-204](../docs/decisions/ADR-204.md) **accepté** le 2026-12-12 (Q1 à Q4 comme recommandé, A89) : `kind`
       fait le véhicule au schéma 12, blocs non exécutés refusés et nommés, propulseurs, sources `body.*` et `joint.*`,
-      forces d'un contrôleur sur un corps nommé ; cinq tranches. Aucun code avant son acceptation.
+      forces d'un contrôleur sur un corps nommé ; T-335 à T-339.
+    - [ ] tranche 1 : schéma 12, `kind`, refus et avertissements de D1, `DefinitionBuilder`
+    - [ ] tranche 2 : natif sans roue, propulseurs, conduite, prédiction, sauvegarde, la luge
+    - [ ] tranche 3 : sources `body.*` et `joint.*`, `BodyView`, réplication, `/axion sources`
+    - [ ] tranche 4 : corps nommé (API, contrôleurs, `SET_BODY_FORCES`, overlay `forces`)
+    - [ ] tranche 5 : grille D7, mutations, coûts, T-327, T-415, T-416 sur l'engin sans roue
   - [ ] 2. origine flottante (CAP-82)
   - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)
   - [ ] 4. assiette vue (CAP-80)
