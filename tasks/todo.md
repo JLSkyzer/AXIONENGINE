@@ -22,11 +22,9 @@ voir la section M3. Ce qui en part est nommé, avec son jalon, dans la colonne 3
 §1 à §7 ; ce qui nomme M4 est repris dans la section M4.
 **Jalon M4 : terminé, Definition of Done prononcée par Killian le 2026-11-05** (ADR-146, « Prononcé de M4 ») —
 voir la section M4.
-**Jalon en cours : M5 — véhicules, sièges, attaches, gouverneur, overlay**, ouvert le 2026-11-05 ; voir la section
-M5. Le code est livré, **le jalon n'est pas prononcé**. Les manques du bilan du 2026-12-11 sont comblés au 2026-12-12 :
-T-329 (A83), les bancs B-04, B-13 et B-16 archivés, CAP-36 (A84), et les questions à Killian tranchées (A86 : ADR-201,
-202 et 203 acceptés, CAP-52 tenue sans rien passer `@Stable`, T-415 ratifié). **Reste le prononcé de M5 par Killian**,
-et le geste qui le suit (`COMPLETED_MILESTONES`, CHANGELOG « M5 », statuts, index).
+**Jalon M5 : terminé, Definition of Done prononcée par Killian le 2026-12-12** (ADR-160, « Prononcé de M5 ») —
+voir la section M5.
+**Jalon suivant : M5b** (hors roues, avant M6) : il s'ouvre par l'audit d'ADR-160 D8, avant tout code.
 Valeurs du jour : ABI 51, protocole `AXION-23`, schéma de definition 11, schéma NBT 6.
 
 **CI disponible de nouveau depuis le 2026-10-03** : le dépôt est public, les jobs GitHub
@@ -3589,6 +3587,9 @@ sources procédurales de véhicule (M5, T-365).
 ---
 
 ## M5 — Véhicules, sièges, attaches, gouverneur, overlay (ouvert le 2026-11-05)
+
+**Definition of Done prononcée par Killian le 2026-12-12.** `M5` est dans `COMPLETED_MILESTONES`
+(`MilestoneTestsCoveredTest`, 3 essais sur 3, sans exclusion nouvelle).
 
 Ouvert le 2026-11-05, au prononcé de M4. Fiche du jalon (PARTIE 37.2) :
 `grep -n '^### M5 ' docs/spec/AXIONENGINE_Cahier_des_Charges_v1.0.md` — C-33, C-48, C-53, C-73, C-77. Livrable :

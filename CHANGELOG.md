@@ -10,8 +10,8 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
-Entrées de M5, du 11 novembre au 12 décembre 2026 (M5 est en cours, son jalon n'est pas prononcé). ADR-201, ADR-202
-et ADR-203 sont acceptés (Killian, 2026-12-12, A86).
+M5 (terminé le 2026-12-12, Definition of Done prononcée par Killian) — véhicules, sièges, attaches, gouverneur,
+overlay ; entrées du 11 novembre au 12 décembre 2026. ADR-201, ADR-202 et ADR-203 sont acceptés (A86).
 
 - Buggys d'exemple (ADR-158, A85) : chaque roue porte un repère clair sur sa face extérieure, qui montre qu'elle
   tourne et dans quel sens (`tools/assets/buggy_repere.py`).
