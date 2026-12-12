@@ -282,7 +282,9 @@ public final class EchelleDInstanceGameTests {
      * ADR-189 D4 : l'échelle se sauve ({@code axion:scale}) et se relit — l'instance relue renaît à la variante, sans
      * reliure, à la même taille.
      */
-    @GameTest(template = "test/plancher", timeoutTicks = 300)
+    // Un lot à lui : il vérifie qu'une variante précise (cube_entier à 2,0) disparaît, et l'essai du porteur (plus bas) la
+    // tient aussi ; le lot par défaut se découpe par tranches de cent, et quatre essais ajoutés les ont réunis.
+    @GameTest(template = "test/plancher", batch = "echelle_sauvee", timeoutTicks = 300)
     public static void adr189_lEchelleSeSauveEtSeRelit(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
         AxionRuntime runtime = RuntimeAccess.get();
