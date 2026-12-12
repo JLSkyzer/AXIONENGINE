@@ -39,6 +39,25 @@ public final class ApiPubliqueGameTests {
 
     private ApiPubliqueGameTests() {}
 
+    /**
+     * Replace une assembly à son départ, arrêtée. Un essai qui la veut en l'air ne sait pas depuis combien de ticks
+     * elle tombe quand son emprise arrive : sur une machine chargée, elle aurait touché le sol avant la mesure.
+     */
+    private static void replacer(Assembly assembly, Vec3 depart, Quaternionf orientation) {
+        assembly.teleport(new dev.axion.api.assembly.Transform(depart, new Quaternionf(orientation), new Vec3(1, 1, 1)),
+                true);
+    }
+
+    /** Les assemblies sont encore en l'air, à un bloc au moins du sol : son frottement fausserait la mesure. */
+    private static void enLAir(GameTestHelper helper, Assembly... assemblies) {
+        double sol = helper.absoluteVec(new Vec3(0, DESSUS_DALLE, 0)).y;
+        for (Assembly one : assemblies) {
+            double hauteur = one.entity().getBoundingBox().minY - sol;
+            helper.assertTrue(hauteur > 1.0, "les cubes sont encore en l'air au moment de la mesure, sans frottement :"
+                    + " le bas de l'un est à " + hauteur + " bloc(s) du sol");
+        }
+    }
+
     @GameTest(template = "test/plancher", timeoutTicks = 60)
     public static void lApiCreeRetrouveEtRetireUneAssembly(GameTestHelper helper) {
         AxionApi api = AxionApi.getIfReady().orElse(null);
@@ -418,16 +437,21 @@ public final class ApiPubliqueGameTests {
         ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
         AxionApi api = AxionApi.get();
         DefinitionRef cube = new DefinitionRef(new ResourceLocation("axion", "test_cube"));
-        Assembly droit = api.assemblies().spawn(helper.getLevel(), cube,
-                helper.absoluteVec(new Vec3(4.0, DESSUS_DALLE + 5.0, 8.0)), new Quaternionf());
-        Assembly decale = api.assemblies().spawn(helper.getLevel(), cube,
-                helper.absoluteVec(new Vec3(11.0, DESSUS_DALLE + 5.0, 8.0)),
-                new Quaternionf().rotateY((float) (Math.PI / 2)));
+        Vec3 departDroit = helper.absoluteVec(new Vec3(4.0, DESSUS_DALLE + 5.0, 8.0));
+        Vec3 departDecale = helper.absoluteVec(new Vec3(11.0, DESSUS_DALLE + 5.0, 8.0));
+        Quaternionf quart = new Quaternionf().rotateY((float) (Math.PI / 2));
+        Assembly droit = api.assemblies().spawn(helper.getLevel(), cube, departDroit, new Quaternionf());
+        Assembly decale = api.assemblies().spawn(helper.getLevel(), cube, departDecale, quart);
         // Le côté du cube, lu à l'orientation identité.
         double[] cote = {0.0};
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(((AxionEntity) droit.entity()).hasPhysicalBounds()
                         && ((AxionEntity) decale.entity()).hasPhysicalBounds(), "les cubes sont simulés"))
+                .thenExecute(() -> {
+                    replacer(droit, departDroit, new Quaternionf());
+                    replacer(decale, departDecale, quart);
+                })
+                .thenIdle(2)
                 .thenExecute(() -> {
                     cote[0] = droit.entity().getBoundingBox().getXsize();
                     droit.applyImpulse(new Vec3(0, 0, 3000), null);
@@ -436,6 +460,7 @@ public final class ApiPubliqueGameTests {
                 })
                 .thenIdle(3)
                 .thenExecute(() -> {
+                    enLAir(helper, droit, decale);
                     Vec3 v = droit.linearVelocity();
                     helper.assertTrue(v.z > 0.05 && Math.abs(v.x) < 0.02, "le cube poussé au centre part droit : " + v);
                     helper.assertTrue(droit.angularVelocity().length() < 0.05,
@@ -455,7 +480,8 @@ public final class ApiPubliqueGameTests {
 
     /**
      * ADR-183 D1 (CAP-11) : une force et un couple donnés à chaque tick poussent et font tourner ; la même poussée en une
-     * impulsion donne la même vitesse ; arrêtés, ils ne persistent pas. Les cubes sont en l'air, sans frottement.
+     * impulsion donne la même vitesse ; arrêtés, ils ne persistent pas. Les cubes sont en l'air, sans frottement : replacés
+     * à leur départ avant la poussée, et contrôlés en l'air à la mesure.
      */
     @GameTest(template = "test/plancher_16", timeoutTicks = 100)
     public static void adr183_UneForceTenueUnTickPousseEtNePersistePas(GameTestHelper helper) {
@@ -463,9 +489,10 @@ public final class ApiPubliqueGameTests {
         AxionApi api = AxionApi.get();
         DefinitionRef cube = new DefinitionRef(new ResourceLocation("axion", "test_cube"));
         Assembly[] cubes = new Assembly[3];
+        Vec3[] departs = new Vec3[cubes.length];
         for (int i = 0; i < cubes.length; i++) {
-            cubes[i] = api.assemblies().spawn(helper.getLevel(), cube,
-                    helper.absoluteVec(new Vec3(3.0 + 5.0 * i, DESSUS_DALLE + 12.0, 8.0)), new Quaternionf());
+            departs[i] = helper.absoluteVec(new Vec3(3.0 + 5.0 * i, DESSUS_DALLE + 12.0, 8.0));
+            cubes[i] = api.assemblies().spawn(helper.getLevel(), cube, departs[i], new Quaternionf());
         }
         // Les ticks de poussée restants ; la force vaut F × 0,05 s à chacun.
         int[] poussees = {0};
@@ -484,6 +511,12 @@ public final class ApiPubliqueGameTests {
                     }
                 })
                 .thenExecute(() -> {
+                    for (int i = 0; i < cubes.length; i++) {
+                        replacer(cubes[i], departs[i], new Quaternionf());
+                    }
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
                     poussees[0] = 10;
                     cubes[1].applyImpulse(new Vec3(0, 0, 3000), null);
                 })
@@ -500,6 +533,7 @@ public final class ApiPubliqueGameTests {
                 })
                 .thenIdle(5)
                 .thenExecute(() -> {
+                    enLAir(helper, cubes);
                     helper.assertTrue(Math.abs(cubes[0].linearVelocity().z - avant[0]) < 0.02 * avant[0],
                             "la force ne persiste pas : " + cubes[0].linearVelocity().z + " après " + avant[0]);
                     helper.assertTrue(Math.abs(cubes[2].angularVelocity().y - avant[1]) < 0.05 * avant[1],

@@ -3188,3 +3188,16 @@ tests et son seuil ; la physique crée chaque origine à zéro et n'appelle jama
 **Règle.** Une exigence se prouve chez son **appelant** : un essai du comportement (loin de l'origine, une source lue,
 un bloc déclaré qui agit ou qui est refusé), pas un test du type qui saurait le faire. À l'audit, chercher qui appelle
 avant d'écrire « existe ».
+
+## 2026-12-12 | Un GameTest qui mesure un corps « en l'air » sans borner depuis quand il tombe
+
+**Ce qui a mal tourné.** CI rouge sur un commit de documentation : `adr183_UneForceTenueUnTickPousseEtNePersistePas`
+(« la force ne persiste pas : 0,13 après 3,0 »), vert au commit précédent. Les cubes tombaient de 12 blocs dès leur
+création ; l'essai attendait `hasPhysicalBounds` sans borne avant de pousser. Sur un runner chargé, le cube touchait le
+sol entre les deux mesures et le frottement rabattait sa vitesse. Reproduit en ajoutant 14 ticks avant la poussée ;
+`cap11_UnModPousseUneAssemblyEtLitSaVitesse` avait la même hypothèse (échec à 20 ticks).
+
+**Règle.** Un essai qui exige un corps en l'air le **replace** juste avant d'agir (`teleport(..., true)`) et **affirme**
+qu'il est encore en l'air à la mesure, avec un message qui le dit. Une attente d'un état du moteur a une durée inconnue :
+rien de ce qui évolue pendant elle (chute, refroidissement, charge) ne se suppose. Un essai intermittent se prouve en
+forçant le retard, puis se rejoue avec le même retard une fois corrigé.
