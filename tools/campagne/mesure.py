@@ -454,7 +454,7 @@ def rapport(releves: list[dict], materiel: str, avant: int) -> str:
               + (", un client spectateur connecté" if any(r.get("client") for r in releves)
                  else f", {releves[0]['joueurs']} vrai(s) joueur(s) connecté(s)" if releves and releves[0].get("joueurs")
                  else ", sans joueur")
-              + ", véhicules d'essai conduits en cercle ; fenêtre de 600 ticks"
+              + f", véhicules d'essai conduits en cercle ; fenêtre de {int(releves[0].get('ticks') or 600) if releves else 600} ticks"
               " après 600 d'établissement (le temps que la compilation Java à la volée se calme). Valeurs de cette machine seulement.", "",
               "| véhicules | TPS | CPU thread serveur (ms/tick) | pas natif moyen / p95 (ms) | contacts (ms) |"
               " intégration (ms) | cœurs utilisés (processus) | part du thread serveur | gouverneur | vitesse (m/s) |",

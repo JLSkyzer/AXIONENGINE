@@ -16,8 +16,9 @@ matériel il a été pris, et `config.reference_hardware` vaut `false` tant que 
 documenté (R-2252). Les chiffres publiés (README, notes de version) viendront de mesures sur ce matériel, pas d'une
 exécution sur un poste de développement.
 
-Archivés aujourd'hui, tous sur un poste de développement (AMD Ryzen 7 5800X) : B-08 (M2/M3, ADR-133 D2) et B-04
-(M5, [`docs/mesures/B-04-cent-vehicules-2026-12-12.md`](../docs/mesures/B-04-cent-vehicules-2026-12-12.md)).
+Archivés aujourd'hui, tous sur un poste de développement (AMD Ryzen 7 5800X) : B-08 (M2/M3, ADR-133 D2), B-04
+(M5, [`docs/mesures/B-04-cent-vehicules-2026-12-12.md`](../docs/mesures/B-04-cent-vehicules-2026-12-12.md)), B-13 et
+B-16 (M5, [`docs/mesures/B-13-B-16-serveur-dedie-2026-12-12.md`](../docs/mesures/B-13-B-16-serveur-dedie-2026-12-12.md)).
 
 ## Le harnais
 
