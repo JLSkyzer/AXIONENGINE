@@ -16,6 +16,8 @@ Feuille de route (ADR-205, amendement A91) :
   par d'autres (réglages, Java, shaders avec repli). Rien n'est encore codé.
 - Au jalon M9 (amendement A92) : une page « AXION Engine » des réglages graphiques en jeu, y compris sous Embeddium et
   ses variantes. Rien n'est encore codé.
+- En M5b, au chantier de l'air (amendement A93) : rafales, aspiration derrière un véhicule, poussée selon l'air,
+  ingestion par un réacteur et température du moteur ; les dégâts d'ingestion en M7. Rien n'est encore codé.
 
 M5b (en cours), ADR-204, tranche 2 :
 
