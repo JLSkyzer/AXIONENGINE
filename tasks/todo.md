@@ -4635,6 +4635,7 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
   - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)
   - [ ] 4. assiette vue (CAP-80)
   - [ ] 5. chargement de la trajectoire (CAP-35) ; vol sans terrain (CAP-112, A101)
+    - piste pour son ADR (Killian, 2026-12-13) : prédire la trajectoire (vitesse, commandes, rayon de virage) et ne demander que les chunks à venir, les plus proches d'abord, avec assez d'avance pour nourrir la génération parallèle ; couloir étroit pour les collisions, marge de voisins de Minecraft et affichage de côté à mesurer
   - [ ] 6. eau (CAP-18, CAP-62)
   - [ ] 7. air (CAP-17, CAP-63, CAP-83 ; CAP-89 à CAP-93, amendement A93 ; CAP-95 et CAP-96, amendement A94) ; CAP-97 (avec le chargement de trajectoire) et CAP-98 (A95)
   - [ ] 8. deux-roues (CAP-19)
