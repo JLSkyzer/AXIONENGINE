@@ -276,6 +276,18 @@ fn vehicle_drag(desc: &VehicleDesc) -> f32 {
             .sum::<f32>()
 }
 
+impl Vehicle {
+    /// Translate ce que le véhicule garde en coordonnées locales du monde d'un tick à l'autre (rebasage de l'origine
+    /// flottante, ADR-207 D2) : l'ancrage et le bout du rayon de chaque roue, que rapportent `vehicle_wheels` et
+    /// l'overlay. Ses contacts et ses impulsions se refont à chaque sous-pas ; le reste est relatif à ses corps.
+    pub(super) fn shift(&mut self, shift: Vec3) {
+        for wheel in &mut self.wheels {
+            wheel.anchor += shift;
+            wheel.reach += shift;
+        }
+    }
+}
+
 impl PhysicsWorld {
     /// Fait d'une assembly un véhicule. `mounts` en donne une par roue de `desc`, dans son ordre ;
     /// `surfaces`, une par surface portante ; `thrusters`, une par propulseur (ADR-204 D3). Sa traînée et ses surfaces

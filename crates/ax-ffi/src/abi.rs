@@ -58,7 +58,8 @@ use ax_physics::{
 ///
 /// Versionnée indépendamment du produit (R-261) : toute rupture de
 /// compatibilité binaire l'incrémente. Java la compare à la sienne avant tout
-/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 54 depuis le corps nommé (ADR-204 D7) : le rang du
+/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 55 depuis le point du monde des événements (ADR-207
+/// D3) : `PhysicsEvent` de 88 octets, `data` avant le point, point en `f64` du monde. 54 depuis le corps nommé (ADR-204 D7) : le rang du
 /// corps dans `ApplyForce` (40 octets) et `SetKinematic` (56 octets), opcode `SET_BODY_FORCES`. 53 depuis les sources
 /// d'attitude et de joint
 /// (ADR-204 D5) : `JointState` de 32 octets (position et vitesse du joint), `TOUCHING_GROUND` posé, section
@@ -113,7 +114,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 54;
+pub const AXION_ABI_VERSION: u32 = 55;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2561,6 +2562,9 @@ pub unsafe extern "C" fn axion_sim_collect(
             // R-610 : la récolte faite, les mondes devenus sans objet sont détruits — hors de
             // l'étape 15, qui reprend ensuite pour l'écriture.
             session.physics().release_idle_dimensions();
+            // R-462, ADR-207 D2 : entre deux ticks, après la récolte, chaque monde dont la zone s'est écartée de plus de
+            // 1 024 blocs de son origine se rebase ; ce que Java vient de lire est en coordonnées du monde.
+            session.physics().rebase_where_needed();
 
             let writing = std::time::Instant::now();
             let mut sim_out_bytes = Vec::with_capacity(

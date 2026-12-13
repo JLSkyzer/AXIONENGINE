@@ -50,7 +50,7 @@ public final class MesureAddonsGameTests {
                     PhysicsEvent choc = new PhysicsEvent(PhysicsEventCodes.Kind.CONTACT_IMPULSE,
                             AssemblyRuntime.handleIndexOf(premiere), AssemblyRuntime.GENERATION,
                             AssemblyRuntime.handleIndexOf(seconde), AssemblyRuntime.GENERATION, 0, 0,
-                            new float[] {0f, 0f, 0f}, new float[] {0f, 1f, 0f}, 100f, 0f, 1f, 1f, 0, 0, 0);
+                            new double[] {0.0, 0.0, 0.0}, new float[] {0f, 1f, 0f}, 100f, 0f, 1f, 1f, 0, 0, 0);
                     List<PhysicsEvent> chocs = List.of(choc);
                     int[] dits = new int[1];
                     ContactListener tout = new ContactListener() {

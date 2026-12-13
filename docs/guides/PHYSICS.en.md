@@ -13,7 +13,9 @@ implementation choices are in the cited ADRs. Options are set in `axion-common.t
   interpolates them, without ever integrating itself (INV-02).
 - **One world per dimension**, created when first needed, destroyed when no assembly and no player
   occupies it any more (R-610). World positions are in double precision; each world simulates in
-  single precision around a floating origin (R-462).
+  single precision around a floating origin (R-462), see "Far from the origin".
+  The specification plans several worlds per dimension, "clusters", when players are very far
+  apart (ADR-207): they come with slice 2 of this work.
 - **Fixed step** `sim.fixed_dt` (1/60 s by default), at most `sim.max_substeps` substeps per tick.
   Any lag beyond that is dropped, never caught up: no spiral (R-990).
 - **Reproducible** on the same machine and the same binary (R-1020), not from one machine to
@@ -326,6 +328,29 @@ sum of what all its points carried; its point, normal and materials are those of
 loaded point. A pair emits a single `CONTACT_IMPULSE` per tick, that of its strongest substep. With a **vanilla
 entity**, its impulses are the sum over every substep of the tick: the entity receives everything the assembly
 carried into it (ADR-123).
+
+An event's point is **a world point, in double precision** (ADR-207 D3): the API's `Contact.point()`
+returns it exact a million blocks from the centre as well as at spawn. An event without a point
+(sleep, wake-up, joint, attachment, contact end) leaves it at zero.
+
+## Far from the origin
+
+A single-precision number loses resolution as it grows: 16,000 blocks from the centre of the world
+its step is 2 mm; at a million, 6 cm (computed, not measured in game). Each physics world therefore
+computes **around its own origin** (R-462, ADR-207):
+
+- a world is born with its origin at the centre of the world or, if its first content (tile,
+  assembly, fluid) is more than 1,024 blocks away from there, at the corner of that content's section;
+- between two ticks, on the server, when the centre of its zone — its players and its awake
+  assemblies — moves more than 1,024 blocks away from its origin, the world **rebases**: the origin
+  moves to the corner of that centre's section, and everything is translated by one same vector.
+  Nothing is woken up or put to sleep, no velocity changes, no contact is lost; a world position moves
+  by at most the rounding of its new coordinate, 0.12 mm 2,048 blocks from the origin (computed).
+
+None of this is visible from Java or the API: positions, poses, queries and events are in world
+coordinates. Not done yet: several clusters per dimension (two players very far apart still share one
+origin, in the middle of their zone), rebasing a client's predicted world (it keeps the origin it was
+born with), and the per-dimension distance scale (CAP-113).
 
 ## Degradation
 

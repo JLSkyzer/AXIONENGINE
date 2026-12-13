@@ -697,3 +697,71 @@ fn cap53_frequences_des_attaches() {
         );
     }
 }
+
+#[test]
+fn adr207_une_caisse_pendue_au_monde_reste_endormie_et_pendue_apres_un_rebasage() {
+    // ADR-207 tranche 1, preuve (c), l'attache au monde : son ancrage est un corps fixe de `rapier`, que le rebasage
+    // translate avec tout le reste (correctif P6). `set_position` l'aurait déplacé en réveillant la caisse qu'il tient
+    // (un corps fixe déplacé réveille ses partenaires de joint) ; l'oublier la ferait tirer vers l'ancienne place.
+    use ax_math::DVec3;
+    let mut world = monde(true);
+    let charge = caisse(&mut world, Vec3::new(0.0, -3.0, 0.0), Vec3::splat(0.5));
+    let corde = attache(attachment_kind::RIGID, Vec3::new(0.0, 0.5, 0.0));
+    world
+        .attach(3, assembly(1), charge, AttachEnd::World(Vec3::new(0.0, -2.0, 0.0)), &corde)
+        .unwrap();
+    for _ in 0..400 {
+        world.advance(TICK);
+    }
+    assert_eq!(world.is_sleeping(charge), Some(true), "la caisse pendue s'est endormie");
+    let au_monde = |world: &PhysicsWorld| {
+        world
+            .origin()
+            .to_world(world.pose(charge).expect("caisse").translation)
+    };
+    let avant = au_monde(&world);
+    world.drain_events();
+
+    world
+        .rebase(DVec3::new(4096.0, -1024.0, -8192.0))
+        .expect("rebasage");
+    assert!((au_monde(&world) - avant).length() < 1.2e-4);
+    for _ in 0..40 {
+        world.advance(TICK);
+    }
+
+    assert_eq!(world.is_sleeping(charge), Some(true), "le rebasage n'a rien réveillé");
+    assert!(
+        world.drain_events().iter().all(|e| e.kind != event_kind::WAKE),
+        "aucun réveil rapporté"
+    );
+    let apres = au_monde(&world);
+    assert!(
+        (apres - avant).length() < 1.2e-4,
+        "toujours pendue au même point du monde : {avant} → {apres}"
+    );
+
+    // Réveillée et poussée, elle se balance autour du même ancrage que sa jumelle jamais rebasée.
+    let balance = |world: &mut PhysicsWorld| {
+        let masse = world.body_mass(charge).unwrap();
+        world.apply_impulse(charge, Vec3::new(1.5 * masse, 0.0, 0.0), Vec3::ZERO, false);
+        for _ in 0..40 {
+            world.advance(TICK);
+        }
+        world.origin().to_world(world.pose(charge).unwrap().translation)
+    };
+    let mut jumelle = monde(true);
+    let charge_jumelle = caisse(&mut jumelle, Vec3::new(0.0, -3.0, 0.0), Vec3::splat(0.5));
+    assert_eq!(charge_jumelle, charge, "même rang dans les deux mondes");
+    jumelle
+        .attach(3, assembly(1), charge_jumelle, AttachEnd::World(Vec3::new(0.0, -2.0, 0.0)), &corde)
+        .unwrap();
+    for _ in 0..440 {
+        jumelle.advance(TICK);
+    }
+    let (ici, la) = (balance(&mut world), balance(&mut jumelle));
+    assert!(
+        (ici - la).length() < 1.0e-3,
+        "même balancement autour de l'ancrage : {la} → {ici}"
+    );
+}

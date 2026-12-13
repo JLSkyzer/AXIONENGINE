@@ -6,10 +6,11 @@ import java.nio.ByteBuffer;
  * Événement physique rapporté par le cycle de simulation (§10.7, IF-03).
  *
  * <p>Décodage du contrat figé côté natif ({@code crates/ax-model/src/dm/physics.rs},
- * {@code PhysicsEvent::write_le}) : <strong>76 octets</strong>, little-endian
- * (R-271). Un événement porte deux identités d'assembly (A et B ; B vaut le
- * handle absent pour un événement mono-corps comme SLEEP/WAKE), un point et une
- * normale de contact monde, et les données de contact de R-615.
+ * {@code PhysicsEvent::write_le}) : <strong>88 octets</strong>, little-endian
+ * (R-271), {@code data} avant le point (ADR-207 D3, ABI 55). Un événement porte deux identités d'assembly (A et B ; B
+ * vaut le handle absent pour un événement mono-corps comme SLEEP/WAKE), un point de contact <strong>du monde en
+ * {@code double}</strong> — recomposé au natif par l'origine flottante du monde qui l'émet, exact loin de l'origine —,
+ * une normale, et les données de contact de R-615. Le point vaut zéro pour un événement sans point.
  *
  * <p>Les matériaux sont des {@code u16} lus non signés. Les champs {@code kind}
  * et {@code data} sont exposés bruts : leurs valeurs sont générées depuis le DM
@@ -23,7 +24,7 @@ import java.nio.ByteBuffer;
  * @param assemblyBGeneration génération du handle de l'assembly B (0 si absent)
  * @param nodeA node de A concerné
  * @param nodeB node de B concerné
- * @param point point de contact monde {@code [x, y, z]}
+ * @param point point de contact du monde {@code [x, y, z]}, en blocs ; zéro sans point
  * @param normal normale de contact {@code [x, y, z]}
  * @param impulse impulsion normale, en N·s
  * @param tangentImpulse norme de l'impulsion tangentielle, en N·s
@@ -41,7 +42,7 @@ public record PhysicsEvent(
         int assemblyBGeneration,
         int nodeA,
         int nodeB,
-        float[] point,
+        double[] point,
         float[] normal,
         float impulse,
         float tangentImpulse,
@@ -52,7 +53,7 @@ public record PhysicsEvent(
         int data) {
 
     /** Taille de la structure sur la frontière, en octets. */
-    public static final int BYTES = 76;
+    public static final int BYTES = 88;
 
     /**
      * Décode un événement depuis un tampon little-endian, à l'octet {@code base}.
@@ -71,22 +72,22 @@ public record PhysicsEvent(
                 buffer.getInt(base + 16),
                 buffer.getInt(base + 20),
                 buffer.getInt(base + 24),
-                new float[] {
-                    buffer.getFloat(base + 28),
-                    buffer.getFloat(base + 32),
-                    buffer.getFloat(base + 36),
+                new double[] {
+                    buffer.getDouble(base + 32),
+                    buffer.getDouble(base + 40),
+                    buffer.getDouble(base + 48),
                 },
                 new float[] {
-                    buffer.getFloat(base + 40),
-                    buffer.getFloat(base + 44),
-                    buffer.getFloat(base + 48),
+                    buffer.getFloat(base + 56),
+                    buffer.getFloat(base + 60),
+                    buffer.getFloat(base + 64),
                 },
-                buffer.getFloat(base + 52),
-                buffer.getFloat(base + 56),
-                buffer.getFloat(base + 60),
-                buffer.getFloat(base + 64),
-                Short.toUnsignedInt(buffer.getShort(base + 68)),
-                Short.toUnsignedInt(buffer.getShort(base + 70)),
-                buffer.getInt(base + 72));
+                buffer.getFloat(base + 68),
+                buffer.getFloat(base + 72),
+                buffer.getFloat(base + 76),
+                buffer.getFloat(base + 80),
+                Short.toUnsignedInt(buffer.getShort(base + 84)),
+                Short.toUnsignedInt(buffer.getShort(base + 86)),
+                buffer.getInt(base + 28));
     }
 }

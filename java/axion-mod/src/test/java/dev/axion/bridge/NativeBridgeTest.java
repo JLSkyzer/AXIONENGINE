@@ -273,6 +273,16 @@ class NativeBridgeTest {
     /** Un joueur près du corps de l'essai de simulation : sans lui, R-612 l'endormirait. */
     private static final double[][] JOUEUR_PRES_DU_CORPS = {{0.0, 100.0, 0.0}};
 
+    /** La dalle d'entité de la preuve (d) d'ADR-207 : 4 × 1 × 4 blocs, sa face haute à {@code haut}. */
+    private static dev.axion.physics.SimCommandStream.EntityProxy dalleA(int entite, double haut) {
+        return new dev.axion.physics.SimCommandStream.EntityProxy(
+                entite,
+                new double[] {0.5, haut - 0.5, 0.5},
+                new float[] {2.0f, 0.5f, 2.0f},
+                new float[] {0.0f, 0.0f, 0.0f},
+                dev.axion.physics.SimCommandStream.PROXY_BOX);
+    }
+
     @Test
     @DisplayName("T-190 : cycle complet, du chargeur natif a la frontiere JNI")
     void cycleCompletAtraversLaFrontiere() {
@@ -886,6 +896,59 @@ class NativeBridgeTest {
         long pire = piresTraversees;
         assertTrue(pire > 0, "le compteur de traversées avance");
         assertTrue(pire < 32, () -> "INV-04 : " + pire + " traversées FFI sur un tick établi, 32 au plus");
+
+        // ADR-207 D3, preuve (d) : un contact à un million de blocs d'altitude rapporte son point du monde, en double,
+        // jusqu'à Java. La dimension 207 tient la scène lointaine ; la 208, sa jumelle près du sol (même dalle, même
+        // cube, même chute). Le monde de la 207 naît sur son premier contenu, à plus de 1 024 blocs de zéro : son
+        // origine se pose au coin de sa section (y = 1 000 000), et toutes les altitudes, multiples de 1/32, y ont les
+        // mêmes coordonnées locales que dans la jumelle. Le point du contact doit donc être celui de la jumelle,
+        // translaté, au bit près. Avant, tout y était local en float, origine à zéro : à 10⁶ blocs la grille d'un
+        // float est de 0,0625 bloc, et la face haute de la dalle, à 1 000 000,03125, tombait à côté.
+        double altitude = 1_000_000.0;
+        double hautDeDalle = 0.03125;
+        double[][] joueurs = {{0.0, altitude + hautDeDalle, 0.0}};
+        double[][] joueursJumelle = {{0.0, hautDeDalle, 0.0}};
+        dev.axion.physics.PhysicsEvent contactLointain = null;
+        dev.axion.physics.PhysicsEvent contactJumeau = null;
+        for (int t = 0; t < 60 && (contactLointain == null || contactJumeau == null); t++) {
+            dev.axion.physics.SimCommandStream flux = new dev.axion.physics.SimCommandStream()
+                    .setObservers(207L, joueurs)
+                    .setEntityProxies(207L, java.util.List.of(dalleA(78, altitude + hautDeDalle)))
+                    .setObservers(208L, joueursJumelle)
+                    .setEntityProxies(208L, java.util.List.of(dalleA(79, hautDeDalle)));
+            if (t == 0) {
+                flux.createAssembly(207, 1, 207L, new double[] {0.0, altitude + hautDeDalle + 0.5, 0.0},
+                        new float[] {0.0f, 0.0f, 0.0f, 1.0f}, cube.hash());
+                flux.createAssembly(208, 1, 208L, new double[] {0.0, hautDeDalle + 0.5, 0.0},
+                        new float[] {0.0f, 0.0f, 0.0f, 1.0f}, cube.hash());
+            }
+            dev.axion.physics.CollectResult pas = simulation.tick(100L + t, flux, 0L);
+            assertTrue(pas.ok(), () -> "collect loin de l'origine refusé, code " + pas.code());
+            for (dev.axion.physics.PhysicsEvent evenement : pas.events()) {
+                if (evenement.kind() != dev.axion.physics.PhysicsEventCodes.Kind.CONTACT_START) {
+                    continue;
+                }
+                if (contactLointain == null && evenement.assemblyAIndex() == 207 && evenement.assemblyBIndex() == 78) {
+                    contactLointain = evenement;
+                }
+                if (contactJumeau == null && evenement.assemblyAIndex() == 208 && evenement.assemblyBIndex() == 79) {
+                    contactJumeau = evenement;
+                }
+            }
+        }
+        assertNotNull(contactLointain, "le cube lointain heurte la dalle lointaine");
+        assertNotNull(contactJumeau, "le cube jumeau heurte la dalle jumelle");
+        double[] pointLointain = contactLointain.point();
+        double[] pointJumeau = contactJumeau.point();
+        assertEquals(pointJumeau[0], pointLointain[0], 0.0, "x : celui de la jumelle, au bit près");
+        assertEquals(pointJumeau[2], pointLointain[2], 0.0, "z : celui de la jumelle, au bit près");
+        assertEquals(pointJumeau[1], pointLointain[1] - altitude, 0.0, "y : celui de la jumelle, translaté au bit près");
+        dev.axion.physics.CollectResult retire = simulation.tick(
+                160L, new dev.axion.physics.SimCommandStream().removeAssembly(207, 1).removeAssembly(208, 1), 0L);
+        assertTrue(retire.ok(), () -> "retrait des cubes de la preuve (d) refusé, code " + retire.code());
+        assertTrue(retire.bodies().stream().noneMatch(etatCorps -> etatCorps.handleIndex() == 207
+                        || etatCorps.handleIndex() == 208),
+                "les cubes de la preuve (d) sont retirés");
 
         // ADR-151 D7, ADR-156 : une charnière par le chemin du jeu — glTF compilé, definition écrite en DEFN
         // par Java et compilée par le natif, CREATE_ASSEMBLY par son empreinte —, puis son état dans SIM_OUT

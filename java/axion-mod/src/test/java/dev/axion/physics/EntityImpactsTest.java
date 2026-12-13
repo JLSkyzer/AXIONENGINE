@@ -24,7 +24,7 @@ class EntityImpactsTest {
                 0,
                 0,
                 0,
-                new float[] {0.0f, 0.0f, 0.0f},
+                new double[] {0.0, 0.0, 0.0},
                 normale,
                 impulse,
                 0.0f,
@@ -43,21 +43,21 @@ class EntityImpactsTest {
         // Même contact, sans le bit : l'autre corps est le monde ou une assembly.
         PhysicsEvent sansBit = new PhysicsEvent(
                 PhysicsEventCodes.Kind.CONTACT_IMPULSE, 1, 1, 77, 0, 0, 0,
-                new float[3], VERS_X, 10.0f, 0.0f, 5.0f, 100.0f, 0, 0, 0);
+                new double[3], VERS_X, 10.0f, 0.0f, 5.0f, 100.0f, 0, 0, 0);
         assertFalse(EntityImpacts.concernsEntity(sansBit));
 
         // Le début d'un contact porte les mêmes données ; seule l'impulsion pousse et blesse,
         // sans quoi le premier sous-pas compterait deux fois.
         PhysicsEvent debut = new PhysicsEvent(
                 PhysicsEventCodes.Kind.CONTACT_START, 1, 1, 77, 0, 0, 0,
-                new float[3], VERS_X, 10.0f, 0.0f, 5.0f, 100.0f, 0, 0,
+                new double[3], VERS_X, 10.0f, 0.0f, 5.0f, 100.0f, 0, 0,
                 PhysicsEventCodes.Data.CONTACT_OTHER_ENTITY);
         assertFalse(EntityImpacts.concernsEntity(debut));
 
         // Un autre corps doté d'une génération est une assembly, pas une entité.
         PhysicsEvent assemblyB = new PhysicsEvent(
                 PhysicsEventCodes.Kind.CONTACT_IMPULSE, 1, 1, 77, 1, 0, 0,
-                new float[3], VERS_X, 10.0f, 0.0f, 5.0f, 100.0f, 0, 0,
+                new double[3], VERS_X, 10.0f, 0.0f, 5.0f, 100.0f, 0, 0,
                 PhysicsEventCodes.Data.CONTACT_OTHER_ENTITY);
         assertFalse(EntityImpacts.concernsEntity(assemblyB));
     }

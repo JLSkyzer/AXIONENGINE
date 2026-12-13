@@ -14,7 +14,9 @@ pack la pilote. La référence normative reste le cahier des charges (PARTIE 10,
   interpole, sans jamais intégrer lui-même (INV-02).
 - **Un monde par dimension**, créé au premier besoin, détruit quand plus aucune assembly ni aucun
   joueur ne l'occupe (R-610). Les positions monde sont en double précision ; chaque monde simule
-  en simple précision autour d'une origine flottante (R-462).
+  en simple précision autour d'une origine flottante (R-462), voir « Loin de l'origine ».
+  Le cahier prévoit plusieurs mondes par dimension, des « grappes », quand des joueurs sont très
+  loin les uns des autres (ADR-207) : ils viennent avec la tranche 2 de ce chantier.
 - **Pas fixe** `sim.fixed_dt` (1/60 s par défaut), au plus `sim.max_substeps` sous-pas par tick.
   Un retard au-delà est abandonné, jamais rattrapé : pas de spirale (R-990).
 - **Reproductible** sur une même machine et un même binaire (R-1020), pas d'une machine à
@@ -330,6 +332,30 @@ matériaux sont ceux du point le plus profond parmi les porteurs. Une paire n'é
 `CONTACT_IMPULSE` par tick, celui de son sous-pas le plus fort. Avec une **entité vanilla**, ses
 impulsions sont la somme de celles de tous les sous-pas du tick : l'entité reçoit tout ce que l'assembly lui a porté
 (ADR-123).
+
+Le point d'un événement est **un point du monde, en double précision** (ADR-207 D3) : `Contact.point()`
+de l'API le rend exact à un million de blocs du centre comme au point d'apparition. Un événement sans
+point (sommeil, réveil, joint, attache, fin de contact) le laisse à zéro.
+
+## Loin de l'origine
+
+Un nombre en simple précision perd en finesse quand il grandit : à 16 000 blocs du centre du monde,
+son pas est de 2 mm ; à un million, de 6 cm (calculé, non mesuré en jeu). Chaque monde physique
+calcule donc **autour de sa propre origine** (R-462, ADR-207) :
+
+- un monde naît avec son origine au centre du monde, ou, si son premier contenu (tuile, assembly,
+  fluide) est à plus de 1 024 blocs de là, au coin de la section de ce contenu ;
+- entre deux ticks, au serveur, quand le centre de sa zone — ses joueurs et ses assemblies éveillées
+  — s'écarte de plus de 1 024 blocs de son origine, le monde **se rebase** : l'origine passe au coin
+  de la section de ce centre, et tout se translate d'un même vecteur. Rien n'est réveillé ni endormi,
+  aucune vitesse ne change, aucun contact n'est perdu ; une position du monde bouge au plus de
+  l'arrondi de sa nouvelle coordonnée, 0,12 mm à 2 048 blocs de l'origine (calculé).
+
+Rien de cela ne se voit de Java ni de l'API : les positions, les poses, les requêtes et les
+événements sont en coordonnées du monde. Pas encore fait : plusieurs grappes par dimension (deux
+joueurs très éloignés partagent encore une origine, au milieu de leur zone), le rebasage du monde
+prédit d'un client (il garde l'origine de sa naissance), et l'échelle des distances par dimension
+(CAP-113).
 
 ## Dégradation
 

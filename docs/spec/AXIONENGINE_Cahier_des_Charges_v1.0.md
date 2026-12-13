@@ -684,7 +684,7 @@ Règles générales :
 
 - R-100 : toute structure traversant la frontière FFI est `#[repr(C)]`, sans pointeur brut, sans champ de taille variable.
 - R-101 : toute structure persistée ou transmise est sérialisée en format binaire explicite documenté, jamais par un format implicite.
-- R-102 : unités SI, espace Minecraft : 1 unité = 1 bloc = 1 mètre, Y vers le haut, repère main droite, radians, kilogrammes, secondes, joules, pascals.
+- R-102 : unités SI, espace Minecraft : 1 unité = 1 bloc = 1 mètre pour les longueurs, les tailles, les contacts et tout ce qui est proche, Y vers le haut, repère main droite, radians, kilogrammes, secondes, joules, pascals ; le déplacement d'un ensemble éloigné de tout se divise par l'échelle des distances de sa dimension (CAP-113, 1 par défaut ; ADR-207 D5, amendement A110).
 - R-103 : `f32` pour tout ce qui traverse la frontière, sauf les positions monde en `f64`.
 
 ## 3.1 DM-01 : identifiants
@@ -1585,7 +1585,7 @@ pub struct Context {
 
 - R-460 : aucun crate d'AXION ne définit son propre type vecteur ou matrice.
 - R-461 : main droite, Y haut, matrices colonne-major, quaternions `(x,y,z,w)`.
-- R-462 : positions monde en `DVec3` ; simulation locale d'une assembly en `f32` **relativement à une origine flottante** rebasée au-delà de 1024 blocs.
+- R-462 : positions monde en `DVec3` ; simulation locale d'une assembly en `f32` **relativement à l'origine flottante de sa grappe** (R-610), rebasée entre deux ticks, jamais pendant un pas ni un rejeu de prédiction, quand le centre de la zone de la grappe s'en écarte de plus de 1024 blocs : la nouvelle origine est le coin de la section 16³ qui contient ce centre, et tout l'état local se translate d'un même vecteur, sans rien réveiller ni endormir. Une grappe vide prend pour origine la section de son premier contenu s'il est au-delà de 1024 blocs. Ce qui se lit en altitude se compare au monde, jamais en local (ADR-207 D1, D2, amendement A110).
 
 **Tests.** T-160..T-162.
 
@@ -2017,7 +2017,7 @@ Propagation linéaire grâce à l'ordre topologique, sans récursion ; parallél
   par tick, exposés à C-41
 ```
 
-- R-610 : un monde physique par dimension, créé au premier besoin, détruit quand la dimension n'a plus d'assembly ni de joueur.
+- R-610 : une ou plusieurs grappes de simulation par dimension, chacune un monde physique avec son origine flottante, réunissant ce qui peut interagir ; créées au premier besoin, détruites quand elles n'ont plus ni assembly ni joueur. Les plafonds de R-613 et le gouverneur se jugent sur la dimension entière (ADR-207 D1, amendement A110).
 - R-611 : gravité par dimension (`physics.gravity`, défaut −9.81), jamais déduite de la gravité vanilla des entités.
 - R-612 : au-delà de `physics.simulation_radius` (défaut 128 blocs), sommeil forcé, jamais suppression.
 - R-613 : plafond `budgets.max_active_bodies` ; au-delà, endormissement des bodies les plus éloignés et les plus anciens, déterministe et journalisé. Un ensemble attaché (ADR-171 D7) se relève, s'endort, se réveille et se compte sous le plafond comme un tout : à portée dès qu'un de ses membres l'est, entier ou pas du tout (CAP-37).
@@ -3117,13 +3117,16 @@ pub struct PhysicsEvent {
                      // CLAMPED | RECOVERED | ATTACH | DETACH_ATTACHMENT
     pub assembly_a: AssemblyHandle, pub assembly_b: AssemblyHandle,
     pub node_a: u32, pub node_b: u32,
-    pub point: [f32;3], pub normal: [f32;3],
+    pub data: u32,
+    pub point: [f64;3],  // du monde (R-103), recomposé par l'origine de la grappe qui l'émet ; zéro sans point
+    pub normal: [f32;3],
     pub impulse: f32, pub tangent_impulse: f32, pub relative_velocity: f32,
     pub effective_mass: f32,
     pub material_a: u16, pub material_b: u16,
-    pub data: u32,
 }
 ```
+
+Disposition : 88 octets, alignement 8, sans remplissage ; `data` précède le point pour aligner ses `f64` (ADR-207 D3, amendement A110 ; 76 octets et point local en `f32` avant).
 
 - R-1010 : les événements sont produits en natif, transmis par lot, appliqués côté Java sur le thread autoritatif.
 - R-1011 : plafond `physics.max_events_per_tick` (défaut 4096) ; au-delà, agrégation par paire (impulsion maximale conservée) et compteur de perte. Aucune perte silencieuse.
@@ -8262,6 +8265,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A107 | 2026-12-13 | défaut constaté à la tranche 4 d'ADR-204, précision d'ADR-178 du 2026-12-13 | 5.44 : R-717, le proxy d'une entité portée a la forme de sa boîte, et sa place est posée sur le corps qui la porte | aucun format, ABI ni protocole changé ; un support se reconnaît jusqu'à `net.carry_tolerance` + 0,1 bloc sous les pieds, et un proxy reposé sans vitesse ne tombe que de 1,2 cm par tick : une place qui flottait de plus, ou une capsule au-dessus d'un corps qui penche de quelques centièmes de radian, ne pesait rien |
 | A108 | 2026-12-13 | défaut constaté à la tranche 4 d'ADR-204, seconde précision d'ADR-178 du 2026-12-13 | 5.44 : R-717, le proxy d'une entité portée va à la vitesse du point où sa boîte s'appuie | aucun format, ABI ni protocole changé ; la boîte reste droite et s'appuie sur un corps penché par son coin d'amont, qu'un corps qui tourne fait descendre moins vite que les pieds, de ω·demi-largeur : lancé à la vitesse des pieds, le proxy frappait le corps qui s'abaissait et le quittait quand il remontait, un amortissement négatif qui, sous le bras d'essai, dépassait celui de son régulateur |
 | A109 | 2026-12-13 | ADR-204, tranche 5 (grille d'ADR-160 D7) | 12.1 : R-1097, `rename.thrusters` porte aussi le réglage de poussée d'une instance | aucun format, ABI ni protocole changé ; le niveau suivait le propulseur renommé, le modificateur `thruster.<ancien>.max_thrust` restait sous son ancien nom et ne réglait plus rien (CAP-38) |
+| A110 | 2026-12-13 | ADR-207, accepté sur l'accord général de Killian du 2026-12-13 (« pour ce genre de proposition n'attend pas mon accord ») : les options recommandées de Q1 à Q3 s'appliquent, sans réponse question par question ; tranche 1 | 3 : R-102, l'échelle des distances ne divise que le déplacement d'un ensemble éloigné de tout ; 5.7 : R-462, l'origine flottante de chaque grappe, son rebasage entre deux ticks sur une section, la naissance d'une grappe vide sur son premier contenu lointain, les altitudes comparées au monde ; 5.23 : R-610, une ou plusieurs grappes par dimension ; 10.7 : le point de `PhysicsEvent` en `f64` du monde, 88 octets, `data` avant lui ; ANNEXE A.3 : les réglages par dimension de l'échelle des distances dans `axion-server-overrides.toml`, l'API et un fichier de données ; frontières : `SIM_OUT` 14, ABI 55 | les grappes multiples (tranche 2), le rebasage du monde prédit (tranche 3) et l'échelle des distances (tranche 4) viennent avec leurs tranches : jusque-là une dimension reste une seule grappe, son monde prédit garde l'origine de sa naissance, et l'échelle vaut 1 ; un rebasage translate `rapier` par un correctif (P6, ADR-152), `set_position` réveillant tout corps qui touche un collider déplacé |
 
 ---
 
@@ -8593,6 +8597,7 @@ allow_experimental_authority = false   # SERVER_FULL pour les particules
 ```
 
 - `axion-server-overrides.toml` : les surcharges de l'administrateur du serveur, des multiplicateurs bornés de 0,1 à 10 et des correspondances de blocs, sans nouveau contenu (ADR-165 D4, amendement A12). Ses sections nomment du contenu — matériaux, definitions, pneus, blocs —, que le registre de configuration ne connaît pas : son format est dans ADR-165 et dans `CONFIGURATION.md`, non dans cette annexe.
+- Réglages par dimension (CAP-113, ADR-207 D5, amendement A110) : une table `[dimensions."<ns>:<chemin>"]` d'`axion-server-overrides.toml` règle l'échelle des distances d'une dimension — l'échelle (1 par défaut, de 1 à 10 000), ses axes (`horizontal` par défaut, `all` pour une dimension spatiale) et sa bande de fondu (`near` 16 et `far` 64 blocs par défaut, `near < far`), refusées et nommées hors de ces bornes. Le mod de la dimension la règle aussi par l'API, et une dimension de datapack par le fichier de données `axion/dimensions/<chemin>.json` ; le serveur l'emporte, puis l'API, puis le fichier de données. Comme le reste de ce fichier, ces sections nomment du contenu : leur format est dans ADR-207 et dans `CONFIGURATION.md`.
 - R-2400 : cette annexe est **générée** depuis la source unique et vérifiée en CI ; une divergence entre code, documentation et annexe casse le build.
 
 ## ANNEXE A.4 — Sources procédurales (liste fermée V1.1, amendement A9)

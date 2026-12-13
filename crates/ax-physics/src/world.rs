@@ -49,6 +49,8 @@ pub(crate) mod attachments;
 pub use attachments::{AttachEnd, AttachError, AttachmentSpec};
 mod couplings;
 mod joints;
+mod rebase;
+pub use rebase::RebaseError;
 mod safe;
 mod solids;
 pub mod state;
@@ -402,6 +404,10 @@ pub struct Pose {
 pub struct PhysicsWorld {
     inner: RapierWorld,
     config: PhysicsConfig,
+    /// L'origine flottante du monde (R-462, ADR-207 D2) : tout l'état de `rapier` et d'AXION est en coordonnées
+    /// locales, `monde = origine + local`. Zéro à la création ; seul [`rebase`](Self::rebase) la déplace, en
+    /// translatant tout l'état local d'un même vecteur.
+    origin: FloatingOrigin,
     /// Temps écoulé non encore simulé, en s. Toujours dans `[0, fixed_dt)` après
     /// [`advance`](Self::advance).
     accumulator: f32,
@@ -714,6 +720,7 @@ impl PhysicsWorld {
         Self {
             inner,
             config,
+            origin: FloatingOrigin::new(DVec3::ZERO),
             accumulator: 0.0,
             wind: Vec3::ZERO,
             fluid: None,
@@ -1658,7 +1665,8 @@ impl PhysicsWorld {
             assembly_b: identity_b.assembly,
             node_a: identity_a.node,
             node_b: identity_b.node,
-            point: world_point.to_array(),
+            // ADR-207 D3 : le point du monde, recomposé en `f64` par l'origine du monde qui l'émet.
+            point: self.origin.to_world(world_point).to_array(),
             normal: normal.to_array(),
             impulse,
             tangent_impulse,
@@ -2185,6 +2193,8 @@ impl PhysicsWorld {
         }
         let wind = self.wind;
         let flat_fluid = self.fluid;
+        // ADR-207 D2 : la surface plate se compare au monde, l'origine pouvant être hors de zéro en Y.
+        let origin_y = self.origin.origin().y;
         let gravity = self.inner.gravity;
         // Références partagées prises avant l'itération : `bodies.iter()` n'emprunte
         // alors que `inner.bodies`, laissant lire `colliders`, `aero`, les volumes.
@@ -2223,7 +2233,7 @@ impl PhysicsWorld {
                     if let Some(im) = sample_immersion(
                         body,
                         colliders,
-                        |p| fluid_density_at(fluid_volumes, &flat_fluid, p),
+                        |p| fluid_density_at(fluid_volumes, &flat_fluid, origin_y, p),
                         |p| solids.intersect_point(p).next().is_some(),
                     ) {
                         // Poussée d'Archimède `−g·ρ·V_immergé` au centre de poussée.
@@ -3458,7 +3468,7 @@ impl PhysicsWorld {
                 sample_immersion(
                     body,
                     &self.inner.colliders,
-                    |p| fluid_density_at(&self.fluid_volumes, &self.fluid, p),
+                    |p| fluid_density_at(&self.fluid_volumes, &self.fluid, self.origin.origin().y, p),
                     |_| false,
                 )
             })
@@ -4585,16 +4595,20 @@ impl FluidSection {
 /// Les volumes localisés du monde (C-38, R-642) priment sur la surface plate de la
 /// dimension : un point dans une boîte d'eau prend sa densité ; sinon, s'il est sous la
 /// surface plate, celle du fluide de dimension. Densités nulles ou négatives ignorées.
+///
+/// La surface plate est une altitude **du monde** : elle se compare à `origin_y + p.y`, en `f64`, jamais en local
+/// (ADR-207 D2) — l'origine flottante peut avoir quitté zéro en Y.
 fn fluid_density_at(
     sections: &BTreeMap<[i32; 3], FluidSection>,
     flat: &Option<FluidEnvironment>,
+    origin_y: f64,
     p: Vec3,
 ) -> Option<f32> {
     if let Some(density) = sections.values().find_map(|section| section.density_at(p)) {
         return Some(density);
     }
     if let Some(fluid) = flat {
-        if fluid.density > 0.0 && p.y < fluid.surface_y {
+        if fluid.density > 0.0 && origin_y + f64::from(p.y) < f64::from(fluid.surface_y) {
             return Some(fluid.density);
         }
     }
@@ -4764,7 +4778,7 @@ mod tests {
             assembly_b: Handle::new(99, 1),
             node_a: 0,
             node_b: 0,
-            point: [x, 0.0, 0.0],
+            point: [f64::from(x), 0.0, 0.0],
             normal: [0.0, 1.0, 0.0],
             impulse,
             tangent_impulse: 0.0,

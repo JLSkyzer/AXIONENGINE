@@ -30,7 +30,7 @@ use crate::world::vehicles::{
     SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState,
 };
 use crate::world::{
-    AttachEnd, AttachmentSpec, BodyReports, CellMaterials, PhysicsWorld, WorldCounters,
+    AttachEnd, AttachmentSpec, BodyReports, CellMaterials, PhysicsWorld, RebaseError, WorldCounters,
 };
 use ax_math::{DVec3, FloatingOrigin, Quat, Vec3};
 use ax_model::dm::attachments::Attach;
@@ -112,10 +112,36 @@ pub struct SavedJoint {
     pub misalignment: f32,
 }
 
-/// La simulation d'une dimension : son monde et son origine flottante.
+/// La simulation d'une dimension : son monde, qui porte son origine flottante (R-462, ADR-207).
 struct DimensionSim {
     world: PhysicsWorld,
-    origin: FloatingOrigin,
+}
+
+/// L'origine qu'un monde prend pour un contenu au point du monde `anchor` (ADR-207 D2) : le coin de la section 16³
+/// qui le contient. Une origine multiple de 16 garde les sections entières en local, et `monde − origine` se calcule
+/// sans perte en `f64` avant l'arrondi en `f32`.
+#[must_use]
+pub fn section_origin(anchor: DVec3) -> DVec3 {
+    (anchor / 16.0).floor() * 16.0
+}
+
+/// Le coin d'une section 16³ en coordonnées du monde : `section × 16`.
+fn section_corner(section: [i32; 3]) -> DVec3 {
+    DVec3::new(
+        f64::from(section[0]) * 16.0,
+        f64::from(section[1]) * 16.0,
+        f64::from(section[2]) * 16.0,
+    )
+}
+
+/// Le centre de la zone d'une dimension (ADR-207 D1, une seule grappe en tranche 1) : celui de la boîte qui englobe
+/// ses observateurs du tick et les corps éveillés de ses assemblies, en coordonnées du monde ; `None` si elle n'a ni
+/// l'un ni l'autre.
+fn zone_center(observers: &[DVec3], bodies: &[DVec3]) -> Option<DVec3> {
+    let mut points = observers.iter().chain(bodies).filter(|p| p.is_finite());
+    let first = *points.next()?;
+    let (min, max) = points.fold((first, first), |(min, max), p| (min.min(*p), max.max(*p)));
+    Some((min + max) * 0.5)
 }
 
 /// Réglages du pilote, lus de la configuration reçue par IF-01 (ADR-123 §1).
@@ -370,25 +396,45 @@ impl SimDriver {
         world
     }
 
-    /// Rend la simulation d'une dimension, en la créant au premier besoin (R-610) depuis
-    /// les réglages du pilote, origine flottante à zéro.
-    fn dimension_mut(&mut self, dimension: u64) -> &mut DimensionSim {
+    /// Rend la simulation d'une dimension qui va recevoir un contenu au point du monde `anchor`, en la créant au
+    /// premier besoin (R-610) depuis les réglages du pilote.
+    ///
+    /// Tant que son monde est **vide** (ni corps ni volume de fluide), son origine suit ce premier contenu (ADR-207 D2,
+    /// précision de la tranche 1) : à plus de 1 024 blocs d'elle, elle se pose au coin de sa section, ce qui ne
+    /// déplace rien ; sinon elle reste (zéro pour un monde neuf). Le contenu se convertit donc en local sans l'arrondi
+    /// d'un `f32` loin de l'origine. Un monde occupé ne se rebase qu'entre deux ticks
+    /// ([`rebase_where_needed`](Self::rebase_where_needed)).
+    fn dimension_mut(&mut self, dimension: u64, anchor: DVec3) -> &mut DimensionSim {
         if !self.dimensions.contains_key(&dimension) {
             let sim = DimensionSim {
                 world: self.build_world(dimension),
-                origin: FloatingOrigin::new(DVec3::ZERO),
             };
             self.dimensions.insert(dimension, sim);
         }
-        self.dimensions
+        let sim = self
+            .dimensions
             .get_mut(&dimension)
-            .expect("la dimension vient d'être insérée")
+            .expect("la dimension vient d'être insérée");
+        let origin = sim.world.origin();
+        if anchor.is_finite()
+            && sim.world.body_count() == 0
+            && sim.world.fluid_volume_count() == 0
+            && origin.needs_rebase(origin.to_local(anchor))
+        {
+            // Un monde vide n'a rien à translater : seule une origine au-delà de 2²⁸ blocs (hors de tout monde
+            // Minecraft) serait refusée, et le monde resterait où il est.
+            let _ = sim.world.rebase(section_origin(anchor));
+        }
+        sim
     }
 
     /// Rend le monde d'une dimension, en le créant au premier besoin (R-610).
     ///
-    /// `config` et `origin` ne servent qu'à la création : sur une dimension déjà
-    /// ouverte, le monde existant est rendu tel quel.
+    /// `config` et `origin` ne servent qu'à la création — le monde neuf, vide, prend `origin` sans rien déplacer :
+    /// sur une dimension déjà ouverte, le monde existant est rendu tel quel.
+    ///
+    /// # Panics
+    /// Si `origin` n'est pas un `f32` exact (au-delà de 2²⁸ blocs) : une origine d'essai l'est toujours.
     pub fn world_or_create(
         &mut self,
         dimension: u64,
@@ -402,7 +448,10 @@ impl SimDriver {
             .or_insert_with(|| {
                 let mut world = PhysicsWorld::new(config);
                 world.set_mode(mode);
-                DimensionSim { world, origin }
+                world
+                    .rebase(origin.origin())
+                    .expect("un monde vide se pose sur toute origine exacte");
+                DimensionSim { world }
             })
             .world
     }
@@ -415,11 +464,56 @@ impl SimDriver {
             .map(|sim| &mut sim.world)
     }
 
-    /// Fixe l'origine flottante d'une dimension existante.
-    pub fn set_origin(&mut self, dimension: u64, origin: FloatingOrigin) {
-        if let Some(sim) = self.dimensions.get_mut(&dimension) {
-            sim.origin = origin;
+    /// L'origine flottante du monde d'une dimension, ou `None` si elle n'en a pas (R-462).
+    #[must_use]
+    pub fn origin(&self, dimension: u64) -> Option<FloatingOrigin> {
+        self.dimensions.get(&dimension).map(|sim| sim.world.origin())
+    }
+
+    /// Rebase le monde d'une dimension sur `origin` (ADR-207 D2) : tout son état local est translaté, aucune position
+    /// du monde ne bouge au-delà de l'arrondi de sa nouvelle coordonnée locale. Rend `Ok(false)` pour une dimension
+    /// sans monde.
+    ///
+    /// # Errors
+    /// [`RebaseError`] du monde ; rien n'a alors changé.
+    pub fn rebase_dimension(&mut self, dimension: u64, origin: DVec3) -> Result<bool, RebaseError> {
+        match self.dimensions.get_mut(&dimension) {
+            Some(sim) => sim.world.rebase(origin).map(|()| true),
+            None => Ok(false),
         }
+    }
+
+    /// Rebase chaque dimension dont la zone s'est écartée de plus de 1 024 blocs de son origine (R-462, ADR-207 D2) :
+    /// la nouvelle origine est le coin de la section qui contient le centre de la zone (observateurs du tick, corps
+    /// éveillés des assemblies). À appeler entre deux ticks, après la récolte de `SIM_OUT` ; rend le nombre de
+    /// dimensions rebasées.
+    ///
+    /// Au serveur seulement en tranche 1 : le monde prédit d'un client rejoue des pas par la même collecte, et ne doit
+    /// jamais se rebaser pendant un rejeu (ADR-207 D4, tranche 3). Ses mondes gardent l'origine de leur naissance.
+    pub fn rebase_where_needed(&mut self) -> usize {
+        if self.mode != SimMode::Server {
+            return 0;
+        }
+        let mut rebased = 0;
+        for (dimension, sim) in &mut self.dimensions {
+            let observers = self.observers.get(dimension).map_or(&[][..], Vec::as_slice);
+            let origin = sim.world.origin();
+            let bodies: Vec<DVec3> = sim
+                .world
+                .awake_assembly_positions()
+                .into_iter()
+                .map(|local| origin.to_world(local))
+                .collect();
+            let Some(center) = zone_center(observers, &bodies) else {
+                continue;
+            };
+            if origin.needs_rebase(origin.to_local(center))
+                && sim.world.rebase(section_origin(center)).is_ok()
+            {
+                rebased += 1;
+            }
+        }
+        rebased
     }
 
     /// Détruit la simulation d'une dimension (R-610) ; rend vrai si elle existait. Ses
@@ -571,13 +665,9 @@ impl SimDriver {
             }
         }
 
-        let sim = self.dimension_mut(dimension);
-        let world_origin = DVec3::new(
-            f64::from(section[0]) * 16.0,
-            f64::from(section[1]) * 16.0,
-            f64::from(section[2]) * 16.0,
-        );
-        let local = sim.origin.to_local(world_origin);
+        let world_origin = section_corner(section);
+        let sim = self.dimension_mut(dimension, world_origin);
+        let local = sim.world.origin().to_local(world_origin);
         let Ok(body) = sim
             .world
             .add_assembly(BodyKind::Static, local, Quat::IDENTITY, &colliders)
@@ -671,13 +761,9 @@ impl SimDriver {
             rotation: Quat::IDENTITY,
         };
 
-        let sim = self.dimension_mut(dimension);
-        let world_origin = DVec3::new(
-            f64::from(section[0]) * 16.0,
-            f64::from(section[1]) * 16.0,
-            f64::from(section[2]) * 16.0,
-        );
-        let local = sim.origin.to_local(world_origin);
+        let world_origin = section_corner(section);
+        let sim = self.dimension_mut(dimension, world_origin);
+        let local = sim.world.origin().to_local(world_origin);
         // Un champ invalide fait échouer `add_assembly` (validé par `shared_shape_of`) :
         // la tuile reste retirée, aucun corps n'entre.
         let Ok(body) = sim
@@ -715,8 +801,8 @@ impl SimDriver {
             f64::from(section[1]) * 16.0,
             f64::from(section[2]) * 16.0,
         );
-        let min = sim.origin.to_local(corner);
-        let max = sim.origin.to_local(corner + DVec3::splat(16.0));
+        let min = sim.world.origin().to_local(corner);
+        let max = sim.world.origin().to_local(corner + DVec3::splat(16.0));
         sim.world.wake_vehicles_near(min, max);
     }
 
@@ -804,11 +890,11 @@ impl SimDriver {
         if !origin.is_finite() {
             return None;
         }
-        let local = sim.origin.to_local(origin);
+        let local = sim.world.origin().to_local(origin);
         let hit = sim
             .world
             .raycast_bodies(bodies, local, direction, max_distance)?;
-        Some((hit, sim.origin.to_world(hit.point)))
+        Some((hit, sim.world.origin().to_world(hit.point)))
     }
 
     /// Dit si la boîte `min..max`, en coordonnées monde absolues, touche un collider solide d'une
@@ -823,7 +909,7 @@ impl SimDriver {
         #[allow(clippy::cast_possible_truncation)] // une demi-largeur de boîte d'entité, en blocs
         let half_extents = [half.x as f32, half.y as f32, half.z as f32];
         sim.world
-            .box_touches_assembly(sim.origin.to_local(min + half), half_extents)
+            .box_touches_assembly(sim.world.origin().to_local(min + half), half_extents)
     }
 
     /// Dit si une assembly existe.
@@ -884,7 +970,7 @@ impl SimDriver {
         boxes: &[[f32; 6]],
         density: f32,
     ) -> bool {
-        let sim = self.dimension_mut(dimension);
+        let sim = self.dimension_mut(dimension, section_corner(section));
         // Une densité non finie ou non positive n'est pas un fluide : on retire.
         if !density.is_finite() || density <= 0.0 {
             sim.world.remove_fluid_volumes(section);
@@ -897,10 +983,10 @@ impl SimDriver {
         );
         let mut volumes = Vec::with_capacity(boxes.len());
         for b in boxes {
-            let min = sim.origin.to_local(
+            let min = sim.world.origin().to_local(
                 section_origin + DVec3::new(f64::from(b[0]), f64::from(b[1]), f64::from(b[2])),
             );
-            let max = sim.origin.to_local(
+            let max = sim.world.origin().to_local(
                 section_origin + DVec3::new(f64::from(b[3]), f64::from(b[4]), f64::from(b[5])),
             );
             // Une boîte dégénérée ou non finie est ignorée, pas toute la tuile.
@@ -970,7 +1056,7 @@ impl SimDriver {
                 .proxy_declarations
                 .get(dimension)
                 .map_or(&[][..], Vec::as_slice);
-            sim.world.sync_entity_proxies(declared, &sim.origin);
+            sim.world.sync_entity_proxies(declared, &sim.world.origin());
         }
     }
 
@@ -1024,7 +1110,7 @@ impl SimDriver {
                 .observers
                 .get(&dimension)
                 .map_or(&[][..], Vec::as_slice);
-            let origin = &sim.origin;
+            let origin = &sim.world.origin();
             let observers = Observers::new(
                 positions.iter().map(|position| origin.to_local(*position)),
                 limits.nominal_radius,
@@ -1193,11 +1279,11 @@ impl SimDriver {
         let Some(sim) = self.dimensions.get(&dimension) else {
             return DebugSelection::default();
         };
-        let mut drafts = sim.world.debug_drafts(&sim.origin, camera, mask);
+        let mut drafts = sim.world.debug_drafts(&sim.world.origin(), camera, mask);
         if mask & overlay::WORLD_TILES != 0 {
             let sections = (dimension, [i32::MIN; 3])..=(dimension, [i32::MAX; 3]);
             for id in self.tiles.range(sections).map(|(_, id)| *id) {
-                drafts.extend(sim.world.tile_draft(id, &sim.origin, camera));
+                drafts.extend(sim.world.tile_draft(id, &sim.world.origin(), camera));
             }
         }
         select_drafts(drafts, camera, max_segments)
@@ -1213,7 +1299,7 @@ impl SimDriver {
     pub fn collect_reports(&self) -> BodyReports {
         let mut reports = BodyReports::default();
         for sim in self.dimensions.values() {
-            reports.append(sim.world.body_reports(&sim.origin));
+            reports.append(sim.world.body_reports(&sim.world.origin()));
         }
         reports
     }
@@ -1313,8 +1399,8 @@ impl SimDriver {
                 ..collider.clone()
             })
             .collect();
-        let sim = self.dimension_mut(dimension);
-        let local = sim.origin.to_local(DVec3::from_array(spawn.position));
+        let sim = self.dimension_mut(dimension, DVec3::from_array(spawn.position));
+        let local = sim.world.origin().to_local(DVec3::from_array(spawn.position));
         let rotation = Quat::from_array(spawn.rotation);
         let body = sim
             .world
@@ -1401,8 +1487,8 @@ impl SimDriver {
                 .collect();
             let world = spawn_position + (spawn_rotation * body.translation).as_dvec3();
             let rotation = spawn_rotation * body.rotation;
-            let sim = self.dimension_mut(dimension);
-            let local = sim.origin.to_local(world);
+            let sim = self.dimension_mut(dimension, world);
+            let local = sim.world.origin().to_local(world);
             if let Ok(id) = sim
                 .world
                 .add_assembly(body.kind, local, rotation, &colliders)
@@ -1461,7 +1547,7 @@ impl SimDriver {
             return false;
         };
         for (id, state) in bodies.iter().zip(saved) {
-            let local = sim.origin.to_local(state.position);
+            let local = sim.world.origin().to_local(state.position);
             sim.world
                 .restore_saved_body(*id, local, state.rotation, state.linear, state.angular);
         }
@@ -1492,7 +1578,7 @@ impl SimDriver {
         for id in bodies {
             let (position, rotation, linvel, angvel) = sim.world.live_body(*id)?;
             state.bodies.push(crate::world::state::LiveBody {
-                position: sim.origin.to_world(position),
+                position: sim.world.origin().to_world(position),
                 rotation,
                 linvel,
                 angvel,
@@ -1552,7 +1638,7 @@ impl SimDriver {
             }
         }
         for (id, body) in bodies.iter().zip(&state.bodies) {
-            let local = sim.origin.to_local(body.position);
+            let local = sim.world.origin().to_local(body.position);
             sim.world
                 .set_live_body(*id, local, body.rotation, body.linvel, body.angvel);
         }
@@ -1938,7 +2024,7 @@ impl SimDriver {
             return refused(self);
         };
         let end = match other {
-            None => AttachEnd::World(sim.origin.to_local(DVec3::new(
+            None => AttachEnd::World(sim.world.origin().to_local(DVec3::new(
                 attach.world[0],
                 attach.world[1],
                 attach.world[2],
@@ -2032,7 +2118,7 @@ impl SimDriver {
         };
         let root = is_root_rank(body);
         if let Some(sim) = self.dimensions.get_mut(&dimension) {
-            let local = sim.origin.to_local(world_position);
+            let local = sim.world.origin().to_local(world_position);
             if root {
                 if !sim.world.drive_frozen(handle, local, rotation) {
                     sim.world.set_kinematic_pose(id, local, rotation);
@@ -2093,7 +2179,7 @@ impl SimDriver {
                 .find(|&&body| sim.world.body_node(body) == Some(node))
             {
                 if sim.world.is_kinematic(body) {
-                    let local = sim.origin.to_local(position);
+                    let local = sim.world.origin().to_local(position);
                     sim.world.set_kinematic_pose(body, local, rotation);
                 }
             }
@@ -2131,7 +2217,7 @@ impl SimDriver {
         }
         if let Some((dimension, _)) = self.assembly_body(handle) {
             if let Some(sim) = self.dimensions.get_mut(&dimension) {
-                let local = sim.origin.to_local(world_position);
+                let local = sim.world.origin().to_local(world_position);
                 sim.world.move_assembly(handle, local, rotation, reset);
             }
         }
@@ -2201,7 +2287,9 @@ impl SimDriver {
                 fluid,
             },
         );
-        let sim = self.dimension_mut(dimension);
+        // Sans contenu, l'environnement n'a pas de lieu : un monde neuf naît à zéro, et son origine suivra son premier
+        // contenu tant qu'il reste vide (ADR-207 D2).
+        let sim = self.dimension_mut(dimension, DVec3::ZERO);
         sim.world.set_gravity(gravity);
         sim.world.set_wind(wind);
         sim.world.set_fluid(fluid);

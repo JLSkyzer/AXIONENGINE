@@ -28,7 +28,7 @@ class SimulationTraceTest {
                 0);
         PhysicsEvent choc = new PhysicsEvent(
                 PhysicsEventCodes.Kind.CONTACT_IMPULSE, 7, 1, 0, 0, 0, 0,
-                new float[] {130.5f, 61.75f, -40f}, new float[] {0f, 1f, 0f},
+                new double[] {130.5, 61.75, -40.0}, new float[] {0f, 1f, 0f},
                 2150f, 0f, 21.5f, 1000f, 0, 0, 0);
 
         trace.record(42L, List.of(cube), List.of(choc));

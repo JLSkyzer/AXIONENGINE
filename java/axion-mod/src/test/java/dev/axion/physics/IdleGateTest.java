@@ -99,7 +99,7 @@ class IdleGateTest {
     void recolteNonVide() {
         IdleGate porte = new IdleGate(50_000);
         porte.collected(recolte(List.of()));
-        porte.collected(recolte(List.of(new PhysicsEvent(0, 0, 0, 0, 0, 0, 0, new float[3], new float[3], 0f, 0f, 0f, 0f, 0, 0, 0))));
+        porte.collected(recolte(List.of(new PhysicsEvent(0, 0, 0, 0, 0, 0, 0, new double[3], new float[3], 0f, 0f, 0f, 0f, 0, 0, 0))));
         assertFalse(porte.skippable(List.of(fournisseur), false));
         porte.collected(recolte(List.of()));
         porte.collected(CollectResult.failed(NativeBridge.E_PANIC));

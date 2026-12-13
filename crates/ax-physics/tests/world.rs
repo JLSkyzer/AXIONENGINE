@@ -3150,3 +3150,69 @@ fn adr174_un_corps_retire_dans_un_capteur_en_sort_avec_son_identite() {
         vec![event_kind::SENSOR_ENTER, event_kind::SENSOR_EXIT]
     );
 }
+
+// --- ADR-207, tranche 1 : le rebasage de l'origine flottante (preuve c) ---------------------------------------
+
+#[test]
+fn adr207_fm22_juge_encore_l_empilement_quand_l_origine_se_rebase_en_pleine_fenetre() {
+    // La fenêtre FM-22 garde le départ et la dernière position de chaque corps, en local : un rebasage au milieu de la
+    // fenêtre les translate avec le reste. Oubliés, le corps aurait « parcouru » l'écart des deux origines et ne serait
+    // plus jugé agité sur place : aucun palier.
+    let mut world = PhysicsWorld::new(config());
+    sol_statique(&mut world);
+    let dessous = bloc(&mut world, 0.5);
+    let dessus = bloc(&mut world, 1.5);
+    world.set_body_identity(dessus, Handle::new(4, 1), 0);
+    let mut signaux = Vec::new();
+    for pas in 0..60 {
+        if pas == 30 {
+            world
+                .rebase(DVec3::new(2048.0, 64.0, -1024.0))
+                .expect("rebasage");
+        }
+        secoue(&mut world, dessus, pas);
+        signaux.extend(events_of(&mut world, event_kind::CLAMPED));
+    }
+    assert_eq!(signaux.len(), 1, "{signaux:?}");
+    assert_eq!(
+        (signaux[0].assembly_a, signaux[0].data),
+        (Handle::new(4, 1), event_data::CLAMPED_STACKING)
+    );
+    assert_eq!(world.damping(dessous), Some((5.0, 5.0)));
+}
+
+#[test]
+fn adr207_r181_restaure_la_derniere_pose_valide_au_meme_point_du_monde_apres_un_rebasage() {
+    // La dernière pose valide de chaque corps (R-181) est en local : un rebasage la translate. Elle sert à un corps
+    // fini mais hors du monde (un état non fini, lui, passe par la quarantaine de `rapier`, qui le ramène seule).
+    // Oubliée, le corps reviendrait à l'ancienne coordonnée locale, à l'écart des deux origines de sa place.
+    let mut world = PhysicsWorld::new(config());
+    world.set_gravity(Vec3::ZERO);
+    let ball = world
+        .add_body(
+            BodyKind::Dynamic,
+            Vec3::new(3.0, 5.0, -2.0),
+            Quat::IDENTITY,
+            Shape::Ball { radius: 0.5 },
+        )
+        .unwrap();
+    world.set_body_identity(ball, Handle::new(3, 1), 0);
+    world.advance(1.0 / 60.0);
+    let avant = world.body_states(&world.origin())[0].position;
+
+    world
+        .rebase(DVec3::new(-1024.0, 2048.0, 1024.0))
+        .expect("rebasage");
+    // Un appelant fautif l'envoie hors du monde (au-delà de 10⁷ blocs de l'origine).
+    world.restore_saved_body(ball, Vec3::new(2.0e7, 5.0, 0.0), Quat::IDENTITY, Vec3::ZERO, Vec3::ZERO);
+    world.advance(1.0 / 60.0);
+
+    assert_eq!(world.invalid_state_count(), 1, "un état hors du monde restauré");
+    let apres = world.body_states(&world.origin())[0].position;
+    for axe in 0..3 {
+        assert!(
+            (apres[axe] - avant[axe]).abs() < 1.2e-4,
+            "revenu à sa dernière pose valide du monde : {avant:?} → {apres:?}"
+        );
+    }
+}

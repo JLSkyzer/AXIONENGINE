@@ -121,7 +121,7 @@ public final class SimulationTrace implements AutoCloseable {
         for (PhysicsEvent event : events) {
             String[] fields = emptyLine(tick, "evenement");
             fields[2] = Integer.toString(event.assemblyAIndex());
-            float[] point = event.point();
+            double[] point = event.point();
             float[] normal = event.normal();
             for (int i = 0; i < 3; i++) {
                 fields[3 + i] = number(point[i]);

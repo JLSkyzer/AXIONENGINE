@@ -157,7 +157,9 @@ impl BufferKind {
     /// comment lire ce qui suit. Elle change avec la disposition de la charge,
     /// et le lecteur refuse une version qu'il ne connaît pas (R-262, R-491).
     ///
-    /// - `SIM_OUT` = 13 (ADR-204 D5 : la section `BodyEnvironment[n]`, une par état de corps, après les propulseurs, et
+    /// - `SIM_OUT` = 14 (ADR-207 D3 : la charge est celle du schéma 13, mais le lot d'événements que la même collecte
+    ///   écrit dans `EVENTS`, qui n'a pas de version à lui, passe à des `PhysicsEvent` de 88 octets au point du monde en
+    ///   `f64` ; 13 depuis ADR-204 D5 : la section `BodyEnvironment[n]`, une par état de corps, après les propulseurs, et
     ///   `JointState` de 32 octets ; 12 depuis ADR-204 D3 : la section des propulseurs, `ThrusterReport[n]`, après les
     ///   couplages ; 11 depuis
     ///   ADR-201 D2 : la section des couplages, `CouplingState[n]`, après les attaches ; 10 depuis
@@ -190,7 +192,7 @@ impl BufferKind {
     pub const fn schema_version(self) -> u32 {
         match self {
             BufferKind::Debug | BufferKind::RenderDebug => 2,
-            BufferKind::SimOut => 13,
+            BufferKind::SimOut => 14,
             BufferKind::RenderIn => 4,
             BufferKind::RenderOut => 4,
             BufferKind::AssetOut => 1,
@@ -551,7 +553,7 @@ mod tests {
                 BufferKind::RenderOut => 4,
                 BufferKind::RenderIn => 4,
                 BufferKind::Debug | BufferKind::RenderDebug => 2,
-                BufferKind::SimOut => 13,
+                BufferKind::SimOut => 14,
                 BufferKind::AssetOut => 1,
                 _ => 0,
             };

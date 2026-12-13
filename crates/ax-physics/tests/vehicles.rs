@@ -566,6 +566,70 @@ fn adr159_les_overlays_tracent_rayons_roues_et_suspensions() {
 }
 
 #[test]
+fn adr207_un_rebasage_garde_les_rayons_des_roues_ou_ils_sont_dans_le_monde() {
+    // ADR-207 tranche 1, preuve (c), la roue : l'ancrage et le bout du rayon de chaque roue sont en local et se lisent
+    // entre deux ticks (`vehicle_wheels`, overlay `raycasts`). Un rebasage les translate avec le reste : relus au
+    // monde juste après, ils n'ont pas bougé, et le véhicule reste posé où il était.
+    use ax_math::DVec3;
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+    let chassis = vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    avancer(&mut world, 0.5);
+    let au_monde = |world: &PhysicsWorld| -> Vec<(DVec3, DVec3)> {
+        let origine = world.origin();
+        world
+            .vehicle_wheels(ASSEMBLY)
+            .expect("des roues")
+            .iter()
+            .map(|roue| (origine.to_world(roue.anchor), origine.to_world(roue.reach)))
+            .collect()
+    };
+    let avant = au_monde(&world);
+    let hauteur = |world: &PhysicsWorld| {
+        world
+            .origin()
+            .to_world(world.pose(chassis).expect("châssis").translation)
+            .y
+    };
+    let hauteur_avant = hauteur(&world);
+
+    // Une origine près du véhicule, comme la règle la choisit : loin de lui, le pas du `f32` grossit et la suspension
+    // ne se repose plus au millimètre (relevé le 2026-12-13 avec une origine à 4 600 blocs).
+    world
+        .rebase(DVec3::new(-16.0, 16.0, 32.0))
+        .expect("rebasage");
+
+    for (rang, ((ancrage, bout), (ancrage_avant, bout_avant))) in
+        au_monde(&world).into_iter().zip(avant).enumerate()
+    {
+        assert!(
+            (ancrage - ancrage_avant).length() < 1.2e-4 && (bout - bout_avant).length() < 1.2e-4,
+            "roue {rang} : ancrage {ancrage_avant} → {ancrage}, bout {bout_avant} → {bout}"
+        );
+    }
+    avancer(&mut world, 0.5);
+    // Le jumeau sans rebasage : le véhicule finit de se poser pendant ce temps, des deux côtés.
+    let mut jumeau = monde();
+    dalle(&mut jumeau, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+    let chassis_jumeau = vehicule(
+        &mut jumeau,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    avancer(&mut jumeau, 1.0);
+    let hauteur_jumeau = f64::from(jumeau.pose(chassis_jumeau).expect("châssis").translation.y);
+    let hauteur_apres = hauteur(&world);
+    assert!(
+        (hauteur_apres - hauteur_jumeau).abs() < 1.0e-3,
+        "posé comme son jumeau : {hauteur_jumeau} → {hauteur_apres} (avant le rebasage : {hauteur_avant})"
+    );
+}
+
+#[test]
 fn adr159_d9_au_repos_la_compression_publiee_est_nulle() {
     let mut world = monde();
     dalle(&mut world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);

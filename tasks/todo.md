@@ -25,8 +25,9 @@ voir la section M4.
 **Jalon M5 : terminé, Definition of Done prononcée par Killian le 2026-12-12** (ADR-160, « Prononcé de M5 ») —
 voir la section M5.
 **Jalon courant : M5b** (hors roues, avant M6) : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
-séquencé par Killian (A88) ; chantier 1 en cours (ADR-204 accepté, A89) — voir la section M5b.
-Valeurs du jour : ABI 53, protocole `AXION-25`, schéma de definition 12, `DEFN` 8, schéma NBT 7, `SIM_OUT` 13.
+séquencé par Killian (A88) ; chantier 1 fait (ADR-204, A89 à A109), chantier 2 ouvert (ADR-207 accepté, A110) — voir
+la section M5b.
+Valeurs du jour : ABI 55, protocole `AXION-25`, schéma de definition 13, `DEFN` 8, schéma NBT 7, `SIM_OUT` 14.
 
 **CI disponible de nouveau depuis le 2026-10-03** : le dépôt est public, les jobs GitHub
 Actions sont gratuits sur les quatre plateformes de la matrice (run 37147205392, vert). En
@@ -4662,10 +4663,21 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       · [x] film de fin de chantier (`local/films/engins-sans-roue-2026-12-13.mp4`) retourné après la correction de
         l'overlay : critère des flèches vert (2 poussées en vol), flèches vues sur des images extraites
   - [ ] 2. origine flottante (CAP-82) ; échelle des distances (CAP-113, A102)
-    · [ADR-207](../docs/decisions/ADR-207.md) « proposé » (2026-12-13, aucun code) : des grappes par dimension, chacune
-      son origine rebasée au-delà de 1 024 blocs (R-610, R-462) ; `PhysicsEvent.point` en `f64` ; l'échelle des distances
-      ne vaut que loin de tout, avec un fondu, au sol rien ne change (R-102) ; cinq tranches. Q1 à Q3 dans `local/`, à
-      trancher par Killian avant le code
+    · [ADR-207](../docs/decisions/ADR-207.md) **accepté** le 2026-12-13 sur l'accord général de Killian (options
+      recommandées de Q1 à Q3, A110) : des grappes par dimension, chacune son origine rebasée au-delà de 1 024 blocs
+      (R-610, R-462) ; `PhysicsEvent.point` en `f64` ; l'échelle des distances ne vaut que loin de tout (R-102).
+    - [x] tranche 1 (2026-12-13, A110) : rebasage d'un monde (correctif P6 de `rapier`, inventaire `world/rebase.rs`),
+      naissance d'un monde vide sur son premier contenu lointain, règle au serveur, point des événements au monde en
+      `f64` (contacts et ruptures de joint), ABI 55, `SIM_OUT` 14. Preuves (a) à (d) : `tests/rebase.rs` et voisins,
+      `NativeBridgeTest`. Voir la précision de la tranche 1 d'ADR-207.
+      · non essayé en jeu : un joueur à 10⁶ blocs (GameTest de la tranche 2) ; `Contact.point()` lu dans un mod
+      · [ ] à examiner (relevé en essai natif le 2026-12-13, sans rebasage, cause non établie) : un bloc lâché d'un ou
+        deux blocs dans l'eau finit parfois loin de son équilibre de flottaison (64,9 pour ~64,5 ; 66,3 au-dessus d'une
+        eau qui s'arrête à 65 ; 62,6 sous la surface) — piste supposée : il s'endort au rebroussement d'un rebond
+    - [ ] tranche 2 : les grappes (formation, fusion, séparation, migration, tuiles, requêtes, plafonds, téléportation)
+    - [ ] tranche 3 : le monde prédit se rebase, jamais pendant un rejeu
+    - [ ] tranche 4 : l'échelle des distances
+    - [ ] tranche 5 : clôture (grille D7, coûts mesurés, serveur dédié à deux joueurs éloignés)
   - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)
   - [ ] 4. assiette vue (CAP-80)
   - [ ] 5. chargement de la trajectoire (CAP-35) ; vol sans terrain (CAP-112, A101)

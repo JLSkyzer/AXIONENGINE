@@ -501,9 +501,10 @@ pub mod event_data {
 /// effective et matériaux. `assembly_b` vaut [`Handle::ABSENT`] pour un
 /// événement à un seul corps (sommeil, réveil) ou contre le monde.
 ///
-/// **Disposition figée en V1.0** : 76 octets, alignement 4, champs dans l'ordre
-/// du §10.7. Le test de disposition la verrouille — un champ déplacé rendrait
-/// illisible tout lot déjà échangé, sans qu'aucune erreur ne le dise.
+/// **Disposition** : 88 octets, alignement 8, champs dans l'ordre du §10.7 (amendé par ADR-207 D3, A110 : le point
+/// passe en `f64` du monde, et `data` remonte avant lui pour qu'aucun octet de remplissage ne précède les `f64`). Le
+/// test de disposition la verrouille — un champ déplacé rendrait illisible tout lot déjà échangé, sans qu'aucune
+/// erreur ne le dise ; ABI 55.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PhysicsEvent {
@@ -518,8 +519,11 @@ pub struct PhysicsEvent {
     pub node_a: u32,
     /// Node du second corps.
     pub node_b: u32,
-    /// Point de contact, en coordonnées monde locales.
-    pub point: [f32; 3],
+    /// Charge utile propre au genre.
+    pub data: u32,
+    /// Point de contact, **en coordonnées du monde**, recomposé en `f64` par l'origine flottante du monde qui l'émet
+    /// (ADR-207 D3, R-103) ; zéro pour un événement sans point (sommeil, réveil, joint, attache, fin de contact).
+    pub point: [f64; 3],
     /// Normale de contact.
     pub normal: [f32; 3],
     /// Impulsion normale, en N·s.
@@ -535,15 +539,13 @@ pub struct PhysicsEvent {
     pub material_a: u16,
     /// Index du matériau du collider du second côté — tuile comprise —, ou [`NO_MATERIAL`].
     pub material_b: u16,
-    /// Charge utile propre au genre.
-    pub data: u32,
 }
 
 impl PhysicsEvent {
     /// Taille de la structure sur la frontière, en octets.
-    pub const BYTES: usize = 76;
+    pub const BYTES: usize = 88;
 
-    /// Sérialise l'événement en little-endian, dans la disposition figée (76
+    /// Sérialise l'événement en little-endian, dans la disposition figée (88
     /// octets), à la fin de `out`.
     ///
     /// Champ à champ plutôt que par transtypage : le résultat est identique à la
@@ -558,6 +560,7 @@ impl PhysicsEvent {
         out.extend_from_slice(&self.assembly_b.generation.to_le_bytes());
         out.extend_from_slice(&self.node_a.to_le_bytes());
         out.extend_from_slice(&self.node_b.to_le_bytes());
+        out.extend_from_slice(&self.data.to_le_bytes());
         for value in self.point {
             out.extend_from_slice(&value.to_le_bytes());
         }
@@ -570,7 +573,6 @@ impl PhysicsEvent {
         out.extend_from_slice(&self.effective_mass.to_le_bytes());
         out.extend_from_slice(&self.material_a.to_le_bytes());
         out.extend_from_slice(&self.material_b.to_le_bytes());
-        out.extend_from_slice(&self.data.to_le_bytes());
     }
 }
 
@@ -1102,21 +1104,22 @@ mod tests {
     fn dm_physics_event_disposition_figee() {
         use core::mem::{align_of, offset_of, size_of};
         assert_eq!(size_of::<PhysicsEvent>(), PhysicsEvent::BYTES);
-        assert_eq!(align_of::<PhysicsEvent>(), 4);
+        assert_eq!(PhysicsEvent::BYTES, 88);
+        assert_eq!(align_of::<PhysicsEvent>(), 8);
         assert_eq!(offset_of!(PhysicsEvent, kind), 0);
         assert_eq!(offset_of!(PhysicsEvent, assembly_a), 4);
         assert_eq!(offset_of!(PhysicsEvent, assembly_b), 12);
         assert_eq!(offset_of!(PhysicsEvent, node_a), 20);
         assert_eq!(offset_of!(PhysicsEvent, node_b), 24);
-        assert_eq!(offset_of!(PhysicsEvent, point), 28);
-        assert_eq!(offset_of!(PhysicsEvent, normal), 40);
-        assert_eq!(offset_of!(PhysicsEvent, impulse), 52);
-        assert_eq!(offset_of!(PhysicsEvent, tangent_impulse), 56);
-        assert_eq!(offset_of!(PhysicsEvent, relative_velocity), 60);
-        assert_eq!(offset_of!(PhysicsEvent, effective_mass), 64);
-        assert_eq!(offset_of!(PhysicsEvent, material_a), 68);
-        assert_eq!(offset_of!(PhysicsEvent, material_b), 70);
-        assert_eq!(offset_of!(PhysicsEvent, data), 72);
+        assert_eq!(offset_of!(PhysicsEvent, data), 28);
+        assert_eq!(offset_of!(PhysicsEvent, point), 32);
+        assert_eq!(offset_of!(PhysicsEvent, normal), 56);
+        assert_eq!(offset_of!(PhysicsEvent, impulse), 68);
+        assert_eq!(offset_of!(PhysicsEvent, tangent_impulse), 72);
+        assert_eq!(offset_of!(PhysicsEvent, relative_velocity), 76);
+        assert_eq!(offset_of!(PhysicsEvent, effective_mass), 80);
+        assert_eq!(offset_of!(PhysicsEvent, material_a), 84);
+        assert_eq!(offset_of!(PhysicsEvent, material_b), 86);
     }
 
     #[test]
@@ -1149,7 +1152,8 @@ mod tests {
             assembly_b: Handle::ABSENT,
             node_a: 5,
             node_b: 0,
-            point: [1.0, 2.0, 3.0],
+            // ADR-207 D3 : un point du monde loin de l'origine, qu'un `f32` ne porterait pas (pas de 0,0625 à 10⁶).
+            point: [1_000_000.015_625, 2.0, -29_999_983.5],
             normal: [0.0, 1.0, 0.0],
             impulse: 4.0,
             tangent_impulse: 0.5,
@@ -1157,14 +1161,26 @@ mod tests {
             effective_mass: 0.5,
             material_a: 9,
             material_b: 3,
-            data: 0,
+            data: 0x0102,
         };
         let mut bytes = Vec::new();
         event.write_le(&mut bytes);
         assert_eq!(bytes.len(), PhysicsEvent::BYTES);
         assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 2);
-        assert_eq!(f32::from_le_bytes(bytes[52..56].try_into().unwrap()), 4.0);
-        assert_eq!(u16::from_le_bytes(bytes[68..70].try_into().unwrap()), 9);
+        assert_eq!(u32::from_le_bytes(bytes[28..32].try_into().unwrap()), 0x0102);
+        assert_eq!(
+            f64::from_le_bytes(bytes[32..40].try_into().unwrap()),
+            1_000_000.015_625
+        );
+        assert_eq!(
+            f64::from_le_bytes(bytes[48..56].try_into().unwrap()),
+            -29_999_983.5
+        );
+        assert_eq!(f32::from_le_bytes(bytes[60..64].try_into().unwrap()), 1.0);
+        assert_eq!(f32::from_le_bytes(bytes[68..72].try_into().unwrap()), 4.0);
+        assert_eq!(f32::from_le_bytes(bytes[80..84].try_into().unwrap()), 0.5);
+        assert_eq!(u16::from_le_bytes(bytes[84..86].try_into().unwrap()), 9);
+        assert_eq!(u16::from_le_bytes(bytes[86..88].try_into().unwrap()), 3);
     }
 
     #[test]

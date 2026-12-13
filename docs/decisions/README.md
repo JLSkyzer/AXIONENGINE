@@ -68,7 +68,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
-| [ADR-207](ADR-207.md) | L'origine flottante par grappe, et l'échelle des distances par dimension (CAP-82, CAP-113) | 2026-12-13 | proposé |
+| [ADR-207](ADR-207.md) | L'origine flottante par grappe, et l'échelle des distances par dimension (CAP-82, CAP-113) | 2026-12-13 | accepté (accord général) |
 | [ADR-188](ADR-188.md) | Joints engrenage et crémaillère, échelle d'une definition (CAP-34) | 2026-12-02 | accepté |
 | [ADR-201](ADR-201.md) | L'état des couplages : prédit, montré, et la cause d'une échelle | 2026-12-10 | proposé |
 | [ADR-202](ADR-202.md) | Le contact fantôme à la jointure des tuiles du sol : les faces cachées écartées | 2026-12-11 | proposé |

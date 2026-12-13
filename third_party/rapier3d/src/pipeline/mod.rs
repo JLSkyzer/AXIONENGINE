@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-152, ADR-207, 2026-12-13): declares and exports `axion_translate`
+// (P6). See third_party/rapier3d/AXION.md.
 //! Structure for combining the various physics components to perform an actual simulation.
 
 #[cfg(feature = "alloc")]
@@ -15,6 +17,9 @@ pub use physics_hooks::{ContactModificationContext, PairFilterContext, PhysicsHo
 pub use physics_pipeline::{PhysicsPipeline, Quarantine};
 #[cfg(feature = "alloc")]
 pub use physics_world::PhysicsWorld;
+// AXION (P6, ADR-207): translating a whole world without waking anything.
+#[cfg(feature = "alloc")]
+pub use axion_translate::AxionTranslateError;
 #[cfg(feature = "alloc")]
 pub use query_pipeline::{QueryFilter, QueryFilterFlags, QueryPipeline, QueryPipelineMut};
 
@@ -24,6 +29,9 @@ pub use self::debug_render_pipeline::{
     DebugRenderStyle,
 };
 
+// AXION (P6, ADR-207).
+#[cfg(feature = "alloc")]
+mod axion_translate;
 #[cfg(feature = "alloc")]
 mod collision_pipeline;
 mod event_handler;

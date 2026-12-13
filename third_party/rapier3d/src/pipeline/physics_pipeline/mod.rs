@@ -1,5 +1,6 @@
 // Modified for AXION ENGINE (ADR-203, 2026-12-11): `axion_couplings`, the joint couplings solved with the joints.
-// See third_party/rapier3d/AXION.md, patch P5.
+// See third_party/rapier3d/AXION.md, patch P5. Modified for AXION ENGINE (ADR-207, 2026-12-13):
+// `join_deferred_bvh_optimize` is `pub(crate)` for `PhysicsWorld::axion_translate` (P6).
 //! Physics pipeline structures.
 
 use crate::alloc_prelude::*;
@@ -135,7 +136,8 @@ impl PhysicsPipeline {
     /// Waits for the concurrent pass when one was spawned; otherwise runs it here. Both
     /// paths leave the same tree behind, so the build and the pool size don't change what
     /// the rest of the step sees.
-    fn join_deferred_bvh_optimize(&mut self, broad_phase: &mut BroadPhaseBvh) {
+    // AXION (P6, ADR-207): `pub(crate)`, for `PhysicsWorld::axion_translate`.
+    pub(crate) fn join_deferred_bvh_optimize(&mut self, broad_phase: &mut BroadPhaseBvh) {
         #[cfg(feature = "parallel")]
         if let Some(rx) = self.deferred_bvh.get_mut().unwrap().take() {
             let task = rx.recv().expect("the deferred BVH optimization task died");

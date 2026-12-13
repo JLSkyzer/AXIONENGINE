@@ -488,8 +488,10 @@ impl PhysicsWorld {
         };
         if let Some(joint) = self.inner.impulse_joints.get(handle) {
             if let Some(body1) = self.inner.bodies.get(joint.body1()) {
-                event.point = (body1.position() * joint.data.local_frame1)
-                    .translation
+                // ADR-207 D3 : l'ancrage du joint, au monde.
+                event.point = self
+                    .origin
+                    .to_world((body1.position() * joint.data.local_frame1).translation)
                     .to_array();
             }
             let identity = |body| {

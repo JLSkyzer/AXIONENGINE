@@ -17,7 +17,7 @@ class SimulationJournalTest {
     /** Événement mono-corps de l'assembly {@code (index, 1)}. */
     private static PhysicsEvent fait(int kind, int index, int data) {
         return new PhysicsEvent(
-                kind, index, 1, 0, 0, 0, 0, new float[3], new float[3], 0, 0, 0, 0, 0, 0, data);
+                kind, index, 1, 0, 0, 0, 0, new double[3], new float[3], 0, 0, 0, 0, 0, 0, data);
     }
 
     private static PhysicsEvent restauration(int index) {

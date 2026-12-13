@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-152, ADR-207, 2026-12-13): `axion_forget_recycling`, for
+// `PhysicsWorld::axion_translate` (P6). See third_party/rapier3d/AXION.md.
 //! Narrow-phase collision detection: contact and intersection pair management
 //! between colliders whose broad-phase AABBs overlap, plus the persistent
 //! solver-facing bookkeeping maintained across steps.
@@ -413,6 +415,15 @@ impl Default for NarrowPhase {
 }
 
 impl NarrowPhase {
+    /// AXION (P6, ADR-207): forgets every pair's recycling state, so that the next update recomputes each pair's
+    /// contacts in full. A recycled pair keeps world-space solver data (the anchor on a world-attached side) frozen at
+    /// its last full update; after a translation of the whole world, that data would point at the old place.
+    pub(crate) fn axion_forget_recycling(&mut self) {
+        for edge in &mut self.contact_graph.graph.edges {
+            edge.weight.recycle_state = None;
+        }
+    }
+
     /// Creates a new empty narrow-phase.
     pub fn new() -> Self {
         Self::with_query_dispatcher(DefaultQueryDispatcher)

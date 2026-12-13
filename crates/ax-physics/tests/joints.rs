@@ -1072,3 +1072,33 @@ fn t334_un_grippage_hors_de_son_domaine_est_refuse() {
         Err(JointError::InvalidSetting)
     );
 }
+
+#[test]
+fn adr207_une_rupture_loin_de_l_origine_rapporte_l_ancrage_au_monde() {
+    // ADR-207 D3 : le point d'un `JOINT_BROKEN` est l'ancrage du joint au monde, recomposé par l'origine du monde.
+    use ax_math::DVec3;
+    let loin = DVec3::new(1_000_000.0, 64.0, -1_000_000.0);
+    let mut world = monde(true);
+    world.rebase(loin).expect("un monde vide se pose sur toute origine exacte");
+    let a = ancre(&mut world);
+    let at = Vec3::new(1.0, 0.0, 0.0);
+    let b = boule(&mut world, at);
+    let poids = world.body_mass(b).unwrap() * 9.81;
+    let mut spec = joint(JointKind::Fixed, Vec3::X, at);
+    spec.breaking = BreakThresholds {
+        force: poids / 1.1,
+        ..BreakThresholds::NONE
+    };
+    world.add_joint(ASSEMBLY, 3, a, b, &spec).unwrap();
+    let mut rupture = None;
+    for _ in 0..40 {
+        world.advance(TICK);
+        rupture = rupture.or(world
+            .drain_events()
+            .into_iter()
+            .find(|event| event.kind == event_kind::JOINT_BROKEN));
+    }
+    let rupture = rupture.expect("le joint rompt");
+    let point = DVec3::from_array(rupture.point);
+    assert!((point - loin).length() < 1.0e-3, "l'ancrage au monde : {point}");
+}
