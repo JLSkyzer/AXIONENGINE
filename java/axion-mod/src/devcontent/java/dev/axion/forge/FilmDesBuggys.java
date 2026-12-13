@@ -25,6 +25,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.slf4j.Logger;
@@ -120,9 +121,10 @@ public final class FilmDesBuggys {
     }
 
     /**
-     * @param event frame du client
+     * @param event frame du client ; après tous les autres, pour que la caméra se pose sur la pose dessinée de cette
+     *     image : l'horloge de rendu d'AXION note son heure au début de l'image (ClientNetworkEvents)
      */
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void filmerLesBuggys(TickEvent.RenderTickEvent event) {
         if (!ACTIF) {
             return;
@@ -227,12 +229,13 @@ public final class FilmDesBuggys {
         }
         minecraft.options.setCameraType(CameraType.FIRST_PERSON);
         minecraft.options.hideGui = true;
-        Entity vehicule = minecraft.level.getEntity(scene().id);
-        if (vehicule == null || camera == null) {
+        if (!(minecraft.level.getEntity(scene().id) instanceof AxionEntity vehicule) || camera == null) {
             return;
         }
-        // De profil, du côté -X : le buggy, tourné vers +Z, avance vers la droite de l'image.
-        Vec3 cible = vehicule.getPosition(partiel).add(0.0, 0.55, 0.0);
+        // De profil, du côté -X : le buggy, tourné vers +Z, avance vers la droite de l'image. La caméra suit la pose
+        // dessinée, datée de l'image, pas getPosition(partiel), qui s'en écarte d'une image à l'autre (la luge, ADR-204).
+        AxionEntity.RenderPose dessinee = vehicule.renderPose(partiel);
+        Vec3 cible = new Vec3(dessinee.x(), dessinee.y(), dessinee.z()).add(0.0, 0.55, 0.0);
         Vec3 oeil = new Vec3(cible.x - 3.6, SOL + 1.05, cible.z);
         double pieds = oeil.y - camera.getEyeHeight();
         camera.setPos(oeil.x, pieds, oeil.z);
