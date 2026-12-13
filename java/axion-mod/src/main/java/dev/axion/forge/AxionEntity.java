@@ -24,6 +24,7 @@ import dev.axion.net.AssemblyState;
 import dev.axion.net.Interpolation;
 import dev.axion.net.RenderClock;
 import dev.axion.physics.JointState;
+import dev.axion.physics.SimCommandStream;
 import dev.axion.physics.VehicleReport;
 import dev.axion.render.ProceduralTracks;
 import java.util.ArrayList;
@@ -321,8 +322,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** Les forces et les couples du prochain pas (serveur, ADR-183 D1), et le tick où ils ont été demandés. */
     private final List<Push> pushes = new ArrayList<>();
     private long pushedAt;
-    /** Les impulsions qu'un mod a données et qui attendent le prochain pas : {@code {impulsion, point local ou null}}. */
-    private final List<float[][]> impulses = new ArrayList<>();
+    /** Les impulsions qu'un mod a données et qui attendent le prochain pas. */
+    private final List<Push> impulses = new ArrayList<>();
+    /** Les poses où mener un corps nommé de l'assembly figée au prochain pas, par rang (ADR-204 D7). */
+    private final java.util.Map<Integer, Move> pendingBodyDrives = new java.util.TreeMap<>();
+    /**
+     * Les forces des contrôleurs posées au dernier tick, avec leur mod (ADR-204 D10) : ce que dessine l'overlay
+     * {@code forces}. Une liste figée, publiée d'un bloc : le client d'une partie solo la lit sur son propre fil.
+     */
+    private volatile List<dev.axion.entity.ControllerRunner.Force> lastControllerForces = List.of();
+    /** Le tick du monde où {@link #lastControllerForces} a été posée. */
+    private volatile long controllerForcesTick = Long.MIN_VALUE;
 
     /**
      * Vrai dès que le natif a rapporté un état depuis la lecture du NBT (serveur) : avant, l'état gardé
@@ -4702,11 +4712,78 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * cette seule vitesse, et celle qu'il gèle serait perdue.
      */
     void addImpulse(Vec3 impulse, Vec3 worldPoint) {
+        addImpulse(SimCommandStream.ROOT_BODY, impulse, worldPoint);
+    }
+
+    /**
+     * Garde une impulsion pour le corps de rang {@code body} au prochain pas (ADR-204 D7) : le point du monde est ramené
+     * au repère de ce corps, tel que le dernier état l'a posé ; sans état connu de ce corps, elle se perd.
+     */
+    void addImpulse(int body, Vec3 impulse, Vec3 worldPoint) {
         if (suspendedBody) {
             return;
         }
-        float[] j = {(float) impulse.x, (float) impulse.y, (float) impulse.z};
-        impulses.add(new float[][] {j, worldPoint == null ? null : onRoot(worldPoint)});
+        float[] local = worldPoint == null ? null : onBody(body, worldPoint);
+        if (worldPoint != null && local == null) {
+            return;
+        }
+        impulses.add(new Push(body, false, new float[] {(float) impulse.x, (float) impulse.y, (float) impulse.z},
+                local));
+    }
+
+    /**
+     * {@return les noms des corps de {@code bodies} de la definition, rang par rang ; {@code null} pour un corps sans nom}
+     * Vide sans definition ou sans {@code bodies}.
+     */
+    public List<String> declaredBodyNames() {
+        Definition definition = document();
+        if (definition == null || !(definition.root().get("bodies") instanceof com.google.gson.JsonArray bodies)) {
+            return List.of();
+        }
+        List<String> names = new ArrayList<>(bodies.size());
+        for (com.google.gson.JsonElement body : bodies) {
+            names.add(body instanceof com.google.gson.JsonObject object
+                    && object.get("name") instanceof com.google.gson.JsonPrimitive name ? name.getAsString() : null);
+        }
+        return java.util.Collections.unmodifiableList(names);
+    }
+
+    /**
+     * {@return le rang d'un corps nommé dans {@code bodies}, {@link SimCommandStream#ROOT_BODY} pour {@code null}}
+     *
+     * @param name son nom, ou {@code null} pour le corps racine
+     * @throws IllegalArgumentException si la definition ne le déclare pas ; le message cite les noms admis
+     */
+    int bodyRank(String name) {
+        if (name == null) {
+            return SimCommandStream.ROOT_BODY;
+        }
+        int rank = declaredBodyNames().indexOf(name);
+        if (rank < 0) {
+            throw new IllegalArgumentException("corps « " + name + " » inconnu de " + definitionId() + " ; ses corps : "
+                    + String.join(", ", declaredBodyNames().stream().filter(java.util.Objects::nonNull).toList()));
+        }
+        return rank;
+    }
+
+    /**
+     * {@return un point du monde au repère du corps de rang {@code body}, tel que le dernier état l'a posé ; {@code null}
+     * si ce corps n'a pas encore d'état}
+     */
+    private float[] onBody(int body, Vec3 worldPoint) {
+        if (body == SimCommandStream.ROOT_BODY || body == 0) {
+            return onRoot(worldPoint);
+        }
+        Definition definition = document();
+        int[] nodes = definition == null ? new int[0]
+                : dev.axion.render.Motion.bodyNodes(definition.root(), heldNodeNames());
+        BodyPose pose = body < nodes.length && nodes[body] >= 0 ? secondaryBody(nodes[body]) : null;
+        if (pose == null) {
+            return null;
+        }
+        Vector3f point = new Quaternionf(pose.rotation()).conjugate().transform(new Vector3f(
+                (float) (worldPoint.x - pose.x()), (float) (worldPoint.y - pose.y()), (float) (worldPoint.z - pose.z())));
+        return new float[] {point.x, point.y, point.z};
     }
 
     /** Un point du monde au repère du corps racine, tel que le dernier état l'a posé. */
@@ -4717,13 +4794,14 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
-     * Une force ou un couple demandés pour le prochain pas (ADR-183 D1).
+     * Une impulsion, une force ou un couple demandés pour le prochain pas (ADR-183 D1, ADR-204 D7).
      *
+     * @param body le rang du corps dans {@code bodies}, {@link SimCommandStream#ROOT_BODY} pour le corps racine
      * @param torque vrai pour un couple
-     * @param vector le vecteur, en N ou N·m, repère monde
-     * @param local le point d'une force au repère du corps racine, ou {@code null} : au centre de masse
+     * @param vector le vecteur, en N·s, N ou N·m, repère monde
+     * @param local le point au repère de ce corps, ou {@code null} : au centre de masse
      */
-    record Push(boolean torque, float[] vector, float[] local) {}
+    record Push(int body, boolean torque, float[] vector, float[] local) {}
 
     /**
      * Un déplacement à envoyer au natif (ADR-183 D2).
@@ -4960,13 +5038,31 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @throws IllegalStateException si elle n'est pas figée
      */
     void driveFrozen(Vec3 position, Quaternionf orientation) {
+        driveFrozen(SimCommandStream.ROOT_BODY, position, orientation);
+    }
+
+    /**
+     * Mène un corps d'une assembly figée à une pose au prochain pas (serveur, ADR-204 D7) : le corps racine y mène
+     * l'assembly entière, un autre corps y va seul.
+     *
+     * @param body le rang du corps, {@link SimCommandStream#ROOT_BODY} pour le corps racine
+     * @param position la position de ce corps
+     * @param orientation son orientation
+     * @throws IllegalStateException si elle n'est pas figée
+     */
+    void driveFrozen(int body, Vec3 position, Quaternionf orientation) {
         AuthoritativeThread.require();
         if (!frozen) {
             throw new IllegalStateException("assembly " + getUUID() + " : seule une assembly figée se mène");
         }
         Quaternionf arrival = new Quaternionf(orientation).normalize();
-        pendingDrive = new Move(new double[] {position.x, position.y, position.z},
+        Move move = new Move(new double[] {position.x, position.y, position.z},
                 new float[] {arrival.x, arrival.y, arrival.z, arrival.w}, false);
+        if (body == SimCommandStream.ROOT_BODY || body == 0) {
+            pendingDrive = move;
+        } else {
+            pendingBodyDrives.put(body, move);
+        }
     }
 
     /** {@return la pose où la mener au prochain pas, et l'oublie ; {@code null} sans} */
@@ -4974,6 +5070,34 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         Move taken = pendingDrive;
         pendingDrive = null;
         return taken;
+    }
+
+    /** {@return les poses où mener chaque corps nommé au prochain pas, par rang, et les oublie (ADR-204 D7)} */
+    java.util.Map<Integer, Move> takeBodyDrives() {
+        if (pendingBodyDrives.isEmpty()) {
+            return java.util.Map.of();
+        }
+        java.util.Map<Integer, Move> taken = new java.util.TreeMap<>(pendingBodyDrives);
+        pendingBodyDrives.clear();
+        return taken;
+    }
+
+    /**
+     * Retient les forces des contrôleurs que ce tick a posées (ADR-204 D10), pour l'overlay {@code forces}.
+     *
+     * @param forces les forces, avec leur contrôleur et son mod
+     */
+    public void controllerForces(List<dev.axion.entity.ControllerRunner.Force> forces) {
+        lastControllerForces = List.copyOf(forces);
+        controllerForcesTick = level().getGameTime();
+    }
+
+    /**
+     * {@return les forces des contrôleurs posées au dernier tick, avec leur mod (ADR-204 D10) ; vide sans, ou si elles
+     * datent de plus de deux ticks : un véhicule qui n'est plus prédit, ou plus contrôlé, ne garde pas les dernières}
+     */
+    public List<dev.axion.entity.ControllerRunner.Force> controllerForces() {
+        return level().getGameTime() - controllerForcesTick <= 2 ? lastControllerForces : List.of();
     }
 
     /**
@@ -4993,13 +5117,29 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** Garde une force pour le prochain pas, au point du monde ou au centre de masse (ADR-183 D1). */
     void addForce(Vec3 force, Vec3 worldPoint) {
-        push(new Push(false, new float[] {(float) force.x, (float) force.y, (float) force.z},
-                worldPoint == null ? null : onRoot(worldPoint)));
+        addForce(SimCommandStream.ROOT_BODY, force, worldPoint);
+    }
+
+    /**
+     * Garde une force pour le corps de rang {@code body} au prochain pas (ADR-204 D7) ; avec un point, sans état connu de
+     * ce corps, elle se perd.
+     */
+    void addForce(int body, Vec3 force, Vec3 worldPoint) {
+        float[] local = worldPoint == null ? null : onBody(body, worldPoint);
+        if (worldPoint != null && local == null) {
+            return;
+        }
+        push(new Push(body, false, new float[] {(float) force.x, (float) force.y, (float) force.z}, local));
     }
 
     /** Garde un couple pour le prochain pas (ADR-183 D1). */
     void addTorque(Vec3 torque) {
-        push(new Push(true, new float[] {(float) torque.x, (float) torque.y, (float) torque.z}, null));
+        addTorque(SimCommandStream.ROOT_BODY, torque);
+    }
+
+    /** Garde un couple pour le corps de rang {@code body} au prochain pas (ADR-204 D7). */
+    void addTorque(int body, Vec3 torque) {
+        push(new Push(body, true, new float[] {(float) torque.x, (float) torque.y, (float) torque.z}, null));
     }
 
     /** Suspendue (ADR-153), l'assembly n'en reçoit pas ; ceux d'un tick que le natif n'a pas pris sont oubliés. */
@@ -5028,11 +5168,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /** {@return les impulsions en attente, et les oublie} */
-    List<float[][]> takeImpulses() {
+    List<Push> takeImpulses() {
         if (impulses.isEmpty()) {
             return List.of();
         }
-        List<float[][]> taken = List.copyOf(impulses);
+        List<Push> taken = List.copyOf(impulses);
         impulses.clear();
         return taken;
     }

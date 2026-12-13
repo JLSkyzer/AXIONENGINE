@@ -368,6 +368,61 @@ public interface Assembly {
     }
 
     /**
+     * {@return les noms des corps que la definition déclare dans {@code bodies}, dans leur ordre (ADR-204 D7)} Une copie ;
+     * un corps sans nom n'y est pas, et ne se vise que comme corps racine. Vide pour une definition qui ne déclare pas de
+     * corps : l'assembly n'en a qu'un, le corps racine.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755).
+     */
+    default java.util.List<String> bodies() {
+        return java.util.List.of();
+    }
+
+    /**
+     * Comme {@link #applyImpulse(net.minecraft.world.phys.Vec3, net.minecraft.world.phys.Vec3)}, sur un corps nommé
+     * (ADR-204 D7, CAP-11). Comme elle, non prédite : un appel ponctuel ne se rejoue pas ; ce qui doit l'être passe par
+     * un contrôleur ({@code ControllerOutput.force}).
+     *
+     * @param body le nom du corps dans {@code bodies} ; {@code null} pour le corps racine
+     * @param impulse l'impulsion, en N·s dans le repère du monde
+     * @param worldPoint le point du monde où elle s'applique ; {@code null} : au centre de masse de ce corps
+     * @throws IllegalArgumentException si l'assembly n'a pas ce corps (le message cite ceux qu'elle a), ou si une
+     *     composante n'est pas finie
+     * @throws IllegalStateException chez un client
+     */
+    default void applyImpulse(String body, net.minecraft.world.phys.Vec3 impulse,
+            net.minecraft.world.phys.Vec3 worldPoint) {
+        throw new UnsupportedOperationException("applyImpulse : cette assembly ne se pousse pas par corps");
+    }
+
+    /**
+     * Comme {@link #applyForce(net.minecraft.world.phys.Vec3, net.minecraft.world.phys.Vec3)}, sur un corps nommé
+     * (ADR-204 D7) ; non prédite.
+     *
+     * @param body le nom du corps dans {@code bodies} ; {@code null} pour le corps racine
+     * @param force la force, en newtons dans le repère du monde
+     * @param worldPoint le point du monde où elle s'applique au début du pas ; {@code null} : au centre de masse
+     * @throws IllegalArgumentException si l'assembly n'a pas ce corps, ou si une composante n'est pas finie
+     * @throws IllegalStateException chez un client
+     */
+    default void applyForce(String body, net.minecraft.world.phys.Vec3 force,
+            net.minecraft.world.phys.Vec3 worldPoint) {
+        throw new UnsupportedOperationException("applyForce : cette assembly ne se pousse pas par corps");
+    }
+
+    /**
+     * Comme {@link #applyTorque(net.minecraft.world.phys.Vec3)}, sur un corps nommé (ADR-204 D7) ; non prédite.
+     *
+     * @param body le nom du corps dans {@code bodies} ; {@code null} pour le corps racine
+     * @param torque le couple, en N·m autour des axes du monde
+     * @throws IllegalArgumentException si l'assembly n'a pas ce corps, ou si une composante n'est pas finie
+     * @throws IllegalStateException chez un client
+     */
+    default void applyTorque(String body, net.minecraft.world.phys.Vec3 torque) {
+        throw new UnsupportedOperationException("applyTorque : cette assembly ne se tourne pas par corps");
+    }
+
+    /**
      * Téléporte l'assembly dans son monde (ADR-183 D2, CAP-34) : son corps racine arrive à la position et à
      * l'orientation données au prochain pas physique, et tous ses corps, comme les assemblies que des attaches lui
      * relient, la suivent d'un même mouvement rigide. Les vitesses tournent avec elle, ou s'annulent avec {@code reset}.
@@ -472,6 +527,25 @@ public interface Assembly {
      */
     default void setKinematicTransform(Transform transform) {
         throw new UnsupportedOperationException("setKinematicTransform : cette assembly ne se mène pas");
+    }
+
+    /**
+     * Mène un corps nommé d'une assembly figée (ADR-204 D7, Q4) : au prochain pas, ce corps arrive à la pose donnée, les
+     * autres restent où ils sont ; le moteur en déduit sa vitesse, si bien qu'il pousse et porte ce qu'il rencontre. Le
+     * corps racine ({@code null}, ou le premier de {@code bodies}) mène l'assembly entière, comme
+     * {@link #setKinematicTransform(Transform)}. Sur une assembly vivante, la commande des joints viendra au chantier 9
+     * (CAP-77).
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param body le nom du corps dans {@code bodies} ; {@code null} pour le corps racine
+     * @param transform la pose de ce corps au prochain pas
+     * @throws IllegalArgumentException si l'assembly n'a pas ce corps, si la position ou la rotation n'est pas finie, la
+     *     rotation nulle, ou la position hors des bornes du monde de Minecraft
+     * @throws IllegalStateException si l'assembly n'est pas figée, ou chez un client
+     */
+    default void setKinematicTransform(String body, Transform transform) {
+        throw new UnsupportedOperationException("setKinematicTransform : cette assembly ne se mène pas par corps");
     }
 
     /**

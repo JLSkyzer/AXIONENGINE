@@ -639,8 +639,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
 
     /**
      * Fait tourner les contrôleurs de chaque véhicule doté d'un corps (ADR-167 D9) : leurs modificateurs et leurs
-     * écritures de variables s'appliquent à l'entité, le couple de chaque roue part au natif quand il a changé. Un
-     * véhicule dont on a retiré les contrôleurs repart sans leurs sorties.
+     * écritures de variables s'appliquent à l'entité, le couple de chaque roue part au natif quand il a changé, leurs
+     * forces sur les corps à chaque tick où il y en a (ADR-204 D7). Un véhicule dont on a retiré les contrôleurs repart
+     * sans leurs sorties.
      */
     private void control(SimCommandStream stream) {
         ledger.forEachBody((index, assembly) -> {
@@ -658,14 +659,21 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 if (table != null) {
                     table.control(List.of());
                 }
+                assembly.controllerForces(List.of());
                 return;
             }
             dev.axion.entity.VehicleSnapshot view = assembly.vehicleSnapshot();
             if (view == null) {
                 return;
             }
-            dev.axion.entity.ControllerRunner.Outcome outcome = controllers.run(attached, view);
+            dev.axion.entity.ControllerRunner.Outcome outcome = controllers.run(attached, view,
+                    assembly.declaredBodyNames());
             assembly.applyControl(outcome);
+            // ADR-204 D7 : les forces valent le prochain pas, et s'oublient ; elles partent à chaque tick où il y en a.
+            if (!outcome.forces().isEmpty()) {
+                stream.setBodyForces(index, GENERATION, SimCommandStream.BodyForce.of(outcome.forces()));
+            }
+            assembly.controllerForces(outcome.forces());
             float[] torques = outcome.torques();
             float[] sent = torquesSent.get(index);
             boolean silent = sent == null && allZero(torques);
@@ -745,6 +753,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             if (drive != null) {
                 stream.setKinematic(index, GENERATION, drive.position(), drive.rotation());
             }
+            // ADR-204 D7 : un corps nommé, après le corps racine qui mène tout ; il arrive à sa propre pose.
+            assembly.takeBodyDrives().forEach((body, move) ->
+                    stream.setKinematic(index, GENERATION, body, move.position(), move.rotation()));
         });
     }
 
@@ -754,14 +765,14 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      */
     private void impulses(SimCommandStream stream) {
         ledger.forEachBody((index, assembly) -> {
-            for (float[][] impulse : assembly.takeImpulses()) {
-                stream.impulse(index, GENERATION, impulse[0], impulse[1]);
+            for (AxionEntity.Push impulse : assembly.takeImpulses()) {
+                stream.impulse(index, GENERATION, impulse.body(), impulse.vector(), impulse.local());
             }
             for (AxionEntity.Push push : assembly.takePushes()) {
                 if (push.torque()) {
-                    stream.torque(index, GENERATION, push.vector());
+                    stream.torque(index, GENERATION, push.body(), push.vector());
                 } else {
-                    stream.force(index, GENERATION, push.vector(), push.local());
+                    stream.force(index, GENERATION, push.body(), push.vector(), push.local());
                 }
             }
         });

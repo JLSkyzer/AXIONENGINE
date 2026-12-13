@@ -163,6 +163,27 @@ struct DimensionEnv {
     fluid: Option<FluidEnvironment>,
 }
 
+/// Une force et un couple qu'un contrôleur pose sur un corps pour le prochain pas (`SET_BODY_FORCES`, ADR-204 D7).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyPush {
+    /// Le rang du corps dans `bodies` de la definition ; [`ax_model::dm::commands::ROOT_BODY`] pour le corps racine.
+    pub body: u16,
+    /// Vrai : la force et le couple sont dans le repère du corps et tournent avec lui à chaque sous-pas ; faux : fixes
+    /// dans le monde.
+    pub local: bool,
+    /// La force, en N.
+    pub force: Vec3,
+    /// Son point d'application dans le repère du corps ; au centre de masse sans.
+    pub point: Option<Vec3>,
+    /// Le couple, en N·m.
+    pub torque: Vec3,
+}
+
+/// Vrai pour un rang qui désigne le corps racine : [`ax_model::dm::commands::ROOT_BODY`] ou 0 (ADR-204 D7).
+fn is_root_rank(body: u16) -> bool {
+    body == ax_model::dm::commands::ROOT_BODY || body == 0
+}
+
 /// Clé de routage d'un handle : génération en poids fort, index en poids faible.
 pub(crate) fn handle_key(handle: Handle) -> u64 {
     (u64::from(handle.generation) << 32) | u64::from(handle.index)
@@ -1996,16 +2017,43 @@ impl SimDriver {
 
     /// Applique `SET_KINEMATIC` : la pose monde imposée est ramenée au repère
     /// local de la dimension par l'origine flottante. Une assembly **figée** y est menée tout entière, d'un mouvement
-    /// réparti sur les sous-pas du prochain pas (ADR-183 D4).
-    pub fn apply_set_kinematic(&mut self, handle: Handle, world_position: DVec3, rotation: Quat) {
-        if let Some((dimension, body)) = self.assembly_body(handle) {
-            if let Some(sim) = self.dimensions.get_mut(&dimension) {
-                let local = sim.origin.to_local(world_position);
+    /// réparti sur les sous-pas du prochain pas (ADR-183 D4) ; le corps de rang `body` autre que le racine y va seul,
+    /// les autres restent où ils sont (ADR-204 D7). Un corps inconnu, ou un autre corps d'une assembly qui n'est pas
+    /// figée, est sans effet.
+    pub fn apply_set_kinematic(
+        &mut self,
+        handle: Handle,
+        body: u16,
+        world_position: DVec3,
+        rotation: Quat,
+    ) {
+        let Some((dimension, id)) = self.assembly_body_of(handle, body) else {
+            return;
+        };
+        let root = is_root_rank(body);
+        if let Some(sim) = self.dimensions.get_mut(&dimension) {
+            let local = sim.origin.to_local(world_position);
+            if root {
                 if !sim.world.drive_frozen(handle, local, rotation) {
-                    sim.world.set_kinematic_pose(body, local, rotation);
+                    sim.world.set_kinematic_pose(id, local, rotation);
                 }
+            } else {
+                sim.world.drive_frozen_body(handle, id, local, rotation);
             }
         }
+    }
+
+    /// Le corps de rang `body` d'une assembly, dans l'ordre de `bodies` de sa definition (ADR-204 D7) :
+    /// [`ax_model::dm::commands::ROOT_BODY`] et 0 désignent le corps racine. `None` pour une assembly ou un rang inconnus.
+    #[must_use]
+    pub fn assembly_body_of(&self, handle: Handle, body: u16) -> Option<(u64, BodyId)> {
+        let (dimension, bodies) = self.routes.get(&handle_key(handle))?;
+        let rank = if is_root_rank(body) {
+            0
+        } else {
+            usize::from(body)
+        };
+        bodies.get(rank).map(|id| (*dimension, *id))
     }
 
     /// Applique `SET_PILOTED` (ADR-192 D5) : un joueur est, ou n'est plus, aux commandes d'une assembly. Faux pour
@@ -2052,11 +2100,18 @@ impl SimDriver {
         }
     }
 
-    /// Applique `APPLY_IMPULSE`.
-    pub fn apply_impulse(&mut self, handle: Handle, impulse: Vec3, point: Vec3, at_point: bool) {
-        if let Some((dimension, body)) = self.assembly_body(handle) {
+    /// Applique `APPLY_IMPULSE` au corps de rang `body` (ADR-204 D7).
+    pub fn apply_impulse(
+        &mut self,
+        handle: Handle,
+        body: u16,
+        impulse: Vec3,
+        point: Vec3,
+        at_point: bool,
+    ) {
+        if let Some((dimension, id)) = self.assembly_body_of(handle, body) {
             if let Some(sim) = self.dimensions.get_mut(&dimension) {
-                sim.world.apply_impulse(body, impulse, point, at_point);
+                sim.world.apply_impulse(id, impulse, point, at_point);
             }
         }
     }
@@ -2082,24 +2137,48 @@ impl SimDriver {
         }
     }
 
-    /// Applique `APPLY_FORCE` : une force en repère monde sur le corps racine, au centre de masse ou en un point de son
-    /// repère, pendant le prochain pas (ADR-183 D1). Sans effet sur une assembly absente ou endormie par l'activité.
-    pub fn apply_force(&mut self, handle: Handle, force: Vec3, point: Vec3, at_point: bool) {
-        if let Some((dimension, body)) = self.assembly_body(handle) {
+    /// Applique `APPLY_FORCE` : une force en repère monde sur le corps de rang `body` — le racine pour
+    /// [`ax_model::dm::commands::ROOT_BODY`] (ADR-204 D7) —, au centre de masse ou en un point de son repère, pendant le
+    /// prochain pas (ADR-183 D1). Sans effet sur une assembly ou un corps absents, ou endormis par l'activité.
+    pub fn apply_force(
+        &mut self,
+        handle: Handle,
+        body: u16,
+        force: Vec3,
+        point: Vec3,
+        at_point: bool,
+    ) {
+        if let Some((dimension, id)) = self.assembly_body_of(handle, body) {
             if let Some(sim) = self.dimensions.get_mut(&dimension) {
-                sim.world
-                    .apply_force(body, force, at_point.then_some(point));
+                sim.world.apply_force(id, force, at_point.then_some(point));
             }
         }
     }
 
-    /// Applique `APPLY_TORQUE` : un couple en repère monde sur le corps racine, pendant le prochain pas (ADR-183 D1).
-    pub fn apply_torque(&mut self, handle: Handle, torque: Vec3) {
-        if let Some((dimension, body)) = self.assembly_body(handle) {
+    /// Applique `APPLY_TORQUE` : un couple en repère monde sur le corps de rang `body`, pendant le prochain pas
+    /// (ADR-183 D1, ADR-204 D7).
+    pub fn apply_torque(&mut self, handle: Handle, body: u16, torque: Vec3) {
+        if let Some((dimension, id)) = self.assembly_body_of(handle, body) {
             if let Some(sim) = self.dimensions.get_mut(&dimension) {
-                sim.world.apply_torque(body, torque);
+                sim.world.apply_torque(id, torque);
             }
         }
+    }
+
+    /// Applique `SET_BODY_FORCES` (ADR-204 D7) : les forces et les couples des contrôleurs d'une assembly, chacun sur le
+    /// corps de son rang, tenus pendant les sous-pas du prochain pas puis oubliés. Une entrée qui nomme un corps inconnu
+    /// est écartée. Rend le nombre d'entrées posées.
+    pub fn apply_set_body_forces(&mut self, handle: Handle, pushes: &[BodyPush]) -> usize {
+        let mut posed = 0;
+        for push in pushes {
+            let Some((dimension, id)) = self.assembly_body_of(handle, push.body) else {
+                continue;
+            };
+            if let Some(sim) = self.dimensions.get_mut(&dimension) {
+                posed += usize::from(sim.world.push_body(id, push));
+            }
+        }
+        posed
     }
 
     /// Applique `SET_DIMENSION_ENV` : gravité, vent et fluide d'une dimension,
@@ -2572,6 +2651,7 @@ mod tests {
         // Routable : une impulsion adressée au handle atteint bien le corps.
         driver.apply_impulse(
             Handle::new(1, 1),
+            ax_model::dm::commands::ROOT_BODY,
             Vec3::new(5.0, 0.0, 0.0),
             Vec3::ZERO,
             false,
@@ -2634,6 +2714,7 @@ mod tests {
         let (mut driver, masse) = bille_libre();
         driver.apply_impulse(
             Handle::new(1, 1),
+            ax_model::dm::commands::ROOT_BODY,
             Vec3::new(2.0 * masse, 0.0, 0.0),
             Vec3::ZERO,
             false,
@@ -2714,6 +2795,7 @@ mod tests {
         let (mut driver, masse) = bille_libre();
         driver.apply_force(
             Handle::new(1, 1),
+            ax_model::dm::commands::ROOT_BODY,
             Vec3::new(10_000.0, 0.0, 0.0),
             Vec3::ZERO,
             false,
@@ -2745,7 +2827,13 @@ mod tests {
         let (mut driver, masse) = bille_libre();
         let haut = Vec3::new(0.0, 0.5, 0.0);
         for _ in 0..2 {
-            driver.apply_force(Handle::new(1, 1), Vec3::new(1_000.0, 0.0, 0.0), haut, true);
+            driver.apply_force(
+                Handle::new(1, 1),
+                ax_model::dm::commands::ROOT_BODY,
+                Vec3::new(1_000.0, 0.0, 0.0),
+                haut,
+                true,
+            );
         }
         driver.advance_all(0.05);
         let (lineaire, angulaire) = vitesses(&mut driver);
@@ -2772,7 +2860,11 @@ mod tests {
         // I d'une bille pleine : 2/5 m r².
         let (mut driver, masse) = bille_libre();
         let inertie = 0.4 * masse * 0.25;
-        driver.apply_torque(Handle::new(1, 1), Vec3::new(0.0, 0.0, inertie * 10.0));
+        driver.apply_torque(
+            Handle::new(1, 1),
+            ax_model::dm::commands::ROOT_BODY,
+            Vec3::new(0.0, 0.0, inertie * 10.0),
+        );
         driver.advance_all(0.05);
         let (lineaire, angulaire) = vitesses(&mut driver);
         assert!(
@@ -2794,11 +2886,16 @@ mod tests {
         let (mut driver, _) = bille_libre();
         driver.apply_force(
             Handle::new(1, 1),
+            ax_model::dm::commands::ROOT_BODY,
             Vec3::new(f32::NAN, 0.0, 0.0),
             Vec3::ZERO,
             false,
         );
-        driver.apply_torque(Handle::new(1, 1), Vec3::new(f32::INFINITY, 0.0, 0.0));
+        driver.apply_torque(
+            Handle::new(1, 1),
+            ax_model::dm::commands::ROOT_BODY,
+            Vec3::new(f32::INFINITY, 0.0, 0.0),
+        );
         driver.advance_all(0.05);
         let (lineaire, angulaire) = vitesses(&mut driver);
         assert!(lineaire[0].abs() < 1.0e-4 && angulaire[0].abs() < 1.0e-4);
@@ -2864,6 +2961,7 @@ mod tests {
         for index in [1, 2] {
             driver.apply_impulse(
                 Handle::new(index, 1),
+                ax_model::dm::commands::ROOT_BODY,
                 Vec3::new(500.0, 0.0, 0.0),
                 Vec3::ZERO,
                 false,
@@ -2937,6 +3035,7 @@ mod tests {
         for index in [1, 2] {
             driver.apply_impulse(
                 Handle::new(index, 1),
+                ax_model::dm::commands::ROOT_BODY,
                 Vec3::new(500.0, 0.0, 0.0),
                 Vec3::ZERO,
                 false,
@@ -2970,6 +3069,7 @@ mod tests {
         gestion_autour_de_l_origine(&mut driver);
         driver.apply_impulse(
             Handle::new(1, 1),
+            ax_model::dm::commands::ROOT_BODY,
             Vec3::new(2_000.0, 0.0, 0.0),
             Vec3::ZERO,
             false,
@@ -2992,6 +3092,7 @@ mod tests {
         bille_en(&mut driver, 0, Handle::new(1, 1), [0.0, 0.0, 0.0]);
         driver.apply_impulse(
             Handle::new(1, 1),
+            ax_model::dm::commands::ROOT_BODY,
             Vec3::new(500.0, 0.0, 0.0),
             Vec3::ZERO,
             false,
@@ -3014,12 +3115,30 @@ mod tests {
     fn adr183_d3_une_assembly_figee_ne_cede_a_rien_et_repart_a_l_arret() {
         let (mut driver, masse) = bille_libre();
         let bille = Handle::new(1, 1);
-        driver.apply_impulse(bille, Vec3::new(2.0 * masse, 0.0, 0.0), Vec3::ZERO, false);
+        driver.apply_impulse(
+            bille,
+            ax_model::dm::commands::ROOT_BODY,
+            Vec3::new(2.0 * masse, 0.0, 0.0),
+            Vec3::ZERO,
+            false,
+        );
         driver.advance_all(0.05);
         assert!(driver.set_frozen(bille, true));
         let place = position_de(&mut driver, 1);
-        driver.apply_impulse(bille, Vec3::new(10.0 * masse, 0.0, 0.0), Vec3::ZERO, false);
-        driver.apply_force(bille, Vec3::new(0.0, 100.0 * masse, 0.0), Vec3::ZERO, false);
+        driver.apply_impulse(
+            bille,
+            ax_model::dm::commands::ROOT_BODY,
+            Vec3::new(10.0 * masse, 0.0, 0.0),
+            Vec3::ZERO,
+            false,
+        );
+        driver.apply_force(
+            bille,
+            ax_model::dm::commands::ROOT_BODY,
+            Vec3::new(0.0, 100.0 * masse, 0.0),
+            Vec3::ZERO,
+            false,
+        );
         for _ in 0..20 {
             driver.advance_all(0.05);
         }
@@ -3077,7 +3196,12 @@ mod tests {
         );
         for k in 1..=40 {
             let y = 5.0 + 0.05 * f64::from(k);
-            driver.apply_set_kinematic(plateau, DVec3::new(0.0, y, 0.0), Quat::IDENTITY);
+            driver.apply_set_kinematic(
+                plateau,
+                ax_model::dm::commands::ROOT_BODY,
+                DVec3::new(0.0, y, 0.0),
+                Quat::IDENTITY,
+            );
             driver.advance_all(0.05);
             if k == 20 {
                 let montee = vitesse_de(&mut driver, 1)[1];
@@ -3110,6 +3234,7 @@ mod tests {
             let x = depart[0] - 0.1 * f64::from(k);
             driver.apply_set_kinematic(
                 Handle::new(1, 1),
+                ax_model::dm::commands::ROOT_BODY,
                 DVec3::new(x, depart[1], depart[2]),
                 Quat::IDENTITY,
             );
@@ -3136,6 +3261,7 @@ mod tests {
         let (mut driver, _) = bille_libre();
         driver.apply_set_kinematic(
             Handle::new(1, 1),
+            ax_model::dm::commands::ROOT_BODY,
             DVec3::new(30.0, 5.0, 0.0),
             Quat::IDENTITY,
         );
@@ -3576,6 +3702,7 @@ mod tests {
             // Une forte impulsion horizontale, au centre de masse (sans couple).
             driver.apply_impulse(
                 Handle::new(1, 1),
+                ax_model::dm::commands::ROOT_BODY,
                 Vec3::new(4000.0, 0.0, 0.0),
                 Vec3::ZERO,
                 false,

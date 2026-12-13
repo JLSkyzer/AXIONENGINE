@@ -58,7 +58,9 @@ use ax_physics::{
 ///
 /// Versionnée indépendamment du produit (R-261) : toute rupture de
 /// compatibilité binaire l'incrémente. Java la compare à la sienne avant tout
-/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 53 depuis les sources d'attitude et de joint
+/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 54 depuis le corps nommé (ADR-204 D7) : le rang du
+/// corps dans `ApplyForce` (40 octets) et `SetKinematic` (56 octets), opcode `SET_BODY_FORCES`. 53 depuis les sources
+/// d'attitude et de joint
 /// (ADR-204 D5) : `JointState` de 32 octets (position et vitesse du joint), `TOUCHING_GROUND` posé, section
 /// `BodyEnvironment` de `SIM_OUT` (schéma 13), après les propulseurs. 52 depuis le véhicule sans roue et ses propulseurs
 /// (ADR-204 D3) : `DEFN` 8 (0 à 32 roues, `ThrusterDesc`), opcode `SET_THRUSTERS`, `SET_PARAMETERS` de 232 octets (la
@@ -111,7 +113,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 53;
+pub const AXION_ABI_VERSION: u32 = 54;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

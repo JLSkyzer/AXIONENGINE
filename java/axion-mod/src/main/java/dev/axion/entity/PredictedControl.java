@@ -214,4 +214,16 @@ public final class PredictedControl {
     public ControllerRunner.Outcome run(List<VehicleExtensions.Controller> attached, VehicleSnapshot view) {
         return runner.run(attached, view);
     }
+
+    /**
+     * {@return ce que les contrôleurs rendent pour ce tick, ses corps nommés connus (ADR-204 D7)}
+     *
+     * @param attached les contrôleurs du véhicule, dans leur ordre
+     * @param view la vue du tick
+     * @param bodies les noms des corps de {@code bodies}, rang par rang ; {@code null} pour un corps sans nom
+     */
+    public ControllerRunner.Outcome run(List<VehicleExtensions.Controller> attached, VehicleSnapshot view,
+            List<String> bodies) {
+        return runner.run(attached, view, bodies);
+    }
 }

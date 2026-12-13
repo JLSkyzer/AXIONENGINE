@@ -458,6 +458,10 @@ Un horizon artificiel, par exemple : une piste `rotation` autour de `z` lue sur 
 lue sur `body.pitch`. Un contrôleur lit les mêmes valeurs typées par `view.body()` ou `view.body("bras")` (une
 `BodyView` : attitude, vitesses dans le monde et dans le repère du corps, altitude, contact, immersion).
 
+Un contrôleur qui les lit peut aussi **pousser et tourner un corps nommé** : `sortie.force("bras", …)` et
+`sortie.torque("bras", …)`, dans le repère du corps ou du monde, prédits chez le conducteur — un bras tenu à
+l'horizontale, une gouverne, une tuyère orientable. Voir [Régler](regler.fr.md) ; `/axion debug forces on` les dessine.
+
 Les autres joueurs voient ces valeurs bouger : le serveur leur envoie le contact, l'immersion et l'état des joints que tes
 pistes, tes portes et tes jauges lisent, et rien d'autre. `/axion sources <cible> [préfixe]` liste chaque source de
 l'assembly visée et sa valeur au serveur : `/axion sources @e[type=axion:assembly,limit=1,sort=nearest] body.`.

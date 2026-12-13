@@ -78,6 +78,30 @@ public final class ControleursDeTest {
         }
     };
 
+    /** Le poids du bras de {@code test/bras_tenu} autour de sa charnière, en N·m : 20 kg à un bloc. */
+    static final double POIDS_DU_BRAS = 20.0 * 9.81 * 1.0;
+
+    /**
+     * ADR-204 D7 : tient le bras de {@code test/bras_tenu} à l'horizontale. Lit la position et la vitesse de la charnière
+     * au début du tick et pose sur le corps {@code bras}, dans son repère, un couple autour de l'axe de la charnière :
+     * son poids, plus un ressort et un amortisseur vers l'horizontale.
+     */
+    static final VehicleController MAINTIEN = (vue, sortie) -> {
+        double angle = vue.source("joint.gond.position");
+        double vitesse = vue.source("joint.gond.velocity");
+        double couple = POIDS_DU_BRAS * Math.cos(angle) - 3000.0 * angle - 370.0 * vitesse;
+        sortie.torque("bras", new net.minecraft.world.phys.Vec3(0.0, 0.0, couple),
+                dev.axion.api.vehicle.ControllerOutput.Frame.LOCAL);
+    };
+
+    /** ADR-204 D7 : pose 70 forces nulles sur le corps racine, au-delà du plafond de 64 par tick. */
+    static final VehicleController BAVARD = (vue, sortie) -> {
+        for (int i = 0; i < 70; i++) {
+            sortie.force(null, net.minecraft.world.phys.Vec3.ZERO, null,
+                    dev.axion.api.vehicle.ControllerOutput.Frame.WORLD);
+        }
+    };
+
     /** Lève à chaque appel : désactivé au nombre de fautes consécutives toléré (E-1011). */
     static final VehicleController CASSE = (vue, sortie) -> {
         throw new IllegalStateException("contrôleur d'essai cassé exprès");
@@ -157,6 +181,8 @@ public final class ControleursDeTest {
             registrar.registerController("test/excessif", EXCESSIF);
             registrar.registerController("test/regulateur", REGULATEUR);
             registrar.registerController("test/adherence", ADHERENCE);
+            registrar.registerController("test/maintien", MAINTIEN);
+            registrar.registerController("test/bavard", BAVARD);
             registrar.registerParameter("test/gain", "", 1.0, new Parameters.Range(0, true, 10, true));
             // ADR-174 D6 : une action, une interaction, et le conteneur délégué.
             registrar.registerAction("test/compte", COMPTE);

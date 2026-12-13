@@ -14,13 +14,14 @@ use crate::sim::SimDriver;
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
-    dimension_env_flags, entity_proxy_shape, move_flags, opcode, set_thrusters_flags, sim_mode,
-    vehicle_input_flags, ApplyForce, AssemblyBodyPose, BreakJoint, CommandStreamHeader,
-    EntityProxyDesc, JamJoint, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose,
-    SetAssemblyState, SetDimensionEnv, SetEnergy, SetEntityProxies, SetFrozen, SetKinematic,
-    SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode,
-    SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques,
-    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_TILE_PALETTE,
+    body_force_flags, body_force_frame, dimension_env_flags, entity_proxy_shape, move_flags,
+    opcode, set_thrusters_flags, sim_mode, vehicle_input_flags, ApplyForce, AssemblyBodyPose,
+    BodyForce, BreakJoint, CommandStreamHeader, EntityProxyDesc, JamJoint, MoveAssembly,
+    RemoveAssembly, RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetBodyForces,
+    SetDimensionEnv, SetEnergy, SetEntityProxies, SetFrozen, SetKinematic, SetObservers,
+    SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode, SetStateExport,
+    SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision,
+    SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES, MAX_TILE_PALETTE,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -184,7 +185,7 @@ fn apply_one(
                 read_f32(payload, 40),
                 read_f32(payload, 44),
             );
-            driver.apply_set_kinematic(handle, position, rotation);
+            driver.apply_set_kinematic(handle, read_u16(payload, 48), position, rotation);
             outcome.applied += 1;
         }
         // ADR-183 D2 : une assembly et celles qui lui sont attachées, déplacées d'un même mouvement.
@@ -223,7 +224,7 @@ fn apply_one(
             let vector = read_vec3(payload, 8);
             let point = read_vec3(payload, 20);
             let at_point = read_u32(payload, 32) != 0;
-            driver.apply_impulse(handle, vector, point, at_point);
+            driver.apply_impulse(handle, read_u16(payload, 36), vector, point, at_point);
             outcome.applied += 1;
         }
         // ADR-183 D1 : une force ou un couple valent le prochain pas.
@@ -231,12 +232,19 @@ fn apply_one(
             expect_len(payload, ApplyForce::BYTES)?;
             let handle = read_handle(payload, 0);
             let vector = read_vec3(payload, 8);
+            let body = read_u16(payload, 36);
             if op == opcode::APPLY_TORQUE {
-                driver.apply_torque(handle, vector);
+                driver.apply_torque(handle, body, vector);
             } else {
                 let point = read_vec3(payload, 20);
-                driver.apply_force(handle, vector, point, read_u32(payload, 32) != 0);
+                driver.apply_force(handle, body, vector, point, read_u32(payload, 32) != 0);
             }
+            outcome.applied += 1;
+        }
+        // ADR-204 D7 : les forces et les couples des contrôleurs sur les corps d'une assembly, pour le prochain pas.
+        opcode::SET_BODY_FORCES => {
+            let forces = read_body_forces(payload)?;
+            driver.apply_set_body_forces(read_handle(payload, 0), &forces);
             outcome.applied += 1;
         }
         opcode::SET_DIMENSION_ENV => {
@@ -661,6 +669,39 @@ fn read_physics_materials(payload: &[u8]) -> Result<Vec<PhysicsMaterial>, Comman
         .collect())
 }
 
+/// Décode `SET_BODY_FORCES` (ADR-204 D7) : l'en-tête, puis exactement `count` entrées, au plus [`MAX_BODY_FORCES`]
+/// (R-901). Une entrée d'un repère inconnu est écartée, comme un opcode inconnu ; un drapeau inconnu est ignoré.
+fn read_body_forces(payload: &[u8]) -> Result<Vec<crate::sim::BodyPush>, CommandError> {
+    if payload.len() < SetBodyForces::BYTES {
+        return Err(CommandError::BadPayloadLength);
+    }
+    let count = read_u16(payload, 8);
+    if count > MAX_BODY_FORCES {
+        return Err(CommandError::InvalidField);
+    }
+    expect_len(
+        payload,
+        SetBodyForces::BYTES + usize::from(count) * BodyForce::BYTES,
+    )?;
+    Ok(payload[SetBodyForces::BYTES..]
+        .chunks_exact(BodyForce::BYTES)
+        .filter_map(|entry| {
+            let local = match entry[2] {
+                body_force_frame::WORLD => false,
+                body_force_frame::LOCAL => true,
+                _ => return None,
+            };
+            Some(crate::sim::BodyPush {
+                body: read_u16(entry, 0),
+                local,
+                force: read_vec3(entry, 4),
+                point: (entry[3] & body_force_flags::AT_POINT != 0).then(|| read_vec3(entry, 16)),
+                torque: read_vec3(entry, 28),
+            })
+        })
+        .collect())
+}
+
 /// Décode `SET_WORLD_FLUID` (ADR-117) et pose les volumes de fluide.
 fn apply_set_world_fluid(driver: &mut SimDriver, payload: &[u8]) -> Result<(), CommandError> {
     if payload.len() < SetWorldFluid::BYTES {
@@ -905,6 +946,7 @@ mod tests {
     use crate::config::PhysicsConfig;
     use crate::sim::SimDriver;
     use ax_math::{FloatingOrigin, Vec3};
+    use ax_model::dm::commands::ROOT_BODY;
     use ax_model::dm::physics::{combine, NO_MATERIAL};
 
     fn config() -> PhysicsConfig {
@@ -987,6 +1029,8 @@ mod tests {
         payload.extend(f32s(&[0.0, 10.0, 0.0])); // vector (vers le haut)
         payload.extend(f32s(&[0.0, 0.0, 0.0])); // point
         payload.extend_from_slice(&0u32.to_le_bytes()); // at_point = faux
+        payload.extend_from_slice(&ROOT_BODY.to_le_bytes()); // le corps racine (ADR-204 D7)
+        payload.extend_from_slice(&0u16.to_le_bytes());
         assert_eq!(payload.len(), ApplyForce::BYTES);
         let mut bytes = stream();
         push(&mut bytes, opcode::APPLY_IMPULSE, &payload);
@@ -1011,6 +1055,8 @@ mod tests {
             octets.extend(f32s(&vecteur));
             octets.extend(f32s(&[0.0, 0.0, 0.0]));
             octets.extend_from_slice(&0u32.to_le_bytes());
+            octets.extend_from_slice(&ROOT_BODY.to_le_bytes());
+            octets.extend_from_slice(&0u16.to_le_bytes());
             octets
         };
         let mut bytes = stream();

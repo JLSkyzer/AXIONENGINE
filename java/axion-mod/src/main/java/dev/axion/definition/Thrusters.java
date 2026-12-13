@@ -14,6 +14,16 @@ public final class Thrusters {
     private Thrusters() {}
 
     /**
+     * {@return le bloc de chaque propulseur, dans son ordre ; vide sans} Ce que l'overlay {@code forces} lit : node, axe
+     * et nom (ADR-204 D10).
+     *
+     * @param root la definition
+     */
+    public static List<JsonObject> declared(JsonObject root) {
+        return VehicleSpec.thrusters(root);
+    }
+
+    /**
      * {@return le nom de chaque propulseur, dans son ordre ; vide sans}
      *
      * @param root la definition

@@ -43,4 +43,52 @@ public interface ControllerOutput {
      * @throws IllegalArgumentException si la definition ne la déclare pas
      */
     void variable(String name, double value);
+
+    /** Le repère d'une force ou d'un couple de contrôleur (ADR-204 D7). */
+    enum Frame {
+        /**
+         * Le repère du corps, celui de son node racine : la force, le couple et le point tournent avec lui à chaque
+         * sous-pas du tick. Ce que raisonne un stabilisateur ou une tuyère orientable.
+         */
+        LOCAL,
+        /**
+         * Le monde : la force et le couple restent fixes pendant le tick ; le point est un point du monde au début du
+         * tick, qui suit ensuite le corps.
+         */
+        WORLD
+    }
+
+    /**
+     * Pose, pour ce tick, une force sur un corps du véhicule (ADR-204 D7, CAP-11) : tenue pendant les sous-pas du tick,
+     * puis oubliée, comme {@link #wheelTorque}. Prédite : le client qui conduit le véhicule la pose aussi dans son monde
+     * prédit. Plusieurs sur un même corps s'additionnent, celles de plusieurs contrôleurs aussi. Au-delà de 64 forces et
+     * couples par véhicule et par tick, tous contrôleurs confondus, le surplus est écarté et le journal le dit, à débit
+     * limité, en nommant le contrôleur et son mod.
+     *
+     * @param body le nom du corps dans {@code bodies} de la definition ; {@code null} pour le corps racine
+     * @param force la force, en N, dans le repère {@code frame}
+     * @param point son point d'application, en blocs, dans le repère {@code frame} ; {@code null} : au centre de masse,
+     *     sans la faire tourner
+     * @param frame le repère de la force et du point
+     * @throws IllegalArgumentException si le véhicule n'a pas ce corps (le message cite ceux qu'il a), ou si une composante
+     *     n'est pas finie ou dépasse ce qu'un {@code float} porte
+     */
+    default void force(String body, net.minecraft.world.phys.Vec3 force, net.minecraft.world.phys.Vec3 point,
+            Frame frame) {
+        throw new UnsupportedOperationException("force : cette sortie ne pousse pas de corps");
+    }
+
+    /**
+     * Pose, pour ce tick, un couple sur un corps du véhicule (ADR-204 D7), aux conditions de
+     * {@link #force(String, net.minecraft.world.phys.Vec3, net.minecraft.world.phys.Vec3, Frame)}.
+     *
+     * @param body le nom du corps dans {@code bodies} de la definition ; {@code null} pour le corps racine
+     * @param torque le couple, en N·m, autour des axes du repère {@code frame}
+     * @param frame le repère du couple
+     * @throws IllegalArgumentException si le véhicule n'a pas ce corps, ou si une composante n'est pas finie ou dépasse ce
+     *     qu'un {@code float} porte
+     */
+    default void torque(String body, net.minecraft.world.phys.Vec3 torque, Frame frame) {
+        throw new UnsupportedOperationException("torque : cette sortie ne tourne pas de corps");
+    }
 }

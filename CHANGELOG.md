@@ -44,6 +44,19 @@ Feuille de route (ADR-205, amendement A91) :
   parcourus sont divisés par l'échelle.
   Rien n'est encore codé.
 
+M5b (en cours), ADR-204, tranche 4 :
+
+- Pousser, tourner et mener un corps nommé (R-1099, amendement A106) : `Assembly.bodies()`, et une forme nommée de
+  `applyImpulse`, `applyForce`, `applyTorque` et de `setKinematicTransform` (ce dernier sur une assembly figée
+  seulement) ; un nom inconnu lève en citant les noms admis.
+- Un contrôleur de véhicule pousse et tourne un corps nommé, prédit chez le conducteur : `ControllerOutput.force(corps,
+  force, point, repère)` et `torque(corps, couple, repère)`, `Frame.LOCAL` ou `Frame.WORLD` ; au plus 64 par véhicule
+  et par tick, le surplus écarté et nommé au journal avec son mod.
+- Overlay `forces` : la poussée de chaque propulseur et les forces des contrôleurs du dernier tick, de la couleur du mod
+  qui les a posées et nommées par lui.
+- Frontières : le rang du corps dans `ApplyForce` (40 octets) et `SetKinematic` (56 octets), opcode `SET_BODY_FORCES`,
+  ABI 54.
+
 M5b (en cours), ADR-204, tranche 3 :
 
 - Les sources d'attitude et de joint (R-1098, amendement A103) : `body.yaw | pitch | roll | linear_speed |
@@ -660,6 +673,10 @@ overlay ; entrées du 11 novembre au 12 décembre 2026. ADR-201, ADR-202 et ADR-
   que par l'objet des véhicules ; `/axion spawn` (passagers de son NBT compris) et `AssemblyService.spawn` le
   dépassaient. Les trois voies refusent désormais, en nommant la limite, sans rien créer ; l'API lève
   `IllegalStateException`. `/summon` de Minecraft n'est pas borné.
+- Un contrôleur qui lisait des sources `body.*` ou `joint.*` était désactivé pour son coût : chaque lecture reconstruisait
+  les corps et les joints, et la trame des sources était comptée à son budget. Elle se construit une fois, et compte au
+  moteur (ADR-204, tranche 4).
+
 - Sol (C-38, ADR-202, R-645, R-615) : à la jointure de deux tuiles, un corps pouvait recevoir un contact de côté
   fantôme, selon l'ordre d'arrivée des tronçons ; un événement ne lit plus que les points que le solveur a vus.
 - Sol (C-38, ADR-197, R-644) : un corps créé pendant une longue file de tuiles naissait avant son sol et le

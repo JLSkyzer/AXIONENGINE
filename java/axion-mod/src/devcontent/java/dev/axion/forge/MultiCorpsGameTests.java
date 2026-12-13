@@ -262,4 +262,129 @@ public final class MultiCorpsGameTests {
             helper.assertTrue(avec[dev.axion.render.ProceduralTracks.LOOK_FLOATS] == 0f, "b est caché en l'air");
         });
     }
+
+    /** L'angle et la vitesse de la charnière du bras de {@code test/bras_tenu}, au serveur. */
+    private static double[] gond(AxionEntity bras) {
+        java.util.function.ToDoubleFunction<String> sources = bras.sources();
+        return new double[] {sources.applyAsDouble("joint.gond.position"), sources.applyAsDouble("joint.gond.velocity")};
+    }
+
+    /**
+     * T-338 en jeu, la preuve de la tranche 4 d'ADR-204 (D7) : le contrôleur {@code axion:test/maintien} tient le bras à
+     * l'horizontale par un couple posé sur le corps nommé {@code bras} ; une impulsion vers le bas le pousse, il revient.
+     * Sans le couple du contrôleur, le bras tombe (mutation de la tranche) ; le serveur retient les forces du tick et le
+     * mod qui les a posées, ce que l'overlay {@code forces} dessine.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 400)
+    public static void adr204_unBrasTenuParUnControleurRevientApresUnePoussee(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        // Le socle sur un pilier de deux blocs : le bras surplombe la dalle et peut descendre.
+        helper.setBlock(BlockPos.containing(3.0, DESSUS_DALLE, 4.0), Blocks.STONE);
+        helper.setBlock(BlockPos.containing(3.0, DESSUS_DALLE + 1.0, 4.0), Blocks.STONE);
+        AxionEntity bras = AssembliesDeTest.poser(helper, "axion:test/bras_tenu",
+                new Vec3(3.5, DESSUS_DALLE + 2.5, 4.5), new float[] {0f, 0f, 0f, 1f});
+        double[] plusBas = {0.0};
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    double[] g = gond(bras);
+                    helper.assertTrue(bras.secondaryBodies().size() == 1, "le bras est simulé");
+                    helper.assertTrue(Math.abs(g[0]) < 0.03 && Math.abs(g[1]) < 0.05,
+                            "le bras se tient à l'horizontale : angle " + g[0] + ", vitesse " + g[1]);
+                })
+                .thenExecute(() -> {
+                    List<dev.axion.entity.ControllerRunner.Force> forces = bras.controllerForces();
+                    helper.assertTrue(forces.size() == 1 && forces.get(0).body() == 1 && forces.get(0).local()
+                                    && "axion".equals(forces.get(0).owner()),
+                            "le serveur retient le couple du tick, sur le bras, et son mod : " + forces.size());
+                    float couple = forces.get(0).torque()[2];
+                    // Il porte le poids du bras, dont il ne connaît que l'ordre de grandeur (20 kg à un bloc).
+                    helper.assertTrue(couple > 0.25 * dev.axion.forge.ControleursDeTest.POIDS_DU_BRAS
+                                    && couple < 2.0 * dev.axion.forge.ControleursDeTest.POIDS_DU_BRAS,
+                            "le couple porte le poids du bras : " + couple);
+                    ForgeAxionApi.view(bras).applyImpulse("bras", new Vec3(0.0, -40.0, 0.0), null);
+                })
+                .thenWaitUntil(() -> {
+                    double angle = gond(bras)[0];
+                    plusBas[0] = Math.min(plusBas[0], angle);
+                    helper.assertTrue(plusBas[0] < -0.05, "la poussée l'écarte vers le bas : " + plusBas[0]);
+                })
+                .thenWaitUntil(() -> {
+                    double[] g = gond(bras);
+                    helper.assertTrue(Math.abs(g[0]) < 0.02 && Math.abs(g[1]) < 0.05,
+                            "il revient à l'horizontale : angle " + g[0] + ", vitesse " + g[1] + " ; au plus bas "
+                                    + plusBas[0]);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-339 (ADR-204 D7) : l'API pousse et tourne un corps nommé, et mène celui d'une assembly figée ; un nom inconnu lève
+     * en citant les noms admis. Le cube {@code a} sur un pilier, {@code b} sur la dalle.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 300)
+    public static void adr204_lApiPousseTourneEtMeneUnCorpsNomme(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        helper.setBlock(BlockPos.containing(4.0, DESSUS_DALLE, 4.0), Blocks.STONE);
+        AxionEntity assembly = AssembliesDeTest.poser(
+                helper, "axion:test/deux_corps", new Vec3(4.5, DESSUS_DALLE + 1.0, 4.5), new float[] {0f, 0f, 0f, 1f});
+        dev.axion.api.assembly.Assembly api = ForgeAxionApi.view(assembly);
+        double[] avant = new double[2];
+        boolean[] vu = new boolean[2];
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(assembly.secondaryBodies().size() == 1, "le second corps est rapporté");
+                    AxionEntity.BodyPose b = assembly.secondaryBodies().get(0);
+                    helper.assertTrue(Math.abs(b.linear()[1]) < 0.01 && b.y() < assembly.getY() - 0.5,
+                            "b repose sur la dalle : " + b.y());
+                })
+                .thenExecute(() -> {
+                    helper.assertTrue(api.bodies().equals(List.of("a", "b")), "les corps de bodies : " + api.bodies());
+                    try {
+                        api.applyForce("c", new Vec3(0, 1, 0), null);
+                        helper.fail("un corps inconnu lève");
+                    } catch (IllegalArgumentException refus) {
+                        helper.assertTrue(refus.getMessage().contains("a, b"), "il cite les noms : " + refus.getMessage());
+                    }
+                    try {
+                        api.setKinematicTransform("b", new dev.axion.api.assembly.Transform(assembly.position(),
+                                new org.joml.Quaternionf(), new Vec3(1, 1, 1)));
+                        helper.fail("une assembly vivante ne se mène pas");
+                    } catch (IllegalStateException vivante) {
+                        // Q4 : seule une assembly figée.
+                    }
+                    avant[0] = assembly.getY();
+                    avant[1] = assembly.secondaryBodies().get(0).y();
+                    api.applyImpulse("b", new Vec3(0.0, 5000.0, 0.0), null);
+                    api.applyTorque("b", new Vec3(0.0, 50000.0, 0.0));
+                })
+                .thenWaitUntil(() -> {
+                    AxionEntity.BodyPose b = assembly.secondaryBodies().get(0);
+                    vu[0] |= b.y() > avant[1] + 0.2;
+                    vu[1] |= Math.abs(b.angular()[1]) > 0.1;
+                    helper.assertTrue(Math.abs(assembly.getY() - avant[0]) < 0.02, "a reste sur son pilier");
+                    helper.assertTrue(vu[0] && vu[1], "l'impulsion soulève b (" + vu[0] + ") et le couple le fait"
+                            + " tourner (" + vu[1] + ") : y " + b.y() + ", ω " + b.angular()[1]);
+                })
+                .thenWaitUntil(() -> {
+                    AxionEntity.BodyPose b = assembly.secondaryBodies().get(0);
+                    helper.assertTrue(Math.abs(b.linear()[1]) < 0.01 && Math.abs(b.angular()[1]) < 0.01,
+                            "b est retombé et s'est arrêté");
+                })
+                .thenExecute(() -> {
+                    api.setFrozen(true);
+                    Vec3 cible = new Vec3(assembly.getX() + 2.0, assembly.getY() + 3.0, assembly.getZ());
+                    avant[0] = assembly.getY();
+                    api.setKinematicTransform("b", new dev.axion.api.assembly.Transform(cible,
+                            new org.joml.Quaternionf().rotateY(0.5f), new Vec3(1, 1, 1)));
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    AxionEntity.BodyPose b = assembly.secondaryBodies().get(0);
+                    helper.assertTrue(Math.abs(b.y() - (avant[0] + 3.0)) < 0.05,
+                            "b mené arrive à sa pose : " + b.y() + ", " + (avant[0] + 3.0) + " attendu");
+                    helper.assertTrue(Math.abs(assembly.getY() - avant[0]) < 1e-3, "a reste où il est");
+                    api.setFrozen(false);
+                })
+                .thenSucceed();
+    }
 }

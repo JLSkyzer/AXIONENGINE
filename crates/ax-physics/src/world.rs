@@ -120,6 +120,8 @@ struct ExternalForce {
     /// Point d'application au repère du corps ; au centre de masse sans.
     local_point: Option<Vec3>,
     torque: Vec3,
+    /// Vrai : `force` et `torque` sont au repère du corps, tournés par sa pose à chaque sous-pas (ADR-204 D7).
+    local: bool,
 }
 
 /// Le plan de forces d'un corps pour un sous-pas : une force centrale (traînée)
@@ -1149,14 +1151,21 @@ impl PhysicsWorld {
                 continue;
             };
             body.wake_up(true);
+            // ADR-204 D7 : une force du repère du corps tourne avec lui, à la pose du sous-pas.
+            let (force, torque) = if external.local {
+                let turn = body.position().rotation;
+                (turn * external.force, turn * external.torque)
+            } else {
+                (external.force, external.torque)
+            };
             match external.local_point {
                 Some(point) => {
                     let world = body.position().transform_point(point);
-                    body.add_force_at_point(external.force, world, false);
+                    body.add_force_at_point(force, world, false);
                 }
-                None => body.add_force(external.force, false),
+                None => body.add_force(force, false),
             }
-            body.add_torque(external.torque, false);
+            body.add_torque(torque, false);
         }
     }
 
@@ -2333,6 +2342,7 @@ impl PhysicsWorld {
                 force,
                 local_point,
                 torque: Vec3::ZERO,
+                local: false,
             });
         }
     }
@@ -2345,8 +2355,30 @@ impl PhysicsWorld {
                 force: Vec3::ZERO,
                 local_point: None,
                 torque,
+                local: false,
             });
         }
+    }
+
+    /// Demande la force et le couple d'un contrôleur pour le prochain pas (`SET_BODY_FORCES`, ADR-204 D7) : au repère
+    /// du monde, ou à celui du corps, tourné avec lui à chaque sous-pas. Faux, et ignorés, si une valeur n'est pas finie
+    /// ou si le corps n'existe pas.
+    pub fn push_body(&mut self, id: BodyId, push: &crate::sim::BodyPush) -> bool {
+        if !push.force.is_finite()
+            || !push.torque.is_finite()
+            || !push.point.is_none_or(Vec3::is_finite)
+            || self.inner.bodies.get(id.handle()).is_none()
+        {
+            return false;
+        }
+        self.external.push(ExternalForce {
+            body: id,
+            force: push.force,
+            local_point: push.point,
+            torque: push.torque,
+            local: push.local,
+        });
+        true
     }
 
     /// Fige une assembly, ou la rend au moteur (ADR-183 D3). Figés, ses corps dynamiques sont cinématiques, à l'arrêt :
@@ -2432,6 +2464,47 @@ impl PhysicsWorld {
             })
             .collect();
         self.frozen_targets.insert(key, targets);
+        true
+    }
+
+    /// Mène un seul corps d'une assembly figée (ADR-204 D7, Q4) : au prochain pas, il arrive à la pose locale donnée,
+    /// le chemin réparti sur les sous-pas ; les autres restent où ils sont, sauf s'ils sont menés eux aussi. Faux si elle
+    /// n'est pas figée ou si le corps n'est pas l'un des siens que le gel tient ; une pose non finie est ignorée.
+    pub fn drive_frozen_body(
+        &mut self,
+        assembly: Handle,
+        body: BodyId,
+        position: Vec3,
+        rotation: Quat,
+    ) -> bool {
+        let key = handle_key(assembly);
+        if !self
+            .frozen
+            .get(&key)
+            .is_some_and(|held| held.contains(&body))
+        {
+            return false;
+        }
+        if !position.is_finite()
+            || !rotation.is_finite()
+            || rotation.length_squared() <= f32::EPSILON
+        {
+            return true;
+        }
+        let Some(from) = self.pose(body) else {
+            return false;
+        };
+        let target = FrozenTarget {
+            body,
+            from,
+            to: Pose {
+                translation: position,
+                rotation: rotation.normalize(),
+            },
+        };
+        let targets = self.frozen_targets.entry(key).or_default();
+        targets.retain(|held| held.body != body);
+        targets.push(target);
         true
     }
 

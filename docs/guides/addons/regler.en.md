@@ -210,6 +210,30 @@ What it **writes** (`ControllerOutput`), for this tick only:
 | `modify(parameter, operation, amount)` | a modifier in the controller's name, composed with the others; if it would take the parameter out of its bounds, it is left out for this tick |
 | `wheelTorque(wheel, torque)` | a wheel's torque, in N·m: added to the engine's, or all the torque of a vehicle without `powertrain` |
 | `variable(name, value)` | a vehicle variable, within its bounds: that is where your controller's state lives, saved and sent to players |
+| `force(body, force, point, frame)` | a force in N on a body of `bodies` (`null`: the root body), at a point or at the center of mass (`point` `null`) |
+| `torque(body, torque, frame)` | a torque in N·m on that body |
+
+A force and a torque last the substeps of the tick, then are forgotten: a controller that pushes continuously gives them
+again on every tick. The **frame** says where they live: `Frame.LOCAL`, the body's own (its root node), which turns with
+it at every substep — a vectored nozzle, a stabiliser —; `Frame.WORLD`, fixed in the world during the tick, the point
+then being a world point at the start of the tick. Several on one body add up, those of several controllers too, up to
+**64 per vehicle per tick**; beyond that, the excess is dropped and the log names your controller and your mod. An
+unknown body name or a non-finite value throws. Like the rest of its outputs, they are **predicted** on the driver's
+client. An arm held level, which comes back when pushed ([ADR-204](../../decisions/ADR-204.md) D7):
+
+```java
+double angle = view.source("joint.hinge.position");    // positive upwards
+double speed = view.source("joint.hinge.velocity");
+double torque = armWeight * Math.cos(angle) - 3000.0 * angle - 370.0 * speed;
+out.torque("arm", new Vec3(0, 0, torque), ControllerOutput.Frame.LOCAL);  // around the hinge axis
+```
+
+What reading sources costs — the instant's frame, built at the first read — is counted to the engine, not to your
+controller; each further source costs only its read.
+
+`/axion debug forces on` draws the thrust of each thruster and these forces, each in its mod's colour and named by it;
+an arrow's length shows the magnitude without measuring it (1.5 blocks at 500 N, at most 3). A client of a dedicated
+server only sees those of the vehicle it drives.
 
 It registers with the rest of your content, along with the parameter it reads:
 
@@ -347,6 +371,10 @@ assembly.applyForce(new Vec3(500, 0, 0), assembly.transform().position().add(0, 
 assembly.applyTorque(new Vec3(0, 800, 0));          // in N·m around the world axes
 ```
 
+Each one also targets a **named body** of `bodies`: `assembly.bodies()` lists them in order, and
+`applyImpulse("arm", …)`, `applyForce("arm", …)`, `applyTorque("arm", …)` push that body alone, the world point brought
+into its frame. An unknown name throws, citing the definition's names; `null` targets the root body.
+
 Neither forces nor impulses are **predicted** on a driver's client: on a driven vehicle in multiplayer, the client
 learns of them through the server's corrections and the view snaps back — the stronger the push and the longer the
 latency, the more. For a lasting effect on a driven vehicle, a predicted vehicle controller is better when it is enough
@@ -425,6 +453,9 @@ assembly.setFrozen(true);
 Transform now = assembly.transform();
 assembly.setKinematicTransform(new Transform(now.position().add(0, 0.05, 0), now.rotation(), now.scale()));
 ```
+
+A **named body** of a frozen assembly is driven alone: `assembly.setKinematicTransform("arm", pose)` brings it to its
+pose at the next step, the others stay where they are — a ride's arm; the root body drives the whole machine.
 
 Called on a dynamic assembly it throws `IllegalStateException`: to move it at once, use `teleport`. While driven, it
 carries what stands on it and pushes ahead of it, without hurting them, whatever a rolling vehicle pushes — mobs,

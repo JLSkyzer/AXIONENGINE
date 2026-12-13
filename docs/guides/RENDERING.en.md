@@ -345,7 +345,8 @@ snapshot.
 `/axion debug <overlay> on|off`, in developer mode (`-Daxion.dev=true`) (C-67, ADR-121). The overlays
 drawn are `colliders`, `aabb`, `bodies`, `contacts`, `normals`, `joints`, `limits`, `world_tiles`,
 `center_of_mass`, `network`, `lod` (the bounds of each drawn assembly, coloured by its level) and
-`culling` (kept in green, culled in red); joints and their ranges are described in
+`culling` (kept in green, culled in red), and `forces` (the thrust of each thruster, in orange, and the forces and
+torques of the controllers in the last tick, in the colour of the mod that set them and named by it, ADR-204 D10); joints and their ranges are described in
 [PHYSICS.md](PHYSICS.md#errors-network-and-debugging). For animated assemblies, `bones` (each bone, from
 its parent bone to it), `nodes` (each node's axes) and `pivots` (the origin of each animated node): the
 frame's pose, seen through the skin, drawn by the render context without waiting for physics. Turned off,

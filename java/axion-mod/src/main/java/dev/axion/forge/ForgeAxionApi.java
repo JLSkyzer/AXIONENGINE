@@ -917,6 +917,53 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public java.util.List<String> bodies() {
+            AuthoritativeThread.require();
+            return entity.declaredBodyNames().stream().filter(java.util.Objects::nonNull).toList();
+        }
+
+        @Override
+        public void applyImpulse(String body, Vec3 impulse, Vec3 worldPoint) {
+            java.util.Objects.requireNonNull(impulse, "impulse");
+            AxionEntity server = serverSide();
+            int rank = server.bodyRank(body);
+            if (!finite(impulse) || worldPoint != null && !finite(worldPoint)) {
+                throw new IllegalArgumentException("impulsion ou point non fini : " + impulse + ", " + worldPoint);
+            }
+            server.addImpulse(rank, impulse, worldPoint);
+        }
+
+        @Override
+        public void applyForce(String body, Vec3 force, Vec3 worldPoint) {
+            java.util.Objects.requireNonNull(force, "force");
+            AxionEntity server = serverSide();
+            int rank = server.bodyRank(body);
+            if (!finite(force) || worldPoint != null && !finite(worldPoint)) {
+                throw new IllegalArgumentException("force ou point non fini : " + force + ", " + worldPoint);
+            }
+            server.addForce(rank, force, worldPoint);
+        }
+
+        @Override
+        public void applyTorque(String body, Vec3 torque) {
+            java.util.Objects.requireNonNull(torque, "torque");
+            AxionEntity server = serverSide();
+            int rank = server.bodyRank(body);
+            if (!finite(torque)) {
+                throw new IllegalArgumentException("couple non fini : " + torque);
+            }
+            server.addTorque(rank, torque);
+        }
+
+        @Override
+        public void setKinematicTransform(String body, Transform transform) {
+            AxionEntity server = serverSide();
+            int rank = server.bodyRank(body);
+            org.joml.Quaternionf turn = checkedPose(transform);
+            server.driveFrozen(rank, transform.position(), turn);
+        }
+
+        @Override
         public void teleport(Transform transform, boolean reset) {
             org.joml.Quaternionf turn = checkedPose(transform);
             serverSide().teleportAssembly(transform.position(), turn, reset);

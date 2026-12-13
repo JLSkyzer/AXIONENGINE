@@ -4635,7 +4635,15 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       · T-415, T-416, T-417 sur la luge : la campagne de prédiction (tranche 5).
     - [x] tranche 3 : sources `body.*` et `joint.*`, `BodyView`, réplication, `/axion sources` (A103) : `SIM_OUT` 13,
       ABI 53, AXION-25 ; T-337 au banc Java et natif. Voir la précision de la tranche 3 d'ADR-204.
-    - [ ] tranche 4 : corps nommé (API, contrôleurs, `SET_BODY_FORCES`, overlay `forces`)
+    - [x] tranche 4 : corps nommé (API, contrôleurs, `SET_BODY_FORCES`, overlay `forces`) (A106) : ABI 54, R-1099 ;
+      T-338 et T-339 au banc natif, au banc Java et en GameTest (le bras `axion:test/bras_tenu` tenu par
+      `axion:test/maintien`, poussé par une impulsion de l'API, revient) ; overlay au banc de rendu (« ADR-204 D10 »).
+      Choix appliqués à ratifier : `local/questions-pour-killian.md` (2026-12-13, corps nommé).
+      · laissé à la tranche 5 : la prédiction d'une force de contrôleur chez un vrai client distant (campagne) ; le
+        coût de la trame des sources, mesuré au calme.
+      · [ ] défaut relevé (2026-12-13) : un joueur debout sur un corps autre que le corps racine (le bras) ne l'abaisse
+        pas (7·10⁻⁴ rad au lieu de l'ordre du dixième) ; son poids ne semble pas s'appliquer au corps qui le porte
+        (ADR-178). Cause non cherchée ; « poussé par un joueur » de la preuve d'ADR-204 en dépend.
     - [ ] tranche 5 : grille D7, mutations, coûts, T-327, T-415, T-416 sur l'engin sans roue
   - [ ] 2. origine flottante (CAP-82) ; échelle des distances (CAP-113, A102)
     · [ADR-207](../docs/decisions/ADR-207.md) « proposé » (2026-12-13, aucun code) : des grappes par dimension, chacune

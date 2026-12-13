@@ -353,7 +353,8 @@ joueur avec le snapshot.
 `/axion debug <overlay> on|off`, en mode développeur (`-Daxion.dev=true`) (C-67, ADR-121). Sont
 tracés `colliders`, `aabb`, `bodies`, `contacts`, `normals`, `joints`, `limits`, `world_tiles`,
 `center_of_mass`, `network`, `lod` (l'emprise de chaque assembly dessinée, colorée par son niveau) et
-`culling` (retenue en vert, écartée en rouge) ; les joints et leurs plages sont décrits dans
+`culling` (retenue en vert, écartée en rouge), et `forces` (la poussée de chaque propulseur, en orange, et les forces
+et couples des contrôleurs du dernier tick, de la couleur du mod qui les a posés et nommés par lui, ADR-204 D10) ; les joints et leurs plages sont décrits dans
 [PHYSICS.md](PHYSICS.md#erreurs-réseau-et-debug). Pour les assemblies animées, `bones` (chaque os, de
 son os parent à lui), `nodes` (le repère de chaque node) et `pivots` (l'origine de chaque node animé) :
 la pose de la frame, vue à travers la peau, tracée par le contexte de rendu sans attendre la

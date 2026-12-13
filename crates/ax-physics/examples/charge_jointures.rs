@@ -87,7 +87,13 @@ fn relancer(driver: &mut SimDriver, signe: f32) {
             etat.position[1] as f32,
             etat.position[2] as f32,
         );
-        driver.apply_impulse(etat.handle, (voulue - actuelle) * MASSE, centre, false);
+        driver.apply_impulse(
+            etat.handle,
+            ax_model::dm::commands::ROOT_BODY,
+            (voulue - actuelle) * MASSE,
+            centre,
+            false,
+        );
     }
 }
 

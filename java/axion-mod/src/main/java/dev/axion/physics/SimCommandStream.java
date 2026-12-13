@@ -55,8 +55,18 @@ public final class SimCommandStream {
     public static final int OP_REMOVE_ASSEMBLY = 1;
     /** Opcode {@code SET_KINEMATIC} : où mener une assembly figée au prochain pas (ADR-183 D4). */
     public static final int OP_SET_KINEMATIC = 2;
-    /** Taille du payload de {@code SET_KINEMATIC}, en octets. */
-    public static final int SET_KINEMATIC_BYTES = 48;
+    /** Taille du payload de {@code SET_KINEMATIC}, en octets : le rang du corps suit la pose (ADR-204 D7). */
+    public static final int SET_KINEMATIC_BYTES = 56;
+    /** Le rang de corps qui désigne le corps racine (ADR-204 D7) ; le rang 0, celui du premier de {@code bodies}, aussi. */
+    public static final int ROOT_BODY = 0xFFFF;
+    /** Opcode {@code SET_BODY_FORCES} (ADR-204 D7) : les forces et les couples des contrôleurs pour le prochain pas. */
+    public static final int OP_SET_BODY_FORCES = 36;
+    /** Taille de l'en-tête de {@code SET_BODY_FORCES}, en octets. */
+    public static final int SET_BODY_FORCES_BYTES = 16;
+    /** Taille d'une entrée de {@code SET_BODY_FORCES}, en octets. */
+    public static final int BODY_FORCE_BYTES = 40;
+    /** Au plus ce nombre d'entrées par {@code SET_BODY_FORCES} : 64 par assembly et par tick (ADR-204 D7). */
+    public static final int MAX_BODY_FORCES = 64;
     /** Opcode {@code SET_FROZEN} (ADR-183 D3). */
     public static final int OP_SET_FROZEN = 33;
     /** Taille du payload de {@code SET_FROZEN}, en octets. */
@@ -77,8 +87,8 @@ public final class SimCommandStream {
     /** Taille du payload de {@code MOVE_ASSEMBLY}, en octets. */
     public static final int MOVE_ASSEMBLY_BYTES = 56;
 
-    /** Taille du payload de {@code APPLY_IMPULSE}, en octets. */
-    public static final int APPLY_IMPULSE_BYTES = 36;
+    /** Taille du payload de {@code APPLY_IMPULSE}, en octets : le rang du corps suit le drapeau du point (ADR-204 D7). */
+    public static final int APPLY_IMPULSE_BYTES = 40;
 
     /** Taille du payload {@code RemoveAssembly} (un {@code Handle}), en octets. */
     public static final int REMOVE_ASSEMBLY_BYTES = 8;
@@ -1148,7 +1158,22 @@ public final class SimCommandStream {
      * @return {@code this}, pour chaîner
      */
     public SimCommandStream impulse(int handleIndex, int handleGeneration, float[] impulse, float[] localPoint) {
-        return vectorAt(OP_APPLY_IMPULSE, handleIndex, handleGeneration, impulse, localPoint);
+        return impulse(handleIndex, handleGeneration, ROOT_BODY, impulse, localPoint);
+    }
+
+    /**
+     * Comme {@link #impulse(int, int, float[], float[])}, sur le corps de rang {@code body} (ADR-204 D7).
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param body le rang du corps dans {@code bodies} de la definition, {@link #ROOT_BODY} pour le corps racine
+     * @param impulse impulsion {@code x, y, z} en N·s, repère monde
+     * @param localPoint point {@code x, y, z} dans le repère de ce corps, ou {@code null} : au centre de masse
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream impulse(int handleIndex, int handleGeneration, int body, float[] impulse,
+            float[] localPoint) {
+        return vectorAt(OP_APPLY_IMPULSE, handleIndex, handleGeneration, body, impulse, localPoint);
     }
 
     /**
@@ -1161,7 +1186,21 @@ public final class SimCommandStream {
      * @return {@code this}, pour chaîner
      */
     public SimCommandStream force(int handleIndex, int handleGeneration, float[] force, float[] localPoint) {
-        return vectorAt(OP_APPLY_FORCE, handleIndex, handleGeneration, force, localPoint);
+        return force(handleIndex, handleGeneration, ROOT_BODY, force, localPoint);
+    }
+
+    /**
+     * Comme {@link #force(int, int, float[], float[])}, sur le corps de rang {@code body} (ADR-204 D7).
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param body le rang du corps dans {@code bodies} de la definition, {@link #ROOT_BODY} pour le corps racine
+     * @param force force {@code x, y, z} en N, repère monde
+     * @param localPoint point {@code x, y, z} dans le repère de ce corps, ou {@code null} : au centre de masse
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream force(int handleIndex, int handleGeneration, int body, float[] force, float[] localPoint) {
+        return vectorAt(OP_APPLY_FORCE, handleIndex, handleGeneration, body, force, localPoint);
     }
 
     /**
@@ -1173,7 +1212,91 @@ public final class SimCommandStream {
      * @return {@code this}, pour chaîner
      */
     public SimCommandStream torque(int handleIndex, int handleGeneration, float[] torque) {
-        return vectorAt(OP_APPLY_TORQUE, handleIndex, handleGeneration, torque, null);
+        return torque(handleIndex, handleGeneration, ROOT_BODY, torque);
+    }
+
+    /**
+     * Comme {@link #torque(int, int, float[])}, sur le corps de rang {@code body} (ADR-204 D7).
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param body le rang du corps dans {@code bodies} de la definition, {@link #ROOT_BODY} pour le corps racine
+     * @param torque couple {@code x, y, z} en N·m, repère monde
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream torque(int handleIndex, int handleGeneration, int body, float[] torque) {
+        return vectorAt(OP_APPLY_TORQUE, handleIndex, handleGeneration, body, torque, null);
+    }
+
+    /**
+     * Une entrée de {@code SET_BODY_FORCES} (ADR-204 D7) : la force et le couple qu'un contrôleur pose sur un corps.
+     *
+     * @param body le rang du corps dans {@code bodies} de la definition, {@link #ROOT_BODY} pour le corps racine
+     * @param local vrai : force et couple au repère du corps, qui tournent avec lui à chaque sous-pas ; faux : au monde
+     * @param force la force {@code x, y, z}, en N
+     * @param point son point d'application dans le repère du corps, ou {@code null} : au centre de masse
+     * @param torque le couple {@code x, y, z}, en N·m
+     */
+    public record BodyForce(int body, boolean local, float[] force, float[] point, float[] torque) {
+        /** Refuse un rang hors d'un {@code u16}, et un vecteur qui n'a pas trois composantes. */
+        public BodyForce {
+            if (body < 0 || body > ROOT_BODY) {
+                throw new IllegalArgumentException("le rang d'un corps tient sur un u16 : " + body);
+            }
+            if (force.length != 3 || torque.length != 3 || (point != null && point.length != 3)) {
+                throw new IllegalArgumentException("trois composantes attendues");
+            }
+            force = force.clone();
+            torque = torque.clone();
+            point = point == null ? null : point.clone();
+        }
+
+        /**
+         * {@return les entrées des forces que des contrôleurs ont posées, dans leur ordre}
+         *
+         * @param forces les sorties des contrôleurs d'un tick (ADR-204 D7)
+         */
+        public static List<BodyForce> of(List<dev.axion.entity.ControllerRunner.Force> forces) {
+            List<BodyForce> entries = new ArrayList<>(forces.size());
+            for (dev.axion.entity.ControllerRunner.Force force : forces) {
+                entries.add(new BodyForce(force.body(), force.local(), force.force(), force.point(), force.torque()));
+            }
+            return entries;
+        }
+    }
+
+    /**
+     * Ajoute une commande {@code SET_BODY_FORCES} (ADR-204 D7) : les forces et les couples des contrôleurs d'une
+     * assembly, tenus pendant les sous-pas du prochain pas, puis oubliés.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param forces les entrées, au plus {@link #MAX_BODY_FORCES}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_BODY_FORCES} entrées
+     */
+    public SimCommandStream setBodyForces(int handleIndex, int handleGeneration, List<BodyForce> forces) {
+        if (forces.size() > MAX_BODY_FORCES) {
+            throw new IllegalArgumentException(forces.size() + " forces, au-delà de " + MAX_BODY_FORCES);
+        }
+        ByteBuffer command = beginCommand(OP_SET_BODY_FORCES, SET_BODY_FORCES_BYTES + forces.size() * BODY_FORCE_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) forces.size()).putShort((short) 0)
+                .putInt(0);
+        for (BodyForce entry : forces) {
+            command.putShort((short) entry.body()).put((byte) (entry.local() ? 1 : 0))
+                    .put((byte) (entry.point() == null ? 0 : 1));
+            for (int axis = 0; axis < 3; axis++) {
+                command.putFloat(entry.force()[axis]);
+            }
+            for (int axis = 0; axis < 3; axis++) {
+                command.putFloat(entry.point() == null ? 0f : entry.point()[axis]);
+            }
+            for (int axis = 0; axis < 3; axis++) {
+                command.putFloat(entry.torque()[axis]);
+            }
+        }
+        commands.add(command.array());
+        return this;
     }
 
     /**
@@ -1251,6 +1374,22 @@ public final class SimCommandStream {
      * @return {@code this}, pour chaîner
      */
     public SimCommandStream setKinematic(int handleIndex, int handleGeneration, double[] position, float[] rotation) {
+        return setKinematic(handleIndex, handleGeneration, ROOT_BODY, position, rotation);
+    }
+
+    /**
+     * Ajoute une commande {@code SET_KINEMATIC} pour le corps de rang {@code body} (ADR-204 D7) : le corps racine mène
+     * l'assembly figée entière ; un autre corps y va seul, les autres restent où ils sont.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param body le rang du corps dans {@code bodies} de la definition, {@link #ROOT_BODY} pour le corps racine
+     * @param position position monde {@code x, y, z} de ce corps
+     * @param rotation orientation {@code x, y, z, w}
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setKinematic(int handleIndex, int handleGeneration, int body, double[] position,
+            float[] rotation) {
         ByteBuffer command = beginCommand(OP_SET_KINEMATIC, SET_KINEMATIC_BYTES);
         command.putInt(handleIndex);
         command.putInt(handleGeneration);
@@ -1260,12 +1399,16 @@ public final class SimCommandStream {
         for (int axis = 0; axis < 4; axis++) {
             command.putFloat(rotation[axis]);
         }
+        command.putShort((short) body).putShort((short) 0).putInt(0);
         commands.add(command.array());
         return this;
     }
 
-    /** Le payload commun d'une impulsion, d'une force et d'un couple : handle, vecteur, point, drapeau du point. */
-    private SimCommandStream vectorAt(int opcode, int handleIndex, int handleGeneration, float[] vector,
+    /**
+     * Le payload commun d'une impulsion, d'une force et d'un couple : handle, vecteur, point, drapeau du point, rang du
+     * corps.
+     */
+    private SimCommandStream vectorAt(int opcode, int handleIndex, int handleGeneration, int body, float[] vector,
             float[] localPoint) {
         ByteBuffer command = beginCommand(opcode, APPLY_IMPULSE_BYTES);
         command.putInt(handleIndex);
@@ -1277,6 +1420,7 @@ public final class SimCommandStream {
             command.putFloat(localPoint == null ? 0f : localPoint[axis]);
         }
         command.putInt(localPoint == null ? 0 : 1);
+        command.putShort((short) body).putShort((short) 0);
         commands.add(command.array());
         return this;
     }

@@ -267,7 +267,8 @@ class DebugOverlayRendererTest {
                 couleurs.add(DebugOverlayRenderer.colorOf(overlay, 0));
             }
         }
-        assertEquals(15, couleurs.size(), "quinze couleurs distinctes, seats (ADR-177) et supports (ADR-178) comprises");
+        assertEquals(16, couleurs.size(),
+                "seize couleurs distinctes, seats (ADR-177), supports (ADR-178) et forces (ADR-204 D10) comprises");
         assertEquals(
                 DebugOverlayRenderer.STATIC,
                 DebugOverlayRenderer.colorOf(DebugOverlays.Overlay.COLLIDERS, DebugGeometry.BODY_STATIC));

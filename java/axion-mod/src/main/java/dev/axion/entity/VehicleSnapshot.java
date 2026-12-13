@@ -201,6 +201,14 @@ public final class VehicleSnapshot implements VehicleView {
         return bodies().body(Objects.requireNonNull(name, "name"));
     }
 
+    /**
+     * {@return le temps que le moteur a passé à préparer les sources de cette vue à leur première lecture, en
+     * nanosecondes ; 0 sans source lue} Ce que le coût d'un contrôleur ne compte pas (ADR-204, tranche 4).
+     */
+    public long preparationNanos() {
+        return sources instanceof dev.axion.render.SourceReader.Instant instant ? instant.preparationNanos() : 0L;
+    }
+
     /** {@return la lecture qui sait les corps (ADR-204 D5) : celle des sources, quand elle les sait} */
     private dev.axion.render.SourceReader.Instant bodies() {
         if (!(sources instanceof dev.axion.render.SourceReader.Instant instant)) {

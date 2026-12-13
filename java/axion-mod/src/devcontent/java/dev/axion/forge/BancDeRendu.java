@@ -525,6 +525,8 @@ public final class BancDeRendu {
 
     private static CompletableFuture<Void> rechargement;
     private static AxionEntity panneauRelief;
+    /** ADR-204 D10 : le bras que son contrôleur tient, sous l'overlay {@code forces}. */
+    private static AxionEntity brasTenu;
     private static AxionEntity panneauPlat;
     private static AxionEntity panneauRouge;
     private static AxionEntity panneauBleu;
@@ -1087,6 +1089,22 @@ public final class BancDeRendu {
             panneauPlat.discard();
         });
         jusqua("les panneaux retirés", 120, mc -> AxionRenderPass.lastFrame().assemblies() == DERRIERE.size() + 1);
+
+        // ADR-204 D10 : le bras que le contrôleur de test tient à l'horizontale, face à la caméra ; l'overlay forces
+        // allumé dessine la flèche de son couple, de la couleur du mod qui l'a posé, nommée par lui.
+        serveur("poser le bras tenu", s -> brasTenu = AssembliesDeTest.poser(s.overworld(), "axion:test/bras_tenu",
+                positionPanneau(Z_PLAT).add(0.0, 0.5, 0.0), IDENTITE));
+        jusqua("le bras tenu rendu et tenu", 120, mc -> AxionRenderPass.lastFrame().assemblies() == DERRIERE.size() + 2
+                && !brasTenu.controllerForces().isEmpty());
+        une("allumer l'overlay forces",
+                mc -> AxionRenderPass.setOverlay(dev.axion.debug.DebugOverlays.Overlay.FORCES, true));
+        stabiliser("le bras sous l'overlay forces");
+        une("capturer l'overlay forces", mc -> capturer(mc, "adr204_forces.png"));
+        une("juger ADR-204 D10", mc -> jugerOverlayForces());
+        une("éteindre l'overlay forces",
+                mc -> AxionRenderPass.setOverlay(dev.axion.debug.DebugOverlays.Overlay.FORCES, false));
+        serveur("retirer le bras tenu", s -> brasTenu.discard());
+        jusqua("le bras tenu retiré", 120, mc -> AxionRenderPass.lastFrame().assemblies() == DERRIERE.size() + 1);
 
         // ADR-163 D3 : un panneau face à la caméra, dont trois variables pilotent l'apparence par ses pistes —
         // l'émission de sa grille, le rouge de son panneau, la visibilité de sa grille. Le serveur les pose ; le
@@ -2387,6 +2405,10 @@ public final class BancDeRendu {
                 // Aucun siège ni joueur porté dans cette scène : jugés sur le joueur assis (ADR-177 D1) et porté (ADR-178).
                 continue;
             }
+            if (overlay == dev.axion.debug.DebugOverlays.Overlay.FORCES) {
+                // Aucune force dans cette scène : jugé sur le bras tenu (ADR-204 D10).
+                continue;
+            }
             int n = plages.getOrDefault(overlay.rank(), 0);
             vert &= n > 0;
             detail.append(detail.length() == 0 ? "" : ", ").append(overlay.commandName()).append(' ').append(n);
@@ -2753,6 +2775,18 @@ public final class BancDeRendu {
                         + " jambes %.2f (au plus 0,10)",
                 auServeur == null ? "?" : auServeur.gameMode.getGameModeForPlayer().getName(), porte, parcouru, derive,
                 ecartServeur, liens, pas));
+    }
+
+    /**
+     * ADR-204 D10 : allumé sur le bras tenu, l'overlay {@code forces} a tracé la flèche du couple que son contrôleur a
+     * posé au dernier tick, lue au serveur intégré : le client ne prédit pas ce bras.
+     */
+    private static void jugerOverlayForces() {
+        int fleches = AxionRenderPass.debugRangesByOverlay()
+                .getOrDefault(dev.axion.debug.DebugOverlays.Overlay.FORCES.rank(), 0);
+        int forces = brasTenu.controllerForces().size();
+        RAPPORT.noter("ADR-204 D10", fleches > 0 && forces > 0, "overlay forces : " + fleches + " flèche(s) tracée(s), "
+                + forces + " force(s) de contrôleur au dernier tick du serveur");
     }
 
     /** ADR-177 D1 : l'overlay {@code seats} a tracé le siège du joueur assis. */

@@ -1,0 +1,13 @@
+{
+  "schema": 12,
+  "asset": "axion:models/test/deux_corps.gltf",
+  "kind": "vehicle",
+  "bodies": [
+    { "name": "socle", "root_node": "a", "mass": 500.0 },
+    { "name": "bras", "root_node": "b", "mass": 20.0 }
+  ],
+  "joints": [
+    { "name": "gond", "type": "revolute", "a": "socle", "b_node": "b", "anchor": [-1, 0, 0], "axis": [0, 0, 1] }
+  ],
+  "vehicle": { "controllers": ["axion:test/maintien"] }
+}

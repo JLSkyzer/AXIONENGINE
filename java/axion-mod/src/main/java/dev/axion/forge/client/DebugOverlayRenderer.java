@@ -174,6 +174,7 @@ final class DebugOverlayRenderer {
     private int sensorsDrawn;
     private int seatsDrawn;
     private int supportsDrawn;
+    private int forcesDrawn;
 
     /** Couleur de l'emprise d'une assembly retenue, dans {@code culling} (RGB). */
     static final int CULLING_KEPT = 0x40E040;
@@ -298,6 +299,8 @@ final class DebugOverlayRenderer {
         sensorsDrawn = 0;
         seatsDrawn = 0;
         supportsDrawn = 0;
+        forcesDrawn = 0;
+        boolean forces = overlays.isOn(DebugOverlays.Overlay.FORCES);
         boolean supports = overlays.isOn(DebugOverlays.Overlay.SUPPORTS);
         boolean seats = overlays.isOn(DebugOverlays.Overlay.SEATS);
         boolean sensors = overlays.isOn(DebugOverlays.Overlay.SENSORS);
@@ -306,7 +309,7 @@ final class DebugOverlayRenderer {
         boolean culled = overlays.isOn(DebugOverlays.Overlay.CULLING);
         boolean sockets = overlays.isOn(DebugOverlays.Overlay.SOCKETS);
         if (overlays.mask() == 0L || (geometry.ranges().isEmpty() && animation.ranges().isEmpty() && !network && !lod
-                && !culled && !sockets && !sensors && !seats && !supports)) {
+                && !culled && !sockets && !sensors && !seats && !supports && !forces)) {
             return;
         }
         RenderType type = RenderType.lines();
@@ -367,6 +370,22 @@ final class DebugOverlayRenderer {
         if (out != null) {
             frame.buffers().endBatch(type);
         }
+        // forces : les flèches partent souvent de l'intérieur d'un corps (son origine, son centre de masse) ; elles se
+        // voient à travers les maillages, comme les overlays de l'animation.
+        List<dev.axion.debug.ForceArrows.Arrow> arrows = forces ? forceArrows(frame) : List.of();
+        if (!arrows.isEmpty()) {
+            RenderType xray = AxionRenderTypes.XRAY_LINES;
+            VertexConsumer lines = frame.buffers().getBuffer(xray);
+            Vec3 eye = frame.camera();
+            PoseStack.Pose last = pose.last();
+            for (dev.axion.debug.ForceArrows.Arrow arrow : arrows) {
+                emit(lines, last.pose(), last.normal(), scratch,
+                        dev.axion.debug.ForceArrows.segments(arrow, eye.x, eye.y, eye.z), arrow.rgb());
+            }
+            frame.buffers().endBatch(xray);
+            forcesDrawn = arrows.size();
+            drawLabels(frame, arrows);
+        }
         // L'animation, à travers les maillages : la caméra de sa frame moins la caméra courante, en double.
         if (!animation.originRanges().isEmpty()) {
             RenderType xray = AxionRenderTypes.XRAY_LINES;
@@ -381,6 +400,90 @@ final class DebugOverlayRenderer {
             pose.popPose();
             frame.buffers().endBatch(xray);
         }
+    }
+
+    /**
+     * {@code forces} (31.4, ADR-204 D10) : pour chaque assembly dessinée, la poussée de chaque propulseur, à son node et le
+     * long de son axe, et les forces et couples que ses contrôleurs ont posés au dernier tick, de la couleur du mod.
+     */
+    private static List<dev.axion.debug.ForceArrows.Arrow> forceArrows(RenderBackend.Frame frame) {
+        List<dev.axion.debug.ForceArrows.Arrow> arrows = new java.util.ArrayList<>();
+        for (RenderBackend.Assembly assembly : frame.assemblies()) {
+            AxionEntity entity = assembly.entity();
+            AxionEntity.RenderPose shown = entity.renderPose(frame.partialTick());
+            dev.axion.definition.Definition definition = entity.readDefinition();
+            dev.axion.net.AssemblyState state = entity.netState();
+            if (definition != null && state != null && state.vehicle() != null) {
+                float[] levels = state.vehicle().thrusters();
+                List<com.google.gson.JsonObject> thrusters = dev.axion.definition.Thrusters.declared(definition.root());
+                List<String> nodes = entity.assetNodeNames();
+                for (int rank = 0; rank < Math.min(levels.length, thrusters.size()); rank++) {
+                    com.google.gson.JsonObject thruster = thrusters.get(rank);
+                    dev.axion.seat.SeatPlacement.Pose at = thruster.get("node") == null ? null
+                            : entity.nodePoseAt(nodes.indexOf(thruster.get("node").getAsString()), shown);
+                    if (at == null) {
+                        continue;
+                    }
+                    double[] axis = {0.0, 0.0, -1.0};
+                    if (thruster.get("axis") instanceof com.google.gson.JsonArray declared && declared.size() == 3) {
+                        axis = new double[] {declared.get(0).getAsDouble(), declared.get(1).getAsDouble(),
+                            declared.get(2).getAsDouble()};
+                        double norm = Math.sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+                        axis = norm > 1.0e-3 ? new double[] {axis[0] / norm, axis[1] / norm, axis[2] / norm} : axis;
+                    }
+                    float[] q = at.rotation();
+                    dev.axion.debug.ForceArrows.Arrow arrow = dev.axion.debug.ForceArrows.ofThruster(
+                            new double[] {at.x(), at.y(), at.z()}, new double[] {q[0], q[1], q[2], q[3]}, axis,
+                            levels[rank], thruster.get("name") == null ? "" : thruster.get("name").getAsString());
+                    if (arrow != null) {
+                        arrows.add(arrow);
+                    }
+                }
+            }
+            arrows.addAll(dev.axion.debug.ForceArrows.ofControllers(entity.framePoses(shown), controllerForcesOf(entity)));
+        }
+        return arrows;
+    }
+
+    /**
+     * {@return les forces des contrôleurs d'une assembly au dernier tick} Celles que ce client a calculées s'il prédit le
+     * véhicule ; sinon, en partie solo, celles du serveur intégré, publiées d'un bloc ; sinon aucune : un client d'un
+     * serveur dédié ne les reçoit pas (ADR-204 D6, Q3).
+     */
+    private static List<dev.axion.entity.ControllerRunner.Force> controllerForcesOf(AxionEntity entity) {
+        List<dev.axion.entity.ControllerRunner.Force> own = entity.controllerForces();
+        if (!own.isEmpty()) {
+            return own;
+        }
+        net.minecraft.client.server.IntegratedServer server = Minecraft.getInstance().getSingleplayerServer();
+        if (server == null) {
+            return List.of();
+        }
+        net.minecraft.server.level.ServerLevel level = server.getLevel(entity.level().dimension());
+        net.minecraft.world.entity.Entity twin = level == null ? null : level.getEntity(entity.getUUID());
+        return twin instanceof AxionEntity serverSide ? serverSide.controllerForces() : List.of();
+    }
+
+    /** Écrit, à la pointe de chaque flèche, qui l'a posée, face à la caméra et à travers les maillages. */
+    private static void drawLabels(RenderBackend.Frame frame, List<dev.axion.debug.ForceArrows.Arrow> arrows) {
+        Minecraft minecraft = Minecraft.getInstance();
+        net.minecraft.client.gui.Font font = minecraft.font;
+        org.joml.Quaternionf facing = minecraft.gameRenderer.getMainCamera().rotation();
+        PoseStack pose = frame.pose();
+        Vec3 eye = frame.camera();
+        for (dev.axion.debug.ForceArrows.Arrow arrow : arrows) {
+            // Minecraft lit « § » comme un code de couleur, même dans un texte brut (leçon du 2026-12-04).
+            String text = arrow.label().replace('§', '?');
+            double[] tip = arrow.to();
+            pose.pushPose();
+            pose.translate(tip[0] - eye.x, tip[1] - eye.y + 0.2, tip[2] - eye.z);
+            pose.mulPose(facing);
+            pose.scale(-0.025f, -0.025f, 0.025f);
+            font.drawInBatch(text, -font.width(text) / 2f, 0f, 0xFF000000 | arrow.rgb(), false, pose.last().pose(),
+                    frame.buffers(), net.minecraft.client.gui.Font.DisplayMode.SEE_THROUGH, 0, 0xF000F0);
+            pose.popPose();
+        }
+        frame.buffers().endBatch();
     }
 
     /**
@@ -818,6 +921,10 @@ final class DebugOverlayRenderer {
     }
 
     /** {@return les capteurs dessinés à la dernière frame (ADR-174, axe Diagnostic)} */
+    int forcesDrawn() {
+        return forcesDrawn;
+    }
+
     int supportsDrawn() {
         return supportsDrawn;
     }
@@ -885,6 +992,7 @@ final class DebugOverlayRenderer {
             case SENSORS -> SENSOR_COLOR;
             case SEATS -> SEAT_COLOR;
             case SUPPORTS -> SUPPORT_COLOR;
+            case FORCES -> dev.axion.debug.ForceArrows.THRUST_COLOR;
             case WORLD_TILES -> TILE_COLOR;
             case CENTER_OF_MASS -> MASS_COLOR;
             case NETWORK -> NETWORK_RECEIVED;
@@ -932,6 +1040,8 @@ final class DebugOverlayRenderer {
             case SOCKETS -> "axes de chaque socket, là où une attache se prend : rouge x, vert y, bleu z";
             case SENSORS -> "violet : le volume de chaque capteur déclaré, boîte ou sphère, à son node";
             case SUPPORTS -> "turquoise : de la place du joueur porté à l'origine du corps qui le porte, croix à sa place";
+            case FORCES -> "orange : la poussée de chaque propulseur, à son node ; une couleur par mod : les forces et"
+                    + " les couples de ses contrôleurs au dernier tick, nommés par lui ; la longueur sature à 3 blocs";
             case SEATS -> "orange : l'occupant de chaque siège mis à l'échelle, et sa croix à l'œil ; gris : la boîte de"
                     + " collision d'un joueur, que l'échelle ne touche pas";
             case WORLD_TILES -> "gris : les colliders des tuiles du monde";

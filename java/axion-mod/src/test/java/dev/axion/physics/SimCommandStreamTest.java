@@ -75,11 +75,85 @@ class SimCommandStreamTest {
         assertEquals(0.5f, b.getFloat(36), "point.x");
         assertEquals(-0.5f, b.getFloat(44), "point.z");
         assertEquals(1, b.getInt(48), "at_point");
-        // Le payload de 36 octets est aligné à 40 : la seconde commande commence à 56.
+        assertEquals((short) 0xFFFF, b.getShort(52), "le corps racine (ADR-204 D7)");
+        // Le payload de 40 octets : la seconde commande commence à 56.
         assertEquals(SimCommandStream.OP_APPLY_IMPULSE, b.getInt(56), "opcode de la seconde");
         assertEquals(6f, b.getFloat(64 + 16), "vector.z de la seconde");
         assertEquals(0f, b.getFloat(64 + 20), "point.x nul");
         assertEquals(0, b.getInt(64 + 32), "at_point nul");
+    }
+
+    @Test
+    void encodeLeCorpsNommeDUneImpulsionDUneForceEtDUnePose() throws IOException {
+        // ADR-204 D7 : le rang du corps suit le drapeau du point ; ApplyForce de 40 octets, SetKinematic de 56.
+        ByteBuffer b = wrap(new SimCommandStream()
+                .impulse(7, 1, 2, new float[] {1f, 0f, 0f}, null)
+                .force(7, 1, 3, new float[] {0f, 1f, 0f}, new float[] {0f, 0f, 1f})
+                .torque(7, 1, 4, new float[] {0f, 0f, 1f})
+                .setKinematic(7, 1, 5, new double[] {1, 2, 3}, new float[] {0, 0, 0, 1})
+                .toBytes());
+        int at = 8;
+        for (int[] attendu : new int[][] {{SimCommandStream.OP_APPLY_IMPULSE, 2}, {SimCommandStream.OP_APPLY_FORCE, 3},
+            {SimCommandStream.OP_APPLY_TORQUE, 4}}) {
+            assertEquals(attendu[0], b.getInt(at));
+            assertEquals(40, b.getInt(at + 4));
+            assertEquals(attendu[1], b.getShort(at + 8 + 36), "le rang du corps");
+            at += 8 + 40;
+        }
+        assertEquals(SimCommandStream.OP_SET_KINEMATIC, b.getInt(at));
+        assertEquals(56, b.getInt(at + 4));
+        assertEquals(5, b.getShort(at + 8 + 48), "le rang du corps suit la pose");
+
+        String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
+                "commands.rs"), StandardCharsets.UTF_8);
+        Matcher taille = Pattern.compile("impl ApplyForce \\{[^}]*?pub const BYTES: usize = (\\d+);").matcher(rust);
+        assertTrue(taille.find());
+        assertEquals(SimCommandStream.APPLY_IMPULSE_BYTES, Integer.parseInt(taille.group(1)));
+        assertTrue(rust.contains("pub const ROOT_BODY: u16 = 0xFFFF;"));
+    }
+
+    @Test
+    void encodeLesForcesDesCorps() throws IOException {
+        // ADR-204 D7 : SetBodyForces, 16 octets puis des entrées de 40 : rang, repère, drapeau du point, force, point,
+        // couple.
+        ByteBuffer b = wrap(new SimCommandStream()
+                .setBodyForces(7, 1, java.util.List.of(
+                        new SimCommandStream.BodyForce(2, true, new float[] {1, 2, 3}, new float[] {4, 5, 6},
+                                new float[] {7, 8, 9}),
+                        new SimCommandStream.BodyForce(SimCommandStream.ROOT_BODY, false, new float[] {0, -1, 0}, null,
+                                new float[3])))
+                .toBytes());
+        assertEquals(SimCommandStream.OP_SET_BODY_FORCES, b.getInt(8));
+        assertEquals(16 + 2 * 40, b.getInt(12), "payload_len");
+        assertEquals(7, b.getInt(16));
+        assertEquals(2, b.getShort(24), "count");
+        int entree = 16 + 16;
+        assertEquals(2, b.getShort(entree), "rang");
+        assertEquals(1, b.get(entree + 2), "LOCAL");
+        assertEquals(1, b.get(entree + 3), "AT_POINT");
+        assertEquals(1f, b.getFloat(entree + 4));
+        assertEquals(4f, b.getFloat(entree + 16));
+        assertEquals(9f, b.getFloat(entree + 36));
+        entree += 40;
+        assertEquals((short) 0xFFFF, b.getShort(entree), "corps racine");
+        assertEquals(0, b.get(entree + 2), "WORLD");
+        assertEquals(0, b.get(entree + 3), "au centre de masse");
+        assertEquals(-1f, b.getFloat(entree + 8));
+        assertThrows(IllegalArgumentException.class, () -> new SimCommandStream().setBodyForces(7, 1,
+                java.util.Collections.nCopies(65, new SimCommandStream.BodyForce(0, false, new float[3], null,
+                        new float[3]))), "au-delà de 64");
+
+        String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
+                "commands.rs"), StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_BODY_FORCES: u32 = " + SimCommandStream.OP_SET_BODY_FORCES + ";"));
+        assertTrue(rust.contains("pub const MAX_BODY_FORCES: u16 = " + SimCommandStream.MAX_BODY_FORCES + ";"));
+        for (String[] paire : new String[][] {{"SetBodyForces", "" + SimCommandStream.SET_BODY_FORCES_BYTES},
+            {"BodyForce", "" + SimCommandStream.BODY_FORCE_BYTES}}) {
+            Matcher taille = Pattern.compile("impl " + paire[0] + " \\{[^}]*?pub const BYTES: usize = (\\d+);")
+                    .matcher(rust);
+            assertTrue(taille.find(), paire[0]);
+            assertEquals(paire[1], taille.group(1), paire[0]);
+        }
     }
 
     @Test
@@ -400,13 +474,13 @@ class SimCommandStreamTest {
 
     @Test
     void encodeLeGelEtLaPoseDUneFigee() throws IOException {
-        // ADR-183 D3 : SetFrozen, 16 octets ; D4 : SetKinematic, 48 octets.
+        // ADR-183 D3 : SetFrozen, 16 octets ; D4 : SetKinematic, 56 octets depuis le rang du corps (ADR-204 D7).
         byte[] bytes = new SimCommandStream()
                 .setFrozen(7, 3, true)
                 .setKinematic(7, 3, new double[] {1.5, 64.0, -3.25}, new float[] {0f, 1f, 0f, 0f})
                 .setFrozen(7, 3, false)
                 .toBytes();
-        assertEquals(8 + (8 + 16) + (8 + 48) + (8 + 16), bytes.length);
+        assertEquals(8 + (8 + 16) + (8 + 56) + (8 + 16), bytes.length);
         ByteBuffer b = wrap(bytes);
         assertEquals(SimCommandStream.OP_SET_FROZEN, b.getInt(8), "opcode");
         assertEquals(16, b.getInt(12), "payload_len");
@@ -416,11 +490,12 @@ class SimCommandStreamTest {
         assertEquals(0, b.getInt(28), "réservé");
         int pose = 8 + 8 + 16;
         assertEquals(SimCommandStream.OP_SET_KINEMATIC, b.getInt(pose), "opcode");
-        assertEquals(48, b.getInt(pose + 4), "payload_len");
+        assertEquals(56, b.getInt(pose + 4), "payload_len");
         assertEquals(1.5, b.getDouble(pose + 8 + 8), "x");
         assertEquals(-3.25, b.getDouble(pose + 8 + 24), "z");
         assertEquals(1f, b.getFloat(pose + 8 + 36), "rotation.y");
-        assertEquals(0, b.getInt(pose + 8 + 48 + 8 + 8), "rendue au moteur");
+        assertEquals((short) 0xFFFF, b.getShort(pose + 8 + 48), "le corps racine");
+        assertEquals(0, b.getInt(pose + 8 + 56 + 8 + 8), "rendue au moteur");
 
         Path source = Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm", "commands.rs");
         String rust = Files.readString(source, StandardCharsets.UTF_8);

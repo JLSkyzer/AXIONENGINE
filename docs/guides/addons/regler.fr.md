@@ -214,6 +214,31 @@ Ce qu'il **écrit** (`ControllerOutput`), pour ce tick seulement :
 | `modify(paramètre, opération, quantité)` | un modificateur au nom du contrôleur, composé avec les autres ; s'il sortait le paramètre de ses bornes, il est écarté pour ce tick |
 | `wheelTorque(roue, couple)` | le couple d'une roue, en N·m : ajouté à celui du moteur, ou tout le couple d'un véhicule sans `powertrain` |
 | `variable(nom, valeur)` | une variable du véhicule, dans ses bornes : c'est là que vit l'état de ton contrôleur, sauvegardé et envoyé aux joueurs |
+| `force(corps, force, point, repère)` | une force en N sur un corps de `bodies` (`null` : le corps racine), en un point ou au centre de masse (`point` `null`) |
+| `torque(corps, couple, repère)` | un couple en N·m sur ce corps |
+
+Une force et un couple valent les sous-pas du tick, puis s'oublient : un contrôleur qui pousse en continu les redonne à
+chaque tick. Le **repère** dit où ils vivent : `Frame.LOCAL`, celui du corps (son node racine), qui tourne avec lui à
+chaque sous-pas — une tuyère orientable, un stabilisateur — ; `Frame.WORLD`, fixe dans le monde pendant le tick, le
+point étant alors un point du monde au début du tick. Plusieurs sur un même corps s'additionnent, ceux de plusieurs
+contrôleurs aussi, jusqu'à **64 par véhicule et par tick** ; au-delà, le surplus est écarté et le journal nomme ton
+contrôleur et ton mod. Un nom de corps inconnu, une valeur non finie lèvent. Comme le reste de ses sorties, ils sont
+**prédits** chez le conducteur. Un bras tenu à l'horizontale, qui revient quand on le pousse ([ADR-204](../../decisions/ADR-204.md)
+D7) :
+
+```java
+double angle = vue.source("joint.gond.position");      // positif vers le haut
+double vitesse = vue.source("joint.gond.velocity");
+double couple = poidsDuBras * Math.cos(angle) - 3000.0 * angle - 370.0 * vitesse;
+sortie.torque("bras", new Vec3(0, 0, couple), ControllerOutput.Frame.LOCAL);  // autour de l'axe de la charnière
+```
+
+Ce que coûte la lecture des sources — la trame de l'instant, construite à la première lecture — est compté au moteur,
+pas à ton contrôleur ; chaque source suivante ne coûte que sa lecture.
+
+`/axion debug forces on` dessine la poussée de chaque propulseur et ces forces, chacune de la couleur de son mod et
+nommée par lui ; la longueur d'une flèche dit l'intensité sans la mesurer (1,5 bloc à 500 N, au plus 3). Le client
+d'un serveur dédié ne voit que celles du véhicule qu'il conduit.
 
 Il s'enregistre avec le reste de ton contenu, avec le paramètre qu'il lit :
 
@@ -354,6 +379,10 @@ assembly.applyForce(new Vec3(500, 0, 0), assembly.transform().position().add(0, 
 assembly.applyTorque(new Vec3(0, 800, 0));          // en N·m autour des axes du monde
 ```
 
+Chacune vise aussi un **corps nommé** de `bodies` : `assembly.bodies()` les liste dans leur ordre, et
+`applyImpulse("bras", …)`, `applyForce("bras", …)`, `applyTorque("bras", …)` poussent ce corps seul, le point du monde
+ramené à son repère. Un nom inconnu lève en citant les noms de la definition ; `null` vise le corps racine.
+
 Ni les forces ni les impulsions ne sont **prédites** chez un conducteur : sur un véhicule conduit en multijoueur, son
 client les découvre par les corrections du serveur, et l'écran se recale — d'autant plus que la poussée est forte et la
 latence longue. Pour un effet permanent sur un véhicule conduit, un contrôleur de véhicule, prédit, vaut mieux quand
@@ -433,6 +462,9 @@ assembly.setFrozen(true);
 Transform ici = assembly.transform();
 assembly.setKinematicTransform(new Transform(ici.position().add(0, 0.05, 0), ici.rotation(), ici.scale()));
 ```
+
+Un **corps nommé** d'une assembly figée se mène seul : `assembly.setKinematicTransform("bras", pose)` l'amène à sa pose au
+prochain pas, les autres restent où ils sont — le bras d'un manège ; le corps racine, lui, mène tout l'engin.
 
 Menée sur une assembly dynamique, elle lève `IllegalStateException` : pour la déplacer d'un coup, `teleport`. Menée,
 elle porte ce qui se tient dessus et pousse devant elle, sans les blesser, ce que pousse un véhicule qui roule — mobs,

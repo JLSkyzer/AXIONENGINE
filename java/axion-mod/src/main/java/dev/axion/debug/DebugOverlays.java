@@ -66,6 +66,13 @@ public final class DebugOverlays {
          * (ADR-178, axe Diagnostic). Rang 37, au bout du §31.4. En Java seul : le client connaît son support et la pose.
          */
         SUPPORTS("supports", 1L << 37, Source.JAVA),
+        /**
+         * La poussée de chaque propulseur et les forces et couples que les contrôleurs ont posés au dernier tick, chacune
+         * de la couleur du mod qui l'a posée et nommée par lui (ADR-204 D10). Rang 38, au bout du §31.4. En Java seul : la
+         * definition déclare les propulseurs, l'état reçu porte leur niveau, et les forces sont celles que ce client a
+         * calculées pour le véhicule qu'il prédit, ou, en partie solo, celles du serveur.
+         */
+        FORCES("forces", 1L << 38, Source.JAVA),
         /** Les tuiles de collision du monde (C-38, A1). Rang 30. */
         WORLD_TILES("world_tiles", NativeBridge.OVERLAY_WORLD_TILES, Source.PHYSICS),
         /** Le centre de masse de chaque corps (A1). Rang 31. */

@@ -111,6 +111,8 @@ fn impulsion(vector: [f32; 3]) -> Vec<u8> {
         payload.extend_from_slice(&value.to_le_bytes());
     }
     payload.extend_from_slice(&0u32.to_le_bytes()); // at_point : faux
+    payload.extend_from_slice(&u16::MAX.to_le_bytes()); // le corps racine (ADR-204 D7)
+    payload.extend_from_slice(&0u16.to_le_bytes());
     assert_eq!(payload.len(), ApplyForce::BYTES);
     payload
 }

@@ -930,6 +930,7 @@ fn adr183_d4_une_assembly_a_plusieurs_corps_menee_tourne_d_un_bloc() {
         let part = k as f32 / 20.0;
         driver.apply_set_kinematic(
             ASSEMBLY,
+            ax_model::dm::commands::ROOT_BODY,
             DVec3::new(0.0, 10.0, 0.0),
             Quat::IDENTITY.slerp(quart, part),
         );
@@ -991,6 +992,7 @@ fn cout_des_gestes(geste: Geste) -> f64 {
                         Geste::Rien => {}
                         Geste::Force => driver.apply_force(
                             *handle,
+                            ax_model::dm::commands::ROOT_BODY,
                             Vec3::new(0.0, 500.0, 0.0),
                             Vec3::ZERO,
                             false,
@@ -1003,6 +1005,7 @@ fn cout_des_gestes(geste: Geste) -> f64 {
                         ),
                         Geste::Menee => driver.apply_set_kinematic(
                             *handle,
+                            ax_model::dm::commands::ROOT_BODY,
                             DVec3::new(x, 10.0, 0.0),
                             Quat::from_rotation_y(t),
                         ),
@@ -1032,4 +1035,523 @@ fn adr183_cout_des_gestes() {
             (cout - rien) * 1e3 / 64.0
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// ADR-204 D7 : pousser, tourner et mener un corps nommé, par son rang dans `bodies`.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Deux boîtes d'une tonne libres, sans pesanteur : la racine à l'origine, la seconde à deux blocs sur X, tournée de
+/// `turn`.
+fn deux_libres(turn: Quat) -> (SimDriver, Vec<BodyId>) {
+    let mut driver = pilote(128.0, 2048);
+    let mut second = corps(3, Vec3::new(2.0, 0.0, 0.0));
+    second.rotation = turn;
+    let ids = creer(
+        &mut driver,
+        ASSEMBLY,
+        spawn([0.0, 10.0, 0.0], Quat::IDENTITY),
+        &[corps(0, Vec3::ZERO), second],
+        false,
+    )
+    .expect("assembly créée");
+    (driver, ids)
+}
+
+fn vitesse(driver: &mut SimDriver, body: BodyId) -> Vec3 {
+    driver.world_mut(0).unwrap().velocity(body).unwrap()
+}
+
+fn vitesse_angulaire(driver: &mut SimDriver, body: BodyId) -> Vec3 {
+    driver.world_mut(0).unwrap().angular_velocity(body).unwrap()
+}
+
+/// Proche à 2 % près d'un vecteur attendu, et nul ailleurs : une borne des deux côtés.
+fn vers(mesure: Vec3, attendu: Vec3, quoi: &str) {
+    assert!(
+        (mesure - attendu).length() <= 0.02 * attendu.length().max(1e-3),
+        "{quoi} : {mesure:?}, attendu {attendu:?}"
+    );
+}
+
+#[test]
+fn adr204_d7_une_force_vise_le_corps_de_son_rang() {
+    // 1 000 N pendant un tick (trois sous-pas de 1/60 s) sur une tonne : 0,05 m/s.
+    let attendu = Vec3::new(0.05, 0.0, 0.0);
+    let (mut driver, ids) = deux_libres(Quat::IDENTITY);
+    driver.apply_force(ASSEMBLY, 1, Vec3::new(1000.0, 0.0, 0.0), Vec3::ZERO, false);
+    driver.advance_all(0.05);
+    vers(vitesse(&mut driver, ids[1]), attendu, "le corps de rang 1");
+    vers(
+        vitesse(&mut driver, ids[0]),
+        Vec3::ZERO,
+        "la racine ne bouge pas",
+    );
+
+    let (mut driver, ids) = deux_libres(Quat::IDENTITY);
+    driver.apply_force(
+        ASSEMBLY,
+        ax_model::dm::commands::ROOT_BODY,
+        Vec3::new(1000.0, 0.0, 0.0),
+        Vec3::ZERO,
+        false,
+    );
+    driver.advance_all(0.05);
+    vers(vitesse(&mut driver, ids[0]), attendu, "le corps racine");
+    vers(
+        vitesse(&mut driver, ids[1]),
+        Vec3::ZERO,
+        "le second ne bouge pas",
+    );
+
+    // Un rang inconnu : rien.
+    let (mut driver, ids) = deux_libres(Quat::IDENTITY);
+    driver.apply_force(ASSEMBLY, 2, Vec3::new(1000.0, 0.0, 0.0), Vec3::ZERO, false);
+    driver.apply_torque(ASSEMBLY, 9, Vec3::new(0.0, 1000.0, 0.0));
+    driver.apply_impulse(ASSEMBLY, 7, Vec3::new(1000.0, 0.0, 0.0), Vec3::ZERO, false);
+    driver.advance_all(0.05);
+    for id in ids {
+        assert_eq!(
+            vitesse(&mut driver, id),
+            Vec3::ZERO,
+            "aucun corps de ce rang"
+        );
+    }
+
+    // Impulsion et couple sur le second corps : 1 000 N·s font 1 m/s ; 1 000 N·m pendant un tick sur un moment
+    // d'inertie de 1000 / 6 kg·m² font 0,3 rad/s.
+    let (mut driver, ids) = deux_libres(Quat::IDENTITY);
+    driver.apply_impulse(ASSEMBLY, 1, Vec3::new(0.0, 0.0, 1000.0), Vec3::ZERO, false);
+    driver.apply_torque(ASSEMBLY, 1, Vec3::new(0.0, 1000.0, 0.0));
+    driver.advance_all(0.05);
+    vers(
+        vitesse(&mut driver, ids[1]),
+        Vec3::new(0.0, 0.0, 1.0),
+        "l'impulsion",
+    );
+    vers(
+        vitesse_angulaire(&mut driver, ids[1]),
+        Vec3::new(0.0, 0.3, 0.0),
+        "le couple",
+    );
+    vers(vitesse(&mut driver, ids[0]), Vec3::ZERO, "la racine reste");
+}
+
+/// Une entrée de `SET_BODY_FORCES` : rang du corps, repère, drapeaux, force, point, couple.
+type Entree = (u16, u8, u8, [f32; 3], [f32; 3], [f32; 3]);
+
+/// Un flux de commandes d'un seul `SET_BODY_FORCES`.
+fn flux_des_forces(handle: Handle, entrees: &[Entree]) -> Vec<u8> {
+    use ax_model::dm::commands::{opcode, CommandStreamHeader};
+    let mut payload = handle.index.to_le_bytes().to_vec();
+    payload.extend_from_slice(&handle.generation.to_le_bytes());
+    payload.extend_from_slice(&u16::try_from(entrees.len()).unwrap().to_le_bytes());
+    payload.extend_from_slice(&[0u8; 6]);
+    for (corps, repere, drapeaux, force, point, couple) in entrees {
+        payload.extend_from_slice(&corps.to_le_bytes());
+        payload.push(*repere);
+        payload.push(*drapeaux);
+        for valeur in force.iter().chain(point).chain(couple) {
+            payload.extend_from_slice(&valeur.to_le_bytes());
+        }
+    }
+    let mut bytes = CommandStreamHeader::CURRENT_SCHEMA.to_le_bytes().to_vec();
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    bytes.extend_from_slice(&opcode::SET_BODY_FORCES.to_le_bytes());
+    bytes.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_le_bytes());
+    bytes.extend_from_slice(&payload);
+    while !bytes.len().is_multiple_of(8) {
+        bytes.push(0);
+    }
+    bytes
+}
+
+#[test]
+fn adr204_d7_set_body_forces_tourne_une_force_locale_avec_le_corps() {
+    use ax_model::dm::commands::{body_force_flags, body_force_frame};
+    // Le second corps tourné d'un quart de tour autour de Y : son +X est le −Z du monde.
+    let quart = Quat::from_rotation_y(core::f32::consts::FRAC_PI_2);
+    let pousse = |repere: u8| {
+        let (mut driver, ids) = deux_libres(quart);
+        let bytes = flux_des_forces(
+            ASSEMBLY,
+            &[(1, repere, 0, [1000.0, 0.0, 0.0], [0.0; 3], [0.0; 3])],
+        );
+        let outcome = ax_physics::apply_command_stream(&mut driver, &bytes, 1).unwrap();
+        assert_eq!((outcome.applied, outcome.ignored), (1, 0));
+        driver.advance_all(0.05);
+        let v = vitesse(&mut driver, ids[1]);
+        vers(vitesse(&mut driver, ids[0]), Vec3::ZERO, "la racine reste");
+        v
+    };
+    vers(
+        pousse(body_force_frame::LOCAL),
+        Vec3::new(0.0, 0.0, -0.05),
+        "repère du corps",
+    );
+    vers(
+        pousse(body_force_frame::WORLD),
+        Vec3::new(0.05, 0.0, 0.0),
+        "repère du monde",
+    );
+
+    // Un couple local autour de +X du corps tourne autour de −Z du monde ; deux entrées sur le même corps s'additionnent.
+    let (mut driver, ids) = deux_libres(quart);
+    let couple = (
+        1,
+        body_force_frame::LOCAL,
+        0,
+        [0.0; 3],
+        [0.0; 3],
+        [500.0, 0.0, 0.0],
+    );
+    let bytes = flux_des_forces(ASSEMBLY, &[couple, couple]);
+    ax_physics::apply_command_stream(&mut driver, &bytes, 1).unwrap();
+    driver.advance_all(0.05);
+    vers(
+        vitesse_angulaire(&mut driver, ids[1]),
+        Vec3::new(0.0, 0.0, -0.3),
+        "couple local additionné",
+    );
+
+    // Au point : une force à un bloc du centre, le long de +Y du corps, le fait aussi tourner ; le rang ROOT_BODY vise
+    // la racine.
+    let (mut driver, ids) = deux_libres(Quat::IDENTITY);
+    let bytes = flux_des_forces(
+        ASSEMBLY,
+        &[(
+            ax_model::dm::commands::ROOT_BODY,
+            body_force_frame::WORLD,
+            body_force_flags::AT_POINT,
+            [1000.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0; 3],
+        )],
+    );
+    ax_physics::apply_command_stream(&mut driver, &bytes, 1).unwrap();
+    driver.advance_all(0.05);
+    vers(
+        vitesse(&mut driver, ids[0]),
+        Vec3::new(0.05, 0.0, 0.0),
+        "au point",
+    );
+    assert!(
+        vitesse_angulaire(&mut driver, ids[0]).z < -0.1,
+        "au-dessus du centre, elle fait tourner vers −Z : {:?}",
+        vitesse_angulaire(&mut driver, ids[0])
+    );
+}
+
+#[test]
+fn adr204_d7_les_forces_d_un_tick_s_oublient_au_suivant() {
+    use ax_model::dm::commands::body_force_frame;
+    let (mut driver, ids) = deux_libres(Quat::IDENTITY);
+    let bytes = flux_des_forces(
+        ASSEMBLY,
+        &[(
+            1,
+            body_force_frame::WORLD,
+            0,
+            [1000.0, 0.0, 0.0],
+            [0.0; 3],
+            [0.0; 3],
+        )],
+    );
+    ax_physics::apply_command_stream(&mut driver, &bytes, 1).unwrap();
+    driver.advance_all(0.05);
+    let apres_un = vitesse(&mut driver, ids[1]);
+    driver.advance_all(0.05);
+    driver.advance_all(0.05);
+    vers(
+        vitesse(&mut driver, ids[1]),
+        apres_un,
+        "sans nouvel envoi, plus de force",
+    );
+}
+
+#[test]
+fn adr204_d7_set_body_forces_refuse_un_flux_hors_bornes() {
+    use ax_model::dm::commands::{body_force_frame, MAX_BODY_FORCES};
+    let (mut driver, ids) = deux_libres(Quat::IDENTITY);
+    let une = (
+        1,
+        body_force_frame::WORLD,
+        0,
+        [1000.0, 0.0, 0.0],
+        [0.0; 3],
+        [0.0; 3],
+    );
+    let trop = vec![une; usize::from(MAX_BODY_FORCES) + 1];
+    assert_eq!(
+        ax_physics::apply_command_stream(&mut driver, &flux_des_forces(ASSEMBLY, &trop), 1),
+        Err(ax_physics::CommandError::InvalidField),
+        "au-delà de 64 entrées"
+    );
+    let juste = vec![une; usize::from(MAX_BODY_FORCES)];
+    assert!(
+        ax_physics::apply_command_stream(&mut driver, &flux_des_forces(ASSEMBLY, &juste), 1)
+            .is_ok()
+    );
+    driver.advance_all(0.05);
+    vers(
+        vitesse(&mut driver, ids[1]),
+        Vec3::new(64.0 * 0.05, 0.0, 0.0),
+        "les 64 entrées s'additionnent",
+    );
+    // Un repère inconnu, un rang inconnu, une valeur non finie : écartés, sans toucher aux autres.
+    let (mut driver, ids2) = deux_libres(Quat::IDENTITY);
+    let bytes = flux_des_forces(
+        ASSEMBLY,
+        &[
+            (1, 7, 0, [1000.0, 0.0, 0.0], [0.0; 3], [0.0; 3]),
+            (
+                4,
+                body_force_frame::WORLD,
+                0,
+                [1000.0, 0.0, 0.0],
+                [0.0; 3],
+                [0.0; 3],
+            ),
+            (
+                1,
+                body_force_frame::WORLD,
+                0,
+                [f32::NAN, 0.0, 0.0],
+                [0.0; 3],
+                [0.0; 3],
+            ),
+            (
+                1,
+                body_force_frame::WORLD,
+                0,
+                [1000.0, 0.0, 0.0],
+                [0.0; 3],
+                [0.0, f32::INFINITY, 0.0],
+            ),
+            (
+                0,
+                body_force_frame::WORLD,
+                0,
+                [0.0, 1000.0, 0.0],
+                [0.0; 3],
+                [0.0; 3],
+            ),
+        ],
+    );
+    ax_physics::apply_command_stream(&mut driver, &bytes, 1).unwrap();
+    driver.advance_all(0.05);
+    vers(
+        vitesse(&mut driver, ids2[1]),
+        Vec3::ZERO,
+        "rien de valable sur le second",
+    );
+    vers(
+        vitesse(&mut driver, ids2[0]),
+        Vec3::new(0.0, 0.05, 0.0),
+        "le rang 0 vise la racine",
+    );
+}
+
+#[test]
+fn adr204_d7_un_corps_nomme_se_mene_seul_sur_une_assembly_figee() {
+    let (mut driver, ids) = deux_libres(Quat::IDENTITY);
+    let racine = position(&mut driver, ids[0]);
+    let cible = DVec3::new(2.0, 13.0, 1.0);
+    // Vivante, rien : seule une assembly figée se mène (Q4).
+    driver.apply_set_kinematic(ASSEMBLY, 1, cible, Quat::IDENTITY);
+    driver.advance_all(0.05);
+    assert!(
+        (position(&mut driver, ids[1]) - Vec3::new(2.0, 10.0, 0.0)).length() < 1e-3,
+        "vivante, elle ne se mène pas"
+    );
+    assert!(driver.set_frozen(ASSEMBLY, true));
+    let quart = Quat::from_rotation_y(core::f32::consts::FRAC_PI_2);
+    driver.apply_set_kinematic(ASSEMBLY, 1, cible, quart);
+    driver.advance_all(0.05);
+    let second = driver.world_mut(0).unwrap().pose(ids[1]).unwrap();
+    assert!(
+        (second.translation - cible.as_vec3()).length() < 1e-3,
+        "le corps de rang 1 arrive : {:?}",
+        second.translation
+    );
+    assert!(second.rotation.angle_between(quart) < 1e-3, "et tourne");
+    assert!(
+        (position(&mut driver, ids[0]) - racine).length() < 1e-6,
+        "la racine reste où elle est"
+    );
+    // Un rang inconnu : rien.
+    driver.apply_set_kinematic(ASSEMBLY, 6, DVec3::new(9.0, 9.0, 9.0), Quat::IDENTITY);
+    driver.advance_all(0.05);
+    assert!((position(&mut driver, ids[1]) - cible.as_vec3()).length() < 1e-3);
+
+    // Le rang 0 est le corps racine : il mène l'assembly entière, comme sans rang ; un corps mené au même pas arrive
+    // à sa propre pose, la racine à la sienne.
+    driver.apply_set_kinematic(ASSEMBLY, 0, DVec3::new(0.0, 20.0, 0.0), Quat::IDENTITY);
+    driver.advance_all(0.05);
+    let ecart = position(&mut driver, ids[1]) - position(&mut driver, ids[0]);
+    assert!(
+        (ecart - (cible.as_vec3() - racine)).length() < 1e-3,
+        "le rang 0 mène tout d'un bloc : {ecart:?}"
+    );
+    driver.apply_set_kinematic(ASSEMBLY, 0, DVec3::new(0.0, 30.0, 0.0), Quat::IDENTITY);
+    driver.apply_set_kinematic(ASSEMBLY, 1, DVec3::new(5.0, 30.0, 0.0), Quat::IDENTITY);
+    driver.advance_all(0.05);
+    assert!(
+        (position(&mut driver, ids[0]) - Vec3::new(0.0, 30.0, 0.0)).length() < 1e-3,
+        "la racine arrive à sa pose"
+    );
+    assert!(
+        (position(&mut driver, ids[1]) - Vec3::new(5.0, 30.0, 0.0)).length() < 1e-3,
+        "le corps nommé à la sienne"
+    );
+}
+
+#[test]
+fn adr204_d7_un_corps_que_le_gel_ne_tient_pas_ne_se_mene_pas() {
+    // Un corps cinématique d'une assembly figée n'est pas tenu par le gel : il ne se mène pas par elle.
+    let mut driver = pilote(128.0, 2048);
+    let mut second = corps(3, Vec3::new(2.0, 0.0, 0.0));
+    second.kind = BodyKind::Kinematic;
+    second.desc = BodyDesc::undeclared(1);
+    let ids = creer(
+        &mut driver,
+        ASSEMBLY,
+        spawn([0.0, 10.0, 0.0], Quat::IDENTITY),
+        &[corps(0, Vec3::ZERO), second],
+        false,
+    )
+    .expect("assembly créée");
+    assert!(driver.set_frozen(ASSEMBLY, true));
+    driver.apply_set_kinematic(ASSEMBLY, 1, DVec3::new(2.0, 15.0, 0.0), Quat::IDENTITY);
+    driver.advance_all(0.05);
+    assert!(
+        (position(&mut driver, ids[1]) - Vec3::new(2.0, 10.0, 0.0)).length() < 1e-4,
+        "le corps cinématique reste"
+    );
+}
+
+/// Un bras d'une tonne, à deux blocs d'une charnière d'axe Z sur une racine statique, sous la pesanteur.
+fn bras(driver: &mut SimDriver) -> Vec<BodyId> {
+    driver.apply_dimension_env(0, Vec3::new(0.0, -9.81, 0.0), Vec3::ZERO, None);
+    let b_at = Vec3::new(2.0, 0.0, 0.0);
+    let mut racine = corps(0, Vec3::ZERO);
+    racine.kind = BodyKind::Static;
+    racine.desc = BodyDesc::undeclared(0);
+    let mut joint = soudure(0, 1, b_at);
+    let frame = Quat::from_rotation_arc(Vec3::X, Vec3::Z);
+    joint.spec.kind = JointKind::Revolute;
+    joint.spec.frame_a = (Vec3::ZERO, frame);
+    joint.spec.frame_b = (-b_at, frame);
+    driver
+        .create_assembly_bodies(
+            0,
+            ASSEMBLY,
+            spawn([0.0, 64.0, 0.0], Quat::IDENTITY),
+            &[racine, corps(1, b_at)],
+            &[joint],
+            CollisionGroups::ALL,
+            0.0,
+            false,
+        )
+        .expect("assembly valide")
+}
+
+/// La trajectoire de l'angle du bras sur `ticks` ticks : un régulateur qui lit la position et la vitesse du joint au
+/// début de chaque tick et pose un couple local d'axe Z par `SET_BODY_FORCES` (s'il est `tenu`), une poussée vers le bas
+/// au tick 20.
+fn trajectoire_du_bras(tenu: bool, ticks: usize) -> Vec<f32> {
+    use ax_model::dm::commands::body_force_frame;
+    let mut driver = pilote(128.0, 2048);
+    let ids = bras(&mut driver);
+    let poids = 1000.0 * 9.81 * 2.0;
+    let mut angles = Vec::with_capacity(ticks);
+    for tick in 0..ticks {
+        let etats = driver.collect_reports().joints;
+        let (position, vitesse) = etats
+            .first()
+            .map_or((0.0, 0.0), |e| (e.position, e.velocity));
+        angles.push(position);
+        if tenu {
+            let couple = poids * position.cos() - 100_000.0 * position - 40_000.0 * vitesse;
+            let bytes = flux_des_forces(
+                ASSEMBLY,
+                &[(
+                    1,
+                    body_force_frame::LOCAL,
+                    0,
+                    [0.0; 3],
+                    [0.0; 3],
+                    [0.0, 0.0, couple],
+                )],
+            );
+            ax_physics::apply_command_stream(&mut driver, &bytes, 1).unwrap();
+        }
+        if tick == 20 {
+            driver.apply_impulse(ASSEMBLY, 1, Vec3::new(0.0, -2000.0, 0.0), Vec3::ZERO, false);
+        }
+        driver.advance_all(0.05);
+    }
+    let _ = ids;
+    angles
+}
+
+#[test]
+fn adr204_d7_un_bras_tenu_par_un_regulateur_revient_apres_une_poussee() {
+    // La preuve de la tranche 4, au natif : tenu à l'horizontale, poussé, il revient.
+    let tenu = trajectoire_du_bras(true, 100);
+    let avant = tenu[15..20].iter().fold(0f32, |m, a| m.max(a.abs()));
+    assert!(avant < 0.02, "tenu avant la poussée : {avant}");
+    let ecart = tenu[21..40].iter().fold(0f32, |m, a| m.min(*a));
+    assert!(ecart < -0.05, "la poussée l'écarte vers le bas : {ecart}");
+    let fin = tenu[80..].iter().fold(0f32, |m, a| m.max(a.abs()));
+    assert!(fin < 0.01, "il revient à l'horizontale : {fin}");
+    // Témoin sans régulateur : le bras tombe.
+    let libre = trajectoire_du_bras(false, 40);
+    assert!(
+        libre[19] < -0.5,
+        "sans régulateur, il tombe : {}",
+        libre[19]
+    );
+}
+
+#[test]
+fn adr204_d7_deux_mondes_aux_memes_forces_restent_aux_memes_bits() {
+    // Le serveur et le monde prédit reçoivent les mêmes sorties de contrôleur : mêmes bits (C-16).
+    let pose_finale = || {
+        use ax_model::dm::commands::body_force_frame;
+        let mut driver = pilote(128.0, 2048);
+        let ids = bras(&mut driver);
+        for tick in 0..40u16 {
+            let t = f32::from(tick);
+            let bytes = flux_des_forces(
+                ASSEMBLY,
+                &[
+                    (
+                        1,
+                        body_force_frame::LOCAL,
+                        1,
+                        [0.0, 50.0 * t, 0.0],
+                        [0.5, 0.0, 0.0],
+                        [0.0, 0.0, 20_000.0],
+                    ),
+                    (
+                        1,
+                        body_force_frame::WORLD,
+                        0,
+                        [10.0 * t, 0.0, 0.0],
+                        [0.0; 3],
+                        [0.0; 3],
+                    ),
+                ],
+            );
+            ax_physics::apply_command_stream(&mut driver, &bytes, 1).unwrap();
+            driver.advance_all(0.05);
+        }
+        let pose = driver.world_mut(0).unwrap().pose(ids[1]).unwrap();
+        (
+            pose.translation.to_array().map(f32::to_bits),
+            pose.rotation.to_array().map(f32::to_bits),
+        )
+    };
+    assert_eq!(pose_finale(), pose_finale());
 }

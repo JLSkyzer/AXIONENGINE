@@ -20,7 +20,8 @@ import java.util.function.LongSupplier;
  * <p><strong>Un appel</strong> : chaque contrôleur d'un véhicule lit le même état du début du tick et écrit dans sa
  * propre sortie. Ce qu'il écrit ne vaut que s'il rend la main normalement ; une exception écarte ses sorties du tick.
  * Puis les sorties s'assemblent dans l'ordre des contrôleurs : les modificateurs (cause : l'identifiant du
- * contrôleur), le couple de chaque roue (sommé), les écritures de variables.
+ * contrôleur), le couple de chaque roue (sommé), les écritures de variables, les forces et les couples sur les corps
+ * (ADR-204 D7), au plus {@value #MAX_FORCES} par véhicule et par tick.
  *
  * <p><strong>Sa santé</strong> : un appel qui dépasse le budget, ou qui lève une exception, compte une faute ; un appel
  * sain remet le compte à zéro. Au nombre de fautes consécutives toléré, le contrôleur est désactivé pour la session,
@@ -31,6 +32,48 @@ public final class ControllerRunner {
 
     /** Une exception se journalise au plus une fois par seconde et par contrôleur. */
     private static final long EXCEPTION_LOG_NANOS = 1_000_000_000L;
+
+    /** Au plus ce nombre de forces et de couples par véhicule et par tick, tous contrôleurs confondus (ADR-204 D7). */
+    public static final int MAX_FORCES = 64;
+
+    /** Le rang qui désigne le corps racine ({@code ROOT_BODY} du natif). */
+    public static final int ROOT_BODY = 0xFFFF;
+
+    /**
+     * Une force et un couple qu'un contrôleur pose sur un corps pour ce tick (ADR-204 D7).
+     *
+     * @param controller l'identifiant du contrôleur
+     * @param owner son mod
+     * @param body le rang du corps dans {@code bodies}, {@link #ROOT_BODY} pour le corps racine
+     * @param local vrai : force, couple au repère du corps, qui tournent avec lui ; faux : au monde
+     * @param force la force, en N
+     * @param point son point d'application dans le repère du corps, ou {@code null} : au centre de masse
+     * @param torque le couple, en N·m
+     */
+    public record Force(String controller, String owner, int body, boolean local, float[] force, float[] point,
+            float[] torque) {
+        /** Copie les vecteurs. */
+        public Force {
+            force = force.clone();
+            torque = torque.clone();
+            point = point == null ? null : point.clone();
+        }
+
+        @Override
+        public float[] force() {
+            return force.clone();
+        }
+
+        @Override
+        public float[] point() {
+            return point == null ? null : point.clone();
+        }
+
+        @Override
+        public float[] torque() {
+            return torque.clone();
+        }
+    }
 
     /**
      * Le budget d'un contrôleur (options {@code [vehicle]}).
@@ -87,9 +130,10 @@ public final class ControllerRunner {
      * @param writes les écritures de variables, dans l'ordre des contrôleurs
      * @param journal les lignes à journaliser : exceptions, à débit limité, et désactivations
      * @param blamed le mod de chaque ligne du journal (ADR-191 D2)
+     * @param forces les forces et les couples sur les corps, dans l'ordre des contrôleurs, au plus {@link #MAX_FORCES}
      */
     public record Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal,
-            Map<String, String> blamed) {
+            Map<String, String> blamed, List<Force> forces) {
         /** Copie les listes et le tableau. */
         public Outcome {
             modifiers = List.copyOf(modifiers);
@@ -97,6 +141,13 @@ public final class ControllerRunner {
             writes = List.copyOf(writes);
             blamed = Map.copyOf(blamed);
             journal = List.copyOf(journal);
+            forces = List.copyOf(forces);
+        }
+
+        /** Des sorties sans force sur les corps. */
+        public Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal,
+                Map<String, String> blamed) {
+            this(modifiers, torques, writes, journal, blamed, List.of());
         }
 
         @Override
@@ -121,6 +172,8 @@ public final class ControllerRunner {
         private String reason;
         private long exceptionLoggedAt = Long.MIN_VALUE;
         private int exceptionsHushed;
+        private long dropLoggedAt = Long.MIN_VALUE;
+        private int dropsHushed;
 
         private Health(String owner) {
             this.owner = owner;
@@ -157,6 +210,20 @@ public final class ControllerRunner {
      * @return les sorties assemblées
      */
     public Outcome run(List<VehicleExtensions.Controller> controllers, VehicleSnapshot view) {
+        return run(controllers, view, List.of());
+    }
+
+    /**
+     * Fait tourner les contrôleurs d'un véhicule pour un tick, ses corps nommés connus (ADR-204 D7).
+     *
+     * @param controllers ses contrôleurs, dans leur ordre : ceux de sa definition, puis ceux de l'API
+     * @param view son état au début du tick
+     * @param bodies les noms des corps de {@code bodies} de sa definition, rang par rang ; {@code null} pour un corps
+     *     sans nom
+     * @return les sorties assemblées
+     */
+    public Outcome run(List<VehicleExtensions.Controller> controllers, VehicleSnapshot view, List<String> bodies) {
+        List<Force> forces = new ArrayList<>();
         List<Modifier> modifiers = new ArrayList<>();
         float[] torques = new float[view.wheels().size()];
         List<Write> writes = new ArrayList<>();
@@ -167,15 +234,17 @@ public final class ControllerRunner {
             if (state.reason != null) {
                 continue;
             }
-            Output out = new Output(controller.id(), view);
+            Output out = new Output(controller.id(), controller.owner(), view, bodies);
             Throwable failure = null;
+            long prepared = view.preparationNanos();
             long start = clock.getAsLong();
             try {
                 controller.controller().control(view, out);
             } catch (Exception | LinkageError | StackOverflowError thrown) {
                 failure = thrown;
             }
-            long spent = clock.getAsLong() - start;
+            // La trame des sources, construite à la première lecture, est le travail du moteur (ADR-204, tranche 4).
+            long spent = Math.max(0L, clock.getAsLong() - start - (view.preparationNanos() - prepared));
             out.closed = true;
             int told = journal.size();
             measure(controller, state, spent, failure, journal);
@@ -190,8 +259,30 @@ public final class ControllerRunner {
             for (Map.Entry<String, Double> write : out.variables.entrySet()) {
                 writes.add(new Write(controller.id(), write.getKey(), write.getValue()));
             }
+            int kept = Math.max(0, Math.min(out.forces.size(), MAX_FORCES - forces.size()));
+            forces.addAll(out.forces.subList(0, kept));
+            int dropped = out.forces.size() - kept + out.overflow;
+            if (dropped > 0) {
+                told = journal.size();
+                dropped(controller, state, dropped, journal);
+                journal.subList(told, journal.size()).forEach(line -> blamed.put(line, controller.owner()));
+            }
         }
-        return new Outcome(modifiers, torques, writes, journal, blamed);
+        return new Outcome(modifiers, torques, writes, journal, blamed, forces);
+    }
+
+    /** Dit, au plus une fois par seconde et par contrôleur, les forces écartées au-delà du plafond (ADR-204 D7). */
+    private void dropped(VehicleExtensions.Controller controller, Health state, int dropped, List<String> journal) {
+        long now = clock.getAsLong();
+        if (state.dropLoggedAt != Long.MIN_VALUE && now - state.dropLoggedAt < EXCEPTION_LOG_NANOS) {
+            state.dropsHushed += dropped;
+            return;
+        }
+        journal.add("contrôleur " + controller.id() + " (mod " + controller.owner() + ") : " + dropped
+                + " force(s) ou couple(s) écarté(s) ce tick, au-delà de " + MAX_FORCES + " par véhicule et par tick"
+                + (state.dropsHushed == 0 ? "" : " ; " + state.dropsHushed + " autre(s) tue(s) depuis la précédente"));
+        state.dropLoggedAt = now;
+        state.dropsHushed = 0;
     }
 
     /** Compte l'appel, sa durée et sa faute éventuelle ; désactive le contrôleur à la dernière tolérée. */
@@ -261,16 +352,99 @@ public final class ControllerRunner {
     /** Ce qu'un contrôleur écrit pendant un appel. */
     private static final class Output implements ControllerOutput {
         private final String cause;
+        private final String owner;
         private final VehicleSnapshot view;
+        private final List<String> bodies;
         private final Map<String, Modifier> modifiers = new LinkedHashMap<>();
         private final float[] torques;
         private final Map<String, Double> variables = new LinkedHashMap<>();
+        private final List<Force> forces = new ArrayList<>();
+        /** Les forces posées au-delà de ce qu'un tick peut garder : comptées, pas gardées. */
+        private int overflow;
         private boolean closed;
 
-        private Output(String cause, VehicleSnapshot view) {
+        private Output(String cause, String owner, VehicleSnapshot view, List<String> bodies) {
             this.cause = cause;
+            this.owner = owner;
             this.view = view;
+            this.bodies = bodies;
             torques = new float[view.wheels().size()];
+        }
+
+        @Override
+        public void force(String body, net.minecraft.world.phys.Vec3 force, net.minecraft.world.phys.Vec3 point,
+                Frame frame) {
+            open();
+            Objects.requireNonNull(force, "force");
+            Objects.requireNonNull(frame, "frame");
+            int rank = rank(body);
+            float[] vector = floats("force", force);
+            float[] local = null;
+            if (point != null) {
+                local = frame == Frame.LOCAL ? floats("point", point) : onBody(body, point);
+            }
+            add(new Force(cause, owner, rank, frame == Frame.LOCAL, vector, local, new float[3]));
+        }
+
+        @Override
+        public void torque(String body, net.minecraft.world.phys.Vec3 torque, Frame frame) {
+            open();
+            Objects.requireNonNull(torque, "torque");
+            Objects.requireNonNull(frame, "frame");
+            int rank = rank(body);
+            add(new Force(cause, owner, rank, frame == Frame.LOCAL, new float[3], null, floats("couple", torque)));
+        }
+
+        private void add(Force entry) {
+            if (forces.size() < MAX_FORCES) {
+                forces.add(entry);
+            } else {
+                overflow++;
+            }
+        }
+
+        /** Le rang d'un corps nommé, {@link #ROOT_BODY} pour {@code null} ; lève pour un nom que le véhicule n'a pas. */
+        private int rank(String body) {
+            if (body == null) {
+                return ROOT_BODY;
+            }
+            int rank = bodies.indexOf(body);
+            if (rank < 0) {
+                throw new IllegalArgumentException("corps « " + body + " » inconnu de ce véhicule ; ses corps : "
+                        + String.join(", ", bodies.stream().filter(Objects::nonNull).toList()));
+            }
+            return rank;
+        }
+
+        /** Un point du monde au repère du corps, à sa pose du début du tick, celle que la vue lit. */
+        private float[] onBody(String body, net.minecraft.world.phys.Vec3 point) {
+            floats("point", point);
+            dev.axion.api.vehicle.BodyView pose;
+            try {
+                pose = body == null ? view.body() : view.body(body);
+            } catch (UnsupportedOperationException unknown) {
+                throw new IllegalStateException("point du monde sur « " + (body == null ? "corps racine" : body)
+                        + " » : la vue de ce tick ne sait pas la pose du corps", unknown);
+            }
+            double[] at = pose.position();
+            double[] q = pose.rotation();
+            org.joml.Vector3d local = new org.joml.Quaterniond(q[0], q[1], q[2], q[3]).conjugate()
+                    .transform(new org.joml.Vector3d(point.x - at[0], point.y - at[1], point.z - at[2]));
+            return floats("point", new net.minecraft.world.phys.Vec3(local.x, local.y, local.z));
+        }
+
+        /** Les trois composantes en {@code float} ; lève si l'une n'est pas finie ou dépasse ce qu'un float porte. */
+        private static float[] floats(String what, net.minecraft.world.phys.Vec3 v) {
+            double[] values = {v.x, v.y, v.z};
+            float[] out = new float[3];
+            for (int axis = 0; axis < 3; axis++) {
+                if (!Double.isFinite(values[axis]) || Math.abs(values[axis]) > Float.MAX_VALUE) {
+                    throw new IllegalArgumentException(what + " " + v
+                            + " : composante non finie ou hors de ce que le moteur physique porte");
+                }
+                out[axis] = (float) values[axis];
+            }
+            return out;
         }
 
         private void open() {

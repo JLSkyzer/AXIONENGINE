@@ -1176,7 +1176,7 @@ public final class ClientPrediction {
         dev.axion.entity.VehicleSnapshot seen = view;
         view = view.withSources(vehicle.sources(() -> predictedFrame(seen, values, input)));
         vehicle.predictView(view);
-        dev.axion.entity.ControllerRunner.Outcome outcome = control.run(attached, view);
+        dev.axion.entity.ControllerRunner.Outcome outcome = control.run(attached, view, vehicle.declaredBodyNames());
         if (variables != null) {
             for (dev.axion.entity.ControllerRunner.Write write : outcome.writes()) {
                 int index = variables.variables().declared().indexOf(write.variable());
@@ -1201,6 +1201,13 @@ public final class ClientPrediction {
             out.setWheelTorques(world.handle(), PredictedWorld.GENERATION, torques);
         }
         sentTorques = zero ? null : torques;
+        // ADR-204 D7 : les forces des contrôleurs sur les corps, posées au monde prédit comme au serveur ; elles valent
+        // le prochain pas, et partent à chaque tick où il y en a.
+        if (!outcome.forces().isEmpty()) {
+            out.setBodyForces(world.handle(), PredictedWorld.GENERATION,
+                    SimCommandStream.BodyForce.of(outcome.forces()));
+        }
+        vehicle.controllerForces(outcome.forces());
         // ADR-204 D2 : la commande de chaque propulseur lié à une source, lue comme au serveur sur l'état du début du tick.
         float[] commands = vehicle.thrusterCommands(view::source);
         if (commands != null && (torquesUnknown || !java.util.Arrays.equals(sentThrusters, commands))) {

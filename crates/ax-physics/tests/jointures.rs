@@ -161,7 +161,13 @@ fn essai(repere: Repere, tuiles: &[Tuile], depart: Depart, pas: usize) -> Issue 
     let vitesse = Vec3::from(repere.monde(depart.vitesse));
     if vitesse != Vec3::ZERO {
         let centre = DVec3::from(repere.monde(depart.centre)).as_vec3();
-        driver.apply_impulse(CAISSE, vitesse * masse, centre, false);
+        driver.apply_impulse(
+            CAISSE,
+            ax_model::dm::commands::ROOT_BODY,
+            vitesse * masse,
+            centre,
+            false,
+        );
     }
     let mut contacts = Vec::new();
     let mut suite = Vec::new();
@@ -469,6 +475,7 @@ fn t376_la_face_que_cachait_une_tuile_retiree_redevient_un_mur() {
     );
     driver.apply_impulse(
         CAISSE,
+        ax_model::dm::commands::ROOT_BODY,
         Vec3::new(-8.0 * 500.0, 0.0, 0.0),
         Vec3::new(18.0, 0.5, 8.0),
         false,

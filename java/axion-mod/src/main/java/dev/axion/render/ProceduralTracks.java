@@ -252,7 +252,30 @@ public final class ProceduralTracks {
          */
         public Frame withMotion(Supplier<Motion> bodies, Map<String, Float> readings) {
             return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
-                    seat, sensors, parameters, bodies, Map.copyOf(readings));
+                    seat, sensors, parameters, once(bodies), Map.copyOf(readings));
+        }
+
+        /**
+         * {@return un fournisseur qui ne construit qu'une fois, à la première lecture, puis rend la même valeur} Un cadre
+         * appartient à un instant et à un fil : chaque source {@code body.*} ou {@code joint.*} lue relisait sinon tous
+         * les corps et les joints (relevé du 2026-12-13, tranche 4 d'ADR-204 : un contrôleur qui lisait deux sources
+         * dépassait son budget).
+         */
+        static <T> Supplier<T> once(Supplier<T> build) {
+            java.util.Objects.requireNonNull(build, "build");
+            return new Supplier<>() {
+                private T built;
+                private boolean done;
+
+                @Override
+                public T get() {
+                    if (!done) {
+                        built = build.get();
+                        done = true;
+                    }
+                    return built;
+                }
+            };
         }
 
         /**
@@ -285,7 +308,7 @@ public final class ProceduralTracks {
          */
         public Frame withParameters(Supplier<ParameterValues> values) {
             return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
-                    seat, sensors, values, motion, received);
+                    seat, sensors, once(values), motion, received);
         }
 
         /**

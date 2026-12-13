@@ -86,7 +86,13 @@ fn cube() -> Shape {
 /// Rapport tangentiel / normal du CONTACT_IMPULSE de la paire au tick suivant une poussée : le
 /// frottement combiné, tant que le bloc glisse (Coulomb).
 fn frottement_en_glissement(driver: &mut SimDriver, bloc: Handle) -> (f32, [u16; 2]) {
-    driver.apply_impulse(bloc, Vec3::new(5000.0, 0.0, 0.0), Vec3::ZERO, false);
+    driver.apply_impulse(
+        bloc,
+        ax_model::dm::commands::ROOT_BODY,
+        Vec3::new(5000.0, 0.0, 0.0),
+        Vec3::ZERO,
+        false,
+    );
     driver.advance_all(1.0 / 60.0);
     let event = driver
         .drain_events()
@@ -240,7 +246,13 @@ fn roulement(rolling: f32) -> Vec<f32> {
     }
     // Une poussée horizontale : le frottement la met à rouler.
     let masse = 1000.0 * 4.0 / 3.0 * std::f32::consts::PI * 0.125;
-    driver.apply_impulse(handle, Vec3::new(3.0 * masse, 0.0, 0.0), Vec3::ZERO, false);
+    driver.apply_impulse(
+        handle,
+        ax_model::dm::commands::ROOT_BODY,
+        Vec3::new(3.0 * masse, 0.0, 0.0),
+        Vec3::ZERO,
+        false,
+    );
     (0..180)
         .map(|_| {
             driver.advance_all(1.0 / 60.0);
@@ -433,6 +445,7 @@ fn adr149_une_bille_a_cheval_sur_deux_boites_est_freinee_par_le_roulement() {
         let masse = 1000.0 * 4.0 / 3.0 * std::f32::consts::PI * 0.125;
         driver.apply_impulse(
             Handle::new(1, 1),
+            ax_model::dm::commands::ROOT_BODY,
             Vec3::new(0.0, 0.0, 3.0 * masse),
             Vec3::ZERO,
             false,
@@ -565,6 +578,7 @@ fn adr180_une_bille_roule_selon_la_cellule_qu_elle_touche() {
         let masse = 1000.0 * 4.0 / 3.0 * std::f32::consts::PI * 0.125;
         driver.apply_impulse(
             Handle::new(1, 1),
+            ax_model::dm::commands::ROOT_BODY,
             Vec3::new(0.0, 0.0, 3.0 * masse),
             Vec3::ZERO,
             false,

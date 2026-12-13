@@ -104,6 +104,7 @@ fn t302_un_corps_fige_reprend_sa_course_au_retour_d_un_joueur() {
     let corps = bille(&mut driver, 0, 1, [0.0; 3]);
     driver.apply_impulse(
         Handle::new(1, 1),
+        ax_model::dm::commands::ROOT_BODY,
         Vec3::new(5000.0, 0.0, 0.0),
         Vec3::ZERO,
         false,
@@ -163,6 +164,7 @@ fn adr153_d4_l_impulsion_d_un_mod_sur_un_corps_suspendu_s_ajoute_a_sa_vitesse() 
     let corps = bille(&mut driver, 0, 1, [0.0; 3]);
     driver.apply_impulse(
         Handle::new(1, 1),
+        ax_model::dm::commands::ROOT_BODY,
         Vec3::new(5000.0, 0.0, 0.0),
         Vec3::ZERO,
         false,
@@ -176,6 +178,7 @@ fn adr153_d4_l_impulsion_d_un_mod_sur_un_corps_suspendu_s_ajoute_a_sa_vitesse() 
 
     driver.apply_impulse(
         Handle::new(1, 1),
+        ax_model::dm::commands::ROOT_BODY,
         Vec3::new(0.0, 0.0, 5000.0),
         Vec3::ZERO,
         false,
@@ -230,6 +233,7 @@ fn bille_figee_puis_reveillee_par_le_jeu(driver: &mut SimDriver, pas_avant: bool
     sol(driver);
     driver.apply_impulse(
         Handle::new(1, 1),
+        ax_model::dm::commands::ROOT_BODY,
         Vec3::new(0.0, 5000.0, 0.0),
         Vec3::ZERO,
         false,
@@ -242,6 +246,7 @@ fn bille_figee_puis_reveillee_par_le_jeu(driver: &mut SimDriver, pas_avant: bool
     }
     driver.apply_impulse(
         Handle::new(1, 1),
+        ax_model::dm::commands::ROOT_BODY,
         Vec3::new(0.0, -500.0, 0.0),
         Vec3::ZERO,
         false,

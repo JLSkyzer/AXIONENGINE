@@ -456,6 +456,10 @@ An artificial horizon, for instance: a `rotation` track about `z` reading `body.
 reading `body.pitch`. A controller reads the same values, typed, through `view.body()` or `view.body("arm")` (a
 `BodyView`: attitude, velocities in the world and in the body frame, altitude, contact, immersion).
 
+A controller that reads them can also **push and turn a named body**: `out.force("arm", …)` and `out.torque("arm", …)`,
+in the body's frame or the world's, predicted on the driver's client — an arm held level, a control surface, a vectored
+nozzle. See [Tuning](regler.en.md); `/axion debug forces on` draws them.
+
 Other players see these values move: the server sends them the contact, immersion and joint state that your tracks,
 gates and gauges read, and nothing else. `/axion sources <target> [prefix]` lists every source of the targeted assembly
 with its value on the server: `/axion sources @e[type=axion:assembly,limit=1,sort=nearest] body.`.

@@ -94,6 +94,7 @@ public final class SourceReader {
 
         private final Supplier<ProceduralTracks.Frame> frame;
         private ProceduralTracks.Frame built;
+        private long preparationNanos;
 
         private Instant(Supplier<ProceduralTracks.Frame> frame) {
             this.frame = frame;
@@ -101,9 +102,30 @@ public final class SourceReader {
 
         private ProceduralTracks.Frame frame() {
             if (built == null) {
-                built = frame.get();
+                long start = System.nanoTime();
+                ProceduralTracks.Frame read = frame.get();
+                Supplier<Motion> motion = read.motion();
+                // Les corps et les joints se construisent à leur première lecture : ce temps est aussi celui du moteur.
+                built = read.withMotion(() -> {
+                    long from = System.nanoTime();
+                    try {
+                        return motion.get();
+                    } finally {
+                        preparationNanos += System.nanoTime() - from;
+                    }
+                }, read.received());
+                preparationNanos += System.nanoTime() - start;
             }
             return built;
+        }
+
+        /**
+         * {@return le temps passé à construire la trame de l'instant et ses corps, en nanosecondes (horloge du système)}
+         * Le travail du moteur, non celui d'un contrôleur qui lit : le coût d'un contrôleur ne le compte pas (ADR-204,
+         * précision de la tranche 4).
+         */
+        public long preparationNanos() {
+            return preparationNanos;
         }
 
         @Override

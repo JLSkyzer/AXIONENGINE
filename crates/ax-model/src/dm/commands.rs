@@ -108,6 +108,9 @@ pub mod opcode {
     /// La commande de chaque propulseur d'un véhicule ([`super::SetThrusters`], puis `count × f32`, et autant de niveaux
     /// avec [`super::set_thrusters_flags::LEVELS`]). ADR-204 D3, D8.
     pub const SET_THRUSTERS: u32 = 35;
+    /// Les forces et les couples que les contrôleurs d'une assembly posent sur ses corps pour le prochain pas
+    /// ([`super::SetBodyForces`], puis `count` [`super::BodyForce`]). ADR-204 D7.
+    pub const SET_BODY_FORCES: u32 = 36;
 }
 
 /// Les formes d'un capteur déclaré, champ `shape` de [`SetSensor`] (ADR-174 D5).
@@ -442,6 +445,78 @@ impl SetThrusters {
     pub const BYTES: usize = 12;
 }
 
+/// Le rang de corps qui désigne le corps racine d'une assembly, dans [`ApplyForce`], [`SetKinematic`] et
+/// [`BodyForce`] (ADR-204 D7). Le rang 0, celui du premier corps de `bodies`, le désigne aussi.
+pub const ROOT_BODY: u16 = 0xFFFF;
+
+/// Plafond des entrées d'un `SET_BODY_FORCES` (ADR-204 D7) : 64 forces et couples par assembly et par tick. Un flux qui
+/// en annonce plus est refusé (donnée hostile bornée avant allocation, R-901) ; Java écarte le surplus avant, et le dit.
+pub const MAX_BODY_FORCES: u16 = 64;
+
+/// Le repère d'une entrée de `SET_BODY_FORCES`, champ `frame` de [`BodyForce`] (ADR-204 D7).
+pub mod body_force_frame {
+    /// La force et le couple sont fixes dans le monde pendant le tick.
+    pub const WORLD: u8 = 0;
+    /// La force et le couple sont dans le repère du corps (celui de son node racine), et tournent avec lui à chaque
+    /// sous-pas.
+    pub const LOCAL: u8 = 1;
+}
+
+/// Drapeaux d'une entrée de `SET_BODY_FORCES`, champ `flags` de [`BodyForce`].
+pub mod body_force_flags {
+    /// La force s'applique au point `point` (repère du corps) : elle fait aussi tourner le corps. Sans : au centre de
+    /// masse.
+    pub const AT_POINT: u8 = 1 << 0;
+    /// Tous les drapeaux connus.
+    pub const ALL: u8 = AT_POINT;
+}
+
+/// En-tête de `SET_BODY_FORCES` (ADR-204 D7) : 16 octets, puis `count` [`BodyForce`].
+///
+/// Les forces et les couples que les contrôleurs d'une assembly posent pour le prochain pas : tenus à chacun de ses
+/// sous-pas, puis oubliés. Plusieurs sur un même corps s'additionnent. Une entrée qui nomme un corps inconnu, ou dont
+/// une valeur n'est pas finie, est ignorée ; un repère inconnu aussi. Au plus [`MAX_BODY_FORCES`] entrées.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetBodyForces {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Nombre d'entrées qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro.
+    pub _pad: u16,
+    /// Réservé, à zéro.
+    pub _reserved: u32,
+}
+
+impl SetBodyForces {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+}
+
+/// Une entrée de `SET_BODY_FORCES` (ADR-204 D7) : 40 octets.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyForce {
+    /// Le rang du corps dans `bodies` de la definition ; [`ROOT_BODY`] pour le corps racine.
+    pub body: u16,
+    /// Voir [`body_force_frame`].
+    pub frame: u8,
+    /// Voir [`body_force_flags`] ; un bit inconnu est ignoré.
+    pub flags: u8,
+    /// La force, en N, dans le repère `frame`.
+    pub force: [f32; 3],
+    /// Son point d'application, dans le repère du corps, en blocs (avec [`body_force_flags::AT_POINT`]).
+    pub point: [f32; 3],
+    /// Le couple, en N·m, dans le repère `frame`.
+    pub torque: [f32; 3],
+}
+
+impl BodyForce {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 40;
+}
+
 /// Payload de `JAM_JOINT` (ADR-151 D6, D7) : 16 octets.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -555,19 +630,26 @@ impl RemoveAssembly {
     pub const BYTES: usize = 8;
 }
 
-/// Payload de `SET_KINEMATIC`.
+/// Payload de `SET_KINEMATIC` : 56 octets. Sur une assembly figée, le corps de rang `body` arrive à la pose donnée au
+/// prochain pas ; le corps racine y mène les autres du même mouvement, un autre corps y va seul (ADR-183 D4, ADR-204 D7).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SetKinematic {
-    /// Corps cinématique visé.
+    /// L'assembly visée.
     pub handle: Handle,
     /// Pose monde imposée pour le prochain pas.
     pub transform: WorldTransform,
+    /// Le rang du corps dans `bodies` de la definition ; [`ROOT_BODY`] pour le corps racine (ADR-204 D7).
+    pub body: u16,
+    /// Réservé, à zéro.
+    pub _pad: u16,
+    /// Réservé, à zéro.
+    pub _reserved: u32,
 }
 
 impl SetKinematic {
     /// Taille sur la frontière, en octets.
-    pub const BYTES: usize = 48;
+    pub const BYTES: usize = 56;
 }
 
 /// Drapeaux de [`MoveAssembly`], champ `flags`.
@@ -633,11 +715,11 @@ impl SetFrozen {
     pub const BYTES: usize = 16;
 }
 
-/// Payload de `APPLY_FORCE` et `APPLY_IMPULSE`.
+/// Payload de `APPLY_FORCE`, `APPLY_IMPULSE` et `APPLY_TORQUE` : 40 octets.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ApplyForce {
-    /// Corps visé.
+    /// L'assembly visée.
     pub handle: Handle,
     /// Vecteur force ou impulsion, en repère monde.
     pub vector: [f32; 3],
@@ -645,11 +727,15 @@ pub struct ApplyForce {
     pub point: [f32; 3],
     /// Non nul : appliquer au `point` ; nul : force centrale.
     pub at_point: u32,
+    /// Le rang du corps dans `bodies` de la definition ; [`ROOT_BODY`] pour le corps racine (ADR-204 D7).
+    pub body: u16,
+    /// Réservé, à zéro.
+    pub _pad: u16,
 }
 
 impl ApplyForce {
     /// Taille sur la frontière, en octets.
-    pub const BYTES: usize = 36;
+    pub const BYTES: usize = 40;
 }
 
 /// Payload de `SET_DIMENSION_ENV` (§10.6).
@@ -1168,6 +1254,7 @@ mod tests {
         assert_eq!(align_of::<SetKinematic>(), 8);
         assert_eq!(offset_of!(SetKinematic, handle), 0);
         assert_eq!(offset_of!(SetKinematic, transform), 8);
+        assert_eq!(offset_of!(SetKinematic, body), 48);
 
         assert_eq!(size_of::<ApplyForce>(), ApplyForce::BYTES);
         assert_eq!(align_of::<ApplyForce>(), 4);
@@ -1175,6 +1262,7 @@ mod tests {
         assert_eq!(offset_of!(ApplyForce, vector), 8);
         assert_eq!(offset_of!(ApplyForce, point), 20);
         assert_eq!(offset_of!(ApplyForce, at_point), 32);
+        assert_eq!(offset_of!(ApplyForce, body), 36);
 
         assert_eq!(size_of::<SetDimensionEnv>(), SetDimensionEnv::BYTES);
         assert_eq!(align_of::<SetDimensionEnv>(), 8);
@@ -1421,6 +1509,25 @@ mod tests {
         assert_eq!(align_of::<SetThrusters>(), 4);
         assert_eq!(offset_of!(SetThrusters, count), 8);
         assert_eq!(offset_of!(SetThrusters, flags), 10);
+    }
+
+    #[test]
+    fn dm_forces_des_corps_disposition_figee() {
+        // ADR-204 D7 : SET_BODY_FORCES, en-tête de 16 octets puis des entrées de 40.
+        assert_eq!(opcode::SET_BODY_FORCES, 36);
+        assert_eq!(size_of::<SetBodyForces>(), SetBodyForces::BYTES);
+        assert_eq!(align_of::<SetBodyForces>(), 4);
+        assert_eq!(offset_of!(SetBodyForces, count), 8);
+        assert_eq!(size_of::<BodyForce>(), BodyForce::BYTES);
+        assert_eq!(align_of::<BodyForce>(), 4);
+        assert_eq!(offset_of!(BodyForce, body), 0);
+        assert_eq!(offset_of!(BodyForce, frame), 2);
+        assert_eq!(offset_of!(BodyForce, flags), 3);
+        assert_eq!(offset_of!(BodyForce, force), 4);
+        assert_eq!(offset_of!(BodyForce, point), 16);
+        assert_eq!(offset_of!(BodyForce, torque), 28);
+        assert_eq!(ROOT_BODY, u16::MAX);
+        assert_eq!(MAX_BODY_FORCES, 64);
     }
 
     #[test]
