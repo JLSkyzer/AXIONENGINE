@@ -14,6 +14,8 @@ Feuille de route (ADR-205, amendement A91) :
 
 - Jalon **M9b — Effets spéciaux** ajouté avant la 1.0 : feu, fumée, brouillard, gouttes, saleté, réglables et créables
   par d'autres (réglages, Java, shaders avec repli). Rien n'est encore codé.
+- Au jalon M9 (amendement A92) : une page « AXION Engine » des réglages graphiques en jeu, y compris sous Embeddium et
+  ses variantes. Rien n'est encore codé.
 
 M5b (en cours), ADR-204, tranche 2 :
 
