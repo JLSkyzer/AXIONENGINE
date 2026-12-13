@@ -201,6 +201,11 @@ final class Tournage {
         return echec;
     }
 
+    /** {@return les images en attente d'écriture : à 96, le fil de rendu écrit lui-même (diagnostic des saccades)} */
+    int enAttente() {
+        return ecriture.getQueue().size();
+    }
+
     /**
      * Reprend les dernières images, encore en copie dans leurs tampons, puis attend que tout soit écrit.
      *

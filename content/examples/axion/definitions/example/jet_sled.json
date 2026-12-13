@@ -131,7 +131,7 @@
       "channel": "translation",
       "axis": "z",
       "source": "thruster.tuyere.ratio",
-      "scale": 0.35
+      "scale": 0.15
     },
     {
       "node": "flamme",

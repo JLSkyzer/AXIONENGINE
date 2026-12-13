@@ -103,7 +103,8 @@ def modele():
               + boite(-0.38, 0.17, -0.6, 0.03, 0.06, 0.03) + boite(0.38, 0.17, -0.6, 0.03, 0.06, 0.03)
               + boite(-0.38, 0.17, 0.6, 0.03, 0.06, 0.03) + boite(0.38, 0.17, 0.6, 0.03, 0.06, 0.03))
     tuyere = boite(0.0, 0.0, 0.0, 0.14, 0.14, 0.12)
-    flamme = boite(0.0, 0.0, 0.32, 0.09, 0.09, 0.3) + boite(0.0, 0.0, 0.7, 0.05, 0.05, 0.1)
+    # La flamme naît dans la tuyère (son arrière est à z = 0,12) : sortie de toute sa course, elle y touche encore.
+    flamme = boite(0.0, 0.0, 0.25, 0.09, 0.09, 0.3) + boite(0.0, 0.0, 0.62, 0.05, 0.05, 0.08)
     lacet = boite(0.0, 0.0, 0.0, 0.08, 0.05, 0.05)
     collider = boite(0.0, 0.25, 0.0, 0.45, 0.25, 1.2)
 
@@ -148,7 +149,7 @@ def definition():
         "interaction": [{"node": "chassis", "action": "sit", "seat": "pilote"}],
         "procedural": [
             {"node": "flamme", "channel": "translation", "axis": "z", "source": "thruster.tuyere.ratio",
-             "scale": 0.35},
+             "scale": 0.15},
             {"node": "flamme", "channel": "emissive", "source": "thruster.tuyere.ratio",
              "map": [[0.0, 0.0], [1.0, 1.0]]},
             {"node": "flamme", "channel": "visibility", "source": "thruster.tuyere.ratio",

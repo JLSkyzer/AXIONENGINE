@@ -369,6 +369,8 @@ minecraft {
             parent minecraft.runs.client
             workingDirectory rootProject.file('.runs/film-luge')
             property 'axion.film', 'luge'
+            // -PfilmSansImages=true : le meme tournage sans ecrire d'image, pour separer le jeu de la capture.
+            property 'axion.film.sansImages', (findProperty('filmSansImages') ?: 'false').toString()
             property 'axion.souris.libre', 'true'
             // La luge d'exemple est du contenu de demonstration (R-1790), eteint par defaut.
             property 'axion.content.examples', 'true'

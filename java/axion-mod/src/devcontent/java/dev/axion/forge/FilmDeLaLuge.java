@@ -41,6 +41,57 @@ public final class FilmDeLaLuge {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("AXION film");
     private static final boolean ACTIF = "luge".equals(System.getProperty("axion.film"));
+
+    /** Diagnostic des saccades : le tournage se joue sans écrire d'image ({@code -Daxion.film.sansImages=true}). */
+    private static final boolean SANS_IMAGES = Boolean.getBoolean("axion.film.sansImages");
+
+    /** Un intervalle entre deux images du fil de rendu au-delà duquel le film le journalise, en nanosecondes. */
+    private static final long SACCADE_NS = TimeUnit.MILLISECONDS.toNanos(100);
+
+    private static volatile long derniereImage;
+
+    /** La saccade en cours a déjà ses piles au journal. */
+    private static volatile boolean pilesEcrites;
+
+    static {
+        if (ACTIF) {
+            // Diagnostic des saccades : un guet hors du fil de rendu écrit où en sont le fil de rendu et le serveur intégré
+            // quand une image tarde plus de 300 ms — ce qui les retient, pris sur le fait.
+            Thread guet = new Thread(() -> {
+                while (true) {
+                    try {
+                        Thread.sleep(50);
+                    } catch (InterruptedException fin) {
+                        return;
+                    }
+                    long ecart = System.nanoTime() - derniereImage;
+                    if (FilmDeLaLuge.phase != Phase.TOURNAGE || derniereImage == 0 || ecart < TimeUnit.MILLISECONDS.toNanos(300)) {
+                        pilesEcrites = false;
+                        continue;
+                    }
+                    if (pilesEcrites) {
+                        continue;
+                    }
+                    pilesEcrites = true;
+                    StringBuilder piles = new StringBuilder();
+                    Thread.getAllStackTraces().forEach((fil, pile) -> {
+                        if (fil.getName().equals("Render thread") || fil.getName().equals("Server thread")) {
+                            piles.append("\n  -- ").append(fil.getName()).append(" (").append(fil.getState()).append(")");
+                            for (int i = 0; i < Math.min(40, pile.length); i++) {
+                                piles.append("\n     at ").append(pile[i]);
+                            }
+                        }
+                    });
+                    LOGGER.info("[film] image en retard de {} ms, les piles :{}", ecart / 1_000_000, piles);
+                }
+            }, "AXION film guet");
+            guet.setDaemon(true);
+            guet.start();
+        }
+    }
+    private static long gcAvant;
+    private static int saccades;
+    private static long pireSaccadeNs;
     private static final String MONDE = "axion-film-luge";
     private static final String DEFINITION = "axion:example/jet_sled";
 
@@ -117,6 +168,7 @@ public final class FilmDeLaLuge {
         if (dansUneEtape) {
             return;
         }
+        mesurer(minecraft);
         dansUneEtape = true;
         try {
             RuntimeException auServeur = fauteServeur;
@@ -148,6 +200,41 @@ public final class FilmDeLaLuge {
             minecraft.getToasts().clear();
             minecraft.gui.setOverlayMessage(net.minecraft.network.chat.Component.empty(), false);
         }
+    }
+
+    /**
+     * Diagnostic des saccades : l'intervalle entre deux images du fil de rendu, journalisé au-delà de 100 ms pendant le
+     * tournage, avec le temps de ramasse-miettes écoulé entre elles, la file d'écriture des images, la charge du
+     * processeur, la position de la luge et ce que le rendu de Minecraft a en chantier.
+     */
+    private static void mesurer(Minecraft minecraft) {
+        long maintenant = System.nanoTime();
+        long gc = 0;
+        for (java.lang.management.GarbageCollectorMXBean bean
+                : java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()) {
+            gc += Math.max(0, bean.getCollectionTime());
+        }
+        long ecart = maintenant - derniereImage;
+        if (phase == Phase.TOURNAGE && derniereImage != 0 && ecart > SACCADE_NS) {
+            saccades++;
+            pireSaccadeNs = Math.max(pireSaccadeNs, ecart);
+            double cpu = -1;
+            double cpuSysteme = -1;
+            if (java.lang.management.ManagementFactory.getOperatingSystemMXBean()
+                    instanceof com.sun.management.OperatingSystemMXBean os) {
+                cpu = os.getProcessCpuLoad();
+                cpuSysteme = os.getCpuLoad();
+            }
+            Entity luge = minecraft.level == null ? null : minecraft.level.getEntity(id);
+            LOGGER.info("[film] saccade de {} ms à {} s ({}) : GC {} ms, file d'écriture {}, CPU processus {} %,"
+                            + " CPU machine {} %, luge z={}, rendu : {}", ecart / 1_000_000,
+                    String.format(Locale.ROOT, "%.2f", tournage == null ? 0.0 : (maintenant - tournage.debut()) / 1e9),
+                    etape, gc - gcAvant, tournage == null ? -1 : tournage.enAttente(), Math.round(cpu * 100),
+                    Math.round(cpuSysteme * 100), luge == null ? "?" : String.format(Locale.ROOT, "%.1f", luge.getZ()),
+                    minecraft.levelRenderer.getChunkStatistics());
+        }
+        derniereImage = maintenant;
+        gcAvant = gc;
     }
 
     /** Vrai quand l'image est celle du joueur : à pied avant le clic, puis au siège. */
@@ -432,7 +519,7 @@ public final class FilmDeLaLuge {
         minecraft.options.keyUp.setDown(pousse);
         minecraft.options.keyDown.setDown(freine);
         verifierLeCadre(minecraft);
-        if (tournage.imageAttendue()) {
+        if (!SANS_IMAGES && tournage.imageAttendue()) {
             String valeurs = String.format(Locale.ROOT, "%s   ·   %.1f m/s   ·   poussée %+.0f %%", DEFINITION,
                     recu.speed(), 100.0 * niveau);
             tournage.capturer(minecraft.getMainRenderTarget(), legende(), valeurs,
@@ -498,10 +585,10 @@ public final class FilmDeLaLuge {
         String bilan = String.format(Locale.ROOT,
                 "{\"images\": %d, \"uniques\": %d, \"echec\": %s, \"assis_au_clic\": %b, \"parcours_m\": %.2f,"
                         + " \"vitesse_max\": %.2f, \"niveau_max\": %.3f, \"niveau_inverse\": %.3f,"
-                        + " \"vitesse_finale\": %.3f}%n",
+                        + " \"vitesse_finale\": %.3f, \"saccades\": %d, \"pire_saccade_ms\": %d}%n",
                 tournage == null ? 0 : tournage.images(), tournage == null ? 0 : tournage.uniques(),
                 faute == null ? "null" : "\"" + faute.replace('"', '\'') + "\"", assisAuClic, parcours, vitesseMax,
-                niveauMax, niveauInverse, vitesseFinale);
+                niveauMax, niveauInverse, vitesseFinale, saccades, pireSaccadeNs / 1_000_000);
         try {
             Files.createDirectories(dossier(minecraft));
             Files.writeString(dossier(minecraft).resolve("termine.json"), bilan, StandardCharsets.UTF_8);

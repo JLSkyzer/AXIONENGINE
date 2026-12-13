@@ -233,7 +233,7 @@ dans une piste, une jauge, `Assembly.source` et `VehicleView.source`. La luge d'
 sortir et s'allumer sa flamme :
 
 ```json
-{ "node": "flamme", "channel": "translation", "axis": "z", "source": "thruster.tuyere.ratio", "scale": 0.35 },
+{ "node": "flamme", "channel": "translation", "axis": "z", "source": "thruster.tuyere.ratio", "scale": 0.15 },
 { "node": "flamme", "channel": "emissive", "source": "thruster.tuyere.ratio", "map": [[0, 0], [1, 1]] }
 ```
 

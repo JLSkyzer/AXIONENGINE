@@ -233,7 +233,7 @@ by a track, a gauge, `Assembly.source` and `VehicleView.source`. The example sle
 out and light its flame:
 
 ```json
-{ "node": "flamme", "channel": "translation", "axis": "z", "source": "thruster.tuyere.ratio", "scale": 0.35 },
+{ "node": "flamme", "channel": "translation", "axis": "z", "source": "thruster.tuyere.ratio", "scale": 0.15 },
 { "node": "flamme", "channel": "emissive", "source": "thruster.tuyere.ratio", "map": [[0, 0], [1, 1]] }
 ```
 
