@@ -1180,8 +1180,10 @@ public final class BancDeRendu {
 
         // La poussée d'un propulseur se dessine à son node : un engin posé qu'un propulseur vertical allège sans le
         // soulever (600 N à demi pour 1570 N de poids). Sans contrôleur, toute flèche tracée ici est la sienne.
+        // Trois blocs derrière le cube de référence : long de trois mètres et libre, posé à la place du bras il naissait
+        // dans le cube et le poussait, et R-1490, plus loin, ne le retrouvait plus à sa boîte (CI du 2026-12-13).
         serveur("poser le propulseur fixe", s -> propulseurFixe = AssembliesDeTest.poser(s.overworld(),
-                "axion:test/propulseur_fixe", positionPanneau(Z_PLAT).add(0.0, 0.5, 0.0), IDENTITE));
+                "axion:test/propulseur_fixe", positionPanneau(Z_PLAT).add(-3.0, 0.5, 0.0), IDENTITE));
         jusqua("le propulseur fixe rendu et poussant", 120, mc -> AxionRenderPass.lastFrame().assemblies()
                 == DERRIERE.size() + 2 && niveauDeLaPortance() > 0f);
         une("allumer l'overlay forces sur le propulseur",
