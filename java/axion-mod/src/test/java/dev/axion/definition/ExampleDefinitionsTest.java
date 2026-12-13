@@ -114,6 +114,48 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
+    /** Les sept definitions de démonstration (R-1790). */
+    private static final List<String> EXEMPLES =
+            List.of("barrier", "buggy", "crate", "flag", "gearbox", "jet_sled", "winch_rope");
+
+    @Test
+    @DisplayName("ADR-160 D7, Présentation : chaque libellé d'un exemple est une clé, traduite en français et en anglais")
+    void libellesTraduits() throws IOException {
+        Set<String> francais = cles("assets/axion/lang/fr_fr.json");
+        Set<String> anglais = cles("assets/axion/lang/en_us.json");
+        List<String> manquants = new ArrayList<>();
+        for (String nom : EXEMPLES) {
+            byte[] json = embarquee("axion/definitions/example/" + nom + ".json");
+            for (String libelle : libelles(JsonParser.parseString(new String(json, StandardCharsets.UTF_8)))) {
+                if (!francais.contains(libelle) || !anglais.contains(libelle)) {
+                    manquants.add(nom + " : " + libelle);
+                }
+            }
+        }
+        assertEquals(List.of(), manquants);
+    }
+
+    private static Set<String> cles(String langue) throws IOException {
+        return JsonParser.parseString(new String(embarquee(langue), StandardCharsets.UTF_8)).getAsJsonObject().keySet();
+    }
+
+    /** {@return la valeur de chaque champ {@code label} du document, à toute profondeur} */
+    private static List<String> libelles(JsonElement element) {
+        List<String> trouves = new ArrayList<>();
+        if (element.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> membre : element.getAsJsonObject().entrySet()) {
+                if ("label".equals(membre.getKey()) && membre.getValue().isJsonPrimitive()) {
+                    trouves.add(membre.getValue().getAsString());
+                } else {
+                    trouves.addAll(libelles(membre.getValue()));
+                }
+            }
+        } else if (element.isJsonArray()) {
+            element.getAsJsonArray().forEach(enfant -> trouves.addAll(libelles(enfant)));
+        }
+        return trouves;
+    }
+
     @Test
     @DisplayName("ADR-163 D3 : les phares du buggy suivent world.time — allumés la nuit, éteints le jour")
     void pharesDuBuggyALaNuit() throws IOException, DefinitionException {

@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use ax_math::{DVec3, Quat, Vec3};
+use ax_model::dm::commands::{opcode, CommandStreamHeader, SetParameters};
 use ax_model::dm::geometry::WorldTransform;
 use ax_model::dm::physics::{body_state_flags, event_data, event_kind, BodyState};
 use ax_model::dm::scene::NONE_U16;
@@ -15,9 +16,10 @@ use ax_model::dm::vehicle::{
     VehicleDesc, VehicleInput, VehicleReport, WheelDesc, NO_STORE,
 };
 use ax_physics::{
-    BodyCollider, BodyId, BodyKind, CellMaterials, CollisionGroups, CombineRule, ContactMaterial,
-    DegradationLevel, DegradationTransition, Handle, PhysicsConfig, PhysicsWorld, Shape, SimDriver,
-    SimSettings, ThrusterMount, WheelMount, NO_MATERIAL, WINDOW_TICKS,
+    apply_command_stream, BodyCollider, BodyId, BodyKind, CellMaterials, CollisionGroups,
+    CombineRule, ContactMaterial, DegradationLevel, DegradationTransition, Handle, PhysicsConfig,
+    PhysicsWorld, Shape, SimDriver, SimSettings, ThrusterMount, WheelMount, NO_MATERIAL,
+    WINDOW_TICKS,
 };
 
 const TICK: f32 = 1.0 / 60.0;
@@ -4365,4 +4367,89 @@ fn adr204_d3_une_commande_hors_bornes_est_ramenee_avant_d_etre_gardee() {
     let etat = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
     assert_eq!(etat.thrusters[0].command, 1.0);
     assert_eq!(etat.thrusters[0].level, -1.0);
+}
+
+#[test]
+fn adr204_d2_set_parameters_regle_la_poussee_d_un_propulseur_par_son_rang() {
+    // ADR-204 D2, CAP-03 : le réglage d'une instance traverse le flux de commandes ; la place de chaque propulseur est
+    // celle de la structure partagée, non celle que le décodeur recompose.
+    let mut driver = SimDriver::new();
+    let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+    let chassis = driver
+        .create_assembly(
+            0,
+            ASSEMBLY,
+            WorldTransform {
+                position: [0.0, f64::from(DEMI[1]), 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+            },
+            BodyKind::Dynamic,
+            &[collider(DEMI, MASSE / volume, 0.0)],
+        )
+        .expect("châssis");
+    let mut premiere = tuyere(NO_STORE);
+    premiere.flags = thruster_flags::COMMANDED;
+    let montures = [ThrusterMount {
+        body: 0,
+        point: Vec3::new(0.0, 0.0, DEMI[2]),
+        axis: Vec3::new(0.0, 0.0, -1.0),
+    }; 2];
+    driver.attach_vehicle(
+        0,
+        ASSEMBLY,
+        &[chassis],
+        sans_roue(vec![premiere.clone(), premiere]),
+        &[],
+        &[],
+        &montures,
+        CollisionGroups::ALL,
+    );
+    dalle(
+        driver.world_mut(0).expect("monde"),
+        0.0,
+        0.0,
+        0.0,
+        [400.0, 400.0],
+        0.0,
+    );
+
+    let mut reglage = vec![0u8; SetParameters::BYTES];
+    reglage[0..4].copy_from_slice(&ASSEMBLY.index.to_le_bytes());
+    reglage[4..8].copy_from_slice(&ASSEMBLY.generation.to_le_bytes());
+    let fin = std::mem::offset_of!(SetParameters, gear_count);
+    for champ in (8..fin).step_by(4) {
+        reglage[champ..champ + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    }
+    let seconde = std::mem::offset_of!(SetParameters, thruster_max_thrust) + 4;
+    reglage[seconde..seconde + 4].copy_from_slice(&2500.0f32.to_le_bytes());
+    let mut flux = CommandStreamHeader::CURRENT_SCHEMA.to_le_bytes().to_vec();
+    flux.extend_from_slice(&0u32.to_le_bytes());
+    flux.extend_from_slice(&opcode::SET_PARAMETERS.to_le_bytes());
+    flux.extend_from_slice(&(reglage.len() as u32).to_le_bytes());
+    flux.extend_from_slice(&reglage);
+    while !flux.len().is_multiple_of(8) {
+        flux.push(0);
+    }
+    let effet = apply_command_stream(&mut driver, &flux, 1).expect("flux lu");
+    assert_eq!(effet.applied, 1);
+
+    assert!(driver.apply_set_thrusters(ASSEMBLY, &[1.0, 1.0], None));
+    for _ in 0..120 {
+        driver.advance_all(TICK);
+    }
+    let poussees: Vec<f32> = driver
+        .collect_reports()
+        .thrusters
+        .iter()
+        .map(|rapport| rapport.thrust)
+        .collect();
+    assert_eq!(poussees.len(), 2);
+    assert!(
+        (poussees[0] - 6000.0).abs() < 60.0,
+        "la fiche : {poussees:?}"
+    );
+    assert!(
+        (poussees[1] - 2500.0).abs() < 25.0,
+        "le réglage, à son rang : {poussees:?}"
+    );
 }

@@ -239,7 +239,8 @@ out and light its flame:
 
 **Saving.** Each jet's level is saved by name (`axion:thrusters`): read back in flight, the sled resumes the thrust it
 had. A shaft-driven thruster follows the engine and restarts at rest. A rename goes through
-`migrations[].rename.thrusters`.
+`migrations[].rename.thrusters`: the saved level follows the thruster, and so does the thrust setting an assembly carries
+(`thruster.<name>.max_thrust`), without repeating it in `rename.parameters`. A parameter rename you declare there wins.
 
 A wheelless definition from **before** schema 12 loads as before, but the `powertrain`, `steering`, `brakes`, `aero` and
 `energy` blocks it declares have no effect. Each one is named: a warning in the log, and an "ignored" line (« ignoré »,

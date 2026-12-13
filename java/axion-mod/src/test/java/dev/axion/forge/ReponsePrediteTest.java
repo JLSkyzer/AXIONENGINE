@@ -25,6 +25,35 @@ class ReponsePrediteTest {
         }
     }
 
+    private static boolean aPousse(double[] appui, double[] pose, float[] rotation, float niveau)
+            throws IOException, ReflectiveOperationException {
+        Path classes = Path.of(System.getProperty("axion.devcontent.classes.dir"));
+        try (URLClassLoader chargeur = new URLClassLoader(new URL[] {classes.toUri().toURL()})) {
+            Method methode = Class.forName("dev.axion.forge.ReponsePredite", true, chargeur)
+                    .getMethod("aPousse", double[].class, double[].class, float[].class, float.class);
+            return (boolean) methode.invoke(null, appui, pose, rotation, niveau);
+        }
+    }
+
+    @Test
+    @DisplayName("T-415 : un véhicule sans roue répond s'il avance le long de sa poussée, son propulseur prédit allumé")
+    void lEnginSansRoueSeJugeSurSaPoussee() throws Exception {
+        float[] droit = {0f, 0f, 0f, 1f};
+        // La luge sur la glace, relevée le 2026-12-13 : 0,09 à 0,11 mm vers -Z au tick suivant, propulseur à 0,118.
+        assertEquals(true, aPousse(a(8.5, 201.0, 164.0), a(8.5, 201.0, 163.99991), droit, 0.118f));
+        // Sans commande prédite, le même déplacement n'est pas une réponse.
+        assertEquals(false, aPousse(a(8.5, 201.0, 164.0), a(8.5, 201.0, 163.99991), droit, 0f));
+        // De côté ou à reculons, ce n'est pas la poussée.
+        assertEquals(false, aPousse(a(8.5, 201.0, 164.0), a(8.50011, 201.0, 164.0), droit, 0.118f));
+        assertEquals(false, aPousse(a(8.5, 201.0, 164.0), a(8.5, 201.0, 164.00011), droit, 0.118f));
+        // Tourné d'un quart de tour autour de la verticale, son avant est vers -X.
+        float demi = (float) Math.sqrt(0.5);
+        assertEquals(true, aPousse(a(8.5, 201.0, 164.0), a(8.49991, 201.0, 164.0), new float[] {0f, demi, 0f, demi},
+                0.118f));
+        // Le bruit au repos n'en est pas une.
+        assertEquals(false, aPousse(a(8.5, 201.0, 164.0), a(8.5, 201.0, 163.99998), droit, 0.118f));
+    }
+
     private static double[] a(double x, double y, double z) {
         return new double[] {x, y, z};
     }

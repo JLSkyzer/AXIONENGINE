@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import dev.axion.api.assembly.Parameters;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -113,6 +114,7 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
                         }
                     }
                 }
+                carryThrusterParameters(renames);
                 migrations.add(new Migration(from.getAsInt(), renames));
             }
         }
@@ -126,6 +128,22 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
             });
         }
         return new Revisions(revision, migrations, replaces);
+    }
+
+    /**
+     * Le réglage d'un propulseur porte son nom ({@code thruster.<nom>.max_thrust}) : il le suit quand {@code thrusters} le
+     * renomme (ADR-204 D2, CAP-38), sans que l'auteur ait à le redire dans {@code parameters}, où un renommage déclaré
+     * l'emporte.
+     */
+    private static void carryThrusterParameters(Map<String, Map<String, String>> renames) {
+        Map<String, String> thrusters = renames.getOrDefault("thrusters", Map.of());
+        if (thrusters.isEmpty()) {
+            return;
+        }
+        Map<String, String> parameters = new LinkedHashMap<>(renames.getOrDefault("parameters", Map.of()));
+        thrusters.forEach((from, to) ->
+                parameters.putIfAbsent(Parameters.thrusterMaxThrust(from), Parameters.thrusterMaxThrust(to)));
+        renames.put("parameters", parameters);
     }
 
     /**

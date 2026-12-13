@@ -36,6 +36,13 @@ COUPLAGE — les disques tournent, et le monde prédit les porte comme le serveu
 --passager, la conduite y attend une prédiction qui tient : un client figé à son premier rendu part d'une latence qui
 dépasse la coupure à l'appui (relevé à 410 ms le 2026-12-11).
 
+Avec --luge (ADR-204), le véhicule est la luge à réaction d'exemple, sans roue, sur une piste entière de glace tassée,
+l'obstacle garé de côté. Avec --forces (ADR-204 D7), le serveur attache un contrôleur qui pousse le véhicule de côté ; en
+plus de T-415 et T-416, le verdict FORCES dit que le client qui prédit calcule ces forces et s'accorde avec le serveur.
+
+Avec --remorque, un véhicule en tire un autre à la corde — avec --luge, une luge tire une luge (ADR-204, CAP-37) — et le
+verdict ENSEMBLE dit que le monde prédit a porté les deux.
+
 Avec --sol-mixte, les roues gauches passent un tronçon sur deux sur de la glace (ADR-180) : les verdicts T-415 et T-416
 valent sur ce sol, et le rapport dit les sections à plusieurs matériaux que le client coupe.
 
@@ -90,14 +97,19 @@ def arreter(processus: subprocess.Popen) -> None:
 def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           sol_mixte: bool = False, energie: bool = False, gel: bool = False,
           tp: bool = False, echelle: float = 0.0, passager: str = "", observateur: bool = False,
-          couplage: bool = False) -> dict[str, str]:
+          couplage: bool = False, luge: bool = False, forces: bool = False,
+          remorque: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
               else "axion:test/vehicule")
     pose = os.environ.get("AXION_ESSAI_VEHICULE", defaut)
+    if luge:
+        pose = "axion:test/luge_attelee" if remorque else "axion:example/jet_sled"
+    elif remorque:
+        pose = "axion:test/remorqueuse"
     vehicule = pose.rsplit("/", 1)[-1]
-    nom = f"{vehicule}-{latence}-{gigue}" + ("-mixte" if sol_mixte else "") + (
+    nom = f"{vehicule}-{latence}-{gigue}" + ("-mixte" if sol_mixte else "") + ("-forces" if forces else "") + ("-remorque" if remorque else "") + (
         {"": "", "1": "-passager", "temoin": "-passager-temoin"}[passager])
     for fichier in (JOURNAL_SERVEUR, RAPPORT):
         fichier.unlink(missing_ok=True)
@@ -116,6 +128,17 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     environnement.pop("AXION_ESSAI_SOL_MIXTE", None)
     if sol_mixte:
         environnement["AXION_ESSAI_SOL_MIXTE"] = "1"
+    for variable in ("AXION_ESSAI_SIEGE", "AXION_ESSAI_GLACE", "AXION_ESSAI_REMORQUE_DEFINITION"):
+        environnement.pop(variable, None)
+    if luge:
+        environnement["AXION_ESSAI_SIEGE"] = "pilote"
+        environnement["AXION_ESSAI_GLACE"] = "1"
+    if forces:
+        environnement["AXION_ESSAI_CONTROLEUR"] = "axion:test/zigzag"
+    if remorque:
+        environnement["AXION_ESSAI_REMORQUE"] = "1"
+        if luge:
+            environnement["AXION_ESSAI_REMORQUE_DEFINITION"] = pose
     environnement.pop("AXION_ESSAI_PLUIE", None)
     if energie:
         environnement["AXION_ESSAI_PLUIE"] = "1"
@@ -171,6 +194,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                         f"-PessaiGigue={gigue}"] + (["-PessaiFilm"] if film else []) + (
                             ["-PessaiRecharge", "-PessaiProlonger=3"] if recharge else []) + (
                             ["-PessaiPassager"] if passager == "1" else []) + (
+                            ["-PessaiForces"] if forces else []) + (
+                            ["-PessaiRemorque"] if remorque else []) + (
                             ["-PessaiAttenteStable"] if passager or couplage else []) + (
                             ["-PessaiGel", "-PessaiProlonger=3"] if gel else []) + (
                             ["-PessaiTp", "-PessaiProlonger=3"] if tp else []) + (
@@ -204,7 +229,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     attendus = (("RECHARGE",) if recharge else ("ENERGIE", "MOUILLE") if energie else ("GEL",) if gel
                 else ("TP",) if tp else VERDICTS + ("ECHELLE",) if echelle
                 else VERDICTS + ("PASSAGER",) if passager == "1"
-                else VERDICTS + ("COUPLAGE",) if couplage else VERDICTS)
+                else VERDICTS + ("COUPLAGE",) if couplage else VERDICTS + ("FORCES",) if forces
+                else VERDICTS + ("ENSEMBLE",) if remorque else VERDICTS)
     for test in attendus:
         ligne = next((l for l in lignes if l.startswith(test + " : ")), None)
         if ligne is None:
@@ -243,6 +269,12 @@ def main() -> int:
                         help="la même piste sans le passager, pour comparer (CAP-14)")
     parser.add_argument("--observateur", action="store_true",
                         help="avec --recharge : un second client juge ce qu'il voit de la reliure (CAP-33)")
+    parser.add_argument("--luge", action="store_true",
+                        help="la luge à réaction d'exemple, sans roue, sur une piste de glace (ADR-204)")
+    parser.add_argument("--forces", action="store_true",
+                        help="un contrôleur pousse le véhicule de côté ; T-415, T-416 et le verdict FORCES (ADR-204 D7)")
+    parser.add_argument("--remorque", action="store_true",
+                        help="une remorque à la corde ; avec --luge, une luge tire une luge (CAP-37) ; verdict ENSEMBLE")
     arguments = parser.parse_args()
     if arguments.observateur and not arguments.recharge:
         parser.error("--observateur accompagne --recharge")
@@ -253,7 +285,8 @@ def main() -> int:
         try:
             verdicts = essai(latence, gigue, arguments.film, arguments.recharge, arguments.sol_mixte,
                              arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
-                             arguments.observateur, arguments.couplage)
+                             arguments.observateur, arguments.couplage, arguments.luge, arguments.forces,
+                             arguments.remorque)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}")
             echecs += 1

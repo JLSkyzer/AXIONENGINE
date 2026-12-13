@@ -503,6 +503,39 @@ class PersistedStateTest {
     }
 
     @Test
+    @DisplayName("ADR-204 D8, CAP-38 : un propulseur renommé garde son niveau et le réglage de sa poussée, deux noms"
+            + " s'échangent, un renommage de paramètre déclaré l'emporte")
+    void migrationDUnPropulseur() {
+        CompoundTag stored = new CompoundTag();
+        stored.putInt("axion:rev", 1);
+        AssemblyTags.putThrusters(stored, java.util.Map.of("tuyere", 0.5, "gauche", 0.25, "droite", 0.75));
+        net.minecraft.nbt.ListTag params = new net.minecraft.nbt.ListTag();
+        for (String nom : java.util.List.of("thruster.tuyere.max_thrust", "thruster.gauche.max_thrust",
+                "thruster.droite.max_thrust", "thruster.lacet.max_thrust")) {
+            CompoundTag modificateur = new CompoundTag();
+            modificateur.putString("parameter", nom);
+            params.add(modificateur);
+        }
+        stored.put("axion:params", params);
+
+        dev.axion.definition.Revisions revisions = dev.axion.definition.Revisions.of(
+                com.google.gson.JsonParser.parseString("{\"schema\": 12, \"revision\": 2, \"migrations\": ["
+                        + "{\"from\": 1, \"rename\": {\"thrusters\": {\"tuyere\": \"arriere\", \"gauche\": \"droite\","
+                        + " \"droite\": \"gauche\", \"lacet\": \"etrave\"}, \"parameters\":"
+                        + " {\"thruster.lacet.max_thrust\": \"mass\"}}}]}").getAsJsonObject());
+        AssemblyTags.evolve(stored, revisions, "sha", 1L, note -> {});
+
+        assertEquals(java.util.Map.of("arriere", 0.5, "droite", 0.25, "gauche", 0.75), AssemblyTags.thrusters(stored),
+                "chaque niveau suit son propulseur");
+        net.minecraft.nbt.ListTag apres = stored.getList("axion:params", 10);
+        java.util.List<String> noms = java.util.stream.IntStream.range(0, apres.size())
+                .mapToObj(rang -> apres.getCompound(rang).getString("parameter")).toList();
+        assertEquals(java.util.List.of("thruster.arriere.max_thrust", "thruster.droite.max_thrust",
+                "thruster.gauche.max_thrust", "mass"), noms,
+                "le réglage suit le propulseur ; un renommage de paramètre déclaré l'emporte");
+    }
+
+    @Test
     @DisplayName("ADR-175 D3 : les renommages d'une migration valent tous à la fois — deux noms s'échangent, une chaîne ne perd rien")
     void migrationEchangeEtChaine() {
         CompoundTag stored = new CompoundTag();

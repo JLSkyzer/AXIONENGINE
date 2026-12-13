@@ -159,9 +159,9 @@ def definition():
                     {"name": "dehors", "kind": "follow", "distance": 6.0, "height": 2.0}],
         "dashboard": {"default": True, "gauges": [
             {"name": "poussee", "kind": "bar", "source": "thruster.tuyere.ratio", "min": 0, "max": 1,
-             "label": "Poussée", "anchor": "bottom_left"},
+             "label": "axion.example.jet_sled.poussee", "anchor": "bottom_left"},
             {"name": "kerosene", "kind": "bar", "source": "energy.kerosene.ratio", "min": 0, "max": 1,
-             "label": "Kérosène", "anchor": "bottom_right"},
+             "label": "axion.example.jet_sled.kerosene", "anchor": "bottom_right"},
         ]},
     }
 

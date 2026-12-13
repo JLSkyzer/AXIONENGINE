@@ -193,7 +193,7 @@
         "source": "thruster.tuyere.ratio",
         "min": 0,
         "max": 1,
-        "label": "Poussée",
+        "label": "axion.example.jet_sled.poussee",
         "anchor": "bottom_left"
       },
       {
@@ -202,7 +202,7 @@
         "source": "energy.kerosene.ratio",
         "min": 0,
         "max": 1,
-        "label": "Kérosène",
+        "label": "axion.example.jet_sled.kerosene",
         "anchor": "bottom_right"
       }
     ]

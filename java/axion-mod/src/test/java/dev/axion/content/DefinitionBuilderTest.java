@@ -188,6 +188,30 @@ class DefinitionBuilderTest {
     }
 
     @Test
+    @DisplayName("ADR-204 D2 : les propulseurs de la luge écrits avec le builder sont ceux de jet_sled.json")
+    void lesPropulseursDeLaLugeEnJava() throws IOException {
+        DefinitionDocument java = DefinitionBuilder.vehicle("axion:models/example/jet_sled.glb")
+                .propulsion(p -> p
+                        .thruster("tuyere", "tuyere", "direct", 700.0, t -> t.axis(0, 0, -1).reverse(0.5).response(0.4)
+                                .store("kerosene").consumption(new double[] {0, 0}, new double[] {1, 60}))
+                        .thruster("lacet", "lacet", "direct", 120.0, t -> t.axis(-1, 0, 0).reverse(1.0).response(0.2)
+                                .command("vehicle.steer")))
+                .build();
+        byte[] luge;
+        try (InputStream in = DefinitionBuilderTest.class.getClassLoader()
+                .getResourceAsStream("axion/definitions/example/jet_sled.json")) {
+            assertNotNull(in, "jet_sled.json absent des ressources");
+            luge = in.readAllBytes();
+        }
+        assertEquals(propulsion(luge), propulsion(ContentRegistry.canonicalBytes(java)));
+    }
+
+    private static String propulsion(byte[] definition) {
+        return CanonicalJson.of(JsonParser.parseString(new String(definition, StandardCharsets.UTF_8))
+                .getAsJsonObject().get("propulsion"));
+    }
+
+    @Test
     @DisplayName("R-581 : le builder refuse un texte nul là où le schéma n'admet pas null")
     void unTexteNulEstRefuse() {
         assertThrows(NullPointerException.class, () -> DefinitionBuilder.vehicle((String) null));

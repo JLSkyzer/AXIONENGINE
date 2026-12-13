@@ -85,6 +85,21 @@ public final class EssaiPrediction {
     /** Le véhicule de l'essai : il avance vers son -Z, de l'extrémité du sol. */
     private static final String VEHICULE = System.getenv().getOrDefault("AXION_ESSAI_VEHICULE", "axion:test/vehicule");
 
+    /** Le siège où le serveur assoit le conducteur : celui que la definition du véhicule nomme. */
+    private static final String SIEGE = System.getenv().getOrDefault("AXION_ESSAI_SIEGE", "conducteur");
+
+    /**
+     * ADR-204 : sous {@code AXION_ESSAI_GLACE=1}, toute la piste est en glace tassée — un engin sans roue y glisse, où la
+     * pierre le retiendrait — et l'obstacle est garé de côté : la tuyère l'y mènerait de face avant le virage.
+     */
+    private static final boolean GLACE = "1".equals(System.getenv("AXION_ESSAI_GLACE"));
+
+    /**
+     * ADR-204 D7 : sous {@code -Daxion.essai.forces}, le client juge les forces des contrôleurs qu'il prédit (verdict
+     * {@code FORCES}) ; le serveur les attache sous {@code AXION_ESSAI_CONTROLEUR=axion:test/zigzag}.
+     */
+    private static final boolean FORCES_CLIENT = Boolean.getBoolean("axion.essai.forces");
+
     /**
      * La variable que le client bascule par sa commande liée, au tick {@link Client#BASCULE} (ADR-168 D6, 6d-2) : le
      * rapport dit au bout de combien de ticks la prédiction l'a vue, puis le serveur. Vide : aucune bascule.
@@ -101,6 +116,11 @@ public final class EssaiPrediction {
      * {@code AXION_ESSAI_VEHICULE=axion:test/remorqueuse}.
      */
     private static final boolean REMORQUE = "1".equals(System.getenv("AXION_ESSAI_REMORQUE"));
+    /** La remorque attelée ; une luge à socket {@code attelage} pour l'ensemble sans roue (ADR-204, CAP-37). */
+    private static final String DEFINITION_REMORQUEE =
+            System.getenv().getOrDefault("AXION_ESSAI_REMORQUE_DEFINITION", "axion:test/remorque");
+    /** Le client juge que son monde prédit a porté l'ensemble entier (verdict {@code ENSEMBLE}). */
+    private static final boolean REMORQUE_CLIENT = Boolean.getBoolean("axion.essai.remorque");
 
     /**
      * ADR-180, l'essai à deux processus sur un sol à deux matériaux : sous {@code AXION_ESSAI_SOL_MIXTE=1}, la moitié
@@ -369,7 +389,7 @@ public final class EssaiPrediction {
                 conducteur = premier;
                 for (int x = 0; x < SOL_LARGEUR; x++) {
                     for (int z = 0; z < SOL_LONGUEUR; z++) {
-                        boolean glace = SOL_MIXTE && x < 8 && Math.floorMod(Math.floorDiv(z, 8), 2) == 1;
+                        boolean glace = GLACE || SOL_MIXTE && x < 8 && Math.floorMod(Math.floorDiv(z, 8), 2) == 1;
                         monde.setBlockAndUpdate(new BlockPos(x, SOL_Y, z),
                                 (glace ? Blocks.PACKED_ICE : Blocks.STONE).defaultBlockState());
                         if (TP) {
@@ -395,7 +415,7 @@ public final class EssaiPrediction {
                 // l'écart de 0,30 m qui en venait faisait échouer le verdict sur autre chose que la reliure.
                 try {
                     obstacle = AssembliesDeTest.poser(monde, VEHICULE,
-                            new Vec3(RECHARGE || !PASSAGER.isEmpty() ? 14.0 : 8.5, SOL_Y + 1.0,
+                            new Vec3(RECHARGE || GLACE || !PASSAGER.isEmpty() ? 14.0 : 8.5, SOL_Y + 1.0,
                             SOL_LONGUEUR - 12.0 - OBSTACLE),
                             new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
@@ -403,7 +423,7 @@ public final class EssaiPrediction {
                 }
                 if (REMORQUE) {
                     try {
-                        remorque = AssembliesDeTest.poser(monde, "axion:test/remorque",
+                        remorque = AssembliesDeTest.poser(monde, DEFINITION_REMORQUEE,
                                 new Vec3(8.5, SOL_Y + 1.0, SOL_LONGUEUR - 12.0 + 5.0), new float[] {0f, 0f, 0f, 1f});
                     } catch (IllegalStateException refus) {
                         LOGGER.error("[essai] ÉCHEC : remorque non posée — {}", refus.getMessage());
@@ -439,7 +459,7 @@ public final class EssaiPrediction {
                 LOGGER.info("[essai] véhicule d'un essai précédent retiré de la piste : {}", ancien.getUUID());
                 ancien.discard();
             }
-            if (!assis && vehicule.hasPhysicalBounds() && vehicule.reseat(conducteur, "conducteur")) {
+            if (!assis && vehicule.hasPhysicalBounds() && vehicule.reseat(conducteur, SIEGE)) {
                 assis = true;
                 LOGGER.info("[essai] {} est au volant", conducteur.getGameProfile().getName());
                 if ("1".equals(PASSAGER)) {
@@ -581,6 +601,16 @@ public final class EssaiPrediction {
         private static int reponsePredite = -1;
         /** T-415 : le déplacement horizontal au tick qui suit l'appui, en mètres ; négatif tant qu'il n'est pas lu. */
         private static double premierPas = -1;
+        /** Le niveau prédit du premier propulseur au tick qui suit l'appui ; NaN sans propulseur. */
+        private static float niveauPremierPas = Float.NaN;
+        /** T-415 : l'orientation à l'appui, et le plus grand déplacement horizontal d'un tick au suivant, au repos. */
+        private static float[] rotationAppui;
+        private static double[] poseRepos;
+        private static double bruitRepos;
+        /** Un engin sans roue se juge le long de sa poussée ({@link ReponsePredite#aPousse}). */
+        private static boolean sansRoue;
+        /** Les ticks de conduite où le client a calculé une force de contrôleur. */
+        private static int ticksAvecForce;
         private static boolean predictionTenueApresAppui = true;
         /** Une paire d'images qui couvre plus d'un tick — un gel, une coupure — ne se compare pas. */
         private static final double IMAGE_MAX_TICKS = 1.0;
@@ -1150,15 +1180,34 @@ public final class EssaiPrediction {
             }
             if (tick == ATTENTE && racine != null && ClientPrediction.predicting()) {
                 poseAppui = predite.clone();
+                rotationAppui = racine.rotation().clone();
+                // Sur la seule absence de roues : un propulseur que la prédiction n'allumerait pas fait échouer le
+                // critère de la poussée, sans retomber sur celui des roues.
+                sansRoue = assembly.wheelNodes().isEmpty();
+            }
+            // Le bruit au repos des vingt ticks qui précèdent l'appui : ce que le seuil doit dépasser.
+            if (tick > ATTENTE - 20 && tick <= ATTENTE && racine != null) {
+                if (poseRepos != null) {
+                    bruitRepos = Math.max(bruitRepos, ReponsePredite.horizontal(poseRepos, predite));
+                }
+                poseRepos = predite.clone();
             }
             if (tick > ATTENTE && tick <= ATTENTE + 20 && !ClientPrediction.predicting()) {
                 predictionTenueApresAppui = false;
             }
             if (tick == ATTENTE + 1 && poseAppui != null && racine != null) {
                 premierPas = ReponsePredite.horizontal(poseAppui, predite);
+                float[] niveaux = assembly.renderPose(1f).vehicle().thrusters();
+                niveauPremierPas = niveaux.length == 0 ? Float.NaN : niveaux[0];
+            }
+            if (FORCES_CLIENT && !assembly.controllerForces().isEmpty()) {
+                ticksAvecForce++;
             }
             if (tick > ATTENTE && poseAppui != null && reponsePredite < 0 && racine != null
-                    && ReponsePredite.aRepondu(poseAppui, predite)) {
+                    && (sansRoue ? ReponsePredite.aPousse(poseAppui, predite, rotationAppui,
+                            assembly.renderPose(1f).vehicle().thrusters().length == 0 ? 0f
+                                    : assembly.renderPose(1f).vehicle().thrusters()[0])
+                            : ReponsePredite.aRepondu(poseAppui, predite))) {
                 reponsePredite = tick - ATTENTE;
             }
             trajectoire.add(String.format(Locale.ROOT, "%d;%d;%d;%d;%.4f;%.4f;%.4f;%.4f;%.4f;%.4f;%.1f;%d;%d;%d;%d;%.0f;%d;%d;%d",
@@ -1280,6 +1329,12 @@ public final class EssaiPrediction {
             }
             if (PASSAGER_CLIENT) {
                 rapport.add(passager());
+            }
+            if (FORCES_CLIENT) {
+                rapport.add(forces());
+            }
+            if (REMORQUE_CLIENT) {
+                rapport.add(attelage());
             }
             long[] reglage = ClientPrediction.pacingAdjustments();
             rapport.add("cadence réglée par le client : " + reglage[0] + " tick(s) à deux entrées, " + reglage[1]
@@ -1691,9 +1746,16 @@ public final class EssaiPrediction {
                     : String.format(Locale.ROOT, "le véhicule prédit répond %s après l'appui (%.2f mm à l'horizontale au"
                             + " tick suivant, %.2f demandés) ; sans prédiction, il attendrait l'aller-retour mesuré de %.0f ms, soit %.1f ticks ; prédiction %s pendant la"
                             + " seconde qui suit", reponsePredite < 0 ? "jamais" : reponsePredite + " tick(s)",
-                            premierPas * 1000, ReponsePredite.SEUIL_M * 1000,
+                            premierPas * 1000,
+                            (sansRoue ? ReponsePredite.SEUIL_POUSSEE_M : ReponsePredite.SEUIL_M) * 1000,
                             boucle.latencyMillis(), boucle.latencyMillis() / dev.axion.net.ServerClock.TICK_MILLIS,
                             predictionTenueApresAppui ? "tenue" : "coupée");
+            if (!Float.isNaN(niveauPremierPas)) {
+                detail += String.format(Locale.ROOT, " ; premier propulseur prédit au niveau %.3f au tick suivant",
+                        niveauPremierPas);
+            }
+            detail += String.format(Locale.ROOT, " ; bruit au repos %.4f mm par tick%s", bruitRepos * 1000,
+                    sansRoue ? ", jugé le long de la poussée" : "");
             return "T-415 : " + (reussi ? "réussi" : "ÉCHOUÉ") + " — " + detail;
         }
 
@@ -1763,6 +1825,36 @@ public final class EssaiPrediction {
                     + " passager à %.2f m du véhicule à la fin", reussi ? "réussi" : "échec", pasDuPassager, VITESSE_JUGEE,
                     pasSansProxy, ecartProxyMax, poses == 0 ? 0.0 : ecartProxySomme / poses, vitesseProxyMax,
                     passagerDernierEcart);
+        }
+
+        /** L'écart de vitesse accepté au p90 des acquittements, en m/s, quand un contrôleur pousse le véhicule prédit. */
+        private static final double ECART_VITESSE_FORCES = 0.05;
+
+        /**
+         * {@return le verdict FORCES (ADR-204 D7)} Le client a calculé des forces de contrôleur pendant la conduite, et ce
+         * qu'il prédit s'accorde avec le serveur à l'acquittement : des forces posées d'un seul côté écarteraient les
+         * vitesses de leur accélération multipliée par l'aller-retour.
+         */
+        private static String forces() {
+            double[] vitesses = ecarts.stream().mapToDouble(e -> e[2]).sorted().toArray();
+            int n = vitesses.length;
+            double p90 = n == 0 ? Double.NaN : vitesses[Math.min(n - 1, n * 9 / 10)];
+            boolean reussi = ticksAvecForce >= 40 && n >= 20 && p90 <= ECART_VITESSE_FORCES;
+            return String.format(Locale.ROOT, "FORCES : %s — le client a calculé une force de contrôleur sur %d tick(s) ;"
+                    + " %d acquittement(s) comparés, écart de vitesse p50 %.4f, p90 %.4f, max %.4f m/s (p90 admis %.2f)",
+                    reussi ? "réussi" : "ÉCHOUÉ", ticksAvecForce, n, n == 0 ? Double.NaN : vitesses[n / 2], p90,
+                    n == 0 ? Double.NaN : vitesses[n - 1], ECART_VITESSE_FORCES);
+        }
+
+        /**
+         * {@return le verdict ENSEMBLE (ADR-204 D4, CAP-37)} La prédiction a porté au moins un membre avec le véhicule, et
+         * des corrections ont rejoué les états des deux.
+         */
+        private static String attelage() {
+            long[] ensemble = dev.axion.forge.client.ClientPrediction.ensembleStats();
+            boolean reussi = ensemble[4] >= 1 && ensemble[1] > 0;
+            return String.format(Locale.ROOT, "ENSEMBLE : %s — %d membre(s) prédit(s) au plus, %d correction(s) sur %d à"
+                    + " plusieurs états", reussi ? "réussi" : "ÉCHOUÉ", ensemble[4], ensemble[1], ensemble[0]);
         }
 
         private static String t416(Prediction boucle) {

@@ -239,7 +239,9 @@ sortir et s'allumer sa flamme :
 
 **Sauvegarde.** Le niveau de chaque tuyère se sauve par son nom (`axion:thrusters`) : relue en vol, la luge repart à la
 poussée qu'elle avait. Un propulseur mené par l'arbre suit le moteur et repart à l'arrêt. Un renommage passe par
-`migrations[].rename.thrusters`.
+`migrations[].rename.thrusters` : le niveau sauvé suit le propulseur, et avec lui le réglage de poussée qu'une assembly
+porte (`thruster.<nom>.max_thrust`), sans le redire dans `rename.parameters`. Un renommage de paramètre que vous y
+déclarez l'emporte.
 
 Une definition d'**avant** le schéma 12 et sans roue charge comme avant, mais les blocs `powertrain`, `steering`,
 `brakes`, `aero` et `energy` qu'elle déclare sont sans effet. Chacun est nommé : un avertissement au journal, et une

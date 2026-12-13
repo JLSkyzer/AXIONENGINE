@@ -212,15 +212,26 @@ public final class PredictionGameTests {
      */
     @GameTest(template = "test/plancher_16", timeoutTicks = 400)
     public static void t417_uneEntreeFalsifieeEstIgnoree(GameTestHelper helper) {
+        entreeFalsifiee(helper, "axion:test/vehicule", "conducteur", "passager", "t417");
+    }
+
+    /** T-417 sur l'engin sans roue d'exemple (ADR-204) : un seul siège, les deux autres joueurs restent à pied. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 400)
+    public static void t417_uneEntreeFalsifieeEstIgnoreeParLaLuge(GameTestHelper helper) {
+        entreeFalsifiee(helper, "axion:example/jet_sled", "pilote", null, "t417l");
+    }
+
+    private static void entreeFalsifiee(GameTestHelper helper, String definition, String siegeConducteur,
+            String siegePassager, String prefixe) {
         Vec3 depart = new Vec3(8.0, DESSUS_DALLE, 12.5);
         ObservateursDeTest.declarer(helper, depart);
-        AxionEntity vehicule = AssembliesDeTest.poser(helper, "axion:test/vehicule", depart, IDENTITE);
+        AxionEntity vehicule = AssembliesDeTest.poser(helper, definition, depart, IDENTITE);
         JoueurSimule conducteur = JoueurSimule.rejoindre(
-                helper.getLevel(), "t417_conducteur", helper.absoluteVec(new Vec3(2.0, DESSUS_DALLE, 12.5)));
+                helper.getLevel(), prefixe + "_conducteur", helper.absoluteVec(new Vec3(2.0, DESSUS_DALLE, 12.5)));
         JoueurSimule passager = JoueurSimule.rejoindre(
-                helper.getLevel(), "t417_passager", helper.absoluteVec(new Vec3(14.0, DESSUS_DALLE, 12.5)));
+                helper.getLevel(), prefixe + "_passager", helper.absoluteVec(new Vec3(14.0, DESSUS_DALLE, 12.5)));
         JoueurSimule pieton = JoueurSimule.rejoindre(
-                helper.getLevel(), "t417_pieton", helper.absoluteVec(new Vec3(14.0, DESSUS_DALLE, 4.0)));
+                helper.getLevel(), prefixe + "_pieton", helper.absoluteVec(new Vec3(14.0, DESSUS_DALLE, 4.0)));
         boolean[] falsifier = {false};
         int[] sequences = {0, 0, 0};
         List<CorrectionMessage> recues = new ArrayList<>();
@@ -247,8 +258,10 @@ public final class PredictionGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(vehicule.hasPhysicalBounds(), "le véhicule est simulé"))
                 .thenIdle(30)
                 .thenExecute(() -> {
-                    helper.assertTrue(vehicule.reseat(conducteur.joueur(), "conducteur"), "au volant");
-                    helper.assertTrue(vehicule.reseat(passager.joueur(), "passager"), "le passager");
+                    helper.assertTrue(vehicule.reseat(conducteur.joueur(), siegeConducteur), "au volant");
+                    if (siegePassager != null) {
+                        helper.assertTrue(vehicule.reseat(passager.joueur(), siegePassager), "le passager");
+                    }
                     avant[0] = vehicule.position();
                     falsifier[0] = true;
                 })

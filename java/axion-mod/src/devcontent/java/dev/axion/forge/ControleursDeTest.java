@@ -94,6 +94,69 @@ public final class ControleursDeTest {
                 dev.axion.api.vehicle.ControllerOutput.Frame.LOCAL);
     };
 
+    /**
+     * ADR-204 D7 : la piste de l'essai, à l'abscisse du monde où il pose son véhicule.
+     */
+    private static final double AXE_DE_LA_PISTE = 8.5;
+
+    /**
+     * ADR-204 D7, l'essai à deux processus : au gaz, pousse le corps racine de côté, d'un bord à l'autre tous les huit
+     * blocs parcourus, en sinusoïde, avec un rappel amorti vers l'axe de la piste, la force bornée à 320 N. Elle suit la
+     * position et la vitesse lues : un client qui la calculerait sur un autre état, ou ne la poserait pas dans son monde
+     * prédit, s'écarterait du serveur à chaque acquittement. Deux formes écartées le 2026-12-13 : un saut de signe
+     * basculait un tick plus tôt chez l'un que chez l'autre, et l'essai jugeait ce basculement ; une sinusoïde seule
+     * dérivait de sept blocs, jusqu'à l'obstacle garé de côté.
+     */
+    static final VehicleController ZIGZAG = (vue, sortie) -> {
+        if (vue.input().throttle() > 0) {
+            double[] position = vue.body().position();
+            double force = 320.0 * Math.sin(2.0 * Math.PI * position[2] / 16.0)
+                    + 160.0 * (AXE_DE_LA_PISTE - position[0]) - 200.0 * vue.body().velocity()[0];
+            sortie.force(null, new net.minecraft.world.phys.Vec3(Math.max(-320.0, Math.min(320.0, force)), 0.0, 0.0), null,
+                    dev.axion.api.vehicle.ControllerOutput.Frame.LOCAL);
+        }
+    };
+
+    /**
+     * Le temps de construction de la trame des sources à chaque appel, en nanosecondes, par definition : ce que
+     * {@code MesureSourcesGameTests} lit.
+     */
+    static final java.util.Map<String, java.util.List<Long>> TRAMES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * {@return un contrôleur qui lit une source de chaque sorte que la trame construit — la sienne, une attitude, un
+     * contact, le corps — et range sous {@code cle} le temps que la trame a pris}
+     */
+    private static VehicleController chronometre(String cle, String sienne) {
+        return (vue, sortie) -> {
+            vue.source(sienne);
+            vue.source("body.yaw");
+            vue.source("body.on_ground");
+            vue.body();
+            TRAMES.computeIfAbsent(cle, definition -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(((dev.axion.entity.VehicleSnapshot) vue).preparationNanos());
+        };
+    }
+
+    /**
+     * ADR-204, le film et l'essai de l'engin sans roue : sous la variable {@code vol}, lit l'altitude et la vitesse
+     * verticale, commande la tuyère verticale par la variable {@code portance} — son poids, un ressort vers {@code cible},
+     * un amortisseur —, et tient l'assiette par un couple nommé sur son corps.
+     */
+    static final VehicleController STATIONNAIRE = (vue, sortie) -> {
+        if (vue.variable("vol") == 0) {
+            sortie.variable("portance", 0);
+            return;
+        }
+        dev.axion.api.vehicle.BodyView corps = vue.body();
+        double force = 160.0 * 9.81 + 500.0 * (vue.variable("cible") - corps.altitude())
+                - 450.0 * vue.source("body.vertical_speed");
+        sortie.variable("portance", Math.max(0.0, Math.min(1.0, force / 3000.0)));
+        double[] tourne = corps.localAngularVelocity();
+        sortie.torque(null, new net.minecraft.world.phys.Vec3(-600.0 * corps.pitch() - 200.0 * tourne[0], 0.0,
+                600.0 * corps.roll() - 200.0 * tourne[2]), dev.axion.api.vehicle.ControllerOutput.Frame.LOCAL);
+    };
+
     /** ADR-204 D7 : pose 70 forces nulles sur le corps racine, au-delà du plafond de 64 par tick. */
     static final VehicleController BAVARD = (vue, sortie) -> {
         for (int i = 0; i < 70; i++) {
@@ -183,6 +246,10 @@ public final class ControleursDeTest {
             registrar.registerController("test/adherence", ADHERENCE);
             registrar.registerController("test/maintien", MAINTIEN);
             registrar.registerController("test/bavard", BAVARD);
+            registrar.registerController("test/zigzag", ZIGZAG);
+            registrar.registerController("test/stationnaire", STATIONNAIRE);
+            registrar.registerController("test/chronometre_luge", chronometre("luge", "thruster.tuyere.ratio"));
+            registrar.registerController("test/chronometre_bras", chronometre("bras", "joint.gond.position"));
             registrar.registerParameter("test/gain", "", 1.0, new Parameters.Range(0, true, 10, true));
             // ADR-174 D6 : une action, une interaction, et le conteneur délégué.
             registrar.registerAction("test/compte", COMPTE);

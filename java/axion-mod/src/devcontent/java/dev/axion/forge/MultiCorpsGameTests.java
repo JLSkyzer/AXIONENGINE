@@ -343,6 +343,10 @@ public final class MultiCorpsGameTests {
         // Le plus bas vu, et le couple que le poids du joueur demande au ressort.
         double[] plusBas = {0.0, 0.0};
         int[] porte = {0};
+        // Les derniers angles à vide : la référence du ressort ne se prend qu'une fois le bras posé. Prise à la première
+        // image où il passait près de l'horizontale, elle valait +0,0088 rad à 0,016 rad/s, 26 N·m de trop (2026-12-13).
+        double[] aVide = new double[20];
+        int[] lus = {0};
         // Les vingt derniers angles, le joueur porté : le bras doit s'y poser.
         double[] fenetre = new double[20];
         int[] vus = {0};
@@ -355,8 +359,10 @@ public final class MultiCorpsGameTests {
                 .thenWaitUntil(() -> {
                     double[] g = gond(bras);
                     helper.assertTrue(bras.secondaryBodies().size() == 1, "le bras est simulé");
-                    helper.assertTrue(Math.abs(g[0]) < 0.03 && Math.abs(g[1]) < 0.05,
-                            "le bras se tient à l'horizontale : angle " + g[0] + ", vitesse " + g[1]);
+                    aVide[lus[0]++ % aVide.length] = g[0];
+                    helper.assertTrue(lus[0] >= aVide.length && amplitude(aVide) < 0.001 && Math.abs(g[0]) < 0.03
+                                    && Math.abs(g[1]) < 0.005,
+                            "le bras se pose à l'horizontale : angle " + g[0] + ", vitesse " + g[1]);
                 })
                 .thenExecute(() -> {
                     repos[0] = gond(bras)[0];
@@ -389,15 +395,9 @@ public final class MultiCorpsGameTests {
                             "le joueur reste porté par le bras");
                     double[] g = gond(bras);
                     fenetre[vus[0]++ % fenetre.length] = g[0];
-                    double min = Double.MAX_VALUE;
-                    double max = -Double.MAX_VALUE;
-                    for (double angle : fenetre) {
-                        min = Math.min(min, angle);
-                        max = Math.max(max, angle);
-                    }
-                    helper.assertTrue(vus[0] >= fenetre.length && max - min < 0.01 && Math.abs(g[1]) < 0.05,
-                            "le bras se pose sous lui : sur " + fenetre.length + " ticks, angle de " + min + " à " + max
-                                    + ", vitesse " + g[1]);
+                    helper.assertTrue(vus[0] >= fenetre.length && amplitude(fenetre) < 0.01 && Math.abs(g[1]) < 0.05,
+                            "le bras se pose sous lui : sur " + fenetre.length + " ticks, amplitude "
+                                    + amplitude(fenetre) + " rad, vitesse " + g[1]);
                     double ressort = RAIDEUR_DU_MAINTIEN * (repos[0] - g[0]);
                     double poids = poidsSurLeRessort(bras, joueur[0]);
                     helper.assertTrue(Math.abs(ressort - poids) <= 0.1 * poids,
@@ -417,6 +417,17 @@ public final class MultiCorpsGameTests {
                 })
                 .thenExecute(() -> joueur[0].quitter())
                 .thenSucceed();
+    }
+
+    /** {@return l'écart du plus grand au plus petit de ces angles, en radians} */
+    private static double amplitude(double[] angles) {
+        double min = Double.MAX_VALUE;
+        double max = -Double.MAX_VALUE;
+        for (double angle : angles) {
+            min = Math.min(min, angle);
+            max = Math.max(max, angle);
+        }
+        return max - min;
     }
 
     /**

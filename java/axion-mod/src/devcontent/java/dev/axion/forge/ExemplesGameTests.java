@@ -233,6 +233,83 @@ public final class ExemplesGameTests {
     }
 
     /**
+     * ADR-204 D2, CAP-03 : la poussée maximale d'un propulseur se règle sur une assembly, à chaud ; sa voisine, de la même
+     * definition, garde la sienne. {@code /axion sources} (D10) en donne les valeurs.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 400)
+    public static void adr204_leReglageDeLaPousseeNeVautQuePourSaLuge(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity[] luges = new AxionEntity[2];
+        for (int i = 0; i < 2; i++) {
+            luges[i] = AssembliesDeTest.poser(helper, "axion:example/jet_sled",
+                    new Vec3(4.5 + 7.0 * i, DESSUS_DALLE + 0.05, 13.0), new float[] {0f, 0f, 0f, 1f});
+        }
+        Assembly fiche = AxionApi.get().assemblies().byEntity(luges[0]).orElseThrow();
+        Assembly reglee = AxionApi.get().assemblies().byEntity(luges[1]).orElseThrow();
+        String poussee = Parameters.thrusterMaxThrust("tuyere");
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(luges[0].hasPhysicalBounds() && luges[1].hasPhysicalBounds()
+                        && reglee.parameters().has(poussee), "les deux luges sont simulées"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    reglee.parameters().modify(new dev.axion.api.assembly.Modifier("essai:tuyere_bridee", poussee,
+                            dev.axion.api.assembly.Modifier.Operation.MULTIPLY_TOTAL, -0.5));
+                    var plein = new dev.axion.api.vehicle.DriverInput(1, 0, 0, 0, 0, 0);
+                    fiche.vehicle().orElseThrow().drive(plein);
+                    reglee.vehicle().orElseThrow().drive(plein);
+                })
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(fiche.source("thruster.tuyere.ratio") > 0.95
+                            && reglee.source("thruster.tuyere.ratio") > 0.95, "les deux tuyères sont au plein");
+                    double pleine = fiche.source("thruster.tuyere.thrust");
+                    double bridee = reglee.source("thruster.tuyere.thrust");
+                    helper.assertTrue(pleine > 660 && pleine < 701, "la luge à la fiche pousse 700 N : " + pleine);
+                    helper.assertTrue(bridee > 330 && bridee < 351, "la luge réglée pousse 350 N : " + bridee);
+                })
+                .thenExecute(() -> {
+                    var serveur = helper.getLevel().getServer();
+                    int sources = serveur.getCommands().performPrefixedCommand(serveur.createCommandSourceStack(),
+                            "axion sources " + luges[1].getUUID() + " thruster.");
+                    helper.assertTrue(sources == 4, "D10 : les quatre sources de ses propulseurs : " + sources);
+                    fiche.vehicle().orElseThrow().drive(dev.axion.api.vehicle.DriverInput.NONE);
+                    reglee.vehicle().orElseThrow().drive(dev.axion.api.vehicle.DriverInput.NONE);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * ADR-204 D2, D5, D7 : un engin sans roue vole. Son contrôleur lit l'altitude, commande sa tuyère verticale par une
+     * variable et tient son assiette par un couple nommé : il monte à sa cible et y reste.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 400)
+    public static void adr204_unEnginSansRoueTientSonAltitude(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity engin = AssembliesDeTest.poser(helper, "axion:test/engin_volant",
+                new Vec3(8.0, DESSUS_DALLE + 0.05, 8.0), new float[] {0f, 0f, 0f, 1f});
+        Assembly api = AxionApi.get().assemblies().byEntity(engin).orElseThrow();
+        double[] depart = new double[1];
+        int[] tenus = {0};
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(engin.hasPhysicalBounds() && engin.seatingKnown(), "simulé"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    depart[0] = engin.getY();
+                    api.variables().set("cible", depart[0] + 3.0);
+                    api.variables().set("vol", 1);
+                })
+                .thenWaitUntil(() -> {
+                    double ecart = engin.getY() - (depart[0] + 3.0);
+                    double assiette = Math.max(Math.abs(api.source("body.pitch")), Math.abs(api.source("body.roll")));
+                    tenus[0] = Math.abs(ecart) < 0.25 && assiette < 0.1 ? tenus[0] + 1 : 0;
+                    helper.assertTrue(tenus[0] >= 40, "à sa cible depuis " + tenus[0] + " ticks : écart " + ecart
+                            + " m, assiette " + assiette + " rad, portance "
+                            + api.source("thruster.portance.ratio"));
+                })
+                .thenExecute(() -> api.variables().set("vol", 0))
+                .thenSucceed();
+    }
+
+    /**
      * ADR-204 D8 : la luge relue « en vol » repart à la poussée qu'elle avait. Sa sauvegarde porte le niveau de sa tuyère
      * (0,9) et celui d'un propulseur que la definition n'a plus ; relue sans pilote, sa commande est nulle : sans la
      * restauration, la tuyère resterait éteinte, et c'est ce niveau gardé que le natif fait pousser dès son premier pas,

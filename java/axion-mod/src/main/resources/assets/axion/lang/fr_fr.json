@@ -175,6 +175,8 @@
   "item.axion.vehicle.unavailable": "Véhicule indisponible (%s)",
   "itemGroup.axion.vehicles": "Véhicules AXION",
   "axion.example.buggy.name": "Buggy d'exemple",
+  "axion.example.jet_sled.poussee": "Poussée",
+  "axion.example.jet_sled.kerosene": "Kérosène",
   "axion.vehicle.axion.example.jet_sled": "Luge à réaction d'exemple",
   "axion.vehicle_item.no_definition": "Cet objet ne porte aucun véhicule.",
   "axion.vehicle_item.unavailable": "Aucun mod ne fournit plus le véhicule %s ; l'objet est gardé.",
