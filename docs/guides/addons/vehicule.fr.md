@@ -498,6 +498,8 @@ Un modèle d'icône est un modèle d'objet ordinaire ; sa texture est sous `text
 te couvrait, avance devant toi. L'objet se consomme en survie, pas en créatif. La pose est refusée, sans rien consommer
 et avec la raison au-dessus de la barre d'objets, si la place manque (la boîte du modèle doit être libre de blocs, de
 vivants et d'assemblies), si tu ne peux pas construire là, ou si la definition a disparu (l'objet est alors gardé).
+Elle l'est aussi quand la dimension compte déjà `limits.max_assemblies_per_dimension` assemblies chargées (4096 par
+défaut, [configuration](../CONFIGURATION.md)) ; `/axion spawn` et l'API s'arrêtent au même plafond.
 
 Pour ranger tes véhicules dans **ton** onglet, voir [l'API](../API.md#ranger-ses-véhicules-dans-son-onglet).
 

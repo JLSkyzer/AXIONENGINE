@@ -60,6 +60,21 @@ class AssemblyEntityRulesTest {
     }
 
     @Test
+    @DisplayName("T-409 : limits.max_assemblies_per_dimension, atteint sans être dépassé, puis refus nommé (R-2132)")
+    void plafondParDimension() {
+        assertTrue(AssemblySpawns.dimensionRefusal(3, 1, 4).isEmpty(), "la dernière place se prend");
+        assertTrue(AssemblySpawns.dimensionRefusal(0, 4, 4).isEmpty(), "le plafond s'atteint");
+
+        String refus = AssemblySpawns.dimensionRefusal(4, 1, 4).orElseThrow();
+        assertTrue(refus.contains("limits.max_assemblies_per_dimension (4)"), refus);
+        assertTrue(refus.contains("4 assembly(s)"), refus);
+
+        assertTrue(AssemblySpawns.dimensionRefusal(3, 2, 4).isPresent(), "deux pour une place : rien");
+        assertTrue(AssemblySpawns.dimensionRefusal(9, 1, 4).isPresent(), "plafond abaissé sous la population");
+        assertTrue(AssemblySpawns.dimensionRefusal(0, 1, 0).isPresent(), "un plafond nul interdit la création");
+    }
+
+    @Test
     @DisplayName("T-402 : un NBT au schéma courant et à definition connue se lie")
     void liaison() {
         AssemblyBinding binding = AssemblyBinding.resolve(

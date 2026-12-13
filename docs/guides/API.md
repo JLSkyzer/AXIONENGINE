@@ -64,6 +64,10 @@ buggy.vehicle().ifPresent(vehicle -> {
 `AssemblyService` retrouve aussi une assembly depuis son entité (`byEntity`) ou dans un rayon (`inRange`). Pour modifier
 un exemplaire (moteur, freins, pneus), voir [Régler un véhicule](addons/regler.md).
 
+`spawn` lève `IllegalStateException`, sans rien créer, quand la dimension compte déjà
+[`limits.max_assemblies_per_dimension`](CONFIGURATION.md) assemblies chargées (4096 par défaut) ; le message nomme la
+limite. `/axion spawn` et l'objet d'un véhicule s'arrêtent au même plafond.
+
 Un contrôleur, lui, agit à chaque tick de simulation. Le limiteur de vitesse de l'addon témoin :
 
 ```java

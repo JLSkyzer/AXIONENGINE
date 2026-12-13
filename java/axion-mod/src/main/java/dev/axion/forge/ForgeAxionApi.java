@@ -196,6 +196,9 @@ public final class ForgeAxionApi implements AxionApi {
             if (!decision.accepted()) {
                 throw new IllegalArgumentException("definition " + def.id() + " : " + decision.refusal());
             }
+            AssemblyCeiling.refusal(server, 1, AssemblyCeiling.limit(runtime)).ifPresent(full -> {
+                throw new IllegalStateException("definition " + def.id() + " : " + full);
+            });
             AxionEntity entity = AxionEntities.ASSEMBLY.get().create(server);
             if (entity == null) {
                 throw new IllegalStateException("l'entité d'assembly n'a pas pu être construite");

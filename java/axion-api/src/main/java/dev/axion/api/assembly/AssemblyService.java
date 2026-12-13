@@ -23,7 +23,9 @@ public interface AssemblyService {
      * autoritatif (serveur) uniquement ; lève {@link IllegalStateException}
      * ailleurs (R-1755). Coût : une compilation d'asset si l'asset n'est pas en
      * cache, sinon une allocation. Échec : lève {@link IllegalArgumentException}
-     * si la definition est inconnue.
+     * si la definition est inconnue, et {@link IllegalStateException} si la
+     * dimension compte déjà {@code limits.max_assemblies_per_dimension}
+     * assemblies chargées (R-2132 ; le message nomme la limite) : rien n'est créé.
      *
      * @param level monde d'apparition
      * @param def definition à instancier

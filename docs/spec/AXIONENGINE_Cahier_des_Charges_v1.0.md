@@ -2301,7 +2301,7 @@ Spécifié intégralement en **PARTIE 16**.
 - R-708 : un clic droit avec l'objet pose le véhicule, **décidé par le serveur** : droit de construire exigé, objet consommé en survie et non en créatif, lacet du joueur ; la boîte du modèle en pose de repos doit être libre de blocs à collision, de vivants, d'assemblies et d'entités solides, dans des chunks chargés, dans la bordure et sous `limits.max_assemblies_per_dimension` ; si elle couvrait le joueur, le véhicule avance devant lui (ADR-206).
 - R-709 : **un refus ne consomme rien** et dit sa raison au joueur ; une definition disparue laisse l'objet, nommé comme indisponible (ADR-206).
 
-**Tests.** T-400..T-404, T-836 ; et l'objet des véhicules (ADR-206) : **T-405** — onglet, catalogue, API et section `item` ; **T-406** — boîte du modèle et pose, en logique pure ; **T-407** — en jeu : pose, survie, créatif, chaque refus ; **T-408** — en client : onglet rempli, icônes, noms, pose au clic.
+**Tests.** T-400..T-404, T-836 ; et l'objet des véhicules (ADR-206) : **T-405** — onglet, catalogue, API et section `item` ; **T-406** — boîte du modèle et pose, en logique pure ; **T-407** — en jeu : pose, survie, créatif, chaque refus ; **T-408** — en client : onglet rempli, icônes, noms, pose au clic ; **T-409** — en jeu et en logique pure : le plafond par dimension borne la commande, l'API et l'objet, à une assembly près (R-2132).
 
 ## 5.42 C-51 : Network Sync
 
@@ -2520,7 +2520,7 @@ Spécifiée intégralement en **PARTIE 23**.
 
 - R-1773 : **les registres résolus se montrent** (ADR-193 D1, amendement A45). `/axion registry materials`, `tires` et `groups` écrivent une ligne par entrée telle que `ContentQuery` la rend (R-1766) — identifiant et valeurs, ou ce que le groupe heurte par défaut — ; un identifiant ne montre que son entrée, et au-delà de 50 entrées le reste se compte. Depuis A61 (ADR-190, axe Diagnostic) : `/axion registry sources`, `channels`, `actions` et `interactions` montrent chaque extension enregistrée et le mod qui l'a posée ; `sections` et `data` les mods qui valident leurs sections et ceux qui envoient leurs données ; `/axion nodes` les nodes changés d'une assembly (caché et par quelles causes, remplacé, émission, teinte, et qui l'a changé en dernier, amendement A63) et, `show <node> <cause>`, retire une cause (opérateur, journalisée, CAP-39, amendement A62), `/axion data` les données qu'y gardent les mods, leur taille et si elles partent aux clients.
 - R-810 : toute commande mutante est journalisée avec auteur et paramètres ; `/axion damage` et `/axion deform` sont des outils de test soumis à permission 2.
-- R-811 : `/axion spawn` refuse au-delà de `limits.max_spawn_per_command` (défaut 64).
+- R-811 : `/axion spawn` refuse au-delà de `limits.max_spawn_per_command` (défaut 64), et au-delà de `limits.max_assemblies_per_dimension` (R-2132).
 
 **Tests.** T-560..T-562, T-878.
 
@@ -6512,6 +6512,7 @@ RUSTFORGE-X présent -> AXION : fonctionnement normal, complet
 
 - R-2130 : chaque limite est vérifiée **avant** l'allocation correspondante.
 - R-2131 : le franchissement produit une erreur nommée, jamais une dégradation silencieuse.
+- R-2132 : `limits.max_assemblies_per_dimension` vaut pour **toute création par AXION** — `/axion spawn` (les assemblies que son NBT porte en passagers comptées), `AssemblyService.spawn` et l'objet des véhicules. Une demande qui ferait dépasser le plafond aux assemblies **chargées** de la dimension est refusée entière, rien n'est créé, et le refus dit la limite (`IllegalStateException` pour l'API). Relire une assembly sauvegardée, la changer de dimension ou la rendre depuis le journal latéral n'en crée aucune et n'est jamais refusé (R-704, R-1710) (ADR-206, précision).
 
 ## 28.4 Confinement des pannes
 
@@ -8254,6 +8255,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A102 | 2026-12-13 | remarque de Killian : une vitesse réelle ne doit pas valoir autant de blocs sur une carte de taille limitée (« oui inscris l'échelle des distances ») | CAP-113 en M5b, avec l'origine flottante ; R-102 (1 bloc = 1 mètre) à amender au chantier | aucun contrat, format ni code changé |
 | A103 | 2026-12-13 | ADR-204, tranche 3 (précision du 2026-12-13) | 12.1 : R-1098 (les sources d'attitude et de joint) ; A.4 : `body.vertical_speed | altitude | immersion`, `body.<corps>.<champ>`, `joint.<n>.torque | broken`, leurs conventions de signe ; R-1783 : ces sources au schéma 12 ; frontières : `JointState` de 32 octets, `TOUCHING_GROUND` posé, section `BodyEnvironment`, `SIM_OUT` 13, ABI 53, protocole AXION-25 (descripteur d'états 19, section des lectures) ; `/axion sources` (ADR-204 D10) | `altitude` est celle de l'origine du corps, non de son centre de masse, que Java et les passagers ne connaissent pas ; chez un passager, une source de corps ou de joint que la definition n'affiche pas reste sans état |
 | A104 | 2026-12-13 | ADR-206 (proposé) | 5.41 : R-706 à R-709 et T-405 à T-408 (l'objet des véhicules et leur onglet créatif) ; 23.4 : schéma de definition 13, section `item`, R-1783 ; A.7 : CAP-111 |
+| A105 | 2026-12-13 | constat fait en écrivant ADR-206 (D5) : deux des trois voies de création ignoraient le plafond par dimension ; précision d'ADR-206 | 28.3 : R-2132 ; 5.58 : R-811 ; 5.41 : T-409 |
 
 ---
 

@@ -64,6 +64,10 @@ buggy.vehicle().ifPresent(vehicle -> {
 `AssemblyService` also finds an assembly from its entity (`byEntity`) or within a radius (`inRange`). To change one
 instance (engine, brakes, tires), see [Tune a vehicle](addons/regler.md).
 
+`spawn` throws `IllegalStateException`, creating nothing, when the dimension already holds
+[`limits.max_assemblies_per_dimension`](CONFIGURATION.md) loaded assemblies (4096 by default); the message names the
+limit. `/axion spawn` and a vehicle's item stop at the same cap.
+
 A controller, for its part, acts on every simulation tick. The witness addon's speed limiter:
 
 ```java

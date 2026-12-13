@@ -49,8 +49,7 @@ final class VehiclePlacing {
     static Optional<Component> place(ServerLevel level, ServerPlayer player, ItemStack stack, BlockHitResult hit) {
         AxionRuntime runtime = RuntimeAccess.get();
         // Sans moteur, le plafond ne se lit pas ; la pose le refuse avant d'en avoir besoin.
-        long limit = runtime == null || runtime.outcome() == null
-                ? 0 : runtime.outcome().config().getInt("limits.max_assemblies_per_dimension");
+        long limit = runtime == null || runtime.outcome() == null ? 0 : AssemblyCeiling.limit(runtime);
         return place(level, player, stack, hit, limit);
     }
 
@@ -115,7 +114,7 @@ final class VehiclePlacing {
         if (obstructed(level, room, around)) {
             return refusal("no_room");
         }
-        if (level.getEntities(AxionEntities.ASSEMBLY.get(), entity -> true).size() >= limit) {
+        if (AssemblyCeiling.refusal(level, 1, limit).isPresent()) {
             return refusal("too_many", limit);
         }
 

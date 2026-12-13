@@ -2,12 +2,14 @@ package dev.axion.entity;
 
 import dev.axion.definition.Definition;
 import dev.axion.definition.DefinitionRegistry;
+import java.util.Optional;
 
 /**
  * Décide si une demande de création d'assembly est recevable (C-50, C-71).
  *
  * <p>Décision séparée de la commande pour être vérifiable sans serveur : la
- * commande ne fait qu'appliquer ce qui est décidé ici.
+ * commande ne fait qu'appliquer ce qui est décidé ici. Le plafond par dimension
+ * vaut aussi pour l'API et pour l'objet des véhicules (R-2132).
  */
 public final class AssemblySpawns {
 
@@ -25,6 +27,22 @@ public final class AssemblySpawns {
         public boolean accepted() {
             return definition != null;
         }
+    }
+
+    /**
+     * Le plafond d'assemblies d'une dimension (28.3, R-2130 à R-2132), la même règle pour toutes les voies de création.
+     *
+     * @param loaded assemblies chargées dans la dimension
+     * @param requested assemblies que la demande y ajouterait
+     * @param limit {@code limits.max_assemblies_per_dimension}
+     * @return le motif du refus, qui nomme la limite ; vide s'il reste la place pour toute la demande
+     */
+    public static Optional<String> dimensionRefusal(long loaded, long requested, long limit) {
+        if (requested <= limit - loaded) {
+            return Optional.empty();
+        }
+        return Optional.of("la dimension compte " + loaded + " assembly(s) et " + requested
+                + " de plus dépasserai(en)t limits.max_assemblies_per_dimension (" + limit + ")");
     }
 
     /**

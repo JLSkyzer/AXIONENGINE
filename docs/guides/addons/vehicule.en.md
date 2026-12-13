@@ -494,7 +494,9 @@ An icon model is an ordinary item model; its texture lives under `textures/item/
 **Placing.** Right-click a block or water. The vehicle faces where you look, rests on the aimed point and, if it would
 cover you, moves ahead of you. The item is used up in survival, not in creative. Placing is refused, using nothing up and
 saying why above the hotbar, when there is no room (the model's box must be free of blocks, living things and
-assemblies), when you cannot build there, or when the definition is gone (the item is then kept).
+assemblies), when you cannot build there, or when the definition is gone (the item is then kept). It is also refused
+when the dimension already holds `limits.max_assemblies_per_dimension` loaded assemblies (4096 by default,
+[configuration](../CONFIGURATION.md)); `/axion spawn` and the API stop at the same cap.
 
 To list your vehicles in **your own** tab, see [the API](../API.md#listing-your-vehicles-in-your-own-tab).
 

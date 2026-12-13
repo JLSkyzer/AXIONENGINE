@@ -636,6 +636,14 @@ final class AxionCommands {
             source.sendFailure(Component.literal("AXION : l'entité n'a pas pu être construite"));
             return 0;
         }
+        // R-2132 : le NBT peut porter d'autres assemblies en passagers, toutes comptées, et rien n'entre à moitié.
+        long requested = assembly.getSelfAndPassengers().filter(AxionEntity.class::isInstance).count();
+        Optional<String> full = AssemblyCeiling.refusal(level, requested, AssemblyCeiling.limit(runtime));
+        if (full.isPresent()) {
+            EntityMetrics.GLOBAL.spawnRefused();
+            source.sendFailure(Component.literal("AXION : " + full.get()));
+            return 0;
+        }
         assembly.bind(decision.definition());
         if (!level.tryAddFreshEntityWithPassengers(assembly)) {
             // Même refus que `/summon` : un UUID déjà présent dans le monde.
