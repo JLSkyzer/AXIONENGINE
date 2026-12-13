@@ -4642,6 +4642,7 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
     - piste pour son ADR (Killian, 2026-12-13) : prédire la trajectoire (vitesse, commandes, rayon de virage) et ne demander que les chunks à venir, les plus proches d'abord, avec assez d'avance pour nourrir la génération parallèle ; couloir étroit pour les collisions, marge de voisins de Minecraft et affichage de côté à mesurer
   - [ ] 6. eau (CAP-18, CAP-62)
   - [ ] 7. air (CAP-17, CAP-63, CAP-83 ; CAP-89 à CAP-93, amendement A93 ; CAP-95 et CAP-96, amendement A94) ; CAP-97 (avec le chargement de trajectoire) et CAP-98 (A95)
+    - guide des véhicules volants, FR et EN (demande de Killian, 2026-12-13) : recommander une vitesse maximale dans trois cas, sans mod d'optimisation du monde, avec des mods d'optimisation nommés, avec le mod de génération de Killian quand il sortira ; chaque chiffre mesuré en volant en jeu, avec ses conditions (PC, distance d'affichage, terrain neuf ou déjà généré) ; un cas non mesuré est dit non mesuré. Repère de départ, calculé et non volé : 130 à 195 km/h en terrain neuf sans mod, distance 12
   - [ ] 8. deux-roues (CAP-19)
   - [ ] 9. joints commandés et surface mobile (CAP-77, CAP-78)
   - [ ] 10. chenilles et charge portée (CAP-61, CAP-34)
