@@ -4638,6 +4638,10 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
     - [ ] tranche 4 : corps nommé (API, contrôleurs, `SET_BODY_FORCES`, overlay `forces`)
     - [ ] tranche 5 : grille D7, mutations, coûts, T-327, T-415, T-416 sur l'engin sans roue
   - [ ] 2. origine flottante (CAP-82) ; échelle des distances (CAP-113, A102)
+    · [ADR-207](../docs/decisions/ADR-207.md) « proposé » (2026-12-13, aucun code) : des grappes par dimension, chacune
+      son origine rebasée au-delà de 1 024 blocs (R-610, R-462) ; `PhysicsEvent.point` en `f64` ; l'échelle des distances
+      ne vaut que loin de tout, avec un fondu, au sol rien ne change (R-102) ; cinq tranches. Q1 à Q3 dans `local/`, à
+      trancher par Killian avant le code
   - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)
   - [ ] 4. assiette vue (CAP-80)
   - [ ] 5. chargement de la trajectoire (CAP-35) ; vol sans terrain (CAP-112, A101)
