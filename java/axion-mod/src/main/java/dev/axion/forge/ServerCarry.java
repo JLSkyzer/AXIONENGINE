@@ -51,7 +51,7 @@ public final class ServerCarry {
     private static final int LAG_SEARCH = 4;
 
     /** La portée de la sonde, au-delà de la tolérance : le tremblement d'un corps posé. */
-    private static final double PROBE_SLACK = 0.1;
+    private static final double PROBE_SLACK = CarrySupports.SETTLE_SLACK;
 
     /** Millisecondes d'un tick. */
     private static final double TICK_MILLIS = 50.0;
@@ -272,7 +272,8 @@ public final class ServerCarry {
      * que les snapshots envoient — est donc posée sur le corps porteur <b>à la pose du dernier tick</b>, celle où le proxy se
      * pose ; la position de l'entité ne change pas. Posée sur la pose en retard à laquelle un joueur est porté, la boîte
      * s'appuyait sur un corps qui avait déjà tourné : une force en retard de deux ou trois ticks, qui faisait osciller sans fin un
-     * bras tenu par un ressort.
+     * bras tenu par un ressort. Le point où la boîte s'appuie — son coin d'amont sur un corps penché — se retient avec la place :
+     * le proxy va à sa vitesse ({@link dev.axion.physics.CarriedMotion}).
      *
      * @param entity l'entité, déjà déplacée
      * @param assembly l'assembly porteuse
@@ -289,42 +290,8 @@ public final class ServerCarry {
                 BodyFrame.toLocal(poses, body, entity.getX(), entity.getY(), entity.getZ()));
         AABB box = entity.getBoundingBox()
                 .move(here[0] - entity.getX(), here[1] - entity.getY(), here[2] - entity.getZ());
-        double drop = settle(AxionEntities.collider(), assembly.collisionKey(), now, body, box,
-                AxionEntities.carryTolerance() + PROBE_SLACK);
-        support.place(BodyFrame.toLocal(now, body, here[0], here[1] - drop, here[2]));
-    }
-
-    /**
-     * {@return de combien la boîte descend pour reposer sur le corps porteur, à ces poses ; négatif, de combien elle remonte}
-     * Enfoncée dans ce corps par une surface qui se marche, elle en sort vers le haut, de {@code profondeur / n_y}, comme la
-     * poussée de D5 ; au-dessus, elle descend de la part du balayage vers le bas avant le premier contact, si ce contact est ce
-     * corps et une surface qui se marche. L'un et l'autre bornés à {@code reach} ; 0 dans tout autre cas — une boîte déjà
-     * posée, un autre corps, un mur, rien sous elle, une definition que ce côté n'a pas compilée.
-     *
-     * @param collider le balayage natif
-     * @param key la definition compilée de l'assembly
-     * @param poses la pose de chaque corps, à la queue leu leu
-     * @param body le rang du corps porteur
-     * @param box la boîte de l'entité
-     * @param reach la portée, en blocs
-     */
-    static double settle(AxionEntities.Collider collider, long key, double[] poses, int body, AABB box, double reach) {
-        if (poses == null || key == 0L) {
-            return 0.0;
-        }
-        int count = poses.length / NativeBridge.COLLIDE_POSE;
-        double[] input = {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, 0.0, 0.0, 0.0};
-        double[] out = new double[NativeBridge.COLLIDE_OUTPUT];
-        if (collider.collide(key, NativeBridge.COLLIDE_PENETRATION, poses, count, input, out) == NativeBridge.OK
-                && out[0] > 0.5) {
-            boolean inBody = (int) out[1] == body && out[4] >= AssemblyCollision.WALKABLE;
-            return inBody ? -Math.min(out[2] / out[4], reach) : 0.0;
-        }
-        input[7] = -reach;
-        int code = collider.collide(key, NativeBridge.COLLIDE_SWEEP, poses, count, input, out);
-        boolean onBody = code == NativeBridge.OK && out[0] > 0.5 && (int) out[1] == body
-                && out[4] >= AssemblyCollision.WALKABLE;
-        return onBody ? Math.max(0.0, out[2]) * reach : 0.0;
+        double[] settled = CarrySupports.settled(assembly, now, body, box);
+        support.place(java.util.Arrays.copyOfRange(settled, 0, 3), java.util.Arrays.copyOfRange(settled, 3, 6));
     }
 
     /** {@return le corps que la sonde rencontre sous la boîte, sur une surface qui se marche, ou {@code -1}} */

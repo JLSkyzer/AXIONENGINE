@@ -326,8 +326,9 @@ public final class MultiCorpsGameTests {
      * moins les huit dixièmes du poids du proxy fois le levier de l'arête où sa boîte s'appuie ; descendu, le régulateur ramène
      * le bras à l'horizontale. Avant la précision, il ne l'abaissait que de 7·10⁻⁴ rad.
      *
-     * <p>L'équilibre n'est pas jugé : sous le joueur simulé, le bras oscille entre l'horizontale et deux fois l'abaissement
-     * attendu, sans se poser (défaut ouvert, noté au todo).
+     * <p>Et il se pose sous lui (seconde précision du même jour) : sur vingt ticks, l'angle tient à un centième de radian, et le
+     * ressort y porte le poids à 10 % près. Le proxy allait à la vitesse des pieds du joueur, et non du coin où sa boîte
+     * s'appuie : le bras oscillait entre l'horizontale et deux fois l'abaissement attendu, sans jamais se poser.
      */
     @GameTest(template = "test/plancher", timeoutTicks = 600)
     public static void adr204_unJoueurDeboutSurLeBrasLAbaisseEtLeRegulateurLeRameneQuandIlDescend(GameTestHelper helper) {
@@ -342,6 +343,9 @@ public final class MultiCorpsGameTests {
         // Le plus bas vu, et le couple que le poids du joueur demande au ressort.
         double[] plusBas = {0.0, 0.0};
         int[] porte = {0};
+        // Les vingt derniers angles, le joueur porté : le bras doit s'y poser.
+        double[] fenetre = new double[20];
+        int[] vus = {0};
         helper.onEachTick(() -> {
             if (joueur[0] != null && joueur[0].connecte()) {
                 joueur[0].tick();
@@ -378,6 +382,27 @@ public final class MultiCorpsGameTests {
                     helper.assertTrue(plusBas[1] > 0.0 && ressort >= 0.8 * plusBas[1],
                             "son poids abaisse le bras : au plus bas, k·Δθ = " + ressort + " N·m pour m·g·r = "
                                     + plusBas[1] + " N·m (angle " + plusBas[0] + ")");
+                })
+                .thenWaitUntil(() -> {
+                    CarrySupports.Support support = CarrySupports.of(joueur[0].joueur());
+                    helper.assertTrue(support != null && support.assembly() == bras && support.body() == 1,
+                            "le joueur reste porté par le bras");
+                    double[] g = gond(bras);
+                    fenetre[vus[0]++ % fenetre.length] = g[0];
+                    double min = Double.MAX_VALUE;
+                    double max = -Double.MAX_VALUE;
+                    for (double angle : fenetre) {
+                        min = Math.min(min, angle);
+                        max = Math.max(max, angle);
+                    }
+                    helper.assertTrue(vus[0] >= fenetre.length && max - min < 0.01 && Math.abs(g[1]) < 0.05,
+                            "le bras se pose sous lui : sur " + fenetre.length + " ticks, angle de " + min + " à " + max
+                                    + ", vitesse " + g[1]);
+                    double ressort = RAIDEUR_DU_MAINTIEN * (repos[0] - g[0]);
+                    double poids = poidsSurLeRessort(bras, joueur[0]);
+                    helper.assertTrue(Math.abs(ressort - poids) <= 0.1 * poids,
+                            "posé, le ressort porte son poids : k·Δθ = " + ressort + " N·m pour m·g·r = " + poids
+                                    + " N·m (angle " + g[0] + ")");
                 })
                 .thenExecute(() -> {
                     // Il descend du bras, sur la dalle, à l'écart.

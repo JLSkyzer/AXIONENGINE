@@ -3,6 +3,7 @@ package dev.axion.forge.client;
 import dev.axion.asset.DefinitionCompiler;
 import dev.axion.definition.Definition;
 import dev.axion.forge.AxionEntity;
+import dev.axion.forge.CarrySupports;
 import dev.axion.forge.EntityPresenceBridge;
 import dev.axion.lifecycle.AxionRuntime;
 import dev.axion.net.CarriedTrack;
@@ -72,6 +73,11 @@ final class ClientProxies {
     private List<SimCommandStream.EntityProxy> posed = List.of();
     /** Les entités qu'une assembly du monde prédit porte, par identifiant réseau (R-717). */
     private Map<Integer, Carried> carried = Map.of();
+    /**
+     * Le point où la boîte de chaque entité portée s'appuie, dans le repère de son corps, au dernier choix : son proxy va à la
+     * vitesse de ce point, comme au serveur (précision d'ADR-178 du 2026-12-13).
+     */
+    private Map<Integer, double[]> bearings = Map.of();
     /** Les assemblies prédites au dernier choix : le véhicule et ses membres. */
     private Set<AxionEntity> predicted = Set.of();
 
@@ -162,6 +168,7 @@ final class ClientProxies {
         together.forEach(assembly -> ride(riding, assembly));
         assemblies.values().forEach(proxy -> ride(riding, proxy.entity()));
         carried = riding;
+        Map<Integer, double[]> bearing = new HashMap<>();
         List<EntityProxySelector.Candidate> candidates = new ArrayList<>();
         for (Entity entity : level.getEntities((Entity) null, around, EntityPresenceBridge::eligible)) {
             Carried held = riding.get(entity.getId());
@@ -170,12 +177,17 @@ final class ClientProxies {
                 candidates.add(EntityPresenceBridge.candidateOf(entity));
                 continue;
             }
+            double[] feet = BodyFrame.toWorld(poses, held.body(), held.local());
+            double[] settled = CarrySupports.settled(held.assembly(), poses, held.body(), entity.getBoundingBox()
+                    .move(feet[0] - entity.getX(), feet[1] - entity.getY(), feet[2] - entity.getZ()));
+            bearing.put(entity.getId(), java.util.Arrays.copyOfRange(settled, 3, 6));
             EntityProxySelector.Candidate candidate = EntityPresenceBridge.carriedCandidate(entity,
                     CarriedMotion.between(poses, poses, held.body(), held.local()));
             if (candidate != null) {
                 candidates.add(candidate);
             }
         }
+        bearings = bearing;
         List<SimCommandStream.EntityProxy> chosen = EntityProxySelector.select(
                 List.of(new EntityProxySelector.Assembly(EntityPresenceBridge.boxOf(around), speed)), candidates);
         entities = chosen.size() > SimCommandStream.MAX_ENTITY_PROXIES
@@ -234,8 +246,8 @@ final class ClientProxies {
     }
 
     /**
-     * Le proxy d'une entité portée pour un pas : sa place sur le corps tel qu'il est avant le pas, à la vitesse de ce point,
-     * comme au serveur. Poses inconnues, il reste où le choix l'a mis.
+     * Le proxy d'une entité portée pour un pas : sa place sur le corps tel qu'il est avant le pas, à la vitesse du point où sa
+     * boîte s'appuie, comme au serveur. Poses inconnues, il reste où le choix l'a mis.
      */
     private SimCommandStream.EntityProxy ridden(SimCommandStream.EntityProxy proxy, Carried held, long stepTick,
             PredictedBodies bodies) {
@@ -250,7 +262,8 @@ final class ClientProxies {
         if (pair == null) {
             return proxy;
         }
-        double[] motion = CarriedMotion.between(pair[0], pair[1], 0, held.local());
+        double[] motion = CarriedMotion.between(pair[0], pair[1], 0, held.local(),
+                bearings.getOrDefault(proxy.entity(), held.local()));
         return new SimCommandStream.EntityProxy(proxy.entity(),
                 new double[] {motion[0], motion[1] + proxy.halfExtents()[1], motion[2]}, proxy.halfExtents(),
                 new float[] {(float) motion[3], (float) motion[4], (float) motion[5]}, proxy.shape(), proxy.mass());
@@ -293,6 +306,7 @@ final class ClientProxies {
         entities = List.of();
         posed = List.of();
         carried = Map.of();
+        bearings = Map.of();
         predicted = Set.of();
         return out;
     }

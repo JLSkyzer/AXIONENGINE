@@ -527,6 +527,17 @@ public final class BancDeRendu {
     private static AxionEntity panneauRelief;
     /** ADR-204 D10 : le bras que son contrôleur tient, sous l'overlay {@code forces}. */
     private static AxionEntity brasTenu;
+
+    /** ADR-178 D6 : le bras sous le joueur du client, son pilier, et ce que la fenêtre de mesure en a relevé. */
+    private static AxionEntity brasPorte;
+
+    private static net.minecraft.core.BlockPos piedDuBras;
+    private static double reposDuBras;
+    private static double angleMin;
+    private static double angleMax;
+    private static double ecartAuClient;
+    private static int nonPorte;
+    private static long refusAvant;
     private static AxionEntity panneauPlat;
     private static AxionEntity panneauRouge;
     private static AxionEntity panneauBleu;
@@ -1019,6 +1030,58 @@ public final class BancDeRendu {
                 });
                 pendant("le plateau retiré (" + critere + ")", 5);
             }
+            // ADR-178 D6, seconde précision du 2026-12-13 : le joueur du client, en survie, debout sur le bras tenu, l'abaisse et
+            // le bras se pose sous lui ; son client le voit porté, sa place n'est pas refusée, et ce qu'il dessine rejoint le
+            // serveur. Sur un pilier de deux blocs, hors de vue, retiré ensuite.
+            serveur("poser le bras tenu sur son pilier (ADR-178 D6)", s -> {
+                piedDuBras = net.minecraft.core.BlockPos.containing(1.5 + 2 * DERRIERE.size(), surface, 34.5);
+                s.overworld().setBlockAndUpdate(piedDuBras, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+                s.overworld().setBlockAndUpdate(piedDuBras.above(),
+                        net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+                Vec3 ou = new Vec3(piedDuBras.getX() + 0.5, surface + 2.5, piedDuBras.getZ() + 0.5);
+                ObservateursDeTest.declarer(s.overworld(), ou);
+                brasPorte = AssembliesDeTest.poser(s.overworld(), "axion:test/bras_tenu", ou, IDENTITE);
+            });
+            // Au repos, comme le GameTest : à l'horizontale et immobile — l'angle de repos est la référence de k·Δθ.
+            jusqua("le bras tenu à l'horizontale (ADR-178 D6)", 60, mc -> brasPorte.secondaryBodies().size() == 1
+                    && Math.abs(angleDuBras()) < 0.03
+                    && Math.abs(brasPorte.sources().applyAsDouble("joint.gond.velocity")) < 0.05
+                    && mc.level.getEntity(brasPorte.getId()) instanceof AxionEntity);
+            // Passé l'horizontale, il finit de se poser : le premier relevé au banc le trouvait encore à +0,007 rad.
+            pendant("le bras tenu au repos (ADR-178 D6)", 40);
+            serveur("poser le joueur sur le bras (ADR-178 D6)", s -> {
+                reposDuBras = angleDuBras();
+                AxionEntity.BodyPose b = brasPorte.secondaryBodies().get(0);
+                net.minecraft.server.level.ServerPlayer joueur = s.getPlayerList().getPlayers().get(0);
+                joueur.stopRiding();
+                joueur.setGameMode(GameType.SURVIVAL);
+                joueur.getAbilities().flying = false;
+                joueur.onUpdateAbilities();
+                joueur.teleportTo(s.overworld(), b.x() - 0.15, b.y() + 1.1, b.z(), 0f, 0f);
+            });
+            jusqua("le joueur porté par le bras chez le client (ADR-178 D6)", 30, mc -> {
+                dev.axion.forge.CarrySupports.Support support = dev.axion.forge.CarrySupports.of(mc.player);
+                return support != null && support.assembly().getId() == brasPorte.getId() && support.body() == 1
+                        && support.local() != null;
+            });
+            une("relever les places refusées (ADR-178 D6)", mc -> refusAvant = ServerCarry.refusedPlaces());
+            pendant("le bras sous le joueur (ADR-178 D6)", 120);
+            une("ouvrir la fenêtre du bras (ADR-178 D6)", mc -> {
+                angleMin = Double.MAX_VALUE;
+                angleMax = -Double.MAX_VALUE;
+                ecartAuClient = 0.0;
+                nonPorte = 0;
+            });
+            pendant("la fenêtre du bras (ADR-178 D6)", 20, BancDeRendu::releverBras);
+            une("juger ADR-178 D6 (bras)", BancDeRendu::jugerBrasPorte);
+            serveur("sortir le joueur et retirer le bras (ADR-178 D6)", s -> {
+                net.minecraft.server.level.ServerPlayer joueur = s.getPlayerList().getPlayers().get(0);
+                joueur.setGameMode(GameType.SPECTATOR);
+                brasPorte.discard();
+                s.overworld().removeBlock(piedDuBras.above(), false);
+                s.overworld().removeBlock(piedDuBras, false);
+            });
+            pendant("le bras retiré (ADR-178 D6)", 5);
             serveur("rendre le joueur du banc à sa place", s -> {
                 net.minecraft.server.level.ServerPlayer joueur = s.getPlayerList().getPlayers().get(0);
                 joueur.stopRiding();
@@ -2781,6 +2844,56 @@ public final class BancDeRendu {
                         + " jambes %.2f (au plus 0,10)",
                 auServeur == null ? "?" : auServeur.gameMode.getGameModeForPlayer().getName(), porte, parcouru, derive,
                 ecartServeur, liens, pas));
+    }
+
+    /** {@return l'angle du gond du bras porté, lu au serveur intégré} */
+    private static double angleDuBras() {
+        return brasPorte.sources().applyAsDouble("joint.gond.position");
+    }
+
+    /**
+     * ADR-178 D6 : à chaque frame de la fenêtre, l'angle du bras au serveur, l'écart entre le bras que le client dessine et
+     * celui du serveur, et si le client porte encore son joueur sur le bras.
+     */
+    private static void releverBras(Minecraft minecraft) {
+        double angle = angleDuBras();
+        angleMin = Math.min(angleMin, angle);
+        angleMax = Math.max(angleMax, angle);
+        double[] auServeur = brasPorte.collisionPoses();
+        AxionEntity auClient = minecraft.level.getEntity(brasPorte.getId()) instanceof AxionEntity a ? a : null;
+        double[] dessine = auClient == null ? null : auClient.collisionPoses();
+        int b = dev.axion.physics.BodyFrame.POSE;
+        if (auServeur == null || dessine == null || dessine.length < 2 * b) {
+            ecartAuClient = Double.POSITIVE_INFINITY;
+        } else {
+            ecartAuClient = Math.max(ecartAuClient, Math.abs(dessine[b + 1] - auServeur[b + 1]));
+        }
+        dev.axion.forge.CarrySupports.Support support = dev.axion.forge.CarrySupports.of(minecraft.player);
+        if (support == null || support.assembly().getId() != brasPorte.getId() || support.body() != 1) {
+            nonPorte++;
+        }
+    }
+
+    /**
+     * ADR-178 D6, seconde précision du 2026-12-13 : sous le joueur du client, le bras se pose — sur vingt ticks, son angle tient à
+     * un centième de radian et le ressort du régulateur ({@code k·Δθ}) y porte le poids du proxy fois le levier de l'arête où sa
+     * boîte s'appuie, à 10 % près ; le client le porte tout du long, aucune de ses places n'est refusée, et le bras qu'il dessine
+     * est à moins de deux centièmes de bloc de celui du serveur.
+     */
+    private static void jugerBrasPorte(Minecraft minecraft) {
+        net.minecraft.server.level.ServerPlayer joueur = minecraft.getSingleplayerServer().getPlayerList().getPlayers().get(0);
+        org.joml.Vector3f axe = brasPorte.bodyRotation().transform(new org.joml.Vector3f(1f, 0f, 0f));
+        double levier = joueur.getX() - joueur.getBbWidth() / 2.0 - (brasPorte.getX() + axe.x);
+        double poids = dev.axion.forge.AxionEntities.playerProxyMass() * 9.81 * levier;
+        double ressort = 3000.0 * (reposDuBras - (angleMin + angleMax) / 2.0);
+        long refus = ServerCarry.refusedPlaces() - refusAvant;
+        boolean vert = angleMax - angleMin < 0.01 && poids > 0.0 && Math.abs(ressort - poids) <= 0.1 * poids
+                && nonPorte == 0 && refus == 0 && ecartAuClient < 0.02;
+        RAPPORT.noter("ADR-178 D6 (bras)", vert, String.format(Locale.ROOT,
+                "joueur du client debout sur le bras tenu : sur 20 ticks, l'angle va de %.4f à %.4f rad (écart au plus 0,01) ;"
+                        + " k·Δθ = %.1f N·m (repos à %.4f rad) pour m·g·r = %.1f N·m (à 10 %% près) ; frames sans support chez"
+                        + " le client : %d ; places refusées : %d ; bras dessiné à %.4f bloc du serveur en hauteur (au plus 0,02)",
+                angleMin, angleMax, ressort, reposDuBras, poids, nonPorte, refus, ecartAuClient));
     }
 
     /**

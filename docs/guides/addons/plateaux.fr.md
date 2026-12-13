@@ -22,7 +22,9 @@ se tient debout sur un plateau qui roule, un ascenseur monte ceux qu'il porte, u
 - **Le poids va au corps qui porte**, quel qu'il soit : debout sur un bras articulé, sur un pont ou une plateforme qu'un joint
   relie au véhicule, on l'abaisse de ce que son ressort, son moteur ou son contrôleur permettent, et il remonte quand on descend.
   Tant que le serveur reconnaît le support, le poids pèse, même si la place qu'il connaît flotte d'un rien au-dessus du corps (un
-  joueur jugé sur une pose en retard) : la physique la pose sur le corps.
+  joueur jugé sur une pose en retard) : la physique la pose sur le corps. Il pèse sans à-coups : un corps penché tient
+  le joueur par le coin d'amont de sa boîte, et c'est la vitesse de ce coin que la physique lui donne ; le corps se pose sous
+  lui, au lieu de rebondir sans fin quand il tourne.
 - **Chez le conducteur** : sa prédiction voit un passager debout ou un mob porté à sa place sur le véhicule, avec son poids,
   comme le serveur.
 - Un mob porté à côté d'un joueur porté, sans le toucher, ne le repousse pas quand le véhicule roule : leurs boîtes se comparent

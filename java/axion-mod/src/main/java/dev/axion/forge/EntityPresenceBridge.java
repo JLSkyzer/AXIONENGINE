@@ -158,8 +158,8 @@ public final class EntityPresenceBridge implements SimCommandProvider {
      * {@return l'entité en candidate : sa boîte, sa vitesse du dernier tick, vivante ou non ; {@code null} pour une entité portée
      * quand {@code physics.player_proxy_mass} est nul} Le monde prédit du client la relève de même (ADR-168, précision 6c-C2).
      *
-     * <p>Au serveur, une entité portée (ADR-178) se voit <b>là où elle est sur son support aujourd'hui</b>, à la vitesse de ce
-     * point du support, et elle pèse comme un joueur. La voir où le serveur la tient — un joueur y est en retard de son aller-retour
+     * <p>Au serveur, une entité portée (ADR-178) se voit <b>là où elle est sur son support aujourd'hui</b>, à la vitesse du
+     * point où sa boîte s'appuie, et elle pèse comme un joueur. La voir où le serveur la tient — un joueur y est en retard de son aller-retour
      * —, ou de masse infinie, arrêtait ce qui la portait.
      *
      * @param entity l'entité
@@ -179,7 +179,8 @@ public final class EntityPresenceBridge implements SimCommandProvider {
             double[] now = support.assembly().carryPoses(0);
             double[] before = support.assembly().carryPoses(1);
             if (now != null && before != null) {
-                return carriedCandidate(entity, CarriedMotion.between(now, before, support.body(), local));
+                return carriedCandidate(entity,
+                        CarriedMotion.between(now, before, support.body(), local, support.supportLocal()));
             }
         }
         return new EntityProxySelector.Candidate(

@@ -22,7 +22,9 @@ the collision reads its colliders.
 - **The weight goes to the body that carries you**, whichever it is: standing on a hinged arm, on a bridge or a platform joined to
   the vehicle, you lower it as far as its spring, motor or controller lets you, and it comes back up when you step off. As long as
   the server recognises the support, the weight applies, even if the place it knows hovers slightly above the body (a player judged
-  on a delayed pose): physics sets it down on the body.
+  on a delayed pose): physics sets it down on the body. The weight applies smoothly: a tilted body holds the player by the
+  uphill corner of their box, and physics gives them the velocity of that corner; the body settles under them instead of
+  bouncing forever as it turns.
 - **For the driver**: their prediction sees a standing passenger or a carried mob at its place on the vehicle, with its weight,
   as the server does.
 - A mob carried next to a carried player, without touching them, does not push them away while the vehicle drives: their boxes

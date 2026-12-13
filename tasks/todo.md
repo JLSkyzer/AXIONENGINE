@@ -4645,9 +4645,12 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
         pas (7·10⁻⁴ rad). Corrigé le jour même (précision d'ADR-178, A107, R-717) : la place retenue flottait au-dessus du
         corps et le proxy était une capsule ; place posée sur le corps à la pose du tick, proxy en boîte. Essai « poussé par
         un joueur » rétabli ; le châssis du véhicule de test s'enfonce aussi de son poids entier (1,42 cm au lieu de 1,18).
-      · [ ] ouvert (2026-12-13) : sous le joueur simulé, le bras d'essai oscille entre 0 et −0,38 rad (période ~1,5 s) sans
-        se poser ; cause non établie, pistes écartées dans la précision d'ADR-178 du jour et dans `tasks/lessons.md`. À
-        reprendre avant le film du chantier ; jouer aussi un vrai client debout sur le bras.
+      · [x] défaut relevé (2026-12-13) : sous le joueur simulé, le bras d'essai oscillait entre 0 et −0,38 rad sans se
+        poser. Corrigé le jour même (seconde précision d'ADR-178, A108, R-717) : le proxy allait à la vitesse des pieds du
+        joueur au lieu du coin où sa boîte s'appuie (amortissement négatif plus fort que le régulateur) ; reproduit puis
+        corrigé au natif (`bras_porte.rs`), GameTest rouge avant et vert après (le bras se pose), vrai client au banc de
+        rendu (« ADR-178 D6 (bras) »). Laissé : le point de contact exact quand une arête du corps touche le dessous plat de
+        la boîte (changerait l'ABI ; Q4 dans `local/questions-pour-killian.md`).
     - [ ] tranche 5 : grille D7, mutations, coûts, T-327, T-415, T-416 sur l'engin sans roue
   - [ ] 2. origine flottante (CAP-82) ; échelle des distances (CAP-113, A102)
     · [ADR-207](../docs/decisions/ADR-207.md) « proposé » (2026-12-13, aucun code) : des grappes par dimension, chacune

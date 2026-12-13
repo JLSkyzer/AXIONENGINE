@@ -1,9 +1,11 @@
 package dev.axion.forge;
 
+import dev.axion.bridge.NativeBridge;
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
 
 /**
  * Le support de chaque entité posée sur une assembly (ADR-178 D2, CAP-14) : l'assembly, le corps sur lequel elle repose, et
@@ -24,6 +26,9 @@ public final class CarrySupports {
 
     private static final Map<Entity, Support> SERVER = Collections.synchronizedMap(new WeakHashMap<>());
 
+    /** La portée de la pose sur le corps porteur, au-delà de {@code net.carry_tolerance} : le tremblement d'un corps posé. */
+    public static final double SETTLE_SLACK = 0.1;
+
     private CarrySupports() {}
 
     private static Map<Entity, Support> of(boolean client) {
@@ -37,6 +42,7 @@ public final class CarrySupports {
         /** La compilation de la definition où le support est né : le rang du corps ne vaut que là. */
         private final Object definition;
         private double[] local;
+        private double[] support;
         private double[] previousLocal;
         private int lag = -1;
 
@@ -74,6 +80,15 @@ public final class CarrySupports {
             return local == null ? null : local.clone();
         }
 
+        /**
+         * {@return le point où la boîte de l'entité s'appuie sur le corps, dans son repère, à la fin du dernier tick ; sa place,
+         * faute de mieux ; {@code null} avant la première} Le proxy va à la vitesse de ce point ({@link
+         * dev.axion.physics.CarriedMotion}).
+         */
+        public double[] supportLocal() {
+            return support == null ? local() : support.clone();
+        }
+
         /** {@return la place à la fin du tick d'avant, celle d'après au premier} */
         public double[] previousLocal() {
             return previousLocal == null ? local() : previousLocal.clone();
@@ -85,8 +100,19 @@ public final class CarrySupports {
          * @param place la place dans le repère du corps
          */
         public void place(double[] place) {
+            place(place, place);
+        }
+
+        /**
+         * Retient la place de l'entité et son point d'appui à la fin d'un tick ; la place d'avant devient la précédente.
+         *
+         * @param place la place dans le repère du corps
+         * @param bearing le point d'appui de sa boîte, dans le repère du corps
+         */
+        public void place(double[] place, double[] bearing) {
             previousLocal = local == null ? place.clone() : local;
             local = place.clone();
+            support = bearing.clone();
         }
     }
 
@@ -207,5 +233,82 @@ public final class CarrySupports {
             return null;
         }
         return held;
+    }
+
+    /**
+     * {@return la place d'une entité posée sur le corps porteur, puis le point où sa boîte s'appuie, dans le repère du corps : six
+     * valeurs} (ADR-178 D6, précisions du 2026-12-13) La boîte descend sur le corps, ou en sort, par {@link #settle} ; droite,
+     * elle s'appuie sur une face penchée par son coin d'amont ({@link dev.axion.physics.CarriedMotion#supportOffset}). Au
+     * serveur, sur la pose du tick ; dans le monde prédit, sur la pose que le client voit.
+     *
+     * @param assembly l'assembly porteuse
+     * @param poses la pose de chaque corps, à la queue leu leu
+     * @param body le rang du corps porteur
+     * @param box la boîte de l'entité, ses pieds à sa place
+     */
+    public static double[] settled(AxionEntity assembly, double[] poses, int body, AABB box) {
+        double[] normal = new double[3];
+        double drop = settle(AxionEntities.collider(), assembly.collisionKey(), poses, body, box,
+                AxionEntities.carryTolerance() + SETTLE_SLACK, normal);
+        return dev.axion.physics.CarriedMotion.placeAndBearing(poses, body,
+                new double[] {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ}, drop, normal);
+    }
+
+    /**
+     * {@return de combien la boîte descend pour reposer sur le corps porteur, à ces poses ; négatif, de combien elle remonte}
+     * (ADR-178 D6, précision du 2026-12-13) Enfoncée dans ce corps par une surface qui se marche, elle en sort vers le haut, de
+     * {@code profondeur / n_y}, comme la poussée de D5 ; au-dessus, elle descend de la part du balayage vers le bas avant le
+     * premier contact, si ce contact est ce corps et une surface qui se marche. L'un et l'autre bornés à {@code reach} ; 0 dans
+     * tout autre cas — une boîte déjà posée, un autre corps, un mur, rien sous elle, une definition que ce côté n'a pas
+     * compilée. Au serveur ({@link ServerCarry}) comme dans le monde prédit du client.
+     *
+     * @param collider le balayage natif
+     * @param key la definition compilée de l'assembly
+     * @param poses la pose de chaque corps, à la queue leu leu
+     * @param body le rang du corps porteur
+     * @param box la boîte de l'entité
+     * @param reach la portée, en blocs
+     */
+    static double settle(AxionEntities.Collider collider, long key, double[] poses, int body, AABB box, double reach) {
+        return settle(collider, key, poses, body, box, reach, new double[3]);
+    }
+
+    /**
+     * {@return de combien la boîte descend pour reposer sur le corps porteur ; voir l'autre forme} Écrit aussi la normale de la
+     * face où elle s'appuie, du corps vers la boîte ; nulle quand elle ne s'appuie pas sur ce corps : elle dit par quel coin la
+     * boîte, droite, tient sur une face penchée ({@link dev.axion.physics.CarriedMotion#supportOffset}).
+     *
+     * @param collider le balayage natif
+     * @param key la definition compilée de l'assembly
+     * @param poses la pose de chaque corps, à la queue leu leu
+     * @param body le rang du corps porteur
+     * @param box la boîte de l'entité
+     * @param reach la portée, en blocs
+     * @param normal trois valeurs, écrites
+     */
+    public static double settle(AxionEntities.Collider collider, long key, double[] poses, int body, AABB box,
+            double reach, double[] normal) {
+        java.util.Arrays.fill(normal, 0, 3, 0.0);
+        if (poses == null || key == 0L) {
+            return 0.0;
+        }
+        int count = poses.length / NativeBridge.COLLIDE_POSE;
+        double[] input = {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, 0.0, 0.0, 0.0};
+        double[] out = new double[NativeBridge.COLLIDE_OUTPUT];
+        if (collider.collide(key, NativeBridge.COLLIDE_PENETRATION, poses, count, input, out) == NativeBridge.OK
+                && out[0] > 0.5) {
+            if ((int) out[1] != body || out[4] < AssemblyCollision.WALKABLE) {
+                return 0.0;
+            }
+            System.arraycopy(out, 3, normal, 0, 3);
+            return -Math.min(out[2] / out[4], reach);
+        }
+        input[7] = -reach;
+        int code = collider.collide(key, NativeBridge.COLLIDE_SWEEP, poses, count, input, out);
+        if (code != NativeBridge.OK || out[0] <= 0.5 || (int) out[1] != body || out[4] < AssemblyCollision.WALKABLE) {
+            return 0.0;
+        }
+        System.arraycopy(out, 3, normal, 0, 3);
+        return Math.max(0.0, out[2]) * reach;
     }
 }

@@ -676,6 +676,11 @@ overlay ; entrées du 11 novembre au 12 décembre 2026. ADR-201, ADR-202 et ADR-
   la pose du tick. Un joueur abaisse ainsi un bras articulé (il ne l'abaissait que de 7·10⁻⁴ rad), et un châssis
   s'enfonce de son poids entier (1,42 cm au lieu de 1,18 sur le véhicule de test). Reste ouvert : sous un joueur simulé,
   le bras d'essai oscille sans se poser.
+- Un corps penché sous un joueur se pose (R-717, ADR-178, amendement A108) : le proxy d'une entité portée allait à la
+  vitesse de ses pieds, alors que sa boîte, droite, s'appuie sur un corps penché par son coin d'amont, qu'un corps qui tourne
+  fait descendre moins vite. Le joueur frappait le corps qui s'abaissait et le quittait quand il remontait : le bras d'essai
+  oscillait entre l'horizontale et −0,38 rad sans se poser. Le proxy va désormais à la vitesse de son point d'appui, au
+  serveur comme dans le monde prédit ; le bras se pose sous le joueur, simulé comme sous un vrai client (−0,205 rad).
 - Plafond par dimension (R-2132, ADR-206, amendement A105) : `limits.max_assemblies_per_dimension` n'était vérifié
   que par l'objet des véhicules ; `/axion spawn` (passagers de son NBT compris) et `AssemblyService.spawn` le
   dépassaient. Les trois voies refusent désormais, en nommant la limite, sans rien créer ; l'API lève
