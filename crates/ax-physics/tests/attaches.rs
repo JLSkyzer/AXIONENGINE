@@ -708,12 +708,22 @@ fn adr207_une_caisse_pendue_au_monde_reste_endormie_et_pendue_apres_un_rebasage(
     let charge = caisse(&mut world, Vec3::new(0.0, -3.0, 0.0), Vec3::splat(0.5));
     let corde = attache(attachment_kind::RIGID, Vec3::new(0.0, 0.5, 0.0));
     world
-        .attach(3, assembly(1), charge, AttachEnd::World(Vec3::new(0.0, -2.0, 0.0)), &corde)
+        .attach(
+            3,
+            assembly(1),
+            charge,
+            AttachEnd::World(Vec3::new(0.0, -2.0, 0.0)),
+            &corde,
+        )
         .unwrap();
     for _ in 0..400 {
         world.advance(TICK);
     }
-    assert_eq!(world.is_sleeping(charge), Some(true), "la caisse pendue s'est endormie");
+    assert_eq!(
+        world.is_sleeping(charge),
+        Some(true),
+        "la caisse pendue s'est endormie"
+    );
     let au_monde = |world: &PhysicsWorld| {
         world
             .origin()
@@ -730,9 +740,16 @@ fn adr207_une_caisse_pendue_au_monde_reste_endormie_et_pendue_apres_un_rebasage(
         world.advance(TICK);
     }
 
-    assert_eq!(world.is_sleeping(charge), Some(true), "le rebasage n'a rien réveillé");
+    assert_eq!(
+        world.is_sleeping(charge),
+        Some(true),
+        "le rebasage n'a rien réveillé"
+    );
     assert!(
-        world.drain_events().iter().all(|e| e.kind != event_kind::WAKE),
+        world
+            .drain_events()
+            .iter()
+            .all(|e| e.kind != event_kind::WAKE),
         "aucun réveil rapporté"
     );
     let apres = au_monde(&world);
@@ -748,13 +765,21 @@ fn adr207_une_caisse_pendue_au_monde_reste_endormie_et_pendue_apres_un_rebasage(
         for _ in 0..40 {
             world.advance(TICK);
         }
-        world.origin().to_world(world.pose(charge).unwrap().translation)
+        world
+            .origin()
+            .to_world(world.pose(charge).unwrap().translation)
     };
     let mut jumelle = monde(true);
     let charge_jumelle = caisse(&mut jumelle, Vec3::new(0.0, -3.0, 0.0), Vec3::splat(0.5));
     assert_eq!(charge_jumelle, charge, "même rang dans les deux mondes");
     jumelle
-        .attach(3, assembly(1), charge_jumelle, AttachEnd::World(Vec3::new(0.0, -2.0, 0.0)), &corde)
+        .attach(
+            3,
+            assembly(1),
+            charge_jumelle,
+            AttachEnd::World(Vec3::new(0.0, -2.0, 0.0)),
+            &corde,
+        )
         .unwrap();
     for _ in 0..440 {
         jumelle.advance(TICK);

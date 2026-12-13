@@ -1167,7 +1167,10 @@ mod tests {
         event.write_le(&mut bytes);
         assert_eq!(bytes.len(), PhysicsEvent::BYTES);
         assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 2);
-        assert_eq!(u32::from_le_bytes(bytes[28..32].try_into().unwrap()), 0x0102);
+        assert_eq!(
+            u32::from_le_bytes(bytes[28..32].try_into().unwrap()),
+            0x0102
+        );
         assert_eq!(
             f64::from_le_bytes(bytes[32..40].try_into().unwrap()),
             1_000_000.015_625

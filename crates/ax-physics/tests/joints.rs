@@ -1079,7 +1079,9 @@ fn adr207_une_rupture_loin_de_l_origine_rapporte_l_ancrage_au_monde() {
     use ax_math::DVec3;
     let loin = DVec3::new(1_000_000.0, 64.0, -1_000_000.0);
     let mut world = monde(true);
-    world.rebase(loin).expect("un monde vide se pose sur toute origine exacte");
+    world
+        .rebase(loin)
+        .expect("un monde vide se pose sur toute origine exacte");
     let a = ancre(&mut world);
     let at = Vec3::new(1.0, 0.0, 0.0);
     let b = boule(&mut world, at);
@@ -1100,5 +1102,8 @@ fn adr207_une_rupture_loin_de_l_origine_rapporte_l_ancrage_au_monde() {
     }
     let rupture = rupture.expect("le joint rompt");
     let point = DVec3::from_array(rupture.point);
-    assert!((point - loin).length() < 1.0e-3, "l'ancrage au monde : {point}");
+    assert!(
+        (point - loin).length() < 1.0e-3,
+        "l'ancrage au monde : {point}"
+    );
 }

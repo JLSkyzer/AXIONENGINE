@@ -467,7 +467,9 @@ impl SimDriver {
     /// L'origine flottante du monde d'une dimension, ou `None` si elle n'en a pas (R-462).
     #[must_use]
     pub fn origin(&self, dimension: u64) -> Option<FloatingOrigin> {
-        self.dimensions.get(&dimension).map(|sim| sim.world.origin())
+        self.dimensions
+            .get(&dimension)
+            .map(|sim| sim.world.origin())
     }
 
     /// Rebase le monde d'une dimension sur `origin` (ADR-207 D2) : tout son état local est translaté, aucune position
@@ -1400,7 +1402,10 @@ impl SimDriver {
             })
             .collect();
         let sim = self.dimension_mut(dimension, DVec3::from_array(spawn.position));
-        let local = sim.world.origin().to_local(DVec3::from_array(spawn.position));
+        let local = sim
+            .world
+            .origin()
+            .to_local(DVec3::from_array(spawn.position));
         let rotation = Quat::from_array(spawn.rotation);
         let body = sim
             .world

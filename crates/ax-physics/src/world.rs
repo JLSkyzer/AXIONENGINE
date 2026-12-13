@@ -3468,7 +3468,14 @@ impl PhysicsWorld {
                 sample_immersion(
                     body,
                     &self.inner.colliders,
-                    |p| fluid_density_at(&self.fluid_volumes, &self.fluid, self.origin.origin().y, p),
+                    |p| {
+                        fluid_density_at(
+                            &self.fluid_volumes,
+                            &self.fluid,
+                            self.origin.origin().y,
+                            p,
+                        )
+                    },
                     |_| false,
                 )
             })

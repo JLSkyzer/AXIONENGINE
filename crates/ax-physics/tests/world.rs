@@ -3204,10 +3204,20 @@ fn adr207_r181_restaure_la_derniere_pose_valide_au_meme_point_du_monde_apres_un_
         .rebase(DVec3::new(-1024.0, 2048.0, 1024.0))
         .expect("rebasage");
     // Un appelant fautif l'envoie hors du monde (au-delà de 10⁷ blocs de l'origine).
-    world.restore_saved_body(ball, Vec3::new(2.0e7, 5.0, 0.0), Quat::IDENTITY, Vec3::ZERO, Vec3::ZERO);
+    world.restore_saved_body(
+        ball,
+        Vec3::new(2.0e7, 5.0, 0.0),
+        Quat::IDENTITY,
+        Vec3::ZERO,
+        Vec3::ZERO,
+    );
     world.advance(1.0 / 60.0);
 
-    assert_eq!(world.invalid_state_count(), 1, "un état hors du monde restauré");
+    assert_eq!(
+        world.invalid_state_count(),
+        1,
+        "un état hors du monde restauré"
+    );
     let apres = world.body_states(&world.origin())[0].position;
     for axe in 0..3 {
         assert!(

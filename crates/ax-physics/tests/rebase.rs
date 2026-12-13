@@ -37,7 +37,13 @@ fn cube_collider() -> BodyCollider {
     }
 }
 
-fn poser(driver: &mut SimDriver, handle: Handle, position: DVec3, rotation: Quat, shape: Shape) -> BodyId {
+fn poser(
+    driver: &mut SimDriver,
+    handle: Handle,
+    position: DVec3,
+    rotation: Quat,
+    shape: Shape,
+) -> BodyId {
     driver
         .create_assembly(
             0,
@@ -138,16 +144,36 @@ fn a_une_scene_a_un_million_de_blocs_suit_au_bit_pres_la_meme_scene_a_l_origine(
                 b.position[1] - LOIN.y,
                 b.position[2] - LOIN.z,
             ];
-            assert_eq!(rapportee, a.position, "tick {numero}, {:?} : position", a.handle);
-            assert_eq!(bits(&a.rotation), bits(&b.rotation), "tick {numero} : rotation");
-            assert_eq!(bits(&a.lin_vel), bits(&b.lin_vel), "tick {numero} : vitesse");
-            assert_eq!(bits(&a.ang_vel), bits(&b.ang_vel), "tick {numero} : vitesse angulaire");
+            assert_eq!(
+                rapportee, a.position,
+                "tick {numero}, {:?} : position",
+                a.handle
+            );
+            assert_eq!(
+                bits(&a.rotation),
+                bits(&b.rotation),
+                "tick {numero} : rotation"
+            );
+            assert_eq!(
+                bits(&a.lin_vel),
+                bits(&b.lin_vel),
+                "tick {numero} : vitesse"
+            );
+            assert_eq!(
+                bits(&a.ang_vel),
+                bits(&b.ang_vel),
+                "tick {numero} : vitesse angulaire"
+            );
             assert_eq!(a.flags, b.flags, "tick {numero} : drapeaux");
         }
         assert_eq!(pres.len(), loin.len(), "tick {numero} : événements");
         for (a, b) in pres.iter().zip(&loin) {
             assert_eq!(a.kind, b.kind);
-            let rapporte = [b.point[0] - LOIN.x, b.point[1] - LOIN.y, b.point[2] - LOIN.z];
+            let rapporte = [
+                b.point[0] - LOIN.x,
+                b.point[1] - LOIN.y,
+                b.point[2] - LOIN.z,
+            ];
             if a.point == [0.0; 3] {
                 assert_eq!(b.point, [0.0; 3], "un événement sans point n'en prend pas");
             } else {
@@ -158,7 +184,11 @@ fn a_une_scene_a_un_million_de_blocs_suit_au_bit_pres_la_meme_scene_a_l_origine(
         }
     }
     assert!(contacts > 0, "la scène a des contacts à comparer");
-    assert_eq!(lointain.origin(0).expect("monde").origin(), LOIN, "aucun rebasage de plus");
+    assert_eq!(
+        lointain.origin(0).expect("monde").origin(),
+        LOIN,
+        "aucun rebasage de plus"
+    );
 }
 
 #[test]
@@ -209,14 +239,25 @@ fn b_un_rebasage_en_plein_mouvement_ne_deplace_rien_ne_reveille_rien_et_les_requ
         let world = driver.world_mut(0).expect("monde");
         let bille = world.assembly_bodies(BILLE)[0];
         let masse = world.body_mass(bille).expect("masse");
-        world.apply_impulse(bille, Vec3::new(-1.0, 4.0, 0.5) * masse, Vec3::new(0.1, 0.0, 0.2), true);
+        world.apply_impulse(
+            bille,
+            Vec3::new(-1.0, 4.0, 0.5) * masse,
+            Vec3::new(0.1, 0.0, 0.2),
+            true,
+        );
         tick(driver, observateur);
     }
     let avant = etats(&temoin);
     let cube = avant.iter().find(|s| s.handle == CUBE).expect("cube");
-    assert!(cube.flags & ax_physics::body_state_flags::SLEEPING != 0, "le cube dort sur le sol");
+    assert!(
+        cube.flags & ax_physics::body_state_flags::SLEEPING != 0,
+        "le cube dort sur le sol"
+    );
     let bille = avant.iter().find(|s| s.handle == BILLE).expect("bille");
-    assert!(bille.flags & ax_physics::body_state_flags::SLEEPING == 0, "la bille vole");
+    assert!(
+        bille.flags & ax_physics::body_state_flags::SLEEPING == 0,
+        "la bille vole"
+    );
 
     // Une origine près de la scène, comme la règle la choisit : les coordonnées locales y restent petites. Une origine
     // à des centaines de blocs grossirait le pas du `f32` de chaque position, et la suite divergerait de quelques
@@ -231,7 +272,11 @@ fn b_un_rebasage_en_plein_mouvement_ne_deplace_rien_ne_reveille_rien_et_les_requ
         let ecart = DVec3::from_array(a.position).distance(DVec3::from_array(b.position));
         assert!(ecart <= 1.2e-4, "{:?} déplacé de {ecart} bloc", a.handle);
         assert_eq!(bits(&a.lin_vel), bits(&b.lin_vel), "vitesse inchangée");
-        assert_eq!(bits(&a.ang_vel), bits(&b.ang_vel), "vitesse angulaire inchangée");
+        assert_eq!(
+            bits(&a.ang_vel),
+            bits(&b.ang_vel),
+            "vitesse angulaire inchangée"
+        );
         assert_eq!(bits(&a.rotation), bits(&b.rotation), "rotation inchangée");
         assert_eq!(a.flags, b.flags, "sommeil inchangé");
     }
@@ -244,14 +289,22 @@ fn b_un_rebasage_en_plein_mouvement_ne_deplace_rien_ne_reveille_rien_et_les_requ
     let (_, touche) = rebase
         .assembly_raycast(CUBE, au_dessus, vers_le_bas, 10.0)
         .expect("le rayon touche encore le cube, avant tout pas");
-    assert!(touche.distance(touche_temoin) <= 1.2e-4, "{touche_temoin} → {touche}");
+    assert!(
+        touche.distance(touche_temoin) <= 1.2e-4,
+        "{touche_temoin} → {touche}"
+    );
     // Et par la phase large de tout le monde : le sol, sous le cube à côté.
     let sous = DVec3::new(2.0, 5.0, 12.0);
     let sol_vu = |driver: &mut SimDriver| {
         let world = driver.world_mut(0).expect("monde");
         let origine = world.origin();
         world
-            .raycast(origine.to_local(sous), vers_le_bas, 10.0, ax_physics::SpatialFilter::new())
+            .raycast(
+                origine.to_local(sous),
+                vers_le_bas,
+                10.0,
+                ax_physics::SpatialFilter::new(),
+            )
             .map(|hit| origine.to_world(hit.point))
     };
     let sol_temoin = sol_vu(&mut temoin).expect("le rayon touche le sol");
@@ -265,22 +318,39 @@ fn b_un_rebasage_en_plein_mouvement_ne_deplace_rien_ne_reveille_rien_et_les_requ
         tick(&mut temoin, observateur);
         if numero == 4 {
             let en_vol = |driver: &SimDriver| {
-                let bille = etats(driver).into_iter().find(|s| s.handle == BILLE).expect("bille");
+                let bille = etats(driver)
+                    .into_iter()
+                    .find(|s| s.handle == BILLE)
+                    .expect("bille");
                 DVec3::from_array(bille.position)
             };
             let (a, b) = (en_vol(&temoin), en_vol(&rebase));
             assert!(a.y > 1.5, "la bille vole encore : {a}");
-            assert!(a.distance(b) < 2.0e-4, "en vol, la bille suit sa jumelle : {a} → {b}");
+            assert!(
+                a.distance(b) < 2.0e-4,
+                "en vol, la bille suit sa jumelle : {a} → {b}"
+            );
         }
         assert!(
-            evenements.iter().all(|e| !(e.kind == event_kind::CONTACT_START && (e.assembly_a == CUBE || e.assembly_b == CUBE))
-                && !(e.kind == event_kind::WAKE && e.assembly_a == CUBE)),
+            evenements
+                .iter()
+                .all(|e| !(e.kind == event_kind::CONTACT_START
+                    && (e.assembly_a == CUBE || e.assembly_b == CUBE))
+                    && !(e.kind == event_kind::WAKE && e.assembly_a == CUBE)),
             "tick {numero} : le cube n'a ni réveil ni contact neuf : {evenements:?}"
         );
     }
-    let cube_de = |driver: &SimDriver| etats(driver).into_iter().find(|s| s.handle == CUBE).expect("cube");
+    let cube_de = |driver: &SimDriver| {
+        etats(driver)
+            .into_iter()
+            .find(|s| s.handle == CUBE)
+            .expect("cube")
+    };
     let (a, b) = (cube_de(&temoin), cube_de(&rebase));
-    assert!(b.flags & ax_physics::body_state_flags::SLEEPING != 0, "le cube dort toujours");
+    assert!(
+        b.flags & ax_physics::body_state_flags::SLEEPING != 0,
+        "le cube dort toujours"
+    );
     let ecart = DVec3::from_array(a.position).distance(DVec3::from_array(b.position));
     assert!(ecart <= 1.2e-4, "le cube n'a pas bougé : {ecart} bloc");
 }
@@ -292,26 +362,40 @@ fn la_zone_qui_s_eloigne_rebase_sa_dimension_au_serveur_et_pas_au_client_predit(
         driver.set_mode(mode);
         scene(&mut driver, DVec3::ZERO);
         tick(&mut driver, DVec3::new(8.0, 2.0, 8.0));
-        assert_eq!(driver.origin(0).expect("monde").origin(), DVec3::ZERO, "{mode:?} : zone proche");
+        assert_eq!(
+            driver.origin(0).expect("monde").origin(),
+            DVec3::ZERO,
+            "{mode:?} : zone proche"
+        );
 
         // Le cube est mené à 5 000 blocs, le joueur avec lui ; la bille n'est plus.
         assert!(driver.apply_remove_assembly(BILLE));
         let ici = DVec3::new(5_000.3, 70.0, -40.6);
         driver.move_assembly(CUBE, ici, Quat::IDENTITY, false);
         let loin = tick(&mut driver, ici + DVec3::new(1.0, 1.0, 1.0));
-        assert!(loin.iter().all(|e| e.kind != event_kind::RECOVERED), "{mode:?}");
+        assert!(
+            loin.iter().all(|e| e.kind != event_kind::RECOVERED),
+            "{mode:?}"
+        );
         let origine = driver.origin(0).expect("monde").origin();
         match mode {
             SimMode::Server => {
                 assert_eq!(origine, section_origin(origine), "un multiple de 16");
-                let cube = etats(&driver).into_iter().find(|s| s.handle == CUBE).expect("cube");
+                let cube = etats(&driver)
+                    .into_iter()
+                    .find(|s| s.handle == CUBE)
+                    .expect("cube");
                 let centre = DVec3::from_array(cube.position);
                 assert!(
                     (centre - origine).length() < 64.0,
                     "l'origine a suivi la zone : {origine} pour un cube en {centre}"
                 );
             }
-            _ => assert_eq!(origine, DVec3::ZERO, "le monde prédit ne se rebase pas en tranche 1 (D4)"),
+            _ => assert_eq!(
+                origine,
+                DVec3::ZERO,
+                "le monde prédit ne se rebase pas en tranche 1 (D4)"
+            ),
         }
     }
 }
@@ -321,13 +405,19 @@ fn la_surface_du_fluide_de_dimension_reste_une_altitude_du_monde_apres_un_rebasa
     // ADR-207 D2 : la surface plate se compare au monde. Comparée en local, après un rebasage qui monte l'origine de
     // 64 blocs, le bloc flottant serait sous la surface de tout son volume et jaillirait.
     let flotte = |rebase: bool| -> f64 {
-        let mut world = PhysicsWorld::new(PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration"));
+        let mut world =
+            PhysicsWorld::new(PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration"));
         world.set_fluid(Some(FluidEnvironment {
             surface_y: 64.5,
             density: 1000.0,
         }));
         let bloc = world
-            .add_assembly(BodyKind::Dynamic, Vec3::new(2.0, 65.5, -3.0), Quat::IDENTITY, &[cube_collider()])
+            .add_assembly(
+                BodyKind::Dynamic,
+                Vec3::new(2.0, 65.5, -3.0),
+                Quat::IDENTITY,
+                &[cube_collider()],
+            )
             .expect("bloc");
         for pas in 0..600 {
             // En pleine chute dans l'eau : un corps endormi ne subirait plus de force, oubli ou pas.
@@ -337,20 +427,30 @@ fn la_surface_du_fluide_de_dimension_reste_une_altitude_du_monde_apres_un_rebasa
             }
             world.advance(1.0 / 60.0);
         }
-        world.origin().to_world(world.pose(bloc).expect("bloc").translation).y
+        world
+            .origin()
+            .to_world(world.pose(bloc).expect("bloc").translation)
+            .y
     };
     let (temoin, rebase) = (flotte(false), flotte(true));
     // Le témoin ne finit pas toujours à l'équilibre (relevé le 2026-12-13 : 64,9 pour un équilibre vers 64,5, sans
     // rebasage) ; seule la comparaison au jumeau juge le rebasage.
-    assert!(temoin > 63.5, "le bloc ne traverse pas l'eau : y = {temoin}");
-    assert!((rebase - temoin).abs() < 1.0e-3, "même flottaison : {temoin} → {rebase}");
+    assert!(
+        temoin > 63.5,
+        "le bloc ne traverse pas l'eau : y = {temoin}"
+    );
+    assert!(
+        (rebase - temoin).abs() < 1.0e-3,
+        "même flottaison : {temoin} → {rebase}"
+    );
 }
 
 #[test]
 fn un_volume_de_fluide_localise_suit_le_rebasage() {
     // Les volumes d'eau du monde sont en local : un rebasage les translate. Oubliés, le bloc sortirait de l'eau.
     let flotte = |rebase: bool| -> f64 {
-        let mut world = PhysicsWorld::new(PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration"));
+        let mut world =
+            PhysicsWorld::new(PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration"));
         world.set_fluid_volumes(
             [0, 4, 0],
             vec![FluidVolume {
@@ -360,23 +460,39 @@ fn un_volume_de_fluide_localise_suit_le_rebasage() {
             }],
         );
         let bloc = world
-            .add_assembly(BodyKind::Dynamic, Vec3::new(8.0, 65.9, 8.0), Quat::IDENTITY, &[cube_collider()])
+            .add_assembly(
+                BodyKind::Dynamic,
+                Vec3::new(8.0, 65.9, 8.0),
+                Quat::IDENTITY,
+                &[cube_collider()],
+            )
             .expect("bloc");
         for pas in 0..600 {
             // En pleine chute dans l'eau : un corps endormi ne subirait plus de force, oubli ou pas.
             if rebase && pas == 20 {
                 assert_eq!(world.is_sleeping(bloc), Some(false), "éveillé au rebasage");
-                world.rebase(DVec3::new(-1024.0, 48.0, 2048.0)).expect("rebasage");
+                world
+                    .rebase(DVec3::new(-1024.0, 48.0, 2048.0))
+                    .expect("rebasage");
             }
             world.advance(1.0 / 60.0);
         }
-        world.origin().to_world(world.pose(bloc).expect("bloc").translation).y
+        world
+            .origin()
+            .to_world(world.pose(bloc).expect("bloc").translation)
+            .y
     };
     let (temoin, rebase) = (flotte(false), flotte(true));
     // Le témoin ne finit pas toujours à l'équilibre (relevé le 2026-12-13 : 66,3 au-dessus d'une eau qui s'arrête à
     // 65, sans rebasage) ; seule la comparaison au jumeau juge le rebasage.
-    assert!(temoin > 63.5, "le bloc ne traverse pas l'eau : y = {temoin}");
-    assert!((rebase - temoin).abs() < 1.0e-3, "même flottaison : {temoin} → {rebase}");
+    assert!(
+        temoin > 63.5,
+        "le bloc ne traverse pas l'eau : y = {temoin}"
+    );
+    assert!(
+        (rebase - temoin).abs() < 1.0e-3,
+        "même flottaison : {temoin} → {rebase}"
+    );
 }
 
 #[test]
@@ -396,11 +512,20 @@ fn une_cible_cinematique_tenue_reste_au_meme_point_du_monde_apres_un_rebasage() 
         .expect("plateau");
     world.set_kinematic_pose(plateau, Vec3::new(4.0, 2.5, -1.0), Quat::IDENTITY);
     world.advance(1.0 / 60.0);
-    let au_monde = |world: &PhysicsWorld| world.origin().to_world(world.pose(plateau).expect("plateau").translation);
+    let au_monde = |world: &PhysicsWorld| {
+        world
+            .origin()
+            .to_world(world.pose(plateau).expect("plateau").translation)
+    };
     let avant = au_monde(&world);
-    assert!((avant - DVec3::new(4.0, 2.5, -1.0)).length() < 1.0e-5, "arrivé : {avant}");
+    assert!(
+        (avant - DVec3::new(4.0, 2.5, -1.0)).length() < 1.0e-5,
+        "arrivé : {avant}"
+    );
 
-    world.rebase(DVec3::new(2048.0, -512.0, 1024.0)).expect("rebasage");
+    world
+        .rebase(DVec3::new(2048.0, -512.0, 1024.0))
+        .expect("rebasage");
     for _ in 0..10 {
         world.advance(1.0 / 60.0);
     }
@@ -414,20 +539,33 @@ fn un_corps_fige_mene_arrive_a_sa_cible_du_monde_quand_l_origine_se_rebase_avant
     // le tick) la garde d'un tick à l'autre, et un rebasage peut tomber entre les deux.
     let mut driver = SimDriver::with_settings(ax_physics::SimSettings::default());
     driver.apply_dimension_env(0, Vec3::ZERO, Vec3::ZERO, None);
-    poser(&mut driver, CUBE, DVec3::new(10.0, 70.0, 10.0), Quat::IDENTITY, cube_collider().shape);
+    poser(
+        &mut driver,
+        CUBE,
+        DVec3::new(10.0, 70.0, 10.0),
+        Quat::IDENTITY,
+        cube_collider().shape,
+    );
     assert!(driver.set_frozen(CUBE, true));
     let cible = DVec3::new(14.25, 72.5, 9.0);
     driver.apply_set_kinematic(CUBE, 0, cible, Quat::IDENTITY);
     driver.advance_all(1.0e-3);
     assert!(
-        (DVec3::from_array(etats(&driver)[0].position) - DVec3::new(10.0, 70.0, 10.0)).length() < 1.0e-6,
+        (DVec3::from_array(etats(&driver)[0].position) - DVec3::new(10.0, 70.0, 10.0)).length()
+            < 1.0e-6,
         "sans sous-pas, il attend"
     );
 
-    assert_eq!(driver.rebase_dimension(0, DVec3::new(-2048.0, 0.0, 4096.0)), Ok(true));
+    assert_eq!(
+        driver.rebase_dimension(0, DVec3::new(-2048.0, 0.0, 4096.0)),
+        Ok(true)
+    );
     driver.advance_all(TICK);
     let arrive = DVec3::from_array(etats(&driver)[0].position);
-    assert!((arrive - cible).length() < 1.2e-4, "arrivé à sa cible du monde : {arrive}");
+    assert!(
+        (arrive - cible).length() < 1.2e-4,
+        "arrivé à sa cible du monde : {arrive}"
+    );
 }
 
 #[test]
@@ -449,7 +587,12 @@ fn un_capteur_ne_voit_ni_sortie_ni_entree_quand_l_origine_se_rebase() {
     world.set_sensor(capteur, true);
     world.set_body_identity(capteur, Handle::new(9, 1), 0);
     let bille = world
-        .add_body(BodyKind::Dynamic, Vec3::new(-0.5, 64.0, 0.0), Quat::IDENTITY, Shape::Ball { radius: 0.2 })
+        .add_body(
+            BodyKind::Dynamic,
+            Vec3::new(-0.5, 64.0, 0.0),
+            Quat::IDENTITY,
+            Shape::Ball { radius: 0.2 },
+        )
         .expect("bille");
     world.set_body_identity(bille, BILLE, 0);
     let masse = world.body_mass(bille).expect("masse");
@@ -457,11 +600,17 @@ fn un_capteur_ne_voit_ni_sortie_ni_entree_quand_l_origine_se_rebase() {
     let mut entrees = 0;
     for _ in 0..30 {
         world.advance(1.0 / 60.0);
-        entrees += world.drain_events().iter().filter(|e| e.kind == event_kind::SENSOR_ENTER).count();
+        entrees += world
+            .drain_events()
+            .iter()
+            .filter(|e| e.kind == event_kind::SENSOR_ENTER)
+            .count();
     }
     assert_eq!(entrees, 1, "la bille est entrée dans le capteur");
 
-    world.rebase(DVec3::new(1024.0, 1024.0, -1024.0)).expect("rebasage");
+    world
+        .rebase(DVec3::new(1024.0, 1024.0, -1024.0))
+        .expect("rebasage");
     for numero in 0..30 {
         world.advance(1.0 / 60.0);
         let evenements = world.drain_events();
@@ -478,7 +627,12 @@ fn un_capteur_ne_voit_ni_sortie_ni_entree_quand_l_origine_se_rebase() {
 fn un_rebasage_inexact_ou_non_fini_est_refuse_sans_rien_changer() {
     let mut world = PhysicsWorld::new(PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration"));
     let bloc = world
-        .add_assembly(BodyKind::Dynamic, Vec3::new(1.0, 2.0, 3.0), Quat::IDENTITY, &[cube_collider()])
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(1.0, 2.0, 3.0),
+            Quat::IDENTITY,
+            &[cube_collider()],
+        )
         .expect("bloc");
     let avant = world.pose(bloc);
     // 2³⁰ + 16 n'est pas un f32 exact : la translation arrondirait chaque position d'autant.
@@ -486,7 +640,10 @@ fn un_rebasage_inexact_ou_non_fini_est_refuse_sans_rien_changer() {
         world.rebase(DVec3::new(1_073_741_840.0, 0.0, 0.0)),
         Err(RebaseError::Inexact)
     );
-    assert_eq!(world.rebase(DVec3::new(f64::NAN, 0.0, 0.0)), Err(RebaseError::NotFinite));
+    assert_eq!(
+        world.rebase(DVec3::new(f64::NAN, 0.0, 0.0)),
+        Err(RebaseError::NotFinite)
+    );
     assert_eq!(world.origin().origin(), DVec3::ZERO);
     assert_eq!(world.pose(bloc), avant);
 }
@@ -497,12 +654,23 @@ fn un_corps_en_vol_libre_rebase_suit_sa_jumelle_a_l_arrondi_pres() {
     // l'arrondi : ses coordonnées locales restent petites. Sur une origine à 770 blocs, le même essai s'écartait de
     // 4 mm en une seconde (relevé le 2026-12-13) : l'arrondi d'un `f32` à cette distance, cumulé sur 160 sous-pas.
     let lance = |rebase: bool| -> DVec3 {
-        let mut world = PhysicsWorld::new(PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration"));
+        let mut world =
+            PhysicsWorld::new(PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration"));
         let bille = world
-            .add_body(BodyKind::Dynamic, Vec3::new(3.0, 40.0, -2.0), Quat::IDENTITY, Shape::Ball { radius: 0.4 })
+            .add_body(
+                BodyKind::Dynamic,
+                Vec3::new(3.0, 40.0, -2.0),
+                Quat::IDENTITY,
+                Shape::Ball { radius: 0.4 },
+            )
             .expect("bille");
         let masse = world.body_mass(bille).expect("masse");
-        world.apply_impulse(bille, Vec3::new(2.0, 6.0, 1.5) * masse, Vec3::new(0.1, 0.0, 0.2), true);
+        world.apply_impulse(
+            bille,
+            Vec3::new(2.0, 6.0, 1.5) * masse,
+            Vec3::new(0.1, 0.0, 0.2),
+            true,
+        );
         for pas in 0..60 {
             if rebase && pas == 20 {
                 let ici = world.pose(bille).expect("bille").translation.as_dvec3();
@@ -511,7 +679,9 @@ fn un_corps_en_vol_libre_rebase_suit_sa_jumelle_a_l_arrondi_pres() {
             }
             world.advance(1.0 / 60.0);
         }
-        world.origin().to_world(world.pose(bille).expect("bille").translation)
+        world
+            .origin()
+            .to_world(world.pose(bille).expect("bille").translation)
     };
     let (a, b) = (lance(false), lance(true));
     assert!(a.distance(b) < 1.0e-4, "{a} → {b}");
