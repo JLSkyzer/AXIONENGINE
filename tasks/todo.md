@@ -4641,9 +4641,13 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       Choix appliqués à ratifier : `local/questions-pour-killian.md` (2026-12-13, corps nommé).
       · laissé à la tranche 5 : la prédiction d'une force de contrôleur chez un vrai client distant (campagne) ; le
         coût de la trame des sources, mesuré au calme.
-      · [ ] défaut relevé (2026-12-13) : un joueur debout sur un corps autre que le corps racine (le bras) ne l'abaisse
-        pas (7·10⁻⁴ rad au lieu de l'ordre du dixième) ; son poids ne semble pas s'appliquer au corps qui le porte
-        (ADR-178). Cause non cherchée ; « poussé par un joueur » de la preuve d'ADR-204 en dépend.
+      · [x] défaut relevé (2026-12-13) : un joueur debout sur un corps autre que le corps racine (le bras) ne l'abaissait
+        pas (7·10⁻⁴ rad). Corrigé le jour même (précision d'ADR-178, A107, R-717) : la place retenue flottait au-dessus du
+        corps et le proxy était une capsule ; place posée sur le corps à la pose du tick, proxy en boîte. Essai « poussé par
+        un joueur » rétabli ; le châssis du véhicule de test s'enfonce aussi de son poids entier (1,42 cm au lieu de 1,18).
+      · [ ] ouvert (2026-12-13) : sous le joueur simulé, le bras d'essai oscille entre 0 et −0,38 rad (période ~1,5 s) sans
+        se poser ; cause non établie, pistes écartées dans la précision d'ADR-178 du jour et dans `tasks/lessons.md`. À
+        reprendre avant le film du chantier ; jouer aussi un vrai client debout sur le bras.
     - [ ] tranche 5 : grille D7, mutations, coûts, T-327, T-415, T-416 sur l'engin sans roue
   - [ ] 2. origine flottante (CAP-82) ; échelle des distances (CAP-113, A102)
     · [ADR-207](../docs/decisions/ADR-207.md) « proposé » (2026-12-13, aucun code) : des grappes par dimension, chacune

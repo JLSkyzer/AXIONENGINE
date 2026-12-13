@@ -19,6 +19,10 @@ the collision reads its colliders.
   what hits them keeps some momentum, instead of stopping dead as against a wall.
 - Other entities (mobs, items) are stopped and carried on the server. While carried, they weigh like a player
   (`physics.player_proxy_mass`): a loaded vehicle accelerates a little slower, without being stopped.
+- **The weight goes to the body that carries you**, whichever it is: standing on a hinged arm, on a bridge or a platform joined to
+  the vehicle, you lower it as far as its spring, motor or controller lets you, and it comes back up when you step off. As long as
+  the server recognises the support, the weight applies, even if the place it knows hovers slightly above the body (a player judged
+  on a delayed pose): physics sets it down on the body.
 - **For the driver**: their prediction sees a standing passenger or a carried mob at its place on the vehicle, with its weight,
   as the server does.
 - A mob carried next to a carried player, without touching them, does not push them away while the vehicle drives: their boxes

@@ -187,8 +187,8 @@ public final class EntityPresenceBridge implements SimCommandProvider {
     }
 
     /**
-     * {@return une entité portée en candidate : sa boîte à sa place sur son support, la vitesse de ce point, et la masse
-     * d'un joueur ; {@code null} quand {@code physics.player_proxy_mass} est nul — ce qu'une assembly porte ne la heurte
+     * {@return une entité portée en candidate : sa boîte à sa place sur son support, en boîte, la vitesse de ce point, et la
+     * masse d'un joueur ; {@code null} quand {@code physics.player_proxy_mass} est nul — ce qu'une assembly porte ne la heurte
      * pas comme un mur} Au serveur comme dans le monde prédit (R-717).
      *
      * @param entity l'entité
@@ -201,8 +201,10 @@ public final class EntityPresenceBridge implements SimCommandProvider {
         }
         AABB box = entity.getBoundingBox()
                 .move(motion[0] - entity.getX(), motion[1] - entity.getY(), motion[2] - entity.getZ());
+        // La forme de la boîte : c'est sur elle que l'entité se tient (ADR-178 D1). Une capsule, posée là, flotte au-dessus d'un
+        // corps qui penche de 0,3·(sin θ + cos θ − 1) et, reposée sans vitesse, ne le touche plus passé 1,2 cm (2026-12-13).
         return new EntityProxySelector.Candidate(entity.getId(), boxOf(box),
-                new double[] {motion[3], motion[4], motion[5]}, entity instanceof LivingEntity, mass);
+                new double[] {motion[3], motion[4], motion[5]}, false, mass);
     }
 
     /**

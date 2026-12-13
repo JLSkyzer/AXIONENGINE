@@ -669,6 +669,13 @@ overlay ; entrées du 11 novembre au 12 décembre 2026. ADR-201, ADR-202 et ADR-
 
 ### Corrige
 
+- Poids d'un joueur porté (R-717, ADR-178, amendement A107) : debout sur une assembly, un joueur ne pesait rien quand la
+  place que le serveur retient de lui flottait de plus d'un centimètre au-dessus du corps (une place jugée sur une pose en
+  retard), ni sur un corps qui penche de quelques centièmes de radian (son proxy était une capsule, sa collision une
+  boîte). Le proxy d'une entité portée a désormais la forme de sa boîte, et sa place est posée sur le corps qui la porte, à
+  la pose du tick. Un joueur abaisse ainsi un bras articulé (il ne l'abaissait que de 7·10⁻⁴ rad), et un châssis
+  s'enfonce de son poids entier (1,42 cm au lieu de 1,18 sur le véhicule de test). Reste ouvert : sous un joueur simulé,
+  le bras d'essai oscille sans se poser.
 - Plafond par dimension (R-2132, ADR-206, amendement A105) : `limits.max_assemblies_per_dimension` n'était vérifié
   que par l'objet des véhicules ; `/axion spawn` (passagers de son NBT compris) et `AssemblyService.spawn` le
   dépassaient. Les trois voies refusent désormais, en nommant la limite, sans rien créer ; l'API lève

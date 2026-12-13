@@ -317,6 +317,95 @@ public final class MultiCorpsGameTests {
                 .thenSucceed();
     }
 
+    /** La raideur du régulateur de {@code axion:test/maintien}, en N·m/rad. */
+    private static final double RAIDEUR_DU_MAINTIEN = 3000.0;
+
+    /**
+     * T-338 en jeu, « poussé par un joueur » (ADR-204 D7, ADR-178 D6, précision du 2026-12-13) : un joueur debout sur le bras de
+     * {@code test/bras_tenu}, porté par ce corps secondaire, l'abaisse — au plus bas, le couple du ressort {@code k·Δθ} atteint au
+     * moins les huit dixièmes du poids du proxy fois le levier de l'arête où sa boîte s'appuie ; descendu, le régulateur ramène
+     * le bras à l'horizontale. Avant la précision, il ne l'abaissait que de 7·10⁻⁴ rad.
+     *
+     * <p>L'équilibre n'est pas jugé : sous le joueur simulé, le bras oscille entre l'horizontale et deux fois l'abaissement
+     * attendu, sans se poser (défaut ouvert, noté au todo).
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 600)
+    public static void adr204_unJoueurDeboutSurLeBrasLAbaisseEtLeRegulateurLeRameneQuandIlDescend(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        // Le socle sur un pilier de deux blocs : le bras surplombe la dalle et peut descendre.
+        helper.setBlock(BlockPos.containing(3.0, DESSUS_DALLE, 4.0), Blocks.STONE);
+        helper.setBlock(BlockPos.containing(3.0, DESSUS_DALLE + 1.0, 4.0), Blocks.STONE);
+        AxionEntity bras = AssembliesDeTest.poser(helper, "axion:test/bras_tenu",
+                new Vec3(3.5, DESSUS_DALLE + 2.5, 4.5), new float[] {0f, 0f, 0f, 1f});
+        JoueurSimule[] joueur = new JoueurSimule[1];
+        double[] repos = new double[1];
+        // Le plus bas vu, et le couple que le poids du joueur demande au ressort.
+        double[] plusBas = {0.0, 0.0};
+        int[] porte = {0};
+        helper.onEachTick(() -> {
+            if (joueur[0] != null && joueur[0].connecte()) {
+                joueur[0].tick();
+            }
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    double[] g = gond(bras);
+                    helper.assertTrue(bras.secondaryBodies().size() == 1, "le bras est simulé");
+                    helper.assertTrue(Math.abs(g[0]) < 0.03 && Math.abs(g[1]) < 0.05,
+                            "le bras se tient à l'horizontale : angle " + g[0] + ", vitesse " + g[1]);
+                })
+                .thenExecute(() -> {
+                    repos[0] = gond(bras)[0];
+                    AxionEntity.BodyPose b = bras.secondaryBodies().get(0);
+                    // Au-dessus du cube b, à 0,85 bloc de la charnière : sa boîte entière sur b, qui commence à 0,5.
+                    joueur[0] = JoueurSimule.rejoindre(helper.getLevel(), "sur_le_bras",
+                            new Vec3(b.x() - 0.15, b.y() + 1.5, b.z()));
+                    joueur[0].joueur().setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                    joueur[0].joueur().move(net.minecraft.world.entity.MoverType.SELF, new Vec3(0.0, -3.0, 0.0));
+                })
+                .thenWaitUntil(() -> {
+                    CarrySupports.Support support = CarrySupports.of(joueur[0].joueur());
+                    helper.assertTrue(support != null && support.assembly() == bras && support.body() == 1,
+                            "le joueur est porté par le corps bras : "
+                                    + (support == null ? "aucun support" : support.body()));
+                    double angle = gond(bras)[0];
+                    if (angle < plusBas[0]) {
+                        plusBas[0] = angle;
+                        plusBas[1] = poidsSurLeRessort(bras, joueur[0]);
+                    }
+                    helper.assertTrue(++porte[0] >= 60, "porté depuis " + porte[0] + " ticks");
+                    double ressort = RAIDEUR_DU_MAINTIEN * (repos[0] - plusBas[0]);
+                    helper.assertTrue(plusBas[1] > 0.0 && ressort >= 0.8 * plusBas[1],
+                            "son poids abaisse le bras : au plus bas, k·Δθ = " + ressort + " N·m pour m·g·r = "
+                                    + plusBas[1] + " N·m (angle " + plusBas[0] + ")");
+                })
+                .thenExecute(() -> {
+                    // Il descend du bras, sur la dalle, à l'écart.
+                    Vec3 dalle = helper.absoluteVec(new Vec3(1.5, DESSUS_DALLE, 1.5));
+                    joueur[0].joueur().teleportTo(dalle.x, dalle.y, dalle.z);
+                })
+                .thenWaitUntil(() -> {
+                    double[] g = gond(bras);
+                    helper.assertTrue(CarrySupports.of(joueur[0].joueur()) == null, "il n'est plus porté");
+                    helper.assertTrue(Math.abs(g[0] - repos[0]) < 0.02 && Math.abs(g[1]) < 0.05,
+                            "le régulateur le ramène : angle " + g[0] + ", vitesse " + g[1] + " ; au repos " + repos[0]);
+                })
+                .thenExecute(() -> joueur[0].quitter())
+                .thenSucceed();
+    }
+
+    /**
+     * {@return le couple que le poids du joueur demande au ressort, en N·m : la masse de son proxy, fois g, fois le levier de
+     * l'arête où sa boîte s'appuie} Le bras penché, la boîte — la forme du proxy d'une entité portée, celle sur laquelle elle se
+     * tient — s'appuie sur son arête amont, à une demi-largeur de ses pieds vers la charnière, à un bloc du centre du socle le
+     * long de son x (le banc natif tient ce levier à 10 % près).
+     */
+    private static double poidsSurLeRessort(AxionEntity bras, JoueurSimule joueur) {
+        org.joml.Vector3f axe = bras.bodyRotation().transform(new org.joml.Vector3f(1f, 0f, 0f));
+        double levier = joueur.joueur().getX() - joueur.joueur().getBbWidth() / 2.0 - (bras.getX() + axe.x);
+        return AxionEntities.playerProxyMass() * 9.81 * levier;
+    }
+
     /**
      * T-339 (ADR-204 D7) : l'API pousse et tourne un corps nommé, et mène celui d'une assembly figée ; un nom inconnu lève
      * en citant les noms admis. Le cube {@code a} sur un pilier, {@code b} sur la dalle.

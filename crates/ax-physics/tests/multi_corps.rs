@@ -10,8 +10,8 @@ use ax_model::dm::joints::joint_state_flags;
 use ax_model::dm::physics::{body_state_flags, event_kind, BodyDesc};
 use ax_physics::{
     AssemblyBody, AssemblyJoint, AxisMode, BodyCollider, BodyId, BodyKind, BreakThresholds,
-    CollisionGroups, ContactMaterial, Handle, Jam, JointKind, JointSpec, Shape, SimDriver,
-    SimSettings,
+    CollisionGroups, ContactMaterial, EntityProxy, Handle, Jam, JointKind, JointSpec, ProxyShape,
+    Shape, SimDriver, SimSettings,
 };
 use ax_vehicle::tuning::Tuning;
 
@@ -1554,4 +1554,119 @@ fn adr204_d7_deux_mondes_aux_memes_forces_restent_aux_memes_bits() {
         )
     };
     assert_eq!(pose_finale(), pose_finale());
+}
+
+/// L'angle de repos d'un bras de 20 kg, à un bloc d'une charnière d'axe Z sur une racine statique, tenu par un régulateur
+/// de raideur 3000 N·m/rad (celui du GameTest d'ADR-204 D7), sous un joueur de `masse` kg (ADR-178 D6) reposé à chaque tick
+/// comme le serveur le pose : sa boîte de 0,6 × 1,8 × 0,6, centrée à `levier` blocs de la charnière, repose sur le dessus du
+/// bras par son coin le plus haut — la collision du joueur est celle de sa boîte (D1) —, `ecart` blocs plus haut ; son proxy a
+/// la forme `forme`, à la vitesse nulle.
+fn bras_sous_un_joueur(masse: f32, levier: f32, ecart: f32, forme: ProxyShape) -> f32 {
+    use ax_model::dm::commands::body_force_frame;
+    let mut driver = pilote(128.0, 2048);
+    driver.apply_dimension_env(0, Vec3::new(0.0, -9.81, 0.0), Vec3::ZERO, None);
+    let b_at = Vec3::new(1.0, 0.0, 0.0);
+    let mut racine = corps(0, Vec3::ZERO);
+    racine.kind = BodyKind::Static;
+    racine.desc = BodyDesc::undeclared(0);
+    let mut bras = corps(1, b_at);
+    bras.colliders = vec![boite(20.0)];
+    let mut joint = soudure(0, 1, b_at);
+    let frame = Quat::from_rotation_arc(Vec3::X, Vec3::Z);
+    joint.spec.kind = JointKind::Revolute;
+    joint.spec.frame_a = (Vec3::ZERO, frame);
+    joint.spec.frame_b = (-b_at, frame);
+    let ids = driver
+        .create_assembly_bodies(
+            0,
+            ASSEMBLY,
+            spawn([0.0, 64.0, 0.0], Quat::IDENTITY),
+            &[racine, bras],
+            &[joint],
+            CollisionGroups::ALL,
+            0.0,
+            false,
+        )
+        .expect("assembly valide");
+    let poids_du_bras = 20.0 * 9.81 * 1.0;
+    let mut angle = 0.0;
+    for _ in 0..200 {
+        let etats = driver.collect_reports().joints;
+        let (position, vitesse) = etats
+            .first()
+            .map_or((0.0, 0.0), |e| (e.position, e.velocity));
+        angle = position;
+        let couple = poids_du_bras * position.cos() - 3000.0 * position - 370.0 * vitesse;
+        let bytes = flux_des_forces(
+            ASSEMBLY,
+            &[(
+                1,
+                body_force_frame::LOCAL,
+                0,
+                [0.0; 3],
+                [0.0; 3],
+                [0.0, 0.0, couple],
+            )],
+        );
+        driver.begin_tick();
+        ax_physics::apply_command_stream(&mut driver, &bytes, 1).unwrap();
+        if masse > 0.0 {
+            let pose = driver
+                .world_mut(0)
+                .and_then(|world| world.pose(ids[1]))
+                .expect("le bras existe");
+            // Le dessus du bras, au monde : une droite passant par son milieu, de direction l'axe x du bras.
+            let milieu = pose.translation + pose.rotation * Vec3::new(0.0, 0.5, 0.0);
+            let long = pose.rotation * Vec3::X;
+            let dessus = |x: f32| milieu.y + (x - milieu.x) * long.y / long.x;
+            let pieds = dessus(levier - 0.3).max(dessus(levier + 0.3)) + ecart;
+            driver.set_entity_proxies(
+                0,
+                vec![EntityProxy {
+                    entity: 1,
+                    center: DVec3::new(f64::from(levier), f64::from(pieds) + 0.9, 0.0),
+                    half_extents: [0.3, 0.9, 0.3],
+                    velocity: Vec3::ZERO,
+                    shape: forme,
+                    mass: masse,
+                }],
+            );
+        }
+        driver.sync_entity_proxies();
+        driver.advance_all(0.05);
+    }
+    angle
+}
+
+#[test]
+fn adr178_d6_un_joueur_porte_pese_sur_le_corps_secondaire_par_sa_boite() {
+    // La précision d'ADR-178 du 2026-12-13. Au natif, le poids d'un joueur porté par un corps autre que le corps racine
+    // s'applique à ce corps : le ressort du régulateur le porte, k·Δθ = m·g·r — quand le proxy a la forme de la boîte sur
+    // laquelle le joueur se tient. Le bras penché, la boîte s'appuie sur son arête amont, à une demi-largeur (0,3) de son
+    // centre vers la charnière : r est le levier de cette arête.
+    let seul = bras_sous_un_joueur(0.0, 1.0, 0.0, ProxyShape::Box);
+    assert!(seul.abs() < 1e-3, "sans joueur, le bras se tient : {seul}");
+    for levier in [0.85f32, 1.0, 1.2] {
+        let angle = bras_sous_un_joueur(80.0, levier, 0.0, ProxyShape::Box);
+        let ressort = 3000.0 * (seul - angle);
+        let poids = 80.0 * 9.81 * (levier - 0.3);
+        assert!(
+            ressort > 0.9 * poids && ressort < 1.1 * poids,
+            "à {levier} bloc, k·Δθ = {ressort} N·m pour m·g·r = {poids} N·m (angle {angle})"
+        );
+    }
+    // Une capsule à la même place : sa boîte repose sur le bras incliné par son coin, et le bas de la capsule flotte de
+    // 0,3·(sin θ + cos θ − 1) ; reposé sans vitesse, un proxy ne tombe que de g·dt²/2 = 1,23 cm par tick : passé quelques
+    // centièmes de radian, elle ne touche plus. C'était le défaut du bras (2026-12-13).
+    let capsule = bras_sous_un_joueur(80.0, 1.0, 0.0, ProxyShape::Capsule);
+    assert!(
+        3000.0 * (seul - capsule) < 0.5 * 80.0 * 9.81,
+        "une capsule ne porte pas la moitié du poids : {capsule}"
+    );
+    // Une boîte qui flotte de 2 cm ne touche jamais non plus : d'où la place posée sur le corps (`ServerCarry.settle`).
+    let suspendu = bras_sous_un_joueur(80.0, 1.0, 0.02, ProxyShape::Box);
+    assert!(
+        (suspendu - seul).abs() < 1e-3,
+        "à 2 cm au-dessus, il ne pèse pas : {suspendu}"
+    );
 }

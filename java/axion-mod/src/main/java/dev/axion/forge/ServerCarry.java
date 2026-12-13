@@ -195,7 +195,7 @@ public final class ServerCarry {
         double dy = world[1] - player.getY();
         double dz = world[2] - player.getZ();
         player.setPos(world[0], world[1], world[2]);
-        keep(player, BodyFrame.toLocal(now, body, world[0], world[1], world[2]));
+        keep(player, assembly, now, body);
         player.connection.firstGoodX += dx;
         player.connection.firstGoodY += dy;
         player.connection.firstGoodZ += dz;
@@ -231,7 +231,7 @@ public final class ServerCarry {
             double[] local = BodyFrame.toLocal(before, support.body(), entity.getX(), entity.getY(), entity.getZ());
             double[] world = BodyFrame.toWorld(now, support.body(), local);
             entity.setPos(world[0], world[1], world[2]);
-            support.place(BodyFrame.toLocal(now, support.body(), world[0], world[1], world[2]));
+            keep(entity, support.assembly(), now, support.body());
             note(riders, entity);
         }
     }
@@ -262,12 +262,69 @@ public final class ServerCarry {
         }
     }
 
-    /** Retient la place d'une entité portée dans le corps qui la porte. */
-    private static void keep(Entity entity, double[] local) {
+    /**
+     * Retient la place d'une entité portée dans le corps qui la porte, <b>posée sur lui</b> (ADR-178 D6, précision du
+     * 2026-12-13) : ni au-dessus, ni dedans. La sonde reconnaît un support jusqu'à {@code net.carry_tolerance} sous les pieds,
+     * et la place d'un joueur, jugée sur une pose en retard, peut flotter au-dessus du corps ; un proxy reposé chaque tick
+     * sans vitesse ne tombe que de {@code g·dt²/2} (1,2 cm) : plus haut, il ne touchait jamais ce qui le portait et ne pesait
+     * rien. À l'inverse, la place est fixe dans le repère du corps mais la boîte reste droite : un corps qui penche y enfonce
+     * son coin amont, et le proxy enfoncé le repoussait bien au-delà de son poids. La place retenue — celle du proxy et celle
+     * que les snapshots envoient — est donc posée sur le corps porteur <b>à la pose du dernier tick</b>, celle où le proxy se
+     * pose ; la position de l'entité ne change pas. Posée sur la pose en retard à laquelle un joueur est porté, la boîte
+     * s'appuyait sur un corps qui avait déjà tourné : une force en retard de deux ou trois ticks, qui faisait osciller sans fin un
+     * bras tenu par un ressort.
+     *
+     * @param entity l'entité, déjà déplacée
+     * @param assembly l'assembly porteuse
+     * @param poses la pose des corps à laquelle sa position se rapporte : celle du retard d'un joueur, celle du tick sinon
+     * @param body le rang du corps porteur
+     */
+    private static void keep(Entity entity, AxionEntity assembly, double[] poses, int body) {
         CarrySupports.Support support = CarrySupports.of(entity);
-        if (support != null) {
-            support.place(local);
+        double[] now = assembly.carryPoses(0);
+        if (support == null || now == null) {
+            return;
         }
+        double[] here = BodyFrame.toWorld(now, body,
+                BodyFrame.toLocal(poses, body, entity.getX(), entity.getY(), entity.getZ()));
+        AABB box = entity.getBoundingBox()
+                .move(here[0] - entity.getX(), here[1] - entity.getY(), here[2] - entity.getZ());
+        double drop = settle(AxionEntities.collider(), assembly.collisionKey(), now, body, box,
+                AxionEntities.carryTolerance() + PROBE_SLACK);
+        support.place(BodyFrame.toLocal(now, body, here[0], here[1] - drop, here[2]));
+    }
+
+    /**
+     * {@return de combien la boîte descend pour reposer sur le corps porteur, à ces poses ; négatif, de combien elle remonte}
+     * Enfoncée dans ce corps par une surface qui se marche, elle en sort vers le haut, de {@code profondeur / n_y}, comme la
+     * poussée de D5 ; au-dessus, elle descend de la part du balayage vers le bas avant le premier contact, si ce contact est ce
+     * corps et une surface qui se marche. L'un et l'autre bornés à {@code reach} ; 0 dans tout autre cas — une boîte déjà
+     * posée, un autre corps, un mur, rien sous elle, une definition que ce côté n'a pas compilée.
+     *
+     * @param collider le balayage natif
+     * @param key la definition compilée de l'assembly
+     * @param poses la pose de chaque corps, à la queue leu leu
+     * @param body le rang du corps porteur
+     * @param box la boîte de l'entité
+     * @param reach la portée, en blocs
+     */
+    static double settle(AxionEntities.Collider collider, long key, double[] poses, int body, AABB box, double reach) {
+        if (poses == null || key == 0L) {
+            return 0.0;
+        }
+        int count = poses.length / NativeBridge.COLLIDE_POSE;
+        double[] input = {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, 0.0, 0.0, 0.0};
+        double[] out = new double[NativeBridge.COLLIDE_OUTPUT];
+        if (collider.collide(key, NativeBridge.COLLIDE_PENETRATION, poses, count, input, out) == NativeBridge.OK
+                && out[0] > 0.5) {
+            boolean inBody = (int) out[1] == body && out[4] >= AssemblyCollision.WALKABLE;
+            return inBody ? -Math.min(out[2] / out[4], reach) : 0.0;
+        }
+        input[7] = -reach;
+        int code = collider.collide(key, NativeBridge.COLLIDE_SWEEP, poses, count, input, out);
+        boolean onBody = code == NativeBridge.OK && out[0] > 0.5 && (int) out[1] == body
+                && out[4] >= AssemblyCollision.WALKABLE;
+        return onBody ? Math.max(0.0, out[2]) * reach : 0.0;
     }
 
     /** {@return le corps que la sonde rencontre sous la boîte, sur une surface qui se marche, ou {@code -1}} */
