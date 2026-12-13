@@ -4896,3 +4896,10 @@ ses critères vérifiés **mécaniquement**.
       budget nul vaut « sans plafond » pour `BudgetMetrics::report`, « intenable »
       pour le gouverneur FM-21 ; la configuration accepte 0 pour tous les budgets.
       À trancher avec le gouverneur multi-budgets (C-77).
+
+## M9b — Effets spéciaux (ADR-205, A91 ; pas avant que M9 soit prononcé)
+
+- Demande de Killian du 2026-12-13 : effets réglables, sur un véhicule ou dans le monde, et créables par d'autres à
+  trois niveaux (données, code Java, shaders avec repli obligatoire).
+- Capacités : CAP-08, CAP-23 (déplacées de M8 et M7), CAP-84 à CAP-87.
+- À l'ouverture : audit D8, puis ADR de frontière (natif, Java, carte graphique) sur mesures.

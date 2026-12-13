@@ -7380,6 +7380,11 @@ ANIMATION
   squelettique, node, procédurale déclarative, joint-driven, déformation-driven,
   4 couches, couplage complet animation/physique/dégâts
 
+EFFETS (M9b, amendement A91)
+  effets spéciaux réglables (feu, fumée, explosions, particules, gouttes,
+  saleté, brouillard), sur un véhicule ou dans le monde, créables par
+  d'autres : réglages, code Java, shaders avec repli obligatoire
+
 PARTICULES
   solveur XPBD unifié, tissu, cordes, câbles, filets, corps souples,
   3 modes d'autorité, collisions proxy et monde, auto-collision et déchirure
@@ -7626,6 +7631,19 @@ Acceptance : PBR stable et cohérent avec le monde ; ombres sans scintillement ;
              tone mapping calibré à 2 LSB ; décalques suivant la déformation ;
              addon validant comme C-22/C-28 et prévisualisant via axion-cli.
 Tests : T-870..T-879, T-900..T-929, T-600..T-602, T-940, T-941, B-25..B-29
+```
+
+### M9b — Effets spéciaux (amendement A91)
+```text
+Composants à fixer par l'ADR du chantier, à l'ouverture du jalon (ADR-205)
+Livrable : feu, fumée, explosions, particules de véhicule, gouttes et
+           ruissellement, saleté, nappes de brouillard ; posés sur une assembly
+           ou dans le monde, réglables, et créables par d'autres à trois
+           niveaux : réglages, code Java, shaders maison.
+Acceptance : les capacités de l'ANNEXE A.7 affectées à M9b (CAP-08, CAP-23,
+             CAP-84 à CAP-87, R-2394), à la grille transversale d'ADR-160 D7 ;
+             un shader maison sans repli est refusé ; sous shaderpack, chaque
+             effet garde une version visible ; aucun coût annoncé sans mesure.
 ```
 
 ### M10 — Blocs, items, bout en bout
@@ -8216,6 +8234,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A88 | 2026-12-12 | réponses de Killian à l'ouverture de M5b (posées à choix) | CAP-79 à CAP-83 confirmées en M5b ; CAP-35 : le chargement de la trajectoire d'un véhicule piloté avancé en M5b ; M5b reste un seul jalon ; ordre des chantiers : socle sans roues, origine flottante, entrées, assiette, chargement de trajectoire, eau, air, deux-roues, joints commandés et surface mobile, chenilles et charge portée, rails, marcheurs | aucun contrat changé |
 | A89 | 2026-12-12 | ADR-204, accepté par Killian (questions posées à choix, Q1 à Q4 comme recommandé) ; mis en œuvre tranche par tranche | le véhicule sans roues (CAP-17 socle, CAP-79, CAP-11 corps nommé) : propulseurs directs et menés par le moteur dans ce chantier ; les definitions des schémas 1 à 11 chargent avec un avertissement nommant chaque bloc ignoré ; le serveur n'envoie que les valeurs que la definition affiche ; un corps nommé n'est posé cinématiquement que sur une assembly figée. 12.9 : T-335 à T-339 |
 | A90 | 2026-12-13 | ADR-204, tranche 2 (précision du 2026-12-13) | 12.1 : R-1052 (0 à 32 roues), R-1096 (le véhicule sans roue simulé), R-1097 (les propulseurs) ; R-1783 : `propulsion` au schéma 12 ; 22.2 : `axion:thrusters`, NBT 7 ; A.4 : `thruster.<n>.thrust | ratio` ; 23.5 : R-1790, sept definitions de démonstration, `axion:example/jet_sled`, T-636 ; 12.9 : T-327 à 0 roue ; frontières : `DEFN` 8, ABI 52, `SIM_OUT` 12, bloc d'état 8, protocole AXION-24 | un moteur électrique ne mène pas encore de propulseur (refusé sans roue) ; le niveau d'un propulseur mené par l'arbre ne se sauve pas (il suit le moteur) |
+| A91 | 2026-12-13 | demande de Killian (« 3 avec repli, inscris le jalon M9b au cahier des charges »), ADR-205 | PARTIE 37 : jalon **M9b — Effets spéciaux** entre M9 et M10 ; 36.1 : bloc EFFETS ; ANNEXE A.7 : CAP-84 à CAP-87 ; CAP-08 (M8) et CAP-23 (M7) passent en M9b | aucun contrat, format ni code changé |
 
 ---
 
@@ -8659,7 +8678,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-05 | Pistes dans le temps : cycles (clignotant, gyrophare), lissage et durées, poids pilotables, masque d'os, fondu, grammaire de `trigger` — tenue (ADR-163 D3, ADR-174 D4, amendement A25) | M5 |
 | CAP-06 | Lumière qui éclaire le décor : sémantique du rôle `light` (phares, feux, gyrophare, éclairage intérieur) | M9 |
 | CAP-07 | Son : sous-système data-driven (moteur selon régime et charge, contacts et roulement par matériau, klaxon, sirène, sons continus paramétrés, son 3D, Doppler) ; sons ponctuels entendus des autres joueurs | M8 |
-| CAP-08 | Particules d'effet : échappement, poussière, éclaboussures, étincelles, fumée | M8 |
+| CAP-08 | Particules d'effet : échappement, poussière, éclaboussures, étincelles, fumée | M9b (M8 avant l'amendement A91) |
 | CAP-09 | Traces au sol : décalques posés sur le monde (pneus, freinage) | M9 |
 | CAP-10 | Caméra de véhicule (qui suit, cockpit) et tableau de bord à l'écran — tenue (12.10, R-1111 à R-1115, amendement A20) | M5 |
 | CAP-11 | API d'addons utilisable et sans limite (D5) : fournisseur enregistré, écouteurs typés et accesseurs de leurs événements (ADR-191 Q4, amendement A43), contrats des interfaces que 23.2 nomme sans les spécifier ; tout ce qu'une definition déclare se fait aussi par l'API, et inversement ; chaque liste fermée du schéma (sources procédurales, actions, contrôles de siège, canaux, types d'interaction, de son et de lumière) s'étend par un registre de l'API ; événements refusables (siège, interaction, attache, réparation) ; données des mods (`CustomData`) envoyables aux clients ; sections JSON d'extension validées au niveau de la pièce ; précisions de l'audit 7 (ADR-160 D8, amendement A52) : **l'API des sièges** — l'occupant d'un siège, asseoir quelqu'un à un siège nommé, éjecter un siège — **en M5**, tenue le 2026-12-08 (ADR-199, amendement A55) ; force, couple et pose cinématique sur un **corps nommé**, pas seulement le corps racine, en M5b. Au 2026-12-10, rien d'ouvert au titre de M5 dans les grilles D7 d'ADR-190, ADR-191 et ADR-193 (la poussée prédite part en M12, les axes de siège en M5b, la réparation refusable en M6, les types de son et de lumière en M8 et M9)  ; l'audit « definition et API » est fait (ADR-190, A72) et le choix du rayon et les sockets ont passé la mutation (ADR-191, A73) | M5 — **tenue pour M5 le 2026-12-11** : grilles D7 d'ADR-190, ADR-191 et ADR-193 sans point ouvert au titre de M5 ; puis chaque jalon pour ses services |
@@ -8674,7 +8693,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-20 | Usure des pneus dans le temps ; la météo agit sur l'adhérence | M5 — usure (R-1072) et route mouillée (R-1073) par ADR-176 ; le matériau sous chaque roue et la première couche de neige par ADR-180 (R-643, R-1040, 2026-11-25) ; mouillé dit par `/axion wear` ; grilles D7 : essai à deux joueurs le 2026-11-26 (ADR-176, `portage.py --valeurs`) ; matériau sous la roue à l'API et à la commande (ADR-181, R-1074, 2026-11-26) ; coût du sol réduit le 2026-11-26 ; le mouillé à l'API, `VehicleView.wet()` (R-1073, A57, 2026-12-09) ; **tenue pour M5 le 2026-12-09** : les +11 à 14 % du pas natif sur un monde plat viennent du collider de plus par tuile (roche-mère sous la terre), mesuré par passes alternées avec une surcharge qui les réunit (précision d'ADR-180, amendement A58) ; le réduire est une piste de M12 |
 | CAP-21 | Dégâts aux entités percutées réglables par definition et par part (aujourd'hui deux booléens globaux) | M6 |
 | CAP-22 | Casse de blocs par une assembly, déclarée par la definition (10.8 l'annonce sans champ ni règle) | M7 |
-| CAP-23 | Feu, fumée et explosion émis par le contenu | M7 |
+| CAP-23 | Feu, fumée et explosion émis par le contenu | M9b (M7 avant l'amendement A91) |
 | CAP-24 | Débris : ramassage, `consume_debris`, mode `dangling` déclarables | M7 |
 | CAP-25 | Rendu de détail : textures animées, écrans avec texte, vrais miroirs | M9 |
 | CAP-26 | Addon Blender pour les versions en usage (5.x ; R-920 s'arrête à 4.x) | M9 (C-75) |
@@ -8735,6 +8754,10 @@ ses trouvailles s'ajoutent ici.
 | CAP-81 | Le regard et la souris comme entrées : lacet et tangage du regard d'un occupant dans le repère de son siège, lisibles comme source et par l'API, prédits ; un axe analogique menable à la souris, regard libre à la demande — tourelle, projecteur, bras de grue, manche ; complète CAP-17, CAP-60 et CAP-77 (audit 8, amendement A87) | M5b |
 | CAP-82 | Origine flottante appliquée : R-462 tenu dans la simulation — l'origine se rebase au-delà de 1 024 blocs, tuiles du monde, attaches, prédiction et réseau compris ; CAP-71 l'éprouve ensuite aux échelles spatiales (audit 8, amendement A87) | M5b |
 | CAP-83 | Environnement d'une dimension : le vent de 10.6 (`physics.wind`) et la gravité par dimension, réglables, envoyés au natif, répliqués et prédits, le vent lisible comme source — voile, avion, ballon ; la densité de l'air selon l'altitude reste à CAP-63 et CAP-70, les champs de gravité à CAP-66 (audit 8, amendement A87) | M5b |
+| CAP-84 | Système d'effets piloté par les données : un effet s'attache à une assembly (socket, part, zone) ou se pose dans le monde sans véhicule (commande, API, definition) ; couleur, vitesse, intensité, taille, durée de vie et débit réglables, menés par des sources (A.4, variables) et réglables à chaud ; le serveur décide des déclenchements, le client simule le visuel (ADR-205) | M9b |
+| CAP-85 | Effets de surface sur les véhicules : gouttes d'eau et ruissellement (pluie, sortie de l'eau), saleté et boue qui s'accumulent et se lavent, liées aux canaux d'usure de C-47 ; réglables (ADR-205) | M9b |
+| CAP-86 | Brouillard et volumes : nappes locales, dans le monde ou attachées à une assembly, réglables ; aucun post-traitement plein écran (36.3) (ADR-205) | M9b |
+| CAP-87 | Créer ses propres effets, à trois niveaux, par l'API publique : les données ; du code Java qui décide de la naissance, du mouvement et de la mort des particules, par lots et non par un appel par particule ; ses propres shaders, chacun avec un repli obligatoire, employé sous shaderpack, à l'échec de compilation ou sur un matériel insuffisant — sans repli, l'effet est refusé et la cause dite (ADR-205) | M9b |
 
 Hors périmètre, par décision de Killian du 2026-11-10 : construire en jeu des véhicules ou des objets à partir
 de blocs de Minecraft. AXION importe des modèles 3D (ADR-160 D2).

@@ -10,6 +10,11 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Feuille de route (ADR-205, amendement A91) :
+
+- Jalon **M9b — Effets spéciaux** ajouté avant la 1.0 : feu, fumée, brouillard, gouttes, saleté, réglables et créables
+  par d'autres (réglages, Java, shaders avec repli). Rien n'est encore codé.
+
 M5b (en cours), ADR-204, tranche 2 :
 
 - Le véhicule sans roue (R-1096, R-1097) : au schéma 12, `"kind": "vehicle"` sans roue se simule, se monte, se conduit,
