@@ -29,6 +29,8 @@ Feuille de route (ADR-205, amendement A91) :
 - Amendement A98 : objet et onglet créatif des véhicules en M5b (promis dès M5, manqués), réparation rangée en M7,
   ajustement des collisions en M6 et quelques renvois de jalon corrigés.
 - Amendement A99 : la vitesse réglable vise aussi Mach 10 et au-delà, puis les vitesses spatiales.
+- Amendement A100 : plafond de vitesse par dimension, réglé par le serveur (vers Mach 2 avec terrain, quasi aucun
+  dans l'espace).
   Rien n'est encore codé.
 
 M5b (en cours), ADR-204, tranche 2 :
