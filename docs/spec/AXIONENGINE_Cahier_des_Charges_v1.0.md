@@ -8238,6 +8238,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A92 | 2026-12-13 | demande de Killian (« oui inscris-le en M9 », variantes d'Embeddium comprises) | ANNEXE A.7 : CAP-88, la page des réglages graphiques en jeu, au jalon M9 | aucun contrat, format ni code changé |
 | A93 | 2026-12-13 | demande de Killian (« oui inscris-les en M5b »), sur ses exemples d'aérodynamique | ANNEXE A.7 : CAP-89 à CAP-93 en M5b, au chantier de l'air ; CAP-94 (dégâts d'ingestion) en M7 | aucun contrat, format ni code changé |
 | A94 | 2026-12-13 | demande de Killian (« oui inscris-les en M5b »), pour que des mods de la communauté (météo et autres) ne soient pas limités | ANNEXE A.7 : CAP-95 (environnement fourni par un mod) et CAP-96 (portance réglable) en M5b, au chantier de l'air | aucun contrat, format ni code changé |
+| A95 | 2026-12-13 | demande de Killian (« oui inscris-les en M5b »), sur le scénario d'un véhicule militaire lance-missiles | ANNEXE A.7 : CAP-97 (un véhicule autonome charge sa trajectoire) et CAP-98 (lancer depuis un porteur) en M5b | aucun contrat, format ni code changé |
 
 ---
 
@@ -8770,6 +8771,8 @@ ses trouvailles s'ajoutent ici.
 | CAP-94 | Dégâts d'ingestion : un réacteur qui avale un objet ou une créature (CAP-92) l'endommage et s'endommage, par le système de dommage | M7 |
 | CAP-95 | Conditions d'environnement fournies par un mod, par l'API, selon le lieu et l'instant : vent, densité et température de l'air, pluie, mouillé et adhérence du sol ; lues par la physique de tous les véhicules sans les traiter un à un, combinées entre mods (CAP-39), répliquées et prédites (CAP-40) ; un contrôleur les lit, avec la position du véhicule | M5b |
 | CAP-96 | La portance des surfaces portantes se règle à chaud, par surface, comme les autres paramètres (givre, volets, dommage) ; prolonge CAP-03 et CAP-17 | M5b |
+| CAP-97 | Un véhicule autonome charge sa trajectoire quand un mod le demande par l'API (missile, drone) : rayon et nombre bornés, réglables et refusables par le serveur, au budget du gouverneur ; prolonge CAP-35, qui ne sert que le véhicule piloté | M5b |
+| CAP-98 | Détacher ou lancer depuis un véhicule porteur : le véhicule libéré part avec la vitesse de son porteur, et un mod peut écarter la collision entre les deux jusqu'à ce qu'ils soient dégagés ; la trajectoire et les manœuvres restent au mod | M5b |
 
 Hors périmètre, par décision de Killian du 2026-11-10 : construire en jeu des véhicules ou des objets à partir
 de blocs de Minecraft. AXION importe des modèles 3D (ADR-160 D2).

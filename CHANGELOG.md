@@ -20,6 +20,8 @@ Feuille de route (ADR-205, amendement A91) :
   ingestion par un réacteur et température du moteur ; les dégâts d'ingestion en M7. Rien n'est encore codé.
 - En M5b (amendement A94) : un mod pourra fournir les conditions d'environnement selon le lieu et l'instant (météo),
   et la portance des ailes se réglera à chaud. Rien n'est encore codé.
+- En M5b (amendement A95) : un véhicule autonome (missile, drone) pourra charger sa trajectoire à la demande d'un mod,
+  et un véhicule lancé depuis un porteur partira avec sa vitesse, sans le heurter. Rien n'est encore codé.
 
 M5b (en cours), ADR-204, tranche 2 :
 
