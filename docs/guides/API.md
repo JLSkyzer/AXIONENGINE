@@ -167,6 +167,7 @@ Les véhicules : état, conduite, contrôleurs.
 | Type | Genre | Stabilité | Rôle |
 |---|---|---|---|
 | `AddonSource` | interface | `@Experimental` | La source procédurale d'un mod (`ContentRegistrar.registerSource`) : au schéma 10, une definition la nomme `<modId>:<nom>` partout où une source se nomme — pistes et portes, jauges et voyants, poids d'une couche —, et `Assembly.source` et `VehicleView.source` la lisent. |
+| `BodyView` | interface | `@Experimental` | L'état d'un corps d'un véhicule au début d'un tick : ce qu'un contrôleur lit de son attitude, de ses vitesses et de son environnement — les mêmes valeurs que les sources `body.*`, typées. |
 | `ControllerOutput` | interface | `@Experimental` | Ce qu'un contrôleur écrit pour un tick : valable pendant son appel seulement. |
 | `DriverInput` | record | `@Experimental` | Ce qui conduit un véhicule : celle d'un joueur au volant, ou celle qu'un mod pose (`VehicleControl#drive`). |
 | `VehicleControl` | interface | `@Experimental` | Un véhicule vu par l'API, rendu par `dev.axion.api.assembly.Assembly#vehicle()` : son état, ses contrôleurs, et son pilotage par un mod. |

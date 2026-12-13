@@ -79,7 +79,7 @@ class ProceduralTracksTest {
     @DisplayName("une source inconnue de ce jeu est ignorée, une seule fois au journal")
     void sourceInconnue() {
         List<String> journal = new ArrayList<>();
-        String inconnue = "{\"node\":\"roue_g\",\"channel\":\"rotation\",\"axis\":\"z\",\"source\":\"body.pitch\"}";
+        String inconnue = "{\"node\":\"roue_g\",\"channel\":\"rotation\",\"axis\":\"z\",\"source\":\"part.capot.health\"}";
         ProceduralTracks pistes = pistes(inconnue + "," + inconnue, journal);
         assertSame(ProceduralTracks.NONE, pistes);
         assertTrue(pistes.isEmpty());

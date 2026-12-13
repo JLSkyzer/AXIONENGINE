@@ -167,6 +167,7 @@ Vehicles: state, driving, controllers.
 | Type | Kind | Stability | Role |
 |---|---|---|---|
 | `AddonSource` | interface | `@Experimental` | A mod's procedural source, named `<modId>:<name>` wherever a source is named. |
+| `BodyView` | interface | `@Experimental` | The state of one body of a vehicle at the start of a tick: attitude, velocities, contact, immersion. |
 | `ControllerOutput` | interface | `@Experimental` | What a controller writes for one tick; valid during its call only. |
 | `DriverInput` | record | `@Experimental` | What drives a vehicle: a seated player's input, or the one a mod sets. |
 | `VehicleControl` | interface | `@Experimental` | A vehicle as the API sees it: its state, its controllers, its driving by a mod. |

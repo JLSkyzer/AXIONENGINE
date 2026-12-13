@@ -1082,7 +1082,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         for (JointState joint : joints) {
             AxionEntity entity = joint.handleGeneration() == GENERATION ? ledger.entity(joint.handleIndex()) : null;
             if (entity != null) {
-                entity.setJointFlags(joint.index(), joint.flags());
+                entity.setJointState(joint);
             }
         }
         // ADR-159 D9 : l'état de chaque roue, comme les joints ; un véhicule endormi garde le sien.
@@ -1136,6 +1136,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 secondary.add(new AxionEntity.BodyPose(other.node(), o[0], o[1], o[2],
                         new Quaternionf(r[0], r[1], r[2], r[3]), other.linearVelocity(), other.angularVelocity()));
                 suspended.add((other.flags() & BodyStateFlags.SUSPENDED) != 0);
+                // ADR-204 D5 : le contact avec le monde et l'immersion de chaque corps.
+                entity.setBodyEnvironment(false, other.node(), other.flags(), other.immersion());
             }
             entity.setSecondaryBodies(secondary, suspended);
             if (i < 0) {
@@ -1144,6 +1146,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 continue;
             }
             BodyState state = states.get(i);
+            entity.setBodyEnvironment(true, state.node(), state.flags(), state.immersion());
             double[] p = state.position();
             // Position autoritaire du natif (coords monde recomposées par l'origine flottante).
             // Appliquée en fin de tick, elle prime sur toute position vanilla.

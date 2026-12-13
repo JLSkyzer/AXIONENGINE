@@ -184,6 +184,11 @@ What it **reads** (`VehicleView`): speed, engine speed, gear, the driver's input
 spin, steering, slips), the variables and the parameters. Parameters are composed **without** the controllers'
 outputs: two controllers of the same vehicle read the same value, whatever their order.
 
+It reads its **bodies**, typed (ADR-204 D5): `view.body()` for the root body, `view.body("arm")` for a named body of
+`bodies` — a `BodyView`: yaw, pitch (positive nose up) and roll (positive when the right side goes down), velocities in
+the world and in the body frame (`localVelocity()[2]` negative while moving forward), altitude, contact with the world,
+immersion. A stabiliser reads `view.body().roll()` and acts the other way.
+
 It also reads **any procedural source** by name, as a track of the sheet reads it: `view.source("world.time")`,
 `view.source("world.rain")`, `view.source("var.phares")`… The list of sources is that of the tracks. The world is read
 at the vehicle's position, at the start of the tick. An automatic headlight, for instance, switches on at dusk:

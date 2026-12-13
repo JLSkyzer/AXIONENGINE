@@ -90,14 +90,18 @@ public final class ProceduralTracks {
      * @param seat pour une variable par siège, le siège nommé ({@code var.<nom>.<siège>}) ;
      *     {@link Variables.Reading#READER} : celui du lecteur (ADR-174 D2)
      */
-    private record Reading(Source source, int index, int seat, String addon) {
+    private record Reading(Source source, int index, int seat, String addon, String name) {
 
         Reading(Source source, int index) {
-            this(source, index, Variables.Reading.READER, null);
+            this(source, index, Variables.Reading.READER, null, null);
         }
 
         Reading(Source source, int index, int seat) {
-            this(source, index, seat, null);
+            this(source, index, seat, null, null);
+        }
+
+        Reading(Source source, int index, int seat, String addon) {
+            this(source, index, seat, addon, null);
         }
     }
 
@@ -109,6 +113,9 @@ public final class ProceduralTracks {
         FUEL, FUEL_RATIO, BATTERY, STORE_AMOUNT, STORE_RATIO,
         MOTOR_RPM, MOTOR_POWER,
         THRUSTER_THRUST, THRUSTER_RATIO,
+        BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
+        BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION,
+        JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN,
         GEAR, SHIFTING,
         SEAT_OCCUPIED,
         SENSOR_COUNT,
@@ -202,11 +209,51 @@ public final class ProceduralTracks {
      * @param sensors ce que compte chaque capteur déclaré : la source {@code sensor.<nom>.count} (ADR-174 D5)
      * @param parameters les paramètres de l'instance, que seule la vue d'une source d'addon lit (ADR-190 D1) ;
      *     construits à la première lecture
+     * @param motion les corps et les joints, que lisent {@code body.*} et {@code joint.*} (ADR-204 D5) ; construits à
+     *     la première lecture
+     * @param received les lectures que le serveur a envoyées (ADR-204 D6), par nom de source : chez un passager, elles
+     *     priment sur ce que {@code motion} ne sait pas ; vide ailleurs
      */
     public record Frame(List<Interpolation.WheelPose> wheels, double[] spinAngles, Interpolation.VehiclePose vehicle,
             AssemblyState.VariableValues variables, boolean[] seats, double seconds, float worldTime, float skyLight,
             float rain, double[] sockets, int seat, AssemblyState.SensorCounts sensors,
-            Supplier<ParameterValues> parameters) {
+            Supplier<ParameterValues> parameters, Supplier<Motion> motion, Map<String, Float> received) {
+
+        /**
+         * Un cadre sans corps ni joint connus.
+         *
+         * @param wheels état de chaque roue
+         * @param spinAngles angle de chaque roue
+         * @param vehicle état du véhicule
+         * @param variables variables reçues
+         * @param seats occupation de chaque siège
+         * @param seconds temps du serveur, en secondes
+         * @param worldTime heure du jour
+         * @param skyLight lumière du ciel
+         * @param rain pluie
+         * @param sockets lectures des sockets
+         * @param seat le siège du lecteur, -1 sans
+         * @param sensors comptes des capteurs
+         * @param parameters les paramètres de l'instance
+         */
+        public Frame(List<Interpolation.WheelPose> wheels, double[] spinAngles, Interpolation.VehiclePose vehicle,
+                AssemblyState.VariableValues variables, boolean[] seats, double seconds, float worldTime,
+                float skyLight, float rain, double[] sockets, int seat, AssemblyState.SensorCounts sensors,
+                Supplier<ParameterValues> parameters) {
+            this(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets, seat,
+                    sensors, parameters, () -> Motion.NONE, Map.of());
+        }
+
+        /**
+         * {@return ce cadre, avec les corps et les joints de l'assembly (ADR-204 D5) et les lectures reçues (D6)}
+         *
+         * @param bodies les construit à la première lecture
+         * @param readings les lectures reçues du serveur, par nom de source ; vide ailleurs que chez un passager
+         */
+        public Frame withMotion(Supplier<Motion> bodies, Map<String, Float> readings) {
+            return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
+                    seat, sensors, parameters, bodies, Map.copyOf(readings));
+        }
 
         /**
          * Un cadre sans paramètres.
@@ -238,7 +285,7 @@ public final class ProceduralTracks {
          */
         public Frame withParameters(Supplier<ParameterValues> values) {
             return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
-                    seat, sensors, values);
+                    seat, sensors, values, motion, received);
         }
 
         /**
@@ -290,7 +337,7 @@ public final class ProceduralTracks {
          */
         public Frame from(int reader) {
             return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
-                    reader, sensors, parameters);
+                    reader, sensors, parameters, motion, received);
         }
 
         /**
@@ -300,7 +347,7 @@ public final class ProceduralTracks {
          */
         public Frame withSensors(AssemblyState.SensorCounts counts) {
             return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
-                    seat, counts, parameters);
+                    seat, counts, parameters, motion, received);
         }
 
         /** Les lectures d'un socket dans {@link #sockets} : attaché, longueur, tension, désalignement. */
@@ -469,12 +516,14 @@ public final class ProceduralTracks {
         EnergySpec energy = EnergySpec.of(root);
         List<String> motors = dev.axion.definition.ElectricMotors.names(root);
         List<String> thrusters = dev.axion.definition.Thrusters.names(root);
+        Names named = Names.of(root);
         Map<Integer, Integer> slots = new LinkedHashMap<>();
         List<Track> tracks = new ArrayList<>();
         Set<String> notes = new LinkedHashSet<>();
         for (JsonElement entry : entries) {
             if (entry instanceof JsonObject track) {
-                read(track, wheels, seats, sockets, sensors, variables, energy, motors, thrusters, nodeNames, slots, tracks, notes);
+                read(track, wheels, seats, sockets, sensors, variables, energy, motors, thrusters, named, nodeNames, slots,
+                        tracks, notes);
             }
         }
         notes.forEach(journal);
@@ -527,7 +576,8 @@ public final class ProceduralTracks {
         Variables variables = Variables.of(root);
         Reading reading = reading(source, ranks(root, "wheels", "node"), ranks(root, "seats", "name"),
                 ranks(root, "sockets", "name"), ranks(root, "sensors", "name"), variables, EnergySpec.of(root),
-                dev.axion.definition.ElectricMotors.names(root), dev.axion.definition.Thrusters.names(root));
+                dev.axion.definition.ElectricMotors.names(root), dev.axion.definition.Thrusters.names(root),
+                Names.of(root));
         if (reading == null) {
             return null;
         }
@@ -556,18 +606,19 @@ public final class ProceduralTracks {
     private static void read(JsonObject entry, Map<String, Integer> wheels, Map<String, Integer> seats,
             Map<String, Integer> sockets, Map<String, Integer> sensors,
             Variables variables, EnergySpec energy, List<String> motors,
-            List<String> thrusters, List<String> names, Map<Integer, Integer> slots,
+            List<String> thrusters, Names named, List<String> names, Map<Integer, Integer> slots,
             List<Track> tracks, Set<String> notes) {
         String source = text(entry, "source");
         String name = text(entry, "node") != null ? text(entry, "node") : text(entry, "bone");
-        Reading reading = reading(source, wheels, seats, sockets, sensors, variables, energy, motors, thrusters);
+        Reading reading = reading(source, wheels, seats, sockets, sensors, variables, energy, motors, thrusters, named);
         if (reading == null) {
             notes.add("piste procédurale ignorée : source « " + source + " » non prise en charge");
             return;
         }
         Reading gate = null;
         if (entry.has("gate")) {
-            gate = reading(text(entry, "gate"), wheels, seats, sockets, sensors, variables, energy, motors, thrusters);
+            gate = reading(text(entry, "gate"), wheels, seats, sockets, sensors, variables, energy, motors, thrusters,
+                    named);
             if (gate == null) {
                 notes.add("piste procédurale ignorée : gate « " + text(entry, "gate") + " » non prise en charge");
                 return;
@@ -608,7 +659,7 @@ public final class ProceduralTracks {
     private static Reading reading(String source, Map<String, Integer> wheels, Map<String, Integer> seats,
             Map<String, Integer> sockets, Map<String, Integer> sensors,
             Variables variables, EnergySpec energy, List<String> motors,
-            List<String> thrusters) {
+            List<String> thrusters, Names named) {
         if (source != null && VehicleExtensions.ADDON_SOURCE.matcher(source).matches()) {
             // ADR-190 D1 : la source d'un mod, lue sur la vue de la trame ; que la definition ait le droit de la nommer
             // se juge à son chargement.
@@ -617,9 +668,13 @@ public final class ProceduralTracks {
         }
         Source kind = kind(source);
         Integer index = kind == null ? null
-                : index(kind, source, wheels, seats, sockets, sensors, variables, energy, motors, thrusters);
+                : index(kind, source, wheels, seats, sockets, sensors, variables, energy, motors, thrusters, named);
         if (kind == null || index == null) {
             return null;
+        }
+        if (kind.ordinal() >= Source.BODY_LINEAR_SPEED.ordinal() && kind.ordinal() <= Source.JOINT_BROKEN.ordinal()) {
+            // ADR-204 D6 : son nom est la clé de ce que le serveur envoie chez un passager.
+            return new Reading(kind, index, Variables.Reading.READER, null, source);
         }
         if (kind == Source.VARIABLE) {
             // ADR-174 D2 : var.<nom>.<siège> nomme le siège ; var.<nom> lit celui du lecteur.
@@ -741,6 +796,30 @@ public final class ProceduralTracks {
                 case "ratio" -> Source.THRUSTER_RATIO;
                 default -> null;
             };
+            // ADR-204 D5 : body.<champ> lit le corps racine (au sol et dans un fluide : tout corps), body.<corps>.<champ>
+            // un corps nommé de bodies.
+            case "body" -> switch (field) {
+                case "linear_speed" -> Source.BODY_LINEAR_SPEED;
+                case "angular_speed" -> Source.BODY_ANGULAR_SPEED;
+                case "yaw" -> Source.BODY_YAW;
+                case "pitch" -> Source.BODY_PITCH;
+                case "roll" -> Source.BODY_ROLL;
+                case "on_ground" -> Source.BODY_ON_GROUND;
+                case "in_fluid" -> Source.BODY_IN_FLUID;
+                case "vertical_speed" -> Source.BODY_VERTICAL_SPEED;
+                case "altitude" -> Source.BODY_ALTITUDE;
+                case "immersion" -> Source.BODY_IMMERSION;
+                default -> null;
+            };
+            case "joint" -> !named ? null : switch (field) {
+                case "position" -> Source.JOINT_POSITION;
+                case "velocity" -> Source.JOINT_VELOCITY;
+                case "force" -> Source.JOINT_FORCE;
+                case "torque" -> Source.JOINT_TORQUE;
+                case "jammed" -> Source.JOINT_JAMMED;
+                case "broken" -> Source.JOINT_BROKEN;
+                default -> null;
+            };
             case "transmission" -> named ? null : switch (field) {
                 case "gear" -> Source.GEAR;
                 case "shifting" -> Source.SHIFTING;
@@ -763,8 +842,21 @@ public final class ProceduralTracks {
     private static Integer index(Source kind, String source, Map<String, Integer> wheels, Map<String, Integer> seats,
             Map<String, Integer> sockets, Map<String, Integer> sensors,
             Variables variables, EnergySpec energy, List<String> motors,
-            List<String> thrusters) {
+            List<String> thrusters, Names named) {
         return switch (kind) {
+            case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
+                    BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION -> {
+                if (source.indexOf('.') == source.lastIndexOf('.')) {
+                    yield -1;
+                }
+                // Sans bodies, le seul corps, racine, se nomme d'aucun nom.
+                int body = named.bodies().indexOf(element(source));
+                yield body < 0 ? null : body;
+            }
+            case JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN -> {
+                int joint = named.joints().indexOf(element(source));
+                yield joint < 0 ? null : joint;
+            }
             case MOTOR_RPM, MOTOR_POWER -> {
                 int motor = motors.indexOf(element(source));
                 yield motor < 0 ? null : motor;
@@ -1002,6 +1094,9 @@ public final class ProceduralTracks {
             case RUNNING -> flag((vehicle.flags() & AssemblyState.Vehicle.RUNNING) != 0);
             case MOTOR_RPM -> (double) vehicle.motors().rpm(track.index());
             case MOTOR_POWER -> (double) vehicle.motors().power(track.index());
+            case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
+                    BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE,
+                    JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN -> motion(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
             case THRUSTER_THRUST -> (double) vehicle.thruster(track.index()) * maxThrust(track.index(), frame);
             case STORE_AMOUNT -> (double) vehicle.storeRatio(track.index()) * energy.capacity(track.index());
@@ -1114,6 +1209,16 @@ public final class ProceduralTracks {
             }
             return probe.read(frame);
         }
+
+        @Override
+        public dev.axion.api.vehicle.BodyView body() {
+            return new SourceReader(root).body(null, frame);
+        }
+
+        @Override
+        public dev.axion.api.vehicle.BodyView body(String name) {
+            return new SourceReader(root).body(java.util.Objects.requireNonNull(name, "name"), frame);
+        }
     }
 
     /**
@@ -1128,6 +1233,258 @@ public final class ProceduralTracks {
             return Float.isNaN(value) ? defaults[index] : value;
         }
         return values.has(index) ? values.value(index) : defaults[index];
+    }
+
+    /**
+     * ADR-204 D5 : une source {@code body.*} ou {@code joint.*}, lue sur les corps et les joints de la trame ; chez un
+     * passager, une lecture que le serveur a envoyée prime (D6). {@code null} si ce côté ne la connaît pas.
+     */
+    private static Double motion(Reading track, Frame frame) {
+        Float sent = track.name() == null ? null : frame.received().get(track.name());
+        if (sent != null) {
+            return (double) sent;
+        }
+        Motion motion = frame.motion().get();
+        if (track.source().ordinal() >= Source.JOINT_POSITION.ordinal()) {
+            Motion.Joint joint = motion.joint(track.index());
+            if (joint == null) {
+                return null;
+            }
+            return known(switch (track.source()) {
+                case JOINT_POSITION -> joint.position();
+                case JOINT_VELOCITY -> joint.velocity();
+                case JOINT_FORCE -> joint.force();
+                case JOINT_TORQUE -> joint.torque();
+                case JOINT_JAMMED -> flag((joint.bits() & Motion.Joint.JAMMED) != 0);
+                default -> flag((joint.bits() & Motion.Joint.BROKEN) != 0);
+            });
+        }
+        boolean whole = track.index() < 0;
+        if (whole && track.source() == Source.BODY_ON_GROUND) {
+            // Un corps qui touche le monde, ou une roue qui porte.
+            for (Interpolation.WheelPose wheel : frame.wheels()) {
+                if (wheel.onGround()) {
+                    return 1.0;
+                }
+            }
+            return known(motion.anyGround());
+        }
+        if (whole && track.source() == Source.BODY_IN_FLUID) {
+            return known(motion.anyFluid());
+        }
+        Motion.Body body = motion.body(whole ? 0 : track.index());
+        if (body == null) {
+            return null;
+        }
+        return known(switch (track.source()) {
+            case BODY_LINEAR_SPEED -> Motion.norm(body.linear());
+            case BODY_ANGULAR_SPEED -> Motion.norm(body.angular());
+            case BODY_VERTICAL_SPEED -> body.linear() == null ? Double.NaN : body.linear()[1];
+            case BODY_YAW -> body.rotation() == null ? Double.NaN : Motion.yaw(body.rotation());
+            case BODY_PITCH -> body.rotation() == null ? Double.NaN : Motion.pitch(body.rotation());
+            case BODY_ROLL -> body.rotation() == null ? Double.NaN : Motion.roll(body.rotation());
+            case BODY_ALTITUDE -> body.position() == null ? Double.NaN : body.position()[1];
+            case BODY_ON_GROUND -> body.onGround();
+            case BODY_IN_FLUID -> body.inFluid();
+            default -> body.immersion();
+        });
+    }
+
+    /** {@return la valeur, {@code null} si elle est inconnue} */
+    private static Double known(double value) {
+        return Double.isNaN(value) ? null : value;
+    }
+
+    /**
+     * Les noms des corps et des joints d'une definition, dans leur ordre (ADR-204 D5).
+     *
+     * @param bodies les noms de {@code bodies}
+     * @param joints les noms de {@code joints}
+     */
+    record Names(List<String> bodies, List<String> joints) {
+
+        static Names of(JsonObject root) {
+            return new Names(names(root, "bodies"), names(root, "joints"));
+        }
+
+        private static List<String> names(JsonObject root, String list) {
+            List<String> names = new ArrayList<>();
+            if (root.get(list) instanceof JsonArray elements) {
+                for (JsonElement element : elements) {
+                    names.add(element instanceof JsonObject object ? text(object, "name") : null);
+                }
+            }
+            return names;
+        }
+    }
+
+    /**
+     * Les sources que le serveur envoie chez les autres clients (ADR-204 D6) : celles que lisent les pistes, leurs
+     * portes, les poids pilotés et les jauges de la definition, et qu'un client ne peut pas calculer sur ce que les
+     * snapshots portent déjà — le contact avec le monde, l'immersion, la vitesse d'un corps autre que le corps racine,
+     * la position, la vitesse, la force et le couple d'un joint. Dans l'ordre de leur première lecture, sans doublon,
+     * {@link #MAX_READINGS} au plus.
+     *
+     * @param root le document de la definition
+     * @return leurs noms
+     */
+    public static List<String> replicated(JsonObject root) {
+        Set<String> names = new LinkedHashSet<>();
+        if (root.get("procedural") instanceof JsonArray entries) {
+            for (JsonElement entry : entries) {
+                if (entry instanceof JsonObject track) {
+                    names.add(text(track, "source"));
+                    names.add(text(track, "gate"));
+                }
+            }
+        }
+        if (root.get("animations") instanceof JsonObject animations) {
+            for (Map.Entry<String, JsonElement> animation : animations.entrySet()) {
+                if (animation.getValue() instanceof JsonObject declared) {
+                    names.add(text(declared, "weight_source"));
+                }
+            }
+        }
+        if (root.get("dashboard") instanceof JsonObject dashboard && dashboard.get("gauges") instanceof JsonArray gauges) {
+            for (JsonElement gauge : gauges) {
+                if (gauge instanceof JsonObject declared) {
+                    names.add(text(declared, "source"));
+                }
+            }
+        }
+        Names named = Names.of(root);
+        List<String> sent = new ArrayList<>();
+        for (String name : names) {
+            Source kind = kind(name);
+            if (name == null || kind == null || sent.size() == MAX_READINGS) {
+                continue;
+            }
+            Integer index = index(kind, name, Map.of(), Map.of(), Map.of(), Map.of(), Variables.of(new JsonObject()),
+                    EnergySpec.NONE, List.of(), List.of(), named);
+            if (index != null && replicable(kind, index)) {
+                sent.add(name);
+            }
+        }
+        return List.copyOf(sent);
+    }
+
+    /**
+     * {@return toutes les sources de l'ANNEXE A.4 que cette definition sait lire, dans l'ordre de l'annexe} : celles de
+     * {@code /axion sources} (ADR-204 D10). Les sources des mods n'y sont pas.
+     *
+     * @param root le document de la definition
+     */
+    public static List<String> available(JsonObject root) {
+        List<String> candidates = new ArrayList<>();
+        for (String field : List.of("speed", "forward_speed", "throttle", "brake", "steer", "handbrake", "wet")) {
+            candidates.add("vehicle." + field);
+        }
+        for (String field : List.of("rpm", "load", "running")) {
+            candidates.add("engine." + field);
+        }
+        candidates.add("transmission.gear");
+        candidates.add("transmission.shifting");
+        for (String field : List.of("fuel", "fuel_ratio", "battery")) {
+            candidates.add("energy." + field);
+        }
+        for (String store : storeNames(root)) {
+            candidates.add("energy." + store + ".amount");
+            candidates.add("energy." + store + ".ratio");
+        }
+        for (String motor : dev.axion.definition.ElectricMotors.names(root)) {
+            candidates.add("motor." + motor + ".rpm");
+            candidates.add("motor." + motor + ".power");
+        }
+        for (String thruster : dev.axion.definition.Thrusters.names(root)) {
+            candidates.add("thruster." + thruster + ".thrust");
+            candidates.add("thruster." + thruster + ".ratio");
+        }
+        for (String wheel : ranked(ranks(root, "wheels", "node"))) {
+            for (String field : List.of("spin_angle", "steer_angle", "compression", "on_ground", "wear")) {
+                candidates.add("wheel." + wheel + "." + field);
+            }
+        }
+        List<String> bodyFields = List.of("linear_speed", "angular_speed", "yaw", "pitch", "roll", "on_ground",
+                "in_fluid", "vertical_speed", "altitude", "immersion");
+        for (String field : bodyFields) {
+            candidates.add("body." + field);
+        }
+        Names named = Names.of(root);
+        for (String body : named.bodies()) {
+            if (body != null) {
+                for (String field : bodyFields) {
+                    candidates.add("body." + body + "." + field);
+                }
+            }
+        }
+        for (String joint : named.joints()) {
+            if (joint != null) {
+                for (String field : List.of("position", "velocity", "force", "torque", "jammed", "broken")) {
+                    candidates.add("joint." + joint + "." + field);
+                }
+            }
+        }
+        for (String socket : ranked(ranks(root, "sockets", "name"))) {
+            candidates.add("socket." + socket + ".misalignment");
+            for (String field : List.of("length", "tension", "attached")) {
+                candidates.add("attach." + socket + "." + field);
+            }
+        }
+        for (String seat : ranked(ranks(root, "seats", "name"))) {
+            candidates.add("seat." + seat + ".occupied");
+        }
+        for (String sensor : ranked(ranks(root, "sensors", "name"))) {
+            candidates.add("sensor." + sensor + ".count");
+        }
+        candidates.add("time.seconds");
+        for (String field : List.of("time", "sky_light", "rain")) {
+            candidates.add("world." + field);
+        }
+        Variables variables = Variables.of(root);
+        for (int i = 0; i < variables.size(); i++) {
+            candidates.add("var." + variables.get(i).name());
+        }
+        List<String> known = new ArrayList<>();
+        for (String candidate : candidates) {
+            if (!known.contains(candidate) && probe(root, candidate) != null) {
+                known.add(candidate);
+            }
+        }
+        return List.copyOf(known);
+    }
+
+    /** Les noms d'une table nom → rang, rangés par rang, sans trou. */
+    private static List<String> ranked(Map<String, Integer> ranks) {
+        return names(ranks).stream().filter(java.util.Objects::nonNull).toList();
+    }
+
+    /** Les noms des réserves d'énergie de la definition. */
+    private static List<String> storeNames(JsonObject root) {
+        EnergySpec energy = EnergySpec.of(root);
+        List<String> stores = new ArrayList<>();
+        if (root.get("energy") instanceof JsonObject declared && declared.get("stores") instanceof JsonArray list) {
+            for (JsonElement store : list) {
+                if (store instanceof JsonObject object && text(object, "name") != null
+                        && energy.indexOf(text(object, "name")) >= 0) {
+                    stores.add(text(object, "name"));
+                }
+            }
+        }
+        return stores;
+    }
+
+    /** Lectures envoyées par assembly, au plus : leur nombre tient sur un octet. */
+    public static final int MAX_READINGS = 255;
+
+    /** {@return vrai si un client ne peut pas calculer cette lecture sur les poses et la vitesse que les snapshots portent} */
+    private static boolean replicable(Source kind, int index) {
+        return switch (kind) {
+            case BODY_ON_GROUND, BODY_IN_FLUID, BODY_IMMERSION, JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE,
+                    JOINT_TORQUE -> true;
+            // La vitesse du corps racine part avec sa pose ; celle d'un autre corps, non.
+            case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_VERTICAL_SPEED -> index > 0;
+            default -> false;
+        };
     }
 
     /** Une lecture d'un socket ; 0 pour un socket sans attache, que le cadre ne connaît pas. */

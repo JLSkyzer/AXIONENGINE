@@ -27,6 +27,8 @@ import java.nio.ByteBuffer;
  * @param flags drapeaux d'état, interprétés selon le DM natif
  * @param node node racine du corps dans l'asset : celui du corps racine, que l'entité suit, ou
  *     celui d'un autre corps de l'assembly
+ * @param immersion sa part immergée, de 0 à 1 (ADR-204 D5) : hors des 80 octets, elle vient de la section
+ *     {@code BodyEnvironment} de {@code SIM_OUT} (schéma 13), au rang de l'état ; 0 avant
  */
 public record BodyState(
         int handleIndex,
@@ -36,10 +38,73 @@ public record BodyState(
         float[] linearVelocity,
         float[] angularVelocity,
         int flags,
-        int node) {
+        int node,
+        float immersion) {
 
     /** Taille de la structure sur la frontière, en octets. */
     public static final int BYTES = 80;
+
+    /** Taille d'un enregistrement de la section {@code BodyEnvironment} (ADR-204 D5). */
+    public static final int ENVIRONMENT_BYTES = 8;
+
+    /** Taille de l'en-tête de cette section : le nombre d'enregistrements et 4 octets réservés. */
+    public static final int ENVIRONMENT_HEADER_BYTES = 8;
+
+    /**
+     * Un état sans part immergée connue, nulle.
+     *
+     * @param handleIndex index du handle
+     * @param handleGeneration génération du handle
+     * @param position position monde
+     * @param rotation rotation
+     * @param linearVelocity vitesse linéaire
+     * @param angularVelocity vitesse angulaire
+     * @param flags drapeaux
+     * @param node node racine du corps
+     */
+    public BodyState(int handleIndex, int handleGeneration, double[] position, float[] rotation,
+            float[] linearVelocity, float[] angularVelocity, int flags, int node) {
+        this(handleIndex, handleGeneration, position, rotation, linearVelocity, angularVelocity, flags, node, 0f);
+    }
+
+    /**
+     * {@return cet état, avec sa part immergée}
+     *
+     * @param part la part immergée, de 0 à 1
+     */
+    public BodyState withImmersion(float part) {
+        return new BodyState(handleIndex, handleGeneration, position, rotation, linearVelocity, angularVelocity, flags,
+                node, part);
+    }
+
+    /**
+     * Lit la section {@code BodyEnvironment} qui commence à l'octet {@code base} et pose la part immergée de chaque état,
+     * à son rang (ADR-204 D5).
+     *
+     * <p>Le nombre annoncé est une donnée venue du natif : une section que le tampon ne couvre pas, ou qui ne compte pas
+     * autant d'enregistrements que d'états, laisse les états tels quels.
+     *
+     * @param buffer tampon en little-endian (R-271)
+     * @param base offset du premier octet de la section
+     * @param states les états, dans l'ordre du natif
+     * @return les états, leur part immergée posée
+     */
+    public static java.util.List<BodyState> withEnvironment(ByteBuffer buffer, int base,
+            java.util.List<BodyState> states) {
+        long records = (long) base + ENVIRONMENT_HEADER_BYTES;
+        if (base < 0 || records > buffer.capacity()) {
+            return states;
+        }
+        long count = Integer.toUnsignedLong(buffer.getInt(base));
+        if (count != states.size() || records + count * ENVIRONMENT_BYTES > buffer.capacity()) {
+            return states;
+        }
+        java.util.List<BodyState> placed = new java.util.ArrayList<>(states.size());
+        for (int rank = 0; rank < count; rank++) {
+            placed.add(states.get(rank).withImmersion(buffer.getFloat((int) records + rank * ENVIRONMENT_BYTES)));
+        }
+        return placed;
+    }
 
     /**
      * Décode un état depuis un tampon little-endian, à l'octet {@code base}.

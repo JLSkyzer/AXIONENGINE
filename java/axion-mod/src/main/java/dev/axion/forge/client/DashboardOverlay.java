@@ -365,7 +365,9 @@ public final class DashboardOverlay {
                 ProceduralTracks.worldTime(level.getDayTime()), level.getBrightness(LightLayer.SKY, at),
                 level.getRainLevel(partialTick), assembly.socketReadings(), ClientPrediction.localSeat(assembly),
                 assembly.sensorState())
-                .withParameters(() -> ProceduralTracks.ParameterValues.of(assembly.parameters()));
+                .withParameters(() -> ProceduralTracks.ParameterValues.of(assembly.parameters()))
+                // ADR-204 D6 : les corps tels qu'ils sont dessinés, et les lectures que le serveur envoie.
+                .withMotion(() -> assembly.seenMotion(shown), assembly.receivedReadings());
     }
 
     private static ProceduralTracks.Probe[] probes(AxionRuntime runtime, AxionEntity assembly,

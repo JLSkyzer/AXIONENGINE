@@ -42,18 +42,18 @@ final class SchemaOne {
      *     vérifiable à la lecture (attache runtime, variable)
      * @param fields champs admis ; vide pour {@code var.<n>}, dont le nom est tout
      * @param since le premier schéma qui la connaît (R-2410)
-     * @param lateFields ceux de {@code fields} que seul le schéma 7 connaît (un champ ajouté à une famille ancienne :
-     *     les schémas publiés avant lui ne changent pas)
+         * @param lateFields ceux de {@code fields} ajoutés à une famille ancienne, et le premier schéma qui connaît chacun :
+     *     les schémas publiés avant lui ne changent pas (R-2410)
      */
     record SourceFamily(String prefix, boolean named, NameCategory category, Set<String> fields, int since,
-            Set<String> lateFields) {
+            Map<String, Integer> lateFields) {
 
         SourceFamily(String prefix, boolean named, NameCategory category, Set<String> fields) {
-            this(prefix, named, category, fields, 1, Set.of());
+            this(prefix, named, category, fields, 1, Map.of());
         }
 
         SourceFamily(String prefix, boolean named, NameCategory category, Set<String> fields, int since) {
-            this(prefix, named, category, fields, since, Set.of());
+            this(prefix, named, category, fields, since, Map.of());
         }
 
         /** {@return cette famille, connue à partir de ce schéma} */
@@ -63,16 +63,25 @@ final class SchemaOne {
 
         /** {@return cette famille, dont ces champs ne sont connus qu'au schéma 7} */
         SourceFamily late(String... names) {
-            return new SourceFamily(prefix, named, category, fields, since, ordered(names));
+            return added(7, names);
+        }
+
+        /** {@return cette famille, dont ces champs ne sont connus qu'à partir du schéma {@code version}} */
+        SourceFamily added(int version, String... names) {
+            Map<String, Integer> late = new LinkedHashMap<>(lateFields);
+            for (String name : names) {
+                late.put(name, version);
+            }
+            return new SourceFamily(prefix, named, category, fields, since, Map.copyOf(late));
         }
 
         /** {@return les champs que le schéma {@code version} connaît} */
         Set<String> fieldsAt(int version) {
-            if (version >= 7 || lateFields.isEmpty()) {
+            if (lateFields.isEmpty()) {
                 return fields;
             }
             Set<String> known = new java.util.LinkedHashSet<>(fields);
-            known.removeAll(lateFields);
+            known.removeIf(field -> lateFields.getOrDefault(field, 0) > version);
             return known;
         }
     }
@@ -94,8 +103,13 @@ final class SchemaOne {
             fixed("transmission", "gear", "shifting"),
             named("wheel", NameCategory.WHEEL, "spin_angle", "steer_angle", "compression",
                     "slip_long", "slip_lat", "on_ground", "damage", "wear").late("wear"),
+            // ADR-204 D5 : au schéma 12, la vitesse verticale, l'altitude et la part immergée du corps racine ; et les
+            // mêmes champs pour un corps nommé de bodies.
             fixed("body", "linear_speed", "angular_speed", "pitch", "roll", "yaw",
-                    "on_ground", "in_fluid"),
+                    "on_ground", "in_fluid", "vertical_speed", "altitude", "immersion")
+                    .added(12, "vertical_speed", "altitude", "immersion"),
+            named("body", NameCategory.BODY, "linear_speed", "angular_speed", "pitch", "roll", "yaw",
+                    "on_ground", "in_fluid", "vertical_speed", "altitude", "immersion").since(12),
             named("part", NameCategory.PART, "health", "integrity", "stage", "absorbed",
                     "jammed", "revealed"),
             named("region", NameCategory.REGION, "mean_disp", "max_disp", "max_strain",
@@ -104,7 +118,9 @@ final class SchemaOne {
             named("link", NameCategory.LINK, "integrity", "broken"),
             fixed("structure", "connected_parts_ratio"),
             named("wear", NameCategory.PART, "scratch", "soil", "burn", "rust"),
-            named("joint", NameCategory.JOINT, "position", "velocity", "force", "jammed"),
+            // ADR-204 D5 : au schéma 12, le couple qu'un joint transmet et sa rupture.
+            named("joint", NameCategory.JOINT, "position", "velocity", "force", "jammed", "torque", "broken")
+                    .added(12, "torque", "broken"),
             named("socket", NameCategory.SOCKET, "misalignment"),
             named("attach", null, "length", "tension", "attached"),
             named("seat", NameCategory.SEAT, "occupied"),

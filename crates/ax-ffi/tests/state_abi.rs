@@ -153,6 +153,19 @@ fn adr168_sim_out_porte_l_etat_complet_d_une_assembly_exportee() {
         "près de son apparition : {:?}",
         bloc.bodies[0]
     );
+    // ADR-204 D5 (schéma 13) : après les états exportés, les attaches, les couplages et les propulseurs (vides ici), la
+    // section BodyEnvironment porte un enregistrement par état de corps, à son rang.
+    let mut after = at + ax_model::dm::state::AssemblyStateReport::SECTION_HEADER_BYTES;
+    for etat in &etats {
+        after += ax_model::dm::state::AssemblyStateReport::ENTRY_HEADER_BYTES
+            + etat.bytes.len()
+            + (8 - etat.bytes.len() % 8) % 8;
+    }
+    after += 3 * 8;
+    let environnements = ax_model::dm::physics::BodyEnvironment::read_section(&out_view[after..])
+        .expect("section des environnements lisible");
+    assert_eq!(environnements.len(), count, "un par état de corps");
+    assert_eq!(environnements[0].immersion, 0.0, "hors de tout fluide");
 
     release(ctx, BufferKind::SimOut);
     acquire(ctx, BufferKind::Events, 0);

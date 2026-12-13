@@ -190,4 +190,76 @@ public final class MultiCorpsGameTests {
             helper.assertTrue(assembly.secondaryBodies().isEmpty(), "un seul corps");
         });
     }
+
+    /**
+     * T-337 en jeu (ADR-204 D5) : le cube {@code a} sur un pilier, {@code b} sur la dalle ; posés, chacun touche le
+     * monde, et les sources du corps se lisent par {@code Assembly.source} — la lecture des pistes.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void adr204_lesSourcesDuCorpsSeLisentSurLesCorpsPoses(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        helper.setBlock(BlockPos.containing(4.0, DESSUS_DALLE, 4.0), Blocks.STONE);
+        AxionEntity assembly = AssembliesDeTest.poser(
+                helper, "axion:test/deux_corps", new Vec3(4.5, DESSUS_DALLE + 1.0, 4.5), new float[] {0f, 0f, 0f, 1f});
+        double surLaDalle = helper.absoluteVec(new Vec3(0, DESSUS_DALLE, 0)).y;
+        helper.succeedWhen(() -> {
+            helper.assertTrue(assembly.secondaryBodies().size() == 1, "le second corps est rapporté");
+            java.util.function.ToDoubleFunction<String> sources = assembly.sources();
+            helper.assertTrue(sources.applyAsDouble("body.a.on_ground") == 1.0
+                            && sources.applyAsDouble("body.b.on_ground") == 1.0,
+                    "chacun touche le monde : a " + sources.applyAsDouble("body.a.on_ground") + ", b "
+                            + sources.applyAsDouble("body.b.on_ground"));
+            helper.assertTrue(sources.applyAsDouble("body.on_ground") == 1.0, "l'assembly touche le sol");
+            helper.assertTrue(sources.applyAsDouble("body.in_fluid") == 0.0, "aucun corps dans l'eau");
+            helper.assertTrue(Math.abs(sources.applyAsDouble("body.b.altitude") - surLaDalle) < 0.05,
+                    "b repose sur la dalle : altitude " + sources.applyAsDouble("body.b.altitude") + ", " + surLaDalle
+                            + " attendue");
+            helper.assertTrue(Math.abs(sources.applyAsDouble("body.altitude") - assembly.getY()) < 1e-6,
+                    "l'altitude du corps racine est la hauteur de l'entité");
+            helper.assertTrue(Math.abs(sources.applyAsDouble("body.pitch")) < 0.02
+                            && Math.abs(sources.applyAsDouble("body.roll")) < 0.02,
+                    "à plat : tangage " + sources.applyAsDouble("body.pitch") + ", roulis "
+                            + sources.applyAsDouble("body.roll"));
+        });
+    }
+
+    /**
+     * T-337 en jeu (ADR-204 D5, D6) : sous la racine statique, {@code b} tombe à la butée de la charnière, un demi-radian
+     * dans le sens indirect autour de z : {@code joint.gond.position} vaut −½. Une piste de la definition la lit, donc
+     * le serveur l'envoie ; lue chez un passager à partir de ce qu'il reçoit, la piste bouge. Le bras pend en l'air :
+     * {@code body.on_ground} vaut 0, le nœud {@code b} qu'il montre est caché.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void adr204_uneCharniereLueBougeChezLeServeurEtChezUnPassager(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(
+                helper, "axion:test/charniere_lue", new Vec3(4.5, DESSUS_DALLE + 3.0, 4.5),
+                new float[] {0f, 0f, 0f, 1f});
+        helper.succeedWhen(() -> {
+            java.util.function.ToDoubleFunction<String> sources = assembly.sources();
+            double angle = sources.applyAsDouble("joint.gond.position");
+            helper.assertTrue(Math.abs(angle + 0.5) < 0.05, "b à la butée, −½ rad : " + angle);
+            helper.assertTrue(Math.abs(sources.applyAsDouble("joint.gond.velocity")) < 0.05, "immobile à la butée");
+            helper.assertTrue(sources.applyAsDouble("joint.gond.force") > 0.0, "le gond porte b");
+            helper.assertTrue(sources.applyAsDouble("body.on_ground") == 0.0, "rien ne touche le sol");
+            AssemblyState etat = assembly.netState();
+            java.util.Map<String, Float> recues = etat.readings().named(assembly.readingNames());
+            helper.assertTrue(assembly.readingNames().equals(List.of("joint.gond.position", "body.on_ground")),
+                    "les lectures que les pistes demandent : " + assembly.readingNames());
+            helper.assertTrue(recues.containsKey("joint.gond.position")
+                            && Math.abs(recues.get("joint.gond.position") - angle) < 1e-3,
+                    "l'état envoyé porte l'angle : " + recues);
+            // Un passager : la piste lit l'angle reçu ; sans lui, elle reste au repos.
+            dev.axion.render.ProceduralTracks pistes = dev.axion.render.ProceduralTracks.of(
+                    assembly.readDefinition().root(), assembly.assetNodeNames(), note -> { });
+            dev.axion.render.ProceduralTracks.Frame vide = new dev.axion.render.ProceduralTracks.Frame(List.of(),
+                    new double[0], dev.axion.net.Interpolation.VehiclePose.NONE,
+                    AssemblyState.VariableValues.NONE, new boolean[0], 0.0, 0f, 15f, 0f);
+            float[] sans = pistes.evaluate(vide).looks();
+            float[] avec = pistes.evaluate(vide.withMotion(() -> dev.axion.render.Motion.NONE, recues)).looks();
+            helper.assertTrue(sans[1] == 1f && Math.abs(avec[1] - 0.5f) < 0.05f,
+                    "l'émission du nœud a suit −angle : " + sans[1] + " puis " + avec[1]);
+            helper.assertTrue(avec[dev.axion.render.ProceduralTracks.LOOK_FLOATS] == 0f, "b est caché en l'air");
+        });
+    }
 }

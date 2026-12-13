@@ -1383,7 +1383,9 @@ public final class AxionRenderPass {
                 ProceduralTracks.worldTime(level.getDayTime()), level.getBrightness(LightLayer.SKY, at),
                 level.getRainLevel(partialTick), entity.socketReadings(), ClientPrediction.localSeat(entity),
                 entity.sensorState())
-                .withParameters(() -> ProceduralTracks.ParameterValues.of(entity.parameters()));
+                .withParameters(() -> ProceduralTracks.ParameterValues.of(entity.parameters()))
+                // ADR-204 D6 : les corps tels qu'ils sont dessinés, et les lectures que le serveur envoie.
+                .withMotion(() -> entity.seenMotion(pose), entity.receivedReadings());
     }
 
     /**

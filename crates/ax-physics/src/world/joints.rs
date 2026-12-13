@@ -264,6 +264,7 @@ impl PhysicsWorld {
                 if entry.report.fraction < 1.0 {
                     flags |= joint_state_flags::JAMMED;
                 }
+                let (position, velocity) = self.joint_motion(entry);
                 JointState {
                     handle: entry.assembly,
                     index: entry.index,
@@ -271,9 +272,77 @@ impl PhysicsWorld {
                     fraction: entry.report.fraction,
                     force: entry.report.force,
                     torque: entry.report.torque,
+                    position,
+                    velocity,
                 }
             })
             .collect()
+    }
+
+    /// La position et la vitesse d'un joint (ADR-204 D5), lues sur les poses et vitesses de ses deux corps après le
+    /// dernier sous-pas — rompu compris : ses corps restent connus. Les repères du joint coïncident à la pose de la
+    /// definition ; la position se mesure depuis elle :
+    ///
+    /// - `revolute` : angle du second repère autour de l'axe X du premier, dans ]−π ; π], positif dans le sens direct
+    ///   autour de cet axe ; sa vitesse, la vitesse angulaire relative projetée sur l'axe ;
+    /// - `prismatic` : déplacement du second ancrage le long de l'axe X du premier, en blocs ; sa dérivée exacte ;
+    /// - `rope`, `spring` : distance des deux ancrages, en blocs ; sa dérivée, la vitesse relative le long de l'écart ;
+    /// - `spherical`, `generic` : angle de la rotation relative, dans [0 ; π] ; sa vitesse, la norme de la vitesse
+    ///   angulaire relative ;
+    /// - `fixed` : 0 et 0.
+    ///
+    /// `(0, 0)` si un corps manque.
+    pub(super) fn joint_motion(&self, entry: &JointEntry) -> (f32, f32) {
+        let [body_a, body_b] = entry.bodies;
+        let (Some(a), Some(b)) = (
+            self.inner.bodies.get(body_a.handle()),
+            self.inner.bodies.get(body_b.handle()),
+        ) else {
+            return (0.0, 0.0);
+        };
+        let (anchor_a, rotation_a) = entry.spec.frame_a;
+        let (anchor_b, rotation_b) = entry.spec.frame_b;
+        let pose_a = a.position();
+        let pose_b = b.position();
+        let frame_a = pose_a.rotation * rotation_a;
+        let frame_b = pose_b.rotation * rotation_b;
+        let point_a = pose_a.translation + pose_a.rotation * anchor_a;
+        let point_b = pose_b.translation + pose_b.rotation * anchor_b;
+        // Vitesses des ancrages, chacun emporté par son corps.
+        let velocity_a = a.velocity_at_point(point_a);
+        let velocity_b = b.velocity_at_point(point_b);
+        let spin = b.angvel() - a.angvel();
+        match entry.spec.kind {
+            JointKind::Fixed => (0.0, 0.0),
+            JointKind::Revolute => {
+                // La rotation relative, exprimée dans le premier repère : sa part autour de X.
+                let relative = frame_a.inverse() * frame_b;
+                let angle = 2.0 * relative.x.atan2(relative.w);
+                (wrap_angle(angle), spin.dot(frame_a * Vec3::X))
+            }
+            JointKind::Prismatic => {
+                let axis = frame_a * Vec3::X;
+                let gap = point_b - point_a;
+                // d/dt (gap · axe) = (v_b − v_a) · axe + gap · (ω_a × axe).
+                let rate = (velocity_b - velocity_a).dot(axis) + gap.dot(a.angvel().cross(axis));
+                (gap.dot(axis), rate)
+            }
+            JointKind::Rope | JointKind::Spring => {
+                let gap = point_b - point_a;
+                let distance = gap.length();
+                let rate = if distance > f32::EPSILON {
+                    (velocity_b - velocity_a).dot(gap / distance)
+                } else {
+                    0.0
+                };
+                (distance, rate)
+            }
+            JointKind::Spherical | JointKind::Generic => {
+                let relative = frame_a.inverse() * frame_b;
+                let angle = 2.0 * relative.w.abs().min(1.0).acos();
+                (angle, spin.length())
+            }
+        }
     }
 
     /// Remet à zéro l'énergie absorbée par chaque joint : elle se compte sur un tick (D5).
@@ -832,5 +901,16 @@ fn rapier_joint(spec: &JointSpec) -> GenericJoint {
             }
             builder.build()
         }
+    }
+}
+
+/// Ramène un angle dans ]−π ; π].
+fn wrap_angle(angle: f32) -> f32 {
+    let wrapped =
+        (angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    if wrapped <= -std::f32::consts::PI {
+        std::f32::consts::PI
+    } else {
+        wrapped
     }
 }

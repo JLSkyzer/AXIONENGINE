@@ -188,6 +188,11 @@ Ce qu'il **lit** (`VehicleView`) : la vitesse, le régime, le rapport, l'entrée
 compression, rotation, braquage, glissements), les variables et les paramètres. Les paramètres y sont composés **sans**
 les sorties des contrôleurs : deux contrôleurs d'un même véhicule lisent la même valeur, quel que soit leur ordre.
 
+Il lit ses **corps** typés (ADR-204 D5) : `view.body()` pour le corps racine, `view.body("bras")` pour un corps nommé
+de `bodies` — une `BodyView` : lacet, tangage (positif nez en haut) et roulis (positif quand le côté droit descend),
+vitesses dans le monde et dans le repère du corps (`localVelocity()[2]` négatif quand il avance), altitude, contact avec
+le monde, immersion. Un stabilisateur lit `view.body().roll()` et agit en sens inverse.
+
 Il lit aussi **toute source procédurale** par son nom, comme une piste de la fiche la lit : `view.source("world.time")`,
 `view.source("world.rain")`, `view.source("var.phares")`… La liste des sources est celle des pistes. Le monde se lit au
 point du véhicule, au début du tick. Un phare automatique, par exemple, allume ses feux à la tombée du jour :

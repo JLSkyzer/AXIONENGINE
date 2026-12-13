@@ -60,6 +60,9 @@ public final class NativeSimulation {
     /** Premier schéma de {@code SIM_OUT} où la section des propulseurs suit celle des couplages (ADR-204 D3). */
     private static final int THRUSTERS_SINCE_SCHEMA = 12;
 
+    /** Premier schéma de {@code SIM_OUT} où l'environnement de chaque corps suit les propulseurs (ADR-204 D5). */
+    private static final int ENVIRONMENT_SINCE_SCHEMA = 13;
+
     private final long context;
 
     /** Réutilisé à chaque {@code collect} : aucune allocation par tick. */
@@ -260,9 +263,10 @@ public final class NativeSimulation {
                 bounds = read;
                 if (schema >= JOINTS_SINCE_SCHEMA) {
                     int jointsAt = BufferKinds.HEADER_BYTES + count * (BodyState.BYTES + BodyBounds.BYTES);
-                    joints = JointState.decodeSection(buffer, jointsAt);
+                    int jointBytes = JointState.bytes(schema);
+                    joints = JointState.decodeSection(buffer, jointsAt, jointBytes);
                     if (schema >= WHEELS_SINCE_SCHEMA) {
-                        int wheelsAt = jointsAt + JointState.SECTION_HEADER_BYTES + joints.size() * JointState.BYTES;
+                        int wheelsAt = jointsAt + JointState.SECTION_HEADER_BYTES + joints.size() * jointBytes;
                         int wheelBytes = WheelReport.bytes(schema);
                         wheels = WheelReport.decodeSection(buffer, wheelsAt, wheelBytes,
                                 schema >= WheelReport.MATERIALS_SINCE_SCHEMA);
@@ -285,9 +289,15 @@ public final class NativeSimulation {
                                         couplings = CouplingState.decodeSection(buffer, couplingsAt);
                                         if (schema >= THRUSTERS_SINCE_SCHEMA) {
                                             // ADR-204 D3 : les propulseurs.
-                                            thrusters = ThrusterReport.decodeSection(buffer, couplingsAt
-                                                    + CouplingState.SECTION_HEADER_BYTES
-                                                    + couplings.size() * CouplingState.BYTES);
+                                            int thrustersAt = couplingsAt + CouplingState.SECTION_HEADER_BYTES
+                                                    + couplings.size() * CouplingState.BYTES;
+                                            thrusters = ThrusterReport.decodeSection(buffer, thrustersAt);
+                                            if (schema >= ENVIRONMENT_SINCE_SCHEMA) {
+                                                // ADR-204 D5 : la part immergée de chaque corps, au rang de son état.
+                                                bodies = BodyState.withEnvironment(buffer, thrustersAt
+                                                        + ThrusterReport.SECTION_HEADER_BYTES
+                                                        + thrusters.size() * ThrusterReport.BYTES, bodies);
+                                            }
                                         }
                                     }
                                 }

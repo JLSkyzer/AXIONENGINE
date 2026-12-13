@@ -1,0 +1,256 @@
+package dev.axion.render;
+
+import java.util.List;
+
+/**
+ * Ce qu'une trame sait des corps et des joints d'une assembly pour les sources {@code body.*} et {@code joint.*}
+ * (ADR-204 D5) : la pose et les vitesses de chaque corps déclaré, son contact avec le monde et sa part immergée, et l'état
+ * de chaque joint. Logique pure, sans Minecraft ni natif ; le même calcul sert au serveur, au client qui prédit et chez
+ * un passager.
+ *
+ * <p>Une grandeur inconnue de ce côté — la vitesse d'un corps secondaire ou le contact d'un corps chez un passager, que
+ * seuls les snapshots disent quand la definition les affiche — est {@code null} ou {@code NaN} : la source qui la lit n'a
+ * pas d'état, sa piste reste au repos.
+ *
+ * <p><strong>Attitude</strong> : angles de Tait-Bryan dans l'ordre lacet, tangage, roulis, l'orientation valant
+ * {@code Ry(lacet) · Rx(tangage) · Rz(−roulis)} sur un modèle conforme au 6.5 (avant en {@code −Z}, {@code +X} à droite,
+ * {@code +Y} en haut). Le lacet tourne autour de {@code +Y} du monde, 0 quand l'avant regarde {@code −Z} (le nord),
+ * positif en tournant vers l'ouest ({@code −X}) ; le tangage autour de {@code +X} local, positif nez en haut ; le roulis
+ * autour de l'avant, positif quand le côté droit descend. Lacet et roulis dans ]−π ; π], tangage dans [−π/2 ; π/2] ; nez
+ * à la verticale, le roulis vaut 0 et le lacet prend tout.
+ *
+ * @param bodies chaque corps, dans l'ordre de {@code bodies} de la definition — le corps racine d'abord, seul s'il
+ *     n'en déclare pas ; {@code null} pour un corps dont ce côté n'a pas l'état
+ * @param joints chaque joint, dans l'ordre de {@code joints} de la definition ; {@code null} pour un joint inconnu
+ * @param anyGround 1 si un corps de l'assembly touche une collision du monde, 0 sinon, {@code NaN} inconnu
+ * @param anyFluid 1 si un corps de l'assembly est immergé, 0 sinon, {@code NaN} inconnu
+ */
+public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid) {
+
+    /** Rien de connu. */
+    public static final Motion NONE = new Motion(List.of(), List.of(), Float.NaN, Float.NaN);
+
+    /** Copie les listes, qui peuvent porter des {@code null}. */
+    public Motion {
+        bodies = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(bodies));
+        joints = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(joints));
+    }
+
+    /**
+     * Un corps.
+     *
+     * @param position position monde de son origine, en blocs
+     * @param rotation orientation monde {@code [x, y, z, w]}, unitaire
+     * @param linear vitesse linéaire monde, en m/s, {@code null} inconnue
+     * @param angular vitesse angulaire monde, en rad/s, {@code null} inconnue
+     * @param onGround 1 s'il touche une collision du monde, 0 sinon, {@code NaN} inconnu
+     * @param inFluid 1 s'il est immergé, 0 sinon, {@code NaN} inconnu
+     * @param immersion sa part immergée, de 0 à 1, {@code NaN} inconnue
+     */
+    public record Body(double[] position, float[] rotation, float[] linear, float[] angular, float onGround,
+            float inFluid, float immersion) {}
+
+    /**
+     * Un joint.
+     *
+     * @param position sa position (ADR-204 D5), {@code NaN} inconnue
+     * @param velocity sa vitesse, {@code NaN} inconnue
+     * @param force la force qu'il transmet, en newtons, {@code NaN} inconnue
+     * @param torque le couple qu'il transmet, en newtons-mètres, {@code NaN} inconnu
+     * @param bits {@link #BROKEN} et {@link #JAMMED}, ceux que les snapshots portent
+     */
+    public record Joint(float position, float velocity, float force, float torque, int bits) {
+
+        /** Le joint est rompu. */
+        public static final int BROKEN = 1;
+
+        /** Le joint est grippé. */
+        public static final int JAMMED = 2;
+    }
+
+    /**
+     * {@return un corps déclaré, {@code null} s'il est inconnu}
+     *
+     * @param rank son rang dans {@code bodies} de la definition, 0 pour le corps racine
+     */
+    public Body body(int rank) {
+        return rank >= 0 && rank < bodies.size() ? bodies.get(rank) : null;
+    }
+
+    /**
+     * {@return un joint déclaré, {@code null} s'il est inconnu}
+     *
+     * @param rank son rang dans {@code joints} de la definition
+     */
+    public Joint joint(int rank) {
+        return rank >= 0 && rank < joints.size() ? joints.get(rank) : null;
+    }
+
+    /**
+     * {@return le node racine de chaque corps déclaré d'une definition, dans l'ordre de {@code bodies}} : -1 pour le
+     * corps racine (rang 0), que l'assembly pose elle-même, et pour un corps dont le node n'est pas dans l'asset. Une
+     * definition sans {@code bodies} a un seul corps, racine.
+     *
+     * @param root le document de la definition
+     * @param nodeNames les noms des nodes de l'asset, dans leur ordre
+     */
+    public static int[] bodyNodes(com.google.gson.JsonObject root, List<String> nodeNames) {
+        if (!(root.get("bodies") instanceof com.google.gson.JsonArray bodies) || bodies.isEmpty()) {
+            return new int[] {-1};
+        }
+        int[] nodes = new int[bodies.size()];
+        nodes[0] = -1;
+        for (int rank = 1; rank < nodes.length; rank++) {
+            nodes[rank] = bodies.get(rank) instanceof com.google.gson.JsonObject body
+                    && body.get("root_node") instanceof com.google.gson.JsonPrimitive node
+                    ? nodeNames.indexOf(node.getAsString()) : -1;
+        }
+        return nodes;
+    }
+
+    /**
+     * {@return le nombre de joints qu'une definition déclare}
+     *
+     * @param root le document de la definition
+     */
+    public static int jointCount(com.google.gson.JsonObject root) {
+        return root.get("joints") instanceof com.google.gson.JsonArray joints ? joints.size() : 0;
+    }
+
+    /**
+     * {@return ce qu'un client sait d'une assembly qu'il ne simule pas (ADR-204 D6)} : la pose dessinée de chaque corps,
+     * la vitesse du corps racine que le dernier snapshot porte, les bits des joints ; le reste — contact, immersion,
+     * vitesse d'un autre corps, position, vitesse, force et couple d'un joint — n'y est pas, et vient des lectures
+     * envoyées.
+     *
+     * @param position position monde dessinée du corps racine
+     * @param rotation orientation monde dessinée du corps racine {@code [x, y, z, w]}
+     * @param linear vitesse linéaire du corps racine, en m/s
+     * @param angular vitesse angulaire du corps racine, en rad/s
+     * @param others les autres corps, en poses relatives au corps racine
+     * @param bodyNodes le node de chaque corps déclaré, {@link #bodyNodes}
+     * @param joints les bits des joints reçus
+     * @param jointCount le nombre de joints déclarés
+     */
+    public static Motion seen(double[] position, float[] rotation, float[] linear, float[] angular,
+            List<dev.axion.net.Interpolation.BodyPose> others, int[] bodyNodes,
+            dev.axion.net.AssemblyState.JointBits joints, int jointCount) {
+        java.util.List<Body> bodies = new java.util.ArrayList<>(bodyNodes.length);
+        for (int rank = 0; rank < bodyNodes.length; rank++) {
+            if (rank == 0) {
+                bodies.add(new Body(position.clone(), rotation.clone(), linear.clone(), angular.clone(), Float.NaN,
+                        Float.NaN, Float.NaN));
+                continue;
+            }
+            Body found = null;
+            for (dev.axion.net.Interpolation.BodyPose other : others) {
+                if (other.node() == bodyNodes[rank]) {
+                    double[] offset = rotate(rotation, other.offset()[0], other.offset()[1], other.offset()[2]);
+                    found = new Body(new double[] {position[0] + offset[0], position[1] + offset[1],
+                        position[2] + offset[2]}, multiply(rotation, other.rotation()), null, null, Float.NaN,
+                            Float.NaN, Float.NaN);
+                    break;
+                }
+            }
+            bodies.add(found);
+        }
+        java.util.List<Joint> declared = new java.util.ArrayList<>(jointCount);
+        for (int rank = 0; rank < jointCount; rank++) {
+            declared.add(new Joint(Float.NaN, Float.NaN, Float.NaN, Float.NaN, rank < joints.count() ? joints.flags(rank)
+                    : 0));
+        }
+        return new Motion(bodies, declared, Float.NaN, Float.NaN);
+    }
+
+    /** {@return {@code a × b}, deux quaternions {@code [x, y, z, w]}} */
+    static float[] multiply(float[] a, float[] b) {
+        return new float[] {
+            a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+            a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+            a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+        };
+    }
+
+    /** En deçà de cet écart à 1 du sinus du tangage (à 1,4 mrad de la verticale), le nez est vertical : le roulis vaut 0. */
+    private static final double POLE = 1e-6;
+
+    /**
+     * {@return le lacet d'une orientation, en radians dans ]−π ; π]}
+     *
+     * @param q l'orientation {@code [x, y, z, w]}
+     */
+    public static double yaw(float[] q) {
+        double[] forward = rotate(q, 0, 0, -1);
+        if (1.0 - Math.abs(forward[1]) < POLE) {
+            // Nez à la verticale : le lacet se lit sur la droite, le roulis étant nul.
+            double[] right = rotate(q, 1, 0, 0);
+            return half(Math.atan2(-right[2], right[0]));
+        }
+        return half(Math.atan2(-forward[0], -forward[2]));
+    }
+
+    /**
+     * {@return le tangage d'une orientation, en radians dans [−π/2 ; π/2], positif nez en haut}
+     *
+     * @param q l'orientation {@code [x, y, z, w]}
+     */
+    public static double pitch(float[] q) {
+        double[] forward = rotate(q, 0, 0, -1);
+        return Math.asin(Math.max(-1.0, Math.min(1.0, forward[1])));
+    }
+
+    /**
+     * {@return le roulis d'une orientation, en radians dans ]−π ; π], positif quand le côté droit descend}
+     *
+     * @param q l'orientation {@code [x, y, z, w]}
+     */
+    public static double roll(float[] q) {
+        double[] forward = rotate(q, 0, 0, -1);
+        if (1.0 - Math.abs(forward[1]) < POLE) {
+            return 0.0;
+        }
+        double[] right = rotate(q, 1, 0, 0);
+        double[] up = rotate(q, 0, 1, 0);
+        return half(Math.atan2(-right[1], up[1]));
+    }
+
+    /**
+     * {@return un vecteur du monde exprimé dans le repère d'un corps : la rotation inverse de son orientation}
+     *
+     * @param q l'orientation {@code [x, y, z, w]}, unitaire
+     * @param v le vecteur du monde
+     */
+    public static double[] toLocal(float[] q, float[] v) {
+        return rotate(new float[] {-q[0], -q[1], -q[2], q[3]}, v[0], v[1], v[2]);
+    }
+
+    /** {@return {@code q · v · q⁻¹}} */
+    static double[] rotate(float[] q, double vx, double vy, double vz) {
+        double qx = q[0];
+        double qy = q[1];
+        double qz = q[2];
+        double qw = q[3];
+        // v' = v + w·t + q × t, avec t = 2·(q × v).
+        double tx = 2 * (qy * vz - qz * vy);
+        double ty = 2 * (qz * vx - qx * vz);
+        double tz = 2 * (qx * vy - qy * vx);
+        return new double[] {
+            vx + qw * tx + (qy * tz - qz * ty), vy + qw * ty + (qz * tx - qx * tz), vz + qw * tz + (qx * ty - qy * tx),
+        };
+    }
+
+    /** Ramène −π à π : l'intervalle est ]−π ; π]. */
+    private static double half(double angle) {
+        return angle <= -Math.PI ? Math.PI : angle;
+    }
+
+    /**
+     * {@return la norme d'un vecteur, {@code NaN} s'il est inconnu}
+     *
+     * @param v le vecteur, {@code null} inconnu
+     */
+    static double norm(float[] v) {
+        return v == null ? Double.NaN : Math.sqrt((double) v[0] * v[0] + (double) v[1] * v[1] + (double) v[2] * v[2]);
+    }
+}

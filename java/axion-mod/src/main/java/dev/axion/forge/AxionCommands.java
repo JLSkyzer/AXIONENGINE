@@ -290,6 +290,15 @@ final class AxionCommands {
                                         .executes(context -> variables(
                                                 context.getSource(),
                                                 EntityArgument.getEntity(context, "cible")))))
+                        // ADR-204 D10 : les sources qu'une assembly sait lire, et leur valeur au serveur.
+                        .then(Commands.literal("sources")
+                                .then(Commands.argument("cible", EntityArgument.entity())
+                                        .executes(context -> sources(context.getSource(),
+                                                EntityArgument.getEntity(context, "cible"), null))
+                                        .then(Commands.argument("prefixe", StringArgumentType.greedyString())
+                                                .executes(context -> sources(context.getSource(),
+                                                        EntityArgument.getEntity(context, "cible"),
+                                                        StringArgumentType.getString(context, "prefixe"))))))
                         // ADR-167 D10 : voir, poser et retirer les modificateurs d'une instance.
                         .then(Commands.literal("params")
                                 .then(Commands.argument("cible", EntityArgument.entity())
@@ -1232,6 +1241,22 @@ final class AxionCommands {
      * Montre les paramètres d'une assembly (C-71, ADR-167 D10) : valeur, base, et chaque modificateur avec son origine
      * et, s'il est inactif, sa raison. Lecture seule.
      */
+    /**
+     * Les sources qu'une assembly sait lire et leur valeur au serveur (ADR-204 D10) : la lecture même
+     * d'{@code Assembly.source}. Commande de lecture.
+     */
+    private static int sources(CommandSourceStack source, Entity target, String prefix) {
+        if (!(target instanceof AxionEntity assembly) || assembly.readDefinition() == null) {
+            source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly à definition chargée"));
+            return 0;
+        }
+        List<String> names = dev.axion.render.ProceduralTracks.available(assembly.readDefinition().root());
+        java.util.function.ToDoubleFunction<String> read = assembly.sources();
+        List<String> lines = dev.axion.diag.SourcesReport.lines(assembly.definitionId(), names, prefix, read);
+        source.sendSuccess(() -> Component.literal(String.join("\n", lines)), false);
+        return lines.size() - 1;
+    }
+
     private static int params(CommandSourceStack source, Entity target, String only) {
         dev.axion.entity.AssemblyParameters table = parametersOf(source, target);
         if (table == null) {

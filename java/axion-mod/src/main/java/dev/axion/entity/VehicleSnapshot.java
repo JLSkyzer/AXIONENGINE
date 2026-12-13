@@ -190,4 +190,22 @@ public final class VehicleSnapshot implements VehicleView {
         }
         return sources.applyAsDouble(name);
     }
+
+    @Override
+    public dev.axion.api.vehicle.BodyView body() {
+        return bodies().body(null);
+    }
+
+    @Override
+    public dev.axion.api.vehicle.BodyView body(String name) {
+        return bodies().body(Objects.requireNonNull(name, "name"));
+    }
+
+    /** {@return la lecture qui sait les corps (ADR-204 D5) : celle des sources, quand elle les sait} */
+    private dev.axion.render.SourceReader.Instant bodies() {
+        if (!(sources instanceof dev.axion.render.SourceReader.Instant instant)) {
+            throw new UnsupportedOperationException("body : cette vue n'a pas de trame");
+        }
+        return instant;
+    }
 }

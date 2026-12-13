@@ -438,6 +438,30 @@ la roue tournerait à l'envers.
 Autres sources utiles : `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<nom>`,
 `seat.<n>.occupied`. Les canaux `visibility`, `emissive` et `color` règlent l'apparence.
 
+### Lire l'attitude, les corps et les joints
+
+Au schéma 12, une piste, une jauge ou un contrôleur lisent l'état des corps et des joints ([ADR-204](../../decisions/ADR-204.md)
+D5) :
+
+| Source | Valeur |
+|---|---|
+| `body.yaw`, `body.pitch`, `body.roll` | attitude du corps racine, en radians : lacet positif en tournant vers l'ouest, tangage **positif nez en haut**, roulis **positif quand le côté droit descend** |
+| `body.linear_speed`, `body.angular_speed`, `body.vertical_speed` | vitesses (m/s, rad/s), la verticale positive vers le haut |
+| `body.altitude` | hauteur de l'origine du corps racine, en blocs |
+| `body.on_ground`, `body.in_fluid` | 1 si un corps touche le sol (ou si une roue porte), ou trempe dans un fluide |
+| `body.immersion` | part immergée du corps racine, de 0 à 1 |
+| `body.<corps>.<champ>` | les mêmes champs pour un corps nommé de `bodies` |
+| `joint.<nom>.position`, `.velocity` | angle d'une charnière depuis la pose du modèle (rad), déplacement d'une glissière ou longueur d'une corde (blocs), et leur vitesse |
+| `joint.<nom>.force`, `.torque`, `.jammed`, `.broken` | ce que le joint transmet (N, N·m), grippé, rompu |
+
+Un horizon artificiel, par exemple : une piste `rotation` autour de `z` lue sur `body.roll`, une `translation` en `y`
+lue sur `body.pitch`. Un contrôleur lit les mêmes valeurs typées par `view.body()` ou `view.body("bras")` (une
+`BodyView` : attitude, vitesses dans le monde et dans le repère du corps, altitude, contact, immersion).
+
+Les autres joueurs voient ces valeurs bouger : le serveur leur envoie le contact, l'immersion et l'état des joints que tes
+pistes, tes portes et tes jauges lisent, et rien d'autre. `/axion sources <cible> [préfixe]` liste chaque source de
+l'assembly visée et sa valeur au serveur : `/axion sources @e[type=axion:assembly,limit=1,sort=nearest] body.`.
+
 ## 10. Le mettre en jeu
 
 1. Vérifie sans lancer le jeu : `./gradlew checkAxionContent` ([tester](tester.md)).

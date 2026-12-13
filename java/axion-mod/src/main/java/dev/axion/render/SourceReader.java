@@ -2,6 +2,7 @@ package dev.axion.render;
 
 import com.google.gson.JsonObject;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -19,6 +20,7 @@ public final class SourceReader {
 
     /** Les familles de l'ANNEXE A.4, dites quand un nom n'en est pas une. */
     static final String FAMILIES = "vehicle.*, engine.*, transmission.*, wheel.<roue>.*, thruster.<propulseur>.*,"
+            + " body.*, body.<corps>.*, joint.<joint>.*,"
             + " seat.<siège>.occupied,"
             + " attach.<socket>.*, socket.<socket>.*, time.seconds, var.<variable>, world.*";
 
@@ -54,19 +56,68 @@ public final class SourceReader {
     }
 
     /**
-     * {@return la lecture d'un instant} : la trame n'est construite qu'à la première source lue, puis relue — le monde
-     * se lit une fois par tick et par assembly au plus.
+     * {@return un corps de la definition, lu dans une trame (ADR-204 D5)}
+     *
+     * @param name son nom dans {@code bodies} ; {@code null} pour le corps racine
+     * @param frame la trame
+     * @throws IllegalArgumentException si la definition ne déclare pas de corps de ce nom
+     * @throws IllegalStateException si la trame ne connaît pas ce corps
+     */
+    public dev.axion.api.vehicle.BodyView body(String name, ProceduralTracks.Frame frame) {
+        List<String> bodies = ProceduralTracks.Names.of(root).bodies();
+        int rank = name == null ? 0 : bodies.indexOf(name);
+        if (rank < 0) {
+            throw new IllegalArgumentException("corps « " + name + " » inconnu de cette definition ; elle déclare : "
+                    + String.join(", ", bodies.stream().filter(Objects::nonNull).toList()));
+        }
+        Motion.Body body = frame.motion().get().body(rank);
+        if (body == null) {
+            throw new IllegalStateException("le corps « " + (name == null ? "racine" : name)
+                    + " » n'a pas d'état connu à cet instant");
+        }
+        String shown = name != null ? name : rank < bodies.size() && bodies.get(rank) != null ? bodies.get(rank) : "";
+        return new BodyReading(shown, body);
+    }
+
+    /**
+     * {@return la lecture d'un instant} : la trame n'est construite qu'à la première source ou au premier corps lus,
+     * puis relue — le monde se lit une fois par tick et par assembly au plus.
      *
      * @param frame construit la trame de l'instant
      */
-    public ToDoubleFunction<String> at(Supplier<ProceduralTracks.Frame> frame) {
-        Objects.requireNonNull(frame, "frame");
-        ProceduralTracks.Frame[] built = new ProceduralTracks.Frame[1];
-        return name -> {
-            if (built[0] == null) {
-                built[0] = frame.get();
+    public Instant at(Supplier<ProceduralTracks.Frame> frame) {
+        return new Instant(Objects.requireNonNull(frame, "frame"));
+    }
+
+    /** Les sources et les corps d'un instant, lus sur une seule trame. */
+    public final class Instant implements ToDoubleFunction<String> {
+
+        private final Supplier<ProceduralTracks.Frame> frame;
+        private ProceduralTracks.Frame built;
+
+        private Instant(Supplier<ProceduralTracks.Frame> frame) {
+            this.frame = frame;
+        }
+
+        private ProceduralTracks.Frame frame() {
+            if (built == null) {
+                built = frame.get();
             }
-            return read(name, built[0]);
-        };
+            return built;
+        }
+
+        @Override
+        public double applyAsDouble(String name) {
+            return read(name, frame());
+        }
+
+        /**
+         * {@return un corps de la definition à cet instant}
+         *
+         * @param name son nom dans {@code bodies}, {@code null} pour le corps racine
+         */
+        public dev.axion.api.vehicle.BodyView body(String name) {
+            return SourceReader.this.body(name, frame());
+        }
     }
 }

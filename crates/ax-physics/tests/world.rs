@@ -1330,6 +1330,131 @@ fn body_states_marque_in_fluid() {
     );
 }
 
+/// Une dalle statique de 10 × 1 × 10 blocs, de dessus à y = 0, dans les groupes `groups`.
+fn dalle(world: &mut PhysicsWorld, groups: CollisionGroups) -> BodyId {
+    let sol = world
+        .add_body(
+            BodyKind::Static,
+            Vec3::new(0.0, -0.5, 0.0),
+            Quat::IDENTITY,
+            Shape::Cuboid {
+                half_extents: [5.0, 0.5, 5.0],
+            },
+        )
+        .unwrap();
+    world.set_collision_groups(sol, groups);
+    sol
+}
+
+/// Les drapeaux du seul état rapporté.
+fn drapeaux(world: &PhysicsWorld) -> u32 {
+    let states = world.body_states(&FloatingOrigin::new(DVec3::ZERO));
+    assert_eq!(states.len(), 1);
+    states[0].flags
+}
+
+#[test]
+fn adr204_touching_ground_suit_le_contact_avec_le_monde() {
+    // ADR-204 D5 : posée sur une tuile du monde, la bille touche le sol ; en l'air, non.
+    let mut world = PhysicsWorld::new(config());
+    dalle(&mut world, CollisionGroups::WORLD_TILE);
+    let ball = world
+        .add_body(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, 1.5, 0.0),
+            Quat::IDENTITY,
+            Shape::Ball { radius: 0.5 },
+        )
+        .unwrap();
+    world.set_body_identity(ball, Handle::new(4, 1), 0);
+    world.advance(1.0 / 60.0);
+    assert_eq!(
+        drapeaux(&world) & body_state_flags::TOUCHING_GROUND,
+        0,
+        "à un bloc du sol, elle ne le touche pas"
+    );
+    for _ in 0..60 {
+        world.advance(1.0 / 60.0);
+    }
+    assert_ne!(
+        drapeaux(&world) & body_state_flags::TOUCHING_GROUND,
+        0,
+        "posée sur la tuile, elle touche le sol"
+    );
+}
+
+#[test]
+fn adr204_touching_ground_ignore_un_corps_d_assembly() {
+    // ADR-204 D5 : la même bille posée sur le corps d'une autre assembly ne touche pas le monde.
+    let mut world = PhysicsWorld::new(config());
+    let plateau = dalle(&mut world, CollisionGroups::ALL);
+    world.set_body_identity(plateau, Handle::new(9, 1), 0);
+    let ball = world
+        .add_body(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, 0.6, 0.0),
+            Quat::IDENTITY,
+            Shape::Ball { radius: 0.5 },
+        )
+        .unwrap();
+    world.set_body_identity(ball, Handle::new(4, 1), 0);
+    for _ in 0..60 {
+        world.advance(1.0 / 60.0);
+    }
+    let states = world.body_reports(&FloatingOrigin::new(DVec3::ZERO)).states;
+    let bille = states
+        .iter()
+        .find(|state| state.handle == Handle::new(4, 1))
+        .unwrap();
+    assert_eq!(bille.flags & body_state_flags::TOUCHING_GROUND, 0);
+}
+
+#[test]
+fn adr204_la_part_immergee_suit_la_surface() {
+    // ADR-204 D5 : centre à la surface, la moitié des coins de l'emprise est immergée ; au-dessus, rien ; dessous,
+    // tout. Elle est au rang de l'état, et nulle si et seulement si IN_FLUID manque.
+    let part = |y: f32| {
+        let mut world = PhysicsWorld::new(config());
+        world.set_fluid(Some(FluidEnvironment {
+            surface_y: 10.0,
+            density: 1000.0,
+        }));
+        let ball = world
+            .add_body(
+                BodyKind::Dynamic,
+                Vec3::new(0.0, y, 0.0),
+                Quat::IDENTITY,
+                Shape::Ball { radius: 0.5 },
+            )
+            .unwrap();
+        world.set_body_identity(ball, Handle::new(4, 1), 0);
+        let reports = world.body_reports(&FloatingOrigin::new(DVec3::ZERO));
+        assert_eq!(reports.environments.len(), reports.states.len());
+        let immersion = reports.environments[0].immersion;
+        assert_eq!(
+            immersion > 0.0,
+            reports.states[0].flags & body_state_flags::IN_FLUID != 0
+        );
+        immersion
+    };
+    assert_eq!(part(10.0), 0.5);
+    assert_eq!(part(12.0), 0.0);
+    assert_eq!(part(5.0), 1.0);
+    // Sans fluide déclaré, nulle.
+    let mut sec = PhysicsWorld::new(config());
+    let ball = sec
+        .add_body(
+            BodyKind::Dynamic,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Shape::Ball { radius: 0.5 },
+        )
+        .unwrap();
+    sec.set_body_identity(ball, Handle::new(4, 1), 0);
+    let reports = sec.body_reports(&FloatingOrigin::new(DVec3::ZERO));
+    assert_eq!(reports.environments[0].immersion, 0.0);
+}
+
 #[test]
 fn contacts_deterministes() {
     // R-1020 : le lot d'événements de contact est reproductible.

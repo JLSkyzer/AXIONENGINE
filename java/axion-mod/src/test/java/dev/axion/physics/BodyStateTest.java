@@ -64,4 +64,29 @@ class BodyStateTest {
         assertEquals(11, BodyState.decode(buffer, 0).handleIndex());
         assertEquals(22, BodyState.decode(buffer, BodyState.BYTES).handleIndex());
     }
+
+    @Test
+    void laSectionBodyEnvironmentPoseLaPartImmergeeAuRangDeChaqueEtat() {
+        // ADR-204 D5 : nombre, 4 octets réservés, puis 8 octets par corps — part immergée f32, 4 réservés.
+        java.util.List<BodyState> etats = java.util.List.of(
+                new BodyState(1, 1, new double[3], new float[] {0, 0, 0, 1}, new float[3], new float[3], 0, 0),
+                new BodyState(1, 1, new double[3], new float[] {0, 0, 0, 1}, new float[3], new float[3], 4, 3));
+        int base = 16;
+        ByteBuffer buffer = ByteBuffer.allocate(base + 8 + 2 * 8).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putInt(base, 2);
+        buffer.putInt(base + 4, 0xBEEF);
+        buffer.putFloat(base + 8, 0f);
+        buffer.putInt(base + 12, 0xBEEF);
+        buffer.putFloat(base + 16, 0.625f);
+        java.util.List<BodyState> lus = BodyState.withEnvironment(buffer, base, etats);
+        assertEquals(0f, lus.get(0).immersion(), 0f);
+        assertEquals(0.625f, lus.get(1).immersion(), 0f, "la seconde, au rang du second état");
+        assertEquals(3, lus.get(1).node());
+        // Un nombre qui ne répond pas aux états, ou une section tronquée, laisse les états tels quels.
+        buffer.putInt(base, 3);
+        assertEquals(etats, BodyState.withEnvironment(buffer, base, etats));
+        buffer.putInt(base, 2);
+        assertEquals(etats, BodyState.withEnvironment(buffer.limit(buffer.capacity()).slice(0, base + 20)
+                .order(ByteOrder.LITTLE_ENDIAN), base, etats));
+    }
 }

@@ -33,6 +33,8 @@ import java.util.Set;
  * @param nodes l'état des nodes que ses actions ont changé, {@link NodeStates#NONE} sans (ADR-174 D3, descripteur 9)
  * @param sensors ce que compte chaque capteur déclaré, {@link SensorCounts#NONE} sans (ADR-174 D5, descripteur 12)
  * @param carried les entités qu'elle porte, {@link Carried#NONE} sans (ADR-184 D1, descripteur 18)
+ * @param readings les lectures que les autres clients ne calculent pas, {@link Readings#NONE} sans (ADR-204 D6,
+ *     descripteur 19)
  */
 public record AssemblyState(
         long x,
@@ -52,7 +54,144 @@ public record AssemblyState(
         Links links,
         NodeStates nodes,
         SensorCounts sensors,
-        Carried carried) {
+        Carried carried,
+        Readings readings) {
+
+    /**
+     * Ce que le serveur envoie des sources qu'un autre client ne peut pas calculer sur les poses et la vitesse (ADR-204
+     * D6, descripteur 19) : pour chaque lecture, son rang dans la liste que la definition donne
+     * ({@code ProceduralTracks.replicated}), connue des deux côtés, et sa valeur. Rangs strictement croissants, au plus
+     * {@link #MAX}.
+     *
+     * @param ranks le rang de chaque lecture ; copie
+     * @param values sa valeur, au même rang ; copie
+     */
+    public record Readings(int[] ranks, float[] values) {
+
+        /** Lectures d'une assembly, au plus : leur nombre tient sur un octet. */
+        public static final int MAX = 255;
+
+        /** Aucune lecture. */
+        public static final Readings NONE = new Readings(new int[0], new float[0]);
+
+        /** Copie, et refuse des longueurs ou des rangs incohérents. */
+        public Readings {
+            if (ranks.length != values.length || ranks.length > MAX) {
+                throw new IllegalArgumentException(ranks.length + " rangs pour " + values.length + " lectures");
+            }
+            for (int at = 0; at < ranks.length; at++) {
+                if (ranks[at] < 0 || ranks[at] > 0xFFFF || (at > 0 && ranks[at] <= ranks[at - 1])) {
+                    throw new IllegalArgumentException("rang de lecture " + ranks[at] + " hors d'ordre ou de bornes");
+                }
+            }
+            ranks = ranks.clone();
+            values = values.clone();
+        }
+
+        /**
+         * {@return toutes les lectures d'une liste, dans son ordre}
+         *
+         * @param values la valeur de chaque lecture de la liste
+         */
+        public static Readings of(float[] values) {
+            if (values.length == 0) {
+                return NONE;
+            }
+            int[] ranks = new int[values.length];
+            for (int rank = 0; rank < ranks.length; rank++) {
+                ranks[rank] = rank;
+            }
+            return new Readings(ranks, values);
+        }
+
+        /** {@return une copie des rangs} */
+        @Override
+        public int[] ranks() {
+            return ranks.clone();
+        }
+
+        /** {@return une copie des valeurs} */
+        @Override
+        public float[] values() {
+            return values.clone();
+        }
+
+        /** {@return le nombre de lectures} */
+        public int count() {
+            return ranks.length;
+        }
+
+        /**
+         * {@return les lectures nommées : le nom de chaque rang reçu, dans la liste de la definition, et sa valeur}
+         * Un rang au-delà de la liste est ignoré : une definition changée d'un côté seulement.
+         *
+         * @param names la liste de la definition
+         */
+        public java.util.Map<String, Float> named(List<String> names) {
+            java.util.Map<String, Float> named = new java.util.HashMap<>();
+            for (int at = 0; at < ranks.length; at++) {
+                if (ranks[at] < names.size()) {
+                    named.put(names.get(ranks[at]), values[at]);
+                }
+            }
+            return named;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Readings readings && Arrays.equals(ranks, readings.ranks)
+                    && Arrays.equals(values, readings.values);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Arrays.hashCode(ranks) + Arrays.hashCode(values);
+        }
+
+        @Override
+        public String toString() {
+            return "Readings" + Arrays.toString(ranks) + "=" + Arrays.toString(values);
+        }
+    }
+
+    /**
+     * Un état sans lecture envoyée.
+     *
+     * @param x position x
+     * @param y position y
+     * @param z position z
+     * @param rotation rotation
+     * @param velocity vitesses
+     * @param bounds emprise
+     * @param sleeping le corps dort
+     * @param bodies corps secondaires
+     * @param joints bits des joints
+     * @param animation état d'animation
+     * @param wheels état des roues
+     * @param vehicle état du véhicule
+     * @param variables variables de contenu
+     * @param parameters modificateurs posés
+     * @param links attaches vivantes
+     * @param nodes état des nodes
+     * @param sensors comptes des capteurs
+     * @param carried entités portées
+     */
+    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping,
+            List<Body> bodies, JointBits joints, AnimationLayers animation, Wheels wheels, Vehicle vehicle,
+            VariableValues variables, Modifiers parameters, Links links, NodeStates nodes, SensorCounts sensors,
+            Carried carried) {
+        this(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels, vehicle, variables,
+                parameters, links, nodes, sensors, carried, Readings.NONE);
+    }
+
+    /**
+     * @param sent les lectures envoyées (ADR-204 D6)
+     * @return cet état, avec ces lectures
+     */
+    public AssemblyState withReadings(Readings sent) {
+        return new AssemblyState(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels,
+                vehicle, variables, parameters, links, nodes, sensors, carried, sent);
+    }
 
     /**
      * Ce que compte chaque capteur déclaré d'une assembly (ADR-174 D5, descripteur 12) : la source
@@ -1437,7 +1576,7 @@ public record AssemblyState(
      */
     public AssemblyState withLinks(Links attached) {
         return new AssemblyState(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels,
-                vehicle, variables, parameters, attached, nodes, sensors, carried);
+                vehicle, variables, parameters, attached, nodes, sensors, carried, readings);
     }
 
     /**
@@ -1515,7 +1654,7 @@ public record AssemblyState(
      */
     public AssemblyState with(List<Body> otherBodies, JointBits jointBits) {
         return new AssemblyState(x, y, z, rotation, velocity, bounds, sleeping, otherBodies, jointBits, animation,
-                wheels, vehicle, variables, parameters, links, nodes, sensors, carried);
+                wheels, vehicle, variables, parameters, links, nodes, sensors, carried, readings);
     }
 
     /**
@@ -1524,7 +1663,7 @@ public record AssemblyState(
      */
     public AssemblyState withAnimation(AnimationLayers layers) {
         return new AssemblyState(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, layers, wheels, vehicle,
-                variables, parameters, links, nodes, sensors, carried);
+                variables, parameters, links, nodes, sensors, carried, readings);
     }
 
     /**
@@ -1533,7 +1672,7 @@ public record AssemblyState(
      */
     public AssemblyState withWheels(Wheels states) {
         return new AssemblyState(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, states,
-                vehicle, variables, parameters, links, nodes, sensors, carried);
+                vehicle, variables, parameters, links, nodes, sensors, carried, readings);
     }
 
     /**
@@ -1542,7 +1681,7 @@ public record AssemblyState(
      */
     public AssemblyState withVehicle(Vehicle state) {
         return new AssemblyState(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels,
-                state, variables, parameters, links, nodes, sensors, carried);
+                state, variables, parameters, links, nodes, sensors, carried, readings);
     }
 
     /**
@@ -1551,7 +1690,7 @@ public record AssemblyState(
      */
     public AssemblyState withVariables(VariableValues values) {
         return new AssemblyState(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels,
-                vehicle, values, parameters, links, nodes, sensors, carried);
+                vehicle, values, parameters, links, nodes, sensors, carried, readings);
     }
 
     /**
@@ -1560,7 +1699,7 @@ public record AssemblyState(
      */
     public AssemblyState withNodes(NodeStates states) {
         return new AssemblyState(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels,
-                vehicle, variables, parameters, links, states, sensors, carried);
+                vehicle, variables, parameters, links, states, sensors, carried, readings);
     }
 
     /**
@@ -1569,7 +1708,7 @@ public record AssemblyState(
      */
     public AssemblyState withSensors(SensorCounts counts) {
         return new AssemblyState(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels,
-                vehicle, variables, parameters, links, nodes, counts, carried);
+                vehicle, variables, parameters, links, nodes, counts, carried, readings);
     }
 
     /**
@@ -1606,7 +1745,7 @@ public record AssemblyState(
      */
     public AssemblyState withCarried(Carried riders) {
         return new AssemblyState(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels,
-                vehicle, variables, parameters, links, nodes, sensors, riders);
+                vehicle, variables, parameters, links, nodes, sensors, riders, readings);
     }
 
     /**
@@ -1643,7 +1782,7 @@ public record AssemblyState(
      */
     public AssemblyState withParameters(Modifiers modifiers) {
         return new AssemblyState(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels,
-                vehicle, variables, modifiers, links, nodes, sensors, carried);
+                vehicle, variables, modifiers, links, nodes, sensors, carried, readings);
     }
 
     /**

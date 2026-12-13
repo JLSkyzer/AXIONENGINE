@@ -414,7 +414,8 @@ pub mod joint_state_flags {
 
 /// L'état d'un joint, dans `SIM_OUT` après les emprises des corps (ADR-151 D7).
 ///
-/// **Disposition figée** : 24 octets, alignement 4. Un enregistrement par joint d'une assembly
+/// **Disposition figée** : 32 octets, alignement 4 (24 jusqu'au schéma 12 de `SIM_OUT` ; ADR-204 D5 y ajoute la
+/// position et la vitesse du joint). Un enregistrement par joint d'une assembly
 /// dont un corps est éveillé, rompu compris. Dans `SIM_OUT`, ils suivent les emprises des corps,
 /// précédés de leur nombre (`u32`) et de 4 octets réservés ([`JointState::write_section`]).
 #[repr(C)]
@@ -432,11 +433,19 @@ pub struct JointState {
     pub force: f32,
     /// Couple qu'il transmet autour de son ancrage, en newtons-mètres, au dernier sous-pas.
     pub torque: f32,
+    /// Sa position (ADR-204 D5) : `revolute`, angle de son second repère autour de l'axe X du premier, depuis la pose
+    /// de la definition, en radians dans ]−π ; π] ; `prismatic`, déplacement le long de cet axe, en blocs ; `rope` et
+    /// `spring`, distance des ancrages, en blocs ; `spherical` et `generic`, angle de la rotation relative, dans [0 ; π] ;
+    /// `fixed`, 0.
+    pub position: f32,
+    /// Sa dérivée (ADR-204 D5) : signée pour `revolute`, `prismatic`, `rope` et `spring`, en rad/s ou blocs/s ; norme de
+    /// la vitesse angulaire relative pour `spherical` et `generic` ; 0 pour `fixed`.
+    pub velocity: f32,
 }
 
 impl JointState {
     /// Taille sur la frontière, en octets.
-    pub const BYTES: usize = 24;
+    pub const BYTES: usize = 32;
 
     /// Taille de l'en-tête de la section des joints dans `SIM_OUT` : leur nombre et 4 octets
     /// réservés, pour garder les enregistrements alignés sur 8.
@@ -476,6 +485,8 @@ impl JointState {
         out.extend_from_slice(&self.fraction.to_le_bytes());
         out.extend_from_slice(&self.force.to_le_bytes());
         out.extend_from_slice(&self.torque.to_le_bytes());
+        out.extend_from_slice(&self.position.to_le_bytes());
+        out.extend_from_slice(&self.velocity.to_le_bytes());
     }
 
     /// Lit un état au début de `bytes` ; `None` s'il est tronqué.
@@ -492,6 +503,8 @@ impl JointState {
             fraction: f32_at(12),
             force: f32_at(16),
             torque: f32_at(20),
+            position: f32_at(24),
+            velocity: f32_at(28),
         })
     }
 }
@@ -761,7 +774,7 @@ mod tests {
 
     #[test]
     fn joint_state_disposition_figee() {
-        // ADR-151 D7 : 24 octets, alignement 4, champ à champ ; l'aller-retour garde tout.
+        // ADR-151 D7, ADR-204 D5 : 32 octets, alignement 4, champ à champ ; l'aller-retour garde tout.
         assert_eq!(size_of::<JointState>(), JointState::BYTES);
         assert_eq!(align_of::<JointState>(), 4);
         assert_eq!(offset_of!(JointState, handle), 0);
@@ -770,6 +783,8 @@ mod tests {
         assert_eq!(offset_of!(JointState, fraction), 12);
         assert_eq!(offset_of!(JointState, force), 16);
         assert_eq!(offset_of!(JointState, torque), 20);
+        assert_eq!(offset_of!(JointState, position), 24);
+        assert_eq!(offset_of!(JointState, velocity), 28);
         let state = JointState {
             handle: crate::dm::handle::Handle::new(7, 2),
             index: 3,
@@ -777,14 +792,18 @@ mod tests {
             fraction: 0.25,
             force: 640.5,
             torque: 12.0,
+            position: -0.75,
+            velocity: 2.5,
         };
         let mut bytes = Vec::new();
         state.write_le(&mut bytes);
         assert_eq!(bytes.len(), JointState::BYTES);
+        assert_eq!(bytes[24..28], (-0.75f32).to_le_bytes());
+        assert_eq!(bytes[28..32], 2.5f32.to_le_bytes());
         assert_eq!(bytes[8..10], 3u16.to_le_bytes());
         assert_eq!(bytes[10..12], joint_state_flags::JAMMED.to_le_bytes());
         assert_eq!(JointState::read_le(&bytes), Some(state));
-        assert_eq!(JointState::read_le(&bytes[..23]), None);
+        assert_eq!(JointState::read_le(&bytes[..31]), None);
         // La section de SIM_OUT : nombre, 4 octets réservés, puis les états.
         let mut section = Vec::new();
         JointState::write_section(&[state, state], &mut section);

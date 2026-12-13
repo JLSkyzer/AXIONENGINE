@@ -111,6 +111,58 @@ public final class PredictedStates {
         }
     }
 
+    /**
+     * {@return les corps et les joints d'une assembly à ce pas du monde prédit (ADR-204 D5)} : ce que le natif prédit en
+     * rapporte, comme au serveur — pose, vitesses, contact avec le monde et immersion de chaque corps, position, vitesse,
+     * force, couple et bits de chaque joint. Un corps que le pas ne rapporte pas manque ; un joint non rapporté (son
+     * assembly dort) est inconnu.
+     *
+     * @param result la collecte du pas
+     * @param handle le rang du handle de l'assembly
+     * @param generation sa génération
+     * @param rootNode le node de son corps racine
+     * @param bodyNodes le node de chaque corps déclaré ({@code Motion.bodyNodes})
+     * @param jointCount le nombre de joints déclarés
+     */
+    public static dev.axion.render.Motion motion(CollectResult result, int handle, int generation, int rootNode,
+            int[] bodyNodes, int jointCount) {
+        List<dev.axion.render.Motion.Body> bodies = new ArrayList<>(bodyNodes.length);
+        float ground = 0f;
+        float fluid = 0f;
+        for (int rank = 0; rank < bodyNodes.length; rank++) {
+            bodies.add(null);
+        }
+        for (BodyState state : result.bodies()) {
+            if (state.handleIndex() != handle || state.handleGeneration() != generation) {
+                continue;
+            }
+            boolean grounded = (state.flags() & BodyStateFlags.TOUCHING_GROUND) != 0;
+            boolean wet = (state.flags() & BodyStateFlags.IN_FLUID) != 0;
+            ground = Math.max(ground, grounded ? 1f : 0f);
+            fluid = Math.max(fluid, wet ? 1f : 0f);
+            for (int rank = 0; rank < bodyNodes.length; rank++) {
+                boolean match = rank == 0 ? state.node() == rootNode : state.node() == bodyNodes[rank];
+                if (match && bodies.get(rank) == null) {
+                    bodies.set(rank, new dev.axion.render.Motion.Body(state.position().clone(),
+                            state.rotation().clone(), state.linearVelocity().clone(), state.angularVelocity().clone(),
+                            grounded ? 1f : 0f, wet ? 1f : 0f, state.immersion()));
+                }
+            }
+        }
+        List<dev.axion.render.Motion.Joint> joints = new ArrayList<>(jointCount);
+        for (int rank = 0; rank < jointCount; rank++) {
+            joints.add(null);
+        }
+        for (dev.axion.physics.JointState joint : result.joints()) {
+            if (joint.handleIndex() == handle && joint.handleGeneration() == generation && joint.index() < jointCount) {
+                joints.set(joint.index(), new dev.axion.render.Motion.Joint(joint.position(), joint.velocity(),
+                        joint.force(), joint.torque(), joint.flags() & (AssemblyState.JointBits.BROKEN
+                                | AssemblyState.JointBits.JAMMED)));
+            }
+        }
+        return new dev.axion.render.Motion(bodies, joints, ground, fluid);
+    }
+
     private static AssemblyState.Wheels wheels(List<WheelReport> reports, int handle, int generation) {
         int count = 0;
         for (WheelReport wheel : reports) {

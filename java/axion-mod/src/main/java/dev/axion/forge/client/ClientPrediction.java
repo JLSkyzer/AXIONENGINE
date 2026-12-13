@@ -1125,7 +1125,23 @@ public final class ClientPrediction {
                 level.getBrightness(net.minecraft.world.level.LightLayer.SKY, at), level.getRainLevel(1f),
                 vehicle.socketReadings(), localSeat(vehicle), vehicle.sensorState())
                 .withParameters(() -> dev.axion.render.ProceduralTracks.ParameterValues.of(
-                        vehicle.predictedParameters(values)));
+                        vehicle.predictedParameters(values)))
+                .withMotion(ClientPrediction::predictedMotion, resultBefore != null ? java.util.Map.of()
+                        : vehicle.receivedReadings());
+    }
+
+    /**
+     * Les corps et les joints que lit un contrôleur prédit (ADR-204 D5) : ceux du dernier pas prédit, comme au serveur ;
+     * après une restauration, sans pas encore, ceux que le client dessine, les lectures reçues en plus.
+     */
+    private static dev.axion.render.Motion predictedMotion() {
+        dev.axion.definition.Definition definition = vehicle.readDefinition();
+        if (resultBefore == null || definition == null) {
+            return vehicle.seenMotion(vehicle.renderPose(1f));
+        }
+        return dev.axion.net.PredictedStates.motion(resultBefore, world.handle(), PredictedWorld.GENERATION, rootNode,
+                dev.axion.render.Motion.bodyNodes(definition.root(), vehicle.assetNodeNames()),
+                dev.axion.render.Motion.jointCount(definition.root()));
     }
 
     /** {@return le siège qu'occupe le joueur local dans cette assembly, -1 sans} Ce que lit {@code var.<nom>}. */

@@ -436,6 +436,30 @@ backwards.
 Other useful sources: `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<name>`,
 `seat.<n>.occupied`. The `visibility`, `emissive` and `color` channels set the appearance.
 
+### Reading attitude, bodies and joints
+
+At schema 12, a track, a gauge or a controller can read the state of bodies and joints
+([ADR-204](../../decisions/ADR-204.md) D5):
+
+| Source | Value |
+|---|---|
+| `body.yaw`, `body.pitch`, `body.roll` | attitude of the root body, in radians: yaw positive turning west, pitch **positive nose up**, roll **positive when the right side goes down** |
+| `body.linear_speed`, `body.angular_speed`, `body.vertical_speed` | speeds (m/s, rad/s), vertical positive upwards |
+| `body.altitude` | height of the root body's origin, in blocks |
+| `body.on_ground`, `body.in_fluid` | 1 if any body touches the ground (or a wheel bears load), or is in a fluid |
+| `body.immersion` | submerged fraction of the root body, 0 to 1 |
+| `body.<body>.<field>` | the same fields for a named body of `bodies` |
+| `joint.<name>.position`, `.velocity` | angle of a hinge from the model's pose (rad), travel of a slider or length of a rope (blocks), and their rate |
+| `joint.<name>.force`, `.torque`, `.jammed`, `.broken` | what the joint transmits (N, N·m), jammed, broken |
+
+An artificial horizon, for instance: a `rotation` track about `z` reading `body.roll`, a `translation` along `y`
+reading `body.pitch`. A controller reads the same values, typed, through `view.body()` or `view.body("arm")` (a
+`BodyView`: attitude, velocities in the world and in the body frame, altitude, contact, immersion).
+
+Other players see these values move: the server sends them the contact, immersion and joint state that your tracks,
+gates and gauges read, and nothing else. `/axion sources <target> [prefix]` lists every source of the targeted assembly
+with its value on the server: `/axion sources @e[type=axion:assembly,limit=1,sort=nearest] body.`.
+
 ## 10. Put it in game
 
 1. Check without starting the game: `./gradlew checkAxionContent` ([testing](tester.md)).

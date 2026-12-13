@@ -345,6 +345,28 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     private AssemblyState.JointBits receivedJoints = AssemblyState.JointBits.NONE;
 
+    /** Les lectures du plus récent snapshot reçu (client, ADR-204 D6). */
+    private AssemblyState.Readings receivedReadings = AssemblyState.Readings.NONE;
+
+    /** La vitesse du corps racine que le plus récent snapshot porte (client, ADR-204 D5) : linéaire, angulaire. */
+    private float[][] receivedVelocity = {new float[3], new float[3]};
+
+    /**
+     * Ce que le natif a rapporté du contact et de l'immersion de chaque corps au dernier tick (serveur, ADR-204 D5) :
+     * {@code {drapeaux, part immergée}}, par node racine ; le corps racine sous {@link #ROOT_ENVIRONMENT}.
+     */
+    private final java.util.Map<Integer, float[]> bodyEnvironments = new java.util.HashMap<>();
+
+    /** La clé du corps racine dans {@link #bodyEnvironments}. */
+    private static final int ROOT_ENVIRONMENT = -1;
+
+    /** Position, vitesse, force et couple de chaque joint au dernier rapport (serveur, ADR-204 D5), par rang. */
+    private float[][] jointMotion = new float[0][];
+
+    /** Les noms des lectures envoyées pour la definition {@link #readingsOf} (ADR-204 D6). */
+    private List<String> readingNames = List.of();
+    private Definition readingsOf;
+
     private AnimationLayers receivedAnimation = AnimationLayers.NONE;
 
     private long receivedJointsTick = Long.MIN_VALUE;
@@ -1046,6 +1068,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     DefinitionCompiler.Summary summaryHeld() {
         dev.axion.definition.HeldDefinition tenue = held();
         return tenue == null ? null : tenue.summary();
+    }
+
+    /** {@return les noms des nodes de l'asset de la definition tenue, dans leur ordre ; vide sans} */
+    public List<String> assetNodeNames() {
+        return heldNodeNames();
     }
 
     List<String> heldNodeNames() {
@@ -2257,7 +2284,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 tick * dev.axion.net.ServerClock.TICK_MILLIS / 1000.0, ProceduralTracks.worldTime(here.getDayTime()),
                 here.getBrightness(net.minecraft.world.level.LightLayer.SKY, at), here.getRainLevel(1f),
                 socketReadings(), -1, sensorState())
-                .withParameters(() -> ProceduralTracks.ParameterValues.of(parameters()));
+                .withParameters(() -> ProceduralTracks.ParameterValues.of(parameters()))
+                .withMotion(this::serverMotion, java.util.Map.of());
     }
 
     /**
@@ -3736,6 +3764,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     void resetJoints(int count) {
         jointFlags = new int[count];
+        jointMotion = new float[count][];
         jointMisalignment = new float[count];
         couplingStates.clear();
     }
@@ -3779,6 +3808,137 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (joint >= 0 && joint < jointFlags.length) {
             jointFlags[joint] = flags;
         }
+    }
+
+    /**
+     * Retient l'état d'un joint que le natif a rapporté (serveur, ADR-151 D8, ADR-204 D5) : ses drapeaux, sa position,
+     * sa vitesse, la force et le couple qu'il transmet. Un rang hors de l'assembly est ignoré.
+     *
+     * @param joint l'état rapporté
+     */
+    void setJointState(JointState joint) {
+        setJointFlags(joint.index(), joint.flags());
+        if (joint.index() >= 0 && joint.index() < jointMotion.length) {
+            jointMotion[joint.index()] = new float[] {joint.position(), joint.velocity(), joint.force(), joint.torque()};
+        }
+    }
+
+    /**
+     * Retient le contact et l'immersion d'un corps au dernier tick (serveur, ADR-204 D5).
+     *
+     * @param root vrai pour le corps racine
+     * @param node son node racine
+     * @param flags ses drapeaux ({@code BodyStateFlags})
+     * @param immersion sa part immergée, de 0 à 1
+     */
+    void setBodyEnvironment(boolean root, int node, int flags, float immersion) {
+        bodyEnvironments.put(root ? ROOT_ENVIRONMENT : node, new float[] {flags, immersion});
+    }
+
+    /**
+     * {@return les corps et les joints de l'assembly au dernier tick, tels que le serveur les tient (ADR-204 D5)}
+     * Tout y est connu ; un corps dont le natif n'a rien rapporté manque.
+     */
+    private dev.axion.render.Motion serverMotion() {
+        Definition definition = document();
+        if (definition == null) {
+            return dev.axion.render.Motion.NONE;
+        }
+        int[] nodes = dev.axion.render.Motion.bodyNodes(definition.root(), heldNodeNames());
+        List<dev.axion.render.Motion.Body> bodies = new ArrayList<>(nodes.length);
+        float ground = 0f;
+        float fluid = 0f;
+        for (float[] environment : bodyEnvironments.values()) {
+            ground = Math.max(ground, ((int) environment[0] & dev.axion.physics.BodyStateFlags.TOUCHING_GROUND) != 0
+                    ? 1f : 0f);
+            fluid = Math.max(fluid, ((int) environment[0] & dev.axion.physics.BodyStateFlags.IN_FLUID) != 0 ? 1f : 0f);
+        }
+        for (int rank = 0; rank < nodes.length; rank++) {
+            if (rank == 0) {
+                bodies.add(motionBody(new double[] {getX(), getY(), getZ()}, bodyRotation, linearVelocity,
+                        angularVelocity, bodyEnvironments.get(ROOT_ENVIRONMENT)));
+                continue;
+            }
+            BodyPose other = nodes[rank] < 0 ? null : secondaryBody(nodes[rank]);
+            bodies.add(other == null ? null : motionBody(new double[] {other.x(), other.y(), other.z()},
+                    other.rotation(), other.linear(), other.angular(), bodyEnvironments.get(other.node())));
+        }
+        int count = dev.axion.render.Motion.jointCount(definition.root());
+        List<dev.axion.render.Motion.Joint> joints = new ArrayList<>(count);
+        for (int rank = 0; rank < count; rank++) {
+            float[] motion = rank < jointMotion.length && jointMotion[rank] != null ? jointMotion[rank]
+                    : new float[4];
+            joints.add(new dev.axion.render.Motion.Joint(motion[0], motion[1], motion[2], motion[3],
+                    rank < jointFlags.length ? jointFlags[rank] : 0));
+        }
+        return new dev.axion.render.Motion(bodies, joints, ground, fluid);
+    }
+
+    private static dev.axion.render.Motion.Body motionBody(double[] position, Quaternionf rotation, float[] linear,
+            float[] angular, float[] environment) {
+        int flags = environment == null ? 0 : (int) environment[0];
+        return new dev.axion.render.Motion.Body(position, new float[] {rotation.x, rotation.y, rotation.z, rotation.w},
+                linear.clone(), angular.clone(),
+                (flags & dev.axion.physics.BodyStateFlags.TOUCHING_GROUND) != 0 ? 1f : 0f,
+                (flags & dev.axion.physics.BodyStateFlags.IN_FLUID) != 0 ? 1f : 0f,
+                environment == null ? 0f : environment[1]);
+    }
+
+    /**
+     * {@return les noms des lectures que la definition fait envoyer aux autres clients (ADR-204 D6), vide sans
+     * definition} Calculés une fois par definition.
+     */
+    public List<String> readingNames() {
+        Definition definition = document();
+        if (definition == null) {
+            return List.of();
+        }
+        if (readingsOf != definition) {
+            readingNames = dev.axion.render.ProceduralTracks.replicated(definition.root());
+            readingsOf = definition;
+        }
+        return readingNames;
+    }
+
+    /**
+     * {@return les lectures envoyées à cet instant (serveur, ADR-204 D6)} : chaque nom de {@link #readingNames}, lu par
+     * le même code que les pistes ; une lecture sans état vaut 0.
+     */
+    private AssemblyState.Readings readings() {
+        List<String> names = readingNames();
+        if (names.isEmpty()) {
+            return AssemblyState.Readings.NONE;
+        }
+        java.util.function.ToDoubleFunction<String> sources = sources();
+        float[] values = new float[names.size()];
+        for (int rank = 0; rank < values.length; rank++) {
+            double value = sources.applyAsDouble(names.get(rank));
+            values[rank] = Double.isFinite(value) ? (float) value : 0f;
+        }
+        return AssemblyState.Readings.of(values);
+    }
+
+    /**
+     * {@return ce que ce client sait des corps et des joints de l'assembly à cette pose (client, ADR-204 D6)} : la pose
+     * dessinée, la vitesse du plus récent snapshot, les bits des joints ; le reste vient des lectures reçues.
+     *
+     * @param pose la pose dessinée
+     */
+    public dev.axion.render.Motion seenMotion(RenderPose pose) {
+        Definition definition = document();
+        if (definition == null) {
+            return dev.axion.render.Motion.NONE;
+        }
+        Quaternionf q = pose.rotation();
+        return dev.axion.render.Motion.seen(new double[] {pose.x(), pose.y(), pose.z()},
+                new float[] {q.x, q.y, q.z, q.w}, receivedVelocity[0], receivedVelocity[1], pose.bodies(),
+                dev.axion.render.Motion.bodyNodes(definition.root(), heldNodeNames()), receivedJoints,
+                dev.axion.render.Motion.jointCount(definition.root()));
+    }
+
+    /** {@return les lectures du plus récent snapshot, par nom de source (client, ADR-204 D6)} */
+    public java.util.Map<String, Float> receivedReadings() {
+        return receivedReadings.named(readingNames());
     }
 
     /**
@@ -4933,6 +5093,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     .withVehicle(vehicleState())
                     .withVariables(replicatedVariables())
                     .withParameters(netParameters);
+            // ADR-204 D6 : les lectures que les autres clients ne calculent pas, lues sur l'état qu'on vient de poser.
+            netState = netState.withReadings(readings());
         } catch (IllegalArgumentException notFinite) {
             // Le natif ramène lui-même un corps non fini dans un état valide (E-2030) ; l'état précédent
             // reste celui des snapshots d'ici là.
@@ -5105,6 +5267,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             nodeStates = state.nodes();
             // ADR-174 D5 : ce que compte chaque capteur, que lit sensor.<nom>.count.
             receivedSensors = state.sensors();
+            // ADR-204 D5, D6 : les lectures envoyées, et la vitesse du corps racine que lisent body.linear_speed et la vue
+            // d'un corps.
+            receivedReadings = state.readings();
+            receivedVelocity = new float[][] {state.linearVelocity(), state.angularVelocity()};
             if (receivedLinks.links().isEmpty()) {
                 RECEIVED_LINKS.remove(getId());
             } else {

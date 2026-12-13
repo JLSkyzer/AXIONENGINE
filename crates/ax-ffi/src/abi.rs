@@ -45,7 +45,7 @@ use ax_model::dm::debug::{debug_flags, encode_debug_payload, overlay};
 use ax_model::dm::definition::{summary_flags, Definition, DefinitionRefusal, DefinitionSummary};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::joints::{CouplingState, JointState};
-use ax_model::dm::physics::{BodyBounds, BodyState};
+use ax_model::dm::physics::{BodyBounds, BodyEnvironment, BodyState};
 use ax_model::dm::quality::QualityProfile;
 use ax_model::dm::scene::NONE_U32;
 use ax_model::dm::state::AssemblyStateReport;
@@ -58,7 +58,9 @@ use ax_physics::{
 ///
 /// Versionnée indépendamment du produit (R-261) : toute rupture de
 /// compatibilité binaire l'incrémente. Java la compare à la sienne avant tout
-/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 52 depuis le véhicule sans roue et ses propulseurs
+/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 53 depuis les sources d'attitude et de joint
+/// (ADR-204 D5) : `JointState` de 32 octets (position et vitesse du joint), `TOUCHING_GROUND` posé, section
+/// `BodyEnvironment` de `SIM_OUT` (schéma 13), après les propulseurs. 52 depuis le véhicule sans roue et ses propulseurs
 /// (ADR-204 D3) : `DEFN` 8 (0 à 32 roues, `ThrusterDesc`), opcode `SET_THRUSTERS`, `SET_PARAMETERS` de 232 octets (la
 /// poussée de chaque propulseur), bloc d'état en version 8 et section `ThrusterReport` de `SIM_OUT` (schéma 12), après les
 /// couplages. 51 depuis l'état des couplages (ADR-201 D1, D2) :
@@ -109,7 +111,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 52;
+pub const AXION_ABI_VERSION: u32 = 53;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2579,7 +2581,9 @@ pub unsafe extern "C" fn axion_sim_collect(
                     + CouplingState::SECTION_HEADER_BYTES
                     + reports.couplings.len() * CouplingState::BYTES
                     + ThrusterReport::SECTION_HEADER_BYTES
-                    + reports.thrusters.len() * ThrusterReport::BYTES,
+                    + reports.thrusters.len() * ThrusterReport::BYTES
+                    + BodyEnvironment::SECTION_HEADER_BYTES
+                    + reports.environments.len() * BodyEnvironment::BYTES,
             );
             for state in states {
                 state.write_le(&mut sim_out_bytes);
@@ -2602,6 +2606,9 @@ pub unsafe extern "C" fn axion_sim_collect(
             CouplingState::write_section(&reports.couplings, &mut sim_out_bytes);
             // ADR-204 D3 : les propulseurs suivent (schéma 12).
             ThrusterReport::write_section(&reports.thrusters, &mut sim_out_bytes);
+            // ADR-204 D5 : l'environnement de chaque corps, au rang de son état, suit (schéma 13).
+            debug_assert_eq!(states.len(), reports.environments.len());
+            BodyEnvironment::write_section(&reports.environments, &mut sim_out_bytes);
             let mut events_bytes = Vec::new();
             for event in &events {
                 event.write_le(&mut events_bytes);

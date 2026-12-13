@@ -36,6 +36,19 @@ Feuille de route (ADR-205, amendement A91) :
   parcourus sont divisés par l'échelle.
   Rien n'est encore codé.
 
+M5b (en cours), ADR-204, tranche 3 :
+
+- Les sources d'attitude et de joint (R-1098, amendement A103) : `body.yaw | pitch | roll | linear_speed |
+  angular_speed | on_ground | in_fluid`, et au schéma 12 `body.vertical_speed | altitude | immersion`,
+  `body.<corps>.<champ>`, `joint.<nom>.torque | broken`, en plus de `joint.<nom>.position | velocity | force | jammed`.
+  Toutes se lisent par les pistes, `Assembly.source` et `VehicleView.source`, au serveur, au client qui prédit et chez un
+  passager ; `VehicleView.body()` et `body(nom)` rendent une `BodyView` typée. Les conventions de signe sont dans
+  l'ANNEXE A.4 (un nez qui monte : tangage positif).
+- Les autres joueurs voient bouger ce que les pistes et les jauges affichent : le serveur n'envoie que ces lectures.
+- `/axion sources <cible> [préfixe]` liste les sources d'une assembly et leur valeur au serveur.
+- Frontières : `SIM_OUT` 13 (`JointState` de 32 octets, section `BodyEnvironment`, `TOUCHING_GROUND` posé), ABI 53,
+  protocole AXION-25 (descripteur d'états 19).
+
 M5b (en cours), ADR-204, tranche 2 :
 
 - Le véhicule sans roue (R-1096, R-1097) : au schéma 12, `"kind": "vehicle"` sans roue se simule, se monte, se conduit,

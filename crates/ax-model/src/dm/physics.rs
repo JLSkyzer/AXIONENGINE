@@ -651,6 +651,74 @@ impl BodyState {
     }
 }
 
+/// Ce que le dernier pas sait de l'environnement d'un corps (ADR-204 D5), dans `SIM_OUT` après les propulseurs
+/// (schéma 13) : un enregistrement par [`BodyState`], dans le même ordre.
+///
+/// **Disposition figée** : 8 octets, alignement 4 — la part immergée, puis 4 octets réservés, à zéro. Une section à
+/// part plutôt que des bits libres des drapeaux de `BodyState` : un champ ne change pas de sens selon ses bits.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyEnvironment {
+    /// Part immergée du corps, de 0 à 1 : celle de l'échantillonnage qui pose `IN_FLUID` (§10.6), nulle hors fluide.
+    pub immersion: f32,
+    /// Réservé, à zéro.
+    pub _reserved: u32,
+}
+
+impl BodyEnvironment {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 8;
+
+    /// Taille de l'en-tête de la section dans `SIM_OUT` : leur nombre et 4 octets réservés.
+    pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Un corps hors de tout fluide.
+    pub const DRY: Self = Self {
+        immersion: 0.0,
+        _reserved: 0,
+    };
+
+    /// Écrit l'enregistrement en little-endian, dans sa disposition figée, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.immersion.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+    }
+
+    /// Lit un enregistrement au début de `bytes` ; `None` s'il en manque.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        Some(Self {
+            immersion: f32::from_le_bytes(bytes[..4].try_into().expect("borne")),
+            _reserved: 0,
+        })
+    }
+
+    /// Écrit la section de `SIM_OUT` à la fin de `out` : leur nombre, 4 octets réservés, puis chacun.
+    ///
+    /// # Panics
+    ///
+    /// Au-delà de `u32::MAX` corps.
+    pub fn write_section(bodies: &[Self], out: &mut Vec<u8>) {
+        let count = u32::try_from(bodies.len()).expect("au plus u32::MAX corps");
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        for body in bodies {
+            body.write_le(out);
+        }
+    }
+
+    /// Lit la section au début de `bytes` ; `None` si elle est tronquée.
+    #[must_use]
+    pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
+        let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
+        let records = bytes.get(Self::SECTION_HEADER_BYTES..)?;
+        (0..count)
+            .map(|rank| Self::read_le(records.get(rank.checked_mul(Self::BYTES)?..)?))
+            .collect()
+    }
+}
+
 /// Description d'un corps (DM-08, §3.8), portée par `CREATE_ASSEMBLY` (ADR-130).
 ///
 /// Masse, centre de masse et inertie **déclarés** priment sur ceux que les
@@ -1111,6 +1179,40 @@ mod tests {
         assert_eq!(offset_of!(BodyState, ang_vel), 60);
         assert_eq!(offset_of!(BodyState, flags), 72);
         assert_eq!(offset_of!(BodyState, node), 76);
+    }
+
+    #[test]
+    fn body_environment_disposition_figee() {
+        // ADR-204 D5 : 8 octets, alignement 4 ; la part immergée, puis 4 octets à zéro.
+        use core::mem::{align_of, size_of};
+        assert_eq!(size_of::<BodyEnvironment>(), BodyEnvironment::BYTES);
+        assert_eq!(align_of::<BodyEnvironment>(), 4);
+        let wet = BodyEnvironment {
+            immersion: 0.625,
+            _reserved: 0,
+        };
+        let mut bytes = Vec::new();
+        wet.write_le(&mut bytes);
+        assert_eq!(bytes.len(), BodyEnvironment::BYTES);
+        assert_eq!(bytes[..4], 0.625f32.to_le_bytes());
+        assert_eq!(bytes[4..], [0u8; 4]);
+        assert_eq!(BodyEnvironment::read_le(&bytes), Some(wet));
+        assert_eq!(BodyEnvironment::read_le(&bytes[..7]), None);
+        let mut section = Vec::new();
+        BodyEnvironment::write_section(&[wet, BodyEnvironment::DRY], &mut section);
+        assert_eq!(
+            section.len(),
+            BodyEnvironment::SECTION_HEADER_BYTES + 2 * BodyEnvironment::BYTES
+        );
+        assert_eq!(section[..4], 2u32.to_le_bytes());
+        assert_eq!(
+            BodyEnvironment::read_section(&section),
+            Some(vec![wet, BodyEnvironment::DRY])
+        );
+        assert_eq!(
+            BodyEnvironment::read_section(&section[..section.len() - 1]),
+            None
+        );
     }
 
     #[test]

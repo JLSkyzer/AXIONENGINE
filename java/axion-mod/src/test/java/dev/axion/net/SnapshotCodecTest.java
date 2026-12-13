@@ -240,7 +240,9 @@ class SnapshotCodecTest {
                 "descripteur 16, antérieur aux moteurs électriques (ADR-182 D5)");
         assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(17).varUInt(0).toByteArray(),
                 "descripteur 17, antérieur aux entités portées (ADR-184)");
-        assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(19).varUInt(0).toByteArray(),
+        assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(18).varUInt(0).toByteArray(),
+                "descripteur 18, antérieur aux lectures envoyées (ADR-204 D6)");
+        assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(20).varUInt(0).toByteArray(),
                 "autre descripteur");
         assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(v)
                 .varUInt(SnapshotMessage.MAX_ENTRIES + 1).toByteArray(), "trop d'entrées");
@@ -1013,5 +1015,44 @@ class SnapshotCodecTest {
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(trop), "une annoncée de trop");
         byte[] tronque = Arrays.copyOf(sain, sain.length - 1);
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(tronque), "tronqué");
+    }
+
+    @Test
+    @DisplayName("ADR-204 D6 : les lectures traversent le fil, n'en repartent pas inchangées, et un rang hors d'ordre ou"
+            + " une valeur non finie sont refusés")
+    void lesLecturesEnvoyees() throws MalformedPacketException {
+        AssemblyState base = etat(10.0, 64.0, -3.0, 0f, false)
+                .withReadings(AssemblyState.Readings.of(new float[] {1f, 5400.5f, -0.25f}));
+        SnapshotMessage complet = new SnapshotMessage(1, 20L, SnapshotMessage.DESCRIPTOR_VERSION,
+                List.of(SnapshotMessage.Entry.full(4, base)));
+        byte[] fil = complet.encode();
+        assertEquals(fil.length, SnapshotMessage.headerSize(1, 20L, 1)
+                + SnapshotMessage.encodedSize(complet.entries().get(0)), "la taille annoncée est celle du fil");
+        AssemblyState lu = SnapshotMessage.decode(fil).entries().get(0).resolve(null);
+        assertEquals(base.readings(), lu.readings());
+        assertEquals(java.util.Map.of("a", 1f, "b", 5400.5f, "c", -0.25f),
+                lu.readings().named(List.of("a", "b", "c")));
+        // Inchangées, elles ne repartent pas en delta ; changées, si.
+        assertNull(SnapshotMessage.Entry.delta(4, 1, base, base).readings());
+        AssemblyState change = base.withReadings(AssemblyState.Readings.of(new float[] {0f, 5400.5f, -0.25f}));
+        SnapshotMessage.Entry delta = SnapshotMessage.Entry.delta(4, 1, base, change);
+        assertEquals(change.readings(), delta.readings());
+        assertEquals(change, delta.resolve(base));
+        assertEquals(base.readings(), SnapshotMessage.Entry.delta(4, 1, base, etat(10.0, 64.0, -3.0, 0f, false)
+                .withReadings(base.readings())).resolve(base).readings());
+        // Refusés : deux rangs hors d'ordre, une valeur non finie.
+        byte[] desordre = new SnapshotMessage(1, 20L, SnapshotMessage.DESCRIPTOR_VERSION, List.of(
+                SnapshotMessage.Entry.full(4, base))).encode();
+        // Le rang de la première lecture, ses deux octets à 5 : 1285 quel que soit l'ordre des octets, après lui 1.
+        int lectures = desordre.length - 3 * 6;
+        desordre[lectures] = 5;
+        desordre[lectures + 1] = 5;
+        assertRefuse(desordre, "rangs hors d'ordre");
+        byte[] infinie = fil.clone();
+        // Quatre octets à 0xFF : un NaN dans les deux ordres d'octets.
+        Arrays.fill(infinie, infinie.length - 4, infinie.length, (byte) 0xFF);
+        assertRefuse(infinie, "valeur non finie");
+        assertThrows(IllegalArgumentException.class, () -> new AssemblyState.Readings(new int[] {2, 1},
+                new float[] {0f, 0f}));
     }
 }

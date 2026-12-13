@@ -620,6 +620,168 @@ fn adr151_jam_joint_et_break_joint_visent_un_joint_par_son_rang() {
         .any(|event| event.kind == event_kind::JOINT_BROKEN && event.data == 4));
 }
 
+/// Une assembly sans pesanteur : racine statique à l'origine, second corps à deux blocs sur X, déplacé de `moved` et
+/// tourné de `turn` depuis cette pose de definition, reliés par un joint `kind` ancré à l'origine de la racine, son axe
+/// X sur `axis` ; rend le pilote, ses corps et l'état du joint avant tout pas.
+fn joint_pose(
+    kind: JointKind,
+    axis: Vec3,
+    moved: Vec3,
+    turn: Quat,
+) -> (SimDriver, Vec<BodyId>, ax_model::dm::joints::JointState) {
+    let b_at = Vec3::new(2.0, 0.0, 0.0);
+    let mut driver = pilote(128.0, 2048);
+    let mut racine = corps(0, Vec3::ZERO);
+    racine.kind = BodyKind::Static;
+    racine.desc = BodyDesc::undeclared(0);
+    let mut second = corps(1, b_at + moved);
+    second.rotation = turn;
+    let mut joint = soudure(0, 1, b_at);
+    let frame = Quat::from_rotation_arc(Vec3::X, axis.normalize());
+    joint.spec.kind = kind;
+    joint.spec.frame_a = (Vec3::ZERO, frame);
+    joint.spec.frame_b = (-b_at, frame);
+    joint.spec.max_length = 10.0;
+    joint.spec.rest_length = 1.0;
+    let ids = driver
+        .create_assembly_bodies(
+            0,
+            ASSEMBLY,
+            spawn([0.0, 64.0, 0.0], Quat::IDENTITY),
+            &[racine, second],
+            &[joint],
+            CollisionGroups::ALL,
+            0.0,
+            false,
+        )
+        .expect("assembly valide");
+    let etats = driver.collect_reports().joints;
+    assert_eq!(etats.len(), 1);
+    (driver, ids, etats[0])
+}
+
+fn proche(mesure: f32, attendu: f32, quoi: &str) {
+    assert!(
+        (mesure - attendu).abs() < 1e-4,
+        "{quoi} : {mesure}, attendu {attendu}"
+    );
+}
+
+#[test]
+fn adr204_la_position_d_une_charniere_suit_son_sens_direct() {
+    // ADR-204 D5 : l'angle du second repère autour de l'axe X du premier, depuis la pose de la definition, positif
+    // dans le sens direct, ramené dans ]−π ; π].
+    for (axe, angle) in [
+        (Vec3::X, 0.5f32),
+        (Vec3::X, -0.5),
+        (Vec3::Z, 0.3),
+        (Vec3::Y, -1.2),
+        (Vec3::X, 3.0),
+    ] {
+        let (_, _, etat) = joint_pose(
+            JointKind::Revolute,
+            axe,
+            Vec3::ZERO,
+            Quat::from_axis_angle(axe, angle),
+        );
+        proche(etat.position, angle, "angle de la charnière");
+        proche(etat.velocity, 0.0, "au repos");
+    }
+    // Au-delà d'un demi-tour, l'angle revient de l'autre côté.
+    let (_, _, etat) = joint_pose(
+        JointKind::Revolute,
+        Vec3::X,
+        Vec3::ZERO,
+        Quat::from_rotation_x(std::f32::consts::PI + 0.2),
+    );
+    proche(
+        etat.position,
+        0.2 - std::f32::consts::PI,
+        "ramené dans ]−π ; π]",
+    );
+    // À la pose de la definition, 0.
+    let (_, _, etat) = joint_pose(JointKind::Revolute, Vec3::Z, Vec3::ZERO, Quat::IDENTITY);
+    proche(etat.position, 0.0, "à la pose de la definition");
+}
+
+#[test]
+fn adr204_la_vitesse_d_une_charniere_est_signee_sur_son_axe() {
+    // Une impulsion hors du centre fait tourner le second corps : la vitesse du joint est sa vitesse angulaire
+    // relative projetée sur l'axe, du signe de la rotation.
+    let (mut driver, ids, _) = joint_pose(JointKind::Revolute, Vec3::Z, Vec3::ZERO, Quat::IDENTITY);
+    let world = driver.world_mut(0).unwrap();
+    world.apply_impulse(
+        ids[1],
+        Vec3::new(0.0, 500.0, 0.0),
+        Vec3::new(0.5, 0.0, 0.0),
+        true,
+    );
+    let spin = world.angular_velocity(ids[1]).unwrap();
+    assert!(spin.z > 0.1, "le corps tourne autour de +Z : {spin}");
+    let etat = driver.collect_reports().joints[0];
+    proche(etat.velocity, spin.z, "vitesse sur l'axe");
+}
+
+#[test]
+fn adr204_la_position_d_une_glissiere_et_d_une_corde() {
+    // Une glissière le long de Y : le second corps posé 0,4 bloc plus haut que sa pose de definition.
+    let (mut driver, ids, _) =
+        joint_pose(JointKind::Prismatic, Vec3::Y, Vec3::ZERO, Quat::IDENTITY);
+    let world = driver.world_mut(0).unwrap();
+    world.apply_impulse(ids[1], Vec3::new(0.0, -300.0, 0.0), Vec3::ZERO, false);
+    let descente = world.velocity(ids[1]).unwrap().y;
+    assert!(descente < -0.1, "{descente}");
+    let etat = driver.collect_reports().joints[0];
+    proche(etat.position, 0.0, "à sa pose de definition");
+    proche(etat.velocity, descente, "dérivée du déplacement");
+    let (_, _, etat) = joint_pose(
+        JointKind::Prismatic,
+        Vec3::Y,
+        Vec3::new(0.0, 0.4, 0.0),
+        Quat::IDENTITY,
+    );
+    proche(etat.position, 0.4, "déplacement le long de l'axe");
+    let (_, _, etat) = joint_pose(
+        JointKind::Prismatic,
+        Vec3::Y,
+        Vec3::new(0.0, -0.25, 0.0),
+        Quat::IDENTITY,
+    );
+    proche(etat.position, -0.25, "négatif en sens inverse");
+    // Une corde : la distance des ancrages, ici écartés de 0,5 bloc.
+    let (mut driver, ids, etat) = joint_pose(
+        JointKind::Rope,
+        Vec3::X,
+        Vec3::new(0.0, 0.0, 0.5),
+        Quat::IDENTITY,
+    );
+    proche(etat.position, 0.5, "distance des ancrages");
+    let world = driver.world_mut(0).unwrap();
+    world.apply_impulse(ids[1], Vec3::new(0.0, 0.0, 400.0), Vec3::ZERO, false);
+    let eloigne = world.velocity(ids[1]).unwrap().z;
+    let etat = driver.collect_reports().joints[0];
+    proche(etat.velocity, eloigne, "la corde s'allonge");
+}
+
+#[test]
+fn adr204_une_rotule_mesure_l_angle_de_sa_rotation() {
+    let axe = Vec3::new(1.0, 2.0, -0.5).normalize();
+    let (_, _, etat) = joint_pose(
+        JointKind::Spherical,
+        Vec3::X,
+        Vec3::ZERO,
+        Quat::from_axis_angle(axe, -0.7),
+    );
+    proche(etat.position, 0.7, "angle de la rotation, sans signe");
+    let (_, _, etat) = joint_pose(
+        JointKind::Fixed,
+        Vec3::X,
+        Vec3::ZERO,
+        Quat::from_rotation_y(0.4),
+    );
+    proche(etat.position, 0.0, "un joint fixe ne bouge pas");
+}
+
 #[test]
 fn adr151_jam_joint_ne_vise_que_le_joint_de_l_assembly_nommee() {
     // Deux assemblies, chacune une charnière de même rang : gripper l'une laisse l'autre libre.

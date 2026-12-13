@@ -1257,4 +1257,51 @@ class DefinitionSchemaTest {
         hors.add("interaction", JsonParser.parseString(String.format(action, "{\"set_wear\": {\"value\": 1.5}}")));
         assertThrows(DefinitionException.class, () -> read(hors), "une usure de 0 à 1");
     }
+
+    @Test
+    @DisplayName("ADR-204 D5 : au schéma 12, body.<champ> s'étend, body.<corps>.<champ> et joint.<n>.torque|broken"
+            + " existent ; avant, refusés ; un corps inconnu est refusé")
+    void lesSourcesDuCorpsEtDesJointsAuSchema12() {
+        String piste = "{\"node\": \"body\", \"channel\": \"rotation\", \"axis\": \"x\", \"source\": \"%s\"}";
+        List<String> nouvelles = List.of("body.vertical_speed", "body.altitude", "body.immersion", "body.chassis.pitch",
+                "body.chassis.on_ground", "joint.hood_hinge.torque", "joint.hood_hinge.broken");
+        for (int schema : new int[] {11, 12}) {
+            JsonObject anciennes = grue();
+            anciennes.addProperty("schema", schema);
+            JsonArray pistes = new JsonArray();
+            for (String source : List.of("body.pitch", "body.on_ground", "joint.hood_hinge.position")) {
+                pistes.add(JsonParser.parseString(String.format(piste, source)));
+            }
+            anciennes.add("procedural", pistes);
+            assertDoesNotThrow(() -> read(anciennes), "les sources de la V1.0, au schéma " + schema);
+            for (String source : nouvelles) {
+                JsonObject root = grue();
+                root.addProperty("schema", schema);
+                JsonArray une = new JsonArray();
+                une.add(JsonParser.parseString(String.format(piste, source)));
+                root.add("procedural", une);
+                if (schema == 12) {
+                    assertDoesNotThrow(() -> read(root), source + " au schéma 12");
+                } else {
+                    DefinitionException refus = assertThrows(DefinitionException.class, () -> read(root),
+                            source + " au schéma 11");
+                    assertTrue(refus.path().startsWith("$.procedural["), refus.path());
+                }
+            }
+        }
+        JsonObject inconnu = grue();
+        inconnu.addProperty("schema", 12);
+        JsonArray une = new JsonArray();
+        une.add(JsonParser.parseString(String.format(piste, "body.grue.pitch")));
+        inconnu.add("procedural", une);
+        assertThrows(DefinitionException.class, () -> read(inconnu), "un corps que la definition n'a pas");
+    }
+
+    /** Une definition minimale à deux corps et une charnière, sans schéma posé. */
+    private static JsonObject grue() {
+        return JsonParser.parseString("{\"schema\": 1, \"asset\": \"mymod:models/pickup.glb\", \"kind\": \"articulated\","
+                + " \"bodies\": [{\"name\": \"chassis\", \"root_node\": \"body\"}],"
+                + " \"joints\": [{\"name\": \"hood_hinge\", \"type\": \"revolute\", \"a\": \"chassis\","
+                + " \"b_node\": \"hood\", \"axis\": [1, 0, 0]}]}").getAsJsonObject();
+    }
 }

@@ -26,7 +26,7 @@ voir la section M4.
 voir la section M5.
 **Jalon courant : M5b** (hors roues, avant M6) : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
 séquencé par Killian (A88) ; chantier 1 en cours (ADR-204 accepté, A89) — voir la section M5b.
-Valeurs du jour : ABI 52, protocole `AXION-24`, schéma de definition 12, `DEFN` 8, schéma NBT 7.
+Valeurs du jour : ABI 53, protocole `AXION-25`, schéma de definition 12, `DEFN` 8, schéma NBT 7, `SIM_OUT` 13.
 
 **CI disponible de nouveau depuis le 2026-10-03** : le dépôt est public, les jobs GitHub
 Actions sont gratuits sur les quatre plateformes de la matrice (run 37147205392, vert). En
@@ -4628,7 +4628,8 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       · laissé (précision de la tranche 2) : un moteur électrique couplé aux propulseurs
         (`electric_motors[].coupling.thrusters`, D2) — refusé sans roue ; vient avec l'hélice du chantier 6 (CAP-18).
       · T-415, T-416, T-417 sur la luge : la campagne de prédiction (tranche 5).
-    - [ ] tranche 3 : sources `body.*` et `joint.*`, `BodyView`, réplication, `/axion sources`
+    - [x] tranche 3 : sources `body.*` et `joint.*`, `BodyView`, réplication, `/axion sources` (A103) : `SIM_OUT` 13,
+      ABI 53, AXION-25 ; T-337 au banc Java et natif. Voir la précision de la tranche 3 d'ADR-204.
     - [ ] tranche 4 : corps nommé (API, contrôleurs, `SET_BODY_FORCES`, overlay `forces`)
     - [ ] tranche 5 : grille D7, mutations, coûts, T-327, T-415, T-416 sur l'engin sans roue
   - [ ] 2. origine flottante (CAP-82) ; échelle des distances (CAP-113, A102)

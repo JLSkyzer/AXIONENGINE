@@ -29,6 +29,7 @@ import java.util.Set;
  * paramètres : tick d'effet varulong | n varuint | n × (cause utf8 | paramètre utf8 | opération u8 | origine u8
  *              | quantité f64)
  * portées : n varuint | n × (identifiant réseau varuint | corps u8 | place 3 × varint zigzag au 1/256 de bloc)
+ * lectures : n u8 | n × (rang u16 | valeur f32)
  * </pre>
  *
  * <p>Une entrée en delta nomme la séquence du snapshot qui portait sa base : le client vérifie qu'il la
@@ -51,8 +52,9 @@ import java.util.Set;
  * (descripteur 6, ADR-167 D8, {@link AssemblyState.Modifiers}) : dans l'ordre de leur pose, l'opération à son rang
  * dans {@link Modifier.Operation}, l'origine à son code de {@link AssemblyState.Posed}, la quantité bit pour bit.
  *
- * <p>Les entités qu'une assembly porte (descripteur 18, ADR-184 D1) terminent l'entrée, entières quand elles ont
- * changé depuis la base ({@link AssemblyState.Carried}).
+ * <p>Les entités qu'une assembly porte (descripteur 18, ADR-184 D1) suivent, entières quand elles ont changé depuis la
+ * base ({@link AssemblyState.Carried}). Les lectures que les autres clients ne calculent pas (descripteur 19, ADR-204 D6)
+ * terminent l'entrée, de même ({@link AssemblyState.Readings}).
  *
  * @param sequence numéro du snapshot chez l'émetteur, à partir de 1
  * @param serverTick tick du serveur dont il porte les états
@@ -62,7 +64,7 @@ import java.util.Set;
 public record SnapshotMessage(int sequence, long serverTick, int descriptor, List<Entry> entries) {
 
     /**
-     * Le descripteur d'états procéduraux (ADR-150 D6) : 18 depuis les entités qu'une assembly porte (ADR-184 D1) ;
+     * Le descripteur d'états procéduraux (ADR-150 D6) : 19 depuis les lectures envoyées (ADR-204 D6) ; 18 depuis les entités qu'une assembly porte (ADR-184 D1) ;
      * 17 depuis les moteurs électriques du véhicule (ADR-182 D5) ;
      * 16 depuis les 4 réserves d'énergie du véhicule (ADR-182) ; 13
      * à 15 pour son énergie, l'usure de ses pneus et son mouillé (ADR-176) ; 12 depuis le compte des capteurs (ADR-174 D5) ; 11 depuis les variables par siège (ADR-174 D2) ; 10 depuis le masque de nodes d'une couche d'animation
@@ -72,7 +74,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
      * l'état du véhicule et les drapeaux sur 16 bits (5, ADR-163 D1), les roues (4, ADR-159 D9), l'animation (3,
      * ADR-155), les corps autres que le corps racine et les joints (2, ADR-151 D8).
      */
-    public static final int DESCRIPTOR_VERSION = 18;
+    public static final int DESCRIPTOR_VERSION = 19;
 
     /**
      * La longueur maximale d'une cause ou d'un nom de paramètre sur le fil, en octets : {@link Modifier#MAX_LENGTH}
@@ -98,9 +100,10 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
     static final int FLAG_NODES = 4096;
     static final int FLAG_SENSORS = 8192;
     static final int FLAG_CARRIED = 16384;
+    static final int FLAG_READINGS = 32768;
     private static final int KNOWN_FLAGS = FLAG_FULL | FLAG_VELOCITY | FLAG_BOUNDS | FLAG_SLEEPING | FLAG_BODIES
             | FLAG_JOINTS | FLAG_ANIMATION | FLAG_WHEELS | FLAG_VEHICLE | FLAG_VARIABLES | FLAG_PARAMETERS
-            | FLAG_LINKS | FLAG_NODES | FLAG_SENSORS | FLAG_CARRIED;
+            | FLAG_LINKS | FLAG_NODES | FLAG_SENSORS | FLAG_CARRIED | FLAG_READINGS;
 
     /** Copie les entrées. */
     public SnapshotMessage {
@@ -133,6 +136,8 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
      * @param sensors comptes des capteurs, ou {@code null} : ceux de la base, aucun pour une entrée complète
      *     (ADR-174 D5)
      * @param carried entités portées, ou {@code null} : celles de la base, aucune pour une entrée complète (ADR-184 D1)
+     * @param readings lectures envoyées, ou {@code null} : celles de la base, aucune pour une entrée complète (ADR-204
+     *     D6)
      */
     public record Entry(
             int handle,
@@ -154,11 +159,23 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
             AssemblyState.Links links,
             NodeStates nodes,
             AssemblyState.SensorCounts sensors,
-            AssemblyState.Carried carried) {
+            AssemblyState.Carried carried,
+            AssemblyState.Readings readings) {
 
         /** Copie les corps. */
         public Entry {
             bodies = bodies == null ? null : List.copyOf(bodies);
+        }
+
+        /** Une entrée sans lecture dite : celles de la base, aucune pour une entrée complète. */
+        public Entry(int handle, int base, long x, long y, long z, int rotation, AssemblyState.Velocity velocity,
+                AssemblyState.Bounds bounds, boolean sleeping, List<AssemblyState.Body> bodies,
+                AssemblyState.JointBits joints, AnimationLayers animation, AssemblyState.Wheels wheels,
+                AssemblyState.Vehicle vehicle, AssemblyState.VariableValues variables,
+                AssemblyState.Modifiers parameters, AssemblyState.Links links, NodeStates nodes,
+                AssemblyState.SensorCounts sensors, AssemblyState.Carried carried) {
+            this(handle, base, x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels,
+                    vehicle, variables, parameters, links, nodes, sensors, carried, null);
         }
 
         /** Une entrée sans entité portée dite : celles de la base, aucune pour une entrée complète. */
@@ -265,7 +282,8 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                     AssemblyState.Links.NONE.equals(state.links()) ? null : state.links(),
                     NodeStates.NONE.equals(state.nodes()) ? null : state.nodes(),
                     AssemblyState.SensorCounts.NONE.equals(state.sensors()) ? null : state.sensors(),
-                    AssemblyState.Carried.NONE.equals(state.carried()) ? null : state.carried());
+                    AssemblyState.Carried.NONE.equals(state.carried()) ? null : state.carried(),
+                    AssemblyState.Readings.NONE.equals(state.readings()) ? null : state.readings());
         }
 
         /**
@@ -299,8 +317,10 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
             NodeStates nodes = state.nodes().equals(base.nodes()) ? null : state.nodes();
             AssemblyState.SensorCounts sensors = state.sensors().equals(base.sensors()) ? null : state.sensors();
             AssemblyState.Carried carried = state.carried().equals(base.carried()) ? null : state.carried();
+            AssemblyState.Readings readings = state.readings().equals(base.readings()) ? null : state.readings();
             return new Entry(handle, baseSequence, dx, dy, dz, state.rotation(), velocity, bounds, state.sleeping(),
-                    bodies, joints, animation, wheels, vehicle, variables, parameters, links, nodes, sensors, carried);
+                    bodies, joints, animation, wheels, vehicle, variables, parameters, links, nodes, sensors, carried,
+                    readings);
         }
 
         /**
@@ -320,7 +340,8 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                         links == null ? AssemblyState.Links.NONE : links,
                         nodes == null ? NodeStates.NONE : nodes,
                         sensors == null ? AssemblyState.SensorCounts.NONE : sensors,
-                        carried == null ? AssemblyState.Carried.NONE : carried);
+                        carried == null ? AssemblyState.Carried.NONE : carried,
+                        readings == null ? AssemblyState.Readings.NONE : readings);
             }
             return new AssemblyState(base.x() + x, base.y() + y, base.z() + z, rotation,
                     velocity == null ? base.velocity() : velocity, bounds == null ? base.bounds() : bounds, sleeping,
@@ -329,7 +350,8 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                     vehicle == null ? base.vehicle() : vehicle, variables == null ? base.variables() : variables,
                     parameters == null ? base.parameters() : parameters,
                     links == null ? base.links() : links, nodes == null ? base.nodes() : nodes,
-                    sensors == null ? base.sensors() : sensors, carried == null ? base.carried() : carried);
+                    sensors == null ? base.sensors() : sensors, carried == null ? base.carried() : carried,
+                    readings == null ? base.readings() : readings);
         }
 
         private static boolean fitsInt(long value) {
@@ -363,7 +385,8 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                 + (entry.links() != null ? linksSize(entry.links()) : 0)
                 + (entry.nodes() != null ? entry.nodes().encodedSize() : 0)
                 + (entry.sensors() != null ? sensorsSize(entry.sensors()) : 0)
-                + (entry.carried() != null ? carriedSize(entry.carried()) : 0);
+                + (entry.carried() != null ? carriedSize(entry.carried()) : 0)
+                + (entry.readings() != null ? 1 + entry.readings().count() * (Short.BYTES + Float.BYTES) : 0);
     }
 
     private static int linksSize(AssemblyState.Links links) {
@@ -455,7 +478,8 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                     | (entry.links() != null ? FLAG_LINKS : 0)
                     | (entry.nodes() != null ? FLAG_NODES : 0)
                     | (entry.sensors() != null ? FLAG_SENSORS : 0)
-                    | (entry.carried() != null ? FLAG_CARRIED : 0);
+                    | (entry.carried() != null ? FLAG_CARRIED : 0)
+                    | (entry.readings() != null ? FLAG_READINGS : 0);
             writer.varUInt(entry.handle()).u16(flags);
             if (entry.full()) {
                 writer.i64(entry.x()).i64(entry.y()).i64(entry.z());
@@ -510,6 +534,15 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
             }
             if (entry.carried() != null) {
                 writeCarried(writer, entry.carried());
+            }
+            if (entry.readings() != null) {
+                // ADR-204 D6 : le nombre de lectures, puis le rang et la valeur de chacune.
+                int[] ranks = entry.readings().ranks();
+                float[] values = entry.readings().values();
+                writer.u8(ranks.length);
+                for (int at = 0; at < ranks.length; at++) {
+                    writer.u16(ranks[at]).f32(values[at]);
+                }
             }
         }
         return writer.toByteArray();
@@ -584,8 +617,10 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
             NodeStates nodes = (flags & FLAG_NODES) == 0 ? null : NodeStates.read(reader, handle);
             AssemblyState.SensorCounts sensors = (flags & FLAG_SENSORS) == 0 ? null : readSensors(reader, handle);
             AssemblyState.Carried carried = (flags & FLAG_CARRIED) == 0 ? null : readCarried(reader, handle);
+            AssemblyState.Readings readings = (flags & FLAG_READINGS) == 0 ? null : readReadings(reader, handle);
             entries.add(new Entry(handle, base, x, y, z, rotation, velocity, bounds, (flags & FLAG_SLEEPING) != 0,
-                    bodies, joints, animation, wheels, vehicle, variables, parameters, links, nodes, sensors, carried));
+                    bodies, joints, animation, wheels, vehicle, variables, parameters, links, nodes, sensors, carried,
+                    readings));
         }
         reader.expectEnd();
         return new SnapshotMessage(sequence, serverTick, descriptor, entries);
@@ -650,6 +685,25 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
         }
         try {
             return new AssemblyState.SensorCounts(List.of(counts));
+        } catch (IllegalArgumentException refused) {
+            throw new MalformedPacketException("entité " + handle + " : " + refused.getMessage());
+        }
+    }
+
+    /** Les lectures d'une entrée : rangs strictement croissants, valeurs finies (R-1650). */
+    private static AssemblyState.Readings readReadings(WireReader reader, int handle) throws MalformedPacketException {
+        int count = reader.u8();
+        int[] ranks = new int[count];
+        float[] values = new float[count];
+        for (int at = 0; at < count; at++) {
+            ranks[at] = reader.u16();
+            values[at] = reader.f32();
+            if (!Float.isFinite(values[at])) {
+                throw new MalformedPacketException("entité " + handle + " : lecture " + ranks[at] + " non finie");
+            }
+        }
+        try {
+            return new AssemblyState.Readings(ranks, values);
         } catch (IllegalArgumentException refused) {
             throw new MalformedPacketException("entité " + handle + " : " + refused.getMessage());
         }

@@ -71,4 +71,26 @@ public interface VehicleView {
     default double source(String name) {
         throw new UnsupportedOperationException("source : cette vue ne lit pas les sources procédurales");
     }
+
+    /**
+     * {@return son corps racine au début du tick (ADR-204 D5)} : attitude, vitesses dans le monde et dans son repère,
+     * altitude, contact avec le monde et immersion. Son {@link BodyView#onGround()} ne dit que le contact du corps ; la
+     * source {@code body.on_ground} compte aussi les autres corps et les roues qui portent.
+     *
+     * @throws UnsupportedOperationException si cette vue ne lit pas les corps
+     */
+    default BodyView body() {
+        throw new UnsupportedOperationException("body : cette vue ne lit pas les corps");
+    }
+
+    /**
+     * {@return un corps nommé de {@code bodies}, au début du tick (ADR-204 D5)}
+     *
+     * @param name son nom dans la definition
+     * @throws IllegalArgumentException si la definition ne déclare pas de corps de ce nom
+     * @throws UnsupportedOperationException si cette vue ne lit pas les corps
+     */
+    default BodyView body(String name) {
+        throw new UnsupportedOperationException("body : cette vue ne lit pas les corps");
+    }
 }

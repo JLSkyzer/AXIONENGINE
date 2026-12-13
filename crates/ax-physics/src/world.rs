@@ -632,6 +632,9 @@ pub struct BodyReports {
     pub couplings: Vec<ax_model::dm::joints::CouplingState>,
     /// États des propulseurs des véhicules éveillés, après les couplages dans `SIM_OUT` (ADR-204 D3, schéma 12).
     pub thrusters: Vec<ax_model::dm::vehicle::ThrusterReport>,
+    /// L'environnement des mêmes corps que `states`, dans le même ordre, après les propulseurs dans `SIM_OUT`
+    /// (ADR-204 D5, schéma 13).
+    pub environments: Vec<ax_model::dm::physics::BodyEnvironment>,
 }
 
 impl BodyReports {
@@ -646,6 +649,7 @@ impl BodyReports {
         self.attachments.append(&mut other.attachments);
         self.couplings.append(&mut other.couplings);
         self.thrusters.append(&mut other.thrusters);
+        self.environments.append(&mut other.environments);
     }
 }
 
@@ -3018,12 +3022,15 @@ impl PhysicsWorld {
     /// États et emprises sortent de **ce même parcours** : `bounds[i]` est
     /// l'emprise du corps de `states[i]`, par construction.
     ///
-    /// Flags peuplés : SLEEPING, IN_FLUID et CLAMPED (garde-fou R-180 du tick).
-    /// Les autres (TOUCHING_GROUND, DEFORMED, DAMAGED) s'ajouteront avec leur
-    /// source (contacts sol puis M6).
+    /// Flags peuplés : SLEEPING, TOUCHING_GROUND (un contact actif avec une collision du monde au dernier sous-pas,
+    /// ADR-204 D5), IN_FLUID, CLAMPED (garde-fou R-180 du tick) et SUSPENDED. DEFORMED et DAMAGED viendront avec M6. La
+    /// part immergée de chaque corps va à `environments`, au même rang ; elle n'est pas nulle si et seulement si
+    /// IN_FLUID est posé : un seul échantillonnage donne les deux.
     #[must_use]
     pub fn body_reports(&self, origin: &FloatingOrigin) -> BodyReports {
         let mut reports = BodyReports::default();
+        let grounded = self.bodies_touching_world();
+        let fluid = self.fluid.is_some() || !self.fluid_volumes.is_empty();
         for (handle, body) in self.inner.bodies.iter() {
             let id = BodyId::from_handle(handle);
             let identity = match self.identity.get(&id) {
@@ -3061,11 +3068,23 @@ impl PhysicsWorld {
             if self.forced_sleep.contains_key(&id) {
                 flags |= body_state_flags::SUSPENDED;
             }
-            if (self.fluid.is_some() || !self.fluid_volumes.is_empty())
-                && self.body_in_fluid(handle)
-            {
+            let immersion = if fluid {
+                self.body_immersion(handle)
+            } else {
+                0.0
+            };
+            if immersion > 0.0 {
                 flags |= body_state_flags::IN_FLUID;
             }
+            if grounded.contains(&handle) {
+                flags |= body_state_flags::TOUCHING_GROUND;
+            }
+            reports
+                .environments
+                .push(ax_model::dm::physics::BodyEnvironment {
+                    immersion,
+                    _reserved: 0,
+                });
 
             reports.states.push(BodyState {
                 handle: identity.assembly,
@@ -3355,19 +3374,59 @@ impl PhysicsWorld {
             .filter(|assembly| !assembly.is_absent())
     }
 
-    /// Indique si un coin de l'AABB du corps est immergé — dans un volume localisé ou
-    /// sous la surface plate de la dimension (§10.6, R-642). Un coin pris dans un solide
-    /// n'y change rien : il ne compte que si un autre l'est déjà.
-    fn body_in_fluid(&self, handle: RigidBodyHandle) -> bool {
-        self.inner.bodies.get(handle).is_some_and(|body| {
-            sample_immersion(
-                body,
-                &self.inner.colliders,
-                |p| fluid_density_at(&self.fluid_volumes, &self.fluid, p),
-                |_| false,
-            )
-            .is_some()
-        })
+    /// La part immergée d'un corps, de 0 à 1 : celle de ses coins d'AABB dans un volume localisé ou sous la surface
+    /// plate de la dimension (§10.6, R-642, ADR-204 D5). Un coin pris dans un solide n'y change rien : il ne compte que
+    /// si un autre l'est déjà. 0 hors de tout fluide.
+    fn body_immersion(&self, handle: RigidBodyHandle) -> f32 {
+        self.inner
+            .bodies
+            .get(handle)
+            .and_then(|body| {
+                sample_immersion(
+                    body,
+                    &self.inner.colliders,
+                    |p| fluid_density_at(&self.fluid_volumes, &self.fluid, p),
+                    |_| false,
+                )
+            })
+            .map_or(0.0, |immersion| immersion.fraction)
+    }
+
+    /// Les corps qui touchent une collision du monde au dernier sous-pas (ADR-204 D5, DM-08 `TOUCHING_GROUND`) : un
+    /// contact actif — pénétrant, ou qui a porté une impulsion — avec un collider membre du groupe `world` que ne porte
+    /// aucun corps d'assembly (une tuile, le terrain).
+    fn bodies_touching_world(&self) -> HashSet<RigidBodyHandle> {
+        let world_bit = 1u32 << ReservedGroup::World.bit();
+        let is_world = |collider: ColliderHandle| {
+            self.inner.colliders.get(collider).is_some_and(|c| {
+                c.collision_groups().memberships.bits() & world_bit != 0
+                    && c.parent()
+                        .is_none_or(|parent| self.assembly_of(parent).is_none())
+            })
+        };
+        let parent = |collider: ColliderHandle| {
+            self.inner
+                .colliders
+                .get(collider)
+                .and_then(Collider::parent)
+        };
+        let mut grounded = HashSet::new();
+        for pair in self.inner.contact_pairs() {
+            if !pair.has_any_active_contact() {
+                continue;
+            }
+            for (this, other) in [
+                (pair.collider1, pair.collider2),
+                (pair.collider2, pair.collider1),
+            ] {
+                if is_world(other) && !is_world(this) {
+                    if let Some(body) = parent(this) {
+                        grounded.insert(body);
+                    }
+                }
+            }
+        }
+        grounded
     }
 
     /// Multiplie la gravité ressentie par un corps (§10.6, `gravity_scale`).
