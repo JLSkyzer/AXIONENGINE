@@ -4635,7 +4635,7 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
   - [ ] 4. assiette vue (CAP-80)
   - [ ] 5. chargement de la trajectoire (CAP-35)
   - [ ] 6. eau (CAP-18, CAP-62)
-  - [ ] 7. air (CAP-17, CAP-63, CAP-83 ; CAP-89 à CAP-93, amendement A93)
+  - [ ] 7. air (CAP-17, CAP-63, CAP-83 ; CAP-89 à CAP-93, amendement A93 ; CAP-95 et CAP-96, amendement A94)
   - [ ] 8. deux-roues (CAP-19)
   - [ ] 9. joints commandés et surface mobile (CAP-77, CAP-78)
   - [ ] 10. chenilles et charge portée (CAP-61, CAP-34)

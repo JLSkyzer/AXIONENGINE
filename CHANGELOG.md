@@ -18,6 +18,8 @@ Feuille de route (ADR-205, amendement A91) :
   ses variantes. Rien n'est encore codé.
 - En M5b, au chantier de l'air (amendement A93) : rafales, aspiration derrière un véhicule, poussée selon l'air,
   ingestion par un réacteur et température du moteur ; les dégâts d'ingestion en M7. Rien n'est encore codé.
+- En M5b (amendement A94) : un mod pourra fournir les conditions d'environnement selon le lieu et l'instant (météo),
+  et la portance des ailes se réglera à chaud. Rien n'est encore codé.
 
 M5b (en cours), ADR-204, tranche 2 :
 
