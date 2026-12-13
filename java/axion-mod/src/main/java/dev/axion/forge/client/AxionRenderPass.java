@@ -617,6 +617,11 @@ public final class AxionRenderPass {
         }
     }
 
+    /** {@return les flèches de poussée de propulseur que l'overlay {@code forces} a tracées à la dernière image} */
+    public static int debugThrustArrows() {
+        return DEBUG.thrustDrawn();
+    }
+
     /**
      * {@return les plages reçues au dernier tick, comptées par rang d'overlay au §31.4} Les overlays en Java seul
      * y comptent ce qu'ils ont dessiné à la dernière image : {@code network}, {@code lod} et {@code culling} leurs

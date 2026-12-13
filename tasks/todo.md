@@ -4654,10 +4654,15 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
     - [x] tranche 5 (2026-12-13, A109) : grille D7 fermée axe par axe (« Grille relevée » d'ADR-204), mutations, coûts,
       T-327, T-415, T-416, T-417 sur l'engin sans roue ; prédiction d'une force de contrôleur chez un client distant ;
       corrigés au passage : libellés de jauge non traduits, réglage de poussée perdu au renommage d'un propulseur,
-      référence instable de l'essai du joueur sur le bras. Choix appliqués à ratifier : `local/questions-pour-killian.md`.
+      référence instable de l'essai du joueur sur le bras, et (vu au film) la poussée d'un propulseur que l'overlay
+      `forces` ne traçait chez aucun client. Choix appliqués à ratifier : `local/questions-pour-killian.md`.
       · [ ] non mesurés : les octets réseau des lectures de D5, le coût des sources chez le client qui prédit
       · [ ] à surveiller : FORCES (`prediction.py --luge --forces`) vert à p90 0,049 m/s pour 0,05 admis, une passe
       · [ ] T-950 à T-953 (portes) : n'existent pas avant M6, à jouer alors pour `joint.*`
+      · [ ] film de fin de chantier (`local/films/engins-sans-roue-2026-12-13.mp4`) tourné avant la correction de
+        l'overlay : aucune flèche de poussée alors qu'une légende l'annonce. À retourner par
+        `./gradlew :axion-mod:runFilmSansRoue` (environ 2 min de jeu), qui exige désormais ces flèches, critère pas encore
+        joué
   - [ ] 2. origine flottante (CAP-82) ; échelle des distances (CAP-113, A102)
     · [ADR-207](../docs/decisions/ADR-207.md) « proposé » (2026-12-13, aucun code) : des grappes par dimension, chacune
       son origine rebasée au-delà de 1 024 blocs (R-610, R-462) ; `PhysicsEvent.point` en `f64` ; l'échelle des distances

@@ -175,6 +175,7 @@ final class DebugOverlayRenderer {
     private int seatsDrawn;
     private int supportsDrawn;
     private int forcesDrawn;
+    private int thrustDrawn;
 
     /** Couleur de l'emprise d'une assembly retenue, dans {@code culling} (RGB). */
     static final int CULLING_KEPT = 0x40E040;
@@ -300,6 +301,7 @@ final class DebugOverlayRenderer {
         seatsDrawn = 0;
         supportsDrawn = 0;
         forcesDrawn = 0;
+        thrustDrawn = 0;
         boolean forces = overlays.isOn(DebugOverlays.Overlay.FORCES);
         boolean supports = overlays.isOn(DebugOverlays.Overlay.SUPPORTS);
         boolean seats = overlays.isOn(DebugOverlays.Overlay.SEATS);
@@ -384,6 +386,7 @@ final class DebugOverlayRenderer {
             }
             frame.buffers().endBatch(xray);
             forcesDrawn = arrows.size();
+            thrustDrawn = (int) arrows.stream().filter(arrow -> arrow.label().startsWith("poussée ")).count();
             drawLabels(frame, arrows);
         }
         // L'animation, à travers les maillages : la caméra de sa frame moins la caméra courante, en double.
@@ -412,9 +415,9 @@ final class DebugOverlayRenderer {
             AxionEntity entity = assembly.entity();
             AxionEntity.RenderPose shown = entity.renderPose(frame.partialTick());
             dev.axion.definition.Definition definition = entity.readDefinition();
-            dev.axion.net.AssemblyState state = entity.netState();
-            if (definition != null && state != null && state.vehicle() != null) {
-                float[] levels = state.vehicle().thrusters();
+            // Les niveaux de l'état dessiné, interpolé ou prédit, comme la flamme : netState() n'est rempli qu'au serveur.
+            if (definition != null) {
+                float[] levels = shown.vehicle().thrusters();
                 List<com.google.gson.JsonObject> thrusters = dev.axion.definition.Thrusters.declared(definition.root());
                 List<String> nodes = entity.assetNodeNames();
                 for (int rank = 0; rank < Math.min(levels.length, thrusters.size()); rank++) {
@@ -923,6 +926,11 @@ final class DebugOverlayRenderer {
     /** {@return les capteurs dessinés à la dernière frame (ADR-174, axe Diagnostic)} */
     int forcesDrawn() {
         return forcesDrawn;
+    }
+
+    /** {@return les flèches de poussée de propulseur dessinées à la dernière frame, parmi {@link #forcesDrawn}} */
+    int thrustDrawn() {
+        return thrustDrawn;
     }
 
     int supportsDrawn() {

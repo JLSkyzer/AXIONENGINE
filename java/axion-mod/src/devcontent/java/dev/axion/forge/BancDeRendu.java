@@ -528,6 +528,9 @@ public final class BancDeRendu {
     /** ADR-204 D10 : le bras que son contrôleur tient, sous l'overlay {@code forces}. */
     private static AxionEntity brasTenu;
 
+    /** ADR-204 D10 : un propulseur qui pousse à demi en permanence, sous le même overlay. */
+    private static AxionEntity propulseurFixe;
+
     /** ADR-178 D6 : le bras sous le joueur du client, son pilier, et ce que la fenêtre de mesure en a relevé. */
     private static AxionEntity brasPorte;
 
@@ -1174,6 +1177,25 @@ public final class BancDeRendu {
                 mc -> AxionRenderPass.setOverlay(dev.axion.debug.DebugOverlays.Overlay.FORCES, false));
         serveur("retirer le bras tenu", s -> brasTenu.discard());
         jusqua("le bras tenu retiré", 120, mc -> AxionRenderPass.lastFrame().assemblies() == DERRIERE.size() + 1);
+
+        // La poussée d'un propulseur se dessine à son node : un engin posé qu'un propulseur vertical allège sans le
+        // soulever (600 N à demi pour 1570 N de poids). Sans contrôleur, toute flèche tracée ici est la sienne.
+        serveur("poser le propulseur fixe", s -> propulseurFixe = AssembliesDeTest.poser(s.overworld(),
+                "axion:test/propulseur_fixe", positionPanneau(Z_PLAT).add(0.0, 0.5, 0.0), IDENTITE));
+        jusqua("le propulseur fixe rendu et poussant", 120, mc -> AxionRenderPass.lastFrame().assemblies()
+                == DERRIERE.size() + 2 && niveauDeLaPortance() > 0f);
+        une("allumer l'overlay forces sur le propulseur",
+                mc -> AxionRenderPass.setOverlay(dev.axion.debug.DebugOverlays.Overlay.FORCES, true));
+        stabiliser("le propulseur sous l'overlay forces");
+        une("capturer la poussée", mc -> capturer(mc, "adr204_poussee.png"));
+        une("juger ADR-204 D10, la poussée", mc -> RAPPORT.noter("ADR-204 D10 poussee",
+                AxionRenderPass.debugThrustArrows() == 1, "overlay forces : " + AxionRenderPass.debugThrustArrows()
+                        + " flèche(s) de poussée au client, niveau au serveur " + niveauDeLaPortance()));
+        une("éteindre l'overlay forces après la poussée",
+                mc -> AxionRenderPass.setOverlay(dev.axion.debug.DebugOverlays.Overlay.FORCES, false));
+        serveur("retirer le propulseur fixe", s -> propulseurFixe.discard());
+        jusqua("le propulseur fixe retiré", 120,
+                mc -> AxionRenderPass.lastFrame().assemblies() == DERRIERE.size() + 1);
 
         // ADR-163 D3 : un panneau face à la caméra, dont trois variables pilotent l'apparence par ses pistes —
         // l'émission de sa grille, le rouge de son panneau, la visibilité de sa grille. Le serveur les pose ; le
@@ -2906,6 +2928,12 @@ public final class BancDeRendu {
         int forces = brasTenu.controllerForces().size();
         RAPPORT.noter("ADR-204 D10", fleches > 0 && forces > 0, "overlay forces : " + fleches + " flèche(s) tracée(s), "
                 + forces + " force(s) de contrôleur au dernier tick du serveur");
+    }
+
+    /** {@return le niveau du propulseur fixe au serveur, 0 avant son premier rapport} */
+    private static float niveauDeLaPortance() {
+        float[] niveaux = propulseurFixe == null ? new float[0] : propulseurFixe.thrusterLevels();
+        return niveaux.length == 0 ? 0f : niveaux[0];
     }
 
     /** ADR-177 D1 : l'overlay {@code seats} a tracé le siège du joueur assis. */
