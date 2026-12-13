@@ -8245,6 +8245,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A98 | 2026-12-13 | demande de Killian (« oui ajoute l'item et l'onglet créatif en M5b et corrige l'ordre »), sur le point par jalon | CAP-111 en M5b, reprise de la promesse « dès M5 » de CAP-27 ; réparation de CAP-11 et CAP-16 en M7 avec C-46 ; C-45 en M6 dans la table des composants comme dans la fiche M6 ; CAP-34 sans renvoi à CAP-67 ; CAP-66 renvoie à l'ADR de M14 ; l'intérieur de CAP-109 précède CAP-108 ; fiches M5b et M8 alignées sur l'ANNEXE A.7 | aucun contrat, format ni code changé |
 | A99 | 2026-12-13 | précision demandée par Killian : Mach 2, Mach 10, les missiles et l'espace vont bien plus vite que Mach 1 | CAP-107 nomme sa portée : Mach 10 et au-delà, et les vitesses spatiales de M14 | aucun contrat, format ni code changé |
 | A100 | 2026-12-13 | décision de Killian : raisonnable sur terre, quasi illimité dans l'espace | CAP-107 : plafond par dimension réglé par le serveur, vers Mach 2 par défaut avec terrain, quasi aucun dans l'espace | aucun contrat, format ni code changé |
+| A101 | 2026-12-13 | demande de Killian (« oui inscris le vol sans terrain en M5b ») | CAP-112 en M5b, avec le chargement de trajectoire ; R-640 à amender au chantier | aucun contrat, format ni code changé |
 
 ---
 
@@ -8792,6 +8793,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-109 | Son dedans et dehors : un intérieur étouffe et filtre le son, selon les ouvertures (porte, vitre) ; les blocs et les assemblies font obstacle ; chaque son déclare ses deux faces ; prolonge CAP-07 ; l'intérieur se déclare ici et CAP-108 le réutilise en M9 | M8 |
 | CAP-110 | Propagation du son à grande distance : il porte au-delà de la distance de suivi des entités, arrive avec le retard de la vitesse du son, et une source supersonique n'est entendue qu'au passage de son onde de choc, bang compris, sa force selon l'altitude et la distance ; prolonge CAP-07 | M8 |
 | CAP-111 | Objet et onglet créatif des véhicules : chaque véhicule chargé apparaît dans un onglet créatif AXION, rempli depuis les definitions, et se pose dans le monde avec son objet ; un seul objet du moteur porte l'identifiant de la definition, sans registre par definition (ADR-162 D2 inchangé). Promis « dès M5 » par CAP-27 et manqué à la clôture de M5 | M5b |
+| CAP-112 | Vol sans terrain : très haut au-dessus du sol, ou dans une dimension sans terrain, le moteur continue de faire voler un véhicule, ses occupants et ses attaches sans charger ni générer ce qu'il y a dessous, et le sol ne se charge qu'à l'approche ; un terrain non chargé ne compte alors plus comme un mur pour un engin qui en est loin (R-640 amendée au chantier) ; hauteur et conditions décidées dans l'ADR ; prolonge CAP-35 | M5b |
 
 Hors périmètre, par décision de Killian du 2026-11-10 : construire en jeu des véhicules ou des objets à partir
 de blocs de Minecraft. AXION importe des modèles 3D (ADR-160 D2).

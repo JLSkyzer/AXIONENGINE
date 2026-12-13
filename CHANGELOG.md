@@ -31,6 +31,7 @@ Feuille de route (ADR-205, amendement A91) :
 - Amendement A99 : la vitesse réglable vise aussi Mach 10 et au-delà, puis les vitesses spatiales.
 - Amendement A100 : plafond de vitesse par dimension, réglé par le serveur (vers Mach 2 avec terrain, quasi aucun
   dans l'espace).
+- Amendement A101 : vol sans terrain en M5b, très haut ou dans l'espace, sans charger ce qu'il y a dessous.
   Rien n'est encore codé.
 
 M5b (en cours), ADR-204, tranche 2 :
