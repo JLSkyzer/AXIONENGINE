@@ -102,6 +102,11 @@ python tools/spec/spec_index.py
 
 Régénère l'index du CDC.
 
+Le PC de développement est partagé entre plusieurs sessions. Sous un agent (`CLAUDECODE`), `local_ci.py` tourne en
+priorité basse sur 8 processeurs, et un lancement du jeu borne sa JVM à 8 processeurs (ses clients d'essai, à
+60 images/s) ; `-Paxion.menager=false` ou `AXION_MENAGER=0` le retirent, et une mesure de coût n'est jamais bornée.
+Un `cargo` ou un `gradlew` lancé à la main se ménage de même : priorité basse, `-j 8`, `--priority low`.
+
 ```bash
 cargo run -p ax-model --bin gen_config_docs
 cargo run -p axion-codegen --bin gen_java_config

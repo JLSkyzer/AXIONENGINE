@@ -47,6 +47,16 @@ GRADLEW = str(REPO / ("gradlew.bat" if os.name == "nt" else "gradlew"))
 # Un avertissement de compilation est un défaut qui n'a pas encore coûté (ci.yml).
 ENV = dict(os.environ, CARGO_TERM_COLOR="never", RUSTDOCFLAGS="-D warnings")
 
+# Le PC est partagé entre sessions : sous un agent (CLAUDECODE), ou sous AXION_MENAGER=1, les étapes tournent en
+# priorité basse (Windows ; leurs processus en héritent) et sur 8 processeurs. AXION_MENAGER=0 le retire.
+MENAGER = os.environ.get("AXION_MENAGER", os.environ.get("CLAUDECODE")) == "1"
+PRIORITE = subprocess.BELOW_NORMAL_PRIORITY_CLASS if MENAGER and os.name == "nt" else 0
+if MENAGER:
+    ENV.setdefault("CARGO_BUILD_JOBS", "8")
+    ENV.setdefault("RUST_TEST_THREADS", "8")
+    if "ActiveProcessorCount" not in ENV.get("JAVA_TOOL_OPTIONS", ""):
+        ENV["JAVA_TOOL_OPTIONS"] = f"{ENV.get('JAVA_TOOL_OPTIONS', '')} -XX:ActiveProcessorCount=8".strip()
+
 # (job, [(étape, commande)]) — mêmes noms et même ordre que ci.yml.
 JOBS: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ("lint-rust", [
@@ -127,7 +137,7 @@ def run_step(job: str, step: str, command: list[str]) -> tuple[bool, float, Path
         out.flush()
         try:
             code = subprocess.run(command, cwd=REPO, env=ENV, stdout=out,
-                                  stderr=subprocess.STDOUT).returncode
+                                  stderr=subprocess.STDOUT, creationflags=PRIORITE).returncode
         except FileNotFoundError as error:
             out.write(f"commande introuvable : {error}\n")
             code = 127

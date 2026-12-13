@@ -836,12 +836,29 @@ tasks.matching { it.name.startsWith('prepareRun') }.configureEach {
     dependsOn ':addon-temoin:classes'
 }
 
+// Le PC est partagé entre sessions : un lancement d'agent (CLAUDECODE) borne la JVM du jeu à 8 processeurs — sur 16,
+// elle ouvre par défaut 13 threads de ramasse-miettes et 12 de compilation — et ses clients d'essai à 60 images/s.
+// -Paxion.menager=true|false le force ou le retire. Une mesure de coût n'est jamais bornée (CAP-53, ADR-180 D5).
+def menager = (findProperty('axion.menager') ?: (System.getenv('CLAUDECODE') == '1')).toString() == 'true'
+def mesureDeCout = System.getenv('AXION_MESURE') != null || System.getenv('AXION_MESURE_SOL') != null
+if (menager && !mesureDeCout) {
+    tasks.withType(JavaExec).matching { it.name.startsWith('run') && it.name != 'runEssaiClientMesure' }.configureEach {
+        def deja = System.getenv('JAVA_TOOL_OPTIONS') ?: ''
+        if (!deja.contains('ActiveProcessorCount')) {
+            environment 'JAVA_TOOL_OPTIONS', "${deja} -XX:ActiveProcessorCount=8".trim()
+        }
+    }
+}
+
 // Un client lancé par un agent : ni question du narrateur au premier lancement, ni son, ni menu de pause quand sa
 // fenêtre perd le focus — SourisLibre la dit inactive à chaque tick, et un menu de pause relâche les touches qu'un
 // essai presse (essai de la prédiction, 2026-11-13).
 def clientSilencieux = { File dossier ->
     def options = new File(dossier, 'options.txt')
     def regles = [onboardAccessibility: 'false', narrator: '0', soundCategory_master: '0.0', pauseOnLostFocus: 'false']
+    if (menager) {
+        regles += [maxFps: '60', enableVsync: 'false']
+    }
     def lignes = options.exists() ? options.readLines('UTF-8').findAll { !regles.containsKey(it.split(':', 2)[0]) } : []
     regles.each { cle, valeur -> lignes << "${cle}:${valeur}" }
     dossier.mkdirs()
