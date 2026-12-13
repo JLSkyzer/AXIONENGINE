@@ -10,6 +10,7 @@ import dev.axion.api.quality.SimulationQuality;
 
 import java.util.List;
 import java.util.Optional;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Façade de l'API publique d'AXION ENGINE (§23.2, C-70).
@@ -127,6 +128,24 @@ public interface AxionApi {
     default QualityForceResult forceQuality(String modId, String subsystem, int level) {
         return QualityForceResult.refused(QualityForceResult.Status.UNAVAILABLE,
                 "ce fournisseur de l'API ne force aucune qualité");
+    }
+
+    /**
+     * {@return une pile de l'objet d'un véhicule chargé, celui que son onglet « AXION » montre ; vide si aucun
+     * véhicule chargé ne porte cet identifiant (CAP-111, ADR-206 D7)} Un mod range ainsi ses véhicules dans son propre
+     * onglet créatif, ou les donne à un joueur. La pile porte le nom et l'icône de la definition ; un clic droit sur le
+     * monde pose le véhicule.
+     *
+     * <p>Effet : une pile neuve à chaque appel. Thread : quelconque. Les véhicules connus sont ceux de ce côté — chez le
+     * client d'un serveur dédié, ceux que le serveur a envoyés ; avant cela, vide. Coût : négligeable tant que les
+     * definitions ne changent pas. Un fournisseur sans objet — un double de test — rend vide.
+     *
+     * @param definitionId identifiant de la definition, {@code <ns>:<nom>}
+     */
+    @Experimental
+    default Optional<ItemStack> vehicleItem(String definitionId) {
+        java.util.Objects.requireNonNull(definitionId, "definitionId");
+        return Optional.empty();
     }
 
     /** {@return les erreurs récentes et les métriques d'AXION (ADR-191 D2)} Thread : quelconque. */

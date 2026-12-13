@@ -463,9 +463,40 @@ with its value on the server: `/axion sources @e[type=axion:assembly,limit=1,sor
 ## 10. Put it in game
 
 1. Check without starting the game: `./gradlew checkAxionContent` ([testing](tester.md)).
-2. Run `./gradlew runClient`, open a creative world with commands (`/axion` needs operator level 2).
-3. `/axion spawn <your_modid>:my_buggy ^ ^1 ^3`
+2. Run `./gradlew runClient` and open a creative world.
+3. Take your vehicle from the **AXION vehicles** creative tab and right-click the ground.
 4. Get in, switch ignition on (`G`), drive.
+
+`/axion spawn <your_modid>:my_buggy ^ ^1 ^3` places it too (operator level 2).
+
+### The item and the creative tab
+
+Every loaded vehicle shows up in the "AXION vehicles" tab, with nothing to write: AXION has a single item,
+`axion:vehicle`, which carries the definition id. `/give @p axion:vehicle{"axion:def":"<your_modid>:my_buggy"}` gives it.
+
+With **schema 13**, an optional section gives its name and icon:
+
+```json
+"item": { "name": "vehicle.my_modid.my_buggy", "icon": "my_modid:my_buggy" }
+```
+
+| Key | What it does | Without it |
+|---|---|---|
+| `name` | the **translation key** of the name, to write in `assets/<ns>/lang/` (not a text) | the key is `axion.vehicle.<ns>.<path>`; untranslated, the name comes from the id ("My buggy") |
+| `icon` | the item model `assets/<ns>/models/axion_icon/<path>.json` | the AXION icon |
+
+An icon model is an ordinary item model; its texture lives under `textures/item/`:
+
+```json
+{ "parent": "minecraft:item/generated", "textures": { "layer0": "my_modid:item/my_buggy" } }
+```
+
+**Placing.** Right-click a block or water. The vehicle faces where you look, rests on the aimed point and, if it would
+cover you, moves ahead of you. The item is used up in survival, not in creative. Placing is refused, using nothing up and
+saying why above the hotbar, when there is no room (the model's box must be free of blocks, living things and
+assemblies), when you cannot build there, or when the definition is gone (the item is then kept).
+
+To list your vehicles in **your own** tab, see [the API](../API.md#listing-your-vehicles-in-your-own-tab).
 
 To see what the engine computes, on the client: `/axion debug wheels on`, `/axion debug suspension on`,
 `/axion debug raycasts on`, `/axion debug colliders on`.

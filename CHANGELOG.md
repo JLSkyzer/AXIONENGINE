@@ -10,6 +10,14 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Objet et onglet créatif des véhicules (ADR-206, amendement A104) :
+
+- Chaque véhicule chargé apparaît dans l'onglet créatif « Véhicules AXION » ; un clic droit avec son objet le pose
+  (un seul objet, `axion:vehicle`, qui porte l'identifiant de la definition). Consommé en survie, pas en créatif ;
+  refusé, sans rien consommer et en disant pourquoi, quand la place manque ou que la definition a disparu.
+- Schéma de definition 13 : section `item` d'un véhicule (clé de traduction du nom, modèle d'icône).
+- API : `AxionApi.vehicleItem(id)`, pour qu'un mod range ses véhicules dans son propre onglet.
+
 Feuille de route (ADR-205, amendement A91) :
 
 - Jalon **M9b — Effets spéciaux** ajouté avant la 1.0 : feu, fumée, brouillard, gouttes, saleté, réglables et créables

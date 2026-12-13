@@ -11,6 +11,7 @@ import dev.axion.api.quality.QualityProfile;
 import dev.axion.api.testing.AxionGameTests;
 import dev.axion.api.vehicle.DriverInput;
 import dev.axion.api.vehicle.VehicleControl;
+import java.util.List;
 import java.util.Optional;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -60,6 +61,20 @@ public final class ExampleAddonGameTests {
         helper.succeed();
     }
     // --8<-- [end:sections]
+
+    // --8<-- [start:garage-test]
+    /** This mod's vehicles are offered by its own tab; a crate has no item. */
+    @GameTest(template = AxionGameTests.DALLE)
+    public static void buggiesAreInTheGarage(GameTestHelper helper) {
+        AxionGameTests.assertLoaded(helper, "example_addon:diesel_buggy");
+        List<String> garage = ExampleGarage.vehicles().stream()
+                .map(stack -> stack.getHoverName().getContents().toString())
+                .toList();
+        helper.assertTrue(garage.size() == 3, "the three buggies of this mod: " + garage);
+        helper.assertTrue(AxionApi.get().vehicleItem("example_addon:crate").isEmpty(), "a crate is not a vehicle");
+        helper.succeed();
+    }
+    // --8<-- [end:garage-test]
 
     // --8<-- [start:describe]
     /** The diesel buggy of this mod is described without opening its file: kind, driver seat, variable, model. */

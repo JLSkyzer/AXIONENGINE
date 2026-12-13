@@ -170,5 +170,22 @@
   "axion.diag.overlay.hook_failures": "%s after %s consecutive failures",
   "axion.diag.overlay.no_degradation": "active degradations: none",
   "axion.diag.overlay.degradations": "active degradations:",
-  "axion.diag.overlay.more": "… %s more line(s)"
+  "axion.diag.overlay.more": "… %s more line(s)",
+  "item.axion.vehicle": "AXION vehicle",
+  "item.axion.vehicle.unavailable": "Unavailable vehicle (%s)",
+  "itemGroup.axion.vehicles": "AXION vehicles",
+  "axion.example.buggy.name": "Example buggy",
+  "axion.vehicle.axion.example.jet_sled": "Example jet sled",
+  "axion.vehicle_item.no_definition": "This item carries no vehicle.",
+  "axion.vehicle_item.unavailable": "No mod provides the vehicle %s anymore; the item is kept.",
+  "axion.vehicle_item.not_vehicle": "%s is no longer a vehicle.",
+  "axion.vehicle_item.engine_unavailable": "The AXION engine is not available.",
+  "axion.vehicle_item.loading": "The vehicle %s is still loading.",
+  "axion.vehicle_item.no_model": "The model of %s cannot be measured: see the log.",
+  "axion.vehicle_item.not_allowed": "You cannot place a vehicle here.",
+  "axion.vehicle_item.not_loaded": "The place is not loaded yet.",
+  "axion.vehicle_item.world_border": "The vehicle would cross the world border.",
+  "axion.vehicle_item.no_room": "Not enough room for this vehicle.",
+  "axion.vehicle_item.too_many": "This dimension already holds %s vehicles or objects, the limit.",
+  "axion.vehicle_item.refused": "The world refused the vehicle."
 }

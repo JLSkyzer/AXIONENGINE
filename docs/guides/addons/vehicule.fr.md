@@ -465,9 +465,41 @@ l'assembly visée et sa valeur au serveur : `/axion sources @e[type=axion:assemb
 ## 10. Le mettre en jeu
 
 1. Vérifie sans lancer le jeu : `./gradlew checkAxionContent` ([tester](tester.md)).
-2. Lance `./gradlew runClient`, ouvre un monde en créatif avec les commandes (`/axion` demande le niveau opérateur 2).
-3. `/axion spawn <ton_modid>:mon_buggy ^ ^1 ^3`
+2. Lance `./gradlew runClient` et ouvre un monde en créatif.
+3. Prends ton véhicule dans l'onglet créatif **Véhicules AXION** et fais un clic droit sur le sol.
 4. Monte, mets le contact (`G`), roule.
+
+`/axion spawn <ton_modid>:mon_buggy ^ ^1 ^3` le pose aussi (niveau opérateur 2).
+
+### L'objet et l'onglet créatif
+
+Chaque véhicule chargé apparaît dans l'onglet « Véhicules AXION », sans rien écrire : AXION n'a qu'un objet,
+`axion:vehicle`, qui porte l'identifiant de la definition. `/give @p axion:vehicle{"axion:def":"<ton_modid>:mon_buggy"}`
+le donne.
+
+Au **schéma 13**, une section facultative dit son nom et son icône :
+
+```json
+"item": { "name": "vehicle.mon_modid.mon_buggy", "icon": "mon_modid:mon_buggy" }
+```
+
+| Clé | Ce qu'elle fait | Sans elle |
+|---|---|---|
+| `name` | la **clé de traduction** du nom, à écrire dans `assets/<ns>/lang/` (pas un texte) | la clé est `axion.vehicle.<ns>.<chemin>` ; non traduite, le nom se tire de l'identifiant (« Mon buggy ») |
+| `icon` | le modèle d'objet `assets/<ns>/models/axion_icon/<chemin>.json` | l'icône d'AXION |
+
+Un modèle d'icône est un modèle d'objet ordinaire ; sa texture est sous `textures/item/` :
+
+```json
+{ "parent": "minecraft:item/generated", "textures": { "layer0": "mon_modid:item/mon_buggy" } }
+```
+
+**Poser.** Un clic droit sur un bloc ou sur l'eau. Le véhicule regarde où tu regardes, repose sur le point visé et, s'il
+te couvrait, avance devant toi. L'objet se consomme en survie, pas en créatif. La pose est refusée, sans rien consommer
+et avec la raison au-dessus de la barre d'objets, si la place manque (la boîte du modèle doit être libre de blocs, de
+vivants et d'assemblies), si tu ne peux pas construire là, ou si la definition a disparu (l'objet est alors gardé).
+
+Pour ranger tes véhicules dans **ton** onglet, voir [l'API](../API.md#ranger-ses-véhicules-dans-son-onglet).
 
 Pour voir ce que le moteur calcule, côté client : `/axion debug wheels on`, `/axion debug suspension on`,
 `/axion debug raycasts on`, `/axion debug colliders on`.

@@ -74,6 +74,18 @@ A controller, for its part, acts on every simulation tick. The witness addon's s
 --8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSpeedLimiter.java:register"
 ```
 
+## Listing your vehicles in your own tab
+
+AXION already shows every loaded vehicle in its "AXION vehicles" tab. A mod that wants them together with its other items
+asks the API for their stacks (`AxionApi.vehicleItem`); it registers no item. The witness addon's tab:
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleGarage.java:tab"
+```
+
+Tabs are rebuilt when the list of vehicles changes (reload, server joined). The stack is empty for a definition that is
+missing or is not a vehicle.
+
 ## The rules
 
 - **Threading.** What changes the world or an assembly is done on the authoritative thread (the server thread); elsewhere,

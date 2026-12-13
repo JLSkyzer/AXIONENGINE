@@ -74,6 +74,18 @@ Un contrôleur, lui, agit à chaque tick de simulation. Le limiteur de vitesse d
 --8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSpeedLimiter.java:register"
 ```
 
+## Ranger ses véhicules dans son onglet
+
+AXION montre déjà chaque véhicule chargé dans son onglet « Véhicules AXION ». Un mod qui les veut avec ses autres objets
+demande leur pile à l'API (`AxionApi.vehicleItem`) ; il n'enregistre aucun objet. L'onglet de l'addon témoin :
+
+```java
+--8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleGarage.java:tab"
+```
+
+Les onglets se reconstruisent quand la liste des véhicules change (rechargement, serveur rejoint). La pile est vide pour
+une definition absente ou qui n'est pas un véhicule.
+
 ## Les règles
 
 - **Le fil.** Ce qui modifie le monde ou une assembly se fait sur le fil qui fait autorité (le fil du serveur) ; ailleurs,
@@ -120,7 +132,7 @@ Déclarer du contenu et lire ce qui est chargé.
 | `ContentProvider` | interface | `@Experimental` | Le contenu d'un mod, tel qu'il le déclare à AXION. |
 | `ContentQuery` | interface | `@Experimental` | Ce qu'AXION a fait du contenu enregistré : quelles definitions sont chargées, et pourquoi une autre a été refusée. |
 | `ContentRegistrar` | interface | `@Experimental` | Ce que reçoit un `ContentProvider` : le moyen de déclarer à AXION le contenu de son mod. |
-| `DefinitionBuilder` | class | `@Experimental` | Le builder d'une definition : une méthode par champ du schéma 12, dont il est généré. |
+| `DefinitionBuilder` | class | `@Experimental` | Le builder d'une definition : une méthode par champ du schéma 13, dont il est généré. |
 | `DefinitionDescription` | record | `@Experimental` | Ce qu'une definition chargée déclare, tel que son document l'écrit : un mod s'y adapte sans lire de fichier. |
 | `DefinitionDocument` | class | `@Experimental` | Une definition construite en Java : le même document qu'un fichier JSON de definition, sous forme d'arbre de valeurs, sans dépendance. |
 | `DefinitionRef` | record | `@Stable` | Référence à une definition data-driven, par son identifiant. |

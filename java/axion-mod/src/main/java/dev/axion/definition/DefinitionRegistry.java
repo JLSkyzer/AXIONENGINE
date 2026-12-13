@@ -89,6 +89,9 @@ public final class DefinitionRegistry {
     /** Schéma 12 (ADR-204 D1) : {@code kind} fait le véhicule, et un bloc que le moteur n'exécute pas est refusé. */
     public static final int SCHEMA_TWELVE = 12;
 
+    /** Schéma 13 (ADR-206) : la section {@code item} d'un véhicule, le nom et l'icône de son objet. */
+    public static final int SCHEMA_THIRTEEN = 13;
+
     /** Espace de noms d'une {@code ResourceLocation}. */
     static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
 
@@ -620,12 +623,14 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_NINE)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_TEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_ELEVEN)) != 0
-                && number.compareTo(BigDecimal.valueOf(SCHEMA_TWELVE)) != 0) {
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_TWELVE)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_THIRTEEN)) != 0) {
             throw DefinitionException.unknownSchema(
                     "$.schema", "version " + number.toPlainString() + " inconnue, seules "
                             + SCHEMA + ", " + SCHEMA_TWO + ", " + SCHEMA_THREE + ", " + SCHEMA_FOUR + ", " + SCHEMA_FIVE
                             + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
-                            + ", " + SCHEMA_TEN + ", " + SCHEMA_ELEVEN + " et " + SCHEMA_TWELVE + " sont lues");
+                            + ", " + SCHEMA_TEN + ", " + SCHEMA_ELEVEN + ", " + SCHEMA_TWELVE + " et "
+                            + SCHEMA_THIRTEEN + " sont lues");
         }
         return number.intValueExact();
     }

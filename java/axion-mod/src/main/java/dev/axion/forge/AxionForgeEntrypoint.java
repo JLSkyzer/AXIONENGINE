@@ -108,6 +108,8 @@ public final class AxionForgeEntrypoint {
         modBus.addListener((InterModProcessEvent event) ->
                 ContentRegistration.process(event, runtime::maxSiblingBytes));
         AxionEntities.register(modBus, runtime);
+        // CAP-111, ADR-206 : l'objet des véhicules et leur onglet créatif.
+        AxionItems.register(modBus);
         RuntimeAccess.install(runtime);
         // ADR-166 D1 : la version d'API que chaque addon exige, lue avant que son contenu ne soit enregistré.
         checkApiRequirements();

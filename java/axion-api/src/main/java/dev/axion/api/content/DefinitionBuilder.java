@@ -1,5 +1,5 @@
 // Fichier généré par `cargo run -p axion-codegen --bin gen_definition_builder` depuis
-// docs/schema/definition-12.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
+// docs/schema/definition-13.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
 // parite_builder échoue s'il diverge du schéma.
 package dev.axion.api.content;
 
@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 12, dont il est généré.
+ * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 13, dont il est généré.
  *
  * <p>Il produit le même document qu'un fichier JSON : {@link #build()} rend un {@link DefinitionDocument}
  * que {@link ContentRegistrar#register} enregistre, que le même schéma valide au chargement et dont
@@ -35,7 +35,7 @@ import java.util.function.Consumer;
 public final class DefinitionBuilder {
 
     /** La version du schéma que ce builder écrit dans le champ {@code schema}. */
-    public static final int SCHEMA = 12;
+    public static final int SCHEMA = 13;
 
     private final Map<String, Object> values = new LinkedHashMap<>();
 
@@ -441,6 +441,18 @@ public final class DefinitionBuilder {
      */
     public DefinitionBuilder interaction(String action) {
         return interaction(action, item -> { });
+    }
+
+    /**
+     * {@code item}.
+     *
+     * @param config règle l'objet ; rappelée, elle complète le même
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder item(Consumer<Item> config) {
+        Map<String, Object> nested = object(values, "item");
+        Objects.requireNonNull(config, "config").accept(new Item(nested));
+        return this;
     }
 
     /**
@@ -2848,6 +2860,39 @@ public final class DefinitionBuilder {
          */
         public Interaction variable(String value) {
             values.put("variable", Objects.requireNonNull(value, "variable"));
+            return this;
+        }
+    }
+
+    /** {@code item}. */
+    @Experimental
+    public static final class Item {
+
+        private final Map<String, Object> values;
+
+        private Item(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code item.icon}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Item icon(String value) {
+            values.put("icon", Objects.requireNonNull(value, "icon"));
+            return this;
+        }
+
+        /**
+         * {@code item.name}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Item name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
             return this;
         }
     }

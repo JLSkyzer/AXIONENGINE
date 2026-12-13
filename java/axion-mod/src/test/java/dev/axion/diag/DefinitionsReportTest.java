@@ -99,6 +99,35 @@ class DefinitionsReportTest {
     }
 
     @Test
+    @DisplayName("ADR-206 : le détail d'un véhicule dit son objet ; un autre genre n'en a pas")
+    void objetDUnVehicule() {
+        Map<String, byte[]> fichiers = new LinkedHashMap<>();
+        fichiers.put("mymod:axion/definitions/bus.json", ("{\"schema\": 13, \"asset\": \"mymod:models/caisse.glb\","
+                + " \"kind\": \"vehicle\", \"item\": {\"icon\": \"mymod:bus\"}}").getBytes(StandardCharsets.UTF_8));
+        fichiers.put("mymod:axion/definitions/car.json", ("{\"schema\": 13, \"asset\": \"mymod:models/caisse.glb\","
+                + " \"kind\": \"vehicle\"}").getBytes(StandardCharsets.UTF_8));
+        DefinitionRegistry registry = DefinitionRegistry.load(new AssetSource() {
+            @Override
+            public List<String> list() {
+                return List.copyOf(fichiers.keySet());
+            }
+
+            @Override
+            public byte[] read(String path) {
+                return fichiers.get(path);
+            }
+        }, new DefinitionRules(true, CAISSE::equals, false));
+
+        assertTrue(DefinitionsReport.info(registry, "mymod:bus", cle -> Optional.empty()).contains(
+                "  objet : axion:vehicle, nom axion.vehicle.mymod.bus (sans traduction « Bus »), icône"
+                        + " mymod:axion_icon/bus"));
+        assertTrue(DefinitionsReport.info(registry, "mymod:car", cle -> Optional.empty()).contains(
+                "  objet : axion:vehicle, nom axion.vehicle.mymod.car (sans traduction « Car »), icône d'AXION"));
+        assertTrue(DefinitionsReport.info(registre(), "mymod:caisse", cle -> Optional.empty()).stream()
+                .noneMatch(ligne -> ligne.startsWith("  objet")));
+    }
+
+    @Test
     @DisplayName("CAP-42 : une definition refusée dit pourquoi ; une inconnue dit quoi vérifier")
     void detailRefuseeOuInconnue() {
         List<String> refusee = DefinitionsReport.info(registre(), "mymod:plume", cle -> Optional.empty());

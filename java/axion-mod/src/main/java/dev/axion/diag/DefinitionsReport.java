@@ -104,6 +104,7 @@ public final class DefinitionsReport {
                 lines.add("  variantes d'échelle tenues : " + String.join(", ", held)
                         + " (une par échelle effective, partagée par les instances ; ADR-189)");
             }
+            item(registry, id, lines);
             energy(definition.root(), lines);
             seated(definition.root(), lines);
             sockets(definition.root(), lines);
@@ -114,6 +115,16 @@ public final class DefinitionsReport {
                 .map(refusal -> List.of("AXION : " + id + " refusée — " + refusal))
                 .orElse(List.of("AXION : aucune definition « " + id + " », ni chargée ni refusée : aucun mod ne "
                         + "l'enregistre (vérifier le modId et le chemin)"));
+    }
+
+    /**
+     * L'objet d'un véhicule (CAP-111, ADR-206, axe Diagnostic) : la clé de son nom et son icône. Rien pour ce qui n'est
+     * pas un véhicule.
+     */
+    private static void item(DefinitionRegistry registry, String id, List<String> lines) {
+        dev.axion.content.VehicleCatalog.find(registry, id).ifPresent(entry -> lines.add("  objet : axion:vehicle, nom "
+                + entry.nameKey() + " (sans traduction « " + entry.fallbackName() + " »), icône "
+                + entry.icon().map(dev.axion.content.VehicleCatalog::iconModel).orElse("d'AXION")));
     }
 
     /**

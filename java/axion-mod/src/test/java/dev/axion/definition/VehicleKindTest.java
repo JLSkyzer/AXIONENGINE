@@ -228,12 +228,12 @@ class VehicleKindTest {
     }
 
     @Test
-    @DisplayName("R-1780 : le schéma 12 est lu, le 13 ne l'est pas")
+    @DisplayName("R-1780 : le schéma 12 est lu, le 14 ne l'est pas")
     void versions() {
         assertEquals(Map.of(), fautes("rigid_object", ""));
         DefinitionException inconnu = org.junit.jupiter.api.Assertions.assertThrows(DefinitionException.class,
                 () -> DefinitionRegistry.read("mymod:axion/definitions/pickup.json",
-                        definition(13, "rigid_object", "").getBytes(StandardCharsets.UTF_8), REGLES));
+                        definition(14, "rigid_object", "").getBytes(StandardCharsets.UTF_8), REGLES));
         assertEquals(DefinitionException.UNKNOWN_SCHEMA, inconnu.code());
         assertEquals(12, DefinitionRegistry.SCHEMA_TWELVE);
     }

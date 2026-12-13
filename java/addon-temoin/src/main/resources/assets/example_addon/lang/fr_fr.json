@@ -1,4 +1,5 @@
 {
+  "itemGroup.example_addon.garage": "Garage d'exemple",
   "key.example_addon.power": "Contact",
   "key.example_addon.ignition": "Contact",
   "gauge.example_addon.battery": "Batterie",

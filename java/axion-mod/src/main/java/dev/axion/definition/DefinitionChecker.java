@@ -120,6 +120,7 @@ final class DefinitionChecker {
         }
         if (checker.issues.isEmpty()) {
             VehicleSpec.check(root, checker::invalid);
+            VehicleItemSpec.check(root, checker::invalid);
         }
         if (checker.version >= 4 && checker.issues.isEmpty()) {
             Tuning.check(root, extensions, checker::invalid);
@@ -388,7 +389,7 @@ final class DefinitionChecker {
         if (root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()) {
             double number = schema.getAsDouble();
             if (number == Math.rint(number) && number >= DefinitionRegistry.SCHEMA_TWO
-                    && number <= DefinitionRegistry.SCHEMA_TWELVE) {
+                    && number <= DefinitionRegistry.SCHEMA_THIRTEEN) {
                 return (int) number;
             }
         }

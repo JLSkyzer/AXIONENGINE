@@ -1,4 +1,5 @@
 {
+  "itemGroup.example_addon.garage": "Example garage",
   "key.example_addon.power": "Power",
   "key.example_addon.ignition": "Ignition",
   "gauge.example_addon.battery": "Battery",

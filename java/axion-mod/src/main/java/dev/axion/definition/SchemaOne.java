@@ -179,16 +179,20 @@ final class SchemaOne {
      */
     static final SchemaNode ROOT_TWELVE = root(12);
 
+    /** Le schéma 13 (ADR-206) : le 12 et la section {@code item}, l'objet d'un véhicule. */
+    static final SchemaNode ROOT_THIRTEEN = root(13);
+
 
     private SchemaOne() {}
 
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 12
+     * @param version de 1 à 13
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 13 -> ROOT_THIRTEEN;
             case 12 -> ROOT_TWELVE;
             case 11 -> ROOT_ELEVEN;
             case 10 -> ROOT_TEN;
@@ -393,6 +397,14 @@ final class SchemaOne {
             // porte le rôle socket (natif). Ce que JSON Schema n'exprime pas — un bloc de paramètres pour un type que
             // le socket n'accepte pas, le treuil borné, les noms simples — se juge avec le socket (Sockets.check).
             root.opt("sockets", cap(socket(), Sockets.MAX));
+        }
+        if (version >= DefinitionRegistry.SCHEMA_THIRTEEN) {
+            // ADR-206 D2 : l'objet d'un véhicule, son nom traduisible et son icône ; qu'il s'agisse d'un véhicule et que
+            // le nom soit une clé se jugent ensuite (VehicleItemSpec.check).
+            root.opt("item", obj()
+                    .opt("name", text())
+                    .opt("icon", id())
+                    .build());
         }
         return root.build();
     }

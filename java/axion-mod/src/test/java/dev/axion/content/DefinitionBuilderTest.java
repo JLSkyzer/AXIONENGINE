@@ -108,6 +108,7 @@ class DefinitionBuilderTest {
                         c -> c.distance(7.0).height(2.2).smoothingMs(200.0).recenterMs(1500.0))
                 .dashboard(d -> d.default_(true).gauge("sport", "light", "var.sport", g -> g
                         .label("axion.example.buggy.sport").anchor("bottom_right").offset(-150.0, -30.0).size(12.0)))
+                .item(i -> i.name("axion.example.buggy.name").icon("axion:example/buggy"))
                 .build();
     }
 
@@ -182,8 +183,8 @@ class DefinitionBuilderTest {
         assertEquals(Map.of("hide_node", "capot", "set_variable", Map.of("x", 1.0)),
                 ((Map<?, ?>) ((Map<?, ?>) racine.get("on_part_stage")).get("capot")).get("destroyed"));
         assertEquals(Map.of("monmod:reglage", 3.5), racine.get("custom"));
-        assertEquals(12L, racine.get("schema"), "le builder écrit le dernier schéma publié (ADR-204)");
-        assertEquals(12, DefinitionBuilder.SCHEMA);
+        assertEquals(13L, racine.get("schema"), "le builder écrit le dernier schéma publié (ADR-206)");
+        assertEquals(13, DefinitionBuilder.SCHEMA);
     }
 
     @Test

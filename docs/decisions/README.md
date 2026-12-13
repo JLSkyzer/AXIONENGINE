@@ -30,6 +30,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-206](ADR-206.md) | L'objet des véhicules et leur onglet créatif (CAP-111) | 2026-12-13 | proposé |
 | [ADR-204](ADR-204.md) | Le véhicule sans roues : déclaré, propulsé, lisible, poussé sur un corps nommé (CAP-17, CAP-79, CAP-11) | 2026-12-12 | proposé |
 | [ADR-189](ADR-189.md) | L'échelle d'une instance, par commande et par API (CAP-34) | 2026-12-02 | accepté |
 | [ADR-185](ADR-185.md) | Le joueur porté dit lui-même sa place sur l'assembly (CAP-14) | 2026-11-26 | accepté |

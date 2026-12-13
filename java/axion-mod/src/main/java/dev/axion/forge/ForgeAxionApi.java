@@ -23,6 +23,7 @@ import java.util.UUID;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -57,6 +58,13 @@ public final class ForgeAxionApi implements AxionApi {
     @Override
     public ContentQuery content() {
         return content;
+    }
+
+    @Override
+    public Optional<ItemStack> vehicleItem(String definitionId) {
+        java.util.Objects.requireNonNull(definitionId, "definitionId");
+        return dev.axion.content.VehicleCatalog.find(AxionEntities.definitions(), definitionId)
+                .map(entry -> VehicleItem.stack(entry.id()));
     }
 
     @Override

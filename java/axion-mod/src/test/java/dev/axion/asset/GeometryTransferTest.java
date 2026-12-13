@@ -22,7 +22,7 @@ class GeometryTransferTest {
     private static final float EPS = 1e-6f;
 
     /** Un mesh transparent à double face, trois sommets, un triangle, un dessin translaté. */
-    private static byte[] transfert() {
+    static byte[] transfert() {
         return transfert(0);
     }
 

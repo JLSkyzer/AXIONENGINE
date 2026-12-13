@@ -170,5 +170,22 @@
   "axion.diag.overlay.hook_failures": "%s après %s échecs consécutifs",
   "axion.diag.overlay.no_degradation": "dégradations actives : aucune",
   "axion.diag.overlay.degradations": "dégradations actives :",
-  "axion.diag.overlay.more": "… %s ligne(s) de plus"
+  "axion.diag.overlay.more": "… %s ligne(s) de plus",
+  "item.axion.vehicle": "Véhicule AXION",
+  "item.axion.vehicle.unavailable": "Véhicule indisponible (%s)",
+  "itemGroup.axion.vehicles": "Véhicules AXION",
+  "axion.example.buggy.name": "Buggy d'exemple",
+  "axion.vehicle.axion.example.jet_sled": "Luge à réaction d'exemple",
+  "axion.vehicle_item.no_definition": "Cet objet ne porte aucun véhicule.",
+  "axion.vehicle_item.unavailable": "Aucun mod ne fournit plus le véhicule %s ; l'objet est gardé.",
+  "axion.vehicle_item.not_vehicle": "%s n'est plus un véhicule.",
+  "axion.vehicle_item.engine_unavailable": "Le moteur AXION n'est pas disponible.",
+  "axion.vehicle_item.loading": "Le véhicule %s charge encore.",
+  "axion.vehicle_item.no_model": "Le modèle de %s ne se mesure pas : voir le journal.",
+  "axion.vehicle_item.not_allowed": "Vous ne pouvez pas poser de véhicule ici.",
+  "axion.vehicle_item.not_loaded": "L'endroit n'est pas encore chargé.",
+  "axion.vehicle_item.world_border": "Le véhicule dépasserait la bordure du monde.",
+  "axion.vehicle_item.no_room": "Pas assez de place pour ce véhicule.",
+  "axion.vehicle_item.too_many": "Cette dimension compte déjà %s véhicules ou objets, la limite.",
+  "axion.vehicle_item.refused": "Le monde a refusé le véhicule."
 }

@@ -25,6 +25,7 @@ public final class ExampleAddon {
         // On Forge 47, this is how a mod reaches its event bus.
         FMLJavaModLoadingContext.get().getModEventBus()
                 .addListener(ExampleAddon::sendContent);
+        ExampleGarage.register(FMLJavaModLoadingContext.get().getModEventBus());
     }
     // --8<-- [end:constructor]
 

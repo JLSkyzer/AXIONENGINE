@@ -382,6 +382,20 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmObjet {
+            // Le film de l'objet des véhicules (FilmDeLObjet, CAP-111, ADR-206) et son jugement chez le client : onglet,
+            // noms, icônes, pose au clic, refus, onglet reconstruit après /axion dev reload.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-objet')
+            property 'axion.film', 'objet'
+            property 'axion.essai.devcontent', sourceSets.devcontent.output.resourcesDir.absolutePath
+            property 'axion.content.dev_reload', 'true'
+            property 'axion.souris.libre', 'true'
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmBuggys {
             // Le film des buggys d'exemple (FilmDesBuggys) : monter au clic droit et des roues qui tournent dans le sens
             // de la marche. -PfilmTemoin=<definition> joue d'abord la même scène sur un témoin de l'ancien comportement.
@@ -919,6 +933,24 @@ tasks.matching { it.name == 'runFilmLuge' }.configureEach {
     }
 }
 
+// Le film de l'objet des vehicules (FilmDeLObjet), de meme ; en francais, comme la personne qui le regarde.
+tasks.matching { it.name == 'runFilmObjet' }.configureEach {
+    standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
+    doFirst {
+        def dossier = rootProject.file('.runs/film-objet')
+        clientSilencieux(dossier)
+        def options = new File(dossier, 'options.txt')
+        def lignes = options.readLines('UTF-8').findAll { !it.startsWith('lang:') }
+        lignes << 'lang:fr_fr'
+        options.setText(lignes.collect { it + System.lineSeparator() }.join(''), 'UTF-8')
+        delete new File(dossier, 'saves/axion-film-objet')
+        delete fileTree(new File(dossier, 'axion-film'))
+        delete new File(dossier, 'axion/world')
+        // La definition que le film ajoute en route ; un tournage interrompu l'aurait laissee.
+        delete new File(sourceSets.devcontent.output.resourcesDir, 'axion/definitions/film')
+    }
+}
+
 // Le film des buggys d'exemple (FilmDesBuggys), de meme.
 tasks.matching { it.name == 'runFilmBuggys' }.configureEach {
     standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
@@ -1143,6 +1175,7 @@ tasks.named('test', Test).configure {
     // Le schema 11 (ADR-192) : les nodes de detail et d'interieur.
     systemProperty 'axion.schema11.file', rootProject.file('docs/schema/definition-11.json').absolutePath
     systemProperty 'axion.schema12.file', rootProject.file('docs/schema/definition-12.json').absolutePath
+    systemProperty 'axion.schema13.file', rootProject.file('docs/schema/definition-13.json').absolutePath
     systemProperty 'axion.repo.dir', rootProject.projectDir.absolutePath
     // Les schemas publies (definition, persistence-5.md) sont lus par les tests : declares en
     // entree, un document modifie seul relance les tests au lieu de les laisser a jour.

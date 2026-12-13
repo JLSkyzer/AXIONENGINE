@@ -1,7 +1,11 @@
 {
-  "schema": 12,
+  "schema": 13,
   "asset": "axion:models/example/buggy.glb",
   "kind": "vehicle",
+  "item": {
+    "name": "axion.example.buggy.name",
+    "icon": "axion:example/buggy"
+  },
 
   "physics": { "mass": 340.0, "center_of_mass": [0.0, 0.45, 0.0],
                "linear_damping": 0.05, "angular_damping": 0.3, "ccd": true,
