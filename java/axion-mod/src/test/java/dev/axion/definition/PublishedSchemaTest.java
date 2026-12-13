@@ -47,6 +47,9 @@ class PublishedSchemaTest {
             "axion:test/compteur", new VehicleExtensions.Controller("axion:test/compteur", NAMESPACE,
                     (vue, sortie) -> { }),
             "axion:test/adherence", new VehicleExtensions.Controller("axion:test/adherence", NAMESPACE,
+                    (vue, sortie) -> { }),
+            // ADR-204 D7 : le contrôleur qui tient le bras de test/bras_tenu.
+            "axion:test/maintien", new VehicleExtensions.Controller("axion:test/maintien", NAMESPACE,
                     (vue, sortie) -> { })),
             Map.of())
             // La source que le mod temoin enregistre et que sa buggy electrique nomme (ADR-190 D1).

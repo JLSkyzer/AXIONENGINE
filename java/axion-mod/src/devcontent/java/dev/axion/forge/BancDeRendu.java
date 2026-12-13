@@ -1092,8 +1092,14 @@ public final class BancDeRendu {
 
         // ADR-204 D10 : le bras que le contrôleur de test tient à l'horizontale, face à la caméra ; l'overlay forces
         // allumé dessine la flèche de son couple, de la couleur du mod qui l'a posé, nommée par lui.
-        serveur("poser le bras tenu", s -> brasTenu = AssembliesDeTest.poser(s.overworld(), "axion:test/bras_tenu",
-                positionPanneau(Z_PLAT).add(0.0, 0.5, 0.0), IDENTITE));
+        // Figé dès sa pose : posé sur l'herbe, le bras que son contrôleur pousse vers l'horizontale contre le sol ne se
+        // fige jamais (la CI a vu l'image changer encore au bout de 180 s). Figé, son contrôleur tourne toujours et pose
+        // son couple à chaque tick, sur un état qui ne change plus : la flèche et son nom restent en place.
+        serveur("poser le bras tenu, figé", s -> {
+            brasTenu = AssembliesDeTest.poser(s.overworld(), "axion:test/bras_tenu",
+                    positionPanneau(Z_PLAT).add(0.0, 0.5, 0.0), IDENTITE);
+            ForgeAxionApi.view(brasTenu).setFrozen(true);
+        });
         jusqua("le bras tenu rendu et tenu", 120, mc -> AxionRenderPass.lastFrame().assemblies() == DERRIERE.size() + 2
                 && !brasTenu.controllerForces().isEmpty());
         une("allumer l'overlay forces",
