@@ -4641,7 +4641,7 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
   - [ ] 10. chenilles et charge portée (CAP-61, CAP-34)
   - [ ] 11. rails (CAP-19)
   - [ ] 12. marcheurs (CAP-64)
-  - à répartir à l'ouverture de leur chantier : CAP-100 (roues escamotables), CAP-101 (poses), CAP-102 (réservoir largable), A96
+  - à répartir à l'ouverture de leur chantier : CAP-100 (roues escamotables), CAP-101 (poses), CAP-102 (réservoir largable), A96 ; CAP-107 (vitesse maximale réglable), A97
 - À corriger par le premier chantier, relevé par l'audit : sans roue, `powertrain`, `steering`, `brakes` et `aero` sont
   acceptés puis ignorés sans un mot ; les sources `body.*` et `joint.*` sont acceptées par le schéma et ne sont pas
   produites (`Assembly.source` lève) ; l'origine flottante de R-462 n'est jamais rebasée.

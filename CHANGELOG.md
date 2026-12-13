@@ -24,6 +24,8 @@ Feuille de route (ADR-205, amendement A91) :
   et un véhicule lancé depuis un porteur partira avec sa vitesse, sans le heurter. Rien n'est encore codé.
 - Amendement A96 : cockpit dense, écran caméra, viseur tête haute et coût des détails (M9) ; roues escamotables,
   plusieurs poses par siège et réservoir largable (M5b) ; coffres, fours, machines et câblage posables (M10).
+- Amendement A97 : vitesse maximale réglable (M5b), cabine et lumière qui traverse (M9), son dedans et dehors et
+  propagation à grande distance jusqu'au bang supersonique (M8).
   Rien n'est encore codé.
 
 M5b (en cours), ADR-204, tranche 2 :

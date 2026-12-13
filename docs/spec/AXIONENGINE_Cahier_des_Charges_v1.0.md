@@ -8240,6 +8240,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A94 | 2026-12-13 | demande de Killian (« oui inscris-les en M5b »), pour que des mods de la communauté (météo et autres) ne soient pas limités | ANNEXE A.7 : CAP-95 (environnement fourni par un mod) et CAP-96 (portance réglable) en M5b, au chantier de l'air | aucun contrat, format ni code changé |
 | A95 | 2026-12-13 | demande de Killian (« oui inscris-les en M5b »), sur le scénario d'un véhicule militaire lance-missiles | ANNEXE A.7 : CAP-97 (un véhicule autonome charge sa trajectoire) et CAP-98 (lancer depuis un porteur) en M5b | aucun contrat, format ni code changé |
 | A96 | 2026-12-13 | demande de Killian (« oui inscris les sept, et pour les blocs A »), sur ses histoires de créateurs | ANNEXE A.7 : CAP-99, CAP-103 à CAP-105 en M9 ; CAP-100 à CAP-102 en M5b ; CAP-106 (objets posables, voie A) en M10 | aucun contrat, format ni code changé |
+| A97 | 2026-12-13 | demande de Killian (« oui inscris-les »), sur la lumière et le son | ANNEXE A.7 : CAP-107 (vitesse maximale réglable) en M5b ; CAP-108 (cabine et lumière traversante) en M9 ; CAP-109 et CAP-110 (son) en M8 | aucun contrat, format ni code changé |
 
 ---
 
@@ -8782,6 +8783,10 @@ ses trouvailles s'ajoutent ici.
 | CAP-104 | Viseur tête haute : une vitre transparente dont les symboles restent alignés sur le monde vu par l'occupant ; les mêmes symboles peuvent suivre sa tête (casque) | M9 |
 | CAP-105 | Coût des détails : écrans, miroirs, caméras et petites pièces ne sont dessinés que s'ils sont vus ; résolution, distance de vue et fréquence de rafraîchissement réglables par le niveau de qualité, un miroir restant utilisable au plus bas (360p) ; coût mesuré avant d'être annoncé | M9 |
 | CAP-106 | Objets posables sur une assembly : objets AXION (coffre, coffre double, four, machines, câblage entre eux) posés en jeu, accrochés à une grille ou librement, qui gardent leur contenu et fonctionnent pendant que le véhicule bouge, ouverts à d'autres mods par l'API ; Killian a choisi cette voie (2026-12-13) plutôt que de faire vivre les vrais blocs sur un véhicule | M10 |
+| CAP-107 | La vitesse maximale d'un corps (R-180, 300 m/s par défaut) se règle par la definition et par l'API, au-delà de la vitesse du son ; précision, contacts et chargement du terrain à ces vitesses mesurés | M5b |
+| CAP-108 | Cabine et lumière qui traverse : un intérieur déclaré reste sombre quand rien ne l'éclaire ; la lumière extérieure (ciel, blocs, lampe tenue) n'y entre que par les surfaces que la definition marque, avec son atténuation et sa teinte ; repli par niveau de qualité ; prolonge CAP-06 | M9 |
+| CAP-109 | Son dedans et dehors : un intérieur étouffe et filtre le son, selon les ouvertures (porte, vitre) ; les blocs et les assemblies font obstacle ; chaque son déclare ses deux faces ; prolonge CAP-07 | M8 |
+| CAP-110 | Propagation du son à grande distance : il porte au-delà de la distance de suivi des entités, arrive avec le retard de la vitesse du son, et une source supersonique n'est entendue qu'au passage de son onde de choc, bang compris, sa force selon l'altitude et la distance ; prolonge CAP-07 | M8 |
 
 Hors périmètre, par décision de Killian du 2026-11-10 : construire en jeu des véhicules ou des objets à partir
 de blocs de Minecraft. AXION importe des modèles 3D (ADR-160 D2).
