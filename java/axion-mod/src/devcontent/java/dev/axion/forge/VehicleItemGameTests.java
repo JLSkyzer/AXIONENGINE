@@ -117,7 +117,9 @@ public final class VehicleItemGameTests {
                     Vector3f avant = pose[0].orientation().transform(new Vector3f(0, 0, -1));
                     helper.assertTrue(avant.z > 0.99f, "avant du véhicule : " + avant);
                 })
-                .thenWaitUntil(() -> helper.assertTrue(pose[0].hasPhysicalBounds(), "le véhicule est simulé"))
+                // Une étape en échec n'arrête pas la suite : sans véhicule posé, on attend au lieu de le déréférencer.
+                .thenWaitUntil(() -> helper.assertTrue(pose[0] != null && pose[0].hasPhysicalBounds(),
+                        "le véhicule est simulé"))
                 .thenIdle(40)
                 // La place réservée est bien celle qu'il occupe une fois simulé : le repère du modèle est le sien.
                 .thenExecute(() -> {

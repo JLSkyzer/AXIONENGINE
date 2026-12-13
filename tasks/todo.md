@@ -4616,7 +4616,7 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       accepté avant son code :
   - [ ] 0. objet et onglet créatif des véhicules (CAP-111, amendement A98) : après la tranche 3 d'ADR-204, avant le reste
     · [ADR-206](../docs/decisions/ADR-206.md) « proposé » (amendement A104), codé le 2026-12-13 : objet `axion:vehicle`,
-      onglet, schéma 13 (`item`), `AxionApi.vehicleItem` ; vérification en cours ; questions à Killian dans `local/`.
+      onglet, schéma 13 (`item`), `AxionApi.vehicleItem` ; vérifié (unitaires, GameTests, film client en solo), à ratifier par Killian ; questions dans `local/`. Non essayé : client d'un serveur dédié.
       À part, constaté en route : `limits.max_assemblies_per_dimension` n'est vérifié ni par `/axion spawn` ni par l'API.
   - [ ] 1. le véhicule sans roues (CAP-17 socle, CAP-79, CAP-11 corps nommé)
     · [ADR-204](../docs/decisions/ADR-204.md) **accepté** le 2026-12-12 (Q1 à Q4 comme recommandé, A89) : `kind`
