@@ -26,6 +26,8 @@ Feuille de route (ADR-205, amendement A91) :
   plusieurs poses par siège et réservoir largable (M5b) ; coffres, fours, machines et câblage posables (M10).
 - Amendement A97 : vitesse maximale réglable (M5b), cabine et lumière qui traverse (M9), son dedans et dehors et
   propagation à grande distance jusqu'au bang supersonique (M8).
+- Amendement A98 : objet et onglet créatif des véhicules en M5b (promis dès M5, manqués), réparation rangée en M7,
+  ajustement des collisions en M6 et quelques renvois de jalon corrigés.
   Rien n'est encore codé.
 
 M5b (en cours), ADR-204, tranche 2 :
