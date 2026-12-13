@@ -22,6 +22,9 @@ Feuille de route (ADR-205, amendement A91) :
   et la portance des ailes se réglera à chaud. Rien n'est encore codé.
 - En M5b (amendement A95) : un véhicule autonome (missile, drone) pourra charger sa trajectoire à la demande d'un mod,
   et un véhicule lancé depuis un porteur partira avec sa vitesse, sans le heurter. Rien n'est encore codé.
+- Amendement A96 : cockpit dense, écran caméra, viseur tête haute et coût des détails (M9) ; roues escamotables,
+  plusieurs poses par siège et réservoir largable (M5b) ; coffres, fours, machines et câblage posables (M10).
+  Rien n'est encore codé.
 
 M5b (en cours), ADR-204, tranche 2 :
 

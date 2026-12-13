@@ -8239,6 +8239,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A93 | 2026-12-13 | demande de Killian (« oui inscris-les en M5b »), sur ses exemples d'aérodynamique | ANNEXE A.7 : CAP-89 à CAP-93 en M5b, au chantier de l'air ; CAP-94 (dégâts d'ingestion) en M7 | aucun contrat, format ni code changé |
 | A94 | 2026-12-13 | demande de Killian (« oui inscris-les en M5b »), pour que des mods de la communauté (météo et autres) ne soient pas limités | ANNEXE A.7 : CAP-95 (environnement fourni par un mod) et CAP-96 (portance réglable) en M5b, au chantier de l'air | aucun contrat, format ni code changé |
 | A95 | 2026-12-13 | demande de Killian (« oui inscris-les en M5b »), sur le scénario d'un véhicule militaire lance-missiles | ANNEXE A.7 : CAP-97 (un véhicule autonome charge sa trajectoire) et CAP-98 (lancer depuis un porteur) en M5b | aucun contrat, format ni code changé |
+| A96 | 2026-12-13 | demande de Killian (« oui inscris les sept, et pour les blocs A »), sur ses histoires de créateurs | ANNEXE A.7 : CAP-99, CAP-103 à CAP-105 en M9 ; CAP-100 à CAP-102 en M5b ; CAP-106 (objets posables, voie A) en M10 | aucun contrat, format ni code changé |
 
 ---
 
@@ -8773,6 +8774,14 @@ ses trouvailles s'ajoutent ici.
 | CAP-96 | La portance des surfaces portantes se règle à chaud, par surface, comme les autres paramètres (givre, volets, dommage) ; prolonge CAP-03 et CAP-17 | M5b |
 | CAP-97 | Un véhicule autonome charge sa trajectoire quand un mod le demande par l'API (missile, drone) : rayon et nombre bornés, réglables et refusables par le serveur, au budget du gouverneur ; prolonge CAP-35, qui ne sert que le véhicule piloté | M5b |
 | CAP-98 | Détacher ou lancer depuis un véhicule porteur : le véhicule libéré part avec la vitesse de son porteur, et un mod peut écarter la collision entre les deux jusqu'à ce qu'ils soient dégagés ; la trajectoire et les manœuvres restent au mod | M5b |
+| CAP-99 | Cockpit dense : des zones cliquables légères, sans volume physique, par centaines, visées une à une depuis le siège, à travers la coque du véhicule qu'on occupe ; clic, molette et glissement pour les boutons, molettes et manettes, validés au serveur | M9 |
+| CAP-100 | Roues escamotables : une roue se range et se sort à l'exécution (train d'atterrissage), sa suspension, son contact et son dessin suivant son état, prédits et sauvegardés | M5b |
+| CAP-101 | Plusieurs poses par siège : un siège déclare des poses selon son réglage, plusieurs par réglage, que le joueur choisit ; prolonge CAP-13 et CAP-80 | M5b |
+| CAP-102 | Réservoir largable : une assembly attachée peut alimenter son porteur en énergie et lui ajoute sa masse ; larguée, elle emporte ce qui lui reste ; prolonge CAP-76 | M5b |
+| CAP-103 | Écran caméra : une vue du monde prise d'un point du véhicule, orientable et zoomable (nacelle de ciblage, caméra de recul), affichée sur un écran (CAP-54) | M9 |
+| CAP-104 | Viseur tête haute : une vitre transparente dont les symboles restent alignés sur le monde vu par l'occupant ; les mêmes symboles peuvent suivre sa tête (casque) | M9 |
+| CAP-105 | Coût des détails : écrans, miroirs, caméras et petites pièces ne sont dessinés que s'ils sont vus ; résolution, distance de vue et fréquence de rafraîchissement réglables par le niveau de qualité, un miroir restant utilisable au plus bas (360p) ; coût mesuré avant d'être annoncé | M9 |
+| CAP-106 | Objets posables sur une assembly : objets AXION (coffre, coffre double, four, machines, câblage entre eux) posés en jeu, accrochés à une grille ou librement, qui gardent leur contenu et fonctionnent pendant que le véhicule bouge, ouverts à d'autres mods par l'API ; Killian a choisi cette voie (2026-12-13) plutôt que de faire vivre les vrais blocs sur un véhicule | M10 |
 
 Hors périmètre, par décision de Killian du 2026-11-10 : construire en jeu des véhicules ou des objets à partir
 de blocs de Minecraft. AXION importe des modèles 3D (ADR-160 D2).
