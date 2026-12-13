@@ -22,6 +22,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.slf4j.Logger;
@@ -47,6 +48,20 @@ public final class FilmDeLaLuge {
 
     /** Un intervalle entre deux images du fil de rendu au-delà duquel le film le journalise, en nanosecondes. */
     private static final long SACCADE_NS = TimeUnit.MILLISECONDS.toNanos(100);
+
+    /**
+     * Diagnostic du suivi ({@code -Daxion.film.trace=true}) : à chaque image du tournage, une ligne de
+     * {@code axion-film/trace.csv} — la fraction de tick, la pose dessinée de la luge, sa position interpolée par
+     * Minecraft, celle du joueur et celle de la caméra.
+     */
+    private static final boolean TRACE = Boolean.getBoolean("axion.film.trace");
+
+    /** La vue extérieure : {@code film} (une caméra posée par le film) ou {@code f5} (la poursuite du jeu). */
+    private static final String VUE = System.getProperty("axion.film.vue", "film");
+
+    private static java.io.BufferedWriter trace;
+    private static long ticksClient;
+    private static boolean perspectiveChangee;
 
     private static volatile long derniereImage;
 
@@ -141,6 +156,20 @@ public final class FilmDeLaLuge {
     private static Entity camera;
     private static String cameraEgaree;
 
+    /**
+     * Ce que l'image montre de la luge vue de dehors : sa pose dessinée dans le repère de la caméra, aux trois dernières
+     * images. Une luge qui avance d'un mouvement lisse y suit une courbe lisse ; un écart à la droite des deux images
+     * voisines est une saccade à l'écran.
+     */
+    private static final double[][] ECRAN = new double[3][];
+    private static final long[] ECRAN_NS = new long[3];
+    private static int ecranVu;
+    private static double pireEcart;
+    private static int ecartsVisibles;
+
+    /** Au-delà, en mètres, l'écart à l'écran se voit : un centimètre à trois mètres de la caméra. */
+    private static final double ECART_VISIBLE = 0.01;
+
     private FilmDeLaLuge() {}
 
     private static Path dossier(Minecraft minecraft) {
@@ -148,9 +177,10 @@ public final class FilmDeLaLuge {
     }
 
     /**
-     * @param event frame du client
+     * @param event frame du client ; après tous les autres, pour que la caméra se pose sur la pose dessinée de cette
+     *     image : l'horloge de rendu d'AXION note son heure au début de l'image (ClientNetworkEvents)
      */
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void filmerLaLuge(TickEvent.RenderTickEvent event) {
         if (!ACTIF) {
             return;
@@ -167,6 +197,9 @@ public final class FilmDeLaLuge {
         }
         if (dansUneEtape) {
             return;
+        }
+        if (TRACE && phase == Phase.TOURNAGE) {
+            tracer(minecraft, event.renderTickTime);
         }
         mesurer(minecraft);
         dansUneEtape = true;
@@ -192,6 +225,9 @@ public final class FilmDeLaLuge {
      */
     @SubscribeEvent
     public static void veillerALaLuge(TickEvent.ClientTickEvent event) {
+        if (ACTIF && event.phase == TickEvent.Phase.START) {
+            ticksClient++;
+        }
         if (ACTIF && event.phase == TickEvent.Phase.END) {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft.level != null && minecraft.screen instanceof PauseScreen) {
@@ -235,6 +271,33 @@ public final class FilmDeLaLuge {
         }
         derniereImage = maintenant;
         gcAvant = gc;
+    }
+
+    /** Une ligne de la trace pour l'image qui vient d'être dessinée. */
+    private static void tracer(Minecraft minecraft, float partiel) {
+        if (!(minecraft.level.getEntity(id) instanceof AxionEntity vehicule) || minecraft.player == null) {
+            return;
+        }
+        try {
+            if (trace == null) {
+                Files.createDirectories(dossier(minecraft));
+                trace = Files.newBufferedWriter(dossier(minecraft).resolve("trace.csv"), StandardCharsets.UTF_8);
+                trace.write("nanos,tick,partiel,etape,mode,pose_x,pose_y,pose_z,ent_x,ent_y,ent_z,joueur_x,joueur_y,"
+                        + "joueur_z,camera_x,camera_y,camera_z,camera_entite,debut,image\n");
+            }
+            AxionEntity.RenderPose pose = vehicule.renderPose(partiel);
+            Vec3 entite = vehicule.getPosition(partiel);
+            Vec3 joueur = minecraft.player.getPosition(partiel);
+            Vec3 vue = minecraft.gameRenderer.getMainCamera().getPosition();
+            Entity porteur = minecraft.gameRenderer.getMainCamera().getEntity();
+            trace.write(String.format(Locale.ROOT, "%d,%d,%.5f,%s,%s,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,"
+                            + "%.5f,%.5f,%.5f,%s,%d,%d%n", System.nanoTime(), ticksClient, partiel, etape, pose.mode(),
+                    pose.x(), pose.y(), pose.z(), entite.x, entite.y, entite.z, joueur.x, joueur.y, joueur.z, vue.x,
+                    vue.y, vue.z, porteur == minecraft.player ? "joueur" : porteur == camera ? "film" : "autre",
+                    tournage.debut(), vehicule.frameNanos()));
+        } catch (IOException faute) {
+            throw new java.io.UncheckedIOException(faute);
+        }
     }
 
     /** Vrai quand l'image est celle du joueur : à pied avant le clic, puis au siège. */
@@ -284,15 +347,30 @@ public final class FilmDeLaLuge {
             }
             return;
         }
-        minecraft.options.setCameraType(CameraType.FIRST_PERSON);
-        minecraft.options.hideGui = true;
-        Entity vehicule = minecraft.level.getEntity(id);
-        if (vehicule == null || camera == null) {
+        if ("f5".equals(VUE)) {
+            // La poursuite du jeu : F5 une fois, la caméra de véhicule (VehicleCamera) passe à la vue suivante du siège.
+            minecraft.options.hideGui = true;
+            if (minecraft.getCameraEntity() != minecraft.player) {
+                minecraft.setCameraEntity(minecraft.player);
+            }
+            if (!perspectiveChangee) {
+                perspectiveChangee = true;
+                KeyMapping.click(minecraft.options.keyTogglePerspective.getKey());
+            }
             return;
         }
-        // De trois quarts arrière, du côté -X : la luge va vers la droite de l'image, sa flamme vers la caméra.
-        Vec3 cible = vehicule.getPosition(partiel).add(0.0, 0.45, 0.2);
-        Vec3 oeil = new Vec3(cible.x - 3.4, SOL + 1.35, cible.z - 2.2);
+        minecraft.options.setCameraType(CameraType.FIRST_PERSON);
+        minecraft.options.hideGui = true;
+        if (!(minecraft.level.getEntity(id) instanceof AxionEntity vehicule) || camera == null) {
+            return;
+        }
+        // De trois quarts arrière, du côté -X : la luge va vers la droite de l'image, sa flamme vers la caméra. La caméra
+        // suit la pose dessinée, datée de l'image ; getPosition(partiel), l'interpolation de Minecraft entre deux poses
+        // prises à l'heure des ticks, s'en écarte d'une image à l'autre et la luge sautait à l'écran.
+        AxionEntity.RenderPose dessinee = vehicule.renderPose(partiel);
+        Vec3 cible = new Vec3(dessinee.x(), dessinee.y(), dessinee.z()).add(0.0, 0.45, 0.2);
+        // À hauteur constante au-dessus d'elle (SOL + 1,35 à l'arrêt) : la luge reste au même endroit de l'image.
+        Vec3 oeil = new Vec3(cible.x - 3.4, cible.y + 0.85, cible.z - 2.2);
         double pieds = oeil.y - camera.getEyeHeight();
         camera.setPos(oeil.x, pieds, oeil.z);
         camera.xo = camera.xOld = oeil.x;
@@ -309,6 +387,42 @@ public final class FilmDeLaLuge {
         }
         if (minecraft.getCameraEntity() != camera) {
             minecraft.setCameraEntity(camera);
+        }
+    }
+
+    /**
+     * Mesure la luge à l'écran, image après image, vue de dehors : sa pose dessinée moins la position de la caméra de
+     * l'image. Elle doit y suivre une courbe lisse ; l'écart de l'image du milieu à la droite de ses deux voisines,
+     * datées, est une saccade de la luge par rapport au décor.
+     */
+    private static void suivreLEcran(Minecraft minecraft, AxionEntity vehicule, double dansEtape) {
+        // La caméra de Minecraft amène sa hauteur d'œil vers celle de sa nouvelle entité en quelques ticks : la première
+        // demi-seconde dehors est ce raccord, pas un saut de la luge.
+        if (aLaPremierePersonne() || etape == Etape.ARRET || etape == Etape.DEHORS && dansEtape < 0.5) {
+            ecranVu = 0;
+            return;
+        }
+        AxionEntity.RenderPose pose = vehicule.renderPose(minecraft.getFrameTime());
+        Vec3 vue = minecraft.gameRenderer.getMainCamera().getPosition();
+        ECRAN[0] = ECRAN[1];
+        ECRAN[1] = ECRAN[2];
+        ECRAN[2] = new double[] {pose.x() - vue.x, pose.y() - vue.y, pose.z() - vue.z};
+        ECRAN_NS[0] = ECRAN_NS[1];
+        ECRAN_NS[1] = ECRAN_NS[2];
+        ECRAN_NS[2] = vehicule.frameNanos();
+        if (++ecranVu < 3) {
+            return;
+        }
+        double part = (double) (ECRAN_NS[1] - ECRAN_NS[0]) / Math.max(1L, ECRAN_NS[2] - ECRAN_NS[0]);
+        double carre = 0.0;
+        for (int axe = 0; axe < 3; axe++) {
+            double droite = ECRAN[0][axe] + (ECRAN[2][axe] - ECRAN[0][axe]) * part;
+            carre += (ECRAN[1][axe] - droite) * (ECRAN[1][axe] - droite);
+        }
+        double ecart = Math.sqrt(carre);
+        pireEcart = Math.max(pireEcart, ecart);
+        if (ecart > ECART_VISIBLE) {
+            ecartsVisibles++;
         }
     }
 
@@ -519,6 +633,7 @@ public final class FilmDeLaLuge {
         minecraft.options.keyUp.setDown(pousse);
         minecraft.options.keyDown.setDown(freine);
         verifierLeCadre(minecraft);
+        suivreLEcran(minecraft, vehicule, dansEtape);
         if (!SANS_IMAGES && tournage.imageAttendue()) {
             String valeurs = String.format(Locale.ROOT, "%s   ·   %.1f m/s   ·   poussée %+.0f %%", DEFINITION,
                     recu.speed(), 100.0 * niveau);
@@ -554,6 +669,10 @@ public final class FilmDeLaLuge {
             return cameraEgaree;
         }
         StringBuilder faute = new StringBuilder();
+        if (ecartsVisibles > 0) {
+            faute.append(String.format(Locale.ROOT, "la luge saute à l'écran : %d images à plus de %.0f mm de leurs"
+                    + " voisines, %.0f mm au pire ; ", ecartsVisibles, ECART_VISIBLE * 1000, pireEcart * 1000));
+        }
         if (!assisAuClic) {
             faute.append("le clic n'a pas assis le joueur ; ");
         }
@@ -585,10 +704,12 @@ public final class FilmDeLaLuge {
         String bilan = String.format(Locale.ROOT,
                 "{\"images\": %d, \"uniques\": %d, \"echec\": %s, \"assis_au_clic\": %b, \"parcours_m\": %.2f,"
                         + " \"vitesse_max\": %.2f, \"niveau_max\": %.3f, \"niveau_inverse\": %.3f,"
-                        + " \"vitesse_finale\": %.3f, \"saccades\": %d, \"pire_saccade_ms\": %d}%n",
+                        + " \"vitesse_finale\": %.3f, \"saccades\": %d, \"pire_saccade_ms\": %d,"
+                        + " \"ecarts_ecran\": %d, \"pire_ecart_ecran_mm\": %.1f}%n",
                 tournage == null ? 0 : tournage.images(), tournage == null ? 0 : tournage.uniques(),
                 faute == null ? "null" : "\"" + faute.replace('"', '\'') + "\"", assisAuClic, parcours, vitesseMax,
-                niveauMax, niveauInverse, vitesseFinale, saccades, pireSaccadeNs / 1_000_000);
+                niveauMax, niveauInverse, vitesseFinale, saccades, pireSaccadeNs / 1_000_000, ecartsVisibles,
+                pireEcart * 1000);
         try {
             Files.createDirectories(dossier(minecraft));
             Files.writeString(dossier(minecraft).resolve("termine.json"), bilan, StandardCharsets.UTF_8);
@@ -596,6 +717,13 @@ public final class FilmDeLaLuge {
             LOGGER.error("bilan non écrit", faute2);
         }
         LOGGER.info("[film] bilan : {}", bilan.trim());
+        if (trace != null) {
+            try {
+                trace.close();
+            } catch (IOException faute3) {
+                LOGGER.error("trace non fermée", faute3);
+            }
+        }
         minecraft.stop();
     }
 }
