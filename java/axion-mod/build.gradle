@@ -369,6 +369,19 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmSansRoue {
+            // Le film de la fin du chantier sans roue (FilmDuSansRoue, ADR-204 tranche 5) : un engin a propulseurs qui
+            // vole, le bras tenu par son controleur, pousse, puis le joueur qui marche dessus, l'overlay forces allume.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-sans-roue')
+            property 'axion.film', 'sans_roue'
+            property 'axion.souris.libre', 'true'
+            // Le modele de l'engin est celui de la luge d'exemple.
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmLuge {
             // Le film de la luge a reaction d'exemple (FilmDeLaLuge, ADR-204 tranche 2) : monter au clic, pousser, la
             // flamme qui suit thruster.tuyere.ratio, freiner par la poussee inverse jusqu'a l'arret.
@@ -925,6 +938,18 @@ tasks.matching { it.name == 'runFilmPlein' }.configureEach {
         delete rootProject.file('.runs/film-plein/saves/axion-film-plein')
         delete fileTree(rootProject.file('.runs/film-plein/axion-film'))
         delete rootProject.file('.runs/film-plein/axion/world')
+    }
+}
+
+// Le film de fin du chantier sans roue (FilmDuSansRoue), de meme : un monde garde d'un tournage d'avant rendait son
+// bras, et le nouveau se posait dessus (2026-12-13).
+tasks.matching { it.name == 'runFilmSansRoue' }.configureEach {
+    standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
+    doFirst {
+        clientSilencieux(rootProject.file('.runs/film-sans-roue'))
+        delete rootProject.file('.runs/film-sans-roue/saves/axion-film-sans-roue')
+        delete fileTree(rootProject.file('.runs/film-sans-roue/axion-film'))
+        delete rootProject.file('.runs/film-sans-roue/axion/world')
     }
 }
 
