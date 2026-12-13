@@ -333,7 +333,10 @@ public final class AssemblyParameters {
                             ? motorRegen(Integer.parseInt(name.substring(REGEN_SLOT.length())))
                             : name.startsWith(COUPLING_SLOT)
                                     ? couplingRatio(Integer.parseInt(name.substring(COUPLING_SLOT.length())))
-                                    : tuning.indexOf(name);
+                                    : name.startsWith(THRUSTER_SLOT)
+                                            ? thrusterMaxThrust(Integer.parseInt(
+                                                    name.substring(THRUSTER_SLOT.length())))
+                                            : tuning.indexOf(name);
             fields[i] = index < 0 ? Float.NaN : (float) values[index];
         }
         return fields;
@@ -353,6 +356,25 @@ public final class AssemblyParameters {
      * {@code coupling#0} est celui du premier couplage déclaré, quel que soit son nom.
      */
     public static final String COUPLING_SLOT = "coupling#";
+
+    /**
+     * Le préfixe d'un champ qui désigne la poussée maximale d'un propulseur par son rang dans la definition (ADR-204 D2) :
+     * {@code thruster#0} est celle du premier propulseur déclaré, quel que soit son nom.
+     */
+    public static final String THRUSTER_SLOT = "thruster#";
+
+    /** {@return le rang, dans la table, de la poussée du propulseur de rang {@code thruster} ; -1 sans} */
+    private int thrusterMaxThrust(int thruster) {
+        int seen = 0;
+        for (int i = 0; i < tuning.size(); i++) {
+            String name = tuning.get(i).name();
+            if (name.startsWith("thruster.") && name.endsWith(".max_thrust") && name.indexOf(':') < 0
+                    && seen++ == thruster) {
+                return i;
+            }
+        }
+        return -1;
+    }
 
     /** {@return le nom de chaque couplage de la definition, à son rang (ADR-201 D2) : ce que le natif rapporte par rang} */
     public List<String> couplingNames() {

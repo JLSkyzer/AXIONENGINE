@@ -14,13 +14,13 @@ use crate::sim::SimDriver;
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
-    dimension_env_flags, entity_proxy_shape, move_flags, opcode, sim_mode, vehicle_input_flags,
-    ApplyForce, AssemblyBodyPose, BreakJoint, CommandStreamHeader, EntityProxyDesc, JamJoint,
-    MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose, SetAssemblyState,
-    SetDimensionEnv, SetEnergy, SetEntityProxies, SetFrozen, SetKinematic, SetObservers,
-    SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode, SetStateExport,
-    SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid,
-    SetWorldHeightfield, SimCommandHeader, MAX_TILE_PALETTE,
+    dimension_env_flags, entity_proxy_shape, move_flags, opcode, set_thrusters_flags, sim_mode,
+    vehicle_input_flags, ApplyForce, AssemblyBodyPose, BreakJoint, CommandStreamHeader,
+    EntityProxyDesc, JamJoint, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose,
+    SetAssemblyState, SetDimensionEnv, SetEnergy, SetEntityProxies, SetFrozen, SetKinematic,
+    SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode,
+    SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques,
+    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_TILE_PALETTE,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -335,6 +335,21 @@ fn apply_one(
             driver.apply_set_wheel_torques(read_handle(payload, 0), &torques);
             outcome.applied += 1;
         }
+        // ADR-204 D3, D8 : la commande de chaque propulseur, et son niveau à la restauration.
+        opcode::SET_THRUSTERS => {
+            if payload.len() < SetThrusters::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(read_u16(payload, 8));
+            let levelled = read_u16(payload, 10) & set_thrusters_flags::LEVELS != 0;
+            let values = if levelled { 2 * count } else { count };
+            expect_len(payload, SetThrusters::BYTES + values * 4)?;
+            let read = |rank: usize| read_f32(payload, SetThrusters::BYTES + 4 * rank);
+            let commands: Vec<f32> = (0..count).map(read).collect();
+            let levels: Option<Vec<f32>> = levelled.then(|| (count..2 * count).map(read).collect());
+            driver.apply_set_thrusters(read_handle(payload, 0), &commands, levels.as_deref());
+            outcome.applied += 1;
+        }
         // ADR-168 D1 : le rôle des mondes, l'export de l'état complet d'une assembly, sa restauration.
         opcode::SET_SIM_MODE => {
             expect_len(payload, SetSimMode::BYTES)?;
@@ -500,6 +515,8 @@ fn apply_set_parameters(driver: &mut SimDriver, payload: &[u8]) -> Result<(), Co
         downforce_rear: value(14),
         motors: std::array::from_fn(|rank| value(15 + rank)),
         regen: std::array::from_fn(|rank| value(19 + rank)),
+        // ADR-204 D2 : la poussée de chaque propulseur, après les couplages.
+        thrusters: std::array::from_fn(|rank| value(23 + MAX_COUPLINGS + rank)),
         gears: (0..gears)
             .map(|rank| read_f32(payload, SetParameters::BYTES + 4 * rank))
             .collect(),
@@ -1964,13 +1981,13 @@ mod tests {
 
     #[test]
     fn adr167_set_parameters_se_lit_avec_ses_rapports_et_refuse_une_table_tronquee() {
-        // ADR-167 D6, ADR-188 D5 : le handle, trente-neuf f32, le nombre de rapports, puis les rapports ; l'assembly
-        // inconnue ne change rien, une table plus courte que son nombre refuse le flux.
+        // ADR-167 D6, ADR-188 D5, ADR-204 D2 : le handle, cinquante-cinq f32, le nombre de rapports, puis les rapports ;
+        // l'assembly inconnue ne change rien, une table plus courte que son nombre refuse le flux.
         let mut driver = SimDriver::new();
         let mut payload = Vec::new();
         payload.extend_from_slice(&7u32.to_le_bytes());
         payload.extend_from_slice(&1u32.to_le_bytes());
-        for _ in 0..39 {
+        for _ in 0..55 {
             payload.extend_from_slice(&f32::NAN.to_le_bytes());
         }
         payload.extend_from_slice(&2u16.to_le_bytes());
@@ -2019,6 +2036,50 @@ mod tests {
         );
         assert_eq!(
             appliquer(&mut driver, opcode::SET_WHEEL_TORQUES, &payload[..6]),
+            Err(CommandError::BadPayloadLength)
+        );
+    }
+
+    #[test]
+    fn adr204_set_thrusters_se_lit_avec_ses_niveaux_et_refuse_une_liste_tronquee() {
+        // ADR-204 D3, D8 : le handle, le nombre de commandes, les drapeaux, les commandes, puis autant de niveaux avec
+        // LEVELS ; l'assembly inconnue ne change rien, une liste plus courte que son nombre refuse le flux.
+        let mut driver = SimDriver::new();
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&7u32.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&2u16.to_le_bytes());
+        payload.extend_from_slice(&0u16.to_le_bytes());
+        assert_eq!(payload.len(), SetThrusters::BYTES);
+        payload.extend_from_slice(&0.5f32.to_le_bytes());
+        payload.extend_from_slice(&(-1f32).to_le_bytes());
+        let outcome = appliquer(&mut driver, opcode::SET_THRUSTERS, &payload).unwrap();
+        assert_eq!(outcome.applied, 1);
+        // Avec les niveaux : deux valeurs de plus attendues.
+        let mut niveaux = payload.clone();
+        niveaux[10..12].copy_from_slice(&set_thrusters_flags::LEVELS.to_le_bytes());
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_THRUSTERS, &niveaux),
+            Err(CommandError::BadPayloadLength)
+        );
+        niveaux.extend_from_slice(&0.25f32.to_le_bytes());
+        niveaux.extend_from_slice(&0f32.to_le_bytes());
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_THRUSTERS, &niveaux)
+                .unwrap()
+                .applied,
+            1
+        );
+        assert_eq!(
+            appliquer(
+                &mut driver,
+                opcode::SET_THRUSTERS,
+                &payload[..SetThrusters::BYTES + 4]
+            ),
+            Err(CommandError::BadPayloadLength)
+        );
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_THRUSTERS, &payload[..6]),
             Err(CommandError::BadPayloadLength)
         );
     }

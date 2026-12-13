@@ -1,4 +1,4 @@
-# Declare a wheeled vehicle
+# Declare a vehicle, wheeled or not
 
 An AXION vehicle is a **3D model** and a JSON **definition** (`"kind": "vehicle"`) that says which nodes of the model are
 wheels, what drives them and who drives it. No Java is needed: the engine is the same for every vehicle, everything is
@@ -182,13 +182,64 @@ At schema 12, a block the engine would not execute is **refused**, with its path
 
 | Block | Refused when |
 |---|---|
-| `powertrain`, `energy`, `aero`, `vehicle.controllers` | the definition is not a vehicle |
+| `powertrain`, `energy`, `aero`, `propulsion`, `vehicle.controllers` | the definition is not a vehicle |
 | `steering`, `brakes` | there is no wheel |
 | `powertrain.differential`, `.drive_wheels`, `.traction_control` | the vehicle has no wheel |
-| `powertrain` | it drives no wheel |
+| `powertrain` | it drives neither a wheel nor a shaft-driven thruster |
+| `powertrain.electric_motors` | a wheelless vehicle: an electric motor does not drive a thruster yet |
 
-The engine **does not simulate** a wheelless vehicle yet: at schema 12, a `"kind": "vehicle"` without a wheel is refused
-at `$.kind` rather than half executed.
+A **wheelless** vehicle is declared at schema 12: `"kind": "vehicle"` and, for it to move, thrusters (next section). It
+is boarded, driven, predicted and saved like a car; what only exists on wheels — road wetness, tyre wear, brakes,
+steering — does not apply.
+
+### Thrusters
+
+`propulsion.thrusters` declares up to **sixteen** thrusters, each one named, placed on a model node and pushing along its
+`axis`, in that node's frame (`[0, 0, -1]`, the front, by default):
+
+```json
+"energy": { "stores": [ { "name": "kerosene", "capacity": 20.0, "unit_mass": 0.8 } ] },
+"propulsion": { "thrusters": [
+  { "name": "tuyere", "node": "tuyere", "drive": "direct", "axis": [0, 0, -1], "max_thrust": 700.0,
+    "reverse": 0.5, "response": 0.4, "store": "kerosene", "consumption": [[0.0, 0.0], [1.0, 60.0]] },
+  { "name": "lacet", "node": "lacet", "drive": "direct", "axis": [-1, 0, 0], "max_thrust": 120.0,
+    "reverse": 1.0, "response": 0.2, "command": "vehicle.steer" }
+] }
+```
+
+| Field | Meaning |
+|---|---|
+| `drive` | `direct`: a jet, its thrust follows its command; `shaft`: a fan or a fixed-pitch propeller, driven by the powertrain |
+| `max_thrust` | its thrust at full command, in newtons, from 0 (excluded) to 10,000,000 |
+| `reverse` | the share of `max_thrust` it gives backwards, from 0 to 1 (0 by default) |
+| `response` | `direct`: the time constant of its response, from 0 to 10 seconds (0: immediate) |
+| `store`, `consumption` | `direct`: the store it burns, and how many units per hour at each load from 0 to 1; both or neither. Empty, it stops pushing |
+| `max_torque`, `shaft_rpm` | `shaft`, required: the torque it takes from the shaft and the shaft speed where it gives `max_thrust` |
+| `command` | a source of APPENDIX A.4, clamped to [-1, 1]; without it, the driver's throttle minus brake (`direct`), a pitch of 1 (`shaft`) |
+
+**Direct.** Without `command`, the jet follows the driver's `throttle − brake`: accelerating pushes, **braking pushes
+backwards** (`reverse`), no driver nothing. With `command`, a source drives it: `vehicle.steer` for a yaw thruster, a
+variable bound to a seat command for a bow thruster.
+
+**Shaft-driven.** It is a load on the output shaft, after the gearbox and `final_drive`: with `s` the shaft speed over
+`shaft_rpm`, it takes `max_torque · s·|s|` and pushes `max_thrust · s·|s|` (× `reverse` in reverse). The engine finds its
+speed against that load; gearbox and clutch act as on wheels; without a driven wheel, the shaft has its own inertia
+(0.5 kg·m²). It requires a `powertrain`; with driven wheels, it works alongside them (an amphibian). `command` is its
+pitch there, from 0 to 1.
+
+**Per instance.** `thruster.<name>.max_thrust` is a parameter ([Tuning a vehicle](regler.md)), in newtons.
+**Sources.** `thruster.<name>.thrust` (newtons, negative in reverse thrust) and `thruster.<name>.ratio` (0 to 1) are read
+by a track, a gauge, `Assembly.source` and `VehicleView.source`. The example sled `axion:example/jet_sled` uses it to slide
+out and light its flame:
+
+```json
+{ "node": "flamme", "channel": "translation", "axis": "z", "source": "thruster.tuyere.ratio", "scale": 0.35 },
+{ "node": "flamme", "channel": "emissive", "source": "thruster.tuyere.ratio", "map": [[0, 0], [1, 1]] }
+```
+
+**Saving.** Each jet's level is saved by name (`axion:thrusters`): read back in flight, the sled resumes the thrust it
+had. A shaft-driven thruster follows the engine and restarts at rest. A rename goes through
+`migrations[].rename.thrusters`.
 
 A wheelless definition from **before** schema 12 loads as before, but the `powertrain`, `steering`, `brakes`, `aero` and
 `energy` blocks it declares have no effect. Each one is named: a warning in the log, and an "ignored" line (« ignoré »,
@@ -406,7 +457,7 @@ The engine's messages are in French.
 | `contredit $.steering.steered_wheels` (or `drive_wheels`) | a flag and a list contradict each other |
 | The vehicle sinks or sits on the bump stops | `stiffness` too low, or wheels badly placed in the model |
 | It goes through walls | no collider |
-| It does not move | ignition off (starter), no driven wheel, or handbrake |
+| It does not move | ignition off (starter), no driven wheel, or handbrake; wheelless: a thruster whose store is empty, or bound to a source worth 0 |
 | The wheels do not turn on screen | no `procedural` track on the wheel node |
 | Right click does nothing | no collider on the seat and no `sit` interaction (section 8) |
 

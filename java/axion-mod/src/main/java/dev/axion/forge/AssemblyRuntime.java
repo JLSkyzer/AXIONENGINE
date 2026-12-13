@@ -144,6 +144,12 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      */
     private final Map<Integer, float[]> torquesSent = new HashMap<>();
 
+    /** La dernière commande des propulseurs partie au natif, par assembly (ADR-204 D3). */
+    private final Map<Integer, float[]> thrustersSent = new HashMap<>();
+
+    /** La commande des propulseurs lus de leur source à ce tick, en attente d'envoi (ADR-204 D2). */
+    private final Map<Integer, float[]> thrusterCommands = new HashMap<>();
+
     /** Fait tourner les contrôleurs de véhicule et mesure leur coût (ADR-167 D9, R-1770). */
     private final dev.axion.entity.ControllerRunner controllers;
 
@@ -571,6 +577,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             pilotedSent.remove(cmd.index());
             parametersSent.remove(cmd.index());
             torquesSent.remove(cmd.index());
+            thrustersSent.remove(cmd.index());
             // Le natif oublie l'export d'une assembly retirée ; une assembly créée part sans.
             exporting.remove(cmd.index());
         }
@@ -586,6 +593,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         moves(stream);
         drives(stream);
         energy(stream);
+        thrusters(stream);
         wear(stream);
         weather(stream, tick);
         tune(stream, tick);
@@ -637,6 +645,14 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     private void control(SimCommandStream stream) {
         ledger.forEachBody((index, assembly) -> {
             List<dev.axion.definition.VehicleExtensions.Controller> attached = assembly.runnableControllers();
+            // ADR-204 D2 : un propulseur lié à une source se commande ici, sur l'état du début du tick, comme un
+            // contrôleur.
+            if (assembly.commandsThrusters()) {
+                dev.axion.entity.VehicleSnapshot sources = assembly.vehicleSnapshot();
+                if (sources != null) {
+                    thrusterCommands.put(index, assembly.thrusterCommands(sources::source));
+                }
+            }
             if (attached.isEmpty() && !torquesSent.containsKey(index)) {
                 dev.axion.entity.AssemblyParameters table = assembly.parameters();
                 if (table != null) {
@@ -661,6 +677,28 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             } else {
                 torquesSent.put(index, torques);
             }
+        });
+    }
+
+    /**
+     * Pousse au natif la commande de chaque propulseur lié à une source, quand elle a changé, et le niveau que Java tient
+     * d'une assembly relue d'une sauvegarde ou dont le corps a été recréé (ADR-204 D3, D8) : {@code SET_THRUSTERS}, après
+     * la création, avant son premier pas.
+     */
+    private void thrusters(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            float[] commands = thrusterCommands.remove(index);
+            float[] sent = thrustersSent.get(index);
+            boolean push = assembly.takeThrusterPush();
+            if (commands == null) {
+                commands = sent != null ? sent : new float[assembly.thrusterNames().size()];
+            }
+            if (commands.length == 0 || (!push && java.util.Arrays.equals(commands, sent))
+                    || (!push && sent == null && allZero(commands))) {
+                return;
+            }
+            stream.setThrusters(index, GENERATION, commands, push ? assembly.trackedThrusterLevels() : null);
+            thrustersSent.put(index, commands);
         });
     }
 
@@ -1008,6 +1046,18 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         }
         members.sort(java.util.Comparator.comparingInt(AssemblyRuntime::handleIndexOf));
         return members;
+    }
+
+    @Override
+    public void applyThrusters(long tick, List<dev.axion.physics.ThrusterReport> thrusters) {
+        AuthoritativeThread.require();
+        // ADR-204 D3 : comme les roues, retenu sur l'entité ; un véhicule endormi garde le dernier état.
+        for (dev.axion.physics.ThrusterReport thruster : thrusters) {
+            AxionEntity entity = thruster.handleGeneration() == GENERATION ? ledger.entity(thruster.handleIndex()) : null;
+            if (entity != null) {
+                entity.setThrusterState(thruster.index(), thruster.thrust(), thruster.level());
+            }
+        }
     }
 
     @Override

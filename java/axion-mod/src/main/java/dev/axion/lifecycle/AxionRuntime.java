@@ -628,6 +628,10 @@ public final class AxionRuntime {
         // Étape 15 (C-40) : les états collectés sont réappliqués aux entités liées via le
         // puits Forge (boucle C-40 ↔ C-50). Absent → rien à piloter.
         if (stateSink != null) {
+            // ADR-204 D3 : les propulseurs avant les états, qui calculent l'état réseau du véhicule.
+            if (!result.thrusters().isEmpty()) {
+                stateSink.applyThrusters(tick, result.thrusters());
+            }
             stateSink.applyStates(
                     tick, result.bodies(), result.bounds(), result.joints(), result.wheels(), result.vehicles());
             if (!result.states().isEmpty()) {

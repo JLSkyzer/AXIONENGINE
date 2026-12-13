@@ -16,10 +16,13 @@
 //! s'ajoutent à la sortie de la boîte ou à leurs roues.
 
 use crate::motor::Motors;
+use crate::thruster::{self, Shaft, SHAFT_INERTIA};
 use crate::{brakes, differential, engine, sign, tire};
 use ax_math::{Mat3, Vec3};
 use ax_model::dm::scene::NONE_U16;
-use ax_model::dm::vehicle::{transmission_kind, vehicle_flags, VehicleDesc, WheelDesc, MAX_WHEELS};
+use ax_model::dm::vehicle::{
+    thruster_drive, transmission_kind, vehicle_flags, VehicleDesc, WheelDesc, MAX_WHEELS,
+};
 
 /// Durée visée d'un micro-pas, en secondes. Choix d'ADR-159 (tranche 3).
 pub const MICRO_STEP: f32 = 1.0 / 720.0;
@@ -116,13 +119,38 @@ pub struct DriveCommand {
 
 /// Avance moteur et roues d'un sous-pas de `dt`. `engine_speed` est la vitesse du moteur, en rad/s ;
 /// `wheels` suit l'ordre de `desc.wheels` ; `motors` porte les réserves que les moteurs électriques tirent et
-/// remplissent. Rend `force_long` et `force_lat` moyennés sur le sous-pas, et la puissance de chaque moteur.
+/// remplissent. Rend `force_long` et `force_lat` moyennés sur le sous-pas, et la puissance de chaque moteur. Un
+/// véhicule sans propulseur mené par l'arbre ; voir [`step_with_shaft`].
 pub fn step(
     desc: &VehicleDesc,
     command: &DriveCommand,
     engine_speed: &mut f32,
     wheels: &mut [WheelDrive],
     motors: &mut Motors,
+    dt: f32,
+) {
+    step_with_shaft(
+        desc,
+        command,
+        engine_speed,
+        wheels,
+        motors,
+        &mut Shaft::default(),
+        dt,
+    );
+}
+
+/// [`step`], et les propulseurs menés par l'arbre de sortie (ADR-204 D2, D3) : chacun est une charge sur l'arbre, après la
+/// boîte et le pont, en parallèle des roues motrices. Sans roue motrice, l'arbre a sa propre vitesse, `shaft.speed`, et
+/// l'inertie [`SHAFT_INERTIA`] ; avec, il tourne avec elles. Rend aussi la poussée moyenne de chacun dans `shaft.thrust`.
+/// Sans propulseur mené par l'arbre, le pas est celui d'avant, au bit près.
+pub fn step_with_shaft(
+    desc: &VehicleDesc,
+    command: &DriveCommand,
+    engine_speed: &mut f32,
+    wheels: &mut [WheelDrive],
+    motors: &mut Motors,
+    shaft: &mut Shaft,
     dt: f32,
 ) {
     let steps = micro_steps(dt);
@@ -149,15 +177,20 @@ pub fn step(
     let ratio = command.ratio;
     let efficiency = desc.transmission.efficiency;
     let engine_inertia = e.inertia.max(f32::EPSILON);
+    // ADR-204 D3 : sans roue motrice, l'arbre des propulseurs a sa propre vitesse et sa propre inertie.
+    let shafted = thruster::has_shaft(desc);
+    let free_shaft = shafted && wheels.iter().all(|w| w.share <= 0.0);
     // L'inverse de l'inertie des roues ramenée au moteur : 1 / I_t = r² η Σ part² / I_roue.
-    let reflected = ratio
-        * ratio
-        * efficiency
-        * wheels
-            .iter()
-            .zip(&desc.wheels)
-            .map(|(w, spec)| w.share * w.share / inertia(spec))
-            .sum::<f32>();
+    let mut wheel_inverse = wheels
+        .iter()
+        .zip(&desc.wheels)
+        .map(|(w, spec)| w.share * w.share / inertia(spec))
+        .sum::<f32>();
+    if free_shaft {
+        wheel_inverse += 1.0 / SHAFT_INERTIA;
+    }
+    let reflected = ratio * ratio * efficiency * wheel_inverse;
+    shaft.thrust = [0.0; ax_model::dm::vehicle::MAX_THRUSTERS];
     let rate = differential::coupling(&desc.differential, steps);
     for wheel in wheels.iter_mut() {
         wheel.force_long = 0.0;
@@ -167,7 +200,11 @@ pub fn step(
     // sous-pas, au rang de sa première roue.
     let mut carried = [Motion::default(); MAX_WHEELS];
     for _ in 0..steps {
-        let carrier: f32 = wheels.iter().map(|w| w.share * w.spin).sum();
+        let carrier: f32 = if free_shaft {
+            shaft.speed
+        } else {
+            wheels.iter().map(|w| w.share * w.spin).sum()
+        };
         let transmitted = ratio * carrier;
         let delta = *engine_speed - transmitted;
         let clutch_torque = if !connected || ratio == 0.0 || reflected <= 0.0 {
@@ -201,15 +238,32 @@ pub fn step(
             *engine_speed =
                 (*engine_speed + (torque - clutch_torque) * h / engine_inertia).clamp(floor, max);
         }
-        let mut shaft = clutch_torque * ratio * efficiency;
+        let mut output = clutch_torque * ratio * efficiency;
         let micro = electric.then(|| motors.micro_step(desc, command, wheels, carrier, h));
         if let Some(micro) = &micro {
-            shaft += micro.shaft;
+            output += micro.shaft;
+        }
+        // ADR-204 D3 : l'arbre, après les roues dans l'ordre du pas — ses propulseurs prennent leur couple à la sortie.
+        if shafted {
+            let mut load = 0.0;
+            for (rank, spec) in desc.thrusters.iter().enumerate() {
+                if spec.drive != thruster_drive::SHAFT {
+                    continue;
+                }
+                let (torque, thrust) = thruster::shaft_load(spec, shaft.pitch[rank], carrier);
+                load += torque;
+                shaft.thrust[rank] += thrust * h;
+            }
+            if free_shaft {
+                shaft.speed += (output - load) * h / SHAFT_INERTIA;
+            } else {
+                output -= load;
+            }
         }
         // Gauss-Seidel : chaque roue voit ce que les précédentes ont déjà fait à son corps.
         for (index, (wheel, spec)) in wheels.iter_mut().zip(&desc.wheels).enumerate() {
             let body = usize::from(wheel.carrier).min(MAX_WHEELS - 1);
-            let mut drive = shaft * wheel.share + wheel.torque;
+            let mut drive = output * wheel.share + wheel.torque;
             let mut regen = 0.0;
             if let Some(micro) = &micro {
                 drive += micro.drive[index];
@@ -233,6 +287,11 @@ pub fn step(
         }
     }
     motors.finish(dt);
+    if shafted && dt > 0.0 {
+        for thrust in &mut shaft.thrust {
+            *thrust /= dt;
+        }
+    }
     // La force latérale, en deux demi-passes de sens opposés : aucune ne fait franchir à un contact la
     // vitesse latérale nulle, le mouvement que son corps a déjà reçu compris.
     let mut wanted = [0.0f32; MAX_WHEELS];
@@ -779,5 +838,72 @@ mod tests {
             );
         }
         assert!(vitesse > 1.0);
+    }
+
+    #[test]
+    fn adr204_d2_un_propulseur_d_arbre_prend_son_couple_aux_roues_motrices_d_un_amphibie() {
+        use ax_model::dm::vehicle::{ThrusterDesc, NO_STORE};
+        // Roues en l'air, première engagée, pied au plancher : avec un ventilateur sur l'arbre, les roues motrices
+        // reçoivent moins de couple, et le ventilateur pousse.
+        let mut v = vehicule();
+        let sans = {
+            let mut moteur = 0.0;
+            let mut roues = quatre_roues();
+            for roue in roues.iter_mut() {
+                roue.grounded = false;
+            }
+            for _ in 0..120 {
+                step(
+                    &v,
+                    &commande(10.0, 1.0),
+                    &mut moteur,
+                    &mut roues,
+                    &mut Motors::default(),
+                    DT,
+                );
+            }
+            roues[2].spin
+        };
+        v.thrusters = vec![ThrusterDesc {
+            node: 0,
+            drive: thruster_drive::SHAFT,
+            store: NO_STORE,
+            flags: 0,
+            axis: [0.0, 0.0, -1.0],
+            max_thrust: 3000.0,
+            reverse: 0.5,
+            response: 0.0,
+            max_torque: 400.0,
+            shaft_rpm: 300.0,
+            consumption: Vec::new(),
+        }];
+        let mut moteur = 0.0;
+        let mut roues = quatre_roues();
+        for roue in roues.iter_mut() {
+            roue.grounded = false;
+        }
+        let mut arbre = Shaft::default();
+        arbre.pitch[0] = 1.0;
+        for _ in 0..120 {
+            step_with_shaft(
+                &v,
+                &commande(10.0, 1.0),
+                &mut moteur,
+                &mut roues,
+                &mut Motors::default(),
+                &mut arbre,
+                DT,
+            );
+        }
+        assert!(
+            roues[2].spin < 0.9 * sans,
+            "la charge du ventilateur retient les roues motrices : {} contre {sans}",
+            roues[2].spin
+        );
+        assert!(arbre.thrust[0] > 0.0, "il pousse : {}", arbre.thrust[0]);
+        assert_eq!(
+            arbre.speed, 0.0,
+            "avec des roues motrices, l'arbre tourne avec elles"
+        );
     }
 }

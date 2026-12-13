@@ -10,17 +10,19 @@ import java.nio.ByteOrder;
  *
  * <pre>
  * en-tête   16 o : version u16 | drapeaux u16 (1 : véhicule) | corps u16 | joints u16 | roues u16 | couplages u16
- *                  | 4 o à zéro
+ *                  | propulseurs u16 (ADR-204 D3, version 8) | 2 o à zéro
  * corps     64 o : position monde f64×3 | rotation f32×4 | vitesse f32×3 | vitesse angulaire f32×3
  * joint      8 o : rompu u8 | 7 o à zéro
  * couplage   8 o : écart de position f32 | 4 o à zéro (ADR-201 D1, version 7)
  * véhicule  96 o : entrée f32×5 | rapport demandé i8 | drapeaux u8 | conducteur u8 | contact natif u8 | moteur rad/s f32
  *                  | rapport engagé i8 | visé i8 | phase du moteur u8 | contact du pas précédent u8 | changement f32
  *                  | maintien f32 | direction f32 | patinage f32 | charge f32 | temps restant au démarreur f32
- *                  | réserves f64×4 (ADR-176 D3, ADR-182) | mouillé f64 (ADR-176 D5)
+ *                  | réserves f64×4 (ADR-176 D3, ADR-182) | mouillé f64 (ADR-176 D5) | prolongateur u8 | 3 o
+ *                  | vitesse de l'arbre des propulseurs f32 (ADR-204 D3)
  *                  (ADR-176 D1 : ces trois octets et ces quatre octets étaient du remplissage à zéro ; Java ne les lit pas)
  * roue      40 o : rotation f32 | compression f32 | braquage f32 | charge f32 | glissement long f32 | latéral f32
  *                  | couple posé f32 | au sol u8 | 3 o | usure f64 (ADR-176 D4)
+ * propulseur 8 o : niveau suivi f32 | commande posée f32 (ADR-204 D3) ; après les roues, Java ne les lit pas
  * </pre>
  */
 public final class AssemblyStateView {

@@ -236,4 +236,17 @@ class ExampleDefinitionsTest {
     void t635Reducteur() throws IOException, DefinitionException {
         verifie("gearbox", AssemblyKind.STATIC);
     }
+
+    @Test
+    @DisplayName("T-636 : axion:example/jet_sled — embarquée, chargée si content.examples, schéma 12 sans faute,"
+            + " un véhicule sans roue à deux propulseurs")
+    void t636Luge() throws IOException, DefinitionException {
+        verifie("jet_sled", AssemblyKind.VEHICLE);
+        com.google.gson.JsonObject racine = com.google.gson.JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/jet_sled.json"), java.nio.charset.StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        assertEquals(List.of("tuyere", "lacet"), Thrusters.names(racine));
+        assertTrue(Thrusters.vehicle(racine) && !racine.has("wheels"), "un véhicule sans roue");
+        assertEquals(java.util.Arrays.asList(null, "vehicle.steer"), Thrusters.commands(racine));
+    }
 }

@@ -1058,7 +1058,8 @@ public final class ForgeAxionApi implements AxionApi {
 
         @Override
         public Optional<dev.axion.api.vehicle.VehicleControl> vehicle() {
-            return entity.wheelNodes().isEmpty() ? Optional.empty() : Optional.of(new VehicleView(entity));
+            // ADR-204 D4 : un véhicule l'est par sa definition, roues ou non.
+            return entity.declaresVehicle() ? Optional.of(new VehicleView(entity)) : Optional.empty();
         }
 
         @Override

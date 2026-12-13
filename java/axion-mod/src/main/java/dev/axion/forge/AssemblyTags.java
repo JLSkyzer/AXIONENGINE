@@ -95,6 +95,12 @@ final class AssemblyTags {
     static final String WHEELS = "axion:wheels";
 
     /**
+     * Le niveau suivi de chaque propulseur direct (ADR-204 D8, schéma NBT 7) : un compound {@code <nom> : double}, dans
+     * [-1, 1] ; absente sans propulseur.
+     */
+    static final String THRUSTERS = "axion:thrusters";
+
+    /**
      * Contrôleurs de véhicule attachés par l'API (ADR-167 D7, D9) : leurs identifiants, dans l'ordre de l'attache ;
      * absente sans eux.
      */
@@ -212,7 +218,18 @@ final class AssemblyTags {
         CompoundTag migrated = version(stored).orElse(-1) == 2 ? migrate2To3(stored) : stored;
         migrated = version(migrated).orElse(-1) == 3 ? migrate3To4(migrated) : migrated;
         migrated = version(migrated).orElse(-1) == 4 ? migrate4To5(migrated) : migrated;
-        return version(migrated).orElse(-1) == 5 ? migrate5To6(migrated) : migrated;
+        migrated = version(migrated).orElse(-1) == 5 ? migrate5To6(migrated) : migrated;
+        return version(migrated).orElse(-1) == 6 ? migrate6To7(migrated) : migrated;
+    }
+
+    /**
+     * Le schéma 6 passe au 7 (ADR-204 D8) : il ne portait pas le niveau des propulseurs, qui repartent éteints. Toute clé
+     * est gardée ; seule la version change.
+     */
+    private static CompoundTag migrate6To7(CompoundTag stored) {
+        CompoundTag migrated = stored.copy();
+        migrated.putInt(VERSION, 7);
+        return migrated;
     }
 
     /**
@@ -601,6 +618,40 @@ final class AssemblyTags {
     }
 
     /**
+     * Écrit le niveau suivi de chaque propulseur direct, par nom (ADR-204 D8).
+     *
+     * @param stored les clés gardées
+     * @param levels le niveau de chaque propulseur, par nom, dans [-1, 1]
+     */
+    static void putThrusters(CompoundTag stored, Map<String, Double> levels) {
+        CompoundTag thrusters = new CompoundTag();
+        levels.forEach(thrusters::putDouble);
+        stored.put(THRUSTERS, thrusters);
+    }
+
+    /**
+     * {@return le niveau gardé de chaque propulseur, par nom ; vide sans {@code axion:thrusters}} Une valeur non finie vaut
+     * zéro, une valeur hors de [-1, 1] y est ramenée : un NBT ne fait pas foi (obligation 3.13). Une clé qui n'est pas un
+     * nombre est ignorée.
+     *
+     * @param stored les clés gardées
+     */
+    static Map<String, Double> thrusters(CompoundTag stored) {
+        Map<String, Double> saved = new java.util.TreeMap<>();
+        if (!stored.contains(THRUSTERS, Tag.TAG_COMPOUND)) {
+            return saved;
+        }
+        CompoundTag thrusters = stored.getCompound(THRUSTERS);
+        for (String name : thrusters.getAllKeys()) {
+            if (thrusters.contains(name, Tag.TAG_DOUBLE)) {
+                double value = thrusters.getDouble(name);
+                saved.put(name, Double.isFinite(value) ? Math.max(-1.0, Math.min(1.0, value)) : 0.0);
+            }
+        }
+        return saved;
+    }
+
+    /**
      * Écrit le contenu des réserves, par nom (ADR-176 D3, ADR-182 D6) : au schéma 7, {@code fuel} et {@code battery}.
      *
      * @param stored les clés gardées
@@ -943,6 +994,10 @@ final class AssemblyTags {
         }
         if (stored.contains(ENERGY, Tag.TAG_COMPOUND)) {
             count += renameKeys(stored.getCompound(ENERGY), migration.of("stores"));
+        }
+        // ADR-204 D8, CAP-38 : un propulseur renommé garde son niveau.
+        if (stored.contains(THRUSTERS, Tag.TAG_COMPOUND)) {
+            count += renameKeys(stored.getCompound(THRUSTERS), migration.of("thrusters"));
         }
         count += renameField(stored, ATTACHMENTS, "socket", migration.of("sockets"));
         count += renameField(stored, PARAMETERS, "parameter", migration.of("parameters"));

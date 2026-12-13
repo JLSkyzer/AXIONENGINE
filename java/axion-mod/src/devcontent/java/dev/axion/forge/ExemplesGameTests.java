@@ -26,7 +26,8 @@ public final class ExemplesGameTests {
     private static final double DESSUS_DALLE = 2.0;
 
     private static final List<String> EXEMPLES = List.of("axion:example/barrier", "axion:example/buggy",
-            "axion:example/crate", "axion:example/flag", "axion:example/gearbox", "axion:example/winch_rope");
+            "axion:example/crate", "axion:example/flag", "axion:example/gearbox", "axion:example/jet_sled",
+            "axion:example/winch_rope");
 
     private ExemplesGameTests() {}
 
@@ -158,6 +159,122 @@ public final class ExemplesGameTests {
                     helper.assertTrue(Math.abs(parcouru[0]) > 4.0, "le pignon moteur a fait 4 rad : " + parcouru[0]);
                     helper.assertTrue(Math.abs(parcouru[1] - parcouru[0] / 9) < 0.15 * Math.abs(parcouru[0] / 9),
                             "la sortie fait un neuvième, même sens : moteur=" + parcouru[0] + ", sortie=" + parcouru[1]);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-636 (ADR-204, tranche 2) : la luge à réaction d'exemple, par les gestes du joueur — il la monte au clic, pousse :
+     * la tuyère monte au plein et la luge avance vers son avant (−Z) ; il freine : la poussée passe en inverse et la luge
+     * ralentit jusqu'à l'arrêt ; il relâche : la tuyère s'éteint. La source {@code thruster.tuyere.ratio}, que suit sa
+     * flamme, se lit au serveur comme une piste la lit.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 600)
+    public static void laLugeAReactionSeMontePousseEtFreine(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity luge = AssembliesDeTest.poser(helper, "axion:example/jet_sled",
+                new Vec3(4.5, DESSUS_DALLE + 0.05, 6.5), new float[] {0f, 0f, 0f, 1f});
+        Assembly api = AxionApi.get().assemblies().byEntity(luge).orElseThrow();
+        ServerPlayer joueur = SiegesGameTests.joueur(helper, "luge");
+        double[] depart = new double[1];
+        double[] pointe = new double[1];
+        dev.axion.seat.VehicleInput pousse = new dev.axion.seat.VehicleInput(1f, 0f, 0f, 0f, 0f, (byte) 0, 0);
+        dev.axion.seat.VehicleInput freine = new dev.axion.seat.VehicleInput(0f, 1f, 0f, 0f, 0f, (byte) 0, 0);
+        dev.axion.seat.VehicleInput rien = new dev.axion.seat.VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0);
+        // Le client d'un joueur envoie son entrée à chaque tick : muette, elle ne vaut plus rien (net.extrapolation_max_ms).
+        dev.axion.seat.VehicleInput[] tenue = {null};
+        helper.onEachTick(() -> {
+            if (tenue[0] != null && joueur.getVehicle() == luge) {
+                helper.assertTrue(luge.receiveInput(joueur, 0, tenue[0]) == null, "l'entrée est reçue");
+            }
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(luge.hasPhysicalBounds() && luge.seatingKnown(),
+                        "la luge est simulée"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    helper.assertTrue(api.vehicle().isPresent(), "ADR-204 D4 : sans roue, c'est un véhicule");
+                    InteractionResult resultat = SiegesGameTests.cliquer(luge, joueur, 0.5f, 0.3f, 0.5f);
+                    helper.assertTrue(resultat == InteractionResult.CONSUME, "le clic n'assoit pas : " + resultat);
+                    helper.assertTrue(joueur.getVehicle() == luge && luge.seatOf(joueur) == 0, "au siège pilote");
+                    helper.assertTrue(luge.drivenBy(joueur), "ADR-204 D4 : son pilote la conduit, et la prédit");
+                    depart[0] = luge.getZ();
+                    tenue[0] = pousse;
+                })
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(luge.thrusterLevels().length == 2 && luge.thrusterLevels()[0] > 0.95f,
+                            "la tuyère monte au plein : " + java.util.Arrays.toString(luge.thrusterLevels()));
+                    // La seule direction que la poussée produit : vers −Z, au-delà du rebond d'un réveil.
+                    helper.assertTrue(depart[0] - luge.getZ() > 1.5,
+                            "la luge avance vers son avant : " + (depart[0] - luge.getZ()) + " bloc(s)");
+                    helper.assertTrue(api.source("thruster.tuyere.ratio") > 0.95,
+                            "la source de la flamme : " + api.source("thruster.tuyere.ratio"));
+                    helper.assertTrue(api.source("thruster.tuyere.thrust") > 650,
+                            "la poussée : " + api.source("thruster.tuyere.thrust"));
+                })
+                .thenExecute(() -> {
+                    pointe[0] = -luge.currentVelocity(false).z;
+                    tenue[0] = freine;
+                })
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(luge.thrusterLevels()[0] < -0.45f,
+                            "la poussée inverse : " + luge.thrusterLevels()[0]);
+                    helper.assertTrue(-luge.currentVelocity(false).z < 0.3,
+                            "elle s'arrête : " + -luge.currentVelocity(false).z + " m/s, partie de " + pointe[0]);
+                })
+                .thenExecute(() -> tenue[0] = rien)
+                .thenWaitUntil(() -> helper.assertTrue(luge.thrusterLevels()[0] == 0f,
+                        "la tuyère s'éteint : " + luge.thrusterLevels()[0]))
+                .thenExecute(() -> {
+                    tenue[0] = null;
+                    joueur.stopRiding();
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * ADR-204 D8 : la luge relue « en vol » repart à la poussée qu'elle avait. Sa sauvegarde porte le niveau de sa tuyère
+     * (0,9) et celui d'un propulseur que la definition n'a plus ; relue sans pilote, sa commande est nulle : sans la
+     * restauration, la tuyère resterait éteinte, et c'est ce niveau gardé que le natif fait pousser dès son premier pas,
+     * avant de le laisser retomber. La sauvegarde suivante réécrit le niveau de chaque tuyère, l'oublié en moins.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 300)
+    public static void laLugeRelueRepartALaPousseeQuElleAvait(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity luge = AssembliesDeTest.poser(helper, "axion:example/jet_sled",
+                new Vec3(4.5, DESSUS_DALLE + 0.05, 6.5), new float[] {0f, 0f, 0f, 1f});
+        AxionEntity[] relue = {null};
+        float[] premier = {Float.NaN};
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(luge.hasPhysicalBounds(), "la luge est simulée"))
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    net.minecraft.nbt.CompoundTag sauvegarde = new net.minecraft.nbt.CompoundTag();
+                    helper.assertTrue(luge.save(sauvegarde), "sauvegarde refusée");
+                    helper.assertTrue(sauvegarde.getCompound(AssemblyTags.THRUSTERS).getDouble("tuyere") == 0.0,
+                            "au repos, la tuyère est sauvée éteinte : " + sauvegarde.get(AssemblyTags.THRUSTERS));
+                    AssemblyTags.putThrusters(sauvegarde, java.util.Map.of("tuyere", 0.9, "ancienne", 0.5));
+                    luge.discard();
+                    net.minecraft.world.entity.Entity entite = net.minecraft.world.entity.EntityType
+                            .loadEntityRecursive(sauvegarde, helper.getLevel(), e -> e);
+                    helper.assertTrue(entite instanceof AxionEntity, "la sauvegarde ne rend pas une assembly");
+                    helper.assertTrue(helper.getLevel().addFreshEntity(entite), "la luge relue n'entre pas");
+                    relue[0] = (AxionEntity) entite;
+                })
+                .thenWaitUntil(() -> {
+                    float[] niveaux = relue[0].thrusterLevels();
+                    helper.assertTrue(niveaux.length == 2 && niveaux[0] != 0f, "la tuyère relue n'a rien rapporté");
+                    if (Float.isNaN(premier[0])) {
+                        premier[0] = niveaux[0];
+                    }
+                })
+                .thenExecute(() -> {
+                    helper.assertTrue(premier[0] > 0.7f && premier[0] <= 0.9f,
+                            "D8 : elle repart à la poussée qu'elle avait, sans conducteur : " + premier[0]);
+                    net.minecraft.nbt.CompoundTag tuyeres = relue[0].saveWithoutId(new net.minecraft.nbt.CompoundTag())
+                            .getCompound(AssemblyTags.THRUSTERS);
+                    helper.assertTrue(tuyeres.contains("tuyere") && tuyeres.contains("lacet")
+                            && !tuyeres.contains("ancienne"), "chaque tuyère réécrite, l'oubliée en moins : " + tuyeres);
                 })
                 .thenSucceed();
     }

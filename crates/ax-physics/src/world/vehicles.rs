@@ -16,15 +16,16 @@ use ax_model::dm::debug::{debug_frame, overlay, DebugSegment};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::scene::NONE_U16;
 use ax_model::dm::vehicle::{
-    native_input_flags, transmission_kind, vehicle_flags, vehicle_report_flags, wheel_flags,
-    wheel_report_flags, VehicleDesc, VehicleInput, VehicleReport, WheelReport, MAX_MOTORS,
-    MAX_STORES,
+    native_input_flags, thruster_drive, thruster_flags, transmission_kind, vehicle_flags,
+    vehicle_report_flags, wheel_flags, wheel_report_flags, ThrusterReport, VehicleDesc,
+    VehicleInput, VehicleReport, WheelReport, MAX_MOTORS, MAX_STORES, MAX_THRUSTERS,
 };
 use ax_vehicle::energy::{Burn, EnergyState};
 use ax_vehicle::engine::EngineState;
 use ax_vehicle::motor::Motors;
 use ax_vehicle::powertrain::{self, DriveCommand, WheelDrive};
 use ax_vehicle::steering::{self, Geometry, Steering};
+use ax_vehicle::thruster::{self, Shaft};
 use ax_vehicle::transmission::Gearbox;
 use ax_vehicle::tuning::Tuning;
 use ax_vehicle::{brakes, differential, engine, suspension, tire};
@@ -51,6 +52,17 @@ pub struct SurfaceMount {
     pub point: Vec3,
     /// Sa normale, dans le repère de ce corps : le +Y de son node.
     pub normal: Vec3,
+}
+
+/// Où un propulseur pousse (ADR-204 D3), dans l'ordre des `thrusters` de la definition.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThrusterMount {
+    /// Le rang, parmi les corps de l'assembly, du corps qui porte son node.
+    pub body: usize,
+    /// Son point d'application, dans le repère de ce corps, en blocs.
+    pub point: Vec3,
+    /// Le sens de sa poussée, unitaire, dans le repère de ce corps.
+    pub axis: Vec3,
 }
 
 /// L'état d'une roue, à la fin du dernier sous-pas.
@@ -179,6 +191,25 @@ pub(super) struct Vehicle {
     motor_power: [f32; MAX_MOTORS],
     /// Le prolongateur d'autonomie charge (ADR-182 D4) : l'état de son hystérésis, dans le bloc d'état.
     generating: bool,
+    /// Le corps, le point et l'axe de chaque propulseur, dans l'ordre de la definition (ADR-204 D3).
+    thruster_mounts: Vec<(RigidBodyHandle, Vec3, Vec3)>,
+    /// La commande que Java a posée pour chaque propulseur lié à une source (`SET_THRUSTERS`), gardée d'un tick à l'autre.
+    thruster_commands: [f32; MAX_THRUSTERS],
+    /// Le niveau suivi de chaque propulseur direct, signé, dans [-1, 1].
+    thruster_levels: [f32; MAX_THRUSTERS],
+    /// L'arbre de sortie et ses propulseurs menés par l'arbre.
+    shaft: Shaft,
+    /// La poussée de chaque propulseur au dernier sous-pas, en newtons, signée.
+    thrust: [f32; MAX_THRUSTERS],
+}
+
+/// Une commande ou un niveau de propulseur borné : une valeur non finie compte pour zéro.
+fn bounded_unit(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    }
 }
 
 /// Le moteur à combustion tourne : il existe, il a pris, et, prolongateur, sa réserve le demande (ADR-182 D3, D4).
@@ -247,12 +278,14 @@ fn vehicle_drag(desc: &VehicleDesc) -> f32 {
 
 impl PhysicsWorld {
     /// Fait d'une assembly un véhicule. `mounts` en donne une par roue de `desc`, dans son ordre ;
-    /// `surfaces`, une par surface portante. Sa traînée et ses surfaces portantes entrent dans le
-    /// profil aérodynamique de ses corps (12.7).
+    /// `surfaces`, une par surface portante ; `thrusters`, une par propulseur (ADR-204 D3). Sa traînée et ses surfaces
+    /// portantes entrent dans le profil aérodynamique de ses corps (12.7). Un véhicule peut n'avoir aucune roue.
     ///
     /// # Panics
     ///
-    /// Si une monture désigne un corps hors de `bodies`, ou si `mounts` n'a pas une entrée par roue.
+    /// Si une monture désigne un corps hors de `bodies`, ou si `mounts` n'a pas une entrée par roue, ou `thrusters` une
+    /// par propulseur.
+    #[allow(clippy::too_many_arguments)]
     pub fn attach_vehicle(
         &mut self,
         assembly: Handle,
@@ -260,9 +293,15 @@ impl PhysicsWorld {
         desc: VehicleDesc,
         mounts: &[WheelMount],
         surfaces: &[SurfaceMount],
+        thrusters: &[ThrusterMount],
         groups: CollisionGroups,
     ) {
         assert_eq!(desc.wheels.len(), mounts.len(), "une monture par roue");
+        assert_eq!(
+            desc.thrusters.len(),
+            thrusters.len(),
+            "une monture par propulseur"
+        );
         let count = desc.wheels.len();
         let carriers: Vec<RigidBodyHandle> = mounts
             .iter()
@@ -390,9 +429,56 @@ impl PhysicsWorld {
             motor_rpm: [0.0; MAX_MOTORS],
             motor_power: [0.0; MAX_MOTORS],
             generating: false,
+            thruster_mounts: thrusters
+                .iter()
+                .map(|mount| (bodies[mount.body].handle(), mount.point, mount.axis))
+                .collect(),
+            thruster_commands: [0.0; MAX_THRUSTERS],
+            thruster_levels: [0.0; MAX_THRUSTERS],
+            shaft: Shaft::default(),
+            thrust: [0.0; MAX_THRUSTERS],
             base: desc.clone(),
             desc,
         });
+    }
+
+    /// Pose la commande de chaque propulseur d'un véhicule (ADR-204 D3), dans l'ordre de sa definition : seuls ceux qu'elle
+    /// lie à une source la lisent, et elle vaut jusqu'au prochain appel. Avec `levels`, chaque propulseur direct est aussi
+    /// posé à ce niveau, signé, avant le pas suivant (D8). Une valeur non finie compte pour zéro, une valeur hors de
+    /// [-1, 1] y est ramenée. Une commande lue ou un niveau non nul réveille le véhicule. Rend `None` si l'assembly n'est
+    /// pas un véhicule, ou si une liste n'a pas autant de valeurs que de propulseurs.
+    pub fn set_thrusters(
+        &mut self,
+        assembly: Handle,
+        commands: &[f32],
+        levels: Option<&[f32]>,
+    ) -> Option<()> {
+        let vehicle = self
+            .vehicles
+            .iter_mut()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
+        let count = vehicle.desc.thrusters.len();
+        if commands.len() != count || levels.is_some_and(|levels| levels.len() != count) {
+            return None;
+        }
+        let mut wake = false;
+        for (rank, spec) in vehicle.desc.thrusters.iter().enumerate() {
+            let command = bounded_unit(commands[rank]);
+            vehicle.thruster_commands[rank] = command;
+            wake |= spec.flags & thruster_flags::COMMANDED != 0 && command != 0.0;
+            if let Some(levels) = levels {
+                if spec.drive == thruster_drive::DIRECT {
+                    let level = bounded_unit(levels[rank]);
+                    vehicle.thruster_levels[rank] = level;
+                    wake |= level != 0.0;
+                }
+            }
+        }
+        if wake {
+            let woken = vehicle.bodies.clone();
+            self.wake_vehicle_bodies(&woken);
+        }
+        Some(())
     }
 
     /// Pose le couple de chaque roue d'un véhicule (R-1082, ADR-167 D9), dans l'ordre de sa definition : il s'ajoute à
@@ -634,6 +720,13 @@ impl PhysicsWorld {
             steering: vehicle.steering.position(),
             traction_slip: vehicle.traction_slip,
             load: vehicle.load,
+            shaft_speed: vehicle.shaft.speed,
+            thrusters: (0..vehicle.desc.thrusters.len())
+                .map(|rank| super::state::ThrusterSnapshot {
+                    level: vehicle.thruster_levels[rank],
+                    command: vehicle.thruster_commands[rank],
+                })
+                .collect(),
             wheels: vehicle
                 .wheels
                 .iter()
@@ -667,7 +760,9 @@ impl PhysicsWorld {
         else {
             return false;
         };
-        if snapshot.wheels.len() != vehicle.wheels.len() {
+        if snapshot.wheels.len() != vehicle.wheels.len()
+            || snapshot.thrusters.len() != vehicle.desc.thrusters.len()
+        {
             return false;
         }
         vehicle.input = snapshot.input;
@@ -683,6 +778,16 @@ impl PhysicsWorld {
         vehicle.steering = Steering::at(snapshot.steering);
         vehicle.traction_slip = snapshot.traction_slip;
         vehicle.load = snapshot.load;
+        // ADR-204 D3 : l'arbre et le niveau de chaque propulseur ; la poussée se recalcule au pas suivant.
+        vehicle.shaft.speed = if snapshot.shaft_speed.is_finite() {
+            snapshot.shaft_speed
+        } else {
+            0.0
+        };
+        for (rank, saved) in snapshot.thrusters.iter().enumerate() {
+            vehicle.thruster_levels[rank] = bounded_unit(saved.level);
+            vehicle.thruster_commands[rank] = bounded_unit(saved.command);
+        }
         for ((wheel, drive), saved) in vehicle
             .wheels
             .iter_mut()
@@ -746,6 +851,27 @@ impl PhysicsWorld {
                 }
             })
             .collect()
+    }
+
+    /// L'état de chaque propulseur de chaque véhicule éveillé, pour Java (ADR-204 D3) : sa poussée au dernier sous-pas et son
+    /// niveau, `|poussée| / max_thrust`. Un véhicule figé ne pousse pas.
+    #[must_use]
+    pub fn thruster_reports(&self) -> Vec<ThrusterReport> {
+        let mut reports = Vec::new();
+        for vehicle in self.vehicles.iter().filter(|v| !self.vehicle_asleep(v)) {
+            let stilled = self.is_stilled(vehicle.assembly);
+            for (rank, spec) in vehicle.desc.thrusters.iter().enumerate() {
+                let thrust = if stilled { 0.0 } else { vehicle.thrust[rank] };
+                reports.push(ThrusterReport {
+                    handle: vehicle.assembly,
+                    index: u16::try_from(rank).unwrap_or(u16::MAX),
+                    _pad: 0,
+                    thrust,
+                    level: (thrust.abs() / spec.max_thrust.max(f32::EPSILON)).min(1.0),
+                });
+            }
+        }
+        reports
     }
 
     /// Arrête les roues d'un véhicule qu'on fige (ADR-183 D3) ; le moteur, la boîte et les réserves restent.
@@ -846,9 +972,21 @@ impl PhysicsWorld {
             // Le démarreur tourne : le véhicule reste éveillé jusqu'à ce que son moteur ait pris (ADR-176 D1) ; un
             // prolongateur qui charge le tient éveillé jusqu'à son seuil haut (ADR-182 D4).
             let charging = vehicle.generating && vehicle.engine.running();
+            // ADR-204 D3 : un propulseur qui pousse encore, ou que sa source commande, le tient éveillé.
+            let thrusting = vehicle
+                .desc
+                .thrusters
+                .iter()
+                .enumerate()
+                .any(|(rank, spec)| {
+                    vehicle.thruster_levels[rank] != 0.0
+                        || (spec.flags & thruster_flags::COMMANDED != 0
+                            && vehicle.thruster_commands[rank] != 0.0)
+                });
             if (vehicle.driver && vehicle.input.moves())
                 || driven
                 || charging
+                || thrusting
                 || vehicle.engine.cranking()
             {
                 self.wake_vehicle_bodies(&vehicle.bodies);
@@ -992,7 +1130,14 @@ impl PhysicsWorld {
                 ..VehicleInput::NONE
             }
         };
-        let carrier: f32 = vehicle.drives.iter().map(|d| d.share * d.spin).sum();
+        // ADR-204 D3 : sans roue motrice, l'arbre des propulseurs tourne seul ; la boîte lit son régime.
+        let free_shaft = thruster::has_shaft(&vehicle.desc)
+            && vehicle.drives.iter().all(|drive| drive.share <= 0.0);
+        let carrier: f32 = if free_shaft {
+            vehicle.shaft.speed
+        } else {
+            vehicle.drives.iter().map(|d| d.share * d.spin).sum()
+        };
         let input_rpm =
             (vehicle.gearbox.ratio(&vehicle.desc) * carrier).abs() * engine::RPM_PER_RAD_S;
         vehicle
@@ -1079,12 +1224,26 @@ impl PhysicsWorld {
             (vehicle.input.native_flags & native_input_flags::MOTORS) >> 1,
             vehicle.energy.stores,
         );
-        powertrain::step(
+        // ADR-204 D2 : le pas de chaque propulseur mené par l'arbre, de sa source ou 1.
+        for (rank, spec) in desc.thrusters.iter().enumerate() {
+            vehicle.shaft.pitch[rank] = if spec.drive == thruster_drive::SHAFT {
+                thruster::command(
+                    spec,
+                    vehicle.thruster_commands[rank],
+                    &vehicle.input,
+                    vehicle.driver,
+                )
+            } else {
+                0.0
+            };
+        }
+        powertrain::step_with_shaft(
             desc,
             &command,
             &mut vehicle.engine_speed,
             &mut vehicle.drives,
             &mut motors,
+            &mut vehicle.shaft,
             dt,
         );
         vehicle.energy.stores = motors.stores;
@@ -1117,6 +1276,40 @@ impl PhysicsWorld {
                 vehicle.energy.stores[usize::from(g.store)] += kwh;
                 vehicle.energy.clamp(&desc.energy);
             }
+        }
+        // ADR-204 D3 : l'arbre a poussé, puis chaque propulseur direct, dans l'ordre de la definition (C-16).
+        for (rank, spec) in desc.thrusters.iter().enumerate() {
+            vehicle.thrust[rank] = if spec.drive == thruster_drive::SHAFT {
+                vehicle.shaft.thrust[rank]
+            } else {
+                let target = thruster::command(
+                    spec,
+                    vehicle.thruster_commands[rank],
+                    &vehicle.input,
+                    vehicle.driver,
+                );
+                thruster::step_direct(
+                    spec,
+                    target,
+                    &mut vehicle.thruster_levels[rank],
+                    &mut vehicle.energy.stores,
+                    dt,
+                )
+            };
+            let thrust = vehicle.thrust[rank];
+            if thrust == 0.0 {
+                continue;
+            }
+            let (carrier, point, axis) = vehicle.thruster_mounts[rank];
+            let Some(body) = self.inner.bodies.get(carrier) else {
+                continue;
+            };
+            let pose = body.position();
+            let world_point = pose.translation + pose.rotation * point;
+            let world_axis = pose.rotation * axis;
+            vehicle
+                .impulses
+                .push((carrier, world_axis * (thrust * dt), world_point));
         }
 
         // Les impulsions, et le patinage que l'antipatinage lira au sous-pas suivant.

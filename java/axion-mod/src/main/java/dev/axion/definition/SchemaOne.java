@@ -89,6 +89,8 @@ final class SchemaOne {
             // ADR-182 D5 : au schéma 8, le contenu d'une réserve nommée, et le régime et la puissance d'un moteur.
             named("energy", NameCategory.STORE, "amount", "ratio").since(8),
             named("motor", NameCategory.MOTOR, "rpm", "power").since(8),
+            // ADR-204 D5 : au schéma 12, la poussée et le niveau d'un propulseur nommé.
+            named("thruster", NameCategory.THRUSTER, "thrust", "ratio").since(12),
             fixed("transmission", "gear", "shifting"),
             named("wheel", NameCategory.WHEEL, "spin_angle", "steer_angle", "compression",
                     "slip_long", "slip_lat", "on_ground", "damage", "wear").late("wear"),
@@ -156,8 +158,8 @@ final class SchemaOne {
     static final SchemaNode ROOT_ELEVEN = root(11);
 
     /**
-     * Le schéma 12 (ADR-204 D1) : la forme du 11. Ce qu'il change est un jugement — {@code kind} fait le véhicule
-     * ({@code VehicleSpec}) — et les tranches suivantes d'ADR-204 lui ajoutent leurs clés.
+     * Le schéma 12 (ADR-204) : le 11, {@code kind} qui fait le véhicule ({@code VehicleSpec}, D1) et les propulseurs
+     * ({@code propulsion}, D2) ; les tranches suivantes d'ADR-204 lui ajoutent leurs clés.
      */
     static final SchemaNode ROOT_TWELVE = root(12);
 
@@ -234,6 +236,26 @@ final class SchemaOne {
                     .req("joints", new Arr(refers(NameCategory.JOINT), 2, 2, true))
                     .req("ratio", number())
                     .build(), Couplings.MAX));
+        }
+        if (version >= DefinitionRegistry.SCHEMA_TWELVE) {
+            // ADR-204 D2 : seize propulseurs au plus ; ce que chaque entraînement admet, et ce qu'ils exigent du véhicule, se
+            // jugent avec la definition entière (VehicleSpec.checkPropulsion).
+            root.opt("propulsion", obj()
+                    .req("thrusters", new Arr(obj()
+                            .req("name", declares(NameCategory.THRUSTER))
+                            .req("node", refers(NameCategory.NODE))
+                            .req("drive", oneOf("direct", "shaft"))
+                            .opt("axis", vec3())
+                            .req("max_thrust", new Num(0, 1.0e7, true, false))
+                            .opt("reverse", new Num(0, 1, false, false))
+                            .opt("response", new Num(0, 10, false, false))
+                            .opt("max_torque", new Num(0, 1.0e6, true, false))
+                            .opt("shaft_rpm", new Num(0, 1.0e5, true, false))
+                            .opt("store", refers(NameCategory.STORE))
+                            .opt("consumption", curve())
+                            .opt("command", new Text(new TextRule.Source(version)))
+                            .build(), 1, VehicleSpec.MAX_THRUSTERS, false))
+                    .build());
         }
         if (version >= 3) {
             // ADR-163 D2 : 64 variables au plus, chacune par instance.

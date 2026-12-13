@@ -1,7 +1,7 @@
 # 3D models: formats and constraints
 
 This page says which files AXION reads, what each one **cannot** carry, and how to prepare a model. For a vehicle, also
-read [Declare a wheeled vehicle](addons/vehicule.md).
+read [Declare a vehicle, wheeled or not](addons/vehicule.md).
 
 ## Where to put a model
 

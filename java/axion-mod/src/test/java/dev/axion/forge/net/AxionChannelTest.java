@@ -22,7 +22,8 @@ class AxionChannelTest {
     @DisplayName("T-419 : seul un pair AXION-4 est accepté ; canal absent et client vanilla sont refusés")
     void t419_unClientSansAxionEstRefuse() {
         assertTrue(NetProtocol.accepts(NetProtocol.VERSION));
-        assertTrue(NetProtocol.accepts("AXION-23"), "ADR-194 D3 : les réglages de dessin montent le protocole");
+        assertTrue(NetProtocol.accepts("AXION-24"), "ADR-204 D6 : les niveaux des propulseurs montent le protocole");
+        assertFalse(NetProtocol.accepts("AXION-23"), "protocole des réglages de dessin, antérieur aux propulseurs");
         assertFalse(NetProtocol.accepts("AXION-22"), "protocole des données des mods, antérieur aux réglages de dessin");
         assertFalse(NetProtocol.accepts("AXION-21"), "protocole de la place envoyée, antérieur aux données des mods");
         assertFalse(NetProtocol.accepts("AXION-20"), "protocole des entités portées, antérieur à la place envoyée");

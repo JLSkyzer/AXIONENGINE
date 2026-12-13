@@ -47,4 +47,13 @@ public interface SimStateSink {
      * @param couplings les états, dans l'ordre du natif
      */
     default void applyCouplings(long tick, List<CouplingState> couplings) {}
+
+    /**
+     * Reçoit l'état des propulseurs des véhicules éveillés au tick donné (ADR-204 D3), <strong>avant</strong>
+     * {@link #applyStates}, qui calcule l'état réseau. Par défaut, rien.
+     *
+     * @param tick tick serveur du collect
+     * @param thrusters les rapports, dans l'ordre du natif
+     */
+    default void applyThrusters(long tick, List<ThrusterReport> thrusters) {}
 }

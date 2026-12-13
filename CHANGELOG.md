@@ -10,6 +10,18 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+M5b (en cours), ADR-204, tranche 2 :
+
+- Le véhicule sans roue (R-1096, R-1097) : au schéma 12, `"kind": "vehicle"` sans roue se simule, se monte, se conduit,
+  se prédit, se corrige et se sauvegarde. `propulsion.thrusters`, seize au plus : un propulseur **direct** (une tuyère :
+  il suit `throttle − brake` du conducteur ou une source `command`, au premier ordre, brûle sa réserve, pousse en arrière
+  au frein) ou **mené par l'arbre** (un ventilateur : une charge en `s·|s|` sur l'arbre de sortie, contre laquelle le
+  moteur trouve son régime). `thruster.<nom>.max_thrust` se règle par instance ; `thruster.<nom>.thrust` et `ratio` se
+  lisent. Le niveau des tuyères se sauvegarde (`axion:thrusters`, NBT 7).
+- Exemple livré `axion:example/jet_sled`, une luge à réaction dont la flamme suit la poussée (R-1790 : sept exemples).
+- Frontières : `DEFN` 8, ABI 52 (`SET_THRUSTERS`, `ThrusterReport` dans `SIM_OUT` 12, bloc d'état 8), protocole
+  AXION-24 (le niveau de chaque propulseur dans l'état du véhicule).
+
 M5b (en cours), ADR-204, tranche 1 :
 
 - Schéma de definition 12 : `"kind": "vehicle"` fait le véhicule ; un bloc que le moteur n'exécuterait pas

@@ -24,7 +24,9 @@ use ax_model::dm::joints::JointDesc;
 use ax_model::dm::physics::{collider_flags, ColliderDesc, ColliderShape};
 use ax_model::dm::scene::{node_flags, NodeDesc, NONE_U16, NONE_U32, NO_PARENT};
 use ax_model::dm::vehicle::VehicleDesc;
-use ax_physics::{AssemblyBody, AssemblyJoint, CollisionGroups, SurfaceMount, WheelMount};
+use ax_physics::{
+    AssemblyBody, AssemblyJoint, CollisionGroups, SurfaceMount, ThrusterMount, WheelMount,
+};
 
 use crate::assembly::{prepare, AnimationVerdict, ServerAnimation};
 
@@ -128,6 +130,8 @@ pub(crate) struct CompiledVehicle {
     pub mounts: Vec<WheelMount>,
     /// Le montage de chaque surface portante, dans l'ordre de `desc.surfaces` (12.7).
     pub surfaces: Vec<SurfaceMount>,
+    /// Le montage de chaque propulseur, dans l'ordre de `desc.thrusters` (ADR-204 D3).
+    pub thrusters: Vec<ThrusterMount>,
 }
 
 /// Le refus d'une definition.
@@ -426,6 +430,24 @@ fn with_vehicle(
             normal: Quat::from_array(anatomy.rotation) * Vec3::Y,
         });
     }
+    // ADR-204 D3 : un propulseur pousse au node qui le porte, le long de son axe dans le repère de ce node, normé.
+    let mut thrusters = Vec::with_capacity(desc.thrusters.len());
+    for thruster in &desc.thrusters {
+        let node = resolved[thruster.node as usize].expect("référence NODE résolue");
+        let anatomy = compiled.anatomy[node as usize];
+        if anatomy.body == NONE_U32 {
+            return Err(Refusal::invalid(
+                Some(thruster.node),
+                "une échelle non uniforme sépare ce propulseur de son corps",
+            ));
+        }
+        let axis = Quat::from_array(anatomy.rotation) * Vec3::from_array(thruster.axis);
+        thrusters.push(ThrusterMount {
+            body: anatomy.body as usize,
+            point: Vec3::from_array(anatomy.translation),
+            axis: axis.normalize(),
+        });
+    }
     if removed > 0 {
         compiled.warnings.push(format!(
             "{removed} collider(s) du sous-arbre des roues retiré(s) : le rayon de la roue en tient \
@@ -436,6 +458,7 @@ fn with_vehicle(
         desc: desc.clone(),
         mounts,
         surfaces,
+        thrusters,
     });
     Ok(compiled)
 }
@@ -844,6 +867,7 @@ mod tests {
             energy: EnergyDesc::NONE,
             motors: Vec::new(),
             generator: None,
+            thrusters: Vec::new(),
             engine: EngineDesc {
                 idle_rpm: 800.0,
                 max_rpm: 7000.0,

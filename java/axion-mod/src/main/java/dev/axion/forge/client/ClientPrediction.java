@@ -130,6 +130,9 @@ public final class ClientPrediction {
     private static final dev.axion.entity.SurfaceHistory surfaces = new dev.axion.entity.SurfaceHistory();
     /** Les derniers couples de roue envoyés au monde prédit ; {@code null} : aucun, ou tous nuls. */
     private static float[] sentTorques;
+
+    /** La dernière commande des propulseurs liés à une source envoyée au monde prédit (ADR-204 D2), {@code null} sans. */
+    private static float[] sentThrusters;
     /** Vrai après une restauration : le natif tient les couples du serveur, les prochains partent quoi qu'ils vaillent. */
     private static boolean torquesUnknown;
     /**
@@ -509,6 +512,7 @@ public final class ClientPrediction {
         resultBefore = null;
         settled = null;
         sentTorques = null;
+        sentThrusters = null;
         torquesUnknown = false;
     }
 
@@ -1018,6 +1022,7 @@ public final class ClientPrediction {
         settled = null;
         surfaces.clear();
         sentTorques = null;
+        sentThrusters = null;
         irreconcilable = false;
         lastStep = null;
         lastRoot = null;
@@ -1096,7 +1101,7 @@ public final class ClientPrediction {
         dev.axion.net.Interpolation.VehiclePose pose = new dev.axion.net.Interpolation.VehiclePose((float) view.rpm(),
                 shown.load(), view.gear(), shown.flags(), input.throttle(), input.brake(), input.steer(),
                 input.handbrake(), (float) Math.abs(view.speed()), (float) view.speed(), shown.store0(),
-                shown.store1(), shown.store2(), shown.store3(), shown.wet());
+                shown.store1(), shown.store2(), shown.store3(), shown.wet(), shown.motors(), shown.thrusters());
         float[] floats = new float[values.length];
         // ADR-174 D2 : une variable par siège ne se prédit pas ; elle se lit telle que le serveur l'a envoyée.
         dev.axion.net.AssemblyState.VariableValues received = vehicle.receivedVariables();
@@ -1137,7 +1142,7 @@ public final class ClientPrediction {
             return out;
         }
         List<dev.axion.definition.VehicleExtensions.Controller> attached = vehicle.runnableControllers();
-        if (attached.isEmpty() && sentTorques == null && !torquesUnknown) {
+        if (attached.isEmpty() && sentTorques == null && !torquesUnknown && !vehicle.commandsThrusters()) {
             table.control(List.of());
             return out;
         }
@@ -1180,6 +1185,12 @@ public final class ClientPrediction {
             out.setWheelTorques(world.handle(), PredictedWorld.GENERATION, torques);
         }
         sentTorques = zero ? null : torques;
+        // ADR-204 D2 : la commande de chaque propulseur lié à une source, lue comme au serveur sur l'état du début du tick.
+        float[] commands = vehicle.thrusterCommands(view::source);
+        if (commands != null && (torquesUnknown || !java.util.Arrays.equals(sentThrusters, commands))) {
+            out.setThrusters(world.handle(), PredictedWorld.GENERATION, commands, null);
+            sentThrusters = commands;
+        }
         torquesUnknown = false;
         return out;
     }

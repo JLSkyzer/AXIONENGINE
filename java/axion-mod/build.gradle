@@ -363,6 +363,19 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmLuge {
+            // Le film de la luge a reaction d'exemple (FilmDeLaLuge, ADR-204 tranche 2) : monter au clic, pousser, la
+            // flamme qui suit thruster.tuyere.ratio, freiner par la poussee inverse jusqu'a l'arret.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-luge')
+            property 'axion.film', 'luge'
+            property 'axion.souris.libre', 'true'
+            // La luge d'exemple est du contenu de demonstration (R-1790), eteint par defaut.
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmBuggys {
             // Le film des buggys d'exemple (FilmDesBuggys) : monter au clic droit et des roues qui tournent dans le sens
             // de la marche. -PfilmTemoin=<definition> joue d'abord la même scène sur un témoin de l'ancien comportement.
@@ -886,6 +899,17 @@ tasks.matching { it.name == 'runFilmPlein' }.configureEach {
         delete rootProject.file('.runs/film-plein/saves/axion-film-plein')
         delete fileTree(rootProject.file('.runs/film-plein/axion-film'))
         delete rootProject.file('.runs/film-plein/axion/world')
+    }
+}
+
+// Le film de la luge d'exemple (FilmDeLaLuge), de meme.
+tasks.matching { it.name == 'runFilmLuge' }.configureEach {
+    standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
+    doFirst {
+        clientSilencieux(rootProject.file('.runs/film-luge'))
+        delete rootProject.file('.runs/film-luge/saves/axion-film-luge')
+        delete fileTree(rootProject.file('.runs/film-luge/axion-film'))
+        delete rootProject.file('.runs/film-luge/axion/world')
     }
 }
 

@@ -254,7 +254,7 @@ assembly.setScale(0.5);   // au serveur ; assembly.scale() relit le facteur
   gardent leur valeur ; les longueurs de son état — position des corps secondaires, désalignement des joints, longueur des
   attaches — suivent le rapport des échelles. Le **corps racine reste où il est**, son origine en place : une assembly posée
   au sol peut se trouver un instant dans le sol ou en l'air, la physique la remet d'aplomb.
-- Le facteur **se sauve** (`axion:scale`, [persistance](../schema/persistence-6.md)) et se relit : l'instance renaît à sa
+- Le facteur **se sauve** (`axion:scale`, [persistance](../schema/persistence-7.md)) et se relit : l'instance renaît à sa
   taille. Les clients le reçoivent, prennent la variante et gardent l'ancienne jusqu'à ce qu'elle soit prête : jamais une
   moitié de l'une et de l'autre.
 - Une échelle qui **s'anime** (grandir sous les yeux) n'est pas prévue : le changement est instantané.

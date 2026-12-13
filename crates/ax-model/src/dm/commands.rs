@@ -105,6 +105,9 @@ pub mod opcode {
     pub const SET_FROZEN: u32 = 33;
     /// Un joueur aux commandes d'une assembly, ou plus ([`super::SetPiloted`]). ADR-192 D5.
     pub const SET_PILOTED: u32 = 34;
+    /// La commande de chaque propulseur d'un véhicule ([`super::SetThrusters`], puis `count × f32`, et autant de niveaux
+    /// avec [`super::set_thrusters_flags::LEVELS`]). ADR-204 D3, D8.
+    pub const SET_THRUSTERS: u32 = 35;
 }
 
 /// Les formes d'un capteur déclaré, champ `shape` de [`SetSensor`] (ADR-174 D5).
@@ -317,7 +320,7 @@ impl SetVehicleInput {
     pub const BYTES: usize = 36;
 }
 
-/// En-tête de `SET_PARAMETERS` (ADR-167 D6) : 168 octets, puis `gear_count` rapports en `f32`.
+/// En-tête de `SET_PARAMETERS` (ADR-167 D6) : 232 octets, puis `gear_count` rapports en `f32`.
 ///
 /// Chaque champ porte la **valeur effective** d'un paramètre, dans l'unité de la definition, ou **NaN** pour garder
 /// la base : une assembly sans masse déclarée, un véhicule sans moteur, une assembly qui n'est pas un véhicule. Les
@@ -366,6 +369,9 @@ pub struct SetParameters {
     /// `coupling.<nom>.ratio` de chaque couplage, à son rang dans la definition : la **valeur absolue** de son rapport,
     /// que le natif remet au signe de celui de la fiche (ADR-188 D5). NaN garde la fiche.
     pub coupling_ratio: [f32; super::joints::MAX_COUPLINGS],
+    /// `thruster.<nom>.max_thrust` de chaque propulseur, à son rang dans la definition, en newtons (ADR-204 D2). NaN
+    /// garde la fiche.
+    pub thruster_max_thrust: [f32; super::vehicle::MAX_THRUSTERS],
     /// Nombre de rapports qui suivent : celui de la table de la definition, ou 0.
     pub gear_count: u16,
     /// Réservé, à zéro.
@@ -373,11 +379,11 @@ pub struct SetParameters {
 }
 
 impl SetParameters {
-    /// Taille de l'en-tête sur la frontière, en octets.
-    pub const BYTES: usize = 168;
+    /// Taille de l'en-tête sur la frontière, en octets : 168, puis la poussée de 16 propulseurs (ADR-204 D2).
+    pub const BYTES: usize = 232;
 
     /// Rang, dans l'en-tête, du nombre de rapports (`u16`).
-    pub const GEAR_COUNT_OFFSET: usize = 164;
+    pub const GEAR_COUNT_OFFSET: usize = 228;
 }
 
 /// En-tête de `SET_WHEEL_TORQUES` (R-1082, ADR-167 D9) : 12 octets, puis `count` couples en `f32`.
@@ -398,6 +404,40 @@ pub struct SetWheelTorques {
 }
 
 impl SetWheelTorques {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+}
+
+/// Drapeaux de [`SetThrusters`].
+pub mod set_thrusters_flags {
+    /// `count` niveaux suivent les commandes : chaque propulseur y est posé avant le pas suivant, sans réponse à
+    /// parcourir — la restauration d'une sauvegarde (ADR-204 D8).
+    pub const LEVELS: u16 = 1 << 0;
+    /// Tous les drapeaux connus.
+    pub const ALL: u16 = LEVELS;
+}
+
+/// En-tête de `SET_THRUSTERS` (ADR-204 D3) : 12 octets, puis `count` commandes en `f32`, puis, avec
+/// [`set_thrusters_flags::LEVELS`], `count` niveaux en `f32`.
+///
+/// La commande de chaque propulseur d'un véhicule, dans l'ordre de la definition, dans [-1, 1] : celle d'un propulseur
+/// direct, ou le pas, dans [0, 1], d'un propulseur mené par l'arbre. Seuls les propulseurs que la definition lie à une
+/// source (`command`) la lisent ; les autres suivent l'entrée du conducteur. Une valeur non finie compte pour zéro, une
+/// valeur hors bornes y est ramenée. `count` vaut le nombre de propulseurs du véhicule ; un autre nombre est ignoré. La
+/// commande vaut jusqu'à la suivante. Un niveau, signé comme sa commande, est la part de `max_thrust` que le propulseur
+/// direct donne à cet instant ; celui d'un propulseur mené par l'arbre est ignoré.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetThrusters {
+    /// L'assembly du véhicule.
+    pub handle: Handle,
+    /// Nombre de commandes qui suivent.
+    pub count: u16,
+    /// Voir [`set_thrusters_flags`] ; un bit inconnu est ignoré.
+    pub flags: u16,
+}
+
+impl SetThrusters {
     /// Taille de l'en-tête sur la frontière, en octets.
     pub const BYTES: usize = 12;
 }
@@ -1374,7 +1414,13 @@ mod tests {
         assert_eq!(offset_of!(SetParameters, motor_torque), 68);
         assert_eq!(offset_of!(SetParameters, motor_regen), 84);
         assert_eq!(offset_of!(SetParameters, coupling_ratio), 100);
-        assert_eq!(offset_of!(SetParameters, gear_count), 164);
+        assert_eq!(offset_of!(SetParameters, thruster_max_thrust), 164);
+        assert_eq!(offset_of!(SetParameters, gear_count), 228);
+        assert_eq!(opcode::SET_THRUSTERS, 35);
+        assert_eq!(size_of::<SetThrusters>(), SetThrusters::BYTES);
+        assert_eq!(align_of::<SetThrusters>(), 4);
+        assert_eq!(offset_of!(SetThrusters, count), 8);
+        assert_eq!(offset_of!(SetThrusters, flags), 10);
     }
 
     #[test]

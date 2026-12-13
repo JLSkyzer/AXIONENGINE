@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! en-tête    16 o : version u16 | drapeaux u16 (bit 0 : véhicule) | corps u16 | joints u16 | roues u16 |
-//!            couplages u16 (ADR-201 D1) | 4 o à 0
+//!            couplages u16 (ADR-201 D1) | propulseurs u16 (ADR-204 D3) | 2 o à 0
 //! corps      64 o chacun, dans l'ordre de l'assembly : position monde f64×3 | rotation f32×4 | vitesse f32×3 |
 //!            vitesse angulaire f32×3
 //! joints      8 o chacun, dans l'ordre de la definition : rompu u8 | 7 o à 0
@@ -17,9 +17,11 @@
 //!            conducteur u8 | contact tenu u8 (ADR-176 D1) | régime f32 | boîte (rang i8, cible i8) |
 //!            moteur (phase u8, contact du pas précédent u8) | minuteur f32 | maintien f32 | direction f32 | patinage f32 |
 //!            charge f32 | temps restant au démarreur f32 | réserves f64×4 (ADR-176 D3, ADR-182) |
-//!            mouillé f64 (ADR-176 D5)
+//!            mouillé f64 (ADR-176 D5) | prolongateur u8 (ADR-182 D4) | 3 o à 0 | vitesse de l'arbre des
+//!            propulseurs f32 (ADR-204 D3)
 //! roues      40 o chacune : rotation, compression, braquage, charge, glissement long, glissement latéral, couple
 //!            posé f32 | contact u8 | 3 o à 0 | usure f64 (ADR-176 D4)
+//! propulseurs 8 o chacun, dans l'ordre de la definition (ADR-204 D3) : niveau suivi f32 | commande posée f32
 //! ```
 //!
 //! Le bloc ne porte ni les paramètres réglés (ADR-167 D6), que Java renvoie, ni l'état de contact que rapier garde d'un
@@ -35,8 +37,8 @@ use super::PhysicsWorld;
 use crate::body::BodyId;
 use ax_model::dm::handle::Handle;
 
-/// Version du format.
-pub const STATE_VERSION: u16 = 7;
+/// Version du format : 8 depuis les propulseurs (ADR-204 D3).
+pub const STATE_VERSION: u16 = 8;
 /// Octets de l'en-tête.
 pub const HEADER_BYTES: usize = 16;
 /// Octets d'un corps.
@@ -49,6 +51,8 @@ pub const COUPLING_BYTES: usize = 8;
 pub const VEHICLE_BYTES: usize = 104;
 /// Octets d'une roue.
 pub const WHEEL_BYTES: usize = 40;
+/// Octets d'un propulseur (ADR-204 D3).
+pub const THRUSTER_BYTES: usize = 8;
 /// Drapeau d'en-tête : l'assembly est un véhicule.
 const FLAG_VEHICLE: u16 = 1;
 /// Écart toléré du carré de la norme d'un quaternion à 1.
@@ -58,6 +62,7 @@ const MAX_BODIES: usize = 64;
 const MAX_JOINTS: usize = 128;
 const MAX_WHEELS: usize = 32;
 const MAX_COUPLINGS: usize = crate::joint::MAX_COUPLINGS;
+const MAX_THRUSTERS: usize = ax_model::dm::vehicle::MAX_THRUSTERS;
 
 /// Le plus grand bloc possible, en octets : de quoi borner toute lecture.
 pub const MAX_STATE_BYTES: usize = HEADER_BYTES
@@ -65,7 +70,8 @@ pub const MAX_STATE_BYTES: usize = HEADER_BYTES
     + MAX_JOINTS * JOINT_BYTES
     + MAX_COUPLINGS * COUPLING_BYTES
     + VEHICLE_BYTES
-    + MAX_WHEELS * WHEEL_BYTES;
+    + MAX_WHEELS * WHEEL_BYTES
+    + MAX_THRUSTERS * THRUSTER_BYTES;
 
 /// Pourquoi un état ne se lit pas, ou ne se pose pas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,6 +130,15 @@ pub struct WheelSnapshot {
     pub wear: f64,
 }
 
+/// L'état interne d'un propulseur, d'un pas au suivant (ADR-204 D3).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThrusterSnapshot {
+    /// Le niveau suivi d'un propulseur direct, signé, dans [-1, 1] ; 0 pour un mené par l'arbre.
+    pub level: f32,
+    /// La commande que Java a posée (`SET_THRUSTERS`), dans [-1, 1].
+    pub command: f32,
+}
+
 /// L'état interne d'un véhicule, d'un pas au suivant.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VehicleSnapshot {
@@ -150,8 +165,12 @@ pub struct VehicleSnapshot {
     /// Le prolongateur d'autonomie charge : sa réserve est passée sous son seuil bas et n'a pas encore atteint le haut
     /// (ADR-182 D4).
     pub generating: bool,
+    /// La vitesse propre de l'arbre des propulseurs, en rad/s, quand aucune roue n'est motrice (ADR-204 D3).
+    pub shaft_speed: f32,
     /// Chaque roue, dans l'ordre de la definition.
     pub wheels: Vec<WheelSnapshot>,
+    /// Chaque propulseur, dans l'ordre de la definition (ADR-204 D3).
+    pub thrusters: Vec<ThrusterSnapshot>,
 }
 
 /// L'état complet d'une assembly.
@@ -176,6 +195,10 @@ impl AssemblyState {
             .vehicle
             .as_ref()
             .map_or(0, |vehicle| vehicle.wheels.len());
+        let thrusters = self
+            .vehicle
+            .as_ref()
+            .map_or(0, |vehicle| vehicle.thrusters.len());
         let mut out = Vec::with_capacity(
             HEADER_BYTES
                 + self.bodies.len() * BODY_BYTES
@@ -186,7 +209,8 @@ impl AssemblyState {
                 } else {
                     0
                 }
-                + wheels * WHEEL_BYTES,
+                + wheels * WHEEL_BYTES
+                + thrusters * THRUSTER_BYTES,
         );
         out.extend_from_slice(&STATE_VERSION.to_le_bytes());
         let flags = if self.vehicle.is_some() {
@@ -200,10 +224,11 @@ impl AssemblyState {
             self.joints.len(),
             wheels,
             self.couplings.len(),
+            thrusters,
         ] {
             out.extend_from_slice(&u16::try_from(count).unwrap_or(u16::MAX).to_le_bytes());
         }
-        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(&[0; 2]);
         for body in &self.bodies {
             for value in body.position.to_array() {
                 out.extend_from_slice(&value.to_le_bytes());
@@ -270,9 +295,11 @@ impl AssemblyState {
                 out.extend_from_slice(&store.to_le_bytes());
             }
             out.extend_from_slice(&vehicle.wet.to_le_bytes());
-            // ADR-182 D4 : le prolongateur, sur huit octets pour garder les roues alignées.
+            // ADR-182 D4 : le prolongateur, sur huit octets pour garder les roues alignées ; ADR-204 D3 : l'arbre des
+            // propulseurs dans les quatre derniers.
             out.push(u8::from(vehicle.generating));
-            out.extend_from_slice(&[0; 7]);
+            out.extend_from_slice(&[0; 3]);
+            out.extend_from_slice(&vehicle.shaft_speed.to_le_bytes());
             for wheel in &vehicle.wheels {
                 for value in [
                     wheel.spin_speed,
@@ -288,6 +315,10 @@ impl AssemblyState {
                 out.push(u8::from(wheel.on_ground));
                 out.extend_from_slice(&[0; 3]);
                 out.extend_from_slice(&wheel.wear.to_le_bytes());
+            }
+            for thruster in &vehicle.thrusters {
+                out.extend_from_slice(&thruster.level.to_le_bytes());
+                out.extend_from_slice(&thruster.command.to_le_bytes());
             }
         }
         out
@@ -309,11 +340,13 @@ impl AssemblyState {
         let joints = usize::from(reader.u16()?);
         let wheels = usize::from(reader.u16()?);
         let couplings = usize::from(reader.u16()?);
-        reader.skip(4)?;
+        let thrusters = usize::from(reader.u16()?);
+        reader.skip(2)?;
         if bodies > MAX_BODIES
             || joints > MAX_JOINTS
             || wheels > MAX_WHEELS
             || couplings > MAX_COUPLINGS
+            || thrusters > MAX_THRUSTERS
         {
             return Err(StateError::TooLarge);
         }
@@ -323,11 +356,11 @@ impl AssemblyState {
             + joints * JOINT_BYTES
             + couplings * COUPLING_BYTES
             + if vehicle {
-                VEHICLE_BYTES + wheels * WHEEL_BYTES
+                VEHICLE_BYTES + wheels * WHEEL_BYTES + thrusters * THRUSTER_BYTES
             } else {
                 0
             };
-        if bytes.len() != expected || (!vehicle && wheels != 0) {
+        if bytes.len() != expected || (!vehicle && (wheels != 0 || thrusters != 0)) {
             return Err(StateError::Length);
         }
         let mut state = AssemblyState {
@@ -415,7 +448,8 @@ impl AssemblyState {
                 return Err(StateError::NotFinite);
             }
             let generating = reader.u8()? != 0;
-            reader.skip(7)?;
+            reader.skip(3)?;
+            let shaft_speed = reader.f32()?;
             let scalars = [
                 remaining,
                 input.throttle,
@@ -429,6 +463,7 @@ impl AssemblyState {
                 steering,
                 traction_slip,
                 load,
+                shaft_speed,
             ];
             if !scalars.iter().all(|value| value.is_finite()) {
                 return Err(StateError::NotFinite);
@@ -449,7 +484,9 @@ impl AssemblyState {
                 energy: EnergyState { stores },
                 wet,
                 generating,
+                shaft_speed,
                 wheels: Vec::with_capacity(wheels),
+                thrusters: Vec::with_capacity(thrusters),
             };
             for _ in 0..wheels {
                 let wheel = WheelSnapshot {
@@ -482,6 +519,20 @@ impl AssemblyState {
                     return Err(StateError::NotFinite);
                 }
                 snapshot.wheels.push(wheel);
+            }
+            for _ in 0..thrusters {
+                let thruster = ThrusterSnapshot {
+                    level: reader.f32()?,
+                    command: reader.f32()?,
+                };
+                // Un niveau ou une commande hors de [-1, 1] n'est pas un état que le pas produit.
+                if ![thruster.level, thruster.command]
+                    .iter()
+                    .all(|value| value.is_finite() && (-1.0..=1.0).contains(value))
+                {
+                    return Err(StateError::NotFinite);
+                }
+                snapshot.thrusters.push(thruster);
             }
             state.vehicle = Some(snapshot);
         }

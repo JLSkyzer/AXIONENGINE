@@ -9,7 +9,7 @@
 //! Little-endian, sans remplissage, à la suite des parts quand le drapeau `VEHICLE` est posé :
 //!
 //! ```text
-//! en-tête                 172 o : roues, points de couple, rapports, surfaces en u16 ;
+//! en-tête                 176 o : roues (0 à 32, ADR-204 D3), points de couple, rapports, surfaces en u16 ;
 //!                                 drapeaux u16 ; transmission u8 ; différentiel u8 ;
 //!                                 puis 28 f32 : moteur (5), transmission (5), différentiel (2),
 //!                                 direction (5), freins (4), aéro (4), correcteurs (2) ;
@@ -18,7 +18,8 @@
 //!                                 de chacune des 4 réserves, tirage du démarreur, charge ; puis les moteurs
 //!                                 électriques (ADR-182 D3) : leur nombre u16, 2 octets à zéro ; enfin le
 //!                                 prolongateur d'autonomie (D4) : réserve u8 (255 : aucun), 3 octets à zéro, 4 f32 :
-//!                                 puissance en kW, rendement, seuils de démarrage et d'arrêt
+//!                                 puissance en kW, rendement, seuils de démarrage et d'arrêt ; puis les propulseurs
+//!                                 (ADR-204 D3) : leur nombre u16, 2 octets à zéro
 //! WheelDesc[roues]        100 o
 //! [f32; 2][points]          8 o : régime, couple
 //! f32[rapports]             4 o
@@ -27,6 +28,9 @@
 //! (MotorDesc, [f32; 2][points])[moteurs] : 32 o — réserve u8, couplage u8, points de couple u16, roues (masque u32),
 //!                                 6 f32 : régime maximal, rendement, rapport, récupération au lever de pied et au
 //!                                 freinage en N·m, rendement de récupération — puis sa courbe, 8 o par point
+//! (ThrusterDesc, [f32; 2][points])[propulseurs] : 48 o — node u32, entraînement u8, réserve u8, drapeaux u16,
+//!                                 axe f32×3, poussée maximale, part inverse, réponse, couple maximal, régime d'arbre
+//!                                 en f32, points de consommation u16, 2 + 4 octets à zéro — puis sa consommation
 //! ```
 
 use super::definition::DefnError;
@@ -43,6 +47,9 @@ pub const NO_STORE: u8 = u8::MAX;
 
 /// Nombre maximal de moteurs électriques d'un véhicule (ADR-182 D3).
 pub const MAX_MOTORS: usize = 4;
+
+/// Nombre maximal de propulseurs d'un véhicule (ADR-204 D2).
+pub const MAX_THRUSTERS: usize = 16;
 
 /// Drapeaux de [`WheelReport`], champ `flags`.
 pub mod wheel_report_flags {
@@ -263,6 +270,82 @@ impl VehicleReport {
     }
 
     /// Lit la section des véhicules au début de `bytes` ; `None` si elle est tronquée.
+    #[must_use]
+    pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
+        let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
+        let records = bytes.get(Self::SECTION_HEADER_BYTES..)?;
+        (0..count)
+            .map(|rank| Self::read_le(records.get(rank.checked_mul(Self::BYTES)?..)?))
+            .collect()
+    }
+}
+
+/// L'état d'un propulseur pour Java, à la fin d'un tick (ADR-204 D3), dans la section des propulseurs de `SIM_OUT`
+/// (schéma 12), après celle des couplages : leur nombre (`u32`), 4 octets réservés, puis un enregistrement par propulseur
+/// d'un véhicule éveillé, dans l'ordre de sa definition.
+///
+/// **Disposition figée** : 20 octets, alignement 4 : le handle, le rang, 2 octets réservés, la poussée, le niveau.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThrusterReport {
+    /// L'assembly du véhicule.
+    pub handle: super::handle::Handle,
+    /// Le rang du propulseur dans `propulsion.thrusters`.
+    pub index: u16,
+    /// Réservé, à zéro.
+    pub _pad: u16,
+    /// La poussée moyenne du dernier sous-pas, en newtons, le long de son axe : négative en poussée inverse.
+    pub thrust: f32,
+    /// Son niveau, `|poussée| / max_thrust`, dans [0, 1].
+    pub level: f32,
+}
+
+impl ThrusterReport {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 20;
+
+    /// Taille de l'en-tête de la section dans `SIM_OUT` : leur nombre et 4 octets réservés.
+    pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Écrit le propulseur en little-endian, dans sa disposition figée, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.handle.index.to_le_bytes());
+        out.extend_from_slice(&self.handle.generation.to_le_bytes());
+        out.extend_from_slice(&self.index.to_le_bytes());
+        out.extend_from_slice(&[0u8; 2]);
+        out.extend_from_slice(&self.thrust.to_le_bytes());
+        out.extend_from_slice(&self.level.to_le_bytes());
+    }
+
+    /// Lit un propulseur au début de `bytes` ; `None` s'il en manque.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        Some(Self {
+            handle: super::handle::Handle::new(u32_at(0), u32_at(4)),
+            index: u16::from_le_bytes([bytes[8], bytes[9]]),
+            _pad: 0,
+            thrust: f32::from_bits(u32_at(12)),
+            level: f32::from_bits(u32_at(16)),
+        })
+    }
+
+    /// Écrit la section des propulseurs de `SIM_OUT` à la fin de `out` : leur nombre, 4 octets réservés, puis chacun.
+    ///
+    /// # Panics
+    ///
+    /// Au-delà de `u32::MAX` propulseurs.
+    pub fn write_section(thrusters: &[Self], out: &mut Vec<u8>) {
+        let count = u32::try_from(thrusters.len()).expect("au plus u32::MAX propulseurs");
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        for thruster in thrusters {
+            thruster.write_le(out);
+        }
+    }
+
+    /// Lit la section des propulseurs au début de `bytes` ; `None` si elle est tronquée.
     #[must_use]
     pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
         let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
@@ -752,6 +835,71 @@ pub struct GeneratorDesc {
     pub stop_above: f32,
 }
 
+/// Ce qui mène un propulseur (ADR-204 D2), champ `drive` de [`ThrusterDesc`].
+pub mod thruster_drive {
+    /// Une tuyère, un propulseur sans arbre : sa poussée suit sa commande.
+    pub const DIRECT: u8 = 0;
+    /// Un ventilateur, une hélice à pas fixe : une charge sur l'arbre de sortie du groupe motopropulseur.
+    pub const SHAFT: u8 = 1;
+    /// Le dernier entraînement connu.
+    pub const LAST: u8 = SHAFT;
+}
+
+/// Drapeaux de [`ThrusterDesc`].
+pub mod thruster_flags {
+    /// Sa commande vient de Java, par `SET_THRUSTERS` : la definition la lie à une source (`command`). Sans lui, le natif
+    /// la tire de l'entrée du conducteur : `throttle − brake` pour un propulseur direct, un pas de 1 pour un propulseur
+    /// mené par l'arbre (ADR-204 D2).
+    pub const COMMANDED: u16 = 1 << 0;
+    /// Tous les drapeaux connus.
+    pub const ALL: u16 = COMMANDED;
+}
+
+/// Un propulseur (ADR-204 D2, D3) : une poussée au node qui le porte, le long de son axe.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThrusterDesc {
+    /// Rang de la référence `NODE` du node où il pousse.
+    pub node: u32,
+    /// Voir [`thruster_drive`].
+    pub drive: u8,
+    /// Le rang de la réserve qu'il brûle, ou [`NO_STORE`] ; seulement pour un propulseur direct.
+    pub store: u8,
+    /// Voir [`thruster_flags`].
+    pub flags: u16,
+    /// Le sens de sa poussée, dans le repère de son node ; de norme au moins [`ThrusterDesc::MIN_AXIS`]. Le natif le
+    /// norme au montage.
+    pub axis: [f32; 3],
+    /// Sa poussée à pleine commande, en newtons, dans ]0, [`ThrusterDesc::MAX_THRUST`]].
+    pub max_thrust: f32,
+    /// La part de `max_thrust` qu'il donne en poussée inverse, dans [0, 1].
+    pub reverse: f32,
+    /// La constante de temps de sa réponse, en secondes, dans [0, [`ThrusterDesc::MAX_RESPONSE`]] ; 0 : immédiate.
+    pub response: f32,
+    /// Le couple qu'il prend à l'arbre à son régime d'arbre, en N·m ; 0 pour un propulseur direct.
+    pub max_torque: f32,
+    /// Le régime de l'arbre de sortie où il donne `max_thrust` et prend `max_torque`, en tr/min ; 0 pour un direct.
+    pub shaft_rpm: f32,
+    /// Sa consommation : charge dans [0, 1] strictement croissante, unités de sa réserve par heure. Vide sans réserve.
+    pub consumption: Vec<[f32; 2]>,
+}
+
+impl ThrusterDesc {
+    /// Taille de l'enregistrement, sa consommation non comprise.
+    pub const BYTES: usize = 48;
+    /// Au plus ce nombre de points de consommation.
+    pub const MAX_POINTS: usize = 64;
+    /// La plus grande poussée, en newtons.
+    pub const MAX_THRUST: f32 = 1.0e7;
+    /// La plus longue réponse, en secondes.
+    pub const MAX_RESPONSE: f32 = 10.0;
+    /// Le plus grand couple d'arbre, en N·m.
+    pub const MAX_TORQUE: f32 = 1.0e6;
+    /// Le plus haut régime d'arbre, en tr/min.
+    pub const MAX_SHAFT_RPM: f32 = 1.0e5;
+    /// La plus petite norme d'axe admise.
+    pub const MIN_AXIS: f32 = 1.0e-3;
+}
+
 /// La section véhicule d'un `DEFN`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VehicleDesc {
@@ -785,6 +933,8 @@ pub struct VehicleDesc {
     pub motors: Vec<MotorDesc>,
     /// Le prolongateur d'autonomie, s'il y en a un (ADR-182 D4).
     pub generator: Option<GeneratorDesc>,
+    /// Les propulseurs, au plus [`MAX_THRUSTERS`], dans l'ordre de la definition (ADR-204 D2).
+    pub thrusters: Vec<ThrusterDesc>,
 }
 
 /// Lecteur séquentiel, little-endian.
@@ -969,6 +1119,97 @@ impl Cursor<'_> {
             wet_grip,
         })
     }
+
+    /// Un propulseur et sa consommation, jugés (ADR-204 D2, D3) : une valeur hors bornes est refusée, jamais corrigée.
+    fn thruster(&mut self, powered: bool, energy: &EnergyDesc) -> Result<ThrusterDesc, DefnError> {
+        const FIELD: &str = "propulsion.thrusters";
+        let node = self.u32()?;
+        let drive = self.u8()?;
+        let store = self.u8()?;
+        let flags = self.u16()?;
+        let axis = [self.f32(FIELD)?, self.f32(FIELD)?, self.f32(FIELD)?];
+        let max_thrust = self.f32("propulsion.thrusters.max_thrust")?;
+        let reverse = self.f32("propulsion.thrusters.reverse")?;
+        let response = self.f32("propulsion.thrusters.response")?;
+        let max_torque = self.f32("propulsion.thrusters.max_torque")?;
+        let shaft_rpm = self.f32("propulsion.thrusters.shaft_rpm")?;
+        let points = usize::from(self.u16()?);
+        let reserved = self.u16()?;
+        let reserved_tail = self.u32()?;
+        if drive > thruster_drive::LAST
+            || flags & !thruster_flags::ALL != 0
+            || reserved != 0
+            || reserved_tail != 0
+        {
+            return Err(DefnError::Field(FIELD));
+        }
+        let norm2 = axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2];
+        // Les trois composantes sont finies : `f32` les a jugées.
+        if norm2 < ThrusterDesc::MIN_AXIS * ThrusterDesc::MIN_AXIS {
+            return Err(DefnError::Field("propulsion.thrusters.axis"));
+        }
+        if !(max_thrust > 0.0 && max_thrust <= ThrusterDesc::MAX_THRUST) {
+            return Err(DefnError::Field("propulsion.thrusters.max_thrust"));
+        }
+        if !(0.0..=1.0).contains(&reverse) {
+            return Err(DefnError::Field("propulsion.thrusters.reverse"));
+        }
+        if !(0.0..=ThrusterDesc::MAX_RESPONSE).contains(&response) {
+            return Err(DefnError::Field("propulsion.thrusters.response"));
+        }
+        if drive == thruster_drive::SHAFT {
+            // Mené par l'arbre : un groupe motopropulseur le mène, et il ne brûle rien lui-même.
+            if !(max_torque > 0.0 && max_torque <= ThrusterDesc::MAX_TORQUE) {
+                return Err(DefnError::Field("propulsion.thrusters.max_torque"));
+            }
+            if !(shaft_rpm > 0.0 && shaft_rpm <= ThrusterDesc::MAX_SHAFT_RPM) {
+                return Err(DefnError::Field("propulsion.thrusters.shaft_rpm"));
+            }
+            if !powered {
+                return Err(DefnError::Field("propulsion.thrusters.drive"));
+            }
+            if store != NO_STORE || points != 0 {
+                return Err(DefnError::Field("propulsion.thrusters.store"));
+            }
+        } else {
+            if max_torque != 0.0 || shaft_rpm != 0.0 {
+                return Err(DefnError::Field("propulsion.thrusters.max_torque"));
+            }
+            if (store != NO_STORE && energy.capacity(store) <= 0.0)
+                || (store != NO_STORE) == (points == 0)
+                || points > ThrusterDesc::MAX_POINTS
+            {
+                return Err(DefnError::Field("propulsion.thrusters.store"));
+            }
+        }
+        let mut consumption = Vec::with_capacity(points);
+        for _ in 0..points {
+            consumption.push([
+                self.f32("propulsion.thrusters.consumption")?,
+                self.f32("propulsion.thrusters.consumption")?,
+            ]);
+        }
+        if consumption
+            .iter()
+            .any(|p| !((0.0..=1.0).contains(&p[0]) && p[1] >= 0.0))
+            || consumption.windows(2).any(|p| p[1][0] <= p[0][0])
+        {
+            return Err(DefnError::Field("propulsion.thrusters.consumption"));
+        }
+        Ok(ThrusterDesc {
+            node,
+            drive,
+            store,
+            flags,
+            axis,
+            max_thrust,
+            reverse,
+            response,
+            max_torque,
+            shaft_rpm,
+            consumption,
+        })
+    }
 }
 
 fn put(out: &mut Vec<u8>, values: &[f32]) {
@@ -990,8 +1231,8 @@ fn put_curve(out: &mut Vec<u8>, curve: &TireCurve) {
 }
 
 impl VehicleDesc {
-    /// Taille de l'en-tête de la section, en octets.
-    pub const HEADER_BYTES: usize = 172;
+    /// Taille de l'en-tête de la section, en octets : 172, puis le nombre de propulseurs et un réservé (ADR-204 D3).
+    pub const HEADER_BYTES: usize = 176;
 
     /// Écrit la section en little-endian à la fin de `out`.
     ///
@@ -1072,6 +1313,8 @@ impl VehicleDesc {
             out,
             &[g.power_kw, g.efficiency, g.start_below, g.stop_above],
         );
+        out.extend_from_slice(&count(self.thrusters.len()).to_le_bytes());
+        out.extend_from_slice(&[0u8; 2]);
         for wheel in &self.wheels {
             out.extend_from_slice(&wheel.node.to_le_bytes());
             out.extend_from_slice(&wheel.flags.to_le_bytes());
@@ -1132,6 +1375,28 @@ impl VehicleDesc {
                 put(out, point);
             }
         }
+        for thruster in &self.thrusters {
+            out.extend_from_slice(&thruster.node.to_le_bytes());
+            out.push(thruster.drive);
+            out.push(thruster.store);
+            out.extend_from_slice(&thruster.flags.to_le_bytes());
+            put(out, &thruster.axis);
+            put(
+                out,
+                &[
+                    thruster.max_thrust,
+                    thruster.reverse,
+                    thruster.response,
+                    thruster.max_torque,
+                    thruster.shaft_rpm,
+                ],
+            );
+            out.extend_from_slice(&count(thruster.consumption.len()).to_le_bytes());
+            out.extend_from_slice(&[0u8; 6]);
+            for point in &thruster.consumption {
+                put(out, point);
+            }
+        }
     }
 
     /// Lit la section au début de `bytes` et vérifie sa forme ; rend aussi sa taille.
@@ -1152,7 +1417,8 @@ impl VehicleDesc {
         let flags = c.u16()?;
         let transmission_type = c.u8()?;
         let differential_type = c.u8()?;
-        if !(1..=MAX_WHEELS).contains(&wheels) {
+        // R-1052, ADR-204 D3 : de 0 à 32 roues ; un véhicule sans roue se déclare par `kind`.
+        if wheels > MAX_WHEELS {
             return Err(DefnError::Field("wheels"));
         }
         if flags & !vehicle_flags::ALL != 0 {
@@ -1280,6 +1546,10 @@ impl VehicleDesc {
         if [pad0, pad1, pad2] != [0; 3] {
             return Err(DefnError::Field("generator"));
         }
+        let thruster_count = usize::from(c.u16()?);
+        if thruster_count > MAX_THRUSTERS || c.u16()? != 0 {
+            return Err(DefnError::Field("propulsion.thrusters"));
+        }
 
         let mut wheel_table = Vec::with_capacity(wheels);
         for _ in 0..wheels {
@@ -1335,6 +1605,15 @@ impl VehicleDesc {
         for _ in 0..motor_count {
             motors.push(c.motor(wheels, &energy)?);
         }
+        let powered = flags & vehicle_flags::POWERTRAIN != 0;
+        let mut thrusters = Vec::with_capacity(thruster_count);
+        for _ in 0..thruster_count {
+            let thruster = c.thruster(powered, &energy)?;
+            if !is_node(thruster.node) {
+                return Err(DefnError::Field("propulsion.thrusters.node"));
+            }
+            thrusters.push(thruster);
+        }
         let at = c.at;
         Ok((
             Self {
@@ -1353,6 +1632,7 @@ impl VehicleDesc {
                 energy,
                 motors,
                 generator,
+                thrusters,
             },
             at,
         ))
@@ -1558,6 +1838,7 @@ mod tests {
                 cl: 0.8,
                 cd: 0.05,
             }],
+            thrusters: Vec::new(),
         }
     }
 
@@ -1665,12 +1946,177 @@ mod tests {
     }
 
     #[test]
-    fn r1052_de_une_a_trente_deux_roues() {
+    fn r1052_de_zero_a_trente_deux_roues() {
         let mut v = vehicule();
         v.wheels = vec![roue(1); 33];
         assert_eq!(lire(&octets(&v)), Err(DefnError::Field("wheels")));
         v.wheels = vec![roue(1); 32];
         assert!(lire(&octets(&v)).is_ok());
+        // ADR-204 D3 : un véhicule sans roue.
+        v.wheels = Vec::new();
+        let bytes = octets(&v);
+        assert_eq!(lire(&bytes), Ok((v, bytes.len())));
+    }
+
+    fn tuyere() -> ThrusterDesc {
+        ThrusterDesc {
+            node: 4,
+            drive: thruster_drive::DIRECT,
+            store: 0,
+            flags: 0,
+            axis: [0.0, 0.0, 1.0],
+            max_thrust: 4000.0,
+            reverse: 0.4,
+            response: 0.3,
+            max_torque: 0.0,
+            shaft_rpm: 0.0,
+            consumption: vec![[0.0, 0.0], [1.0, 120.0]],
+        }
+    }
+
+    fn helice() -> ThrusterDesc {
+        ThrusterDesc {
+            node: 5,
+            drive: thruster_drive::SHAFT,
+            store: NO_STORE,
+            flags: thruster_flags::COMMANDED,
+            axis: [0.0, 0.0, -2.0],
+            max_thrust: 2500.0,
+            reverse: 0.5,
+            response: 0.0,
+            max_torque: 180.0,
+            shaft_rpm: 2400.0,
+            consumption: Vec::new(),
+        }
+    }
+
+    fn a_propulseurs() -> VehicleDesc {
+        let mut v = vehicule();
+        v.wheels = Vec::new();
+        v.energy.capacities[0] = 50.0;
+        v.thrusters = vec![tuyere(), helice()];
+        v
+    }
+
+    #[test]
+    fn adr204_d3_les_propulseurs_se_relisent_et_leur_taille_est_celle_annoncee() {
+        let v = a_propulseurs();
+        let bytes = octets(&v);
+        assert_eq!(
+            bytes.len(),
+            VehicleDesc::HEADER_BYTES
+                + 2 * 8
+                + 3 * 4
+                + AeroSurfaceDesc::BYTES
+                + 2 * ThrusterDesc::BYTES
+                + 2 * 8,
+            "deux propulseurs de 48 octets, la consommation de la tuyère"
+        );
+        // L'en-tête porte leur nombre au rang 172, puis un réservé.
+        assert_eq!(u16::from_le_bytes([bytes[172], bytes[173]]), 2);
+        assert_eq!([bytes[174], bytes[175]], [0, 0]);
+        assert_eq!(lire(&bytes), Ok((v, bytes.len())));
+        assert_eq!(MAX_THRUSTERS, 16);
+        let mut trop = a_propulseurs();
+        trop.thrusters = vec![tuyere(); 17];
+        assert_eq!(
+            lire(&octets(&trop)),
+            Err(DefnError::Field("propulsion.thrusters"))
+        );
+    }
+
+    #[test]
+    fn adr204_d3_un_propulseur_hors_bornes_est_refuse_par_son_champ() {
+        type Faussaire = fn(&mut ThrusterDesc);
+        let directs: [(Faussaire, &str); 14] = [
+            (|t| t.node = 99, "propulsion.thrusters.node"),
+            (|t| t.drive = 2, "propulsion.thrusters"),
+            (|t| t.flags = 1 << 3, "propulsion.thrusters"),
+            (|t| t.axis = [0.0, 0.0, 0.0009], "propulsion.thrusters.axis"),
+            (|t| t.axis = [f32::NAN, 0.0, 1.0], "propulsion.thrusters"),
+            (|t| t.max_thrust = 0.0, "propulsion.thrusters.max_thrust"),
+            (
+                |t| t.max_thrust = 1.0e7 * 1.001,
+                "propulsion.thrusters.max_thrust",
+            ),
+            (|t| t.reverse = 1.01, "propulsion.thrusters.reverse"),
+            (|t| t.reverse = -0.01, "propulsion.thrusters.reverse"),
+            (|t| t.response = 10.01, "propulsion.thrusters.response"),
+            (|t| t.max_torque = 5.0, "propulsion.thrusters.max_torque"),
+            (|t| t.store = 2, "propulsion.thrusters.store"),
+            (|t| t.consumption.clear(), "propulsion.thrusters.store"),
+            (
+                |t| t.consumption = vec![[0.5, 1.0], [0.5, 2.0]],
+                "propulsion.thrusters.consumption",
+            ),
+        ];
+        for (fausser, champ) in directs {
+            let mut v = a_propulseurs();
+            fausser(&mut v.thrusters[0]);
+            assert_eq!(lire(&octets(&v)), Err(DefnError::Field(champ)), "{champ}");
+        }
+        let menes: [(Faussaire, &str); 5] = [
+            (|t| t.max_torque = 0.0, "propulsion.thrusters.max_torque"),
+            (
+                |t| t.max_torque = 1.0e6 * 1.001,
+                "propulsion.thrusters.max_torque",
+            ),
+            (|t| t.shaft_rpm = 0.0, "propulsion.thrusters.shaft_rpm"),
+            (
+                |t| t.shaft_rpm = 1.0e5 * 1.001,
+                "propulsion.thrusters.shaft_rpm",
+            ),
+            (|t| t.store = 0, "propulsion.thrusters.store"),
+        ];
+        for (fausser, champ) in menes {
+            let mut v = a_propulseurs();
+            fausser(&mut v.thrusters[1]);
+            assert_eq!(lire(&octets(&v)), Err(DefnError::Field(champ)), "{champ}");
+        }
+        // Mené par l'arbre sans groupe motopropulseur : rien ne le mène.
+        let mut seul = a_propulseurs();
+        seul.flags = 0;
+        assert_eq!(
+            lire(&octets(&seul)),
+            Err(DefnError::Field("propulsion.thrusters.drive"))
+        );
+        // Les bornes elles-mêmes sont admises.
+        let mut bornes = a_propulseurs();
+        bornes.thrusters[0].max_thrust = ThrusterDesc::MAX_THRUST;
+        bornes.thrusters[0].reverse = 1.0;
+        bornes.thrusters[0].response = ThrusterDesc::MAX_RESPONSE;
+        bornes.thrusters[0].axis = [0.0, 0.001, 0.0];
+        bornes.thrusters[1].max_torque = ThrusterDesc::MAX_TORQUE;
+        bornes.thrusters[1].shaft_rpm = ThrusterDesc::MAX_SHAFT_RPM;
+        assert!(lire(&octets(&bornes)).is_ok());
+    }
+
+    #[test]
+    fn adr204_d3_le_rapport_d_un_propulseur_fait_vingt_octets_et_se_relit() {
+        let report = ThrusterReport {
+            handle: crate::dm::handle::Handle::new(9, 2),
+            index: 3,
+            _pad: 0,
+            thrust: -1600.0,
+            level: 0.4,
+        };
+        let mut section = Vec::new();
+        ThrusterReport::write_section(&[report, report], &mut section);
+        assert_eq!(
+            section.len(),
+            ThrusterReport::SECTION_HEADER_BYTES + 2 * ThrusterReport::BYTES
+        );
+        assert_eq!(&section[8..12], &9u32.to_le_bytes());
+        assert_eq!(&section[16..18], &3u16.to_le_bytes());
+        assert_eq!(&section[20..24], &(-1600.0f32).to_le_bytes());
+        assert_eq!(
+            ThrusterReport::read_section(&section),
+            Some(vec![report, report])
+        );
+        assert_eq!(
+            ThrusterReport::read_section(&section[..section.len() - 1]),
+            None
+        );
     }
 
     #[test]

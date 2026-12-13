@@ -50,7 +50,6 @@ class VehicleKindTest {
         return fautes(definition(12, kind, corps));
     }
 
-    private static final String NON_SIMULE = "ne simule pas encore de véhicule sans roue";
     private static final String PAS_UN_VEHICULE = "seul un véhicule";
     private static final String SUR_DES_ROUES = "agit sur des roues ; la definition n'en déclare pas";
 
@@ -106,44 +105,46 @@ class VehicleKindTest {
     @Test
     @DisplayName("T-336 : un véhicule sans roue refuse, un par un, ce qui agit sur des roues")
     void blocsDeRouesSansRoue() {
-        Map<String, String> direction = Map.of("$.steering", SUR_DES_ROUES, "$.kind", NON_SIMULE);
-        attendu(fautes("vehicle", "\"steering\": {}"), direction);
-        attendu(fautes("vehicle", "\"brakes\": {}"), Map.of("$.brakes", SUR_DES_ROUES, "$.kind", NON_SIMULE));
+        attendu(fautes("vehicle", "\"steering\": {}"), Map.of("$.steering", SUR_DES_ROUES));
+        attendu(fautes("vehicle", "\"brakes\": {}"), Map.of("$.brakes", SUR_DES_ROUES));
 
         Map<String, String> ensemble = new LinkedHashMap<>();
-        ensemble.put("$.powertrain", "entraîne au moins une roue");
+        ensemble.put("$.powertrain", "entraîne au moins une roue ou un propulseur mené par l'arbre");
         ensemble.put("$.powertrain.differential", SUR_DES_ROUES);
         ensemble.put("$.powertrain.drive_wheels", SUR_DES_ROUES);
         ensemble.put("$.powertrain.traction_control", SUR_DES_ROUES);
-        ensemble.put("$.kind", NON_SIMULE);
         attendu(fautes("vehicle", "\"powertrain\": {" + MOTEUR + ", \"differential\": {},"
                 + " \"drive_wheels\": [], \"traction_control\": {}}"), ensemble);
         attendu(fautes("vehicle", "\"powertrain\": {" + MOTEUR + "}"),
-                Map.of("$.powertrain", "entraîne au moins une roue", "$.kind", NON_SIMULE));
+                Map.of("$.powertrain", "entraîne au moins une roue ou un propulseur mené par l'arbre"));
     }
 
     @Test
-    @DisplayName("ADR-204 D1 : au schéma 12, kind fait le véhicule — sans roue, il est refusé tant que le moteur ne le"
-            + " simule pas, et ses réserves et son aérodynamique ne sont plus refusées pour elles-mêmes")
+    @DisplayName("ADR-204 D1, tranche 2 : au schéma 12, kind fait le véhicule — sans roue, il charge, et ce qu'il déclare"
+            + " reste jugé")
     void vehiculeSansRoue() {
-        attendu(fautes("vehicle", ""), Map.of("$.kind", NON_SIMULE));
+        attendu(fautes("vehicle", ""), Map.of());
         attendu(fautes("vehicle", "\"physics\": {\"mass\": 100}, \"aero\": {\"drag_coefficient\": 0.3},"
                 + " \"energy\": {\"stores\": [{\"name\": \"cuve\", \"capacity\": 40}]},"
-                + " \"vehicle\": {\"controllers\": [\"mymod:abs\"]}"), Map.of("$.kind", NON_SIMULE));
+                + " \"vehicle\": {\"controllers\": [\"mymod:abs\"]}"), Map.of());
         // Ce qui est permis reste jugé.
         attendu(fautes("vehicle", "\"energy\": {\"stores\": [{\"name\": \"cuve\", \"capacity\": 0}]}"),
-                Map.of("$.energy.stores[0].capacity", "capacité", "$.kind", NON_SIMULE));
+                Map.of("$.energy.stores[0].capacity", "capacité"));
         attendu(fautes("vehicle", "\"aero\": {\"drag_coefficient\": -1}"),
-                Map.of("$.aero.drag_coefficient", "positif", "$.kind", NON_SIMULE));
+                Map.of("$.aero.drag_coefficient", "positif"));
         attendu(fautes("vehicle", "\"energy\": {\"fuel\": {\"capacity\": 1, \"consumption\": [[0, 1]]}}"),
-                Map.of("$.energy", "nourrit un groupe motopropulseur", "$.kind", NON_SIMULE));
+                Map.of("$.energy", "nourrit un groupe motopropulseur"));
     }
 
     @Test
-    @DisplayName("ADR-204 D2, tranche 1 : propulsion n'est pas encore au schéma 12 — nommée, jamais ignorée")
-    void propulsionPasEncoreAuSchema() {
-        Map<String, String> fautes = fautes("vehicle", ROUE + ", \"propulsion\": {\"thrusters\": []}");
-        attendu(fautes, Map.of("$.propulsion", "clé inconnue du schéma 12"));
+    @DisplayName("ADR-204 D2 : propulsion n'existe pas avant le schéma 12, et n'est permise qu'à un véhicule")
+    void propulsionAuSchemaDouze() {
+        String tuyere = "\"propulsion\": {\"thrusters\": [{\"name\": \"t\", \"node\": \"t\", \"drive\":"
+                + " \"direct\", \"max_thrust\": 100}]}";
+        attendu(fautes(definition(11, "vehicle", ROUE + ", " + tuyere)),
+                Map.of("$.propulsion", "clé inconnue du schéma 11"));
+        attendu(fautes("rigid_object", tuyere), Map.of("$.propulsion", PAS_UN_VEHICULE));
+        attendu(fautes("vehicle", tuyere), Map.of());
     }
 
     @Test

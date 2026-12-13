@@ -25,9 +25,11 @@ change to AXION.
 | `motor.<name>.torque` | N·m | an [electric motor](moteur.md)'s peak torque; at 0 it gives nothing |
 | `motor.<name>.regen` | × | the regenerative braking of an electric motor that declares `regen`: 1 as in the sheet, 0 none, 2 twice (0 to 2) |
 | `coupling.<name>.ratio` | — | the ratio of a joint [coupling](../PHYSICS.en.md) (gear, rack), **in absolute value**: 0.001 to 1000; the direction stays the sheet's |
+| `thruster.<name>.max_thrust` | N | the full-command thrust of a [thruster](vehicule.md#thrusters), from 0 (excluded) to 10,000,000 |
 
 **An object only has the parameters its sheet declares.** `mass` only exists if the sheet declares `physics.mass`. The
-engine's parameters only exist for a vehicle with an engine, and there is one gear per entry of `gears`.
+engine's parameters only exist for a vehicle with an engine, and there is one gear per entry of `gears`. A wheelless
+vehicle has no brakes, tyres, suspension, steering or downforce: it keeps `aero.drag` and its thrusters.
 `parameters().names()` gives you an object's list, and `has(name)` tells you whether a parameter is there.
 
 !!! info "Tuned stiffness changes the ride height"

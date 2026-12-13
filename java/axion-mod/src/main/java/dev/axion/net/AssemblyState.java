@@ -582,7 +582,8 @@ public record AssemblyState(
      * {@value #RPM_STEP} tr/min, charge u8 au 1/255, rapport i8, drapeaux u8, puis les entrées répliquées —
      * accélérateur u8 au 1/255, frein u8 au 1/255, direction i8 au 1/127 dans {@code [-1, 1]}, frein à main u8 au
      * 1/255, puis les 4 réserves en rapport de leur capacité (ADR-176 D3, ADR-182) et le mouillé (ADR-176 D5), u8 au
-     * 1/255. Le régime est d'abord
+     * 1/255, puis les moteurs électriques (ADR-182 D5), enfin le nombre de propulseurs u8 et le niveau signé de chacun,
+     * i8 au 1/127 de sa poussée maximale, négatif en poussée inverse (ADR-204 D6, {@code AXION-24}). Le régime est d'abord
      * l'octet fort. {@code -32768} n'est pas un régime ni {@code -128} une direction :
      * des bornes symétriques, relues à l'identique.
      *
@@ -590,15 +591,24 @@ public record AssemblyState(
      * Un véhicule à motopropulseur sans démarreur a toujours {@link #RUNNING} ; avec un démarreur, moteur arrêté, c'est le
      * frein de stationnement serré sans conducteur, ou {@code DRIVER}, qui l'empêche d'être {@code NONE} (ADR-176 D1).
      *
-     * @param packed les valeurs, {@link #BYTES} octets ; copie
+     * @param packed les valeurs, {@link #BYTES} octets et un par propulseur ; copie
      */
     public record Vehicle(byte[] packed) {
 
         /**
-         * Taille de l'état, en octets : 14 pour le véhicule, puis, par moteur électrique, son régime (deux octets, au pas
-         * du moteur) et sa puissance (deux octets, au dixième de kilowatt) (ADR-182 D5).
+         * Taille de la partie fixe de l'état, en octets : 14 pour le véhicule, puis, par moteur électrique, son régime
+         * (deux octets, au pas du moteur) et sa puissance (deux octets, au dixième de kilowatt) (ADR-182 D5).
          */
-        public static final int BYTES = 14 + 4 * MotorStates.COUNT;
+        public static final int BASE_BYTES = 14 + 4 * MotorStates.COUNT;
+
+        /** Taille de l'état d'un véhicule sans propulseur : la partie fixe, puis leur nombre (ADR-204 D6). */
+        public static final int BYTES = BASE_BYTES + 1;
+
+        /** Au plus ce nombre de propulseurs (ADR-204 D2). */
+        public static final int MAX_THRUSTERS = 16;
+
+        /** Pas du niveau d'un propulseur : 1/127 de sa poussée maximale. */
+        private static final float THRUSTER_STEPS = 127f;
 
         /** Pas de la puissance d'un moteur électrique, en kW. */
         public static final float POWER_STEP = 0.1f;
@@ -626,8 +636,14 @@ public record AssemblyState(
 
         /** Copie les valeurs, et refuse une longueur, une borne ou un drapeau incohérents. */
         public Vehicle {
-            if (packed.length != BYTES) {
+            if (packed.length < BYTES || (packed[BASE_BYTES] & 0xFF) > MAX_THRUSTERS
+                    || packed.length != BYTES + (packed[BASE_BYTES] & 0xFF)) {
                 throw new IllegalArgumentException(packed.length + " octets pour l'état d'un véhicule");
+            }
+            for (int at = BYTES; at < packed.length; at++) {
+                if (packed[at] == Byte.MIN_VALUE) {
+                    throw new IllegalArgumentException("propulseur hors de ses bornes");
+                }
             }
             if (packed[0] == Byte.MIN_VALUE && packed[1] == 0) {
                 throw new IllegalArgumentException("régime hors de ses bornes");
@@ -638,7 +654,7 @@ public record AssemblyState(
             if (packed[7] == Byte.MIN_VALUE) {
                 throw new IllegalArgumentException("direction hors de ses bornes");
             }
-            for (int at = 14; at < BYTES; at += 2) {
+            for (int at = 14; at < BASE_BYTES; at += 2) {
                 if (packed[at] == Byte.MIN_VALUE && packed[at + 1] == 0) {
                     throw new IllegalArgumentException("moteur électrique hors de ses bornes");
                 }
@@ -745,6 +761,33 @@ public record AssemblyState(
          */
         public static Vehicle of(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
                 float handbrake, float[] ratios, float wet, MotorStates motors) {
+            return of(rpm, load, gear, flags, throttle, brake, steer, handbrake, ratios, wet, motors, new float[0]);
+        }
+
+        /**
+         * Quantifie l'état d'un véhicule, ses propulseurs compris (ADR-204 D6).
+         *
+         * @param rpm régime, en tr/min
+         * @param load charge du moteur, dans [0, 1]
+         * @param gear rapport engagé, négatif en marche arrière
+         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER} ; un autre bit est ignoré
+         * @param throttle accélérateur, dans [0, 1]
+         * @param brake frein, dans [0, 1]
+         * @param steer direction, dans [-1, 1]
+         * @param handbrake frein à main, dans [0, 1]
+         * @param ratios le contenu de chaque réserve sur sa capacité, dans [0, 1], 4 au plus ; un rang absent vaut 0
+         * @param wet le mouillé de la route sous le véhicule, dans [0, 1]
+         * @param motors le régime et la puissance de chaque moteur électrique
+         * @param thrusters le niveau signé de chaque propulseur, sa poussée sur sa poussée maximale, dans [-1, 1], dans
+         *     l'ordre de la definition, {@link #MAX_THRUSTERS} au plus
+         * @return son état
+         * @throws IllegalArgumentException au-delà de {@link #MAX_THRUSTERS} propulseurs
+         */
+        public static Vehicle of(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
+                float handbrake, float[] ratios, float wet, MotorStates motors, float[] thrusters) {
+            if (thrusters.length > MAX_THRUSTERS) {
+                throw new IllegalArgumentException(thrusters.length + " propulseurs, au-delà de " + MAX_THRUSTERS);
+            }
             short steps = (short) bounded(rpm / RPM_STEP, -Short.MAX_VALUE, Short.MAX_VALUE);
             byte[] packed = Arrays.copyOf(new byte[] {
                 (byte) (steps >> 8),
@@ -761,12 +804,29 @@ public record AssemblyState(
                 ratioByte(ratios, 2),
                 ratioByte(ratios, 3),
                 (byte) bounded(wet * UNIT_STEPS, 0, 255),
-            }, BYTES);
+            }, BYTES + thrusters.length);
             for (int motor = 0; motor < MotorStates.COUNT; motor++) {
                 putShort(packed, 14 + 4 * motor, motors.rpm(motor) / RPM_STEP);
                 putShort(packed, 16 + 4 * motor, motors.power(motor) / POWER_STEP);
             }
+            packed[BASE_BYTES] = (byte) thrusters.length;
+            for (int rank = 0; rank < thrusters.length; rank++) {
+                packed[BYTES + rank] = (byte) bounded(thrusters[rank] * THRUSTER_STEPS, -Byte.MAX_VALUE,
+                        Byte.MAX_VALUE);
+            }
             return new Vehicle(packed);
+        }
+
+        /**
+         * {@return le niveau signé de chaque propulseur, sa poussée sur sa poussée maximale, dans [-1, 1], dans l'ordre de
+         * la definition (ADR-204 D6)}
+         */
+        public float[] thrusters() {
+            float[] levels = new float[packed[BASE_BYTES] & 0xFF];
+            for (int rank = 0; rank < levels.length; rank++) {
+                levels[rank] = packed[BYTES + rank] / THRUSTER_STEPS;
+            }
+            return levels;
         }
 
         private static void putShort(byte[] packed, int at, float steps) {

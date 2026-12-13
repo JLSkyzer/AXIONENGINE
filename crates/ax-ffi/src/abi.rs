@@ -49,7 +49,7 @@ use ax_model::dm::physics::{BodyBounds, BodyState};
 use ax_model::dm::quality::QualityProfile;
 use ax_model::dm::scene::NONE_U32;
 use ax_model::dm::state::AssemblyStateReport;
-use ax_model::dm::vehicle::{VehicleReport, WheelReport};
+use ax_model::dm::vehicle::{ThrusterReport, VehicleReport, WheelReport};
 use ax_physics::{
     BodyKind, DegradationLevel, PhysicsConfig, SavedBody, SavedJoint, SimSettings, Stage,
 };
@@ -58,7 +58,10 @@ use ax_physics::{
 ///
 /// Versionnée indépendamment du produit (R-261) : toute rupture de
 /// compatibilité binaire l'incrémente. Java la compare à la sienne avant tout
-/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 51 depuis l'état des couplages (ADR-201 D1, D2) :
+/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 52 depuis le véhicule sans roue et ses propulseurs
+/// (ADR-204 D3) : `DEFN` 8 (0 à 32 roues, `ThrusterDesc`), opcode `SET_THRUSTERS`, `SET_PARAMETERS` de 232 octets (la
+/// poussée de chaque propulseur), bloc d'état en version 8 et section `ThrusterReport` de `SIM_OUT` (schéma 12), après les
+/// couplages. 51 depuis l'état des couplages (ADR-201 D1, D2) :
 /// l'écart de chaque couplage dans le bloc d'état (version 7) et la section `CouplingState` de `SIM_OUT` (schéma 11),
 /// après les attaches. 50 depuis le moteur rendu tournant au corps
 /// recréé (ADR-198 D2) : drapeau `ENGINE_RUNNING` de `CREATE_ASSEMBLY`. 49 depuis le rang du collider dans la réponse du balayage d'une boîte (ADR-191 D5) : la case 6
@@ -106,7 +109,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 51;
+pub const AXION_ABI_VERSION: u32 = 52;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2233,6 +2236,7 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
             vehicle.desc,
             &vehicle.mounts,
             &vehicle.surfaces,
+            &vehicle.thrusters,
             groups,
         );
         // ADR-198 D2 : le moteur du corps précédent tournait ; le corps neuf ne relance pas son démarreur.
@@ -2573,7 +2577,9 @@ pub unsafe extern "C" fn axion_sim_collect(
                     + AttachmentReport::SECTION_HEADER_BYTES
                     + reports.attachments.len() * AttachmentReport::BYTES
                     + CouplingState::SECTION_HEADER_BYTES
-                    + reports.couplings.len() * CouplingState::BYTES,
+                    + reports.couplings.len() * CouplingState::BYTES
+                    + ThrusterReport::SECTION_HEADER_BYTES
+                    + reports.thrusters.len() * ThrusterReport::BYTES,
             );
             for state in states {
                 state.write_le(&mut sim_out_bytes);
@@ -2594,6 +2600,8 @@ pub unsafe extern "C" fn axion_sim_collect(
             AttachmentReport::write_section(&reports.attachments, &mut sim_out_bytes);
             // ADR-201 D2 : les couplages suivent (schéma 11).
             CouplingState::write_section(&reports.couplings, &mut sim_out_bytes);
+            // ADR-204 D3 : les propulseurs suivent (schéma 12).
+            ThrusterReport::write_section(&reports.thrusters, &mut sim_out_bytes);
             let mut events_bytes = Vec::new();
             for event in &events {
                 event.write_le(&mut events_bytes);

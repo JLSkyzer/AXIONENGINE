@@ -21,9 +21,12 @@ import java.util.Map;
  */
 public record Revisions(int revision, List<Migration> migrations, List<String> replaces) {
 
-    /** Ce qu'une migration renomme, dans l'ordre de la documentation ; {@code stores} au schéma 8 (ADR-182 D6). */
+    /**
+     * Ce qu'une migration renomme, dans l'ordre de la documentation ; {@code stores} au schéma 8 (ADR-182 D6),
+     * {@code thrusters} au schéma 12 (ADR-204 D2, CAP-38).
+     */
     public static final List<String> KINDS =
-            List.of("nodes", "joints", "variables", "seats", "sockets", "parameters", "stores");
+            List.of("nodes", "joints", "variables", "seats", "sockets", "parameters", "stores", "thrusters");
 
     /**
      * {@return ce qu'une migration renomme au schéma {@code version}}
@@ -31,7 +34,8 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
      * @param version le schéma
      */
     static List<String> kinds(int version) {
-        return version >= 8 ? KINDS : KINDS.subList(0, KINDS.size() - 1);
+        return version >= DefinitionRegistry.SCHEMA_TWELVE ? KINDS
+                : version >= 8 ? KINDS.subList(0, KINDS.size() - 1) : KINDS.subList(0, KINDS.size() - 2);
     }
 
     /** Migrations d'une definition, au plus. */

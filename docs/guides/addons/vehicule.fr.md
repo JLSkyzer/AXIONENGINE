@@ -1,4 +1,4 @@
-# Déclarer un véhicule à roues
+# Déclarer un véhicule, à roues ou non
 
 Un véhicule AXION, c'est un **modèle 3D** et une **definition** en JSON (`"kind": "vehicle"`) qui dit quels nodes du
 modèle sont des roues, ce qui les entraîne et qui les conduit. Aucun Java n'est nécessaire : le moteur est le même
@@ -182,13 +182,64 @@ Au schéma 12, un bloc que le moteur n'exécuterait pas est **refusé**, avec so
 
 | Bloc | Refusé quand |
 |---|---|
-| `powertrain`, `energy`, `aero`, `vehicle.controllers` | la definition n'est pas un véhicule |
+| `powertrain`, `energy`, `aero`, `propulsion`, `vehicle.controllers` | la definition n'est pas un véhicule |
 | `steering`, `brakes` | aucune roue |
 | `powertrain.differential`, `.drive_wheels`, `.traction_control` | un véhicule sans roue |
-| `powertrain` | il n'entraîne aucune roue |
+| `powertrain` | il n'entraîne ni roue ni propulseur mené par l'arbre |
+| `powertrain.electric_motors` | un véhicule sans roue : un moteur électrique ne mène pas encore de propulseur |
 
-Le moteur **ne simule pas encore** de véhicule sans roue : au schéma 12, un `"kind": "vehicle"` sans roue est refusé à
-`$.kind` plutôt qu'à moitié exécuté.
+Un véhicule **sans roue** se déclare au schéma 12 : `"kind": "vehicle"` et, pour qu'il avance, des propulseurs (section
+suivante). Il se monte, se conduit, se prédit et se sauvegarde comme une voiture ; ce qui n'existe que sur des roues — le
+mouillé de la route, l'usure des pneus, les freins, la direction — n'y a pas cours.
+
+### Les propulseurs
+
+`propulsion.thrusters` déclare jusqu'à **seize** propulseurs, chacun nommé, posé sur un node du modèle et poussant le long
+de son `axis`, dans le repère de ce node (`[0, 0, -1]`, l'avant, par défaut) :
+
+```json
+"energy": { "stores": [ { "name": "kerosene", "capacity": 20.0, "unit_mass": 0.8 } ] },
+"propulsion": { "thrusters": [
+  { "name": "tuyere", "node": "tuyere", "drive": "direct", "axis": [0, 0, -1], "max_thrust": 700.0,
+    "reverse": 0.5, "response": 0.4, "store": "kerosene", "consumption": [[0.0, 0.0], [1.0, 60.0]] },
+  { "name": "lacet", "node": "lacet", "drive": "direct", "axis": [-1, 0, 0], "max_thrust": 120.0,
+    "reverse": 1.0, "response": 0.2, "command": "vehicle.steer" }
+] }
+```
+
+| Champ | Sens |
+|---|---|
+| `drive` | `direct` : une tuyère, sa poussée suit sa commande ; `shaft` : un ventilateur ou une hélice à pas fixe, mené par le groupe motopropulseur |
+| `max_thrust` | sa poussée à pleine commande, en newtons, de 0 (exclu) à 10 000 000 |
+| `reverse` | la part de `max_thrust` qu'il donne en arrière, de 0 à 1 (0 par défaut) |
+| `response` | `direct` : la constante de temps de sa réponse, de 0 à 10 secondes (0 : immédiate) |
+| `store`, `consumption` | `direct` : la réserve qu'il brûle, et combien d'unités par heure à chaque charge de 0 à 1 ; ensemble ou pas du tout. Vide, il ne pousse plus |
+| `max_torque`, `shaft_rpm` | `shaft`, exigés : le couple qu'il prend à l'arbre et le régime de l'arbre où il donne `max_thrust` |
+| `command` | une source de l'ANNEXE A.4, bornée à [-1, 1] ; sans elle, l'accélérateur moins le frein du conducteur (`direct`), un pas de 1 (`shaft`) |
+
+**Direct.** Sans `command`, la tuyère suit `throttle − brake` du conducteur : accélérer pousse, **freiner pousse en
+arrière** (`reverse`), sans conducteur rien. Avec `command`, une source la mène : `vehicle.steer` pour un propulseur de lacet,
+une variable liée à une commande de siège pour un propulseur d'étrave.
+
+**Mené par l'arbre.** C'est une charge sur l'arbre de sortie, après la boîte et `final_drive` : avec `s` le régime de l'arbre
+sur `shaft_rpm`, il prend `max_torque · s·|s|` et pousse `max_thrust · s·|s|` (× `reverse` en marche arrière). Le moteur
+trouve son régime contre cette charge ; la boîte et l'embrayage agissent comme sur des roues ; sans roue motrice, l'arbre a
+sa propre inertie (0,5 kg·m²). Il exige un `powertrain` ; s'il y a des roues motrices, il est en parallèle d'elles (un
+amphibie). `command` y est le pas, de 0 à 1.
+
+**Par instance.** `thruster.<nom>.max_thrust` est un paramètre ([Régler un véhicule](regler.md)), en newtons.
+**Sources.** `thruster.<nom>.thrust` (newtons, négative en poussée inverse) et `thruster.<nom>.ratio` (de 0 à 1) se lisent
+dans une piste, une jauge, `Assembly.source` et `VehicleView.source`. La luge d'exemple `axion:example/jet_sled` en fait
+sortir et s'allumer sa flamme :
+
+```json
+{ "node": "flamme", "channel": "translation", "axis": "z", "source": "thruster.tuyere.ratio", "scale": 0.35 },
+{ "node": "flamme", "channel": "emissive", "source": "thruster.tuyere.ratio", "map": [[0, 0], [1, 1]] }
+```
+
+**Sauvegarde.** Le niveau de chaque tuyère se sauve par son nom (`axion:thrusters`) : relue en vol, la luge repart à la
+poussée qu'elle avait. Un propulseur mené par l'arbre suit le moteur et repart à l'arrêt. Un renommage passe par
+`migrations[].rename.thrusters`.
 
 Une definition d'**avant** le schéma 12 et sans roue charge comme avant, mais les blocs `powertrain`, `steering`,
 `brakes`, `aero` et `energy` qu'elle déclare sont sans effet. Chacun est nommé : un avertissement au journal, et une
@@ -406,7 +457,7 @@ Pour voir ce que le moteur calcule, côté client : `/axion debug wheels on`, `/
 | `contredit $.steering.steered_wheels` (ou `drive_wheels`) | un drapeau et une liste se contredisent |
 | Le véhicule s'enfonce ou est posé en butée | `stiffness` trop faible, ou roues mal placées dans le modèle |
 | Il ne heurte pas les murs | aucun collider |
-| Il ne bouge pas | contact coupé (démarreur), pas de roue motrice, ou frein à main |
+| Il ne bouge pas | contact coupé (démarreur), pas de roue motrice, ou frein à main ; sans roue : un propulseur sans réserve pleine, ou lié à une source qui vaut 0 |
 | Les roues ne tournent pas à l'image | pas de piste `procedural` sur le node de la roue |
 | Le clic droit ne fait rien | aucun collider sur le siège et aucune interaction `sit` (section 8) |
 

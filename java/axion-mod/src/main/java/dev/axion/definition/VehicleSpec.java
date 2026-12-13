@@ -25,8 +25,26 @@ import java.util.stream.Stream;
  */
 final class VehicleSpec {
 
-    /** Taille de l'en-tête de la section, en octets. */
-    static final int HEADER_BYTES = 172;
+    /** Taille de l'en-tête de la section, en octets : 172, puis le nombre de propulseurs et un réservé (ADR-204 D3). */
+    static final int HEADER_BYTES = 176;
+
+    /** Au plus ce nombre de propulseurs (ADR-204 D2) : {@code MAX_THRUSTERS} du natif. */
+    static final int MAX_THRUSTERS = 16;
+
+    /** Taille de l'enregistrement d'un propulseur, sa consommation non comprise : {@code ThrusterDesc::BYTES}. */
+    static final int THRUSTER_BYTES = 48;
+
+    /** La plus petite norme d'un axe de propulseur (ADR-204 D2) : {@code ThrusterDesc::MIN_AXIS}. */
+    static final double MIN_THRUSTER_AXIS = 1e-3;
+
+    /** La part de poussée inverse d'un propulseur sans {@code reverse} : aucune. */
+    static final float THRUSTER_REVERSE = 0f;
+
+    /** La réponse d'un propulseur sans {@code response}, en secondes : immédiate. */
+    static final float THRUSTER_RESPONSE = 0f;
+
+    /** Le drapeau natif d'un propulseur lié à une source ({@code thruster_flags::COMMANDED}). */
+    private static final int THRUSTER_COMMANDED = 1;
 
     /** Capacité maximale d'un réservoir, en litres (ADR-176 D3). */
     static final float MAX_FUEL_CAPACITY = 100_000f;
@@ -174,7 +192,7 @@ final class VehicleSpec {
     private static void checkUnexecuted(JsonObject root, BiConsumer<String, String> fault) {
         boolean vehicle = declared(root);
         if (!vehicle) {
-            for (String block : List.of("powertrain", "energy", "aero")) {
+            for (String block : List.of("powertrain", "energy", "aero", "propulsion")) {
                 if (root.has(block)) {
                     fault.accept("$." + block, VEHICLE_ONLY);
                 }
@@ -203,17 +221,96 @@ final class VehicleSpec {
         }
     }
 
-    /** ADR-204 D1 : ce qu'un véhicule sans roue déclare, à partir du schéma 12. */
+    /**
+     * ADR-204 D1, D2 : ce qu'un véhicule sans roue déclare, à partir du schéma 12. Un groupe motopropulseur y mène au moins
+     * un propulseur par l'arbre ; un moteur électrique n'y mène encore rien (il entraîne des roues, ADR-182 D3) et est
+     * refusé plutôt qu'ignoré.
+     */
     private static void checkWheelless(JsonObject root, BiConsumer<String, String> fault) {
-        // Le natif refuse encore un véhicule sans roue : la definition l'est au chargement, plutôt qu'à moitié
-        // exécutée. La tranche 2 d'ADR-204, qui le simule, retire ce refus.
-        fault.accept("$.kind", "le moteur ne simule pas encore de véhicule sans roue : la definition est refusée plutôt"
-                + " qu'à moitié exécutée (ADR-204)");
-        if (object(root, "powertrain") != null) {
-            fault.accept("$.powertrain", "un groupe motopropulseur entraîne au moins une roue");
+        JsonObject powertrain = object(root, "powertrain");
+        if (powertrain != null) {
+            if (!shaftDriven(root)) {
+                fault.accept("$.powertrain", "un groupe motopropulseur entraîne au moins une roue ou un propulseur mené"
+                        + " par l'arbre (propulsion.thrusters, drive « shaft »)");
+            }
+            if (!motors(powertrain).isEmpty()) {
+                fault.accept("$.powertrain.electric_motors", "un moteur électrique entraîne des roues : la definition n'en"
+                        + " déclare pas, et il ne mène pas encore de propulseur (ADR-204, tranche 2)");
+            }
+            checkPowertrain(powertrain, new JsonArray(), root, fault);
         }
         checkEnergy(root, fault);
+        checkGenerator(root, fault);
         checkAero(object(root, "aero"), fault);
+        checkPropulsion(root, fault);
+    }
+
+    /** {@return les propulseurs de la definition, dans leur ordre ; vide sans} */
+    static List<JsonObject> thrusters(JsonObject root) {
+        List<JsonObject> found = new ArrayList<>();
+        if (object(root, "propulsion") != null
+                && object(root, "propulsion").get("thrusters") instanceof JsonArray list) {
+            for (JsonElement thruster : list) {
+                if (thruster instanceof JsonObject declared) {
+                    found.add(declared);
+                }
+            }
+        }
+        return found;
+    }
+
+    /** {@return vrai si la definition déclare un propulseur mené par l'arbre (ADR-204 D2)} */
+    private static boolean shaftDriven(JsonObject root) {
+        return thrusters(root).stream().anyMatch(thruster -> "shaft".equals(string(thruster, "drive")));
+    }
+
+    /**
+     * ADR-204 D2 : ce que chaque entraînement admet. Un propulseur mené par l'arbre déclare son couple et son régime
+     * d'arbre, ne brûle rien lui-même et demande un groupe motopropulseur ; un direct n'a ni couple ni régime, et une
+     * réserve va avec sa consommation. Un axe a une norme d'au moins 10⁻³.
+     */
+    private static void checkPropulsion(JsonObject root, BiConsumer<String, String> fault) {
+        List<JsonObject> thrusters = thrusters(root);
+        for (int i = 0; i < thrusters.size(); i++) {
+            JsonObject thruster = thrusters.get(i);
+            String at = "$.propulsion.thrusters[" + i + "]";
+            if (thruster.get("axis") instanceof JsonArray axis) {
+                double x = axis.get(0).getAsDouble();
+                double y = axis.get(1).getAsDouble();
+                double z = axis.get(2).getAsDouble();
+                if (!(Math.sqrt(x * x + y * y + z * z) >= MIN_THRUSTER_AXIS)) {
+                    fault.accept(at + ".axis", "un axe de norme au moins " + MIN_THRUSTER_AXIS);
+                }
+            }
+            if ("shaft".equals(string(thruster, "drive"))) {
+                for (String key : List.of("max_torque", "shaft_rpm")) {
+                    if (thruster.get(key) == null) {
+                        fault.accept(at, "un propulseur mené par l'arbre déclare « " + key + " »");
+                    }
+                }
+                for (String key : List.of("store", "consumption")) {
+                    if (thruster.has(key)) {
+                        fault.accept(at + "." + key, "un propulseur mené par l'arbre ne brûle rien : son moteur brûle");
+                    }
+                }
+                if (object(root, "powertrain") == null) {
+                    fault.accept(at + ".drive", "un propulseur mené par l'arbre demande un groupe motopropulseur"
+                            + " (powertrain)");
+                }
+            } else {
+                for (String key : List.of("max_torque", "shaft_rpm")) {
+                    if (thruster.has(key)) {
+                        fault.accept(at + "." + key, "seul un propulseur mené par l'arbre (drive « shaft ») le déclare");
+                    }
+                }
+                if (thruster.has("store") != thruster.has("consumption")) {
+                    fault.accept(at, "« store » et « consumption » vont ensemble : la réserve qu'il brûle, et comment");
+                }
+                if (thruster.has("consumption")) {
+                    checkConsumption(thruster, at, fault);
+                }
+            }
+        }
     }
 
     /**
@@ -258,7 +355,7 @@ final class VehicleSpec {
         checkAgreement(wheels, "steering", "steered_wheels", object(root, "steering"), "$.steering", fault);
         checkAgreement(wheels, "powered", "drive_wheels", object(root, "powertrain"), "$.powertrain", fault);
         if (object(root, "powertrain") != null) {
-            checkPowertrain(object(root, "powertrain"), wheels, fault);
+            checkPowertrain(object(root, "powertrain"), wheels, root, fault);
         }
         checkEnergy(root, fault);
         checkMotors(root, fault);
@@ -266,6 +363,7 @@ final class VehicleSpec {
         checkSteering(object(root, "steering"), fault);
         checkBrakes(object(root, "brakes"), fault);
         checkAero(object(root, "aero"), fault);
+        checkPropulsion(root, fault);
     }
 
     private static float antiRoll(JsonArray wheels, int index) {
@@ -448,7 +546,8 @@ final class VehicleSpec {
         }
     }
 
-    private static void checkPowertrain(JsonObject powertrain, JsonArray wheels, BiConsumer<String, String> fault) {
+    private static void checkPowertrain(
+            JsonObject powertrain, JsonArray wheels, JsonObject root, BiConsumer<String, String> fault) {
         JsonObject engine = object(powertrain, "engine");
         boolean electric = !motors(powertrain).isEmpty();
         if (engine != null || !electric) {
@@ -505,8 +604,11 @@ final class VehicleSpec {
         // un moteur couplé à la boîte passent par les roues motrices.
         boolean throughGearbox = engine != null && object(engine, "generator") == null || !electric
                 || motors(powertrain).stream().anyMatch(motor -> motor.get("coupling") == null);
-        if (!driven && throughGearbox) {
-            fault.accept("$.powertrain", "un groupe motopropulseur entraîne au moins une roue");
+        // ADR-204 D2 : un propulseur mené par l'arbre est une charge de la sortie de la boîte, comme une roue motrice ; le
+        // véhicule sans roue l'a déjà jugé (checkWheelless).
+        if (!driven && throughGearbox && !shaftDriven(root) && !wheels.isEmpty()) {
+            fault.accept("$.powertrain", "un groupe motopropulseur entraîne au moins une roue ou un propulseur mené par"
+                    + " l'arbre");
         }
     }
 
@@ -706,7 +808,9 @@ final class VehicleSpec {
         JsonObject transmission = object(powertrain, "transmission");
         JsonObject aero = object(root, "aero");
         return HEADER_BYTES
-                + root.getAsJsonArray("wheels").size() * WHEEL_BYTES
+                + count(root, "wheels") * WHEEL_BYTES
+                + thrusters(root).stream()
+                        .mapToInt(thruster -> THRUSTER_BYTES + count(thruster, "consumption") * 8).sum()
                 + count(engine, "torque_curve") * 8
                 + count(transmission, "gears") * 4
                 + count(aero, "surfaces") * SURFACE_BYTES
@@ -724,7 +828,8 @@ final class VehicleSpec {
      * @param out tampon little-endian, à la position de la section
      */
     static void write(JsonObject root, TireProfiles tires, Map<String, Integer> references, ByteBuffer out) {
-        JsonArray wheels = root.getAsJsonArray("wheels");
+        // ADR-204 D3 : un véhicule sans roue, au schéma 12.
+        JsonArray wheels = root.get("wheels") instanceof JsonArray declared ? declared : new JsonArray();
         JsonObject powertrain = object(root, "powertrain");
         JsonObject engine = object(powertrain, "engine");
         JsonObject transmission = object(powertrain, "transmission");
@@ -787,6 +892,9 @@ final class VehicleSpec {
                 generator == null ? 0f : number(generator, "efficiency", GENERATOR_EFFICIENCY),
                 generator == null ? 0f : number(generator, "start_below", GENERATOR_START),
                 generator == null ? 0f : number(generator, "stop_above", GENERATOR_STOP));
+        List<JsonObject> thrusters = thrusters(root);
+        out.putShort((short) thrusters.size());
+        out.putShort((short) 0);
 
         Set<String> steered = listOr(steering, "steered_wheels");
         Set<String> driven = listOr(powertrain, "drive_wheels");
@@ -839,6 +947,37 @@ final class VehicleSpec {
         }
         for (JsonObject motor : motors) {
             writeMotor(motor, reserves, wheels, out);
+        }
+        for (int i = 0; i < thrusters.size(); i++) {
+            writeThruster(thrusters.get(i), reserves, references.get("$.propulsion.thrusters[" + i + "].node"), out);
+        }
+    }
+
+    /**
+     * Un propulseur et sa consommation (ADR-204 D3) : {@code ThrusterDesc} du natif. Son axe part tel que déclaré, −Z par
+     * défaut (l'avant du 6.5) ; le natif le norme au montage.
+     */
+    private static void writeThruster(JsonObject thruster, EnergySpec reserves, int node, ByteBuffer out) {
+        boolean shaft = "shaft".equals(string(thruster, "drive"));
+        String store = string(thruster, "store");
+        JsonArray consumption = thruster.get("consumption") instanceof JsonArray curve ? curve : new JsonArray();
+        out.putInt(node);
+        out.put((byte) (shaft ? 1 : 0));
+        out.put((byte) (store == null ? 255 : reserves.indexOf(store)));
+        out.putShort((short) (thruster.get("command") != null ? THRUSTER_COMMANDED : 0));
+        if (thruster.get("axis") instanceof JsonArray axis) {
+            put(out, axis.get(0).getAsFloat(), axis.get(1).getAsFloat(), axis.get(2).getAsFloat());
+        } else {
+            put(out, 0f, 0f, -1f);
+        }
+        put(out, number(thruster, "max_thrust", 0f), number(thruster, "reverse", THRUSTER_REVERSE),
+                number(thruster, "response", THRUSTER_RESPONSE), shaft ? number(thruster, "max_torque", 0f) : 0f,
+                shaft ? number(thruster, "shaft_rpm", 0f) : 0f);
+        out.putShort((short) consumption.size());
+        out.putShort((short) 0);
+        out.putInt(0);
+        for (JsonElement point : consumption) {
+            put(out, point.getAsJsonArray().get(0).getAsFloat(), point.getAsJsonArray().get(1).getAsFloat());
         }
     }
 
@@ -941,6 +1080,17 @@ final class VehicleSpec {
                 }
             }
         }
+        // ADR-204 D2 : la poussée de chaque propulseur, dans ]0 ; 10⁷] N, dans l'ordre de la definition.
+        for (JsonObject thruster : thrusters(root)) {
+            out.add(new Tuning.Parameter(Parameters.thrusterMaxThrust(string(thruster, "name")), "N",
+                    number(thruster, "max_thrust", 0f), new Parameters.Range(0, false, 1e7, true), Tuning.unbounded()));
+        }
+        JsonObject aero = object(root, "aero");
+        // ADR-204 D1 : sans roue, ni frein, ni pneu, ni suspension, ni braquage, ni appui sur un essieu ; la traînée reste.
+        if (!wheeled(root)) {
+            out.add(Tuning.above(Parameters.AERO_DRAG, "", number(aero, "drag_coefficient", DRAG), 0, true));
+            return;
+        }
         JsonObject brakes = object(root, "brakes");
         out.add(Tuning.above(Parameters.BRAKES_FRONT, "N·m", number(brakes, "max_torque_front", BRAKE_FRONT), 0, true));
         out.add(Tuning.above(Parameters.BRAKES_REAR, "N·m", number(brakes, "max_torque_rear", BRAKE_REAR), 0, true));
@@ -952,7 +1102,6 @@ final class VehicleSpec {
         out.add(new Tuning.Parameter(Parameters.STEERING_MAX_ANGLE, "rad",
                 number(object(root, "steering"), "max_angle", MAX_ANGLE),
                 new Parameters.Range(0, false, MAX_ANGLE_LIMIT, false), Tuning.unbounded()));
-        JsonObject aero = object(root, "aero");
         out.add(Tuning.above(Parameters.AERO_DRAG, "", number(aero, "drag_coefficient", DRAG), 0, true));
         out.add(new Tuning.Parameter(Parameters.AERO_DOWNFORCE_FRONT, "N", number(aero, "downforce_front", DOWNFORCE),
                 Tuning.unbounded(), Tuning.unbounded()));

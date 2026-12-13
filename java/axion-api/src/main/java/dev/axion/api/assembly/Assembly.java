@@ -77,8 +77,8 @@ public interface Assembly {
 
     /**
      * {@return son véhicule (ADR-159 D11, ADR-167 D9) : son état, ses contrôleurs, son pilotage par un mod ; vide si sa
-     * definition n'a pas de roues} Thread : quelconque ; voir {@link dev.axion.api.vehicle.VehicleControl} pour ses
-     * méthodes.
+     * definition n'est pas un véhicule — {@code "kind": "vehicle"} au schéma 12, roues ou non (ADR-204 D4) ; des roues
+     * avant} Thread : quelconque ; voir {@link dev.axion.api.vehicle.VehicleControl} pour ses méthodes.
      */
     java.util.Optional<dev.axion.api.vehicle.VehicleControl> vehicle();
 

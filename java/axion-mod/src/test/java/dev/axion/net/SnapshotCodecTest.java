@@ -886,6 +886,34 @@ class SnapshotCodecTest {
     }
 
     @Test
+    @DisplayName("ADR-204 D6 : le niveau de chaque propulseur fait le voyage avec l'état du véhicule, leur nombre compris")
+    void adr204PropulseursDuVehicule() throws MalformedPacketException {
+        AssemblyState.Vehicle luge = AssemblyState.Vehicle.of(0f, 0f, 0, 0, 0.8f, 0f, 0f, 0f, new float[4], 0f,
+                MotorStates.NONE, new float[] {0.75f, -0.5f});
+        AssemblyState etat = etat(1.5, 64.0, -3.0, 0f, false).withVehicle(luge);
+        AssemblyState relu = SnapshotMessage.decode(new SnapshotMessage(1, 10, SnapshotMessage.DESCRIPTOR_VERSION,
+                List.of(SnapshotMessage.Entry.full(7, etat))).encode()).entries().get(0).resolve(null);
+        assertEquals(luge, relu.vehicle(), "l'état du véhicule, ses propulseurs compris");
+        assertArrayEquals(luge.thrusters(), relu.vehicle().thrusters(), 0f);
+        // Un nombre de propulseurs au-delà de seize est refusé avant d'être lu.
+        byte[] fil = new SnapshotMessage(1, 10, SnapshotMessage.DESCRIPTOR_VERSION,
+                List.of(SnapshotMessage.Entry.full(7, etat))).encode();
+        int compte = indexOf(fil, luge.packed()) + AssemblyState.Vehicle.BASE_BYTES;
+        fil[compte] = 17;
+        assertRefuse(fil, "dix-sept propulseurs");
+    }
+
+    /** {@return le rang du premier octet de {@code motif} dans {@code octets}} */
+    private static int indexOf(byte[] octets, byte[] motif) {
+        for (int at = 0; at + motif.length <= octets.length; at++) {
+            if (Arrays.equals(Arrays.copyOfRange(octets, at, at + motif.length), motif)) {
+                return at;
+            }
+        }
+        throw new AssertionError("motif absent");
+    }
+
+    @Test
     @DisplayName("ADR-176 D5 : le mouillé du véhicule se quantifie au 1/255 et fait le voyage avec lui")
     void adr176MouilleDuVehicule() throws MalformedPacketException {
         AssemblyState.Vehicle humide = AssemblyState.Vehicle.of(3000f, 0.5f, 2, AssemblyState.Vehicle.RUNNING, 0.5f, 0f,

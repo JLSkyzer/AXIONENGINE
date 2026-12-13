@@ -13,6 +13,7 @@ pub mod motor;
 pub mod powertrain;
 pub mod steering;
 pub mod suspension;
+pub mod thruster;
 pub mod tire;
 pub mod transmission;
 pub mod tuning;
@@ -79,6 +80,7 @@ mod tests_support {
             energy: EnergyDesc::NONE,
             motors: Vec::new(),
             generator: None,
+            thrusters: Vec::new(),
             engine: EngineDesc {
                 idle_rpm: 800.0,
                 max_rpm: 7000.0,

@@ -120,8 +120,9 @@ fn clamp_to(value: f64, max: f64) -> f64 {
     }
 }
 
-/// Les litres par heure de la courbe à une charge : affine entre deux points, constant au-delà des extrémités.
-fn consumption(curve: &[[f32; 2]], load: f32) -> f32 {
+/// Les litres par heure de la courbe à une charge : affine entre deux points, constant au-delà des extrémités. Celle d'un
+/// propulseur direct (ADR-204 D2) se lit de même.
+pub(crate) fn consumption(curve: &[[f32; 2]], load: f32) -> f32 {
     let load = load.clamp(0.0, 1.0);
     let Some(first) = curve.first() else {
         return 0.0;

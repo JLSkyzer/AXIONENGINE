@@ -52,7 +52,8 @@ public final class PredictedControl {
             String[] surfaces) {
         AssemblyStateView.Vehicle vehicle = AssemblyStateView.vehicle(previous);
         AssemblyStateView.Root root = AssemblyStateView.root(previous);
-        if (vehicle == null || root == null || table == null || wheelNodes.isEmpty()) {
+        // ADR-204 D4 : un véhicule sans roue a sa vue ; ce qui n'est pas un véhicule n'a pas de bloc de véhicule.
+        if (vehicle == null || root == null || table == null) {
             return null;
         }
         List<VehicleSnapshot.Wheel> wheels = new ArrayList<>(wheelNodes.size());
@@ -92,7 +93,7 @@ public final class PredictedControl {
     public static VehicleSnapshot view(dev.axion.physics.CollectResult result, int handle, int generation, int rootNode,
             List<String> wheelNodes, List<String> variableNames, double[] variableValues, AssemblyParameters table,
             VehicleInput input, String[] surfaces, double wet) {
-        if (table == null || wheelNodes.isEmpty()) {
+        if (table == null) {
             return null;
         }
         dev.axion.physics.BodyState root = null;

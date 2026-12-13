@@ -8,16 +8,16 @@ use ax_model::dm::geometry::WorldTransform;
 use ax_model::dm::physics::{body_state_flags, event_data, event_kind, BodyState};
 use ax_model::dm::scene::NONE_U16;
 use ax_model::dm::vehicle::{
-    differential_kind, motor_coupling, native_input_flags, transmission_kind, vehicle_flags,
-    vehicle_report_flags, wheel_flags, wheel_report_flags, AeroDesc, AssistDesc, BrakesDesc,
-    DifferentialDesc, EnergyDesc, EngineDesc, GeneratorDesc, MotorDesc, SteeringDesc,
-    SuspensionDesc, TireCurve, TransmissionDesc, VehicleDesc, VehicleInput, VehicleReport,
-    WheelDesc,
+    differential_kind, motor_coupling, native_input_flags, thruster_drive, thruster_flags,
+    transmission_kind, vehicle_flags, vehicle_report_flags, wheel_flags, wheel_report_flags,
+    AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc, EnergyDesc, EngineDesc, GeneratorDesc,
+    MotorDesc, SteeringDesc, SuspensionDesc, ThrusterDesc, TireCurve, TransmissionDesc,
+    VehicleDesc, VehicleInput, VehicleReport, WheelDesc, NO_STORE,
 };
 use ax_physics::{
     BodyCollider, BodyId, BodyKind, CellMaterials, CollisionGroups, CombineRule, ContactMaterial,
     DegradationLevel, DegradationTransition, Handle, PhysicsConfig, PhysicsWorld, Shape, SimDriver,
-    SimSettings, WheelMount, NO_MATERIAL, WINDOW_TICKS,
+    SimSettings, ThrusterMount, WheelMount, NO_MATERIAL, WINDOW_TICKS,
 };
 
 const TICK: f32 = 1.0 / 60.0;
@@ -118,6 +118,7 @@ fn description(roues: usize) -> VehicleDesc {
         energy: EnergyDesc::NONE,
         motors: Vec::new(),
         generator: None,
+        thrusters: Vec::new(),
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 7000.0,
@@ -202,6 +203,7 @@ fn poser(
         desc,
         &montures,
         &[],
+        &[],
         CollisionGroups::ALL,
     );
     chassis
@@ -237,6 +239,7 @@ fn poser_sous(
         &[chassis],
         desc,
         &montures,
+        &[],
         &[],
         CollisionGroups::ALL,
     );
@@ -1230,6 +1233,7 @@ fn t327_une_roue_et_un_patin_sans_code_specifique() {
             body: 0,
             center: Vec3::new(0.0, -REPOS, 1.4),
         }],
+        &[],
         &[],
         CollisionGroups::ALL,
     );
@@ -2610,6 +2614,7 @@ fn adr180_cout_d_un_sol_a_plusieurs_materiaux() {
                 berline(),
                 &montures,
                 &[],
+                &[],
                 CollisionGroups::ALL,
             );
             handles.push(handle);
@@ -3565,6 +3570,7 @@ impl Flotte {
                 berline(),
                 &montures,
                 &[],
+                &[],
                 CollisionGroups::ALL,
             );
             if est_pilote(rang) {
@@ -3906,4 +3912,457 @@ fn t329_cent_vehicules_tiennent_le_budget_ou_se_degradent_proprement() {
         "les cent roulent de nouveau : {:?}",
         flotte.chemin
     );
+}
+
+// ADR-204 D2, D3 : le véhicule sans roue et ses propulseurs (T-335, T-327 à zéro roue).
+
+/// Une tuyère qui pousse vers l'avant (-Z), 6 kN, la moitié en arrière, une réponse de 0,3 s ; avec `store`, elle brûle
+/// 360 unités par heure à pleine charge.
+fn tuyere(store: u8) -> ThrusterDesc {
+    ThrusterDesc {
+        node: 0,
+        drive: thruster_drive::DIRECT,
+        store,
+        flags: 0,
+        axis: [0.0, 0.0, -1.0],
+        max_thrust: 6000.0,
+        reverse: 0.5,
+        response: 0.3,
+        max_torque: 0.0,
+        shaft_rpm: 0.0,
+        consumption: if store == NO_STORE {
+            Vec::new()
+        } else {
+            vec![[0.0, 0.0], [1.0, 360.0]]
+        },
+    }
+}
+
+/// Un ventilateur mené par l'arbre : 5 kN et 120 N·m à 3 000 tr/min d'arbre.
+fn ventilateur() -> ThrusterDesc {
+    ThrusterDesc {
+        node: 0,
+        drive: thruster_drive::SHAFT,
+        store: NO_STORE,
+        flags: 0,
+        axis: [0.0, 0.0, -1.0],
+        max_thrust: 5000.0,
+        reverse: 0.5,
+        response: 0.0,
+        max_torque: 120.0,
+        shaft_rpm: 3000.0,
+        consumption: Vec::new(),
+    }
+}
+
+/// Un véhicule sans roue : rien que sa definition, une réserve de 10 unités, ses propulseurs.
+fn sans_roue(propulseurs: Vec<ThrusterDesc>) -> VehicleDesc {
+    let mut d = description(0);
+    d.energy.capacities[0] = 10.0;
+    d.thrusters = propulseurs;
+    d
+}
+
+/// Un moteur à combustion et une boîte manuelle à un rapport, sans roue : le ventilateur est sa seule charge.
+fn moteur_a_ventilateur() -> VehicleDesc {
+    let mut d = sans_roue(vec![ventilateur()]);
+    d.flags = vehicle_flags::POWERTRAIN;
+    d.transmission.kind = transmission_kind::MANUAL;
+    d.transmission.efficiency = 0.95;
+    d.gears = vec![-1.0, 0.0, 1.0];
+    d.engine.idle_rpm = 800.0;
+    d.engine.max_rpm = 6000.0;
+    d.torque_curve = vec![
+        [0.0, 0.0],
+        [1000.0, 150.0],
+        [4000.0, 200.0],
+        [6000.0, 150.0],
+    ];
+    d
+}
+
+/// Un châssis posé à plat sur une dalle de frottement `friction`, sans roue, ses propulseurs au milieu de l'arrière.
+fn poser_sans_roue(world: &mut PhysicsWorld, desc: VehicleDesc, friction: f32) -> BodyId {
+    dalle(world, 0.0, 0.0, 0.0, [400.0, 400.0], friction);
+    let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+    let chassis = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, DEMI[1], 0.0),
+            Quat::IDENTITY,
+            &[collider(DEMI, MASSE / volume, friction)],
+        )
+        .expect("châssis");
+    let montures: Vec<ThrusterMount> = desc
+        .thrusters
+        .iter()
+        .map(|t| ThrusterMount {
+            body: 0,
+            point: Vec3::new(0.0, 0.0, DEMI[2]),
+            axis: Vec3::from_array(t.axis).normalize(),
+        })
+        .collect();
+    world.attach_vehicle(
+        ASSEMBLY,
+        &[chassis],
+        desc,
+        &[],
+        &[],
+        &montures,
+        CollisionGroups::ALL,
+    );
+    chassis
+}
+
+#[test]
+fn t327_zero_roue_sans_code_specifique() {
+    // ADR-204 D3 : le même pas que les autres véhicules, sans roue — l'entrée du conducteur mène sa tuyère.
+    let mut world = monde();
+    let v = poser_sans_roue(&mut world, sans_roue(vec![tuyere(NO_STORE)]), 0.02);
+    conduire(&mut world, VehicleInput::NONE);
+    avancer(&mut world, 0.5);
+    let depart = world.pose(v).expect("pose").translation;
+    assert!(world.vehicle_wheels(ASSEMBLY).expect("véhicule").is_empty());
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 3.0);
+    let p = world.pose(v).expect("pose");
+    assert!(
+        p.translation.z < depart.z - 10.0,
+        "il avance : {:?}",
+        p.translation
+    );
+    assert!((p.translation.x - depart.x).abs() < 0.05, "tout droit");
+    assert!((p.rotation * Vec3::Y).y > 0.99, "à plat");
+}
+
+#[test]
+fn t335_une_tuyere_pousse_freine_par_sa_poussee_inverse_et_vide_sa_reserve() {
+    let mut world = monde();
+    let v = poser_sans_roue(&mut world, sans_roue(vec![tuyere(0)]), 0.02);
+    conduire(&mut world, VehicleInput::NONE);
+    avancer(&mut world, 0.5);
+    assert!(
+        world.thruster_reports().iter().all(|r| r.level == 0.0),
+        "au repos, rien ne pousse"
+    );
+    // La réponse : un premier ordre de 0,3 s, pas un échelon.
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    world.advance(TICK);
+    let premier = world.thruster_reports()[0];
+    assert!(
+        premier.level > 0.0 && premier.level < 0.2,
+        "au premier tick, une part : {premier:?}"
+    );
+    avancer(&mut world, 3.0);
+    let lance = world.thruster_reports()[0];
+    assert_eq!(lance.index, 0);
+    assert_eq!(lance.level, 1.0, "pleine poussée : {lance:?}");
+    assert_eq!(lance.thrust, 6000.0);
+    let vitesse = vers_l_avant(&world, v);
+    // 6 kN sur 1 200 kg, moins le frottement de la glace : environ 4,8 m/s², moins la montée de 0,3 s : 12,9 m/s
+    // attendus. Une impulsion qui ne serait pas la force fois la durée du sous-pas sortirait de ces bornes.
+    assert!(
+        vitesse > 12.0 && vitesse < 14.0,
+        "il a pris de la vitesse : {vitesse}"
+    );
+    let reste = world
+        .vehicle_snapshot(ASSEMBLY)
+        .expect("véhicule")
+        .energy
+        .stores[0];
+    // 360 unités par heure pendant à peu près 3 s, à la charge de sa commande : à peu près 0,3 unité.
+    assert!(
+        reste < 10.0 - 0.25 && reste > 10.0 - 0.35,
+        "la réserve se vide : {reste}"
+    );
+    // Freiner : la poussée inverse, la moitié de la poussée.
+    conduire(&mut world, entree(0.0, 1.0, 0.0));
+    avancer(&mut world, 2.0);
+    let inverse = world.thruster_reports()[0];
+    // Deux secondes, près de sept constantes de temps : à un millième près de la poussée inverse.
+    assert!(
+        (inverse.thrust + 3000.0).abs() < 10.0 && (inverse.level - 0.5).abs() < 0.003,
+        "{inverse:?}"
+    );
+    let freine = vers_l_avant(&world, v);
+    // La glace seule lui ôterait 0,4 m/s en deux secondes ; la poussée inverse, une fois établie, 2,5 m/s par seconde.
+    assert!(
+        freine < vitesse - 3.0,
+        "la poussée inverse le ralentit : {vitesse} -> {freine}"
+    );
+    // Relâché, le niveau retombe à zéro, exactement.
+    conduire(&mut world, VehicleInput::NONE);
+    avancer(&mut world, 5.0);
+    assert_eq!(
+        world.thruster_reports().first().map_or(0.0, |r| r.thrust),
+        0.0
+    );
+    // Vide, elle ne pousse plus.
+    assert!(world.set_vehicle_energy(ASSEMBLY, [0.0; 4]));
+    let arret = vers_l_avant(&world, v);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 1.0);
+    assert_eq!(world.thruster_reports()[0].thrust, 0.0);
+    assert!(
+        vers_l_avant(&world, v) <= arret + 1e-3,
+        "sans carburant, rien ne pousse"
+    );
+}
+
+#[test]
+fn t335_un_ventilateur_mene_par_l_arbre_fait_avancer_et_le_moteur_trouve_son_regime() {
+    let mut world = monde();
+    let v = poser_sans_roue(&mut world, moteur_a_ventilateur(), 0.02);
+    conduire(&mut world, VehicleInput::NONE);
+    avancer(&mut world, 0.5);
+    conduire(&mut world, en_prise(1.0, 0.0));
+    // L'arbre et le moteur convergent avec une constante d'une seconde environ : huit secondes la font oublier.
+    avancer(&mut world, 8.0);
+    let mut regimes = Vec::new();
+    for _ in 0..60 {
+        world.advance(TICK);
+        regimes.push(
+            world
+                .vehicle_telemetry(ASSEMBLY)
+                .expect("véhicule")
+                .engine_rpm,
+        );
+    }
+    let (bas, haut) = regimes
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(b, h), r| (b.min(*r), h.max(*r)));
+    // Le moteur trouve son régime contre la charge : son couple égale celui du ventilateur, sous le régime maximal.
+    assert!(
+        bas > 3000.0 && haut < 5900.0,
+        "un régime établi entre le pic de charge et le limiteur : {bas} à {haut}"
+    );
+    assert!(haut - bas < 0.02 * haut, "établi : {bas} à {haut}");
+    let rapport = world.thruster_reports()[0];
+    assert!(rapport.thrust > 5000.0, "il pousse : {rapport:?}");
+    let s = haut / 3000.0;
+    assert!(
+        (rapport.thrust - 5000.0 * s * s).abs() < 0.03 * rapport.thrust,
+        "la poussée suit le carré du régime : {} à {haut} tr/min",
+        rapport.thrust
+    );
+    assert!(vers_l_avant(&world, v) > 10.0, "il avance");
+}
+
+/// L'accélérateur et le frein, en première.
+fn en_prise(throttle: f32, brake: f32) -> VehicleInput {
+    VehicleInput {
+        gear: 1,
+        ..entree(throttle, brake, 0.0)
+    }
+}
+
+/// Une course complète du véhicule sans roue aux deux propulseurs : rend les bits de sa pose, de sa réserve et de son
+/// régime.
+fn course_a_deux_propulseurs() -> Vec<u32> {
+    let mut d = moteur_a_ventilateur();
+    d.thrusters.insert(0, tuyere(0));
+    let mut world = monde();
+    let v = poser_sans_roue(&mut world, d, 0.02);
+    conduire(&mut world, VehicleInput::NONE);
+    avancer(&mut world, 0.5);
+    conduire(&mut world, en_prise(0.8, 0.0));
+    avancer(&mut world, 2.0);
+    conduire(&mut world, en_prise(0.0, 0.6));
+    avancer(&mut world, 1.0);
+    let pose = world.pose(v).expect("pose");
+    let snapshot = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+    let mut bits: Vec<u32> = pose
+        .translation
+        .to_array()
+        .iter()
+        .chain(pose.rotation.to_array().iter())
+        .map(|value| value.to_bits())
+        .collect();
+    bits.push((snapshot.energy.stores[0] as f32).to_bits());
+    bits.push(snapshot.engine_speed.to_bits());
+    bits.push(snapshot.shaft_speed.to_bits());
+    bits.extend(snapshot.thrusters.iter().map(|t| t.level.to_bits()));
+    bits
+}
+
+#[test]
+fn t335_deux_executions_donnent_les_memes_bits() {
+    let a = course_a_deux_propulseurs();
+    let b = course_a_deux_propulseurs();
+    assert_eq!(a, b, "C-16 : même entrée, mêmes bits");
+    assert_eq!(a.len(), 12, "pose, réserve, régime, arbre, deux niveaux");
+}
+
+#[test]
+fn adr204_d3_une_commande_posee_par_java_mene_un_propulseur_lie_a_une_source() {
+    let mut lie = tuyere(NO_STORE);
+    lie.flags = thruster_flags::COMMANDED;
+    lie.response = 0.0;
+    let mut world = monde();
+    let v = poser_sans_roue(&mut world, sans_roue(vec![lie]), 0.02);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 1.0);
+    assert_eq!(
+        world.thruster_reports().first().map_or(0.0, |r| r.thrust),
+        0.0,
+        "lié à une source, il n'écoute pas l'accélérateur"
+    );
+    // Une commande hors bornes est ramenée à 1 ; une liste d'une autre longueur est ignorée.
+    assert!(world.set_thrusters(ASSEMBLY, &[5.0, 1.0], None).is_none());
+    assert!(world.set_thrusters(ASSEMBLY, &[5.0], None).is_some());
+    avancer(&mut world, 1.0);
+    assert_eq!(world.thruster_reports()[0].thrust, 6000.0);
+    assert!(vers_l_avant(&world, v) > 3.0);
+    // Une commande non finie compte pour zéro, et elle reste posée d'un tick à l'autre.
+    assert!(world.set_thrusters(ASSEMBLY, &[f32::NAN], None).is_some());
+    avancer(&mut world, 0.5);
+    assert_eq!(
+        world.thruster_reports().first().map_or(0.0, |r| r.thrust),
+        0.0
+    );
+}
+
+#[test]
+fn adr204_d8_un_niveau_pose_repart_a_la_poussee_qu_il_avait() {
+    let mut world = monde();
+    let _v = poser_sans_roue(&mut world, sans_roue(vec![tuyere(NO_STORE)]), 0.02);
+    conduire(&mut world, entree(0.75, 0.0, 0.0));
+    // Restauré à 0,75 : la poussée est là dès le premier pas, sans parcourir sa réponse.
+    assert!(world
+        .set_thrusters(ASSEMBLY, &[0.0], Some(&[0.75]))
+        .is_some());
+    world.advance(TICK);
+    assert_eq!(world.thruster_reports()[0].thrust, 4500.0);
+}
+
+#[test]
+fn adr204_d3_le_bloc_d_etat_porte_les_propulseurs_et_l_arbre() {
+    use ax_physics::state::{AssemblyState, StateError, STATE_VERSION};
+    let mut d = moteur_a_ventilateur();
+    d.thrusters.insert(0, tuyere(0));
+    let mut world = monde();
+    let _v = poser_sans_roue(&mut world, d, 0.02);
+    conduire(&mut world, en_prise(1.0, 0.0));
+    avancer(&mut world, 1.0);
+    let snapshot = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+    assert_eq!(snapshot.thrusters.len(), 2);
+    assert!(snapshot.thrusters[0].level > 0.9 && snapshot.shaft_speed > 100.0);
+    let etat = AssemblyState {
+        bodies: Vec::new(),
+        joints: Vec::new(),
+        couplings: Vec::new(),
+        vehicle: Some(snapshot.clone()),
+    };
+    let octets = etat.encode();
+    assert_eq!(STATE_VERSION, 8);
+    assert_eq!(
+        u16::from_le_bytes([octets[12], octets[13]]),
+        2,
+        "propulseurs à l'en-tête"
+    );
+    assert_eq!(AssemblyState::decode(&octets), Ok(etat.clone()));
+    // Un niveau hors de [-1, 1] n'est pas un état que le pas produit.
+    let mut faux = octets.clone();
+    let fin = faux.len();
+    faux[fin - 8..fin - 4].copy_from_slice(&1.5f32.to_le_bytes());
+    assert_eq!(AssemblyState::decode(&faux), Err(StateError::NotFinite));
+    // Rendu au véhicule, l'état repart de là : la réserve, l'arbre, les niveaux.
+    conduire(&mut world, VehicleInput::NONE);
+    avancer(&mut world, 3.0);
+    assert!(world.restore_vehicle(ASSEMBLY, &snapshot));
+    let rendu = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+    assert_eq!(rendu.thrusters, snapshot.thrusters);
+    assert_eq!(rendu.shaft_speed.to_bits(), snapshot.shaft_speed.to_bits());
+    // Un état d'un autre nombre de propulseurs ne se rend pas.
+    let mut autre = snapshot.clone();
+    autre.thrusters.pop();
+    assert!(!world.restore_vehicle(ASSEMBLY, &autre));
+}
+
+/// Un châssis sans roue tourné de `lacet` radians autour de +Y, sur une dalle de frottement `friction`.
+fn poser_sans_roue_tourne(
+    world: &mut PhysicsWorld,
+    desc: VehicleDesc,
+    friction: f32,
+    lacet: f32,
+) -> BodyId {
+    dalle(world, 0.0, 0.0, 0.0, [400.0, 400.0], friction);
+    let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+    let chassis = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, DEMI[1], 0.0),
+            Quat::from_rotation_y(lacet),
+            &[collider(DEMI, MASSE / volume, friction)],
+        )
+        .expect("châssis");
+    let montures: Vec<ThrusterMount> = desc
+        .thrusters
+        .iter()
+        .map(|t| ThrusterMount {
+            body: 0,
+            point: Vec3::new(0.0, 0.0, DEMI[2]),
+            axis: Vec3::from_array(t.axis).normalize(),
+        })
+        .collect();
+    world.attach_vehicle(
+        ASSEMBLY,
+        &[chassis],
+        desc,
+        &[],
+        &[],
+        &montures,
+        CollisionGroups::ALL,
+    );
+    chassis
+}
+
+#[test]
+fn adr204_d3_la_poussee_suit_le_corps_qui_porte_le_propulseur() {
+    // Tourné d'un quart de tour à gauche, son avant (-Z) regarde -X : c'est là qu'il avance.
+    let mut world = monde();
+    let v = poser_sans_roue_tourne(
+        &mut world,
+        sans_roue(vec![tuyere(NO_STORE)]),
+        0.02,
+        std::f32::consts::FRAC_PI_2,
+    );
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 2.0);
+    let p = world.pose(v).expect("pose").translation;
+    assert!(
+        p.x < -5.0 && p.z.abs() < 0.5,
+        "vers son avant tourné : {p:?}"
+    );
+}
+
+#[test]
+fn adr204_d3_un_propulseur_qui_pousse_tient_son_vehicule_eveille() {
+    // Une source pousse 100 N contre un frottement qui le retient : il ne bouge pas, mais il ne s'endort pas.
+    let mut lie = tuyere(NO_STORE);
+    lie.flags = thruster_flags::COMMANDED;
+    lie.max_thrust = 100.0;
+    let mut world = monde();
+    let v = poser_sans_roue(&mut world, sans_roue(vec![lie]), 0.8);
+    assert!(world.set_thrusters(ASSEMBLY, &[1.0], None).is_some());
+    avancer(&mut world, 6.0);
+    assert_eq!(world.is_sleeping(v), Some(false), "il pousse encore");
+    // La commande retombée, le niveau s'éteint et il s'endort.
+    assert!(world.set_thrusters(ASSEMBLY, &[0.0], None).is_some());
+    avancer(&mut world, 6.0);
+    assert_eq!(world.is_sleeping(v), Some(true), "éteint, il dort");
+}
+
+#[test]
+fn adr204_d3_une_commande_hors_bornes_est_ramenee_avant_d_etre_gardee() {
+    let mut lie = tuyere(NO_STORE);
+    lie.flags = thruster_flags::COMMANDED;
+    let mut world = monde();
+    let _v = poser_sans_roue(&mut world, sans_roue(vec![lie]), 0.02);
+    assert!(world
+        .set_thrusters(ASSEMBLY, &[5.0], Some(&[-7.0]))
+        .is_some());
+    let etat = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+    assert_eq!(etat.thrusters[0].command, 1.0);
+    assert_eq!(etat.thrusters[0].level, -1.0);
 }

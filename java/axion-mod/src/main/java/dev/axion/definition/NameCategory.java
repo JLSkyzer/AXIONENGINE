@@ -44,6 +44,8 @@ enum NameCategory {
     COUPLING("couplage", true),
     /** Moteur électrique, {@code powertrain.electric_motors[].name} (schéma 8, ADR-182 D3). */
     MOTOR("moteur électrique", true),
+    /** Propulseur, {@code propulsion.thrusters[].name} (schéma 12, ADR-204 D2). */
+    THRUSTER("propulseur", true),
     /** Vue de véhicule, {@code cameras[].name} (ADR-170). */
     CAMERA("vue", true),
     /** Jauge du tableau de bord, {@code dashboard.gauges[].name} (ADR-170). */

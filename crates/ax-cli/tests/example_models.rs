@@ -229,6 +229,24 @@ fn t635_gearbox_compile_et_se_charge() {
     assert!(gearbox.visible("roue_intermediaire_pignon"));
 }
 
+/// T-636 (ADR-204, tranche 2) : la luge à réaction — un seul corps, un collider pour la coque et les patins ; la tuyère,
+/// sa flamme et le propulseur de lacet se rendent, le collider non.
+#[test]
+fn t636_jet_sled_compile_et_se_charge() {
+    let luge = compile("jet_sled");
+    assert_eq!(luge.colliders, 1, "la coque et les patins, une boîte");
+    assert!(!luge.visible("chassis_collider"));
+    for vue in [
+        "chassis_coque",
+        "chassis_patins",
+        "tuyere_vue",
+        "flamme",
+        "lacet_vue",
+    ] {
+        assert!(luge.visible(vue), "{vue} est rendu");
+    }
+}
+
 /// ADR-177 D2 : le mannequin du joueur compile par la chaîne d'assets du jeu et se charge, comme n'importe quel modèle ;
 /// ses douze parties sont des nodes, aux noms que le jeu leur donne.
 #[test]

@@ -664,27 +664,59 @@ class SimCommandStreamTest {
     }
 
     @Test
+    void adr204EncodeLaCommandeDesPropulseurs() throws IOException {
+        // ADR-204 D3, D8 : SetThrusters, 12 octets — handle, nombre, drapeaux —, puis les commandes, puis les niveaux.
+        byte[] bytes = new SimCommandStream().setThrusters(7, 3, new float[] {0.5f, -1f}, new float[] {0.25f, 0f})
+                .removeAssembly(9, 1).toBytes();
+        ByteBuffer b = wrap(bytes);
+        assertEquals(SimCommandStream.OP_SET_THRUSTERS, b.getInt(8), "opcode");
+        assertEquals(12 + 4 * 4, b.getInt(12), "payload_len, niveaux compris");
+        assertEquals(7, b.getInt(16), "handle.index");
+        assertEquals(2, b.getShort(24), "count");
+        assertEquals(SimCommandStream.THRUSTERS_LEVELS, b.getShort(26), "drapeau LEVELS");
+        assertEquals(0.5f, b.getFloat(28));
+        assertEquals(-1f, b.getFloat(32));
+        assertEquals(0.25f, b.getFloat(36), "premier niveau");
+        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 32), "commande suivante, alignée");
+        ByteBuffer seules = wrap(new SimCommandStream().setThrusters(7, 3, new float[] {0.5f}, null).toBytes());
+        assertEquals(12 + 4, seules.getInt(12), "sans niveaux");
+        assertEquals(0, seules.getShort(26), "sans drapeau");
+        assertThrows(IllegalArgumentException.class,
+                () -> new SimCommandStream().setThrusters(7, 3, new float[17], null));
+        assertThrows(IllegalArgumentException.class,
+                () -> new SimCommandStream().setThrusters(7, 3, new float[2], new float[1]));
+
+        Path source = Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm", "commands.rs");
+        String rust = Files.readString(source, StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_THRUSTERS: u32 = " + SimCommandStream.OP_SET_THRUSTERS + ";"));
+        Matcher taille = Pattern.compile("impl SetThrusters \\{[^}]*?pub const BYTES: usize = (\\d+);").matcher(rust);
+        assertTrue(taille.find(), "SetThrusters::BYTES dans commands.rs");
+        assertEquals(Integer.parseInt(taille.group(1)), SimCommandStream.SET_THRUSTERS_BYTES);
+        assertTrue(rust.contains("pub const LEVELS: u16 = 1 << 0;"), "le drapeau LEVELS du natif");
+    }
+
+    @Test
     void encodeLesParametresDUneInstance() throws IOException {
-        // ADR-167 D6, ADR-182 D4 et F, ADR-188 D5 : SetParameters, 168 octets — handle, trente-neuf f32, nombre de rapports —
-        // puis les rapports.
+        // ADR-167 D6, ADR-182 D4 et F, ADR-188 D5, ADR-204 D2 : SetParameters, 232 octets — handle, cinquante-cinq f32,
+        // nombre de rapports — puis les rapports.
         float[] valeurs = new float[SimCommandStream.PARAMETER_FIELDS.size()];
         java.util.Arrays.fill(valeurs, Float.NaN);
         valeurs[0] = 1100f;
         valeurs[1] = 390f;
         byte[] bytes = new SimCommandStream().setParameters(7, 3, valeurs, new float[] {-3.2f, 0f, 3.5f})
                 .removeAssembly(9, 1).toBytes();
-        assertEquals(8 + (8 + 184) + (8 + 8), bytes.length, "180 octets de payload, complétés à 184");
+        assertEquals(8 + (8 + 248) + (8 + 8), bytes.length, "244 octets de payload, complétés à 248");
         ByteBuffer b = wrap(bytes);
         assertEquals(SimCommandStream.OP_SET_PARAMETERS, b.getInt(8), "opcode");
-        assertEquals(168 + 3 * 4, b.getInt(12), "payload_len, rapports compris");
+        assertEquals(232 + 3 * 4, b.getInt(12), "payload_len, rapports compris");
         assertEquals(7, b.getInt(16), "handle.index");
         assertEquals(1100f, b.getFloat(24), "mass");
         assertEquals(390f, b.getFloat(28), "torque");
         assertTrue(Float.isNaN(b.getFloat(32)), "max_rpm : la base");
-        assertEquals(3, b.getShort(16 + 164), "gear_count");
-        assertEquals(-3.2f, b.getFloat(16 + 168), "premier rapport");
-        assertEquals(3.5f, b.getFloat(16 + 176), "dernier rapport");
-        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 184), "commande suivante, alignée");
+        assertEquals(3, b.getShort(16 + 228), "gear_count");
+        assertEquals(-3.2f, b.getFloat(16 + 232), "premier rapport");
+        assertEquals(3.5f, b.getFloat(16 + 240), "dernier rapport");
+        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 248), "commande suivante, alignée");
         assertThrows(IllegalArgumentException.class,
                 () -> new SimCommandStream().setParameters(7, 3, new float[3], new float[0]));
 
@@ -709,14 +741,18 @@ class SimCommandStreamTest {
         assertTrue(struct.group(1).contains("pub motor_regen: [f32; 4],"), "puis leur récupération");
         assertTrue(struct.group(1).contains("pub coupling_ratio: [f32; super::joints::MAX_COUPLINGS],"),
                 "puis le rapport des seize couplages");
+        assertTrue(struct.group(1).contains("pub thruster_max_thrust: [f32; super::vehicle::MAX_THRUSTERS],"),
+                "puis la poussée des seize propulseurs (ADR-204 D2)");
         assertEquals(java.util.List.of("mass", "engine.torque", "engine.max_rpm", "transmission.final_drive",
                 "transmission.shift_time", "brakes.front", "brakes.rear", "brakes.handbrake", "tires.grip",
                 "suspension.stiffness", "suspension.damping", "steering.max_angle", "aero.drag", "aero.downforce_front",
                 "aero.downforce_rear", "motor#0", "motor#1", "motor#2", "motor#3", "regen#0", "regen#1", "regen#2",
                 "regen#3", "coupling#0", "coupling#1", "coupling#2", "coupling#3", "coupling#4", "coupling#5",
                 "coupling#6", "coupling#7", "coupling#8", "coupling#9", "coupling#10", "coupling#11", "coupling#12",
-                "coupling#13", "coupling#14", "coupling#15"), SimCommandStream.PARAMETER_FIELDS,
-                "un paramètre par champ, dans le même ordre ; les moteurs et les couplages par leur rang");
+                "coupling#13", "coupling#14", "coupling#15", "thruster#0", "thruster#1", "thruster#2", "thruster#3",
+                "thruster#4", "thruster#5", "thruster#6", "thruster#7", "thruster#8", "thruster#9", "thruster#10",
+                "thruster#11", "thruster#12", "thruster#13", "thruster#14", "thruster#15"), SimCommandStream.PARAMETER_FIELDS,
+                "un paramètre par champ, dans le même ordre ; les moteurs, les couplages et les propulseurs par leur rang");
     }
 
     @Test

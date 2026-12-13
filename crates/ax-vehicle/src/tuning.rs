@@ -4,7 +4,7 @@
 //! que le pas lit, depuis la description de **base** de la definition, sans jamais la toucher. NaN garde la base :
 //! c'est ainsi que se dit un paramètre que l'instance n'a pas, ou qu'elle ne règle pas.
 
-use ax_model::dm::vehicle::{VehicleDesc, MAX_MOTORS};
+use ax_model::dm::vehicle::{VehicleDesc, MAX_MOTORS, MAX_THRUSTERS};
 
 use crate::engine;
 
@@ -44,6 +44,8 @@ pub struct Tuning {
     pub motors: [f32; MAX_MOTORS],
     /// Le facteur de la récupération de chaque moteur électrique, à son rang : 1 à la fiche, 0 aucune (ADR-182, F).
     pub regen: [f32; MAX_MOTORS],
+    /// La poussée maximale de chaque propulseur, à son rang, en newtons (ADR-204 D2).
+    pub thrusters: [f32; MAX_THRUSTERS],
     /// La table des rapports, vide pour garder celle de la base.
     pub gears: Vec<f32>,
 }
@@ -69,6 +71,7 @@ impl Tuning {
             downforce_rear: f32::NAN,
             motors: [f32::NAN; MAX_MOTORS],
             regen: [f32::NAN; MAX_MOTORS],
+            thrusters: [f32::NAN; MAX_THRUSTERS],
             gears: Vec::new(),
         }
     }
@@ -128,6 +131,10 @@ impl Tuning {
             };
             motor.regen_lift_off = of.regen_lift_off * factor;
             motor.regen_brake = of.regen_brake * factor;
+        }
+        // ADR-204 D2 : la poussée maximale d'un propulseur, telle quelle ; Java l'a bornée.
+        for (thruster, value) in desc.thrusters.iter_mut().zip(self.thrusters) {
+            set(&mut thruster.max_thrust, value);
         }
         for (wheel, of) in desc.wheels.iter_mut().zip(&base.wheels) {
             if let Some(grip) = finite(self.grip) {

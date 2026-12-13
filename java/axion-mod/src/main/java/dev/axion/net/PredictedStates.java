@@ -104,7 +104,7 @@ public final class PredictedStates {
                             (body.flags() & BodyStateFlags.SLEEPING) != 0)
                     .with(others, AssemblyState.JointBits.NONE)
                     .withWheels(wheels(result.wheels(), handle, generation))
-                    .withVehicle(vehicle(result.vehicles(), handle, generation, input, energy, wet))
+                    .withVehicle(vehicle(result.vehicles(), result.thrusters(), handle, generation, input, energy, wet))
                     .withVariables(variables);
         } catch (IllegalArgumentException notFinite) {
             return null;
@@ -140,17 +140,32 @@ public final class PredictedStates {
         return AssemblyState.Wheels.of(compression, spin, steer, ground, wear);
     }
 
-    private static AssemblyState.Vehicle vehicle(List<VehicleReport> reports, int handle, int generation,
-            VehicleInput input, EnergySpec energy, float wet) {
+    private static AssemblyState.Vehicle vehicle(List<VehicleReport> reports,
+            List<dev.axion.physics.ThrusterReport> thrusters, int handle, int generation, VehicleInput input,
+            EnergySpec energy, float wet) {
         for (VehicleReport report : reports) {
             if (report.handleIndex() == handle && report.handleGeneration() == generation) {
                 float[] ratios = new float[EnergySpec.MAX_STORES];
                 for (int slot = 0; slot < ratios.length; slot++) {
                     ratios[slot] = ratio(report.store(slot), energy.capacity(slot));
                 }
+                // ADR-204 D6 : le niveau signé de chaque propulseur que la prédiction a fait pousser.
+                int count = 0;
+                for (dev.axion.physics.ThrusterReport thruster : thrusters) {
+                    if (thruster.handleIndex() == handle && thruster.handleGeneration() == generation) {
+                        count = Math.max(count, Math.min(thruster.index() + 1, AssemblyState.Vehicle.MAX_THRUSTERS));
+                    }
+                }
+                float[] levels = new float[count];
+                for (dev.axion.physics.ThrusterReport thruster : thrusters) {
+                    if (thruster.handleIndex() == handle && thruster.handleGeneration() == generation
+                            && thruster.index() < count) {
+                        levels[thruster.index()] = thruster.thrust() < 0f ? -thruster.level() : thruster.level();
+                    }
+                }
                 return AssemblyState.Vehicle.of(report.rpm(), report.load(), report.gear(), report.flags(),
                         input.throttle(), input.brake(), report.steer(), input.handbrake(), ratios, wet,
-                        report.motors());
+                        report.motors(), levels);
             }
         }
         return AssemblyState.Vehicle.NONE;

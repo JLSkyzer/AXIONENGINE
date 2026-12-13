@@ -18,7 +18,8 @@ import java.util.function.ToDoubleFunction;
 public final class SourceReader {
 
     /** Les familles de l'ANNEXE A.4, dites quand un nom n'en est pas une. */
-    static final String FAMILIES = "vehicle.*, engine.*, transmission.*, wheel.<roue>.*, seat.<siège>.occupied,"
+    static final String FAMILIES = "vehicle.*, engine.*, transmission.*, wheel.<roue>.*, thruster.<propulseur>.*,"
+            + " seat.<siège>.occupied,"
             + " attach.<socket>.*, socket.<socket>.*, time.seconds, var.<variable>, world.*";
 
     private final JsonObject root;

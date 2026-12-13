@@ -1,7 +1,7 @@
 # Les modèles 3D : formats et contraintes
 
 Cette page dit quels fichiers AXION lit, ce que chacun **ne peut pas** transporter, et comment préparer un modèle. Pour un
-véhicule, lis aussi [Déclarer un véhicule à roues](addons/vehicule.md).
+véhicule, lis aussi [Déclarer un véhicule, à roues ou non](addons/vehicule.md).
 
 ## Où mettre un modèle
 

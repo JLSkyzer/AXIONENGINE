@@ -1,9 +1,10 @@
-# AXION ENGINE — persistance, schéma 6
+# AXION ENGINE — persistance, schéma 7
 
-Forme publiée de ce qu'AXION écrit sur le disque (PARTIE 22) : le NBT d'une assembly au schéma 6 et le
+Forme publiée de ce qu'AXION écrit sur le disque (PARTIE 22) : le NBT d'une assembly au schéma 7 et le
 journal latéral de récupération (22.5.2). Décidé par [ADR-153](../decisions/ADR-153.md), les variables gardées par
 [ADR-163](../decisions/ADR-163.md) D2, les modificateurs posés par [ADR-167](../decisions/ADR-167.md) D7, les corps et
-les joints rangés par nom par [ADR-175](../decisions/ADR-175.md) D1 ; ce document
+les joints rangés par nom par [ADR-175](../decisions/ADR-175.md) D1, le niveau des propulseurs par
+[ADR-204](../decisions/ADR-204.md) D8 ; ce document
 en donne les octets. `PublishedPersistenceSchemaTest` et `PublishedJournalFormatTest` confrontent les
 valeurs ci-dessous au code : un changement de format qui n'y est pas reporté fait échouer le build.
 
@@ -18,7 +19,7 @@ réécrit telles quelles : une clé qu'une version ultérieure aurait posée ne 
 version-ci ne la comprend pas (R-1710). Les nombres d'un `byte[]` sont en little-endian.
 
 ```text
-axion:v       int       6
+axion:v       int       7
 axion:def     long      identifiant 64 bits de la definition
 axion:pos     [double]  3, position monde du corps racine, en blocs
 axion:rot     [float]   4, orientation du corps racine, quaternion (x, y, z, w)
@@ -37,6 +38,7 @@ axion:rev     int       révision de la definition à laquelle l'état a été �
 axion:sha     string    empreinte SHA-256 du contenu de cette definition, en hexadécimal
 axion:energy  compound  contenu de chaque réserve d'énergie, par nom (ADR-176 D3, ADR-182), absente sans énergie
 axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), absente si aucun pneu n'est usé
+axion:thrusters compound niveau suivi de chaque propulseur direct, par nom (ADR-204 D8), absente sans propulseur
 axion:nodes   compound  état de chaque node changé, par nom (ADR-174 D3), absente sans lui
 axion:scale   double    facteur d'échelle de l'instance (ADR-189 D4), de 0,1 à 10, absente : 1
 axion:scale_cause string  qui a demandé ce facteur (ADR-201 D3), espace:chemin, absente tant que personne ne l'a changé
@@ -189,7 +191,21 @@ La lecture rapproche par **nom**, jamais par rang : une roue ajoutée, retirée 
 nouvelle naît à 0 ; une entrée dont la definition n'a plus la roue est gardée telle quelle à la sauvegarde suivante (R-1710)
 et dite une fois au journal (`E-7012`). Les migrations de renommage des `nodes` (ADR-175 D3) renomment ses clés. Une
 assembly relue avec cette clé envoie l'usure au natif (`SET_WEAR`) avant son premier pas ; sans elle, ses pneus sont neufs.
-Le schéma NBT reste à 6 : la clé est optionnelle, comme `axion:energy`.
+Le schéma NBT restait à 6 : la clé est optionnelle, comme `axion:energy`.
+
+### `axion:thrusters`
+
+Le niveau suivi de chaque propulseur **direct** d'un véhicule (ADR-204 D8, CAP-38) : un compound qui associe le **nom du
+propulseur** — son `name` dans `propulsion.thrusters` — à un `double` de -1 à 1, la part de `max_thrust` qu'il donne, divisée
+par `reverse` en poussée inverse : l'état que le natif tient et que `SET_THRUSTERS` lui rend avant le premier pas, si bien
+qu'une assembly relue en vol repart à la poussée qu'elle avait. Une valeur non finie vaut zéro, une valeur hors de [-1, 1] y
+est ramenée : un NBT ne fait pas foi. Un propulseur mené par l'arbre n'y figure pas : sa poussée suit le moteur, qui ne se
+sauve pas, et repart à l'arrêt.
+
+La lecture rapproche par **nom** : un propulseur nouveau naît éteint ; une entrée dont la definition n'a plus le propulseur
+est oubliée et dite une fois au journal. Les migrations de renommage `thrusters` (ADR-175 D3, schéma de definition 12)
+renomment ses clés. Une sauvegarde au schéma 6 se lit sans changement, ses propulseurs éteints : la migration du 6 au 7 ne
+change que `axion:v`.
 
 ### `axion:ctrls`
 

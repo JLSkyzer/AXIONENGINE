@@ -26,9 +26,11 @@ chaque changement d'AXION.
 | `motor.<nom>.torque` | N·m | le pic du couple d'un [moteur électrique](moteur.md) ; à 0, il ne donne plus rien |
 | `motor.<nom>.regen` | × | la récupération d'un moteur électrique qui déclare `regen` : 1 la fiche, 0 aucune, 2 le double (de 0 à 2) |
 | `coupling.<nom>.ratio` | — | le rapport d'un [couplage](../PHYSICS.md) de joints (engrenage, crémaillère), **en valeur absolue** : de 0,001 à 1000 ; le sens reste celui de la fiche |
+| `thruster.<nom>.max_thrust` | N | la poussée à pleine commande d'un [propulseur](vehicule.md#les-propulseurs), de 0 (exclu) à 10 000 000 |
 
 **Un objet n'a que les paramètres que sa fiche déclare.** `mass` n'existe que si la fiche déclare `physics.mass`. Les
-paramètres du moteur n'existent que pour un véhicule à moteur, et il y a un rapport par entrée de `gears`.
+paramètres du moteur n'existent que pour un véhicule à moteur, et il y a un rapport par entrée de `gears`. Un véhicule
+sans roue n'a ni freins, ni pneus, ni suspension, ni braquage, ni appui : il garde `aero.drag` et ses propulseurs.
 `parameters().names()` te donne la liste d'un objet, et `has(nom)` te dit si un paramètre y est.
 
 !!! info "Une raideur réglée change la hauteur"

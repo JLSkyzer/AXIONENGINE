@@ -84,7 +84,7 @@ pub use sim::{
     AssemblyBody, AssemblyCoupling, AssemblyJoint, SavedBody, SavedJoint, SimDriver, SimSettings,
 };
 pub use world::state;
-pub use world::vehicles::{SurfaceMount, VehicleTelemetry, WheelMount, WheelState};
+pub use world::vehicles::{SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState};
 pub use world::{
     AttachEnd, AttachError, AttachmentSpec, BodyReports, CellMaterials, PhysicsWorld, Pose,
     WorldCounters,

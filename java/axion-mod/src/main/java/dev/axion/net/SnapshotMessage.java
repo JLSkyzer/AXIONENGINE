@@ -357,7 +357,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                         ? varintSize(entry.wheels().count())
                                 + AssemblyState.Wheels.packedLength(entry.wheels().count())
                         : 0)
-                + (entry.vehicle() != null ? AssemblyState.Vehicle.BYTES : 0)
+                + (entry.vehicle() != null ? entry.vehicle().packed().length : 0)
                 + (entry.variables() != null ? variablesSize(entry.variables()) : 0)
                 + (entry.parameters() != null ? parametersSize(entry.parameters()) : 0)
                 + (entry.links() != null ? linksSize(entry.links()) : 0)
@@ -887,8 +887,17 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
 
     /** L'état du véhicule d'une entrée, bornes et drapeaux vérifiés (R-1650). */
     private static AssemblyState.Vehicle readVehicle(WireReader reader, int handle) throws MalformedPacketException {
-        byte[] packed = new byte[AssemblyState.Vehicle.BYTES];
-        for (int index = 0; index < packed.length; index++) {
+        byte[] fixed = new byte[AssemblyState.Vehicle.BYTES];
+        for (int index = 0; index < fixed.length; index++) {
+            fixed[index] = (byte) reader.u8();
+        }
+        // ADR-204 D6 : le niveau de chaque propulseur, leur nombre borné avant toute lecture.
+        int thrusters = fixed[AssemblyState.Vehicle.BASE_BYTES] & 0xFF;
+        if (thrusters > AssemblyState.Vehicle.MAX_THRUSTERS) {
+            throw new MalformedPacketException("entité " + handle + " : " + thrusters + " propulseurs");
+        }
+        byte[] packed = java.util.Arrays.copyOf(fixed, fixed.length + thrusters);
+        for (int index = fixed.length; index < packed.length; index++) {
             packed[index] = (byte) reader.u8();
         }
         try {

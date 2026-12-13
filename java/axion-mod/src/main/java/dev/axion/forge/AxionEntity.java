@@ -264,6 +264,28 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** L'entrée qu'un mod pose au véhicule (serveur, ADR-167 D9), {@code null} sans ; un joueur au volant la fait tomber. */
     private DriverInput modDrive;
 
+    /**
+     * Le niveau signé de chaque propulseur au dernier rapport, sa poussée sur sa poussée maximale, et sa poussée en newtons
+     * (serveur, ADR-204 D3) ; un véhicule endormi garde les siens.
+     */
+    private float[] thrusterLevels = new float[0];
+
+    private float[] thrusterThrust = new float[0];
+
+    /** Le niveau suivi de chaque propulseur direct relu d'une sauvegarde, par nom (ADR-204 D8) ; vide sans. */
+    private Map<String, Double> savedThrusters = Map.of();
+
+    /** Le niveau que Java tient doit partir au natif, avant son premier pas ({@code SET_THRUSTERS}, D8). */
+    private boolean thrustersPending;
+
+    /** Les niveaux relus ont été rangés selon la definition. */
+    private boolean thrustersInit;
+
+    /** La source qui commande chaque propulseur, {@code null} sans, et la definition qui les a données. */
+    private List<String> thrusterSources = List.of();
+
+    private Definition thrustersOf;
+
     /** Les nodes des roues de la definition, dans son ordre, et la definition qui les a donnés. */
     private List<String> wheelNodes = List.of();
 
@@ -1811,7 +1833,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /**
      * {@return vrai si ce passager tient le siège {@code driver} de ce véhicule : celui que son client prédit (ADR-168
-     * D1)} Une assembly sans roues n'est pas un véhicule.
+     * D1)} Un véhicule l'est par sa definition, roues ou non (ADR-204 D4).
      *
      * @param passenger le passager
      */
@@ -1819,7 +1841,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         Seating seating = seating();
         int seat = seatOf(passenger);
         return seating != null && seat >= 0 && seat < seating.seats().size() && seating.seats().get(seat).driver()
-                && !wheelNodes().isEmpty();
+                && declaresVehicle();
+    }
+
+    /**
+     * {@return vrai si sa definition est un véhicule : {@code "kind": "vehicle"} au schéma 12, des roues avant (ADR-204
+     * D1)} Faux tant qu'elle n'est pas chargée.
+     */
+    public boolean declaresVehicle() {
+        Definition definition = document();
+        return definition != null && dev.axion.definition.Thrusters.vehicle(definition.root());
     }
 
     /**
@@ -2059,15 +2090,15 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * Attache un contrôleur à cette instance (serveur, ADR-167 D9) : les paramètres de son mod y existent dès lors.
      *
      * @param id l'identifiant du contrôleur
-     * @throws IllegalArgumentException si aucun mod ne l'enregistre, s'il est déjà là, si l'assembly n'a pas de roues
-     *     ou porte déjà le plafond de contrôleurs
+     * @throws IllegalArgumentException si aucun mod ne l'enregistre, s'il est déjà là, si l'assembly n'est pas un
+     *     véhicule (ADR-204 D4) ou porte déjà le plafond de contrôleurs
      */
     public void attachController(String id) {
         AuthoritativeThread.require();
         if (dev.axion.definition.VehicleExtensions.current().controller(id).isEmpty()) {
             throw new IllegalArgumentException("contrôleur « " + id + " » inconnu ; aucun mod ne l'enregistre");
         }
-        if (wheelNodes().isEmpty()) {
+        if (!declaresVehicle()) {
             throw new IllegalArgumentException("contrôleur « " + id + " » : l'assembly de " + definitionId
                     + " n'est pas un véhicule");
         }
@@ -2128,13 +2159,14 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
-     * {@return l'état du véhicule au début du tick (serveur, ADR-167 D9), {@code null} s'il n'a pas de roues ou que sa
-     * definition n'est pas compilée} Ses paramètres y sont composés sans les sorties des contrôleurs.
+     * {@return l'état du véhicule au début du tick (serveur, ADR-167 D9), {@code null} si ce n'est pas un véhicule ou que
+     * sa definition n'est pas compilée} Ses paramètres y sont composés sans les sorties des contrôleurs ; un véhicule
+     * sans roue (ADR-204 D4) a une liste de roues vide.
      */
     public dev.axion.entity.VehicleSnapshot vehicleSnapshot() {
         List<String> nodes = wheelNodes();
         dev.axion.entity.AssemblyParameters table = parameters();
-        if (nodes.isEmpty() || table == null) {
+        if (!declaresVehicle() || table == null) {
             return null;
         }
         List<dev.axion.entity.VehicleSnapshot.Wheel> wheels = new ArrayList<>(nodes.size());
@@ -2316,7 +2348,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     public ServerPlayer correctedDriver() {
         int occupant = driverOccupant();
-        if (occupant == SeatOccupancy.FREE || wheelNodes().isEmpty()) {
+        if (occupant == SeatOccupancy.FREE || !declaresVehicle()) {
             return null;
         }
         for (Entity passenger : getPassengers()) {
@@ -3944,6 +3976,159 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return wheel >= 0 && wheel < wheelWear.length ? wheelWear[wheel] : 0f;
     }
 
+    /** {@return le nom de chaque propulseur de sa definition, dans son ordre ; vide sans (ADR-204 D2)} */
+    public List<String> thrusterNames() {
+        Definition definition = document();
+        return definition == null ? List.of() : dev.axion.definition.Thrusters.names(definition.root());
+    }
+
+    /**
+     * {@return la source qui commande chaque propulseur, {@code null} pour un propulseur que l'entrée du conducteur mène ;
+     * vide sans propulseur (ADR-204 D2)}
+     */
+    private List<String> thrusterSources() {
+        Definition definition = document();
+        if (definition != thrustersOf) {
+            thrustersOf = definition;
+            thrusterSources = definition == null ? List.of() : dev.axion.definition.Thrusters.commands(definition.root());
+        }
+        return thrusterSources;
+    }
+
+    /** {@return vrai si sa definition lie au moins un propulseur à une source (ADR-204 D2)} */
+    public boolean commandsThrusters() {
+        return thrusterSources().stream().anyMatch(java.util.Objects::nonNull);
+    }
+
+    /**
+     * {@return la commande de chaque propulseur que sa definition lie à une source, lue par {@code sources} au début du
+     * tick, dans [-1, 1], 0 pour les autres ; {@code null} si aucun n'est lié à une source (ADR-204 D2)} Une source qui
+     * ne se lit pas, ou une valeur non finie, compte pour zéro. Le serveur et le client qui prédit la lisent de même.
+     *
+     * @param sources la lecture des sources de l'instant
+     */
+    public float[] thrusterCommands(java.util.function.ToDoubleFunction<String> sources) {
+        List<String> commanded = thrusterSources();
+        if (commanded.stream().allMatch(java.util.Objects::isNull)) {
+            return null;
+        }
+        float[] commands = new float[commanded.size()];
+        for (int rank = 0; rank < commands.length; rank++) {
+            String source = commanded.get(rank);
+            if (source == null) {
+                continue;
+            }
+            double value;
+            try {
+                value = sources.applyAsDouble(source);
+            } catch (IllegalArgumentException | IllegalStateException unreadable) {
+                value = 0.0;
+            }
+            commands[rank] = Double.isFinite(value) ? (float) Math.max(-1.0, Math.min(1.0, value)) : 0f;
+        }
+        return commands;
+    }
+
+    /**
+     * Retient ce qu'un propulseur a fait au dernier sous-pas (serveur, thread autoritatif, ADR-204 D3) : sa poussée, et son
+     * niveau, signé comme elle.
+     *
+     * @param index son rang dans la definition
+     * @param thrust sa poussée, en newtons
+     * @param level son niveau, {@code |poussée| / max_thrust}
+     */
+    void setThrusterState(int index, float thrust, float level) {
+        AuthoritativeThread.require();
+        int count = thrusterNames().size();
+        if (index < 0 || index >= count || !Float.isFinite(thrust) || !Float.isFinite(level)) {
+            return;
+        }
+        initThrusters();
+        thrusterThrust[index] = thrust;
+        thrusterLevels[index] = thrust < 0f ? -Math.abs(level) : Math.abs(level);
+    }
+
+    /**
+     * {@return le niveau signé de chaque propulseur au dernier rapport, sa poussée sur sa poussée maximale (serveur,
+     * ADR-204 D6)} Ce que l'état du véhicule réplique.
+     */
+    public float[] thrusterLevels() {
+        initThrusters();
+        return thrusterLevels.clone();
+    }
+
+    /** {@return la poussée de chaque propulseur au dernier rapport, en newtons, signée (serveur, ADR-204 D3)} */
+    public float[] thrusterThrusts() {
+        initThrusters();
+        return thrusterThrust.clone();
+    }
+
+    /**
+     * Range une fois les niveaux de ses propulseurs selon la definition : ceux que la sauvegarde gardait pour leur nom
+     * (ADR-204 D8, CAP-38), zéro pour un propulseur nouveau ; un nom que la definition n'a plus est oublié et dit au
+     * journal.
+     */
+    private void initThrusters() {
+        List<String> names = thrusterNames();
+        if (thrustersInit && thrusterLevels.length == names.size()) {
+            return;
+        }
+        if (document() == null) {
+            return;
+        }
+        thrustersInit = true;
+        thrusterLevels = new float[names.size()];
+        thrusterThrust = new float[names.size()];
+        if (savedThrusters.isEmpty()) {
+            return;
+        }
+        boolean[] direct = dev.axion.definition.Thrusters.direct(document().root());
+        double[] reverses = dev.axion.definition.Thrusters.reverses(document().root());
+        for (int rank = 0; rank < names.size(); rank++) {
+            Double saved = savedThrusters.get(names.get(rank));
+            if (saved != null && direct[rank]) {
+                double tracked = Math.max(-1.0, Math.min(1.0, saved));
+                thrusterLevels[rank] = (float) (tracked < 0 ? tracked * reverses[rank] : tracked);
+            }
+        }
+        List<String> gone = savedThrusters.keySet().stream().filter(name -> !names.contains(name)).toList();
+        if (!gone.isEmpty()) {
+            LOGGER.warn("AXION : assembly {} — niveau gardé pour des propulseurs que {} ne déclare plus, oublié : {}",
+                    getUUID(), definitionId, gone);
+        }
+        thrustersPending = true;
+        savedThrusters = Map.of();
+    }
+
+    /**
+     * {@return le niveau suivi de chaque propulseur direct, tel que le natif le tient : son niveau signé, divisé par sa part
+     * inverse en poussée inverse ; 0 pour un propulseur mené par l'arbre (ADR-204 D8)}
+     */
+    float[] trackedThrusterLevels() {
+        initThrusters();
+        Definition definition = document();
+        float[] tracked = new float[thrusterLevels.length];
+        if (definition == null) {
+            return tracked;
+        }
+        boolean[] direct = dev.axion.definition.Thrusters.direct(definition.root());
+        double[] reverses = dev.axion.definition.Thrusters.reverses(definition.root());
+        for (int rank = 0; rank < tracked.length && rank < direct.length; rank++) {
+            float level = thrusterLevels[rank];
+            tracked[rank] = !direct[rank] ? 0f
+                    : level >= 0f ? level : reverses[rank] > 0 ? (float) Math.max(-1.0, level / reverses[rank]) : 0f;
+        }
+        return tracked;
+    }
+
+    /** {@return vrai une seule fois, quand les niveaux que Java tient doivent partir au natif ({@code SET_THRUSTERS})} */
+    boolean takeThrusterPush() {
+        initThrusters();
+        boolean push = thrustersPending;
+        thrustersPending = false;
+        return push;
+    }
+
     /**
      * Retient l'état que le motopropulseur a rapporté (serveur, thread autoritatif, ADR-163 D1).
      *
@@ -4202,7 +4387,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     private AssemblyState.Vehicle vehicleState() {
         dev.axion.definition.EnergySpec energy = energySpec();
-        if (vehicleReport == null && !energy.declared()) {
+        if (vehicleReport == null && !energy.declared() && thrusterNames().isEmpty()) {
             return AssemblyState.Vehicle.NONE;
         }
         // Les réserves que Java tient : celles du dernier rapport, ou ce qu'un plein y a posé depuis, endormi compris.
@@ -4212,14 +4397,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         if (vehicleReport == null) {
             // Jamais éveillé depuis sa création ou sa lecture : garé, son énergie connue.
-            return AssemblyState.Vehicle.of(0f, 0f, 0, 0, 0f, 0f, 0f, 1f, ratios, (float) wetness);
+            return AssemblyState.Vehicle.of(0f, 0f, 0, 0, 0f, 0f, 0f, 1f, ratios, (float) wetness,
+                    dev.axion.net.MotorStates.NONE, thrusterLevels());
         }
         DriverInput driver = driverInput();
         DriverInput held = driver == null ? DriverInput.ABSENT : driver;
         VehicleInput input = held.input();
         return AssemblyState.Vehicle.of(vehicleReport.rpm(), vehicleReport.load(), vehicleReport.gear(),
                 vehicleReport.flags(), input.throttle(), input.brake(), vehicleReport.steer(),
-                held.present() ? input.handbrake() : 1f, ratios, (float) wetness, vehicleReport.motors());
+                held.present() ? input.handbrake() : 1f, ratios, (float) wetness, vehicleReport.motors(),
+                thrusterLevels());
     }
 
     /**
@@ -4330,6 +4517,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // Et le mouillé : le corps neuf naît sec.
         if (wetness > 0.0) {
             wetPending = true;
+        }
+        // ADR-204 D8 : et ses propulseurs, éteints.
+        if (thrustersInit) {
+            thrustersPending = true;
         }
     }
 
@@ -5155,6 +5346,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         savedEnergy = AssemblyTags.energy(stored);
         stores = null;
         energyPending = false;
+        // ADR-204 D8 : le niveau de chaque propulseur direct, par nom.
+        savedThrusters = AssemblyTags.thrusters(stored);
+        thrusterLevels = new float[0];
+        thrusterThrust = new float[0];
+        thrustersInit = false;
+        thrustersPending = false;
         savedState = PersistedState.read(stored).orElse(null);
         if (savedState != null) {
             System.arraycopy(savedState.linear(), 0, linearVelocity, 0, 3);
@@ -5291,6 +5488,19 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // gardée du NBT reste.
         if (!inert && energySpec().declared()) {
             AssemblyTags.putEnergy(stored, savedAmounts());
+        }
+        // ADR-204 D8 : le niveau suivi de chaque propulseur direct, par nom ; sans propulseur, la clé gardée reste.
+        if (!inert && !thrusterNames().isEmpty()) {
+            float[] tracked = trackedThrusterLevels();
+            boolean[] direct = dev.axion.definition.Thrusters.direct(document().root());
+            Map<String, Double> levels = new java.util.LinkedHashMap<>();
+            List<String> names = thrusterNames();
+            for (int rank = 0; rank < names.size() && rank < tracked.length; rank++) {
+                if (direct[rank]) {
+                    levels.put(names.get(rank), (double) tracked[rank]);
+                }
+            }
+            AssemblyTags.putThrusters(stored, levels);
         }
         // ADR-176 D4 : l'usure des pneus, par nom de roue ; celle d'une roue que la definition ne déclare plus reste.
         initWear();

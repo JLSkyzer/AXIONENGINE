@@ -141,10 +141,66 @@ public final class Interpolation {
      * @param store3 celui de la réserve de rang 3
      * @param wet le mouillé de la route sous le véhicule, dans [0, 1] (ADR-176 D5)
      * @param motors le régime et la puissance de chaque moteur électrique (ADR-182 D5)
+     * @param thrusters le niveau signé de chaque propulseur, sa poussée sur sa poussée maximale, dans [-1, 1], dans
+     *     l'ordre de la definition (ADR-204 D6) ; vide sans propulseur
      */
     public record VehiclePose(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
             float handbrake, float speed, float forwardSpeed, float store0, float store1, float store2, float store3,
-            float wet, MotorStates motors) {
+            float wet, MotorStates motors, float[] thrusters) {
+
+        /** Un état sans propulseur. */
+        public VehiclePose(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
+                float handbrake, float speed, float forwardSpeed, float store0, float store1, float store2,
+                float store3, float wet, MotorStates motors) {
+            this(rpm, load, gear, flags, throttle, brake, steer, handbrake, speed, forwardSpeed, store0, store1, store2,
+                    store3, wet, motors, new float[0]);
+        }
+
+        /**
+         * {@return le niveau signé du propulseur de rang {@code rank}, 0 s'il n'est pas rapporté}
+         *
+         * @param rank son rang dans la definition
+         */
+        public float thruster(int rank) {
+            return rank >= 0 && rank < thrusters.length ? thrusters[rank] : 0f;
+        }
+
+        /** Copie les niveaux : un tableau partagé changerait sous la pose. */
+        public VehiclePose {
+            thrusters = thrusters.clone();
+        }
+
+        /** {@return une copie des niveaux des propulseurs} */
+        @Override
+        public float[] thrusters() {
+            return thrusters.clone();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof VehiclePose pose && Float.compare(rpm, pose.rpm) == 0
+                    && Float.compare(load, pose.load) == 0 && gear == pose.gear && flags == pose.flags
+                    && Float.compare(throttle, pose.throttle) == 0 && Float.compare(brake, pose.brake) == 0
+                    && Float.compare(steer, pose.steer) == 0 && Float.compare(handbrake, pose.handbrake) == 0
+                    && Float.compare(speed, pose.speed) == 0 && Float.compare(forwardSpeed, pose.forwardSpeed) == 0
+                    && Float.compare(store0, pose.store0) == 0 && Float.compare(store1, pose.store1) == 0
+                    && Float.compare(store2, pose.store2) == 0 && Float.compare(store3, pose.store3) == 0
+                    && Float.compare(wet, pose.wet) == 0 && motors.equals(pose.motors)
+                    && java.util.Arrays.equals(thrusters, pose.thrusters);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(rpm, load, gear, flags, throttle, brake, steer, handbrake, speed, forwardSpeed,
+                    store0, store1, store2, store3, wet, motors, java.util.Arrays.hashCode(thrusters));
+        }
+
+        @Override
+        public String toString() {
+            return "VehiclePose[rpm=" + rpm + ", load=" + load + ", gear=" + gear + ", flags=" + flags + ", speed="
+                    + speed + ", forwardSpeed=" + forwardSpeed + ", motors=" + motors + ", thrusters="
+                    + java.util.Arrays.toString(thrusters) + "]";
+        }
 
         /** Un état sans moteur électrique. */
         public VehiclePose(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
@@ -567,7 +623,19 @@ public final class Interpolation {
                 (float) Math.sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]),
                 forwardSpeed(velocity, rotation), store(a, b, 0, t), store(a, b, 1, t), store(a, b, 2, t),
                 store(a, b, 3, t), a.wet() + (b.wet() - a.wet()) * t,
-                MotorStates.between(a.motors(), b.motors(), t));
+                MotorStates.between(a.motors(), b.motors(), t), thrusters(a.thrusters(), b.thrusters(), t));
+    }
+
+    /** ADR-204 D6 : le niveau de chaque propulseur, interpolé ; ceux de {@code b} si leur nombre a changé. */
+    private static float[] thrusters(float[] a, float[] b, float t) {
+        if (a.length != b.length) {
+            return b;
+        }
+        float[] levels = new float[b.length];
+        for (int rank = 0; rank < levels.length; rank++) {
+            levels[rank] = a[rank] + (b[rank] - a[rank]) * t;
+        }
+        return levels;
     }
 
     private static float store(AssemblyState.Vehicle a, AssemblyState.Vehicle b, int slot, float t) {

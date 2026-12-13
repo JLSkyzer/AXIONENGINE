@@ -250,7 +250,7 @@ assembly.setScale(0.5);   // on the server; assembly.scale() reads the factor ba
   value; the lengths in its state — secondary body poses, joint misalignment, attachment lengths — follow the ratio of the
   scales. The **root body stays put**, its origin in place: an assembly resting on the ground may be inside it or in the
   air for a moment, and physics settles it.
-- The factor is **saved** (`axion:scale`, [persistence](../schema/persistence-6.md)) and read back: the instance is reborn
+- The factor is **saved** (`axion:scale`, [persistence](../schema/persistence-7.md)) and read back: the instance is reborn
   at its size. Clients receive it, take the variant and keep the old one until it is ready: never half of one and half of
   the other.
 - A scale that **animates** (growing before your eyes) is not provided: the change is instantaneous.

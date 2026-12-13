@@ -463,6 +463,7 @@ pub mod vehicles {
             energy: EnergyDesc::NONE,
             motors: Vec::new(),
             generator: None,
+            thrusters: Vec::new(),
             engine: EngineDesc {
                 idle_rpm: 800.0,
                 max_rpm: 7000.0,
@@ -577,6 +578,7 @@ pub mod vehicles {
                     &[chassis],
                     sedan(),
                     &mounts,
+                    &[],
                     &[],
                     CollisionGroups::ALL,
                 );

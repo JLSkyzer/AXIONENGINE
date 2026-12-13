@@ -26,7 +26,9 @@ use crate::proxies::EntityProxy;
 use crate::query::AssemblyRayHit;
 use crate::scheduler::{SimMode, Stage};
 use crate::world::attachments::attachment_refused;
-use crate::world::vehicles::{SurfaceMount, VehicleTelemetry, WheelMount, WheelState};
+use crate::world::vehicles::{
+    SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState,
+};
 use crate::world::{
     AttachEnd, AttachmentSpec, BodyReports, CellMaterials, PhysicsWorld, WorldCounters,
 };
@@ -708,11 +710,12 @@ impl SimDriver {
         desc: VehicleDesc,
         mounts: &[WheelMount],
         surfaces: &[SurfaceMount],
+        thrusters: &[ThrusterMount],
         groups: CollisionGroups,
     ) {
         if let Some(sim) = self.dimensions.get_mut(&dimension) {
             sim.world
-                .attach_vehicle(handle, bodies, desc, mounts, surfaces, groups);
+                .attach_vehicle(handle, bodies, desc, mounts, surfaces, thrusters, groups);
         }
     }
 
@@ -1773,6 +1776,18 @@ impl SimDriver {
         };
         sim.world.set_coupling_ratios(handle, magnitudes);
         true
+    }
+
+    /// Applique `SET_THRUSTERS` (ADR-204 D3, D8) : la commande de chaque propulseur d'un véhicule, et son niveau avec
+    /// `levels`. Faux pour une assembly inconnue, qui n'est pas un véhicule, ou dont le nombre de propulseurs diffère.
+    pub fn apply_set_thrusters(
+        &mut self,
+        handle: Handle,
+        commands: &[f32],
+        levels: Option<&[f32]>,
+    ) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_thrusters(handle, commands, levels).is_some())
     }
 
     /// Applique `SET_WHEEL_TORQUES` (R-1082, ADR-167 D9) : le couple de chaque roue d'un véhicule. Faux pour une

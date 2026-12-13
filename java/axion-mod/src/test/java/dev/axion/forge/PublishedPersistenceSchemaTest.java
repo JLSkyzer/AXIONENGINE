@@ -19,7 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Le NBT publié dans {@code docs/schema/persistence-6.md} est celui qu'écrit le code (PARTIE 22.2,
+ * Le NBT publié dans {@code docs/schema/persistence-7.md} est celui qu'écrit le code (PARTIE 22.2,
  * ADR-153 D2) : une clé, une taille ou une version changée sans être reportée fait échouer le build.
  */
 class PublishedPersistenceSchemaTest {
@@ -66,6 +66,7 @@ class PublishedPersistenceSchemaTest {
         AssemblyTags.putRevision(stored, 3, "0".repeat(64));
         AssemblyTags.putEnergy(stored, java.util.Map.of("fuel", 12.5, "battery", 0.75));
         AssemblyTags.putWheels(stored, java.util.Map.of("roue_arriere_gauche", 0.5));
+        AssemblyTags.putThrusters(stored, java.util.Map.of("tuyere", 0.75));
         AssemblyTags.putScale(stored, 0.5);
         AssemblyTags.putNodes(stored, java.util.Map.of("porte_d", new AssemblyTags.SavedNode(true, 2f,
                 new float[] {1f, 0f, 0f}, "porte_d_ouverte", List.of("ascenseur:porte"))), java.util.Set.of("porte_d"));

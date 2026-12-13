@@ -22,6 +22,7 @@
   "axion.parameter.transmission.shift_time": "Shift time",
   "axion.parameter.transmission.gear": "Gear %s",
   "axion.parameter.motor.torque": "Electric motor %s torque",
+  "axion.parameter.thruster.max_thrust": "Thruster %s thrust",
   "axion.parameter.motor.regen": "Electric motor %s regenerative braking",
   "axion.parameter.coupling.ratio": "Coupling %s ratio",
   "axion.parameter.brakes.front": "Front brakes",

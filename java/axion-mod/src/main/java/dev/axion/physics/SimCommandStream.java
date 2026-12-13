@@ -351,7 +351,7 @@ public final class SimCommandStream {
      * Taille de l'en-tête {@code SetParameters}, en octets : le handle, trente-neuf valeurs, le nombre de rapports.
      * 168 depuis le rapport de chaque couplage (ADR-188 D5).
      */
-    public static final int SET_PARAMETERS_BYTES = 168;
+    public static final int SET_PARAMETERS_BYTES = 232;
 
     /**
      * Les paramètres que porte l'en-tête de {@code SET_PARAMETERS}, dans son ordre (ADR-167 D6) ; les rapports
@@ -376,7 +376,28 @@ public final class SimCommandStream {
             AssemblyParameters.COUPLING_SLOT + 8, AssemblyParameters.COUPLING_SLOT + 9,
             AssemblyParameters.COUPLING_SLOT + 10, AssemblyParameters.COUPLING_SLOT + 11,
             AssemblyParameters.COUPLING_SLOT + 12, AssemblyParameters.COUPLING_SLOT + 13,
-            AssemblyParameters.COUPLING_SLOT + 14, AssemblyParameters.COUPLING_SLOT + 15);
+            AssemblyParameters.COUPLING_SLOT + 14, AssemblyParameters.COUPLING_SLOT + 15,
+            // ADR-204 D2 : la poussée maximale de chaque propulseur, à son rang dans la definition.
+            AssemblyParameters.THRUSTER_SLOT + 0, AssemblyParameters.THRUSTER_SLOT + 1,
+            AssemblyParameters.THRUSTER_SLOT + 2, AssemblyParameters.THRUSTER_SLOT + 3,
+            AssemblyParameters.THRUSTER_SLOT + 4, AssemblyParameters.THRUSTER_SLOT + 5,
+            AssemblyParameters.THRUSTER_SLOT + 6, AssemblyParameters.THRUSTER_SLOT + 7,
+            AssemblyParameters.THRUSTER_SLOT + 8, AssemblyParameters.THRUSTER_SLOT + 9,
+            AssemblyParameters.THRUSTER_SLOT + 10, AssemblyParameters.THRUSTER_SLOT + 11,
+            AssemblyParameters.THRUSTER_SLOT + 12, AssemblyParameters.THRUSTER_SLOT + 13,
+            AssemblyParameters.THRUSTER_SLOT + 14, AssemblyParameters.THRUSTER_SLOT + 15);
+
+    /** Opcode {@code SET_THRUSTERS} : la commande de chaque propulseur d'un véhicule (ADR-204 D3, D8). */
+    public static final int OP_SET_THRUSTERS = 35;
+
+    /** Taille de l'en-tête {@code SetThrusters}, en octets : le handle, le nombre de commandes, les drapeaux. */
+    public static final int SET_THRUSTERS_BYTES = 12;
+
+    /** Drapeau de {@code SET_THRUSTERS} : un niveau par propulseur suit les commandes (ADR-204 D8). */
+    public static final int THRUSTERS_LEVELS = 1;
+
+    /** Au plus ce nombre de propulseurs par véhicule ({@code MAX_THRUSTERS} du natif, ADR-204 D2). */
+    public static final int MAX_THRUSTERS = 16;
 
     /** Opcode {@code SET_WHEEL_TORQUES} : le couple posé sur chaque roue d'un véhicule (R-1082, ADR-167 D9). */
     public static final int OP_SET_WHEEL_TORQUES = 19;
@@ -1686,6 +1707,44 @@ public final class SimCommandStream {
         command.putInt(handleIndex).putInt(handleGeneration).putShort((short) torques.length).putShort((short) 0);
         for (float torque : torques) {
             command.putFloat(torque);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_THRUSTERS} (ADR-204 D3, D8) : la commande de chaque propulseur d'un véhicule, qui
+     * vaut jusqu'à la suivante. Seuls les propulseurs que la definition lie à une source la lisent.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param orders une commande par propulseur, dans l'ordre de la definition, dans [-1, 1]
+     * @param levels un niveau signé par propulseur, que chaque propulseur direct prend avant le pas suivant ;
+     *     {@code null} pour ne poser que les commandes
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_THRUSTERS} propulseurs, ou si {@code levels} n'a pas une
+     *     valeur par propulseur
+     */
+    public SimCommandStream setThrusters(int handleIndex, int handleGeneration, float[] orders, float[] levels) {
+        if (orders.length > MAX_THRUSTERS) {
+            throw new IllegalArgumentException(orders.length + " commandes, au-delà de " + MAX_THRUSTERS
+                    + " propulseurs");
+        }
+        if (levels != null && levels.length != orders.length) {
+            throw new IllegalArgumentException("un niveau par propulseur : " + orders.length + " attendus, "
+                    + levels.length + " reçus");
+        }
+        int values = levels == null ? orders.length : 2 * orders.length;
+        ByteBuffer command = beginCommand(OP_SET_THRUSTERS, SET_THRUSTERS_BYTES + values * 4);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) orders.length)
+                .putShort((short) (levels == null ? 0 : THRUSTERS_LEVELS));
+        for (float value : orders) {
+            command.putFloat(value);
+        }
+        if (levels != null) {
+            for (float value : levels) {
+                command.putFloat(value);
+            }
         }
         commands.add(command.array());
         return this;

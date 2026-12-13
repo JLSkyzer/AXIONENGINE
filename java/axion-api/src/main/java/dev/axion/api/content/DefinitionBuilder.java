@@ -644,6 +644,18 @@ public final class DefinitionBuilder {
     }
 
     /**
+     * {@code propulsion}.
+     *
+     * @param config règle l'objet ; rappelée, elle complète le même
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder propulsion(Consumer<Propulsion> config) {
+        Map<String, Object> nested = object(values, "propulsion");
+        Objects.requireNonNull(config, "config").accept(new Propulsion(nested));
+        return this;
+    }
+
+    /**
      * {@code render}.
      *
      * @param config règle l'objet ; rappelée, elle complète le même
@@ -3321,6 +3333,19 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code migrations[].rename.thrusters}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MigrationRename thruster(String name, String value) {
+            Map<String, Object> table = object(values, "thrusters");
+            table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "thrusters"));
+            return this;
+        }
+
+        /**
          * {@code migrations[].rename.variables}.
          *
          * @param name clé de la table
@@ -5612,6 +5637,194 @@ public final class DefinitionBuilder {
         public Procedural source(String value) {
             values.put("source", Objects.requireNonNull(value, "source"));
             return this;
+        }
+    }
+
+    /** {@code propulsion.thrusters[]}. */
+    @Experimental
+    public static final class PropulsionThruster {
+
+        private final Map<String, Object> values;
+
+        private PropulsionThruster(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].axis} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster axis(double... items) {
+            values.put("axis", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].command}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster command(String value) {
+            values.put("command", Objects.requireNonNull(value, "command"));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].consumption}.
+         *
+         * @param rows les lignes, une par élément
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster consumption(double[]... rows) {
+            values.put("consumption", rows(rows));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].drive} : parmi {@code direct}, {@code shaft}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster drive(String value) {
+            values.put("drive", Objects.requireNonNull(value, "drive"));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].max_thrust} : plus de 0 ; au plus 10000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster maxThrust(double value) {
+            values.put("max_thrust", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].max_torque} : plus de 0 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster maxTorque(double value) {
+            values.put("max_torque", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].name} : déclare un nom (thruster).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].response} : au moins 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster response(double value) {
+            values.put("response", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].reverse} : au moins 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster reverse(double value) {
+            values.put("reverse", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].shaft_rpm} : plus de 0 ; au plus 100000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster shaftRpm(double value) {
+            values.put("shaft_rpm", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].store} : nom (store) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster store(String value) {
+            values.put("store", Objects.requireNonNull(value, "store"));
+            return this;
+        }
+    }
+
+    /** {@code propulsion}. */
+    @Experimental
+    public static final class Propulsion {
+
+        private final Map<String, Object> values;
+
+        private Propulsion(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code propulsion.thrusters} : au moins 1 élément ; au plus 16 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param node le champ obligatoire {@code node}
+         * @param drive le champ obligatoire {@code drive}
+         * @param maxThrust le champ obligatoire {@code max_thrust}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public Propulsion thruster(String name, String node, String drive, double maxThrust, Consumer<PropulsionThruster> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", Objects.requireNonNull(name, "name"));
+            item.put("node", Objects.requireNonNull(node, "node"));
+            item.put("drive", Objects.requireNonNull(drive, "drive"));
+            item.put("max_thrust", maxThrust);
+            Objects.requireNonNull(config, "config").accept(new PropulsionThruster(item));
+            list(values, "thrusters").add(item);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters} : au moins 1 élément ; au plus 16 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param node le champ obligatoire {@code node}
+         * @param drive le champ obligatoire {@code drive}
+         * @param maxThrust le champ obligatoire {@code max_thrust}
+         * @return ce réglage, pour enchaîner
+         */
+        public Propulsion thruster(String name, String node, String drive, double maxThrust) {
+            return thruster(name, node, drive, maxThrust, item -> { });
         }
     }
 

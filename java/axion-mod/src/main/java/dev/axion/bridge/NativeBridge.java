@@ -31,7 +31,9 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 51 depuis l'état des couplages (ADR-201 D1, D2) : l'écart de chaque couplage dans le bloc d'état
+     * {@code E-1002}. 52 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3) : {@code DEFN} version 8,
+     * {@code SET_THRUSTERS}, {@code SET_PARAMETERS} de 232 octets, le bloc d'état en version 8 et la section des
+     * propulseurs de {@code SIM_OUT} (schéma 12). 51 depuis l'état des couplages (ADR-201 D1, D2) : l'écart de chaque couplage dans le bloc d'état
      * (version 7) et la section des couplages de {@code SIM_OUT} (schéma 11). 50 depuis le moteur rendu tournant au corps recréé (ADR-198 D2) : drapeau {@code ENGINE_RUNNING}
      * de {@code CREATE_ASSEMBLY}. 49 depuis le rang du collider dans la réponse de {@link #collideBox} (ADR-191 D5). 48 depuis le
      * biais de niveau de détail d'une definition (ADR-192) : bits 8 à 10 des drapeaux d'un
@@ -72,7 +74,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 51;
+    public static final int EXPECTED_ABI_VERSION = 52;
 
     /** Succès. */
     public static final int OK = 0;

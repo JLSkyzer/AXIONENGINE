@@ -17,7 +17,7 @@ lire le reste de la documentation sans te perdre.
 | [3. Ton premier addon](premier-addon.md) | Déclarer une caisse en JSON puis en Java, et la recharger sans redémarrer | 30 min |
 | [4. Tester ton addon](tester.md) | Vérifier ton contenu sans lancer le jeu, puis dans un vrai serveur | 15 min |
 | [5. Versions](versions.md) | Dire quelle version d'AXION il te faut, et ce que voit un joueur qui ne l'a pas | 5 min |
-| [6. Déclarer un véhicule à roues](vehicule.md) | Du modèle à la definition : roues, suspension, boîte, direction, freins, sièges | 45 min |
+| [6. Déclarer un véhicule, à roues ou non](vehicule.md) | Du modèle à la definition : roues, suspension, boîte, direction, freins, propulseurs, sièges | 45 min |
 | [7. Régler un véhicule](regler.md) | Changer le moteur, les freins ou le poids d'un seul véhicule, comme un kit d'amélioration | 15 min |
 | [8. Caméras et tableau de bord](cameras.md) | Les vues du véhicule, une caméra posée dans Blender, des jauges, un cadran dessiné en Java | 20 min |
 | [9. Attaches](attaches.md) | Les sockets de ton modèle : où il s'attelle, se remorque, s'ancre | 15 min |

@@ -19,7 +19,8 @@ import java.util.regex.Pattern;
  *
  * <p>Un paramètre n'existe que si la definition déclare ce qu'il règle : {@code mass} quand elle déclare
  * {@code physics.mass} — sans elle, la masse vient des densités des colliders, que seul le natif connaît —, ceux d'un
- * véhicule quand elle a des roues (voir {@link VehicleSpec#parameters}).
+ * véhicule quand elle en est un — des roues avant le schéma 12, {@code kind} depuis (ADR-204 D1) —, ceux des roues
+ * seulement s'il en a (voir {@link VehicleSpec#parameters}).
  *
  * <p>Une variable de la definition peut régler un paramètre par un modificateur déclaré ({@code tuning.modifiers},
  * ADR-167 D4) : voir {@link Declared}.
@@ -447,7 +448,8 @@ public record Tuning(List<Parameter> parameters, List<Declared> declared, List<S
             java.util.function.BiConsumer<String, String> fault) {
         List<String> controllers = controllers(root);
         if (!controllers.isEmpty() && !VehicleSpec.declared(root)) {
-            fault.accept("$.vehicle.controllers", "des contrôleurs de véhicule demandent un véhicule : des roues");
+            fault.accept("$.vehicle.controllers", "des contrôleurs de véhicule demandent un véhicule : \"kind\":"
+                    + " \"vehicle\" au schéma 12, des roues avant (ADR-204 D1)");
         }
         for (int index = 0; index < controllers.size(); index++) {
             if (controllers.indexOf(controllers.get(index)) != index) {

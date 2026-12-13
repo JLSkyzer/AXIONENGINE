@@ -118,6 +118,7 @@ pub const SINGULARS: &[(&str, &str)] = &[
     ("electric_motors", "electric_motor"),
     ("structural_links", "structural_link"),
     ("surfaces", "surface"),
+    ("thrusters", "thruster"),
     ("variables", "variable"),
     ("wheels", "wheel"),
     ("widgets", "widget"),

@@ -108,6 +108,7 @@ public final class ProceduralTracks {
         RPM, LOAD, RUNNING,
         FUEL, FUEL_RATIO, BATTERY, STORE_AMOUNT, STORE_RATIO,
         MOTOR_RPM, MOTOR_POWER,
+        THRUSTER_THRUST, THRUSTER_RATIO,
         GEAR, SHIFTING,
         SEAT_OCCUPIED,
         SENSOR_COUNT,
@@ -467,12 +468,13 @@ public final class ProceduralTracks {
         Variables variables = Variables.of(root);
         EnergySpec energy = EnergySpec.of(root);
         List<String> motors = dev.axion.definition.ElectricMotors.names(root);
+        List<String> thrusters = dev.axion.definition.Thrusters.names(root);
         Map<Integer, Integer> slots = new LinkedHashMap<>();
         List<Track> tracks = new ArrayList<>();
         Set<String> notes = new LinkedHashSet<>();
         for (JsonElement entry : entries) {
             if (entry instanceof JsonObject track) {
-                read(track, wheels, seats, sockets, sensors, variables, energy, motors, nodeNames, slots, tracks, notes);
+                read(track, wheels, seats, sockets, sensors, variables, energy, motors, thrusters, nodeNames, slots, tracks, notes);
             }
         }
         notes.forEach(journal);
@@ -525,7 +527,7 @@ public final class ProceduralTracks {
         Variables variables = Variables.of(root);
         Reading reading = reading(source, ranks(root, "wheels", "node"), ranks(root, "seats", "name"),
                 ranks(root, "sockets", "name"), ranks(root, "sensors", "name"), variables, EnergySpec.of(root),
-                dev.axion.definition.ElectricMotors.names(root));
+                dev.axion.definition.ElectricMotors.names(root), dev.axion.definition.Thrusters.names(root));
         if (reading == null) {
             return null;
         }
@@ -553,18 +555,19 @@ public final class ProceduralTracks {
 
     private static void read(JsonObject entry, Map<String, Integer> wheels, Map<String, Integer> seats,
             Map<String, Integer> sockets, Map<String, Integer> sensors,
-            Variables variables, EnergySpec energy, List<String> motors, List<String> names, Map<Integer, Integer> slots,
+            Variables variables, EnergySpec energy, List<String> motors,
+            List<String> thrusters, List<String> names, Map<Integer, Integer> slots,
             List<Track> tracks, Set<String> notes) {
         String source = text(entry, "source");
         String name = text(entry, "node") != null ? text(entry, "node") : text(entry, "bone");
-        Reading reading = reading(source, wheels, seats, sockets, sensors, variables, energy, motors);
+        Reading reading = reading(source, wheels, seats, sockets, sensors, variables, energy, motors, thrusters);
         if (reading == null) {
             notes.add("piste procédurale ignorée : source « " + source + " » non prise en charge");
             return;
         }
         Reading gate = null;
         if (entry.has("gate")) {
-            gate = reading(text(entry, "gate"), wheels, seats, sockets, sensors, variables, energy, motors);
+            gate = reading(text(entry, "gate"), wheels, seats, sockets, sensors, variables, energy, motors, thrusters);
             if (gate == null) {
                 notes.add("piste procédurale ignorée : gate « " + text(entry, "gate") + " » non prise en charge");
                 return;
@@ -604,7 +607,8 @@ public final class ProceduralTracks {
     /** {@return ce que lit une source, ou {@code null} si ce jeu ne la prend pas en charge ou que son élément manque} */
     private static Reading reading(String source, Map<String, Integer> wheels, Map<String, Integer> seats,
             Map<String, Integer> sockets, Map<String, Integer> sensors,
-            Variables variables, EnergySpec energy, List<String> motors) {
+            Variables variables, EnergySpec energy, List<String> motors,
+            List<String> thrusters) {
         if (source != null && VehicleExtensions.ADDON_SOURCE.matcher(source).matches()) {
             // ADR-190 D1 : la source d'un mod, lue sur la vue de la trame ; que la definition ait le droit de la nommer
             // se juge à son chargement.
@@ -613,7 +617,7 @@ public final class ProceduralTracks {
         }
         Source kind = kind(source);
         Integer index = kind == null ? null
-                : index(kind, source, wheels, seats, sockets, sensors, variables, energy, motors);
+                : index(kind, source, wheels, seats, sockets, sensors, variables, energy, motors, thrusters);
         if (kind == null || index == null) {
             return null;
         }
@@ -731,6 +735,12 @@ public final class ProceduralTracks {
                 case "power" -> Source.MOTOR_POWER;
                 default -> null;
             };
+            // ADR-204 D5 : la poussée et le niveau d'un propulseur nommé.
+            case "thruster" -> !named ? null : switch (field) {
+                case "thrust" -> Source.THRUSTER_THRUST;
+                case "ratio" -> Source.THRUSTER_RATIO;
+                default -> null;
+            };
             case "transmission" -> named ? null : switch (field) {
                 case "gear" -> Source.GEAR;
                 case "shifting" -> Source.SHIFTING;
@@ -752,11 +762,16 @@ public final class ProceduralTracks {
     /** {@return le rang de la roue ou du siège qu'une source nomme, 0 pour une autre, {@code null} s'il manque} */
     private static Integer index(Source kind, String source, Map<String, Integer> wheels, Map<String, Integer> seats,
             Map<String, Integer> sockets, Map<String, Integer> sensors,
-            Variables variables, EnergySpec energy, List<String> motors) {
+            Variables variables, EnergySpec energy, List<String> motors,
+            List<String> thrusters) {
         return switch (kind) {
             case MOTOR_RPM, MOTOR_POWER -> {
                 int motor = motors.indexOf(element(source));
                 yield motor < 0 ? null : motor;
+            }
+            case THRUSTER_THRUST, THRUSTER_RATIO -> {
+                int thruster = thrusters.indexOf(element(source));
+                yield thruster < 0 ? null : thruster;
             }
             case STORE_AMOUNT, STORE_RATIO -> {
                 int slot = energy.indexOf(element(source));
@@ -950,6 +965,20 @@ public final class ProceduralTracks {
         }
     }
 
+    /**
+     * {@return la poussée maximale du propulseur de rang {@code rank}, en newtons : celle que l'instance règle, sinon celle
+     * de la fiche (ADR-204 D2)}
+     */
+    private double maxThrust(int rank, Frame frame) {
+        List<String> names = dev.axion.definition.Thrusters.names(root);
+        if (rank < 0 || rank >= names.size()) {
+            return 0.0;
+        }
+        ParameterValues parameters = frame.parameters().get();
+        int tuned = parameters.names().indexOf(dev.axion.api.assembly.Parameters.thrusterMaxThrust(names.get(rank)));
+        return tuned >= 0 ? parameters.values()[tuned] : dev.axion.definition.Thrusters.maxThrusts(root)[rank];
+    }
+
     /** {@return la valeur d'une source à cette image, {@code null} si sa roue ou son siège manque} */
     private Double raw(Reading track, Frame frame) {
         Interpolation.VehiclePose vehicle = frame.vehicle();
@@ -973,6 +1002,8 @@ public final class ProceduralTracks {
             case RUNNING -> flag((vehicle.flags() & AssemblyState.Vehicle.RUNNING) != 0);
             case MOTOR_RPM -> (double) vehicle.motors().rpm(track.index());
             case MOTOR_POWER -> (double) vehicle.motors().power(track.index());
+            case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
+            case THRUSTER_THRUST -> (double) vehicle.thruster(track.index()) * maxThrust(track.index(), frame);
             case STORE_AMOUNT -> (double) vehicle.storeRatio(track.index()) * energy.capacity(track.index());
             case STORE_RATIO -> (double) vehicle.storeRatio(track.index());
             case FUEL -> (double) vehicle.storeRatio(energy.fuelStore()) * energy.fuelCapacity();
