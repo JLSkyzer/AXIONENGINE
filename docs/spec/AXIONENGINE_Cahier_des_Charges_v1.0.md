@@ -8246,6 +8246,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A99 | 2026-12-13 | précision demandée par Killian : Mach 2, Mach 10, les missiles et l'espace vont bien plus vite que Mach 1 | CAP-107 nomme sa portée : Mach 10 et au-delà, et les vitesses spatiales de M14 | aucun contrat, format ni code changé |
 | A100 | 2026-12-13 | décision de Killian : raisonnable sur terre, quasi illimité dans l'espace | CAP-107 : plafond par dimension réglé par le serveur, vers Mach 2 par défaut avec terrain, quasi aucun dans l'espace | aucun contrat, format ni code changé |
 | A101 | 2026-12-13 | demande de Killian (« oui inscris le vol sans terrain en M5b ») | CAP-112 en M5b, avec le chargement de trajectoire ; R-640 à amender au chantier | aucun contrat, format ni code changé |
+| A102 | 2026-12-13 | remarque de Killian : une vitesse réelle ne doit pas valoir autant de blocs sur une carte de taille limitée (« oui inscris l'échelle des distances ») | CAP-113 en M5b, avec l'origine flottante ; R-102 (1 bloc = 1 mètre) à amender au chantier | aucun contrat, format ni code changé |
 
 ---
 
@@ -8794,6 +8795,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-110 | Propagation du son à grande distance : il porte au-delà de la distance de suivi des entités, arrive avec le retard de la vitesse du son, et une source supersonique n'est entendue qu'au passage de son onde de choc, bang compris, sa force selon l'altitude et la distance ; prolonge CAP-07 | M8 |
 | CAP-111 | Objet et onglet créatif des véhicules : chaque véhicule chargé apparaît dans un onglet créatif AXION, rempli depuis les definitions, et se pose dans le monde avec son objet ; un seul objet du moteur porte l'identifiant de la definition, sans registre par definition (ADR-162 D2 inchangé). Promis « dès M5 » par CAP-27 et manqué à la clôture de M5 | M5b |
 | CAP-112 | Vol sans terrain : très haut au-dessus du sol, ou dans une dimension sans terrain, le moteur continue de faire voler un véhicule, ses occupants et ses attaches sans charger ni générer ce qu'il y a dessous, et le sol ne se charge qu'à l'approche ; un terrain non chargé ne compte alors plus comme un mur pour un engin qui en est loin (R-640 amendée au chantier) ; hauteur et conditions décidées dans l'ADR ; prolonge CAP-35 | M5b |
+| CAP-113 | Échelle des distances : par dimension, réglée par le serveur ou par le mod de la dimension, 1 par défaut ; vitesses, compteur, air et son restent en grandeurs réelles, et la distance parcourue en blocs est divisée par l'échelle ; dans l'espace, elle ne s'applique qu'au grand trajet, ce qui est proche (contacts, amarrage, marche à bord, engins voisins) restant à 1 bloc = 1 mètre ; R-102 amendée au chantier, la tenue des deux ensemble décidée dans l'ADR ; prolonge CAP-107 et CAP-82, éprouvée aux échelles spatiales avec CAP-71 | M5b |
 
 Hors périmètre, par décision de Killian du 2026-11-10 : construire en jeu des véhicules ou des objets à partir
 de blocs de Minecraft. AXION importe des modèles 3D (ADR-160 D2).

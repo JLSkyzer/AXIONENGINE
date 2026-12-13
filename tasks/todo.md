@@ -4631,7 +4631,7 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
     - [ ] tranche 3 : sources `body.*` et `joint.*`, `BodyView`, réplication, `/axion sources`
     - [ ] tranche 4 : corps nommé (API, contrôleurs, `SET_BODY_FORCES`, overlay `forces`)
     - [ ] tranche 5 : grille D7, mutations, coûts, T-327, T-415, T-416 sur l'engin sans roue
-  - [ ] 2. origine flottante (CAP-82)
+  - [ ] 2. origine flottante (CAP-82) ; échelle des distances (CAP-113, A102)
   - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)
   - [ ] 4. assiette vue (CAP-80)
   - [ ] 5. chargement de la trajectoire (CAP-35) ; vol sans terrain (CAP-112, A101)
