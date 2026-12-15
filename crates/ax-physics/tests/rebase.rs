@@ -377,7 +377,13 @@ fn la_zone_qui_s_eloigne_rebase_sa_dimension_au_serveur_et_pas_au_client_predit(
             loin.iter().all(|e| e.kind != event_kind::RECOVERED),
             "{mode:?}"
         );
-        let origine = driver.origin(0).expect("monde").origin();
+        // ADR-207 D2 : au serveur, la téléportation lointaine emmène le cube dans la grappe d'arrivée ; son monde est
+        // celui qu'on lit, la grappe de départ restant là jusqu'à la gestion des grappes.
+        let origine = driver
+            .assembly_world_ref(CUBE)
+            .expect("le monde du cube")
+            .origin()
+            .origin();
         match mode {
             SimMode::Server => {
                 assert_eq!(origine, section_origin(origine), "un multiple de 16");

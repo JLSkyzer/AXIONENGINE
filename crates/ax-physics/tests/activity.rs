@@ -53,6 +53,17 @@ fn dort(driver: &mut SimDriver, dimension: u64, body: BodyId) -> bool {
         .expect("le corps existe")
 }
 
+/// [`dort`] pour l'assembly de rang `index`, cherchée dans sa grappe (ADR-207 D1) : au-delà de la distance de fusion,
+/// un corps vit dans un autre monde que la première grappe, et les identifiants de corps sont propres à un monde.
+fn dort_dans_sa_grappe(driver: &SimDriver, index: u32) -> bool {
+    let handle = Handle::new(index, 1);
+    let (_, body) = driver.assembly_body(handle).expect("l'assembly existe");
+    driver
+        .assembly_world_ref(handle)
+        .and_then(|world| world.is_sleeping(body))
+        .expect("le corps existe")
+}
+
 /// Ouvre un tick où la dimension a un joueur par position, et gère l'activité.
 fn tick(driver: &mut SimDriver, dimension: u64, observers: &[[f64; 3]]) -> ActivityReport {
     driver.begin_tick();
@@ -68,7 +79,12 @@ fn t302_hors_du_rayon_de_tout_joueur_un_corps_s_endort_sans_disparaitre() {
     let pres_du_premier = bille(&mut driver, 0, 1, [5.0, 0.0, 0.0]);
     let pres_du_second = bille(&mut driver, 0, 2, [95.0, 0.0, 0.0]);
     let entre_les_deux = bille(&mut driver, 0, 3, [50.0, 0.0, 0.0]);
-    let au_loin = bille(&mut driver, 0, 4, [300.0, 0.0, 0.0]);
+    bille(&mut driver, 0, 4, [300.0, 0.0, 0.0]);
+    // ADR-207 D1 : au-delà de la distance de fusion (128 blocs ici), la quatrième bille a sa propre grappe.
+    assert_ne!(
+        driver.assembly_cluster(Handle::new(4, 1)),
+        driver.assembly_cluster(Handle::new(1, 1))
+    );
 
     let report = tick(&mut driver, 0, &[[0.0; 3], [100.0, 0.0, 0.0]]);
 
@@ -76,9 +92,10 @@ fn t302_hors_du_rayon_de_tout_joueur_un_corps_s_endort_sans_disparaitre() {
     assert!(!dort(&mut driver, 0, pres_du_premier));
     assert!(!dort(&mut driver, 0, pres_du_second));
     assert!(dort(&mut driver, 0, entre_les_deux));
-    assert!(dort(&mut driver, 0, au_loin));
+    assert!(dort_dans_sa_grappe(&driver, 4));
     // Endort, jamais ne supprime.
-    assert_eq!(driver.world_mut(0).unwrap().body_count(), 4);
+    let corps: usize = driver.clusters().iter().map(|grappe| grappe.bodies).sum();
+    assert_eq!(corps, 4);
 }
 
 #[test]
@@ -474,7 +491,7 @@ fn r1430_un_collider_anime_reveille_son_corps_endormi_mais_pas_un_corps_suspendu
     // d'activité, loin de tout joueur, il reste suspendu (ADR-153 D4).
     let mut driver = pilote(32.0, 2048);
     let pres = bille(&mut driver, 0, 1, [0.0; 3]);
-    let loin = bille(&mut driver, 0, 2, [300.0, 0.0, 0.0]);
+    bille(&mut driver, 0, 2, [300.0, 0.0, 0.0]);
     for _ in 0..80 {
         tick(&mut driver, 0, &[[1.0, 0.0, 0.0]]);
         driver.advance_all(1.0 / 20.0);
@@ -483,7 +500,7 @@ fn r1430_un_collider_anime_reveille_son_corps_endormi_mais_pas_un_corps_suspendu
         dort(&mut driver, 0, pres),
         "immobile, la bille s'endort d'elle-même"
     );
-    assert!(dort(&mut driver, 0, loin), "hors de portée, suspendue");
+    assert!(dort_dans_sa_grappe(&driver, 2), "hors de portée, suspendue");
 
     for index in [1, 2] {
         assert!(driver.set_assembly_collider(
@@ -498,7 +515,7 @@ fn r1430_un_collider_anime_reveille_son_corps_endormi_mais_pas_un_corps_suspendu
         !dort(&mut driver, 0, pres),
         "le collider reposé la réveille"
     );
-    assert!(dort(&mut driver, 0, loin), "la suspension tient");
+    assert!(dort_dans_sa_grappe(&driver, 2), "la suspension tient");
 }
 
 /// Une corde de `longueur` blocs entre deux billes, posée sur le monde comme le pilote le fait après avoir résolu les

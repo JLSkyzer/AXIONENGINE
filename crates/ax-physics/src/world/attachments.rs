@@ -240,6 +240,11 @@ impl PhysicsWorld {
         self.push_event(event);
     }
 
+    /// Dit si l'attache `id` vit dans ce monde.
+    pub(crate) fn holds_attachment(&self, id: u32) -> bool {
+        self.attachments.contains_key(&id)
+    }
+
     /// Défait l'attache `id`, sans événement : c'est Java qui la défait. Faux si elle est inconnue.
     pub fn detach(&mut self, id: u32) -> bool {
         let Some(entry) = self.attachments.remove(&id) else {

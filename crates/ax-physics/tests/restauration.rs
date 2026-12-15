@@ -189,7 +189,7 @@ fn adr153_d4_une_assembly_chargee_nait_endormie_et_se_reveille_a_ses_vitesses() 
     let corps_crees = creer(&mut driver);
     let gardes = sauvegarde();
     driver.restore_assembly(0, ASSEMBLY, &corps_crees, &gardes, &[]);
-    driver.suspend_assembly(0, corps_crees[0]);
+    driver.suspend_assembly(ASSEMBLY);
 
     // Endormie : chaque corps dit SUSPENDED, ses vitesses nulles dans l'état, et ne bouge pas.
     driver.set_observers(0, &[]);
@@ -244,7 +244,7 @@ fn adr153_d3_un_joint_restaure_rompu_ou_grippe_ne_s_annonce_pas() {
         },
     ];
     assert!(driver.restore_assembly(0, ASSEMBLY, &corps_crees, &gardes, &joints));
-    driver.suspend_assembly(0, corps_crees[0]);
+    driver.suspend_assembly(ASSEMBLY);
 
     // Endormie, elle rapporte quand même ses joints au premier tick, une fois.
     driver.set_observers(0, &[]);
@@ -336,8 +336,8 @@ fn creer_porte(driver: &mut SimDriver) -> Vec<BodyId> {
 #[test]
 fn adr153_d4_une_assembly_a_racine_fixe_naît_endormie_et_se_reveille() {
     let mut driver = pilote();
-    let corps_crees = creer_porte(&mut driver);
-    driver.suspend_assembly(0, corps_crees[0]);
+    creer_porte(&mut driver);
+    driver.suspend_assembly(ASSEMBLY);
     driver.set_observers(0, &[]);
     driver.manage_activity();
     driver.advance_all(TICK);
@@ -370,7 +370,7 @@ fn adr153_d4_a_portee_d_un_joueur_elle_est_reveillee_par_la_gestion_d_activite()
     let corps_crees = creer(&mut driver);
     let gardes = sauvegarde();
     driver.restore_assembly(0, ASSEMBLY, &corps_crees, &gardes, &[]);
-    driver.suspend_assembly(0, corps_crees[0]);
+    driver.suspend_assembly(ASSEMBLY);
     driver.set_observers(0, &[DVec3::new(10.0, 70.0, -3.0)]);
     let rapport = driver.manage_activity();
     assert_eq!(rapport.woken, 3, "ses trois corps réveillés");

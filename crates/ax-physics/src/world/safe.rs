@@ -24,6 +24,15 @@ pub(super) struct SafeHeld {
     forced: bool,
 }
 
+impl SafeHeld {
+    /// Le même corps dans un autre monde (ADR-207 D1, migration).
+    pub(super) fn remap(&mut self, map: &dyn Fn(BodyId) -> Option<BodyId>) {
+        if let Some(mapped) = map(self.body) {
+            self.body = mapped;
+        }
+    }
+}
+
 impl PhysicsWorld {
     /// Dit si un joueur est aux commandes d'une assembly (`SET_PILOTED`, ADR-192 D5). Faux pour une
     /// assembly inconnue de ce monde.

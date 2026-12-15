@@ -286,6 +286,32 @@ impl Vehicle {
             wheel.reach += shift;
         }
     }
+
+    /// L'assembly du véhicule.
+    pub(super) fn assembly(&self) -> Handle {
+        self.assembly
+    }
+
+    /// Passe le véhicule aux corps d'un autre monde (ADR-207 D1, migration) : chaque corps qu'il désigne prend celui que
+    /// `map` lui donne. Le sol d'un contact qui n'a pas suivi est oublié : le contact se refait au sous-pas suivant.
+    pub(super) fn remap(&mut self, map: &dyn Fn(RigidBodyHandle) -> Option<RigidBodyHandle>) {
+        let keep = |handle: &mut RigidBodyHandle| {
+            if let Some(mapped) = map(*handle) {
+                *handle = mapped;
+            }
+        };
+        self.bodies.iter_mut().for_each(keep);
+        self.carriers.iter_mut().for_each(keep);
+        for (body, _, _) in &mut self.impulses {
+            keep(body);
+        }
+        for (body, _, _) in &mut self.thruster_mounts {
+            keep(body);
+        }
+        for contact in &mut self.contacts {
+            contact.ground = contact.ground.and_then(map);
+        }
+    }
 }
 
 impl PhysicsWorld {

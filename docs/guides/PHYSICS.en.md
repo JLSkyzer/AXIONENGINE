@@ -11,11 +11,10 @@ implementation choices are in the cited ADRs. Options are set in `axion-common.t
   not leave the crate (R-1753). The crate's rustdoc gives a map of its modules.
 - **Server authority.** The simulation runs on the server; the client receives the states and
   interpolates them, without ever integrating itself (INV-02).
-- **One world per dimension**, created when first needed, destroyed when no assembly and no player
-  occupies it any more (R-610). World positions are in double precision; each world simulates in
-  single precision around a floating origin (R-462), see "Far from the origin".
-  The specification plans several worlds per dimension, "clusters", when players are very far
-  apart (ADR-207): they come with slice 2 of this work.
+- **One or more clusters per dimension** (R-610, ADR-207): each cluster is a physics world that
+  gathers what can interact, created when first needed, destroyed when it has neither assembly nor
+  player left. World positions are in double precision; each cluster simulates in single precision
+  around its own floating origin (R-462), see "Far from the origin".
 - **Fixed step** `sim.fixed_dt` (1/60 s by default), at most `sim.max_substeps` substeps per tick.
   Any lag beyond that is dropped, never caught up: no spiral (R-990).
 - **Reproducible** on the same machine and the same binary (R-1020), not from one machine to
@@ -347,10 +346,34 @@ computes **around its own origin** (R-462, ADR-207):
   Nothing is woken up or put to sleep, no velocity changes, no contact is lost; a world position moves
   by at most the rounding of its new coordinate, 0.12 mm 2,048 blocks from the origin (computed).
 
+Two players very far apart cannot both be close to one origin: a dimension therefore has **one
+cluster per group** of players and assemblies that can touch each other (ADR-207 D1).
+
+- Two players, two awake assemblies, or a player and an assembly link up within the **merge
+  distance**, `2 × sim.simulation_radius + 64` blocks (320 by default), step by step. A sleeping
+  assembly joins whatever links near it without linking two others together; an attached set
+  (ADR-171) is always in a single cluster.
+- Two clusters that come closer than that distance **merge** before their members touch: the smaller
+  one moves into the larger. A cluster only **splits** beyond the merge distance plus 64 blocks, so it
+  does not oscillate (starting values, not measured).
+- An assembly that changes cluster arrives as it was in the world: poses, velocities, joints,
+  attachments, vehicle, sleep; only its ongoing contacts are rebuilt on the next step. A sleeper
+  resting on a tile can therefore wake up on arrival, when the tile is put back in its new cluster.
+- A **teleport** that leaves its cluster (`/axion tp`, `/tp`, the API) sends the set into the arrival
+  cluster, a new one if needed, without waiting for a rebase. A **world anchor** stays at its point,
+  near or far: the attachment then pulls, holds or breaks.
+- World tiles and water volumes are kept per dimension and placed in the cluster of the nearest
+  assembly, without being cut again.
+- The active body cap (`budgets.max_active_bodies`) and the governor judge the whole dimension, all
+  clusters included: nothing changes for an administrator. At equal distance from a player the cap
+  keeps the most recently born body: age is counted over the dimension, not the cluster, otherwise
+  a body born in a new cluster would pass for the oldest and be put to sleep first.
+
 None of this is visible from Java or the API: positions, poses, queries and events are in world
-coordinates. Not done yet: several clusters per dimension (two players very far apart still share one
-origin, in the middle of their zone), rebasing a client's predicted world (it keeps the origin it was
-born with), and the per-dimension distance scale (CAP-113).
+coordinates. Two metrics show it: `axion.sim.worlds`, the number of clusters, and
+`axion.sim.cluster_reach`, the largest distance from an assembly body to its cluster's origin, in
+blocks. Not done yet: rebasing a client's predicted world (it keeps the origin it was born with, and a
+single cluster), and the per-dimension distance scale (CAP-113).
 
 ## Degradation
 

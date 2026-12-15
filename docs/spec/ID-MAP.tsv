@@ -98,7 +98,7 @@ ADR-203	ADR		2056	4	5.26 C-34 : Joints & Constraints
 ADR-204	ADR		3314	30	12.1 Positionnement
 ADR-205	ADR		7650	6	M9b — Effets spéciaux (amendement A91)
 ADR-206	ADR		2299	10	5.41 C-50 : Axion Entity
-ADR-207	ADR		687	7	PARTIE 3 : MODÈLE DE DONNÉES CANONIQUE
+ADR-207	ADR		687	8	PARTIE 3 : MODÈLE DE DONNÉES CANONIQUE
 B-01	B	6753	6119	9	30.2 Ce qui est mesuré
 B-02	B	6754	6754	3	30.2 Ce qui est mesuré
 B-03	B	6755	6755	1	30.2 Ce qui est mesuré
@@ -561,7 +561,7 @@ R-443	R	1561	1561	1	5.5 C-05 : Diagnostics & Logging
 R-450	R	1578	1578	2	5.6 C-10 : Native Core
 R-460	R	1586	1586	1	5.7 C-11 : Math
 R-461	R	1587	1587	1	5.7 C-11 : Math
-R-462	R	1588	1588	4	5.7 C-11 : Math
+R-462	R	1588	1588	5	5.7 C-11 : Math
 R-470	R	1596	1596	2	5.8 C-12 : Job System
 R-471	R	1597	1597	1	5.8 C-12 : Job System
 R-472	R	1598	1598	1	5.8 C-12 : Job System
@@ -611,10 +611,10 @@ R-591	R	1973	1973	1	5.21 C-28 : Compilateur de déformation et de structure
 R-592	R	1974	1974	1	5.21 C-28 : Compilateur de déformation et de structure
 R-600	R	1999	1999	1	5.22 C-30 : Scene Graph
 R-601	R	2000	2000	2	5.22 C-30 : Scene Graph
-R-610	R	2020	1588	3	5.23 C-31 : Physics World
+R-610	R	2020	1588	4	5.23 C-31 : Physics World
 R-611	R	2021	2021	1	5.23 C-31 : Physics World
 R-612	R	2022	2022	3	5.23 C-31 : Physics World
-R-613	R	2023	2020	7	5.23 C-31 : Physics World
+R-613	R	2023	2020	8	5.23 C-31 : Physics World
 R-614	R	2024	2024	3	5.23 C-31 : Physics World
 R-615	R	2025	2025	2	5.23 C-31 : Physics World
 R-620	R	2035	2035	1	5.24 C-32 : Collider Builder

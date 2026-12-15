@@ -4517,3 +4517,36 @@ fn adr204_d2_set_parameters_regle_la_poussee_d_un_propulseur_par_son_rang() {
         "le réglage, à son rang : {poussees:?}"
     );
 }
+
+/// ADR-207 D1 : un véhicule qui change de grappe garde ses roues sur ses corps d'arrivée.
+#[test]
+fn adr207_le_vehicule_migre_roule_encore_sur_ses_roues() {
+    let mut depart = monde();
+    let chassis = vehicule(&mut depart, Vec3::new(0.0, 1.2, 0.0), Quat::IDENTITY);
+    depart.set_body_identity(chassis, ASSEMBLY, 0);
+    let mut arrivee = monde();
+    dalle(&mut arrivee, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+    // Un corps déjà là : les handles d'arrivée diffèrent de ceux du départ.
+    arrivee
+        .add_assembly(
+            BodyKind::Static,
+            Vec3::new(15.0, 1.0, 15.0),
+            Quat::IDENTITY,
+            &[collider([0.5, 0.5, 0.5], 1.0, 0.5)],
+        )
+        .expect("corps d'arrivée");
+
+    let migres = depart
+        .transfer_assemblies(&mut arrivee, &[ASSEMBLY])
+        .expect("migration");
+    let chassis = migres[0].1[0];
+    assert!(depart.vehicle_wheels(ASSEMBLY).is_none(), "parti du départ");
+    avancer(&mut arrivee, 4.0);
+    let y = arrivee.pose(chassis).expect("pose").translation.y;
+    assert!(
+        (y - hauteur_equilibre()).abs() < 0.02,
+        "porté par ses roues : hauteur {y}"
+    );
+    let roues = arrivee.vehicle_wheels(ASSEMBLY).expect("véhicule arrivé");
+    assert!(roues.iter().all(|roue| roue.on_ground));
+}

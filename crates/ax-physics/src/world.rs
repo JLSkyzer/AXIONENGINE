@@ -54,6 +54,8 @@ pub use rebase::RebaseError;
 mod safe;
 mod solids;
 pub mod state;
+mod transfer;
+pub use transfer::{AssemblyNode, Migrated, TransferError};
 pub mod vehicles;
 
 /// Plafond par défaut d'événements par tick (§10.7, `physics.max_events_per_tick`).
@@ -394,6 +396,29 @@ pub struct Pose {
     pub rotation: Quat,
 }
 
+/// Le compteur des rangs de naissance de R-613, que les grappes d'une dimension se partagent : un corps né dans une
+/// grappe neuve n'y passe pas pour le plus ancien du plafond de corps actifs.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct BirthClock(std::sync::Arc<AtomicU64>);
+
+impl BirthClock {
+    /// Le rang du prochain corps, que le compteur dépasse ensuite.
+    fn take(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Que les prochains rangs dépassent `next` : les corps venus d'ailleurs restent plus anciens.
+    pub(crate) fn at_least(&self, next: u64) {
+        self.0.fetch_max(next, Ordering::Relaxed);
+    }
+
+    /// Le rang du prochain corps, sans le prendre.
+    #[cfg(test)]
+    pub(crate) fn next(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
 /// Un monde physique — un par dimension (R-610).
 ///
 /// Enveloppe le monde `rapier` (ADR-002) ; aucun de ses types ne franchit cette
@@ -544,8 +569,8 @@ pub struct PhysicsWorld {
     ccd_declared: HashSet<BodyId>,
     /// La masse d'origine des corps dont un réglage a mis la masse à l'échelle (ADR-167 D6).
     mass_origins: HashMap<BodyId, MassProperties>,
-    /// Rang du prochain corps créé.
-    next_birth: u64,
+    /// Le compteur des rangs de naissance, commun aux grappes de la dimension (R-613).
+    birth_clock: BirthClock,
     /// Mouvement des corps éveillés et non fixes juste avant le sous-pas en cours : la
     /// vitesse relative d'un contact se lit là, à l'approche — lue après la résolution,
     /// elle vaudrait zéro au moment même d'un choc (R-615). Relevé à chaque sous-pas ;
@@ -770,7 +795,7 @@ impl PhysicsWorld {
             ccd_threshold: HashMap::new(),
             ccd_declared: HashSet::new(),
             mass_origins: HashMap::new(),
-            next_birth: 0,
+            birth_clock: BirthClock::default(),
             pre_step: HashMap::new(),
             solver_degraded: false,
             stack_watch: HashMap::new(),
@@ -902,8 +927,7 @@ impl PhysicsWorld {
         }
 
         let id = BodyId::from_handle(handle);
-        self.births.insert(id, self.next_birth);
-        self.next_birth += 1;
+        self.births.insert(id, self.birth_clock.take());
         if matches!(kind, BodyKind::Dynamic) && ccd_threshold.is_finite() {
             self.ccd_threshold.insert(id, ccd_threshold);
         }
@@ -3914,6 +3938,12 @@ impl PhysicsWorld {
     /// n'exécute pas l'intégration autoritaire.
     pub fn set_mode(&mut self, mode: SimMode) {
         self.mode = mode;
+    }
+
+    /// Prend le compteur de naissances d'une dimension (R-613) : le plafond de corps actifs garde le plus jeune, et
+    /// « plus jeune » vaut d'une grappe à l'autre. À faire avant que le monde ne reçoive un corps.
+    pub(crate) fn share_birth_clock(&mut self, clock: &BirthClock) {
+        self.birth_clock = clock.clone();
     }
 
     /// Rôle courant de la simulation (C-40).

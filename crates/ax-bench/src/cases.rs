@@ -601,14 +601,16 @@ pub mod vehicles {
 
         /// Un tick du serveur : entrées des conducteurs, gestion d'activité, pas, états et événements.
         pub fn tick(&mut self) {
-            if let Some(world) = self.driver.world_mut(0) {
-                for state in &self.states {
-                    let speed = Vec3::from_array(state.lin_vel).length();
-                    let input = VehicleInput {
-                        throttle: if speed < 3.0 { 0.4 } else { 0.0 },
-                        steer: 1.0,
-                        ..VehicleInput::NONE
-                    };
+            for state in &self.states {
+                let speed = Vec3::from_array(state.lin_vel).length();
+                let input = VehicleInput {
+                    throttle: if speed < 3.0 { 0.4 } else { 0.0 },
+                    steer: 1.0,
+                    ..VehicleInput::NONE
+                };
+                // ADR-207 D1 : chaque véhicule reçoit son entrée dans le monde de sa grappe.
+                let cluster = self.driver.assembly_cluster(state.handle);
+                if let Some(world) = cluster.and_then(|key| self.driver.cluster_world_mut(key)) {
                     world.set_vehicle_input(state.handle, &input, true);
                 }
             }

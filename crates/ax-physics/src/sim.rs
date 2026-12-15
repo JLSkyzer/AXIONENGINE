@@ -30,7 +30,8 @@ use crate::world::vehicles::{
     SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState,
 };
 use crate::world::{
-    AttachEnd, AttachmentSpec, BodyReports, CellMaterials, PhysicsWorld, RebaseError, WorldCounters,
+    AttachEnd, AttachmentSpec, BirthClock, BodyReports, CellMaterials, PhysicsWorld, RebaseError,
+    WorldCounters,
 };
 use ax_math::{DVec3, FloatingOrigin, Quat, Vec3};
 use ax_model::dm::attachments::Attach;
@@ -40,7 +41,7 @@ use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::{BodyDesc, BodyState, PhysicsEvent, PhysicsMaterial, NO_MATERIAL};
 use ax_model::dm::vehicle::{VehicleDesc, VehicleInput, MAX_STORES};
 use ax_vehicle::tuning::Tuning;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Un corps d'une assembly à créer (ADR-151 D2) : son node racine dans l'asset, sa pose dans
 /// le repère de l'assembly — l'identité pour le corps racine —, son type, ses colliders dans
@@ -112,9 +113,81 @@ pub struct SavedJoint {
     pub misalignment: f32,
 }
 
-/// La simulation d'une dimension : son monde, qui porte son origine flottante (R-462, ADR-207).
+/// La simulation d'une grappe (ADR-207 D1) : son monde, qui porte son origine flottante (R-462).
 struct DimensionSim {
     world: PhysicsWorld,
+}
+
+/// La clé d'une grappe : sa dimension, puis son identifiant stable dans la dimension (ADR-207 D1). Les grappes se
+/// parcourent dans cet ordre (C-16, R-1020).
+pub type ClusterKey = (u64, u32);
+
+/// Ce qu'on peut lire d'une grappe (ADR-207 D1, D6) : sa clé, son origine, son nombre de corps d'assemblies et son
+/// étendue, la plus grande distance d'un corps éveillé d'assembly à son origine, en blocs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClusterInfo {
+    /// La dimension.
+    pub dimension: u64,
+    /// L'identifiant de la grappe dans sa dimension.
+    pub cluster: u32,
+    /// L'origine flottante de son monde.
+    pub origin: DVec3,
+    /// Le nombre de corps de ses assemblies.
+    pub bodies: usize,
+    /// La plus grande distance d'un corps d'assembly à l'origine, en blocs ; zéro sans corps.
+    pub reach: f64,
+}
+
+/// L'hystérésis de la séparation (ADR-207 D1) : deux membres d'une même grappe ne se séparent qu'au-delà de la distance
+/// de fusion plus elle, en blocs. Valeur de départ, non mesurée.
+pub const CLUSTER_HYSTERESIS: f64 = 64.0;
+
+/// Une tuile de collision gardée par le pilote, par dimension (ADR-207 D1) : ses colliders déjà découpés, ses boîtes pour
+/// le crochet des faces enfouies et les matériaux de ses cellules, et la grappe où elle est posée.
+#[derive(Debug, Clone)]
+struct StoredTile {
+    colliders: Vec<BodyCollider>,
+    solids: Option<Vec<[f32; 6]>>,
+    cells: Option<CellMaterials>,
+    posed: Option<(u32, BodyId)>,
+}
+
+/// Les volumes de fluide d'une section gardés par le pilote, en coordonnées du monde, et la grappe où ils sont posés.
+#[derive(Debug, Clone)]
+struct StoredFluid {
+    boxes: Vec<(DVec3, DVec3)>,
+    density: f32,
+    posed: Option<u32>,
+}
+
+/// Un nœud de la formation des grappes (ADR-207 D1) : une assembly ou un joueur.
+#[derive(Debug, Clone, Copy)]
+struct ClusterNode {
+    position: DVec3,
+    /// La grappe où il est ; `None` pour un joueur loin de toute assembly.
+    cluster: Option<u32>,
+    /// Il relie : une assembly éveillée, un joueur. Une assembly endormie se rattache sans relier deux autres nœuds.
+    links: bool,
+    /// L'assembly, `None` pour un joueur.
+    assembly: Option<Handle>,
+}
+
+/// Union-find à chemins compressés, sur des indices.
+fn find(parents: &mut [usize], mut node: usize) -> usize {
+    while parents[node] != node {
+        parents[node] = parents[parents[node]];
+        node = parents[node];
+    }
+    node
+}
+
+/// Réunit deux ensembles : le plus petit indice est la racine, ce qui rend le résultat indépendant de l'ordre des unions.
+fn union(parents: &mut [usize], a: usize, b: usize) {
+    let (ra, rb) = (find(parents, a), find(parents, b));
+    if ra != rb {
+        let (low, high) = if ra < rb { (ra, rb) } else { (rb, ra) };
+        parents[high] = low;
+    }
 }
 
 /// L'origine qu'un monde prend pour un contenu au point du monde `anchor` (ADR-207 D2) : le coin de la section 16³
@@ -220,16 +293,23 @@ pub(crate) fn handle_key(handle: Handle) -> u64 {
 /// Tient aussi le routage d'un handle d'assembly vers ses corps et sa dimension,
 /// pour appliquer les commandes de `SimIn` (ADR-114) qui ciblent un handle.
 pub struct SimDriver {
-    dimensions: BTreeMap<u64, DimensionSim>,
-    /// handle → (dimension, corps), le corps racine d'abord (ADR-151 D2). Consultée par
+    /// Les grappes de chaque dimension (ADR-207 D1, R-610), dans l'ordre de leurs clés.
+    dimensions: BTreeMap<ClusterKey, DimensionSim>,
+    /// L'identifiant de la prochaine grappe de chaque dimension : jamais réutilisé.
+    next_cluster: BTreeMap<u64, u32>,
+    /// Le compteur de rangs de naissance de chaque dimension, commun à ses grappes (R-613).
+    birth_clocks: BTreeMap<u64, BirthClock>,
+    /// handle → (grappe, corps), le corps racine d'abord (ADR-151 D2). Consultée par
     /// clé, jamais itérée (R-1020).
-    routes: BTreeMap<u64, (u64, Vec<BodyId>)>,
+    routes: BTreeMap<u64, (ClusterKey, Vec<BodyId>)>,
     /// handle → masse déclarée de l'assembly (`physics.mass`), base du paramètre `mass` (ADR-167 D6). Consultée par
     /// clé, jamais itérée (R-1020).
     assembly_masses: BTreeMap<u64, f32>,
-    /// (dimension, section 16³) → corps statique de la tuile de collision monde
-    /// (C-38). Ordonnée : parcours déterministe (R-1020).
-    tiles: BTreeMap<(u64, [i32; 3]), BodyId>,
+    /// (dimension, section 16³) → tuile de collision monde (C-38), gardée par dimension et posée dans une grappe
+    /// (ADR-207 D1). Ordonnée : parcours déterministe (R-1020).
+    tiles: BTreeMap<(u64, [i32; 3]), StoredTile>,
+    /// (dimension, section 16³) → volumes de fluide (C-38, R-642), gardés de même.
+    fluids: BTreeMap<(u64, [i32; 3]), StoredFluid>,
     /// Table des matériaux de la session (DM-07, ADR-149), reçue par `SET_PHYSICS_MATERIALS`.
     materials: MaterialTable,
     /// Réglages dont naît tout monde (IF-01, ADR-123 §1).
@@ -286,9 +366,12 @@ impl SimDriver {
     pub fn with_settings(settings: SimSettings) -> Self {
         Self {
             dimensions: BTreeMap::new(),
+            next_cluster: BTreeMap::new(),
+            birth_clocks: BTreeMap::new(),
             routes: BTreeMap::new(),
             assembly_masses: BTreeMap::new(),
             tiles: BTreeMap::new(),
+            fluids: BTreeMap::new(),
             materials: MaterialTable::default(),
             settings,
             envs: BTreeMap::new(),
@@ -396,42 +479,132 @@ impl SimDriver {
         world
     }
 
-    /// Rend la simulation d'une dimension qui va recevoir un contenu au point du monde `anchor`, en la créant au
-    /// premier besoin (R-610) depuis les réglages du pilote.
-    ///
-    /// Tant que son monde est **vide** (ni corps ni volume de fluide), son origine suit ce premier contenu (ADR-207 D2,
-    /// précision de la tranche 1) : à plus de 1 024 blocs d'elle, elle se pose au coin de sa section, ce qui ne
-    /// déplace rien ; sinon elle reste (zéro pour un monde neuf). Le contenu se convertit donc en local sans l'arrondi
-    /// d'un `f32` loin de l'origine. Un monde occupé ne se rebase qu'entre deux ticks
-    /// ([`rebase_where_needed`](Self::rebase_where_needed)).
-    fn dimension_mut(&mut self, dimension: u64, anchor: DVec3) -> &mut DimensionSim {
-        if !self.dimensions.contains_key(&dimension) {
-            let sim = DimensionSim {
-                world: self.build_world(dimension),
-            };
-            self.dimensions.insert(dimension, sim);
-        }
-        let sim = self
+    /// La distance de fusion des grappes (ADR-207 D1) : `2 × sim.simulation_radius + 64` blocs. Deux grappes dont des
+    /// membres s'approchent en deçà fusionnent ; deux membres d'une grappe s'en séparent au-delà de cette distance plus
+    /// [`CLUSTER_HYSTERESIS`].
+    #[must_use]
+    pub fn merge_distance(&self) -> f64 {
+        2.0 * f64::from(self.settings.simulation_radius) + 64.0
+    }
+
+    /// Les clés des grappes d'une dimension, dans l'ordre de leurs identifiants.
+    #[must_use]
+    pub fn cluster_keys(&self, dimension: u64) -> Vec<ClusterKey> {
+        self.dimensions
+            .range((dimension, 0)..=(dimension, u32::MAX))
+            .map(|(key, _)| *key)
+            .collect()
+    }
+
+    /// La première grappe d'une dimension, celle que rendent [`world_mut`](Self::world_mut) et
+    /// [`origin`](Self::origin).
+    fn first_cluster(&self, dimension: u64) -> Option<ClusterKey> {
+        self.dimensions
+            .range((dimension, 0)..=(dimension, u32::MAX))
+            .next()
+            .map(|(key, _)| *key)
+    }
+
+    /// Crée une grappe vide dans une dimension, son monde posé sur `origin` (R-610, ADR-207 D1) ; son identifiant n'a
+    /// jamais servi dans la dimension.
+    fn new_cluster(&mut self, dimension: u64, origin: DVec3) -> ClusterKey {
+        let next = self.next_cluster.entry(dimension).or_insert(0);
+        let key = (dimension, *next);
+        *next += 1;
+        let mut world = self.build_world(dimension);
+        world.share_birth_clock(self.birth_clocks.entry(dimension).or_default());
+        // Un monde vide n'a rien à translater : seule une origine au-delà de 2²⁸ blocs (hors de tout monde Minecraft)
+        // serait refusée, et le monde resterait à zéro.
+        let _ = world.rebase(origin);
+        self.dimensions.insert(key, DimensionSim { world });
+        key
+    }
+
+    /// Les corps racines des assemblies des grappes d'une dimension, en coordonnées du monde, avec leur grappe, dans
+    /// l'ordre des grappes puis des assemblies.
+    fn assembly_nodes(&self, dimension: u64) -> Vec<(DVec3, u32)> {
+        let mut nodes = Vec::new();
+        for (key, sim) in self
             .dimensions
-            .get_mut(&dimension)
-            .expect("la dimension vient d'être insérée");
-        let origin = sim.world.origin();
-        if anchor.is_finite()
-            && sim.world.body_count() == 0
-            && sim.world.fluid_volume_count() == 0
-            && origin.needs_rebase(origin.to_local(anchor))
+            .range((dimension, 0)..=(dimension, u32::MAX))
         {
-            // Un monde vide n'a rien à translater : seule une origine au-delà de 2²⁸ blocs (hors de tout monde
-            // Minecraft) serait refusée, et le monde resterait où il est.
-            let _ = sim.world.rebase(section_origin(anchor));
+            let origin = sim.world.origin();
+            for local in sim.world.assembly_root_positions() {
+                nodes.push((origin.to_world(local), key.1));
+            }
         }
-        sim
+        nodes
+    }
+
+    /// La grappe du nœud le plus proche de `point`, et sa distance ; à égalité, le plus petit identifiant.
+    fn nearest_node(nodes: &[(DVec3, u32)], point: DVec3) -> Option<(f64, u32)> {
+        nodes
+            .iter()
+            .map(|(position, cluster)| (position.distance(point), *cluster))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+    }
+
+    /// La grappe qui reçoit un contenu au point du monde `anchor` (ADR-207 D1), créée au premier besoin (R-610).
+    ///
+    /// - Au client prédit, la seule grappe de la dimension : son monde ne se sépare pas avant la tranche 3.
+    /// - Une assembly va dans la grappe d'une assembly à moins de la distance de fusion, la plus proche ; à défaut dans
+    ///   une grappe sans assembly dont le monde est vide ou dont l'origine est à moins de 1 024 blocs d'elle (celle qui
+    ///   porte les tuiles d'ici) ; à défaut dans une grappe neuve, son origine au coin de la section du contenu.
+    /// - Une tuile ou un volume de fluide va dans la grappe de l'assembly la plus proche, sans limite ; à défaut dans la
+    ///   première grappe de la dimension, neuve s'il n'y en a pas.
+    ///
+    /// Tant que son monde est **vide** (ni corps ni volume de fluide), l'origine d'une grappe suit son premier contenu
+    /// (ADR-207 D2, précision de la tranche 1) : à plus de 1 024 blocs d'elle, elle se pose au coin de sa section, ce
+    /// qui ne déplace rien. Le contenu se convertit donc en local sans l'arrondi d'un `f32` loin de l'origine. Un monde
+    /// occupé ne se rebase qu'entre deux ticks ([`rebase_where_needed`](Self::rebase_where_needed)).
+    fn cluster_for(&mut self, dimension: u64, anchor: DVec3, assembly: bool) -> ClusterKey {
+        let key = self.choose_cluster(dimension, anchor, assembly);
+        if let Some(sim) = self.dimensions.get_mut(&key) {
+            let origin = sim.world.origin();
+            if anchor.is_finite()
+                && sim.world.body_count() == 0
+                && sim.world.fluid_volume_count() == 0
+                && origin.needs_rebase(origin.to_local(anchor))
+            {
+                let _ = sim.world.rebase(section_origin(anchor));
+            }
+        }
+        key
+    }
+
+    /// Le choix de [`cluster_for`](Self::cluster_for), sans la naissance sur le premier contenu.
+    fn choose_cluster(&mut self, dimension: u64, anchor: DVec3, assembly: bool) -> ClusterKey {
+        let first = self.first_cluster(dimension);
+        if self.mode != SimMode::Server || !anchor.is_finite() {
+            return first.unwrap_or_else(|| self.new_cluster(dimension, DVec3::ZERO));
+        }
+        let nodes = self.assembly_nodes(dimension);
+        let nearest = Self::nearest_node(&nodes, anchor);
+        if !assembly {
+            return match (nearest, first) {
+                (Some((_, cluster)), _) => (dimension, cluster),
+                (None, Some(first)) => first,
+                (None, None) => self.new_cluster(dimension, section_origin(anchor)),
+            };
+        }
+        if let Some((distance, cluster)) = nearest {
+            if distance < self.merge_distance() {
+                return (dimension, cluster);
+            }
+        }
+        let holder = self.cluster_keys(dimension).into_iter().find(|key| {
+            let world = &self.dimensions[key].world;
+            world.assembly_body_count() == 0
+                && (world.body_count() == 0 && world.fluid_volume_count() == 0
+                    || !world.origin().needs_rebase(world.origin().to_local(anchor)))
+        });
+        holder.unwrap_or_else(|| self.new_cluster(dimension, section_origin(anchor)))
     }
 
     /// Rend le monde d'une dimension, en le créant au premier besoin (R-610).
     ///
     /// `config` et `origin` ne servent qu'à la création — le monde neuf, vide, prend `origin` sans rien déplacer :
-    /// sur une dimension déjà ouverte, le monde existant est rendu tel quel.
+    /// sur une dimension déjà ouverte, le monde de sa première grappe est rendu tel quel.
     ///
     /// # Panics
     /// Si `origin` n'est pas un `f32` exact (au-delà de 2²⁸ blocs) : une origine d'essai l'est toujours.
@@ -441,93 +614,197 @@ impl SimDriver {
         config: PhysicsConfig,
         origin: FloatingOrigin,
     ) -> &mut PhysicsWorld {
-        let mode = self.mode;
-        &mut self
-            .dimensions
-            .entry(dimension)
-            .or_insert_with(|| {
+        let key = match self.first_cluster(dimension) {
+            Some(key) => key,
+            None => {
+                let next = self.next_cluster.entry(dimension).or_insert(0);
+                let key = (dimension, *next);
+                *next += 1;
                 let mut world = PhysicsWorld::new(config);
-                world.set_mode(mode);
+                world.set_mode(self.mode);
+                world.share_birth_clock(self.birth_clocks.entry(dimension).or_default());
                 world
                     .rebase(origin.origin())
                     .expect("un monde vide se pose sur toute origine exacte");
-                DimensionSim { world }
-            })
+                self.dimensions.insert(key, DimensionSim { world });
+                key
+            }
+        };
+        &mut self
+            .dimensions
+            .get_mut(&key)
+            .expect("la grappe existe")
             .world
     }
 
-    /// Rend le monde d'une dimension existante, ou `None`.
+    /// Rend le monde de la première grappe d'une dimension existante, ou `None`.
     #[must_use]
     pub fn world_mut(&mut self, dimension: u64) -> Option<&mut PhysicsWorld> {
-        self.dimensions
-            .get_mut(&dimension)
-            .map(|sim| &mut sim.world)
+        let key = self.first_cluster(dimension)?;
+        self.dimensions.get_mut(&key).map(|sim| &mut sim.world)
     }
 
-    /// L'origine flottante du monde d'une dimension, ou `None` si elle n'en a pas (R-462).
+    /// Rend le monde d'une grappe, ou `None`.
+    #[must_use]
+    pub fn cluster_world(&self, key: ClusterKey) -> Option<&PhysicsWorld> {
+        self.dimensions.get(&key).map(|sim| &sim.world)
+    }
+
+    /// Rend le monde d'une grappe, ou `None`.
+    #[must_use]
+    pub fn cluster_world_mut(&mut self, key: ClusterKey) -> Option<&mut PhysicsWorld> {
+        self.dimensions.get_mut(&key).map(|sim| &mut sim.world)
+    }
+
+    /// La grappe où vit une assembly (ADR-207 D1), ou `None`.
+    #[must_use]
+    pub fn assembly_cluster(&self, handle: Handle) -> Option<ClusterKey> {
+        self.routes.get(&handle_key(handle)).map(|(key, _)| *key)
+    }
+
+    /// Ce qu'on peut lire de chaque grappe, dans l'ordre de leurs clés (ADR-207 D6).
+    #[must_use]
+    pub fn clusters(&self) -> Vec<ClusterInfo> {
+        self.dimensions
+            .iter()
+            .map(|(key, sim)| ClusterInfo {
+                dimension: key.0,
+                cluster: key.1,
+                origin: sim.world.origin().origin(),
+                bodies: sim.world.assembly_body_count(),
+                reach: sim
+                    .world
+                    .assembly_body_positions()
+                    .into_iter()
+                    .map(|local| f64::from(local.length()))
+                    .fold(0.0, f64::max),
+            })
+            .collect()
+    }
+
+    /// L'origine flottante du monde de la première grappe d'une dimension, ou `None` si elle n'en a pas (R-462).
     #[must_use]
     pub fn origin(&self, dimension: u64) -> Option<FloatingOrigin> {
-        self.dimensions
-            .get(&dimension)
-            .map(|sim| sim.world.origin())
+        let key = self.first_cluster(dimension)?;
+        self.dimensions.get(&key).map(|sim| sim.world.origin())
     }
 
-    /// Rebase le monde d'une dimension sur `origin` (ADR-207 D2) : tout son état local est translaté, aucune position
-    /// du monde ne bouge au-delà de l'arrondi de sa nouvelle coordonnée locale. Rend `Ok(false)` pour une dimension
-    /// sans monde.
+    /// Rebase le monde de la première grappe d'une dimension sur `origin` (ADR-207 D2) : tout son état local est
+    /// translaté, aucune position du monde ne bouge au-delà de l'arrondi de sa nouvelle coordonnée locale. Rend
+    /// `Ok(false)` pour une dimension sans monde.
     ///
     /// # Errors
     /// [`RebaseError`] du monde ; rien n'a alors changé.
     pub fn rebase_dimension(&mut self, dimension: u64, origin: DVec3) -> Result<bool, RebaseError> {
-        match self.dimensions.get_mut(&dimension) {
+        let Some(key) = self.first_cluster(dimension) else {
+            return Ok(false);
+        };
+        match self.dimensions.get_mut(&key) {
             Some(sim) => sim.world.rebase(origin).map(|()| true),
             None => Ok(false),
         }
     }
 
-    /// Rebase chaque dimension dont la zone s'est écartée de plus de 1 024 blocs de son origine (R-462, ADR-207 D2) :
-    /// la nouvelle origine est le coin de la section qui contient le centre de la zone (observateurs du tick, corps
-    /// éveillés des assemblies). À appeler entre deux ticks, après la récolte de `SIM_OUT` ; rend le nombre de
-    /// dimensions rebasées.
+    /// La grappe de chaque observateur d'une dimension (ADR-207 D1) : celle de l'assembly la plus proche à moins de la
+    /// distance de fusion plus l'hystérésis ; `None` loin de toute assembly. Une dimension sans assembly met tous ses
+    /// observateurs dans sa première grappe.
+    fn observer_clusters(
+        &self,
+        dimension: u64,
+        nodes: &[(DVec3, u32)],
+    ) -> Vec<(DVec3, Option<u32>)> {
+        let observers = self
+            .observers
+            .get(&dimension)
+            .map_or(&[][..], Vec::as_slice);
+        let first = self.first_cluster(dimension).map(|key| key.1);
+        let reach = self.merge_distance() + CLUSTER_HYSTERESIS;
+        observers
+            .iter()
+            .map(|observer| {
+                let cluster = if nodes.is_empty() {
+                    first
+                } else {
+                    Self::nearest_node(nodes, *observer)
+                        .filter(|(distance, _)| *distance <= reach)
+                        .map(|(_, cluster)| cluster)
+                };
+                (*observer, cluster)
+            })
+            .collect()
+    }
+
+    /// Rebase chaque grappe dont la zone s'est écartée de plus de 1 024 blocs de son origine (R-462, ADR-207 D2) :
+    /// la nouvelle origine est le coin de la section qui contient le centre de la zone (ses observateurs du tick, les
+    /// corps éveillés de ses assemblies). À appeler entre deux ticks, après la récolte de `SIM_OUT` et la gestion des
+    /// grappes ; rend le nombre de grappes rebasées.
     ///
-    /// Au serveur seulement en tranche 1 : le monde prédit d'un client rejoue des pas par la même collecte, et ne doit
-    /// jamais se rebaser pendant un rejeu (ADR-207 D4, tranche 3). Ses mondes gardent l'origine de leur naissance.
+    /// Au serveur seulement : le monde prédit d'un client rejoue des pas par la même collecte, et ne doit jamais se
+    /// rebaser pendant un rejeu (ADR-207 D4, tranche 3). Ses mondes gardent l'origine de leur naissance.
     pub fn rebase_where_needed(&mut self) -> usize {
         if self.mode != SimMode::Server {
             return 0;
         }
+        let dimensions: BTreeSet<u64> = self.dimensions.keys().map(|key| key.0).collect();
         let mut rebased = 0;
-        for (dimension, sim) in &mut self.dimensions {
-            let observers = self.observers.get(dimension).map_or(&[][..], Vec::as_slice);
-            let origin = sim.world.origin();
-            let bodies: Vec<DVec3> = sim
-                .world
-                .awake_assembly_positions()
-                .into_iter()
-                .map(|local| origin.to_world(local))
-                .collect();
-            let Some(center) = zone_center(observers, &bodies) else {
-                continue;
-            };
-            if origin.needs_rebase(origin.to_local(center))
-                && sim.world.rebase(section_origin(center)).is_ok()
-            {
-                rebased += 1;
+        for dimension in dimensions {
+            let nodes = self.assembly_nodes(dimension);
+            let observers = self.observer_clusters(dimension, &nodes);
+            for key in self.cluster_keys(dimension) {
+                let sim = self
+                    .dimensions
+                    .get_mut(&key)
+                    .expect("une grappe de la dimension");
+                let origin = sim.world.origin();
+                let bodies: Vec<DVec3> = sim
+                    .world
+                    .awake_assembly_positions()
+                    .into_iter()
+                    .map(|local| origin.to_world(local))
+                    .collect();
+                let watched: Vec<DVec3> = observers
+                    .iter()
+                    .filter(|(_, cluster)| *cluster == Some(key.1))
+                    .map(|(position, _)| *position)
+                    .collect();
+                let Some(center) = zone_center(&watched, &bodies) else {
+                    continue;
+                };
+                if origin.needs_rebase(origin.to_local(center))
+                    && sim.world.rebase(section_origin(center)).is_ok()
+                {
+                    rebased += 1;
+                }
             }
         }
         rebased
     }
 
-    /// Détruit la simulation d'une dimension (R-610) ; rend vrai si elle existait. Ses
-    /// compteurs restent dans les totaux de [`counters`](Self::counters), son
-    /// environnement dans le pilote.
+    /// Détruit les grappes d'une dimension (R-610) ; rend vrai si elle en avait. Leurs compteurs restent dans les
+    /// totaux de [`counters`](Self::counters), son environnement, ses tuiles et ses volumes de fluide dans le pilote.
     pub fn remove_dimension(&mut self, dimension: u64) -> bool {
-        match self.dimensions.remove(&dimension) {
-            Some(sim) => {
-                self.retired += sim.world.counters();
-                true
+        let keys = self.cluster_keys(dimension);
+        for key in &keys {
+            self.remove_cluster(*key);
+        }
+        !keys.is_empty()
+    }
+
+    /// Détruit une grappe ; ses tuiles et ses volumes de fluide restent gardés, à reposer.
+    fn remove_cluster(&mut self, key: ClusterKey) {
+        if let Some(sim) = self.dimensions.remove(&key) {
+            self.retired += sim.world.counters();
+        }
+        let sections = (key.0, [i32::MIN; 3])..=(key.0, [i32::MAX; 3]);
+        for tile in self.tiles.range_mut(sections.clone()).map(|(_, tile)| tile) {
+            if tile.posed.is_some_and(|(cluster, _)| cluster == key.1) {
+                tile.posed = None;
             }
-            None => false,
+        }
+        for fluid in self.fluids.range_mut(sections).map(|(_, fluid)| fluid) {
+            if fluid.posed == Some(key.1) {
+                fluid.posed = None;
+            }
         }
     }
 
@@ -540,25 +817,35 @@ impl SimDriver {
     /// tuiles d'une dimension sans assembly ; le natif ne détruit donc jamais ce que Java
     /// croit encore posé. Rend le nombre de mondes détruits.
     pub fn release_idle_dimensions(&mut self) -> usize {
-        let idle: Vec<u64> = self
+        let idle: Vec<ClusterKey> = self
             .dimensions
             .iter()
-            .filter(|(dimension, sim)| {
-                !self.observers.contains_key(dimension)
+            .filter(|(key, sim)| {
+                !self.observers.contains_key(&key.0)
                     && sim.world.body_count() == 0
                     && sim.world.fluid_volume_count() == 0
             })
-            .map(|(&dimension, _)| dimension)
+            .map(|(&key, _)| key)
             .collect();
-        for &dimension in &idle {
-            self.remove_dimension(dimension);
+        for &key in &idle {
+            self.remove_cluster(key);
         }
         idle.len()
     }
 
-    /// Nombre de dimensions actives.
+    /// Nombre de dimensions qui ont au moins une grappe.
     #[must_use]
     pub fn dimension_count(&self) -> usize {
+        self.dimensions
+            .keys()
+            .map(|key| key.0)
+            .collect::<BTreeSet<_>>()
+            .len()
+    }
+
+    /// Nombre de grappes, toutes dimensions confondues : les mondes physiques (R-610, ADR-207 D1).
+    #[must_use]
+    pub fn cluster_count(&self) -> usize {
         self.dimensions.len()
     }
 
@@ -667,9 +954,50 @@ impl SimDriver {
             }
         }
 
-        let world_origin = section_corner(section);
-        let sim = self.dimension_mut(dimension, world_origin);
-        let local = sim.world.origin().to_local(world_origin);
+        self.store_tile(
+            dimension,
+            section,
+            StoredTile {
+                colliders,
+                solids: Some(solids),
+                cells: None,
+                posed: None,
+            },
+        )
+    }
+
+    /// Garde une tuile pour sa dimension et la pose dans la grappe qui doit la porter (ADR-207 D1) ; faux, sans rien
+    /// garder, si son monde la refuse.
+    fn store_tile(&mut self, dimension: u64, section: [i32; 3], tile: StoredTile) -> bool {
+        let key = self.cluster_for(dimension, section_corner(section), false);
+        self.tiles.insert((dimension, section), tile);
+        if self.pose_tile(dimension, section, key.1) {
+            true
+        } else {
+            self.tiles.remove(&(dimension, section));
+            false
+        }
+    }
+
+    /// Pose une tuile gardée dans une grappe, sans redécouper : ses colliders tels quels, son matériau repris de la table
+    /// de la session. Faux si la grappe n'existe pas ou que son monde la refuse.
+    fn pose_tile(&mut self, dimension: u64, section: [i32; 3], cluster: u32) -> bool {
+        let Some(tile) = self.tiles.get(&(dimension, section)) else {
+            return false;
+        };
+        let colliders: Vec<BodyCollider> = tile
+            .colliders
+            .iter()
+            .map(|collider| BodyCollider {
+                material: self.resolve_material(collider.material),
+                ..collider.clone()
+            })
+            .collect();
+        let (solids, cells) = (tile.solids.clone(), tile.cells.clone());
+        let Some(sim) = self.dimensions.get_mut(&(dimension, cluster)) else {
+            return false;
+        };
+        let local = sim.world.origin().to_local(section_corner(section));
         let Ok(body) = sim
             .world
             .add_assembly(BodyKind::Static, local, Quat::IDENTITY, &colliders)
@@ -678,10 +1006,116 @@ impl SimDriver {
         };
         sim.world
             .set_collision_groups(body, CollisionGroups::WORLD_TILE);
-        sim.world.set_world_solids(body, section, solids);
-        self.tiles.insert((dimension, section), body);
-        self.wake_vehicles_at_tile(dimension, section);
+        if let Some(solids) = solids {
+            sim.world.set_world_solids(body, section, solids);
+        }
+        if let Some(cells) = cells {
+            sim.world.set_cell_materials(body, cells);
+        }
+        if let Some(tile) = self.tiles.get_mut(&(dimension, section)) {
+            tile.posed = Some((cluster, body));
+        }
+        self.wake_vehicles_at_tile((dimension, cluster), section);
         true
+    }
+
+    /// Retire une tuile de la grappe qui la porte ; elle reste gardée.
+    fn unpose_tile(&mut self, dimension: u64, section: [i32; 3]) {
+        let Some((cluster, body)) = self
+            .tiles
+            .get_mut(&(dimension, section))
+            .and_then(|tile| tile.posed.take())
+        else {
+            return;
+        };
+        if let Some(sim) = self.dimensions.get_mut(&(dimension, cluster)) {
+            sim.world.remove_body(body);
+        }
+        self.wake_vehicles_at_tile((dimension, cluster), section);
+    }
+
+    /// Pose des volumes de fluide gardés dans une grappe, ramenés au repère local de son monde.
+    fn pose_fluid(&mut self, dimension: u64, section: [i32; 3], cluster: u32) -> bool {
+        let Some(fluid) = self.fluids.get(&(dimension, section)) else {
+            return false;
+        };
+        let Some(sim) = self.dimensions.get_mut(&(dimension, cluster)) else {
+            return false;
+        };
+        let origin = sim.world.origin();
+        let volumes: Vec<FluidVolume> = fluid
+            .boxes
+            .iter()
+            .map(|(min, max)| FluidVolume {
+                min: origin.to_local(*min),
+                max: origin.to_local(*max),
+                density: fluid.density,
+            })
+            .collect();
+        sim.world.set_fluid_volumes(section, volumes);
+        if let Some(fluid) = self.fluids.get_mut(&(dimension, section)) {
+            fluid.posed = Some(cluster);
+        }
+        true
+    }
+
+    /// Retire des volumes de fluide de la grappe qui les porte ; ils restent gardés.
+    fn unpose_fluid(&mut self, dimension: u64, section: [i32; 3]) {
+        if let Some(cluster) = self
+            .fluids
+            .get_mut(&(dimension, section))
+            .and_then(|fluid| fluid.posed.take())
+        {
+            if let Some(sim) = self.dimensions.get_mut(&(dimension, cluster)) {
+                sim.world.remove_fluid_volumes(section);
+            }
+        }
+    }
+
+    /// Repose les tuiles et les volumes de fluide d'une dimension dans la grappe de l'assembly la plus proche de leur
+    /// section (ADR-207 D1), à égalité la plus petite ; ceux qui y sont déjà ne bougent pas, et une dimension d'une
+    /// seule grappe y pose tout. Rend le nombre de sections reposées.
+    fn reassign_world_content(&mut self, dimension: u64) -> usize {
+        let keys = self.cluster_keys(dimension);
+        let Some(&first) = keys.first() else {
+            return 0;
+        };
+        let nodes = if keys.len() > 1 {
+            self.assembly_nodes(dimension)
+        } else {
+            Vec::new()
+        };
+        let wanted = |section: [i32; 3]| {
+            let center = section_corner(section) + DVec3::splat(8.0);
+            Self::nearest_node(&nodes, center).map_or(first.1, |(_, cluster)| cluster)
+        };
+        let sections = (dimension, [i32::MIN; 3])..=(dimension, [i32::MAX; 3]);
+        let tiles: Vec<([i32; 3], u32)> = self
+            .tiles
+            .range(sections.clone())
+            .filter_map(|((_, section), tile)| {
+                let target = wanted(*section);
+                (tile.posed.map(|(cluster, _)| cluster) != Some(target))
+                    .then_some((*section, target))
+            })
+            .collect();
+        let fluids: Vec<([i32; 3], u32)> = self
+            .fluids
+            .range(sections)
+            .filter_map(|((_, section), fluid)| {
+                let target = wanted(*section);
+                (fluid.posed != Some(target)).then_some((*section, target))
+            })
+            .collect();
+        for (section, target) in &tiles {
+            self.unpose_tile(dimension, *section);
+            self.pose_tile(dimension, *section, *target);
+        }
+        for (section, target) in &fluids {
+            self.unpose_fluid(dimension, *section);
+            self.pose_fluid(dimension, *section, *target);
+        }
+        tiles.len() + fluids.len()
     }
 
     /// Donne à un champ de hauteurs posé le matériau de chacune de ses cellules (ADR-180
@@ -697,9 +1131,10 @@ impl SimDriver {
         scale: [f32; 3],
         cells: Vec<ContactMaterial>,
     ) {
-        let Some(&body) = self.tiles.get(&(dimension, section)) else {
+        let Some(tile) = self.tiles.get(&(dimension, section)) else {
             return;
         };
+        let posed = tile.posed;
         let (across, along) = (
             cols.saturating_sub(1) as usize,
             rows.saturating_sub(1) as usize,
@@ -710,8 +1145,14 @@ impl SimDriver {
         let Some(cells) = CellMaterials::new(across, [scale[0], scale[2]], cells) else {
             return;
         };
-        if let Some(sim) = self.dimensions.get_mut(&dimension) {
-            sim.world.set_cell_materials(body, cells);
+        if let Some((cluster, body)) = posed {
+            if let Some(sim) = self.dimensions.get_mut(&(dimension, cluster)) {
+                sim.world.set_cell_materials(body, cells.clone());
+            }
+        }
+        // Gardés avec la tuile : une grappe qui la repose les lui rend (ADR-207 D1).
+        if let Some(tile) = self.tiles.get_mut(&(dimension, section)) {
+            tile.cells = Some(cells);
         }
     }
 
@@ -763,39 +1204,33 @@ impl SimDriver {
             rotation: Quat::IDENTITY,
         };
 
-        let world_origin = section_corner(section);
-        let sim = self.dimension_mut(dimension, world_origin);
-        let local = sim.world.origin().to_local(world_origin);
         // Un champ invalide fait échouer `add_assembly` (validé par `shared_shape_of`) :
         // la tuile reste retirée, aucun corps n'entre.
-        let Ok(body) = sim
-            .world
-            .add_assembly(BodyKind::Static, local, Quat::IDENTITY, &[collider])
-        else {
-            return false;
-        };
-        sim.world
-            .set_collision_groups(body, CollisionGroups::WORLD_TILE);
-        self.tiles.insert((dimension, section), body);
-        self.wake_vehicles_at_tile(dimension, section);
-        true
+        self.store_tile(
+            dimension,
+            section,
+            StoredTile {
+                colliders: vec![collider],
+                solids: None,
+                cells: None,
+                posed: None,
+            },
+        )
     }
 
     /// Retire la tuile de collision d'une section ; rend vrai si elle existait.
     pub fn remove_world_tile(&mut self, dimension: u64, section: [i32; 3]) -> bool {
-        let Some(body) = self.tiles.remove(&(dimension, section)) else {
+        if !self.tiles.contains_key(&(dimension, section)) {
             return false;
-        };
-        if let Some(sim) = self.dimensions.get_mut(&dimension) {
-            sim.world.remove_body(body);
         }
-        self.wake_vehicles_at_tile(dimension, section);
+        self.unpose_tile(dimension, section);
+        self.tiles.remove(&(dimension, section));
         true
     }
 
     /// ADR-159 D3 : une tuile qui change réveille les véhicules à sa portée.
-    fn wake_vehicles_at_tile(&mut self, dimension: u64, section: [i32; 3]) {
-        let Some(sim) = self.dimensions.get_mut(&dimension) else {
+    fn wake_vehicles_at_tile(&mut self, key: ClusterKey, section: [i32; 3]) {
+        let Some(sim) = self.dimensions.get_mut(&key) else {
             return;
         };
         let corner = DVec3::new(
@@ -822,17 +1257,31 @@ impl SimDriver {
         thrusters: &[ThrusterMount],
         groups: CollisionGroups,
     ) {
-        if let Some(sim) = self.dimensions.get_mut(&dimension) {
+        if let Some(sim) = self.handle_sim_mut(dimension, handle) {
             sim.world
                 .attach_vehicle(handle, bodies, desc, mounts, surfaces, thrusters, groups);
         }
     }
 
+    /// La grappe d'une assembly de la dimension `dimension`, ou `None` si elle n'y vit pas.
+    fn handle_sim(&self, dimension: u64, handle: Handle) -> Option<&DimensionSim> {
+        let (key, _) = self.routes.get(&handle_key(handle))?;
+        (key.0 == dimension).then_some(())?;
+        self.dimensions.get(key)
+    }
+
+    /// [`handle_sim`](Self::handle_sim), modifiable.
+    fn handle_sim_mut(&mut self, dimension: u64, handle: Handle) -> Option<&mut DimensionSim> {
+        let (key, _) = self.routes.get(&handle_key(handle))?;
+        let key = *key;
+        (key.0 == dimension).then_some(())?;
+        self.dimensions.get_mut(&key)
+    }
+
     /// L'état des roues d'un véhicule, ou `None` s'il n'y en a pas (ADR-159).
     #[must_use]
     pub fn vehicle_wheels(&self, dimension: u64, handle: Handle) -> Option<&[WheelState]> {
-        self.dimensions
-            .get(&dimension)?
+        self.handle_sim(dimension, handle)?
             .world
             .vehicle_wheels(handle)
     }
@@ -840,8 +1289,7 @@ impl SimDriver {
     /// Le moteur, la boîte et la direction d'un véhicule, ou `None` s'il n'y en a pas (ADR-159).
     #[must_use]
     pub fn vehicle_telemetry(&self, dimension: u64, handle: Handle) -> Option<VehicleTelemetry> {
-        self.dimensions
-            .get(&dimension)?
+        self.handle_sim(dimension, handle)?
             .world
             .vehicle_telemetry(handle)
     }
@@ -852,10 +1300,23 @@ impl SimDriver {
         self.tiles.len()
     }
 
-    /// Le corps de la tuile de collision d'une section, s'il y en a une.
+    /// Le corps de la tuile de collision d'une section, s'il y en a une de posée.
     #[must_use]
     pub fn world_tile_body(&self, dimension: u64, section: [i32; 3]) -> Option<BodyId> {
-        self.tiles.get(&(dimension, section)).copied()
+        self.world_tile_posed(dimension, section)
+            .map(|(_, body)| body)
+    }
+
+    /// La grappe qui porte la tuile d'une section et son corps, si elle est posée (ADR-207 D1).
+    #[must_use]
+    pub fn world_tile_posed(&self, dimension: u64, section: [i32; 3]) -> Option<(u32, BodyId)> {
+        self.tiles.get(&(dimension, section))?.posed
+    }
+
+    /// La grappe qui porte les volumes de fluide d'une section, s'ils sont posés (ADR-207 D1).
+    #[must_use]
+    pub fn world_fluid_posed(&self, dimension: u64, section: [i32; 3]) -> Option<u32> {
+        self.fluids.get(&(dimension, section))?.posed
     }
 
     /// La dimension et le corps racine d'une assembly, si elle existe : celui que l'entité
@@ -864,7 +1325,7 @@ impl SimDriver {
     pub fn assembly_body(&self, handle: Handle) -> Option<(u64, BodyId)> {
         self.routes
             .get(&handle_key(handle))
-            .and_then(|(dimension, bodies)| bodies.first().map(|body| (*dimension, *body)))
+            .and_then(|(key, bodies)| bodies.first().map(|body| (key.0, *body)))
     }
 
     /// La dimension et les corps d'une assembly, le corps racine d'abord (ADR-151 D2).
@@ -872,7 +1333,14 @@ impl SimDriver {
     pub fn assembly_bodies(&self, handle: Handle) -> Option<(u64, &[BodyId])> {
         self.routes
             .get(&handle_key(handle))
-            .map(|(dimension, bodies)| (*dimension, bodies.as_slice()))
+            .map(|(key, bodies)| (key.0, bodies.as_slice()))
+    }
+
+    /// Le monde où vit une assembly (ADR-207 D1), ou `None`.
+    #[must_use]
+    pub fn assembly_world_ref(&self, handle: Handle) -> Option<&PhysicsWorld> {
+        let (key, _) = self.routes.get(&handle_key(handle))?;
+        self.dimensions.get(key).map(|sim| &sim.world)
     }
 
     /// Lance un rayon contre les seuls corps d'une assembly (ADR-158 D2), en coordonnées monde
@@ -904,14 +1372,16 @@ impl SimDriver {
     /// (R-650).
     #[must_use]
     pub fn box_touches_assembly(&self, dimension: u64, min: DVec3, max: DVec3) -> bool {
-        let Some(sim) = self.dimensions.get(&dimension) else {
-            return false;
-        };
         let half = (max - min) * 0.5;
         #[allow(clippy::cast_possible_truncation)] // une demi-largeur de boîte d'entité, en blocs
         let half_extents = [half.x as f32, half.y as f32, half.z as f32];
-        sim.world
-            .box_touches_assembly(sim.world.origin().to_local(min + half), half_extents)
+        // ADR-207 D1 : chaque grappe de la dimension est interrogée, chacune dans son repère.
+        self.dimensions
+            .range((dimension, 0)..=(dimension, u32::MAX))
+            .any(|(_, sim)| {
+                sim.world
+                    .box_touches_assembly(sim.world.origin().to_local(min + half), half_extents)
+            })
     }
 
     /// Dit si une assembly existe.
@@ -972,25 +1442,16 @@ impl SimDriver {
         boxes: &[[f32; 6]],
         density: f32,
     ) -> bool {
-        let sim = self.dimension_mut(dimension, section_corner(section));
         // Une densité non finie ou non positive n'est pas un fluide : on retire.
         if !density.is_finite() || density <= 0.0 {
-            sim.world.remove_fluid_volumes(section);
+            self.remove_world_fluid_tile(dimension, section);
             return false;
         }
-        let section_origin = DVec3::new(
-            f64::from(section[0]) * 16.0,
-            f64::from(section[1]) * 16.0,
-            f64::from(section[2]) * 16.0,
-        );
+        let corner = section_corner(section);
         let mut volumes = Vec::with_capacity(boxes.len());
         for b in boxes {
-            let min = sim.world.origin().to_local(
-                section_origin + DVec3::new(f64::from(b[0]), f64::from(b[1]), f64::from(b[2])),
-            );
-            let max = sim.world.origin().to_local(
-                section_origin + DVec3::new(f64::from(b[3]), f64::from(b[4]), f64::from(b[5])),
-            );
+            let min = corner + DVec3::new(f64::from(b[0]), f64::from(b[1]), f64::from(b[2]));
+            let max = corner + DVec3::new(f64::from(b[3]), f64::from(b[4]), f64::from(b[5]));
             // Une boîte dégénérée ou non finie est ignorée, pas toute la tuile.
             if !min.is_finite() || !max.is_finite() {
                 continue;
@@ -998,30 +1459,35 @@ impl SimDriver {
             if max.x <= min.x || max.y <= min.y || max.z <= min.z {
                 continue;
             }
-            volumes.push(FluidVolume { min, max, density });
+            volumes.push((min, max));
         }
         if volumes.is_empty() {
-            sim.world.remove_fluid_volumes(section);
+            self.remove_world_fluid_tile(dimension, section);
             return false;
         }
-        sim.world.set_fluid_volumes(section, volumes);
-        true
+        let key = self.cluster_for(dimension, corner, false);
+        self.unpose_fluid(dimension, section);
+        self.fluids.insert(
+            (dimension, section),
+            StoredFluid {
+                boxes: volumes,
+                density,
+                posed: None,
+            },
+        );
+        self.pose_fluid(dimension, section, key.1)
     }
 
     /// Retire les volumes de fluide d'une section ; rend vrai s'ils existaient.
     pub fn remove_world_fluid_tile(&mut self, dimension: u64, section: [i32; 3]) -> bool {
-        self.dimensions
-            .get_mut(&dimension)
-            .is_some_and(|sim| sim.world.remove_fluid_volumes(section))
+        self.unpose_fluid(dimension, section);
+        self.fluids.remove(&(dimension, section)).is_some()
     }
 
     /// Nombre de sections portant des volumes de fluide, toutes dimensions confondues.
     #[must_use]
     pub fn world_fluid_tile_count(&self) -> usize {
-        self.dimensions
-            .values()
-            .map(|sim| sim.world.fluid_volume_count())
-            .sum()
+        self.fluids.len()
     }
 
     /// Ouvre un tick : remet à zéro l'état qui ne vaut que pour un tick. Une dimension
@@ -1052,12 +1518,38 @@ impl SimDriver {
     /// cinématique, posé et lancé à sa vitesse ; une entité qui ne l'est plus perd le sien ;
     /// une dimension sans déclaration n'en garde aucun. N'ouvre aucun monde : sans
     /// assembly, une entité n'a rien à heurter.
+    ///
+    /// ADR-207 D1 : une entité prend corps dans la grappe de l'assembly la plus proche d'elle ; une dimension d'une
+    /// seule grappe les y met toutes.
     pub fn sync_entity_proxies(&mut self) {
-        for (dimension, sim) in &mut self.dimensions {
+        let keys: Vec<ClusterKey> = self.dimensions.keys().copied().collect();
+        let mut nodes: BTreeMap<u64, Vec<(DVec3, u32)>> = BTreeMap::new();
+        for key in &keys {
+            if !nodes.contains_key(&key.0) && self.cluster_keys(key.0).len() > 1 {
+                nodes.insert(key.0, self.assembly_nodes(key.0));
+            }
+        }
+        for key in keys {
             let declared = self
                 .proxy_declarations
-                .get(dimension)
+                .get(&key.0)
                 .map_or(&[][..], Vec::as_slice);
+            let mine: Vec<EntityProxy>;
+            let declared = match nodes.get(&key.0) {
+                Some(nodes) => {
+                    mine = declared
+                        .iter()
+                        .filter(|proxy| {
+                            Self::nearest_node(nodes, proxy.center)
+                                .is_none_or(|(_, cluster)| cluster == key.1)
+                        })
+                        .copied()
+                        .collect();
+                    &mine[..]
+                }
+                None => declared,
+            };
+            let sim = self.dimensions.get_mut(&key).expect("une grappe existante");
             sim.world.sync_entity_proxies(declared, &sim.world.origin());
         }
     }
@@ -1107,7 +1599,12 @@ impl SimDriver {
             .sum();
         let limits = self.activity_limits();
         let mut candidates = Vec::new();
-        for (&dimension, sim) in &mut self.dimensions {
+        // ADR-207 D1 : chaque grappe se relève sous le rang de sa clé ; le rayon se mesure depuis tous les joueurs de
+        // sa dimension, le plafond se juge sur toutes les grappes.
+        let keys: Vec<ClusterKey> = self.dimensions.keys().copied().collect();
+        for (rank, sim) in self.dimensions.values_mut().enumerate() {
+            let dimension = keys[rank].0;
+            let rank = rank as u64;
             let positions = self
                 .observers
                 .get(&dimension)
@@ -1117,8 +1614,7 @@ impl SimDriver {
                 positions.iter().map(|position| origin.to_local(*position)),
                 limits.nominal_radius,
             );
-            sim.world
-                .survey_activity(dimension, &observers, &mut candidates);
+            sim.world.survey_activity(rank, &observers, &mut candidates);
         }
 
         // R-613 compte des corps : une assembly pèse tous les siens (ADR-151 D2).
@@ -1154,7 +1650,11 @@ impl SimDriver {
         }
         for (index, decision) in decisions {
             let candidate = &candidates[index];
-            let Some(sim) = self.dimensions.get_mut(&candidate.dimension) else {
+            let Some(sim) = usize::try_from(candidate.dimension)
+                .ok()
+                .and_then(|rank| keys.get(rank))
+                .and_then(|key| self.dimensions.get_mut(key))
+            else {
                 continue;
             };
             match decision {
@@ -1278,14 +1778,24 @@ impl SimDriver {
         mask: u64,
         max_segments: u32,
     ) -> DebugSelection {
-        let Some(sim) = self.dimensions.get(&dimension) else {
-            return DebugSelection::default();
-        };
-        let mut drafts = sim.world.debug_drafts(&sim.world.origin(), camera, mask);
-        if mask & overlay::WORLD_TILES != 0 {
-            let sections = (dimension, [i32::MIN; 3])..=(dimension, [i32::MAX; 3]);
-            for id in self.tiles.range(sections).map(|(_, id)| *id) {
-                drafts.extend(sim.world.tile_draft(id, &sim.world.origin(), camera));
+        // ADR-207 D1 : les plages de toutes les grappes de la dimension, chacune dans son repère.
+        let mut drafts = Vec::new();
+        for (key, sim) in self
+            .dimensions
+            .range((dimension, 0)..=(dimension, u32::MAX))
+        {
+            drafts.extend(sim.world.debug_drafts(&sim.world.origin(), camera, mask));
+            if mask & overlay::WORLD_TILES != 0 {
+                let sections = (dimension, [i32::MIN; 3])..=(dimension, [i32::MAX; 3]);
+                for (cluster, id) in self
+                    .tiles
+                    .range(sections)
+                    .filter_map(|(_, tile)| tile.posed)
+                {
+                    if cluster == key.1 {
+                        drafts.extend(sim.world.tile_draft(id, &sim.world.origin(), camera));
+                    }
+                }
             }
         }
         select_drafts(drafts, camera, max_segments)
@@ -1321,7 +1831,17 @@ impl SimDriver {
     /// dans une seule dimension : l'enregistrer dans une autre recommence son routage.
     ///
     /// `CREATE_ASSEMBLY` y passe ; les tests s'en servent pour poser des corps routables.
+    ///
+    /// Le corps est dans le monde de la première grappe de la dimension, celui que rend
+    /// [`world_mut`](Self::world_mut).
     pub fn register_body(&mut self, dimension: u64, handle: Handle, body: BodyId, node: u32) {
+        if let Some(key) = self.first_cluster(dimension) {
+            self.register_body_in(key, handle, body, node);
+        }
+    }
+
+    /// [`register_body`](Self::register_body) dans une grappe donnée.
+    fn register_body_in(&mut self, dimension: ClusterKey, handle: Handle, body: BodyId, node: u32) {
         let exists = if let Some(sim) = self.dimensions.get_mut(&dimension) {
             sim.world.set_body_identity(body, handle, node);
             true
@@ -1401,7 +1921,8 @@ impl SimDriver {
                 ..collider.clone()
             })
             .collect();
-        let sim = self.dimension_mut(dimension, DVec3::from_array(spawn.position));
+        let key = self.cluster_for(dimension, DVec3::from_array(spawn.position), true);
+        let sim = self.dimensions.get_mut(&key)?;
         let local = sim
             .world
             .origin()
@@ -1413,8 +1934,9 @@ impl SimDriver {
             .ok()?;
         sim.world.apply_body_desc(body, desc);
         sim.world.set_collision_groups(body, groups);
-        // L'emprunt de `sim` s'achève ici ; le routage réutilise `register_body`.
-        self.register_body(dimension, handle, body, 0);
+        // L'emprunt de `sim` s'achève ici ; le routage réutilise `register_body_in`.
+        self.register_body_in(key, handle, body, 0);
+        self.settle_new_cluster(key);
         Some(body)
     }
 
@@ -1479,6 +2001,8 @@ impl SimDriver {
         }
         let spawn_position = DVec3::from_array(spawn.position);
         let spawn_rotation = Quat::from_array(spawn.rotation);
+        // ADR-207 D1 : tous les corps d'une assembly dans une seule grappe, choisie par sa pose de spawn.
+        let dimension = self.cluster_for(dimension, spawn_position, true);
         let mut created = Vec::with_capacity(bodies.len());
         for body in bodies {
             // ADR-149 : chaque collider prend le contact de son index dans la table de la session.
@@ -1492,7 +2016,7 @@ impl SimDriver {
                 .collect();
             let world = spawn_position + (spawn_rotation * body.translation).as_dvec3();
             let rotation = spawn_rotation * body.rotation;
-            let sim = self.dimension_mut(dimension, world);
+            let sim = self.dimensions.get_mut(&dimension)?;
             let local = sim.world.origin().to_local(world);
             if let Ok(id) = sim
                 .world
@@ -1519,7 +2043,7 @@ impl SimDriver {
             return None;
         }
         for (id, body) in created.iter().zip(bodies) {
-            self.register_body(dimension, handle, *id, body.node);
+            self.register_body_in(dimension, handle, *id, body.node);
         }
         if let Some(sim) = self.dimensions.get_mut(&dimension) {
             sim.world.seal_assembly(handle, self_collision);
@@ -1528,7 +2052,21 @@ impl SimDriver {
             self.assembly_masses
                 .insert(handle_key(handle), assembly_mass);
         }
+        self.settle_new_cluster(dimension);
         Some(created)
+    }
+
+    /// Une grappe qui vient de recevoir sa première assembly reprend les tuiles et les volumes de fluide qui sont plus
+    /// près d'elle que de toute autre (ADR-207 D1) : sans cela, la première assembly d'une grappe neuve tomberait à
+    /// travers le sol jusqu'à la gestion des grappes du tick.
+    fn settle_new_cluster(&mut self, key: ClusterKey) {
+        let fresh = self
+            .dimensions
+            .get(&key)
+            .is_some_and(|sim| sim.world.assembly_handles().len() == 1);
+        if fresh && self.cluster_keys(key.0).len() > 1 {
+            self.reassign_world_content(key.0);
+        }
     }
 
     /// Rend à une assembly tout juste créée par [`Self::create_assembly_bodies`] l'état que sa
@@ -1548,7 +2086,7 @@ impl SimDriver {
         if saved.len() != bodies.len() {
             return false;
         }
-        let Some(sim) = self.dimensions.get_mut(&dimension) else {
+        let Some(sim) = self.handle_sim_mut(dimension, handle) else {
             return false;
         };
         for (id, state) in bodies.iter().zip(saved) {
@@ -1667,10 +2205,14 @@ impl SimDriver {
 
     /// Endort une assembly tout juste créée, ses vitesses gelées, comme la gestion d'activité
     /// endort (22.4, ADR-153 D4) : cette gestion la réveillera à portée d'un joueur, et lui
-    /// rendra ses vitesses. `body` est l'un de ses corps.
-    pub fn suspend_assembly(&mut self, dimension: u64, body: BodyId) {
-        if let Some(sim) = self.dimensions.get_mut(&dimension) {
-            sim.world.suspend_assembly(body);
+    /// rendra ses vitesses.
+    pub fn suspend_assembly(&mut self, handle: Handle) {
+        let Some((key, bodies)) = self.routes.get(&handle_key(handle)) else {
+            return;
+        };
+        let (key, root) = (*key, bodies.first().copied());
+        if let (Some(sim), Some(root)) = (self.dimensions.get_mut(&key), root) {
+            sim.world.suspend_assembly(root);
         }
     }
 
@@ -1680,7 +2222,7 @@ impl SimDriver {
     /// la leur.
     fn share_assembly_mass(
         &mut self,
-        dimension: u64,
+        dimension: ClusterKey,
         created: &[BodyId],
         bodies: &[AssemblyBody],
         assembly_mass: f32,
@@ -1721,7 +2263,7 @@ impl SimDriver {
     /// est refusé : un rang de corps hors de l'assembly, ou un réglage que le monde refuse.
     fn join_assembly_bodies(
         &mut self,
-        dimension: u64,
+        dimension: ClusterKey,
         handle: Handle,
         created: &[BodyId],
         joints: &[AssemblyJoint],
@@ -1749,7 +2291,7 @@ impl SimDriver {
     /// Lie des joints d'une assembly par ses couplages. Faux, sans joint ni couplage restant, si l'un est refusé.
     fn couple_assembly_joints(
         &mut self,
-        dimension: u64,
+        dimension: ClusterKey,
         handle: Handle,
         couplings: &[AssemblyCoupling],
     ) -> bool {
@@ -1786,7 +2328,7 @@ impl SimDriver {
     }
 
     /// Retire les corps d'une assembly abandonnée, avant tout enregistrement.
-    fn discard_bodies(&mut self, dimension: u64, created: &[BodyId]) {
+    fn discard_bodies(&mut self, dimension: ClusterKey, created: &[BodyId]) {
         if let Some(sim) = self.dimensions.get_mut(&dimension) {
             for id in created {
                 sim.world.remove_body(*id);
@@ -2002,11 +2544,30 @@ impl SimDriver {
                 Quat::from_xyzw(values[3], values[4], values[5], values[6]),
             )
         };
-        let Some((dimension, bodies)) = self.routes.get(&handle_key(attach.a)) else {
+        let Some((dimension, _)) = self.routes.get(&handle_key(attach.a)) else {
             return refused(self);
         };
         let dimension = *dimension;
-        let bodies = bodies.clone();
+        // Un identifiant ne nomme qu'une attache, toutes grappes comprises : c'est par lui seul qu'on la défait.
+        if self
+            .dimensions
+            .values()
+            .any(|sim| sim.world.holds_attachment(attach.id))
+        {
+            return refused(self);
+        }
+        // ADR-207 D1 : un ensemble attaché vit dans une seule grappe ; une attache entre deux grappes d'une dimension
+        // fait d'abord passer l'ensemble de `b` dans celle de `a`.
+        if let Some((other, _)) = self.routes.get(&handle_key(attach.b)) {
+            let other = *other;
+            if other.0 == dimension.0 && other != dimension {
+                let ensemble = self.dimensions[&other].world.attached_ensemble(attach.b);
+                if !self.migrate(other, dimension, &ensemble, DVec3::ZERO) {
+                    return refused(self);
+                }
+            }
+        }
+        let bodies = self.routes[&handle_key(attach.a)].1.clone();
         let other = if attach.b.is_absent() {
             None
         } else {
@@ -2134,10 +2695,10 @@ impl SimDriver {
         }
     }
 
-    /// Le corps de rang `body` d'une assembly, dans l'ordre de `bodies` de sa definition (ADR-204 D7) :
+    /// La grappe et le corps de rang `body` d'une assembly, dans l'ordre de `bodies` de sa definition (ADR-204 D7) :
     /// [`ax_model::dm::commands::ROOT_BODY`] et 0 désignent le corps racine. `None` pour une assembly ou un rang inconnus.
     #[must_use]
-    pub fn assembly_body_of(&self, handle: Handle, body: u16) -> Option<(u64, BodyId)> {
+    pub fn assembly_body_of(&self, handle: Handle, body: u16) -> Option<(ClusterKey, BodyId)> {
         let (dimension, bodies) = self.routes.get(&handle_key(handle))?;
         let rank = if is_root_rank(body) {
             0
@@ -2220,11 +2781,41 @@ impl SimDriver {
         if !world_position.is_finite() {
             return;
         }
-        if let Some((dimension, _)) = self.assembly_body(handle) {
-            if let Some(sim) = self.dimensions.get_mut(&dimension) {
-                let local = sim.world.origin().to_local(world_position);
-                sim.world.move_assembly(handle, local, rotation, reset);
+        let Some((mut key, bodies)) = self.routes.get(&handle_key(handle)).cloned() else {
+            return;
+        };
+        // ADR-207 D2 : au serveur, une téléportation qui quitte sa grappe va dans celle d'arrivée, neuve s'il le faut,
+        // sans attendre le seuil ; l'ensemble y arrive porté d'un multiple de 16 blocs, au bit près entre ses corps, et
+        // le pas qui reste se fait dans la grappe d'arrivée, près de son origine.
+        if self.mode == SimMode::Server {
+            let ensemble = self.dimensions[&key].world.attached_ensemble(handle);
+            let target = self.teleport_cluster(key, &ensemble, world_position);
+            if target != Some(key.1) {
+                let root = bodies
+                    .first()
+                    .and_then(|id| self.dimensions[&key].world.pose(*id))
+                    .map(|pose| {
+                        self.dimensions[&key]
+                            .world
+                            .origin()
+                            .to_world(pose.translation)
+                    });
+                let carry = root.map_or(DVec3::ZERO, |root| {
+                    section_origin(world_position) - section_origin(root)
+                });
+                let to = match target {
+                    Some(cluster) => (key.0, cluster),
+                    None => self.new_cluster(key.0, section_origin(world_position)),
+                };
+                if self.migrate(key, to, &ensemble, carry) {
+                    key = to;
+                    self.reassign_world_content(key.0);
+                }
             }
+        }
+        if let Some(sim) = self.dimensions.get_mut(&key) {
+            let local = sim.world.origin().to_local(world_position);
+            sim.world.move_assembly(handle, local, rotation, reset);
         }
     }
 
@@ -2293,11 +2884,342 @@ impl SimDriver {
             },
         );
         // Sans contenu, l'environnement n'a pas de lieu : un monde neuf naît à zéro, et son origine suivra son premier
-        // contenu tant qu'il reste vide (ADR-207 D2).
-        let sim = self.dimension_mut(dimension, DVec3::ZERO);
-        sim.world.set_gravity(gravity);
-        sim.world.set_wind(wind);
-        sim.world.set_fluid(fluid);
+        // contenu tant qu'il reste vide (ADR-207 D2). Toutes les grappes de la dimension le reçoivent.
+        if self.first_cluster(dimension).is_none() {
+            self.new_cluster(dimension, DVec3::ZERO);
+        }
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            sim.world.set_gravity(gravity);
+            sim.world.set_wind(wind);
+            sim.world.set_fluid(fluid);
+        }
+    }
+
+    /// Déplace les ensembles attachés de `assemblies` de la grappe `from` à la grappe `to` de la même dimension
+    /// (ADR-207 D1), en coordonnées du monde. Deux mondes d'origines différentes passent par un monde de transit qui se
+    /// rebase de l'une à l'autre ([`PhysicsWorld::rebase`]) ; `carry`, un multiple exact de 16 blocs, déplace en plus
+    /// tout l'ensemble d'un même écart pendant le transit, au bit près entre ses corps (téléportation lointaine). Le
+    /// routage suit. Faux, rien n'ayant changé, si une grappe manque ou qu'une étape est refusée.
+    fn migrate(
+        &mut self,
+        from: ClusterKey,
+        to: ClusterKey,
+        assemblies: &[Handle],
+        carry: DVec3,
+    ) -> bool {
+        if from == to && carry == DVec3::ZERO {
+            return true;
+        }
+        if from == to || from.0 != to.0 {
+            return false;
+        }
+        let Some(mut source) = self.dimensions.remove(&from) else {
+            return false;
+        };
+        let Some(mut target) = self.dimensions.remove(&to) else {
+            self.dimensions.insert(from, source);
+            return false;
+        };
+        let source_origin = source.world.origin().origin();
+        let target_origin = target.world.origin().origin();
+        let migrated = if source_origin == target_origin && carry == DVec3::ZERO {
+            source
+                .world
+                .transfer_assemblies(&mut target.world, assemblies)
+                .ok()
+        } else {
+            let mut transit = PhysicsWorld::new(self.settings.physics);
+            transit.set_mode(self.mode);
+            let _ = transit.rebase(source_origin);
+            match source.world.transfer_assemblies(&mut transit, assemblies) {
+                Ok(moved) => {
+                    let handles: Vec<Handle> = moved.iter().map(|(handle, _)| *handle).collect();
+                    transit.carry_origin(source_origin + carry);
+                    transit.hold_world_anchors(carry);
+                    let arrived = transit.rebase(target_origin).ok().and_then(|()| {
+                        transit
+                            .transfer_assemblies(&mut target.world, &handles)
+                            .ok()
+                    });
+                    if arrived.is_none() {
+                        // Le transit refusé rend l'ensemble à sa grappe, là où il était.
+                        let _ = transit.rebase(source_origin + carry);
+                        transit.carry_origin(source_origin);
+                        transit.hold_world_anchors(-carry);
+                        let _ = transit.transfer_assemblies(&mut source.world, &handles);
+                    }
+                    arrived
+                }
+                Err(_) => None,
+            }
+        };
+        self.dimensions.insert(from, source);
+        self.dimensions.insert(to, target);
+        let Some(migrated) = migrated else {
+            return false;
+        };
+        for (handle, bodies) in migrated {
+            self.routes.insert(handle_key(handle), (to, bodies));
+        }
+        true
+    }
+
+    /// La gestion des grappes (ADR-207 D1), au serveur, entre deux ticks : après la récolte de `SIM_OUT` et avant le
+    /// rebasage ([`rebase_where_needed`](Self::rebase_where_needed)). Rend le nombre de migrations faites.
+    ///
+    /// Les nœuds d'une dimension sont ses assemblies (leur corps racine) et ses joueurs du tick. Deux nœuds se relient
+    /// à moins de la distance de fusion ([`merge_distance`](Self::merge_distance)), ou de cette distance plus
+    /// [`CLUSTER_HYSTERESIS`] s'ils sont déjà dans la même grappe — un joueur est dans celle de l'assembly la plus proche
+    /// à cette distance. Seuls relient une assembly éveillée et un joueur ; une assembly endormie se rattache à ce qui
+    /// relie près d'elle, sans relier deux endormies entre elles. Un ensemble attaché est toujours d'un seul tenant.
+    /// Chaque composante qui relie devient une grappe : celle de ses grappes qui a le plus de corps, à égalité le plus
+    /// petit identifiant, la garde et absorbe le reste (« la plus petite passe dans la plus grande ») ; une composante
+    /// dont la grappe est déjà prise par une plus grande en reçoit une neuve. Une assembly endormie que rien ne relie
+    /// reste où elle est. Une grappe sans assembly disparaît si sa dimension en a d'autres ; tuiles et volumes de fluide
+    /// se reposent dans la grappe de l'assembly la plus proche.
+    pub fn manage_clusters(&mut self) -> usize {
+        if self.mode != SimMode::Server {
+            return 0;
+        }
+        let dimensions: BTreeSet<u64> = self.dimensions.keys().map(|key| key.0).collect();
+        let mut migrations = 0;
+        for dimension in dimensions {
+            migrations += self.manage_dimension_clusters(dimension);
+        }
+        migrations
+    }
+
+    /// [`manage_clusters`](Self::manage_clusters) pour une dimension.
+    fn manage_dimension_clusters(&mut self, dimension: u64) -> usize {
+        let merge = self.merge_distance();
+        let split = merge + CLUSTER_HYSTERESIS;
+        // Les nœuds : les assemblies, grappe par grappe, puis les joueurs.
+        let mut nodes: Vec<ClusterNode> = Vec::new();
+        let mut bodies: Vec<usize> = Vec::new();
+        let mut index_of: BTreeMap<u64, usize> = BTreeMap::new();
+        let mut ensembles: Vec<(usize, Handle)> = Vec::new();
+        for key in self.cluster_keys(dimension) {
+            let world = &self.dimensions[&key].world;
+            let origin = world.origin();
+            for node in world.assembly_nodes() {
+                index_of.insert(handle_key(node.assembly), nodes.len());
+                for other in world.attached_ensemble(node.assembly) {
+                    ensembles.push((nodes.len(), other));
+                }
+                nodes.push(ClusterNode {
+                    position: origin.to_world(node.root),
+                    cluster: Some(key.1),
+                    links: node.awake,
+                    assembly: Some(node.assembly),
+                });
+                bodies.push(node.bodies);
+            }
+        }
+        let assemblies = nodes.len();
+        if assemblies == 0 {
+            return 0;
+        }
+        let positions: Vec<(DVec3, u32)> = nodes
+            .iter()
+            .filter_map(|node| Some((node.position, node.cluster?)))
+            .collect();
+        for (position, cluster) in self.observer_clusters(dimension, &positions) {
+            nodes.push(ClusterNode {
+                position,
+                cluster,
+                links: true,
+                assembly: None,
+            });
+        }
+        // Les liens, par une grille de la taille du plus long : chaque paire voisine n'est vue qu'une fois, et l'union
+        // ne dépend pas de l'ordre des paires.
+        let mut parents: Vec<usize> = (0..nodes.len()).collect();
+        for (index, other) in &ensembles {
+            if let Some(&other) = index_of.get(&handle_key(*other)) {
+                union(&mut parents, *index, other);
+            }
+        }
+        let cell = |position: DVec3| {
+            #[allow(clippy::cast_possible_truncation)]
+            // une case de quelques centaines de blocs, dans le monde
+            let at = |value: f64| (value / split).floor() as i64;
+            (at(position.x), at(position.y), at(position.z))
+        };
+        let mut grid: BTreeMap<(i64, i64, i64), Vec<usize>> = BTreeMap::new();
+        for (index, node) in nodes.iter().enumerate() {
+            grid.entry(cell(node.position)).or_default().push(index);
+        }
+        for (index, node) in nodes.iter().enumerate() {
+            let (x, y, z) = cell(node.position);
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        let Some(around) = grid.get(&(x + dx, y + dy, z + dz)) else {
+                            continue;
+                        };
+                        for &other in around.iter().filter(|other| **other > index) {
+                            let near = &nodes[other];
+                            if !(node.links || near.links) {
+                                continue;
+                            }
+                            let together = node.cluster.is_some() && node.cluster == near.cluster;
+                            let reach = if together { split } else { merge };
+                            if node.position.distance(near.position) < reach {
+                                union(&mut parents, index, other);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Les composantes, par leur racine ; seules comptent celles qui relient et portent une assembly.
+        let mut components: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        let mut linking: BTreeSet<usize> = BTreeSet::new();
+        for (index, node) in nodes.iter().enumerate() {
+            let root = find(&mut parents, index);
+            if index < assemblies {
+                components.entry(root).or_default().push(index);
+            }
+            if node.links {
+                linking.insert(root);
+            }
+        }
+        let mut order: Vec<(usize, Vec<usize>)> = components
+            .into_iter()
+            .filter(|(root, _)| linking.contains(root))
+            .collect();
+        order.sort_by_key(|(root, members)| {
+            (
+                std::cmp::Reverse(members.iter().map(|m| bodies[*m]).sum::<usize>()),
+                *root,
+            )
+        });
+        let size = |driver: &Self, cluster: u32| {
+            driver
+                .dimensions
+                .get(&(dimension, cluster))
+                .map_or(0, |sim| sim.world.assembly_body_count())
+        };
+        let mut claimed: BTreeSet<u32> = BTreeSet::new();
+        let mut moves: Vec<(u32, u32, Handle)> = Vec::new();
+        let mut fresh: Vec<(usize, Vec<usize>)> = Vec::new();
+        for (root, members) in order {
+            let mut candidates: Vec<u32> = members
+                .iter()
+                .filter_map(|m| nodes[*m].cluster)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            candidates.sort_by_key(|cluster| (std::cmp::Reverse(size(&*self, *cluster)), *cluster));
+            match candidates
+                .into_iter()
+                .find(|cluster| !claimed.contains(cluster))
+            {
+                Some(target) => {
+                    claimed.insert(target);
+                    for m in &members {
+                        if let (Some(from), Some(assembly)) =
+                            (nodes[*m].cluster, nodes[*m].assembly)
+                        {
+                            if from != target {
+                                moves.push((from, target, assembly));
+                            }
+                        }
+                    }
+                }
+                None => fresh.push((root, members)),
+            }
+        }
+        for (_, members) in fresh {
+            let anchor = nodes[members[0]].position;
+            let target = self.new_cluster(dimension, section_origin(anchor)).1;
+            for m in &members {
+                if let (Some(from), Some(assembly)) = (nodes[*m].cluster, nodes[*m].assembly) {
+                    moves.push((from, target, assembly));
+                }
+            }
+        }
+        // Une migration par grappe de départ et d'arrivée, ses ensembles ensemble.
+        let mut grouped: BTreeMap<(u32, u32), Vec<Handle>> = BTreeMap::new();
+        for (from, to, assembly) in moves {
+            grouped.entry((from, to)).or_default().push(assembly);
+        }
+        let mut migrations = 0;
+        for ((from, to), handles) in grouped {
+            // Un ensemble déjà parti avec un autre membre n'est plus à sa place de départ.
+            let handles: Vec<Handle> = handles
+                .into_iter()
+                .filter(|handle| self.assembly_cluster(*handle) == Some((dimension, from)))
+                .collect();
+            if !handles.is_empty()
+                && self.migrate((dimension, from), (dimension, to), &handles, DVec3::ZERO)
+            {
+                migrations += 1;
+            }
+        }
+        let emptied = self.drop_empty_clusters(dimension);
+        if migrations > 0 || emptied > 0 || self.cluster_keys(dimension).len() > 1 {
+            self.reassign_world_content(dimension);
+        }
+        migrations
+    }
+
+    /// Détruit les grappes sans assembly d'une dimension qui en a une avec ; rend leur nombre.
+    fn drop_empty_clusters(&mut self, dimension: u64) -> usize {
+        let keys: Vec<(ClusterKey, bool)> = self
+            .cluster_keys(dimension)
+            .into_iter()
+            .map(|key| (key, self.dimensions[&key].world.assembly_body_count() > 0))
+            .collect();
+        if !keys.iter().any(|(_, occupied)| *occupied) {
+            return 0;
+        }
+        let empty: Vec<ClusterKey> = keys
+            .into_iter()
+            .filter(|(_, occupied)| !occupied)
+            .map(|(key, _)| key)
+            .collect();
+        for key in &empty {
+            self.remove_cluster(*key);
+        }
+        empty.len()
+    }
+
+    /// La grappe d'arrivée d'un ensemble téléporté au point du monde `target` (ADR-207 D2) : celle de l'assembly la plus
+    /// proche hors de l'ensemble, à moins de la distance de fusion ; sinon la sienne si une autre de ses assemblies est à
+    /// moins de cette distance plus l'hystérésis ; sinon `None`, une grappe neuve.
+    fn teleport_cluster(
+        &self,
+        from: ClusterKey,
+        ensemble: &[Handle],
+        target: DVec3,
+    ) -> Option<u32> {
+        let mut nearest: Option<(f64, u32)> = None;
+        let mut home = false;
+        for key in self.cluster_keys(from.0) {
+            let world = &self.dimensions[&key].world;
+            let origin = world.origin();
+            for node in world.assembly_nodes() {
+                if ensemble.contains(&node.assembly) {
+                    continue;
+                }
+                let distance = origin.to_world(node.root).distance(target);
+                if key == from && distance < self.merge_distance() + CLUSTER_HYSTERESIS {
+                    home = true;
+                }
+                if nearest.is_none_or(|(best, cluster)| (distance, key.1) < (best, cluster)) {
+                    nearest = Some((distance, key.1));
+                }
+            }
+        }
+        match nearest {
+            Some((distance, cluster)) if distance < self.merge_distance() => Some(cluster),
+            _ if home => Some(from.1),
+            _ => None,
+        }
     }
 }
 
@@ -3256,8 +4178,7 @@ mod tests {
     fn adr183_d3_figer_une_assembly_suspendue_la_sort_de_la_suspension() {
         let mut driver = SimDriver::new();
         proxy_bille(&mut driver, 1, BodyKind::Dynamic, 0.0);
-        let corps = driver.assembly_body(Handle::new(1, 1)).expect("corps").1;
-        driver.suspend_assembly(0, corps);
+        driver.suspend_assembly(Handle::new(1, 1));
         assert!(driver.set_frozen(Handle::new(1, 1), true));
         driver.advance_all(0.05);
         let etat = driver.collect_states()[0];
@@ -4049,7 +4970,7 @@ mod tests {
         // forment un cube de 4³ blocs : l'emprise d'un paquet ne recouvre que ses voisins.
         let mut driver = SimDriver::new();
         assert!(driver.set_world_tile(0, [0, 0, 0], &blocs_pleins(16), ContactMaterial::default()));
-        let emprises = driver.dimensions[&0].world.collider_aabbs();
+        let emprises = driver.dimensions[&(0, 0)].world.collider_aabbs();
         assert_eq!(emprises.len(), 64);
         let mut coins = std::collections::BTreeSet::new();
         for (min, max) in emprises {

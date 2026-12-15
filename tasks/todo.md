@@ -4670,11 +4670,15 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       naissance d'un monde vide sur son premier contenu lointain, règle au serveur, point des événements au monde en
       `f64` (contacts et ruptures de joint), ABI 55, `SIM_OUT` 14. Preuves (a) à (d) : `tests/rebase.rs` et voisins,
       `NativeBridgeTest`. Voir la précision de la tranche 1 d'ADR-207.
+    - [x] tranche 2, les grappes (2026-12-15) : natif (`world/transfer.rs`, gestion des grappes, tuiles et fluides par
+      grappe, téléportation lointaine, métriques, compteur de naissances par dimension), 19 essais `tests/grappes.rs`, 4 de
+      `transfer.rs`, 3 GameTests (`GrappesGameTests`, 272 au total), 51 mutations toutes tuées, 1 776 essais verts, clippy
+      propre ; preuve et précisions dans ADR-207. Les noms de lots de GameTests sont une position (ordre de hachage).
       · non essayé en jeu : un joueur à 10⁶ blocs (GameTest de la tranche 2) ; `Contact.point()` lu dans un mod
       · [ ] à examiner (relevé en essai natif le 2026-12-13, sans rebasage, cause non établie) : un bloc lâché d'un ou
         deux blocs dans l'eau finit parfois loin de son équilibre de flottaison (64,9 pour ~64,5 ; 66,3 au-dessus d'une
         eau qui s'arrête à 65 ; 62,6 sous la surface) — piste supposée : il s'endort au rebroussement d'un rebond
-    - [ ] tranche 2 : les grappes (formation, fusion, séparation, migration, tuiles, requêtes, plafonds, téléportation)
+    - [x] tranche 2 : les grappes (formation, fusion, séparation, migration, tuiles, requêtes, plafonds, téléportation)
     - [ ] tranche 3 : le monde prédit se rebase, jamais pendant un rejeu
     - [ ] tranche 4 : l'échelle des distances
     - [ ] tranche 5 : clôture (grille D7, coûts mesurés, serveur dédié à deux joueurs éloignés)

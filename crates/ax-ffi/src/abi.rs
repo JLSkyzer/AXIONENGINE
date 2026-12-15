@@ -2251,7 +2251,7 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     }
     // 22.4, ADR-153 D4 : une assembly chargée naît endormie, ses vitesses gelées.
     if header.flags & create_assembly_flags::ASLEEP != 0 && !kinematic {
-        physics.suspend_assembly(header.dimension, created[0]);
+        physics.suspend_assembly(header.handle);
     }
     // R-1430 : le serveur ne joue l'animation que si un collider en dépend.
     if let Some(animation) = animation {
@@ -2562,7 +2562,10 @@ pub unsafe extern "C" fn axion_sim_collect(
             // R-610 : la récolte faite, les mondes devenus sans objet sont détruits — hors de
             // l'étape 15, qui reprend ensuite pour l'écriture.
             session.physics().release_idle_dimensions();
-            // R-462, ADR-207 D2 : entre deux ticks, après la récolte, chaque monde dont la zone s'est écartée de plus de
+            // ADR-207 D1 : les grappes se forment, fusionnent et se séparent entre deux ticks, la récolte faite ; une
+            // assembly qui change de grappe y garde sa place au monde.
+            session.physics().manage_clusters();
+            // R-462, ADR-207 D2 : entre deux ticks, après la récolte, chaque grappe dont la zone s'est écartée de plus de
             // 1 024 blocs de son origine se rebase ; ce que Java vient de lire est en coordonnées du monde.
             session.physics().rebase_where_needed();
 

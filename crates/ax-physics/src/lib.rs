@@ -81,14 +81,14 @@ pub use proxies::{EntityProxy, ProxyShape};
 pub use query::{AssemblyRayHit, RayHit, SensorMode, SpatialFilter, SweepHit};
 pub use scheduler::{check_order, SimMode, Stage, StageDurations, StageLog};
 pub use sim::{
-    section_origin, AssemblyBody, AssemblyCoupling, AssemblyJoint, BodyPush, SavedBody, SavedJoint,
-    SimDriver, SimSettings,
+    section_origin, AssemblyBody, AssemblyCoupling, AssemblyJoint, BodyPush, ClusterInfo,
+    ClusterKey, SavedBody, SavedJoint, SimDriver, SimSettings, CLUSTER_HYSTERESIS,
 };
 pub use world::state;
 pub use world::vehicles::{SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState};
 pub use world::{
-    AttachEnd, AttachError, AttachmentSpec, BodyReports, CellMaterials, PhysicsWorld, Pose,
-    RebaseError, WorldCounters,
+    AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyReports, CellMaterials, Migrated,
+    PhysicsWorld, Pose, RebaseError, TransferError, WorldCounters,
 };
 
 // §10.7 : les événements sont une structure DM figée dans `ax-model` ; on les

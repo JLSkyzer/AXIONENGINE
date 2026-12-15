@@ -12,11 +12,10 @@ pack la pilote. La référence normative reste le cahier des charges (PARTIE 10,
   ne sortent pas du crate (R-1753). La rustdoc du crate donne la carte de ses modules.
 - **Autorité serveur.** La simulation tourne sur le serveur ; le client reçoit les états et les
   interpole, sans jamais intégrer lui-même (INV-02).
-- **Un monde par dimension**, créé au premier besoin, détruit quand plus aucune assembly ni aucun
-  joueur ne l'occupe (R-610). Les positions monde sont en double précision ; chaque monde simule
-  en simple précision autour d'une origine flottante (R-462), voir « Loin de l'origine ».
-  Le cahier prévoit plusieurs mondes par dimension, des « grappes », quand des joueurs sont très
-  loin les uns des autres (ADR-207) : ils viennent avec la tranche 2 de ce chantier.
+- **Une ou plusieurs grappes par dimension** (R-610, ADR-207) : chaque grappe est un monde physique
+  qui réunit ce qui peut interagir, créé au premier besoin, détruit quand il n'a plus ni assembly ni
+  joueur. Les positions monde sont en double précision ; chaque grappe simule en simple précision
+  autour de sa propre origine flottante (R-462), voir « Loin de l'origine ».
 - **Pas fixe** `sim.fixed_dt` (1/60 s par défaut), au plus `sim.max_substeps` sous-pas par tick.
   Un retard au-delà est abandonné, jamais rattrapé : pas de spirale (R-990).
 - **Reproductible** sur une même machine et un même binaire (R-1020), pas d'une machine à
@@ -351,11 +350,35 @@ calcule donc **autour de sa propre origine** (R-462, ADR-207) :
   aucune vitesse ne change, aucun contact n'est perdu ; une position du monde bouge au plus de
   l'arrondi de sa nouvelle coordonnée, 0,12 mm à 2 048 blocs de l'origine (calculé).
 
+Deux joueurs très éloignés ne peuvent pas être tous deux près d'une même origine : une dimension a
+donc **une grappe par groupe** de joueurs et d'assemblies qui peuvent se toucher (ADR-207 D1).
+
+- Deux joueurs, deux assemblies éveillées, ou un joueur et une assembly, se relient à moins de la
+  **distance de fusion**, `2 × sim.simulation_radius + 64` blocs (320 par défaut), de proche en
+  proche. Une assembly endormie se rattache à ce qui la relie sans relier deux autres entre elles ;
+  un ensemble attaché (ADR-171) est toujours dans une seule grappe.
+- Deux grappes qui se rapprochent sous cette distance **fusionnent** avant que leurs membres ne se
+  touchent : la plus petite passe dans la plus grande. Une grappe ne se **sépare** qu'au-delà de la
+  distance de fusion plus 64 blocs, pour ne pas osciller (valeurs de départ, non mesurées).
+- Une assembly qui change de grappe y arrive telle qu'elle était au monde : poses, vitesses, joints,
+  attaches, véhicule, sommeil ; seuls ses contacts en cours se refont au pas suivant. Un dormeur posé
+  sur une tuile peut donc se réveiller à l'arrivée, quand la tuile est reposée dans sa nouvelle grappe.
+- Une **téléportation** qui quitte sa grappe (`/axion tp`, `/tp`, l'API) envoie l'ensemble dans la
+  grappe d'arrivée, neuve s'il le faut, sans attendre le rebasage. Une **attache au monde** reste à
+  son point, près comme loin : c'est à elle de tirer, de tenir ou de rompre.
+- Les tuiles du monde et les volumes d'eau sont gardés par dimension et posés dans la grappe de
+  l'assembly la plus proche, sans être redécoupés.
+- Le plafond de corps actifs (`budgets.max_active_bodies`) et le gouverneur se jugent sur la
+  dimension entière, toutes grappes comprises : rien ne change pour un administrateur. À distance
+  égale d'un joueur, le plafond garde le corps né le plus récemment : l'ancienneté se compte sur la
+  dimension, pas sur la grappe, sans quoi un corps né dans une grappe neuve passerait pour le plus
+  ancien et serait endormi le premier.
+
 Rien de cela ne se voit de Java ni de l'API : les positions, les poses, les requêtes et les
-événements sont en coordonnées du monde. Pas encore fait : plusieurs grappes par dimension (deux
-joueurs très éloignés partagent encore une origine, au milieu de leur zone), le rebasage du monde
-prédit d'un client (il garde l'origine de sa naissance), et l'échelle des distances par dimension
-(CAP-113).
+événements sont en coordonnées du monde. Deux métriques le montrent : `axion.sim.worlds`, le nombre
+de grappes, et `axion.sim.cluster_reach`, la plus grande distance d'un corps d'assembly à l'origine
+de sa grappe, en blocs. Pas encore fait : le rebasage du monde prédit d'un client (il garde
+l'origine de sa naissance, et une seule grappe), et l'échelle des distances par dimension (CAP-113).
 
 ## Dégradation
 
