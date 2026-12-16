@@ -429,6 +429,21 @@ recouverte est nommée) et les grappes de simulation de la dimension : origine, 
 l'échelle effective de l'ensemble d'une assembly, celle de sa dimension et sa grappe. Les deux demandent le niveau
 d'opérateur ; pour un mod, `physics().distanceScale(level)` et `Assembly.distanceScale()`.
 
+### Ce que cela coûte
+
+Mesuré le 2026-12-16 sur le mini PC de développement, machine partagée (`cargo run --release -p ax-physics --example
+charge_origine`, trois lancements : les chiffres disent un ordre de grandeur, pas un budget, et valent pour cette machine) :
+
+| Mesure | Résultat |
+|---|---|
+| un rebasage, selon les corps de la grappe | 100 corps : 0,03 ms ; 1 000 : 0,3 ms ; 5 000 : 1,6 à 2,1 ms, soit environ 0,35 µs par corps |
+| un rebasage, selon les tuiles du monde | 1 024 tuiles : 0,3 ms ; 4 096 : 1,3 à 1,6 ms, soit environ 0,35 µs par tuile |
+| une migration, une fusion | dans le bruit d'un tick ordinaire : sur 1 000 autres corps, 4,3 à 5,1 ms pour un tick ordinaire, 4,5 à 5,4 ms pour celui qui voit une assembly partir à 100 000 blocs ou revenir et fusionner (environ 5 % de plus au pire) |
+| la requête de voisinage de l'échelle | 0,3 à 0,5 µs par assembly et par tick quand les assemblies sont isolées ; 1,0 µs pour 100 assemblies qui se voient toutes dans leur bande, 1,6 µs pour 196 (0,31 ms de plus par tick) |
+
+Une grappe se rebase au plus une fois par 1 024 blocs parcourus : à 680 m/s, toutes les 1,5 s (calculé). Un rebasage à
+5 000 corps, 2 ms, est donc un surcoût moyen d'environ 0,07 ms par tick (calculé).
+
 ## Dégradation
 
 Le gouverneur FM-21 juge le **p95** de la durée du pas sur des fenêtres de 100 ticks, jamais un

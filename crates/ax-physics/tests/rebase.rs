@@ -118,31 +118,31 @@ fn bits(values: &[f32]) -> Vec<u32> {
     values.iter().map(|value| value.to_bits()).collect()
 }
 
-#[test]
-fn a_une_scene_a_un_million_de_blocs_suit_au_bit_pres_la_meme_scene_a_l_origine() {
+/// La scène posée à `decalage` (multiple de 16) suit **au bit près** la même scène à l'origine : état, événements, points.
+fn la_scene_lointaine_suit_la_scene_proche(decalage: DVec3) {
     let mut proche = SimDriver::new();
     let mut lointain = SimDriver::new();
     scene(&mut proche, DVec3::ZERO);
-    scene(&mut lointain, LOIN);
+    scene(&mut lointain, decalage);
     assert_eq!(proche.origin(0).expect("monde").origin(), DVec3::ZERO);
     assert_eq!(
         lointain.origin(0).expect("monde").origin(),
-        LOIN,
+        decalage,
         "le monde vide a pris pour origine la section de son premier contenu"
     );
 
     let mut contacts = 0;
     for numero in 0..200 {
         let pres = tick(&mut proche, DVec3::new(8.0, 2.0, 8.0));
-        let loin = tick(&mut lointain, LOIN + DVec3::new(8.0, 2.0, 8.0));
+        let loin = tick(&mut lointain, decalage + DVec3::new(8.0, 2.0, 8.0));
         let (a, b) = (etats(&proche), etats(&lointain));
         assert_eq!(a.len(), b.len(), "tick {numero}");
         for (a, b) in a.iter().zip(&b) {
             assert_eq!(a.handle, b.handle);
             let rapportee = [
-                b.position[0] - LOIN.x,
-                b.position[1] - LOIN.y,
-                b.position[2] - LOIN.z,
+                b.position[0] - decalage.x,
+                b.position[1] - decalage.y,
+                b.position[2] - decalage.z,
             ];
             assert_eq!(
                 rapportee, a.position,
@@ -170,9 +170,9 @@ fn a_une_scene_a_un_million_de_blocs_suit_au_bit_pres_la_meme_scene_a_l_origine(
         for (a, b) in pres.iter().zip(&loin) {
             assert_eq!(a.kind, b.kind);
             let rapporte = [
-                b.point[0] - LOIN.x,
-                b.point[1] - LOIN.y,
-                b.point[2] - LOIN.z,
+                b.point[0] - decalage.x,
+                b.point[1] - decalage.y,
+                b.point[2] - decalage.z,
             ];
             if a.point == [0.0; 3] {
                 assert_eq!(b.point, [0.0; 3], "un événement sans point n'en prend pas");
@@ -186,9 +186,21 @@ fn a_une_scene_a_un_million_de_blocs_suit_au_bit_pres_la_meme_scene_a_l_origine(
     assert!(contacts > 0, "la scène a des contacts à comparer");
     assert_eq!(
         lointain.origin(0).expect("monde").origin(),
-        LOIN,
+        decalage,
         "aucun rebasage de plus"
     );
+}
+
+#[test]
+fn a_une_scene_a_un_million_de_blocs_suit_au_bit_pres_la_meme_scene_a_l_origine() {
+    la_scene_lointaine_suit_la_scene_proche(LOIN);
+}
+
+/// Les bornes de D7 : une position jusqu'au bord du monde, 3·10⁷ blocs (29 999 984, un multiple de 16, dans les deux
+/// signes). L'écart d'origine tient en `f32` exactement (30 000 000 / 16 < 2²⁴), et les positions du monde sont des `f64`.
+#[test]
+fn au_bord_du_monde_la_scene_suit_au_bit_pres_la_meme_scene_a_l_origine() {
+    la_scene_lointaine_suit_la_scene_proche(DVec3::new(29_999_984.0, 0.0, -29_999_984.0));
 }
 
 #[test]

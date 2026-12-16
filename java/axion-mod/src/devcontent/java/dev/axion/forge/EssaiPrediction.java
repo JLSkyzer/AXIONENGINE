@@ -79,7 +79,21 @@ public final class EssaiPrediction {
 
     /** Le sol : seize blocs de large, cent soixante-seize de long vers -Z, à cette hauteur. */
     private static final int SOL_Y = 200;
-    private static final int SOL_LONGUEUR = 176;
+    /**
+     * ADR-207 tranche 5 : sous {@code AXION_ESSAI_LONGUE=<blocs>}, la piste est assez longue pour une conduite droite d'au
+     * moins {@code <blocs>} moins 250 blocs — au-delà de 1 024, le monde du serveur et le monde prédit du client se
+     * rebasent en route (R-462). Sans virage ni obstacle sur la trajectoire ; le véhicule freine à l'arrivée. Les deux
+     * processus lisent la même variable.
+     */
+    private static final int LONGUE = Integer.parseInt(System.getenv().getOrDefault("AXION_ESSAI_LONGUE", "0"));
+    private static final int SOL_LONGUEUR = Math.max(176, LONGUE);
+    /**
+     * ADR-207 tranche 5 : sous {@code AXION_ESSAI_ELOIGNE=1}, le serveur pose, à {@link #DISTANCE_ELOIGNE} blocs à l'est de
+     * la piste, un second véhicule et un joueur simulé à son volant : deux joueurs éloignés, deux grappes de simulation sur un
+     * vrai serveur dédié, pendant que le client conduit. Le serveur dit {@code /axion dimension} dans son journal.
+     */
+    private static final boolean ELOIGNE = "1".equals(System.getenv("AXION_ESSAI_ELOIGNE"));
+    private static final int DISTANCE_ELOIGNE = 100_000;
     private static final int SOL_LARGEUR = 16;
     /**
      * ADR-207 tranche 3 : le décalage en x de toute la piste, en blocs (un multiple de 16), sous {@code AXION_ESSAI_LOIN}.
@@ -233,6 +247,11 @@ public final class EssaiPrediction {
         private static AxionEntity obstacle;
         private static AxionEntity remorque;
         private static dev.axion.forge.net.JoueurSimule passager;
+        /** ADR-207 tranche 5 : le joueur simulé éloigné, son véhicule, s'il est assis, et les rapports de grappes dits. */
+        private static dev.axion.forge.net.JoueurSimule eloigne;
+        private static AxionEntity vehiculeEloigne;
+        private static boolean eloigneAssis;
+        private static int rapportsDeGrappes;
         private static boolean cordePosee;
         private static boolean assis;
         /** Les ticks où le conducteur a accéléré, avant le rechargement. */
@@ -284,6 +303,40 @@ public final class EssaiPrediction {
             passager.joueur().setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
             passager.joueur().move(net.minecraft.world.entity.MoverType.SELF, new Vec3(0.0, -3.0, 0.0));
             LOGGER.info("[essai] passager posé sur le toit, porté {}", CarrySupports.of(passager.joueur()) != null);
+        }
+
+        /**
+         * ADR-207 tranche 5 : un second joueur simulé, assis dans son propre véhicule à {@link #DISTANCE_ELOIGNE} blocs de la
+         * piste. Le serveur dit {@code /axion dimension} toutes les cinq secondes dans son journal : la campagne y lit les deux
+         * grappes.
+         */
+        private static void jouerLeLointain(MinecraftServer serveur, ServerLevel monde) {
+            if (eloigne == null) {
+                for (int x = 0; x < SOL_LARGEUR; x++) {
+                    for (int z = 0; z < SOL_LARGEUR; z++) {
+                        monde.setBlockAndUpdate(new BlockPos(x + LOIN + DISTANCE_ELOIGNE, SOL_Y, z),
+                                Blocks.STONE.defaultBlockState());
+                    }
+                }
+                vehiculeEloigne = AssembliesDeTest.poser(monde, VEHICULE,
+                        new Vec3(LOIN + DISTANCE_ELOIGNE + 8.5, SOL_Y + 1.0, 8.0), new float[] {0f, 0f, 0f, 1f});
+                eloigne = dev.axion.forge.net.JoueurSimule.rejoindre(monde, "eloigne",
+                        new Vec3(LOIN + DISTANCE_ELOIGNE + 5.0, SOL_Y + 1.0, 8.0));
+                LOGGER.info("[essai] joueur éloigné posé à {} blocs de la piste", DISTANCE_ELOIGNE);
+                return;
+            }
+            if (eloigne.connecte()) {
+                eloigne.tick();
+            }
+            if (!eloigneAssis && vehiculeEloigne.hasPhysicalBounds()
+                    && vehiculeEloigne.reseat(eloigne.joueur(), SIEGE)) {
+                eloigneAssis = true;
+                LOGGER.info("[essai] le joueur éloigné est au volant de son véhicule");
+            }
+            if (eloigneAssis && serveur.getTickCount() % 100 == 0 && rapportsDeGrappes++ < 8) {
+                serveur.getCommands().performPrefixedCommand(serveur.createCommandSourceStack(),
+                        "axion dimension minecraft:overworld");
+            }
         }
 
         private static void recharger() {
@@ -356,11 +409,14 @@ public final class EssaiPrediction {
             if (debut == 0) {
                 debut = maintenant;
             }
-            if (maintenant - debut > DUREE_SERVEUR_S * 1_000_000_000L
+            if (maintenant - debut > DUREE_SERVEUR_S * (LONGUE > 0 ? 3L : 1L) * 1_000_000_000L
                     || (conducteur != null && conducteur.hasDisconnected())) {
                 LOGGER.info("[essai] fin du serveur d'essai de la prédiction");
                 if (passager != null) {
                     passager.quitter();
+                }
+                if (eloigne != null && eloigne.connecte()) {
+                    eloigne.quitter();
                 }
                 serveur.halt(false);
                 return;
@@ -405,6 +461,12 @@ public final class EssaiPrediction {
                         }
                     }
                 }
+                if (LONGUE > 0 && "1".equals(System.getenv("AXION_ESSAI_FORCER"))) {
+                    // Sans cet essai de comparaison, les tronçons de la piste que personne ne tient plus se déchargent.
+                    for (int cz = 0; cz <= SOL_LONGUEUR >> 4; cz++) {
+                        monde.setChunkForced((LOIN >> 4), cz, true);
+                    }
+                }
                 conducteur.teleportTo(monde, LOIN + 8.0, SOL_Y + 1.0, SOL_LONGUEUR - 4.0, 180f, 0f);
                 try {
                     vehicule = AssembliesDeTest.poser(monde, VEHICULE,
@@ -422,7 +484,7 @@ public final class EssaiPrediction {
                 // l'écart de 0,30 m qui en venait faisait échouer le verdict sur autre chose que la reliure.
                 try {
                     obstacle = AssembliesDeTest.poser(monde, VEHICULE,
-                            new Vec3(LOIN + (RECHARGE || GLACE || !PASSAGER.isEmpty() ? 14.0 : 8.5), SOL_Y + 1.0,
+                            new Vec3(LOIN + (RECHARGE || GLACE || LONGUE > 0 || !PASSAGER.isEmpty() ? 14.0 : 8.5), SOL_Y + 1.0,
                             SOL_LONGUEUR - 12.0 - OBSTACLE),
                             new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
@@ -476,6 +538,9 @@ public final class EssaiPrediction {
             if (passager != null && passager.connecte()) {
                 passager.tick();
             }
+            if (ELOIGNE && assis) {
+                jouerLeLointain(serveur, monde);
+            }
             if (regard != null && !regard.hasDisconnected()) {
                 // De trois quarts et au-dessus, vers lui : le véhicule reste à l'image.
                 regard.teleportTo(monde, vehicule.getX() + 5.0, vehicule.getY() + 3.5, vehicule.getZ() + 6.0, 140f, 22f);
@@ -497,6 +562,16 @@ public final class EssaiPrediction {
                         + " accélérateur %.2f, corrections parties %d (retenues %d)", vehicule.getX(), vehicule.getZ(),
                         vehicule.driverSequence(), siege < 0 ? -1f : vehicule.seatInput(siege).throttle(),
                         corrections[0], corrections[1]));
+                if (LONGUE > 0) {
+                    // Relevé de diagnostic de la piste longue : le véhicule roule-t-il, le sol qu'il aborde est-il chargé et posé ?
+                    BlockPos devant = new BlockPos((int) Math.floor(vehicule.getX()), SOL_Y, (int) Math.floor(vehicule.getZ()) - 6);
+                    LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : piste longue, y %.2f, vitesse (%.2f, %.2f, %.2f),"
+                            + " chunk devant chargé %s, bloc devant %s, chunk du joueur (%d, %d), chunks forcés %d",
+                            vehicule.getY(), vehicule.getDeltaMovement().x, vehicule.getDeltaMovement().y,
+                            vehicule.getDeltaMovement().z, monde.hasChunkAt(devant),
+                            monde.getBlockState(devant).getBlock().getDescriptionId(), conducteur.chunkPosition().x,
+                            conducteur.chunkPosition().z, monde.getForcedChunks().size()));
+                }
                 if (PLUIE) {
                     LOGGER.info("[essai] serveur : mouillé {}, pluie sur le véhicule {}", vehicule.wetness(),
                             monde.isRainingAt(vehicule.blockPosition().above(2)));
@@ -908,8 +983,12 @@ public final class EssaiPrediction {
                 tournage = new Tournage(minecraft.gameDirectory.toPath().resolve("axion-film").resolve("images"),
                         "AXION ENGINE, C-33");
             }
-            boolean avant = tick >= ATTENTE && tick < ATTENTE + ACCELERE + BRAQUE;
-            boolean gauche = tick >= ATTENTE + ACCELERE && tick < ATTENTE + ACCELERE + BRAQUE;
+            if (LONGUE > 0) {
+                suivreLaPisteLongue(assembly);
+            }
+            boolean avant = LONGUE > 0 ? tick >= ATTENTE && tickArrivee < 0
+                    : tick >= ATTENTE && tick < ATTENTE + ACCELERE + BRAQUE;
+            boolean gauche = LONGUE == 0 && tick >= ATTENTE + ACCELERE && tick < ATTENTE + ACCELERE + BRAQUE;
             if (BASCULE < ATTENTE) {
                 minecraft.options.keyJump.setDown(tick < ATTENTE);
             }
@@ -917,7 +996,8 @@ public final class EssaiPrediction {
             minecraft.options.keyLeft.setDown(gauche);
             // Prolongé, l'essai freine après le virage : sans quoi le véhicule sort du sol, tombe, et sa culbute
             // brouille la mesure de la cadence.
-            minecraft.options.keyDown.setDown(PROLONGER_S > 0 && tick >= ATTENTE + ACCELERE + BRAQUE);
+            minecraft.options.keyDown.setDown(PROLONGER_S > 0
+                    && (LONGUE > 0 ? tickArrivee >= 0 : tick >= ATTENTE + ACCELERE + BRAQUE));
             if (tick == ATTENTE - 2) {
                 for (int i = 0; i < RAPPORTS; i++) {
                     net.minecraft.client.KeyMapping.click(dev.axion.forge.client.VehicleKeys.GEAR_UP.getKey());
@@ -953,10 +1033,64 @@ public final class EssaiPrediction {
                         dev.axion.forge.net.EssaiReseau.correctionsRecues(minecraft.getConnection().getConnection()),
                         assembly.interpolating(), ClientPrediction.predicting()));
             }
-            if (tick == ATTENTE + ACCELERE + BRAQUE + RELACHE + PROLONGER_S * 20) {
+            if (LONGUE > 0 && tickArrivee < 0 && tick > ATTENTE + LONGUE_MAX_S * 20) {
+                echec(minecraft, String.format(Locale.ROOT, "piste longue : %.0f bloc(s) parcourus en %d s, %d attendus",
+                        parcouru, LONGUE_MAX_S, LONGUE - MARGE_DE_PISTE));
+            }
+            int fin = LONGUE > 0 ? tickArrivee < 0 ? Integer.MAX_VALUE : tickArrivee + RELACHE + PROLONGER_S * 20
+                    : ATTENTE + ACCELERE + BRAQUE + RELACHE + PROLONGER_S * 20;
+            if (tick == fin) {
                 fini = true;
                 terminer(minecraft);
             }
+        }
+
+        /** Le temps laissé à la conduite droite pour parcourir la piste longue, en secondes. */
+        private static final int LONGUE_MAX_S = 240;
+        /** Ce que la piste longue garde au bout, en blocs : le véhicule y freine. */
+        private static final int MARGE_DE_PISTE = 250;
+        private static Vec3 departLongue;
+        private static double parcouru;
+        /** Le tick où le véhicule a parcouru la piste longue, et où il freine ; -1 avant. */
+        private static int tickArrivee = -1;
+        private static boolean predisaitALArrivee;
+        /** Le plus grand nombre de tracés de l'overlay {@code clusters} vus à un tick du client pendant la piste longue. */
+        private static int clustersTraces;
+
+        /** Relève la distance horizontale parcourue depuis le départ, et dit quand la piste longue est faite. */
+        private static void suivreLaPisteLongue(AxionEntity assembly) {
+            if (tick < ATTENTE) {
+                return;
+            }
+            Vec3 position = assembly.position();
+            if (departLongue == null) {
+                departLongue = position;
+                // L'overlay des grappes (ADR-207 D6) allumé pour tout le trajet : le film le voit, et le rapport dit s'il a
+                // tracé quelque chose chez un client qui n'est pas le serveur.
+                dev.axion.forge.client.AxionRenderPass.setOverlay(dev.axion.debug.DebugOverlays.Overlay.CLUSTERS, true);
+            }
+            clustersTraces = Math.max(clustersTraces, dev.axion.forge.client.AxionRenderPass.debugRangesByOverlay()
+                    .getOrDefault(dev.axion.debug.DebugOverlays.Overlay.CLUSTERS.rank(), 0));
+            parcouru = Math.hypot(position.x - departLongue.x, position.z - departLongue.z);
+            if (tickArrivee < 0 && parcouru >= LONGUE - MARGE_DE_PISTE) {
+                tickArrivee = tick;
+                predisaitALArrivee = ClientPrediction.predicting();
+                LOGGER.info(String.format(Locale.ROOT, "[essai] client : %.0f bloc(s) parcourus au tick %d, le véhicule"
+                        + " freine", parcouru, tick));
+            }
+        }
+
+        /**
+         * ADR-207 tranche 5 : le verdict LONGUE. Le véhicule prédit a parcouru plus de 1 024 blocs sans interruption — où
+         * le monde du serveur et le monde prédit se rebasent —, et le client prédisait encore à l'arrivée. T-415 et T-416
+         * jugent, eux, la prédiction sur ce trajet entier.
+         */
+        private static String longue() {
+            boolean reussi = tickArrivee > 0 && parcouru >= 1100 && predisaitALArrivee;
+            return String.format(Locale.ROOT, "LONGUE : %s — %.0f bloc(s) parcourus en %d ticks de conduite (au moins 1 100,"
+                    + " le seuil de rebasage est 1 024) ; prédiction %s à l'arrivée ; overlay clusters : %d tracé(s) au plus"
+                    + " (relevé, pas un critère)", reussi ? "réussi" : "ÉCHOUÉ", parcouru,
+                    tickArrivee - ATTENTE, predisaitALArrivee ? "ouverte" : "fermée", clustersTraces);
         }
 
         /**
@@ -1322,6 +1456,9 @@ public final class EssaiPrediction {
                 rapport.add(couplage(boucle));
             }
             rapport.add(vueAuClient);
+            if (LONGUE > 0) {
+                rapport.add(longue());
+            }
             if (GEL_CLIENT) {
                 rapport.add(gel(boucle));
             }

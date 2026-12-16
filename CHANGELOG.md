@@ -24,6 +24,10 @@ Grappes de simulation, origine flottante et échelle des distances (ADR-207, ame
 - Diagnostic : `/axion dimension [<dimension>]` (échelle en vigueur, source, ce que dit chacune, grappes du natif) et
   `/axion info <cible>` (échelle effective et grappe d'une assembly), et l'overlay `clusters` (zone de rebasage, étendue
   et axes de l'origine de chaque grappe ; mode développeur).
+- Clôture (tranche 5) : coûts mesurés (un rebasage coûte environ 0,35 µs par collider de la grappe, 2 ms à 5 000 corps ;
+  une migration ou une fusion se perd dans le bruit d'un tick ; la requête de l'échelle 0,3 à 1,6 µs par assembly), scène
+  rejouée au bord du monde (29 999 984 blocs) au bit près, campagnes de jeu `tools/campagne/prediction.py --longue` et
+  `--eloigne` et `tools/campagne/serveur_echelle.py` (le vrai fichier de surcharges lu par un serveur dédié).
 
 Objet et onglet créatif des véhicules (ADR-206, amendement A104) :
 

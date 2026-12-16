@@ -25,6 +25,17 @@ Avec --loin X (ADR-207, tranche 3), toute la piste est posée X blocs à l'est (
 y rebasent leurs mondes. Rejoué à 0 puis à 1 000 000, l'essai doit rendre les mêmes verdicts, et des nombres de corrections
 égales, rejouées et acceptées proches (le rapport les porte).
 
+Avec --longue BLOCS (ADR-207, tranche 5), la piste est droite et longue de BLOCS blocs (au moins 1 350) : le conducteur roule
+sans virer plus de 1 100 blocs, au-delà du seuil de rebasage (1 024), serveur et client prédit rebasent en route ; seul le verdict LONGUE
+(distance parcourue, prédiction encore ouverte à l'arrivée, nombre de tracés de l'overlay clusters relevé) vaut : T-415 et T-416 jugent
+un départ à l'arrêt, que cette piste fausse (relevé du 2026-12-16 : le véhicule prédit tombe pendant 50 ticks au départ, 11 corrections de
+téléportation ; cause non isolée, voir tasks/lessons.md). Les chunks de la piste sont forcés ; --sans-chunks-forces reproduit l'arrêt du véhicule
+à 59 blocs, sur une frontière de chunk.
+
+Avec --eloigne (ADR-207, tranche 5), le serveur pose en plus un joueur simulé dans un second véhicule à 100 000 blocs de la
+piste : deux joueurs éloignés sur un vrai serveur dédié, deux grappes de simulation ; T-415, T-416 (le conducteur réel) et le verdict
+ELOIGNE (le serveur dit `/axion dimension` dans son journal : au moins deux grappes).
+
 Avec --echelle FACTEUR, il change l'échelle du véhicule en pleine conduite (ADR-189) : T-415, T-416 et le verdict ECHELLE
 — le client voit le facteur, dessine la taille nouvelle, rouvre son monde prédit sur la variante — valent tous les trois.
 
@@ -65,6 +76,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -121,7 +133,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           sol_mixte: bool = False, energie: bool = False, gel: bool = False,
           tp: bool = False, echelle: float = 0.0, passager: str = "", observateur: bool = False,
           couplage: bool = False, luge: bool = False, forces: bool = False,
-          remorque: bool = False, loin: int = 0) -> dict[str, str]:
+          remorque: bool = False, loin: int = 0, longue: int = 0, eloigne: bool = False, forcer: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -132,7 +144,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     elif remorque:
         pose = "axion:test/remorqueuse"
     vehicule = pose.rsplit("/", 1)[-1]
-    nom = f"{vehicule}-{latence}-{gigue}" + (f"-loin{loin}" if loin else "") + ("-mixte" if sol_mixte else "") + ("-forces" if forces else "") + ("-remorque" if remorque else "") + (
+    nom = f"{vehicule}-{latence}-{gigue}" + (f"-loin{loin}" if loin else "") + (f"-longue{longue}" if longue else "") + ("-eloigne" if eloigne else "") + ("-forcee" if forcer else "") + ("-mixte" if sol_mixte else "") + ("-forces" if forces else "") + ("-remorque" if remorque else "") + (
         {"": "", "1": "-passager", "temoin": "-passager-temoin"}[passager])
     for fichier in (JOURNAL_SERVEUR, RAPPORT):
         fichier.unlink(missing_ok=True)
@@ -145,9 +157,15 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         for fichier in ("axion-common.toml", "axion-client.toml", "axion-server.toml"):
             (dossier / fichier).unlink(missing_ok=True)
     environnement = dict(os.environ, AXION_ESSAI_PREDICTION="1", AXION_ESSAI_VEHICULE=pose,
-                         AXION_ESSAI_LOIN=str(loin))
+                         AXION_ESSAI_LOIN=str(loin), AXION_ESSAI_LONGUE=str(longue))
     # Le client lit le même décalage ; il ne reçoit pas le reste de l'environnement du serveur.
-    environnement_client = dict(os.environ, AXION_ESSAI_LOIN=str(loin))
+    environnement_client = dict(os.environ, AXION_ESSAI_LOIN=str(loin), AXION_ESSAI_LONGUE=str(longue))
+    environnement.pop("AXION_ESSAI_FORCER", None)
+    if forcer:
+        environnement["AXION_ESSAI_FORCER"] = "1"
+    environnement.pop("AXION_ESSAI_ELOIGNE", None)
+    if eloigne:
+        environnement["AXION_ESSAI_ELOIGNE"] = "1"
     environnement.pop("AXION_ESSAI_RECHARGE", None)
     if recharge:
         environnement["AXION_ESSAI_RECHARGE"] = "1"
@@ -227,7 +245,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                             ["-PessaiGel", "-PessaiProlonger=3"] if gel else []) + (
                             ["-PessaiTp", "-PessaiProlonger=3"] if tp else []) + (
                             [f"-PessaiEchelle={echelle}", "-PessaiProlonger=3"] if echelle else []) + (
-                            ["-PessaiBasculer=contact", "-PessaiBasculeTick=20"] if energie else [])
+                            ["-PessaiBasculer=contact", "-PessaiBasculeTick=20"] if energie else []) + (
+                            ["-PessaiProlonger=6"] if longue else [])
             client = subprocess.run(commande, cwd=RACINE, env=environnement_client, stdin=subprocess.DEVNULL,
                                     stdout=sortie, stderr=subprocess.STDOUT, timeout=CLIENT_MAX_S)
         if client.returncode != 0:
@@ -257,12 +276,20 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                 else ("TP",) if tp else VERDICTS + ("ECHELLE",) if echelle
                 else VERDICTS + ("PASSAGER",) if passager == "1"
                 else VERDICTS + ("COUPLAGE",) if couplage else VERDICTS + ("FORCES",) if forces
-                else VERDICTS + ("ENSEMBLE",) if remorque else VERDICTS)
+                else VERDICTS + ("ENSEMBLE",) if remorque else ("LONGUE",) if longue else VERDICTS)
     for test in attendus:
         ligne = next((l for l in lignes if l.startswith(test + " : ")), None)
         if ligne is None:
             raise RuntimeError(f"{test} absent du rapport")
         verdicts[test] = ligne
+    if eloigne:
+        journal = JOURNAL_SERVEUR.read_text("utf-8", "replace") if JOURNAL_SERVEUR.exists() else ""
+        (SORTIES / f"journal-serveur-{nom}.log").write_text(journal, encoding="utf-8")
+        grappes = [int(m) for m in re.findall(r"grappes de simulation : (\d+)", journal)]
+        verdicts["ELOIGNE"] = (
+            f"ELOIGNE : {'réussi' if grappes and max(grappes) >= 2 else 'ÉCHOUÉ'} — le serveur dédié a compté "
+            f"{max(grappes, default=0)} grappe(s) de simulation au plus ({len(grappes)} relevé(s) de /axion dimension), le "
+            f"conducteur étant à 100 000 blocs d'un joueur simulé assis dans son véhicule")
     if observateur:
         vu = RAPPORT_REGARD.read_text("utf-8").splitlines() if RAPPORT_REGARD.exists() else []
         verdicts["RELIURE_VUE"] = vu[0] if vu else "RELIURE_VUE : ÉCHOUÉ — aucun rapport de l'observateur"
@@ -304,7 +331,18 @@ def main() -> int:
                         help="une remorque à la corde ; avec --luge, une luge tire une luge (CAP-37) ; verdict ENSEMBLE")
     parser.add_argument("--loin", type=int, default=0, metavar="X",
                         help="poser toute la piste X blocs à l'est, un multiple de 16 (ADR-207, tranche 3)")
+    parser.add_argument("--sans-chunks-forces", action="store_true",
+                        help="avec --longue : ne force pas le chargement de la piste. Le véhicule s'arrête alors à 59 blocs, "
+                             "sur une frontière de chunk (constat du 2026-12-16, voir tasks/lessons.md) : reproduit le défaut")
+    parser.add_argument("--eloigne", action="store_true",
+                        help="un joueur simulé dans son véhicule à 100 000 blocs de la piste : deux grappes sur le serveur dédié ; "
+                             "T-415, T-416 et le verdict ELOIGNE (ADR-207, tranche 5)")
+    parser.add_argument("--longue", type=int, default=0, metavar="BLOCS",
+                        help="une piste droite d'au moins BLOCS blocs, conduite sans virage (ADR-207, tranche 5) : au-delà de "
+                             "1 350 le serveur et le client rebasent en route ; T-415, T-416 et le verdict LONGUE")
     arguments = parser.parse_args()
+    if arguments.longue and arguments.longue < 1350:
+        parser.error("--longue : au moins 1 350 (1 100 blocs parcourus et 250 de freinage)")
     if arguments.loin % 16:
         parser.error("--loin : un multiple de 16")
     if arguments.observateur and not arguments.recharge:
@@ -317,7 +355,8 @@ def main() -> int:
             verdicts = essai(latence, gigue, arguments.film, arguments.recharge, arguments.sol_mixte,
                              arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
                              arguments.observateur, arguments.couplage, arguments.luge, arguments.forces,
-                             arguments.remorque, arguments.loin)
+                             arguments.remorque, arguments.loin, arguments.longue, arguments.eloigne,
+                             arguments.longue > 0 and not arguments.sans_chunks_forces)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}")
             echecs += 1

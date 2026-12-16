@@ -423,6 +423,21 @@ smallest length the cluster's simulation tells apart at its farthest point). `/a
 scale of an assembly's group, that of its dimension and its cluster. Both need operator level; for a mod,
 `physics().distanceScale(level)` and `Assembly.distanceScale()`.
 
+### What it costs
+
+Measured on 2026-12-16 on the development mini PC, a shared machine (`cargo run --release -p ax-physics --example
+charge_origine`, three runs: the figures give an order of magnitude, not a budget, and hold for that machine):
+
+| Measurement | Result |
+|---|---|
+| a rebase, by the cluster's bodies | 100 bodies: 0.03 ms; 1,000: 0.3 ms; 5,000: 1.6 to 2.1 ms, about 0.35 µs per body |
+| a rebase, by the world's tiles | 1,024 tiles: 0.3 ms; 4,096: 1.3 to 1.6 ms, about 0.35 µs per tile |
+| a migration, a merge | within the noise of an ordinary tick: over 1,000 other bodies, 4.3 to 5.1 ms for an ordinary tick, 4.5 to 5.4 ms for the one that sees an assembly leave for 100,000 blocks or come back and merge (about 5 % more at worst) |
+| the scale's neighbour query | 0.3 to 0.5 µs per assembly per tick when assemblies are isolated; 1.0 µs for 100 assemblies that all see each other in their band, 1.6 µs for 196 (0.31 ms more per tick) |
+
+A cluster rebases at most once per 1,024 blocks travelled: at 680 m/s, every 1.5 s (computed). A rebase at 5,000
+bodies, 2 ms, is therefore an average overhead of about 0.07 ms per tick (computed).
+
 ## Degradation
 
 The FM-21 governor judges the **p95** of the step duration over 100-tick windows, never a
