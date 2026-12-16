@@ -56,6 +56,9 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 56 depuis l'échelle des distances d'une dimension (ADR-207 D5, CAP-113) : opcode `SET_DISTANCE_SCALE` de 24 octets, et
+/// `SIM_OUT` au schéma 15, où `BodyEnvironment` porte l'échelle effective de l'ensemble attaché de chaque corps.
+///
 /// Versionnée indépendamment du produit (R-261) : toute rupture de
 /// compatibilité binaire l'incrémente. Java la compare à la sienne avant tout
 /// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 55 depuis le point du monde des événements (ADR-207
@@ -114,7 +117,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 55;
+pub const AXION_ABI_VERSION: u32 = 56;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

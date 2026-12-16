@@ -31,7 +31,8 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 55 depuis le point du monde des événements (ADR-207 D3) : {@link dev.axion.physics.PhysicsEvent}
+     * {@code E-1002}. 56 depuis l'échelle des distances d'une dimension (ADR-207 D5, CAP-113) : opcode
+     * {@code SET_DISTANCE_SCALE} et {@code SIM_OUT} au schéma 15 ; 55 depuis le point du monde des événements (ADR-207 D3) : {@link dev.axion.physics.PhysicsEvent}
      * de 88 octets, {@code data} avant le point, point en {@code double} du monde. 54 depuis le corps nommé (ADR-204 D7) : le rang du corps dans {@code APPLY_FORCE},
      * {@code APPLY_IMPULSE}, {@code APPLY_TORQUE} (40 octets) et {@code SET_KINEMATIC} (56 octets), {@code SET_BODY_FORCES}.
      * 53 depuis les sources d'attitude et de joint (ADR-204 D5) : {@code JointState} de 32 octets
@@ -79,7 +80,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 55;
+    public static final int EXPECTED_ABI_VERSION = 56;
 
     /** Succès. */
     public static final int OK = 0;

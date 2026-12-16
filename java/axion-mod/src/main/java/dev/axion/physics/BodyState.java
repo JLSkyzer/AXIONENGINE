@@ -29,6 +29,9 @@ import java.nio.ByteBuffer;
  *     celui d'un autre corps de l'assembly
  * @param immersion sa part immergée, de 0 à 1 (ADR-204 D5) : hors des 80 octets, elle vient de la section
  *     {@code BodyEnvironment} de {@code SIM_OUT} (schéma 13), au rang de l'état ; 0 avant
+ * @param distanceScale l'échelle effective des distances de l'ensemble attaché du corps au dernier tick
+ *     ({@code s_eff}, au moins 1, ADR-207 D5, CAP-113) : de même dans {@code BodyEnvironment} (schéma 15) ; 1 avant, et
+ *     sans échelle de dimension
  */
 public record BodyState(
         int handleIndex,
@@ -39,7 +42,8 @@ public record BodyState(
         float[] angularVelocity,
         int flags,
         int node,
-        float immersion) {
+        float immersion,
+        float distanceScale) {
 
     /** Taille de la structure sur la frontière, en octets. */
     public static final int BYTES = 80;
@@ -64,7 +68,26 @@ public record BodyState(
      */
     public BodyState(int handleIndex, int handleGeneration, double[] position, float[] rotation,
             float[] linearVelocity, float[] angularVelocity, int flags, int node) {
-        this(handleIndex, handleGeneration, position, rotation, linearVelocity, angularVelocity, flags, node, 0f);
+        this(handleIndex, handleGeneration, position, rotation, linearVelocity, angularVelocity, flags, node, 0f, 1f);
+    }
+
+    /**
+     * Un état dont l'échelle des distances n'est pas connue, 1.
+     *
+     * @param handleIndex index du handle
+     * @param handleGeneration génération du handle
+     * @param position position monde
+     * @param rotation rotation
+     * @param linearVelocity vitesse linéaire
+     * @param angularVelocity vitesse angulaire
+     * @param flags drapeaux
+     * @param node node racine du corps
+     * @param immersion part immergée
+     */
+    public BodyState(int handleIndex, int handleGeneration, double[] position, float[] rotation,
+            float[] linearVelocity, float[] angularVelocity, int flags, int node, float immersion) {
+        this(handleIndex, handleGeneration, position, rotation, linearVelocity, angularVelocity, flags, node,
+                immersion, 1f);
     }
 
     /**
@@ -74,12 +97,24 @@ public record BodyState(
      */
     public BodyState withImmersion(float part) {
         return new BodyState(handleIndex, handleGeneration, position, rotation, linearVelocity, angularVelocity, flags,
-                node, part);
+                node, part, distanceScale);
     }
 
     /**
-     * Lit la section {@code BodyEnvironment} qui commence à l'octet {@code base} et pose la part immergée de chaque état,
-     * à son rang (ADR-204 D5).
+     * {@return cet état, avec l'échelle effective des distances de son ensemble}
+     *
+     * @param scale {@code s_eff} ; une valeur sous 1 ou non finie (le champ de la section valait zéro avant le schéma
+     *     15) vaut 1
+     */
+    public BodyState withDistanceScale(float scale) {
+        float effective = scale >= 1f && Float.isFinite(scale) ? scale : 1f;
+        return new BodyState(handleIndex, handleGeneration, position, rotation, linearVelocity, angularVelocity, flags,
+                node, immersion, effective);
+    }
+
+    /**
+     * Lit la section {@code BodyEnvironment} qui commence à l'octet {@code base} et pose la part immergée de chaque état
+     * et l'échelle effective des distances de son ensemble (ADR-207 D5, schéma 15), à son rang (ADR-204 D5).
      *
      * <p>Le nombre annoncé est une donnée venue du natif : une section que le tampon ne couvre pas, ou qui ne compte pas
      * autant d'enregistrements que d'états, laisse les états tels quels.
@@ -101,7 +136,8 @@ public record BodyState(
         }
         java.util.List<BodyState> placed = new java.util.ArrayList<>(states.size());
         for (int rank = 0; rank < count; rank++) {
-            placed.add(states.get(rank).withImmersion(buffer.getFloat((int) records + rank * ENVIRONMENT_BYTES)));
+            int at = (int) records + rank * ENVIRONMENT_BYTES;
+            placed.add(states.get(rank).withImmersion(buffer.getFloat(at)).withDistanceScale(buffer.getFloat(at + 4)));
         }
         return placed;
     }

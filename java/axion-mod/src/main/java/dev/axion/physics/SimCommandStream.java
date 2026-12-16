@@ -67,6 +67,14 @@ public final class SimCommandStream {
     public static final int BODY_FORCE_BYTES = 40;
     /** Au plus ce nombre d'entrées par {@code SET_BODY_FORCES} : 64 par assembly et par tick (ADR-204 D7). */
     public static final int MAX_BODY_FORCES = 64;
+    /** Opcode {@code SET_DISTANCE_SCALE} (ADR-207 D5, CAP-113) : l'échelle des distances d'une dimension. */
+    public static final int OP_SET_DISTANCE_SCALE = 37;
+    /** Taille du payload de {@code SET_DISTANCE_SCALE}, en octets. */
+    public static final int SET_DISTANCE_SCALE_BYTES = 24;
+    /** Axes de {@code SET_DISTANCE_SCALE} : le plan horizontal. */
+    public static final int DISTANCE_AXES_HORIZONTAL = 0;
+    /** Axes de {@code SET_DISTANCE_SCALE} : les trois axes. */
+    public static final int DISTANCE_AXES_ALL = 1;
     /** Opcode {@code SET_FROZEN} (ADR-183 D3). */
     public static final int OP_SET_FROZEN = 33;
     /** Taille du payload de {@code SET_FROZEN}, en octets. */
@@ -1329,6 +1337,29 @@ public final class SimCommandStream {
         }
         command.putInt(reset ? 1 : 0);
         command.putInt(0);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_DISTANCE_SCALE} (ADR-207 D5, CAP-113) : régler l'échelle des distances d'une
+     * dimension. Une échelle de 1 retire le réglage ; le natif refuse sans l'appliquer une échelle hors de 1 à 10 000 ou
+     * une bande qui n'est pas {@code 0 ≤ near < far}, Java les ayant déjà refusées et nommées.
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param scale l'échelle au large
+     * @param near distance en deçà de laquelle l'échelle vaut 1, en blocs
+     * @param far distance au-delà de laquelle l'échelle vaut {@code scale}, en blocs
+     * @param allAxes vrai pour les trois axes, faux pour le plan horizontal
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setDistanceScale(long dimension, float scale, float near, float far, boolean allAxes) {
+        ByteBuffer command = beginCommand(OP_SET_DISTANCE_SCALE, SET_DISTANCE_SCALE_BYTES);
+        command.putLong(dimension);
+        command.putFloat(scale);
+        command.putFloat(near);
+        command.putFloat(far);
+        command.putInt(allAxes ? DISTANCE_AXES_ALL : DISTANCE_AXES_HORIZONTAL);
         commands.add(command.array());
         return this;
     }

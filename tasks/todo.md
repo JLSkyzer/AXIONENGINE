@@ -4686,7 +4686,13 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       ADR-207. Pas de film (invisible à l'œil). `prediction.py` pose son `server.properties`.
       · [ ] à jouer avec la tranche 5 : un client prédit qui roule plus de 1 024 blocs (piste de plus de 2 000 blocs) : la
         piste actuelle (176 blocs) n'exerce pas le rebasage en jeu
-    - [ ] tranche 4 : l'échelle des distances
+    - [ ] tranche 4 : l'échelle des distances (2026-12-16, en cours), par pièces, un commit chacune :
+      · [x] 4a natif (faite 2026-12-16 : 9 essais, 12 mutations tuées, ABI 56, `SIM_OUT` 15, opcode 37) : `DistanceScale` (bornes), réglage par dimension, `s_eff` (fondu log lisse selon la distance au plus
+        proche collider qui n'est pas à l'ensemble), recul horizontal de l'ensemble attaché après le pas, `s_eff` dans
+        la réserve de `BodyEnvironment` (`SIM_OUT` 15), opcode `SET_DISTANCE_SCALE` (ABI 56) ; essais `tests/echelle.rs` + mutations
+      · [ ] 4b Java : décodage `SIM_OUT` 15, ABI 56, `SimCommandStream`, réglages (surcharges serveur, API, fichier de données)
+      · [ ] 4c réseau : échelle de dimension aux clients, `s_eff` au snapshot, interpolation, prédiction (protocole +1)
+      · [ ] 4d `/axion dimension`, `/axion info`, overlay, R-102 et guides FR/EN, CDC, GameTests, film d'un engin à l'échelle 10
     - [ ] tranche 5 : clôture (grille D7, coûts mesurés, serveur dédié à deux joueurs éloignés)
   - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)
   - [ ] 4. assiette vue (CAP-80)

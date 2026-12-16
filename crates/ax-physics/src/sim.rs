@@ -16,6 +16,7 @@ use crate::body::{
 };
 use crate::config::PhysicsConfig;
 use crate::debug::{select_drafts, DebugSelection};
+use crate::distance_scale::DistanceScale;
 use crate::forces::FluidEnvironment;
 use crate::forces::FluidVolume;
 use crate::governor::{DegradationLevel, DegradationTransition, Governor};
@@ -317,6 +318,8 @@ pub struct SimDriver {
     /// Environnement de chaque dimension réglée par `SET_DIMENSION_ENV`, gardé hors
     /// du monde pour survivre à sa destruction (R-610).
     envs: BTreeMap<u64, DimensionEnv>,
+    /// L'échelle des distances de chaque dimension réglée (ADR-207 D5) : gardée par le pilote, comme l'environnement.
+    scales: BTreeMap<u64, DistanceScale>,
     /// Observateurs du tick : positions monde finies des joueurs de chaque dimension
     /// (ADR-123 §2). État par tick, remis à zéro par [`begin_tick`](Self::begin_tick).
     observers: BTreeMap<u64, Vec<DVec3>>,
@@ -377,6 +380,7 @@ impl SimDriver {
             materials: MaterialTable::default(),
             settings,
             envs: BTreeMap::new(),
+            scales: BTreeMap::new(),
             observers: BTreeMap::new(),
             proxy_declarations: BTreeMap::new(),
             retired: WorldCounters::default(),
@@ -478,6 +482,9 @@ impl SimDriver {
             world.set_gravity(env.gravity);
             world.set_wind(env.wind);
             world.set_fluid(env.fluid);
+        }
+        if let Some(scale) = self.scales.get(&dimension) {
+            world.set_distance_scale(*scale);
         }
         world
     }
@@ -2879,6 +2886,32 @@ impl SimDriver {
             }
         }
         posed
+    }
+
+    /// Règle l'échelle des distances d'une dimension (CAP-113, ADR-207 D5) : toutes ses grappes, celles qui naîtront
+    /// ensuite et celles que le pilote recrée après les avoir détruites vides la reçoivent. `DistanceScale::NONE` la
+    /// retire.
+    pub fn set_distance_scale(&mut self, dimension: u64, scale: DistanceScale) {
+        if scale.is_none() {
+            self.scales.remove(&dimension);
+        } else {
+            self.scales.insert(dimension, scale);
+        }
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            sim.world.set_distance_scale(scale);
+        }
+    }
+
+    /// L'échelle des distances d'une dimension ; [`DistanceScale::NONE`] sans réglage.
+    #[must_use]
+    pub fn distance_scale(&self, dimension: u64) -> DistanceScale {
+        self.scales
+            .get(&dimension)
+            .copied()
+            .unwrap_or(DistanceScale::NONE)
     }
 
     /// Applique `SET_DIMENSION_ENV` : gravité, vent et fluide d'une dimension,

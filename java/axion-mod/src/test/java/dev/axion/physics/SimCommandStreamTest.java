@@ -157,6 +157,32 @@ class SimCommandStreamTest {
     }
 
     @Test
+    void setDistanceScaleEncodeLaDimensionEtLeReglage() throws Exception {
+        // ADR-207 D5 : opcode 37, 24 octets, alignement 8 ; la même disposition que le natif.
+        ByteBuffer b = ByteBuffer.wrap(new SimCommandStream().setDistanceScale(0xABCDEFL, 10f, 16f, 64f, true).toBytes())
+                .order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(SimCommandStream.OP_SET_DISTANCE_SCALE, b.getInt(8));
+        assertEquals(SimCommandStream.SET_DISTANCE_SCALE_BYTES, b.getInt(12), "payload_len");
+        assertEquals(0xABCDEFL, b.getLong(16));
+        assertEquals(10f, b.getFloat(24));
+        assertEquals(16f, b.getFloat(28));
+        assertEquals(64f, b.getFloat(32));
+        assertEquals(SimCommandStream.DISTANCE_AXES_ALL, b.getInt(36));
+        ByteBuffer plan = ByteBuffer.wrap(new SimCommandStream().setDistanceScale(1L, 2f, 0f, 1f, false).toBytes())
+                .order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(SimCommandStream.DISTANCE_AXES_HORIZONTAL, plan.getInt(36));
+
+        String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
+                "commands.rs"), StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_DISTANCE_SCALE: u32 = " + SimCommandStream.OP_SET_DISTANCE_SCALE + ";"));
+        assertTrue(rust.contains("pub const HORIZONTAL: u32 = " + SimCommandStream.DISTANCE_AXES_HORIZONTAL + ";"));
+        assertTrue(rust.contains("pub const ALL: u32 = " + SimCommandStream.DISTANCE_AXES_ALL + ";"));
+        Matcher taille = Pattern.compile("impl SetDistanceScale \\{[^}]*?pub const BYTES: usize = (\\d+);").matcher(rust);
+        assertTrue(taille.find(), "SetDistanceScale");
+        assertEquals("" + SimCommandStream.SET_DISTANCE_SCALE_BYTES, taille.group(1));
+    }
+
+    @Test
     void sansFluideLeDrapeauEstNul() {
         byte[] bytes = new SimCommandStream()
                 .setDimensionEnv(0L, new float[] {0, 0, 0}, new float[] {0, 0, 0}, 0, 0, false)

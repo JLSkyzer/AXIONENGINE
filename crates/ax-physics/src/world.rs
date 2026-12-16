@@ -48,6 +48,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(crate) mod attachments;
 pub use attachments::{AttachEnd, AttachError, AttachmentSpec};
 mod couplings;
+mod distance;
 mod joints;
 mod rebase;
 pub use rebase::RebaseError;
@@ -461,6 +462,11 @@ pub struct PhysicsWorld {
     /// est le corps racine, que l'entité suit (ADR-151 D2). L'assembly est l'unité
     /// d'activité, de garde-fou et de sommeil. Ordonnée (R-1020).
     members: BTreeMap<u64, Vec<BodyId>>,
+    /// L'échelle des distances de la dimension (CAP-113, ADR-207 D5) : sans effet tant qu'elle vaut 1.
+    distance_scale: crate::distance_scale::DistanceScale,
+    /// L'échelle effective de chaque ensemble attaché au dernier tick, par `handle_key` de chacune de ses assemblies ;
+    /// absente, elle vaut 1. Ordonnée (R-1020).
+    effective_scales: BTreeMap<u64, f32>,
     /// Joints du monde (C-34, ADR-151 D4), par rang de création : l'ordre de l'étape 5 (R-1020).
     joints: BTreeMap<u64, joints::JointEntry>,
     /// Les couplages entre deux joints d'une assembly, par ordre de création (ADR-188).
@@ -755,6 +761,8 @@ impl PhysicsWorld {
             aero: HashMap::new(),
             identity: HashMap::new(),
             members: BTreeMap::new(),
+            distance_scale: crate::distance_scale::DistanceScale::NONE,
+            effective_scales: BTreeMap::new(),
             joints: BTreeMap::new(),
             couplings: BTreeMap::new(),
             next_coupling: 0,
@@ -1075,6 +1083,8 @@ impl PhysicsWorld {
         // ADR-171 D6 : une attache rompue a été rapportée une dernière fois ; elle part.
         self.purge_broken_attachments();
         let mut substeps = 0;
+        // ADR-207 D5 : d'où chaque ensemble part, pour reculer ce qu'il parcourt au large.
+        let scale_start = self.scale_start();
         // ADR-183 D4 : le chemin des corps figés qu'on mène se partage entre les sous-pas de ce tick.
         let planned = if self.frozen_targets.is_empty() {
             0
@@ -1151,6 +1161,10 @@ impl PhysicsWorld {
         // R-1011 (ADR-146) : un CONTACT_IMPULSE par paire et par tick, celui du sous-pas le plus fort — avec une
         // entité vanilla, ses impulsions sont celles de tous les sous-pas (ADR-123 §7).
         self.flush_contact_impulses();
+        // ADR-207 D5 : l'échelle des distances, après le dernier sous-pas — la physique n'a rien vu.
+        if let (Some(start), true) = (scale_start, substeps > 0) {
+            self.apply_distance_scale(&start);
+        }
 
         // Étapes 7 à 12 (C-40, R-660) : la **chaîne de dommage** s'exécute une seule fois
         // par tick, après le dernier sous-pas, pour rendre son coût indépendant du nombre
@@ -3190,7 +3204,7 @@ impl PhysicsWorld {
                 .environments
                 .push(ax_model::dm::physics::BodyEnvironment {
                     immersion,
-                    _reserved: 0,
+                    distance_scale: self.assembly_distance_scale(identity.assembly),
                 });
 
             reports.states.push(BodyState {

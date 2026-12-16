@@ -111,6 +111,8 @@ pub mod opcode {
     /// Les forces et les couples que les contrôleurs d'une assembly posent sur ses corps pour le prochain pas
     /// ([`super::SetBodyForces`], puis `count` [`super::BodyForce`]). ADR-204 D7.
     pub const SET_BODY_FORCES: u32 = 36;
+    /// L'échelle des distances d'une dimension ([`super::SetDistanceScale`]). ADR-207 D5, CAP-113.
+    pub const SET_DISTANCE_SCALE: u32 = 37;
 }
 
 /// Les formes d'un capteur déclaré, champ `shape` de [`SetSensor`] (ADR-174 D5).
@@ -586,6 +588,14 @@ pub mod dimension_env_flags {
     pub const FLUID_PRESENT: u32 = 1 << 0;
 }
 
+/// Les axes de l'échelle des distances, champ `axes` de [`SetDistanceScale`] (ADR-207 D5).
+pub mod distance_scale_axes {
+    /// Le plan horizontal, x et z : l'altitude garde ses blocs.
+    pub const HORIZONTAL: u32 = 0;
+    /// Les trois axes (une dimension spatiale).
+    pub const ALL: u32 = 1;
+}
+
 /// En-tête du flux de commandes (ADR-114).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -762,6 +772,29 @@ pub struct SetDimensionEnv {
 impl SetDimensionEnv {
     /// Taille sur la frontière, en octets (remplissage compris).
     pub const BYTES: usize = 48;
+}
+
+/// Payload de `SET_DISTANCE_SCALE` (ADR-207 D5, CAP-113) : 24 octets, alignement 8. Une échelle de 1 retire le réglage ;
+/// une échelle hors de 1 à 10 000, ou une bande qui n'est pas `0 ≤ near < far`, est refusée par le natif (compte
+/// `sanitized`) : Java les a déjà refusées et nommées.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetDistanceScale {
+    /// Dimension visée.
+    pub dimension: u64,
+    /// L'échelle au large, de 1 à 10 000.
+    pub scale: f32,
+    /// Distance en deçà de laquelle l'échelle vaut 1, en blocs.
+    pub near: f32,
+    /// Distance au-delà de laquelle l'échelle vaut `scale`, en blocs.
+    pub far: f32,
+    /// Les axes mis à l'échelle, voir [`distance_scale_axes`].
+    pub axes: u32,
+}
+
+impl SetDistanceScale {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 24;
 }
 
 /// En-tête de `CREATE_ASSEMBLY` (IF-03, ADR-114 ; definition compilée, ADR-156 D4).
@@ -1275,6 +1308,16 @@ mod tests {
         assert_eq!(offset_of!(SetDimensionEnv, fluid_surface), 32);
         assert_eq!(offset_of!(SetDimensionEnv, fluid_density), 36);
         assert_eq!(offset_of!(SetDimensionEnv, flags), 40);
+
+        // ADR-207 D5 : SET_DISTANCE_SCALE, 24 octets.
+        assert_eq!(opcode::SET_DISTANCE_SCALE, 37);
+        assert_eq!(size_of::<SetDistanceScale>(), SetDistanceScale::BYTES);
+        assert_eq!(align_of::<SetDistanceScale>(), 8);
+        assert_eq!(offset_of!(SetDistanceScale, dimension), 0);
+        assert_eq!(offset_of!(SetDistanceScale, scale), 8);
+        assert_eq!(offset_of!(SetDistanceScale, near), 12);
+        assert_eq!(offset_of!(SetDistanceScale, far), 16);
+        assert_eq!(offset_of!(SetDistanceScale, axes), 20);
 
         assert_eq!(size_of::<CreateAssembly>(), CreateAssembly::BYTES);
         assert_eq!(align_of::<CreateAssembly>(), 8);

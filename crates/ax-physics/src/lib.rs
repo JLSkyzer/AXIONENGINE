@@ -43,6 +43,7 @@ mod box_sweep;
 mod commands;
 mod config;
 mod debug;
+mod distance_scale;
 mod forces;
 mod governor;
 mod groups;
@@ -68,6 +69,7 @@ pub use debug::{
     select_drafts, DebugDraft, DebugSelection, AXIS_LENGTH, CONTACT_CROSS, JOINT_CROSS,
     LIMIT_ARC_STEPS, LIMIT_RADIUS, LIMIT_TICK, MASS_CROSS, NORMAL_LENGTH, ROUND_SUBDIVISIONS,
 };
+pub use distance_scale::{DistanceScale, DistanceScaleError, ScaleAxes, MAX_DISTANCE_SCALE};
 pub use forces::{FluidEnvironment, FluidVolume, LiftSurface};
 pub use governor::{DegradationLevel, DegradationTransition, Governor, WINDOW_TICKS};
 pub use groups::{CollisionGroups, GroupError, GroupRegistry, ReservedGroup, GROUP_COUNT};

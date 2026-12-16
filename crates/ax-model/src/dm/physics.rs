@@ -656,15 +656,19 @@ impl BodyState {
 /// Ce que le dernier pas sait de l'environnement d'un corps (ADR-204 D5), dans `SIM_OUT` après les propulseurs
 /// (schéma 13) : un enregistrement par [`BodyState`], dans le même ordre.
 ///
-/// **Disposition figée** : 8 octets, alignement 4 — la part immergée, puis 4 octets réservés, à zéro. Une section à
-/// part plutôt que des bits libres des drapeaux de `BodyState` : un champ ne change pas de sens selon ses bits.
+/// **Disposition figée** : 8 octets, alignement 4 — la part immergée, puis l'échelle effective des distances de
+/// l'ensemble attaché du corps (schéma 15, ADR-207 D5, CAP-113 ; 1 sans échelle), prise sur les 4 octets réservés du
+/// schéma 13. Une section à part plutôt que des bits libres des drapeaux de `BodyState` : un champ ne change pas de sens
+/// selon ses bits.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BodyEnvironment {
     /// Part immergée du corps, de 0 à 1 : celle de l'échantillonnage qui pose `IN_FLUID` (§10.6), nulle hors fluide.
     pub immersion: f32,
-    /// Réservé, à zéro.
-    pub _reserved: u32,
+    /// L'échelle effective des distances du dernier tick (`s_eff`, ≥ 1) : le déplacement en blocs de l'ensemble attaché
+    /// du corps est celui de sa vitesse réelle divisé par elle (sur les axes réglés). 1 près de tout collider, et sans
+    /// échelle de dimension.
+    pub distance_scale: f32,
 }
 
 impl BodyEnvironment {
@@ -677,13 +681,13 @@ impl BodyEnvironment {
     /// Un corps hors de tout fluide.
     pub const DRY: Self = Self {
         immersion: 0.0,
-        _reserved: 0,
+        distance_scale: 1.0,
     };
 
     /// Écrit l'enregistrement en little-endian, dans sa disposition figée, à la fin de `out`.
     pub fn write_le(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.immersion.to_le_bytes());
-        out.extend_from_slice(&[0u8; 4]);
+        out.extend_from_slice(&self.distance_scale.to_le_bytes());
     }
 
     /// Lit un enregistrement au début de `bytes` ; `None` s'il en manque.
@@ -692,7 +696,7 @@ impl BodyEnvironment {
         let bytes = bytes.get(..Self::BYTES)?;
         Some(Self {
             immersion: f32::from_le_bytes(bytes[..4].try_into().expect("borne")),
-            _reserved: 0,
+            distance_scale: f32::from_le_bytes(bytes[4..8].try_into().expect("borne")),
         })
     }
 
@@ -1202,19 +1206,21 @@ mod tests {
 
     #[test]
     fn body_environment_disposition_figee() {
-        // ADR-204 D5 : 8 octets, alignement 4 ; la part immergée, puis 4 octets à zéro.
+        // ADR-204 D5 : 8 octets, alignement 4 ; la part immergée, puis (schéma 15, ADR-207 D5) l'échelle effective des
+        // distances, qui vaut 1 sans échelle.
         use core::mem::{align_of, size_of};
         assert_eq!(size_of::<BodyEnvironment>(), BodyEnvironment::BYTES);
         assert_eq!(align_of::<BodyEnvironment>(), 4);
         let wet = BodyEnvironment {
             immersion: 0.625,
-            _reserved: 0,
+            distance_scale: 7.5,
         };
         let mut bytes = Vec::new();
         wet.write_le(&mut bytes);
         assert_eq!(bytes.len(), BodyEnvironment::BYTES);
         assert_eq!(bytes[..4], 0.625f32.to_le_bytes());
-        assert_eq!(bytes[4..], [0u8; 4]);
+        assert_eq!(bytes[4..], 7.5f32.to_le_bytes());
+        assert_eq!(BodyEnvironment::DRY.distance_scale, 1.0);
         assert_eq!(BodyEnvironment::read_le(&bytes), Some(wet));
         assert_eq!(BodyEnvironment::read_le(&bytes[..7]), None);
         let mut section = Vec::new();

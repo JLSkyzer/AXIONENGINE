@@ -6,6 +6,7 @@
 //! lit les structures DM en place ; ici on décode, on valide, on applique.
 
 use crate::body::ContactMaterial;
+use crate::distance_scale::{DistanceScale, ScaleAxes};
 use crate::forces::FluidEnvironment;
 use crate::joint::MAX_COUPLINGS;
 use crate::proxies::{EntityProxy, ProxyShape};
@@ -14,14 +15,15 @@ use crate::sim::SimDriver;
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
-    body_force_flags, body_force_frame, dimension_env_flags, entity_proxy_shape, move_flags,
-    opcode, set_thrusters_flags, sim_mode, vehicle_input_flags, ApplyForce, AssemblyBodyPose,
-    BodyForce, BreakJoint, CommandStreamHeader, EntityProxyDesc, JamJoint, MoveAssembly,
-    RemoveAssembly, RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetBodyForces,
-    SetDimensionEnv, SetEnergy, SetEntityProxies, SetFrozen, SetKinematic, SetObservers,
-    SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode, SetStateExport,
-    SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision,
-    SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES, MAX_TILE_PALETTE,
+    body_force_flags, body_force_frame, dimension_env_flags, distance_scale_axes,
+    entity_proxy_shape, move_flags, opcode, set_thrusters_flags, sim_mode, vehicle_input_flags,
+    ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, EntityProxyDesc,
+    JamJoint, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose, SetAssemblyState,
+    SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetFrozen,
+    SetKinematic, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor,
+    SetSimMode, SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques,
+    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES,
+    MAX_TILE_PALETTE,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -260,6 +262,27 @@ fn apply_one(
                 });
             driver.apply_dimension_env(dimension, gravity, wind, fluid);
             outcome.applied += 1;
+        }
+        // ADR-207 D5 : l'échelle des distances d'une dimension. Une échelle de 1 retire le réglage.
+        opcode::SET_DISTANCE_SCALE => {
+            expect_len(payload, SetDistanceScale::BYTES)?;
+            let axes = if read_u32(payload, 20) == distance_scale_axes::ALL {
+                ScaleAxes::All
+            } else {
+                ScaleAxes::Horizontal
+            };
+            match DistanceScale::new(
+                read_f32(payload, 8),
+                axes,
+                read_f32(payload, 12),
+                read_f32(payload, 16),
+            ) {
+                Ok(scale) => {
+                    driver.set_distance_scale(read_u64(payload, 0), scale);
+                    outcome.applied += 1;
+                }
+                Err(_) => outcome.sanitized += 1,
+            }
         }
         // Tuiles de collision du monde (C-38, ADR-117) : payloads à corps variable,
         // décodés en place ici (aucune dépendance ax-asset, contrairement à
@@ -1022,6 +1045,46 @@ mod tests {
         assert!(world
             .fluid()
             .is_some_and(|f| f.surface_y == 10.0 && f.density == 2.0));
+    }
+
+    #[test]
+    fn adr207_set_distance_scale_regle_la_dimension_et_refuse_ce_qui_est_hors_bornes() {
+        let mut driver = SimDriver::new();
+        let commande = |echelle: f32, near: f32, far: f32, axes: u32| {
+            let mut payload = 3u64.to_le_bytes().to_vec();
+            payload.extend(f32s(&[echelle, near, far]));
+            payload.extend(axes.to_le_bytes());
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_DISTANCE_SCALE, &payload);
+            bytes
+        };
+        let sortie = apply_command_stream(&mut driver, &commande(10.0, 16.0, 64.0, 0), 1).unwrap();
+        assert_eq!((sortie.applied, sortie.sanitized), (1, 0));
+        let regle = driver.distance_scale(3);
+        assert_eq!(
+            (regle.scale(), regle.axes(), regle.near(), regle.far()),
+            (10.0, ScaleAxes::Horizontal, 16.0, 64.0)
+        );
+        // Les trois axes.
+        apply_command_stream(&mut driver, &commande(100.0, 8.0, 32.0, 1), 1).unwrap();
+        assert_eq!(driver.distance_scale(3).axes(), ScaleAxes::All);
+        // Hors bornes : refusé, le réglage reste.
+        for refus in [
+            commande(0.5, 16.0, 64.0, 0),
+            commande(20_000.0, 16.0, 64.0, 0),
+            commande(10.0, 64.0, 16.0, 0),
+        ] {
+            let sortie = apply_command_stream(&mut driver, &refus, 1).unwrap();
+            assert_eq!((sortie.applied, sortie.sanitized), (0, 1));
+        }
+        assert_eq!(driver.distance_scale(3).scale(), 100.0);
+        // Une échelle de 1 retire le réglage.
+        apply_command_stream(&mut driver, &commande(1.0, 16.0, 64.0, 0), 1).unwrap();
+        assert!(driver.distance_scale(3).is_none());
+        // Un payload de la mauvaise taille est refusé.
+        let mut court = stream();
+        push(&mut court, opcode::SET_DISTANCE_SCALE, &[0u8; 8]);
+        assert!(apply_command_stream(&mut driver, &court, 1).is_err());
     }
 
     #[test]
