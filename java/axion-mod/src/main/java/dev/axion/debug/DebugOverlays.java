@@ -73,6 +73,13 @@ public final class DebugOverlays {
          * calculées pour le véhicule qu'il prédit, ou, en partie solo, celles du serveur.
          */
         FORCES("forces", 1L << 38, Source.JAVA),
+        /**
+         * La zone de chaque grappe de simulation : le cube de rebasage autour de son origine flottante, la boîte de son
+         * étendue et les axes de l'origine (ADR-207 D6). Rang 39, au bout du §31.4. En Java seul : la table des grappes vient
+         * du natif par {@code axion_sim_clusters}, sans que le bit parte au natif ; celles de la session locale, serveur
+         * intégré ou monde prédit.
+         */
+        CLUSTERS("clusters", 1L << 39, Source.JAVA),
         /** Les tuiles de collision du monde (C-38, A1). Rang 30. */
         WORLD_TILES("world_tiles", NativeBridge.OVERLAY_WORLD_TILES, Source.PHYSICS),
         /** Le centre de masse de chaque corps (A1). Rang 31. */

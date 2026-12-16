@@ -142,6 +142,9 @@ final class DebugOverlayRenderer {
     /** Couleur de l'overlay {@code supports} : le lien d'un joueur porté à son corps (ADR-178). */
     static final int SUPPORT_COLOR = 0x33FFCC;
 
+    /** Ticks entre deux lectures de la table des grappes quand {@code clusters} est allumé : une demi-seconde (ADR-207 D6). */
+    static final int CLUSTER_REFRESH_TICKS = 10;
+
     /** Segments d'un cercle de capteur sphérique. */
     static final int SENSOR_CIRCLE_SEGMENTS = 24;
 
@@ -174,6 +177,10 @@ final class DebugOverlayRenderer {
     private int sensorsDrawn;
     private int seatsDrawn;
     private int supportsDrawn;
+    private int clustersDrawn;
+    /** Les grappes de la session locale, relues toutes les {@link #CLUSTER_REFRESH_TICKS} ticks (ADR-207 D6). */
+    private dev.axion.bridge.SimClusters clusters = dev.axion.bridge.SimClusters.NONE;
+    private int clusterTicks;
     private int forcesDrawn;
     private int thrustDrawn;
 
@@ -207,6 +214,7 @@ final class DebugOverlayRenderer {
      * @param minecraft client
      */
     void tick(AxionRuntime runtime, Minecraft minecraft) {
+        refreshClusters(runtime, minecraft);
         // Le natif ne reçoit que les siens : network se dessine en Java, et un bit inconnu y serait refusé.
         long mask = overlays.nativeMask();
         if (mask == 0L) {
@@ -300,10 +308,12 @@ final class DebugOverlayRenderer {
         sensorsDrawn = 0;
         seatsDrawn = 0;
         supportsDrawn = 0;
+        clustersDrawn = 0;
         forcesDrawn = 0;
         thrustDrawn = 0;
         boolean forces = overlays.isOn(DebugOverlays.Overlay.FORCES);
         boolean supports = overlays.isOn(DebugOverlays.Overlay.SUPPORTS);
+        boolean clustersOn = overlays.isOn(DebugOverlays.Overlay.CLUSTERS);
         boolean seats = overlays.isOn(DebugOverlays.Overlay.SEATS);
         boolean sensors = overlays.isOn(DebugOverlays.Overlay.SENSORS);
         boolean network = overlays.isOn(DebugOverlays.Overlay.NETWORK);
@@ -311,7 +321,7 @@ final class DebugOverlayRenderer {
         boolean culled = overlays.isOn(DebugOverlays.Overlay.CULLING);
         boolean sockets = overlays.isOn(DebugOverlays.Overlay.SOCKETS);
         if (overlays.mask() == 0L || (geometry.ranges().isEmpty() && animation.ranges().isEmpty() && !network && !lod
-                && !culled && !sockets && !sensors && !seats && !supports && !forces)) {
+                && !culled && !sockets && !sensors && !seats && !supports && !forces && !clustersOn)) {
             return;
         }
         RenderType type = RenderType.lines();
@@ -368,6 +378,9 @@ final class DebugOverlayRenderer {
         }
         if (supports) {
             out = drawSupports(frame, out, type, scratch);
+        }
+        if (clustersOn) {
+            out = drawClusters(frame, out, type, scratch);
         }
         if (out != null) {
             frame.buffers().endBatch(type);
@@ -548,6 +561,49 @@ final class DebugOverlayRenderer {
                 }
                 socketsDrawn++;
             }
+        }
+        return out;
+    }
+
+    /**
+     * Relit les grappes de la session locale quand l'overlay {@code clusters} est allumé, tous les
+     * {@link #CLUSTER_REFRESH_TICKS} ticks : la table vient du natif, sous le verrou de session, et ne change pas à chaque
+     * image (ADR-207 D6).
+     */
+    private void refreshClusters(AxionRuntime runtime, Minecraft minecraft) {
+        if (!overlays.isOn(DebugOverlays.Overlay.CLUSTERS) || runtime == null || minecraft.level == null) {
+            clusters = dev.axion.bridge.SimClusters.NONE;
+            clusterTicks = 0;
+            return;
+        }
+        if (clusterTicks-- > 0) {
+            return;
+        }
+        clusterTicks = CLUSTER_REFRESH_TICKS - 1;
+        clusters = runtime.clusters(minecraft.level.dimension().location().toString());
+    }
+
+    /**
+     * L'overlay {@code clusters} : pour chaque grappe de simulation de la dimension, la zone de rebasage autour de son
+     * origine flottante, la boîte de son étendue et les axes de l'origine (ADR-207 D6).
+     */
+    private VertexConsumer drawClusters(RenderBackend.Frame frame, VertexConsumer out, RenderType type, Vector3f scratch) {
+        if (clusters.clusters().isEmpty()) {
+            return out;
+        }
+        if (out == null) {
+            out = frame.buffers().getBuffer(type);
+        }
+        Vec3 eye = frame.camera();
+        PoseStack.Pose last = frame.pose().last();
+        for (dev.axion.bridge.SimClusters.Cluster cluster : clusters.clusters()) {
+            emit(out, last.pose(), last.normal(), scratch, dev.axion.debug.ClusterZones.zone(cluster, eye.x, eye.y, eye.z),
+                    dev.axion.debug.ClusterZones.ZONE_COLOR);
+            emit(out, last.pose(), last.normal(), scratch, dev.axion.debug.ClusterZones.reach(cluster, eye.x, eye.y, eye.z),
+                    dev.axion.debug.ClusterZones.REACH_COLOR);
+            emit(out, last.pose(), last.normal(), scratch, dev.axion.debug.ClusterZones.axes(cluster, eye.x, eye.y, eye.z),
+                    dev.axion.debug.ClusterZones.ZONE_COLOR);
+            clustersDrawn++;
         }
         return out;
     }
@@ -937,6 +993,11 @@ final class DebugOverlayRenderer {
         return supportsDrawn;
     }
 
+    /** {@return les grappes dessinées à la dernière frame (ADR-207 D6)} */
+    int clustersDrawn() {
+        return clustersDrawn;
+    }
+
     int seatsDrawn() {
         return seatsDrawn;
     }
@@ -1000,6 +1061,7 @@ final class DebugOverlayRenderer {
             case SENSORS -> SENSOR_COLOR;
             case SEATS -> SEAT_COLOR;
             case SUPPORTS -> SUPPORT_COLOR;
+            case CLUSTERS -> dev.axion.debug.ClusterZones.ZONE_COLOR;
             case FORCES -> dev.axion.debug.ForceArrows.THRUST_COLOR;
             case WORLD_TILES -> TILE_COLOR;
             case CENTER_OF_MASS -> MASS_COLOR;
@@ -1048,6 +1110,8 @@ final class DebugOverlayRenderer {
             case SOCKETS -> "axes de chaque socket, là où une attache se prend : rouge x, vert y, bleu z";
             case SENSORS -> "violet : le volume de chaque capteur déclaré, boîte ou sphère, à son node";
             case SUPPORTS -> "turquoise : de la place du joueur porté à l'origine du corps qui le porte, croix à sa place";
+            case CLUSTERS -> "bleu : la zone de rebasage (1 024 blocs) de chaque grappe de simulation autour de son origine,"
+                    + " et les axes de cette origine ; or : la boîte de son étendue, la plus grande distance d'un corps";
             case FORCES -> "orange : la poussée de chaque propulseur, à son node ; une couleur par mod : les forces et"
                     + " les couples de ses contrôleurs au dernier tick, nommés par lui ; la longueur sature à 3 blocs";
             case SEATS -> "orange : l'occupant de chaque siège mis à l'échelle, et sa croix à l'œil ; gris : la boîte de"

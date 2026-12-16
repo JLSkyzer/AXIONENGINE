@@ -6862,7 +6862,8 @@ network (interpolé vs autoritatif, divergence de champ), budgets, quality,
 sensors (le volume de chaque capteur déclaré, ADR-174),
 seats (l'occupant de chaque siège : sa boîte à l'échelle, sa boîte de collision, son œil, ADR-177),
 supports (du joueur porté à l'origine du corps qui le porte, ADR-178),
-forces (la poussée de chaque propulseur et les forces des contrôleurs du dernier tick, du mod qui les a posées, ADR-204 D10)
+forces (la poussée de chaque propulseur et les forces des contrôleurs du dernier tick, du mod qui les a posées, ADR-204 D10),
+clusters (la zone de rebasage, l'étendue et les axes de l'origine de chaque grappe de simulation, ADR-207 D6)
 ```
 
 - R-2280 : chaque overlay est activable indépendamment ; éteint, il ne produit aucune donnée, ne remplit aucun tampon et n'émet aucun draw call. Le coût résiduel est un test de drapeau par frame, mesuré (T-551).

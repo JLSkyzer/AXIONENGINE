@@ -647,6 +647,9 @@ public final class AxionRenderPass {
         if (DEBUG.socketsDrawn() > 0) {
             counts.merge(DebugOverlays.Overlay.SOCKETS.rank(), DEBUG.socketsDrawn(), Integer::sum);
         }
+        if (DEBUG.clustersDrawn() > 0) {
+            counts.merge(DebugOverlays.Overlay.CLUSTERS.rank(), DEBUG.clustersDrawn(), Integer::sum);
+        }
         if (DEBUG.supportsDrawn() > 0) {
             counts.merge(DebugOverlays.Overlay.SUPPORTS.rank(), DEBUG.supportsDrawn(), Integer::sum);
         }

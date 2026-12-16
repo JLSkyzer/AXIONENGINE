@@ -267,8 +267,9 @@ class DebugOverlayRendererTest {
                 couleurs.add(DebugOverlayRenderer.colorOf(overlay, 0));
             }
         }
-        assertEquals(16, couleurs.size(),
-                "seize couleurs distinctes, seats (ADR-177), supports (ADR-178) et forces (ADR-204 D10) comprises");
+        assertEquals(17, couleurs.size(),
+                "dix-sept couleurs distinctes, seats (ADR-177), supports (ADR-178), forces (ADR-204 D10) et clusters"
+                        + " (ADR-207 D6) comprises");
         assertEquals(
                 DebugOverlayRenderer.STATIC,
                 DebugOverlayRenderer.colorOf(DebugOverlays.Overlay.COLLIDERS, DebugGeometry.BODY_STATIC));
@@ -380,6 +381,15 @@ class DebugOverlayRendererTest {
         org.junit.jupiter.api.Assertions.assertArrayEquals(new float[] {0f, 5f, 0f, 0f, 4f, 0f},
                 java.util.Arrays.copyOfRange(segments, 0, 6), 1e-5f, "de la place à l'origine");
         assertEquals(DebugOverlayRenderer.SUPPORT_COLOR, DebugOverlayRenderer.colorOf(DebugOverlays.Overlay.SUPPORTS, 0));
+    }
+
+    @Test
+    @DisplayName("ADR-207 D6 : l'overlay clusters a sa couleur et sa légende, et ses grappes se relisent deux fois par seconde")
+    void lesGrappes() {
+        assertEquals(dev.axion.debug.ClusterZones.ZONE_COLOR,
+                DebugOverlayRenderer.colorOf(DebugOverlays.Overlay.CLUSTERS, 0));
+        assertEquals(10, DebugOverlayRenderer.CLUSTER_REFRESH_TICKS);
+        assertTrue(DebugOverlayRenderer.legendOf(DebugOverlays.Overlay.CLUSTERS).contains("zone de rebasage"));
     }
 
     @Test
