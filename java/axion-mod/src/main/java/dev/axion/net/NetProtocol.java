@@ -33,12 +33,13 @@ public final class NetProtocol {
      * joueur porté se connaît (ADR-185 D1), 22 avec {@code S2C_CustomData}, les données qu'un mod fait envoyer
      * (ADR-190 D3), 23 avec la distance de dessin et le biais de LOD d'une assembly dans ses données d'entité (ADR-194 D3),
      * 24 avec le niveau de chaque propulseur dans l'état du véhicule et le bloc d'état 8 (ADR-204 D3, D6), 25 avec les
-     * lectures qu'un autre client ne calcule pas, descripteur d'états 19 (ADR-204 D6).
+     * lectures qu'un autre client ne calcule pas, descripteur d'états 19 (ADR-204 D6), 26 avec {@code S2C_DimensionScale} et
+     * l'échelle effective des distances en fin de snapshot, descripteur d'états 20 (ADR-207 D5).
      */
-    public static final String VERSION = "AXION-25";
+    public static final String VERSION = "AXION-26";
 
     /** {@code protocol_version} du handshake (21.3) : le numéro de {@link #VERSION}. */
-    public static final int PROTOCOL_VERSION = 25;
+    public static final int PROTOCOL_VERSION = 26;
 
     /**
      * Taille maximale d'une trame AXION, en-tête de fragment compris, dans les deux sens.

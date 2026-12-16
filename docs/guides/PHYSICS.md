@@ -420,9 +420,9 @@ Une source qui règle l'échelle 1 ne dit rien : la suivante parle. `AxionApi.ge
 rend le réglage en vigueur et la source qui l'a posé ; `Assembly.distanceScale()` l'échelle effective
 de son ensemble au dernier tick (1 près d'un collider, 1 sans échelle).
 
-Pas encore fait : l'échelle côté client — le monde prédit et l'interpolation des autres joueurs
-(4c) — et le diagnostic `/axion dimension` (4d). Tant que le client ne la connaît pas, il ne
-l'applique pas : le réglage ne s'essaie qu'en solo ou sans engin prédit.
+Le client la connaît (protocole 26) : le serveur lui dit l'échelle de sa dimension, son monde prédit l'applique comme
+le serveur, et l'interpolation des autres engins divise leur vitesse de `s_eff`, que le snapshot porte (voir
+`NETWORKING.md`). Pas encore fait : le diagnostic `/axion dimension` et `/axion info` (4d).
 
 ## Dégradation
 

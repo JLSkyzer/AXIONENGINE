@@ -63,8 +63,23 @@ public final class SnapshotSender {
      * @param state son état
      * @param frequency sa fréquence
      * @param distance sa distance au joueur, en blocs : à ancienneté égale, la plus proche passe d'abord
+     * @param distanceScale son échelle effective des distances (ADR-207 D5), 1 sans ; le client la divise de sa vitesse
      */
-    public record Candidate(int handle, AssemblyState state, Frequency frequency, double distance) {}
+    public record Candidate(int handle, AssemblyState state, Frequency frequency, double distance,
+            float distanceScale) {
+
+        /**
+         * Un candidat sans échelle des distances : celle de l'assembly est de 1.
+         *
+         * @param handle identifiant réseau de l'entité
+         * @param state son état
+         * @param frequency sa fréquence
+         * @param distance sa distance au joueur
+         */
+        public Candidate(int handle, AssemblyState state, Frequency frequency, double distance) {
+            this(handle, state, frequency, distance, 1f);
+        }
+    }
 
     /** Fenêtre des bases d'un delta, en snapshots (R-1661). */
     static final int WINDOW = 32;
@@ -210,6 +225,9 @@ public final class SnapshotSender {
             entries.add(entry);
             sent.add(d);
             used += size;
+            if (Quantization.distanceScaleCode(d.candidate().distanceScale()) > 0) {
+                used += SnapshotMessage.distanceScaleSize(entry.handle());
+            }
         }
         int delayed = due.size() - sent.size();
         for (int index = sent.size(); index < due.size(); index++) {
@@ -224,7 +242,15 @@ public final class SnapshotSender {
             return null;
         }
 
-        byte[] message = new SnapshotMessage(next, serverTick, SnapshotMessage.DESCRIPTOR_VERSION, entries).encode();
+        // ADR-207 D5 : l'échelle effective des distances des assemblies envoyées, que le client divise de leur vitesse.
+        java.util.Map<Integer, Float> scales = new java.util.LinkedHashMap<>();
+        for (Due d : sent) {
+            if (Quantization.distanceScaleCode(d.candidate().distanceScale()) > 0) {
+                scales.put(d.candidate().handle(), d.candidate().distanceScale());
+            }
+        }
+        byte[] message =
+                new SnapshotMessage(next, serverTick, SnapshotMessage.DESCRIPTOR_VERSION, entries, scales).encode();
         tokens -= message.length;
         sequence = next;
         sentSequence[next % WINDOW] = next;

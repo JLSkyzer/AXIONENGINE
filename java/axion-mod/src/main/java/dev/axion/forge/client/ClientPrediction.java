@@ -206,6 +206,9 @@ public final class ClientPrediction {
                 around.merge(tiles.tick(vehicle, at[0], at[1], at[2], predictedSpeed()));
                 ClientLevel level = Minecraft.getInstance().level;
                 if (level != null) {
+                    // ADR-207 D5 : l'échelle des distances que le serveur a dite pour cette dimension, comme lui.
+                    around.merge(runtime.clientDistanceScale().takeIfChanged(
+                            level.dimension().location().toString(), world.dimension()));
                     java.util.Set<AxionEntity> together = new java.util.HashSet<>();
                     together.add(vehicle);
                     members.values().forEach(member -> together.add(member.entity()));
@@ -953,6 +956,7 @@ public final class ClientPrediction {
             return false;
         }
         runtime.markPhysicsMaterialsChanged();
+        runtime.clientDistanceScale().markChanged();
         tiles = new ClientTiles(level, runtime);
         proxies = new ClientProxies(runtime, tiles.dimension());
         Quaternionf rotation = assembly.orientation();

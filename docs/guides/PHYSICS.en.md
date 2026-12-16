@@ -414,9 +414,9 @@ A source that sets scale 1 says nothing: the next one speaks. `AxionApi.get().ph
 returns the setting in force and the source that set it; `Assembly.distanceScale()` the effective
 scale of its group at the last tick (1 near a collider, 1 with no scale).
 
-Not done yet: the client side — the predicted world and the interpolation of other players (4c) —
-and the `/axion dimension` diagnostic (4d). Until the client knows it, it does not apply it: the
-setting can only be tried in single player or without a predicted craft.
+The client knows it (protocol 26): the server tells it the scale of its dimension, its predicted world applies it like
+the server, and the interpolation of other craft divides their speed by `s_eff`, which the snapshot carries (see
+`NETWORKING.md`). Not done yet: the `/axion dimension` and `/axion info` diagnostics (4d).
 
 ## Degradation
 

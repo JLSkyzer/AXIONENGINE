@@ -28,8 +28,21 @@ public final class SnapshotReceiver {
      * @param handle identifiant réseau de son entité
      * @param state son état
      * @param serverTick tick du serveur dont il est l'état
+     * @param distanceScale son échelle effective des distances (ADR-207 D5), 1 sans
      */
-    public record Applied(int handle, AssemblyState state, long serverTick) {}
+    public record Applied(int handle, AssemblyState state, long serverTick, float distanceScale) {
+
+        /**
+         * Un état reçu sans échelle des distances : celle de l'assembly est de 1.
+         *
+         * @param handle identifiant réseau de l'entité
+         * @param state son état
+         * @param serverTick le tick du serveur
+         */
+        public Applied(int handle, AssemblyState state, long serverTick) {
+            this(handle, state, serverTick, 1f);
+        }
+    }
 
     private record Held(int sequence, AssemblyState state) {}
 
@@ -79,7 +92,8 @@ public final class SnapshotReceiver {
             while (history.size() > SnapshotSender.WINDOW) {
                 history.removeFirst();
             }
-            applied.add(new Applied(entry.handle(), state, snapshot.serverTick()));
+            applied.add(new Applied(entry.handle(), state, snapshot.serverTick(),
+                    snapshot.distanceScales().getOrDefault(entry.handle(), 1f)));
         }
         return applied;
     }

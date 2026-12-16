@@ -41,6 +41,47 @@ class InterpolationTest {
     }
 
     @Test
+    @DisplayName("ADR-207 D5 : à l'échelle 10, l'extrapolation avance au dixième de la vitesse, et la pose garde la vitesse réelle")
+    void extrapolationALEchelleDesDistances() {
+        Interpolation interpolation = new Interpolation(EXTRAPOLATION_MS, SNAP);
+        interpolation.push(0, etat(0, 30), 10f, 0, 0);
+        interpolation.push(1, etat(0.15, 30), 10f, 0, 0);
+        // 100 ms après le dernier : 3 m/s de chemin, et non 30.
+        Interpolation.Pose pose = interpolation.sample(150, 150);
+        assertEquals(Interpolation.Mode.EXTRAPOLATED, pose.mode());
+        assertEquals(0.15 + 3.0 * 0.1, pose.x(), 2e-3);
+        Interpolation sans = new Interpolation(EXTRAPOLATION_MS, SNAP);
+        sans.push(0, etat(0, 30), 0, 0);
+        sans.push(1, etat(0.15, 30), 0, 0);
+        assertEquals(0.15 + 30.0 * 0.1, sans.sample(150, 150).x(), 2e-3, "l'échelle 1 est inchangée");
+    }
+
+    @Test
+    @DisplayName("ADR-207 D5 : à l'échelle 10, les tangentes d'Hermite sont celles du chemin : un quart de pas reste sur la droite")
+    void hermiteALEchelleDesDistances() {
+        Interpolation interpolation = new Interpolation(EXTRAPOLATION_MS, SNAP);
+        interpolation.push(0, etat(0, 30), 10f, 0, 0);
+        interpolation.push(1, etat(0.15, 30), 10f, 0, 0);
+        // Au quart de l'intervalle de 50 ms : 0,0375 sur la droite ; des tangentes de 30 m/s l'enverraient à 0,16.
+        Interpolation.Pose pose = interpolation.sample(12.5, 12.5);
+        assertEquals(Interpolation.Mode.INTERPOLATED, pose.mode());
+        assertEquals(0.0375, pose.x(), 2e-3);
+    }
+
+    @Test
+    @DisplayName("ADR-207 D5 : la téléportation se juge sur le chemin : 2,5 blocs en 50 ms à l'échelle 10 est un saut, pas à l'échelle 1")
+    void teleportationALEchelleDesDistances() {
+        Interpolation avec = new Interpolation(EXTRAPOLATION_MS, 1.0);
+        avec.push(0, etat(0, 30), 10f, 0, 0);
+        avec.push(1, etat(2.5, 30), 10f, 0, 0);
+        assertEquals(Interpolation.Mode.HELD, avec.sample(25, 25).mode(), "le départ est tenu jusqu'à l'arrivée");
+        Interpolation sans = new Interpolation(EXTRAPOLATION_MS, 1.0);
+        sans.push(0, etat(0, 30), 0, 0);
+        sans.push(1, etat(2.5, 30), 0, 0);
+        assertEquals(Interpolation.Mode.INTERPOLATED, sans.sample(25, 25).mode(), "à 30 m/s, 2,5 blocs sont du chemin");
+    }
+
+    @Test
     @DisplayName("21.7 : Hermite sur position et vitesse reproduit une chute, aux pas de la quantification près")
     void hermiteReproduitUneChute() {
         Interpolation interpolation = new Interpolation(EXTRAPOLATION_MS, SNAP);

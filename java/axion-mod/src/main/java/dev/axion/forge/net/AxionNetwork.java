@@ -202,6 +202,12 @@ public final class AxionNetwork {
             if (session.corrections() != corrections) {
                 clientCorrections.accept(context.getNetworkManager(), session.lastCorrection());
             }
+            // ADR-207 D5 : l'échelle des distances que le serveur dit, pour le monde prédit.
+            dev.axion.net.DimensionScaleMessage scale = session.dimensionScale();
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (scale != null && runtime != null) {
+                runtime.clientDistanceScale().announce(scale);
+            }
             List<dev.axion.net.EventMessage.Event> events = session.drainEvents();
             if (!events.isEmpty()) {
                 clientEvents.accept(events);
@@ -563,9 +569,17 @@ public final class AxionNetwork {
                     if (state == null || distance > syncRadius) {
                         return null;
                     }
-                    return new SnapshotSender.Candidate(handle, state, SnapshotSender.Frequency.of(state), distance);
+                    return new SnapshotSender.Candidate(handle, state, SnapshotSender.Frequency.of(state), distance,
+                            (float) assembly.distanceScale());
                 }, SEQUENCE.getAndIncrement() & Integer.MAX_VALUE);
                 for (byte[] frame : frames) {
+                    AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                            new ChannelFrames.PlayToClient(frame));
+                }
+                // ADR-207 D5 : l'échelle des distances de sa dimension, que son monde prédit applique.
+                String dimension = player.level().dimension().location().toString();
+                sync.dimensionScale(dimension, runtime.distanceScales().setting(dimension).scale());
+                for (byte[] frame : sync.dimensionScaleFrames(SEQUENCE.getAndIncrement() & Integer.MAX_VALUE)) {
                     AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                             new ChannelFrames.PlayToClient(frame));
                 }

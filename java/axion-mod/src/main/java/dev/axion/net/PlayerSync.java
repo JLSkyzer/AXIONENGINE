@@ -212,6 +212,52 @@ public final class PlayerSync {
         return Fragments.split(message, sequence);
     }
 
+    /** La dernière dimension et son échelle des distances que ce joueur connaît : au départ, aucune échelle (ADR-207 D5). */
+    private String knownDimension;
+    private dev.axion.api.physics.DistanceScale knownScale = dev.axion.api.physics.DistanceScale.NONE;
+    private DimensionScaleMessage pendingScale;
+
+    /**
+     * Dit l'échelle des distances de la dimension du joueur à ce tick (ADR-207 D5). Un message part si la dimension ou
+     * l'échelle diffère de ce que le joueur connaît ; un joueur qui n'a aucune échelle et n'en a toujours aucune, où qu'il
+     * soit, n'en reçoit pas. Le dernier réglage dit remplace celui qui attendait.
+     *
+     * @param dimension la dimension du joueur, {@code <ns>:<chemin>}
+     * @param scale son échelle des distances en vigueur, {@code NONE} sans
+     */
+    public void dimensionScale(String dimension, dev.axion.api.physics.DistanceScale scale) {
+        if (dimension.equals(knownDimension) && scale.equals(knownScale)) {
+            return;
+        }
+        if (scale.isNone() && knownScale.isNone()) {
+            // Un client sans échelle n'en applique aucune, où qu'il soit : rien à lui dire.
+            knownDimension = dimension;
+            return;
+        }
+        knownDimension = dimension;
+        knownScale = scale;
+        pendingScale = new DimensionScaleMessage(dimension, scale);
+    }
+
+    /**
+     * Les trames de l'échelle des distances qui attend, dans le débit du joueur (21.10) ; sans débit, rien ne part et
+     * rien ne se perd.
+     *
+     * @param sequence numéro du message pour sa fragmentation, positif ou nul
+     * @return ses trames ; vide sans changement, ou si le débit la retient
+     */
+    public List<byte[]> dimensionScaleFrames(int sequence) {
+        if (pendingScale == null) {
+            return List.of();
+        }
+        byte[] message = pendingScale.encode();
+        if (!sender.spend(message.length)) {
+            return List.of();
+        }
+        pendingScale = null;
+        return Fragments.split(message, sequence);
+    }
+
     /** Octets de données visés par message, au-delà de la première entrée. */
     private static final int CUSTOM_DATA_MESSAGE_BYTES = 32768;
 

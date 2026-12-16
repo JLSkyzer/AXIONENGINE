@@ -50,6 +50,12 @@ public final class MessageKinds {
      */
     public static final int CUSTOM_DATA = 11;
 
+    /**
+     * {@code S2C_DimensionScale} (ADR-207 D5) : l'échelle des distances de la dimension du joueur, que son monde prédit
+     * applique comme le serveur. Ajouté par le protocole 26.
+     */
+    public static final int DIMENSION_SCALE = 12;
+
     private MessageKinds() {
         throw new AssertionError("classe de constantes, non instanciable");
     }

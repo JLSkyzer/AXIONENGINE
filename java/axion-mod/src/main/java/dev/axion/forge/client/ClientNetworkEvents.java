@@ -55,6 +55,8 @@ public final class ClientNetworkEvents {
         AxionRuntime runtime = RuntimeAccess.get();
         if (runtime != null) {
             runtime.onRemoteDisconnect();
+            // ADR-207 D5 : l'échelle des distances que le serveur avait dite ne vaut que pour lui.
+            runtime.clientDistanceScale().reset();
         }
     }
 

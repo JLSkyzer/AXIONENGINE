@@ -55,7 +55,7 @@ final class ClientSnapshots {
                     if (!assembly.interpolating()) {
                         assembly.startInterpolation(Interpolation.of(config), renderClock);
                     }
-                    assembly.applySnapshot(state.state(), state.serverTick());
+                    assembly.applySnapshot(state.state(), state.serverTick(), state.distanceScale());
                 }
             }
         });

@@ -104,6 +104,38 @@ public final class Quantization {
         return (float) steps / BOUNDS_STEPS_PER_BLOCK;
     }
 
+    /** L'échelle effective des distances d'une assembly (ADR-207 D5) : la plus grande que la dimension permette. */
+    public static final float MAX_DISTANCE_SCALE = 10_000f;
+
+    /** Pas du code d'une échelle effective : 65 535 pas régulièrement répartis en logarithme, de 1 à 10 000. */
+    private static final int SCALE_STEPS = 0xFFFF;
+
+    /**
+     * Le code d'une échelle effective des distances : son logarithme, de 1 (code 0) à {@link #MAX_DISTANCE_SCALE} (code
+     * 65 535), au pas de 0,014 % ; un échelle de 1, ou que la précision ne distingue pas de 1, n'a pas de code.
+     *
+     * @param scale l'échelle, au moins 1 ; au-delà de la borne, la borne
+     * @return le code, de 0 à 65 535 ; 0 si l'échelle est de 1
+     */
+    public static int distanceScaleCode(float scale) {
+        if (!(scale > 1f)) {
+            return 0;
+        }
+        double fraction = Math.log(Math.min(scale, MAX_DISTANCE_SCALE)) / Math.log(MAX_DISTANCE_SCALE);
+        return (int) Math.round(fraction * SCALE_STEPS);
+    }
+
+    /**
+     * @param code code d'une échelle effective, de 0 à 65 535
+     * @return l'échelle, de 1 à {@link #MAX_DISTANCE_SCALE}
+     */
+    public static float distanceScale(int code) {
+        if (code <= 0) {
+            return 1f;
+        }
+        return (float) Math.exp((double) code / SCALE_STEPS * Math.log(MAX_DISTANCE_SCALE));
+    }
+
     private static short clamp(float steps) {
         return (short) Math.max(-I16_STEPS, Math.min(I16_STEPS, Math.round(steps)));
     }

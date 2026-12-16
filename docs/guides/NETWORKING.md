@@ -59,6 +59,15 @@ protocole 22, [ADR-190](../decisions/ADR-190.md) D3) : à qui commence à suivre
 dans le débit du joueur ; au plus 1 Kio par mod (`net.max_synced_custom_bytes`). Le guide d'addon dit comment
 [les écrire et les lire](addons/ecouter.md#tes-données-chez-le-joueur).
 
+L'**échelle des distances** de la dimension d'un joueur (CAP-113, [ADR-207](../decisions/ADR-207.md) D5) lui est dite
+par `S2C_DimensionScale` (protocole 26) : à la connexion si la dimension en a une, à chaque changement de dimension
+du joueur et à chaque changement du réglage ; un joueur sans échelle, où qu'il soit, n'en reçoit pas. Son monde prédit
+l'applique comme le serveur, rejeux compris, pour la seule dimension que le message nomme ; la déconnexion l'oublie.
+Le snapshot (descripteur 20) porte en fin de message l'échelle effective `s_eff` de chaque assembly qui en a une — son
+ensemble loin de tout —, un code logarithmique de deux octets (précision de 0,02 %) : l'interpolation et l'extrapolation
+des autres clients divisent sa vitesse de `s_eff` pour avancer son chemin, ses tangentes d'Hermite et sa détection de
+téléportation de même. La vitesse que la pose expose reste la réelle.
+
 ### Les variables par siège
 
 Au schéma 7, une variable déclare `"scope": "seat"` pour avoir **une valeur par siège** — la radio de chaque place, la

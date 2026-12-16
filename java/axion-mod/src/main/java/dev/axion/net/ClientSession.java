@@ -183,6 +183,13 @@ public final class ClientSession {
             } catch (MalformedPacketException error) {
                 journal.add(error.report("données de mods"));
             }
+        } else if (kind == MessageKinds.DIMENSION_SCALE) {
+            // ADR-207 D5 : l'échelle des distances de la dimension du joueur, que son monde prédit applique.
+            try {
+                dimensionScale = DimensionScaleMessage.decode(message);
+            } catch (MalformedPacketException error) {
+                journal.add(error.report("échelle des distances"));
+            }
         } else if (kind == MessageKinds.REGISTRY) {
             applyRegistry(message, "registre en jeu");
         } else {
@@ -197,6 +204,17 @@ public final class ClientSession {
      */
     public CorrectionMessage lastCorrection() {
         return lastCorrection;
+    }
+
+    /** La dernière échelle des distances reçue (ADR-207 D5) ; {@code null} avant la première. */
+    private volatile DimensionScaleMessage dimensionScale;
+
+    /**
+     * {@return la dernière échelle des distances annoncée par le serveur (ADR-207 D5), {@code null} avant la première} Elle
+     * dit la dimension où le serveur la règle : un client qui en a changé depuis ne l'applique pas.
+     */
+    public DimensionScaleMessage dimensionScale() {
+        return dimensionScale;
     }
 
     /** Les événements de contenu reçus et pas encore relayés (ADR-174 D2). */

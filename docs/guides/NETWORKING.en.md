@@ -59,6 +59,15 @@ log says so once per second.
 within the player's bandwidth; at most 1 KiB per mod (`net.max_synced_custom_bytes`). The addon guide shows how to
 [write and read it](addons/ecouter.md#your-data-on-the-players-side).
 
+The **distance scale** of a player's dimension (CAP-113, [ADR-207](../decisions/ADR-207.md) D5) is told to them by
+`S2C_DimensionScale` (protocol 26): on connection if the dimension has one, on every dimension change of the player and
+on every change of the setting; a player with no scale, wherever they are, receives none. Their predicted world applies
+it like the server does, replays included, for the one dimension the message names; disconnecting forgets it. The
+snapshot (descriptor 20) carries, at the end of the message, the effective scale `s_eff` of each assembly that has one —
+its group far from everything —, as a two-byte logarithmic code (0.02 % precision): the interpolation and the
+extrapolation of other clients divide its speed by `s_eff` to advance its path, its Hermite tangents and its teleport
+detection likewise. The speed the pose exposes stays the real one.
+
 ### Per-seat variables
 
 From schema 7, a variable declares `"scope": "seat"` to have **one value per seat** — each place's radio, the

@@ -123,6 +123,8 @@ public final class AxionRuntime {
     private final PhysicsMaterialTable materialTable = new PhysicsMaterialTable();
     /** Les échelles des distances par dimension, de leurs trois sources (ADR-207 D5, CAP-113), et ce que le natif en a reçu. */
     private final DistanceScaleTable distanceScales = new DistanceScaleTable();
+    /** L'échelle des distances que le serveur a annoncée à ce client, pour son monde prédit (ADR-207 D5). */
+    private final dev.axion.physics.ClientDistanceScale clientDistanceScale = new dev.axion.physics.ClientDistanceScale();
     /** Les échelles que les mods enregistrent, au dernier rechargement : la source « contenu ». */
     private volatile DimensionScales dimensionScales = DimensionScales.empty();
     private volatile BlockMaterials blockMaterials = BlockMaterials.empty();
@@ -1180,6 +1182,11 @@ public final class AxionRuntime {
      */
     public void onServerDistanceScales(java.util.Map<String, DistanceScale> scales) {
         distanceScales.replace(DistanceScaleSetting.Source.SERVER, scales);
+    }
+
+    /** {@return l'échelle des distances que le serveur a annoncée à ce client (ADR-207 D5)} */
+    public dev.axion.physics.ClientDistanceScale clientDistanceScale() {
+        return clientDistanceScale;
     }
 
     /** {@return les échelles des distances par dimension, de leurs trois sources} */

@@ -295,7 +295,13 @@ public final class Interpolation {
 
     private record Sample(double millis, double[] position, float[] velocity, float[] rotation, float[] angular,
             float[] boundsMin, float[] boundsMax, List<BodyPose> bodies, List<WheelPose> wheels,
-            AssemblyState.Vehicle vehicle, AssemblyState.VariableValues variables) {}
+            AssemblyState.Vehicle vehicle, AssemblyState.VariableValues variables, float scale) {
+
+        /** {@return la vitesse du chemin affiché, sur un axe : la vitesse réelle divisée par l'échelle des distances} */
+        double path(int axis) {
+            return velocity[axis] / scale;
+        }
+    }
 
     private final double extrapolationMaxMillis;
     private final double snapThreshold;
@@ -334,6 +340,23 @@ public final class Interpolation {
      * @param nowMillis temps local, en millisecondes
      */
     public void push(long serverTick, AssemblyState state, double renderMillis, double nowMillis) {
+        push(serverTick, state, 1f, renderMillis, nowMillis);
+    }
+
+    /**
+     * Reçoit l'état d'un snapshot d'une assembly dont l'échelle des distances n'est pas de 1 (ADR-207 D5) : la position
+     * du serveur a déjà été ramenée de {@code 1 − 1/s_eff} de son déplacement, si bien que le chemin qu'on affiche
+     * avance à la vitesse réelle divisée par {@code s_eff} — l'extrapolation et les tangentes d'Hermite la prennent
+     * ainsi. La vitesse que la pose expose reste la réelle.
+     *
+     * @param serverTick tick du serveur dont il est l'état
+     * @param state état reçu
+     * @param distanceScale l'échelle effective des distances de l'assembly à ce tick, au moins 1
+     * @param renderMillis temps de rendu courant, en millisecondes du serveur
+     * @param nowMillis temps local, en millisecondes
+     */
+    public void push(long serverTick, AssemblyState state, float distanceScale, double renderMillis,
+            double nowMillis) {
         double millis = serverTick * ServerClock.TICK_MILLIS;
         if (!samples.isEmpty() && millis <= samples.peekLast().millis()) {
             return;
@@ -341,7 +364,7 @@ public final class Interpolation {
         // Ce qui s'afficherait à cet instant sans ce snapshot, et ce qui doit s'afficher avec : comparés au
         // même temps de rendu, l'écart ne contient que ce que le snapshot apprend.
         Pose shown = samples.isEmpty() ? null : corrected(compute(renderMillis), nowMillis);
-        samples.addLast(sample(millis, state));
+        samples.addLast(sample(millis, state, distanceScale));
         while (samples.size() > MAX_SAMPLES) {
             samples.removeFirst();
         }
@@ -364,7 +387,7 @@ public final class Interpolation {
      */
     public void put(long tick, AssemblyState state, double renderMillis, double nowMillis) {
         double millis = tick * ServerClock.TICK_MILLIS;
-        Sample sample = sample(millis, state);
+        Sample sample = sample(millis, state, 1f);
         if (samples.isEmpty() || millis > samples.peekLast().millis()) {
             Pose shown = samples.isEmpty() ? null : corrected(compute(renderMillis), nowMillis);
             Pose before = samples.isEmpty() ? null : compute(renderMillis);
@@ -416,14 +439,14 @@ public final class Interpolation {
         correctFrom(shown, raw, nowMillis);
     }
 
-    private Sample sample(double millis, AssemblyState state) {
+    private Sample sample(double millis, AssemblyState state, float distanceScale) {
         List<BodyPose> bodies = new ArrayList<>(state.bodies().size());
         for (AssemblyState.Body body : state.bodies()) {
             bodies.add(new BodyPose(body.node(), body.offsetBlocks(), body.quaternion()));
         }
         return new Sample(millis, state.positionBlocks(), state.linearVelocity(), state.quaternion(),
                 state.angularVelocity(), state.boundsMin(), state.boundsMax(), List.copyOf(bodies), wheels(state),
-                state.vehicle(), state.variables());
+                state.vehicle(), state.variables(), distanceScale >= 1f ? distanceScale : 1f);
     }
 
     /** {@return vrai si les deux poses ne s'affichent pas au même endroit} */
@@ -562,7 +585,7 @@ public final class Interpolation {
         double seconds = Math.min(ahead, extrapolationMaxMillis) / 1000.0;
         double[] position = new double[3];
         for (int axis = 0; axis < 3; axis++) {
-            position[axis] = last.position()[axis] + last.velocity()[axis] * seconds;
+            position[axis] = last.position()[axis] + last.path(axis) * seconds;
         }
         float[] rotation = Quaternions.integrate(last.rotation(), last.angular(), (float) seconds);
         return pose(last, position, rotation, mode);
@@ -585,8 +608,8 @@ public final class Interpolation {
         double h11 = s3 - s2;
         double[] position = new double[3];
         for (int axis = 0; axis < 3; axis++) {
-            position[axis] = h00 * a.position()[axis] + h10 * seconds * a.velocity()[axis]
-                    + h01 * b.position()[axis] + h11 * seconds * b.velocity()[axis];
+            position[axis] = h00 * a.position()[axis] + h10 * seconds * a.path(axis)
+                    + h01 * b.position()[axis] + h11 * seconds * b.path(axis);
         }
         float[] rotation = Quaternions.slerp(a.rotation(), b.rotation(), (float) s);
         float[] min = lerp(a.boundsMin(), b.boundsMin(), s);
@@ -602,7 +625,7 @@ public final class Interpolation {
         double dx = b.position()[0] - a.position()[0];
         double dy = b.position()[1] - a.position()[1];
         double dz = b.position()[2] - a.position()[2];
-        double reach = Math.max(speed(a.velocity()), speed(b.velocity())) * seconds;
+        double reach = Math.max(speed(a.velocity()) / a.scale(), speed(b.velocity()) / b.scale()) * seconds;
         return Math.sqrt(dx * dx + dy * dy + dz * dz) > snapThreshold + TELEPORT_REACH * reach;
     }
 

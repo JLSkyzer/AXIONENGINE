@@ -242,7 +242,7 @@ class SnapshotCodecTest {
                 "descripteur 17, antérieur aux entités portées (ADR-184)");
         assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(18).varUInt(0).toByteArray(),
                 "descripteur 18, antérieur aux lectures envoyées (ADR-204 D6)");
-        assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(20).varUInt(0).toByteArray(),
+        assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(21).varUInt(0).toByteArray(),
                 "autre descripteur");
         assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(v)
                 .varUInt(SnapshotMessage.MAX_ENTRIES + 1).toByteArray(), "trop d'entrées");
@@ -276,8 +276,8 @@ class SnapshotCodecTest {
                 "bit au-delà du dernier joint");
         // Les mêmes, bien formés, passent : seul ce que chaque cas nomme les fait refuser.
         assertEquals(1, lu(complete(SnapshotMessage.FLAG_BODIES).varUInt(1).varUInt(5).i32(0).i32(0).i32(0).i32(0)
-                .toByteArray()).entries().size());
-        assertEquals(1, lu(complete(SnapshotMessage.FLAG_JOINTS).varUInt(3).u8(0b0011_1001).toByteArray())
+                .varUInt(0).toByteArray()).entries().size());
+        assertEquals(1, lu(complete(SnapshotMessage.FLAG_JOINTS).varUInt(3).u8(0b0011_1001).varUInt(0).toByteArray())
                 .entries().size());
     }
 
@@ -503,7 +503,7 @@ class SnapshotCodecTest {
         lu(bon);
         // Le masque suit l'entrée complète : en-tête, handle, drapeaux (u16, ADR-163 D1), position, rotation,
         // vitesses, emprise.
-        int masque = SnapshotMessage.headerSize(1, 1, 1) + 1 + Short.BYTES + 3 * Long.BYTES + Integer.BYTES
+        int masque = SnapshotMessage.headerSize(1, 1, 1) - SnapshotMessage.FOOTER_BYTES + 1 + Short.BYTES + 3 * Long.BYTES + Integer.BYTES
                 + 2 * 6 * Short.BYTES;
         assertEquals(1 << 1, bon[masque], "masque de la couche 1");
 
@@ -587,15 +587,15 @@ class SnapshotCodecTest {
                 List.of(SnapshotMessage.Entry.full(5, avecRoues(roues(0.5f, 10f))))).encode();
         // Les roues terminent le message : n = 2, puis 2 × 5 octets (l'usure du pneu comprise), puis un octet de bits.
         byte[] trop = sain.clone();
-        trop[trop.length - 12] = (byte) (AssemblyState.Wheels.MAX_WHEELS + 1);
+        trop[trop.length - 13] = (byte) (AssemblyState.Wheels.MAX_WHEELS + 1);
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(trop), "trop de roues");
         byte[] horsBorne = sain.clone();
-        horsBorne[horsBorne.length - 11] = Byte.MIN_VALUE;
+        horsBorne[horsBorne.length - 12] = Byte.MIN_VALUE;
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(horsBorne), "compression -128");
         byte[] remplissage = sain.clone();
-        remplissage[remplissage.length - 1] = (byte) 0xFF;
+        remplissage[remplissage.length - 2] = (byte) 0xFF;
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(remplissage), "bits de remplissage");
-        byte[] tronque = Arrays.copyOf(sain, sain.length - 1);
+        byte[] tronque = Arrays.copyOf(sain, sain.length - 1 - SnapshotMessage.FOOTER_BYTES);
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(tronque), "tronqué");
     }
 
@@ -681,7 +681,7 @@ class SnapshotCodecTest {
                         .withVehicle(vehicule(AssemblyState.Vehicle.DRIVER))))).encode();
         // L'état du véhicule termine le message : régime (2), charge, rapport, drapeaux, accélérateur, frein,
         // direction, frein à main.
-        int debut = sain.length - AssemblyState.Vehicle.BYTES;
+        int debut = sain.length - AssemblyState.Vehicle.BYTES - SnapshotMessage.FOOTER_BYTES;
         byte[] regime = sain.clone();
         regime[debut] = Byte.MIN_VALUE;
         regime[debut + 1] = 0;
@@ -692,7 +692,7 @@ class SnapshotCodecTest {
         byte[] direction = sain.clone();
         direction[debut + 7] = Byte.MIN_VALUE;
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(direction), "direction -128");
-        byte[] tronque = Arrays.copyOf(sain, sain.length - 1);
+        byte[] tronque = Arrays.copyOf(sain, sain.length - 1 - SnapshotMessage.FOOTER_BYTES);
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(tronque), "tronqué");
     }
 
@@ -763,7 +763,7 @@ class SnapshotCodecTest {
         byte[] sain = new SnapshotMessage(2, 40L, SnapshotMessage.DESCRIPTOR_VERSION,
                 List.of(SnapshotMessage.Entry.full(5, etat))).encode();
         // Les variables terminent le message : n = 2, un octet de masque, deux f32.
-        int debut = sain.length - 2 * Float.BYTES - 2;
+        int debut = sain.length - 2 * Float.BYTES - 2 - SnapshotMessage.FOOTER_BYTES;
         byte[] trop = sain.clone();
         trop[debut] = (byte) 65;
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(trop), "plus de 64 variables");
@@ -826,7 +826,7 @@ class SnapshotCodecTest {
         for (int i = 0; i < n; i++) {
             fil.utf8(cause).utf8(parametre).u8(operation).u8(origine).f64(quantite);
         }
-        return fil.varUInt(0).toByteArray();
+        return fil.varUInt(0).varUInt(0).toByteArray();
     }
 
     private static byte[] controleursSurLeFil(String... controleurs) {
@@ -834,7 +834,7 @@ class SnapshotCodecTest {
         for (String controleur : controleurs) {
             fil.utf8(controleur);
         }
-        return fil.toByteArray();
+        return fil.varUInt(0).toByteArray();
     }
 
     @Test
@@ -1008,12 +1008,12 @@ class SnapshotCodecTest {
                 avecRoues(roues(0.5f, 10f)).withCarried(AssemblyState.Carried.of(List.of(une)))))).encode();
         // Les entités portées terminent le message : n = 1, identifiant 3, corps 0, trois places nulles.
         byte[] corps = sain.clone();
-        corps[corps.length - 4] = (byte) (AssemblyState.MAX_BODIES + 1);
+        corps[corps.length - 5] = (byte) (AssemblyState.MAX_BODIES + 1);
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(corps), "corps hors borne");
         byte[] trop = sain.clone();
-        trop[trop.length - 6] = (byte) 2;
+        trop[trop.length - 7] = (byte) 2;
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(trop), "une annoncée de trop");
-        byte[] tronque = Arrays.copyOf(sain, sain.length - 1);
+        byte[] tronque = Arrays.copyOf(sain, sain.length - 1 - SnapshotMessage.FOOTER_BYTES);
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(tronque), "tronqué");
     }
 

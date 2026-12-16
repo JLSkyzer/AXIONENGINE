@@ -60,11 +60,16 @@ import java.util.Set;
  * @param serverTick tick du serveur dont il porte les états
  * @param descriptor version du descripteur d'états procéduraux
  * @param entries entrées, une par assembly au plus
+ * @param distanceScales l'échelle effective des distances (ADR-207 D5) des assemblies de {@code entries} où elle n'est pas
+ *     de 1, par identifiant réseau ; après les entrées, sur le fil, sous la précision de
+ *     {@link Quantization#distanceScaleCode}
  */
-public record SnapshotMessage(int sequence, long serverTick, int descriptor, List<Entry> entries) {
+public record SnapshotMessage(int sequence, long serverTick, int descriptor, List<Entry> entries,
+        java.util.Map<Integer, Float> distanceScales) {
 
     /**
-     * Le descripteur d'états procéduraux (ADR-150 D6) : 19 depuis les lectures envoyées (ADR-204 D6) ; 18 depuis les entités qu'une assembly porte (ADR-184 D1) ;
+     * Le descripteur d'états procéduraux (ADR-150 D6) : 20 depuis l'échelle effective des distances, en fin de message
+     * (ADR-207 D5) ; 19 depuis les lectures envoyées (ADR-204 D6) ; 18 depuis les entités qu'une assembly porte (ADR-184 D1) ;
      * 17 depuis les moteurs électriques du véhicule (ADR-182 D5) ;
      * 16 depuis les 4 réserves d'énergie du véhicule (ADR-182) ; 13
      * à 15 pour son énergie, l'usure de ses pneus et son mouillé (ADR-176) ; 12 depuis le compte des capteurs (ADR-174 D5) ; 11 depuis les variables par siège (ADR-174 D2) ; 10 depuis le masque de nodes d'une couche d'animation
@@ -74,7 +79,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
      * l'état du véhicule et les drapeaux sur 16 bits (5, ADR-163 D1), les roues (4, ADR-159 D9), l'animation (3,
      * ADR-155), les corps autres que le corps racine et les joints (2, ADR-151 D8).
      */
-    public static final int DESCRIPTOR_VERSION = 19;
+    public static final int DESCRIPTOR_VERSION = 20;
 
     /**
      * La longueur maximale d'une cause ou d'un nom de paramètre sur le fil, en octets : {@link Modifier#MAX_LENGTH}
@@ -105,9 +110,22 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
             | FLAG_JOINTS | FLAG_ANIMATION | FLAG_WHEELS | FLAG_VEHICLE | FLAG_VARIABLES | FLAG_PARAMETERS
             | FLAG_LINKS | FLAG_NODES | FLAG_SENSORS | FLAG_CARRIED | FLAG_READINGS;
 
-    /** Copie les entrées. */
+    /**
+     * Un snapshot sans échelle des distances : toutes les assemblies à 1.
+     *
+     * @param sequence séquence du snapshot
+     * @param serverTick tick du serveur
+     * @param descriptor version du descripteur d'états
+     * @param entries entrées
+     */
+    public SnapshotMessage(int sequence, long serverTick, int descriptor, List<Entry> entries) {
+        this(sequence, serverTick, descriptor, entries, java.util.Map.of());
+    }
+
+    /** Copie les entrées et les échelles. */
     public SnapshotMessage {
         entries = List.copyOf(entries);
+        distanceScales = java.util.Map.copyOf(distanceScales);
     }
 
     /**
@@ -441,10 +459,21 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
      * @param sequence séquence du snapshot
      * @param serverTick tick du serveur
      * @param count nombre d'entrées
-     * @return la taille de l'en-tête sur le fil, en octets
+     * @return la taille de l'en-tête sur le fil, en octets, avec le pied d'un message sans échelle des distances
      */
     static int headerSize(int sequence, long serverTick, int count) {
-        return 1 + varintSize(sequence) + varintSize(serverTick) + 1 + varintSize(count);
+        return 1 + varintSize(sequence) + varintSize(serverTick) + 1 + varintSize(count) + FOOTER_BYTES;
+    }
+
+    /** La fin d'un message sans échelle des distances : le compte des échelles, un octet (ADR-207 D5). */
+    static final int FOOTER_BYTES = 1;
+
+    /**
+     * @param handle identifiant réseau d'une assembly
+     * @return ce que coûte, sur le fil, l'échelle effective des distances de cette assembly, en octets
+     */
+    static int distanceScaleSize(int handle) {
+        return varintSize(handle) + Short.BYTES;
     }
 
     private static int varintSize(long value) {
@@ -545,6 +574,17 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                 }
             }
         }
+        // ADR-207 D5 : l'échelle effective des distances des assemblies où elle n'est pas de 1, triées par identifiant.
+        java.util.TreeMap<Integer, Integer> scaled = new java.util.TreeMap<>();
+        for (Entry entry : entries) {
+            Float scale = distanceScales.get(entry.handle());
+            int code = scale == null ? 0 : Quantization.distanceScaleCode(scale);
+            if (code > 0) {
+                scaled.put(entry.handle(), code);
+            }
+        }
+        writer.varUInt(scaled.size());
+        scaled.forEach((handle, code) -> writer.varUInt(handle).u16(code));
         return writer.toByteArray();
     }
 
@@ -622,8 +662,30 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                     bodies, joints, animation, wheels, vehicle, variables, parameters, links, nodes, sensors, carried,
                     readings));
         }
+        // ADR-207 D5 : l'échelle effective des distances, en fin de message : des assemblies de ce snapshot, chacune une
+        // fois, et d'un code qui n'est pas celui de l'échelle 1.
+        int scaled = reader.varUInt();
+        if (scaled > count) {
+            throw new MalformedPacketException(scaled + " échelles des distances pour " + count + " entrées");
+        }
+        java.util.Map<Integer, Float> distanceScales = new java.util.LinkedHashMap<>();
+        for (int index = 0; index < scaled; index++) {
+            int handle = reader.varUInt();
+            int code = reader.u16();
+            if (!handles.contains(handle)) {
+                throw new MalformedPacketException("échelle des distances de l'entité " + handle
+                        + ", absente du snapshot");
+            }
+            if (code == 0) {
+                throw new MalformedPacketException("échelle des distances de l'entité " + handle
+                        + " au code 0 : l'échelle 1 ne s'envoie pas");
+            }
+            if (distanceScales.put(handle, Quantization.distanceScale(code)) != null) {
+                throw new MalformedPacketException("échelle des distances de l'entité " + handle + " en double");
+            }
+        }
         reader.expectEnd();
-        return new SnapshotMessage(sequence, serverTick, descriptor, entries);
+        return new SnapshotMessage(sequence, serverTick, descriptor, entries, distanceScales);
     }
 
     /** Les corps d'une entrée : au plus {@link AssemblyState#MAX_BODIES}, chacun à un node distinct. */

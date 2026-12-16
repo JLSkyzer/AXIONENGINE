@@ -764,7 +764,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      *
      * @param scale {@code s_eff}, au moins 1
      */
-    void setDistanceScale(float scale) {
+    public void setDistanceScale(float scale) {
         effectiveDistanceScale = scale >= 1f ? scale : 1f;
     }
 
@@ -5407,8 +5407,23 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @param serverTick tick du serveur dont il est l'état
      */
     public void applySnapshot(AssemblyState state, long serverTick) {
+        applySnapshot(state, serverTick, 1f);
+    }
+
+    /**
+     * Reçoit l'état d'un snapshot avec l'échelle effective des distances de l'assembly (ADR-207 D5) : l'interpolation divise
+     * sa vitesse de cette échelle pour avancer son chemin, et {@link #distanceScale()} la rend.
+     *
+     * @param state état reconstitué
+     * @param serverTick tick du serveur dont il est l'état
+     * @param distanceScale l'échelle effective des distances à ce tick, 1 sans
+     */
+    public void applySnapshot(AssemblyState state, long serverTick, float distanceScale) {
         long now = System.nanoTime();
-        interpolation.push(serverTick, state, clock.renderMillis(now), clock.localMillis(now));
+        interpolation.push(serverTick, state, distanceScale, clock.renderMillis(now), clock.localMillis(now));
+        if (serverTick >= receivedJointsTick) {
+            setDistanceScale(distanceScale);
+        }
         // ADR-151 D8, ADR-155 : les bits des joints et l'animation ne s'interpolent pas ; le plus récent état
         // du serveur prime.
         if (serverTick >= receivedJointsTick) {
