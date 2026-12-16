@@ -210,12 +210,26 @@ public final class PredictedWorld implements AutoCloseable {
      * @throws IllegalStateException si le monde est fermé
      */
     public Step step(VehicleInput input, SimCommandStream world) {
+        return step(input, world, false);
+    }
+
+    /**
+     * Fait un pas, en disant s'il rejoue une entrée déjà jouée : le natif ne rebase pas le monde prédit à la fin d'un
+     * pas de rejeu, et le fait à la fin du pas en direct qui suit (ADR-207 D4).
+     *
+     * @param input l'entrée de ce pas, bornée comme le serveur la borne
+     * @param world ce que le monde autour demande à ce pas : observateur, tuiles ; vide sinon
+     * @param replay vrai si le pas rejoue une entrée déjà jouée
+     * @return ce que le pas a produit ; un {@code collect} refusé y porte son code
+     * @throws IllegalStateException si le monde est fermé
+     */
+    public Step step(VehicleInput input, SimCommandStream world, boolean replay) {
         if (closed) {
             throw new IllegalStateException("monde prédit fermé");
         }
         SimCommandStream commands = pending;
         pending = new SimCommandStream();
-        commands.merge(world).setVehicleInput(handle, GENERATION, input, true);
+        commands.merge(world).setVehicleInput(handle, GENERATION, input, true, replay);
         CollectResult result = simulation.tick(++tick, commands, 0L);
         AssemblyStateReport state = null;
         java.util.Map<Integer, AssemblyStateReport> exported = new java.util.LinkedHashMap<>();

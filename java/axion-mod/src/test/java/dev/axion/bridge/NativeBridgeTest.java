@@ -1212,6 +1212,10 @@ class NativeBridgeTest {
         dev.axion.physics.SimCommandStream autour = new dev.axion.physics.SimCommandStream()
                 .setObservers(9L, JOUEUR_PRES_DU_CORPS);
         assertEquals(1, corpsDe(predit.step(dev.axion.seat.VehicleInput.NONE, autour), 900), "le cube, un corps");
+        // ADR-207 D4 : un pas de rejeu passe la frontière comme un pas en direct (son drapeau n'y change que le rebasage).
+        assertEquals(1, corpsDe(predit.step(dev.axion.seat.VehicleInput.NONE,
+                new dev.axion.physics.SimCommandStream().setObservers(9L, JOUEUR_PRES_DU_CORPS), true), 900),
+                "le pas de rejeu, un corps");
         // Un membre ajouté sans pas depuis : ce qui attendait part avant le retrait, rien ne se perd. Un rang que ce
         // monde ne tient pas ne crée rien.
         predit.addMember(901, new double[] {5.0, 100.0, 0.0}, new float[] {0.0f, 0.0f, 0.0f, 1.0f}, cube.hash());

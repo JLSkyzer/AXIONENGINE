@@ -21,6 +21,10 @@ plus lourd — et le client juge ce qu'il en suit (verdict RECHARGE, ADR-175 D5)
 Avec --gel, le serveur fige le véhicule en pleine conduite puis le rend, et le client juge sa prédiction (verdict GEL,
 ADR-183 D3). Avec --tp, il le téléporte au loin en pleine conduite (verdict TP, ADR-183 D2).
 
+Avec --loin X (ADR-207, tranche 3), toute la piste est posée X blocs à l'est (un multiple de 16) : le serveur et le client
+y rebasent leurs mondes. Rejoué à 0 puis à 1 000 000, l'essai doit rendre les mêmes verdicts, et des nombres de corrections
+égales, rejouées et acceptées proches (le rapport les porte).
+
 Avec --echelle FACTEUR, il change l'échelle du véhicule en pleine conduite (ADR-189) : T-415, T-416 et le verdict ECHELLE
 — le client voit le facteur, dessine la taille nouvelle, rouvre son monde prédit sur la variante — valent tous les trois.
 
@@ -78,6 +82,25 @@ OBSERVATEUR = RACINE / ".runs/essai-observateur"
 RAPPORT_REGARD = OBSERVATEUR / "rapport-regard.txt"
 
 SERVEUR_PRET_S = 300
+PROPRIETES_SERVEUR = RACINE / ".runs/server/server.properties"
+# Ce que l'essai exige du serveur dédié : le port où le relais de latence le joint (EssaiPrediction.PORT), pas de compte
+# Mojang pour un joueur d'essai, et rien qui dérange la conduite. Le fichier d'un autre lancement (le défaut du jeu :
+# port 25565, mode en ligne) y a fait échouer toute une campagne, « Connection refused », le 2026-12-16.
+REGLAGES_SERVEUR = {"server-port": "25599", "online-mode": "false", "difficulty": "peaceful", "spawn-monsters": "false"}
+
+
+def regler_serveur() -> None:
+    """Pose dans server.properties les réglages de l'essai, sans toucher au reste du fichier."""
+    lignes = PROPRIETES_SERVEUR.read_text("utf-8").splitlines() if PROPRIETES_SERVEUR.exists() else []
+    vus = set()
+    for i, ligne in enumerate(lignes):
+        cle = ligne.split("=", 1)[0]
+        if cle in REGLAGES_SERVEUR:
+            lignes[i] = f"{cle}={REGLAGES_SERVEUR[cle]}"
+            vus.add(cle)
+    lignes += [f"{cle}={valeur}" for cle, valeur in REGLAGES_SERVEUR.items() if cle not in vus]
+    PROPRIETES_SERVEUR.parent.mkdir(parents=True, exist_ok=True)
+    PROPRIETES_SERVEUR.write_text("\n".join(lignes) + "\n", encoding="utf-8")
 CLIENT_MAX_S = 900
 SERVEUR_FIN_S = 60
 VERDICTS = ("T-415", "T-416")
@@ -98,7 +121,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           sol_mixte: bool = False, energie: bool = False, gel: bool = False,
           tp: bool = False, echelle: float = 0.0, passager: str = "", observateur: bool = False,
           couplage: bool = False, luge: bool = False, forces: bool = False,
-          remorque: bool = False) -> dict[str, str]:
+          remorque: bool = False, loin: int = 0) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -109,7 +132,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     elif remorque:
         pose = "axion:test/remorqueuse"
     vehicule = pose.rsplit("/", 1)[-1]
-    nom = f"{vehicule}-{latence}-{gigue}" + ("-mixte" if sol_mixte else "") + ("-forces" if forces else "") + ("-remorque" if remorque else "") + (
+    nom = f"{vehicule}-{latence}-{gigue}" + (f"-loin{loin}" if loin else "") + ("-mixte" if sol_mixte else "") + ("-forces" if forces else "") + ("-remorque" if remorque else "") + (
         {"": "", "1": "-passager", "temoin": "-passager-temoin"}[passager])
     for fichier in (JOURNAL_SERVEUR, RAPPORT):
         fichier.unlink(missing_ok=True)
@@ -121,7 +144,10 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     for dossier in (RACINE / ".runs/server/config", ESSAI / "config"):
         for fichier in ("axion-common.toml", "axion-client.toml", "axion-server.toml"):
             (dossier / fichier).unlink(missing_ok=True)
-    environnement = dict(os.environ, AXION_ESSAI_PREDICTION="1", AXION_ESSAI_VEHICULE=pose)
+    environnement = dict(os.environ, AXION_ESSAI_PREDICTION="1", AXION_ESSAI_VEHICULE=pose,
+                         AXION_ESSAI_LOIN=str(loin))
+    # Le client lit le même décalage ; il ne reçoit pas le reste de l'environnement du serveur.
+    environnement_client = dict(os.environ, AXION_ESSAI_LOIN=str(loin))
     environnement.pop("AXION_ESSAI_RECHARGE", None)
     if recharge:
         environnement["AXION_ESSAI_RECHARGE"] = "1"
@@ -166,6 +192,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         # Les images d'un film d'avant : le renommage des images en double s'y heurtait, et le client, ralenti, perdait
         # sa prédiction (2026-11-18).
         shutil.rmtree(ESSAI / "axion-film", ignore_errors=True)
+    regler_serveur()
     with open(SORTIES / f"serveur-{nom}.log", "w", encoding="utf-8") as sortie:
         # Une entrée propre à chaque lancement : héritant du même tube, le client attendait que le serveur, qui
         # lit le sien, s'arrête (2026-12-05).
@@ -201,8 +228,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                             ["-PessaiTp", "-PessaiProlonger=3"] if tp else []) + (
                             [f"-PessaiEchelle={echelle}", "-PessaiProlonger=3"] if echelle else []) + (
                             ["-PessaiBasculer=contact", "-PessaiBasculeTick=20"] if energie else [])
-            client = subprocess.run(commande, cwd=RACINE, stdin=subprocess.DEVNULL, stdout=sortie,
-                                    stderr=subprocess.STDOUT, timeout=CLIENT_MAX_S)
+            client = subprocess.run(commande, cwd=RACINE, env=environnement_client, stdin=subprocess.DEVNULL,
+                                    stdout=sortie, stderr=subprocess.STDOUT, timeout=CLIENT_MAX_S)
         if client.returncode != 0:
             raise RuntimeError(f"client sorti en {client.returncode} (voir {SORTIES / f'client-{nom}.log'})")
         # Le serveur d'essai s'arrête de lui-même quand son conducteur part.
@@ -275,7 +302,11 @@ def main() -> int:
                         help="un contrôleur pousse le véhicule de côté ; T-415, T-416 et le verdict FORCES (ADR-204 D7)")
     parser.add_argument("--remorque", action="store_true",
                         help="une remorque à la corde ; avec --luge, une luge tire une luge (CAP-37) ; verdict ENSEMBLE")
+    parser.add_argument("--loin", type=int, default=0, metavar="X",
+                        help="poser toute la piste X blocs à l'est, un multiple de 16 (ADR-207, tranche 3)")
     arguments = parser.parse_args()
+    if arguments.loin % 16:
+        parser.error("--loin : un multiple de 16")
     if arguments.observateur and not arguments.recharge:
         parser.error("--observateur accompagne --recharge")
     reglages = [tuple(int(x) for x in r.split(":")) for r in (arguments.reglage or ["100:20", "50:20"])]
@@ -286,7 +317,7 @@ def main() -> int:
             verdicts = essai(latence, gigue, arguments.film, arguments.recharge, arguments.sol_mixte,
                              arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
                              arguments.observateur, arguments.couplage, arguments.luge, arguments.forces,
-                             arguments.remorque)
+                             arguments.remorque, arguments.loin)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}")
             echecs += 1

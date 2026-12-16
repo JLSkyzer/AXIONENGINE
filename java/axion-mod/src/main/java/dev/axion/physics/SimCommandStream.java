@@ -451,6 +451,12 @@ public final class SimCommandStream {
     /** Drapeau {@code DRIVER} de {@code SetVehicleInput} : le siège {@code driver} est occupé (ADR-159 D8). */
     public static final int VEHICLE_INPUT_DRIVER = 1;
 
+    /**
+     * Drapeau {@code REPLAY} de {@code SetVehicleInput} : le pas qui suit rejoue une entrée déjà jouée, le monde prédit ne
+     * se rebase pas à la fin de ce tick (ADR-207 D4).
+     */
+    public static final int VEHICLE_INPUT_REPLAY = 2;
+
     /** Le contact mis, dans {@code VehicleInput::native_flags} du natif (ADR-176 D1) : {@code vehicle_input_flags::IGNITION}. */
     public static final int VEHICLE_INPUT_IGNITION = 1;
 
@@ -1525,6 +1531,22 @@ public final class SimCommandStream {
      * @return {@code this}, pour chaîner
      */
     public SimCommandStream setVehicleInput(int handleIndex, int handleGeneration, VehicleInput input, boolean driver) {
+        return setVehicleInput(handleIndex, handleGeneration, input, driver, false);
+    }
+
+    /**
+     * Ajoute une commande {@code SET_VEHICLE_INPUT}, en marquant le pas comme un rejeu de la prédiction ou non (ADR-207
+     * D4) : un tick de rejeu ne rebase pas le monde prédit.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param input l'entrée, déjà bornée par le siège
+     * @param driver vrai si le siège {@code driver} est occupé
+     * @param replay vrai si le pas rejoue une entrée déjà jouée
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setVehicleInput(int handleIndex, int handleGeneration, VehicleInput input, boolean driver,
+            boolean replay) {
         ByteBuffer command = beginCommand(OP_SET_VEHICLE_INPUT, SET_VEHICLE_INPUT_BYTES);
         command.putInt(handleIndex).putInt(handleGeneration)
                 .putFloat(input.throttle()).putFloat(input.brake()).putFloat(input.steer())
@@ -1534,7 +1556,7 @@ public final class SimCommandStream {
                 // électriques autorisés (ADR-182 D3).
                 .put((byte) ((input.ignition() ? VEHICLE_INPUT_IGNITION : 0)
                         | input.motors() << VEHICLE_INPUT_MOTORS_SHIFT)).put((byte) 0)
-                .putInt(driver ? VEHICLE_INPUT_DRIVER : 0);
+                .putInt((driver ? VEHICLE_INPUT_DRIVER : 0) | (replay ? VEHICLE_INPUT_REPLAY : 0));
         commands.add(command.array());
         return this;
     }

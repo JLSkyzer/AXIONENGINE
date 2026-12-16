@@ -330,6 +330,8 @@ pub struct SimDriver {
     governor: Governor,
     /// Le rôle de tous les mondes, présents et à venir (R-662, ADR-168 D1), posé par `SET_SIM_MODE`.
     mode: SimMode,
+    /// Le tick en cours rejoue un pas déjà joué (ADR-207 D4) : le monde prédit ne se rebase pas.
+    replaying: bool,
     /// Les assemblies dont chaque collecte exporte l'état complet (ADR-168 D1, `SET_STATE_EXPORT`), avec le statut de
     /// leur dernière restauration. Consultée par clé, parcourue dans l'ordre des clés (R-1020).
     exports: BTreeMap<u64, (Handle, u32)>,
@@ -380,6 +382,7 @@ impl SimDriver {
             retired: WorldCounters::default(),
             governor: Governor::new(settings.sim_budget_ns),
             mode: SimMode::Server,
+            replaying: false,
             exports: BTreeMap::new(),
         }
     }
@@ -739,10 +742,12 @@ impl SimDriver {
     /// corps éveillés de ses assemblies). À appeler entre deux ticks, après la récolte de `SIM_OUT` et la gestion des
     /// grappes ; rend le nombre de grappes rebasées.
     ///
-    /// Au serveur seulement : le monde prédit d'un client rejoue des pas par la même collecte, et ne doit jamais se
-    /// rebaser pendant un rejeu (ADR-207 D4, tranche 3). Ses mondes gardent l'origine de leur naissance.
+    /// Au serveur et au monde prédit d'un client (`ClientPredicted`, ADR-207 D4) : une grappe comme une autre, autour du
+    /// joueur local. Jamais pendant un rejeu : un tick marqué par [`mark_replay`](Self::mark_replay) ne rebase pas, le
+    /// pas en direct qui suit le fait — un rejeu rejoue des pas depuis l'état du serveur, et l'origine qu'il a prise ne
+    /// doit pas changer sous lui. Un client qui n'intègre rien (`Client`) n'a rien à rebaser.
     pub fn rebase_where_needed(&mut self) -> usize {
-        if self.mode != SimMode::Server {
+        if self.replaying || !matches!(self.mode, SimMode::Server | SimMode::ClientPredicted) {
             return 0;
         }
         let dimensions: BTreeSet<u64> = self.dimensions.keys().map(|key| key.0).collect();
@@ -1496,6 +1501,19 @@ impl SimDriver {
     pub fn begin_tick(&mut self) {
         self.observers.clear();
         self.proxy_declarations.clear();
+        self.replaying = false;
+    }
+
+    /// Marque le tick en cours comme un pas de rejeu de la prédiction (ADR-207 D4) : le monde prédit ne se rebase pas à
+    /// sa fin. Le marqueur ne dure que ce tick ; [`begin_tick`](Self::begin_tick) l'efface.
+    pub fn mark_replay(&mut self) {
+        self.replaying = true;
+    }
+
+    /// Vrai si le tick en cours est un pas de rejeu.
+    #[must_use]
+    pub fn is_replay(&self) -> bool {
+        self.replaying
     }
 
     /// Déclare les proxies des entités vanilla d'une dimension pour le tick (R-614,

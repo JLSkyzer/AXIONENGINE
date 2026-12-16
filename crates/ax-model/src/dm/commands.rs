@@ -301,8 +301,11 @@ impl AssemblyBodyPose {
 pub mod vehicle_input_flags {
     /// Le siège `driver` est occupé (ADR-159 D8) : sans lui, le frein de stationnement est serré (Q3).
     pub const DRIVER: u32 = 1 << 0;
+    /// Le pas qui suit rejoue une entrée déjà jouée (ADR-168 D5, ADR-207 D4) : le monde prédit ne se rebase pas à la fin
+    /// de ce tick. Sans effet au serveur, dont aucun pas n'est un rejeu.
+    pub const REPLAY: u32 = 1 << 1;
     /// Tous les drapeaux connus.
-    pub const ALL: u32 = DRIVER;
+    pub const ALL: u32 = DRIVER | REPLAY;
 }
 
 /// Payload de `SET_VEHICLE_INPUT` (ADR-159, tranche 3) : 36 octets. L'entrée vaut jusqu'à la suivante ;

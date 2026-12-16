@@ -47,6 +47,19 @@ public final class Prediction {
         byte[] step(long sequence, VehicleInput input);
 
         /**
+         * Fait un pas en disant s'il rejoue une entrée déjà jouée (ADR-207 D4) : le monde prédit ne se rebase pas à la fin
+         * d'un pas de rejeu, et le fait à la fin du pas en direct qui suit. Par défaut, le rejeu n'y change rien.
+         *
+         * @param sequence la séquence de l'entrée : le tick prédit du pas
+         * @param input l'entrée du pas
+         * @param replay vrai pour un pas de rejeu d'une correction, faux pour un pas en direct
+         * @return l'état complet exporté après le pas ; {@code null} si le natif n'en a pas rendu
+         */
+        default byte[] step(long sequence, VehicleInput input, boolean replay) {
+            return step(sequence, input);
+        }
+
+        /**
          * Reprend l'état du serveur, avant le pas suivant.
          *
          * @param sequence la séquence que la correction acquitte, -1 sans entrée appliquée : ce qui accompagne l'état
@@ -192,7 +205,7 @@ public final class Prediction {
      */
     public void advance(World world, long sequence, VehicleInput input) {
         long start = clock.getAsLong();
-        byte[] predicted = world.step(sequence, input);
+        byte[] predicted = world.step(sequence, input, false);
         long sentNanos = sentAt(sequence);
         history.addLast(new Entry(sequence, input, sentNanos < 0 ? start : sentNanos, predicted));
         while (history.size() > HISTORY) {
@@ -251,7 +264,7 @@ public final class Prediction {
                 return acceptWithoutReplay(start);
             }
             long before = clock.getAsLong();
-            entry.predicted = world.step(entry.sequence, entry.input);
+            entry.predicted = world.step(entry.sequence, entry.input, true);
             long cost = clock.getAsLong() - before;
             stepping += cost;
             stepNanos = stepNanos < 0 ? cost : stepNanos + SMOOTHING * (cost - stepNanos);

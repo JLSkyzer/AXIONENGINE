@@ -660,6 +660,13 @@ class SimCommandStreamTest {
         assertEquals(0, b.get(46), "le contact est coupé");
         assertEquals(0, b.get(47), "réservé");
         assertEquals(SimCommandStream.VEHICLE_INPUT_DRIVER, b.getInt(48), "conducteur présent");
+        // ADR-207 D4 : le drapeau de rejeu s'ajoute à celui du conducteur ; sans rejeu, rien ne change.
+        assertEquals(SimCommandStream.VEHICLE_INPUT_DRIVER | SimCommandStream.VEHICLE_INPUT_REPLAY,
+                wrap(new SimCommandStream().setVehicleInput(7, 3, entree, true, true).toBytes()).getInt(48),
+                "pas de rejeu");
+        assertEquals(SimCommandStream.VEHICLE_INPUT_REPLAY,
+                wrap(new SimCommandStream().setVehicleInput(7, 3, entree, false, true).toBytes()).getInt(48),
+                "rejeu, siège libre");
         // ADR-176 D1 : le contact passe dans l'octet des drapeaux natifs, jamais dans celui des commandes.
         ByteBuffer contact = wrap(new SimCommandStream()
                 .setVehicleInput(7, 3, entree.withIgnition(true), true).toBytes());
@@ -685,6 +692,8 @@ class SimCommandStreamTest {
         assertTrue(taille.find(), "SetVehicleInput::BYTES dans commands.rs");
         assertEquals(Integer.parseInt(taille.group(1)), SimCommandStream.SET_VEHICLE_INPUT_BYTES);
         assertTrue(rust.contains("pub const DRIVER: u32 = 1 << 0;"));
+        assertTrue(rust.contains("pub const REPLAY: u32 = 1 << " + Integer.numberOfTrailingZeros(
+                SimCommandStream.VEHICLE_INPUT_REPLAY) + ";"));
         String vehicule = Files.readString(source.resolveSibling("vehicle.rs"), StandardCharsets.UTF_8);
         assertTrue(vehicule.contains("pub mod native_input_flags {"));
         assertTrue(vehicule.contains("pub const IGNITION: u8 = 1 << " + Integer.numberOfTrailingZeros(

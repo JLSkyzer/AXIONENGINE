@@ -81,6 +81,13 @@ public final class EssaiPrediction {
     private static final int SOL_Y = 200;
     private static final int SOL_LONGUEUR = 176;
     private static final int SOL_LARGEUR = 16;
+    /**
+     * ADR-207 tranche 3 : le décalage en x de toute la piste, en blocs (un multiple de 16), sous {@code AXION_ESSAI_LOIN}.
+     * À 1 000 000, le même essai se joue loin de l'origine : le serveur et le client y rebasent leurs mondes, et les
+     * corrections, les rejeux et les égalités se comparent à ceux d'une piste posée à l'origine. Les deux processus lisent
+     * la même variable.
+     */
+    private static final int LOIN = Integer.parseInt(System.getenv().getOrDefault("AXION_ESSAI_LOIN", "0"));
 
     /** Le véhicule de l'essai : il avance vers son -Z, de l'extrémité du sol. */
     private static final String VEHICULE = System.getenv().getOrDefault("AXION_ESSAI_VEHICULE", "axion:test/vehicule");
@@ -378,8 +385,8 @@ public final class EssaiPrediction {
                     // ADR-176 D5 : il pleut sur la piste, à ciel ouvert. Le biome du monde de l'essai est quelconque — sans
                     // pluie, ou enneigé — : le bout de piste que le véhicule parcourt devient une plaine.
                     serveur.getCommands().performPrefixedCommand(serveur.createCommandSourceStack(), String.format(
-                            Locale.ROOT, "fillbiome 0 %d %d 15 %d %d minecraft:plains", SOL_Y, SOL_LONGUEUR - 64, SOL_Y + 7,
-                            SOL_LONGUEUR - 1));
+                            Locale.ROOT, "fillbiome %d %d %d %d %d %d minecraft:plains", LOIN, SOL_Y, SOL_LONGUEUR - 64,
+                            LOIN + 15, SOL_Y + 7, SOL_LONGUEUR - 1));
                     serveur.overworld().setWeatherParameters(0, 20 * 60 * 20, true, false);
                 }
                 if (FILM_SERVEUR) {
@@ -390,18 +397,18 @@ public final class EssaiPrediction {
                 for (int x = 0; x < SOL_LARGEUR; x++) {
                     for (int z = 0; z < SOL_LONGUEUR; z++) {
                         boolean glace = GLACE || SOL_MIXTE && x < 8 && Math.floorMod(Math.floorDiv(z, 8), 2) == 1;
-                        monde.setBlockAndUpdate(new BlockPos(x, SOL_Y, z),
+                        monde.setBlockAndUpdate(new BlockPos(x + LOIN, SOL_Y, z),
                                 (glace ? Blocks.PACKED_ICE : Blocks.STONE).defaultBlockState());
                         if (TP) {
-                            monde.setBlockAndUpdate(new BlockPos(x + DECALAGE_TP, SOL_Y, z),
+                            monde.setBlockAndUpdate(new BlockPos(x + LOIN + DECALAGE_TP, SOL_Y, z),
                                     Blocks.STONE.defaultBlockState());
                         }
                     }
                 }
-                conducteur.teleportTo(monde, 8.0, SOL_Y + 1.0, SOL_LONGUEUR - 4.0, 180f, 0f);
+                conducteur.teleportTo(monde, LOIN + 8.0, SOL_Y + 1.0, SOL_LONGUEUR - 4.0, 180f, 0f);
                 try {
                     vehicule = AssembliesDeTest.poser(monde, VEHICULE,
-                            new Vec3(8.5, SOL_Y + 1.0, SOL_LONGUEUR - 12.0), new float[] {0f, 0f, 0f, 1f});
+                            new Vec3(LOIN + 8.5, SOL_Y + 1.0, SOL_LONGUEUR - 12.0), new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
                     LOGGER.error("[essai] ÉCHEC : véhicule non posé — {}", refus.getMessage());
                     serveur.halt(false);
@@ -415,7 +422,7 @@ public final class EssaiPrediction {
                 // l'écart de 0,30 m qui en venait faisait échouer le verdict sur autre chose que la reliure.
                 try {
                     obstacle = AssembliesDeTest.poser(monde, VEHICULE,
-                            new Vec3(RECHARGE || GLACE || !PASSAGER.isEmpty() ? 14.0 : 8.5, SOL_Y + 1.0,
+                            new Vec3(LOIN + (RECHARGE || GLACE || !PASSAGER.isEmpty() ? 14.0 : 8.5), SOL_Y + 1.0,
                             SOL_LONGUEUR - 12.0 - OBSTACLE),
                             new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
@@ -424,7 +431,7 @@ public final class EssaiPrediction {
                 if (REMORQUE) {
                     try {
                         remorque = AssembliesDeTest.poser(monde, DEFINITION_REMORQUEE,
-                                new Vec3(8.5, SOL_Y + 1.0, SOL_LONGUEUR - 12.0 + 5.0), new float[] {0f, 0f, 0f, 1f});
+                                new Vec3(LOIN + 8.5, SOL_Y + 1.0, SOL_LONGUEUR - 12.0 + 5.0), new float[] {0f, 0f, 0f, 1f});
                     } catch (IllegalStateException refus) {
                         LOGGER.error("[essai] ÉCHEC : remorque non posée — {}", refus.getMessage());
                     }
@@ -1607,7 +1614,7 @@ public final class EssaiPrediction {
             int melangees = 0;
             int sections = 0;
             for (int z = 0; z < SOL_LONGUEUR; z += 16) {
-                var forme = source.tileOf(dimension, 0, SOL_Y >> 4, z >> 4).collision();
+                var forme = source.tileOf(dimension, LOIN >> 4, SOL_Y >> 4, z >> 4).collision();
                 sections++;
                 if (forme instanceof dev.axion.world.WorldCollisionSource.CollisionShape.Boxes boites
                         && boites.palette().length > 0) {
@@ -1787,7 +1794,7 @@ public final class EssaiPrediction {
             float[] vl = racine.linearVelocity();
             float[] w = racine.angularVelocity();
             double allure = Math.sqrt(vl[0] * vl[0] + vl[1] * vl[1] + vl[2] * vl[2]);
-            if (allure <= VITESSE_JUGEE || p[0] < 0.0 || p[0] >= SOL_LARGEUR) {
+            if (allure <= VITESSE_JUGEE || p[0] < LOIN || p[0] >= LOIN + SOL_LARGEUR) {
                 return;
             }
             pasDuPassager++;
@@ -1924,7 +1931,7 @@ public final class EssaiPrediction {
                 return List.of("banc du rejeu : aucun monde prédit, rien de mesuré");
             }
             BodyState racine = ClientPrediction.predictedRoot();
-            double[] observateur = racine == null ? new double[] {8.0, SOL_Y + 1.0, 0.0} : racine.position();
+            double[] observateur = racine == null ? new double[] {LOIN + 8.0, SOL_Y + 1.0, 0.0} : racine.position();
             dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
             dev.axion.definition.Definition definition =
                     runtime.definitions().get(vehicule.definitionId()).orElse(null);

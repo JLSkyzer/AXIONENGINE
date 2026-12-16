@@ -21,6 +21,8 @@ class PredictionTest {
         final long[] clock;
         final long stepCost;
         int steps;
+        /** Les pas rejoués, parmi {@link #steps} (ADR-207 D4). */
+        int replayed;
 
         Mobile(long[] clock, long stepCost) {
             this.clock = clock;
@@ -34,6 +36,14 @@ class PredictionTest {
             speed += input.throttle() * 0.05;
             position += speed * 0.05;
             return state();
+        }
+
+        @Override
+        public byte[] step(long sequence, VehicleInput input, boolean replay) {
+            if (replay) {
+                replayed++;
+            }
+            return step(sequence, input);
         }
 
         @Override
@@ -128,6 +138,27 @@ class PredictionTest {
         assertEquals(2, bilan.replayed(), "les deux entrées non acquittées, sur le monde refait");
         serveur.step(2, gaz(0.5f));
         assertArrayEquals(serveur.step(3, gaz(0f)), client.state(), "l'état du serveur, puis les entrées en attente");
+    }
+
+    @Test
+    @DisplayName("ADR-207 D4 : les pas en direct ne sont jamais marqués de rejeu, ceux d'une correction rejouée le sont tous")
+    void rejeuMarque() {
+        long[] clock = {0};
+        Prediction prediction = new Prediction(() -> clock[0], 10 * MS);
+        Mobile client = new Mobile(clock, 0);
+        Mobile serveur = new Mobile(new long[1], 0);
+        envoyer(prediction, client, clock, 0, 1f, 1f, 0.5f, 0f);
+        assertEquals(4, client.steps);
+        assertEquals(0, client.replayed, "quatre pas en direct, aucun de rejeu");
+        serveur.step(0, gaz(0.25f));
+        byte[] etat = serveur.step(0, gaz(0.25f));
+        Prediction.Reconciliation bilan = prediction.reconcile(client, 7, 1, etat);
+        assertEquals(Prediction.Outcome.REPLAYED, bilan.outcome());
+        assertEquals(2, bilan.replayed());
+        assertEquals(6, client.steps);
+        assertEquals(2, client.replayed, "les deux pas rejoués sont marqués");
+        envoyer(prediction, client, clock, 4, 1f);
+        assertEquals(2, client.replayed, "le pas en direct qui suit ne l'est pas");
     }
 
     @Test

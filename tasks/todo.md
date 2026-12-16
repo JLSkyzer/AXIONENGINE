@@ -4679,7 +4679,13 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
         deux blocs dans l'eau finit parfois loin de son équilibre de flottaison (64,9 pour ~64,5 ; 66,3 au-dessus d'une
         eau qui s'arrête à 65 ; 62,6 sous la surface) — piste supposée : il s'endort au rebroussement d'un rebond
     - [x] tranche 2 : les grappes (formation, fusion, séparation, migration, tuiles, requêtes, plafonds, téléportation)
-    - [ ] tranche 3 : le monde prédit se rebase, jamais pendant un rejeu
+    - [x] tranche 3 (2026-12-16) : le monde prédit se rebase, jamais pendant un rejeu : rebasage ouvert au rôle
+      `ClientPredicted`, drapeau `REPLAY` de `SET_VEHICLE_INPUT` posé par `Prediction` (`World.step` à trois arguments),
+      3 essais natifs `tests/prediction_rebase.rs`, 7 mutations natives tuées, `--loin` à `prediction.py` (T-415 et T-416
+      réussis à l'origine et à 1 000 000 de blocs : 129/17 et 128/22 corrections égales/rejouées) ; preuve et écart dans
+      ADR-207. Pas de film (invisible à l'œil). `prediction.py` pose son `server.properties`.
+      · [ ] à jouer avec la tranche 5 : un client prédit qui roule plus de 1 024 blocs (piste de plus de 2 000 blocs) : la
+        piste actuelle (176 blocs) n'exerce pas le rebasage en jeu
     - [ ] tranche 4 : l'échelle des distances
     - [ ] tranche 5 : clôture (grille D7, coûts mesurés, serveur dédié à deux joueurs éloignés)
   - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)

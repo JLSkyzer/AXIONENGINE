@@ -344,7 +344,12 @@ computes **around its own origin** (R-462, ADR-207):
   assemblies — moves more than 1,024 blocks away from its origin, the world **rebases**: the origin
   moves to the corner of that centre's section, and everything is translated by one same vector.
   Nothing is woken up or put to sleep, no velocity changes, no contact is lost; a world position moves
-  by at most the rounding of its new coordinate, 0.12 mm 2,048 blocks from the origin (computed).
+  by at most the rounding of its new coordinate, 0.12 mm 2,048 blocks from the origin (computed);
+- a client's **predicted world** (ADR-168) is a cluster like any other, around the local player: it
+  rebases by the same rule, between two ticks, **never during a replay**. The client marks each
+  replay step (the `REPLAY` flag of `SET_VEHICLE_INPUT`); the live step that follows rebases. Client
+  and server need not share their origins: the state block, the corrections and the snapshot are in
+  world coordinates, and nothing is added to the protocol.
 
 Two players very far apart cannot both be close to one origin: a dimension therefore has **one
 cluster per group** of players and assemblies that can touch each other (ADR-207 D1).
@@ -372,8 +377,8 @@ cluster per group** of players and assemblies that can touch each other (ADR-207
 None of this is visible from Java or the API: positions, poses, queries and events are in world
 coordinates. Two metrics show it: `axion.sim.worlds`, the number of clusters, and
 `axion.sim.cluster_reach`, the largest distance from an assembly body to its cluster's origin, in
-blocks. Not done yet: rebasing a client's predicted world (it keeps the origin it was born with, and a
-single cluster), and the per-dimension distance scale (CAP-113).
+blocks. Not done yet: the per-dimension distance scale (CAP-113). The predicted world has a single cluster:
+the local player's.
 
 ## Degradation
 

@@ -189,6 +189,11 @@ public final class ClientPrediction {
     private static final Prediction.World PORT = new Prediction.World() {
         @Override
         public byte[] step(long sequence, VehicleInput input) {
+            return step(sequence, input, !liveStep);
+        }
+
+        @Override
+        public byte[] step(long sequence, VehicleInput input, boolean replay) {
             double[] at = predictedPosition();
             SimCommandStream around = new SimCommandStream()
                     .setObservers(world.dimension(), new double[][] {at});
@@ -238,7 +243,8 @@ public final class ClientPrediction {
             double[] predicted = variables == null ? null : variables.values();
             stepped = stepped.withMotors(dev.axion.definition.ElectricMotors.enabled(vehicle.motorVariables(),
                     rank -> predicted != null && rank < predicted.length ? predicted[rank] : 0.0));
-            lastStep = world.step(stepped, around);
+            // ADR-207 D4 : un pas de rejeu ne rebase pas le monde prédit ; celui en direct qui suit le fait.
+            lastStep = world.step(stepped, around, replay);
             bodiesAfter.put(sequence, lastStep.result().bodies());
             while (bodiesAfter.size() > BODIES_KEPT) {
                 bodiesAfter.pollFirstEntry();

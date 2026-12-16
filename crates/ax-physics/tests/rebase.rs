@@ -356,8 +356,8 @@ fn b_un_rebasage_en_plein_mouvement_ne_deplace_rien_ne_reveille_rien_et_les_requ
 }
 
 #[test]
-fn la_zone_qui_s_eloigne_rebase_sa_dimension_au_serveur_et_pas_au_client_predit() {
-    for mode in [SimMode::Server, SimMode::ClientPredicted] {
+fn la_zone_qui_s_eloigne_rebase_sa_dimension_au_serveur_et_au_client_predit_pas_au_client_nu() {
+    for mode in [SimMode::Server, SimMode::ClientPredicted, SimMode::Client] {
         let mut driver = SimDriver::new();
         driver.set_mode(mode);
         scene(&mut driver, DVec3::ZERO);
@@ -385,7 +385,9 @@ fn la_zone_qui_s_eloigne_rebase_sa_dimension_au_serveur_et_pas_au_client_predit(
             .origin()
             .origin();
         match mode {
-            SimMode::Server => {
+            // ADR-207 D4 (tranche 3) : le monde prédit est une grappe comme une autre ; seul le client qui n'intègre
+            // rien (`Client`, R-662) n'a rien à rebaser.
+            SimMode::Server | SimMode::ClientPredicted => {
                 assert_eq!(origine, section_origin(origine), "un multiple de 16");
                 let cube = etats(&driver)
                     .into_iter()
@@ -400,7 +402,7 @@ fn la_zone_qui_s_eloigne_rebase_sa_dimension_au_serveur_et_pas_au_client_predit(
             _ => assert_eq!(
                 origine,
                 DVec3::ZERO,
-                "le monde prédit ne se rebase pas en tranche 1 (D4)"
+                "le client qui n'intègre rien ne se rebase pas"
             ),
         }
     }

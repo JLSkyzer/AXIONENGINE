@@ -344,11 +344,16 @@ calcule donc **autour de sa propre origine** (R-462, ADR-207) :
 
 - un monde naît avec son origine au centre du monde, ou, si son premier contenu (tuile, assembly,
   fluide) est à plus de 1 024 blocs de là, au coin de la section de ce contenu ;
-- entre deux ticks, au serveur, quand le centre de sa zone — ses joueurs et ses assemblies éveillées
+- entre deux ticks, au serveur comme dans le monde prédit d'un client, quand le centre de sa zone — ses joueurs et ses assemblies éveillées
   — s'écarte de plus de 1 024 blocs de son origine, le monde **se rebase** : l'origine passe au coin
   de la section de ce centre, et tout se translate d'un même vecteur. Rien n'est réveillé ni endormi,
   aucune vitesse ne change, aucun contact n'est perdu ; une position du monde bouge au plus de
-  l'arrondi de sa nouvelle coordonnée, 0,12 mm à 2 048 blocs de l'origine (calculé).
+  l'arrondi de sa nouvelle coordonnée, 0,12 mm à 2 048 blocs de l'origine (calculé) ;
+- le **monde prédit** d'un client (ADR-168) est une grappe comme une autre, autour du joueur local :
+  il se rebase par la même règle, entre deux ticks, **jamais pendant un rejeu**. Le client marque
+  chaque pas de rejeu (drapeau `REPLAY` de `SET_VEHICLE_INPUT`) ; le pas en direct qui suit rebase.
+  Client et serveur n'ont pas à partager leurs origines : le bloc d'état, les corrections et le
+  snapshot sont en coordonnées du monde, rien ne s'ajoute au protocole.
 
 Deux joueurs très éloignés ne peuvent pas être tous deux près d'une même origine : une dimension a
 donc **une grappe par groupe** de joueurs et d'assemblies qui peuvent se toucher (ADR-207 D1).
@@ -377,8 +382,8 @@ donc **une grappe par groupe** de joueurs et d'assemblies qui peuvent se toucher
 Rien de cela ne se voit de Java ni de l'API : les positions, les poses, les requêtes et les
 événements sont en coordonnées du monde. Deux métriques le montrent : `axion.sim.worlds`, le nombre
 de grappes, et `axion.sim.cluster_reach`, la plus grande distance d'un corps d'assembly à l'origine
-de sa grappe, en blocs. Pas encore fait : le rebasage du monde prédit d'un client (il garde
-l'origine de sa naissance, et une seule grappe), et l'échelle des distances par dimension (CAP-113).
+de sa grappe, en blocs. Pas encore fait : l'échelle des distances par dimension (CAP-113).
+Le monde prédit n'a qu'une grappe : celle du joueur local.
 
 ## Dégradation
 
