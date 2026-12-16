@@ -422,7 +422,12 @@ de son ensemble au dernier tick (1 près d'un collider, 1 sans échelle).
 
 Le client la connaît (protocole 26) : le serveur lui dit l'échelle de sa dimension, son monde prédit l'applique comme
 le serveur, et l'interpolation des autres engins divise leur vitesse de `s_eff`, que le snapshot porte (voir
-`NETWORKING.md`). Pas encore fait : le diagnostic `/axion dimension` et `/axion info` (4d).
+`NETWORKING.md`). 
+`/axion dimension [<dimension>]` dit l'échelle en vigueur, la source qui l'emporte, ce que chaque source en dit (la
+recouverte est nommée) et les grappes de simulation de la dimension : origine, corps, étendue, et le pas du `f32` au pire
+(la plus petite longueur que la simulation de la grappe distingue à son point le plus lointain). `/axion info <cible>` dit
+l'échelle effective de l'ensemble d'une assembly, celle de sa dimension et sa grappe. Les deux demandent le niveau
+d'opérateur ; pour un mod, `physics().distanceScale(level)` et `Assembly.distanceScale()`.
 
 ## Dégradation
 

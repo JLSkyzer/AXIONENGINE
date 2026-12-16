@@ -44,10 +44,10 @@ use crate::abi::{
     axion_collide_box_definition, axion_debug_fill, axion_definition_compile,
     axion_definition_remove, axion_det_profile, axion_init, axion_last_error, axion_metrics_export,
     axion_net_compress, axion_net_decompress, axion_render_debug, axion_render_prepare,
-    axion_render_release, axion_set_quality, axion_shutdown, axion_sim_cancel, axion_sim_collect,
-    axion_sim_submit, AxionBufferInfo, AxionCollectResult, AxionDetProfile, AxionRenderResult,
-    AXION_BOX_INPUT, AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT, AXION_COLLIDE_POSE,
-    AXION_E_INVALID_BUFFER, AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
+    axion_render_release, axion_set_quality, axion_shutdown, axion_sim_cancel, axion_sim_clusters,
+    axion_sim_collect, axion_sim_submit, AxionBufferInfo, AxionCollectResult, AxionDetProfile,
+    AxionRenderResult, AXION_BOX_INPUT, AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT,
+    AXION_COLLIDE_POSE, AXION_E_INVALID_BUFFER, AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::quality::QualityProfile;
@@ -123,6 +123,11 @@ fn register(vm: &JavaVM) -> Result<(), jni::errors::Error> {
             name: "metricsExport".into(),
             sig: "(J[B)I".into(),
             fn_ptr: jni_metrics_export as *mut c_void,
+        },
+        NativeMethod {
+            name: "simClusters".into(),
+            sig: "(JJ[B)I".into(),
+            fn_ptr: jni_sim_clusters as *mut c_void,
         },
         NativeMethod {
             name: "assetCompile".into(),
@@ -377,6 +382,48 @@ extern "system" fn jni_metrics_export(
         return code;
     }
 
+    if needed <= capacity {
+        let signed: &[i8] = bytemuck_cast(&scratch[..needed]);
+        if env.set_byte_array_region(&out, 0, signed).is_err() {
+            return AXION_E_INVALID_BUFFER;
+        }
+    }
+    jint::try_from(needed).unwrap_or(jint::MAX)
+}
+
+/// `NativeBridge.simClusters(long, long, byte[])` (ADR-207 D6).
+///
+/// Renvoie la longueur **complète** de la table des grappes de la dimension, que le tableau ait suffi ou non, ou un
+/// code d'erreur négatif ; rien n'est écrit quand il ne suffit pas.
+extern "system" fn jni_sim_clusters(
+    env: JNIEnv,
+    _class: JClass,
+    ctx: jlong,
+    dimension: jlong,
+    out: JByteArray,
+) -> jint {
+    if out.is_null() {
+        return AXION_E_INVALID_BUFFER;
+    }
+    let capacity = match env.get_array_length(&out) {
+        Ok(length) => length.max(0) as usize,
+        Err(_) => return AXION_E_INVALID_BUFFER,
+    };
+    let mut scratch = vec![0u8; capacity];
+    let mut needed: usize = 0;
+    // SAFETY: `scratch` fait `capacity` octets, et `needed` est local.
+    let code = unsafe {
+        axion_sim_clusters(
+            ctx as u64,
+            dimension as u64,
+            scratch.as_mut_ptr(),
+            capacity,
+            &raw mut needed,
+        )
+    };
+    if code != AXION_OK {
+        return code;
+    }
     if needed <= capacity {
         let signed: &[i8] = bytemuck_cast(&scratch[..needed]);
         if env.set_byte_array_region(&out, 0, signed).is_err() {

@@ -56,7 +56,7 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
-/// 56 depuis l'échelle des distances d'une dimension (ADR-207 D5, CAP-113) : opcode `SET_DISTANCE_SCALE` de 24 octets, et
+/// 57 depuis le diagnostic des grappes de simulation (ADR-207 D6) : `axion_sim_clusters`. 56 depuis l'échelle des distances d'une dimension (ADR-207 D5, CAP-113) : opcode `SET_DISTANCE_SCALE` de 24 octets, et
 /// `SIM_OUT` au schéma 15, où `BodyEnvironment` porte l'échelle effective de l'ensemble attaché de chaque corps.
 ///
 /// Versionnée indépendamment du produit (R-261) : toute rupture de
@@ -117,7 +117,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 56;
+pub const AXION_ABI_VERSION: u32 = 57;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -545,6 +545,92 @@ pub unsafe extern "C" fn axion_metrics_export(
                 // SAFETY: nullité écartée ci-dessus.
                 unsafe { out_len.write(len) };
             }
+        }
+        AXION_OK
+    })
+}
+
+/// Taille d'une grappe dans [`axion_sim_clusters`], en octets : la grappe (`u32`), le nombre de corps d'assemblies
+/// (`u32`), l'origine flottante (3 × `f64`) et l'étendue, la plus grande distance d'un corps à l'origine (`f64`), tous
+/// petit-boutistes (ADR-207 D6).
+pub const SIM_CLUSTER_RECORD_BYTES: usize = 40;
+
+/// Taille d'une assembly dans [`axion_sim_clusters`] : son index (`u32`), sa génération (`u32`), sa grappe (`u32`).
+pub const SIM_CLUSTER_MEMBER_BYTES: usize = 12;
+
+/// Copie la table des grappes d'une dimension (ADR-207 D6) : le nombre de grappes (`u32`) et le nombre d'assemblies
+/// (`u32`), puis chaque grappe ([`SIM_CLUSTER_RECORD_BYTES`] octets) de la plus petite clé à la plus grande, puis
+/// chaque assembly et sa grappe ([`SIM_CLUSTER_MEMBER_BYTES`] octets) ; deux zéros pour une dimension sans grappe.
+///
+/// `out_len` reçoit **toujours** la longueur complète de la table, que la capacité ait suffi ou non ; rien n'est écrit
+/// quand elle ne suffit pas, comme pour [`axion_metrics_export`]. Lecture seule : le monde n'est pas modifié.
+///
+/// # Safety
+///
+/// `out` doit pointer sur `cap` octets accessibles en écriture (ou être nul si `cap` l'est), et `out_len` sur un
+/// `usize` accessible en écriture.
+#[no_mangle]
+pub unsafe extern "C" fn axion_sim_clusters(
+    ctx: u64,
+    dimension: u64,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    shielded(Some(ctx), || {
+        if out_len.is_null() || (out.is_null() && cap != 0) {
+            return AXION_E_INVALID_BUFFER;
+        }
+        let table = match context::with(ctx, false, |session| {
+            let clusters: Vec<_> = session
+                .physics()
+                .clusters()
+                .into_iter()
+                .filter(|cluster| cluster.dimension == dimension)
+                .collect();
+            let members = session.physics().assembly_clusters(dimension);
+            let mut table = Vec::new();
+            table.extend_from_slice(
+                &u32::try_from(clusters.len())
+                    .unwrap_or(u32::MAX)
+                    .to_le_bytes(),
+            );
+            table.extend_from_slice(
+                &u32::try_from(members.len())
+                    .unwrap_or(u32::MAX)
+                    .to_le_bytes(),
+            );
+            for cluster in clusters {
+                table.extend_from_slice(&cluster.cluster.to_le_bytes());
+                table.extend_from_slice(
+                    &u32::try_from(cluster.bodies)
+                        .unwrap_or(u32::MAX)
+                        .to_le_bytes(),
+                );
+                for axis in [
+                    cluster.origin.x,
+                    cluster.origin.y,
+                    cluster.origin.z,
+                    cluster.reach,
+                ] {
+                    table.extend_from_slice(&axis.to_le_bytes());
+                }
+            }
+            for (handle, cluster) in members {
+                table.extend_from_slice(&handle.index.to_le_bytes());
+                table.extend_from_slice(&handle.generation.to_le_bytes());
+                table.extend_from_slice(&cluster.to_le_bytes());
+            }
+            table
+        }) {
+            Ok(table) => table,
+            Err(code) => return code,
+        };
+        // SAFETY: nullité écartée ci-dessus.
+        unsafe { out_len.write(table.len()) };
+        if table.len() <= cap {
+            // SAFETY: `out` couvre `cap` octets, et la table tient dans `cap`.
+            unsafe { std::ptr::copy_nonoverlapping(table.as_ptr(), out, table.len()) };
         }
         AXION_OK
     })

@@ -692,6 +692,20 @@ impl SimDriver {
             .collect()
     }
 
+    /// Les assemblies d'une dimension et la grappe de chacune, dans l'ordre de leurs handles (ADR-207 D6).
+    #[must_use]
+    pub fn assembly_clusters(&self, dimension: u64) -> Vec<(Handle, u32)> {
+        self.routes
+            .iter()
+            .filter(|(_, (key, _))| key.0 == dimension)
+            .map(|(raw, (key, _))| {
+                let index = u32::try_from(raw & u64::from(u32::MAX)).unwrap_or(u32::MAX);
+                let generation = u32::try_from(raw >> 32).unwrap_or(u32::MAX);
+                (Handle::new(index, generation), key.1)
+            })
+            .collect()
+    }
+
     /// L'origine flottante du monde de la première grappe d'une dimension, ou `None` si elle n'en a pas (R-462).
     #[must_use]
     pub fn origin(&self, dimension: u64) -> Option<FloatingOrigin> {

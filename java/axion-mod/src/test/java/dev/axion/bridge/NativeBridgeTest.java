@@ -796,6 +796,16 @@ class NativeBridgeTest {
                 NativeBridge.E_INVALID_BUFFER,
                 debug.fetch(1L << 13, 0L, 0.0, 100.0, 0.0, 1024).code());
 
+        // ADR-207 D6 : la table des grappes, par la vraie JNI. Une grappe, dont l'assembly de handle (1, 1) est
+        // membre ; une dimension sans assembly n'en a aucune.
+        dev.axion.bridge.SimClusters grappes = NativeBridge.clusters(reprise, 0L);
+        assertEquals(1, grappes.clusters().size(), "une grappe pour la seule assembly");
+        assertEquals(java.util.List.of(new dev.axion.bridge.SimClusters.Member(1, 1, grappes.clusters().get(0).cluster())),
+                grappes.members());
+        assertEquals(1, grappes.clusterOf(1, 1).orElseThrow().bodies(), "un corps d'assembly");
+        assertTrue(grappes.clusterOf(1, 1).orElseThrow().reach() < 1024.0, "l'étendue tient dans la zone de rebasage");
+        assertEquals(dev.axion.bridge.SimClusters.NONE, NativeBridge.clusters(reprise, 9L), "dimension sans grappe");
+
         // Ticks sans autre commande que le joueur, déclaré chaque tick comme en jeu : le corps
         // tombe sous la gravité par défaut (−9,81 m/s²). Sans joueur, il dormirait (R-612).
         // T-012 (INV-04) : ces ticks sont le régime établi d'un serveur — un corps, le joueur déclaré

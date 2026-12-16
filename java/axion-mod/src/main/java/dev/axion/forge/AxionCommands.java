@@ -290,6 +290,21 @@ final class AxionCommands {
                                         .executes(context -> variables(
                                                 context.getSource(),
                                                 EntityArgument.getEntity(context, "cible")))))
+                        // ADR-207 D6 : l'échelle des distances d'une dimension, ses sources et ses grappes.
+                        .then(Commands.literal("dimension")
+                                .executes(context -> dimension(context.getSource(), runtime,
+                                        context.getSource().getLevel().dimension().location().toString()))
+                                .then(Commands.argument("dimension", ResourceLocationArgument.id())
+                                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                                context.getSource().getServer().levelKeys().stream()
+                                                        .map(key -> key.location().toString()), builder))
+                                        .executes(context -> dimension(context.getSource(), runtime,
+                                                ResourceLocationArgument.getId(context, "dimension").toString()))))
+                        // ADR-207 D6 : la grappe et l'échelle effective d'une assembly.
+                        .then(Commands.literal("info")
+                                .then(Commands.argument("cible", EntityArgument.entity())
+                                        .executes(context -> info(context.getSource(), runtime,
+                                                EntityArgument.getEntity(context, "cible")))))
                         // ADR-204 D10 : les sources qu'une assembly sait lire, et leur valeur au serveur.
                         .then(Commands.literal("sources")
                                 .then(Commands.argument("cible", EntityArgument.entity())
@@ -1253,6 +1268,24 @@ final class AxionCommands {
      * Les sources qu'une assembly sait lire et leur valeur au serveur (ADR-204 D10) : la lecture même
      * d'{@code Assembly.source}. Commande de lecture.
      */
+    private static int dimension(CommandSourceStack source, AxionRuntime runtime, String dimension) {
+        return send(source, dev.axion.diag.DimensionReport.lines(dimension,
+                runtime.distanceScales().setting(dimension), runtime.distanceScales().layersOf(dimension),
+                runtime.clusters(dimension)));
+    }
+
+    private static int info(CommandSourceStack source, AxionRuntime runtime, Entity target) {
+        if (!(target instanceof AxionEntity assembly)) {
+            source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly"));
+            return 0;
+        }
+        String dimension = assembly.level().dimension().location().toString();
+        return send(source, dev.axion.diag.DimensionReport.info(assembly.definitionId(), dimension,
+                assembly.distanceScale(), runtime.distanceScales().setting(dimension),
+                runtime.clusters(dimension).clusterOf(AssemblyRuntime.handleIndexOf(assembly),
+                        AssemblyRuntime.GENERATION)));
+    }
+
     private static int sources(CommandSourceStack source, Entity target, String prefix) {
         if (!(target instanceof AxionEntity assembly) || assembly.readDefinition() == null) {
             source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly à definition chargée"));

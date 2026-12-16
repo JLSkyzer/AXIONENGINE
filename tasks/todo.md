@@ -4692,7 +4692,8 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
         la réserve de `BodyEnvironment` (`SIM_OUT` 15), opcode `SET_DISTANCE_SCALE` (ABI 56) ; essais `tests/echelle.rs` + mutations
       · [x] 4b Java (faite 2026-12-16 : 16 essais Java, 16 mutations tuées) : API `DistanceScale`, `DistanceScaleSetting`, `PhysicsService.distanceScale/setDistanceScale`, `Assembly.distanceScale()` ; fichier du serveur `[dimensions]`, contenu de mod `axion/dimensions/*.json` (`ContentKind.DIMENSION`), table `DistanceScaleTable` (priorité serveur > API > contenu, envoi des seuls changements). Câblage Forge sans GameTest : en 4d
       · [x] 4c réseau (faite 2026-12-16, protocole 26, descripteur 20) : `S2C_DimensionScale` (genre 12), `s_eff` en fin de snapshot (code log. 2 octets), monde prédit réglé (`ClientDistanceScale`), interpolation à la vitesse de chemin. GameTest du câblage Forge et banc de prédiction : 4d / tranche 5
-      · [ ] 4d `/axion dimension`, `/axion info`, overlay, R-102 et guides FR/EN, CDC, GameTests, film d'un engin à l'échelle 10
+      · [x] 4d-1 diagnostic des grappes (faite 2026-12-16, ABI 57) : `axion_sim_clusters` (grappes et assemblies d'une dimension), `/axion dimension [<dimension>]`, `/axion info <cible>` ; 11 mutations tuées
+      · [ ] 4d-2 overlay des zones de grappes (Java seul, rang 39 du §31.4) ; 4d-3 GameTests du câblage Forge (réglage par l'API, par le fichier, priorité, message au client), guides API/CONFIGURATION/NETWORKING, relecture A.7 (CAP-113, 107, 82, 71, 14, 37, 40) et grille D7, passe complète de fin de lot, film d'un engin à l'échelle 10 si visible, ménage
     - [ ] tranche 5 : clôture (grille D7, coûts mesurés, serveur dédié à deux joueurs éloignés)
   - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)
   - [ ] 4. assiette vue (CAP-80)

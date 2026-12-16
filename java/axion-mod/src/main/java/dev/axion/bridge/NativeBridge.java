@@ -31,7 +31,7 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 56 depuis l'échelle des distances d'une dimension (ADR-207 D5, CAP-113) : opcode
+     * {@code E-1002}. 57 depuis le diagnostic des grappes (ADR-207 D6) : {@code axion_sim_clusters} ; 56 depuis l'échelle des distances d'une dimension (ADR-207 D5, CAP-113) : opcode
      * {@code SET_DISTANCE_SCALE} et {@code SIM_OUT} au schéma 15 ; 55 depuis le point du monde des événements (ADR-207 D3) : {@link dev.axion.physics.PhysicsEvent}
      * de 88 octets, {@code data} avant le point, point en {@code double} du monde. 54 depuis le corps nommé (ADR-204 D7) : le rang du corps dans {@code APPLY_FORCE},
      * {@code APPLY_IMPULSE}, {@code APPLY_TORQUE} (40 octets) et {@code SET_KINEMATIC} (56 octets), {@code SET_BODY_FORCES}.
@@ -80,7 +80,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 56;
+    public static final int EXPECTED_ABI_VERSION = 57;
 
     /** Succès. */
     public static final int OK = 0;
@@ -159,6 +159,8 @@ public final class NativeBridge {
     static native int bufferRelease(long ctx, int kind, int generation);
 
     static native int metricsExport(long ctx, byte[] out);
+
+    static native int simClusters(long ctx, long dimension, byte[] out);
 
     static native int assetCompile(
             long ctx, long assetId, int format, long sourceLen, long filesLen, byte[] optionsCbor);
@@ -296,6 +298,29 @@ public final class NativeBridge {
         // suivant : une seconde tentative suffit toujours, même si la mémoire
         // vivante que l'export décrit a changé entre-temps (ADR-133 D2).
         throw new IllegalStateException("export des métriques instable");
+    }
+
+    /**
+     * {@return les grappes de simulation d'une dimension, et la grappe de chaque assembly (ADR-207 D6)}
+     *
+     * @param ctx jeton de contexte
+     * @param dimension la clé native de la dimension ({@link dev.axion.world.DimensionId})
+     * @throws IllegalStateException si le natif refuse la lecture
+     */
+    public static SimClusters clusters(long ctx, long dimension) {
+        byte[] buffer = new byte[SimClusters.HEADER_BYTES + 8 * SimClusters.CLUSTER_BYTES];
+        for (int attempt = 0; attempt < EXPORT_MAX_ATTEMPTS; attempt++) {
+            CROSSINGS.increment();
+            int needed = simClusters(ctx, dimension, buffer);
+            if (needed < 0) {
+                throw new IllegalStateException("table des grappes refusée, code " + needed);
+            }
+            if (needed <= buffer.length) {
+                return SimClusters.decode(java.util.Arrays.copyOf(buffer, needed));
+            }
+            buffer = new byte[needed];
+        }
+        throw new IllegalStateException("table des grappes instable");
     }
 
     /**

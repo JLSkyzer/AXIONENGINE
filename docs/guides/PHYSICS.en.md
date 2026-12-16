@@ -416,7 +416,12 @@ scale of its group at the last tick (1 near a collider, 1 with no scale).
 
 The client knows it (protocol 26): the server tells it the scale of its dimension, its predicted world applies it like
 the server, and the interpolation of other craft divides their speed by `s_eff`, which the snapshot carries (see
-`NETWORKING.md`). Not done yet: the `/axion dimension` and `/axion info` diagnostics (4d).
+`NETWORKING.md`). 
+`/axion dimension [<dimension>]` tells the scale in force, the source that wins, what each source says about it (a covered
+one is named) and the simulation clusters of the dimension: origin, bodies, reach, and the `f32` step at its worst (the
+smallest length the cluster's simulation tells apart at its farthest point). `/axion info <target>` tells the effective
+scale of an assembly's group, that of its dimension and its cluster. Both need operator level; for a mod,
+`physics().distanceScale(level)` and `Assembly.distanceScale()`.
 
 ## Degradation
 

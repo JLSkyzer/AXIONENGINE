@@ -1184,6 +1184,23 @@ public final class AxionRuntime {
         distanceScales.replace(DistanceScaleSetting.Source.SERVER, scales);
     }
 
+    /**
+     * {@return les grappes de simulation d'une dimension, ou aucune si le natif n'est pas en service (ADR-207 D6)}
+     *
+     * @param dimension la dimension, {@code <ns>:<chemin>}
+     */
+    public dev.axion.bridge.SimClusters clusters(String dimension) {
+        if (!isOperational()) {
+            return dev.axion.bridge.SimClusters.NONE;
+        }
+        try {
+            return nativeApi.clusters(outcome.context(), dev.axion.world.DimensionId.of(dimension));
+        } catch (RuntimeException | UnsatisfiedLinkError failure) {
+            transitions.add("table des grappes impossible : " + failure);
+            return dev.axion.bridge.SimClusters.NONE;
+        }
+    }
+
     /** {@return l'échelle des distances que le serveur a annoncée à ce client (ADR-207 D5)} */
     public dev.axion.physics.ClientDistanceScale clientDistanceScale() {
         return clientDistanceScale;

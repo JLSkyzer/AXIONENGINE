@@ -76,6 +76,16 @@ public interface NativeApi {
     String metricsJson(long context);
 
     /**
+     * {@return les grappes de simulation d'une dimension (ADR-207 D6) ; aucune pour une implémentation qui n'en tient pas}
+     *
+     * @param context jeton de contexte
+     * @param dimension la clé native de la dimension
+     */
+    default dev.axion.bridge.SimClusters clusters(long context, long dimension) {
+        return dev.axion.bridge.SimClusters.NONE;
+    }
+
+    /**
      * {@return l'implémentation qui appelle la bibliothèque native chargée}
      */
     static NativeApi real() {
@@ -113,6 +123,11 @@ public interface NativeApi {
             @Override
             public String metricsJson(long context) {
                 return NativeBridge.metricsJson(context);
+            }
+
+            @Override
+            public dev.axion.bridge.SimClusters clusters(long context, long dimension) {
+                return NativeBridge.clusters(context, dimension);
             }
         };
     }
