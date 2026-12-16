@@ -10,6 +10,21 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Grappes de simulation, origine flottante et échelle des distances (ADR-207, amendement A110, CAP-82 et CAP-113) :
+
+- La physique d'une dimension se partage en **grappes de simulation**, chacune autour de sa propre origine flottante : un
+  véhicule à 1 000 000 de blocs, ou deux joueurs à 100 000 blocs l'un de l'autre, simulent avec la précision du centre du
+  monde. Une origine se rebase quand son centre s'écarte de plus de 1 024 blocs ; les grappes se séparent et fusionnent
+  d'elles-mêmes. Un client prédit se rebase de même (le monde prédit est une grappe).
+- **Échelle des distances par dimension** (CAP-113) : `DistanceScale` et `DistanceScaleSetting` dans l'API, trois sources
+  (fichier de surcharges du serveur `[dimensions."<ns>:<chemin>"]`, API d'un mod `PhysicsService.setDistanceScale`,
+  contenu enregistré sous `axion/dimensions`), la plus forte l'emportant. L'échelle ne touche que les grands trajets : près
+  d'un collider, 1 bloc reste 1 mètre. Les vitesses restent réelles (CAP-107). Le protocole passe à `AXION-26` (message de
+  dimension, échelle effective en pied de snapshot), l'ABI à 57.
+- Diagnostic : `/axion dimension [<dimension>]` (échelle en vigueur, source, ce que dit chacune, grappes du natif) et
+  `/axion info <cible>` (échelle effective et grappe d'une assembly), et l'overlay `clusters` (zone de rebasage, étendue
+  et axes de l'origine de chaque grappe ; mode développeur).
+
 Objet et onglet créatif des véhicules (ADR-206, amendement A104) :
 
 - Chaque véhicule chargé apparaît dans l'onglet créatif « Véhicules AXION » ; un clic droit avec son objet le pose

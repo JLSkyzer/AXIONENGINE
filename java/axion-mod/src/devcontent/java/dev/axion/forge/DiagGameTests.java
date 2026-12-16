@@ -68,7 +68,7 @@ public final class DiagGameTests {
     }
 
     /** Les lignes qu'une commande écrit à la console du serveur. */
-    private static List<String> say(GameTestHelper helper, String command) {
+    static List<String> say(GameTestHelper helper, String command) {
         List<String> said = new ArrayList<>();
         MinecraftServer server = helper.getLevel().getServer();
         CommandSource sink = new CommandSource() {

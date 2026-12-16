@@ -4694,7 +4694,7 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       · [x] 4c réseau (faite 2026-12-16, protocole 26, descripteur 20) : `S2C_DimensionScale` (genre 12), `s_eff` en fin de snapshot (code log. 2 octets), monde prédit réglé (`ClientDistanceScale`), interpolation à la vitesse de chemin. GameTest du câblage Forge et banc de prédiction : 4d / tranche 5
       · [x] 4d-1 diagnostic des grappes (faite 2026-12-16, ABI 57) : `axion_sim_clusters` (grappes et assemblies d'une dimension), `/axion dimension [<dimension>]`, `/axion info <cible>` ; 11 mutations tuées
       · [x] 4d-2 overlay `clusters` (faite 2026-12-16, Java seul, rang 39 du §31.4) : zone de rebasage, étendue et axes de chaque grappe, relus toutes les 10 ticks ; 8 mutations tuées ; tracé en jeu non vérifié
-      · [ ] 4d-3 GameTests du câblage Forge (réglage par l'API, par le fichier, priorité, message au client), guides API/CONFIGURATION/NETWORKING, relecture A.7 (CAP-113, 107, 82, 71, 14, 37, 40) et grille D7, passe complète de fin de lot, film d'un engin à l'échelle 10 si visible, ménage
+      · [x] 4d-3 GameTests du câblage Forge (faite 2026-12-16 : 3 essais, 274 sur 275 à la première passe du mini PC, voir l'ADR) ; reste pour la tranche 5 : essai du fichier de surcharges sur serveur dédié, relecture A.7 et grille D7, film d'un engin à l'échelle 10 si visible, essai de prédiction à plus de 1 024 blocs ; à regarder : `adr183_leConducteurSuitSonVehiculeAuLoin` rouge 2 fois sur 2 au mini PC, vert à la CI
     - [ ] tranche 5 : clôture (grille D7, coûts mesurés, serveur dédié à deux joueurs éloignés)
   - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)
   - [ ] 4. assiette vue (CAP-80)
