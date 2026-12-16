@@ -665,14 +665,24 @@ const SERVER_OVERRIDES_SECTION: &str = "\n## `axion-server-overrides.toml`\n\n\
      | `[definitions.\"<ns>:<définition>\"]` | `engine_torque` | multiplie chaque couple de `powertrain.engine.torque_curve` |\n\
      | `[definitions.\"<ns>:<définition>\"]` | `brake_torque` | multiplie `brakes.max_torque_front`, `max_torque_rear` et `handbrake_torque` |\n\
      | `[tires.\"<ns>:<pneu>\"]` | `grip` | multiplie `mu_long` et `mu_lat` |\n\
-     | `[block_materials]` | `\"<ns>:<bloc>\"` ou `\"#<ns>:<étiquette>\"` | le matériau d'un bloc ou d'une étiquette de blocs, lu après les correspondances des mods |\n\n\
+     | `[block_materials]` | `\"<ns>:<bloc>\"` ou `\"#<ns>:<étiquette>\"` | le matériau d'un bloc ou d'une étiquette de blocs, lu après les correspondances des mods |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `scale` | l'échelle des distances de la dimension, de 1 à 10 000 (ADR-207 D5) ; obligatoire |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `axes` | `\"horizontal\"` (par défaut) ou `\"all\"` : les axes que l'échelle raccourcit |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `near`, `far` | la bande de fondu en blocs, 16 et 64 par défaut, avec `0 ≤ near < far` : en deçà de `near` d'un collider l'échelle est 1, au-delà de `far` elle est entière |\n\n\
      Un multiplicateur va de 0,1 à 10 et ne touche que les valeurs écrites ; le\n\
      produit s'arrondit à douze chiffres significatifs. Une surcharge est refusée,\n\
      et dite au journal avec sa cause, si sa cible n'existe pas, si sa clé est\n\
      inconnue, si son multiplicateur sort des bornes, si sa cible n'écrit aucune\n\
      valeur à multiplier, si une valeur multipliée sort de son domaine, si une\n\
      définition surchargée ne passe plus son schéma, ou si une correspondance de\n\
-     blocs nomme un matériau qu'aucun mod ne déclare.\n";
+     blocs nomme un matériau qu'aucun mod ne déclare.\n\n\
+     La section `[dimensions]` ne multiplie rien : elle règle l'échelle des\n\
+     distances d'une dimension, la source « serveur » des trois (ADR-207 Q3) — elle\n\
+     l'emporte sur l'API d'un mod, qui l'emporte sur le fichier\n\
+     `axion/dimensions/<chemin>.json` qu'un mod enregistre. Une dimension dont la\n\
+     table est fautive est refusée entière, nommée au journal : un réglage à demi\n\
+     lu ne serait celui de personne. `/axion dimension` dit l'échelle en vigueur et\n\
+     la source qui l'a posée.\n";
 
 /// La même section, pour la page anglaise.
 const SERVER_OVERRIDES_SECTION_EN: &str = "\n## `axion-server-overrides.toml`\n\n\
@@ -691,14 +701,23 @@ const SERVER_OVERRIDES_SECTION_EN: &str = "\n## `axion-server-overrides.toml`\n\
      | `[definitions.\"<ns>:<definition>\"]` | `engine_torque` | multiplies each torque of `powertrain.engine.torque_curve` |\n\
      | `[definitions.\"<ns>:<definition>\"]` | `brake_torque` | multiplies `brakes.max_torque_front`, `max_torque_rear` and `handbrake_torque` |\n\
      | `[tires.\"<ns>:<tire>\"]` | `grip` | multiplies `mu_long` and `mu_lat` |\n\
-     | `[block_materials]` | `\"<ns>:<block>\"` or `\"#<ns>:<tag>\"` | the material of a block or of a block tag, read after the mods' mappings |\n\n\
+     | `[block_materials]` | `\"<ns>:<block>\"` or `\"#<ns>:<tag>\"` | the material of a block or of a block tag, read after the mods' mappings |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `scale` | the distance scale of the dimension, from 1 to 10,000 (ADR-207 D5); required |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `axes` | `\"horizontal\"` (default) or `\"all\"`: the axes the scale shortens |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `near`, `far` | the fade band in blocks, 16 and 64 by default, with `0 ≤ near < far`: within `near` of a collider the scale is 1, beyond `far` it is full |\n\n\
      A multiplier ranges from 0.1 to 10 and only touches written values; the\n\
      product is rounded to twelve significant digits. An override is refused,\n\
      and logged with its reason, if its target does not exist, if its key is\n\
      unknown, if its multiplier is out of bounds, if its target writes no value\n\
      to multiply, if a multiplied value leaves its domain, if an overridden\n\
      definition no longer passes its schema, or if a block mapping names a\n\
-     material that no mod declares.\n";
+     material that no mod declares.\n\n\
+     The `[dimensions]` section multiplies nothing: it sets the distance scale of\n\
+     a dimension, the \"server\" source of the three (ADR-207 Q3) — it wins over a\n\
+     mod's API, which wins over the `axion/dimensions/<path>.json` file a mod\n\
+     registers. A table with a fault is refused whole and named in the log: a\n\
+     half-read setting would be nobody's. `/axion dimension` tells the scale in\n\
+     force and the source that set it.\n";
 
 #[cfg(test)]
 mod tests {

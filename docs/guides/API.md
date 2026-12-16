@@ -207,6 +207,8 @@ Les requêtes physiques.
 
 | Type | Genre | Stabilité | Rôle |
 |---|---|---|---|
+| `DistanceScale` | record | `@Experimental` | L'échelle des distances d'une dimension : ce qu'un engin éloigné de tout parcourt en blocs est sa vitesse réelle divisée par `scale()`. |
+| `DistanceScaleSetting` | record | `@Experimental` | Le réglage de l'échelle des distances en vigueur dans une dimension, et la source qui l'a posé. |
 | `PhysicsService` | interface | `@Experimental` | Les requêtes physiques d'un mod contre les assemblies : ce que Minecraft ne sait pas voir, leur collision étant faite de leurs formes et non d'une boîte. |
 | `RayExclusion` | enum | `@Experimental` | Ce qu'un rayon traverse quand il exclut une assembly. |
 | `RayHit` | record | `@Experimental` | Ce qu'un rayon a touché. |

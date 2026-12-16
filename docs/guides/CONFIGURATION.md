@@ -367,6 +367,9 @@ serveur ; `/axion status` en donne le compte.
 | `[definitions."<ns>:<définition>"]` | `brake_torque` | multiplie `brakes.max_torque_front`, `max_torque_rear` et `handbrake_torque` |
 | `[tires."<ns>:<pneu>"]` | `grip` | multiplie `mu_long` et `mu_lat` |
 | `[block_materials]` | `"<ns>:<bloc>"` ou `"#<ns>:<étiquette>"` | le matériau d'un bloc ou d'une étiquette de blocs, lu après les correspondances des mods |
+| `[dimensions."<ns>:<dimension>"]` | `scale` | l'échelle des distances de la dimension, de 1 à 10 000 (ADR-207 D5) ; obligatoire |
+| `[dimensions."<ns>:<dimension>"]` | `axes` | `"horizontal"` (par défaut) ou `"all"` : les axes que l'échelle raccourcit |
+| `[dimensions."<ns>:<dimension>"]` | `near`, `far` | la bande de fondu en blocs, 16 et 64 par défaut, avec `0 ≤ near < far` : en deçà de `near` d'un collider l'échelle est 1, au-delà de `far` elle est entière |
 
 Un multiplicateur va de 0,1 à 10 et ne touche que les valeurs écrites ; le
 produit s'arrondit à douze chiffres significatifs. Une surcharge est refusée,
@@ -375,3 +378,11 @@ inconnue, si son multiplicateur sort des bornes, si sa cible n'écrit aucune
 valeur à multiplier, si une valeur multipliée sort de son domaine, si une
 définition surchargée ne passe plus son schéma, ou si une correspondance de
 blocs nomme un matériau qu'aucun mod ne déclare.
+
+La section `[dimensions]` ne multiplie rien : elle règle l'échelle des
+distances d'une dimension, la source « serveur » des trois (ADR-207 Q3) — elle
+l'emporte sur l'API d'un mod, qui l'emporte sur le fichier
+`axion/dimensions/<chemin>.json` qu'un mod enregistre. Une dimension dont la
+table est fautive est refusée entière, nommée au journal : un réglage à demi
+lu ne serait celui de personne. `/axion dimension` dit l'échelle en vigueur et
+la source qui l'a posée.

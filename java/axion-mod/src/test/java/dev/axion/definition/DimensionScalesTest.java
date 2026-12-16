@@ -1,0 +1,57 @@
+package dev.axion.definition;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.axion.api.physics.DistanceScale;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/** ADR-207 D5, CAP-113 : l'échelle des distances qu'un mod enregistre pour une dimension. */
+class DimensionScalesTest {
+
+    private static List<String> refus(String json) {
+        return DimensionScales.load(VehicleSpecTest.source(Map.of("m:axion/dimensions/x.json", json))).refusals();
+    }
+
+    @Test
+    @DisplayName("ADR-207 D5 : le fichier dimensions/<chemin>.json règle la dimension <ns>:<chemin>, défauts compris")
+    void identifiantEtDefauts() {
+        DimensionScales lues = DimensionScales.load(VehicleSpecTest.source(Map.of(
+                "monmod:axion/dimensions/ciel.json", "{\"schema\": 1, \"scale\": 10}",
+                "monmod:axion/dimensions/ile/haute.json",
+                "{\"schema\": 1, \"scale\": 250, \"axes\": \"all\", \"near\": 8, \"far\": 40}")));
+        assertEquals(DistanceScale.of(10), lues.scales().get("monmod:ciel"));
+        assertEquals(new DistanceScale(250, DistanceScale.Axes.ALL, 8, 40), lues.scales().get("monmod:ile/haute"));
+        assertTrue(lues.refusals().isEmpty(), lues.refusals().toString());
+        assertTrue(DimensionScales.empty().scales().isEmpty());
+    }
+
+    @Test
+    @DisplayName("R-580 : une faute refuse le fichier, nommé, et laisse les autres")
+    void fautes() {
+        DimensionScales lues = DimensionScales.load(VehicleSpecTest.source(
+                Map.of("m:axion/dimensions/bon.json", "{\"schema\": 1, \"scale\": 4}",
+                        "m:axion/dimensions/mauvais.json", "{")));
+        assertEquals(DistanceScale.of(4), lues.scales().get("m:bon"));
+        assertEquals(1, lues.refusals().size());
+        assertTrue(lues.refusals().get(0).contains("mauvais.json"), lues.refusals().toString());
+        for (String[] cas : new String[][] {
+            {"{\"schema\": 2, \"scale\": 4}", "$.schema"},
+            {"{\"scale\": 4}", "$.schema"},
+            {"{\"schema\": 1}", "$.scale"},
+            {"{\"schema\": 1, \"scale\": 0.5}", "$.scale"},
+            {"{\"schema\": 1, \"scale\": 20000}", "$.scale"},
+            {"{\"schema\": 1, \"scale\": \"dix\"}", "$.scale"},
+            {"{\"schema\": 1, \"scale\": 4, \"near\": 90}", "$.near"},
+            {"{\"schema\": 1, \"scale\": 4, \"axes\": \"vertical\"}", "$.axes"},
+            {"{\"schema\": 1, \"scale\": 4, \"couleur\": 1}", "$.couleur"},
+        }) {
+            List<String> refus = refus(cas[0]);
+            assertEquals(1, refus.size(), cas[0]);
+            assertTrue(refus.get(0).contains(cas[1]), cas[0] + " : " + refus);
+        }
+    }
+}

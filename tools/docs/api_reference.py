@@ -99,6 +99,8 @@ ANGLAIS = {
     "attach/Attachments": "The attachments of an assembly: those of its sockets.",
     "attach/AttachResult": "What became of a request to attach.",
     "physics/PhysicsService": "A mod's physics queries against assemblies.",
+    "physics/DistanceScale": "The distance scale of a dimension (CAP-113, ADR-207): what a craft far from everything covers in blocks is its real speed divided by the scale.",
+    "physics/DistanceScaleSetting": "The distance scale in force in a dimension, and the source that set it.",
     "physics/RayExclusion": "What a ray goes through when it excludes an assembly.",
     "physics/RayHit": "What a ray hit.",
     "hud/DashboardCanvas": "The canvas of a dashboard widget: its rectangle on screen.",

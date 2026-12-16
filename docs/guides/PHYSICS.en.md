@@ -377,8 +377,46 @@ cluster per group** of players and assemblies that can touch each other (ADR-207
 None of this is visible from Java or the API: positions, poses, queries and events are in world
 coordinates. Two metrics show it: `axion.sim.worlds`, the number of clusters, and
 `axion.sim.cluster_reach`, the largest distance from an assembly body to its cluster's origin, in
-blocks. Not done yet: the per-dimension distance scale (CAP-113). The predicted world has a single cluster:
-the local player's.
+blocks. The predicted world has a single cluster: the local player's.
+
+### The distance scale
+
+A map the size of a Minecraft world does not serve an airliner: at 250 m/s it crosses it in a few
+minutes. A dimension can therefore set a **distance scale** (CAP-113, R-102, ADR-207 D5): what a
+craft far from everything covers **in blocks** is its real displacement divided by the scale.
+The physics does not change: speed, drag, lift, airspeed and sources stay real; only the path
+travelled is shortened, after each step.
+
+| Setting | Default | Role |
+|---|---|---|
+| `scale` | 1 | from 1 to 10,000; 1 changes nothing; below 1 or out of bounds, refused and named |
+| `axes` | `horizontal` | `horizontal` shortens x and z, `all` the vertical too (a space dimension) |
+| `near`, `far` | 16, 64 blocks | the fade band, with `0 ≤ near < far` (starting values, not measured) |
+
+The scale only acts **far from everything**: at `near` blocks or less from a collider that is neither
+a sensor nor part of the craft's own assembly group — a tile, another assembly, an entity — 1 block is
+1 metre; at `far` or beyond, the scale is full; between the two, the fade is smooth, logarithmic and
+monotonic. A car on the road therefore runs at its real speed, and the same craft taking off starts
+covering fewer blocks as it leaves the ground. The pull-back follows the swept path: it never pushes
+a collider through. An attached group (ADR-171) is judged and moved as a whole.
+
+Three sources set a dimension, strongest first (ADR-207 Q3):
+
+1. the server file, `axion-server-overrides.toml`, table `[dimensions."<ns>:<path>"]` (see
+   `CONFIGURATION.md`);
+2. a mod's API, `AxionApi.get().physics().setDistanceScale(dimension, DistanceScale)`, on the server
+   thread; `DistanceScale.NONE` removes what the API had set;
+3. the content a mod registers, `axion/dimensions/<path>.json` (the `DIMENSION` family):
+   `{"schema": 1, "scale": 10, "axes": "horizontal", "near": 16, "far": 64}`, everything but `schema`
+   and `scale` being optional. A fault refuses the file, named, without touching the others.
+
+A source that sets scale 1 says nothing: the next one speaks. `AxionApi.get().physics().distanceScale(level)`
+returns the setting in force and the source that set it; `Assembly.distanceScale()` the effective
+scale of its group at the last tick (1 near a collider, 1 with no scale).
+
+Not done yet: the client side — the predicted world and the interpolation of other players (4c) —
+and the `/axion dimension` diagnostic (4d). Until the client knows it, it does not apply it: the
+setting can only be tried in single player or without a predicted craft.
 
 ## Degradation
 

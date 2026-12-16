@@ -223,6 +223,8 @@ public final class AxionForgeEntrypoint {
                 new Family(ContentKind.COLLISION_GROUP, "groupe de collision", runtime::onCollisionGroupReload),
                 new Family(ContentKind.BLOCK_MATERIAL, "mappage bloc → matériau", runtime::onBlockMaterialReload),
                 new Family(ContentKind.TIRE, "pneu", runtime::onTireReload),
+                // ADR-207 D5 : l'échelle des distances, la plus faible de ses trois sources.
+                new Family(ContentKind.DIMENSION, "échelle de dimension", runtime::onDimensionScaleReload),
                 // Les definitions rebâtissent le registre réseau ; s'il a changé, il repart vers les joueurs
                 // distants (ADR-150 D5).
                 new Family(ContentKind.DEFINITION, "definition", source -> {
@@ -245,9 +247,24 @@ public final class AxionForgeEntrypoint {
             if (family.kind() == ContentKind.DEFINITION) {
                 refused.addAll(overrides.refusals());
             }
+            serverDimensions(family, overrides, applied);
             applyFamily(family, RegisteredContent.source(family.kind(), overrides, applied, refused), applied,
                     refused);
         }
+    }
+
+    /**
+     * ADR-207 D5 : ce que le fichier de surcharges dit des échelles des distances — la source « serveur », la plus forte —
+     * se pose au runtime avec la famille des dimensions, et chaque réglage se dit comme une surcharge appliquée.
+     */
+    private void serverDimensions(Family family, ServerOverrides overrides, List<String> applied) {
+        if (family.kind() != ContentKind.DIMENSION) {
+            return;
+        }
+        runtime.onServerDistanceScales(overrides.dimensions());
+        overrides.dimensions().forEach((id, scale) -> applied.add("dimensions.\"" + id + "\" : échelle des distances "
+                + scale.scale() + " sur " + scale.axes().name().toLowerCase(java.util.Locale.ROOT) + ", fondu de "
+                + scale.near() + " à " + scale.far() + " blocs"));
     }
 
     /**
@@ -359,6 +376,7 @@ public final class AxionForgeEntrypoint {
                 if (family.kind() == ContentKind.DEFINITION) {
                     refused.addAll(overrides.refusals());
                 }
+                serverDimensions(family, overrides, applied);
                 return RegisteredContent.source(family.kind(), overrides, applied, refused);
             }
 

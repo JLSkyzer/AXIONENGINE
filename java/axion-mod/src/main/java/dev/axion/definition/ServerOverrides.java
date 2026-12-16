@@ -8,6 +8,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.axion.api.content.ContentKind;
+import dev.axion.api.physics.DistanceScale;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -52,6 +53,9 @@ public final class ServerOverrides {
     /** Les clés d'une definition (ADR-165 Q3). */
     static final Set<String> DEFINITION_KEYS = Set.of("mass", "engine_torque", "brake_torque");
 
+    /** Les clés d'une dimension : son échelle des distances (ADR-207 D5, CAP-113). */
+    static final Set<String> DIMENSION_KEYS = Set.of("scale", "axes", "near", "far");
+
     /** Les clés d'un pneu. */
     static final Set<String> TIRE_KEYS = Set.of("grip");
 
@@ -66,20 +70,24 @@ public final class ServerOverrides {
     private static final String SOURCE = FILE_NAME;
 
     /** Aucune surcharge : le fichier est absent. */
-    public static final ServerOverrides NONE = new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), List.of());
+    public static final ServerOverrides NONE = new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
+            List.of());
 
     private final Map<String, Map<String, Double>> materials;
     private final Map<String, Map<String, Double>> definitions;
     private final Map<String, Map<String, Double>> tires;
     private final Map<String, String> blocks;
+    private final Map<String, DistanceScale> dimensions;
     private final List<String> refusals;
 
     private ServerOverrides(Map<String, Map<String, Double>> materials, Map<String, Map<String, Double>> definitions,
-            Map<String, Map<String, Double>> tires, Map<String, String> blocks, List<String> refusals) {
+            Map<String, Map<String, Double>> tires, Map<String, String> blocks,
+            Map<String, DistanceScale> dimensions, List<String> refusals) {
         this.materials = materials;
         this.definitions = definitions;
         this.tires = tires;
         this.blocks = blocks;
+        this.dimensions = Map.copyOf(dimensions);
         this.refusals = List.copyOf(refusals);
     }
 
@@ -96,7 +104,7 @@ public final class ServerOverrides {
         try {
             return parse(Files.readString(file, StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException failure) {
-            return new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(),
+            return new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
                     List.of(FILE_NAME + " illisible, aucune surcharge appliquée : " + failure.getMessage()));
         }
     }
@@ -114,6 +122,7 @@ public final class ServerOverrides {
         Map<String, Map<String, Double>> definitions = new LinkedHashMap<>();
         Map<String, Map<String, Double>> tires = new LinkedHashMap<>();
         Map<String, String> blocks = new LinkedHashMap<>();
+        Map<String, DistanceScale> dimensions = new LinkedHashMap<>();
         List<String> refusals = new ArrayList<>();
         for (UnmodifiableConfig.Entry section : config.entrySet()) {
             switch (section.getKey()) {
@@ -121,11 +130,74 @@ public final class ServerOverrides {
                 case "definitions" -> factors(section, DEFINITION_KEYS, definitions, refusals);
                 case "tires" -> factors(section, TIRE_KEYS, tires, refusals);
                 case "block_materials" -> blocks(section, blocks, refusals);
+                case "dimensions" -> dimensions(section, dimensions, refusals);
                 default -> refusals.add("section inconnue [" + section.getKey()
-                        + "] ; admises : physics_materials, definitions, tires, block_materials");
+                        + "] ; admises : physics_materials, definitions, tires, block_materials, dimensions");
             }
         }
-        return new ServerOverrides(materials, definitions, tires, blocks, refusals);
+        return new ServerOverrides(materials, definitions, tires, blocks, dimensions, refusals);
+    }
+
+    /**
+     * Lit {@code [dimensions."<ns>:<chemin>"]} (ADR-207 D5) : {@code scale} obligatoire, de 1 à
+     * {@value DistanceScale#MAX_SCALE} ; {@code axes} {@code "horizontal"} (par défaut) ou {@code "all"} ; {@code near}
+     * et {@code far}, la bande de fondu, 16 et 64 blocs par défaut. Chaque faute est refusée et nommée, la dimension
+     * entière avec elle : un réglage à demi lu ne serait celui de personne.
+     */
+    private static void dimensions(UnmodifiableConfig.Entry section, Map<String, DistanceScale> out,
+            List<String> refusals) {
+        if (!(section.getValue() instanceof UnmodifiableConfig targets)) {
+            refusals.add("[dimensions] : une table par dimension attendue, [dimensions.\"<ns>:<chemin>\"]");
+            return;
+        }
+        for (UnmodifiableConfig.Entry target : targets.entrySet()) {
+            String where = "dimensions.\"" + target.getKey() + "\"";
+            if (!ID.matcher(target.getKey()).matches()) {
+                refusals.add(where + " : identifiant de dimension attendu, <ns>:<chemin>");
+                continue;
+            }
+            if (!(target.getValue() instanceof UnmodifiableConfig values)) {
+                refusals.add(where + " : une table attendue (scale, axes, near, far)");
+                continue;
+            }
+            int before = refusals.size();
+            Double scale = null;
+            DistanceScale.Axes axes = DistanceScale.Axes.HORIZONTAL;
+            double near = DistanceScale.DEFAULT_NEAR;
+            double far = DistanceScale.DEFAULT_FAR;
+            for (UnmodifiableConfig.Entry value : values.entrySet()) {
+                String at = where + "." + value.getKey();
+                if (!DIMENSION_KEYS.contains(value.getKey())) {
+                    refusals.add(at + " : clé inconnue ; admises : " + DIMENSION_KEYS.stream().sorted().toList());
+                } else if (value.getKey().equals("axes")) {
+                    String name = value.getValue() instanceof String text ? text.toLowerCase(Locale.ROOT) : "";
+                    switch (name) {
+                        case "horizontal" -> axes = DistanceScale.Axes.HORIZONTAL;
+                        case "all" -> axes = DistanceScale.Axes.ALL;
+                        default -> refusals.add(at + " : « horizontal » ou « all » attendu");
+                    }
+                } else if (!(value.getValue() instanceof Number number)) {
+                    refusals.add(at + " : un nombre attendu");
+                } else {
+                    switch (value.getKey()) {
+                        case "scale" -> scale = number.doubleValue();
+                        case "near" -> near = number.doubleValue();
+                        default -> far = number.doubleValue();
+                    }
+                }
+            }
+            if (scale == null && refusals.size() == before) {
+                refusals.add(where + ".scale : obligatoire");
+            }
+            if (refusals.size() != before) {
+                continue;
+            }
+            try {
+                out.put(target.getKey(), new DistanceScale(scale, axes, near, far));
+            } catch (IllegalArgumentException refusal) {
+                refusals.add(where + "." + refusal.getMessage());
+            }
+        }
     }
 
     private static void factors(UnmodifiableConfig.Entry section, Set<String> keys,
@@ -189,9 +261,18 @@ public final class ServerOverrides {
         return refusals;
     }
 
+    /**
+     * {@return l'échelle des distances que le fichier règle par dimension, {@code <ns>:<chemin>} (ADR-207 D5) : la source
+     * « serveur », qui l'emporte sur l'API et sur le contenu des mods}
+     */
+    public Map<String, DistanceScale> dimensions() {
+        return dimensions;
+    }
+
     /** {@return vrai si le fichier ne porte aucune surcharge valide} */
     public boolean isEmpty() {
-        return materials.isEmpty() && definitions.isEmpty() && tires.isEmpty() && blocks.isEmpty();
+        return materials.isEmpty() && definitions.isEmpty() && tires.isEmpty() && blocks.isEmpty()
+                && dimensions.isEmpty();
     }
 
     /**
@@ -439,6 +520,12 @@ public final class ServerOverrides {
                 "# [block_materials]",
                 "# \"create:andesite_casing\" = \"axion:steel\"   # un bloc d'un mod tiers",
                 "# \"#create:casing\" = \"axion:steel\"           # une étiquette de blocs",
+                "#",
+                "# [dimensions.\"minecraft:overworld\"]   # l'échelle des distances de la dimension (ADR-207 D5)",
+                "# scale = 10                # de 1 à 10000 : un engin loin de tout parcourt le dixième des blocs",
+                "# axes = \"horizontal\"        # ou \"all\" (une dimension spatiale)",
+                "# near = 16                 # blocs : en deçà d'un collider, 1 bloc = 1 mètre",
+                "# far = 64                  # blocs : au-delà, l'échelle entière",
                 "");
     }
 

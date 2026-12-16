@@ -4,6 +4,7 @@ import dev.axion.api.Experimental;
 import dev.axion.api.assembly.Assembly;
 import java.util.Objects;
 import java.util.Optional;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
@@ -74,6 +75,39 @@ public interface PhysicsService {
             return raycast(level, from, to, excluded);
         }
         throw new UnsupportedOperationException("raycast : ce service ne traverse pas un ensemble");
+    }
+
+    /**
+     * {@return le réglage de l'échelle des distances en vigueur dans la dimension de ce monde, et sa source} Sans
+     * réglage, {@link DistanceScale#NONE} de source {@link DistanceScaleSetting.Source#NONE} (ADR-207 D6). Ce que dit
+     * chaque source se lit à {@code /axion dimension}.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur ; au client, le réglage que le serveur lui a annoncé.
+     *
+     * @param level le monde
+     */
+    default DistanceScaleSetting distanceScale(Level level) {
+        Objects.requireNonNull(level, "level");
+        return new DistanceScaleSetting(DistanceScale.NONE, DistanceScaleSetting.Source.NONE);
+    }
+
+    /**
+     * Règle l'échelle des distances d'une dimension, au nom de son mod (ADR-207 D5) : la source « API ». Le fichier de
+     * surcharges du serveur l'emporte sur elle, et elle sur le contenu qu'un mod enregistre ; {@link DistanceScale#NONE}
+     * retire ce que l'API avait posé. Le réglage part aux joueurs, et vaut pour tous les ensembles d'assemblies de la
+     * dimension.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur seulement.
+     *
+     * @param dimension la dimension
+     * @param scale le réglage
+     * @throws IllegalStateException sur un mauvais thread ou hors du serveur
+     * @throws UnsupportedOperationException si ce service ne règle rien
+     */
+    default void setDistanceScale(ResourceKey<Level> dimension, DistanceScale scale) {
+        Objects.requireNonNull(dimension, "dimension");
+        Objects.requireNonNull(scale, "scale");
+        throw new UnsupportedOperationException("setDistanceScale : ce service ne règle pas l'échelle des distances");
     }
 
     /**

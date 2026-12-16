@@ -382,8 +382,47 @@ donc **une grappe par groupe** de joueurs et d'assemblies qui peuvent se toucher
 Rien de cela ne se voit de Java ni de l'API : les positions, les poses, les requêtes et les
 événements sont en coordonnées du monde. Deux métriques le montrent : `axion.sim.worlds`, le nombre
 de grappes, et `axion.sim.cluster_reach`, la plus grande distance d'un corps d'assembly à l'origine
-de sa grappe, en blocs. Pas encore fait : l'échelle des distances par dimension (CAP-113).
-Le monde prédit n'a qu'une grappe : celle du joueur local.
+de sa grappe, en blocs. Le monde prédit n'a qu'une grappe : celle du joueur local.
+
+### L'échelle des distances
+
+Une carte de la taille d'un monde Minecraft ne sert pas un avion de ligne : à 250 m/s, il la traverse
+en quelques minutes. Une dimension peut donc régler une **échelle des distances** (CAP-113, R-102,
+ADR-207 D5) : ce qu'un engin éloigné de tout parcourt **en blocs** est son déplacement réel divisé
+par l'échelle. La physique ne change pas : vitesse, traînée, portance, badin et sources restent
+réels ; seul le chemin parcouru est raccourci, après chaque pas.
+
+| Réglage | Défaut | Rôle |
+|---|---|---|
+| `scale` | 1 | de 1 à 10 000 ; 1 ne change rien ; sous 1 ou hors bornes, refusé et nommé |
+| `axes` | `horizontal` | `horizontal` raccourcit x et z, `all` la verticale aussi (une dimension spatiale) |
+| `near`, `far` | 16, 64 blocs | la bande de fondu, avec `0 ≤ near < far` (valeurs de départ, non mesurées) |
+
+L'échelle n'agit que **loin de tout** : à `near` blocs ou moins d'un collider qui n'est ni capteur
+ni de l'ensemble de l'engin — tuile, autre assembly, entité —, 1 bloc vaut 1 mètre ; à `far` ou
+au-delà, l'échelle est entière ; entre les deux, le fondu est lisse, en logarithme, et monotone.
+Une voiture sur la route roule donc à sa vitesse réelle, et le même engin qui décolle se met à
+parcourir moins de blocs à mesure qu'il s'éloigne du sol. Le recul suit le chemin balayé : il ne
+fait jamais pénétrer un collider. Un ensemble attaché (ADR-171) se juge et se déplace d'un seul
+tenant.
+
+Trois sources règlent une dimension, de la plus forte à la plus faible (ADR-207 Q3) :
+
+1. le fichier du serveur, `axion-server-overrides.toml`, table `[dimensions."<ns>:<chemin>"]`
+   (voir `CONFIGURATION.md`) ;
+2. l'API d'un mod, `AxionApi.get().physics().setDistanceScale(dimension, DistanceScale)`, au thread
+   du serveur ; `DistanceScale.NONE` retire ce que l'API avait posé ;
+3. le contenu qu'un mod enregistre, `axion/dimensions/<chemin>.json` (famille `DIMENSION`) :
+   `{"schema": 1, "scale": 10, "axes": "horizontal", "near": 16, "far": 64}`, tout sauf `schema` et
+   `scale` étant facultatif. Une faute refuse le fichier, nommé, sans toucher aux autres.
+
+Une source qui règle l'échelle 1 ne dit rien : la suivante parle. `AxionApi.get().physics().distanceScale(level)`
+rend le réglage en vigueur et la source qui l'a posé ; `Assembly.distanceScale()` l'échelle effective
+de son ensemble au dernier tick (1 près d'un collider, 1 sans échelle).
+
+Pas encore fait : l'échelle côté client — le monde prédit et l'interpolation des autres joueurs
+(4c) — et le diagnostic `/axion dimension` (4d). Tant que le client ne la connaît pas, il ne
+l'applique pas : le réglage ne s'essaie qu'en solo ou sans engin prédit.
 
 ## Dégradation
 

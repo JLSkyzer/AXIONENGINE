@@ -1,6 +1,8 @@
 package dev.axion.forge;
 
 import dev.axion.api.assembly.Assembly;
+import dev.axion.api.physics.DistanceScale;
+import dev.axion.api.physics.DistanceScaleSetting;
 import dev.axion.api.physics.PhysicsService;
 import dev.axion.api.physics.RayExclusion;
 import dev.axion.api.physics.RayHit;
@@ -19,6 +21,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -48,6 +51,28 @@ final class AssemblyRays {
         @Override
         public Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to, Assembly excluded, RayExclusion exclusion) {
             return cast(level, from, to, excluded, Objects.requireNonNull(exclusion, "exclusion"));
+        }
+
+        @Override
+        public DistanceScaleSetting distanceScale(Level level) {
+            Objects.requireNonNull(level, "level");
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                return new DistanceScaleSetting(DistanceScale.NONE, DistanceScaleSetting.Source.NONE);
+            }
+            return runtime.distanceScales().setting(level.dimension().location().toString());
+        }
+
+        @Override
+        public void setDistanceScale(ResourceKey<Level> dimension, DistanceScale scale) {
+            Objects.requireNonNull(dimension, "dimension");
+            Objects.requireNonNull(scale, "scale");
+            AuthoritativeThread.require();
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                throw new IllegalStateException("setDistanceScale : AXION n'est pas démarré");
+            }
+            runtime.distanceScales().setApi(dimension.location().toString(), scale);
         }
     };
 

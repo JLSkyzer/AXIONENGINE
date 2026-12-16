@@ -367,6 +367,9 @@ server log; `/axion status` gives the count.
 | `[definitions."<ns>:<definition>"]` | `brake_torque` | multiplies `brakes.max_torque_front`, `max_torque_rear` and `handbrake_torque` |
 | `[tires."<ns>:<tire>"]` | `grip` | multiplies `mu_long` and `mu_lat` |
 | `[block_materials]` | `"<ns>:<block>"` or `"#<ns>:<tag>"` | the material of a block or of a block tag, read after the mods' mappings |
+| `[dimensions."<ns>:<dimension>"]` | `scale` | the distance scale of the dimension, from 1 to 10,000 (ADR-207 D5); required |
+| `[dimensions."<ns>:<dimension>"]` | `axes` | `"horizontal"` (default) or `"all"`: the axes the scale shortens |
+| `[dimensions."<ns>:<dimension>"]` | `near`, `far` | the fade band in blocks, 16 and 64 by default, with `0 ≤ near < far`: within `near` of a collider the scale is 1, beyond `far` it is full |
 
 A multiplier ranges from 0.1 to 10 and only touches written values; the
 product is rounded to twelve significant digits. An override is refused,
@@ -375,3 +378,10 @@ unknown, if its multiplier is out of bounds, if its target writes no value
 to multiply, if a multiplied value leaves its domain, if an overridden
 definition no longer passes its schema, or if a block mapping names a
 material that no mod declares.
+
+The `[dimensions]` section multiplies nothing: it sets the distance scale of
+a dimension, the "server" source of the three (ADR-207 Q3) — it wins over a
+mod's API, which wins over the `axion/dimensions/<path>.json` file a mod
+registers. A table with a fault is refused whole and named in the log: a
+half-read setting would be nobody's. `/axion dimension` tells the scale in
+force and the source that set it.

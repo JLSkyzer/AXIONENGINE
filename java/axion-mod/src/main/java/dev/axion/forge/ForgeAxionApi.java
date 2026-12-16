@@ -802,6 +802,11 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public double distanceScale() {
+            return entity.distanceScale();
+        }
+
+        @Override
         public void setScale(double factor) {
             serverSide().setScale(factor);
         }

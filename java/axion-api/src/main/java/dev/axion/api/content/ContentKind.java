@@ -7,7 +7,7 @@ import dev.axion.api.Experimental;
  *
  * <p>Chacune a son dossier sous le dossier qu'un mod enregistre ({@link ContentRegistrar#registerFolder}) :
  * {@code definitions/}, {@code models/}, {@code physics_materials/}, {@code collision_groups/},
- * {@code block_materials/}, {@code tires/}. AXION les résout dans cet ordre-là, inversé pour les modèles : une
+ * {@code block_materials/}, {@code tires/}, {@code dimensions/}. AXION les résout dans cet ordre-là, inversé pour les modèles : une
  * definition nomme son modèle, ses groupes, ses matériaux et ses pneus, qui doivent donc être connus avant
  * elle.
  */
@@ -24,6 +24,11 @@ public enum ContentKind {
     BLOCK_MATERIAL("block_materials"),
     /** Les profils de pneu (ADR-159). */
     TIRE("tires"),
+    /**
+     * Les échelles des distances par dimension (ADR-207 D5, CAP-113) : un fichier {@code <chemin>.json} par dimension
+     * {@code <ns>:<chemin>}, la source la plus faible des trois.
+     */
+    DIMENSION("dimensions"),
     /** Les definitions (C-27). */
     DEFINITION("definitions");
 

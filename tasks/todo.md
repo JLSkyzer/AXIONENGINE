@@ -4690,7 +4690,7 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       · [x] 4a natif (faite 2026-12-16 : 9 essais, 12 mutations tuées, ABI 56, `SIM_OUT` 15, opcode 37) : `DistanceScale` (bornes), réglage par dimension, `s_eff` (fondu log lisse selon la distance au plus
         proche collider qui n'est pas à l'ensemble), recul horizontal de l'ensemble attaché après le pas, `s_eff` dans
         la réserve de `BodyEnvironment` (`SIM_OUT` 15), opcode `SET_DISTANCE_SCALE` (ABI 56) ; essais `tests/echelle.rs` + mutations
-      · [ ] 4b Java : décodage `SIM_OUT` 15, ABI 56, `SimCommandStream`, réglages (surcharges serveur, API, fichier de données)
+      · [x] 4b Java (faite 2026-12-16 : 16 essais Java, 16 mutations tuées) : API `DistanceScale`, `DistanceScaleSetting`, `PhysicsService.distanceScale/setDistanceScale`, `Assembly.distanceScale()` ; fichier du serveur `[dimensions]`, contenu de mod `axion/dimensions/*.json` (`ContentKind.DIMENSION`), table `DistanceScaleTable` (priorité serveur > API > contenu, envoi des seuls changements). Câblage Forge sans GameTest : en 4d
       · [ ] 4c réseau : échelle de dimension aux clients, `s_eff` au snapshot, interpolation, prédiction (protocole +1)
       · [ ] 4d `/axion dimension`, `/axion info`, overlay, R-102 et guides FR/EN, CDC, GameTests, film d'un engin à l'échelle 10
     - [ ] tranche 5 : clôture (grille D7, coûts mesurés, serveur dédié à deux joueurs éloignés)

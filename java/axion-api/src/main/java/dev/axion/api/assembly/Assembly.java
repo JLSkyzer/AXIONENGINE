@@ -226,6 +226,18 @@ public interface Assembly {
     }
 
     /**
+     * {@return l'échelle effective des distances de l'ensemble d'assemblies attachées de celle-ci au dernier tick
+     * ({@code s_eff}, ADR-207 D5, CAP-113) : 1 près de tout collider et sans échelle de dimension, l'échelle de sa
+     * dimension loin de tout, un fondu entre les deux} Son déplacement en blocs est celui de sa vitesse réelle divisé
+     * par elle, sur les axes réglés ; {@link #linearVelocity()} reste la vitesse réelle. Au client, celle que le
+     * serveur a annoncée. À ne pas confondre avec {@link #scale()}, l'échelle des longueurs de l'instance. Thread :
+     * quelconque.
+     */
+    default double distanceScale() {
+        return 1.0;
+    }
+
+    /**
      * Change l'échelle de l'instance (ADR-189) : ses longueurs — emprise, collisions, masses calculées, sockets, rayons —
      * sont celles de sa definition multipliées par {@code factor}. Le corps natif est recréé au tick suivant, à la manière
      * d'une definition rechargée : son état est repris (vitesses, angles et masses gardent leur valeur ; les longueurs

@@ -19,10 +19,14 @@ import dev.axion.definition.DefinitionRegistry;
 import dev.axion.definition.DefinitionRules;
 import dev.axion.definition.PhysicsMaterialTable;
 import dev.axion.definition.PhysicsMaterials;
+import dev.axion.api.physics.DistanceScale;
+import dev.axion.api.physics.DistanceScaleSetting;
+import dev.axion.definition.DimensionScales;
 import dev.axion.definition.TireProfiles;
 import dev.axion.definition.VehicleExtensions;
 import dev.axion.physics.CollectResult;
 import dev.axion.physics.DegradationGauges;
+import dev.axion.physics.DistanceScaleTable;
 import dev.axion.physics.IdleGate;
 import dev.axion.physics.NativeSimulation;
 import dev.axion.physics.SimCommandProvider;
@@ -117,6 +121,10 @@ public final class AxionRuntime {
     private volatile PhysicsMaterials physicsMaterials = PhysicsMaterials.empty();
     /** Table des matériaux de la session (ADR-149) : index stables, renvoyée au natif quand elle change. */
     private final PhysicsMaterialTable materialTable = new PhysicsMaterialTable();
+    /** Les échelles des distances par dimension, de leurs trois sources (ADR-207 D5, CAP-113), et ce que le natif en a reçu. */
+    private final DistanceScaleTable distanceScales = new DistanceScaleTable();
+    /** Les échelles que les mods enregistrent, au dernier rechargement : la source « contenu ». */
+    private volatile DimensionScales dimensionScales = DimensionScales.empty();
     private volatile BlockMaterials blockMaterials = BlockMaterials.empty();
     private volatile CollisionGroupRegistry collisionGroups = CollisionGroupRegistry.empty();
     /** Un registre des groupes a déjà été chargé : le suivant qui diffère se journalise. */
@@ -592,7 +600,7 @@ public final class AxionRuntime {
      */
     private void driveSimulation() {
         if (idleGate != null && simulationHealthy && trace == null && simulationJournal.degradationLevel() == 0
-                && !materialTable.changed() && assetsSettled()
+                && !materialTable.changed() && !distanceScales.pending() && assetsSettled()
                 && idleGate.skippable(commandProviders, false)) {
             // ADR-192 D9 : rien à porter au natif ni à en suivre.
             lastTickIdle = true;
@@ -602,6 +610,7 @@ public final class AxionRuntime {
             simulation = new NativeSimulation(outcome.context());
             // Une session native neuve n'a pas reçu la table des matériaux (ADR-149).
             materialTable.markChanged();
+            distanceScales.markChanged();
             simBudgetNs = outcome.config().getInt("budgets.sim_ns_per_tick");
             idleHookBudgetNs = outcome.config().getInt("budgets.idle_hook_ns");
             idleGate = new IdleGate(idleHookBudgetNs);
@@ -617,6 +626,8 @@ public final class AxionRuntime {
         if (table != null) {
             commands.setPhysicsMaterials(table.entries(), table.count());
         }
+        // ADR-207 D5 : l'échelle des distances des dimensions dont le réglage a changé, avant que les corps n'avancent.
+        distanceScales.encodeChanges(commands);
         for (SimCommandProvider provider : commandProviders) {
             commands.merge(provider.commandsForTick(tick));
         }
@@ -1139,6 +1150,46 @@ public final class AxionRuntime {
             transitions.add(loaded.ids().size() + " pneu(s) chargé(s), " + loaded.refusals().size() + " refusé(s)");
             loaded.refusals().forEach(transitions::add);
         });
+    }
+
+    /**
+     * Charge les échelles des distances que les mods enregistrent (ADR-207 D5, CAP-113) : la source « contenu », la plus
+     * faible des trois.
+     *
+     * @param source ressources sous {@code axion/dimensions}
+     */
+    public void onDimensionScaleReload(AssetSource source) {
+        if (!hasNativeRuntime()) {
+            return;
+        }
+        guard("dimensionScaleReload").run(() -> {
+            DimensionScales loaded = DimensionScales.load(source);
+            dimensionScales = loaded;
+            distanceScales.replace(DistanceScaleSetting.Source.CONTENT, loaded.scales());
+            transitions.add(loaded.scales().size() + " échelle(s) de dimension chargée(s), " + loaded.refusals().size()
+                    + " refusée(s)");
+            loaded.refusals().forEach(transitions::add);
+        });
+    }
+
+    /**
+     * Pose ce que le fichier de surcharges du serveur dit des échelles des distances : la source « serveur », la plus
+     * forte (ADR-207 Q3).
+     *
+     * @param scales l'échelle de chaque dimension que le fichier règle, {@code <ns>:<chemin>}
+     */
+    public void onServerDistanceScales(java.util.Map<String, DistanceScale> scales) {
+        distanceScales.replace(DistanceScaleSetting.Source.SERVER, scales);
+    }
+
+    /** {@return les échelles des distances par dimension, de leurs trois sources} */
+    public DistanceScaleTable distanceScales() {
+        return distanceScales;
+    }
+
+    /** {@return les échelles de dimension que les mods ont enregistrées, et ce qui en a été refusé} */
+    public DimensionScales dimensionScales() {
+        return dimensionScales;
     }
 
     /** {@return le registre des groupes de collision tiers, les réservés seuls avant tout rechargement} */

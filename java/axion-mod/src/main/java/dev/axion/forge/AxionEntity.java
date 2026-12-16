@@ -748,6 +748,26 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return wantedScale;
     }
 
+    /** L'échelle effective des distances de l'ensemble de cette assembly au dernier tick (ADR-207 D5) : 1 sans échelle. */
+    private volatile float effectiveDistanceScale = 1f;
+
+    /**
+     * {@return l'échelle effective des distances de l'ensemble attaché de cette assembly au dernier tick (ADR-207 D5,
+     * CAP-113)} Au serveur, celle que le natif a rapportée ; au client, celle que le serveur a annoncée.
+     */
+    public double distanceScale() {
+        return effectiveDistanceScale;
+    }
+
+    /**
+     * Retient l'échelle effective des distances du dernier tick (ADR-207 D5).
+     *
+     * @param scale {@code s_eff}, au moins 1
+     */
+    void setDistanceScale(float scale) {
+        effectiveDistanceScale = scale >= 1f ? scale : 1f;
+    }
+
     /**
      * {@return qui a demandé le facteur d'échelle (ADR-201 D3) : {@code axion:admin}, {@code axion:api} ou la cause d'un
      * mod ; {@code null} tant que personne n'a changé l'échelle de l'instance} Au serveur.

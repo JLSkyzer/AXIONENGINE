@@ -1158,6 +1158,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             }
             BodyState state = states.get(i);
             entity.setBodyEnvironment(true, state.node(), state.flags(), state.immersion());
+            // ADR-207 D5 : l'échelle effective des distances de son ensemble, au dernier tick.
+            entity.setDistanceScale(state.distanceScale());
             double[] p = state.position();
             // Position autoritaire du natif (coords monde recomposées par l'origine flottante).
             // Appliquée en fin de tick, elle prime sur toute position vanilla.

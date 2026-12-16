@@ -35,6 +35,58 @@ class ServerOverridesTest {
     private static final String ROUTE = "axion:axion/tires/route.json";
 
     @Test
+    @DisplayName("ADR-207 D5 : [dimensions] règle l'échelle des distances ; chaque faute est refusée et nommée")
+    void lesDimensions() {
+        ServerOverrides surcharges = ServerOverrides.parse("""
+                [dimensions."minecraft:overworld"]
+                scale = 10
+                [dimensions."monmod:ciel"]
+                scale = 100.5
+                axes = "all"
+                near = 8
+                far = 40
+                [dimensions."monmod:trop_petite"]
+                scale = 0.5
+                [dimensions."monmod:trop_grande"]
+                scale = 10001
+                [dimensions."monmod:bande"]
+                scale = 10
+                near = 80
+                far = 64
+                [dimensions."monmod:sans_echelle"]
+                far = 90
+                [dimensions."monmod:axes"]
+                scale = 10
+                axes = "vertical"
+                [dimensions."monmod:cle"]
+                scale = 10
+                couleur = 2
+                [dimensions."pas un identifiant"]
+                scale = 10
+                [dimensions."monmod:texte"]
+                scale = "dix"
+                """);
+        assertEquals(java.util.Set.of("minecraft:overworld", "monmod:ciel"), surcharges.dimensions().keySet());
+        dev.axion.api.physics.DistanceScale ciel = surcharges.dimensions().get("monmod:ciel");
+        assertEquals(new dev.axion.api.physics.DistanceScale(100.5, dev.axion.api.physics.DistanceScale.Axes.ALL, 8, 40),
+                ciel);
+        assertEquals(dev.axion.api.physics.DistanceScale.of(10), surcharges.dimensions().get("minecraft:overworld"));
+        String refus = String.join("\n", surcharges.refusals());
+        assertTrue(refus.contains("dimensions.\"monmod:trop_petite\".scale : 0.5 n'est pas une échelle de 1 à 10000"), refus);
+        assertTrue(refus.contains("dimensions.\"monmod:trop_grande\".scale : 10001.0 n'est pas une échelle"), refus);
+        assertTrue(refus.contains("dimensions.\"monmod:bande\".near, far : la bande de fondu (80.0, 64.0)"), refus);
+        assertTrue(refus.contains("dimensions.\"monmod:sans_echelle\".scale : obligatoire"), refus);
+        assertTrue(refus.contains("dimensions.\"monmod:axes\".axes : « horizontal » ou « all » attendu"), refus);
+        assertTrue(refus.contains("dimensions.\"monmod:cle\".couleur : clé inconnue ; admises : [axes, far, near, scale]"),
+                refus);
+        assertTrue(refus.contains("dimensions.\"pas un identifiant\" : identifiant de dimension attendu"), refus);
+        assertTrue(refus.contains("dimensions.\"monmod:texte\".scale : un nombre attendu"), refus);
+        assertEquals(8, surcharges.refusals().size(), refus);
+        assertTrue(!surcharges.isEmpty());
+        assertTrue(ServerOverrides.parse(ServerOverrides.template()).dimensions().isEmpty(), "le modèle est commenté");
+    }
+
+    @Test
     @DisplayName("ADR-165 D4 : une section, une clé, un identifiant ou un multiplicateur hors des règles est refusé et nommé")
     void laLectureRefuseEtNomme() {
         ServerOverrides surcharges = ServerOverrides.parse("""

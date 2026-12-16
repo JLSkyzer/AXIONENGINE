@@ -207,6 +207,8 @@ Physics queries.
 
 | Type | Kind | Stability | Role |
 |---|---|---|---|
+| `DistanceScale` | record | `@Experimental` | The distance scale of a dimension (CAP-113, ADR-207): what a craft far from everything covers in blocks is its real speed divided by the scale. |
+| `DistanceScaleSetting` | record | `@Experimental` | The distance scale in force in a dimension, and the source that set it. |
 | `PhysicsService` | interface | `@Experimental` | A mod's physics queries against assemblies. |
 | `RayExclusion` | enum | `@Experimental` | What a ray goes through when it excludes an assembly. |
 | `RayHit` | record | `@Experimental` | What a ray hit. |
