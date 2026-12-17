@@ -201,6 +201,27 @@ public interface Parameters {
     }
 
     /**
+     * {@return le nom du paramètre de la force maximale d'un moteur de joint commandé (ADR-216 D4) : le couple en N·m
+     * d'une rotation, la force en N d'une coulisse ; à la base, {@code max_force} de la definition} Il borne la consigne
+     * du moteur, d'où qu'elle vienne.
+     *
+     * @param joint le nom du joint dans {@code joints}
+     */
+    static String jointMaxForce(String joint) {
+        return "joint." + joint + ".max_force";
+    }
+
+    /**
+     * {@return le nom du paramètre de la vitesse maximale d'un moteur de joint commandé (ADR-216 D4), en rad/s ou en
+     * blocs/s ; à la base, {@code max_speed} de la definition} Il borne la vitesse commandée et la rampe d'un servo.
+     *
+     * @param joint le nom du joint dans {@code joints}
+     */
+    static String jointMaxSpeed(String joint) {
+        return "joint." + joint + ".max_speed";
+    }
+
+    /**
      * {@return la clé de traduction du nom d'un paramètre (ADR-167 D10)}, pour l'écran d'un mod d'améliorations :
      * <ul>
      *   <li>{@code axion.parameter.<nom>} pour un paramètre d'AXION, traduit par AXION en français et en anglais
@@ -216,6 +237,8 @@ public interface Parameters {
      *   <li>{@code axion.parameter.surface.lift} et {@code axion.parameter.surface.drag} pour la portance et la traînée
      *       d'une surface portante : son nom se passe en argument ;</li>
      *   <li>{@code axion.parameter.envelope.volume} pour le volume d'une enveloppe : son nom se passe en argument ;</li>
+     *   <li>{@code axion.parameter.joint.max_force} et {@code axion.parameter.joint.max_speed} pour les maximums d'un
+     *       moteur de joint : le nom du joint se passe en argument ;</li>
      *   <li>{@code <espace de noms>.parameter.<chemin>} pour le paramètre d'un addon, que son mod traduit
      *       ({@code turbo:boost_max} → {@code turbo.parameter.boost_max}).</li>
      * </ul>
@@ -223,6 +246,13 @@ public interface Parameters {
      * @param name le nom du paramètre
      */
     static String translationKey(String name) {
+        // Le nom d'un joint est libre et peut porter « : » : ses maximums se reconnaissent avant les paramètres d'addon.
+        if (name.startsWith("joint.") && name.endsWith(".max_force")) {
+            return "axion.parameter.joint.max_force";
+        }
+        if (name.startsWith("joint.") && name.endsWith(".max_speed")) {
+            return "axion.parameter.joint.max_speed";
+        }
         int colon = name.indexOf(':');
         if (colon >= 0) {
             return name.substring(0, colon) + ".parameter." + name.substring(colon + 1);

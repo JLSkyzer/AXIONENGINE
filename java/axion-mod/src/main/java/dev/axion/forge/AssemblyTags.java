@@ -118,6 +118,12 @@ final class AssemblyTags {
     /** Le niveau de chaque ballast, par nom (ADR-213 D7) ; clé facultative. */
     static final String BALLASTS = "axion:ballasts";
 
+    /** ADR-216 D4 : la commande de l'API sur chaque joint, par nom. */
+    static final String JOINT_COMMANDS = "axion:joint_commands";
+    private static final String TARGET = "target";
+    private static final String SPEED = "speed";
+    private static final String MAX_FORCE = "max_force";
+
     /**
      * Contrôleurs de véhicule attachés par l'API (ADR-167 D7, D9) : leurs identifiants, dans l'ordre de l'attache ;
      * absente sans eux.
@@ -821,6 +827,68 @@ final class AssemblyTags {
     }
 
     /**
+     * Écrit la commande que l'API tient sur chaque joint, par nom (ADR-216 D4) ; sans aucune, la clé est retirée.
+     *
+     * @param stored les clés gardées
+     * @param commands la commande tenue de chaque joint
+     */
+    static void putJointCommands(CompoundTag stored, Map<String, dev.axion.api.assembly.JointCommand> commands) {
+        if (commands.isEmpty()) {
+            stored.remove(JOINT_COMMANDS);
+            return;
+        }
+        stored.put(JOINT_COMMANDS, jointCommandsTag(commands));
+    }
+
+    /** {@return des commandes de joint par nom, la forme sauvegardée et celle que le client reçoit} */
+    static CompoundTag jointCommandsTag(Map<String, dev.axion.api.assembly.JointCommand> commands) {
+        CompoundTag all = new CompoundTag();
+        commands.forEach((name, command) -> {
+            CompoundTag one = new CompoundTag();
+            command.target().ifPresent(value -> one.putDouble(TARGET, value));
+            command.speed().ifPresent(value -> one.putDouble(SPEED, value));
+            command.maxForce().ifPresent(value -> one.putDouble(MAX_FORCE, value));
+            all.put(name, one);
+        });
+        return all;
+    }
+
+    /**
+     * {@return la commande gardée que l'API tenait sur chaque joint, par nom ; vide sans {@code axion:joint_commands}} Une
+     * grandeur non finie est ignorée, un joint sans aucune l'est entier : un NBT ne fait pas foi (obligation 3.13) ; les
+     * bornes de l'instance se jugent à chaque tick.
+     *
+     * @param stored les clés gardées
+     */
+    static Map<String, dev.axion.api.assembly.JointCommand> jointCommands(CompoundTag stored) {
+        return stored.contains(JOINT_COMMANDS, Tag.TAG_COMPOUND)
+                ? jointCommandsOf(stored.getCompound(JOINT_COMMANDS)) : new java.util.TreeMap<>();
+    }
+
+    /** {@return les commandes qu'un composé porte, par nom de joint} */
+    static Map<String, dev.axion.api.assembly.JointCommand> jointCommandsOf(CompoundTag all) {
+        Map<String, dev.axion.api.assembly.JointCommand> saved = new java.util.TreeMap<>();
+        for (String name : all.getAllKeys()) {
+            if (!all.contains(name, Tag.TAG_COMPOUND)) {
+                continue;
+            }
+            CompoundTag one = all.getCompound(name);
+            java.util.OptionalDouble target = finite(one, TARGET);
+            java.util.OptionalDouble speed = finite(one, SPEED);
+            java.util.OptionalDouble maxForce = finite(one, MAX_FORCE);
+            if (target.isPresent() || speed.isPresent() || maxForce.isPresent()) {
+                saved.put(name, new dev.axion.api.assembly.JointCommand(target, speed, maxForce));
+            }
+        }
+        return saved;
+    }
+
+    private static java.util.OptionalDouble finite(CompoundTag tag, String key) {
+        return tag.contains(key, Tag.TAG_DOUBLE) && Double.isFinite(tag.getDouble(key))
+                ? java.util.OptionalDouble.of(tag.getDouble(key)) : java.util.OptionalDouble.empty();
+    }
+
+    /**
      * Écrit la masse que l'API tient sur chaque charge, par nom (ADR-217 D7) ; sans aucune, la clé est retirée.
      *
      * @param stored les clés gardées
@@ -1246,6 +1314,10 @@ final class AssemblyTags {
         // ADR-204 D8, CAP-38 : un propulseur renommé garde son niveau.
         if (stored.contains(THRUSTERS, Tag.TAG_COMPOUND)) {
             count += renameKeys(stored.getCompound(THRUSTERS), migration.of("thrusters"));
+        }
+        // ADR-216 D4, CAP-38 : un joint renommé garde la commande que l'API tenait sur lui.
+        if (stored.contains(JOINT_COMMANDS, Tag.TAG_COMPOUND)) {
+            count += renameKeys(stored.getCompound(JOINT_COMMANDS), migration.of("joints"));
         }
         // ADR-217 D7, CAP-38 : une charge renommée garde sa masse.
         if (stored.contains(LOADS, Tag.TAG_COMPOUND)) {

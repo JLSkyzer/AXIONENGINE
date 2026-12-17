@@ -94,6 +94,10 @@ public final class ControleursDeTest {
                 dev.axion.api.vehicle.ControllerOutput.Frame.LOCAL);
     };
 
+    /** ADR-216 D2, T-972 : commande à 0,4 rad la charnière {@code gond} de {@code test/bras_commande}. */
+    static final VehicleController COMMANDE_GOND = (vue, sortie) ->
+            sortie.joint("gond", dev.axion.api.assembly.JointCommand.target(0.4));
+
     /**
      * ADR-204 D7 : la piste de l'essai, à l'abscisse du monde où il pose son véhicule.
      */
@@ -260,6 +264,7 @@ public final class ControleursDeTest {
             registrar.registerController("test/regulateur", REGULATEUR);
             registrar.registerController("test/adherence", ADHERENCE);
             registrar.registerController("test/maintien", MAINTIEN);
+            registrar.registerController("test/commande_gond", COMMANDE_GOND);
             registrar.registerController("test/bavard", BAVARD);
             registrar.registerController("test/zigzag", ZIGZAG);
             registrar.registerController("test/stationnaire", STATIONNAIRE);

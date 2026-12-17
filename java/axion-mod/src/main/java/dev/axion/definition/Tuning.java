@@ -346,6 +346,8 @@ public record Tuning(List<Parameter> parameters, List<Declared> declared, List<S
         Loads.parameters(root, found);
         // ADR-213 D2 : la traînée et l'amortissement dans l'eau déclarés.
         Water.parameters(root, found);
+        // ADR-216 D4 : la force et la vitesse maximales de chaque moteur de joint commandé.
+        JointMotors.parameters(root, found);
         List<String> controllers = controllers(root);
         for (VehicleExtensions.Parameter parameter : extensions.parametersFor(controllers)) {
             found.add(parameter.tuning());

@@ -17,6 +17,7 @@ import dev.axion.entity.AssemblySpawns;
 import dev.axion.lifecycle.AxionRuntime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -1288,6 +1289,37 @@ public final class ForgeAxionApi implements AxionApi {
                 public boolean release(String name) {
                     AuthoritativeThread.require();
                     return entity.releaseLoad(name);
+                }
+            };
+        }
+
+        @Override
+        public dev.axion.api.assembly.Joints joints() {
+            return new dev.axion.api.assembly.Joints() {
+                @Override
+                public java.util.List<String> names() {
+                    AuthoritativeThread.require();
+                    return entity.jointTable().names();
+                }
+
+                @Override
+                public Optional<dev.axion.api.assembly.JointView> view(String name) {
+                    AuthoritativeThread.require();
+                    return entity.jointView(Objects.requireNonNull(name, "name"));
+                }
+
+                @Override
+                public dev.axion.api.assembly.JointResult drive(String name,
+                        dev.axion.api.assembly.JointCommand command) {
+                    AuthoritativeThread.require();
+                    return entity.driveJoint(Objects.requireNonNull(name, "name"),
+                            Objects.requireNonNull(command, "command"));
+                }
+
+                @Override
+                public dev.axion.api.assembly.JointResult release(String name) {
+                    AuthoritativeThread.require();
+                    return entity.releaseJoint(Objects.requireNonNull(name, "name"));
                 }
             };
         }

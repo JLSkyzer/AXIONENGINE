@@ -210,6 +210,71 @@ public final class JointsGameTests {
                 "commandés puis arrêtés : étape " + etape[0]));
     }
 
+    /**
+     * T-972 (R-637, ADR-216 D2) : un moteur commandé par l'API, puis par un contrôleur qui l'emporte, puis rendu. Le
+     * bras suit chaque consigne ; la commande de l'API, tenue pendant que le contrôleur commande, revient quand il part,
+     * et s'écrit dans le NBT de l'entité.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 600)
+    public static void t972_lApiPuisUnControleurCommandentLeBras(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity engin = AssembliesDeTest.poser(
+                helper, "axion:test/bras_commande", new Vec3(2.5, DESSUS_DALLE + 0.05, 4.0), DROIT);
+        int[] etape = {0};
+        int[] ticks = {0};
+        helper.onEachTick(() -> {
+            AssemblyState etat = engin.netState();
+            if (etat == null || etat.bodies().size() != 1) {
+                return;
+            }
+            ticks[0]++;
+            dev.axion.api.assembly.Joints joints = ForgeAxionApi.view(engin).joints();
+            dev.axion.api.assembly.JointView gond = joints.view("gond").orElseThrow();
+            if (etape[0] == 0 && ticks[0] > 20) {
+                helper.assertTrue(joints.names().equals(List.of("gond")), "un joint : " + joints.names());
+                helper.assertTrue(Math.abs(gond.position()) < 0.06, "le bras tient sa consigne déclarée : " + gond);
+                helper.assertTrue(joints.drive("gond", dev.axion.api.assembly.JointCommand.target(3.0))
+                        == dev.axion.api.assembly.JointResult.OUT_OF_BOUNDS, "hors des limites : refusée");
+                helper.assertTrue(joints.drive("gond", dev.axion.api.assembly.JointCommand.target(0.8))
+                        == dev.axion.api.assembly.JointResult.APPLIED, "commande acceptée");
+                etape[0] = 1;
+                ticks[0] = 0;
+            } else if (etape[0] == 1 && ticks[0] > 10 && Math.abs(gond.position() - 0.8) < 0.06) {
+                verifierConsigne(helper, engin, gond, 0.8);
+                helper.assertTrue(AssemblyTags.jointCommands(engin.saveWithoutId(new net.minecraft.nbt.CompoundTag()))
+                        .containsKey("gond"), "la commande de l'API se sauvegarde par le nom du joint");
+                engin.attachController("axion:test/commande_gond");
+                etape[0] = 2;
+                ticks[0] = 0;
+            } else if (etape[0] == 2 && ticks[0] > 10 && Math.abs(gond.position() - 0.4) < 0.06) {
+                verifierConsigne(helper, engin, gond, 0.4);
+                engin.detachController("axion:test/commande_gond");
+                etape[0] = 3;
+                ticks[0] = 0;
+            } else if (etape[0] == 3 && ticks[0] > 10 && Math.abs(gond.position() - 0.8) < 0.06) {
+                helper.assertTrue(joints.release("gond") == dev.axion.api.assembly.JointResult.RELEASED, "rendu");
+                helper.assertTrue(joints.release("gond") == dev.axion.api.assembly.JointResult.NOT_HELD,
+                        "rien à rendre deux fois");
+                etape[0] = 4;
+                ticks[0] = 0;
+            } else if (etape[0] == 4 && ticks[0] > 10 && Math.abs(gond.position()) < 0.06) {
+                verifierConsigne(helper, engin, gond, 0.0);
+                etape[0] = 5;
+            }
+        });
+        helper.succeedWhen(() -> helper.assertTrue(etape[0] == 5,
+                "API, contrôleur, API, puis la definition : étape " + etape[0]));
+    }
+
+    /** La consigne appliquée se lit dans la vue du joint et par la source {@code joint.gond.command}. */
+    private static void verifierConsigne(GameTestHelper helper, AxionEntity engin,
+            dev.axion.api.assembly.JointView gond, double cible) {
+        double vue = gond.setpoint().orElseThrow().target().orElseThrow();
+        double source = engin.sources().applyAsDouble("joint.gond.command");
+        helper.assertTrue(Math.abs(vue - cible) < 1e-6 && Math.abs(source - cible) < 1e-6,
+                "consigne appliquée " + cible + " : vue " + vue + ", source " + source);
+    }
+
     private static void commander(AxionEntity engin, String variable, double valeur) {
         engin.variables().set(engin.variables().declared().indexOf(variable), valeur, "test");
     }

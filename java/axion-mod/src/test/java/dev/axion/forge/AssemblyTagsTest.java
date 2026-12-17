@@ -327,4 +327,32 @@ class AssemblyTagsTest {
         AssemblyTags.putView(gardees, dev.axion.render.InstanceView.NONE);
         assertTrue(gardees.isEmpty(), gardees::toString);
     }
+
+    @Test
+    @DisplayName("ADR-216 D4 : les commandes de joint de l'API se gardent par nom dans axion:joint_commands, et suivent un"
+            + " renommage ; une entrée fautive se lit absente")
+    void commandesDeJointGardees() {
+        CompoundTag stored = new CompoundTag();
+        java.util.Map<String, dev.axion.api.assembly.JointCommand> tenues = java.util.Map.of(
+                "fleche", dev.axion.api.assembly.JointCommand.target(0.5).withMaxForce(300),
+                "rotation", dev.axion.api.assembly.JointCommand.speed(-1.0));
+        AssemblyTags.putJointCommands(stored, tenues);
+        assertEquals(tenues, AssemblyTags.jointCommands(stored));
+        stored.getCompound(AssemblyTags.JOINT_COMMANDS).putString("texte", "vite");
+        stored.getCompound(AssemblyTags.JOINT_COMMANDS).put("vide", new CompoundTag());
+        CompoundTag infini = new CompoundTag();
+        infini.putDouble("speed", Double.NaN);
+        stored.getCompound(AssemblyTags.JOINT_COMMANDS).put("infini", infini);
+        assertEquals(tenues, AssemblyTags.jointCommands(stored));
+        AssemblyTags.putJointCommands(stored, java.util.Map.of());
+        assertFalse(stored.contains(AssemblyTags.JOINT_COMMANDS), "sans commande, la clé part");
+
+        AssemblyTags.putJointCommands(stored, tenues);
+        dev.axion.definition.Revisions revisions = dev.axion.definition.Revisions.of(com.google.gson.JsonParser
+                .parseString("{\"schema\": 15, \"revision\": 2, \"migrations\": [ { \"from\": 1,"
+                        + " \"rename\": { \"joints\": { \"fleche\": \"mat\" } } } ] }")
+                .getAsJsonObject());
+        AssemblyTags.rename(stored, revisions.migrations().get(0));
+        assertEquals(java.util.Set.of("mat", "rotation"), AssemblyTags.jointCommands(stored).keySet());
+    }
 }

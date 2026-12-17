@@ -127,7 +127,7 @@ public final class ProceduralTracks {
         BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
         BODY_DEPTH, BODY_FLUID_DENSITY,
         ENV_WIND_X, ENV_WIND_Y, ENV_WIND_Z, ENV_WIND_SPEED, ENV_AIR_DENSITY, ENV_AIR_TEMPERATURE,
-        JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN,
+        JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN, JOINT_COMMAND,
         GEAR, SHIFTING,
         SEAT_OCCUPIED, SEAT_LOOK_YAW, SEAT_LOOK_PITCH,
         SENSOR_COUNT,
@@ -724,7 +724,7 @@ public final class ProceduralTracks {
         if (kind == null || index == null) {
             return null;
         }
-        if (kind.ordinal() >= Source.BODY_LINEAR_SPEED.ordinal() && kind.ordinal() <= Source.JOINT_BROKEN.ordinal()
+        if (kind.ordinal() >= Source.BODY_LINEAR_SPEED.ordinal() && kind.ordinal() <= Source.JOINT_COMMAND.ordinal()
                 || kind == Source.SEAT_LOOK_YAW || kind == Source.SEAT_LOOK_PITCH || replicable(kind, index)) {
             // ADR-204 D6 : son nom est la clé de ce que le serveur envoie chez un passager — pour toute source que
             // replicable() fait partir : l'équilibre, les bogies et les surfaces à incidence n'étaient jamais relus.
@@ -957,6 +957,7 @@ public final class ProceduralTracks {
                 case "torque" -> Source.JOINT_TORQUE;
                 case "jammed" -> Source.JOINT_JAMMED;
                 case "broken" -> Source.JOINT_BROKEN;
+                case "command" -> Source.JOINT_COMMAND;
                 default -> null;
             };
             case "transmission" -> named ? null : switch (field) {
@@ -993,7 +994,7 @@ public final class ProceduralTracks {
                 int body = named.bodies().indexOf(element(source));
                 yield body < 0 ? null : body;
             }
-            case JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN -> {
+            case JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN, JOINT_COMMAND -> {
                 int joint = named.joints().indexOf(element(source));
                 yield joint < 0 ? null : joint;
             }
@@ -1287,7 +1288,7 @@ public final class ProceduralTracks {
                     BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
                     BODY_DEPTH, BODY_FLUID_DENSITY,
                     ENV_WIND_X, ENV_WIND_Y, ENV_WIND_Z, ENV_WIND_SPEED, ENV_AIR_DENSITY, ENV_AIR_TEMPERATURE,
-                    JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN ->
+                    JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN, JOINT_COMMAND ->
                     motion(track, frame);
             case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> balance(track, frame);
             case LOAD_MASS, LOAD_LEVEL -> load(track, frame);
@@ -1327,6 +1328,12 @@ public final class ProceduralTracks {
 
         private FrameView(Frame frame) {
             this.frame = frame;
+        }
+
+        @Override
+        public dev.axion.api.assembly.JointView joint(String name) {
+            return SourceReader.view(root, frame.motion().get(), name).orElseThrow(() -> new IllegalArgumentException(
+                    "joint « " + name + " » inconnu de cette definition"));
         }
 
         @Override
@@ -1539,6 +1546,8 @@ public final class ProceduralTracks {
                 case JOINT_FORCE -> joint.force();
                 case JOINT_TORQUE -> joint.torque();
                 case JOINT_JAMMED -> flag((joint.bits() & Motion.Joint.JAMMED) != 0);
+                // ADR-216 D4 : la consigne appliquée ; sans moteur commandé, ou rompu, pas d'état.
+                case JOINT_COMMAND -> joint.setpoint() == null ? Float.NaN : joint.setpoint().command();
                 default -> flag((joint.bits() & Motion.Joint.BROKEN) != 0);
             });
         }
@@ -1792,10 +1801,16 @@ public final class ProceduralTracks {
                 }
             }
         }
+        java.util.Set<String> commanded = dev.axion.definition.JointMotors.of(root).stream()
+                .map(dev.axion.definition.JointMotors.Motor::name).collect(java.util.stream.Collectors.toSet());
         for (String joint : named.joints()) {
             if (joint != null) {
                 for (String field : List.of("position", "velocity", "force", "torque", "jammed", "broken")) {
                     candidates.add("joint." + joint + "." + field);
+                }
+                // ADR-216 D4 : la consigne, pour un joint dont le moteur se commande.
+                if (commanded.contains(joint)) {
+                    candidates.add("joint." + joint + ".command");
                 }
             }
         }
@@ -1887,7 +1902,7 @@ public final class ProceduralTracks {
     private static boolean replicable(Source kind, int index) {
         return switch (kind) {
             case BODY_ON_GROUND, BODY_IN_FLUID, BODY_IMMERSION, JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE,
-                    JOINT_TORQUE -> true;
+                    JOINT_TORQUE, JOINT_COMMAND -> true;
             // ADR-208 D4 : un autre client ne connaît pas le regard d'un siège.
             case SEAT_LOOK_YAW, SEAT_LOOK_PITCH -> true;
             // ADR-215 D7 : seul le natif sait l'équilibre ; le passager le reçoit.

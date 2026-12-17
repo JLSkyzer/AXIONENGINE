@@ -28,6 +28,7 @@ change to AXION.
 | `thruster.<name>.max_thrust` | N | the full-command thrust of a [thruster](vehicule.md#thrusters), from 0 (excluded) to 10,000,000 |
 | `load.<name>.max_mass` | kg | the full mass of a [carried load](../PHYSICS.en.md#carried-loads), from 0 (excluded) to 1,000,000 — any definition that declares it |
 | `water.drag.side`, `water.drag.vertical`, `water.drag.forward`, `water.damping` | m², s⁻¹ | the drag [in water](../PHYSICS.en.md#water) on each axis of the body, from 0 to 10,000, and its damping, from 0 to 100 — a definition that declares `water.drag` or `water.damping` |
+| `joint.<name>.max_force`, `joint.<name>.max_speed` | N·m or N; rad/s or m/s | the strongest force and speed of a [commanded joint motor](../PHYSICS.en.md#commanded-motors), from 0 — any definition that has one |
 | `balance.assist`, `balance.max_torque` | ×, N·m | the [balance of a two-wheeler](vehicule.md#a-two-wheeler-balance): its factor, from 0 (nothing holds it up) to 1 (the definition), and its strongest torque, from 0 to 1,000,000 |
 
 **An object only has the parameters its sheet declares.** `mass` only exists if the sheet declares `physics.mass`. The
@@ -219,6 +220,7 @@ What it **writes** (`ControllerOutput`), for this tick only:
 | `variable(name, value)` | a vehicle variable, within its bounds: that is where your controller's state lives, saved and sent to players |
 | `force(body, force, point, frame)` | a force in N on a body of `bodies` (`null`: the root body), at a point or at the center of mass (`point` `null`) |
 | `torque(body, torque, frame)` | a torque in N·m on that body |
+| `joint(name, command)` | the target, speed or force of a [joint motor](../PHYSICS.en.md#commanded-motors); it wins over the API and the definition, quantity by quantity, and `view.joint(name)` reads the joint |
 
 A force and a torque last the substeps of the tick, then are forgotten: a controller that pushes continuously gives them
 again on every tick. The **frame** says where they live: `Frame.LOCAL`, the body's own (its root node), which turns with

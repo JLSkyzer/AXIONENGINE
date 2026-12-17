@@ -45,7 +45,14 @@ class JointMotorsTest {
 
     private static JointMotors.Order resolve(JointMotors.Motor motor, Map<String, Double> values,
             List<String> ignored) {
-        return JointMotors.resolve(motor, JointMotors.initial(motor), sources(values), ignored::add);
+        return suite(motor, JointMotors.initial(motor), values, ignored);
+    }
+
+    /** La consigne suivante d'un moteur que seules ses sources commandent, aux maximums de sa definition. */
+    private static JointMotors.Order suite(JointMotors.Motor motor, JointMotors.Order previous,
+            Map<String, Double> values, List<String> ignored) {
+        return JointMotors.resolve(motor, previous, motor.maxForce(), motor.maxSpeed(), null, null, sources(values),
+                ignored::add);
     }
 
     @Test
@@ -99,7 +106,7 @@ class JointMotorsTest {
         values.put("var.lever", Double.NaN);
         values.put("var.allure", 0.4);
         JointMotors.Order previous = new JointMotors.Order(2, 0.8f, 0.1f, 300f);
-        JointMotors.Order order = JointMotors.resolve(fleche, previous, sources(values), ignored::add);
+        JointMotors.Order order = suite(fleche, previous, values, ignored);
         // La cible n'est pas finie, la force n'a pas de source lisible : toutes deux gardées ; l'allure suit.
         assertEquals(new JointMotors.Order(2, 0.8f, 0.4f, 300f), order);
         assertEquals(List.of("var.lever", "var.force"), ignored);

@@ -121,6 +121,7 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
                 carryLoadParameters(renames);
                 carrySurfaceParameters(renames);
                 carryEnvelopeParameters(renames);
+                carryJointParameters(renames);
                 migrations.add(new Migration(from.getAsInt(), renames));
             }
         }
@@ -178,6 +179,24 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
         surfaces.forEach((from, to) -> {
             parameters.putIfAbsent(Parameters.surfaceLift(from), Parameters.surfaceLift(to));
             parameters.putIfAbsent(Parameters.surfaceDrag(from), Parameters.surfaceDrag(to));
+        });
+        renames.put("parameters", parameters);
+    }
+
+    /**
+     * Les réglages d'un moteur de joint portent le nom de son joint ({@code joint.<nom>.max_force} et
+     * {@code .max_speed}) : ils le suivent quand {@code joints} le renomme (ADR-216 D4, CAP-38), où un renommage déclaré
+     * dans {@code parameters} l'emporte.
+     */
+    private static void carryJointParameters(Map<String, Map<String, String>> renames) {
+        Map<String, String> joints = renames.getOrDefault("joints", Map.of());
+        if (joints.isEmpty()) {
+            return;
+        }
+        Map<String, String> parameters = new LinkedHashMap<>(renames.getOrDefault("parameters", Map.of()));
+        joints.forEach((from, to) -> {
+            parameters.putIfAbsent(Parameters.jointMaxForce(from), Parameters.jointMaxForce(to));
+            parameters.putIfAbsent(Parameters.jointMaxSpeed(from), Parameters.jointMaxSpeed(to));
         });
         renames.put("parameters", parameters);
     }

@@ -1,0 +1,47 @@
+{
+  "schema": 15,
+  "asset": "axion:models/test/deux_corps.gltf",
+  "kind": "vehicle",
+  "bodies": [
+    {
+      "name": "socle",
+      "root_node": "a",
+      "mass": 500.0
+    },
+    {
+      "name": "bras",
+      "root_node": "b",
+      "mass": 20.0
+    }
+  ],
+  "joints": [
+    {
+      "name": "gond",
+      "type": "revolute",
+      "a": "socle",
+      "b_node": "b",
+      "anchor": [
+        -1,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "limits": [
+        -0.1,
+        1.2
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 20000,
+        "damping": 2000,
+        "max_force": 5000,
+        "max_speed": 1.0
+      }
+    }
+  ],
+  "vehicle": {}
+}

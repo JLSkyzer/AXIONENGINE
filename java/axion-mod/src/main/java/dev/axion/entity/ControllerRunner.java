@@ -1,5 +1,6 @@
 package dev.axion.entity;
 
+import dev.axion.api.assembly.JointCommand;
 import dev.axion.api.assembly.Modifier;
 import dev.axion.api.vehicle.ControllerOutput;
 import dev.axion.definition.VehicleExtensions;
@@ -21,7 +22,8 @@ import java.util.function.LongSupplier;
  * propre sortie. Ce qu'il écrit ne vaut que s'il rend la main normalement ; une exception écarte ses sorties du tick.
  * Puis les sorties s'assemblent dans l'ordre des contrôleurs : les modificateurs (cause : l'identifiant du
  * contrôleur), le couple de chaque roue (sommé), les écritures de variables, les forces et les couples sur les corps
- * (ADR-204 D7), au plus {@value #MAX_FORCES} par véhicule et par tick.
+ * (ADR-204 D7), au plus {@value #MAX_FORCES} par véhicule et par tick, et les commandes des joints, fusionnées grandeur
+ * par grandeur, la dernière l'emportant (ADR-216 D2).
  *
  * <p><strong>Sa santé</strong> : un appel qui dépasse le budget, ou qui lève une exception, compte une faute ; un appel
  * sain remet le compte à zéro. Au nombre de fautes consécutives toléré, le contrôleur est désactivé pour la session,
@@ -131,9 +133,11 @@ public final class ControllerRunner {
      * @param journal les lignes à journaliser : exceptions, à débit limité, et désactivations
      * @param blamed le mod de chaque ligne du journal (ADR-191 D2)
      * @param forces les forces et les couples sur les corps, dans l'ordre des contrôleurs, au plus {@link #MAX_FORCES}
+     * @param joints la commande de chaque joint, par nom (ADR-216 D2)
      */
     public record Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal,
-            Map<String, String> blamed, List<Force> forces) {
+            Map<String, String> blamed, List<Force> forces,
+            Map<String, dev.axion.api.assembly.JointCommand> joints) {
         /** Copie les listes et le tableau. */
         public Outcome {
             modifiers = List.copyOf(modifiers);
@@ -142,12 +146,13 @@ public final class ControllerRunner {
             blamed = Map.copyOf(blamed);
             journal = List.copyOf(journal);
             forces = List.copyOf(forces);
+            joints = Map.copyOf(joints);
         }
 
         /** Des sorties sans force sur les corps. */
         public Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal,
                 Map<String, String> blamed) {
-            this(modifiers, torques, writes, journal, blamed, List.of());
+            this(modifiers, torques, writes, journal, blamed, List.of(), Map.of());
         }
 
         @Override
@@ -214,16 +219,18 @@ public final class ControllerRunner {
     }
 
     /**
-     * Fait tourner les contrôleurs d'un véhicule pour un tick, ses corps nommés connus (ADR-204 D7).
+     * Fait tourner les contrôleurs d'un véhicule pour un tick, ses corps nommés et ses joints connus (ADR-216 D2).
      *
      * @param controllers ses contrôleurs, dans leur ordre : ceux de sa definition, puis ceux de l'API
      * @param view son état au début du tick
-     * @param bodies les noms des corps de {@code bodies} de sa definition, rang par rang ; {@code null} pour un corps
-     *     sans nom
+     * @param bodies les noms des corps de {@code bodies}, rang par rang ; {@code null} pour un corps sans nom
+     * @param jointTable les joints de sa definition
      * @return les sorties assemblées
      */
-    public Outcome run(List<VehicleExtensions.Controller> controllers, VehicleSnapshot view, List<String> bodies) {
+    public Outcome run(List<VehicleExtensions.Controller> controllers, VehicleSnapshot view, List<String> bodies,
+            dev.axion.definition.JointMotors.Table jointTable) {
         List<Force> forces = new ArrayList<>();
+        Map<String, JointCommand> joints = new LinkedHashMap<>();
         List<Modifier> modifiers = new ArrayList<>();
         float[] torques = new float[view.wheels().size()];
         List<Write> writes = new ArrayList<>();
@@ -234,7 +241,7 @@ public final class ControllerRunner {
             if (state.reason != null) {
                 continue;
             }
-            Output out = new Output(controller.id(), controller.owner(), view, bodies);
+            Output out = new Output(controller.id(), controller.owner(), view, bodies, jointTable);
             Throwable failure = null;
             long prepared = view.preparationNanos();
             long start = clock.getAsLong();
@@ -259,6 +266,7 @@ public final class ControllerRunner {
             for (Map.Entry<String, Double> write : out.variables.entrySet()) {
                 writes.add(new Write(controller.id(), write.getKey(), write.getValue()));
             }
+            out.joints.forEach((name, command) -> joints.merge(name, command, ControllerRunner::over));
             int kept = Math.max(0, Math.min(out.forces.size(), MAX_FORCES - forces.size()));
             forces.addAll(out.forces.subList(0, kept));
             int dropped = out.forces.size() - kept + out.overflow;
@@ -268,7 +276,27 @@ public final class ControllerRunner {
                 journal.subList(told, journal.size()).forEach(line -> blamed.put(line, controller.owner()));
             }
         }
-        return new Outcome(modifiers, torques, writes, journal, blamed, forces);
+        return new Outcome(modifiers, torques, writes, journal, blamed, forces, joints);
+    }
+
+    /** {@return une commande de joint, puis la suivante : ce que la suivante commande l'emporte} */
+    private static JointCommand over(JointCommand earlier, JointCommand later) {
+        return new JointCommand(later.target().isPresent() ? later.target() : earlier.target(),
+                later.speed().isPresent() ? later.speed() : earlier.speed(),
+                later.maxForce().isPresent() ? later.maxForce() : earlier.maxForce());
+    }
+
+    /**
+     * Fait tourner les contrôleurs d'un véhicule pour un tick, ses corps nommés connus (ADR-204 D7).
+     *
+     * @param controllers ses contrôleurs, dans leur ordre : ceux de sa definition, puis ceux de l'API
+     * @param view son état au début du tick
+     * @param bodies les noms des corps de {@code bodies} de sa definition, rang par rang ; {@code null} pour un corps
+     *     sans nom
+     * @return les sorties assemblées
+     */
+    public Outcome run(List<VehicleExtensions.Controller> controllers, VehicleSnapshot view, List<String> bodies) {
+        return run(controllers, view, bodies, dev.axion.definition.JointMotors.Table.EMPTY);
     }
 
     /** Dit, au plus une fois par seconde et par contrôleur, les forces écartées au-delà du plafond (ADR-204 D7). */
@@ -355,6 +383,8 @@ public final class ControllerRunner {
         private final String owner;
         private final VehicleSnapshot view;
         private final List<String> bodies;
+        private final dev.axion.definition.JointMotors.Table jointTable;
+        private final Map<String, JointCommand> joints = new LinkedHashMap<>();
         private final Map<String, Modifier> modifiers = new LinkedHashMap<>();
         private final float[] torques;
         private final Map<String, Double> variables = new LinkedHashMap<>();
@@ -363,11 +393,13 @@ public final class ControllerRunner {
         private int overflow;
         private boolean closed;
 
-        private Output(String cause, String owner, VehicleSnapshot view, List<String> bodies) {
+        private Output(String cause, String owner, VehicleSnapshot view, List<String> bodies,
+                dev.axion.definition.JointMotors.Table jointTable) {
             this.cause = cause;
             this.owner = owner;
             this.view = view;
             this.bodies = bodies;
+            this.jointTable = jointTable;
             torques = new float[view.wheels().size()];
         }
 
@@ -477,6 +509,30 @@ public final class ControllerRunner {
                         + ", non fini ou hors de ce que le moteur physique porte");
             }
             torques[wheel] = (float) torque;
+        }
+
+        @Override
+        public void joint(String name, JointCommand command) {
+            open();
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(command, "command");
+            dev.axion.api.assembly.JointResult refused = jointTable.refusal(name, command);
+            if (refused != null) {
+                throw new IllegalArgumentException("joint « " + name + " » : " + reason(refused));
+            }
+            joints.merge(name, command, ControllerRunner::over);
+        }
+
+        /** Ce qu'un refus dit à l'auteur d'un contrôleur. */
+        private static String reason(dev.axion.api.assembly.JointResult refused) {
+            return switch (refused) {
+                case UNKNOWN_JOINT -> "ce véhicule n'a pas de joint de ce nom";
+                case NOT_COMMANDABLE -> "son moteur ne déclare pas max_force et max_speed";
+                case COUPLED_FOLLOWER -> "il suit un autre joint par un couplage : on commande celui qui mène";
+                case NOT_A_SERVO -> "une cible sur un moteur en vitesse";
+                case NOT_FINITE -> "une valeur non finie";
+                default -> refused.name();
+            };
         }
 
         @Override

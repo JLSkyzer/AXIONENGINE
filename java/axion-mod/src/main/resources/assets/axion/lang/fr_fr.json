@@ -45,6 +45,8 @@
   "axion.parameter.surface.lift": "Portance de la surface %s",
   "axion.parameter.surface.drag": "Traînée de la surface %s",
   "axion.parameter.envelope.volume": "Volume de l'enveloppe %s",
+  "axion.parameter.joint.max_force": "Force maximale du joint %s",
+  "axion.parameter.joint.max_speed": "Vitesse maximale du joint %s",
   "axion.parameter.motor.regen": "Récupération du moteur électrique %s",
   "axion.parameter.coupling.ratio": "Rapport du couplage %s",
   "axion.parameter.brakes.front": "Freins avant",

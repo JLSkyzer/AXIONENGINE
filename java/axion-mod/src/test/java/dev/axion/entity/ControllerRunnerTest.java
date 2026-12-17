@@ -218,4 +218,43 @@ class ControllerRunnerTest {
                 desactive);
         assertTrue(runner.cost("casse:z").orElseThrow().reason().contains("exception"));
     }
+
+    @Test
+    @DisplayName("ADR-216 D2 : un contrôleur commande un joint ; les commandes se fusionnent par grandeur, la dernière"
+            + " l'emporte ; une commande que la definition ne permet pas écarte ses sorties du tick")
+    void jointsCommandes() {
+        dev.axion.definition.JointMotors.Table joints = dev.axion.definition.JointMotors.Table.of(
+                com.google.gson.JsonParser.parseString("{ \"joints\": ["
+                        + " { \"name\": \"bras\", \"type\": \"revolute\","
+                        + "   \"motor\": { \"target\": 0.0, \"max_force\": 10.0, \"max_speed\": 1.0 } },"
+                        + " { \"name\": \"roue\", \"type\": \"revolute\","
+                        + "   \"motor\": { \"speed\": 0.0, \"max_force\": 10.0, \"max_speed\": 1.0 } } ] }")
+                        .getAsJsonObject());
+        VehicleController premier = (vue, sortie) -> {
+            sortie.joint("bras", dev.axion.api.assembly.JointCommand.target(0.5).withSpeed(0.2));
+            sortie.joint("roue", dev.axion.api.assembly.JointCommand.speed(9));
+        };
+        VehicleController second = (vue, sortie) -> {
+            sortie.joint("bras", dev.axion.api.assembly.JointCommand.target(-0.5));
+            sortie.joint("bras", dev.axion.api.assembly.JointCommand.maxForce(4));
+        };
+        ControllerRunner.Outcome sorties = runner.run(
+                List.of(controleur("tc:a", premier), controleur("tc:b", second)), vue(), List.of(), joints);
+        assertEquals(java.util.Map.of(
+                        "bras", dev.axion.api.assembly.JointCommand.target(-0.5).withSpeed(0.2).withMaxForce(4),
+                        "roue", dev.axion.api.assembly.JointCommand.speed(9)),
+                sorties.joints(), "borné à la résolution, pas ici");
+        for (VehicleController fautif : List.<VehicleController>of(
+                (vue, sortie) -> sortie.joint("grappin", dev.axion.api.assembly.JointCommand.speed(0)),
+                (vue, sortie) -> sortie.joint("roue", dev.axion.api.assembly.JointCommand.target(0)),
+                (vue, sortie) -> sortie.joint("bras", dev.axion.api.assembly.JointCommand.target(Double.NaN)))) {
+            ControllerRunner.Outcome refus = new ControllerRunner(new ControllerRunner.Limits(1_000, 3), () -> now[0])
+                    .run(List.of(controleur("tc:fautif", (vue, sortie) -> {
+                        sortie.joint("bras", dev.axion.api.assembly.JointCommand.speed(0.1));
+                        fautif.control(vue, sortie);
+                    })), vue(), List.of(), joints);
+            assertTrue(refus.joints().isEmpty(), refus.joints()::toString);
+            assertFalse(refus.journal().isEmpty(), "la faute se dit");
+        }
+    }
 }

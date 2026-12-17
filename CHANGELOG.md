@@ -314,6 +314,15 @@ Joints commandés, tranche 1 d'ADR-216 (amendement A122, CAP-77) :
   cible d'un servo avance en rampe, un moteur en vitesse arrêté tient sa position. La rampe et la position tenue se
   sauvent (schéma NBT 8). Protocole 29, ABI 60.
 
+Joints commandés, tranche 2 d'ADR-216 (amendement A166, CAP-77) :
+
+- **Par l'API et par un contrôleur** : `Assembly.joints()` (`drive`, `release`, `JointView`, résultat nommé),
+  `ControllerOutput.joint` et `VehicleView.joint`. Priorité, grandeur par grandeur : contrôleur, API, source de la
+  definition, valeur déclarée. La commande de l'API se sauve par nom de joint (`axion:joint_commands`).
+- **Réglage par instance** : paramètres `joint.<nom>.max_force` et `joint.<nom>.max_speed` ; source
+  `joint.<nom>.command` (consigne appliquée).
+- **Prédiction** : le conducteur d'un véhicule calcule la consigne de ses moteurs comme le serveur.
+
 L'eau, tranche 1 d'ADR-213 (amendement A124, CAP-18, CAP-62) :
 
 - **Flottaison continue** : un corps flotte au niveau de sa densité relative (une caisse de 300 kg/m³ s'enfonce de 30 %

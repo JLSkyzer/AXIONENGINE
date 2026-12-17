@@ -217,6 +217,10 @@ Les objets en jeu : créer, lire, agir, écouter.
 | `EnergyStore` | interface | `@Experimental` | Une réserve d'énergie d'une assembly : ce que sa definition nomme dans `energy.stores` — au schéma 7, `fuel` et `battery`. |
 | `InteractionHandler` | interface | `@Experimental` | Une interaction qu'un mod ajoute à la liste fermée d'une definition : une entrée `interaction` dont l'`action` est `<modId>:<nom>`, ou `open_container`, qu'AXION délègue à l'interaction de ce nom qu'un mod enregistre. |
 | `InteractionListener` | interface | `@Experimental` | Suit les interactions des assemblies au serveur, et peut en refuser : le clic d'un joueur sur un node qui porte une interaction de la definition. |
+| `JointCommand` | record | `@Experimental` | La commande d'un moteur de joint : une cible, une vitesse, une force maximale, au moins une des trois. |
+| `JointResult` | enum | `@Experimental` | Ce qu'est devenue une commande de joint : appliquée, rendue, ou le refus nommé. |
+| `JointView` | record | `@Experimental` | Un joint à un instant : type, position, vitesse, force, couple, rompu, grippé, consigne de son moteur. |
+| `Joints` | interface | `@Experimental` | Les joints d'une assembly et la commande de leurs moteurs (`Assembly#joints`). |
 | `Loads` | interface | `@Experimental` | Les charges portées d'une assembly : ce que le jeu représente autrement que par un corps — la terre d'un godet, le contenu d'une benne, un inventaire — et qui doit peser. |
 | `Modifier` | record | `@Experimental` | Un modificateur : ce qu'une cause fait à un paramètre d'une instance. |
 | `Nodes` | interface | `@Experimental` | L'état des nodes d'une assembly, par leur nom dans le modèle : ce que les actions d'interaction font, un mod le fait ici, avec les mêmes bornes, la même sauvegarde (`axion:nodes`) et la même réplication aux joueurs. |

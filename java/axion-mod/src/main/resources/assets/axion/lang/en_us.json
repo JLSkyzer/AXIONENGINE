@@ -45,6 +45,8 @@
   "axion.parameter.surface.lift": "Surface %s lift",
   "axion.parameter.surface.drag": "Surface %s drag",
   "axion.parameter.envelope.volume": "Envelope %s volume",
+  "axion.parameter.joint.max_force": "Joint %s maximum force",
+  "axion.parameter.joint.max_speed": "Joint %s maximum speed",
   "axion.parameter.motor.regen": "Electric motor %s regenerative braking",
   "axion.parameter.coupling.ratio": "Coupling %s ratio",
   "axion.parameter.brakes.front": "Front brakes",

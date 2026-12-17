@@ -173,6 +173,15 @@ public interface Assembly {
     }
 
     /**
+     * {@return ses joints (CAP-77, ADR-216 D2) : les lire et commander leurs moteurs, par le nom que la definition leur
+     * donne ; {@link Joints#NONE} si elle n'en déclare pas} Thread : autoritatif uniquement (R-1755).
+     */
+    @dev.axion.api.Experimental
+    default Joints joints() {
+        return Joints.NONE;
+    }
+
+    /**
      * {@return ses attaches (ADR-171 D4) : poser, ancrer et défaire celles de ses sockets, les lire, piloter un treuil}
      * Thread : voir {@link dev.axion.api.attach.Attachments}.
      */

@@ -251,7 +251,36 @@ a crane arm, a bucket, a fairground wheel.
 - In a coupling, command the driving joint. A variable read as a command must be replicated.
 - The ramp or held position is saved with the assembly, by joint name.
 
-Commanding through the API and through a vehicle controller does not exist yet.
+**Through the API.** On the server, `assembly.joints()` commands the same motor, with nothing more in the definition:
+
+```java
+Joints joints = assembly.joints();
+JointResult result = joints.drive("arm", JointCommand.target(0.6));    // APPLIED, or the named refusal
+JointView arm = joints.view("arm").orElseThrow();                      // position, force, broken, command
+joints.release("arm");                                                  // hands the arm back to its source
+```
+
+A command carries a target, a speed, a maximum force — at least one — and replaces the previous one; it holds until
+`release`, and is saved with the assembly, by joint name. Out of bounds it is **refused**, never truncated. The result
+says why: unknown joint, motor without `max_force` and `max_speed`, joint driven by a coupling, broken joint, target on
+a velocity motor, non-finite value, out of bounds.
+
+**Through a vehicle controller**, for the tick: `out.joint("arm", JointCommand.speed(0.5))`, and `view.joint("arm")` to
+read it ([controllers](addons/regler.en.md#6-a-vehicle-controller)). An out-of-bounds value is clamped; a joint or a
+quantity the definition does not allow throws.
+
+**Who wins**, quantity by quantity: the controller, then the API, then the definition's source, then the declared value.
+
+**Per-instance tuning.** `joint.<name>.max_force` (N·m, or N for a slider) and `joint.<name>.max_speed` (rad/s or m/s)
+are [parameters](addons/regler.en.md): an upgraded ram is a modifier. The command is clamped to them; a servo's ramp,
+and the speed of a motor declared without `speed`, follow them.
+
+**Reading the command.** The source `joint.<name>.command` gives a servo's target or a velocity motor's speed to the
+API, controllers and addon sources, on the server and on the driver's client. A definition cannot name it yet (a track,
+a gauge), so a passenger does not receive it: that comes with the next schema.
+
+**The driver predicts it.** The driving client computes the same command as the server. Trailers' controllers are not
+predicted. Only a vehicle is predicted, and no vehicle has a fixed root yet: a machine's arm reacts on its chassis.
 
 ### Gears and racks
 
@@ -910,7 +939,7 @@ native side: no Java API or boundary function exposes them yet.
 
 ## What does not exist yet
 
-Commanding a motor through the API or a controller, tuning its force and speed per instance (ADR-216, slice 2), an
+A fixed root for a predicted vehicle (a crane on a base), `joint.<name>.command` named by a definition (ADR-216), an
 animation driving a motor (`drives_joint`, R-932, reported at load), joints between assemblies (C-48, M5), sources of
 jamming (C-42 in M6, `jam_joint` action in M7),
 the damage chain and deformation (C-41..C-45, M6), vehicle driving

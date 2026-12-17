@@ -123,6 +123,18 @@ public interface VehicleView {
     }
 
     /**
+     * {@return un joint de la definition au début du tick (CAP-77, ADR-216 D2)} : les mêmes grandeurs que les sources
+     * {@code joint.<nom>.*}, et la consigne que son moteur applique.
+     *
+     * @param name son nom dans {@code joints}
+     * @throws IllegalArgumentException si la definition ne le déclare pas
+     * @throws UnsupportedOperationException si cette vue ne lit pas les joints
+     */
+    default dev.axion.api.assembly.JointView joint(String name) {
+        throw new UnsupportedOperationException("joint : cette vue ne lit pas les joints");
+    }
+
+    /**
      * {@return son équilibre au début du tick (ADR-215 D7)} ; vide si la definition ne déclare pas {@code vehicle.balance},
      * ou si ce côté ne le connaît pas (un client qui ne le prédit pas, sans source {@code balance.*} affichée). Un
      * contrôleur qui le remplace pose le paramètre {@code balance.assist} à 0 et son propre couple

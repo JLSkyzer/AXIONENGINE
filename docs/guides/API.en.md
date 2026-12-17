@@ -215,6 +215,10 @@ The objects in the world: create, read, act, listen.
 | `EnergyStore` | interface | `@Experimental` | One energy store of an assembly, named in `energy.stores`. |
 | `InteractionHandler` | interface | `@Experimental` | An interaction a mod adds to the closed list of a definition's interactions. |
 | `InteractionListener` | interface | `@Experimental` | Follows the interactions of assemblies on the server, and may refuse them. |
+| `JointCommand` | record | `@Experimental` | A joint motor command: a target, a speed, a maximum force, at least one of the three. |
+| `JointResult` | enum | `@Experimental` | What became of a joint command: applied, released, or the named refusal. |
+| `JointView` | record | `@Experimental` | A joint at one instant: type, position, velocity, force, torque, broken, jammed, its motor's command. |
+| `Joints` | interface | `@Experimental` | An assembly's joints and the command of their motors (`Assembly#joints`). |
 | `Loads` | interface | `@Experimental` | The loads an assembly carries (CAP-34): what the game holds other than as a body, such as the earth in a bucket or an inventory, and that must weigh. |
 | `Modifier` | record | `@Experimental` | A modifier: what one cause does to a parameter of one instance. |
 | `Nodes` | interface | `@Experimental` | The state of an assembly's nodes, by their name in the model. |

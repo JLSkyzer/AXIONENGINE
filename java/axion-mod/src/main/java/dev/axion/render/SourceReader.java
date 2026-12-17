@@ -81,6 +81,51 @@ public final class SourceReader {
     }
 
     /**
+     * {@return un joint de la definition, lu dans une trame (ADR-216 D2)}
+     *
+     * @param name son nom dans {@code joints}
+     * @param frame la trame
+     * @throws IllegalArgumentException si la definition ne déclare pas de joint de ce nom
+     */
+    public dev.axion.api.assembly.JointView joint(String name, ProceduralTracks.Frame frame) {
+        return view(root, frame.motion().get(), name).orElseThrow(() -> new IllegalArgumentException(
+                "joint « " + name + " » inconnu de cette definition ; elle déclare : " + String.join(", ",
+                        ProceduralTracks.Names.of(root).joints().stream().filter(Objects::nonNull).toList())));
+    }
+
+    /**
+     * {@return un joint dans un mouvement (ADR-216 D2) ; vide si la definition ne le déclare pas} Une grandeur que le
+     * mouvement ne porte pas vaut {@code NaN}.
+     *
+     * @param root la definition
+     * @param motion le mouvement de l'assembly
+     * @param name le nom du joint
+     */
+    public static java.util.Optional<dev.axion.api.assembly.JointView> view(com.google.gson.JsonObject root,
+            Motion motion, String name) {
+        int rank = ProceduralTracks.Names.of(root).joints().indexOf(Objects.requireNonNull(name, "name"));
+        if (rank < 0) {
+            return java.util.Optional.empty();
+        }
+        String type = root.getAsJsonArray("joints").get(rank).getAsJsonObject().get("type").getAsString();
+        dev.axion.api.assembly.JointView.Type kind =
+                dev.axion.api.assembly.JointView.Type.valueOf(type.toUpperCase(java.util.Locale.ROOT));
+        Motion.Joint joint = motion.joint(rank);
+        if (joint == null) {
+            return java.util.Optional.of(new dev.axion.api.assembly.JointView(name, kind, Double.NaN, Double.NaN,
+                    Double.NaN, Double.NaN, false, false, java.util.Optional.empty()));
+        }
+        java.util.Optional<dev.axion.api.assembly.JointView.Setpoint> setpoint =
+                java.util.Optional.ofNullable(joint.setpoint()).map(applied ->
+                        new dev.axion.api.assembly.JointView.Setpoint(Float.isNaN(applied.target())
+                                ? java.util.OptionalDouble.empty() : java.util.OptionalDouble.of(applied.target()),
+                                applied.speed(), applied.maxForce()));
+        return java.util.Optional.of(new dev.axion.api.assembly.JointView(name, kind, joint.position(),
+                joint.velocity(), joint.force(), joint.torque(), (joint.bits() & Motion.Joint.BROKEN) != 0,
+                (joint.bits() & Motion.Joint.JAMMED) != 0, setpoint));
+    }
+
+    /**
      * {@return la lecture d'un instant} : la trame n'est construite qu'à la première source ou au premier corps lus,
      * puis relue — le monde se lit une fois par tick et par assembly au plus.
      *
@@ -132,6 +177,15 @@ public final class SourceReader {
         @Override
         public double applyAsDouble(String name) {
             return read(name, frame());
+        }
+
+        /**
+         * {@return un joint de la definition à cet instant (ADR-216 D2)}
+         *
+         * @param name son nom dans {@code joints}
+         */
+        public dev.axion.api.assembly.JointView joint(String name) {
+            return SourceReader.this.joint(name, frame());
         }
 
         /**

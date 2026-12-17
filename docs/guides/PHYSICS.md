@@ -252,7 +252,38 @@ grue, un godet, une roue de fête foraine.
 - Dans un couplage, on commande le joint qui mène. Une variable lue comme consigne doit être répliquée.
 - La rampe ou la position tenue se sauve avec l'assembly, par nom de joint.
 
-La commande par l'API et par un contrôleur de véhicule n'existe pas encore.
+**Par l'API.** Au serveur, `assembly.joints()` commande le même moteur, sans rien de plus dans la fiche :
+
+```java
+Joints joints = assembly.joints();
+JointResult result = joints.drive("bras", JointCommand.target(0.6));    // APPLIED, ou le refus nommé
+JointView bras = joints.view("bras").orElseThrow();                    // position, force, rompu, consigne
+joints.release("bras");                                                 // rend le bras à sa source
+```
+
+Une commande porte une cible, une vitesse, une force maximale — une au moins — et remplace la précédente ; elle tient
+jusqu'à `release`, et se sauve avec l'assembly, par le nom du joint. Hors des bornes, elle est **refusée**, jamais
+tronquée. Le résultat dit pourquoi : joint inconnu, moteur sans `max_force` et `max_speed`, joint mené par un couplage,
+joint rompu, cible sur un moteur en vitesse, valeur non finie, hors bornes.
+
+**Par un contrôleur de véhicule**, pour le tick : `sortie.joint("bras", JointCommand.speed(0.5))`, et
+`vue.joint("bras")` pour le lire ([contrôleurs](addons/regler.fr.md#6-un-controleur-de-vehicule)). Une valeur hors
+bornes se borne ; un joint ou une grandeur que la fiche ne permet pas lève.
+
+**Qui l'emporte**, grandeur par grandeur : le contrôleur, puis l'API, puis la source de la fiche, puis la valeur
+déclarée.
+
+**Réglages par instance.** `joint.<nom>.max_force` (N·m, ou N pour une coulisse) et `joint.<nom>.max_speed` (rad/s ou
+m/s) sont des [paramètres](addons/regler.fr.md) : un vérin amélioré est un modificateur. La consigne s'y borne ; la
+rampe d'un servo, et la vitesse d'un moteur déclaré sans `speed`, les suivent.
+
+**Lire la consigne.** La source `joint.<nom>.command` donne la cible d'un servo ou la vitesse d'un moteur en vitesse,
+à l'API, aux contrôleurs et aux sources d'addon, au serveur et chez le conducteur. Une definition ne peut pas encore la
+nommer (une piste, un cadran), et un passager ne la reçoit donc pas : ce sera au prochain schéma.
+
+**Le conducteur la prédit.** Le client de celui qui conduit calcule la même consigne que le serveur. Les contrôleurs
+des remorques ne se prédisent pas. Seul un véhicule se prédit, et aucun véhicule n'a encore de racine fixe : le bras
+d'un engin réagit sur son châssis.
 
 ### Engrenages et crémaillères
 
@@ -919,8 +950,7 @@ aujourd'hui que côté natif : aucune API Java ni fonction de la frontière ne l
 
 ## Ce qui n'existe pas encore
 
-Commande d'un moteur par l'API et par un contrôleur, réglage de sa force et de sa vitesse par instance (ADR-216,
-tranche 2), animation qui mène un moteur (`drives_joint`, R-932, signalée au chargement), joints entre assemblies (C-48,
+Racine fixe d'un véhicule prédit (grue à pied), `joint.<nom>.command` nommée par une definition (ADR-216), animation qui mène un moteur (`drives_joint`, R-932, signalée au chargement), joints entre assemblies (C-48,
 M5), producteurs du grippage (C-42 en M6, action `jam_joint` en M7),
 chaîne de dommage et déformation (C-41..C-45, M6), pilotage des
 véhicules (M5).

@@ -43,6 +43,7 @@ axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), abse
 axion:thrusters compound niveau suivi de chaque propulseur direct, par nom (ADR-204 D8), absente sans propulseur
 axion:loads   compound  masse que l'API tient sur chaque charge portée, en kg, par nom (ADR-217 D7), absente sans elle
 axion:ballasts compound niveau de chaque ballast, de 0 à 1, par nom (ADR-213 D7), absente sans ballast
+axion:joint_commands compound commande que l'API tient sur chaque moteur de joint, par nom (ADR-216 D4), absente sans elle
 axion:nodes   compound  état de chaque node changé, par nom (ADR-174 D3), absente sans lui
 axion:scale   double    facteur d'échelle de l'instance (ADR-189 D4), de 0,1 à 10, absente : 1
 axion:scale_cause string  qui a demandé ce facteur (ADR-201 D3), espace:chemin, absente tant que personne ne l'a changé
@@ -98,6 +99,16 @@ de l'assembly : un sous-marin relu garde sa flottabilité, puis le niveau suit d
 que la definition ne déclare plus reste. Une valeur non finie ne se lit pas ; une autre est ramenée à [0, 1]. Un
 renommage `ballasts` des `migrations` la suit. Clé optionnelle du schéma 8 : un lecteur d'avant la garde, la réécrit et
 l'ignore (R-1710) — l'assembly y repart ballasts vides.
+
+### `axion:joint_commands`
+
+La commande qu'`Assembly.joints().drive` tient sur le moteur d'un joint (ADR-216 D2, D4) : un compound par nom de joint,
+qui porte en `double` les grandeurs commandées et elles seules — `target` (radians ou blocs, pour un servo), `speed`
+(rad/s ou m/s), `max_force` (N·m ou N). Écrite tant que l'API en tient une, retirée sinon ; celle d'un joint que la
+definition ne commande plus reste. Une valeur non finie ne se lit pas, un joint sans aucune valeur non plus ; au-delà des
+paramètres `joint.<nom>.max_force` et `max_speed` de l'instance, la consigne s'y borne. Un renommage `joints` des
+`migrations` la suit. La rampe d'un servo est à `axion:joint_motors`. Clé optionnelle du schéma 8 : un lecteur d'avant la
+garde, la réécrit et l'ignore (R-1710) — le moteur y suit sa source ou sa definition.
 
 ### `axion:scale`
 
@@ -165,7 +176,7 @@ l'état a été écrit (ADR-175 D3), réécrites à chaque sauvegarde. À la lec
 
 - un état d'une révision antérieure à celle de la definition est mené jusqu'à elle par ses `migrations`, dont le `from`
   va de la révision gardée à la courante : elles **renomment** ce que l'état nomme — les corps et l'état des nodes
-  (`nodes`), les joints, les variables et leurs sièges, les sockets des attaches, les paramètres des modificateurs, les
+  (`nodes`), les joints (et les commandes de `joint_commands`), les variables et leurs sièges, les sockets des attaches, les paramètres des modificateurs, les
   réserves d'énergie (`stores`, schéma 8), les propulseurs (`thrusters`) et les charges portées (`loads`, ADR-217) —, et
   rien d'autre ;
 - un contenu qui a changé sans nouvelle révision, ou un état d'une révision plus récente, se restaure par nom (D2) et

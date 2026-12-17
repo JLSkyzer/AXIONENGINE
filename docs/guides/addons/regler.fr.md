@@ -29,6 +29,7 @@ chaque changement d'AXION.
 | `thruster.<nom>.max_thrust` | N | la poussée à pleine commande d'un [propulseur](vehicule.md#les-propulseurs), de 0 (exclu) à 10 000 000 |
 | `load.<nom>.max_mass` | kg | la masse pleine d'une [charge portée](../PHYSICS.md#charges-portees), de 0 (exclu) à 1 000 000 — toute definition qui la déclare |
 | `water.drag.side`, `water.drag.vertical`, `water.drag.forward`, `water.damping` | m², s⁻¹ | la traînée [dans l'eau](../PHYSICS.md#leau) sur chaque axe du corps, de 0 à 10 000, et son amortissement, de 0 à 100 — une definition qui déclare `water.drag` ou `water.damping` |
+| `joint.<nom>.max_force`, `joint.<nom>.max_speed` | N·m ou N ; rad/s ou m/s | la force et la vitesse les plus fortes d'un [moteur de joint commandé](../PHYSICS.md#moteurs-commandes), à partir de 0 — toute definition qui en a un |
 | `balance.assist`, `balance.max_torque` | ×, N·m | l'[équilibre d'un deux-roues](vehicule.md#un-deux-roues-lequilibre) : son facteur, de 0 (plus rien ne le tient) à 1 (la fiche), et son couple le plus fort, de 0 à 1 000 000 |
 
 **Un objet n'a que les paramètres que sa fiche déclare.** `mass` n'existe que si la fiche déclare `physics.mass`. Les
@@ -223,6 +224,7 @@ Ce qu'il **écrit** (`ControllerOutput`), pour ce tick seulement :
 | `variable(nom, valeur)` | une variable du véhicule, dans ses bornes : c'est là que vit l'état de ton contrôleur, sauvegardé et envoyé aux joueurs |
 | `force(corps, force, point, repère)` | une force en N sur un corps de `bodies` (`null` : le corps racine), en un point ou au centre de masse (`point` `null`) |
 | `torque(corps, couple, repère)` | un couple en N·m sur ce corps |
+| `joint(nom, commande)` | la cible, la vitesse ou la force d'un [moteur de joint](../PHYSICS.md#moteurs-commandes) ; elle l'emporte sur l'API et la fiche, grandeur par grandeur, et `vue.joint(nom)` lit le joint |
 
 Une force et un couple valent les sous-pas du tick, puis s'oublient : un contrôleur qui pousse en continu les redonne à
 chaque tick. Le **repère** dit où ils vivent : `Frame.LOCAL`, celui du corps (son node racine), qui tourne avec lui à

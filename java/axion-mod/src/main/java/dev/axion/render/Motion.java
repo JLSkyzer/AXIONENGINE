@@ -513,14 +513,77 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      * @param force la force qu'il transmet, en newtons, {@code NaN} inconnue
      * @param torque le couple qu'il transmet, en newtons-mètres, {@code NaN} inconnu
      * @param bits {@link #BROKEN} et {@link #JAMMED}, ceux que les snapshots portent
+     * @param setpoint la consigne que son moteur applique, {@code null} sans moteur commandé ou inconnue (ADR-216 D4)
      */
-    public record Joint(float position, float velocity, float force, float torque, int bits) {
+    public record Joint(float position, float velocity, float force, float torque, int bits, Setpoint setpoint) {
+
+        /** Un joint sans consigne connue. */
+        public Joint(float position, float velocity, float force, float torque, int bits) {
+            this(position, velocity, force, torque, bits, null);
+        }
 
         /** Le joint est rompu. */
         public static final int BROKEN = 1;
 
         /** Le joint est grippé. */
         public static final int JAMMED = 2;
+    }
+
+    /**
+     * La consigne qu'un moteur de joint applique (ADR-216 D4).
+     *
+     * @param target cible d'un servo, {@code NaN} pour un moteur en vitesse
+     * @param speed vitesse commandée, ou celle de la rampe d'un servo
+     * @param maxForce force ou couple maximal
+     */
+    public record Setpoint(float target, float speed, float maxForce) {
+
+        /** {@return ce que lit {@code joint.<nom>.command} : la cible d'un servo, la vitesse d'un moteur en vitesse} */
+        public float command() {
+            return Float.isNaN(target) ? speed : target;
+        }
+    }
+
+    /**
+     * {@return ce mouvement, avec la consigne qu'applique le moteur de chaque joint (ADR-216 D4)} Un joint rompu n'en a
+     * plus ; un rang hors des joints est ignoré.
+     *
+     * @param setpoints la consigne de chaque joint commandé, par rang dans la definition
+     */
+    public Motion withSetpoints(java.util.Map<Integer, Setpoint> setpoints) {
+        if (setpoints.isEmpty()) {
+            return this;
+        }
+        List<Joint> all = new java.util.ArrayList<>(joints);
+        for (int rank = 0; rank < all.size(); rank++) {
+            Setpoint setpoint = setpoints.get(rank);
+            Joint joint = all.get(rank);
+            if (setpoint != null && joint != null && (joint.bits() & Joint.BROKEN) == 0) {
+                all.set(rank, new Joint(joint.position(), joint.velocity(), joint.force(), joint.torque(), joint.bits(),
+                        setpoint));
+            }
+        }
+        return new Motion(bodies, all, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads,
+                bogies, water, surfaces, envelopes);
+    }
+
+    /**
+     * {@return la consigne de chaque moteur commandé, par rang de joint, telle que {@link #withSetpoints} la prend}
+     *
+     * @param motors les moteurs commandés
+     * @param orders leurs consignes, dans le même ordre ; {@code null} sans
+     */
+    public static java.util.Map<Integer, Setpoint> setpoints(List<dev.axion.definition.JointMotors.Motor> motors,
+            dev.axion.definition.JointMotors.Order[] orders) {
+        if (orders == null || orders.length == 0 || orders.length != motors.size()) {
+            return java.util.Map.of();
+        }
+        java.util.Map<Integer, Setpoint> setpoints = new java.util.HashMap<>();
+        for (int i = 0; i < orders.length; i++) {
+            setpoints.put(orders[i].joint(), new Setpoint(motors.get(i).servo() ? orders[i].target() : Float.NaN,
+                    orders[i].speed(), orders[i].maxForce()));
+        }
+        return setpoints;
     }
 
     /**

@@ -91,4 +91,19 @@ public interface ControllerOutput {
     default void torque(String body, net.minecraft.world.phys.Vec3 torque, Frame frame) {
         throw new UnsupportedOperationException("torque : cette sortie ne tourne pas de corps");
     }
+
+    /**
+     * Commande le moteur d'un joint du véhicule pour ce tick (CAP-77, ADR-216 D2). Grandeur par grandeur, elle
+     * l'emporte sur la commande de l'API, sur la source déclarée et sur la definition ; les commandes de plusieurs
+     * contrôleurs sur un joint se fusionnent, la dernière l'emportant par grandeur. Une valeur hors des bornes du moteur
+     * est bornée ; un joint rompu n'en fait rien.
+     *
+     * @param name le nom du joint dans {@code joints}
+     * @param command les grandeurs commandées
+     * @throws IllegalArgumentException pour un joint inconnu, sans moteur commandable ou qui suit un couplage, une cible
+     *     sur un moteur en vitesse, ou une valeur non finie
+     */
+    default void joint(String name, dev.axion.api.assembly.JointCommand command) {
+        throw new UnsupportedOperationException("joint : cette sortie ne commande pas les joints");
+    }
 }

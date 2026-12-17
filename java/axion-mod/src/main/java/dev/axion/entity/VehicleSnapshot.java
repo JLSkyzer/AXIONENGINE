@@ -192,6 +192,12 @@ public final class VehicleSnapshot implements VehicleView {
     }
 
     @Override
+    public dev.axion.api.assembly.JointView joint(String name) {
+        Objects.requireNonNull(name, "name");
+        return bodies().joint(name);
+    }
+
+    @Override
     public dev.axion.api.vehicle.BodyView body() {
         return bodies().body(null);
     }

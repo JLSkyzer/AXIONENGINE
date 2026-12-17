@@ -4,15 +4,26 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import dev.axion.api.assembly.JointCommand;
+import dev.axion.api.assembly.JointResult;
+import dev.axion.api.assembly.Parameters;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.OptionalDouble;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
 
 /**
  * Les moteurs de joints commandés d'une definition (CAP-77, ADR-216 D1, D2) : ceux qui déclarent {@code max_force} et
- * {@code max_speed}, leurs bornes, les sources qui les commandent, et la consigne qui en sort. Logique pure, sans Forge.
+ * {@code max_speed}, leurs bornes, ce qui les commande — contrôleur, API, source, definition, dans cet ordre et grandeur
+ * par grandeur — et la consigne qui en sort. Logique pure, sans Forge : le serveur et le client qui prédit calculent la
+ * même.
  */
 public final class JointMotors {
 
@@ -38,15 +49,17 @@ public final class JointMotors {
      * @param maximum borne haute de la cible
      * @param target cible déclarée ; 0 pour un moteur en vitesse
      * @param speed vitesse déclarée d'un moteur en vitesse ; {@code maxSpeed} pour la rampe d'un servo
-     * @param maxSpeed vitesse maximale
-     * @param maxForce force ou couple maximal
+     * @param maxSpeed vitesse maximale déclarée
+     * @param maxForce force ou couple maximal déclaré
      * @param targetLink ce qui commande la cible, ou {@code null}
      * @param speedLink ce qui commande la vitesse, ou {@code null}
      * @param forceLink ce qui commande la force, ou {@code null}
+     * @param follows vrai si sa vitesse déclarée est son maximum, et le suit quand l'instance le règle : un servo, ou un
+     *     moteur en vitesse sans {@code speed}
      */
     public record Motor(int joint, String name, boolean servo, boolean wraps, double minimum, double maximum,
             double target, double speed, double maxSpeed, double maxForce, Link targetLink, Link speedLink,
-            Link forceLink) {
+            Link forceLink, boolean follows) {
 
         /** {@return vrai si une source commande l'une de ses grandeurs} */
         public boolean linked() {
@@ -63,6 +76,125 @@ public final class JointMotors {
      * @param maxForce force ou couple maximal
      */
     public record Order(int joint, float target, float speed, float maxForce) {}
+
+    /**
+     * Les joints d'une definition tels qu'une commande les juge.
+     *
+     * @param names les noms des joints, dans l'ordre de la definition
+     * @param motors les moteurs commandables, par nom de joint
+     * @param followers les joints qui en suivent un autre par un couplage
+     */
+    public record Table(List<String> names, Map<String, Motor> motors, Set<String> followers) {
+
+        /** Copie les collections. */
+        public Table {
+            names = List.copyOf(names);
+            motors = Map.copyOf(motors);
+            followers = Set.copyOf(followers);
+        }
+
+        /** Une definition sans joint. */
+        public static final Table EMPTY = new Table(List.of(), Map.of(), Set.of());
+
+        /**
+         * {@return la table d'une definition acceptée}
+         *
+         * @param root la definition
+         */
+        public static Table of(JsonObject root) {
+            if (!(root.get("joints") instanceof JsonArray joints)) {
+                return EMPTY;
+            }
+            List<String> names = new ArrayList<>();
+            java.util.Set<String> followers = new java.util.HashSet<>();
+            for (JsonElement element : joints) {
+                if (element instanceof JsonObject joint && joint.get("name") instanceof JsonPrimitive name) {
+                    names.add(name.getAsString());
+                    if (follows(root, name.getAsString())) {
+                        followers.add(name.getAsString());
+                    }
+                }
+            }
+            Map<String, Motor> motors = new LinkedHashMap<>();
+            JointMotors.of(root).forEach(motor -> motors.putIfAbsent(motor.name(), motor));
+            return new Table(names, motors, followers);
+        }
+
+        /**
+         * {@return ce qui interdit de commander ce joint ainsi, quel que soit son état ; {@code null} si rien} Les bornes
+         * et la rupture ne s'y jugent pas : la sortie d'un contrôleur, signal continu, se borne.
+         *
+         * @param name nom du joint
+         * @param command la commande
+         */
+        public JointResult refusal(String name, JointCommand command) {
+            JointResult refused = holding(name);
+            if (refused != null) {
+                return refused;
+            }
+            if (!finite(command.target()) || !finite(command.speed()) || !finite(command.maxForce())) {
+                return JointResult.NOT_FINITE;
+            }
+            return command.target().isPresent() && !motors.get(name).servo() ? JointResult.NOT_A_SERVO : null;
+        }
+
+        /**
+         * {@return ce qui interdit de tenir une commande sur ce joint ; {@code null} si rien}
+         *
+         * @param name nom du joint
+         */
+        public JointResult holding(String name) {
+            if (!names.contains(name)) {
+                return JointResult.UNKNOWN_JOINT;
+            }
+            if (!motors.containsKey(name)) {
+                return JointResult.NOT_COMMANDABLE;
+            }
+            return followers.contains(name) ? JointResult.COUPLED_FOLLOWER : null;
+        }
+
+        /**
+         * {@return ce que devient une commande explicite de l'API} Hors des bornes de l'instance, elle est refusée, jamais
+         * tronquée ; {@link JointResult#APPLIED} sinon.
+         *
+         * @param name nom du joint
+         * @param command la commande
+         * @param broken le joint est rompu
+         * @param parameters la valeur d'un paramètre de l'instance, {@code NaN} s'il n'existe pas
+         */
+        public JointResult judge(String name, JointCommand command, boolean broken,
+                ToDoubleFunction<String> parameters) {
+            JointResult refused = refusal(name, command);
+            if (refused != null) {
+                return refused;
+            }
+            if (broken) {
+                return JointResult.BROKEN;
+            }
+            Motor motor = motors.get(name);
+            double maxSpeed = bound(parameters, Parameters.jointMaxSpeed(name), motor.maxSpeed());
+            double maxForce = bound(parameters, Parameters.jointMaxForce(name), motor.maxForce());
+            double slowest = motor.servo() ? 0.0 : -maxSpeed;
+            boolean within = (command.target().isEmpty() || reachable(motor, command.target().getAsDouble()))
+                    && (command.speed().isEmpty() || within(command.speed().getAsDouble(), slowest, maxSpeed))
+                    && (command.maxForce().isEmpty() || within(command.maxForce().getAsDouble(), 0.0, maxForce));
+            return within ? JointResult.APPLIED : JointResult.OUT_OF_BOUNDS;
+        }
+
+        private static boolean finite(OptionalDouble value) {
+            return value.isEmpty() || Double.isFinite(value.getAsDouble());
+        }
+
+        /** Une rotation sans limites atteint tout angle ; sinon la cible tient dans les limites et dans un flottant. */
+        private static boolean reachable(Motor motor, double target) {
+            return motor.wraps() || within(target, Math.max(motor.minimum(), -Float.MAX_VALUE),
+                    Math.min(motor.maximum(), Float.MAX_VALUE));
+        }
+
+        private static boolean within(double value, double minimum, double maximum) {
+            return value >= minimum && value <= maximum;
+        }
+    }
 
     /**
      * {@return les moteurs commandés d'une definition, dans l'ordre de ses joints}
@@ -92,15 +224,17 @@ public final class JointMotors {
             boolean wraps = !limited && joint.get("type") instanceof JsonPrimitive type
                     && "revolute".equals(type.getAsString());
             double maxSpeed = motor.get("max_speed").getAsDouble();
+            boolean follows = servo || !motor.has("speed");
             JsonObject command = motor.get("command") instanceof JsonObject declared ? declared : new JsonObject();
             motors.add(new Motor(rank,
                     joint.get("name") instanceof JsonPrimitive name ? name.getAsString() : "",
                     servo, wraps, minimum, maximum,
                     servo ? motor.get("target").getAsDouble() : 0.0,
-                    servo || !motor.has("speed") ? maxSpeed : motor.get("speed").getAsDouble(),
+                    follows ? maxSpeed : motor.get("speed").getAsDouble(),
                     maxSpeed,
                     motor.get("max_force").getAsDouble(),
-                    link(command.get("target")), link(command.get("speed")), link(command.get("max_force"))));
+                    link(command.get("target")), link(command.get("speed")), link(command.get("max_force")),
+                    follows));
         }
         return List.copyOf(motors);
     }
@@ -115,6 +249,27 @@ public final class JointMotors {
     }
 
     /**
+     * Ajoute les paramètres d'instance de chaque moteur commandé (ADR-216 D4) : {@code joint.<nom>.max_force} et
+     * {@code joint.<nom>.max_speed}, à la base que la definition déclare.
+     *
+     * @param root la definition
+     * @param found la table en construction
+     */
+    static void parameters(JsonObject root, List<Tuning.Parameter> found) {
+        for (Motor motor : of(root)) {
+            boolean slides = root.getAsJsonArray("joints").get(motor.joint()).getAsJsonObject()
+                    .get("type") instanceof JsonPrimitive type && "prismatic".equals(type.getAsString());
+            found.add(parameter(Parameters.jointMaxForce(motor.name()), slides ? "N" : "N·m", motor.maxForce()));
+            found.add(parameter(Parameters.jointMaxSpeed(motor.name()), slides ? "m/s" : "rad/s", motor.maxSpeed()));
+        }
+    }
+
+    private static Tuning.Parameter parameter(String name, String unit, double base) {
+        return new Tuning.Parameter(name, unit, base,
+                new Parameters.Range(0.0, true, Float.MAX_VALUE, true), Tuning.unbounded());
+    }
+
+    /**
      * {@return la consigne que la definition déclare : celle d'un moteur que rien ne commande encore}
      *
      * @param motor le moteur
@@ -124,34 +279,100 @@ public final class JointMotors {
     }
 
     /**
-     * {@return la consigne d'un moteur à cet instant} Chaque grandeur liée se lit à sa source, puis se borne à ce que la
-     * definition déclare ; une grandeur sans source garde sa valeur déclarée. Une valeur illisible ou non finie est
-     * ignorée et sa source rapportée : la grandeur garde celle de {@code previous}.
+     * {@return la consigne d'un moteur à cet instant} Grandeur par grandeur : ce qu'un contrôleur commande, sinon l'API,
+     * sinon sa source, sinon la valeur déclarée ; le tout borné aux maximums de l'instance et aux limites du joint. Une
+     * source recouverte ne se lit pas. Une valeur illisible ou non finie est ignorée et sa source rapportée : la
+     * grandeur garde celle de {@code previous}.
      *
      * @param motor le moteur
      * @param previous sa consigne précédente
+     * @param maxForce la force maximale de l'instance
+     * @param maxSpeed la vitesse maximale de l'instance
+     * @param api la commande que l'API tient, ou {@code null}
+     * @param controller celle des contrôleurs pour ce tick, ou {@code null}
      * @param sources lit une source par son nom
      * @param ignored reçoit le nom de chaque source ignorée
      */
-    public static Order resolve(Motor motor, Order previous, ToDoubleFunction<String> sources,
-            Consumer<String> ignored) {
+    public static Order resolve(Motor motor, Order previous, double maxForce, double maxSpeed, JointCommand api,
+            JointCommand controller, ToDoubleFunction<String> sources, Consumer<String> ignored) {
         float target = (float) motor.target();
-        float speed = (float) motor.speed();
-        float maxForce = (float) motor.maxForce();
-        if (motor.targetLink() != null && motor.servo()) {
-            Double value = read(motor.targetLink(), sources, ignored);
-            target = value == null ? previous.target() : target(motor, value);
+        if (motor.servo()) {
+            Double wanted = wanted(commanded(controller, api, JointCommand::target), motor.targetLink(),
+                    previous.target(), sources, ignored);
+            target = wanted == null ? target : target(motor, wanted);
         }
-        if (motor.speedLink() != null) {
-            Double value = read(motor.speedLink(), sources, ignored);
-            double least = motor.servo() ? 0.0 : -motor.maxSpeed();
-            speed = value == null ? previous.speed() : (float) clamp(value, least, motor.maxSpeed());
+        Double speed = wanted(commanded(controller, api, JointCommand::speed), motor.speedLink(), previous.speed(),
+                sources, ignored);
+        Double force = wanted(commanded(controller, api, JointCommand::maxForce), motor.forceLink(),
+                previous.maxForce(), sources, ignored);
+        double declared = motor.follows() ? maxSpeed : motor.speed();
+        return new Order(motor.joint(), target,
+                (float) clamp(speed == null ? declared : speed, motor.servo() ? 0.0 : -maxSpeed, maxSpeed),
+                (float) clamp(force == null ? maxForce : force, 0.0, maxForce));
+    }
+
+    /** {@return ce qu'un contrôleur, sinon l'API, commande d'une grandeur ; {@code null} sans} */
+    private static Double commanded(JointCommand controller, JointCommand api,
+            Function<JointCommand, OptionalDouble> quantity) {
+        for (JointCommand command : new JointCommand[] {controller, api}) {
+            if (command != null && quantity.apply(command).isPresent()) {
+                return quantity.apply(command).getAsDouble();
+            }
         }
-        if (motor.forceLink() != null) {
-            Double value = read(motor.forceLink(), sources, ignored);
-            maxForce = value == null ? previous.maxForce() : (float) clamp(value, 0.0, motor.maxForce());
+        return null;
+    }
+
+    /** {@return la grandeur commandée, sinon celle de sa source, sinon {@code null} : la valeur déclarée} */
+    private static Double wanted(Double commanded, Link link, float previous, ToDoubleFunction<String> sources,
+            Consumer<String> ignored) {
+        if (commanded != null || link == null) {
+            return commanded;
         }
-        return new Order(motor.joint(), target, speed, maxForce);
+        Double value = read(link, sources, ignored);
+        return value == null ? (double) previous : value;
+    }
+
+    /**
+     * {@return la consigne de chaque moteur commandé d'une assembly à cet instant, dans l'ordre de {@code motors}}
+     *
+     * @param motors ses moteurs commandés
+     * @param previous leurs consignes précédentes, ou {@code null} : un corps neuf, qui part de la definition
+     * @param parameters la valeur d'un paramètre de l'instance, {@code NaN} s'il n'existe pas
+     * @param api les commandes que l'API tient, par nom de joint
+     * @param controllers les commandes des contrôleurs pour ce tick, par nom de joint
+     * @param sources construit le lecteur des sources, à la première lecture
+     * @param ignored reçoit le nom de chaque source ignorée
+     */
+    public static Order[] orders(List<Motor> motors, Order[] previous, ToDoubleFunction<String> parameters,
+            Map<String, JointCommand> api, Map<String, JointCommand> controllers,
+            Supplier<ToDoubleFunction<String>> sources, Consumer<String> ignored) {
+        boolean fresh = previous == null || previous.length != motors.size();
+        ToDoubleFunction<String> lazy = new ToDoubleFunction<>() {
+            private ToDoubleFunction<String> read;
+
+            @Override
+            public double applyAsDouble(String name) {
+                if (read == null) {
+                    read = sources.get();
+                }
+                return read.applyAsDouble(name);
+            }
+        };
+        Order[] orders = new Order[motors.size()];
+        for (int i = 0; i < orders.length; i++) {
+            Motor motor = motors.get(i);
+            orders[i] = resolve(motor, fresh ? initial(motor) : previous[i],
+                    bound(parameters, Parameters.jointMaxForce(motor.name()), motor.maxForce()),
+                    bound(parameters, Parameters.jointMaxSpeed(motor.name()), motor.maxSpeed()),
+                    api.get(motor.name()), controllers.get(motor.name()), lazy, ignored);
+        }
+        return orders;
+    }
+
+    /** {@return le maximum de l'instance : son paramètre s'il existe, sinon ce que la definition déclare} */
+    private static double bound(ToDoubleFunction<String> parameters, String name, double declared) {
+        double value = parameters.applyAsDouble(name);
+        return Double.isFinite(value) ? Math.max(0.0, value) : declared;
     }
 
     /** {@return ce que lit un lien, à son échelle ; {@code null}, sa source rapportée, sans valeur finie} */

@@ -165,7 +165,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      * La consigne de chaque moteur de joint commandé partie au natif (ADR-216 D3), par assembly dont le corps la
      * connaît ; une source illisible ne se dit qu'une fois par definition.
      */
-    private final Map<Integer, dev.axion.definition.JointMotors.Order[]> motorsSent = new HashMap<>();
+    private final dev.axion.physics.MotorSync motorsSent = new dev.axion.physics.MotorSync();
     private final Set<String> motorSourcesIgnored = new HashSet<>();
 
     /**
@@ -657,7 +657,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             thrustersSent.remove(cmd.index());
             surfacesSent.remove(cmd.index());
             envelopesSent.remove(cmd.index());
-            motorsSent.remove(cmd.index());
+            motorsSent.forget(cmd.index());
             loadsSent.forget(cmd.index());
             waterSent.forget(cmd.index());
             propellersSent.forget(cmd.index());
@@ -787,6 +787,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      */
     private void control(SimCommandStream stream) {
         ledger.forEachBody((index, assembly) -> {
+            // ADR-216 D2 : la commande d'un contrôleur vaut son tick.
+            assembly.controllerJoints(Map.of());
             List<dev.axion.definition.VehicleExtensions.Controller> attached = assembly.runnableControllers();
             // ADR-204 D2 : un propulseur lié à une source se commande ici, sur l'état du début du tick, comme un
             // contrôleur.
@@ -827,7 +829,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 return;
             }
             dev.axion.entity.ControllerRunner.Outcome outcome = controllers.run(attached, view,
-                    assembly.declaredBodyNames());
+                    assembly.declaredBodyNames(), assembly.jointTable());
             assembly.applyControl(outcome);
             // ADR-204 D7 : les forces valent le prochain pas, et s'oublient ; elles partent à chaque tick où il y en a.
             if (!outcome.forces().isEmpty()) {
@@ -954,9 +956,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     }
 
     /**
-     * Calcule la consigne de chaque moteur de joint commandé et pousse au natif celles qui ont changé (ADR-216 D3) :
-     * {@code SET_JOINT_MOTORS}. Le premier envoi à un corps les porte toutes, avec la position que la sauvegarde ou le
-     * corps précédent leur a laissée.
+     * Calcule la consigne de chaque moteur de joint commandé — contrôleur, API, source, definition (ADR-216 D2) — et
+     * pousse au natif celles qui ont changé (D3) : {@code SET_JOINT_MOTORS}. Le premier envoi à un corps les porte
+     * toutes, avec la position que la sauvegarde ou le corps précédent leur a laissée.
      */
     private void motors(SimCommandStream stream) {
         if (!joints) {
@@ -965,39 +967,19 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         ledger.forEachBody((index, assembly) -> {
             List<dev.axion.definition.JointMotors.Motor> motors = assembly.commandedMotors();
             if (motors.isEmpty()) {
+                assembly.appliedJointOrders(new dev.axion.definition.JointMotors.Order[0]);
                 return;
             }
-            dev.axion.definition.JointMotors.Order[] sent = motorsSent.get(index);
-            boolean first = sent == null || sent.length != motors.size();
-            dev.axion.definition.JointMotors.Order[] orders =
-                    new dev.axion.definition.JointMotors.Order[motors.size()];
-            java.util.function.ToDoubleFunction<String> sources = null;
-            List<SimCommandStream.JointMotor> changed = new ArrayList<>();
-            for (int i = 0; i < motors.size(); i++) {
-                dev.axion.definition.JointMotors.Motor motor = motors.get(i);
-                dev.axion.definition.JointMotors.Order previous =
-                        first ? dev.axion.definition.JointMotors.initial(motor) : sent[i];
-                orders[i] = previous;
-                if (motor.linked()) {
-                    if (sources == null) {
-                        sources = assembly.sources();
-                    }
-                    orders[i] = dev.axion.definition.JointMotors.resolve(motor, previous, sources, source -> {
+            dev.axion.definition.JointMotors.Order[] orders = dev.axion.definition.JointMotors.orders(motors,
+                    motorsSent.last(index), AxionEntity.parameterReader(assembly.parameters()),
+                    assembly.heldJointCommands(), assembly.controllerJoints(), () -> assembly.sources(), source -> {
                         if (motorSourcesIgnored.add(assembly.definitionId() + ' ' + source)) {
                             LOGGER.warn("AXION : {} — la source « {} » d'un moteur de joint ne se lit pas ou n'est pas"
                                     + " finie ; la consigne précédente tient", assembly.definitionId(), source);
                         }
                     });
-                }
-                if (first || !orders[i].equals(previous)) {
-                    changed.add(new SimCommandStream.JointMotor(motor.joint(), orders[i].target(), orders[i].speed(),
-                            orders[i].maxForce(), first ? assembly.jointMotorPosition(motor.joint()) : Float.NaN));
-                }
-            }
-            if (!changed.isEmpty()) {
-                stream.setJointMotors(index, GENERATION, changed);
-            }
-            motorsSent.put(index, orders);
+            motorsSent.send(stream, index, GENERATION, orders, assembly::jointMotorPosition);
+            assembly.appliedJointOrders(orders);
         });
     }
 
@@ -1658,6 +1640,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         driveSent.clear();
         pilotedSent.clear();
         torquesSent.clear();
+        motorsSent.clear();
         parametersSent.clear();
         speedSent.clear();
         distanceScaleSent.clear();

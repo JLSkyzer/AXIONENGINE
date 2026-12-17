@@ -2,6 +2,9 @@ package dev.axion.forge;
 
 import com.mojang.logging.LogUtils;
 import dev.axion.api.assembly.CustomData;
+import dev.axion.api.assembly.JointCommand;
+import dev.axion.api.assembly.JointResult;
+import dev.axion.api.assembly.JointView;
 import dev.axion.asset.Anatomy;
 import dev.axion.asset.DefinitionCompiler;
 import dev.axion.camera.ViewRig;
@@ -112,9 +115,22 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** La position du moteur commandé de chaque joint (ADR-216 D4), {@code NaN} sans (serveur). */
     private float[] jointMotorPosition = new float[0];
 
-    /** Les moteurs commandés de la definition lue, et cette definition (ADR-216). */
+    /** Les moteurs commandés de la definition lue, ses joints tels qu'une commande les juge, et cette definition (ADR-216). */
     private List<dev.axion.definition.JointMotors.Motor> commandedMotors = List.of();
+    private dev.axion.definition.JointMotors.Table jointTable = dev.axion.definition.JointMotors.Table.EMPTY;
     private Definition commandedDefinition;
+
+    /**
+     * La commande que l'API tient sur chaque joint, par nom (serveur, ADR-216 D2) ; gardée par nom, celle d'un joint que
+     * la definition ne commande plus comprise.
+     */
+    private final Map<String, JointCommand> heldJointCommands = new java.util.TreeMap<>();
+
+    /** Les commandes des contrôleurs pour ce tick, par nom de joint (serveur) ; vide sans contrôleur. */
+    private Map<String, JointCommand> controllerJoints = Map.of();
+
+    /** La consigne que chaque moteur commandé applique, par rang de joint (serveur, ADR-216 D4). */
+    private Map<Integer, dev.axion.render.Motion.Setpoint> jointSetpoints = Map.of();
 
     /** Les charges portées de la definition lue, et cette definition (ADR-217 D7). */
     private List<dev.axion.definition.Loads.Load> declaredLoads = List.of();
@@ -1097,13 +1113,128 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /** {@return les moteurs commandés de la definition que l'instance lit (ADR-216 D1) ; vide sans definition} */
-    List<dev.axion.definition.JointMotors.Motor> commandedMotors() {
+    public List<dev.axion.definition.JointMotors.Motor> commandedMotors() {
+        readJoints();
+        return commandedMotors;
+    }
+
+    /** {@return les joints de la definition tels qu'une commande les juge ; aucun sans definition} */
+    public dev.axion.definition.JointMotors.Table jointTable() {
+        readJoints();
+        return jointTable;
+    }
+
+    private void readJoints() {
         Definition definition = document();
         if (definition != commandedDefinition) {
             commandedDefinition = definition;
             commandedMotors = definition == null ? List.of() : dev.axion.definition.JointMotors.of(definition.root());
+            jointTable = definition == null ? dev.axion.definition.JointMotors.Table.EMPTY
+                    : dev.axion.definition.JointMotors.Table.of(definition.root());
         }
-        return commandedMotors;
+    }
+
+    /**
+     * {@return un joint à cet instant (serveur, ADR-216 D2) ; vide si la definition ne le déclare pas}
+     *
+     * @param name son nom
+     */
+    java.util.Optional<JointView> jointView(String name) {
+        Definition definition = document();
+        return definition == null ? java.util.Optional.empty()
+                : dev.axion.render.SourceReader.view(definition.root(), serverMotion(), name);
+    }
+
+    /**
+     * Commande le moteur d'un joint par l'API (serveur, ADR-216 D2) : la commande remplace celle qu'elle tenait, et vaut
+     * au tick qui suit.
+     *
+     * @param name le nom du joint
+     * @param command les grandeurs commandées
+     * @return ce qu'elle est devenue ; refusée, rien ne change
+     */
+    JointResult driveJoint(String name, JointCommand command) {
+        AuthoritativeThread.require();
+        dev.axion.definition.JointMotors.Table table = jointTable();
+        int rank = table.names().indexOf(name);
+        boolean broken = rank >= 0 && rank < jointFlags.length && (jointFlags[rank] & JointState.BROKEN) != 0;
+        JointResult result = table.judge(name, command, broken, parameterReader(parameters()));
+        if (result == JointResult.APPLIED) {
+            heldJointCommands.put(name, command);
+            announceJointCommands();
+        }
+        return result;
+    }
+
+    /**
+     * Rend un joint aux sources et à la definition (serveur, ADR-216 D2).
+     *
+     * @param name le nom du joint
+     * @return {@link JointResult#RELEASED}, {@link JointResult#NOT_HELD}, ou le refus
+     */
+    JointResult releaseJoint(String name) {
+        AuthoritativeThread.require();
+        JointResult refused = jointTable().holding(name);
+        if (refused != null) {
+            return refused;
+        }
+        if (heldJointCommands.remove(name) == null) {
+            return JointResult.NOT_HELD;
+        }
+        announceJointCommands();
+        return JointResult.RELEASED;
+    }
+
+    /** {@return les commandes que l'API tient, par nom de joint (serveur)} */
+    Map<String, JointCommand> heldJointCommands() {
+        return heldJointCommands;
+    }
+
+    /** {@return les commandes de l'API que le serveur a annoncées, par nom de joint : celles du monde prédit} */
+    public Map<String, JointCommand> announcedJointCommands() {
+        return AssemblyTags.jointCommandsOf(entityData.get(JOINT_COMMANDS));
+    }
+
+    private void announceJointCommands() {
+        if (!level().isClientSide()) {
+            entityData.set(JOINT_COMMANDS, AssemblyTags.jointCommandsTag(heldJointCommands));
+        }
+    }
+
+    /** {@return les commandes des contrôleurs pour ce tick, par nom de joint (serveur)} */
+    Map<String, JointCommand> controllerJoints() {
+        return controllerJoints;
+    }
+
+    /**
+     * Retient les commandes des contrôleurs pour ce tick (serveur, ADR-216 D2).
+     *
+     * @param joints la commande de chaque joint, par nom
+     */
+    void controllerJoints(Map<String, JointCommand> joints) {
+        controllerJoints = joints;
+    }
+
+    /**
+     * Retient la consigne que chaque moteur commandé applique à ce tick (serveur, ADR-216 D4).
+     *
+     * @param orders leurs consignes, dans l'ordre des moteurs commandés
+     */
+    void appliedJointOrders(dev.axion.definition.JointMotors.Order[] orders) {
+        jointSetpoints = dev.axion.render.Motion.setpoints(commandedMotors(), orders);
+    }
+
+    /**
+     * {@return la valeur composée d'un paramètre de l'instance par son nom, {@code NaN} s'il n'existe pas}
+     *
+     * @param table les paramètres, {@code null} sans
+     */
+    public static java.util.function.ToDoubleFunction<String> parameterReader(
+            dev.axion.entity.AssemblyParameters table) {
+        return name -> {
+            int index = table == null ? -1 : table.tuning().indexOf(name);
+            return index < 0 ? Double.NaN : table.value(index);
+        };
     }
 
     /**
@@ -1169,6 +1300,13 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** Clé des masses dans {@link #BALLASTS}. */
     private static final String BALLAST_MASSES_KEY = "m";
+
+    /**
+     * Les commandes que l'API tient sur les joints (ADR-216 D3), à la forme de {@code axion:joint_commands} : posées au
+     * serveur, annoncées au client qui prédit la même consigne.
+     */
+    private static final EntityDataAccessor<CompoundTag> JOINT_COMMANDS =
+            SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.COMPOUND_TAG);
 
     /** La vitesse maximale effective de l'instance, en m/s (ADR-211 D7) : posée au serveur, annoncée au client. */
     private static final EntityDataAccessor<Float> SPEED_LIMIT =
@@ -1296,6 +1434,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         entityData.define(LOAD_MASSES, new CompoundTag());
         entityData.define(BALLASTS, new CompoundTag());
         entityData.define(OWN_DISTANCE_SCALE, new CompoundTag());
+        entityData.define(JOINT_COMMANDS, new CompoundTag());
     }
 
     @Override
@@ -3245,6 +3384,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 LOGGER.warn("AXION : {}", line);
             }
         }
+        controllerJoints = outcome.joints();
         dev.axion.entity.AssemblyParameters table = parameters();
         List<String> lines = new ArrayList<>(table == null ? List.of() : table.control(outcome.modifiers()));
         AssemblyVariables held = outcome.writes().isEmpty() ? null : variables();
@@ -4964,7 +5104,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             joints.add(new dev.axion.render.Motion.Joint(motion[0], motion[1], motion[2], motion[3],
                     rank < jointFlags.length ? jointFlags[rank] : 0));
         }
-        return new dev.axion.render.Motion(bodies, joints, ground, fluid);
+        // ADR-216 D4 : la consigne de chaque moteur commandé ; les rangs d'une reliure précédente sont ignorés.
+        return new dev.axion.render.Motion(bodies, joints, ground, fluid).withSetpoints(jointSetpoints);
     }
 
     private static dev.axion.render.Motion.Body motionBody(double[] position, Quaternionf rotation, float[] linear,
@@ -7152,6 +7293,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         savedBallasts.clear();
         savedBallasts.putAll(AssemblyTags.ballasts(stored));
         ballastsDefinition = null;
+        // ADR-216 D4 : la commande que l'API tenait sur chaque joint, par nom.
+        heldJointCommands.clear();
+        heldJointCommands.putAll(AssemblyTags.jointCommands(stored));
+        jointSetpoints = Map.of();
+        announceJointCommands();
         thrusterLevels = new float[0];
         thrusterThrust = new float[0];
         thrustersInit = false;
@@ -7375,6 +7521,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 ballasts.put(declared.get(rank).name(), ballastLevels[rank]);
             }
             AssemblyTags.putBallasts(stored, ballasts);
+            // ADR-216 D4 : la commande de l'API sur chaque joint, par nom.
+            AssemblyTags.putJointCommands(stored, heldJointCommands);
         }
         // ADR-176 D4 : l'usure des pneus, par nom de roue ; celle d'une roue que la definition ne déclare plus reste.
         initWear();
