@@ -227,6 +227,25 @@ trouve son régime contre cette charge ; la boîte et l'embrayage agissent comme
 sa propre inertie (0,5 kg·m²). Il exige un `powertrain` ; s'il y a des roues motrices, il est en parallèle d'elles (un
 amphibie). `command` y est le pas, de 0 à 1.
 
+**Une hélice** (schéma 18, ADR-213 D4). Un propulseur, direct ou mené par l'arbre, peut dire dans quel milieu il pousse :
+
+```json
+{ "name": "helice", "node": "helice", "drive": "direct", "axis": [0, 0, -1], "max_thrust": 900.0,
+  "reverse": 0.5, "response": 0.5, "medium": "water", "diameter": 0.25, "advance_speed": 7.0,
+  "reaction_torque": 15.0 }
+```
+
+| Champ | Sens |
+|---|---|
+| `medium` | `any` (le défaut : il pousse partout, comme avant), `water` ou `air`. À l'eau, la poussée — et pour un propulseur d'arbre la charge qu'il prend — suit la part immergée de son disque et la masse volumique du fluide (`ρ/1000`) : hors de l'eau, il ne pousse plus et le moteur monte en régime. Dans l'air, la part sèche |
+| `diameter` | le diamètre du disque, de 0 à 1 000 blocs : sa part immergée se juge sur cette hauteur, autour du node |
+| `advance_speed` | la vitesse, en m/s, du node le long de la poussée et relative à l'eau, où la poussée à pleine commande tombe à zéro ; elle décroît d'autant à mi-régime. 0 : aucune perte |
+| `reaction_torque` | le couple que l'hélice rend au corps autour de son axe à pleine poussée, en N·m, signé par son sens de rotation |
+| `inertia` | l'inertie de l'arbre, en kg·m², pour un propulseur d'arbre sans roue motrice : les inerties déclarées s'additionnent et remplacent les 0,5 kg·m² |
+
+Un hydrojet ou un propulseur d'étrave est un propulseur `direct` à l'eau. Le canot d'exemple `axion:example/canoe` a une
+hélice sous sa coque et un propulseur de lacet, tous deux à l'eau : posé à sec, plein gaz, il ne bouge pas.
+
 **Par instance.** `thruster.<nom>.max_thrust` est un paramètre ([Régler un véhicule](regler.md)), en newtons.
 **Sources.** `thruster.<nom>.thrust` (newtons, négative en poussée inverse) et `thruster.<nom>.ratio` (de 0 à 1) se lisent
 dans une piste, une jauge, `Assembly.source` et `VehicleView.source`. La luge d'exemple `axion:example/jet_sled` en fait

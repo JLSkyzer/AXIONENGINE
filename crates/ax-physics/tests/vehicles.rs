@@ -5507,3 +5507,128 @@ fn t391_sur_une_pente_garee_elle_tient_droite_et_ne_glisse_pas_et_elle_la_monte_
     assert!(pire < 0.05, "droite en montant : {pire}");
     assert!(!world.vehicle_balance(ASSEMBLY).expect("déclaré").fallen);
 }
+
+// ADR-213 D4 : l'hélice d'un propulseur (T-509).
+
+/// Une tuyère sans réserve ni retard, mise à l'eau : son disque de 0,4 bloc au point du propulseur.
+fn helice_a_l_eau(avance: f32, reaction: f32) -> ax_vehicle::thruster::Propeller {
+    ax_vehicle::thruster::Propeller {
+        medium: ax_vehicle::thruster::propeller_medium::WATER,
+        diameter: 0.4,
+        advance_speed: avance,
+        reaction_torque: reaction,
+        inertia: 0.0,
+    }
+}
+
+fn tuyere_franche() -> ThrusterDesc {
+    let mut t = tuyere(NO_STORE);
+    t.response = 0.0;
+    t
+}
+
+/// Le châssis sans roue, sa tuyère à l'hélice donnée, plein gaz pendant `secondes` ; dans une eau qui le couvre ou non.
+fn pousser_a_l_eau(
+    helice: Option<ax_vehicle::thruster::Propeller>,
+    eau: Option<f32>,
+    secondes: f32,
+) -> (PhysicsWorld, BodyId) {
+    let mut world = monde();
+    let v = poser_sans_roue(&mut world, sans_roue(vec![tuyere_franche()]), 0.02);
+    if let Some(densite) = eau {
+        world.set_fluid(Some(ax_physics::FluidEnvironment {
+            surface_y: 100.0,
+            density: densite,
+        }));
+    }
+    if let Some(helice) = helice {
+        assert_eq!(world.set_propellers(ASSEMBLY, &[(0, helice)]), Some(0));
+    }
+    conduire(&mut world, VehicleInput::NONE);
+    avancer(&mut world, 0.5);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, secondes);
+    (world, v)
+}
+
+#[test]
+fn t509_une_helice_hors_de_l_eau_ne_pousse_pas() {
+    let (world, v) = pousser_a_l_eau(Some(helice_a_l_eau(0.0, 0.0)), None, 1.0);
+    assert_eq!(
+        world.thruster_reports()[0].thrust,
+        0.0,
+        "hors de l'eau, rien"
+    );
+    assert!(
+        world.velocity(v).unwrap().length() < 0.05,
+        "il ne bouge pas"
+    );
+    // La même tuyère sans hélice déclarée pousse partout (ADR-204 à l'identique).
+    let (temoin, _) = pousser_a_l_eau(None, None, 1.0);
+    assert!(temoin.thruster_reports()[0].thrust > 5900.0);
+}
+
+#[test]
+fn t509_sous_l_eau_la_poussee_suit_la_densite() {
+    let (eau_douce, _) = pousser_a_l_eau(Some(helice_a_l_eau(0.0, 0.0)), Some(1000.0), 0.1);
+    let (eau_de_mer, _) = pousser_a_l_eau(Some(helice_a_l_eau(0.0, 0.0)), Some(1025.0), 0.1);
+    let douce = eau_douce.thruster_reports()[0].thrust;
+    let mer = eau_de_mer.thruster_reports()[0].thrust;
+    assert!((douce - 6000.0).abs() < 1.0, "eau douce : {douce}");
+    assert!((mer - 6150.0).abs() < 1.5, "eau de mer : {mer}");
+}
+
+#[test]
+fn t509_la_poussee_tombe_avec_l_avance() {
+    // Avance déclarée de 3 m/s : la poussée vaut 6 000 · (1 − v/3) à la vitesse v du point le long de son axe.
+    let (world, v) = pousser_a_l_eau(Some(helice_a_l_eau(3.0, 0.0)), Some(1000.0), 2.0);
+    let vitesse = -world.velocity(v).unwrap().z;
+    let poussee = world.thruster_reports()[0].thrust;
+    assert!(vitesse > 0.3, "il avance : {vitesse}");
+    assert!(poussee < 6000.0 * 0.95, "la poussée baisse : {poussee}");
+    assert!(
+        (poussee - 6000.0 * (1.0 - vitesse / 3.0)).abs() < 6000.0 * 0.05,
+        "{poussee} à {vitesse} m/s"
+    );
+}
+
+#[test]
+fn t509_le_couple_de_reaction_tourne_le_corps_autour_de_l_axe() {
+    // L'axe de poussée est −Z : un couple de réaction positif fait tourner autour de −Z.
+    let premier = |reaction: f32| {
+        let mut world = monde();
+        let v = poser_sans_roue(&mut world, sans_roue(vec![tuyere_franche()]), 0.02);
+        world.set_fluid(Some(ax_physics::FluidEnvironment {
+            surface_y: 100.0,
+            density: 1000.0,
+        }));
+        assert_eq!(
+            world.set_propellers(ASSEMBLY, &[(0, helice_a_l_eau(0.0, reaction))]),
+            Some(0)
+        );
+        conduire(&mut world, VehicleInput::NONE);
+        avancer(&mut world, 0.5);
+        let avant = world.angular_velocity(v).unwrap().z;
+        conduire(&mut world, entree(1.0, 0.0, 0.0));
+        world.advance(TICK);
+        world.angular_velocity(v).unwrap().z - avant
+    };
+    let sans = premier(0.0);
+    let avec = premier(4000.0);
+    assert!(
+        avec < sans - 1.0e-3,
+        "le roulis autour de −Z : {avec} contre {sans}"
+    );
+}
+
+#[test]
+fn t509_une_helice_hors_bornes_ou_hors_rang_est_refusee() {
+    let mut world = monde();
+    poser_sans_roue(&mut world, sans_roue(vec![tuyere_franche()]), 0.02);
+    let mut folle = helice_a_l_eau(0.0, 0.0);
+    folle.medium = 9;
+    assert_eq!(
+        world.set_propellers(ASSEMBLY, &[(0, folle), (3, helice_a_l_eau(0.0, 0.0))]),
+        Some(2)
+    );
+}

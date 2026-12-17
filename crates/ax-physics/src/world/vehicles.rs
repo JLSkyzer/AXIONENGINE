@@ -26,7 +26,7 @@ use ax_vehicle::engine::EngineState;
 use ax_vehicle::motor::Motors;
 use ax_vehicle::powertrain::{self, DriveCommand, WheelDrive};
 use ax_vehicle::steering::{self, Geometry, Steering};
-use ax_vehicle::thruster::{self, Shaft};
+use ax_vehicle::thruster::{self, Propeller, Shaft};
 use ax_vehicle::transmission::Gearbox;
 use ax_vehicle::tuning::Tuning;
 use ax_vehicle::{brakes, differential, engine, suspension, tire};
@@ -220,6 +220,8 @@ pub(super) struct Vehicle {
     thruster_levels: [f32; MAX_THRUSTERS],
     /// L'arbre de sortie et ses propulseurs menés par l'arbre.
     shaft: Shaft,
+    /// Ce que chaque propulseur a d'une hélice (ADR-213 D4, `SET_PROPELLERS`) ; le défaut : ADR-204 à l'identique.
+    propellers: [Propeller; MAX_THRUSTERS],
     /// La poussée de chaque propulseur au dernier sous-pas, en newtons, signée.
     thrust: [f32; MAX_THRUSTERS],
     /// L'état de l'équilibre (ADR-215 D5) ; sans effet sans `balance` déclaré.
@@ -560,6 +562,7 @@ impl PhysicsWorld {
             thruster_commands: [0.0; MAX_THRUSTERS],
             thruster_levels: [0.0; MAX_THRUSTERS],
             shaft: Shaft::default(),
+            propellers: [Propeller::default(); MAX_THRUSTERS],
             thrust: [0.0; MAX_THRUSTERS],
             balance: BalanceState::default(),
             lean_target: 0.0,
@@ -570,6 +573,53 @@ impl PhysicsWorld {
             base: desc.clone(),
             desc,
         });
+    }
+
+    /// Pose l'hélice de chaque propulseur d'un véhicule (ADR-213 D4, `SET_PROPELLERS`) : son milieu, son diamètre, sa
+    /// vitesse d'avance, son couple de réaction, l'inertie de son arbre. La liste remplace la précédente : un propulseur
+    /// qu'elle ne nomme pas revient au comportement d'ADR-204. L'inertie de l'arbre sans roue est la somme de celles que
+    /// ses propulseurs d'arbre déclarent, sinon [`thruster::SHAFT_INERTIA`]. Une entrée à rang inconnu ou que
+    /// [`Propeller::is_valid`] refuse est ignorée et comptée. `None` si l'assembly n'est pas un véhicule ; sinon le nombre
+    /// de refus.
+    pub fn set_propellers(
+        &mut self,
+        assembly: Handle,
+        propellers: &[(u16, Propeller)],
+    ) -> Option<u32> {
+        let vehicle = self
+            .vehicles
+            .iter_mut()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
+        let count = vehicle.desc.thrusters.len();
+        let mut posed = [Propeller::default(); MAX_THRUSTERS];
+        let mut refused = 0;
+        for (rank, propeller) in propellers {
+            let rank = usize::from(*rank);
+            if rank < count && propeller.is_valid() {
+                posed[rank] = *propeller;
+            } else {
+                refused += 1;
+            }
+        }
+        let declared: f32 = vehicle
+            .desc
+            .thrusters
+            .iter()
+            .zip(&posed)
+            .filter(|(spec, _)| spec.drive == thruster_drive::SHAFT)
+            .map(|(_, propeller)| propeller.inertia)
+            .sum();
+        vehicle.shaft.inertia = if declared > 0.0 {
+            declared
+        } else {
+            thruster::SHAFT_INERTIA
+        };
+        if vehicle.propellers != posed {
+            vehicle.propellers = posed;
+            let woken = vehicle.bodies.clone();
+            self.wake_vehicle_bodies(&woken);
+        }
+        Some(refused)
     }
 
     /// Pose la commande de chaque propulseur d'un véhicule (ADR-204 D3), dans l'ordre de sa definition : seuls ceux qu'elle
@@ -1442,15 +1492,47 @@ impl PhysicsWorld {
             (vehicle.input.native_flags & native_input_flags::MOTORS) >> 1,
             vehicle.energy.stores,
         );
-        // ADR-204 D2 : le pas de chaque propulseur mené par l'arbre, de sa source ou 1.
+        // ADR-213 D4 : le milieu où chaque hélice pousse, la part immergée de son disque et le fluide qui la couvre ; 1
+        // pour un propulseur sans hélice déclarée, qui garde ADR-204 au bit près.
+        let mut medium = [1.0f32; MAX_THRUSTERS];
+        for (rank, propeller) in vehicle
+            .propellers
+            .iter()
+            .enumerate()
+            .take(desc.thrusters.len())
+        {
+            if propeller.medium == thruster::propeller_medium::ANY {
+                continue;
+            }
+            let (carrier, point, _) = vehicle.thruster_mounts[rank];
+            let Some(body) = self.inner.bodies.get(carrier) else {
+                continue;
+            };
+            let pose = body.position();
+            let (part, density) = super::immersion::point_immersion(
+                &self.fluid_volumes,
+                &self.fluid,
+                self.origin.origin().y,
+                pose.translation + pose.rotation * point,
+                0.5 * propeller.diameter,
+            );
+            medium[rank] = propeller.medium_factor(part, density);
+        }
+        // ADR-204 D2 : le pas de chaque propulseur mené par l'arbre, de sa source ou 1 ; hors de son milieu, l'hélice ne
+        // prend plus de charge et le moteur monte en régime (ADR-213 D4).
         for (rank, spec) in desc.thrusters.iter().enumerate() {
             vehicle.shaft.pitch[rank] = if spec.drive == thruster_drive::SHAFT {
-                thruster::command(
+                let pitch = thruster::command(
                     spec,
                     vehicle.thruster_commands[rank],
                     &vehicle.input,
                     vehicle.driver,
-                )
+                );
+                if vehicle.propellers[rank] == Propeller::default() {
+                    pitch
+                } else {
+                    pitch * medium[rank]
+                }
             } else {
                 0.0
             };
@@ -1519,11 +1601,41 @@ impl PhysicsWorld {
                     dt,
                 )
             };
+            let (carrier, point, axis) = vehicle.thruster_mounts[rank];
+            let propeller = vehicle.propellers[rank];
+            if propeller != Propeller::default() && vehicle.thrust[rank] != 0.0 {
+                // ADR-213 D4 : la part du milieu (déjà dans le pas d'un propulseur d'arbre), puis la perte à l'avance du
+                // point, le long de la poussée et relative au fluide immobile.
+                let raw = vehicle.thrust[rank];
+                let scaled = if spec.drive == thruster_drive::SHAFT {
+                    raw
+                } else {
+                    raw * medium[rank]
+                };
+                let s = if spec.drive == thruster_drive::SHAFT {
+                    let pitch = vehicle.shaft.pitch[rank];
+                    let full = spec.max_thrust * if raw < 0.0 { spec.reverse } else { 1.0 };
+                    if pitch > 0.0 && full > 0.0 {
+                        (raw.abs() / (full * pitch)).sqrt()
+                    } else {
+                        0.0
+                    }
+                } else {
+                    vehicle.thruster_levels[rank]
+                };
+                let advance = self.inner.bodies.get(carrier).map_or(0.0, |body| {
+                    let pose = body.position();
+                    let world_point = pose.translation + pose.rotation * point;
+                    body.velocity_at_point(world_point)
+                        .dot(pose.rotation * axis)
+                        * raw.signum()
+                });
+                vehicle.thrust[rank] = scaled * propeller.advance_factor(advance, s);
+            }
             let thrust = vehicle.thrust[rank];
             if thrust == 0.0 {
                 continue;
             }
-            let (carrier, point, axis) = vehicle.thruster_mounts[rank];
             let Some(body) = self.inner.bodies.get(carrier) else {
                 continue;
             };
@@ -1533,6 +1645,19 @@ impl PhysicsWorld {
             vehicle
                 .impulses
                 .push((carrier, world_axis * (thrust * dt), world_point));
+            // ADR-213 D4 : le couple de réaction de l'hélice, autour de son axe, en proportion de sa poussée : un couple
+            // pur, deux impulsions opposées à un demi-bloc de part et d'autre du point.
+            if propeller.reaction_torque != 0.0 && spec.max_thrust > 0.0 {
+                let angular = propeller.reaction_torque * thrust / spec.max_thrust * dt;
+                let side = world_axis.any_orthonormal_vector();
+                let lever = world_axis.cross(side);
+                vehicle
+                    .impulses
+                    .push((carrier, lever * angular, world_point + side * 0.5));
+                vehicle
+                    .impulses
+                    .push((carrier, -lever * angular, world_point - side * 0.5));
+            }
         }
 
         // Les impulsions, et le patinage que l'antipatinage lira au sous-pas suivant.

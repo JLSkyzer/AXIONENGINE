@@ -19,7 +19,8 @@ import java.util.List;
  *
  * <p><strong>Ce qui existe.</strong> Un paramètre n'existe que si la definition déclare ce qu'il règle : {@link #MASS}
  * si elle déclare {@code physics.mass}, ceux d'un véhicule s'il en est un (ceux des roues s'il en a, ADR-204 D1),
- * la poussée de chaque propulseur ({@link #thrusterMaxThrust}), ceux de l'équilibre s'il en déclare un
+ * la poussée de chaque propulseur ({@link #thrusterMaxThrust}), ceux de l'eau qu'elle déclare ({@link #WATER_DRAG_SIDE},
+ * {@link #WATER_DAMPING}…), ceux de l'équilibre s'il en déclare un
  * ({@link #BALANCE_ASSIST}, {@link #BALANCE_MAX_TORQUE}), ceux de la boîte s'il a un groupe
  * motopropulseur, et un rapport par rang de {@code gears}. {@link #names()} les donne.
  *
@@ -85,6 +86,24 @@ public interface Parameters {
 
     /** Le couple le plus fort de l'équilibre d'un deux-roues (ADR-215 D7), en N·m. Seulement avec {@code vehicle.balance}. */
     String BALANCE_MAX_TORQUE = "balance.max_torque";
+
+    /**
+     * La traînée dans l'eau de côté, sur l'axe x du corps (ADR-213 D2), une surface {@code Cd·A} en m², de 0 à 10⁴.
+     * Seulement pour une definition qui déclare {@code water.drag}.
+     */
+    String WATER_DRAG_SIDE = "water.drag.side";
+
+    /** La traînée dans l'eau verticale, sur l'axe y du corps (ADR-213 D2), en m². Seulement avec {@code water.drag}. */
+    String WATER_DRAG_VERTICAL = "water.drag.vertical";
+
+    /** La traînée dans l'eau en avant, sur l'axe z du corps (ADR-213 D2), en m². Seulement avec {@code water.drag}. */
+    String WATER_DRAG_FORWARD = "water.drag.forward";
+
+    /**
+     * L'amortissement linéaire dans l'eau (ADR-213 D2), en s⁻¹, de 0 à 100. Seulement pour une definition qui déclare
+     * {@code water.damping}.
+     */
+    String WATER_DAMPING = "water.damping";
 
     /**
      * {@return le nom du paramètre d'un rapport de boîte}

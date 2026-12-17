@@ -148,6 +148,17 @@ distance ou en nombre :
 Chaque nom est un node de l'asset, vérifié à la compilation. L'assembly dans laquelle le joueur est monté garde
 ses détails. L'annotation ne change ni la physique ni la collision.
 
+Au schéma 18, une coque qui flotte déclare son **masque d'eau** (ADR-213 D8) : les maillages des nodes nommés, et de
+leurs descendants, ne se dessinent pas ; ils écrivent seulement la profondeur, après les surfaces opaques et avant
+l'eau, comme le masque du bateau de Minecraft. La surface de l'eau ne traverse plus l'intérieur de la coque :
+
+```json
+"render": { "water_mask_nodes": ["masque_eau"] }
+```
+
+Modélisez le masque comme un volume qui remplit l'intérieur jusqu'au liston. Le masque passe par les tampons de
+Minecraft quel que soit le backend des surfaces ; son rendu sous un shaderpack n'est pas vérifié.
+
 ### Distance et détail d'une definition
 
 La section `render` d'une definition, à tout schéma, règle le dessin de ses assemblies :

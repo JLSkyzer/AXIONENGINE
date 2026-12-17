@@ -467,6 +467,46 @@ impl BodyLoad {
     }
 }
 
+/// Un flotteur (ADR-213 D2) : une boîte posée dans le repère d'un corps, qui prend la place de ses octants dans l'eau.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyFloat {
+    /// Son centre, dans le repère du corps, en blocs.
+    pub center: Vec3,
+    /// Sa rotation dans le repère du corps.
+    pub rotation: Quat,
+    /// Ses côtés, en blocs.
+    pub size: Vec3,
+    /// Son volume, en m³ : celui de sa boîte, ou celui que la definition déclare.
+    pub volume: f32,
+}
+
+impl BodyFloat {
+    /// Vrai pour un flotteur que le natif accepte (R-1110) : centre fini, rotation unitaire, côtés finis et
+    /// strictement positifs, volume fini, strictement positif et au plus [`ax_model::dm::commands::MAX_FLOAT_VOLUME`].
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        self.center.is_finite()
+            && self.rotation.is_finite()
+            && (self.rotation.length_squared() - 1.0).abs() < 1e-3
+            && self.size.is_finite()
+            && self.size.min_element() > 0.0
+            && self.volume > 0.0
+            && self.volume <= ax_model::dm::commands::MAX_FLOAT_VOLUME
+    }
+}
+
+/// Ce que le bloc `water` d'une definition dit d'un corps (ADR-213 D2).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BodyWater {
+    /// Ses flotteurs ; vides, ses huit octants.
+    pub floats: Vec<BodyFloat>,
+    /// Les surfaces `Cd·A` de sa traînée dans l'eau, en m², sur ses axes x (de côté), y (vertical) et z (en avant) ;
+    /// `None` : les faces de son emprise, `Cd` de 1.
+    pub drag: Option<Vec3>,
+    /// Son amortissement linéaire dans l'eau, en s⁻¹ ; `None` : la valeur par défaut, 0,5.
+    pub damping: Option<f32>,
+}
+
 /// La masse d'un corps sans ses charges (ADR-217 D8) : sa masse telle quelle s'il n'en porte pas, au bit près ;
 /// sinon son origine mise à l'échelle par `mass`.
 fn unloaded_mass(
@@ -699,6 +739,10 @@ pub struct PhysicsWorld {
     /// La somme des charges portées par chaque corps chargé (ADR-217 D7), sans entrée pour un corps sans charge.
     /// Consultée par clé, jamais itérée (R-1020).
     body_loads: HashMap<BodyId, MassProperties>,
+    /// Ce que le bloc `water` d'une definition dit de chaque corps (ADR-213 D2) : ses flotteurs, sa traînée et son
+    /// amortissement dans l'eau ; sans entrée, les huit octants et les valeurs par défaut. Consultée par clé, jamais
+    /// itérée (R-1020).
+    body_water: HashMap<BodyId, BodyWater>,
     /// Le compteur des rangs de naissance, commun aux grappes de la dimension (R-613).
     birth_clock: BirthClock,
     /// Mouvement des corps éveillés et non fixes juste avant le sous-pas en cours : la
@@ -943,6 +987,7 @@ impl PhysicsWorld {
             mass_origins: HashMap::new(),
             mass_factors: HashMap::new(),
             body_loads: HashMap::new(),
+            body_water: HashMap::new(),
             birth_clock: BirthClock::default(),
             pre_step: HashMap::new(),
             solver_degraded: false,
@@ -1232,6 +1277,69 @@ impl PhysicsWorld {
         }
         self.compose_body_mass(id, &colliders);
         true
+    }
+
+    /// Pose ce que le bloc `water` d'une definition dit d'un corps (ADR-213 D2) : ses flotteurs, sa traînée et son
+    /// amortissement dans l'eau. Une description vide (sans flotteur, ni traînée, ni amortissement) rend le corps à ses
+    /// octants et aux valeurs par défaut, au bit près. Un flotteur que [`BodyFloat::is_valid`] refuse est ignoré ; une
+    /// traînée ou un amortissement négatifs ou non finis sont ignorés. Le corps est réveillé quand ce qu'il a change.
+    /// Faux, sans effet, sur un corps absent.
+    pub fn set_body_water(&mut self, id: BodyId, water: BodyWater) -> bool {
+        if self.inner.bodies.get(id.handle()).is_none() {
+            return false;
+        }
+        let water = BodyWater {
+            floats: water
+                .floats
+                .into_iter()
+                .filter(BodyFloat::is_valid)
+                .map(|float| BodyFloat {
+                    rotation: float.rotation.normalize(),
+                    ..float
+                })
+                .collect(),
+            drag: water
+                .drag
+                .filter(|drag| drag.is_finite() && drag.min_element() >= 0.0),
+            damping: water
+                .damping
+                .filter(|damping| damping.is_finite() && *damping >= 0.0),
+        };
+        let changed = if water == BodyWater::default() {
+            self.body_water.remove(&id).is_some()
+        } else {
+            self.body_water.insert(id, water.clone()) != Some(water)
+        };
+        if changed {
+            if let Some(body) = self.inner.bodies.get_mut(id.handle()) {
+                body.wake_up(true);
+            }
+        }
+        true
+    }
+
+    /// Ce que le bloc `water` d'une definition dit d'un corps (ADR-213 D2), tel que le natif l'a accepté ; `None` pour un
+    /// corps à ses octants et aux valeurs par défaut, ou absent.
+    #[must_use]
+    pub fn body_water(&self, id: BodyId) -> Option<&BodyWater> {
+        self.body_water.get(&id)
+    }
+
+    /// Le volume des cellules d'un corps dans l'eau, en m³ (ADR-213 D2) : celui des flotteurs donnés s'il en a, sinon
+    /// celui de ses colliders. 0 pour un corps absent. La traînée déclarée d'une assembly se partage entre ses corps
+    /// selon lui.
+    #[must_use]
+    pub fn body_cell_volume(&self, id: BodyId, floats: &[BodyFloat]) -> f32 {
+        if !floats.is_empty() {
+            return floats.iter().map(|float| float.volume).sum();
+        }
+        self.inner.bodies.get(id.handle()).map_or(0.0, |body| {
+            body.colliders()
+                .iter()
+                .filter_map(|handle| self.inner.colliders.get(*handle))
+                .map(Collider::volume)
+                .sum()
+        })
     }
 
     /// Recompose la masse d'un corps dynamique depuis son origine : la masse d'origine, mise à l'échelle par `mass`,
@@ -2530,6 +2638,7 @@ impl PhysicsWorld {
         let colliders = &self.inner.colliders;
         let aero = &self.aero;
         let fluid_volumes = &self.fluid_volumes;
+        let body_water = &self.body_water;
         // Les solides fixes — les tuiles du monde —, pour la part des cellules qui y déborde.
         let solids = self.query_pipeline(RapierQueryFilter::only_fixed().exclude_sensors());
         // Passe 1, en lecture : calcule le plan de chaque corps dans l'ordre
@@ -2559,10 +2668,12 @@ impl PhysicsWorld {
                     ),
                     None => (body.position(), Vec3::ZERO),
                 };
+                let water = body_water.get(&BodyId::from_handle(handle));
                 let immersion = if has_fluid {
                     immersion::sample_immersion(
                         body,
                         fluid_pose,
+                        water.map_or(&[][..], |water| &water.floats),
                         colliders,
                         fluid_volumes,
                         &flat_fluid,
@@ -2614,6 +2725,7 @@ impl PhysicsWorld {
                     torque = fluid_cell_forces(
                         body,
                         im,
+                        water,
                         fluid_pose.rotation,
                         shift,
                         gravity,
@@ -4100,6 +4212,9 @@ impl PhysicsWorld {
         immersion::sample_immersion(
             body,
             body.position(),
+            self.body_water
+                .get(&BodyId::from_handle(handle))
+                .map_or(&[][..], |water| &water.floats),
             &self.inner.colliders,
             &self.fluid_volumes,
             &self.fluid,
@@ -4501,6 +4616,7 @@ impl PhysicsWorld {
         self.mass_origins.remove(&id);
         self.mass_factors.remove(&id);
         self.body_loads.remove(&id);
+        self.body_water.remove(&id);
         self.stack_watch.remove(&id);
         self.stack_damped.remove(&id);
         self.damping_backup.remove(&id);
@@ -5167,7 +5283,10 @@ fn drag_force(body: &RigidBody, wind: Vec3, drag_cd_a: f32, rho: f32) -> Vec3 {
 /// - la poussée d'Archimède `−g · ρ · V_cellule · part`, au milieu de la part immergée ;
 /// - la traînée quadratique sur les axes du corps, `−½ · ρ · Cd·A_axe · |v_axe| · v_axe`, les faces de l'emprise avec
 ///   `Cd` de 1, partagées entre les cellules et selon leur part immergée ;
-/// - l'amortissement linéaire `−c · m · part · v / 8`.
+/// - l'amortissement linéaire `−c · m · part · v · part_du_volume`, `c` de 0,5 s⁻¹ sans déclaration.
+///
+/// Avec le bloc `water` d'une definition (`water`, ADR-213 D2) : les cellules sont ses flotteurs, la traînée ses
+/// surfaces déclarées, l'amortissement le sien, partagés entre les cellules selon leur part du volume.
 ///
 /// La vitesse est celle du point de la cellule, relative à l'eau, immobile : le roulis, le tangage et le lacet
 /// s'amortissent sans coefficient de plus, et le vent ne pousse plus la part immergée. L'impulsion de la traînée et de
@@ -5184,9 +5303,11 @@ fn drag_force(body: &RigidBody, wind: Vec3, drag_cd_a: f32, rho: f32) -> Vec3 {
 /// `im` est mesurée à la pose où `rapier` tiendra ces forces en moyenne (`apply_aero_forces`), de rotation `rotation`
 /// et dont le centre de masse est à `shift` de l'actuel : chaque point s'en ramène de `shift`, gardant son bras de
 /// levier, et la vitesse s'y lit.
+#[allow(clippy::too_many_arguments)]
 fn fluid_cell_forces(
     body: &RigidBody,
     im: &immersion::Immersion,
+    water: Option<&BodyWater>,
     rotation: Quat,
     shift: Vec3,
     gravity: Vec3,
@@ -5195,26 +5316,39 @@ fn fluid_cell_forces(
 ) -> Vec3 {
     let inverse = rotation.inverse();
     let size = im.size;
-    let share = 1.0 / immersion::OCTANTS as f32;
-    // Cd·A par axe du corps : la face perpendiculaire à l'axe.
-    let drag_areas = Vec3::new(size.y * size.z, size.x * size.z, size.x * size.y)
-        * (DEFAULT_FLUID_DRAG_CD * share);
-    let damping = DEFAULT_FLUID_DAMPING * body.mass() * share;
+    // Cd·A par axe du corps : déclarées (ADR-213 D2), sinon la face de l'emprise perpendiculaire à l'axe, `Cd` de 1.
+    let declared_drag = water.and_then(|water| water.drag);
+    let face_areas = Vec3::new(size.y * size.z, size.x * size.z, size.x * size.y);
+    let damping_rate = water
+        .and_then(|water| water.damping)
+        .unwrap_or(DEFAULT_FLUID_DAMPING);
     let mut shape_energy_rate = 0.0f32;
+    let mut shape_torque = Vec3::ZERO;
     for cell in im.cells.iter().filter(|cell| cell.part > 0.0) {
+        let share = cell.share;
         at_points.push((
             -gravity * (cell.density_part * cell.volume),
             cell.buoyancy_point - shift,
         ));
-        shape_energy_rate +=
+        let rate =
             -gravity.y * cell.volume * cell.density_part * (cell.center.y - cell.buoyancy_point.y)
-                / im.half_height;
+                / cell.half_height;
+        if im.octants {
+            shape_energy_rate += rate;
+        } else {
+            shape_torque -= cell.half_height_gradient * rate;
+        }
         let center = cell.center - shift;
         let velocity = body.velocity_at_point(center);
         let speed = velocity.length();
         if speed.is_nan() || speed <= f32::EPSILON {
             continue;
         }
+        let drag_areas = match declared_drag {
+            Some(drag) => drag * share,
+            None => face_areas * (DEFAULT_FLUID_DRAG_CD * share),
+        };
+        let damping = damping_rate * body.mass() * share;
         let local = inverse * velocity;
         let drag_local = local * local.abs() * drag_areas * (-0.5 * cell.density() * cell.part);
         let force = rotation * drag_local - velocity * (damping * cell.part);
@@ -5229,8 +5363,14 @@ fn fluid_cell_forces(
         };
         at_points.push((force, center));
     }
-    // τ = −∂U/∂h · ∇h.
-    -im.half_height_gradient * shape_energy_rate
+    if im.octants {
+        // τ = −∂U/∂h · ∇h, les huit octants ayant la même demi-étendue.
+        im.cells.first().map_or(Vec3::ZERO, |cell| {
+            -cell.half_height_gradient * shape_energy_rate
+        })
+    } else {
+        shape_torque
+    }
 }
 
 /// Portance d'une surface, appliquée au point de la surface (§10.6, R-1000).

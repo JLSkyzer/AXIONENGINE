@@ -423,6 +423,32 @@ class PublishedSchemaTest {
         assertFalse(SchemaExport.render(16).contains("\"legs\""), "le schéma 16 ne les connaît pas");
     }
 
+    @Test
+    @DisplayName("T-284 : docs/schema/definition-18.json est le rendu exact du schéma 18 (ADR-213)")
+    void schemaDixHuitPublieAJour() throws IOException {
+        Path file = property("axion.schema18.file");
+        String rendu = SchemaExport.render(18);
+
+        if (Boolean.getBoolean("axion.schema.update")) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, rendu, StandardCharsets.UTF_8);
+        }
+
+        assertTrue(Files.isReadable(file), () -> "schéma publié absent : " + file);
+        String publie = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
+        assertEquals(rendu, publie,
+                "le schéma 18 publié a divergé du validateur ; le régénérer avec :\n"
+                        + "  ./gradlew :axion-mod:test --tests dev.axion.definition.PublishedSchemaTest"
+                        + " -Daxion.schema.update=true");
+        JsonObject dixHuit = JsonParser.parseString(rendu).getAsJsonObject().getAsJsonObject("properties");
+        JsonObject dixSept = JsonParser.parseString(SchemaExport.render(17)).getAsJsonObject()
+                .getAsJsonObject("properties");
+        assertTrue(dixHuit.has("water"), "le schéma 18 porte l'eau");
+        assertFalse(dixSept.has("water"), "le schéma 17 ne la connaît pas");
+        assertTrue(rendu.contains("\"gravity_scale\""), "le schéma 18 porte l'échelle de gravité");
+        assertFalse(SchemaExport.render(17).contains("\"gravity_scale\""), "le schéma 17 ne la connaît pas");
+    }
+
     private static JsonObject physique(String schema) {
         return JsonParser.parseString(schema).getAsJsonObject().getAsJsonObject("properties")
                 .getAsJsonObject("physics").getAsJsonObject("properties");

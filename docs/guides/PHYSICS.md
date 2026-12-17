@@ -128,6 +128,7 @@ un mur. Un animal coincé contre un bloc n'arrête pas un véhicule lourd : celu
 | `mass` | calculée : densité × volume de chaque collider | masse du corps, en kg (0,001 à 10⁶) ; l'inertie suit, à la même répartition |
 | `center_of_mass` | calculé depuis les colliders | centre de masse en repère du modèle ; l'inertie y est transportée. Il ne change pas la masse : celle de `mass` s'applique avec lui, répartie entre les corps de l'assembly |
 | `linear_damping`, `angular_damping` | ceux de `rapier` | amortissements, positifs ou nuls |
+| `gravity_scale` | 1 | échelle du poids, de −10 à 10 (schéma 18) ; `bodies[].gravity_scale` la fixe à un corps. La poussée d'un fluide n'en dépend pas : un corps à 0 flotte encore, et ne coule plus |
 | `ccd` | automatique (voir plus bas) | détection continue toujours active |
 | `collision_group` | `assembly` | groupe dont le corps est membre |
 | `collides_with` | le masque par défaut du groupe, sinon tous | groupes que le corps heurte ; `[]` n'en heurte aucun |
@@ -461,8 +462,35 @@ de 0,5 s⁻¹ pour qu'un corps au repos s'arrête et s'endorme. Le roulis, le ta
 s'amortissent de la même façon. Le vent ne pousse plus la part immergée, et la traînée d'air
 d'un corps ne vaut plus que pour sa part sèche. Un corps hors de l'eau garde au bit près le
 mouvement qu'il avait avant. Une eau qui change — posée, retirée, montée — réveille les corps
-endormis qu'elle touche. La forme de la coque, ses résistances et son amortissement se
-déclareront dans une definition (bloc `water`, tranche 2 d'ADR-213).
+endormis qu'elle touche.
+
+**La coque se déclare** (bloc `water`, schéma 18, ADR-213 D2) :
+
+```json
+"water": {
+  "floats": [
+    { "node": "flotteur_babord", "size": [0.6, 0.5, 2.4] },
+    { "node": "flotteur_tribord", "size": [0.6, 0.5, 2.4], "volume": 0.7 }
+  ],
+  "drag": { "side": 3.0, "vertical": 4.0, "forward": 0.5 },
+  "damping": 0.8
+}
+```
+
+| Champ | Sans déclaration | Effet |
+|---|---|---|
+| `floats` | les huit octants de l'emprise | 64 au plus. Une boîte de côtés `size` centrée au node, tournée comme lui, qui suit le corps de ce node ; son volume est celui de sa boîte, ou `volume` (m³). Un corps qui en a perd ses octants : seuls ses flotteurs portent, son pont mince ne compte plus |
+| `drag` | les faces de l'emprise, `Cd` 1 | les surfaces `Cd·A` (m², de 0 à 10 000) sur les axes du corps : `side` (x), `vertical` (y), `forward` (z, l'avant est `−Z`). Une coque dérive peu de côté et glisse en avant |
+| `damping` | 0,5 s⁻¹ | l'amortissement linéaire dans l'eau, de 0 à 100 |
+
+La place et la taille des flotteurs font la forme qui redresse, avec `physics.center_of_mass` : deux
+flotteurs écartés ramènent à plat un radeau posé de travers. La traînée et l'amortissement
+s'appliquent au point de chaque flotteur, selon sa part immergée et sa part du volume : le roulis
+et le lacet s'amortissent sans réglage de plus. Dans une assembly à plusieurs corps, `drag` se
+partage entre les corps selon le volume de leurs flotteurs (ou de leurs colliders, pour un corps
+sans flotteur), et `damping` vaut pour chacun. `water.drag.side`, `water.drag.vertical`,
+`water.drag.forward` et `water.damping` sont des paramètres de l'instance (ADR-167) quand la
+definition les déclare. L'exemple `axion:example/raft` en est un.
 
 Chaque fluide porte **sa densité** (ADR-213 D3) ; deux fluides d'une même section ne se
 mélangent pas. Sans réglage, c'est celle que son type déclare : 1 000 kg/m³ pour l'eau, 3 000

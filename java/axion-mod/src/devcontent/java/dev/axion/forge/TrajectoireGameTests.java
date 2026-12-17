@@ -134,7 +134,11 @@ public final class TrajectoireGameTests {
                     helper.assertTrue(!absent[0], "un chunk absent sous le véhicule pendant le vol");
                     helper.assertTrue(vehicule[0].currentVelocity(false).x > 0.8 * VITESSE,
                             "aucun mur n'a arrêté le vol : " + vehicule[0].currentVelocity(false));
-                    List<Column> tenues = TrajectoryRuntime.current().held();
+                    // Les colonnes de cette dimension seules : un autre GameTest, en même temps, peut piloter un véhicule
+                    // ailleurs (le canot d'exemple, ADR-213), et ses colonnes sont tenues aussi.
+                    long fin = DimensionId.of(end.dimension().location().toString());
+                    List<Column> tenues = TrajectoryRuntime.current().held().stream()
+                            .filter(c -> c.dimension() == fin).toList();
                     helper.assertTrue(!tenues.isEmpty(), "des colonnes tenues");
                     bout[0] = tenues.get(tenues.size() - 1);
                     helper.assertTrue(bout[0].x() > (vehicule[0].getX() + 64) / 16,
@@ -143,7 +147,8 @@ public final class TrajectoireGameTests {
                             "rien derrière : " + tenues);
                     pilote.stopRiding();
                 })
-                .thenWaitUntil(() -> helper.assertTrue(TrajectoryRuntime.current().held().isEmpty(),
+                .thenWaitUntil(() -> helper.assertTrue(TrajectoryRuntime.current().held().stream()
+                        .noneMatch(c -> c.dimension() == DimensionId.of(end.dimension().location().toString())),
                         "siège quitté, rien n'est tenu"))
                 .thenWaitUntil(() -> helper.assertTrue(!end.hasChunk(bout[0].x(), bout[0].z()),
                         "le ticket a expiré : " + bout[0]))

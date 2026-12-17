@@ -204,7 +204,12 @@ public final class DefinitionEncoder {
                         "seul le premier corps peut se passer de root_node : il prend la racine de l'asset");
             }
             bodyRoots.add(reference == null ? NONE_U32 : reference);
-            descriptions.add(i == 0 ? physics.asRootBody(mass) : physics.asSecondaryBody(mass));
+            BodyDescription description = i == 0 ? physics.asRootBody(mass) : physics.asSecondaryBody(mass);
+            // ADR-213 D1 : l'échelle de gravité propre à un corps l'emporte sur celle de physics.
+            if (body.get("gravity_scale") instanceof JsonPrimitive gravity) {
+                description = description.withGravityScale(gravity.getAsFloat());
+            }
+            descriptions.add(description);
             if (body.get("name") instanceof JsonPrimitive name) {
                 ranks.put(name.getAsString(), i);
             }

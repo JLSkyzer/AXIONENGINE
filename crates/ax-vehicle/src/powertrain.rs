@@ -19,7 +19,7 @@
 
 use crate::box_qp::BoxQp;
 use crate::motor::Motors;
-use crate::thruster::{self, Shaft, SHAFT_INERTIA};
+use crate::thruster::{self, Shaft};
 use crate::{brakes, differential, engine, sign, tire};
 use ax_math::{Mat3, Vec3};
 use ax_model::dm::scene::NONE_U16;
@@ -145,7 +145,7 @@ pub fn step(
 
 /// [`step`], et les propulseurs menés par l'arbre de sortie (ADR-204 D2, D3) : chacun est une charge sur l'arbre, après la
 /// boîte et le pont, en parallèle des roues motrices. Sans roue motrice, l'arbre a sa propre vitesse, `shaft.speed`, et
-/// l'inertie [`SHAFT_INERTIA`] ; avec, il tourne avec elles. Rend aussi la poussée moyenne de chacun dans `shaft.thrust`.
+/// l'inertie `shaft.inertia` ([`crate::thruster::SHAFT_INERTIA`] sans hélice qui en déclare, ADR-213 D4) ; avec, il tourne avec elles. Rend aussi la poussée moyenne de chacun dans `shaft.thrust`.
 /// Sans propulseur mené par l'arbre, le pas est celui d'avant, au bit près.
 pub fn step_with_shaft(
     desc: &VehicleDesc,
@@ -190,7 +190,7 @@ pub fn step_with_shaft(
         .map(|(w, spec)| w.share * w.share / inertia(spec))
         .sum::<f32>();
     if free_shaft {
-        wheel_inverse += 1.0 / SHAFT_INERTIA;
+        wheel_inverse += 1.0 / shaft.inertia.max(f32::EPSILON);
     }
     let reflected = ratio * ratio * efficiency * wheel_inverse;
     shaft.thrust = [0.0; ax_model::dm::vehicle::MAX_THRUSTERS];
@@ -258,7 +258,7 @@ pub fn step_with_shaft(
                 shaft.thrust[rank] += thrust * h;
             }
             if free_shaft {
-                shaft.speed += (output - load) * h / SHAFT_INERTIA;
+                shaft.speed += (output - load) * h / shaft.inertia.max(f32::EPSILON);
             } else {
                 output -= load;
             }

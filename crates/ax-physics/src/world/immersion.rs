@@ -9,8 +9,12 @@
 //! La part d'une cellule que son segment passe **dans un solide** du monde, sous la plus haute eau que touche le corps,
 //! compte comme immergée, avec la densité moyenne de l'eau qu'il touche : le corps n'y est pas, seule son emprise. La
 //! compter sèche décentrerait la poussée d'un corps posé sur un fond inégal (leçon du 2026-10-06).
+//!
+//! Un corps qui a des **flotteurs** (ADR-213 D2, le bloc `water` d'une definition) perd ses octants : ses cellules sont
+//! ses flotteurs, des boîtes posées dans son repère, chacune de son volume. La même mesure s'y applique, avec la
+//! demi-étendue verticale de chaque boîte tournée.
 
-use super::FluidSection;
+use super::{BodyFloat, FluidSection};
 use crate::forces::FluidEnvironment;
 use ax_math::{Quat, Vec3};
 use rapier3d::prelude::{ColliderSet, Pose, RigidBody};
@@ -36,6 +40,14 @@ pub(super) struct Cell {
     pub density_part: f32,
     /// Milieu de la partie immergée, où s'applique la poussée : sur la verticale du centre.
     pub buoyancy_point: Vec3,
+    /// Demi-étendue verticale de la cellule, en blocs : elle dépend de l'orientation du corps.
+    pub half_height: f32,
+    /// Le gradient de `half_height` selon une petite rotation du corps (axe-angle au repère du monde), nul si la
+    /// demi-étendue est au plancher [`MIN_HALF_HEIGHT`] : le couple que la forme de la cellule doit à son orientation.
+    pub half_height_gradient: Vec3,
+    /// Sa part du volume des cellules du corps, de 0 à 1 : un huitième pour un octant, le volume du flotteur sur celui de
+    /// tous les flotteurs du corps sinon. La traînée et l'amortissement du corps se partagent ainsi.
+    pub share: f32,
 }
 
 impl Cell {
@@ -49,20 +61,19 @@ impl Cell {
     }
 }
 
-/// L'immersion d'un corps : ses huit cellules, et ce qu'elles disent ensemble.
+/// L'immersion d'un corps : ses cellules, et ce qu'elles disent ensemble.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Immersion {
     /// Part immergée du volume du corps, de 0 à 1 (`body.immersion`, `IN_FLUID`).
     pub fraction: f32,
     /// Étendue de l'emprise locale du corps, sur ses trois axes, en blocs : les faces de la traînée par défaut.
     pub size: Vec3,
-    /// Les cellules, dans l'ordre des octants (bit 0 : x haut, bit 1 : y haut, bit 2 : z haut).
-    pub cells: [Cell; OCTANTS],
-    /// Demi-étendue verticale des cellules, en blocs : elle dépend de l'orientation du corps.
-    pub half_height: f32,
-    /// Le gradient de `half_height` selon une petite rotation du corps (axe-angle au repère du monde), nul si la
-    /// demi-étendue est au plancher [`MIN_HALF_HEIGHT`] : le couple que la forme des cellules doit à leur orientation.
-    pub half_height_gradient: Vec3,
+    /// Les cellules : sans flotteur, dans l'ordre des octants (bit 0 : x haut, bit 1 : y haut, bit 2 : z haut) ; avec,
+    /// dans l'ordre des flotteurs.
+    pub cells: Vec<Cell>,
+    /// Vrai pour les huit octants : leurs cellules ont la même demi-étendue et le même gradient, et le couple de forme se
+    /// calcule d'une fois, comme avant les flotteurs (au bit près).
+    pub octants: bool,
 }
 
 /// Un recouvrement d'un segment vertical par un fluide : `[bas, haut]` et sa masse volumique.
@@ -78,10 +89,12 @@ struct Span {
 ///
 /// `pose` est la pose du corps où juger : la sienne pour ce qu'il est, celle où il sera pendant le pas pour la force
 /// qu'on y tiendra (`apply_aero_forces`). `in_solid` dit si un point du monde local est dans un solide fixe (les tuiles
-/// du monde).
+/// du monde). `floats` : les flotteurs du corps ; vides, ses huit octants.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sample_immersion(
     body: &RigidBody,
     pose: &Pose,
+    floats: &[BodyFloat],
     colliders: &ColliderSet,
     sections: &BTreeMap<[i32; 3], FluidSection>,
     flat: &Option<FluidEnvironment>,
@@ -107,56 +120,49 @@ pub(super) fn sample_immersion(
         return None;
     }
     let rotation: Quat = pose.rotation;
-    let quarter = (hi - lo) * 0.25;
-    // Demi-étendue verticale d'une cellule tournée : la projection de ses trois demi-axes sur la verticale.
-    let axes = [rotation * Vec3::X, rotation * Vec3::Y, rotation * Vec3::Z];
-    let quarters = [quarter.x, quarter.y, quarter.z];
-    // Demi-étendue verticale d'une cellule tournée : la norme des projections verticales de ses trois demi-axes,
-    // `√Σ(qᵢ·aᵢ·ŷ)²`. Exacte à plat et pour un corps couché sur une face ; lisse partout, contrairement à `Σ qᵢ·|aᵢ·ŷ|`,
-    // dont le pli à plat faisait d'une caisse qui flotte un oscillateur entretenu (essais du 2026-12-17).
-    let projected = axes
-        .iter()
-        .zip(quarters)
-        .map(|(axis, quarter)| (axis.y * quarter) * (axis.y * quarter))
-        .sum::<f32>()
-        .sqrt();
-    let half_height = projected.max(MIN_HALF_HEIGHT);
-    // ∂(a·ŷ)/∂φ = (−a_z, 0, a_x) pour une petite rotation δφ du monde ; ∂h/∂φ = Σ qᵢ²·(aᵢ·ŷ)·∂(aᵢ·ŷ)/∂φ / h.
-    let half_height_gradient = if projected > MIN_HALF_HEIGHT {
-        axes.iter()
-            .zip(quarters)
-            .fold(Vec3::ZERO, |sum, (axis, quarter)| {
-                sum + Vec3::new(-axis.z, 0.0, axis.x) * (quarter * quarter * axis.y)
-            })
-            / projected
-    } else {
-        Vec3::ZERO
-    };
     let surface = flat.filter(|fluid| fluid.density > 0.0).map(|fluid| {
         (
             (f64::from(fluid.surface_y) - origin_y) as f32,
             fluid.density,
         )
     });
+    // La forme de chaque cellule : son centre au repère du corps, sa demi-étendue verticale et son gradient, et son
+    // volume déclaré (`None` : un huitième de celui des colliders).
+    let mut shapes: Vec<(Vec3, f32, Vec3, Option<f32>)> =
+        Vec::with_capacity(floats.len().max(OCTANTS));
+    if floats.is_empty() {
+        let quarter = (hi - lo) * 0.25;
+        let (half_height, gradient) = vertical_extent(rotation, quarter);
+        for octant in 0..OCTANTS {
+            let local = lo
+                + quarter
+                    * Vec3::new(
+                        octant_side(octant, 0),
+                        octant_side(octant, 1),
+                        octant_side(octant, 2),
+                    );
+            shapes.push((local, half_height, gradient, None));
+        }
+    } else {
+        for float in floats {
+            let (half_height, gradient) =
+                vertical_extent(rotation * float.rotation, float.size * 0.5);
+            shapes.push((float.center, half_height, gradient, Some(float.volume)));
+        }
+    }
 
-    let mut centers = [Vec3::ZERO; OCTANTS];
-    let mut spans: [Vec<Span>; OCTANTS] = Default::default();
+    let mut centers = Vec::with_capacity(shapes.len());
+    let mut spans: Vec<Vec<Span>> = vec![Vec::new(); shapes.len()];
     let mut waterline = f32::NEG_INFINITY;
     let mut touched = false;
-    for (octant, center) in centers.iter_mut().enumerate() {
-        let local = lo
-            + quarter
-                * Vec3::new(
-                    octant_side(octant, 0),
-                    octant_side(octant, 1),
-                    octant_side(octant, 2),
-                );
-        *center = pose.translation + rotation * local;
-        let cell_spans = &mut spans[octant];
+    for (index, (local, half_height, _, _)) in shapes.iter().enumerate() {
+        let center = pose.translation + rotation * *local;
+        centers.push(center);
+        let cell_spans = &mut spans[index];
         fluid_spans(
             sections,
             surface,
-            *center,
+            center,
             center.y - half_height,
             center.y + half_height,
             cell_spans,
@@ -169,15 +175,26 @@ pub(super) fn sample_immersion(
     if !touched {
         return None;
     }
-    // Le volume des colliders, non celui de l'emprise, qui le dépasse (leçon du 2026-10-06). Calculé une fois le fluide
-    // touché, pour qu'un corps hors de l'eau n'en paie rien.
-    let volume: f32 = body
-        .colliders()
-        .iter()
-        .filter_map(|handle| colliders.get(*handle))
-        .map(rapier3d::prelude::Collider::volume)
-        .sum();
-    if !(volume > 0.0 && volume.is_finite()) {
+    // Sans flotteur, le volume des colliders, non celui de l'emprise, qui le dépasse (leçon du 2026-10-06). Calculé une
+    // fois le fluide touché, pour qu'un corps hors de l'eau n'en paie rien.
+    let octants = floats.is_empty();
+    let cell_volume = if octants {
+        let volume: f32 = body
+            .colliders()
+            .iter()
+            .filter_map(|handle| colliders.get(*handle))
+            .map(rapier3d::prelude::Collider::volume)
+            .sum();
+        if !(volume > 0.0 && volume.is_finite()) {
+            return None;
+        }
+        volume / OCTANTS as f32
+    } else {
+        0.0
+    };
+    let float_total: f32 = floats.iter().map(|float| float.volume).sum();
+    let floats_carry = float_total > 0.0 && float_total.is_finite();
+    if !(octants || floats_carry) {
         return None;
     }
     // La densité moyenne de l'eau que le corps touche, pour la part de ses cellules prise dans un solide.
@@ -190,35 +207,39 @@ pub(super) fn sample_immersion(
                 (weighted + span.density * extent, length + extent)
             });
     let mean_density = if length > 0.0 { weighted / length } else { 0.0 };
-    let cell_volume = volume / OCTANTS as f32;
-    let mut cells = [Cell {
-        center: Vec3::ZERO,
-        volume: cell_volume,
-        part: 0.0,
-        density_part: 0.0,
-        buoyancy_point: Vec3::ZERO,
-    }; OCTANTS];
+    let mut cells = Vec::with_capacity(shapes.len());
     let mut submerged = 0.0f32;
-    for octant in 0..OCTANTS {
-        let center = centers[octant];
+    for (index, (_, half_height, gradient, declared)) in shapes.iter().enumerate() {
+        let center = centers[index];
+        let (volume, share) = match declared {
+            Some(volume) => (*volume, *volume / float_total),
+            None => (cell_volume, 1.0 / OCTANTS as f32),
+        };
         let low = center.y - half_height;
         let high = (center.y + half_height).min(waterline);
         fill_solid_gaps(
-            &mut spans[octant],
+            &mut spans[index],
             center,
             low,
             high,
             mean_density,
             &in_solid,
         );
-        let cell = &mut cells[octant];
-        cell.center = center;
-        cell.buoyancy_point = center;
+        let mut cell = Cell {
+            center,
+            volume,
+            part: 0.0,
+            density_part: 0.0,
+            buoyancy_point: center,
+            half_height: *half_height,
+            half_height_gradient: *gradient,
+            share,
+        };
         let extent = 2.0 * half_height;
         let mut covered = 0.0f32;
         let mut weighted = 0.0f32;
         let mut moment = 0.0f32;
-        for span in &spans[octant] {
+        for span in &spans[index] {
             let length = span.high - span.low;
             covered += length;
             weighted += span.density * length;
@@ -229,15 +250,92 @@ pub(super) fn sample_immersion(
             cell.density_part = weighted / extent;
             cell.buoyancy_point = Vec3::new(center.x, moment / weighted, center.z);
         }
-        submerged += cell.part;
+        submerged += if octants {
+            cell.part
+        } else {
+            cell.part * cell.volume
+        };
+        cells.push(cell);
     }
+    let fraction = if octants {
+        submerged / OCTANTS as f32
+    } else {
+        submerged / float_total
+    };
     Some(Immersion {
-        fraction: (submerged / OCTANTS as f32).min(1.0),
+        fraction: fraction.min(1.0),
         size: hi - lo,
         cells,
-        half_height,
-        half_height_gradient,
+        octants,
     })
+}
+
+/// La demi-étendue verticale d'une boîte de demi-côtés `half`, tournée de `rotation`, et son gradient selon une petite
+/// rotation du monde.
+///
+/// La norme des projections verticales de ses trois demi-axes, `√Σ(qᵢ·aᵢ·ŷ)²` : exacte à plat et pour une boîte
+/// couchée sur une face ; lisse partout, contrairement à `Σ qᵢ·|aᵢ·ŷ|`, dont le pli à plat faisait d'une caisse qui
+/// flotte un oscillateur entretenu (essais du 2026-12-17). `∂(a·ŷ)/∂φ = (−a_z, 0, a_x)` pour une petite rotation `δφ`
+/// du monde ; `∂h/∂φ = Σ qᵢ²·(aᵢ·ŷ)·∂(aᵢ·ŷ)/∂φ / h`. Au plancher [`MIN_HALF_HEIGHT`], le gradient est nul.
+fn vertical_extent(rotation: Quat, half: Vec3) -> (f32, Vec3) {
+    let axes = [rotation * Vec3::X, rotation * Vec3::Y, rotation * Vec3::Z];
+    let quarters = [half.x, half.y, half.z];
+    let projected = axes
+        .iter()
+        .zip(quarters)
+        .map(|(axis, quarter)| (axis.y * quarter) * (axis.y * quarter))
+        .sum::<f32>()
+        .sqrt();
+    let half_height = projected.max(MIN_HALF_HEIGHT);
+    let gradient = if projected > MIN_HALF_HEIGHT {
+        axes.iter()
+            .zip(quarters)
+            .fold(Vec3::ZERO, |sum, (axis, quarter)| {
+                sum + Vec3::new(-axis.z, 0.0, axis.x) * (quarter * quarter * axis.y)
+            })
+            / projected
+    } else {
+        Vec3::ZERO
+    };
+    (half_height, gradient)
+}
+
+/// La part d'un segment vertical de demi-hauteur `half`, centré en `point` (repère local du monde), que couvre du fluide,
+/// et la masse volumique moyenne de ce qui la couvre : le disque d'une hélice (ADR-213 D4). Une demi-hauteur nulle juge
+/// le seul point, sur [`MIN_HALF_HEIGHT`]. `(0, 0)` hors de tout fluide.
+pub(super) fn point_immersion(
+    sections: &BTreeMap<[i32; 3], FluidSection>,
+    flat: &Option<FluidEnvironment>,
+    origin_y: f64,
+    point: Vec3,
+    half: f32,
+) -> (f32, f32) {
+    let half = half.max(MIN_HALF_HEIGHT);
+    let surface = flat.filter(|fluid| fluid.density > 0.0).map(|fluid| {
+        (
+            (f64::from(fluid.surface_y) - origin_y) as f32,
+            fluid.density,
+        )
+    });
+    let mut spans = Vec::new();
+    fluid_spans(
+        sections,
+        surface,
+        point,
+        point.y - half,
+        point.y + half,
+        &mut spans,
+    );
+    let (covered, weighted) = spans
+        .iter()
+        .fold((0.0f32, 0.0f32), |(covered, weighted), span| {
+            let length = span.high - span.low;
+            (covered + length, weighted + span.density * length)
+        });
+    if covered <= 0.0 {
+        return (0.0, 0.0);
+    }
+    ((covered / (2.0 * half)).min(1.0), weighted / covered)
 }
 
 /// Côté d'un octant sur un axe, en quarts d'emprise depuis le coin bas : 1 pour la moitié basse, 3 pour la haute.

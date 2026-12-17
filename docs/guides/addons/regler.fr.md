@@ -28,6 +28,7 @@ chaque changement d'AXION.
 | `coupling.<nom>.ratio` | — | le rapport d'un [couplage](../PHYSICS.md) de joints (engrenage, crémaillère), **en valeur absolue** : de 0,001 à 1000 ; le sens reste celui de la fiche |
 | `thruster.<nom>.max_thrust` | N | la poussée à pleine commande d'un [propulseur](vehicule.md#les-propulseurs), de 0 (exclu) à 10 000 000 |
 | `load.<nom>.max_mass` | kg | la masse pleine d'une [charge portée](../PHYSICS.md#charges-portees), de 0 (exclu) à 1 000 000 — toute definition qui la déclare |
+| `water.drag.side`, `water.drag.vertical`, `water.drag.forward`, `water.damping` | m², s⁻¹ | la traînée [dans l'eau](../PHYSICS.md#leau) sur chaque axe du corps, de 0 à 10 000, et son amortissement, de 0 à 100 — une definition qui déclare `water.drag` ou `water.damping` |
 | `balance.assist`, `balance.max_torque` | ×, N·m | l'[équilibre d'un deux-roues](vehicule.md#un-deux-roues-lequilibre) : son facteur, de 0 (plus rien ne le tient) à 1 (la fiche), et son couple le plus fort, de 0 à 1 000 000 |
 
 **Un objet n'a que les paramètres que sa fiche déclare.** `mass` n'existe que si la fiche déclare `physics.mass`. Les

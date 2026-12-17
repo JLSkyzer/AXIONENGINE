@@ -3208,6 +3208,95 @@ impl SimDriver {
         Some(refused)
     }
 
+    /// Applique `SET_PROPELLERS` (ADR-213 D4) : l'hélice de chaque propulseur d'un véhicule ; voir
+    /// [`crate::PhysicsWorld::set_propellers`]. `None` pour une assembly inconnue ou qui n'est pas un véhicule ; sinon
+    /// le nombre de refus.
+    pub fn apply_set_propellers(
+        &mut self,
+        handle: Handle,
+        propellers: &[(u16, ax_vehicle::thruster::Propeller)],
+    ) -> Option<u32> {
+        let (dimension, _) = self.routes.get(&handle_key(handle))?;
+        let dimension = *dimension;
+        self.dimensions
+            .get_mut(&dimension)?
+            .world
+            .set_propellers(handle, propellers)
+    }
+
+    /// Applique `SET_WATER` (ADR-213 D2) : les flotteurs, la traînée et l'amortissement dans l'eau d'une assembly. Chaque
+    /// flotteur va au corps de son rang ([`ax_model::dm::commands::ROOT_BODY`] et 0 pour le corps racine) ; un corps
+    /// qu'aucun ne nomme garde ses octants. La traînée déclarée se partage entre les corps selon le volume de leurs
+    /// cellules ; l'amortissement vaut pour chacun. La description remplace la précédente. Un flotteur à rang inconnu ou
+    /// que [`crate::world::BodyFloat::is_valid`] refuse, une traînée hors de `[0, MAX_WATER_DRAG]` ou un amortissement
+    /// hors de `[0, MAX_WATER_DAMPING]` sont refusés et ignorés (R-1110). `None` pour une assembly inconnue ; sinon le
+    /// nombre de refus.
+    pub fn apply_set_water(
+        &mut self,
+        handle: Handle,
+        floats: &[(u16, crate::world::BodyFloat)],
+        drag: Option<Vec3>,
+        damping: Option<f32>,
+    ) -> Option<u32> {
+        use ax_model::dm::commands::{MAX_WATER_DAMPING, MAX_WATER_DRAG};
+        let (dimension, bodies) = self.routes.get(&handle_key(handle))?;
+        let (dimension, bodies) = (*dimension, bodies.clone());
+        let mut carried: Vec<Vec<crate::world::BodyFloat>> = vec![Vec::new(); bodies.len()];
+        let mut refused = 0;
+        for (body, float) in floats {
+            let rank = if is_root_rank(*body) {
+                0
+            } else {
+                usize::from(*body)
+            };
+            match carried.get_mut(rank) {
+                Some(list) if float.is_valid() => list.push(*float),
+                _ => refused += 1,
+            }
+        }
+        let drag = match drag {
+            Some(drag)
+                if drag.is_finite()
+                    && drag.min_element() >= 0.0
+                    && drag.max_element() <= MAX_WATER_DRAG =>
+            {
+                Some(drag)
+            }
+            Some(_) => {
+                refused += 1;
+                None
+            }
+            None => None,
+        };
+        let damping = match damping {
+            Some(damping) if (0.0..=MAX_WATER_DAMPING).contains(&damping) => Some(damping),
+            Some(_) => {
+                refused += 1;
+                None
+            }
+            None => None,
+        };
+        let sim = self.dimensions.get_mut(&dimension)?;
+        let volumes: Vec<f32> = bodies
+            .iter()
+            .zip(&carried)
+            .map(|(id, list)| sim.world.body_cell_volume(*id, list))
+            .collect();
+        let total: f32 = volumes.iter().sum();
+        for ((id, list), volume) in bodies.iter().zip(carried).zip(volumes) {
+            let share = if total > 0.0 { volume / total } else { 0.0 };
+            sim.world.set_body_water(
+                *id,
+                crate::world::BodyWater {
+                    floats: list,
+                    drag: drag.map(|drag| drag * share),
+                    damping,
+                },
+            );
+        }
+        Some(refused)
+    }
+
     /// La grappe et le corps de rang `body` d'une assembly, dans l'ordre de `bodies` de sa definition (ADR-204 D7) :
     /// [`ax_model::dm::commands::ROOT_BODY`] et 0 désignent le corps racine. `None` pour une assembly ou un rang inconnus.
     #[must_use]

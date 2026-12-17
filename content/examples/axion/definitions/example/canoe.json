@@ -1,0 +1,168 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/canoe.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 220.0,
+    "center_of_mass": [
+      0.0,
+      0.15,
+      0.2
+    ],
+    "angular_damping": 0.5,
+    "ccd": true,
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "canot",
+      "root_node": "canot"
+    }
+  ],
+  "parts": [
+    {
+      "name": "coque",
+      "root_node": "canot",
+      "material": "axion:wood",
+      "health": 400.0,
+      "structural_capacity": 30000.0,
+      "mass": 220.0,
+      "flags": [
+        "structural"
+      ]
+    }
+  ],
+  "water": {
+    "floats": [
+      {
+        "node": "flotteur_avant_babord",
+        "size": [
+          0.5,
+          0.45,
+          1.5
+        ]
+      },
+      {
+        "node": "flotteur_avant_tribord",
+        "size": [
+          0.5,
+          0.45,
+          1.5
+        ]
+      },
+      {
+        "node": "flotteur_arriere_babord",
+        "size": [
+          0.5,
+          0.45,
+          1.5
+        ]
+      },
+      {
+        "node": "flotteur_arriere_tribord",
+        "size": [
+          0.5,
+          0.45,
+          1.5
+        ]
+      }
+    ],
+    "drag": {
+      "side": 2.0,
+      "vertical": 3.0,
+      "forward": 0.15
+    },
+    "damping": 0.6
+  },
+  "propulsion": {
+    "thrusters": [
+      {
+        "name": "helice",
+        "node": "helice",
+        "drive": "direct",
+        "axis": [
+          0,
+          0,
+          -1
+        ],
+        "max_thrust": 900.0,
+        "reverse": 0.5,
+        "response": 0.5,
+        "medium": "water",
+        "diameter": 0.25,
+        "advance_speed": 7.0,
+        "reaction_torque": 15.0
+      },
+      {
+        "name": "lacet",
+        "node": "lacet",
+        "drive": "direct",
+        "axis": [
+          -1,
+          0,
+          0
+        ],
+        "max_thrust": 160.0,
+        "reverse": 1.0,
+        "response": 0.3,
+        "command": "vehicle.steer",
+        "medium": "water",
+        "diameter": 0.2
+      }
+    ]
+  },
+  "seats": [
+    {
+      "name": "pilote",
+      "node": "siege",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          1.2,
+          0.3,
+          0.0
+        ],
+        [
+          -1.2,
+          0.3,
+          0.0
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "brake",
+        "steer"
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "canot",
+      "action": "sit",
+      "seat": "pilote"
+    }
+  ],
+  "render": {
+    "water_mask_nodes": [
+      "masque_eau"
+    ]
+  },
+  "cameras": [
+    {
+      "name": "pilote",
+      "kind": "cockpit"
+    },
+    {
+      "name": "dehors",
+      "kind": "follow",
+      "distance": 6.0,
+      "height": 2.0
+    }
+  ]
+}

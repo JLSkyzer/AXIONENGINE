@@ -146,6 +146,17 @@ distance or in large numbers:
 Each name is a node of the asset, checked at compile time. The assembly the player is riding keeps its
 details. The annotation changes neither physics nor collision.
 
+From schema 18, a floating hull declares its **water mask** (ADR-213 D8): the meshes of the named nodes, and of their
+descendants, are not drawn; they only write depth, after the opaque surfaces and before the water, like Minecraft's
+boat mask. The water surface no longer crosses the inside of the hull:
+
+```json
+"render": { "water_mask_nodes": ["masque_eau"] }
+```
+
+Model the mask as a volume that fills the inside up to the gunwale. The mask goes through Minecraft's buffers whatever
+the surface backend; how it renders under a shaderpack is not verified.
+
 ### Distance and detail of a definition
 
 The `render` section of a definition, at any schema, tunes how its assemblies are drawn:

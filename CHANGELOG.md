@@ -72,6 +72,25 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+L'eau, tranche 3 d'ADR-213 : l'hélice et le masque d'eau (amendement A153, CAP-17, CAP-18) :
+
+- **Hélice** : un propulseur déclare son milieu (`medium` : `any`, `water`, `air`), le diamètre de son disque, sa vitesse
+  d'avance, son couple de réaction et l'inertie de son arbre. À l'eau, il ne pousse qu'immergé, selon la densité ; sa
+  poussée tombe avec l'avance. Opcode `SET_PROPELLERS` (56).
+- **Masque d'eau** : `render.water_mask_nodes` ; l'eau ne traverse plus l'intérieur d'une coque.
+- Le canot d'exemple `axion:example/canoe`, à hélice sous la coque, qu'on conduit à l'eau.
+- Le film du radeau d'exemple (`runFilmRadeau`).
+
+L'eau, tranche 2 d'ADR-213 : la coque déclarée (amendement A152, CAP-18) :
+
+- **Flotteurs** : le bloc `water` d'une definition (schéma 18) déclare jusqu'à 64 flotteurs, des boîtes posées à des
+  nodes, qui portent seuls le corps de leur node dans l'eau ; leur place et leur taille font la forme qui redresse.
+- **Traînée et amortissement dans l'eau** déclarés par axe du corps (`drag` : `side`, `vertical`, `forward`) et
+  `damping`, réglables par instance (`water.drag.*`, `water.damping`).
+- **Échelle de gravité** : `physics.gravity_scale` et `bodies[].gravity_scale` règlent le poids, sans changer la poussée.
+- Le radeau d'exemple `axion:example/raft`, sur deux flotteurs, qui se redresse posé de travers. Opcode `SET_WATER`
+  (55), ABI 64.
+
 Chenilles, rails et marcheurs réunis (amendement A150) :
 
 - Un véhicule peut déclarer ensemble roues, chenilles (`vehicle.tracks`), rails (`vehicle.rail`) et pattes

@@ -118,6 +118,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** Les charges portées de la definition lue, et cette definition (ADR-217 D7). */
     private List<dev.axion.definition.Loads.Load> declaredLoads = List.of();
     private Definition loadsDefinition;
+    private List<dev.axion.definition.Propellers.Propeller> declaredPropellers = List.of();
+    private Definition propellersDefinition;
 
     /**
      * La masse que l'API tient sur chaque charge, par nom, en kg (serveur, ADR-217 D7) ; gardée par nom, celle d'une
@@ -895,6 +897,42 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     mount.rotation(), load.size()));
         }
         return entries;
+    }
+
+    /**
+     * {@return ce que le bloc {@code water} de la definition envoie au natif, ses paramètres réglés (ADR-213 D2) ;
+     * {@code null} sans bloc, sans definition ou avant sa compilation} Au serveur comme au monde prédit d'un client, qui
+     * lit les paramètres que le serveur annonce.
+     */
+    public dev.axion.definition.Water.Wire waterWire() {
+        Definition definition = document();
+        if (definition == null || !dev.axion.definition.Water.declared(definition.root())) {
+            return null;
+        }
+        DefinitionCompiler.Summary summary = summaryHeld();
+        if (summary == null) {
+            return null;
+        }
+        dev.axion.entity.AssemblyParameters tuned = parameters();
+        return dev.axion.definition.Water.wire(definition.root(),
+                dev.axion.definition.Water.mounts(definition.root(), summary.nodes(), summary.anatomy()), name -> {
+                    if (tuned == null) {
+                        return Double.NaN;
+                    }
+                    int index = tuned.tuning().indexOf(name);
+                    return index >= 0 ? tuned.value(index) : Double.NaN;
+                });
+    }
+
+    /** {@return l'hélice des propulseurs de la definition (ADR-213 D4) ; vide sans definition ni hélice déclarée} */
+    public List<dev.axion.definition.Propellers.Propeller> propellers() {
+        Definition definition = document();
+        if (definition != propellersDefinition) {
+            propellersDefinition = definition;
+            declaredPropellers = definition == null ? List.of()
+                    : dev.axion.definition.Propellers.of(definition.root());
+        }
+        return declaredPropellers;
     }
 
     /** {@return les moteurs commandés de la definition que l'instance lit (ADR-216 D1) ; vide sans definition} */

@@ -228,6 +228,9 @@ final class SchemaOne {
      */
     static final SchemaNode ROOT_SEVENTEEN = root(17);
 
+    /** Le schéma 18 (ADR-213) : le 17, l'eau ({@code water}) et l'échelle de gravité. */
+    static final SchemaNode ROOT_EIGHTEEN = root(18);
+
 
     private SchemaOne() {}
 
@@ -238,6 +241,7 @@ final class SchemaOne {
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 18 -> ROOT_EIGHTEEN;
             case 17 -> ROOT_SEVENTEEN;
             case 16 -> ROOT_SIXTEEN;
             case 15 -> ROOT_FIFTEEN;
@@ -331,24 +335,30 @@ final class SchemaOne {
                             .build())
                     .build(), Loads.MAX));
         }
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            // ADR-213 D2 : 64 flotteurs au plus, chacun une boîte à un node, de volume celui de sa boîte ou déclaré ; la
+            // traînée dans l'eau par axe du corps, son amortissement. Les côtés d'un flotteur se jugent avec la
+            // definition (Water.check).
+            SchemaNode drag = new Num(0, Water.MAX_DRAG, false, false);
+            root.opt("water", obj()
+                    .opt("floats", new Arr(obj()
+                            .req("node", refers(NameCategory.NODE))
+                            .req("size", vec3())
+                            .opt("volume", new Num(0, Water.MAX_FLOAT_VOLUME, true, false))
+                            .build(), 1, Water.MAX_FLOATS, false))
+                    .opt("drag", obj()
+                            .req("side", drag)
+                            .req("vertical", drag)
+                            .req("forward", drag)
+                            .build())
+                    .opt("damping", new Num(0, Water.MAX_DAMPING, false, false))
+                    .build());
+        }
         if (version >= DefinitionRegistry.SCHEMA_TWELVE) {
             // ADR-204 D2 : seize propulseurs au plus ; ce que chaque entraînement admet, et ce qu'ils exigent du véhicule, se
             // jugent avec la definition entière (VehicleSpec.checkPropulsion).
             root.opt("propulsion", obj()
-                    .req("thrusters", new Arr(obj()
-                            .req("name", declares(NameCategory.THRUSTER))
-                            .req("node", refers(NameCategory.NODE))
-                            .req("drive", oneOf("direct", "shaft"))
-                            .opt("axis", vec3())
-                            .req("max_thrust", new Num(0, 1.0e7, true, false))
-                            .opt("reverse", new Num(0, 1, false, false))
-                            .opt("response", new Num(0, 10, false, false))
-                            .opt("max_torque", new Num(0, 1.0e6, true, false))
-                            .opt("shaft_rpm", new Num(0, 1.0e5, true, false))
-                            .opt("store", refers(NameCategory.STORE))
-                            .opt("consumption", curve())
-                            .opt("command", new Text(new TextRule.Source(version)))
-                            .build(), 1, VehicleSpec.MAX_THRUSTERS, false))
+                    .req("thrusters", new Arr(thruster(version), 1, VehicleSpec.MAX_THRUSTERS, false))
                     .build());
         }
         if (version >= 3) {
@@ -600,6 +610,36 @@ final class SchemaOne {
         return root.build();
     }
 
+    /**
+     * Un propulseur (ADR-204 D2) ; au schéma 18, son hélice (ADR-213 D4) : le milieu où il pousse, le diamètre de son
+     * disque, sa vitesse d'avance, son couple de réaction, l'inertie de son arbre.
+     */
+    private static SchemaNode thruster(int version) {
+        ObjBuilder thruster = obj()
+                .req("name", declares(NameCategory.THRUSTER))
+                .req("node", refers(NameCategory.NODE))
+                .req("drive", oneOf("direct", "shaft"))
+                .opt("axis", vec3())
+                .req("max_thrust", new Num(0, 1.0e7, true, false))
+                .opt("reverse", new Num(0, 1, false, false))
+                .opt("response", new Num(0, 10, false, false))
+                .opt("max_torque", new Num(0, 1.0e6, true, false))
+                .opt("shaft_rpm", new Num(0, 1.0e5, true, false))
+                .opt("store", refers(NameCategory.STORE))
+                .opt("consumption", curve())
+                .opt("command", new Text(new TextRule.Source(version)));
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            SchemaNode bounded = new Num(0, Propellers.MAX_VALUE, false, false);
+            thruster.opt("medium", oneOf(Propellers.MEDIA.toArray(String[]::new)))
+                    .opt("diameter", bounded)
+                    .opt("advance_speed", bounded)
+                    .opt("reaction_torque",
+                            new Num(-Propellers.MAX_REACTION_TORQUE, Propellers.MAX_REACTION_TORQUE, false, false))
+                    .opt("inertia", bounded);
+        }
+        return thruster.build();
+    }
+
     /** DM-08. */
     private static SchemaNode physics(int version) {
         ObjBuilder physics = obj();
@@ -620,6 +660,10 @@ final class SchemaOne {
             // ADR-211 D2, CAP-107 : la vitesse maximale que le mod donne à son engin, en m/s ; 300 sans (R-180).
             physics.opt("max_speed", new Num(0, dev.axion.api.physics.SpeedLimit.MAX, true, false));
         }
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            // ADR-213 D1 : l'échelle du poids, la poussée d'un fluide restant celle de 10.6.
+            physics.opt("gravity_scale", gravityScale());
+        }
         return physics
                 // R-980 : groupes désignés par nom — un réservé, ou l'identifiant d'un groupe tiers
                 // (axion:collision_group, ADR-132 A1). Le schéma juge la forme, le registre
@@ -627,6 +671,14 @@ final class SchemaOne {
                 .opt("collision_group", collisionGroup())
                 .opt("collides_with", list(collisionGroup()))
                 .build();
+    }
+
+    /** La plus grande échelle de gravité d'un corps, en valeur absolue (ADR-213 D1). */
+    static final double MAX_GRAVITY_SCALE = 10;
+
+    /** L'échelle de gravité d'un corps (ADR-213 D1) : de −10 à 10, 1 sans déclaration. */
+    private static SchemaNode gravityScale() {
+        return new Num(-MAX_GRAVITY_SCALE, MAX_GRAVITY_SCALE, false, false);
     }
 
     private static SchemaNode body(int version) {
@@ -637,6 +689,10 @@ final class SchemaOne {
         if (version >= 2) {
             // ADR-151 D2 : la masse d'un corps, dans le domaine de celle d'une part.
             body.opt("mass", new Num(0.001, 1e6, false, false));
+        }
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            // ADR-213 D1 : l'échelle du poids d'un corps ; sans, celle de physics.gravity_scale.
+            body.opt("gravity_scale", gravityScale());
         }
         return body.build();
     }
@@ -1217,6 +1273,10 @@ final class SchemaOne {
         if (version >= 11) {
             // ADR-192 D3 : les nodes de détail et d'intérieur, masqués avec leurs descendants à l'étape 10 de 19.12.
             render.opt("detail_nodes", list(refers(NameCategory.NODE)));
+        }
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            // ADR-213 D8 : les nodes de masque d'eau, dessinés en profondeur seule avec leurs descendants.
+            render.opt("water_mask_nodes", list(refers(NameCategory.NODE)));
         }
         return render.build();
     }

@@ -165,6 +165,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      * illisible ne se dit qu'une fois par definition.
      */
     private final dev.axion.physics.LoadSync loadsSent = new dev.axion.physics.LoadSync();
+    private final dev.axion.physics.WaterSync waterSent = new dev.axion.physics.WaterSync();
+    private final dev.axion.physics.PropellerSync propellersSent = new dev.axion.physics.PropellerSync();
     private final Set<String> loadSourcesIgnored = new HashSet<>();
 
     /**
@@ -625,6 +627,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             thrustersSent.remove(cmd.index());
             motorsSent.remove(cmd.index());
             loadsSent.forget(cmd.index());
+            waterSent.forget(cmd.index());
+            propellersSent.forget(cmd.index());
             railsSent.remove(cmd.index());
             // Le natif oublie l'export d'une assembly retirée ; une assembly créée part sans.
             exporting.remove(cmd.index());
@@ -648,6 +652,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         thrusters(stream);
         motors(stream);
         loads(stream);
+        water(stream);
         rails(stream);
         wear(stream);
         weather(stream, tick);
@@ -806,6 +811,21 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 return;
             }
             loadsSent.encode(Map.of(index, loads), GENERATION, stream);
+        });
+    }
+
+    /**
+     * Pousse au natif le bloc {@code water} de chaque assembly qui en déclare un, quand il a changé (ADR-213 D2) :
+     * {@code SET_WATER}, après la création d'un corps et à chaque réglage de sa traînée ou de son amortissement.
+     */
+    private void water(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            dev.axion.definition.Water.Wire wire = assembly.waterWire();
+            if (wire != null) {
+                waterSent.encode(Map.of(index, wire), GENERATION, stream);
+            }
+            // ADR-213 D4 : l'hélice des propulseurs, à la création du corps.
+            propellersSent.encode(Map.of(index, assembly.propellers()), GENERATION, stream);
         });
     }
 

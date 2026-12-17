@@ -26,9 +26,9 @@ public final class ExemplesGameTests {
     private static final double DESSUS_DALLE = 2.0;
 
     private static final List<String> EXEMPLES = List.of("axion:example/barrier", "axion:example/biped",
-            "axion:example/buggy", "axion:example/control_post", "axion:example/crate", "axion:example/flag",
-            "axion:example/gearbox", "axion:example/jet_sled", "axion:example/moto", "axion:example/quadruped",
-            "axion:example/winch_rope");
+            "axion:example/buggy", "axion:example/canoe", "axion:example/control_post", "axion:example/crate",
+            "axion:example/flag", "axion:example/gearbox", "axion:example/jet_sled", "axion:example/moto",
+            "axion:example/quadruped", "axion:example/raft", "axion:example/winch_rope");
 
     private ExemplesGameTests() {}
 
@@ -39,6 +39,155 @@ public final class ExemplesGameTests {
             AxionGameTests.assertLoaded(helper, id);
         }
         helper.succeed();
+    }
+
+    /**
+     * T-508 (ADR-213, tranche 2) : le radeau d'exemple, posé de travers dans un bassin, revient à plat sur ses flotteurs et
+     * s'enfonce de ce que ses 400 kg déplacent de leurs 1,44 m³ — leur fond à 0,139 m sous la surface ; sa traînée et son
+     * amortissement dans l'eau sont des paramètres de l'instance.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 900)
+    public static void adr213_leRadeauSeRedresseSurSesFlotteurs(GameTestHelper helper) {
+        bassin(helper);
+        double surface = 5.0;
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, surface, 8.0));
+        // Incliné de 20° autour de l'axe z : un flotteur plonge, l'autre sort.
+        float demi = (float) Math.toRadians(10.0);
+        AxionEntity radeau = AssembliesDeTest.poser(helper, "axion:example/raft", new Vec3(8.0, surface + 0.2, 8.0),
+                new float[] {0f, 0f, (float) Math.sin(demi), (float) Math.cos(demi)});
+        radeauSeRedresse(helper, radeau);
+    }
+
+    /**
+     * T-510 (ADR-213, tranche 3) : le canot d'exemple, par les gestes du joueur — il y monte au clic et pousse :
+     * l'hélice, sous l'eau, pousse et le canot avance vers son avant (−Z) ; il freine : la poussée inverse l'arrête.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 900)
+    public static void adr213_leCanotSeMonteEtAvanceALEau(GameTestHelper helper) {
+        bassin(helper);
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, 5.0, 8.0));
+        AxionEntity canot = AssembliesDeTest.poser(helper, "axion:example/canoe", new Vec3(8.0, 5.0, 11.0),
+                new float[] {0f, 0f, 0f, 1f});
+        Assembly api = AxionApi.get().assemblies().byEntity(canot).orElseThrow();
+        ServerPlayer joueur = SiegesGameTests.joueur(helper, "canot");
+        double[] depart = new double[1];
+        dev.axion.seat.VehicleInput pousse = new dev.axion.seat.VehicleInput(1f, 0f, 0f, 0f, 0f, (byte) 0, 0);
+        dev.axion.seat.VehicleInput freine = new dev.axion.seat.VehicleInput(0f, 1f, 0f, 0f, 0f, (byte) 0, 0);
+        dev.axion.seat.VehicleInput[] tenue = {null};
+        helper.onEachTick(() -> {
+            if (tenue[0] != null && joueur.getVehicle() == canot) {
+                helper.assertTrue(canot.receiveInput(joueur, 0, tenue[0]) == null, "l'entrée est reçue");
+            }
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(canot.hasPhysicalBounds() && canot.seatingKnown(),
+                        "le canot est simulé"))
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    InteractionResult resultat = SiegesGameTests.cliquer(canot, joueur, 0.5f, 0.3f, 0.5f);
+                    helper.assertTrue(resultat == InteractionResult.CONSUME, "le clic n'assoit pas : " + resultat);
+                    helper.assertTrue(joueur.getVehicle() == canot && canot.drivenBy(joueur), "au siège pilote");
+                    depart[0] = canot.getZ();
+                    tenue[0] = pousse;
+                })
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(api.source("thruster.helice.thrust") > 100,
+                            "l'hélice pousse dans l'eau : " + api.source("thruster.helice.thrust"));
+                    helper.assertTrue(depart[0] - canot.getZ() > 2.0,
+                            "le canot avance vers son avant : " + (depart[0] - canot.getZ()) + " bloc(s)");
+                })
+                .thenExecute(() -> tenue[0] = freine)
+                .thenWaitUntil(() -> helper.assertTrue(-canot.currentVelocity(false).z < 0.2,
+                        "il s'arrête : " + -canot.currentVelocity(false).z + " m/s"))
+                .thenExecute(() -> {
+                    tenue[0] = null;
+                    joueur.stopRiding();
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-510 (ADR-213 D4) : posé à sec, plein gaz, le canot ne bouge pas — son hélice ne pousse que dans l'eau.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 400)
+    public static void adr213_aSecLHeliceNePoussePas(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity canot = AssembliesDeTest.poser(helper, "axion:example/canoe", new Vec3(8.0, DESSUS_DALLE + 0.05, 8.0),
+                new float[] {0f, 0f, 0f, 1f});
+        Assembly api = AxionApi.get().assemblies().byEntity(canot).orElseThrow();
+        ServerPlayer joueur = SiegesGameTests.joueur(helper, "canot_sec");
+        double[] depart = new double[1];
+        dev.axion.seat.VehicleInput pousse = new dev.axion.seat.VehicleInput(1f, 0f, 0f, 0f, 0f, (byte) 0, 0);
+        boolean[] tenue = {false};
+        helper.onEachTick(() -> {
+            if (tenue[0] && joueur.getVehicle() == canot) {
+                helper.assertTrue(canot.receiveInput(joueur, 0, pousse) == null, "l'entrée est reçue");
+            }
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(canot.hasPhysicalBounds() && canot.seatingKnown(),
+                        "le canot est simulé"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    SiegesGameTests.cliquer(canot, joueur, 0.5f, 0.3f, 0.5f);
+                    helper.assertTrue(joueur.getVehicle() == canot && canot.drivenBy(joueur), "au siège pilote");
+                    depart[0] = canot.getZ();
+                    tenue[0] = true;
+                })
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    helper.assertTrue(api.source("thruster.helice.thrust") == 0.0,
+                            "hors de l'eau, rien : " + api.source("thruster.helice.thrust"));
+                    helper.assertTrue(Math.abs(canot.getZ() - depart[0]) < 0.05, "il ne bouge pas");
+                    tenue[0] = false;
+                    joueur.stopRiding();
+                })
+                .thenSucceed();
+    }
+
+    /** Un bassin de 12 × 12 blocs, trois de profondeur, dans des parois de verre : sa surface vers y = 5. */
+    private static void bassin(GameTestHelper helper) {
+        for (int x = 1; x <= 14; x++) {
+            for (int z = 1; z <= 14; z++) {
+                boolean paroi = x == 1 || x == 14 || z == 1 || z == 14;
+                for (int y = 2; y <= 5; y++) {
+                    if (paroi) {
+                        helper.setBlock(new net.minecraft.core.BlockPos(x, y, z),
+                                net.minecraft.world.level.block.Blocks.GLASS);
+                    } else if (y <= 4) {
+                        helper.setBlock(new net.minecraft.core.BlockPos(x, y, z),
+                                net.minecraft.world.level.block.Blocks.WATER);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Le radeau revient à plat et flotte à la hauteur que ses flotteurs donnent ; ses réglages d'eau sont là. */
+    private static void radeauSeRedresse(GameTestHelper helper, AxionEntity radeau) {
+        Assembly api = AxionApi.get().assemblies().byEntity(radeau).orElseThrow();
+        // Une eau de source sans eau au-dessus a 8/9 de bloc de haut : c'est à cette hauteur que le monde la pose.
+        double niveau = 4.0 + 8.0 / 9.0;
+        double attendu = helper.absoluteVec(new Vec3(0.0, niveau, 0.0)).y - 400.0 / 1000.0 / 1.44 * 0.5;
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(radeau.hasPhysicalBounds(), "le radeau est simulé"))
+                .thenExecute(() -> {
+                    Parameters parametres = api.parameters();
+                    helper.assertTrue(parametres.has(Parameters.WATER_DRAG_SIDE)
+                            && parametres.has(Parameters.WATER_DAMPING), "traînée et amortissement se règlent");
+                    helper.assertTrue(parametres.base(Parameters.WATER_DAMPING) == 0.8,
+                            "l'amortissement déclaré : " + parametres.base(Parameters.WATER_DAMPING));
+                })
+                .thenIdle(400)
+                .thenWaitUntil(() -> {
+                    org.joml.Quaternionf q = radeau.orientation();
+                    org.joml.Vector3f haut = q.transform(new org.joml.Vector3f(0f, 1f, 0f));
+                    double roulis = Math.toDegrees(Math.acos(Math.min(1.0, haut.y)));
+                    helper.assertTrue(roulis < 2.0, "le radeau revient à plat : " + roulis + "°");
+                    helper.assertTrue(Math.abs(radeau.getY() - attendu) < 0.03,
+                            "il flotte sur ses flotteurs : y " + radeau.getY() + ", attendu " + attendu);
+                })
+                .thenSucceed();
     }
 
     /**

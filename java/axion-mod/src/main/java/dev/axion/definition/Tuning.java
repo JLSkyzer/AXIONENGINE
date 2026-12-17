@@ -344,6 +344,8 @@ public record Tuning(List<Parameter> parameters, List<Declared> declared, List<S
         Couplings.parameters(root, found);
         // ADR-217 D7 : la masse pleine de chaque charge portée.
         Loads.parameters(root, found);
+        // ADR-213 D2 : la traînée et l'amortissement dans l'eau déclarés.
+        Water.parameters(root, found);
         List<String> controllers = controllers(root);
         for (VehicleExtensions.Parameter parameter : extensions.parametersFor(controllers)) {
             found.add(parameter.tuning());
