@@ -30,8 +30,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Le film de la tranche 2 d'ADR-218 : un wagonnet d'essai ({@code axion:test/rails/wagonnet_retenu}) posé sur des rails de
- * Minecraft ; les rails motorisés alimentés le poussent, il passe une bosse, prend un virage et s'arrête au heurtoir du
- * bout de la voie.
+ * Minecraft ; le courant arrive, les rails motorisés le poussent, il passe une bosse, prend un virage et touche le heurtoir du
+ * bout de la voie, qui le renvoie.
  *
  * <p>Le film se juge sur ce que le serveur rapporte du bogie — sur la voie, vitesse, chemin — et sur la pose du wagonnet
  * après le virage. Il écrit {@code termine.json} et s'arrête. Inerte sans {@code -Daxion.film=rails} ; le lancement Gradle
@@ -54,8 +54,10 @@ public final class FilmDesRails {
     private static final int MOTORISES = 5;
     private static final int BOSSE_DEBUT = 13;
     private static final int BOSSE_FIN = 16;
-    private static final Vec3 DEPART = new Vec3(0.5, SOL + 1.0 / 16.0 + 0.1, 1.5);
-    private static final double DUREE = 9.0;
+    private static final Vec3 DEPART = new Vec3(0.5, SOL + 1.0 / 16.0 + 0.3, 1.5);
+    private static final double DUREE = 10.0;
+    /** Le moment où les rails motorisés reçoivent leur courant : avant, le wagonnet attend, posé. */
+    private static final double COURANT = 1.5;
 
     private enum Phase { TITRE, CREATION, MONDE, DECOR, POSE, PRET, TOURNAGE, FIN }
 
@@ -72,7 +74,9 @@ public final class FilmDesRails {
     private static boolean derailleUneFois;
     private static boolean surLaVoieALaFin;
     private static double xFinal = Double.NaN;
+    private static double xMax = Double.NEGATIVE_INFINITY;
     private static double hauteurMax = Double.NEGATIVE_INFINITY;
+    private static boolean courantDonne;
 
     private FilmDesRails() {}
 
@@ -197,7 +201,7 @@ public final class FilmDesRails {
                 }
             }
             case PRET -> {
-                if (minecraft.level.getEntity(wagon.getId()) != null && depuis(3.0)) {
+                if (minecraft.level.getEntity(wagon.getId()) != null && depuis(1.0)) {
                     tournage = new Tournage(dossier(minecraft).resolve("images"), "AXION ENGINE, véhicules sur rails");
                     passer(Phase.TOURNAGE);
                 }
@@ -219,9 +223,6 @@ public final class FilmDesRails {
                         (Math.floorMod(x + z, 2) == 0 ? Blocks.SMOOTH_STONE : Blocks.STONE).defaultBlockState());
             }
         }
-        for (int z = 0; z <= MOTORISES; z++) {
-            level.setBlockAndUpdate(new BlockPos(0, SOL - 1, z), Blocks.REDSTONE_BLOCK.defaultBlockState());
-        }
         for (int z = BOSSE_DEBUT; z <= BOSSE_FIN; z++) {
             level.setBlockAndUpdate(new BlockPos(0, SOL, z), Blocks.STONE.defaultBlockState());
         }
@@ -234,8 +235,12 @@ public final class FilmDesRails {
             level.setBlockAndUpdate(new BlockPos(x, SOL, COUDE), Blocks.RAIL.defaultBlockState());
         }
         ServerPlayer joueur = joueur(minecraft);
-        joueur.setGameMode(GameType.SPECTATOR);
-        joueur.teleportTo(level, -6.0, SOL + 3.0, 6.0, -100f, 20f);
+        // Un joueur en jeu, derrière la caméra : un spectateur n'observe rien (ADR-123 §2), et sans observateur la
+        // gestion d'activité endort le wagonnet.
+        joueur.setGameMode(GameType.CREATIVE);
+        joueur.getAbilities().flying = true;
+        joueur.onUpdateAbilities();
+        joueur.teleportTo(level, -11.0, SOL + 1.0, 12.0, -90f, 0f);
         decorPret = true;
     }
 
@@ -283,6 +288,16 @@ public final class FilmDesRails {
 
     private static void tourner(Minecraft minecraft) {
         double secondes = (System.nanoTime() - tournage.debut()) / 1e9;
+        if (!courantDonne && secondes >= COURANT) {
+            courantDonne = true;
+            // Des blocs de redstone sous les rails motorisés : ils s'allument, et le wagonnet part.
+            auServeur(minecraft, () -> {
+                ServerLevel level = minecraft.getSingleplayerServer().overworld();
+                for (int z = 0; z <= MOTORISES; z++) {
+                    level.setBlockAndUpdate(new BlockPos(0, SOL - 1, z), Blocks.REDSTONE_BLOCK.defaultBlockState());
+                }
+            });
+        }
         auServeur(minecraft, () -> {
             List<BogieReport> rapports = wagon.bogieReports();
             rapport = rapports.isEmpty() ? null : rapports.get(0);
@@ -293,6 +308,7 @@ public final class FilmDesRails {
             derailleUneFois |= lu.derailed();
         }
         hauteurMax = Math.max(hauteurMax, wagon.getY() - DEPART.y);
+        xMax = Math.max(xMax, wagon.getX());
         if (tournage.imageAttendue()) {
             String valeurs = lu == null ? WAGONNET : String.format(Locale.ROOT,
                     "%s   ·   %s   ·   %.1f m/s   ·   %.1f blocs parcourus   ·   pente %+.2f", WAGONNET,
@@ -310,11 +326,11 @@ public final class FilmDesRails {
 
     private static String legende(double secondes) {
         double z = wagon.getZ();
-        if (secondes < 1.0) {
-            return "Un wagonnet AXION posé sur des rails de Minecraft : ses bogies trouvent la voie";
+        if (secondes < COURANT + 0.3) {
+            return "Un wagonnet AXION posé sur des rails de Minecraft : son bogie trouve la voie";
         }
         if (z < MOTORISES + 1) {
-            return "Les rails motorisés alimentés le poussent, parce qu'il le déclare (powered_rail)";
+            return "Le courant arrive : les rails motorisés le poussent, parce qu'il le déclare (powered_rail)";
         }
         if (z < BOSSE_FIN + 2) {
             return "La pente se raccorde en douceur : il monte et redescend sans quitter la voie";
@@ -322,7 +338,7 @@ public final class FilmDesRails {
         if (wagon.getX() < 2.0) {
             return "Un virage de rail : un quart de cercle, pris sans perdre la vitesse";
         }
-        return "Au bout de la voie, un heurtoir l'arrête";
+        return "Au bout de la voie, le heurtoir l'arrête et le renvoie";
     }
 
     private static String jugement() {
@@ -333,8 +349,9 @@ public final class FilmDesRails {
         if (derailleUneFois || !surLaVoieALaFin) {
             faute.append("déraillé en route ou hors de la voie à la fin ; ");
         }
-        if (!(xFinal > FIN_X - 2.0)) {
-            faute.append(String.format(Locale.ROOT, "arrêté à x = %.2f ; ", xFinal));
+        // Le heurtoir est au bout du dernier rail, x = FIN_X + 1 ; le wagonnet y arrive à son demi-empattement près.
+        if (!(xMax > FIN_X + 0.5)) {
+            faute.append(String.format(Locale.ROOT, "n'a pas atteint le heurtoir : x au plus %.2f ; ", xMax));
         }
         if (!(hauteurMax > 0.8)) {
             faute.append(String.format(Locale.ROOT, "la bosse n'a pas été passée (%.2f) ; ", hauteurMax));
@@ -353,10 +370,10 @@ public final class FilmDesRails {
             faute = ecriture != null ? ecriture : faute;
         }
         String bilan = String.format(Locale.ROOT,
-                "{\"images\": %d, \"uniques\": %d, \"echec\": %s, \"vitesse_max\": %.2f, \"x_final\": %.2f,"
+                "{\"images\": %d, \"uniques\": %d, \"echec\": %s, \"vitesse_max\": %.2f, \"x_max\": %.2f, \"x_final\": %.2f,"
                         + " \"hauteur_max\": %.2f, \"sur_la_voie\": %b, \"deraille\": %b}%n",
                 tournage == null ? 0 : tournage.images(), tournage == null ? 0 : tournage.uniques(),
-                faute == null ? "null" : "\"" + faute.replace('"', '\'') + "\"", vitesseMax, xFinal, hauteurMax,
+                faute == null ? "null" : "\"" + faute.replace('"', '\'') + "\"", vitesseMax, xMax, xFinal, hauteurMax,
                 surLaVoieALaFin, derailleUneFois);
         try {
             Files.createDirectories(dossier(minecraft));
