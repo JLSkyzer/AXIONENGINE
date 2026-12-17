@@ -56,8 +56,8 @@ mod immersion;
 mod joints;
 mod rails;
 pub use rails::{
-    BogieId, BogieSpec, BogieState, RailGuideError, RailRetention, RailTrackId, TrackEndMode,
-    MAX_AXLES, MAX_BOGIES, MAX_PLACE_GAP,
+    BogieId, BogieSnapshot, BogieSpec, BogieState, RailGuideError, RailRetention, RailTrackId,
+    TrackEndMode, AUTO_TRACK_BASE, MAX_AXLES, MAX_BOGIES, MAX_PLACE_GAP, SEEK_SUBSTEPS,
 };
 mod rebase;
 pub use rebase::RebaseError;
@@ -768,6 +768,8 @@ pub struct BodyReports {
     /// L'environnement des mêmes corps que `states`, dans le même ordre, après les propulseurs dans `SIM_OUT`
     /// (ADR-204 D5, schéma 13).
     pub environments: Vec<ax_model::dm::physics::BodyEnvironment>,
+    /// États des bogies, après les environnements dans `SIM_OUT` (ADR-218 D10, schéma 17).
+    pub bogies: Vec<ax_model::dm::vehicle::BogieReport>,
 }
 
 impl BodyReports {
@@ -783,6 +785,7 @@ impl BodyReports {
         self.couplings.append(&mut other.couplings);
         self.thrusters.append(&mut other.thrusters);
         self.environments.append(&mut other.environments);
+        self.bogies.append(&mut other.bogies);
     }
 }
 
@@ -3774,6 +3777,7 @@ impl PhysicsWorld {
         reports.wheels = self.wheel_reports();
         reports.vehicles = self.vehicle_reports();
         reports.thrusters = self.thruster_reports();
+        reports.bogies = self.bogie_reports();
         reports
     }
 

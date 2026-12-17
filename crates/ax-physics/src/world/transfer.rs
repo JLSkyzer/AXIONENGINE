@@ -496,6 +496,10 @@ impl PhysicsWorld {
             vehicle.remap(&to_handle);
             dest.vehicles.push(vehicle);
         }
+        // ADR-218 : les bogies suivent leurs corps ; dans le monde d'arrivée, ils cherchent leur voie, que le pilote a
+        // posée dans chaque grappe de la dimension.
+        let bogies = self.take_rail_bogies(&keys);
+        dest.adopt_rail_bogies(bogies, &to_body);
 
         // 6. Les corps quittent `rapier` : leurs colliders et ce qui restait de leurs joints partent avec eux.
         for id in &bodies {

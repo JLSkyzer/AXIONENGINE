@@ -3108,6 +3108,132 @@
             "list"
           ],
           "additionalProperties": false
+        },
+        "rail": {
+          "type": "object",
+          "properties": {
+            "bogies": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[ -~]{1,64}$",
+                    "x-axion-declares": "bogie"
+                  },
+                  "node": {
+                    "type": "string",
+                    "pattern": "^[ -~]{1,64}$",
+                    "x-axion-refers": "node"
+                  },
+                  "axles": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": -64,
+                      "maximum": 64
+                    },
+                    "minItems": 1,
+                    "maxItems": 4
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 64
+                  },
+                  "retention": {
+                    "type": "string",
+                    "enum": [
+                      "captive",
+                      "gravity"
+                    ]
+                  },
+                  "end": {
+                    "type": "string",
+                    "enum": [
+                      "buffer",
+                      "open"
+                    ]
+                  },
+                  "break_force": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000
+                  },
+                  "derail_ratio": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 10
+                  },
+                  "flange": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 64
+                  }
+                },
+                "required": [
+                  "name",
+                  "node",
+                  "axles",
+                  "height",
+                  "retention"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 32,
+              "x-axion-code": "E-3050"
+            },
+            "powered_rail": {
+              "type": "object",
+              "properties": {
+                "on": {
+                  "type": "object",
+                  "properties": {
+                    "speed": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "force": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000
+                    }
+                  },
+                  "required": [
+                    "speed",
+                    "force"
+                  ],
+                  "additionalProperties": false
+                },
+                "off": {
+                  "type": "object",
+                  "properties": {
+                    "force": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000
+                    }
+                  },
+                  "required": [
+                    "force"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "on",
+                "off"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "bogies"
+          ],
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

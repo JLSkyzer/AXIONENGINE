@@ -130,6 +130,15 @@ pub mod opcode {
     /// Les charges portées d'une assembly ([`super::SetLoads`], puis `count` [`super::LoadEntry`]). CAP-34,
     /// ADR-217 D7.
     pub const SET_LOADS: u32 = 43;
+    /// Pose ou remplace une voie du monde d'une dimension ([`super::SetRailTrack`], puis `count`
+    /// [`super::RailTrackEnd`]). ADR-218 D2, CAP-19.
+    pub const SET_RAIL_TRACK: u32 = 47;
+    /// Retire une voie du monde ([`super::RemoveRailTrack`]). ADR-218 D2.
+    pub const REMOVE_RAIL_TRACK: u32 = 48;
+    /// Pose sur la voie les bogies d'une assembly ([`super::PlaceOnRail`]). ADR-218 D5, D10.
+    pub const PLACE_ON_RAIL: u32 = 49;
+    /// Fait dérailler les bogies d'une assembly ([`super::Derail`]). ADR-218 D5, D10.
+    pub const DERAIL: u32 = 50;
 }
 
 /// En-tête de `SET_LOADS` (ADR-217 D7) : 12 octets, puis `count` [`LoadEntry`].
@@ -185,6 +194,112 @@ pub struct LoadEntry {
 impl LoadEntry {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 48;
+}
+
+/// Le genre d'un segment de voie, champ `kind` de [`RailTrackEnd`] (ADR-218 D6, Q2).
+pub mod rail_segment_kind {
+    /// Un rail simple.
+    pub const PLAIN: u8 = 0;
+    /// Un rail motorisé alimenté : il pousse le bogie qui le déclare.
+    pub const POWERED_ON: u8 = 1;
+    /// Un rail motorisé éteint : il freine le bogie qui le déclare.
+    pub const POWERED_OFF: u8 = 2;
+    /// La dernière valeur connue.
+    pub const LAST: u8 = POWERED_OFF;
+}
+
+/// Drapeaux de [`SetRailTrack`].
+pub mod rail_track_flags {
+    /// La voie se referme : son dernier segment revient à son premier bout.
+    pub const CLOSED: u16 = 1 << 0;
+}
+
+/// En-tête de `SET_RAIL_TRACK` (ADR-218 D2) : 16 octets, puis `count` [`RailTrackEnd`] dans l'ordre de parcours. Une
+/// voie ouverte de `n` segments a `n + 1` bouts, une voie fermée `n`. La voie remplace celle de même identifiant dans la
+/// dimension ; les bogies qui y roulaient cherchent leur voie de nouveau. Une voie que le natif ne sait pas construire
+/// (un segment trop serré, trop vrillé, trop court) est refusée entière.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetRailTrack {
+    /// Dimension visée.
+    pub dimension: u64,
+    /// L'identifiant de la voie, sous `2³¹` (le natif numérote les siennes au-delà).
+    pub id: u32,
+    /// Le nombre de bouts qui suivent, de 2 à [`SetRailTrack::MAX_ENDS`].
+    pub count: u16,
+    /// Voir [`rail_track_flags`].
+    pub flags: u16,
+}
+
+impl SetRailTrack {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+    /// Le plus de bouts d'une voie : 4096 segments ouverts.
+    pub const MAX_ENDS: u16 = 4097;
+}
+
+/// Un bout de segment de `SET_RAIL_TRACK` : 56 octets, alignement 8.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RailTrackEnd {
+    /// Sa position, en coordonnées du monde.
+    pub position: [f64; 3],
+    /// Sa tangente, le sens de parcours.
+    pub tangent: [f32; 3],
+    /// Son haut.
+    pub up: [f32; 3],
+    /// Le genre du segment qui part de ce bout, voir [`rail_segment_kind`] ; ignoré au dernier bout d'une voie ouverte.
+    pub kind: u8,
+    /// Réservé, à zéro.
+    pub _pad: [u8; 7],
+}
+
+impl RailTrackEnd {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 56;
+}
+
+/// Payload de `REMOVE_RAIL_TRACK` : 16 octets.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemoveRailTrack {
+    /// Dimension visée.
+    pub dimension: u64,
+    /// L'identifiant de la voie.
+    pub id: u32,
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl RemoveRailTrack {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+}
+
+/// Payload de `PLACE_ON_RAIL` : 8 octets.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlaceOnRail {
+    /// L'assembly dont les bogies cherchent leur voie.
+    pub handle: Handle,
+}
+
+impl PlaceOnRail {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 8;
+}
+
+/// Payload de `DERAIL` : 8 octets.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Derail {
+    /// L'assembly dont les bogies déraillent.
+    pub handle: Handle,
+}
+
+impl Derail {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 8;
 }
 
 /// Drapeaux d'un [`JointMotorOrder`].
@@ -1642,6 +1757,24 @@ mod tests {
         assert_eq!(size_of::<SetEnvClock>(), SetEnvClock::BYTES);
         assert_eq!(align_of::<SetEnvClock>(), 8);
         assert_eq!(offset_of!(SetEnvClock, tick), 8);
+
+        // ADR-218 D2 : les voies du monde et la pose des bogies.
+        assert_eq!(opcode::SET_RAIL_TRACK, 47);
+        assert_eq!(opcode::REMOVE_RAIL_TRACK, 48);
+        assert_eq!(opcode::PLACE_ON_RAIL, 49);
+        assert_eq!(opcode::DERAIL, 50);
+        assert_eq!(size_of::<SetRailTrack>(), SetRailTrack::BYTES);
+        assert_eq!(offset_of!(SetRailTrack, id), 8);
+        assert_eq!(offset_of!(SetRailTrack, count), 12);
+        assert_eq!(offset_of!(SetRailTrack, flags), 14);
+        assert_eq!(size_of::<RailTrackEnd>(), RailTrackEnd::BYTES);
+        assert_eq!(align_of::<RailTrackEnd>(), 8);
+        assert_eq!(offset_of!(RailTrackEnd, tangent), 24);
+        assert_eq!(offset_of!(RailTrackEnd, up), 36);
+        assert_eq!(offset_of!(RailTrackEnd, kind), 48);
+        assert_eq!(size_of::<RemoveRailTrack>(), RemoveRailTrack::BYTES);
+        assert_eq!(size_of::<PlaceOnRail>(), PlaceOnRail::BYTES);
+        assert_eq!(size_of::<Derail>(), Derail::BYTES);
 
         // ADR-214 D3 : SET_ENV_ZONES, 16 octets d'en-tête et 128 par zone.
         assert_eq!(opcode::SET_ENV_ZONES, 42);

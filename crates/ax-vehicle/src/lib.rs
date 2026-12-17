@@ -85,6 +85,7 @@ mod tests_support {
             generator: None,
             thrusters: Vec::new(),
             balance: None,
+            rail: None,
             engine: EngineDesc {
                 idle_rpm: 800.0,
                 max_rpm: 7000.0,

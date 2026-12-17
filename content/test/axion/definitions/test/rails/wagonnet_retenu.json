@@ -1,0 +1,14 @@
+{
+  "schema": 17,
+  "asset": "axion:models/test/caisse_plate.gltf",
+  "kind": "vehicle",
+  "physics": { "mass": 500.0 },
+  "vehicle": {
+    "rail": {
+      "bogies": [
+        { "name": "caisse", "node": "caisse", "axles": [0.6, -0.6], "height": 0.1, "retention": "captive" }
+      ],
+      "powered_rail": { "on": { "speed": 8, "force": 2000 }, "off": { "force": 4000 } }
+    }
+  }
+}

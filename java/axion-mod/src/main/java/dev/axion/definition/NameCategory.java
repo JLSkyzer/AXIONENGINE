@@ -46,6 +46,8 @@ enum NameCategory {
     MOTOR("moteur électrique", true),
     /** Propulseur, {@code propulsion.thrusters[].name} (schéma 12, ADR-204 D2). */
     THRUSTER("propulseur", true),
+    /** Bogie d'un véhicule sur rails, {@code vehicle.rail.bogies[].name} (schéma 17, ADR-218 D3). */
+    BOGIE("bogie", true),
     /** Axe de pilotage d'un siège, {@code seats[].axes[].name} (schéma 14, ADR-208 D1). */
     AXIS("axe", true),
     /** Vue de véhicule, {@code cameras[].name} (ADR-170). */

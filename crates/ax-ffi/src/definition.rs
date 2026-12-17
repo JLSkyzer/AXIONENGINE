@@ -135,6 +135,9 @@ pub(crate) struct CompiledVehicle {
     pub thrusters: Vec<ThrusterMount>,
     /// Ses chenilles, montées sur leur corps, et leur direction (ADR-217, tranche 3).
     pub tracks: Option<(Vec<ax_physics::TrackSpec>, ax_physics::TrackSteering)>,
+    /// Le montage de chaque bogie, dans l'ordre de `desc.rail` (ADR-218 D3) : le rang de son corps, la position et la
+    /// rotation de son node dans ce corps.
+    pub bogies: Vec<(usize, Vec3, Quat)>,
 }
 
 /// Le refus d'une definition.
@@ -464,6 +467,23 @@ fn with_vehicle(
         Some(declared) => Some(track_mounts(declared, &compiled, resolved)?),
         None => None,
     };
+    // ADR-218 D3 : un bogie est au node qui le porte, dans le repère de son corps.
+    let mut bogies = Vec::new();
+    for bogie in desc.rail.iter().flat_map(|rail| &rail.bogies) {
+        let node = resolved[bogie.node as usize].expect("référence NODE résolue");
+        let anatomy = compiled.anatomy[node as usize];
+        if anatomy.body == NONE_U32 {
+            return Err(Refusal::invalid(
+                Some(bogie.node),
+                "une échelle non uniforme sépare ce bogie de son corps",
+            ));
+        }
+        bogies.push((
+            anatomy.body as usize,
+            Vec3::from_array(anatomy.translation),
+            Quat::from_array(anatomy.rotation).normalize(),
+        ));
+    }
     if removed > 0 {
         compiled.warnings.push(format!(
             "{removed} collider(s) du sous-arbre des roues retiré(s) : le rayon de la roue en tient \
@@ -479,6 +499,7 @@ fn with_vehicle(
         surfaces,
         thrusters,
         tracks,
+        bogies,
     });
     Ok(compiled)
 }
@@ -1028,6 +1049,7 @@ mod tests {
             generator: None,
             thrusters: Vec::new(),
             balance: None,
+            rail: None,
             engine: EngineDesc {
                 idle_rpm: 800.0,
                 max_rpm: 7000.0,

@@ -10,7 +10,8 @@ import java.nio.ByteOrder;
  *
  * <pre>
  * en-tête   16 o : version u16 | drapeaux u16 (1 : véhicule) | corps u16 | joints u16 | roues u16 | couplages u16
- *                  | propulseurs u16 (ADR-204 D3, version 8) | 2 o à zéro
+ *                  | propulseurs u16 (ADR-204 D3, version 8) | bogies u16 (ADR-218 D9, version 11 ; 8 o chacun en fin
+ *                  de bloc)
  * corps     64 o : position monde f64×3 | rotation f32×4 | vitesse f32×3 | vitesse angulaire f32×3
  * joint      8 o : rompu u8 | 7 o à zéro
  * couplage   8 o : écart de position f32 | 4 o à zéro (ADR-201 D1, version 7)

@@ -98,6 +98,56 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
         return level != null && level.hasChunk(sectionX, sectionZ) && !available(level, sectionX, sectionZ);
     }
 
+    /**
+     * ADR-218 D2 : les rails d'une section, lus par la forme que chaque bloc de rail déclare
+     * ({@code IForgeBaseRailBlock.getRailDirection}, sans minecart, ce qui couvre les rails des mods sans les nommer), et
+     * l'état d'un rail motorisé (un rail activateur reste simple). Sans son chunk, aucun (R-640) ; une section dont la
+     * palette n'a aucun rail ne se parcourt pas.
+     */
+    @Override
+    public List<dev.axion.world.RailBlockPaths.Placed> railsOf(
+            long dimension, int sectionX, int sectionY, int sectionZ) {
+        Level level = levelById.apply(dimension);
+        if (!available(level, sectionX, sectionZ)) {
+            return List.of();
+        }
+        net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(sectionX, sectionZ);
+        int index = level.getSectionIndexFromSectionY(sectionY);
+        if (chunk == null || index < 0 || index >= chunk.getSections().length) {
+            return List.of();
+        }
+        net.minecraft.world.level.chunk.LevelChunkSection section = chunk.getSection(index);
+        if (section.hasOnlyAir()
+                || !section.maybeHas(state -> state.getBlock() instanceof net.minecraft.world.level.block.BaseRailBlock)) {
+            return List.of();
+        }
+        List<dev.axion.world.RailBlockPaths.Placed> rails = new ArrayList<>();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int y = 0; y < SIZE; y++) {
+            for (int z = 0; z < SIZE; z++) {
+                for (int x = 0; x < SIZE; x++) {
+                    BlockState state = section.getBlockState(x, y, z);
+                    if (!(state.getBlock() instanceof net.minecraft.world.level.block.BaseRailBlock rail)) {
+                        continue;
+                    }
+                    pos.set(sectionX * SIZE + x, sectionY * SIZE + y, sectionZ * SIZE + z);
+                    net.minecraft.world.level.block.state.properties.RailShape shape =
+                            rail.getRailDirection(state, level, pos, null);
+                    int kind = dev.axion.world.RailBlockPaths.PLAIN;
+                    if (rail instanceof net.minecraft.world.level.block.PoweredRailBlock powered
+                            && !powered.isActivatorRail()
+                            && state.hasProperty(net.minecraft.world.level.block.PoweredRailBlock.POWERED)) {
+                        kind = state.getValue(net.minecraft.world.level.block.PoweredRailBlock.POWERED)
+                                ? dev.axion.world.RailBlockPaths.POWERED_ON : dev.axion.world.RailBlockPaths.POWERED_OFF;
+                    }
+                    rails.add(new dev.axion.world.RailBlockPaths.Placed(pos.getX(), pos.getY(), pos.getZ(),
+                            dev.axion.world.RailBlockPaths.Shape.valueOf(shape.name()), kind));
+                }
+            }
+        }
+        return rails;
+    }
+
     @Override
     public SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ) {
         Level level = levelById.apply(dimension);

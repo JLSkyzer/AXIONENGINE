@@ -154,6 +154,50 @@ public final class VehiclePlacement {
     }
 
     /**
+     * {@return la pose d'un véhicule sur rails posé sur un bloc de rail (ADR-218 D10)} Centré sur le bloc, son nœud à
+     * {@code height} au-dessus du rail, son avant le long de la voie, du côté que le joueur regarde ; ses bogies y cherchent
+     * ensuite leur voie.
+     *
+     * @param shape la forme du rail visé
+     * @param blockX le bloc, en x
+     * @param blockY le bloc, en y
+     * @param blockZ le bloc, en z
+     * @param playerYaw le lacet du joueur, en degrés
+     * @param height la hauteur du premier bogie au-dessus du rail, en blocs
+     */
+    public static Pose onRail(dev.axion.world.RailBlockPaths.Shape shape, int blockX, int blockY, int blockZ,
+            float playerYaw, double height) {
+        float best = playerYaw;
+        double gap = Double.MAX_VALUE;
+        for (int[] axis : railAxes(shape)) {
+            for (int sign : new int[] {1, -1}) {
+                // Le lacet de Minecraft regarde vers (−sin, cos) : l'axe (dx, dz) est au lacet atan2(−dx, dz).
+                float yaw = (float) Math.toDegrees(Math.atan2(-sign * axis[0], sign * axis[1]));
+                double off = Math.abs(Math.IEEEremainder(yaw - playerYaw, 360.0));
+                if (off < gap) {
+                    gap = off;
+                    best = yaw;
+                }
+            }
+        }
+        boolean ascending = shape.name().startsWith("ASCENDING");
+        double y = blockY + dev.axion.world.RailBlockPaths.RAIL_HEIGHT + (ascending ? 0.5 : 0.0) + height;
+        return new Pose(blockX + 0.5, y, blockZ + 0.5, best);
+    }
+
+    /** Les bords qu'une forme de rail relie, en directions (dx, dz) qui sortent du bloc. */
+    private static int[][] railAxes(dev.axion.world.RailBlockPaths.Shape shape) {
+        return switch (shape) {
+            case NORTH_SOUTH, ASCENDING_NORTH, ASCENDING_SOUTH -> new int[][] {{0, 1}};
+            case EAST_WEST, ASCENDING_EAST, ASCENDING_WEST -> new int[][] {{1, 0}};
+            case SOUTH_EAST -> new int[][] {{0, 1}, {1, 0}};
+            case SOUTH_WEST -> new int[][] {{0, 1}, {-1, 0}};
+            case NORTH_WEST -> new int[][] {{0, -1}, {-1, 0}};
+            case NORTH_EAST -> new int[][] {{0, -1}, {1, 0}};
+        };
+    }
+
+    /**
      * {@return la pose d'un modèle contre la face visée} Sur un dessus, sa boîte repose sur le point visé, centrée sur
      * lui ; sous un plafond, elle y touche par le haut ; contre un côté, elle s'écarte de la paroi et se tient au
      * plancher de la case voisine.

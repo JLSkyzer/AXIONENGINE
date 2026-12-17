@@ -94,6 +94,7 @@ pub const SINGULARS: &[(&str, &str)] = &[
     ("axes", "axis"),
     ("bindings", "binding"),
     ("bodies", "body"),
+    ("bogies", "bogie"),
     ("bones", "bone"),
     ("cameras", "camera"),
     ("collider_variants", "collider_variant"),

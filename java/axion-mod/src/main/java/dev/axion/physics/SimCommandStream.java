@@ -60,6 +60,27 @@ public final class SimCommandStream {
     /** Taille d'une zone de {@code SET_ENV_ZONES} ({@code EnvZoneDesc}), en octets. */
     public static final int ENV_ZONE_BYTES = 128;
 
+    /** Opcode {@code SET_RAIL_TRACK} (ADR-218 D2). */
+    public static final int OP_SET_RAIL_TRACK = 47;
+
+    /** Taille de l'en-tête de {@code SET_RAIL_TRACK}, en octets. */
+    public static final int SET_RAIL_TRACK_BYTES = 16;
+
+    /** Taille d'un bout de {@code SET_RAIL_TRACK} ({@code RailTrackEnd}), en octets. */
+    public static final int RAIL_TRACK_END_BYTES = 56;
+
+    /** Le plus de bouts d'une voie ({@code SetRailTrack::MAX_ENDS}). */
+    public static final int MAX_RAIL_TRACK_ENDS = 4097;
+
+    /** Opcode {@code REMOVE_RAIL_TRACK} (ADR-218 D2), 16 octets. */
+    public static final int OP_REMOVE_RAIL_TRACK = 48;
+
+    /** Opcode {@code PLACE_ON_RAIL} (ADR-218 D5), 8 octets. */
+    public static final int OP_PLACE_ON_RAIL = 49;
+
+    /** Opcode {@code DERAIL} (ADR-218 D5), 8 octets. */
+    public static final int OP_DERAIL = 50;
+
     /** Drapeau {@code GUSTS_PRESENT} de {@code SetDimensionEnv} : les rafales sont déclarées (ADR-214 D2). */
     public static final int GUSTS_PRESENT = 1 << 2;
 
@@ -739,6 +760,91 @@ public final class SimCommandStream {
             // Les huit derniers octets d'une zone sont réservés, laissés à zéro.
             command.position(start + ENV_ZONE_BYTES);
         }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_RAIL_TRACK} (ADR-218 D2) : la voie du monde {@code id} d'une dimension, ses bouts
+     * dans l'ordre de parcours ; elle remplace celle du même identifiant.
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param id l'identifiant de la voie, positif
+     * @param path la voie : ses bouts, ouverte ou fermée
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException moins de deux bouts, plus de {@link #MAX_RAIL_TRACK_ENDS}, ou un identifiant
+     *     négatif
+     */
+    public SimCommandStream setRailTrack(long dimension, int id, dev.axion.world.RailBlockPaths.Path path) {
+        java.util.List<dev.axion.world.RailBlockPaths.End> ends = path.ends();
+        if (id < 0 || ends.size() < 2 || ends.size() > MAX_RAIL_TRACK_ENDS) {
+            throw new IllegalArgumentException("voie " + id + " de " + ends.size() + " bouts");
+        }
+        int payload = SET_RAIL_TRACK_BYTES + ends.size() * RAIL_TRACK_END_BYTES;
+        ByteBuffer command = beginCommand(OP_SET_RAIL_TRACK, payload);
+        command.putLong(dimension);
+        command.putInt(id);
+        command.putShort((short) ends.size());
+        command.putShort((short) (path.closed() ? 1 : 0));
+        for (dev.axion.world.RailBlockPaths.End end : ends) {
+            command.putDouble(end.x());
+            command.putDouble(end.y());
+            command.putDouble(end.z());
+            command.putFloat((float) end.tx());
+            command.putFloat((float) end.ty());
+            command.putFloat((float) end.tz());
+            command.putFloat((float) end.ux());
+            command.putFloat((float) end.uy());
+            command.putFloat((float) end.uz());
+            command.put((byte) end.kind());
+            command.put(new byte[7]);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code REMOVE_RAIL_TRACK} (ADR-218 D2).
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param id l'identifiant de la voie
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream removeRailTrack(long dimension, int id) {
+        ByteBuffer command = beginCommand(OP_REMOVE_RAIL_TRACK, 16);
+        command.putLong(dimension);
+        command.putInt(id);
+        command.putInt(0);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code PLACE_ON_RAIL} (ADR-218 D5) : les bogies de l'assembly cherchent leur voie.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream placeOnRail(int handleIndex, int handleGeneration) {
+        return handleOnly(OP_PLACE_ON_RAIL, handleIndex, handleGeneration);
+    }
+
+    /**
+     * Ajoute une commande {@code DERAIL} (ADR-218 D5) : les bogies de l'assembly déraillent.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream derail(int handleIndex, int handleGeneration) {
+        return handleOnly(OP_DERAIL, handleIndex, handleGeneration);
+    }
+
+    private SimCommandStream handleOnly(int opcode, int handleIndex, int handleGeneration) {
+        ByteBuffer command = beginCommand(opcode, 8);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
         commands.add(command.array());
         return this;
     }

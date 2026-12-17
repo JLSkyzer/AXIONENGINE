@@ -120,6 +120,7 @@ public final class ProceduralTracks {
         THRUSTER_THRUST, THRUSTER_RATIO,
         LOAD_MASS, LOAD_LEVEL,
         BALANCE_FALLEN, BALANCE_LEAN_TARGET,
+        RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED,
         BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
         BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
         ENV_WIND_X, ENV_WIND_Y, ENV_WIND_Z, ENV_WIND_SPEED, ENV_AIR_DENSITY, ENV_AIR_TEMPERATURE,
@@ -895,6 +896,19 @@ public final class ProceduralTracks {
                 default -> null;
             };
             // ADR-215 D7 : l'équilibre d'un deux-roues.
+            // ADR-218 D10 : la voie d'un véhicule sur rails, et chaque bogie nommé.
+            case "rail" -> named ? null : switch (field) {
+                case "on_track" -> Source.RAIL_ON_TRACK;
+                default -> null;
+            };
+            case "bogie" -> !named ? null : switch (field) {
+                case "speed" -> Source.BOGIE_SPEED;
+                case "travel" -> Source.BOGIE_TRAVEL;
+                case "grade" -> Source.BOGIE_GRADE;
+                case "curvature" -> Source.BOGIE_CURVATURE;
+                case "derailed" -> Source.BOGIE_DERAILED;
+                default -> null;
+            };
             case "balance" -> named ? null : switch (field) {
                 case "fallen" -> Source.BALANCE_FALLEN;
                 case "lean_target" -> Source.BALANCE_LEAN_TARGET;
@@ -968,6 +982,10 @@ public final class ProceduralTracks {
             case THRUSTER_THRUST, THRUSTER_RATIO -> {
                 int thruster = thrusters.indexOf(element(source));
                 yield thruster < 0 ? null : thruster;
+            }
+            case BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED -> {
+                int bogie = named.bogies().indexOf(element(source));
+                yield bogie < 0 ? null : bogie;
             }
             case STORE_AMOUNT, STORE_RATIO -> {
                 int slot = energy.indexOf(element(source));
@@ -1234,6 +1252,8 @@ public final class ProceduralTracks {
                     motion(track, frame);
             case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> balance(track, frame);
             case LOAD_MASS, LOAD_LEVEL -> load(track, frame);
+            case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED ->
+                    rail(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
             case THRUSTER_THRUST -> (double) vehicle.thruster(track.index()) * maxThrust(track.index(), frame);
             case STORE_AMOUNT -> (double) vehicle.storeRatio(track.index()) * energy.capacity(track.index());
@@ -1391,6 +1411,26 @@ public final class ProceduralTracks {
     }
 
     /**
+     * ADR-218 D10 : les rails, tels que le natif les a rapportés au serveur et au client qui prédit ; chez un passager, la
+     * lecture que le serveur a envoyée. {@code null} si ce côté ne les connaît pas.
+     */
+    private static Double rail(Reading track, Frame frame) {
+        Float sent = track.name() == null ? null : frame.received().get(track.name());
+        if (sent != null) {
+            return (double) sent;
+        }
+        Motion motion = frame.motion().get();
+        return known(switch (track.source()) {
+            case RAIL_ON_TRACK -> motion.onTrack();
+            case BOGIE_SPEED -> motion.bogie(track.index(), 0);
+            case BOGIE_TRAVEL -> motion.bogie(track.index(), 1);
+            case BOGIE_GRADE -> motion.bogie(track.index(), 2);
+            case BOGIE_CURVATURE -> motion.bogie(track.index(), 3);
+            default -> motion.bogie(track.index(), 4);
+        });
+    }
+
+    /**
      * ADR-215 D7 : l'équilibre, tel que le natif l'a rapporté au serveur et au client qui prédit ; chez un passager, la
      * lecture que le serveur a envoyée. {@code null} si ce côté ne le connaît pas, ou sans équilibre déclaré.
      */
@@ -1492,10 +1532,14 @@ public final class ProceduralTracks {
      * @param axes les axes des sièges
      * @param loads les noms de {@code loads} (ADR-217 D7)
      */
-    record Names(List<String> bodies, List<String> joints, List<Axis> axes, List<String> loads) {
+    record Names(List<String> bodies, List<String> joints, List<Axis> axes, List<String> loads,
+            List<String> bogies) {
 
         static Names of(JsonObject root) {
-            return new Names(names(root, "bodies"), names(root, "joints"), axes(root), names(root, "loads"));
+            JsonObject rail = root.get("vehicle") instanceof JsonObject vehicle
+                    && vehicle.get("rail") instanceof JsonObject declared ? declared : new JsonObject();
+            return new Names(names(root, "bodies"), names(root, "joints"), axes(root), names(root, "loads"),
+                    names(rail, "bogies"));
         }
 
         private static List<Axis> axes(JsonObject root) {
@@ -1657,6 +1701,17 @@ public final class ProceduralTracks {
                 }
             }
         }
+        // ADR-218 D10 : la voie et chaque bogie d'un véhicule sur rails.
+        if (!named.bogies().isEmpty()) {
+            candidates.add("rail.on_track");
+        }
+        for (String bogie : named.bogies()) {
+            if (bogie != null) {
+                for (String field : List.of("speed", "travel", "grade", "curvature", "derailed")) {
+                    candidates.add("bogie." + bogie + "." + field);
+                }
+            }
+        }
         for (String socket : ranked(ranks(root, "sockets", "name"))) {
             candidates.add("socket." + socket + ".misalignment");
             for (String field : List.of("length", "tension", "attached")) {
@@ -1739,6 +1794,8 @@ public final class ProceduralTracks {
             case SEAT_LOOK_YAW, SEAT_LOOK_PITCH -> true;
             // ADR-215 D7 : seul le natif sait l'équilibre ; le passager le reçoit.
             case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> true;
+            // ADR-218 D10 : seul le natif sait les bogies.
+            case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED -> true;
             // La vitesse du corps racine part avec sa pose ; celle d'un autre corps, non.
             case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_VERTICAL_SPEED, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK,
                     BODY_SIDESLIP -> index > 0;

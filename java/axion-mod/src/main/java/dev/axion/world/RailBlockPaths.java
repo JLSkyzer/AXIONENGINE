@@ -60,14 +60,34 @@ public final class RailBlockPaths {
         return new int[] {dx, dz, rise};
     }
 
-    /** Un bloc de rail lu dans le monde : sa position de bloc et sa forme. */
-    public record Placed(int x, int y, int z, Shape shape) {}
+    /** Un rail simple. */
+    public static final int PLAIN = 0;
+
+    /** Un rail motorisé alimenté (ADR-218 D6, Q2) : {@code rail_segment_kind::POWERED_ON}. */
+    public static final int POWERED_ON = 1;
+
+    /** Un rail motorisé éteint : {@code rail_segment_kind::POWERED_OFF}. */
+    public static final int POWERED_OFF = 2;
+
+    /**
+     * Un bloc de rail lu dans le monde : sa position de bloc, sa forme, et son genre ({@link #PLAIN}, {@link #POWERED_ON},
+     * {@link #POWERED_OFF}).
+     */
+    public record Placed(int x, int y, int z, Shape shape, int kind) {
+
+        /** Un rail simple. */
+        public Placed(int x, int y, int z, Shape shape) {
+            this(x, y, z, shape, PLAIN);
+        }
+    }
 
     /**
      * Un bout de segment : sa position monde, en blocs ; sa tangente unitaire, dans le sens de parcours de la voie ; son
-     * haut, +Y (la voie native en retire la part le long de la tangente).
+     * haut, +Y (la voie native en retire la part le long de la tangente) ; le genre du segment qui en part ({@link #PLAIN}
+     * au dernier bout d'une voie ouverte).
      */
-    public record End(double x, double y, double z, double tx, double ty, double tz, double ux, double uy, double uz) {}
+    public record End(double x, double y, double z, double tx, double ty, double tz, double ux, double uy, double uz,
+            int kind) {}
 
     /**
      * Une voie : ses bouts dans l'ordre de parcours. Ouverte, {@code n} segments ont {@code n + 1} bouts ; fermée, le
@@ -81,7 +101,8 @@ public final class RailBlockPaths {
 
     /** {@return le même bout, parcouru dans l'autre sens} */
     public static End reversed(End end) {
-        return new End(end.x(), end.y(), end.z(), -end.tx(), -end.ty(), -end.tz(), end.ux(), end.uy(), end.uz());
+        return new End(end.x(), end.y(), end.z(), -end.tx(), -end.ty(), -end.tz(), end.ux(), end.uy(), end.uz(),
+                end.kind());
     }
 
     /** Un point de raccord, en demi-blocs à l'horizontale : deux bouts qui se touchent ont la même clé. */
@@ -193,12 +214,12 @@ public final class RailBlockPaths {
             double before = k > 0 ? slope(segments.get(order.get(k - 1)), entries.get(k - 1)) : closed
                     ? slope(segments.get(order.get(count - 1)), entries.get(count - 1))
                     : own;
-            ends.add(end(segment.block(), segment.ports()[in], -1, (before + own) * 0.5));
+            ends.add(end(segment.block(), segment.ports()[in], -1, (before + own) * 0.5, segment.block().kind()));
         }
         if (!closed) {
             Segment last = segments.get(order.get(count - 1));
             int out = 1 - entries.get(count - 1);
-            ends.add(end(last.block(), last.ports()[out], 1, slope(last, entries.get(count - 1))));
+            ends.add(end(last.block(), last.ports()[out], 1, slope(last, entries.get(count - 1)), PLAIN));
         }
         return new Path(ends, closed);
     }
@@ -212,13 +233,13 @@ public final class RailBlockPaths {
      * Le bout au bord {@code port} du bloc : {@code sign} −1 pour un bord où l'on entre (la tangente rentre dans le
      * bloc), +1 pour un bord d'où l'on sort.
      */
-    private static End end(Placed block, int[] port, int sign, double slope) {
+    private static End end(Placed block, int[] port, int sign, double slope, int kind) {
         double x = block.x() + 0.5 + 0.5 * port[0];
         double y = block.y() + port[2] + RAIL_HEIGHT;
         double z = block.z() + 0.5 + 0.5 * port[1];
         double tx = sign * port[0];
         double tz = sign * port[1];
         double norm = Math.sqrt(tx * tx + slope * slope + tz * tz);
-        return new End(x, y, z, tx / norm, slope / norm, tz / norm, 0.0, 1.0, 0.0);
+        return new End(x, y, z, tx / norm, slope / norm, tz / norm, 0.0, 1.0, 0.0, kind);
     }
 }

@@ -83,6 +83,14 @@ public interface Assembly {
     java.util.Optional<dev.axion.api.vehicle.VehicleControl> vehicle();
 
     /**
+     * {@return ses rails, s'il en déclare (ADR-218 D10) : ses bogies, les poser sur la voie, les faire dérailler} Vide
+     * pour une assembly sans {@code vehicle.rail}.
+     */
+    default java.util.Optional<dev.axion.api.vehicle.Rail> rail() {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * {@return ses sièges, dans l'ordre de sa definition, chacun avec la pose et l'échelle de son occupant (ADR-177) ;
      * vide sans siège, ou avant que sa definition ne soit prête} Thread : autoritatif uniquement (R-1755).
      */

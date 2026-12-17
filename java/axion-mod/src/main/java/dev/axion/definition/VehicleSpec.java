@@ -52,6 +52,39 @@ final class VehicleSpec {
     /** Au plus ce nombre de propulseurs (ADR-204 D2) : {@code MAX_THRUSTERS} du natif. */
     static final int MAX_THRUSTERS = 16;
 
+    /** L'en-tête des rails, toujours en fin de section (ADR-218, {@code DEFN} 10) : {@code RailDesc::HEADER_BYTES}. */
+    static final int RAIL_HEADER_BYTES = 4;
+
+    /** Les rails motorisés : {@code RailDesc::POWERED_BYTES}. */
+    static final int RAIL_POWERED_BYTES = 16;
+
+    /** Un bogie : {@code RailDesc::BOGIE_BYTES}. */
+    static final int RAIL_BOGIE_BYTES = 40;
+
+    /** Au plus ce nombre de bogies : {@code RailDesc::MAX_BOGIES}. */
+    static final int RAIL_MAX_BOGIES = 32;
+
+    /** Au plus ce nombre d'essieux par bogie : {@code RailDesc::MAX_AXLES}. */
+    static final int RAIL_MAX_AXLES = 4;
+
+    /** La plus grande distance d'un essieu à son node, et la plus grande hauteur, en blocs : {@code RailDesc::MAX_REACH}. */
+    static final double RAIL_MAX_REACH = 64;
+
+    /** La plus forte force d'un essieu, en newtons : {@code RailDesc::MAX_FORCE}. */
+    static final double RAIL_MAX_FORCE = 1e7;
+
+    /** La plus haute vitesse des rails motorisés, en m/s : {@code RailDesc::MAX_SPEED}. */
+    static final double RAIL_MAX_SPEED = 100;
+
+    /** Le plus grand rapport de déraillement : {@code RailDesc::MAX_DERAIL_RATIO}. */
+    static final double RAIL_MAX_DERAIL_RATIO = 10;
+
+    /** Le rapport de déraillement d'un bogie {@code gravity} qui ne le dit pas (ADR-218 D5) : l'effort latéral égal à la charge. */
+    static final float RAIL_DERAIL_RATIO = 1f;
+
+    /** La hauteur dont un essieu {@code gravity} se soulève avant de dérailler, s'il ne le dit pas : un pixel, en blocs. */
+    static final float RAIL_FLANGE = 0.0625f;
+
     /** Taille de l'enregistrement d'un propulseur, sa consommation non comprise : {@code ThrusterDesc::BYTES}. */
     static final int THRUSTER_BYTES = 48;
 
@@ -346,6 +379,7 @@ final class VehicleSpec {
             checkUnexecuted(root, fault);
         }
         checkBalance(root, fault);
+        checkRail(root, fault);
         if (!wheeled(root)) {
             if (kindDecides(root)) {
                 if (declared(root)) {
@@ -863,7 +897,48 @@ final class VehicleSpec {
                 + consumption(root).size() * 8
                 + motors(powertrain).stream()
                         .mapToInt(motor -> MOTOR_BYTES + count(motor, "torque_curve") * 8).sum()
-                + (balance(root) != null ? BALANCE_BYTES : 0);
+                + (balance(root) != null ? BALANCE_BYTES : 0)
+                + RAIL_HEADER_BYTES
+                + (object(rail(root), "powered_rail") != null ? RAIL_POWERED_BYTES : 0)
+                + count(rail(root), "bogies") * RAIL_BOGIE_BYTES;
+    }
+
+    /** {@return les rails que la definition déclare (ADR-218 D3), {@code null} sans} */
+    static JsonObject rail(JsonObject root) {
+        return object(object(root, "vehicle"), "rail");
+    }
+
+    /**
+     * ADR-218 D3, D5 : un véhicule sur rails est un véhicule ; un bogie retenu ({@code captive}) n'a ni rapport de
+     * déraillement ni boudin, un bogie porté ({@code gravity}) ne casse pas ({@code break_force}) ; et les rails motorisés
+     * demandent des bogies.
+     */
+    private static void checkRail(JsonObject root, BiConsumer<String, String> fault) {
+        JsonObject rail = rail(root);
+        if (rail == null) {
+            return;
+        }
+        if (!declared(root)) {
+            fault.accept("$.vehicle.rail", "des bogies n'existent que sur une definition de kind « vehicle » (R-1096)");
+        }
+        if (rail.get("bogies") instanceof JsonArray bogies) {
+            for (int i = 0; i < bogies.size(); i++) {
+                if (!(bogies.get(i) instanceof JsonObject bogie)) {
+                    continue;
+                }
+                String at = "$.vehicle.rail.bogies[" + i + "]";
+                boolean captive = "captive".equals(string(bogie, "retention"));
+                if (captive) {
+                    for (String key : List.of("derail_ratio", "flange")) {
+                        if (bogie.has(key)) {
+                            fault.accept(at + "." + key, "un bogie retenu (captive) ne déraille que par break_force");
+                        }
+                    }
+                } else if (bogie.has("break_force")) {
+                    fault.accept(at + ".break_force", "un bogie porté (gravity) déraille par derail_ratio et flange");
+                }
+            }
+        }
     }
 
     /**
@@ -1003,6 +1078,44 @@ final class VehicleSpec {
         }
         if (balance != null) {
             writeBalance(balance, out);
+        }
+        writeRail(rail(root), references, out);
+    }
+
+    /**
+     * Les rails (ADR-218, {@code DEFN} 10), toujours présents : le nombre de bogies ({@code u8}), les drapeaux ({@code u8},
+     * bit 0 les rails motorisés), deux octets à zéro ; puis les rails motorisés (vitesse, force alimenté, force éteint, en
+     * {@code f32}, quatre octets à zéro) ; puis chaque bogie, {@code RailBogieDesc} du natif. Un bogie {@code captive}
+     * sort par défaut sur un heurtoir, un bogie {@code gravity} par le bout ouvert (D5).
+     */
+    private static void writeRail(JsonObject rail, Map<String, Integer> references, ByteBuffer out) {
+        JsonArray bogies = rail != null && rail.get("bogies") instanceof JsonArray list ? list : new JsonArray();
+        JsonObject powered = object(rail, "powered_rail");
+        out.put((byte) bogies.size());
+        out.put((byte) (powered != null ? 1 : 0));
+        out.putShort((short) 0);
+        if (powered != null) {
+            put(out, number(object(powered, "on"), "speed", 0f), number(object(powered, "on"), "force", 0f),
+                    number(object(powered, "off"), "force", 0f));
+            out.putInt(0);
+        }
+        for (int i = 0; i < bogies.size(); i++) {
+            JsonObject bogie = bogies.get(i).getAsJsonObject();
+            boolean captive = "captive".equals(string(bogie, "retention"));
+            String end = string(bogie, "end");
+            boolean open = end == null ? !captive : "open".equals(end);
+            JsonArray axles = bogie.getAsJsonArray("axles");
+            out.putInt(references.get("$.vehicle.rail.bogies[" + i + "].node"));
+            out.put((byte) axles.size());
+            out.put((byte) (captive ? 0 : 1));
+            out.put((byte) (open ? 1 : 0));
+            out.put((byte) 0);
+            for (int k = 0; k < RAIL_MAX_AXLES; k++) {
+                out.putFloat(k < axles.size() ? axles.get(k).getAsFloat() : 0f);
+            }
+            put(out, number(bogie, "height", 0f), captive ? number(bogie, "break_force", 0f) : 0f,
+                    captive ? 0f : number(bogie, "derail_ratio", RAIL_DERAIL_RATIO),
+                    captive ? 0f : number(bogie, "flange", RAIL_FLANGE));
         }
     }
 

@@ -862,6 +862,12 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             if (assembly.takeFrozenPush()) {
                 stream.setFrozen(index, GENERATION, assembly.isFrozen());
             }
+            // ADR-218 D10 : poser sur la voie, ou dérailler, comme l'API l'a demandé.
+            switch (assembly.takeRailRequest()) {
+                case 1 -> stream.placeOnRail(index, GENERATION);
+                case 2 -> stream.derail(index, GENERATION);
+                default -> { }
+            }
         });
     }
 
@@ -1199,6 +1205,18 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             AxionEntity entity = thruster.handleGeneration() == GENERATION ? ledger.entity(thruster.handleIndex()) : null;
             if (entity != null) {
                 entity.setThrusterState(thruster.index(), thruster.thrust(), thruster.level());
+            }
+        }
+    }
+
+    @Override
+    public void applyBogies(long tick, List<dev.axion.physics.BogieReport> bogies) {
+        AuthoritativeThread.require();
+        // ADR-218 D10 : retenu sur l'entité, comme les propulseurs.
+        for (dev.axion.physics.BogieReport bogie : bogies) {
+            AxionEntity entity = bogie.handleGeneration() == GENERATION ? ledger.entity(bogie.handleIndex()) : null;
+            if (entity != null) {
+                entity.setBogieState(bogie);
             }
         }
     }

@@ -28,7 +28,8 @@ use ax_model::dm::commands::{
     SetPiloted, SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetThrusters,
     SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid,
     SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES, MAX_JOINT_MOTOR_ORDERS,
-    MAX_LOAD_ENTRIES, MAX_TILE_PALETTE,
+    MAX_LOAD_ENTRIES, MAX_TILE_PALETTE, rail_track_flags, Derail, PlaceOnRail, RailTrackEnd,
+    RemoveRailTrack, SetRailTrack,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -351,6 +352,63 @@ fn apply_one(
                     None => outcome.sanitized += 1,
                 }
             }
+        }
+        // ADR-218 D2 : une voie du monde, refusée entière si un bout n'est pas fini ou qu'elle ne se construit pas.
+        opcode::SET_RAIL_TRACK => {
+            if payload.len() < SetRailTrack::BYTES {
+                return Err(CommandError::Truncated);
+            }
+            let count = read_u16(payload, 12);
+            if count > SetRailTrack::MAX_ENDS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(count);
+            expect_len(payload, SetRailTrack::BYTES + count * RailTrackEnd::BYTES)?;
+            let ends: Vec<crate::sim::WorldRailEnd> = (0..count)
+                .map(|rank| {
+                    let at = SetRailTrack::BYTES + rank * RailTrackEnd::BYTES;
+                    (
+                        DVec3::new(
+                            read_f64(payload, at),
+                            read_f64(payload, at + 8),
+                            read_f64(payload, at + 16),
+                        ),
+                        Vec3::new(
+                            read_f32(payload, at + 24),
+                            read_f32(payload, at + 28),
+                            read_f32(payload, at + 32),
+                        ),
+                        Vec3::new(
+                            read_f32(payload, at + 36),
+                            read_f32(payload, at + 40),
+                            read_f32(payload, at + 44),
+                        ),
+                        payload[at + 48],
+                    )
+                })
+                .collect();
+            let closed = read_u16(payload, 14) & rail_track_flags::CLOSED != 0;
+            if driver.set_rail_track(read_u64(payload, 0), read_u32(payload, 8), &ends, closed) {
+                outcome.applied += 1;
+            } else {
+                outcome.sanitized += 1;
+            }
+        }
+        opcode::REMOVE_RAIL_TRACK => {
+            expect_len(payload, RemoveRailTrack::BYTES)?;
+            driver.remove_rail_track(read_u64(payload, 0), read_u32(payload, 8));
+            outcome.applied += 1;
+        }
+        // ADR-218 D5, D10 : poser une assembly sur la voie, ou la faire dérailler.
+        opcode::PLACE_ON_RAIL => {
+            expect_len(payload, PlaceOnRail::BYTES)?;
+            driver.place_on_rail(read_handle(payload, 0));
+            outcome.applied += 1;
+        }
+        opcode::DERAIL => {
+            expect_len(payload, Derail::BYTES)?;
+            driver.derail(read_handle(payload, 0));
+            outcome.applied += 1;
         }
         // ADR-214 D2 : l'horloge des rafales d'une dimension.
         opcode::SET_ENV_CLOCK => {

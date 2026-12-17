@@ -121,6 +121,11 @@ final class SchemaOne {
                     .added(DefinitionRegistry.SCHEMA_FIFTEEN, "airspeed", "angle_of_attack", "sideslip"),
             // ADR-215 D7 : au schéma 16, l'équilibre d'un deux-roues : tombé (0 ou 1) et l'inclinaison de consigne (rad).
             fixed("balance", "fallen", "lean_target").since(DefinitionRegistry.SCHEMA_SIXTEEN),
+            // ADR-218 D10 : au schéma 17, un véhicule sur rails : sa voie tient-elle (0 ou 1), et chaque bogie nommé — sa
+            // vitesse le long de la voie (m/s), son parcours (blocs), la pente et la courbure sous lui, déraillé (0 ou 1).
+            fixed("rail", "on_track").since(DefinitionRegistry.SCHEMA_SEVENTEEN),
+            named("bogie", NameCategory.BOGIE, "speed", "travel", "grade", "curvature", "derailed")
+                    .since(DefinitionRegistry.SCHEMA_SEVENTEEN),
             // ADR-214 D1 : au schéma 15, le vent, la densité et la température de l'air au corps racine.
             fixed("env", "wind_x", "wind_y", "wind_z", "wind_speed", "air_density", "air_temperature")
                     .since(DefinitionRegistry.SCHEMA_FIFTEEN),
@@ -216,7 +221,7 @@ final class SchemaOne {
     /** Le schéma 16 (ADR-209 D4, ADR-211, ADR-215) : le 15, les poses, la catégorie, la vitesse, les deux-roues. */
     static final SchemaNode ROOT_SIXTEEN = root(16);
 
-    /** Le schéma 17 (ADR-217) : les charges portées et les chenilles. */
+    /** Le schéma 17 (ADR-217, ADR-218) : le 16, les charges portées, les chenilles et les véhicules sur rails. */
     static final SchemaNode ROOT_SEVENTEEN = root(17);
 
 
@@ -472,6 +477,33 @@ final class SchemaOne {
                                 .opt("samples_per_gap", new Num(0, Tracks.MAX_SAMPLES_PER_GAP, false, false))
                                 .opt("driven", bool())
                                 .build(), 1, Tracks.MAX, false))
+                        .build());
+                // ADR-218 D3, D5, D6 : les bogies d'un véhicule sur rails, et ce que les rails motorisés de Minecraft lui
+                // font. La retenue n'a pas de défaut (Q1) ; le bout de voie suit la retenue ; la rupture, le rapport et le
+                // boudin aussi. Qu'une retenue gravity n'ait pas de break_force se juge avec la definition entière
+                // (VehicleSpec.checkRail).
+                SchemaNode reach = new Num(-VehicleSpec.RAIL_MAX_REACH, VehicleSpec.RAIL_MAX_REACH, false, false);
+                vehicle.opt("rail", obj()
+                        .req("bogies", new Arr(obj()
+                                .req("name", declares(NameCategory.BOGIE))
+                                .req("node", refers(NameCategory.NODE))
+                                .req("axles", new Arr(reach, 1, VehicleSpec.RAIL_MAX_AXLES, false))
+                                .req("height", new Num(0, VehicleSpec.RAIL_MAX_REACH, false, false))
+                                .req("retention", oneOf("captive", "gravity"))
+                                .opt("end", oneOf("buffer", "open"))
+                                .opt("break_force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, false, false))
+                                .opt("derail_ratio", new Num(0, VehicleSpec.RAIL_MAX_DERAIL_RATIO, true, false))
+                                .opt("flange", new Num(0, VehicleSpec.RAIL_MAX_REACH, true, false))
+                                .build(), 1, VehicleSpec.RAIL_MAX_BOGIES, true))
+                        .opt("powered_rail", obj()
+                                .req("on", obj()
+                                        .req("speed", new Num(0, VehicleSpec.RAIL_MAX_SPEED, false, false))
+                                        .req("force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, false, false))
+                                        .build())
+                                .req("off", obj()
+                                        .req("force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, false, false))
+                                        .build())
+                                .build())
                         .build());
             }
             root.opt("vehicle", vehicle.build());

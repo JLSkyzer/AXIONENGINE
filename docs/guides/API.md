@@ -97,6 +97,10 @@ dynamiques réunis : la masse en kg, le centre de masse en coordonnées du monde
 dans le repère du monde (vide tant que l'assembly n'est pas simulée). `speedLimit()` et `massProperties()` se lisent au
 serveur sur le thread autoritatif.
 
+`assembly.rail()` donne les rails d'un véhicule qui en déclare ([ADR-218](../decisions/ADR-218.md) D10) : `bogies()`,
+chacun avec son nom, sur sa voie ou déraillé, sa vitesse, son parcours, la pente et la courbure sous lui ; `place()` le
+repose sur la voie la plus proche au prochain pas, `derail()` le fait dérailler. Au serveur, sur le thread autoritatif.
+
 ## Ranger ses véhicules dans son onglet
 
 AXION montre déjà chaque véhicule chargé dans son onglet « Véhicules AXION ». Un mod qui les veut avec ses autres objets

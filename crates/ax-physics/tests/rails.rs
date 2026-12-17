@@ -79,6 +79,7 @@ fn bogie(corps: BodyId, retention: RailRetention, end: TrackEndMode) -> BogieSpe
         height: HAUTEUR,
         retention,
         end,
+        powered: None,
     }
 }
 
@@ -601,4 +602,312 @@ fn les_refus_se_nomment() {
         ),
         Err(RailGuideError::MissingBody)
     );
+}
+
+// --- Tranche 2 (ADR-218) : voies du monde numérotées, recherche de voie, rails motorisés, rebasage, état, migration ---
+
+use ax_math::DVec3;
+use ax_model::dm::commands::rail_segment_kind;
+use ax_model::dm::vehicle::{bogie_report_flags, PoweredRailDesc};
+use ax_physics::{BogieSnapshot, RailTrackId as Voie, SEEK_SUBSTEPS};
+
+/// Une droite du monde le long de +X depuis `depart`, de `longueur` blocs, d'un genre par segment de 4 blocs.
+fn droite_du_monde(depart: DVec3, longueur: usize, genres: &[u8]) -> (DVec3, RailTrack, Vec<u8>) {
+    let n = genres.len();
+    let pas = longueur as f32 / n as f32;
+    let segments = (0..n)
+        .map(|i| {
+            RailSegment::new(
+                bout(Vec3::new(pas * i as f32, 0.0, 0.0), Vec3::X, Vec3::Y),
+                bout(Vec3::new(pas * (i + 1) as f32, 0.0, 0.0), Vec3::X, Vec3::Y),
+            )
+            .unwrap()
+        })
+        .collect();
+    (
+        depart,
+        RailTrack::new(segments, false).unwrap(),
+        genres.to_vec(),
+    )
+}
+
+fn wagon_monde(world: &mut PhysicsWorld, position: Vec3, vitesse: f32) -> BodyId {
+    // L'avant (−Z du corps) vers +X.
+    let rotation = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+    let corps = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            position,
+            rotation,
+            &[BodyCollider {
+                shape: Shape::Cuboid {
+                    half_extents: [0.5, 0.25, 1.0],
+                },
+                density: 500.0,
+                material: ContactMaterial::default(),
+                translation: Vec3::ZERO,
+                rotation: Quat::IDENTITY,
+            }],
+        )
+        .unwrap();
+    world.set_body_identity(corps, ASSEMBLY, 0);
+    let masse = world.body_mass(corps).unwrap();
+    world.apply_impulse(corps, Vec3::X * (vitesse * masse), Vec3::ZERO, false);
+    corps
+}
+
+fn retenu(corps: BodyId) -> BogieSpec {
+    bogie(
+        corps,
+        RailRetention::Captive { break_force: 0.0 },
+        TrackEndMode::Buffer,
+    )
+}
+
+/// Un bogie né avec son véhicule cherche sa voie : il la trouve sous lui au premier sous-pas ; loin de toute voie, il
+/// déraille au bout de la recherche.
+#[test]
+fn t395_un_bogie_cherche_sa_voie_et_deraille_faute_d_en_trouver() {
+    let mut world = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::new(0.0, 0.0, 0.0), 64, &[0; 16]);
+    world
+        .set_world_rail_track(Voie(3), origine, voie, genres)
+        .unwrap();
+    let corps = wagon_monde(&mut world, Vec3::new(8.0, HAUTEUR, 0.0), 2.0);
+    assert_eq!(world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]), 1);
+    let b = world.rail_bogies(ASSEMBLY)[0];
+    assert!(world.bogie_state(b).unwrap().seeking);
+    world.advance(DT);
+    let etat = world.bogie_state(b).unwrap();
+    assert!(!etat.seeking && !etat.derailed, "{etat:?}");
+    assert_eq!(etat.track, Voie(3));
+    let rapport = world.bogie_reports();
+    assert_eq!(rapport.len(), 1);
+    assert_eq!(
+        rapport[0].flags & bogie_report_flags::ON_TRACK,
+        bogie_report_flags::ON_TRACK
+    );
+    assert_eq!(rapport[0].track, 3);
+
+    // Un second wagon, trois blocs au-dessus de la voie : rien sous lui.
+    let mut loin = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 64, &[0; 16]);
+    loin.set_world_rail_track(Voie(3), origine, voie, genres)
+        .unwrap();
+    loin.set_gravity(Vec3::ZERO);
+    let corps = wagon_monde(&mut loin, Vec3::new(8.0, 3.0, 0.0), 0.0);
+    loin.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+    let b = loin.rail_bogies(ASSEMBLY)[0];
+    for _ in 0..SEEK_SUBSTEPS - 1 {
+        loin.advance(DT);
+    }
+    assert!(loin.bogie_state(b).unwrap().seeking);
+    loin.advance(DT);
+    let etat = loin.bogie_state(b).unwrap();
+    assert!(etat.derailed && !etat.seeking);
+    assert_eq!(
+        loin.bogie_reports()[0].flags & bogie_report_flags::DERAILED,
+        bogie_report_flags::DERAILED
+    );
+}
+
+/// Une voie remplacée (un rail posé au bout la prolonge) : le bogie qui y roulait retrouve la nouvelle sans dérailler.
+#[test]
+fn t395_une_voie_remplacee_garde_son_bogie() {
+    let mut world = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 32, &[0; 8]);
+    world
+        .set_world_rail_track(Voie(1), origine, voie, genres)
+        .unwrap();
+    let corps = wagon_monde(&mut world, Vec3::new(4.0, HAUTEUR, 0.0), 3.0);
+    world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+    let b = world.rail_bogies(ASSEMBLY)[0];
+    for _ in 0..10 {
+        world.advance(TICK);
+    }
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 64, &[0; 16]);
+    world.remove_rail_track(Voie(1));
+    world
+        .set_world_rail_track(Voie(2), origine, voie, genres)
+        .unwrap();
+    for _ in 0..40 {
+        world.advance(TICK);
+    }
+    let etat = world.bogie_state(b).unwrap();
+    assert!(!etat.derailed, "{etat:?}");
+    assert_eq!(etat.track, Voie(2));
+    let x = world.pose(corps).unwrap().translation.x;
+    assert!((x - (4.0 + 3.0 * 2.5)).abs() < 0.1, "x = {x}");
+}
+
+/// D6, Q2 : un rail alimenté pousse vers `on_speed` le bogie qui le déclare, un rail éteint le freine ; sans
+/// déclaration, ils sont sans effet.
+#[test]
+fn t395_les_rails_motorises_poussent_et_freinent_ce_qui_le_declare() {
+    let moteur = PoweredRailDesc {
+        on_speed: 8.0,
+        on_force: 3000.0,
+        off_force: 4000.0,
+    };
+    let course = |genre: u8, declare: bool, depart: f32| {
+        let mut world = monde();
+        let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 200, &[genre; 50]);
+        world
+            .set_world_rail_track(Voie(1), origine, voie, genres)
+            .unwrap();
+        let corps = wagon_monde(&mut world, Vec3::new(4.0, HAUTEUR, 0.0), depart);
+        let mut spec = retenu(corps);
+        spec.powered = declare.then_some(moteur);
+        world.attach_rail_bogies(ASSEMBLY, &[spec]);
+        for _ in 0..60 {
+            world.advance(TICK);
+        }
+        let b = world.rail_bogies(ASSEMBLY)[0];
+        world.bogie_state(b).unwrap().speed
+    };
+    let pousse = course(rail_segment_kind::POWERED_ON, true, 0.0);
+    let libre = course(rail_segment_kind::POWERED_ON, false, 0.0);
+    let freine = course(rail_segment_kind::POWERED_OFF, true, 5.0);
+    let roule = course(rail_segment_kind::PLAIN, true, 5.0);
+    eprintln!("rail alimenté : {pousse:.3} ; sans déclaration : {libre:.3} ; éteint : {freine:.3} ; simple : {roule:.3}");
+    assert!((pousse - 8.0).abs() < 0.05, "poussé à {pousse}");
+    assert!(libre.abs() < 1.0e-3);
+    assert!(freine.abs() < 0.05, "freiné à {freine}");
+    assert!((roule - 5.0).abs() < 0.02);
+}
+
+/// À vérifier d'ADR-218 : la voie après un rebasage de l'origine flottante. Le wagon roule, le monde se rebase de
+/// 1 024 blocs, il reste sur sa voie.
+#[test]
+fn t395_la_voie_suit_le_rebasage() {
+    let mut world = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::new(0.0, 0.0, 0.0), 200, &[0; 50]);
+    world
+        .set_world_rail_track(Voie(1), origine, voie, genres)
+        .unwrap();
+    let corps = wagon_monde(&mut world, Vec3::new(4.0, HAUTEUR, 0.0), 4.0);
+    world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+    let b = world.rail_bogies(ASSEMBLY)[0];
+    for _ in 0..10 {
+        world.advance(TICK);
+    }
+    world.rebase(DVec3::new(1024.0, 0.0, 0.0)).unwrap();
+    for _ in 0..10 {
+        world.advance(TICK);
+    }
+    let etat = world.bogie_state(b).unwrap();
+    assert!(!etat.derailed && !etat.seeking);
+    let local = world.pose(corps).unwrap().translation;
+    let monde_x = f64::from(local.x) + 1024.0;
+    assert!((monde_x - (4.0 + 4.0 * 1.0)).abs() < 0.05, "x = {monde_x}");
+    assert!(
+        (local.y - HAUTEUR).abs() < 2.0e-3 && local.z.abs() < 2.0e-3,
+        "{local:?}"
+    );
+}
+
+/// D9 : le bloc d'état porte ses bogies, et un état restauré les rend : déraillé il le reste, sur la voie il y revient.
+#[test]
+fn t395_l_etat_des_bogies_passe_le_bloc_d_etat() {
+    let etat = ax_physics::state::AssemblyState {
+        bodies: Vec::new(),
+        joints: Vec::new(),
+        couplings: Vec::new(),
+        vehicle: None,
+        bogies: vec![
+            BogieSnapshot {
+                derailed: true,
+                travel: 12.5,
+            },
+            BogieSnapshot {
+                derailed: false,
+                travel: -3.0,
+            },
+        ],
+    };
+    let bloc = etat.encode();
+    assert_eq!(
+        bloc.len(),
+        ax_physics::state::HEADER_BYTES + 2 * ax_physics::state::BOGIE_BYTES
+    );
+    assert_eq!(ax_physics::state::AssemblyState::decode(&bloc), Ok(etat));
+
+    let mut world = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 64, &[0; 16]);
+    world
+        .set_world_rail_track(Voie(1), origine, voie, genres)
+        .unwrap();
+    let corps = wagon_monde(&mut world, Vec3::new(4.0, HAUTEUR, 0.0), 1.0);
+    world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+    for _ in 0..5 {
+        world.advance(TICK);
+    }
+    let garde = world.rail_snapshot(ASSEMBLY);
+    assert_eq!(garde.len(), 1);
+    assert!(!garde[0].derailed && garde[0].travel > 0.0);
+    world.derail_assembly(ASSEMBLY);
+    assert!(world.rail_snapshot(ASSEMBLY)[0].derailed);
+    assert!(world.restore_rail(ASSEMBLY, &garde));
+    world.advance(DT);
+    let b = world.rail_bogies(ASSEMBLY)[0];
+    let etat = world.bogie_state(b).unwrap();
+    assert!(!etat.derailed && !etat.seeking, "{etat:?}");
+    assert!(!world.restore_rail(ASSEMBLY, &[]));
+}
+
+/// ADR-207 D1 : une assembly qui change de grappe emporte ses bogies ; dans l'autre monde, ils retrouvent la voie que le
+/// pilote y a posée.
+#[test]
+fn t395_les_bogies_suivent_une_migration() {
+    let mut depart = monde();
+    let mut arrivee = monde();
+    for world in [&mut depart, &mut arrivee] {
+        let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 64, &[0; 16]);
+        world
+            .set_world_rail_track(Voie(1), origine, voie, genres)
+            .unwrap();
+    }
+    let corps = wagon_monde(&mut depart, Vec3::new(4.0, HAUTEUR, 0.0), 2.0);
+    depart.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+    for _ in 0..5 {
+        depart.advance(TICK);
+    }
+    let migres = depart
+        .transfer_assemblies(&mut arrivee, &[ASSEMBLY])
+        .unwrap();
+    assert_eq!(depart.rail_bogie_count(ASSEMBLY), 0);
+    assert_eq!(arrivee.rail_bogie_count(ASSEMBLY), 1);
+    let corps = migres[0].1[0];
+    for _ in 0..10 {
+        arrivee.advance(TICK);
+    }
+    let b = arrivee.rail_bogies(ASSEMBLY)[0];
+    let etat = arrivee.bogie_state(b).unwrap();
+    assert!(!etat.derailed && !etat.seeking, "{etat:?}");
+    assert!(arrivee.pose(corps).unwrap().translation.z.abs() < 2.0e-3);
+}
+
+/// Les refus d'une voie du monde : un identifiant du monde, un genre inconnu, un genre manquant.
+#[test]
+fn t395_une_voie_du_monde_refusee_se_nomme() {
+    let mut world = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 8, &[0; 2]);
+    assert_eq!(
+        world.set_world_rail_track(
+            Voie(ax_physics::AUTO_TRACK_BASE),
+            origine,
+            voie.clone(),
+            genres.clone()
+        ),
+        Err(RailGuideError::InvalidSetting)
+    );
+    assert_eq!(
+        world.set_world_rail_track(Voie(1), origine, voie.clone(), vec![0]),
+        Err(RailGuideError::InvalidSetting)
+    );
+    assert_eq!(
+        world.set_world_rail_track(Voie(1), origine, voie, vec![0, rail_segment_kind::LAST + 1]),
+        Err(RailGuideError::InvalidSetting)
+    );
+    assert_eq!(world.rail_track_count(), 0);
 }

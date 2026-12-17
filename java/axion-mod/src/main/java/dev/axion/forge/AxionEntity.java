@@ -189,6 +189,65 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** Vrai tant que le natif n'a pas reçu l'énergie que Java tient ({@code SET_ENERGY}). */
     private boolean energyPending;
 
+    /** Le dernier rapport du natif sur chaque bogie, au rang de la definition (serveur, ADR-218 D10) ; vide sans. */
+    private dev.axion.physics.BogieReport[] bogieReports = new dev.axion.physics.BogieReport[0];
+
+    /**
+     * Retient ce que le natif a rapporté d'un bogie (serveur, thread autoritatif, ADR-218 D10).
+     *
+     * @param report le rapport
+     */
+    void setBogieState(dev.axion.physics.BogieReport report) {
+        AuthoritativeThread.require();
+        int index = report.index();
+        if (index < 0 || index >= dev.axion.render.Motion.MAX_BOGIES) {
+            return;
+        }
+        if (index >= bogieReports.length) {
+            bogieReports = java.util.Arrays.copyOf(bogieReports, index + 1);
+        }
+        bogieReports[index] = report;
+    }
+
+    /** Ce que l'API a demandé aux bogies pour le prochain pas (ADR-218 D10) : 0 rien, 1 poser, 2 dérailler. */
+    private int railRequest;
+
+    /**
+     * Demande au natif de poser les bogies sur la voie, ou de les faire dérailler, au prochain pas (serveur, ADR-218 D10).
+     *
+     * @param place vrai pour poser, faux pour dérailler
+     */
+    void requestRail(boolean place) {
+        AuthoritativeThread.require();
+        railRequest = place ? 1 : 2;
+    }
+
+    /** {@return la demande faite aux bogies (0 rien, 1 poser, 2 dérailler), et l'oublie} */
+    int takeRailRequest() {
+        int due = railRequest;
+        railRequest = 0;
+        return due;
+    }
+
+    /** {@return les noms des bogies que la definition déclare, dans leur ordre (ADR-218 D3)} */
+    public java.util.List<String> bogieNames() {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        if (document() != null && document().root().get("vehicle") instanceof com.google.gson.JsonObject vehicle
+                && vehicle.get("rail") instanceof com.google.gson.JsonObject rail
+                && rail.get("bogies") instanceof com.google.gson.JsonArray bogies) {
+            for (com.google.gson.JsonElement bogie : bogies) {
+                names.add(bogie instanceof com.google.gson.JsonObject declared && declared.get("name") != null
+                        ? declared.get("name").getAsString() : null);
+            }
+        }
+        return names;
+    }
+
+    /** {@return le dernier rapport du natif sur chaque bogie, au rang de la definition ; un rang sans rapport est nul} */
+    public java.util.List<dev.axion.physics.BogieReport> bogieReports() {
+        return java.util.Collections.unmodifiableList(java.util.Arrays.asList(bogieReports.clone()));
+    }
+
     /** {@return le dernier rapport du natif sur le motopropulseur, ou {@code null} tant qu'il n'en a pas envoyé} */
     VehicleReport vehicleReport() {
         return vehicleReport;
@@ -2699,7 +2758,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 .withMotion(() -> serverMotion().withEnvironment(environmentHere(), environmentTick())
                         .withBalance(vehicleReport,
                         document() != null && dev.axion.render.Motion.balanceDeclared(document().root()))
-                        .withLoads(announcedLoadMasses()),
+                        .withLoads(announcedLoadMasses())
+                        .withBogies(bogieReports()),
                         java.util.Map.of())
                 .withGazes(gazes());
     }

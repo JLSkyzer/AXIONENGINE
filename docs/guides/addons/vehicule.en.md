@@ -447,6 +447,52 @@ track or a gauge. The parameters `balance.assist` (0 to 1) and `balance.max_torq
 ([Tuning a vehicle](regler.md)); a controller that sets `balance.assist` to 0 and applies its own torque replaces it.
 `VehicleView.balance()` gives it to a controller.
 
+### A rail vehicle
+
+At schema 17, `vehicle.rail` puts a vehicle on Minecraft rails — the game's and other mods', through the shape each block
+declares. Its **bogies** follow the track: the engine holds them there, through curves and slopes, without spring or
+imposed pose; impacts, couplings and passengers act. It needs neither wheels nor an engine.
+
+```json
+"schema": 17,
+"kind": "vehicle",
+"vehicle": {
+  "rail": {
+    "bogies": [
+      { "name": "front", "node": "bogie_front", "axles": [0.6, -0.6], "height": 0.35, "retention": "gravity" }
+    ],
+    "powered_rail": { "on": { "speed": 8, "force": 2000 }, "off": { "force": 4000 } }
+  }
+}
+```
+
+| `vehicle.rail.bogies[]` | What it is |
+|---|---|
+| `name` | its name, for the `bogie.<name>.*` sources |
+| `node` | the node that carries it: −Z its front, +Y its up |
+| `axles` | where each axle sits along the node's front, in blocks; one to four |
+| `height` | the node's height above the rail, in blocks |
+| `retention` | `gravity`: the track carries but does not pull — it lifts off and derails; `captive`: held above, below and sideways |
+| `end` | at the end of the track: `open` (it leaves, derailed; the `gravity` default) or `buffer` (a buffer stop; the `captive` one) |
+| `derail_ratio`, `flange` | `gravity`: it derails when the side force exceeds this ratio of the load (1 by default), or when lifted more than `flange` blocks (1/16 by default) |
+| `break_force` | `captive`: the force on one axle, in newtons, that tears it off; 0 (the default): never |
+
+At most 32 bogies. Two multi-axle bogies on one rigid body fight each other in curves: a two-axle bogie goes on its own
+body, pinned to the car; on the car itself, one axle per bogie.
+
+**Powered rails.** Without `powered_rail` they do nothing to it. With it, a powered rail pushes it towards `on.speed`
+(m/s) in its direction of travel, towards its front when stopped, under `on.force` newtons per axle; an unpowered one
+brakes it under `off.force`.
+
+**Placing it.** Its item, used on a rail block, places it on the rail, along the track, on the side the player faces.
+When it is created, each bogie looks for the track nearest its axles, half a block away at most, for one second;
+without one it derails and its body is free. Minecraft curves are quarter circles, slopes join smoothly. A track loads
+no chunk: it stops at the edge of what is loaded.
+
+**Reading it.** The sources `rail.on_track` (1 when every bogie is on its track) and `bogie.<name>.speed` (m/s, towards
+its front), `.travel` (blocks travelled), `.grade` (the slope, positive uphill), `.curvature` (1/block) and `.derailed`
+(0 or 1). For a mod, `Assembly.rail()` gives its bogies, `place()` puts it back on the track, `derail()` derails it.
+
 ## 6. Brakes
 
 Torques are **per wheel**, in N·m. The "front" brake applies to wheels ahead of the center of mass.

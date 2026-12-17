@@ -118,8 +118,11 @@ Véhicules sur rails, tranche 1 d'ADR-218 (amendement A140, CAP-19), au natif se
   (`captive`, boucles tête en bas) ou porté (`gravity`, qui décolle et déraille), heurtoir ou sortie en bout de voie ;
   état lisible et restaurable. Correctif P7 du Rapier vendorisé : le repère d'un joint avance avec la voie pendant le
   pas, sans quoi chaque courbe rognait la vitesse. Rien encore côté definition ni en jeu (tranche 2).
-- **Les rails de Minecraft lus en voies** (`RailBlockPaths`, Java pur) : les dix formes, virages en quart de cercle,
-  pentes raccordées en douceur, boucles ; pas encore branché au monde (tranche 2).
+- **Les véhicules sur rails en jeu**, tranche 2 (amendement A141, schéma 17) : `vehicle.rail` déclare des bogies ; les
+  rails de Minecraft et des mods deviennent des voies (virages en quart de cercle, pentes raccordées en douceur), lues
+  dans les sections que la collision du monde tient ; un véhicule posé sur un rail s'y tient, les rails motorisés le
+  poussent s'il le déclare (`powered_rail`) ; sources `rail.on_track`, `bogie.<nom>.*`, API `Assembly.rail()`.
+  ABI 63, `DEFN` 10, bloc d'état 11, protocole `AXION-33`.
 
 Vue solidaire, tranche 1 d'ADR-209 (amendement A118, CAP-80) :
 

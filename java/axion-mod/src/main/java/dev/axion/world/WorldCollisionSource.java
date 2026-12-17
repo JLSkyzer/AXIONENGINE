@@ -27,6 +27,19 @@ public interface WorldCollisionSource {
     SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ);
 
     /**
+     * {@return les blocs de rail de la section demandée, leur forme et leur genre (ADR-218 D2)} Vide par défaut : une
+     * source sans rails. Une section sans son chunk n'en a pas (R-640).
+     *
+     * @param dimension dimension visée
+     * @param sectionX index de section sur x
+     * @param sectionY index de section sur y
+     * @param sectionZ index de section sur z
+     */
+    default java.util.List<RailBlockPaths.Placed> railsOf(long dimension, int sectionX, int sectionY, int sectionZ) {
+        return java.util.List.of();
+    }
+
+    /**
      * {@return vrai si la colonne de sections {@code (sectionX, sectionZ)} a son chunk : {@link #tileOf} y lit le
      * monde, et ne rend pas la section pleine et solide de R-640} Une section posée sans lui est rebâtie dès que
      * cette réponse devient vraie. Une source qui lit toujours son monde n'a rien à redéfinir.

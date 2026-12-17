@@ -452,6 +452,52 @@ montrent à une piste ou une jauge. Les paramètres `balance.assist` (0 à 1) et
 instance ([Régler un véhicule](regler.md)) ; un contrôleur qui pose `balance.assist` à 0 et son propre couple le
 remplace. `VehicleView.balance()` le donne à un contrôleur.
 
+### Un véhicule sur rails
+
+Au schéma 17, `vehicle.rail` pose un véhicule sur les rails de Minecraft — ceux du jeu et ceux des mods, par la forme
+que chaque bloc déclare. Ses **bogies** suivent la voie : le moteur les y tient, dans les virages comme dans les pentes,
+sans ressort ni pose imposée ; chocs, attelages et passagers agissent. Il n'a besoin ni de roues ni de moteur.
+
+```json
+"schema": 17,
+"kind": "vehicle",
+"vehicle": {
+  "rail": {
+    "bogies": [
+      { "name": "avant", "node": "bogie_av", "axles": [0.6, -0.6], "height": 0.35, "retention": "gravity" }
+    ],
+    "powered_rail": { "on": { "speed": 8, "force": 2000 }, "off": { "force": 4000 } }
+  }
+}
+```
+
+| `vehicle.rail.bogies[]` | Ce que c'est |
+|---|---|
+| `name` | son nom, pour les sources `bogie.<nom>.*` |
+| `node` | le node qui le porte : −Z son avant, +Y son haut |
+| `axles` | la position de chaque essieu sur l'avant du node, en blocs ; un à quatre |
+| `height` | la hauteur du node au-dessus du rail, en blocs |
+| `retention` | `gravity` : la voie porte sans tirer — il décolle et déraille ; `captive` : retenu dessus, dessous et de côté |
+| `end` | en bout de voie : `open` (il sort, déraillé ; le défaut de `gravity`) ou `buffer` (un heurtoir ; celui de `captive`) |
+| `derail_ratio`, `flange` | `gravity` : il déraille quand l'effort de côté dépasse ce rapport de la charge (1 par défaut), ou soulevé de plus de `flange` blocs (1/16 par défaut) |
+| `break_force` | `captive` : l'effort d'un essieu, en newtons, qui l'arrache ; 0 (le défaut) : jamais |
+
+Au plus 32 bogies. Deux bogies à plusieurs essieux sur un même corps rigide se gênent dans les virages : un bogie à deux
+essieux se monte sur son propre corps, lié à la caisse par un pivot ; sur la caisse même, un essieu par bogie.
+
+**Les rails motorisés.** Sans `powered_rail`, ils sont sans effet sur lui. Avec, un rail alimenté le pousse vers
+`on.speed` (m/s) dans son sens de marche, vers son avant à l'arrêt, sous `on.force` newtons par essieu ; un rail éteint
+le freine sous `off.force`.
+
+**Le poser.** Son objet, utilisé sur un bloc de rail, le pose dessus, le long de la voie, du côté que le joueur regarde.
+À sa création, chaque bogie cherche la voie la plus proche de ses essieux, à un demi-bloc au plus, pendant une seconde ;
+sans voie, il déraille, et son corps est libre. Les virages de Minecraft sont des quarts de cercle, les pentes se
+raccordent en douceur. Une voie ne charge aucun chunk : elle s'arrête au bord de ce qui est chargé.
+
+**Le lire.** Les sources `rail.on_track` (1 si chaque bogie est sur sa voie) et `bogie.<nom>.speed` (m/s, vers son
+avant), `.travel` (blocs parcourus), `.grade` (la pente, positive en montée), `.curvature` (1/bloc) et `.derailed` (0 ou
+1). Pour un mod, `Assembly.rail()` donne ses bogies, `place()` le repose sur la voie, `derail()` le fait dérailler.
+
 ## 6. Les freins
 
 Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roues devant le centre de masse.

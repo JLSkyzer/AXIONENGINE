@@ -1246,6 +1246,43 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public Optional<dev.axion.api.vehicle.Rail> rail() {
+            // ADR-218 D10 : un véhicule sur rails l'est par ses bogies déclarés.
+            java.util.List<String> names = entity.bogieNames();
+            if (names.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(new dev.axion.api.vehicle.Rail() {
+                @Override
+                public java.util.List<dev.axion.api.vehicle.Rail.Bogie> bogies() {
+                    java.util.List<dev.axion.physics.BogieReport> reports = entity.bogieReports();
+                    java.util.List<dev.axion.api.vehicle.Rail.Bogie> bogies = new java.util.ArrayList<>();
+                    for (int i = 0; i < names.size(); i++) {
+                        dev.axion.physics.BogieReport report = i < reports.size() ? reports.get(i) : null;
+                        bogies.add(report == null
+                                ? new dev.axion.api.vehicle.Rail.Bogie(names.get(i), false, false, 0, 0, 0, 0)
+                                : new dev.axion.api.vehicle.Rail.Bogie(names.get(i), report.onTrack(),
+                                        report.derailed(), report.speed(), report.travel(), report.grade(),
+                                        report.curvature()));
+                    }
+                    return java.util.List.copyOf(bogies);
+                }
+
+                @Override
+                public void place() {
+                    AuthoritativeThread.require();
+                    entity.requestRail(true);
+                }
+
+                @Override
+                public void derail() {
+                    AuthoritativeThread.require();
+                    entity.requestRail(false);
+                }
+            });
+        }
+
+        @Override
         public Optional<dev.axion.api.vehicle.VehicleControl> vehicle() {
             // ADR-204 D4 : un véhicule l'est par sa definition, roues ou non.
             return entity.declaresVehicle() ? Optional.of(new VehicleView(entity)) : Optional.empty();

@@ -58,7 +58,18 @@ public record CollectResult(
         List<AttachmentReport> attachments,
         List<CouplingState> couplings,
         List<ThrusterReport> thrusters,
+        List<BogieReport> bogies,
         List<PhysicsEvent> events) {
+
+    /** Un résultat sans bogies : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction, essais). */
+    public CollectResult(int code, int stateCount, int eventCount, int deformPageCount, int refitCount,
+            int detachCount, int netBytes, int flags, List<BodyState> bodies, List<BodyBounds> bounds,
+            List<JointState> joints, List<WheelReport> wheels, List<VehicleReport> vehicles,
+            List<AssemblyStateReport> states, List<AttachmentReport> attachments, List<CouplingState> couplings,
+            List<ThrusterReport> thrusters, List<PhysicsEvent> events) {
+        this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
+                joints, wheels, vehicles, states, attachments, couplings, thrusters, List.of(), events);
+    }
 
     /**
      * Un résultat sans propulseurs : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction, essais).

@@ -96,7 +96,10 @@ final class VehiclePlacing {
         VehiclePlacement.Target target = new VehiclePlacement.Target(point.x, point.y, point.z,
                 face.getStepX(), face.getStepY(), face.getStepZ(), cell.getY());
         AABB body = player.getBoundingBox();
-        VehiclePlacement.Pose pose = VehiclePlacement.inFrontOf(model.get(),
+        // ADR-218 D10 : un véhicule sur rails posé sur un rail se pose dessus, le long de la voie ; ses bogies y cherchent
+        // leur voie à sa création.
+        VehiclePlacement.Pose onRail = railPose(level, clicked, definition, player.getYRot());
+        VehiclePlacement.Pose pose = onRail != null ? onRail : VehiclePlacement.inFrontOf(model.get(),
                 VehiclePlacement.pose(model.get(), target, player.getYRot()),
                 body.minX, body.minY, body.minZ, body.maxX, body.maxY, body.maxZ);
         VehiclePlacement.Footprint room = VehiclePlacement.footprint(model.get(), pose);
@@ -134,6 +137,26 @@ final class VehiclePlacing {
         LOGGER.info("AXION : véhicule {} posé en {} par {}", id, vehicle.position(),
                 player.getGameProfile().getName());
         return Optional.empty();
+    }
+
+    /**
+     * {@return la pose sur le rail visé d'une definition qui déclare des bogies, {@code null} sinon} La hauteur est celle
+     * de son premier bogie.
+     */
+    private static VehiclePlacement.Pose railPose(ServerLevel level, BlockPos clicked, Definition definition,
+            float yaw) {
+        net.minecraft.world.level.block.state.BlockState state = level.getBlockState(clicked);
+        if (!(state.getBlock() instanceof net.minecraft.world.level.block.BaseRailBlock rail)
+                || !(definition.root().get("vehicle") instanceof com.google.gson.JsonObject vehicle)
+                || !(vehicle.get("rail") instanceof com.google.gson.JsonObject declared)
+                || !(declared.get("bogies") instanceof com.google.gson.JsonArray bogies) || bogies.isEmpty()
+                || !(bogies.get(0) instanceof com.google.gson.JsonObject first) || first.get("height") == null) {
+            return null;
+        }
+        net.minecraft.world.level.block.state.properties.RailShape shape =
+                rail.getRailDirection(state, level, clicked, null);
+        return VehiclePlacement.onRail(dev.axion.world.RailBlockPaths.Shape.valueOf(shape.name()), clicked.getX(),
+                clicked.getY(), clicked.getZ(), yaw, first.get("height").getAsDouble());
     }
 
     /** {@return vrai si un bloc solide, un vivant ou une autre assembly tient la place} Un fluide ne la tient pas. */

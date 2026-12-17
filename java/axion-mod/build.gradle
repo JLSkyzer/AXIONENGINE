@@ -425,6 +425,17 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmRails {
+            // ADR-218, tranche 2 (FilmDesRails) : un wagonnet sur des rails de Minecraft, pousse par des rails motorises,
+            // une bosse, un virage, le heurtoir du bout de la voie.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-rails')
+            property 'axion.film', 'rails'
+            property 'axion.souris.libre', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmAxes {
             // ADR-208, cloture (FilmDesAxes) : le poste de manoeuvre d'exemple — le levier a crans monte et lache, la
             // tourelle qui suit le regard —, puis un vehicule a manette des gaz.
@@ -1056,6 +1067,17 @@ tasks.matching { it.name == 'runFilmSansRoue' }.configureEach {
     }
 }
 
+// Le film des vehicules sur rails (FilmDesRails, ADR-218), de meme.
+tasks.matching { it.name == 'runFilmRails' }.configureEach {
+    standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
+    doFirst {
+        clientSilencieux(rootProject.file('.runs/film-rails'))
+        delete rootProject.file('.runs/film-rails/saves/axion-film-rails')
+        delete fileTree(rootProject.file('.runs/film-rails/axion-film'))
+        delete rootProject.file('.runs/film-rails/axion/world')
+    }
+}
+
 // Le film des entrees de pilotage (FilmDesAxes), de meme ; en francais, comme la personne qui le regarde.
 tasks.matching { it.name == 'runFilmAxes' }.configureEach {
     standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
@@ -1343,7 +1365,7 @@ tasks.named('test', Test).configure {
     systemProperty 'axion.schema15.file', rootProject.file('docs/schema/definition-15.json').absolutePath
     // Le schema 16 (ADR-209 D4, ADR-211, ADR-215) : poses d'un occupant, categorie et vitesse maximale, deux-roues.
     systemProperty 'axion.schema16.file', rootProject.file('docs/schema/definition-16.json').absolutePath
-    // Le schema 17 (ADR-217) : charges portees et chenilles.
+    // Le schema 17 (ADR-217, ADR-218) : charges portees, chenilles, vehicules sur rails.
     systemProperty 'axion.schema17.file', rootProject.file('docs/schema/definition-17.json').absolutePath
     systemProperty 'axion.repo.dir', rootProject.projectDir.absolutePath
     // Les schemas publies (definition, persistence-5.md) sont lus par les tests : declares en
