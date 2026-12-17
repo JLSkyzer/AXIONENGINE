@@ -33,10 +33,10 @@ public final class ControleursDeTest {
 
     /** Compte ses ticks dans la variable {@code compteur} — son état —, et ajoute 1 au gain pour ce tick. */
     static final VehicleController COMPTEUR = (vue, sortie) -> {
-        try {
+        // Attaché à un véhicule qui ne déclare pas « compteur », il ne règle que le gain : il le demande, sans rattraper
+        // d'exception à chaque tick, qui le ferait couper (R-1770, ADR-167).
+        if (vue.hasVariable("compteur")) {
             sortie.variable("compteur", vue.variable("compteur") + 1);
-        } catch (IllegalArgumentException sansCompteur) {
-            // Attaché à un véhicule qui ne déclare pas « compteur » : il ne règle que le gain.
         }
         sortie.modify(GAIN, Modifier.Operation.ADD, 1);
     };

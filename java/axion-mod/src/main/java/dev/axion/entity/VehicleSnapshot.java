@@ -162,9 +162,9 @@ public final class VehicleSnapshot implements VehicleView {
         return variableValues[index];
     }
 
-    /** {@return vrai si la definition déclare cette variable} */
-    boolean hasVariable(String name) {
-        return variableNames.contains(name);
+    @Override
+    public boolean hasVariable(String name) {
+        return variableNames.contains(Objects.requireNonNull(name, "name"));
     }
 
     @Override

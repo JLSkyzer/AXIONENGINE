@@ -10,6 +10,9 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Un contrôleur de véhicule demande si le véhicule a une variable, `VehicleView.hasVariable(nom)`, comme un paramètre :
+  la seule façon de le savoir était de rattraper l'exception de `variable`, qui coûtait de 15 à plus de 100 µs et
+  faisait couper le contrôleur (`E-1011`).
 - Les roues d'un véhicule se relisent à leur place dans le bloc d'état : depuis la version 9 (ADR-208), le décodeur
   Java les lisait 16 octets trop tôt, et l'affichage prédit comme celui du serveur en était faux.
 

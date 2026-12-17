@@ -187,6 +187,10 @@ Le contrôleur lit la vitesse du véhicule et sa vitesse maximale, et au-delà c
 Ce qu'il **lit** (`VehicleView`) : la vitesse, le régime, le rapport, l'entrée du conducteur, chaque roue (contact,
 compression, rotation, braquage, glissements), les variables et les paramètres. Les paramètres y sont composés **sans**
 les sorties des contrôleurs : deux contrôleurs d'un même véhicule lisent la même valeur, quel que soit leur ordre.
+Un contrôleur qui s'attache à des véhicules dont la fiche n'a pas toujours sa variable le demande d'abord :
+`vue.hasVariable("compteur")`, comme `hasParameter` pour un paramètre. Ne lis pas une variable absente pour rattraper
+l'exception à chaque tick : en jeu, un tel appel a coûté de 15 à plus de 100 µs selon
+l'état de la machine virtuelle Java, et au-delà du budget, le contrôleur est coupé.
 
 Il lit ses **corps** typés (ADR-204 D5) : `view.body()` pour le corps racine, `view.body("bras")` pour un corps nommé
 de `bodies` — une `BodyView` : lacet, tangage (positif nez en haut) et roulis (positif quand le côté droit descend),

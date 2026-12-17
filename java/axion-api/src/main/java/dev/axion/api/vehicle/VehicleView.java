@@ -43,6 +43,23 @@ public interface VehicleView {
     double variable(String name);
 
     /**
+     * {@return vrai si la definition du véhicule déclare cette variable} Un contrôleur attaché à des véhicules qui ne
+     * l'ont pas tous la demande ici, plutôt que de rattraper l'exception de {@link #variable} à chaque tick : son coût
+     * compte dans le budget du contrôleur (R-1770). Par défaut, essaie {@link #variable} ; la vue d'AXION répond sans
+     * lever.
+     *
+     * @param name son nom dans la definition
+     */
+    default boolean hasVariable(String name) {
+        try {
+            variable(name);
+            return true;
+        } catch (IllegalArgumentException absent) {
+            return false;
+        }
+    }
+
+    /**
      * {@return la valeur d'un paramètre, composée sans les sorties des contrôleurs} : chaque contrôleur lit la même,
      * quel que soit leur ordre.
      *

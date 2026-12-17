@@ -76,6 +76,74 @@ class ControllerRunnerTest {
     }
 
     @Test
+    @DisplayName("D9 : un contrôleur demande si le véhicule a une variable, sans lever ni compter de faute")
+    void variableOptionnelle() {
+        List<Boolean> vues = new ArrayList<>();
+        VehicleController optionnel = (vue, sortie) -> {
+            vues.add(vue.hasVariable("mode"));
+            vues.add(vue.hasVariable("compteur"));
+            if (vue.hasVariable("compteur")) {
+                sortie.variable("compteur", vue.variable("compteur") + 1);
+            }
+            sortie.variable("mode", vue.variable("mode") + 1);
+        };
+        ControllerRunner.Outcome sorties = runner.run(List.of(controleur("opt:x", optionnel)), vue());
+        assertEquals(List.of(true, false), vues);
+        assertEquals(List.of(new ControllerRunner.Write("opt:x", "mode", 2)), sorties.writes());
+        assertTrue(sorties.journal().isEmpty(), sorties.journal().toString());
+        assertEquals(0, runner.cost("opt:x").orElseThrow().strikes());
+    }
+
+    @Test
+    @DisplayName("D9 : une vue d'un autre que le moteur sait aussi dire ses variables (méthode par défaut)")
+    void variableOptionnelleParDefaut() {
+        VehicleSnapshot moteur = vue();
+        dev.axion.api.vehicle.VehicleView tierce = new dev.axion.api.vehicle.VehicleView() {
+            @Override
+            public double speed() {
+                return 0;
+            }
+
+            @Override
+            public double rpm() {
+                return 0;
+            }
+
+            @Override
+            public int gear() {
+                return 0;
+            }
+
+            @Override
+            public DriverInput input() {
+                return DriverInput.NONE;
+            }
+
+            @Override
+            public List<dev.axion.api.vehicle.WheelView> wheels() {
+                return List.of();
+            }
+
+            @Override
+            public double variable(String name) {
+                return moteur.variable(name);
+            }
+
+            @Override
+            public double parameter(String name) {
+                return moteur.parameter(name);
+            }
+
+            @Override
+            public boolean hasParameter(String name) {
+                return moteur.hasParameter(name);
+            }
+        };
+        assertTrue(tierce.hasVariable("mode"));
+        assertFalse(tierce.hasVariable("absente"));
+    }
+
+    @Test
     @DisplayName("D9 : une sortie refusée lève dans le contrôleur, et ses sorties du tick sont écartées")
     void sortiesRefusees() {
         AtomicReference<ControllerOutput> garde = new AtomicReference<>();

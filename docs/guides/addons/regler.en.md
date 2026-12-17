@@ -183,6 +183,10 @@ The controller reads the vehicle's speed and its top speed, and past it cuts eng
 What it **reads** (`VehicleView`): speed, engine speed, gear, the driver's input, each wheel (contact, compression,
 spin, steering, slips), the variables and the parameters. Parameters are composed **without** the controllers'
 outputs: two controllers of the same vehicle read the same value, whatever their order.
+A controller attached to vehicles whose definition does not always have its variable asks first:
+`view.hasVariable("counter")`, as `hasParameter` does for a parameter. Do not read a missing variable and catch the
+exception on every tick: in game such a call cost from 15 to over 100 µs depending on the
+state of the Java virtual machine, and over budget the controller is disabled.
 
 It reads its **bodies**, typed (ADR-204 D5): `view.body()` for the root body, `view.body("arm")` for a named body of
 `bodies` — a `BodyView`: yaw, pitch (positive nose up) and roll (positive when the right side goes down), velocities in
