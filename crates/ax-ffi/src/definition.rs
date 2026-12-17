@@ -70,7 +70,8 @@ pub(crate) struct AssetView<'a> {
 pub(crate) struct CompiledDefinition {
     /// Les corps de l'assembly se touchent entre eux (§10.4).
     pub self_collision: bool,
-    /// Masse à répartir entre les corps sans masse déclarée, en kg ; `0` pour un seul corps.
+    /// Masse déclarée de l'assembly (`physics.mass`), en kg ; `0` sans elle. Elle se répartit entre les corps sans
+    /// masse déclarée, et elle est la base de la masse réglée par instance, quel que soit leur nombre (ADR-167 D6).
     pub assembly_mass: f32,
     /// Node racine de chaque corps, le corps racine d'abord.
     pub roots: Vec<u32>,
@@ -204,7 +205,7 @@ pub(crate) fn compile(
             vec![entry],
             &[None],
             &[],
-            0.0,
+            header.assembly_mass,
             (colliders, children),
             (clips, nodes),
         )
@@ -263,14 +264,13 @@ pub(crate) fn compile(
     }
 
     // Un seul corps porte la description entière de l'assembly ; plusieurs se la partagent.
-    let (entries, assembly_mass) = if roots.len() == 1 {
-        let entry = AssemblyBodyEntry {
+    let entries = if roots.len() == 1 {
+        vec![AssemblyBodyEntry {
             desc: header.physics,
             root_node: roots[0],
-        };
-        (vec![entry], 0.0)
+        }]
     } else {
-        let entries = roots
+        roots
             .iter()
             .enumerate()
             .map(|(rank, root)| AssemblyBodyEntry {
@@ -280,8 +280,7 @@ pub(crate) fn compile(
                     .map_or(header.implicit, |body| body.desc),
                 root_node: *root,
             })
-            .collect();
-        (entries, header.assembly_mass)
+            .collect()
     };
 
     let (colliders, children) = mark(definition, asset, &resolved);
@@ -291,7 +290,7 @@ pub(crate) fn compile(
         entries,
         &origins,
         &joints,
-        assembly_mass,
+        header.assembly_mass,
         (colliders, children),
         (clips, nodes),
     )
@@ -1165,8 +1164,8 @@ mod tests {
         );
         assert!((compiled.bodies[0].desc.mass - 30.0).abs() < f32::EPSILON);
         assert!(
-            compiled.assembly_mass.abs() < f32::EPSILON,
-            "un seul corps : rien à répartir"
+            (compiled.assembly_mass - 30.0).abs() < f32::EPSILON,
+            "un seul corps a lui aussi la masse de l'assembly pour base de `mass` (ADR-167 D6)"
         );
     }
 

@@ -23,6 +23,7 @@ import dev.axion.physics.AssemblyStateView;
 import dev.axion.physics.BodyState;
 import dev.axion.physics.NativeSimulation;
 import dev.axion.physics.PredictedWorld;
+import dev.axion.physics.SentParameters;
 import dev.axion.physics.SimCommandStream;
 import dev.axion.seat.VehicleInput;
 import java.util.List;
@@ -100,7 +101,7 @@ public final class ClientPrediction {
     private static long ensembleMaxMembers;
 
     /** Un membre prédit : son entité, sa piste, le node racine de son corps racine. */
-    private record Member(AxionEntity entity, PredictedTrack track, int rootNode) {}
+    private record Member(AxionEntity entity, PredictedTrack track, int rootNode, SentParameters sent) {}
     /** Ce que les pistes fermées ont téléporté et lissé de plus grand, depuis la connexion. */
     private static long trackSnaps;
     private static double trackLargestCorrection;
@@ -529,7 +530,7 @@ public final class ClientPrediction {
                 rootNode = summary.rootNode();
                 forgetBodyState();
             } else {
-                members.put(id, new Member(entity, members.get(id).track(), summary.rootNode()));
+                members.put(id, new Member(entity, members.get(id).track(), summary.rootNode(), new SentParameters()));
                 // Refait, le membre naît à la borne de sa definition : la sienne repart.
                 speedLimits.forget(id);
             }
@@ -918,7 +919,7 @@ public final class ClientPrediction {
             world.addMember(id, new double[] {entity.getX(), entity.getY(), entity.getZ()},
                     new float[] {rotation.x(), rotation.y(), rotation.z(), rotation.w()}, definition.hash());
             PredictedTrack memberTrack = new PredictedTrack(Interpolation.of(runtime.outcome().config()));
-            members.put(id, new Member(entity, memberTrack, summary.rootNode()));
+            members.put(id, new Member(entity, memberTrack, summary.rootNode(), new SentParameters()));
             builds.built(id, definition);
             entity.predictWith(memberTrack);
         }
@@ -1116,10 +1117,12 @@ public final class ClientPrediction {
 
     /** {@return les variables du tick : prédites, ou reçues pour un véhicule qui n'en prédit pas} */
     private static double[] tickVariables() {
-        if (variables != null) {
-            return variables.values();
-        }
-        AssemblyState.VariableValues received = vehicle.receivedVariables();
+        return variables != null ? variables.values() : receivedValues(vehicle);
+    }
+
+    /** {@return les variables reçues pour cette assembly, une par variable déclarée} */
+    private static double[] receivedValues(AxionEntity assembly) {
+        AssemblyState.VariableValues received = assembly.receivedVariables();
         double[] values = new double[received.count()];
         for (int i = 0; i < values.length; i++) {
             values[i] = received.value(i);
@@ -1294,8 +1297,10 @@ public final class ClientPrediction {
     }
 
     /**
-     * {@return l'envoi au monde prédit des paramètres de ce pas, s'ils ont changé depuis le dernier ; vide sinon} Composés
-     * sur les variables prédites, ou sur celles reçues pour un véhicule qui n'en prédit pas.
+     * {@return l'envoi au monde prédit des paramètres de ce pas, s'ils ont changé depuis le dernier ; vide sinon} Ceux
+     * du véhicule, composés sur les variables prédites ou sur celles reçues s'il n'en prédit pas, puis ceux de chaque
+     * autre assembly de l'ensemble (ADR-204 D4), sur ses variables reçues : la masse d'une remorque chargée pèse sur
+     * le véhicule qui la tire, au monde prédit comme au serveur.
      */
     private static SimCommandStream parameters() {
         SimCommandStream out = new SimCommandStream();
@@ -1305,6 +1310,14 @@ public final class ClientPrediction {
         announced.put(world.handle(), vehicle.announcedSpeedLimit());
         members.forEach((id, member) -> announced.put(id, member.entity().announcedSpeedLimit()));
         speedLimits.encode(announced, PredictedWorld.GENERATION, out);
+        for (java.util.Map.Entry<Integer, Member> entry : members.entrySet()) {
+            AxionEntity entity = entry.getValue().entity();
+            dev.axion.entity.AssemblyParameters table = entity.predictedParameters(receivedValues(entity));
+            if (table != null) {
+                entry.getValue().sent().send(out, entry.getKey(), PredictedWorld.GENERATION,
+                        table.fields(SimCommandStream.PARAMETER_FIELDS), table.gearTable(), table.tuned());
+            }
+        }
         double[] values = tickVariables();
         dev.axion.entity.AssemblyParameters table = vehicle.predictedParameters(values);
         if (table == null) {

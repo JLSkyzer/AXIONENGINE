@@ -1081,7 +1081,9 @@ impl PhysicsWorld {
     /// par `factor`, centre de masse gardé. La première fois, les propriétés du corps — densités de ses colliders et
     /// masse déclarée — sont gardées comme origine et passent toutes en masse déclarée ; chaque appel repart d'elles,
     /// si bien que `factor = 1` rend la masse d'origine. Le corps est réveillé. Sans effet sur un corps absent ou non
-    /// dynamique, ou pour un facteur qui n'est pas strictement positif et fini.
+    /// dynamique, ou pour un facteur qui n'est pas strictement positif et fini ; sans effet non plus pour `factor = 1`
+    /// sur un corps jamais mis à l'échelle, qui garde sa masse au bit près et son sommeil — tout réglage d'un autre
+    /// paramètre porte la masse à sa base.
     pub fn scale_body_mass(&mut self, id: BodyId, factor: f32) {
         if !(factor > 0.0 && factor.is_finite()) {
             return;
@@ -1091,6 +1093,9 @@ impl PhysicsWorld {
             Some(body) if body.is_dynamic() => body.colliders().to_vec(),
             _ => return,
         };
+        if factor == 1.0 && !self.mass_origins.contains_key(&id) {
+            return;
+        }
         let origin = *self
             .mass_origins
             .entry(id)

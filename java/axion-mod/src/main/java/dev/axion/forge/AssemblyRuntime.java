@@ -552,10 +552,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         loading.drain(loadBudgetNs, submitBudgetNs, assembly -> !assembly.isRemoved()
                 && !ledger.hasBody(handleIndexOf(assembly))
                 && createBody(assembly, assembly.level()));
-        // ADR-156 D3 : une definition qui attend sa compilation garde son assembly en file, au tick suivant.
-        for (AxionEntity assembly : awaiting) {
-            loading.offer(assembly);
-        }
+        // ADR-156 D3, C-38 : ce qui attend sa definition ou son sol reste en file et garde son tour.
+        loading.requeue(awaiting);
         awaiting.clear();
         EntityMetrics.GLOBAL.bodies(ledger.bodies());
         SimCommandStream stream = new SimCommandStream();

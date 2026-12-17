@@ -13,6 +13,11 @@ Definition of Done (PARTIE 37.3).
 - Un contrôleur de véhicule demande si le véhicule a une variable, `VehicleView.hasVariable(nom)`, comme un paramètre :
   la seule façon de le savoir était de rattraper l'exception de `variable`, qui coûtait de 15 à plus de 100 µs et
   faisait couper le contrôleur (`E-1011`).
+- Des assemblies posées ensemble, dont le sol n'est pas encore bâti, gardent leur ordre de création : l'une pouvait
+  naître après celle qui était posée sur elle (ADR-192, amendement A132).
+- La masse réglée d'une assembly d'un seul corps — un modificateur sur `mass`, ou le carburant d'un réservoir — atteint
+  enfin la physique : elle ne changeait que la valeur lue. Un véhicule au réservoir plein pèse désormais son carburant,
+  et le monde prédit d'un client règle aussi les autres assemblies de l'ensemble (ADR-167, amendement A131).
 - Les roues d'un véhicule se relisent à leur place dans le bloc d'état : depuis la version 9 (ADR-208), le décodeur
   Java les lisait 16 octets trop tôt, et l'affichage prédit comme celui du serveur en était faux.
 

@@ -307,8 +307,8 @@ pub struct SimDriver {
     /// handle → (grappe, corps), le corps racine d'abord (ADR-151 D2). Consultée par
     /// clé, jamais itérée (R-1020).
     routes: BTreeMap<u64, (ClusterKey, Vec<BodyId>)>,
-    /// handle → masse déclarée de l'assembly (`physics.mass`), base du paramètre `mass` (ADR-167 D6). Consultée par
-    /// clé, jamais itérée (R-1020).
+    /// handle → masse déclarée de l'assembly (`physics.mass`), base du paramètre `mass` (ADR-167 D6), qu'elle ait un
+    /// corps ou plusieurs. Consultée par clé, jamais itérée (R-1020).
     assembly_masses: BTreeMap<u64, f32>,
     /// (dimension, section 16³) → tuile de collision monde (C-38), gardée par dimension et posée dans une grappe
     /// (ADR-207 D1). Ordonnée : parcours déterministe (R-1020).
