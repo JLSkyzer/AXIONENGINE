@@ -40,7 +40,8 @@ import org.slf4j.LoggerFactory;
  * {@link BlockMaterials} (logique pure, testée).
  *
  * <p>R-640 : une section dont le chunk n'est pas là (ou dont le niveau est inconnu) est
- * rendue <b>pleine et solide</b> — jamais de chargement de chunk. « Là » veut dire le chunk complet
+ * rendue <b>pleine et solide</b> — jamais de chargement de chunk —, sauf dans les trois cas de vol sans terrain
+ * (ADR-212 D6, R-647, {@link UnloadedTerrain}) où elle est vide. « Là » veut dire le chunk complet
  * ({@code getChunkNow}) : {@code hasChunk} répond vrai dès qu'un ticket le demande, avant qu'il soit généré, et y lire
  * un bloc attendrait sa génération sur le thread du serveur (ADR-212 D1). R-641 : au-delà de
  * {@link WorldTileGeometry#MAX_TILE_BOXES} boîtes, la section bascule en champ de hauteurs
@@ -58,6 +59,8 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
     private final ToIntFunction<String> materialIndex;
     /** Les densités réglées des fluides (ADR-213 D3), lues à chaque tuile. */
     private final FluidDensityTable fluidDensities;
+    /** Ce qu'une section non chargée a de vide (ADR-212 D6, R-647), lu à chaque section sans son chunk. */
+    private final java.util.function.Supplier<UnloadedTerrain> unloaded;
 
     /** Sections déjà signalées en champ de hauteurs : un avertissement par section (R-641). */
     private final Set<SectionKey> heightfieldsWarned = new HashSet<>();
@@ -77,6 +80,24 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
             Supplier<BlockMaterials> materials,
             ToIntFunction<String> materialIndex,
             FluidDensityTable fluidDensities) {
+        this(levelById, materials, materialIndex, fluidDensities, () -> UnloadedTerrain.SOLID);
+    }
+
+    /**
+     * @param levelById résout la clé de dimension en son niveau, ou {@code null} si absent
+     * @param materials mappage data-driven des matériaux, lu à chaque tuile
+     * @param materialIndex index d'un matériau dans la table de la session
+     * @param fluidDensities densités réglées des fluides
+     * @param unloaded ce qu'une section sans son chunk a de vide (ADR-212 D6), lu à chaque telle section : le réglage
+     *     d'une dimension peut changer en cours de partie
+     */
+    public ForgeWorldCollisionSource(
+            LongFunction<? extends Level> levelById,
+            Supplier<BlockMaterials> materials,
+            ToIntFunction<String> materialIndex,
+            FluidDensityTable fluidDensities,
+            Supplier<UnloadedTerrain> unloaded) {
+        this.unloaded = unloaded;
         this.materialIndex = materialIndex;
         this.fluidDensities = fluidDensities;
         this.levelById = levelById;
@@ -153,8 +174,15 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
         Level level = levelById.apply(dimension);
         BlockMaterials mapping = materials.get();
         BlockMaterials.Material fallback = mapping.fallback();
-        // R-640 : niveau inconnu ou chunk non chargé → plein et solide, sans charger le chunk.
+        // R-640 : niveau inconnu ou chunk non chargé → plein et solide, sans charger le chunk ; vide dans les trois
+        // cas d'ADR-212 D6 (R-647).
         if (!available(level, sectionX, sectionZ)) {
+            if (level != null && unloaded.get().section(level, sectionX, sectionY, sectionZ)
+                    != dev.axion.world.UnloadedSections.Reason.SOLID) {
+                WorldTileMetrics.GLOBAL.unloadedVoidSection();
+                return new SectionTile(new CollisionShape.Boxes(new float[0][], SimCommandStream.NO_MATERIAL),
+                        new float[0][]);
+            }
             WorldTileMetrics.GLOBAL.unloadedSection();
             return solidSection(fallback);
         }

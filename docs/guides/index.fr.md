@@ -26,7 +26,7 @@ publique `axion-api`, en Java ou par des fichiers JSON que le mod charge.
 
     L'installation, les options de configuration, ce qu'un serveur exige de ses clients et ce qu'un administrateur règle.
 
-    [:octicons-arrow-right-24: Installation](INSTALLATION.md) · [Configuration](CONFIGURATION.md) · [Réseau](NETWORKING.md)
+    [:octicons-arrow-right-24: Installation](INSTALLATION.md) · [Configuration](CONFIGURATION.md) · [Réseau](NETWORKING.md) · [Voler loin et vite](FLIGHT.md)
 
 -   **Comprendre le moteur**
 

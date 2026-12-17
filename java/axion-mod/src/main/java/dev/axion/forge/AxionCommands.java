@@ -1285,6 +1285,9 @@ final class AxionCommands {
         // ADR-211 D8 : le plafond de vitesse de la dimension, et ce qu'en dit chaque source.
         lines.addAll(dev.axion.diag.DimensionReport.speedCap(runtime.speedCaps().cap(dimension),
                 runtime.speedCaps().layersOf(dimension)));
+        // ADR-212 D8 : le terrain de la dimension, et ce qu'en dit chaque source.
+        lines.addAll(dev.axion.diag.DimensionReport.terrain(runtime.terrains().terrain(dimension),
+                runtime.terrains().layersOf(dimension)));
         return send(source, lines);
     }
 
@@ -1308,6 +1311,12 @@ final class AxionCommands {
         // ADR-211 D8 : sa vitesse maximale effective, sa source et ses causes.
         lines.addAll(dev.axion.diag.DimensionReport.speed(assembly.speedLimit(runtime.vehicleSpeeds(),
                 runtime.speedCaps().cap(dimension).metresPerSecond()), assembly.speedCategory()));
+        // ADR-212 D8 : le chargement de sa trajectoire, horizon, colonnes et palier.
+        TrajectoryRuntime trajectory = TrajectoryRuntime.current();
+        if (trajectory != null) {
+            lines.addAll(dev.axion.diag.DimensionReport.trajectory(trajectory.report(assembly.getUUID()),
+                    trajectory.applied(), runtime.degradationLevel()));
+        }
         return send(source, lines);
     }
 

@@ -15,14 +15,19 @@ import java.util.regex.Pattern;
  * — que le monde prédit reçoit avant son premier pas, comme l'échelle. Sans message, le client applique la gravité du
  * handshake, sans vent, dans l'air standard : ce que le serveur fait d'une dimension que personne ne règle.
  *
+ * <p>Depuis {@code AXION-34} (ADR-212 D7), il porte aussi le terrain de la dimension : une dimension déclarée sans terrain
+ * a ses sections non chargées vides, au monde prédit comme au serveur (cas 2 de D6).
+ *
  * <p>Les flottants partent en simple précision, celle du natif : le client règle son monde prédit de la valeur même que
  * le serveur a réglée.
  *
  * @param dimension la dimension, {@code <ns>:<chemin>}
  * @param scale son réglage ; {@link DistanceScale#NONE} : le client n'applique rien
  * @param environment son environnement résolu
+ * @param terrain ce qu'elle a de terrain (ADR-212 D6)
  */
-public record DimensionScaleMessage(String dimension, DistanceScale scale, EnvironmentTable.Resolved environment) {
+public record DimensionScaleMessage(String dimension, DistanceScale scale, EnvironmentTable.Resolved environment,
+        dev.axion.api.physics.DimensionTerrain.Terrain terrain) {
 
     /** Octets d'un identifiant de dimension, au plus. */
     public static final int MAX_DIMENSION_BYTES = 256;
@@ -36,6 +41,18 @@ public record DimensionScaleMessage(String dimension, DistanceScale scale, Envir
         }
         java.util.Objects.requireNonNull(scale, "scale");
         java.util.Objects.requireNonNull(environment, "environment");
+        java.util.Objects.requireNonNull(terrain, "terrain");
+    }
+
+    /**
+     * Un message d'une dimension qui a du terrain.
+     *
+     * @param dimension la dimension
+     * @param scale son réglage
+     * @param environment son environnement résolu
+     */
+    public DimensionScaleMessage(String dimension, DistanceScale scale, EnvironmentTable.Resolved environment) {
+        this(dimension, scale, environment, dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL);
     }
 
     /** {@return le message, genre compris} */
@@ -62,6 +79,8 @@ public record DimensionScaleMessage(String dimension, DistanceScale scale, Envir
             writer.f32((float) gusts.amplitude()).f32((float) gusts.length()).f32((float) gusts.period())
                     .f32((float) gusts.vertical()).i32(gusts.seed());
         }
+        // ADR-212 D7 (AXION-34) : le terrain.
+        writer.u8(terrain == dev.axion.api.physics.DimensionTerrain.Terrain.NONE ? 1 : 0);
         return writer.toByteArray();
     }
 
@@ -75,8 +94,8 @@ public record DimensionScaleMessage(String dimension, DistanceScale scale, Envir
 
     /**
      * Lit un message (R-1650) : le genre, une dimension valide, une échelle de 1 à {@value DistanceScale#MAX_SCALE} dont
-     * la bande de fondu est {@code 0 ≤ near < far}, des axes connus, un environnement dans ses bornes (ADR-214 D1), rien
-     * après.
+     * la bande de fondu est {@code 0 ≤ near < far}, des axes connus, un environnement dans ses bornes (ADR-214 D1), un
+     * terrain connu (ADR-212 D7), rien après.
      *
      * @param message le message, genre compris
      * @return la dimension et son réglage
@@ -108,13 +127,17 @@ public record DimensionScaleMessage(String dimension, DistanceScale scale, Envir
             }
             DimensionEnvironment.Gusts gusts = hasGusts == 0 ? null
                     : new DimensionEnvironment.Gusts(reader.f32(), reader.f32(), reader.f32(), reader.f32(), reader.i32());
+            int terrain = reader.u8();
+            if (terrain > 1) {
+                throw new MalformedPacketException("terrain " + terrain + ", 0 ou 1 attendu");
+            }
             reader.expectEnd();
             // Les bornes de l'API : une gravité ou un vent au-delà sont refusés comme au serveur.
             DimensionEnvironment bounded = new DimensionEnvironment(gravity, wind, air, gusts);
             return new DimensionScaleMessage(dimension,
                     new DistanceScale(scale, axes == 1 ? DistanceScale.Axes.ALL : DistanceScale.Axes.HORIZONTAL, near,
                             far), new EnvironmentTable.Resolved(bounded.gravity(), bounded.wind(), bounded.air(),
-                            bounded.gusts()));
+                            bounded.gusts()), terrain == 1 ? dev.axion.api.physics.DimensionTerrain.Terrain.NONE : dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL);
         } catch (IllegalArgumentException refused) {
             throw new MalformedPacketException(refused.getMessage());
         }

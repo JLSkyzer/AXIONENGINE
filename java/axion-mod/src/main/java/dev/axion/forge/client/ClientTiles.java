@@ -39,6 +39,9 @@ final class ClientTiles {
     /** Les densités des fluides que le serveur a annoncées (ADR-213 D3), et leur version vue. */
     private final dev.axion.physics.FluidDensityTable fluidDensities;
     private int fluidDensityVersion;
+    /** Le terrain que le serveur a annoncé (ADR-212 D7), et sa version vue. */
+    private final dev.axion.world.TerrainTable terrains;
+    private long terrainVersion;
     private int ticks;
 
     ClientTiles(ClientLevel level, AxionRuntime runtime) {
@@ -49,9 +52,13 @@ final class ClientTiles {
                 (int) runtime.outcome().config().getInt("world.tiles_per_tick"));
         this.fluidDensities = runtime.clientFluidDensities();
         this.fluidDensityVersion = fluidDensities.version();
+        this.terrains = runtime.clientTerrains();
+        this.terrainVersion = terrains.version();
+        // ADR-212 D7 : le monde prédit applique les cas 1 et 2 du vol sans terrain ; il ne connaît pas le générateur.
+        dev.axion.forge.UnloadedTerrain unloaded = new dev.axion.forge.UnloadedTerrain(terrains::none, false, 0);
         this.service = new WorldTileService(planner, new ForgeWorldCollisionSource(
                 id -> id == dimension ? level : null, runtime::blockMaterials, runtime::physicsMaterialIndex,
-                fluidDensities));
+                fluidDensities, () -> unloaded));
     }
 
     /** {@return la dimension du niveau} */
@@ -75,6 +82,11 @@ final class ClientTiles {
         int densities = fluidDensities.version();
         if (densities != fluidDensityVersion) {
             fluidDensityVersion = densities;
+            service.invalidateHeld();
+        }
+        long terrain = terrains.version();
+        if (terrain != terrainVersion) {
+            terrainVersion = terrain;
             service.invalidateHeld();
         }
         if (++ticks % RECUT_TICKS == 0) {

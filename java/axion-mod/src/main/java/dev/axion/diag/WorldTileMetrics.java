@@ -38,6 +38,7 @@ public final class WorldTileMetrics {
     private final JavaMetrics.Metric unchanged;
     private final JavaMetrics.Metric heightfields;
     private final JavaMetrics.Metric unloaded;
+    private final JavaMetrics.Metric unloadedVoid;
     private final JavaMetrics.Metric builtLastTick;
     private final JavaMetrics.Metric pending;
     private final JavaMetrics.Metric backlogTicks;
@@ -55,6 +56,7 @@ public final class WorldTileMetrics {
         unchanged = metrics.counter(PREFIX + "tiles_unchanged", "count");
         heightfields = metrics.counter(PREFIX + "tiles_heightfield", "count");
         unloaded = metrics.counter(PREFIX + "sections_unloaded", "count");
+        unloadedVoid = metrics.counter(PREFIX + "sections_unloaded_void", "count");
         builtLastTick = metrics.gauge(PREFIX + "tiles_built_last_tick", "count");
         pending = metrics.gauge(PREFIX + "tiles_pending", "count");
         backlogTicks = metrics.counter(PREFIX + "ticks_with_backlog", "count");
@@ -97,5 +99,10 @@ public final class WorldTileMetrics {
     /** Une section non chargée est tenue pour pleine et solide (R-640). */
     public void unloadedSection() {
         unloaded.increment();
+    }
+
+    /** Une section non chargée est tenue pour vide : vol sans terrain (ADR-212 D6, R-647). */
+    public void unloadedVoidSection() {
+        unloadedVoid.increment();
     }
 }

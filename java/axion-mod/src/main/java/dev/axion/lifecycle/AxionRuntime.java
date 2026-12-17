@@ -134,6 +134,12 @@ public final class AxionRuntime {
     /** Le plafond de vitesse de chaque dimension, de ses trois sources (ADR-211 D5). */
     private final dev.axion.physics.SpeedCapTable speedCaps = new dev.axion.physics.SpeedCapTable();
 
+    /** Ce que chaque dimension a de terrain, de ses trois sources (ADR-212 D6). */
+    private final dev.axion.world.TerrainTable terrains = new dev.axion.world.TerrainTable();
+
+    /** Le terrain de sa dimension que le serveur a annoncé à ce client, pour son monde prédit (ADR-212 D7). */
+    private final dev.axion.world.TerrainTable clientTerrains = new dev.axion.world.TerrainTable();
+
     /** La vitesse maximale par type ou {@code type/sous-type}, du fichier de l'administrateur (ADR-211 D3). */
     private volatile java.util.Map<String, Double> vehicleSpeeds = java.util.Map.of();
     /** L'échelle des distances que le serveur a annoncée à ce client, pour son monde prédit (ADR-207 D5). */
@@ -1206,9 +1212,11 @@ public final class AxionRuntime {
             distanceScales.replace(DistanceScaleSetting.Source.CONTENT, loaded.scales());
             environments.replace(DistanceScaleSetting.Source.CONTENT, loaded.environments());
             speedCaps.replace(DistanceScaleSetting.Source.CONTENT, loaded.speedCaps());
+            terrains.replace(DistanceScaleSetting.Source.CONTENT, loaded.terrains());
             transitions.add(loaded.scales().size() + " échelle(s), " + loaded.environments().size()
-                    + " environnement(s) et " + loaded.speedCaps().size() + " plafond(s) de vitesse de dimension"
-                    + " chargé(s), " + loaded.refusals().size() + " refusé(s)");
+                    + " environnement(s), " + loaded.speedCaps().size() + " plafond(s) de vitesse et "
+                    + loaded.terrains().size() + " terrain(s) de dimension chargé(s), " + loaded.refusals().size()
+                    + " refusé(s)");
             loaded.refusals().forEach(transitions::add);
         });
     }
@@ -1325,6 +1333,19 @@ public final class AxionRuntime {
     /** {@return le plafond de vitesse de chaque dimension, de ses trois sources (ADR-211 D5)} */
     public dev.axion.physics.SpeedCapTable speedCaps() {
         return speedCaps;
+    }
+
+    /** {@return ce que chaque dimension a de terrain, de ses trois sources (ADR-212 D6)} */
+    public dev.axion.world.TerrainTable terrains() {
+        return terrains;
+    }
+
+    /**
+     * {@return le terrain que le serveur a annoncé à ce client pour sa dimension (ADR-212 D7)} La source « serveur »
+     * porte la seule dimension annoncée.
+     */
+    public dev.axion.world.TerrainTable clientTerrains() {
+        return clientTerrains;
     }
 
     /** {@return la vitesse maximale par type ou {@code type/sous-type} que le fichier de l'administrateur règle} */

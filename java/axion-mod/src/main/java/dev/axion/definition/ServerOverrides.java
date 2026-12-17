@@ -61,7 +61,8 @@ public final class ServerOverrides {
      * Les clés d'une dimension : son échelle des distances (ADR-207 D5, CAP-113), son environnement (ADR-214 D1) et
      * son plafond de vitesse (ADR-211 D5).
      */
-    static final Set<String> DIMENSION_KEYS = Set.of("scale", "axes", "near", "far", "environment", "max_speed");
+    static final Set<String> DIMENSION_KEYS = Set.of("scale", "axes", "near", "far", "environment", "max_speed",
+            "terrain");
 
     /** Les clés de l'échelle des distances d'une dimension : l'une présente, {@code scale} est obligatoire. */
     private static final Set<String> SCALE_KEYS = Set.of("scale", "axes", "near", "far");
@@ -81,7 +82,7 @@ public final class ServerOverrides {
 
     /** Aucune surcharge : le fichier est absent. */
     public static final ServerOverrides NONE = new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-            Map.of(), Map.of(), Map.of(), Map.of(), List.of());
+            Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of());
 
     private final Map<String, Map<String, Double>> materials;
     private final Map<String, Map<String, Double>> definitions;
@@ -92,13 +93,16 @@ public final class ServerOverrides {
     private final Map<String, Float> fluids;
     private final Map<String, Double> speedCaps;
     private final Map<String, Double> vehicleSpeeds;
+    /** Ce que chaque dimension a de terrain (ADR-212 D6), la source « serveur ». */
+    private final Map<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains;
     private final List<String> refusals;
 
     private ServerOverrides(Map<String, Map<String, Double>> materials, Map<String, Map<String, Double>> definitions,
             Map<String, Map<String, Double>> tires, Map<String, String> blocks,
             Map<String, DistanceScale> dimensions, Map<String, DimensionEnvironment> environments,
             Map<String, Float> fluids, Map<String, Double> speedCaps, Map<String, Double> vehicleSpeeds,
-            List<String> refusals) {
+            Map<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains, List<String> refusals) {
+        this.terrains = Map.copyOf(terrains);
         this.materials = materials;
         this.definitions = definitions;
         this.tires = tires;
@@ -125,7 +129,7 @@ public final class ServerOverrides {
             return parse(Files.readString(file, StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException failure) {
             return new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                    Map.of(), Map.of(),
+                    Map.of(), Map.of(), Map.of(),
                     List.of(FILE_NAME + " illisible, aucune surcharge appliquée : " + failure.getMessage()));
         }
     }
@@ -148,6 +152,7 @@ public final class ServerOverrides {
         Map<String, Float> fluids = new LinkedHashMap<>();
         Map<String, Double> speedCaps = new LinkedHashMap<>();
         Map<String, Double> vehicleSpeeds = new LinkedHashMap<>();
+        Map<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains = new LinkedHashMap<>();
         List<String> refusals = new ArrayList<>();
         for (UnmodifiableConfig.Entry section : config.entrySet()) {
             switch (section.getKey()) {
@@ -155,7 +160,7 @@ public final class ServerOverrides {
                 case "definitions" -> factors(section, DEFINITION_KEYS, definitions, refusals);
                 case "tires" -> factors(section, TIRE_KEYS, tires, refusals);
                 case "block_materials" -> blocks(section, blocks, refusals);
-                case "dimensions" -> dimensions(section, dimensions, environments, speedCaps, refusals);
+                case "dimensions" -> dimensions(section, dimensions, environments, speedCaps, terrains, refusals);
                 case "fluids" -> fluids(section, fluids, refusals);
                 case "vehicle_speeds" -> vehicleSpeeds(section, vehicleSpeeds, refusals);
                 default -> refusals.add("section inconnue [" + section.getKey()
@@ -164,7 +169,7 @@ public final class ServerOverrides {
             }
         }
         return new ServerOverrides(materials, definitions, tires, blocks, dimensions, environments, fluids, speedCaps,
-                vehicleSpeeds, refusals);
+                vehicleSpeeds, terrains, refusals);
     }
 
     /**
@@ -223,7 +228,8 @@ public final class ServerOverrides {
      * celui de personne.
      */
     private static void dimensions(UnmodifiableConfig.Entry section, Map<String, DistanceScale> out,
-            Map<String, DimensionEnvironment> environments, Map<String, Double> speedCaps, List<String> refusals) {
+            Map<String, DimensionEnvironment> environments, Map<String, Double> speedCaps,
+            Map<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains, List<String> refusals) {
         if (!(section.getValue() instanceof UnmodifiableConfig targets)) {
             refusals.add("[dimensions] : une table par dimension attendue, [dimensions.\"<ns>:<chemin>\"]");
             return;
@@ -235,7 +241,7 @@ public final class ServerOverrides {
                 continue;
             }
             if (!(target.getValue() instanceof UnmodifiableConfig values)) {
-                refusals.add(where + " : une table attendue (scale, axes, near, far, environment, max_speed)");
+                refusals.add(where + " : une table attendue (scale, axes, near, far, environment, max_speed, terrain)");
                 continue;
             }
             int before = refusals.size();
@@ -245,6 +251,7 @@ public final class ServerOverrides {
             double far = DistanceScale.DEFAULT_FAR;
             DimensionEnvironment environment = null;
             Double maxSpeed = null;
+            dev.axion.api.physics.DimensionTerrain.Terrain terrain = null;
             boolean scaled = false;
             for (UnmodifiableConfig.Entry value : values.entrySet()) {
                 scaled |= SCALE_KEYS.contains(value.getKey());
@@ -256,6 +263,14 @@ public final class ServerOverrides {
                         environment = EnvironmentSpec.parse(tree(value.getValue()), at);
                     } catch (EnvironmentSpec.Refusal refusal) {
                         refusals.add(refusal.path() + " : " + refusal.getMessage());
+                    }
+                } else if (value.getKey().equals("terrain")) {
+                    // ADR-212 D6 : « none », une dimension sans terrain ; « normal », celle qui en a.
+                    String name = value.getValue() instanceof String text ? text.toLowerCase(Locale.ROOT) : "";
+                    switch (name) {
+                        case "none" -> terrain = dev.axion.api.physics.DimensionTerrain.Terrain.NONE;
+                        case "normal" -> terrain = dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL;
+                        default -> refusals.add(at + " : « none » ou « normal » attendu");
                     }
                 } else if (value.getKey().equals("axes")) {
                     String name = value.getValue() instanceof String text ? text.toLowerCase(Locale.ROOT) : "";
@@ -287,8 +302,11 @@ public final class ServerOverrides {
             if (environment != null) {
                 environments.put(target.getKey(), environment);
             }
+            if (terrain != null) {
+                terrains.put(target.getKey(), terrain);
+            }
             if (!scaled && maxSpeed == null) {
-                if (environment == null) {
+                if (environment == null && terrain == null) {
                     refusals.add(where + " : table vide ; admises : " + DIMENSION_KEYS.stream().sorted().toList());
                 }
                 continue;
@@ -424,6 +442,14 @@ public final class ServerOverrides {
         return speedCaps;
     }
 
+    /**
+     * {@return ce que le fichier dit du terrain de chaque dimension, {@code <ns>:<chemin>} (ADR-212 D6) : la source
+     * « serveur »}
+     */
+    public Map<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains() {
+        return terrains;
+    }
+
     /** {@return la vitesse maximale par type ou {@code type/sous-type}, en m/s (ADR-211 D3)} */
     public Map<String, Double> vehicleSpeeds() {
         return vehicleSpeeds;
@@ -433,7 +459,7 @@ public final class ServerOverrides {
     public boolean isEmpty() {
         return materials.isEmpty() && definitions.isEmpty() && tires.isEmpty() && blocks.isEmpty()
                 && dimensions.isEmpty() && environments.isEmpty() && fluids.isEmpty() && speedCaps.isEmpty()
-                && vehicleSpeeds.isEmpty();
+                && vehicleSpeeds.isEmpty() && terrains.isEmpty();
     }
 
     /** {@return une valeur TOML en arbre simple : tables en {@link Map}, tableaux en {@link List}} */

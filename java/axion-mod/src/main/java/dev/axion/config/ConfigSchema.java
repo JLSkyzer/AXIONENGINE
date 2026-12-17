@@ -1750,5 +1750,29 @@ public final class ConfigSchema {
                     new Domain(DomainKind.INT_RANGE, 0.0, 64.0, List.of()),
                     false,
                     false,
-                    "Nouveaux chunks demandés au plus par tick, tous véhicules confondus ; 0 : aucun."));
+                    "Nouveaux chunks demandés au plus par tick, tous véhicules confondus ; 0 : aucun."),
+            new Option(
+                    "world.trajectory.allow_api",
+                    Kind.BOOLEAN,
+                    true,
+                    new Domain(DomainKind.BOOLEAN, 0.0, 0.0, List.of()),
+                    false,
+                    false,
+                    "Accorde aux mods qui le demandent le chargement de la trajectoire d'un engin sans pilote (CAP-97)."),
+            new Option(
+                    "world.terrain.ground_estimate",
+                    Kind.BOOLEAN,
+                    true,
+                    new Domain(DomainKind.BOOLEAN, 0.0, 0.0, List.of()),
+                    false,
+                    false,
+                    "Tient pour vide une section non chargée au-dessus du sol que le générateur de la dimension estime, marge comprise."),
+            new Option(
+                    "world.terrain.ground_margin",
+                    Kind.INTEGER,
+                    96L,
+                    new Domain(DomainKind.INT_RANGE, 0.0, 1024.0, List.of()),
+                    false,
+                    false,
+                    "Marge au-dessus du sol estimé, en blocs, pour arbres, structures et constructions."));
 }

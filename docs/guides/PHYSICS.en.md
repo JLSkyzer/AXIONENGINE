@@ -37,8 +37,40 @@ its course loaded ahead (R-646, ADR-212): the server extends its trajectory — 
 chunks ticking their entities or blocks. The `world.trajectory.chunks_per_vehicle`, `chunks_per_dimension` and
 `requests_per_tick` limits (`axion-server.toml`) always drop the farthest ones; `0` in any of them turns loading off,
 and a degraded simulation reduces it without turning it off. Once the seat is left nothing more is requested, and the
-requests expire on their own within two seconds. A vehicle faster than terrain generation hits the solid section. The
-`axion.world.trajectory.*` metrics report what is held, arrived and late.
+requests expire on their own within two seconds. The `axion.world.trajectory.*` metrics report what is held, arrived,
+left empty and late; `/axion info <assembly>` reports the horizon, the level and the columns of the assembly, and the
+`trajectory` overlay (`/axion debug trajectory on`, in single player) draws the corridor: green ready, orange
+requested, blue left empty.
+
+**A vehicle that outruns the terrain** (R-648) does not hit the solid section: when its bounds would reach it within two
+ticks, its velocities are set to zero, its ensemble with it, with no impact and no damage; its driver reads "The terrain
+ahead is not loaded yet", and the `axion.world.trajectory.unready_stops` metric counts it. The client predicting the
+vehicle does not know what the server has ready: the stop reaches it as a correction.
+
+**A pilotless craft** — autonomous vehicle, missile — has its trajectory loaded if its mod asks for it
+(`Assembly.requestTrajectoryLoading(ticks)`, see [API.en.md](API.en.md)), under the same limits; the administrator
+refuses it to mods with `world.trajectory.allow_api = false`.
+
+**Flying without terrain** (R-647, ADR-212 D6). An unloaded section is **empty**, not full, in three cases:
+
+1. outside the build height of the dimension (above 319 or below -64 in the Overworld);
+2. in a dimension **declared without terrain** — a void dimension, a space dimension —, by `terrain = "none"` in
+   `[dimensions."<ns>:<path>"]` of `axion-server-overrides.toml`, by `PhysicsService.setDimensionTerrain`, or by
+   `"terrain": "none"` in `axion/dimensions/<path>.json` at schema 3 (`{"schema": 3, "terrain": "none"}`), in that order
+   of priority; `/axion dimension` reports the terrain and its source;
+3. on the server, **above the estimated ground** of its column plus `world.terrain.ground_margin` blocks (96 by
+   default): the dimension's generator estimates the ground height without generating anything
+   (`world.terrain.ground_estimate`, true by default). A mod generator that cannot estimate it loses this case for its
+   dimension, as the log says.
+
+A craft flying high enough therefore hits nothing. With no player on board, it has AXION load or generate nothing, and
+on the way down, as soon as its corridor goes below the margin, the arrival chunks are requested, nearest first. With a
+player on board, Minecraft loads and generates their view distance at any altitude anyway, which AXION does not hold
+back: the corridor is then requested all the same, so that those chunks are ready when it arrives — without it, the
+measurement showed the vehicle slowed by Minecraft's generation (see [FLIGHT.en.md](FLIGHT.en.md)). Another limit: a
+building taller than the estimated ground plus the margin, in a chunk nothing has loaded, is not seen — raise the
+margin on a server with tall towers. The client applies cases 1 and 2, not 3: at the edge of its view distance, it may find full what
+the server holds empty, and corrects it.
 
 A body is only created on **built, up-to-date** ground (R-644, ADR-197): while the tile of its section, or of a
 section it occupies, waits in the queue — a hundred assemblies placed at once, ground that has just changed — its

@@ -215,5 +215,6 @@
   "axion.vehicle_item.world_border": "Le véhicule dépasserait la bordure du monde.",
   "axion.vehicle_item.no_room": "Pas assez de place pour ce véhicule.",
   "axion.vehicle_item.too_many": "Cette dimension compte déjà %s véhicules ou objets, la limite.",
-  "axion.vehicle_item.refused": "Le monde a refusé le véhicule."
+  "axion.vehicle_item.refused": "Le monde a refusé le véhicule.",
+  "axion.trajectory.terrain_not_ready": "Le terrain devant n’est pas encore chargé : le véhicule s’arrête."
 }

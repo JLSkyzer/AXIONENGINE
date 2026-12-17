@@ -10,3 +10,8 @@ horizon_s = 10.0                  # 0.0..60.0
 chunks_per_vehicle = 64           # 0..1024
 chunks_per_dimension = 256        # 0..8192
 requests_per_tick = 4             # 0..64
+allow_api = true
+
+[world.terrain]
+ground_estimate = true
+ground_margin = 96                # 0..1024

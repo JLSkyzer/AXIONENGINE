@@ -80,6 +80,12 @@ public final class DebugOverlays {
          * intégré ou monde prédit.
          */
         CLUSTERS("clusters", 1L << 39, Source.JAVA),
+        /**
+         * Les colonnes de chunks du couloir des véhicules : tenues et prêtes, demandées, ou laissées parce que vides sans
+         * leur chunk (ADR-212 D8). Rang 40, au bout du §31.4. En Java seul : le plan vient du serveur intégré ; un client
+         * d'un serveur distant n'a rien à tracer.
+         */
+        TRAJECTORY("trajectory", 1L << 40, Source.JAVA),
         /** Les tuiles de collision du monde (C-38, A1). Rang 30. */
         WORLD_TILES("world_tiles", NativeBridge.OVERLAY_WORLD_TILES, Source.PHYSICS),
         /** Le centre de masse de chaque corps (A1). Rang 31. */

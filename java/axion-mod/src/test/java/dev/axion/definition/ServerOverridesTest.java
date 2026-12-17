@@ -78,13 +78,34 @@ class ServerOverridesTest {
         assertTrue(refus.contains("dimensions.\"monmod:sans_echelle\".scale : obligatoire"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:axes\".axes : « horizontal » ou « all » attendu"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:cle\".couleur : clé inconnue ; admises : [axes, environment, far,"
-                + " max_speed, near, scale]"),
+                + " max_speed, near, scale, terrain]"),
                 refus);
         assertTrue(refus.contains("dimensions.\"pas un identifiant\" : identifiant de dimension attendu"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:texte\".scale : un nombre attendu"), refus);
         assertEquals(8, surcharges.refusals().size(), refus);
         assertTrue(!surcharges.isEmpty());
         assertTrue(ServerOverrides.parse(ServerOverrides.template()).dimensions().isEmpty(), "le modèle est commenté");
+    }
+
+    @Test
+    @DisplayName("T-469, ADR-212 D6 : terrain = \"none\" ou \"normal\" règle le terrain d'une dimension, seul ou avec le"
+            + " reste ; une autre valeur est refusée et nommée")
+    void leTerrainDUneDimension() {
+        ServerOverrides surcharges = ServerOverrides.parse("""
+                [dimensions."monmod:vide"]
+                terrain = "none"
+                [dimensions."minecraft:the_end"]
+                terrain = "normal"
+                max_speed = 400
+                [dimensions."monmod:faux"]
+                terrain = "rien"
+                """);
+        assertEquals(java.util.Map.of("monmod:vide", dev.axion.api.physics.DimensionTerrain.Terrain.NONE,
+                "minecraft:the_end", dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL), surcharges.terrains());
+        assertEquals(java.util.Map.of("minecraft:the_end", 400.0), surcharges.speedCaps());
+        assertEquals(java.util.List.of("dimensions.\"monmod:faux\".terrain : « none » ou « normal » attendu"),
+                surcharges.refusals());
+        assertTrue(ServerOverrides.parse("").terrains().isEmpty());
     }
 
     @Test

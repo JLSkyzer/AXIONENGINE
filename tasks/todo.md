@@ -4746,13 +4746,15 @@ les commits cités sont ceux de `master`.
       `ride` (`002d47aa`, A133 à A135), corps dans le repère du siège (`7d180c32`, A149)
     · [ ] reste : la grille D7 d'ADR-160 n'est relevée nulle part ; l'occupant qui passe un pôle, vu à deux clients, non
       vérifié
-  - [ ] 5. chargement de la trajectoire (CAP-35) ; vol sans terrain (CAP-112, A101)
+  - [x] 5. chargement de la trajectoire (CAP-35) ; vol sans terrain (CAP-112, A101) ; CAP-97 — tranches 2 à 4 d'ADR-212
+    faites le 2026-12-17 (A172 à A174, R-647, R-648, protocole 34, guide FLIGHT avec la vitesse mesurée : 80 m/s
+    recommandés, serveur dédié et joueur simulé, distance 10) · restent non mesurés : vrai client, distance 12, mods
+    d'optimisation, terrain déjà généré en vol, `prediction.py` en vol bas ; mutation non jouée
     - piste pour son ADR (Killian, 2026-12-13) : prédire la trajectoire (vitesse, commandes, rayon de virage) et ne demander que les chunks à venir, les plus proches d'abord, avec assez d'avance pour nourrir la génération parallèle ; couloir étroit pour les collisions, marge de voisins de Minecraft et affichage de côté à mesurer
     · [ADR-212](../docs/decisions/ADR-212.md) accepté : tranche 1 faite (`6d4c7608` : planificateur, ticket, réglages,
       horizon de 10 s mesuré, pour le seul véhicule piloté par un joueur)
-    · [ ] reste : tranche 2 vol sans terrain (CAP-112) ; tranche 3 véhicule qui devance le terrain, API de CAP-97,
-      overlay et `/axion info` ; tranche 4 clôture (grille D7, guides, essais en jeu, coûts, film)
-    · [ ] relevé dans l'ADR : deux passes de GameTests échouées en masse au PC de développement, cause non établie
+    · tranches 2 à 4 faites le 2026-12-17 (voir ci-dessus) ; deux passes de GameTests relevées en échec au PC de
+      développement, cause non établie
   - [ ] 6. eau (CAP-18, CAP-62)
     · [ADR-213](../docs/decisions/ADR-213.md) accepté : tranches 1 (flottaison continue, densité par liquide) et 1 bis
       (caisse légère qui pilonnait) faites (`ba5af276`, `2d53a347`, film `a9eaeec2`, A124)

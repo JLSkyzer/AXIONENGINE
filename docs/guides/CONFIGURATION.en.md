@@ -363,6 +363,14 @@ ignored (R-1830).
 | `chunks_per_vehicle` | integer | `64` | `0..1024` | no | no | Most chunks held ahead of a driven vehicle, nearest first; 0: none. |
 | `chunks_per_dimension` | integer | `256` | `0..8192` | no | no | Most chunks held per dimension, all vehicles together, nearest first; 0: none. |
 | `requests_per_tick` | integer | `4` | `0..64` | no | no | Most new chunks requested per tick, all vehicles together; 0: none. |
+| `allow_api` | boolean | `true` | `true \| false` | no | no | Grants mods that ask for it the loading of a pilotless craft's trajectory (CAP-97). |
+
+### `[world.terrain]`
+
+| Option | Type | Default | Domain | Hot | Server | Description |
+|---|---|---|---|---|---|---|
+| `ground_estimate` | boolean | `true` | `true \| false` | no | no | Treats an unloaded section above the ground the dimension's generator estimates, margin included, as empty. |
+| `ground_margin` | integer | `96` | `0..1024` | no | no | Margin above the estimated ground, in blocks, for trees, structures and buildings. |
 
 ## `axion-server-overrides.toml`
 

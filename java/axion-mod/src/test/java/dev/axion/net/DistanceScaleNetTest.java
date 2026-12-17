@@ -188,6 +188,40 @@ class DistanceScaleNetTest {
         assertThrows(IllegalArgumentException.class, () -> new DimensionScaleMessage("PAS", DistanceScale.NONE, STANDARD));
     }
 
+    @Test
+    @DisplayName("T-469, ADR-212 D7 : S2C_DimensionScale porte le terrain de la dimension ; un octet inconnu est refusé")
+    void messageDuTerrain() throws MalformedPacketException {
+        DimensionScaleMessage vide = DimensionScaleMessage.decode(
+                new DimensionScaleMessage("monmod:vide", DistanceScale.NONE, STANDARD, dev.axion.api.physics.DimensionTerrain.Terrain.NONE).encode());
+        assertEquals(dev.axion.api.physics.DimensionTerrain.Terrain.NONE, vide.terrain());
+        assertEquals(dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL, DimensionScaleMessage.decode(
+                new DimensionScaleMessage("monmod:ciel", DistanceScale.of(10), STANDARD).encode()).terrain());
+        byte[] bon = new DimensionScaleMessage("m:d", DistanceScale.of(10), STANDARD).encode();
+        byte[] inconnu = bon.clone();
+        inconnu[inconnu.length - 1] = 2;
+        assertThrows(MalformedPacketException.class, () -> DimensionScaleMessage.decode(inconnu));
+        assertThrows(MalformedPacketException.class,
+                () -> DimensionScaleMessage.decode(java.util.Arrays.copyOf(bon, bon.length - 1)), "sans terrain");
+    }
+
+    @Test
+    @DisplayName("T-469, ADR-212 D7 : une dimension sans terrain se dit au joueur, sans échelle ni environnement")
+    void fileDuTerrain() throws MalformedPacketException {
+        PlayerSync joueur = new PlayerSync(new SnapshotSender(10, 32_768), 1000);
+        joueur.dimensionScale("minecraft:overworld", DistanceScale.NONE, STANDARD, STANDARD, dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL);
+        assertTrue(envoyer(joueur).isEmpty(), "rien à dire d'une dimension ordinaire");
+        joueur.dimensionScale("monmod:vide", DistanceScale.NONE, STANDARD, STANDARD, dev.axion.api.physics.DimensionTerrain.Terrain.NONE);
+        List<DimensionScaleMessage> vide = envoyer(joueur);
+        assertEquals(1, vide.size());
+        assertEquals(dev.axion.api.physics.DimensionTerrain.Terrain.NONE, vide.get(0).terrain());
+        joueur.dimensionScale("monmod:vide", DistanceScale.NONE, STANDARD, STANDARD, dev.axion.api.physics.DimensionTerrain.Terrain.NONE);
+        assertTrue(envoyer(joueur).isEmpty(), "rien n'a changé");
+        joueur.dimensionScale("minecraft:overworld", DistanceScale.NONE, STANDARD, STANDARD, dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL);
+        List<DimensionScaleMessage> retour = envoyer(joueur);
+        assertEquals(1, retour.size(), "le client apprend qu'il y a de nouveau du terrain");
+        assertEquals(dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL, retour.get(0).terrain());
+    }
+
     // --- La file d'un joueur.
 
     private static List<DimensionScaleMessage> envoyer(PlayerSync joueur) throws MalformedPacketException {

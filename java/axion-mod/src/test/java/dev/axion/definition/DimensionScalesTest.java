@@ -42,6 +42,20 @@ class DimensionScalesTest {
     }
 
     @Test
+    @DisplayName("T-469, ADR-212 D6 : au schéma 3, terrain dit qu'une dimension n'a pas de terrain, seul ou avec le reste")
+    void terrain() {
+        DimensionScales lues = DimensionScales.load(VehicleSpecTest.source(Map.of(
+                "spacemod:axion/dimensions/orbit.json", "{\"schema\": 3, \"terrain\": \"none\"}",
+                "spacemod:axion/dimensions/planet.json",
+                "{\"schema\": 3, \"terrain\": \"normal\", \"max_speed\": 500}")));
+        assertTrue(lues.refusals().isEmpty(), lues.refusals().toString());
+        assertEquals(Map.of("spacemod:orbit", dev.axion.api.physics.DimensionTerrain.Terrain.NONE,
+                "spacemod:planet", dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL), lues.terrains());
+        assertEquals(Map.of("spacemod:planet", 500.0), lues.speedCaps());
+        assertTrue(lues.scales().isEmpty(), "terrain seul ne règle pas l'échelle");
+    }
+
+    @Test
     @DisplayName("R-580 : une faute refuse le fichier, nommé, et laisse les autres")
     void fautes() {
         DimensionScales lues = DimensionScales.load(VehicleSpecTest.source(
@@ -51,7 +65,11 @@ class DimensionScalesTest {
         assertEquals(1, lues.refusals().size());
         assertTrue(lues.refusals().get(0).contains("mauvais.json"), lues.refusals().toString());
         for (String[] cas : new String[][] {
-            {"{\"schema\": 3, \"scale\": 4}", "$.schema"},
+            {"{\"schema\": 4, \"scale\": 4}", "$.schema"},
+            {"{\"schema\": 2, \"terrain\": \"none\"}", "$.terrain"},
+            {"{\"schema\": 3, \"terrain\": \"vide\"}", "$.terrain"},
+            {"{\"schema\": 3, \"terrain\": 0}", "$.terrain"},
+            {"{\"schema\": 3}", "$.scale"},
             {"{\"schema\": 1, \"max_speed\": 900}", "$.max_speed"},
             {"{\"schema\": 2, \"max_speed\": 0}", "$.max_speed"},
             {"{\"schema\": 2, \"max_speed\": \"vite\"}", "$.max_speed"},

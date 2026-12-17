@@ -158,6 +158,27 @@ final class AssemblyRays {
         }
 
         @Override
+        public dev.axion.api.physics.DimensionTerrain dimensionTerrain(Level level) {
+            Objects.requireNonNull(level, "level");
+            AxionRuntime runtime = RuntimeAccess.get();
+            return runtime == null ? dev.axion.api.physics.DimensionTerrain.DEFAULT
+                    : runtime.terrains().terrain(level.dimension().location().toString());
+        }
+
+        @Override
+        public void setDimensionTerrain(ResourceKey<Level> dimension,
+                java.util.Optional<dev.axion.api.physics.DimensionTerrain.Terrain> terrain) {
+            Objects.requireNonNull(dimension, "dimension");
+            Objects.requireNonNull(terrain, "terrain");
+            AuthoritativeThread.require();
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                throw new IllegalStateException("setDimensionTerrain : AXION n'est pas démarré");
+            }
+            runtime.terrains().setApi(dimension.location().toString(), terrain.orElse(null));
+        }
+
+        @Override
         public dev.axion.api.physics.EnvironmentZones environmentZones(ResourceKey<Level> dimension) {
             Objects.requireNonNull(dimension, "dimension");
             AuthoritativeThread.require();

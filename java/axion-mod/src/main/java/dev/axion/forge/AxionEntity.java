@@ -2985,6 +2985,34 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return driverEntity() instanceof Player player ? player.getName().getString() : null;
     }
 
+    /** {@return le joueur qui tient le siège {@code driver}, {@code null} sans (ADR-212 Q2 : le prévenir)} */
+    net.minecraft.server.level.ServerPlayer driverPlayer() {
+        return driverEntity() instanceof net.minecraft.server.level.ServerPlayer player ? player : null;
+    }
+
+    /** Le tick de jeu jusqu'où un mod a demandé le chargement de sa trajectoire (ADR-212 Q3, CAP-97) ; non sauvé. */
+    private long trajectoryLeaseUntil = Long.MIN_VALUE;
+
+    /**
+     * Demande le chargement de sa trajectoire jusqu'à un tick de jeu (ADR-212 Q3) ; la demande la plus lointaine
+     * l'emporte.
+     *
+     * @param untilGameTime le tick de jeu de la fin, exclu
+     */
+    void leaseTrajectory(long untilGameTime) {
+        trajectoryLeaseUntil = Math.max(trajectoryLeaseUntil, untilGameTime);
+    }
+
+    /** Retire la demande de chargement de sa trajectoire (ADR-212 Q3). */
+    void releaseTrajectory() {
+        trajectoryLeaseUntil = Long.MIN_VALUE;
+    }
+
+    /** {@return vrai si un mod a demandé le chargement de sa trajectoire et que la demande court encore} */
+    boolean trajectoryLeased() {
+        return level().getGameTime() < trajectoryLeaseUntil;
+    }
+
     /** {@return le passager qui occupe le siège {@code driver}, {@code null} sans} */
     private Entity driverEntity() {
         int occupant = driverOccupant();

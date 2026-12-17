@@ -208,6 +208,9 @@ public final class AxionNetwork {
             if (scale != null && runtime != null) {
                 runtime.clientDistanceScale().announce(scale);
                 runtime.clientEnvironment().announce(scale);
+                // ADR-212 D7 : le terrain de sa dimension, que le monde prédit applique aux sections non chargées.
+                runtime.clientTerrains().replace(dev.axion.api.physics.DistanceScaleSetting.Source.SERVER,
+                        java.util.Map.of(scale.dimension(), scale.terrain()));
             }
             // ADR-214 D3 : les zones d'environnement que le serveur dit.
             dev.axion.net.EnvironmentZonesMessage zones = session.environmentZones();
@@ -622,7 +625,8 @@ public final class AxionNetwork {
                 double defaultGravity = runtime.defaultGravity();
                 sync.dimensionScale(dimension, runtime.distanceScales().setting(dimension).scale(),
                         runtime.environments().resolved(dimension, defaultGravity),
-                        dev.axion.physics.EnvironmentTable.Resolved.standard(defaultGravity));
+                        dev.axion.physics.EnvironmentTable.Resolved.standard(defaultGravity),
+                        runtime.terrains().terrain(dimension).terrain());
                 for (byte[] frame : sync.dimensionScaleFrames(SEQUENCE.getAndIncrement() & Integer.MAX_VALUE)) {
                     AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                             new ChannelFrames.PlayToClient(frame));

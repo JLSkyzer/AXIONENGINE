@@ -27,6 +27,9 @@ import net.minecraft.world.phys.Vec3;
  * course, et les colonnes du plan reçoivent un ticket {@code axion_trajectoire}, renouvelé tant qu'elles y sont et
  * qui expire seul.
  *
+ * <p>Depuis la tranche 3 d'ADR-212 : une assembly dont un mod demande le chargement par l'API y a droit aussi (Q3,
+ * CAP-97), et toute assembly qui atteindrait une section non prête s'arrête avant, sans choc (Q2, R-648).
+ *
  * <p>Le ticket, de rayon 0, donne le chunk complet sans le faire tourner : ni ses entités ni ses blocs ne tournent.
  * La construction des tuiles, elle, ne charge toujours rien (R-640) : elle bâtit la section quand le chunk est là.
  * Seul {@code dev.axion.forge} touche Forge et Minecraft (R-401). Sur le thread du serveur seul.
@@ -39,27 +42,59 @@ public final class TrajectoryRuntime {
     private static final TicketType<ChunkPos> TICKET =
             TicketType.create("axion_trajectoire", Comparator.comparingLong(ChunkPos::toLong), TICKET_TICKS);
 
-    private static TrajectoryRuntime current;
+    private static volatile TrajectoryRuntime current;
+
+    /**
+     * L'heure, en nanosecondes, de la dernière lecture du plan par l'overlay {@code trajectory} du client intégré : le
+     * serveur ne publie le plan que dans les {@link #OVERLAY_NANOS} qui suivent (R-2280 : éteint, il ne produit rien).
+     */
+    private static volatile long overlayReadAt = Long.MIN_VALUE;
+
+    /** La durée pendant laquelle une lecture de l'overlay fait publier le plan : deux secondes. */
+    private static final long OVERLAY_NANOS = 2_000_000_000L;
 
     private final MinecraftServer server;
     private final AssemblyRuntime assemblies;
     private final Limits limits;
     private final IntSupplier degradation;
+    /** Ce qu'une section non chargée a de vide (ADR-212 D6) : une colonne toute vide n'est pas demandée. */
+    private final UnloadedTerrain unloaded;
     private final TrajectoryPlanner planner = new TrajectoryPlanner();
-    /** Les colonnes tenues au dernier tick. */
-    private List<Column> held = List.of();
+    /** Les colonnes tenues au dernier tick ; lues aussi par l'overlay du client intégré. */
+    private volatile List<Column> held = List.of();
+    /** Ce que chaque véhicule a obtenu au dernier tick, et les bornes appliquées (ADR-212 D8). */
+    private volatile Map<UUID, TrajectoryPlanner.Report> reports = Map.of();
+    private volatile Limits applied;
+    private volatile List<Column> emptied = List.of();
+    /** Les colonnes du dernier plan par dimension, pour l'overlay ; publiées seulement quand il les lit. */
+    private volatile Map<Long, List<OverlayColumn>> overlay = Map.of();
+    /** Vrai si un mod peut demander le chargement par l'API (Q3, {@code world.trajectory.allow_api}). */
+    private final boolean allowApi;
+    /** Le dernier tick où le journal a dit l'arrêt d'une assembly devant le terrain (ADR-212 D8). */
+    private final Map<UUID, Long> journaled = new HashMap<>();
+
+    /** Une ligne de journal par assembly arrêtée, au plus une fois par minute (ADR-212 D8). */
+    private static final long JOURNAL_TICKS = 1200;
+
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("axion");
 
     /**
      * @param server serveur courant
      * @param assemblies les assemblies dotées d'un corps
      * @param limits les bornes {@code world.trajectory.*} du serveur
      * @param degradation palier de la dégradation de la simulation (FM-21), lu à chaque tick
+     * @param unloaded ce qu'une section non chargée a de vide (ADR-212 D6)
+     * @param allowApi vrai si un mod peut demander le chargement de la trajectoire d'une assembly (Q3)
      */
-    TrajectoryRuntime(MinecraftServer server, AssemblyRuntime assemblies, Limits limits, IntSupplier degradation) {
+    TrajectoryRuntime(MinecraftServer server, AssemblyRuntime assemblies, Limits limits, IntSupplier degradation,
+            UnloadedTerrain unloaded, boolean allowApi) {
+        this.allowApi = allowApi;
         this.server = server;
         this.assemblies = assemblies;
         this.limits = limits;
         this.degradation = degradation;
+        this.unloaded = unloaded;
+        this.applied = limits;
     }
 
     /**
@@ -81,27 +116,102 @@ public final class TrajectoryRuntime {
         return held;
     }
 
+    /**
+     * {@return ce qu'un véhicule a obtenu au dernier tick, ou {@code null} s'il n'avait pas droit au chargement}
+     *
+     * @param vehicle l'identifiant du véhicule
+     */
+    TrajectoryPlanner.Report report(UUID vehicle) {
+        return reports.get(vehicle);
+    }
+
+    /** L'état d'une colonne tracée par l'overlay {@code trajectory} (ADR-212 D8). */
+    public enum ColumnState {
+        /** Tenue, son chunk est là. */
+        READY,
+        /** Demandée, son chunk n'est pas encore là. */
+        REQUESTED,
+        /** Laissée : tout ce que le couloir y traverse serait vide sans son chunk (D6). */
+        VOID
+    }
+
+    /**
+     * Une colonne tracée par l'overlay {@code trajectory}.
+     *
+     * @param x la colonne
+     * @param z la colonne
+     * @param state son état
+     */
+    public record OverlayColumn(int x, int z, ColumnState state) {}
+
+    /**
+     * {@return les colonnes du dernier plan, pour l'overlay {@code trajectory} du client intégré ; vide hors d'un serveur
+     * intégré, ou sans plan} Lue d'un autre thread : la liste publiée est immuable. La lecture demande au serveur de
+     * publier les plans suivants.
+     *
+     * @param dimension {@code <ns>:<chemin>}
+     */
+    public static List<OverlayColumn> overlay(String dimension) {
+        overlayReadAt = System.nanoTime();
+        TrajectoryRuntime runtime = current;
+        if (runtime == null) {
+            return List.of();
+        }
+        List<OverlayColumn> out = runtime.overlay.get(DimensionId.of(dimension));
+        return out == null ? List.of() : out;
+    }
+
+    /** {@return ce qu'une section non chargée a de vide, au serveur (ADR-212 D6)} */
+    UnloadedTerrain unloaded() {
+        return unloaded;
+    }
+
+    /** {@return les colonnes laissées au dernier tick, vides par D6 ; lues par l'overlay du client intégré} */
+    List<Column> emptied() {
+        return emptied;
+    }
+
+    /** {@return les bornes appliquées au dernier tick, palier compris} */
+    Limits applied() {
+        return applied;
+    }
+
+    /**
+     * {@return vrai si le serveur accorde à un mod le chargement de la trajectoire d'une assembly (ADR-212 Q3, CAP-97)}
+     * Il le refuse quand le chargement est coupé ({@code 0} à une borne) ou que {@code world.trajectory.allow_api} le
+     * retire aux mods.
+     */
+    boolean grantsApi() {
+        return allowApi && !limits.off();
+    }
+
     /** Un tick du serveur, après que les états du pas ont été appliqués aux entités. */
     void tick() {
         AuthoritativeThread.require();
-        if (limits.off()) {
-            return;
-        }
-        List<Course> courses = new ArrayList<>();
-        assemblies.forEachBody((assembly, speed) -> {
-            if (!assembly.isRemoved() && assembly.declaresVehicle() && assembly.driverName() != null) {
-                courses.add(course(assembly));
-            }
-        });
         Map<Long, ServerLevel> levels = new HashMap<>();
         for (ServerLevel level : server.getAllLevels()) {
             levels.put(DimensionId.of(level.dimension().location().toString()), level);
         }
+        guard();
+        if (limits.off()) {
+            return;
+        }
+        List<Course> courses = new ArrayList<>();
+        List<UUID> owners = new ArrayList<>();
+        assemblies.forEachBody((assembly, speed) -> {
+            if (!assembly.isRemoved() && eligible(assembly)) {
+                courses.add(course(assembly));
+                owners.add(assembly.getUUID());
+            }
+        });
         TrajectoryPlanner.Plan plan = planner.plan(courses, limits, degradation.getAsInt(), server.getTickCount(),
                 column -> {
                     ServerLevel level = levels.get(column.dimension());
                     return level != null && level.getChunkSource().getChunkNow(column.x(), column.z()) != null;
-                });
+                },
+                // ADR-212 D6 : une colonne dont tout le couloir serait vide sans son chunk n'est pas demandée.
+                (column, minY, maxY) -> unloaded.voidSpan(levels.get(column.dimension()), column.x(), column.z(),
+                        minY, maxY));
         for (Column column : plan.hold()) {
             ServerLevel level = levels.get(column.dimension());
             if (level != null) {
@@ -110,27 +220,131 @@ public final class TrajectoryRuntime {
             }
         }
         held = plan.hold();
+        emptied = plan.emptied();
+        publishOverlay(levels);
+        Map<UUID, TrajectoryPlanner.Report> byVehicle = new HashMap<>();
+        for (int i = 0; i < owners.size(); i++) {
+            byVehicle.put(owners.get(i), plan.reports().get(i));
+        }
+        reports = Map.copyOf(byVehicle);
+        applied = plan.limits();
         TrajectoryMetrics.GLOBAL.tick(courses.size(), plan);
     }
 
-    /** La course d'un véhicule : sa pose, ses vitesses du dernier pas, et ce que son ensemble occupe. */
-    private static Course course(AxionEntity vehicle) {
+    /** Publie le plan pour l'overlay {@code trajectory}, s'il a été lu depuis le tick précédent (R-2280). */
+    private void publishOverlay(Map<Long, ServerLevel> levels) {
+        long read = overlayReadAt;
+        if (read == Long.MIN_VALUE || System.nanoTime() - read > OVERLAY_NANOS) {
+            overlay = Map.of();
+            return;
+        }
+        Map<Long, List<OverlayColumn>> out = new HashMap<>();
+        for (Column column : held) {
+            ServerLevel level = levels.get(column.dimension());
+            boolean ready = level != null && level.getChunkSource().getChunkNow(column.x(), column.z()) != null;
+            out.computeIfAbsent(column.dimension(), key -> new ArrayList<>()).add(new OverlayColumn(column.x(),
+                    column.z(), ready ? ColumnState.READY : ColumnState.REQUESTED));
+        }
+        for (Column column : emptied) {
+            out.computeIfAbsent(column.dimension(), key -> new ArrayList<>())
+                    .add(new OverlayColumn(column.x(), column.z(), ColumnState.VOID));
+        }
+        out.replaceAll((key, columns) -> List.copyOf(columns));
+        overlay = Map.copyOf(out);
+    }
+
+    /**
+     * {@return vrai si l'assembly a droit au chargement de sa trajectoire} Un véhicule dont un joueur tient le siège
+     * {@code driver} (D5), ou une assembly dont un mod l'a demandé par l'API et que le serveur l'accorde (Q3, CAP-97).
+     */
+    private boolean eligible(AxionEntity assembly) {
+        return (assembly.declaresVehicle() && assembly.driverName() != null)
+                || (allowApi && assembly.trajectoryLeased());
+    }
+
+    /**
+     * Le véhicule qui devance le terrain (ADR-212 Q2, R-648) : une assembly qui atteindrait d'ici deux ticks une section
+     * pleine faute de chunk s'arrête avant, son ensemble avec elle, sans choc ; son conducteur en est prévenu, et le
+     * journal le dit au plus une fois par minute et par assembly.
+     */
+    private void guard() {
+        long now = server.getTickCount();
+        java.util.Set<AxionEntity> stopped = new java.util.LinkedHashSet<>();
+        assemblies.forEachBody((assembly, speed) -> {
+            if (assembly.isRemoved() || !(assembly.level() instanceof ServerLevel level)) {
+                return;
+            }
+            Vec3 velocity = assembly.currentVelocity(false);
+            AABB box = assembly.getBoundingBox();
+            dev.axion.world.WorldTilePlanner.SectionKey wall = dev.axion.world.TerrainGuard.blocking(
+                    DimensionId.of(level.dimension().location().toString()),
+                    new double[] {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ},
+                    velocity.x, velocity.y, velocity.z,
+                    (x, y, z) -> level.getChunkSource().getChunkNow(x, z) == null
+                            && unloaded.section(level, x, y, z) == dev.axion.world.UnloadedSections.Reason.SOLID);
+            if (wall == null) {
+                return;
+            }
+            stopped.add(assembly);
+            AttachmentRuntime attachments = AttachmentRuntime.current();
+            if (attachments != null) {
+                for (UUID member : attachments.ensemble(assembly)) {
+                    if (level.getEntity(member) instanceof AxionEntity other) {
+                        stopped.add(other);
+                    }
+                }
+            }
+            TrajectoryMetrics.GLOBAL.unreadyStop();
+            Long said = journaled.get(assembly.getUUID());
+            if (said == null || now - said >= JOURNAL_TICKS) {
+                journaled.put(assembly.getUUID(), now);
+                LOGGER.info("ADR-212 : l'assembly {} s'arrête devant la section ({}, {}, {}) de {}, dont le chunk n'est"
+                        + " pas encore là, à {} m/s", assembly.getUUID(), wall.x(), wall.y(), wall.z(),
+                        level.dimension().location(), String.format(java.util.Locale.ROOT, "%.1f", velocity.length()));
+            }
+            net.minecraft.server.level.ServerPlayer driver = assembly.driverPlayer();
+            if (driver != null) {
+                driver.displayClientMessage(
+                        net.minecraft.network.chat.Component.translatable("axion.trajectory.terrain_not_ready"), true);
+            }
+        });
+        float[] zero = {0f, 0f, 0f};
+        for (AxionEntity assembly : stopped) {
+            assembly.imposeVelocity(zero, zero);
+        }
+        journaled.values().removeIf(said -> now - said >= JOURNAL_TICKS);
+    }
+
+    /**
+     * La course d'un véhicule : sa pose, ses vitesses du dernier pas, et ce que son ensemble occupe, en largeur et en
+     * hauteur.
+     */
+    static Course course(AxionEntity vehicle) {
         ServerLevel level = (ServerLevel) vehicle.level();
         double x = vehicle.getX();
         double z = vehicle.getZ();
-        double reach = reach(vehicle.getBoundingBox(), x, z);
+        AABB own = vehicle.getBoundingBox();
+        double y = (own.minY + own.maxY) / 2;
+        double reach = reach(own, x, z);
+        double halfHeight = (own.maxY - own.minY) / 2;
         AttachmentRuntime attachments = AttachmentRuntime.current();
         if (attachments != null) {
             for (UUID member : attachments.ensemble(vehicle)) {
                 Entity other = level.getEntity(member);
                 if (other != null) {
-                    reach = Math.max(reach, reach(other.getBoundingBox(), x, z));
+                    AABB box = other.getBoundingBox();
+                    reach = Math.max(reach, reach(box, x, z));
+                    halfHeight = Math.max(halfHeight, Math.max(Math.abs(box.maxY - y), Math.abs(box.minY - y)));
                 }
             }
         }
         Vec3 velocity = vehicle.currentVelocity(false);
-        return new Course(DimensionId.of(level.dimension().location().toString()), x, z, velocity.x, velocity.z,
-                vehicle.currentVelocity(true).y, reach);
+        boolean aboard = false;
+        for (Entity passenger : vehicle.getIndirectPassengers()) {
+            aboard |= passenger instanceof net.minecraft.world.entity.player.Player;
+        }
+        return new Course(DimensionId.of(level.dimension().location().toString()), x, y, z, velocity.x, velocity.y,
+                velocity.z, vehicle.currentVelocity(true).y, reach, halfHeight, aboard);
     }
 
     /** {@return la demi-largeur, autour de {@code (x, z)}, du carré qui contient la boîte} */

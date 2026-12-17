@@ -864,6 +864,26 @@ public final class ForgeAxionApi implements AxionApi {
             serverSide().imposeVelocity(null, finiteVector(velocity, "setAngularVelocity"));
         }
 
+        @Override
+        public boolean requestTrajectoryLoading(int ticks) {
+            if (ticks < 1 || ticks > MAX_TRAJECTORY_LOADING_TICKS) {
+                throw new IllegalArgumentException("requestTrajectoryLoading : " + ticks + " ticks, de 1 à "
+                        + MAX_TRAJECTORY_LOADING_TICKS + " attendus");
+            }
+            AxionEntity assembly = serverSide();
+            TrajectoryRuntime trajectory = TrajectoryRuntime.current();
+            if (trajectory == null || !trajectory.grantsApi()) {
+                return false;
+            }
+            assembly.leaseTrajectory(assembly.level().getGameTime() + ticks);
+            return true;
+        }
+
+        @Override
+        public void cancelTrajectoryLoading() {
+            serverSide().releaseTrajectory();
+        }
+
         private static float[] finiteVector(Vec3 velocity, String what) {
             java.util.Objects.requireNonNull(velocity, what);
             return dev.axion.physics.FiniteVelocity.floats(velocity.x, velocity.y, velocity.z, what);

@@ -7,7 +7,9 @@ import dev.axion.world.TrajectoryPlanner.Plan;
  *
  * <ul>
  *   <li>opérations — colonnes demandées, et arrivées parmi celles qui manquaient à la demande ;
- *   <li>replis — colonnes neuves remises à un tick suivant, borne atteinte ;
+ *   <li>replis — colonnes neuves remises à un tick suivant, borne atteinte ; colonnes laissées parce que tout ce que
+ *       le couloir y traverse serait vide sans leur chunk (ADR-212 D6) ; assemblies arrêtées devant une section non
+ *       prête (ADR-212 Q2, R-648) ;
  *   <li>mémoire — colonnes tenues, et parmi elles celles dont le chunk est là ;
  *   <li>durée — la latence de la demande à l'arrivée, en ticks, totale et la plus longue.
  * </ul>
@@ -29,6 +31,8 @@ public final class TrajectoryMetrics {
     private final JavaMetrics.Metric arrived;
     private final JavaMetrics.Metric latencyTotal;
     private final JavaMetrics.Metric latencyMax;
+    private final JavaMetrics.Metric voided;
+    private final JavaMetrics.Metric stops;
 
     /**
      * Déclare les métriques.
@@ -45,6 +49,8 @@ public final class TrajectoryMetrics {
         arrived = metrics.counter(PREFIX + "chunks_arrived", "count");
         latencyTotal = metrics.counter(PREFIX + "latency_ticks_total", "ticks");
         latencyMax = metrics.gauge(PREFIX + "latency_ticks_max", "ticks");
+        voided = metrics.gauge(PREFIX + "chunks_void", "count");
+        stops = metrics.counter(PREFIX + "unready_stops", "count");
     }
 
     /**
@@ -57,6 +63,7 @@ public final class TrajectoryMetrics {
         vehicles.set(courses);
         horizon.set(Math.round(plan.limits().horizonSeconds() * 1000));
         held.set(plan.hold().size());
+        voided.set(plan.voided());
         ready.set(plan.ready());
         requested.add(plan.requested());
         deferred.add(plan.deferred());
@@ -67,5 +74,10 @@ public final class TrajectoryMetrics {
                 latencyMax.set(ticks);
             }
         }
+    }
+
+    /** Une assembly s'est arrêtée devant une section non prête, au lieu de la heurter (ADR-212 Q2, R-648). */
+    public void unreadyStop() {
+        stops.increment();
     }
 }

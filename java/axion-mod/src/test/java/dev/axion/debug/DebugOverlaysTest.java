@@ -20,7 +20,7 @@ class DebugOverlaysTest {
             "subzones", "impacts", "deform_lattice", "deform_heat", "strain", "structure", "parts",
             "wear", "decals", "lod", "culling", "occluders", "occlusion_buffer", "shadow_map",
             "probe", "world_tiles", "center_of_mass", "network", "budgets", "quality", "sensors", "seats", "supports",
-            "forces", "clusters");
+            "forces", "clusters", "trajectory");
 
     @Test
     @DisplayName("R-800 : tous les overlays sont éteints par défaut, le masque est vide")
@@ -50,7 +50,7 @@ class DebugOverlaysTest {
     @Test
     @DisplayName("ADR-121 : le bit d'un overlay est le rang de son nom au §31.4")
     void bitAuRangDuParagraphe() {
-        assertEquals(40, PARAGRAPHE_31_4.size(), "40 overlays : le masque de 64 bits suffit");
+        assertEquals(41, PARAGRAPHE_31_4.size(), "41 overlays : le masque de 64 bits suffit");
         for (Overlay overlay : Overlay.values()) {
             int rang = PARAGRAPHE_31_4.indexOf(overlay.commandName());
             assertTrue(rang >= 0, overlay.commandName() + " n'est pas un overlay du §31.4");
@@ -79,14 +79,15 @@ class DebugOverlaysTest {
                         .filter(overlay -> overlay.source() == DebugOverlays.Source.RENDER).toList(),
                 "bones, nodes et pivots, du contexte de rendu (ADR-155, tranche 6b)");
         assertEquals(List.of(Overlay.SOCKETS, Overlay.SENSORS, Overlay.SEATS, Overlay.SUPPORTS, Overlay.FORCES,
-                        Overlay.CLUSTERS, Overlay.NETWORK, Overlay.LOD, Overlay.CULLING),
+                        Overlay.CLUSTERS, Overlay.TRAJECTORY, Overlay.NETWORK, Overlay.LOD, Overlay.CULLING),
                 java.util.Arrays.stream(Overlay.values())
                         .filter(overlay -> overlay.source() == DebugOverlays.Source.JAVA).toList(),
-                "sockets (ADR-171), sensors (ADR-174), seats (ADR-177), supports (ADR-178), forces (ADR-204 D10), clusters (ADR-207 D6), network, lod et"
+                "sockets (ADR-171), sensors (ADR-174), seats (ADR-177), supports (ADR-178), forces (ADR-204 D10), clusters (ADR-207 D6), trajectory (ADR-212 D8), network, lod et"
                         + " culling, en Java seul, venus en"
                         + " M4 avec C-51 et"
                         + " C-64 (ADR-146 §1, ADR-154)");
-        assertEquals(24, Overlay.values().length);
+        assertEquals(25, Overlay.values().length);
+        assertEquals(Overlay.TRAJECTORY, Overlay.ofRank(40), "trajectory, rang 40 au 31.4 (ADR-212 D8)");
         assertEquals(Overlay.FORCES, Overlay.ofRank(38), "forces, rang 38 au 31.4 (ADR-204 D10)");
         assertEquals(Overlay.CLUSTERS, Overlay.ofRank(39), "clusters, rang 39 au 31.4 (ADR-207 D6)");
         for (Overlay overlay : Overlay.values()) {

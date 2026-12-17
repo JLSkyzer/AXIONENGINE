@@ -97,6 +97,24 @@ snapshot. `assembly.massProperties()` reads what the engine simulates at the las
 mass in kg, the centre of mass in world coordinates and the inertia tensor about it, in the world frame (empty until the
 assembly is simulated). `speedLimit()` and `massProperties()` are read on the server, on the authoritative thread.
 
+**Loading a pilotless craft's trajectory** (CAP-97, [ADR-212](../decisions/ADR-212.md) Q3). A vehicle driven by a player
+has the chunks of its course loaded ahead; a pilotless craft — autonomous vehicle, missile, drone — asks for it:
+`assembly.requestTrajectoryLoading(ticks)`, from 1 to `Assembly.MAX_TRAJECTORY_LOADING_TICKS` (1,200, one minute),
+returns true if the server grants it. The request is renewed before it ends, does not survive saving, and
+`cancelTrajectoryLoading()` withdraws it; the held chunks then expire on their own. The server refuses it when loading
+is turned off (`0` in a `world.trajectory.*` limit) or `world.trajectory.allow_api` is `false`. Same limits as driven
+vehicles, on the server on the authoritative thread:
+
+```java
+if (!missile.requestTrajectoryLoading(200)) {
+    // refused by the server: the missile flies with no terrain loaded ahead, and stops before an unready section
+}
+```
+
+A dimension's terrain is declared with `AxionApi.get().physics().setDimensionTerrain(dimension,
+Optional.of(DimensionTerrain.Terrain.NONE))`: a dimension without terrain has its unloaded sections empty (see
+`PHYSICS.en.md`, "Flying without terrain"); `dimensionTerrain(level)` reads the terrain in force and its source.
+
 `assembly.rail()` gives the rails of a vehicle that declares them ([ADR-218](../decisions/ADR-218.md) D10): `bogies()`,
 each with its name, on its track or derailed, its speed, its travel, the slope and the curvature under it; `place()`
 puts it back on the nearest track at the next step, `derail()` derails it. On the server, on the authoritative thread.

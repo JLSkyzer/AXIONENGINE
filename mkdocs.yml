@@ -85,6 +85,7 @@ plugins:
             Installation: Installation
             Configuration: Configuration
             Réseau: Networking
+            Voler loin et vite: Flying far and fast
             Comprendre le moteur: Engine reference
             Physique: Physics
             Rendu: Rendering
@@ -117,6 +118,7 @@ nav:
       - Installation: INSTALLATION.md
       - Configuration: CONFIGURATION.md
       - Réseau: NETWORKING.md
+      - Voler loin et vite: FLIGHT.md
   - Comprendre le moteur:
       - Physique: PHYSICS.md
       - Rendu: RENDERING.md

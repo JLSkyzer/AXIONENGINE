@@ -32,6 +32,10 @@ import java.util.TreeMap;
  *
  * <p>Au {@code schema} 2 (ADR-211 D5), {@code max_speed} donne le plafond de vitesse de la dimension, en m/s : c'est ainsi
  * qu'une dimension spatiale dit le sien. {@code scale} y devient facultatif ; il faut l'un des deux.
+ *
+ * <p>Au {@code schema} 3 (ADR-212 D6), {@code terrain} dit ce que la dimension a de terrain : {@code "none"} pour une
+ * dimension sans terrain (une dimension du vide, une dimension spatiale), dont les sections non chargées sont vides ;
+ * {@code "normal"} pour celle qui en a. Il suffit à lui seul.
  */
 public final class DimensionScales {
 
@@ -47,29 +51,42 @@ public final class DimensionScales {
     /** La version qui ajoute le plafond de vitesse, {@code max_speed} (ADR-211 D5). */
     public static final int SCHEMA_TWO = 2;
 
+    /** La version qui ajoute le terrain de la dimension, {@code terrain} (ADR-212 D6). */
+    public static final int SCHEMA_THREE = 3;
+
     private static final Set<String> KEYS = Set.of("schema", "scale", "axes", "near", "far", "environment");
 
     private static final Set<String> KEYS_TWO =
             Set.of("schema", "scale", "axes", "near", "far", "environment", "max_speed");
 
+    private static final Set<String> KEYS_THREE =
+            Set.of("schema", "scale", "axes", "near", "far", "environment", "max_speed", "terrain");
+
     private static final DimensionScales EMPTY =
-            new DimensionScales(new TreeMap<>(), new TreeMap<>(), new TreeMap<>(), List.of());
+            new DimensionScales(new TreeMap<>(), new TreeMap<>(), new TreeMap<>(), new TreeMap<>(), List.of());
 
     private final TreeMap<String, DistanceScale> scales;
     private final TreeMap<String, DimensionEnvironment> environments;
     private final TreeMap<String, Double> speedCaps;
+    private final TreeMap<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains;
     private final List<String> refusals;
 
     private DimensionScales(TreeMap<String, DistanceScale> scales, TreeMap<String, DimensionEnvironment> environments,
-            TreeMap<String, Double> speedCaps, List<String> refusals) {
+            TreeMap<String, Double> speedCaps, TreeMap<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains,
+            List<String> refusals) {
         this.scales = scales;
         this.environments = environments;
         this.speedCaps = speedCaps;
+        this.terrains = terrains;
         this.refusals = List.copyOf(refusals);
     }
 
-    /** Ce qu'un fichier règle : l'échelle, l'environnement et le plafond, {@code null} pour ce qu'il ne dit pas. */
-    private record Setting(DistanceScale scale, DimensionEnvironment environment, Double maxSpeed) {}
+    /**
+     * Ce qu'un fichier règle : l'échelle, l'environnement, le plafond et le terrain, {@code null} pour ce qu'il ne dit
+     * pas.
+     */
+    private record Setting(DistanceScale scale, DimensionEnvironment environment, Double maxSpeed,
+            dev.axion.api.physics.DimensionTerrain.Terrain terrain) {}
 
     /** {@return un registre vide, avant tout rechargement} */
     public static DimensionScales empty() {
@@ -86,6 +103,7 @@ public final class DimensionScales {
         TreeMap<String, DistanceScale> scales = new TreeMap<>();
         TreeMap<String, DimensionEnvironment> environments = new TreeMap<>();
         TreeMap<String, Double> speedCaps = new TreeMap<>();
+        TreeMap<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains = new TreeMap<>();
         List<String> refusals = new ArrayList<>();
         for (String location : source.list()) {
             try {
@@ -100,6 +118,9 @@ public final class DimensionScales {
                 if (setting.maxSpeed() != null) {
                     speedCaps.put(id, setting.maxSpeed());
                 }
+                if (setting.terrain() != null) {
+                    terrains.put(id, setting.terrain());
+                }
             } catch (DefinitionException refusal) {
                 refusals.add(refusal.codeName() + " " + location + " — " + refusal.path() + " : "
                         + refusal.getMessage());
@@ -107,7 +128,7 @@ public final class DimensionScales {
                 refusals.add("E-7001 " + location + " — illisible : " + failure.getMessage());
             }
         }
-        return new DimensionScales(scales, environments, speedCaps, refusals);
+        return new DimensionScales(scales, environments, speedCaps, terrains, refusals);
     }
 
     /** {@return l'échelle de chaque dimension réglée, par {@code <ns>:<chemin>}, triées} */
@@ -123,6 +144,11 @@ public final class DimensionScales {
     /** {@return le plafond de vitesse de chaque dimension réglée, en m/s, par {@code <ns>:<chemin>} (ADR-211 D5)} */
     public Map<String, Double> speedCaps() {
         return Collections.unmodifiableMap(speedCaps);
+    }
+
+    /** {@return le terrain de chaque dimension qui en déclare un, par {@code <ns>:<chemin>} (ADR-212 D6)} */
+    public Map<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains() {
+        return Collections.unmodifiableMap(terrains);
     }
 
     /** {@return les fichiers refusés, nommés} */
@@ -147,11 +173,14 @@ public final class DimensionScales {
         } else if (schema instanceof JsonPrimitive primitive && primitive.isNumber()
                 && primitive.getAsBigDecimal().compareTo(BigDecimal.valueOf(SCHEMA_TWO)) == 0) {
             version = SCHEMA_TWO;
+        } else if (schema instanceof JsonPrimitive primitive && primitive.isNumber()
+                && primitive.getAsBigDecimal().compareTo(BigDecimal.valueOf(SCHEMA_THREE)) == 0) {
+            version = SCHEMA_THREE;
         } else {
             throw DefinitionException.unknownSchema("$.schema", "version " + schema + " inconnue, seules " + SCHEMA
-                    + " et " + SCHEMA_TWO + " sont lues");
+                    + ", " + SCHEMA_TWO + " et " + SCHEMA_THREE + " sont lues");
         }
-        Set<String> keys = version == SCHEMA ? KEYS : KEYS_TWO;
+        Set<String> keys = version == SCHEMA ? KEYS : version == SCHEMA_TWO ? KEYS_TWO : KEYS_THREE;
         for (Map.Entry<String, JsonElement> member : root.entrySet()) {
             if (!keys.contains(member.getKey())) {
                 throw DefinitionException.invalid(StrictJson.member("$", member.getKey()),
@@ -174,14 +203,24 @@ public final class DimensionScales {
                 throw DefinitionException.invalid("$.max_speed", SpeedLimit.describe(maxSpeed));
             }
         }
+        dev.axion.api.physics.DimensionTerrain.Terrain terrain = null;
+        if (root.get("terrain") != null) {
+            String name = root.get("terrain") instanceof JsonPrimitive text && text.isString() ? text.getAsString() : "";
+            switch (name) {
+                case "none" -> terrain = dev.axion.api.physics.DimensionTerrain.Terrain.NONE;
+                case "normal" -> terrain = dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL;
+                default -> throw DefinitionException.invalid("$.terrain", "« none » ou « normal » attendu");
+            }
+        }
         boolean scaled = root.get("scale") != null || root.get("axes") != null || root.get("near") != null
                 || root.get("far") != null;
-        if (!scaled && (environment != null || maxSpeed != null)) {
-            return new Setting(null, environment, maxSpeed);
+        if (!scaled && (environment != null || maxSpeed != null || terrain != null)) {
+            return new Setting(null, environment, maxSpeed, terrain);
         }
         if (root.get("scale") == null) {
-            if (environment == null && maxSpeed == null) {
-                throw DefinitionException.invalid("$.scale", "champ obligatoire sans environment ni max_speed");
+            if (environment == null && maxSpeed == null && terrain == null) {
+                throw DefinitionException.invalid("$.scale",
+                        "champ obligatoire sans environment, max_speed ni terrain");
             }
             for (String key : List.of("axes", "near", "far")) {
                 if (root.get(key) != null) {
@@ -189,7 +228,7 @@ public final class DimensionScales {
                 }
             }
         }
-        return new Setting(scale(root), environment, maxSpeed);
+        return new Setting(scale(root), environment, maxSpeed, terrain);
     }
 
     private static DistanceScale scale(JsonObject root) throws DefinitionException {

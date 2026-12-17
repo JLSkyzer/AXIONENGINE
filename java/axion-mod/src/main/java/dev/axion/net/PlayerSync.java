@@ -287,6 +287,7 @@ public final class PlayerSync {
     private String knownDimension;
     private dev.axion.api.physics.DistanceScale knownScale = dev.axion.api.physics.DistanceScale.NONE;
     private dev.axion.physics.EnvironmentTable.Resolved knownEnvironment;
+    private dev.axion.api.physics.DimensionTerrain.Terrain knownTerrain = dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL;
     private DimensionScaleMessage pendingScale;
 
     /**
@@ -303,12 +304,31 @@ public final class PlayerSync {
     public void dimensionScale(String dimension, dev.axion.api.physics.DistanceScale scale,
             dev.axion.physics.EnvironmentTable.Resolved environment,
             dev.axion.physics.EnvironmentTable.Resolved standard) {
+        dimensionScale(dimension, scale, environment, standard, dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL);
+    }
+
+    /**
+     * Dit l'échelle des distances, l'environnement et le terrain de la dimension du joueur à ce tick (ADR-207 D5,
+     * ADR-214 D1, ADR-212 D7), comme {@link #dimensionScale(String, dev.axion.api.physics.DistanceScale,
+     * dev.axion.physics.EnvironmentTable.Resolved, dev.axion.physics.EnvironmentTable.Resolved)} ; une dimension sans
+     * terrain se dit comme un réglage.
+     *
+     * @param dimension la dimension du joueur, {@code <ns>:<chemin>}
+     * @param scale son échelle des distances en vigueur, {@code NONE} sans
+     * @param environment son environnement résolu
+     * @param standard l'environnement d'une dimension que personne ne règle
+     * @param terrain ce qu'elle a de terrain
+     */
+    public void dimensionScale(String dimension, dev.axion.api.physics.DistanceScale scale,
+            dev.axion.physics.EnvironmentTable.Resolved environment,
+            dev.axion.physics.EnvironmentTable.Resolved standard, dev.axion.api.physics.DimensionTerrain.Terrain terrain) {
         dev.axion.physics.EnvironmentTable.Resolved said = environment.equals(standard) ? null : environment;
         if (dimension.equals(knownDimension) && scale.equals(knownScale)
-                && java.util.Objects.equals(said, knownEnvironment)) {
+                && java.util.Objects.equals(said, knownEnvironment) && terrain == knownTerrain) {
             return;
         }
-        if (scale.isNone() && knownScale.isNone() && said == null && knownEnvironment == null) {
+        if (scale.isNone() && knownScale.isNone() && said == null && knownEnvironment == null
+                && terrain == dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL && knownTerrain == dev.axion.api.physics.DimensionTerrain.Terrain.NORMAL) {
             // Un client sans réglage applique les valeurs par défaut, où qu'il soit : rien à lui dire.
             knownDimension = dimension;
             return;
@@ -316,7 +336,8 @@ public final class PlayerSync {
         knownDimension = dimension;
         knownScale = scale;
         knownEnvironment = said;
-        pendingScale = new DimensionScaleMessage(dimension, scale, environment);
+        knownTerrain = terrain;
+        pendingScale = new DimensionScaleMessage(dimension, scale, environment, terrain);
     }
 
     /**

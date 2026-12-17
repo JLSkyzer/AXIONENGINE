@@ -115,6 +115,60 @@ public final class DimensionReport {
     }
 
     /**
+     * Compose ce que {@code /axion info} dit du chargement de la trajectoire d'une assembly (ADR-212 D8).
+     *
+     * @param report ce qu'elle a obtenu au dernier tick, {@code null} si elle n'y avait pas droit
+     * @param applied les bornes appliquées au dernier tick, palier compris
+     * @param level le palier de la dégradation de la simulation, 0 à 4
+     * @return les lignes
+     */
+    public static List<String> trajectory(dev.axion.world.TrajectoryPlanner.Report report,
+            dev.axion.world.TrajectoryPlanner.Limits applied, int level) {
+        List<String> lines = new ArrayList<>();
+        if (applied.off()) {
+            lines.add("  trajectoire : chargement coupé par le serveur (world.trajectory.*)");
+            return lines;
+        }
+        if (report == null) {
+            lines.add("  trajectoire : pas de chargement (ni conducteur au siège driver, ni demande d'un mod)");
+            return lines;
+        }
+        lines.add("  trajectoire : horizon " + number(applied.horizonSeconds()) + " s au palier " + level + ", "
+                + report.held() + " colonne(s) tenue(s) dont " + report.ready() + " prête(s), " + report.voided()
+                + " laissée(s) vide(s)");
+        return lines;
+    }
+
+    /**
+     * Compose ce que {@code /axion dimension} dit du terrain (ADR-212 D6, D8) : le terrain en vigueur, sa source, et ce
+     * que chaque source en dit.
+     *
+     * @param effective le terrain en vigueur
+     * @param layers ce que chaque source dit de cette dimension
+     * @return les lignes
+     */
+    public static List<String> terrain(dev.axion.api.physics.DimensionTerrain effective,
+            Map<DistanceScaleSetting.Source, dev.axion.api.physics.DimensionTerrain.Terrain> layers) {
+        List<String> lines = new ArrayList<>();
+        lines.add("  terrain : " + terrainName(effective.terrain()) + " — source : "
+                + (effective.source() == DistanceScaleSetting.Source.NONE ? "défaut d'AXION" : name(effective.source())));
+        for (DistanceScaleSetting.Source source : List.of(DistanceScaleSetting.Source.SERVER,
+                DistanceScaleSetting.Source.API, DistanceScaleSetting.Source.CONTENT)) {
+            dev.axion.api.physics.DimensionTerrain.Terrain said = layers.get(source);
+            if (said != null) {
+                lines.add("    " + name(source) + " : " + terrainName(said)
+                        + (source != effective.source() ? " (recouvert)" : ""));
+            }
+        }
+        return lines;
+    }
+
+    private static String terrainName(dev.axion.api.physics.DimensionTerrain.Terrain terrain) {
+        return terrain == dev.axion.api.physics.DimensionTerrain.Terrain.NONE
+                ? "aucun (sections non chargées vides)" : "normal";
+    }
+
+    /**
      * Compose ce que {@code /axion info} dit de la vitesse maximale d'une assembly (ADR-211 D1, D8).
      *
      * @param limit sa vitesse maximale effective, sa source et ses causes

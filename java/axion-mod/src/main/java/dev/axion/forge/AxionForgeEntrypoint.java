@@ -274,6 +274,10 @@ public final class AxionForgeEntrypoint {
                 + cap + " m/s"));
         overrides.vehicleSpeeds().forEach((key, speed) -> applied.add("vehicle_speeds.\"" + key + "\" : " + speed
                 + " m/s"));
+        // ADR-212 D6 : le terrain de chaque dimension, du même fichier.
+        runtime.terrains().replace(dev.axion.api.physics.DistanceScaleSetting.Source.SERVER, overrides.terrains());
+        overrides.terrains().forEach((id, terrain) -> applied.add("dimensions.\"" + id + "\" : terrain "
+                + terrain.name().toLowerCase(java.util.Locale.ROOT)));
         overrides.dimensions().forEach((id, scale) -> applied.add("dimensions.\"" + id + "\" : échelle des distances "
                 + scale.scale() + " sur " + scale.axes().name().toLowerCase(java.util.Locale.ROOT) + ", fondu de "
                 + scale.near() + " à " + scale.far() + " blocs"));
@@ -449,6 +453,11 @@ public final class AxionForgeEntrypoint {
                     runtime.serverConfig().getBoolean("server.allow_client_prediction"),
                     (int) runtime.outcome().config().getInt("content.rebind_per_tick"),
                     dev.axion.forge.net.AxionNetwork::queueCorrection);
+            // ADR-212 D6 : ce qu'une section non chargée a de vide, au serveur (cas 1, 2 et 3).
+            dev.axion.config.AxionConfig served = runtime.serverConfig();
+            UnloadedTerrain unloaded = new UnloadedTerrain(runtime.terrains()::none,
+                    served.getBoolean("world.terrain.ground_estimate"),
+                    (int) served.getInt("world.terrain.ground_margin"));
             worldTileBridge =
                     new WorldTileBridge(
                             event.getServer(),
@@ -458,13 +467,14 @@ public final class AxionForgeEntrypoint {
                             perTick,
                             assemblyRuntime,
                             runtime::traceTiles,
-                            runtime.fluidDensities());
+                            runtime.fluidDensities(),
+                            unloaded,
+                            runtime.terrains()::version);
             runtime.addCommandProvider(worldTileBridge);
             // ADR-207 D5, A178 : le relief des chunks chargés des dimensions à l'échelle des distances.
             runtime.addCommandProvider(TerrainColumns.serverProvider(event.getServer(), runtime));
             runtime.addCommandProvider(assemblyRuntime);
             // ADR-212 D1 : les chunks de la course des véhicules pilotés, demandés à part des tuiles.
-            dev.axion.config.AxionConfig served = runtime.serverConfig();
             TrajectoryRuntime.install(new TrajectoryRuntime(
                     event.getServer(),
                     assemblyRuntime,
@@ -473,7 +483,9 @@ public final class AxionForgeEntrypoint {
                             (int) served.getInt("world.trajectory.chunks_per_vehicle"),
                             (int) served.getInt("world.trajectory.chunks_per_dimension"),
                             (int) served.getInt("world.trajectory.requests_per_tick")),
-                    runtime::degradationLevel));
+                    runtime::degradationLevel,
+                    unloaded,
+                    served.getBoolean("world.trajectory.allow_api")));
             // C-38 : un corps naît sur des tuiles bâties et à jour, jamais au travers d'un sol encore en file.
             assemblyRuntime.groundReadyWhen(worldTileBridge::groundReady);
             runtime.setStateSink(assemblyRuntime);

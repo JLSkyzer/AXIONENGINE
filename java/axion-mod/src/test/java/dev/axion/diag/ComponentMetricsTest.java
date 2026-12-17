@@ -58,6 +58,8 @@ class ComponentMetricsTest {
                 Tile.released(5, 0, 0)), 2, 4, 9, 2_500);
         tiles.tick(List.of(Tile.built(2, 0, 0, 3, 1, false)), 1, 0, 10, -7);
         tiles.unloadedSection();
+        tiles.unloadedVoidSection();
+        tiles.unloadedVoidSection();
 
         String p = WorldTileMetrics.PREFIX;
         assertEquals(3, metrics.counter(p + "tiles_built", "count").value());
@@ -66,6 +68,7 @@ class ComponentMetricsTest {
         assertEquals(1, metrics.counter(p + "tiles_released", "count").value());
         assertEquals(1, metrics.counter(p + "tiles_heightfield", "count").value(), "R-641 : un repli");
         assertEquals(1, metrics.counter(p + "sections_unloaded", "count").value(), "R-640 : un repli");
+        assertEquals(2, metrics.counter(p + "sections_unloaded_void", "count").value(), "R-647 : vol sans terrain");
         assertEquals(1, metrics.gauge(p + "tiles_built_last_tick", "count").value(), "le dernier tick fait foi");
         assertEquals(0, metrics.gauge(p + "tiles_pending", "count").value());
         assertEquals(1, metrics.counter(p + "ticks_with_backlog", "count").value(),
@@ -102,5 +105,26 @@ class ComponentMetricsTest {
                 "le nom que le registre des budgets lui donne (ax-model, budgets.rs)");
         assertEquals(3_000, budget.consumed().value(), "le joueur le plus servi, au dernier tick");
         assertEquals(1, budget.overruns().value(), "seul le second tick a retardé des entrées");
+    }
+
+    @Test
+    @DisplayName("ADR-212 D8 : le chargement de trajectoire publie tenues, vides, demandes, latence et arrêts")
+    void laTrajectoireSeMesure() {
+        JavaMetrics metrics = new JavaMetrics();
+        TrajectoryMetrics trajectoire = new TrajectoryMetrics(metrics);
+        dev.axion.world.TrajectoryPlanner.Column a = new dev.axion.world.TrajectoryPlanner.Column(1L, 0, 0);
+        dev.axion.world.TrajectoryPlanner.Column b = new dev.axion.world.TrajectoryPlanner.Column(1L, 1, 0);
+        dev.axion.world.TrajectoryPlanner.Column vide = new dev.axion.world.TrajectoryPlanner.Column(1L, 9, 0);
+        trajectoire.tick(1, new dev.axion.world.TrajectoryPlanner.Plan(List.of(a, b), 2, 3, 1, List.of(4L, 6L),
+                new dev.axion.world.TrajectoryPlanner.Limits(10, 64, 256, 4), List.of(vide), List.of()));
+        trajectoire.unreadyStop();
+        String p = TrajectoryMetrics.PREFIX;
+        assertEquals(2, metrics.gauge(p + "chunks_held", "count").value());
+        assertEquals(1, metrics.gauge(p + "chunks_void", "count").value(), "R-647 : une colonne laissée vide");
+        assertEquals(2, metrics.counter(p + "chunks_requested", "count").value());
+        assertEquals(3, metrics.counter(p + "chunks_deferred", "count").value());
+        assertEquals(10, metrics.counter(p + "latency_ticks_total", "ticks").value());
+        assertEquals(6, metrics.gauge(p + "latency_ticks_max", "ticks").value());
+        assertEquals(1, metrics.counter(p + "unready_stops", "count").value(), "R-648 : un arrêt");
     }
 }

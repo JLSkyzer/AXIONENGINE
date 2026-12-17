@@ -181,6 +181,10 @@ final class DebugOverlayRenderer {
     /** Les grappes de la session locale, relues toutes les {@link #CLUSTER_REFRESH_TICKS} ticks (ADR-207 D6). */
     private dev.axion.bridge.SimClusters clusters = dev.axion.bridge.SimClusters.NONE;
     private int clusterTicks;
+    /** Les colonnes du couloir des véhicules, relues toutes les {@link #CLUSTER_REFRESH_TICKS} ticks (ADR-212 D8). */
+    private List<dev.axion.forge.TrajectoryRuntime.OverlayColumn> trajectory = List.of();
+    private int trajectoryTicks;
+    private int trajectoryDrawn;
     private int forcesDrawn;
     private int thrustDrawn;
 
@@ -215,6 +219,7 @@ final class DebugOverlayRenderer {
      */
     void tick(AxionRuntime runtime, Minecraft minecraft) {
         refreshClusters(runtime, minecraft);
+        refreshTrajectory(minecraft);
         // Le natif ne reçoit que les siens : network se dessine en Java, et un bit inconnu y serait refusé.
         long mask = overlays.nativeMask();
         if (mask == 0L) {
@@ -309,11 +314,13 @@ final class DebugOverlayRenderer {
         seatsDrawn = 0;
         supportsDrawn = 0;
         clustersDrawn = 0;
+        trajectoryDrawn = 0;
         forcesDrawn = 0;
         thrustDrawn = 0;
         boolean forces = overlays.isOn(DebugOverlays.Overlay.FORCES);
         boolean supports = overlays.isOn(DebugOverlays.Overlay.SUPPORTS);
         boolean clustersOn = overlays.isOn(DebugOverlays.Overlay.CLUSTERS);
+        boolean trajectoryOn = overlays.isOn(DebugOverlays.Overlay.TRAJECTORY);
         boolean seats = overlays.isOn(DebugOverlays.Overlay.SEATS);
         boolean sensors = overlays.isOn(DebugOverlays.Overlay.SENSORS);
         boolean network = overlays.isOn(DebugOverlays.Overlay.NETWORK);
@@ -321,7 +328,8 @@ final class DebugOverlayRenderer {
         boolean culled = overlays.isOn(DebugOverlays.Overlay.CULLING);
         boolean sockets = overlays.isOn(DebugOverlays.Overlay.SOCKETS);
         if (overlays.mask() == 0L || (geometry.ranges().isEmpty() && animation.ranges().isEmpty() && !network && !lod
-                && !culled && !sockets && !sensors && !seats && !supports && !forces && !clustersOn)) {
+                && !culled && !sockets && !sensors && !seats && !supports && !forces && !clustersOn
+                && !trajectoryOn)) {
             return;
         }
         RenderType type = RenderType.lines();
@@ -381,6 +389,9 @@ final class DebugOverlayRenderer {
         }
         if (clustersOn) {
             out = drawClusters(frame, out, type, scratch);
+        }
+        if (trajectoryOn) {
+            out = drawTrajectory(frame, out, type, scratch);
         }
         if (out != null) {
             frame.buffers().endBatch(type);
@@ -581,6 +592,52 @@ final class DebugOverlayRenderer {
         }
         clusterTicks = CLUSTER_REFRESH_TICKS - 1;
         clusters = runtime.clusters(minecraft.level.dimension().location().toString());
+    }
+
+    /**
+     * Relit les colonnes du couloir des véhicules quand l'overlay {@code trajectory} est allumé, tous les
+     * {@link #CLUSTER_REFRESH_TICKS} ticks (ADR-212 D8) : le plan du serveur intégré, vide sur un serveur distant.
+     */
+    private void refreshTrajectory(Minecraft minecraft) {
+        if (!overlays.isOn(DebugOverlays.Overlay.TRAJECTORY) || minecraft.level == null) {
+            trajectory = List.of();
+            trajectoryTicks = 0;
+            return;
+        }
+        if (trajectoryTicks-- > 0) {
+            return;
+        }
+        trajectoryTicks = CLUSTER_REFRESH_TICKS - 1;
+        trajectory = dev.axion.forge.TrajectoryRuntime.overlay(minecraft.level.dimension().location().toString());
+    }
+
+    /** L'overlay {@code trajectory} : chaque colonne du couloir, à la hauteur de la caméra, colorée par son état. */
+    private VertexConsumer drawTrajectory(RenderBackend.Frame frame, VertexConsumer out, RenderType type,
+            Vector3f scratch) {
+        if (trajectory.isEmpty()) {
+            return out;
+        }
+        if (out == null) {
+            out = frame.buffers().getBuffer(type);
+        }
+        Vec3 eye = frame.camera();
+        PoseStack.Pose last = frame.pose().last();
+        for (dev.axion.forge.TrajectoryRuntime.OverlayColumn column : trajectory) {
+            int color = switch (column.state()) {
+                case READY -> dev.axion.debug.TrajectoryColumns.READY_COLOR;
+                case REQUESTED -> dev.axion.debug.TrajectoryColumns.REQUESTED_COLOR;
+                case VOID -> dev.axion.debug.TrajectoryColumns.VOID_COLOR;
+            };
+            emit(out, last.pose(), last.normal(), scratch,
+                    dev.axion.debug.TrajectoryColumns.column(column.x(), column.z(), eye.x, eye.z), color);
+            trajectoryDrawn++;
+        }
+        return out;
+    }
+
+    /** {@return les colonnes du couloir dessinées à la dernière frame (ADR-212 D8)} */
+    int trajectoryDrawn() {
+        return trajectoryDrawn;
     }
 
     /**
@@ -1062,6 +1119,7 @@ final class DebugOverlayRenderer {
             case SEATS -> SEAT_COLOR;
             case SUPPORTS -> SUPPORT_COLOR;
             case CLUSTERS -> dev.axion.debug.ClusterZones.ZONE_COLOR;
+            case TRAJECTORY -> dev.axion.debug.TrajectoryColumns.READY_COLOR;
             case FORCES -> dev.axion.debug.ForceArrows.THRUST_COLOR;
             case WORLD_TILES -> TILE_COLOR;
             case CENTER_OF_MASS -> MASS_COLOR;
@@ -1112,6 +1170,9 @@ final class DebugOverlayRenderer {
             case SUPPORTS -> "turquoise : de la place du joueur porté à l'origine du corps qui le porte, croix à sa place";
             case CLUSTERS -> "bleu : la zone de rebasage (1 024 blocs) de chaque grappe de simulation autour de son origine,"
                     + " et les axes de cette origine ; or : la boîte de son étendue, la plus grande distance d'un corps";
+            case TRAJECTORY -> "le couloir des véhicules, une boîte par colonne de chunks à la hauteur de la caméra : vert,"
+                    + " tenue et prête ; orange, demandée et pas encore là ; bleu, laissée, vide sans son chunk ;"
+                    + " en partie solo ou sur le serveur intégré seulement";
             case FORCES -> "orange : la poussée de chaque propulseur, à son node ; une couleur par mod : les forces et"
                     + " les couples de ses contrôleurs au dernier tick, nommés par lui ; la longueur sature à 3 blocs";
             case SEATS -> "orange : l'occupant de chaque siège mis à l'échelle, et sa croix à l'œil ; gris : la boîte de"

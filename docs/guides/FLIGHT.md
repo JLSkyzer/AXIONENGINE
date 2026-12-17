@@ -1,0 +1,79 @@
+# Voler loin et vite : le terrain devant un véhicule
+
+Un véhicule qui vole — ou qui roule — vite traverse en quelques secondes des chunks que personne n'a encore chargés, ou
+même générés. Ce guide dit ce qu'AXION fait du terrain devant lui, ce qu'un administrateur règle, et la vitesse qu'on
+peut recommander, **mesurée** et dite avec ses conditions. Le détail des règles est dans [PHYSICS.md](PHYSICS.md)
+(R-640, R-646 à R-648) et dans [ADR-212](../decisions/ADR-212.md).
+
+## Ce qui se passe devant le véhicule
+
+- **Le terrain se charge devant lui.** Un véhicule qu'un joueur pilote — ou un engin dont le mod le demande — fait
+  charger les chunks de sa course prédite, virage compris, sur `world.trajectory.horizon_s` secondes (10 par défaut),
+  les plus proches d'abord, dans un couloir étroit autour de lui (son emprise plus 8 blocs).
+- **Très haut, rien n'a besoin d'être là.** Au-dessus du sol que le générateur estime plus
+  `world.terrain.ground_margin` blocs (96 par défaut), hors de la hauteur de construction, ou dans une dimension
+  déclarée sans terrain, une section non chargée est vide : le véhicule ne bute sur rien. Sans joueur à bord, AXION ne
+  fait alors rien charger ni générer ; avec un joueur à bord, Minecraft génère de toute façon sa distance d'affichage,
+  et AXION demande quand même le couloir pour qu'il soit prêt.
+- **Plus vite que la génération, il s'arrête.** Si le chunk devant lui n'est pas prêt à son arrivée, le véhicule
+  s'arrête juste avant, sans choc ni dégât, et son pilote lit « Le terrain devant n'est pas encore chargé ». Il repart
+  dès que le chunk est là.
+
+## Régler un serveur
+
+Dans `axion-server.toml` :
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| `world.trajectory.horizon_s` | 10 | secondes de course chargées devant ; `0` coupe le chargement |
+| `world.trajectory.chunks_per_vehicle` | 64 | chunks tenus au plus devant un véhicule ; c'est lui qui borne l'avance au-delà d'environ 34 m/s |
+| `world.trajectory.chunks_per_dimension` | 256 | chunks tenus au plus par dimension, tous véhicules confondus |
+| `world.trajectory.requests_per_tick` | 4 | nouveaux chunks demandés au plus par tick |
+| `world.trajectory.allow_api` | `true` | les mods peuvent demander le chargement d'un engin sans pilote |
+| `world.terrain.ground_estimate` | `true` | au-dessus du sol estimé plus la marge, une section non chargée est vide |
+| `world.terrain.ground_margin` | 96 | marge au-dessus du sol estimé, en blocs ; à monter sur un serveur aux tours hautes |
+
+Une dimension sans terrain (vide, espace) se déclare dans `axion-server-overrides.toml` :
+
+```toml
+[dimensions."monmod:orbite"]
+terrain = "none"
+```
+
+ou par son mod (`PhysicsService.setDimensionTerrain`, ou `{"schema": 3, "terrain": "none"}` dans
+`axion/dimensions/orbite.json`).
+
+## La vitesse maximale recommandée
+
+Mesurée le 2026-12-17 par `MesureVol` (contenu de développement, `AXION_MESURE_VOL`) : serveur dédié de
+développement, Overworld neuf (`normal`), Ryzen 7 5800X (8 cœurs, 16 fils), sans mod d'optimisation, distance
+d'affichage 10 ; le véhicule d'essai (un buggy de 388 kg), simulé par la physique, tenu à vitesse constante pendant 30 s
+sur une bande jamais générée, à 300 blocs, un joueur simulé au volant — un vrai joueur du serveur, que Minecraft suit
+et autour duquel il génère sa distance d'affichage, mais sans client. Réglages par défaut ci-dessus. « Bas » : le
+couloir se charge comme au ras du relief (estimation du sol coupée) ; « haut » : le vol sans terrain s'applique.
+La part de distance est celle parcourue sur celle d'un vol sans arrêt.
+
+| Vitesse | Bas : part de distance | Bas : arrêts | Haut : part de distance |
+|---|---|---|---|
+| 20 m/s (72 km/h) | 100 % | 0 | 100 % |
+| 40 m/s (144 km/h) | 99 % | 3 | 100 % |
+| 60 m/s (216 km/h) | 99 % | 2 | 99 % |
+| 80 m/s (288 km/h) | 99 % | 2 | 96 % |
+| 100 m/s (360 km/h) | 98 % | 2 | 87 % |
+| 120 m/s (432 km/h) | 94 % | 4 | 95 % |
+| 160 m/s (576 km/h) | 89 % | 21 | 69 % |
+
+Les premiers arrêts tombent dans les 80 premiers blocs : le véhicule d'essai part à pleine vitesse, sans accélérer, avant
+que son couloir soit chargé. En haut, aucun arrêt de la garde : la perte vient du serveur lui-même, dont les ticks
+s'allongent (95ᵉ centile de 47 à 109 ms de 100 à 160 m/s) pendant que Minecraft génère la distance d'affichage du
+joueur ; la cause précise n'est pas établie.
+
+**Recommandation, pour ce cas mesuré : 80 m/s (288 km/h)** en terrain neuf, sans mod d'optimisation, distance
+d'affichage 10 ; jusqu'à 120 m/s (432 km/h), le vol perd quelques pour cent de sa distance en arrêts brefs ; à 160 m/s
+(576 km/h), un dixième à un tiers. En terrain déjà généré : non mesuré en vol (la seule mesure est la latence, 1,2 à 1,4 s
+pour 192 colonnes déjà générées demandées d'un coup, ADR-212, tranche 1).
+
+**Non mesuré** : avec un vrai client (affichage, envoi des chunks), une autre machine, une distance d'affichage de 12 ou
+plus, plusieurs véhicules à la fois, des mods d'optimisation du monde (C2ME et ses portages), le mod de génération de
+Killian quand il sortira, un générateur de mod. Ces cas sont dits non mesurés tant qu'ils ne le sont pas ; le repère
+calculé de 130 à 195 km/h, distance 12, n'a pas été volé.

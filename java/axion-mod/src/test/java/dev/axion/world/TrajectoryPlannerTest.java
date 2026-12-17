@@ -167,6 +167,67 @@ class TrajectoryPlannerTest {
         assertEquals(List.of(10L, 10L, 10L), troisieme.arrivals());
     }
 
+    /** T-467 : le terrain de l'Overworld, sol estimé à 70 et marge 32 : vide à partir de 112 (ADR-212 D6). */
+    private static final TrajectoryPlanner.Terrain PLAINE = (colonne, bas, haut) -> UnloadedSections.voidSpan(
+            new UnloadedSections.Column(-4, 20, false, 70, 32), bas, haut);
+
+    private static Course vol(double y, double vx, double vy) {
+        return new Course(MONDE, 8, y, 8, vx, vy, 0, 0, 1.0, 1.0);
+    }
+
+    /** T-467 : très haut, aucune colonne n'est demandée ; le couloir compte sa marge verticale. */
+    @Test
+    void tresHautRienNEstDemande() {
+        Plan haut = new TrajectoryPlanner().plan(List.of(vol(250, 32, 0)), LARGE, 0, 0, AUCUN, PLAINE);
+        assertEquals(List.of(), haut.hold());
+        assertTrue(haut.voided() > 0, "les colonnes laissées vides se comptent : " + haut.voided());
+        // À 125, la marge de 8 blocs sous l'emprise (1 bloc) touche 116 : encore vide ; à 120, 111 : pleine.
+        assertEquals(List.of(), new TrajectoryPlanner().plan(List.of(vol(125, 0, 0)), LARGE, 0, 0, AUCUN, PLAINE)
+                .hold());
+        assertEquals(9, new TrajectoryPlanner().plan(List.of(vol(120, 0, 0)), LARGE, 0, 0, AUCUN, PLAINE).hold()
+                .size());
+    }
+
+    /** T-467 : à la descente, les colonnes où le couloir passe sous la marge sont demandées, les plus proches d'abord. */
+    @Test
+    void aLaDescenteLesDemandesReprennent() {
+        // De 250, à -20 m/s : sous 121 (112 + 8 + 1) après 6,45 s, soit au-delà de 8 + 32 · 6,45 = 214 blocs.
+        Plan descente = new TrajectoryPlanner().plan(List.of(vol(250, 32, -20)), LARGE, 0, 0, AUCUN, PLAINE);
+        assertFalse(descente.hold().isEmpty(), "la descente demande le terrain d'arrivée");
+        int premiere = descente.hold().get(0).x();
+        assertTrue(premiere >= 12 && premiere <= 14, "les premières colonnes sont celles d'arrivée : " + descente.hold());
+        assertFalse(descente.hold().contains(colonne(5, 0)), "pas celles du vol haut : " + descente.hold());
+        assertTrue(descente.hold().contains(colonne(20, 0)), "jusqu'à l'horizon : " + descente.hold());
+    }
+
+    /** T-467 : les colonnes vides ne prennent pas la place des pleines dans la borne par véhicule. */
+    @Test
+    void lesColonnesVidesNeComptentPasDansLaBorne() {
+        Plan borne = new TrajectoryPlanner().plan(List.of(vol(250, 32, -20)), new Limits(10.0, 6, 10000, 1000), 0, 0,
+                AUCUN, PLAINE);
+        assertEquals(6, borne.hold().size(), borne.hold().toString());
+        assertTrue(borne.hold().stream().allMatch(c -> c.x() >= 12), borne.hold().toString());
+    }
+
+    /**
+     * T-467 : un joueur à bord, rien ne se retire : Minecraft génère de toute façon le terrain sous lui, et le demander
+     * d'avance le prépare (ADR-212 Q5, mesuré par MesureVol).
+     */
+    @Test
+    void unJoueurABordNeRetireRien() {
+        Course aBord = new Course(MONDE, 8, 250, 8, 32, 0, 0, 0, 1.0, 1.0, true);
+        Plan plan = new TrajectoryPlanner().plan(List.of(aBord), LARGE, 0, 0, AUCUN, PLAINE);
+        assertFalse(plan.hold().isEmpty());
+        assertEquals(0, plan.voided());
+    }
+
+    /** T-467 : une dimension déclarée sans terrain ne fait rien charger. */
+    @Test
+    void sansTerrainRienNEstDemande() {
+        TrajectoryPlanner.Terrain vide = (colonne, bas, haut) -> true;
+        assertEquals(List.of(), new TrajectoryPlanner().plan(List.of(vol(64, 32, 0)), LARGE, 0, 0, AUCUN, vide).hold());
+    }
+
     /** Une valeur non finie du natif n'énumère rien de démesuré. */
     @Test
     void unEtatNonFiniNeCasseRien() {

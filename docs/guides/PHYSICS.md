@@ -39,8 +39,39 @@ charger à l'avance les chunks de sa course (R-646, ADR-212) : le serveur prolon
 ces chunks fassent tourner leurs entités ni leurs blocs. Les bornes `world.trajectory.chunks_per_vehicle`,
 `chunks_per_dimension` et `requests_per_tick` (`axion-server.toml`) laissent toujours les plus lointaines ; `0` à l'une
 d'elles coupe le chargement, et une simulation dégradée le réduit sans le couper. Siège quitté, plus rien n'est demandé,
-et les demandes expirent seules en deux secondes. Un véhicule plus rapide que la génération du terrain bute sur la
-section pleine. Les métriques `axion.world.trajectory.*` disent ce qui est tenu, arrivé et en retard.
+et les demandes expirent seules en deux secondes. Les métriques `axion.world.trajectory.*` disent ce qui est tenu,
+arrivé, laissé vide et en retard ; `/axion info <assembly>` dit l'horizon, le palier et les colonnes de l'assembly, et
+l'overlay `trajectory` (`/axion debug trajectory on`, en partie solo) trace le couloir : vert prêt, orange demandé,
+bleu laissé vide.
+
+**Le véhicule qui devance le terrain** (R-648) ne heurte pas la section pleine : quand son emprise l'atteindrait d'ici
+deux ticks, ses vitesses sont mises à zéro, son ensemble avec lui, sans choc ni dégât ; son conducteur lit « Le terrain
+devant n'est pas encore chargé », et la métrique `axion.world.trajectory.unready_stops` le compte. Le client qui
+prédit le véhicule ne sait pas ce que le serveur a prêt : l'arrêt lui arrive comme une correction.
+
+**Un engin sans pilote** — véhicule autonome, missile — fait charger sa trajectoire si son mod le demande
+(`Assembly.requestTrajectoryLoading(ticks)`, voir [API.md](API.md)), sous les mêmes bornes ; l'administrateur le
+refuse aux mods avec `world.trajectory.allow_api = false`.
+
+**Le vol sans terrain** (R-647, ADR-212 D6). Une section non chargée est **vide**, pas pleine, dans trois cas :
+
+1. hors de la hauteur de construction de la dimension (au-dessus de 319 ou sous -64 dans l'Overworld) ;
+2. dans une dimension **déclarée sans terrain** — une dimension du vide, une dimension spatiale —, par
+   `terrain = "none"` dans `[dimensions."<ns>:<chemin>"]` d'`axion-server-overrides.toml`, par
+   `PhysicsService.setDimensionTerrain`, ou par `"terrain": "none"` dans `axion/dimensions/<chemin>.json` au schéma 3
+   (`{"schema": 3, "terrain": "none"}`), dans cet ordre de priorité ; `/axion dimension` dit le terrain et sa source ;
+3. au serveur, **au-dessus du sol estimé** de sa colonne plus `world.terrain.ground_margin` blocs (96 par défaut) : le
+   générateur de la dimension estime la hauteur du sol sans rien générer (`world.terrain.ground_estimate`, vrai par
+   défaut). Un générateur de mod qui ne sait pas l'estimer perd ce cas pour sa dimension, dit au journal.
+
+Un engin qui vole assez haut ne bute donc sur rien. Sans joueur à bord, il ne fait rien charger ni générer à AXION, et
+à la descente, dès que son couloir passe sous la marge, les chunks d'arrivée se demandent, les plus proches d'abord.
+Avec un joueur à bord, Minecraft charge et génère de toute façon sa distance d'affichage à toute altitude, ce qu'AXION
+ne retient pas : le couloir se demande alors quand même, pour que ces chunks soient prêts à son arrivée — sans lui, la
+mesure a montré le véhicule ralenti par la génération de Minecraft (voir [FLIGHT.md](FLIGHT.md)). Autre limite : une
+construction plus haute que le sol estimé plus la marge, dans un chunk que rien n'a chargé, n'est pas vue — montez la
+marge sur un serveur aux tours hautes. Le client applique les cas 1 et 2, pas le 3 : au bord de sa
+distance d'affichage, il peut trouver plein ce que le serveur tient pour vide, et le corrige.
 
 Un corps ne naît que sur un sol **bâti et à jour** (R-644, ADR-197) : tant que la tuile de sa section, ou d'une
 section qu'il occupe, attend dans la file — cent assemblies posées d'un coup, un sol qui vient de changer —, sa

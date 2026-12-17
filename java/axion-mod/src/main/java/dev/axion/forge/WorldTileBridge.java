@@ -76,6 +76,9 @@ public final class WorldTileBridge implements SimCommandProvider {
     /** Les densités des fluides (ADR-213 D3) ; à chaque changement, les tuiles tenues se relisent. */
     private final dev.axion.physics.FluidDensityTable fluidDensities;
     private int fluidDensityVersion;
+    /** Le terrain des dimensions (ADR-212 D6) ; à chaque changement, les tuiles tenues se relisent. */
+    private final java.util.function.LongSupplier terrainVersion;
+    private long seenTerrainVersion;
 
     /**
      * Sections invalidées par les événements, en attente du tick. Un événement peut venir d'un
@@ -109,6 +112,8 @@ public final class WorldTileBridge implements SimCommandProvider {
      * @param assemblies assemblies dotées d'un corps, et leur vitesse
      * @param trace destination des tuiles de chaque tick
      * @param fluidDensities densités réglées des fluides (ADR-213 D3)
+     * @param unloaded ce qu'une section non chargée a de vide (ADR-212 D6)
+     * @param terrainVersion le numéro du réglage du terrain des dimensions, qui change avec lui
      */
     public WorldTileBridge(
             MinecraftServer server,
@@ -118,15 +123,19 @@ public final class WorldTileBridge implements SimCommandProvider {
             int tilesPerTick,
             AssemblyRuntime assemblies,
             TileTrace trace,
-            dev.axion.physics.FluidDensityTable fluidDensities) {
+            dev.axion.physics.FluidDensityTable fluidDensities,
+            UnloadedTerrain unloaded,
+            java.util.function.LongSupplier terrainVersion) {
         this.server = server;
+        this.terrainVersion = terrainVersion;
+        this.seenTerrainVersion = terrainVersion.getAsLong();
         this.fluidDensities = fluidDensities;
         this.fluidDensityVersion = fluidDensities.version();
         this.assemblies = assemblies;
         this.trace = trace;
         WorldTilePlanner planner = new WorldTilePlanner(tileRadius, tilesPerTick);
         WorldCollisionSource source =
-                new ForgeWorldCollisionSource(this::levelForId, materials, materialIndex, fluidDensities);
+                new ForgeWorldCollisionSource(this::levelForId, materials, materialIndex, fluidDensities, () -> unloaded);
         this.service = new WorldTileService(planner, source);
         MinecraftForge.EVENT_BUS.register(this);
     }
@@ -156,6 +165,12 @@ public final class WorldTileBridge implements SimCommandProvider {
         int densities = fluidDensities.version();
         if (densities != fluidDensityVersion) {
             fluidDensityVersion = densities;
+            service.invalidateHeld();
+        }
+        // ADR-212 D6 : une dimension déclarée sans terrain, ou qui ne l'est plus ; les sections tenues se relisent.
+        long terrains = terrainVersion.getAsLong();
+        if (terrains != seenTerrainVersion) {
+            seenTerrainVersion = terrains;
             service.invalidateHeld();
         }
         Map<AxionEntity, Double> speeds = new IdentityHashMap<>();

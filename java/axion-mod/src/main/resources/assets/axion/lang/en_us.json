@@ -215,5 +215,6 @@
   "axion.vehicle_item.world_border": "The vehicle would cross the world border.",
   "axion.vehicle_item.no_room": "Not enough room for this vehicle.",
   "axion.vehicle_item.too_many": "This dimension already holds %s vehicles or objects, the limit.",
-  "axion.vehicle_item.refused": "The world refused the vehicle."
+  "axion.vehicle_item.refused": "The world refused the vehicle.",
+  "axion.trajectory.terrain_not_ready": "The terrain ahead is not loaded yet: the vehicle stops."
 }

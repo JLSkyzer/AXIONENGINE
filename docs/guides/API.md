@@ -98,6 +98,24 @@ dynamiques réunis : la masse en kg, le centre de masse en coordonnées du monde
 dans le repère du monde (vide tant que l'assembly n'est pas simulée). `speedLimit()` et `massProperties()` se lisent au
 serveur sur le thread autoritatif.
 
+**Charger la trajectoire d'un engin sans pilote** (CAP-97, [ADR-212](../decisions/ADR-212.md) Q3). Un véhicule piloté par
+un joueur fait charger devant lui les chunks de sa course ; un engin sans pilote — véhicule autonome, missile, drone —
+le demande : `assembly.requestTrajectoryLoading(ticks)`, de 1 à `Assembly.MAX_TRAJECTORY_LOADING_TICKS` (1 200, une
+minute), rend vrai si le serveur l'accorde. La demande se renouvelle avant sa fin, ne survit pas à la sauvegarde, et
+`cancelTrajectoryLoading()` la retire ; les chunks tenus expirent alors seuls. Le serveur la refuse quand le chargement
+est coupé (`0` à une borne `world.trajectory.*`) ou que `world.trajectory.allow_api` vaut `false`. Mêmes bornes que les
+véhicules pilotés, au serveur sur le thread autoritatif :
+
+```java
+if (!missile.requestTrajectoryLoading(200)) {
+    // refusé par le serveur : le missile vole sans terrain chargé devant lui, et s'arrête devant une section non prête
+}
+```
+
+Le terrain d'une dimension se dit par `AxionApi.get().physics().setDimensionTerrain(dimension,
+Optional.of(DimensionTerrain.Terrain.NONE))` : une dimension sans terrain a ses sections non chargées vides (voir
+`PHYSICS.md`, « Le vol sans terrain ») ; `dimensionTerrain(level)` lit le terrain en vigueur et sa source.
+
 `assembly.rail()` donne les rails d'un véhicule qui en déclare ([ADR-218](../decisions/ADR-218.md) D10) : `bogies()`,
 chacun avec son nom, sur sa voie ou déraillé, sa vitesse, son parcours, la pente et la courbure sous lui ; `place()` le
 repose sur la voie la plus proche au prochain pas, `derail()` le fait dérailler. Au serveur, sur le thread autoritatif.

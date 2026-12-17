@@ -281,6 +281,22 @@ Chargement de la trajectoire, tranche 1 d'ADR-212 (amendement A128, CAP-35) :
   ensemble attaché (R-646) ; réglages `[world.trajectory]` d'`axion-server.toml`, `0` pour couper, métriques
   `axion.world.trajectory.*`.
 
+Chargement de la trajectoire, tranches 2 et 3 d'ADR-212 (amendements A172, A173 ; CAP-112, CAP-97) :
+
+- **Vol sans terrain** (R-647) : une section non chargée est vide hors de la hauteur de construction, dans une
+  dimension déclarée sans terrain (`terrain = "none"` : fichier du serveur, `PhysicsService.setDimensionTerrain`,
+  `axion/dimensions/*.json` au schéma 3) et, au serveur, au-dessus du sol que le générateur estime sans rien générer,
+  plus `world.terrain.ground_margin` ; très haut, rien ne se charge ; protocole 34, le terrain va au monde prédit.
+- **Le véhicule qui devance le terrain s'arrête sans choc** (R-648) devant une section non prête, son conducteur
+  prévenu ; métrique `axion.world.trajectory.unready_stops`.
+- **Un engin sans pilote** fait charger sa trajectoire quand son mod le demande (`Assembly.requestTrajectoryLoading`,
+  `world.trajectory.allow_api`).
+- **Diagnostic** : `/axion info` dit horizon, palier et colonnes ; `/axion dimension` le terrain ; overlay
+  `trajectory`.
+- **Guide « Voler loin et vite »** (FLIGHT, FR et EN, clôture d'ADR-212, A174) : la vitesse recommandée, mesurée en
+  vol avec ses conditions (80 m/s en terrain neuf, distance d'affichage 10, sans mod d'optimisation) ; un joueur à bord
+  garde son couloir au-dessus du sol estimé.
+
 Clôture d'ADR-208 (amendement A115) :
 
 - **Nom d'un axe traduisible** : `seats[].axes[].label`, clé de langue affichée à la montée à la place du nom.

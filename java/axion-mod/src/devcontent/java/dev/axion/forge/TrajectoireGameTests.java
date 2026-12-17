@@ -22,8 +22,12 @@ import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 /**
- * ADR-212, tranche 1 : le chargement de la trajectoire d'un véhicule piloté (CAP-35), dans l'End, loin de tout ce
- * qui est généré, où aucun joueur ni chunk d'apparition ne charge rien.
+ * ADR-212 : le chargement de la trajectoire d'un véhicule piloté (CAP-35), dans l'End, loin de tout ce qui est généré,
+ * où aucun joueur ni chunk d'apparition ne charge rien ; le vol sans terrain (CAP-112, R-647), le véhicule qui devance
+ * le terrain (Q2, R-648) et la demande d'un mod (CAP-97).
+ *
+ * <p>Les vols du lot {@link #SANS_SOL} coupent l'estimation du sol (cas 3 de D6) : à 250 blocs dans l'End, le couloir
+ * serait au-dessus du sol estimé et rien ne s'y chargerait, ce qu'un autre essai juge à part.
  */
 @GameTestHolder("axion")
 @PrefixGameTestTemplate(false)
@@ -42,7 +46,22 @@ public final class TrajectoireGameTests {
     private static final double VITESSE = 25.0;
     private static final double DISTANCE = 128.0;
 
+    /** Le lot des vols qui coupent l'estimation du sol, rétablie à sa fin. */
+    static final String SANS_SOL = "adr212_sans_sol";
+
+    private static boolean estimationAvant = true;
+
     private TrajectoireGameTests() {}
+
+    @net.minecraft.gametest.framework.BeforeBatch(batch = SANS_SOL)
+    public static void avantSansSol(ServerLevel monde) {
+        estimationAvant = TrajectoryRuntime.current().unloaded().estimateGround(false);
+    }
+
+    @net.minecraft.gametest.framework.AfterBatch(batch = SANS_SOL)
+    public static void apresSansSol(ServerLevel monde) {
+        TrajectoryRuntime.current().unloaded().estimateGround(estimationAvant);
+    }
 
     /**
      * T-464 : un chunk demandé dont le ticket est posé mais qui n'est pas là se répond absent, et sa section se bâtit
@@ -73,7 +92,7 @@ public final class TrajectoireGameTests {
      * T-465 : un véhicule piloté lancé vers un terrain jamais généré y vole sans rencontrer de chunk absent ; le siège
      * quitté, plus rien n'est tenu et les tickets expirent.
      */
-    @GameTest(template = "test/plancher", timeoutTicks = 600)
+    @GameTest(template = "test/plancher", batch = SANS_SOL, timeoutTicks = 600)
     public static void unVehiculePiloteChargeDevantLui(GameTestHelper helper) {
         ServerLevel end = helper.getLevel().getServer().getLevel(Level.END);
         ChunkPos base = new ChunkPos(DEPART_X >> 4, DEPART_Z >> 4);
@@ -135,6 +154,204 @@ public final class TrajectoireGameTests {
                             end.setChunkForced(base.x + dx, base.z + dz, false);
                         }
                     }
+                })
+                .thenSucceed();
+    }
+
+    /** {@return les arrêts devant une section non prête, comptés depuis le lancement du serveur (R-648)} */
+    private static long arrets() {
+        return dev.axion.diag.JavaMetrics.GLOBAL.counter(dev.axion.diag.TrajectoryMetrics.PREFIX + "unready_stops",
+                "count").value();
+    }
+
+    /** {@return la tuile d'une section, lue par une source qui applique le vol sans terrain du serveur} */
+    private static dev.axion.world.WorldCollisionSource.SectionTile tuile(ServerLevel level, UnloadedTerrain terrain,
+            int x, int y, int z) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        long dimension = DimensionId.of(level.dimension().location().toString());
+        return new ForgeWorldCollisionSource(id -> level, runtime::blockMaterials, runtime::physicsMaterialIndex,
+                runtime.fluidDensities(), () -> terrain).tileOf(dimension, x, y, z);
+    }
+
+    private static boolean vide(dev.axion.world.WorldCollisionSource.SectionTile tile) {
+        return tile.collision() instanceof dev.axion.world.WorldCollisionSource.CollisionShape.Boxes boxes
+                && boxes.boxes().length == 0;
+    }
+
+    /**
+     * T-468 : sans son chunk, une section est vide au-dessus et au-dessous de la hauteur de construction, et dans une
+     * dimension déclarée sans terrain ; pleine ailleurs. Avec son chunk, une section au-dessus de la hauteur de
+     * construction est vide (le point « à vérifier » du Contexte d'ADR-212).
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 100)
+    public static void horsDeLaHauteurEtSansTerrainLeVide(GameTestHelper helper) {
+        ServerLevel end = helper.getLevel().getServer().getLevel(Level.END);
+        ChunkPos loin = new ChunkPos(-1200, 1200);
+        helper.assertTrue(end.getChunkSource().getChunkNow(loin.x, loin.z) == null, "le chunk n'est pas là");
+        AxionRuntime runtime = RuntimeAccess.get();
+        UnloadedTerrain sansSol = new UnloadedTerrain(runtime.terrains()::none, false, 0);
+        helper.assertTrue(vide(tuile(end, sansSol, loin.x, end.getMaxSection(), loin.z)), "au-dessus : vide");
+        helper.assertTrue(vide(tuile(end, sansSol, loin.x, end.getMinSection() - 1, loin.z)), "au-dessous : vide");
+        helper.assertTrue(!vide(tuile(end, sansSol, loin.x, end.getMaxSection() - 1, loin.z)), "dedans : pleine");
+
+        String fin = end.dimension().location().toString();
+        runtime.terrains().setApi(fin, dev.axion.api.physics.DimensionTerrain.Terrain.NONE);
+        try {
+            helper.assertTrue(vide(tuile(end, sansSol, loin.x, 4, loin.z)), "sans terrain : vide");
+        } finally {
+            runtime.terrains().setApi(fin, null);
+        }
+        helper.assertTrue(!vide(tuile(end, sansSol, loin.x, 4, loin.z)), "le terrain rendu : pleine");
+        helper.assertTrue(end.getChunkSource().getChunkNow(loin.x, loin.z) == null, "rien n'a été chargé");
+
+        // Avec son chunk : la section au-dessus de la hauteur de construction de l'essai.
+        ServerLevel ici = helper.getLevel();
+        net.minecraft.core.BlockPos pos = helper.absolutePos(net.minecraft.core.BlockPos.ZERO);
+        helper.assertTrue(ici.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != null, "chunk là");
+        helper.assertTrue(vide(tuile(ici, UnloadedTerrain.SOLID, pos.getX() >> 4, ici.getMaxSection(), pos.getZ() >> 4)),
+                "chunk là, au-dessus de la hauteur de construction : vide");
+        helper.succeed();
+    }
+
+    /**
+     * T-468 : le sol estimé par le générateur (cas 3) ne génère ni ne charge rien ; une section au-dessus du sol plus
+     * la marge est vide, celle du sol pleine. Le coût d'une estimation est écrit au journal, mesuré.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 100)
+    public static void leSolEstimeNeGenereRien(GameTestHelper helper) {
+        ServerLevel monde = helper.getLevel().getServer().getLevel(Level.OVERWORLD);
+        AxionRuntime runtime = RuntimeAccess.get();
+        UnloadedTerrain estime = new UnloadedTerrain(runtime.terrains()::none, true, 32);
+        int colonnes = 0;
+        for (int i = 0; i < 16; i++) {
+            ChunkPos loin = new ChunkPos(40_000 + 7 * i, -40_000 - 3 * i);
+            helper.assertTrue(monde.getChunkSource().getChunkNow(loin.x, loin.z) == null, "pas là : " + loin);
+            int sol = -1;
+            for (int y = monde.getMaxSection() - 1; y >= monde.getMinSection(); y--) {
+                if (estime.section(monde, loin.x, y, loin.z) == dev.axion.world.UnloadedSections.Reason.SOLID) {
+                    sol = y;
+                    break;
+                }
+            }
+            helper.assertTrue(sol >= monde.getMinSection() && sol < monde.getMaxSection() - 1,
+                    "un sol estimé sous la hauteur de construction : section " + sol + " en " + loin);
+            helper.assertTrue(estime.section(monde, loin.x, monde.getMaxSection() - 1, loin.z)
+                    == dev.axion.world.UnloadedSections.Reason.ABOVE_GROUND, "le haut est vide : " + loin);
+            helper.assertTrue(!vide(tuile(monde, estime, loin.x, monde.getMinSection(), loin.z)),
+                    "le fond est plein : " + loin);
+            helper.assertTrue(monde.getChunkSource().getChunkNow(loin.x, loin.z) == null
+                    && !monde.hasChunk(loin.x, loin.z), "estimer ne charge ni ne génère : " + loin);
+            colonnes++;
+        }
+        long[] cout = estime.estimates();
+        org.slf4j.LoggerFactory.getLogger("axion").info("ADR-212 D6, mesure : {} colonnes estimées en {} µs, soit {} µs"
+                + " par colonne (neuf points)", cout[0], cout[1] / 1000, cout[0] == 0 ? 0 : cout[1] / 1000 / cout[0]);
+        helper.assertTrue(cout[0] == colonnes, "une estimation par colonne, gardée ensuite : " + cout[0]);
+        helper.succeed();
+    }
+
+    /**
+     * T-487 : une assembly lancée vers un chunk que rien ne fait charger s'arrête avant sa section, sans la heurter
+     * (ADR-212 Q2, R-648).
+     */
+    @GameTest(template = "test/plancher", batch = SANS_SOL, timeoutTicks = 400)
+    public static void unVehiculeQuiDevanceLeTerrainSArreteSansChoc(GameTestHelper helper) {
+        ServerLevel end = helper.getLevel().getServer().getLevel(Level.END);
+        int departX = -8008;
+        int departZ = 8008;
+        ChunkPos base = new ChunkPos(departX >> 4, departZ >> 4);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                end.setChunkForced(base.x + dx, base.z + dz, true);
+            }
+        }
+        ObservateursDeTest.declarer(end, new Vec3(departX, HAUTEUR - 60, departZ));
+        // Un chunk forcé porte ses voisins complets à deux chunks de lui (niveau 33), et d'autres tickets peuvent en
+        // tenir plus loin : le bord est le premier chunk absent devant le départ, cherché quand le départ est là.
+        double[] bord = new double[1];
+        AxionEntity[] vehicule = new AxionEntity[1];
+        long[] avant = new long[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(end.getChunkSource().getChunkNow(base.x, base.z) != null
+                        && end.isPositionEntityTicking(base.getWorldPosition()), "le départ est chargé"))
+                .thenExecute(() -> {
+                    int absent = base.x + 1;
+                    while (absent < base.x + 32 && end.getChunkSource().getChunkNow(absent, base.z) != null) {
+                        absent++;
+                    }
+                    helper.assertTrue(end.getChunkSource().getChunkNow(absent, base.z) == null,
+                            "un chunk absent devant le départ");
+                    bord[0] = absent * 16.0;
+                    vehicule[0] = AssembliesDeTest.poser(end, VEHICULE, new Vec3(departX, HAUTEUR, departZ),
+                            new float[] {0f, 0f, 0f, 1f});
+                })
+                .thenWaitUntil(() -> helper.assertTrue(vehicule[0] != null && vehicule[0].hasPhysicalBounds(),
+                        "le véhicule est simulé"))
+                .thenExecute(() -> {
+                    avant[0] = arrets();
+                    ForgeAxionApi.view(vehicule[0]).applyImpulse(new Vec3(388.0 * VITESSE, 0, 0), null);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(arrets() > avant[0], "arrêté devant le terrain : "
+                        + vehicule[0].position() + ", " + vehicule[0].currentVelocity(false)))
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    helper.assertTrue(vehicule[0].getBoundingBox().maxX <= bord[0],
+                            "il n'est pas entré dans la section non prête : " + vehicule[0].getBoundingBox().maxX
+                                    + " pour " + bord[0]);
+                    helper.assertTrue(Math.abs(vehicule[0].currentVelocity(false).x) < 1.0,
+                            "il ne roule plus vers elle : " + vehicule[0].currentVelocity(false));
+                    vehicule[0].discard();
+                    for (int dx = -1; dx <= 1; dx++) {
+                        for (int dz = -1; dz <= 1; dz++) {
+                            end.setChunkForced(base.x + dx, base.z + dz, false);
+                        }
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-488 : un mod demande le chargement de la trajectoire d'une assembly sans pilote (CAP-97, ADR-212 Q3) ; la
+     * demande retirée, plus rien n'est tenu pour elle.
+     */
+    @GameTest(template = "test/plancher", batch = SANS_SOL, timeoutTicks = 300)
+    public static void unModDemandeLeChargementDUnEnginSansPilote(GameTestHelper helper) {
+        ServerLevel end = helper.getLevel().getServer().getLevel(Level.END);
+        int departX = 8008;
+        int departZ = -8008;
+        ChunkPos base = new ChunkPos(departX >> 4, departZ >> 4);
+        end.setChunkForced(base.x, base.z, true);
+        ObservateursDeTest.declarer(end, new Vec3(departX, HAUTEUR - 60, departZ));
+        AxionEntity[] engin = new AxionEntity[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(end.getChunkSource().getChunkNow(base.x, base.z) != null
+                        && end.isPositionEntityTicking(base.getWorldPosition()), "le départ est chargé"))
+                .thenExecute(() -> engin[0] = AssembliesDeTest.poser(end, VEHICULE,
+                        new Vec3(departX + 8, HAUTEUR, departZ + 8), new float[] {0f, 0f, 0f, 1f}))
+                .thenWaitUntil(() -> helper.assertTrue(engin[0] != null && engin[0].hasPhysicalBounds(),
+                        "l'engin est simulé"))
+                .thenExecute(() -> {
+                    helper.assertTrue(TrajectoryRuntime.current().report(engin[0].getUUID()) == null,
+                            "sans pilote ni demande, rien");
+                    dev.axion.api.assembly.Assembly vue = ForgeAxionApi.view(engin[0]);
+                    try {
+                        vue.requestTrajectoryLoading(0);
+                        helper.fail("0 tick est refusé");
+                    } catch (IllegalArgumentException attendu) {
+                        // Hors bornes : refusé.
+                    }
+                    helper.assertTrue(vue.requestTrajectoryLoading(200), "le serveur l'accorde");
+                })
+                .thenWaitUntil(() -> {
+                    dev.axion.world.TrajectoryPlanner.Report vu = TrajectoryRuntime.current().report(engin[0].getUUID());
+                    helper.assertTrue(vu != null && vu.held() > 0, "ses colonnes sont tenues : " + vu);
+                })
+                .thenExecute(() -> ForgeAxionApi.view(engin[0]).cancelTrajectoryLoading())
+                .thenWaitUntil(() -> helper.assertTrue(TrajectoryRuntime.current().report(engin[0].getUUID()) == null,
+                        "la demande retirée, rien"))
+                .thenExecute(() -> {
+                    engin[0].discard();
+                    end.setChunkForced(base.x, base.z, false);
                 })
                 .thenSucceed();
     }

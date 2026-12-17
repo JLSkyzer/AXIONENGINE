@@ -221,6 +221,39 @@ public interface PhysicsService {
     }
 
     /**
+     * {@return ce que la dimension de ce monde a de terrain, et la source qui l'a dit (CAP-112, ADR-212 D6)} Sans réglage,
+     * {@link DimensionTerrain#DEFAULT}.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur.
+     *
+     * @param level le monde
+     */
+    default DimensionTerrain dimensionTerrain(Level level) {
+        Objects.requireNonNull(level, "level");
+        return DimensionTerrain.DEFAULT;
+    }
+
+    /**
+     * Dit qu'une dimension n'a pas de terrain, ou qu'elle en a, au nom de son mod (ADR-212 D6) : la source « API ». Le
+     * fichier de surcharges du serveur l'emporte sur elle, et elle sur le fichier {@code axion/dimensions/<chemin>.json}
+     * qu'un mod enregistre. Une section non chargée d'une dimension sans terrain est vide : un engin y vole sans
+     * faire charger ni générer. Les tuiles se relisent au tick suivant, et le client qui prédit reçoit le réglage avec
+     * l'échelle de sa dimension.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur seulement.
+     *
+     * @param dimension la dimension
+     * @param terrain le terrain ; vide : retirer ce que l'API avait posé
+     * @throws IllegalStateException sur un mauvais thread ou hors du serveur
+     * @throws UnsupportedOperationException si ce service ne règle rien
+     */
+    default void setDimensionTerrain(ResourceKey<Level> dimension, Optional<DimensionTerrain.Terrain> terrain) {
+        Objects.requireNonNull(dimension, "dimension");
+        Objects.requireNonNull(terrain, "terrain");
+        throw new UnsupportedOperationException("setDimensionTerrain : ce service ne règle pas le terrain");
+    }
+
+    /**
      * {@return les zones d'environnement d'une dimension, que les mods déclarent (ADR-214 D3, CAP-95)}
      *
      * <p>Thread : autoritatif (R-1755), au serveur seulement.

@@ -492,6 +492,40 @@ public interface Assembly {
         throw new UnsupportedOperationException("applyForce : cette assembly ne se pousse pas");
     }
 
+    /** Les ticks au plus d'une demande de chargement de trajectoire : une minute ; un mod la renouvelle. */
+    int MAX_TRAJECTORY_LOADING_TICKS = 1200;
+
+    /**
+     * Demande au serveur de charger la trajectoire de l'assembly comme celle d'un véhicule piloté, pendant {@code ticks}
+     * ticks (CAP-97, ADR-212 Q3) : un engin sans pilote — véhicule autonome, missile — fait charger devant lui les
+     * chunks de sa course prédite, les plus proches d'abord, sous les mêmes bornes que les véhicules pilotés
+     * ({@code world.trajectory.*}). La demande ne survit pas à la sauvegarde ; un mod qui la veut plus longue la
+     * renouvelle. Le serveur la refuse quand le chargement est coupé ({@code 0} à une borne) ou que
+     * {@code world.trajectory.allow_api} vaut {@code false}.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param ticks la durée, de 1 à {@value #MAX_TRAJECTORY_LOADING_TICKS}
+     * @return vrai si le serveur l'accorde
+     * @throws IllegalArgumentException hors de ces bornes
+     * @throws IllegalStateException chez un client
+     */
+    default boolean requestTrajectoryLoading(int ticks) {
+        throw new UnsupportedOperationException("requestTrajectoryLoading : cette assembly ne charge pas sa trajectoire");
+    }
+
+    /**
+     * Retire la demande de chargement de la trajectoire (ADR-212 Q3) ; les chunks qu'elle tenait expirent seuls. Sans
+     * effet sans demande.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @throws IllegalStateException chez un client
+     */
+    default void cancelTrajectoryLoading() {
+        throw new UnsupportedOperationException("cancelTrajectoryLoading : cette assembly ne charge pas sa trajectoire");
+    }
+
     /**
      * Fait tourner son corps racine d'un couple pendant le prochain pas physique, aux conditions de {@link #applyForce}
      * (ADR-183 D1).

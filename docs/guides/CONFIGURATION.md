@@ -363,6 +363,14 @@ alors ignorée (R-1830).
 | `chunks_per_vehicle` | entier | `64` | `0..1024` | non | non | Chunks tenus au plus devant un véhicule piloté, les plus proches d'abord ; 0 : aucun. |
 | `chunks_per_dimension` | entier | `256` | `0..8192` | non | non | Chunks tenus au plus par dimension, tous véhicules confondus, les plus proches d'abord ; 0 : aucun. |
 | `requests_per_tick` | entier | `4` | `0..64` | non | non | Nouveaux chunks demandés au plus par tick, tous véhicules confondus ; 0 : aucun. |
+| `allow_api` | booléen | `true` | `true \| false` | non | non | Accorde aux mods qui le demandent le chargement de la trajectoire d'un engin sans pilote (CAP-97). |
+
+### `[world.terrain]`
+
+| Option | Type | Défaut | Domaine | Chaud | Serveur | Description |
+|---|---|---|---|---|---|---|
+| `ground_estimate` | booléen | `true` | `true \| false` | non | non | Tient pour vide une section non chargée au-dessus du sol que le générateur de la dimension estime, marge comprise. |
+| `ground_margin` | entier | `96` | `0..1024` | non | non | Marge au-dessus du sol estimé, en blocs, pour arbres, structures et constructions. |
 
 ## `axion-server-overrides.toml`
 

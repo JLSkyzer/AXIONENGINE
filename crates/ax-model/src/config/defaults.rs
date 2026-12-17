@@ -850,4 +850,12 @@ pub const SERVER: &[ConfigOption] = &[
         .en("Most chunks held per dimension, all vehicles together, nearest first; 0: none."),
     i("world.trajectory.requests_per_tick", 4, 0, 64, "Nouveaux chunks demandés au plus par tick, tous véhicules confondus ; 0 : aucun.")
         .en("Most new chunks requested per tick, all vehicles together; 0: none."),
+    b("world.trajectory.allow_api", true, "Accorde aux mods qui le demandent le chargement de la trajectoire d'un engin sans pilote (CAP-97).")
+        .en("Grants mods that ask for it the loading of a pilotless craft's trajectory (CAP-97)."),
+
+    // [world.terrain] — ADR-212 D6 : le vol sans terrain, cas 3 (une section non chargée au-dessus du sol estimé).
+    b("world.terrain.ground_estimate", true, "Tient pour vide une section non chargée au-dessus du sol que le générateur de la dimension estime, marge comprise.")
+        .en("Treats an unloaded section above the ground the dimension's generator estimates, margin included, as empty."),
+    i("world.terrain.ground_margin", 96, 0, 1024, "Marge au-dessus du sol estimé, en blocs, pour arbres, structures et constructions.")
+        .en("Margin above the estimated ground, in blocks, for trees, structures and buildings."),
 ];
