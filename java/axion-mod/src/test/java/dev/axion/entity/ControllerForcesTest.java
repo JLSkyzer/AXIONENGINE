@@ -189,10 +189,12 @@ class ControllerForcesTest {
             v.source("body.pitch");
             v.body();
         };
-        // Un premier passage chauffe la résolution des noms et le code, sans trame lente.
-        ControllerRunner reel = new ControllerRunner(new ControllerRunner.Limits(10_000_000, 1), System::nanoTime);
+        // Un premier passage chauffe la résolution des noms et le code, sans trame lente — par un autre exécuteur, au
+        // budget large : sa vue n'a pas de trame et ses classes se chargent, ce passage ne doit rien désactiver.
         VehicleSnapshot chaude = vue();
-        reel.run(List.of(controleur("grue:lecteur", lit)), chaude, CORPS);
+        new ControllerRunner(new ControllerRunner.Limits(10_000_000_000L, 1000), System::nanoTime)
+                .run(List.of(controleur("grue:lecteur", lit)), chaude, CORPS);
+        ControllerRunner reel = new ControllerRunner(new ControllerRunner.Limits(10_000_000, 1), System::nanoTime);
         VehicleSnapshot vue = new VehicleSnapshot(0, 0, 0, DriverInput.NONE, List.of(), 0.0, List.of(), new double[0],
                 List.of(Parameters.ENGINE_TORQUE), new double[] {0})
                 .withSources(lecteur.at(() -> lente));

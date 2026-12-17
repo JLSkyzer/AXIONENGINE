@@ -1309,28 +1309,28 @@ class DefinitionSchemaTest {
 
     @Test
     @DisplayName("ADR-214 D1 : au schéma 15, env.* et body.airspeed|angle_of_attack|sideslip existent ; au 13, refusés")
-    void lesSourcesDeLAirAuSchema14() {
+    void lesSourcesDeLAirAuSchema15() {
         String piste = "{\"node\": \"body\", \"channel\": \"rotation\", \"axis\": \"x\", \"source\": \"%s\"}";
         for (String source : List.of("env.wind_x", "env.wind_y", "env.wind_z", "env.wind_speed", "env.air_density",
                 "env.air_temperature", "body.airspeed", "body.angle_of_attack", "body.sideslip",
                 "body.chassis.airspeed")) {
-            for (int schema : new int[] {13, 14}) {
+            for (int schema : new int[] {14, 15}) {
                 JsonObject root = grue();
                 root.addProperty("schema", schema);
                 JsonArray une = new JsonArray();
                 une.add(JsonParser.parseString(String.format(piste, source)));
                 root.add("procedural", une);
-                if (schema == 14) {
+                if (schema == 15) {
                     assertDoesNotThrow(() -> read(root), source + " au schéma 15");
                 } else {
                     DefinitionException refus = assertThrows(DefinitionException.class, () -> read(root),
-                            source + " au schéma 13");
+                            source + " au schéma 14");
                     assertTrue(refus.path().startsWith("$.procedural["), refus.path());
                 }
             }
         }
         JsonObject inconnu = grue();
-        inconnu.addProperty("schema", 14);
+        inconnu.addProperty("schema", 15);
         JsonArray une = new JsonArray();
         une.add(JsonParser.parseString(String.format(piste, "env.humidity")));
         inconnu.add("procedural", une);
