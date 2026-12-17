@@ -42,6 +42,7 @@ import net.minecraft.world.level.Level;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import org.joml.Quaternionf;
 import org.slf4j.Logger;
@@ -490,9 +491,18 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             return;
         }
         EntityMetrics.GLOBAL.left();
-        // ADR-187 D1 : sa disparition se dit avant que son corps soit rendu, l'assembly encore lisible.
-        AssemblyEvents.removed(assembly);
         releaseBody(assembly, assembly.getRemovalReason() != null, assembly.getRemovalReason() == null);
+    }
+
+    /**
+     * Un monde qui se ferme en cours de partie — une dimension qu'un mod décharge — ne retire pas ses entités : ses
+     * assemblies sont dites déchargées aux mods (R-1777). À l'arrêt du serveur, elles le sont avant que ce pont ferme.
+     */
+    @SubscribeEvent
+    public void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof net.minecraft.server.level.ServerLevel level) {
+            AssemblyEvents.closed(level);
+        }
     }
 
     /**

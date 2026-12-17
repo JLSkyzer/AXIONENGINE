@@ -73,7 +73,7 @@ registrar.registerAssemblyListener(new AssemblyListener() {
 
     @Override
     public void removed(Assembly assembly, Cause cause) {
-        // DESTROYED, UNLOADED (its chunk unloads) or LEFT_DIMENSION; the assembly is still readable
+        // DESTROYED, UNLOADED (its chunk unloads, its world closes) or LEFT_DIMENSION; still readable
     }
 
     @Override
@@ -106,6 +106,12 @@ registrar.registerDriverInputListener(new DriverInputListener() {
   anything is computed: with no impact listener, the engine computes nothing more.
 - The driver listener **observes**. To act on the vehicle, use a controller or a variable ([Tune](regler.md)), which are
   predicted at the driver: an input changed here would not be, and the driver would be corrected in a loop.
+- **Every exit is told once and only once**, with its cause: `DESTROYED` (`/kill`, `remove()`, killed or removed),
+  `UNLOADED` (its chunk unloads, the player carrying it leaves, its world closes — server stop included) or
+  `LEFT_DIMENSION`. So every `added` gets its `removed`: a registry can rely on it.
+- An assembly the server merely stops tracking has not left: no `removed`, and no `added` when it is tracked again.
+- On `UNLOADED` by its chunk, its data is already written to disk and its simulation body is released: read it, but
+  write its data when it changes, not there.
 - An assembly that changes world is told `LEFT_DIMENSION`, then `CREATED` in the other: its UUID recognises it.
 
 ## Content events

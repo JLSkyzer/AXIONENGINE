@@ -25,7 +25,10 @@ public interface AssemblyListener {
         LOADED,
         /** Tuée ou retirée. */
         DESTROYED,
-        /** Son chunk se décharge, ou le joueur qui la gardait s'en va ; elle reviendra relue. */
+        /**
+         * Son chunk se décharge, le joueur qui la gardait s'en va, ou son monde se ferme — arrêt du serveur compris ;
+         * elle reviendra relue.
+         */
         UNLOADED,
         /** Elle quitte son monde pour un autre. */
         LEFT_DIMENSION
@@ -42,6 +45,12 @@ public interface AssemblyListener {
 
     /**
      * L'assembly quitte son monde. Elle y est encore lisible.
+     *
+     * <p>Toute sortie est dite une fois et une seule, quelle que soit sa voie : chaque {@link #added} a son
+     * {@code removed}. Une assembly que le serveur cesse seulement de suivre n'est pas sortie. À {@link Cause#UNLOADED}
+     * par son chunk, ses données sont déjà écrites sur le disque et son corps de simulation est rendu : les modifier là
+     * ne les garde pas. Par un changement de monde, {@link Cause#LEFT_DIMENSION} vient avant le {@link Cause#CREATED} de
+     * l'autre monde.
      *
      * @param assembly l'assembly
      * @param cause {@link Cause#DESTROYED}, {@link Cause#UNLOADED} ou {@link Cause#LEFT_DIMENSION}

@@ -518,13 +518,13 @@ public final class PersistanceGameTests {
      * tronçon que la carte des tronçons tient suivi sans le faire tourner, remis à tourner, changerait les tests voisins
      * qui le partagent.
      */
-    private static FullChunkStatus statut(ServerLevel level, ChunkPos troncon) {
+    static FullChunkStatus statut(ServerLevel level, ChunkPos troncon) {
         return level.isPositionEntityTicking(troncon.getWorldPosition())
                 ? FullChunkStatus.ENTITY_TICKING : FullChunkStatus.FULL;
     }
 
     /** Dit au gestionnaire d'entités à quel point un tronçon est accessible, comme le fait la carte des tronçons. */
-    private static void suivre(ServerLevel level, ChunkPos troncon, FullChunkStatus acces) {
+    static void suivre(ServerLevel level, ChunkPos troncon, FullChunkStatus acces) {
         try {
             Field champ = ServerLevel.class.getDeclaredField("entityManager");
             champ.setAccessible(true);

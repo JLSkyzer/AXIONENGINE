@@ -543,6 +543,8 @@ public final class AxionForgeEntrypoint {
      */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onServerStopping(ServerStoppingEvent event) {
+        // R-1777 : les assemblies encore au monde sont dites déchargées, tant que tout se lit encore.
+        AssemblyEvents.serverStopping();
         // C-38/C-40 : débrancher les fournisseurs et le puits avant de couper le serveur.
         runtime.clearCommandProviders();
         AxionNetwork.onServerStopping();
@@ -588,6 +590,7 @@ public final class AxionForgeEntrypoint {
      */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onServerStopped(ServerStoppedEvent event) {
+        AssemblyEvents.serverStopped();
         JournalBridge.stop();
     }
 

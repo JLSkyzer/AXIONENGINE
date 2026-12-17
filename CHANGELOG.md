@@ -10,6 +10,9 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- `AssemblyListener.removed` dit toute sortie d'une assembly, une fois : elle n'était pas appelée au déchargement
+  ordinaire d'un tronçon, ni à l'arrêt du serveur, ni pour une assembly cachée qu'on retirait. Par un portail,
+  `LEFT_DIMENSION` vient désormais avant le `CREATED` de l'autre monde (ADR-187, amendement A180).
 - L'échelle des distances voit tout voisin de la dimension : un engin à moins de `near` blocs d'un autre engin d'une autre
   grappe de simulation, ou d'un sol que nulle tuile de collision ne pose, reste à 1 bloc = 1 mètre. Avec `near` = 2 000,
   deux engins à 500 blocs avaient chacun l'échelle entière. Le relief des chunks chargés part au natif (opcode

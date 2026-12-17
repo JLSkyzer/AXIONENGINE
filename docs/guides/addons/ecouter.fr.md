@@ -74,7 +74,7 @@ registrar.registerAssemblyListener(new AssemblyListener() {
 
     @Override
     public void removed(Assembly assembly, Cause cause) {
-        // DESTROYED, UNLOADED (son chunk se décharge) ou LEFT_DIMENSION ; l'assembly est encore lisible
+        // DESTROYED, UNLOADED (son chunk se décharge, son monde se ferme) ou LEFT_DIMENSION ; encore lisible
     }
 
     @Override
@@ -108,6 +108,13 @@ registrar.registerDriverInputListener(new DriverInputListener() {
 - L'écouteur du conducteur **observe**. Pour agir sur le véhicule, utilise un contrôleur ou une variable
   ([Régler](regler.md)), qui sont prédits chez le conducteur : une entrée modifiée ici ne le serait pas, et il serait
   corrigé en boucle.
+- **Chaque sortie est dite une fois et une seule**, avec sa cause : `DESTROYED` (`/kill`, `remove()`, tuée ou retirée),
+  `UNLOADED` (son chunk se décharge, le joueur qui l'emporte s'en va, son monde se ferme — l'arrêt du serveur compris)
+  ou `LEFT_DIMENSION`. Chaque `added` a donc son `removed` : un registre peut s'y fier.
+- Une assembly que le serveur cesse seulement de suivre n'est pas sortie : ni `removed`, ni `added` quand il la suit de
+  nouveau.
+- À `UNLOADED` par son chunk, ses données sont déjà écrites sur le disque et son corps de simulation est rendu : lis-la,
+  mais écris ses données quand elles changent, pas là.
 - Une assembly qui change de monde est dite `LEFT_DIMENSION`, puis `CREATED` dans l'autre : son UUID la reconnaît.
 
 ## Les événements de contenu

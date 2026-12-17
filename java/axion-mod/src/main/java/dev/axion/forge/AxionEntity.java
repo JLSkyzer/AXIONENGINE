@@ -53,6 +53,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -6720,6 +6721,50 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 LOGGER.warn("AXION : assembly {}, données personnalisées — {}", getUUID(), problem));
         // §22.2 : le corps sera recréé avec l'orientation sauvegardée (identité si absente).
         bodyRotation.set(AssemblyTags.rotation(stored));
+    }
+
+    /**
+     * Le rappel par lequel passe tout retrait d'une entité ({@code setRemoved}, final) : enveloppé au serveur, pour
+     * dire la sortie de l'assembly (ADR-187 D1, R-1777). {@code EntityLeaveLevelEvent} ne le dit pas : Forge l'émet à la
+     * fin du suivi, qu'un tronçon qui se décharge perd avant que la raison du retrait soit posée.
+     */
+    @Override
+    public void setLevelCallback(EntityInLevelCallback callback) {
+        if (level().isClientSide()) {
+            super.setLevelCallback(callback);
+            return;
+        }
+        super.setLevelCallback(new EntityInLevelCallback() {
+            @Override
+            public void onMove() {
+                callback.onMove();
+            }
+
+            @Override
+            public void onRemove(RemovalReason reason) {
+                // Avant le monde et avant le corps : l'assembly se lit encore.
+                AssemblyEvents.removed(AxionEntity.this);
+                callback.onRemove(reason);
+            }
+        });
+    }
+
+    /** L'assembly d'un autre monde dont celle-ci est la copie, jusqu'à ce que son entrée soit dite. */
+    private AxionEntity originalElsewhere;
+
+    @Override
+    public void restoreFrom(Entity original) {
+        super.restoreFrom(original);
+        if (!level().isClientSide() && original instanceof AxionEntity assembly && assembly.level() != level()) {
+            originalElsewhere = assembly;
+        }
+    }
+
+    /** {@return l'assembly d'un autre monde que celle-ci recopie, ou {@code null} ; rendue une fois} */
+    AxionEntity takeOriginalElsewhere() {
+        AxionEntity original = originalElsewhere;
+        originalElsewhere = null;
+        return original;
     }
 
     /**

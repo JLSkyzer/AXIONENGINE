@@ -518,7 +518,9 @@ public final class EchelleDInstanceGameTests {
                     dev.axion.api.attach.AttachResult corde = ForgeAxionApi.view(paire[0]).attachments()
                             .attach("avant", ForgeAxionApi.view(paire[1]), "arriere", "rope");
                     helper.assertTrue(corde.attached(), "attachée : " + corde.message());
-                    taille[0] = taille(paire[0]);
+                    // La hauteur seule : la corde, tendue par la réduction, peut faire pivoter le maillon, et un lacet de
+                    // 13 degrés élargit sa boîte alignée sur les axes de 19 % sans rien changer à sa taille.
+                    taille[0] = paire[0].getBoundingBox().getYsize();
                     paire[0].setScale(0.5);
                 })
                 .thenWaitUntil(() -> helper.assertTrue(tient(paire[0], maillon + "#scale=0.5"),
@@ -526,8 +528,8 @@ public final class EchelleDInstanceGameTests {
                 .thenIdle(10)
                 .thenExecute(() -> {
                     helper.assertTrue(paire[0].hasPhysicalBounds() && !paire[0].isInert(), "le premier est simulé");
-                    helper.assertTrue(Math.abs(taille(paire[0]) / taille[0] - 0.5) < 0.05,
-                            "le premier est à la moitié : " + taille(paire[0]) / taille[0]);
+                    double hauteur = paire[0].getBoundingBox().getYsize() / taille[0];
+                    helper.assertTrue(Math.abs(hauteur - 0.5) < 0.05, "le premier est à la moitié : " + hauteur);
                     helper.assertTrue(paire[1].scale() == 1.0 && tient(paire[1], maillon),
                             "l'autre garde son échelle : " + paire[1].scale() + ", lit " + paire[1].compiledId());
                     var attaches = ForgeAxionApi.view(paire[0]).attachments().list();

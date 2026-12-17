@@ -9,9 +9,12 @@ import dev.axion.physics.PhysicsEvent;
 import dev.axion.physics.PhysicsEventCodes;
 import dev.axion.seat.VehicleInput;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -20,6 +23,13 @@ import net.minecraft.world.phys.Vec3;
  * {@link ContentListeners}.
  */
 final class AssemblyEvents {
+
+    /**
+     * Les assemblies du serveur dont l'entrée est dite et pas encore la sortie : une sortie ne se dit qu'une fois, par
+     * quelque voie qu'elle vienne (R-1777), et à la fermeture d'un monde ce sont elles qui restent à dire. Thread du
+     * serveur.
+     */
+    private static final Set<AxionEntity> PRESENT = new LinkedHashSet<>();
 
     private AssemblyEvents() {}
 
@@ -30,6 +40,15 @@ final class AssemblyEvents {
      * @param loaded vrai si elle est relue d'une sauvegarde, faux si elle apparaît
      */
     static void added(AxionEntity assembly, boolean loaded) {
+        // La copie d'une assembly d'un autre monde : par un portail, Minecraft l'ajoute avant de retirer l'originale,
+        // dont le départ se dit d'abord.
+        AxionEntity left = assembly.takeOriginalElsewhere();
+        if (left != null) {
+            gone(left, AssemblyListener.Cause.LEFT_DIMENSION);
+        }
+        if (!PRESENT.add(assembly)) {
+            return;
+        }
         var listeners = ContentListeners.assemblyListeners();
         if (listeners.isEmpty()) {
             return;
@@ -40,18 +59,55 @@ final class AssemblyEvents {
     }
 
     /**
-     * Une assembly quitte un monde (ADR-187 D1).
+     * Minecraft retire une assembly d'un monde (ADR-187 D1) : tronçon déchargé, tuée, retirée, partie.
      *
-     * @param assembly l'assembly, encore lisible
+     * @param assembly l'assembly, sa raison de retrait posée, encore lisible
      */
     static void removed(AxionEntity assembly) {
-        var listeners = ContentListeners.assemblyListeners();
         Entity.RemovalReason reason = assembly.getRemovalReason();
-        if (listeners.isEmpty() || reason == null) {
+        if (reason != null) {
+            gone(assembly, removalCause(reason));
+        }
+    }
+
+    /**
+     * Un monde se ferme sans que Minecraft en retire les entités : ses assemblies sont dites déchargées.
+     *
+     * @param level le monde
+     */
+    static void closed(Level level) {
+        for (AxionEntity assembly : List.copyOf(PRESENT)) {
+            if (assembly.level() == level) {
+                gone(assembly, AssemblyListener.Cause.UNLOADED);
+            }
+        }
+    }
+
+    /**
+     * Le serveur s'arrête : ses assemblies sont dites déchargées tant qu'elles se lisent entières, avant la dernière
+     * sauvegarde du monde.
+     */
+    static void serverStopping() {
+        for (AxionEntity assembly : List.copyOf(PRESENT)) {
+            gone(assembly, AssemblyListener.Cause.UNLOADED);
+        }
+    }
+
+    /** Le serveur est arrêté : rien n'en reste pour le suivant. */
+    static void serverStopped() {
+        PRESENT.clear();
+    }
+
+    private static void gone(AxionEntity assembly, AssemblyListener.Cause cause) {
+        // Retirée avant l'appel : un écouteur qui retire l'assembly qu'on lui dit partie ne la fait pas redire.
+        if (!PRESENT.remove(assembly)) {
+            return;
+        }
+        var listeners = ContentListeners.assemblyListeners();
+        if (listeners.isEmpty()) {
             return;
         }
         Assembly view = ForgeAxionApi.view(assembly);
-        AssemblyListener.Cause cause = removalCause(reason);
         ContentListeners.notify(listeners, listener -> listener.removed(view, cause), "la disparition d'une assembly");
     }
 
