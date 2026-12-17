@@ -155,4 +155,26 @@ class EntityImpactsTest {
         assertEquals(10.0, impact.velocityChange(0.0)[0], 1e-12);
         assertEquals(10.0, impact.velocityChange(-5.0)[0], 1e-12);
     }
+
+    @Test
+    void unEtreVivantPeseSonVolumeALaDensiteReglee() {
+        assertEquals(81.0, EntityImpacts.proxyMassOf(0.6 * 1.8 * 0.6, 125.0), 1e-9, "la boite d'un joueur");
+        assertEquals(EntityImpacts.MAX_PROXY_MASS, EntityImpacts.proxyMassOf(64.0, 125.0), "borne haute");
+        assertEquals(EntityImpacts.MIN_MASS, EntityImpacts.proxyMassOf(0.001, 125.0), "borne basse");
+        assertEquals(EntityImpacts.MIN_MASS, EntityImpacts.proxyMassOf(Double.NaN, 125.0));
+        assertEquals(0.0, EntityImpacts.proxyMassOf(1.0, 0.0), "densite nulle : un mur");
+        assertEquals(0.0, EntityImpacts.proxyMassOf(1.0, Double.NaN));
+    }
+
+    @Test
+    void uneEntiteDeMasseFinieRecoitLImpulsionEchangee() {
+        EntityImpacts.Impact choc =
+                EntityImpacts.gather(List.of(impulsion(1, 90, 200.0f, VERS_X, 1.0f, 340.0f))).get(0);
+        double[] recu = choc.exchangedVelocityChange(100.0);
+        assertEquals(2.0, Math.sqrt(recu[0] * recu[0] + recu[1] * recu[1] + recu[2] * recu[2]), 1e-6,
+                "J / m, sans la masse de l'assembly");
+        assertEquals(200.0, Math.sqrt(Math.pow(choc.exchangedVelocityChange(0.0)[0], 2)
+                + Math.pow(choc.exchangedVelocityChange(0.0)[1], 2)
+                + Math.pow(choc.exchangedVelocityChange(0.0)[2], 2)), 1e-6, "masse nulle ramenee a la borne basse");
+    }
 }

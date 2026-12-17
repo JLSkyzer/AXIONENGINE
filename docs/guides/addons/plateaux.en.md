@@ -17,8 +17,10 @@ the collision reads its colliders.
 - **Push**: an assembly moving into a player pushes them out, at 10 m/s at most (`physics.push_speed_max`), without putting them into a
   block: pinned against a wall, they stay against it and the client log says so. A player weighs 80 kg (`physics.player_proxy_mass`):
   what hits them keeps some momentum, instead of stopping dead as against a wall.
-- Other entities (mobs, items) are stopped and carried on the server. While carried, they weigh like a player
-  (`physics.player_proxy_mass`): a loaded vehicle accelerates a little slower, without being stopped.
+- Other entities (mobs, items) are stopped and carried on the server. While carried, a living creature weighs **its volume**
+  (`physics.entity_density`: a pig 91 kg, a horse 390, [ADR-210](../../decisions/ADR-210.md)), anything else weighs like a
+  player (`physics.player_proxy_mass`): a loaded vehicle accelerates slower, without being stopped, and a heavy animal loads
+  its suspension.
 - **The weight goes to the body that carries you**, whichever it is: standing on a hinged arm, on a bridge or a platform joined to
   the vehicle, you lower it as far as its spring, motor or controller lets you, and it comes back up when you step off. As long as
   the server recognises the support, the weight applies, even if the place it knows hovers slightly above the body (a player judged
@@ -73,6 +75,7 @@ registrar.registerCarryListener(new CarryListener() {
 | `physics.player_carry` | `true` | everything above; `false` gives back the old game |
 | `physics.push_speed_max` | `10` | the speed at which an assembly pushes a player, in m/s |
 | `physics.player_proxy_mass` | `80` | the player's mass for physics, in kg; `0`: a wall |
+| `physics.entity_density` | `125` | the density of another living creature, in kg per m³ of its box; `0`: a wall, and a player's mass when carried |
 | `physics.carry_max_entities` | `64` | the cap on entities, players excepted, carried by one assembly |
 | `net.carry_tolerance` | `0.25` | the gap at which the server recognises a player on an assembly, in blocks |
 

@@ -45,6 +45,7 @@ ignored (R-1830).
 | `player_carry` | boolean | `true` | `true \| false` | no | yes | Entities and players are stopped by an assembly's colliders, and a player standing on one is carried. |
 | `carry_max_entities` | integer | `64` | `0..1024` | no | yes | Maximum number of entities, players excepted, that one assembly carries; snapshots tell other players about them along with players. |
 | `player_proxy_mass` | float | `80.0` | `0.0..6000.0` | no | yes | Mass the physics lends a player, in kg: they weigh on what they touch and slow what hits them; 0: infinite mass, a wall. |
+| `entity_density` | float | `125.0` | `0.0..1000.0` | no | yes | Density lent to a living creature, players excepted, in kg per m³ of its box: its mass when an assembly hits or carries it; 0: a wall, and a player's mass when carried. |
 | `push_speed_max` | float | `10.0` | `0.0..100.0` | no | yes | Highest speed, in m/s, at which an assembly moving into a player pushes them out. |
 
 ### `[damage]`

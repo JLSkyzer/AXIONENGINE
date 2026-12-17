@@ -45,6 +45,7 @@ alors ignorée (R-1830).
 | `player_carry` | booléen | `true` | `true \| false` | non | oui | Les entités et les joueurs sont arrêtés par les colliders d'une assembly, et un joueur debout dessus est porté. |
 | `carry_max_entities` | entier | `64` | `0..1024` | non | oui | Nombre maximal d'entités, hors joueurs, qu'une assembly porte ; les snapshots les disent aux autres joueurs avec les joueurs. |
 | `player_proxy_mass` | flottant | `80.0` | `0.0..6000.0` | non | oui | Masse prêtée au joueur par la physique, en kg : il pèse sur ce qu'il touche et ralentit ce qui le heurte ; 0 : masse infinie, un mur. |
+| `entity_density` | flottant | `125.0` | `0.0..1000.0` | non | oui | Masse volumique prêtée à un être vivant, joueurs exceptés, en kg par m³ de sa boîte : sa masse quand une assembly le heurte ou le porte ; 0 : un mur, et la masse d'un joueur quand il est porté. |
 | `push_speed_max` | flottant | `10.0` | `0.0..100.0` | non | oui | Vitesse la plus grande, en m/s, à laquelle une assembly qui avance dans un joueur le repousse. |
 
 ### `[damage]`

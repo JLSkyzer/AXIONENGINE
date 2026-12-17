@@ -4720,8 +4720,13 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       périphérique du client (manette de jeu, manche, volant) — la liste des sources d'un axe est fermée (ADR-160 D5)
     · non essayé à la clôture : un véhicule mené au levier qui remorque ; coût (temps, octets) non mesuré ; `--levier` non
       rejoué depuis la clôture
-    · à traiter après le chantier 3 : les êtres vivants sont des murs de masse infinie (un cheval fait pivoter un
-      véhicule, mesuré le 2026-12-17) — leur donner une masse finie tirée du volume (nouvel ADR, amende ADR-178 D6)
+    · **fait** le 2026-12-17 (ADR-210, A119) : les êtres vivants ne sont plus des murs de masse infinie — masse tirée du
+      volume (`physics.entity_density`, 125 kg/m³). Restent à éprouver : un client distant (prédiction contre un animal
+      poussé), et à décider : la masse des bateaux et wagonnets, restés des murs
+  - [ ] défaut constaté en mesurant ADR-210 : `physics.mass` (paramètre, ADR-167 D6, masse du carburant d'ADR-176) n'atteint
+    pas la physique d'une assembly à un seul corps (`ax-ffi/src/definition.rs`, aucune masse d'assembly à répartir)
+  - [ ] GameTest `unGroupeTiersNeHeurteQueCeQueSonFichierNomme` instable : rouge deux passages sur trois à 280 essais, le
+    cube ordinaire au sol ; vert au troisième sans changement de code de production
   - [ ] 4. assiette vue (CAP-80)
   - [ ] 5. chargement de la trajectoire (CAP-35) ; vol sans terrain (CAP-112, A101)
     - piste pour son ADR (Killian, 2026-12-13) : prédire la trajectoire (vitesse, commandes, rayon de virage) et ne demander que les chunks à venir, les plus proches d'abord, avec assez d'avance pour nourrir la génération parallèle ; couloir étroit pour les collisions, marge de voisins de Minecraft et affichage de côté à mesurer

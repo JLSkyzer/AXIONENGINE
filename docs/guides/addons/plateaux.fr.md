@@ -17,8 +17,10 @@ se tient debout sur un plateau qui roule, un ascenseur monte ceux qu'il porte, u
 - **La poussée** : une assembly qui avance dans un joueur l'en sort, à 10 m/s au plus (`physics.push_speed_max`), sans le mettre dans un
   bloc : coincé contre un mur, il reste contre le mur et le journal du client le dit. Un joueur pèse 80 kg
   (`physics.player_proxy_mass`) : ce qui le heurte garde de l'élan, au lieu de s'arrêter net comme contre un mur.
-- Les autres entités (mobs, objets) sont arrêtées et portées au serveur. Portées, elles pèsent comme un joueur
-  (`physics.player_proxy_mass`) : un véhicule chargé accélère un peu moins vite, sans être arrêté.
+- Les autres entités (mobs, objets) sont arrêtées et portées au serveur. Portées, un être vivant pèse **son volume**
+  (`physics.entity_density` : un cochon 91 kg, un cheval 390, [ADR-210](../../decisions/ADR-210.md)), le reste pèse comme un
+  joueur (`physics.player_proxy_mass`) : un véhicule chargé accélère moins vite, sans être arrêté, et un animal lourd charge
+  sa suspension.
 - **Le poids va au corps qui porte**, quel qu'il soit : debout sur un bras articulé, sur un pont ou une plateforme qu'un joint
   relie au véhicule, on l'abaisse de ce que son ressort, son moteur ou son contrôleur permettent, et il remonte quand on descend.
   Tant que le serveur reconnaît le support, le poids pèse, même si la place qu'il connaît flotte d'un rien au-dessus du corps (un
@@ -73,6 +75,7 @@ registrar.registerCarryListener(new CarryListener() {
 | `physics.player_carry` | `true` | tout ce qui précède ; `false` rend le jeu d'avant |
 | `physics.push_speed_max` | `10` | la vitesse à laquelle une assembly repousse un joueur, en m/s |
 | `physics.player_proxy_mass` | `80` | la masse du joueur pour la physique, en kg ; `0` : un mur |
+| `physics.entity_density` | `125` | la densité d'un autre être vivant, en kg par m³ de sa boîte ; `0` : un mur, et la masse d'un joueur quand il est porté |
 | `physics.carry_max_entities` | `64` | le plafond d'entités, hors joueurs, portées par une assembly |
 | `net.carry_tolerance` | `0.25` | l'écart auquel le serveur reconnaît un joueur sur une assembly, en blocs |
 

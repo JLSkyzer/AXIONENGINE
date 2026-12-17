@@ -45,10 +45,26 @@ native body, but not its state: the next body resumes from its poses, velocities
 (ADR-153, clarification of 2026-12-08).
 
 **Vanilla entities** near an assembly — those Minecraft considers solid or pushable, alive and not
-spectators, players included — are represented by kinematic proxies (a capsule for a living
-creature, a box otherwise), recomputed every tick (R-614, ADR-123). An impact against an assembly
-pushes the entity, except players (`physics.entity_push`), and hurts a living entity like a fall at
-the same speed (`physics.entity_damage`).
+spectators, players included — are represented by proxies (a capsule for a living creature, a box
+otherwise), recomputed every tick (R-614, ADR-123). An impact against an assembly pushes the entity,
+except players (`physics.entity_push`), and hurts a living entity like a fall at the same speed
+(`physics.entity_damage`).
+
+**What an entity weighs** (ADR-210): an assembly is only deflected in proportion to the masses.
+
+| Entity | Mass for the physics |
+|---|---|
+| player | `physics.player_proxy_mass` (80 kg) |
+| pushable living creature | box volume × `physics.entity_density` (125 kg/m³): a pig 91 kg, a cow 142, a horse 390, an iron golem 661; 1 to 6000 kg |
+| boat, minecart, entity the game treats as solid (shulker) | a wall |
+| boss, and any type in the `axion:immovable` tag | a wall |
+| mob with both no AI and no gravity (`{NoAI:1b,NoGravity:1b}`) | a wall: a map maker's statue |
+
+Once pushed, a living creature keeps its momentum until ground friction stops it (it slides far on ice); a mob with no
+AI is moved by the engine itself, then stays still. That friction also holds at rest: a vehicle with little traction
+knocks a horse away when it hits it, but does not shift it by pushing from a standstill. A pack adds types that remain walls through `data/axion/tags/entity_types/immovable.json`
+(`"replace": false`). `physics.entity_density = 0`, or `physics.entity_push = false`, turn every living creature back
+into a wall. An animal pinned against a block does not stop a heavy vehicle: the vehicle goes through it, hurting it.
 
 ## The `physics` block of a definition
 

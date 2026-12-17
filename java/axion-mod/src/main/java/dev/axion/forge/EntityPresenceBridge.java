@@ -1,7 +1,9 @@
 package dev.axion.forge;
 
 import com.mojang.logging.LogUtils;
+import dev.axion.AxionMod;
 import dev.axion.physics.CarriedMotion;
+import dev.axion.physics.EntityImpacts;
 import dev.axion.physics.EntityProxySelector;
 import dev.axion.physics.SimCommandProvider;
 import dev.axion.physics.SimCommandStream;
@@ -11,11 +13,17 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import org.slf4j.Logger;
@@ -31,6 +39,8 @@ import org.slf4j.Logger;
  *       tient elle-même pour solides ou poussables, vivantes, ni spectatrices, ni assemblies, ni
  *       passagères d'une assembly ; le rayon d'influence se déduit des vitesses
  *       ({@link EntityProxySelector}).
+ *   <li><b>Masses</b> (ADR-210) : un joueur pèse {@code physics.player_proxy_mass} ; un être vivant que vanilla laisse
+ *       pousser pèse le volume de sa boîte à {@code physics.entity_density} ; le reste est un mur.
  * </ul>
  *
  * <p>La vitesse d'une entité se lit dans son déplacement depuis le tick précédent : celle que
@@ -40,6 +50,10 @@ import org.slf4j.Logger;
 public final class EntityPresenceBridge implements SimCommandProvider {
 
     private static final Logger LOGGER = LogUtils.getLogger();
+
+    /** Les types d'entité qu'une assembly ne pousse pas : une donnée, {@code data/axion/tags/entity_types/immovable.json}. */
+    private static final TagKey<EntityType<?>> IMMOVABLE = TagKey.create(
+            Registries.ENTITY_TYPE, new ResourceLocation(AxionMod.MODID, "immovable"));
 
     /**
      * Vitesse d'entité qui borne la recherche des candidates autour d'une assembly, en m/s :
@@ -159,7 +173,7 @@ public final class EntityPresenceBridge implements SimCommandProvider {
      * quand {@code physics.player_proxy_mass} est nul} Le monde prédit du client la relève de même (ADR-168, précision 6c-C2).
      *
      * <p>Au serveur, une entité portée (ADR-178) se voit <b>là où elle est sur son support aujourd'hui</b>, à la vitesse du
-     * point où sa boîte s'appuie, et elle pèse comme un joueur. La voir où le serveur la tient — un joueur y est en retard de son aller-retour
+     * point où sa boîte s'appuie, et elle a la masse d'une entité portée ({@link #carriedCandidate}). La voir où le serveur la tient — un joueur y est en retard de son aller-retour
      * —, ou de masse infinie, arrêtait ce qui la portait.
      *
      * @param entity l'entité
@@ -171,8 +185,7 @@ public final class EntityPresenceBridge implements SimCommandProvider {
             (entity.getZ() - entity.zo) * TICKS_PER_SECOND
         };
         AABB box = entity.getBoundingBox();
-        // ADR-178 D6 : un joueur pèse ; le reste est un mur.
-        double mass = entity instanceof net.minecraft.world.entity.player.Player ? AxionEntities.playerProxyMass() : 0.0;
+        double mass = freeMass(entity);
         CarrySupports.Support support = entity.level().isClientSide() ? null : CarrySupports.of(entity);
         double[] local = support == null ? null : support.local();
         if (local != null) {
@@ -188,15 +201,15 @@ public final class EntityPresenceBridge implements SimCommandProvider {
     }
 
     /**
-     * {@return une entité portée en candidate : sa boîte à sa place sur son support, en boîte, la vitesse de ce point, et la
-     * masse d'un joueur ; {@code null} quand {@code physics.player_proxy_mass} est nul — ce qu'une assembly porte ne la heurte
-     * pas comme un mur} Au serveur comme dans le monde prédit (R-717).
+     * {@return une entité portée en candidate : sa boîte à sa place sur son support, en boîte, la vitesse de ce point, et sa
+     * masse — celle de son volume pour un être vivant (ADR-210 D4), celle d'un joueur sinon ; {@code null} quand elle est
+     * nulle — ce qu'une assembly porte ne la heurte pas comme un mur} Au serveur comme dans le monde prédit (R-717).
      *
      * @param entity l'entité
      * @param motion la place et la vitesse du point où elle est posée ({@link CarriedMotion})
      */
     public static EntityProxySelector.Candidate carriedCandidate(Entity entity, double[] motion) {
-        double mass = AxionEntities.playerProxyMass();
+        double mass = carriedMass(entity);
         if (mass <= 0.0) {
             return null;
         }
@@ -206,6 +219,50 @@ public final class EntityPresenceBridge implements SimCommandProvider {
         // corps qui penche de 0,3·(sin θ + cos θ − 1) et, reposée sans vitesse, ne le touche plus passé 1,2 cm (2026-12-13).
         return new EntityProxySelector.Candidate(entity.getId(), boxOf(box),
                 new double[] {motion[3], motion[4], motion[5]}, false, mass);
+    }
+
+    /**
+     * {@return la masse du proxy de l'entité là où elle est, en kg, portée ou non ; {@code 0} : un mur} Ce que la poussée
+     * d'un choc divise (ADR-210 D3).
+     *
+     * @param entity l'entité
+     */
+    static double massOf(Entity entity) {
+        return CarrySupports.of(entity) == null ? freeMass(entity) : carriedMass(entity);
+    }
+
+    /**
+     * La masse d'une entité que rien ne porte (ADR-210 D1) : celle d'un joueur ; celle du volume d'un être vivant que le jeu
+     * laisse pousser — ni solide, ni fixé par son créateur (sans IA et sans gravité), ni d'un type du tag
+     * {@code axion:immovable} — ; zéro, un mur, sinon.
+     */
+    private static double freeMass(Entity entity) {
+        if (entity instanceof Player) {
+            return AxionEntities.playerProxyMass();
+        }
+        boolean pushable = AxionEntities.entityPush()
+                && entity instanceof LivingEntity
+                && entity.isPushable()
+                && !entity.canBeCollidedWith()
+                && !(entity instanceof Mob mob && mob.isNoAi() && mob.isNoGravity())
+                && !entity.getType().is(IMMOVABLE);
+        return pushable ? volumeMass(entity) : 0.0;
+    }
+
+    /** La masse d'une entité portée : son volume pour un être vivant, sinon celle d'un joueur (ADR-210 D4). */
+    private static double carriedMass(Entity entity) {
+        if (entity instanceof LivingEntity && !(entity instanceof Player)) {
+            double mass = volumeMass(entity);
+            if (mass > 0.0) {
+                return mass;
+            }
+        }
+        return AxionEntities.playerProxyMass();
+    }
+
+    private static double volumeMass(Entity entity) {
+        AABB box = entity.getBoundingBox();
+        return EntityImpacts.proxyMassOf(box.getXsize() * box.getYsize() * box.getZsize(), AxionEntities.entityDensity());
     }
 
     /**

@@ -186,6 +186,9 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Maximum number of entities, players excepted, that one assembly carries; snapshots tell other players about them along with players."),
     srv(f("physics.player_proxy_mass", 80.0, 0.0, 6000.0, "Masse prêtée au joueur par la physique, en kg : il pèse sur ce qu'il touche et ralentit ce qui le heurte ; 0 : masse infinie, un mur."))
         .en("Mass the physics lends a player, in kg: they weigh on what they touch and slow what hits them; 0: infinite mass, a wall."),
+    // ADR-210 D2 : un être vivant pèse son volume ; 125 kg/m³ donne à la boîte d'un joueur sa masse.
+    srv(f("physics.entity_density", 125.0, 0.0, 1000.0, "Masse volumique prêtée à un être vivant, joueurs exceptés, en kg par m³ de sa boîte : sa masse quand une assembly le heurte ou le porte ; 0 : un mur, et la masse d'un joueur quand il est porté."))
+        .en("Density lent to a living creature, players excepted, in kg per m³ of its box: its mass when an assembly hits or carries it; 0: a wall, and a player's mass when carried."),
     srv(f("physics.push_speed_max", 10.0, 0.0, 100.0, "Vitesse la plus grande, en m/s, à laquelle une assembly qui avance dans un joueur le repousse."))
         .en("Highest speed, in m/s, at which an assembly moving into a player pushes them out."),
 

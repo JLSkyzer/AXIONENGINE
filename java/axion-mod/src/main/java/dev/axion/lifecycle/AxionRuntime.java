@@ -1686,6 +1686,11 @@ public final class AxionRuntime {
         return hasNativeRuntime() ? outcome.config().getFloat("physics.player_proxy_mass") : 0.0;
     }
 
+    /** {@return {@code physics.entity_density}, en kg/m³ (ADR-210 D2) ; 0 sans runtime natif} */
+    public double entityDensity() {
+        return hasNativeRuntime() ? outcome.config().getFloat("physics.entity_density") : 0.0;
+    }
+
     /** {@return vrai si les assemblies poussent les entités vanilla : {@code physics.entity_push} (R-614)} */
     public boolean entityPush() {
         return hasNativeRuntime() && outcome.config().getBoolean("physics.entity_push");

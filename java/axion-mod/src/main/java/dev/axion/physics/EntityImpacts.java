@@ -11,10 +11,12 @@ import java.util.Map;
  * ({@link PhysicsEventCodes.Data#CONTACT_OTHER_ENTITY}).
  *
  * <ul>
- *   <li><b>Poussée</b>, pour une entité non joueuse : {@code Δv = Σ J·n / (m + m_eff)}.
- *       {@code J} est l'impulsion normale du contact et {@code n} sa normale, de l'assembly vers
- *       l'entité (ADR-123 §6) ; {@code m} est la masse prêtée à l'entité — le volume de son AABB
- *       à 1 000 kg/m³, borné à [1, 10 000] kg — et {@code m_eff} la masse effective de
+ *   <li><b>Poussée</b>, pour une entité non joueuse. {@code J} est l'impulsion normale du contact et {@code n} sa
+ *       normale, de l'assembly vers l'entité (ADR-123 §6).
+ *   <li><b>Proxy de masse finie</b> (un être vivant, ADR-210) : {@code Δv = Σ J·n / m}, {@code m} la masse du proxy
+ *       ({@link #proxyMassOf}) ; {@code J} est l'impulsion que les deux corps ont échangée.
+ *   <li><b>Proxy mur</b> (bateau, wagonnet) : {@code Δv = Σ J·n / (m + m_eff)}, {@code m} le volume de son AABB
+ *       à 1 000 kg/m³, borné à [1, 10 000] kg, et {@code m_eff} la masse effective de
  *       l'assembly au contact (R-615). Le proxy est cinématique, de masse infinie (§10.2) :
  *       {@code J} est l'impulsion qui arrête l'assembly comme contre un mur. Partagée entre deux
  *       masses finies, elle rend à l'entité {@code J / (m + m_eff)} ; {@code J / m}
@@ -35,7 +37,10 @@ import java.util.Map;
  */
 public final class EntityImpacts {
 
-    /** Masse volumique prêtée aux entités, en kg/m³ : celle de l'eau. */
+    /**
+     * Masse volumique prêtée au recul d'une entité qui reste un mur, en kg/m³ : celle de l'eau. Un être vivant pèse
+     * {@code physics.entity_density} ({@link #proxyMassOf}).
+     */
     public static final double DENSITY = 1000.0;
 
     /** Masse prêtée minimale, en kg. */
@@ -43,6 +48,9 @@ public final class EntityImpacts {
 
     /** Masse prêtée maximale, en kg. */
     public static final double MAX_MASS = 10_000.0;
+
+    /** Masse la plus grande d'un proxy d'entité, en kg : celle de {@code physics.player_proxy_mass}. */
+    public static final double MAX_PROXY_MASS = 6_000.0;
 
     /** Gravité de la hauteur de chute équivalente, en m/s² (ADR-123 §7). */
     public static final double GRAVITY = 9.81;
@@ -79,6 +87,23 @@ public final class EntityImpacts {
             return MIN_MASS;
         }
         return Math.min(MAX_MASS, Math.max(MIN_MASS, volume * DENSITY));
+    }
+
+    /**
+     * {@return la masse du proxy d'un être vivant, en kg : le volume de son AABB à {@code density}, borné à
+     * [{@value #MIN_MASS}, {@value #MAX_PROXY_MASS}] ; {@code 0}, un mur, quand la densité est nulle} (ADR-210 D2)
+     *
+     * @param volume volume de l'AABB, en m³ (un volume nul, négatif ou non fini donne la borne basse)
+     * @param density {@code physics.entity_density}, en kg/m³
+     */
+    public static double proxyMassOf(double volume, double density) {
+        if (!(density > 0.0)) {
+            return 0.0;
+        }
+        if (!(volume > 0.0)) {
+            return MIN_MASS;
+        }
+        return Math.min(MAX_PROXY_MASS, Math.max(MIN_MASS, volume * density));
     }
 
     /**
@@ -175,7 +200,25 @@ public final class EntityImpacts {
         }
 
         /**
-         * {@return la variation de vitesse de l'entité, en m/s : {@code Σ J·n / (m + m_eff)}}
+         * {@return la variation de vitesse d'une entité dont le proxy a une masse, en m/s : {@code Σ J·n / m}}
+         * L'impulsion lue est celle que les deux corps ont échangée (ADR-210 D3).
+         *
+         * @param mass masse de son proxy, en kg ; ramenée à {@value EntityImpacts#MIN_MASS} au moins
+         */
+        public double[] exchangedVelocityChange(double mass) {
+            double entityMass = Math.max(MIN_MASS, mass);
+            double[] change = new double[3];
+            for (double[] push : pushes) {
+                change[0] += push[0] / entityMass;
+                change[1] += push[1] / entityMass;
+                change[2] += push[2] / entityMass;
+            }
+            return change;
+        }
+
+        /**
+         * {@return la variation de vitesse d'une entité dont le proxy est un mur, en m/s : {@code Σ J·n / (m + m_eff)}}
+         * L'impulsion lue est celle qui arrêtait l'assembly contre un mur ; elle se partage entre les deux masses.
          *
          * @param mass masse prêtée à l'entité, en kg (voir {@link EntityImpacts#massOf}) ;
          *     ramenée à {@value EntityImpacts#MIN_MASS} au moins

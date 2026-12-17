@@ -15,6 +15,11 @@ Definition of Done (PARTIE 37.3).
 - Le bloc d'état du plus gros véhicule à propulseurs n'est plus refusé côté Java (la borne oubliait les 16
   propulseurs).
 - Un propulseur dont la `command` lit le regard d'un autre siège poussait à zéro chez le conducteur qui le prédit.
+- Un animal sur la route n'est plus un mur de masse infinie : il faisait pivoter un véhicule de 90 degrés. Un être vivant
+  pèse maintenant son volume (`physics.entity_density`, 125 kg/m³ : un cheval 390 kg, un cochon 91 kg), il est poussé, et le
+  véhicule n'est dévié qu'à proportion des masses ; poussé, il garde son élan jusqu'à ce que le sol l'arrête. Bateaux, wagonnets, shulkers, boss (tag `axion:immovable`) et mobs à la
+  fois sans IA et sans gravité restent des murs ; un mob porté pèse son volume ([ADR-210](docs/decisions/ADR-210.md),
+  amendement A119, R-614).
 
 ### Ajoute
 

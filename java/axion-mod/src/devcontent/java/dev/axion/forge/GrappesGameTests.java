@@ -227,8 +227,8 @@ public final class GrappesGameTests {
                 }
             }
             if (rouler[0]) {
-                // Les animaux nés avec le monde sont des murs pour un véhicule (ADR-123) : un seul touché de biais le
-                // fait pivoter et le choc attendu n'a jamais lieu. La voie se libère devant la lancée.
+                // Un animal né avec le monde, touché de biais, dévie un véhicule (ADR-210) : assez pour que le choc attendu
+                // n'ait pas lieu. La voie se libère devant la lancée.
                 level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, vehicules[1].getBoundingBox().inflate(16.0))
                         .forEach(net.minecraft.world.entity.Entity::discard);
                 vehicules[1].drive(new DriverInput(1.0, 0, 0, 0, 0, 1));

@@ -274,6 +274,14 @@ public final class ConfigSchema {
                     true,
                     "Masse prêtée au joueur par la physique, en kg : il pèse sur ce qu'il touche et ralentit ce qui le heurte ; 0 : masse infinie, un mur."),
             new Option(
+                    "physics.entity_density",
+                    Kind.FLOAT,
+                    125.0,
+                    new Domain(DomainKind.FLOAT_RANGE, 0.0, 1000.0, List.of()),
+                    false,
+                    true,
+                    "Masse volumique prêtée à un être vivant, joueurs exceptés, en kg par m³ de sa boîte : sa masse quand une assembly le heurte ou le porte ; 0 : un mur, et la masse d'un joueur quand il est porté."),
+            new Option(
                     "physics.push_speed_max",
                     Kind.FLOAT,
                     10.0,

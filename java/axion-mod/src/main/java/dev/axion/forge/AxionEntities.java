@@ -122,6 +122,8 @@ public final class AxionEntities {
 
     /** {@code physics.player_proxy_mass}, {@code physics.push_speed_max} et le palier du gouverneur (ADR-178 D5 à D7). */
     private static volatile java.util.function.DoubleSupplier playerProxyMass = () -> 0.0;
+    /** {@code physics.entity_density} (ADR-210) ; 0, un mur, sans runtime. */
+    private static volatile java.util.function.DoubleSupplier entityDensity = () -> 0.0;
     private static volatile java.util.function.DoubleSupplier pushSpeedMax = () -> 0.0;
     private static volatile java.util.function.IntSupplier degradationLevel = () -> 0;
     /** {@code physics.entity_push} (R-614) ; faux sans runtime. */
@@ -211,6 +213,7 @@ public final class AxionEntities {
         carryMaxEntities = runtime::carryMaxEntities;
         interpolationDelayMillis = runtime::interpolationDelayMillis;
         playerProxyMass = runtime::playerProxyMass;
+        entityDensity = runtime::entityDensity;
         pushSpeedMax = runtime::pushSpeedMax;
         degradationLevel = runtime::degradationLevel;
         inputTimeoutMillis = runtime::inputTimeoutMillis;
@@ -379,6 +382,11 @@ public final class AxionEntities {
     /** {@return la masse du proxy d'un joueur, en kg, {@code 0} : infinie} */
     static double playerProxyMass() {
         return playerProxyMass.getAsDouble();
+    }
+
+    /** {@return la masse volumique d'un être vivant, en kg/m³, {@code 0} : un mur} */
+    static double entityDensity() {
+        return entityDensity.getAsDouble();
     }
 
     /** {@return la vitesse à laquelle une assembly peut repousser un joueur, en m/s} */

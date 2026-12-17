@@ -80,6 +80,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-210](ADR-210.md) | Un être vivant pèse son volume : poussé, il ne dévie une assembly qu'à proportion des masses (R-614, R-717) | 2026-12-17 | accepté |
 | [ADR-201](ADR-201.md) | L'état des couplages : prédit, montré, et la cause d'une échelle | 2026-12-10 | accepté |
 | [ADR-188](ADR-188.md) | Joints engrenage et crémaillère, échelle d'une definition (CAP-34) | 2026-12-02 | accepté |
 | [ADR-181](ADR-181.md) | Le matériau sous la roue, à l'API et à l'écran (CAP-20, CAP-11) | 2026-11-25 | accepté |

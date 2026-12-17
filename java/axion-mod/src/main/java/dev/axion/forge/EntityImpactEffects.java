@@ -20,6 +20,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
 /**
@@ -28,7 +29,8 @@ import org.slf4j.Logger;
  * réglage serveur ({@code physics.entity_push}, {@code physics.entity_damage}, ANNEXE A.3).
  *
  * <p>Le calcul vit dans {@link EntityImpacts}, agnostique et testé ; cette classe résout les
- * entités — dans la dimension de l'assembly qui les a touchées — et applique par les API
+ * entités — dans la dimension de l'assembly qui les a touchées —, pousse selon la masse de leur proxy (ADR-210) et
+ * applique par les API
  * standard : {@code push}, qui est le {@code setDeltaMovement} de vanilla suivi du marquage de
  * l'impulsion (bytecode lu), et {@code hurt}. Jamais de poussée sur un joueur (§10.8) : son
  * mouvement appartient à son client. La source de dégâts ne porte aucune entité : vanilla
@@ -92,7 +94,9 @@ public final class EntityImpactEffects implements SimEventSink {
                 continue;
             }
             try {
-                if (push && !(target instanceof Player)) {
+                // Ce que l'assembly porte est transporté, pas poussé par elle (ADR-210 D4).
+                CarrySupports.Support support = CarrySupports.of(target);
+                if (push && !(target instanceof Player) && (support == null || support.assembly() != assembly)) {
                     pushAway(target, impact);
                 }
                 if (damage && target instanceof LivingEntity living) {
@@ -114,13 +118,17 @@ public final class EntityImpactEffects implements SimEventSink {
 
     /** Pousse une entité non joueuse de la vitesse que les contacts du tick lui rendent. */
     private static void pushAway(Entity target, EntityImpacts.Impact impact) {
+        double proxy = EntityPresenceBridge.massOf(target);
         AABB box = target.getBoundingBox();
-        double mass = EntityImpacts.massOf(box.getXsize() * box.getYsize() * box.getZsize());
-        double[] change = impact.velocityChange(mass);
-        target.push(
-                change[0] / TICKS_PER_SECOND,
-                change[1] / TICKS_PER_SECOND,
-                change[2] / TICKS_PER_SECOND);
+        double[] change = proxy > 0.0
+                ? impact.exchangedVelocityChange(proxy)
+                : impact.velocityChange(EntityImpacts.massOf(box.getXsize() * box.getYsize() * box.getZsize()));
+        Vec3 perTick = new Vec3(change[0], change[1], change[2]).scale(1.0 / TICKS_PER_SECOND);
+        if (proxy > 0.0 && target instanceof LivingEntity living) {
+            KnockedEntities.push(living, perTick);
+        } else {
+            target.push(perTick.x, perTick.y, perTick.z);
+        }
         // Synchronisée au tick même, comme un recul vanilla, plutôt qu'à la prochaine mise à
         // jour périodique de la vitesse.
         target.hurtMarked = true;

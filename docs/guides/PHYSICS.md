@@ -49,9 +49,25 @@ chargement (ADR-153, précision du 2026-12-08).
 
 Les **entités vanilla** proches d'une assembly — celles que Minecraft tient pour solides ou
 poussables, vivantes et non spectatrices, joueurs compris — y sont représentées par des proxies
-cinématiques (capsule pour un être vivant, boîte sinon), recalculés à chaque tick (R-614,
-ADR-123). Un choc contre une assembly pousse l'entité, joueurs exceptés (`physics.entity_push`),
-et blesse une entité vivante comme une chute de même vitesse (`physics.entity_damage`).
+(capsule pour un être vivant, boîte sinon), recalculés à chaque tick (R-614, ADR-123). Un choc contre
+une assembly pousse l'entité, joueurs exceptés (`physics.entity_push`), et blesse une entité vivante
+comme une chute de même vitesse (`physics.entity_damage`).
+
+**Ce que pèse une entité** (ADR-210) : l'assembly n'est déviée qu'à proportion des masses.
+
+| Entité | Masse pour la physique |
+|---|---|
+| joueur | `physics.player_proxy_mass` (80 kg) |
+| être vivant poussable | volume de sa boîte × `physics.entity_density` (125 kg/m³) : un cochon 91 kg, une vache 142, un cheval 390, un golem de fer 661 ; de 1 à 6000 kg |
+| bateau, wagonnet, entité que le jeu tient pour solide (shulker) | un mur |
+| boss, et tout type du tag `axion:immovable` | un mur |
+| mob à la fois sans IA et sans gravité (`{NoAI:1b,NoGravity:1b}`) | un mur : la statue d'un créateur |
+
+Poussé, un être vivant garde son élan jusqu'à ce que le frottement du sol l'arrête (il glisse loin sur la glace) ; un
+mob sans IA est déplacé par le moteur lui-même, puis reste immobile. Ce frottement vaut aussi à l'arrêt : un véhicule à
+faible traction heurte un cheval et l'envoie plus loin, mais ne le déplace pas en poussant depuis l'arrêt. Un pack ajoute des types qui restent des murs par `data/axion/tags/entity_types/immovable.json`
+(`"replace": false`). `physics.entity_density = 0`, ou `physics.entity_push = false`, font de nouveau de tout être vivant
+un mur. Un animal coincé contre un bloc n'arrête pas un véhicule lourd : celui-ci le traverse en le blessant.
 
 ## Le bloc `physics` d'une definition
 
