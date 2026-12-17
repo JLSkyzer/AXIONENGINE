@@ -132,6 +132,19 @@ public final class SimCommandStream {
     public static final int DISTANCE_AXES_HORIZONTAL = 0;
     /** Axes de {@code SET_DISTANCE_SCALE} : les trois axes. */
     public static final int DISTANCE_AXES_ALL = 1;
+    /**
+     * Opcode {@code SET_TERRAIN_COLUMNS} (ADR-207 D5, A178) : le relief des chunks chargés d'une dimension, que l'échelle
+     * des distances juge proche sans tuile posée.
+     */
+    public static final int OP_SET_TERRAIN_COLUMNS = 71;
+    /** Taille de l'en-tête de {@code SET_TERRAIN_COLUMNS}, en octets. */
+    public static final int SET_TERRAIN_COLUMNS_BYTES = 16;
+    /** Taille d'une colonne de {@code SET_TERRAIN_COLUMNS}, en octets. */
+    public static final int TERRAIN_COLUMN_BYTES = 16;
+    /** Colonnes d'une commande {@code SET_TERRAIN_COLUMNS}, au plus ({@code MAX_TERRAIN_COLUMNS} du natif). */
+    public static final int MAX_TERRAIN_COLUMNS = 4096;
+    /** Drapeau de {@code SET_TERRAIN_COLUMNS} : retirer d'abord tout le relief de la dimension. */
+    public static final int TERRAIN_COLUMNS_CLEAR = 1;
     /** Opcode {@code SET_SPEED_LIMIT} (ADR-211 D6, CAP-107) : la vitesse maximale de chaque corps d'une assembly. */
     public static final int OP_SET_SPEED_LIMIT = 39;
     /** Taille du payload de {@code SET_SPEED_LIMIT}, en octets. */
@@ -1824,6 +1837,40 @@ public final class SimCommandStream {
         command.putFloat(far);
         command.putInt(allAxes ? DISTANCE_AXES_ALL : DISTANCE_AXES_HORIZONTAL);
         commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute des commandes {@code SET_TERRAIN_COLUMNS} (ADR-207 D5, A178) : des colonnes du relief d'une dimension, par
+     * paquets d'au plus {@link #MAX_TERRAIN_COLUMNS}. Une colonne est {@code chunkX, chunkZ, bas, dessus} (dessus exclu,
+     * en blocs) ; un dessus qui ne dépasse pas le bas retire celle du chunk.
+     *
+     * @param dimension la dimension
+     * @param clear vrai pour retirer d'abord tout le relief de la dimension (porté par la première commande)
+     * @param columns les colonnes, quatre entiers chacune
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException si {@code columns} n'est pas fait de quadruplets
+     */
+    public SimCommandStream setTerrainColumns(long dimension, boolean clear, int[] columns) {
+        if (columns.length % 4 != 0) {
+            throw new IllegalArgumentException("des colonnes de quatre entiers, " + columns.length + " reçus");
+        }
+        int total = columns.length / 4;
+        int from = 0;
+        boolean first = true;
+        do {
+            int count = Math.min(MAX_TERRAIN_COLUMNS, total - from);
+            ByteBuffer command = beginCommand(OP_SET_TERRAIN_COLUMNS,
+                    SET_TERRAIN_COLUMNS_BYTES + count * TERRAIN_COLUMN_BYTES);
+            command.putLong(dimension).putShort((short) count)
+                    .putShort((short) (first && clear ? TERRAIN_COLUMNS_CLEAR : 0)).putInt(0);
+            for (int i = (from) * 4; i < (from + count) * 4; i++) {
+                command.putInt(columns[i]);
+            }
+            commands.add(command.array());
+            from += count;
+            first = false;
+        } while (from < total);
         return this;
     }
 

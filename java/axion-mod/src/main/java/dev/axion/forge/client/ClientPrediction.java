@@ -7,6 +7,7 @@ import dev.axion.config.AxionConfig;
 import dev.axion.definition.Definition;
 import dev.axion.forge.AxionEntity;
 import dev.axion.forge.RuntimeAccess;
+import dev.axion.forge.TerrainColumns;
 import dev.axion.forge.net.AxionNetwork;
 import dev.axion.lifecycle.AxionRuntime;
 import dev.axion.net.AssemblyState;
@@ -68,6 +69,8 @@ public final class ClientPrediction {
     private static Prediction loop;
     private static PredictedWorld world;
     private static ClientTiles tiles;
+    /** Chunks du client relus à chaque pas en direct pour le relief de l'échelle des distances (ADR-207 D5, A178). */
+    private static final int TERRAIN_REFRESH_PER_STEP = 16;
     /** Les autres assemblies et les entités vanilla proches, en proxies (ADR-168, précision 6c-C2). */
     private static ClientProxies proxies;
     private static AxionEntity vehicle;
@@ -233,8 +236,15 @@ public final class ClientPrediction {
                 ClientLevel level = Minecraft.getInstance().level;
                 if (level != null) {
                     // ADR-207 D5 : l'échelle des distances que le serveur a dite pour cette dimension, comme lui.
-                    around.merge(runtime.clientDistanceScale().takeIfChanged(
-                            level.dimension().location().toString(), world.dimension()));
+                    String levelName = level.dimension().location().toString();
+                    around.merge(runtime.clientDistanceScale().takeIfChanged(levelName, world.dimension()));
+                    // ADR-207 D5, A178 : le relief des chunks du client, que l'échelle juge comme le serveur juge le sien ;
+                    // un client n'apprend aucun changement de bloc : ses chunks se relisent chacun à son tour.
+                    dev.axion.api.physics.DistanceScale scale = runtime.clientDistanceScale().effective(levelName);
+                    TerrainColumns.CLIENT.refresh(world.dimension(), TERRAIN_REFRESH_PER_STEP);
+                    TerrainColumns.CLIENT.encode(around,
+                            scale.isNone() ? java.util.Set.of() : java.util.Set.of(world.dimension()),
+                            (dimension, x, z) -> TerrainColumns.column(level, x, z));
                     // ADR-214 D1 : l'environnement que le serveur a dit, sinon celui d'une dimension qu'il ne règle pas,
                     // de la gravité de son handshake : jamais celle du client.
                     ServerHandshake server = serverHandshake();
@@ -245,8 +255,11 @@ public final class ClientPrediction {
                     java.util.Set<AxionEntity> together = new java.util.HashSet<>();
                     together.add(vehicle);
                     members.values().forEach(member -> together.add(member.entity()));
+                    // ADR-207 D5, A178 : à l'échelle, les autres assemblies que le client connaît sont posées jusqu'à `far`,
+                    // pour que l'échelle les voie comme le serveur ; les entités restent au rayon des proxies.
                     around.merge(proxies.select(level, vehicle, predictedSpeed(),
-                            runtime.outcome().config().getFloat("net.prediction_proxy_radius"), notProxies, together));
+                            runtime.outcome().config().getFloat("net.prediction_proxy_radius"),
+                            scale.isNone() ? 0.0 : scale.far(), notProxies, together));
                 }
             }
             // ADR-168 D6 : les commandes du siège basculent les variables prédites au pas même, avant la physique,
@@ -1014,6 +1027,8 @@ public final class ClientPrediction {
         runtime.markPhysicsMaterialsChanged();
         runtime.clientDistanceScale().markChanged();
         runtime.clientEnvironment().markChanged();
+        // ADR-207 D5, A178 : un monde prédit neuf n'a reçu aucun relief.
+        TerrainColumns.CLIENT.markChanged();
         tiles = new ClientTiles(level, runtime);
         proxies = new ClientProxies(runtime, tiles.dimension());
         Quaternionf rotation = assembly.orientation();
@@ -1100,7 +1115,10 @@ public final class ClientPrediction {
             loop.reset();
         }
         try {
-            closing.close(released.releaseAll().merge(releasedProxies.releaseAll()));
+            // ADR-207 D5, A178 : le relief part avec le monde prédit ; un monde solo ouvert ensuite n'en hérite pas.
+            closing.close(released.releaseAll().merge(releasedProxies.releaseAll())
+                    .setTerrainColumns(released.dimension(), true, new int[0]));
+            TerrainColumns.CLIENT.markChanged();
         } catch (RuntimeException | LinkageError failure) {
             LOGGER.error("AXION : prédiction : monde prédit mal fermé — {}", failure.toString());
         }

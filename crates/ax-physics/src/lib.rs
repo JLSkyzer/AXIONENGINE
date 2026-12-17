@@ -53,6 +53,7 @@ mod proxies;
 mod query;
 mod scheduler;
 mod sim;
+mod terrain;
 mod world;
 mod zones;
 
@@ -90,6 +91,7 @@ pub use sim::{
     section_origin, AssemblyBody, AssemblyCoupling, AssemblyJoint, BodyPush, ClusterInfo,
     ClusterKey, SavedBody, SavedJoint, SimDriver, SimSettings, CLUSTER_HYSTERESIS,
 };
+pub use terrain::TerrainColumn;
 pub use world::state;
 pub use world::vehicles::{
     BalanceTelemetry, FootState, LegMount, LegsError, LegsTelemetry, RoadWheel, Roller,

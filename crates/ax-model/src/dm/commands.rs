@@ -140,6 +140,9 @@ pub mod opcode {
     pub const PLACE_ON_RAIL: u32 = 49;
     /// Fait dérailler les bogies d'une assembly ([`super::Derail`]). ADR-218 D5, D10.
     pub const DERAIL: u32 = 50;
+    /// Pose ou retire des colonnes du relief d'une dimension ([`super::SetTerrainColumns`], puis `count`
+    /// [`super::TerrainColumnEntry`]) : ce que l'échelle des distances juge proche sans tuile posée. ADR-207 D5, A178.
+    pub const SET_TERRAIN_COLUMNS: u32 = 71;
 }
 
 /// En-tête de `SET_LOADS` (ADR-217 D7) : 12 octets, puis `count` [`LoadEntry`].
@@ -945,6 +948,67 @@ pub mod dimension_env_flags {
     pub const AIR_PRESENT: u32 = 1 << 1;
     /// Les rafales sont déclarées (ADR-214 D2) : `gust_*` sont significatifs. Sans, aucune rafale.
     pub const GUSTS_PRESENT: u32 = 1 << 2;
+}
+
+/// En-tête de `SET_TERRAIN_COLUMNS` (ADR-207 D5, précision du 2026-12-17, A178) : 16 octets, alignement 8, puis `count`
+/// [`TerrainColumnEntry`].
+///
+/// Le relief d'une dimension : pour chaque chunk chargé, la boîte de ses 16 × 16 blocs, de `bottom` au-dessus de son plus
+/// haut bloc qui arrête le mouvement, fluides exclus. Il ne sert qu'au jugement de l'échelle des distances, jamais à la
+/// physique. [`terrain_columns_flags::CLEAR`] retire d'abord tout le relief de la dimension. `count` ne dépasse pas
+/// [`MAX_TERRAIN_COLUMNS`] ; un drapeau inconnu fait refuser la commande entière, une entrée hors bornes elle seule
+/// (compte `sanitized`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetTerrainColumns {
+    /// Dimension visée.
+    pub dimension: u64,
+    /// Nombre d'entrées qui suivent.
+    pub count: u16,
+    /// Voir [`terrain_columns_flags`].
+    pub flags: u16,
+    /// Réservé, à zéro.
+    pub reserved: u32,
+}
+
+impl SetTerrainColumns {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+}
+
+/// Les drapeaux de [`SetTerrainColumns`].
+pub mod terrain_columns_flags {
+    /// Retirer tout le relief de la dimension avant de poser les entrées.
+    pub const CLEAR: u16 = 1;
+}
+
+/// Le plus d'entrées d'un `SET_TERRAIN_COLUMNS` ; Java découpe au-delà. Un flux qui en annonce plus est refusé, avant
+/// toute allocation (R-901).
+pub const MAX_TERRAIN_COLUMNS: u16 = 4096;
+
+/// La plus grande valeur absolue d'une coordonnée de chunk d'une colonne : le bord du monde de Minecraft, 3·10⁷ blocs.
+pub const MAX_TERRAIN_CHUNK: i32 = 1_875_000;
+
+/// La plus grande valeur absolue d'une hauteur de colonne, en blocs : `Level.MAX_ENTITY_SPAWN_Y`, 2·10⁷.
+pub const MAX_TERRAIN_HEIGHT: i32 = 20_000_000;
+
+/// Une colonne du relief (ADR-207 D5, A178) : 16 octets, alignement 4. `top <= bottom` retire la colonne du chunk.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TerrainColumnEntry {
+    /// L'abscisse du chunk (bloc `x >> 4`).
+    pub chunk_x: i32,
+    /// L'ordonnée du chunk (bloc `z >> 4`).
+    pub chunk_z: i32,
+    /// Le bas de la colonne, en blocs.
+    pub bottom: i32,
+    /// Le dessus de la colonne, exclu, en blocs.
+    pub top: i32,
+}
+
+impl TerrainColumnEntry {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
 }
 
 /// Les axes de l'échelle des distances, champ `axes` de [`SetDistanceScale`] (ADR-207 D5).
@@ -1904,6 +1968,21 @@ mod tests {
         assert_eq!(offset_of!(SetDistanceScale, near), 12);
         assert_eq!(offset_of!(SetDistanceScale, far), 16);
         assert_eq!(offset_of!(SetDistanceScale, axes), 20);
+
+        // ADR-207 D5, A178 : SET_TERRAIN_COLUMNS, en-tête de 16 octets, entrées de 16.
+        assert_eq!(opcode::SET_TERRAIN_COLUMNS, 71);
+        assert_eq!(size_of::<SetTerrainColumns>(), SetTerrainColumns::BYTES);
+        assert_eq!(align_of::<SetTerrainColumns>(), 8);
+        assert_eq!(offset_of!(SetTerrainColumns, dimension), 0);
+        assert_eq!(offset_of!(SetTerrainColumns, count), 8);
+        assert_eq!(offset_of!(SetTerrainColumns, flags), 10);
+        assert_eq!(offset_of!(SetTerrainColumns, reserved), 12);
+        assert_eq!(size_of::<TerrainColumnEntry>(), TerrainColumnEntry::BYTES);
+        assert_eq!(align_of::<TerrainColumnEntry>(), 4);
+        assert_eq!(offset_of!(TerrainColumnEntry, chunk_x), 0);
+        assert_eq!(offset_of!(TerrainColumnEntry, chunk_z), 4);
+        assert_eq!(offset_of!(TerrainColumnEntry, bottom), 8);
+        assert_eq!(offset_of!(TerrainColumnEntry, top), 12);
 
         assert_eq!(size_of::<CreateAssembly>(), CreateAssembly::BYTES);
         assert_eq!(align_of::<CreateAssembly>(), 8);

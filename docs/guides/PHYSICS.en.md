@@ -617,6 +617,19 @@ monotonic. A car on the road therefore runs at its real speed, and the same craf
 covering fewer blocks as it leaves the ground. The pull-back follows the swept path: it never pushes
 a collider through. An attached group (ADR-171) is judged and moved as a whole.
 
+"Everything" means **everything in the dimension** (clarification of 2026-12-17, amendment A178):
+
+- the neighbours in **every cluster**: two craft 500 blocks apart are in two clusters, and with
+  `near` = 2,000 each stays at scale 1;
+- the **relief of loaded chunks**, even where no collision tile is posed (tiles only cover
+  `world.tile_radius` sections around an assembly): for each loaded chunk, a column from the bottom of
+  the world to above its highest motion-blocking block, fluids excluded. The column is cautious: it
+  contains all the chunk's ground, so a craft judges itself near it a little earlier, never later. A chunk
+  that is not loaded does not count: nothing is known about it;
+- on a client predicting its vehicle, what that client knows: the chunks it received, and the other
+  assemblies it sees (`net.sync_radius`), posed in its predicted world up to `far`. A neighbour beyond
+  that, known only to the server, is caught up by reconciliation.
+
 Three sources set a dimension, strongest first (ADR-207 Q3):
 
 1. the server file, `axion-server-overrides.toml`, table `[dimensions."<ns>:<path>"]` (see
@@ -651,6 +664,7 @@ charge_origine`, three runs: the figures give an order of magnitude, not a budge
 | a rebase, by the world's tiles | 1,024 tiles: 0.3 ms; 4,096: 1.3 to 1.6 ms, about 0.35 µs per tile |
 | a migration, a merge | within the noise of an ordinary tick: over 1,000 other bodies, 4.3 to 5.1 ms for an ordinary tick, 4.5 to 5.4 ms for the one that sees an assembly leave for 100,000 blocks or come back and merge (about 5 % more at worst) |
 | the scale's neighbour query | 0.3 to 0.5 µs per assembly per tick when assemblies are isolated; 1.0 µs for 100 assemblies that all see each other in their band, 1.6 µs for 196 (0.31 ms more per tick) |
+| neighbours in other clusters and the relief (A178) | measured on 2026-12-17 (`--example charge_voisins`, three runs): 0.75 to 0.95 µs per assembly per tick with 2 clusters, 1.2 µs with 8, 1.6 to 2.2 µs with 32 when each craft sees every other cluster in its band; the relief, 1.6 to 1.8 µs per assembly per tick over 441 columns, 4.5 to 4.6 µs over 4,356, 7.1 to 7.6 µs over 44,100. A dimension with a single cluster and no relief pays nothing. On the Java side, reading one column cost 10 to 31 µs per loaded chunk in the relief GameTest (382 chunks, two runs on a loaded machine) |
 
 A cluster rebases at most once per 1,024 blocks travelled: at 680 m/s, every 1.5 s (computed). A rebase at 5,000
 bodies, 2 ms, is therefore an average overhead of about 0.07 ms per tick (computed).

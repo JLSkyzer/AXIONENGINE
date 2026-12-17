@@ -173,4 +173,59 @@ public final class EchelleDesDistancesGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * ADR-207 D5, précision du 2026-12-17 (A178) : un engin à 300 blocs au-dessus du sol, plus haut que les tuiles de
+     * collision n'en posent ({@code world.tile_radius}), a l'échelle 1 quand le sol est à moins de {@code near} : le relief
+     * des chunks chargés le dit au natif. Avant le correctif, rien n'était posé sous lui et son échelle était entière.
+     *
+     * <p>L'échelle se pose sur l'overworld des essais par l'API : un lot à lui, qu'aucun autre essai ne partage, et rendue en
+     * {@code finally}. L'essai relève aussi, sans le juger, ce que coûte la lecture des colonnes de tous les chunks chargés,
+     * à la machine du passage.
+     */
+    @GameTest(template = "test/plancher", batch = "adr207_relief", timeoutTicks = 400)
+    public static void adr207_LeReliefDesChunksChargesCompteSansTuile(GameTestHelper helper) {
+        net.minecraft.server.level.ServerLevel level = helper.getLevel();
+        ResourceKey<Level> cle = level.dimension();
+        DistanceScale large = new DistanceScale(20, DistanceScale.Axes.HORIZONTAL, 2000, 4000);
+        AxionApi.get().physics().setDistanceScale(cle, large);
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE + 300, 4.0));
+        AxionEntity engin = AssembliesDeTest.poser(helper, VEHICULE, new Vec3(4.5, DESSUS_DALLE + 300, 4.5), DROIT);
+        long dimension = dev.axion.world.DimensionId.of(cle.location().toString());
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(engin.hasPhysicalBounds(), "l'engin est simulé"))
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    try {
+                        helper.assertTrue(TerrainColumns.SERVER.sentCount(dimension) > 0,
+                                "le relief de l'overworld est parti au natif : "
+                                        + TerrainColumns.SERVER.sentCount(dimension) + " colonnes, "
+                                        + TerrainColumns.SERVER.loadedCount(dimension) + " chunks chargés");
+                        double hauteur = engin.getY() - helper.absolutePos(net.minecraft.core.BlockPos.ZERO).getY();
+                        helper.assertTrue(hauteur > 200, "l'engin vole encore haut : " + hauteur);
+                        helper.assertTrue(engin.distanceScale() == 1.0,
+                                "le sol, à moins de near, compte sans tuile : s_eff " + engin.distanceScale());
+                        // Le coût, relevé : la lecture des colonnes des chunks chargés autour de l'engin (32 × 32 au plus).
+                        int chunks = 0;
+                        long debut = System.nanoTime();
+                        int cote = 16;
+                        int cx = engin.chunkPosition().x;
+                        int cz = engin.chunkPosition().z;
+                        for (int x = cx - cote; x < cx + cote; x++) {
+                            for (int z = cz - cote; z < cz + cote; z++) {
+                                if (TerrainColumns.column(level, x, z) != null) {
+                                    chunks++;
+                                }
+                            }
+                        }
+                        long nanos = System.nanoTime() - debut;
+                        org.slf4j.LoggerFactory.getLogger(EchelleDesDistancesGameTests.class).info(
+                                "AXION : essai du relief : {} colonnes lues en {} µs, soit {} µs par chunk chargé",
+                                chunks, nanos / 1000, chunks == 0 ? 0 : nanos / 1000.0 / chunks);
+                    } finally {
+                        AxionApi.get().physics().setDistanceScale(cle, DistanceScale.NONE);
+                    }
+                })
+                .thenSucceed();
+    }
 }

@@ -114,17 +114,21 @@ final class ClientProxies {
      * @param vehicle le véhicule prédit, posé à sa pose prédite
      * @param speed sa vitesse prédite, en m/s
      * @param radius {@code net.prediction_proxy_radius}, en blocs
+     * @param assemblyRadius jusqu'où poser les autres assemblies, en blocs, s'il dépasse {@code radius} : la bande de
+     *     l'échelle des distances, qu'elles comptent pour elle comme au serveur (ADR-207 D5, A178) ; les entités restent
+     *     à {@code radius}
      * @param excluded les assemblies prédites avec le véhicule, ou qui viennent de l'être (ADR-171 D7) : jamais proxies
      * @param together le véhicule et les membres de son ensemble, prédits : ce qu'ils portent se pose sur leurs poses
      * @return les créations et retraits à soumettre
      */
-    SimCommandStream select(ClientLevel level, AxionEntity vehicle, double speed, double radius,
+    SimCommandStream select(ClientLevel level, AxionEntity vehicle, double speed, double radius, double assemblyRadius,
             java.util.Set<Integer> excluded, Set<AxionEntity> together) {
         SimCommandStream out = new SimCommandStream();
         AABB around = vehicle.getBoundingBox().inflate(radius);
+        AABB assembliesAround = vehicle.getBoundingBox().inflate(Math.max(radius, assemblyRadius));
         Map<Integer, AxionEntity> wanted = new LinkedHashMap<>();
         // ADR-171 D7 : les membres de l'ensemble du véhicule sont prédits, pas posés en proxies.
-        for (AxionEntity other : level.getEntitiesOfClass(AxionEntity.class, around,
+        for (AxionEntity other : level.getEntitiesOfClass(AxionEntity.class, assembliesAround,
                 other -> other != vehicle && !excluded.contains(other.getId()) && other.isAlive()
                         && other.interpolating())) {
             wanted.put(other.getId(), other);

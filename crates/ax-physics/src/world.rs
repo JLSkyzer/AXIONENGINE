@@ -1300,11 +1300,25 @@ impl PhysicsWorld {
     /// évite la spirale où chaque tick prend plus de retard qu'il n'en comble
     /// (R-990).
     pub fn advance(&mut self, frame_dt: f32) -> u32 {
+        let (substeps, starts) = self.advance_unscaled(frame_dt);
+        // ADR-207 D5 : l'échelle des distances, après le dernier sous-pas — la physique n'a rien vu. Un monde seul ne
+        // connaît que ses voisins ; le pilote passe par `advance_unscaled` pour y ajouter ceux des autres grappes et le
+        // relief (précision du 2026-12-17).
+        if let Some(starts) = starts {
+            self.apply_distance_scale(&starts, &BTreeMap::new());
+        }
+        substeps
+    }
+
+    /// Le pas sans l'échelle des distances : rend le nombre de sous-pas et, si l'échelle est à appliquer (un réglage,
+    /// au moins un sous-pas), le départ de chaque assembly, que [`apply_distance_scale`](Self::apply_distance_scale)
+    /// attend.
+    pub(crate) fn advance_unscaled(&mut self, frame_dt: f32) -> (u32, Option<Vec<(Handle, Vec3)>>) {
         self.stage_log.reset();
         // R-662 (INV-17) : le client n'exécute pas l'intégration physique autoritaire — il
         // reçoit les états du serveur et interpole. Aucun sous-pas de ce côté.
         if self.mode == SimMode::Client {
-            return 0;
+            return (0, None);
         }
         let dt = self.config.fixed_dt();
         let ceiling = dt * self.max_substeps() as f32;
@@ -1410,17 +1424,12 @@ impl PhysicsWorld {
         // R-1011 (ADR-146) : un CONTACT_IMPULSE par paire et par tick, celui du sous-pas le plus fort — avec une
         // entité vanilla, ses impulsions sont celles de tous les sous-pas (ADR-123 §7).
         self.flush_contact_impulses();
-        // ADR-207 D5 : l'échelle des distances, après le dernier sous-pas — la physique n'a rien vu.
-        if let (Some(start), true) = (scale_start, substeps > 0) {
-            self.apply_distance_scale(&start);
-        }
-
         // Étapes 7 à 12 (C-40, R-660) : la **chaîne de dommage** s'exécute une seule fois
         // par tick, après le dernier sous-pas, pour rendre son coût indépendant du nombre
         // de sous-pas. Réservée aux composants C-41..C-45 (M6) : aucun travail à ce jalon,
         // mais son créneau est ici, à sa place normative.
 
-        substeps
+        (substeps, scale_start.filter(|_| substeps > 0))
     }
 
     /// Remet à zéro les forces et les couples des corps qui en ont reçu de demandés (ADR-183 D1) : `rapier` les garde

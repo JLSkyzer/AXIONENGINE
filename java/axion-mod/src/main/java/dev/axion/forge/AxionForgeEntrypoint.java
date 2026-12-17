@@ -118,6 +118,9 @@ public final class AxionForgeEntrypoint {
         AxionChannel.register();
 
         MinecraftForge.EVENT_BUS.register(this);
+        // ADR-207 D5, A178 : le relief des chunks chargés se suit dès maintenant ; le serveur charge ses chunks
+        // d'apparition avant de démarrer.
+        MinecraftForge.EVENT_BUS.register(new TerrainColumns.Events());
 
         runtime.onConstructed(platform);
         LOGGER.info("AXION ENGINE construit sur {}", platform.platformName());
@@ -457,6 +460,8 @@ public final class AxionForgeEntrypoint {
                             runtime::traceTiles,
                             runtime.fluidDensities());
             runtime.addCommandProvider(worldTileBridge);
+            // ADR-207 D5, A178 : le relief des chunks chargés des dimensions à l'échelle des distances.
+            runtime.addCommandProvider(TerrainColumns.serverProvider(event.getServer(), runtime));
             runtime.addCommandProvider(assemblyRuntime);
             // ADR-212 D1 : les chunks de la course des véhicules pilotés, demandés à part des tuiles.
             dev.axion.config.AxionConfig served = runtime.serverConfig();

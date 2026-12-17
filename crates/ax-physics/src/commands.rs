@@ -12,6 +12,7 @@ use crate::joint::{JointOrder, MAX_COUPLINGS};
 use crate::proxies::{EntityProxy, ProxyShape};
 use crate::scheduler::SimMode;
 use crate::sim::SimDriver;
+use crate::terrain::TerrainColumn;
 use crate::world::BodyLoad;
 use crate::zones::{EnvironmentZone, ZoneOp, ZoneShape};
 use ax_math::{DVec3, Quat, Vec3};
@@ -19,17 +20,18 @@ use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
     assembly_velocity_flags, body_force_flags, body_force_frame, dimension_env_flags,
     distance_scale_axes, entity_proxy_shape, env_zone_mask, env_zone_shape, joint_motor_flags,
-    move_flags, opcode, rail_track_flags, set_thrusters_flags, sim_mode, vehicle_input_flags,
-    ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, Derail,
-    EntityProxyDesc, EnvZoneDesc, JamJoint, JointMotorOrder, LoadEntry, MoveAssembly, PlaceOnRail,
-    RailSectionDesc, RailTrackControls, RailTrackEnd, RailTrackExtra, RemoveAssembly,
+    move_flags, opcode, rail_track_flags, set_thrusters_flags, sim_mode, terrain_columns_flags,
+    vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader,
+    Derail, EntityProxyDesc, EnvZoneDesc, JamJoint, JointMotorOrder, LoadEntry, MoveAssembly,
+    PlaceOnRail, RailSectionDesc, RailTrackControls, RailTrackEnd, RailTrackExtra, RemoveAssembly,
     RemoveRailTrack, RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity,
     SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock,
     SetEnvZones, SetFrozen, SetJointMotors, SetKinematic, SetLoads, SetObservers, SetParameters,
     SetPhysicsMaterials, SetPiloted, SetRailTrack, SetSensor, SetSimMode, SetSpeedLimit,
-    SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques,
-    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES,
-    MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES, MAX_TILE_PALETTE, NO_RAIL_TRACK,
+    SetStateExport, SetTerrainColumns, SetThrusters, SetVehicleInput, SetWear, SetWet,
+    SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader,
+    TerrainColumnEntry, MAX_BODY_FORCES, MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES,
+    MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -494,6 +496,51 @@ fn apply_one(
                     outcome.applied += 1;
                 }
                 Err(_) => outcome.sanitized += 1,
+            }
+        }
+        // ADR-207 D5, A178 : le relief des chunks chargés, pour l'échelle des distances.
+        opcode::SET_TERRAIN_COLUMNS => {
+            if payload.len() < SetTerrainColumns::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = read_u16(payload, 8);
+            if count > MAX_TERRAIN_COLUMNS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(count);
+            expect_len(
+                payload,
+                SetTerrainColumns::BYTES + count * TerrainColumnEntry::BYTES,
+            )?;
+            let flags = read_u16(payload, 10);
+            if flags & !terrain_columns_flags::CLEAR != 0 {
+                outcome.sanitized += 1;
+            } else {
+                let dimension = read_u64(payload, 0);
+                if flags & terrain_columns_flags::CLEAR != 0 {
+                    driver.clear_terrain_columns(dimension);
+                }
+                let mut columns = Vec::with_capacity(count);
+                for rank in 0..count {
+                    let at = SetTerrainColumns::BYTES + rank * TerrainColumnEntry::BYTES;
+                    let column = TerrainColumn {
+                        chunk_x: read_i32(payload, at),
+                        chunk_z: read_i32(payload, at + 4),
+                        bottom: read_i32(payload, at + 8),
+                        top: read_i32(payload, at + 12),
+                    };
+                    let within = column.chunk_x.abs() <= MAX_TERRAIN_CHUNK
+                        && column.chunk_z.abs() <= MAX_TERRAIN_CHUNK
+                        && column.bottom.abs() <= MAX_TERRAIN_HEIGHT
+                        && column.top.abs() <= MAX_TERRAIN_HEIGHT;
+                    if within {
+                        columns.push(column);
+                    } else {
+                        outcome.sanitized += 1;
+                    }
+                }
+                driver.set_terrain_columns(dimension, &columns);
+                outcome.applied += 1;
             }
         }
         // Tuiles de collision du monde (C-38, ADR-117) : payloads à corps variable,
@@ -1262,6 +1309,14 @@ fn read_env_zone(payload: &[u8], at: usize) -> Option<EnvironmentZone> {
     })
 }
 
+fn read_i32(bytes: &[u8], offset: usize) -> i32 {
+    i32::from_le_bytes(
+        bytes[offset..offset + 4]
+            .try_into()
+            .expect("borne vérifiée"),
+    )
+}
+
 fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(
         bytes[offset..offset + 4]
@@ -1827,6 +1882,66 @@ mod tests {
         let mut court = stream();
         push(&mut court, opcode::SET_DISTANCE_SCALE, &[0u8; 8]);
         assert!(apply_command_stream(&mut driver, &court, 1).is_err());
+    }
+
+    #[test]
+    fn adr207_set_terrain_columns_pose_retire_et_refuse() {
+        let mut driver = SimDriver::new();
+        let commande = |flags: u16, colonnes: &[[i32; 4]]| {
+            let mut payload = 3u64.to_le_bytes().to_vec();
+            payload.extend(u16::try_from(colonnes.len()).unwrap().to_le_bytes());
+            payload.extend(flags.to_le_bytes());
+            payload.extend(0u32.to_le_bytes());
+            for colonne in colonnes {
+                for valeur in colonne {
+                    payload.extend(valeur.to_le_bytes());
+                }
+            }
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_TERRAIN_COLUMNS, &payload);
+            bytes
+        };
+        let sortie = apply_command_stream(
+            &mut driver,
+            &commande(0, &[[0, 0, -64, 70], [1, -2, -64, 90]]),
+            1,
+        )
+        .unwrap();
+        assert_eq!((sortie.applied, sortie.sanitized), (1, 0));
+        assert_eq!(driver.terrain_columns(3), 2);
+        // Une colonne vide retire celle de son chunk ; une hors bornes est refusée seule.
+        let sortie = apply_command_stream(
+            &mut driver,
+            &commande(0, &[[1, -2, 0, 0], [2_000_000, 0, 0, 10]]),
+            1,
+        )
+        .unwrap();
+        assert_eq!((sortie.applied, sortie.sanitized), (1, 1));
+        assert_eq!(driver.terrain_columns(3), 1);
+        // CLEAR retire tout avant de poser.
+        apply_command_stream(
+            &mut driver,
+            &commande(terrain_columns_flags::CLEAR, &[[5, 5, 0, 10]]),
+            1,
+        )
+        .unwrap();
+        assert_eq!(driver.terrain_columns(3), 1);
+        apply_command_stream(&mut driver, &commande(terrain_columns_flags::CLEAR, &[]), 1).unwrap();
+        assert_eq!(driver.terrain_columns(3), 0);
+        // Un drapeau inconnu refuse la commande entière.
+        let sortie = apply_command_stream(&mut driver, &commande(2, &[[0, 0, 0, 10]]), 1).unwrap();
+        assert_eq!((sortie.applied, sortie.sanitized), (0, 1));
+        assert_eq!(driver.terrain_columns(3), 0);
+        // Une longueur qui ne dit pas le compte, ou un compte au-delà de la borne, est refusée.
+        let mut court = commande(0, &[[0, 0, 0, 10]]);
+        court.truncate(court.len() - 4);
+        assert!(apply_command_stream(&mut driver, &court, 1).is_err());
+        let mut trop = 3u64.to_le_bytes().to_vec();
+        trop.extend((MAX_TERRAIN_COLUMNS + 1).to_le_bytes());
+        trop.extend([0u8; 6]);
+        let mut bytes = stream();
+        push(&mut bytes, opcode::SET_TERRAIN_COLUMNS, &trop);
+        assert!(apply_command_stream(&mut driver, &bytes, 1).is_err());
     }
 
     #[test]

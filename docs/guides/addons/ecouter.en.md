@@ -18,7 +18,8 @@ registrar.registerSeatListener(new SeatListener() {
 
     @Override
     public void exited(Assembly assembly, String seat, Entity passenger, String cause) {
-        // cause: "dismounted" (they got off) or "ejected" (AXION made them get off)
+        // cause: "dismounted" (they got off), "ejected" (AXION made them get off) or "switched" (they changed
+        // seats, see below)
     }
 });
 
@@ -35,6 +36,20 @@ registrar.registerInteractionListener(new InteractionListener() {
   mod.
 - **Following**: `entered`, `exited` and `interacted` come afterwards.
 - Every method has a default: only override what interests you.
+
+## Changing seats
+
+A passenger who clicks another seat of the same assembly, or whom your mod moves with `assembly.seat(name, passenger)`,
+goes through the listeners like a mount (ADR-174, clarification of 2026-12-17):
+
+- `allowSwitch(assembly, from, to, passenger)` judges it; by default it calls `allowEnter(assembly, to, passenger)`: a
+  seat you reserve with `allowEnter` is also reserved against a passenger already on board. A refusal leaves them where
+  they are, and `seat` returns `REFUSED`.
+- `switched(assembly, from, to, passenger)` reports it; by default it calls `exited(…, from, …, "switched")` then
+  `entered(…, to, …)`: a listener that tracks occupancy with those two stays right without adding anything.
+- When a definition rebind renames or removes a seat, its occupant changes place: `switched` reports it, and it cannot
+  be refused; one who finds no seat left is ejected (`exited`, cause `ejected`). A passenger who mounted before the definition was compiled gets `entered` when they find their seat.
+- No command moves a passenger to another seat: `/ride` refuses an entity that is already riding.
 
 ## The rules
 

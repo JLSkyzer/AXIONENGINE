@@ -53,7 +53,8 @@ AxionApi axion = AxionApi.get();
 Assembly buggy = axion.assemblies().spawn(
         level, new DefinitionRef(new ResourceLocation("my_addon", "my_buggy")), position, new Quaternionf());
 
-buggy.seat("conducteur", player);                        // asseoir une entité
+buggy.seat("conducteur", player);                        // asseoir une entité ; à bord, elle change de siège
+                                                         // (jugé par SeatListener.allowSwitch)
 buggy.variables();                                       // les variables de la definition
 buggy.vehicle().ifPresent(vehicle -> {
     vehicle.state();                                     // vitesse, régime, rapport, roues

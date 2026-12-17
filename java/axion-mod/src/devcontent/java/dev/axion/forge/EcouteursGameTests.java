@@ -187,4 +187,86 @@ public final class EcouteursGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * ADR-174 D1, précision du 2026-12-17 (A179) : changer de siège dans la même assembly passe par les écouteurs comme
+     * une montée — par le clic du joueur ({@code sit}) comme par l'API ({@code Assembly.seat}). Un écouteur qui ne connaît
+     * que les montées et les descentes réserve un siège par {@code allowEnter}, et suit qui l'occupe par {@code exited}
+     * puis {@code entered} ; avant le correctif, le passager passait au siège réservé sans que rien ne soit demandé ni dit.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void adr174_ChangerDeSiegePasseParLesEcouteurs(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, "axion:test/siege", new Vec3(4.5, DESSUS_DALLE + 0.1, 4.5),
+                new float[] {0f, 0f, 0f, 1f});
+        ServerPlayer joueur = SiegesGameTests.joueur(helper, "change");
+        List<String> journal = new ArrayList<>();
+        boolean[] reserve = {true};
+        SeatListener reservation = new SeatListener() {
+            @Override
+            public String allowEnter(Assembly a, String seat, Entity passenger) {
+                if (a.entity() != assembly) {
+                    return null;
+                }
+                journal.add("juge " + seat);
+                return reserve[0] && seat.equals("passager") ? "axion.test.siege_reserve" : null;
+            }
+
+            @Override
+            public void entered(Assembly a, String seat, Entity passenger) {
+                if (a.entity() == assembly) {
+                    journal.add("monté " + seat);
+                }
+            }
+
+            @Override
+            public void exited(Assembly a, String seat, Entity passenger, String cause) {
+                if (a.entity() == assembly) {
+                    journal.add("descendu " + seat + " " + cause);
+                }
+            }
+        };
+        EcouteursDeTest.ecouterSieges(reservation);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    try {
+                        Assembly vue = ForgeAxionApi.view(assembly);
+                        helper.assertTrue(assembly.sit(joueur, 0), "le joueur monte au siège conducteur");
+                        helper.assertTrue(journal.equals(List.of("juge conducteur", "monté conducteur")),
+                                "journal : " + journal);
+                        journal.clear();
+                        // L'API : le siège réservé refuse le changement, le passager reste où il est.
+                        dev.axion.api.assembly.SeatResult issue = vue.seat("passager", joueur);
+                        helper.assertTrue(issue.status() == dev.axion.api.assembly.SeatResult.Status.REFUSED,
+                                "le changement vers le siège réservé est refusé : " + issue);
+                        helper.assertTrue(vue.occupant("conducteur").orElse(null) == joueur,
+                                "le passager garde son siège");
+                        helper.assertTrue(vue.occupant("passager").isEmpty(), "le siège réservé reste libre");
+                        helper.assertTrue(journal.equals(List.of("juge passager")), "journal : " + journal);
+                        journal.clear();
+                        // Le clic du joueur, de même.
+                        helper.assertTrue(!assembly.sit(joueur, 1), "le clic vers le siège réservé est refusé");
+                        helper.assertTrue(vue.occupant("conducteur").orElse(null) == joueur, "toujours au volant");
+                        journal.clear();
+                        // Réservation levée : le changement a lieu et se dit, siège quitté puis siège pris.
+                        reserve[0] = false;
+                        helper.assertTrue(vue.seat("passager", joueur).seated(), "le changement a lieu");
+                        helper.assertTrue(vue.occupant("passager").orElse(null) == joueur, "au siège passager");
+                        helper.assertTrue(journal.equals(
+                                List.of("juge passager", "descendu conducteur switched", "monté passager")),
+                                "journal : " + journal);
+                        journal.clear();
+                        helper.assertTrue(assembly.sit(joueur, 0), "le clic ramène au volant");
+                        helper.assertTrue(journal.equals(
+                                List.of("juge conducteur", "descendu passager switched", "monté conducteur")),
+                                "journal : " + journal);
+                        joueur.stopRiding();
+                    } finally {
+                        EcouteursDeTest.oublierSieges(reservation);
+                    }
+                })
+                .thenSucceed();
+    }
 }

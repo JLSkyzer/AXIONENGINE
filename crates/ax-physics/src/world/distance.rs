@@ -10,6 +10,9 @@
 //!   d'entité, hors capteurs — et l'échelle au-delà de `far` : voir [`DistanceScale::effective`].
 //! - Le recul **suit le chemin balayé** : il ramène en arrière sur le segment que le pas a libre, jamais plus loin que
 //!   son départ, et près d'un collider `s_eff` vaut 1 — il ne fait pas pénétrer un collider fixe.
+//! - **Les voisins d'ailleurs** (précision du 2026-12-17, A178) : un monde ne connaît que sa grappe. Le pilote lui passe,
+//!   par ensemble, la distance du plus proche voisin des **autres grappes** de la dimension et du **relief** des chunks
+//!   chargés ([`crate::sim::TerrainColumn`]) ; `s_eff` se juge sur la plus petite des deux.
 
 use super::{handle_key, PhysicsWorld};
 use crate::distance_scale::{DistanceScale, ScaleAxes};
@@ -19,6 +22,22 @@ use rapier3d::parry::bounding_volume::Aabb;
 use rapier3d::parry::query;
 use rapier3d::prelude::{Pose as RapierPose, QueryFilter as RapierQueryFilter, Vector};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Un collider d'un ensemble, en coordonnées du monde, pour mesurer son voisinage dans un autre monde (ADR-207 D5,
+/// précision du 2026-12-17).
+#[derive(Clone)]
+pub(crate) struct ScaleProbe {
+    /// La position du collider.
+    pub(crate) translation: ax_math::DVec3,
+    /// Sa rotation.
+    pub(crate) rotation: ax_math::Quat,
+    /// Sa forme.
+    pub(crate) shape: rapier3d::prelude::SharedShape,
+    /// Le coin bas de sa boîte englobante.
+    pub(crate) min: ax_math::DVec3,
+    /// Le coin haut de sa boîte englobante.
+    pub(crate) max: ax_math::DVec3,
+}
 
 impl PhysicsWorld {
     /// Règle l'échelle des distances de ce monde (ADR-207 D5). `DistanceScale::NONE` la retire : plus rien ne se
@@ -66,7 +85,14 @@ impl PhysicsWorld {
 
     /// Juge chaque ensemble attaché éveillé, en retient `s_eff` pour les rapports, et recule ce qu'il vient de parcourir
     /// de `1 − 1/s_eff` de son déplacement, sur les axes réglés.
-    pub(super) fn apply_distance_scale(&mut self, starts: &[(Handle, Vec3)]) {
+    ///
+    /// `foreign` donne, par assembly (clé de handle), la distance du plus proche voisin que ce monde ne porte pas —
+    /// autres grappes, relief — ; une assembly absente n'en a aucun à moins de `far`.
+    pub(crate) fn apply_distance_scale(
+        &mut self,
+        starts: &[(Handle, Vec3)],
+        foreign: &BTreeMap<u64, f32>,
+    ) {
         let scale = self.distance_scale;
         let mask = match scale.axes() {
             ScaleAxes::Horizontal => Vec3::new(1.0, 0.0, 1.0),
@@ -102,7 +128,11 @@ impl PhysicsWorld {
                 continue;
             }
             let moved = body.position().translation - start;
-            let s_eff = self.ensemble_scale(&ensemble);
+            let elsewhere = ensemble
+                .iter()
+                .filter_map(|member| foreign.get(&handle_key(*member)))
+                .fold(f32::INFINITY, |nearest, gap| nearest.min(*gap));
+            let s_eff = self.ensemble_scale(&ensemble, elsewhere);
             for member in &ensemble {
                 effective.insert(handle_key(*member), s_eff);
             }
@@ -118,9 +148,13 @@ impl PhysicsWorld {
     }
 
     /// `s_eff` d'un ensemble : l'échelle du monde pour la distance de son plus proche voisin, le collider qui n'est pas
-    /// à lui le plus proche de n'importe lequel des siens. Sans voisin à moins de `far`, l'échelle entière.
-    fn ensemble_scale(&self, ensemble: &[Handle]) -> f32 {
+    /// à lui le plus proche de n'importe lequel des siens, ou `elsewhere`, le plus proche de ce que ce monde ne porte
+    /// pas, s'il est plus près. Sans voisin à moins de `far`, l'échelle entière.
+    fn ensemble_scale(&self, ensemble: &[Handle], elsewhere: f32) -> f32 {
         let scale = self.distance_scale;
+        if elsewhere <= scale.near() {
+            return 1.0;
+        }
         let own: Vec<_> = ensemble
             .iter()
             .filter_map(|member| self.members.get(&handle_key(*member)))
@@ -129,7 +163,7 @@ impl PhysicsWorld {
             .collect();
         let pipeline = self.query_pipeline(RapierQueryFilter::new().exclude_sensors());
         let reach = Vector::splat(scale.far());
-        let mut nearest = f32::INFINITY;
+        let mut nearest = elsewhere;
         for &handle in &own {
             let Some(body) = self.inner.bodies.get(handle) else {
                 continue;
@@ -163,6 +197,91 @@ impl PhysicsWorld {
             }
         }
         scale.effective(nearest)
+    }
+
+    /// Les assemblies dont l'échelle se jugera après ce pas : la première de chaque ensemble éveillé, dynamique et que
+    /// l'activité ne suspend pas — celles dont [`apply_distance_scale`](Self::apply_distance_scale) mesure le voisinage
+    /// —, chacune avec les colliders de son ensemble, hors capteurs, en coordonnées du monde.
+    pub(crate) fn scale_probes(&self, starts: &[(Handle, Vec3)]) -> Vec<(Handle, Vec<ScaleProbe>)> {
+        let origin = self.origin();
+        let mut judged: BTreeSet<u64> = BTreeSet::new();
+        let mut probes = Vec::new();
+        for &(assembly, _) in starts {
+            if judged.contains(&handle_key(assembly)) {
+                continue;
+            }
+            let ensemble = self.ensemble_assemblies(assembly);
+            judged.extend(ensemble.iter().map(|member| handle_key(*member)));
+            let Some(root) = self
+                .members
+                .get(&handle_key(assembly))
+                .and_then(|members| members.first())
+                .copied()
+            else {
+                continue;
+            };
+            let Some(body) = self.inner.bodies.get(root.handle()) else {
+                continue;
+            };
+            if !body.is_dynamic() || body.is_sleeping() || self.forced_sleep.contains_key(&root) {
+                continue;
+            }
+            let mut shapes = Vec::new();
+            for member in &ensemble {
+                for id in self.members.get(&handle_key(*member)).into_iter().flatten() {
+                    let Some(body) = self.inner.bodies.get(id.handle()) else {
+                        continue;
+                    };
+                    for &collider_handle in body.colliders() {
+                        let Some(collider) = self.inner.colliders.get(collider_handle) else {
+                            continue;
+                        };
+                        if collider.is_sensor() {
+                            continue;
+                        }
+                        let pose = collider.position();
+                        let aabb = collider.compute_aabb();
+                        shapes.push(ScaleProbe {
+                            translation: origin.to_world(pose.translation),
+                            rotation: pose.rotation,
+                            shape: collider.shared_shape().clone(),
+                            min: origin.to_world(aabb.mins),
+                            max: origin.to_world(aabb.maxs),
+                        });
+                    }
+                }
+            }
+            probes.push((assembly, shapes));
+        }
+        probes
+    }
+
+    /// La distance, en blocs, du collider de ce monde le plus proche de l'une des sondes — un ensemble d'une autre
+    /// grappe —, hors capteurs ; l'infini sans collider à moins de `reach`. S'arrête dès `enough` atteint.
+    pub(crate) fn nearest_to(&self, probes: &[ScaleProbe], reach: f32, enough: f32) -> f32 {
+        let origin = self.origin();
+        let pipeline = self.query_pipeline(RapierQueryFilter::new().exclude_sensors());
+        let wide = Vector::splat(reach);
+        let mut nearest = f32::INFINITY;
+        for probe in probes {
+            let mins = origin.to_local(probe.min);
+            let maxs = origin.to_local(probe.max);
+            let pose = RapierPose::from_parts(origin.to_local(probe.translation), probe.rotation);
+            for (_, other) in
+                pipeline.intersect_aabb_conservative(Aabb::new(mins - wide, maxs + wide))
+            {
+                let Ok(gap) =
+                    query::distance(&pose, probe.shape.as_ref(), other.position(), other.shape())
+                else {
+                    continue;
+                };
+                nearest = nearest.min(gap);
+                if nearest <= enough {
+                    return nearest;
+                }
+            }
+        }
+        nearest
     }
 
     /// Translate d'un même vecteur tous les corps de l'ensemble, sans toucher aux vitesses ni réveiller ce que

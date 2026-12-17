@@ -1549,6 +1549,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 old.seats().stream().map(Seating.Seat::name).toList());
         SeatOccupancy next = SeatPlacement.remap(old, fresh, present, names);
         List<Entity> lost = new ArrayList<>();
+        List<SeatMove> moved = new ArrayList<>();
         for (int rank = 0; rank < present.length && rank < old.seats().size(); rank++) {
             Entity passenger = riders.get(present[rank]);
             if (passenger == null) {
@@ -1558,10 +1559,15 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             int seat = next.seatOf(passenger.getId());
             if (seat == SeatOccupancy.FREE) {
                 lost.add(passenger);
+                moved.add(new SeatMove(passenger, name, null));
                 continue;
             }
             // Le nom que le joueur garde pour son retour est désormais celui de ce siège.
             remember(passenger, fresh.seats().get(seat));
+            String now = fresh.seats().get(seat).name();
+            if (!now.equals(name)) {
+                moved.add(new SeatMove(passenger, name, now));
+            }
             if (!fresh.seats().get(seat).name().equals(names.get(name))) {
                 LOGGER.info("AXION : assembly {}, reliure : le siège « {} » de {} n'existe plus ou est pris ; il est assis"
                         + " au siège « {} »", getUUID(), name, passenger.getName().getString(),
@@ -1569,6 +1575,23 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             }
         }
         storeOccupancy(next);
+        // ADR-174 D1, précision du 2026-12-17 : un siège que la reliure renomme ou retire change la place de son
+        // occupant ; les écouteurs le savent, sans pouvoir le refuser (la definition a déjà changé). Celui qui ne trouve
+        // plus de place est éjecté : sa place n'est déjà plus dans l'occupation, sa descente est dite ici.
+        if (!moved.isEmpty()) {
+            dev.axion.api.assembly.Assembly view = ForgeAxionApi.view(this);
+            for (SeatMove move : moved) {
+                if (move.to() == null) {
+                    ContentListeners.notify(ContentListeners.seats(),
+                            listener -> listener.exited(view, move.from(), move.passenger(), "ejected"),
+                            "la descente du siège " + move.from());
+                } else {
+                    ContentListeners.notify(ContentListeners.seats(),
+                            listener -> listener.switched(view, move.from(), move.to(), move.passenger()),
+                            "le changement du siège " + move.from() + " au siège " + move.to());
+                }
+            }
+        }
         for (Entity passenger : lost) {
             eject(passenger, SeatEjection.Cause.NO_SEAT);
         }
@@ -3464,7 +3487,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /**
      * Assoit une entité à un siège et dit l'issue (ADR-199 D2) : ce que {@link #sit} fait d'un clic, et ce que l'API
-     * demande. Un passager de cette assembly change de siège ; sinon les écouteurs des sièges jugent la montée.
+     * demande. Les écouteurs des sièges jugent la montée ; un passager de cette assembly change de siège, jugé par
+     * {@code allowSwitch} et dit par {@code switched} (ADR-174 D1, précision du 2026-12-17).
      */
     private dev.axion.api.assembly.SeatResult place(Entity passenger, int seat) {
         Seating seating = seating();
@@ -3482,13 +3506,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     "le siège " + seating.seats().get(seat).name() + " est pris");
         }
         if (passenger.getVehicle() == this) {
-            if (!occupancy.sit(passenger.getId(), seat)) {
-                return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.OCCUPIED,
-                        "le siège " + seating.seats().get(seat).name() + " est pris");
-            }
-            storeOccupancy(occupancy);
-            remember(passenger, seating.seats().get(seat));
-            return dev.axion.api.assembly.SeatResult.ok();
+            return switchSeat(passenger, seating, occupancy, seat);
         }
         if (passenger == this || passenger.isRemoved() || passenger.level() != level()) {
             return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.CANNOT_RIDE,
@@ -3513,6 +3531,54 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             mountingSeat = SeatOccupancy.FREE;
         }
     }
+
+    /**
+     * Change de siège un passager de cette assembly (ADR-174 D1, précision du 2026-12-17) : les écouteurs le jugent
+     * ({@code allowSwitch}), puis le savent ({@code switched}). Un passager encore sans siège — arrivé avant que la
+     * definition ne soit compilée — y monte : jugé et dit comme une montée.
+     */
+    private dev.axion.api.assembly.SeatResult switchSeat(Entity passenger, Seating seating, SeatOccupancy occupancy,
+            int seat) {
+        int from = occupancy.seatOf(passenger.getId());
+        String to = seating.seats().get(seat).name();
+        String left = from >= 0 && from < seating.seats().size() ? seating.seats().get(from).name() : null;
+        dev.axion.api.assembly.Assembly view = ForgeAxionApi.view(this);
+        ContentListeners.Refusal refused = left == null
+                ? ContentListeners.firstRefusal(ContentListeners.seats(),
+                        listener -> listener.allowEnter(view, to, passenger), "la montée au siège " + to)
+                : ContentListeners.firstRefusal(ContentListeners.seats(),
+                        listener -> listener.allowSwitch(view, left, to, passenger),
+                        "le changement du siège " + left + " au siège " + to);
+        if (refused != null) {
+            refuse(passenger, refused);
+            return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.REFUSED,
+                    refused.reason());
+        }
+        if (!occupancy.sit(passenger.getId(), seat)) {
+            return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.OCCUPIED,
+                    "le siège " + to + " est pris");
+        }
+        storeOccupancy(occupancy);
+        remember(passenger, seating.seats().get(seat));
+        if (left == null) {
+            ContentListeners.notify(ContentListeners.seats(), listener -> listener.entered(view, to, passenger),
+                    "la montée au siège " + to);
+        } else {
+            ContentListeners.notify(ContentListeners.seats(),
+                    listener -> listener.switched(view, left, to, passenger),
+                    "le changement du siège " + left + " au siège " + to);
+        }
+        return dev.axion.api.assembly.SeatResult.ok();
+    }
+
+    /**
+     * Une place qui change, à dire aux écouteurs des sièges une fois l'occupation rangée.
+     *
+     * @param passenger le passager
+     * @param from le siège quitté, {@code null} pour une arrivée
+     * @param to le siège pris, {@code null} pour un passager éjecté faute de place
+     */
+    private record SeatMove(Entity passenger, String from, String to) {}
 
     /**
      * {@return le rang du siège de ce nom} Une definition pas encore prête n'a aucun siège.
@@ -3704,6 +3770,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             }
         }
         List<Entity> unseated = new ArrayList<>();
+        List<SeatMove> seatedLate = new ArrayList<>();
         for (Entity passenger : getPassengers()) {
             if (occupancy.seatOf(passenger.getId()) != SeatOccupancy.FREE) {
                 continue;
@@ -3712,12 +3779,23 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             if (seat != SeatOccupancy.FREE && occupancy.sit(passenger.getId(), seat)) {
                 remember(passenger, seating.seats().get(seat));
                 changed = true;
+                seatedLate.add(new SeatMove(passenger, null, seating.seats().get(seat).name()));
             } else {
                 unseated.add(passenger);
             }
         }
         if (changed) {
             storeOccupancy(occupancy);
+        }
+        // ADR-174 D1, précision du 2026-12-17 : le passager arrivé avant sa definition trouve son siège ; les écouteurs le
+        // savent, comme d'une montée. Il est déjà monté : rien ne se refuse.
+        if (!seatedLate.isEmpty()) {
+            dev.axion.api.assembly.Assembly view = ForgeAxionApi.view(this);
+            for (SeatMove late : seatedLate) {
+                ContentListeners.notify(ContentListeners.seats(),
+                        listener -> listener.entered(view, late.to(), late.passenger()), "la montée au siège " + late.to());
+            }
+            seatedLate.clear();
         }
         for (Entity passenger : unseated) {
             eject(passenger, SeatEjection.Cause.NO_SEAT);

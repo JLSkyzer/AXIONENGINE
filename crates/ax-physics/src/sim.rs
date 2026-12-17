@@ -26,6 +26,7 @@ use crate::materials::MaterialTable;
 use crate::proxies::EntityProxy;
 use crate::query::AssemblyRayHit;
 use crate::scheduler::{SimMode, Stage};
+use crate::terrain::TerrainColumn;
 use crate::world::attachments::attachment_refused;
 use crate::world::vehicles::{
     SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState,
@@ -293,6 +294,10 @@ pub(crate) fn handle_key(handle: Handle) -> u64 {
     (u64::from(handle.generation) << 32) | u64::from(handle.index)
 }
 
+/// Ce que le jugement de l'échelle des distances retient d'une grappe (ADR-207 D5, A178) : sa clé, le départ de chaque
+/// assembly avant le pas, et la distance du plus proche voisin hors de la grappe de chaque ensemble jugé.
+type ScaleJudgment = (ClusterKey, Vec<(Handle, Vec3)>, BTreeMap<u64, f32>);
+
 /// Pilote de simulation : un monde physique par dimension (R-610).
 ///
 /// Tient aussi le routage d'un handle d'assembly vers ses corps et sa dimension,
@@ -324,6 +329,9 @@ pub struct SimDriver {
     envs: BTreeMap<u64, DimensionEnv>,
     /// L'échelle des distances de chaque dimension réglée (ADR-207 D5) : gardée par le pilote, comme l'environnement.
     scales: BTreeMap<u64, DistanceScale>,
+    /// Le relief des chunks chargés de chaque dimension (`SET_TERRAIN_COLUMNS`, ADR-207 D5, A178) : ce que l'échelle des
+    /// distances juge proche sans tuile posée.
+    reliefs: BTreeMap<u64, crate::terrain::TerrainRelief>,
     /// Le dernier tick du serveur de chaque dimension (`SET_ENV_CLOCK`, ADR-214 D2) : l'horloge des rafales d'un monde neuf.
     env_clocks: BTreeMap<u64, u64>,
     /// Les zones d'environnement de chaque dimension (`SET_ENV_ZONES`, ADR-214 D3), gardées pour ses grappes à naître.
@@ -406,6 +414,7 @@ impl SimDriver {
             settings,
             envs: BTreeMap::new(),
             scales: BTreeMap::new(),
+            reliefs: BTreeMap::new(),
             env_clocks: BTreeMap::new(),
             env_zones: BTreeMap::new(),
             observers: BTreeMap::new(),
@@ -2088,10 +2097,94 @@ impl SimDriver {
     }
 
     /// Avance toutes les dimensions du temps réel écoulé.
+    ///
+    /// ADR-207 D5 (précision du 2026-12-17, A178) : l'échelle des distances se juge après les pas de **toutes** les
+    /// grappes, sur l'état qu'ils laissent : un ensemble voit ses voisins de sa grappe, ceux des autres grappes de sa
+    /// dimension et le relief de ses chunks chargés. Les jugements précèdent tous les reculs : aucun ne dépend de l'ordre
+    /// des grappes.
     pub fn advance_all(&mut self, frame_dt: f32) {
-        for sim in self.dimensions.values_mut() {
-            sim.world.advance(frame_dt);
+        let mut pending: Vec<(ClusterKey, Vec<(Handle, Vec3)>)> = Vec::new();
+        for (key, sim) in &mut self.dimensions {
+            if let (_, Some(starts)) = sim.world.advance_unscaled(frame_dt) {
+                pending.push((*key, starts));
+            }
         }
+        let judged: Vec<ScaleJudgment> = pending
+            .into_iter()
+            .map(|(key, starts)| {
+                let foreign = self.foreign_gaps(key, &starts);
+                (key, starts, foreign)
+            })
+            .collect();
+        for (key, starts, foreign) in judged {
+            if let Some(sim) = self.dimensions.get_mut(&key) {
+                sim.world.apply_distance_scale(&starts, &foreign);
+            }
+        }
+    }
+
+    /// Pour chaque ensemble d'une grappe dont l'échelle se juge, la distance de son plus proche voisin hors de sa
+    /// grappe : colliders des autres grappes de la dimension, relief des chunks chargés. Vide quand la dimension n'a ni
+    /// autre grappe ni relief : rien ne se paie.
+    fn foreign_gaps(&self, key: ClusterKey, starts: &[(Handle, Vec3)]) -> BTreeMap<u64, f32> {
+        let mut gaps = BTreeMap::new();
+        let Some(sim) = self.dimensions.get(&key) else {
+            return gaps;
+        };
+        let relief = self.reliefs.get(&key.0).filter(|relief| !relief.is_empty());
+        let others: Vec<&DimensionSim> = self
+            .dimensions
+            .range((key.0, 0)..=(key.0, u32::MAX))
+            .filter(|(other, _)| **other != key)
+            .map(|(_, other)| other)
+            .collect();
+        if others.is_empty() && relief.is_none() {
+            return gaps;
+        }
+        let scale = sim.world.distance_scale();
+        let (near, far) = (scale.near(), scale.far());
+        for (assembly, probes) in sim.world.scale_probes(starts) {
+            let mut nearest = f32::INFINITY;
+            if let Some(relief) = relief {
+                for probe in &probes {
+                    let gap = relief.nearest(probe.min, probe.max, f64::from(far), f64::from(near));
+                    nearest = nearest.min(gap as f32);
+                }
+            }
+            for other in &others {
+                if nearest <= near {
+                    break;
+                }
+                nearest = nearest.min(other.world.nearest_to(&probes, far, near));
+            }
+            if nearest.is_finite() {
+                gaps.insert(handle_key(assembly), nearest);
+            }
+        }
+        gaps
+    }
+
+    /// Pose ou retire des colonnes du relief d'une dimension (`SET_TERRAIN_COLUMNS`, ADR-207 D5, A178) : ce que Java sait
+    /// des chunks chargés, pour l'échelle des distances. Une colonne vide retire celle de son chunk.
+    pub fn set_terrain_columns(&mut self, dimension: u64, columns: &[TerrainColumn]) {
+        let relief = self.reliefs.entry(dimension).or_default();
+        relief.apply(columns);
+        if relief.is_empty() {
+            self.reliefs.remove(&dimension);
+        }
+    }
+
+    /// Retire tout le relief d'une dimension.
+    pub fn clear_terrain_columns(&mut self, dimension: u64) {
+        self.reliefs.remove(&dimension);
+    }
+
+    /// Le nombre de colonnes du relief d'une dimension.
+    #[must_use]
+    pub fn terrain_columns(&self, dimension: u64) -> usize {
+        self.reliefs
+            .get(&dimension)
+            .map_or(0, crate::terrain::TerrainRelief::len)
     }
 
     /// Durée d'une étape du pas au dernier [`advance_all`](Self::advance_all), toutes

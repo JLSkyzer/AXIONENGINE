@@ -131,8 +131,9 @@ public interface Assembly {
 
     /**
      * Assoit une entité au siège nommé (ADR-199 D1, D2). Les {@link SeatListener} jugent la montée comme celle d'un
-     * joueur qui clique. Une entité déjà passagère de cette assembly change de siège. Thread : autoritatif uniquement
-     * (R-1755).
+     * joueur qui clique. Une entité déjà passagère de cette assembly change de siège, jugée par
+     * {@link SeatListener#allowSwitch} et dite par {@link SeatListener#switched} (ADR-174 D1, précision du 2026-12-17).
+     * Thread : autoritatif uniquement (R-1755).
      *
      * @param seat le nom du siège
      * @param passenger l'entité à asseoir

@@ -626,6 +626,19 @@ parcourir moins de blocs à mesure qu'il s'éloigne du sol. Le recul suit le che
 fait jamais pénétrer un collider. Un ensemble attaché (ADR-171) se juge et se déplace d'un seul
 tenant.
 
+« Tout », c'est **tout ce qui est dans la dimension** (précision du 2026-12-17, amendement A178) :
+
+- les voisins de **toutes les grappes** : deux engins à 500 blocs l'un de l'autre sont dans deux grappes, et
+  avec `near` = 2 000 chacun reste à l'échelle 1 ;
+- le **relief des chunks chargés**, même là où aucune tuile de collision n'est posée (les tuiles ne
+  couvrent que `world.tile_radius` sections autour d'une assembly) : pour chaque chunk chargé, une colonne
+  qui va du bas du monde au-dessus de son plus haut bloc qui arrête le mouvement, fluides exclus. La colonne
+  est prudente : elle contient tout le sol du chunk, si bien qu'un engin s'en juge proche un peu plus tôt,
+  jamais plus tard. Un chunk qui n'est pas chargé ne compte pas : on ne sait rien de lui ;
+- au client qui prédit son véhicule, ce que le client connaît : les chunks qu'il a reçus, et les autres
+  assemblies qu'il voit (`net.sync_radius`), posées dans son monde prédit jusqu'à `far`. Un voisin
+  au-delà, que seul le serveur connaît, se rattrape par la réconciliation.
+
 Trois sources règlent une dimension, de la plus forte à la plus faible (ADR-207 Q3) :
 
 1. le fichier du serveur, `axion-server-overrides.toml`, table `[dimensions."<ns>:<chemin>"]`
@@ -660,6 +673,7 @@ charge_origine`, trois lancements : les chiffres disent un ordre de grandeur, pa
 | un rebasage, selon les tuiles du monde | 1 024 tuiles : 0,3 ms ; 4 096 : 1,3 à 1,6 ms, soit environ 0,35 µs par tuile |
 | une migration, une fusion | dans le bruit d'un tick ordinaire : sur 1 000 autres corps, 4,3 à 5,1 ms pour un tick ordinaire, 4,5 à 5,4 ms pour celui qui voit une assembly partir à 100 000 blocs ou revenir et fusionner (environ 5 % de plus au pire) |
 | la requête de voisinage de l'échelle | 0,3 à 0,5 µs par assembly et par tick quand les assemblies sont isolées ; 1,0 µs pour 100 assemblies qui se voient toutes dans leur bande, 1,6 µs pour 196 (0,31 ms de plus par tick) |
+| les voisins des autres grappes et le relief (A178) | mesuré le 2026-12-17 (`--example charge_voisins`, trois lancements) : 0,75 à 0,95 µs par assembly et par tick avec 2 grappes, 1,2 µs avec 8, 1,6 à 2,2 µs avec 32 quand chaque engin voit toutes les autres grappes dans sa bande ; le relief, 1,6 à 1,8 µs par assembly et par tick sur 441 colonnes, 4,5 à 4,6 µs sur 4 356, 7,1 à 7,6 µs sur 44 100. Une dimension d'une seule grappe et sans relief n'en paie rien. Côté Java, la lecture d'une colonne a coûté de 10 à 31 µs par chunk chargé au GameTest du relief (382 chunks, deux passages sur une machine chargée) |
 
 Une grappe se rebase au plus une fois par 1 024 blocs parcourus : à 680 m/s, toutes les 1,5 s (calculé). Un rebasage à
 5 000 corps, 2 ms, est donc un surcoût moyen d'environ 0,07 ms par tick (calculé).

@@ -19,7 +19,8 @@ registrar.registerSeatListener(new SeatListener() {
 
     @Override
     public void exited(Assembly assembly, String seat, Entity passenger, String cause) {
-        // cause : « dismounted » (il est descendu) ou « ejected » (AXION l'a fait descendre)
+        // cause : « dismounted » (il est descendu), « ejected » (AXION l'a fait descendre) ou « switched » (il a
+        // changé de siège, voir plus bas)
     }
 });
 
@@ -36,6 +37,20 @@ registrar.registerInteractionListener(new InteractionListener() {
   serveur nomme ton mod.
 - **Suivre** : `entered`, `exited` et `interacted` arrivent après coup.
 - Chaque méthode a un défaut : ne redéfinis que ce qui t'intéresse.
+
+## Changer de siège
+
+Un passager qui clique sur un autre siège de la même assembly, ou que ton mod change de place par
+`assembly.seat(nom, passager)`, passe par les écouteurs comme une montée (ADR-174, précision du 2026-12-17) :
+
+- `allowSwitch(assembly, de, vers, passager)` le juge ; par défaut, il appelle `allowEnter(assembly, vers, passager)` :
+  un siège que tu réserves par `allowEnter` l'est aussi contre un passager déjà à bord. Un refus le laisse à sa place,
+  et `seat` rend `REFUSED`.
+- `switched(assembly, de, vers, passager)` le dit ; par défaut, il appelle `exited(…, de, …, "switched")` puis
+  `entered(…, vers, …)` : qui suit l'occupation par ces deux méthodes reste juste sans rien ajouter.
+- Quand la reliure d'une definition renomme ou retire un siège, son occupant change de place : `switched` le dit, sans
+  refus possible ; celui qui n'y trouve plus de place est éjecté (`exited`, cause `ejected`). Un passager monté avant que la definition ne soit compilée reçoit `entered` quand il trouve son siège.
+- Aucune commande ne change un passager de siège : `/ride` refuse une entité déjà montée.
 
 ## Les règles
 

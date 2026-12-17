@@ -10,6 +10,16 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- L'échelle des distances voit tout voisin de la dimension : un engin à moins de `near` blocs d'un autre engin d'une autre
+  grappe de simulation, ou d'un sol que nulle tuile de collision ne pose, reste à 1 bloc = 1 mètre. Avec `near` = 2 000,
+  deux engins à 500 blocs avaient chacun l'échelle entière. Le relief des chunks chargés part au natif (opcode
+  `SET_TERRAIN_COLUMNS`, ABI 64), et le monde prédit d'un client voit ses chunks et les autres assemblies jusqu'à `far`
+  (ADR-207, amendement A178).
+- Changer de siège dans la même assembly passe par les écouteurs de sièges, par le clic du joueur comme par
+  `Assembly.seat` : `SeatListener.allowSwitch` le juge (par défaut comme une montée au siège visé), `switched` le dit
+  (par défaut `exited(…, "switched")` puis `entered`). Une place que la reliure change, et un passager qui trouve son
+  siège après la compilation de sa definition, sont dits aussi ; l'occupant que la reliure éjecte faute de place reçoit
+  enfin `exited(…, "ejected")` (ADR-174, amendement A179).
 - Le pilote de la moto d'exemple enfourche sa selle : vu de dos, une jambe sortait à l'horizontale sur le côté. Les
   jambes de `ride` descendent vers l'avant de part et d'autre de la selle et ne suivent plus le buste penché ; la moto
   pose son pilote sur la selle et non 0,33 bloc au-dessus. Tout occupant est dessiné face à l'avant de son siège :
