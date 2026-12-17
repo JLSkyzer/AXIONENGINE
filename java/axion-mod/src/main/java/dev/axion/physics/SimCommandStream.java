@@ -545,6 +545,21 @@ public final class SimCommandStream {
     /** Charges d'une commande, au plus ({@code MAX_LOAD_ENTRIES} du natif, ADR-217 D7). */
     public static final int MAX_LOADS = 16;
 
+    /**
+     * Opcode {@code SET_WATER} : les flotteurs, la traînée et l'amortissement dans l'eau d'une assembly (CAP-18,
+     * ADR-213 D2).
+     */
+    public static final int OP_SET_WATER = 55;
+
+    /** Taille de l'en-tête {@code SetWater}, en octets : le handle, le nombre, les drapeaux, la traînée, l'amortissement. */
+    public static final int SET_WATER_BYTES = 28;
+
+    /** Taille d'un flotteur ({@code FloatEntry} du natif), en octets. */
+    public static final int FLOAT_BYTES = 48;
+
+    /** Flotteurs d'une commande, au plus ({@code MAX_FLOAT_ENTRIES} du natif, ADR-213 D2). */
+    public static final int MAX_FLOATS = 64;
+
     /** Opcode {@code SET_WHEEL_TORQUES} : le couple posé sur chaque roue d'un véhicule (R-1082, ADR-167 D9). */
     public static final int OP_SET_WHEEL_TORQUES = 19;
 
@@ -2596,6 +2611,73 @@ public final class SimCommandStream {
                 command.putFloat(value);
             }
             for (float value : load.size()) {
+                command.putFloat(value);
+            }
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Un flotteur (ADR-213 D2) : une boîte posée dans le repère du corps qui la porte.
+     *
+     * @param body le rang du corps dans {@code bodies} de la definition
+     * @param volume son volume, en m³
+     * @param center son centre, dans le repère du corps, en blocs
+     * @param rotation sa rotation dans ce repère, {@code x, y, z, w}
+     * @param size ses côtés, en blocs
+     */
+    public record FloatEntry(int body, float volume, float[] center, float[] rotation, float[] size) {
+
+        /** Copie les tableaux : la commande s'écrit plus tard. */
+        public FloatEntry {
+            center = center.clone();
+            rotation = rotation.clone();
+            size = size.clone();
+        }
+    }
+
+    /**
+     * Ajoute une commande {@code SET_WATER} (CAP-18, ADR-213 D2) : les flotteurs, la traînée et l'amortissement dans
+     * l'eau de l'assembly, qui remplacent les précédents ; sans flotteur ni drapeau, l'assembly revient aux octants et aux
+     * valeurs par défaut.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param flags 1 : la traînée est déclarée ; 2 : l'amortissement est déclaré
+     * @param drag la traînée, {@code Cd·A} en m² sur les axes x, y, z du corps
+     * @param damping l'amortissement linéaire, en s⁻¹
+     * @param floats les flotteurs, au plus {@link #MAX_FLOATS}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_FLOATS} flotteurs, pour un rang de corps hors d'un u16 ou
+     *     une traînée qui n'a pas trois composantes
+     */
+    public SimCommandStream setWater(int handleIndex, int handleGeneration, int flags, float[] drag, float damping,
+            List<FloatEntry> floats) {
+        if (floats.size() > MAX_FLOATS) {
+            throw new IllegalArgumentException("au plus " + MAX_FLOATS + " flotteurs, " + floats.size() + " reçus");
+        }
+        if (drag.length != 3) {
+            throw new IllegalArgumentException("la traînée a trois composantes : " + drag.length);
+        }
+        ByteBuffer command = beginCommand(OP_SET_WATER, SET_WATER_BYTES + floats.size() * FLOAT_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) floats.size()).putShort((short) flags);
+        for (float value : drag) {
+            command.putFloat(value);
+        }
+        command.putFloat(damping);
+        for (FloatEntry entry : floats) {
+            if (entry.body() < 0 || entry.body() > 0xFFFF) {
+                throw new IllegalArgumentException("le rang d'un corps tient sur un u16 : " + entry.body());
+            }
+            command.putShort((short) entry.body()).putShort((short) 0).putFloat(entry.volume());
+            for (float value : entry.center()) {
+                command.putFloat(value);
+            }
+            for (float value : entry.rotation()) {
+                command.putFloat(value);
+            }
+            for (float value : entry.size()) {
                 command.putFloat(value);
             }
         }

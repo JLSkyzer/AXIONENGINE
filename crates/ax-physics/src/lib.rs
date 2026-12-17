@@ -100,11 +100,11 @@ pub use world::vehicles::{
     MAX_SAMPLES_PER_GAP, MAX_TRACKS,
 };
 pub use world::{
-    AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyLoad, BodyReports, BogieId,
-    BogieSnapshot, BogieSpec, BogieState, CellMaterials, Migrated, PhysicsWorld, Pose,
-    RailControls, RailGuideError, RailRetention, RailSection, RailTrackId, RebaseError,
-    TrackEndMode, TransferError, WorldCounters, AUTO_TRACK_BASE, BUFFER_DECELERATION, JOIN_COS,
-    JOIN_GAP, MAX_AXLES, MAX_BOGIES, MAX_PLACE_GAP, MAX_SECTIONS, SEEK_SUBSTEPS,
+    AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyFloat, BodyLoad, BodyReports,
+    BodyWater, BogieId, BogieSnapshot, BogieSpec, BogieState, CellMaterials, Migrated,
+    PhysicsWorld, Pose, RailControls, RailGuideError, RailRetention, RailSection, RailTrackId,
+    RebaseError, TrackEndMode, TransferError, WorldCounters, AUTO_TRACK_BASE, BUFFER_DECELERATION,
+    JOIN_COS, JOIN_GAP, MAX_AXLES, MAX_BOGIES, MAX_PLACE_GAP, MAX_SECTIONS, SEEK_SUBSTEPS,
 };
 pub use zones::{
     sample_zones, EnvironmentZone, ZoneBase, ZoneOp, ZoneSample, ZoneShape, MAX_ZONE_GRAVITY,

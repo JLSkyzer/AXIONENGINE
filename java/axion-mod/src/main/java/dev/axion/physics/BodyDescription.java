@@ -114,7 +114,8 @@ public record BodyDescription(
                 none.inertiaZ(),
                 physics.has("linear_damping") ? physics.get("linear_damping").getAsFloat() : none.linearDamping(),
                 physics.has("angular_damping") ? physics.get("angular_damping").getAsFloat() : none.angularDamping(),
-                none.gravityScale(),
+                // ADR-213 D1 : l'échelle du poids, au schéma 18.
+                physics.has("gravity_scale") ? physics.get("gravity_scale").getAsFloat() : none.gravityScale(),
                 (float) SpeedLimits.declared(definition).orElse(none.maxLinearVel()),
                 none.maxAngularVel());
     }
@@ -143,6 +144,17 @@ public record BodyDescription(
         return new BodyDescription(SimCommandStream.BODY_DYNAMIC, ccd, canSleep, bodyMass, Float.NaN, Float.NaN,
                 Float.NaN, 0.0f, 0.0f, 0.0f, linearDamping, angularDamping, gravityScale, maxLinearVel,
                 maxAngularVel);
+    }
+
+    /**
+     * {@return la même description, à l'échelle de gravité donnée (ADR-213 D1)} Celle que {@code bodies[].gravity_scale}
+     * fixe à un corps.
+     *
+     * @param scale l'échelle du poids
+     */
+    public BodyDescription withGravityScale(float scale) {
+        return new BodyDescription(bodyType, ccd, canSleep, mass, centerOfMassX, centerOfMassY, centerOfMassZ,
+                inertiaX, inertiaY, inertiaZ, linearDamping, angularDamping, scale, maxLinearVel, maxAngularVel);
     }
 
     /**

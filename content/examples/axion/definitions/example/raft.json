@@ -1,0 +1,59 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/raft.glb",
+  "kind": "rigid_object",
+  "physics": {
+    "mass": 400.0,
+    "center_of_mass": [
+      0.0,
+      0.3,
+      0.0
+    ],
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "parts": [
+    {
+      "name": "radeau",
+      "root_node": "radeau",
+      "material": "axion:wood",
+      "health": 300.0,
+      "structural_capacity": 20000.0,
+      "mass": 400.0,
+      "flags": [
+        "structural"
+      ]
+    }
+  ],
+  "water": {
+    "floats": [
+      {
+        "node": "flotteur_babord",
+        "size": [
+          0.6,
+          0.5,
+          2.4
+        ]
+      },
+      {
+        "node": "flotteur_tribord",
+        "size": [
+          0.6,
+          0.5,
+          2.4
+        ]
+      }
+    ],
+    "drag": {
+      "side": 3.0,
+      "vertical": 4.0,
+      "forward": 0.5
+    },
+    "damping": 0.8
+  }
+}

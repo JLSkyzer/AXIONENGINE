@@ -148,6 +148,9 @@ final class DefinitionChecker {
             Tracks.check(root, checker::invalid);
             ModelRails.check(root, checker::invalid);
         }
+        if (checker.version >= DefinitionRegistry.SCHEMA_EIGHTEEN && checker.issues.isEmpty()) {
+            Water.check(root, checker::invalid);
+        }
         return List.copyOf(checker.issues);
     }
 
@@ -407,7 +410,7 @@ final class DefinitionChecker {
         if (root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()) {
             double number = schema.getAsDouble();
             if (number == Math.rint(number) && number >= DefinitionRegistry.SCHEMA_TWO
-                    && number <= DefinitionRegistry.SCHEMA_SEVENTEEN) {
+                    && number <= DefinitionRegistry.SCHEMA_EIGHTEEN) {
                 return (int) number;
             }
         }

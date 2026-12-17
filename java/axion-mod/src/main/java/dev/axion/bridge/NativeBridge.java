@@ -32,7 +32,7 @@ public final class NativeBridge {
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
      * {@code E-1002}. 64 depuis le relief des chunks chargés pour l'échelle des distances (ADR-207 D5, A178) :
-     * opcode {@code SET_TERRAIN_COLUMNS} ; 63 depuis les charges portées et les chenilles (ADR-217) : {@code SET_LOADS}, la section
+     * opcode {@code SET_TERRAIN_COLUMNS} ; au même numéro, pour l'eau (ADR-213, tranche 2), l'opcode {@code SET_WATER} (55) : les flotteurs, la traînée et l'amortissement dans l'eau ; 63 depuis les charges portées et les chenilles (ADR-217) : {@code SET_LOADS}, la section
      * chenilles du {@code DEFN} 10, la vitesse des bandes au bloc d'état 11 ; et depuis les véhicules sur rails (ADR-218) :
      * opcodes {@code SET_RAIL_TRACK}, {@code REMOVE_RAIL_TRACK}, {@code PLACE_ON_RAIL} et {@code DERAIL}, les rails du
      * {@code DEFN} 10, la section des bogies de {@code SIM_OUT} (schéma 17) et du bloc d'état 11, dont l'en-tête passe

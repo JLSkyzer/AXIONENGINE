@@ -12,26 +12,14 @@ use crate::joint::{JointOrder, MAX_COUPLINGS};
 use crate::proxies::{EntityProxy, ProxyShape};
 use crate::scheduler::SimMode;
 use crate::sim::SimDriver;
-use crate::terrain::TerrainColumn;
-use crate::world::BodyLoad;
+use crate::{BodyLoad, terrain::TerrainColumn, world::BodyLoad, world::{BodyFloat};
 use crate::zones::{EnvironmentZone, ZoneOp, ZoneShape};
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
     assembly_velocity_flags, body_force_flags, body_force_frame, dimension_env_flags,
     distance_scale_axes, entity_proxy_shape, env_zone_mask, env_zone_shape, joint_motor_flags,
-    move_flags, opcode, rail_track_flags, set_thrusters_flags, sim_mode, terrain_columns_flags,
-    vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader,
-    Derail, EntityProxyDesc, EnvZoneDesc, JamJoint, JointMotorOrder, LoadEntry, MoveAssembly,
-    PlaceOnRail, RailSectionDesc, RailTrackControls, RailTrackEnd, RailTrackExtra, RemoveAssembly,
-    RemoveRailTrack, RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity,
-    SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock,
-    SetEnvZones, SetFrozen, SetJointMotors, SetKinematic, SetLoads, SetObservers, SetParameters,
-    SetPhysicsMaterials, SetPiloted, SetRailTrack, SetSensor, SetSimMode, SetSpeedLimit,
-    SetStateExport, SetTerrainColumns, SetThrusters, SetVehicleInput, SetWear, SetWet,
-    SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader,
-    TerrainColumnEntry, MAX_BODY_FORCES, MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES,
-    MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
+    ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, Derail, EntityProxyDesc, EnvZoneDesc, FloatEntry, JamJoint, JointMotorOrder, LoadEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES, MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, MoveAssembly, NO_RAIL_TRACK, PlaceOnRail, RailSectionDesc, RailTrackControls, RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack, RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones, SetFrozen, SetJointMotors, SetKinematic, SetLoads, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetRailTrack, SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetTerrainColumns, SetThrusters, SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry, move_flags, opcode, rail_track_flags, set_thrusters_flags, set_water_flags, sim_mode, terrain_columns_flags, vehicle_input_flags,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -624,6 +612,45 @@ fn apply_one(
                 .collect();
             if let Some(refused) = driver.apply_set_loads(read_handle(payload, 0), &loads) {
                 outcome.sanitized += refused;
+            }
+            outcome.applied += 1;
+        }
+        // ADR-213 D2 : les flotteurs, la traînée et l'amortissement dans l'eau, jugés de nouveau au natif (R-1110).
+        opcode::SET_WATER => {
+            if payload.len() < SetWater::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = read_u16(payload, 8);
+            if count > MAX_FLOAT_ENTRIES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let flags = read_u16(payload, 10);
+            let count = usize::from(count);
+            expect_len(payload, SetWater::BYTES + count * FloatEntry::BYTES)?;
+            let floats: Vec<(u16, BodyFloat)> = (0..count)
+                .map(|rank| {
+                    let at = SetWater::BYTES + rank * FloatEntry::BYTES;
+                    let float = BodyFloat {
+                        volume: read_f32(payload, at + 4),
+                        center: read_vec3(payload, at + 8),
+                        rotation: Quat::from_xyzw(
+                            read_f32(payload, at + 20),
+                            read_f32(payload, at + 24),
+                            read_f32(payload, at + 28),
+                            read_f32(payload, at + 32),
+                        ),
+                        size: read_vec3(payload, at + 36),
+                    };
+                    (read_u16(payload, at), float)
+                })
+                .collect();
+            let drag = (flags & set_water_flags::DRAG != 0).then(|| read_vec3(payload, 12));
+            let damping = (flags & set_water_flags::DAMPING != 0).then(|| read_f32(payload, 24));
+            let unknown = u32::from(flags & !set_water_flags::ALL != 0);
+            if let Some(refused) =
+                driver.apply_set_water(read_handle(payload, 0), &floats, drag, damping)
+            {
+                outcome.sanitized += refused + unknown;
             }
             outcome.applied += 1;
         }
@@ -3226,6 +3253,143 @@ mod tests {
             .collect();
         assert_eq!(
             appliquer(&mut driver, opcode::SET_LOADS, &charges(handle, &trop)),
+            Err(CommandError::BadPayloadLength)
+        );
+    }
+
+    /// Un flotteur de `SET_WATER` : rang du corps, volume, centre, rotation, côtés.
+    fn flotteur(body: u16, volume: f32) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&body.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&f32s(&[volume]));
+        out.extend_from_slice(&f32s(&[0.5, 0.0, 0.0]));
+        out.extend_from_slice(&f32s(&[0.0, 0.0, 0.0, 1.0]));
+        out.extend_from_slice(&f32s(&[1.0, 1.0, 1.0]));
+        assert_eq!(out.len(), FloatEntry::BYTES);
+        out
+    }
+
+    fn eau(
+        handle: Handle,
+        flags: u16,
+        drag: [f32; 3],
+        damping: f32,
+        entries: &[Vec<u8>],
+    ) -> Vec<u8> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&handle.index.to_le_bytes());
+        payload.extend_from_slice(&handle.generation.to_le_bytes());
+        payload.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        payload.extend_from_slice(&flags.to_le_bytes());
+        payload.extend_from_slice(&f32s(&drag));
+        payload.extend_from_slice(&f32s(&[damping]));
+        assert_eq!(payload.len(), SetWater::BYTES);
+        for entry in entries {
+            payload.extend_from_slice(entry);
+        }
+        payload
+    }
+
+    #[test]
+    fn adr213_set_water_pose_les_flotteurs_partage_la_trainee_et_refuse_l_invalide() {
+        // ADR-213 D2 : un flotteur va au corps de son rang ; un rang inconnu, un volume négatif se refusent et se
+        // comptent ; la traînée déclarée se partage selon le volume des cellules de chaque corps (le flotteur de 1 m³ du
+        // corps 0, la boule de rayon 0,5 du corps 1), l'amortissement vaut pour les deux.
+        let mut driver = SimDriver::new();
+        let handle = Handle {
+            index: 3,
+            generation: 1,
+        };
+        let premier = body_in(&mut driver, 0, handle);
+        let second = driver
+            .world_or_create(0, config(), FloatingOrigin::new(DVec3::ZERO))
+            .add_body(
+                BodyKind::Dynamic,
+                Vec3::new(2.0, 5.0, 0.0),
+                Quat::IDENTITY,
+                Shape::Ball { radius: 0.5 },
+            )
+            .unwrap();
+        driver.register_body(0, handle, second, 1);
+        let payload = eau(
+            handle,
+            set_water_flags::DRAG | set_water_flags::DAMPING,
+            [3.0, 1.0, 0.5],
+            0.25,
+            &[flotteur(0, 1.0), flotteur(4, 1.0), flotteur(1, -1.0)],
+        );
+        let outcome = appliquer(&mut driver, opcode::SET_WATER, &payload).unwrap();
+        assert_eq!((outcome.applied, outcome.sanitized), (1, 2));
+        let world = driver.assembly_world_ref(handle).expect("assembly");
+        let a = world
+            .body_water(premier)
+            .expect("le premier corps a son eau");
+        let b = world
+            .body_water(second)
+            .expect("le second aussi : traînée et amortissement");
+        assert_eq!(a.floats.len(), 1);
+        assert!(b.floats.is_empty(), "le second garde ses octants");
+        let boule = 4.0 / 3.0 * std::f32::consts::PI * 0.125;
+        let part = 1.0 / (1.0 + boule);
+        let drag = a.drag.expect("traînée");
+        assert!((drag.x - 3.0 * part).abs() < 1e-4, "{drag}");
+        let somme = drag + b.drag.expect("traînée");
+        assert!(
+            (somme - Vec3::new(3.0, 1.0, 0.5)).length() < 1e-4,
+            "{somme}"
+        );
+        assert_eq!((a.damping, b.damping), (Some(0.25), Some(0.25)));
+        // Une traînée négative et un amortissement au-delà de la borne : refusés, et la description vide rend les
+        // corps aux valeurs par défaut.
+        let payload = eau(
+            handle,
+            set_water_flags::DRAG | set_water_flags::DAMPING,
+            [-1.0, 0.0, 0.0],
+            1.0e3,
+            &[],
+        );
+        let outcome = appliquer(&mut driver, opcode::SET_WATER, &payload).unwrap();
+        assert_eq!(outcome.sanitized, 2);
+        let world = driver.assembly_world_ref(handle).expect("assembly");
+        assert_eq!(world.body_water(premier), None);
+        assert_eq!(world.body_water(second), None);
+    }
+
+    #[test]
+    fn adr213_set_water_refuse_une_liste_tronquee_ou_trop_longue() {
+        let mut driver = SimDriver::new();
+        let handle = Handle {
+            index: 7,
+            generation: 1,
+        };
+        let payload = eau(handle, 0, [0.0; 3], 0.0, &[flotteur(0, 1.0)]);
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_WATER, &payload)
+                .unwrap()
+                .applied,
+            1,
+            "une assembly inconnue ne change rien"
+        );
+        assert_eq!(
+            appliquer(
+                &mut driver,
+                opcode::SET_WATER,
+                &payload[..payload.len() - 4]
+            ),
+            Err(CommandError::BadPayloadLength)
+        );
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_WATER, &payload[..20]),
+            Err(CommandError::BadPayloadLength)
+        );
+        let trop: Vec<Vec<u8>> = (0..=MAX_FLOAT_ENTRIES).map(|_| flotteur(0, 1.0)).collect();
+        assert_eq!(
+            appliquer(
+                &mut driver,
+                opcode::SET_WATER,
+                &eau(handle, 0, [0.0; 3], 0.0, &trop)
+            ),
             Err(CommandError::BadPayloadLength)
         );
     }

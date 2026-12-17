@@ -120,6 +120,7 @@ public final class ClientPrediction {
 
     /** Les charges portées que le monde prédit a reçues, par handle (ADR-217 D7). */
     private static final dev.axion.physics.LoadSync loads = new dev.axion.physics.LoadSync();
+    private static final dev.axion.physics.WaterSync water = new dev.axion.physics.WaterSync();
     /** Les contrôleurs du véhicule prédit (ADR-168 D6, CAP-40). */
     private static dev.axion.entity.PredictedControl control;
     /** Le bloc d'état de la fin du tick précédent : celui du dernier pas, ou celui du serveur juste restauré. */
@@ -556,6 +557,7 @@ public final class ClientPrediction {
                 // Refait, le membre naît à la borne de sa definition : la sienne repart.
                 speedLimits.forget(id);
                 loads.forget(id);
+                water.forget(id);
             }
             LOGGER.info("AXION : prédiction : entité {} refaite sur {}", id, definition.id());
         }
@@ -576,6 +578,7 @@ public final class ClientPrediction {
         sentGears = null;
         speedLimits.forget(world.handle());
         loads.forget(world.handle());
+        water.forget(world.handle());
         stateBefore = null;
         resultBefore = null;
         settled = null;
@@ -924,6 +927,7 @@ public final class ClientPrediction {
                 members.remove(gone).entity().predictWith(null);
                 speedLimits.forget(gone);
                 loads.forget(gone);
+                water.forget(gone);
                 leaving.add(gone);
             }
         }
@@ -1087,6 +1091,7 @@ public final class ClientPrediction {
         members.clear();
         speedLimits.clear();
         loads.clear();
+        water.clear();
         builds.clear();
         notProxies.clear();
         leaving.clear();
@@ -1359,6 +1364,19 @@ public final class ClientPrediction {
             }
         });
         loads.encode(carried, PredictedWorld.GENERATION, out);
+        // ADR-213 D2 : les flotteurs, la traînée et l'amortissement dans l'eau, avec les paramètres que le serveur annonce.
+        java.util.Map<Integer, dev.axion.definition.Water.Wire> hulls = new java.util.TreeMap<>();
+        dev.axion.definition.Water.Wire hull = vehicle.waterWire();
+        if (hull != null) {
+            hulls.put(world.handle(), hull);
+        }
+        members.forEach((id, member) -> {
+            dev.axion.definition.Water.Wire theirs = member.entity().waterWire();
+            if (theirs != null) {
+                hulls.put(id, theirs);
+            }
+        });
+        water.encode(hulls, PredictedWorld.GENERATION, out);
         for (java.util.Map.Entry<Integer, Member> entry : members.entrySet()) {
             AxionEntity entity = entry.getValue().entity();
             dev.axion.entity.AssemblyParameters table = entity.predictedParameters(receivedValues(entity));

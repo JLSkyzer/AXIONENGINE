@@ -1,5 +1,5 @@
 // Fichier généré par `cargo run -p axion-codegen --bin gen_definition_builder` depuis
-// docs/schema/definition-17.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
+// docs/schema/definition-18.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
 // parite_builder échoue s'il diverge du schéma.
 package dev.axion.api.content;
 
@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 17, dont il est généré.
+ * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 18, dont il est généré.
  *
  * <p>Il produit le même document qu'un fichier JSON : {@link #build()} rend un {@link DefinitionDocument}
  * que {@link ContentRegistrar#register} enregistre, que le même schéma valide au chargement et dont
@@ -35,7 +35,7 @@ import java.util.function.Consumer;
 public final class DefinitionBuilder {
 
     /** La version du schéma que ce builder écrit dans le champ {@code schema}. */
-    public static final int SCHEMA = 17;
+    public static final int SCHEMA = 18;
 
     private final Map<String, Object> values = new LinkedHashMap<>();
 
@@ -1000,6 +1000,18 @@ public final class DefinitionBuilder {
     }
 
     /**
+     * {@code water}.
+     *
+     * @param config règle l'objet ; rappelée, elle complète le même
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder water(Consumer<Water> config) {
+        Map<String, Object> nested = object(values, "water");
+        Objects.requireNonNull(config, "config").accept(new Water(nested));
+        return this;
+    }
+
+    /**
      * {@code wear}.
      *
      * @param config règle l'objet ; rappelée, elle complète le même
@@ -1312,6 +1324,17 @@ public final class DefinitionBuilder {
          */
         public Body colliders(String value) {
             values.put("colliders", Objects.requireNonNull(value, "colliders"));
+            return this;
+        }
+
+        /**
+         * {@code bodies[].gravity_scale} : au moins -10 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Body gravityScale(double value) {
+            values.put("gravity_scale", value);
             return this;
         }
 
@@ -5293,6 +5316,17 @@ public final class DefinitionBuilder {
          */
         public Physics collisionGroup(String value) {
             values.put("collision_group", Objects.requireNonNull(value, "collision_group"));
+            return this;
+        }
+
+        /**
+         * {@code physics.gravity_scale} : au moins -10 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Physics gravityScale(double value) {
+            values.put("gravity_scale", value);
             return this;
         }
 
@@ -9305,6 +9339,156 @@ public final class DefinitionBuilder {
             Map<String, Object> nested = object(values, "tracks");
             Objects.requireNonNull(config, "config").accept(new VehicleTracks(nested));
             return this;
+        }
+    }
+
+    /** {@code water.drag}. */
+    @Experimental
+    public static final class WaterDrag {
+
+        private final Map<String, Object> values;
+
+        private WaterDrag(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code water.drag.forward} : au moins 0 ; au plus 10000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterDrag forward(double value) {
+            values.put("forward", value);
+            return this;
+        }
+
+        /**
+         * {@code water.drag.side} : au moins 0 ; au plus 10000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterDrag side(double value) {
+            values.put("side", value);
+            return this;
+        }
+
+        /**
+         * {@code water.drag.vertical} : au moins 0 ; au plus 10000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterDrag vertical(double value) {
+            values.put("vertical", value);
+            return this;
+        }
+    }
+
+    /** {@code water.floats[]}. */
+    @Experimental
+    public static final class WaterFloat {
+
+        private final Map<String, Object> values;
+
+        private WaterFloat(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code water.floats[].node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterFloat node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code water.floats[].size} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterFloat size(double... items) {
+            values.put("size", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code water.floats[].volume} : plus de 0 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterFloat volume(double value) {
+            values.put("volume", value);
+            return this;
+        }
+    }
+
+    /** {@code water}. */
+    @Experimental
+    public static final class Water {
+
+        private final Map<String, Object> values;
+
+        private Water(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code water.damping} : au moins 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Water damping(double value) {
+            values.put("damping", value);
+            return this;
+        }
+
+        /**
+         * {@code water.drag}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Water drag(Consumer<WaterDrag> config) {
+            Map<String, Object> nested = object(values, "drag");
+            Objects.requireNonNull(config, "config").accept(new WaterDrag(nested));
+            return this;
+        }
+
+        /**
+         * {@code water.floats} : au moins 1 élément ; au plus 64 éléments.
+         *
+         * @param node le champ obligatoire {@code node}
+         * @param size le champ obligatoire {@code size}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public Water float_(String node, double[] size, Consumer<WaterFloat> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("node", Objects.requireNonNull(node, "node"));
+            item.put("size", doubles(Objects.requireNonNull(size, "size")));
+            Objects.requireNonNull(config, "config").accept(new WaterFloat(item));
+            list(values, "floats").add(item);
+            return this;
+        }
+
+        /**
+         * {@code water.floats} : au moins 1 élément ; au plus 64 éléments.
+         *
+         * @param node le champ obligatoire {@code node}
+         * @param size le champ obligatoire {@code size}
+         * @return ce réglage, pour enchaîner
+         */
+        public Water float_(String node, double[] size) {
+            return float_(node, size, item -> { });
         }
     }
 

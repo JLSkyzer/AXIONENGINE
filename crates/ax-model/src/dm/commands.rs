@@ -143,6 +143,10 @@ pub mod opcode {
     /// Pose ou retire des colonnes du relief d'une dimension ([`super::SetTerrainColumns`], puis `count`
     /// [`super::TerrainColumnEntry`]) : ce que l'échelle des distances juge proche sans tuile posée. ADR-207 D5, A178.
     pub const SET_TERRAIN_COLUMNS: u32 = 71;
+
+    /// Ce que le bloc `water` d'une definition dit d'une assembly : ses flotteurs, sa traînée et son amortissement dans
+    /// l'eau ([`super::SetWater`], puis `count` [`super::FloatEntry`]). ADR-213 D2, CAP-18.
+    pub const SET_WATER: u32 = 55;
 }
 
 /// En-tête de `SET_LOADS` (ADR-217 D7) : 12 octets, puis `count` [`LoadEntry`].
@@ -196,6 +200,84 @@ pub struct LoadEntry {
 }
 
 impl LoadEntry {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 48;
+}
+
+/// En-tête de `SET_WATER` (ADR-213 D2) : 28 octets, puis `count` [`FloatEntry`].
+///
+/// La description remplace celle d'avant, pour chaque corps de l'assembly : un corps qu'aucun flotteur ne nomme garde
+/// ses huit octants. La traînée déclarée (`drag`, drapeau [`set_water_flags::DRAG`]) est celle de l'assembly : le natif
+/// la partage entre ses corps selon le volume de leurs cellules. L'amortissement ([`set_water_flags::DAMPING`]) vaut
+/// pour chacun. Sans drapeau ni flotteur, l'assembly revient aux valeurs par défaut. Java ne l'envoie que lorsqu'elle
+/// change, et après la création d'un corps. `count` ne dépasse pas [`MAX_FLOAT_ENTRIES`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetWater {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Nombre de flotteurs qui suivent.
+    pub count: u16,
+    /// Drapeaux, voir [`set_water_flags`].
+    pub flags: u16,
+    /// Les surfaces `Cd·A` de la traînée dans l'eau, en m², sur les axes x (de côté), y (vertical) et z (en avant).
+    pub drag: [f32; 3],
+    /// L'amortissement linéaire dans l'eau, en s⁻¹.
+    pub damping: f32,
+}
+
+impl SetWater {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 28;
+}
+
+/// Drapeaux de [`SetWater`], champ `flags`.
+pub mod set_water_flags {
+    /// `drag` est déclarée.
+    pub const DRAG: u16 = 1 << 0;
+    /// `damping` est déclaré.
+    pub const DAMPING: u16 = 1 << 1;
+    /// Tous les drapeaux connus.
+    pub const ALL: u16 = DRAG | DAMPING;
+}
+
+/// Le plus de flotteurs d'un `SET_WATER` : 64 par assembly (ADR-213 D2). Un flux qui en annonce plus est refusé, avant
+/// toute allocation (R-901).
+pub const MAX_FLOAT_ENTRIES: u16 = 64;
+
+/// Le plus grand volume d'un flotteur, en m³ : un million, un cube de cent blocs de côté.
+pub const MAX_FLOAT_VOLUME: f32 = 1.0e6;
+
+/// La plus grande surface `Cd·A` de la traînée dans l'eau, sur un axe, en m².
+pub const MAX_WATER_DRAG: f32 = 1.0e4;
+
+/// Le plus grand amortissement linéaire dans l'eau, en s⁻¹.
+pub const MAX_WATER_DAMPING: f32 = 100.0;
+
+/// Un flotteur (ADR-213 D2) : 48 octets, alignement 4.
+///
+/// Une boîte de côtés `size`, centrée en `center` et tournée de `rotation` dans le repère du corps qui la porte, de
+/// volume `volume`. Java a déjà placé le node ; le natif refuse un rang de corps inconnu, un volume non strictement
+/// positif, non fini ou au-delà de [`MAX_FLOAT_VOLUME`], un côté non strictement positif, une valeur non finie, un
+/// quaternion non unitaire, et compte le refus (R-1110).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FloatEntry {
+    /// Le rang du corps dans `bodies` de la definition ; [`ROOT_BODY`] pour le corps racine.
+    pub body: u16,
+    /// Réservé, à zéro.
+    pub reserved: u16,
+    /// Le volume, en m³.
+    pub volume: f32,
+    /// Le centre de la boîte, dans le repère du corps, en blocs.
+    pub center: [f32; 3],
+    /// Sa rotation dans le repère du corps, `(x, y, z, w)`.
+    pub rotation: [f32; 4],
+    /// Ses côtés, en blocs.
+    pub size: [f32; 3],
+}
+
+impl FloatEntry {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 48;
 }
@@ -2248,6 +2330,24 @@ mod tests {
         assert_eq!(offset_of!(LoadEntry, center), 8);
         assert_eq!(offset_of!(LoadEntry, rotation), 20);
         assert_eq!(offset_of!(LoadEntry, size), 36);
+    }
+
+    #[test]
+    fn dm_eau_disposition_figee() {
+        // ADR-213 D2 : SET_WATER, en-tête de 28 octets puis des flotteurs de 48.
+        assert_eq!(opcode::SET_WATER, 55);
+        assert_eq!(size_of::<SetWater>(), SetWater::BYTES);
+        assert_eq!(align_of::<SetWater>(), 4);
+        assert_eq!(offset_of!(SetWater, count), 8);
+        assert_eq!(offset_of!(SetWater, flags), 10);
+        assert_eq!(offset_of!(SetWater, drag), 12);
+        assert_eq!(offset_of!(SetWater, damping), 24);
+        assert_eq!(size_of::<FloatEntry>(), FloatEntry::BYTES);
+        assert_eq!(align_of::<FloatEntry>(), 4);
+        assert_eq!(offset_of!(FloatEntry, volume), 4);
+        assert_eq!(offset_of!(FloatEntry, center), 8);
+        assert_eq!(offset_of!(FloatEntry, rotation), 20);
+        assert_eq!(offset_of!(FloatEntry, size), 36);
     }
 
     #[test]

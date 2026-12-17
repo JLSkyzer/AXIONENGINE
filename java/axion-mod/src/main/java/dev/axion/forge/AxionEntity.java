@@ -897,6 +897,31 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return entries;
     }
 
+    /**
+     * {@return ce que le bloc {@code water} de la definition envoie au natif, ses paramètres réglés (ADR-213 D2) ;
+     * {@code null} sans bloc, sans definition ou avant sa compilation} Au serveur comme au monde prédit d'un client, qui
+     * lit les paramètres que le serveur annonce.
+     */
+    public dev.axion.definition.Water.Wire waterWire() {
+        Definition definition = document();
+        if (definition == null || !dev.axion.definition.Water.declared(definition.root())) {
+            return null;
+        }
+        DefinitionCompiler.Summary summary = summaryHeld();
+        if (summary == null) {
+            return null;
+        }
+        dev.axion.entity.AssemblyParameters tuned = parameters();
+        return dev.axion.definition.Water.wire(definition.root(),
+                dev.axion.definition.Water.mounts(definition.root(), summary.nodes(), summary.anatomy()), name -> {
+                    if (tuned == null) {
+                        return Double.NaN;
+                    }
+                    int index = tuned.tuning().indexOf(name);
+                    return index >= 0 ? tuned.value(index) : Double.NaN;
+                });
+    }
+
     /** {@return les moteurs commandés de la definition que l'instance lit (ADR-216 D1) ; vide sans definition} */
     List<dev.axion.definition.JointMotors.Motor> commandedMotors() {
         Definition definition = document();

@@ -391,6 +391,12 @@ impl PhysicsWorld {
             &bodies,
         );
         carry(
+            &mut self.body_water,
+            &mut dest.body_water,
+            &body_map,
+            &bodies,
+        );
+        carry(
             &mut self.stack_watch,
             &mut dest.stack_watch,
             &body_map,

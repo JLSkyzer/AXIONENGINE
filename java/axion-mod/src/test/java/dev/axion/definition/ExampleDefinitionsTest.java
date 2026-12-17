@@ -115,9 +115,9 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les onze definitions de démonstration (R-1790). */
+    /** Les douze definitions de démonstration (R-1790). */
     private static final List<String> EXEMPLES = List.of("barrier", "biped", "buggy", "control_post", "crate",
-            "flag", "gearbox", "jet_sled", "moto", "quadruped", "winch_rope");
+            "flag", "gearbox", "jet_sled", "moto", "quadruped", "raft", "winch_rope");
 
     @Test
     @DisplayName("ADR-160 D7, Présentation : chaque libellé d'un exemple est une clé, traduite en français et en anglais")
@@ -291,6 +291,19 @@ class ExampleDefinitionsTest {
         assertEquals(List.of("tuyere", "lacet"), Thrusters.names(racine));
         assertTrue(Thrusters.vehicle(racine) && !racine.has("wheels"), "un véhicule sans roue");
         assertEquals(java.util.Arrays.asList(null, "vehicle.steer"), Thrusters.commands(racine));
+    }
+
+    @Test
+    @DisplayName("T-508 : axion:example/raft — embarquée, chargée si content.examples, schéma 18 sans faute, deux"
+            + " flotteurs à ses nodes")
+    void t508Radeau() throws IOException, DefinitionException {
+        verifie("raft", AssemblyKind.RIGID_OBJECT);
+        com.google.gson.JsonObject racine = com.google.gson.JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/raft.json"), java.nio.charset.StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        assertEquals(List.of("flotteur_babord", "flotteur_tribord"),
+                Water.floats(racine).stream().map(Water.Floater::node).toList());
+        assertTrue(Water.drag(racine) != null && !Double.isNaN(Water.damping(racine)), "traînée et amortissement");
     }
 
     @Test

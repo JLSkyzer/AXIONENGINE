@@ -116,6 +116,12 @@ public final class DefinitionRegistry {
      */
     public static final int SCHEMA_SEVENTEEN = 17;
 
+    /**
+     * Schéma 18 (ADR-213, chantier 6 de M5b) : l'eau, {@code water} (flotteurs, traînée et amortissement), et l'échelle
+     * de gravité, {@code physics.gravity_scale} et {@code bodies[].gravity_scale}.
+     */
+    public static final int SCHEMA_EIGHTEEN = 18;
+
     /** Espace de noms d'une {@code ResourceLocation}. */
     static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
 
@@ -670,14 +676,15 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_FOURTEEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_FIFTEEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SIXTEEN)) != 0
-                && number.compareTo(BigDecimal.valueOf(SCHEMA_SEVENTEEN)) != 0) {
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_SEVENTEEN)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_EIGHTEEN)) != 0) {
             throw DefinitionException.unknownSchema(
                     "$.schema", "version " + number.toPlainString() + " inconnue, seules "
                             + SCHEMA + ", " + SCHEMA_TWO + ", " + SCHEMA_THREE + ", " + SCHEMA_FOUR + ", " + SCHEMA_FIVE
                             + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
                             + ", " + SCHEMA_TEN + ", " + SCHEMA_ELEVEN + ", " + SCHEMA_TWELVE + ", "
                             + SCHEMA_THIRTEEN + ", " + SCHEMA_FOURTEEN + ", " + SCHEMA_FIFTEEN + ", " + SCHEMA_SIXTEEN
-                            + " et " + SCHEMA_SEVENTEEN + " sont lues");
+                            + ", " + SCHEMA_SEVENTEEN + " et " + SCHEMA_EIGHTEEN + " sont lues");
         }
         return number.intValueExact();
     }

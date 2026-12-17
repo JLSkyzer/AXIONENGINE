@@ -27,6 +27,7 @@ change to AXION.
 | `coupling.<name>.ratio` | — | the ratio of a joint [coupling](../PHYSICS.en.md) (gear, rack), **in absolute value**: 0.001 to 1000; the direction stays the sheet's |
 | `thruster.<name>.max_thrust` | N | the full-command thrust of a [thruster](vehicule.md#thrusters), from 0 (excluded) to 10,000,000 |
 | `load.<name>.max_mass` | kg | the full mass of a [carried load](../PHYSICS.en.md#carried-loads), from 0 (excluded) to 1,000,000 — any definition that declares it |
+| `water.drag.side`, `water.drag.vertical`, `water.drag.forward`, `water.damping` | m², s⁻¹ | the drag [in water](../PHYSICS.en.md#water) on each axis of the body, from 0 to 10,000, and its damping, from 0 to 100 — a definition that declares `water.drag` or `water.damping` |
 | `balance.assist`, `balance.max_torque` | ×, N·m | the [balance of a two-wheeler](vehicule.md#a-two-wheeler-balance): its factor, from 0 (nothing holds it up) to 1 (the definition), and its strongest torque, from 0 to 1,000,000 |
 
 **An object only has the parameters its sheet declares.** `mass` only exists if the sheet declares `physics.mass`. The

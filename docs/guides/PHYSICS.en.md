@@ -127,6 +127,7 @@ into a wall. An animal pinned against a block does not stop a heavy vehicle: the
 | `mass` | computed: density × volume of each collider | the body's mass, in kg (0.001 to 10⁶); the inertia follows, with the same distribution |
 | `center_of_mass` | computed from the colliders | centre of mass in the model's frame; the inertia is moved to it. It does not change the mass: `mass` applies with it, shared between the assembly's bodies |
 | `linear_damping`, `angular_damping` | `rapier`'s | damping, positive or zero |
+| `gravity_scale` | 1 | scale of the weight, from −10 to 10 (schema 18); `bodies[].gravity_scale` sets it for one body. A fluid's buoyancy does not depend on it: a body at 0 still floats, and no longer sinks |
 | `ccd` | automatic (see below) | continuous detection always on |
 | `collision_group` | `assembly` | group the body is a member of |
 | `collides_with` | the group's default mask, otherwise all | groups the body collides with; `[]` collides with none |
@@ -459,8 +460,35 @@ coefficient of 1 (a beam slows more sideways than lengthwise), and a linear damp
 that a body at rest stops and falls asleep. Roll, pitch and yaw are damped the same way. Wind no
 longer pushes the submerged part, and a body's air drag only applies to its dry part. A body out
 of the water keeps, to the bit, the motion it had before. Water that changes — placed, removed,
-rising — wakes the sleeping bodies it touches. The hull's shape, resistances and damping will be
-declared in a definition (`water` block, slice 2 of ADR-213).
+rising — wakes the sleeping bodies it touches.
+
+**The hull is declared** (`water` block, schema 18, ADR-213 D2):
+
+```json
+"water": {
+  "floats": [
+    { "node": "flotteur_babord", "size": [0.6, 0.5, 2.4] },
+    { "node": "flotteur_tribord", "size": [0.6, 0.5, 2.4], "volume": 0.7 }
+  ],
+  "drag": { "side": 3.0, "vertical": 4.0, "forward": 0.5 },
+  "damping": 0.8
+}
+```
+
+| Field | Undeclared | Effect |
+|---|---|---|
+| `floats` | the eight octants of the footprint | 64 at most. A box of sides `size` centred on the node, turned like it, that follows the node's body; its volume is its box's, or `volume` (m³). A body that has some loses its octants: only its floats carry it, its thin deck no longer counts |
+| `drag` | the footprint's faces, `Cd` 1 | the `Cd·A` areas (m², 0 to 10,000) on the body's axes: `side` (x), `vertical` (y), `forward` (z, the front is `−Z`). A hull drifts little sideways and glides forward |
+| `damping` | 0.5 s⁻¹ | the linear damping in water, 0 to 100 |
+
+The place and size of the floats make the righting shape, with `physics.center_of_mass`: two
+floats set wide apart bring a raft placed askew back level. Drag and damping apply at the point of
+each float, according to its submerged part and its share of the volume: roll and yaw are damped
+with no further setting. In an assembly of several bodies, `drag` is shared between the bodies by
+the volume of their floats (or of their colliders, for a body without floats), and `damping`
+applies to each. `water.drag.side`, `water.drag.vertical`, `water.drag.forward` and
+`water.damping` are instance parameters (ADR-167) when the definition declares them. The example
+`axion:example/raft` is one.
 
 Each fluid carries **its own density** (ADR-213 D3); two fluids of one section do not mix.
 Without a setting, it is the one its type declares: 1,000 kg/m³ for water, 3,000 for lava. Three

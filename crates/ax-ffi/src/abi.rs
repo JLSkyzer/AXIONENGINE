@@ -56,6 +56,8 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 64 depuis la troisième vague du 2026-12-17 ; pour l'eau (ADR-213, tranche 2), l'opcode `SET_WATER` (55), en-tête
+/// de 28 octets et `FloatEntry` de 48 octets : les flotteurs, la traînée et l'amortissement dans l'eau d'une assembly.
 /// 63 depuis la pile du 2026-12-17, deuxième vague : les charges portées et les chenilles (ADR-217, CAP-34, CAP-61) —
 /// opcode `SET_LOADS` (43), `LoadEntry` de 48 octets ; les véhicules sur rails (ADR-218, CAP-19) — opcodes
 /// `SET_RAIL_TRACK` (47, en-tête de 16 octets et 56 par bout), `REMOVE_RAIL_TRACK` (48, 16 octets), `PLACE_ON_RAIL`

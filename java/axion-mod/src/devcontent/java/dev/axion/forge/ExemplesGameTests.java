@@ -28,7 +28,7 @@ public final class ExemplesGameTests {
     private static final List<String> EXEMPLES = List.of("axion:example/barrier", "axion:example/biped",
             "axion:example/buggy", "axion:example/control_post", "axion:example/crate", "axion:example/flag",
             "axion:example/gearbox", "axion:example/jet_sled", "axion:example/moto", "axion:example/quadruped",
-            "axion:example/winch_rope");
+            "axion:example/raft", "axion:example/winch_rope");
 
     private ExemplesGameTests() {}
 
@@ -39,6 +39,59 @@ public final class ExemplesGameTests {
             AxionGameTests.assertLoaded(helper, id);
         }
         helper.succeed();
+    }
+
+    /**
+     * T-508 (ADR-213, tranche 2) : le radeau d'exemple, posé de travers dans un bassin, revient à plat sur ses flotteurs et
+     * s'enfonce de ce que ses 400 kg déplacent de leurs 1,44 m³ — leur fond à 0,139 m sous la surface ; sa traînée et son
+     * amortissement dans l'eau sont des paramètres de l'instance.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 900)
+    public static void adr213_leRadeauSeRedresseSurSesFlotteurs(GameTestHelper helper) {
+        // Un bassin de 12 × 12 blocs, trois de profondeur, dans des parois de verre : sa surface vers y = 5.
+        for (int x = 1; x <= 14; x++) {
+            for (int z = 1; z <= 14; z++) {
+                boolean paroi = x == 1 || x == 14 || z == 1 || z == 14;
+                for (int y = 2; y <= 5; y++) {
+                    if (paroi) {
+                        helper.setBlock(new net.minecraft.core.BlockPos(x, y, z),
+                                net.minecraft.world.level.block.Blocks.GLASS);
+                    } else if (y <= 4) {
+                        helper.setBlock(new net.minecraft.core.BlockPos(x, y, z),
+                                net.minecraft.world.level.block.Blocks.WATER);
+                    }
+                }
+            }
+        }
+        double surface = 5.0;
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, surface, 8.0));
+        // Incliné de 20° autour de l'axe z : un flotteur plonge, l'autre sort.
+        float demi = (float) Math.toRadians(10.0);
+        AxionEntity radeau = AssembliesDeTest.poser(helper, "axion:example/raft", new Vec3(8.0, surface + 0.2, 8.0),
+                new float[] {0f, 0f, (float) Math.sin(demi), (float) Math.cos(demi)});
+        Assembly api = AxionApi.get().assemblies().byEntity(radeau).orElseThrow();
+        // Une eau de source sans eau au-dessus a 8/9 de bloc de haut : c'est à cette hauteur que le monde la pose.
+        double niveau = 4.0 + 8.0 / 9.0;
+        double attendu = helper.absoluteVec(new Vec3(0.0, niveau, 0.0)).y - 400.0 / 1000.0 / 1.44 * 0.5;
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(radeau.hasPhysicalBounds(), "le radeau est simulé"))
+                .thenExecute(() -> {
+                    Parameters parametres = api.parameters();
+                    helper.assertTrue(parametres.has(Parameters.WATER_DRAG_SIDE)
+                            && parametres.has(Parameters.WATER_DAMPING), "traînée et amortissement se règlent");
+                    helper.assertTrue(parametres.base(Parameters.WATER_DAMPING) == 0.8,
+                            "l'amortissement déclaré : " + parametres.base(Parameters.WATER_DAMPING));
+                })
+                .thenIdle(400)
+                .thenWaitUntil(() -> {
+                    org.joml.Quaternionf q = radeau.orientation();
+                    org.joml.Vector3f haut = q.transform(new org.joml.Vector3f(0f, 1f, 0f));
+                    double roulis = Math.toDegrees(Math.acos(Math.min(1.0, haut.y)));
+                    helper.assertTrue(roulis < 2.0, "le radeau revient à plat : " + roulis + "°");
+                    helper.assertTrue(Math.abs(radeau.getY() - attendu) < 0.03,
+                            "il flotte sur ses flotteurs : y " + radeau.getY() + ", attendu " + attendu);
+                })
+                .thenSucceed();
     }
 
     /**
