@@ -16,7 +16,7 @@ pub enum ScaleAxes {
     /// Le plan horizontal, x et z : l'altitude garde ses blocs (une dimension à terrain, où l'air dépend de l'altitude).
     #[default]
     Horizontal,
-    /// Les trois axes (une dimension spatiale, M14).
+    /// Les trois axes (une dimension spatiale, M13).
     All,
 }
 

@@ -689,6 +689,7 @@ overlay ; entrées du 11 novembre au 12 décembre 2026. ADR-201, ADR-202 et ADR-
 
 ### Modifie
 
+- Jalons (ADR-221) : l'Espace passe en M13 et la Release 1.0.0 en M14, après tout le reste.
 - Versions depuis le 11 novembre 2026 : ABI 20 vers 51, protocole 5 vers `AXION-23`, schéma de definition 2 vers 11,
   schéma NBT 3 vers 6, `COMPILER_VERSION` 15 vers 16.
 - Jalons (ADR-172, ADR-196) : M5b reçoit les véhicules qui manquaient, M12 devient Optimisation, la Release 1.0.0
