@@ -368,7 +368,7 @@ class PublishedSchemaTest {
     }
 
     @Test
-    @DisplayName("T-284 : docs/schema/definition-16.json est le rendu exact du schéma 16 (ADR-211)")
+    @DisplayName("T-284 : docs/schema/definition-16.json est le rendu exact du schéma 16 (ADR-209 D4, ADR-211, ADR-215)")
     void schemaSeizePublieAJour() throws IOException {
         Path file = property("axion.schema16.file");
         String rendu = SchemaExport.render(16);
@@ -389,53 +389,15 @@ class PublishedSchemaTest {
         assertFalse(quinze.contains("\"category\""), "le schéma 15 ne la connaît pas");
         assertTrue(physique(rendu).has("max_speed"), "le schéma 16 porte la vitesse maximale");
         assertFalse(physique(quinze).has("max_speed"), "le schéma 15 ne la connaît pas");
+        assertTrue(rendu.contains("\"rider_pitch_torque\""), "le schéma 16 porte l'équilibre d'un deux-roues");
+        assertFalse(SchemaExport.render(15).contains("\"rider_pitch_torque\""), "le schéma 15 ne le connaît pas");
+        assertTrue(rendu.contains("\"poses\""), "le schéma 16 porte les poses d'un occupant");
+        assertFalse(SchemaExport.render(15).contains("\"poses\""), "le schéma 15 ne les connaît pas");
     }
 
     private static JsonObject physique(String schema) {
         return JsonParser.parseString(schema).getAsJsonObject().getAsJsonObject("properties")
                 .getAsJsonObject("physics").getAsJsonObject("properties");
-    }
-
-    @Test
-    @DisplayName("T-284 : docs/schema/definition-16.json est le rendu exact du schéma 16 (ADR-215)")
-    void schemaSeizePublieAJour() throws IOException {
-        Path file = property("axion.schema16.file");
-        String rendu = SchemaExport.render(16);
-
-        if (Boolean.getBoolean("axion.schema.update")) {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, rendu, StandardCharsets.UTF_8);
-        }
-
-        assertTrue(Files.isReadable(file), () -> "schéma publié absent : " + file);
-        String publie = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
-        assertEquals(rendu, publie,
-                "le schéma 16 publié a divergé du validateur ; le régénérer avec :\n"
-                        + "  ./gradlew :axion-mod:test --tests dev.axion.definition.PublishedSchemaTest"
-                        + " -Daxion.schema.update=true");
-        assertTrue(rendu.contains("\"rider_pitch_torque\""), "le schéma 16 porte l'équilibre d'un deux-roues");
-        assertFalse(SchemaExport.render(15).contains("\"rider_pitch_torque\""), "le schéma 15 ne le connaît pas");
-    }
-
-    @Test
-    @DisplayName("T-284 : docs/schema/definition-16.json est le rendu exact du schéma 16 (ADR-209 D4)")
-    void schemaSeizePublieAJour() throws IOException {
-        Path file = property("axion.schema16.file");
-        String rendu = SchemaExport.render(16);
-
-        if (Boolean.getBoolean("axion.schema.update")) {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, rendu, StandardCharsets.UTF_8);
-        }
-
-        assertTrue(Files.isReadable(file), () -> "schéma publié absent : " + file);
-        String publie = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
-        assertEquals(rendu, publie,
-                "le schéma 16 publié a divergé du validateur ; le régénérer avec :\n"
-                        + "  ./gradlew :axion-mod:test --tests dev.axion.definition.PublishedSchemaTest"
-                        + " -Daxion.schema.update=true");
-        assertTrue(rendu.contains("\"poses\""), "le schéma 16 porte les poses d'un occupant");
-        assertFalse(SchemaExport.render(15).contains("\"poses\""), "le schéma 15 ne les connaît pas");
     }
 
     @Test
