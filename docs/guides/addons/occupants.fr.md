@@ -48,6 +48,48 @@ carrosserie, un autre mod) ; une échelle de siège évite de refaire un modèle
   assis).
 - L'API écrit ces champs comme les autres : `seat("conducteur", s -> s.occupant(o -> o.scale(0.67)))`.
 
+## Plusieurs poses, au choix du joueur
+
+Au schéma 16 ([ADR-209](../../decisions/ADR-209.md) D4), un siège peut offrir **plusieurs poses**, que son joueur choisit :
+
+```json
+"variables": { "posture": { "type": "int", "min": 0, "max": 2, "scope": "seat", "write": "seat" } },
+"seats": [ { "name": "pilote", "node": "selle",
+             "occupant": { "pose_variable": "posture", "poses": [
+               { "pose": "ride", "lean": 25 }, { "pose": "sit" }, { "pose": "stand", "lean": 10 } ] },
+             "bindings": [ { "command": 1, "variable": "posture", "mode": "cycle", "values": [0, 1, 2] } ] } ]
+```
+
+- **`poses`** : d'une à huit poses. Chacune a sa `pose` et son **`lean`**, l'inclinaison du buste vers l'avant, de −60° à 60°
+  (négative : vers l'arrière). La première est celle d'un joueur qui n'a rien choisi.
+- **`pose_variable`** : la variable qui dit la pose prise (son rang dans `poses`, arrondi et borné). Elle est **entière, par siège,
+  et reçue par tous** (`"type": "int"`, `"scope": "seat"`, et `replicate` laissé à `all`) : chaque joueur voit l'occupant dans
+  la pose qu'il a prise. Obligatoire dès deux poses.
+- **Le joueur change de pose** par une commande du siège qui fait défiler la variable (`bindings`, `cycle`) ; un mod l'écrit
+  par l'API comme toute variable.
+- `poses` remplace `pose` : on déclare l'une ou l'autre.
+- Le buste penche **tout le dessin** vers l'avant, autour du siège (assis) ou des pieds (debout) : assis, les jambes suivent.
+- Par l'API : `occupant(o -> o.poseVariable("posture").poseChoice("ride", p -> p.lean(25)).poseChoice("sit"))`.
+
+### La posture de pilote : `ride`
+
+`ride` (schéma 16), en `pose` comme dans `poses`, assoit le joueur **en pilote de deux-roues** : les bras tendus vers le
+guidon, les jambes de part et d'autre de la selle. Donne-lui un `lean` pour pencher le buste vers le guidon. Les autres
+joueurs la voient aussi. Un mob humanoïde qui anime ses bras lui-même (zombie, squelette) garde ses bras.
+
+## Penché avec le véhicule
+
+Quand le véhicule penche — une pente, un virage relevé, un tonneau, une boucle —, **l'occupant penche avec son siège**
+([ADR-209](../../decisions/ADR-209.md) D3) : il reste assis dans le siège, roulis et tangage compris, sur le dos comme à la
+verticale. Tu n'as rien à déclarer, et un siège droit est dessiné comme avant.
+
+- C'est le **dessin** qui penche, pour tous les joueurs qui le voient, quelle que soit la vue que l'occupant a prise : la vue
+  (`attitude`, voir [les caméras](cameras.md)) règle ce que *lui* voit, pas où son corps se tient.
+- Il penche **autour du point du siège**, comme l'échelle.
+- **Son nom** reste droit, au-dessus de sa tête penchée.
+- **Sa boîte de collision** reste droite : les collisions de Minecraft sont des boîtes droites.
+- Sa tête garde, dans le corps penché, l'angle que Minecraft lui donne.
+
 ## Le mannequin du joueur
 
 Pour régler `scale` ou `eye` dans Blender sans lancer le jeu, AXION fournit le **mannequin du joueur** ([ADR-177](../../decisions/ADR-177.md) D2,

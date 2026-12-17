@@ -156,6 +156,9 @@ final class SchemaOne {
     static final int MAX_AXES = 16;
     static final int MAX_DETENTS = 16;
 
+    /** Les poses qu'un occupant peut prendre, au plus (ADR-209 D4). */
+    static final int MAX_POSES = 8;
+
     /** ADR-170 D4 : les ancres d'une jauge sur l'écran. */
     static final Set<String> ANCHORS = ordered("top_left", "top", "top_right", "left", "center", "right",
             "bottom_left", "bottom", "bottom_right");
@@ -208,7 +211,7 @@ final class SchemaOne {
     /** Le schéma 15 : le 14, l'assiette d'une vue (ADR-209), l'air (ADR-214) et les moteurs commandés (ADR-216). */
     static final SchemaNode ROOT_FIFTEEN = root(15);
 
-    /** Le schéma 16 (ADR-211, ADR-215) : le 15, la catégorie, la vitesse maximale et l'équilibre d'un deux-roues. */
+    /** Le schéma 16 (ADR-209 D4, ADR-211, ADR-215) : le 15, les poses, la catégorie, la vitesse, les deux-roues. */
     static final SchemaNode ROOT_SIXTEEN = root(16);
 
 
@@ -870,7 +873,7 @@ final class SchemaOne {
             seat.opt("bindings", cap(binding(commandCount(version)), commandCount(version)));
         }
         if (version >= 7) {
-            seat.opt("occupant", occupant());
+            seat.opt("occupant", occupant(version));
         }
         if (version >= DefinitionRegistry.SCHEMA_FOURTEEN) {
             seat.opt("axes", cap(axis(), MAX_AXES));
@@ -914,12 +917,23 @@ final class SchemaOne {
      * ADR-177 D1, schéma 7 : ce que le siège règle de son occupant. {@code scale} de 0,25 à 4 ; {@code eye} dans le
      * repère du siège, à huit mètres au plus de son point.
      */
-    private static SchemaNode occupant() {
-        return obj()
-                .opt("pose", oneOf("sit", "stand"))
+    private static SchemaNode occupant(int version) {
+        SchemaNode pose = version >= DefinitionRegistry.SCHEMA_SIXTEEN ? oneOf("sit", "stand", "ride")
+                : oneOf("sit", "stand");
+        ObjBuilder occupant = obj()
+                .opt("pose", pose)
                 .opt("scale", new Num(0.25, 4.0, false, false))
-                .opt("eye", new Arr(new Num(-8.0, 8.0, false, false), 3, 3, false))
-                .build();
+                .opt("eye", new Arr(new Num(-8.0, 8.0, false, false), 3, 3, false));
+        if (version >= DefinitionRegistry.SCHEMA_SIXTEEN) {
+            // ADR-209 D4 : les poses que le joueur peut prendre, l'inclinaison de leur buste, et la variable par siège
+            // qui dit la pose prise ; « poses » exclut « pose », jugé dans DefinitionChecker.
+            occupant.opt("poses", new Arr(obj()
+                            .req("pose", pose)
+                            .opt("lean", new Num(-60.0, 60.0, false, false))
+                            .build(), 1, MAX_POSES, true))
+                    .opt("pose_variable", refers(NameCategory.VARIABLE));
+        }
+        return occupant.build();
     }
 
     /**

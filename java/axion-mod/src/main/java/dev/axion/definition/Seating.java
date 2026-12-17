@@ -68,8 +68,11 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
     public java.util.List<dev.axion.api.assembly.Seat> apiSeats() {
         return seats.stream()
                 .map(seat -> new dev.axion.api.assembly.Seat(seat.name(),
-                        seat.occupant().pose() == Pose.STAND ? dev.axion.api.assembly.Seat.Pose.STAND
-                                : dev.axion.api.assembly.Seat.Pose.SIT,
+                        switch (seat.occupant().pose()) {
+                            case STAND -> dev.axion.api.assembly.Seat.Pose.STAND;
+                            case RIDE -> dev.axion.api.assembly.Seat.Pose.RIDE;
+                            case SIT -> dev.axion.api.assembly.Seat.Pose.SIT;
+                        },
                         seat.occupant().scale()))
                 .toList();
     }
@@ -311,12 +314,17 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         }
     }
 
-    /** La pose d'un occupant (ADR-177 D1) : {@code lie} et {@code legs_out} attendent un contenu qui les demande. */
+    /**
+     * La pose d'un occupant (ADR-177 D1, ADR-209 D4) : {@code lie} et {@code legs_out} attendent un contenu qui les
+     * demande.
+     */
     public enum Pose {
         /** Assis, la pose vanilla. */
         SIT("sit"),
         /** Debout, pour une plateforme de tir ou un poste debout. */
-        STAND("stand");
+        STAND("stand"),
+        /** En pilote de deux-roues (schéma 16) : assis, les bras vers le guidon, les jambes de part et d'autre. */
+        RIDE("ride");
 
         private final String key;
 
@@ -345,21 +353,44 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
     }
 
     /**
-     * Ce qu'un siège règle de son occupant (ADR-177 D1).
+     * Une pose qu'un occupant peut prendre (ADR-209 D4), et l'inclinaison de son buste.
      *
-     * @param pose sa pose
+     * @param pose la pose
+     * @param lean l'inclinaison du buste vers l'avant, en degrés, de −60 à 60 ; négative, vers l'arrière
+     */
+    public record Choice(Pose pose, float lean) {
+
+        /** Refuse une pose nulle. */
+        public Choice {
+            java.util.Objects.requireNonNull(pose, "pose");
+        }
+    }
+
+    /**
+     * Ce qu'un siège règle de son occupant (ADR-177 D1, ADR-209 D4).
+     *
+     * @param pose sa pose : la pose prise, pour un occupant résolu ({@link #at}) ; la première des poses sinon
      * @param scale l'échelle de son rendu, de 0,25 à 4 : sa boîte de collision ne change pas
      * @param eye son œil dans le repère du siège ; {@code null} : l'œil vanilla multiplié par {@code scale}
+     * @param lean l'inclinaison de son buste vers l'avant, en degrés, celle de la pose prise
+     * @param poses les poses que son joueur peut prendre, dans l'ordre déclaré ; une seule sans {@code poses}
+     * @param poseVariable le rang de la variable par siège qui dit la pose prise, {@code -1} sans
      */
-    public record Occupant(Pose pose, float scale, float[] eye) {
+    public record Occupant(Pose pose, float scale, float[] eye, float lean, List<Choice> poses, int poseVariable) {
 
         /** Un occupant que rien ne règle : assis, à l'échelle, à l'œil de Minecraft. */
         public static final Occupant DEFAULT = new Occupant(Pose.SIT, 1f, null);
 
-        /** Copie l'œil. */
+        /** Copie l'œil et les poses ; sans poses, la seule pose déclarée. */
         public Occupant {
             java.util.Objects.requireNonNull(pose, "pose");
             eye = eye == null ? null : eye.clone();
+            poses = poses == null || poses.isEmpty() ? List.of(new Choice(pose, lean)) : List.copyOf(poses);
+        }
+
+        /** Un occupant d'une seule pose, au buste droit (ADR-177 D1). */
+        public Occupant(Pose pose, float scale, float[] eye) {
+            this(pose, scale, eye, 0f, null, -1);
         }
 
         /** {@return une copie de l'œil, {@code null} sans} */
@@ -370,15 +401,29 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
 
         /** {@return vrai si le siège ne règle rien de son occupant} */
         public boolean isDefault() {
-            return pose == Pose.SIT && scale == 1f && eye == null;
+            return pose == Pose.SIT && scale == 1f && eye == null && lean == 0f && poses.size() == 1;
+        }
+
+        /**
+         * {@return cet occupant dans la pose que dit la valeur de sa variable : la pose de ce rang, arrondi et borné aux
+         * poses déclarées ; la première pour une valeur inconnue (non finie)}
+         *
+         * @param value la valeur de la variable de pose à son siège
+         */
+        public Occupant at(double value) {
+            int rank = Double.isFinite(value) ? (int) Math.max(0, Math.min(poses.size() - 1, Math.round(value))) : 0;
+            Choice taken = poses.get(rank);
+            return taken.pose() == pose && taken.lean() == lean ? this
+                    : new Occupant(taken.pose(), scale, eye, taken.lean(), poses, poseVariable);
         }
 
         /**
          * {@return l'occupant que décrit le champ {@code occupant} d'un siège, {@link #DEFAULT} sans lui}
          *
          * @param declared l'objet {@code seats[].occupant}, {@code null} sans
+         * @param variables les variables de la definition, où {@code pose_variable} se cherche
          */
-        static Occupant of(JsonObject declared) {
+        static Occupant of(JsonObject declared, Variables variables) {
             if (declared == null) {
                 return DEFAULT;
             }
@@ -386,8 +431,21 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             if (declared.get("eye") instanceof JsonArray xyz) {
                 eye = new float[] {xyz.get(0).getAsFloat(), xyz.get(1).getAsFloat(), xyz.get(2).getAsFloat()};
             }
-            return new Occupant(Pose.of(text(declared, "pose")),
-                    declared.has("scale") ? declared.get("scale").getAsFloat() : 1f, eye);
+            float scale = declared.has("scale") ? declared.get("scale").getAsFloat() : 1f;
+            List<Choice> poses = new ArrayList<>();
+            int variable = -1;
+            for (JsonObject each : objects(declared, "poses")) {
+                poses.add(new Choice(Pose.of(text(each, "pose")),
+                        each.has("lean") ? each.get("lean").getAsFloat() : 0f));
+            }
+            String name = text(declared, "pose_variable");
+            if (name != null) {
+                variable = variables.indexOf(name);
+            }
+            if (poses.isEmpty()) {
+                return new Occupant(Pose.of(text(declared, "pose")), scale, eye);
+            }
+            return new Occupant(poses.get(0).pose(), scale, eye, poses.get(0).lean(), poses, variable);
         }
     }
 
@@ -1238,7 +1296,7 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             seatRanks.putIfAbsent(name, seats.size());
             seats.add(new Seat(name, node(byPath, path + ".node"),
                     "driver".equals(text(seat, "role")), exits, controls, bindings,
-                    Occupant.of(seat.get("occupant") instanceof JsonObject occupant ? occupant : null), axes,
+                    Occupant.of(seat.get("occupant") instanceof JsonObject occupant ? occupant : null, variables), axes,
                     seat.get("look") instanceof JsonPrimitive look && look.isBoolean() && look.getAsBoolean()));
         }
         List<Interaction> interactions = new ArrayList<>();

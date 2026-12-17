@@ -6451,6 +6451,39 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code seats[].occupant.poses[]}. */
+    @Experimental
+    public static final class SeatOccupantPoseChoice {
+
+        private final Map<String, Object> values;
+
+        private SeatOccupantPoseChoice(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code seats[].occupant.poses[].lean} : au moins -60 ; au plus 60.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatOccupantPoseChoice lean(double value) {
+            values.put("lean", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].occupant.poses[].pose} : parmi {@code sit}, {@code stand}, {@code ride}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatOccupantPoseChoice pose(String value) {
+            values.put("pose", Objects.requireNonNull(value, "pose"));
+            return this;
+        }
+    }
+
     /** {@code seats[].occupant}. */
     @Experimental
     public static final class SeatOccupant {
@@ -6473,7 +6506,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code seats[].occupant.pose} : parmi {@code sit}, {@code stand}.
+         * {@code seats[].occupant.pose} : parmi {@code sit}, {@code stand}, {@code ride}.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
@@ -6481,6 +6514,42 @@ public final class DefinitionBuilder {
         public SeatOccupant pose(String value) {
             values.put("pose", Objects.requireNonNull(value, "pose"));
             return this;
+        }
+
+        /**
+         * {@code seats[].occupant.pose_variable} : nom (variable) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatOccupant poseVariable(String value) {
+            values.put("pose_variable", Objects.requireNonNull(value, "pose_variable"));
+            return this;
+        }
+
+        /**
+         * {@code seats[].occupant.poses} : au moins 1 élément ; au plus 8 éléments.
+         *
+         * @param pose le champ obligatoire {@code pose}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatOccupant poseChoice(String pose, Consumer<SeatOccupantPoseChoice> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("pose", Objects.requireNonNull(pose, "pose"));
+            Objects.requireNonNull(config, "config").accept(new SeatOccupantPoseChoice(item));
+            list(values, "poses").add(item);
+            return this;
+        }
+
+        /**
+         * {@code seats[].occupant.poses} : au moins 1 élément ; au plus 8 éléments.
+         *
+         * @param pose le champ obligatoire {@code pose}
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatOccupant poseChoice(String pose) {
+            return poseChoice(pose, item -> { });
         }
 
         /**

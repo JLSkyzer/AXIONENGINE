@@ -38,6 +38,21 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Poses d'un occupant, tranches 3 et 4 d'ADR-209 (amendements A134 et A135, CAP-80, CAP-101) :
+
+- **Plusieurs poses par siège** (schéma 16) : `seats[].occupant.poses`, d'une à huit poses avec l'inclinaison du buste
+  (`lean`), choisies par une variable par siège que le joueur fait défiler d'une commande ; tous les joueurs voient la
+  pose prise.
+- **Posture de pilote** `ride` : bras vers le guidon, jambes de part et d'autre de la selle. Une cible Mixin cliente de
+  plus, `HumanoidModel.setupAnim`, sans effet hors d'un siège qui la déclare. L'API dit `Seat.Pose.RIDE`.
+
+Occupants penchés, tranche 2 d'ADR-209 (amendement A133, CAP-80) :
+
+- **Le joueur assis penche avec son siège** : roulis, tangage, tonneau et boucle, vu par tous les joueurs, quelle que soit
+  sa vue ; son nom reste droit au-dessus de sa tête. Un siège droit est dessiné comme avant. Sans Mixin.
+- Le joueur local tourne avec le lacet de son siège (et non plus de l'avant du véhicule) ; le lacet d'un siège dressé à la
+  verticale se lit sur son haut.
+
 Vue solidaire, tranche 1 d'ADR-209 (amendement A118, CAP-80) :
 
 - **Assiette d'une vue** : une caméra déclare `attitude` au schéma 15 — `level` (défaut, comme avant) ou `attached` : la

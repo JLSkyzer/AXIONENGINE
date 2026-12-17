@@ -8,6 +8,7 @@
     "EntityCollideMixin"
   ],
   "client": [
+    "HumanoidModelPostureMixin"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -18,6 +18,8 @@ public record Seat(String name, Pose pose, double scale) {
         /** Assis, comme sur une monture. */
         SIT,
         /** Debout, les pieds au point du siège. */
-        STAND
+        STAND,
+        /** En pilote de deux-roues : assis, les bras vers le guidon, les jambes de part et d'autre (ADR-209 D4). */
+        RIDE
     }
 }

@@ -1287,16 +1287,27 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /**
      * {@return ce que son siège règle d'un passager (ADR-177 D1) : sa pose, son échelle, son œil} Sans siège connu, ou
-     * avant que la definition ne soit compilée, c'est l'occupant que rien ne règle.
+     * avant que la definition ne soit compilée, c'est l'occupant que rien ne règle. Un siège à plusieurs poses (ADR-209
+     * D4) le rend dans celle que dit sa variable : au serveur, sa valeur ; au client, celle du dernier snapshot.
      *
      * @param passenger l'entité
      */
     public Seating.Occupant occupantOf(Entity passenger) {
         Seating seating = seating();
         int seat = seating == null ? SeatOccupancy.FREE : occupancy(seating).seatOf(passenger.getId());
-        return seating != null && seat >= 0 && seat < seating.seats().size()
-                ? seating.seats().get(seat).occupant()
-                : Seating.Occupant.DEFAULT;
+        if (seating == null || seat < 0 || seat >= seating.seats().size()) {
+            return Seating.Occupant.DEFAULT;
+        }
+        Seating.Occupant occupant = seating.seats().get(seat).occupant();
+        int variable = occupant.poseVariable();
+        if (variable < 0) {
+            return occupant;
+        }
+        if (!level().isClientSide()) {
+            AssemblyVariables held = variables();
+            return occupant.at(held == null || variable >= held.size() ? 0 : held.get(variable, seat));
+        }
+        return occupant.at(receivedVariables.seatValue(variable, seat));
     }
 
     /**

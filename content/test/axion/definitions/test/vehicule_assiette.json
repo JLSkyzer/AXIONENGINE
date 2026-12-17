@@ -1,5 +1,5 @@
 {
-  "schema": 15,
+  "schema": 16,
   "asset": "axion:models/example/buggy.glb",
   "kind": "vehicle",
   "physics": { "mass": 340.0, "center_of_mass": [0.0, 0.45, 0.0] },
@@ -32,10 +32,17 @@
   "brakes": { "max_torque_front": 600.0, "max_torque_rear": 400.0, "handbrake_torque": 800.0,
               "handbrake_wheels": ["roue_arriere_gauche", "roue_arriere_droite"] },
   "aero": { "drag_coefficient": 0.45, "frontal_area": 1.6 },
+  "variables": {
+    "posture": { "type": "int", "min": 0, "max": 3, "scope": "seat", "write": "seat" }
+  },
   "seats": [
     { "name": "conducteur", "node": "siege_conducteur", "role": "driver",
       "exit_offsets": [[-1.2, 0.0, 0.0]],
-      "controls": ["throttle", "brake", "steer", "clutch", "handbrake", "gear"] },
+      "controls": ["throttle", "brake", "steer", "clutch", "handbrake", "gear"],
+      "occupant": { "pose_variable": "posture", "poses": [
+        { "pose": "sit" }, { "pose": "sit", "lean": 20 }, { "pose": "ride", "lean": 25 },
+        { "pose": "stand", "lean": 10 } ] },
+      "bindings": [ { "command": 1, "variable": "posture", "mode": "cycle", "values": [0, 1, 2, 3] } ] },
     { "name": "passager", "node": "volant", "role": "passenger",
       "exit_offsets": [[1.2, 0.0, 0.0]],
       "controls": ["throttle", "steer"] }

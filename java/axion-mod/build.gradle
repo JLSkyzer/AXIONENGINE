@@ -506,9 +506,10 @@ minecraft {
         }
 
         filmAssiette {
-            // ADR-209, tranche 1 : la vue solidaire (FilmDeLAssiette). Un buggy fige, penche, mene par le film : horizon
-            // tenu, vue solidaire, souris, tonneau, boucle, verticale, poursuite, camera.level_horizon ; juge a la matrice
-            // de vue de chaque image (axion-film/termine.json).
+            // ADR-209, tranches 1 a 4 : la vue solidaire (FilmDeLAssiette). Un buggy fige, penche, mene par le film : horizon
+            // tenu, vue solidaire, souris, tonneau, boucle, verticale, poursuite ; puis vu de dehors, le pilote penche avec
+            // lui et prend ses poses ; enfin camera.level_horizon. Juge a la matrice de vue de chaque image et au dessin du
+            // pilote (axion-film/termine.json).
             parent minecraft.runs.client
             workingDirectory rootProject.file('.runs/film-assiette')
             property 'axion.film', 'assiette'
@@ -1298,7 +1299,7 @@ tasks.named('test', Test).configure {
     systemProperty 'axion.schema14.file', rootProject.file('docs/schema/definition-14.json').absolutePath
     // Le schema 15 (ADR-209, ADR-214, ADR-216) : assiette d'une vue, air, moteurs de joints commandes.
     systemProperty 'axion.schema15.file', rootProject.file('docs/schema/definition-15.json').absolutePath
-    // Le schema 16 (ADR-211, ADR-215) : la categorie d'une assembly, sa vitesse maximale, l'equilibre d'un deux-roues.
+    // Le schema 16 (ADR-209 D4, ADR-211, ADR-215) : poses d'un occupant, categorie et vitesse maximale, deux-roues.
     systemProperty 'axion.schema16.file', rootProject.file('docs/schema/definition-16.json').absolutePath
     systemProperty 'axion.repo.dir', rootProject.projectDir.absolutePath
     // Les schemas publies (definition, persistence-5.md) sont lus par les tests : declares en

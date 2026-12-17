@@ -47,6 +47,48 @@ The choice depends on what you want elsewhere. A model at its real size behaves 
   player).
 - The API writes these fields like the others: `seat("driver", s -> s.occupant(o -> o.scale(0.67)))`.
 
+## Several poses, chosen by the player
+
+At schema 16 ([ADR-209](../../decisions/ADR-209.md) D4), a seat can offer **several poses**, which its player chooses:
+
+```json
+"variables": { "posture": { "type": "int", "min": 0, "max": 2, "scope": "seat", "write": "seat" } },
+"seats": [ { "name": "rider", "node": "saddle",
+             "occupant": { "pose_variable": "posture", "poses": [
+               { "pose": "ride", "lean": 25 }, { "pose": "sit" }, { "pose": "stand", "lean": 10 } ] },
+             "bindings": [ { "command": 1, "variable": "posture", "mode": "cycle", "values": [0, 1, 2] } ] } ]
+```
+
+- **`poses`**: one to eight poses. Each has its `pose` and its **`lean`**, the torso leaning forward, from −60° to 60°
+  (negative: backward). The first one is the pose of a player who chose nothing.
+- **`pose_variable`**: the variable that says which pose is taken (its rank in `poses`, rounded and clamped). It is **an integer,
+  per seat, received by everyone** (`"type": "int"`, `"scope": "seat"`, and `replicate` left at `all`): every player sees the
+  occupant in the pose they took. Required as soon as there are two poses.
+- **The player changes pose** with a seat command that cycles the variable (`bindings`, `cycle`); a mod writes it through
+  the API like any variable.
+- `poses` replaces `pose`: declare one or the other.
+- The lean tilts **the whole drawing** forward, around the seat (seated) or the feet (standing): seated, the legs follow.
+- Through the API: `occupant(o -> o.poseVariable("posture").poseChoice("ride", p -> p.lean(25)).poseChoice("sit"))`.
+
+### The rider posture: `ride`
+
+`ride` (schema 16), as `pose` or within `poses`, seats the player **as a two-wheeler rider**: arms reaching for the
+handlebar, legs on either side of the saddle. Give it a `lean` to bend the torso toward the handlebar. Other players see it
+too. A humanoid mob that animates its own arms (zombie, skeleton) keeps its arms.
+
+## Leaning with the vehicle
+
+When the vehicle leans — a slope, a banked turn, a barrel roll, a loop —, **the occupant leans with their seat**
+([ADR-209](../../decisions/ADR-209.md) D3): they stay seated in it, roll and pitch included, upside down as well as vertical.
+There is nothing to declare, and an upright seat is drawn as before.
+
+- It is the **drawing** that leans, for every player who sees it, whatever view the occupant chose: the view (`attitude`, see
+  [cameras](cameras.md)) sets what *they* see, not where their body sits.
+- It leans **around the seat point**, like the scale.
+- **Their name** stays upright, above their leaning head.
+- **Their collision box** stays upright: Minecraft collisions are upright boxes.
+- Their head keeps, within the leaning body, the angle Minecraft gives it.
+
 ## The player mannequin
 
 To tune `scale` or `eye` in Blender without launching the game, AXION provides the **player mannequin** ([ADR-177](../../decisions/ADR-177.md)

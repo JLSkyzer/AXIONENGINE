@@ -120,6 +120,9 @@ final class DefinitionChecker {
             if (checker.version >= 7) {
                 checker.checkSeatScope(root);
             }
+            if (checker.version >= DefinitionRegistry.SCHEMA_SIXTEEN) {
+                checker.checkOccupantPoses(root);
+            }
         }
         if (checker.issues.isEmpty()) {
             VehicleSpec.check(root, checker::invalid);
@@ -967,11 +970,55 @@ final class DefinitionChecker {
             }
             int index = variables.indexOf(reference.name());
             if (index < 0 || !variables.get(index).perSeat() || reference.path().contains(".bindings[")
-                    || reference.path().contains(".axes[")
+                    || reference.path().contains(".axes[") || reference.path().endsWith(".occupant.pose_variable")
                     || reference.path().matches("\\$\\.interaction\\[\\d+]\\.variable")) {
                 continue;
             }
             invalid(reference.path(), "variable par siège « " + reference.name() + " » : aucun siège ne la situe ici");
+        }
+    }
+
+    /**
+     * ADR-209 D4 : un occupant déclare sa pose, ou ses poses, pas les deux ; plusieurs poses se choisissent par une
+     * variable entière par siège, que tous les joueurs reçoivent : chacun voit l'occupant dans la pose qu'il a prise.
+     */
+    private void checkOccupantPoses(JsonObject root) {
+        Variables variables = Variables.of(root);
+        List<JsonElement> seats = root.get("seats") instanceof JsonArray array ? array.asList() : List.of();
+        for (int i = 0; i < seats.size(); i++) {
+            if (!(seats.get(i) instanceof JsonObject seat && seat.get("occupant") instanceof JsonObject occupant)) {
+                continue;
+            }
+            int count = occupant.get("poses") instanceof JsonArray list ? list.size() : 0;
+            if (count == 0) {
+                if (occupant.has("pose_variable")) {
+                    invalid("$.seats[" + i + "].occupant.pose_variable", "une variable de pose sans « poses »");
+                }
+                continue;
+            }
+            String path = "$.seats[" + i + "].occupant";
+            if (occupant.has("pose")) {
+                invalid(path + ".pose", "« pose » ou « poses », pas les deux : la première des poses est celle de"
+                        + " l'occupant qui n'a rien choisi");
+            }
+            if (!(occupant.get("pose_variable") instanceof JsonPrimitive name && name.isString())) {
+                if (count > 1) {
+                    invalid(path + ".poses", count + " poses demandent la variable qui dit laquelle est prise"
+                            + " (« pose_variable »)");
+                }
+                continue;
+            }
+            int index = variables.indexOf(name.getAsString());
+            if (index < 0) {
+                continue;
+            }
+            Variables.Variable variable = variables.get(index);
+            if (!variable.perSeat() || variable.type() != Variables.Type.INT
+                    || variable.replicate() != Variables.Replicate.ALL) {
+                invalid(path + ".pose_variable", "« " + variable.name() + " » : la pose prise est une variable"
+                        + " entière par siège (« type »: « int », « scope »: « seat »), que tous reçoivent"
+                        + " (« replicate »: « all »)");
+            }
         }
     }
 

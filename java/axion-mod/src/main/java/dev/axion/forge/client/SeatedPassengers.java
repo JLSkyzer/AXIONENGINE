@@ -20,8 +20,10 @@ import org.joml.Vector3f;
  * confondues : quel que soit le {@code partialTick}, l'image le montre assis à sa place. Le tick suivant le repose
  * comme avant, et rien de ce qui part au serveur ne vient d'ici.
  *
- * <p>Le joueur local tourne aussi avec l'assembly, d'image en image, comme le fait {@code Entity.turn} avec la
- * souris : son regard, sa tête et son corps gardent leur angle par rapport au véhicule. En vue solidaire (ADR-209 D2),
+ * <p>Le joueur local tourne aussi avec son siège, d'image en image, comme le fait {@code Entity.turn} avec la
+ * souris : son regard, sa tête et son corps gardent leur angle par rapport au lacet du siège
+ * ({@link SeatPlacement#yaw}), celui dont le serveur tourne un mob assis et dont {@code OccupantRender} penche son
+ * dessin (ADR-209 D3) : au-delà de la verticale, le corps reste assis. En vue solidaire (ADR-209 D2),
  * {@link VehicleCamera} le tourne avec la rotation entière de son siège, à sa place. Les autres joueurs
  * tournent chez eux et arrivent tournés ; les tourner ici les tournerait deux fois.
  */
@@ -29,7 +31,9 @@ final class SeatedPassengers {
 
     /** L'assembly où le joueur local est assis, {@code -1} sans. */
     private static int vehicle = -1;
-    /** Le lacet de cette assembly à l'image précédente, en degrés. */
+    /** Son siège. */
+    private static int seatRank = -1;
+    /** Le lacet de ce siège à l'image précédente, en degrés. */
     private static float lastYaw;
 
     private SeatedPassengers() {}
@@ -61,8 +65,12 @@ final class SeatedPassengers {
                 }
             }
             if (player != null && player.getVehicle() == assembly) {
-                seated = true;
-                turnWith(player, assembly.getId(), yaw(shown));
+                int rank = assembly.seatOf(player);
+                SeatPlacement.Pose own = assembly.seatPoseAt(rank, shown);
+                if (own != null) {
+                    seated = true;
+                    turnWith(player, assembly.getId(), rank, SeatPlacement.yaw(own.rotation()));
+                }
             }
         }
         if (!seated) {
@@ -81,10 +89,11 @@ final class SeatedPassengers {
         passenger.zOld = z;
     }
 
-    /** Tourne le joueur de ce que l'assembly a tourné depuis l'image précédente ; rien à la première. */
-    private static void turnWith(LocalPlayer player, int id, float yaw) {
-        if (vehicle != id) {
+    /** Tourne le joueur de ce que son siège a tourné depuis l'image d'avant ; rien à la première ni à un autre siège. */
+    private static void turnWith(LocalPlayer player, int id, int rank, float yaw) {
+        if (vehicle != id || seatRank != rank) {
             vehicle = id;
+            seatRank = rank;
             lastYaw = yaw;
             return;
         }
