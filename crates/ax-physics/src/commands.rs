@@ -8,7 +8,7 @@
 use crate::body::ContactMaterial;
 use crate::distance_scale::{DistanceScale, ScaleAxes};
 use crate::forces::{AirEnvironment, FluidEnvironment};
-use crate::joint::MAX_COUPLINGS;
+use crate::joint::{JointOrder, MAX_COUPLINGS};
 use crate::proxies::{EntityProxy, ProxyShape};
 use crate::scheduler::SimMode;
 use crate::sim::SimDriver;
@@ -16,13 +16,14 @@ use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
     body_force_flags, body_force_frame, dimension_env_flags, distance_scale_axes,
-    entity_proxy_shape, move_flags, opcode, set_thrusters_flags, sim_mode, vehicle_input_flags,
-    ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, EntityProxyDesc,
-    JamJoint, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose, SetAssemblyState,
-    SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetFrozen,
-    SetKinematic, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor,
-    SetSimMode, SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques,
-    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES,
+    entity_proxy_shape, joint_motor_flags, move_flags, opcode, set_thrusters_flags, sim_mode,
+    vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader,
+    EntityProxyDesc, JamJoint, JointMotorOrder, MoveAssembly, RemoveAssembly, RemoveWorldTile,
+    SetAssemblyPose, SetAssemblyState, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy,
+    SetEntityProxies, SetFrozen, SetJointMotors, SetKinematic, SetObservers, SetParameters,
+    SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode, SetStateExport, SetThrusters,
+    SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid,
+    SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES, MAX_JOINT_MOTOR_ORDERS,
     MAX_TILE_PALETTE,
 };
 use ax_model::dm::handle::Handle;
@@ -54,7 +55,7 @@ pub struct CommandOutcome {
     pub deferred: u32,
     /// Opcodes inconnus, ignorés (compatibilité avant).
     pub ignored: u32,
-    /// Entrées de véhicule dont une valeur non finie a été ramenée à zéro (R-1110).
+    /// Entrées de véhicule dont une valeur non finie a été ramenée à zéro, et consignes de moteur refusées (R-1110).
     pub sanitized: u32,
 }
 
@@ -345,6 +346,39 @@ fn apply_one(
             expect_len(payload, BreakJoint::BYTES)?;
             let joint = u16::from_le_bytes([payload[8], payload[9]]);
             driver.apply_break_joint(read_handle(payload, 0), joint);
+            outcome.applied += 1;
+        }
+        // CAP-77, ADR-216 D3 : la consigne des moteurs de joints, bornée de nouveau ici (R-1110).
+        opcode::SET_JOINT_MOTORS => {
+            if payload.len() < SetJointMotors::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = read_u16(payload, 8);
+            if count > MAX_JOINT_MOTOR_ORDERS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(count);
+            expect_len(
+                payload,
+                SetJointMotors::BYTES + count * JointMotorOrder::BYTES,
+            )?;
+            let orders: Vec<(u16, JointOrder)> = (0..count)
+                .map(|rank| {
+                    let at = SetJointMotors::BYTES + rank * JointMotorOrder::BYTES;
+                    let flags = read_u16(payload, at + 2);
+                    let order = JointOrder {
+                        target: read_f32(payload, at + 4),
+                        speed: read_f32(payload, at + 8),
+                        max_force: read_f32(payload, at + 12),
+                        position: (flags & joint_motor_flags::POSITION != 0)
+                            .then(|| read_f32(payload, at + 16)),
+                    };
+                    (read_u16(payload, at), order)
+                })
+                .collect();
+            if let Some(refused) = driver.apply_set_joint_motors(read_handle(payload, 0), &orders) {
+                outcome.sanitized += refused;
+            }
             outcome.applied += 1;
         }
         // ADR-159, tranche 3 : l'entrée du conducteur, bornée de nouveau ici (R-1110). Un drapeau
@@ -2270,6 +2304,46 @@ mod tests {
         );
         assert_eq!(
             appliquer(&mut driver, opcode::SET_THRUSTERS, &payload[..6]),
+            Err(CommandError::BadPayloadLength)
+        );
+    }
+
+    #[test]
+    fn adr216_set_joint_motors_se_lit_et_refuse_une_liste_tronquee_ou_trop_longue() {
+        // T-966, ADR-216 D3 : le handle, le nombre de consignes, puis 20 octets chacune ; l'assembly inconnue ne change rien,
+        // une liste plus courte que son nombre ou de plus de 128 consignes refuse le flux.
+        let mut driver = SimDriver::new();
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&7u32.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&2u16.to_le_bytes());
+        payload.extend_from_slice(&0u16.to_le_bytes());
+        assert_eq!(payload.len(), SetJointMotors::BYTES);
+        for (joint, flags) in [(0u16, 0u16), (1, joint_motor_flags::POSITION)] {
+            payload.extend_from_slice(&joint.to_le_bytes());
+            payload.extend_from_slice(&flags.to_le_bytes());
+            payload.extend_from_slice(&f32s(&[0.5, 1.0, 200.0, 0.25]));
+        }
+        let outcome = appliquer(&mut driver, opcode::SET_JOINT_MOTORS, &payload).unwrap();
+        assert_eq!(outcome.applied, 1);
+        assert_eq!(
+            appliquer(
+                &mut driver,
+                opcode::SET_JOINT_MOTORS,
+                &payload[..payload.len() - 4]
+            ),
+            Err(CommandError::BadPayloadLength)
+        );
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_JOINT_MOTORS, &payload[..6]),
+            Err(CommandError::BadPayloadLength)
+        );
+        let trop = usize::from(MAX_JOINT_MOTOR_ORDERS) + 1;
+        let mut longue = payload[..SetJointMotors::BYTES].to_vec();
+        longue[8..10].copy_from_slice(&(trop as u16).to_le_bytes());
+        longue.resize(SetJointMotors::BYTES + trop * JointMotorOrder::BYTES, 0);
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_JOINT_MOTORS, &longue),
             Err(CommandError::BadPayloadLength)
         );
     }

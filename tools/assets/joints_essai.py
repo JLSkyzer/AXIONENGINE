@@ -10,7 +10,9 @@ enfants : ``<corps>_vue`` (le maillage dessiné) et ``<corps>_collideur`` (le m�
 - ``chaine`` : six maillons pendus en rotules sous une ancre fixe ;
 - ``grille`` : neuf plaques soudées en carré, qui tombent d'un seul tenant ;
 - ``engrenage`` (schéma 9, ADR-188) : deux roues sur un carter fixe, la première menée par un moteur en vitesse,
-  liées par un couplage ``gear`` de rapport 2.
+  liées par un couplage ``gear`` de rapport 2 ;
+- ``commande`` (schéma 15, ADR-216) : un montant fixe, un bras en servo dont la variable ``angle`` commande la cible,
+  une roue dont la variable ``vitesse`` commande la vitesse.
 
 Le script n'utilise que la bibliothèque standard et ne tire aucun hasard : deux exécutions écrivent
 les mêmes octets. Usage, depuis la racine du dépôt :
@@ -212,7 +214,33 @@ def engrenage():
     })
 
 
+def commande():
+    # Le bras part à l'horizontale vers +x, la roue est de l'autre côté du montant, assez loin pour ne rien toucher.
+    corps = [("montant", (0.0, 1.5, 0.0), (0.1, 1.5, 0.1)),
+             ("bras", (0.75, 2.0, 0.0), (0.5, 0.05, 0.05)),
+             ("roue", (-0.75, 2.0, 0.0), (0.25, 0.25, 0.1))]
+    ecrire("commande", corps, {
+        "schema": 15,
+        "kind": "static",
+        "variables": {
+            "angle": {"type": "float", "min": -1.0, "max": 1.0},
+            "vitesse": {"type": "float", "min": -2.0, "max": 2.0},
+        },
+        "bodies": [{"name": "montant", "root_node": "montant"}],
+        "joints": [
+            {"name": "bras", "type": "revolute", "a": "montant", "b_node": "bras",
+             "anchor": [-0.5, 0.0, 0.0], "axis": [0, 0, 1], "limits": [-1.2, 1.2],
+             "motor": {"target": 0.0, "stiffness": 4000, "damping": 400, "max_force": 5000, "max_speed": 1.0,
+                       "command": {"target": {"source": "var.angle"}}}},
+            {"name": "roue", "type": "revolute", "a": "montant", "b_node": "roue", "axis": [0, 0, 1],
+             "motor": {"speed": 0.0, "max_force": 500, "max_speed": 2.0,
+                       "command": {"speed": {"source": "var.vitesse"}}}},
+        ],
+    })
+
+
 def main():
+    commande()
     porte()
     pendule()
     chaine()

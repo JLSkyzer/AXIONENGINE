@@ -113,6 +113,70 @@ pub mod opcode {
     pub const SET_BODY_FORCES: u32 = 36;
     /// L'échelle des distances d'une dimension ([`super::SetDistanceScale`]). ADR-207 D5, CAP-113.
     pub const SET_DISTANCE_SCALE: u32 = 37;
+    /// La consigne des moteurs de joints d'une assembly ([`super::SetJointMotors`], puis `count`
+    /// [`super::JointMotorOrder`]). CAP-77, ADR-216 D3.
+    pub const SET_JOINT_MOTORS: u32 = 38;
+}
+
+/// Drapeaux d'un [`JointMotorOrder`].
+pub mod joint_motor_flags {
+    /// `position` porte la rampe, ou la position tenue, qu'une sauvegarde a gardée : le moteur la reprend au lieu de
+    /// partir de là où se trouve le joint.
+    pub const POSITION: u16 = 1 << 0;
+    /// Tous les drapeaux connus.
+    pub const ALL: u16 = POSITION;
+}
+
+/// En-tête de `SET_JOINT_MOTORS` (ADR-216 D3) : 12 octets, puis `count` [`JointMotorOrder`].
+///
+/// La consigne vaut jusqu'à la suivante ; Java ne l'envoie que lorsqu'elle change, et après la création d'un corps.
+/// `count` ne dépasse pas [`MAX_JOINT_MOTOR_ORDERS`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetJointMotors {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Nombre de consignes qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro.
+    pub reserved: u16,
+}
+
+impl SetJointMotors {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+}
+
+/// Le plus de consignes d'un `SET_JOINT_MOTORS` : les 128 joints d'une assembly (R-190). Un flux qui en annonce plus est
+/// refusé, avant toute allocation (R-901).
+pub const MAX_JOINT_MOTOR_ORDERS: u16 = 128;
+
+/// La consigne d'un moteur (ADR-216 D1, D3) : 20 octets, alignement 4.
+///
+/// Le mode reste celui de la definition : un servo vise `target`, sa rampe avançant à `speed` ; un moteur en vitesse
+/// tourne à `speed`, et ignore `target`. `max_force` plafonne les deux. Java les a bornées à ce que la definition
+/// déclare ; le natif refuse une valeur non finie, une force négative, une vitesse de rampe négative, un rang sans
+/// moteur ou rompu, et compte le refus (R-1110).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JointMotorOrder {
+    /// Rang du joint dans la definition.
+    pub joint: u16,
+    /// Voir [`joint_motor_flags`] ; un bit inconnu est ignoré.
+    pub flags: u16,
+    /// Cible d'un servo, en radians ou en blocs.
+    pub target: f32,
+    /// Vitesse d'un moteur en vitesse, ou de la rampe d'un servo, en rad/s ou en blocs/s.
+    pub speed: f32,
+    /// Force ou couple maximal, en newtons ou en newtons-mètres.
+    pub max_force: f32,
+    /// Position reprise d'une sauvegarde, avec [`joint_motor_flags::POSITION`].
+    pub position: f32,
+}
+
+impl JointMotorOrder {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 20;
 }
 
 /// Les formes d'un capteur déclaré, champ `shape` de [`SetSensor`] (ADR-174 D5).
@@ -1569,6 +1633,22 @@ mod tests {
         assert_eq!(align_of::<SetThrusters>(), 4);
         assert_eq!(offset_of!(SetThrusters, count), 8);
         assert_eq!(offset_of!(SetThrusters, flags), 10);
+    }
+
+    #[test]
+    fn dm_consignes_des_joints_disposition_figee() {
+        // ADR-216 D3 : SET_JOINT_MOTORS, en-tête de 12 octets puis des consignes de 20.
+        assert_eq!(opcode::SET_JOINT_MOTORS, 38);
+        assert_eq!(size_of::<SetJointMotors>(), SetJointMotors::BYTES);
+        assert_eq!(align_of::<SetJointMotors>(), 4);
+        assert_eq!(offset_of!(SetJointMotors, count), 8);
+        assert_eq!(size_of::<JointMotorOrder>(), JointMotorOrder::BYTES);
+        assert_eq!(align_of::<JointMotorOrder>(), 4);
+        assert_eq!(offset_of!(JointMotorOrder, flags), 2);
+        assert_eq!(offset_of!(JointMotorOrder, target), 4);
+        assert_eq!(offset_of!(JointMotorOrder, speed), 8);
+        assert_eq!(offset_of!(JointMotorOrder, max_force), 12);
+        assert_eq!(offset_of!(JointMotorOrder, position), 16);
     }
 
     #[test]

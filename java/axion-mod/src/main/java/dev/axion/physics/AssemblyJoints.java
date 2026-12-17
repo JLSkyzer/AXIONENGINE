@@ -99,8 +99,15 @@ public final class AssemblyJoints {
             if (!motor.has("speed") && !motor.has("target")) {
                 return new Fault("motor", "un moteur vise une vitesse ou une position");
             }
+            if (motor.has("speed") && motor.has("target")) {
+                return new Fault("motor.target", "un moteur vise une vitesse ou une position, pas les deux");
+            }
             if (motor.has("target") && !motor.has("stiffness")) {
                 return new Fault("motor.stiffness", "un servo en position a une raideur");
+            }
+            Fault fault = checkCommandedMotor(joint, type, motor);
+            if (fault != null) {
+                return fault;
             }
         }
         JsonElement curve = joint.get("jam") instanceof JsonObject jam ? jam.get("curve") : joint.get("jam_curve");
@@ -126,6 +133,40 @@ public final class AssemblyJoints {
                 if (limited && crossed(floats(entry.getAsJsonArray("limits")))) {
                     return new Fault("axes[" + i + "].limits", "minimum au-delà du maximum");
                 }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Un moteur commandé (ADR-216 D1) déclare sa force et sa vitesse maximales, et la consigne qu'il déclare y tient :
+     * sa vitesse, ou sa cible dans ses limites — dans ]−π ; π] pour une rotation sans limites.
+     */
+    private static Fault checkCommandedMotor(JsonObject joint, String type, JsonObject motor) {
+        if (motor.has("command") && !(motor.has("max_speed") && motor.has("max_force"))) {
+            return new Fault("motor.command", "une commande demande max_force et max_speed");
+        }
+        if (motor.get("command") instanceof JsonObject command && command.has("target") && !motor.has("target")) {
+            return new Fault("motor.command.target", "un moteur en vitesse n'a pas de cible");
+        }
+        if (!motor.has("max_speed")) {
+            return null;
+        }
+        if (!motor.has("max_force")) {
+            return new Fault("motor.max_speed", "un moteur commandé déclare aussi sa force maximale, max_force");
+        }
+        if (motor.has("speed") && Math.abs(motor.get("speed").getAsDouble()) > motor.get("max_speed").getAsDouble()) {
+            return new Fault("motor.speed", "au-delà de max_speed");
+        }
+        if (motor.has("target")) {
+            float target = motor.get("target").getAsFloat();
+            if (joint.has("limits")) {
+                float[] limits = floats(joint.getAsJsonArray("limits"));
+                if (target < limits[0] || target > limits[1]) {
+                    return new Fault("motor.target", "hors des limites de son joint");
+                }
+            } else if (type.equals("revolute") && (target <= -(float) Math.PI || target > (float) Math.PI)) {
+                return new Fault("motor.target", "une rotation sans limites prend sa cible dans ]−π ; π]");
             }
         }
         return null;

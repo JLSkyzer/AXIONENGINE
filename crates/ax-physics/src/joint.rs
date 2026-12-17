@@ -37,6 +37,36 @@ pub enum AxisMode {
     Limited([f32; 2]),
 }
 
+/// La consigne d'un moteur commandé (CAP-77, ADR-216 D1, D3) : ce que Java a résolu de ses sources, borné à ce que la
+/// definition déclare. Le mode reste celui du [`JointMotor`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JointOrder {
+    /// Cible d'un servo, en radians ou en blocs ; ignorée d'un moteur en vitesse.
+    pub target: f32,
+    /// Vitesse d'un moteur en vitesse, signée, ou de la rampe d'un servo, positive ou nulle.
+    pub speed: f32,
+    /// Force ou couple maximal, fini, positif ou nul.
+    pub max_force: f32,
+    /// La rampe, ou la position tenue, qu'une sauvegarde a gardée ; `None` : celle qu'il a, ou là où le joint se trouve.
+    pub position: Option<f32>,
+}
+
+/// Ce que tient un moteur commandé, d'un pas au suivant.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JointDrive {
+    /// La cible commandée.
+    pub target: f32,
+    /// La vitesse commandée.
+    pub speed: f32,
+    /// La force ou le couple commandé.
+    pub max_force: f32,
+    /// La rampe d'un servo ; la position qu'un moteur en vitesse arrêté tient, ou sa position courante tant qu'il ne
+    /// tient pas.
+    pub position: f32,
+    /// Un moteur en vitesse arrêté a saisi la position qu'il tient.
+    pub holding: bool,
+}
+
 /// Le moteur d'un joint, sur son axe libre (`Revolute`, `Prismatic`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum JointMotor {

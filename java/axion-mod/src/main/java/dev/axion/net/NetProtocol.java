@@ -38,12 +38,13 @@ public final class NetProtocol {
      * roulis, le lacet et les seize commandes de {@code C2S_Input}, le bloc d'état 9 et le descripteur d'états 21, qui
      * réplique le tangage, le roulis et le lacet du conducteur (ADR-208 D3), 28 avec le regard de l'occupant et le
      * mouvement de sa souris dans {@code C2S_Input} (ADR-208 D4), 29 avec l'environnement de la dimension (gravité, vent,
-     * air) dans {@code S2C_DimensionScale} (ADR-214 D1).
+     * air) dans {@code S2C_DimensionScale} (ADR-214 D1), 30 avec le bloc d'état 10, la consigne des moteurs de joints
+     * (ADR-216).
      */
-    public static final String VERSION = "AXION-29";
+    public static final String VERSION = "AXION-30";
 
     /** {@code protocol_version} du handshake (21.3) : le numéro de {@link #VERSION}. */
-    public static final int PROTOCOL_VERSION = 29;
+    public static final int PROTOCOL_VERSION = 30;
 
     /**
      * Taille maximale d'une trame AXION, en-tête de fragment compris, dans les deux sens.

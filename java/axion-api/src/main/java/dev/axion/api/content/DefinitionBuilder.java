@@ -3018,6 +3018,185 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code joints[].motor.command.max_force}. */
+    @Experimental
+    public static final class JointMotorCommandMaxForce {
+
+        private final Map<String, Object> values;
+
+        private JointMotorCommandMaxForce(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code joints[].motor.command.max_force.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommandMaxForce offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code joints[].motor.command.max_force.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommandMaxForce scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code joints[].motor.command.max_force.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommandMaxForce source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code joints[].motor.command.speed}. */
+    @Experimental
+    public static final class JointMotorCommandSpeed {
+
+        private final Map<String, Object> values;
+
+        private JointMotorCommandSpeed(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code joints[].motor.command.speed.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommandSpeed offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code joints[].motor.command.speed.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommandSpeed scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code joints[].motor.command.speed.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommandSpeed source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code joints[].motor.command.target}. */
+    @Experimental
+    public static final class JointMotorCommandTarget {
+
+        private final Map<String, Object> values;
+
+        private JointMotorCommandTarget(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code joints[].motor.command.target.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommandTarget offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code joints[].motor.command.target.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommandTarget scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code joints[].motor.command.target.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommandTarget source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code joints[].motor.command}. */
+    @Experimental
+    public static final class JointMotorCommand {
+
+        private final Map<String, Object> values;
+
+        private JointMotorCommand(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code joints[].motor.command.max_force}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommand maxForce(Consumer<JointMotorCommandMaxForce> config) {
+            Map<String, Object> nested = object(values, "max_force");
+            Objects.requireNonNull(config, "config").accept(new JointMotorCommandMaxForce(nested));
+            return this;
+        }
+
+        /**
+         * {@code joints[].motor.command.speed}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommand speed(Consumer<JointMotorCommandSpeed> config) {
+            Map<String, Object> nested = object(values, "speed");
+            Objects.requireNonNull(config, "config").accept(new JointMotorCommandSpeed(nested));
+            return this;
+        }
+
+        /**
+         * {@code joints[].motor.command.target}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotorCommand target(Consumer<JointMotorCommandTarget> config) {
+            Map<String, Object> nested = object(values, "target");
+            Objects.requireNonNull(config, "config").accept(new JointMotorCommandTarget(nested));
+            return this;
+        }
+    }
+
     /** {@code joints[].motor}. */
     @Experimental
     public static final class JointMotor {
@@ -3026,6 +3205,18 @@ public final class DefinitionBuilder {
 
         private JointMotor(Map<String, Object> values) {
             this.values = values;
+        }
+
+        /**
+         * {@code joints[].motor.command}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotor command(Consumer<JointMotorCommand> config) {
+            Map<String, Object> nested = object(values, "command");
+            Objects.requireNonNull(config, "config").accept(new JointMotorCommand(nested));
+            return this;
         }
 
         /**
@@ -3047,6 +3238,17 @@ public final class DefinitionBuilder {
          */
         public JointMotor maxForce(double value) {
             values.put("max_force", value);
+            return this;
+        }
+
+        /**
+         * {@code joints[].motor.max_speed} : plus de 0.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public JointMotor maxSpeed(double value) {
+            values.put("max_speed", value);
             return this;
         }
 

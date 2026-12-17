@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "AXION ENGINE — definition, schéma 15",
-  "description": "Forme publiée du schéma de definition 15 (R-1783), rendue depuis le validateur d'AXION et lue selon l'ADR-109, l'ADR-151 D3, l'ADR-163 D2, l'ADR-167, l'ADR-170, l'ADR-171, l'ADR-174, l'ADR-182, l'ADR-188, l'ADR-190, l'ADR-192, l'ADR-204, l'ADR-206, l'ADR-208 et l'ADR-209. AXION vérifie en plus, au chargement, ce que JSON Schema n'exprime pas : unicité des noms par catégorie (x-axion-declares), résolution des références internes (x-axion-refers), liaison entre deux parts distinctes, absence de cycle de zones parentes, module vehicles actif pour kind vehicle. Les noms d'asset (node, mesh, région, clip, os, collider) se résolvent contre l'asset compilé, un groupe de collision tiers contre le registre axion:collision_group (x-axion-registry). Un plafond d'assembly dépassé porte E-3050 (x-axion-code), une version de schéma inconnue E-7003, toute autre faute E-7001.",
+  "description": "Forme publiée du schéma de definition 15 (R-1783), rendue depuis le validateur d'AXION et lue selon l'ADR-109, l'ADR-151 D3, l'ADR-163 D2, l'ADR-167, l'ADR-170, l'ADR-171, l'ADR-174, l'ADR-182, l'ADR-188, l'ADR-190, l'ADR-192, l'ADR-204, l'ADR-206, l'ADR-208, l'ADR-209, l'ADR-214 et l'ADR-216. AXION vérifie en plus, au chargement, ce que JSON Schema n'exprime pas : unicité des noms par catégorie (x-axion-declares), résolution des références internes (x-axion-refers), liaison entre deux parts distinctes, absence de cycle de zones parentes, module vehicles actif pour kind vehicle. Les noms d'asset (node, mesh, région, clip, os, collider) se résolvent contre l'asset compilé, un groupe de collision tiers contre le registre axion:collision_group (x-axion-registry). Un plafond d'assembly dépassé porte E-3050 (x-axion-code), une version de schéma inconnue E-7003, toute autre faute E-7001.",
   "type": "object",
   "properties": {
     "schema": {
@@ -213,6 +213,73 @@
               "max_force": {
                 "type": "number",
                 "minimum": 0
+              },
+              "max_speed": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "command": {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "pattern": "^(?:vehicle\\.(?:speed|forward_speed|throttle|brake|steer|handbrake|wet|pitch|roll|yaw)|engine\\.(?:rpm|load|running)|energy\\.(?:fuel|fuel_ratio|battery)|energy\\.[ -~]{1,64}\\.(?:amount|ratio)|motor\\.[ -~]{1,64}\\.(?:rpm|power)|thruster\\.[ -~]{1,64}\\.(?:thrust|ratio)|transmission\\.(?:gear|shifting)|wheel\\.[ -~]{1,64}\\.(?:spin_angle|steer_angle|compression|slip_long|slip_lat|on_ground|damage|wear)|body\\.(?:linear_speed|angular_speed|pitch|roll|yaw|on_ground|in_fluid|vertical_speed|altitude|immersion)|body\\.[ -~]{1,64}\\.(?:linear_speed|angular_speed|pitch|roll|yaw|on_ground|in_fluid|vertical_speed|altitude|immersion)|part\\.[ -~]{1,64}\\.(?:health|integrity|stage|absorbed|jammed|revealed)|region\\.[ -~]{1,64}\\.(?:mean_disp|max_disp|max_strain|energy|version)|deform\\.[ -~]{1,64}\\.(?:mean_disp|max_disp|max_strain)|link\\.[ -~]{1,64}\\.(?:integrity|broken)|structure\\.(?:connected_parts_ratio)|wear\\.[ -~]{1,64}\\.(?:scratch|soil|burn|rust)|joint\\.[ -~]{1,64}\\.(?:position|velocity|force|jammed|torque|broken)|socket\\.[ -~]{1,64}\\.(?:misalignment)|attach\\.[ -~]{1,64}\\.(?:length|tension|attached)|seat\\.[ -~]{1,64}\\.(?:occupied|look_yaw|look_pitch)|sensor\\.[ -~]{1,64}\\.(?:count)|input\\..+|particles\\.[ -~]{1,64}\\.(?:max_stretch|torn_ratio)|time\\.(?:seconds)|world\\.(?:time|sky_light|rain)|var\\..+|[a-z][a-z0-9_]{1,63}:[a-z0-9_./-]+)$"
+                      },
+                      "scale": {
+                        "type": "number"
+                      },
+                      "offset": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "speed": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "pattern": "^(?:vehicle\\.(?:speed|forward_speed|throttle|brake|steer|handbrake|wet|pitch|roll|yaw)|engine\\.(?:rpm|load|running)|energy\\.(?:fuel|fuel_ratio|battery)|energy\\.[ -~]{1,64}\\.(?:amount|ratio)|motor\\.[ -~]{1,64}\\.(?:rpm|power)|thruster\\.[ -~]{1,64}\\.(?:thrust|ratio)|transmission\\.(?:gear|shifting)|wheel\\.[ -~]{1,64}\\.(?:spin_angle|steer_angle|compression|slip_long|slip_lat|on_ground|damage|wear)|body\\.(?:linear_speed|angular_speed|pitch|roll|yaw|on_ground|in_fluid|vertical_speed|altitude|immersion)|body\\.[ -~]{1,64}\\.(?:linear_speed|angular_speed|pitch|roll|yaw|on_ground|in_fluid|vertical_speed|altitude|immersion)|part\\.[ -~]{1,64}\\.(?:health|integrity|stage|absorbed|jammed|revealed)|region\\.[ -~]{1,64}\\.(?:mean_disp|max_disp|max_strain|energy|version)|deform\\.[ -~]{1,64}\\.(?:mean_disp|max_disp|max_strain)|link\\.[ -~]{1,64}\\.(?:integrity|broken)|structure\\.(?:connected_parts_ratio)|wear\\.[ -~]{1,64}\\.(?:scratch|soil|burn|rust)|joint\\.[ -~]{1,64}\\.(?:position|velocity|force|jammed|torque|broken)|socket\\.[ -~]{1,64}\\.(?:misalignment)|attach\\.[ -~]{1,64}\\.(?:length|tension|attached)|seat\\.[ -~]{1,64}\\.(?:occupied|look_yaw|look_pitch)|sensor\\.[ -~]{1,64}\\.(?:count)|input\\..+|particles\\.[ -~]{1,64}\\.(?:max_stretch|torn_ratio)|time\\.(?:seconds)|world\\.(?:time|sky_light|rain)|var\\..+|[a-z][a-z0-9_]{1,63}:[a-z0-9_./-]+)$"
+                      },
+                      "scale": {
+                        "type": "number"
+                      },
+                      "offset": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "max_force": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "pattern": "^(?:vehicle\\.(?:speed|forward_speed|throttle|brake|steer|handbrake|wet|pitch|roll|yaw)|engine\\.(?:rpm|load|running)|energy\\.(?:fuel|fuel_ratio|battery)|energy\\.[ -~]{1,64}\\.(?:amount|ratio)|motor\\.[ -~]{1,64}\\.(?:rpm|power)|thruster\\.[ -~]{1,64}\\.(?:thrust|ratio)|transmission\\.(?:gear|shifting)|wheel\\.[ -~]{1,64}\\.(?:spin_angle|steer_angle|compression|slip_long|slip_lat|on_ground|damage|wear)|body\\.(?:linear_speed|angular_speed|pitch|roll|yaw|on_ground|in_fluid|vertical_speed|altitude|immersion)|body\\.[ -~]{1,64}\\.(?:linear_speed|angular_speed|pitch|roll|yaw|on_ground|in_fluid|vertical_speed|altitude|immersion)|part\\.[ -~]{1,64}\\.(?:health|integrity|stage|absorbed|jammed|revealed)|region\\.[ -~]{1,64}\\.(?:mean_disp|max_disp|max_strain|energy|version)|deform\\.[ -~]{1,64}\\.(?:mean_disp|max_disp|max_strain)|link\\.[ -~]{1,64}\\.(?:integrity|broken)|structure\\.(?:connected_parts_ratio)|wear\\.[ -~]{1,64}\\.(?:scratch|soil|burn|rust)|joint\\.[ -~]{1,64}\\.(?:position|velocity|force|jammed|torque|broken)|socket\\.[ -~]{1,64}\\.(?:misalignment)|attach\\.[ -~]{1,64}\\.(?:length|tension|attached)|seat\\.[ -~]{1,64}\\.(?:occupied|look_yaw|look_pitch)|sensor\\.[ -~]{1,64}\\.(?:count)|input\\..+|particles\\.[ -~]{1,64}\\.(?:max_stretch|torn_ratio)|time\\.(?:seconds)|world\\.(?:time|sky_light|rain)|var\\..+|[a-z][a-z0-9_]{1,63}:[a-z0-9_./-]+)$"
+                      },
+                      "scale": {
+                        "type": "number"
+                      },
+                      "offset": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "additionalProperties": false

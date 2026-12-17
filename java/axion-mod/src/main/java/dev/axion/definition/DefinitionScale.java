@@ -72,6 +72,8 @@ public final class DefinitionScale {
     static final Set<String> BY_KIND = Set.of(
             "joints[].limits[]",
             "joints[].motor.target",
+            "joints[].motor.command.target.scale",
+            "joints[].motor.command.target.offset",
             "joints[].axes[].limits[]",
             "procedural[].scale",
             "procedural[].clamp[]",
@@ -91,7 +93,9 @@ public final class DefinitionScale {
             "physics.mass", "physics.linear_damping", "physics.angular_damping",
             "bodies[].mass",
             "joints[].axis[]", "joints[].motor.speed", "joints[].motor.stiffness", "joints[].motor.damping",
-            "joints[].motor.max_force", "joints[].friction", "joints[].break.force", "joints[].break.torque",
+            "joints[].motor.max_force", "joints[].motor.max_speed", "joints[].motor.command.speed.scale",
+            "joints[].motor.command.speed.offset", "joints[].motor.command.max_force.scale",
+            "joints[].motor.command.max_force.offset", "joints[].friction", "joints[].break.force", "joints[].break.torque",
             "joints[].break.energy", "joints[].jam.curve[][]", "joints[].jam.friction", "joints[].stiffness",
             "joints[].damping",
             "wheels[].mass", "wheels[].suspension.stiffness", "wheels[].suspension.damping_compression",
@@ -256,6 +260,16 @@ public final class DefinitionScale {
             vector(joint.get("limits"), scale);
             if (joint.get("motor") instanceof JsonObject motor) {
                 length(motor, "target", scale);
+                // ADR-216 : ce qui mène la cible d'une coulisse rend des blocs : son facteur, 1 s'il se tait, et son
+                // décalage suivent.
+                if (motor.get("command") instanceof JsonObject command
+                        && command.get("target") instanceof JsonObject link) {
+                    if (!link.has("scale")) {
+                        link.addProperty("scale", 1.0);
+                    }
+                    multiply(link, "scale", scale);
+                    length(link, "offset", scale);
+                }
             }
         }
         if (type.equals("generic") && joint.get("axes") instanceof JsonArray axes) {

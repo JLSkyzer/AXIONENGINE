@@ -113,7 +113,8 @@ final class StateMatching {
             String name = jointNames != null && rank < jointNames.size() ? jointNames.get(rank) : "n° " + rank;
             PersistedState.Joint match = named ? savedJoints.remove(name) : byRank ? saved.joints().get(rank) : null;
             if (match != null) {
-                joints.add(new SimCommandStream.RestoredJoint(match.broken(), match.misalignment()));
+                joints.add(new SimCommandStream.RestoredJoint(match.broken(), match.misalignment(),
+                        match.motorPosition()));
             } else {
                 joints.add(new SimCommandStream.RestoredJoint(false, 0f));
                 if (!saved.joints().isEmpty()) {

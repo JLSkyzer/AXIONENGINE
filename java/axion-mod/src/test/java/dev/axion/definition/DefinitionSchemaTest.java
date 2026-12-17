@@ -409,7 +409,7 @@ class DefinitionSchemaTest {
         root.add("joints", JsonParser.parseString("""
                 [ { "name": "hood_hinge", "type": "revolute", "a": "chassis", "b_node": "hood",
                     "anchor": [0.0, 0.0, 0.5], "axis": [1, 0, 0], "limits": [0.0, 1.4],
-                    "motor": { "speed": 2.0, "target": 1.2, "stiffness": 50.0, "damping": 5.0,
+                    "motor": { "target": 1.2, "stiffness": 50.0, "damping": 5.0,
                                "max_force": 200.0 },
                     "friction": 4.0,
                     "break": { "force": 8000.0, "torque": 2000.0, "energy": 400.0 },
@@ -460,6 +460,16 @@ class DefinitionSchemaTest {
             enSchemaDeux(r);
             at(r, "joints", "0", "motor").remove("stiffness");
         }).path());
+    }
+
+    @Test
+    @DisplayName("ADR-216 : un moteur vise une vitesse ou une position, pas les deux — le natif le refusait déjà")
+    void unMoteurNAPasDeuxModes() {
+        DefinitionException deux = refus(r -> {
+            enSchemaDeux(r);
+            at(r, "joints", "0", "motor").addProperty("speed", 2.0);
+        });
+        assertEquals("$.joints[0].motor.target", deux.path(), deux.getMessage());
     }
 
     @Test

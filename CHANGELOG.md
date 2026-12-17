@@ -12,6 +12,10 @@ Definition of Done (PARTIE 37.3).
 
 - Les roues d'un véhicule se relisent à leur place dans le bloc d'état : depuis la version 9 (ADR-208), le décodeur
   Java les lisait 16 octets trop tôt, et l'affichage prédit comme celui du serveur en était faux.
+
+- Un moteur de joint à `speed` et `target` ensemble passait la lecture et se refusait au natif : il se refuse au
+  chargement, à `motor.target`.
+- `animations.<nom>.drives_joint` était accepté et lu par personne : le chargement le dit.
 - Le bloc d'état du plus gros véhicule à propulseurs n'est plus refusé côté Java (la borne oubliait les 16
   propulseurs).
 - Un propulseur dont la `command` lit le regard d'un autre siège poussait à zéro chez le conducteur qui le prédit.
@@ -52,6 +56,13 @@ qu'à la tranche 2 :
 - **Chute et béquille** : au-delà de son angle de chute, il tombe et reste couché ; un conducteur qui monte à l'arrêt le
   relève ; sans conducteur, il tient droit sur sa béquille à l'arrêt et se laisse tomber en mouvement. Le poids du pilote,
   mené par le tangage du siège, lève le nez. Bloc d'état natif version 10 (l'état « tombé »).
+
+Joints commandés, tranche 1 d'ADR-216 (amendement A122, CAP-77) :
+
+- **Moteurs de joints commandés** (schéma de definition 15) : un moteur qui déclare `max_force` et `max_speed` se
+  commande par `motor.command` (cible, vitesse, force), lié à des variables, des axes `input.<nom>` ou des sources ; la
+  cible d'un servo avance en rampe, un moteur en vitesse arrêté tient sa position. La rampe et la position tenue se
+  sauvent (schéma NBT 8). Protocole 29, ABI 60.
 
 Clôture d'ADR-208 (amendement A115) :
 

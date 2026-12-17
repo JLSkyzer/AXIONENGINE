@@ -31,7 +31,9 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 59 depuis l'air d'une dimension (ADR-214 D1) : {@code SetDimensionEnv} de 64 octets, drapeau
+     * {@code E-1002}. 60 depuis les joints commandés (ADR-216) : {@code SET_JOINT_MOTORS}, {@code JointState} de 40
+     * octets ({@code SIM_OUT} au schéma 16) et le bloc d'état 10 ; 59 depuis l'air d'une dimension (ADR-214 D1) :
+     * {@code SetDimensionEnv} de 64 octets, drapeau
      * {@code AIR_PRESENT} ; 58 depuis le tangage, le roulis et le lacet de l'entrée du conducteur (ADR-208 D3) :
      * {@code SetVehicleInput} de 48 octets, bloc d'état en version 9 ; 57 depuis le diagnostic des grappes (ADR-207 D6) : {@code axion_sim_clusters} ; 56 depuis l'échelle des distances d'une dimension (ADR-207 D5, CAP-113) : opcode
      * {@code SET_DISTANCE_SCALE} et {@code SIM_OUT} au schéma 15 ; 55 depuis le point du monde des événements (ADR-207 D3) : {@link dev.axion.physics.PhysicsEvent}
@@ -82,7 +84,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 59;
+    public static final int EXPECTED_ABI_VERSION = 60;
 
     /** Succès. */
     public static final int OK = 0;

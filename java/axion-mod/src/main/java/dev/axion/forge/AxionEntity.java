@@ -108,6 +108,13 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     private float[] jointMisalignment = new float[0];
 
+    /** La position du moteur commandé de chaque joint (ADR-216 D4), {@code NaN} sans (serveur). */
+    private float[] jointMotorPosition = new float[0];
+
+    /** Les moteurs commandés de la definition lue, et cette definition (ADR-216). */
+    private List<dev.axion.definition.JointMotors.Motor> commandedMotors = List.of();
+    private Definition commandedDefinition;
+
     /** Compression publiée de chaque roue (serveur, ADR-159 D9), en fraction du débattement. */
     private float[] wheelCompression = new float[0];
 
@@ -496,16 +503,37 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
-     * Pose l'état restauré des joints, à la création de l'assembly (serveur, ADR-153 D3) : rompus, et
-     * le désalignement commandé de chacun.
+     * Pose l'état restauré des joints, à la création de l'assembly (serveur, ADR-153 D3) : rompus, le
+     * désalignement commandé de chacun et la position de son moteur commandé (ADR-216 D4).
      *
-     * @param joints un état par joint, dans l'ordre de la definition
+     * @param joints un état par joint, dans l'ordre de la definition, rapproché par nom ({@link StateMatching})
      */
-    void restoreJoints(List<PersistedState.Joint> joints) {
+    void restoreJoints(List<dev.axion.physics.SimCommandStream.RestoredJoint> joints) {
         for (int i = 0; i < joints.size() && i < jointFlags.length; i++) {
             jointFlags[i] = joints.get(i).broken() ? JointState.BROKEN : 0;
             jointMisalignment[i] = joints.get(i).misalignment();
+            jointMotorPosition[i] = joints.get(i).motorPosition();
         }
+    }
+
+    /** {@return les moteurs commandés de la definition que l'instance lit (ADR-216 D1) ; vide sans definition} */
+    List<dev.axion.definition.JointMotors.Motor> commandedMotors() {
+        Definition definition = document();
+        if (definition != commandedDefinition) {
+            commandedDefinition = definition;
+            commandedMotors = definition == null ? List.of() : dev.axion.definition.JointMotors.of(definition.root());
+        }
+        return commandedMotors;
+    }
+
+    /**
+     * {@return la position que le moteur commandé d'un joint a rapportée en dernier, ou qu'une sauvegarde lui rend
+     * (ADR-216 D4) ; {@code NaN} : aucune}
+     *
+     * @param joint rang du joint dans la definition
+     */
+    float jointMotorPosition(int joint) {
+        return joint >= 0 && joint < jointMotorPosition.length ? jointMotorPosition[joint] : Float.NaN;
     }
 
     /**
@@ -3894,6 +3922,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         jointFlags = new int[count];
         jointMotion = new float[count][];
         jointMisalignment = new float[count];
+        jointMotorPosition = new float[count];
+        java.util.Arrays.fill(jointMotorPosition, Float.NaN);
         couplingStates.clear();
     }
 
@@ -3946,6 +3976,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     void setJointState(JointState joint) {
         setJointFlags(joint.index(), joint.flags());
+        if (joint.index() >= 0 && joint.index() < jointMotorPosition.length) {
+            jointMotorPosition[joint.index()] = joint.driven() ? joint.motorPosition() : Float.NaN;
+        }
         if (joint.index() >= 0 && joint.index() < jointMotion.length) {
             jointMotion[joint.index()] = new float[] {joint.position(), joint.velocity(), joint.force(), joint.torque()};
         }
@@ -6133,7 +6166,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         for (int i = 0; i < jointFlags.length; i++) {
             joints.add(new PersistedState.Joint(
                     (jointFlags[i] & JointState.BROKEN) != 0, i < jointMisalignment.length ? jointMisalignment[i] : 0f,
-                    jointNames == null ? null : jointNames.get(i)));
+                    jointNames == null ? null : jointNames.get(i), jointMotorPosition(i)));
         }
         return new PersistedState(
                 new double[] {getX(), getY(), getZ()},

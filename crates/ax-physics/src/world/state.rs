@@ -10,7 +10,9 @@
 //!            couplages u16 (ADR-201 D1) | propulseurs u16 (ADR-204 D3) | 2 o à 0
 //! corps      64 o chacun, dans l'ordre de l'assembly : position monde f64×3 | rotation f32×4 | vitesse f32×3 |
 //!            vitesse angulaire f32×3
-//! joints      8 o chacun, dans l'ordre de la definition : rompu u8 | 7 o à 0
+//! joints     24 o chacun, dans l'ordre de la definition : rompu u8 | moteur u8 (bit 0 : commandé, bit 1 : il tient sa
+//!            position) | 2 o à 0 | position (rampe ou position tenue), cible, vitesse, force commandées f32×4 |
+//!            4 o à 0 (ADR-216 D3)
 //! couplages   8 o chacun, dans l'ordre de la definition : écart de position f32 (radians ou blocs) | 4 o à 0
 //!            (ADR-201 D1 : ce que la correction de dérive de chaque couplage a encore à ramener)
 //! véhicule  120 o : entrée (accélérateur, frein, direction, embrayage, frein à main f32 | rapport i8 | drapeaux u8) |
@@ -36,10 +38,11 @@ use ax_vehicle::engine::{EnginePhase, EngineState};
 
 use super::PhysicsWorld;
 use crate::body::BodyId;
+use crate::joint::JointDrive;
 use ax_model::dm::handle::Handle;
 
-/// Version du format : 10 depuis l'état « tombé » de l'équilibre (ADR-215 D5) ;
-/// 9 depuis le tangage, le roulis, le lacet et les commandes 9 à 16 de l'entrée (ADR-208 D3) ; 8
+/// Version du format : 10 depuis la consigne des moteurs de joints (ADR-216) et l'état « tombé » de l'équilibre
+/// (ADR-215 D5) ; 9 depuis le tangage, le roulis, le lacet et les commandes 9 à 16 de l'entrée (ADR-208 D3) ; 8
 /// depuis les propulseurs (ADR-204 D3).
 pub const STATE_VERSION: u16 = 10;
 /// Octets de l'en-tête.
@@ -47,7 +50,7 @@ pub const HEADER_BYTES: usize = 16;
 /// Octets d'un corps.
 pub const BODY_BYTES: usize = 64;
 /// Octets d'un joint.
-pub const JOINT_BYTES: usize = 8;
+pub const JOINT_BYTES: usize = 24;
 /// Octets d'un couplage (ADR-201 D1).
 pub const COUPLING_BYTES: usize = 8;
 /// Octets de l'état du véhicule, roues à part.
@@ -58,6 +61,9 @@ pub const WHEEL_BYTES: usize = 40;
 pub const THRUSTER_BYTES: usize = 8;
 /// Drapeau d'en-tête : l'assembly est un véhicule.
 const FLAG_VEHICLE: u16 = 1;
+/// Drapeaux du moteur d'un joint : il est commandé ; il tient sa position.
+const JOINT_DRIVEN: u8 = 1;
+const JOINT_HOLDING: u8 = 2;
 /// Écart toléré du carré de la norme d'un quaternion à 1.
 const UNIT_TOLERANCE: f32 = 1e-3;
 /// Les plus grands comptes que le format porte (R-190 : 64 corps, 128 joints ; R-1052 : 32 roues).
@@ -178,13 +184,22 @@ pub struct VehicleSnapshot {
     pub thrusters: Vec<ThrusterSnapshot>,
 }
 
+/// L'état d'un joint d'une assembly : rompu ou non, et ce que son moteur commandé tient (ADR-216).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct JointSnapshot {
+    /// Il est rompu.
+    pub broken: bool,
+    /// Son moteur commandé ; `None` s'il suit la definition.
+    pub drive: Option<JointDrive>,
+}
+
 /// L'état complet d'une assembly.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssemblyState {
     /// Ses corps, dans l'ordre de l'assembly (racine d'abord).
     pub bodies: Vec<LiveBody>,
-    /// Chacun de ses joints est-il rompu, dans l'ordre de la definition.
-    pub joints: Vec<bool>,
+    /// Chacun de ses joints, dans l'ordre de la definition.
+    pub joints: Vec<JointSnapshot>,
     /// L'écart de position de chacun de ses couplages, dans l'ordre de la definition (ADR-201 D1) : sans lui, un client qui
     /// restaure tiendrait la position qu'il trouve, et sa correction de dérive ne serait pas celle du serveur.
     pub couplings: Vec<f32>,
@@ -250,9 +265,19 @@ impl AssemblyState {
                 out.extend_from_slice(&value.to_le_bytes());
             }
         }
-        for broken in &self.joints {
-            out.push(u8::from(*broken));
-            out.extend_from_slice(&[0; 7]);
+        for joint in &self.joints {
+            out.push(u8::from(joint.broken));
+            out.push(joint.drive.map_or(0, |drive| {
+                JOINT_DRIVEN | if drive.holding { JOINT_HOLDING } else { 0 }
+            }));
+            out.extend_from_slice(&[0; 2]);
+            let drive = joint.drive.map_or([0.0; 4], |drive| {
+                [drive.position, drive.target, drive.speed, drive.max_force]
+            });
+            for value in drive {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            out.extend_from_slice(&[0; 4]);
         }
         for drift in &self.couplings {
             out.extend_from_slice(&drift.to_le_bytes());
@@ -408,8 +433,28 @@ impl AssemblyState {
             });
         }
         for _ in 0..joints {
-            state.joints.push(reader.u8()? != 0);
-            reader.skip(7)?;
+            let broken = reader.u8()? != 0;
+            let flags = reader.u8()?;
+            reader.skip(2)?;
+            let [position, target, speed, max_force] =
+                [reader.f32()?, reader.f32()?, reader.f32()?, reader.f32()?];
+            reader.skip(4)?;
+            if ![position, target, speed, max_force]
+                .into_iter()
+                .all(f32::is_finite)
+            {
+                return Err(StateError::NotFinite);
+            }
+            state.joints.push(JointSnapshot {
+                broken,
+                drive: (flags & JOINT_DRIVEN != 0).then_some(JointDrive {
+                    target,
+                    speed,
+                    max_force,
+                    position,
+                    holding: flags & JOINT_HOLDING != 0,
+                }),
+            });
         }
         for _ in 0..couplings {
             let drift = reader.f32()?;
@@ -662,6 +707,20 @@ impl PhysicsWorld {
             count += 1;
         }
         count
+    }
+
+    /// L'état du joint de ce rang ; `None` s'il n'existe pas.
+    #[must_use]
+    pub(crate) fn assembly_joint_snapshot(
+        &self,
+        assembly: Handle,
+        index: u16,
+    ) -> Option<JointSnapshot> {
+        let id = self.assembly_joint(assembly, index)?;
+        Some(JointSnapshot {
+            broken: self.joint_report(id)?.broken,
+            drive: self.joint_drive(id),
+        })
     }
 
     /// Le joint de ce rang est-il rompu ; `None` s'il n'existe pas.

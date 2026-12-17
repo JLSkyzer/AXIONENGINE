@@ -219,7 +219,18 @@ final class AssemblyTags {
         migrated = version(migrated).orElse(-1) == 3 ? migrate3To4(migrated) : migrated;
         migrated = version(migrated).orElse(-1) == 4 ? migrate4To5(migrated) : migrated;
         migrated = version(migrated).orElse(-1) == 5 ? migrate5To6(migrated) : migrated;
-        return version(migrated).orElse(-1) == 6 ? migrate6To7(migrated) : migrated;
+        migrated = version(migrated).orElse(-1) == 6 ? migrate6To7(migrated) : migrated;
+        return version(migrated).orElse(-1) == 7 ? migrate7To8(migrated) : migrated;
+    }
+
+    /**
+     * Le schéma 7 passe au 8 (ADR-216 D4) : il ne portait pas la position des moteurs commandés, qui repartent de la
+     * position de leur joint. Toute clé est gardée ; seule la version change.
+     */
+    private static CompoundTag migrate7To8(CompoundTag stored) {
+        CompoundTag migrated = stored.copy();
+        migrated.putInt(VERSION, 8);
+        return migrated;
     }
 
     /**

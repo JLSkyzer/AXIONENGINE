@@ -1275,7 +1275,7 @@ tasks.named('test', Test).configure {
     systemProperty 'axion.schema13.file', rootProject.file('docs/schema/definition-13.json').absolutePath
     // Le schema 14 (ADR-208) : les axes d'un siege.
     systemProperty 'axion.schema14.file', rootProject.file('docs/schema/definition-14.json').absolutePath
-    // Le schema 15 (ADR-209) : l'assiette d'une vue.
+    // Le schema 15 (ADR-209, ADR-214, ADR-216) : assiette d'une vue, air, moteurs de joints commandes.
     systemProperty 'axion.schema15.file', rootProject.file('docs/schema/definition-15.json').absolutePath
     systemProperty 'axion.repo.dir', rootProject.projectDir.absolutePath
     // Les schemas publies (definition, persistence-5.md) sont lus par les tests : declares en

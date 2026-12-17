@@ -203,7 +203,7 @@ final class SchemaOne {
     /** Le schéma 14 (ADR-208) : le 13 et les axes de pilotage d'un siège. */
     static final SchemaNode ROOT_FOURTEEN = root(14);
 
-    /** Le schéma 15 (ADR-209) : le 14 et l'assiette d'une vue. */
+    /** Le schéma 15 : le 14, l'assiette d'une vue (ADR-209), l'air (ADR-214) et les moteurs commandés (ADR-216). */
     static final SchemaNode ROOT_FIFTEEN = root(15);
 
 
@@ -244,7 +244,7 @@ final class SchemaOne {
                 // R-190 : 64 bodies, 128 joints, 64 parts, 16 sièges, 8 ensembles
                 // de particules par assembly. C-22 : 256 liaisons, 128 animations.
                 .opt("bodies", cap(body(version), 64))
-                .opt("joints", cap(version >= 2 ? jointTwo() : joint(), 128))
+                .opt("joints", cap(version >= 2 ? jointTwo(version) : joint(), 128))
                 // R-1052 : de 1 à 32 roues.
                 .opt("wheels", new Arr(wheel(), 1, 32, false))
                 .opt("powertrain", powertrain(version))
@@ -497,7 +497,7 @@ final class SchemaOne {
      * n'agit pas. Ce que la forme seule ne dit pas — un réglage propre à un autre type, des
      * limites croisées — se juge à la compilation du joint.
      */
-    private static SchemaNode jointTwo() {
+    private static SchemaNode jointTwo(int version) {
         SchemaNode positive = new Num(0, Double.POSITIVE_INFINITY, false, false);
         SchemaNode strictlyPositive = new Num(0, Double.POSITIVE_INFINITY, true, false);
         return obj()
@@ -509,13 +509,7 @@ final class SchemaOne {
                 .opt("anchor", vec3())
                 .opt("axis", vec3())
                 .opt("limits", pair())
-                .opt("motor", obj()
-                        .opt("speed", number())
-                        .opt("target", number())
-                        .opt("stiffness", positive)
-                        .opt("damping", positive)
-                        .opt("max_force", positive)
-                        .build())
+                .opt("motor", motor(version))
                 .opt("friction", positive)
                 .opt("break", obj()
                         .opt("force", strictlyPositive)
@@ -534,6 +528,34 @@ final class SchemaOne {
                 .opt("stiffness", positive)
                 .opt("damping", positive)
                 .build();
+    }
+
+    /**
+     * Le moteur d'un joint (ADR-151 D3) ; au schéma 15, {@code max_speed} borne sa consigne et {@code command} la lie à
+     * des sources (ADR-216 D1, D2). La cohérence entre eux se juge avec le joint ({@code AssemblyJoints.check}).
+     */
+    private static SchemaNode motor(int version) {
+        SchemaNode positive = new Num(0, Double.POSITIVE_INFINITY, false, false);
+        ObjBuilder motor = obj()
+                .opt("speed", number())
+                .opt("target", number())
+                .opt("stiffness", positive)
+                .opt("damping", positive)
+                .opt("max_force", positive);
+        if (version >= DefinitionRegistry.SCHEMA_FIFTEEN) {
+            SchemaNode link = obj()
+                    .req("source", new Text(new TextRule.Source(version)))
+                    .opt("scale", number())
+                    .opt("offset", number())
+                    .build();
+            motor.opt("max_speed", new Num(0, Double.POSITIVE_INFINITY, true, false))
+                    .opt("command", obj()
+                            .opt("target", link)
+                            .opt("speed", link)
+                            .opt("max_force", link)
+                            .build());
+        }
+        return motor.build();
     }
 
     /** PARTIE 12, suspension selon §12.3. */

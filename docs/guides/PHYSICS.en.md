@@ -167,7 +167,8 @@ All types accept `break` and `collide`.
 - **`axes`** (`generic`): six entries in the frame of `b_node` — linear x, y, z, then angular x, y,
   z — each `locked`, `free` or `limited` with its `limits`.
 - **`motor`**: `speed` alone makes a velocity motor; `target` with `stiffness`, and `damping`, a
-  position servo. `max_force` caps its effort.
+  position servo; both together are refused. `max_force` caps its effort. With `max_speed`, it can be
+  commanded: see [Commanded motors](#commanded-motors).
 - **`friction`**: internal friction, which slows the free axis without locking it or hindering the
   motor.
 - **`break`**: breaking thresholds in `force`, `torque` and `energy`; the first one crossed breaks
@@ -178,6 +179,36 @@ All types accept `break` and `collide`.
   rises towards `jam.friction`. A misalignment set back to 0 restores the original settings. Nothing
   in game produces misalignment yet: C-42 (M6) then the `jam_joint` action (M7) will.
 - A missing setting does nothing: no limit, no motor, no friction, no threshold, no jamming.
+
+### Commanded motors
+
+At `schema: 15` ([`docs/schema/definition-15.json`](../schema/definition-15.json),
+[ADR-216](../decisions/ADR-216.md)), a motor that declares both `max_force` **and** `max_speed` can be commanded in game:
+a crane arm, a bucket, a fairground wheel.
+
+```json
+{ "name": "arm", "type": "revolute", "a": "turret", "b_node": "arm", "axis": [1, 0, 0],
+  "limits": [-0.5, 1.2],
+  "motor": { "target": 0.0, "stiffness": 4000, "damping": 400, "max_force": 6000, "max_speed": 0.8,
+             "command": { "target": { "source": "input.lift_arm", "scale": 0.85, "offset": 0.35 } } } }
+```
+
+- The mode stays the declared one: `speed` commands a velocity, `target` a position. The declared value is the starting
+  command, `0` allowed. `|speed|` does not exceed `max_speed`.
+- `command` ties `target` (servo only), `speed` or `max_force` to a **source**: a variable (`var.<name>`), an axis input
+  `input.<name>`, an engine or addon source. The quantity is `source × scale + offset`, clamped to what the definition
+  declares: the target to `limits` (without them, ]−π, π] for a rotation), the speed to ±`max_speed` (0 to `max_speed`
+  for a servo), the force to 0 to `max_force`. A quantity without a source keeps its value. An unreadable value is
+  ignored, logged once, and the previous command holds.
+- A **servo** target moves at the commanded speed (`max_speed` when nothing commands it): a jump of the command does not
+  kick. A held-back servo stays on the right side; a rotation without limits takes the shortest way.
+- A **velocity** motor at `0` holds the position it reached, under its maximum force: a loaded arm does not creep.
+- A changing command wakes the assembly; a non-zero speed or a running ramp keeps it awake, except where activity put it
+  to sleep. A broken joint can no longer be commanded; when jammed, the jamming wins.
+- In a coupling, command the driving joint. A variable read as a command must be replicated.
+- The ramp or held position is saved with the assembly, by joint name.
+
+Commanding through the API and through a vehicle controller does not exist yet.
 
 ### Gears and racks
 
@@ -267,7 +298,7 @@ assembly.setScale(0.5);   // on the server; assembly.scale() reads the factor ba
   value; the lengths in its state — secondary body poses, joint misalignment, attachment lengths — follow the ratio of the
   scales. The **root body stays put**, its origin in place: an assembly resting on the ground may be inside it or in the
   air for a moment, and physics settles it.
-- The factor is **saved** (`axion:scale`, [persistence](../schema/persistence-7.md)) and read back: the instance is reborn
+- The factor is **saved** (`axion:scale`, [persistence](../schema/persistence-8.md)) and read back: the instance is reborn
   at its size. Clients receive it, take the variant and keep the old one until it is ready: never half of one and half of
   the other.
 - A scale that **animates** (growing before your eyes) is not provided: the change is instantaneous.
@@ -570,6 +601,8 @@ native side: no Java API or boundary function exposes them yet.
 
 ## What does not exist yet
 
-Joints between assemblies (C-48, M5), sources of jamming (C-42 in M6, `jam_joint` action in M7),
+Commanding a motor through the API or a controller, tuning its force and speed per instance (ADR-216, slice 2), an
+animation driving a motor (`drives_joint`, R-932, reported at load), joints between assemblies (C-48, M5), sources of
+jamming (C-42 in M6, `jam_joint` action in M7),
 per-fluid density, the damage chain and deformation (C-41..C-45, M6), vehicle driving
 (M5).

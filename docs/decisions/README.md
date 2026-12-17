@@ -36,7 +36,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 | [ADR-219](ADR-219.md) | Les marcheurs : des pattes déclarées, posées au sol, pilotées et prédites (CAP-64) | 2026-12-17 | proposé |
 | [ADR-218](ADR-218.md) | Les véhicules sur rails : blocs de Minecraft, courbes du modèle, inversions (CAP-19) | 2026-12-17 | proposé |
 | [ADR-217](ADR-217.md) | Les chenilles et la charge portée (CAP-61, CAP-34) | 2026-12-17 | proposé |
-| [ADR-216](ADR-216.md) | Les joints commandés et la surface mobile (CAP-77, CAP-78) | 2026-12-17 | proposé |
+| [ADR-216](ADR-216.md) | Les joints commandés et la surface mobile (CAP-77, CAP-78) | 2026-12-17 | accepté (choix recommandés, sous l'autonomie donnée par Killian) |
 | [ADR-215](ADR-215.md) | Les deux-roues : un équilibre déclaré, prédit et remplaçable (CAP-19) | 2026-12-17 | accepté (choix recommandés, sous l'autonomie donnée par Killian) |
 | [ADR-214](ADR-214.md) | L'air : surfaces portantes et gouvernes, hélices et rotors, plus léger que l'air, vent et environnement (CAP-17, CAP-63, CAP-83, CAP-89 à CAP-93, CAP-95, CAP-96, CAP-98) | 2026-12-17 | accepté (choix recommandés, sous l'autonomie donnée par Killian) |
 | [ADR-213](ADR-213.md) | L'eau : flottaison continue, hélice, safran, ballasts (CAP-18, CAP-62) | 2026-12-17 | proposé |

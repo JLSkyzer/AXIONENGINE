@@ -1109,6 +1109,8 @@ impl PhysicsWorld {
             let integration_start = Instant::now();
             // ADR-171 D5 : chaque treuil rejoint sa longueur cible, à sa vitesse.
             self.advance_winches(dt);
+            // ADR-216 D3 : chaque moteur commandé suit sa consigne.
+            self.advance_joint_motors(dt);
             // ADR-183 D1 : les forces demandées se reposent à chaque sous-pas, après la remise à zéro et la traînée.
             self.reset_external_forces();
             self.apply_aero_forces();

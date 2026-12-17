@@ -95,7 +95,10 @@ public final class DefinitionRegistry {
     /** Schéma 14 (ADR-208) : les axes de pilotage d'un siège, {@code seats[].axes}, et la source {@code input}. */
     public static final int SCHEMA_FOURTEEN = 14;
 
-    /** Schéma 15 (ADR-209) : l'assiette d'une vue, {@code cameras[].attitude}. */
+    /**
+     * Schéma 15 : l'assiette d'une vue, {@code cameras[].attitude} (ADR-209) ; les sources de l'air (ADR-214) ;
+     * les moteurs de joints commandés, {@code motor.max_speed} et {@code motor.command} (ADR-216).
+     */
     public static final int SCHEMA_FIFTEEN = 15;
 
     /** Espace de noms d'une {@code ResourceLocation}. */
@@ -236,6 +239,7 @@ public final class DefinitionRegistry {
             unjudgedWarnings(definition, rules.extensions(), warnings);
             handlerWarnings(definition, rules.extensions(), warnings);
             renderWarnings(definition, warnings);
+            animationWarnings(definition, warnings);
         }
         SortedMap<String, List<String>> ignored = new TreeMap<>();
         for (Definition definition : accepted.values()) {
@@ -297,6 +301,23 @@ public final class DefinitionRegistry {
                             + "].material : matériau « " + named.getAsString() + " » non déclaré ;"
                             + " l'acier générique en tient lieu (R-1032)");
                 }
+            }
+        }
+    }
+
+    /**
+     * ADR-216, Q2 : {@code animations.<nom>.drives_joint} est accepté et pas encore exécuté (R-932) ; la definition le
+     * dit plutôt que de laisser attendre une porte menée par son animation.
+     */
+    private static void animationWarnings(Definition definition, List<String> warnings) {
+        if (!(definition.root().get("animations") instanceof JsonObject animations)) {
+            return;
+        }
+        for (Map.Entry<String, JsonElement> entry : animations.entrySet()) {
+            if (entry.getValue() instanceof JsonObject animation
+                    && animation.get("drives_joint") instanceof JsonPrimitive joint) {
+                warnings.add(definition.location() + " — $.animations." + entry.getKey() + ".drives_joint : « "
+                        + joint.getAsString() + " » : pas encore exécuté (R-932), l'animation ne mène pas le joint");
             }
         }
     }

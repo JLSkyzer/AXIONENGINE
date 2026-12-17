@@ -22,13 +22,14 @@ import java.util.OptionalLong;
 public record AssemblyBinding(Definition definition, String inertReason) {
 
     /**
-     * Version du schéma NBT d'une assembly (PARTIE 22.2, {@code axion:v}) : 7 depuis le niveau des propulseurs
+     * Version du schéma NBT d'une assembly (PARTIE 22.2, {@code axion:v}) : 8 depuis la position des moteurs de joints
+     * commandés ({@code axion:joint_motors}, ADR-216 D4) ; 7 depuis le niveau des propulseurs
      * ({@code axion:thrusters}, ADR-204 D8) ; 6 depuis les corps et les joints rangés par nom (ADR-175 D1) ; 5 depuis les modificateurs posés
      * (ADR-167 D7, {@code axion:params}) ; 4 depuis les variables gardées
      * (ADR-163 D2, {@code axion:vars}) ; 3 depuis ADR-153, qui y ajoute vitesses, sommeil, corps secondaires et état
-     * des joints. Le 2 à 6 se migrent avant d'arriver ici.
+     * des joints. Le 2 à 7 se migrent avant d'arriver ici.
      */
-    public static final int NBT_SCHEMA = 7;
+    public static final int NBT_SCHEMA = 8;
 
     /**
      * Résout ce qu'une entité désigne depuis son NBT.

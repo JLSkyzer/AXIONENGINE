@@ -362,6 +362,9 @@ class PublishedSchemaTest {
                         + " -Daxion.schema.update=true");
         assertTrue(rendu.contains("\"attitude\""), "le schéma 15 porte l'assiette d'une vue");
         assertFalse(SchemaExport.render(14).contains("\"attitude\""), "le schéma 14 ne la connaît pas");
+        assertTrue(rendu.contains("\"max_speed\"") && rendu.contains("\"command\""),
+                "le schéma 15 porte les bornes et la commande d'un moteur");
+        assertFalse(SchemaExport.render(14).contains("\"max_speed\""), "le schéma 14 ne les connaît pas");
     }
 
     @Test

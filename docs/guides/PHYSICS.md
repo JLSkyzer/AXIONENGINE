@@ -170,7 +170,8 @@ Tous les types acceptent `break` et `collide`.
 - **`axes`** (`generic`) : six entrées dans le repère de `b_node` — x, y, z linéaires, puis x, y, z
   angulaires —, chacune `locked`, `free` ou `limited` avec ses `limits`.
 - **`motor`** : `speed` seule fait un moteur en vitesse ; `target` avec `stiffness`, et `damping`, un
-  servo en position. `max_force` plafonne son effort.
+  servo en position ; les deux ensemble se refusent. `max_force` plafonne son effort. Avec `max_speed`, il se
+  commande : voir [Moteurs commandés](#moteurs-commandés).
 - **`friction`** : une friction interne, qui freine l'axe libre sans le bloquer ni gêner le moteur.
 - **`break`** : seuils de rupture en `force`, `torque` et `energy` ; le premier franchi rompt le joint,
   qui émet `JOINT_BROKEN`.
@@ -181,6 +182,36 @@ Tous les types acceptent `break` et `collide`.
   produit encore de désalignement : C-42 (M6) puis l'action `jam_joint` (M7) le feront.
 - Un réglage absent n'agit pas : pas de limite, pas de moteur, pas de friction, pas de seuil, pas de
   grippage.
+
+### Moteurs commandés
+
+Au `schema: 15` ([`docs/schema/definition-15.json`](../schema/definition-15.json),
+[ADR-216](../decisions/ADR-216.md)), un moteur qui déclare `max_force` **et** `max_speed` se commande en jeu : un bras de
+grue, un godet, une roue de fête foraine.
+
+```json
+{ "name": "bras", "type": "revolute", "a": "tourelle", "b_node": "bras", "axis": [1, 0, 0],
+  "limits": [-0.5, 1.2],
+  "motor": { "target": 0.0, "stiffness": 4000, "damping": 400, "max_force": 6000, "max_speed": 0.8,
+             "command": { "target": { "source": "input.leve_bras", "scale": 0.85, "offset": 0.35 } } } }
+```
+
+- Le mode reste celui de la déclaration : `speed` commande une vitesse, `target` une position. La valeur déclarée est la
+  consigne de départ, `0` admis. `|speed|` ne dépasse pas `max_speed`.
+- `command` lie `target` (servo seul), `speed` ou `max_force` à une **source** : une variable (`var.<nom>`), une entrée
+  d'axe `input.<nom>`, une source du moteur ou d'un addon. La grandeur vaut `source × scale + offset`, bornée à ce que
+  la definition déclare : la cible dans les `limits` (sans elles, ]−π ; π] pour une rotation), la vitesse dans
+  ±`max_speed` (de 0 à `max_speed` pour un servo), la force de 0 à `max_force`. Une grandeur sans source garde sa valeur.
+  Une valeur illisible est ignorée, dite une fois au journal, et la consigne précédente tient.
+- La cible d'un **servo** avance à la vitesse commandée (`max_speed` si rien ne la commande) : un saut de consigne ne
+  donne pas un coup. Retenu, le servo reste du bon côté ; une rotation sans limites prend le plus court chemin.
+- Un moteur en **vitesse** à `0` tient la position atteinte, sous sa force maximale : un bras chargé ne fuit pas.
+- Une consigne qui change réveille l'assembly ; une vitesse non nulle ou une rampe en cours la tiennent éveillée, sauf là
+  où l'activité l'a endormie. Un joint rompu ne se commande plus ; grippé, son grippage gagne.
+- Dans un couplage, on commande le joint qui mène. Une variable lue comme consigne doit être répliquée.
+- La rampe ou la position tenue se sauve avec l'assembly, par nom de joint.
+
+La commande par l'API et par un contrôleur de véhicule n'existe pas encore.
 
 ### Engrenages et crémaillères
 
@@ -271,7 +302,7 @@ assembly.setScale(0.5);   // au serveur ; assembly.scale() relit le facteur
   gardent leur valeur ; les longueurs de son état — position des corps secondaires, désalignement des joints, longueur des
   attaches — suivent le rapport des échelles. Le **corps racine reste où il est**, son origine en place : une assembly posée
   au sol peut se trouver un instant dans le sol ou en l'air, la physique la remet d'aplomb.
-- Le facteur **se sauve** (`axion:scale`, [persistance](../schema/persistence-7.md)) et se relit : l'instance renaît à sa
+- Le facteur **se sauve** (`axion:scale`, [persistance](../schema/persistence-8.md)) et se relit : l'instance renaît à sa
   taille. Les clients le reçoivent, prennent la variante et gardent l'ancienne jusqu'à ce qu'elle soit prête : jamais une
   moitié de l'une et de l'autre.
 - Une échelle qui **s'anime** (grandir sous les yeux) n'est pas prévue : le changement est instantané.
@@ -578,6 +609,8 @@ aujourd'hui que côté natif : aucune API Java ni fonction de la frontière ne l
 
 ## Ce qui n'existe pas encore
 
-Joints entre assemblies (C-48, M5), producteurs du grippage (C-42 en M6, action `jam_joint` en M7),
+Commande d'un moteur par l'API et par un contrôleur, réglage de sa force et de sa vitesse par instance (ADR-216,
+tranche 2), animation qui mène un moteur (`drives_joint`, R-932, signalée au chargement), joints entre assemblies (C-48,
+M5), producteurs du grippage (C-42 en M6, action `jam_joint` en M7),
 densité propre à chaque fluide, chaîne de dommage et déformation (C-41..C-45, M6), pilotage des
 véhicules (M5).

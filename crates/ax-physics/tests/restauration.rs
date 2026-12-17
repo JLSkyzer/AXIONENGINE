@@ -53,6 +53,10 @@ fn pilote() -> SimDriver {
     driver
 }
 
+fn rompus(etat: &ax_physics::state::AssemblyState) -> Vec<bool> {
+    etat.joints.iter().map(|joint| joint.broken).collect()
+}
+
 fn joint(kind: JointKind, ancre_b: Vec3, jam: Option<Jam>) -> JointSpec {
     JointSpec {
         kind,
@@ -399,7 +403,7 @@ fn adr168_d1_l_etat_complet_fait_l_aller_retour_au_bit_pres() {
     assert_eq!(exporte.len() % 8, 0, "un bloc aligné sur 8");
     let lu = ax_physics::state::AssemblyState::decode(&exporte).expect("un bloc lisible");
     assert_eq!(lu.bodies.len(), 3);
-    assert_eq!(lu.joints, vec![false, false]);
+    assert_eq!(rompus(&lu), vec![false, false]);
     assert!(lu.vehicle.is_none());
     assert_eq!(lu.encode(), exporte, "relu puis réécrit : les mêmes octets");
 
@@ -483,14 +487,14 @@ fn adr168_d1_un_joint_rompu_se_rompt_et_ne_se_recoud_pas() {
     tick(&mut driver);
     let intact = driver.export_assembly_state(ASSEMBLY).unwrap();
     let mut rompu = ax_physics::state::AssemblyState::decode(&intact).unwrap();
-    rompu.joints[1] = true;
+    rompu.joints[1].broken = true;
     driver
         .import_assembly_state(ASSEMBLY, &rompu.encode())
         .expect("le serveur l'a rompu : il se rompt");
     let lu =
         ax_physics::state::AssemblyState::decode(&driver.export_assembly_state(ASSEMBLY).unwrap())
             .unwrap();
-    assert_eq!(lu.joints, vec![false, true]);
+    assert_eq!(rompus(&lu), vec![false, true]);
     assert_eq!(
         driver.import_assembly_state(ASSEMBLY, &intact).unwrap_err(),
         StateError::Irreconcilable,

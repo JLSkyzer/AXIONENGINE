@@ -1,10 +1,11 @@
-# AXION ENGINE — persistance, schéma 7
+# AXION ENGINE — persistance, schéma 8
 
-Forme publiée de ce qu'AXION écrit sur le disque (PARTIE 22) : le NBT d'une assembly au schéma 7 et le
+Forme publiée de ce qu'AXION écrit sur le disque (PARTIE 22) : le NBT d'une assembly au schéma 8 et le
 journal latéral de récupération (22.5.2). Décidé par [ADR-153](../decisions/ADR-153.md), les variables gardées par
 [ADR-163](../decisions/ADR-163.md) D2, les modificateurs posés par [ADR-167](../decisions/ADR-167.md) D7, les corps et
 les joints rangés par nom par [ADR-175](../decisions/ADR-175.md) D1, le niveau des propulseurs par
-[ADR-204](../decisions/ADR-204.md) D8 ; ce document
+[ADR-204](../decisions/ADR-204.md) D8, la position des moteurs de joints commandés par
+[ADR-216](../decisions/ADR-216.md) D4 ; ce document
 en donne les octets. `PublishedPersistenceSchemaTest` et `PublishedJournalFormatTest` confrontent les
 valeurs ci-dessous au code : un changement de format qui n'y est pas reporté fait échouer le build.
 
@@ -19,7 +20,7 @@ réécrit telles quelles : une clé qu'une version ultérieure aurait posée ne 
 version-ci ne la comprend pas (R-1710). Les nombres d'un `byte[]` sont en little-endian.
 
 ```text
-axion:v       int       7
+axion:v       int       8
 axion:def     long      identifiant 64 bits de la definition
 axion:pos     [double]  3, position monde du corps racine, en blocs
 axion:rot     [float]   4, orientation du corps racine, quaternion (x, y, z, w)
@@ -28,6 +29,7 @@ axion:avel    [float]   3, vitesse angulaire du corps racine, rad/s
 axion:flags   int       bit 0 : endormie ; bit 1 : moteur tournant (ADR-198) ; les autres réservés, écrits à 0, gardés
 axion:bodies  byte[]    68 octets par corps secondaire
 axion:joints  byte[]    8 octets par joint, dans l'ordre de la definition
+axion:joint_motors byte[] 4 octets par joint, dans le même ordre, absente tant qu'aucun moteur commandé n'a de position
 axion:body_names  list  le nom du node racine de chaque corps de axion:bodies, dans le même ordre
 axion:joint_names list  le nom de chaque joint de axion:joints, dans le même ordre
 axion:custom  byte[]    table CBOR des données personnalisées, absente si elle est vide
@@ -54,6 +56,11 @@ axion:freeze_causes list  causes du gel, dans l'ordre de leur pose (ADR-183), ab
   angulaire `f32[3]`.
 - **`axion:joints`**, pour chaque joint : `flags u8` (bit 0 : rompu ; les autres réservés), 3 octets
   réservés à 0, puis le désalignement `f32`, en blocs — le dernier que Java a commandé.
+- **`axion:joint_motors`** (schéma 8, ADR-216 D4) : un `f32` par joint, dans l'ordre de `axion:joints` — la rampe d'un
+  servo, ou la position que tient un moteur à vitesse nulle, en radians ou en blocs ; `NaN` pour un joint sans moteur
+  commandé. La clé n'est écrite que si un joint au moins en a une. Un tableau d'une autre longueur ne se lit pas, et une
+  valeur non finie vaut son absence : la rampe repart alors de la position du joint. Un changement d'échelle de
+  l'instance ne la garde pas. Les noms sont ceux de `axion:joint_names` : un renommage par `migrations` la suit.
 - **`axion:body_names`** et **`axion:joint_names`** (schéma 6, ADR-175 D1) : une liste de textes, un par élément des
   deux tableaux d'octets, dans leur ordre. C'est par eux que la lecture rapproche chaque corps et chaque joint de la
   definition chargée : le `node u32` d'un corps n'est plus qu'un repère, qu'une definition réordonnée rend faux.

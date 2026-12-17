@@ -147,6 +147,13 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     /** La dernière commande des propulseurs partie au natif, par assembly (ADR-204 D3). */
     private final Map<Integer, float[]> thrustersSent = new HashMap<>();
 
+    /**
+     * La consigne de chaque moteur de joint commandé partie au natif (ADR-216 D3), par assembly dont le corps la
+     * connaît ; une source illisible ne se dit qu'une fois par definition.
+     */
+    private final Map<Integer, dev.axion.definition.JointMotors.Order[]> motorsSent = new HashMap<>();
+    private final Set<String> motorSourcesIgnored = new HashSet<>();
+
     /** La commande des propulseurs lus de leur source à ce tick, en attente d'envoi (ADR-204 D2). */
     private final Map<Integer, float[]> thrusterCommands = new HashMap<>();
 
@@ -346,7 +353,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         SimCommandStream.Restored restored =
                 persisted == null ? null : restoredOf(persisted, summary, definition.id().toString(), held);
         if (restored != null) {
-            assembly.restoreJoints(persisted.joints());
+            assembly.restoreJoints(restored.joints());
         }
         // ADR-155, tranche 4 d'ADR-156 : l'animation Java joue les clips du résumé, par leur nom.
         // ADR-174 D4 : et ses nodes, que nomme le masque d'une couche.
@@ -578,6 +585,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             parametersSent.remove(cmd.index());
             torquesSent.remove(cmd.index());
             thrustersSent.remove(cmd.index());
+            motorsSent.remove(cmd.index());
             // Le natif oublie l'export d'une assembly retirée ; une assembly créée part sans.
             exporting.remove(cmd.index());
         }
@@ -594,6 +602,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         drives(stream);
         energy(stream);
         thrusters(stream);
+        motors(stream);
         wear(stream);
         weather(stream, tick);
         tune(stream, tick);
@@ -707,6 +716,54 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             }
             stream.setThrusters(index, GENERATION, commands, push ? assembly.trackedThrusterLevels() : null);
             thrustersSent.put(index, commands);
+        });
+    }
+
+    /**
+     * Calcule la consigne de chaque moteur de joint commandé et pousse au natif celles qui ont changé (ADR-216 D3) :
+     * {@code SET_JOINT_MOTORS}. Le premier envoi à un corps les porte toutes, avec la position que la sauvegarde ou le
+     * corps précédent leur a laissée.
+     */
+    private void motors(SimCommandStream stream) {
+        if (!joints) {
+            return;
+        }
+        ledger.forEachBody((index, assembly) -> {
+            List<dev.axion.definition.JointMotors.Motor> motors = assembly.commandedMotors();
+            if (motors.isEmpty()) {
+                return;
+            }
+            dev.axion.definition.JointMotors.Order[] sent = motorsSent.get(index);
+            boolean first = sent == null || sent.length != motors.size();
+            dev.axion.definition.JointMotors.Order[] orders =
+                    new dev.axion.definition.JointMotors.Order[motors.size()];
+            java.util.function.ToDoubleFunction<String> sources = null;
+            List<SimCommandStream.JointMotor> changed = new ArrayList<>();
+            for (int i = 0; i < motors.size(); i++) {
+                dev.axion.definition.JointMotors.Motor motor = motors.get(i);
+                dev.axion.definition.JointMotors.Order previous =
+                        first ? dev.axion.definition.JointMotors.initial(motor) : sent[i];
+                orders[i] = previous;
+                if (motor.linked()) {
+                    if (sources == null) {
+                        sources = assembly.sources();
+                    }
+                    orders[i] = dev.axion.definition.JointMotors.resolve(motor, previous, sources, source -> {
+                        if (motorSourcesIgnored.add(assembly.definitionId() + ' ' + source)) {
+                            LOGGER.warn("AXION : {} — la source « {} » d'un moteur de joint ne se lit pas ou n'est pas"
+                                    + " finie ; la consigne précédente tient", assembly.definitionId(), source);
+                        }
+                    });
+                }
+                if (first || !orders[i].equals(previous)) {
+                    changed.add(new SimCommandStream.JointMotor(motor.joint(), orders[i].target(), orders[i].speed(),
+                            orders[i].maxForce(), first ? assembly.jointMotorPosition(motor.joint()) : Float.NaN));
+                }
+            }
+            if (!changed.isEmpty()) {
+                stream.setJointMotors(index, GENERATION, changed);
+            }
+            motorsSent.put(index, orders);
         });
     }
 

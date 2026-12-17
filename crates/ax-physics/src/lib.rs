@@ -78,8 +78,8 @@ pub use governor::{DegradationLevel, DegradationTransition, Governor, WINDOW_TIC
 pub use groups::{CollisionGroups, GroupError, GroupRegistry, ReservedGroup, GROUP_COUNT};
 pub use joint::{
     AxisMode, BreakThresholds, CouplingError, CouplingId, CouplingKind, CouplingReport,
-    CouplingSpec, Jam, JointCounts, JointError, JointId, JointKind, JointMotor, JointReport,
-    JointSpec, MAX_COUPLINGS,
+    CouplingSpec, Jam, JointCounts, JointDrive, JointError, JointId, JointKind, JointMotor,
+    JointOrder, JointReport, JointSpec, MAX_COUPLINGS,
 };
 pub use materials::MaterialTable;
 pub use proxies::{EntityProxy, ProxyShape};

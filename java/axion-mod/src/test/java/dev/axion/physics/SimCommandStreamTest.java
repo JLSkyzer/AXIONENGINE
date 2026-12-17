@@ -175,6 +175,49 @@ class SimCommandStreamTest {
     }
 
     @Test
+    void encodeLaConsigneDesMoteursDeJoints() throws IOException {
+        // T-966, ADR-216 D3 : SetJointMotors, 12 octets puis des consignes de 20 : rang, drapeaux, cible, vitesse, force,
+        // position reprise.
+        ByteBuffer b = wrap(new SimCommandStream()
+                .setJointMotors(7, 1, java.util.List.of(
+                        new SimCommandStream.JointMotor(2, 0.5f, 1.5f, 300f, Float.NaN),
+                        new SimCommandStream.JointMotor(0, 0f, -2f, 10f, 0.25f)))
+                .toBytes());
+        assertEquals(SimCommandStream.OP_SET_JOINT_MOTORS, b.getInt(8));
+        assertEquals(12 + 2 * 20, b.getInt(12), "payload_len");
+        assertEquals(7, b.getInt(16));
+        assertEquals(1, b.getInt(20));
+        assertEquals(2, b.getShort(24), "count");
+        assertEquals(0, b.getShort(26), "réservé");
+        int entree = 16 + 12;
+        assertEquals(2, b.getShort(entree), "rang");
+        assertEquals(0, b.getShort(entree + 2), "sans position");
+        assertEquals(0.5f, b.getFloat(entree + 4));
+        assertEquals(1.5f, b.getFloat(entree + 8));
+        assertEquals(300f, b.getFloat(entree + 12));
+        assertEquals(0f, b.getFloat(entree + 16));
+        entree += 20;
+        assertEquals(SimCommandStream.JOINT_MOTOR_POSITION, b.getShort(entree + 2), "POSITION");
+        assertEquals(-2f, b.getFloat(entree + 8));
+        assertEquals(0.25f, b.getFloat(entree + 16));
+        assertThrows(IllegalArgumentException.class, () -> new SimCommandStream().setJointMotors(7, 1,
+                java.util.Collections.nCopies(129, new SimCommandStream.JointMotor(0, 0f, 0f, 0f, Float.NaN))),
+                "au-delà de 128");
+
+        String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
+                "commands.rs"), StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_JOINT_MOTORS: u32 = " + SimCommandStream.OP_SET_JOINT_MOTORS + ";"));
+        assertTrue(rust.contains("pub const MAX_JOINT_MOTOR_ORDERS: u16 = " + SimCommandStream.MAX_JOINT_MOTORS + ";"));
+        for (String[] paire : new String[][] {{"SetJointMotors", "" + SimCommandStream.SET_JOINT_MOTORS_BYTES},
+            {"JointMotorOrder", "" + SimCommandStream.JOINT_MOTOR_BYTES}}) {
+            Matcher taille = Pattern.compile("impl " + paire[0] + " \\{[^}]*?pub const BYTES: usize = (\\d+);")
+                    .matcher(rust);
+            assertTrue(taille.find(), paire[0]);
+            assertEquals(paire[1], taille.group(1), paire[0]);
+        }
+    }
+
+    @Test
     void setDistanceScaleEncodeLaDimensionEtLeReglage() throws Exception {
         // ADR-207 D5 : opcode 37, 24 octets, alignement 8 ; la même disposition que le natif.
         ByteBuffer b = ByteBuffer.wrap(new SimCommandStream().setDistanceScale(0xABCDEFL, 10f, 16f, 64f, true).toBytes())

@@ -278,8 +278,21 @@ public final class SimCommandStream {
      *
      * @param broken le joint est rompu
      * @param misalignment désalignement de son ancrage, en blocs ; 0 ne grippe pas
+     * @param motorPosition rampe ou position tenue par son moteur commandé (ADR-216 D4) ; {@code NaN} : aucune. Elle
+     *     ne part pas avec {@code CREATE_ASSEMBLY} : la première consigne la porte.
      */
-    public record RestoredJoint(boolean broken, float misalignment) {}
+    public record RestoredJoint(boolean broken, float misalignment, float motorPosition) {
+
+        /**
+         * Un joint sans moteur commandé à reprendre.
+         *
+         * @param broken le joint est rompu
+         * @param misalignment désalignement de son ancrage, en blocs
+         */
+        public RestoredJoint(boolean broken, float misalignment) {
+            this(broken, misalignment, Float.NaN);
+        }
+    }
 
     /** {@code body_kind} : corps statique (miroir de {@code BodyKind::Static}). */
     public static final int BODY_STATIC = 0;
@@ -420,6 +433,21 @@ public final class SimCommandStream {
     /** Au plus ce nombre de propulseurs par véhicule ({@code MAX_THRUSTERS} du natif, ADR-204 D2). */
     public static final int MAX_THRUSTERS = 16;
 
+    /** Opcode {@code SET_JOINT_MOTORS} : la consigne des moteurs de joints d'une assembly (CAP-77, ADR-216 D3). */
+    public static final int OP_SET_JOINT_MOTORS = 38;
+
+    /** Taille de l'en-tête {@code SetJointMotors}, en octets : le handle, le nombre de consignes, 2 octets à 0. */
+    public static final int SET_JOINT_MOTORS_BYTES = 12;
+
+    /** Taille d'une consigne de moteur, en octets ({@code JointMotorOrder}). */
+    public static final int JOINT_MOTOR_BYTES = 20;
+
+    /** Drapeau d'une consigne : sa position est celle qu'une sauvegarde a gardée. */
+    public static final int JOINT_MOTOR_POSITION = 1;
+
+    /** Consignes d'une commande, au plus : un joint par consigne (R-190). */
+    public static final int MAX_JOINT_MOTORS = 128;
+
     /** Opcode {@code SET_WHEEL_TORQUES} : le couple posé sur chaque roue d'un véhicule (R-1082, ADR-167 D9). */
     public static final int OP_SET_WHEEL_TORQUES = 19;
 
@@ -453,9 +481,10 @@ public final class SimCommandStream {
     /**
      * Le plus grand bloc d'état, en octets (miroir de {@code world::state::MAX_STATE_BYTES}) : 64 corps, 128 joints,
      * 16 couplages (ADR-201 D1), un véhicule de 32 roues (120 octets depuis le bloc 9, ADR-208 D3) et de 16
-     * propulseurs de 8 octets (ADR-204 D3).
+     * propulseurs de 8 octets (ADR-204 D3) ; 24 octets par joint depuis le bloc 10, le moteur commandé avec lui
+     * (ADR-216 D4).
      */
-    public static final int MAX_ASSEMBLY_STATE_BYTES = 16 + 64 * 64 + 128 * 8 + 16 * 8 + 120 + 32 * 40 + 16 * 8;
+    public static final int MAX_ASSEMBLY_STATE_BYTES = 16 + 64 * 64 + 128 * 24 + 16 * 8 + 120 + 32 * 40 + 16 * 8;
 
     /**
      * Taille du payload {@code SetVehicleInput}, en octets : le handle, l'entrée de 12.8 avec tangage, roulis, lacet et
@@ -1983,6 +2012,46 @@ public final class SimCommandStream {
             for (float value : levels) {
                 command.putFloat(value);
             }
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * La consigne d'un moteur de joint (ADR-216 D3).
+     *
+     * @param joint rang du joint dans la definition
+     * @param target cible d'un servo, en radians ou en blocs
+     * @param speed vitesse d'un moteur, ou de la rampe d'un servo
+     * @param maxForce force ou couple maximal
+     * @param position rampe ou position tenue reprise d'une sauvegarde ; {@code NaN} : aucune
+     */
+    public record JointMotor(int joint, float target, float speed, float maxForce, float position) {}
+
+    /**
+     * Ajoute une commande {@code SET_JOINT_MOTORS} (CAP-77, ADR-216 D3) : la consigne de chaque moteur, qui vaut jusqu'à
+     * la suivante.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param motors les consignes, au plus {@link #MAX_JOINT_MOTORS}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_JOINT_MOTORS} consignes, ou pour un rang hors d'un u16
+     */
+    public SimCommandStream setJointMotors(int handleIndex, int handleGeneration, List<JointMotor> motors) {
+        if (motors.size() > MAX_JOINT_MOTORS) {
+            throw new IllegalArgumentException("au plus " + MAX_JOINT_MOTORS + " consignes de moteurs, "
+                    + motors.size() + " reçues");
+        }
+        ByteBuffer command = beginCommand(OP_SET_JOINT_MOTORS,
+                SET_JOINT_MOTORS_BYTES + motors.size() * JOINT_MOTOR_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) motors.size()).putShort((short) 0);
+        for (JointMotor motor : motors) {
+            checkJointIndex(motor.joint());
+            boolean restored = !Float.isNaN(motor.position());
+            command.putShort((short) motor.joint()).putShort((short) (restored ? JOINT_MOTOR_POSITION : 0))
+                    .putFloat(motor.target()).putFloat(motor.speed()).putFloat(motor.maxForce())
+                    .putFloat(restored ? motor.position() : 0f);
         }
         commands.add(command.array());
         return this;

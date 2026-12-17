@@ -39,10 +39,15 @@ class DefinitionScaleTest {
     }
 
     @Test
-    @DisplayName("Chaque nombre du schéma 9 est classé : une longueur, une surface, ce qui dépend du type, ou ce qui ne change pas")
+    @DisplayName("Chaque nombre du schéma 9 et des moteurs du schéma 15 est classé : une longueur, une surface, ce qui"
+            + " dépend du type, ou ce qui ne change pas")
     void chaqueNombreDuSchemaEstClasse() {
         Set<String> feuilles = new TreeSet<>();
         leaves(SchemaOne.rootOf(9), "", feuilles);
+        // Le schéma 15 (ADR-216) ajoute aux moteurs leur vitesse maximale et leurs sources de consigne.
+        Set<String> quinze = new TreeSet<>();
+        leaves(SchemaOne.rootOf(15), "", quinze);
+        quinze.stream().filter(chemin -> chemin.startsWith("joints[].motor.")).forEach(feuilles::add);
 
         Set<String> classes = new TreeSet<>();
         List<String> doubles = new ArrayList<>();

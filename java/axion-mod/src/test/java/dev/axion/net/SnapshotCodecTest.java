@@ -662,8 +662,8 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-208 D3 : tangage, roulis et lacet du conducteur se répliquent au 1/127, bornés, NaN à zéro")
     void adr208TangageRoulisLacetRepliques() throws MalformedPacketException {
-        assertEquals(29, NetProtocol.PROTOCOL_VERSION,
-                "ADR-208 : D3 l'a monté à 27, D4 à 28 pour les entrées ; ADR-214 D1 à 29");
+        assertEquals(30, NetProtocol.PROTOCOL_VERSION,
+                "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 : 30, le bloc d'état 10");
         assertEquals(21, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         AssemblyState.Vehicle pilote = AssemblyState.Vehicle.of(0f, 0f, 0, AssemblyState.Vehicle.DRIVER, 0f, 0f, 0f, 0f,
                 new float[4], 0f, MotorStates.NONE, new float[] {0.5f}, -1f, 7f, Float.NaN);

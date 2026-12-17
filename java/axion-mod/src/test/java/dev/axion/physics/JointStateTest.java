@@ -10,9 +10,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Épingle le décodage de {@link JointState} sur la disposition figée d'ADR-151 D7 et ADR-204 D5 (32 octets,
- * little-endian ; 24 avant le schéma 13 de {@code SIM_OUT}) et celui de sa section dans {@code SIM_OUT}. Les octets sont posés aux offsets du
- * natif ; si le décodeur lisait ailleurs, ce test échouerait.
+ * Épingle le décodage de {@link JointState} sur la disposition figée d'ADR-151 D7, ADR-204 D5 et ADR-216 (40 octets,
+ * little-endian ; 32 avant le schéma 16 de {@code SIM_OUT}, 24 avant le 13) et celui de sa section dans {@code SIM_OUT}.
+ * Les octets sont posés aux offsets du natif ; si le décodeur lisait ailleurs, ce test échouerait.
  */
 class JointStateTest {
 
@@ -31,12 +31,17 @@ class JointStateTest {
         buffer.putFloat(base + 20, -12.5f); // torque @20
         buffer.putFloat(base + 24, -1.25f); // position @24 (ADR-204 D5)
         buffer.putFloat(base + 28, 0.75f); // velocity @28
+        buffer.putFloat(base + 32, 0.375f); // motor_position @32 (ADR-216)
+        buffer.putInt(base + 36, 0); // réservé @36
     }
 
     @Test
     void tailleFigee() {
-        assertEquals(32, JointState.BYTES, "ADR-204 D5 : 32 octets, position et vitesse à la suite");
+        assertEquals(40, JointState.BYTES, "ADR-216 : 40 octets, la position du moteur commandé à la suite");
+        assertEquals(40, JointState.bytes(16));
+        assertEquals(32, JointState.bytes(15), "avant le schéma 16, 32 octets");
         assertEquals(32, JointState.bytes(13));
+        assertEquals(4, JointState.DRIVEN, "joint_state_flags::DRIVEN");
         assertEquals(24, JointState.bytes(12), "avant le schéma 13, 24 octets");
         assertEquals(8, JointState.SECTION_HEADER_BYTES, "nombre u32 et 4 octets réservés");
         assertEquals(1, JointState.BROKEN, "joint_state_flags::BROKEN");
@@ -59,6 +64,8 @@ class JointStateTest {
         assertEquals(-12.5f, joint.torque(), 0.0f);
         assertEquals(-1.25f, joint.position(), 0.0f);
         assertEquals(0.75f, joint.velocity(), 0.0f);
+        assertEquals(0.375f, joint.motorPosition(), 0.0f);
+        assertFalse(joint.driven());
         assertTrue(joint.jammed());
         assertFalse(joint.broken());
     }
@@ -87,7 +94,7 @@ class JointStateTest {
 
         assertEquals(2, joints.size());
         assertEquals(0, joints.get(0).index());
-        assertEquals(1, joints.get(1).index(), "le second suit le premier, 32 octets plus loin");
+        assertEquals(1, joints.get(1).index(), "le second suit le premier, 40 octets plus loin");
         assertTrue(joints.get(1).broken());
         assertEquals(0.75f, joints.get(1).velocity(), 0.0f);
     }
@@ -95,8 +102,8 @@ class JointStateTest {
     @Test
     void uneSectionDuSchema12SeLitA24Octets() {
         // Un natif antérieur au schéma 13 : sans position ni vitesse, nulles.
-        // Le second état est posé en entier (32 octets) ; seuls ses 24 premiers comptent.
-        ByteBuffer buffer = tampon(JointState.SECTION_HEADER_BYTES + 24 + 32);
+        // Le second état est posé en entier (40 octets) ; seuls ses 24 premiers comptent.
+        ByteBuffer buffer = tampon(JointState.SECTION_HEADER_BYTES + 24 + JointState.BYTES);
         buffer.putInt(0, 2);
         poser(buffer, 8, 0, 0, 1.0f);
         poser(buffer, 8 + 24, 1, JointState.BROKEN, 1.0f);

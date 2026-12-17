@@ -1,0 +1,78 @@
+{
+  "schema": 15,
+  "asset": "axion:models/test/joints/commande.gltf",
+  "kind": "static",
+  "variables": {
+    "angle": {
+      "type": "float",
+      "min": -1.0,
+      "max": 1.0
+    },
+    "vitesse": {
+      "type": "float",
+      "min": -2.0,
+      "max": 2.0
+    }
+  },
+  "bodies": [
+    {
+      "name": "montant",
+      "root_node": "montant"
+    }
+  ],
+  "joints": [
+    {
+      "name": "bras",
+      "type": "revolute",
+      "a": "montant",
+      "b_node": "bras",
+      "anchor": [
+        -0.5,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "limits": [
+        -1.2,
+        1.2
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 4000,
+        "damping": 400,
+        "max_force": 5000,
+        "max_speed": 1.0,
+        "command": {
+          "target": {
+            "source": "var.angle"
+          }
+        }
+      }
+    },
+    {
+      "name": "roue",
+      "type": "revolute",
+      "a": "montant",
+      "b_node": "roue",
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "motor": {
+        "speed": 0.0,
+        "max_force": 500,
+        "max_speed": 2.0,
+        "command": {
+          "speed": {
+            "source": "var.vitesse"
+          }
+        }
+      }
+    }
+  ]
+}

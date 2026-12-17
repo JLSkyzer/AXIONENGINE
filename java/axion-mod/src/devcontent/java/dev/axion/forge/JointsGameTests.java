@@ -160,6 +160,60 @@ public final class JointsGameTests {
         });
     }
 
+    /**
+     * ADR-216 : deux variables commandent un servo et un moteur en vitesse. Le bras va à sa consigne en rampe, pas d'un
+     * coup ; la roue tourne tant que sa vitesse n'est pas nulle, puis tient la position atteinte. Ce qui est vu ici
+     * traverse la definition, la consigne calculée par le serveur, la frontière et le natif.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 400)
+    public static void adr216_desVariablesCommandentLeBrasEtLaRoue(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity engin = AssembliesDeTest.poser(
+                helper, "axion:test/joints/commande", new Vec3(3.5, DESSUS_DALLE + 0.05, 4.0), DROIT);
+        int[] etape = {0};
+        int[] ticks = {0};
+        double[] tenue = new double[1];
+        helper.onEachTick(() -> {
+            AssemblyState etat = engin.netState();
+            if (etat == null || etat.bodies().size() != 2) {
+                return;
+            }
+            ticks[0]++;
+            double bras = engin.sources().applyAsDouble("joint.bras.position");
+            double roue = engin.sources().applyAsDouble("joint.roue.position");
+            if (etape[0] == 0 && ticks[0] > 20) {
+                helper.assertTrue(Math.abs(bras) < 0.05, "le bras tient sa consigne de départ : " + bras);
+                commander(engin, "angle", 1.0);
+                commander(engin, "vitesse", 1.0);
+                etape[0] = 1;
+                ticks[0] = 0;
+            } else if (etape[0] == 1 && ticks[0] == 6) {
+                // 6 ticks à 1 rad/s au plus : une rampe n'a pas pu parcourir plus de 0,35 rad.
+                helper.assertTrue(bras < 0.45, "la cible avance en rampe, sans saut : " + bras);
+                etape[0] = 2;
+            } else if (etape[0] == 2 && Math.abs(bras - 1.0) < 0.05 && ticks[0] > 40) {
+                helper.assertTrue(Math.abs(roue) > 0.5, "la roue a tourné : " + roue);
+                commander(engin, "vitesse", 0.0);
+                etape[0] = 3;
+                ticks[0] = 0;
+            } else if (etape[0] == 3 && ticks[0] == 20) {
+                tenue[0] = roue;
+                etape[0] = 4;
+                ticks[0] = 0;
+            } else if (etape[0] == 4 && ticks[0] == 60) {
+                helper.assertTrue(Math.abs(unTour(roue - tenue[0])) < 0.02,
+                        "arrêtée, la roue tient sa position : " + tenue[0] + " puis " + roue);
+                etape[0] = 5;
+            }
+        });
+        helper.succeedWhen(() -> helper.assertTrue(etape[0] == 5,
+                "commandés puis arrêtés : étape " + etape[0]));
+    }
+
+    private static void commander(AxionEntity engin, String variable, double valeur) {
+        engin.variables().set(engin.variables().declared().indexOf(variable), valeur, "test");
+    }
+
     /** {@return l'angle ramené dans ]-π, π] : le plus court chemin entre deux lectures, ou l'écart modulo un tour} */
     private static double unTour(double angle) {
         return angle - 2 * Math.PI * Math.floor((angle + Math.PI) / (2 * Math.PI));

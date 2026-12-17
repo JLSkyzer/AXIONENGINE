@@ -8,8 +8,8 @@ use crate::debug::{
     cross, DebugDraft, AXIS_LENGTH, JOINT_CROSS, LIMIT_ARC_STEPS, LIMIT_RADIUS, LIMIT_TICK,
 };
 use crate::joint::{
-    AxisMode, BreakThresholds, JointCounts, JointError, JointId, JointKind, JointMotor,
-    JointReport, JointSpec,
+    AxisMode, BreakThresholds, JointCounts, JointDrive, JointError, JointId, JointKind, JointMotor,
+    JointOrder, JointReport, JointSpec,
 };
 use crate::sim::handle_key;
 use ax_math::{DVec3, FloatingOrigin, Quat, Vec3};
@@ -54,6 +54,8 @@ pub(super) struct JointEntry {
     pub(super) spec: JointSpec,
     pub(super) breaking: BreakThresholds,
     pub(super) report: JointReport,
+    /// Ce que son moteur tient, s'il est commandé (ADR-216) ; `None` : il suit la definition.
+    pub(super) drive: Option<JointDrive>,
 }
 
 impl PhysicsWorld {
@@ -118,6 +120,7 @@ impl PhysicsWorld {
                     fraction: 1.0,
                     broken: false,
                 },
+                drive: None,
             },
         );
         Ok(id)
@@ -264,6 +267,9 @@ impl PhysicsWorld {
                 if entry.report.fraction < 1.0 {
                     flags |= joint_state_flags::JAMMED;
                 }
+                if entry.drive.is_some() {
+                    flags |= joint_state_flags::DRIVEN;
+                }
                 let (position, velocity) = self.joint_motion(entry);
                 JointState {
                     handle: entry.assembly,
@@ -274,6 +280,8 @@ impl PhysicsWorld {
                     torque: entry.report.torque,
                     position,
                     velocity,
+                    motor_position: entry.drive.map_or(0.0, |drive| drive.position),
+                    reserved: 0,
                 }
             })
             .collect()
@@ -441,6 +449,8 @@ impl PhysicsWorld {
         let entry = self.joints.get_mut(&key)?;
         let handle = entry.joint.take()?;
         entry.report.broken = true;
+        // Un moteur rompu ne suit plus rien.
+        entry.drive = None;
         self.inner.impulse_joints.remove(handle, wake);
         Some(handle)
     }
@@ -720,6 +730,257 @@ impl PhysicsWorld {
         (!segments.is_empty()).then_some(segments)
     }
 
+    /// Pose la consigne du moteur d'un joint (CAP-77, ADR-216 D3) : elle vaut jusqu'à la suivante, et ses corps se
+    /// réveillent quand elle change. Le mode reste celui de la definition ; la première consigne d'un servo part de
+    /// là où se trouve le joint, ou de la position qu'elle reprend.
+    ///
+    /// Faux, sans effet, pour un joint inconnu, rompu, sans moteur, ou une consigne non finie, de force négative ou,
+    /// pour un servo, de vitesse négative (R-1110) : la précédente reste.
+    pub fn set_joint_order(&mut self, id: JointId, order: &JointOrder) -> bool {
+        let Some(entry) = self.joints.get(&id.0) else {
+            return false;
+        };
+        let (Some(motor), Some(handle), Some(axis)) =
+            (entry.spec.motor, entry.joint, free_axis(entry.spec.kind))
+        else {
+            return false;
+        };
+        if !order_is_valid(&motor, order) {
+            return false;
+        }
+        let servo = matches!(motor, JointMotor::Position { .. });
+        let measured = self.joint_coordinate(handle, axis).unwrap_or(0.0);
+        let (previous, bodies) = (entry.drive, entry.bodies);
+        let mut drive = previous.unwrap_or(JointDrive {
+            target: order.target,
+            speed: order.speed,
+            max_force: order.max_force,
+            position: measured,
+            holding: false,
+        });
+        drive.target = order.target;
+        drive.speed = order.speed;
+        drive.max_force = order.max_force;
+        if let Some(position) = order.position {
+            drive.position = position;
+            drive.holding = !servo;
+        }
+        // Un moteur en vitesse qui tourne ne tient rien.
+        if !servo && order.speed != 0.0 {
+            drive.position = measured;
+            drive.holding = false;
+        }
+        if let Some(entry) = self.joints.get_mut(&id.0) {
+            entry.drive = Some(drive);
+        }
+        let changed = previous.is_some_and(|previous| {
+            previous.target != order.target
+                || previous.speed != order.speed
+                || previous.max_force != order.max_force
+        });
+        if changed {
+            self.wake_joint(bodies);
+        }
+        true
+    }
+
+    /// Ce que tient le moteur commandé d'un joint ; `None` pour un joint inconnu ou qu'aucune consigne ne mène.
+    #[must_use]
+    pub fn joint_drive(&self, id: JointId) -> Option<JointDrive> {
+        self.joints.get(&id.0).and_then(|entry| entry.drive)
+    }
+
+    /// Rend à un moteur ce qu'un état gardait de lui (ADR-168 D1, ADR-216 D4), sans réveiller ses corps ; `None` le
+    /// rend à sa definition. Un état qu'une consigne ne pourrait pas porter est ignoré.
+    pub(crate) fn restore_joint_drive(&mut self, id: JointId, drive: Option<JointDrive>) {
+        let Some(entry) = self.joints.get_mut(&id.0) else {
+            return;
+        };
+        let (Some(motor), Some(handle), Some(axis)) =
+            (entry.spec.motor, entry.joint, free_axis(entry.spec.kind))
+        else {
+            return;
+        };
+        match drive {
+            Some(drive) => {
+                let order = JointOrder {
+                    target: drive.target,
+                    speed: drive.speed,
+                    max_force: drive.max_force,
+                    position: Some(drive.position),
+                };
+                if order_is_valid(&motor, &order) {
+                    entry.drive = Some(drive);
+                }
+            }
+            None => {
+                if entry.drive.take().is_some() {
+                    self.apply_motor(handle, axis, &MotorSetting::declared(&motor));
+                }
+            }
+        }
+    }
+
+    /// Avant chaque sous-pas (ADR-216 D1, D3) : chaque moteur commandé suit sa consigne, dans l'ordre de création des
+    /// joints (R-1020).
+    pub(super) fn advance_joint_motors(&mut self, dt: f32) {
+        let keys: Vec<u64> = self
+            .joints
+            .iter()
+            .filter(|(_, entry)| entry.drive.is_some() && entry.joint.is_some())
+            .map(|(key, _)| *key)
+            .collect();
+        for key in keys {
+            self.advance_motor(key, dt);
+        }
+    }
+
+    /// Le sous-pas d'un moteur commandé. Une rampe en cours ou une vitesse non nulle tiennent l'assembly éveillée,
+    /// sauf là où l'activité l'a endormie (R-612) ; une rampe n'avance qu'avec un corps éveillé.
+    fn advance_motor(&mut self, key: u64, dt: f32) {
+        let Some(entry) = self.joints.get(&key) else {
+            return;
+        };
+        let (Some(motor), Some(handle), Some(axis), Some(mut drive)) = (
+            entry.spec.motor,
+            entry.joint,
+            free_axis(entry.spec.kind),
+            entry.drive,
+        ) else {
+            return;
+        };
+        let bodies = entry.bodies;
+        let revolute = entry.spec.kind == JointKind::Revolute;
+        // Une rotation sans limites prend le plus court chemin.
+        let unlimited = revolute && entry.spec.limits.is_none();
+        let rate = self.joint_motion(entry).1;
+        let measured = self.joint_coordinate(handle, axis).unwrap_or(0.0);
+        let setting = match motor {
+            JointMotor::Position {
+                stiffness, damping, ..
+            } => {
+                let gap = drive.target - drive.position;
+                let gap = if unlimited { wrap_angle(gap) } else { gap };
+                let ramping = gap != 0.0 && drive.speed > 0.0;
+                if ramping {
+                    self.wake_joint(bodies);
+                }
+                let awake = self.joint_awake(bodies);
+                let mut velocity = 0.0;
+                if ramping && awake {
+                    let step = drive.speed * dt;
+                    if gap.abs() <= step {
+                        drive.position = drive.target;
+                        velocity = gap / dt;
+                    } else {
+                        drive.position += step.copysign(gap);
+                        if unlimited {
+                            drive.position = wrap_angle(drive.position);
+                        }
+                        velocity = drive.speed.copysign(gap);
+                    }
+                }
+                // Rapier mène une rotation par le plus court chemin : une rampe à plus d'un demi-tour de l'angle —
+                // un servo retenu — le pousserait à l'envers.
+                if revolute && awake {
+                    let lead = drive.position - measured;
+                    let lead = if unlimited { wrap_angle(lead) } else { lead };
+                    if lead.abs() > MOTOR_LEAD {
+                        let held = measured + MOTOR_LEAD.copysign(lead);
+                        drive.position = if unlimited { wrap_angle(held) } else { held };
+                    }
+                }
+                MotorSetting {
+                    model: MotorModel::ForceBased,
+                    target: drive.position,
+                    velocity,
+                    stiffness,
+                    damping,
+                    max_force: drive.max_force,
+                }
+            }
+            JointMotor::Velocity { .. } => {
+                if drive.speed != 0.0 {
+                    self.wake_joint(bodies);
+                    drive.position = measured;
+                    drive.holding = false;
+                } else if !drive.holding {
+                    drive.position = measured;
+                    drive.holding = rate.abs() <= HOLD_CAPTURE_SPEED;
+                }
+                if drive.holding {
+                    // Un moteur en vitesse dérive sous les chocs entre deux corps libres : arrêté, il tient sa
+                    // position par un servo rigide, sous la même force (ADR-216, Q1).
+                    MotorSetting {
+                        model: MotorModel::AccelerationBased,
+                        target: drive.position,
+                        velocity: 0.0,
+                        stiffness: RIGID,
+                        damping: 0.0,
+                        max_force: drive.max_force,
+                    }
+                } else {
+                    MotorSetting::velocity(drive.speed, drive.max_force)
+                }
+            }
+        };
+        self.apply_motor(handle, axis, &setting);
+        if let Some(entry) = self.joints.get_mut(&key) {
+            entry.drive = Some(drive);
+        }
+    }
+
+    /// Pose un réglage sur le moteur d'un joint rapier, s'il en diffère : l'impulsion gardée reste.
+    fn apply_motor(&mut self, handle: ImpulseJointHandle, axis: JointAxis, setting: &MotorSetting) {
+        let Some(joint) = self.inner.impulse_joints.get(handle) else {
+            return;
+        };
+        if joint
+            .data
+            .motor(axis)
+            .is_some_and(|current| setting.matches(current))
+        {
+            return;
+        }
+        if let Some(joint) = self.inner.impulse_joints.get_mut(handle, false) {
+            joint
+                .data
+                .set_motor_model(axis, setting.model)
+                .set_motor(
+                    axis,
+                    setting.target,
+                    setting.velocity,
+                    setting.stiffness,
+                    setting.damping,
+                )
+                .set_motor_max_force(axis, setting.max_force);
+        }
+    }
+
+    /// Réveille les corps dynamiques d'un joint ; une assembly endormie par l'activité le reste (R-612).
+    fn wake_joint(&mut self, bodies: [BodyId; 2]) {
+        for id in bodies {
+            if self.forced_sleep.contains_key(&id) {
+                continue;
+            }
+            if let Some(body) = self.inner.bodies.get_mut(id.handle()) {
+                if body.is_dynamic() {
+                    body.wake_up(true);
+                }
+            }
+        }
+    }
+
+    /// Un des deux corps d'un joint est dynamique et éveillé.
+    fn joint_awake(&self, bodies: [BodyId; 2]) -> bool {
+        bodies.iter().any(|id| {
+            self.inner
+                .bodies
+                .get(id.handle())
+                .is_some_and(|body| body.is_dynamic() && !body.is_sleeping())
+        })
+    }
+
     /// La coordonnée d'un joint sur un de ses axes, dans la mesure de rapier : l'angle de la
     /// rotation relative de ses repères autour de cet axe, dans ]−π, π], ou l'écart de ses
     /// ancrages le long de lui.
@@ -837,8 +1098,81 @@ fn locked_axes(spec: &JointSpec) -> JointAxesMask {
 
 /// Un moteur en vitesse rigide : sous un amortissement sans borne, rapier ne régularise plus la
 /// ligne (`MotorModel::combine_coefficients`) et vise la vitesse à chaque sous-pas interne, plafonné
-/// par la force seule.
+/// par la force seule. Sous une raideur sans borne et sans amortissement, il rattrape de même sa position en un
+/// sous-pas.
 const RIGID: f32 = f32::MAX;
+
+/// Sous cette vitesse relative, en rad/s ou en blocs/s, un moteur en vitesse arrêté saisit la position qu'il tient :
+/// au-delà, il freine encore.
+const HOLD_CAPTURE_SPEED: f32 = 0.05;
+
+/// Le plus grand écart, en radians, entre la rampe d'un servo rotatif et son angle : sous un demi-tour, pour que le
+/// plus court chemin de rapier reste celui de la rampe.
+const MOTOR_LEAD: f32 = std::f32::consts::PI - 0.1;
+
+/// Le réglage d'un moteur chez rapier.
+struct MotorSetting {
+    model: MotorModel,
+    target: f32,
+    velocity: f32,
+    stiffness: f32,
+    damping: f32,
+    max_force: f32,
+}
+
+impl MotorSetting {
+    /// Un moteur en vitesse rigide, plafonné par sa force.
+    fn velocity(speed: f32, max_force: f32) -> Self {
+        Self {
+            model: MotorModel::AccelerationBased,
+            target: 0.0,
+            velocity: speed,
+            stiffness: 0.0,
+            damping: RIGID,
+            max_force,
+        }
+    }
+
+    /// Celui de la definition.
+    fn declared(motor: &JointMotor) -> Self {
+        match *motor {
+            JointMotor::Velocity { speed, max_force } => Self::velocity(speed, max_force),
+            JointMotor::Position {
+                target,
+                speed,
+                stiffness,
+                damping,
+                max_force,
+            } => Self {
+                model: MotorModel::ForceBased,
+                target,
+                velocity: speed,
+                stiffness,
+                damping,
+                max_force,
+            },
+        }
+    }
+
+    fn matches(&self, motor: &rapier3d::dynamics::JointMotor) -> bool {
+        motor.model == self.model
+            && motor.target_pos == self.target
+            && motor.target_vel == self.velocity
+            && motor.stiffness == self.stiffness
+            && motor.damping == self.damping
+            && motor.max_force == self.max_force
+    }
+}
+
+/// Une consigne est finie, sa force positive, et, pour un servo, sa vitesse de rampe aussi.
+fn order_is_valid(motor: &JointMotor, order: &JointOrder) -> bool {
+    order.target.is_finite()
+        && order.speed.is_finite()
+        && order.max_force.is_finite()
+        && order.max_force >= 0.0
+        && (matches!(motor, JointMotor::Velocity { .. }) || order.speed >= 0.0)
+        && order.position.is_none_or(f32::is_finite)
+}
 
 /// Le joint rapier d'un joint : ses repères, ses axes bloqués, ses limites, son moteur et sa
 /// friction interne. Un moteur en vitesse est rigide, plafonné par sa force ; un servo en position a
@@ -871,23 +1205,19 @@ fn rapier_joint(spec: &JointSpec) -> GenericJoint {
                 if let Some(limits) = spec.limits {
                     builder = builder.limits(axis, limits);
                 }
-                builder = match spec.motor {
-                    Some(JointMotor::Velocity { speed, max_force }) => builder
-                        .motor_model(axis, MotorModel::AccelerationBased)
-                        .motor_velocity(axis, speed, RIGID)
-                        .motor_max_force(axis, max_force),
-                    Some(JointMotor::Position {
-                        target,
-                        speed,
-                        stiffness,
-                        damping,
-                        max_force,
-                    }) => builder
-                        .motor_model(axis, MotorModel::ForceBased)
-                        .set_motor(axis, target, speed, stiffness, damping)
-                        .motor_max_force(axis, max_force),
-                    None => builder,
-                };
+                if let Some(motor) = spec.motor {
+                    let setting = MotorSetting::declared(&motor);
+                    builder = builder
+                        .motor_model(axis, setting.model)
+                        .set_motor(
+                            axis,
+                            setting.target,
+                            setting.velocity,
+                            setting.stiffness,
+                            setting.damping,
+                        )
+                        .motor_max_force(axis, setting.max_force);
+                }
             }
             if spec.kind == JointKind::Generic {
                 for (mode, axis) in spec.axes.iter().zip(AXES) {

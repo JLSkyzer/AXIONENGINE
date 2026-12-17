@@ -137,6 +137,9 @@ final class DefinitionChecker {
         if (checker.version >= 9 && checker.issues.isEmpty()) {
             Couplings.check(root, checker::invalid);
         }
+        if (checker.version >= DefinitionRegistry.SCHEMA_FIFTEEN && checker.issues.isEmpty()) {
+            JointMotors.check(root, checker::invalid);
+        }
         return List.copyOf(checker.issues);
     }
 

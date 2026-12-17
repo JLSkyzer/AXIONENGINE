@@ -21,7 +21,7 @@ use crate::forces::FluidVolume;
 use crate::forces::{AirEnvironment, FluidEnvironment};
 use crate::governor::{DegradationLevel, DegradationTransition, Governor};
 use crate::groups::CollisionGroups;
-use crate::joint::{JointSpec, MAX_COUPLINGS};
+use crate::joint::{JointOrder, JointSpec, MAX_COUPLINGS};
 use crate::materials::MaterialTable;
 use crate::proxies::EntityProxy;
 use crate::query::AssemblyRayHit;
@@ -2170,10 +2170,14 @@ impl SimDriver {
             });
         }
         for index in 0..sim.world.assembly_joint_count(handle) {
+            let broken = crate::world::state::JointSnapshot {
+                broken: true,
+                drive: None,
+            };
             state.joints.push(
                 sim.world
-                    .assembly_joint_broken(handle, index)
-                    .unwrap_or(true),
+                    .assembly_joint_snapshot(handle, index)
+                    .unwrap_or(broken),
             );
         }
         Some(state.encode())
@@ -2216,9 +2220,9 @@ impl SimDriver {
         {
             return Err(StateError::Mismatch);
         }
-        for (index, broken) in state.joints.iter().enumerate() {
+        for (index, joint) in state.joints.iter().enumerate() {
             let index = u16::try_from(index).map_err(|_| StateError::TooLarge)?;
-            if !broken && sim.world.assembly_joint_broken(handle, index) == Some(true) {
+            if !joint.broken && sim.world.assembly_joint_broken(handle, index) == Some(true) {
                 return Err(StateError::Irreconcilable);
             }
         }
@@ -2227,13 +2231,16 @@ impl SimDriver {
             sim.world
                 .set_live_body(*id, local, body.rotation, body.linvel, body.angvel);
         }
-        for (index, broken) in state.joints.iter().enumerate() {
-            if *broken {
-                if let Some(id) = u16::try_from(index)
-                    .ok()
-                    .and_then(|index| sim.world.assembly_joint(handle, index))
-                {
+        for (index, joint) in state.joints.iter().enumerate() {
+            if let Some(id) = u16::try_from(index)
+                .ok()
+                .and_then(|index| sim.world.assembly_joint(handle, index))
+            {
+                if joint.broken {
                     sim.world.restore_joint(id, true, 0.0);
+                } else {
+                    // ADR-216 D3 : le moteur reprend la consigne et la rampe du serveur.
+                    sim.world.restore_joint_drive(id, joint.drive);
                 }
             }
         }
@@ -2417,6 +2424,24 @@ impl SimDriver {
                 .assembly_joint(handle, joint)
                 .is_some_and(|id| world.jam_joint(id, misalignment))
         })
+    }
+
+    /// Applique `SET_JOINT_MOTORS` (CAP-77, ADR-216 D3) : la consigne de chaque moteur, par le rang de son joint dans
+    /// la definition. `None` pour une assembly inconnue ; sinon le nombre de consignes refusées.
+    pub fn apply_set_joint_motors(
+        &mut self,
+        handle: Handle,
+        orders: &[(u16, JointOrder)],
+    ) -> Option<u32> {
+        let world = self.assembly_world(handle)?;
+        let mut refused = 0;
+        for (joint, order) in orders {
+            let taken = world
+                .assembly_joint(handle, *joint)
+                .is_some_and(|id| world.set_joint_order(id, order));
+            refused += u32::from(!taken);
+        }
+        Some(refused)
     }
 
     /// Applique `SET_VEHICLE_INPUT` (ADR-159, tranche 3) : l'entrée du siège `driver` d'un véhicule,

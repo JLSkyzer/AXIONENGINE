@@ -14,7 +14,8 @@ import org.joml.Quaternionf;
 
 /**
  * L'état d'une assembly que son NBT garde au schéma 3 (PARTIE 22.2, ADR-153 D2) : ce qui ne se dérive
- * pas (R-1700) — transformation et vitesses de chacun de ses corps, sommeil, état de chacun de ses joints.
+ * pas (R-1700) — transformation et vitesses de chacun de ses corps, sommeil, état de chacun de ses joints, la position
+ * de leur moteur commandé comprise (schéma 8, ADR-216 D4).
  *
  * @param position position monde du corps racine, en blocs
  * @param rotation orientation du corps racine, quaternion {@code (x, y, z, w)}
@@ -60,6 +61,12 @@ record PersistedState(
     /** Le nom de chaque joint de {@link #JOINTS}, dans le même ordre (schéma 6, ADR-175 D1). */
     static final String JOINT_NAMES = "axion:joint_names";
 
+    /**
+     * La position du moteur commandé de chaque joint de {@link #JOINTS}, un {@code f32} chacun, {@code NaN} sans
+     * (schéma 8, ADR-216 D4) ; absente tant qu'aucun joint n'en a.
+     */
+    static final String JOINT_MOTORS = "axion:joint_motors";
+
     /** Drapeau de {@link #FLAGS} : l'assembly dort. */
     static final int SLEEPING = 1;
 
@@ -101,12 +108,19 @@ record PersistedState(
      * @param broken le joint est rompu
      * @param misalignment désalignement de son ancrage, en blocs
      * @param name son nom (ADR-175 D1), {@code null} pour un état de schéma 5, qui n'en avait pas
+     * @param motorPosition rampe de son servo, ou position que tient son moteur à vitesse nulle (ADR-216 D4), en
+     *     radians ou en blocs ; {@code NaN} : aucune
      */
-    record Joint(boolean broken, float misalignment, String name) {
+    record Joint(boolean broken, float misalignment, String name, float motorPosition) {
+
+        /** Un joint sans moteur commandé à reprendre. */
+        Joint(boolean broken, float misalignment, String name) {
+            this(broken, misalignment, name, Float.NaN);
+        }
 
         /** Un joint sans nom : celui d'un état de schéma 5. */
         Joint(boolean broken, float misalignment) {
-            this(broken, misalignment, null);
+            this(broken, misalignment, null, Float.NaN);
         }
 
         /** Taille d'un joint dans {@link #JOINTS}, en octets : drapeaux, trois réservés, désalignement. */
@@ -136,7 +150,8 @@ record PersistedState(
     /**
      * {@return le même état à une autre échelle, autour de l'origine du corps racine (ADR-189 D3)} Les longueurs sont
      * multipliées par {@code ratio} : la pose de chaque corps secondaire par rapport au corps racine, qui reste en place,
-     * et le désalignement de chaque joint. Les vitesses, les angles et les orientations gardent leur valeur.
+     * et le désalignement de chaque joint. Les vitesses, les angles et les orientations gardent leur valeur. La position
+     * des moteurs commandés tombe (ADR-216 D4) : longueur ou angle, sa rampe repart de la position du joint.
      *
      * @param ratio échelle d'arrivée sur échelle de départ, fini et positif
      */
@@ -180,6 +195,13 @@ record PersistedState(
             joints.putFloat(joint.misalignment());
         }
         stored.putByteArray(JOINTS, joints.array());
+        if (this.joints.stream().allMatch(joint -> Float.isNaN(joint.motorPosition()))) {
+            stored.remove(JOINT_MOTORS);
+        } else {
+            ByteBuffer motors = ByteBuffer.allocate(this.joints.size() * Float.BYTES).order(ByteOrder.LITTLE_ENDIAN);
+            this.joints.forEach(joint -> motors.putFloat(joint.motorPosition()));
+            stored.putByteArray(JOINT_MOTORS, motors.array());
+        }
         // ADR-175 D1 : les noms, que la lecture rapproche de la definition ; sans nom pour tous, aucune clé.
         putNames(stored, BODY_NAMES, bodies.stream().map(Body::name).toList());
         putNames(stored, JOINT_NAMES, this.joints.stream().map(Joint::name).toList());
@@ -257,6 +279,10 @@ record PersistedState(
             return Optional.empty();
         }
         ByteBuffer jointsIn = ByteBuffer.wrap(rawJoints).order(ByteOrder.LITTLE_ENDIAN);
+        // ADR-216 D4 : une position de moteur par joint ; un tableau d'une autre longueur ne se lit pas.
+        byte[] rawMotors = stored.getByteArray(JOINT_MOTORS);
+        ByteBuffer motorsIn = rawMotors.length == rawJoints.length / Joint.BYTES * Float.BYTES
+                ? ByteBuffer.wrap(rawMotors).order(ByteOrder.LITTLE_ENDIAN) : null;
         while (jointsIn.hasRemaining()) {
             int flags = Byte.toUnsignedInt(jointsIn.get());
             jointsIn.position(jointsIn.position() + 3);
@@ -264,7 +290,9 @@ record PersistedState(
             if (!Float.isFinite(misalignment)) {
                 return Optional.empty();
             }
-            joints.add(new Joint((flags & Joint.BROKEN) != 0, misalignment));
+            float motor = motorsIn == null ? Float.NaN : motorsIn.getFloat();
+            joints.add(new Joint((flags & Joint.BROKEN) != 0, misalignment, null,
+                    Float.isFinite(motor) ? motor : Float.NaN));
         }
         // ADR-175 D1 : au schéma 6, chaque corps et chaque joint porte son nom ; au 5, aucun.
         List<String> bodyNames = names(stored, BODY_NAMES, bodies.size());
@@ -275,7 +303,8 @@ record PersistedState(
                     body.linear(), body.angular()));
         }
         for (int i = 0; i < joints.size() && jointNames != null; i++) {
-            joints.set(i, new Joint(joints.get(i).broken(), joints.get(i).misalignment(), jointNames.get(i)));
+            Joint joint = joints.get(i);
+            joints.set(i, new Joint(joint.broken(), joint.misalignment(), jointNames.get(i), joint.motorPosition()));
         }
         return Optional.of(new PersistedState(position, new float[] {q.x, q.y, q.z, q.w}, linear, angular,
                 (stored.getInt(FLAGS) & SLEEPING) != 0, List.copyOf(bodies), List.copyOf(joints)));
