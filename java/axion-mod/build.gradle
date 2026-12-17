@@ -287,8 +287,15 @@ minecraft {
             // chargée, il descendait à SAFE en cours de passage, et des dizaines d'essais voyaient leurs assemblies
             // naître figées. Aucun GameTest n'éprouve ce budget — le gouverneur se prouve au natif, sur des durées
             // données (governor.rs, sim_degradation_abi.rs, T-642) — : 0, sans limite, ici seulement. Les budgets
-            // qu'un GameTest éprouve (contrôleurs, débit réseau, journal de persistance) gardent leur défaut.
+            // qu'un GameTest éprouve (débit réseau, journal de persistance) gardent leur défaut.
             property 'axion.budgets.sim_ns_per_tick', '0'
+            // De même le budget d'un appel de contrôleur de véhicule (vehicle.controller_budget_ns, R-1770), jugé au
+            // temps mural : sur une machine chargée, test/stationnaire, sain, a fauté vingt appels de suite (157 µs
+            // pour 50) et a été coupé pour la session, l'engin volant d'ADR-204 cloué au sol (essai du 2026-12-17).
+            // Aucun GameTest n'éprouve ce budget — la désactivation par le coût se prouve sur une horloge donnée
+            // (ControllerRunnerTest) ; les fautes par exception, que lesFautesDUnControleur éprouve, restent jugées.
+            // Le plus haut de son domaine, 50 ms, ici seulement ; unControleurQuiPerdLaMainNEstPasCoupe le tient.
+            property 'axion.vehicle.controller_budget_ns', '50000000'
             // T-437 : chaque écriture de fichier de la session, avec sa pile, pour l'audit qui suit le passage.
             jvmArg "-XX:StartFlightRecording=filename=${new File(auditEcritures, 'ecritures.jfr')},settings=${rootProject.file('tools/ci/audit_ecritures.jfc')},dumponexit=true"
             jvmArg '-XX:FlightRecorderOptions=stackdepth=256'

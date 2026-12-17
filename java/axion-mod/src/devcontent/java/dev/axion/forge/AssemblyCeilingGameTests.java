@@ -7,9 +7,11 @@ import dev.axion.definition.Definition;
 import dev.axion.lifecycle.AxionRuntime;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.core.BlockPos;
@@ -38,8 +40,10 @@ import org.joml.Quaternionf;
  * création — {@code /axion spawn}, l'API et l'objet — à une assembly près, et se nomme dans le refus. Contenu de
  * développement, jamais empaqueté (R-1790).
  *
- * <p>La dimension remplie est l'End, dans son vide : aucun autre essai n'y pose rien, et tout se joue et se retire dans
- * le même tick.
+ * <p>La dimension remplie est l'End, dans son vide, et tout se joue et se retire dans le même tick. D'autres essais du
+ * même lot y posent les leurs (TrajectoireGameTests, son véhicule à x 8008) : elles comptent sous le plafond, mais cet
+ * essai ne retire que ce qu'il a posé. Il retirait toutes les assemblies de l'End, et le véhicule d'à côté n'était
+ * jamais simulé (essai du 2026-12-17).
  */
 @GameTestHolder("axion")
 @PrefixGameTestTemplate(false)
@@ -73,22 +77,38 @@ public final class AssemblyCeilingGameTests {
                             "le véhicule d'essai est compilé");
                 })
                 .thenExecute(() -> {
+                    // L'assembly d'un autre essai, posée dans l'End avant celui-ci : TrajectoireGameTests y pose son
+                    // véhicule, et les essais d'un lot tournent ensemble (2026-12-17).
+                    AxionEntity temoin = AxionEntities.ASSEMBLY.get().create(end);
+                    temoin.moveTo(VIDE.getMiddleBlockX() - 15.5, HAUTEUR, VIDE.getMiddleBlockZ() + 0.5, 0f, 0f);
+                    temoin.bind(RuntimeAccess.get().definitions().get(CUBE).orElseThrow());
+                    helper.assertTrue(end.addFreshEntity(temoin), "le témoin entre dans l'End");
+                    // Celles qui sont là avant lui comptent sous le plafond, mais ne sont pas à lui.
+                    Set<UUID> autres = new HashSet<>();
+                    assemblies(end).forEach(assembly -> autres.add(assembly.getUUID()));
                     try {
-                        juger(helper, end);
+                        juger(helper, end, autres);
                     } finally {
-                        assemblies(end).forEach(Entity::discard);
+                        siennes(end, autres).forEach(Entity::discard);
                         for (int dx = -1; dx <= 1; dx++) {
                             for (int dz = -1; dz <= 1; dz++) {
                                 end.setChunkForced(VIDE.x + dx, VIDE.z + dz, false);
                             }
                         }
                     }
+                    boolean retire = temoin.isRemoved();
+                    temoin.discard();
+                    helper.assertTrue(!retire, "l'essai ne retire que ce qu'il a posé : l'assembly d'un autre essai"
+                            + " dans l'End a disparu");
                 })
                 .thenSucceed();
     }
 
-    /** Remplit la dimension à une place près, puis essaie chaque voie de part et d'autre du plafond. */
-    private static void juger(GameTestHelper helper, ServerLevel end) {
+    /**
+     * Remplit la dimension à une place près, puis essaie chaque voie de part et d'autre du plafond. Les places qu'il
+     * rend sont les siennes : {@code autres} sont celles d'autres essais, qu'il laisse.
+     */
+    private static void juger(GameTestHelper helper, ServerLevel end, Set<UUID> autres) {
         AxionRuntime runtime = RuntimeAccess.get();
         long plafond = runtime.outcome().config().getInt(KEY);
         // Le remplissage est loin du point de pose de l'objet, que rien ne doit encombrer.
@@ -137,7 +157,7 @@ public final class AssemblyCeilingGameTests {
         compter(end, avant, 0, "plafond atteint, objet", fautes);
 
         // Une place rendue : l'API puis l'objet la prennent.
-        assemblies(end).get(0).discard();
+        siennes(end, autres).get(0).discard();
         avant = assemblies(end).size();
         try {
             apparaitre(end, loin);
@@ -145,7 +165,7 @@ public final class AssemblyCeilingGameTests {
             fautes.add("une place, API : " + refusApi.getMessage());
         }
         compter(end, avant, 1, "une place, API", fautes);
-        assemblies(end).get(0).discard();
+        siennes(end, autres).get(0).discard();
         avant = assemblies(end).size();
         Optional<String> pose = poser(end, joueur, pile);
         if (pose.isPresent()) {
@@ -160,6 +180,13 @@ public final class AssemblyCeilingGameTests {
         List<AxionEntity> chargees = new ArrayList<>();
         level.getEntities(AxionEntities.ASSEMBLY.get(), entity -> true).forEach(chargees::add);
         return chargees;
+    }
+
+    /** {@return les assemblies de la dimension que cet essai a posées : toutes, sauf {@code autres}} */
+    private static List<AxionEntity> siennes(ServerLevel level, Set<UUID> autres) {
+        List<AxionEntity> siennes = new ArrayList<>(assemblies(level));
+        siennes.removeIf(assembly -> autres.contains(assembly.getUUID()));
+        return siennes;
     }
 
     private static void compter(ServerLevel end, long avant, long attendu, String cas, List<String> fautes) {

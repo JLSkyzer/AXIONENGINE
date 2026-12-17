@@ -157,6 +157,21 @@ public final class ControleursDeTest {
                 600.0 * corps.roll() - 200.0 * tourne[2]), dev.axion.api.vehicle.ControllerOutput.Frame.LOCAL);
     };
 
+    /**
+     * Un contrôleur sain sur une machine chargée : il ne calcule rien, mais son thread perd la main une milliseconde au
+     * moins à chaque appel, comme quand d'autres processus prennent les cœurs. Le temps mural de l'appel dépasse alors,
+     * à chaque appel, le budget par défaut de {@code vehicle.controller_budget_ns} (50 µs), sans que le contrôleur y
+     * soit pour rien (essai du 2026-12-17 : {@code test/stationnaire} coupé en plein passage, l'engin volant cloué au
+     * sol). {@code sleep} ne rend jamais la main avant son délai : chaque appel dépasse, sans dépendre de la machine.
+     */
+    static final VehicleController PREEMPTE = (vue, sortie) -> {
+        try {
+            Thread.sleep(1L);
+        } catch (InterruptedException interrompu) {
+            Thread.currentThread().interrupt();
+        }
+    };
+
     /** ADR-204 D7 : pose 70 forces nulles sur le corps racine, au-delà du plafond de 64 par tick. */
     static final VehicleController BAVARD = (vue, sortie) -> {
         for (int i = 0; i < 70; i++) {
@@ -248,6 +263,7 @@ public final class ControleursDeTest {
             registrar.registerController("test/bavard", BAVARD);
             registrar.registerController("test/zigzag", ZIGZAG);
             registrar.registerController("test/stationnaire", STATIONNAIRE);
+            registrar.registerController("test/preempte", PREEMPTE);
             registrar.registerController("test/chronometre_luge", chronometre("luge", "thruster.tuyere.ratio"));
             registrar.registerController("test/chronometre_bras", chronometre("bras", "joint.gond.position"));
             registrar.registerParameter("test/gain", "", 1.0, new Parameters.Range(0, true, 10, true));

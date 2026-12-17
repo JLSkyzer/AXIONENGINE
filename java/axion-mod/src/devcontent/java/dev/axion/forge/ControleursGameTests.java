@@ -211,6 +211,31 @@ public final class ControleursGameTests {
     }
 
     /**
+     * Le serveur de GameTests tourne sur une machine que d'autres travaux chargent : un contrôleur dont le thread perd
+     * la main à chaque appel ne calcule pas plus, et n'est pas désactivé pour la session. Au budget par défaut, il
+     * l'était à sa vingtième faute, et avec lui tous les véhicules qui le nomment (essai du 2026-12-17,
+     * {@code adr204_unEnginSansRoueTientSonAltitude}).
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void unControleurQuiPerdLaMainNEstPasCoupe(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity entite = AssembliesDeTest.poser(helper, "axion:test/vehicule", new Vec3(4.5, DESSUS_DALLE, 4.5),
+                IDENTITE);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(entite.hasPhysicalBounds(), "le véhicule est simulé"))
+                .thenExecute(() -> vehicule(entite).attach("axion:test/preempte"))
+                .thenWaitUntil(() -> {
+                    ControllerRunner.Cost cout = AxionEntities.controllerCosts().stream()
+                            .filter(mesure -> mesure.id().equals("axion:test/preempte")).findFirst().orElse(null);
+                    helper.assertTrue(cout != null && !cout.disabled(), "désactivé par le temps mural d'une machine"
+                            + " chargée : " + cout);
+                    helper.assertTrue(cout.calls() >= 40, "quarante appels, deux fois les fautes tolérées : "
+                            + cout.calls());
+                })
+                .thenSucceed();
+    }
+
+    /**
      * D9, ADR-159 D11 : un mod conduit un véhicule que personne ne conduit ; un joueur au volant reprend la main, et un
      * mod qui voudrait conduire à sa place est refusé en le nommant.
      */
