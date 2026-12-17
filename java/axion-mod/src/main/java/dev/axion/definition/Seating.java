@@ -185,9 +185,10 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
      * @param bindings les commandes génériques qu'il lie à des variables (ADR-163 D2)
      * @param occupant la pose, l'échelle et l'œil de son occupant (ADR-177 D1)
      * @param axes ses axes de pilotage, dans l'ordre de la definition (ADR-208 D1)
+     * @param look vrai s'il demande le regard de son occupant (ADR-208 D4)
      */
     public record Seat(String name, int node, boolean driver, List<float[]> exits, int controls,
-            List<Binding> bindings, Occupant occupant, List<Axis> axes) {
+            List<Binding> bindings, Occupant occupant, List<Axis> axes, boolean look) {
 
         /** Copie les positions de sortie, les commandes et les axes. */
         public Seat {
@@ -195,6 +196,23 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             bindings = List.copyOf(bindings);
             occupant = occupant == null ? Occupant.DEFAULT : occupant;
             axes = List.copyOf(axes);
+        }
+
+        /**
+         * Un siège qui ne demande pas le regard.
+         *
+         * @param name son nom
+         * @param node l'index de son node
+         * @param driver vrai pour le siège conducteur
+         * @param exits ses positions de sortie
+         * @param controls ses contrôles
+         * @param bindings ses commandes liées
+         * @param occupant la pose, l'échelle et l'œil de son occupant
+         * @param axes ses axes
+         */
+        public Seat(String name, int node, boolean driver, List<float[]> exits, int controls,
+                List<Binding> bindings, Occupant occupant, List<Axis> axes) {
+            this(name, node, driver, exits, controls, bindings, occupant, axes, false);
         }
 
         /**
@@ -241,9 +259,28 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             this(name, node, driver, exits, controls, List.of());
         }
 
-        /** {@return vrai si le siège envoie des entrées : un contrôle, une commande liée ou un axe} */
+        /** {@return vrai si le siège envoie des entrées : un contrôle, une commande liée, un axe ou le regard} */
         public boolean takesInput() {
-            return controls != 0 || !bindings.isEmpty() || !axes.isEmpty();
+            return controls != 0 || !bindings.isEmpty() || !axes.isEmpty() || look;
+        }
+
+        /**
+         * {@return vrai si un axe du siège suit ce mouvement de souris (ADR-208 D4)}
+         *
+         * @param mouse le mouvement
+         */
+        public boolean follows(Mouse mouse) {
+            for (Axis axis : axes) {
+                if (axis.source() == mouse) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** {@return vrai si un axe du siège suit la souris : la caméra ne tourne pas tant qu'il la tient} */
+        public boolean followsMouse() {
+            return follows(Mouse.X) || follows(Mouse.Y);
         }
 
         /** {@return les commandes que lisent ses liaisons et ses axes, un bit par commande : le bit 0 pour la 1} */
@@ -437,8 +474,47 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
     }
 
     /**
-     * Un axe de pilotage d'un siège (ADR-208 D1) : deux commandes génériques en font avancer la position, d'un pas par
-     * entrée appliquée (D2).
+     * Le mouvement de souris qu'un axe suit (ADR-208 D4). Ses deux sens tiennent lieu, pour le calcul d'un pas, de
+     * deux commandes au-dessus des seize : un cran arrête le mouvement qui l'atteint, et il faut une entrée sans
+     * mouvement dans ce sens pour le quitter.
+     */
+    public enum Mouse {
+        /** Le mouvement horizontal, positif à droite. */
+        X("mouse_x", 24),
+        /** Le mouvement vertical, positif vers le haut. */
+        Y("mouse_y", 26);
+
+        private final String key;
+        private final int shift;
+
+        Mouse(String key, int shift) {
+            this.key = key;
+            this.shift = shift;
+        }
+
+        /** {@return le nom de la source dans une definition} */
+        public String key() {
+            return key;
+        }
+
+        /**
+         * {@return le mouvement de ce nom, {@code null} sans nom ou nom inconnu}
+         *
+         * @param key nom dans une definition
+         */
+        public static Mouse of(String key) {
+            for (Mouse mouse : values()) {
+                if (mouse.key.equals(key)) {
+                    return mouse;
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * Un axe de pilotage d'un siège (ADR-208 D1) : deux commandes génériques, ou un mouvement de souris (D4), en font
+     * avancer la position, d'un pas par entrée appliquée (D2).
      *
      * @param name son nom, unique dans la definition : {@code input.<nom>} le lit
      * @param target l'entrée du véhicule qu'il mène, {@code null} s'il mène une variable de la definition
@@ -453,9 +529,12 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
      * @param detents ses crans, croissants ; vide sans
      * @param up la commande qui le fait monter, de 1 à 16 ; 0 sans
      * @param down la commande qui le fait descendre, de 1 à 16 ; 0 sans
+     * @param source le mouvement de souris qu'il suit à la place des commandes (ADR-208 D4), {@code null} sans
+     * @param sensitivity unités de position par degré de vue ; négative, elle inverse ; 0 sans {@code source}
      */
     public record Axis(String name, Control target, int variable, AxisMode mode, double min, double max,
-            double neutral, double rate, double returnRate, double[] detents, int up, int down) {
+            double neutral, double rate, double returnRate, double[] detents, int up, int down, Mouse source,
+            double sensitivity) {
 
         /** Copie les crans. */
         public Axis {
@@ -464,25 +543,65 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             detents = detents.clone();
         }
 
+        /**
+         * Un axe que des commandes mènent.
+         *
+         * @param name son nom
+         * @param target l'entrée qu'il mène, {@code null} pour une variable
+         * @param variable le rang de sa variable
+         * @param mode son mode
+         * @param min sa borne basse
+         * @param max sa borne haute
+         * @param neutral sa position au repos
+         * @param rate sa vitesse
+         * @param returnRate sa vitesse de retour
+         * @param detents ses crans
+         * @param up la commande qui monte
+         * @param down la commande qui descend
+         */
+        public Axis(String name, Control target, int variable, AxisMode mode, double min, double max,
+                double neutral, double rate, double returnRate, double[] detents, int up, int down) {
+            this(name, target, variable, mode, min, max, neutral, rate, returnRate, detents, up, down, null, 0.0);
+        }
+
         /** {@return une copie des crans} */
         @Override
         public double[] detents() {
             return detents.clone();
         }
 
-        /** {@return le bit de la commande qui monte, 0 sans} */
+        /** {@return le bit qui fait monter : la commande, ou le sens du mouvement de souris ; 0 sans} */
         public int upMask() {
-            return up > 0 ? 1 << (up - 1) : 0;
+            return source != null ? 1 << source.shift : up > 0 ? 1 << (up - 1) : 0;
         }
 
-        /** {@return le bit de la commande qui descend, 0 sans} */
+        /** {@return le bit qui fait descendre : la commande, ou le sens du mouvement de souris ; 0 sans} */
         public int downMask() {
-            return down > 0 ? 1 << (down - 1) : 0;
+            return source != null ? 2 << source.shift : down > 0 ? 1 << (down - 1) : 0;
         }
 
-        /** {@return les commandes qu'il lit, un bit par commande} */
+        /** {@return les commandes qu'il lit, un bit par commande ; aucune pour un axe à la souris} */
         public int commandMask() {
-            return upMask() | downMask();
+            return source != null ? 0 : upMask() | downMask();
+        }
+
+        /**
+         * {@return de combien la souris d'une entrée veut le déplacer, avec son signe ; 0 pour un axe à commandes}
+         *
+         * @param right le mouvement vers la droite, en degrés de vue
+         * @param up le mouvement vers le haut, en degrés de vue
+         */
+        public double travel(double right, double up) {
+            return source == null ? 0.0 : (source == Mouse.X ? right : up) * sensitivity;
+        }
+
+        /**
+         * {@return le bit du sens que la souris prend, à joindre aux commandes tenues ; 0 immobile}
+         *
+         * @param travel ce que {@link #travel} rend
+         */
+        public int movement(double travel) {
+            return travel > 0.0 ? upMask() : travel < 0.0 ? downMask() : 0;
         }
 
         /**
@@ -496,6 +615,19 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
          * @param before les commandes tenues à l'entrée précédente
          */
         public double step(double position, int mask, int before) {
+            return step(position, mask, before, 0.0);
+        }
+
+        /**
+         * {@return la position après un pas d'entrée} Comme {@link #step(double, int, int)} ; un axe à la souris avance
+         * de la grandeur de {@code travel} dans le sens que {@code mask} porte, au lieu de {@code rate}.
+         *
+         * @param position la position avant le pas
+         * @param mask les commandes tenues à cette entrée, et le sens de la souris ({@link #movement})
+         * @param before les mêmes à l'entrée précédente
+         * @param travel ce que {@link #travel} rend pour cette entrée
+         */
+        public double step(double position, int mask, int before, double travel) {
             int held = ((mask & upMask()) != 0 ? 1 : 0) - ((mask & downMask()) != 0 ? 1 : 0);
             if (mode == AxisMode.DIRECT) {
                 return held > 0 ? max : held < 0 ? min : neutral;
@@ -511,7 +643,7 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             }
             double from = clamp(position);
             boolean fresh = (before & (held > 0 ? upMask() : downMask())) == 0;
-            double next = clamp(from + held * rate * STEP_SECONDS);
+            double next = clamp(from + held * (source == null ? rate * STEP_SECONDS : Math.abs(travel)));
             next = snap(snap(snap(next, min), max), neutral);
             double stop = Double.NaN;
             for (double detent : detents) {
@@ -1080,7 +1212,8 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             seatRanks.putIfAbsent(name, seats.size());
             seats.add(new Seat(name, node(byPath, path + ".node"),
                     "driver".equals(text(seat, "role")), exits, controls, bindings,
-                    Occupant.of(seat.get("occupant") instanceof JsonObject occupant ? occupant : null), axes));
+                    Occupant.of(seat.get("occupant") instanceof JsonObject occupant ? occupant : null), axes,
+                    seat.get("look") instanceof JsonPrimitive look && look.isBoolean() && look.getAsBoolean()));
         }
         List<Interaction> interactions = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
@@ -1167,7 +1300,8 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         return new Axis(name, control, variable,
                 AxisMode.of(text(declared, "mode")), bounds.min(), bounds.max(), bounds.neutral(),
                 number(declared, "rate"), number(declared, "return_rate"), detents,
-                (int) number(declared, "up"), (int) number(declared, "down"));
+                (int) number(declared, "up"), (int) number(declared, "down"), Mouse.of(text(declared, "source")),
+                number(declared, "sensitivity"));
     }
 
     private static double number(JsonObject object, String key) {

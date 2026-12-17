@@ -125,7 +125,9 @@ final class SchemaOne {
                     .added(12, "torque", "broken"),
             named("socket", NameCategory.SOCKET, "misalignment"),
             named("attach", null, "length", "tension", "attached"),
-            named("seat", NameCategory.SEAT, "occupied"),
+            // ADR-208 D4 : au schéma 14, le regard d'un siège qui le demande, en radians dans son repère.
+            named("seat", NameCategory.SEAT, "occupied", "look_yaw", "look_pitch")
+                    .added(DefinitionRegistry.SCHEMA_FOURTEEN, "look_yaw", "look_pitch"),
             // ADR-174 D5 : au schéma 7, ce que compte un capteur déclaré.
             named("sensor", NameCategory.SENSOR, "count").since(7),
             // ADR-208 D1 : au schéma 14, la position d'un axe de siège, input.<nom>.
@@ -799,6 +801,8 @@ final class SchemaOne {
         }
         if (version >= DefinitionRegistry.SCHEMA_FOURTEEN) {
             seat.opt("axes", cap(axis(), MAX_AXES));
+            // ADR-208 D4 : le siège demande le regard de son occupant, envoyé avec ses entrées.
+            seat.opt("look", bool());
         }
         return seat.build();
     }
@@ -825,6 +829,9 @@ final class SchemaOne {
                 .opt("detents", cap(position, MAX_DETENTS))
                 .opt("up", command)
                 .opt("down", command)
+                // ADR-208 D4 : ou la souris, à la place des commandes, et ses unités par degré de vue.
+                .opt("source", oneOf("mouse_x", "mouse_y"))
+                .opt("sensitivity", position)
                 .build();
     }
 

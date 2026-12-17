@@ -238,7 +238,12 @@ public final class EssaiPrediction {
      * prédit (verdict {@code LEVIER}) ; le serveur, sous {@code AXION_ESSAI_LEVIER=1}, gare l'obstacle de côté.
      */
     private static final boolean LEVIER = "1".equals(System.getenv("AXION_ESSAI_LEVIER"));
-    private static final boolean LEVIER_CLIENT = Boolean.getBoolean("axion.essai.levier");
+    /**
+     * ADR-208, tranche 4 : sous {@code -Daxion.essai.souris}, le levier de {@code axion:test/vehicule_souris} se mène à
+     * la souris (verdict {@code SOURIS}) ; la conduite et le serveur sont ceux de l'essai à levier.
+     */
+    private static final boolean SOURIS_CLIENT = Boolean.getBoolean("axion.essai.souris");
+    private static final boolean LEVIER_CLIENT = Boolean.getBoolean("axion.essai.levier") || SOURIS_CLIENT;
     /** La variable qui tient la position de la manette : le nom de l'axe. */
     private static final String MANETTE = "gaz";
 
@@ -1088,10 +1093,17 @@ public final class EssaiPrediction {
         private static void manoeuvrerLeLevier(AxionEntity assembly) {
             boolean monte = tick >= ATTENTE && tick < ATTENTE + LEVIER_COURSE;
             boolean descend = tick >= ATTENTE + LEVIER_DESCEND && tick < ATTENTE + LEVIER_DESCEND + LEVIER_REDESCENTE;
-            dev.axion.forge.client.VehicleKeys.COMMANDS.get(0).setDown(monte);
-            dev.axion.forge.client.VehicleKeys.COMMANDS.get(1).setDown(descend);
+            if (SOURIS_CLIENT) {
+                sourisATourner += monte ? SOURIS_PAS : descend ? -SOURIS_PAS : 0;
+            } else {
+                dev.axion.forge.client.VehicleKeys.COMMANDS.get(0).setDown(monte);
+                dev.axion.forge.client.VehicleKeys.COMMANDS.get(1).setDown(descend);
+            }
             if (tick < ATTENTE) {
                 return;
+            }
+            if (SOURIS_CLIENT) {
+                suivreLaSouris(assembly);
             }
             dev.axion.entity.PredictedVariables predites = ClientPrediction.predictedVariables();
             dev.axion.definition.Seating seating = assembly.declaredSeating();
@@ -1114,10 +1126,13 @@ public final class EssaiPrediction {
                 levierRecu = tick - ATTENTE;
             }
             int depuis = tick - ATTENTE;
-            boolean recule = depuis > 0 && depuis <= LEVIER_COURSE ? predit < levierAvant
-                    : depuis > LEVIER_COURSE + 1 && depuis <= LEVIER_DESCEND ? predit != levierAvant
-                    : depuis > LEVIER_DESCEND && depuis <= LEVIER_DESCEND + LEVIER_REDESCENTE ? predit > levierAvant
-                    : depuis > LEVIER_DESCEND + LEVIER_REDESCENTE + 1 && predit != levierAvant;
+            // La souris d'un tick part avec l'entrée du tick d'après : ses bornes se décalent d'un tick.
+            int retard = SOURIS_CLIENT ? 1 : 0;
+            boolean recule = depuis > 0 && depuis <= LEVIER_COURSE + retard ? predit < levierAvant
+                    : depuis > LEVIER_COURSE + 1 + retard && depuis <= LEVIER_DESCEND ? predit != levierAvant
+                    : depuis > LEVIER_DESCEND && depuis <= LEVIER_DESCEND + LEVIER_REDESCENTE + retard
+                            ? predit > levierAvant
+                            : depuis > LEVIER_DESCEND + LEVIER_REDESCENTE + 1 + retard && predit != levierAvant;
             if (recule) {
                 levierReculs++;
             }
@@ -1126,6 +1141,91 @@ public final class EssaiPrediction {
                 levierPalier = new double[] {predit, recu};
             }
             levierFin = new double[] {predit, recu};
+        }
+
+        /** Les degrés de vue que la souris d'un tick monte ou descend, et ceux que la prochaine image tournera. */
+        private static final float SOURIS_PAS = 2f;
+        private static float sourisATourner;
+        /** Le regard libre : pris, tourné d'un coup de {@link #LIBRE_TOUR} degrés, relâché ; en ticks depuis l'appui. */
+        private static final int LIBRE_DEBUT = 110;
+        private static final int LIBRE_FIN = 140;
+        private static final float LIBRE_TOUR = 30f;
+        /** Le tangage de la vue avant la souris, et son plus grand écart tant que la souris est tenue. */
+        private static float vueTangage = Float.NaN;
+        private static float vueEcart;
+        /** Au début du regard libre : le lacet de la vue et le regard reçu du serveur ; à sa fin, les mêmes. */
+        private static float[] libreAvant = {Float.NaN, Float.NaN};
+        private static float[] libreApres = {Float.NaN, Float.NaN};
+        private static double libreLevier = Double.NaN;
+
+        /**
+         * Le tour de souris d'un tick, au début de l'image et avant qu'elle ne soit reprise : ce que fait
+         * {@code MouseHandler.turnPlayer}, que la fenêtre d'essai, sans souris capturée, n'appelle pas.
+         */
+        @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
+        public static void tournerLaSouris(TickEvent.RenderTickEvent event) {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (!SOURIS_CLIENT || fini || event.phase != TickEvent.Phase.START || minecraft.player == null
+                    || sourisATourner == 0f) {
+                return;
+            }
+            // Entity.turn ajoute 0,15 degré par unité ; monter la vue retranche du tangage.
+            minecraft.player.turn(0.0, -sourisATourner / 0.15);
+            sourisATourner = 0f;
+        }
+
+        /** Relève que la caméra ne tourne pas sous la souris tenue, puis que le regard libre la rend. */
+        private static void suivreLaSouris(AxionEntity assembly) {
+            Minecraft minecraft = Minecraft.getInstance();
+            int depuis = tick - ATTENTE;
+            if (depuis == 0) {
+                vueTangage = minecraft.player.getXRot();
+            }
+            if (depuis <= LIBRE_DEBUT) {
+                vueEcart = Math.max(vueEcart, Math.abs(minecraft.player.getXRot() - vueTangage));
+            }
+            Float regard = assembly.receivedReadings().get("seat.conducteur.look_yaw");
+            float recu = regard == null ? Float.NaN : (float) Math.toDegrees(regard);
+            if (depuis == LIBRE_DEBUT) {
+                libreAvant = new float[] {minecraft.player.getYRot(), recu};
+                dev.axion.forge.client.VehicleKeys.FREE_LOOK.setDown(true);
+            }
+            if (depuis == LIBRE_DEBUT + 2) {
+                minecraft.player.turn(LIBRE_TOUR / 0.15, 0.0);
+            }
+            if (depuis == LIBRE_FIN) {
+                libreApres = new float[] {minecraft.player.getYRot(), recu};
+                dev.axion.entity.PredictedVariables predites = ClientPrediction.predictedVariables();
+                dev.axion.definition.Seating seating = assembly.declaredSeating();
+                int rang = seating == null ? -1 : seating.variables().indexOf(MANETTE);
+                libreLevier = predites == null || rang < 0 ? Double.NaN : predites.values()[rang];
+                dev.axion.forge.client.VehicleKeys.FREE_LOOK.setDown(false);
+            }
+        }
+
+        /**
+         * {@return le verdict de la souris} Le levier monte et redescend comme à la touche, la vue n'a pas tourné tant
+         * que la souris était tenue, le regard libre la rend sans bouger le levier, et le serveur renvoie le regard.
+         */
+        private static String souris() {
+            dev.axion.entity.PredictedVariables predites = ClientPrediction.predictedVariables();
+            long dementis = predites == null || levierDementis < 0 ? -1 : predites.disagreements() - levierDementis;
+            float vue = net.minecraft.util.Mth.wrapDegrees(libreApres[0] - libreAvant[0]);
+            float envoye = net.minecraft.util.Mth.wrapDegrees(libreApres[1] - libreAvant[1]);
+            boolean reussi = levierPredit >= 0 && levierPredit <= 3 && levierRecu > levierPredit && levierReculs == 0
+                    && levierSansPrediction == 0 && dementis == 0 && levierPalier[0] > 0.3
+                    && (float) levierPalier[0] == (float) levierPalier[1] && levierFin[0] == 0.0 && levierFin[1] == 0.0
+                    && vueEcart < 0.01f && Math.abs(vue - LIBRE_TOUR) < 3f && Math.abs(envoye - LIBRE_TOUR) < 5f
+                    && libreLevier == 0.0;
+            return String.format(Locale.ROOT, "SOURIS : %s — monté dans la prédiction %d tick(s) après le premier"
+                    + " mouvement (au plus 3), chez le serveur vu au tick %d ; lâché à %.4f, au serveur %.4f (au moins"
+                    + " 0,3, égaux) ; fini à %.4f, au serveur %.4f (zéro) ; %d recul(s), %d tick(s) sans prédiction, %d"
+                    + " correction(s) démentant sa position (aucune) ; tangage de la vue tenue écarté de %.3f° au plus"
+                    + " (moins de 0,01°) ; regard libre : la vue a tourné de %.1f°, le serveur renvoie %.1f° (%.0f°"
+                    + " demandés), le levier à %.4f (zéro)",
+                    reussi ? "réussi" : "ÉCHOUÉ", levierPredit, levierRecu, levierPalier[0], levierPalier[1],
+                    levierFin[0], levierFin[1], levierReculs, levierSansPrediction, dementis, vueEcart, vue, envoye,
+                    LIBRE_TOUR, libreLevier);
         }
 
         /**
@@ -1582,7 +1682,7 @@ public final class EssaiPrediction {
                 rapport.add(forces());
             }
             if (LEVIER_CLIENT) {
-                rapport.add(levier());
+                rapport.add(SOURIS_CLIENT ? souris() : levier());
             }
             if (REMORQUE_CLIENT) {
                 rapport.add(attelage());

@@ -1,5 +1,6 @@
 package dev.axion.forge;
 
+import dev.axion.seat.Gaze;
 import dev.axion.seat.VehicleInput;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -11,13 +12,16 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 /**
  * ADR-208 D1, D2 : les axes de siège au serveur, par de vraies entrées. La definition {@code axion:test/siege_axes}
  * donne au conducteur un levier de gaz ({@code progressive}) et une barre ({@code return}), au passager un treuil qui
- * mène la variable {@code fleche}.
+ * mène la variable {@code fleche}. {@code axion:test/siege_regard} donne au tireur le regard et une tourelle à la souris
+ * (D4).
  */
 @GameTestHolder("axion")
 @PrefixGameTestTemplate(false)
 public final class SeatAxesGameTests {
 
     private static final String DEFINITION = "axion:test/siege_axes";
+
+    private static final String REGARD = "axion:test/siege_regard";
 
     /** Le dessus de la dalle du gabarit {@code plancher}, en coordonnées du test. */
     private static final double DESSUS_DALLE = 2.0;
@@ -82,6 +86,50 @@ public final class SeatAxesGameTests {
                     proche(helper, assembly.driverInput().input().throttle(), 0.0, "sans conducteur, aucune entrée");
                     proche(helper, assembly.seatInput(0).throttle(), 0.25, "quitté : le levier garde sa position");
                     passager.stopRiding();
+                })
+                .thenSucceed();
+    }
+
+    private static dev.axion.api.assembly.Assembly vueDe(GameTestHelper helper, AxionEntity assembly) {
+        dev.axion.api.assembly.Assembly vue = dev.axion.api.AxionApi.get().assemblies().byEntity(assembly).orElse(null);
+        helper.assertTrue(vue != null, "l'API voit l'assembly");
+        return vue;
+    }
+
+    /**
+     * ADR-208 D4 : le regard des entrées se lit par l'API et par la source, la souris mène la tourelle, et un siège
+     * quitté n'a plus de regard.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 300)
+    public static void leRegardEtLaSouris(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, REGARD, new Vec3(4.5, DESSUS_DALLE, 4.5),
+                new float[] {0f, 0f, 0f, 1f});
+        ServerPlayer tireur = SiegesGameTests.joueur(helper, "tireur_regard");
+        VehicleInput vise = VehicleInput.NONE.withGaze(Gaze.look(90, 30).withMouse(10, 0));
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    helper.assertTrue(assembly.sit(tireur, 0), "assis à la tourelle");
+                    envoyer(helper, assembly, tireur, 0, 3, vise);
+                })
+                .thenExecuteAfter(5, () -> {
+                    proche(helper, assembly.variables().get(0), 0.3, "trois entrées de dix degrés à 0,01");
+                    dev.axion.api.assembly.SeatLook regard = vueDe(helper, assembly).look("tireur").orElse(null);
+                    helper.assertTrue(regard != null, "le tireur a un regard");
+                    helper.assertTrue(Math.abs(regard.yaw() - Math.PI / 2) < 1e-3, "lacet " + regard.yaw());
+                    helper.assertTrue(Math.abs(regard.pitch() - Math.PI / 6) < 1e-3, "tangage " + regard.pitch());
+                    helper.assertTrue(Math.abs(vueDe(helper, assembly).source("seat.tireur.look_yaw") - Math.PI / 2)
+                            < 1e-3, "la source dit le même regard");
+                    helper.assertTrue(vueDe(helper, assembly).look("passager").isEmpty(),
+                            "un siège qui ne le demande pas n'a pas de regard");
+                    tireur.stopRiding();
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    helper.assertTrue(vueDe(helper, assembly).look("tireur").isEmpty(), "siège quitté : plus de regard");
+                    proche(helper, vueDe(helper, assembly).source("seat.tireur.look_yaw"), 0.0, "droit devant");
+                    proche(helper, assembly.variables().get(0), 0.3, "la tourelle reste");
                 })
                 .thenSucceed();
     }

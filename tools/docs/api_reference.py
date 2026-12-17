@@ -44,6 +44,7 @@ ANGLAIS = {
     "RuntimeState": "Where the engine stands.",
     "Stable": "Marks a stable API element.",
     "StateCause": "One cause of the engine state.",
+    "assembly/SeatLook": "Where the occupant of a seat is looking, in the seat's frame, in radians.",
     "content/AxionContent": "The names a mod uses to send its content to AXION through Forge's inter-mod messages.",
     "content/BlockMaterialMapping": "Block to physics material mappings written in Java.",
     "content/ChannelOutput": "What a procedural track hands to a mod's channel, on one frame.",

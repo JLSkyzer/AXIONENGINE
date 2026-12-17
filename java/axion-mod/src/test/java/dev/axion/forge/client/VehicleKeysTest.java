@@ -53,7 +53,9 @@ class VehicleKeysTest {
         autres.add(VehicleKeys.GEAR_DOWN);
         Set<InputConstants.Key> prises = new HashSet<>();
         autres.forEach(key -> prises.add(key.getDefaultKey()));
-        for (KeyMapping key : vol()) {
+        List<KeyMapping> libres = new ArrayList<>(vol());
+        libres.add(VehicleKeys.FREE_LOOK);
+        for (KeyMapping key : libres) {
             InputConstants.Key touche = key.getDefaultKey();
             assertFalse(InputConstants.UNKNOWN.equals(touche), key.getName());
             assertFalse(CONDUITE.contains(touche.getValue()), key.getName() + " prend une touche de conduite");
@@ -66,6 +68,7 @@ class VehicleKeysTest {
     void libelles() throws IOException {
         List<KeyMapping> toutes = new ArrayList<>(VehicleKeys.COMMANDS);
         toutes.addAll(vol());
+        toutes.add(VehicleKeys.FREE_LOOK);
         for (String langue : new String[] {"fr_fr", "en_us"}) {
             try (InputStream flux = VehicleKeysTest.class.getResourceAsStream("/assets/axion/lang/" + langue + ".json")) {
                 assertNotNull(flux, langue);

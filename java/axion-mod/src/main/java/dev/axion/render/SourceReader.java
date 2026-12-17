@@ -21,7 +21,7 @@ public final class SourceReader {
     /** Les familles de l'ANNEXE A.4, dites quand un nom n'en est pas une. */
     static final String FAMILIES = "vehicle.*, engine.*, transmission.*, wheel.<roue>.*, thruster.<propulseur>.*,"
             + " body.*, body.<corps>.*, joint.<joint>.*,"
-            + " seat.<siège>.occupied,"
+            + " seat.<siège>.occupied, seat.<siège>.look_yaw, seat.<siège>.look_pitch,"
             + " attach.<socket>.*, socket.<socket>.*, time.seconds, var.<variable>, input.<axe>, world.*";
 
     private final JsonObject root;

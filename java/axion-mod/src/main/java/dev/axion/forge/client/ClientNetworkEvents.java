@@ -67,6 +67,14 @@ public final class ClientNetworkEvents {
      */
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
+        drive(event);
+        if (event.phase == TickEvent.Phase.END) {
+            // ADR-208 D4 : la vue que la souris tournera avant la prochaine image.
+            SeatAim.keep(Minecraft.getInstance());
+        }
+    }
+
+    private static void drive(TickEvent.ClientTickEvent event) {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         ClientPacketListener connection = minecraft.getConnection();
@@ -83,9 +91,11 @@ public final class ClientNetworkEvents {
         byte gear = GEAR.select(assembly.getId(), VehicleKeys.presses(VehicleKeys.GEAR_UP),
                 VehicleKeys.presses(VehicleKeys.GEAR_DOWN), assembly.gearRange());
         if (assembly.seatTakesInput(seat)) {
+            // ADR-208 D4 : le regard de la dernière image et le mouvement de la souris depuis l'entrée d'avant.
             VehicleInput input = VehicleInput.ofKeys(player.input.forwardImpulse, player.input.leftImpulse,
                     player.input.jumping, gear, VehicleKeys.heldCommands())
-                    .withAttitude(VehicleKeys.pitch(), VehicleKeys.roll(), VehicleKeys.yaw());
+                    .withAttitude(VehicleKeys.pitch(), VehicleKeys.roll(), VehicleKeys.yaw())
+                    .withGaze(SeatAim.drain());
             // ADR-168 D3 : l'entrée partie s'applique aussitôt au véhicule prédit, qui règle aussi leur cadence.
             ClientPrediction.sendInputs(connection.getConnection(), assembly, seat, input);
         }
@@ -95,16 +105,21 @@ public final class ClientNetworkEvents {
     /**
      * Une image commence, avant le rendu du monde : l'horloge de rendu de 21.7 note son heure, à laquelle
      * toutes ses passes se datent, et la pause d'un monde solo, qui suspend aussi son serveur. Puis les
-     * passagers des assemblies sont posés à leur siège de cette image, avant que la caméra ne se place.
+     * passagers des assemblies sont posés à leur siège de cette image, avant que la caméra ne se place. Un siège qui
+     * suit la souris la reprend d'abord à la vue, et le regard se lit une fois les passagers posés (ADR-208 D4).
      */
     @SubscribeEvent
     public static void onRenderTick(TickEvent.RenderTickEvent event) {
         if (event.phase == TickEvent.Phase.START) {
             Minecraft minecraft = Minecraft.getInstance();
             ClientSnapshots.onFrame(System.nanoTime(), minecraft.isPaused());
+            SeatAim.takeMouse(minecraft);
             SeatedPassengers.onFrame(minecraft, event.renderTickTime);
+            SeatAim.aim(minecraft, event.renderTickTime);
             CarriedPlayer.onFrame(minecraft, event.renderTickTime);
             CarriedOthers.onFrame(minecraft, event.renderTickTime);
+        } else {
+            SeatAim.keep(Minecraft.getInstance());
         }
     }
 }

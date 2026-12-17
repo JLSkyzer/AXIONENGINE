@@ -552,7 +552,7 @@ public final class ClientPrediction {
         int count = 1;
         Interpolation.Pose shown = null;
         if (paced) {
-            count = pacing.inputsThisTick(lastSentSequence + 1, input.equals(lastSent));
+            count = pacing.inputsThisTick(lastSentSequence + 1, input.quietAfter(lastSent));
             if (count != 1 && track != null) {
                 shown = track.lastShown(assembly.localMillis(System.nanoTime()));
                 if (count > 1) {
@@ -570,14 +570,16 @@ public final class ClientPrediction {
         }
         lastSendNanos = now;
         for (int i = 0; i < count; i++) {
-            long sequence = AxionNetwork.sendInput(connection, assembly.getId(), seat, input, paced);
+            // ADR-208 D4 : une entrée doublée ne double pas le mouvement de la souris.
+            VehicleInput sent = i == 0 ? input : input.withGaze(input.gaze().withoutMouse());
+            long sequence = AxionNetwork.sendInput(connection, assembly.getId(), seat, sent, paced);
             if (sequence >= 0) {
                 lastSentSequence = sequence;
                 if (lateSends > 0 && pacing != null) {
                     pacing.sentLate(sequence);
                 }
             }
-            onInputSent(connection, assembly, seat, input, sequence);
+            onInputSent(connection, assembly, seat, sent, sequence);
         }
         if (lateSends > 0) {
             lateSends--;
@@ -1137,6 +1139,8 @@ public final class ClientPrediction {
                 dev.axion.render.ProceduralTracks.worldTime(level.getDayTime()),
                 level.getBrightness(net.minecraft.world.level.LightLayer.SKY, at), level.getRainLevel(1f),
                 vehicle.socketReadings(), localSeat(vehicle), vehicle.sensorState())
+                // ADR-208 D4 : le regard du siège prédit est celui de l'entrée de ce pas.
+                .withGazes(SeatAim.gazes(localSeat(vehicle), vehicle.declaredSeat(localSeat(vehicle)), input.gaze()))
                 .withParameters(() -> dev.axion.render.ProceduralTracks.ParameterValues.of(
                         vehicle.predictedParameters(values)))
                 .withMotion(ClientPrediction::predictedMotion, resultBefore != null ? java.util.Map.of()

@@ -65,6 +65,9 @@ buggy.vehicle().ifPresent(vehicle -> {
 (`new DriverInput(0, 0, 0, 0, 0, 0, 0.5, 0, -0.25)`, ADR-208 D3) : ils réveillent le véhicule et se lisent par
 `vehicle.pitch`, `roll`, `yaw` ; le constructeur à six valeurs les laisse nuls.
 
+`assembly.look("tireur")` rend le regard de l'occupant d'un siège qui le demande (`"look": true`), lacet et tangage en
+radians dans le repère du siège (ADR-208 D4) ; vide si le siège est libre, muet ou ne le demande pas.
+
 `AssemblyService` retrouve aussi une assembly depuis son entité (`byEntity`) ou dans un rayon (`inRange`). Pour modifier
 un exemplaire (moteur, freins, pneus), voir [Régler un véhicule](addons/regler.md).
 
@@ -174,6 +177,7 @@ Les objets en jeu : créer, lire, agir, écouter.
 | `Parameters` | interface | `@Experimental` | Les paramètres réglables d'une assembly : des grandeurs de sa definition — sa masse, le couple de son moteur, ses freins, l'adhérence de ses pneus… — qu'une instance règle à chaud, sans toucher aux autres instances. |
 | `Seat` | record | `@Experimental` | Un siège d'une assembly, tel que sa definition le déclare, avec ce qu'il règle du dessin de son occupant. |
 | `SeatListener` | interface | `@Experimental` | Suit les sièges des assemblies au serveur, et peut refuser qu'on y monte ou qu'on en descende. |
+| `SeatLook` | record | `@Experimental` | Le regard de l'occupant d'un siège, dans le repère du siège, à la précision de seize bits où il part sur le réseau. |
 | `SeatResult` | record | `@Experimental` | Ce qu'est devenue une demande d'asseoir une entité à un siège (`Assembly#seat`). |
 | `Socket` | interface | `@Experimental` | La place dans le monde d'un socket qu'une definition déclare : où attacher, dessiner ou faire partir quelque chose. |
 | `SyncedDataListener` | interface | `@Experimental` | Prévenu, chez le client, des données d'un mod que le serveur lui envoie. |

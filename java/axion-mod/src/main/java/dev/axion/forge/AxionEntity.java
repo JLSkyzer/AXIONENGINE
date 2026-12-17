@@ -568,8 +568,27 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** Un node perdu, en attente du tick suivant (R-712). */
     private record LostNode(int node, SeatEjection.Cause cause) {}
 
-    /** Une entrée reçue, bornée, et qui l'a écrite : le journal des variables la nomme. */
-    private record QueuedInput(VehicleInput input, String writer) {}
+    /**
+     * Une entrée reçue, bornée, et qui l'a écrite : le journal des variables la nomme. Deux entrées qui ne diffèrent
+     * que du regard commandent la même chose (ADR-208 D4) : la file d'un véhicule endormi les rattrape.
+     */
+    private record QueuedInput(VehicleInput input, String writer) {
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof QueuedInput queued && writer.equals(queued.writer())
+                    && commanding(input).equals(commanding(queued.input()));
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(commanding(input), writer);
+        }
+
+        private static VehicleInput commanding(VehicleInput input) {
+            return input.withGaze(input.gaze().withoutLook());
+        }
+    }
 
     /**
      * Les entrées d'un siège (ADR-168 D3) : leur file, et celle que le dernier tick a appliquée, avec ce tick.
@@ -1894,6 +1913,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 : seating.seats().get(seat).axes();
     }
 
+    /**
+     * {@return ce siège tel que la definition le compile, {@code null} sans siège de ce rang ou sans definition}
+     *
+     * @param seat rang du siège
+     */
+    public Seating.Seat declaredSeat(int seat) {
+        Seating seating = seating();
+        return seating == null || seat < 0 || seat >= seating.seats().size() ? null : seating.seats().get(seat);
+    }
+
     /** {@return vrai si ce siège envoie des entrées : un contrôle, une commande liée ou un axe (ADR-163, ADR-208)} */
     public boolean seatTakesInput(int seat) {
         Seating seating = seating();
@@ -2325,7 +2354,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 here.getBrightness(net.minecraft.world.level.LightLayer.SKY, at), here.getRainLevel(1f),
                 socketReadings(), -1, sensorState())
                 .withParameters(() -> ProceduralTracks.ParameterValues.of(parameters()))
-                .withMotion(this::serverMotion, java.util.Map.of());
+                .withMotion(this::serverMotion, java.util.Map.of())
+                .withGazes(gazes());
     }
 
     /**
@@ -2600,8 +2630,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             VehicleInput before = inputs.applied;
             inputs.applied = withAxes(seat, step.applied().input());
             inputs.appliedTick = tickCount;
-            // ADR-187 D3 : les mods apprennent que l'entrée du conducteur a changé, jamais qu'elle est restée la même.
-            if (declared.driver() && !inputs.applied.equals(before)) {
+            // ADR-187 D3 : les mods apprennent que l'entrée du conducteur a changé, jamais qu'elle est restée la même. Le
+            // regard et la souris, qu'elle ne porte pas, ne comptent pas (ADR-208 D4).
+            if (declared.driver() && (before == null
+                    || !inputs.applied.withGaze(dev.axion.seat.Gaze.NONE)
+                            .equals(before.withGaze(dev.axion.seat.Gaze.NONE)))) {
                 AssemblyEvents.driverInput(this, seat, inputs.applied);
             }
         }
@@ -2614,7 +2647,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private void hold(int seat, Seating.Seat declared, QueuedInput input) {
         AssemblyVariables held = declared.bindings().isEmpty() && declared.axes().isEmpty() ? null : variables();
         if (held != null) {
-            logRefusals(held.input(seat, declared.bindings(), declared.axes(), input.input().flags(), input.writer()));
+            logRefusals(held.input(seat, declared.bindings(), declared.axes(), input.input().flags(),
+                    input.input().gaze(), input.writer()));
         }
     }
 
@@ -2807,7 +2841,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 boolean present = occupant != SeatOccupancy.FREE && occupant != SeatOccupancy.LOST;
                 // Un mod conduit tant qu'aucun joueur ne tient le volant : un mob assis là n'y change rien.
                 if (present && (modDrive == null || driverName() != null)) {
-                    return new DriverInput(seatInput(seat), true);
+                    // ADR-208 D4 : ni le regard ni la souris ne mènent le véhicule ; un tour de tête ne le renvoie pas
+                    // au natif.
+                    return new DriverInput(seatInput(seat).withGaze(dev.axion.seat.Gaze.NONE), true);
                 }
                 return modDrive != null ? modDrive : DriverInput.ABSENT;
             }
@@ -2942,6 +2978,19 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         int occupant = occupancy(seating()).occupant(seat);
         return occupant == SeatOccupancy.FREE ? Optional.empty()
                 : getPassengers().stream().filter(passenger -> passenger.getId() == occupant).findFirst();
+    }
+
+    /**
+     * {@return le regard de l'occupant du siège de ce nom (serveur, ADR-208 D4)} Vide si le siège ne le demande pas,
+     * s'il est libre, ou si rien n'en arrive depuis {@code net.extrapolation_max_ms}.
+     */
+    Optional<dev.axion.api.assembly.SeatLook> lookOf(String name) {
+        int seat = seatNamedRank(name);
+        if (!seating().seats().get(seat).look() || !seatsOccupied()[seat] || inputSilent(seat)) {
+            return Optional.empty();
+        }
+        dev.axion.seat.Gaze gaze = seatInputs.get(seat).applied.gaze();
+        return Optional.of(new dev.axion.api.assembly.SeatLook(gaze.yawRadians(), gaze.pitchRadians()));
     }
 
     /** {@return l'issue de la demande d'asseoir {@code passenger} au siège de ce nom (serveur, ADR-199 D2)} */
@@ -3981,6 +4030,66 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             values[rank] = Double.isFinite(value) ? (float) value : 0f;
         }
         return AssemblyState.Readings.of(values);
+    }
+
+    /**
+     * {@return le regard de chaque siège, lacet puis tangage en radians (serveur, ADR-208 D4)} {@code NaN} pour un siège
+     * qui ne le demande pas ; 0, droit devant, pour un siège libre ou muet, comme le reçoivent les clients.
+     */
+    private float[] gazes() {
+        Seating seating = seating();
+        if (seating == null) {
+            return new float[0];
+        }
+        float[] gazes = new float[seating.seats().size() * 2];
+        java.util.Arrays.fill(gazes, Float.NaN);
+        boolean[] occupied = seatsOccupied();
+        for (int seat = 0; seat < seating.seats().size(); seat++) {
+            if (seating.seats().get(seat).look()) {
+                dev.axion.seat.Gaze gaze = occupied[seat] && !inputSilent(seat) ? seatInputs.get(seat).applied.gaze()
+                        : dev.axion.seat.Gaze.NONE;
+                gazes[2 * seat] = gaze.yawRadians();
+                gazes[2 * seat + 1] = gaze.pitchRadians();
+            }
+        }
+        return gazes;
+    }
+
+    /**
+     * {@return ces lectures, celles d'un regard mises à jour ; les mêmes sans changement} Une assembly endormie ne
+     * repasse pas par l'état du natif, et son occupant tourne la tête.
+     */
+    private AssemblyState.Readings lookReadings(AssemblyState.Readings current) {
+        List<String> names = readingNames();
+        float[] values = current.values();
+        if (values.length != names.size()) {
+            return current;
+        }
+        java.util.function.ToDoubleFunction<String> sources = null;
+        boolean changed = false;
+        for (int rank = 0; rank < values.length; rank++) {
+            String name = names.get(rank);
+            if (name.startsWith("seat.") && (name.endsWith(".look_yaw") || name.endsWith(".look_pitch"))) {
+                if (sources == null) {
+                    float[] gazes = gazes();
+                    Seating seating = seating();
+                    sources = source -> {
+                        String seat = source.substring("seat.".length(), source.lastIndexOf('.'));
+                        for (int at = 0; at < seating.seats().size(); at++) {
+                            if (seating.seats().get(at).name().equals(seat)) {
+                                return gazes[2 * at + (source.endsWith(".look_yaw") ? 0 : 1)];
+                            }
+                        }
+                        return Double.NaN;
+                    };
+                }
+                double read = sources.applyAsDouble(name);
+                float value = Double.isFinite(read) ? (float) read : 0f;
+                changed |= Float.compare(value, values[rank]) != 0;
+                values[rank] = value;
+            }
+        }
+        return changed ? AssemblyState.Readings.of(values) : current;
     }
 
     /**
@@ -5311,6 +5420,13 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // ADR-167 D8 : de même un réglage d'une assembly endormie.
         if (netState != null && netState.parameters() != netParameters) {
             netState = netState.withParameters(netParameters);
+        }
+        // ADR-208 D4 : le regard des sièges d'une assembly endormie part aussi.
+        if (netState != null && !level().isClientSide() && netState.sleeping()) {
+            AssemblyState.Readings looked = lookReadings(netState.readings());
+            if (looked != netState.readings()) {
+                netState = netState.withReadings(looked);
+            }
         }
         // ADR-182 D2, ADR-176 : un plein, le mouillé ou une usure posés à un véhicule endormi partent aussi.
         if (netState != null && !level().isClientSide() && netState.sleeping()) {

@@ -3,6 +3,7 @@ package dev.axion.render;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import dev.axion.definition.EnergySpec;
 import dev.axion.api.vehicle.DriverInput;
 import dev.axion.api.vehicle.VehicleView;
@@ -38,7 +39,9 @@ import java.util.function.Supplier;
  *       (-1 à 1, positive à droite : la direction après sa vitesse de braquage, celle que les roues suivent) ;</li>
  *   <li>{@code engine.rpm} (tr/min), {@code engine.load} (0 à 1), {@code engine.running} (0 ou 1) ;</li>
  *   <li>{@code transmission.gear} (rang, négatif en marche arrière), {@code transmission.shifting} (0 ou 1) ;</li>
- *   <li>{@code seat.<siège>.occupied} (0 ou 1) ;</li>
+ *   <li>{@code seat.<siège>.occupied} (0 ou 1) ; au schéma 14, pour un siège qui demande le regard,
+ *       {@code seat.<siège>.look_yaw} (radians, positif à droite) et {@code .look_pitch} (positif vers le haut) dans
+ *       le repère du siège (ADR-208 D4) ;</li>
  *   <li>{@code time.seconds} (secondes de l'horloge du serveur) ;</li>
  *   <li>{@code var.<variable>} : une variable de contenu (ADR-163 D2), celle que le joueur a reçue, ou son défaut
  *       tant qu'il ne l'a pas reçue — elle ne part pas à lui ({@code replicate}) ou rien n'est encore arrivé ;</li>
@@ -119,7 +122,7 @@ public final class ProceduralTracks {
         BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION,
         JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN,
         GEAR, SHIFTING,
-        SEAT_OCCUPIED,
+        SEAT_OCCUPIED, SEAT_LOOK_YAW, SEAT_LOOK_PITCH,
         SENSOR_COUNT,
         ATTACH_LENGTH, ATTACH_TENSION, ATTACHED, SOCKET_MISALIGNMENT,
         SECONDS,
@@ -215,11 +218,15 @@ public final class ProceduralTracks {
      *     la première lecture
      * @param received les lectures que le serveur a envoyées (ADR-204 D6), par nom de source : chez un passager, elles
      *     priment sur ce que {@code motion} ne sait pas ; vide ailleurs
+     * @param gazes le regard de chaque siège qui le demande, deux flottants par siège — lacet puis tangage, en
+     *     radians — et {@code NaN} quand il n'est pas connu ici : chez un passager, la lecture reçue sert alors ;
+     *     vide sans (ADR-208 D4)
      */
     public record Frame(List<Interpolation.WheelPose> wheels, double[] spinAngles, Interpolation.VehiclePose vehicle,
             AssemblyState.VariableValues variables, boolean[] seats, double seconds, float worldTime, float skyLight,
             float rain, double[] sockets, int seat, AssemblyState.SensorCounts sensors,
-            Supplier<ParameterValues> parameters, Supplier<Motion> motion, Map<String, Float> received) {
+            Supplier<ParameterValues> parameters, Supplier<Motion> motion, Map<String, Float> received,
+            float[] gazes) {
 
         /**
          * Un cadre sans corps ni joint connus.
@@ -243,7 +250,7 @@ public final class ProceduralTracks {
                 float skyLight, float rain, double[] sockets, int seat, AssemblyState.SensorCounts sensors,
                 Supplier<ParameterValues> parameters) {
             this(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets, seat,
-                    sensors, parameters, () -> Motion.NONE, Map.of());
+                    sensors, parameters, () -> Motion.NONE, Map.of(), new float[0]);
         }
 
         /**
@@ -254,7 +261,17 @@ public final class ProceduralTracks {
          */
         public Frame withMotion(Supplier<Motion> bodies, Map<String, Float> readings) {
             return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
-                    seat, sensors, parameters, once(bodies), Map.copyOf(readings));
+                    seat, sensors, parameters, once(bodies), Map.copyOf(readings), gazes);
+        }
+
+        /**
+         * {@return ce cadre, avec le regard connu ici de chaque siège (ADR-208 D4)}
+         *
+         * @param next deux flottants par siège, lacet puis tangage, {@code NaN} inconnu
+         */
+        public Frame withGazes(float[] next) {
+            return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
+                    seat, sensors, parameters, motion, received, next.clone());
         }
 
         /**
@@ -310,7 +327,7 @@ public final class ProceduralTracks {
          */
         public Frame withParameters(Supplier<ParameterValues> values) {
             return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
-                    seat, sensors, once(values), motion, received);
+                    seat, sensors, once(values), motion, received, gazes);
         }
 
         /**
@@ -362,7 +379,7 @@ public final class ProceduralTracks {
          */
         public Frame from(int reader) {
             return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
-                    reader, sensors, parameters, motion, received);
+                    reader, sensors, parameters, motion, received, gazes);
         }
 
         /**
@@ -372,7 +389,7 @@ public final class ProceduralTracks {
          */
         public Frame withSensors(AssemblyState.SensorCounts counts) {
             return new Frame(wheels, spinAngles, vehicle, variables, seats, seconds, worldTime, skyLight, rain, sockets,
-                    seat, counts, parameters, motion, received);
+                    seat, counts, parameters, motion, received, gazes);
         }
 
         /** Les lectures d'un socket dans {@link #sockets} : attaché, longueur, tension, désalignement. */
@@ -700,7 +717,8 @@ public final class ProceduralTracks {
         if (kind == null || index == null) {
             return null;
         }
-        if (kind.ordinal() >= Source.BODY_LINEAR_SPEED.ordinal() && kind.ordinal() <= Source.JOINT_BROKEN.ordinal()) {
+        if (kind.ordinal() >= Source.BODY_LINEAR_SPEED.ordinal() && kind.ordinal() <= Source.JOINT_BROKEN.ordinal()
+                || kind == Source.SEAT_LOOK_YAW || kind == Source.SEAT_LOOK_PITCH) {
             // ADR-204 D6 : son nom est la clé de ce que le serveur envoie chez un passager.
             return new Reading(kind, index, Variables.Reading.READER, null, source);
         }
@@ -789,7 +807,12 @@ public final class ProceduralTracks {
                 case "wear" -> Source.WHEEL_WEAR;
                 default -> null;
             };
-            case "seat" -> named && "occupied".equals(field) ? Source.SEAT_OCCUPIED : null;
+            case "seat" -> !named ? null : switch (field) {
+                case "occupied" -> Source.SEAT_OCCUPIED;
+                case "look_yaw" -> Source.SEAT_LOOK_YAW;
+                case "look_pitch" -> Source.SEAT_LOOK_PITCH;
+                default -> null;
+            };
             // ADR-174 D5 : ce que compte un capteur déclaré.
             case "sensor" -> named && "count".equals(field) ? Source.SENSOR_COUNT : null;
             // ADR-171 D7 : le nom est celui d'un socket de la definition.
@@ -918,7 +941,7 @@ public final class ProceduralTracks {
             }
             case WHEEL_SPIN, WHEEL_STEER, WHEEL_COMPRESSION, WHEEL_ON_GROUND, WHEEL_WEAR ->
                     wheels.get(element(source));
-            case SEAT_OCCUPIED -> seats.get(element(source));
+            case SEAT_OCCUPIED, SEAT_LOOK_YAW, SEAT_LOOK_PITCH -> seats.get(element(source));
             case SENSOR_COUNT -> sensors.get(element(source));
             case ATTACH_LENGTH, ATTACH_TENSION, ATTACHED, SOCKET_MISALIGNMENT -> sockets.get(element(source));
             case VARIABLE -> {
@@ -1124,6 +1147,8 @@ public final class ProceduralTracks {
         return switch (track.source()) {
             case WHEEL_SPIN, WHEEL_STEER, WHEEL_COMPRESSION, WHEEL_ON_GROUND, WHEEL_WEAR -> wheel(track, frame);
             case SEAT_OCCUPIED -> track.index() < frame.seats().length ? flag(frame.seats()[track.index()]) : null;
+            case SEAT_LOOK_YAW -> gaze(track, frame, 0);
+            case SEAT_LOOK_PITCH -> gaze(track, frame, 1);
             case SENSOR_COUNT -> (double) frame.sensors().count(track.index());
             case ATTACHED -> socket(frame, track.index(), 0);
             case ATTACH_LENGTH -> socket(frame, track.index(), 1);
@@ -1286,6 +1311,19 @@ public final class ProceduralTracks {
     }
 
     /**
+     * ADR-208 D4 : le regard d'un siège, celui que ce côté connaît — le serveur pour tous, un client pour son propre
+     * siège —, sinon la lecture reçue ; {@code null} sans les deux.
+     */
+    private static Double gaze(Reading track, Frame frame, int angle) {
+        int at = track.index() * 2 + angle;
+        if (at < frame.gazes().length && !Float.isNaN(frame.gazes()[at])) {
+            return (double) frame.gazes()[at];
+        }
+        Float sent = frame.received().get(track.name());
+        return sent == null ? null : (double) sent;
+    }
+
+    /**
      * ADR-204 D5 : une source {@code body.*} ou {@code joint.*}, lue sur les corps et les joints de la trame ; chez un
      * passager, une lecture que le serveur a envoyée prime (D6). {@code null} si ce côté ne la connaît pas.
      */
@@ -1432,13 +1470,15 @@ public final class ProceduralTracks {
             }
         }
         Names named = Names.of(root);
+        // ADR-208 D4 : le regard d'un siège se réplique, son rang dit s'il existe.
+        Map<String, Integer> seats = ranks(root, "seats", "name");
         List<String> sent = new ArrayList<>();
         for (String name : names) {
             Source kind = kind(name);
             if (name == null || kind == null || sent.size() == MAX_READINGS) {
                 continue;
             }
-            Integer index = index(kind, name, Map.of(), Map.of(), Map.of(), Map.of(), Variables.of(new JsonObject()),
+            Integer index = index(kind, name, Map.of(), seats, Map.of(), Map.of(), Variables.of(new JsonObject()),
                     EnergySpec.NONE, List.of(), List.of(), named);
             if (index != null && replicable(kind, index)) {
                 sent.add(name);
@@ -1513,6 +1553,10 @@ public final class ProceduralTracks {
         for (String seat : ranked(ranks(root, "seats", "name"))) {
             candidates.add("seat." + seat + ".occupied");
         }
+        for (String seat : lookingSeats(root)) {
+            candidates.add("seat." + seat + ".look_yaw");
+            candidates.add("seat." + seat + ".look_pitch");
+        }
         for (String sensor : ranked(ranks(root, "sensors", "name"))) {
             candidates.add("sensor." + sensor + ".count");
         }
@@ -1534,6 +1578,20 @@ public final class ProceduralTracks {
             }
         }
         return List.copyOf(known);
+    }
+
+    /** Les noms des sièges qui demandent le regard (ADR-208 D4). */
+    private static List<String> lookingSeats(JsonObject root) {
+        List<String> looking = new ArrayList<>();
+        if (root.get("seats") instanceof JsonArray seats) {
+            for (JsonElement element : seats) {
+                if (element instanceof JsonObject seat && text(seat, "name") != null
+                        && seat.get("look") instanceof JsonPrimitive look && look.isBoolean() && look.getAsBoolean()) {
+                    looking.add(text(seat, "name"));
+                }
+            }
+        }
+        return looking;
     }
 
     /** Les noms d'une table nom → rang, rangés par rang, sans trou. */
@@ -1564,6 +1622,8 @@ public final class ProceduralTracks {
         return switch (kind) {
             case BODY_ON_GROUND, BODY_IN_FLUID, BODY_IMMERSION, JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE,
                     JOINT_TORQUE -> true;
+            // ADR-208 D4 : un autre client ne connaît pas le regard d'un siège.
+            case SEAT_LOOK_YAW, SEAT_LOOK_PITCH -> true;
             // La vitesse du corps racine part avec sa pose ; celle d'un autre corps, non.
             case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_VERTICAL_SPEED -> index > 0;
             default -> false;

@@ -15,6 +15,14 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Regard et souris, tranche 4 d'ADR-208 (amendement A114, CAP-81) :
+
+- **Regard de l'occupant** : un siège qui déclare `"look": true` (schéma 14) envoie le regard de son occupant dans le
+  repère du siège ; il se lit par les sources `seat.<n>.look_yaw` et `look_pitch` et par `Assembly.look(siège)`.
+- **Axes à la souris** : un axe prend `source` (`mouse_x`, `mouse_y`) et `sensitivity` à la place de ses commandes ; la
+  caméra ne tourne pas tant qu'il tient la souris, et la touche « regard libre » (Alt gauche) la rend. Sans Mixin.
+- **Protocole** `AXION-28` : un client et un serveur d'avant cette version se refusent.
+
 Touches et prédiction des axes, tranche 3 d'ADR-208 (amendement A113, CAP-60, CAP-17) :
 
 - **Prédiction** : le client du conducteur fait avancer ses axes d'un pas par entrée envoyée, comme le serveur, et les

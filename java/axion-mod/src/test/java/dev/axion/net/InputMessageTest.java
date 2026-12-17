@@ -1,11 +1,13 @@
 package dev.axion.net;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.axion.definition.Seating;
+import dev.axion.seat.Gaze;
 import dev.axion.seat.VehicleInput;
 import java.util.Arrays;
 import java.util.List;
@@ -34,8 +36,8 @@ class InputMessageTest {
     void allerRetour() throws MalformedPacketException {
         InputMessage message = new InputMessage(0xFFFF_FFFE, 300, 15, ENTREE);
         byte[] octets = message.encode();
-        assertEquals(1 + 4 + 2 + 1 + 8 * 4 + 1 + 2 + 1, octets.length,
-                "genre, séquence, entité, siège, 35 octets d'entrées, cadence (ADR-208 D3)");
+        assertEquals(1 + 4 + 2 + 1 + 8 * 4 + 1 + 2 + 4 * 2 + 1, octets.length,
+                "genre, séquence, entité, siège, 43 octets d'entrées, cadence (ADR-208 D3, D4)");
         assertEquals(MessageKinds.INPUT, octets[0]);
         assertEquals(message, InputMessage.decode(octets));
         InputMessage regle = new InputMessage(7, 300, 15, ENTREE, true);
@@ -54,9 +56,21 @@ class InputMessageTest {
         assertEquals(0.5f, relu.input().roll());
         assertEquals(1f, relu.input().yaw());
         assertEquals(0x8101, relu.input().flags(), "la commande 16, la 9 et la 1");
-        // Le mot des commandes, poids fort d'abord, avant l'octet de cadence.
-        assertEquals((byte) 0x81, octets[octets.length - 3]);
-        assertEquals((byte) 0x01, octets[octets.length - 2]);
+        // Le mot des commandes, poids fort d'abord, avant le regard, la souris et l'octet de cadence.
+        assertEquals((byte) 0x81, octets[octets.length - 11]);
+        assertEquals((byte) 0x01, octets[octets.length - 10]);
+    }
+
+    @Test
+    @DisplayName("ADR-208 D4 : le regard et la souris passent le réseau au bit près, dans l'ordre")
+    void regardEtSouris() throws MalformedPacketException {
+        VehicleInput tireur = ENTREE.withGaze(new Gaze((short) -32768, (short) 32767, (short) 0x0102, (short) -2));
+        InputMessage message = new InputMessage(3, 300, 2, tireur);
+        byte[] octets = message.encode();
+        assertEquals(message, InputMessage.decode(octets));
+        byte[] attendu = {(byte) 0x80, 0, 0x7F, (byte) 0xFF, 0x01, 0x02, (byte) 0xFF, (byte) 0xFE};
+        assertArrayEquals(attendu, Arrays.copyOfRange(octets, octets.length - 9, octets.length - 1),
+                "lacet, tangage, souris à droite, en haut");
     }
 
     @Test

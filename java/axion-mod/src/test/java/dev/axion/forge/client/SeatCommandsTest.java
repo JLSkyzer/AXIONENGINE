@@ -22,7 +22,7 @@ class SeatCommandsTest {
         Component ligne = SeatCommands.line(
                 List.of(new Seating.Binding(1, "key.demo.phare", 0, Seating.Mode.TOGGLE, new double[] {0, 1})),
                 List.of(axe("gaz", 2, 3), axe("aile", 9, 0), axe("frein", 0, 16)),
-                commande -> Component.literal("T" + commande));
+                commande -> Component.literal("T" + commande), Component.literal("Alt"));
         assertEquals("T1 : key.demo.phare   T2 / T3 : gaz   T9 : aile   T16 : frein", ligne.getString());
     }
 
@@ -30,7 +30,20 @@ class SeatCommandsTest {
     @DisplayName("un siège sans commande liée annonce ses axes")
     void axesSeuls() {
         Component ligne = SeatCommands.line(List.of(), List.of(axe("gaz", 1, 2)),
-                commande -> Component.literal("T" + commande));
-        assertEquals("T1 / T2 : gaz", ligne.getString());
+                commande -> Component.literal("T" + commande), Component.literal("Alt"));
+        assertEquals("T1 / T2 : gaz", ligne.getString(), "sans axe à la souris, pas de regard libre");
+    }
+
+    @Test
+    @DisplayName("ADR-208 D4 : un axe à la souris dit sa direction, et la ligne finit par la touche du regard libre")
+    void souris() {
+        Seating.Axis lacet = new Seating.Axis("lacet", null, 0, Seating.AxisMode.PROGRESSIVE, -1, 1, 0, 0, 0,
+                new double[0], 0, 0, Seating.Mouse.X, 0.01);
+        Seating.Axis site = new Seating.Axis("site", null, 1, Seating.AxisMode.PROGRESSIVE, -1, 1, 0, 0, 0,
+                new double[0], 0, 0, Seating.Mouse.Y, 0.01);
+        Component ligne = SeatCommands.line(List.of(), List.of(lacet, site),
+                commande -> Component.literal("T" + commande), Component.literal("Alt"));
+        assertEquals("axion.seat.mouse_x : lacet   axion.seat.mouse_y : site   Alt : key.axion.free_look",
+                ligne.getString());
     }
 }

@@ -73,6 +73,8 @@ final class DefinitionChecker {
      * variable par siège (ADR-174 D2), ce qui ne se juge qu'avec toutes les variables et tous les sièges.
      */
     private final List<Reference> variableSources = new ArrayList<>();
+    /** ADR-208 D4 : les sources {@code seat.<n>.look_*}, dont le siège doit demander le regard. */
+    private final List<Reference> lookSources = new ArrayList<>();
 
     /** Version du schéma lu. */
     private int version = 1;
@@ -104,6 +106,7 @@ final class DefinitionChecker {
         checker.checkLinks(root);
         checker.checkZoneParents(root);
         checker.checkSeats(root);
+        checker.checkLookSources(root);
         checker.checkInteractions(root);
         checker.checkTriggers(root);
         checker.checkLayerWeights(root);
@@ -484,6 +487,9 @@ final class DefinitionChecker {
                         + " ; admis : " + String.join(", ", family.fieldsAt(version)));
                 return;
             }
+            if (family.category() == NameCategory.SEAT && field.startsWith("look_")) {
+                lookSources.add(new Reference(NameCategory.SEAT, name, path));
+            }
             if (validName(name, path) && family.category() != null) {
                 references.add(new Reference(family.category(), name, path));
             }
@@ -531,6 +537,23 @@ final class DefinitionChecker {
             if (a != null && a.equals(b)) {
                 invalid("$.structural_links[" + index + "].b",
                         "une liaison relie deux parts distinctes");
+            }
+        }
+    }
+
+    /** ADR-208 D4 : le regard ne se lit que d'un siège qui le demande ; un siège inconnu est déjà refusé. */
+    private void checkLookSources(JsonObject root) {
+        if (lookSources.isEmpty() || !(root.get("seats") instanceof JsonArray seats)) {
+            return;
+        }
+        for (Reference reference : lookSources) {
+            for (JsonElement element : seats) {
+                if (element instanceof JsonObject seat && reference.name().equals(string(seat, "name"))
+                        && !(seat.get("look") instanceof JsonPrimitive look && look.isBoolean()
+                                && look.getAsBoolean())) {
+                    invalid(reference.path(), "le siège « " + reference.name() + " » ne demande pas le regard : poser"
+                            + " « look » à true sur ce siège (ADR-208 D4)");
+                }
             }
         }
     }
@@ -612,6 +635,7 @@ final class DefinitionChecker {
             });
         }
         Map<Seating.Control, String> targets = new HashMap<>();
+        Map<String, String> mice = new HashMap<>();
         int count = variableCount;
         for (int k = 0; k < axes.size(); k++) {
             if (!(axes.get(k) instanceof JsonObject axis)) {
@@ -643,10 +667,40 @@ final class DefinitionChecker {
                 }
                 checkAxisBounds(axis, at, AxisBounds.lowest(target), 1.0, "les valeurs de « " + target.key() + " »");
             }
-            checkAxisCommands(axis, at, commands);
+            if (axis.has("source")) {
+                checkAxisMouse(axis, at, mice);
+            } else {
+                checkAxisCommands(axis, at, commands);
+                if (axis.has("sensitivity")) {
+                    invalid(at + ".sensitivity", "« sensitivity » ne vaut que pour un axe à « source » souris"
+                            + " (ADR-208 D4)");
+                }
+            }
             checkAxisMode(axis, at);
         }
         return count;
+    }
+
+    /** ADR-208 D4 : un axe à la souris n'a pas de commandes, et chaque mouvement ne sert qu'une fois par siège. */
+    private void checkAxisMouse(JsonObject axis, String at, Map<String, String> mice) {
+        for (String key : new String[] {"up", "down"}) {
+            if (axis.has(key)) {
+                invalid(at + "." + key, "un axe à la souris n'a pas de commandes : la souris le mène (ADR-208 D4)");
+            }
+        }
+        if (!(axis.get("sensitivity") instanceof JsonPrimitive number)) {
+            invalid(at + ".sensitivity", "un axe à la souris demande « sensitivity », ses unités de position par degré"
+                    + " de vue");
+        } else if (number.isNumber() && number.getAsDouble() == 0.0) {
+            invalid(at + ".sensitivity", "une sensibilité nulle ne ferait rien bouger ; négative, elle inverse");
+        }
+        String source = string(axis, "source");
+        if (source != null) {
+            String first = mice.putIfAbsent(source, at + ".source");
+            if (first != null) {
+                invalid(at + ".source", "« " + source + " » est déjà suivi par ce siège en " + first);
+            }
+        }
     }
 
     private void checkAxisCommands(JsonObject axis, String at, Map<Integer, String> commands) {
@@ -669,10 +723,18 @@ final class DefinitionChecker {
         boolean direct = "direct".equals(mode);
         boolean progressive = "progressive".equals(mode);
         boolean returns = "return".equals(mode);
-        if ((progressive || returns) && !axis.has("rate")) {
+        boolean mouse = axis.has("source");
+        if (mouse && direct) {
+            invalid(at + ".mode", "un axe à la souris est « progressive » ou « return » : la souris n'a pas de borne"
+                    + " à tenir");
+        }
+        if (mouse && axis.has("rate")) {
+            invalid(at + ".rate", "un axe à la souris avance avec elle, par « sensitivity » : il n'a pas de « rate »");
+        }
+        if (!mouse && (progressive || returns) && !axis.has("rate")) {
             invalid(at + ".rate", "un axe « " + mode + " » demande « rate », sa vitesse en unités par seconde");
         }
-        if (direct && axis.has("rate")) {
+        if (!mouse && direct && axis.has("rate")) {
             invalid(at + ".rate", "un axe « direct » va aussitôt à sa borne : il n'a pas de vitesse");
         }
         if (returns && !axis.has("return_rate")) {

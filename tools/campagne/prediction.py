@@ -53,6 +53,10 @@ Avec --levier (ADR-208, tranche 3), le véhicule est celui à manette des gaz (`
 ne touche pas à l'accélérateur, il monte la manette, la lâche, la redescend ; seul le verdict LEVIER compte — la manette
 monte dans la prédiction avant le serveur et aucune correction ne dément sa position.
 
+Avec --souris (ADR-208, tranche 4), la même manette se mène à la souris (`axion:test/vehicule_souris`) : verdict
+SOURIS — le levier monte et redescend, la caméra ne tourne pas sous la souris tenue, le regard libre la rend, et le
+serveur renvoie le regard du conducteur.
+
 Avec --luge (ADR-204), le véhicule est la luge à réaction d'exemple, sans roue, sur une piste entière de glace tassée,
 l'obstacle garé de côté. Avec --forces (ADR-204 D7), le serveur attache un contrôleur qui pousse le véhicule de côté ; en
 plus de T-415 et T-416, le verdict FORCES dit que le client qui prédit calcule ces forces et s'accorde avec le serveur.
@@ -136,10 +140,11 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           tp: bool = False, echelle: float = 0.0, passager: str = "", observateur: bool = False,
           couplage: bool = False, luge: bool = False, forces: bool = False,
           remorque: bool = False, loin: int = 0, longue: int = 0, eloigne: bool = False,
-          levier: bool = False) -> dict[str, str]:
+          levier: bool = False, souris: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
+              else "axion:test/vehicule_souris" if souris
               else "axion:test/vehicule_levier" if levier else "axion:test/vehicule")
     pose = os.environ.get("AXION_ESSAI_VEHICULE", defaut)
     if luge:
@@ -164,7 +169,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     # Le client lit le même décalage ; il ne reçoit pas le reste de l'environnement du serveur.
     environnement_client = dict(os.environ, AXION_ESSAI_LOIN=str(loin), AXION_ESSAI_LONGUE=str(longue))
     environnement.pop("AXION_ESSAI_LEVIER", None)
-    if levier:
+    if levier or souris:
         environnement["AXION_ESSAI_LEVIER"] = "1"
     environnement.pop("AXION_ESSAI_ELOIGNE", None)
     if eloigne:
@@ -244,6 +249,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                             ["-PessaiPassager"] if passager == "1" else []) + (
                             ["-PessaiForces"] if forces else []) + (
                             ["-PessaiLevier", "-PessaiAttenteStable"] if levier else []) + (
+                            ["-PessaiSouris", "-PessaiAttenteStable"] if souris else []) + (
                             ["-PessaiRemorque"] if remorque else []) + (
                             ["-PessaiAttenteStable"] if passager or couplage else []) + (
                             ["-PessaiGel", "-PessaiProlonger=3"] if gel else []) + (
@@ -276,7 +282,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         if (ESSAI / releve).exists():
             (SORTIES / f"{releve[:-4]}-{nom}.csv").write_bytes((ESSAI / releve).read_bytes())
     verdicts = {}
-    attendus = (("LEVIER",) if levier else ("RECHARGE",) if recharge else ("ENERGIE", "MOUILLE") if energie else ("GEL",) if gel
+    attendus = (("SOURIS",) if souris else ("LEVIER",) if levier else ("RECHARGE",) if recharge else ("ENERGIE", "MOUILLE") if energie else ("GEL",) if gel
                 else ("TP",) if tp else VERDICTS + ("ECHELLE",) if echelle
                 else VERDICTS + ("PASSAGER",) if passager == "1"
                 else VERDICTS + ("COUPLAGE",) if couplage else VERDICTS + ("FORCES",) if forces
@@ -329,6 +335,8 @@ def main() -> int:
                         help="avec --recharge : un second client juge ce qu'il voit de la reliure (CAP-33)")
     parser.add_argument("--levier", action="store_true",
                         help="une manette des gaz montée, lâchée, redescendue (ADR-208) ; seul le verdict LEVIER compte")
+    parser.add_argument("--souris", action="store_true",
+                        help="la manette menée à la souris, puis le regard libre (ADR-208 D4) ; seul le verdict SOURIS compte")
     parser.add_argument("--luge", action="store_true",
                         help="la luge à réaction d'exemple, sans roue, sur une piste de glace (ADR-204)")
     parser.add_argument("--forces", action="store_true",
@@ -358,7 +366,8 @@ def main() -> int:
             verdicts = essai(latence, gigue, arguments.film, arguments.recharge, arguments.sol_mixte,
                              arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
                              arguments.observateur, arguments.couplage, arguments.luge, arguments.forces,
-                             arguments.remorque, arguments.loin, arguments.longue, arguments.eloigne, arguments.levier)
+                             arguments.remorque, arguments.loin, arguments.longue, arguments.eloigne, arguments.levier,
+                             arguments.souris)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}")
             echecs += 1

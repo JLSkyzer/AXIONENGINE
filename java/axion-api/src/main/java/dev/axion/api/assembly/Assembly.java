@@ -101,6 +101,19 @@ public interface Assembly {
     }
 
     /**
+     * {@return le regard de l'occupant du siège nommé, dans le repère du siège (ADR-208 D4)} Vide si le siège ne le
+     * demande pas ({@code "look": true} dans la definition), s'il est libre, ou si rien n'en arrive depuis
+     * {@code net.extrapolation_max_ms}. Les sources {@code seat.<n>.look_yaw} et {@code .look_pitch} le lisent aussi.
+     * Thread : autoritatif uniquement (R-1755).
+     *
+     * @param seat le nom du siège, l'un de ceux de {@link #seats()}
+     * @throws IllegalArgumentException si la definition n'a pas de siège de ce nom, ou n'est pas encore prête
+     */
+    default java.util.Optional<SeatLook> look(String seat) {
+        throw new UnsupportedOperationException("look : cette assembly n'expose pas ses sièges");
+    }
+
+    /**
      * Assoit une entité au siège nommé (ADR-199 D1, D2). Les {@link SeatListener} jugent la montée comme celle d'un
      * joueur qui clique. Une entité déjà passagère de cette assembly change de siège. Thread : autoritatif uniquement
      * (R-1755).

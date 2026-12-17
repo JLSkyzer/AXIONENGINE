@@ -1,5 +1,6 @@
 package dev.axion.net;
 
+import dev.axion.seat.Gaze;
 import dev.axion.seat.VehicleInput;
 
 /**
@@ -7,11 +8,15 @@ import dev.axion.seat.VehicleInput;
  *
  * <pre>
  * genre u8 = 7 | séquence u32 | entité varuint | siège u8
- *   | throttle, brake, steer, clutch, handbrake, pitch, roll, yaw f32 | gear i8 | commandes u16 | cadence u8
+ *   | throttle, brake, steer, clutch, handbrake, pitch, roll, yaw f32 | gear i8 | commandes u16
+ *   | lacet, tangage du regard i16 | souris à droite, en haut i16 | cadence u8
  * </pre>
  *
  * <p>Tangage, roulis, lacet et le mot des seize commandes génériques depuis {@code AXION-27} (ADR-208 D3) ; le contact
  * et les moteurs que {@code flags} porte au-dessus ne passent jamais le réseau.
+ *
+ * <p>Le regard de l'occupant et le mouvement de sa souris, quantifiés ({@link Gaze}), depuis {@code AXION-28}
+ * (ADR-208 D4).
  *
  * <p>L'octet de cadence (ADR-168 D3, révisé le 2026-11-14) : {@link #PACED}, le client règle la profondeur de la file
  * de son siège au serveur ; aucun autre bit n'est défini.
@@ -45,7 +50,7 @@ public record InputMessage(int sequence, int entity, int seat, VehicleInput inpu
 
     /** {@return le message, genre compris} */
     public byte[] encode() {
-        return new WireWriter(44)
+        return new WireWriter(52)
                 .u8(MessageKinds.INPUT)
                 .i32(sequence)
                 .varUInt(entity)
@@ -60,6 +65,10 @@ public record InputMessage(int sequence, int entity, int seat, VehicleInput inpu
                 .f32(input.yaw())
                 .u8(input.gear() & 0xFF)
                 .u16(input.flags() & VehicleInput.COMMANDS)
+                .i16(input.gaze().lookYaw())
+                .i16(input.gaze().lookPitch())
+                .i16(input.gaze().mouseX())
+                .i16(input.gaze().mouseY())
                 .u8(paced ? PACED : 0)
                 .toByteArray();
     }
@@ -84,7 +93,7 @@ public record InputMessage(int sequence, int entity, int seat, VehicleInput inpu
         float roll = reader.f32();
         float yaw = reader.f32();
         VehicleInput input = new VehicleInput(throttle, brake, steer, clutch, handbrake, (byte) reader.u8(),
-                reader.u16(), pitch, roll, yaw);
+                reader.u16(), pitch, roll, yaw, new Gaze(reader.i16(), reader.i16(), reader.i16(), reader.i16()));
         int cadence = reader.u8();
         if ((cadence & ~PACED) != 0) {
             throw new MalformedPacketException("entrées : octet de cadence inconnu " + cadence);

@@ -19,7 +19,8 @@ import org.lwjgl.glfw.GLFW;
  * des variables et ses {@code axes} à des leviers ; et le tangage, le roulis et le lacet des sièges qui les déclarent
  * dans {@code controls} (ADR-208 D3). Réassignables dans les options du jeu ; le reste de la conduite passe par les
  * touches de déplacement du joueur. Forge n'accepte de touche qu'au démarrage, avant que les definitions n'arrivent :
- * les commandes sont donc génériques, et chaque definition dit ce qu'elle en fait.
+ * les commandes sont donc génériques, et chaque definition dit ce qu'elle en fait. La touche « regard libre » rend à
+ * la caméra la souris qu'un axe tient (ADR-208 D4).
  */
 @Mod.EventBusSubscriber(modid = AxionMod.MODID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class VehicleKeys {
@@ -76,6 +77,11 @@ public final class VehicleKeys {
     /** Lacet à droite. */
     public static final KeyMapping YAW_RIGHT = keypad("yaw_right", GLFW.GLFW_KEY_KP_9);
 
+    /** Regard libre (ADR-208 D4) : tenue, la souris tourne la caméra au lieu de l'axe. Alt gauche, libre au jeu. */
+    public static final KeyMapping FREE_LOOK = new KeyMapping(
+            "key.axion.free_look", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT,
+            CATEGORY);
+
     private static KeyMapping keypad(String name, int key) {
         return new KeyMapping("key.axion." + name, KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, key,
                 CATEGORY);
@@ -99,6 +105,7 @@ public final class VehicleKeys {
         event.register(ROLL_RIGHT);
         event.register(YAW_LEFT);
         event.register(YAW_RIGHT);
+        event.register(FREE_LOOK);
     }
 
     /** {@return le tangage que ses touches tiennent, positif nez en haut} */

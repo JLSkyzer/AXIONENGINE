@@ -1,6 +1,7 @@
 package dev.axion.entity;
 
 import dev.axion.definition.Seating;
+import dev.axion.seat.Gaze;
 import dev.axion.definition.Variables;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -310,9 +311,7 @@ public final class AssemblyVariables {
     }
 
     /**
-     * Comme {@link #input(int, List, int, String)}, pour un siège qui a des axes (ADR-208 D2) : chacun avance d'un pas
-     * par entrée, ses commandes comparées à celles de l'entrée précédente. Un pas que ses commandes demandent passe par
-     * le garde (ADR-167 D4) ; un retour au neutre passe toujours.
+     * Comme {@link #input(int, List, List, int, Gaze, String)}, la souris immobile.
      *
      * @param seat rang du siège
      * @param bindings les commandes que ce siège lie
@@ -323,12 +322,37 @@ public final class AssemblyVariables {
      */
     public List<String> input(int seat, List<Seating.Binding> bindings, List<Seating.Axis> axes, int mask,
             String writer) {
+        return input(seat, bindings, axes, mask, Gaze.NONE, writer);
+    }
+
+    /**
+     * Comme {@link #input(int, List, int, String)}, pour un siège qui a des axes (ADR-208 D2) : chacun avance d'un pas
+     * par entrée, ses commandes comparées à celles de l'entrée précédente, ou de ce que la souris de l'entrée demande
+     * (D4). Un pas que ses commandes demandent passe par
+     * le garde (ADR-167 D4) ; un retour au neutre passe toujours.
+     *
+     * @param seat rang du siège
+     * @param bindings les commandes que ce siège lie
+     * @param axes les axes de ce siège
+     * @param mask les commandes tenues, déjà réduites à celles du siège
+     * @param gaze le mouvement de la souris de cette entrée
+     * @param writer ce qui écrit, pour le diagnostic
+     * @return les écritures que le garde a refusées, à journaliser ; vide d'ordinaire
+     */
+    public List<String> input(int seat, List<Seating.Binding> bindings, List<Seating.Axis> axes, int mask,
+            Gaze gaze, String writer) {
         List<String> refusals = new ArrayList<>();
         if (seat >= held.length) {
             held = Arrays.copyOf(held, seat + 1);
         }
         int before = held[seat];
-        held[seat] = mask;
+        // Le sens que la souris prend pour chaque axe qui la suit, gardé avec les commandes tenues : les crans y lisent
+        // si le mouvement est neuf, et un rejeu le retrouve.
+        int pressed = mask;
+        for (Seating.Axis axis : axes) {
+            pressed |= axis.movement(axis.travel(gaze.mouseRight(), gaze.mouseUp()));
+        }
+        held[seat] = pressed;
         for (Seating.Binding binding : bindings) {
             int bit = 1 << (binding.command() - 1);
             boolean was = (before & bit) != 0;
@@ -368,15 +392,16 @@ public final class AssemblyVariables {
             }
         }
         for (Seating.Axis axis : axes) {
-            advance(seat, axis, mask, before, writer, refusals);
+            advance(seat, axis, pressed, before, axis.travel(gaze.mouseRight(), gaze.mouseUp()), writer, refusals);
         }
         return refusals;
     }
 
     /** Un pas d'un axe ; une position qui ne change pas n'est pas réécrite, son écrivain reste. */
-    private void advance(int seat, Seating.Axis axis, int mask, int before, String writer, List<String> refusals) {
+    private void advance(int seat, Seating.Axis axis, int mask, int before, double travel, String writer,
+            List<String> refusals) {
         int slot = slot(axis.variable(), seat);
-        double next = axis.step(values[slot], mask, before);
+        double next = axis.step(values[slot], mask, before, travel);
         if (next == values[slot]) {
             return;
         }
@@ -404,7 +429,7 @@ public final class AssemblyVariables {
             held[seat] = 0;
         }
         for (Seating.Axis axis : axes) {
-            advance(seat, axis, 0, 0, writer, List.of());
+            advance(seat, axis, 0, 0, 0.0, writer, List.of());
         }
     }
 

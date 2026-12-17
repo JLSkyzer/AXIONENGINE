@@ -378,6 +378,7 @@ Torques are **per wheel**, in N·m. The "front" brake applies to wheels ahead of
 | `controls` | — | among `throttle`, `brake`, `steer`, `clutch`, `handbrake`, `gear`, and with schema 14 `pitch`, `roll`, `yaw`: what a seat does not name is ignored |
 | `bindings` | — | up to 16 commands bound to variables (8 before schema 14) |
 | `axes` | — | up to 16 [drive axes](#flight-and-drive-axes) (schema 14) |
+| `look` | false | true: the [occupant's gaze](#gaze-and-mouse) is sent (schema 14) |
 | `occupant` | sitting, scale 1 | [pose, scale, eye](occupants.md) |
 
 A **binding**: `command` (1 to 16 with schema 14, 1 to 8 before; unique per seat), `label` (translation key), `variable`, and `mode` (`toggle`, `hold`,
@@ -408,10 +409,11 @@ the key is worth right now. A throttle lever, a winch, a flap ([ADR-208](../../d
 | `name` | required | unique in the definition; `input.<name>` reads it |
 | `target` **or** `variable` | one of the two | a vehicle input (`throttle`, `brake`, `steer`, `clutch`, `handbrake`, `pitch`, `roll`, `yaw`), or a `float` variable this seat may write |
 | `mode` | required | `direct`: the bound while the command is held, neutral otherwise; `progressive`: moves and **stays**; `return`: moves, then comes back to neutral |
-| `up`, `down` | at least one | the command (1 to 16) that raises it, the one that lowers it |
+| `up`, `down` | at least one, unless `source` | the command (1 to 16) that raises it, the one that lowers it |
+| `source`, `sensitivity` | — | `mouse_x` or `mouse_y`: the axis is driven [by the mouse](#gaze-and-mouse) |
 | `min`, `max` | `[0, 1]`; `[-1, 1]` for `steer`, `pitch`, `roll`, `yaw`; the variable's bounds | within `[-1, 1]` |
 | `neutral` | 0, clamped to the bounds | the rest position |
-| `rate` | required except `direct` | units per second |
+| `rate` | required except `direct` and `source` | units per second |
 | `return_rate` | required for `return` | speed of the way back to neutral |
 | `detents` | none | notches, `progressive` only: the held command stops there; release it and press again |
 
@@ -436,6 +438,36 @@ axis for themselves, they swap those two keys in the options; to invert it for e
 **The driver's client predicts them**: the position moves there as the input leaves, one step per input as on the server,
 and the control it drives enters the predicted driving at once; a correction replays it from the server's state. A
 per-seat variable is not predicted, and neither are a passenger's axes: they follow the server.
+
+### Gaze and mouse
+
+With **schema 14** ([ADR-208](../../decisions/ADR-208.md) D4), a turret, a searchlight or an arm follows where the
+occupant looks, or is driven by the mouse.
+
+```json
+"seats": [
+  { "name": "gunner", "node": "seat", "role": "driver", "look": true,
+    "axes": [ { "name": "elevation", "variable": "gun", "mode": "progressive",
+                "source": "mouse_y", "sensitivity": 0.01 } ] }
+],
+"procedural": [
+  { "node": "turret", "channel": "rotation", "axis": "y", "source": "seat.gunner.look_yaw", "scale": -1.0 }
+]
+```
+
+- **`"look": true`** on a seat: `seat.<n>.look_yaw` and `seat.<n>.look_pitch` tell where its occupant looks, **in the
+  seat's frame**, in radians; yaw positive to the right, pitch positive up. A rotation about `y` that follows the yaw
+  takes `scale: -1`. Free or silent seat: 0. Without `look`, the source is refused. The API reads it with
+  `assembly.look("gunner")`.
+- **`source`** on an axis (`mouse_x`: left-right, `mouse_y`: up-down): the mouse drives it instead of `up` and `down`.
+  `sensitivity`, within `[-1, 1]`, is how far the position moves per degree of view; negative, it reverses the direction.
+  `mode`: `progressive` (the position stays) or `return` (it comes back while the mouse is still); no `rate`. One axis per
+  direction and per seat.
+- **The camera does not turn** while an axis holds the mouse. The **"free look"** key (left Alt, rebindable) gives the
+  mouse back to the camera, the lever keeping its position; so does an open screen.
+- The driver's client predicts them like the other axes. Neither gaze nor mouse wakes a vehicle.
+- If the mouse no longer raises or lowers a seat's view, the player sat down while looking at the sky or the ground:
+  level the view with free look.
 
 ### Pitch, roll, yaw
 
@@ -473,6 +505,7 @@ values; the six-value constructor leaves them at zero).
 | Pitch nose up / nose down | keypad `2` / `8` |
 | Roll left / right | keypad `4` / `6` |
 | Yaw left / right | keypad `7` / `9` |
+| Free look (mouse-driven seat) | left Alt |
 | Get off | sneak |
 
 All can be rebound ("AXION ENGINE" category of the controls). When taking a seat, the player reads `key : label` once for
@@ -514,7 +547,7 @@ backwards.
     mark must turn clockwise, seen from the vehicle's right side.
 
 Other useful sources: `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<name>`, `input.<axis>`,
-`seat.<n>.occupied`. The `visibility`, `emissive` and `color` channels set the appearance.
+`seat.<n>.occupied`, `seat.<n>.look_yaw` and `look_pitch`. The `visibility`, `emissive` and `color` channels set the appearance.
 
 ### Reading attitude, bodies and joints
 

@@ -236,6 +236,9 @@ minecraft {
             property 'axion.essai.forces', project.hasProperty('essaiForces').toString()
             // -PessaiLevier (prediction.py --levier) : le client conduit à la manette des gaz et la juge (ADR-208).
             property 'axion.essai.levier', project.hasProperty('essaiLevier').toString()
+            // -PessaiSouris (prediction.py --souris) : le levier se mène à la souris, et le regard libre la rend
+            // (ADR-208 D4).
+            property 'axion.essai.souris', project.hasProperty('essaiSouris').toString()
             // -PessaiRemorque (prediction.py --remorque) : le client juge que sa prédiction porte l'ensemble (CAP-37).
             property 'axion.essai.remorque', project.hasProperty('essaiRemorque').toString()
             // Le serveur de l'essai charge les exemples : le client aussi, pour conduire la luge (prediction.py --luge).

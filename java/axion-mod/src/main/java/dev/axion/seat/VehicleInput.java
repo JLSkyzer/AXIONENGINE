@@ -21,9 +21,10 @@ import java.util.function.ToDoubleFunction;
  * @param pitch tangage, dans [-1, 1] (ADR-208 D3)
  * @param roll roulis, dans [-1, 1]
  * @param yaw lacet, dans [-1, 1]
+ * @param gaze le regard de l'occupant et le mouvement de sa souris (ADR-208 D4) ; le natif ne les lit pas
  */
 public record VehicleInput(float throttle, float brake, float steer, float clutch, float handbrake, byte gear, int flags,
-        float pitch, float roll, float yaw) {
+        float pitch, float roll, float yaw, Gaze gaze) {
 
     /** Les bits des seize commandes génériques (ADR-208 D3) : ce que le réseau porte de {@code flags}. */
     public static final int COMMANDS = 0xFFFF;
@@ -43,6 +44,30 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
 
     /** Aucune entrée : ce qu'un siège libre ou muet commande. */
     public static final VehicleInput NONE = new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0);
+
+    /** Une entrée sans regard vaut {@link Gaze#NONE}. */
+    public VehicleInput {
+        gaze = gaze == null ? Gaze.NONE : gaze;
+    }
+
+    /**
+     * Une entrée sans regard ni souris.
+     *
+     * @param throttle accélérateur
+     * @param brake frein
+     * @param steer direction
+     * @param clutch embrayage
+     * @param handbrake frein à main
+     * @param gear rapport engagé
+     * @param flags commandes tenues, contact et moteurs
+     * @param pitch tangage
+     * @param roll roulis
+     * @param yaw lacet
+     */
+    public VehicleInput(float throttle, float brake, float steer, float clutch, float handbrake, byte gear, int flags,
+            float pitch, float roll, float yaw) {
+        this(throttle, brake, steer, clutch, handbrake, gear, flags, pitch, roll, yaw, Gaze.NONE);
+    }
 
     /**
      * Une entrée sans tangage, roulis ni lacet : celle d'un véhicule terrestre.
@@ -120,7 +145,27 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
      */
     public VehicleInput withAttitude(float pitch, float roll, float yaw) {
         return pitch == this.pitch && roll == this.roll && yaw == this.yaw ? this
-                : new VehicleInput(throttle, brake, steer, clutch, handbrake, gear, flags, pitch, roll, yaw);
+                : new VehicleInput(throttle, brake, steer, clutch, handbrake, gear, flags, pitch, roll, yaw, gaze);
+    }
+
+    /**
+     * {@return cette entrée, son regard et le mouvement de sa souris remplacés (ADR-208 D4)}
+     *
+     * @param next le regard et le mouvement
+     */
+    public VehicleInput withGaze(Gaze next) {
+        return next.equals(gaze) ? this
+                : new VehicleInput(throttle, brake, steer, clutch, handbrake, gear, flags, pitch, roll, yaw, next);
+    }
+
+    /**
+     * {@return vrai si la retenir après {@code last} ne perd rien (ADR-168 D3, ADR-208 D4)} La souris ne bouge pas et
+     * rien d'autre n'a changé que le regard ou le mouvement de la souris d'avant : un tour de tête ne mène rien.
+     *
+     * @param last l'entrée envoyée avant, {@code null} sans
+     */
+    public boolean quietAfter(VehicleInput last) {
+        return last != null && !gaze.moved() && withGaze(Gaze.NONE).equals(last.withGaze(Gaze.NONE));
     }
 
     /**
@@ -142,7 +187,7 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
             value[rank] = clamp((float) position.applyAsDouble(axis), target.lowest());
             driven = true;
         }
-        return driven ? of(value, gear, flags) : this;
+        return driven ? of(value, gear, flags, gaze) : this;
     }
 
     /** {@return les huit valeurs, dans l'ordre de {@link #valueRank}} */
@@ -150,9 +195,9 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
         return new float[] {throttle, brake, steer, clutch, handbrake, pitch, roll, yaw};
     }
 
-    private static VehicleInput of(float[] value, byte gear, int flags) {
+    private static VehicleInput of(float[] value, byte gear, int flags, Gaze gaze) {
         return new VehicleInput(value[0], value[1], value[2], value[3], value[4], gear, flags, value[5], value[6],
-                value[7]);
+                value[7], gaze);
     }
 
     /** {@return le rang de la valeur qu'un contrôle mène : les cinq de 12.8, puis tangage, roulis, lacet} */
@@ -173,7 +218,7 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
     /** {@return cette entrée, ses drapeaux remplacés} */
     private VehicleInput withFlags(int next) {
         return next == flags ? this
-                : new VehicleInput(throttle, brake, steer, clutch, handbrake, gear, next, pitch, roll, yaw);
+                : new VehicleInput(throttle, brake, steer, clutch, handbrake, gear, next, pitch, roll, yaw, gaze);
     }
 
     /**
@@ -221,7 +266,9 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
 
     /**
      * {@return l'entrée que le serveur retient (R-1110, INV-02) : une valeur non finie vaut zéro, chacune est
-     * bornée, un contrôle que le siège ne déclare pas vaut zéro, une commande qu'il ne lie pas n'est pas tenue}
+     * bornée, un contrôle que le siège ne déclare pas vaut zéro, une commande qu'il ne lie pas n'est pas tenue ; le
+     * regard ne reste que pour un siège qui le demande, chaque mouvement de souris que pour un siège dont un axe le
+     * suit (ADR-208 D4)}
      *
      * @param seat le siège d'où elle vient
      */
@@ -236,7 +283,10 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
                 flags & seat.commandMask(),
                 seat.allows(Seating.Control.PITCH) ? clamp(pitch, -1f) : 0f,
                 seat.allows(Seating.Control.ROLL) ? clamp(roll, -1f) : 0f,
-                seat.allows(Seating.Control.YAW) ? clamp(yaw, -1f) : 0f);
+                seat.allows(Seating.Control.YAW) ? clamp(yaw, -1f) : 0f,
+                new Gaze(seat.look() ? gaze.lookYaw() : (short) 0, seat.look() ? gaze.lookPitch() : (short) 0,
+                        seat.follows(Seating.Mouse.X) ? gaze.mouseX() : (short) 0,
+                        seat.follows(Seating.Mouse.Y) ? gaze.mouseY() : (short) 0));
     }
 
     private static float clamp(float value, float min) {

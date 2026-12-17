@@ -380,6 +380,7 @@ Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roue
 | `controls` | — | parmi `throttle`, `brake`, `steer`, `clutch`, `handbrake`, `gear`, et au schéma 14 `pitch`, `roll`, `yaw` : ce qu'un siège ne nomme pas est ignoré |
 | `bindings` | — | jusqu'à 16 commandes liées à des variables (8 avant le schéma 14) |
 | `axes` | — | jusqu'à 16 [axes de pilotage](#les-axes-de-pilotage) (schéma 14) |
+| `look` | faux | vrai : le [regard de l'occupant](#le-regard-et-la-souris) est envoyé (schéma 14) |
 | `occupant` | assis, échelle 1 | [pose, échelle, œil](occupants.md) |
 
 Une **liaison** : `command` (de 1 à 16 au schéma 14, de 1 à 8 avant ; unique par siège), `label` (clé de traduction), `variable`, et `mode`
@@ -410,10 +411,11 @@ ce que la touche vaut à l'instant. Une manette des gaz, un treuil, un volet ([A
 | `name` | obligatoire | unique dans la definition ; `input.<nom>` le lit |
 | `target` **ou** `variable` | l'un des deux | une entrée du véhicule (`throttle`, `brake`, `steer`, `clutch`, `handbrake`, `pitch`, `roll`, `yaw`), ou une variable `float` que ce siège peut écrire |
 | `mode` | obligatoire | `direct` : la borne tant que la commande est tenue, le neutre sinon ; `progressive` : avance et **reste** ; `return` : avance, puis revient au neutre |
-| `up`, `down` | au moins l'une | la commande (1 à 16) qui fait monter, celle qui fait descendre |
+| `up`, `down` | au moins l'une, sauf avec `source` | la commande (1 à 16) qui fait monter, celle qui fait descendre |
+| `source`, `sensitivity` | — | `mouse_x` ou `mouse_y` : l'axe se mène [à la souris](#le-regard-et-la-souris) |
 | `min`, `max` | `[0, 1]` ; `[-1, 1]` pour `steer`, `pitch`, `roll`, `yaw` ; les bornes de la variable | dans `[-1, 1]` |
 | `neutral` | 0, ramené dans les bornes | la position au repos |
-| `rate` | obligatoire sauf `direct` | unités par seconde |
+| `rate` | obligatoire sauf `direct` et `source` | unités par seconde |
 | `return_rate` | obligatoire pour `return` | vitesse du retour au neutre |
 | `detents` | aucun | crans, pour `progressive` seul : la commande tenue s'y arrête, il faut la relâcher et la reprendre |
 
@@ -438,6 +440,36 @@ le monde, la definition échange `up` et `down`.
 **Le client du conducteur les prédit** : la position avance chez lui au moment où l'entrée part, d'un pas par entrée comme
 au serveur, et le contrôle qu'elle mène entre aussitôt dans la conduite prédite ; une correction la rejoue depuis l'état
 du serveur. Une variable par siège ne se prédit pas, et les axes d'un passager non plus : ils suivent le serveur.
+
+### Le regard et la souris
+
+Au **schéma 14** ([ADR-208](../../decisions/ADR-208.md) D4), une tourelle, un projecteur ou un bras suivent ce que
+l'occupant regarde, ou se mènent à la souris.
+
+```json
+"seats": [
+  { "name": "tireur", "node": "siege", "role": "driver", "look": true,
+    "axes": [ { "name": "hausse", "variable": "canon", "mode": "progressive",
+                "source": "mouse_y", "sensitivity": 0.01 } ] }
+],
+"procedural": [
+  { "node": "tourelle", "channel": "rotation", "axis": "y", "source": "seat.tireur.look_yaw", "scale": -1.0 }
+]
+```
+
+- **`"look": true`** sur un siège : `seat.<n>.look_yaw` et `seat.<n>.look_pitch` disent où regarde son occupant, **dans le
+  repère du siège**, en radians ; lacet positif à droite, tangage positif vers le haut. Une rotation autour de `y` qui
+  suit le lacet prend `scale: -1`. Siège libre ou muet : 0. Sans `look`, la source est refusée. L'API le lit par
+  `assembly.look("tireur")`.
+- **`source`** sur un axe (`mouse_x` : gauche-droite, `mouse_y` : haut-bas) : la souris le mène à la place de `up` et
+  `down`. `sensitivity`, dans `[-1, 1]`, dit combien la position bouge par degré de vue ; négative, elle inverse le sens.
+  `mode` : `progressive` (la position reste) ou `return` (elle revient quand la souris ne bouge plus) ; pas de `rate`. Un
+  axe par direction et par siège.
+- **La caméra ne tourne pas** tant qu'un axe tient la souris. La touche **« regard libre »** (Alt gauche, réassignable)
+  rend la souris à la caméra, le levier gardant sa position ; un écran ouvert aussi.
+- Le conducteur les prédit comme ses autres axes. Ni le regard ni la souris ne réveillent un véhicule.
+- Si la souris ne monte plus la vue d'un siège, c'est qu'on s'y est assis en regardant le ciel ou le sol : relever la vue
+  au regard libre.
 
 ### Tangage, roulis, lacet
 
@@ -475,6 +507,7 @@ les pose par `DriverInput` (neuf valeurs ; le constructeur à six valeurs les la
 | Tangage nez en haut / nez en bas | pavé numérique `2` / `8` |
 | Roulis à gauche / à droite | pavé numérique `4` / `6` |
 | Lacet à gauche / à droite | pavé numérique `7` / `9` |
+| Regard libre (siège à la souris) | Alt gauche |
 | Descendre | s'accroupir |
 
 Toutes sont réassignables (catégorie « AXION ENGINE » des contrôles). Quand il prend un siège, le joueur lit une fois
@@ -517,7 +550,7 @@ la roue tournerait à l'envers.
     d'une montre, vu du côté droit du véhicule.
 
 Autres sources utiles : `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<nom>`, `input.<axe>`,
-`seat.<n>.occupied`. Les canaux `visibility`, `emissive` et `color` règlent l'apparence.
+`seat.<n>.occupied`, `seat.<n>.look_yaw` et `look_pitch`. Les canaux `visibility`, `emissive` et `color` règlent l'apparence.
 
 ### Lire l'attitude, les corps et les joints
 

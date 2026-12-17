@@ -2,6 +2,7 @@ package dev.axion.entity;
 
 import dev.axion.definition.Seating;
 import dev.axion.definition.Variables;
+import dev.axion.seat.Gaze;
 import dev.axion.seat.VehicleInput;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -82,11 +83,27 @@ public final class PredictedVariables {
      */
     public List<String> step(long sequence, int seat, List<Seating.Binding> bindings, List<Seating.Axis> axes,
             int mask) {
+        return step(sequence, seat, bindings, axes, mask, Gaze.NONE);
+    }
+
+    /**
+     * Comme {@link #step(long, int, List, List, int)}, avec le mouvement de la souris de l'entrée (ADR-208 D4).
+     *
+     * @param sequence la séquence de l'entrée
+     * @param seat le rang du siège d'où elle part
+     * @param bindings les commandes que ce siège lie
+     * @param axes ses axes
+     * @param mask les commandes tenues, un bit par commande
+     * @param gaze le mouvement de la souris
+     * @return les écritures refusées, à journaliser ; vide d'ordinaire
+     */
+    public List<String> step(long sequence, int seat, List<Seating.Binding> bindings, List<Seating.Axis> axes,
+            int mask, Gaze gaze) {
         // ADR-174 D2 : une variable par siège ne se prédit pas — elle arrive du serveur, siège par siège.
         List<Seating.Binding> bound = bindings.stream().filter(binding -> predicts(binding.variable())).toList();
         List<Seating.Axis> driven = axes.stream().filter(axis -> predicts(axis.variable())).toList();
         List<String> refusals = bound.isEmpty() && driven.isEmpty() ? List.of()
-                : variables.input(seat, bound, driven, mask, DRIVER);
+                : variables.input(seat, bound, driven, mask, gaze, DRIVER);
         variables.tick();
         states.remove(sequence);
         states.put(sequence, variables.state());
@@ -104,7 +121,7 @@ public final class PredictedVariables {
      * @return l'entrée de ce pas ; {@code input} même si aucun axe ne mène de contrôle
      */
     public VehicleInput drive(long sequence, int rank, Seating.Seat seat, VehicleInput input) {
-        step(sequence, rank, seat.bindings(), seat.axes(), input.flags());
+        step(sequence, rank, seat.bindings(), seat.axes(), input.flags(), input.gaze());
         // Une position d'axe d'entrée est toujours une variable de l'assembly.
         return input.withAxes(seat.axes(), axis -> variables.get(axis.variable()));
     }

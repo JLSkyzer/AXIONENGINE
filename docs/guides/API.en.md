@@ -65,6 +65,9 @@ buggy.vehicle().ifPresent(vehicle -> {
 (`new DriverInput(0, 0, 0, 0, 0, 0, 0.5, 0, -0.25)`, ADR-208 D3): they wake the vehicle and read as `vehicle.pitch`,
 `roll`, `yaw`; the six-value constructor leaves them at zero.
 
+`assembly.look("gunner")` returns where the occupant of a seat that asks for it (`"look": true`) is looking, yaw and pitch
+in radians in the seat's frame (ADR-208 D4); empty when the seat is free, silent, or does not ask for it.
+
 `AssemblyService` also finds an assembly from its entity (`byEntity`) or within a radius (`inRange`). To change one
 instance (engine, brakes, tires), see [Tune a vehicle](addons/regler.md).
 
@@ -174,6 +177,7 @@ The objects in the world: create, read, act, listen.
 | `Parameters` | interface | `@Experimental` | The adjustable parameters of one assembly: mass, engine torque, brakes, tire grip... |
 | `Seat` | record | `@Experimental` | A seat of an assembly, as its definition declares it. |
 | `SeatListener` | interface | `@Experimental` | Follows the seats of assemblies on the server, and may refuse a mount or a dismount. |
+| `SeatLook` | record | `@Experimental` | Where the occupant of a seat is looking, in the seat's frame, in radians. |
 | `SeatResult` | record | `@Experimental` | What became of a request to seat an entity. |
 | `Socket` | interface | `@Experimental` | The place in the world of a socket a definition declares. |
 | `SyncedDataListener` | interface | `@Experimental` | Told, on the client, of a mod's data the server sends. |

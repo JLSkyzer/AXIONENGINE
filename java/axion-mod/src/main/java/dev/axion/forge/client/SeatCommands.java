@@ -12,7 +12,8 @@ import net.minecraft.network.chat.MutableComponent;
  * Ce que font les commandes génériques au siège que le joueur vient de prendre (ADR-163 D2, axe Présentation) : une
  * ligne dans la barre d'action, chaque commande avec la touche que le joueur lui a donnée et le libellé que la
  * definition déclare — une clé de traduction —, ou son nom générique sans libellé ; puis chaque axe (ADR-208), la
- * touche qui le monte, celle qui le descend et son nom. Une fois par siège pris. Client seul, thread du client.
+ * touche qui le monte, celle qui le descend et son nom — pour un axe à la souris, la direction de la souris, et en fin
+ * de ligne la touche du regard libre (D4). Une fois par siège pris. Client seul, thread du client.
  */
 final class SeatCommands {
 
@@ -44,18 +45,22 @@ final class SeatCommands {
         List<Seating.Axis> axes = assembly.seatAxes(seat);
         if (!bindings.isEmpty() || !axes.isEmpty()) {
             player.displayClientMessage(line(bindings, axes,
-                    command -> VehicleKeys.COMMANDS.get(command - 1).getTranslatedKeyMessage()), true);
+                    command -> VehicleKeys.COMMANDS.get(command - 1).getTranslatedKeyMessage(),
+                    VehicleKeys.FREE_LOOK.getTranslatedKeyMessage()), true);
         }
     }
 
     /**
-     * {@return la ligne du siège : « touche : libellé » par commande, puis « touche / touche : nom » par axe, séparés}
+     * {@return la ligne du siège : « touche : libellé » par commande, puis « touche / touche : nom » par axe, ou
+     * « souris : nom », séparés ; la touche du regard libre suit s'il y a un axe à la souris}
      *
      * @param bindings les commandes liées
      * @param axes les axes
      * @param key le nom de la touche d'une commande, de 1 à 16
+     * @param freeLook le nom de la touche du regard libre
      */
-    static Component line(List<Seating.Binding> bindings, List<Seating.Axis> axes, IntFunction<Component> key) {
+    static Component line(List<Seating.Binding> bindings, List<Seating.Axis> axes, IntFunction<Component> key,
+            Component freeLook) {
         MutableComponent line = Component.empty();
         for (Seating.Binding binding : bindings) {
             separate(line).append(key.apply(binding.command()))
@@ -64,8 +69,13 @@ final class SeatCommands {
                             ? binding.label()
                             : "key.axion.command_" + binding.command()));
         }
+        boolean mouse = false;
         for (Seating.Axis axis : axes) {
             separate(line);
+            if (axis.source() != null) {
+                mouse = true;
+                line.append(Component.translatable("axion.seat." + axis.source().key()));
+            }
             if (axis.up() > 0) {
                 line.append(key.apply(axis.up()));
             }
@@ -76,6 +86,9 @@ final class SeatCommands {
                 line.append(key.apply(axis.down()));
             }
             line.append(" : ").append(axis.name());
+        }
+        if (mouse) {
+            separate(line).append(freeLook).append(" : ").append(Component.translatable("key.axion.free_look"));
         }
         return line;
     }

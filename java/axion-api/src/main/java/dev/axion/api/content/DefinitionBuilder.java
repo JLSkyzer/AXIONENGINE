@@ -6049,6 +6049,28 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code seats[].axes[].sensitivity} : au moins -1 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis sensitivity(double value) {
+            values.put("sensitivity", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].source} : parmi {@code mouse_x}, {@code mouse_y}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+
+        /**
          * {@code seats[].axes[].target} : parmi {@code throttle}, {@code brake}, {@code steer}, {@code clutch},
          * {@code handbrake}, {@code pitch}, {@code roll}, {@code yaw}.
          *
@@ -6281,6 +6303,17 @@ public final class DefinitionBuilder {
          */
         public Seat exitOffsets(double[]... rows) {
             values.put("exit_offsets", rows(rows));
+            return this;
+        }
+
+        /**
+         * {@code seats[].look}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Seat look(boolean value) {
+            values.put("look", value);
             return this;
         }
 
