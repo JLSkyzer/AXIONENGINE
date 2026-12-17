@@ -227,6 +227,10 @@ public final class GrappesGameTests {
                 }
             }
             if (rouler[0]) {
+                // Les animaux nés avec le monde sont des murs pour un véhicule (ADR-123) : un seul touché de biais le
+                // fait pivoter et le choc attendu n'a jamais lieu. La voie se libère devant la lancée.
+                level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, vehicules[1].getBoundingBox().inflate(16.0))
+                        .forEach(net.minecraft.world.entity.Entity::discard);
                 vehicules[1].drive(new DriverInput(1.0, 0, 0, 0, 0, 1));
                 if (fusionA[0] < 0 && grappes() == compte[0]) {
                     fusionA[0] = vehicules[1].position().distanceTo(vehicules[0].position());

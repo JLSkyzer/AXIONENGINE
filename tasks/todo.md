@@ -4712,7 +4712,10 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
     · **tranche 2 faite** le 2026-12-17 (ABI 58, AXION-27, bloc d'état 9, descripteur 21, A112, R-1116)
     · **tranche 3 faite** le 2026-12-17 (A113, T-449 ; 276 GameTests ; essai à client distant `prediction.py --levier` à
       100 ms par sens : réussi, aucune correction). Choix à ratifier : nez en haut, droite vers le bas, lacet à droite ;
-      pavé numérique 2/8, 4/6, 7/9. Restent : tranche 4 (regard et souris), tranche 5 (clôture)
+      pavé numérique 2/8, 4/6, 7/9
+    · **tranche 4 faite** le 2026-12-17 (regard et souris, AXION-28, sans Mixin, A114). Reste : tranche 5 (clôture)
+    · à traiter après le chantier 3 : les êtres vivants sont des murs de masse infinie (un cheval fait pivoter un
+      véhicule, mesuré le 2026-12-17) — leur donner une masse finie tirée du volume (nouvel ADR, amende ADR-178 D6)
   - [ ] 4. assiette vue (CAP-80)
   - [ ] 5. chargement de la trajectoire (CAP-35) ; vol sans terrain (CAP-112, A101)
     - piste pour son ADR (Killian, 2026-12-13) : prédire la trajectoire (vitesse, commandes, rayon de virage) et ne demander que les chunks à venir, les plus proches d'abord, avec assez d'avance pour nourrir la génération parallèle ; couloir étroit pour les collisions, marge de voisins de Minecraft et affichage de côté à mesurer
