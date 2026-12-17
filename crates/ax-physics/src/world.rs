@@ -54,6 +54,11 @@ mod couplings;
 mod distance;
 mod immersion;
 mod joints;
+mod rails;
+pub use rails::{
+    BogieId, BogieSpec, BogieState, RailGuideError, RailRetention, RailTrackId, TrackEndMode,
+    MAX_AXLES, MAX_BOGIES, MAX_PLACE_GAP,
+};
 mod rebase;
 pub use rebase::RebaseError;
 mod safe;
@@ -577,6 +582,8 @@ pub struct PhysicsWorld {
     world_solids: solids::WorldSolids,
     /// Les véhicules, dans leur ordre d'apparition (ADR-159).
     vehicles: Vec<vehicles::Vehicle>,
+    /// Les voies et les bogies des véhicules sur rails (ADR-218).
+    rails: rails::Rails,
     /// Dernier état de sommeil connu de chaque corps dynamique, pour détecter les
     /// transitions SLEEP/WAKE. Consultée par clé, jamais itérée (R-1020).
     sleep_state: HashMap<BodyId, bool>,
@@ -869,6 +876,7 @@ impl PhysicsWorld {
             cell_materials: HashMap::new(),
             world_solids: solids::WorldSolids::default(),
             vehicles: Vec::new(),
+            rails: rails::Rails::default(),
             sleep_state: HashMap::new(),
             events: Vec::new(),
             max_events_per_tick: DEFAULT_MAX_EVENTS_PER_TICK,
@@ -1315,6 +1323,8 @@ impl PhysicsWorld {
             self.record_pre_step_motion();
             // ADR-188 D2, ADR-203 : les couplages, résolus par `rapier` avec les joints, à chaque sous-pas interne.
             self.couple_ahead(dt);
+            // ADR-218 D4 : chaque essieu d'un bogie, tenu à la voie par un joint replacé au point le plus proche.
+            self.guide_bogies(dt);
             let collector = ContactCollector::default();
             let hooks = ContactHooks {
                 cells: &self.cell_materials,
@@ -1335,6 +1345,8 @@ impl PhysicsWorld {
             self.resolve_joints(dt);
             // ADR-188 D2, ADR-203 : ce que les couplages ont tenu sur ce pas.
             self.resolve_couplings();
+            // ADR-218 D5 : ce que la voie a tenu — rupture, décollage, déraillement — et l'état des bogies.
+            self.resolve_bogies(dt);
             self.stage_log
                 .record(Stage::Joints, elapsed_nanos(joints_start));
 

@@ -19,13 +19,16 @@ ajout dans le code est marqué `AXION`.
 | P5 | `src/dynamics/solver/axion_coupling.rs` (nouveau) ; `src/dynamics/solver/mod.rs`, `src/dynamics/mod.rs`, `src/pipeline/physics_pipeline/mod.rs`, `solve.rs`, `src/dynamics/solver/staged_island_solver/mod.rs`, `init.rs`, `solve.rs`, `src/dynamics/solver/joint_constraint/mod.rs`, `joint_constraint_builder.rs` | `PhysicsPipeline::axion_couplings` : les couplages entre joints d'AXION (engrenage, crémaillère, [ADR-203](../../docs/decisions/ADR-203.md)), une ligne de vitesse sur jusqu'à quatre corps et les deux joints qu'elle lie. Le travailleur 0 les résout à chaque passe de chaque sous-pas, juste après les joints et avant les contacts, **en bloc** avec toutes les lignes de leurs deux joints : égalités (axes bloqués, couplage) exactes par LDLᵀ, lignes bornées (moteurs, butées, frictions) par Gauss-Seidel projeté dans leur sous-espace (complément de Schur), seize balayages. Sans couplage, rien ne change. |
 | P6 | `src/pipeline/axion_translate.rs` (nouveau) ; `src/pipeline/mod.rs`, `src/pipeline/physics_pipeline/mod.rs` (`join_deferred_bvh_optimize` en `pub(crate)`), `src/geometry/narrow_phase/mod.rs` (`axion_forget_recycling`) | `PhysicsWorld::axion_translate` : translate tous les corps (pose, pose suivante, pose de sommeil du pas précédent, centre de masse au monde), oublie l'état de recyclage des paires de contact (ancrage gelé au monde), tous les colliders et toutes les feuilles de la phase large d'un même vecteur, sans drapeau de changement, donc sans réveil ni contact perdu : le rebasage de l'origine flottante ([ADR-207](../../docs/decisions/ADR-207.md) D2). `set_position` réveillerait tout corps qui touche un collider déplacé. Refuse un monde à multicorps. |
 
+| P7 | `src/dynamics/joint/generic_joint.rs`, `src/dynamics/solver/joint_constraint/joint_constraint_builder.rs` | `GenericJoint::axion_frame_velocity` (et `set_axion_frame_velocity`) : le premier repère d'un joint glisse sur son corps pendant le pas, d'un mouvement de vis constant dans ses propres axes (origine en `v·t + ½(ω × v)·t²`, axes tournés de `ω·t`, au second ordre, sans `sin` ni `cos`) ; chaque ligne vise la vitesse de ce repère, dans `rhs` comme dans `rhs_wo_bias`. Le guidage sur rails ([ADR-218](../../docs/decisions/ADR-218.md) D4) : un repère replacé à chaque pas sur une courbe projetterait la vitesse et en ôterait `1 − cos θ` par pas. Vitesse nulle : rien ne change. |
+
 ## Monter de version
 
 1. Copier le nouveau paquet publié à la place de celui-ci (`~/.cargo/registry/src/*/rapier3d-<version>`).
-2. Réappliquer P0 à P6 : la différence avec le paquet d'origine se lit en comparant ce répertoire à
+2. Réappliquer P0 à P7 : la différence avec le paquet d'origine se lit en comparant ce répertoire à
    `rapier3d-0.35.3`. Le test de P4 se redéclare dans le `Cargo.toml` du paquet (`autotests = false`).
 3. Rejouer les tests de Rapier, depuis ce répertoire :
    `cargo test --release --features enhanced-determinism`.
 4. Rejouer `cargo test -p ax-physics --test joints` (T-330 à T-334), S-05, `--test restauration`, `--test couplings` et
-   `--test couplings_charge` (P5), `--test rebase` et `--test attaches` (P6).
+   `--test couplings_charge` (P5), `--test rebase` et `--test attaches` (P6), `--test rails_guidage` et `--test rails`
+   (P7).
 5. Mettre à jour ce fichier et ADR-152.

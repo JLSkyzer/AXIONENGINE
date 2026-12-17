@@ -13,6 +13,7 @@ pub mod engine;
 pub mod generator;
 pub mod motor;
 pub mod powertrain;
+pub mod rail;
 pub mod steering;
 pub mod suspension;
 pub mod thruster;

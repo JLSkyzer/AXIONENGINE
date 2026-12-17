@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-218, 2026-12-17): a first frame that slides over its body during the step
+// (`GenericJoint::axion_frame_velocity`, patch P7).
 // Modified for AXION ENGINE (ADR-203, 2026-12-11): `joint_index`, for the coupling block solve (patch P5).
 // Modified for AXION ENGINE (ADR-152, 2026-10-22): the scalar builder sums, over the substeps
 // of a step, the impulse its rows apply to the second body, and publishes it on the joint
@@ -9,7 +11,7 @@ use crate::dynamics::solver::joint_constraint::{AngularLimitParams, JointSolverB
 use crate::dynamics::solver::solver_body::SolverBodies;
 use crate::dynamics::solver::{joint_data_num_constraints, joint_num_constraints};
 use crate::dynamics::{GenericJoint, ImpulseJoint, IntegrationParameters, JointGraphEdge, JointIndex};
-use crate::math::{ANG_DIM, Real, SPATIAL_DIM, SpatialVector, Vector};
+use crate::math::{ANG_DIM, AngVector, Pose, Real, Rotation, SPATIAL_DIM, SpatialVector, Vector};
 use crate::prelude::RigidBodySet;
 
 use {
@@ -118,8 +120,31 @@ impl JointConstraintBuilder {
 
         let rb1 = bodies.get_pose(self.body1);
         let rb2 = bodies.get_pose(self.body2);
-        let frame1 = rb1.pose() * self.joint.local_frame1;
+        let mut frame1 = rb1.pose() * self.joint.local_frame1;
         let frame2 = rb2.pose() * self.joint.local_frame2;
+        // AXION (ADR-218, P7): a first frame that slides over its body moves rigidly from where it starts the step, with a
+        // constant twist in its own axes (a screw motion): its origin at `v·t + ½(ω × v)·t²`, its axes turned by `ω·t`,
+        // to the second order. A frame that advances along a curve at the curve's own turn rate stays on it.
+        let slide = self.joint.axion_frame_velocity;
+        let sliding = slide.iter().any(|v| *v != 0.0);
+        let mut slide_linear = Vector::ZERO;
+        let mut slide_angular = AngVector::ZERO;
+        if sliding {
+            let linear = frame1.rotation * Vector::new(slide[0], slide[1], slide[2]);
+            slide_angular = frame1.rotation * AngVector::new(slide[3], slide[4], slide[5]);
+            let bend = slide_angular.cross(linear);
+            let elapsed = substep_id as Real * params.dt;
+            // The velocity a row targets is the frame's at the middle of the substep it is solved over.
+            let middle = elapsed + params.dt * 0.5;
+            slide_linear = linear + bend * middle;
+            // The turn of a step is small: the quaternion `(ω·t/2, 1)`, normalized, stands for it without `sin` nor
+            // `cos`, which go through the platform's libm (AXION's C-16 determinism); the frame is replaced at the
+            // next step anyway.
+            let half = slide_angular * (elapsed * 0.5);
+            let turn = Rotation::from_xyzw(half.x, half.y, half.z, 1.0).normalize();
+            let origin = frame1.translation + linear * elapsed + bend * (0.5 * elapsed * elapsed);
+            frame1 = Pose::from_parts(origin, turn * frame1.rotation);
+        }
         let world_com1 = rb1.translation;
         let world_com2 = rb2.translation;
 
@@ -163,6 +188,21 @@ impl JointConstraintBuilder {
         );
         self.num_rows = len;
         self.anchor_arm = frame2.translation - world_com2;
+
+        // AXION (ADR-218, P7): every row targets the velocity of the sliding frame, as if the first body moved with it.
+        // The frame is a rigid motion `(slide_linear at its origin, slide_angular)`: at the first body's center of mass
+        // it moves at `slide_linear + slide_angular × (com1 − origin)`, and a row measures it through its own (already
+        // orthogonalized) first-body jacobian. Its residual `J·v + rhs` then vanishes when the second body moves with
+        // the frame, in the biased and the stabilization passes alike: the target is a real velocity, not a bias.
+        if sliding {
+            let com_velocity =
+                slide_linear + slide_angular.cross(world_com1 - frame1.translation);
+            for row in &mut out_rows[..len] {
+                let carried = row.lin_jac.dot(com_velocity) + row.ang_jac1.dot(slide_angular);
+                row.rhs -= carried;
+                row.rhs_wo_bias -= carried;
+            }
+        }
 
         if let Some(coeff) = warmstart {
             if substep_id == 0 {

@@ -110,6 +110,15 @@ Occupants penchés, tranche 2 d'ADR-209 (amendement A133, CAP-80) :
 - Le joueur local tourne avec le lacet de son siège (et non plus de l'avant du véhicule) ; le lacet d'un siège dressé à la
   verticale se lit sur son haut.
 
+Véhicules sur rails, tranche 1 d'ADR-218 (amendement A140, CAP-19), au natif seulement :
+
+- **La voie** (`ax_vehicle::rail`) : des segments courbes raccordés, paramétrés par leur longueur, avec dévers, boucle et
+  vrille ; évaluée à l'identique au serveur et au client.
+- **Les bogies** (`PhysicsWorld::add_rail_track`, `add_bogie`) : chaque essieu tenu à la voie par le solveur, retenu
+  (`captive`, boucles tête en bas) ou porté (`gravity`, qui décolle et déraille), heurtoir ou sortie en bout de voie ;
+  état lisible et restaurable. Correctif P7 du Rapier vendorisé : le repère d'un joint avance avec la voie pendant le
+  pas, sans quoi chaque courbe rognait la vitesse. Rien encore côté definition ni en jeu (tranche 2).
+
 Vue solidaire, tranche 1 d'ADR-209 (amendement A118, CAP-80) :
 
 - **Assiette d'une vue** : une caméra déclare `attitude` au schéma 15 — `level` (défaut, comme avant) ou `attached` : la
