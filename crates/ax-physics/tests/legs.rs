@@ -808,3 +808,35 @@ fn t382_instantane_puis_restauration() {
     autre.legs.as_mut().expect("pattes").feet.pop();
     assert!(!world.restore_vehicle(ASSEMBLY, &autre));
 }
+
+/// T-401 (ADR-219, tranche 5, A151) : un pied posé reste où il s'est posé, au départ de la marche, au pas, au trot et
+/// aux changements d'allure ; le film des marcheurs le montrait sauter de 0,58 à 0,65 m en un tick.
+#[test]
+fn t401_un_pied_pose_ne_glisse_pas_au_pas_au_trot_ni_au_changement() {
+    let mut world = monde();
+    dalle(&mut world, -80.0, 10.0, 0.0, 0.8);
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = Some(equilibre());
+    m.poser(&mut world, Vec3::new(0.0, HAUTEUR, 0.0));
+    avancer(&mut world, 0.5);
+    let mut avant = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+    let mut pire: f32 = 0.0;
+    let mut saut: f32 = 0.0;
+    for (gaz, secondes) in [(PAS, 3.0), (1.0, 3.0), (PAS, 3.0), (0.0, 2.0)] {
+        conduire(&mut world, gaz, 0.0);
+        for _ in 0..(secondes / TICK) as u32 {
+            world.advance(TICK);
+            let pieds = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+            for (a, b) in avant.iter().zip(&pieds) {
+                if a.stance && a.on_ground && b.stance && b.on_ground {
+                    pire = pire.max((b.foot - a.foot).length());
+                }
+                saut = saut.max((b.foot - a.foot).length());
+            }
+            avant = pieds;
+        }
+    }
+    assert!(pire < 1.0e-3, "un pied posé a glissé de {pire} m");
+    // Ni posé ni en vol, un pied ne saute : en vol, mesuré à 0,093 m par tick au plus ; le saut était de 0,3 à 0,65 m.
+    assert!(saut < 0.15, "un pied a sauté de {saut} m en un tick");
+}

@@ -145,15 +145,26 @@ def ecrire(nom, glb, contenu):
                                              encoding="utf-8", newline="\n")
 
 
+#: Minecraft assoit le joueur 0,35 bloc au-dessus du point du siège (son décalage de monture, voir le mannequin
+#: d'ADR-177) : le point est 0,35 sous le dessus du tronc, pour que ses hanches y soient. Sur le dessus même, il flottait
+#: 0,35 bloc au-dessus des deux marcheurs (film du 2026-12-17).
+DECALAGE_MONTURE = 0.35
+
+
+def siege(demi_tronc, z):
+    """Le point du siège : sur l'axe, à ``z``, 0,35 sous le dessus du tronc."""
+    return (0.0, round(demi_tronc[1] - DECALAGE_MONTURE, 6), z)
+
+
 def main():
-    ecrire("quadruped", modele(0.8, (0.4, 0.15, 0.6), (0.0, 0.15, 0.1), QUADRUPEDE),
+    ecrire("quadruped", modele(0.8, (0.4, 0.15, 0.6), siege((0.4, 0.15, 0.6), 0.1), QUADRUPEDE),
            definition("quadruped", 200.0, QUADRUPEDE, [
                {"name": "marche", "max_speed": 1.0, "period": 1.0, "duty": 0.75, "lift": 0.15,
                 "phase": {"av_g": 0.0, "av_d": 0.5, "ar_g": 0.75, "ar_d": 0.25}},
                {"name": "trot", "max_speed": 2.5, "period": 0.6, "duty": 0.5, "lift": 0.15,
                 "phase": {"av_g": 0.0, "av_d": 0.5, "ar_g": 0.5, "ar_d": 0.0}},
            ], 5.0))
-    ecrire("biped", modele(0.9, (0.25, 0.25, 0.18), (0.0, 0.25, 0.0), BIPEDE),
+    ecrire("biped", modele(0.9, (0.25, 0.25, 0.18), siege((0.25, 0.25, 0.18), 0.0), BIPEDE),
            definition("biped", 80.0, BIPEDE, [
                {"name": "marche", "max_speed": 0.8, "period": 0.8, "duty": 0.6, "lift": 0.1,
                 "phase": {"g": 0.0, "d": 0.5}},

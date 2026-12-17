@@ -11,12 +11,12 @@ use crate::body::BodyId;
 use crate::world::state::{FootSnapshot, LegsSnapshot};
 use ax_math::{Mat3, Quat, Vec3};
 use ax_model::dm::handle::Handle;
-use ax_model::dm::vehicle::{GaitDesc, LegsDesc, VehicleInput, MAX_GAITS};
+use ax_model::dm::vehicle::{GaitDesc, LegsDesc, VehicleInput, MAX_GAITS, MAX_LEGS};
 use ax_vehicle::balance;
 use ax_vehicle::legs::{
-    accept_foothold, advance_phase, chain_lengths, foot_target, leg_phase, rotation_between,
-    select_gait, solve_chain, stage, swing_point, ChainError, FootholdRefusal, LegStage,
-    CHAIN_ITERATIONS,
+    accept_foothold, advance_phase, chain_lengths, fit_stride, foot_target, hip_travel, leg_phase,
+    match_phase, rotation_between, select_gait, solve_chain, stage, swing_origin, swing_point,
+    ChainError, FootholdRefusal, LegStage, CHAIN_ITERATIONS, GAIT_SWITCH_TOLERANCE,
 };
 use rapier3d::prelude::{
     ActiveHooks, Collider, ColliderHandle, QueryFilter as RapierQueryFilter, QueryFilterFlags, Ray,
@@ -590,19 +590,20 @@ impl PhysicsWorld {
         for (speed, gait) in speeds.iter_mut().zip(gaits) {
             *speed = gait.max_speed;
         }
+        let before = walker.gait;
         walker.gait = (!gaits.is_empty())
             .then(|| select_gait(&speeds[..gaits.len()], walker.gait, wanted.length()));
-        let gait = walker.gait.map(|rank| gaits[rank]);
+        let legs = walker.feet.len().min(MAX_LEGS);
 
-        // D3 : sans commande, le cycle s'arrête quand tous les pieds sont chez eux.
+        // D3 : sans commande, le cycle s'arrête quand tous les pieds sont posés chez eux. Un pied chez lui ne refait pas
+        // de pas (tranche 5) : celui qui se levait, sa cible chez lui, se reposait au sous-pas suivant, sautant de sa
+        // levée à sa cible.
         let neutral_of = |leg: usize, hip_ground: Vec3| {
             let stance = desc.legs[leg].stance;
             hip_ground + right * stance[0] - forward * stance[1]
         };
-        if commanded {
-            walker.resting = false;
-        } else if !walker.resting {
-            let home = (0..walker.feet.len()).all(|leg| {
+        let home: Vec<bool> = (0..walker.feet.len())
+            .map(|leg| {
                 let Some(body) = self.inner.bodies.get(walker.carriers[leg]) else {
                     return true;
                 };
@@ -610,11 +611,63 @@ impl PhysicsWorld {
                 let hip = pose.translation + pose.rotation * walker.hips[leg];
                 let neutral = neutral_of(leg, hip - up * walker.rest_heights[leg]);
                 let foot = &walker.feet[leg];
-                let point = if foot.stance { foot.foot } else { foot.target };
-                horizontal(point - neutral, up).length() <= REST_TOLERANCE
+                foot.stance
                     && (foot.on_ground || walker.landing[leg])
-            });
-            walker.resting = home;
+                    && horizontal(foot.foot - neutral, up).length() <= REST_TOLERANCE
+            })
+            .collect();
+        // Tranche 5 : le cycle reprend, au départ comme au changement d'allure, à la phase de l'allure où les pattes sont
+        // le plus près de ce qu'elles font (`match_phase`). Posé, un pied sous sa hanche est au milieu de son appui. Un
+        // changement d'allure dont l'écart dépasse `GAIT_SWITCH_TOLERANCE` attend : l'allure d'avant tient.
+        if let (Some(rank), false) = (walker.gait, walker.resting && !commanded) {
+            let next = gaits[rank];
+            let current: Option<Vec<LegStage>> = if walker.resting {
+                Some(vec![LegStage::Stance { progress: 0.5 }; legs])
+            } else {
+                before.filter(|&b| b != rank).map(|b| {
+                    let old = gaits[b];
+                    (0..legs)
+                        .map(|leg| {
+                            let was = stage(leg_phase(walker.phase, old.phase[leg]), old.duty);
+                            match (walker.feet[leg].stance, was) {
+                                (true, LegStage::Stance { .. })
+                                | (false, LegStage::Swing { .. }) => was,
+                                (true, LegStage::Swing { .. }) => {
+                                    LegStage::Stance { progress: 0.5 }
+                                }
+                                (false, LegStage::Stance { .. }) => {
+                                    LegStage::Swing { progress: 0.5 }
+                                }
+                            }
+                        })
+                        .collect()
+                })
+            };
+            if let Some(current) = current {
+                let (phase, cost) = match_phase(&next.phase[..legs], next.duty, &current);
+                if walker.resting || cost <= GAIT_SWITCH_TOLERANCE {
+                    walker.phase = phase;
+                    // Un pied en vol qui le reste garde sa place : son point de levée suit le nouvel avancement.
+                    for leg in 0..legs {
+                        let foot = walker.feet[leg];
+                        if let (false, LegStage::Swing { progress }) = (
+                            foot.stance,
+                            stage(leg_phase(phase, next.phase[leg]), next.duty),
+                        ) {
+                            walker.liftoff[leg] =
+                                swing_origin(foot.foot, foot.target, progress, next.lift, up);
+                        }
+                    }
+                } else {
+                    walker.gait = before;
+                }
+            }
+        }
+        let gait = walker.gait.map(|rank| gaits[rank]);
+        if commanded {
+            walker.resting = false;
+        } else if !walker.resting {
+            walker.resting = home.iter().all(|&h| h);
         }
         if let (Some(gait), false) = (gait, walker.resting) {
             walker.phase = advance_phase(walker.phase, dt, gait.period);
@@ -638,7 +691,7 @@ impl PhysicsWorld {
         let wet = vehicle.wet;
 
         // Chaque patte : son étape, ses transitions, son pied.
-        for leg in 0..walker.feet.len() {
+        for (leg, &at_home) in home.iter().enumerate() {
             let Some(body) = self.inner.bodies.get(walker.carriers[leg]) else {
                 continue;
             };
@@ -674,22 +727,82 @@ impl PhysicsWorld {
                 }
                 _ => true,
             };
-            let in_stance = phase_stance;
-            let was_stance = walker.feet[leg].stance;
-            if let (true, false, Some(gait)) = (was_stance, in_stance, gait) {
-                // Lever : le placement (D2), admis par un rayon, sinon un pas plus court, sinon le même point.
-                let velocity = horizontal(body.velocity_at_point(hip), up);
-                let desired = horizontal(wanted + spin.cross(hip - com), up);
-                let planned = foot_target(
-                    neutral,
+            let in_stance = phase_stance || (!commanded && at_home);
+            // D2 : le placement, relatif au sol sous la hanche, quand il reste `1 − flown` du vol. Il vaut pour la hanche
+            // au moment où le pied se pose, et à sa vitesse d'alors : pendant le vol, elle va vers la vitesse voulue, à
+            // l'accélération que le frottement du sol permet. Le pied doit ensuite rester à portée de toute la foulée de
+            // l'appui (tranche 5 : posé trop en arrière pour accélérer, ou trop en avant pour freiner, il sortait de
+            // portée avant la levée et sautait sous la hanche).
+            let velocity = horizontal(body.velocity_at_point(hip), up);
+            let desired = horizontal(wanted + spin.cross(hip - com), up);
+            let accel = walker.friction[leg].max(0.0) * g;
+            let rest = walker.rest_heights[leg];
+            let reach = walker.reaches[leg];
+            // La portée horizontale de la patte, la hanche à `height` au-dessus du pied (au moins sa hauteur de repos).
+            let radius_at = |height: f32| {
+                let height = height.max(rest);
+                (reach * reach - height * height).max(0.0).sqrt()
+            };
+            let plan = |gait: GaitDesc, flown: f32, radius: f32| {
+                let stance_time = gait.duty * gait.period;
+                let (advance, landing_velocity) = hip_travel(
                     velocity,
                     desired,
-                    gait.duty * gait.period,
-                    walker.rest_heights[leg],
-                    g,
-                ) + desired * ((1.0 - gait.duty) * gait.period);
-                // Le placement vaut pour la hanche au moment où le pied se pose : elle aura avancé, pendant le vol, de
-                // la vitesse voulue.
+                    accel,
+                    (1.0 - flown) * (1.0 - gait.duty) * gait.period,
+                );
+                let (stride, _) = hip_travel(landing_velocity, desired, accel, stance_time);
+                let offset = fit_stride(
+                    foot_target(neutral, landing_velocity, desired, stance_time, rest, g),
+                    stride,
+                    radius,
+                );
+                (advance, stride, advance + offset)
+            };
+            // Un point d'appui à `offset` du sol sous la hanche, cherché par un rayon, et son verdict (Q3).
+            let probe = |offset: Vec3| {
+                let origin = hip_ground + offset + up * spec.step_height;
+                let length = 2.0 * spec.step_height + RAY_MARGIN;
+                let hit = pipeline.cast_ray_and_get_normal(&Ray::new(origin, -up), length, true);
+                let found = hit.map(|(collider, hit)| {
+                    // Un rayon né dans un solide : un mur plus haut que le pas.
+                    let point = origin - up * hit.time_of_impact;
+                    let normal = if hit.time_of_impact > 0.0 && hit.normal.length_squared() > 0.5 {
+                        hit.normal
+                    } else {
+                        Vec3::ZERO
+                    };
+                    (collider, point, normal)
+                });
+                let (friction, ground) = found.map_or((1.0, None), |(collider, point, _)| {
+                    self.foot_ground(collider, point, wet)
+                });
+                let verdict = match found {
+                    Some((_, _, normal)) if normal == Vec3::ZERO => Err(FootholdRefusal::TooHigh),
+                    Some((_, point, normal)) => accept_foothold(
+                        hip_ground,
+                        Some((point, normal)),
+                        up,
+                        spec.step_height,
+                        friction,
+                    ),
+                    None => Err(FootholdRefusal::NoGround),
+                };
+                (
+                    found.map(|(_, point, _)| (point, friction, ground)),
+                    verdict,
+                )
+            };
+            let was_stance = walker.feet[leg].stance;
+            if let (true, false, Some(gait)) = (was_stance, in_stance, gait) {
+                // Lever : le placement (D2), admis par un rayon, sinon un pas plus court, sinon le même point. Le vol qui
+                // reste : tout le vol d'un pas, moins ce qu'une reprise du cycle (départ, changement d'allure) en a déjà
+                // passé.
+                let flown = match stage(leg_phase(walker.phase, gait.phase[leg]), gait.duty) {
+                    LegStage::Swing { progress } => progress,
+                    LegStage::Stance { .. } => 0.0,
+                };
+                let (_, _, planned) = plan(gait, flown, radius_at(rest));
                 let foot = walker.feet[leg].foot;
                 walker.liftoff[leg] = foot;
                 let mut first: Option<FootholdRefusal> = None;
@@ -698,41 +811,11 @@ impl PhysicsWorld {
                     .into_iter()
                     .enumerate()
                 {
-                    let origin = hip_ground + offset + up * spec.step_height;
-                    let length = 2.0 * spec.step_height + RAY_MARGIN;
-                    let hit =
-                        pipeline.cast_ray_and_get_normal(&Ray::new(origin, -up), length, true);
-                    let found = hit.map(|(collider, hit)| {
-                        // Un rayon né dans un solide : un mur plus haut que le pas.
-                        let point = origin - up * hit.time_of_impact;
-                        let normal =
-                            if hit.time_of_impact > 0.0 && hit.normal.length_squared() > 0.5 {
-                                hit.normal
-                            } else {
-                                Vec3::ZERO
-                            };
-                        (collider, point, normal)
-                    });
-                    let (friction, ground) = found.map_or((1.0, None), |(collider, point, _)| {
-                        self.foot_ground(collider, point, wet)
-                    });
-                    let verdict = match found {
-                        Some((_, _, normal)) if normal == Vec3::ZERO => {
-                            Err(FootholdRefusal::TooHigh)
-                        }
-                        Some((_, point, normal)) => accept_foothold(
-                            hip_ground,
-                            Some((point, normal)),
-                            up,
-                            spec.step_height,
-                            friction,
-                        ),
-                        None => Err(FootholdRefusal::NoGround),
-                    };
+                    let (found, verdict) = probe(offset);
                     match verdict {
                         Ok(()) => {
-                            if let Some((_, point, _)) = found {
-                                chosen = Some((point, friction, ground));
+                            if found.is_some() {
+                                chosen = found;
                             }
                             if attempt == 0 {
                                 walker.feet[leg].refused = None;
@@ -789,6 +872,9 @@ impl PhysicsWorld {
                     }
                     None => {}
                 }
+                // Un vol qui commence en cours (reprise du cycle) part d'où est le pied.
+                walker.liftoff[leg] =
+                    swing_origin(foot, walker.feet[leg].target, flown, gait.lift, up);
                 walker.feet[leg].stance = false;
                 walker.feet[leg].on_ground = false;
             } else if !was_stance && in_stance {
@@ -799,6 +885,37 @@ impl PhysicsWorld {
                 foot.on_ground = walker.landing[leg];
                 walker.ground[leg] = walker.target_ground[leg];
                 walker.ground_local[leg] = walker.target_local[leg];
+            }
+            if let (false, true, Some(gait)) = (walker.feet[leg].stance, walker.landing[leg], gait)
+            {
+                // En vol, la commande a pu changer depuis la levée (tranche 5 : un trot ralenti au pas en plein vol
+                // posait le pied hors de portée, et la patte le lâchait aussitôt). Si la cible, vue de la hanche à la
+                // pose, ne tient plus la foulée qui suit à `REST_TOLERANCE` près, le placement se refait, et remplace la
+                // cible s'il est admis du premier coup. Hors de ce cas, la cible ne bouge pas : refaire le placement à
+                // chaque sous-pas faisait rebondir le corps (mesuré : la hanche à 0,96 m du pied pour 0,7). Le point de
+                // levée se décale pour que le pied, au même avancement, reste où il est : aucun saut en vol.
+                if let LegStage::Swing { progress } =
+                    stage(leg_phase(walker.phase, gait.phase[leg]), gait.duty)
+                {
+                    let target = walker.feet[leg].target;
+                    // Le corps qui tangue (un freinage lève l'arrière) retire de la portée : vue de la hanche d'alors.
+                    let radius = radius_at((hip - target).dot(up));
+                    let (advance, stride, planned) = plan(gait, progress, radius);
+                    let landing = horizontal(target - hip_ground - advance, up);
+                    if progress < 1.0
+                        && (fit_stride(landing, stride, radius) - landing).length() > REST_TOLERANCE
+                    {
+                        if let (Some((point, friction, ground)), Ok(())) = probe(planned) {
+                            walker.liftoff[leg] += (target - point) * (progress / (1.0 - progress));
+                            walker.feet[leg].target = point;
+                            walker.friction[leg] = friction;
+                            walker.target_ground[leg] = ground;
+                            walker.target_local[leg] = ground
+                                .and_then(|handle| self.inner.bodies.get(handle))
+                                .map_or(point, |body| to_frame(body, point));
+                        }
+                    }
+                }
             }
             let foot = &mut walker.feet[leg];
             if !foot.stance {
@@ -813,8 +930,9 @@ impl PhysicsWorld {
                 continue;
             }
             if foot.on_ground && (hip - foot.foot).length() > walker.reaches[leg] * REACH_SLACK {
-                // Hors de portée : la patte lâche son appui. Défaut ouvert (ADR-219, tranche 4) : la recherche qui suit
-                // repose aussitôt le pied sous la hanche, un saut de 0,65 m en un tick, vu au trot et au départ.
+                // Hors de portée : la patte lâche son appui, et la recherche qui suit repose le pied sous la hanche. Un
+                // dernier recours : le placement tient la foulée à portée (tranche 5) ; il sert encore quand le corps monte
+                // au-dessus de son pied (une marche, un bord, un trot sans équilibre).
                 foot.on_ground = false;
             }
             if !foot.on_ground {

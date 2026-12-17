@@ -390,6 +390,137 @@ pub fn foot_target(
     target
 }
 
+/// Le nombre de phases que [`match_phase`] essaie, également réparties sur le cycle.
+pub const PHASE_CANDIDATES: u32 = 64;
+
+/// La plus grande part de vol qu'un changement d'allure peut couper (voir [`match_phase`]) : un pied en vol que la nouvelle
+/// phase met en appui se pose aussitôt à sa cible, et saute de ce qui lui restait de vol. Au-delà, l'allure d'avant tient
+/// encore, le temps que ses pattes arrivent au bout de leur étape. Choix de la tranche 5 d'ADR-219 : du pas au trot
+/// d'exemple comme du trot au pas, une phase coupe moins de 5 % à chaque demi-cycle.
+pub const GAIT_SWITCH_TOLERANCE: f32 = 0.05;
+
+/// Ce que coûte à une patte de passer de l'étape `from` à l'étape `to`, en fraction d'étape : `(coupe, écart)`. La coupe
+/// est la part de vol d'un pied qui se pose avant sa cible ; l'écart, un appui qui recule (son pied fera plus de chemin
+/// derrière la hanche que son placement ne l'a prévu), ou un vol qui commence en cours ou saute en avant (le pied aura
+/// moins de temps pour son pas, sans sauter : son point de levée suit).
+fn stage_cost(from: LegStage, to: LegStage) -> (f32, f32) {
+    match (from, to) {
+        (LegStage::Stance { progress: a }, LegStage::Stance { progress: b }) => {
+            (0.0, (a - b).max(0.0))
+        }
+        (LegStage::Swing { progress: a }, LegStage::Stance { .. }) => (1.0 - a, 0.0),
+        (LegStage::Stance { .. }, LegStage::Swing { progress: b }) => (0.0, b),
+        (LegStage::Swing { progress: a }, LegStage::Swing { progress: b }) => {
+            (0.0, (b - a).max(0.0))
+        }
+    }
+}
+
+/// La phase d'une allure où reprendre le cycle (ADR-219 D3, tranche 5), et la plus grande part de vol qu'elle coupe : au
+/// départ d'un marcheur qui se tenait, et au changement d'allure. `current` dit où en est chaque patte. Parmi
+/// [`PHASE_CANDIDATES`] phases, celle dont la plus grande coupe est la plus petite, puis le plus grand écart, puis la
+/// somme des écarts, puis la première (voir `stage_cost`). Au départ, un pied posé sous sa hanche est au milieu de son
+/// appui (0,5) : reprendre là où une patte commence son appui lui ferait faire tout l'appui derrière la hanche (au pas
+/// d'exemple, 0,7 m de foulée pour 0,57 m de portée). Au changement d'allure, garder la phase d'avant allonge un appui en
+/// cours ou coupe un vol sans que le pied ait été posé ou levé pour cela. `offsets` : le décalage de chaque patte.
+#[must_use]
+pub fn match_phase(offsets: &[f32], duty: f32, current: &[LegStage]) -> (f32, f32) {
+    let mut best = (f32::INFINITY, f32::INFINITY, f32::INFINITY, 0.0f32);
+    for step in 0..PHASE_CANDIDATES {
+        let phase = step as f32 / PHASE_CANDIDATES as f32;
+        let (mut cut, mut worst, mut total) = (0.0f32, 0.0f32, 0.0f32);
+        for (&offset, &now) in offsets.iter().zip(current) {
+            let (c, gap) = stage_cost(now, stage(leg_phase(phase, offset), duty));
+            cut = cut.max(c);
+            worst = worst.max(gap);
+            total += gap;
+        }
+        if (cut, worst, total) < (best.0, best.1, best.2) {
+            best = (cut, worst, total, phase);
+        }
+    }
+    (best.3, best.0)
+}
+
+/// Le point de levée d'où l'arc de [`swing_point`] passe par `foot` à l'avancement `progress` vers `to` : un vol qui
+/// commence en cours (reprise du cycle) ou dont la cible change (placement refait) garde le pied où il est, sans saut. À
+/// l'avancement 1 ou au-delà, le pied lui-même.
+#[must_use]
+pub fn swing_origin(foot: Vec3, to: Vec3, progress: f32, lift: f32, up: Vec3) -> Vec3 {
+    if progress.is_nan() || progress >= 1.0 {
+        return foot;
+    }
+    let s = if progress > 0.0 { progress } else { 0.0 };
+    let lift = if lift > 0.0 { lift } else { 0.0 };
+    let arc = up * (lift * 4.0 * s * (1.0 - s));
+    (foot - to * s - arc) / (1.0 - s)
+}
+
+/// Le chemin de la hanche pendant `time` secondes (ADR-219 D2, tranche 5) : partie à la vitesse `velocity`, elle va vers
+/// la vitesse voulue `desired` à l'accélération `max_accel` au plus (le soutien la pousse, borné par le frottement du sol),
+/// puis la tient. Rend son déplacement et sa vitesse à la fin. Sans accélération possible, ou sans temps, elle garde sa
+/// vitesse. Le placement s'en sert deux fois : pour la hanche au moment où le pied se pose (le vol), et pour le chemin
+/// qu'elle fera au-dessus du pied posé (l'appui).
+#[must_use]
+pub fn hip_travel(velocity: Vec3, desired: Vec3, max_accel: f32, time: f32) -> (Vec3, Vec3) {
+    if time.is_nan() || time <= 0.0 {
+        return (Vec3::ZERO, velocity);
+    }
+    let gap = desired - velocity;
+    let size = gap.length();
+    if max_accel.is_nan() || max_accel <= 0.0 || size == 0.0 {
+        return (velocity * time, velocity);
+    }
+    let reach = size / max_accel;
+    if reach >= time {
+        let end = velocity + gap * (max_accel * time / size);
+        return ((velocity + end) * (0.5 * time), end);
+    }
+    (
+        (velocity + desired) * (0.5 * reach) + desired * (time - reach),
+        desired,
+    )
+}
+
+/// Le point où poser un pied pour qu'il reste à portée tout l'appui (ADR-219 D2, tranche 5) : `offset` est le point voulu,
+/// horizontal, relatif au sol sous la hanche au moment de la pose ; `stride` le chemin horizontal de la hanche pendant
+/// l'appui ; `radius` la portée horizontale de la patte. Le pied posé en `p` se retrouve, à la levée, en `p − stride`
+/// sous la hanche : les deux doivent tenir dans `radius`. Rend `offset` s'il tient, sinon le point admis le plus proche
+/// en gardant d'abord l'écart latéral ; si la foulée dépasse deux fois la portée, le milieu de la foulée, le moins
+/// mauvais. Un rayon qui n'est pas positif rend `offset`.
+#[must_use]
+pub fn fit_stride(offset: Vec3, stride: Vec3, radius: f32) -> Vec3 {
+    if radius.is_nan() || radius <= 0.0 {
+        return offset;
+    }
+    let length = stride.length();
+    if length == 0.0 {
+        let size = offset.length();
+        return if size > radius {
+            offset * (radius / size)
+        } else {
+            offset
+        };
+    }
+    let along_axis = stride / length;
+    if length >= 2.0 * radius {
+        return stride * 0.5;
+    }
+    let along = offset.dot(along_axis);
+    let mut side = offset - along_axis * along;
+    // Le plus grand écart latéral qui laisse encore place à la foulée : `√(r² − (L/2)²)`.
+    let half = 0.5 * length;
+    let side_room = (radius * radius - half * half).sqrt();
+    let side_size = side.length();
+    if side_size > side_room {
+        side *= side_room / side_size;
+    }
+    let room = (radius * radius - side.length_squared()).max(0.0).sqrt();
+    // Sans `clamp` : arrondi, `length − room` peut dépasser `room` d'un ulp.
+    let along = along.max(length - room).min(room);
+    along_axis * along + side
+}
+
 /// Pourquoi un point d'appui est refusé (ADR-219 D2, Q3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FootholdRefusal {

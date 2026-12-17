@@ -20,6 +20,11 @@ Definition of Done (PARTIE 37.3).
   (par défaut `exited(…, "switched")` puis `entered`). Une place que la reliure change, et un passager qui trouve son
   siège après la compilation de sa definition, sont dits aussi ; l'occupant que la reliure éjecte faute de place reçoit
   enfin `exited(…, "ejected")` (ADR-174, amendement A179).
+- Un pied posé de marcheur ne saute plus : le quadrupède d'exemple en avançait un de 0,58 à 0,65 m en un tick au départ
+  et au passage au trot. Le pied se pose pour rester à portée de toute sa foulée, à la vitesse que la hanche aura à la
+  pose ; le cycle reprend, au départ et au changement d'allure, à la phase qui va aux pattes, et un changement qui
+  couperait un pas en vol attend ; à l'arrêt, un pied déjà chez lui ne refait pas de pas (ADR-219, amendement A151).
+- Les passagers du quadrupède et du bipède d'exemple sont assis sur le tronc, et non plus 0,35 bloc au-dessus.
 - Le pilote de la moto d'exemple enfourche sa selle : vu de dos, une jambe sortait à l'horizontale sur le côté. Les
   jambes de `ride` descendent vers l'avant de part et d'autre de la selle et ne suivent plus le buste penché ; la moto
   pose son pilote sur la selle et non 0,33 bloc au-dessus. Tout occupant est dessiné face à l'avant de son siège :

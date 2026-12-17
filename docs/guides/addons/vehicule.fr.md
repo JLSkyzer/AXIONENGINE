@@ -582,6 +582,13 @@ permet : sur la glace, il patine. Un pas vers un point trop haut, trop bas, trop
 marcheur cherche un pas plus court, et sinon s'arrête dans ce sens. Sans commande, ses pieds reviennent sous lui et il
 se tient. Un pied posé sur un bateau ou un autre véhicule le suit.
 
+**Un pied posé ne glisse pas.** Chaque pied se pose pour rester à portée de la hanche pendant tout son appui : la
+portée horizontale d'une patte est `√(L² − h²)`, `L` sa longueur tendue et `h` la hauteur de la hanche au repos, et la
+foulée d'une allure vaut sa vitesse maximale fois `duty` fois `period`. Gardez la foulée sous deux fois la portée,
+avec de la marge : le quadrupède d'exemple a 0,57 bloc de portée pour 0,75 de foulée. Au départ et au changement
+d'allure, le cycle reprend à la phase qui va aux pieds ; un changement d'allure attend, au plus un demi-cycle, de ne
+couper aucun pas en vol.
+
 **Ses jambes touchent.** Un collider porté par le node où commence un segment, ou par un enfant de ce node hors de la
 chaîne, suit la jambe : modelez-le le long de l'axe Y du segment. Il ne pèse rien de plus, et le pied ne porte que par
 le moteur, pas par son collider.

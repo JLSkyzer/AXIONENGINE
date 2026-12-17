@@ -577,6 +577,12 @@ A step toward a point too high, too low, too steep or over a drop is refused; th
 otherwise stops in that direction. Without input, its feet come back under it and it stands. A foot planted on a boat
 or another vehicle follows it.
 
+**A planted foot does not slide.** Each foot lands so as to stay within the hip's reach for its whole stance: a leg's
+horizontal reach is `√(L² − h²)`, `L` its stretched length and `h` the hip height at rest, and a gait's stride is its
+top speed times `duty` times `period`. Keep the stride under twice the reach, with a margin: the example quadruped has
+0.57 blocks of reach for a 0.75 stride. On setting off and on a gait change, the cycle resumes at the phase that suits
+the feet; a gait change waits, at most half a cycle, until it cuts no step in flight.
+
 **Its legs collide.** A collider carried by the node where a segment starts, or by a child of that node outside the
 chain, follows the leg: model it along the segment's Y axis. It adds no mass, and the foot carries only through the
 engine, not through its collider.

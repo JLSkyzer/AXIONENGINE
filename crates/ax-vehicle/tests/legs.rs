@@ -6,12 +6,16 @@
 //!
 //! T-372 : le cycle (D3) : phase, appui et vol, arc du pied, allure choisie avec hystérésis, placement du pied (D2) et
 //! refus d'un point d'appui.
+//!
+//! T-402 (tranche 5, amendement A151) : le chemin de la hanche, la foulée tenue à portée, la phase où reprendre le cycle
+//! et le point de levée d'un vol repris.
 
 use ax_math::{Quat, Vec3};
 use ax_vehicle::legs::{
-    accept_foothold, advance_phase, chain_lengths, foot_target, leg_phase, rotation_between,
-    select_gait, solve_chain, solve_two_bone, stage, swing_point, ChainError, FootholdRefusal,
-    LegStage, CHAIN_ITERATIONS, GAIT_HYSTERESIS, MAX_SEGMENTS,
+    accept_foothold, advance_phase, chain_lengths, fit_stride, foot_target, hip_travel, leg_phase,
+    match_phase, rotation_between, select_gait, solve_chain, solve_two_bone, stage, swing_origin,
+    swing_point, ChainError, FootholdRefusal, LegStage, CHAIN_ITERATIONS, GAIT_HYSTERESIS,
+    GAIT_SWITCH_TOLERANCE, MAX_SEGMENTS,
 };
 
 const EPS: f32 = 1.0e-5;
@@ -407,4 +411,136 @@ fn t372_un_point_d_appui_se_refuse_en_le_nommant() {
         accept_foothold(sol, Some((sol, douce)), haut, 1.0, 0.1),
         Err(FootholdRefusal::TooSteep)
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// T-402 : la foulée à portée et la reprise du cycle
+// ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn t402_la_hanche_va_vers_la_vitesse_voulue_a_l_acceleration_permise() {
+    let voulue = Vec3::new(0.0, 0.0, -2.0);
+    // Atteinte en 0,25 s à 8 m/s² : 0,25 m d'accélération, puis 0,25 s à 2 m/s.
+    let (chemin, fin) = hip_travel(Vec3::ZERO, voulue, 8.0, 0.5);
+    assert!(
+        (chemin - Vec3::new(0.0, 0.0, -0.75)).length() < EPS,
+        "{chemin:?}"
+    );
+    assert_eq!(fin, voulue);
+    // Pas atteinte : accélérée tout du long.
+    let (chemin, fin) = hip_travel(Vec3::ZERO, voulue, 2.0, 0.5);
+    assert!(
+        (chemin - Vec3::new(0.0, 0.0, -0.25)).length() < EPS,
+        "{chemin:?}"
+    );
+    assert!((fin - Vec3::new(0.0, 0.0, -1.0)).length() < EPS, "{fin:?}");
+    // Freinée de même, et sans accélération possible ni temps : elle garde sa vitesse.
+    let (chemin, _) = hip_travel(voulue, Vec3::ZERO, 8.0, 0.5);
+    assert!(
+        (chemin - Vec3::new(0.0, 0.0, -0.25)).length() < EPS,
+        "{chemin:?}"
+    );
+    assert_eq!(
+        hip_travel(voulue, Vec3::ZERO, 0.0, 0.5),
+        (voulue * 0.5, voulue)
+    );
+    assert_eq!(
+        hip_travel(voulue, Vec3::ZERO, 8.0, 0.0),
+        (Vec3::ZERO, voulue)
+    );
+}
+
+#[test]
+fn t402_le_pied_se_pose_pour_rester_a_portee_de_toute_la_foulee() {
+    let foulee = Vec3::new(0.0, 0.0, -0.7);
+    let portee = 0.57;
+    // Ce qui tient est rendu tel quel.
+    let voulu = Vec3::new(0.0, 0.0, -0.35);
+    assert_eq!(fit_stride(voulu, foulee, portee), voulu);
+    // Trop en arrière pour accélérer : avancé juste assez pour que la levée soit à portée.
+    let p = fit_stride(Vec3::new(0.0, 0.0, 0.2), foulee, portee);
+    assert!(((p - foulee).length() - portee).abs() < EPS, "{p:?}");
+    assert!(p.length() <= portee + EPS);
+    // Trop en avant pour freiner : ramené à la portée.
+    let p = fit_stride(Vec3::new(0.0, 0.0, -0.9), foulee, portee);
+    assert!((p.length() - portee).abs() < EPS, "{p:?}");
+    // De côté : l'écart latéral est gardé tant qu'il laisse la place à la foulée, puis borné.
+    let p = fit_stride(Vec3::new(0.1, 0.0, -0.35), foulee, portee);
+    assert!((p - Vec3::new(0.1, 0.0, -0.35)).length() < EPS, "{p:?}");
+    let p = fit_stride(Vec3::new(0.9, 0.0, -0.35), foulee, portee);
+    assert!(
+        p.length() <= portee + EPS && (p - foulee).length() <= portee + EPS,
+        "{p:?}"
+    );
+    // Une foulée plus longue que deux portées : son milieu ; sans foulée : la portée seule.
+    assert_eq!(fit_stride(voulu, foulee * 2.0, portee), foulee);
+    assert!(
+        (fit_stride(Vec3::new(1.0, 0.0, 0.0), Vec3::ZERO, portee).length() - portee).abs() < EPS
+    );
+    assert_eq!(fit_stride(voulu, foulee, 0.0), voulu);
+}
+
+/// Les allures du quadrupède d'exemple : (décalages, appui).
+const PAS: ([f32; 4], f32) = ([0.0, 0.5, 0.75, 0.25], 0.75);
+const TROT: ([f32; 4], f32) = ([0.0, 0.5, 0.5, 0.0], 0.5);
+
+fn etapes(phase: f32, (decalages, appui): ([f32; 4], f32)) -> Vec<LegStage> {
+    decalages
+        .iter()
+        .map(|&d| stage(leg_phase(phase, d), appui))
+        .collect()
+}
+
+#[test]
+fn t402_au_depart_aucune_patte_ne_commence_tout_son_appui_sous_la_hanche() {
+    // Posé, chaque pied est sous sa hanche : au milieu de son appui.
+    let poses = vec![LegStage::Stance { progress: 0.5 }; 4];
+    for allure in [PAS, TROT] {
+        let (phase, coupe) = match_phase(&allure.0, allure.1, &poses);
+        assert_eq!(coupe, 0.0);
+        for etape in etapes(phase, allure) {
+            match etape {
+                // Au pas d'exemple, garder la phase 0 donnait un appui à 0 : 0,75 s de foulée devant soi.
+                LegStage::Stance { progress } => assert!(progress > 0.1, "{phase} : {etape:?}"),
+                // Un vol qui reprend en cours garde au moins la moitié de son temps.
+                LegStage::Swing { progress } => assert!(progress <= 0.5, "{phase} : {etape:?}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn t402_un_changement_d_allure_ne_coupe_aucun_vol() {
+    for (de, vers) in [(PAS, TROT), (TROT, PAS)] {
+        let mut changements = 0;
+        for k in 0..64 {
+            let avant = etapes(k as f32 / 64.0, de);
+            let (phase, coupe) = match_phase(&vers.0, vers.1, &avant);
+            if coupe > GAIT_SWITCH_TOLERANCE {
+                continue;
+            }
+            changements += 1;
+            for (a, b) in avant.iter().zip(etapes(phase, vers)) {
+                if let (LegStage::Swing { progress }, LegStage::Stance { .. }) = (a, b) {
+                    assert!(1.0 - progress <= GAIT_SWITCH_TOLERANCE, "{a:?} -> {b:?}");
+                }
+            }
+        }
+        // Le changement trouve sa phase au moins une fois par demi-cycle.
+        assert!(changements >= 2, "{changements}");
+    }
+}
+
+#[test]
+fn t402_un_vol_repris_part_d_ou_est_le_pied() {
+    let haut = Vec3::Y;
+    let pied = Vec3::new(0.3, 0.1, -0.2);
+    let cible = Vec3::new(0.3, 0.0, -1.0);
+    for avancement in [0.0, 0.3, 0.75] {
+        let levee = swing_origin(pied, cible, avancement, 0.15, haut);
+        let p = swing_point(levee, cible, avancement, 0.15, haut);
+        assert!((p - pied).length() < 1.0e-5, "{avancement} : {p:?}");
+        assert!((swing_point(levee, cible, 1.0, 0.15, haut) - cible).length() < 1.0e-5);
+    }
+    assert_eq!(swing_origin(pied, cible, 1.0, 0.15, haut), pied);
 }
