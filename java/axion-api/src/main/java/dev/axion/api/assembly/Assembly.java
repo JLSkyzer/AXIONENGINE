@@ -253,7 +253,8 @@ public interface Assembly {
     /**
      * {@return la vitesse maximale effective de l'assembly, sa source et, au serveur, les causes qui forcent une vitesse
      * (CAP-107, ADR-211 D1)} Elle borne la vitesse réelle de chacun de ses corps. Au client, celle que le serveur a
-     * annoncée, de source {@link dev.axion.api.physics.SpeedLimit.Source#DEFAULT} et sans causes. Thread : quelconque.
+     * annoncée, de source {@link dev.axion.api.physics.SpeedLimit.Source#DEFAULT} et sans causes. Thread : au serveur,
+     * autoritatif uniquement (R-1755), {@link IllegalStateException} ailleurs ; au client, quelconque.
      */
     default dev.axion.api.physics.SpeedLimit speedLimit() {
         return new dev.axion.api.physics.SpeedLimit(dev.axion.api.physics.SpeedLimit.DEFAULT,
@@ -276,6 +277,19 @@ public interface Assembly {
      */
     default void forceMaxSpeed(String cause, double metresPerSecond) {
         throw new UnsupportedOperationException("forceMaxSpeed : cette assembly ne règle pas sa vitesse maximale");
+    }
+
+    /**
+     * {@return la masse de l'assembly, son centre de masse et son tenseur d'inertie, ses corps dynamiques réunis (CAP-114,
+     * ADR-211 D10)} Ce que le moteur simule au dernier pas : densités ou masse déclarée, réglages d'instance compris.
+     * Vide tant que le moteur ne simule pas l'assembly, ou si elle n'a pas de corps dynamique.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur. Coût : une lecture à la frontière native.
+     *
+     * @throws IllegalStateException chez un client, ou hors du thread autoritatif
+     */
+    default java.util.Optional<dev.axion.api.physics.MassProperties> massProperties() {
+        throw new UnsupportedOperationException("massProperties : cette assembly ne dit pas sa masse");
     }
 
     /**

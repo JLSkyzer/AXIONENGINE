@@ -604,6 +604,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         pilots(stream);
         // Le gel d'abord : une impulsion du même tick pousse une assembly qu'on vient de rendre au moteur.
         freezes(stream);
+        // ADR-211 D6 : les bornes avant les vitesses imposées du même tick, corps nés ce tick compris ; sinon une vitesse
+        // imposée au-delà de l'ancienne borne y serait ramenée.
+        speeds(stream);
         velocities(stream);
         impulses(stream);
         moves(stream);
@@ -614,7 +617,6 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         wear(stream);
         weather(stream, tick);
         tune(stream, tick);
-        speeds(stream);
         export(stream);
         return stream;
     }

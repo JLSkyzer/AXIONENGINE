@@ -842,6 +842,10 @@ public final class ForgeAxionApi implements AxionApi {
         @Override
         public dev.axion.api.physics.SpeedLimit speedLimit() {
             AxionRuntime runtime = RuntimeAccess.get();
+            if (!entity.level().isClientSide()) {
+                // Au serveur, la composition lit les causes et les caches de l'instance : sur le thread autoritatif.
+                AuthoritativeThread.require();
+            }
             if (entity.level().isClientSide() || runtime == null) {
                 return new dev.axion.api.physics.SpeedLimit(entity.announcedSpeedLimit(),
                         dev.axion.api.physics.SpeedLimit.Source.DEFAULT, java.util.Map.of());
@@ -862,10 +866,19 @@ public final class ForgeAxionApi implements AxionApi {
 
         private static float[] finiteVector(Vec3 velocity, String what) {
             java.util.Objects.requireNonNull(velocity, what);
-            if (!finite(velocity)) {
-                throw new IllegalArgumentException(what + " : composante non finie " + velocity);
+            return dev.axion.physics.FiniteVelocity.floats(velocity.x, velocity.y, velocity.z, what);
+        }
+
+        @Override
+        public java.util.Optional<dev.axion.api.physics.MassProperties> massProperties() {
+            AxionEntity assembly = serverSide();
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                return java.util.Optional.empty();
             }
-            return new float[] {(float) velocity.x, (float) velocity.y, (float) velocity.z};
+            return runtime.assemblyMass(AssemblyRuntime.handleIndexOf(assembly), AssemblyRuntime.GENERATION)
+                    .map(v -> new dev.axion.api.physics.MassProperties(v[0], new Vec3(v[1], v[2], v[3]),
+                            new org.joml.Matrix3d(v[4], v[7], v[10], v[5], v[8], v[11], v[6], v[9], v[12])));
         }
 
         @Override

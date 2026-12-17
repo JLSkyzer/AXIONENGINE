@@ -706,6 +706,20 @@ class SnapshotCodecTest {
     }
 
     @Test
+    @DisplayName("ADR-211 D7 : une vitesse non finie ne s'écrit jamais large : le snapshot reste lisible")
+    void adr211VitesseNonFinieJamaisEcrite() throws MalformedPacketException {
+        for (float[] etrange : new float[][] {{Float.NaN, 400f, 0f}, {Float.POSITIVE_INFINITY, 0f, 0f},
+            {500f, Float.NEGATIVE_INFINITY, 0f}}) {
+            AssemblyState etat = AssemblyState.of(new double[] {0, 64, 0}, new float[] {0f, 0f, 0f, 1f}, etrange,
+                    new float[3], null, null, false);
+            assertFalse(etat.velocity().wide(), java.util.Arrays.toString(etrange));
+            byte[] message = new SnapshotMessage(1, 10, SnapshotMessage.DESCRIPTOR_VERSION,
+                    List.of(SnapshotMessage.Entry.full(7, etat))).encode();
+            assertEquals(1, SnapshotMessage.decode(message).entries().size(), java.util.Arrays.toString(etrange));
+        }
+    }
+
+    @Test
     @DisplayName("ADR-211 D7 : une vitesse large non finie, ou dans la pleine échelle des pas, est refusée")
     void adr211VitesseLargeHostile() throws MalformedPacketException {
         AssemblyState missile = AssemblyState.of(new double[] {0, 64, 0}, new float[] {0f, 0f, 0f, 1f},

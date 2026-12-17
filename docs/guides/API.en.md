@@ -92,7 +92,9 @@ and `all(level)` lists those of a world (CAP-114, [ADR-211](../decisions/ADR-211
 `assembly.setLinearVelocity(velocity)` and `setAngularVelocity(rotation)` impose its velocity on the next step, in world
 frame; it stays bounded by `assembly.speedLimit()` — the effective top speed, which `forceMaxSpeed(cause, m/s)` sets on
 behalf of a mod (see `PHYSICS.en.md`, "Top speed") — and by 100 rad/s for rotation. Players receive it in the next
-snapshot.
+snapshot. `assembly.massProperties()` reads what the engine simulates at the last step, its dynamic bodies together: the
+mass in kg, the centre of mass in world coordinates and the inertia tensor about it, in the world frame (empty until the
+assembly is simulated). `speedLimit()` and `massProperties()` are read on the server, on the authoritative thread.
 
 ## Listing your vehicles in your own tab
 
@@ -230,6 +232,7 @@ Physics queries.
 | `DistanceScale` | record | `@Experimental` | The distance scale of a dimension (CAP-113, ADR-207): what a craft far from everything covers in blocks is its real speed divided by the scale. |
 | `DistanceScaleSetting` | record | `@Experimental` | The distance scale in force in a dimension, and the source that set it. |
 | `FluidDensitySetting` | record | `@Experimental` | The density in force for a fluid type, and the source that set it (ADR-213). |
+| `MassProperties` | record | `@Experimental` | The mass of an assembly, its dynamic bodies together: centre of mass and inertia tensor (CAP-114, ADR-211). |
 | `PhysicsService` | interface | `@Experimental` | A mod's physics queries against assemblies. |
 | `RayExclusion` | enum | `@Experimental` | What a ray goes through when it excludes an assembly. |
 | `RayHit` | record | `@Experimental` | What a ray hit. |

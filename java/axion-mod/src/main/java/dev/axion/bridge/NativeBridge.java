@@ -169,6 +169,34 @@ public final class NativeBridge {
 
     static native int simClusters(long ctx, long dimension, byte[] out);
 
+    static native int assemblyMass(long ctx, int index, int generation, double[] out);
+
+    /** Nombre de valeurs d'{@code axion_assembly_mass} : la masse, le centre de masse (3), le tenseur d'inertie (9). */
+    public static final int ASSEMBLY_MASS_VALUES = 13;
+
+    /**
+     * {@return la masse, le centre de masse monde et le tenseur d'inertie monde, ligne par ligne, d'une assembly, ses
+     * corps dynamiques réunis (ADR-211 D10, CAP-114) ; {@code null} si le natif ne la connaît pas ou qu'elle n'a pas de
+     * corps dynamique}
+     *
+     * @param ctx jeton de contexte
+     * @param index rang du handle
+     * @param generation génération du handle
+     * @throws IllegalStateException si le natif refuse la lecture pour une autre raison
+     */
+    public static double[] assemblyMass(long ctx, int index, int generation) {
+        double[] out = new double[ASSEMBLY_MASS_VALUES];
+        CROSSINGS.increment();
+        int code = assemblyMass(ctx, index, generation, out);
+        if (code == E_INVALID_HANDLE) {
+            return null;
+        }
+        if (code != OK) {
+            throw new IllegalStateException("masse de l'assembly refusée, code " + code);
+        }
+        return out;
+    }
+
     static native int assetCompile(
             long ctx, long assetId, int format, long sourceLen, long filesLen, byte[] optionsCbor);
 

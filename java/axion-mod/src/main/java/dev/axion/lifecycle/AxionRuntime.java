@@ -1318,6 +1318,20 @@ public final class AxionRuntime {
         }
     }
 
+    /**
+     * {@return la masse, le centre de masse monde et le tenseur d'inertie monde d'une assembly, ses corps dynamiques
+     * réunis (ADR-211 D10, CAP-114) ; vide si le natif n'est pas en service ou ne la connaît pas}
+     *
+     * @param index rang de son handle
+     * @param generation génération de son handle
+     */
+    public java.util.Optional<double[]> assemblyMass(int index, int generation) {
+        if (!isOperational()) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.ofNullable(nativeApi.assemblyMass(outcome.context(), index, generation));
+    }
+
     /** {@return l'échelle des distances que le serveur a annoncée à ce client (ADR-207 D5)} */
     public dev.axion.physics.ClientDistanceScale clientDistanceScale() {
         return clientDistanceScale;

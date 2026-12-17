@@ -389,7 +389,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                 + Integer.BYTES
                 + (entry.velocity() != null ? 6 * Short.BYTES : 0)
                 // ADR-211 D7 : une vitesse large porte ses trois composantes entières après ses pas.
-                + (entry.velocity() != null && entry.velocity().wide() ? 3 * Float.BYTES : 0)
+                + (entry.velocity() != null && writesWide(entry.velocity()) ? 3 * Float.BYTES : 0)
                 + (entry.bounds() != null ? 6 * Short.BYTES : 0)
                 + (entry.bodies() != null ? bodiesSize(entry.bodies()) : 0)
                 + (entry.joints() != null
@@ -524,8 +524,9 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                 AssemblyState.Velocity v = entry.velocity();
                 // ADR-211 D7 : au-delà de la pleine échelle des pas, le pas x porte la marque WIDE_MARK, que le bornage ne
                 // produit jamais, et les trois composantes entières suivent les pas.
-                writer.i16(v.wide() ? WIDE_MARK : v.lx()).i16(v.ly()).i16(v.lz()).i16(v.ax()).i16(v.ay()).i16(v.az());
-                if (v.wide()) {
+                boolean wide = writesWide(v);
+                writer.i16(wide ? WIDE_MARK : v.lx()).i16(v.ly()).i16(v.lz()).i16(v.ax()).i16(v.ay()).i16(v.az());
+                if (wide) {
                     writer.f32(v.wx()).f32(v.wy()).f32(v.wz());
                 }
             }
@@ -701,6 +702,14 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
      * ne rend jamais (il borne à ±32 767).
      */
     static final short WIDE_MARK = Short.MIN_VALUE;
+
+    /**
+     * {@return vrai si une vitesse s'écrit large (ADR-211 D7)} Une vitesse large non finie ne s'écrit pas large : le
+     * lecteur la refuserait, et le snapshot entier avec ; ses pas, bornés, partent seuls.
+     */
+    static boolean writesWide(AssemblyState.Velocity v) {
+        return v.wide() && Float.isFinite(v.wx()) && Float.isFinite(v.wy()) && Float.isFinite(v.wz());
+    }
 
     /**
      * Les vitesses d'une entrée ; marquées larges, leurs trois composantes linéaires entières, finies et hors de la pleine

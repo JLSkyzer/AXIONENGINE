@@ -91,6 +91,15 @@ class SpeedLimitsTest {
     }
 
     @Test
+    @DisplayName("ADR-211 D1 : une vitesse que le float du natif lit comme 0 est refusée")
+    void positiveEnFloat() {
+        org.junit.jupiter.api.Assertions.assertFalse(SpeedLimit.admits(1e-50), "1e-50 vaut 0 en float");
+        assertTrue(SpeedLimit.admits(Float.MIN_VALUE), "le plus petit float positif");
+        assertThrows(IllegalArgumentException.class, () -> new ForcedSpeeds().force("mod:x", 1e-50));
+        assertThrows(IllegalArgumentException.class, () -> new SpeedCapTable().setApi("m:d", OptionalDouble.of(1e-50)));
+    }
+
+    @Test
     @DisplayName("ADR-211 D5 : le plafond de la dimension borne, il ne relève jamais")
     void plafond() {
         SpeedLimit borne = resolve(OptionalDouble.of(250), JET, Map.of(), Map.of("missiles:booster", 3400.0), 680);

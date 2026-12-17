@@ -104,6 +104,7 @@ ANGLAIS = {
     "physics/DimensionEnvironmentSetting": "The environment in force in a dimension, and the source of each of its fields.",
     "physics/DistanceScale": "The distance scale of a dimension (CAP-113, ADR-207): what a craft far from everything covers in blocks is its real speed divided by the scale.",
     "physics/DistanceScaleSetting": "The distance scale in force in a dimension, and the source that set it.",
+    "physics/MassProperties": "The mass of an assembly, its dynamic bodies together: centre of mass and inertia tensor (CAP-114, ADR-211).",
     "physics/DimensionSpeedCap": "The speed cap in force in a dimension, and the source that set it (CAP-107, ADR-211).",
     "physics/SpeedLimit": "The effective top speed of an assembly, and the source that gives it (CAP-107, ADR-211).",
     "physics/FluidDensitySetting": "The density in force for a fluid type, and the source that set it (ADR-213).",

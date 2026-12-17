@@ -1917,7 +1917,8 @@ public record AssemblyState(
         Velocity velocity = new Velocity(
                 Quantization.linear(linear[0]), Quantization.linear(linear[1]), Quantization.linear(linear[2]),
                 Quantization.angular(angular[0]), Quantization.angular(angular[1]), Quantization.angular(angular[2]));
-        if (Quantization.beyondLinearScale(linear)) {
+        if (Float.isFinite(linear[0]) && Float.isFinite(linear[1]) && Float.isFinite(linear[2])
+                && Quantization.beyondLinearScale(linear)) {
             // ADR-211 D7 : au-delà de la pleine échelle des pas, la vitesse garde ses composantes entières.
             velocity = velocity.withWide(linear);
         }

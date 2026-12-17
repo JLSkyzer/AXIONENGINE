@@ -34,7 +34,7 @@ use crate::world::{
     AttachEnd, AttachmentSpec, BirthClock, BodyReports, CellMaterials, PhysicsWorld, RebaseError,
     WorldCounters,
 };
-use ax_math::{DVec3, FloatingOrigin, Quat, Vec3};
+use ax_math::{DVec3, FloatingOrigin, Mat3, Quat, Vec3};
 use ax_model::dm::attachments::Attach;
 use ax_model::dm::debug::overlay;
 use ax_model::dm::geometry::WorldTransform;
@@ -1370,6 +1370,16 @@ impl SimDriver {
     pub fn assembly_world_ref(&self, handle: Handle) -> Option<&PhysicsWorld> {
         let (key, _) = self.routes.get(&handle_key(handle))?;
         self.dimensions.get(key).map(|sim| &sim.world)
+    }
+
+    /// La masse, le centre de masse en coordonnées monde absolues, et le tenseur d'inertie autour de lui en repère monde
+    /// d'une assembly (ADR-211 D10, CAP-114), ses corps dynamiques réunis. `None` si elle n'existe pas ou n'a pas de
+    /// corps dynamique. Lecture seule : l'état du dernier pas.
+    #[must_use]
+    pub fn assembly_mass_properties(&self, handle: Handle) -> Option<(f32, DVec3, Mat3)> {
+        let world = self.assembly_world_ref(handle)?;
+        let (mass, centre, inertia) = world.assembly_mass_properties(handle)?;
+        Some((mass, world.origin().to_world(centre), inertia))
     }
 
     /// Lance un rayon contre les seuls corps d'une assembly (ADR-158 D2), en coordonnées monde

@@ -64,12 +64,13 @@ public record SpeedLimit(double metresPerSecond, Source source, Map<String, Doub
     }
 
     /**
-     * {@return vrai si une vitesse maximale est admise : finie, dans ]0 ; {@value #MAX}] m/s}
+     * {@return vrai si une vitesse maximale est admise : dans ]0 ; {@value #MAX}] m/s, et positive une fois en
+     * {@code float}, la précision où le moteur la lit} 1e-50 vaut 0 en {@code float} : refusée.
      *
      * @param metresPerSecond la valeur
      */
     public static boolean admits(double metresPerSecond) {
-        return metresPerSecond > 0 && metresPerSecond <= MAX;
+        return metresPerSecond <= MAX && (float) metresPerSecond > 0f;
     }
 
     /**

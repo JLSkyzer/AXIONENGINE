@@ -92,7 +92,10 @@ n'importe quel monde, et `all(level)` énumère celles d'un monde (CAP-114, [ADR
 `assembly.setLinearVelocity(vitesse)` et `setAngularVelocity(rotation)` imposent sa vitesse au prochain pas, en repère
 monde ; elle reste bornée par `assembly.speedLimit()` — la vitesse maximale effective, que `forceMaxSpeed(cause, m/s)`
 règle au nom d'un mod (voir `PHYSICS.md`, « La vitesse maximale ») — et par 100 rad/s pour la rotation. Les joueurs la
-reçoivent dans le snapshot suivant.
+reçoivent dans le snapshot suivant. `assembly.massProperties()` lit ce que le moteur simule au dernier pas, ses corps
+dynamiques réunis : la masse en kg, le centre de masse en coordonnées du monde et le tenseur d'inertie autour de lui,
+dans le repère du monde (vide tant que l'assembly n'est pas simulée). `speedLimit()` et `massProperties()` se lisent au
+serveur sur le thread autoritatif.
 
 ## Ranger ses véhicules dans son onglet
 
@@ -230,6 +233,7 @@ Les requêtes physiques.
 | `DistanceScale` | record | `@Experimental` | L'échelle des distances d'une dimension : ce qu'un engin éloigné de tout parcourt en blocs est sa vitesse réelle divisée par `scale()`. |
 | `DistanceScaleSetting` | record | `@Experimental` | Le réglage de l'échelle des distances en vigueur dans une dimension, et la source qui l'a posé. |
 | `FluidDensitySetting` | record | `@Experimental` | La masse volumique en vigueur d'un fluide, et la source qui l'a posée. |
+| `MassProperties` | record | `@Experimental` | La masse d'une assembly, ses corps dynamiques réunis : ce que le moteur simule, densités des pièces ou masse déclarée, réglages d'instance compris. |
 | `PhysicsService` | interface | `@Experimental` | Les requêtes physiques d'un mod contre les assemblies : ce que Minecraft ne sait pas voir, leur collision étant faite de leurs formes et non d'une boîte. |
 | `RayExclusion` | enum | `@Experimental` | Ce qu'un rayon traverse quand il exclut une assembly. |
 | `RayHit` | record | `@Experimental` | Ce qu'un rayon a touché. |

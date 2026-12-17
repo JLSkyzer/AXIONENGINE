@@ -89,6 +89,12 @@ Vitesse maximale réglable, ADR-211 (amendement A125, CAP-107) :
 - **Natif** : opcode `SET_SPEED_LIMIT`, ABI 62 ; la borne angulaire de R-180 ne change pas.
 - **Réseau** : protocole 32, descripteur 22 ; une vitesse au-delà de 300 m/s voyage entière dans son entrée du
   snapshot, et le monde prédit reçoit la vitesse maximale effective.
+- **Masse et inertie, CAP-114 (amendement A127)** : `Assembly.massProperties()` rend la masse, le centre de masse et
+  le tenseur d'inertie que le moteur simule (`axion_assembly_mass`).
+- **Relecture d'ADR-211 (amendement A127)** : la borne d'un tick part au natif avant les vitesses imposées du même tick ;
+  chaque membre d'un ensemble prédit reçoit sa vitesse maximale ; `speedLimit()` se lit sur le thread autoritatif ; une
+  vitesse imposée ou une borne illisible en `float` est refusée ; une vitesse large non finie ne casse plus le
+  snapshot ; le plafond interne du solveur redescend avec les bornes présentes.
 - **API, CAP-114 (ADR-220 D2, amendement A126)** : `AssemblyService.byId(UUID)` et `all(Level)`,
   `Assembly.setLinearVelocity` et `setAngularVelocity` (opcode `SET_ASSEMBLY_VELOCITY`), bornées par la vitesse maximale.
 - **Diagnostic** : `/axion info` dit la vitesse effective, sa source, la catégorie et les causes ; `/axion dimension` le

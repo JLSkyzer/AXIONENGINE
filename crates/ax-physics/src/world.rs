@@ -86,6 +86,9 @@ const SUBSTEP_TOLERANCE: f32 = 1e-3;
 /// Borne angulaire par défaut, en rad/s (R-180). Au-delà, la vitesse est clampée.
 const DEFAULT_MAX_ANGULAR_VEL: f32 = 100.0;
 
+/// Le plafond interne du solveur de `rapier` par défaut, en m/s (`normalized_max_linear_velocity`, ADR-211 D6).
+const RAPIER_MAX_LINEAR_VEL: f32 = 400.0;
+
 /// Période minimale entre deux journalisations de clamp d'un même corps, en s
 /// (R-180 : « au plus une fois par body et par minute »). Comptée en temps
 /// simulé, donc déterministe.
@@ -981,6 +984,42 @@ impl PhysicsWorld {
         self.inner.bodies.get(id.handle()).map(RigidBody::mass)
     }
 
+    /// La masse, le centre de masse (repère local du monde) et le tenseur d'inertie autour de lui (repère du monde) d'une
+    /// assembly entière, ses corps dynamiques réunis (ADR-211 D10, CAP-114) : la somme des masses, le barycentre, et la
+    /// somme des tenseurs de chaque corps tournés dans le monde et déplacés au centre commun (théorème de
+    /// Huygens-Steiner). `None` pour une assembly sans corps dynamique ici.
+    #[must_use]
+    pub fn assembly_mass_properties(&self, assembly: Handle) -> Option<(f32, Vec3, Mat3)> {
+        let members = self.members.get(&handle_key(assembly))?;
+        let bodies: Vec<&RigidBody> = members
+            .iter()
+            .filter_map(|id| self.inner.bodies.get(id.handle()))
+            .filter(|body| body.is_dynamic())
+            .collect();
+        let mass: f32 = bodies.iter().map(|body| body.mass()).sum();
+        if bodies.is_empty() || mass.is_nan() || mass <= 0.0 {
+            return None;
+        }
+        let centre = bodies
+            .iter()
+            .map(|body| body.mass_properties().world_com * body.mass())
+            .fold(Vec3::ZERO, |sum, moment| sum + moment)
+            / mass;
+        let mut inertia = Mat3::ZERO;
+        for body in bodies {
+            let rotation = Mat3::from_quat(*body.rotation());
+            let local = body
+                .mass_properties()
+                .local_mprops
+                .reconstruct_inertia_matrix();
+            let d = body.mass_properties().world_com - centre;
+            let shift = Mat3::from_diagonal(Vec3::splat(d.length_squared()))
+                - Mat3::from_cols(d * d.x, d * d.y, d * d.z);
+            inertia += rotation * local * rotation.transpose() + shift * body.mass();
+        }
+        Some((mass, centre, inertia))
+    }
+
     /// Multiplie la densité de chaque collider d'un corps par `factor`, et la masse déclarée
     /// qui les remplace s'il en porte une, puis recalcule sa masse : la masse d'une assembly se
     /// répartit ainsi entre ses corps (ADR-151 D2), centre de masse et forme de l'inertie
@@ -1085,6 +1124,8 @@ impl PhysicsWorld {
         let dt = self.config.fixed_dt();
         let ceiling = dt * self.max_substeps() as f32;
         self.accumulator = (self.accumulator + frame_dt.max(0.0)).min(ceiling);
+        // ADR-211 D6 : le plafond interne du solveur suit les bornes des corps présents.
+        self.refresh_solver_speed_cap();
         // Un reliquat à un millième de sous-pas près vaut un sous-pas entier : en f32, un tick de
         // 1/20 s ne se divise pas exactement en trois sous-pas de 1/60 s, et le troisième se
         // perdait au premier tick — la simulation restait ensuite d'un sous-pas en retard.
@@ -3210,17 +3251,36 @@ impl PhysicsWorld {
         self.raise_solver_speed_cap(max_linear);
     }
 
-    /// Relève le plafond interne du solveur de `rapier` à `max_linear` m/s s'il est plus bas (ADR-211 D6, CAP-107).
-    ///
-    /// `rapier` borne toute vitesse linéaire à la fin de chaque sous-pas de son solveur, 400 m/s par défaut
-    /// (`normalized_max_linear_velocity`), en deçà de R-180 réglée : sans ce relèvement, aucune borne au-delà de 400 m/s
-    /// n'aurait d'effet. Le plafond ne redescend jamais ; R-180, appliquée par AXION après chaque sous-pas, reste la
-    /// borne de chaque corps. Un monde dont aucune borne ne dépasse 400 m/s garde le défaut de `rapier`, bit pour bit.
+    /// Relève le plafond interne du solveur de `rapier` à `max_linear` m/s s'il est plus bas (ADR-211 D6, CAP-107), dès
+    /// qu'une borne le dépasse ; [`refresh_solver_speed_cap`](Self::refresh_solver_speed_cap) le remet au juste avant
+    /// chaque pas.
     pub(crate) fn raise_solver_speed_cap(&mut self, max_linear: f32) {
         let params = &mut self.inner.integration_parameters;
         if max_linear.is_finite() && max_linear > params.normalized_max_linear_velocity {
             params.normalized_max_linear_velocity = max_linear;
         }
+    }
+
+    /// Le plafond interne du solveur de `rapier` (ADR-211 D6, CAP-107) : la plus grande borne linéaire des corps
+    /// présents, et au moins le défaut de `rapier` (400 m/s).
+    ///
+    /// `rapier` borne toute vitesse linéaire à la fin de chaque sous-pas de son solveur
+    /// (`normalized_max_linear_velocity`) : sans ce relèvement, aucune borne au-delà de 400 m/s n'aurait d'effet. Il se
+    /// recalcule avant chaque pas, si bien qu'il redescend quand l'engin rapide ralentit sa borne ou s'en va : le serveur
+    /// et le monde prédit, qui ne portent pas les mêmes corps, simulent ainsi leurs corps communs de même. R-180,
+    /// appliquée par AXION après chaque sous-pas, reste la borne de chaque corps ; un monde dont aucune borne ne dépasse
+    /// 400 m/s garde le défaut de `rapier`, bit pour bit.
+    fn refresh_solver_speed_cap(&mut self) {
+        let present = self
+            .velocity_limits
+            .iter()
+            .filter(|(id, _)| self.inner.bodies.get(id.handle()).is_some())
+            .fold(RAPIER_MAX_LINEAR_VEL, |most, (_, &(linear, _))| {
+                most.max(linear)
+            });
+        self.inner
+            .integration_parameters
+            .normalized_max_linear_velocity = present;
     }
 
     /// Fixe la borne linéaire de chaque corps d'une assembly (ADR-211 D6, `SET_SPEED_LIMIT`, CAP-107), en m/s ; leur
@@ -4973,6 +5033,50 @@ mod tests {
     }
 
     #[test]
+    fn adr211_d10_la_masse_et_l_inertie_d_une_assembly_reunissent_ses_corps() {
+        let mut world = monde();
+        let assembly = Handle::new(8, 1);
+        let mut ids = Vec::new();
+        for x in [-1.0, 1.0] {
+            let id = world
+                .add_body(
+                    BodyKind::Dynamic,
+                    Vec3::new(x, 0.0, 0.0),
+                    Quat::IDENTITY,
+                    Shape::Ball { radius: 0.5 },
+                )
+                .expect("corps");
+            world.set_body_identity(id, assembly, 0);
+            ids.push(id);
+        }
+        let m = world.body_mass(ids[0]).expect("masse");
+        let (mass, centre, inertia) = world
+            .assembly_mass_properties(assembly)
+            .expect("l'assembly a des corps");
+        assert!((mass - 2.0 * m).abs() < 1.0e-5, "{mass}");
+        assert!(centre.length() < 1.0e-5, "{centre}");
+        // Deux boules de rayon 0,5 à ±1 sur x : 2·(2/5·m·r²) sur l'axe x, plus 2·m·1² sur les deux autres.
+        let propre = 0.4 * m * 0.25;
+        assert!(
+            (inertia.x_axis.x - 2.0 * propre).abs() < 1.0e-4,
+            "{inertia}"
+        );
+        assert!(
+            (inertia.y_axis.y - 2.0 * (propre + m)).abs() < 1.0e-4,
+            "{inertia}"
+        );
+        assert!(
+            (inertia.z_axis.z - 2.0 * (propre + m)).abs() < 1.0e-4,
+            "{inertia}"
+        );
+        assert!(
+            inertia.x_axis.y.abs() < 1.0e-5 && inertia.y_axis.z.abs() < 1.0e-5,
+            "{inertia}"
+        );
+        assert!(world.assembly_mass_properties(Handle::new(9, 1)).is_none());
+    }
+
+    #[test]
     fn adr211_d10_imposer_la_vitesse_d_une_assembly_respecte_ses_bornes() {
         let mut world = monde();
         world.set_gravity(Vec3::ZERO);
@@ -5056,6 +5160,37 @@ mod tests {
         assert!(world.set_assembly_speed_limit(assembly, 50.0));
         world.advance(1.0 / 60.0);
         assert!((world.velocity(id).expect("corps").length() - 50.0).abs() < 1.0e-3);
+        // Le plafond interne suit les bornes présentes : il redescend avec elles, sans quoi un monde qui a porté un
+        // engin rapide et le monde prédit, qui ne l'a jamais vu, ne simuleraient plus la même chose.
+        assert_eq!(
+            world
+                .inner
+                .integration_parameters
+                .normalized_max_linear_velocity,
+            400.0,
+            "la plus grande borne présente est 50 m/s : le défaut de `rapier`"
+        );
+        assert!(world.set_assembly_speed_limit(assembly, 3400.0));
+        assert!(world.remove_body(id));
+        world.advance(1.0 / 60.0);
+        assert_eq!(
+            world
+                .inner
+                .integration_parameters
+                .normalized_max_linear_velocity,
+            400.0,
+            "le corps retiré n'a plus de borne"
+        );
+        let id = world
+            .add_body(
+                BodyKind::Dynamic,
+                Vec3::ZERO,
+                Quat::IDENTITY,
+                Shape::Ball { radius: 0.5 },
+            )
+            .expect("corps");
+        world.set_body_identity(id, assembly, 0);
+        assert!(world.set_assembly_speed_limit(assembly, 50.0));
         // Une valeur hors domaine, une assembly inconnue : refusées, rien ne change.
         assert!(!world.set_assembly_speed_limit(assembly, f32::NAN));
         assert!(!world.set_assembly_speed_limit(assembly, 0.0));

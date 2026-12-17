@@ -58,7 +58,7 @@ use ax_physics::{
 ///
 /// 62 depuis la pile du 2026-12-17 : la vitesse maximale réglable (ADR-211 D6, CAP-107), opcode `SET_SPEED_LIMIT`
 /// (39) de 16 octets ; et les vitesses imposées par l'API (ADR-211 D10, CAP-114), opcode `SET_ASSEMBLY_VELOCITY`
-/// (40) de 40 octets.
+/// (40) de 40 octets ; la masse et l'inertie se lisent par `axion_assembly_mass`.
 /// 61 depuis la densité propre à chaque fluide (ADR-213 D3) : les boîtes de `SET_WORLD_FLUID` portent sept `f32`, la
 /// masse volumique de leur fluide en septième, et l'en-tête n'en porte plus.
 /// 60 depuis les joints commandés (ADR-216, CAP-77) : opcode `SET_JOINT_MOTORS`, `JointState` de 40 octets (`SIM_OUT`
@@ -565,6 +565,54 @@ pub unsafe extern "C" fn axion_metrics_export(
 /// (`u32`), l'origine flottante (3 × `f64`) et l'étendue, la plus grande distance d'un corps à l'origine (`f64`), tous
 /// petit-boutistes (ADR-207 D6).
 pub const SIM_CLUSTER_RECORD_BYTES: usize = 40;
+
+/// Nombre de `f64` qu'écrit [`axion_assembly_mass`] : la masse, le centre de masse (3), le tenseur d'inertie (9).
+pub const ASSEMBLY_MASS_VALUES: usize = 13;
+
+/// Lit la masse d'une assembly, ses corps dynamiques réunis (ADR-211 D10, CAP-114) : `out` reçoit
+/// [`ASSEMBLY_MASS_VALUES`] `f64` — la masse en kg, le centre de masse en coordonnées monde absolues, puis le tenseur
+/// d'inertie autour de lui, en repère monde, en kg·m², ligne par ligne. Lecture seule : l'état du dernier pas.
+///
+/// Rend [`AXION_E_INVALID_HANDLE`] pour une assembly que le monde ne connaît pas, ou sans corps dynamique ; rien n'est
+/// alors écrit.
+///
+/// # Safety
+///
+/// `out` doit pointer sur [`ASSEMBLY_MASS_VALUES`] `f64` accessibles en écriture.
+#[no_mangle]
+pub unsafe extern "C" fn axion_assembly_mass(
+    ctx: u64,
+    index: u32,
+    generation: u32,
+    out: *mut f64,
+) -> i32 {
+    shielded(Some(ctx), || {
+        if out.is_null() {
+            return AXION_E_INVALID_BUFFER;
+        }
+        let found = match context::with(ctx, false, |session| {
+            session
+                .physics()
+                .assembly_mass_properties(Handle::new(index, generation))
+        }) {
+            Ok(found) => found,
+            Err(code) => return code,
+        };
+        let Some((mass, centre, inertia)) = found else {
+            return AXION_E_INVALID_HANDLE;
+        };
+        let mut values = [0.0_f64; ASSEMBLY_MASS_VALUES];
+        values[0] = f64::from(mass);
+        values[1..4].copy_from_slice(&centre.to_array());
+        let rows = inertia.transpose().to_cols_array();
+        for (slot, value) in values[4..].iter_mut().zip(rows) {
+            *slot = f64::from(value);
+        }
+        // SAFETY: nullité écartée ci-dessus ; `out` couvre `ASSEMBLY_MASS_VALUES` valeurs.
+        unsafe { std::ptr::copy_nonoverlapping(values.as_ptr(), out, ASSEMBLY_MASS_VALUES) };
+        AXION_OK
+    })
+}
 
 /// Taille d'une assembly dans [`axion_sim_clusters`] : son index (`u32`), sa génération (`u32`), sa grappe (`u32`).
 pub const SIM_CLUSTER_MEMBER_BYTES: usize = 12;

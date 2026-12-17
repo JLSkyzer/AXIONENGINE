@@ -74,6 +74,15 @@ public final class ExampleAddonGameTests {
                 .thenExecute(() -> helper.assertTrue(crate.linearVelocity().length() <= 5.0 + 1.0e-3,
                         "bounded at 5 m/s: " + crate.linearVelocity()))
                 .thenExecute(() -> {
+                    // CAP-114: the mass the engine simulates, its centre and its inertia, read through the API alone.
+                    var mass = crate.massProperties().orElseThrow();
+                    helper.assertTrue(mass.mass() > 0, "a mass: " + mass);
+                    helper.assertTrue(mass.centerOfMass().distanceTo(crate.transform().position()) < 2.0,
+                            "its centre is on the crate: " + mass.centerOfMass());
+                    helper.assertTrue(mass.inertia().m00() > 0 && mass.inertia().m11() > 0 && mass.inertia().m22() > 0,
+                            "a positive inertia: " + mass.inertia());
+                })
+                .thenExecute(() -> {
                     crate.releaseMaxSpeed("example_addon:limiter");
                     helper.assertTrue(crate.speedLimit().metresPerSecond() > 5.0, "released: " + crate.speedLimit());
                 })
