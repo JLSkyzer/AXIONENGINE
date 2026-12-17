@@ -8,6 +8,11 @@ Definition of Done (PARTIE 37.3).
 
 ## [Non publie]
 
+### Corrige
+
+- Le bloc d'état du plus gros véhicule à propulseurs n'est plus refusé côté Java (la borne oubliait les 16
+  propulseurs).
+
 ### Ajoute
 
 Tangage, roulis, lacet et seize commandes, tranche 2 d'ADR-208 (amendement A112, CAP-17) :
