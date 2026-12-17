@@ -1269,9 +1269,13 @@ final class AxionCommands {
      * d'{@code Assembly.source}. Commande de lecture.
      */
     private static int dimension(CommandSourceStack source, AxionRuntime runtime, String dimension) {
-        return send(source, dev.axion.diag.DimensionReport.lines(dimension,
+        List<String> lines = new java.util.ArrayList<>(dev.axion.diag.DimensionReport.lines(dimension,
                 runtime.distanceScales().setting(dimension), runtime.distanceScales().layersOf(dimension),
                 runtime.clusters(dimension)));
+        // ADR-214 D1 : l'environnement, chaque champ avec sa source, et ce que dit chaque source.
+        lines.addAll(dev.axion.diag.DimensionReport.environment(runtime.environments().setting(dimension),
+                runtime.environments().layersOf(dimension), runtime.defaultGravity()));
+        return send(source, lines);
     }
 
     private static int info(CommandSourceStack source, AxionRuntime runtime, Entity target) {

@@ -119,7 +119,8 @@ public final class ProceduralTracks {
         MOTOR_RPM, MOTOR_POWER,
         THRUSTER_THRUST, THRUSTER_RATIO,
         BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
-        BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION,
+        BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
+        ENV_WIND_X, ENV_WIND_Y, ENV_WIND_Z, ENV_WIND_SPEED, ENV_AIR_DENSITY, ENV_AIR_TEMPERATURE,
         JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN,
         GEAR, SHIFTING,
         SEAT_OCCUPIED, SEAT_LOOK_YAW, SEAT_LOOK_PITCH,
@@ -879,6 +880,20 @@ public final class ProceduralTracks {
                 case "vertical_speed" -> Source.BODY_VERTICAL_SPEED;
                 case "altitude" -> Source.BODY_ALTITUDE;
                 case "immersion" -> Source.BODY_IMMERSION;
+                // ADR-214 D1 : la vitesse relative à l'air, l'incidence et le dérapage.
+                case "airspeed" -> Source.BODY_AIRSPEED;
+                case "angle_of_attack" -> Source.BODY_ANGLE_OF_ATTACK;
+                case "sideslip" -> Source.BODY_SIDESLIP;
+                default -> null;
+            };
+            // ADR-214 D1 : le vent, la densité et la température de l'air au corps racine.
+            case "env" -> named ? null : switch (field) {
+                case "wind_x" -> Source.ENV_WIND_X;
+                case "wind_y" -> Source.ENV_WIND_Y;
+                case "wind_z" -> Source.ENV_WIND_Z;
+                case "wind_speed" -> Source.ENV_WIND_SPEED;
+                case "air_density" -> Source.ENV_AIR_DENSITY;
+                case "air_temperature" -> Source.ENV_AIR_TEMPERATURE;
                 default -> null;
             };
             case "joint" -> !named ? null : switch (field) {
@@ -915,7 +930,8 @@ public final class ProceduralTracks {
             List<String> thrusters, Names named) {
         return switch (kind) {
             case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
-                    BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION -> {
+                    BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK,
+                    BODY_SIDESLIP -> {
                 if (source.indexOf('.') == source.lastIndexOf('.')) {
                     yield -1;
                 }
@@ -1170,8 +1186,10 @@ public final class ProceduralTracks {
             case MOTOR_RPM -> (double) vehicle.motors().rpm(track.index());
             case MOTOR_POWER -> (double) vehicle.motors().power(track.index());
             case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
-                    BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE,
-                    JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN -> motion(track, frame);
+                    BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
+                    ENV_WIND_X, ENV_WIND_Y, ENV_WIND_Z, ENV_WIND_SPEED, ENV_AIR_DENSITY, ENV_AIR_TEMPERATURE,
+                    JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN ->
+                    motion(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
             case THRUSTER_THRUST -> (double) vehicle.thruster(track.index()) * maxThrust(track.index(), frame);
             case STORE_AMOUNT -> (double) vehicle.storeRatio(track.index()) * energy.capacity(track.index());
@@ -1360,9 +1378,21 @@ public final class ProceduralTracks {
         if (whole && track.source() == Source.BODY_IN_FLUID) {
             return known(motion.anyFluid());
         }
+        if (track.source().ordinal() >= Source.ENV_WIND_X.ordinal()) {
+            // ADR-214 D1 : l'environnement au corps racine ; inconnu tant que le cadre ne le porte pas.
+            Motion.Body root = motion.body(0);
+            return motion.environment() == null || root == null || root.position() == null ? null
+                    : known(Motion.environment(track.source().ordinal() - Source.ENV_WIND_X.ordinal(),
+                            motion.environment(), root.position()));
+        }
         Motion.Body body = motion.body(whole ? 0 : track.index());
         if (body == null) {
             return null;
+        }
+        if (track.source() == Source.BODY_AIRSPEED || track.source() == Source.BODY_ANGLE_OF_ATTACK
+                || track.source() == Source.BODY_SIDESLIP) {
+            return motion.environment() == null ? null : known(Motion.air(
+                    track.source().ordinal() - Source.BODY_AIRSPEED.ordinal(), body, motion.environment()));
         }
         return known(switch (track.source()) {
             case BODY_LINEAR_SPEED -> Motion.norm(body.linear());
@@ -1538,7 +1568,10 @@ public final class ProceduralTracks {
             }
         }
         List<String> bodyFields = List.of("linear_speed", "angular_speed", "yaw", "pitch", "roll", "on_ground",
-                "in_fluid", "vertical_speed", "altitude", "immersion");
+                "in_fluid", "vertical_speed", "altitude", "immersion", "airspeed", "angle_of_attack", "sideslip");
+        for (String field : List.of("wind_x", "wind_y", "wind_z", "wind_speed", "air_density", "air_temperature")) {
+            candidates.add("env." + field);
+        }
         for (String field : bodyFields) {
             candidates.add("body." + field);
         }
@@ -1638,7 +1671,8 @@ public final class ProceduralTracks {
             // ADR-208 D4 : un autre client ne connaît pas le regard d'un siège.
             case SEAT_LOOK_YAW, SEAT_LOOK_PITCH -> true;
             // La vitesse du corps racine part avec sa pose ; celle d'un autre corps, non.
-            case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_VERTICAL_SPEED -> index > 0;
+            case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_VERTICAL_SPEED, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK,
+                    BODY_SIDESLIP -> index > 0;
             default -> false;
         };
     }

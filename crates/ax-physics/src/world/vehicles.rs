@@ -5,7 +5,7 @@
 //! Chaque roue agit par impulsion : `F · dt` au sous-pas, ce que la force aurait donné, sans rien
 //! laisser dans l'accumulateur de forces de Rapier d'un sous-pas à l'autre.
 
-use super::{PhysicsWorld, AIR_DENSITY};
+use super::PhysicsWorld;
 use crate::body::BodyId;
 use crate::debug::{DebugDraft, ROUND_SUBDIVISIONS};
 use crate::forces::LiftSurface;
@@ -1135,6 +1135,8 @@ impl PhysicsWorld {
         let forward_speed = velocity.dot(forward);
         let yaw_rate = root.angvel().dot(up);
         let air_speed = (velocity - self.wind).dot(forward);
+        // ADR-214 D1 : l'appui lit la densité de l'air au centre de masse du corps racine.
+        let air_density = self.air_density_at(root.mass_properties().world_com);
         let gravity = self.inner.gravity;
 
         // ADR-176 D1 : le contact tenu avance l'état du moteur. Il vient de la dernière entrée reçue, conducteur ou non :
@@ -1353,7 +1355,7 @@ impl PhysicsWorld {
         // Les impulsions, et le patinage que l'antipatinage lira au sous-pas suivant.
         vehicle.traction_slip = 0.0;
         let downforce = [desc.aero.downforce_front, desc.aero.downforce_rear]
-            .map(|coefficient| 0.5 * AIR_DENSITY * coefficient * air_speed * air_speed);
+            .map(|coefficient| 0.5 * air_density * coefficient * air_speed * air_speed);
         for index in 0..vehicle.wheels.len() {
             let wheel = &desc.wheels[index];
             let drive = &vehicle.drives[index];

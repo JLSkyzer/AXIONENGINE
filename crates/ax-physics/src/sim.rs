@@ -17,8 +17,8 @@ use crate::body::{
 use crate::config::PhysicsConfig;
 use crate::debug::{select_drafts, DebugSelection};
 use crate::distance_scale::DistanceScale;
-use crate::forces::FluidEnvironment;
 use crate::forces::FluidVolume;
+use crate::forces::{AirEnvironment, FluidEnvironment};
 use crate::governor::{DegradationLevel, DegradationTransition, Governor};
 use crate::groups::CollisionGroups;
 use crate::joint::{JointSpec, MAX_COUPLINGS};
@@ -261,6 +261,8 @@ struct DimensionEnv {
     gravity: Vec3,
     wind: Vec3,
     fluid: Option<FluidEnvironment>,
+    /// L'air déclaré (ADR-214 D1) ; sans, l'air standard partout.
+    air: Option<AirEnvironment>,
 }
 
 /// Une force et un couple qu'un contrôleur pose sur un corps pour le prochain pas (`SET_BODY_FORCES`, ADR-204 D7).
@@ -482,6 +484,7 @@ impl SimDriver {
             world.set_gravity(env.gravity);
             world.set_wind(env.wind);
             world.set_fluid(env.fluid);
+            world.set_air(env.air);
         }
         if let Some(scale) = self.scales.get(&dimension) {
             world.set_distance_scale(*scale);
@@ -2940,12 +2943,26 @@ impl SimDriver {
         wind: Vec3,
         fluid: Option<FluidEnvironment>,
     ) {
+        self.apply_dimension_env_with_air(dimension, gravity, wind, fluid, None);
+    }
+
+    /// [`apply_dimension_env`](Self::apply_dimension_env) avec l'air déclaré de la dimension (ADR-214 D1) : `None`
+    /// rend l'air standard, [`crate::forces::STANDARD_AIR_DENSITY`] à toute altitude, au bit près d'avant ADR-214.
+    pub fn apply_dimension_env_with_air(
+        &mut self,
+        dimension: u64,
+        gravity: Vec3,
+        wind: Vec3,
+        fluid: Option<FluidEnvironment>,
+        air: Option<AirEnvironment>,
+    ) {
         self.envs.insert(
             dimension,
             DimensionEnv {
                 gravity,
                 wind,
                 fluid,
+                air,
             },
         );
         // Sans contenu, l'environnement n'a pas de lieu : un monde neuf naît à zéro, et son origine suivra son premier
@@ -2960,6 +2977,7 @@ impl SimDriver {
             sim.world.set_gravity(gravity);
             sim.world.set_wind(wind);
             sim.world.set_fluid(fluid);
+            sim.world.set_air(air);
         }
     }
 
@@ -3522,6 +3540,31 @@ mod tests {
             (vy + 9.81).abs() < 0.2,
             "une dimension sans environnement : {vy}"
         );
+    }
+
+    #[test]
+    fn adr214_l_air_d_une_dimension_survit_a_son_monde() {
+        // ADR-214 D1 : l'air déclaré est gardé par le pilote comme le reste de l'environnement.
+        let air = AirEnvironment {
+            density: 0.5,
+            reference_y: 0.0,
+            scale_height: 8500.0,
+            temperature: 250.0,
+        };
+        let mut driver = SimDriver::new();
+        driver.apply_dimension_env_with_air(
+            4,
+            Vec3::new(0.0, -2.0, 0.0),
+            Vec3::ZERO,
+            None,
+            Some(air),
+        );
+        assert!(driver.remove_dimension(4));
+        bille(&mut driver, 4);
+        assert_eq!(driver.world_mut(4).unwrap().air(), Some(air));
+        // L'environnement sans air rend l'air standard.
+        driver.apply_dimension_env(4, Vec3::new(0.0, -2.0, 0.0), Vec3::ZERO, None);
+        assert_eq!(driver.world_mut(4).unwrap().air(), None);
     }
 
     /// Une bille dynamique de la dimension, au handle et à la position monde donnés.

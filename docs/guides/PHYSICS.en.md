@@ -328,8 +328,8 @@ assembly.setScale(0.5);   // on the server; assembly.scale() reads the factor ba
 
 ## Forces and events
 
-Dimension gravity (`physics.gravity`), per-body gravity scale, wind, drag relative to the
-wind, lift from declared surfaces (R-1000) and buoyancy apply at every substep
+Dimension gravity ([a dimension's environment](#a-dimensions-environment)), per-body gravity scale, wind,
+drag relative to the wind, lift from declared surfaces (R-1000) and buoyancy apply at every substep
 (§10.6).
 
 The simulation emits events in bounded batches (`physics.max_events_per_tick`, R-1011):
@@ -347,6 +347,48 @@ carried into it (ADR-123).
 An event's point is **a world point, in double precision** (ADR-207 D3): the API's `Contact.point()`
 returns it exact a million blocks from the centre as well as at spawn. An event without a point
 (sleep, wake-up, joint, attachment, contact end) leaves it at zero.
+
+## A dimension's environment
+
+Every dimension has a **gravity**, a **wind** and an **air** ([ADR-214](../decisions/ADR-214.md) D1, R-1001). Unset,
+gravity is `physics.gravity`, the wind is zero and the air is 1.225 kg/m³ at every altitude: a world that sets nothing
+keeps exactly the physics it had before. A setting comes from three places, field by field, the strongest first:
+
+1. the server file, `axion-server-overrides.toml`:
+
+   ```toml
+   [dimensions."minecraft:overworld".environment]
+   wind = [3.0, 0, -1.5]          # m/s
+
+   [dimensions."mymod:moon".environment]
+   gravity = [0, -1.62, 0]        # m/s², magnitude ≤ 50
+
+   [dimensions."mymod:moon".environment.air]
+   density = 0.02                 # kg/m³ at reference_y
+   ```
+
+2. a mod, through the API: `api.physics().setEnvironment(dimension, new DimensionEnvironment(gravity, wind, air))`; a
+   `null` field lets the other sources speak, `DimensionEnvironment.NONE` removes what the API had set;
+3. a mod's content, `axion/dimensions/<path>.json` (the distance-scale file, `scale` becoming optional):
+
+   ```json
+   { "schema": 1,
+     "environment": { "gravity": [0, -3.7, 0], "wind": [4, 0, 0],
+                      "air": { "density": 0.02, "reference_y": 63, "scale_height": 11100, "temperature": 210 } } }
+   ```
+
+A declared **air** follows altitude: `ρ(y) = density · exp(−(y − reference_y) / scale_height)`. An `"air": {}` is
+1.225 kg/m³ at `y = 63`, a scale height of 8,500 blocks (Earth's: the world, from −64 to 320, loses 4% of its density)
+and 288.15 K. A body's drag reads the density at the altitude of its centre of mass, a surface's lift at the surface,
+an axle's downforce at the root body. Bounds: density 0 to 10⁴ kg/m³, positive scale height, temperature in
+]0; 10⁴] K, wind ≤ 10⁴ m/s; a fault refuses the setting and names the field.
+
+The server tells each player the environment of their dimension; the world their client predicts applies it before its
+first step. The client's own gravity no longer matters: only the server's drives prediction. Players themselves are
+not affected. `/axion dimension` shows each field and its source; a dashboard reads `env.*`, `body.airspeed`,
+`body.angle_of_attack` and `body.sideslip` ([sources](addons/vehicule.en.md)).
+
+Gusts and the zones a weather mod declares come with slice 2 of ADR-214.
 
 ## Far from the origin
 

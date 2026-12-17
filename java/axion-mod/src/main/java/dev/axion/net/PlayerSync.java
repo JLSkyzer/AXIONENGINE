@@ -212,31 +212,44 @@ public final class PlayerSync {
         return Fragments.split(message, sequence);
     }
 
-    /** La dernière dimension et son échelle des distances que ce joueur connaît : au départ, aucune échelle (ADR-207 D5). */
+    /**
+     * La dernière dimension, son échelle des distances et son environnement que ce joueur connaît : au départ, aucune
+     * échelle et l'environnement par défaut, celui que le client tire du handshake (ADR-207 D5, ADR-214 D1). {@code null}
+     * pour l'environnement : celui par défaut.
+     */
     private String knownDimension;
     private dev.axion.api.physics.DistanceScale knownScale = dev.axion.api.physics.DistanceScale.NONE;
+    private dev.axion.physics.EnvironmentTable.Resolved knownEnvironment;
     private DimensionScaleMessage pendingScale;
 
     /**
-     * Dit l'échelle des distances de la dimension du joueur à ce tick (ADR-207 D5). Un message part si la dimension ou
-     * l'échelle diffère de ce que le joueur connaît ; un joueur qui n'a aucune échelle et n'en a toujours aucune, où qu'il
-     * soit, n'en reçoit pas. Le dernier réglage dit remplace celui qui attendait.
+     * Dit l'échelle des distances et l'environnement de la dimension du joueur à ce tick (ADR-207 D5, ADR-214 D1). Un
+     * message part si la dimension, l'échelle ou l'environnement diffère de ce que le joueur connaît ; un joueur qui n'a
+     * ni échelle ni environnement réglé et n'en a toujours pas, où qu'il soit, n'en reçoit pas : il applique de lui-même
+     * l'environnement par défaut. Le dernier réglage dit remplace celui qui attendait.
      *
      * @param dimension la dimension du joueur, {@code <ns>:<chemin>}
      * @param scale son échelle des distances en vigueur, {@code NONE} sans
+     * @param environment son environnement résolu
+     * @param standard l'environnement d'une dimension que personne ne règle, gravité de {@code physics.gravity}
      */
-    public void dimensionScale(String dimension, dev.axion.api.physics.DistanceScale scale) {
-        if (dimension.equals(knownDimension) && scale.equals(knownScale)) {
+    public void dimensionScale(String dimension, dev.axion.api.physics.DistanceScale scale,
+            dev.axion.physics.EnvironmentTable.Resolved environment,
+            dev.axion.physics.EnvironmentTable.Resolved standard) {
+        dev.axion.physics.EnvironmentTable.Resolved said = environment.equals(standard) ? null : environment;
+        if (dimension.equals(knownDimension) && scale.equals(knownScale)
+                && java.util.Objects.equals(said, knownEnvironment)) {
             return;
         }
-        if (scale.isNone() && knownScale.isNone()) {
-            // Un client sans échelle n'en applique aucune, où qu'il soit : rien à lui dire.
+        if (scale.isNone() && knownScale.isNone() && said == null && knownEnvironment == null) {
+            // Un client sans réglage applique les valeurs par défaut, où qu'il soit : rien à lui dire.
             knownDimension = dimension;
             return;
         }
         knownDimension = dimension;
         knownScale = scale;
-        pendingScale = new DimensionScaleMessage(dimension, scale);
+        knownEnvironment = said;
+        pendingScale = new DimensionScaleMessage(dimension, scale, environment);
     }
 
     /**

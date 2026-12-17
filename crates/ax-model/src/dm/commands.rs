@@ -586,6 +586,8 @@ pub mod entity_proxy_shape {
 pub mod dimension_env_flags {
     /// Un fluide est présent : `fluid_surface`/`fluid_density` sont significatifs.
     pub const FLUID_PRESENT: u32 = 1 << 0;
+    /// L'air est déclaré (ADR-214 D1) : `air_*` sont significatifs. Sans, l'air standard (1,225 kg/m³) partout.
+    pub const AIR_PRESENT: u32 = 1 << 1;
 }
 
 /// Les axes de l'échelle des distances, champ `axes` de [`SetDistanceScale`] (ADR-207 D5).
@@ -767,11 +769,19 @@ pub struct SetDimensionEnv {
     pub fluid_density: f32,
     /// Drapeaux, voir [`dimension_env_flags`].
     pub flags: u32,
+    /// Masse volumique de l'air au niveau de référence, en kg/m³ (si `AIR_PRESENT`, ADR-214 D1).
+    pub air_density: f32,
+    /// Altitude de référence de l'air, en blocs du monde (si `AIR_PRESENT`).
+    pub air_reference_y: f32,
+    /// Hauteur d'échelle de l'air, en blocs (si `AIR_PRESENT`).
+    pub air_scale_height: f32,
+    /// Température de l'air au niveau de référence, en K (si `AIR_PRESENT`).
+    pub air_temperature: f32,
 }
 
 impl SetDimensionEnv {
-    /// Taille sur la frontière, en octets (remplissage compris).
-    pub const BYTES: usize = 48;
+    /// Taille sur la frontière, en octets (remplissage compris) : 64 depuis l'air d'ADR-214 D1, 48 avant.
+    pub const BYTES: usize = 64;
 }
 
 /// Payload de `SET_DISTANCE_SCALE` (ADR-207 D5, CAP-113) : 24 octets, alignement 8. Une échelle de 1 retire le réglage ;
@@ -1308,6 +1318,10 @@ mod tests {
         assert_eq!(offset_of!(SetDimensionEnv, fluid_surface), 32);
         assert_eq!(offset_of!(SetDimensionEnv, fluid_density), 36);
         assert_eq!(offset_of!(SetDimensionEnv, flags), 40);
+        assert_eq!(offset_of!(SetDimensionEnv, air_density), 44);
+        assert_eq!(offset_of!(SetDimensionEnv, air_reference_y), 48);
+        assert_eq!(offset_of!(SetDimensionEnv, air_scale_height), 52);
+        assert_eq!(offset_of!(SetDimensionEnv, air_temperature), 56);
 
         // ADR-207 D5 : SET_DISTANCE_SCALE, 24 octets.
         assert_eq!(opcode::SET_DISTANCE_SCALE, 37);

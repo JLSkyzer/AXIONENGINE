@@ -1,5 +1,7 @@
 package dev.axion.diag;
 
+import dev.axion.api.physics.DimensionEnvironment;
+import dev.axion.api.physics.DimensionEnvironmentSetting;
 import dev.axion.api.physics.DistanceScale;
 import dev.axion.api.physics.DistanceScaleSetting;
 import dev.axion.bridge.SimClusters;
@@ -91,6 +93,65 @@ public final class DimensionReport {
                 + number(cluster.originY()) + ", " + number(cluster.originZ()) + "), " + cluster.bodies()
                 + " corps, étendue " + number(cluster.reach()) + " blocs, pas du f32 au pire "
                 + String.format(Locale.ROOT, "%.2e", cluster.worstStep()) + " bloc";
+    }
+
+    /**
+     * Compose les lignes de l'environnement d'une dimension (ADR-214 D1) : chaque champ en vigueur avec sa source, puis
+     * ce que dit chaque source, même ce qu'une plus forte recouvre.
+     *
+     * @param effective l'environnement en vigueur, champ par champ, et la source de chacun
+     * @param layers ce que chaque source dit de cette dimension
+     * @param defaultGravity {@code physics.gravity}, en m/s² : la gravité que personne ne règle
+     * @return les lignes
+     */
+    public static List<String> environment(DimensionEnvironmentSetting effective,
+            Map<DistanceScaleSetting.Source, DimensionEnvironment> layers, double defaultGravity) {
+        List<String> lines = new ArrayList<>();
+        DimensionEnvironment said = effective.environment();
+        String gravity = said.gravity() == null
+                ? vector(new DimensionEnvironment.Vector(0, defaultGravity, 0)) + " m/s² — physics.gravity"
+                : vector(said.gravity()) + " m/s² — source : " + name(effective.gravity());
+        lines.add("  gravité : " + gravity);
+        lines.add("  vent : " + (said.wind() == null ? "aucun" : vector(said.wind()) + " m/s — source : "
+                + name(effective.wind())));
+        lines.add("  air : " + (said.air() == null ? "standard, " + number(DimensionEnvironment.Air.STANDARD_DENSITY)
+                + " kg/m³ à toute altitude" : air(said.air()) + " — source : " + name(effective.air())));
+        for (DistanceScaleSetting.Source source : List.of(DistanceScaleSetting.Source.SERVER,
+                DistanceScaleSetting.Source.API, DistanceScaleSetting.Source.CONTENT)) {
+            DimensionEnvironment layer = layers.get(source);
+            if (layer != null) {
+                lines.add("    " + name(source) + " : " + describe(layer));
+            }
+        }
+        return lines;
+    }
+
+    /**
+     * {@return ce que dit un environnement, champ par champ, en une ligne}
+     *
+     * @param environment l'environnement
+     */
+    public static String describe(DimensionEnvironment environment) {
+        List<String> parts = new ArrayList<>();
+        if (environment.gravity() != null) {
+            parts.add("gravité " + vector(environment.gravity()) + " m/s²");
+        }
+        if (environment.wind() != null) {
+            parts.add("vent " + vector(environment.wind()) + " m/s");
+        }
+        if (environment.air() != null) {
+            parts.add("air " + air(environment.air()));
+        }
+        return parts.isEmpty() ? "rien" : String.join(", ", parts);
+    }
+
+    private static String vector(DimensionEnvironment.Vector vector) {
+        return "(" + number(vector.x()) + ", " + number(vector.y()) + ", " + number(vector.z()) + ")";
+    }
+
+    private static String air(DimensionEnvironment.Air air) {
+        return number(air.density()) + " kg/m³ à y = " + number(air.referenceY()) + ", hauteur d'échelle "
+                + number(air.scaleHeight()) + " blocs, " + number(air.temperature()) + " K";
     }
 
     private static String describe(DistanceScale scale) {

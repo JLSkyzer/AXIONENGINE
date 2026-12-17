@@ -42,11 +42,14 @@ public final class SimCommandStream {
     /** Opcode {@code SET_DIMENSION_ENV} (ADR-114). */
     public static final int OP_SET_DIMENSION_ENV = 5;
 
-    /** Taille du payload {@code SetDimensionEnv}, en octets (remplissage compris). */
-    public static final int SET_DIMENSION_ENV_BYTES = 48;
+    /** Taille du payload {@code SetDimensionEnv}, en octets (remplissage compris) : 64 depuis l'air (ADR-214 D1, ABI 59). */
+    public static final int SET_DIMENSION_ENV_BYTES = 64;
 
     /** Drapeau {@code FLUID_PRESENT} de {@code SetDimensionEnv}. */
     public static final int FLUID_PRESENT = 1;
+
+    /** Drapeau {@code AIR_PRESENT} de {@code SetDimensionEnv} : l'air est déclaré (ADR-214 D1). */
+    public static final int AIR_PRESENT = 1 << 1;
 
     /** Opcode {@code CREATE_ASSEMBLY} (ADR-114). */
     public static final int OP_CREATE_ASSEMBLY = 0;
@@ -571,6 +574,34 @@ public final class SimCommandStream {
             float fluidSurface,
             float fluidDensity,
             boolean fluid) {
+        return setDimensionEnv(dimension, gravity, wind, fluidSurface, fluidDensity, fluid, false, 0f, 0f, 0f, 0f);
+    }
+
+    /**
+     * Ajoute une commande {@code SET_DIMENSION_ENV} avec l'air déclaré de la dimension (ADR-214 D1, {@link #AIR_PRESENT}).
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param gravity gravité {@code [x, y, z]}, en m/s²
+     * @param wind vent {@code [x, y, z]}, en m/s
+     * @param fluidSurface altitude de la surface du fluide (ignorée si {@code !fluid})
+     * @param fluidDensity masse volumique du fluide (ignorée si {@code !fluid})
+     * @param fluid vrai si un fluide est présent ({@link #FLUID_PRESENT})
+     * @param airDensity masse volumique de l'air au niveau de référence, en kg/m³
+     * @param airReferenceY altitude de référence, en blocs du monde
+     * @param airScaleHeight hauteur d'échelle, en blocs
+     * @param airTemperature température de l'air, en K
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setDimensionEnv(long dimension, float[] gravity, float[] wind, float fluidSurface,
+            float fluidDensity, boolean fluid, float airDensity, float airReferenceY, float airScaleHeight,
+            float airTemperature) {
+        return setDimensionEnv(dimension, gravity, wind, fluidSurface, fluidDensity, fluid, true, airDensity,
+                airReferenceY, airScaleHeight, airTemperature);
+    }
+
+    private SimCommandStream setDimensionEnv(long dimension, float[] gravity, float[] wind, float fluidSurface,
+            float fluidDensity, boolean fluid, boolean air, float airDensity, float airReferenceY, float airScaleHeight,
+            float airTemperature) {
         if (gravity.length != 3 || wind.length != 3) {
             throw new IllegalArgumentException("gravité et vent sont des vecteurs à 3 composantes");
         }
@@ -587,7 +618,11 @@ public final class SimCommandStream {
         command.putFloat(wind[2]);
         command.putFloat(fluidSurface);
         command.putFloat(fluidDensity);
-        command.putInt(fluid ? FLUID_PRESENT : 0);
+        command.putInt((fluid ? FLUID_PRESENT : 0) | (air ? AIR_PRESENT : 0));
+        command.putFloat(airDensity);
+        command.putFloat(airReferenceY);
+        command.putFloat(airScaleHeight);
+        command.putFloat(airTemperature);
         // Les 4 derniers octets du payload sont le remplissage, laissés à zéro.
         commands.add(command.array());
         return this;

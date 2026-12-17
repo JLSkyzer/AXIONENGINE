@@ -123,6 +123,10 @@ public final class AxionRuntime {
     private final PhysicsMaterialTable materialTable = new PhysicsMaterialTable();
     /** Les échelles des distances par dimension, de leurs trois sources (ADR-207 D5, CAP-113), et ce que le natif en a reçu. */
     private final DistanceScaleTable distanceScales = new DistanceScaleTable();
+    /** L'environnement de chaque dimension, de ses trois sources (ADR-214 D1, CAP-83), et ce que le natif en a reçu. */
+    private final dev.axion.physics.EnvironmentTable environments = new dev.axion.physics.EnvironmentTable();
+    /** L'environnement que le serveur a annoncé à ce client, pour son monde prédit (ADR-214 D1). */
+    private final dev.axion.physics.ClientEnvironment clientEnvironment = new dev.axion.physics.ClientEnvironment();
     /** L'échelle des distances que le serveur a annoncée à ce client, pour son monde prédit (ADR-207 D5). */
     private final dev.axion.physics.ClientDistanceScale clientDistanceScale = new dev.axion.physics.ClientDistanceScale();
     /** Les échelles que les mods enregistrent, au dernier rechargement : la source « contenu ». */
@@ -602,7 +606,8 @@ public final class AxionRuntime {
      */
     private void driveSimulation() {
         if (idleGate != null && simulationHealthy && trace == null && simulationJournal.degradationLevel() == 0
-                && !materialTable.changed() && !distanceScales.pending() && assetsSettled()
+                && !materialTable.changed() && !distanceScales.pending()
+                && !environments.pending(defaultGravity()) && assetsSettled()
                 && idleGate.skippable(commandProviders, false)) {
             // ADR-192 D9 : rien à porter au natif ni à en suivre.
             lastTickIdle = true;
@@ -613,6 +618,7 @@ public final class AxionRuntime {
             // Une session native neuve n'a pas reçu la table des matériaux (ADR-149).
             materialTable.markChanged();
             distanceScales.markChanged();
+            environments.markChanged();
             simBudgetNs = outcome.config().getInt("budgets.sim_ns_per_tick");
             idleHookBudgetNs = outcome.config().getInt("budgets.idle_hook_ns");
             idleGate = new IdleGate(idleHookBudgetNs);
@@ -630,6 +636,8 @@ public final class AxionRuntime {
         }
         // ADR-207 D5 : l'échelle des distances des dimensions dont le réglage a changé, avant que les corps n'avancent.
         distanceScales.encodeChanges(commands);
+        // ADR-214 D1 : l'environnement des dimensions dont un réglage a changé, de même.
+        environments.encodeChanges(commands, defaultGravity());
         for (SimCommandProvider provider : commandProviders) {
             commands.merge(provider.commandsForTick(tick));
         }
@@ -1168,8 +1176,9 @@ public final class AxionRuntime {
             DimensionScales loaded = DimensionScales.load(source);
             dimensionScales = loaded;
             distanceScales.replace(DistanceScaleSetting.Source.CONTENT, loaded.scales());
-            transitions.add(loaded.scales().size() + " échelle(s) de dimension chargée(s), " + loaded.refusals().size()
-                    + " refusée(s)");
+            environments.replace(DistanceScaleSetting.Source.CONTENT, loaded.environments());
+            transitions.add(loaded.scales().size() + " échelle(s) et " + loaded.environments().size()
+                    + " environnement(s) de dimension chargé(s), " + loaded.refusals().size() + " refusé(s)");
             loaded.refusals().forEach(transitions::add);
         });
     }
@@ -1182,6 +1191,37 @@ public final class AxionRuntime {
      */
     public void onServerDistanceScales(java.util.Map<String, DistanceScale> scales) {
         distanceScales.replace(DistanceScaleSetting.Source.SERVER, scales);
+    }
+
+    /**
+     * Pose ce que le fichier de surcharges du serveur dit de l'environnement des dimensions : la source « serveur », la
+     * plus forte (ADR-214 D1).
+     *
+     * @param environments l'environnement de chaque dimension que le fichier règle, {@code <ns>:<chemin>}
+     */
+    public void onServerEnvironments(java.util.Map<String, dev.axion.api.physics.DimensionEnvironment> environments) {
+        this.environments.replace(DistanceScaleSetting.Source.SERVER, environments);
+    }
+
+    /**
+     * {@return {@code physics.gravity}, en m/s² : la gravité d'une dimension que personne ne règle} Sans natif, la valeur
+     * par défaut du schéma : rien ne la lit alors pour la physique.
+     */
+    public double defaultGravity() {
+        return hasNativeRuntime() ? outcome.config().getFloat("physics.gravity")
+                : dev.axion.config.ConfigSchema.COMMON_OPTIONS.stream()
+                        .filter(option -> option.path().equals("physics.gravity"))
+                        .mapToDouble(option -> ((Number) option.defaultValue()).doubleValue()).findFirst().orElseThrow();
+    }
+
+    /** {@return l'environnement de chaque dimension, de ses trois sources (ADR-214 D1)} */
+    public dev.axion.physics.EnvironmentTable environments() {
+        return environments;
+    }
+
+    /** {@return l'environnement que le serveur a annoncé à ce client (ADR-214 D1)} */
+    public dev.axion.physics.ClientEnvironment clientEnvironment() {
+        return clientEnvironment;
     }
 
     /**

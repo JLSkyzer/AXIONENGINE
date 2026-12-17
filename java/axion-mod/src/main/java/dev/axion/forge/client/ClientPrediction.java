@@ -209,6 +209,13 @@ public final class ClientPrediction {
                     // ADR-207 D5 : l'échelle des distances que le serveur a dite pour cette dimension, comme lui.
                     around.merge(runtime.clientDistanceScale().takeIfChanged(
                             level.dimension().location().toString(), world.dimension()));
+                    // ADR-214 D1 : l'environnement que le serveur a dit, sinon celui d'une dimension qu'il ne règle pas,
+                    // de la gravité de son handshake : jamais celle du client.
+                    ServerHandshake server = serverHandshake();
+                    if (server != null) {
+                        around.merge(runtime.clientEnvironment().takeIfChanged(level.dimension().location().toString(),
+                                world.dimension(), server.gravity()));
+                    }
                     java.util.Set<AxionEntity> together = new java.util.HashSet<>();
                     together.add(vehicle);
                     members.values().forEach(member -> together.add(member.entity()));
@@ -759,6 +766,12 @@ public final class ClientPrediction {
         return loop;
     }
 
+    /** {@return le handshake du serveur de la connexion du client, ou {@code null} sans connexion ni handshake} */
+    private static ServerHandshake serverHandshake() {
+        net.minecraft.client.multiplayer.ClientPacketListener listener = Minecraft.getInstance().getConnection();
+        return listener == null ? null : AxionNetwork.clientServer(listener.getConnection());
+    }
+
     /** {@return pourquoi la prédiction est coupée (D8), vide si elle ne l'est pas} */
     private static String refusal(Connection connection, Prediction prediction) {
         AxionRuntime runtime = RuntimeAccess.get();
@@ -776,11 +789,11 @@ public final class ClientPrediction {
         if (server == null || !server.predictionEnabled()) {
             return "le serveur ne la permet pas (server.allow_client_prediction)";
         }
+        // ADR-214 D1 : la gravité ne se compare plus ; le monde prédit reçoit celle du serveur, par dimension.
         if (server.fixedDt() != (float) config.getFloat("sim.fixed_dt")
-                || server.maxSubsteps() != config.getInt("sim.max_substeps")
-                || server.gravity() != (float) config.getFloat("physics.gravity")) {
+                || server.maxSubsteps() != config.getInt("sim.max_substeps")) {
             return "la simulation du client n'est pas celle du serveur (sim.fixed_dt " + server.fixedDt()
-                    + ", sim.max_substeps " + server.maxSubsteps() + ", physics.gravity " + server.gravity() + ")";
+                    + ", sim.max_substeps " + server.maxSubsteps() + ")";
         }
         long maxPing = config.getInt("net.prediction_max_ping");
         // D8, précision 6e : coupée par sa latence, la prédiction ne se rouvre que sous une part du seuil — sans
@@ -961,6 +974,7 @@ public final class ClientPrediction {
         }
         runtime.markPhysicsMaterialsChanged();
         runtime.clientDistanceScale().markChanged();
+        runtime.clientEnvironment().markChanged();
         tiles = new ClientTiles(level, runtime);
         proxies = new ClientProxies(runtime, tiles.dimension());
         Quaternionf rotation = assembly.orientation();
@@ -1150,8 +1164,8 @@ public final class ClientPrediction {
                 .withGazes(predictedGazes(input))
                 .withParameters(() -> dev.axion.render.ProceduralTracks.ParameterValues.of(
                         vehicle.predictedParameters(values)))
-                .withMotion(ClientPrediction::predictedMotion, resultBefore != null ? java.util.Map.of()
-                        : vehicle.receivedReadings());
+                .withMotion(() -> predictedMotion().withEnvironment(vehicle.environmentHere()),
+                        resultBefore != null ? java.util.Map.of() : vehicle.receivedReadings());
     }
 
     /**

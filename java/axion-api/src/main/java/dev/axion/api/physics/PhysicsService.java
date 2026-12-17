@@ -111,6 +111,41 @@ public interface PhysicsService {
     }
 
     /**
+     * {@return l'environnement en vigueur dans la dimension de ce monde, et la source de chaque champ} Sans réglage,
+     * {@link DimensionEnvironmentSetting#NONE} (ADR-214 D1). Ce que dit chaque source se lit à {@code /axion dimension}.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur ; au client, l'environnement résolu que le serveur lui a annoncé, chaque
+     * champ dit et de source {@link DistanceScaleSetting.Source#NONE} (les sources ne voyagent pas), ou
+     * {@link DimensionEnvironmentSetting#NONE} si le serveur ne règle rien dans cette dimension.
+     *
+     * @param level le monde
+     */
+    default DimensionEnvironmentSetting environment(Level level) {
+        Objects.requireNonNull(level, "level");
+        return DimensionEnvironmentSetting.NONE;
+    }
+
+    /**
+     * Règle l'environnement d'une dimension, au nom de son mod (ADR-214 D1) : la source « API », champ par champ. Le
+     * fichier de surcharges du serveur l'emporte sur elle, et elle sur le contenu qu'un mod enregistre ; un champ
+     * {@code null} laisse parler les autres sources, {@link DimensionEnvironment#NONE} retire tout ce que l'API avait
+     * posé. L'environnement part aux joueurs, que le monde prédit applique comme le serveur, et vaut pour toutes les
+     * assemblies de la dimension.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur seulement.
+     *
+     * @param dimension la dimension
+     * @param environment l'environnement
+     * @throws IllegalStateException sur un mauvais thread ou hors du serveur
+     * @throws UnsupportedOperationException si ce service ne règle rien
+     */
+    default void setEnvironment(ResourceKey<Level> dimension, DimensionEnvironment environment) {
+        Objects.requireNonNull(dimension, "dimension");
+        Objects.requireNonNull(environment, "environment");
+        throw new UnsupportedOperationException("setEnvironment : ce service ne règle pas l'environnement");
+    }
+
+    /**
      * {@return la première assembly que le segment touche, ou vide} Comme {@link #raycast(Level, Vec3, Vec3, Assembly)}
      * sans exclusion.
      *

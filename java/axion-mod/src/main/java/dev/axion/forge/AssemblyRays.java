@@ -74,6 +74,33 @@ final class AssemblyRays {
             }
             runtime.distanceScales().setApi(dimension.location().toString(), scale);
         }
+
+        @Override
+        public dev.axion.api.physics.DimensionEnvironmentSetting environment(Level level) {
+            Objects.requireNonNull(level, "level");
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                return dev.axion.api.physics.DimensionEnvironmentSetting.NONE;
+            }
+            String dimension = level.dimension().location().toString();
+            if (level.isClientSide()) {
+                // Au client, l'environnement que le serveur a annoncé, pour la dimension qu'il nomme.
+                return runtime.clientEnvironment().announced(dimension);
+            }
+            return runtime.environments().setting(dimension);
+        }
+
+        @Override
+        public void setEnvironment(ResourceKey<Level> dimension, dev.axion.api.physics.DimensionEnvironment environment) {
+            Objects.requireNonNull(dimension, "dimension");
+            Objects.requireNonNull(environment, "environment");
+            AuthoritativeThread.require();
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                throw new IllegalStateException("setEnvironment : AXION n'est pas démarré");
+            }
+            runtime.environments().setApi(dimension.location().toString(), environment);
+        }
     };
 
     /** Le budget des rayons de chaque côté, le serveur d'abord (ADR-193 D3). */

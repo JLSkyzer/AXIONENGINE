@@ -215,6 +215,8 @@ Physics queries.
 
 | Type | Kind | Stability | Role |
 |---|---|---|---|
+| `DimensionEnvironment` | record | `@Experimental` | The environment of a dimension (CAP-83, ADR-214): its gravity, wind and air, each field optional. |
+| `DimensionEnvironmentSetting` | record | `@Experimental` | The environment in force in a dimension, and the source of each of its fields. |
 | `DistanceScale` | record | `@Experimental` | The distance scale of a dimension (CAP-113, ADR-207): what a craft far from everything covers in blocks is its real speed divided by the scale. |
 | `DistanceScaleSetting` | record | `@Experimental` | The distance scale in force in a dimension, and the source that set it. |
 | `PhysicsService` | interface | `@Experimental` | A mod's physics queries against assemblies. |

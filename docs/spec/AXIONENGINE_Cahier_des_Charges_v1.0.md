@@ -2021,7 +2021,7 @@ Propagation linéaire grâce à l'ordre topologique, sans récursion ; parallél
 ```
 
 - R-610 : une ou plusieurs grappes de simulation par dimension, chacune un monde physique avec son origine flottante, réunissant ce qui peut interagir ; créées au premier besoin, détruites quand elles n'ont plus ni assembly ni joueur. Les plafonds de R-613 et le gouverneur se jugent sur la dimension entière (ADR-207 D1, amendement A110).
-- R-611 : gravité par dimension (`physics.gravity`, défaut −9.81), jamais déduite de la gravité vanilla des entités.
+- R-611 : gravité par dimension (`physics.gravity`, défaut −9.81), jamais déduite de la gravité vanilla des entités. Depuis ADR-214 D1 (amendement A120), `physics.gravity` est la gravité des dimensions que personne ne règle ; chacune peut déclarer la sienne (R-1001).
 - R-612 : au-delà de `physics.simulation_radius` (défaut 128 blocs), sommeil forcé, jamais suppression.
 - R-613 : plafond `budgets.max_active_bodies` ; au-delà, endormissement des bodies les plus éloignés et les plus anciens, déterministe et journalisé ; l'ancienneté se compte sur la dimension entière, toutes grappes comprises (ADR-207, tranche 2). Un ensemble attaché (ADR-171 D7) se relève, s'endort, se réveille et se compte sous le plafond comme un tout : à portée dès qu'un de ses membres l'est, entier ou pas du tout (CAP-37).
 - R-614 : les entités vanilla sont représentées par des **colliders temporaires** (capsule pour les êtres vivants, AABB sinon) reconstruits chaque tick dans le rayon d'influence. L'effet d'une collision sur une entité vanilla est appliqué côté Java via les API standard, sur le thread autoritatif, et est configurable. **Un être vivant a une masse finie tirée de son volume** (ADR-210, amendement A119) : son collider est alors dynamique sans rotation, de `volume de la boîte × physics.entity_density` (125 kg/m³ ; 0 : un mur), bornée à [1, 6000] kg ; l'assembly n'est déviée qu'à proportion des masses et l'entité reçoit `Σ J·n / m`. Restent des **murs** (collider cinématique) : ce qui n'est pas vivant, ce que le jeu tient pour solide (`canBeCollidedWith`), un mob à la fois sans IA et sans gravité, les types du tag `axion:immovable` (les boss, `#forge:bosses`), et tout quand `physics.entity_push` est faux. Un être vivant poussé garde son élan jusqu'à ce que le frottement du sol (`μ·g`) l'arrête, au lieu de le perdre au frottement de vanilla ; un mob sans IA, dont le jeu n'applique pas la vitesse, est alors déplacé par le moteur, blocs compris.
@@ -3104,13 +3104,14 @@ Chaque sous-pas dt = sim.fixed_dt :
 
 | Force | Modèle | Paramètres |
 |---|---|---|
-| Gravité | `F = m·g·gravity_scale` | par dimension |
+| Gravité | `F = m·g·gravity_scale` | par dimension (R-1001) |
 | Flottabilité | `F = ρ_fluide·V_immergé·g`, V approché par 8 points de l'AABB | densité du fluide |
-| Traînée fluide/air | `F = −0.5·ρ·Cd·A·v·|v|` | `Cd`, `A` déclarés |
-| Portance | `F = 0.5·ρ·Cl·A·|v|²` sur surfaces déclarées | surfaces portantes déclaratives |
-| Vent | champ configurable par dimension | `physics.wind` |
+| Traînée fluide/air | `F = −0.5·ρ·Cd·A·v·|v|` | `Cd`, `A` déclarés ; ρ de l'air à l'altitude du centre de masse (R-1001) |
+| Portance | `F = 0.5·ρ·Cl·A·|v|²` sur surfaces déclarées | surfaces portantes déclaratives ; ρ de l'air au point de la surface |
+| Vent | champ configurable par dimension | `environment.wind` d'une dimension (R-1001) |
 
 - R-1000 : les surfaces portantes déclaratives rendent possibles avions et bateaux **sans aucun système dédié**. Il n'existe ni système « avion » ni système « bateau » : ce sont des compositions de masse, de surfaces, de moteurs et de contraintes.
+- R-1001 : **l'environnement d'une dimension** (ADR-214 D1, CAP-83, amendement A120). Une dimension déclare sa gravité (vecteur, norme ≤ 50 m/s²), son vent (≤ 10⁴ m/s) et son air, `ρ(y) = density · exp(−(y − reference_y) / scale_height)` (`density` dans [0 ; 10⁴] kg/m³, `scale_height` > 0 blocs, `temperature` dans ]0 ; 10⁴] K ; un `air` vide vaut 1,225 kg/m³ à `y = 63`, 8 500 blocs, 288,15 K). Trois sources, champ par champ, la plus forte d'abord : le fichier du serveur (`[dimensions."<ns>:<chemin>".environment]` d'`axion-server-overrides.toml`), l'API (`PhysicsService.setEnvironment`), le contenu d'un mod (`environment` d'`axion/dimensions/<chemin>.json`). Ce qu'aucune ne dit vaut `physics.gravity`, aucun vent, et l'air **standard**, 1,225 kg/m³ à toute altitude : un monde sans réglage garde au bit près la physique d'avant. La traînée lit ρ à l'altitude du centre de masse du corps, la portance au point de sa surface, l'appui d'un essieu au centre de masse du corps racine ; `exp` y est une approximation propre au crate (`det_exp`, opérations exactes seules, R-510). Le natif reçoit l'environnement résolu par `SET_DIMENSION_ENV` (64 octets, drapeau `AIR_PRESENT`, ABI 59) ; le client, par `S2C_DimensionScale` (protocole 29), et son monde prédit l'applique avant son premier pas ; sans annonce, il prend la gravité du handshake (21.3), sans vent, dans l'air standard. La gravité du client ne coupe plus la prédiction. Les joueurs n'en sont pas touchés (CAP-66). `/axion dimension` montre chaque champ et sa source. Tests : `EnvironmentTableTest`, `DimensionEnvironmentSpecTest`, `AirSourcesTest`, `SimCommandStreamTest` ; au natif, `adr214_*` de `forces.rs`, `commands.rs`, `sim.rs` et `tests/world.rs`.
 
 ## 10.7 Événements physiques
 
@@ -5177,7 +5178,7 @@ Version de protocole : "AXION-1"
 ```text
 S2C_Handshake :
   protocol_version u16 | sim.fixed_dt f32 | sim.max_substeps u8
-  physics.gravity f32  | snapshot_rate_hz u8 | interpolation_delay_ms u16
+  physics.gravity f32  | snapshot_rate_hz u8 | interpolation_delay_ms u16   (gravité par défaut, R-1001)
   prediction_enabled bool | deformation_enabled bool
   deform_quant_policy u8  (politique de quantification, doit être identique)
   definitions_hash u64 | damage_sources_hash u64 | materials_hash u64
@@ -8294,6 +8295,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A117 | 2026-12-17 | ADR-221 (Killian : la 1.0 doit tout contenir) | 37.2 : M13 devient l'Espace, M14 la Release 1.0.0 ; A.7 : CAP-65 à CAP-71 et CAP-115 à M13, CAP-36 complète à M14 ; 36.2 : l'espace quitte les extensions V1.x | aucun code ; de A50 à A116, « M13 » désigne la Release et « M14 » l'espace |
 | A118 | 2026-12-17 | ADR-209, accepté (choix recommandés, sous l'autonomie donnée par Killian) ; tranche 1 | 12.10 : R-1118, l'assiette d'une vue, T-455 à T-457 ; 23.4 : schéma de definition 15, `cameras[].attitude`, R-1783 ; A.3 : section `[camera]`, `level_horizon` | aucun format NBT, ABI ni protocole changé : tout est au client ; la caméra ne penchait jamais (CAP-80) ; le modèle des occupants et les postures restent ouverts ; sans cible Mixin |
 | A119 | 2026-12-17 | ADR-210, choix recommandé sous l'autonomie donnée par Killian ; défaut mesuré le 2026-12-17 (un cheval posé sur la route fait pivoter un véhicule de 90°) | 5.23 : R-614, un être vivant a une masse finie tirée de son volume ; 5.44 : R-717, le poids d'un être vivant porté, ce qui est porté n'est pas poussé ; A.3 : `physics.entity_density` | aucun format, ABI ni protocole changé ; ce qui n'est pas vivant, le solide, le fixé et les boss restent des murs ; `physics.entity_density = 0` rend le jeu d'avant |
+| A120 | 2026-12-17 | ADR-214, tranche 1 (choix recommandés, sous l'autonomie donnée par Killian) | 5.23 : R-611 ; 10.6 : R-1001, l'environnement d'une dimension (gravité, vent, air selon l'altitude), ses trois sources et ses bornes ; 21.3 : la gravité du handshake devient le défaut du monde prédit, plus une condition de la prédiction ; A.4 : `env.*`, `body.airspeed`, `angle_of_attack`, `sideslip` (schéma 15) ; frontières : `SetDimensionEnv` de 64 octets (`AIR_PRESENT`), ABI 59 ; protocole 29 (`S2C_DimensionScale` porte l'environnement) ; API : `DimensionEnvironment`, `DimensionEnvironmentSetting`, `PhysicsService.environment`, `setEnvironment` (`@Experimental`) | ni `DEFN`, ni bloc d'état, ni NBT ne changent : l'environnement n'est pas un état d'assembly ; les sources entrent au schéma 15, qu'aucune version publiée ne porte (comme A115) ; rafales, zones d'un mod (et leur gravité, ADR-220 D1) à la tranche 2 |
 
 ---
 
@@ -8651,6 +8653,9 @@ CORPS         body.linear_speed | angular_speed | pitch | roll | yaw |
               on_ground | in_fluid
               body.vertical_speed | altitude | immersion   (schéma 12, ADR-204 D5)
               body.<corps>.<champ>   (schéma 12 : les dix champs pour un corps nommé de bodies)
+              body.airspeed | angle_of_attack | sideslip   (schéma 15, ADR-214 D1 ; aussi pour un corps nommé)
+ENVIRONNEMENT env.wind_x | wind_y | wind_z | wind_speed | air_density | air_temperature
+              (schéma 15, ADR-214 D1 : au corps racine ; m/s, kg/m³, K)
 PART          part.<n>.health | integrity | stage | absorbed | jammed | revealed
 DÉFORMATION   region.<n>.mean_disp | max_disp | max_strain | energy | version
               deform.<part>.mean_disp | max_disp | max_strain
@@ -8688,6 +8693,12 @@ AXE           input.<n>   (schéma 14, ADR-208 : la position de l'axe <n> d'un s
   distance des ancrages d'une corde ou d'un ressort, blocs ; angle de la rotation relative d'une rotule ou d'un joint
   générique, [0 ; π] ; 0 pour un joint fixe. `velocity` est sa dérivée (signée, sauf rotule et générique : norme) ;
   `force` et `torque` ce que le joint transmet au dernier sous-pas, en norme ; `jammed` et `broken` 0 ou 1.
+- Air (ADR-214 D1, R-1001, amendement A120). `env.wind_*` est le vent de la dimension, `env.wind_speed` sa norme ;
+  `env.air_density` la masse volumique de l'air à l'altitude du corps racine ; `env.air_temperature` celle de l'air
+  déclaré (288,15 K sans). `body.airspeed` est `|v − vent|` ; `body.angle_of_attack` l'angle, dans le plan avant-haut du
+  corps, entre son avant (`−Z`) et sa vitesse relative à l'air, **positif quand l'air vient de dessous** (nez au-dessus
+  de la trajectoire) ; `body.sideslip` l'angle entre cette vitesse et ce plan, **positif quand le corps glisse vers sa
+  droite** (`+X`) ; tous deux en radians, nuls sous 1 mm/s d'air. Le client les calcule de l'environnement annoncé.
 - Sens de `wheel.<n>.spin_angle` (amendement A85, 2026-12-11) : l'angle **croît quand la roue roule vers l'avant** (la
   vitesse de la bande de roulement, `spin × rayon`, est celle du véhicule vers l'avant). Sur un modèle conforme au 6.5
   (avant en `-Z`, `+X` à droite), une rotation positive autour de `x` fait reculer le haut de la roue : la piste de rotation

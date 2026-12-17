@@ -8,6 +8,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.axion.api.content.ContentKind;
+import dev.axion.api.physics.DimensionEnvironment;
 import dev.axion.api.physics.DistanceScale;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -53,8 +54,8 @@ public final class ServerOverrides {
     /** Les clés d'une definition (ADR-165 Q3). */
     static final Set<String> DEFINITION_KEYS = Set.of("mass", "engine_torque", "brake_torque");
 
-    /** Les clés d'une dimension : son échelle des distances (ADR-207 D5, CAP-113). */
-    static final Set<String> DIMENSION_KEYS = Set.of("scale", "axes", "near", "far");
+    /** Les clés d'une dimension : son échelle des distances (ADR-207 D5, CAP-113) et son environnement (ADR-214 D1). */
+    static final Set<String> DIMENSION_KEYS = Set.of("scale", "axes", "near", "far", "environment");
 
     /** Les clés d'un pneu. */
     static final Set<String> TIRE_KEYS = Set.of("grip");
@@ -71,23 +72,26 @@ public final class ServerOverrides {
 
     /** Aucune surcharge : le fichier est absent. */
     public static final ServerOverrides NONE = new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-            List.of());
+            Map.of(), List.of());
 
     private final Map<String, Map<String, Double>> materials;
     private final Map<String, Map<String, Double>> definitions;
     private final Map<String, Map<String, Double>> tires;
     private final Map<String, String> blocks;
     private final Map<String, DistanceScale> dimensions;
+    private final Map<String, DimensionEnvironment> environments;
     private final List<String> refusals;
 
     private ServerOverrides(Map<String, Map<String, Double>> materials, Map<String, Map<String, Double>> definitions,
             Map<String, Map<String, Double>> tires, Map<String, String> blocks,
-            Map<String, DistanceScale> dimensions, List<String> refusals) {
+            Map<String, DistanceScale> dimensions, Map<String, DimensionEnvironment> environments,
+            List<String> refusals) {
         this.materials = materials;
         this.definitions = definitions;
         this.tires = tires;
         this.blocks = blocks;
         this.dimensions = Map.copyOf(dimensions);
+        this.environments = Map.copyOf(environments);
         this.refusals = List.copyOf(refusals);
     }
 
@@ -104,7 +108,7 @@ public final class ServerOverrides {
         try {
             return parse(Files.readString(file, StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException failure) {
-            return new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
+            return new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
                     List.of(FILE_NAME + " illisible, aucune surcharge appliquée : " + failure.getMessage()));
         }
     }
@@ -123,6 +127,7 @@ public final class ServerOverrides {
         Map<String, Map<String, Double>> tires = new LinkedHashMap<>();
         Map<String, String> blocks = new LinkedHashMap<>();
         Map<String, DistanceScale> dimensions = new LinkedHashMap<>();
+        Map<String, DimensionEnvironment> environments = new LinkedHashMap<>();
         List<String> refusals = new ArrayList<>();
         for (UnmodifiableConfig.Entry section : config.entrySet()) {
             switch (section.getKey()) {
@@ -130,22 +135,24 @@ public final class ServerOverrides {
                 case "definitions" -> factors(section, DEFINITION_KEYS, definitions, refusals);
                 case "tires" -> factors(section, TIRE_KEYS, tires, refusals);
                 case "block_materials" -> blocks(section, blocks, refusals);
-                case "dimensions" -> dimensions(section, dimensions, refusals);
+                case "dimensions" -> dimensions(section, dimensions, environments, refusals);
                 default -> refusals.add("section inconnue [" + section.getKey()
                         + "] ; admises : physics_materials, definitions, tires, block_materials, dimensions");
             }
         }
-        return new ServerOverrides(materials, definitions, tires, blocks, dimensions, refusals);
+        return new ServerOverrides(materials, definitions, tires, blocks, dimensions, environments, refusals);
     }
 
     /**
      * Lit {@code [dimensions."<ns>:<chemin>"]} (ADR-207 D5) : {@code scale} obligatoire, de 1 à
      * {@value DistanceScale#MAX_SCALE} ; {@code axes} {@code "horizontal"} (par défaut) ou {@code "all"} ; {@code near}
-     * et {@code far}, la bande de fondu, 16 et 64 blocs par défaut. Chaque faute est refusée et nommée, la dimension
-     * entière avec elle : un réglage à demi lu ne serait celui de personne.
+     * et {@code far}, la bande de fondu, 16 et 64 blocs par défaut. Depuis ADR-214 D1, la sous-table
+     * {@code environment} règle la gravité, le vent et l'air ({@link EnvironmentSpec}) ; {@code scale} n'est alors plus
+     * obligatoire. Chaque faute est refusée et nommée, la dimension entière avec elle : un réglage à demi lu ne serait
+     * celui de personne.
      */
     private static void dimensions(UnmodifiableConfig.Entry section, Map<String, DistanceScale> out,
-            List<String> refusals) {
+            Map<String, DimensionEnvironment> environments, List<String> refusals) {
         if (!(section.getValue() instanceof UnmodifiableConfig targets)) {
             refusals.add("[dimensions] : une table par dimension attendue, [dimensions.\"<ns>:<chemin>\"]");
             return;
@@ -157,7 +164,7 @@ public final class ServerOverrides {
                 continue;
             }
             if (!(target.getValue() instanceof UnmodifiableConfig values)) {
-                refusals.add(where + " : une table attendue (scale, axes, near, far)");
+                refusals.add(where + " : une table attendue (scale, axes, near, far, environment)");
                 continue;
             }
             int before = refusals.size();
@@ -165,11 +172,20 @@ public final class ServerOverrides {
             DistanceScale.Axes axes = DistanceScale.Axes.HORIZONTAL;
             double near = DistanceScale.DEFAULT_NEAR;
             double far = DistanceScale.DEFAULT_FAR;
+            DimensionEnvironment environment = null;
+            boolean band = false;
             for (UnmodifiableConfig.Entry value : values.entrySet()) {
                 String at = where + "." + value.getKey();
                 if (!DIMENSION_KEYS.contains(value.getKey())) {
                     refusals.add(at + " : clé inconnue ; admises : " + DIMENSION_KEYS.stream().sorted().toList());
+                } else if (value.getKey().equals("environment")) {
+                    try {
+                        environment = EnvironmentSpec.parse(tree(value.getValue()), at);
+                    } catch (EnvironmentSpec.Refusal refusal) {
+                        refusals.add(refusal.path() + " : " + refusal.getMessage());
+                    }
                 } else if (value.getKey().equals("axes")) {
+                    band = true;
                     String name = value.getValue() instanceof String text ? text.toLowerCase(Locale.ROOT) : "";
                     switch (name) {
                         case "horizontal" -> axes = DistanceScale.Axes.HORIZONTAL;
@@ -184,12 +200,22 @@ public final class ServerOverrides {
                         case "near" -> near = number.doubleValue();
                         default -> far = number.doubleValue();
                     }
+                    band |= !value.getKey().equals("scale");
                 }
             }
-            if (scale == null && refusals.size() == before) {
-                refusals.add(where + ".scale : obligatoire");
+            if (scale == null && environment == null && refusals.size() == before) {
+                refusals.add(where + ".scale : obligatoire sans environment");
+            }
+            if (scale == null && band && refusals.size() == before) {
+                refusals.add(where + " : axes, near et far sans scale, rien à régler");
             }
             if (refusals.size() != before) {
+                continue;
+            }
+            if (environment != null) {
+                environments.put(target.getKey(), environment);
+            }
+            if (scale == null) {
                 continue;
             }
             try {
@@ -269,10 +295,37 @@ public final class ServerOverrides {
         return dimensions;
     }
 
+    /**
+     * {@return l'environnement que le fichier règle par dimension, {@code <ns>:<chemin>} (ADR-214 D1) : la source
+     * « serveur »}
+     */
+    public Map<String, DimensionEnvironment> environments() {
+        return environments;
+    }
+
     /** {@return vrai si le fichier ne porte aucune surcharge valide} */
     public boolean isEmpty() {
         return materials.isEmpty() && definitions.isEmpty() && tires.isEmpty() && blocks.isEmpty()
-                && dimensions.isEmpty();
+                && dimensions.isEmpty() && environments.isEmpty();
+    }
+
+    /** {@return une valeur TOML en arbre simple : tables en {@link Map}, tableaux en {@link List}} */
+    private static Object tree(Object value) {
+        if (value instanceof UnmodifiableConfig table) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            for (UnmodifiableConfig.Entry entry : table.entrySet()) {
+                out.put(entry.getKey(), tree(entry.getValue()));
+            }
+            return out;
+        }
+        if (value instanceof List<?> list) {
+            List<Object> out = new ArrayList<>();
+            for (Object item : list) {
+                out.add(tree(item));
+            }
+            return out;
+        }
+        return value;
     }
 
     /**
@@ -526,6 +579,16 @@ public final class ServerOverrides {
                 "# axes = \"horizontal\"        # ou \"all\" (une dimension spatiale)",
                 "# near = 16                 # blocs : en deçà d'un collider, 1 bloc = 1 mètre",
                 "# far = 64                  # blocs : au-delà, l'échelle entière",
+                "#",
+                "# [dimensions.\"minecraft:overworld\".environment]   # gravité, vent et air de la dimension (ADR-214 D1)",
+                "# gravity = [0, -9.81, 0]   # m/s² ; sans : physics.gravity",
+                "# wind = [3.0, 0, -1.5]     # m/s ; sans : aucun vent",
+                "#",
+                "# [dimensions.\"minecraft:overworld\".environment.air]   # sans : 1,225 kg/m³ à toute altitude",
+                "# density = 1.225           # kg/m³ au niveau de référence",
+                "# reference_y = 63          # blocs",
+                "# scale_height = 8500       # blocs : la densité y est divisée par e",
+                "# temperature = 288.15      # K",
                 "");
     }
 

@@ -77,7 +77,8 @@ class ServerOverridesTest {
         assertTrue(refus.contains("dimensions.\"monmod:bande\".near, far : la bande de fondu (80.0, 64.0)"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:sans_echelle\".scale : obligatoire"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:axes\".axes : « horizontal » ou « all » attendu"), refus);
-        assertTrue(refus.contains("dimensions.\"monmod:cle\".couleur : clé inconnue ; admises : [axes, far, near, scale]"),
+        assertTrue(refus.contains("dimensions.\"monmod:cle\".couleur : clé inconnue ; admises : [axes, environment, far, near,"
+                + " scale]"),
                 refus);
         assertTrue(refus.contains("dimensions.\"pas un identifiant\" : identifiant de dimension attendu"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:texte\".scale : un nombre attendu"), refus);

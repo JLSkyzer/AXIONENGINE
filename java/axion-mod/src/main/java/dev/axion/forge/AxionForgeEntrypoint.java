@@ -265,6 +265,10 @@ public final class AxionForgeEntrypoint {
         overrides.dimensions().forEach((id, scale) -> applied.add("dimensions.\"" + id + "\" : échelle des distances "
                 + scale.scale() + " sur " + scale.axes().name().toLowerCase(java.util.Locale.ROOT) + ", fondu de "
                 + scale.near() + " à " + scale.far() + " blocs"));
+        // ADR-214 D1 : l'environnement que le fichier règle, la plus forte des trois sources.
+        runtime.onServerEnvironments(overrides.environments());
+        overrides.environments().forEach((id, environment) -> applied.add("dimensions.\"" + id + "\" : environnement "
+                + dev.axion.diag.DimensionReport.describe(environment)));
     }
 
     /**

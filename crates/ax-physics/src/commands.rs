@@ -7,7 +7,7 @@
 
 use crate::body::ContactMaterial;
 use crate::distance_scale::{DistanceScale, ScaleAxes};
-use crate::forces::FluidEnvironment;
+use crate::forces::{AirEnvironment, FluidEnvironment};
 use crate::joint::MAX_COUPLINGS;
 use crate::proxies::{EntityProxy, ProxyShape};
 use crate::scheduler::SimMode;
@@ -260,8 +260,20 @@ fn apply_one(
                     surface_y: read_f32(payload, 32),
                     density: read_f32(payload, 36),
                 });
-            driver.apply_dimension_env(dimension, gravity, wind, fluid);
-            outcome.applied += 1;
+            // ADR-214 D1 : l'air déclaré ; un air hors bornes est refusé entier (compte `sanitized`), l'environnement
+            // d'avant reste.
+            let air = (flags & dimension_env_flags::AIR_PRESENT != 0).then(|| AirEnvironment {
+                density: read_f32(payload, 44),
+                reference_y: read_f32(payload, 48),
+                scale_height: read_f32(payload, 52),
+                temperature: read_f32(payload, 56),
+            });
+            if air.is_some_and(|air| !air.is_valid()) {
+                outcome.sanitized += 1;
+            } else {
+                driver.apply_dimension_env_with_air(dimension, gravity, wind, fluid, air);
+                outcome.applied += 1;
+            }
         }
         // ADR-207 D5 : l'échelle des distances d'une dimension. Une échelle de 1 retire le réglage.
         opcode::SET_DISTANCE_SCALE => {
@@ -1045,6 +1057,61 @@ mod tests {
         assert!(world
             .fluid()
             .is_some_and(|f| f.surface_y == 10.0 && f.density == 2.0));
+    }
+
+    #[test]
+    fn adr214_set_dimension_env_porte_l_air_et_refuse_un_air_hors_bornes() {
+        let commande = |densite: f32, hauteur: f32, drapeaux: u32| {
+            let mut payload = 2u64.to_le_bytes().to_vec(); // dimension 2
+            payload.extend(f32s(&[0.0, -3.7, 0.0])); // gravity
+            payload.extend(f32s(&[1.0, 0.0, 2.0])); // wind
+            payload.extend(f32s(&[0.0, 0.0])); // fluide absent
+            payload.extend_from_slice(&drapeaux.to_le_bytes());
+            payload.extend(f32s(&[densite, 63.0, hauteur, 250.0])); // air
+            payload.resize(SetDimensionEnv::BYTES, 0);
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_DIMENSION_ENV, &payload);
+            bytes
+        };
+        let mut driver = SimDriver::new();
+        let outcome = apply_command_stream(
+            &mut driver,
+            &commande(0.02, 11_100.0, dimension_env_flags::AIR_PRESENT),
+            1,
+        )
+        .unwrap();
+        assert_eq!(outcome.applied, 1);
+        let world = driver.world_mut(2).unwrap();
+        assert_eq!(
+            world.air(),
+            Some(AirEnvironment {
+                density: 0.02,
+                reference_y: 63.0,
+                scale_height: 11_100.0,
+                temperature: 250.0,
+            })
+        );
+        assert_eq!(world.air_density_at(Vec3::new(0.0, 63.0, 0.0)), 0.02);
+
+        // Hors bornes : refusé entier, l'air d'avant reste.
+        let outcome = apply_command_stream(
+            &mut driver,
+            &commande(0.02, 0.0, dimension_env_flags::AIR_PRESENT),
+            1,
+        )
+        .unwrap();
+        assert_eq!((outcome.applied, outcome.sanitized), (0, 1));
+        assert_eq!(
+            driver.world_mut(2).unwrap().air().map(|air| air.density),
+            Some(0.02)
+        );
+
+        // Sans le drapeau, l'air standard revient, quels que soient les octets.
+        let outcome = apply_command_stream(&mut driver, &commande(-5.0, 0.0, 0), 1).unwrap();
+        assert_eq!(outcome.applied, 1);
+        let world = driver.world_mut(2).unwrap();
+        assert_eq!(world.air(), None);
+        assert_eq!(world.air_density_at(Vec3::new(0.0, 900.0, 0.0)), 1.225);
     }
 
     #[test]

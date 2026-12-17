@@ -374,9 +374,11 @@ serveur ; `/axion status` en donne le compte.
 | `[definitions."<ns>:<définition>"]` | `brake_torque` | multiplie `brakes.max_torque_front`, `max_torque_rear` et `handbrake_torque` |
 | `[tires."<ns>:<pneu>"]` | `grip` | multiplie `mu_long` et `mu_lat` |
 | `[block_materials]` | `"<ns>:<bloc>"` ou `"#<ns>:<étiquette>"` | le matériau d'un bloc ou d'une étiquette de blocs, lu après les correspondances des mods |
-| `[dimensions."<ns>:<dimension>"]` | `scale` | l'échelle des distances de la dimension, de 1 à 10 000 (ADR-207 D5) ; obligatoire |
+| `[dimensions."<ns>:<dimension>"]` | `scale` | l'échelle des distances de la dimension, de 1 à 10 000 (ADR-207 D5) ; obligatoire sans `environment` |
 | `[dimensions."<ns>:<dimension>"]` | `axes` | `"horizontal"` (par défaut) ou `"all"` : les axes que l'échelle raccourcit |
 | `[dimensions."<ns>:<dimension>"]` | `near`, `far` | la bande de fondu en blocs, 16 et 64 par défaut, avec `0 ≤ near < far` : en deçà de `near` d'un collider l'échelle est 1, au-delà de `far` elle est entière |
+| `[dimensions."<ns>:<dimension>".environment]` | `gravity`, `wind` | la gravité (m/s², norme ≤ 50) et le vent (m/s, ≤ 10⁴) de la dimension, `[x, y, z]` (ADR-214 D1) ; sans, `physics.gravity` et aucun vent |
+| `[dimensions."<ns>:<dimension>".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | l'air selon l'altitude : 1,225 kg/m³ à `y = 63`, 8 500 blocs, 288,15 K par défaut ; sans la table, 1,225 kg/m³ partout ([Physique](PHYSICS.md#lenvironnement-dune-dimension)) |
 
 Un multiplicateur va de 0,1 à 10 et ne touche que les valeurs écrites ; le
 produit s'arrondit à douze chiffres significatifs. Une surcharge est refusée,
@@ -392,4 +394,6 @@ l'emporte sur l'API d'un mod, qui l'emporte sur le fichier
 `axion/dimensions/<chemin>.json` qu'un mod enregistre. Une dimension dont la
 table est fautive est refusée entière, nommée au journal : un réglage à demi
 lu ne serait celui de personne. `/axion dimension` dit l'échelle en vigueur et
-la source qui l'a posée.
+la source qui l'a posée. Sa sous-table `environment` règle de même la gravité,
+le vent et l'air (ADR-214 D1), champ par champ : le serveur peut régler le seul
+vent d'une dimension dont un mod déclare l'air.

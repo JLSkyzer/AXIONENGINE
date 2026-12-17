@@ -207,6 +207,11 @@ public final class AxionNetwork {
             AxionRuntime runtime = RuntimeAccess.get();
             if (scale != null && runtime != null) {
                 runtime.clientDistanceScale().announce(scale);
+                runtime.clientEnvironment().announce(scale);
+            }
+            // ADR-214 D1 : la gravité par défaut du serveur, pour l'environnement d'une dimension qu'il ne règle pas.
+            if (runtime != null) {
+                session.server().ifPresent(server -> runtime.clientEnvironment().serverGravity(server.gravity()));
             }
             List<dev.axion.net.EventMessage.Event> events = session.drainEvents();
             if (!events.isEmpty()) {
@@ -576,9 +581,13 @@ public final class AxionNetwork {
                     AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                             new ChannelFrames.PlayToClient(frame));
                 }
-                // ADR-207 D5 : l'échelle des distances de sa dimension, que son monde prédit applique.
+                // ADR-207 D5, ADR-214 D1 : l'échelle des distances et l'environnement de sa dimension, que son monde prédit
+                // applique.
                 String dimension = player.level().dimension().location().toString();
-                sync.dimensionScale(dimension, runtime.distanceScales().setting(dimension).scale());
+                double defaultGravity = runtime.defaultGravity();
+                sync.dimensionScale(dimension, runtime.distanceScales().setting(dimension).scale(),
+                        runtime.environments().resolved(dimension, defaultGravity),
+                        dev.axion.physics.EnvironmentTable.Resolved.standard(defaultGravity));
                 for (byte[] frame : sync.dimensionScaleFrames(SEQUENCE.getAndIncrement() & Integer.MAX_VALUE)) {
                     AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                             new ChannelFrames.PlayToClient(frame));

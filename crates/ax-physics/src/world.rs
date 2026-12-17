@@ -30,7 +30,7 @@ use crate::debug::{
     append_outline, box_edges, cross, DebugDraft, AXIS_LENGTH, CONTACT_CROSS, MASS_CROSS,
     NORMAL_LENGTH,
 };
-use crate::forces::{FluidEnvironment, FluidVolume, LiftSurface};
+use crate::forces::{air_density_at, AirEnvironment, FluidEnvironment, FluidVolume, LiftSurface};
 use crate::groups::{CollisionGroups, ReservedGroup};
 use crate::materials::MaterialTable;
 use crate::sim::handle_key;
@@ -65,10 +65,6 @@ const DEFAULT_MAX_EVENTS_PER_TICK: usize = 4096;
 /// Seuil par défaut sous lequel un contact ne remonte pas à Java (§10.7,
 /// `physics.contact_event_threshold`), en N·s.
 const DEFAULT_CONTACT_EVENT_THRESHOLD: f32 = 0.5;
-
-/// Masse volumique de l'air au niveau de la mer, en kg/m³ (§10.6, terme ρ de la
-/// traînée). Valeur physique standard, non un chiffre de performance.
-const AIR_DENSITY: f32 = 1.225;
 
 /// Borne linéaire par défaut, en m/s (R-180). Au-delà, la vitesse est clampée.
 const DEFAULT_MAX_LINEAR_VEL: f32 = 300.0;
@@ -439,6 +435,8 @@ pub struct PhysicsWorld {
     accumulator: f32,
     /// Vent de la dimension (§10.6, `physics.wind`), défaut nul.
     wind: Vec3,
+    /// L'air déclaré de la dimension (ADR-214 D1) ; sans, [`STANDARD_AIR_DENSITY`](crate::forces::STANDARD_AIR_DENSITY) partout.
+    air: Option<AirEnvironment>,
     /// Fluide de la dimension pour la flottabilité (§10.6) : une surface plate,
     /// absente par défaut. Les volumes d'eau **localisés** du monde vivent à part,
     /// dans `fluid_volumes`.
@@ -754,6 +752,7 @@ impl PhysicsWorld {
             origin: FloatingOrigin::new(DVec3::ZERO),
             accumulator: 0.0,
             wind: Vec3::ZERO,
+            air: None,
             fluid: None,
             fluid_volumes: BTreeMap::new(),
             mode: SimMode::default(),
@@ -2230,6 +2229,8 @@ impl PhysicsWorld {
             return;
         }
         let wind = self.wind;
+        // ADR-214 D1 : la densité de l'air se lit au point où chaque force agit.
+        let air = self.air;
         let flat_fluid = self.fluid;
         // ADR-207 D2 : la surface plate se compare au monde, l'origine pouvant être hors de zéro en Y.
         let origin_y = self.origin.origin().y;
@@ -2258,14 +2259,19 @@ impl PhysicsWorld {
                 let mut central = Vec3::ZERO;
                 let mut at_points = Vec::new();
                 if let Some(profile) = profile {
-                    central = drag_force(body, wind, profile.drag_cd_a, AIR_DENSITY);
-                    let pose = body.position();
-                    at_points.extend(
-                        profile
-                            .lift_surfaces
-                            .iter()
-                            .filter_map(|surface| lift_force(body, pose, wind, surface)),
+                    let center_y = origin_y + f64::from(body.mass_properties().world_com.y);
+                    central = drag_force(
+                        body,
+                        wind,
+                        profile.drag_cd_a,
+                        air_density_at(air.as_ref(), center_y),
                     );
+                    let pose = body.position();
+                    at_points.extend(profile.lift_surfaces.iter().filter_map(|surface| {
+                        lift_force(body, pose, wind, surface, |point| {
+                            air_density_at(air.as_ref(), origin_y + f64::from(point.y))
+                        })
+                    }));
                 }
                 if has_fluid {
                     if let Some(im) = sample_immersion(
@@ -2805,6 +2811,28 @@ impl PhysicsWorld {
     #[must_use]
     pub fn wind(&self) -> Vec3 {
         self.wind
+    }
+
+    /// Fixe (ou retire, avec `None`) l'air déclaré de la dimension (ADR-214 D1). Sans, la densité de l'air vaut
+    /// [`STANDARD_AIR_DENSITY`](crate::forces::STANDARD_AIR_DENSITY) partout, comme avant ADR-214. Prend effet au prochain sous-pas.
+    pub fn set_air(&mut self, air: Option<AirEnvironment>) {
+        self.air = air;
+    }
+
+    /// L'air déclaré de la dimension, ou `None`.
+    #[must_use]
+    pub fn air(&self) -> Option<AirEnvironment> {
+        self.air
+    }
+
+    /// La masse volumique de l'air au point local `local` du monde, en kg/m³ (ADR-214 D1) : l'altitude se compare au
+    /// monde, l'origine pouvant être hors de zéro en Y (ADR-207 D2).
+    #[must_use]
+    pub fn air_density_at(&self, local: Vec3) -> f32 {
+        air_density_at(
+            self.air.as_ref(),
+            self.origin.origin().y + f64::from(local.y),
+        )
     }
 
     /// Fixe (ou retire, avec `None`) le fluide de la dimension (§10.6).
@@ -4581,6 +4609,7 @@ fn lift_force(
     pose: &RapierPose,
     wind: Vec3,
     surface: &LiftSurface,
+    air_density: impl Fn(Vec3) -> f32,
 ) -> Option<(Vec3, Vec3)> {
     if surface.lift_coefficient == 0.0 || surface.area <= 0.0 {
         return None;
@@ -4603,7 +4632,8 @@ fn lift_force(
         return None;
     }
     let direction = perpendicular / perpendicular_length;
-    let magnitude = 0.5 * AIR_DENSITY * surface.lift_coefficient * surface.area * speed * speed;
+    let magnitude =
+        0.5 * air_density(world_point) * surface.lift_coefficient * surface.area * speed * speed;
     Some((direction * magnitude, world_point))
 }
 

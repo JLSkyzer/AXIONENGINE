@@ -57,6 +57,7 @@ public final class ClientNetworkEvents {
             runtime.onRemoteDisconnect();
             // ADR-207 D5 : l'échelle des distances que le serveur avait dite ne vaut que pour lui.
             runtime.clientDistanceScale().reset();
+            runtime.clientEnvironment().reset();
         }
     }
 

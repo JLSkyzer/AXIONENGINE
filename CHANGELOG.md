@@ -29,6 +29,20 @@ Vue solidaire, tranche 1 d'ADR-209 (amendement A118, CAP-80) :
   tête du joueur penche avec son siège, tonneau et boucle compris ; la visée reste au centre de l'écran. Sans Mixin.
 - **Confort** : l'option client `camera.level_horizon` tient l'horizon sur toutes les vues.
 
+Environnement d'une dimension, tranche 1 d'ADR-214 (amendement A120, CAP-83) :
+
+- **Gravité, vent et air par dimension** : réglés champ par champ par le fichier du serveur
+  (`[dimensions."<ns>:<chemin>".environment]`), par un mod (`PhysicsService.setEnvironment`) ou par le contenu d'un mod
+  (`environment` d'`axion/dimensions/<chemin>.json`), dans cet ordre de force. L'air déclaré suit l'altitude
+  (`density`, `reference_y`, `scale_height`, `temperature`) ; traînée, portance et appui lisent sa densité au point où
+  ils agissent. Sans réglage, rien ne change : `physics.gravity`, aucun vent, 1,225 kg/m³ partout.
+- **Prédiction** : le monde prédit reçoit l'environnement du serveur avant son premier pas ; la gravité du client ne
+  coupe plus la prédiction.
+- **Sources** au schéma 15 : `env.wind_x`, `wind_y`, `wind_z`, `wind_speed`, `air_density`, `air_temperature`,
+  `body.airspeed`, `body.angle_of_attack`, `body.sideslip` ; `/axion dimension` montre l'environnement et ses sources.
+- **Compatibilité** : ABI 59 (`SetDimensionEnv` de 64 octets), protocole `AXION-29`. Ni `DEFN`, ni bloc d'état, ni
+  sauvegardes ne changent.
+
 Clôture d'ADR-208 (amendement A115) :
 
 - **Nom d'un axe traduisible** : `seats[].axes[].label`, clé de langue affichée à la montée à la place du nom.

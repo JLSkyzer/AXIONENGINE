@@ -2354,8 +2354,22 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 here.getBrightness(net.minecraft.world.level.LightLayer.SKY, at), here.getRainLevel(1f),
                 socketReadings(), -1, sensorState())
                 .withParameters(() -> ProceduralTracks.ParameterValues.of(parameters()))
-                .withMotion(this::serverMotion, java.util.Map.of())
+                .withMotion(() -> serverMotion().withEnvironment(environmentHere()), java.util.Map.of())
                 .withGazes(gazes());
+    }
+
+    /**
+     * {@return l'environnement résolu de la dimension de cette assembly (ADR-214 D1)} Au serveur, celui de ses trois
+     * sources ; au client, celui que le serveur a annoncé. {@code null} sans runtime, ou au client avant le handshake.
+     */
+    public dev.axion.physics.EnvironmentTable.Resolved environmentHere() {
+        dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
+        if (runtime == null) {
+            return null;
+        }
+        String dimension = level().dimension().location().toString();
+        return level().isClientSide() ? runtime.clientEnvironment().effective(dimension)
+                : runtime.environments().resolved(dimension, runtime.defaultGravity());
     }
 
     /**

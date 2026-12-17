@@ -100,6 +100,8 @@ ANGLAIS = {
     "attach/Attachments": "The attachments of an assembly: those of its sockets.",
     "attach/AttachResult": "What became of a request to attach.",
     "physics/PhysicsService": "A mod's physics queries against assemblies.",
+    "physics/DimensionEnvironment": "The environment of a dimension (CAP-83, ADR-214): its gravity, wind and air, each field optional.",
+    "physics/DimensionEnvironmentSetting": "The environment in force in a dimension, and the source of each of its fields.",
     "physics/DistanceScale": "The distance scale of a dimension (CAP-113, ADR-207): what a craft far from everything covers in blocks is its real speed divided by the scale.",
     "physics/DistanceScaleSetting": "The distance scale in force in a dimension, and the source that set it.",
     "physics/RayExclusion": "What a ray goes through when it excludes an assembly.",

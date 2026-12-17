@@ -666,9 +666,11 @@ const SERVER_OVERRIDES_SECTION: &str = "\n## `axion-server-overrides.toml`\n\n\
      | `[definitions.\"<ns>:<définition>\"]` | `brake_torque` | multiplie `brakes.max_torque_front`, `max_torque_rear` et `handbrake_torque` |\n\
      | `[tires.\"<ns>:<pneu>\"]` | `grip` | multiplie `mu_long` et `mu_lat` |\n\
      | `[block_materials]` | `\"<ns>:<bloc>\"` ou `\"#<ns>:<étiquette>\"` | le matériau d'un bloc ou d'une étiquette de blocs, lu après les correspondances des mods |\n\
-     | `[dimensions.\"<ns>:<dimension>\"]` | `scale` | l'échelle des distances de la dimension, de 1 à 10 000 (ADR-207 D5) ; obligatoire |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `scale` | l'échelle des distances de la dimension, de 1 à 10 000 (ADR-207 D5) ; obligatoire sans `environment` |\n\
      | `[dimensions.\"<ns>:<dimension>\"]` | `axes` | `\"horizontal\"` (par défaut) ou `\"all\"` : les axes que l'échelle raccourcit |\n\
-     | `[dimensions.\"<ns>:<dimension>\"]` | `near`, `far` | la bande de fondu en blocs, 16 et 64 par défaut, avec `0 ≤ near < far` : en deçà de `near` d'un collider l'échelle est 1, au-delà de `far` elle est entière |\n\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `near`, `far` | la bande de fondu en blocs, 16 et 64 par défaut, avec `0 ≤ near < far` : en deçà de `near` d'un collider l'échelle est 1, au-delà de `far` elle est entière |\n\
+     | `[dimensions.\"<ns>:<dimension>\".environment]` | `gravity`, `wind` | la gravité (m/s², norme ≤ 50) et le vent (m/s, ≤ 10⁴) de la dimension, `[x, y, z]` (ADR-214 D1) ; sans, `physics.gravity` et aucun vent |\n\
+     | `[dimensions.\"<ns>:<dimension>\".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | l'air selon l'altitude : 1,225 kg/m³ à `y = 63`, 8 500 blocs, 288,15 K par défaut ; sans la table, 1,225 kg/m³ partout ([Physique](PHYSICS.md#lenvironnement-dune-dimension)) |\n\n\
      Un multiplicateur va de 0,1 à 10 et ne touche que les valeurs écrites ; le\n\
      produit s'arrondit à douze chiffres significatifs. Une surcharge est refusée,\n\
      et dite au journal avec sa cause, si sa cible n'existe pas, si sa clé est\n\
@@ -682,7 +684,9 @@ const SERVER_OVERRIDES_SECTION: &str = "\n## `axion-server-overrides.toml`\n\n\
      `axion/dimensions/<chemin>.json` qu'un mod enregistre. Une dimension dont la\n\
      table est fautive est refusée entière, nommée au journal : un réglage à demi\n\
      lu ne serait celui de personne. `/axion dimension` dit l'échelle en vigueur et\n\
-     la source qui l'a posée.\n";
+     la source qui l'a posée. Sa sous-table `environment` règle de même la gravité,\n\
+     le vent et l'air (ADR-214 D1), champ par champ : le serveur peut régler le seul\n\
+     vent d'une dimension dont un mod déclare l'air.\n";
 
 /// La même section, pour la page anglaise.
 const SERVER_OVERRIDES_SECTION_EN: &str = "\n## `axion-server-overrides.toml`\n\n\
@@ -702,9 +706,11 @@ const SERVER_OVERRIDES_SECTION_EN: &str = "\n## `axion-server-overrides.toml`\n\
      | `[definitions.\"<ns>:<definition>\"]` | `brake_torque` | multiplies `brakes.max_torque_front`, `max_torque_rear` and `handbrake_torque` |\n\
      | `[tires.\"<ns>:<tire>\"]` | `grip` | multiplies `mu_long` and `mu_lat` |\n\
      | `[block_materials]` | `\"<ns>:<block>\"` or `\"#<ns>:<tag>\"` | the material of a block or of a block tag, read after the mods' mappings |\n\
-     | `[dimensions.\"<ns>:<dimension>\"]` | `scale` | the distance scale of the dimension, from 1 to 10,000 (ADR-207 D5); required |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `scale` | the distance scale of the dimension, from 1 to 10,000 (ADR-207 D5); required without `environment` |\n\
      | `[dimensions.\"<ns>:<dimension>\"]` | `axes` | `\"horizontal\"` (default) or `\"all\"`: the axes the scale shortens |\n\
-     | `[dimensions.\"<ns>:<dimension>\"]` | `near`, `far` | the fade band in blocks, 16 and 64 by default, with `0 ≤ near < far`: within `near` of a collider the scale is 1, beyond `far` it is full |\n\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `near`, `far` | the fade band in blocks, 16 and 64 by default, with `0 ≤ near < far`: within `near` of a collider the scale is 1, beyond `far` it is full |\n\
+     | `[dimensions.\"<ns>:<dimension>\".environment]` | `gravity`, `wind` | the dimension's gravity (m/s², magnitude ≤ 50) and wind (m/s, ≤ 10⁴), `[x, y, z]` (ADR-214 D1); without, `physics.gravity` and no wind |\n\
+     | `[dimensions.\"<ns>:<dimension>\".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | air by altitude: 1.225 kg/m³ at `y = 63`, 8,500 blocks, 288.15 K by default; without the table, 1.225 kg/m³ everywhere ([Physics](PHYSICS.en.md#a-dimensions-environment)) |\n\n\
      A multiplier ranges from 0.1 to 10 and only touches written values; the\n\
      product is rounded to twelve significant digits. An override is refused,\n\
      and logged with its reason, if its target does not exist, if its key is\n\
@@ -717,7 +723,9 @@ const SERVER_OVERRIDES_SECTION_EN: &str = "\n## `axion-server-overrides.toml`\n\
      mod's API, which wins over the `axion/dimensions/<path>.json` file a mod\n\
      registers. A table with a fault is refused whole and named in the log: a\n\
      half-read setting would be nobody's. `/axion dimension` tells the scale in\n\
-     force and the source that set it.\n";
+     force and the source that set it. Its `environment` sub-table sets the\n\
+     gravity, wind and air the same way (ADR-214 D1), field by field: the server can\n\
+     set only the wind of a dimension whose air a mod declares.\n";
 
 #[cfg(test)]
 mod tests {

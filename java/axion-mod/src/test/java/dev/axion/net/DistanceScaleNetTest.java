@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.axion.api.physics.DistanceScale;
+import dev.axion.physics.EnvironmentTable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,9 @@ import org.junit.jupiter.api.Test;
 
 /** ADR-207 D5 : l'échelle des distances sur le fil — le snapshot, le message de dimension, la file du joueur. */
 class DistanceScaleNetTest {
+
+    /** L'environnement d'une dimension que personne ne règle (ADR-214 D1). */
+    private static final EnvironmentTable.Resolved STANDARD = EnvironmentTable.Resolved.standard(-9.81);
 
     private static AssemblyState etat(long x) {
         return new AssemblyState(x, 64, 0, 0x4000_0000, new AssemblyState.Velocity((short) 1, (short) 2, (short) 3,
@@ -147,41 +151,41 @@ class DistanceScaleNetTest {
     @DisplayName("S2C_DimensionScale : l'échelle, les axes et la bande font l'aller-retour en simple précision")
     void messageDeDimension() throws MalformedPacketException {
         DistanceScale reglage = new DistanceScale(10, DistanceScale.Axes.ALL, 8, 40);
-        DimensionScaleMessage lu = DimensionScaleMessage.decode(new DimensionScaleMessage("monmod:ciel", reglage).encode());
+        DimensionScaleMessage lu = DimensionScaleMessage.decode(new DimensionScaleMessage("monmod:ciel", reglage, STANDARD).encode());
         assertEquals("monmod:ciel", lu.dimension());
         assertEquals(reglage, lu.scale());
         DistanceScale hasard = new DistanceScale(12.34567, DistanceScale.Axes.HORIZONTAL, 16.5, 64.25);
         assertEquals((float) hasard.scale(),
-                (float) DimensionScaleMessage.decode(new DimensionScaleMessage("minecraft:overworld", hasard).encode())
+                (float) DimensionScaleMessage.decode(new DimensionScaleMessage("minecraft:overworld", hasard, STANDARD).encode())
                         .scale().scale());
         assertEquals(DistanceScale.NONE, DimensionScaleMessage.decode(
-                new DimensionScaleMessage("minecraft:overworld", DistanceScale.NONE).encode()).scale());
+                new DimensionScaleMessage("minecraft:overworld", DistanceScale.NONE, STANDARD).encode()).scale());
     }
 
     @Test
     @DisplayName("S2C_DimensionScale : un genre, une dimension, des axes, une échelle ou une bande hors des règles sont refusés")
     void messageDeDimensionMalForme() {
-        byte[] bon = new DimensionScaleMessage("m:d", DistanceScale.of(10)).encode();
+        byte[] bon = new DimensionScaleMessage("m:d", DistanceScale.of(10), STANDARD).encode();
         byte[] mauvaisGenre = bon.clone();
         mauvaisGenre[0] = (byte) MessageKinds.CUSTOM_DATA;
         assertThrows(MalformedPacketException.class, () -> DimensionScaleMessage.decode(mauvaisGenre));
         assertThrows(MalformedPacketException.class, () -> DimensionScaleMessage.decode(concat(bon, new byte[] {0})));
         assertThrows(MalformedPacketException.class, () -> DimensionScaleMessage.decode(
                 new WireWriter().u8(MessageKinds.DIMENSION_SCALE).utf8("m:d").f32(10f).u8(2).f32(16f).f32(64f)
-                        .toByteArray()), "axes 2");
+                        .f32(0f).f32(-9.81f).f32(0f).f32(0f).f32(0f).f32(0f).u8(0).toByteArray()), "axes 2");
         assertThrows(MalformedPacketException.class, () -> DimensionScaleMessage.decode(
                 new WireWriter().u8(MessageKinds.DIMENSION_SCALE).utf8("m:d").f32(0.5f).u8(0).f32(16f).f32(64f)
-                        .toByteArray()), "échelle sous 1");
+                        .f32(0f).f32(-9.81f).f32(0f).f32(0f).f32(0f).f32(0f).u8(0).toByteArray()), "échelle sous 1");
         assertThrows(MalformedPacketException.class, () -> DimensionScaleMessage.decode(
                 new WireWriter().u8(MessageKinds.DIMENSION_SCALE).utf8("m:d").f32(Float.NaN).u8(0).f32(16f).f32(64f)
-                        .toByteArray()), "échelle NaN");
+                        .f32(0f).f32(-9.81f).f32(0f).f32(0f).f32(0f).f32(0f).u8(0).toByteArray()), "échelle NaN");
         assertThrows(MalformedPacketException.class, () -> DimensionScaleMessage.decode(
                 new WireWriter().u8(MessageKinds.DIMENSION_SCALE).utf8("m:d").f32(10f).u8(0).f32(64f).f32(16f)
-                        .toByteArray()), "bande inversée");
+                        .f32(0f).f32(-9.81f).f32(0f).f32(0f).f32(0f).f32(0f).u8(0).toByteArray()), "bande inversée");
         assertThrows(MalformedPacketException.class, () -> DimensionScaleMessage.decode(
                 new WireWriter().u8(MessageKinds.DIMENSION_SCALE).utf8("pas un id").f32(10f).u8(0).f32(16f).f32(64f)
-                        .toByteArray()), "dimension invalide");
-        assertThrows(IllegalArgumentException.class, () -> new DimensionScaleMessage("PAS", DistanceScale.NONE));
+                        .f32(0f).f32(-9.81f).f32(0f).f32(0f).f32(0f).f32(0f).u8(0).toByteArray()), "dimension invalide");
+        assertThrows(IllegalArgumentException.class, () -> new DimensionScaleMessage("PAS", DistanceScale.NONE, STANDARD));
     }
 
     // --- La file d'un joueur.
@@ -202,26 +206,26 @@ class DistanceScaleNetTest {
     @DisplayName("PlayerSync : un joueur sans échelle n'en reçoit pas ; l'échelle, le changement de dimension et le retrait partent une fois")
     void file() throws MalformedPacketException {
         PlayerSync joueur = new PlayerSync(new SnapshotSender(10, 32_768), 1000);
-        joueur.dimensionScale("minecraft:overworld", DistanceScale.NONE);
+        joueur.dimensionScale("minecraft:overworld", DistanceScale.NONE, STANDARD, STANDARD);
         assertTrue(envoyer(joueur).isEmpty(), "rien à dire à un client sans échelle");
-        joueur.dimensionScale("minecraft:the_nether", DistanceScale.NONE);
+        joueur.dimensionScale("minecraft:the_nether", DistanceScale.NONE, STANDARD, STANDARD);
         assertTrue(envoyer(joueur).isEmpty(), "ni en changeant de dimension");
-        joueur.dimensionScale("monmod:ciel", DistanceScale.of(10));
+        joueur.dimensionScale("monmod:ciel", DistanceScale.of(10), STANDARD, STANDARD);
         List<DimensionScaleMessage> premier = envoyer(joueur);
         assertEquals(1, premier.size());
         assertEquals("monmod:ciel", premier.get(0).dimension());
         assertEquals(DistanceScale.of(10), premier.get(0).scale());
-        joueur.dimensionScale("monmod:ciel", DistanceScale.of(10));
+        joueur.dimensionScale("monmod:ciel", DistanceScale.of(10), STANDARD, STANDARD);
         assertTrue(envoyer(joueur).isEmpty(), "rien n'a changé");
-        joueur.dimensionScale("monmod:ciel", DistanceScale.of(20));
+        joueur.dimensionScale("monmod:ciel", DistanceScale.of(20), STANDARD, STANDARD);
         assertEquals(DistanceScale.of(20), envoyer(joueur).get(0).scale());
         // Il quitte la dimension : le client doit apprendre qu'il n'y a plus d'échelle.
-        joueur.dimensionScale("minecraft:overworld", DistanceScale.NONE);
+        joueur.dimensionScale("minecraft:overworld", DistanceScale.NONE, STANDARD, STANDARD);
         List<DimensionScaleMessage> retrait = envoyer(joueur);
         assertEquals(1, retrait.size());
         assertEquals("minecraft:overworld", retrait.get(0).dimension());
         assertTrue(retrait.get(0).scale().isNone());
-        joueur.dimensionScale("minecraft:the_end", DistanceScale.NONE);
+        joueur.dimensionScale("minecraft:the_end", DistanceScale.NONE, STANDARD, STANDARD);
         assertTrue(envoyer(joueur).isEmpty(), "plus d'échelle à retirer");
     }
 
@@ -229,9 +233,9 @@ class DistanceScaleNetTest {
     @DisplayName("PlayerSync : deux dimensions de même échelle : en changer renomme la dimension chez le client")
     void memeEchelleAutreDimension() throws MalformedPacketException {
         PlayerSync joueur = new PlayerSync(new SnapshotSender(10, 32_768), 1000);
-        joueur.dimensionScale("monmod:ciel", DistanceScale.of(10));
+        joueur.dimensionScale("monmod:ciel", DistanceScale.of(10), STANDARD, STANDARD);
         envoyer(joueur);
-        joueur.dimensionScale("monmod:espace", DistanceScale.of(10));
+        joueur.dimensionScale("monmod:espace", DistanceScale.of(10), STANDARD, STANDARD);
         List<DimensionScaleMessage> recus = envoyer(joueur);
         assertEquals(1, recus.size());
         assertEquals("monmod:espace", recus.get(0).dimension());
@@ -241,14 +245,14 @@ class DistanceScaleNetTest {
     @DisplayName("PlayerSync : le dernier réglage dit remplace celui qui attendait ; sans débit il attend sans se perdre")
     void remplaceEtAttend() throws MalformedPacketException {
         PlayerSync joueur = new PlayerSync(new SnapshotSender(10, 1), 1000);
-        joueur.dimensionScale("monmod:ciel", DistanceScale.of(10));
-        joueur.dimensionScale("monmod:ciel", DistanceScale.of(30));
+        joueur.dimensionScale("monmod:ciel", DistanceScale.of(10), STANDARD, STANDARD);
+        joueur.dimensionScale("monmod:ciel", DistanceScale.of(30), STANDARD, STANDARD);
         List<DimensionScaleMessage> recus = envoyer(joueur);
         assertEquals(1, recus.size(), "la première passe, quitte à creuser le débit");
         assertEquals(DistanceScale.of(30), recus.get(0).scale());
-        joueur.dimensionScale("monmod:ciel", DistanceScale.of(40));
+        joueur.dimensionScale("monmod:ciel", DistanceScale.of(40), STANDARD, STANDARD);
         assertTrue(envoyer(joueur).isEmpty(), "plus de débit : le message attend");
-        joueur.dimensionScale("monmod:ciel", DistanceScale.of(50));
+        joueur.dimensionScale("monmod:ciel", DistanceScale.of(50), STANDARD, STANDARD);
         assertTrue(envoyer(joueur).isEmpty(), "il attend toujours, remplacé par le plus récent");
     }
 

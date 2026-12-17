@@ -221,10 +221,13 @@ class BodySourcesTest {
             double attendu = auServeur.get(rang);
             double lu = chezLui.get(rang);
             if (Double.isNaN(lu)) {
-                // Ce que la definition n'affiche pas ne part pas : le passager ne le sait pas.
+                // Ce que la definition n'affiche pas ne part pas : le passager ne le sait pas. Les sources de l'air
+                // (ADR-214 D1) demandent l'environnement, que ces trames ne portent pas : AirSourcesTest les lit.
                 assertTrue(!envoyees.contains(nom) && List.of("on_ground", "in_fluid", "immersion", "linear_speed",
-                        "angular_speed", "vertical_speed", "position", "velocity", "force", "torque")
-                        .contains(nom.substring(nom.lastIndexOf('.') + 1)), "inconnu chez le passager : " + nom);
+                        "angular_speed", "vertical_speed", "position", "velocity", "force", "torque", "airspeed",
+                        "angle_of_attack", "sideslip", "wind_x", "wind_y", "wind_z", "wind_speed", "air_density",
+                        "air_temperature").contains(nom.substring(nom.lastIndexOf('.') + 1)),
+                        "inconnu chez le passager : " + nom);
                 continue;
             }
             assertEquals(attendu, lu, 0.02 + 1e-4 * Math.abs(attendu), nom);

@@ -24,8 +24,11 @@ import java.util.List;
  * @param joints chaque joint, dans l'ordre de {@code joints} de la definition ; {@code null} pour un joint inconnu
  * @param anyGround 1 si un corps de l'assembly touche une collision du monde, 0 sinon, {@code NaN} inconnu
  * @param anyFluid 1 si un corps de l'assembly est immergé, 0 sinon, {@code NaN} inconnu
+ * @param environment l'environnement de la dimension (ADR-214 D1), pour les sources {@code env.*} et la vitesse
+ *     relative à l'air ; {@code null} inconnu
  */
-public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid) {
+public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid,
+        dev.axion.physics.EnvironmentTable.Resolved environment) {
 
     /** Rien de connu. */
     public static final Motion NONE = new Motion(List.of(), List.of(), Float.NaN, Float.NaN);
@@ -34,6 +37,92 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
     public Motion {
         bodies = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(bodies));
         joints = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(joints));
+    }
+
+    /**
+     * Un mouvement sans environnement connu.
+     *
+     * @param bodies chaque corps
+     * @param joints chaque joint
+     * @param anyGround contact d'un corps
+     * @param anyFluid immersion d'un corps
+     */
+    public Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid) {
+        this(bodies, joints, anyGround, anyFluid, null);
+    }
+
+    /**
+     * {@return ce mouvement, dans l'environnement donné (ADR-214 D1)}
+     *
+     * @param value l'environnement résolu de la dimension, {@code null} inconnu
+     */
+    public Motion withEnvironment(dev.axion.physics.EnvironmentTable.Resolved value) {
+        return new Motion(bodies, joints, anyGround, anyFluid, value);
+    }
+
+    /**
+     * {@return une grandeur de l'environnement au point donné (ADR-214 D1)} Dans l'ordre : vent en x, en y, en z (m/s),
+     * vitesse du vent (m/s), masse volumique de l'air à l'altitude du point (kg/m³), température de l'air (K).
+     *
+     * @param field le rang de la grandeur, de 0 à 5
+     * @param environment l'environnement résolu
+     * @param position le point, en blocs du monde
+     */
+    public static double environment(int field, dev.axion.physics.EnvironmentTable.Resolved environment,
+            double[] position) {
+        return switch (field) {
+            case 0 -> environment.wind().x();
+            case 1 -> environment.wind().y();
+            case 2 -> environment.wind().z();
+            case 3 -> environment.wind().length();
+            case 4 -> environment.airDensityAt(position[1]);
+            case 5 -> environment.airTemperature();
+            default -> throw new IllegalArgumentException("grandeur d'environnement " + field);
+        };
+    }
+
+    /** En deçà de cette vitesse relative à l'air, en m/s, l'incidence et le dérapage valent 0 : l'écoulement n'a pas de sens. */
+    static final double STILL_AIR = 1e-3;
+
+    /**
+     * {@return une grandeur de l'écoulement de l'air autour d'un corps (ADR-214 D1)} Dans l'ordre :
+     * <ul>
+     *   <li>la vitesse relative à l'air, {@code |v − vent|}, en m/s ;</li>
+     *   <li>l'incidence, en radians : l'angle, dans le plan avant-haut du corps, entre son avant ({@code −Z}) et sa
+     *       vitesse relative à l'air ; positive quand l'air vient de dessous, nez au-dessus de la trajectoire (les signes
+     *       d'ADR-208 : le tangage positif est nez en haut) ;</li>
+     *   <li>le dérapage, en radians : l'angle entre cette vitesse et le plan avant-haut ; positif quand le corps glisse
+     *       vers sa droite ({@code +X}), l'air venant de droite.</li>
+     * </ul>
+     * Sous {@value #STILL_AIR} m/s, l'incidence et le dérapage valent 0 ; sans vitesse ni rotation connues, {@code NaN}.
+     *
+     * @param field le rang de la grandeur, de 0 à 2
+     * @param body le corps
+     * @param environment l'environnement résolu
+     */
+    public static double air(int field, Body body, dev.axion.physics.EnvironmentTable.Resolved environment) {
+        if (body.linear() == null || (field > 0 && body.rotation() == null)) {
+            return Double.NaN;
+        }
+        double ax = body.linear()[0] - environment.wind().x();
+        double ay = body.linear()[1] - environment.wind().y();
+        double az = body.linear()[2] - environment.wind().z();
+        double speed = Math.sqrt(ax * ax + ay * ay + az * az);
+        if (field == 0) {
+            return speed;
+        }
+        if (speed < STILL_AIR) {
+            return 0.0;
+        }
+        // Dans le repère du corps : la rotation inverse, le conjugué de la sienne.
+        float[] q = body.rotation();
+        float[] inverse = {-q[0], -q[1], -q[2], q[3]};
+        double[] local = rotate(inverse, ax, ay, az);
+        double forward = -local[2];
+        double up = local[1];
+        double right = local[0];
+        return field == 1 ? StrictMath.atan2(-up, forward)
+                : StrictMath.atan2(right, Math.sqrt(forward * forward + up * up));
     }
 
     /**

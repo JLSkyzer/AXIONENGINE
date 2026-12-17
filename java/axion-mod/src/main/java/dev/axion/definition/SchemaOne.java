@@ -107,11 +107,19 @@ final class SchemaOne {
                     "slip_long", "slip_lat", "on_ground", "damage", "wear").late("wear"),
             // ADR-204 D5 : au schéma 12, la vitesse verticale, l'altitude et la part immergée du corps racine ; et les
             // mêmes champs pour un corps nommé de bodies.
+            // ADR-214 D1 : au schéma 15, la vitesse relative à l'air, l'incidence et le dérapage d'un corps.
             fixed("body", "linear_speed", "angular_speed", "pitch", "roll", "yaw",
-                    "on_ground", "in_fluid", "vertical_speed", "altitude", "immersion")
-                    .added(12, "vertical_speed", "altitude", "immersion"),
+                    "on_ground", "in_fluid", "vertical_speed", "altitude", "immersion", "airspeed", "angle_of_attack",
+                    "sideslip")
+                    .added(12, "vertical_speed", "altitude", "immersion")
+                    .added(DefinitionRegistry.SCHEMA_FIFTEEN, "airspeed", "angle_of_attack", "sideslip"),
             named("body", NameCategory.BODY, "linear_speed", "angular_speed", "pitch", "roll", "yaw",
-                    "on_ground", "in_fluid", "vertical_speed", "altitude", "immersion").since(12),
+                    "on_ground", "in_fluid", "vertical_speed", "altitude", "immersion", "airspeed", "angle_of_attack",
+                    "sideslip").since(12)
+                    .added(DefinitionRegistry.SCHEMA_FIFTEEN, "airspeed", "angle_of_attack", "sideslip"),
+            // ADR-214 D1 : au schéma 15, le vent, la densité et la température de l'air au corps racine.
+            fixed("env", "wind_x", "wind_y", "wind_z", "wind_speed", "air_density", "air_temperature")
+                    .since(DefinitionRegistry.SCHEMA_FIFTEEN),
             named("part", NameCategory.PART, "health", "integrity", "stage", "absorbed",
                     "jammed", "revealed"),
             named("region", NameCategory.REGION, "mean_disp", "max_disp", "max_strain",

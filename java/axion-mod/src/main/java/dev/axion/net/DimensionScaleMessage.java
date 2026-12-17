@@ -1,6 +1,8 @@
 package dev.axion.net;
 
+import dev.axion.api.physics.DimensionEnvironment;
 import dev.axion.api.physics.DistanceScale;
+import dev.axion.physics.EnvironmentTable;
 import java.util.regex.Pattern;
 
 /**
@@ -9,13 +11,18 @@ import java.util.regex.Pattern;
  * parcourrait pas les mêmes blocs que le sien au serveur. Il part à la première connexion qui a une échelle, à chaque
  * changement de dimension du joueur et à chaque changement de l'échelle ; il remplace, il ne cumule pas.
  *
+ * <p>Depuis {@code AXION-29} (ADR-214 D1), il porte aussi l'environnement résolu de la dimension — gravité, vent, air
+ * — que le monde prédit reçoit avant son premier pas, comme l'échelle. Sans message, le client applique la gravité du
+ * handshake, sans vent, dans l'air standard : ce que le serveur fait d'une dimension que personne ne règle.
+ *
  * <p>Les flottants partent en simple précision, celle du natif : le client règle son monde prédit de la valeur même que
  * le serveur a réglée.
  *
  * @param dimension la dimension, {@code <ns>:<chemin>}
  * @param scale son réglage ; {@link DistanceScale#NONE} : le client n'applique rien
+ * @param environment son environnement résolu
  */
-public record DimensionScaleMessage(String dimension, DistanceScale scale) {
+public record DimensionScaleMessage(String dimension, DistanceScale scale, EnvironmentTable.Resolved environment) {
 
     /** Octets d'un identifiant de dimension, au plus. */
     public static final int MAX_DIMENSION_BYTES = 256;
@@ -28,23 +35,41 @@ public record DimensionScaleMessage(String dimension, DistanceScale scale) {
             throw new IllegalArgumentException("dimension « " + dimension + " »");
         }
         java.util.Objects.requireNonNull(scale, "scale");
+        java.util.Objects.requireNonNull(environment, "environment");
     }
 
     /** {@return le message, genre compris} */
     public byte[] encode() {
-        return new WireWriter()
+        WireWriter writer = new WireWriter()
                 .u8(MessageKinds.DIMENSION_SCALE)
                 .utf8(dimension)
                 .f32((float) scale.scale())
                 .u8(scale.axes() == DistanceScale.Axes.ALL ? 1 : 0)
                 .f32((float) scale.near())
-                .f32((float) scale.far())
-                .toByteArray();
+                .f32((float) scale.far());
+        vector(writer, environment.gravity());
+        vector(writer, environment.wind());
+        DimensionEnvironment.Air air = environment.air();
+        writer.u8(air == null ? 0 : 1);
+        if (air != null) {
+            writer.f32((float) air.density()).f32((float) air.referenceY()).f32((float) air.scaleHeight())
+                    .f32((float) air.temperature());
+        }
+        return writer.toByteArray();
+    }
+
+    private static void vector(WireWriter writer, DimensionEnvironment.Vector vector) {
+        writer.f32((float) vector.x()).f32((float) vector.y()).f32((float) vector.z());
+    }
+
+    private static DimensionEnvironment.Vector vector(WireReader reader) throws MalformedPacketException {
+        return new DimensionEnvironment.Vector(reader.f32(), reader.f32(), reader.f32());
     }
 
     /**
      * Lit un message (R-1650) : le genre, une dimension valide, une échelle de 1 à {@value DistanceScale#MAX_SCALE} dont
-     * la bande de fondu est {@code 0 ≤ near < far}, des axes connus, rien après.
+     * la bande de fondu est {@code 0 ≤ near < far}, des axes connus, un environnement dans ses bornes (ADR-214 D1), rien
+     * après.
      *
      * @param message le message, genre compris
      * @return la dimension et son réglage
@@ -58,14 +83,24 @@ public record DimensionScaleMessage(String dimension, DistanceScale scale) {
         int axes = reader.u8();
         float near = reader.f32();
         float far = reader.f32();
-        reader.expectEnd();
         if (axes > 1) {
             throw new MalformedPacketException("axes d'échelle des distances " + axes + ", 0 ou 1 attendu");
         }
         try {
+            DimensionEnvironment.Vector gravity = vector(reader);
+            DimensionEnvironment.Vector wind = vector(reader);
+            int hasAir = reader.u8();
+            if (hasAir > 1) {
+                throw new MalformedPacketException("drapeau d'air " + hasAir + ", 0 ou 1 attendu");
+            }
+            DimensionEnvironment.Air air = hasAir == 0 ? null
+                    : new DimensionEnvironment.Air(reader.f32(), reader.f32(), reader.f32(), reader.f32());
+            reader.expectEnd();
+            // Les bornes de l'API : une gravité ou un vent au-delà sont refusés comme au serveur.
+            DimensionEnvironment bounded = new DimensionEnvironment(gravity, wind, air);
             return new DimensionScaleMessage(dimension,
                     new DistanceScale(scale, axes == 1 ? DistanceScale.Axes.ALL : DistanceScale.Axes.HORIZONTAL, near,
-                            far));
+                            far), new EnvironmentTable.Resolved(bounded.gravity(), bounded.wind(), bounded.air()));
         } catch (IllegalArgumentException refused) {
             throw new MalformedPacketException(refused.getMessage());
         }

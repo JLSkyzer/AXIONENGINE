@@ -56,6 +56,8 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 59 depuis l'air d'une dimension (ADR-214 D1, CAP-83) : `SetDimensionEnv` de 64 octets, drapeau `AIR_PRESENT` et
+/// les quatre champs `air_*` (densité, altitude de référence, hauteur d'échelle, température).
 /// 58 depuis le tangage, le roulis et le lacet de l'entrée du conducteur (ADR-208 D3) : `VehicleInput` de 36 octets
 /// (`pitch`, `roll`, `yaw`, seize commandes génériques), `SetVehicleInput` de 48 octets, bloc d'état en version 9.
 /// 57 depuis le diagnostic des grappes de simulation (ADR-207 D6) : `axion_sim_clusters`. 56 depuis l'échelle des distances d'une dimension (ADR-207 D5, CAP-113) : opcode `SET_DISTANCE_SCALE` de 24 octets, et
@@ -119,7 +121,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 58;
+pub const AXION_ABI_VERSION: u32 = 59;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

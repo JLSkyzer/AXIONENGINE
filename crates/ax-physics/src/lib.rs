@@ -70,7 +70,10 @@ pub use debug::{
     LIMIT_ARC_STEPS, LIMIT_RADIUS, LIMIT_TICK, MASS_CROSS, NORMAL_LENGTH, ROUND_SUBDIVISIONS,
 };
 pub use distance_scale::{DistanceScale, DistanceScaleError, ScaleAxes, MAX_DISTANCE_SCALE};
-pub use forces::{FluidEnvironment, FluidVolume, LiftSurface};
+pub use forces::{
+    air_density_at, det_exp, AirEnvironment, FluidEnvironment, FluidVolume, LiftSurface,
+    STANDARD_AIR_DENSITY,
+};
 pub use governor::{DegradationLevel, DegradationTransition, Governor, WINDOW_TICKS};
 pub use groups::{CollisionGroups, GroupError, GroupRegistry, ReservedGroup, GROUP_COUNT};
 pub use joint::{

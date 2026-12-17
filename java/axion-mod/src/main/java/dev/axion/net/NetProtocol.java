@@ -37,12 +37,13 @@ public final class NetProtocol {
      * l'échelle effective des distances en fin de snapshot, descripteur d'états 20 (ADR-207 D5), 27 avec le tangage, le
      * roulis, le lacet et les seize commandes de {@code C2S_Input}, le bloc d'état 9 et le descripteur d'états 21, qui
      * réplique le tangage, le roulis et le lacet du conducteur (ADR-208 D3), 28 avec le regard de l'occupant et le
-     * mouvement de sa souris dans {@code C2S_Input} (ADR-208 D4).
+     * mouvement de sa souris dans {@code C2S_Input} (ADR-208 D4), 29 avec l'environnement de la dimension (gravité, vent,
+     * air) dans {@code S2C_DimensionScale} (ADR-214 D1).
      */
-    public static final String VERSION = "AXION-28";
+    public static final String VERSION = "AXION-29";
 
     /** {@code protocol_version} du handshake (21.3) : le numéro de {@link #VERSION}. */
-    public static final int PROTOCOL_VERSION = 28;
+    public static final int PROTOCOL_VERSION = 29;
 
     /**
      * Taille maximale d'une trame AXION, en-tête de fragment compris, dans les deux sens.

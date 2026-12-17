@@ -1,8 +1,10 @@
 package dev.axion.definition;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import dev.axion.api.physics.DimensionEnvironment;
 import dev.axion.api.physics.DistanceScale;
 import dev.axion.asset.AssetSource;
 import java.io.IOException;
@@ -20,7 +22,9 @@ import java.util.TreeMap;
  * <p>Un fichier {@code axion/dimensions/<chemin>.json} qu'un mod enregistre règle la dimension {@code <ns>:<chemin>} —
  * celle d'un mod ou d'un datapack, que le mod connaît. Il porte {@code schema} 1 et {@code scale} (de 1 à 10 000) ;
  * {@code axes} ({@code "horizontal"}, par défaut, ou {@code "all"}), {@code near} et {@code far} (la bande de fondu, 16
- * et 64 blocs) sont facultatifs. Une faute refuse le fichier, nommé, sans toucher aux autres. C'est la plus faible des
+ * et 64 blocs) sont facultatifs. Depuis ADR-214 D1, il peut porter aussi {@code environment}, la gravité, le vent et
+ * l'air de la dimension ({@link EnvironmentSpec}) ; {@code scale} n'est alors plus obligatoire, mais l'un des deux
+ * l'est. Une faute refuse le fichier, nommé, sans toucher aux autres. C'est la plus faible des
  * trois sources : l'API d'un mod et le fichier de surcharges du serveur l'emportent (ADR-207 Q3). AXION ne lit plus
  * aucun datapack (ADR-162 D10) : ces fichiers viennent du JAR d'un mod, jamais de {@code data/} d'un monde.
  */
@@ -35,17 +39,23 @@ public final class DimensionScales {
     /** Seule version de format lue. */
     public static final int SCHEMA = 1;
 
-    private static final Set<String> KEYS = Set.of("schema", "scale", "axes", "near", "far");
+    private static final Set<String> KEYS = Set.of("schema", "scale", "axes", "near", "far", "environment");
 
-    private static final DimensionScales EMPTY = new DimensionScales(new TreeMap<>(), List.of());
+    private static final DimensionScales EMPTY = new DimensionScales(new TreeMap<>(), new TreeMap<>(), List.of());
 
     private final TreeMap<String, DistanceScale> scales;
+    private final TreeMap<String, DimensionEnvironment> environments;
     private final List<String> refusals;
 
-    private DimensionScales(TreeMap<String, DistanceScale> scales, List<String> refusals) {
+    private DimensionScales(TreeMap<String, DistanceScale> scales, TreeMap<String, DimensionEnvironment> environments,
+            List<String> refusals) {
         this.scales = scales;
+        this.environments = environments;
         this.refusals = List.copyOf(refusals);
     }
+
+    /** Ce qu'un fichier règle : l'échelle et l'environnement, l'un ou l'autre {@code null} s'il ne le dit pas. */
+    private record Entry(DistanceScale scale, DimensionEnvironment environment) {}
 
     /** {@return un registre vide, avant tout rechargement} */
     public static DimensionScales empty() {
@@ -60,10 +70,18 @@ public final class DimensionScales {
      */
     public static DimensionScales load(AssetSource source) {
         TreeMap<String, DistanceScale> scales = new TreeMap<>();
+        TreeMap<String, DimensionEnvironment> environments = new TreeMap<>();
         List<String> refusals = new ArrayList<>();
         for (String location : source.list()) {
             try {
-                scales.put(idOf(location), scale(source.read(location)));
+                String id = idOf(location);
+                Entry entry = entry(source.read(location));
+                if (entry.scale() != null) {
+                    scales.put(id, entry.scale());
+                }
+                if (entry.environment() != null) {
+                    environments.put(id, entry.environment());
+                }
             } catch (DefinitionException refusal) {
                 refusals.add(refusal.codeName() + " " + location + " — " + refusal.path() + " : "
                         + refusal.getMessage());
@@ -71,7 +89,7 @@ public final class DimensionScales {
                 refusals.add("E-7001 " + location + " — illisible : " + failure.getMessage());
             }
         }
-        return new DimensionScales(scales, refusals);
+        return new DimensionScales(scales, environments, refusals);
     }
 
     /** {@return l'échelle de chaque dimension réglée, par {@code <ns>:<chemin>}, triées} */
@@ -79,12 +97,17 @@ public final class DimensionScales {
         return Collections.unmodifiableMap(scales);
     }
 
+    /** {@return l'environnement de chaque dimension qui en déclare un, par {@code <ns>:<chemin>}, triées (ADR-214 D1)} */
+    public Map<String, DimensionEnvironment> environments() {
+        return Collections.unmodifiableMap(environments);
+    }
+
     /** {@return les fichiers refusés, nommés} */
     public List<String> refusals() {
         return refusals;
     }
 
-    private static DistanceScale scale(byte[] content) throws DefinitionException {
+    private static Entry entry(byte[] content) throws DefinitionException {
         JsonElement parsed = StrictJson.parse(content);
         if (!parsed.isJsonObject()) {
             throw DefinitionException.invalid("$", "un réglage de dimension est un objet JSON");
@@ -105,9 +128,25 @@ public final class DimensionScales {
             throw DefinitionException.unknownSchema("$.schema", "version " + schema + " inconnue, seule " + SCHEMA
                     + " est lue");
         }
+        DimensionEnvironment environment = null;
+        if (root.get("environment") != null) {
+            try {
+                environment = EnvironmentSpec.parse(plain(root.get("environment")), "$.environment");
+            } catch (EnvironmentSpec.Refusal refusal) {
+                throw DefinitionException.invalid(refusal.path(), refusal.getMessage());
+            }
+        }
         double scale = number(root, "scale", Double.NaN);
         if (Double.isNaN(scale)) {
-            throw DefinitionException.invalid("$.scale", "champ obligatoire");
+            if (environment == null) {
+                throw DefinitionException.invalid("$.scale", "champ obligatoire sans environment");
+            }
+            for (String key : List.of("axes", "near", "far")) {
+                if (root.get(key) != null) {
+                    throw DefinitionException.invalid("$." + key, "sans scale, rien à régler");
+                }
+            }
+            return new Entry(null, environment);
         }
         DistanceScale.Axes axes = DistanceScale.Axes.HORIZONTAL;
         if (root.get("axes") != null) {
@@ -121,7 +160,7 @@ public final class DimensionScales {
         double near = number(root, "near", DistanceScale.DEFAULT_NEAR);
         double far = number(root, "far", DistanceScale.DEFAULT_FAR);
         try {
-            return new DistanceScale(scale, axes, near, far);
+            return new Entry(new DistanceScale(scale, axes, near, far), environment);
         } catch (IllegalArgumentException refusal) {
             String message = refusal.getMessage();
             int colon = message.indexOf(" : ");
@@ -139,6 +178,28 @@ public final class DimensionScales {
             throw DefinitionException.invalid(StrictJson.member("$", key), "nombre attendu");
         }
         return primitive.getAsDouble();
+    }
+
+    /** {@return un élément JSON en arbre simple : objets en {@link Map}, tableaux en {@link List}, nombres en {@link Number}} */
+    static Object plain(JsonElement element) {
+        if (element instanceof JsonObject object) {
+            Map<String, Object> out = new java.util.LinkedHashMap<>();
+            for (Map.Entry<String, JsonElement> member : object.entrySet()) {
+                out.put(member.getKey(), plain(member.getValue()));
+            }
+            return out;
+        }
+        if (element instanceof JsonArray array) {
+            List<Object> out = new ArrayList<>();
+            for (JsonElement item : array) {
+                out.add(plain(item));
+            }
+            return out;
+        }
+        if (element instanceof JsonPrimitive primitive) {
+            return primitive.isNumber() ? (Object) primitive.getAsDouble() : primitive.getAsString();
+        }
+        return null;
     }
 
     private static String idOf(String location) throws DefinitionException {

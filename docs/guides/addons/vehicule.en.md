@@ -630,6 +630,10 @@ At schema 12, a track, a gauge or a controller can read the state of bodies and 
 | `body.on_ground`, `body.in_fluid` | 1 if any body touches the ground (or a wheel bears load), or is in a fluid |
 | `body.immersion` | submerged fraction of the root body, 0 to 1 |
 | `body.<body>.<field>` | the same fields for a named body of `bodies` |
+| `body.airspeed` | schema 15: speed relative to the air, wind included (m/s) — the airspeed indicator |
+| `body.angle_of_attack`, `body.sideslip` | schema 15: angle of attack, **positive when the air comes from below** (nose above the flight path), and sideslip, **positive when the body slides to its right** (rad) |
+| `env.wind_x`, `env.wind_y`, `env.wind_z`, `env.wind_speed` | schema 15: the dimension's wind and its speed (m/s) |
+| `env.air_density`, `env.air_temperature` | schema 15: air density at the root body's altitude (kg/m³) and its temperature (K); see [a dimension's environment](../PHYSICS.en.md#a-dimensions-environment) |
 | `joint.<name>.position`, `.velocity` | angle of a hinge from the model's pose (rad), travel of a slider or length of a rope (blocks), and their rate |
 | `joint.<name>.force`, `.torque`, `.jammed`, `.broken` | what the joint transmits (N, N·m), jammed, broken |
 

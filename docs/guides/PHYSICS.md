@@ -331,8 +331,8 @@ assembly.setScale(0.5);   // au serveur ; assembly.scale() relit le facteur
 
 ## Forces et événements
 
-Gravité de dimension (`physics.gravity`), échelle de gravité par corps, vent, traînée relative au
-vent, portance des surfaces déclarées (R-1000) et flottabilité s'appliquent à chaque sous-pas
+Gravité de dimension ([l'environnement d'une dimension](#lenvironnement-dune-dimension)), échelle de gravité par
+corps, vent, traînée relative au vent, portance des surfaces déclarées (R-1000) et flottabilité s'appliquent à chaque sous-pas
 (§10.6).
 
 La simulation émet des événements par lot borné (`physics.max_events_per_tick`, R-1011) :
@@ -351,6 +351,50 @@ impulsions sont la somme de celles de tous les sous-pas du tick : l'entité reç
 Le point d'un événement est **un point du monde, en double précision** (ADR-207 D3) : `Contact.point()`
 de l'API le rend exact à un million de blocs du centre comme au point d'apparition. Un événement sans
 point (sommeil, réveil, joint, attache, fin de contact) le laisse à zéro.
+
+## L'environnement d'une dimension
+
+Chaque dimension a une **gravité**, un **vent** et un **air** ([ADR-214](../decisions/ADR-214.md) D1, R-1001). Sans
+réglage, la gravité est `physics.gravity`, le vent est nul et l'air vaut 1,225 kg/m³ à toute altitude : un monde qui
+ne règle rien a exactement la physique d'avant. Un réglage se pose de trois façons, champ par champ, la plus forte
+d'abord :
+
+1. le fichier du serveur, `axion-server-overrides.toml` :
+
+   ```toml
+   [dimensions."minecraft:overworld".environment]
+   wind = [3.0, 0, -1.5]          # m/s
+
+   [dimensions."monmod:lune".environment]
+   gravity = [0, -1.62, 0]        # m/s², norme ≤ 50
+
+   [dimensions."monmod:lune".environment.air]
+   density = 0.02                 # kg/m³ à reference_y
+   ```
+
+2. un mod, par l'API : `api.physics().setEnvironment(dimension, new DimensionEnvironment(gravité, vent, air))` ; un
+   champ `null` laisse parler les autres sources, `DimensionEnvironment.NONE` retire ce que l'API avait posé ;
+3. le contenu d'un mod, `axion/dimensions/<chemin>.json` (le fichier de l'échelle des distances, `scale` devenant
+   facultatif) :
+
+   ```json
+   { "schema": 1,
+     "environment": { "gravity": [0, -3.7, 0], "wind": [4, 0, 0],
+                      "air": { "density": 0.02, "reference_y": 63, "scale_height": 11100, "temperature": 210 } } }
+   ```
+
+L'**air** déclaré suit l'altitude : `ρ(y) = density · exp(−(y − reference_y) / scale_height)`. Un `"air": {}` vaut
+1,225 kg/m³ à `y = 63`, une hauteur d'échelle de 8 500 blocs (celle de la Terre : le monde, de −64 à 320, y perd 4 % de
+densité) et 288,15 K. La traînée d'un corps lit la densité à l'altitude de son centre de masse, la portance d'une
+surface au point de la surface, l'appui d'un essieu au corps racine. Bornes : densité de 0 à 10⁴ kg/m³, hauteur
+d'échelle positive, température dans ]0 ; 10⁴] K, vent ≤ 10⁴ m/s ; une faute refuse le réglage en nommant le champ.
+
+Le serveur dit l'environnement de sa dimension à chaque joueur ; le monde que son client prédit l'applique avant son
+premier pas. La gravité du client ne compte plus : seule celle du serveur fait la prédiction. Les joueurs eux-mêmes ne
+sont pas touchés. `/axion dimension` montre chaque champ et sa source ; un tableau de bord lit `env.*`,
+`body.airspeed`, `body.angle_of_attack` et `body.sideslip` ([sources](addons/vehicule.fr.md)).
+
+Les rafales et les zones qu'un mod de météo déclare viennent avec la tranche 2 d'ADR-214.
 
 ## Loin de l'origine
 

@@ -2,10 +2,10 @@
 
 use ax_math::{DVec3, FloatingOrigin, Quat, Vec3};
 use ax_physics::{
-    body_state_flags, check_order, event_data, event_kind, BodyBounds, BodyCollider, BodyError,
-    BodyId, BodyKind, CollisionGroups, CompoundPart, ConfigError, ContactMaterial,
-    FluidEnvironment, Handle, LiftSurface, PhysicsConfig, PhysicsWorld, SensorMode, Shape, SimMode,
-    SpatialFilter, Stage, NO_MATERIAL,
+    body_state_flags, check_order, event_data, event_kind, AirEnvironment, BodyBounds,
+    BodyCollider, BodyError, BodyId, BodyKind, CollisionGroups, CompoundPart, ConfigError,
+    ContactMaterial, FluidEnvironment, Handle, LiftSurface, PhysicsConfig, PhysicsWorld,
+    SensorMode, Shape, SimMode, SpatialFilter, Stage, NO_MATERIAL,
 };
 
 fn config() -> PhysicsConfig {
@@ -3225,4 +3225,81 @@ fn adr207_r181_restaure_la_derniere_pose_valide_au_meme_point_du_monde_apres_un_
             "revenu à sa dernière pose valide du monde : {avant:?} → {apres:?}"
         );
     }
+}
+
+/// ADR-214 D1 : la vitesse en x, après un pas, d'une boule sans gravité au repos dans un vent de +x, à l'altitude `y`,
+/// sous l'air `air`. Partie du repos, elle est proportionnelle à la traînée de ce pas, donc à la densité de l'air.
+fn pousse_du_vent(air: Option<AirEnvironment>, y: f32) -> f32 {
+    let mut world = PhysicsWorld::new(config());
+    world.set_air(air);
+    let voile = world
+        .add_body(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, y, 0.0),
+            Quat::IDENTITY,
+            Shape::Ball { radius: 0.5 },
+        )
+        .unwrap();
+    world.set_gravity_scale(voile, 0.0);
+    world.set_drag(voile, 1.0, 1.0);
+    world.set_wind(Vec3::new(5.0, 0.0, 0.0));
+    world.advance(1.0 / 60.0);
+    world.velocity(voile).unwrap().x
+}
+
+#[test]
+fn adr214_la_trainee_lit_la_densite_de_l_air_a_son_altitude() {
+    let air = |densite: f32| AirEnvironment {
+        density: densite,
+        reference_y: 0.0,
+        scale_height: 100.0,
+        temperature: 288.15,
+    };
+    // Sans air déclaré : l'air standard, au bit près de l'air déclaré à 1,225 au niveau de référence.
+    let standard = pousse_du_vent(None, 0.0);
+    assert!(standard > 0.0);
+    assert_eq!(
+        standard.to_bits(),
+        pousse_du_vent(Some(air(1.225)), 0.0).to_bits()
+    );
+    // Un air deux fois plus dense pousse deux fois plus ; le vide ne pousse pas.
+    let dense = pousse_du_vent(Some(air(2.45)), 0.0);
+    assert!(
+        (dense / standard - 2.0).abs() < 1.0e-3,
+        "{dense} contre {standard}"
+    );
+    assert_eq!(pousse_du_vent(Some(air(0.0)), 0.0), 0.0);
+    // Une hauteur d'échelle plus haut, l'air pèse e⁻¹ de celui du niveau de référence.
+    let haut = pousse_du_vent(Some(air(1.225)), 100.0);
+    assert!(
+        (haut / standard - (-1.0_f32).exp()).abs() < 1.0e-3,
+        "poussée en altitude {haut}, au sol {standard}"
+    );
+    // Sans air déclaré, l'altitude n'y fait rien.
+    assert_eq!(pousse_du_vent(None, 100.0).to_bits(), standard.to_bits());
+}
+
+#[test]
+fn adr214_la_portance_lit_la_densite_de_l_air_au_point_de_la_surface() {
+    // Un pas depuis le repos : la vitesse prise est proportionnelle à la portance de ce pas.
+    let monte = |air: Option<AirEnvironment>| {
+        let mut world = PhysicsWorld::new(config());
+        world.set_air(air);
+        let wing = aile(&mut world, Vec3::Y);
+        world.advance(1.0 / 60.0);
+        world.velocity(wing).unwrap().y
+    };
+    let standard = monte(None);
+    // L'aile est à y = 5 : au niveau de référence, la densité déclarée exactement.
+    let mince = monte(Some(AirEnvironment {
+        density: 0.6125,
+        reference_y: 5.0,
+        scale_height: 8500.0,
+        temperature: 288.15,
+    }));
+    assert!(standard > 0.0);
+    assert!(
+        (mince / standard - 0.5).abs() < 1.0e-3,
+        "un air deux fois moins dense porte deux fois moins ({mince} contre {standard})"
+    );
 }
