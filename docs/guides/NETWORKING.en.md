@@ -68,6 +68,19 @@ its group far from everything —, as a two-byte logarithmic code (0.02 % precis
 extrapolation of other clients divide its speed by `s_eff` to advance its path, its Hermite tangents and its teleport
 detection likewise. The speed the pose exposes stays the real one.
 
+The **fluid densities** the server sets ([ADR-213](../decisions/ADR-213.md) D3) go out in `S2C_FluidDensities`
+(protocol 31): the density in force of each set fluid type, from its three sources, on connection if there are any,
+then on every change, within the player's bandwidth; a message replaces the previous one, and an empty message says
+there are none left. The client's predicted world carries its fluid volumes with them, rereading them on every change;
+an absent type keeps the density its type declares, the same on both sides. Disconnecting forgets them.
+
+An entry's **linear velocity** travels as three `i16` at a step of 300/32,767 m/s (9.2 mm/s), as long as no component
+leaves ±300 m/s. Beyond — a plane, a missile, a spacecraft (CAP-107, [ADR-211](../decisions/ADR-211.md) D7, protocol 32,
+descriptor 22) —, its x step carries the mark −32,768 (which clamping never produces) and its
+three components follow as `f32`: 12 more bytes for that entry only. The interpolation and extrapolation of other clients take that whole velocity. An assembly's
+**effective top speed** goes in its entity data; the driver's predicted world receives it through `SET_SPEED_LIMIT`
+and bounds its vehicle as the server does.
+
 ### Per-seat variables
 
 From schema 7, a variable declares `"scope": "seat"` to have **one value per seat** — each place's radio, the

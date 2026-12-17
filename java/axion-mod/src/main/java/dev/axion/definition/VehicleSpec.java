@@ -25,8 +25,29 @@ import java.util.stream.Stream;
  */
 final class VehicleSpec {
 
-    /** Taille de l'en-tête de la section, en octets : 172, puis le nombre de propulseurs et un réservé (ADR-204 D3). */
+    /**
+     * Taille de l'en-tête de la section, en octets : 172, puis le nombre de propulseurs (ADR-204 D3), l'équilibre déclaré
+     * ({@code u8}, ADR-215) et un octet à zéro.
+     */
     static final int HEADER_BYTES = 176;
+
+    /** Taille de l'enregistrement de l'équilibre, en fin de section (ADR-215) : {@code BalanceDesc::BYTES}. */
+    static final int BALANCE_BYTES = 32;
+
+    /** La plus forte inclinaison de consigne, en radians : {@code BalanceDesc::MAX_LEAN}. */
+    static final double BALANCE_MAX_LEAN = 1.4;
+
+    /** La plus haute pulsation de l'équilibre, en rad/s : {@code BalanceDesc::MAX_RESPONSE}. */
+    static final double BALANCE_MAX_RESPONSE = 100;
+
+    /** Le plus fort taux d'amortissement de l'équilibre : {@code BalanceDesc::MAX_DAMPING}. */
+    static final double BALANCE_MAX_DAMPING = 10;
+
+    /** Le plus fort couple de l'équilibre et du pilote, en N·m : {@code BalanceDesc::MAX_TORQUE}. */
+    static final double BALANCE_MAX_TORQUE = 1e6;
+
+    /** La plus haute vitesse « à l'arrêt », en m/s : {@code BalanceDesc::MAX_REST_SPEED}. */
+    static final double BALANCE_MAX_REST_SPEED = 50;
 
     /** Au plus ce nombre de propulseurs (ADR-204 D2) : {@code MAX_THRUSTERS} du natif. */
     static final int MAX_THRUSTERS = 16;
@@ -323,6 +344,7 @@ final class VehicleSpec {
         if (kindDecides(root)) {
             checkUnexecuted(root, fault);
         }
+        checkBalance(root, fault);
         if (!wheeled(root)) {
             if (kindDecides(root)) {
                 if (declared(root)) {
@@ -364,6 +386,29 @@ final class VehicleSpec {
         checkBrakes(object(root, "brakes"), fault);
         checkAero(object(root, "aero"), fault);
         checkPropulsion(root, fault);
+    }
+
+    /** {@return l'équilibre que la definition déclare (ADR-215 D1), {@code null} sans} */
+    static JsonObject balance(JsonObject root) {
+        return object(object(root, "vehicle"), "balance");
+    }
+
+    /**
+     * ADR-215 D1, R-1096 : l'équilibre demande au moins une roue, sans regarder leur nombre ni leur disposition, et un
+     * angle de chute au-delà de l'inclinaison de consigne la plus forte.
+     */
+    private static void checkBalance(JsonObject root, BiConsumer<String, String> fault) {
+        JsonObject balance = balance(root);
+        if (balance == null) {
+            return;
+        }
+        if (!wheeled(root)) {
+            fault.accept("$.vehicle.balance", "tient un véhicule sur ses roues ; la definition n'en déclare pas (R-1096)");
+        }
+        if (balance.get("max_lean") != null && balance.get("fall_angle") != null
+                && !(balance.get("fall_angle").getAsDouble() > balance.get("max_lean").getAsDouble())) {
+            fault.accept("$.vehicle.balance.fall_angle", "plus grand que max_lean : au-delà, l'équilibre lâche");
+        }
     }
 
     private static float antiRoll(JsonArray wheels, int index) {
@@ -816,7 +861,8 @@ final class VehicleSpec {
                 + count(aero, "surfaces") * SURFACE_BYTES
                 + consumption(root).size() * 8
                 + motors(powertrain).stream()
-                        .mapToInt(motor -> MOTOR_BYTES + count(motor, "torque_curve") * 8).sum();
+                        .mapToInt(motor -> MOTOR_BYTES + count(motor, "torque_curve") * 8).sum()
+                + (balance(root) != null ? BALANCE_BYTES : 0);
     }
 
     /**
@@ -894,7 +940,10 @@ final class VehicleSpec {
                 generator == null ? 0f : number(generator, "stop_above", GENERATOR_STOP));
         List<JsonObject> thrusters = thrusters(root);
         out.putShort((short) thrusters.size());
-        out.putShort((short) 0);
+        // ADR-215 : l'équilibre déclaré, puis un octet à zéro ; son enregistrement termine la section.
+        JsonObject balance = balance(root);
+        out.put((byte) (balance != null ? 1 : 0));
+        out.put((byte) 0);
 
         Set<String> steered = listOr(steering, "steered_wheels");
         Set<String> driven = listOr(powertrain, "drive_wheels");
@@ -951,6 +1000,22 @@ final class VehicleSpec {
         for (int i = 0; i < thrusters.size(); i++) {
             writeThruster(thrusters.get(i), reserves, references.get("$.propulsion.thrusters[" + i + "].node"), out);
         }
+        if (balance != null) {
+            writeBalance(balance, out);
+        }
+    }
+
+    /**
+     * L'équilibre d'un deux-roues (ADR-215 D1) : {@code BalanceDesc} du natif, sept {@code f32}, la béquille ({@code u8}, 0
+     * {@code upright}, le défaut, 1 {@code free}), trois octets à zéro. Le facteur {@code assist} n'y est pas : il vaut 1 à
+     * la fiche, et seul son paramètre le règle (D7).
+     */
+    private static void writeBalance(JsonObject balance, ByteBuffer out) {
+        put(out, number(balance, "max_lean", 0f), number(balance, "fall_angle", 0f), number(balance, "response", 0f),
+                number(balance, "damping", 0f), number(balance, "max_torque", 0f), number(balance, "rest_speed", 0f),
+                number(balance, "rider_pitch_torque", 0f));
+        out.put((byte) ("free".equals(string(balance, "parked")) ? 1 : 0));
+        out.put(new byte[3]);
     }
 
     /**
@@ -1107,6 +1172,14 @@ final class VehicleSpec {
                 Tuning.unbounded(), Tuning.unbounded()));
         out.add(new Tuning.Parameter(Parameters.AERO_DOWNFORCE_REAR, "N", number(aero, "downforce_rear", DOWNFORCE),
                 Tuning.unbounded(), Tuning.unbounded()));
+        // ADR-215 D7 : l'équilibre, s'il est déclaré : son facteur dans [0, 1], 1 à la fiche, et son couple.
+        JsonObject balance = balance(root);
+        if (balance != null) {
+            out.add(new Tuning.Parameter(Parameters.BALANCE_ASSIST, "×", 1, new Parameters.Range(0, true, 1, true),
+                    Tuning.unbounded()));
+            out.add(new Tuning.Parameter(Parameters.BALANCE_MAX_TORQUE, "N·m", number(balance, "max_torque", 0f),
+                    new Parameters.Range(0, true, BALANCE_MAX_TORQUE, true), Tuning.unbounded()));
+        }
     }
 
     private static void put(ByteBuffer out, float... values) {

@@ -110,6 +110,8 @@ pub const SINGULARS: &[(&str, &str)] = &[
     ("modifiers", "modifier"),
     ("morphs", "morph"),
     ("particles", "particle"),
+    // `pose` est déjà le réglage d'une seule pose (ADR-209 D4) : un élément de `poses` s'ajoute par `poseChoice`.
+    ("poses", "pose_choice"),
     ("parts", "part"),
     ("ranges", "range"),
     ("seats", "seat"),

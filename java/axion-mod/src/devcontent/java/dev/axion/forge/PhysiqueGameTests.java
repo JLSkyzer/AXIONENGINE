@@ -117,8 +117,10 @@ public final class PhysiqueGameTests {
     public static void unGroupeTiersNeHeurteQueCeQueSonFichierNomme(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
         float[] identite = {0f, 0f, 0f, 1f};
-        AssembliesDeTest.poser(helper, "axion:test_cube", new Vec3(2.5, DESSUS_DALLE, 4.5), identite);
-        AssembliesDeTest.poser(helper, "axion:test_cube", new Vec3(5.5, DESSUS_DALLE, 4.5), identite);
+        AxionEntity appui = AssembliesDeTest.poser(
+                helper, "axion:test_cube", new Vec3(2.5, DESSUS_DALLE, 4.5), identite);
+        AxionEntity appuiDuFantome = AssembliesDeTest.poser(
+                helper, "axion:test_cube", new Vec3(5.5, DESSUS_DALLE, 4.5), identite);
         AxionEntity ordinaire = AssembliesDeTest.poser(
                 helper, "axion:test_cube", new Vec3(2.5, DESSUS_DALLE + 3.0, 4.5), identite);
         AxionEntity fantome = AssembliesDeTest.poser(
@@ -126,8 +128,23 @@ public final class PhysiqueGameTests {
         double sol = helper.absoluteVec(new Vec3(0, DESSUS_DALLE, 0)).y;
         double[] precedents = {ordinaire.getY(), fantome.getY()};
         int[] immobile = {0};
+        // Au rouge, ce qui a manqué se lit dans le message : quand chaque corps est né, et ce qu'est devenu l'appui.
+        AxionEntity[] quatre = {appui, appuiDuFantome, ordinaire, fantome};
+        long[] nes = {-1, -1, -1, -1};
+        String[] deplace = {"jamais"};
+        net.minecraft.world.phys.Vec3 depart = appui.position();
+        net.minecraft.world.phys.Vec3 origine = helper.absoluteVec(Vec3.ZERO);
 
         helper.onEachTick(() -> {
+            for (int i = 0; i < quatre.length; i++) {
+                if (nes[i] < 0 && quatre[i].hasPhysicalBounds()) {
+                    nes[i] = helper.getTick();
+                }
+            }
+            if (deplace[0].equals("jamais") && appui.position().distanceTo(depart) > 0.05) {
+                deplace[0] = "au tick " + helper.getTick() + " vers " + appui.position().subtract(origine)
+                        + ", ordinaire en " + ordinaire.position().subtract(origine);
+            }
             boolean arretes = Math.abs(ordinaire.getY() - precedents[0]) < 1e-4
                     && Math.abs(fantome.getY() - precedents[1]) < 1e-4;
             immobile[0] = arretes ? immobile[0] + 1 : 0;
@@ -140,7 +157,10 @@ public final class PhysiqueGameTests {
             helper.assertTrue(immobile[0] >= 20, "les cubes bougent encore");
             helper.assertTrue(
                     Math.abs(ordinaire.getY() - (sol + 1.0)) < 0.05,
-                    "le cube ordinaire repose à y = " + ordinaire.getY() + " ; sur l'autre cube, " + (sol + 1.0));
+                    "le cube ordinaire repose à y = " + ordinaire.getY() + " ; sur l'autre cube, " + (sol + 1.0)
+                            + " ; corps nés aux ticks " + java.util.Arrays.toString(nes) + " (appuis, ordinaire,"
+                            + " fantôme) ; appui en " + appui.position().subtract(origine) + ", retiré "
+                            + appui.isRemoved() + ", déplacé " + deplace[0]);
             helper.assertTrue(
                     Math.abs(fantome.getY() - sol) < 0.05,
                     "le cube fantôme repose à y = " + fantome.getY() + " ; il devait traverser le cube et"

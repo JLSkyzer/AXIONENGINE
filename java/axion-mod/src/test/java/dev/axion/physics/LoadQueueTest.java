@@ -128,6 +128,76 @@ class LoadQueueTest {
     }
 
     @Test
+    @DisplayName("C-38 : ce qui attend son sol garde son tour, l'appui naît avant ce qui est posé dessus")
+    void lAttenteGardeSonTour() {
+        LoadQueue<String> file = file(new Horloge(), "m0");
+        assertEquals(1, file.drain(10, 0, element -> true));
+        // Une soumission chargée de tuiles : le coût prévu d'une création dépasse à lui seul le budget.
+        file.submitted(2_000_000);
+        for (String element : new String[] {"a0", "a1", "a2", "appui", "dessus", "z0", "z1"}) {
+            file.offer(element);
+        }
+        List<String> attentes = new ArrayList<>();
+        assertEquals(0, file.drain(10, 0, element -> {
+            attentes.add(element);
+            return false;
+        }));
+        file.requeue(attentes);
+
+        List<String> crees = new ArrayList<>();
+        while (file.size() > 0) {
+            file.drain(10, 0, crees::add);
+        }
+        assertEquals(List.of("a0", "a1", "a2", "appui", "dessus", "z0", "z1"), crees);
+    }
+
+    @Test
+    @DisplayName("C-38 : après des créations au même tick, ce qui attend repasse devant ce qui n'a pas été vu")
+    void lAttenteRepasseDevant() {
+        LoadQueue<String> file = file(new Horloge(), "m0");
+        assertEquals(1, file.drain(10, 0, element -> true));
+        file.submitted(2_000_000);
+        for (String element : new String[] {"appui", "c0", "c1", "c2", "c3", "dessus"}) {
+            file.offer(element);
+        }
+        List<String> attentes = new ArrayList<>();
+        assertEquals(4, file.drain(10, 0, element -> {
+            if (element.equals("appui")) {
+                attentes.add(element);
+                return false;
+            }
+            return true;
+        }));
+        file.requeue(attentes);
+
+        List<String> crees = new ArrayList<>();
+        file.drain(10, 0, crees::add);
+        assertEquals(List.of("appui", "dessus"), crees);
+    }
+
+    @Test
+    @DisplayName("Des attentes plus longues à revoir que le budget cèdent leur tour : la suite passe")
+    void lesAttentesNAffamentPas() {
+        Horloge horloge = new Horloge();
+        LoadQueue<String> file = file(horloge, "w0", "w1", "w2", "w3", "w4", "w5", "pret");
+        List<String> crees = new ArrayList<>();
+        for (int tick = 0; tick < 4 && crees.isEmpty(); tick++) {
+            List<String> attentes = new ArrayList<>();
+            file.drain(2_500, 0, element -> {
+                horloge.maintenant += 1_000;
+                if (element.equals("pret")) {
+                    return crees.add(element);
+                }
+                attentes.add(element);
+                return false;
+            });
+            file.requeue(attentes);
+        }
+        assertEquals(List.of("pret"), crees);
+        assertEquals(6, file.size());
+    }
+
+    @Test
     @DisplayName("Une entrée déjà en file n'y entre pas deux fois")
     void sansDoublon() {
         LoadQueue<String> file = file(new Horloge(), "a", "a", "b");

@@ -58,6 +58,9 @@ public final class ClientNetworkEvents {
             // ADR-207 D5 : l'échelle des distances que le serveur avait dite ne vaut que pour lui.
             runtime.clientDistanceScale().reset();
             runtime.clientEnvironment().reset();
+            // ADR-213 D3 : les densités de fluide aussi.
+            runtime.clientFluidDensities().replace(dev.axion.api.physics.FluidDensitySetting.Source.SERVER,
+                    java.util.Map.of());
         }
     }
 

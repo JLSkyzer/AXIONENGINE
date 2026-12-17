@@ -21,6 +21,27 @@ import org.junit.jupiter.api.Test;
 class AssemblyTagsTest {
 
     @Test
+    @DisplayName("ADR-211 D4 : les vitesses forcées se gardent dans axion:vmax ; une entrée fautive se lit absente, nommée")
+    void vitessesForceesGardees() {
+        CompoundTag stored = new CompoundTag();
+        AssemblyTags.putForcedSpeeds(stored, java.util.Map.of("missiles:booster", 3400.0, "rp:limiteur", 30.0));
+        java.util.List<String> notes = new java.util.ArrayList<>();
+        assertEquals(java.util.Map.of("missiles:booster", 3400.0, "rp:limiteur", 30.0),
+                AssemblyTags.forcedSpeeds(stored, notes::add).asMap());
+        assertTrue(notes.isEmpty(), notes.toString());
+        stored.getCompound(AssemblyTags.FORCED_SPEEDS).putDouble("Pas Une Cause", 10);
+        stored.getCompound(AssemblyTags.FORCED_SPEEDS).putDouble("mod:negative", -4);
+        stored.getCompound(AssemblyTags.FORCED_SPEEDS).putString("mod:texte", "vite");
+        assertEquals(java.util.Map.of("missiles:booster", 3400.0, "rp:limiteur", 30.0),
+                AssemblyTags.forcedSpeeds(stored, notes::add).asMap());
+        assertEquals(3, notes.size(), notes.toString());
+        AssemblyTags.putForcedSpeeds(stored, java.util.Map.of());
+        assertFalse(stored.contains(AssemblyTags.FORCED_SPEEDS), "sans cause, la clé part");
+        stored.putString(AssemblyTags.FORCED_SPEEDS, "x");
+        assertTrue(AssemblyTags.forcedSpeeds(stored, notes::add).asMap().isEmpty());
+    }
+
+    @Test
     @DisplayName("ADR-171 D7, R-692 : les attaches posées se gardent dans axion:atts et se relisent ; un NBT ne fait pas foi")
     void attachesGardees() {
         java.util.UUID autre = new java.util.UUID(7, 9);

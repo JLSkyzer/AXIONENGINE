@@ -190,6 +190,20 @@ public final class ClientSession {
             } catch (MalformedPacketException error) {
                 journal.add(error.report("échelle des distances"));
             }
+        } else if (kind == MessageKinds.FLUID_DENSITIES) {
+            // ADR-213 D3 : les densités de fluide du serveur, que le monde prédit prend.
+            try {
+                fluidDensities = FluidDensitiesMessage.decode(message);
+            } catch (MalformedPacketException error) {
+                journal.add(error.report("densités de fluide"));
+            }
+        } else if (kind == MessageKinds.ENVIRONMENT_ZONES) {
+            // ADR-214 D3 : les zones d'environnement de la dimension du joueur, que son monde prédit applique.
+            try {
+                environmentZones = EnvironmentZonesMessage.decode(message);
+            } catch (MalformedPacketException error) {
+                journal.add(error.report("zones d'environnement"));
+            }
         } else if (kind == MessageKinds.REGISTRY) {
             applyRegistry(message, "registre en jeu");
         } else {
@@ -206,6 +220,14 @@ public final class ClientSession {
         return lastCorrection;
     }
 
+    /** Les dernières densités de fluide reçues (ADR-213 D3) ; {@code null} avant les premières. */
+    private volatile FluidDensitiesMessage fluidDensities;
+
+    /** {@return les dernières densités de fluide annoncées par le serveur (ADR-213 D3), {@code null} avant les premières} */
+    public FluidDensitiesMessage fluidDensities() {
+        return fluidDensities;
+    }
+
     /** La dernière échelle des distances reçue (ADR-207 D5) ; {@code null} avant la première. */
     private volatile DimensionScaleMessage dimensionScale;
 
@@ -215,6 +237,14 @@ public final class ClientSession {
      */
     public DimensionScaleMessage dimensionScale() {
         return dimensionScale;
+    }
+
+    /** Les dernières zones d'environnement reçues (ADR-214 D3) ; {@code null} avant les premières. */
+    private volatile EnvironmentZonesMessage environmentZones;
+
+    /** {@return les dernières zones d'environnement annoncées par le serveur (ADR-214 D3), {@code null} avant} */
+    public EnvironmentZonesMessage environmentZones() {
+        return environmentZones;
     }
 
     /** Les événements de contenu reçus et pas encore relayés (ADR-174 D2). */

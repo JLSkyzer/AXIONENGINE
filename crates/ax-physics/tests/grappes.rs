@@ -20,6 +20,14 @@ use ax_physics::{
     PhysicsConfig, PhysicsWorld, ProxyShape, Shape, SimDriver, SimSettings, CLUSTER_HYSTERESIS,
 };
 
+/// Les boîtes de fluide d'une même masse volumique, au format de `set_world_fluid_tile` (ADR-213 D3).
+fn dense(boxes: &[[f32; 6]], density: f32) -> Vec<[f32; 7]> {
+    boxes
+        .iter()
+        .map(|b| [b[0], b[1], b[2], b[3], b[4], b[5], density])
+        .collect()
+}
+
 const TICK: f32 = 1.0 / 20.0;
 const A: Handle = Handle::new(1, 1);
 const B: Handle = Handle::new(2, 1);
@@ -475,8 +483,7 @@ fn tuiles_et_fluides_se_posent_dans_la_grappe_la_plus_proche() {
     assert!(driver.set_world_fluid_tile(
         0,
         [6_250, 3, 0],
-        &[[0.0, 0.0, 0.0, 16.0, 16.0, 16.0]],
-        1000.0
+        &dense(&[[0.0, 0.0, 0.0, 16.0, 16.0, 16.0]], 1000.0)
     ));
     let grappe_a = driver.assembly_cluster(A).expect("grappe").1;
     let grappe_b = driver.assembly_cluster(B).expect("grappe").1;
@@ -757,8 +764,7 @@ fn le_sol_deja_charge_rejoint_une_grappe_des_sa_naissance() {
         assert!(driver.set_world_fluid_tile(
             0,
             sous_le_sol,
-            &[[0.0, 0.0, 0.0, 16.0, 16.0, 16.0]],
-            1000.0
+            &dense(&[[0.0, 0.0, 0.0, 16.0, 16.0, 16.0]], 1000.0)
         ));
         let position = DVec3::new(100_008.0, 66.0, 8.0);
         if nombre == 1 {

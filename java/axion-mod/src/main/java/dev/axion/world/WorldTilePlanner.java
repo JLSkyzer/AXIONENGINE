@@ -205,7 +205,7 @@ public final class WorldTilePlanner {
      * <p>L'emprise vient du natif : non finie, elle ne fait rien énumérer ; démesurée, la borne
      * du voisinage la ramène à au plus {@code (2 × tile_radius + 1)³} sections.
      */
-    private List<SectionKey> occupiedBy(Footprint body) {
+    List<SectionKey> occupiedBy(Footprint body) {
         SectionKey host = body.host();
         double[] box = body.box();
         if (box == null || box.length != 6 || !Arrays.stream(box).allMatch(Double::isFinite)) {

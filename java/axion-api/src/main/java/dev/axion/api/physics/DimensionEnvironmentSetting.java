@@ -17,13 +17,15 @@ import java.util.Objects;
  * @param gravity la source de la gravité
  * @param wind la source du vent
  * @param air la source de l'air
+ * @param gusts la source des rafales (ADR-214 D2)
  */
 @Experimental
-public record DimensionEnvironmentSetting(DimensionEnvironment environment, Source gravity, Source wind, Source air) {
+public record DimensionEnvironmentSetting(DimensionEnvironment environment, Source gravity, Source wind, Source air,
+        Source gusts) {
 
     /** Personne ne dit rien. */
-    public static final DimensionEnvironmentSetting NONE =
-            new DimensionEnvironmentSetting(DimensionEnvironment.NONE, Source.NONE, Source.NONE, Source.NONE);
+    public static final DimensionEnvironmentSetting NONE = new DimensionEnvironmentSetting(DimensionEnvironment.NONE,
+            Source.NONE, Source.NONE, Source.NONE, Source.NONE);
 
     /**
      * Valide ses champs.
@@ -32,11 +34,13 @@ public record DimensionEnvironmentSetting(DimensionEnvironment environment, Sour
      * @param gravity la source de la gravité
      * @param wind la source du vent
      * @param air la source de l'air
+     * @param gusts la source des rafales
      */
     public DimensionEnvironmentSetting {
         Objects.requireNonNull(environment, "environment");
         Objects.requireNonNull(gravity, "gravity");
         Objects.requireNonNull(wind, "wind");
         Objects.requireNonNull(air, "air");
+        Objects.requireNonNull(gusts, "gusts");
     }
 }

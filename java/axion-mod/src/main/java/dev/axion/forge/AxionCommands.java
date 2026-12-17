@@ -300,6 +300,13 @@ final class AxionCommands {
                                                         .map(key -> key.location().toString()), builder))
                                         .executes(context -> dimension(context.getSource(), runtime,
                                                 ResourceLocationArgument.getId(context, "dimension").toString()))))
+                        // ADR-214 D3 : l'environnement en un point, et ce que chaque zone y fait.
+                        .then(Commands.literal("env")
+                                .executes(context -> environment(context.getSource(), runtime,
+                                        context.getSource().getPosition()))
+                                .then(Commands.argument("position", Vec3Argument.vec3())
+                                        .executes(context -> environment(context.getSource(), runtime,
+                                                Vec3Argument.getVec3(context, "position")))))
                         // ADR-207 D6 : la grappe et l'échelle effective d'une assembly.
                         .then(Commands.literal("info")
                                 .then(Commands.argument("cible", EntityArgument.entity())
@@ -1275,7 +1282,17 @@ final class AxionCommands {
         // ADR-214 D1 : l'environnement, chaque champ avec sa source, et ce que dit chaque source.
         lines.addAll(dev.axion.diag.DimensionReport.environment(runtime.environments().setting(dimension),
                 runtime.environments().layersOf(dimension), runtime.defaultGravity()));
+        // ADR-211 D8 : le plafond de vitesse de la dimension, et ce qu'en dit chaque source.
+        lines.addAll(dev.axion.diag.DimensionReport.speedCap(runtime.speedCaps().cap(dimension),
+                runtime.speedCaps().layersOf(dimension)));
         return send(source, lines);
+    }
+
+    /** {@code /axion env} (ADR-214 D3) : l'environnement au point, puis chaque zone qui le couvre, avec son poids. */
+    private static int environment(CommandSourceStack source, AxionRuntime runtime, net.minecraft.world.phys.Vec3 at) {
+        String dimension = source.getLevel().dimension().location().toString();
+        return send(source, dev.axion.diag.DimensionReport.environmentAt(dimension, runtime.environmentOf(dimension),
+                at.x, at.y, at.z, source.getServer().getTickCount()));
     }
 
     private static int info(CommandSourceStack source, AxionRuntime runtime, Entity target) {
@@ -1284,10 +1301,14 @@ final class AxionCommands {
             return 0;
         }
         String dimension = assembly.level().dimension().location().toString();
-        return send(source, dev.axion.diag.DimensionReport.info(assembly.definitionId(), dimension,
-                assembly.distanceScale(), runtime.distanceScales().setting(dimension),
+        List<String> lines = new java.util.ArrayList<>(dev.axion.diag.DimensionReport.info(assembly.definitionId(),
+                dimension, assembly.distanceScale(), runtime.distanceScales().setting(dimension),
                 runtime.clusters(dimension).clusterOf(AssemblyRuntime.handleIndexOf(assembly),
                         AssemblyRuntime.GENERATION)));
+        // ADR-211 D8 : sa vitesse maximale effective, sa source et ses causes.
+        lines.addAll(dev.axion.diag.DimensionReport.speed(assembly.speedLimit(runtime.vehicleSpeeds(),
+                runtime.speedCaps().cap(dimension).metresPerSecond()), assembly.speedCategory()));
+        return send(source, lines);
     }
 
     private static int sources(CommandSourceStack source, Entity target, String prefix) {

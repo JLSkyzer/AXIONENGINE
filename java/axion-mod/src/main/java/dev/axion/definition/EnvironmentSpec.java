@@ -2,6 +2,7 @@ package dev.axion.definition;
 
 import dev.axion.api.physics.DimensionEnvironment;
 import dev.axion.api.physics.DimensionEnvironment.Air;
+import dev.axion.api.physics.DimensionEnvironment.Gusts;
 import dev.axion.api.physics.DimensionEnvironment.Vector;
 import java.util.List;
 import java.util.Map;
@@ -18,17 +19,23 @@ import java.util.TreeSet;
  * "environment": {
  *   "gravity": [0, -9.81, 0],
  *   "wind": [3.0, 0, -1.5],
- *   "air": { "density": 1.225, "reference_y": 63, "scale_height": 8500, "temperature": 288.15 }
+ *   "air": { "density": 1.225, "reference_y": 63, "scale_height": 8500, "temperature": 288.15 },
+ *   "gusts": { "amplitude": 4.0, "length": 48, "period": 6, "vertical": 0.3, "seed": 7 }
  * }
  * </pre>
  *
  * <p>Chaque champ est facultatif ; un {@code air} vide est l'air standard avec l'altitude
- * ({@link Air#STANDARD}), chacun de ses champs remplaçant celui-là. Une faute refuse tout le bloc, le champ nommé.
+ * ({@link Air#STANDARD}), chacun de ses champs remplaçant celui-là. Les rafales (ADR-214 D2) exigent {@code amplitude},
+ * {@code length} et {@code period} ; {@code vertical} vaut 0 et {@code seed} 0 sans eux. Une faute refuse tout le bloc,
+ * le champ nommé.
  */
 public final class EnvironmentSpec {
 
     /** Les clés du bloc. */
-    public static final Set<String> KEYS = Set.of("gravity", "wind", "air");
+    public static final Set<String> KEYS = Set.of("gravity", "wind", "air", "gusts");
+
+    /** Les clés de {@code gusts}. */
+    public static final Set<String> GUST_KEYS = Set.of("amplitude", "length", "period", "vertical", "seed");
 
     /** Les clés de {@code air}. */
     public static final Set<String> AIR_KEYS = Set.of("density", "reference_y", "scale_height", "temperature");
@@ -63,6 +70,7 @@ public final class EnvironmentSpec {
         Vector gravity = null;
         Vector wind = null;
         Air air = null;
+        Gusts gusts = null;
         for (Map.Entry<?, ?> entry : block.entrySet()) {
             String key = String.valueOf(entry.getKey());
             String at = path + "." + key;
@@ -70,11 +78,12 @@ public final class EnvironmentSpec {
                 case "gravity" -> gravity = vector(entry.getValue(), at);
                 case "wind" -> wind = vector(entry.getValue(), at);
                 case "air" -> air = air(entry.getValue(), at);
+                case "gusts" -> gusts = gusts(entry.getValue(), at);
                 default -> throw new Refusal(at, "champ inconnu ; admis : " + String.join(", ", new TreeSet<>(KEYS)));
             }
         }
         try {
-            return new DimensionEnvironment(gravity, wind, air);
+            return new DimensionEnvironment(gravity, wind, air, gusts);
         } catch (IllegalArgumentException refused) {
             throw named(path, refused);
         }
@@ -101,6 +110,42 @@ public final class EnvironmentSpec {
         }
         try {
             return new Air(density, referenceY, scaleHeight, temperature);
+        } catch (IllegalArgumentException refused) {
+            throw named(path, refused);
+        }
+    }
+
+    private static Gusts gusts(Object value, String path) throws Refusal {
+        Map<?, ?> block = table(value, path);
+        double[] fields = {Double.NaN, Double.NaN, Double.NaN, 0};
+        long seed = 0;
+        for (Map.Entry<?, ?> entry : block.entrySet()) {
+            String key = String.valueOf(entry.getKey());
+            String at = path + "." + key;
+            switch (key) {
+                case "amplitude" -> fields[0] = number(entry.getValue(), at);
+                case "length" -> fields[1] = number(entry.getValue(), at);
+                case "period" -> fields[2] = number(entry.getValue(), at);
+                case "vertical" -> fields[3] = number(entry.getValue(), at);
+                case "seed" -> {
+                    double number = number(entry.getValue(), at);
+                    if (number != Math.rint(number) || number < 0 || number > 0xFFFF_FFFFL) {
+                        throw new Refusal(at, "un entier de 0 à 4294967295 attendu");
+                    }
+                    seed = (long) number;
+                }
+                default -> throw new Refusal(at, "champ inconnu ; admis : "
+                        + String.join(", ", new TreeSet<>(GUST_KEYS)));
+            }
+        }
+        String[] required = {"amplitude", "length", "period"};
+        for (int i = 0; i < required.length; i++) {
+            if (Double.isNaN(fields[i])) {
+                throw new Refusal(path + "." + required[i], "champ obligatoire");
+            }
+        }
+        try {
+            return new Gusts(fields[0], fields[1], fields[2], fields[3], (int) seed);
         } catch (IllegalArgumentException refused) {
             throw named(path, refused);
         }

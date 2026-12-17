@@ -9,7 +9,8 @@ import java.util.List;
  * L'état du motopropulseur d'un véhicule à la fin d'un tick (ADR-163 D1), décodé de {@code SIM_OUT} (miroir de
  * {@code VehicleReport::write_le}) : <strong>72 octets</strong> little-endian (R-271) — le handle de l'assembly
  * (index puis génération, {@code u32}), le régime et la charge ({@code f32}), le rapport ({@code i8}), les drapeaux
- * ({@code u8}), 2 octets réservés, la position de la direction, le contenu des 4 réserves ({@code f32}, ADR-182), puis le
+ * ({@code u8}), l'inclinaison de consigne de l'équilibre ({@code i16} au dix-millième de radian, ADR-215 D7), la position
+ * de la direction, le contenu des 4 réserves ({@code f32}, ADR-182), puis le
  * régime et la puissance des 4 moteurs électriques ({@code f32}, ADR-182 D5). Un enregistrement par véhicule éveillé.
  *
  * <p>Dans {@code SIM_OUT} (schéma 4), la section des véhicules suit celle des roues : leur nombre ({@code u32}),
@@ -20,7 +21,7 @@ import java.util.List;
  * @param rpm régime du moteur, en tr/min
  * @param load charge du moteur dans [0, 1]
  * @param gear rang du rapport engagé, négatif en marche arrière, 0 au point mort
- * @param flags drapeaux {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER}
+ * @param flags drapeaux {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER}, {@link #FALLEN}
  * @param steer position de la direction dans [-1, 1], positive à droite : la consigne après la vitesse de braquage
  *     (ADR-159 D7), celle que les roues suivent
  * @param store0 le contenu de la réserve de rang 0, dans son unité ; 0 sans (ADR-176 D3, ADR-182)
@@ -28,10 +29,12 @@ import java.util.List;
  * @param store2 celui de la réserve de rang 2
  * @param store3 celui de la réserve de rang 3
  * @param motors le régime et la puissance de chaque moteur électrique ; {@link MotorStates#NONE} sans
+ * @param leanTarget l'inclinaison de consigne de l'équilibre, en radians, positive à droite ; 0 sans équilibre déclaré
+ *     ou quand il lâche (ADR-215 D7)
  */
 public record VehicleReport(
         int handleIndex, int handleGeneration, float rpm, float load, int gear, int flags, float steer, float store0,
-        float store1, float store2, float store3, MotorStates motors) {
+        float store1, float store2, float store3, MotorStates motors, float leanTarget) {
 
     /** Taille de la structure sur la frontière, en octets. */
     public static final int BYTES = 72;
@@ -47,6 +50,12 @@ public record VehicleReport(
 
     /** Drapeau : le siège conducteur est occupé ({@code vehicle_report_flags::DRIVER}). */
     public static final int DRIVER = 4;
+
+    /** Drapeau : l'équilibre a lâché, le véhicule est tombé ({@code vehicle_report_flags::FALLEN}, ADR-215 D5). */
+    public static final int FALLEN = 8;
+
+    /** Le pas de l'inclinaison de consigne, en radians ({@code VehicleReport::LEAN_STEP}). */
+    public static final float LEAN_STEP = 1.0e-4f;
 
     /**
      * Décode un véhicule à la position {@code base} du tampon.
@@ -71,7 +80,29 @@ public record VehicleReport(
                 new MotorStates(
                         buffer.getFloat(base + 40), buffer.getFloat(base + 44), buffer.getFloat(base + 48),
                         buffer.getFloat(base + 52), buffer.getFloat(base + 56), buffer.getFloat(base + 60),
-                        buffer.getFloat(base + 64), buffer.getFloat(base + 68)));
+                        buffer.getFloat(base + 64), buffer.getFloat(base + 68)),
+                buffer.getShort(base + 18) * LEAN_STEP);
+    }
+
+    /**
+     * Un rapport sans équilibre.
+     *
+     * @param handleIndex index du handle
+     * @param handleGeneration génération du handle
+     * @param rpm régime
+     * @param load charge
+     * @param gear rapport
+     * @param flags drapeaux
+     * @param steer direction
+     * @param store0 réserve 0
+     * @param store1 réserve 1
+     * @param store2 réserve 2
+     * @param store3 réserve 3
+     * @param motors moteurs électriques
+     */
+    public VehicleReport(int handleIndex, int handleGeneration, float rpm, float load, int gear, int flags,
+            float steer, float store0, float store1, float store2, float store3, MotorStates motors) {
+        this(handleIndex, handleGeneration, rpm, load, gear, flags, steer, store0, store1, store2, store3, motors, 0f);
     }
 
     /** Un rapport sans moteur électrique. */

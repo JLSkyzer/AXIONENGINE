@@ -10,6 +10,9 @@ import com.google.gson.JsonParser;
 import dev.axion.api.content.ContentKind;
 import dev.axion.api.physics.DimensionEnvironment;
 import dev.axion.api.physics.DistanceScale;
+import dev.axion.api.physics.FluidDensitySetting;
+import dev.axion.api.physics.SpeedLimit;
+import dev.axion.physics.SpeedLimits;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -54,8 +57,14 @@ public final class ServerOverrides {
     /** Les clés d'une definition (ADR-165 Q3). */
     static final Set<String> DEFINITION_KEYS = Set.of("mass", "engine_torque", "brake_torque");
 
-    /** Les clés d'une dimension : son échelle des distances (ADR-207 D5, CAP-113) et son environnement (ADR-214 D1). */
-    static final Set<String> DIMENSION_KEYS = Set.of("scale", "axes", "near", "far", "environment");
+    /**
+     * Les clés d'une dimension : son échelle des distances (ADR-207 D5, CAP-113), son environnement (ADR-214 D1) et
+     * son plafond de vitesse (ADR-211 D5).
+     */
+    static final Set<String> DIMENSION_KEYS = Set.of("scale", "axes", "near", "far", "environment", "max_speed");
+
+    /** Les clés de l'échelle des distances d'une dimension : l'une présente, {@code scale} est obligatoire. */
+    private static final Set<String> SCALE_KEYS = Set.of("scale", "axes", "near", "far");
 
     /** Les clés d'un pneu. */
     static final Set<String> TIRE_KEYS = Set.of("grip");
@@ -72,7 +81,7 @@ public final class ServerOverrides {
 
     /** Aucune surcharge : le fichier est absent. */
     public static final ServerOverrides NONE = new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-            Map.of(), List.of());
+            Map.of(), Map.of(), Map.of(), Map.of(), List.of());
 
     private final Map<String, Map<String, Double>> materials;
     private final Map<String, Map<String, Double>> definitions;
@@ -80,11 +89,15 @@ public final class ServerOverrides {
     private final Map<String, String> blocks;
     private final Map<String, DistanceScale> dimensions;
     private final Map<String, DimensionEnvironment> environments;
+    private final Map<String, Float> fluids;
+    private final Map<String, Double> speedCaps;
+    private final Map<String, Double> vehicleSpeeds;
     private final List<String> refusals;
 
     private ServerOverrides(Map<String, Map<String, Double>> materials, Map<String, Map<String, Double>> definitions,
             Map<String, Map<String, Double>> tires, Map<String, String> blocks,
             Map<String, DistanceScale> dimensions, Map<String, DimensionEnvironment> environments,
+            Map<String, Float> fluids, Map<String, Double> speedCaps, Map<String, Double> vehicleSpeeds,
             List<String> refusals) {
         this.materials = materials;
         this.definitions = definitions;
@@ -92,6 +105,9 @@ public final class ServerOverrides {
         this.blocks = blocks;
         this.dimensions = Map.copyOf(dimensions);
         this.environments = Map.copyOf(environments);
+        this.fluids = java.util.Collections.unmodifiableMap(new java.util.TreeMap<>(fluids));
+        this.speedCaps = Map.copyOf(speedCaps);
+        this.vehicleSpeeds = Map.copyOf(vehicleSpeeds);
         this.refusals = List.copyOf(refusals);
     }
 
@@ -108,7 +124,8 @@ public final class ServerOverrides {
         try {
             return parse(Files.readString(file, StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException failure) {
-            return new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
+            return new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
+                    Map.of(), Map.of(),
                     List.of(FILE_NAME + " illisible, aucune surcharge appliquée : " + failure.getMessage()));
         }
     }
@@ -128,6 +145,9 @@ public final class ServerOverrides {
         Map<String, String> blocks = new LinkedHashMap<>();
         Map<String, DistanceScale> dimensions = new LinkedHashMap<>();
         Map<String, DimensionEnvironment> environments = new LinkedHashMap<>();
+        Map<String, Float> fluids = new LinkedHashMap<>();
+        Map<String, Double> speedCaps = new LinkedHashMap<>();
+        Map<String, Double> vehicleSpeeds = new LinkedHashMap<>();
         List<String> refusals = new ArrayList<>();
         for (UnmodifiableConfig.Entry section : config.entrySet()) {
             switch (section.getKey()) {
@@ -135,24 +155,75 @@ public final class ServerOverrides {
                 case "definitions" -> factors(section, DEFINITION_KEYS, definitions, refusals);
                 case "tires" -> factors(section, TIRE_KEYS, tires, refusals);
                 case "block_materials" -> blocks(section, blocks, refusals);
-                case "dimensions" -> dimensions(section, dimensions, environments, refusals);
+                case "dimensions" -> dimensions(section, dimensions, environments, speedCaps, refusals);
+                case "fluids" -> fluids(section, fluids, refusals);
+                case "vehicle_speeds" -> vehicleSpeeds(section, vehicleSpeeds, refusals);
                 default -> refusals.add("section inconnue [" + section.getKey()
-                        + "] ; admises : physics_materials, definitions, tires, block_materials, dimensions");
+                        + "] ; admises : physics_materials, definitions, tires, block_materials, dimensions, fluids,"
+                        + " vehicle_speeds");
             }
         }
-        return new ServerOverrides(materials, definitions, tires, blocks, dimensions, environments, refusals);
+        return new ServerOverrides(materials, definitions, tires, blocks, dimensions, environments, fluids, speedCaps,
+                vehicleSpeeds, refusals);
+    }
+
+    /**
+     * Lit {@code [fluids."<ns>:<chemin>"]} (ADR-213 D3) : {@code density} obligatoire, en kg/m³, finie, de valeur
+     * absolue au plus {@link FluidDensitySetting#MAX_DENSITY} ; nulle ou négative, le fluide ne porte pas. Chaque faute
+     * est refusée et nommée, le fluide entier avec elle.
+     */
+    private static void fluids(UnmodifiableConfig.Entry section, Map<String, Float> out, List<String> refusals) {
+        if (!(section.getValue() instanceof UnmodifiableConfig targets)) {
+            refusals.add("[fluids] : une table par type de fluide attendue, [fluids.\"<ns>:<chemin>\"]");
+            return;
+        }
+        for (UnmodifiableConfig.Entry target : targets.entrySet()) {
+            String where = "fluids.\"" + target.getKey() + "\"";
+            if (!ID.matcher(target.getKey()).matches()) {
+                refusals.add(where + " : identifiant de type de fluide attendu, <ns>:<chemin>");
+                continue;
+            }
+            if (!(target.getValue() instanceof UnmodifiableConfig values)) {
+                refusals.add(where + " : une table attendue (density)");
+                continue;
+            }
+            int before = refusals.size();
+            Double density = null;
+            for (UnmodifiableConfig.Entry value : values.entrySet()) {
+                String at = where + "." + value.getKey();
+                if (!value.getKey().equals("density")) {
+                    refusals.add(at + " : clé inconnue ; admise : density");
+                } else if (!(value.getValue() instanceof Number number)) {
+                    refusals.add(at + " : un nombre attendu, en kg/m³");
+                } else {
+                    density = number.doubleValue();
+                }
+            }
+            if (density == null && refusals.size() == before) {
+                refusals.add(where + ".density : obligatoire");
+            }
+            if (refusals.size() != before) {
+                continue;
+            }
+            try {
+                out.put(target.getKey(), (float) FluidDensitySetting.check(density));
+            } catch (IllegalArgumentException refusal) {
+                refusals.add(where + "." + refusal.getMessage());
+            }
+        }
     }
 
     /**
      * Lit {@code [dimensions."<ns>:<chemin>"]} (ADR-207 D5) : {@code scale} obligatoire, de 1 à
      * {@value DistanceScale#MAX_SCALE} ; {@code axes} {@code "horizontal"} (par défaut) ou {@code "all"} ; {@code near}
      * et {@code far}, la bande de fondu, 16 et 64 blocs par défaut. Depuis ADR-214 D1, la sous-table
-     * {@code environment} règle la gravité, le vent et l'air ({@link EnvironmentSpec}) ; {@code scale} n'est alors plus
-     * obligatoire. Chaque faute est refusée et nommée, la dimension entière avec elle : un réglage à demi lu ne serait
+     * {@code environment} règle la gravité, le vent et l'air ({@link EnvironmentSpec}). {@code max_speed}, le plafond
+     * de vitesse de la dimension (ADR-211 D5), peut s'y lire seul comme {@code environment} : l'échelle n'est alors
+     * pas réglée. Chaque faute est refusée et nommée, la dimension entière avec elle : un réglage à demi lu ne serait
      * celui de personne.
      */
     private static void dimensions(UnmodifiableConfig.Entry section, Map<String, DistanceScale> out,
-            Map<String, DimensionEnvironment> environments, List<String> refusals) {
+            Map<String, DimensionEnvironment> environments, Map<String, Double> speedCaps, List<String> refusals) {
         if (!(section.getValue() instanceof UnmodifiableConfig targets)) {
             refusals.add("[dimensions] : une table par dimension attendue, [dimensions.\"<ns>:<chemin>\"]");
             return;
@@ -164,7 +235,7 @@ public final class ServerOverrides {
                 continue;
             }
             if (!(target.getValue() instanceof UnmodifiableConfig values)) {
-                refusals.add(where + " : une table attendue (scale, axes, near, far, environment)");
+                refusals.add(where + " : une table attendue (scale, axes, near, far, environment, max_speed)");
                 continue;
             }
             int before = refusals.size();
@@ -173,8 +244,10 @@ public final class ServerOverrides {
             double near = DistanceScale.DEFAULT_NEAR;
             double far = DistanceScale.DEFAULT_FAR;
             DimensionEnvironment environment = null;
-            boolean band = false;
+            Double maxSpeed = null;
+            boolean scaled = false;
             for (UnmodifiableConfig.Entry value : values.entrySet()) {
+                scaled |= SCALE_KEYS.contains(value.getKey());
                 String at = where + "." + value.getKey();
                 if (!DIMENSION_KEYS.contains(value.getKey())) {
                     refusals.add(at + " : clé inconnue ; admises : " + DIMENSION_KEYS.stream().sorted().toList());
@@ -185,7 +258,6 @@ public final class ServerOverrides {
                         refusals.add(refusal.path() + " : " + refusal.getMessage());
                     }
                 } else if (value.getKey().equals("axes")) {
-                    band = true;
                     String name = value.getValue() instanceof String text ? text.toLowerCase(Locale.ROOT) : "";
                     switch (name) {
                         case "horizontal" -> axes = DistanceScale.Axes.HORIZONTAL;
@@ -198,16 +270,16 @@ public final class ServerOverrides {
                     switch (value.getKey()) {
                         case "scale" -> scale = number.doubleValue();
                         case "near" -> near = number.doubleValue();
+                        case "max_speed" -> maxSpeed = number.doubleValue();
                         default -> far = number.doubleValue();
                     }
-                    band |= !value.getKey().equals("scale");
                 }
             }
-            if (scale == null && environment == null && refusals.size() == before) {
-                refusals.add(where + ".scale : obligatoire sans environment");
+            if (scaled && scale == null && refusals.size() == before) {
+                refusals.add(where + ".scale : obligatoire");
             }
-            if (scale == null && band && refusals.size() == before) {
-                refusals.add(where + " : axes, near et far sans scale, rien à régler");
+            if (maxSpeed != null && !SpeedLimit.admits(maxSpeed)) {
+                refusals.add(where + ".max_speed : " + SpeedLimit.describe(maxSpeed));
             }
             if (refusals.size() != before) {
                 continue;
@@ -215,13 +287,46 @@ public final class ServerOverrides {
             if (environment != null) {
                 environments.put(target.getKey(), environment);
             }
-            if (scale == null) {
+            if (!scaled && maxSpeed == null) {
+                if (environment == null) {
+                    refusals.add(where + " : table vide ; admises : " + DIMENSION_KEYS.stream().sorted().toList());
+                }
                 continue;
             }
             try {
-                out.put(target.getKey(), new DistanceScale(scale, axes, near, far));
+                if (scaled) {
+                    out.put(target.getKey(), new DistanceScale(scale, axes, near, far));
+                }
+                if (maxSpeed != null) {
+                    speedCaps.put(target.getKey(), maxSpeed);
+                }
             } catch (IllegalArgumentException refusal) {
                 refusals.add(where + "." + refusal.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Lit {@code [vehicle_speeds]} (ADR-211 D3) : à chaque type, ou {@code "type/sous-type"}, sa vitesse maximale en m/s,
+     * dans ]0 ; {@value SpeedLimit#MAX}]. Une ligne fautive est refusée et nommée ; les autres valent.
+     */
+    private static void vehicleSpeeds(UnmodifiableConfig.Entry section, Map<String, Double> out,
+            List<String> refusals) {
+        if (!(section.getValue() instanceof UnmodifiableConfig entries)) {
+            refusals.add("[vehicle_speeds] : une table attendue, type ou \"type/sous-type\" = m/s");
+            return;
+        }
+        for (UnmodifiableConfig.Entry entry : entries.entrySet()) {
+            String at = "vehicle_speeds.\"" + entry.getKey() + "\"";
+            if (!SpeedLimits.isFileKey(entry.getKey())) {
+                refusals.add(at + " : un type ou type/sous-type attendu, chacun [a-z0-9_]{1,32}, avec au besoin"
+                        + " <ns>: devant");
+            } else if (!(entry.getValue() instanceof Number number)) {
+                refusals.add(at + " : une vitesse en m/s attendue");
+            } else if (!SpeedLimit.admits(number.doubleValue())) {
+                refusals.add(at + " : " + SpeedLimit.describe(number.doubleValue()));
+            } else {
+                out.put(entry.getKey(), number.doubleValue());
             }
         }
     }
@@ -303,10 +408,32 @@ public final class ServerOverrides {
         return environments;
     }
 
+    /**
+     * {@return la densité que le fichier règle par type de fluide, {@code <ns>:<chemin>}, en kg/m³ (ADR-213 D3) : la
+     * source « serveur », qui l'emporte sur l'API et sur le contenu des mods}
+     */
+    public Map<String, Float> fluids() {
+        return fluids;
+    }
+
+    /**
+     * {@return le plafond de vitesse que le fichier règle par dimension, {@code <ns>:<chemin>}, en m/s (ADR-211 D5) : la
+     * source « serveur »}
+     */
+    public Map<String, Double> speedCaps() {
+        return speedCaps;
+    }
+
+    /** {@return la vitesse maximale par type ou {@code type/sous-type}, en m/s (ADR-211 D3)} */
+    public Map<String, Double> vehicleSpeeds() {
+        return vehicleSpeeds;
+    }
+
     /** {@return vrai si le fichier ne porte aucune surcharge valide} */
     public boolean isEmpty() {
         return materials.isEmpty() && definitions.isEmpty() && tires.isEmpty() && blocks.isEmpty()
-                && dimensions.isEmpty() && environments.isEmpty();
+                && dimensions.isEmpty() && environments.isEmpty() && fluids.isEmpty() && speedCaps.isEmpty()
+                && vehicleSpeeds.isEmpty();
     }
 
     /** {@return une valeur TOML en arbre simple : tables en {@link Map}, tableaux en {@link List}} */
@@ -579,6 +706,7 @@ public final class ServerOverrides {
                 "# axes = \"horizontal\"        # ou \"all\" (une dimension spatiale)",
                 "# near = 16                 # blocs : en deçà d'un collider, 1 bloc = 1 mètre",
                 "# far = 64                  # blocs : au-delà, l'échelle entière",
+                "# max_speed = 680           # m/s : le plafond de vitesse de la dimension (ADR-211 D5), seul au besoin",
                 "#",
                 "# [dimensions.\"minecraft:overworld\".environment]   # gravité, vent et air de la dimension (ADR-214 D1)",
                 "# gravity = [0, -9.81, 0]   # m/s² ; sans : physics.gravity",
@@ -589,6 +717,20 @@ public final class ServerOverrides {
                 "# reference_y = 63          # blocs",
                 "# scale_height = 8500       # blocs : la densité y est divisée par e",
                 "# temperature = 288.15      # K",
+                "#",
+                "# [dimensions.\"minecraft:overworld\".environment.gusts]   # rafales (ADR-214 D2)",
+                "# amplitude = 4.0           # m/s au plus",
+                "# length = 48               # blocs : le pas du réseau dans l'espace",
+                "# period = 6                # s : le pas du réseau dans le temps",
+                "# vertical = 0.3            # part verticale, de 0 à 1",
+                "# seed = 7                  # graine",
+                "#",
+                "# [fluids.\"minecraft:lava\"]   # la masse volumique d'un type de fluide (ADR-213 D3)",
+                "# density = 3100            # kg/m³ ; nulle ou négative, le fluide ne porte pas",
+                "#",
+                "# [vehicle_speeds]          # la vitesse maximale par type et sous-type déclarés (ADR-211 D3)",
+                "# land = 90                 # m/s, le type « land »",
+                "# \"land/heavy\" = 30        # un sous-type ; il l'emporte sur son type",
                 "");
     }
 

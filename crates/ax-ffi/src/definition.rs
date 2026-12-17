@@ -70,7 +70,8 @@ pub(crate) struct AssetView<'a> {
 pub(crate) struct CompiledDefinition {
     /// Les corps de l'assembly se touchent entre eux (§10.4).
     pub self_collision: bool,
-    /// Masse à répartir entre les corps sans masse déclarée, en kg ; `0` pour un seul corps.
+    /// Masse déclarée de l'assembly (`physics.mass`), en kg ; `0` sans elle. Elle se répartit entre les corps sans
+    /// masse déclarée, et elle est la base de la masse réglée par instance, quel que soit leur nombre (ADR-167 D6).
     pub assembly_mass: f32,
     /// Node racine de chaque corps, le corps racine d'abord.
     pub roots: Vec<u32>,
@@ -204,7 +205,7 @@ pub(crate) fn compile(
             vec![entry],
             &[None],
             &[],
-            0.0,
+            header.assembly_mass,
             (colliders, children),
             (clips, nodes),
         )
@@ -263,14 +264,13 @@ pub(crate) fn compile(
     }
 
     // Un seul corps porte la description entière de l'assembly ; plusieurs se la partagent.
-    let (entries, assembly_mass) = if roots.len() == 1 {
-        let entry = AssemblyBodyEntry {
+    let entries = if roots.len() == 1 {
+        vec![AssemblyBodyEntry {
             desc: header.physics,
             root_node: roots[0],
-        };
-        (vec![entry], 0.0)
+        }]
     } else {
-        let entries = roots
+        roots
             .iter()
             .enumerate()
             .map(|(rank, root)| AssemblyBodyEntry {
@@ -280,8 +280,7 @@ pub(crate) fn compile(
                     .map_or(header.implicit, |body| body.desc),
                 root_node: *root,
             })
-            .collect();
-        (entries, header.assembly_mass)
+            .collect()
     };
 
     let (colliders, children) = mark(definition, asset, &resolved);
@@ -291,7 +290,7 @@ pub(crate) fn compile(
         entries,
         &origins,
         &joints,
-        assembly_mass,
+        header.assembly_mass,
         (colliders, children),
         (clips, nodes),
     )
@@ -454,6 +453,9 @@ fn with_vehicle(
              lieu (ADR-159 D3)"
         ));
     }
+    if let Some(warning) = lean_clearance(&compiled, desc, &mounts) {
+        compiled.warnings.push(warning);
+    }
     compiled.vehicle = Some(CompiledVehicle {
         desc: desc.clone(),
         mounts,
@@ -461,6 +463,56 @@ fn with_vehicle(
         thrusters,
     });
     Ok(compiled)
+}
+
+/// ADR-215 : un véhicule à équilibre penché jusqu'à `max_lean` autour du contact de ses roues, posé comme le modèle le
+/// montre (§6.5), touche-t-il le sol d'un collider de son corps racine ? Rend l'avertissement, avec l'angle où il le
+/// touche, ou `None`. Seules les roues du corps racine comptent ; sans elles, rien à dire.
+fn lean_clearance(
+    compiled: &CompiledDefinition,
+    desc: &VehicleDesc,
+    mounts: &[WheelMount],
+) -> Option<String> {
+    let balance = desc.balance.as_ref()?;
+    let root = compiled.prepared_bodies().first()?;
+    let (sum, count) = mounts
+        .iter()
+        .zip(&desc.wheels)
+        .filter(|(mount, _)| mount.body == 0)
+        .fold((Vec3::ZERO, 0.0f32), |(sum, n), (mount, wheel)| {
+            (sum + mount.center - Vec3::Y * wheel.radius, n + 1.0)
+        });
+    if count == 0.0 {
+        return None;
+    }
+    let pivot = sum / count;
+    // Une tolérance d'un millimètre : un collider posé au ras du sol ne le touche pas.
+    let touches = |angle: f32| {
+        root.lowest_point(pivot, Quat::from_axis_angle(Vec3::NEG_Z, angle))
+            .is_some_and(|y| y < pivot.y - 1.0e-3)
+    };
+    for side in [1.0f32, -1.0] {
+        if !touches(side * balance.max_lean) {
+            continue;
+        }
+        // Le premier angle qui touche, par dichotomie : vingt coupes, sous le millième de radian.
+        let (mut free, mut hit) = (0.0f32, balance.max_lean);
+        for _ in 0..20 {
+            let middle = 0.5 * (free + hit);
+            if touches(side * middle) {
+                hit = middle;
+            } else {
+                free = middle;
+            }
+        }
+        return Some(format!(
+            "penché {}, le corps racine touche le sol dès {hit:.3} rad, avant max_lean ({:.3} rad) : \
+             l'inclinaison réelle s'arrêtera là (ADR-215)",
+            if side > 0.0 { "à droite" } else { "à gauche" },
+            balance.max_lean
+        ));
+    }
+    None
 }
 
 /// Range les colliders marqués en corps, pose les joints et juge l'animation serveur. `origins`
@@ -964,6 +1016,65 @@ mod tests {
     }
 
     #[test]
+    fn adr215_un_cadre_qui_touche_le_sol_avant_max_lean_est_dit_au_createur() {
+        // Une base large de 2 m, haute de 0,5, et une roue de 0,36 m 0,5 m sous elle : le contact est 0,86 m sous la
+        // base. Penchée autour de lui, son coin inférieur (1 m de côté, 0,61 m au-dessus du sol) touche à atan(0,61).
+        let compile_avec = |max_lean: f32| {
+            let mut roue = node("roue", 0, 0.0, NONE_U32);
+            roue.local.translation = [0.0, -0.5, 0.0];
+            let nodes = vec![node("base", NO_PARENT, 0.0, 0), roue];
+            let mut large = boite();
+            large.shape = ColliderShape::Box {
+                half_extents: [1.0, 0.25, 0.25],
+            };
+            let mut d = definition(vec![nommer("roue")]);
+            let mut v = vehicule(0);
+            v.balance = Some(ax_model::dm::vehicle::BalanceDesc {
+                max_lean,
+                fall_angle: 1.2,
+                response: 8.0,
+                damping: 1.0,
+                max_torque: 3000.0,
+                rest_speed: 1.0,
+                parked: ax_model::dm::vehicle::balance_parked::UPRIGHT,
+                rider_pitch_torque: 0.0,
+                assist: 1.0,
+            });
+            d.vehicle = Some(v);
+            compile(&d, &asset(&nodes, &[large])).expect("compilée")
+        };
+        let touche = compile_avec(0.8);
+        assert_eq!(touche.warnings.len(), 1, "{:?}", touche.warnings);
+        // L'angle dit, à la tolérance d'un millimètre près : 0,548 rad.
+        let dit: f32 = touche.warnings[0]
+            .split("dès ")
+            .nth(1)
+            .and_then(|reste| reste.split(' ').next())
+            .and_then(|angle| angle.parse().ok())
+            .expect("un angle");
+        assert!(
+            (dit - 0.61f32.atan()).abs() < 2.0e-3 && touche.warnings[0].contains("ADR-215"),
+            "{:?}",
+            touche.warnings
+        );
+        assert!(
+            compile_avec(0.5).warnings.is_empty(),
+            "sous l'angle où il touche, rien à dire"
+        );
+        // Sans équilibre, rien à juger.
+        let mut roue = node("roue", 0, 0.0, NONE_U32);
+        roue.local.translation = [0.0, -0.5, 0.0];
+        let mut d = definition(vec![nommer("roue")]);
+        d.vehicle = Some(vehicule(0));
+        let sans = compile(
+            &d,
+            &asset(&[node("base", NO_PARENT, 0.0, 0), roue], &[boite()]),
+        )
+        .expect("compilée");
+        assert!(sans.warnings.is_empty());
+    }
+
+    #[test]
     fn adr159_d3_les_colliders_sous_une_roue_quittent_l_assembly() {
         // La jante, sous la roue, porte le collider 1 ; le suivant reste à sa place.
         let nodes = vec![
@@ -1053,8 +1164,8 @@ mod tests {
         );
         assert!((compiled.bodies[0].desc.mass - 30.0).abs() < f32::EPSILON);
         assert!(
-            compiled.assembly_mass.abs() < f32::EPSILON,
-            "un seul corps : rien à répartir"
+            (compiled.assembly_mass - 30.0).abs() < f32::EPSILON,
+            "un seul corps a lui aussi la masse de l'assembly pour base de `mass` (ADR-167 D6)"
         );
     }
 

@@ -134,6 +134,10 @@ minecraft {
                     jvmArg "-XX:StartFlightRecording=settings=profile,filename=${rootProject.file('.runs/server/mesure/profil.jfr')},dumponexit=true"
                 }
             }
+            // ADR-212 D2, mesure du chargement de trajectoire (MesureTrajectoire) : son propre monde, neuf.
+            if (System.getenv('AXION_MESURE_TRAJECTOIRE') != null) {
+                args '--world', 'mesure-trajectoire-monde'
+            }
             // ADR-178, essai du portage (essaiClientPorteur) : son propre monde.
             if (System.getenv('AXION_ESSAI_PORTEUR') == '1') {
                 args '--world', 'essai-porteur'
@@ -359,6 +363,16 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmEau {
+            // ADR-213 D1, D3 : la flottaison continue (FilmDeLEau) : des caisses de 300, 450, 700 kg/m3 dans l'eau, 1500 dans la lave.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-eau')
+            property 'axion.film', 'eau'
+            property 'axion.souris.libre', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmEchelleInstance {
             // ADR-189 : l'echelle d'une instance (FilmDeLEchelleVivante) : un buggy qui change d'echelle sous les yeux.
             parent minecraft.runs.client
@@ -492,9 +506,10 @@ minecraft {
         }
 
         filmAssiette {
-            // ADR-209, tranche 1 : la vue solidaire (FilmDeLAssiette). Un buggy fige, penche, mene par le film : horizon
-            // tenu, vue solidaire, souris, tonneau, boucle, verticale, poursuite, camera.level_horizon ; juge a la matrice
-            // de vue de chaque image (axion-film/termine.json).
+            // ADR-209, tranches 1 a 4 : la vue solidaire (FilmDeLAssiette). Un buggy fige, penche, mene par le film : horizon
+            // tenu, vue solidaire, souris, tonneau, boucle, verticale, poursuite ; puis vu de dehors, le pilote penche avec
+            // lui et prend ses poses ; enfin camera.level_horizon. Juge a la matrice de vue de chaque image et au dessin du
+            // pilote (axion-film/termine.json).
             parent minecraft.runs.client
             workingDirectory rootProject.file('.runs/film-assiette')
             property 'axion.film', 'assiette'
@@ -880,6 +895,7 @@ tasks.matching { it.name.startsWith('prepareRun') }.configureEach {
 // -Paxion.menager=true|false le force ou le retire. Une mesure de coût n'est jamais bornée (CAP-53, ADR-180 D5).
 def menager = (findProperty('axion.menager') ?: (System.getenv('CLAUDECODE') == '1')).toString() == 'true'
 def mesureDeCout = System.getenv('AXION_MESURE') != null || System.getenv('AXION_MESURE_SOL') != null
+        || System.getenv('AXION_MESURE_TRAJECTOIRE') != null
 if (menager && !mesureDeCout) {
     tasks.withType(JavaExec).matching { it.name.startsWith('run') && it.name != 'runEssaiClientMesure' }.configureEach {
         def deja = System.getenv('JAVA_TOOL_OPTIONS') ?: ''
@@ -1120,7 +1136,7 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 
 ['runFilmEchelle': 'echelle', 'runFilmEchelleInstance': 'instance', 'runFilmGel': 'gel', 'runFilmParametres': 'parametres', 'runFilmSport': 'sport', 'runFilmLimiteur': 'limiteur', 'runFilmMoteur': 'moteur',
         'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin',
-        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur'].each { tache, scene ->
+        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau'].each { tache, scene ->
     tasks.matching { it.name == tache }.configureEach {
         standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
         doFirst {
@@ -1283,6 +1299,8 @@ tasks.named('test', Test).configure {
     systemProperty 'axion.schema14.file', rootProject.file('docs/schema/definition-14.json').absolutePath
     // Le schema 15 (ADR-209, ADR-214, ADR-216) : assiette d'une vue, air, moteurs de joints commandes.
     systemProperty 'axion.schema15.file', rootProject.file('docs/schema/definition-15.json').absolutePath
+    // Le schema 16 (ADR-209 D4, ADR-211, ADR-215) : poses d'un occupant, categorie et vitesse maximale, deux-roues.
+    systemProperty 'axion.schema16.file', rootProject.file('docs/schema/definition-16.json').absolutePath
     systemProperty 'axion.repo.dir', rootProject.projectDir.absolutePath
     // Les schemas publies (definition, persistence-5.md) sont lus par les tests : declares en
     // entree, un document modifie seul relance les tests au lieu de les laisser a jour.

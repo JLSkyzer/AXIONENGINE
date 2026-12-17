@@ -174,6 +174,8 @@ pub mod vehicle_report_flags {
     pub const RUNNING: u8 = 1 << 1;
     /// Le siège `driver` est occupé (ADR-159 D8).
     pub const DRIVER: u8 = 1 << 2;
+    /// L'équilibre a lâché : le véhicule est tombé (ADR-215 D5) ; jamais sans `balance` déclaré.
+    pub const FALLEN: u8 = 1 << 3;
 }
 
 /// L'état du motopropulseur d'un véhicule pour Java, à la fin d'un tick (ADR-163 D1), dans la section des
@@ -181,7 +183,7 @@ pub mod vehicle_report_flags {
 /// par véhicule éveillé.
 ///
 /// **Disposition figée** : 72 octets, alignement 4, comme [`WheelReport`] : le handle, le régime, la charge, le
-/// rapport, les drapeaux, 2 octets réservés, la direction, le contenu des 4 réserves (ADR-176 D3, ADR-182), puis le
+/// rapport, les drapeaux, l'inclinaison de consigne de l'équilibre (`i16`, ADR-215 D7), la direction, le contenu des 4 réserves (ADR-176 D3, ADR-182), puis le
 /// régime et la puissance des 4 moteurs électriques (ADR-182 D5).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -197,6 +199,9 @@ pub struct VehicleReport {
     pub gear: i8,
     /// Voir [`vehicle_report_flags`].
     pub flags: u8,
+    /// L'inclinaison de consigne de l'équilibre (ADR-215 D7), au pas de [`VehicleReport::LEAN_STEP`] radian, positive à
+    /// droite ; 0 sans `balance` déclaré, ou quand il lâche.
+    pub lean_target: i16,
     /// Position de la direction dans [-1, 1], positive à droite : la consigne du conducteur après la vitesse de
     /// braquage (ADR-159 D7). C'est elle que le volant suit, pas la touche.
     pub steer: f32,
@@ -213,6 +218,20 @@ impl VehicleReport {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 72;
 
+    /// Le pas de [`VehicleReport::lean_target`], en radians : ±3,27 rad au plus, bien au-delà d'une inclinaison.
+    pub const LEAN_STEP: f32 = 1.0e-4;
+
+    /// L'inclinaison `radians` au pas de [`VehicleReport::LEAN_STEP`], arrondie au plus proche, bornée ; 0 si elle n'est
+    /// pas finie.
+    #[must_use]
+    pub fn quantize_lean(radians: f32) -> i16 {
+        if !radians.is_finite() {
+            return 0;
+        }
+        let steps = (radians / Self::LEAN_STEP).round();
+        steps.clamp(f32::from(i16::MIN + 1), f32::from(i16::MAX)) as i16
+    }
+
     /// Taille de l'en-tête de la section des véhicules dans `SIM_OUT` : leur nombre et 4 octets réservés.
     pub const SECTION_HEADER_BYTES: usize = 8;
 
@@ -224,7 +243,7 @@ impl VehicleReport {
         out.extend_from_slice(&self.load.to_le_bytes());
         out.extend_from_slice(&self.gear.to_le_bytes());
         out.push(self.flags);
-        out.extend_from_slice(&[0u8; 2]);
+        out.extend_from_slice(&self.lean_target.to_le_bytes());
         out.extend_from_slice(&self.steer.to_le_bytes());
         for value in self
             .stores
@@ -247,6 +266,7 @@ impl VehicleReport {
             load: f32::from_bits(u32_at(12)),
             gear: i8::from_le_bytes([bytes[16]]),
             flags: bytes[17],
+            lean_target: i16::from_le_bytes([bytes[18], bytes[19]]),
             steer: f32::from_bits(u32_at(20)),
             stores: core::array::from_fn(|rank| f32::from_bits(u32_at(24 + 4 * rank))),
             motor_rpm: core::array::from_fn(|rank| f32::from_bits(u32_at(40 + 4 * rank))),
@@ -958,6 +978,42 @@ pub struct BalanceDesc {
     pub assist: f32,
 }
 
+impl BalanceDesc {
+    /// Taille de l'enregistrement en fin de section (ADR-215, `DEFN` 9) : sept `f32`, `parked`, 3 octets à zéro.
+    pub const BYTES: usize = 32;
+    /// La plus forte inclinaison de consigne, en radians.
+    pub const MAX_LEAN: f32 = 1.4;
+    /// Le plus grand angle de chute, en radians : π/2, couché.
+    pub const MAX_FALL_ANGLE: f32 = std::f32::consts::FRAC_PI_2;
+    /// La plus haute pulsation, en rad/s.
+    pub const MAX_RESPONSE: f32 = 100.0;
+    /// Le plus fort taux d'amortissement.
+    pub const MAX_DAMPING: f32 = 10.0;
+    /// Le plus fort couple, en N·m, de la correction comme du pilote.
+    pub const MAX_TORQUE: f32 = 1.0e6;
+    /// La plus haute vitesse « à l'arrêt », en m/s.
+    pub const MAX_REST_SPEED: f32 = 50.0;
+
+    /// La description est cohérente : chaque champ fini, dans ses bornes, `fall_angle` au-delà de `max_lean`.
+    #[must_use]
+    pub fn is_sound(&self) -> bool {
+        let within =
+            |value: f32, low: f32, high: f32| value.is_finite() && value >= low && value <= high;
+        within(self.max_lean, 0.0, Self::MAX_LEAN)
+            && self.max_lean > 0.0
+            && within(self.fall_angle, 0.0, Self::MAX_FALL_ANGLE)
+            && self.fall_angle > self.max_lean
+            && within(self.response, 0.0, Self::MAX_RESPONSE)
+            && self.response > 0.0
+            && within(self.damping, 0.0, Self::MAX_DAMPING)
+            && within(self.max_torque, 0.0, Self::MAX_TORQUE)
+            && within(self.rest_speed, 0.0, Self::MAX_REST_SPEED)
+            && self.parked <= balance_parked::LAST
+            && within(self.rider_pitch_torque, 0.0, Self::MAX_TORQUE)
+            && within(self.assist, 0.0, 1.0)
+    }
+}
+
 /// La section véhicule d'un `DEFN`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VehicleDesc {
@@ -1291,7 +1347,9 @@ fn put_curve(out: &mut Vec<u8>, curve: &TireCurve) {
 }
 
 impl VehicleDesc {
-    /// Taille de l'en-tête de la section, en octets : 172, puis le nombre de propulseurs et un réservé (ADR-204 D3).
+    /// Taille de l'en-tête de la section, en octets : 172, puis le nombre de propulseurs (ADR-204 D3), l'équilibre
+    /// déclaré (`u8`, 0 ou 1, ADR-215) et un octet à zéro. L'enregistrement de l'équilibre, [`BalanceDesc::BYTES`],
+    /// termine la section.
     pub const HEADER_BYTES: usize = 176;
 
     /// Écrit la section en little-endian à la fin de `out`.
@@ -1374,7 +1432,9 @@ impl VehicleDesc {
             &[g.power_kw, g.efficiency, g.start_below, g.stop_above],
         );
         out.extend_from_slice(&count(self.thrusters.len()).to_le_bytes());
-        out.extend_from_slice(&[0u8; 2]);
+        // ADR-215 : l'équilibre déclaré, son enregistrement en fin de section (`DEFN` 9).
+        out.push(u8::from(self.balance.is_some()));
+        out.push(0);
         for wheel in &self.wheels {
             out.extend_from_slice(&wheel.node.to_le_bytes());
             out.extend_from_slice(&wheel.flags.to_le_bytes());
@@ -1456,6 +1516,22 @@ impl VehicleDesc {
             for point in &thruster.consumption {
                 put(out, point);
             }
+        }
+        if let Some(b) = &self.balance {
+            put(
+                out,
+                &[
+                    b.max_lean,
+                    b.fall_angle,
+                    b.response,
+                    b.damping,
+                    b.max_torque,
+                    b.rest_speed,
+                    b.rider_pitch_torque,
+                ],
+            );
+            out.push(b.parked);
+            out.extend_from_slice(&[0u8; 3]);
         }
     }
 
@@ -1607,8 +1683,12 @@ impl VehicleDesc {
             return Err(DefnError::Field("generator"));
         }
         let thruster_count = usize::from(c.u16()?);
-        if thruster_count > MAX_THRUSTERS || c.u16()? != 0 {
+        if thruster_count > MAX_THRUSTERS {
             return Err(DefnError::Field("propulsion.thrusters"));
+        }
+        let balanced = c.u8()?;
+        if balanced > 1 || c.u8()? != 0 {
+            return Err(DefnError::Field("balance"));
         }
 
         let mut wheel_table = Vec::with_capacity(wheels);
@@ -1674,6 +1754,34 @@ impl VehicleDesc {
             }
             thrusters.push(thruster);
         }
+        // ADR-215 D1 : l'équilibre demande au moins une roue, et ne regarde ni leur nombre ni leur disposition.
+        let balance = if balanced == 1 {
+            let mut field = [0.0f32; 7];
+            for value in &mut field {
+                *value = c.f32("balance")?;
+            }
+            let parked = c.u8()?;
+            if [c.u8()?, c.u8()?, c.u8()?] != [0; 3] {
+                return Err(DefnError::Field("balance"));
+            }
+            let balance = BalanceDesc {
+                max_lean: field[0],
+                fall_angle: field[1],
+                response: field[2],
+                damping: field[3],
+                max_torque: field[4],
+                rest_speed: field[5],
+                rider_pitch_torque: field[6],
+                parked,
+                assist: 1.0,
+            };
+            if wheels == 0 || !balance.is_sound() {
+                return Err(DefnError::Field("balance"));
+            }
+            Some(balance)
+        } else {
+            None
+        };
         let at = c.at;
         Ok((
             Self {
@@ -1693,7 +1801,7 @@ impl VehicleDesc {
                 motors,
                 generator,
                 thrusters,
-                balance: None,
+                balance,
             },
             at,
         ))
@@ -1709,7 +1817,10 @@ mod tests {
             rpm: 3125.5,
             load: 0.75,
             gear: -1,
-            flags: super::vehicle_report_flags::SHIFTING | super::vehicle_report_flags::DRIVER,
+            flags: super::vehicle_report_flags::SHIFTING
+                | super::vehicle_report_flags::DRIVER
+                | super::vehicle_report_flags::FALLEN,
+            lean_target: -4321,
             steer: -0.5,
             stores: [12.5, 0.75, 0.0, 3.0],
             motor_rpm: [4200.0, -12.5, 0.0, 0.0],
@@ -1735,7 +1846,17 @@ mod tests {
             0xFF,
             "le rapport -1 en complément à deux, à l'octet 16"
         );
-        assert_eq!(out[8 + 18..8 + 20], [0, 0], "deux octets réservés, nuls");
+        assert_eq!(
+            out[8 + 18..8 + 20],
+            (-4321i16).to_le_bytes(),
+            "l'inclinaison de consigne aux octets 18 et 19 (ADR-215 D7)"
+        );
+        assert_eq!(out[8 + 17], 0b1101, "tombé au bit 3");
+        assert_eq!(super::VehicleReport::quantize_lean(0.4322), 4322);
+        assert_eq!(super::VehicleReport::quantize_lean(-0.3), -3000);
+        assert_eq!(super::VehicleReport::quantize_lean(f32::NAN), 0);
+        assert_eq!(super::VehicleReport::quantize_lean(10.0), i16::MAX);
+        assert_eq!(super::VehicleReport::quantize_lean(-10.0), -i16::MAX);
         assert_eq!(
             out[8 + 20..8 + 24],
             (-0.5f32).to_le_bytes(),
@@ -2194,6 +2315,105 @@ mod tests {
         bornes.thrusters[0].axis = [0.0, 0.001, 0.0];
         bornes.thrusters[1].max_torque = ThrusterDesc::MAX_TORQUE;
         bornes.thrusters[1].shaft_rpm = ThrusterDesc::MAX_SHAFT_RPM;
+        assert!(lire(&octets(&bornes)).is_ok());
+    }
+
+    fn equilibre() -> BalanceDesc {
+        BalanceDesc {
+            max_lean: 0.8,
+            fall_angle: 1.0,
+            response: 8.0,
+            damping: 1.0,
+            max_torque: 3000.0,
+            rest_speed: 1.0,
+            parked: balance_parked::UPRIGHT,
+            rider_pitch_torque: 400.0,
+            assist: 1.0,
+        }
+    }
+
+    #[test]
+    fn adr215_l_equilibre_se_relit_en_fin_de_section_et_sa_taille_est_celle_annoncee() {
+        let sans = vehicule();
+        let mut v = vehicule();
+        v.balance = Some(BalanceDesc {
+            parked: balance_parked::FREE,
+            ..equilibre()
+        });
+        let bytes = octets(&v);
+        assert_eq!(bytes.len(), octets(&sans).len() + BalanceDesc::BYTES);
+        assert_eq!(BalanceDesc::BYTES, 32);
+        // L'en-tête le dit au rang 174, après le nombre de propulseurs ; l'octet suivant reste à zéro.
+        assert_eq!([bytes[174], bytes[175]], [1, 0]);
+        assert_eq!(lire(&bytes), Ok((v, bytes.len())));
+        assert_eq!([octets(&sans)[174], octets(&sans)[175]], [0, 0]);
+    }
+
+    #[test]
+    fn adr215_d1_un_equilibre_hors_bornes_ou_sans_roue_est_refuse_par_son_champ() {
+        type Faussaire = fn(&mut BalanceDesc);
+        let faux: [Faussaire; 15] = [
+            |b| b.max_lean = 0.0,
+            |b| b.max_lean = BalanceDesc::MAX_LEAN * 1.001,
+            |b| b.fall_angle = b.max_lean,
+            |b| b.fall_angle = BalanceDesc::MAX_FALL_ANGLE * 1.001,
+            |b| b.response = 0.0,
+            |b| b.response = BalanceDesc::MAX_RESPONSE * 1.001,
+            |b| b.damping = -0.01,
+            |b| b.damping = BalanceDesc::MAX_DAMPING * 1.001,
+            |b| b.max_torque = -1.0,
+            |b| b.max_torque = BalanceDesc::MAX_TORQUE * 1.001,
+            |b| b.rest_speed = -0.01,
+            |b| b.rest_speed = BalanceDesc::MAX_REST_SPEED * 1.001,
+            |b| b.parked = balance_parked::LAST + 1,
+            |b| b.rider_pitch_torque = -1.0,
+            |b| b.rider_pitch_torque = BalanceDesc::MAX_TORQUE * 1.001,
+        ];
+        for (rang, fausser) in faux.iter().enumerate() {
+            let mut v = vehicule();
+            let mut b = equilibre();
+            fausser(&mut b);
+            v.balance = Some(b);
+            assert_eq!(
+                lire(&octets(&v)),
+                Err(DefnError::Field("balance")),
+                "faux n° {rang}"
+            );
+        }
+        // Un NaN est refusé comme tout champ non fini.
+        let mut nan = vehicule();
+        nan.balance = Some(BalanceDesc {
+            damping: f32::NAN,
+            ..equilibre()
+        });
+        assert_eq!(lire(&octets(&nan)), Err(DefnError::Field("balance")));
+        // Sans roue, rien à tenir.
+        let mut sans_roue = vehicule();
+        sans_roue.wheels.clear();
+        sans_roue.balance = Some(equilibre());
+        assert_eq!(lire(&octets(&sans_roue)), Err(DefnError::Field("balance")));
+        // Un octet d'en-tête autre que 0 ou 1, ou un remplissage non nul, est refusé.
+        let mut bytes = octets(&vehicule());
+        bytes[174] = 2;
+        assert_eq!(lire(&bytes), Err(DefnError::Field("balance")));
+        let mut v = vehicule();
+        v.balance = Some(equilibre());
+        let mut bytes = octets(&v);
+        let fin = bytes.len();
+        bytes[fin - 1] = 1;
+        assert_eq!(lire(&bytes), Err(DefnError::Field("balance")));
+        // Les bornes elles-mêmes sont admises.
+        let mut bornes = vehicule();
+        bornes.balance = Some(BalanceDesc {
+            max_lean: BalanceDesc::MAX_LEAN,
+            fall_angle: BalanceDesc::MAX_FALL_ANGLE,
+            response: BalanceDesc::MAX_RESPONSE,
+            damping: BalanceDesc::MAX_DAMPING,
+            max_torque: BalanceDesc::MAX_TORQUE,
+            rest_speed: BalanceDesc::MAX_REST_SPEED,
+            rider_pitch_torque: BalanceDesc::MAX_TORQUE,
+            ..equilibre()
+        });
         assert!(lire(&octets(&bornes)).is_ok());
     }
 

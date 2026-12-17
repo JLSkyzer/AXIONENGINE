@@ -39,12 +39,15 @@ public final class NetProtocol {
      * réplique le tangage, le roulis et le lacet du conducteur (ADR-208 D3), 28 avec le regard de l'occupant et le
      * mouvement de sa souris dans {@code C2S_Input} (ADR-208 D4), 29 avec l'environnement de la dimension (gravité, vent,
      * air) dans {@code S2C_DimensionScale} (ADR-214 D1), 30 avec le bloc d'état 10, la consigne des moteurs de joints
-     * (ADR-216).
+     * (ADR-216), 31 avec {@code S2C_FluidDensities}, les densités de fluide que le serveur règle (ADR-213 D3), 32 avec les
+     * vitesses linéaires au-delà de la pleine échelle des pas, entières dans leur entrée (descripteur d'états 22), et la
+     * vitesse maximale effective d'une assembly dans ses données d'entité (ADR-211 D7), les rafales de la dimension et les zones d'environnement d'un mod
+     * ({@code S2C_EnvironmentZones}, ADR-214 D2, D3).
      */
-    public static final String VERSION = "AXION-30";
+    public static final String VERSION = "AXION-32";
 
     /** {@code protocol_version} du handshake (21.3) : le numéro de {@link #VERSION}. */
-    public static final int PROTOCOL_VERSION = 30;
+    public static final int PROTOCOL_VERSION = 32;
 
     /**
      * Taille maximale d'une trame AXION, en-tête de fragment compris, dans les deux sens.

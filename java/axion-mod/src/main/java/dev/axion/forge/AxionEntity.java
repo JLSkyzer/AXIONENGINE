@@ -565,6 +565,22 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** Le réglage de dessin de l'instance : posé au serveur, annoncé au client. */
     private InstanceView view = InstanceView.NONE;
 
+    /** La vitesse maximale effective de l'instance, en m/s (ADR-211 D7) : posée au serveur, annoncée au client. */
+    private static final EntityDataAccessor<Float> SPEED_LIMIT =
+            SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.FLOAT);
+
+    /** Les vitesses que des causes forcent par l'API (serveur, ADR-211 D4) ; sauvegardées. */
+    private dev.axion.entity.ForcedSpeeds forcedSpeeds = new dev.axion.entity.ForcedSpeeds();
+
+    /** La definition dont {@link #declaredSpeed} et {@link #speedCategory} sont lus ; {@code null} avant la lecture. */
+    private Definition speedDefinition;
+
+    /** {@code physics.max_speed} de la definition (ADR-211 D2). */
+    private java.util.OptionalDouble declaredSpeed = java.util.OptionalDouble.empty();
+
+    /** {@code category} de la definition (ADR-211 D2), ou {@code null}. */
+    private dev.axion.physics.SpeedLimits.Category speedCategory;
+
     /**
      * Clé, dans les données persistantes d'un joueur, du nom du siège qu'il occupe (ADR-158 D3) : à son
      * retour, {@link SeatReturns} le lui rend.
@@ -661,6 +677,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         entityData.define(SCALE, 1.0f);
         entityData.define(RENDER_DISTANCE, InstanceView.NONE.distanceData());
         entityData.define(LOD_BIAS, InstanceView.NONE.biasData());
+        entityData.define(SPEED_LIMIT, (float) dev.axion.api.physics.SpeedLimit.DEFAULT);
     }
 
     @Override
@@ -813,6 +830,82 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     public void setDistanceScale(float scale) {
         effectiveDistanceScale = scale >= 1f ? scale : 1f;
+    }
+
+    /**
+     * {@return la vitesse maximale effective de l'instance (CAP-107, ADR-211 D1), au serveur}
+     *
+     * @param file les lignes de {@code [vehicle_speeds]} du fichier de l'administrateur
+     * @param dimensionCap le plafond de vitesse de sa dimension, en m/s
+     */
+    public dev.axion.api.physics.SpeedLimit speedLimit(java.util.Map<String, Double> file, double dimensionCap) {
+        Definition definition = inert ? null : document();
+        if (definition != speedDefinition) {
+            speedDefinition = definition;
+            declaredSpeed = definition == null ? java.util.OptionalDouble.empty()
+                    : dev.axion.physics.SpeedLimits.declared(definition.root());
+            speedCategory = definition == null ? null : dev.axion.physics.SpeedLimits.category(definition.root());
+        }
+        return dev.axion.physics.SpeedLimits.resolve(declaredSpeed, speedCategory, file, forcedSpeeds.asMap(),
+                dimensionCap);
+    }
+
+    /** {@return le type et le sous-type que la definition déclare, ou {@code null} (ADR-211 D2)} */
+    public dev.axion.physics.SpeedLimits.Category speedCategory() {
+        Definition definition = inert ? null : document();
+        return definition == null ? null : dev.axion.physics.SpeedLimits.category(definition.root());
+    }
+
+    /** {@return la vitesse maximale effective que le serveur a posée ou annoncée, en m/s (ADR-211 D7)} */
+    public float announcedSpeedLimit() {
+        return entityData.get(SPEED_LIMIT);
+    }
+
+    /**
+     * Annonce la vitesse maximale effective aux joueurs qui suivent l'assembly (serveur, ADR-211 D7).
+     *
+     * @param metresPerSecond la vitesse, en m/s
+     */
+    void announceSpeedLimit(float metresPerSecond) {
+        AuthoritativeThread.require();
+        if (entityData.get(SPEED_LIMIT) != metresPerSecond) {
+            entityData.set(SPEED_LIMIT, metresPerSecond);
+        }
+    }
+
+    /** {@return les vitesses que des causes forcent par l'API (serveur, ADR-211 D4)} */
+    public java.util.Map<String, Double> forcedSpeeds() {
+        return forcedSpeeds.asMap();
+    }
+
+    /**
+     * Force la vitesse maximale au nom d'une cause (serveur, ADR-211 D4) ; la reposer la remplace.
+     *
+     * @param cause {@code espace:chemin}
+     * @param metresPerSecond la vitesse, en m/s
+     * @throws IllegalArgumentException si la cause est mal formée ou la vitesse hors domaine
+     * @throws IllegalStateException chez un client
+     */
+    public void forceMaxSpeed(String cause, double metresPerSecond) {
+        AuthoritativeThread.require();
+        if (level().isClientSide()) {
+            throw new IllegalStateException("forceMaxSpeed : la vitesse maximale se force au serveur");
+        }
+        forcedSpeeds.force(cause, metresPerSecond);
+    }
+
+    /**
+     * Retire la vitesse qu'une cause forçait (serveur, ADR-211 D4).
+     *
+     * @param cause la cause
+     * @throws IllegalStateException chez un client
+     */
+    public void releaseMaxSpeed(String cause) {
+        AuthoritativeThread.require();
+        if (level().isClientSide()) {
+            throw new IllegalStateException("releaseMaxSpeed : la vitesse maximale se règle au serveur");
+        }
+        forcedSpeeds.release(cause);
     }
 
     /**
@@ -1194,16 +1287,27 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /**
      * {@return ce que son siège règle d'un passager (ADR-177 D1) : sa pose, son échelle, son œil} Sans siège connu, ou
-     * avant que la definition ne soit compilée, c'est l'occupant que rien ne règle.
+     * avant que la definition ne soit compilée, c'est l'occupant que rien ne règle. Un siège à plusieurs poses (ADR-209
+     * D4) le rend dans celle que dit sa variable : au serveur, sa valeur ; au client, celle du dernier snapshot.
      *
      * @param passenger l'entité
      */
     public Seating.Occupant occupantOf(Entity passenger) {
         Seating seating = seating();
         int seat = seating == null ? SeatOccupancy.FREE : occupancy(seating).seatOf(passenger.getId());
-        return seating != null && seat >= 0 && seat < seating.seats().size()
-                ? seating.seats().get(seat).occupant()
-                : Seating.Occupant.DEFAULT;
+        if (seating == null || seat < 0 || seat >= seating.seats().size()) {
+            return Seating.Occupant.DEFAULT;
+        }
+        Seating.Occupant occupant = seating.seats().get(seat).occupant();
+        int variable = occupant.poseVariable();
+        if (variable < 0) {
+            return occupant;
+        }
+        if (!level().isClientSide()) {
+            AssemblyVariables held = variables();
+            return occupant.at(held == null || variable >= held.size() ? 0 : held.get(variable, seat));
+        }
+        return occupant.at(receivedVariables.seatValue(variable, seat));
     }
 
     /**
@@ -2382,9 +2486,27 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 here.getBrightness(net.minecraft.world.level.LightLayer.SKY, at), here.getRainLevel(1f),
                 socketReadings(), -1, sensorState())
                 .withParameters(() -> ProceduralTracks.ParameterValues.of(parameters()))
-                .withMotion(() -> serverMotion().withEnvironment(environmentHere()), java.util.Map.of())
+                .withMotion(() -> serverMotion().withEnvironment(environmentHere(), environmentTick())
+                        .withBalance(vehicleReport,
+                        document() != null && dev.axion.render.Motion.balanceDeclared(document().root())),
+                        java.util.Map.of())
                 .withGazes(gazes());
     }
+
+    /**
+     * {@return le tick du serveur de cette trame, l'horloge des rafales (ADR-214 D2)} Au serveur, le sien ; au client, celui
+     * du snapshot le plus récent reçu ; -1 inconnu.
+     */
+    public long environmentTick() {
+        if (!level().isClientSide()) {
+            net.minecraft.server.MinecraftServer server = level().getServer();
+            return server == null ? -1 : server.getTickCount();
+        }
+        return latestSnapshotTick;
+    }
+
+    /** Le tick du serveur du snapshot le plus récent reçu (client) ; -1 avant le premier. */
+    private volatile long latestSnapshotTick = -1;
 
     /**
      * {@return l'environnement résolu de la dimension de cette assembly (ADR-214 D1)} Au serveur, celui de ses trois
@@ -2397,7 +2519,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         String dimension = level().dimension().location().toString();
         return level().isClientSide() ? runtime.clientEnvironment().effective(dimension)
-                : runtime.environments().resolved(dimension, runtime.defaultGravity());
+                : runtime.environmentOf(dimension);
     }
 
     /**
@@ -4304,7 +4426,19 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             return;
         }
         boolean raining = level().isRainingAt(BlockPos.containing(getX(), getBoundingBox().maxY, getZ()));
-        double next = raining ? Math.min(1.0, wetness + dt / riseSeconds) : Math.max(0.0, wetness - dt / drySeconds);
+        // ADR-214 D3 : la pluie et le mouillé que les zones d'un mod donnent ici, causes de plus que la pluie du ciel.
+        dev.axion.physics.EnvironmentTable.Resolved here = environmentHere();
+        double zoneRain = 0;
+        double zoneWet = 0;
+        if (here != null && !here.zones().isEmpty()) {
+            dev.axion.api.physics.EnvironmentSample sample = here.sample(getX(), getY(), getZ(), -1);
+            zoneRain = sample.rain();
+            zoneWet = sample.wet();
+        }
+        double rain = Math.max(raining ? 1.0 : 0.0, zoneRain);
+        double next = rain > 0 ? Math.min(1.0, wetness + rain * dt / riseSeconds)
+                : Math.max(0.0, wetness - dt / drySeconds);
+        next = Math.max(next, zoneWet);
         if (next != wetness) {
             wetness = next;
             wetPending = true;
@@ -5378,6 +5512,39 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return taken;
     }
 
+    /** La vitesse linéaire imposée par l'API pour le prochain pas (ADR-211 D10), en m/s ; {@code null} sans. */
+    private float[] imposedLinear;
+
+    /** La vitesse angulaire imposée par l'API pour le prochain pas (ADR-211 D10), en rad/s ; {@code null} sans. */
+    private float[] imposedAngular;
+
+    /**
+     * Impose une vitesse au prochain pas (serveur, ADR-211 D10, CAP-114) ; une imposition du même tick remplace la
+     * précédente sur ce qu'elle dit. Elle attend le corps de l'assembly s'il n'existe pas encore.
+     *
+     * @param linear la vitesse linéaire du corps racine, en m/s, ou {@code null}
+     * @param angular la vitesse angulaire, en rad/s, ou {@code null}
+     */
+    void imposeVelocity(float[] linear, float[] angular) {
+        if (linear != null) {
+            imposedLinear = linear.clone();
+        }
+        if (angular != null) {
+            imposedAngular = angular.clone();
+        }
+    }
+
+    /** {@return la vitesse imposée en attente, linéaire puis angulaire, et l'oublie ; {@code null} sans} */
+    float[][] takeImposedVelocity() {
+        if (imposedLinear == null && imposedAngular == null) {
+            return null;
+        }
+        float[][] taken = {imposedLinear, imposedAngular};
+        imposedLinear = null;
+        imposedAngular = null;
+        return taken;
+    }
+
     /** {@return les impulsions en attente, et les oublie} */
     List<Push> takeImpulses() {
         if (impulses.isEmpty()) {
@@ -5617,6 +5784,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @param distanceScale l'échelle effective des distances à ce tick, 1 sans
      */
     public void applySnapshot(AssemblyState state, long serverTick, float distanceScale) {
+        latestSnapshotTick = Math.max(latestSnapshotTick, serverTick);
         long now = System.nanoTime();
         interpolation.push(serverTick, state, distanceScale, clock.renderMillis(now), clock.localMillis(now));
         if (serverTick >= receivedJointsTick) {
@@ -5864,6 +6032,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // ADR-194 D4 : le réglage de dessin gardé.
         applyView(AssemblyTags.view(stored,
                 note -> LOGGER.warn("AXION : assembly {} de {} — {}", getUUID(), definitionId, note)));
+        // ADR-211 D4 : les vitesses forcées gardées ; une entrée illisible se lit comme absente, nommée.
+        forcedSpeeds = AssemblyTags.forcedSpeeds(stored,
+                note -> LOGGER.warn("AXION : assembly {} de {} — {}", getUUID(), definitionId, note));
         // ADR-175 D3 : une definition qui en remplace une, ou qui a changé de révision, mène l'état à elle avant
         // qu'il soit lu : ses renommages s'appliquent aux noms que le NBT garde.
         binding.bound().ifPresent(bound -> AssemblyTags.evolve(stored, dev.axion.definition.Revisions.of(bound.root()),
@@ -6010,6 +6181,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         // ADR-194 D4 : le réglage de dessin, valeur par valeur.
         AssemblyTags.putView(stored, view);
+        // ADR-211 D4 : les vitesses forcées par l'API.
+        AssemblyTags.putForcedSpeeds(stored, forcedSpeeds.asMap());
         // ADR-163 D2 : les variables gardées, si l'assembly en a déjà ; sinon, celles que son NBT portait restent.
         if (!inert && variables != null) {
             AssemblyTags.putVariables(stored, variables.persisted());

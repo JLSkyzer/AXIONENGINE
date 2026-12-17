@@ -42,6 +42,18 @@ class SeatPlacementTest {
     }
 
     @Test
+    @DisplayName("ADR-209 D3, T-458 : dressé à la verticale, le lacet est le cap d'où l'avant arrive, lu sur le haut")
+    void lacetALaVerticale() {
+        // Vers l'ouest (lacet 90, un quart de tour autour de +Y), puis cabré d'un quart de tour (autour de +X) : nez en
+        // haut, le haut regarde vers l'est ; un cabré négatif : nez en bas, le haut regarde vers l'ouest.
+        float[] ouest = {0f, DEMI, 0f, DEMI};
+        float[] nezEnHaut = SeatPlacement.multiply(ouest, new float[] {DEMI, 0f, 0f, DEMI});
+        float[] nezEnBas = SeatPlacement.multiply(ouest, new float[] {-DEMI, 0f, 0f, DEMI});
+        assertEquals(90.0, SeatPlacement.yaw(nezEnHaut), 1e-3, "nez en haut");
+        assertEquals(90.0, SeatPlacement.yaw(nezEnBas), 1e-3, "nez en bas");
+    }
+
+    @Test
     @DisplayName("T-440 : le siège suit la position et l'orientation de son corps")
     void suitLeCorps() {
         // Le corps tourné d'un quart de tour autour de y : (1, 0,5, 0) devient (0, 0,5, −1).

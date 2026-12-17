@@ -125,12 +125,26 @@ public final class AxionRuntime {
     private final DistanceScaleTable distanceScales = new DistanceScaleTable();
     /** L'environnement de chaque dimension, de ses trois sources (ADR-214 D1, CAP-83), et ce que le natif en a reçu. */
     private final dev.axion.physics.EnvironmentTable environments = new dev.axion.physics.EnvironmentTable();
+    /** Les zones d'environnement que les mods déclarent, par dimension (ADR-214 D3), et ce que le natif en a reçu. */
+    private final dev.axion.physics.ZoneTable zones = new dev.axion.physics.ZoneTable(() -> hasNativeRuntime()
+            ? (int) outcome.config().getInt("physics.environment_max_zones") : 0);
     /** L'environnement que le serveur a annoncé à ce client, pour son monde prédit (ADR-214 D1). */
     private final dev.axion.physics.ClientEnvironment clientEnvironment = new dev.axion.physics.ClientEnvironment();
+
+    /** Le plafond de vitesse de chaque dimension, de ses trois sources (ADR-211 D5). */
+    private final dev.axion.physics.SpeedCapTable speedCaps = new dev.axion.physics.SpeedCapTable();
+
+    /** La vitesse maximale par type ou {@code type/sous-type}, du fichier de l'administrateur (ADR-211 D3). */
+    private volatile java.util.Map<String, Double> vehicleSpeeds = java.util.Map.of();
     /** L'échelle des distances que le serveur a annoncée à ce client, pour son monde prédit (ADR-207 D5). */
     private final dev.axion.physics.ClientDistanceScale clientDistanceScale = new dev.axion.physics.ClientDistanceScale();
     /** Les échelles que les mods enregistrent, au dernier rechargement : la source « contenu ». */
     private volatile DimensionScales dimensionScales = DimensionScales.empty();
+    /** Les densités des fluides de leurs trois sources, au serveur (ADR-213 D3). */
+    private final dev.axion.physics.FluidDensityTable fluidDensities = new dev.axion.physics.FluidDensityTable();
+    /** Les densités des fluides que le serveur a annoncées à ce client (ADR-213 D3). */
+    private final dev.axion.physics.FluidDensityTable clientFluidDensities = new dev.axion.physics.FluidDensityTable();
+    private volatile dev.axion.definition.FluidDensities fluidDensityContent = dev.axion.definition.FluidDensities.empty();
     private volatile BlockMaterials blockMaterials = BlockMaterials.empty();
     private volatile CollisionGroupRegistry collisionGroups = CollisionGroupRegistry.empty();
     /** Un registre des groupes a déjà été chargé : le suivant qui diffère se journalise. */
@@ -607,7 +621,7 @@ public final class AxionRuntime {
     private void driveSimulation() {
         if (idleGate != null && simulationHealthy && trace == null && simulationJournal.degradationLevel() == 0
                 && !materialTable.changed() && !distanceScales.pending()
-                && !environments.pending(defaultGravity()) && assetsSettled()
+                && !environments.pending(defaultGravity()) && !zones.pending() && assetsSettled()
                 && idleGate.skippable(commandProviders, false)) {
             // ADR-192 D9 : rien à porter au natif ni à en suivre.
             lastTickIdle = true;
@@ -619,6 +633,7 @@ public final class AxionRuntime {
             materialTable.markChanged();
             distanceScales.markChanged();
             environments.markChanged();
+            zones.markChanged();
             simBudgetNs = outcome.config().getInt("budgets.sim_ns_per_tick");
             idleHookBudgetNs = outcome.config().getInt("budgets.idle_hook_ns");
             idleGate = new IdleGate(idleHookBudgetNs);
@@ -638,6 +653,11 @@ public final class AxionRuntime {
         distanceScales.encodeChanges(commands);
         // ADR-214 D1 : l'environnement des dimensions dont un réglage a changé, de même.
         environments.encodeChanges(commands, defaultGravity());
+        // ADR-214 D2 : l'horloge des rafales, au tick du serveur.
+        java.util.Set<String> clocked = environments.encodeClock(commands, tick, defaultGravity());
+        // ADR-214 D3 : les zones des mods, après l'environnement qu'elles changent, et l'horloge de leurs rafales.
+        zones.encodeChanges(commands);
+        zones.encodeClock(commands, tick, clocked);
         for (SimCommandProvider provider : commandProviders) {
             commands.merge(provider.commandsForTick(tick));
         }
@@ -1177,8 +1197,10 @@ public final class AxionRuntime {
             dimensionScales = loaded;
             distanceScales.replace(DistanceScaleSetting.Source.CONTENT, loaded.scales());
             environments.replace(DistanceScaleSetting.Source.CONTENT, loaded.environments());
-            transitions.add(loaded.scales().size() + " échelle(s) et " + loaded.environments().size()
-                    + " environnement(s) de dimension chargé(s), " + loaded.refusals().size() + " refusé(s)");
+            speedCaps.replace(DistanceScaleSetting.Source.CONTENT, loaded.speedCaps());
+            transitions.add(loaded.scales().size() + " échelle(s), " + loaded.environments().size()
+                    + " environnement(s) et " + loaded.speedCaps().size() + " plafond(s) de vitesse de dimension"
+                    + " chargé(s), " + loaded.refusals().size() + " refusé(s)");
             loaded.refusals().forEach(transitions::add);
         });
     }
@@ -1214,6 +1236,20 @@ public final class AxionRuntime {
                         .mapToDouble(option -> ((Number) option.defaultValue()).doubleValue()).findFirst().orElseThrow();
     }
 
+    /** {@return les zones d'environnement que les mods déclarent, par dimension (ADR-214 D3)} */
+    public dev.axion.physics.ZoneTable zones() {
+        return zones;
+    }
+
+    /**
+     * {@return l'environnement résolu d'une dimension au serveur, ses zones comprises (ADR-214 D1 à D3)}
+     *
+     * @param dimension la dimension, {@code <ns>:<chemin>}
+     */
+    public dev.axion.physics.EnvironmentTable.Resolved environmentOf(String dimension) {
+        return environments.resolved(dimension, defaultGravity()).withZones(zones.zones(dimension));
+    }
+
     /** {@return l'environnement de chaque dimension, de ses trois sources (ADR-214 D1)} */
     public dev.axion.physics.EnvironmentTable environments() {
         return environments;
@@ -1222,6 +1258,70 @@ public final class AxionRuntime {
     /** {@return l'environnement que le serveur a annoncé à ce client (ADR-214 D1)} */
     public dev.axion.physics.ClientEnvironment clientEnvironment() {
         return clientEnvironment;
+    }
+
+    /**
+     * Charge les densités de fluide que les mods enregistrent (ADR-213 D3) : la source « contenu », la plus faible des
+     * trois.
+     *
+     * @param source ressources sous {@code axion/fluids}
+     */
+    public void onFluidDensityReload(AssetSource source) {
+        guard("fluidDensityReload").run(() -> {
+            dev.axion.definition.FluidDensities loaded = dev.axion.definition.FluidDensities.load(source);
+            fluidDensityContent = loaded;
+            fluidDensities.replace(dev.axion.api.physics.FluidDensitySetting.Source.CONTENT, loaded.densities());
+            transitions.add(loaded.densities().size() + " densité(s) de fluide chargée(s), " + loaded.refusals().size()
+                    + " refusée(s)");
+            loaded.refusals().forEach(transitions::add);
+        });
+    }
+
+    /**
+     * Pose ce que le fichier de surcharges du serveur dit des densités des fluides : la source « serveur », la plus forte
+     * (ADR-213 D3).
+     *
+     * @param densities la densité de chaque type de fluide que le fichier règle, {@code <ns>:<chemin>}
+     */
+    public void onServerFluidDensities(java.util.Map<String, Float> densities) {
+        fluidDensities.replace(dev.axion.api.physics.FluidDensitySetting.Source.SERVER, densities);
+    }
+
+    /** {@return les densités des fluides de leurs trois sources, au serveur} */
+    public dev.axion.physics.FluidDensityTable fluidDensities() {
+        return fluidDensities;
+    }
+
+    /** {@return les densités des fluides que le serveur a annoncées à ce client} */
+    public dev.axion.physics.FluidDensityTable clientFluidDensities() {
+        return clientFluidDensities;
+    }
+
+    /** {@return les densités de fluide que les mods ont enregistrées, et ce qui en a été refusé} */
+    public dev.axion.definition.FluidDensities fluidDensityContent() {
+        return fluidDensityContent;
+    }
+
+    /**
+     * Pose ce que le fichier de surcharges du serveur dit des vitesses (ADR-211) : le plafond de chaque dimension, la
+     * source « serveur » (D5), et la vitesse maximale par type et sous-type (D3).
+     *
+     * @param caps le plafond de chaque dimension que le fichier règle, {@code <ns>:<chemin>}, en m/s
+     * @param byCategory la vitesse maximale par type ou {@code type/sous-type}, en m/s
+     */
+    public void onServerSpeeds(java.util.Map<String, Double> caps, java.util.Map<String, Double> byCategory) {
+        speedCaps.replace(DistanceScaleSetting.Source.SERVER, caps);
+        vehicleSpeeds = java.util.Map.copyOf(byCategory);
+    }
+
+    /** {@return le plafond de vitesse de chaque dimension, de ses trois sources (ADR-211 D5)} */
+    public dev.axion.physics.SpeedCapTable speedCaps() {
+        return speedCaps;
+    }
+
+    /** {@return la vitesse maximale par type ou {@code type/sous-type} que le fichier de l'administrateur règle} */
+    public java.util.Map<String, Double> vehicleSpeeds() {
+        return vehicleSpeeds;
     }
 
     /**
@@ -1239,6 +1339,20 @@ public final class AxionRuntime {
             transitions.add("table des grappes impossible : " + failure);
             return dev.axion.bridge.SimClusters.NONE;
         }
+    }
+
+    /**
+     * {@return la masse, le centre de masse monde et le tenseur d'inertie monde d'une assembly, ses corps dynamiques
+     * réunis (ADR-211 D10, CAP-114) ; vide si le natif n'est pas en service ou ne la connaît pas}
+     *
+     * @param index rang de son handle
+     * @param generation génération de son handle
+     */
+    public java.util.Optional<double[]> assemblyMass(int index, int generation) {
+        if (!isOperational()) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.ofNullable(nativeApi.assemblyMass(outcome.context(), index, generation));
     }
 
     /** {@return l'échelle des distances que le serveur a annoncée à ce client (ADR-207 D5)} */

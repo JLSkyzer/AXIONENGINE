@@ -52,6 +52,8 @@
   "axion.parameter.aero.drag": "Drag",
   "axion.parameter.aero.downforce_front": "Front downforce",
   "axion.parameter.aero.downforce_rear": "Rear downforce",
+  "axion.parameter.balance.assist": "Balance assist",
+  "axion.parameter.balance.max_torque": "Balance maximum torque",
   "axion.connection.required_addons": "AXION: this server requires add-ons that your game lacks, or has in another version:",
   "axion.connection.addon_missing": "  - %s %s: missing",
   "axion.connection.required_controllers": "AXION: this server uses vehicle controllers that your game does not register:",

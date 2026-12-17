@@ -18,7 +18,7 @@ use crate::config::PhysicsConfig;
 use crate::debug::{select_drafts, DebugSelection};
 use crate::distance_scale::DistanceScale;
 use crate::forces::FluidVolume;
-use crate::forces::{AirEnvironment, FluidEnvironment};
+use crate::forces::{AirEnvironment, FluidEnvironment, Gusts};
 use crate::governor::{DegradationLevel, DegradationTransition, Governor};
 use crate::groups::CollisionGroups;
 use crate::joint::{JointOrder, JointSpec, MAX_COUPLINGS};
@@ -34,7 +34,7 @@ use crate::world::{
     AttachEnd, AttachmentSpec, BirthClock, BodyReports, CellMaterials, PhysicsWorld, RebaseError,
     WorldCounters,
 };
-use ax_math::{DVec3, FloatingOrigin, Quat, Vec3};
+use ax_math::{DVec3, FloatingOrigin, Mat3, Quat, Vec3};
 use ax_model::dm::attachments::Attach;
 use ax_model::dm::debug::overlay;
 use ax_model::dm::geometry::WorldTransform;
@@ -153,11 +153,11 @@ struct StoredTile {
     posed: Option<(u32, BodyId)>,
 }
 
-/// Les volumes de fluide d'une section gardés par le pilote, en coordonnées du monde, et la grappe où ils sont posés.
+/// Les volumes de fluide d'une section gardés par le pilote, en coordonnées du monde, chacun avec sa masse volumique
+/// (ADR-213 D3), et la grappe où ils sont posés.
 #[derive(Debug, Clone)]
 struct StoredFluid {
-    boxes: Vec<(DVec3, DVec3)>,
-    density: f32,
+    boxes: Vec<(DVec3, DVec3, f32)>,
     posed: Option<u32>,
 }
 
@@ -263,6 +263,8 @@ struct DimensionEnv {
     fluid: Option<FluidEnvironment>,
     /// L'air déclaré (ADR-214 D1) ; sans, l'air standard partout.
     air: Option<AirEnvironment>,
+    /// Les rafales (ADR-214 D2) ; sans, aucune.
+    gusts: Option<Gusts>,
 }
 
 /// Une force et un couple qu'un contrôleur pose sur un corps pour le prochain pas (`SET_BODY_FORCES`, ADR-204 D7).
@@ -305,8 +307,8 @@ pub struct SimDriver {
     /// handle → (grappe, corps), le corps racine d'abord (ADR-151 D2). Consultée par
     /// clé, jamais itérée (R-1020).
     routes: BTreeMap<u64, (ClusterKey, Vec<BodyId>)>,
-    /// handle → masse déclarée de l'assembly (`physics.mass`), base du paramètre `mass` (ADR-167 D6). Consultée par
-    /// clé, jamais itérée (R-1020).
+    /// handle → masse déclarée de l'assembly (`physics.mass`), base du paramètre `mass` (ADR-167 D6), qu'elle ait un
+    /// corps ou plusieurs. Consultée par clé, jamais itérée (R-1020).
     assembly_masses: BTreeMap<u64, f32>,
     /// (dimension, section 16³) → tuile de collision monde (C-38), gardée par dimension et posée dans une grappe
     /// (ADR-207 D1). Ordonnée : parcours déterministe (R-1020).
@@ -322,6 +324,10 @@ pub struct SimDriver {
     envs: BTreeMap<u64, DimensionEnv>,
     /// L'échelle des distances de chaque dimension réglée (ADR-207 D5) : gardée par le pilote, comme l'environnement.
     scales: BTreeMap<u64, DistanceScale>,
+    /// Le dernier tick du serveur de chaque dimension (`SET_ENV_CLOCK`, ADR-214 D2) : l'horloge des rafales d'un monde neuf.
+    env_clocks: BTreeMap<u64, u64>,
+    /// Les zones d'environnement de chaque dimension (`SET_ENV_ZONES`, ADR-214 D3), gardées pour ses grappes à naître.
+    env_zones: BTreeMap<u64, Vec<crate::zones::EnvironmentZone>>,
     /// Observateurs du tick : positions monde finies des joueurs de chaque dimension
     /// (ADR-123 §2). État par tick, remis à zéro par [`begin_tick`](Self::begin_tick).
     observers: BTreeMap<u64, Vec<DVec3>>,
@@ -383,6 +389,8 @@ impl SimDriver {
             settings,
             envs: BTreeMap::new(),
             scales: BTreeMap::new(),
+            env_clocks: BTreeMap::new(),
+            env_zones: BTreeMap::new(),
             observers: BTreeMap::new(),
             proxy_declarations: BTreeMap::new(),
             retired: WorldCounters::default(),
@@ -485,6 +493,13 @@ impl SimDriver {
             world.set_wind(env.wind);
             world.set_fluid(env.fluid);
             world.set_air(env.air);
+            world.set_gusts(env.gusts);
+        }
+        if let Some(tick) = self.env_clocks.get(&dimension) {
+            world.set_env_clock(*tick);
+        }
+        if let Some(zones) = self.env_zones.get(&dimension) {
+            world.set_zones(zones.clone());
         }
         if let Some(scale) = self.scales.get(&dimension) {
             world.set_distance_scale(*scale);
@@ -1075,10 +1090,10 @@ impl SimDriver {
         let volumes: Vec<FluidVolume> = fluid
             .boxes
             .iter()
-            .map(|(min, max)| FluidVolume {
+            .map(|(min, max, density)| FluidVolume {
                 min: origin.to_local(*min),
                 max: origin.to_local(*max),
-                density: fluid.density,
+                density: *density,
             })
             .collect();
         sim.world.set_fluid_volumes(section, volumes);
@@ -1372,6 +1387,16 @@ impl SimDriver {
         self.dimensions.get(key).map(|sim| &sim.world)
     }
 
+    /// La masse, le centre de masse en coordonnées monde absolues, et le tenseur d'inertie autour de lui en repère monde
+    /// d'une assembly (ADR-211 D10, CAP-114), ses corps dynamiques réunis. `None` si elle n'existe pas ou n'a pas de
+    /// corps dynamique. Lecture seule : l'état du dernier pas.
+    #[must_use]
+    pub fn assembly_mass_properties(&self, handle: Handle) -> Option<(f32, DVec3, Mat3)> {
+        let world = self.assembly_world_ref(handle)?;
+        let (mass, centre, inertia) = world.assembly_mass_properties(handle)?;
+        Some((mass, world.origin().to_world(centre), inertia))
+    }
+
     /// Lance un rayon contre les seuls corps d'une assembly (ADR-158 D2), en coordonnées monde
     /// absolues : l'impact le plus proche, et son point en coordonnées monde. `None` si l'assembly
     /// n'existe pas ou que rien n'est touché. Lecture seule (R-650) : hors du pas, le monde est celui
@@ -1454,53 +1479,54 @@ impl SimDriver {
     }
 
     /// Pose (ou remplace) les **volumes de fluide** d'une section 16³ (C-38, R-642) :
-    /// des boîtes d'eau (« capteurs » de flottabilité), et non de la collision solide.
+    /// des boîtes de fluide (« capteurs » de flottabilité), et non de la collision solide.
     ///
     /// Comme pour [`set_world_tile`](Self::set_world_tile), les boîtes sont en blocs,
     /// **relatives à l'origine de la section** (`section × 16`), et ramenées au repère
-    /// local par l'origine flottante de la dimension (créée au besoin, R-610). `density`
-    /// est la masse volumique du fluide (eau douce ≈ 1000), en kg/m³.
+    /// local par l'origine flottante de la dimension (créée au besoin, R-610). Chacune
+    /// porte en septième valeur la masse volumique de son fluide, en kg/m³ (ADR-213 D3).
     ///
-    /// Rend vrai si des volumes ont été posés. Une densité non positive, une liste vide,
-    /// ou des boîtes toutes dégénérées/non finies **retirent** les volumes de la section
-    /// et rendent faux (donnée venue du monde, jamais crue sur parole).
+    /// Rend vrai si des volumes ont été posés. Une boîte dégénérée, non finie, ou de
+    /// densité non positive ou non finie est ignorée ; une liste qui n'en garde aucune
+    /// **retire** les volumes de la section et rend faux (donnée venue du monde, jamais
+    /// crue sur parole). Des volumes identiques à ceux déjà posés ne changent rien et ne
+    /// réveillent personne.
     pub fn set_world_fluid_tile(
         &mut self,
         dimension: u64,
         section: [i32; 3],
-        boxes: &[[f32; 6]],
-        density: f32,
+        boxes: &[[f32; 7]],
     ) -> bool {
-        // Une densité non finie ou non positive n'est pas un fluide : on retire.
-        if !density.is_finite() || density <= 0.0 {
-            self.remove_world_fluid_tile(dimension, section);
-            return false;
-        }
         let corner = section_corner(section);
         let mut volumes = Vec::with_capacity(boxes.len());
         for b in boxes {
             let min = corner + DVec3::new(f64::from(b[0]), f64::from(b[1]), f64::from(b[2]));
             let max = corner + DVec3::new(f64::from(b[3]), f64::from(b[4]), f64::from(b[5]));
-            // Une boîte dégénérée ou non finie est ignorée, pas toute la tuile.
-            if !min.is_finite() || !max.is_finite() {
+            let density = b[6];
+            // Une boîte dégénérée, non finie ou sans fluide est ignorée, pas toute la tuile.
+            if !min.is_finite() || !max.is_finite() || !density.is_finite() || density <= 0.0 {
                 continue;
             }
             if max.x <= min.x || max.y <= min.y || max.z <= min.z {
                 continue;
             }
-            volumes.push((min, max));
+            volumes.push((min, max, density));
         }
         if volumes.is_empty() {
             self.remove_world_fluid_tile(dimension, section);
             return false;
         }
         let key = self.cluster_for(dimension, corner, false);
+        if let Some(stored) = self.fluids.get(&(dimension, section)) {
+            if stored.boxes == volumes && stored.posed == Some(key.1) {
+                return true;
+            }
+        }
         self.unpose_fluid(dimension, section);
         self.fluids.insert(
             (dimension, section),
             StoredFluid {
                 boxes: volumes,
-                density,
                 posed: None,
             },
         );
@@ -2789,6 +2815,24 @@ impl SimDriver {
             .is_some_and(|world| world.set_frozen(handle, frozen))
     }
 
+    /// Applique `SET_SPEED_LIMIT` (ADR-211 D6, CAP-107) : la borne linéaire de chaque corps de l'assembly, dans la
+    /// grappe qui la porte. Rend faux pour une assembly inconnue ou une valeur hors domaine.
+    pub fn set_speed_limit(&mut self, handle: Handle, max_linear: f32) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_assembly_speed_limit(handle, max_linear))
+    }
+
+    /// Applique `SET_ASSEMBLY_VELOCITY` (ADR-211 D10, CAP-114) dans la grappe qui porte l'assembly.
+    pub fn set_assembly_velocity(
+        &mut self,
+        handle: Handle,
+        linear: Option<Vec3>,
+        angular: Option<Vec3>,
+    ) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_assembly_velocity(handle, linear, angular))
+    }
+
     /// Applique `SET_ASSEMBLY_POSE` (ADR-168, précision 6c-C2) : chaque corps **cinématique** de l'assembly dont
     /// le node figure reçoit sa pose monde pour le pas suivant, ramenée au repère local par l'origine flottante. Un corps
     /// simulé n'est jamais déplacé ; une pose non finie, un node absent sont ignorés.
@@ -2988,6 +3032,7 @@ impl SimDriver {
                 wind,
                 fluid,
                 air,
+                gusts: None,
             },
         );
         // Sans contenu, l'environnement n'a pas de lieu : un monde neuf naît à zéro, et son origine suivra son premier
@@ -3003,6 +3048,50 @@ impl SimDriver {
             sim.world.set_wind(wind);
             sim.world.set_fluid(fluid);
             sim.world.set_air(air);
+            sim.world.set_gusts(None);
+        }
+    }
+
+    /// Les rafales d'une dimension (ADR-214 D2), posées après son environnement : un `SET_DIMENSION_ENV` qui les porte
+    /// les règle ici, un qui ne les porte pas les a déjà retirées. Sans environnement réglé, sans effet.
+    pub fn set_dimension_gusts(&mut self, dimension: u64, gusts: Option<Gusts>) {
+        let Some(env) = self.envs.get_mut(&dimension) else {
+            return;
+        };
+        env.gusts = gusts;
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            sim.world.set_gusts(gusts);
+        }
+    }
+
+    /// Pose les zones d'environnement d'une dimension (`SET_ENV_ZONES`, ADR-214 D3) dans toutes ses grappes, et les garde
+    /// pour celles qui naîtront ; une liste vide les retire.
+    pub fn set_env_zones(&mut self, dimension: u64, zones: Vec<crate::zones::EnvironmentZone>) {
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            sim.world.set_zones(zones.clone());
+        }
+        if zones.is_empty() {
+            self.env_zones.remove(&dimension);
+        } else {
+            self.env_zones.insert(dimension, zones);
+        }
+    }
+
+    /// Recale l'horloge des rafales de toutes les grappes d'une dimension sur le tick `tick` du serveur
+    /// (`SET_ENV_CLOCK`, ADR-214 D2), et la garde pour les grappes qui naîtront.
+    pub fn set_env_clock(&mut self, dimension: u64, tick: u64) {
+        self.env_clocks.insert(dimension, tick);
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            sim.world.set_env_clock(tick);
         }
     }
 
@@ -3377,6 +3466,14 @@ mod tests {
     use crate::Handle;
     use ax_math::{DVec3, Quat, Vec3};
 
+    /// Les boîtes de fluide d'une même masse volumique, au format de `set_world_fluid_tile` (ADR-213 D3).
+    fn dense(boxes: &[[f32; 6]], density: f32) -> Vec<[f32; 7]> {
+        boxes
+            .iter()
+            .map(|b| [b[0], b[1], b[2], b[3], b[4], b[5], density])
+            .collect()
+    }
+
     fn config() -> PhysicsConfig {
         PhysicsConfig::new(1.0 / 60.0, 4).unwrap()
     }
@@ -3427,8 +3524,7 @@ mod tests {
         assert!(driver.set_world_fluid_tile(
             3,
             [0, 0, 0],
-            &[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]],
-            1000.0
+            &dense(&[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]], 1000.0)
         ));
         driver.apply_dimension_env(4, Vec3::new(0.0, -9.81, 0.0), Vec3::ZERO, None);
         driver.begin_tick();
@@ -4939,7 +5035,11 @@ mod tests {
         );
         if eau {
             // Eau localisée en x ∈ [0, 4], toute la profondeur, de y=1 à y=9.
-            driver.set_world_fluid_tile(0, [0, 0, 0], &[[0.0, 1.0, 0.0, 4.0, 9.0, 16.0]], 1000.0);
+            driver.set_world_fluid_tile(
+                0,
+                [0, 0, 0],
+                &dense(&[[0.0, 1.0, 0.0, 4.0, 9.0, 16.0]], 1000.0),
+            );
         }
         let spawn = WorldTransform {
             position: [x, 7.0, 8.0],
@@ -5017,19 +5117,21 @@ mod tests {
         assert!(driver.set_world_fluid_tile(
             0,
             [1, 0, 2],
-            &[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]],
-            1000.0
+            &dense(&[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]], 1000.0)
         ));
         // Reposer la même section remplace le volume sans en cumuler un second.
         assert!(driver.set_world_fluid_tile(
             0,
             [1, 0, 2],
-            &[[0.0, 0.0, 0.0, 8.0, 8.0, 8.0]],
-            1000.0
+            &dense(&[[0.0, 0.0, 0.0, 8.0, 8.0, 8.0]], 1000.0)
         ));
         assert_eq!(driver.world_fluid_tile_count(), 1);
         // Une densité non positive retire le volume.
-        assert!(!driver.set_world_fluid_tile(0, [1, 0, 2], &[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]], 0.0));
+        assert!(!driver.set_world_fluid_tile(
+            0,
+            [1, 0, 2],
+            &dense(&[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]], 0.0)
+        ));
         assert_eq!(driver.world_fluid_tile_count(), 0);
         // Retirer une tuile de fluide absente est faux, sans paniquer.
         assert!(!driver.remove_world_fluid_tile(0, [9, 9, 9]));

@@ -66,6 +66,22 @@ impl PreparedBody {
     pub fn is_empty(&self) -> bool {
         self.colliders.is_empty()
     }
+
+    /// Le point le plus bas de ses colliders, en Y, le corps tourné de `rotation` autour de `pivot` (son repère) : la
+    /// borne basse de leurs boîtes englobantes. `None` sans collider utilisable. Sert à dire au créateur qu'un véhicule
+    /// penché touche le sol de son cadre (ADR-215).
+    #[must_use]
+    pub fn lowest_point(&self, pivot: Vec3, rotation: Quat) -> Option<f32> {
+        self.colliders
+            .iter()
+            .map(|collider| {
+                let translation = pivot + rotation * (collider.translation - pivot);
+                let pose = RapierPose::from_parts(translation, rotation * collider.rotation);
+                collider.shape.compute_aabb(&pose).mins.y
+            })
+            .filter(|y| y.is_finite())
+            .reduce(f32::min)
+    }
 }
 
 fn prepared_shape(shape: &Shape) -> Result<SharedShape, BodyError> {

@@ -225,6 +225,8 @@ public final class AxionForgeEntrypoint {
                 new Family(ContentKind.TIRE, "pneu", runtime::onTireReload),
                 // ADR-207 D5 : l'échelle des distances, la plus faible de ses trois sources.
                 new Family(ContentKind.DIMENSION, "échelle de dimension", runtime::onDimensionScaleReload),
+                // ADR-213 D3 : la densité d'un fluide, la plus faible de ses trois sources.
+                new Family(ContentKind.FLUID, "densité de fluide", runtime::onFluidDensityReload),
                 // Les definitions rebâtissent le registre réseau ; s'il a changé, il repart vers les joueurs
                 // distants (ADR-150 D5).
                 new Family(ContentKind.DEFINITION, "definition", source -> {
@@ -248,6 +250,7 @@ public final class AxionForgeEntrypoint {
                 refused.addAll(overrides.refusals());
             }
             serverDimensions(family, overrides, applied);
+            serverFluids(family, overrides, applied);
             applyFamily(family, RegisteredContent.source(family.kind(), overrides, applied, refused), applied,
                     refused);
         }
@@ -262,6 +265,12 @@ public final class AxionForgeEntrypoint {
             return;
         }
         runtime.onServerDistanceScales(overrides.dimensions());
+        // ADR-211 D3, D5 : le plafond de vitesse de chaque dimension et la vitesse par type, du même fichier.
+        runtime.onServerSpeeds(overrides.speedCaps(), overrides.vehicleSpeeds());
+        overrides.speedCaps().forEach((id, cap) -> applied.add("dimensions.\"" + id + "\" : plafond de vitesse "
+                + cap + " m/s"));
+        overrides.vehicleSpeeds().forEach((key, speed) -> applied.add("vehicle_speeds.\"" + key + "\" : " + speed
+                + " m/s"));
         overrides.dimensions().forEach((id, scale) -> applied.add("dimensions.\"" + id + "\" : échelle des distances "
                 + scale.scale() + " sur " + scale.axes().name().toLowerCase(java.util.Locale.ROOT) + ", fondu de "
                 + scale.near() + " à " + scale.far() + " blocs"));
@@ -269,6 +278,19 @@ public final class AxionForgeEntrypoint {
         runtime.onServerEnvironments(overrides.environments());
         overrides.environments().forEach((id, environment) -> applied.add("dimensions.\"" + id + "\" : environnement "
                 + dev.axion.diag.DimensionReport.describe(environment)));
+    }
+
+    /**
+     * ADR-213 D3 : ce que le fichier de surcharges dit des densités des fluides — la source « serveur », la plus forte —
+     * se pose au runtime avec la famille des fluides, et chaque réglage se dit comme une surcharge appliquée.
+     */
+    private void serverFluids(Family family, ServerOverrides overrides, List<String> applied) {
+        if (family.kind() != ContentKind.FLUID) {
+            return;
+        }
+        runtime.onServerFluidDensities(overrides.fluids());
+        overrides.fluids().forEach((id, density) -> applied.add("fluids.\"" + id + "\" : densité " + density
+                + " kg/m³"));
     }
 
     /**
@@ -381,6 +403,7 @@ public final class AxionForgeEntrypoint {
                     refused.addAll(overrides.refusals());
                 }
                 serverDimensions(family, overrides, applied);
+                serverFluids(family, overrides, applied);
                 return RegisteredContent.source(family.kind(), overrides, applied, refused);
             }
 
@@ -431,9 +454,21 @@ public final class AxionForgeEntrypoint {
                             radius,
                             perTick,
                             assemblyRuntime,
-                            runtime::traceTiles);
+                            runtime::traceTiles,
+                            runtime.fluidDensities());
             runtime.addCommandProvider(worldTileBridge);
             runtime.addCommandProvider(assemblyRuntime);
+            // ADR-212 D1 : les chunks de la course des véhicules pilotés, demandés à part des tuiles.
+            dev.axion.config.AxionConfig served = runtime.serverConfig();
+            TrajectoryRuntime.install(new TrajectoryRuntime(
+                    event.getServer(),
+                    assemblyRuntime,
+                    new dev.axion.world.TrajectoryPlanner.Limits(
+                            served.getFloat("world.trajectory.horizon_s"),
+                            (int) served.getInt("world.trajectory.chunks_per_vehicle"),
+                            (int) served.getInt("world.trajectory.chunks_per_dimension"),
+                            (int) served.getInt("world.trajectory.requests_per_tick")),
+                    runtime::degradationLevel));
             // C-38 : un corps naît sur des tuiles bâties et à jour, jamais au travers d'un sol encore en file.
             assemblyRuntime.groundReadyWhen(worldTileBridge::groundReady);
             runtime.setStateSink(assemblyRuntime);
@@ -502,6 +537,7 @@ public final class AxionForgeEntrypoint {
             worldTileBridge.close();
             worldTileBridge = null;
         }
+        TrajectoryRuntime.install(null);
         if (sensorEvents != null) {
             runtime.removeCollectListener(sensorEvents);
             sensorEvents = null;
@@ -592,6 +628,11 @@ public final class AxionForgeEntrypoint {
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             runtime.onTick();
+            // ADR-212 : après le pas, les vitesses des véhicules sont celles du tick.
+            TrajectoryRuntime trajectory = TrajectoryRuntime.current();
+            if (trajectory != null) {
+                trajectory.tick();
+            }
             seatReturns.tick(event.getServer());
             // Les états du natif viennent d'être appliqués aux entités : ils partent dans les snapshots.
             AxionNetwork.sendSnapshots(event.getServer());

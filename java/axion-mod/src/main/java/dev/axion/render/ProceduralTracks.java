@@ -118,6 +118,7 @@ public final class ProceduralTracks {
         FUEL, FUEL_RATIO, BATTERY, STORE_AMOUNT, STORE_RATIO,
         MOTOR_RPM, MOTOR_POWER,
         THRUSTER_THRUST, THRUSTER_RATIO,
+        BALANCE_FALLEN, BALANCE_LEAN_TARGET,
         BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
         BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
         ENV_WIND_X, ENV_WIND_Y, ENV_WIND_Z, ENV_WIND_SPEED, ENV_AIR_DENSITY, ENV_AIR_TEMPERATURE,
@@ -886,6 +887,12 @@ public final class ProceduralTracks {
                 case "sideslip" -> Source.BODY_SIDESLIP;
                 default -> null;
             };
+            // ADR-215 D7 : l'équilibre d'un deux-roues.
+            case "balance" -> named ? null : switch (field) {
+                case "fallen" -> Source.BALANCE_FALLEN;
+                case "lean_target" -> Source.BALANCE_LEAN_TARGET;
+                default -> null;
+            };
             // ADR-214 D1 : le vent, la densité et la température de l'air au corps racine.
             case "env" -> named ? null : switch (field) {
                 case "wind_x" -> Source.ENV_WIND_X;
@@ -1190,6 +1197,7 @@ public final class ProceduralTracks {
                     ENV_WIND_X, ENV_WIND_Y, ENV_WIND_Z, ENV_WIND_SPEED, ENV_AIR_DENSITY, ENV_AIR_TEMPERATURE,
                     JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN ->
                     motion(track, frame);
+            case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> balance(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
             case THRUSTER_THRUST -> (double) vehicle.thruster(track.index()) * maxThrust(track.index(), frame);
             case STORE_AMOUNT -> (double) vehicle.storeRatio(track.index()) * energy.capacity(track.index());
@@ -1312,6 +1320,11 @@ public final class ProceduralTracks {
         public dev.axion.api.vehicle.BodyView body(String name) {
             return new SourceReader(root).body(java.util.Objects.requireNonNull(name, "name"), frame);
         }
+
+        @Override
+        public dev.axion.api.physics.EnvironmentSample environment() {
+            return SourceReader.environmentOf(frame);
+        }
     }
 
     /**
@@ -1339,6 +1352,19 @@ public final class ProceduralTracks {
         }
         Float sent = frame.received().get(track.name());
         return sent == null ? null : (double) sent;
+    }
+
+    /**
+     * ADR-215 D7 : l'équilibre, tel que le natif l'a rapporté au serveur et au client qui prédit ; chez un passager, la
+     * lecture que le serveur a envoyée. {@code null} si ce côté ne le connaît pas, ou sans équilibre déclaré.
+     */
+    private static Double balance(Reading track, Frame frame) {
+        Float sent = track.name() == null ? null : frame.received().get(track.name());
+        if (sent != null) {
+            return (double) sent;
+        }
+        Motion motion = frame.motion().get();
+        return known(track.source() == Source.BALANCE_FALLEN ? motion.fallen() : motion.leanTarget());
     }
 
     /**
@@ -1383,7 +1409,7 @@ public final class ProceduralTracks {
             Motion.Body root = motion.body(0);
             return motion.environment() == null || root == null || root.position() == null ? null
                     : known(Motion.environment(track.source().ordinal() - Source.ENV_WIND_X.ordinal(),
-                            motion.environment(), root.position()));
+                            motion.environmentAt(root.position())));
         }
         Motion.Body body = motion.body(whole ? 0 : track.index());
         if (body == null) {
@@ -1391,8 +1417,8 @@ public final class ProceduralTracks {
         }
         if (track.source() == Source.BODY_AIRSPEED || track.source() == Source.BODY_ANGLE_OF_ATTACK
                 || track.source() == Source.BODY_SIDESLIP) {
-            return motion.environment() == null ? null : known(Motion.air(
-                    track.source().ordinal() - Source.BODY_AIRSPEED.ordinal(), body, motion.environment()));
+            return motion.environment() == null || body.position() == null ? null : known(Motion.air(
+                    track.source().ordinal() - Source.BODY_AIRSPEED.ordinal(), body, motion.windAt(body.position())));
         }
         return known(switch (track.source()) {
             case BODY_LINEAR_SPEED -> Motion.norm(body.linear());
@@ -1670,6 +1696,8 @@ public final class ProceduralTracks {
                     JOINT_TORQUE -> true;
             // ADR-208 D4 : un autre client ne connaît pas le regard d'un siège.
             case SEAT_LOOK_YAW, SEAT_LOOK_PITCH -> true;
+            // ADR-215 D7 : seul le natif sait l'équilibre ; le passager le reçoit.
+            case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> true;
             // La vitesse du corps racine part avec sa pose ; celle d'un autre corps, non.
             case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_VERTICAL_SPEED, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK,
                     BODY_SIDESLIP -> index > 0;

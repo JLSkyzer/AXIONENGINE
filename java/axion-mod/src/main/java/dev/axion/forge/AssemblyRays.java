@@ -101,7 +101,126 @@ final class AssemblyRays {
             }
             runtime.environments().setApi(dimension.location().toString(), environment);
         }
+
+        @Override
+        public dev.axion.api.physics.FluidDensitySetting fluidDensity(
+                net.minecraft.resources.ResourceLocation fluidType) {
+            Objects.requireNonNull(fluidType, "fluidType");
+            net.minecraftforge.fluids.FluidType type = fluidTypeOf(fluidType);
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                return new dev.axion.api.physics.FluidDensitySetting(type.getDensity(),
+                        dev.axion.api.physics.FluidDensitySetting.Source.FLUID_TYPE);
+            }
+            dev.axion.physics.FluidDensityTable table =
+                    net.minecraftforge.fml.util.thread.EffectiveSide.get().isClient()
+                            ? runtime.clientFluidDensities()
+                            : runtime.fluidDensities();
+            return table.setting(fluidType.toString(), type.getDensity());
+        }
+
+        @Override
+        public void setFluidDensity(net.minecraft.resources.ResourceLocation fluidType,
+                java.util.OptionalDouble density) {
+            Objects.requireNonNull(fluidType, "fluidType");
+            Objects.requireNonNull(density, "density");
+            if (density.isPresent()) {
+                dev.axion.api.physics.FluidDensitySetting.check(density.getAsDouble());
+            }
+            AuthoritativeThread.require();
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                throw new IllegalStateException("setFluidDensity : AXION n'est pas démarré");
+            }
+            fluidTypeOf(fluidType);
+            runtime.fluidDensities().set(dev.axion.api.physics.FluidDensitySetting.Source.API, fluidType.toString(),
+                    density.isPresent() ? density.getAsDouble() : null);
+        }
+
+        @Override
+        public dev.axion.api.physics.DimensionSpeedCap dimensionSpeedCap(Level level) {
+            Objects.requireNonNull(level, "level");
+            AxionRuntime runtime = RuntimeAccess.get();
+            return runtime == null ? dev.axion.api.physics.DimensionSpeedCap.DEFAULT
+                    : runtime.speedCaps().cap(level.dimension().location().toString());
+        }
+
+        @Override
+        public void setDimensionSpeedCap(ResourceKey<Level> dimension, java.util.OptionalDouble metresPerSecond) {
+            Objects.requireNonNull(dimension, "dimension");
+            Objects.requireNonNull(metresPerSecond, "metresPerSecond");
+            AuthoritativeThread.require();
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                throw new IllegalStateException("setDimensionSpeedCap : AXION n'est pas démarré");
+            }
+            runtime.speedCaps().setApi(dimension.location().toString(), metresPerSecond);
+        }
+
+        @Override
+        public dev.axion.api.physics.EnvironmentZones environmentZones(ResourceKey<Level> dimension) {
+            Objects.requireNonNull(dimension, "dimension");
+            AuthoritativeThread.require();
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                throw new IllegalStateException("environmentZones : AXION n'est pas démarré");
+            }
+            dev.axion.api.physics.EnvironmentZones view = runtime.zones().view(dimension.location().toString());
+            // Chaque appel de la vue se fait au fil du serveur, comme l'obtenir.
+            return new dev.axion.api.physics.EnvironmentZones() {
+                @Override
+                public void put(dev.axion.api.physics.EnvironmentZone zone) {
+                    AuthoritativeThread.require();
+                    view.put(Objects.requireNonNull(zone, "zone"));
+                }
+
+                @Override
+                public boolean remove(String id) {
+                    AuthoritativeThread.require();
+                    return view.remove(Objects.requireNonNull(id, "id"));
+                }
+
+                @Override
+                public java.util.List<dev.axion.api.physics.EnvironmentZone> zones() {
+                    return view.zones();
+                }
+            };
+        }
+
+        @Override
+        public dev.axion.api.physics.EnvironmentSample environmentAt(Level level, Vec3 position) {
+            Objects.requireNonNull(level, "level");
+            Objects.requireNonNull(position, "position");
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                throw new UnsupportedOperationException("environmentAt : AXION n'est pas démarré");
+            }
+            String dimension = level.dimension().location().toString();
+            dev.axion.physics.EnvironmentTable.Resolved environment;
+            long tick;
+            if (level.isClientSide()) {
+                environment = runtime.clientEnvironment().effective(dimension);
+                if (environment == null) {
+                    throw new UnsupportedOperationException("environmentAt : le serveur n'a encore rien annoncé");
+                }
+                tick = -1;
+            } else {
+                environment = runtime.environmentOf(dimension);
+                tick = level.getServer() == null ? -1 : level.getServer().getTickCount();
+            }
+            return environment.sample(position.x, position.y, position.z, tick);
+        }
     };
+
+    /** {@return le type de fluide de cet identifiant} @throws IllegalArgumentException s'il n'existe pas */
+    private static net.minecraftforge.fluids.FluidType fluidTypeOf(net.minecraft.resources.ResourceLocation id) {
+        net.minecraftforge.fluids.FluidType type =
+                net.minecraftforge.registries.ForgeRegistries.FLUID_TYPES.get().getValue(id);
+        if (type == null || !id.equals(net.minecraftforge.registries.ForgeRegistries.FLUID_TYPES.get().getKey(type))) {
+            throw new IllegalArgumentException("fluidType : aucun type de fluide « " + id + " »");
+        }
+        return type;
+    }
 
     /** Le budget des rayons de chaque côté, le serveur d'abord (ADR-193 D3). */
     private static final QueryBudget[] BUDGETS = {budget(), budget()};

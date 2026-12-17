@@ -4937,3 +4937,227 @@ fn adr215_d6_le_poids_du_pilote_cabre_et_un_moteur_fort_leve_l_avant() {
         "le pneu arrière, sous le centre de masse, cabre le véhicule"
     );
 }
+
+#[test]
+fn adr215_d7_l_assistance_reglee_a_zero_le_laisse_tomber_et_le_rapport_le_dit() {
+    // Penché de 0,3 rad : l'équilibre le redresse encore quand l'assistance tombe à 0, il ne s'est pas endormi.
+    let (mut world, v) = sur_la_route(moto(Some(equilibre())), 0.3);
+    avancer(&mut world, 0.1);
+    assert_eq!(
+        rapport(&world).flags & vehicle_report_flags::FALLEN,
+        0,
+        "debout"
+    );
+    assert_eq!(
+        world.set_vehicle_tuning(
+            ASSEMBLY,
+            &ax_vehicle::tuning::Tuning {
+                balance_assist: 0.0,
+                ..ax_vehicle::tuning::Tuning::base()
+            }
+        ),
+        Some(())
+    );
+    let (mut tombe, mut dit) = (false, false);
+    for _ in 0..(5.0 / TICK) as u32 {
+        world.advance(TICK);
+        if world.vehicle_balance(ASSEMBLY).expect("déclaré").fallen {
+            tombe = true;
+            dit = world
+                .vehicle_reports()
+                .first()
+                .is_some_and(|r| r.flags & vehicle_report_flags::FALLEN != 0);
+            break;
+        }
+    }
+    assert!(
+        tombe,
+        "assistance à 0 : tombé en 5 s, {}",
+        inclinaison(&world, v)
+    );
+    assert!(dit, "le rapport le dit au même pas");
+    assert!(inclinaison(&world, v) > 0.5);
+}
+
+#[test]
+fn adr215_d7_le_rapport_porte_l_inclinaison_de_consigne() {
+    let mut d = moto(Some(equilibre()));
+    d.steering.speed_sensitivity = 0.0;
+    let (mut world, v) = sur_la_route(d, 0.0);
+    for _ in 0..(8.0 / TICK) as u32 {
+        rouler(&mut world, v, 8.0, 0.2);
+    }
+    let consigne = world
+        .vehicle_balance(ASSEMBLY)
+        .expect("déclaré")
+        .lean_target;
+    assert!(consigne > 0.2, "{consigne}");
+    let r = rapport(&world);
+    assert_eq!(r.lean_target, VehicleReport::quantize_lean(consigne));
+    // Sans équilibre, rien.
+    let (mut world, _) = sur_le_plat(berline(), [40.0, 40.0], 1.0);
+    conduire(&mut world, entree(0.5, 0.0, 0.0));
+    avancer(&mut world, 0.1);
+    let r = rapport(&world);
+    assert_eq!(
+        (r.lean_target, r.flags & vehicle_report_flags::FALLEN),
+        (0, 0)
+    );
+}
+
+/// Ce que mesure un virage de deux-roues : rayon du centre de masse et rayon attendu, glissements latéraux moyens de
+/// l'avant et de l'arrière, vitesse au début de la roue libre et à la fin.
+struct VirageMoto {
+    rayon: f64,
+    attendu: f64,
+    glissement_avant: f64,
+    glissement_arriere: f64,
+    vitesse_lachee: f32,
+    vitesse_finale: f32,
+}
+
+/// Un deux-roues tenu à `vise` m/s, guidon à `steer`, ses roues déclarées avant puis arrière ou, `inverse`, arrière puis
+/// avant ; `libre` : au bout de 6 s, plus aucun couple, le guidon tenu. Points relevés de 8 à 20 s (16 s en roue
+/// libre). Le rayon attendu (R-1075) : le centre du virage est sur l'axe de la roue arrière, à `L / tan δ_sol` ;
+/// penchée de `φ`, la roue avant braque au sol de `tan δ·cos φ` (précisions d'ADR-215) ; le centre de masse est à
+/// 0,7 m devant l'arrière.
+fn virage_moto(vise: f32, steer: f32, inverse: bool, libre: bool) -> VirageMoto {
+    let mut d = moto(Some(equilibre()));
+    d.steering.speed_sensitivity = 0.0;
+    let roues: [(f32, f32); 2] = if inverse {
+        d.wheels[0].flags = wheel_flags::DRIVEN | wheel_flags::HANDBRAKE;
+        d.wheels[1].flags = wheel_flags::STEERED;
+        [MOTO_ROUES[1], MOTO_ROUES[0]]
+    } else {
+        MOTO_ROUES
+    };
+    let (avant, arriere) = if inverse { (1, 0) } else { (0, 1) };
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [300.0, 300.0], 1.0);
+    let volume = 8.0 * MOTO_DEMI[0] * MOTO_DEMI[1] * MOTO_DEMI[2];
+    let v = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, hauteur_equilibre(), 0.0),
+            Quat::IDENTITY,
+            &[collider(MOTO_DEMI, MOTO_MASSE / volume, 0.5)],
+        )
+        .expect("cadre");
+    let montures: Vec<WheelMount> = roues
+        .iter()
+        .map(|&(x, z)| WheelMount {
+            body: 0,
+            center: Vec3::new(x, -REPOS, z),
+        })
+        .collect();
+    world.attach_vehicle(ASSEMBLY, &[v], d, &montures, &[], &[], CollisionGroups::ALL);
+    let mut points = Vec::new();
+    let (mut penche, mut gav, mut gar, mut n) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let duree = 20.0;
+    let mut v_libre = 0.0;
+    for tick in 0..(duree / TICK) as u32 {
+        let t = tick as f32 * TICK;
+        if libre && t > 6.0 {
+            if v_libre == 0.0 {
+                v_libre = world.velocity(v).expect("v").length();
+            }
+            conduire(&mut world, entree(0.0, 0.0, steer));
+            world
+                .set_wheel_torques(ASSEMBLY, &[0.0, 0.0])
+                .expect("deux");
+            world.advance(TICK);
+        } else {
+            let vitesse = world.velocity(v).expect("vitesse").length();
+            let couple = ((vise - vitesse) * 400.0).clamp(-300.0, 300.0);
+            conduire(&mut world, entree(0.0, 0.0, steer));
+            let mut c = [0.0, 0.0];
+            c[arriere] = couple;
+            world.set_wheel_torques(ASSEMBLY, &c).expect("deux");
+            world.advance(TICK);
+        }
+        if t > 8.0 && !(libre && t > 16.0) {
+            let p = world.pose(v).expect("pose").translation;
+            points.push((f64::from(p.x), f64::from(p.z)));
+            let w = world.vehicle_wheels(ASSEMBLY).expect("roues");
+            penche += f64::from(inclinaison(&world, v));
+            gav += f64::from(w[avant].slip_lat);
+            gar += f64::from(w[arriere].slip_lat);
+            n += 1.0;
+        }
+    }
+    let (_, _, rayon) = cercle(&points);
+    let phi = penche / n;
+    let delta = f64::from(steer) * 0.61;
+    let r_arr = 1.4 / (delta.tan() * phi.cos());
+    let attendu = (r_arr * r_arr + 0.49).sqrt();
+    let mesure = VirageMoto {
+        rayon,
+        attendu,
+        glissement_avant: gav / n,
+        glissement_arriere: gar / n,
+        vitesse_lachee: v_libre,
+        vitesse_finale: world.velocity(v).expect("v").length(),
+    };
+    println!(
+        "T-323 deux-roues v={vise} steer={steer} inverse={inverse} libre={libre} : rayon {rayon:.3} attendu {attendu:.3} \
+         rapport {:.3} inclinaison {phi:.3} glissement avant {:.4} arrière {:.4} vitesse lâchée {:.3} finale {:.3}",
+        rayon / attendu,
+        mesure.glissement_avant,
+        mesure.glissement_arriere,
+        mesure.vitesse_lachee,
+        mesure.vitesse_finale
+    );
+    mesure
+}
+
+/// Les virages mesurés quand T-323 n'était pas tenu sur le deux-roues (ADR-215, précisions) : lents et serrés, rapides.
+const VIRAGES_MOTO: [(f32, f32); 7] = [
+    (3.0, 0.1),
+    (3.0, 0.2),
+    (3.0, 0.5),
+    (5.0, 0.2),
+    (5.0, 0.3),
+    (5.0, 0.5),
+    (8.0, 0.2),
+];
+
+#[test]
+fn t323_le_rayon_du_virage_d_un_deux_roues_suit_l_angle_au_sol_et_l_empattement_dans_les_deux_ordres(
+) {
+    for (vise, steer) in VIRAGES_MOTO {
+        let direct = virage_moto(vise, steer, false, false);
+        let inverse = virage_moto(vise, steer, true, false);
+        for m in [&direct, &inverse] {
+            // T-323 : ± 10 %, comme la berline.
+            assert!(
+                (m.rayon - m.attendu).abs() < 0.1 * m.attendu,
+                "{vise} m/s, guidon {steer} : rayon {} au lieu de {}",
+                m.rayon,
+                m.attendu
+            );
+        }
+        // R-1075 : l'ordre des roues ne change pas le virage. Résolus l'un après l'autre, les deux ordres donnaient des
+        // rayons de 0,53 à 0,68 et de 1,35 à 1,65 fois l'attendu.
+        assert!(
+            (direct.rayon - inverse.rayon).abs() < 0.02 * direct.rayon,
+            "{vise} m/s, guidon {steer} : {} dans l'ordre déclaré, {} inversé",
+            direct.rayon,
+            inverse.rayon
+        );
+    }
+}
+
+#[test]
+fn r1075_en_roue_libre_dans_un_virage_serre_le_deux_roues_ne_prend_pas_de_vitesse() {
+    // Résolu l'un après l'autre, il passait de 3,0 à 4,4 m/s en 14 s (de 3,0 à 4,0 ses roues inversées).
+    for inverse in [false, true] {
+        let m = virage_moto(3.0, 0.5, inverse, true);
+        assert!(m.vitesse_lachee > 2.5, "lancé : {}", m.vitesse_lachee);
+        assert!(
+            m.vitesse_finale <= m.vitesse_lachee * 1.01,
+            "de {} à {} m/s sans couple",
+            m.vitesse_lachee,
+            m.vitesse_finale
+        );
+    }
+}

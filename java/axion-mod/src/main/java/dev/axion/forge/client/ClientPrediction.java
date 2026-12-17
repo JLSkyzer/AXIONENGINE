@@ -23,6 +23,7 @@ import dev.axion.physics.AssemblyStateView;
 import dev.axion.physics.BodyState;
 import dev.axion.physics.NativeSimulation;
 import dev.axion.physics.PredictedWorld;
+import dev.axion.physics.SentParameters;
 import dev.axion.physics.SimCommandStream;
 import dev.axion.seat.VehicleInput;
 import java.util.List;
@@ -100,7 +101,7 @@ public final class ClientPrediction {
     private static long ensembleMaxMembers;
 
     /** Un membre prédit : son entité, sa piste, le node racine de son corps racine. */
-    private record Member(AxionEntity entity, PredictedTrack track, int rootNode) {}
+    private record Member(AxionEntity entity, PredictedTrack track, int rootNode, SentParameters sent) {}
     /** Ce que les pistes fermées ont téléporté et lissé de plus grand, depuis la connexion. */
     private static long trackSnaps;
     private static double trackLargestCorrection;
@@ -111,6 +112,8 @@ public final class ClientPrediction {
     /** Les derniers paramètres envoyés au monde prédit (ADR-168 D6) ; {@code null} avant le premier envoi. */
     private static float[] sentFields;
     private static float[] sentGears;
+    /** La vitesse maximale effective que le monde prédit a reçue du véhicule et de chaque membre (ADR-211 D7). */
+    private static final dev.axion.physics.SpeedLimitSync speedLimits = new dev.axion.physics.SpeedLimitSync();
     /** Les contrôleurs du véhicule prédit (ADR-168 D6, CAP-40). */
     private static dev.axion.entity.PredictedControl control;
     /** Le bloc d'état de la fin du tick précédent : celui du dernier pas, ou celui du serveur juste restauré. */
@@ -142,6 +145,17 @@ public final class ClientPrediction {
      */
     private static long lastCorrectionTick = -1;
     private static long lastCorrectionSequence = -1;
+    /** Le tick du serveur que le pas prédit en cours représente (ADR-214 D2) ; -1 avant la première correction. */
+    private static long stepServerTick = -1;
+
+    /**
+     * {@return le tick du serveur qui applique l'entrée {@code sequence}} : le serveur en applique une par tick, dans
+     * l'ordre (ADR-168 D3) ; -1 avant la première correction.
+     */
+    static long serverTickOf(long sequence) {
+        return lastCorrectionTick < 0 || lastCorrectionSequence < 0 ? -1
+                : lastCorrectionTick + (sequence - lastCorrectionSequence);
+    }
     private static long starvedTicks;
     private static long skippedInputs;
     /**
@@ -197,6 +211,15 @@ public final class ClientPrediction {
             double[] at = predictedPosition();
             SimCommandStream around = new SimCommandStream()
                     .setObservers(world.dimension(), new double[][] {at});
+            // ADR-214 D2 : l'horloge des rafales au tick du serveur que ce pas représente, en direct comme au rejeu —
+            // le serveur applique une entrée par tick (ADR-168 D3).
+            stepServerTick = serverTickOf(sequence);
+            ClientLevel here = Minecraft.getInstance().level;
+            AxionRuntime clockRuntime = RuntimeAccess.get();
+            if (here != null && clockRuntime != null) {
+                around.merge(clockRuntime.clientEnvironment().clock(here.dimension().location().toString(),
+                        world.dimension(), stepServerTick));
+            }
             if (liveStep) {
                 AxionRuntime runtime = RuntimeAccess.get();
                 dev.axion.definition.PhysicsMaterialTable.Encoded materials = runtime.takePhysicsMaterialsIfChanged();
@@ -507,7 +530,9 @@ public final class ClientPrediction {
                 rootNode = summary.rootNode();
                 forgetBodyState();
             } else {
-                members.put(id, new Member(entity, members.get(id).track(), summary.rootNode()));
+                members.put(id, new Member(entity, members.get(id).track(), summary.rootNode(), new SentParameters()));
+                // Refait, le membre naît à la borne de sa definition : la sienne repart.
+                speedLimits.forget(id);
             }
             LOGGER.info("AXION : prédiction : entité {} refaite sur {}", id, definition.id());
         }
@@ -526,6 +551,7 @@ public final class ClientPrediction {
     private static void forgetBodyState() {
         sentFields = null;
         sentGears = null;
+        speedLimits.forget(world.handle());
         stateBefore = null;
         resultBefore = null;
         settled = null;
@@ -872,6 +898,7 @@ public final class ClientPrediction {
                 world.removeMember(gone);
                 builds.forget(gone);
                 members.remove(gone).entity().predictWith(null);
+                speedLimits.forget(gone);
                 leaving.add(gone);
             }
         }
@@ -892,7 +919,7 @@ public final class ClientPrediction {
             world.addMember(id, new double[] {entity.getX(), entity.getY(), entity.getZ()},
                     new float[] {rotation.x(), rotation.y(), rotation.z(), rotation.w()}, definition.hash());
             PredictedTrack memberTrack = new PredictedTrack(Interpolation.of(runtime.outcome().config()));
-            members.put(id, new Member(entity, memberTrack, summary.rootNode()));
+            members.put(id, new Member(entity, memberTrack, summary.rootNode(), new SentParameters()));
             builds.built(id, definition);
             entity.predictWith(memberTrack);
         }
@@ -1031,6 +1058,7 @@ public final class ClientPrediction {
             member.entity().predictWith(null);
         }
         members.clear();
+        speedLimits.clear();
         builds.clear();
         notProxies.clear();
         leaving.clear();
@@ -1089,10 +1117,12 @@ public final class ClientPrediction {
 
     /** {@return les variables du tick : prédites, ou reçues pour un véhicule qui n'en prédit pas} */
     private static double[] tickVariables() {
-        if (variables != null) {
-            return variables.values();
-        }
-        AssemblyState.VariableValues received = vehicle.receivedVariables();
+        return variables != null ? variables.values() : receivedValues(vehicle);
+    }
+
+    /** {@return les variables reçues pour cette assembly, une par variable déclarée} */
+    private static double[] receivedValues(AxionEntity assembly) {
+        AssemblyState.VariableValues received = assembly.receivedVariables();
         double[] values = new double[received.count()];
         for (int i = 0; i < values.length; i++) {
             values[i] = received.value(i);
@@ -1164,7 +1194,7 @@ public final class ClientPrediction {
                 .withGazes(predictedGazes(input))
                 .withParameters(() -> dev.axion.render.ProceduralTracks.ParameterValues.of(
                         vehicle.predictedParameters(values)))
-                .withMotion(() -> predictedMotion().withEnvironment(vehicle.environmentHere()),
+                .withMotion(() -> predictedMotion().withEnvironment(vehicle.environmentHere(), stepServerTick),
                         resultBefore != null ? java.util.Map.of() : vehicle.receivedReadings());
     }
 
@@ -1179,7 +1209,10 @@ public final class ClientPrediction {
         }
         return dev.axion.net.PredictedStates.motion(resultBefore, world.handle(), PredictedWorld.GENERATION, rootNode,
                 dev.axion.render.Motion.bodyNodes(definition.root(), vehicle.assetNodeNames()),
-                dev.axion.render.Motion.jointCount(definition.root()));
+                dev.axion.render.Motion.jointCount(definition.root()))
+                // ADR-215 D7 : l'équilibre du pas prédit, comme au serveur.
+                .withBalance(dev.axion.net.PredictedStates.vehicleReport(resultBefore, world.handle(),
+                        PredictedWorld.GENERATION), dev.axion.render.Motion.balanceDeclared(definition.root()));
     }
 
     /** {@return le siège qu'occupe le joueur local dans cette assembly, -1 sans} Ce que lit {@code var.<nom>}. */
@@ -1264,11 +1297,27 @@ public final class ClientPrediction {
     }
 
     /**
-     * {@return l'envoi au monde prédit des paramètres de ce pas, s'ils ont changé depuis le dernier ; vide sinon} Composés
-     * sur les variables prédites, ou sur celles reçues pour un véhicule qui n'en prédit pas.
+     * {@return l'envoi au monde prédit des paramètres de ce pas, s'ils ont changé depuis le dernier ; vide sinon} Ceux
+     * du véhicule, composés sur les variables prédites ou sur celles reçues s'il n'en prédit pas, puis ceux de chaque
+     * autre assembly de l'ensemble (ADR-204 D4), sur ses variables reçues : la masse d'une remorque chargée pèse sur
+     * le véhicule qui la tire, au monde prédit comme au serveur.
      */
     private static SimCommandStream parameters() {
         SimCommandStream out = new SimCommandStream();
+        // ADR-211 D7 : la vitesse maximale effective que le serveur a annoncée borne le véhicule prédit et chaque membre
+        // de son ensemble comme les siens ; le monde prédit ne connaît sinon que celle de leur definition.
+        java.util.Map<Integer, Float> announced = new java.util.TreeMap<>();
+        announced.put(world.handle(), vehicle.announcedSpeedLimit());
+        members.forEach((id, member) -> announced.put(id, member.entity().announcedSpeedLimit()));
+        speedLimits.encode(announced, PredictedWorld.GENERATION, out);
+        for (java.util.Map.Entry<Integer, Member> entry : members.entrySet()) {
+            AxionEntity entity = entry.getValue().entity();
+            dev.axion.entity.AssemblyParameters table = entity.predictedParameters(receivedValues(entity));
+            if (table != null) {
+                entry.getValue().sent().send(out, entry.getKey(), PredictedWorld.GENERATION,
+                        table.fields(SimCommandStream.PARAMETER_FIELDS), table.gearTable(), table.tuned());
+            }
+        }
         double[] values = tickVariables();
         dev.axion.entity.AssemblyParameters table = vehicle.predictedParameters(values);
         if (table == null) {

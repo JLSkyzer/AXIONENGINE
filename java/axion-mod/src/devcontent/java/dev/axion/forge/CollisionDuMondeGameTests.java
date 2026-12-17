@@ -147,7 +147,8 @@ public final class CollisionDuMondeGameTests {
         long dimension = DimensionId.of(level.dimension().location().toString());
         ForgeWorldCollisionSource source =
                 new ForgeWorldCollisionSource(
-                        id -> id == dimension ? level : null, BlockMaterials::empty, material -> 0);
+                        id -> id == dimension ? level : null, BlockMaterials::empty, material -> 0,
+                        new dev.axion.physics.FluidDensityTable());
         // À cent mille blocs de l'aire de test, aucun joueur ni aucun test n'a chargé ce chunk.
         ChunkPos loin = new ChunkPos(helper.absolutePos(BlockPos.ZERO).offset(100_000, 0, 0));
         helper.assertFalse(
@@ -177,7 +178,8 @@ public final class CollisionDuMondeGameTests {
                 java.util.Map.of("minecraft:ice", new BlockMaterials.Material("essai:glace", 0.05f, 0f)),
                 java.util.Map.of(), new BlockMaterials.Material("essai:route", 0.9f, 0f));
         ForgeWorldCollisionSource source = new ForgeWorldCollisionSource(
-                id -> id == dimension ? level : null, () -> mapping, id -> "essai:glace".equals(id) ? 2 : 1);
+                id -> id == dimension ? level : null, () -> mapping, id -> "essai:glace".equals(id) ? 2 : 1,
+                new dev.axion.physics.FluidDensityTable());
         ChunkPos chunk = new ChunkPos(helper.absolutePos(BlockPos.ZERO).offset(0, 0, 100_000));
         level.getChunk(chunk.x, chunk.z);
         int sectionY = SectionPos.blockToSectionCoord(level.getMaxBuildHeight()) - 3;
@@ -235,7 +237,7 @@ public final class CollisionDuMondeGameTests {
             BlockMaterials mapping = new BlockMaterials(neige, java.util.Map.of(), pierre,
                     couvrante ? java.util.Set.of("minecraft:snow") : java.util.Set.of());
             SectionTile tile = new ForgeWorldCollisionSource(id -> id == dimension ? level : null, () -> mapping,
-                    id -> "essai:neige".equals(id) ? 2 : 1).tileOf(dimension, chunk.x, sectionY, chunk.z);
+                    id -> "essai:neige".equals(id) ? 2 : 1, new dev.axion.physics.FluidDensityTable()).tileOf(dimension, chunk.x, sectionY, chunk.z);
             if (!(tile.collision() instanceof CollisionShape.Boxes boites)) {
                 helper.fail("boîtes attendues");
                 return;
@@ -270,7 +272,8 @@ public final class CollisionDuMondeGameTests {
         long dimension = DimensionId.of(level.dimension().location().toString());
         ForgeWorldCollisionSource source =
                 new ForgeWorldCollisionSource(
-                        id -> id == dimension ? level : null, BlockMaterials::empty, material -> 0);
+                        id -> id == dimension ? level : null, BlockMaterials::empty, material -> 0,
+                        new dev.axion.physics.FluidDensityTable());
         // Loin de l'aire de test, et au-dessus de tout relief : la section ne contient que ce que
         // le test y pose.
         ChunkPos chunk = new ChunkPos(helper.absolutePos(BlockPos.ZERO).offset(-100_000, 0, 0));
@@ -326,6 +329,6 @@ public final class CollisionDuMondeGameTests {
                 boites.boxes().length == 1 && Arrays.equals(boites.boxes()[0], new float[] {0f, 0f, 0f, SIZE, SIZE, SIZE}),
                 cas + " : " + Arrays.deepToString(boites.boxes()) + ", une boîte 16³ attendue");
         helper.assertTrue(
-                tile.fluidBoxes().length == 0 && tile.fluidDensity() == 0f, cas + " : de l'eau dans une section inconnue");
+                tile.fluidBoxes().length == 0, cas + " : de l'eau dans une section inconnue");
     }
 }

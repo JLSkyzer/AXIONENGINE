@@ -30,6 +30,9 @@ public final class EnvironnementGameTests {
 
     private static final String FICTIVE = "axion:essai_air";
 
+    /** Une autre dimension fictive, pour les zones : l'essai des sources règle le vent de la première en parallèle. */
+    private static final String ZONES = "axion:essai_zones";
+
     private EnvironnementGameTests() {}
 
     private static String dit(GameTestHelper helper, String commande) {
@@ -83,5 +86,36 @@ public final class EnvironnementGameTests {
         helper.assertTrue(setting.environment().isNone() && setting.wind() == Source.NONE,
                 "rien de réglé : " + setting);
         helper.succeed();
+    }
+
+    /**
+     * ADR-214 D3 : une zone qu'un mod pose par l'API part au natif au tick suivant, se lit au point, et son retrait part
+     * de même ; au-delà du plafond, la zone suivante est refusée en nommant son mod.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 100)
+    public static void adr214_UneZoneDUnModPartAuNatifEtSeRetire(GameTestHelper helper) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, new ResourceLocation(ZONES));
+        dev.axion.api.physics.EnvironmentZones zones = AxionApi.get().physics().environmentZones(dimension);
+        dev.axion.api.physics.EnvironmentZone orage = dev.axion.api.physics.EnvironmentZone
+                .box("axion:essai_orage", new Vector(0, 0, 0), new Vector(64, 128, 64)).fade(8)
+                .wind(new Vector(6, 0, 0), dev.axion.api.physics.EnvironmentZone.Operation.ADD)
+                .gravity(new Vector(0, -1.62, 0), dev.axion.api.physics.EnvironmentZone.Operation.REPLACE).rain(1);
+        try {
+            zones.put(orage);
+            helper.assertTrue(zones.zones().size() == 1, "posée");
+            var sample = runtime.environmentOf(ZONES).sample(32, 64, 32, -1);
+            helper.assertTrue(sample.wind().x() == 6 && sample.gravity().y() == -1.62 && sample.rain() == 1,
+                    "lue au point : " + sample);
+            helper.assertTrue(runtime.zones().pending(), "le natif ne l'a pas encore reçue");
+        } catch (RuntimeException failure) {
+            zones.remove("axion:essai_orage");
+            throw failure;
+        }
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(!runtime.zones().pending(), "partie au natif"))
+                .thenExecute(() -> helper.assertTrue(zones.remove("axion:essai_orage"), "retirée"))
+                .thenWaitUntil(() -> helper.assertTrue(!runtime.zones().pending(), "son retrait aussi"))
+                .thenSucceed();
     }
 }

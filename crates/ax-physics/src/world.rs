@@ -30,10 +30,13 @@ use crate::debug::{
     append_outline, box_edges, cross, DebugDraft, AXIS_LENGTH, CONTACT_CROSS, MASS_CROSS,
     NORMAL_LENGTH,
 };
-use crate::forces::{air_density_at, AirEnvironment, FluidEnvironment, FluidVolume, LiftSurface};
+use crate::forces::{
+    AirEnvironment, AirField, FluidEnvironment, FluidVolume, Gusts, LiftSurface, ENV_TICK_SECONDS,
+};
 use crate::groups::{CollisionGroups, ReservedGroup};
 use crate::materials::MaterialTable;
 use crate::sim::handle_key;
+use crate::zones::{EnvironmentZone, ZoneSample};
 use ax_model::dm::debug::{debug_body_flags, debug_frame, overlay, DebugSegment};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::joints::JointState;
@@ -49,6 +52,7 @@ pub(crate) mod attachments;
 pub use attachments::{AttachEnd, AttachError, AttachmentSpec};
 mod couplings;
 mod distance;
+mod immersion;
 mod joints;
 mod rebase;
 pub use rebase::RebaseError;
@@ -66,6 +70,14 @@ const DEFAULT_MAX_EVENTS_PER_TICK: usize = 4096;
 /// `physics.contact_event_threshold`), en N·s.
 const DEFAULT_CONTACT_EVENT_THRESHOLD: f32 = 0.5;
 
+/// Amortissement linéaire d'un corps dans un fluide, en s⁻¹ (ADR-213 D2) : `F = −c · m · part · v` au point de chaque
+/// cellule immergée, pour qu'un corps au repos s'arrête là où la traînée quadratique s'évanouit. Choix de modèle, non un
+/// chiffre de performance ; une definition le réglera (tranche 2).
+const DEFAULT_FLUID_DAMPING: f32 = 0.5;
+
+/// Coefficient de traînée des faces de l'emprise d'un corps dans un fluide, sans déclaration (ADR-213 D2).
+const DEFAULT_FLUID_DRAG_CD: f32 = 1.0;
+
 /// Borne linéaire par défaut, en m/s (R-180). Au-delà, la vitesse est clampée.
 const DEFAULT_MAX_LINEAR_VEL: f32 = 300.0;
 
@@ -76,6 +88,9 @@ const SUBSTEP_TOLERANCE: f32 = 1e-3;
 
 /// Borne angulaire par défaut, en rad/s (R-180). Au-delà, la vitesse est clampée.
 const DEFAULT_MAX_ANGULAR_VEL: f32 = 100.0;
+
+/// Le plafond interne du solveur de `rapier` par défaut, en m/s (`normalized_max_linear_velocity`, ADR-211 D6).
+const RAPIER_MAX_LINEAR_VEL: f32 = 400.0;
 
 /// Période minimale entre deux journalisations de clamp d'un même corps, en s
 /// (R-180 : « au plus une fois par body et par minute »). Comptée en temps
@@ -131,6 +146,8 @@ struct BodyForcePlan {
     handle: RigidBodyHandle,
     central: Vec3,
     at_points: Vec<(Vec3, Vec3)>,
+    /// Couple pur, au repère du monde (ADR-213 D1 : celui que la forme des cellules doit à l'orientation).
+    torque: Vec3,
 }
 
 /// Identité d'un corps pour les événements (§10.7) : à quelle assembly et quel
@@ -437,6 +454,14 @@ pub struct PhysicsWorld {
     wind: Vec3,
     /// L'air déclaré de la dimension (ADR-214 D1) ; sans, [`STANDARD_AIR_DENSITY`](crate::forces::STANDARD_AIR_DENSITY) partout.
     air: Option<AirEnvironment>,
+    /// Les rafales de la dimension (ADR-214 D2) ; sans, aucune.
+    gusts: Option<Gusts>,
+    /// L'instant des rafales, en s : `tick × 1/20` au dernier `SET_ENV_CLOCK`, plus les sous-pas faits depuis.
+    gust_time: f64,
+    /// Les zones d'environnement d'un mod (ADR-214 D3), dans leur ordre.
+    zones: Vec<EnvironmentZone>,
+    /// Vrai si le dernier sous-pas a posé la gravité d'une zone (ADR-220 D1).
+    zone_gravity_applied: bool,
     /// Fluide de la dimension pour la flottabilité (§10.6) : une surface plate,
     /// absente par défaut. Les volumes d'eau **localisés** du monde vivent à part,
     /// dans `fluid_volumes`.
@@ -445,6 +470,9 @@ pub struct PhysicsWorld {
     /// en coordonnées locales, par section 16³, dans l'ordre des sections (R-1020). Chaque
     /// section porte ses boîtes d'eau et la boîte qui les englobe.
     fluid_volumes: BTreeMap<[i32; 3], FluidSection>,
+    /// Vrai si la dernière passe de [`Self::apply_aero_forces`] a posé des forces d'environnement, qu'il faudra
+    /// retirer quand plus rien ne les repose (ADR-213 D1).
+    environment_forces_posed: bool,
     /// Rôle de la simulation (C-40, R-662) : serveur autoritaire par défaut.
     mode: SimMode,
     /// Étapes exécutées au dernier tick, dans leur ordre, et leurs durées (C-40, R-660,
@@ -753,8 +781,13 @@ impl PhysicsWorld {
             accumulator: 0.0,
             wind: Vec3::ZERO,
             air: None,
+            gusts: None,
+            gust_time: 0.0,
+            zones: Vec::new(),
+            zone_gravity_applied: false,
             fluid: None,
             fluid_volumes: BTreeMap::new(),
+            environment_forces_posed: false,
             mode: SimMode::default(),
             stage_log: StageLog::default(),
             aero: HashMap::new(),
@@ -966,6 +999,42 @@ impl PhysicsWorld {
         self.inner.bodies.get(id.handle()).map(RigidBody::mass)
     }
 
+    /// La masse, le centre de masse (repère local du monde) et le tenseur d'inertie autour de lui (repère du monde) d'une
+    /// assembly entière, ses corps dynamiques réunis (ADR-211 D10, CAP-114) : la somme des masses, le barycentre, et la
+    /// somme des tenseurs de chaque corps tournés dans le monde et déplacés au centre commun (théorème de
+    /// Huygens-Steiner). `None` pour une assembly sans corps dynamique ici.
+    #[must_use]
+    pub fn assembly_mass_properties(&self, assembly: Handle) -> Option<(f32, Vec3, Mat3)> {
+        let members = self.members.get(&handle_key(assembly))?;
+        let bodies: Vec<&RigidBody> = members
+            .iter()
+            .filter_map(|id| self.inner.bodies.get(id.handle()))
+            .filter(|body| body.is_dynamic())
+            .collect();
+        let mass: f32 = bodies.iter().map(|body| body.mass()).sum();
+        if bodies.is_empty() || mass.is_nan() || mass <= 0.0 {
+            return None;
+        }
+        let centre = bodies
+            .iter()
+            .map(|body| body.mass_properties().world_com * body.mass())
+            .fold(Vec3::ZERO, |sum, moment| sum + moment)
+            / mass;
+        let mut inertia = Mat3::ZERO;
+        for body in bodies {
+            let rotation = Mat3::from_quat(*body.rotation());
+            let local = body
+                .mass_properties()
+                .local_mprops
+                .reconstruct_inertia_matrix();
+            let d = body.mass_properties().world_com - centre;
+            let shift = Mat3::from_diagonal(Vec3::splat(d.length_squared()))
+                - Mat3::from_cols(d * d.x, d * d.y, d * d.z);
+            inertia += rotation * local * rotation.transpose() + shift * body.mass();
+        }
+        Some((mass, centre, inertia))
+    }
+
     /// Multiplie la densité de chaque collider d'un corps par `factor`, et la masse déclarée
     /// qui les remplace s'il en porte une, puis recalcule sa masse : la masse d'une assembly se
     /// répartit ainsi entre ses corps (ADR-151 D2), centre de masse et forme de l'inertie
@@ -1012,7 +1081,9 @@ impl PhysicsWorld {
     /// par `factor`, centre de masse gardé. La première fois, les propriétés du corps — densités de ses colliders et
     /// masse déclarée — sont gardées comme origine et passent toutes en masse déclarée ; chaque appel repart d'elles,
     /// si bien que `factor = 1` rend la masse d'origine. Le corps est réveillé. Sans effet sur un corps absent ou non
-    /// dynamique, ou pour un facteur qui n'est pas strictement positif et fini.
+    /// dynamique, ou pour un facteur qui n'est pas strictement positif et fini ; sans effet non plus pour `factor = 1`
+    /// sur un corps jamais mis à l'échelle, qui garde sa masse au bit près et son sommeil — tout réglage d'un autre
+    /// paramètre porte la masse à sa base.
     pub fn scale_body_mass(&mut self, id: BodyId, factor: f32) {
         if !(factor > 0.0 && factor.is_finite()) {
             return;
@@ -1022,6 +1093,9 @@ impl PhysicsWorld {
             Some(body) if body.is_dynamic() => body.colliders().to_vec(),
             _ => return,
         };
+        if factor == 1.0 && !self.mass_origins.contains_key(&id) {
+            return;
+        }
         let origin = *self
             .mass_origins
             .entry(id)
@@ -1070,6 +1144,8 @@ impl PhysicsWorld {
         let dt = self.config.fixed_dt();
         let ceiling = dt * self.max_substeps() as f32;
         self.accumulator = (self.accumulator + frame_dt.max(0.0)).min(ceiling);
+        // ADR-211 D6 : le plafond interne du solveur suit les bornes des corps présents.
+        self.refresh_solver_speed_cap();
         // Un reliquat à un millième de sous-pas près vaut un sous-pas entier : en f32, un tick de
         // 1/20 s ne se divise pas exactement en trois sous-pas de 1/60 s, et le troisième se
         // perdait au premier tick — la simulation restait ensuite d'un sous-pas en retard.
@@ -1126,6 +1202,8 @@ impl PhysicsWorld {
                 solids: &self.world_solids,
             };
             self.inner.step_with_events(&hooks, &collector);
+            // ADR-214 D2 : l'horloge des rafales avance d'un sous-pas.
+            self.gust_time += f64::from(dt);
             self.enforce_body_guardrails();
             self.apply_rolling_friction();
             self.stage_log
@@ -2219,7 +2297,9 @@ impl PhysicsWorld {
     }
 
     /// Applique les forces environnementales de chaque corps avant un sous-pas
-    /// (§10.6). En tranche 2d : la traînée, relative au vent.
+    /// (§10.6) : la traînée de l'air, relative au vent, sur sa part sèche ; la portance ;
+    /// et dans un fluide, au point de chaque cellule immergée (ADR-213 D1, D2), la poussée
+    /// d'Archimède, la traînée et l'amortissement, relatifs à l'eau immobile.
     ///
     /// Les forces `rapier` persistent d'un pas à l'autre ; on les remet à zéro
     /// puis on les repose à chaque sous-pas, à partir de la vitesse courante. La
@@ -2227,22 +2307,51 @@ impl PhysicsWorld {
     /// est celui, déterministe, des corps `rapier` (R-1020).
     fn apply_aero_forces(&mut self) {
         let has_fluid = self.fluid.is_some() || !self.fluid_volumes.is_empty();
-        if self.aero.is_empty() && !has_fluid {
+        // ADR-220 D1 : une zone qui change la gravité tire tout corps dynamique ; au sous-pas qui suit son retrait, tous
+        // sont encore planifiés, pour que sa force tombe.
+        let zone_gravity = self.zones.iter().any(|zone| zone.gravity.is_some());
+        let plan_all = has_fluid || zone_gravity || self.zone_gravity_applied;
+        self.zone_gravity_applied = zone_gravity;
+        if self.aero.is_empty() && !plan_all {
+            // Les forces `rapier` persistent : la dernière eau retirée, ce qu'elle posait — la poussée d'un corps qui
+            // flottait, endormi compris — resterait appliqué sans fin. Une remise à zéro, une fois.
+            if self.environment_forces_posed {
+                self.environment_forces_posed = false;
+                for (_, body) in self.inner.bodies.iter_mut() {
+                    if body.is_dynamic() {
+                        body.reset_forces(false);
+                        body.reset_torques(false);
+                    }
+                }
+            }
             return;
         }
-        let wind = self.wind;
-        // ADR-214 D1 : la densité de l'air se lit au point où chaque force agit.
-        let air = self.air;
+        self.environment_forces_posed = true;
+        // ADR-214 D1, D2 : le vent, ses rafales et la densité de l'air se lisent au point où chaque force agit.
+        let field = self.air_field();
         let flat_fluid = self.fluid;
         // ADR-207 D2 : la surface plate se compare au monde, l'origine pouvant être hors de zéro en Y.
         let origin_y = self.origin.origin().y;
         let gravity = self.inner.gravity;
+        let dt = self.config.fixed_dt();
+        // ADR-213, précision de la tranche 1 bis : `rapier` tient les forces posées ici pendant ses `n` sous-pas
+        // internes, où le corps se déplace. Une force qui dépend de la pose — la poussée d'un fluide, la force d'une zone
+        // de gravité (ADR-220 D1) — s'y juge donc à la pose
+        // moyenne où ces sous-pas l'auraient évaluée, `dt·(n−1)/(2n)` plus loin selon la vitesse : jugée au début du
+        // pas, elle retardait, et le retard faisait entrer de l'énergie (`(n−1)/(2n)·(ω·dt)²` par pas) dans tout
+        // mouvement que la poussée rappelle. À un sous-pas, l'avance est nulle et rien ne change.
+        let substeps = self
+            .inner
+            .integration_parameters
+            .num_solver_iterations
+            .max(1) as f32;
+        let lead = dt * (substeps - 1.0) / (2.0 * substeps);
         // Références partagées prises avant l'itération : `bodies.iter()` n'emprunte
         // alors que `inner.bodies`, laissant lire `colliders`, `aero`, les volumes.
         let colliders = &self.inner.colliders;
         let aero = &self.aero;
         let fluid_volumes = &self.fluid_volumes;
-        // Les solides fixes — les tuiles du monde —, pour les coins d'AABB qui y débordent.
+        // Les solides fixes — les tuiles du monde —, pour la part des cellules qui y déborde.
         let solids = self.query_pipeline(RapierQueryFilter::only_fixed().exclude_sensors());
         // Passe 1, en lecture : calcule le plan de chaque corps dans l'ordre
         // déterministe de `rapier`, en consultant son profil par clé. Avec un
@@ -2255,49 +2364,89 @@ impl PhysicsWorld {
             .filter(|(_, body)| body.is_dynamic() && !body.is_sleeping())
             .filter_map(|(handle, body)| {
                 let profile = aero.get(&BodyId::from_handle(handle));
-                if profile.is_none() && !has_fluid {
+                if profile.is_none() && !plan_all {
                     return None;
                 }
+                // La pose où juger le fluide et la zone de gravité, et de combien son centre de masse y est déplacé : les
+                // points d'application en sont ramenés, pour que chaque force garde, autour du centre de masse
+                // d'aujourd'hui, le bras de levier qu'elle a à la pose jugée.
+                let predicted = ((has_fluid || zone_gravity) && lead > 0.0)
+                    .then(|| body.predict_position_using_velocity(lead));
+                let (fluid_pose, shift) = match &predicted {
+                    Some(pose) => (
+                        pose,
+                        pose.translation + pose.rotation * body.local_center_of_mass()
+                            - body.center_of_mass(),
+                    ),
+                    None => (body.position(), Vec3::ZERO),
+                };
+                let immersion = if has_fluid {
+                    immersion::sample_immersion(
+                        body,
+                        fluid_pose,
+                        colliders,
+                        fluid_volumes,
+                        &flat_fluid,
+                        origin_y,
+                        |p| solids.intersect_point(p).next().is_some(),
+                    )
+                } else {
+                    None
+                };
                 let mut central = Vec3::ZERO;
                 let mut at_points = Vec::new();
+                let mut torque = Vec3::ZERO;
                 if let Some(profile) = profile {
-                    let center_y = origin_y + f64::from(body.mass_properties().world_com.y);
+                    let center = body.mass_properties().world_com;
+                    // L'air ne traîne que la part sèche (ADR-213 D2) ; hors de l'eau, la traînée d'avant au bit près.
+                    let drag_cd_a = match &immersion {
+                        Some(im) => profile.drag_cd_a * (1.0 - im.fraction),
+                        None => profile.drag_cd_a,
+                    };
                     central = drag_force(
                         body,
-                        wind,
-                        profile.drag_cd_a,
-                        air_density_at(air.as_ref(), center_y),
+                        field.wind_at(center),
+                        drag_cd_a,
+                        field.density_at(center),
                     );
                     let pose = body.position();
                     at_points.extend(profile.lift_surfaces.iter().filter_map(|surface| {
-                        lift_force(body, pose, wind, surface, |point| {
-                            air_density_at(air.as_ref(), origin_y + f64::from(point.y))
-                        })
+                        lift_force(
+                            body,
+                            pose,
+                            surface,
+                            |point| field.wind_at(point),
+                            |point| field.density_at(point),
+                        )
                     }));
                 }
-                if has_fluid {
-                    if let Some(im) = sample_immersion(
-                        body,
-                        colliders,
-                        |p| fluid_density_at(fluid_volumes, &flat_fluid, origin_y, p),
-                        |p| solids.intersect_point(p).next().is_some(),
-                    ) {
-                        // Poussée d'Archimède `−g·ρ·V_immergé` au centre de poussée.
-                        let buoyancy = -gravity * (im.density * im.fraction * im.volume);
-                        at_points.push((buoyancy, im.centroid));
-                        // Traînée du fluide sur la part immergée, qui s'ajoute à celle
-                        // de l'air : ρ_fluide ≫ ρ_air, la part d'air en trop y est
-                        // négligeable (modèle approximatif assumé, §10.6).
-                        if let Some(profile) = profile {
-                            central +=
-                                drag_force(body, wind, profile.drag_cd_a * im.fraction, im.density);
-                        }
+                // ADR-220 D1 : après la traînée, qu'elle ne remplace pas.
+                if zone_gravity {
+                    // La différence entre la gravité de la zone et celle que `rapier` applique, au centre de masse de la
+                    // pose jugée, à l'échelle de gravité du corps.
+                    let local = field
+                        .sample(body.mass_properties().world_com + shift)
+                        .gravity;
+                    if local != gravity {
+                        central += (local - gravity) * (body.mass() * body.gravity_scale());
                     }
+                }
+                if let Some(im) = &immersion {
+                    torque = fluid_cell_forces(
+                        body,
+                        im,
+                        fluid_pose.rotation,
+                        shift,
+                        gravity,
+                        dt,
+                        &mut at_points,
+                    );
                 }
                 Some(BodyForcePlan {
                     handle,
                     central,
                     at_points,
+                    torque,
                 })
             })
             .collect();
@@ -2315,6 +2464,9 @@ impl PhysicsWorld {
                 body.add_force(plan.central, false);
                 for (force, point) in plan.at_points {
                     body.add_force_at_point(force, point, false);
+                }
+                if plan.torque != Vec3::ZERO {
+                    body.add_torque(plan.torque, false);
                 }
             }
         }
@@ -2831,17 +2983,79 @@ impl PhysicsWorld {
     /// monde, l'origine pouvant être hors de zéro en Y (ADR-207 D2).
     #[must_use]
     pub fn air_density_at(&self, local: Vec3) -> f32 {
-        air_density_at(
-            self.air.as_ref(),
-            self.origin.origin().y + f64::from(local.y),
-        )
+        // ADR-214 D3 : zones comprises ; sans zone, l'air déclaré seul, au bit près.
+        self.air_field().density_at(local)
+    }
+
+    /// Fixe (ou retire, avec `None`) les rafales de la dimension (ADR-214 D2).
+    pub fn set_gusts(&mut self, gusts: Option<Gusts>) {
+        self.gusts = gusts;
+    }
+
+    /// Les rafales de la dimension, ou `None`.
+    #[must_use]
+    pub fn gusts(&self) -> Option<Gusts> {
+        self.gusts
+    }
+
+    /// Recale l'horloge des rafales sur le tick `tick` du serveur (`SET_ENV_CLOCK`, ADR-214 D2) : le monde prédit d'un
+    /// client la recale sur le tick du serveur auquel chaque pas correspond, et retrouve ainsi les mêmes rafales.
+    pub fn set_env_clock(&mut self, tick: u64) {
+        self.gust_time = tick as f64 * ENV_TICK_SECONDS;
+    }
+
+    /// L'instant des rafales, en s.
+    #[must_use]
+    pub fn gust_time(&self) -> f64 {
+        self.gust_time
+    }
+
+    /// Le vent au point local `local`, rafale comprise, en m/s (ADR-214 D2).
+    #[must_use]
+    pub fn wind_at(&self, local: Vec3) -> Vec3 {
+        self.air_field().wind_at(local)
+    }
+
+    /// L'air de la dimension tel que les forces le lisent, à l'instant courant, zones comprises.
+    pub(crate) fn air_field(&self) -> AirField<'_> {
+        AirField {
+            wind: self.wind,
+            air: self.air,
+            gusts: self.gusts,
+            time: self.gust_time,
+            origin: self.origin.origin(),
+            gravity: self.inner.gravity,
+            zones: &self.zones,
+        }
+    }
+
+    /// Pose les zones d'environnement de la dimension (`SET_ENV_ZONES`, ADR-214 D3), dans l'ordre où elles se composent :
+    /// elles remplacent les précédentes ; une liste vide les retire.
+    pub fn set_zones(&mut self, zones: Vec<EnvironmentZone>) {
+        self.zones = zones;
+    }
+
+    /// Les zones d'environnement de la dimension, dans leur ordre.
+    #[must_use]
+    pub fn zones(&self) -> &[EnvironmentZone] {
+        &self.zones
+    }
+
+    /// Tout l'environnement au point local `local`, zones comprises (ADR-214 D3).
+    #[must_use]
+    pub fn environment_at(&self, local: Vec3) -> ZoneSample {
+        self.air_field().sample(local)
     }
 
     /// Fixe (ou retire, avec `None`) le fluide de la dimension (§10.6).
     ///
-    /// Tant qu'un fluide est présent, tout corps dynamique dont l'AABB plonge
-    /// sous la surface reçoit une poussée d'Archimède.
+    /// Tant qu'un fluide est présent, tout corps dynamique dont une cellule plonge
+    /// sous la surface reçoit poussée et traînée (ADR-213 D1). Un changement réveille
+    /// tous les corps endormis : la surface plate s'étend à toute la dimension.
     pub fn set_fluid(&mut self, fluid: Option<FluidEnvironment>) {
+        if self.fluid != fluid {
+            self.wake_bodies_in(Vec3::splat(f32::NEG_INFINITY), Vec3::splat(f32::INFINITY));
+        }
         self.fluid = fluid;
     }
 
@@ -2854,20 +3068,70 @@ impl PhysicsWorld {
     /// Pose (ou remplace) les volumes de fluide d'une section 16³ (C-38, R-642).
     ///
     /// Les volumes sont en coordonnées **locales**. Une liste vide retire la section.
-    /// Tout corps dynamique dont un coin d'AABB tombe dans un volume reçoit poussée et
-    /// traînée du fluide.
+    /// Tout corps dynamique dont une cellule touche un volume reçoit poussée et traînée
+    /// du fluide (ADR-213 D1). Des volumes qui changent réveillent les corps endormis dont
+    /// l'emprise touche l'ancienne ou la nouvelle étendue : un corps posé au fond d'une eau
+    /// qu'on retire retombe, une caisse au sec que l'eau gagne flotte.
     pub fn set_fluid_volumes(&mut self, section: [i32; 3], volumes: Vec<FluidVolume>) {
         if volumes.is_empty() {
-            self.fluid_volumes.remove(&section);
-        } else {
-            self.fluid_volumes
-                .insert(section, FluidSection::new(volumes));
+            self.remove_fluid_volumes(section);
+            return;
+        }
+        let fresh = FluidSection::new(volumes);
+        let old = self.fluid_volumes.get(&section).map(|old| {
+            let same = old.volumes == fresh.volumes;
+            (old.min, old.max, same)
+        });
+        match old {
+            Some((_, _, true)) => {}
+            Some((min, max, false)) => {
+                self.wake_bodies_in(min.min(fresh.min), max.max(fresh.max));
+            }
+            None => self.wake_bodies_in(fresh.min, fresh.max),
+        }
+        self.fluid_volumes.insert(section, fresh);
+    }
+
+    /// Retire les volumes de fluide d'une section ; rend vrai s'ils existaient. Les corps
+    /// endormis qui les touchaient se réveillent (ADR-213 D1).
+    pub fn remove_fluid_volumes(&mut self, section: [i32; 3]) -> bool {
+        match self.fluid_volumes.remove(&section) {
+            Some(old) => {
+                self.wake_bodies_in(old.min, old.max);
+                true
+            }
+            None => false,
         }
     }
 
-    /// Retire les volumes de fluide d'une section ; rend vrai s'ils existaient.
-    pub fn remove_fluid_volumes(&mut self, section: [i32; 3]) -> bool {
-        self.fluid_volumes.remove(&section).is_some()
+    /// Réveille les corps dynamiques endormis dont l'emprise touche la boîte `[min, max]` (coords locales). Un corps que
+    /// la gestion d'activité tient suspendu (ADR-153 D4) le reste : elle le rendra elle-même.
+    fn wake_bodies_in(&mut self, min: Vec3, max: Vec3) {
+        let mut woken = Vec::new();
+        for (handle, body) in self.inner.bodies.iter() {
+            if !body.is_dynamic() || !body.is_sleeping() {
+                continue;
+            }
+            if self.forced_sleep.contains_key(&BodyId::from_handle(handle)) {
+                continue;
+            }
+            let touches = body
+                .colliders()
+                .iter()
+                .filter_map(|collider| self.inner.colliders.get(*collider))
+                .any(|collider| {
+                    let aabb = collider.compute_aabb();
+                    aabb.mins.cmple(max).all() && aabb.maxs.cmpge(min).all()
+                });
+            if touches {
+                woken.push(handle);
+            }
+        }
+        for handle in woken {
+            if let Some(body) = self.inner.bodies.get_mut(handle) {
+                body.wake_up(true);
+            }
+        }
     }
 
     /// Nombre de sections portant des volumes de fluide.
@@ -3117,6 +3381,125 @@ impl PhysicsWorld {
         }
         self.velocity_limits
             .insert(id, (max_linear.max(0.0), max_angular.max(0.0)));
+        self.raise_solver_speed_cap(max_linear);
+    }
+
+    /// Relève le plafond interne du solveur de `rapier` à `max_linear` m/s s'il est plus bas (ADR-211 D6, CAP-107), dès
+    /// qu'une borne le dépasse ; [`refresh_solver_speed_cap`](Self::refresh_solver_speed_cap) le remet au juste avant
+    /// chaque pas.
+    pub(crate) fn raise_solver_speed_cap(&mut self, max_linear: f32) {
+        let params = &mut self.inner.integration_parameters;
+        if max_linear.is_finite() && max_linear > params.normalized_max_linear_velocity {
+            params.normalized_max_linear_velocity = max_linear;
+        }
+    }
+
+    /// Le plafond interne du solveur de `rapier` (ADR-211 D6, CAP-107) : la plus grande borne linéaire des corps
+    /// présents, et au moins le défaut de `rapier` (400 m/s).
+    ///
+    /// `rapier` borne toute vitesse linéaire à la fin de chaque sous-pas de son solveur
+    /// (`normalized_max_linear_velocity`) : sans ce relèvement, aucune borne au-delà de 400 m/s n'aurait d'effet. Il se
+    /// recalcule avant chaque pas, si bien qu'il redescend quand l'engin rapide ralentit sa borne ou s'en va : le serveur
+    /// et le monde prédit, qui ne portent pas les mêmes corps, simulent ainsi leurs corps communs de même. R-180,
+    /// appliquée par AXION après chaque sous-pas, reste la borne de chaque corps ; un monde dont aucune borne ne dépasse
+    /// 400 m/s garde le défaut de `rapier`, bit pour bit.
+    fn refresh_solver_speed_cap(&mut self) {
+        let present = self
+            .velocity_limits
+            .iter()
+            .filter(|(id, _)| self.inner.bodies.get(id.handle()).is_some())
+            .fold(RAPIER_MAX_LINEAR_VEL, |most, (_, &(linear, _))| {
+                most.max(linear)
+            });
+        self.inner
+            .integration_parameters
+            .normalized_max_linear_velocity = present;
+    }
+
+    /// Fixe la borne linéaire de chaque corps d'une assembly (ADR-211 D6, `SET_SPEED_LIMIT`, CAP-107), en m/s ; leur
+    /// borne angulaire (R-180) est gardée, et rien ne se réveille. La borne suit un corps qui change de grappe
+    /// (`world/transfer.rs`).
+    ///
+    /// Rend faux, sans rien changer, pour une valeur non finie, nulle ou négative, ou une assembly sans corps ici.
+    pub fn set_assembly_speed_limit(&mut self, assembly: Handle, max_linear: f32) -> bool {
+        if !(max_linear.is_finite() && max_linear > 0.0) {
+            return false;
+        }
+        let Some(members) = self.members.get(&handle_key(assembly)) else {
+            return false;
+        };
+        for &id in members {
+            let angular = self
+                .velocity_limits
+                .get(&id)
+                .map_or(DEFAULT_MAX_ANGULAR_VEL, |&(_, angular)| angular);
+            self.velocity_limits.insert(id, (max_linear, angular));
+        }
+        self.raise_solver_speed_cap(max_linear);
+        true
+    }
+
+    /// Impose la vitesse d'une assembly (ADR-211 D10, `SET_ASSEMBLY_VELOCITY`, CAP-114), en repère monde : `linear` est
+    /// celle du corps racine (le premier de l'assembly), `angular` la rotation de l'ensemble ; ce qui vaut `None` garde la
+    /// valeur du corps racine. Chaque corps dynamique reçoit le mouvement rigide qui en découle, `v + ω × r` (`r` de
+    /// centre de masse à centre de masse), borné par ses limites (R-180), et se réveille. Un corps figé ou cinématique
+    /// n'est pas touché.
+    ///
+    /// Rend faux, sans rien changer, pour une valeur non finie ou une assembly sans corps ici.
+    pub fn set_assembly_velocity(
+        &mut self,
+        assembly: Handle,
+        linear: Option<Vec3>,
+        angular: Option<Vec3>,
+    ) -> bool {
+        if linear.is_some_and(|v| !v.is_finite()) || angular.is_some_and(|w| !w.is_finite()) {
+            return false;
+        }
+        let Some(members) = self.members.get(&handle_key(assembly)).cloned() else {
+            return false;
+        };
+        let Some(root) = members
+            .first()
+            .and_then(|root| self.inner.bodies.get(root.handle()))
+        else {
+            return false;
+        };
+        let centre = root.mass_properties().world_com;
+        let linear = linear.unwrap_or_else(|| root.linvel());
+        let angular = angular.unwrap_or_else(|| root.angvel());
+        for id in members {
+            let (max_linear, max_angular) = self.velocity_limits(id);
+            if self.forced_sleep.contains_key(&id) && !self.is_safe_held(id) {
+                self.end_forced_sleep(id);
+            }
+            let Some(body) = self.inner.bodies.get_mut(id.handle()) else {
+                continue;
+            };
+            if !body.is_dynamic() {
+                continue;
+            }
+            let mut v = linear + angular.cross(body.mass_properties().world_com - centre);
+            if v.length() > max_linear {
+                v *= max_linear / v.length();
+            }
+            let mut w = angular;
+            if w.length() > max_angular {
+                w *= max_angular / w.length();
+            }
+            body.set_linvel(v, true);
+            body.set_angvel(w, true);
+        }
+        true
+    }
+
+    /// Les bornes de vitesse d'un corps (R-180), linéaire en m/s et angulaire en rad/s : celles de sa description, de
+    /// `SET_SPEED_LIMIT`, ou les défauts.
+    #[must_use]
+    pub fn velocity_limits(&self, id: BodyId) -> (f32, f32) {
+        self.velocity_limits
+            .get(&id)
+            .copied()
+            .unwrap_or((DEFAULT_MAX_LINEAR_VEL, DEFAULT_MAX_ANGULAR_VEL))
     }
 
     /// Nombre cumulé de clamps journalisés (R-180), après le débit d'au plus un
@@ -3525,29 +3908,24 @@ impl PhysicsWorld {
             .filter(|assembly| !assembly.is_absent())
     }
 
-    /// La part immergée d'un corps, de 0 à 1 : celle de ses coins d'AABB dans un volume localisé ou sous la surface
-    /// plate de la dimension (§10.6, R-642, ADR-204 D5). Un coin pris dans un solide n'y change rien : il ne compte que
-    /// si un autre l'est déjà. 0 hors de tout fluide.
+    /// La part immergée d'un corps, de 0 à 1 : celle du volume de ses cellules que couvre un volume localisé ou la
+    /// surface plate de la dimension (§10.6, R-642, ADR-213 D1), par la fonction même qui pose sa poussée. 0 hors de tout
+    /// fluide.
     fn body_immersion(&self, handle: RigidBodyHandle) -> f32 {
-        self.inner
-            .bodies
-            .get(handle)
-            .and_then(|body| {
-                sample_immersion(
-                    body,
-                    &self.inner.colliders,
-                    |p| {
-                        fluid_density_at(
-                            &self.fluid_volumes,
-                            &self.fluid,
-                            self.origin.origin().y,
-                            p,
-                        )
-                    },
-                    |_| false,
-                )
-            })
-            .map_or(0.0, |immersion| immersion.fraction)
+        let Some(body) = self.inner.bodies.get(handle) else {
+            return 0.0;
+        };
+        let solids = self.query_pipeline(RapierQueryFilter::only_fixed().exclude_sensors());
+        immersion::sample_immersion(
+            body,
+            body.position(),
+            &self.inner.colliders,
+            &self.fluid_volumes,
+            &self.fluid,
+            self.origin.origin().y,
+            |p| solids.intersect_point(p).next().is_some(),
+        )
+        .map_or(0.0, |immersion| immersion.fraction)
     }
 
     /// Les corps qui touchent une collision du monde au dernier sous-pas (ADR-204 D5, DM-08 `TOUCHING_GROUND`) : un
@@ -4601,6 +4979,77 @@ fn drag_force(body: &RigidBody, wind: Vec3, drag_cd_a: f32, rho: f32) -> Vec3 {
     relative * (-0.5 * rho * drag_cd_a * speed)
 }
 
+/// Les forces du fluide au point de chaque cellule immergée d'un corps (ADR-213 D1, D2), ajoutées à `at_points` :
+///
+/// - la poussée d'Archimède `−g · ρ · V_cellule · part`, au milieu de la part immergée ;
+/// - la traînée quadratique sur les axes du corps, `−½ · ρ · Cd·A_axe · |v_axe| · v_axe`, les faces de l'emprise avec
+///   `Cd` de 1, partagées entre les cellules et selon leur part immergée ;
+/// - l'amortissement linéaire `−c · m · part · v / 8`.
+///
+/// La vitesse est celle du point de la cellule, relative à l'eau, immobile : le roulis, le tangage et le lacet
+/// s'amortissent sans coefficient de plus, et le vent ne pousse plus la part immergée. L'impulsion de la traînée et de
+/// l'amortissement d'une cellule sur un sous-pas est bornée par la masse effective au point, partagée entre les
+/// cellules : elle n'inverse jamais la vitesse relative.
+///
+/// La poussée dérive d'une énergie : `U = −g·∫V_immergé dy` par cellule, fonction de la hauteur de son centre et de sa
+/// demi-étendue verticale `h`, qui dépend de l'orientation. La force verticale en est la dérivée selon la hauteur ; le
+/// couple rendu, la dérivée selon `h`, `∂U/∂h = g·V·ρ̄part·(y_centre − y_poussée)/h`, fois le gradient de `h` selon la
+/// rotation. Sans lui, la poussée ne dérivait d'aucune énergie : une caisse plate qui flotte entretenait un roulis de
+/// 2° que l'amortissement ne réduisait jamais (essai du 2026-12-17). Nul pour une cellule toute immergée ou toute
+/// sèche.
+///
+/// `im` est mesurée à la pose où `rapier` tiendra ces forces en moyenne (`apply_aero_forces`), de rotation `rotation`
+/// et dont le centre de masse est à `shift` de l'actuel : chaque point s'en ramène de `shift`, gardant son bras de
+/// levier, et la vitesse s'y lit.
+fn fluid_cell_forces(
+    body: &RigidBody,
+    im: &immersion::Immersion,
+    rotation: Quat,
+    shift: Vec3,
+    gravity: Vec3,
+    dt: f32,
+    at_points: &mut Vec<(Vec3, Vec3)>,
+) -> Vec3 {
+    let inverse = rotation.inverse();
+    let size = im.size;
+    let share = 1.0 / immersion::OCTANTS as f32;
+    // Cd·A par axe du corps : la face perpendiculaire à l'axe.
+    let drag_areas = Vec3::new(size.y * size.z, size.x * size.z, size.x * size.y)
+        * (DEFAULT_FLUID_DRAG_CD * share);
+    let damping = DEFAULT_FLUID_DAMPING * body.mass() * share;
+    let mut shape_energy_rate = 0.0f32;
+    for cell in im.cells.iter().filter(|cell| cell.part > 0.0) {
+        at_points.push((
+            -gravity * (cell.density_part * cell.volume),
+            cell.buoyancy_point - shift,
+        ));
+        shape_energy_rate +=
+            -gravity.y * cell.volume * cell.density_part * (cell.center.y - cell.buoyancy_point.y)
+                / im.half_height;
+        let center = cell.center - shift;
+        let velocity = body.velocity_at_point(center);
+        let speed = velocity.length();
+        if speed.is_nan() || speed <= f32::EPSILON {
+            continue;
+        }
+        let local = inverse * velocity;
+        let drag_local = local * local.abs() * drag_areas * (-0.5 * cell.density() * cell.part);
+        let force = rotation * drag_local - velocity * (damping * cell.part);
+        // Borne : l'impulsion le long de la vitesse ne dépasse pas ce qui l'annule au point.
+        let direction = velocity / speed;
+        let opposing = -force.dot(direction);
+        let limit = effective_mass_at(center, direction, Some(body), None) * share * speed / dt;
+        let force = if opposing > limit && opposing > 0.0 {
+            force * (limit / opposing)
+        } else {
+            force
+        };
+        at_points.push((force, center));
+    }
+    // τ = −∂U/∂h · ∇h.
+    -im.half_height_gradient * shape_energy_rate
+}
+
 /// Portance d'une surface, appliquée au point de la surface (§10.6, R-1000).
 ///
 /// Perpendiculaire à l'écoulement au point, dans la direction de la composante
@@ -4609,8 +5058,8 @@ fn drag_force(body: &RigidBody, wind: Vec3, drag_cd_a: f32, rho: f32) -> Vec3 {
 fn lift_force(
     body: &RigidBody,
     pose: &RapierPose,
-    wind: Vec3,
     surface: &LiftSurface,
+    wind_at: impl Fn(Vec3) -> Vec3,
     air_density: impl Fn(Vec3) -> f32,
 ) -> Option<(Vec3, Vec3)> {
     if surface.lift_coefficient == 0.0 || surface.area <= 0.0 {
@@ -4621,7 +5070,7 @@ fn lift_force(
     if world_normal == Vec3::ZERO {
         return None;
     }
-    let relative = body.velocity_at_point(world_point) - wind;
+    let relative = body.velocity_at_point(world_point) - wind_at(world_point);
     let speed = relative.length();
     if speed <= f32::EPSILON {
         return None;
@@ -4641,10 +5090,10 @@ fn lift_force(
 
 /// Les volumes de fluide d'une section 16³ (C-38, R-642), avec la boîte qui les englobe.
 ///
-/// Une section d'eau en compte jusqu'à 4 096, un par bloc, et un point s'y cherche pour
-/// chacun des huit coins de chaque corps, à chaque sous-pas : un point hors de la boîte
-/// englobante n'est dans aucun d'eux, et la recherche passe à la section suivante sans les
-/// parcourir.
+/// Une section d'eau en compte jusqu'à 4 096, un par bloc, et la verticale de chacune des
+/// huit cellules de chaque corps s'y cherche à chaque sous-pas : une verticale hors de la
+/// boîte englobante ne coupe aucun d'eux, et la recherche passe à la section suivante sans
+/// les parcourir (ADR-213 D1).
 #[derive(Debug, Clone)]
 struct FluidSection {
     min: Vec3,
@@ -4660,149 +5109,6 @@ impl FluidSection {
         );
         Self { min, max, volumes }
     }
-
-    /// Densité du premier volume de la section qui contient `p` (bornes incluses).
-    fn density_at(&self, p: Vec3) -> Option<f32> {
-        if p.cmplt(self.min).any() || p.cmpgt(self.max).any() {
-            return None;
-        }
-        self.volumes
-            .iter()
-            .find(|volume| volume.density > 0.0 && volume.contains(p))
-            .map(|volume| volume.density)
-    }
-}
-
-/// Densité du fluide au point `p` (coords locales), ou `None` s'il est dans l'air.
-///
-/// Les volumes localisés du monde (C-38, R-642) priment sur la surface plate de la
-/// dimension : un point dans une boîte d'eau prend sa densité ; sinon, s'il est sous la
-/// surface plate, celle du fluide de dimension. Densités nulles ou négatives ignorées.
-///
-/// La surface plate est une altitude **du monde** : elle se compare à `origin_y + p.y`, en `f64`, jamais en local
-/// (ADR-207 D2) — l'origine flottante peut avoir quitté zéro en Y.
-fn fluid_density_at(
-    sections: &BTreeMap<[i32; 3], FluidSection>,
-    flat: &Option<FluidEnvironment>,
-    origin_y: f64,
-    p: Vec3,
-) -> Option<f32> {
-    if let Some(density) = sections.values().find_map(|section| section.density_at(p)) {
-        return Some(density);
-    }
-    if let Some(fluid) = flat {
-        if fluid.density > 0.0 && origin_y + f64::from(p.y) < f64::from(fluid.surface_y) {
-            return Some(fluid.density);
-        }
-    }
-    None
-}
-
-/// L'immersion d'un corps dans un fluide (§10.6), échantillonnée aux huit coins de son
-/// AABB.
-struct Immersion {
-    /// Fraction immergée : coins immergés / 8.
-    fraction: f32,
-    /// Masse volumique moyenne du fluide sur les coins immergés, en kg/m³.
-    density: f32,
-    /// Centre de poussée : centroïde des coins immergés (coords locales).
-    centroid: Vec3,
-    /// Volume du corps, somme de ceux de ses colliders, en m³.
-    volume: f32,
-}
-
-/// Échantillonne l'immersion d'un corps : compte ses **huit coins d'AABB** dans le
-/// fluide selon `density_at` (§10.6). `None` si aucun coin n'est immergé ou si l'AABB
-/// est dégénérée.
-///
-/// Un coin qui déborde dans un solide (`in_solid`) n'est ni dans l'eau ni dans l'air : le
-/// corps n'y est pas, seule son AABB. Il compte comme immergé si un coin l'est à sa hauteur
-/// ou plus haut — la surface est horizontale —, comme sec sinon. Le compter sec décentrait la
-/// poussée d'un corps posé sur un fond inégal : un couple constant, qui l'a fait tourner
-/// jusqu'au plafond de `rapier` (essai du 2026-10-06). Un corps plaqué sous un plafond immergé
-/// garde cette limite : ses coins pris dans le plafond, au-dessus de tout coin immergé,
-/// restent secs.
-///
-/// Le centroïde des coins immergés sert de centre de poussée : sous le COM quand le
-/// corps émerge à moitié, il produit le moment de redressement d'un bateau. La densité
-/// retenue est la moyenne sur les coins immergés — un corps à cheval sur deux fluides
-/// reçoit une densité intermédiaire (modèle approximatif assumé).
-fn sample_immersion(
-    body: &RigidBody,
-    colliders: &ColliderSet,
-    density_at: impl Fn(Vec3) -> Option<f32>,
-    in_solid: impl Fn(Vec3) -> bool,
-) -> Option<Immersion> {
-    // Les huit coins de l'AABB qui englobe tous les colliders du corps.
-    let mut lo = Vec3::splat(f32::INFINITY);
-    let mut hi = Vec3::splat(f32::NEG_INFINITY);
-    for collider in body
-        .colliders()
-        .iter()
-        .filter_map(|handle| colliders.get(*handle))
-    {
-        let aabb = collider.compute_aabb();
-        lo = lo.min(Vec3::new(aabb.mins.x, aabb.mins.y, aabb.mins.z));
-        hi = hi.max(Vec3::new(aabb.maxs.x, aabb.maxs.y, aabb.maxs.z));
-    }
-    if !lo.cmple(hi).all() {
-        return None;
-    }
-    let corners = [
-        Vec3::new(lo.x, lo.y, lo.z),
-        Vec3::new(hi.x, lo.y, lo.z),
-        Vec3::new(lo.x, hi.y, lo.z),
-        Vec3::new(hi.x, hi.y, lo.z),
-        Vec3::new(lo.x, lo.y, hi.z),
-        Vec3::new(hi.x, lo.y, hi.z),
-        Vec3::new(lo.x, hi.y, hi.z),
-        Vec3::new(hi.x, hi.y, hi.z),
-    ];
-    let densities = corners.map(&density_at);
-    let mut submerged = 0u32;
-    let mut sum = Vec3::ZERO;
-    let mut density_sum = 0.0;
-    // La plus haute hauteur à laquelle un coin est dans le fluide.
-    let mut waterline = f32::NEG_INFINITY;
-    for (corner, density) in corners.iter().zip(densities.iter()) {
-        if let Some(density) = density {
-            submerged += 1;
-            sum += *corner;
-            density_sum += density;
-            waterline = waterline.max(corner.y);
-        }
-    }
-    if submerged == 0 {
-        return None;
-    }
-    // Les coins pris dans un solide sous cette hauteur baignent dans le fluide des autres.
-    let fluid_density = density_sum / submerged as f32;
-    for (corner, density) in corners.iter().zip(densities.iter()) {
-        if density.is_none() && corner.y <= waterline && in_solid(*corner) {
-            submerged += 1;
-            sum += *corner;
-            density_sum += fluid_density;
-        }
-    }
-    // V_immergé est une part du volume du corps, celui de ses colliders — non de son AABB,
-    // qui le dépasse dès qu'il tourne (jusqu'à √3³ ≈ 5,2 fois pour un cube) : la prendre
-    // pour lui fait jaillir un corps de la densité du fluide. Calculé une fois un coin
-    // immergé, pour qu'un corps hors de l'eau n'en paie rien.
-    let volume: f32 = body
-        .colliders()
-        .iter()
-        .filter_map(|handle| colliders.get(*handle))
-        .map(Collider::volume)
-        .sum();
-    if !(volume > 0.0 && volume.is_finite()) {
-        return None;
-    }
-    Some(Immersion {
-        fraction: submerged as f32 / 8.0,
-        density: density_sum / submerged as f32,
-        centroid: sum / submerged as f32,
-        volume,
-    })
 }
 
 /// Masse effective au contact le long de la normale (§10.7, R-615), en kg.
@@ -4851,6 +5157,185 @@ mod tests {
 
     fn monde() -> PhysicsWorld {
         PhysicsWorld::new(PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration valide"))
+    }
+
+    /// Lance une bille en vol libre, sans gravité, de `elan` m/s de plus, et rend sa vitesse après un pas : celle que
+    /// la borne lui laisse.
+    fn vitesse_apres_un_elan(world: &mut PhysicsWorld, id: BodyId, elan: f32) -> f32 {
+        let masse = world.body_mass(id).expect("corps");
+        world.apply_impulse(id, Vec3::new(masse * elan, 0.0, 0.0), Vec3::ZERO, false);
+        let lancee = world.velocity(id).expect("corps").length();
+        let pas = world.advance(1.0 / 60.0);
+        let vitesse = world.velocity(id).expect("corps").length();
+        eprintln!("élan {elan} : masse {masse}, lancée {lancee}, {pas} pas, vitesse {vitesse}");
+        vitesse
+    }
+
+    #[test]
+    fn adr211_d10_la_masse_et_l_inertie_d_une_assembly_reunissent_ses_corps() {
+        let mut world = monde();
+        let assembly = Handle::new(8, 1);
+        let mut ids = Vec::new();
+        for x in [-1.0, 1.0] {
+            let id = world
+                .add_body(
+                    BodyKind::Dynamic,
+                    Vec3::new(x, 0.0, 0.0),
+                    Quat::IDENTITY,
+                    Shape::Ball { radius: 0.5 },
+                )
+                .expect("corps");
+            world.set_body_identity(id, assembly, 0);
+            ids.push(id);
+        }
+        let m = world.body_mass(ids[0]).expect("masse");
+        let (mass, centre, inertia) = world
+            .assembly_mass_properties(assembly)
+            .expect("l'assembly a des corps");
+        assert!((mass - 2.0 * m).abs() < 1.0e-5, "{mass}");
+        assert!(centre.length() < 1.0e-5, "{centre}");
+        // Deux boules de rayon 0,5 à ±1 sur x : 2·(2/5·m·r²) sur l'axe x, plus 2·m·1² sur les deux autres.
+        let propre = 0.4 * m * 0.25;
+        assert!(
+            (inertia.x_axis.x - 2.0 * propre).abs() < 1.0e-4,
+            "{inertia}"
+        );
+        assert!(
+            (inertia.y_axis.y - 2.0 * (propre + m)).abs() < 1.0e-4,
+            "{inertia}"
+        );
+        assert!(
+            (inertia.z_axis.z - 2.0 * (propre + m)).abs() < 1.0e-4,
+            "{inertia}"
+        );
+        assert!(
+            inertia.x_axis.y.abs() < 1.0e-5 && inertia.y_axis.z.abs() < 1.0e-5,
+            "{inertia}"
+        );
+        assert!(world.assembly_mass_properties(Handle::new(9, 1)).is_none());
+    }
+
+    #[test]
+    fn adr211_d10_imposer_la_vitesse_d_une_assembly_respecte_ses_bornes() {
+        let mut world = monde();
+        world.set_gravity(Vec3::ZERO);
+        let id = world
+            .add_body(
+                BodyKind::Dynamic,
+                Vec3::ZERO,
+                Quat::IDENTITY,
+                Shape::Ball { radius: 0.5 },
+            )
+            .expect("corps");
+        let assembly = Handle::new(6, 1);
+        world.set_body_identity(id, assembly, 0);
+        assert!(world.set_assembly_velocity(assembly, Some(Vec3::new(12.0, 0.0, -5.0)), None));
+        assert_eq!(world.velocity(id), Some(Vec3::new(12.0, 0.0, -5.0)));
+        assert!(world.set_assembly_velocity(assembly, None, Some(Vec3::new(0.0, 2.0, 0.0))));
+        assert_eq!(
+            world.velocity(id),
+            Some(Vec3::new(12.0, 0.0, -5.0)),
+            "la linéaire gardée"
+        );
+        assert_eq!(world.angular_velocity(id), Some(Vec3::new(0.0, 2.0, 0.0)));
+        // Le plafond : 300 m/s par défaut (R-180), puis la vitesse maximale réglée.
+        assert!(world.set_assembly_velocity(assembly, Some(Vec3::new(1000.0, 0.0, 0.0)), None));
+        assert!((world.velocity(id).expect("corps").length() - 300.0).abs() < 1.0e-3);
+        assert!(world.set_assembly_speed_limit(assembly, 50.0));
+        assert!(world.set_assembly_velocity(assembly, Some(Vec3::new(1000.0, 0.0, 0.0)), None));
+        assert!((world.velocity(id).expect("corps").length() - 50.0).abs() < 1.0e-3);
+        assert!(world.set_assembly_velocity(assembly, None, Some(Vec3::new(0.0, 500.0, 0.0))));
+        assert!(
+            (world.angular_velocity(id).expect("corps").length() - DEFAULT_MAX_ANGULAR_VEL).abs()
+                < 1.0e-3
+        );
+        // Refus : non fini, assembly inconnue.
+        assert!(!world.set_assembly_velocity(assembly, Some(Vec3::NAN), None));
+        assert!(!world.set_assembly_velocity(Handle::new(9, 1), Some(Vec3::ONE), None));
+    }
+
+    #[test]
+    fn adr211_d6_la_borne_lineaire_d_une_assembly_se_regle_a_chaud_l_angulaire_gardee() {
+        let mut world = monde();
+        world.set_gravity(Vec3::ZERO);
+        let id = world
+            .add_body(
+                BodyKind::Dynamic,
+                Vec3::ZERO,
+                Quat::IDENTITY,
+                Shape::Ball { radius: 0.5 },
+            )
+            .expect("corps");
+        let assembly = Handle::new(4, 1);
+        world.set_body_identity(id, assembly, 0);
+        // R-180 : sans réglage, 300 m/s.
+        let vitesse = vitesse_apres_un_elan(&mut world, id, 600.0);
+        assert!((vitesse - 300.0).abs() < 1.0e-2, "{vitesse}");
+        // Le plafond interne de `rapier` (400 m/s) reste le sien tant qu'aucune borne ne le dépasse.
+        assert_eq!(
+            world
+                .inner
+                .integration_parameters
+                .normalized_max_linear_velocity,
+            400.0
+        );
+        // CAP-107 : Mach 10, au-delà de la vitesse du son ; `rapier` ne la coupe plus à 400 m/s.
+        assert!(world.set_assembly_speed_limit(assembly, 3400.0));
+        assert_eq!(
+            world
+                .inner
+                .integration_parameters
+                .normalized_max_linear_velocity,
+            3400.0
+        );
+        let vitesse = vitesse_apres_un_elan(&mut world, id, 6000.0);
+        assert!((vitesse - 3400.0).abs() < 1.0e-1, "{vitesse}");
+        assert_eq!(
+            world.velocity_limits(id),
+            (3400.0, DEFAULT_MAX_ANGULAR_VEL),
+            "l'angulaire est gardée"
+        );
+        // Elle redescend aussi : le corps lancé est ramené à la nouvelle borne au pas suivant.
+        assert!(world.set_assembly_speed_limit(assembly, 50.0));
+        world.advance(1.0 / 60.0);
+        assert!((world.velocity(id).expect("corps").length() - 50.0).abs() < 1.0e-3);
+        // Le plafond interne suit les bornes présentes : il redescend avec elles, sans quoi un monde qui a porté un
+        // engin rapide et le monde prédit, qui ne l'a jamais vu, ne simuleraient plus la même chose.
+        assert_eq!(
+            world
+                .inner
+                .integration_parameters
+                .normalized_max_linear_velocity,
+            400.0,
+            "la plus grande borne présente est 50 m/s : le défaut de `rapier`"
+        );
+        assert!(world.set_assembly_speed_limit(assembly, 3400.0));
+        assert!(world.remove_body(id));
+        world.advance(1.0 / 60.0);
+        assert_eq!(
+            world
+                .inner
+                .integration_parameters
+                .normalized_max_linear_velocity,
+            400.0,
+            "le corps retiré n'a plus de borne"
+        );
+        let id = world
+            .add_body(
+                BodyKind::Dynamic,
+                Vec3::ZERO,
+                Quat::IDENTITY,
+                Shape::Ball { radius: 0.5 },
+            )
+            .expect("corps");
+        world.set_body_identity(id, assembly, 0);
+        assert!(world.set_assembly_speed_limit(assembly, 50.0));
+        // Une valeur hors domaine, une assembly inconnue : refusées, rien ne change.
+        assert!(!world.set_assembly_speed_limit(assembly, f32::NAN));
+        assert!(!world.set_assembly_speed_limit(assembly, 0.0));
+        assert!(!world.set_assembly_speed_limit(assembly, f32::INFINITY));
+        assert!(!world.set_assembly_speed_limit(Handle::new(9, 1), 10.0));
+        assert_eq!(world.velocity_limits(id).0, 50.0);
     }
 
     /// Un événement d'un genre et d'une assembly donnés, d'impulsion et de point donnés.

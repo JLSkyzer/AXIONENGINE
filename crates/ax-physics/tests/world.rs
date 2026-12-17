@@ -4,8 +4,8 @@ use ax_math::{DVec3, FloatingOrigin, Quat, Vec3};
 use ax_physics::{
     body_state_flags, check_order, event_data, event_kind, AirEnvironment, BodyBounds,
     BodyCollider, BodyError, BodyId, BodyKind, CollisionGroups, CompoundPart, ConfigError,
-    ContactMaterial, FluidEnvironment, Handle, LiftSurface, PhysicsConfig, PhysicsWorld,
-    SensorMode, Shape, SimMode, SpatialFilter, Stage, NO_MATERIAL,
+    ContactMaterial, EnvironmentZone, FluidEnvironment, Gusts, Handle, LiftSurface, PhysicsConfig,
+    PhysicsWorld, SensorMode, Shape, SimMode, SpatialFilter, Stage, ZoneOp, ZoneShape, NO_MATERIAL,
 };
 
 fn config() -> PhysicsConfig {
@@ -3301,5 +3301,147 @@ fn adr214_la_portance_lit_la_densite_de_l_air_au_point_de_la_surface() {
     assert!(
         (mince / standard - 0.5).abs() < 1.0e-3,
         "un air deux fois moins dense porte deux fois moins ({mince} contre {standard})"
+    );
+}
+
+/// ADR-214 D2 : la vitesse en x d'une boule sans gravité, au repos, après `pas` pas, dans un vent nul sous des rafales,
+/// l'horloge recalée sur `tick`.
+fn pousse_des_rafales(tick: u64, pas: u32, seed: u32) -> [u32; 3] {
+    let mut world = PhysicsWorld::new(config());
+    world.set_gusts(Some(Gusts {
+        amplitude: 8.0,
+        length: 16.0,
+        period: 2.0,
+        vertical: 0.5,
+        seed,
+    }));
+    world.set_env_clock(tick);
+    let voile = world
+        .add_body(
+            BodyKind::Dynamic,
+            Vec3::new(3.0, 70.0, -2.0),
+            Quat::IDENTITY,
+            Shape::Ball { radius: 0.5 },
+        )
+        .unwrap();
+    world.set_gravity_scale(voile, 0.0);
+    world.set_drag(voile, 1.0, 1.0);
+    for _ in 0..pas {
+        world.advance(1.0 / 60.0);
+    }
+    world.velocity(voile).unwrap().to_array().map(f32::to_bits)
+}
+
+#[test]
+fn adr214_les_rafales_poussent_et_se_rejouent_au_meme_tick() {
+    let vitesse = |bits: [u32; 3]| Vec3::from_array(bits.map(f32::from_bits));
+    let a = pousse_des_rafales(1_000, 30, 7);
+    assert!(
+        vitesse(a).length() > 0.0,
+        "un vent nul, mais des rafales : le corps bouge"
+    );
+    assert_eq!(a, pousse_des_rafales(1_000, 30, 7), "même tick, mêmes bits");
+    assert_ne!(
+        a,
+        pousse_des_rafales(1_400, 30, 7),
+        "un autre instant, une autre rafale"
+    );
+    assert_ne!(
+        a,
+        pousse_des_rafales(1_000, 30, 8),
+        "une autre graine, une autre rafale"
+    );
+    // Sans rafales, rien ne bouge : le monde d'avant, au bit près.
+    let mut calme = PhysicsWorld::new(config());
+    let voile = calme
+        .add_body(
+            BodyKind::Dynamic,
+            Vec3::new(3.0, 70.0, -2.0),
+            Quat::IDENTITY,
+            Shape::Ball { radius: 0.5 },
+        )
+        .unwrap();
+    calme.set_gravity_scale(voile, 0.0);
+    calme.set_drag(voile, 1.0, 1.0);
+    calme.set_env_clock(1_000);
+    calme.advance(1.0 / 60.0);
+    assert_eq!(calme.velocity(voile).unwrap(), Vec3::ZERO);
+    // L'horloge avance d'un sous-pas à chaque sous-pas.
+    let mut horloge = PhysicsWorld::new(config());
+    horloge.set_env_clock(20);
+    horloge.advance(1.0 / 60.0);
+    assert!((horloge.gust_time() - (1.0 + 1.0 / 60.0)).abs() < 1e-9);
+}
+
+/// ADR-214 D3, ADR-220 D1 : une boîte autour du point (0, 70, 0), de fondu nul, qui remplace la gravité et ajoute un vent.
+fn zone_lunaire(vent: Vec3) -> EnvironmentZone {
+    EnvironmentZone {
+        shape: ZoneShape::Box {
+            min: DVec3::new(-10.0, 60.0, -10.0),
+            max: DVec3::new(10.0, 80.0, 10.0),
+        },
+        fade: 0.0,
+        wind: Some((vent, ZoneOp::Add)),
+        gravity: Some((Vec3::new(0.0, -1.62, 0.0), ZoneOp::Replace)),
+        air_density: None,
+        air_temperature: None,
+        grip: None,
+        gusts: None,
+    }
+}
+
+#[test]
+fn adr214_une_zone_change_la_gravite_et_le_vent_de_ce_qui_la_traverse() {
+    let chute = |zones: Vec<EnvironmentZone>, x: f32| {
+        let mut world = PhysicsWorld::new(config());
+        world.set_zones(zones);
+        let bille = world
+            .add_body(
+                BodyKind::Dynamic,
+                Vec3::new(x, 70.0, 0.0),
+                Quat::IDENTITY,
+                Shape::Ball { radius: 0.5 },
+            )
+            .unwrap();
+        world.set_drag(bille, 1.0, 1.0);
+        for _ in 0..20 {
+            world.advance(1.0 / 60.0);
+        }
+        world.velocity(bille).unwrap()
+    };
+    let libre = chute(vec![], 0.0);
+    let lune = chute(vec![zone_lunaire(Vec3::new(5.0, 0.0, 0.0))], 0.0);
+    // La gravité de la zone (1,62) plutôt que celle du monde (9,81), et le vent de la zone qui pousse.
+    assert!(
+        lune.y < 0.0 && lune.y > libre.y * 0.3,
+        "chute lunaire {lune}, libre {libre}"
+    );
+    assert!(lune.x > 0.0, "le vent de la zone pousse : {lune}");
+    // Hors de la zone, le monde d'avant, au bit près.
+    let dehors = chute(vec![zone_lunaire(Vec3::new(5.0, 0.0, 0.0))], 100.0);
+    assert_eq!(
+        dehors.to_array().map(f32::to_bits),
+        chute(vec![], 100.0).to_array().map(f32::to_bits)
+    );
+    // Retirée, sa force tombe au sous-pas suivant.
+    let mut world = PhysicsWorld::new(config());
+    world.set_zones(vec![zone_lunaire(Vec3::ZERO)]);
+    let bille = world
+        .add_body(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, 70.0, 0.0),
+            Quat::IDENTITY,
+            Shape::Ball { radius: 0.5 },
+        )
+        .unwrap();
+    world.advance(1.0 / 60.0);
+    world.set_zones(vec![]);
+    let avant = world.velocity(bille).unwrap().y;
+    world.advance(1.0 / 60.0);
+    let apres = world.velocity(bille).unwrap().y;
+    assert!(
+        ((apres - avant) - (-9.81 / 60.0)).abs() < 1e-3,
+        "la gravité du monde revient : {}",
+        apres - avant
     );
 }

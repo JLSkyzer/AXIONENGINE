@@ -2,6 +2,7 @@ package dev.axion.physics;
 
 import java.util.ArrayDeque;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -16,6 +17,9 @@ import java.util.function.Predicate;
  * <p>Le coût d'une création est sa préparation Java, mesurée, plus son coût natif : la durée de la
  * soumission du tick précédent rapportée aux créations qu'elle portait. Les autres commandes du tick y
  * entrent aussi : c'est une majoration, qui ralentit la file sans jamais dépasser le budget.
+ *
+ * <p>Ce qui attend — son sol, sa definition compilée — garde son tour ({@link #requeue}) : arrivé avant, un appui
+ * se crée avant ce qui est posé dessus. Renvoyé en fin de file, il naissait sous un corps déjà tombé à sa place.
  *
  * <p>La part native a aussi son budget, {@code budgets.submit_ns} (R-280, ADR-192 D9) : les créations sont la
  * seule charge de la soumission qui se diffère sans fausser la physique ; les autres commandes partent toujours.
@@ -56,6 +60,25 @@ public final class LoadQueue<T> {
         }
     }
 
+    /**
+     * Remet en file, après {@link #drain}, ce qui attend encore : devant ce que ce tick n'a pas vu, dans son ordre
+     * d'arrivée. Un tick qui n'a rien créé la remet derrière : des attentes plus longues à revoir que le budget
+     * cèdent leur tour, pour que la suite passe.
+     *
+     * @param items ce que ce tick a écarté et qui attend encore, dans l'ordre où la file l'a présenté
+     */
+    public void requeue(List<? extends T> items) {
+        if (createdLastTick == 0) {
+            items.forEach(this::offer);
+            return;
+        }
+        for (int i = items.size() - 1; i >= 0; i--) {
+            if (queued.add(items.get(i))) {
+                waiting.addFirst(items.get(i));
+            }
+        }
+    }
+
     /** {@return le nombre de créations en attente} */
     public int size() {
         return waiting.size();
@@ -78,8 +101,8 @@ public final class LoadQueue<T> {
      * créations. Au-delà, elle s'arrête quand l'élément suivant, à son coût prévu (dernière préparation, plus le
      * coût natif), dépasserait le budget du chargement, ou quand la création suivante ne tiendrait plus dans la
      * soumission. {@code create} rend faux pour ce qui ne se crée pas (retiré, inerte, asset attendu) : sans coût
-     * natif, il ne compte pas parmi les créations du tick ; passé {@value #FLOOR} de ceux-là, le budget du
-     * chargement arrête aussi la file, pour qu'une file d'attentes ne le déborde pas.
+     * natif, il ne compte pas parmi les créations du tick ; passé {@value #FLOOR} de ceux-là, le temps déjà pris
+     * s'il dépasse le budget du chargement arrête aussi la file, pour qu'une file d'attentes ne le déborde pas.
      *
      * @param budgetNs budget du tick, en nanosecondes
      * @param submitBudgetNs {@code budgets.submit_ns}, que la part native des créations ne dépasse pas au-delà
@@ -94,7 +117,8 @@ public final class LoadQueue<T> {
         while (!waiting.isEmpty()) {
             boolean loadOver = spent + lastPrepNs + nativeEstimateNs > budgetNs;
             boolean submitOver = submitBudgetNs > 0 && (created + 1) * nativeEstimateNs > submitBudgetNs;
-            if (created >= FLOOR && (loadOver || submitOver) || skipped >= FLOOR && loadOver) {
+            // Une attente ne coûte rien au natif : seul le temps qu'elle a pris la borne, pas un coût prévu.
+            if (created >= FLOOR && (loadOver || submitOver) || skipped >= FLOOR && spent > budgetNs) {
                 break;
             }
             T item = waiting.pollFirst();

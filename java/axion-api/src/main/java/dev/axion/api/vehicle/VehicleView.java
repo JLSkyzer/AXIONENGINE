@@ -90,6 +90,17 @@ public interface VehicleView {
     }
 
     /**
+     * {@return l'environnement à sa position au début du tick (ADR-214 D3)} : vent (rafales comprises), gravité, densité et
+     * température de l'air, pluie, mouillé et adhérence que les zones des mods y donnent. Au serveur, autoritatif ; au
+     * client qui prédit, celui que le serveur lui a annoncé, zones comprises.
+     *
+     * @throws UnsupportedOperationException si cette vue ne le lit pas
+     */
+    default dev.axion.api.physics.EnvironmentSample environment() {
+        throw new UnsupportedOperationException("environment : cette vue ne lit pas l'environnement");
+    }
+
+    /**
      * {@return son corps racine au début du tick (ADR-204 D5)} : attitude, vitesses dans le monde et dans son repère,
      * altitude, contact avec le monde et immersion. Son {@link BodyView#onGround()} ne dit que le contact du corps ; la
      * source {@code body.on_ground} compte aussi les autres corps et les roues qui portent.
@@ -109,5 +120,26 @@ public interface VehicleView {
      */
     default BodyView body(String name) {
         throw new UnsupportedOperationException("body : cette vue ne lit pas les corps");
+    }
+
+    /**
+     * {@return son équilibre au début du tick (ADR-215 D7)} ; vide si la definition ne déclare pas {@code vehicle.balance},
+     * ou si ce côté ne le connaît pas (un client qui ne le prédit pas, sans source {@code balance.*} affichée). Un
+     * contrôleur qui le remplace pose le paramètre {@code balance.assist} à 0 et son propre couple
+     * ({@link ControllerOutput}).
+     */
+    default java.util.Optional<BalanceView> balance() {
+        double fallen;
+        double target;
+        try {
+            fallen = source("balance.fallen");
+            target = source("balance.lean_target");
+        } catch (IllegalArgumentException | UnsupportedOperationException unknown) {
+            return java.util.Optional.empty();
+        }
+        if (Double.isNaN(fallen) || Double.isNaN(target)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(new BalanceView(fallen > 0.5, target));
     }
 }

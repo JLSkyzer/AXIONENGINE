@@ -19,7 +19,8 @@ import java.util.List;
  *
  * <p><strong>Ce qui existe.</strong> Un paramètre n'existe que si la definition déclare ce qu'il règle : {@link #MASS}
  * si elle déclare {@code physics.mass}, ceux d'un véhicule s'il en est un (ceux des roues s'il en a, ADR-204 D1),
- * la poussée de chaque propulseur ({@link #thrusterMaxThrust}), ceux de la boîte s'il a un groupe
+ * la poussée de chaque propulseur ({@link #thrusterMaxThrust}), ceux de l'équilibre s'il en déclare un
+ * ({@link #BALANCE_ASSIST}, {@link #BALANCE_MAX_TORQUE}), ceux de la boîte s'il a un groupe
  * motopropulseur, et un rapport par rang de {@code gears}. {@link #names()} les donne.
  *
  * <p>Le réglage est sauvegardé avec l'assembly, et part aux joueurs qui la suivent : chacun le recompose sur la
@@ -74,6 +75,16 @@ public interface Parameters {
 
     /** L'appui sur l'essieu arrière, dans l'unité de la definition. */
     String AERO_DOWNFORCE_REAR = "aero.downforce_rear";
+
+    /**
+     * Le facteur du couple de l'équilibre d'un deux-roues (ADR-215 D7), dans [0, 1] : 1 à la fiche ; à 0, plus rien ne le
+     * tient debout, et un contrôleur qui pose son couple ({@code ControllerOutput.torque}) le remplace. Seulement pour une
+     * definition qui déclare {@code vehicle.balance}.
+     */
+    String BALANCE_ASSIST = "balance.assist";
+
+    /** Le couple le plus fort de l'équilibre d'un deux-roues (ADR-215 D7), en N·m. Seulement avec {@code vehicle.balance}. */
+    String BALANCE_MAX_TORQUE = "balance.max_torque";
 
     /**
      * {@return le nom du paramètre d'un rapport de boîte}

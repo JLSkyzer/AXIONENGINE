@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import dev.axion.api.physics.DimensionEnvironment;
 import dev.axion.api.physics.DistanceScale;
+import dev.axion.api.physics.SpeedLimit;
 import dev.axion.asset.AssetSource;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -24,9 +25,13 @@ import java.util.TreeMap;
  * {@code axes} ({@code "horizontal"}, par défaut, ou {@code "all"}), {@code near} et {@code far} (la bande de fondu, 16
  * et 64 blocs) sont facultatifs. Depuis ADR-214 D1, il peut porter aussi {@code environment}, la gravité, le vent et
  * l'air de la dimension ({@link EnvironmentSpec}) ; {@code scale} n'est alors plus obligatoire, mais l'un des deux
- * l'est. Une faute refuse le fichier, nommé, sans toucher aux autres. C'est la plus faible des
+ * l'est. Au {@code schema} 2 (ADR-211 D5), {@code max_speed} donne le plafond de vitesse de la dimension, en m/s : c'est
+ * ainsi qu'une dimension spatiale dit le sien ; il suffit à lui seul. Une faute refuse le fichier, nommé, sans toucher aux autres. C'est la plus faible des
  * trois sources : l'API d'un mod et le fichier de surcharges du serveur l'emportent (ADR-207 Q3). AXION ne lit plus
  * aucun datapack (ADR-162 D10) : ces fichiers viennent du JAR d'un mod, jamais de {@code data/} d'un monde.
+ *
+ * <p>Au {@code schema} 2 (ADR-211 D5), {@code max_speed} donne le plafond de vitesse de la dimension, en m/s : c'est ainsi
+ * qu'une dimension spatiale dit le sien. {@code scale} y devient facultatif ; il faut l'un des deux.
  */
 public final class DimensionScales {
 
@@ -36,26 +41,35 @@ public final class DimensionScales {
     /** Extension des fichiers. */
     public static final String EXTENSION = ".json";
 
-    /** Seule version de format lue. */
+    /** La première version du format : l'échelle des distances (ADR-207 D5). */
     public static final int SCHEMA = 1;
+
+    /** La version qui ajoute le plafond de vitesse, {@code max_speed} (ADR-211 D5). */
+    public static final int SCHEMA_TWO = 2;
 
     private static final Set<String> KEYS = Set.of("schema", "scale", "axes", "near", "far", "environment");
 
-    private static final DimensionScales EMPTY = new DimensionScales(new TreeMap<>(), new TreeMap<>(), List.of());
+    private static final Set<String> KEYS_TWO =
+            Set.of("schema", "scale", "axes", "near", "far", "environment", "max_speed");
+
+    private static final DimensionScales EMPTY =
+            new DimensionScales(new TreeMap<>(), new TreeMap<>(), new TreeMap<>(), List.of());
 
     private final TreeMap<String, DistanceScale> scales;
     private final TreeMap<String, DimensionEnvironment> environments;
+    private final TreeMap<String, Double> speedCaps;
     private final List<String> refusals;
 
     private DimensionScales(TreeMap<String, DistanceScale> scales, TreeMap<String, DimensionEnvironment> environments,
-            List<String> refusals) {
+            TreeMap<String, Double> speedCaps, List<String> refusals) {
         this.scales = scales;
         this.environments = environments;
+        this.speedCaps = speedCaps;
         this.refusals = List.copyOf(refusals);
     }
 
-    /** Ce qu'un fichier règle : l'échelle et l'environnement, l'un ou l'autre {@code null} s'il ne le dit pas. */
-    private record Entry(DistanceScale scale, DimensionEnvironment environment) {}
+    /** Ce qu'un fichier règle : l'échelle, l'environnement et le plafond, {@code null} pour ce qu'il ne dit pas. */
+    private record Setting(DistanceScale scale, DimensionEnvironment environment, Double maxSpeed) {}
 
     /** {@return un registre vide, avant tout rechargement} */
     public static DimensionScales empty() {
@@ -71,16 +85,20 @@ public final class DimensionScales {
     public static DimensionScales load(AssetSource source) {
         TreeMap<String, DistanceScale> scales = new TreeMap<>();
         TreeMap<String, DimensionEnvironment> environments = new TreeMap<>();
+        TreeMap<String, Double> speedCaps = new TreeMap<>();
         List<String> refusals = new ArrayList<>();
         for (String location : source.list()) {
             try {
                 String id = idOf(location);
-                Entry entry = entry(source.read(location));
-                if (entry.scale() != null) {
-                    scales.put(id, entry.scale());
+                Setting setting = setting(source.read(location));
+                if (setting.scale() != null) {
+                    scales.put(id, setting.scale());
                 }
-                if (entry.environment() != null) {
-                    environments.put(id, entry.environment());
+                if (setting.environment() != null) {
+                    environments.put(id, setting.environment());
+                }
+                if (setting.maxSpeed() != null) {
+                    speedCaps.put(id, setting.maxSpeed());
                 }
             } catch (DefinitionException refusal) {
                 refusals.add(refusal.codeName() + " " + location + " — " + refusal.path() + " : "
@@ -89,7 +107,7 @@ public final class DimensionScales {
                 refusals.add("E-7001 " + location + " — illisible : " + failure.getMessage());
             }
         }
-        return new DimensionScales(scales, environments, refusals);
+        return new DimensionScales(scales, environments, speedCaps, refusals);
     }
 
     /** {@return l'échelle de chaque dimension réglée, par {@code <ns>:<chemin>}, triées} */
@@ -102,31 +120,44 @@ public final class DimensionScales {
         return Collections.unmodifiableMap(environments);
     }
 
+    /** {@return le plafond de vitesse de chaque dimension réglée, en m/s, par {@code <ns>:<chemin>} (ADR-211 D5)} */
+    public Map<String, Double> speedCaps() {
+        return Collections.unmodifiableMap(speedCaps);
+    }
+
     /** {@return les fichiers refusés, nommés} */
     public List<String> refusals() {
         return refusals;
     }
 
-    private static Entry entry(byte[] content) throws DefinitionException {
+    private static Setting setting(byte[] content) throws DefinitionException {
         JsonElement parsed = StrictJson.parse(content);
         if (!parsed.isJsonObject()) {
             throw DefinitionException.invalid("$", "un réglage de dimension est un objet JSON");
         }
         JsonObject root = parsed.getAsJsonObject();
-        for (Map.Entry<String, JsonElement> member : root.entrySet()) {
-            if (!KEYS.contains(member.getKey())) {
-                throw DefinitionException.invalid(StrictJson.member("$", member.getKey()),
-                        "champ inconnu ; admis : " + String.join(", ", new java.util.TreeSet<>(KEYS)));
-            }
-        }
         JsonElement schema = root.get("schema");
         if (schema == null) {
             throw DefinitionException.invalid("$.schema", "champ obligatoire");
         }
-        if (!(schema instanceof JsonPrimitive primitive) || !primitive.isNumber()
-                || primitive.getAsBigDecimal().compareTo(BigDecimal.valueOf(SCHEMA)) != 0) {
-            throw DefinitionException.unknownSchema("$.schema", "version " + schema + " inconnue, seule " + SCHEMA
-                    + " est lue");
+        int version;
+        if (schema instanceof JsonPrimitive primitive && primitive.isNumber()
+                && primitive.getAsBigDecimal().compareTo(BigDecimal.valueOf(SCHEMA)) == 0) {
+            version = SCHEMA;
+        } else if (schema instanceof JsonPrimitive primitive && primitive.isNumber()
+                && primitive.getAsBigDecimal().compareTo(BigDecimal.valueOf(SCHEMA_TWO)) == 0) {
+            version = SCHEMA_TWO;
+        } else {
+            throw DefinitionException.unknownSchema("$.schema", "version " + schema + " inconnue, seules " + SCHEMA
+                    + " et " + SCHEMA_TWO + " sont lues");
+        }
+        Set<String> keys = version == SCHEMA ? KEYS : KEYS_TWO;
+        for (Map.Entry<String, JsonElement> member : root.entrySet()) {
+            if (!keys.contains(member.getKey())) {
+                throw DefinitionException.invalid(StrictJson.member("$", member.getKey()),
+                        "champ inconnu du schéma " + version + " ; admis : "
+                                + String.join(", ", new java.util.TreeSet<>(keys)));
+            }
         }
         DimensionEnvironment environment = null;
         if (root.get("environment") != null) {
@@ -136,17 +167,35 @@ public final class DimensionScales {
                 throw DefinitionException.invalid(refusal.path(), refusal.getMessage());
             }
         }
-        double scale = number(root, "scale", Double.NaN);
-        if (Double.isNaN(scale)) {
-            if (environment == null) {
-                throw DefinitionException.invalid("$.scale", "champ obligatoire sans environment");
+        Double maxSpeed = null;
+        if (root.get("max_speed") != null) {
+            maxSpeed = number(root, "max_speed", Double.NaN);
+            if (!SpeedLimit.admits(maxSpeed)) {
+                throw DefinitionException.invalid("$.max_speed", SpeedLimit.describe(maxSpeed));
+            }
+        }
+        boolean scaled = root.get("scale") != null || root.get("axes") != null || root.get("near") != null
+                || root.get("far") != null;
+        if (!scaled && (environment != null || maxSpeed != null)) {
+            return new Setting(null, environment, maxSpeed);
+        }
+        if (root.get("scale") == null) {
+            if (environment == null && maxSpeed == null) {
+                throw DefinitionException.invalid("$.scale", "champ obligatoire sans environment ni max_speed");
             }
             for (String key : List.of("axes", "near", "far")) {
                 if (root.get(key) != null) {
                     throw DefinitionException.invalid("$." + key, "sans scale, rien à régler");
                 }
             }
-            return new Entry(null, environment);
+        }
+        return new Setting(scale(root), environment, maxSpeed);
+    }
+
+    private static DistanceScale scale(JsonObject root) throws DefinitionException {
+        double scale = number(root, "scale", Double.NaN);
+        if (Double.isNaN(scale)) {
+            throw DefinitionException.invalid("$.scale", "champ obligatoire");
         }
         DistanceScale.Axes axes = DistanceScale.Axes.HORIZONTAL;
         if (root.get("axes") != null) {
@@ -160,7 +209,7 @@ public final class DimensionScales {
         double near = number(root, "near", DistanceScale.DEFAULT_NEAR);
         double far = number(root, "far", DistanceScale.DEFAULT_FAR);
         try {
-            return new Entry(new DistanceScale(scale, axes, near, far), environment);
+            return new DistanceScale(scale, axes, near, far);
         } catch (IllegalArgumentException refusal) {
             String message = refusal.getMessage();
             int colon = message.indexOf(" : ");

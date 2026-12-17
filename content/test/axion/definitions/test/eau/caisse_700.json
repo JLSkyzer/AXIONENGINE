@@ -1,0 +1,8 @@
+{
+  "schema": 9,
+  "asset": "axion:models/test/caisse_plate.gltf",
+  "kind": "rigid_object",
+  "physics": {
+    "mass": 1400.0
+  }
+}

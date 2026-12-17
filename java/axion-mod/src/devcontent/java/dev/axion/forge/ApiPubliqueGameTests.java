@@ -432,6 +432,122 @@ public final class ApiPubliqueGameTests {
         });
     }
 
+    /** Fait naître un cube en l'air, au centre du plancher, et attend qu'il soit simulé. */
+    private static Assembly cubeEnLAir(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        return AxionApi.get().assemblies().spawn(helper.getLevel(),
+                new DefinitionRef(new ResourceLocation("axion", "test_cube")),
+                helper.absoluteVec(new Vec3(8.0, DESSUS_DALLE + 6.0, 8.0)), new Quaternionf());
+    }
+
+    /**
+     * ADR-211 D1, D10 : une vitesse maximale forcée et une vitesse imposée dans le même tick — la borne part au natif
+     * avant la vitesse, qui n'est donc pas ramenée aux 300 m/s de R-180.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 100)
+    public static void adr211_LaBorneDuTickPassePremier(GameTestHelper helper) {
+        Assembly cube = cubeEnLAir(helper);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(((AxionEntity) cube.entity()).hasPhysicalBounds(),
+                        "le cube est simulé"))
+                .thenExecute(() -> {
+                    cube.forceMaxSpeed("axion_test:borne", 600.0);
+                    cube.setLinearVelocity(new Vec3(500, 0, 0));
+                })
+                .thenIdle(1)
+                .thenExecute(() -> helper.assertTrue(cube.linearVelocity().length() > 450,
+                        "la borne de 600 m/s valait déjà quand la vitesse de 500 m/s est partie : "
+                                + cube.linearVelocity()))
+                .thenSucceed();
+    }
+
+    /**
+     * ADR-211 D5, T5 : au-delà de 680 m/s, le plafond de la dimension borne même une cause qui force Mach 10 ; relevé par
+     * le mod de la dimension, il laisse passer 1 000 m/s.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 100)
+    public static void adr211_AuDelaDe680LePlafondDeLaDimensionBorne(GameTestHelper helper) {
+        Assembly cube = cubeEnLAir(helper);
+        PhysicsService physique = AxionApi.get().physics();
+        net.minecraft.resources.ResourceKey<Level> dimension = helper.getLevel().dimension();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(((AxionEntity) cube.entity()).hasPhysicalBounds(),
+                        "le cube est simulé"))
+                .thenExecute(() -> {
+                    helper.assertTrue(physique.dimensionSpeedCap(helper.getLevel()).metresPerSecond() == 680,
+                            "le défaut d'une dimension : " + physique.dimensionSpeedCap(helper.getLevel()));
+                    cube.forceMaxSpeed("axion_test:mach10", 3400.0);
+                    cube.setLinearVelocity(new Vec3(1000, 0, 0));
+                })
+                .thenIdle(1)
+                .thenExecute(() -> {
+                    helper.assertTrue(Math.abs(cube.linearVelocity().length() - 680) < 1.0,
+                            "bornée au plafond de la dimension : " + cube.linearVelocity());
+                    helper.assertTrue(cube.speedLimit().source() == dev.axion.api.physics.SpeedLimit.Source.DIMENSION,
+                            "la source dite : " + cube.speedLimit());
+                    physique.setDimensionSpeedCap(dimension, java.util.OptionalDouble.of(5000));
+                    cube.setLinearVelocity(new Vec3(1000, 0, 0));
+                })
+                .thenIdle(1)
+                .thenExecute(() -> {
+                    physique.setDimensionSpeedCap(dimension, java.util.OptionalDouble.empty());
+                    helper.assertTrue(Math.abs(cube.linearVelocity().length() - 1000) < 5.0,
+                            "le plafond relevé laisse passer 1 000 m/s : " + cube.linearVelocity());
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * CAP-114, ADR-211 D10 : la masse, le centre de masse et l'inertie d'une assembly se lisent par l'API ; pour le cube
+     * de test, une boîte pleine, le tenseur est diagonal dans son repère et symétrique ; hors du thread autoritatif, refusé.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 100)
+    public static void adr211_LaMasseEtLInertieSeLisent(GameTestHelper helper) {
+        Assembly cube = cubeEnLAir(helper);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(((AxionEntity) cube.entity()).hasPhysicalBounds(),
+                        "le cube est simulé"))
+                .thenExecute(() -> {
+                    dev.axion.api.physics.MassProperties masse = cube.massProperties().orElseThrow();
+                    helper.assertTrue(masse.mass() > 0, "une masse : " + masse);
+                    helper.assertTrue(masse.centerOfMass().distanceTo(cube.transform().position()) < 1.0,
+                            "le centre de masse est dans le cube : " + masse.centerOfMass());
+                    org.joml.Matrix3dc i = masse.inertia();
+                    helper.assertTrue(i.m00() > 0 && i.m11() > 0 && i.m22() > 0, "une inertie positive : " + i);
+                    helper.assertTrue(Math.abs(i.m01() - i.m10()) < 1e-6 * i.m00(), "symétrique : " + i);
+                    try {
+                        java.util.concurrent.CompletableFuture.supplyAsync(cube::massProperties).join();
+                        helper.fail("lue hors du thread autoritatif sans refus");
+                    } catch (java.util.concurrent.CompletionException refus) {
+                        helper.assertTrue(refus.getCause() instanceof IllegalStateException, "refusée : "
+                                + refus.getCause());
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /** ADR-211 D4 : la vitesse maximale se lit au serveur sur le thread autoritatif, nulle part ailleurs. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 100)
+    public static void adr211_LaVitesseMaximaleSeLitSurLeThreadAutoritatif(GameTestHelper helper) {
+        Assembly cube = cubeEnLAir(helper);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(((AxionEntity) cube.entity()).hasPhysicalBounds(),
+                        "le cube est simulé"))
+                .thenExecute(() -> {
+                    helper.assertTrue(cube.speedLimit().metresPerSecond() == 300, "R-180 : " + cube.speedLimit());
+                    java.util.concurrent.CompletableFuture<Object> ailleurs =
+                            java.util.concurrent.CompletableFuture.supplyAsync(cube::speedLimit);
+                    try {
+                        ailleurs.join();
+                        helper.fail("lue hors du thread autoritatif sans refus");
+                    } catch (java.util.concurrent.CompletionException refus) {
+                        helper.assertTrue(refus.getCause() instanceof IllegalStateException,
+                                "refusée : " + refus.getCause());
+                    }
+                })
+                .thenSucceed();
+    }
+
     @GameTest(template = "test/plancher_16", timeoutTicks = 100)
     public static void cap11_UnModPousseUneAssemblyEtLitSaVitesse(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));

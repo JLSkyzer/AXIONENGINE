@@ -86,6 +86,17 @@ public interface NativeApi {
     }
 
     /**
+     * {@return la masse, le centre de masse et le tenseur d'inertie d'une assembly (ADR-211 D10), ou {@code null}}
+     *
+     * @param context jeton de contexte
+     * @param index rang du handle
+     * @param generation génération du handle
+     */
+    default double[] assemblyMass(long context, int index, int generation) {
+        return null;
+    }
+
+    /**
      * {@return l'implémentation qui appelle la bibliothèque native chargée}
      */
     static NativeApi real() {
@@ -128,6 +139,11 @@ public interface NativeApi {
             @Override
             public dev.axion.bridge.SimClusters clusters(long context, long dimension) {
                 return NativeBridge.clusters(context, dimension);
+            }
+
+            @Override
+            public double[] assemblyMass(long context, int index, int generation) {
+                return NativeBridge.assemblyMass(context, index, generation);
             }
         };
     }

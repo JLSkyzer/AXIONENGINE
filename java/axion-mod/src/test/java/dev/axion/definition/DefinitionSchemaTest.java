@@ -473,14 +473,14 @@ class DefinitionSchemaTest {
     }
 
     @Test
-    @DisplayName("ADR-151 D3 : le schéma 1 reste lu comme avant, sans les champs du schéma 2 ; le 16 est inconnu")
+    @DisplayName("ADR-151 D3 : le schéma 1 reste lu comme avant, sans les champs du schéma 2 ; le 17 est inconnu")
     void schemaUnInchange() {
         DefinitionException friction = refus(root -> at(root, "joints", "0").addProperty("friction", 4.0));
         assertEquals("$.joints[0].friction", friction.path());
         assertTrue(friction.getMessage().contains("clé inconnue du schéma 1"), friction.getMessage());
         assertEquals("$.bodies[0].mass",
                 refus(root -> at(root, "bodies", "0").addProperty("mass", 10.0)).path());
-        DefinitionException quatre = refus(root -> root.addProperty("schema", 16));
+        DefinitionException quatre = refus(root -> root.addProperty("schema", 17));
         assertEquals(DefinitionException.UNKNOWN_SCHEMA, quatre.code());
         assertEquals("$.variables", refus(root -> root.add("variables", new JsonObject())).path(),
                 "les variables n'existent qu'au schéma 3");
@@ -1308,7 +1308,7 @@ class DefinitionSchemaTest {
     }
 
     @Test
-    @DisplayName("ADR-214 D1 : au schéma 15, env.* et body.airspeed|angle_of_attack|sideslip existent ; au 13, refusés")
+    @DisplayName("ADR-214 D1 : au schéma 15, env.* et body.airspeed|angle_of_attack|sideslip existent ; au 14, refusés")
     void lesSourcesDeLAirAuSchema15() {
         String piste = "{\"node\": \"body\", \"channel\": \"rotation\", \"axis\": \"x\", \"source\": \"%s\"}";
         for (String source : List.of("env.wind_x", "env.wind_y", "env.wind_z", "env.wind_speed", "env.air_density",

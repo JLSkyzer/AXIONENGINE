@@ -55,6 +55,13 @@ public record DimensionScaleMessage(String dimension, DistanceScale scale, Envir
             writer.f32((float) air.density()).f32((float) air.referenceY()).f32((float) air.scaleHeight())
                     .f32((float) air.temperature());
         }
+        // ADR-214 D2 (AXION-32) : les rafales.
+        DimensionEnvironment.Gusts gusts = environment.gusts();
+        writer.u8(gusts == null ? 0 : 1);
+        if (gusts != null) {
+            writer.f32((float) gusts.amplitude()).f32((float) gusts.length()).f32((float) gusts.period())
+                    .f32((float) gusts.vertical()).i32(gusts.seed());
+        }
         return writer.toByteArray();
     }
 
@@ -95,12 +102,19 @@ public record DimensionScaleMessage(String dimension, DistanceScale scale, Envir
             }
             DimensionEnvironment.Air air = hasAir == 0 ? null
                     : new DimensionEnvironment.Air(reader.f32(), reader.f32(), reader.f32(), reader.f32());
+            int hasGusts = reader.u8();
+            if (hasGusts > 1) {
+                throw new MalformedPacketException("drapeau de rafales " + hasGusts + ", 0 ou 1 attendu");
+            }
+            DimensionEnvironment.Gusts gusts = hasGusts == 0 ? null
+                    : new DimensionEnvironment.Gusts(reader.f32(), reader.f32(), reader.f32(), reader.f32(), reader.i32());
             reader.expectEnd();
             // Les bornes de l'API : une gravité ou un vent au-delà sont refusés comme au serveur.
-            DimensionEnvironment bounded = new DimensionEnvironment(gravity, wind, air);
+            DimensionEnvironment bounded = new DimensionEnvironment(gravity, wind, air, gusts);
             return new DimensionScaleMessage(dimension,
                     new DistanceScale(scale, axes == 1 ? DistanceScale.Axes.ALL : DistanceScale.Axes.HORIZONTAL, near,
-                            far), new EnvironmentTable.Resolved(bounded.gravity(), bounded.wind(), bounded.air()));
+                            far), new EnvironmentTable.Resolved(bounded.gravity(), bounded.wind(), bounded.air(),
+                            bounded.gusts()));
         } catch (IllegalArgumentException refused) {
             throw new MalformedPacketException(refused.getMessage());
         }

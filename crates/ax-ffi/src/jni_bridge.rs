@@ -37,17 +37,18 @@ use jni::sys::{jdouble, jint, jlong, JNI_ERR, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM, NativeMethod};
 
 use crate::abi::{
-    axion_abi_version, axion_assembly_raycast, axion_asset_cancel, axion_asset_compile,
-    axion_asset_diagnostics, axion_asset_geometry, axion_asset_load, axion_asset_materials,
-    axion_asset_poll, axion_asset_texture, axion_asset_unload, axion_asset_warnings,
-    axion_box_touches_assembly, axion_buffer_acquire, axion_buffer_release,
+    axion_abi_version, axion_assembly_mass, axion_assembly_raycast, axion_asset_cancel,
+    axion_asset_compile, axion_asset_diagnostics, axion_asset_geometry, axion_asset_load,
+    axion_asset_materials, axion_asset_poll, axion_asset_texture, axion_asset_unload,
+    axion_asset_warnings, axion_box_touches_assembly, axion_buffer_acquire, axion_buffer_release,
     axion_collide_box_definition, axion_debug_fill, axion_definition_compile,
     axion_definition_remove, axion_det_profile, axion_init, axion_last_error, axion_metrics_export,
     axion_net_compress, axion_net_decompress, axion_render_debug, axion_render_prepare,
     axion_render_release, axion_set_quality, axion_shutdown, axion_sim_cancel, axion_sim_clusters,
     axion_sim_collect, axion_sim_submit, AxionBufferInfo, AxionCollectResult, AxionDetProfile,
-    AxionRenderResult, AXION_BOX_INPUT, AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT,
-    AXION_COLLIDE_POSE, AXION_E_INVALID_BUFFER, AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
+    AxionRenderResult, ASSEMBLY_MASS_VALUES, AXION_BOX_INPUT, AXION_COLLIDE_INPUT,
+    AXION_COLLIDE_OUTPUT, AXION_COLLIDE_POSE, AXION_E_INVALID_BUFFER, AXION_OK, AXION_RAY_INPUT,
+    AXION_RAY_OUTPUT,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::quality::QualityProfile;
@@ -128,6 +129,11 @@ fn register(vm: &JavaVM) -> Result<(), jni::errors::Error> {
             name: "simClusters".into(),
             sig: "(JJ[B)I".into(),
             fn_ptr: jni_sim_clusters as *mut c_void,
+        },
+        NativeMethod {
+            name: "assemblyMass".into(),
+            sig: "(JII[D)I".into(),
+            fn_ptr: jni_assembly_mass as *mut c_void,
         },
         NativeMethod {
             name: "assetCompile".into(),
@@ -389,6 +395,43 @@ extern "system" fn jni_metrics_export(
         }
     }
     jint::try_from(needed).unwrap_or(jint::MAX)
+}
+
+/// `NativeBridge.assemblyMass(long, int, int, double[])` (ADR-211 D10, CAP-114) : la masse, le centre de masse et le
+/// tenseur d'inertie d'une assembly, [`ASSEMBLY_MASS_VALUES`] valeurs ; un code d'erreur négatif sinon, rien d'écrit.
+extern "system" fn jni_assembly_mass(
+    env: JNIEnv,
+    _class: JClass,
+    ctx: jlong,
+    index: jint,
+    generation: jint,
+    out: JDoubleArray,
+) -> jint {
+    if out.is_null() {
+        return AXION_E_INVALID_BUFFER;
+    }
+    match env.get_array_length(&out) {
+        Ok(length)
+            if usize::try_from(length).is_ok_and(|length| length >= ASSEMBLY_MASS_VALUES) => {}
+        _ => return AXION_E_INVALID_BUFFER,
+    }
+    let mut values = [0.0 as jdouble; ASSEMBLY_MASS_VALUES];
+    // SAFETY: `values` est local et compte `ASSEMBLY_MASS_VALUES` valeurs.
+    let code = unsafe {
+        axion_assembly_mass(
+            ctx as u64,
+            index as u32,
+            generation as u32,
+            values.as_mut_ptr(),
+        )
+    };
+    if code != AXION_OK {
+        return code;
+    }
+    match env.set_double_array_region(&out, 0, &values) {
+        Ok(()) => AXION_OK,
+        Err(_) => AXION_E_INVALID_BUFFER,
+    }
 }
 
 /// `NativeBridge.simClusters(long, long, byte[])` (ADR-207 D6).

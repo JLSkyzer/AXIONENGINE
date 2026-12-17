@@ -335,17 +335,59 @@ public record AssemblyState(
     /**
      * Les vitesses, en pas de {@link Quantization}.
      *
+     * <p>Une vitesse linéaire dont une composante dépasse {@link Quantization#MAX_LINEAR_VELOCITY} (ADR-211 D7, CAP-107)
+     * garde ses trois composantes en {@code float} dans {@code wx, wy, wz} ; ses pas, eux, sont bornés. Sinon, les trois
+     * valent NaN — l'égalité des records les compare par {@link Float#compare}, si bien que deux vitesses ordinaires
+     * égales le restent.
+     *
      * @param lx vitesse linéaire x
      * @param ly vitesse linéaire y
      * @param lz vitesse linéaire z
      * @param ax vitesse angulaire x
      * @param ay vitesse angulaire y
      * @param az vitesse angulaire z
+     * @param wx vitesse linéaire x au-delà de la pleine échelle, en m/s ; NaN sinon
+     * @param wy idem pour y
+     * @param wz idem pour z
      */
-    public record Velocity(short lx, short ly, short lz, short ax, short ay, short az) {
+    public record Velocity(short lx, short ly, short lz, short ax, short ay, short az, float wx, float wy, float wz) {
 
         /** Au repos. */
         public static final Velocity ZERO = new Velocity((short) 0, (short) 0, (short) 0, (short) 0, (short) 0, (short) 0);
+
+        /**
+         * Une vitesse dans la pleine échelle des pas.
+         *
+         * @param lx vitesse linéaire x
+         * @param ly vitesse linéaire y
+         * @param lz vitesse linéaire z
+         * @param ax vitesse angulaire x
+         * @param ay vitesse angulaire y
+         * @param az vitesse angulaire z
+         */
+        public Velocity(short lx, short ly, short lz, short ax, short ay, short az) {
+            this(lx, ly, lz, ax, ay, az, Float.NaN, Float.NaN, Float.NaN);
+        }
+
+        /** {@return vrai si la vitesse linéaire porte ses composantes au-delà de la pleine échelle (ADR-211 D7)} */
+        public boolean wide() {
+            return !Float.isNaN(wx);
+        }
+
+        /**
+         * {@return la même vitesse, la vitesse linéaire large posée}
+         *
+         * @param linear les trois composantes, en m/s
+         */
+        public Velocity withWide(float[] linear) {
+            return new Velocity(lx, ly, lz, ax, ay, az, linear[0], linear[1], linear[2]);
+        }
+
+        /** {@return la vitesse linéaire, en m/s : la large si elle est portée, sinon celle des pas} */
+        public float[] linear() {
+            return wide() ? new float[] {wx, wy, wz}
+                    : new float[] {Quantization.linear(lx), Quantization.linear(ly), Quantization.linear(lz)};
+        }
     }
 
     /**
@@ -1875,6 +1917,11 @@ public record AssemblyState(
         Velocity velocity = new Velocity(
                 Quantization.linear(linear[0]), Quantization.linear(linear[1]), Quantization.linear(linear[2]),
                 Quantization.angular(angular[0]), Quantization.angular(angular[1]), Quantization.angular(angular[2]));
+        if (Float.isFinite(linear[0]) && Float.isFinite(linear[1]) && Float.isFinite(linear[2])
+                && Quantization.beyondLinearScale(linear)) {
+            // ADR-211 D7 : au-delà de la pleine échelle des pas, la vitesse garde ses composantes entières.
+            velocity = velocity.withWide(linear);
+        }
         Bounds bounds = boundsMin == null || boundsMax == null ? null : new Bounds(
                 Quantization.boundsMin(boundsMin[0]), Quantization.boundsMin(boundsMin[1]),
                 Quantization.boundsMin(boundsMin[2]), Quantization.boundsMax(boundsMax[0]),
@@ -1901,9 +1948,7 @@ public record AssemblyState(
 
     /** {@return la vitesse linéaire, en m/s} */
     public float[] linearVelocity() {
-        return new float[] {
-            Quantization.linear(velocity.lx()), Quantization.linear(velocity.ly()), Quantization.linear(velocity.lz()),
-        };
+        return velocity.linear();
     }
 
     /** {@return la vitesse angulaire, en rad/s} */

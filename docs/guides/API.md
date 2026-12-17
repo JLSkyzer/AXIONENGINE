@@ -85,6 +85,18 @@ Un contrôleur, lui, agit à chaque tick de simulation. Le limiteur de vitesse d
 --8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSpeedLimiter.java:register"
 ```
 
+## Retrouver une assembly, imposer sa vitesse
+
+Au serveur (R-1755), `AxionApi.get().assemblies().byId(uuid)` retrouve une assembly chargée par son `id()`, dans
+n'importe quel monde, et `all(level)` énumère celles d'un monde (CAP-114, [ADR-211](../decisions/ADR-211.md) D10).
+`assembly.setLinearVelocity(vitesse)` et `setAngularVelocity(rotation)` imposent sa vitesse au prochain pas, en repère
+monde ; elle reste bornée par `assembly.speedLimit()` — la vitesse maximale effective, que `forceMaxSpeed(cause, m/s)`
+règle au nom d'un mod (voir `PHYSICS.md`, « La vitesse maximale ») — et par 100 rad/s pour la rotation. Les joueurs la
+reçoivent dans le snapshot suivant. `assembly.massProperties()` lit ce que le moteur simule au dernier pas, ses corps
+dynamiques réunis : la masse en kg, le centre de masse en coordonnées du monde et le tenseur d'inertie autour de lui,
+dans le repère du monde (vide tant que l'assembly n'est pas simulée). `speedLimit()` et `massProperties()` se lisent au
+serveur sur le thread autoritatif.
+
 ## Ranger ses véhicules dans son onglet
 
 AXION montre déjà chaque véhicule chargé dans son onglet « Véhicules AXION ». Un mod qui les veut avec ses autres objets
@@ -143,7 +155,7 @@ Déclarer du contenu et lire ce qui est chargé.
 | `ContentProvider` | interface | `@Experimental` | Le contenu d'un mod, tel qu'il le déclare à AXION. |
 | `ContentQuery` | interface | `@Experimental` | Ce qu'AXION a fait du contenu enregistré : quelles definitions sont chargées, et pourquoi une autre a été refusée. |
 | `ContentRegistrar` | interface | `@Experimental` | Ce que reçoit un `ContentProvider` : le moyen de déclarer à AXION le contenu de son mod. |
-| `DefinitionBuilder` | class | `@Experimental` | Le builder d'une definition : une méthode par champ du schéma 15, dont il est généré. |
+| `DefinitionBuilder` | class | `@Experimental` | Le builder d'une definition : une méthode par champ du schéma 16, dont il est généré. |
 | `DefinitionDescription` | record | `@Experimental` | Ce qu'une definition chargée déclare, tel que son document l'écrit : un mod s'y adapte sans lire de fichier. |
 | `DefinitionDocument` | class | `@Experimental` | Une definition construite en Java : le même document qu'un fichier JSON de definition, sous forme d'arbre de valeurs, sans dépendance. |
 | `DefinitionRef` | record | `@Stable` | Référence à une definition data-driven, par son identifiant. |
@@ -191,6 +203,7 @@ Les véhicules : état, conduite, contrôleurs.
 | Type | Genre | Stabilité | Rôle |
 |---|---|---|---|
 | `AddonSource` | interface | `@Experimental` | La source procédurale d'un mod (`ContentRegistrar.registerSource`) : au schéma 10, une definition la nomme `<modId>:<nom>` partout où une source se nomme — pistes et portes, jauges et voyants, poids d'une couche —, et `Assembly.source` et `VehicleView.source` la lisent. |
+| `BalanceView` | record | `@Experimental` | L'équilibre d'un deux-roues au début d'un tick : les mêmes valeurs que les sources `balance.fallen` et `balance.lean_target`, typées. |
 | `BodyView` | interface | `@Experimental` | L'état d'un corps d'un véhicule au début d'un tick : ce qu'un contrôleur lit de son attitude, de ses vitesses et de son environnement — les mêmes valeurs que les sources `body.*`, typées. |
 | `ControllerOutput` | interface | `@Experimental` | Ce qu'un contrôleur écrit pour un tick : valable pendant son appel seulement. |
 | `DriverInput` | record | `@Experimental` | Ce qui conduit un véhicule : celle d'un joueur au volant, ou celle qu'un mod pose (`VehicleControl#drive`). |
@@ -217,11 +230,18 @@ Les requêtes physiques.
 |---|---|---|---|
 | `DimensionEnvironment` | record | `@Experimental` | L'environnement d'une dimension : sa gravité, son vent et son air. |
 | `DimensionEnvironmentSetting` | record | `@Experimental` | L'environnement en vigueur dans une dimension, et la source de chacun de ses champs. |
+| `DimensionSpeedCap` | record | `@Experimental` | Le plafond de vitesse en vigueur dans une dimension, et la source qui l'a posé : aucune assembly de la dimension n'y va plus vite, quoi que disent sa definition, le fichier par type ou l'API. |
 | `DistanceScale` | record | `@Experimental` | L'échelle des distances d'une dimension : ce qu'un engin éloigné de tout parcourt en blocs est sa vitesse réelle divisée par `scale()`. |
 | `DistanceScaleSetting` | record | `@Experimental` | Le réglage de l'échelle des distances en vigueur dans une dimension, et la source qui l'a posé. |
+| `EnvironmentSample` | record | `@Experimental` | Ce qu'est l'environnement en un point, à un instant : celui de la dimension, ses rafales et les zones des mods comprises. |
+| `EnvironmentZone` | record | `@Experimental` | Une zone d'environnement qu'un mod déclare dans une dimension : une boîte, une sphère ou toute la dimension, avec un fondu en bord, qui change ce que la physique y lit — vent, rafales, densité et température de l'air, gravité, pluie, mouillé et adhérence du sol. |
+| `EnvironmentZones` | interface | `@Experimental` | Les zones d'environnement d'une dimension, que les mods déclarent : un mod de météo y pose ses orages, un mod de saisons son hiver. |
+| `FluidDensitySetting` | record | `@Experimental` | La masse volumique en vigueur d'un fluide, et la source qui l'a posée. |
+| `MassProperties` | record | `@Experimental` | La masse d'une assembly, ses corps dynamiques réunis : ce que le moteur simule, densités des pièces ou masse déclarée, réglages d'instance compris. |
 | `PhysicsService` | interface | `@Experimental` | Les requêtes physiques d'un mod contre les assemblies : ce que Minecraft ne sait pas voir, leur collision étant faite de leurs formes et non d'une boîte. |
 | `RayExclusion` | enum | `@Experimental` | Ce qu'un rayon traverse quand il exclut une assembly. |
 | `RayHit` | record | `@Experimental` | Ce qu'un rayon a touché. |
+| `SpeedLimit` | record | `@Experimental` | La vitesse maximale effective d'une assembly, et la source qui la donne. |
 
 ### `dev.axion.api.hud`
 

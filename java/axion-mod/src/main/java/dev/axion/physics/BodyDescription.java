@@ -12,8 +12,10 @@ import java.nio.ByteBuffer;
  * <p>Masse, centre de masse et inertie <b>déclarés</b> priment sur ceux que les densités des
  * colliders donnent (R-622) ; non déclarés, ils en viennent : masse {@code 0}, inertie nulle,
  * centre de masse aux trois composantes NaN. Le bloc {@code physics} d'une definition déclare
- * masse, centre de masse, amortissements et CCD ; le reste prend ses défauts — gravité entière,
- * corps endormissable, plafonds de vitesse de R-180.
+ * masse, centre de masse, amortissements, CCD et, au schéma 16, la vitesse maximale ({@code max_speed}, ADR-211 D2) ; le
+ * reste prend ses défauts — gravité entière, corps endormissable, plafond angulaire de R-180. La vitesse maximale
+ * effective, qui compose aussi le fichier de l'administrateur, l'API et le plafond de la dimension, suit par
+ * {@code SET_SPEED_LIMIT} (ADR-211 D6).
  *
  * <p>Sur la frontière : 52 octets en little-endian, dans l'ordre du §3.8, puis 4 octets réservés
  * à zéro ({@link #WIRE_BYTES}).
@@ -113,7 +115,7 @@ public record BodyDescription(
                 physics.has("linear_damping") ? physics.get("linear_damping").getAsFloat() : none.linearDamping(),
                 physics.has("angular_damping") ? physics.get("angular_damping").getAsFloat() : none.angularDamping(),
                 none.gravityScale(),
-                none.maxLinearVel(),
+                (float) SpeedLimits.declared(definition).orElse(none.maxLinearVel()),
                 none.maxAngularVel());
     }
 

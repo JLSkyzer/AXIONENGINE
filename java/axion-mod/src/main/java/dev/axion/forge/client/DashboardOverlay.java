@@ -368,7 +368,8 @@ public final class DashboardOverlay {
                 assembly.sensorState())
                 .withParameters(() -> ProceduralTracks.ParameterValues.of(assembly.parameters()))
                 // ADR-204 D6 : les corps tels qu'ils sont dessinés, et les lectures que le serveur envoie.
-                .withMotion(() -> assembly.seenMotion(shown).withEnvironment(assembly.environmentHere()),
+                .withMotion(() -> assembly.seenMotion(shown).withEnvironment(assembly.environmentHere(),
+                        assembly.environmentTick()),
                         assembly.receivedReadings())
                 .withGazes(SeatAim.gazes(assembly));
     }

@@ -54,6 +54,7 @@ mod query;
 mod scheduler;
 mod sim;
 mod world;
+mod zones;
 
 pub use activity::ActivityReport;
 pub use body::{
@@ -71,8 +72,8 @@ pub use debug::{
 };
 pub use distance_scale::{DistanceScale, DistanceScaleError, ScaleAxes, MAX_DISTANCE_SCALE};
 pub use forces::{
-    air_density_at, det_exp, AirEnvironment, FluidEnvironment, FluidVolume, LiftSurface,
-    STANDARD_AIR_DENSITY,
+    air_density_at, det_exp, AirEnvironment, FluidEnvironment, FluidVolume, Gusts, LiftSurface,
+    ENV_TICK_SECONDS, STANDARD_AIR_DENSITY,
 };
 pub use governor::{DegradationLevel, DegradationTransition, Governor, WINDOW_TICKS};
 pub use groups::{CollisionGroups, GroupError, GroupRegistry, ReservedGroup, GROUP_COUNT};
@@ -96,6 +97,10 @@ pub use world::vehicles::{
 pub use world::{
     AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyReports, CellMaterials, Migrated,
     PhysicsWorld, Pose, RebaseError, TransferError, WorldCounters,
+};
+pub use zones::{
+    sample_zones, EnvironmentZone, ZoneBase, ZoneOp, ZoneSample, ZoneShape, MAX_ZONE_GRAVITY,
+    MAX_ZONE_GRIP, MAX_ZONE_VALUE, MAX_ZONE_WIND,
 };
 
 // §10.7 : les événements sont une structure DM figée dans `ax-model` ; on les

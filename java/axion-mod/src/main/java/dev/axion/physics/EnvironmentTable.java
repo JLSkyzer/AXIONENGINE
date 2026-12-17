@@ -2,6 +2,7 @@ package dev.axion.physics;
 
 import dev.axion.api.physics.DimensionEnvironment;
 import dev.axion.api.physics.DimensionEnvironment.Air;
+import dev.axion.api.physics.DimensionEnvironment.Gusts;
 import dev.axion.api.physics.DimensionEnvironment.Vector;
 import dev.axion.api.physics.DimensionEnvironmentSetting;
 import dev.axion.api.physics.DistanceScaleSetting.Source;
@@ -39,8 +40,14 @@ public final class EnvironmentTable {
      * @param gravity la gravité, en m/s²
      * @param wind le vent, en m/s
      * @param air l'air déclaré, ou {@code null} : l'air standard à toute altitude
+     * @param gusts les rafales (ADR-214 D2), ou {@code null} : aucune
+     * @param zones les zones d'environnement des mods (ADR-214 D3), dans l'ordre où elles s'appliquent
      */
-    public record Resolved(Vector gravity, Vector wind, Air air) {
+    public record Resolved(Vector gravity, Vector wind, Air air, Gusts gusts,
+            java.util.List<dev.axion.api.physics.EnvironmentZone> zones) {
+
+        /** La durée d'un tick du serveur, en secondes : l'horloge des rafales (ADR-214 D2). */
+        public static final double TICK_SECONDS = 1.0 / 20.0;
 
         /**
          * Valide.
@@ -48,10 +55,132 @@ public final class EnvironmentTable {
          * @param gravity la gravité
          * @param wind le vent
          * @param air l'air, ou {@code null}
+         * @param gusts les rafales, ou {@code null}
+         * @param zones les zones, dans leur ordre
          */
         public Resolved {
             Objects.requireNonNull(gravity, "gravity");
             Objects.requireNonNull(wind, "wind");
+            zones = java.util.List.copyOf(zones);
+        }
+
+        /**
+         * Un environnement sans zone.
+         *
+         * @param gravity la gravité
+         * @param wind le vent
+         * @param air l'air, ou {@code null}
+         * @param gusts les rafales, ou {@code null}
+         */
+        public Resolved(Vector gravity, Vector wind, Air air, Gusts gusts) {
+            this(gravity, wind, air, gusts, java.util.List.of());
+        }
+
+        /**
+         * {@return cet environnement, ces zones par-dessus}
+         *
+         * @param value les zones, dans leur ordre
+         */
+        public Resolved withZones(java.util.List<dev.axion.api.physics.EnvironmentZone> value) {
+            return new Resolved(gravity, wind, air, gusts, value);
+        }
+
+        /**
+         * {@return l'environnement en un point à un tick du serveur, rafales et zones comprises (ADR-214 D1 à D3)} Le
+         * calcul du natif, en {@code double} ; la pluie et le mouillé sont le plus fort que les zones donnent, pondéré.
+         *
+         * @param x position x, en blocs du monde
+         * @param y position y
+         * @param z position z
+         * @param tick le tick du serveur ; négatif, les rafales n'y comptent pas
+         */
+        public dev.axion.api.physics.EnvironmentSample sample(double x, double y, double z, long tick) {
+            double time = tick * TICK_SECONDS;
+            Vector base = wind;
+            Vector gust = gusts == null || tick < 0 ? Vector.ZERO : gusts.sample(x, y, z, time);
+            Vector g = gravity;
+            double density = airDensityAt(y);
+            double temperature = airTemperature();
+            double grip = 1;
+            double rain = 0;
+            double wet = 0;
+            for (dev.axion.api.physics.EnvironmentZone zone : zones) {
+                double w = zone.weight(x, y, z);
+                if (w <= 0) {
+                    continue;
+                }
+                if (zone.wind() != null) {
+                    base = apply(zone.wind(), base, w);
+                }
+                if (zone.gusts() != null && tick >= 0) {
+                    Vector z2 = zone.gusts().sample(x, y, z, time);
+                    gust = new Vector(gust.x() + (z2.x() - gust.x()) * w, gust.y() + (z2.y() - gust.y()) * w,
+                            gust.z() + (z2.z() - gust.z()) * w);
+                }
+                if (zone.gravity() != null) {
+                    g = apply(zone.gravity(), g, w);
+                }
+                if (zone.airDensity() != null) {
+                    density = Math.max(0, dev.axion.api.physics.EnvironmentZone.apply(zone.airDensity().operation(),
+                            density, zone.airDensity().value(), w));
+                }
+                if (zone.airTemperature() != null) {
+                    temperature = dev.axion.api.physics.EnvironmentZone.apply(zone.airTemperature().operation(),
+                            temperature, zone.airTemperature().value(), w);
+                }
+                if (zone.grip() != null) {
+                    grip = Math.max(0, Math.min(dev.axion.api.physics.EnvironmentZone.MAX_GRIP,
+                            dev.axion.api.physics.EnvironmentZone.apply(zone.grip().operation(), grip,
+                                    zone.grip().value(), w)));
+                }
+                if (zone.rain() != null) {
+                    rain = Math.max(rain, zone.rain() * w);
+                }
+                if (zone.wet() != null) {
+                    wet = Math.max(wet, zone.wet() * w);
+                }
+            }
+            Vector total = new Vector(base.x() + gust.x(), base.y() + gust.y(), base.z() + gust.z());
+            return new dev.axion.api.physics.EnvironmentSample(x, y, z, total, g, density, temperature, rain, wet, grip);
+        }
+
+        private static Vector apply(dev.axion.api.physics.EnvironmentZone.VectorEffect effect, Vector value,
+                double weight) {
+            dev.axion.api.physics.EnvironmentZone.Operation op = effect.operation();
+            Vector zone = effect.value();
+            return new Vector(dev.axion.api.physics.EnvironmentZone.apply(op, value.x(), zone.x(), weight),
+                    dev.axion.api.physics.EnvironmentZone.apply(op, value.y(), zone.y(), weight),
+                    dev.axion.api.physics.EnvironmentZone.apply(op, value.z(), zone.z(), weight));
+        }
+
+        /**
+         * Un environnement sans rafales.
+         *
+         * @param gravity la gravité
+         * @param wind le vent
+         * @param air l'air, ou {@code null}
+         */
+        public Resolved(Vector gravity, Vector wind, Air air) {
+            this(gravity, wind, air, null);
+        }
+
+        /**
+         * {@return le vent en un point à un tick du serveur, rafale comprise, en m/s}
+         *
+         * @param x position x, en blocs du monde
+         * @param y position y
+         * @param z position z
+         * @param tick le tick du serveur
+         */
+        public Vector windAt(double x, double y, double z, long tick) {
+            if (!zones.isEmpty()) {
+                return sample(x, y, z, tick).wind();
+            }
+            if (gusts == null || tick < 0) {
+                return wind;
+            }
+            Vector gust = gusts.sample(x, y, z, tick * TICK_SECONDS);
+            return new Vector(wind.x() + gust.x(), wind.y() + gust.y(), wind.z() + gust.z());
         }
 
         /**
@@ -83,11 +212,11 @@ public final class EnvironmentTable {
         public SimCommandStream encode(SimCommandStream stream, long nativeDimension) {
             float[] g = {(float) gravity.x(), (float) gravity.y(), (float) gravity.z()};
             float[] w = {(float) wind.x(), (float) wind.y(), (float) wind.z()};
-            if (air == null) {
-                return stream.setDimensionEnv(nativeDimension, g, w, 0f, 0f, false);
-            }
-            return stream.setDimensionEnv(nativeDimension, g, w, 0f, 0f, false, (float) air.density(),
-                    (float) air.referenceY(), (float) air.scaleHeight(), (float) air.temperature());
+            float[] a = air == null ? null : new float[] {(float) air.density(), (float) air.referenceY(),
+                (float) air.scaleHeight(), (float) air.temperature()};
+            float[] r = gusts == null ? null : new float[] {(float) gusts.amplitude(), (float) gusts.length(),
+                (float) gusts.period(), (float) gusts.vertical()};
+            return stream.setDimensionEnv(nativeDimension, g, w, a, r, gusts == null ? 0 : gusts.seed());
         }
     }
 
@@ -157,9 +286,11 @@ public final class EnvironmentTable {
         Vector gravity = null;
         Vector wind = null;
         Air air = null;
+        Gusts gusts = null;
         Source gravitySource = Source.NONE;
         Source windSource = Source.NONE;
         Source airSource = Source.NONE;
+        Source gustsSource = Source.NONE;
         for (Source source : BY_PRIORITY) {
             DimensionEnvironment said = layer.get(source);
             if (said == null) {
@@ -177,9 +308,13 @@ public final class EnvironmentTable {
                 air = said.air();
                 airSource = source;
             }
+            if (gusts == null && said.gusts() != null) {
+                gusts = said.gusts();
+                gustsSource = source;
+            }
         }
-        return new DimensionEnvironmentSetting(new DimensionEnvironment(gravity, wind, air), gravitySource, windSource,
-                airSource);
+        return new DimensionEnvironmentSetting(new DimensionEnvironment(gravity, wind, air, gusts), gravitySource,
+                windSource, airSource, gustsSource);
     }
 
     /**
@@ -192,7 +327,7 @@ public final class EnvironmentTable {
         DimensionEnvironment said = setting(dimension).environment();
         Resolved standard = Resolved.standard(defaultGravity);
         return new Resolved(said.gravity() != null ? said.gravity() : standard.gravity(),
-                said.wind() != null ? said.wind() : standard.wind(), said.air());
+                said.wind() != null ? said.wind() : standard.wind(), said.air(), said.gusts());
     }
 
     /**
@@ -249,6 +384,27 @@ public final class EnvironmentTable {
                 sent.remove(change.getKey());
             }
         }
+    }
+
+    /**
+     * Écrit, pour chaque dimension dont l'environnement résolu porte des rafales, un {@code SET_ENV_CLOCK} au tick du
+     * serveur (ADR-214 D2) : le natif recale leur horloge à chaque tick, et un monde prédit fera de même au tick que
+     * chacun de ses pas représente.
+     *
+     * @param stream les commandes du tick
+     * @param tick le tick du serveur
+     * @param defaultGravity {@code physics.gravity}, en m/s²
+     * @return les dimensions servies
+     */
+    public synchronized java.util.Set<String> encodeClock(SimCommandStream stream, long tick, double defaultGravity) {
+        java.util.Set<String> served = new java.util.TreeSet<>();
+        for (String dimension : layers.keySet()) {
+            if (resolved(dimension, defaultGravity).gusts() != null) {
+                stream.setEnvClock(DimensionId.of(dimension), tick);
+                served.add(dimension);
+            }
+        }
+        return served;
     }
 
     /** Ce qui doit partir : l'environnement résolu de chaque dimension où il diffère de ce que le natif a reçu. */

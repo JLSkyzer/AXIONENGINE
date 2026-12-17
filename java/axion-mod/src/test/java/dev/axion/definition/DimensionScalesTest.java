@@ -30,6 +30,18 @@ class DimensionScalesTest {
     }
 
     @Test
+    @DisplayName("ADR-211 D5 : au schéma 2, max_speed règle le plafond de vitesse, seul ou avec l'échelle")
+    void plafondDeVitesse() {
+        DimensionScales lues = DimensionScales.load(VehicleSpecTest.source(Map.of(
+                "spacemod:axion/dimensions/orbit.json", "{\"schema\": 2, \"max_speed\": 30000}",
+                "spacemod:axion/dimensions/deep.json",
+                "{\"schema\": 2, \"scale\": 1000, \"axes\": \"all\", \"max_speed\": 100000}")));
+        assertTrue(lues.refusals().isEmpty(), lues.refusals().toString());
+        assertEquals(Map.of("spacemod:orbit", 30000.0, "spacemod:deep", 100000.0), lues.speedCaps());
+        assertEquals(java.util.Set.of("spacemod:deep"), lues.scales().keySet(), "max_speed seul ne règle pas l'échelle");
+    }
+
+    @Test
     @DisplayName("R-580 : une faute refuse le fichier, nommé, et laisse les autres")
     void fautes() {
         DimensionScales lues = DimensionScales.load(VehicleSpecTest.source(
@@ -39,7 +51,11 @@ class DimensionScalesTest {
         assertEquals(1, lues.refusals().size());
         assertTrue(lues.refusals().get(0).contains("mauvais.json"), lues.refusals().toString());
         for (String[] cas : new String[][] {
-            {"{\"schema\": 2, \"scale\": 4}", "$.schema"},
+            {"{\"schema\": 3, \"scale\": 4}", "$.schema"},
+            {"{\"schema\": 1, \"max_speed\": 900}", "$.max_speed"},
+            {"{\"schema\": 2, \"max_speed\": 0}", "$.max_speed"},
+            {"{\"schema\": 2, \"max_speed\": \"vite\"}", "$.max_speed"},
+            {"{\"schema\": 2}", "$.scale"},
             {"{\"scale\": 4}", "$.schema"},
             {"{\"schema\": 1}", "$.scale"},
             {"{\"schema\": 1, \"scale\": 0.5}", "$.scale"},

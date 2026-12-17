@@ -13,15 +13,32 @@ Definition of Done (PARTIE 37.3).
 - Un contrôleur de véhicule demande si le véhicule a une variable, `VehicleView.hasVariable(nom)`, comme un paramètre :
   la seule façon de le savoir était de rattraper l'exception de `variable`, qui coûtait de 15 à plus de 100 µs et
   faisait couper le contrôleur (`E-1011`).
+- Des assemblies posées ensemble, dont le sol n'est pas encore bâti, gardent leur ordre de création : l'une pouvait
+  naître après celle qui était posée sur elle (ADR-192, amendement A132).
+- La masse réglée d'une assembly d'un seul corps — un modificateur sur `mass`, ou le carburant d'un réservoir — atteint
+  enfin la physique : elle ne changeait que la valeur lue. Un véhicule au réservoir plein pèse désormais son carburant,
+  et le monde prédit d'un client règle aussi les autres assemblies de l'ensemble (ADR-167, amendement A131).
+- La force latérale des pneus ne dépend plus de l'ordre dans lequel une definition déclare ses roues : les contacts
+  d'un même corps se résolvent ensemble (R-1075, amendement A136). Sur un deux-roues, le rayon d'un virage était de
+  0,53 à 0,69 fois celui que donnent l'angle et l'empattement, ou de 1,35 à 1,65 fois les roues déclarées dans l'autre
+  ordre, et le véhicule prenait de la vitesse en roue libre dans un virage serré ; il est maintenant de 0,91 à 1,00 fois
+  dans les deux ordres. Tous les véhicules à roues en sont touchés, un peu : sur la berline
+  d'essai, le rayon d'un virage lent passe de 8,99 à 9,01 m, une sortie de fosse en différentiel bloqué de 0,665 à
+  0,645 m/s, et dix secondes de slalom finissent 0,57 m plus loin ; le freinage en ligne droite ne change pas.
 - Les roues d'un véhicule se relisent à leur place dans le bloc d'état : depuis la version 9 (ADR-208), le décodeur
   Java les lisait 16 octets trop tôt, et l'affichage prédit comme celui du serveur en était faux.
 
 - Un moteur de joint à `speed` et `target` ensemble passait la lecture et se refusait au natif : il se refuse au
   chargement, à `motor.target`.
 - `animations.<nom>.drives_joint` était accepté et lu par personne : le chargement le dit.
+- Une tuile de collision jugeait un chunk par `hasChunk`, qui répond vrai dès qu'un ticket le demande : sa construction
+  pouvait alors attendre sa génération sur le thread du serveur. Elle demande désormais le chunk complet, et la section
+  reste pleine tant qu'il n'est pas là (R-640).
 - Le bloc d'état du plus gros véhicule à propulseurs n'est plus refusé côté Java (la borne oubliait les 16
   propulseurs).
 - Un propulseur dont la `command` lit le regard d'un autre siège poussait à zéro chez le conducteur qui le prédit.
+- Une caisse légère qui flotte (300 kg/m³) montait et descendait sans fin ; elle se pose : la poussée de l'eau se juge à la
+  pose où le corps est pendant le pas, et non plus au début du pas (ADR-213, tranche 1 bis).
 - Un animal sur la route n'est plus un mur de masse infinie : il faisait pivoter un véhicule de 90 degrés. Un être vivant
   pèse maintenant son volume (`physics.entity_density`, 125 kg/m³ : un cheval 390 kg, un cochon 91 kg), il est poussé, et le
   véhicule n'est dévié qu'à proportion des masses ; poussé, il garde son élan jusqu'à ce que le sol l'arrête. Bateaux, wagonnets, shulkers, boss (tag `axion:immovable`) et mobs à la
@@ -30,11 +47,39 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Poses d'un occupant, tranches 3 et 4 d'ADR-209 (amendements A134 et A135, CAP-80, CAP-101) :
+
+- **Plusieurs poses par siège** (schéma 16) : `seats[].occupant.poses`, d'une à huit poses avec l'inclinaison du buste
+  (`lean`), choisies par une variable par siège que le joueur fait défiler d'une commande ; tous les joueurs voient la
+  pose prise.
+- **Posture de pilote** `ride` : bras vers le guidon, jambes de part et d'autre de la selle. Une cible Mixin cliente de
+  plus, `HumanoidModel.setupAnim`, sans effet hors d'un siège qui la déclare. L'API dit `Seat.Pose.RIDE`.
+
+Occupants penchés, tranche 2 d'ADR-209 (amendement A133, CAP-80) :
+
+- **Le joueur assis penche avec son siège** : roulis, tangage, tonneau et boucle, vu par tous les joueurs, quelle que soit
+  sa vue ; son nom reste droit au-dessus de sa tête. Un siège droit est dessiné comme avant. Sans Mixin.
+- Le joueur local tourne avec le lacet de son siège (et non plus de l'avant du véhicule) ; le lacet d'un siège dressé à la
+  verticale se lit sur son haut.
+
 Vue solidaire, tranche 1 d'ADR-209 (amendement A118, CAP-80) :
 
 - **Assiette d'une vue** : une caméra déclare `attitude` au schéma 15 — `level` (défaut, comme avant) ou `attached` : la
   tête du joueur penche avec son siège, tonneau et boucle compris ; la visée reste au centre de l'écran. Sans Mixin.
 - **Confort** : l'option client `camera.level_horizon` tient l'horizon sur toutes les vues.
+
+Rafales et zones d'un mod, tranche 2 d'ADR-214 (amendement A129, CAP-89, CAP-95, ADR-220 D1) :
+
+- **Rafales** : une dimension déclare `gusts` (`amplitude`, `length`, `period`, `vertical`, `seed`) ; le vent de chaque
+  point en varie dans l'espace et le temps, au tick du serveur, et le client qui prédit retrouve la même rafale.
+- **Zones d'environnement** : un mod déclare des boîtes, des sphères ou toute une dimension
+  (`PhysicsService.environmentZones`) qui changent le vent, les rafales, la gravité, la densité et la température de
+  l'air, l'adhérence du sol, la pluie et le mouillé, par opération (remplacer, ajouter, multiplier), avec un fondu en
+  bord et une priorité. Elles partent aux clients, dont le monde prédit les applique même sans le mod.
+- **Lecture** : `VehicleView.environment()`, `PhysicsService.environmentAt`, `/axion env [<position>]` ; les sources
+  `env.*` et `body.airspeed` comptent rafales et zones.
+- **Réglage** : `physics.environment_max_zones` (64 par défaut) ; au-delà, une zone est refusée en nommant son mod.
+- **Compatibilité** : ABI 62, protocole `AXION-32`. Ni `DEFN`, ni bloc d'état, ni sauvegardes ne changent.
 
 Environnement d'une dimension, tranche 1 d'ADR-214 (amendement A120, CAP-83) :
 
@@ -49,6 +94,16 @@ Environnement d'une dimension, tranche 1 d'ADR-214 (amendement A120, CAP-83) :
   `body.airspeed`, `body.angle_of_attack`, `body.sideslip` ; `/axion dimension` montre l'environnement et ses sources.
 - **Compatibilité** : ABI 59 (`SetDimensionEnv` de 64 octets), protocole `AXION-29`. Ni `DEFN`, ni bloc d'état, ni
   sauvegardes ne changent.
+
+Les deux-roues, tranche 2 d'ADR-215 (amendement A130, CAP-19) :
+
+- **`vehicle.balance` au schéma 16** : un créateur déclare l'équilibre d'un deux-roues dans sa definition ; refusé et
+  nommé sans roue, ou si l'angle de chute n'excède pas l'inclinaison la plus forte. La compilation avertit quand le corps
+  racine touche le sol avant `max_lean`, avec l'angle où il touche.
+- **Réglable et remplaçable** : paramètres `balance.assist` et `balance.max_torque` par instance ; un contrôleur qui
+  pose l'assistance à 0 et son couple remplace l'équilibre.
+- **Lisible** : sources `balance.fallen` et `balance.lean_target` (envoyées aux passagers quand une piste ou une jauge
+  les lit), `VehicleView.balance()` dans l'API.
 
 Les deux-roues, tranche 1 d'ADR-215 (amendement A121, CAP-19), au natif seulement — la definition ne le déclare
 qu'à la tranche 2 :
@@ -66,6 +121,45 @@ Joints commandés, tranche 1 d'ADR-216 (amendement A122, CAP-77) :
   commande par `motor.command` (cible, vitesse, force), lié à des variables, des axes `input.<nom>` ou des sources ; la
   cible d'un servo avance en rampe, un moteur en vitesse arrêté tient sa position. La rampe et la position tenue se
   sauvent (schéma NBT 8). Protocole 29, ABI 60.
+
+L'eau, tranche 1 d'ADR-213 (amendement A124, CAP-18, CAP-62) :
+
+- **Flottaison continue** : un corps flotte au niveau de sa densité relative (une caisse de 300 kg/m³ s'enfonce de 30 %
+  de sa hauteur dans l'eau), au lieu des sauts 0, ½, 1 des huit coins ; une caisse large inclinée se redresse.
+- **Traînée relative à l'eau** et amortissement : un corps dans un fluide est freiné sur ses trois axes et s'arrête, puis
+  s'endort ; le vent ne pousse plus la part immergée. Une eau retirée ou posée réveille les corps qu'elle touchait.
+- **Densité propre à chaque fluide** : la lave (3 000 kg/m³) porte plus que l'eau ; réglable par le serveur
+  (`[fluids."<id>"]` d'`axion-server-overrides.toml`), l'API (`physics().setFluidDensity`) et le contenu d'un mod
+  (`axion/fluids/<chemin>.json`).
+- **ABI 61** (`SET_WORLD_FLUID` porte une densité par boîte) et **protocole** `AXION-31` (`S2C_FluidDensities`) : un
+  client et un serveur d'avant cette version se refusent.
+
+Vitesse maximale réglable, ADR-211 (amendement A125, CAP-107) :
+
+- **Quatre sources, dans l'ordre décidé** : `physics.max_speed` de la definition (schéma 16), la vitesse par type et
+  sous-type de `[vehicle_speeds]` dans `axion-server-overrides.toml` (la definition déclare `category`), la vitesse
+  qu'un mod force par `Assembly.forceMaxSpeed` (la plus petite des causes, sauvegardée dans `axion:vmax`), et le plafond
+  de la dimension, que personne ne dépasse : 680 m/s sans réglage, `max_speed` des réglages de dimension (fichier du
+  serveur, `PhysicsService.setDimensionSpeedCap`, fichier de données au schéma 2).
+- **Natif** : opcode `SET_SPEED_LIMIT`, ABI 62 ; la borne angulaire de R-180 ne change pas.
+- **Réseau** : protocole 32, descripteur 22 ; une vitesse au-delà de 300 m/s voyage entière dans son entrée du
+  snapshot, et le monde prédit reçoit la vitesse maximale effective.
+- **Masse et inertie, CAP-114 (amendement A127)** : `Assembly.massProperties()` rend la masse, le centre de masse et
+  le tenseur d'inertie que le moteur simule (`axion_assembly_mass`).
+- **Relecture d'ADR-211 (amendement A127)** : la borne d'un tick part au natif avant les vitesses imposées du même tick ;
+  chaque membre d'un ensemble prédit reçoit sa vitesse maximale ; `speedLimit()` se lit sur le thread autoritatif ; une
+  vitesse imposée ou une borne illisible en `float` est refusée ; une vitesse large non finie ne casse plus le
+  snapshot ; le plafond interne du solveur redescend avec les bornes présentes.
+- **API, CAP-114 (ADR-220 D2, amendement A126)** : `AssemblyService.byId(UUID)` et `all(Level)`,
+  `Assembly.setLinearVelocity` et `setAngularVelocity` (opcode `SET_ASSEMBLY_VELOCITY`), bornées par la vitesse maximale.
+- **Diagnostic** : `/axion info` dit la vitesse effective, sa source, la catégorie et les causes ; `/axion dimension` le
+  plafond et ses sources.
+
+Chargement de la trajectoire, tranche 1 d'ADR-212 (amendement A128, CAP-35) :
+
+- Un véhicule qu'un joueur pilote fait charger à l'avance les chunks de sa course, virage compris, avec ceux de son
+  ensemble attaché (R-646) ; réglages `[world.trajectory]` d'`axion-server.toml`, `0` pour couper, métriques
+  `axion.world.trajectory.*`.
 
 Clôture d'ADR-208 (amendement A115) :
 

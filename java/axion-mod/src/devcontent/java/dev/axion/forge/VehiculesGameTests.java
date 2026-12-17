@@ -318,6 +318,51 @@ public final class VehiculesGameTests {
     }
 
     /**
+     * CAP-34, ADR-167 D6, ADR-176 D2 : la masse réglée et le carburant pèsent sur le corps que la physique meut, même
+     * pour une assembly d'un seul corps. Trois véhicules en l'air reçoivent la même impulsion : le témoin, le même chargé
+     * de sa propre masse, qui part deux fois moins vite, et celui au réservoir plein — 370 kg au lieu de 340.
+     *
+     * <p>Dans son lot : ajouté au lot par défaut, il en redécoupait les lots de 100.
+     */
+    @GameTest(batch = "masse_reglee", template = "test/plancher_16", timeoutTicks = 200)
+    public static void cap34_LaMasseRegleeEtLeCarburantPesentSurLeCorps(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity temoin = AssembliesDeTest.poser(helper, "axion:test/vehicule",
+                new Vec3(3.0, DESSUS_DALLE + 6.0, 8.0), IDENTITE);
+        AxionEntity charge = AssembliesDeTest.poser(helper, "axion:test/vehicule",
+                new Vec3(8.0, DESSUS_DALLE + 6.0, 8.0), IDENTITE);
+        AxionEntity plein = AssembliesDeTest.poser(helper, "axion:test/vehicule_reservoir",
+                new Vec3(13.0, DESSUS_DALLE + 6.0, 8.0), IDENTITE);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(temoin.hasPhysicalBounds() && charge.hasPhysicalBounds()
+                        && plein.hasPhysicalBounds() && charge.parameters() != null, "les véhicules sont simulés"))
+                .thenExecute(() -> {
+                    charge.parameters().modify(new dev.axion.api.assembly.Modifier("essai:lest",
+                            dev.axion.api.assembly.Parameters.MASS, dev.axion.api.assembly.Modifier.Operation.ADD,
+                            340.0), dev.axion.entity.AssemblyParameters.API);
+                })
+                // Le réglage part au pas physique suivant : l'impulsion vient après lui.
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    for (AxionEntity vehicule : new AxionEntity[] {temoin, charge, plein}) {
+                        ForgeAxionApi.view(vehicule).applyImpulse(new Vec3(0.0, 0.0, 1000.0), null);
+                    }
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    double libre = ForgeAxionApi.view(temoin).linearVelocity().z;
+                    double lourd = ForgeAxionApi.view(charge).linearVelocity().z;
+                    double carburant = ForgeAxionApi.view(plein).linearVelocity().z;
+                    helper.assertTrue(libre > 2.0, "le témoin part : " + libre + " m/s");
+                    helper.assertTrue(Math.abs(lourd / libre - 0.5) < 0.01,
+                            "chargé de sa masse, deux fois moins vite : " + lourd + " m/s contre " + libre);
+                    helper.assertTrue(Math.abs(carburant / libre - 340.0 / 370.0) < 0.01,
+                            "30 kg de carburant : " + carburant + " m/s contre " + libre);
+                })
+                .thenSucceed();
+    }
+
+    /**
      * ADR-176 D3 : le plein par l'API ({@code Assembly.energy().refuel}) et par l'action de contenu {@code refuel} : plein,
      * un réservoir n'accepte rien ; après avoir brûlé, il se remplit jusqu'à sa capacité, et le natif reçoit le plein
      * sans qu'on touche au véhicule.
@@ -859,8 +904,10 @@ public final class VehiculesGameTests {
      * ADR-176 D5 : le mouillé d'un véhicule suit la pluie qu'il reçoit, lue à sa position — ciel visible, biome non froid. À
      * l'air libre il se mouille en {@code physics.wet_rise_seconds} ; sous un toit, au même instant, il reste sec ; sans
      * pluie, il sèche. Un mod lit le mouillé de chacun par {@code VehicleView.wet()} (CAP-20).
+     * Dans son propre batch : la pluie vaut pour toute la dimension, elle mouillerait les essais qui tournent en même
+     * temps ({@link MeteoDesGameTests}).
      */
-    @GameTest(template = "test/plancher", timeoutTicks = 600)
+    @GameTest(template = "test/plancher", batch = "pluie_mouille", timeoutTicks = 600)
     public static void adr176_LaPluieMouilleUnVehiculeALAirLibreEtPasSousUnToit(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
         AxionEntity dehors = AssembliesDeTest.poser(helper, "axion:test/vehicule_pneus",
@@ -909,8 +956,10 @@ public final class VehiculesGameTests {
      * ADR-176 D5, la preuve d'effet : sous la même pluie, le véhicule à l'air libre freine plus mal que son jumeau sous un toit.
      * Les deux prennent la même vitesse (le moteur ne patine pas) ; freinés ensemble, le mouillé garde plus de vitesse au bout
      * du même temps.
+     * Dans son propre batch : la pluie vaut pour toute la dimension, elle mouillerait les essais qui tournent en même
+     * temps ({@link MeteoDesGameTests}).
      */
-    @GameTest(template = "test/plancher_16", timeoutTicks = 900)
+    @GameTest(template = "test/plancher_16", batch = "pluie_freinage", timeoutTicks = 900)
     public static void adr176_SousLaPluieOnFreineMoinsBien(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
         AxionEntity dehors = AssembliesDeTest.poser(helper, "axion:test/vehicule",

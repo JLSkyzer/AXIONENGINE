@@ -1,5 +1,5 @@
 // Fichier généré par `cargo run -p axion-codegen --bin gen_definition_builder` depuis
-// docs/schema/definition-15.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
+// docs/schema/definition-16.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
 // parite_builder échoue s'il diverge du schéma.
 package dev.axion.api.content;
 
@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 15, dont il est généré.
+ * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 16, dont il est généré.
  *
  * <p>Il produit le même document qu'un fichier JSON : {@link #build()} rend un {@link DefinitionDocument}
  * que {@link ContentRegistrar#register} enregistre, que le même schéma valide au chargement et dont
@@ -35,7 +35,7 @@ import java.util.function.Consumer;
 public final class DefinitionBuilder {
 
     /** La version du schéma que ce builder écrit dans le champ {@code schema}. */
-    public static final int SCHEMA = 15;
+    public static final int SCHEMA = 16;
 
     private final Map<String, Object> values = new LinkedHashMap<>();
 
@@ -249,6 +249,18 @@ public final class DefinitionBuilder {
      */
     public DefinitionBuilder carry(boolean value) {
         values.put("carry", value);
+        return this;
+    }
+
+    /**
+     * {@code category}.
+     *
+     * @param config règle l'objet ; rappelée, elle complète le même
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder category(Consumer<Category> config) {
+        Map<String, Object> nested = object(values, "category");
+        Objects.requireNonNull(config, "config").accept(new Category(nested));
         return this;
     }
 
@@ -1559,6 +1571,39 @@ public final class DefinitionBuilder {
          */
         public Camera smoothingMs(double value) {
             values.put("smoothing_ms", value);
+            return this;
+        }
+    }
+
+    /** {@code category}. */
+    @Experimental
+    public static final class Category {
+
+        private final Map<String, Object> values;
+
+        private Category(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code category.subtype}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Category subtype(String value) {
+            values.put("subtype", Objects.requireNonNull(value, "subtype"));
+            return this;
+        }
+
+        /**
+         * {@code category.type}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Category type(String value) {
+            values.put("type", Objects.requireNonNull(value, "type"));
             return this;
         }
     }
@@ -5043,6 +5088,17 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code physics.max_speed} : plus de 0 ; au plus 299792458.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Physics maxSpeed(double value) {
+            values.put("max_speed", value);
+            return this;
+        }
+
+        /**
          * {@code physics.self_collision}.
          *
          * @param value la valeur
@@ -6395,6 +6451,39 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code seats[].occupant.poses[]}. */
+    @Experimental
+    public static final class SeatOccupantPoseChoice {
+
+        private final Map<String, Object> values;
+
+        private SeatOccupantPoseChoice(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code seats[].occupant.poses[].lean} : au moins -60 ; au plus 60.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatOccupantPoseChoice lean(double value) {
+            values.put("lean", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].occupant.poses[].pose} : parmi {@code sit}, {@code stand}, {@code ride}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatOccupantPoseChoice pose(String value) {
+            values.put("pose", Objects.requireNonNull(value, "pose"));
+            return this;
+        }
+    }
+
     /** {@code seats[].occupant}. */
     @Experimental
     public static final class SeatOccupant {
@@ -6417,7 +6506,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code seats[].occupant.pose} : parmi {@code sit}, {@code stand}.
+         * {@code seats[].occupant.pose} : parmi {@code sit}, {@code stand}, {@code ride}.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
@@ -6425,6 +6514,42 @@ public final class DefinitionBuilder {
         public SeatOccupant pose(String value) {
             values.put("pose", Objects.requireNonNull(value, "pose"));
             return this;
+        }
+
+        /**
+         * {@code seats[].occupant.pose_variable} : nom (variable) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatOccupant poseVariable(String value) {
+            values.put("pose_variable", Objects.requireNonNull(value, "pose_variable"));
+            return this;
+        }
+
+        /**
+         * {@code seats[].occupant.poses} : au moins 1 élément ; au plus 8 éléments.
+         *
+         * @param pose le champ obligatoire {@code pose}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatOccupant poseChoice(String pose, Consumer<SeatOccupantPoseChoice> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("pose", Objects.requireNonNull(pose, "pose"));
+            Objects.requireNonNull(config, "config").accept(new SeatOccupantPoseChoice(item));
+            list(values, "poses").add(item);
+            return this;
+        }
+
+        /**
+         * {@code seats[].occupant.poses} : au moins 1 élément ; au plus 8 éléments.
+         *
+         * @param pose le champ obligatoire {@code pose}
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatOccupant poseChoice(String pose) {
+            return poseChoice(pose, item -> { });
         }
 
         /**
@@ -7497,6 +7622,105 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code vehicle.balance}. */
+    @Experimental
+    public static final class VehicleBalance {
+
+        private final Map<String, Object> values;
+
+        private VehicleBalance(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.balance.damping} : au moins 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleBalance damping(double value) {
+            values.put("damping", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.balance.fall_angle} : plus de 0 ; au plus 1.5707963267948966.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleBalance fallAngle(double value) {
+            values.put("fall_angle", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.balance.max_lean} : plus de 0 ; au plus 1.4.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleBalance maxLean(double value) {
+            values.put("max_lean", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.balance.max_torque} : au moins 0 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleBalance maxTorque(double value) {
+            values.put("max_torque", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.balance.parked} : parmi {@code upright}, {@code free}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleBalance parked(String value) {
+            values.put("parked", Objects.requireNonNull(value, "parked"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.balance.response} : plus de 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleBalance response(double value) {
+            values.put("response", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.balance.rest_speed} : au moins 0 ; au plus 50.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleBalance restSpeed(double value) {
+            values.put("rest_speed", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.balance.rider_pitch_torque} : au moins 0 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleBalance riderPitchTorque(double value) {
+            values.put("rider_pitch_torque", value);
+            return this;
+        }
+    }
+
     /** {@code vehicle}. */
     @Experimental
     public static final class Vehicle {
@@ -7505,6 +7729,18 @@ public final class DefinitionBuilder {
 
         private Vehicle(Map<String, Object> values) {
             this.values = values;
+        }
+
+        /**
+         * {@code vehicle.balance}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Vehicle balance(Consumer<VehicleBalance> config) {
+            Map<String, Object> nested = object(values, "balance");
+            Objects.requireNonNull(config, "config").accept(new VehicleBalance(nested));
+            return this;
         }
 
         /**

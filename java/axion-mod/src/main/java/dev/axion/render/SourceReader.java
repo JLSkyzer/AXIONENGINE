@@ -141,5 +141,29 @@ public final class SourceReader {
         public dev.axion.api.vehicle.BodyView body(String name) {
             return SourceReader.this.body(name, frame());
         }
+
+        /**
+         * {@return l'environnement à la position du corps racine à cet instant (ADR-214 D3)}
+         *
+         * @throws UnsupportedOperationException si la trame ne le porte pas
+         */
+        public dev.axion.api.physics.EnvironmentSample environment() {
+            return environmentOf(frame());
+        }
+    }
+
+    /**
+     * {@return l'environnement à la position du corps racine d'une trame (ADR-214 D3)}
+     *
+     * @param frame la trame
+     * @throws UnsupportedOperationException si la trame ne porte ni l'environnement ni la position
+     */
+    static dev.axion.api.physics.EnvironmentSample environmentOf(ProceduralTracks.Frame frame) {
+        Motion motion = frame.motion().get();
+        Motion.Body root = motion.body(0);
+        if (motion.environment() == null || root == null || root.position() == null) {
+            throw new UnsupportedOperationException("environment : la trame ne porte pas l'environnement");
+        }
+        return motion.environmentAt(root.position());
     }
 }

@@ -117,6 +117,8 @@ final class SchemaOne {
                     "on_ground", "in_fluid", "vertical_speed", "altitude", "immersion", "airspeed", "angle_of_attack",
                     "sideslip").since(12)
                     .added(DefinitionRegistry.SCHEMA_FIFTEEN, "airspeed", "angle_of_attack", "sideslip"),
+            // ADR-215 D7 : au schéma 16, l'équilibre d'un deux-roues : tombé (0 ou 1) et l'inclinaison de consigne (rad).
+            fixed("balance", "fallen", "lean_target").since(DefinitionRegistry.SCHEMA_SIXTEEN),
             // ADR-214 D1 : au schéma 15, le vent, la densité et la température de l'air au corps racine.
             fixed("env", "wind_x", "wind_y", "wind_z", "wind_speed", "air_density", "air_temperature")
                     .since(DefinitionRegistry.SCHEMA_FIFTEEN),
@@ -153,6 +155,9 @@ final class SchemaOne {
     /** ADR-208 D1 : les axes d'un siège au plus, et les crans d'un axe. */
     static final int MAX_AXES = 16;
     static final int MAX_DETENTS = 16;
+
+    /** Les poses qu'un occupant peut prendre, au plus (ADR-209 D4). */
+    static final int MAX_POSES = 8;
 
     /** ADR-170 D4 : les ancres d'une jauge sur l'écran. */
     static final Set<String> ANCHORS = ordered("top_left", "top", "top_right", "left", "center", "right",
@@ -206,16 +211,20 @@ final class SchemaOne {
     /** Le schéma 15 : le 14, l'assiette d'une vue (ADR-209), l'air (ADR-214) et les moteurs commandés (ADR-216). */
     static final SchemaNode ROOT_FIFTEEN = root(15);
 
+    /** Le schéma 16 (ADR-209 D4, ADR-211, ADR-215) : le 15, les poses, la catégorie, la vitesse, les deux-roues. */
+    static final SchemaNode ROOT_SIXTEEN = root(16);
+
 
     private SchemaOne() {}
 
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 15
+     * @param version de 1 à 16
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 16 -> ROOT_SIXTEEN;
             case 15 -> ROOT_FIFTEEN;
             case 14 -> ROOT_FOURTEEN;
             case 13 -> ROOT_THIRTEEN;
@@ -282,6 +291,14 @@ final class SchemaOne {
                     .req("joints", new Arr(refers(NameCategory.JOINT), 2, 2, true))
                     .req("ratio", number())
                     .build(), Couplings.MAX));
+        }
+        if (version >= DefinitionRegistry.SCHEMA_SIXTEEN) {
+            // ADR-211 D2 : le type et le sous-type de l'assembly, des mots sans sens pour le moteur ; le fichier de
+            // l'administrateur y cherche la vitesse maximale (D3).
+            root.opt("category", obj()
+                    .req("type", new Text(new TextRule.Word()))
+                    .opt("subtype", new Text(new TextRule.Word()))
+                    .build());
         }
         if (version >= DefinitionRegistry.SCHEMA_TWELVE) {
             // ADR-204 D2 : seize propulseurs au plus ; ce que chaque entraînement admet, et ce qu'ils exigent du véhicule, se
@@ -377,7 +394,23 @@ final class SchemaOne {
                     .build());
             // ADR-167 D9 : les contrôleurs du véhicule, enregistrés par des mods ; qu'ils existent se vérifie avec le
             // registre (DefinitionRegistry), qu'il y ait des roues avec la definition entière (Tuning.check).
-            root.opt("vehicle", obj().opt("controllers", cap(id(), Tuning.MAX_CONTROLLERS)).build());
+            ObjBuilder vehicle = obj().opt("controllers", cap(id(), Tuning.MAX_CONTROLLERS));
+            if (version >= DefinitionRegistry.SCHEMA_SIXTEEN) {
+                // ADR-215 D1 : l'équilibre d'un deux-roues ; qu'il y ait des roues, et fall_angle au-delà de max_lean, se
+                // jugent avec la definition entière (VehicleSpec.checkBalance). Aucune valeur par défaut avant la
+                // calibration en jeu (tranche 3), sauf la béquille et le poids du pilote.
+                vehicle.opt("balance", obj()
+                        .req("max_lean", new Num(0, VehicleSpec.BALANCE_MAX_LEAN, true, false))
+                        .req("fall_angle", new Num(0, Math.PI / 2, true, false))
+                        .req("response", new Num(0, VehicleSpec.BALANCE_MAX_RESPONSE, true, false))
+                        .req("damping", new Num(0, VehicleSpec.BALANCE_MAX_DAMPING, false, false))
+                        .req("max_torque", new Num(0, VehicleSpec.BALANCE_MAX_TORQUE, false, false))
+                        .req("rest_speed", new Num(0, VehicleSpec.BALANCE_MAX_REST_SPEED, false, false))
+                        .opt("parked", oneOf("upright", "free"))
+                        .opt("rider_pitch_torque", new Num(0, VehicleSpec.BALANCE_MAX_TORQUE, false, false))
+                        .build());
+            }
+            root.opt("vehicle", vehicle.build());
         }
         if (version >= 5) {
             // ADR-170 D3 : les vues ; ce que chaque sorte admet, et l'œil dans ±4 m, se vérifient avec la vue entière
@@ -446,7 +479,7 @@ final class SchemaOne {
             // §10.4, ADR-151 D2 : les corps d'une assembly se touchent entre eux.
             physics.opt("self_collision", bool());
         }
-        return physics
+        physics
                 // DM-08 (ADR-130) : masse déclarée dans [0.001, 1e6] kg comme celle d'une part,
                 // amortissements positifs ou nuls ; une valeur hors domaine se refuse ici, avec son
                 // chemin, plutôt qu'à la frontière.
@@ -454,7 +487,12 @@ final class SchemaOne {
                 .opt("center_of_mass", vec3())
                 .opt("linear_damping", new Num(0, Double.POSITIVE_INFINITY, false, false))
                 .opt("angular_damping", new Num(0, Double.POSITIVE_INFINITY, false, false))
-                .opt("ccd", bool())
+                .opt("ccd", bool());
+        if (version >= DefinitionRegistry.SCHEMA_SIXTEEN) {
+            // ADR-211 D2, CAP-107 : la vitesse maximale que le mod donne à son engin, en m/s ; 300 sans (R-180).
+            physics.opt("max_speed", new Num(0, dev.axion.api.physics.SpeedLimit.MAX, true, false));
+        }
+        return physics
                 // R-980 : groupes désignés par nom — un réservé, ou l'identifiant d'un groupe tiers
                 // (axion:collision_group, ADR-132 A1). Le schéma juge la forme, le registre
                 // l'existence ; un nom inconnu se refuse avec son chemin, jamais ignoré.
@@ -835,7 +873,7 @@ final class SchemaOne {
             seat.opt("bindings", cap(binding(commandCount(version)), commandCount(version)));
         }
         if (version >= 7) {
-            seat.opt("occupant", occupant());
+            seat.opt("occupant", occupant(version));
         }
         if (version >= DefinitionRegistry.SCHEMA_FOURTEEN) {
             seat.opt("axes", cap(axis(), MAX_AXES));
@@ -879,12 +917,23 @@ final class SchemaOne {
      * ADR-177 D1, schéma 7 : ce que le siège règle de son occupant. {@code scale} de 0,25 à 4 ; {@code eye} dans le
      * repère du siège, à huit mètres au plus de son point.
      */
-    private static SchemaNode occupant() {
-        return obj()
-                .opt("pose", oneOf("sit", "stand"))
+    private static SchemaNode occupant(int version) {
+        SchemaNode pose = version >= DefinitionRegistry.SCHEMA_SIXTEEN ? oneOf("sit", "stand", "ride")
+                : oneOf("sit", "stand");
+        ObjBuilder occupant = obj()
+                .opt("pose", pose)
                 .opt("scale", new Num(0.25, 4.0, false, false))
-                .opt("eye", new Arr(new Num(-8.0, 8.0, false, false), 3, 3, false))
-                .build();
+                .opt("eye", new Arr(new Num(-8.0, 8.0, false, false), 3, 3, false));
+        if (version >= DefinitionRegistry.SCHEMA_SIXTEEN) {
+            // ADR-209 D4 : les poses que le joueur peut prendre, l'inclinaison de leur buste, et la variable par siège
+            // qui dit la pose prise ; « poses » exclut « pose », jugé dans DefinitionChecker.
+            occupant.opt("poses", new Arr(obj()
+                            .req("pose", pose)
+                            .opt("lean", new Num(-60.0, 60.0, false, false))
+                            .build(), 1, MAX_POSES, true))
+                    .opt("pose_variable", refers(NameCategory.VARIABLE));
+        }
+        return occupant.build();
     }
 
     /**

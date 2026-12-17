@@ -37,7 +37,8 @@ pub mod opcode {
     /// [`super::SetWorldHeightfield`] + `rows × cols × f32`). ADR-117.
     pub const SET_WORLD_HEIGHTFIELD: u32 = 7;
     /// Poser des volumes de fluide du monde (C-38, R-642 ; en-tête
-    /// [`super::SetWorldFluid`] + `box_count × [f32;6]`). ADR-117.
+    /// [`super::SetWorldFluid`] + `box_count × [f32;7]`, la masse volumique en septième). ADR-117,
+    /// ADR-213 D3.
     pub const SET_WORLD_FLUID: u32 = 8;
     /// Retirer la tuile de collision d'une section (payload [`super::RemoveWorldTile`]).
     /// ADR-117.
@@ -116,6 +117,16 @@ pub mod opcode {
     /// La consigne des moteurs de joints d'une assembly ([`super::SetJointMotors`], puis `count`
     /// [`super::JointMotorOrder`]). CAP-77, ADR-216 D3.
     pub const SET_JOINT_MOTORS: u32 = 38;
+    /// La vitesse linéaire maximale de chaque corps d'une assembly ([`super::SetSpeedLimit`]). ADR-211 D6, CAP-107.
+    pub const SET_SPEED_LIMIT: u32 = 39;
+    /// Imposer la vitesse linéaire, angulaire ou les deux d'une assembly ([`super::SetAssemblyVelocity`]). ADR-211 D10,
+    /// CAP-114.
+    pub const SET_ASSEMBLY_VELOCITY: u32 = 40;
+    /// L'horloge des rafales d'une dimension, le tick du serveur ([`super::SetEnvClock`]). ADR-214 D2, CAP-89.
+    pub const SET_ENV_CLOCK: u32 = 41;
+    /// Les zones d'environnement d'une dimension ([`super::SetEnvZones`], puis `count` [`super::EnvZoneDesc`]). ADR-214 D3,
+    /// CAP-95.
+    pub const SET_ENV_ZONES: u32 = 42;
 }
 
 /// Drapeaux d'un [`JointMotorOrder`].
@@ -177,6 +188,16 @@ pub struct JointMotorOrder {
 impl JointMotorOrder {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 20;
+}
+
+/// Ce que [`SetAssemblyVelocity`] impose, champ `flags`.
+pub mod assembly_velocity_flags {
+    /// La vitesse linéaire du corps racine.
+    pub const LINEAR: u32 = 1 << 0;
+    /// La vitesse angulaire.
+    pub const ANGULAR: u32 = 1 << 1;
+    /// Les drapeaux connus.
+    pub const ALL: u32 = LINEAR | ANGULAR;
 }
 
 /// Les formes d'un capteur déclaré, champ `shape` de [`SetSensor`] (ADR-174 D5).
@@ -392,7 +413,7 @@ impl SetVehicleInput {
     pub const BYTES: usize = 48;
 }
 
-/// En-tête de `SET_PARAMETERS` (ADR-167 D6) : 232 octets, puis `gear_count` rapports en `f32`.
+/// En-tête de `SET_PARAMETERS` (ADR-167 D6) : 240 octets, puis `gear_count` rapports en `f32`.
 ///
 /// Chaque champ porte la **valeur effective** d'un paramètre, dans l'unité de la definition, ou **NaN** pour garder
 /// la base : une assembly sans masse déclarée, un véhicule sans moteur, une assembly qui n'est pas un véhicule. Les
@@ -444,6 +465,10 @@ pub struct SetParameters {
     /// `thruster.<nom>.max_thrust` de chaque propulseur, à son rang dans la definition, en newtons (ADR-204 D2). NaN
     /// garde la fiche.
     pub thruster_max_thrust: [f32; super::vehicle::MAX_THRUSTERS],
+    /// `balance.assist`, le facteur du couple de l'équilibre dans [0, 1] (ADR-215 D7). NaN garde la fiche, 1.
+    pub balance_assist: f32,
+    /// `balance.max_torque`, le couple le plus fort de l'équilibre, en N·m (ADR-215 D7). NaN garde la fiche.
+    pub balance_max_torque: f32,
     /// Nombre de rapports qui suivent : celui de la table de la definition, ou 0.
     pub gear_count: u16,
     /// Réservé, à zéro.
@@ -451,11 +476,12 @@ pub struct SetParameters {
 }
 
 impl SetParameters {
-    /// Taille de l'en-tête sur la frontière, en octets : 168, puis la poussée de 16 propulseurs (ADR-204 D2).
-    pub const BYTES: usize = 232;
+    /// Taille de l'en-tête sur la frontière, en octets : 168, puis la poussée de 16 propulseurs (ADR-204 D2), puis
+    /// l'équilibre (ADR-215 D7).
+    pub const BYTES: usize = 240;
 
     /// Rang, dans l'en-tête, du nombre de rapports (`u16`).
-    pub const GEAR_COUNT_OFFSET: usize = 228;
+    pub const GEAR_COUNT_OFFSET: usize = 236;
 }
 
 /// En-tête de `SET_WHEEL_TORQUES` (R-1082, ADR-167 D9) : 12 octets, puis `count` couples en `f32`.
@@ -652,6 +678,8 @@ pub mod dimension_env_flags {
     pub const FLUID_PRESENT: u32 = 1 << 0;
     /// L'air est déclaré (ADR-214 D1) : `air_*` sont significatifs. Sans, l'air standard (1,225 kg/m³) partout.
     pub const AIR_PRESENT: u32 = 1 << 1;
+    /// Les rafales sont déclarées (ADR-214 D2) : `gust_*` sont significatifs. Sans, aucune rafale.
+    pub const GUSTS_PRESENT: u32 = 1 << 2;
 }
 
 /// Les axes de l'échelle des distances, champ `axes` de [`SetDistanceScale`] (ADR-207 D5).
@@ -776,6 +804,50 @@ impl SetPiloted {
     pub const BYTES: usize = 16;
 }
 
+/// Payload de `SET_SPEED_LIMIT` (ADR-211 D6, CAP-107) : 16 octets. La vitesse linéaire maximale, en m/s, de chaque corps
+/// de l'assembly ; leur borne angulaire (R-180) est gardée. Rien ne se réveille. Une valeur non finie, nulle ou négative
+/// est refusée (compte `sanitized`) : Java l'a déjà refusée et nommée.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetSpeedLimit {
+    /// L'assembly.
+    pub handle: Handle,
+    /// La vitesse linéaire maximale, en m/s.
+    pub max_linear: f32,
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl SetSpeedLimit {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+}
+
+/// Payload de `SET_ASSEMBLY_VELOCITY` (ADR-211 D10, CAP-114) : 40 octets. Impose, en repère monde, la vitesse linéaire du
+/// corps racine (m/s) et la vitesse angulaire (rad/s) de l'assembly, selon `flags` ; ce qui n'est pas imposé garde sa
+/// valeur. Chaque corps dynamique de l'assembly reçoit le mouvement rigide qui en découle, `v + ω × r`, borné par ses
+/// limites de R-180 (la vitesse maximale effective d'ADR-211 comprise), et se réveille. Une valeur non finie, ou des
+/// drapeaux inconnus ou nuls, sont refusés (compte `sanitized`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetAssemblyVelocity {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Ce qui est imposé, voir [`assembly_velocity_flags`].
+    pub flags: u32,
+    /// La vitesse linéaire du corps racine, en m/s.
+    pub linear: [f32; 3],
+    /// La vitesse angulaire, en rad/s.
+    pub angular: [f32; 3],
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl SetAssemblyVelocity {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 40;
+}
+
 /// Payload de `SET_FROZEN` (ADR-183 D3) : 16 octets. Une assembly figée est cinématique : rien ne la pousse, elle
 /// porte et bloque ; ses roues et ses moteurs ne tournent pas. Rendue au moteur, elle repart à l'arrêt.
 #[repr(C)]
@@ -841,11 +913,124 @@ pub struct SetDimensionEnv {
     pub air_scale_height: f32,
     /// Température de l'air au niveau de référence, en K (si `AIR_PRESENT`).
     pub air_temperature: f32,
+    /// La plus grande vitesse d'une rafale, en m/s (si `GUSTS_PRESENT`, ADR-214 D2).
+    pub gust_amplitude: f32,
+    /// Le pas du réseau des rafales dans l'espace, en blocs (si `GUSTS_PRESENT`).
+    pub gust_length: f32,
+    /// Le pas du réseau des rafales dans le temps, en s (si `GUSTS_PRESENT`).
+    pub gust_period: f32,
+    /// La part verticale des rafales, de 0 à 1 (si `GUSTS_PRESENT`).
+    pub gust_vertical: f32,
+    /// La graine des rafales (si `GUSTS_PRESENT`).
+    pub gust_seed: u32,
 }
 
 impl SetDimensionEnv {
-    /// Taille sur la frontière, en octets (remplissage compris) : 64 depuis l'air d'ADR-214 D1, 48 avant.
-    pub const BYTES: usize = 64;
+    /// Taille sur la frontière, en octets : 80 depuis les rafales d'ADR-214 D2, 64 depuis l'air de D1, 48 avant.
+    pub const BYTES: usize = 80;
+}
+
+/// Payload de `SET_ENV_CLOCK` (ADR-214 D2) : 16 octets, alignement 8. Le tick du serveur auquel le prochain pas de la
+/// dimension correspond ; le monde prédit d'un client y envoie celui de chaque pas qu'il rejoue.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetEnvClock {
+    /// Dimension visée.
+    pub dimension: u64,
+    /// Le tick du serveur.
+    pub tick: u64,
+}
+
+impl SetEnvClock {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+}
+
+/// En-tête de `SET_ENV_ZONES` (ADR-214 D3) : 16 octets, suivis de `count` [`EnvZoneDesc`]. La liste remplace les zones de
+/// la dimension, dans l'ordre où elles se composent ; `count` nul les retire.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetEnvZones {
+    /// Dimension visée.
+    pub dimension: u64,
+    /// Le nombre de zones qui suivent, au plus [`SetEnvZones::MAX_ZONES`].
+    pub count: u32,
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl SetEnvZones {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+    /// Le plus de zones qu'une commande porte : la borne de la frontière, au-delà de laquelle la commande est refusée.
+    /// Le plafond de jeu, plus bas, est `physics.environment_max_zones`, que Java applique.
+    pub const MAX_ZONES: u32 = 4096;
+}
+
+/// Les formes d'une zone, champ `shape` de [`EnvZoneDesc`].
+pub mod env_zone_shape {
+    /// Une boîte : `a` son coin bas, `b` son coin haut.
+    pub const BOX: u32 = 0;
+    /// Une sphère : `a` son centre, `b[0]` son rayon.
+    pub const SPHERE: u32 = 1;
+    /// Toute la dimension.
+    pub const DIMENSION: u32 = 2;
+}
+
+/// Les effets qu'une zone porte, champ `mask` de [`EnvZoneDesc`] ; leur opération (0 remplacer, 1 ajouter, 2 multiplier)
+/// est dans `ops`, deux bits par effet, au rang de son bit.
+pub mod env_zone_mask {
+    /// Le vent.
+    pub const WIND: u32 = 1 << 0;
+    /// La gravité (ADR-220 D1).
+    pub const GRAVITY: u32 = 1 << 1;
+    /// La masse volumique de l'air.
+    pub const AIR_DENSITY: u32 = 1 << 2;
+    /// La température de l'air.
+    pub const AIR_TEMPERATURE: u32 = 1 << 3;
+    /// L'adhérence du sol.
+    pub const GRIP: u32 = 1 << 4;
+    /// Des rafales, qui remplacent celles de la dimension (sans opération).
+    pub const GUSTS: u32 = 1 << 5;
+}
+
+/// Une zone d'environnement de `SET_ENV_ZONES` (ADR-214 D3) : 128 octets, alignement 8.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EnvZoneDesc {
+    /// La forme, voir [`env_zone_shape`].
+    pub shape: u32,
+    /// Les effets portés, voir [`env_zone_mask`].
+    pub mask: u32,
+    /// L'opération de chaque effet, deux bits au rang de son bit dans `mask`.
+    pub ops: u32,
+    /// La largeur du fondu en bord, en blocs.
+    pub fade: f32,
+    /// Le coin bas d'une boîte, ou le centre d'une sphère, en blocs du monde.
+    pub a: [f64; 3],
+    /// Le coin haut d'une boîte, ou le rayon d'une sphère en `b[0]`.
+    pub b: [f64; 3],
+    /// Le vent, en m/s.
+    pub wind: [f32; 3],
+    /// La gravité, en m/s².
+    pub gravity: [f32; 3],
+    /// La masse volumique de l'air, en kg/m³.
+    pub air_density: f32,
+    /// La température de l'air, en K.
+    pub air_temperature: f32,
+    /// Le facteur d'adhérence du sol.
+    pub grip: f32,
+    /// Les rafales : amplitude (m/s), pas d'espace (blocs), pas de temps (s), part verticale.
+    pub gusts: [f32; 4],
+    /// La graine des rafales.
+    pub gust_seed: u32,
+    /// Réservé, à zéro.
+    pub _pad: [u32; 2],
+}
+
+impl EnvZoneDesc {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 128;
 }
 
 /// Payload de `SET_DISTANCE_SCALE` (ADR-207 D5, CAP-113) : 24 octets, alignement 8. Une échelle de 1 retire le réglage ;
@@ -1203,9 +1388,11 @@ impl SetWorldHeightfield {
 
 /// En-tête de `SET_WORLD_FLUID` (C-38, R-642 ; ADR-117).
 ///
-/// Suivi **dans le même payload** de `box_count` boîtes `[f32; 6]`, relatives à la
-/// section, quantifiées 1/16. `density` est la masse volumique du fluide (eau douce
-/// ≈ 1000). `box_count == 0` ou `density ≤ 0` retire les volumes de fluide.
+/// Suivi **dans le même payload** de `box_count` boîtes `[f32; 7]` : `[minx, miny, minz,
+/// maxx, maxy, maxz, densité]`, relatives à la section, quantifiées 1/16, chacune avec la
+/// masse volumique de son fluide en kg/m³ (ADR-213 D3 : une section peut mêler eau et lave,
+/// que la fusion des boîtes ne mêle pas). Une boîte de densité non positive est ignorée ;
+/// `box_count == 0`, ou aucune boîte gardée, retire les volumes de fluide.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SetWorldFluid {
@@ -1215,15 +1402,15 @@ pub struct SetWorldFluid {
     pub section: [i32; 3],
     /// Nombre de boîtes de fluide qui suivent.
     pub box_count: u32,
-    /// Masse volumique du fluide, en kg/m³.
-    pub density: f32,
-    /// Réservé, à zéro.
-    pub _pad: u32,
+    /// Réservé, à zéro (la densité d'une section, avant ADR-213, est passée à chaque boîte).
+    pub _pad: [u32; 2],
 }
 
 impl SetWorldFluid {
     /// Taille de l'en-tête sur la frontière, en octets (hors boîtes).
     pub const BYTES: usize = 32;
+    /// Taille d'une boîte qui suit l'en-tête, en octets : sept `f32`.
+    pub const BOX_BYTES: usize = 28;
 }
 
 /// Payload de `REMOVE_WORLD_COLLISION` et `REMOVE_WORLD_FLUID` (C-38 ; ADR-117).
@@ -1386,6 +1573,33 @@ mod tests {
         assert_eq!(offset_of!(SetDimensionEnv, air_reference_y), 48);
         assert_eq!(offset_of!(SetDimensionEnv, air_scale_height), 52);
         assert_eq!(offset_of!(SetDimensionEnv, air_temperature), 56);
+        assert_eq!(offset_of!(SetDimensionEnv, gust_amplitude), 60);
+        assert_eq!(offset_of!(SetDimensionEnv, gust_length), 64);
+        assert_eq!(offset_of!(SetDimensionEnv, gust_period), 68);
+        assert_eq!(offset_of!(SetDimensionEnv, gust_vertical), 72);
+        assert_eq!(offset_of!(SetDimensionEnv, gust_seed), 76);
+
+        // ADR-214 D2 : SET_ENV_CLOCK, 16 octets.
+        assert_eq!(opcode::SET_ENV_CLOCK, 41);
+        assert_eq!(size_of::<SetEnvClock>(), SetEnvClock::BYTES);
+        assert_eq!(align_of::<SetEnvClock>(), 8);
+        assert_eq!(offset_of!(SetEnvClock, tick), 8);
+
+        // ADR-214 D3 : SET_ENV_ZONES, 16 octets d'en-tête et 128 par zone.
+        assert_eq!(opcode::SET_ENV_ZONES, 42);
+        assert_eq!(size_of::<SetEnvZones>(), SetEnvZones::BYTES);
+        assert_eq!(size_of::<EnvZoneDesc>(), EnvZoneDesc::BYTES);
+        assert_eq!(align_of::<EnvZoneDesc>(), 8);
+        assert_eq!(offset_of!(EnvZoneDesc, fade), 12);
+        assert_eq!(offset_of!(EnvZoneDesc, a), 16);
+        assert_eq!(offset_of!(EnvZoneDesc, b), 40);
+        assert_eq!(offset_of!(EnvZoneDesc, wind), 64);
+        assert_eq!(offset_of!(EnvZoneDesc, gravity), 76);
+        assert_eq!(offset_of!(EnvZoneDesc, air_density), 88);
+        assert_eq!(offset_of!(EnvZoneDesc, air_temperature), 92);
+        assert_eq!(offset_of!(EnvZoneDesc, grip), 96);
+        assert_eq!(offset_of!(EnvZoneDesc, gusts), 100);
+        assert_eq!(offset_of!(EnvZoneDesc, gust_seed), 116);
 
         // ADR-207 D5 : SET_DISTANCE_SCALE, 24 octets.
         assert_eq!(opcode::SET_DISTANCE_SCALE, 37);
@@ -1508,7 +1722,7 @@ mod tests {
         assert_eq!(offset_of!(SetWorldFluid, dimension), 0);
         assert_eq!(offset_of!(SetWorldFluid, section), 8);
         assert_eq!(offset_of!(SetWorldFluid, box_count), 20);
-        assert_eq!(offset_of!(SetWorldFluid, density), 24);
+        assert_eq!(offset_of!(SetWorldFluid, _pad), 24);
 
         assert_eq!(size_of::<RemoveWorldTile>(), RemoveWorldTile::BYTES);
         assert_eq!(align_of::<RemoveWorldTile>(), 8);
@@ -1569,6 +1783,16 @@ mod tests {
         assert_eq!(opcode::SET_FROZEN, 33);
         assert_eq!(size_of::<SetFrozen>(), SetFrozen::BYTES);
         assert_eq!(offset_of!(SetFrozen, frozen), 8);
+        // ADR-211 D6 : SET_SPEED_LIMIT, 16 octets.
+        assert_eq!(opcode::SET_SPEED_LIMIT, 39);
+        assert_eq!(size_of::<SetSpeedLimit>(), SetSpeedLimit::BYTES);
+        assert_eq!(offset_of!(SetSpeedLimit, max_linear), 8);
+        // ADR-211 D10 : SET_ASSEMBLY_VELOCITY, 40 octets.
+        assert_eq!(opcode::SET_ASSEMBLY_VELOCITY, 40);
+        assert_eq!(size_of::<SetAssemblyVelocity>(), SetAssemblyVelocity::BYTES);
+        assert_eq!(offset_of!(SetAssemblyVelocity, flags), 8);
+        assert_eq!(offset_of!(SetAssemblyVelocity, linear), 12);
+        assert_eq!(offset_of!(SetAssemblyVelocity, angular), 24);
         assert_eq!(opcode::SET_PILOTED, 34);
         assert_eq!(size_of::<SetPiloted>(), SetPiloted::BYTES);
         assert_eq!(offset_of!(SetPiloted, piloted), 8);
@@ -1627,7 +1851,9 @@ mod tests {
         assert_eq!(offset_of!(SetParameters, motor_regen), 84);
         assert_eq!(offset_of!(SetParameters, coupling_ratio), 100);
         assert_eq!(offset_of!(SetParameters, thruster_max_thrust), 164);
-        assert_eq!(offset_of!(SetParameters, gear_count), 228);
+        assert_eq!(offset_of!(SetParameters, balance_assist), 228);
+        assert_eq!(offset_of!(SetParameters, balance_max_torque), 232);
+        assert_eq!(offset_of!(SetParameters, gear_count), 236);
         assert_eq!(opcode::SET_THRUSTERS, 35);
         assert_eq!(size_of::<SetThrusters>(), SetThrusters::BYTES);
         assert_eq!(align_of::<SetThrusters>(), 4);

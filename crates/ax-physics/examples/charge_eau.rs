@@ -32,6 +32,14 @@ const SURFACE_HEIGHT: f32 = 8.0 / 9.0;
 
 /// L'eau d'une section : `full` couches pleines, puis, si `top`, une couche de surface de cette
 /// hauteur. Une boîte par bloc d'eau.
+/// Les boîtes de fluide d'une même masse volumique, au format de `set_world_fluid_tile` (ADR-213 D3).
+fn dense(boxes: &[[f32; 6]], density: f32) -> Vec<[f32; 7]> {
+    boxes
+        .iter()
+        .map(|b| [b[0], b[1], b[2], b[3], b[4], b[5], density])
+        .collect()
+}
+
 fn water_per_block(full: u32, top: Option<f32>) -> Vec<[f32; 6]> {
     let mut boxes = Vec::new();
     for x in 0..16u32 {
@@ -193,7 +201,11 @@ fn scenario(title: &str, water: fn(u32, Option<f32>) -> Vec<[f32; 6]>) {
                     );
                 }
                 Tile::Water { full, top } => {
-                    driver.set_world_fluid_tile(DIM, *section, &water(full, top), WATER_DENSITY);
+                    driver.set_world_fluid_tile(
+                        DIM,
+                        *section,
+                        &dense(&water(full, top), WATER_DENSITY),
+                    );
                 }
             }
         }

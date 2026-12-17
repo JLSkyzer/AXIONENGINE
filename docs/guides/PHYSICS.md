@@ -29,9 +29,18 @@ Les blocs autour de chaque assembly deviennent des **tuiles de collision** par s
 Frottement et rebond viennent du matériau physique de chaque bloc (ADR-180), que résolvent les
 mappages `axion/block_materials/` des mods — par bloc, puis par étiquette, puis le défaut
 (§11.4, ADR-145) ; les matériaux et leur format sont décrits dans [MATERIALS.md](MATERIALS.md).
-Les blocs de fluide deviennent des volumes de fluide, à la
-densité de l'eau quel que soit le fluide pour l'instant : un corps qui y entre subit poussée
-d'Archimède et traînée.
+Les blocs de fluide deviennent des volumes de fluide, chacun à la densité de son fluide : un
+corps qui y entre flotte, est freiné et s'amortit (voir « L'eau » ci-dessous).
+
+Une tuile ne charge **jamais** de chunk : la section dont le chunk n'est pas là — non chargé, ou demandé mais pas
+encore généré — est **pleine et solide** (R-640), rebâtie dès que le chunk arrive. Un véhicule qu'un joueur pilote fait
+charger à l'avance les chunks de sa course (R-646, ADR-212) : le serveur prolonge sa trajectoire — virage compris — sur
+`world.trajectory.horizon_s` secondes et demande le couloir de son ensemble attaché, les plus proches d'abord, sans que
+ces chunks fassent tourner leurs entités ni leurs blocs. Les bornes `world.trajectory.chunks_per_vehicle`,
+`chunks_per_dimension` et `requests_per_tick` (`axion-server.toml`) laissent toujours les plus lointaines ; `0` à l'une
+d'elles coupe le chargement, et une simulation dégradée le réduit sans le couper. Siège quitté, plus rien n'est demandé,
+et les demandes expirent seules en deux secondes. Un véhicule plus rapide que la génération du terrain bute sur la
+section pleine. Les métriques `axion.world.trajectory.*` disent ce qui est tenu, arrivé et en retard.
 
 Un corps ne naît que sur un sol **bâti et à jour** (R-644, ADR-197) : tant que la tuile de sa section, ou d'une
 section qu'il occupe, attend dans la file — cent assemblies posées d'un coup, un sol qui vient de changer —, sa
@@ -366,6 +375,48 @@ Gravité de dimension ([l'environnement d'une dimension](#lenvironnement-dune-di
 corps, vent, traînée relative au vent, portance des surfaces déclarées (R-1000) et flottabilité s'appliquent à chaque sous-pas
 (§10.6).
 
+### L'eau
+
+La flottaison est **continue** (ADR-213 D1, R-642) : le volume d'un corps se partage en huit
+cellules, les octants de son emprise, et chacune compte la part de sa hauteur que couvre le
+fluide. Une caisse posée à plat s'enfonce donc de sa densité relative : à 300 kg/m³ dans l'eau,
+de 30 % de sa hauteur, à 450, de 45 %. La poussée de chaque cellule s'applique au milieu de sa
+part immergée ; une caisse large et plate, inclinée, se redresse d'elle-même. Une poche d'air
+sous un plafond se compte d'elle-même, et la part d'une cellule prise dans la roche du fond,
+sous l'eau, compte comme immergée : un corps posé sur un fond inégal ne se met pas à tourner.
+La poussée se juge à la pose où le corps se trouve pendant le pas, non à celle du début : une
+caisse qui flotte se pose, quelle que soit `physics.velocity_iterations`. Limite : un corps si
+léger et si mince que son tirant reste sous `g·dt²` (11 mm au pas de 1/30 s, 3 mm à 1/60 s, 0,7 mm
+à 1/120 s) n'est pas résolu par le pas et peut sauter à la surface ; épaississez-le ou alourdissez-le.
+
+Dans le fluide, au point de chaque cellule et selon sa part immergée, la vitesse **relative à
+l'eau** freine le corps : une traînée quadratique sur ses trois axes, les faces de son emprise
+avec un coefficient de 1 (une poutre freine plus de côté qu'en long), et un amortissement linéaire
+de 0,5 s⁻¹ pour qu'un corps au repos s'arrête et s'endorme. Le roulis, le tangage et le lacet
+s'amortissent de la même façon. Le vent ne pousse plus la part immergée, et la traînée d'air
+d'un corps ne vaut plus que pour sa part sèche. Un corps hors de l'eau garde au bit près le
+mouvement qu'il avait avant. Une eau qui change — posée, retirée, montée — réveille les corps
+endormis qu'elle touche. La forme de la coque, ses résistances et son amortissement se
+déclareront dans une definition (bloc `water`, tranche 2 d'ADR-213).
+
+Chaque fluide porte **sa densité** (ADR-213 D3) ; deux fluides d'une même section ne se
+mélangent pas. Sans réglage, c'est celle que son type déclare : 1 000 kg/m³ pour l'eau, 3 000
+pour la lave. Trois sources la règlent, par type de fluide (`minecraft:water` pour l'eau calme
+comme pour celle qui s'écoule), de la plus forte à la plus faible :
+
+1. le fichier du serveur, `axion-server-overrides.toml`, table `[fluids."<ns>:<chemin>"]`, clé
+   `density` (voir `CONFIGURATION.md`) ;
+2. l'API d'un mod, `AxionApi.get().physics().setFluidDensity(type, OptionalDouble.of(1025))`, au
+   thread du serveur ; `OptionalDouble.empty()` retire ce que l'API avait posé ;
+3. le contenu qu'un mod enregistre, `axion/fluids/<chemin>.json` (famille `FLUID`) :
+   `{"schema": 1, "density": 1025}`. Une faute refuse le fichier, nommé, sans toucher aux autres.
+
+Une densité nulle ou négative ne porte pas : le fluide ne pousse ni ne freine. Au-delà de
+100 000 kg/m³ en valeur absolue, ou non finie, elle est refusée et nommée.
+`physics().fluidDensity(type)` rend la densité en vigueur et sa source. Les joueurs la reçoivent
+(protocole 31) : le monde prédit d'un client porte les corps comme le serveur. Un changement
+fait relire les volumes de fluide autour des assemblies, des deux côtés.
+
 La simulation émet des événements par lot borné (`physics.max_events_per_tick`, R-1011) :
 sommeil et réveil, début et fin de contact, impulsion de contact au-delà de
 `physics.contact_event_threshold`, entrée et sortie de capteur, rupture d'un joint
@@ -425,7 +476,51 @@ premier pas. La gravité du client ne compte plus : seule celle du serveur fait 
 sont pas touchés. `/axion dimension` montre chaque champ et sa source ; un tableau de bord lit `env.*`,
 `body.airspeed`, `body.angle_of_attack` et `body.sideslip` ([sources](addons/vehicule.fr.md)).
 
-Les rafales et les zones qu'un mod de météo déclare viennent avec la tranche 2 d'ADR-214.
+### Les rafales
+
+Une dimension déclare des **rafales** ([ADR-214](../decisions/ADR-214.md) D2, R-1002), dans les mêmes trois sources :
+
+```json
+"environment": { "wind": [3, 0, 0],
+                 "gusts": { "amplitude": 4.0, "length": 48, "period": 6, "vertical": 0.3, "seed": 7 } }
+```
+
+Le vent d'un point devient le vent de la dimension plus une rafale qui change d'un point à l'autre (pas de `length`
+blocs) et d'un instant à l'autre (pas de `period` secondes), au plus `amplitude` m/s, sa part verticale réduite de
+`vertical`. Une aile qui traverse une rafale la sent d'un bout à l'autre, et l'avion roule. Le temps des rafales est
+celui du serveur : un client qui prédit son véhicule retrouve la même rafale, rejeux compris. `amplitude`, `length` et
+`period` sont obligatoires ; `vertical` et `seed` valent 0 sans.
+
+### Les zones d'un mod
+
+Un mod de météo ou de saisons **déclare des zones** ; il ne calcule pas les forces (R-1003) :
+
+```java
+api.physics().environmentZones(dimension).put(
+        EnvironmentZone.box("monmod:orage", min, max)
+                .wind(new Vector(8, 0, 0), Operation.ADD)
+                .gusts(new Gusts(6, 32, 4, 0.5, 11))
+                .airDensity(0.97, Operation.MULTIPLY)
+                .rain(1.0).wet(1.0).grip(0.8, Operation.MULTIPLY)
+                .fade(16));
+```
+
+- Une zone est une boîte, une sphère (`EnvironmentZone.sphere`) ou toute la dimension (`EnvironmentZone.dimension`),
+  avec un fondu en bord (`fade`, blocs) : sans effet au bord, pleine à `fade` blocs à l'intérieur.
+- Elle change le vent, la **gravité** (`gravity`, ADR-220 D1 : une zone lunaire), la densité et la température de
+  l'air, l'adhérence du sol, chacun par une opération — remplacer, ajouter, multiplier ; ses rafales remplacent celles
+  de la dimension ; sa pluie et son mouillé font mouiller la route (la règle de [la pluie](addons/meteo.fr.md)).
+- Plusieurs zones s'appliquent par priorité (`priority`), puis par identifiant ; chacune se retire seule
+  (`remove(id)`). `/axion env [<position>]` montre l'environnement au point et ce que chaque zone y fait.
+- Les zones partent aux clients : leur monde prédit les applique, même sans le mod qui les déclare.
+- Un contrôleur lit tout cela à la position du véhicule par `view.environment()` (vent, gravité, densité,
+  température, pluie, mouillé, adhérence) ; un mod, en un point, par `api.physics().environmentAt(level, position)`.
+- Bornes : vent ≤ 10⁴ m/s, gravité ≤ 50 m/s², densité de 0 à 10⁴ kg/m³, température dans ]0 ; 10⁴] K, adhérence de 0
+  à 4, pluie et mouillé de 0 à 1 ; une zone fautive est refusée en nommant son mod. Une dimension tient au plus
+  `physics.environment_max_zones` zones (64 par défaut).
+- Une zone est à son mod : AXION ne la sauvegarde pas, le mod la repose au démarrage. Les joueurs n'en sont pas
+  touchés.
+
 
 ## Loin de l'origine
 
@@ -535,6 +630,56 @@ charge_origine`, trois lancements : les chiffres disent un ordre de grandeur, pa
 Une grappe se rebase au plus une fois par 1 024 blocs parcourus : à 680 m/s, toutes les 1,5 s (calculé). Un rebasage à
 5 000 corps, 2 ms, est donc un surcoût moyen d'environ 0,07 ms par tick (calculé).
 
+## La vitesse maximale
+
+Chaque corps a une vitesse linéaire maximale (R-180) : au-delà, le natif la ramène à la borne, pose le drapeau
+`CLAMPED` et le journalise au plus une fois par minute. Elle se règle (CAP-107, [ADR-211](../decisions/ADR-211.md)),
+de Mach 1 à Mach 10 et au-delà ; c'est la **vitesse réelle** qu'elle borne, jamais celle en blocs que l'échelle des
+distances divise. La borne angulaire (100 rad/s) ne change pas.
+
+Quatre sources, de la plus faible à la plus forte :
+
+1. **la definition** : `"physics": { "max_speed": 680 }`, en m/s (schéma 16) ; sans elle, 300 m/s ;
+2. **le fichier de l'administrateur**, `axion-server-overrides.toml`, par type et par sous-type :
+
+   ```toml
+   [vehicle_speeds]
+   land = 90
+   "land/truck" = 30   # le sous-type l'emporte sur son type
+   ```
+
+   Le type et le sous-type sont ceux que la definition déclare, `"category": { "type": "land", "subtype": "truck" }`
+   (schéma 16) : des mots `[a-z0-9_]`, de 1 à 32 caractères, précédés au besoin d'un espace de noms (`mymod:hover`).
+   AXION ne leur donne aucun sens ; les mots d'usage sont `land`, `air`, `water`, `space`, et des sous-types comme
+   `car`, `truck`, `motorcycle`, `tracked`, `plane`, `helicopter`, `jet`, `boat`, `submarine`, `missile` ;
+3. **un mod, par l'API** : `assembly.forceMaxSpeed("monmod:limiteur", 30.0)`, retiré par
+   `releaseMaxSpeed("monmod:limiteur")`. Une cause force une valeur ; plusieurs causes, **la plus petite l'emporte**,
+   quel que soit l'ordre des appels. La valeur se sauvegarde avec l'assembly (`axion:vmax`) ;
+4. **le plafond de la dimension**, que personne ne dépasse : 680 m/s sans réglage. Il se règle comme l'échelle des
+   distances : la clé `max_speed` d'une table `[dimensions."<ns>:<chemin>"]` du fichier du serveur, qui l'emporte, puis
+   `physics().setDimensionSpeedCap(dimension, OptionalDouble.of(30_000))` du mod de la dimension, puis son fichier de
+   données au schéma 2 (`{"schema": 2, "max_speed": 30000}`). AXION ne devine pas qu'une dimension est spatiale : c'est
+   elle qui déclare son plafond.
+
+Les trois premières se remplacent : la plus forte présente donne la valeur, même plus grande (un fichier qui permet
+900 m/s aux avions relève l'avion qui en déclarait 250). Le plafond, lui, borne sans jamais relever. Chaque valeur est
+en m/s, dans ]0 ; 299 792 458] ; une valeur hors domaine est refusée et nommée.
+
+`assembly.speedLimit()` rend la valeur effective, sa source et, au serveur, les causes ;
+`physics().dimensionSpeedCap(level)` le plafond et sa source. `/axion info <cible>` dit la vitesse effective, sa source,
+la catégorie et les causes ; `/axion dimension` le plafond et ce que dit chacune de ses sources.
+
+Le client reçoit la valeur effective (une donnée de l'entité) : son monde prédit borne le véhicule comme le serveur.
+Une vitesse au-delà de 300 m/s voyage entière dans le snapshot (voir `NETWORKING.md`).
+
+### Ce qui est mesuré aux grandes vitesses
+
+Mesuré le 2026-12-17 (PC fixe, machine partagée, `cargo run --release -p ax-physics --example vitesse_haute`) : une
+balle de 0,5 bloc lancée contre une dalle d'un bloc ne la traverse pas de 100 à 3 400 m/s, avec la CCD automatique
+d'AXION comme déclarée ; à 10 000 m/s, elle finit à travers. Un plafond de dimension au-delà de Mach 10 se règle en le
+sachant. Le reste — autres formes, précision, chargement du terrain — est dit non mesuré dans
+[ADR-211](../decisions/ADR-211.md).
+
 ## Dégradation
 
 Le gouverneur FM-21 juge le **p95** de la durée du pas sur des fenêtres de 100 ticks, jamais un
@@ -612,5 +757,5 @@ aujourd'hui que côté natif : aucune API Java ni fonction de la frontière ne l
 Commande d'un moteur par l'API et par un contrôleur, réglage de sa force et de sa vitesse par instance (ADR-216,
 tranche 2), animation qui mène un moteur (`drives_joint`, R-932, signalée au chargement), joints entre assemblies (C-48,
 M5), producteurs du grippage (C-42 en M6, action `jam_joint` en M7),
-densité propre à chaque fluide, chaîne de dommage et déformation (C-41..C-45, M6), pilotage des
+chaîne de dommage et déformation (C-41..C-45, M6), pilotage des
 véhicules (M5).

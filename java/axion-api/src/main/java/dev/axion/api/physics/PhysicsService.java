@@ -4,7 +4,9 @@ import dev.axion.api.Experimental;
 import dev.axion.api.assembly.Assembly;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
@@ -143,6 +145,108 @@ public interface PhysicsService {
         Objects.requireNonNull(dimension, "dimension");
         Objects.requireNonNull(environment, "environment");
         throw new UnsupportedOperationException("setEnvironment : ce service ne règle pas l'environnement");
+    }
+
+    /**
+     * {@return la masse volumique en vigueur d'un type de fluide, et sa source} (ADR-213 D3) Sans réglage, celle que le
+     * type déclare, de source {@link FluidDensitySetting.Source#FLUID_TYPE}. La flottaison, la traînée et l'amortissement
+     * de tout corps dans ce fluide la prennent.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur ; au client, la densité que le serveur lui a annoncée.
+     *
+     * @param fluidType l'identifiant du type de fluide, {@code minecraft:water} pour l'eau calme comme pour celle qui
+     *     s'écoule
+     * @throws IllegalArgumentException si ce type n'existe pas
+     * @throws UnsupportedOperationException si ce service ne lit pas les densités
+     */
+    default FluidDensitySetting fluidDensity(ResourceLocation fluidType) {
+        Objects.requireNonNull(fluidType, "fluidType");
+        throw new UnsupportedOperationException("fluidDensity : ce service ne lit pas les densités des fluides");
+    }
+
+    /**
+     * Règle la masse volumique d'un type de fluide, au nom d'un mod (ADR-213 D3) : la source « API ». Le fichier de
+     * surcharges du serveur l'emporte sur elle, et elle sur le contenu qu'un mod enregistre ; {@link OptionalDouble#empty()}
+     * retire ce que l'API avait posé. Une densité nulle ou négative ne porte pas. Elle part aux joueurs, et les volumes de
+     * fluide autour des assemblies se relisent.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur seulement.
+     *
+     * @param fluidType l'identifiant du type de fluide
+     * @param density la masse volumique, en kg/m³, finie, de valeur absolue au plus
+     *     {@link FluidDensitySetting#MAX_DENSITY} ; vide pour retirer le réglage de l'API
+     * @throws IllegalArgumentException pour une densité hors de ces bornes, nommée {@code density}
+     * @throws IllegalStateException sur un mauvais thread ou hors du serveur
+     * @throws UnsupportedOperationException si ce service ne règle rien
+     */
+    default void setFluidDensity(ResourceLocation fluidType, OptionalDouble density) {
+        Objects.requireNonNull(fluidType, "fluidType");
+        Objects.requireNonNull(density, "density");
+        throw new UnsupportedOperationException("setFluidDensity : ce service ne règle pas les densités des fluides");
+    }
+
+    /**
+     * {@return le plafond de vitesse en vigueur dans la dimension de ce monde, et sa source (CAP-107, ADR-211 D5)} Sans
+     * réglage, {@link DimensionSpeedCap#DEFAULT} : {@value SpeedLimit#DEFAULT_DIMENSION_CAP} m/s.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur.
+     *
+     * @param level le monde
+     */
+    default DimensionSpeedCap dimensionSpeedCap(Level level) {
+        Objects.requireNonNull(level, "level");
+        return DimensionSpeedCap.DEFAULT;
+    }
+
+    /**
+     * Règle le plafond de vitesse d'une dimension, au nom de son mod (ADR-211 D5) : la source « API ». Le fichier de
+     * surcharges du serveur l'emporte sur elle, et elle sur le fichier {@code axion/dimensions/<chemin>.json} qu'un mod
+     * enregistre. Une dimension spatiale déclare ainsi un plafond bien au-delà du défaut de
+     * {@value SpeedLimit#DEFAULT_DIMENSION_CAP} m/s. Le plafond s'applique au tick suivant à chaque assembly de la
+     * dimension.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur seulement.
+     *
+     * @param dimension la dimension
+     * @param metresPerSecond le plafond, en m/s, dans ]0 ; {@value SpeedLimit#MAX}] ; vide : retirer ce que l'API avait
+     *     posé
+     * @throws IllegalArgumentException hors domaine
+     * @throws IllegalStateException sur un mauvais thread ou hors du serveur
+     * @throws UnsupportedOperationException si ce service ne règle rien
+     */
+    default void setDimensionSpeedCap(ResourceKey<Level> dimension, java.util.OptionalDouble metresPerSecond) {
+        Objects.requireNonNull(dimension, "dimension");
+        Objects.requireNonNull(metresPerSecond, "metresPerSecond");
+        throw new UnsupportedOperationException("setDimensionSpeedCap : ce service ne règle pas le plafond de vitesse");
+    }
+
+    /**
+     * {@return les zones d'environnement d'une dimension, que les mods déclarent (ADR-214 D3, CAP-95)}
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur seulement.
+     *
+     * @param dimension la dimension
+     * @throws IllegalStateException sur un mauvais thread ou hors du serveur
+     * @throws UnsupportedOperationException si ce service ne tient pas de zones
+     */
+    default EnvironmentZones environmentZones(ResourceKey<Level> dimension) {
+        Objects.requireNonNull(dimension, "dimension");
+        throw new UnsupportedOperationException("environmentZones : ce service ne tient pas de zones");
+    }
+
+    /**
+     * {@return l'environnement en un point d'un monde, à l'instant du serveur, zones comprises (ADR-214 D3)}
+     *
+     * <p>Thread : au serveur, autoritatif ; au client, ce que le serveur lui a annoncé.
+     *
+     * @param level le monde
+     * @param position le point
+     * @throws UnsupportedOperationException si ce service ne le sait pas
+     */
+    default EnvironmentSample environmentAt(Level level, Vec3 position) {
+        Objects.requireNonNull(level, "level");
+        Objects.requireNonNull(position, "position");
+        throw new UnsupportedOperationException("environmentAt : ce service ne lit pas l'environnement");
     }
 
     /**

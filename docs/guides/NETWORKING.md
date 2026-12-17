@@ -68,6 +68,20 @@ ensemble loin de tout —, un code logarithmique de deux octets (précision de 0
 des autres clients divisent sa vitesse de `s_eff` pour avancer son chemin, ses tangentes d'Hermite et sa détection de
 téléportation de même. La vitesse que la pose expose reste la réelle.
 
+Les **densités de fluide** que le serveur règle ([ADR-213](../decisions/ADR-213.md) D3) partent par
+`S2C_FluidDensities` (protocole 31) : la densité en vigueur de chaque type de fluide réglé, de ses trois sources, à la
+connexion s'il y en a, puis à chaque changement, dans le débit du joueur ; un message remplace le précédent, et un
+message vide dit qu'il n'y en a plus. Le monde prédit du client en porte ses volumes de fluide, qu'il relit à chaque
+changement ; un type absent garde la densité que son type déclare, la même des deux côtés. La déconnexion les oublie.
+
+La **vitesse linéaire** d'une entrée voyage sur trois `i16` au pas de 300/32 767 m/s (9,2 mm/s), tant qu'aucune
+composante ne sort de ±300 m/s. Au-delà — un avion, un missile, un engin spatial (CAP-107,
+[ADR-211](../decisions/ADR-211.md) D7, protocole 32, descripteur 22) —, son pas x porte la marque −32 768 (que le bornage
+ne produit jamais) et ses trois composantes suivent en `f32` : 12 octets de plus pour cette entrée seulement. L'interpolation et
+l'extrapolation des autres clients prennent cette vitesse entière. La **vitesse maximale effective** d'une assembly part
+dans ses données d'entité ; le monde prédit du conducteur la reçoit par `SET_SPEED_LIMIT` et borne son véhicule comme le
+serveur.
+
 ### Les variables par siège
 
 Au schéma 7, une variable déclare `"scope": "seat"` pour avoir **une valeur par siège** — la radio de chaque place, la

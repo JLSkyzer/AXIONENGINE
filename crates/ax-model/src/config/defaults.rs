@@ -167,6 +167,9 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Minimum impulse, in N·s, for a contact to produce an event."),
     i("physics.max_events_per_tick", 4096, 256, 65536, "Plafond d'événements physiques traités par tick.")
         .en("Cap on physics events processed per tick."),
+    // ADR-214 D3 : le plafond des zones d'environnement qu'une dimension tient ; un plafond, pas un retrait.
+    i("physics.environment_max_zones", 64, 0, 4096, "Plafond de zones d'environnement (vent, air, gravité, pluie) que les mods déclarent par dimension ; au-delà, une zone est refusée et nommée. Valeur de départ, non mesurée.")
+        .en("Cap on environment zones (wind, air, gravity, rain) that mods declare per dimension; beyond it, a zone is refused and named. Starting value, not measured."),
     // R-614 : l'effet d'une collision sur une entité vanilla est configurable — amendement A1
     // de l'ANNEXE A.3 (38.9), ADR-123.
     srv(b("physics.entity_push", true, "Les assemblies poussent les entités vanilla qu'elles heurtent, joueurs exceptés."))
@@ -836,4 +839,15 @@ pub const SERVER: &[ConfigOption] = &[
         "Autorise le mode d'autorité SERVER_FULL pour les particules. EXPERIMENTAL.",
     )
     .en("Allows the SERVER_FULL authority mode for particles. EXPERIMENTAL."),
+
+    // [world.trajectory] — ADR-212 D3 : les chunks qu'un véhicule piloté demande devant lui ; 0 à l'une des quatre
+    // coupe le chargement.
+    f("world.trajectory.horizon_s", 10.0, 0.0, 60.0, "Horizon, en secondes de course, des chunks chargés devant un véhicule piloté ; 0 : aucun.")
+        .en("Horizon, in seconds of travel, of the chunks loaded ahead of a driven vehicle; 0: none."),
+    i("world.trajectory.chunks_per_vehicle", 64, 0, 1024, "Chunks tenus au plus devant un véhicule piloté, les plus proches d'abord ; 0 : aucun.")
+        .en("Most chunks held ahead of a driven vehicle, nearest first; 0: none."),
+    i("world.trajectory.chunks_per_dimension", 256, 0, 8192, "Chunks tenus au plus par dimension, tous véhicules confondus, les plus proches d'abord ; 0 : aucun.")
+        .en("Most chunks held per dimension, all vehicles together, nearest first; 0: none."),
+    i("world.trajectory.requests_per_tick", 4, 0, 64, "Nouveaux chunks demandés au plus par tick, tous véhicules confondus ; 0 : aucun.")
+        .en("Most new chunks requested per tick, all vehicles together; 0: none."),
 ];

@@ -5,6 +5,7 @@
 //! de véhicule (INV-01) ; tout vient de la definition.
 
 pub mod balance;
+pub mod box_qp;
 pub mod brakes;
 pub mod differential;
 pub mod energy;

@@ -38,6 +38,7 @@ ignored (R-1830).
 | `broadphase_cell_size` | float | `2.0` | `0.5..16.0` | no | no | Broad phase cell size, in blocks. |
 | `contact_event_threshold` | float | `0.5` | `0.0..100.0` | no | no | Minimum impulse, in N·s, for a contact to produce an event. |
 | `max_events_per_tick` | integer | `4096` | `256..65536` | no | no | Cap on physics events processed per tick. |
+| `environment_max_zones` | integer | `64` | `0..4096` | no | no | Cap on environment zones (wind, air, gravity, rain) that mods declare per dimension; beyond it, a zone is refused and named. Starting value, not measured. |
 | `entity_push` | boolean | `true` | `true \| false` | no | yes | Assemblies push the vanilla entities they hit, players excepted. |
 | `entity_damage` | boolean | `true` | `true \| false` | no | yes | A hit from an assembly hurts living entities, like a fall at the same speed. |
 | `wet_rise_seconds` | float | `2.0` | `0.1..60.0` | no | yes | Seconds a vehicle in the rain takes to become fully wet. |
@@ -354,6 +355,15 @@ ignored (R-1830).
 | `kick_on_input_abuse` | boolean | `true` | `true \| false` | no | no | Kicks a client whose inputs repeatedly fall outside the accepted bounds. |
 | `allow_experimental_authority` | boolean | `false` | `true \| false` | no | no | Allows the SERVER_FULL authority mode for particles. EXPERIMENTAL. |
 
+### `[world.trajectory]`
+
+| Option | Type | Default | Domain | Hot | Server | Description |
+|---|---|---|---|---|---|---|
+| `horizon_s` | float | `10.0` | `0.0..60.0` | no | no | Horizon, in seconds of travel, of the chunks loaded ahead of a driven vehicle; 0: none. |
+| `chunks_per_vehicle` | integer | `64` | `0..1024` | no | no | Most chunks held ahead of a driven vehicle, nearest first; 0: none. |
+| `chunks_per_dimension` | integer | `256` | `0..8192` | no | no | Most chunks held per dimension, all vehicles together, nearest first; 0: none. |
+| `requests_per_tick` | integer | `4` | `0..64` | no | no | Most new chunks requested per tick, all vehicles together; 0: none. |
+
 ## `axion-server-overrides.toml`
 
 The server administrator's overrides (ADR-162 D8, ADR-165 D4): bounded
@@ -374,11 +384,15 @@ server log; `/axion status` gives the count.
 | `[definitions."<ns>:<definition>"]` | `brake_torque` | multiplies `brakes.max_torque_front`, `max_torque_rear` and `handbrake_torque` |
 | `[tires."<ns>:<tire>"]` | `grip` | multiplies `mu_long` and `mu_lat` |
 | `[block_materials]` | `"<ns>:<block>"` or `"#<ns>:<tag>"` | the material of a block or of a block tag, read after the mods' mappings |
-| `[dimensions."<ns>:<dimension>"]` | `scale` | the distance scale of the dimension, from 1 to 10,000 (ADR-207 D5); required without `environment` |
+| `[dimensions."<ns>:<dimension>"]` | `scale` | the distance scale of the dimension, from 1 to 10,000 (ADR-207 D5); required as soon as a key of the scale is present, and in a table without `environment` nor `max_speed` |
 | `[dimensions."<ns>:<dimension>"]` | `axes` | `"horizontal"` (default) or `"all"`: the axes the scale shortens |
 | `[dimensions."<ns>:<dimension>"]` | `near`, `far` | the fade band in blocks, 16 and 64 by default, with `0 ≤ near < far`: within `near` of a collider the scale is 1, beyond `far` it is full |
 | `[dimensions."<ns>:<dimension>".environment]` | `gravity`, `wind` | the dimension's gravity (m/s², magnitude ≤ 50) and wind (m/s, ≤ 10⁴), `[x, y, z]` (ADR-214 D1); without, `physics.gravity` and no wind |
 | `[dimensions."<ns>:<dimension>".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | air by altitude: 1.225 kg/m³ at `y = 63`, 8,500 blocks, 288.15 K by default; without the table, 1.225 kg/m³ everywhere ([Physics](PHYSICS.en.md#a-dimensions-environment)) |
+| `[dimensions."<ns>:<dimension>".environment.gusts]` | `amplitude`, `length`, `period`, `vertical`, `seed` | gusts (ADR-214 D2): up to `amplitude` m/s, a lattice of `length` blocks and `period` s; the first three required, `vertical` and `seed` 0 without |
+| `[dimensions."<ns>:<dimension>"]` | `max_speed` | the speed cap of the dimension, in m/s, within ]0; 299,792,458] (ADR-211 D5); 680 when unset; on its own, it does not set the scale |
+| `[vehicle_speeds]` | `<type>` or `"<type>/<subtype>"` | the top speed, in m/s, of assemblies whose definition declares this type or subtype in `category` (ADR-211 D3); the subtype wins over its type |
+| `[fluids."<ns>:<fluid type>"]` | `density` | the density of the fluid in kg/m³, finite, of absolute value at most 100,000 (ADR-213 D3); required; zero or negative, the fluid carries nothing |
 
 A multiplier ranges from 0.1 to 10 and only touches written values; the
 product is rounded to twelve significant digits. An override is refused,
@@ -396,3 +410,18 @@ half-read setting would be nobody's. `/axion dimension` tells the scale in
 force and the source that set it. Its `environment` sub-table sets the
 gravity, wind and air the same way (ADR-214 D1), field by field: the server can
 set only the wind of a dimension whose air a mod declares.
+
+The `[fluids]` section multiplies nothing either: it sets the density of a
+fluid type (`minecraft:water` for still and flowing water alike), the
+"server" source of the three (ADR-213 D3) — it wins over a mod's API, which
+wins over the `axion/fluids/<path>.json` file a mod registers; with none, the
+density the type declares (water 1,000, lava 3,000). A table with a fault is
+refused whole and named in the log. Players receive the density in force, and
+the fluid volumes around assemblies are reread.
+
+Speeds (CAP-107, ADR-211): an assembly's top speed is the first present of a
+speed forced by a mod (API), the line of its subtype then of its type in
+`[vehicle_speeds]`, its definition's `physics.max_speed`, and 300 m/s; its
+dimension's cap (`max_speed`) always bounds it. `/axion info` tells the
+effective speed and its source, `/axion dimension` the cap and what each of
+its sources says.

@@ -348,6 +348,52 @@ l'arrière entre elles.
 Une roue braquée derrière le centre des roues non braquées tourne à l'opposé : un essieu arrière directeur se déclare
 de la même façon.
 
+### Un deux-roues : l'équilibre
+
+Rien ne tient debout un véhicule à deux roues alignées : sans aide, il tombe. Au schéma 16, `vehicle.balance` lui
+donne un équilibre que le moteur tient seul, au serveur comme chez le joueur qui le conduit. Sans ce bloc, rien ne
+change, à deux roues comme à quatre.
+
+```json
+"schema": 16,
+"vehicle": {
+  "balance": {
+    "max_lean": 0.8, "fall_angle": 1.0,
+    "response": 8, "damping": 1, "max_torque": 3000,
+    "rest_speed": 1, "parked": "upright", "rider_pitch_torque": 0
+  }
+}
+```
+
+| `vehicle.balance` | Ce que c'est |
+|---|---|
+| `max_lean` | l'inclinaison la plus forte qu'il prend en virage, en radians (au plus 1,4) |
+| `fall_angle` | au-delà, il est **tombé** : plus grand que `max_lean`, au plus π/2 |
+| `response`, `damping` | la vivacité de la correction (rad/s) et son amortissement (1 : sans dépassement) |
+| `max_torque` | le couple le plus fort qu'elle donne, en N·m |
+| `rest_speed` | sous cette vitesse, en m/s, il est « à l'arrêt » |
+| `parked` | sans conducteur à l'arrêt : `upright` (sur sa béquille, le défaut) ou `free` (il tombe) |
+| `rider_pitch_torque` | le poids du pilote mené par le tangage du siège (cabrer), en N·m ; 0 par défaut |
+
+Les six premiers champs n'ont pas encore de valeur par défaut : ils se déclarent tous.
+
+**Comment il roule.** Le guidon commande le virage, et le véhicule se penche seul à l'inclinaison qui équilibre le
+virage qu'il décrit, `atan(v² / (r·g))`. Le guidon ne demande pas un virage que l'inclinaison (`max_lean`, et
+l'adhérence de ses pneus) ne tient pas. En l'air, l'équilibre n'agit pas.
+
+**Chute et béquille.** Penché au-delà de `fall_angle` — un choc, un virage trop serré, le pilote qui saute en
+mouvement —, il tombe et reste couché. Un conducteur qui monte dessus à l'arrêt le relève. Sans conducteur, à l'arrêt,
+`upright` le tient droit.
+
+**Ce qu'il faut à la definition.** Au moins une roue, sans regarder leur nombre ni leur disposition : un monoroue tient
+aussi debout, sans virage. La suspension de ses roues pousse au point de contact. Si son corps racine touche le sol
+avant `max_lean`, la compilation le dit dans ses avertissements, avec l'angle où il touche.
+
+**Le lire, le régler, le remplacer.** Les sources `balance.fallen` (0 ou 1) et `balance.lean_target` (rad) le
+montrent à une piste ou une jauge. Les paramètres `balance.assist` (0 à 1) et `balance.max_torque` le règlent par
+instance ([Régler un véhicule](regler.md)) ; un contrôleur qui pose `balance.assist` à 0 et son propre couple le
+remplace. `VehicleView.balance()` le donne à un contrôleur.
+
 ## 6. Les freins
 
 Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roues devant le centre de masse.
@@ -368,6 +414,13 @@ Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roue
 | `drag_coefficient`, `frontal_area` | 0, 0 | traînée : `½ · 1,225 · Cd · S · v²` |
 | `downforce_front`, `downforce_rear` | 0, 0 | appui par essieu : `½ · 1,225 · k · v²` (`k` s'entend comme un coefficient × surface) |
 | `surfaces[]` | aucune | surfaces portantes : `node`, `area` (> 0), `cl`, `cd` ; la normale est le `+Y` du node |
+
+**Sa vitesse maximale** (schéma 16, [ADR-211](../../decisions/ADR-211.md)) : `"physics": { "max_speed": 680 }`, en m/s ;
+sans elle, 300 m/s. Déclarez aussi ce qu'est votre engin, `"category": { "type": "air", "subtype": "jet" }` : des mots
+libres (`land`, `air`, `water`, `space`, `car`, `plane`…) qui ne changent rien au moteur, mais où l'administrateur
+d'un serveur règle la vitesse de tous les engins d'un type (`[vehicle_speeds]`, voir `CONFIGURATION.md`). Un mod peut
+la forcer par `Assembly.forceMaxSpeed`, et le plafond de la dimension (680 m/s sans réglage) borne tout : voir
+`PHYSICS.md`, « La vitesse maximale ».
 
 ## 8. Les sièges, les commandes, les variables
 
@@ -634,7 +687,7 @@ D5) :
 | `body.<corps>.<champ>` | les mêmes champs pour un corps nommé de `bodies` |
 | `body.airspeed` | schéma 15 : vitesse relative à l'air, vent compris (m/s) — l'anémomètre |
 | `body.angle_of_attack`, `body.sideslip` | schéma 15 : incidence, **positive quand l'air vient de dessous** (nez au-dessus de la trajectoire), et dérapage, **positif quand le corps glisse vers sa droite** (rad) |
-| `env.wind_x`, `env.wind_y`, `env.wind_z`, `env.wind_speed` | schéma 15 : le vent de la dimension et sa vitesse (m/s) |
+| `env.wind_x`, `env.wind_y`, `env.wind_z`, `env.wind_speed` | schéma 15 : le vent au corps racine, rafales et zones d'un mod comprises, et sa vitesse (m/s) ; `view.environment()` donne tout l'environnement au véhicule |
 | `env.air_density`, `env.air_temperature` | schéma 15 : masse volumique de l'air à l'altitude du corps racine (kg/m³) et sa température (K) ; voir [l'environnement d'une dimension](../PHYSICS.md#lenvironnement-dune-dimension) |
 | `joint.<nom>.position`, `.velocity` | angle d'une charnière depuis la pose du modèle (rad), déplacement d'une glissière ou longueur d'une corde (blocs), et leur vitesse |
 | `joint.<nom>.force`, `.torque`, `.jammed`, `.broken` | ce que le joint transmet (N, N·m), grippé, rompu |

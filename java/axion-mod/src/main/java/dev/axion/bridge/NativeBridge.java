@@ -31,10 +31,14 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 60 depuis les joints commandés (ADR-216) : {@code SET_JOINT_MOTORS}, {@code JointState} de 40
-     * octets ({@code SIM_OUT} au schéma 16) et le bloc d'état 10 ; 59 depuis l'air d'une dimension (ADR-214 D1) :
-     * {@code SetDimensionEnv} de 64 octets, drapeau
-     * {@code AIR_PRESENT} ; 58 depuis le tangage, le roulis et le lacet de l'entrée du conducteur (ADR-208 D3) :
+     * {@code E-1002}. 62 depuis la vitesse maximale réglable (ADR-211 D6, CAP-107), opcode {@code SET_SPEED_LIMIT},
+     * et les vitesses imposées par l'API (ADR-211 D10, CAP-114), opcode {@code SET_ASSEMBLY_VELOCITY}, et les rafales et zones d'une dimension (ADR-214 D2, D3) :
+     * {@code SetDimensionEnv} de 80 octets, {@code SET_ENV_CLOCK} et {@code SET_ENV_ZONES} ;
+     * 61 depuis la densité propre à chaque fluide (ADR-213 D3) : les boîtes de
+     * {@code SET_WORLD_FLUID} portent sept {@code float}, la masse volumique en septième ; 60 depuis les joints
+     * commandés (ADR-216) : {@code SET_JOINT_MOTORS}, {@code JointState} de 40 octets ({@code SIM_OUT} au schéma 16)
+     * et le bloc d'état 10 ; 59 depuis l'air d'une dimension (ADR-214 D1) : {@code SetDimensionEnv} de 64 octets,
+     * drapeau {@code AIR_PRESENT} ; 58 depuis le tangage, le roulis et le lacet de l'entrée du conducteur (ADR-208 D3) :
      * {@code SetVehicleInput} de 48 octets, bloc d'état en version 9 ; 57 depuis le diagnostic des grappes (ADR-207 D6) : {@code axion_sim_clusters} ; 56 depuis l'échelle des distances d'une dimension (ADR-207 D5, CAP-113) : opcode
      * {@code SET_DISTANCE_SCALE} et {@code SIM_OUT} au schéma 15 ; 55 depuis le point du monde des événements (ADR-207 D3) : {@link dev.axion.physics.PhysicsEvent}
      * de 88 octets, {@code data} avant le point, point en {@code double} du monde. 54 depuis le corps nommé (ADR-204 D7) : le rang du corps dans {@code APPLY_FORCE},
@@ -84,7 +88,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 60;
+    public static final int EXPECTED_ABI_VERSION = 62;
 
     /** Succès. */
     public static final int OK = 0;
@@ -165,6 +169,34 @@ public final class NativeBridge {
     static native int metricsExport(long ctx, byte[] out);
 
     static native int simClusters(long ctx, long dimension, byte[] out);
+
+    static native int assemblyMass(long ctx, int index, int generation, double[] out);
+
+    /** Nombre de valeurs d'{@code axion_assembly_mass} : la masse, le centre de masse (3), le tenseur d'inertie (9). */
+    public static final int ASSEMBLY_MASS_VALUES = 13;
+
+    /**
+     * {@return la masse, le centre de masse monde et le tenseur d'inertie monde, ligne par ligne, d'une assembly, ses
+     * corps dynamiques réunis (ADR-211 D10, CAP-114) ; {@code null} si le natif ne la connaît pas ou qu'elle n'a pas de
+     * corps dynamique}
+     *
+     * @param ctx jeton de contexte
+     * @param index rang du handle
+     * @param generation génération du handle
+     * @throws IllegalStateException si le natif refuse la lecture pour une autre raison
+     */
+    public static double[] assemblyMass(long ctx, int index, int generation) {
+        double[] out = new double[ASSEMBLY_MASS_VALUES];
+        CROSSINGS.increment();
+        int code = assemblyMass(ctx, index, generation, out);
+        if (code == E_INVALID_HANDLE) {
+            return null;
+        }
+        if (code != OK) {
+            throw new IllegalStateException("masse de l'assembly refusée, code " + code);
+        }
+        return out;
+    }
 
     static native int assetCompile(
             long ctx, long assetId, int format, long sourceLen, long filesLen, byte[] optionsCbor);

@@ -333,6 +333,12 @@ impl PhysicsWorld {
             &body_map,
             &bodies,
         );
+        // ADR-211 D6 : le plafond interne du solveur suit la plus grande borne arrivée.
+        let arrived = dest
+            .velocity_limits
+            .values()
+            .fold(0.0_f32, |most, &(linear, _)| most.max(linear));
+        dest.raise_solver_speed_cap(arrived);
         carry(
             &mut self.last_valid,
             &mut dest.last_valid,

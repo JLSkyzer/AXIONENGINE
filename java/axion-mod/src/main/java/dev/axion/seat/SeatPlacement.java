@@ -12,6 +12,9 @@ import java.util.List;
  */
 public final class SeatPlacement {
 
+    /** En deçà de cette composante horizontale de l'avant, le lacet se lit sur le haut (ADR-209 D3). */
+    private static final double POLE = 1e-4;
+
     private SeatPlacement() {}
 
     /**
@@ -133,13 +136,19 @@ public final class SeatPlacement {
 
     /**
      * {@return le lacet de Minecraft, en degrés, de l'avant d'une orientation : son {@code -Z} (§6.5), 0 vers le sud,
-     * 90 vers l'ouest}
+     * 90 vers l'ouest} L'avant dressé à la verticale n'a plus de cap : c'est alors celui de l'opposé du haut, nez en
+     * haut, du haut nez en bas, continu avec le cap d'où l'avant arrive (ADR-209 D3).
      *
      * @param rotation orientation monde, {@code x, y, z, w}
      */
     public static float yaw(float[] rotation) {
         float[] forward = rotate(rotation, new float[] {0f, 0f, -1f});
-        return (float) Math.toDegrees(Math.atan2(-forward[0], forward[2]));
+        if (Math.hypot(forward[0], forward[2]) > POLE) {
+            return (float) Math.toDegrees(Math.atan2(-forward[0], forward[2]));
+        }
+        // Avant à la verticale (ADR-209 D3) : il n'a plus de cap, le haut en donne un, celui d'où l'avant vient.
+        float[] up = rotate(rotation, new float[] {0f, 1f, 0f});
+        return (float) Math.toDegrees(forward[1] > 0 ? Math.atan2(up[0], -up[2]) : Math.atan2(-up[0], up[2]));
     }
 
     /** {@return {@code v} tourné par le quaternion unitaire {@code q = [x, y, z, w]}} */

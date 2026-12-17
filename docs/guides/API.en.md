@@ -85,6 +85,17 @@ A controller, for its part, acts on every simulation tick. The witness addon's s
 --8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSpeedLimiter.java:register"
 ```
 
+## Finding an assembly, imposing its velocity
+
+On the server (R-1755), `AxionApi.get().assemblies().byId(uuid)` finds a loaded assembly by its `id()`, in any world,
+and `all(level)` lists those of a world (CAP-114, [ADR-211](../decisions/ADR-211.md) D10).
+`assembly.setLinearVelocity(velocity)` and `setAngularVelocity(rotation)` impose its velocity on the next step, in world
+frame; it stays bounded by `assembly.speedLimit()` — the effective top speed, which `forceMaxSpeed(cause, m/s)` sets on
+behalf of a mod (see `PHYSICS.en.md`, "Top speed") — and by 100 rad/s for rotation. Players receive it in the next
+snapshot. `assembly.massProperties()` reads what the engine simulates at the last step, its dynamic bodies together: the
+mass in kg, the centre of mass in world coordinates and the inertia tensor about it, in the world frame (empty until the
+assembly is simulated). `speedLimit()` and `massProperties()` are read on the server, on the authoritative thread.
+
 ## Listing your vehicles in your own tab
 
 AXION already shows every loaded vehicle in its "AXION vehicles" tab. A mod that wants them together with its other items
@@ -191,6 +202,7 @@ Vehicles: state, driving, controllers.
 | Type | Kind | Stability | Role |
 |---|---|---|---|
 | `AddonSource` | interface | `@Experimental` | A mod's procedural source, named `<modId>:<name>` wherever a source is named. |
+| `BalanceView` | record | `@Experimental` | The balance of a two-wheeler at the start of a tick: fallen or not, and the lean it holds. |
 | `BodyView` | interface | `@Experimental` | The state of one body of a vehicle at the start of a tick: attitude, velocities, contact, immersion. |
 | `ControllerOutput` | interface | `@Experimental` | What a controller writes for one tick; valid during its call only. |
 | `DriverInput` | record | `@Experimental` | What drives a vehicle: a seated player's input, or the one a mod sets. |
@@ -217,11 +229,18 @@ Physics queries.
 |---|---|---|---|
 | `DimensionEnvironment` | record | `@Experimental` | The environment of a dimension (CAP-83, ADR-214): its gravity, wind and air, each field optional. |
 | `DimensionEnvironmentSetting` | record | `@Experimental` | The environment in force in a dimension, and the source of each of its fields. |
+| `DimensionSpeedCap` | record | `@Experimental` | The speed cap in force in a dimension, and the source that set it (CAP-107, ADR-211). |
 | `DistanceScale` | record | `@Experimental` | The distance scale of a dimension (CAP-113, ADR-207): what a craft far from everything covers in blocks is its real speed divided by the scale. |
 | `DistanceScaleSetting` | record | `@Experimental` | The distance scale in force in a dimension, and the source that set it. |
+| `EnvironmentSample` | record | `@Experimental` | What the environment is at a point and an instant (ADR-214): the dimension's, its gusts and the mods' zones included. |
+| `EnvironmentZone` | record | `@Experimental` | An environment zone a mod declares in a dimension (ADR-214 D3, CAP-95): wind, gusts, air, gravity, rain, wetness and grip over a box, a sphere or the whole dimension. |
+| `EnvironmentZones` | interface | `@Experimental` | The environment zones of a dimension, that mods declare (ADR-214 D3, CAP-95). |
+| `FluidDensitySetting` | record | `@Experimental` | The density in force for a fluid type, and the source that set it (ADR-213). |
+| `MassProperties` | record | `@Experimental` | The mass of an assembly, its dynamic bodies together: centre of mass and inertia tensor (CAP-114, ADR-211). |
 | `PhysicsService` | interface | `@Experimental` | A mod's physics queries against assemblies. |
 | `RayExclusion` | enum | `@Experimental` | What a ray goes through when it excludes an assembly. |
 | `RayHit` | record | `@Experimental` | What a ray hit. |
+| `SpeedLimit` | record | `@Experimental` | The effective top speed of an assembly, and the source that gives it (CAP-107, ADR-211). |
 
 ### `dev.axion.api.hud`
 

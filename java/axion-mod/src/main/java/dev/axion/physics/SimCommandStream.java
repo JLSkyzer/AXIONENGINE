@@ -43,7 +43,25 @@ public final class SimCommandStream {
     public static final int OP_SET_DIMENSION_ENV = 5;
 
     /** Taille du payload {@code SetDimensionEnv}, en octets (remplissage compris) : 64 depuis l'air (ADR-214 D1, ABI 59). */
-    public static final int SET_DIMENSION_ENV_BYTES = 64;
+    public static final int SET_DIMENSION_ENV_BYTES = 80;
+
+    /** Opcode {@code SET_ENV_CLOCK} (ADR-214 D2). */
+    public static final int OP_SET_ENV_CLOCK = 41;
+
+    /** Taille du payload {@code SetEnvClock}, en octets. */
+    public static final int SET_ENV_CLOCK_BYTES = 16;
+
+    /** Opcode {@code SET_ENV_ZONES} (ADR-214 D3). */
+    public static final int OP_SET_ENV_ZONES = 42;
+
+    /** Taille de l'en-tête de {@code SET_ENV_ZONES}, en octets. */
+    public static final int SET_ENV_ZONES_BYTES = 16;
+
+    /** Taille d'une zone de {@code SET_ENV_ZONES} ({@code EnvZoneDesc}), en octets. */
+    public static final int ENV_ZONE_BYTES = 128;
+
+    /** Drapeau {@code GUSTS_PRESENT} de {@code SetDimensionEnv} : les rafales sont déclarées (ADR-214 D2). */
+    public static final int GUSTS_PRESENT = 1 << 2;
 
     /** Drapeau {@code FLUID_PRESENT} de {@code SetDimensionEnv}. */
     public static final int FLUID_PRESENT = 1;
@@ -78,6 +96,18 @@ public final class SimCommandStream {
     public static final int DISTANCE_AXES_HORIZONTAL = 0;
     /** Axes de {@code SET_DISTANCE_SCALE} : les trois axes. */
     public static final int DISTANCE_AXES_ALL = 1;
+    /** Opcode {@code SET_SPEED_LIMIT} (ADR-211 D6, CAP-107) : la vitesse maximale de chaque corps d'une assembly. */
+    public static final int OP_SET_SPEED_LIMIT = 39;
+    /** Taille du payload de {@code SET_SPEED_LIMIT}, en octets. */
+    public static final int SET_SPEED_LIMIT_BYTES = 16;
+    /** Opcode {@code SET_ASSEMBLY_VELOCITY} (ADR-211 D10, CAP-114) : imposer la vitesse d'une assembly. */
+    public static final int OP_SET_ASSEMBLY_VELOCITY = 40;
+    /** Taille du payload de {@code SET_ASSEMBLY_VELOCITY}, en octets. */
+    public static final int SET_ASSEMBLY_VELOCITY_BYTES = 40;
+    /** Drapeau de {@code SET_ASSEMBLY_VELOCITY} : la vitesse linéaire est imposée. */
+    public static final int ASSEMBLY_VELOCITY_LINEAR = 1;
+    /** Drapeau de {@code SET_ASSEMBLY_VELOCITY} : la vitesse angulaire est imposée. */
+    public static final int ASSEMBLY_VELOCITY_ANGULAR = 2;
     /** Opcode {@code SET_FROZEN} (ADR-183 D3). */
     public static final int OP_SET_FROZEN = 33;
     /** Taille du payload de {@code SET_FROZEN}, en octets. */
@@ -327,6 +357,9 @@ public final class SimCommandStream {
     /** Taille de l'en-tête {@code SetWorldFluid}, en octets (hors boîtes). */
     public static final int SET_WORLD_FLUID_HEADER_BYTES = 32;
 
+    /** Taille d'une boîte de fluide, en octets : sept {@code float}, la masse volumique en septième (ADR-213 D3). */
+    public static final int FLUID_BOX_BYTES = 28;
+
     /** Taille du payload {@code RemoveWorldTile}, en octets. */
     public static final int REMOVE_WORLD_TILE_BYTES = 24;
 
@@ -383,9 +416,10 @@ public final class SimCommandStream {
 
     /**
      * Taille de l'en-tête {@code SetParameters}, en octets : le handle, trente-neuf valeurs, le nombre de rapports.
-     * 168 depuis le rapport de chaque couplage (ADR-188 D5).
+     * 168 depuis le rapport de chaque couplage (ADR-188 D5), 232 depuis la poussée de chaque propulseur (ADR-204 D2), 240
+     * depuis l'équilibre (ADR-215 D7).
      */
-    public static final int SET_PARAMETERS_BYTES = 232;
+    public static final int SET_PARAMETERS_BYTES = 240;
 
     /**
      * Les paramètres que porte l'en-tête de {@code SET_PARAMETERS}, dans son ordre (ADR-167 D6) ; les rapports
@@ -419,7 +453,9 @@ public final class SimCommandStream {
             AssemblyParameters.THRUSTER_SLOT + 8, AssemblyParameters.THRUSTER_SLOT + 9,
             AssemblyParameters.THRUSTER_SLOT + 10, AssemblyParameters.THRUSTER_SLOT + 11,
             AssemblyParameters.THRUSTER_SLOT + 12, AssemblyParameters.THRUSTER_SLOT + 13,
-            AssemblyParameters.THRUSTER_SLOT + 14, AssemblyParameters.THRUSTER_SLOT + 15);
+            AssemblyParameters.THRUSTER_SLOT + 14, AssemblyParameters.THRUSTER_SLOT + 15,
+            // ADR-215 D7 : le facteur et le couple de l'équilibre.
+            Parameters.BALANCE_ASSIST, Parameters.BALANCE_MAX_TORQUE);
 
     /** Opcode {@code SET_THRUSTERS} : la commande de chaque propulseur d'un véhicule (ADR-204 D3, D8). */
     public static final int OP_SET_THRUSTERS = 35;
@@ -603,7 +639,120 @@ public final class SimCommandStream {
             float fluidSurface,
             float fluidDensity,
             boolean fluid) {
-        return setDimensionEnv(dimension, gravity, wind, fluidSurface, fluidDensity, fluid, false, 0f, 0f, 0f, 0f);
+        return setDimensionEnv(dimension, gravity, wind, fluidSurface, fluidDensity, fluid, null, null, 0);
+    }
+
+    /**
+     * Ajoute une commande {@code SET_DIMENSION_ENV} sans fluide, avec l'air et les rafales de la dimension, chacun facultatif
+     * (ADR-214 D1, D2).
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param gravity gravité {@code [x, y, z]}, en m/s²
+     * @param wind vent {@code [x, y, z]}, en m/s
+     * @param air {@code [density, reference_y, scale_height, temperature]}, ou {@code null} : l'air standard
+     * @param gusts {@code [amplitude, length, period, vertical]}, ou {@code null} : aucune rafale
+     * @param seed la graine des rafales
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setDimensionEnv(long dimension, float[] gravity, float[] wind, float[] air, float[] gusts,
+            int seed) {
+        return setDimensionEnv(dimension, gravity, wind, 0f, 0f, false, air, gusts, seed);
+    }
+
+    /**
+     * Ajoute une commande {@code SET_ENV_ZONES} (ADR-214 D3) : les zones d'environnement d'une dimension, dans l'ordre où
+     * elles s'appliquent ; elles remplacent les précédentes, une liste vide les retire.
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param zones les zones, dans leur ordre
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setEnvZones(long dimension, java.util.List<dev.axion.api.physics.EnvironmentZone> zones) {
+        int payload = SET_ENV_ZONES_BYTES + zones.size() * ENV_ZONE_BYTES;
+        ByteBuffer command = ByteBuffer.allocate(COMMAND_HEADER_BYTES + payload).order(ByteOrder.LITTLE_ENDIAN);
+        command.putInt(OP_SET_ENV_ZONES);
+        command.putInt(payload);
+        command.putLong(dimension);
+        command.putInt(zones.size());
+        command.putInt(0);
+        for (dev.axion.api.physics.EnvironmentZone zone : zones) {
+            int start = command.position();
+            command.putInt(zone.shape().ordinal());
+            int mask = 0;
+            int ops = 0;
+            if (zone.wind() != null) {
+                mask |= 1;
+                ops |= zone.wind().operation().ordinal();
+            }
+            if (zone.gravity() != null) {
+                mask |= 1 << 1;
+                ops |= zone.gravity().operation().ordinal() << 2;
+            }
+            if (zone.airDensity() != null) {
+                mask |= 1 << 2;
+                ops |= zone.airDensity().operation().ordinal() << 4;
+            }
+            if (zone.airTemperature() != null) {
+                mask |= 1 << 3;
+                ops |= zone.airTemperature().operation().ordinal() << 6;
+            }
+            if (zone.grip() != null) {
+                mask |= 1 << 4;
+                ops |= zone.grip().operation().ordinal() << 8;
+            }
+            if (zone.gusts() != null) {
+                mask |= 1 << 5;
+            }
+            command.putInt(mask);
+            command.putInt(ops);
+            command.putFloat((float) zone.fade());
+            for (dev.axion.api.physics.DimensionEnvironment.Vector point : new dev.axion.api.physics.DimensionEnvironment
+                    .Vector[] {zone.min(), zone.max()}) {
+                command.putDouble(point.x());
+                command.putDouble(point.y());
+                command.putDouble(point.z());
+            }
+            putVector(command, zone.wind() == null ? null : zone.wind().value());
+            putVector(command, zone.gravity() == null ? null : zone.gravity().value());
+            command.putFloat(zone.airDensity() == null ? 0f : (float) zone.airDensity().value());
+            command.putFloat(zone.airTemperature() == null ? 0f : (float) zone.airTemperature().value());
+            command.putFloat(zone.grip() == null ? 0f : (float) zone.grip().value());
+            dev.axion.api.physics.DimensionEnvironment.Gusts gusts = zone.gusts();
+            command.putFloat(gusts == null ? 0f : (float) gusts.amplitude());
+            command.putFloat(gusts == null ? 0f : (float) gusts.length());
+            command.putFloat(gusts == null ? 0f : (float) gusts.period());
+            command.putFloat(gusts == null ? 0f : (float) gusts.vertical());
+            command.putInt(gusts == null ? 0 : gusts.seed());
+            // Les huit derniers octets d'une zone sont réservés, laissés à zéro.
+            command.position(start + ENV_ZONE_BYTES);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    private static void putVector(ByteBuffer command, dev.axion.api.physics.DimensionEnvironment.Vector vector) {
+        command.putFloat(vector == null ? 0f : (float) vector.x());
+        command.putFloat(vector == null ? 0f : (float) vector.y());
+        command.putFloat(vector == null ? 0f : (float) vector.z());
+    }
+
+    /**
+     * Ajoute une commande {@code SET_ENV_CLOCK} (ADR-214 D2) : le tick du serveur auquel le prochain pas de la dimension
+     * correspond, l'horloge de ses rafales.
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param tick le tick du serveur, positif ou nul
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setEnvClock(long dimension, long tick) {
+        ByteBuffer command = ByteBuffer.allocate(COMMAND_HEADER_BYTES + SET_ENV_CLOCK_BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        command.putInt(OP_SET_ENV_CLOCK);
+        command.putInt(SET_ENV_CLOCK_BYTES);
+        command.putLong(dimension);
+        command.putLong(tick);
+        commands.add(command.array());
+        return this;
     }
 
     /**
@@ -624,13 +773,15 @@ public final class SimCommandStream {
     public SimCommandStream setDimensionEnv(long dimension, float[] gravity, float[] wind, float fluidSurface,
             float fluidDensity, boolean fluid, float airDensity, float airReferenceY, float airScaleHeight,
             float airTemperature) {
-        return setDimensionEnv(dimension, gravity, wind, fluidSurface, fluidDensity, fluid, true, airDensity,
-                airReferenceY, airScaleHeight, airTemperature);
+        return setDimensionEnv(dimension, gravity, wind, fluidSurface, fluidDensity, fluid,
+                new float[] {airDensity, airReferenceY, airScaleHeight, airTemperature}, null, 0);
     }
 
     private SimCommandStream setDimensionEnv(long dimension, float[] gravity, float[] wind, float fluidSurface,
-            float fluidDensity, boolean fluid, boolean air, float airDensity, float airReferenceY, float airScaleHeight,
-            float airTemperature) {
+            float fluidDensity, boolean fluid, float[] air, float[] gusts, int seed) {
+        if ((air != null && air.length != 4) || (gusts != null && gusts.length != 4)) {
+            throw new IllegalArgumentException("l'air et les rafales sont des tableaux de 4 valeurs");
+        }
         if (gravity.length != 3 || wind.length != 3) {
             throw new IllegalArgumentException("gravité et vent sont des vecteurs à 3 composantes");
         }
@@ -647,12 +798,15 @@ public final class SimCommandStream {
         command.putFloat(wind[2]);
         command.putFloat(fluidSurface);
         command.putFloat(fluidDensity);
-        command.putInt((fluid ? FLUID_PRESENT : 0) | (air ? AIR_PRESENT : 0));
-        command.putFloat(airDensity);
-        command.putFloat(airReferenceY);
-        command.putFloat(airScaleHeight);
-        command.putFloat(airTemperature);
-        // Les 4 derniers octets du payload sont le remplissage, laissés à zéro.
+        command.putInt((fluid ? FLUID_PRESENT : 0) | (air != null ? AIR_PRESENT : 0)
+                | (gusts != null ? GUSTS_PRESENT : 0));
+        for (int i = 0; i < 4; i++) {
+            command.putFloat(air == null ? 0f : air[i]);
+        }
+        for (int i = 0; i < 4; i++) {
+            command.putFloat(gusts == null ? 0f : gusts[i]);
+        }
+        command.putInt(gusts == null ? 0 : seed);
         commands.add(command.array());
         return this;
     }
@@ -1023,27 +1177,41 @@ public final class SimCommandStream {
      * Ajoute une commande {@code SET_WORLD_FLUID} (C-38, R-642 ; ADR-117).
      *
      * <p>Pose des volumes de fluide (« capteurs » de flottabilité) : {@code boxes} boîtes
-     * section-relatives, de masse volumique {@code density}. Une liste vide ou une densité
-     * {@code ≤ 0} retire les volumes de fluide.
+     * section-relatives, chacune avec la masse volumique de son fluide (ADR-213 D3). Une
+     * liste vide retire les volumes de fluide ; le natif ignore une boîte de densité
+     * {@code ≤ 0}.
      *
      * @param dimension dimension visée (R-610)
      * @param section index de section 16³
-     * @param boxes boîtes de fluide, section-relatives ; chacune de longueur 6
-     * @param density masse volumique du fluide (eau douce ≈ 1000)
+     * @param boxes boîtes de fluide, section-relatives ;
+     *     {@code [minx, miny, minz, maxx, maxy, maxz, densité]}, la densité en kg/m³
      * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException pour une boîte qui n'a pas sept valeurs, ou plus de
+     *     {@code MAX_WORLD_TILE_BOXES} boîtes
      */
-    public SimCommandStream setWorldFluid(
-            long dimension, int[] section, float[][] boxes, float density) {
+    public SimCommandStream setWorldFluid(long dimension, int[] section, float[][] boxes) {
         checkSection(section);
-        checkBoxes(boxes);
-        int payloadLen = SET_WORLD_FLUID_HEADER_BYTES + boxes.length * BOX_BYTES;
+        if (boxes.length > MAX_WORLD_TILE_BOXES) {
+            throw new IllegalArgumentException(
+                    "au plus " + MAX_WORLD_TILE_BOXES + " boîtes par tuile (R-641)");
+        }
+        for (float[] box : boxes) {
+            if (box.length != 7) {
+                throw new IllegalArgumentException(
+                        "une boîte de fluide est [minx,miny,minz,maxx,maxy,maxz,densité]");
+            }
+        }
+        int payloadLen = SET_WORLD_FLUID_HEADER_BYTES + boxes.length * FLUID_BOX_BYTES;
         ByteBuffer command = beginCommand(OP_SET_WORLD_FLUID, payloadLen);
         command.putLong(dimension);
         putSection(command, section);
         command.putInt(boxes.length);
-        command.putFloat(density);
-        command.putInt(0); // _pad
-        putBoxes(command, boxes);
+        command.putLong(0L); // _pad
+        for (float[] box : boxes) {
+            for (float value : box) {
+                command.putFloat(value);
+            }
+        }
         commands.add(command.array());
         return this;
     }
@@ -1428,6 +1596,56 @@ public final class SimCommandStream {
         command.putFloat(near);
         command.putFloat(far);
         command.putInt(allAxes ? DISTANCE_AXES_ALL : DISTANCE_AXES_HORIZONTAL);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_SPEED_LIMIT} (ADR-211 D6, CAP-107) : la vitesse linéaire maximale de chaque corps
+     * d'une assembly, la borne angulaire de R-180 gardée. Elle ne réveille rien ; le natif refuse sans l'appliquer une
+     * valeur non finie ou qui n'est pas positive, Java l'ayant déjà refusée.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param metresPerSecond la vitesse maximale effective, en m/s
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setSpeedLimit(int handleIndex, int handleGeneration, float metresPerSecond) {
+        ByteBuffer command = beginCommand(OP_SET_SPEED_LIMIT, SET_SPEED_LIMIT_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putFloat(metresPerSecond);
+        command.putInt(0);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_ASSEMBLY_VELOCITY} (ADR-211 D10, CAP-114) : imposer la vitesse linéaire du corps
+     * racine, la vitesse angulaire, ou les deux, en repère monde ; ce qui est {@code null} garde sa valeur. Le natif borne
+     * le résultat par les limites de chaque corps (R-180, la vitesse maximale effective comprise).
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param linear la vitesse linéaire, en m/s, ou {@code null}
+     * @param angular la vitesse angulaire, en rad/s, ou {@code null}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException si les deux sont {@code null}
+     */
+    public SimCommandStream setAssemblyVelocity(int handleIndex, int handleGeneration, float[] linear, float[] angular) {
+        if (linear == null && angular == null) {
+            throw new IllegalArgumentException("setAssemblyVelocity : rien à imposer");
+        }
+        ByteBuffer command = beginCommand(OP_SET_ASSEMBLY_VELOCITY, SET_ASSEMBLY_VELOCITY_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putInt((linear != null ? ASSEMBLY_VELOCITY_LINEAR : 0) | (angular != null ? ASSEMBLY_VELOCITY_ANGULAR : 0));
+        for (float[] vector : new float[][] {linear, angular}) {
+            for (int axis = 0; axis < 3; axis++) {
+                command.putFloat(vector == null ? 0f : vector[axis]);
+            }
+        }
+        command.putInt(0);
         commands.add(command.array());
         return this;
     }

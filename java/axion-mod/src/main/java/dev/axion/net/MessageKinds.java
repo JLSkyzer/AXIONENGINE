@@ -56,6 +56,18 @@ public final class MessageKinds {
      */
     public static final int DIMENSION_SCALE = 12;
 
+    /**
+     * {@code S2C_FluidDensities} (ADR-213 D3) : les densités de fluide que le serveur règle, que le monde prédit du
+     * client prend comme le serveur. Ajouté par le protocole 31.
+     */
+    public static final int FLUID_DENSITIES = 13;
+
+    /**
+     * {@code S2C_EnvironmentZones} (ADR-214 D3) : les zones d'environnement de la dimension du joueur, que son monde
+     * prédit applique comme le serveur. Ajouté par le protocole 32.
+     */
+    public static final int ENVIRONMENT_ZONES = 14;
+
     private MessageKinds() {
         throw new AssertionError("classe de constantes, non instanciable");
     }

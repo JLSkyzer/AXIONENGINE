@@ -7,14 +7,17 @@
 //! de son point de contact, que les pneus de son corps font évoluer ensemble, roue après roue, par la
 //! translation et la rotation de ce corps (`n_i·n_j / M + (p_i × n_i)·I⁻¹·(p_j × n_j)`), en
 //! Gauss-Seidel ; elle rend la force moyenne du sous-pas. Deux roues freinées retiennent
-//! ainsi tout le véhicule, pas leur seule part de sa masse ; la force latérale d'un contact placé sous
-//! le centre de masse compte le roulis qu'elle provoque.
+//! ainsi tout le véhicule, pas leur seule part de sa masse. La force latérale se résout en fin de
+//! sous-pas, ensemble pour les contacts d'un même corps, indépendamment de leur ordre (R-1075) : celle
+//! d'un contact placé sous le centre de masse compte le roulis qu'elle provoque, et ce que ce roulis fait
+//! aux autres contacts.
 //!
 //! Aucune force n'inverse ce qu'elle combat : le frein et la récupération ramènent la roue à l'arrêt sans la
 //! faire repartir, le pneu ne fait pas passer la roue ni le véhicule au-delà de la vitesse de l'autre,
 //! l'embrayage n'inverse pas l'écart de vitesses entre moteur et boîte. Les moteurs électriques ([`crate::motor`])
 //! s'ajoutent à la sortie de la boîte ou à leurs roues.
 
+use crate::box_qp::BoxQp;
 use crate::motor::Motors;
 use crate::thruster::{self, Shaft, SHAFT_INERTIA};
 use crate::{brakes, differential, engine, sign, tire};
@@ -292,26 +295,70 @@ pub fn step_with_shaft(
             *thrust /= dt;
         }
     }
-    // La force latérale, en deux demi-passes de sens opposés : aucune ne fait franchir à un contact la
-    // vitesse latérale nulle, le mouvement que son corps a déjà reçu compris.
+    for wheel in wheels.iter_mut() {
+        wheel.force_long /= dt;
+    }
+    resolve_lateral(wheels, &mut carried, dt);
+}
+
+/// Souplesse relative du pneu dans la résolution latérale : la diagonale de la matrice des contacts d'un corps, majorée
+/// d'un millième (R-1075). Deux contacts jumeaux, même essieu et même droite, y ont des lignes égales : sans elle, la
+/// matrice serait singulière, et la part de chacun indéterminée. Un contact retenu garde un millième de sa vitesse.
+pub const LATERAL_COMPLIANCE: f32 = 1.0e-3;
+
+/// La force latérale du sous-pas (R-1075) : les impulsions des contacts d'un même corps se résolvent **ensemble**, et la
+/// solution ne dépend pas de l'ordre des roues. Chaque impulsion reste entre 0 et celle que le pneu donne sur le sous-pas
+/// (`force_lat` accumulée) ; elle minimise `½·Pᵀ·K·P + vᵀ·P`, `K` la matrice dont `K_ij = r_i·r_j / M + (p_i × r_i)·I⁻¹·
+/// (p_j × r_j)` dit de combien l'impulsion d'un contact change la vitesse latérale d'un autre, `v` leur vitesse latérale,
+/// mouvement déjà reçu au sous-pas compris. À l'optimum, un contact dont le pneu n'est pas à sa borne s'arrête de côté,
+/// aucun ne franchit la vitesse latérale nulle, aucun pneu ne pousse dans le sens où son contact glisse, et l'énergie ne
+/// peut que baisser. Résolus l'un après l'autre, deux contacts que le roulis couple fortement (un deux-roues) se
+/// partageaient l'impulsion selon leur rang : le premier servi la prenait presque toute (ADR-215, précisions).
+fn resolve_lateral(wheels: &mut [WheelDrive], carried: &mut [Motion; MAX_WHEELS], dt: f32) {
+    let count = wheels.len().min(MAX_WHEELS);
     let mut wanted = [0.0f32; MAX_WHEELS];
     for (want, wheel) in wanted.iter_mut().zip(wheels.iter_mut()) {
-        *want = 0.5 * wheel.force_lat;
-        wheel.force_long /= dt;
+        *want = wheel.force_lat;
         wheel.force_lat = 0.0;
     }
-    for half in 0..2 {
-        for rank in 0..wheels.len() {
-            let index = if half == 0 {
-                rank
-            } else {
-                wheels.len() - 1 - rank
-            };
+    for first in 0..count {
+        let body = wheels[first].carrier;
+        if wheels[..first].iter().any(|w| w.carrier == body) {
+            continue;
+        }
+        let slot = usize::from(body).min(MAX_WHEELS - 1);
+        let mut rank = [0usize; MAX_WHEELS];
+        let mut n = 0;
+        for (index, wheel) in wheels.iter().enumerate().take(count).skip(first) {
+            if wheel.carrier == body && wheel.grounded {
+                rank[n] = index;
+                n += 1;
+            }
+        }
+        if n == 0 {
+            continue;
+        }
+        let mut system = BoxQp::new(n);
+        for i in 0..n {
+            let a = &wheels[rank[i]];
+            let spread = a.carrier_inv_inertia * a.offset.cross(a.right);
+            let mass = a.carrier_mass.max(f32::EPSILON);
+            for j in i..n {
+                let b = &wheels[rank[j]];
+                let k = a.right.dot(b.right) / mass + b.offset.cross(b.right).dot(spread);
+                system.a[i][j] = k;
+                system.a[j][i] = k;
+            }
+            system.a[i][i] += LATERAL_COMPLIANCE * system.a[i][i];
+            system.b[i] = a.lateral_speed + carried[slot].along(a, a.right);
+            system.lo[i] = wanted[rank[i]].min(0.0);
+            system.hi[i] = wanted[rank[i]].max(0.0);
+        }
+        let impulses = system.solve();
+        for (&index, &impulse) in rank.iter().zip(&impulses).take(n) {
             let wheel = &mut wheels[index];
-            let body = usize::from(wheel.carrier).min(MAX_WHEELS - 1);
-            let impulse = lateral_impulse(wheel, wanted[index], &carried[body]);
-            carried[body].push(wheel, wheel.right, impulse);
-            wheel.force_lat += impulse / dt;
+            carried[slot].push(wheel, wheel.right, impulse);
+            wheel.force_lat = impulse / dt;
         }
     }
 }
@@ -344,21 +391,6 @@ fn inverse_mass(wheel: &WheelDrive, direction: Vec3) -> f32 {
     let arm = wheel.offset.cross(direction);
     direction.length_squared() / wheel.carrier_mass.max(f32::EPSILON)
         + arm.dot(wheel.carrier_inv_inertia * arm)
-}
-
-/// L'impulsion latérale d'une roue pour une demi-passe, en N·s : `wanted`, la moitié de celle que le
-/// pneu donne sur le sous-pas, sans faire franchir à son contact la vitesse latérale nulle. Elle ne
-/// pousse jamais dans le sens où le contact glisse déjà.
-fn lateral_impulse(wheel: &WheelDrive, wanted: f32, carried: &Motion) -> f32 {
-    if !wheel.grounded {
-        return 0.0;
-    }
-    let speed = wheel.lateral_speed + carried.along(wheel, wheel.right);
-    let inverse = inverse_mass(wheel, wheel.right);
-    if wanted * speed >= 0.0 || inverse <= 0.0 {
-        return 0.0;
-    }
-    sign(wanted) * wanted.abs().min(speed.abs() / inverse)
 }
 
 /// L'inertie d'une roue, en kg·m² : un disque plein.
@@ -773,6 +805,85 @@ mod tests {
         assert!(
             (gauche - droite).abs() < 1e-3 * gauche,
             "gauche {gauche}, droite {droite}"
+        );
+    }
+
+    /// Les deux contacts d'un deux-roues d'essai (250 kg, cadre de 0,4 × 0,6 × 2 m), à 0,95 m sous le centre de masse,
+    /// l'avant à 0,7 m devant : le roulis couple leurs vitesses latérales à 88 %. `avant` et `arriere` disent leur
+    /// vitesse latérale et la force que leur pneu donne.
+    fn contacts_d_un_deux_roues(avant: (f32, f32), arriere: (f32, f32)) -> [WheelDrive; 2] {
+        let inertie = Mat3::from_diagonal(Vec3::new(
+            12.0 / (250.0 * (0.36 + 4.0)),
+            12.0 / (250.0 * (0.16 + 4.0)),
+            12.0 / (250.0 * (0.16 + 0.36)),
+        ));
+        [(-0.7, avant), (0.7, arriere)].map(|(z, (vitesse, force))| WheelDrive {
+            offset: Vec3::new(0.0, -0.95, z),
+            carrier_mass: 250.0,
+            carrier_inv_inertia: inertie,
+            lateral_speed: vitesse,
+            force_lat: force * DT,
+            ..au_sol()
+        })
+    }
+
+    /// La résolution latérale seule, les roues dans l'ordre donné ; rend la force et la vitesse latérale finale de chacune.
+    fn resoudre(mut roues: [WheelDrive; 2]) -> [(f32, f32); 2] {
+        let mut porte = [Motion::default(); MAX_WHEELS];
+        resolve_lateral(&mut roues, &mut porte, DT);
+        roues.map(|r| (r.force_lat, r.lateral_speed + porte[0].along(&r, r.right)))
+    }
+
+    #[test]
+    fn r1075_la_force_laterale_ne_depend_pas_de_l_ordre_des_roues() {
+        // Les deux contacts glissent vers la droite, à la même vitesse ; chaque pneu, raide, voudrait bien plus que ce qui
+        // les arrête. L'un après l'autre, l'avant prenait 88 % de l'impulsion.
+        let avant = (0.3, -3000.0);
+        let arriere = (0.3, -2500.0);
+        let direct = resoudre(contacts_d_un_deux_roues(avant, arriere));
+        let [b, a] = contacts_d_un_deux_roues(avant, arriere);
+        let inverse = resoudre([a, b]);
+        let (inverse_avant, inverse_arriere) = (inverse[1], inverse[0]);
+        for ((f, _), (g, _)) in [(direct[0], inverse_avant), (direct[1], inverse_arriere)] {
+            assert!(
+                (f - g).abs() < 1e-3 * f.abs().max(1.0),
+                "{direct:?} contre {inverse:?}"
+            );
+        }
+        // Les deux contacts s'arrêtent de côté (au millième de souplesse près), sans franchir zéro, et l'impulsion se
+        // partage : le premier servi ne la prend plus toute.
+        for (force, vitesse) in direct {
+            assert!(force < 0.0, "le pneu retient : {force}");
+            assert!(
+                (0.0..1e-2 * 0.3).contains(&vitesse),
+                "vitesse finale {vitesse}"
+            );
+        }
+        let part = direct[0].0 / (direct[0].0 + direct[1].0);
+        assert!((0.3..0.7).contains(&part), "part de l'avant : {part}");
+    }
+
+    #[test]
+    fn r1075_aucun_pneu_ne_pousse_dans_le_sens_ou_son_contact_glisse_et_l_energie_baisse() {
+        // L'arrière glisse à gauche et son pneu pousse à droite ; l'avant glisse à droite et son pneu ne peut donner que
+        // 200 N. Résolus ensemble, aucun contact ne franchit zéro, et l'énergie latérale ne monte pas.
+        let roues = contacts_d_un_deux_roues((0.2, -200.0), (-0.1, 4000.0));
+        let fin = resoudre(roues);
+        assert!((-200.0 - 1e-3..=0.0).contains(&fin[0].0), "{fin:?}");
+        assert!(fin[1].0 >= 0.0, "{fin:?}");
+        assert!(
+            fin[0].1 >= -1e-6 && fin[1].1 <= 1e-6,
+            "aucun contact ne franchit zéro : {fin:?}"
+        );
+        // ΔE = vᵀ·P + ½·Pᵀ·K·P = ½·(v + v')ᵀ·P, en impulsions.
+        let travail: f32 = roues
+            .iter()
+            .zip(fin)
+            .map(|(r, (force, apres))| 0.5 * (r.lateral_speed + apres) * force * DT)
+            .sum();
+        assert!(
+            travail <= 1e-6,
+            "l'énergie ne peut que baisser : {travail} J"
         );
     }
 

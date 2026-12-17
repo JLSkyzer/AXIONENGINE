@@ -40,8 +40,8 @@ class SimCommandStreamTest {
 
         assertEquals(1, stream.count());
         byte[] bytes = stream.toBytes();
-        // en-tête de flux (8) + en-tête de commande (8) + payload (64, ADR-214 D1)
-        assertEquals(8 + 8 + 64, bytes.length);
+        // en-tête de flux (8) + en-tête de commande (8) + payload (80, ADR-214 D2)
+        assertEquals(8 + 8 + 80, bytes.length);
 
         ByteBuffer b = wrap(bytes);
         assertEquals(SimCommandStream.CURRENT_SCHEMA, b.getInt(0), "schema_version");
@@ -58,8 +58,8 @@ class SimCommandStreamTest {
         assertEquals(63.0f, b.getFloat(48), "fluid_surface");
         assertEquals(1000.0f, b.getFloat(52), "fluid_density");
         assertEquals(SimCommandStream.FLUID_PRESENT, b.getInt(56), "flags");
-        for (int at = 60; at < 80; at += 4) {
-            assertEquals(0, b.getInt(at), "sans air, ses champs et le remplissage restent nuls");
+        for (int at = 60; at < 96; at += 4) {
+            assertEquals(0, b.getInt(at), "sans air ni rafales, leurs champs restent nuls");
         }
     }
 
@@ -69,13 +69,34 @@ class SimCommandStreamTest {
                 .setDimensionEnv(7L, new float[] {0f, -3.7f, 0f}, new float[] {4f, 0f, -1f}, 0f, 0f, false, 0.02f, 63f,
                         11100f, 210f)
                 .toBytes());
-        assertEquals(8 + 8 + 64, b.capacity());
+        assertEquals(8 + 8 + 80, b.capacity());
         assertEquals(SimCommandStream.AIR_PRESENT, b.getInt(56), "flags : l'air seul");
         assertEquals(0.02f, b.getFloat(60), "air_density");
         assertEquals(63f, b.getFloat(64), "air_reference_y");
         assertEquals(11100f, b.getFloat(68), "air_scale_height");
         assertEquals(210f, b.getFloat(72), "air_temperature");
-        assertEquals(0, b.getInt(76), "remplissage");
+        assertEquals(0, b.getInt(76), "sans rafales");
+    }
+
+    @Test
+    void adr214EncodeLesRafalesEtLHorlogeDUneDimension() {
+        ByteBuffer b = wrap(new SimCommandStream()
+                .setDimensionEnv(7L, new float[] {0f, -9.81f, 0f}, new float[3], null,
+                        new float[] {4f, 48f, 6f, 0.3f}, -2)
+                .setEnvClock(7L, 123_456_789L)
+                .toBytes());
+        assertEquals(8 + 8 + 80 + 8 + 16, b.capacity());
+        assertEquals(SimCommandStream.GUSTS_PRESENT, b.getInt(56), "flags : les rafales seules");
+        assertEquals(4f, b.getFloat(76), "gust_amplitude");
+        assertEquals(48f, b.getFloat(80), "gust_length");
+        assertEquals(6f, b.getFloat(84), "gust_period");
+        assertEquals(0.3f, b.getFloat(88), "gust_vertical");
+        assertEquals(-2, b.getInt(92), "gust_seed, bits d'un u32");
+        int clock = 8 + 8 + 80;
+        assertEquals(SimCommandStream.OP_SET_ENV_CLOCK, b.getInt(clock));
+        assertEquals(16, b.getInt(clock + 4));
+        assertEquals(7L, b.getLong(clock + 8));
+        assertEquals(123_456_789L, b.getLong(clock + 16));
     }
 
     @Test
@@ -244,6 +265,54 @@ class SimCommandStreamTest {
     }
 
     @Test
+    void setAssemblyVelocityEncodeCeQuIlImpose() throws Exception {
+        // ADR-211 D10 : opcode 40, 40 octets ; un vecteur absent part à zéro, son drapeau éteint.
+        ByteBuffer b = ByteBuffer.wrap(new SimCommandStream().setAssemblyVelocity(7, 3, new float[] {1f, 2f, 3f}, null)
+                .toBytes()).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(SimCommandStream.OP_SET_ASSEMBLY_VELOCITY, b.getInt(8));
+        assertEquals(SimCommandStream.SET_ASSEMBLY_VELOCITY_BYTES, b.getInt(12), "payload_len");
+        assertEquals(7, b.getInt(16));
+        assertEquals(SimCommandStream.ASSEMBLY_VELOCITY_LINEAR, b.getInt(24));
+        assertEquals(3f, b.getFloat(36));
+        assertEquals(0f, b.getFloat(40), "angulaire absente");
+        ByteBuffer w = ByteBuffer.wrap(new SimCommandStream().setAssemblyVelocity(7, 3, null, new float[] {0f, 4f, 0f})
+                .toBytes()).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(SimCommandStream.ASSEMBLY_VELOCITY_ANGULAR, w.getInt(24));
+        assertEquals(4f, w.getFloat(44));
+        assertThrows(IllegalArgumentException.class, () -> new SimCommandStream().setAssemblyVelocity(1, 1, null, null));
+
+        String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
+                "commands.rs"), StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_ASSEMBLY_VELOCITY: u32 = " + SimCommandStream.OP_SET_ASSEMBLY_VELOCITY
+                + ";"));
+        assertTrue(rust.contains("pub const LINEAR: u32 = 1 << 0;") && rust.contains("pub const ANGULAR: u32 = 1 << 1;"));
+        Matcher taille = Pattern.compile("impl SetAssemblyVelocity \\{[^}]*?pub const BYTES: usize = (\\d+);")
+                .matcher(rust);
+        assertTrue(taille.find(), "SetAssemblyVelocity");
+        assertEquals("" + SimCommandStream.SET_ASSEMBLY_VELOCITY_BYTES, taille.group(1));
+    }
+
+    @Test
+    void setSpeedLimitEncodeLeHandleEtLaVitesse() throws Exception {
+        // ADR-211 D6 : opcode 39, 16 octets ; la même disposition que le natif.
+        ByteBuffer b = ByteBuffer.wrap(new SimCommandStream().setSpeedLimit(7, 3, 3400f).toBytes())
+                .order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(SimCommandStream.OP_SET_SPEED_LIMIT, b.getInt(8));
+        assertEquals(SimCommandStream.SET_SPEED_LIMIT_BYTES, b.getInt(12), "payload_len");
+        assertEquals(7, b.getInt(16));
+        assertEquals(3, b.getInt(20));
+        assertEquals(3400f, b.getFloat(24));
+        assertEquals(0, b.getInt(28), "réservé");
+
+        String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
+                "commands.rs"), StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_SPEED_LIMIT: u32 = " + SimCommandStream.OP_SET_SPEED_LIMIT + ";"));
+        Matcher taille = Pattern.compile("impl SetSpeedLimit \\{[^}]*?pub const BYTES: usize = (\\d+);").matcher(rust);
+        assertTrue(taille.find(), "SetSpeedLimit");
+        assertEquals("" + SimCommandStream.SET_SPEED_LIMIT_BYTES, taille.group(1));
+    }
+
+    @Test
     void sansFluideLeDrapeauEstNul() {
         byte[] bytes = new SimCommandStream()
                 .setDimensionEnv(0L, new float[] {0, 0, 0}, new float[] {0, 0, 0}, 0, 0, false)
@@ -259,11 +328,11 @@ class SimCommandStreamTest {
 
         assertEquals(2, stream.count());
         byte[] bytes = stream.toBytes();
-        assertEquals(8 + 2 * (8 + 64), bytes.length);
+        assertEquals(8 + 2 * (8 + 80), bytes.length);
 
         ByteBuffer b = wrap(bytes);
         // Seconde commande : après l'en-tête de flux et la première commande.
-        int second = 8 + (8 + 64);
+        int second = 8 + (8 + 80);
         assertEquals(SimCommandStream.OP_SET_DIMENSION_ENV, b.getInt(second));
         assertEquals(1L, b.getLong(second + 8), "dimension de la seconde commande");
     }
@@ -448,16 +517,23 @@ class SimCommandStreamTest {
     @Test
     void encodeUneCommandeSetWorldFluid() {
         SimCommandStream stream = new SimCommandStream()
-                .setWorldFluid(0L, new int[] {0, 0, 0}, new float[][] {{0f, 1f, 0f, 16f, 9f, 16f}}, 1000f);
+                .setWorldFluid(0L, new int[] {0, 0, 0}, new float[][] {
+                    {0f, 1f, 0f, 16f, 9f, 16f, 1000f}, {0f, 9f, 0f, 16f, 10f, 16f, 3000f}});
         byte[] bytes = stream.toBytes();
-        assertEquals(8 + 8 + 32 + 24, bytes.length);
+        // ADR-213 D3 : deux boîtes de 28 octets, chacune avec sa densité ; 32 + 56 = 88, déjà aligné sur 8.
+        assertEquals(8 + 8 + 32 + 56, bytes.length);
         ByteBuffer b = wrap(bytes);
         assertEquals(SimCommandStream.OP_SET_WORLD_FLUID, b.getInt(8), "opcode");
-        assertEquals(32 + 24, b.getInt(12), "payload_len");
-        assertEquals(1, b.getInt(36), "box_count");
-        assertEquals(1000f, b.getFloat(40), "density");
-        assertEquals(0, b.getInt(44), "_pad");
+        assertEquals(32 + 56, b.getInt(12), "payload_len");
+        assertEquals(2, b.getInt(36), "box_count");
+        assertEquals(0L, b.getLong(40), "_pad");
         assertEquals(1f, b.getFloat(52), "box.miny"); // offset 48 + 4
+        assertEquals(1000f, b.getFloat(48 + 24), "box.density");
+        assertEquals(9f, b.getFloat(48 + 28 + 4), "deuxième boîte, miny");
+        assertEquals(3000f, b.getFloat(48 + 28 + 24), "deuxième boîte, densité");
+        assertThrows(IllegalArgumentException.class, () -> new SimCommandStream()
+                .setWorldFluid(0L, new int[] {0, 0, 0}, new float[][] {{0f, 1f, 0f, 16f, 9f, 16f}}),
+                "une boîte sans densité");
     }
 
     @Test
@@ -875,7 +951,7 @@ class SimCommandStreamTest {
 
     @Test
     void encodeLesParametresDUneInstance() throws IOException {
-        // ADR-167 D6, ADR-182 D4 et F, ADR-188 D5, ADR-204 D2 : SetParameters, 232 octets — handle, cinquante-cinq f32,
+        // ADR-167 D6, ADR-182 D4 et F, ADR-188 D5, ADR-204 D2, ADR-215 D7 : SetParameters, 240 octets — handle, cinquante-sept f32,
         // nombre de rapports — puis les rapports.
         float[] valeurs = new float[SimCommandStream.PARAMETER_FIELDS.size()];
         java.util.Arrays.fill(valeurs, Float.NaN);
@@ -883,18 +959,18 @@ class SimCommandStreamTest {
         valeurs[1] = 390f;
         byte[] bytes = new SimCommandStream().setParameters(7, 3, valeurs, new float[] {-3.2f, 0f, 3.5f})
                 .removeAssembly(9, 1).toBytes();
-        assertEquals(8 + (8 + 248) + (8 + 8), bytes.length, "244 octets de payload, complétés à 248");
+        assertEquals(8 + (8 + 256) + (8 + 8), bytes.length, "252 octets de payload, complétés à 256");
         ByteBuffer b = wrap(bytes);
         assertEquals(SimCommandStream.OP_SET_PARAMETERS, b.getInt(8), "opcode");
-        assertEquals(232 + 3 * 4, b.getInt(12), "payload_len, rapports compris");
+        assertEquals(240 + 3 * 4, b.getInt(12), "payload_len, rapports compris");
         assertEquals(7, b.getInt(16), "handle.index");
         assertEquals(1100f, b.getFloat(24), "mass");
         assertEquals(390f, b.getFloat(28), "torque");
         assertTrue(Float.isNaN(b.getFloat(32)), "max_rpm : la base");
-        assertEquals(3, b.getShort(16 + 228), "gear_count");
-        assertEquals(-3.2f, b.getFloat(16 + 232), "premier rapport");
-        assertEquals(3.5f, b.getFloat(16 + 240), "dernier rapport");
-        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 248), "commande suivante, alignée");
+        assertEquals(3, b.getShort(16 + 236), "gear_count");
+        assertEquals(-3.2f, b.getFloat(16 + 240), "premier rapport");
+        assertEquals(3.5f, b.getFloat(16 + 248), "dernier rapport");
+        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 256), "commande suivante, alignée");
         assertThrows(IllegalArgumentException.class,
                 () -> new SimCommandStream().setParameters(7, 3, new float[3], new float[0]));
 
@@ -914,7 +990,7 @@ class SimCommandStreamTest {
         }
         assertEquals(java.util.List.of("mass", "torque", "max_rpm", "final_drive", "shift_time", "brake_front",
                 "brake_rear", "handbrake", "grip", "stiffness", "damping", "max_angle", "drag", "downforce_front",
-                "downforce_rear"), champs);
+                "downforce_rear", "balance_assist", "balance_max_torque"), champs);
         assertTrue(struct.group(1).contains("pub motor_torque: [f32; 4],"), "puis le couple des quatre moteurs");
         assertTrue(struct.group(1).contains("pub motor_regen: [f32; 4],"), "puis leur récupération");
         assertTrue(struct.group(1).contains("pub coupling_ratio: [f32; super::joints::MAX_COUPLINGS],"),
@@ -929,7 +1005,8 @@ class SimCommandStreamTest {
                 "coupling#6", "coupling#7", "coupling#8", "coupling#9", "coupling#10", "coupling#11", "coupling#12",
                 "coupling#13", "coupling#14", "coupling#15", "thruster#0", "thruster#1", "thruster#2", "thruster#3",
                 "thruster#4", "thruster#5", "thruster#6", "thruster#7", "thruster#8", "thruster#9", "thruster#10",
-                "thruster#11", "thruster#12", "thruster#13", "thruster#14", "thruster#15"), SimCommandStream.PARAMETER_FIELDS,
+                "thruster#11", "thruster#12", "thruster#13", "thruster#14", "thruster#15", "balance.assist",
+                "balance.max_torque"), SimCommandStream.PARAMETER_FIELDS,
                 "un paramètre par champ, dans le même ordre ; les moteurs, les couplages et les propulseurs par leur rang");
     }
 

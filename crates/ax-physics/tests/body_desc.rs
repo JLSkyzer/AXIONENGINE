@@ -258,3 +258,44 @@ fn t312_un_corps_statique_ignore_sa_description() {
         "la description d'un corps statique est ignorée, {mass}"
     );
 }
+
+#[test]
+fn adr167_a_sa_base_la_masse_ne_touche_pas_au_corps_et_ne_le_reveille_pas() {
+    // D6 : tout réglage porte la masse effective, à sa base le plus souvent. Un facteur 1 sur un corps jamais mis à
+    // l'échelle ne recompose rien — masse et centre au bit près, comme au monde qui n'a rien reçu — et ne réveille pas.
+    let mut world = PhysicsWorld::new(config());
+    let body = cube(&mut world, BodyKind::Dynamic);
+    world.apply_body_desc(
+        body,
+        &BodyDesc {
+            mass: 340.0,
+            center_of_mass: [0.1, 0.45, -0.2],
+            ..en_apesanteur()
+        },
+    );
+    for _ in 0..600 {
+        world.advance(TICK);
+    }
+    assert_eq!(
+        world.is_sleeping(body),
+        Some(true),
+        "le corps immobile dort"
+    );
+    let masse = world.body_mass(body).expect("le corps existe");
+    let centre = world.body_center_of_mass(body).expect("le corps existe");
+    world.scale_body_mass(body, 1.0);
+    assert_eq!(world.is_sleeping(body), Some(true), "rien n'a changé");
+    assert_eq!(
+        world.body_mass(body).map(f32::to_bits),
+        Some(masse.to_bits()),
+        "masse"
+    );
+    assert_eq!(world.body_center_of_mass(body), Some(centre), "centre");
+    world.scale_body_mass(body, 2.0);
+    assert!(proche(world.body_mass(body).unwrap(), 680.0, 1e-4));
+    world.scale_body_mass(body, 1.0);
+    assert!(
+        proche(world.body_mass(body).unwrap(), 340.0, 1e-4),
+        "retour à la base"
+    );
+}

@@ -27,8 +27,18 @@ boxes, or a heightfield for regular terrain, with at most `world.tiles_per_tick`
 tick within a radius of `world.tile_radius` tiles. Friction and bounce come from each block's
 physical material (ADR-180), resolved by the mods' `axion/block_materials/` mappings — by block, then
 by tag, then the default (§11.4, ADR-145); materials and their format are described in
-[MATERIALS.md](MATERIALS.md). Fluid blocks become fluid volumes, at the density of water whatever
-the fluid, for now: a body that enters one is subject to buoyancy and drag.
+[MATERIALS.md](MATERIALS.md). Fluid blocks become fluid volumes, each at the density of its fluid: a body that
+enters one floats, is slowed and damped (see "Water" below).
+
+A tile **never** loads a chunk: a section whose chunk is not there — not loaded, or requested but not generated yet —
+is **full and solid** (R-640), and rebuilt as soon as the chunk arrives. A vehicle driven by a player has the chunks of
+its course loaded ahead (R-646, ADR-212): the server extends its trajectory — turns included — over
+`world.trajectory.horizon_s` seconds and requests the corridor of its attached ensemble, nearest first, without those
+chunks ticking their entities or blocks. The `world.trajectory.chunks_per_vehicle`, `chunks_per_dimension` and
+`requests_per_tick` limits (`axion-server.toml`) always drop the farthest ones; `0` in any of them turns loading off,
+and a degraded simulation reduces it without turning it off. Once the seat is left nothing more is requested, and the
+requests expire on their own within two seconds. A vehicle faster than terrain generation hits the solid section. The
+`axion.world.trajectory.*` metrics report what is held, arrived and late.
 
 A body is only created on **built, up-to-date** ground (R-644, ADR-197): while the tile of its section, or of a
 section it occupies, waits in the queue — a hundred assemblies placed at once, ground that has just changed — its
@@ -363,6 +373,47 @@ Dimension gravity ([a dimension's environment](#a-dimensions-environment)), per-
 drag relative to the wind, lift from declared surfaces (R-1000) and buoyancy apply at every substep
 (§10.6).
 
+### Water
+
+Buoyancy is **continuous** (ADR-213 D1, R-642): a body's volume is split into eight cells, the
+octants of its bounds, and each counts the share of its height that the fluid covers. A crate
+lying flat therefore sinks by its relative density: at 300 kg/m³ in water, by 30% of its height,
+at 450, by 45%. Each cell's buoyancy applies at the middle of its submerged part; a wide, flat
+crate that is tilted rights itself. An air pocket under a ceiling counts itself, and the part of a
+cell caught in the rock of the bottom, under water, counts as submerged: a body resting on an
+uneven bottom does not start to spin.
+Buoyancy is judged at the pose the body occupies during the step, not at the start of it: a
+floating crate comes to rest whatever `physics.velocity_iterations` is. Limit: a body so light and
+thin that its draft stays below `g·dt²` (11 mm at a 1/30 s step, 3 mm at 1/60 s, 0.7 mm at
+1/120 s) is not resolved by the step and may hop at the surface; make it thicker or heavier.
+
+In the fluid, at each cell's point and according to its submerged share, the velocity **relative
+to the water** slows the body: quadratic drag along its three axes, the faces of its bounds with a
+coefficient of 1 (a beam slows more sideways than lengthwise), and a linear damping of 0.5 s⁻¹ so
+that a body at rest stops and falls asleep. Roll, pitch and yaw are damped the same way. Wind no
+longer pushes the submerged part, and a body's air drag only applies to its dry part. A body out
+of the water keeps, to the bit, the motion it had before. Water that changes — placed, removed,
+rising — wakes the sleeping bodies it touches. The hull's shape, resistances and damping will be
+declared in a definition (`water` block, slice 2 of ADR-213).
+
+Each fluid carries **its own density** (ADR-213 D3); two fluids of one section do not mix.
+Without a setting, it is the one its type declares: 1,000 kg/m³ for water, 3,000 for lava. Three
+sources set it, per fluid type (`minecraft:water` for still and flowing water alike), from
+strongest to weakest:
+
+1. the server file, `axion-server-overrides.toml`, table `[fluids."<ns>:<path>"]`, key `density`
+   (see `CONFIGURATION.md`);
+2. a mod's API, `AxionApi.get().physics().setFluidDensity(type, OptionalDouble.of(1025))`, on the
+   server thread; `OptionalDouble.empty()` removes what the API had set;
+3. content a mod registers, `axion/fluids/<path>.json` (`FLUID` family):
+   `{"schema": 1, "density": 1025}`. A fault refuses the file, named, without touching the others.
+
+A zero or negative density carries nothing: the fluid neither pushes nor slows. Beyond 100,000
+kg/m³ in absolute value, or not finite, it is refused and named. `physics().fluidDensity(type)`
+returns the density in force and its source. Players receive it (protocol 31): a client's
+predicted world carries bodies as the server does. A change rereads the fluid volumes around
+assemblies, on both sides.
+
 The simulation emits events in bounded batches (`physics.max_events_per_tick`, R-1011):
 sleep and wake-up, contact start and end, contact impulse above
 `physics.contact_event_threshold`, sensor enter and exit, joint break
@@ -419,7 +470,50 @@ first step. The client's own gravity no longer matters: only the server's drives
 not affected. `/axion dimension` shows each field and its source; a dashboard reads `env.*`, `body.airspeed`,
 `body.angle_of_attack` and `body.sideslip` ([sources](addons/vehicule.en.md)).
 
-Gusts and the zones a weather mod declares come with slice 2 of ADR-214.
+### Gusts
+
+A dimension declares **gusts** ([ADR-214](../decisions/ADR-214.md) D2, R-1002), through the same three sources:
+
+```json
+"environment": { "wind": [3, 0, 0],
+                 "gusts": { "amplitude": 4.0, "length": 48, "period": 6, "vertical": 0.3, "seed": 7 } }
+```
+
+The wind at a point becomes the dimension's wind plus a gust that varies from point to point (a `length`-block lattice)
+and from instant to instant (a `period`-second lattice), at most `amplitude` m/s, its vertical part reduced by
+`vertical`. A wing that crosses a gust feels it from tip to tip, and the plane rolls. Gust time is the server's: a
+client predicting its vehicle finds the same gust, replays included. `amplitude`, `length` and `period` are required;
+`vertical` and `seed` default to 0.
+
+### A mod's zones
+
+A weather or seasons mod **declares zones**; it does not compute forces (R-1003):
+
+```java
+api.physics().environmentZones(dimension).put(
+        EnvironmentZone.box("mymod:storm", min, max)
+                .wind(new Vector(8, 0, 0), Operation.ADD)
+                .gusts(new Gusts(6, 32, 4, 0.5, 11))
+                .airDensity(0.97, Operation.MULTIPLY)
+                .rain(1.0).wet(1.0).grip(0.8, Operation.MULTIPLY)
+                .fade(16));
+```
+
+- A zone is a box, a sphere (`EnvironmentZone.sphere`) or the whole dimension (`EnvironmentZone.dimension`), with an
+  edge fade (`fade`, blocks): no effect at the edge, full `fade` blocks inside.
+- It changes the wind, **gravity** (`gravity`, ADR-220 D1: a lunar zone), air density and temperature, and ground grip,
+  each through an operation — replace, add, multiply; its gusts replace the dimension's; its rain and wetness wet the
+  road ([the rain rule](addons/meteo.en.md)).
+- Several zones apply by priority (`priority`), then by identifier; each is removed on its own (`remove(id)`).
+  `/axion env [<position>]` shows the environment at a point and what each zone does there.
+- Zones are sent to clients: their predicted world applies them, even without the mod that declares them.
+- A controller reads all of it at the vehicle's position through `view.environment()` (wind, gravity, density,
+  temperature, rain, wetness, grip); a mod, at any point, through `api.physics().environmentAt(level, position)`.
+- Bounds: wind ≤ 10⁴ m/s, gravity ≤ 50 m/s², density 0 to 10⁴ kg/m³, temperature in ]0; 10⁴] K, grip 0 to 4, rain and
+  wetness 0 to 1; a faulty zone is refused, naming its mod. A dimension holds at most `physics.environment_max_zones`
+  zones (64 by default).
+- A zone belongs to its mod: AXION does not save it, the mod puts it back at startup. Players are not affected.
+
 
 ## Far from the origin
 
@@ -527,6 +621,55 @@ charge_origine`, three runs: the figures give an order of magnitude, not a budge
 A cluster rebases at most once per 1,024 blocks travelled: at 680 m/s, every 1.5 s (computed). A rebase at 5,000
 bodies, 2 ms, is therefore an average overhead of about 0.07 ms per tick (computed).
 
+## Top speed
+
+Each body has a top linear speed (R-180): beyond it, the native core brings it back to the bound, sets the `CLAMPED`
+flag and logs it at most once a minute. It can be set (CAP-107, [ADR-211](../decisions/ADR-211.md)), from Mach 1 to
+Mach 10 and beyond; it bounds the **real speed**, never the speed in blocks that the distance scale divides. The
+angular bound (100 rad/s) does not change.
+
+Four sources, from weakest to strongest:
+
+1. **the definition**: `"physics": { "max_speed": 680 }`, in m/s (schema 16); without it, 300 m/s;
+2. **the administrator's file**, `axion-server-overrides.toml`, per type and per subtype:
+
+   ```toml
+   [vehicle_speeds]
+   land = 90
+   "land/truck" = 30   # the subtype wins over its type
+   ```
+
+   The type and subtype are those the definition declares, `"category": { "type": "land", "subtype": "truck" }`
+   (schema 16): words of `[a-z0-9_]`, 1 to 32 characters, prefixed by a namespace when needed (`mymod:hover`). AXION
+   gives them no meaning; the customary words are `land`, `air`, `water`, `space`, and subtypes such as `car`,
+   `truck`, `motorcycle`, `tracked`, `plane`, `helicopter`, `jet`, `boat`, `submarine`, `missile`;
+3. **a mod, through the API**: `assembly.forceMaxSpeed("mymod:limiter", 30.0)`, removed by
+   `releaseMaxSpeed("mymod:limiter")`. A cause forces one value; with several causes, **the smallest wins**, whatever
+   the order of the calls. The value is saved with the assembly (`axion:vmax`);
+4. **the dimension's cap**, which nobody exceeds: 680 m/s when unset. It is set like the distance scale: the
+   `max_speed` key of a `[dimensions."<ns>:<path>"]` table of the server file, which wins, then
+   `physics().setDimensionSpeedCap(dimension, OptionalDouble.of(30_000))` from the dimension's mod, then its data file
+   at schema 2 (`{"schema": 2, "max_speed": 30000}`). AXION does not guess that a dimension is a space one: the
+   dimension declares its cap.
+
+The first three replace one another: the strongest present one gives the value, even a larger one (a file allowing
+planes 900 m/s raises the plane that declared 250). The cap bounds without ever raising. Every value is in m/s, within
+]0; 299,792,458]; a value out of that domain is refused and named.
+
+`assembly.speedLimit()` returns the effective value, its source and, on the server, the causes;
+`physics().dimensionSpeedCap(level)` the cap and its source. `/axion info <target>` tells the effective speed, its
+source, the category and the causes; `/axion dimension` the cap and what each of its sources says.
+
+The client receives the effective value (entity data): its predicted world bounds the vehicle as the server does. A
+speed beyond 300 m/s travels whole in the snapshot (see `NETWORKING.en.md`).
+
+### What is measured at high speed
+
+Measured on 2026-12-17 (desktop PC, shared machine, `cargo run --release -p ax-physics --example vitesse_haute`): a
+0.5-block ball shot at a one-block slab does not go through it from 100 to 3,400 m/s, with AXION's automatic CCD as
+with declared CCD; at 10,000 m/s, it ends up through it. A dimension cap beyond Mach 10 is set knowing this. The rest —
+other shapes, precision, terrain loading — is said unmeasured in [ADR-211](../decisions/ADR-211.md).
+
 ## Degradation
 
 The FM-21 governor judges the **p95** of the step duration over 100-tick windows, never a
@@ -604,5 +747,5 @@ native side: no Java API or boundary function exposes them yet.
 Commanding a motor through the API or a controller, tuning its force and speed per instance (ADR-216, slice 2), an
 animation driving a motor (`drives_joint`, R-932, reported at load), joints between assemblies (C-48, M5), sources of
 jamming (C-42 in M6, `jam_joint` action in M7),
-per-fluid density, the damage chain and deformation (C-41..C-45, M6), vehicle driving
+the damage chain and deformation (C-41..C-45, M6), vehicle driving
 (M5).
