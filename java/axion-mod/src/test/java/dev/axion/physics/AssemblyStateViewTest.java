@@ -36,6 +36,8 @@ class AssemblyStateViewTest {
     }
 
     private static final float[] IDENTITE = {0f, 0f, 0f, 1f};
+    /** Les octets du véhicule, roues à part, comme le natif les écrit. */
+    private static final int VEHICULE = NativeStateLayout.bytes("VEHICLE_BYTES");
 
     @Test
     @DisplayName("l'écart se lit au pire des corps : position, angle entre rotations, vitesse")
@@ -76,7 +78,7 @@ class AssemblyStateViewTest {
 
     /** Un bloc d'un corps et d'un véhicule sans roue, au format v6 d'{@code world::state} : réserves, mouillé. */
     private static byte[] blocDeVehicule(double fuel, double battery) {
-        ByteBuffer b = ByteBuffer.allocate(16 + 64 + 104).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(16 + 64 + VEHICULE).order(ByteOrder.LITTLE_ENDIAN);
         b.putShort((short) 6).putShort((short) 1).putShort((short) 1).putShort((short) 0).putShort((short) 0);
         b.position(16 + 64 + 56);
         b.putDouble(fuel).putDouble(battery);
@@ -132,9 +134,9 @@ class AssemblyStateViewTest {
 
     /** Un bloc d'un corps et d'un véhicule à une roue, au format v6 d'{@code world::state} : l'usure de la roue. */
     private static byte[] blocAUneRoue(double usure) {
-        ByteBuffer b = ByteBuffer.allocate(16 + 64 + 104 + 40).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(16 + 64 + VEHICULE + 40).order(ByteOrder.LITTLE_ENDIAN);
         b.putShort((short) 6).putShort((short) 1).putShort((short) 1).putShort((short) 0).putShort((short) 1);
-        b.position(16 + 64 + 104 + 32);
+        b.position(16 + 64 + VEHICULE + 32);
         b.putDouble(usure);
         return b.array();
     }
@@ -154,13 +156,13 @@ class AssemblyStateViewTest {
     }
     /** Un bloc v7 d'un corps, d'un joint, de deux couplages et d'un véhicule à une roue (ADR-201 D1). */
     private static byte[] blocCouple(double usure) {
-        ByteBuffer b = ByteBuffer.allocate(16 + 64 + 8 + 2 * 8 + 104 + 40).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(16 + 64 + 8 + 2 * 8 + VEHICULE + 40).order(ByteOrder.LITTLE_ENDIAN);
         b.putShort((short) 7).putShort((short) 1).putShort((short) 1).putShort((short) 1).putShort((short) 1)
                 .putShort((short) 2);
         b.putFloat(16 + 64 + 8, 0.25f).putFloat(16 + 64 + 16, -0.5f);
         int vehicule = 16 + 64 + 8 + 16;
         b.putDouble(vehicule + 56, 30.0).putDouble(vehicule + 88, 0.25);
-        b.putDouble(vehicule + 104 + 32, usure);
+        b.putDouble(vehicule + VEHICULE + 32, usure);
         return b.array();
     }
 

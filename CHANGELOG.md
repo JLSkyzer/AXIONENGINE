@@ -10,6 +10,8 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Les roues d'un véhicule se relisent à leur place dans le bloc d'état : depuis la version 9 (ADR-208), le décodeur
+  Java les lisait 16 octets trop tôt, et l'affichage prédit comme celui du serveur en était faux.
 - Le bloc d'état du plus gros véhicule à propulseurs n'est plus refusé côté Java (la borne oubliait les 16
   propulseurs).
 - Un propulseur dont la `command` lit le regard d'un autre siège poussait à zéro chez le conducteur qui le prédit.
