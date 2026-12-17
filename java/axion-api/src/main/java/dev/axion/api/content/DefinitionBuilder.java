@@ -5961,7 +5961,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code seats[].axes[].down} : au moins 1 ; au plus 8.
+         * {@code seats[].axes[].down} : au moins 1 ; au plus 16.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
@@ -6050,7 +6050,7 @@ public final class DefinitionBuilder {
 
         /**
          * {@code seats[].axes[].target} : parmi {@code throttle}, {@code brake}, {@code steer}, {@code clutch},
-         * {@code handbrake}.
+         * {@code handbrake}, {@code pitch}, {@code roll}, {@code yaw}.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
@@ -6061,7 +6061,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code seats[].axes[].up} : au moins 1 ; au plus 8.
+         * {@code seats[].axes[].up} : au moins 1 ; au plus 16.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
@@ -6094,7 +6094,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code seats[].bindings[].command} : au moins 1 ; au plus 8.
+         * {@code seats[].bindings[].command} : au moins 1 ; au plus 16.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
@@ -6232,7 +6232,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code seats[].bindings} : au plus 8 éléments.
+         * {@code seats[].bindings} : au plus 16 éléments.
          *
          * @param command le champ obligatoire {@code command}
          * @param variable le champ obligatoire {@code variable}
@@ -6251,7 +6251,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code seats[].bindings} : au plus 8 éléments.
+         * {@code seats[].bindings} : au plus 16 éléments.
          *
          * @param command le champ obligatoire {@code command}
          * @param variable le champ obligatoire {@code variable}

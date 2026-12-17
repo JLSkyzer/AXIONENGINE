@@ -125,7 +125,13 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         /** Frein à main. */
         HANDBRAKE("handbrake"),
         /** Rapport engagé. */
-        GEAR("gear");
+        GEAR("gear"),
+        /** Tangage, au schéma 14 (ADR-208 D3). */
+        PITCH("pitch"),
+        /** Roulis, au schéma 14 (ADR-208 D3). */
+        ROLL("roll"),
+        /** Lacet, au schéma 14 (ADR-208 D3). */
+        YAW("yaw");
 
         private final String key;
 
@@ -141,6 +147,16 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         /** {@return le bit du contrôle} */
         public int bit() {
             return 1 << ordinal();
+        }
+
+        /** {@return la plus petite valeur du contrôle : −1 pour la direction, le tangage, le roulis et le lacet, 0 sinon} */
+        public float lowest() {
+            return this == STEER || this == PITCH || this == ROLL || this == YAW ? -1f : 0f;
+        }
+
+        /** {@return vrai si le contrôle n'est connu qu'à partir du schéma 14 (ADR-208 D3)} */
+        public boolean sinceFourteen() {
+            return this == PITCH || this == ROLL || this == YAW;
         }
 
         /**
@@ -362,7 +378,7 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
     /**
      * Une commande générique liée à une variable (ADR-163 D2).
      *
-     * @param command la commande, de 1 à 8
+     * @param command la commande, de 1 à 16 (de 1 à 8 avant le schéma 14)
      * @param label son libellé, une clé de traduction ; {@code null} sans
      * @param variable le rang de la variable qu'elle pose
      * @param mode comment elle la pose
@@ -435,8 +451,8 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
      * @param rate sa vitesse sous la commande, en unités par seconde ; 0 pour un axe {@code direct}
      * @param returnRate sa vitesse de retour au neutre ; 0 hors du mode {@code return}
      * @param detents ses crans, croissants ; vide sans
-     * @param up la commande qui le fait monter, de 1 à 8 ; 0 sans
-     * @param down la commande qui le fait descendre, de 1 à 8 ; 0 sans
+     * @param up la commande qui le fait monter, de 1 à 16 ; 0 sans
+     * @param down la commande qui le fait descendre, de 1 à 16 ; 0 sans
      */
     public record Axis(String name, Control target, int variable, AxisMode mode, double min, double max,
             double neutral, double rate, double returnRate, double[] detents, int up, int down) {

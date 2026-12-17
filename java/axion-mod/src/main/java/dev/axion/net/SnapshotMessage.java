@@ -68,7 +68,8 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
         java.util.Map<Integer, Float> distanceScales) {
 
     /**
-     * Le descripteur d'états procéduraux (ADR-150 D6) : 20 depuis l'échelle effective des distances, en fin de message
+     * Le descripteur d'états procéduraux (ADR-150 D6) : 21 depuis le tangage, le roulis et le lacet dans l'état du
+     * véhicule (ADR-208 D3) ; 20 depuis l'échelle effective des distances, en fin de message
      * (ADR-207 D5) ; 19 depuis les lectures envoyées (ADR-204 D6) ; 18 depuis les entités qu'une assembly porte (ADR-184 D1) ;
      * 17 depuis les moteurs électriques du véhicule (ADR-182 D5) ;
      * 16 depuis les 4 réserves d'énergie du véhicule (ADR-182) ; 13
@@ -79,7 +80,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
      * l'état du véhicule et les drapeaux sur 16 bits (5, ADR-163 D1), les roues (4, ADR-159 D9), l'animation (3,
      * ADR-155), les corps autres que le corps racine et les joints (2, ADR-151 D8).
      */
-    public static final int DESCRIPTOR_VERSION = 20;
+    public static final int DESCRIPTOR_VERSION = 21;
 
     /**
      * La longueur maximale d'une cause ou d'un nom de paramètre sur le fil, en octets : {@link Modifier#MAX_LENGTH}

@@ -449,12 +449,15 @@ public final class SimCommandStream {
 
     /**
      * Le plus grand bloc d'état, en octets (miroir de {@code world::state::MAX_STATE_BYTES}) : 64 corps, 128 joints,
-     * 16 couplages (ADR-201 D1), un véhicule de 32 roues.
+     * 16 couplages (ADR-201 D1), un véhicule de 32 roues (120 octets depuis le bloc 9, ADR-208 D3).
      */
-    public static final int MAX_ASSEMBLY_STATE_BYTES = 16 + 64 * 64 + 128 * 8 + 16 * 8 + 104 + 32 * 40;
+    public static final int MAX_ASSEMBLY_STATE_BYTES = 16 + 64 * 64 + 128 * 8 + 16 * 8 + 120 + 32 * 40;
 
-    /** Taille du payload {@code SetVehicleInput}, en octets : le handle, l'entrée de 12.8, les drapeaux. */
-    public static final int SET_VEHICLE_INPUT_BYTES = 36;
+    /**
+     * Taille du payload {@code SetVehicleInput}, en octets : le handle, l'entrée de 12.8 avec tangage, roulis, lacet et
+     * seize commandes (36 octets, ADR-208 D3), les drapeaux.
+     */
+    public static final int SET_VEHICLE_INPUT_BYTES = 48;
 
     /** Drapeau {@code DRIVER} de {@code SetVehicleInput} : le siège {@code driver} est occupé (ADR-159 D8). */
     public static final int VEHICLE_INPUT_DRIVER = 1;
@@ -1582,11 +1585,13 @@ public final class SimCommandStream {
         command.putInt(handleIndex).putInt(handleGeneration)
                 .putFloat(input.throttle()).putFloat(input.brake()).putFloat(input.steer())
                 .putFloat(input.clutch()).putFloat(input.handbrake())
-                .put(input.gear()).put((byte) input.flags())
+                .putFloat(input.pitch()).putFloat(input.roll()).putFloat(input.yaw())
+                .put(input.gear())
                 // L'octet suivant est celui des drapeaux que le natif lit : le contact (ADR-176 D1) et les moteurs
-                // électriques autorisés (ADR-182 D3).
+                // électriques autorisés (ADR-182 D3) ; puis le mot des seize commandes, qu'il ignore (ADR-208 D3).
                 .put((byte) ((input.ignition() ? VEHICLE_INPUT_IGNITION : 0)
-                        | input.motors() << VEHICLE_INPUT_MOTORS_SHIFT)).put((byte) 0)
+                        | input.motors() << VEHICLE_INPUT_MOTORS_SHIFT))
+                .putShort((short) (input.flags() & VehicleInput.COMMANDS))
                 .putInt((driver ? VEHICLE_INPUT_DRIVER : 0) | (replay ? VEHICLE_INPUT_REPLAY : 0));
         commands.add(command.array());
         return this;

@@ -10,6 +10,17 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Tangage, roulis, lacet et seize commandes, tranche 2 d'ADR-208 (amendement A112, CAP-17) :
+
+- **Entrée du véhicule** : `pitch`, `roll` et `yaw`, dans [-1, 1], au schéma 14 — dans `controls`, comme cible d'un axe,
+  et lisibles par les sources `vehicle.pitch`, `vehicle.roll`, `vehicle.yaw` (un propulseur s'y branche par sa
+  `command`). Ils réveillent un véhicule endormi ; le moteur ne les exécute pas de lui-même.
+- **Seize commandes génériques** par siège au schéma 14 (huit avant) : `bindings`, `up` et `down` acceptent 9 à 16. Leurs
+  touches viennent avec la tranche 3.
+- **API** : `DriverInput` porte `pitch`, `roll`, `yaw` ; le constructeur à six valeurs reste.
+- **Compatibilité** : ABI 58, protocole `AXION-27` (un client et un serveur d'avant ne se parlent plus), bloc d'état 9,
+  descripteur d'états 21. Ni `DEFN` ni les sauvegardes ne changent.
+
 Axes de siège, tranche 1 (ADR-208, amendement A111, CAP-60) :
 
 - **Schéma de definition 14** : un siège déclare des `axes` — leviers `direct`, `progressive` ou `return`, avec bornes,

@@ -199,8 +199,7 @@ public final class PredictedControl {
         for (int i = 0; i < parameters.length; i++) {
             parameters[i] = table.uncontrolled(i);
         }
-        DriverInput driver = new DriverInput(input.throttle(), input.brake(), input.steer(), input.clutch(),
-                input.handbrake(), input.gear());
+        DriverInput driver = input.toApi();
         return new VehicleSnapshot(speed, rpm, gear, driver, wheels, wet, variableNames, variableValues,
                 table.tuning().names(), parameters);
     }

@@ -217,7 +217,7 @@ public final class PredictedStates {
                 }
                 return AssemblyState.Vehicle.of(report.rpm(), report.load(), report.gear(), report.flags(),
                         input.throttle(), input.brake(), report.steer(), input.handbrake(), ratios, wet,
-                        report.motors(), levels);
+                        report.motors(), levels, input.pitch(), input.roll(), input.yaw());
             }
         }
         return AssemblyState.Vehicle.NONE;

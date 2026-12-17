@@ -2246,9 +2246,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         DriverInput driver = driverInput();
         dev.axion.api.vehicle.DriverInput input = driver == null || !driver.present()
                 ? dev.axion.api.vehicle.DriverInput.NONE
-                : new dev.axion.api.vehicle.DriverInput(driver.input().throttle(), driver.input().brake(),
-                        driver.input().steer(), driver.input().clutch(), driver.input().handbrake(),
-                        driver.input().gear());
+                : driver.input().toApi();
         return new dev.axion.entity.VehicleSnapshot(speed, vehicleReport == null ? 0.0 : vehicleReport.rpm(),
                 vehicleReport == null ? 0 : vehicleReport.gear(), input, wheels, wetness, variableNames, variableValues,
                 table.tuning().names(), parameterValues).withSources(sources());
@@ -2484,7 +2482,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         modDrive = new DriverInput(new VehicleInput(bounded(input.throttle(), 0f), bounded(input.brake(), 0f),
                 bounded(input.steer(), -1f), bounded(input.clutch(), 0f), bounded(input.handbrake(), 0f),
-                (byte) Math.max(Byte.MIN_VALUE, Math.min(Byte.MAX_VALUE, input.gear())), 0), true);
+                (byte) Math.max(Byte.MIN_VALUE, Math.min(Byte.MAX_VALUE, input.gear())), 0,
+                bounded(input.pitch(), -1f), bounded(input.roll(), -1f), bounded(input.yaw(), -1f)), true);
     }
 
     /** {@return une valeur bornée à {@code [low, 1]}, zéro si elle n'est pas finie} */
@@ -4620,7 +4619,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return AssemblyState.Vehicle.of(vehicleReport.rpm(), vehicleReport.load(), vehicleReport.gear(),
                 vehicleReport.flags(), input.throttle(), input.brake(), vehicleReport.steer(),
                 held.present() ? input.handbrake() : 1f, ratios, (float) wetness, vehicleReport.motors(),
-                thrusterLevels());
+                thrusterLevels(), input.pitch(), input.roll(), input.yaw());
     }
 
     /**

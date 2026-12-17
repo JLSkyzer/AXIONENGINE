@@ -14,27 +14,50 @@ import java.util.function.ToDoubleFunction;
  * @param clutch embrayage, dans [0, 1]
  * @param handbrake frein à main, dans [0, 1]
  * @param gear rapport engagé
- * @param flags les commandes génériques tenues (ADR-163 D2), un bit par commande : le bit 0 pour la commande 1 ;
- *     {@link #IGNITION}, au-dessus des huit, est le contact du moteur (ADR-176 D1) ; les quatre bits à partir de
- *     {@link #MOTORS_SHIFT}, les moteurs électriques autorisés (ADR-182 D3) ; le natif lit ces cinq bits
+ * @param flags les commandes génériques tenues (ADR-163 D2, ADR-208 D3), un bit par commande, seize au plus : le
+ *     bit 0 pour la commande 1 ({@link #COMMANDS}) ; {@link #IGNITION}, au-dessus des seize, est le contact du moteur
+ *     (ADR-176 D1) ; les quatre bits à partir de {@link #MOTORS_SHIFT}, les moteurs électriques autorisés (ADR-182
+ *     D3) ; le natif lit ces cinq bits
+ * @param pitch tangage, dans [-1, 1] (ADR-208 D3)
+ * @param roll roulis, dans [-1, 1]
+ * @param yaw lacet, dans [-1, 1]
  */
-public record VehicleInput(float throttle, float brake, float steer, float clutch, float handbrake, byte gear, int flags) {
+public record VehicleInput(float throttle, float brake, float steer, float clutch, float handbrake, byte gear, int flags,
+        float pitch, float roll, float yaw) {
+
+    /** Les bits des seize commandes génériques (ADR-208 D3) : ce que le réseau porte de {@code flags}. */
+    public static final int COMMANDS = 0xFFFF;
 
     /**
-     * Le contact du moteur (ADR-176 D1), dans {@code flags} au-dessus des huit commandes : le serveur et le client
+     * Le contact du moteur (ADR-176 D1), dans {@code flags} au-dessus des seize commandes : le serveur et le client
      * qui prédit l'y posent d'après la variable que le démarreur lit, jamais le joueur ni le réseau. Le natif le reçoit
      * dans son propre octet, à part des commandes qu'il ignore.
      */
-    public static final int IGNITION = 1 << 8;
+    public static final int IGNITION = 1 << 16;
 
     /** Le premier bit des moteurs électriques autorisés, au-dessus du contact : un par moteur, dans l'ordre déclaré. */
-    public static final int MOTORS_SHIFT = 9;
+    public static final int MOTORS_SHIFT = 17;
 
     /** Les bits des quatre moteurs électriques (ADR-182 D3). */
     private static final int MOTORS_MASK = 0xF << MOTORS_SHIFT;
 
     /** Aucune entrée : ce qu'un siège libre ou muet commande. */
     public static final VehicleInput NONE = new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0);
+
+    /**
+     * Une entrée sans tangage, roulis ni lacet : celle d'un véhicule terrestre.
+     *
+     * @param throttle accélérateur
+     * @param brake frein
+     * @param steer direction
+     * @param clutch embrayage
+     * @param handbrake frein à main
+     * @param gear rapport engagé
+     * @param flags commandes tenues, contact et moteurs
+     */
+    public VehicleInput(float throttle, float brake, float steer, float clutch, float handbrake, byte gear, int flags) {
+        this(throttle, brake, steer, clutch, handbrake, gear, flags, 0f, 0f, 0f);
+    }
 
     /**
      * {@return ce que le clavier du joueur commande : l'avant accélère, l'arrière freine, le saut serre le
@@ -85,24 +108,62 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
      * @param position la position de chacun
      */
     public VehicleInput withAxes(List<Seating.Axis> axes, ToDoubleFunction<Seating.Axis> position) {
-        float[] value = {throttle, brake, steer, clutch, handbrake};
+        float[] value = values();
         boolean driven = false;
         for (Seating.Axis axis : axes) {
-            if (axis.target() == null) {
+            Seating.Control target = axis.target();
+            if (target == null || target == Seating.Control.GEAR) {
                 continue;
             }
-            // Les cinq premiers contrôles, dans l'ordre de leurs rangs ; le rapport n'est pas un axe.
-            int rank = axis.target().ordinal();
-            value[rank] = clamp((float) position.applyAsDouble(axis), rank == Seating.Control.STEER.ordinal() ? -1f : 0f);
+            int rank = valueRank(target);
+            value[rank] = clamp((float) position.applyAsDouble(axis), target.lowest());
             driven = true;
         }
-        return driven ? new VehicleInput(value[0], value[1], value[2], value[3], value[4], gear, flags) : this;
+        return driven ? of(value, gear, flags) : this;
+    }
+
+    /** {@return les huit valeurs, dans l'ordre de {@link #valueRank}} */
+    private float[] values() {
+        return new float[] {throttle, brake, steer, clutch, handbrake, pitch, roll, yaw};
+    }
+
+    private static VehicleInput of(float[] value, byte gear, int flags) {
+        return new VehicleInput(value[0], value[1], value[2], value[3], value[4], gear, flags, value[5], value[6],
+                value[7]);
+    }
+
+    /** {@return le rang de la valeur qu'un contrôle mène : les cinq de 12.8, puis tangage, roulis, lacet} */
+    private static int valueRank(Seating.Control control) {
+        return switch (control) {
+            case THROTTLE -> 0;
+            case BRAKE -> 1;
+            case STEER -> 2;
+            case CLUTCH -> 3;
+            case HANDBRAKE -> 4;
+            case PITCH -> 5;
+            case ROLL -> 6;
+            case YAW -> 7;
+            case GEAR -> throw new IllegalArgumentException("le rapport n'est pas une valeur continue");
+        };
+    }
+
+    /** {@return cette entrée, ses drapeaux remplacés} */
+    private VehicleInput withFlags(int next) {
+        return next == flags ? this
+                : new VehicleInput(throttle, brake, steer, clutch, handbrake, gear, next, pitch, roll, yaw);
+    }
+
+    /**
+     * {@return cette entrée telle que l'API la montre (ADR-187 D3, ADR-208 D3)} : sans les commandes, le contact ni les
+     * moteurs.
+     */
+    public dev.axion.api.vehicle.DriverInput toApi() {
+        return new dev.axion.api.vehicle.DriverInput(throttle, brake, steer, clutch, handbrake, gear, pitch, roll, yaw);
     }
 
     /** {@return cette entrée, le contact mis ou coupé selon {@code on}} */
     public VehicleInput withIgnition(boolean on) {
-        int next = on ? flags | IGNITION : flags & ~IGNITION;
-        return next == flags ? this : new VehicleInput(throttle, brake, steer, clutch, handbrake, gear, next);
+        return withFlags(on ? flags | IGNITION : flags & ~IGNITION);
     }
 
     /**
@@ -112,8 +173,7 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
      * @param mask un bit par moteur, le bit 0 pour le premier
      */
     public VehicleInput withMotors(int mask) {
-        int next = flags & ~MOTORS_MASK | (mask << MOTORS_SHIFT) & MOTORS_MASK;
-        return next == flags ? this : new VehicleInput(throttle, brake, steer, clutch, handbrake, gear, next);
+        return withFlags(flags & ~MOTORS_MASK | (mask << MOTORS_SHIFT) & MOTORS_MASK);
     }
 
     /** {@return les moteurs électriques autorisés, un bit par moteur} */
@@ -128,8 +188,12 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
 
     /** {@return vrai si toutes les valeurs sont finies : une autre se journalise (R-1110)} */
     public boolean finite() {
-        return Float.isFinite(throttle) && Float.isFinite(brake) && Float.isFinite(steer)
-                && Float.isFinite(clutch) && Float.isFinite(handbrake);
+        for (float value : values()) {
+            if (!Float.isFinite(value)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -146,7 +210,10 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
                 seat.allows(Seating.Control.CLUTCH) ? clamp(clutch, 0f) : 0f,
                 seat.allows(Seating.Control.HANDBRAKE) ? clamp(handbrake, 0f) : 0f,
                 seat.allows(Seating.Control.GEAR) ? gear : 0,
-                flags & seat.commandMask());
+                flags & seat.commandMask(),
+                seat.allows(Seating.Control.PITCH) ? clamp(pitch, -1f) : 0f,
+                seat.allows(Seating.Control.ROLL) ? clamp(roll, -1f) : 0f,
+                seat.allows(Seating.Control.YAW) ? clamp(yaw, -1f) : 0f);
     }
 
     private static float clamp(float value, float min) {

@@ -387,7 +387,8 @@ pub mod vehicle_flags {
 
 /// Les entrées d'un conducteur (12.8), telles que la commande `SET_VEHICLE_INPUT` les porte.
 ///
-/// **Disposition figée** : 24 octets, alignement 4.
+/// **Disposition figée** : 36 octets, alignement 4 (ABI 58, ADR-208 D3) : les huit valeurs `f32`, le rapport, les
+/// drapeaux natifs, puis les seize commandes génériques.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct VehicleInput {
@@ -401,19 +402,25 @@ pub struct VehicleInput {
     pub clutch: f32,
     /// Frein à main, dans [0, 1].
     pub handbrake: f32,
+    /// Tangage, dans [-1, 1] (ADR-208 D3). Le natif ne l'exécute pas de lui-même : il réveille le véhicule, et un
+    /// propulseur s'y branche par sa commande.
+    pub pitch: f32,
+    /// Roulis, dans [-1, 1] (ADR-208 D3).
+    pub roll: f32,
+    /// Lacet, dans [-1, 1] (ADR-208 D3).
+    pub yaw: f32,
     /// Rapport demandé, relatif au rapport nul de `gears` : 0 point mort, négatif en marche arrière.
     pub gear: i8,
-    /// Drapeaux de commandes génériques (ADR-163 D2) : le natif les ignore, la Java les consomme.
-    pub flags: u8,
     /// Drapeaux que le natif lit, voir [`native_input_flags`] (ADR-176 D1).
     pub native_flags: u8,
-    /// Réservé, à zéro.
-    pub _pad: u8,
+    /// Les seize commandes génériques (ADR-163 D2, ADR-208 D3), un bit chacune : le natif les ignore, la Java les
+    /// consomme.
+    pub flags: u16,
 }
 
 impl VehicleInput {
     /// Taille sur la frontière, en octets.
-    pub const BYTES: usize = 24;
+    pub const BYTES: usize = 36;
 
     /// Aucune entrée.
     pub const NONE: Self = Self {
@@ -422,10 +429,12 @@ impl VehicleInput {
         steer: 0.0,
         clutch: 0.0,
         handbrake: 0.0,
+        pitch: 0.0,
+        roll: 0.0,
+        yaw: 0.0,
         gear: 0,
-        flags: 0,
         native_flags: 0,
-        _pad: 0,
+        flags: 0,
     };
 
     /// L'entrée bornée (R-1110, INV-02) : une valeur non finie vaut zéro, chacune est ramenée dans
@@ -438,6 +447,9 @@ impl VehicleInput {
             self.steer,
             self.clutch,
             self.handbrake,
+            self.pitch,
+            self.roll,
+            self.yaw,
         ];
         let bound = |value: f32, min: f32| {
             if value.is_finite() {
@@ -453,20 +465,27 @@ impl VehicleInput {
                 steer: bound(self.steer, -1.0),
                 clutch: bound(self.clutch, 0.0),
                 handbrake: bound(self.handbrake, 0.0),
+                pitch: bound(self.pitch, -1.0),
+                roll: bound(self.roll, -1.0),
+                yaw: bound(self.yaw, -1.0),
                 gear: self.gear,
-                flags: 0,
                 native_flags: self.native_flags & native_input_flags::ALL,
-                _pad: 0,
+                flags: 0,
             },
             !values.iter().all(|value| value.is_finite()),
         )
     }
 
-    /// Vrai si le conducteur commande ce qui fait bouger le véhicule : accélérateur, frein ou
-    /// direction. Le frein à main, l'embrayage ou le rapport seuls ne le réveillent pas.
+    /// Vrai si le conducteur commande ce qui fait bouger le véhicule : accélérateur, frein, direction, ou tangage,
+    /// roulis, lacet (ADR-208 D3). Le frein à main, l'embrayage ou le rapport seuls ne le réveillent pas.
     #[must_use]
     pub fn moves(&self) -> bool {
-        self.throttle > 0.0 || self.brake > 0.0 || self.steer != 0.0
+        self.throttle > 0.0
+            || self.brake > 0.0
+            || self.steer != 0.0
+            || self.pitch != 0.0
+            || self.roll != 0.0
+            || self.yaw != 0.0
     }
 
     /// Écrit l'entrée en little-endian, dans sa disposition figée, à la fin de `out`.
@@ -477,13 +496,15 @@ impl VehicleInput {
             self.steer,
             self.clutch,
             self.handbrake,
+            self.pitch,
+            self.roll,
+            self.yaw,
         ] {
             out.extend_from_slice(&value.to_le_bytes());
         }
         out.extend_from_slice(&self.gear.to_le_bytes());
-        out.push(self.flags);
         out.push(self.native_flags);
-        out.push(0);
+        out.extend_from_slice(&self.flags.to_le_bytes());
     }
 
     /// Lit une entrée au début de `bytes` ; `None` si elle est tronquée. Ses valeurs restent à borner.
@@ -497,17 +518,19 @@ impl VehicleInput {
             steer: f32_at(8),
             clutch: f32_at(12),
             handbrake: f32_at(16),
-            gear: i8::from_le_bytes([bytes[20]]),
-            flags: bytes[21],
-            native_flags: bytes[22],
-            _pad: 0,
+            pitch: f32_at(20),
+            roll: f32_at(24),
+            yaw: f32_at(28),
+            gear: i8::from_le_bytes([bytes[32]]),
+            native_flags: bytes[33],
+            flags: u16::from_le_bytes([bytes[34], bytes[35]]),
         })
     }
 }
 
 /// Les drapeaux de l'entrée du conducteur que le natif lit (`VehicleInput::native_flags`, ADR-176 D1).
 ///
-/// Les bits de `VehicleInput::flags` sont pris par les huit commandes génériques d'ADR-163 D2, que le natif ignore ;
+/// Les bits de `VehicleInput::flags` sont pris par les seize commandes génériques d'ADR-163 D2 et d'ADR-208 D3, que le natif ignore ;
 /// ceux-ci sont à part, jamais confondus avec elles.
 pub mod native_input_flags {
     /// Le contact est mis : le démarreur d'un moteur qui en a un tourne, le moteur tourne ensuite tant qu'il l'est.
@@ -1872,26 +1895,44 @@ mod tests {
         assert_eq!(size_of::<VehicleInput>(), VehicleInput::BYTES);
         assert_eq!(align_of::<VehicleInput>(), 4);
         assert_eq!(offset_of!(VehicleInput, handbrake), 16);
-        assert_eq!(offset_of!(VehicleInput, gear), 20);
-        assert_eq!(offset_of!(VehicleInput, flags), 21);
-        assert_eq!(offset_of!(VehicleInput, native_flags), 22);
+        // ADR-208 D3 : tangage, roulis et lacet suivent les cinq d'avant ; les commandes génériques passent à 16 bits.
+        assert_eq!(offset_of!(VehicleInput, pitch), 20);
+        assert_eq!(offset_of!(VehicleInput, roll), 24);
+        assert_eq!(offset_of!(VehicleInput, yaw), 28);
+        assert_eq!(offset_of!(VehicleInput, gear), 32);
+        assert_eq!(offset_of!(VehicleInput, native_flags), 33);
+        assert_eq!(offset_of!(VehicleInput, flags), 34);
+        assert_eq!(VehicleInput::BYTES, 36);
         let entree = VehicleInput {
             throttle: 0.5,
             brake: 0.25,
             steer: -0.75,
             clutch: 0.125,
             handbrake: 1.0,
+            pitch: -0.5,
+            roll: 0.25,
+            yaw: 1.0,
             gear: -1,
-            flags: 0,
             native_flags: native_input_flags::IGNITION,
-            _pad: 0,
+            flags: 0,
         };
         let mut octets = Vec::new();
         entree.write_le(&mut octets);
         assert_eq!(octets.len(), VehicleInput::BYTES);
+        assert_eq!(&octets[20..24], &(-0.5f32).to_le_bytes(), "le tangage, à l'octet 20");
+        assert_eq!(&octets[28..32], &1.0f32.to_le_bytes(), "le lacet, à l'octet 28");
         assert_eq!(VehicleInput::read_le(&octets), Some(entree));
-        assert_eq!(VehicleInput::read_le(&octets[..23]), None);
+        assert_eq!(VehicleInput::read_le(&octets[..35]), None);
         assert_eq!(entree.sanitized(), (entree, false));
+        // Les commandes 9 à 16 se relisent : l'octet fort du mot de 16 bits.
+        let haute = VehicleInput {
+            flags: 0x8001,
+            ..VehicleInput::NONE
+        };
+        let mut octets = Vec::new();
+        haute.write_le(&mut octets);
+        assert_eq!(&octets[34..36], &[0x01, 0x80]);
+        assert_eq!(VehicleInput::read_le(&octets), Some(haute));
 
         let folle = VehicleInput {
             throttle: f32::NAN,
@@ -1899,10 +1940,12 @@ mod tests {
             steer: -9.0,
             clutch: f32::INFINITY,
             handbrake: -2.0,
+            pitch: -3.0,
+            roll: 2.5,
+            yaw: f32::NAN,
             gear: 4,
-            flags: 0xFF,
             native_flags: 0xFF,
-            _pad: 0,
+            flags: 0xFFFF,
         };
         let bornee = VehicleInput {
             throttle: 0.0,
@@ -1910,12 +1953,20 @@ mod tests {
             steer: -1.0,
             clutch: 0.0,
             handbrake: 0.0,
+            pitch: -1.0,
+            roll: 1.0,
+            yaw: 0.0,
             gear: 4,
-            flags: 0,
             native_flags: native_input_flags::ALL,
-            _pad: 0,
+            flags: 0,
         };
         assert_eq!(folle.sanitized(), (bornee, true));
+        // Un tangage, un roulis ou un lacet non fini se compte seul (R-1110).
+        for axe in 0..3 {
+            let mut seule = VehicleInput::NONE;
+            *[&mut seule.pitch, &mut seule.roll, &mut seule.yaw][axe] = f32::INFINITY;
+            assert_eq!(seule.sanitized(), (VehicleInput::NONE, true), "axe {axe}");
+        }
         assert_eq!(
             native_input_flags::ALL,
             0b1_1111,
@@ -1937,6 +1988,14 @@ mod tests {
             ..VehicleInput::NONE
         };
         assert!(braque.moves());
+        // ADR-208 D3 : tangage, roulis et lacet font bouger le véhicule, chacun seul, dans les deux sens.
+        for valeur in [-0.25f32, 0.25] {
+            for axe in 0..3 {
+                let mut tenu = VehicleInput::NONE;
+                *[&mut tenu.pitch, &mut tenu.roll, &mut tenu.yaw][axe] = valeur;
+                assert!(tenu.moves(), "axe {axe} à {valeur}");
+            }
+        }
     }
 
     #[test]

@@ -19,7 +19,7 @@ record AxisBounds(double min, double max, double neutral) {
 
     /** {@return la plus petite position que l'entrée visée admet (12.8)} */
     static double lowest(Seating.Control target) {
-        return target == Seating.Control.STEER ? -1.0 : 0.0;
+        return target.lowest();
     }
 
     /**

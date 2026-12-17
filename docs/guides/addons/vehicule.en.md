@@ -375,12 +375,12 @@ Torques are **per wheel**, in N·m. The "front" brake applies to wheels ahead of
 | `node` | required | where the occupant sits |
 | `role` | — | `driver` (at most one) or `passenger` |
 | `exit_offsets` | — | exit positions tried, in the seat's frame |
-| `controls` | — | among `throttle`, `brake`, `steer`, `clutch`, `handbrake`, `gear`: what a seat does not name is ignored |
-| `bindings` | — | up to 8 commands bound to variables |
+| `controls` | — | among `throttle`, `brake`, `steer`, `clutch`, `handbrake`, `gear`, and with schema 14 `pitch`, `roll`, `yaw`: what a seat does not name is ignored |
+| `bindings` | — | up to 16 commands bound to variables (8 before schema 14) |
 | `axes` | — | up to 16 [drive axes](#flight-and-drive-axes) (schema 14) |
 | `occupant` | sitting, scale 1 | [pose, scale, eye](occupants.md) |
 
-A **binding**: `command` (1 to 8, unique per seat), `label` (translation key), `variable`, and `mode` (`toggle`, `hold`,
+A **binding**: `command` (1 to 16 with schema 14, 1 to 8 before; unique per seat), `label` (translation key), `variable`, and `mode` (`toggle`, `hold`,
 `press`, `cycle`); `values` to pick the values (at least two for `cycle`).
 
 A **variable** (`variables`, 64 at most): `type` (`bool`, `int`, `float`), `default`, `min`, `max`, `persist` (false),
@@ -406,10 +406,10 @@ the key is worth right now. A throttle lever, a winch, a flap ([ADR-208](../../d
 | `axes[]` | When absent | What it is |
 |---|---|---|
 | `name` | required | unique in the definition; `input.<name>` reads it |
-| `target` **or** `variable` | one of the two | a vehicle input (`throttle`, `brake`, `steer`, `clutch`, `handbrake`), or a `float` variable this seat may write |
+| `target` **or** `variable` | one of the two | a vehicle input (`throttle`, `brake`, `steer`, `clutch`, `handbrake`, `pitch`, `roll`, `yaw`), or a `float` variable this seat may write |
 | `mode` | required | `direct`: the bound while the command is held, neutral otherwise; `progressive`: moves and **stays**; `return`: moves, then comes back to neutral |
-| `up`, `down` | at least one | the command (1 to 8) that raises it, the one that lowers it |
-| `min`, `max` | `[0, 1]`; `[-1, 1]` for `steer`; the variable's bounds | within `[-1, 1]` |
+| `up`, `down` | at least one | the command (1 to 16) that raises it, the one that lowers it |
+| `min`, `max` | `[0, 1]`; `[-1, 1]` for `steer`, `pitch`, `roll`, `yaw`; the variable's bounds | within `[-1, 1]` |
 | `neutral` | 0, clamped to the bounds | the rest position |
 | `rate` | required except `direct` | units per second |
 | `return_rate` | required for `return` | speed of the way back to neutral |
@@ -431,6 +431,29 @@ the key is worth right now. A throttle lever, a winch, a flap ([ADR-208](../../d
 For now axes are driven with the command keys (`G`, `H`, …), with no message when you take the seat, and **the driver's
 client does not predict them yet**: on a remote server, a vehicle driven through an axis gets corrected. Dedicated keys
 and prediction come in the next slices.
+
+### Pitch, roll, yaw
+
+With **schema 14**, the vehicle input also carries `pitch`, `roll` and `yaw`, each within `[-1, 1]`
+([ADR-208](../../decisions/ADR-208.md) D3). A seat declares them in `controls`, or an axis drives them
+(`"target": "pitch"`). The engine **does not act on them by itself**: they wake the vehicle and keep it awake while they
+are not zero, and they read as `vehicle.pitch`, `vehicle.roll`, `vehicle.yaw` — what the driver commands, not to be
+confused with `body.pitch`, the body's attitude. A thruster plugs into them through its `command`:
+
+```json
+"seats": [
+  { "name": "pilot", "node": "seat", "role": "driver", "controls": ["throttle"],
+    "axes": [ { "name": "rudder", "target": "yaw", "mode": "return", "rate": 2, "return_rate": 4,
+                "up": 9, "down": 10 } ] }
+],
+"propulsion": { "thrusters": [
+  { "name": "bow_yaw", "node": "nose", "drive": "direct", "axis": [1, 0, 0], "max_thrust": 800,
+    "reverse": 1.0, "command": "vehicle.yaw" } ] }
+```
+
+A mod sets them through `DriverInput` (nine values; the six-value constructor leaves them at zero). The keys for commands
+9 to 16 and for the three axes come with the next slice: until then, an axis that drives them is steered by a command the
+client already sends, or through the API.
 
 ### How the player drives
 

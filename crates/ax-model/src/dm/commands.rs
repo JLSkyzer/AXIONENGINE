@@ -310,7 +310,7 @@ pub mod vehicle_input_flags {
     pub const ALL: u32 = DRIVER | REPLAY;
 }
 
-/// Payload de `SET_VEHICLE_INPUT` (ADR-159, tranche 3) : 36 octets. L'entrée vaut jusqu'à la suivante ;
+/// Payload de `SET_VEHICLE_INPUT` (ADR-159, tranche 3) : 48 octets depuis l'ABI 58 (ADR-208 D3). L'entrée vaut jusqu'à la suivante ;
 /// le natif la borne de nouveau (R-1110).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -325,7 +325,7 @@ pub struct SetVehicleInput {
 
 impl SetVehicleInput {
     /// Taille sur la frontière, en octets.
-    pub const BYTES: usize = 36;
+    pub const BYTES: usize = 48;
 }
 
 /// En-tête de `SET_PARAMETERS` (ADR-167 D6) : 232 octets, puis `gear_count` rapports en `f32`.
@@ -1595,7 +1595,9 @@ mod tests {
         assert_eq!(align_of::<SetVehicleInput>(), 4);
         assert_eq!(offset_of!(SetVehicleInput, handle), 0);
         assert_eq!(offset_of!(SetVehicleInput, input), 8);
-        assert_eq!(offset_of!(SetVehicleInput, flags), 32);
+        // ADR-208 D3 : l'entrée de 36 octets, tangage, roulis, lacet et seize commandes.
+        assert_eq!(SetVehicleInput::BYTES, 48);
+        assert_eq!(offset_of!(SetVehicleInput, flags), 44);
     }
 
     #[test]

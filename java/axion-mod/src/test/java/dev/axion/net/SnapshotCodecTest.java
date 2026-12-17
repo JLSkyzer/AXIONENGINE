@@ -660,6 +660,33 @@ class SnapshotCodecTest {
     }
 
     @Test
+    @DisplayName("ADR-208 D3 : tangage, roulis et lacet du conducteur se répliquent au 1/127, bornés, NaN à zéro")
+    void adr208TangageRoulisLacetRepliques() throws MalformedPacketException {
+        assertEquals(27, NetProtocol.PROTOCOL_VERSION, "ADR-208 D3 : le protocole monte une fois");
+        assertEquals(21, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
+        AssemblyState.Vehicle pilote = AssemblyState.Vehicle.of(0f, 0f, 0, AssemblyState.Vehicle.DRIVER, 0f, 0f, 0f, 0f,
+                new float[4], 0f, MotorStates.NONE, new float[] {0.5f}, -1f, 7f, Float.NaN);
+        assertEquals(-1f, pilote.pitch(), 0f);
+        assertEquals(1f, pilote.roll(), 0f, "borné");
+        assertEquals(0f, pilote.yaw(), 0f, "non fini : zéro");
+        assertEquals(0.5f, pilote.thrusters()[0], 0.5f / 127f, "les propulseurs restent après");
+        AssemblyState.Vehicle demi = AssemblyState.Vehicle.of(0f, 0f, 0, 0, 0f, 0f, 0f, 0f, new float[4], 0f,
+                MotorStates.NONE, new float[0], 0.3f, -0.3f, 0.7f);
+        assertEquals(0.3f, demi.pitch(), 0.5f / 127f);
+        assertEquals(-0.3f, demi.roll(), 0.5f / 127f);
+        assertEquals(0.7f, demi.yaw(), 0.5f / 127f);
+        assertEquals(0f, AssemblyState.Vehicle.of(0f, 0f, 0, 0, 0f, 0f, 0f, 0f).pitch(), 0f, "l'ancien quantificateur");
+        byte[] faux = pilote.packed();
+        faux[AssemblyState.Vehicle.BASE_BYTES - 3] = Byte.MIN_VALUE;
+        assertThrows(IllegalArgumentException.class, () -> new AssemblyState.Vehicle(faux), "-128 n'est pas un tangage");
+
+        AssemblyState etat = avecRoues(roues(0.5f, 10f)).withVehicle(demi);
+        byte[] octets = new SnapshotMessage(2, 40L, SnapshotMessage.DESCRIPTOR_VERSION,
+                List.of(SnapshotMessage.Entry.full(5, etat))).encode();
+        assertEquals(demi, SnapshotMessage.decode(octets).entries().get(0).vehicle());
+    }
+
+    @Test
     @DisplayName("ADR-163 D1 : un delta ne porte l'état du véhicule que s'il a changé")
     void adr163VehiculeEnDelta() throws MalformedPacketException {
         AssemblyState base = avecRoues(roues(0.5f, 10f)).withVehicle(vehicule(AssemblyState.Vehicle.DRIVER));

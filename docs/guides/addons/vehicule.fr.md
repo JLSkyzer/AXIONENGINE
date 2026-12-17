@@ -377,12 +377,12 @@ Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roue
 | `node` | obligatoire | où l'occupant est posé |
 | `role` | — | `driver` (au plus un) ou `passenger` |
 | `exit_offsets` | — | positions de sortie essayées, dans le repère du siège |
-| `controls` | — | parmi `throttle`, `brake`, `steer`, `clutch`, `handbrake`, `gear` : ce qu'un siège ne nomme pas est ignoré |
-| `bindings` | — | jusqu'à 8 commandes liées à des variables |
+| `controls` | — | parmi `throttle`, `brake`, `steer`, `clutch`, `handbrake`, `gear`, et au schéma 14 `pitch`, `roll`, `yaw` : ce qu'un siège ne nomme pas est ignoré |
+| `bindings` | — | jusqu'à 16 commandes liées à des variables (8 avant le schéma 14) |
 | `axes` | — | jusqu'à 16 [axes de pilotage](#les-axes-de-pilotage) (schéma 14) |
 | `occupant` | assis, échelle 1 | [pose, échelle, œil](occupants.md) |
 
-Une **liaison** : `command` (de 1 à 8, unique par siège), `label` (clé de traduction), `variable`, et `mode`
+Une **liaison** : `command` (de 1 à 16 au schéma 14, de 1 à 8 avant ; unique par siège), `label` (clé de traduction), `variable`, et `mode`
 (`toggle`, `hold`, `press`, `cycle`) ; `values` pour choisir les valeurs (au moins deux pour `cycle`).
 
 Une **variable** (`variables`, 64 au plus) : `type` (`bool`, `int`, `float`), `default`, `min`, `max`, `persist` (faux),
@@ -408,10 +408,10 @@ ce que la touche vaut à l'instant. Une manette des gaz, un treuil, un volet ([A
 | `axes[]` | Sans déclaration | Ce que c'est |
 |---|---|---|
 | `name` | obligatoire | unique dans la definition ; `input.<nom>` le lit |
-| `target` **ou** `variable` | l'un des deux | une entrée du véhicule (`throttle`, `brake`, `steer`, `clutch`, `handbrake`), ou une variable `float` que ce siège peut écrire |
+| `target` **ou** `variable` | l'un des deux | une entrée du véhicule (`throttle`, `brake`, `steer`, `clutch`, `handbrake`, `pitch`, `roll`, `yaw`), ou une variable `float` que ce siège peut écrire |
 | `mode` | obligatoire | `direct` : la borne tant que la commande est tenue, le neutre sinon ; `progressive` : avance et **reste** ; `return` : avance, puis revient au neutre |
-| `up`, `down` | au moins l'une | la commande (1 à 8) qui fait monter, celle qui fait descendre |
-| `min`, `max` | `[0, 1]` ; `[-1, 1]` pour `steer` ; les bornes de la variable | dans `[-1, 1]` |
+| `up`, `down` | au moins l'une | la commande (1 à 16) qui fait monter, celle qui fait descendre |
+| `min`, `max` | `[0, 1]` ; `[-1, 1]` pour `steer`, `pitch`, `roll`, `yaw` ; les bornes de la variable | dans `[-1, 1]` |
 | `neutral` | 0, ramené dans les bornes | la position au repos |
 | `rate` | obligatoire sauf `direct` | unités par seconde |
 | `return_rate` | obligatoire pour `return` | vitesse du retour au neutre |
@@ -433,6 +433,29 @@ ce que la touche vaut à l'instant. Une manette des gaz, un treuil, un volet ([A
 Aujourd'hui les axes se pilotent avec les touches des commandes (`G`, `H`, …), sans message à la montée, et **le client
 du conducteur ne les prédit pas encore** : sur un serveur distant, un véhicule conduit par un axe est corrigé. Les
 touches dédiées et la prédiction sont les tranches suivantes.
+
+### Tangage, roulis, lacet
+
+Au **schéma 14**, l'entrée du véhicule porte aussi `pitch`, `roll` et `yaw`, chacun dans `[-1, 1]`
+([ADR-208](../../decisions/ADR-208.md) D3). Un siège les déclare dans `controls`, ou un axe les mène (`"target": "pitch"`).
+Le moteur **ne les exécute pas de lui-même** : ils réveillent le véhicule et le gardent éveillé tant qu'ils ne sont pas
+nuls, et se lisent par `vehicle.pitch`, `vehicle.roll`, `vehicle.yaw` — ce que le conducteur commande, à ne pas confondre
+avec `body.pitch`, l'attitude du corps. Un propulseur s'y branche par sa `command` :
+
+```json
+"seats": [
+  { "name": "pilote", "node": "siege", "role": "driver", "controls": ["throttle"],
+    "axes": [ { "name": "palonnier", "target": "yaw", "mode": "return", "rate": 2, "return_rate": 4,
+                "up": 9, "down": 10 } ] }
+],
+"propulsion": { "thrusters": [
+  { "name": "lacet_avant", "node": "nez", "drive": "direct", "axis": [1, 0, 0], "max_thrust": 800,
+    "reverse": 1.0, "command": "vehicle.yaw" } ] }
+```
+
+Un mod les pose par `DriverInput` (neuf valeurs ; le constructeur à six valeurs les laisse nuls). Les touches des
+commandes 9 à 16 et des trois axes viennent avec la tranche suivante : d'ici là, un axe qui les monte se pilote par une
+commande que le client envoie déjà, ou par l'API.
 
 ### Comment le joueur conduit
 

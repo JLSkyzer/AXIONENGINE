@@ -669,47 +669,54 @@ class SimCommandStreamTest {
 
     @Test
     void encodeUneEntreeDeVehicule() throws IOException {
-        // ADR-159, tranche 3 : SetVehicleInput, 36 octets — handle, VehicleInput de 12.8, drapeaux ; complétés
-        // à 40 pour la commande suivante.
-        VehicleInput entree = new VehicleInput(0.5f, 0.25f, -0.75f, 0.125f, 1f, (byte) -1, 0);
+        // ADR-159, tranche 3 ; ADR-208 D3 : SetVehicleInput, 48 octets — handle, VehicleInput de 36 octets (huit
+        // valeurs, rapport, drapeaux natifs, seize commandes), drapeaux ; déjà aligné pour la commande suivante.
+        VehicleInput entree = new VehicleInput(0.5f, 0.25f, -0.75f, 0.125f, 1f, (byte) -1, 0, -0.5f, 0.25f, 1f);
         byte[] bytes = new SimCommandStream().setVehicleInput(7, 3, entree, true).removeAssembly(9, 1).toBytes();
-        assertEquals(8 + (8 + 40) + (8 + 8), bytes.length);
+        assertEquals(8 + (8 + 48) + (8 + 8), bytes.length);
         ByteBuffer b = wrap(bytes);
         assertEquals(SimCommandStream.OP_SET_VEHICLE_INPUT, b.getInt(8), "opcode");
-        assertEquals(36, b.getInt(12), "payload_len");
+        assertEquals(48, b.getInt(12), "payload_len");
         assertEquals(7, b.getInt(16), "handle.index");
         assertEquals(3, b.getInt(20), "handle.generation");
         assertEquals(0.5f, b.getFloat(24), "throttle");
         assertEquals(1f, b.getFloat(40), "handbrake");
-        assertEquals(-1, b.get(44), "gear, i8");
-        assertEquals(0, b.get(45), "flags de l'entrée");
-        assertEquals(0, b.get(46), "le contact est coupé");
-        assertEquals(0, b.get(47), "réservé");
-        assertEquals(SimCommandStream.VEHICLE_INPUT_DRIVER, b.getInt(48), "conducteur présent");
+        assertEquals(-0.5f, b.getFloat(44), "pitch");
+        assertEquals(0.25f, b.getFloat(48), "roll");
+        assertEquals(1f, b.getFloat(52), "yaw");
+        assertEquals(-1, b.get(56), "gear, i8");
+        assertEquals(0, b.get(57), "le contact est coupé");
+        assertEquals(0, b.getShort(58), "commandes de l'entrée");
+        assertEquals(SimCommandStream.VEHICLE_INPUT_DRIVER, b.getInt(60), "conducteur présent");
+        // Les commandes 9 à 16 passent dans le mot de 16 bits ; le contact, jamais.
+        ByteBuffer seize = wrap(new SimCommandStream().setVehicleInput(7, 3,
+                new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0x8100).withIgnition(true), true).toBytes());
+        assertEquals((short) 0x8100, seize.getShort(58), "commandes 9 et 16");
+        assertEquals(SimCommandStream.VEHICLE_INPUT_IGNITION, seize.get(57));
         // ADR-207 D4 : le drapeau de rejeu s'ajoute à celui du conducteur ; sans rejeu, rien ne change.
         assertEquals(SimCommandStream.VEHICLE_INPUT_DRIVER | SimCommandStream.VEHICLE_INPUT_REPLAY,
-                wrap(new SimCommandStream().setVehicleInput(7, 3, entree, true, true).toBytes()).getInt(48),
+                wrap(new SimCommandStream().setVehicleInput(7, 3, entree, true, true).toBytes()).getInt(60),
                 "pas de rejeu");
         assertEquals(SimCommandStream.VEHICLE_INPUT_REPLAY,
-                wrap(new SimCommandStream().setVehicleInput(7, 3, entree, false, true).toBytes()).getInt(48),
+                wrap(new SimCommandStream().setVehicleInput(7, 3, entree, false, true).toBytes()).getInt(60),
                 "rejeu, siège libre");
         // ADR-176 D1 : le contact passe dans l'octet des drapeaux natifs, jamais dans celui des commandes.
         ByteBuffer contact = wrap(new SimCommandStream()
                 .setVehicleInput(7, 3, entree.withIgnition(true), true).toBytes());
-        assertEquals(SimCommandStream.VEHICLE_INPUT_IGNITION, contact.get(46), "le contact est mis");
-        assertEquals(0, contact.get(45), "les commandes n'en savent rien");
+        assertEquals(SimCommandStream.VEHICLE_INPUT_IGNITION, contact.get(57), "le contact est mis");
+        assertEquals(0, contact.getShort(58), "les commandes n'en savent rien");
         // ADR-182 D3 : les moteurs électriques autorisés suivent le contact dans le même octet.
         ByteBuffer moteurs = wrap(new SimCommandStream()
                 .setVehicleInput(7, 3, entree.withIgnition(true).withMotors(0b1010), true).toBytes());
         assertEquals(SimCommandStream.VEHICLE_INPUT_IGNITION | 0b1010 << SimCommandStream.VEHICLE_INPUT_MOTORS_SHIFT,
-                moteurs.get(46), "le contact et les moteurs 1 et 3");
-        assertEquals(0, moteurs.get(45), "les commandes n'en savent rien");
+                moteurs.get(57), "le contact et les moteurs 1 et 3");
+        assertEquals(0, moteurs.getShort(58), "les commandes n'en savent rien");
         assertEquals(0b1010, entree.withMotors(0b1010).motors());
         assertEquals(entree.withIgnition(true), entree.withIgnition(true).withMotors(0b1).withMotors(0),
                 "couper les moteurs rend l'entrée d'avant");
-        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 40), "commande suivante, alignée");
+        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 48), "commande suivante, alignée");
         byte[] sans = new SimCommandStream().setVehicleInput(7, 3, VehicleInput.NONE, false).toBytes();
-        assertEquals(0, wrap(sans).getInt(48), "siège libre");
+        assertEquals(0, wrap(sans).getInt(60), "siège libre");
 
         Path source = Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm", "commands.rs");
         String rust = Files.readString(source, StandardCharsets.UTF_8);

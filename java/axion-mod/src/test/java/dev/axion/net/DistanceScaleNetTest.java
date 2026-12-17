@@ -253,11 +253,11 @@ class DistanceScaleNetTest {
     }
 
     @Test
-    @DisplayName("Les versions : le protocole est 26 et le descripteur 20")
+    @DisplayName("Les versions : le protocole est 26 au moins et le descripteur 20 au moins (ADR-208 les monte à 27 et 21)")
     void versions() {
-        assertEquals(26, NetProtocol.PROTOCOL_VERSION);
-        assertEquals("AXION-26", NetProtocol.VERSION);
-        assertEquals(20, SnapshotMessage.DESCRIPTOR_VERSION);
+        assertTrue(NetProtocol.PROTOCOL_VERSION >= 26, "26 depuis l'échelle des distances");
+        assertTrue(NetProtocol.accepts(NetProtocol.VERSION));
+        assertTrue(SnapshotMessage.DESCRIPTOR_VERSION >= 20, "20 depuis l'échelle effective en fin de message");
         assertNotEquals(MessageKinds.CUSTOM_DATA, MessageKinds.DIMENSION_SCALE);
         assertEquals(12, MessageKinds.DIMENSION_SCALE);
     }

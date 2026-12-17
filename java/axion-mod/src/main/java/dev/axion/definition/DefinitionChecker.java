@@ -569,10 +569,16 @@ final class DefinitionChecker {
             }
             if (seat.get("controls") instanceof JsonArray controls) {
                 for (int k = 0; k < controls.size(); k++) {
-                    if (controls.get(k) instanceof JsonPrimitive control && control.isString()
-                            && Seating.Control.of(control.getAsString()) == null) {
+                    if (!(controls.get(k) instanceof JsonPrimitive control && control.isString())) {
+                        continue;
+                    }
+                    Seating.Control known = Seating.Control.of(control.getAsString());
+                    if (known == null || (known.sinceFourteen() && version < DefinitionRegistry.SCHEMA_FOURTEEN)) {
                         invalid(path + ".controls[" + k + "]", "contrôle inconnu « " + control.getAsString()
-                                + " » ; attendu throttle, brake, steer, clutch, handbrake ou gear");
+                                + " » ; attendu throttle, brake, steer, clutch, handbrake ou gear"
+                                + (version < DefinitionRegistry.SCHEMA_FOURTEEN
+                                        ? " (pitch, roll et yaw depuis le schéma 14, ADR-208 D3)"
+                                        : ", pitch, roll ou yaw"));
                     }
                 }
             }

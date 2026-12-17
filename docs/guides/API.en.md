@@ -61,6 +61,10 @@ buggy.vehicle().ifPresent(vehicle -> {
 });
 ```
 
+`DriverInput` also carries, in three more values, pitch, roll and yaw, within [-1, 1]
+(`new DriverInput(0, 0, 0, 0, 0, 0, 0.5, 0, -0.25)`, ADR-208 D3): they wake the vehicle and read as `vehicle.pitch`,
+`roll`, `yaw`; the six-value constructor leaves them at zero.
+
 `AssemblyService` also finds an assembly from its entity (`byEntity`) or within a radius (`inRange`). To change one
 instance (engine, brakes, tires), see [Tune a vehicle](addons/regler.md).
 

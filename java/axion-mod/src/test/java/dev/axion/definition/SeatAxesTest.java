@@ -175,8 +175,9 @@ class SeatAxesTest {
         attendu(aucune, "$.seats[0].axes[0]", "l'un des deux");
 
         JsonObject inconnue = document();
-        axe(inconnue, 0, 0).addProperty("target", "pitch");
-        attendu(inconnue, "$.seats[0].axes[0].target", "pitch");
+        // ADR-208 D3 : pitch, roll et yaw sont des cibles depuis la tranche 2 ; une entrée qui n'existe pas reste refusée.
+        axe(inconnue, 0, 0).addProperty("target", "rudder");
+        attendu(inconnue, "$.seats[0].axes[0].target", "rudder");
 
         JsonObject variable = document();
         axe(variable, 1, 0).addProperty("variable", "palan");
@@ -339,7 +340,8 @@ class SeatAxesTest {
         attendu(autre, "$.seats[0].axes[1].down", "$.seats[0].axes[0].down");
 
         JsonObject hors = document();
-        axe(hors, 0, 0).addProperty("up", 9);
+        // ADR-208 D3 : seize commandes depuis la tranche 2.
+        axe(hors, 0, 0).addProperty("up", 17);
         attendu(hors, "$.seats[0].axes[0].up", "hors de");
     }
 

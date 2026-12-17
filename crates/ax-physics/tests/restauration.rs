@@ -443,8 +443,9 @@ fn adr168_d1_un_etat_qui_ne_convient_pas_est_refuse_sans_rien_changer() {
         StateError::Length
     );
     let mut version = exporte.clone();
-    version[0] = 9;
-    assert_eq!(refus(&mut driver, &version), StateError::Version(9));
+    // La version d'avant tangage, roulis et lacet (ADR-208 D3) n'est plus lue.
+    version[0] = 8;
+    assert_eq!(refus(&mut driver, &version), StateError::Version(8));
     let mut infini = exporte.clone();
     infini[16..24].copy_from_slice(&f64::NAN.to_le_bytes());
     assert_eq!(refus(&mut driver, &infini), StateError::NotFinite);

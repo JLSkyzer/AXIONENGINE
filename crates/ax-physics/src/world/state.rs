@@ -13,12 +13,13 @@
 //! joints      8 o chacun, dans l'ordre de la definition : rompu u8 | 7 o à 0
 //! couplages   8 o chacun, dans l'ordre de la definition : écart de position f32 (radians ou blocs) | 4 o à 0
 //!            (ADR-201 D1 : ce que la correction de dérive de chaque couplage a encore à ramener)
-//! véhicule   96 o : entrée (accélérateur, frein, direction, embrayage, frein à main f32 | rapport i8 | drapeaux u8) |
+//! véhicule  120 o : entrée (accélérateur, frein, direction, embrayage, frein à main f32 | rapport i8 | drapeaux u8) |
 //!            conducteur u8 | contact tenu u8 (ADR-176 D1) | régime f32 | boîte (rang i8, cible i8) |
 //!            moteur (phase u8, contact du pas précédent u8) | minuteur f32 | maintien f32 | direction f32 | patinage f32 |
 //!            charge f32 | temps restant au démarreur f32 | réserves f64×4 (ADR-176 D3, ADR-182) |
 //!            mouillé f64 (ADR-176 D5) | prolongateur u8 (ADR-182 D4) | 3 o à 0 | vitesse de l'arbre des
-//!            propulseurs f32 (ADR-204 D3)
+//!            propulseurs f32 (ADR-204 D3) | tangage, roulis, lacet f32 | commandes 9 à 16 u8 | 3 o à 0
+//!            (ADR-208 D3) : 120 o en tout
 //! roues      40 o chacune : rotation, compression, braquage, charge, glissement long, glissement latéral, couple
 //!            posé f32 | contact u8 | 3 o à 0 | usure f64 (ADR-176 D4)
 //! propulseurs 8 o chacun, dans l'ordre de la definition (ADR-204 D3) : niveau suivi f32 | commande posée f32
@@ -37,8 +38,9 @@ use super::PhysicsWorld;
 use crate::body::BodyId;
 use ax_model::dm::handle::Handle;
 
-/// Version du format : 8 depuis les propulseurs (ADR-204 D3).
-pub const STATE_VERSION: u16 = 8;
+/// Version du format : 9 depuis le tangage, le roulis, le lacet et les commandes 9 à 16 de l'entrée (ADR-208 D3) ; 8
+/// depuis les propulseurs (ADR-204 D3).
+pub const STATE_VERSION: u16 = 9;
 /// Octets de l'en-tête.
 pub const HEADER_BYTES: usize = 16;
 /// Octets d'un corps.
@@ -48,7 +50,7 @@ pub const JOINT_BYTES: usize = 8;
 /// Octets d'un couplage (ADR-201 D1).
 pub const COUPLING_BYTES: usize = 8;
 /// Octets de l'état du véhicule, roues à part.
-pub const VEHICLE_BYTES: usize = 104;
+pub const VEHICLE_BYTES: usize = 120;
 /// Octets d'une roue.
 pub const WHEEL_BYTES: usize = 40;
 /// Octets d'un propulseur (ADR-204 D3).
@@ -265,7 +267,7 @@ impl AssemblyState {
                 out.extend_from_slice(&value.to_le_bytes());
             }
             out.push(input.gear.to_le_bytes()[0]);
-            out.push(input.flags);
+            out.push(input.flags.to_le_bytes()[0]);
             out.push(u8::from(vehicle.driver));
             // Le contact tenu : l'entrée rejouée le garde (ADR-176 D1). Ce remplissage était à zéro avant lui.
             out.push(input.native_flags);
@@ -300,6 +302,12 @@ impl AssemblyState {
             out.push(u8::from(vehicle.generating));
             out.extend_from_slice(&[0; 3]);
             out.extend_from_slice(&vehicle.shaft_speed.to_le_bytes());
+            // ADR-208 D3 : tangage, roulis et lacet, puis l'octet fort des commandes génériques, sur seize octets.
+            for value in [input.pitch, input.roll, input.yaw] {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            out.push(input.flags.to_le_bytes()[1]);
+            out.extend_from_slice(&[0; 3]);
             for wheel in &vehicle.wheels {
                 for value in [
                     wheel.spin_speed,
@@ -413,10 +421,12 @@ impl AssemblyState {
                 steer: reader.f32()?,
                 clutch: reader.f32()?,
                 handbrake: reader.f32()?,
+                pitch: 0.0,
+                roll: 0.0,
+                yaw: 0.0,
                 gear: i8::from_le_bytes([reader.u8()?]),
-                flags: reader.u8()?,
                 native_flags: 0,
-                _pad: 0,
+                flags: u16::from(reader.u8()?),
             };
             let driver = reader.u8()? != 0;
             input.native_flags = reader.u8()? & native_input_flags::ALL;
@@ -450,6 +460,11 @@ impl AssemblyState {
             let generating = reader.u8()? != 0;
             reader.skip(3)?;
             let shaft_speed = reader.f32()?;
+            input.pitch = reader.f32()?;
+            input.roll = reader.f32()?;
+            input.yaw = reader.f32()?;
+            input.flags |= u16::from(reader.u8()?) << 8;
+            reader.skip(3)?;
             let scalars = [
                 remaining,
                 input.throttle,
@@ -457,6 +472,9 @@ impl AssemblyState {
                 input.steer,
                 input.clutch,
                 input.handbrake,
+                input.pitch,
+                input.roll,
+                input.yaw,
                 engine_speed,
                 shift_left,
                 hold,

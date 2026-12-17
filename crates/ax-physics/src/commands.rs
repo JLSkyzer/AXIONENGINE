@@ -340,7 +340,7 @@ fn apply_one(
         opcode::SET_VEHICLE_INPUT => {
             expect_len(payload, SetVehicleInput::BYTES)?;
             let input = VehicleInput::read_le(&payload[8..]).ok_or(CommandError::Truncated)?;
-            let flags = read_u32(payload, 32);
+            let flags = read_u32(payload, 8 + VehicleInput::BYTES);
             let driving = flags & vehicle_input_flags::DRIVER != 0;
             // ADR-207 D4 : un pas de rejeu de la prédiction ne rebase pas le monde à la fin du tick.
             if flags & vehicle_input_flags::REPLAY != 0 {
@@ -1970,7 +1970,7 @@ mod tests {
         assert_eq!((outcome.applied, outcome.sanitized), (1, 0));
         assert!(!driver.is_replay(), "sans le drapeau, le pas est en direct");
         // ADR-207 D4 : le drapeau de rejeu marque le tick ; `begin_tick` l'efface.
-        payload[32..36].copy_from_slice(
+        payload[44..48].copy_from_slice(
             &(vehicle_input_flags::DRIVER | vehicle_input_flags::REPLAY).to_le_bytes(),
         );
         appliquer(&mut driver, opcode::SET_VEHICLE_INPUT, &payload).unwrap();
@@ -1978,7 +1978,7 @@ mod tests {
         driver.begin_tick();
         assert!(!driver.is_replay());
         assert_eq!(
-            appliquer(&mut driver, opcode::SET_VEHICLE_INPUT, &payload[..32]),
+            appliquer(&mut driver, opcode::SET_VEHICLE_INPUT, &payload[..44]),
             Err(CommandError::BadPayloadLength)
         );
     }

@@ -61,6 +61,10 @@ buggy.vehicle().ifPresent(vehicle -> {
 });
 ```
 
+`DriverInput` porte aussi, en trois valeurs de plus, le tangage, le roulis et le lacet, dans [-1, 1]
+(`new DriverInput(0, 0, 0, 0, 0, 0, 0.5, 0, -0.25)`, ADR-208 D3) : ils réveillent le véhicule et se lisent par
+`vehicle.pitch`, `roll`, `yaw` ; le constructeur à six valeurs les laisse nuls.
+
 `AssemblyService` retrouve aussi une assembly depuis son entité (`byEntity`) ou dans un rayon (`inRange`). Pour modifier
 un exemplaire (moteur, freins, pneus), voir [Régler un véhicule](addons/regler.md).
 

@@ -99,6 +99,18 @@ class PropulsionTest {
         assertEquals("$.propulsion.thrusters", refus(luge(propulsion(seize))));
     }
 
+    @Test
+    @DisplayName("ADR-208 D3 : un propulseur prend le tangage, le roulis ou le lacet du conducteur en commande, au"
+            + " schéma 14 ; au schéma 13, la source n'existe pas")
+    void commandeDeVol() throws DefinitionException {
+        for (String source : new String[] {"vehicle.pitch", "vehicle.roll", "vehicle.yaw"}) {
+            String tuyere = TUYERE.replace("\"reverse\"", "\"command\": \"" + source + "\", \"reverse\"");
+            lire(luge(RESERVE + ", " + propulsion(tuyere)).replace("\"schema\": 12", "\"schema\": 14"));
+            assertEquals("$.propulsion.thrusters[0].command", refus(luge(RESERVE + ", " + propulsion(tuyere))
+                    .replace("\"schema\": 12", "\"schema\": 13")), source);
+        }
+    }
+
     private static ByteBuffer section(Definition definition) throws DefinitionException {
         byte[] octets = DefinitionEncoder.encode(definition, true, CollisionGroupRegistry.empty(), nom -> 0).bytes();
         int debut = octets.length - VehicleSpec.size(definition.root());

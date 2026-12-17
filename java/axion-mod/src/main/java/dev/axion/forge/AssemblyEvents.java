@@ -186,8 +186,7 @@ final class AssemblyEvents {
         }
         Assembly view = ForgeAxionApi.view(assembly);
         ServerPlayer at = driver;
-        dev.axion.api.vehicle.DriverInput seen = new dev.axion.api.vehicle.DriverInput(input.throttle(), input.brake(),
-                input.steer(), input.clutch(), input.handbrake(), input.gear());
+        dev.axion.api.vehicle.DriverInput seen = input.toApi();
         ContentListeners.notify(listeners, listener -> listener.driverInput(view, at, seen),
                 "les commandes d'un conducteur");
     }

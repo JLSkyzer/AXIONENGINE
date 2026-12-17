@@ -91,7 +91,9 @@ final class SchemaOne {
      * registre 38.9, R-2410).
      */
     static final List<SourceFamily> SOURCES = List.of(
-            fixed("vehicle", "speed", "forward_speed", "throttle", "brake", "steer", "handbrake", "wet").late("wet"),
+            // ADR-208 D3 : au schéma 14, le tangage, le roulis et le lacet que le conducteur commande.
+            fixed("vehicle", "speed", "forward_speed", "throttle", "brake", "steer", "handbrake", "wet", "pitch", "roll",
+                    "yaw").late("wet").added(DefinitionRegistry.SCHEMA_FOURTEEN, "pitch", "roll", "yaw"),
             fixed("engine", "rpm", "load", "running"),
             // ADR-176 D3 : au schéma 7, le réservoir et la batterie d'un véhicule.
             fixed("energy", "fuel", "fuel_ratio", "battery").since(7),
@@ -789,7 +791,8 @@ final class SchemaOne {
                 .opt("exit_offsets", list(vec3()))
                 .opt("controls", list(text()));
         if (version >= 3) {
-            seat.opt("bindings", cap(binding(), 8));
+            // ADR-208 D3 : seize commandes génériques au schéma 14, huit avant.
+            seat.opt("bindings", cap(binding(commandCount(version)), commandCount(version)));
         }
         if (version >= 7) {
             seat.opt("occupant", occupant());
@@ -808,10 +811,10 @@ final class SchemaOne {
     private static SchemaNode axis() {
         SchemaNode position = new Num(-1.0, 1.0, false, false);
         SchemaNode speed = new Num(0, Double.POSITIVE_INFINITY, true, false);
-        SchemaNode command = new Num(1, 8, false, true);
+        SchemaNode command = new Num(1, commandCount(DefinitionRegistry.SCHEMA_FOURTEEN), false, true);
         return obj()
                 .req("name", declares(NameCategory.AXIS))
-                .opt("target", oneOf("throttle", "brake", "steer", "clutch", "handbrake"))
+                .opt("target", oneOf("throttle", "brake", "steer", "clutch", "handbrake", "pitch", "roll", "yaw"))
                 .opt("variable", refers(NameCategory.VARIABLE))
                 .req("mode", oneOf("direct", "progressive", "return"))
                 .opt("min", position)
@@ -854,10 +857,18 @@ final class SchemaOne {
                 .build();
     }
 
-    /** ADR-163 D2 : une commande générique, de 1 à 8, liée à une variable. */
-    private static SchemaNode binding() {
+    /**
+     * {@return le nombre de commandes génériques d'un siège à ce schéma : seize au schéma 14 (ADR-208 D3), huit avant
+     * (ADR-163 D2)}
+     */
+    static int commandCount(int version) {
+        return version >= DefinitionRegistry.SCHEMA_FOURTEEN ? 16 : 8;
+    }
+
+    /** ADR-163 D2 : une commande générique, de 1 à {@code commands}, liée à une variable. */
+    private static SchemaNode binding(int commands) {
         return obj()
-                .req("command", new Num(1, 8, false, true))
+                .req("command", new Num(1, commands, false, true))
                 .opt("label", text())
                 .req("variable", refers(NameCategory.VARIABLE))
                 .req("mode", oneOf("toggle", "hold", "press", "cycle"))

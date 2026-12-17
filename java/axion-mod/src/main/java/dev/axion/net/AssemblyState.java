@@ -721,7 +721,8 @@ public record AssemblyState(
      * {@value #RPM_STEP} tr/min, charge u8 au 1/255, rapport i8, drapeaux u8, puis les entrées répliquées —
      * accélérateur u8 au 1/255, frein u8 au 1/255, direction i8 au 1/127 dans {@code [-1, 1]}, frein à main u8 au
      * 1/255, puis les 4 réserves en rapport de leur capacité (ADR-176 D3, ADR-182) et le mouillé (ADR-176 D5), u8 au
-     * 1/255, puis les moteurs électriques (ADR-182 D5), enfin le nombre de propulseurs u8 et le niveau signé de chacun,
+     * 1/255, puis les moteurs électriques (ADR-182 D5), puis le tangage, le roulis et le lacet du conducteur, i8 au 1/127
+     * dans {@code [-1, 1]} (ADR-208 D3, {@code AXION-27}), enfin le nombre de propulseurs u8 et le niveau signé de chacun,
      * i8 au 1/127 de sa poussée maximale, négatif en poussée inverse (ADR-204 D6, {@code AXION-24}). Le régime est d'abord
      * l'octet fort. {@code -32768} n'est pas un régime ni {@code -128} une direction :
      * des bornes symétriques, relues à l'identique.
@@ -736,9 +737,13 @@ public record AssemblyState(
 
         /**
          * Taille de la partie fixe de l'état, en octets : 14 pour le véhicule, puis, par moteur électrique, son régime
-         * (deux octets, au pas du moteur) et sa puissance (deux octets, au dixième de kilowatt) (ADR-182 D5).
+         * (deux octets, au pas du moteur) et sa puissance (deux octets, au dixième de kilowatt) (ADR-182 D5), puis le
+         * tangage, le roulis et le lacet (ADR-208 D3).
          */
-        public static final int BASE_BYTES = 14 + 4 * MotorStates.COUNT;
+        public static final int BASE_BYTES = 14 + 4 * MotorStates.COUNT + 3;
+
+        /** Le rang du tangage dans la partie fixe ; le roulis et le lacet le suivent (ADR-208 D3). */
+        private static final int FLIGHT_AT = 14 + 4 * MotorStates.COUNT;
 
         /** Taille de l'état d'un véhicule sans propulseur : la partie fixe, puis leur nombre (ADR-204 D6). */
         public static final int BYTES = BASE_BYTES + 1;
@@ -793,9 +798,14 @@ public record AssemblyState(
             if (packed[7] == Byte.MIN_VALUE) {
                 throw new IllegalArgumentException("direction hors de ses bornes");
             }
-            for (int at = 14; at < BASE_BYTES; at += 2) {
+            for (int at = 14; at < FLIGHT_AT; at += 2) {
                 if (packed[at] == Byte.MIN_VALUE && packed[at + 1] == 0) {
                     throw new IllegalArgumentException("moteur électrique hors de ses bornes");
+                }
+            }
+            for (int at = FLIGHT_AT; at < BASE_BYTES; at++) {
+                if (packed[at] == Byte.MIN_VALUE) {
+                    throw new IllegalArgumentException("tangage, roulis ou lacet hors de ses bornes");
                 }
             }
             packed = packed.clone();
@@ -924,6 +934,34 @@ public record AssemblyState(
          */
         public static Vehicle of(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
                 float handbrake, float[] ratios, float wet, MotorStates motors, float[] thrusters) {
+            return of(rpm, load, gear, flags, throttle, brake, steer, handbrake, ratios, wet, motors, thrusters, 0f, 0f,
+                    0f);
+        }
+
+        /**
+         * Quantifie l'état d'un véhicule, le tangage, le roulis et le lacet de son conducteur compris (ADR-208 D3).
+         *
+         * @param rpm régime, en tr/min
+         * @param load charge du moteur, dans [0, 1]
+         * @param gear rapport engagé, négatif en marche arrière
+         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER} ; un autre bit est ignoré
+         * @param throttle accélérateur, dans [0, 1]
+         * @param brake frein, dans [0, 1]
+         * @param steer direction, dans [-1, 1]
+         * @param handbrake frein à main, dans [0, 1]
+         * @param ratios le contenu de chaque réserve sur sa capacité, dans [0, 1], 4 au plus ; un rang absent vaut 0
+         * @param wet le mouillé de la route sous le véhicule, dans [0, 1]
+         * @param motors le régime et la puissance de chaque moteur électrique
+         * @param thrusters le niveau signé de chaque propulseur, dans [-1, 1], {@link #MAX_THRUSTERS} au plus
+         * @param pitch tangage, dans [-1, 1]
+         * @param roll roulis, dans [-1, 1]
+         * @param yaw lacet, dans [-1, 1]
+         * @return son état
+         * @throws IllegalArgumentException au-delà de {@link #MAX_THRUSTERS} propulseurs
+         */
+        public static Vehicle of(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
+                float handbrake, float[] ratios, float wet, MotorStates motors, float[] thrusters, float pitch,
+                float roll, float yaw) {
             if (thrusters.length > MAX_THRUSTERS) {
                 throw new IllegalArgumentException(thrusters.length + " propulseurs, au-delà de " + MAX_THRUSTERS);
             }
@@ -948,6 +986,9 @@ public record AssemblyState(
                 putShort(packed, 14 + 4 * motor, motors.rpm(motor) / RPM_STEP);
                 putShort(packed, 16 + 4 * motor, motors.power(motor) / POWER_STEP);
             }
+            packed[FLIGHT_AT] = signedStep(pitch);
+            packed[FLIGHT_AT + 1] = signedStep(roll);
+            packed[FLIGHT_AT + 2] = signedStep(yaw);
             packed[BASE_BYTES] = (byte) thrusters.length;
             for (int rank = 0; rank < thrusters.length; rank++) {
                 packed[BYTES + rank] = (byte) bounded(thrusters[rank] * THRUSTER_STEPS, -Byte.MAX_VALUE,
@@ -1034,6 +1075,26 @@ public record AssemblyState(
         /** {@return le frein à main, dans [0, 1]} */
         public float handbrake() {
             return (packed[8] & 0xFF) / UNIT_STEPS;
+        }
+
+        /** {@return le tangage que le conducteur commande, dans [-1, 1] (ADR-208 D3)} */
+        public float pitch() {
+            return packed[FLIGHT_AT] / STEER_STEPS;
+        }
+
+        /** {@return le roulis que le conducteur commande, dans [-1, 1] (ADR-208 D3)} */
+        public float roll() {
+            return packed[FLIGHT_AT + 1] / STEER_STEPS;
+        }
+
+        /** {@return le lacet que le conducteur commande, dans [-1, 1] (ADR-208 D3)} */
+        public float yaw() {
+            return packed[FLIGHT_AT + 2] / STEER_STEPS;
+        }
+
+        /** Une valeur de [-1, 1] au 1/127, bornée, zéro si elle n'est pas finie. */
+        private static byte signedStep(float value) {
+            return (byte) bounded(value * STEER_STEPS, -Byte.MAX_VALUE, Byte.MAX_VALUE);
         }
 
         /**

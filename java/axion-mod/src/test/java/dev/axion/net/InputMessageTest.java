@@ -34,12 +34,67 @@ class InputMessageTest {
     void allerRetour() throws MalformedPacketException {
         InputMessage message = new InputMessage(0xFFFF_FFFE, 300, 15, ENTREE);
         byte[] octets = message.encode();
-        assertEquals(1 + 4 + 2 + 1 + 5 * 4 + 1 + 1 + 1, octets.length,
-                "genre, séquence, entité, siège, 22 octets d'entrées, cadence");
+        assertEquals(1 + 4 + 2 + 1 + 8 * 4 + 1 + 2 + 1, octets.length,
+                "genre, séquence, entité, siège, 35 octets d'entrées, cadence (ADR-208 D3)");
         assertEquals(MessageKinds.INPUT, octets[0]);
         assertEquals(message, InputMessage.decode(octets));
         InputMessage regle = new InputMessage(7, 300, 15, ENTREE, true);
         assertEquals(regle, InputMessage.decode(regle.encode()), "ADR-168 D3 : le client qui règle sa file le dit");
+    }
+
+    @Test
+    @DisplayName("ADR-208 D3 : tangage, roulis, lacet et les commandes 9 à 16 passent le réseau")
+    void tangageRoulisLacetEtSeizeCommandes() throws MalformedPacketException {
+        VehicleInput pilote = new VehicleInput(0.5f, 0f, 0f, 0f, 0f, (byte) 0, 0x8101, -0.25f, 0.5f, 1f);
+        InputMessage message = new InputMessage(3, 300, 2, pilote);
+        byte[] octets = message.encode();
+        InputMessage relu = InputMessage.decode(octets);
+        assertEquals(message, relu);
+        assertEquals(-0.25f, relu.input().pitch());
+        assertEquals(0.5f, relu.input().roll());
+        assertEquals(1f, relu.input().yaw());
+        assertEquals(0x8101, relu.input().flags(), "la commande 16, la 9 et la 1");
+        // Le mot des commandes, poids fort d'abord, avant l'octet de cadence.
+        assertEquals((byte) 0x81, octets[octets.length - 3]);
+        assertEquals((byte) 0x01, octets[octets.length - 2]);
+    }
+
+    @Test
+    @DisplayName("ADR-208 D3, R-1110 : tangage, roulis et lacet bornés à [-1, 1], NaN à 0, nuls sans contrôle déclaré")
+    void bornageDesAxesDeVol() {
+        Seating.Seat tout = siege(Seating.Control.values());
+        VehicleInput fou = new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0, Float.NaN, -3f, 2f);
+        assertFalse(fou.finite(), "un tangage non fini se journalise");
+        assertEquals(new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0, 0f, -1f, 1f), fou.sanitized(tout));
+        VehicleInput sain = new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0, -0.5f, 0.25f, 0.75f);
+        assertTrue(sain.finite());
+        assertEquals(new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0, -0.5f, 0f, 0f),
+                sain.sanitized(siege(Seating.Control.PITCH)), "le roulis et le lacet, non déclarés, valent zéro");
+        assertEquals(new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0, 0f, 0.25f, 0.75f),
+                sain.sanitized(siege(Seating.Control.ROLL, Seating.Control.YAW)));
+        for (VehicleInput nonFini : List.of(
+                new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0, 0f, Float.POSITIVE_INFINITY, 0f),
+                new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0, 0f, 0f, Float.NEGATIVE_INFINITY))) {
+            assertFalse(nonFini.finite(), nonFini.toString());
+        }
+        assertEquals(new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0, 0f, 0f, 0f),
+                new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0), "l'ancien constructeur pose zéro");
+    }
+
+    @Test
+    @DisplayName("ADR-208 D3 : le contact et les moteurs passent au-dessus des seize commandes, sans les toucher")
+    void contactAuDessusDesSeizeCommandes() {
+        VehicleInput seize = new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0xFFFF);
+        assertEquals(VehicleInput.COMMANDS, 0xFFFF);
+        assertEquals(0, VehicleInput.IGNITION & VehicleInput.COMMANDS, "le contact n'est pas une commande");
+        VehicleInput contact = seize.withIgnition(true).withMotors(0b1111);
+        assertEquals(0xFFFF, contact.flags() & VehicleInput.COMMANDS, "les commandes restent");
+        assertTrue(contact.ignition());
+        assertEquals(0b1111, contact.motors());
+        assertEquals(seize, contact.withIgnition(false).withMotors(0));
+        VehicleInput vol = new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0, 0.5f, -0.5f, 0.25f);
+        assertEquals(0.5f, vol.withIgnition(true).withMotors(1).pitch(), "le contact garde le tangage");
+        assertEquals(0.25f, vol.withIgnition(true).withMotors(1).yaw());
     }
 
     @Test

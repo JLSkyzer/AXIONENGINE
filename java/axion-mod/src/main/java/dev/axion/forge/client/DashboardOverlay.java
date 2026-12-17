@@ -254,7 +254,8 @@ public final class DashboardOverlay {
             }
         }
         dev.axion.api.vehicle.DriverInput input = new dev.axion.api.vehicle.DriverInput(vehicle.throttle(),
-                vehicle.brake(), vehicle.steer(), 0, vehicle.handbrake(), vehicle.gear());
+                vehicle.brake(), vehicle.steer(), 0, vehicle.handbrake(), vehicle.gear(), vehicle.pitch(), vehicle.roll(),
+                vehicle.yaw());
         return new dev.axion.entity.VehicleSnapshot(vehicle.forwardSpeed(), vehicle.rpm(), vehicle.gear(), input,
                 wheels, vehicle.wet(), variableNames, variableValues, parameterNames, parameterValues);
     }
