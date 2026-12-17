@@ -348,6 +348,52 @@ l'arrière entre elles.
 Une roue braquée derrière le centre des roues non braquées tourne à l'opposé : un essieu arrière directeur se déclare
 de la même façon.
 
+### Un deux-roues : l'équilibre
+
+Rien ne tient debout un véhicule à deux roues alignées : sans aide, il tombe. Au schéma 16, `vehicle.balance` lui
+donne un équilibre que le moteur tient seul, au serveur comme chez le joueur qui le conduit. Sans ce bloc, rien ne
+change, à deux roues comme à quatre.
+
+```json
+"schema": 16,
+"vehicle": {
+  "balance": {
+    "max_lean": 0.8, "fall_angle": 1.0,
+    "response": 8, "damping": 1, "max_torque": 3000,
+    "rest_speed": 1, "parked": "upright", "rider_pitch_torque": 0
+  }
+}
+```
+
+| `vehicle.balance` | Ce que c'est |
+|---|---|
+| `max_lean` | l'inclinaison la plus forte qu'il prend en virage, en radians (au plus 1,4) |
+| `fall_angle` | au-delà, il est **tombé** : plus grand que `max_lean`, au plus π/2 |
+| `response`, `damping` | la vivacité de la correction (rad/s) et son amortissement (1 : sans dépassement) |
+| `max_torque` | le couple le plus fort qu'elle donne, en N·m |
+| `rest_speed` | sous cette vitesse, en m/s, il est « à l'arrêt » |
+| `parked` | sans conducteur à l'arrêt : `upright` (sur sa béquille, le défaut) ou `free` (il tombe) |
+| `rider_pitch_torque` | le poids du pilote mené par le tangage du siège (cabrer), en N·m ; 0 par défaut |
+
+Les six premiers champs n'ont pas encore de valeur par défaut : ils se déclarent tous.
+
+**Comment il roule.** Le guidon commande le virage, et le véhicule se penche seul à l'inclinaison qui équilibre le
+virage qu'il décrit, `atan(v² / (r·g))`. Le guidon ne demande pas un virage que l'inclinaison (`max_lean`, et
+l'adhérence de ses pneus) ne tient pas. En l'air, l'équilibre n'agit pas.
+
+**Chute et béquille.** Penché au-delà de `fall_angle` — un choc, un virage trop serré, le pilote qui saute en
+mouvement —, il tombe et reste couché. Un conducteur qui monte dessus à l'arrêt le relève. Sans conducteur, à l'arrêt,
+`upright` le tient droit.
+
+**Ce qu'il faut à la definition.** Au moins une roue, sans regarder leur nombre ni leur disposition : un monoroue tient
+aussi debout, sans virage. La suspension de ses roues pousse au point de contact. Si son corps racine touche le sol
+avant `max_lean`, la compilation le dit dans ses avertissements, avec l'angle où il touche.
+
+**Le lire, le régler, le remplacer.** Les sources `balance.fallen` (0 ou 1) et `balance.lean_target` (rad) le
+montrent à une piste ou une jauge. Les paramètres `balance.assist` (0 à 1) et `balance.max_torque` le règlent par
+instance ([Régler un véhicule](regler.md)) ; un contrôleur qui pose `balance.assist` à 0 et son propre couple le
+remplace. `VehicleView.balance()` le donne à un contrôleur.
+
 ## 6. Les freins
 
 Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roues devant le centre de masse.

@@ -28,9 +28,12 @@ import java.util.List;
  *     relative à l'air ; {@code null} inconnu
  * @param environmentTick le tick du serveur de cette trame, l'horloge des rafales (ADR-214 D2) ; négatif inconnu, les
  *     rafales n'y comptant pas
+ * @param fallen l'équilibre a lâché (ADR-215 D5) : 1 tombé, 0 debout, {@code NaN} inconnu ou sans équilibre
+ * @param leanTarget l'inclinaison de consigne de l'équilibre, en radians (ADR-215 D7) ; {@code NaN} inconnue
  */
 public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid,
-        dev.axion.physics.EnvironmentTable.Resolved environment, long environmentTick) {
+        dev.axion.physics.EnvironmentTable.Resolved environment, long environmentTick, float fallen,
+        float leanTarget) {
 
     /** Rien de connu. */
     public static final Motion NONE = new Motion(List.of(), List.of(), Float.NaN, Float.NaN);
@@ -50,7 +53,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      * @param anyFluid immersion d'un corps
      */
     public Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid) {
-        this(bodies, joints, anyGround, anyFluid, null, -1);
+        this(bodies, joints, anyGround, anyFluid, null, -1, Float.NaN, Float.NaN);
     }
 
     /**
@@ -69,7 +72,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      * @param tick le tick du serveur de cette trame ; négatif inconnu
      */
     public Motion withEnvironment(dev.axion.physics.EnvironmentTable.Resolved value, long tick) {
-        return new Motion(bodies, joints, anyGround, anyFluid, value, tick);
+        return new Motion(bodies, joints, anyGround, anyFluid, value, tick, fallen, leanTarget);
     }
 
     /**
@@ -88,6 +91,20 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      */
     public dev.axion.api.physics.EnvironmentSample environmentAt(double[] position) {
         return environment.sample(position[0], position[1], position[2], environmentTick);
+    }
+
+    /**
+     * {@return ce mouvement, avec l'état de l'équilibre que le natif a rapporté (ADR-215 D7)} ; inchangé sans rapport.
+     *
+     * @param report le dernier rapport du véhicule, {@code null} sans
+     * @param declared la definition déclare {@code vehicle.balance} : sans, les deux restent inconnues
+     */
+    public Motion withBalance(dev.axion.physics.VehicleReport report, boolean declared) {
+        if (report == null || !declared) {
+            return this;
+        }
+        return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick,
+                (report.flags() & dev.axion.physics.VehicleReport.FALLEN) != 0 ? 1f : 0f, report.leanTarget());
     }
 
     /**
@@ -212,6 +229,21 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      * @param nodeNames les noms des nodes de l'asset, dans leur ordre
      */
     public static int[] bodyNodes(com.google.gson.JsonObject root, List<String> nodeNames) {
+        return bodyNodesOf(root, nodeNames);
+    }
+
+    /**
+     * {@return vrai si la definition déclare l'équilibre d'un deux-roues, {@code vehicle.balance} (ADR-215 D1)} : sans, les
+     * sources {@code balance.*} restent inconnues.
+     *
+     * @param root le document de la definition
+     */
+    public static boolean balanceDeclared(com.google.gson.JsonObject root) {
+        return root != null && root.get("vehicle") instanceof com.google.gson.JsonObject vehicle
+                && vehicle.get("balance") instanceof com.google.gson.JsonObject;
+    }
+
+    private static int[] bodyNodesOf(com.google.gson.JsonObject root, List<String> nodeNames) {
         if (!(root.get("bodies") instanceof com.google.gson.JsonArray bodies) || bodies.isEmpty()) {
             return new int[] {-1};
         }

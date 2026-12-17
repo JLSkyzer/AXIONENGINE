@@ -28,8 +28,7 @@ class VehicleReportTest {
         buffer.putFloat(base + 12, 0.75f); // load @12
         buffer.put(base + 16, (byte) -1); // gear @16
         buffer.put(base + 17, (byte) (VehicleReport.SHIFTING | VehicleReport.DRIVER)); // flags @17
-        buffer.put(base + 18, (byte) 0x5A); // réservé @18, ignoré
-        buffer.put(base + 19, (byte) 0x5A); // réservé @19, ignoré
+        buffer.putShort(base + 18, (short) -4321); // inclinaison de consigne @18, au dix-millième (ADR-215 D7)
         buffer.putFloat(base + 20, -0.5f); // steer @20
         buffer.putFloat(base + 24, 12.5f); // réserve 0 @24
         buffer.putFloat(base + 28, 0.75f); // réserve 1 @28
@@ -49,6 +48,8 @@ class VehicleReportTest {
         assertEquals(1, VehicleReport.SHIFTING, "vehicle_report_flags::SHIFTING");
         assertEquals(2, VehicleReport.RUNNING, "vehicle_report_flags::RUNNING");
         assertEquals(4, VehicleReport.DRIVER, "vehicle_report_flags::DRIVER");
+        assertEquals(8, VehicleReport.FALLEN, "vehicle_report_flags::FALLEN");
+        assertEquals(1.0e-4f, VehicleReport.LEAN_STEP, "VehicleReport::LEAN_STEP");
     }
 
     @Test
@@ -58,7 +59,7 @@ class VehicleReportTest {
         poser(buffer, 0);
         assertEquals(new VehicleReport(7, 3, 3125.5f, 0.75f, -1, VehicleReport.SHIFTING | VehicleReport.DRIVER, -0.5f,
                 12.5f, 0.75f, 0f, 3f, new dev.axion.net.MotorStates(1000f, 2000f, 3000f, 4000f, -1.5f, -3f, -4.5f,
-                        -6f)), VehicleReport.decode(buffer, 0));
+                        -6f), -4321 * VehicleReport.LEAN_STEP), VehicleReport.decode(buffer, 0));
         assertEquals(3f, VehicleReport.decode(buffer, 0).store(3));
         assertEquals(4000f, VehicleReport.decode(buffer, 0).motors().rpm(3));
         assertEquals(-6f, VehicleReport.decode(buffer, 0).motors().power(3));

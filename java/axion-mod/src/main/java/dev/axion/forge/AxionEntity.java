@@ -2475,7 +2475,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 here.getBrightness(net.minecraft.world.level.LightLayer.SKY, at), here.getRainLevel(1f),
                 socketReadings(), -1, sensorState())
                 .withParameters(() -> ProceduralTracks.ParameterValues.of(parameters()))
-                .withMotion(() -> serverMotion().withEnvironment(environmentHere(), environmentTick()),
+                .withMotion(() -> serverMotion().withEnvironment(environmentHere(), environmentTick())
+                        .withBalance(vehicleReport,
+                        document() != null && dev.axion.render.Motion.balanceDeclared(document().root())),
                         java.util.Map.of())
                 .withGazes(gazes());
     }

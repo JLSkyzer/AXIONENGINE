@@ -93,6 +93,7 @@ ANGLAIS = {
     "vehicle/DriverInput": "What drives a vehicle: a seated player's input, or the one a mod sets.",
     "vehicle/VehicleControl": "A vehicle as the API sees it: its state, its controllers, its driving by a mod.",
     "vehicle/VehicleController": "A vehicle controller: each tick it reads the vehicle and writes its outputs.",
+    "vehicle/BalanceView": "The balance of a two-wheeler at the start of a tick: fallen or not, and the lean it holds.",
     "vehicle/BodyView": "The state of one body of a vehicle at the start of a tick: attitude, velocities, contact, immersion.",
     "vehicle/VehicleView": "The state of a vehicle at the start of a tick.",
     "vehicle/WheelView": "The state of one wheel at the start of a tick.",

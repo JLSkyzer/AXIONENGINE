@@ -62,6 +62,9 @@ use ax_physics::{
 /// Également 62 : les rafales d'une dimension (ADR-214 D2, CAP-89), `SetDimensionEnv` de 80 octets, drapeau
 /// `GUSTS_PRESENT` et les cinq champs `gust_*`, opcode `SET_ENV_CLOCK` (41) de 16 octets ; et les zones d'un mod (D3),
 /// opcode `SET_ENV_ZONES` (42), en-tête de 16 octets et 128 par zone.
+/// Également 62 : l'équilibre d'un deux-roues (ADR-215) : `DEFN` version 9 (son enregistrement en fin de section véhicule),
+/// `SetParameters` de 240 octets (`balance_assist`, `balance_max_torque`), et dans `VehicleReport` le drapeau `FALLEN`
+/// et l'inclinaison de consigne (`i16`) aux deux octets jusque-là réservés.
 /// 61 depuis la densité propre à chaque fluide (ADR-213 D3) : les boîtes de `SET_WORLD_FLUID` portent sept `f32`, la
 /// masse volumique de leur fluide en septième, et l'en-tête n'en porte plus.
 /// 60 depuis les joints commandés (ADR-216, CAP-77) : opcode `SET_JOINT_MOTORS`, `JointState` de 40 octets (`SIM_OUT`

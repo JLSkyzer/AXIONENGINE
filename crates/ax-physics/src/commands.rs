@@ -21,6 +21,7 @@ use ax_model::dm::commands::{
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
 use ax_model::dm::vehicle::VehicleInput;
+use ax_model::dm::vehicle::MAX_THRUSTERS;
 use ax_vehicle::tuning::Tuning;
 
 /// Plafond de boîtes d'une tuile (collision ou fluide), donnée hostile bornée avant
@@ -667,6 +668,9 @@ fn apply_set_parameters(driver: &mut SimDriver, payload: &[u8]) -> Result<(), Co
         regen: std::array::from_fn(|rank| value(19 + rank)),
         // ADR-204 D2 : la poussée de chaque propulseur, après les couplages.
         thrusters: std::array::from_fn(|rank| value(23 + MAX_COUPLINGS + rank)),
+        // ADR-215 D7 : l'équilibre, après les propulseurs.
+        balance_assist: value(23 + MAX_COUPLINGS + MAX_THRUSTERS),
+        balance_max_torque: value(24 + MAX_COUPLINGS + MAX_THRUSTERS),
         gears: (0..gears)
             .map(|rank| read_f32(payload, SetParameters::BYTES + 4 * rank))
             .collect(),
@@ -2598,13 +2602,14 @@ mod tests {
 
     #[test]
     fn adr167_set_parameters_se_lit_avec_ses_rapports_et_refuse_une_table_tronquee() {
-        // ADR-167 D6, ADR-188 D5, ADR-204 D2 : le handle, cinquante-cinq f32, le nombre de rapports, puis les rapports ;
+        // ADR-167 D6, ADR-188 D5, ADR-204 D2, ADR-215 D7 : le handle, cinquante-sept f32, le nombre de rapports, puis les
+        // rapports ;
         // l'assembly inconnue ne change rien, une table plus courte que son nombre refuse le flux.
         let mut driver = SimDriver::new();
         let mut payload = Vec::new();
         payload.extend_from_slice(&7u32.to_le_bytes());
         payload.extend_from_slice(&1u32.to_le_bytes());
-        for _ in 0..55 {
+        for _ in 0..57 {
             payload.extend_from_slice(&f32::NAN.to_le_bytes());
         }
         payload.extend_from_slice(&2u16.to_le_bytes());

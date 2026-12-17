@@ -1206,7 +1206,10 @@ public final class ClientPrediction {
         }
         return dev.axion.net.PredictedStates.motion(resultBefore, world.handle(), PredictedWorld.GENERATION, rootNode,
                 dev.axion.render.Motion.bodyNodes(definition.root(), vehicle.assetNodeNames()),
-                dev.axion.render.Motion.jointCount(definition.root()));
+                dev.axion.render.Motion.jointCount(definition.root()))
+                // ADR-215 D7 : l'équilibre du pas prédit, comme au serveur.
+                .withBalance(dev.axion.net.PredictedStates.vehicleReport(resultBefore, world.handle(),
+                        PredictedWorld.GENERATION), dev.axion.render.Motion.balanceDeclared(definition.root()));
     }
 
     /** {@return le siège qu'occupe le joueur local dans cette assembly, -1 sans} Ce que lit {@code var.<nom>}. */

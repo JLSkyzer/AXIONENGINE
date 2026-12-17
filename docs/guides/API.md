@@ -155,7 +155,7 @@ Déclarer du contenu et lire ce qui est chargé.
 | `ContentProvider` | interface | `@Experimental` | Le contenu d'un mod, tel qu'il le déclare à AXION. |
 | `ContentQuery` | interface | `@Experimental` | Ce qu'AXION a fait du contenu enregistré : quelles definitions sont chargées, et pourquoi une autre a été refusée. |
 | `ContentRegistrar` | interface | `@Experimental` | Ce que reçoit un `ContentProvider` : le moyen de déclarer à AXION le contenu de son mod. |
-| `DefinitionBuilder` | class | `@Experimental` | Le builder d'une definition : une méthode par champ du schéma 15, dont il est généré. |
+| `DefinitionBuilder` | class | `@Experimental` | Le builder d'une definition : une méthode par champ du schéma 16, dont il est généré. |
 | `DefinitionDescription` | record | `@Experimental` | Ce qu'une definition chargée déclare, tel que son document l'écrit : un mod s'y adapte sans lire de fichier. |
 | `DefinitionDocument` | class | `@Experimental` | Une definition construite en Java : le même document qu'un fichier JSON de definition, sous forme d'arbre de valeurs, sans dépendance. |
 | `DefinitionRef` | record | `@Stable` | Référence à une definition data-driven, par son identifiant. |
@@ -203,6 +203,7 @@ Les véhicules : état, conduite, contrôleurs.
 | Type | Genre | Stabilité | Rôle |
 |---|---|---|---|
 | `AddonSource` | interface | `@Experimental` | La source procédurale d'un mod (`ContentRegistrar.registerSource`) : au schéma 10, une definition la nomme `<modId>:<nom>` partout où une source se nomme — pistes et portes, jauges et voyants, poids d'une couche —, et `Assembly.source` et `VehicleView.source` la lisent. |
+| `BalanceView` | record | `@Experimental` | L'équilibre d'un deux-roues au début d'un tick : les mêmes valeurs que les sources `balance.fallen` et `balance.lean_target`, typées. |
 | `BodyView` | interface | `@Experimental` | L'état d'un corps d'un véhicule au début d'un tick : ce qu'un contrôleur lit de son attitude, de ses vitesses et de son environnement — les mêmes valeurs que les sources `body.*`, typées. |
 | `ControllerOutput` | interface | `@Experimental` | Ce qu'un contrôleur écrit pour un tick : valable pendant son appel seulement. |
 | `DriverInput` | record | `@Experimental` | Ce qui conduit un véhicule : celle d'un joueur au volant, ou celle qu'un mod pose (`VehicleControl#drive`). |

@@ -4937,3 +4937,66 @@ fn adr215_d6_le_poids_du_pilote_cabre_et_un_moteur_fort_leve_l_avant() {
         "le pneu arrière, sous le centre de masse, cabre le véhicule"
     );
 }
+
+#[test]
+fn adr215_d7_l_assistance_reglee_a_zero_le_laisse_tomber_et_le_rapport_le_dit() {
+    // Penché de 0,3 rad : l'équilibre le redresse encore quand l'assistance tombe à 0, il ne s'est pas endormi.
+    let (mut world, v) = sur_la_route(moto(Some(equilibre())), 0.3);
+    avancer(&mut world, 0.1);
+    assert_eq!(
+        rapport(&world).flags & vehicle_report_flags::FALLEN,
+        0,
+        "debout"
+    );
+    assert_eq!(
+        world.set_vehicle_tuning(
+            ASSEMBLY,
+            &ax_vehicle::tuning::Tuning {
+                balance_assist: 0.0,
+                ..ax_vehicle::tuning::Tuning::base()
+            }
+        ),
+        Some(())
+    );
+    let (mut tombe, mut dit) = (false, false);
+    for _ in 0..(5.0 / TICK) as u32 {
+        world.advance(TICK);
+        if world.vehicle_balance(ASSEMBLY).expect("déclaré").fallen {
+            tombe = true;
+            dit = world
+                .vehicle_reports()
+                .first()
+                .is_some_and(|r| r.flags & vehicle_report_flags::FALLEN != 0);
+            break;
+        }
+    }
+    assert!(tombe, "assistance à 0 : tombé en 5 s, {}", inclinaison(&world, v));
+    assert!(dit, "le rapport le dit au même pas");
+    assert!(inclinaison(&world, v) > 0.5);
+}
+
+#[test]
+fn adr215_d7_le_rapport_porte_l_inclinaison_de_consigne() {
+    let mut d = moto(Some(equilibre()));
+    d.steering.speed_sensitivity = 0.0;
+    let (mut world, v) = sur_la_route(d, 0.0);
+    for _ in 0..(8.0 / TICK) as u32 {
+        rouler(&mut world, v, 8.0, 0.2);
+    }
+    let consigne = world
+        .vehicle_balance(ASSEMBLY)
+        .expect("déclaré")
+        .lean_target;
+    assert!(consigne > 0.2, "{consigne}");
+    let r = rapport(&world);
+    assert_eq!(r.lean_target, VehicleReport::quantize_lean(consigne));
+    // Sans équilibre, rien.
+    let (mut world, _) = sur_le_plat(berline(), [40.0, 40.0], 1.0);
+    conduire(&mut world, entree(0.5, 0.0, 0.0));
+    avancer(&mut world, 0.1);
+    let r = rapport(&world);
+    assert_eq!(
+        (r.lean_target, r.flags & vehicle_report_flags::FALLEN),
+        (0, 0)
+    );
+}

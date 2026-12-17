@@ -951,7 +951,7 @@ class SimCommandStreamTest {
 
     @Test
     void encodeLesParametresDUneInstance() throws IOException {
-        // ADR-167 D6, ADR-182 D4 et F, ADR-188 D5, ADR-204 D2 : SetParameters, 232 octets — handle, cinquante-cinq f32,
+        // ADR-167 D6, ADR-182 D4 et F, ADR-188 D5, ADR-204 D2, ADR-215 D7 : SetParameters, 240 octets — handle, cinquante-sept f32,
         // nombre de rapports — puis les rapports.
         float[] valeurs = new float[SimCommandStream.PARAMETER_FIELDS.size()];
         java.util.Arrays.fill(valeurs, Float.NaN);
@@ -959,18 +959,18 @@ class SimCommandStreamTest {
         valeurs[1] = 390f;
         byte[] bytes = new SimCommandStream().setParameters(7, 3, valeurs, new float[] {-3.2f, 0f, 3.5f})
                 .removeAssembly(9, 1).toBytes();
-        assertEquals(8 + (8 + 248) + (8 + 8), bytes.length, "244 octets de payload, complétés à 248");
+        assertEquals(8 + (8 + 256) + (8 + 8), bytes.length, "252 octets de payload, complétés à 256");
         ByteBuffer b = wrap(bytes);
         assertEquals(SimCommandStream.OP_SET_PARAMETERS, b.getInt(8), "opcode");
-        assertEquals(232 + 3 * 4, b.getInt(12), "payload_len, rapports compris");
+        assertEquals(240 + 3 * 4, b.getInt(12), "payload_len, rapports compris");
         assertEquals(7, b.getInt(16), "handle.index");
         assertEquals(1100f, b.getFloat(24), "mass");
         assertEquals(390f, b.getFloat(28), "torque");
         assertTrue(Float.isNaN(b.getFloat(32)), "max_rpm : la base");
-        assertEquals(3, b.getShort(16 + 228), "gear_count");
-        assertEquals(-3.2f, b.getFloat(16 + 232), "premier rapport");
-        assertEquals(3.5f, b.getFloat(16 + 240), "dernier rapport");
-        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 248), "commande suivante, alignée");
+        assertEquals(3, b.getShort(16 + 236), "gear_count");
+        assertEquals(-3.2f, b.getFloat(16 + 240), "premier rapport");
+        assertEquals(3.5f, b.getFloat(16 + 248), "dernier rapport");
+        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 256), "commande suivante, alignée");
         assertThrows(IllegalArgumentException.class,
                 () -> new SimCommandStream().setParameters(7, 3, new float[3], new float[0]));
 
@@ -990,7 +990,7 @@ class SimCommandStreamTest {
         }
         assertEquals(java.util.List.of("mass", "torque", "max_rpm", "final_drive", "shift_time", "brake_front",
                 "brake_rear", "handbrake", "grip", "stiffness", "damping", "max_angle", "drag", "downforce_front",
-                "downforce_rear"), champs);
+                "downforce_rear", "balance_assist", "balance_max_torque"), champs);
         assertTrue(struct.group(1).contains("pub motor_torque: [f32; 4],"), "puis le couple des quatre moteurs");
         assertTrue(struct.group(1).contains("pub motor_regen: [f32; 4],"), "puis leur récupération");
         assertTrue(struct.group(1).contains("pub coupling_ratio: [f32; super::joints::MAX_COUPLINGS],"),
@@ -1005,7 +1005,8 @@ class SimCommandStreamTest {
                 "coupling#6", "coupling#7", "coupling#8", "coupling#9", "coupling#10", "coupling#11", "coupling#12",
                 "coupling#13", "coupling#14", "coupling#15", "thruster#0", "thruster#1", "thruster#2", "thruster#3",
                 "thruster#4", "thruster#5", "thruster#6", "thruster#7", "thruster#8", "thruster#9", "thruster#10",
-                "thruster#11", "thruster#12", "thruster#13", "thruster#14", "thruster#15"), SimCommandStream.PARAMETER_FIELDS,
+                "thruster#11", "thruster#12", "thruster#13", "thruster#14", "thruster#15", "balance.assist",
+                "balance.max_torque"), SimCommandStream.PARAMETER_FIELDS,
                 "un paramètre par champ, dans le même ordre ; les moteurs, les couplages et les propulseurs par leur rang");
     }
 

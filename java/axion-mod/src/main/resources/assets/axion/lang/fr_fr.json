@@ -52,6 +52,8 @@
   "axion.parameter.aero.drag": "Traînée",
   "axion.parameter.aero.downforce_front": "Appui avant",
   "axion.parameter.aero.downforce_rear": "Appui arrière",
+  "axion.parameter.balance.assist": "Assistance de l'équilibre",
+  "axion.parameter.balance.max_torque": "Couple maximal de l'équilibre",
   "axion.connection.required_addons": "AXION : ce serveur exige des addons que votre jeu n'a pas, ou pas dans la même version :",
   "axion.connection.addon_missing": "  - %s %s : absent",
   "axion.connection.addon_version": "  - %s %s : vous avez la %s",

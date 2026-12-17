@@ -66,6 +66,16 @@ Environnement d'une dimension, tranche 1 d'ADR-214 (amendement A120, CAP-83) :
 - **Compatibilité** : ABI 59 (`SetDimensionEnv` de 64 octets), protocole `AXION-29`. Ni `DEFN`, ni bloc d'état, ni
   sauvegardes ne changent.
 
+Les deux-roues, tranche 2 d'ADR-215 (amendement A130, CAP-19) :
+
+- **`vehicle.balance` au schéma 16** : un créateur déclare l'équilibre d'un deux-roues dans sa definition ; refusé et
+  nommé sans roue, ou si l'angle de chute n'excède pas l'inclinaison la plus forte. La compilation avertit quand le corps
+  racine touche le sol avant `max_lean`, avec l'angle où il touche.
+- **Réglable et remplaçable** : paramètres `balance.assist` et `balance.max_torque` par instance ; un contrôleur qui
+  pose l'assistance à 0 et son couple remplace l'équilibre.
+- **Lisible** : sources `balance.fallen` et `balance.lean_target` (envoyées aux passagers quand une piste ou une jauge
+  les lit), `VehicleView.balance()` dans l'API.
+
 Les deux-roues, tranche 1 d'ADR-215 (amendement A121, CAP-19), au natif seulement — la definition ne le déclare
 qu'à la tranche 2 :
 

@@ -117,6 +117,8 @@ final class SchemaOne {
                     "on_ground", "in_fluid", "vertical_speed", "altitude", "immersion", "airspeed", "angle_of_attack",
                     "sideslip").since(12)
                     .added(DefinitionRegistry.SCHEMA_FIFTEEN, "airspeed", "angle_of_attack", "sideslip"),
+            // ADR-215 D7 : au schéma 16, l'équilibre d'un deux-roues : tombé (0 ou 1) et l'inclinaison de consigne (rad).
+            fixed("balance", "fallen", "lean_target").since(DefinitionRegistry.SCHEMA_SIXTEEN),
             // ADR-214 D1 : au schéma 15, le vent, la densité et la température de l'air au corps racine.
             fixed("env", "wind_x", "wind_y", "wind_z", "wind_speed", "air_density", "air_temperature")
                     .since(DefinitionRegistry.SCHEMA_FIFTEEN),
@@ -206,7 +208,7 @@ final class SchemaOne {
     /** Le schéma 15 : le 14, l'assiette d'une vue (ADR-209), l'air (ADR-214) et les moteurs commandés (ADR-216). */
     static final SchemaNode ROOT_FIFTEEN = root(15);
 
-    /** Le schéma 16 (ADR-211) : le 15, la catégorie d'une assembly et sa vitesse maximale. */
+    /** Le schéma 16 (ADR-211, ADR-215) : le 15, la catégorie, la vitesse maximale et l'équilibre d'un deux-roues. */
     static final SchemaNode ROOT_SIXTEEN = root(16);
 
 
@@ -389,7 +391,23 @@ final class SchemaOne {
                     .build());
             // ADR-167 D9 : les contrôleurs du véhicule, enregistrés par des mods ; qu'ils existent se vérifie avec le
             // registre (DefinitionRegistry), qu'il y ait des roues avec la definition entière (Tuning.check).
-            root.opt("vehicle", obj().opt("controllers", cap(id(), Tuning.MAX_CONTROLLERS)).build());
+            ObjBuilder vehicle = obj().opt("controllers", cap(id(), Tuning.MAX_CONTROLLERS));
+            if (version >= DefinitionRegistry.SCHEMA_SIXTEEN) {
+                // ADR-215 D1 : l'équilibre d'un deux-roues ; qu'il y ait des roues, et fall_angle au-delà de max_lean, se
+                // jugent avec la definition entière (VehicleSpec.checkBalance). Aucune valeur par défaut avant la
+                // calibration en jeu (tranche 3), sauf la béquille et le poids du pilote.
+                vehicle.opt("balance", obj()
+                        .req("max_lean", new Num(0, VehicleSpec.BALANCE_MAX_LEAN, true, false))
+                        .req("fall_angle", new Num(0, Math.PI / 2, true, false))
+                        .req("response", new Num(0, VehicleSpec.BALANCE_MAX_RESPONSE, true, false))
+                        .req("damping", new Num(0, VehicleSpec.BALANCE_MAX_DAMPING, false, false))
+                        .req("max_torque", new Num(0, VehicleSpec.BALANCE_MAX_TORQUE, false, false))
+                        .req("rest_speed", new Num(0, VehicleSpec.BALANCE_MAX_REST_SPEED, false, false))
+                        .opt("parked", oneOf("upright", "free"))
+                        .opt("rider_pitch_torque", new Num(0, VehicleSpec.BALANCE_MAX_TORQUE, false, false))
+                        .build());
+            }
+            root.opt("vehicle", vehicle.build());
         }
         if (version >= 5) {
             // ADR-170 D3 : les vues ; ce que chaque sorte admet, et l'œil dans ±4 m, se vérifient avec la vue entière

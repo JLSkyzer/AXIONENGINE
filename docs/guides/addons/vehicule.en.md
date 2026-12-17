@@ -346,6 +346,52 @@ ones together.
 A steered wheel behind the center of the non-steered wheels turns the opposite way: a steering rear axle is declared the
 same way.
 
+### A two-wheeler: balance
+
+Nothing holds up a vehicle on two aligned wheels: left alone, it falls. At schema 16, `vehicle.balance` gives it a
+balance the engine keeps on its own, on the server and for the player who drives it. Without this block nothing
+changes, on two wheels as on four.
+
+```json
+"schema": 16,
+"vehicle": {
+  "balance": {
+    "max_lean": 0.8, "fall_angle": 1.0,
+    "response": 8, "damping": 1, "max_torque": 3000,
+    "rest_speed": 1, "parked": "upright", "rider_pitch_torque": 0
+  }
+}
+```
+
+| `vehicle.balance` | What it is |
+|---|---|
+| `max_lean` | the strongest lean it takes in a turn, in radians (at most 1.4) |
+| `fall_angle` | beyond it, the vehicle has **fallen**: greater than `max_lean`, at most π/2 |
+| `response`, `damping` | how quickly the correction acts (rad/s) and its damping (1: no overshoot) |
+| `max_torque` | the strongest torque it gives, in N·m |
+| `rest_speed` | below this speed, in m/s, it is "stopped" |
+| `parked` | with no driver, stopped: `upright` (on its stand, the default) or `free` (it falls) |
+| `rider_pitch_torque` | the rider's weight driven by the seat's pitch (wheelie), in N·m; 0 by default |
+
+The first six fields have no default yet: all of them are declared.
+
+**How it rides.** The handlebar steers, and the vehicle leans on its own to the angle that balances the turn it is
+taking, `atan(v² / (r·g))`. The handlebar does not ask for a turn the lean (`max_lean`, and its tires' grip) cannot
+hold. In the air, balance does not act.
+
+**Falling and the stand.** Leaned beyond `fall_angle` — a hit, a turn too tight, the rider jumping off while moving —
+it falls and stays down. A driver who gets on while it is stopped picks it up. With no driver, stopped, `upright`
+holds it up.
+
+**What the definition needs.** At least one wheel, whatever their number or layout: a unicycle stands up too, without
+turning. Its wheels' suspension pushes at the contact point. If its root body touches the ground before `max_lean`,
+compilation says so in its warnings, with the angle where it touches.
+
+**Reading, tuning, replacing it.** The sources `balance.fallen` (0 or 1) and `balance.lean_target` (rad) show it to a
+track or a gauge. The parameters `balance.assist` (0 to 1) and `balance.max_torque` tune it per instance
+([Tuning a vehicle](regler.md)); a controller that sets `balance.assist` to 0 and applies its own torque replaces it.
+`VehicleView.balance()` gives it to a controller.
+
 ## 6. Brakes
 
 Torques are **per wheel**, in N·m. The "front" brake applies to wheels ahead of the center of mass.

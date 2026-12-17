@@ -121,4 +121,25 @@ public interface VehicleView {
     default BodyView body(String name) {
         throw new UnsupportedOperationException("body : cette vue ne lit pas les corps");
     }
+
+    /**
+     * {@return son équilibre au début du tick (ADR-215 D7)} ; vide si la definition ne déclare pas {@code vehicle.balance},
+     * ou si ce côté ne le connaît pas (un client qui ne le prédit pas, sans source {@code balance.*} affichée). Un
+     * contrôleur qui le remplace pose le paramètre {@code balance.assist} à 0 et son propre couple
+     * ({@link ControllerOutput}).
+     */
+    default java.util.Optional<BalanceView> balance() {
+        double fallen;
+        double target;
+        try {
+            fallen = source("balance.fallen");
+            target = source("balance.lean_target");
+        } catch (IllegalArgumentException | UnsupportedOperationException unknown) {
+            return java.util.Optional.empty();
+        }
+        if (Double.isNaN(fallen) || Double.isNaN(target)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(new BalanceView(fallen > 0.5, target));
+    }
 }

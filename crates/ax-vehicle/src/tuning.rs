@@ -46,6 +46,10 @@ pub struct Tuning {
     pub regen: [f32; MAX_MOTORS],
     /// La poussée maximale de chaque propulseur, à son rang, en newtons (ADR-204 D2).
     pub thrusters: [f32; MAX_THRUSTERS],
+    /// Le facteur du couple de l'équilibre, dans [0, 1] (ADR-215 D7).
+    pub balance_assist: f32,
+    /// Le couple le plus fort de l'équilibre, en N·m (ADR-215 D7).
+    pub balance_max_torque: f32,
     /// La table des rapports, vide pour garder celle de la base.
     pub gears: Vec<f32>,
 }
@@ -72,6 +76,8 @@ impl Tuning {
             motors: [f32::NAN; MAX_MOTORS],
             regen: [f32::NAN; MAX_MOTORS],
             thrusters: [f32::NAN; MAX_THRUSTERS],
+            balance_assist: f32::NAN,
+            balance_max_torque: f32::NAN,
             gears: Vec::new(),
         }
     }
@@ -135,6 +141,15 @@ impl Tuning {
         // ADR-204 D2 : la poussée maximale d'un propulseur, telle quelle ; Java l'a bornée.
         for (thruster, value) in desc.thrusters.iter_mut().zip(self.thrusters) {
             set(&mut thruster.max_thrust, value);
+        }
+        // ADR-215 D7 : l'équilibre, s'il est déclaré ; le facteur borné à [0, 1], le couple à ce qui n'est pas négatif.
+        if let Some(balance) = desc.balance.as_mut() {
+            if let Some(assist) = finite(self.balance_assist) {
+                balance.assist = assist.clamp(0.0, 1.0);
+            }
+            if let Some(torque) = finite(self.balance_max_torque) {
+                balance.max_torque = torque.max(0.0);
+            }
         }
         for (wheel, of) in desc.wheels.iter_mut().zip(&base.wheels) {
             if let Some(grip) = finite(self.grip) {
@@ -293,5 +308,38 @@ mod tests {
         .apply(&base);
         assert_eq!(reglee.brakes.max_torque_front, base.brakes.max_torque_front);
         assert_eq!(reglee.aero.drag_coefficient, 0.4);
+    }
+    #[test]
+    fn adr215_d7_l_equilibre_se_regle_borne_et_seulement_s_il_est_declare() {
+        let mut base = description();
+        let sans = Tuning {
+            balance_assist: 0.5,
+            balance_max_torque: 10.0,
+            ..Tuning::base()
+        };
+        assert_eq!(sans.apply(&base).balance, None, "rien à régler sans bloc");
+        base.balance = Some(ax_model::dm::vehicle::BalanceDesc {
+            max_lean: 0.8,
+            fall_angle: 1.0,
+            response: 8.0,
+            damping: 1.0,
+            max_torque: 3000.0,
+            rest_speed: 1.0,
+            parked: ax_model::dm::vehicle::balance_parked::UPRIGHT,
+            rider_pitch_torque: 0.0,
+            assist: 1.0,
+        });
+        let reglee = sans.apply(&base).balance.expect("déclaré");
+        assert_eq!((reglee.assist, reglee.max_torque), (0.5, 10.0));
+        let hors = Tuning {
+            balance_assist: 3.0,
+            balance_max_torque: -5.0,
+            ..Tuning::base()
+        }
+        .apply(&base)
+        .balance
+        .expect("déclaré");
+        assert_eq!((hors.assist, hors.max_torque), (1.0, 0.0), "bornés");
+        assert_eq!(Tuning::base().apply(&base), base, "NaN garde la fiche");
     }
 }

@@ -413,7 +413,7 @@ impl SetVehicleInput {
     pub const BYTES: usize = 48;
 }
 
-/// En-tête de `SET_PARAMETERS` (ADR-167 D6) : 232 octets, puis `gear_count` rapports en `f32`.
+/// En-tête de `SET_PARAMETERS` (ADR-167 D6) : 240 octets, puis `gear_count` rapports en `f32`.
 ///
 /// Chaque champ porte la **valeur effective** d'un paramètre, dans l'unité de la definition, ou **NaN** pour garder
 /// la base : une assembly sans masse déclarée, un véhicule sans moteur, une assembly qui n'est pas un véhicule. Les
@@ -465,6 +465,10 @@ pub struct SetParameters {
     /// `thruster.<nom>.max_thrust` de chaque propulseur, à son rang dans la definition, en newtons (ADR-204 D2). NaN
     /// garde la fiche.
     pub thruster_max_thrust: [f32; super::vehicle::MAX_THRUSTERS],
+    /// `balance.assist`, le facteur du couple de l'équilibre dans [0, 1] (ADR-215 D7). NaN garde la fiche, 1.
+    pub balance_assist: f32,
+    /// `balance.max_torque`, le couple le plus fort de l'équilibre, en N·m (ADR-215 D7). NaN garde la fiche.
+    pub balance_max_torque: f32,
     /// Nombre de rapports qui suivent : celui de la table de la definition, ou 0.
     pub gear_count: u16,
     /// Réservé, à zéro.
@@ -472,11 +476,12 @@ pub struct SetParameters {
 }
 
 impl SetParameters {
-    /// Taille de l'en-tête sur la frontière, en octets : 168, puis la poussée de 16 propulseurs (ADR-204 D2).
-    pub const BYTES: usize = 232;
+    /// Taille de l'en-tête sur la frontière, en octets : 168, puis la poussée de 16 propulseurs (ADR-204 D2), puis
+    /// l'équilibre (ADR-215 D7).
+    pub const BYTES: usize = 240;
 
     /// Rang, dans l'en-tête, du nombre de rapports (`u16`).
-    pub const GEAR_COUNT_OFFSET: usize = 228;
+    pub const GEAR_COUNT_OFFSET: usize = 236;
 }
 
 /// En-tête de `SET_WHEEL_TORQUES` (R-1082, ADR-167 D9) : 12 octets, puis `count` couples en `f32`.
@@ -1846,7 +1851,9 @@ mod tests {
         assert_eq!(offset_of!(SetParameters, motor_regen), 84);
         assert_eq!(offset_of!(SetParameters, coupling_ratio), 100);
         assert_eq!(offset_of!(SetParameters, thruster_max_thrust), 164);
-        assert_eq!(offset_of!(SetParameters, gear_count), 228);
+        assert_eq!(offset_of!(SetParameters, balance_assist), 228);
+        assert_eq!(offset_of!(SetParameters, balance_max_torque), 232);
+        assert_eq!(offset_of!(SetParameters, gear_count), 236);
         assert_eq!(opcode::SET_THRUSTERS, 35);
         assert_eq!(size_of::<SetThrusters>(), SetThrusters::BYTES);
         assert_eq!(align_of::<SetThrusters>(), 4);

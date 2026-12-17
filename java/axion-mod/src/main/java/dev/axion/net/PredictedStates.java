@@ -163,6 +163,23 @@ public final class PredictedStates {
         return new dev.axion.render.Motion(bodies, joints, ground, fluid);
     }
 
+    /**
+     * {@return le rapport du véhicule d'une assembly dans une collecte, {@code null} sans} : un véhicule endormi n'en a
+     * pas (ADR-215 D7).
+     *
+     * @param result la collecte du monde prédit
+     * @param handle le rang du handle de l'assembly
+     * @param generation sa génération
+     */
+    public static VehicleReport vehicleReport(CollectResult result, int handle, int generation) {
+        for (VehicleReport report : result.vehicles()) {
+            if (report.handleIndex() == handle && report.handleGeneration() == generation) {
+                return report;
+            }
+        }
+        return null;
+    }
+
     private static AssemblyState.Wheels wheels(List<WheelReport> reports, int handle, int generation) {
         int count = 0;
         for (WheelReport wheel : reports) {

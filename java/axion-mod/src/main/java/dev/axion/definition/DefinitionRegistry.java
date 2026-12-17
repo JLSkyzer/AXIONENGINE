@@ -101,7 +101,11 @@ public final class DefinitionRegistry {
      */
     public static final int SCHEMA_FIFTEEN = 15;
 
-    /** Schéma 16 (ADR-211) : la catégorie d'une assembly, {@code category}, et sa vitesse maximale, {@code physics.max_speed}. */
+    /**
+     * Schéma 16 (ADR-211, ADR-215) : la catégorie d'une assembly, {@code category}, sa vitesse maximale,
+     * {@code physics.max_speed}, l'équilibre d'un deux-roues, {@code vehicle.balance}, et les sources
+     * {@code balance.*}.
+     */
     public static final int SCHEMA_SIXTEEN = 16;
 
     /** Espace de noms d'une {@code ResourceLocation}. */

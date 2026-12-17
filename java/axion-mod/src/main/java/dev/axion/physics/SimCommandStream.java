@@ -416,9 +416,10 @@ public final class SimCommandStream {
 
     /**
      * Taille de l'en-tête {@code SetParameters}, en octets : le handle, trente-neuf valeurs, le nombre de rapports.
-     * 168 depuis le rapport de chaque couplage (ADR-188 D5).
+     * 168 depuis le rapport de chaque couplage (ADR-188 D5), 232 depuis la poussée de chaque propulseur (ADR-204 D2), 240
+     * depuis l'équilibre (ADR-215 D7).
      */
-    public static final int SET_PARAMETERS_BYTES = 232;
+    public static final int SET_PARAMETERS_BYTES = 240;
 
     /**
      * Les paramètres que porte l'en-tête de {@code SET_PARAMETERS}, dans son ordre (ADR-167 D6) ; les rapports
@@ -452,7 +453,9 @@ public final class SimCommandStream {
             AssemblyParameters.THRUSTER_SLOT + 8, AssemblyParameters.THRUSTER_SLOT + 9,
             AssemblyParameters.THRUSTER_SLOT + 10, AssemblyParameters.THRUSTER_SLOT + 11,
             AssemblyParameters.THRUSTER_SLOT + 12, AssemblyParameters.THRUSTER_SLOT + 13,
-            AssemblyParameters.THRUSTER_SLOT + 14, AssemblyParameters.THRUSTER_SLOT + 15);
+            AssemblyParameters.THRUSTER_SLOT + 14, AssemblyParameters.THRUSTER_SLOT + 15,
+            // ADR-215 D7 : le facteur et le couple de l'équilibre.
+            Parameters.BALANCE_ASSIST, Parameters.BALANCE_MAX_TORQUE);
 
     /** Opcode {@code SET_THRUSTERS} : la commande de chaque propulseur d'un véhicule (ADR-204 D3, D8). */
     public static final int OP_SET_THRUSTERS = 35;
