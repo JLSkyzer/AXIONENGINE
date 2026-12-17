@@ -25,9 +25,10 @@ voir la section M4.
 **Jalon M5 : terminé, Definition of Done prononcée par Killian le 2026-12-12** (ADR-160, « Prononcé de M5 ») —
 voir la section M5.
 **Jalon courant : M5b** (hors roues, avant M6) : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
-séquencé par Killian (A88) ; chantier 1 fait (ADR-204, A89 à A109), chantier 2 ouvert (ADR-207 accepté, A110) — voir
-la section M5b.
-Valeurs du jour : ABI 55, protocole `AXION-25`, schéma de definition 13, `DEFN` 8, schéma NBT 7, `SIM_OUT` 14.
+séquencé par Killian (A88) ; chantiers 1, 2, 3 et 8 faits, chantier 0 codé mais son ADR reste « proposé », chantiers 4
+à 7 et 9 à 12 ouverts — voir la section M5b (relevé du 2026-12-17 sur `b2b3f376`).
+Valeurs du jour : ABI 63, protocole `AXION-33`, schéma de definition 17, `DEFN` 10, bloc d'état natif 11, schéma NBT 8,
+`SIM_OUT` 17.
 
 **CI disponible de nouveau depuis le 2026-10-03** : le dépôt est public, les jobs GitHub
 Actions sont gratuits sur les quatre plateformes de la matrice (run 37147205392, vert). En
@@ -4610,18 +4611,24 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
 
 ## M5b — Véhicules hors roues (audit d'ouverture le 2026-12-12)
 
+Relevé du 2026-12-17 sur `origin/master` (`b2b3f376`), d'après les ADR, le CHANGELOG et `git log`, sans rien rejouer :
+les commits cités sont ceux de `master`.
+
 - [x] **Audit 8, avant tout code** (ADR-160, « Audit 8 » ; A87) : vision V6 (base de sauvetage en mer), V1 à V5
       rejouées. Lecture du code seule. CAP-79 à CAP-83 inscrites, précisions de CAP-17, 18, 19, 35 et 61.
 - [x] **Séquencement** décidé par Killian le 2026-12-12 (ADR-160, « M5b — séquencement décidé » ; A88) : un seul jalon,
       CAP-79 à CAP-83 confirmées en M5b, chargement de la trajectoire (CAP-35) avancé. Un ADR de frontière par chantier,
       accepté avant son code :
   - [ ] 0. objet et onglet créatif des véhicules (CAP-111, amendement A98) : après la tranche 3 d'ADR-204, avant le reste
+    · codé (`94042d73`, plafond `1ff57792`) ; case ouverte : ADR-206 est toujours « proposé », à ratifier
     · [ADR-206](../docs/decisions/ADR-206.md) « proposé » (amendement A104), codé le 2026-12-13 : objet `axion:vehicle`,
       onglet, schéma 13 (`item`), `AxionApi.vehicleItem` ; vérifié (unitaires, GameTests, film client en solo), à ratifier par Killian ; questions dans `local/`. Non essayé : client d'un serveur dédié.
       Constaté en route et corrigé le 2026-12-13 (A105, R-2132, T-409) : `limits.max_assemblies_per_dimension` vaut
       pour `/axion spawn`, l'API et l'objet (`forge/AssemblyCeiling`). Reste ouvert, à la décision de Killian : `/summon`
       de Minecraft n'est pas borné (le borner demande une cible Mixin).
-  - [ ] 1. le véhicule sans roues (CAP-17 socle, CAP-79, CAP-11 corps nommé)
+  - [x] 1. le véhicule sans roues (CAP-17 socle, CAP-79, CAP-11 corps nommé)
+    · les cinq tranches sont faites (`39904ced`, `50e33e28`, `bc317374`, `97a703ad`, `9d521605`, flèches de l'overlay
+      `90760423`) ; les lignes ouvertes ci-dessous restent dues
     · [ADR-204](../docs/decisions/ADR-204.md) **accepté** le 2026-12-12 (Q1 à Q4 comme recommandé, A89) : `kind`
       fait le véhicule au schéma 12, blocs non exécutés refusés et nommés, propulseurs, sources `body.*` et `joint.*`,
       forces d'un contrôleur sur un corps nommé ; T-335 à T-339.
@@ -4662,7 +4669,8 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       · [ ] T-950 à T-953 (portes) : n'existent pas avant M6, à jouer alors pour `joint.*`
       · [x] film de fin de chantier (`local/films/engins-sans-roue-2026-12-13.mp4`) retourné après la correction de
         l'overlay : critère des flèches vert (2 poussées en vol), flèches vues sur des images extraites
-  - [ ] 2. origine flottante (CAP-82) ; échelle des distances (CAP-113, A102)
+  - [x] 2. origine flottante (CAP-82) ; échelle des distances (CAP-113, A102)
+    · les cinq tranches sont faites (`1f2c0bd1`, `055c4136`, `7f13de38`, `8619a29b` à `a177304e`, clôture `19ba4820`)
     · [ADR-207](../docs/decisions/ADR-207.md) **accepté** le 2026-12-13 sur l'accord général de Killian (options
       recommandées de Q1 à Q3, A110) : des grappes par dimension, chacune son origine rebasée au-delà de 1 024 blocs
       (R-610, R-462) ; `PhysicsEvent.point` en `f64` ; l'échelle des distances ne vaut que loin de tout (R-102).
@@ -4678,15 +4686,16 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
       · [ ] à examiner (relevé en essai natif le 2026-12-13, sans rebasage, cause non établie) : un bloc lâché d'un ou
         deux blocs dans l'eau finit parfois loin de son équilibre de flottaison (64,9 pour ~64,5 ; 66,3 au-dessus d'une
         eau qui s'arrête à 65 ; 62,6 sous la surface) — piste supposée : il s'endort au rebroussement d'un rebond
+        (ADR-213 a depuis réécrit la poussée, `ba5af276` et `2d53a347` ; cette scène n'a pas été rejouée)
     - [x] tranche 2 : les grappes (formation, fusion, séparation, migration, tuiles, requêtes, plafonds, téléportation)
     - [x] tranche 3 (2026-12-16) : le monde prédit se rebase, jamais pendant un rejeu : rebasage ouvert au rôle
       `ClientPredicted`, drapeau `REPLAY` de `SET_VEHICLE_INPUT` posé par `Prediction` (`World.step` à trois arguments),
       3 essais natifs `tests/prediction_rebase.rs`, 7 mutations natives tuées, `--loin` à `prediction.py` (T-415 et T-416
       réussis à l'origine et à 1 000 000 de blocs : 129/17 et 128/22 corrections égales/rejouées) ; preuve et écart dans
       ADR-207. Pas de film (invisible à l'œil). `prediction.py` pose son `server.properties`.
-      · [ ] à jouer avec la tranche 5 : un client prédit qui roule plus de 1 024 blocs (piste de plus de 2 000 blocs) : la
-        piste actuelle (176 blocs) n'exerce pas le rebasage en jeu
-    - [ ] tranche 4 : l'échelle des distances (2026-12-16, en cours), par pièces, un commit chacune :
+      · [x] joué en tranche 5 (`19ba4820`, `prediction.py --longue 1800`) : 1 688 blocs, prédiction encore ouverte à
+        l'arrivée
+    - [x] tranche 4 : l'échelle des distances (faite 2026-12-16), par pièces, un commit chacune :
       · [x] 4a natif (faite 2026-12-16 : 9 essais, 12 mutations tuées, ABI 56, `SIM_OUT` 15, opcode 37) : `DistanceScale` (bornes), réglage par dimension, `s_eff` (fondu log lisse selon la distance au plus
         proche collider qui n'est pas à l'ensemble), recul horizontal de l'ensemble attaché après le pas, `s_eff` dans
         la réserve de `BodyEnvironment` (`SIM_OUT` 15), opcode `SET_DISTANCE_SCALE` (ABI 56) ; essais `tests/echelle.rs` + mutations
@@ -4703,6 +4712,8 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
         trajectoires au millième) ; vert sur le PC fixe (275/275). Le serveur de GameTests ne cadence pas ses ticks : l'échec
         tient 3600 ticks en 13 à 16 s. Le message d'échec dit désormais où la lancée s'est arrêtée, depuis quel tick, si elle
         dort, le palier et le nombre de grappes : **lire ce message au prochain rouge** avant toute autre instrumentation.
+      · [x] cause établie ensuite, le 2026-12-17 (`980a3f65`, leçon du même jour) : un cheval né à la génération des chunks,
+        mur de masse infinie pour la physique, faisait pivoter la lancée ; l'essai libère désormais la voie devant lui
   - [x] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17) — clos le 2026-12-17
     · [ADR-208](../docs/decisions/ADR-208.md) **accepté** le 2026-12-17 sur l'accord général (Q1 à Q4 recommandées) ;
       cinq tranches : (1) schéma 14 et axes au serveur, (2) pitch/roll/yaw et 16 commandes (ABI, protocole), (3) client et
@@ -4723,25 +4734,88 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
     · **fait** le 2026-12-17 (ADR-210, A119) : les êtres vivants ne sont plus des murs de masse infinie — masse tirée du
       volume (`physics.entity_density`, 125 kg/m³). Restent à éprouver : un client distant (prédiction contre un animal
       poussé), et à décider : la masse des bateaux et wagonnets, restés des murs
-  - [ ] défaut constaté en mesurant ADR-210 : `physics.mass` (paramètre, ADR-167 D6, masse du carburant d'ADR-176) n'atteint
+  - [x] défaut constaté en mesurant ADR-210 : `physics.mass` (paramètre, ADR-167 D6, masse du carburant d'ADR-176) n'atteint
     pas la physique d'une assembly à un seul corps (`ax-ffi/src/definition.rs`, aucune masse d'assembly à répartir)
+    · corrigé le 2026-12-17 (`c9f85d4c`, A131)
   - [ ] GameTest `unGroupeTiersNeHeurteQueCeQueSonFichierNomme` instable : rouge deux passages sur trois à 280 essais, le
     cube ordinaire au sol ; vert au troisième sans changement de code de production
-  - [ ] 4. assiette vue (CAP-80)
+    · cherché le 2026-12-17 (ADR-192, précision du jour) : cause toujours inconnue, trois passages verts au commit où il
+      avait échoué ; son message au rouge dit désormais quand chaque corps est né et ce qu'est devenu l'appui
+  - [ ] 4. assiette vue (CAP-80, CAP-101) — les tranches d'ADR-209 sont livrées, la clôture ne l'est pas
+    · [ADR-209](../docs/decisions/ADR-209.md) accepté : vue solidaire (`3f4290cd`, A118), occupants penchés, poses et
+      `ride` (`002d47aa`, A133 à A135), corps dans le repère du siège (`7d180c32`, A149)
+    · [ ] reste : la grille D7 d'ADR-160 n'est relevée nulle part ; l'occupant qui passe un pôle, vu à deux clients, non
+      vérifié
   - [ ] 5. chargement de la trajectoire (CAP-35) ; vol sans terrain (CAP-112, A101)
     - piste pour son ADR (Killian, 2026-12-13) : prédire la trajectoire (vitesse, commandes, rayon de virage) et ne demander que les chunks à venir, les plus proches d'abord, avec assez d'avance pour nourrir la génération parallèle ; couloir étroit pour les collisions, marge de voisins de Minecraft et affichage de côté à mesurer
+    · [ADR-212](../docs/decisions/ADR-212.md) accepté : tranche 1 faite (`6d4c7608` : planificateur, ticket, réglages,
+      horizon de 10 s mesuré, pour le seul véhicule piloté par un joueur)
+    · [ ] reste : tranche 2 vol sans terrain (CAP-112) ; tranche 3 véhicule qui devance le terrain, API de CAP-97,
+      overlay et `/axion info` ; tranche 4 clôture (grille D7, guides, essais en jeu, coûts, film)
+    · [ ] relevé dans l'ADR : deux passes de GameTests échouées en masse au PC de développement, cause non établie
   - [ ] 6. eau (CAP-18, CAP-62)
+    · [ADR-213](../docs/decisions/ADR-213.md) accepté : tranches 1 (flottaison continue, densité par liquide) et 1 bis
+      (caisse légère qui pilonnait) faites (`ba5af276`, `2d53a347`, film `a9eaeec2`, A124)
+    · [ ] reste : tranche 2 coque et `gravity_scale` ; tranche 3 hélice, safran, masque d'eau, canot (dont le moteur
+      électrique couplé aux propulseurs) ; tranche 4 ballasts et sous-marin (CAP-62) ; tranche 5 clôture
+    · [ ] défaut ouvert (tranche 1 bis) : à 1/30 s, une plaque mince et légère saute hors de l'eau (3 × 0,1 × 3 m,
+      50 kg/m³) et diverge à 20 kg/m³ ; poussée implicite proposée, à trancher
   - [ ] 7. air (CAP-17, CAP-63, CAP-83 ; CAP-89 à CAP-93, amendement A93 ; CAP-95 et CAP-96, amendement A94) ; CAP-97 (avec le chargement de trajectoire) et CAP-98 (A95)
     - guide des véhicules volants, FR et EN (demande de Killian, 2026-12-13) : recommander une vitesse maximale dans trois cas, sans mod d'optimisation du monde, avec des mods d'optimisation nommés, avec le mod de génération de Killian quand il sortira ; chaque chiffre mesuré en volant en jeu, avec ses conditions (PC, distance d'affichage, terrain neuf ou déjà généré) ; un cas non mesuré est dit non mesuré. Repère de départ, calculé et non volé : 130 à 195 km/h en terrain neuf sans mod, distance 12
-  - [ ] 8. deux-roues (CAP-19)
+    · [ADR-214](../docs/decisions/ADR-214.md) accepté : tranche 1 environnement d'une dimension (`6f402e92`, A120), tranche
+      2 rafales et zones d'un mod (`103f2def`, A129 ; CAP-89, CAP-95 et la gravité d'ADR-220 D1)
+    · [ ] reste : 3 surfaces et gouvernes, avion (CAP-96) ; 4 hélice d'air et rotor, hélicoptère (CAP-91) ; 5 enveloppes
+      (CAP-63) ; 6 température et aspiration (CAP-92, CAP-93) ; 7 sillage (CAP-90) ; 8 larguer et lancer (CAP-98) ; 9
+      clôture et guide des véhicules volants
+    · [ ] non faits : les films des tranches 1 et 2 ; aucun essai à client
+  - [x] 8. deux-roues (CAP-19) — clos le 2026-12-17, avec un défaut ouvert
+    · [ADR-215](../docs/decisions/ADR-215.md), quatre tranches et grille D7 (`645807c0`, `b977b995`, `6db09de6`) ; forces
+      latérales des pneus (`fded44b9`) ; exemple `axion:example/moto` et film
+    · [ ] défaut ouvert : penché, il freine à 0,818 fois le freinage droit au lieu de 0,944 (la borne latérale du cercle de
+      friction se lit au glissement d'essai) ; touche tout véhicule qui freine en virage ; témoin
+      `t386_mesure_penche_il_freine_moins_que_le_cercle_de_friction_ne_le_permet` ; aucune correction sur `master`
+    · [ ] non essayés ou non mesurés : véhicule à plusieurs corps, contrôleur Java qui remplace l'équilibre, coût ; les
+      trois corrections de prédiction de `prediction.py --moto` ne sont pas situées dans la conduite
   - [ ] 9. joints commandés et surface mobile (CAP-77, CAP-78)
+    · [ADR-216](../docs/decisions/ADR-216.md) accepté : tranche 1, les moteurs commandés au serveur (`32878700`, A122)
+    · [ ] reste : tranche 2 API, contrôleur, paramètres, sources `joint.<nom>.command`, prédiction ; tranches 3 et 4 la
+      surface mobile (CAP-78, rien de livré) ; tranche 5 clôture
   - [ ] 10. chenilles et charge portée (CAP-61, CAP-34)
+    · [ADR-217](../docs/decisions/ADR-217.md) accepté : charge portée (`987158e3`, fin `341b8392`), chenille au natif
+      (`dd50bc65`), chenilles déclarées au schéma 17, en partie (`341b8392`) ; fusion `bb05c093`
+    · [ ] reste de la tranche 3 : sources `track.<nom>.*`, `trackTorque` et vue typée, prédiction à deux processus
+    · [ ] tranche 4 dessin de la bande ; tranche 5 bande en surface mobile, contenu d'exemple, grille D7, guides, film
+    · [ ] charge portée : pas de film consigné, prédiction non essayée à deux processus ; coûts non mesurés
   - [ ] 11. rails (CAP-19)
+    · [ADR-218](../docs/decisions/ADR-218.md) accepté : tranche 1 voie et bogies au natif (`0b26c696`), tranche 2 rails de
+      Minecraft (`af666d91`, `0f1ad699`), tranche 3 voies des modèles et aiguillages (`6b9c0b03`, film `d2cddbe2`)
+    · [x] le rebond sur le heurtoir est corrigé (tranche 3, `6b9c0b03`)
+    · [ ] reste : tranche 4 voie fournie par un mod, trajectoire sur la voie, rame attachée, `RailListener`, overlay
+      `rails` ; tranche 5 contenu d'exemple, grille D7, guides, film de clôture
+    · [ ] ouverts : prédiction sur la voie d'une autre assembly ; aucun essai à client distant consigné ; empattement dans
+      un virage de rayon 0,5, roulis sur une voie de modèle rapide et coût non mesurés ; renommer un bogie n'existe pas ;
+      rails d'un mod non essayés en jeu
   - [ ] 12. marcheurs (CAP-64)
-  - à répartir à l'ouverture de leur chantier : CAP-100 (roues escamotables), CAP-101 (poses), CAP-102 (réservoir largable), A96 ; CAP-107 (vitesse maximale réglable), A97
+    · [ADR-219](../docs/decisions/ADR-219.md) accepté : tranches 1 à 4 livrées (`7d7670e7`, `cbeed73a`), quadrupède et
+      bipède d'exemple, film ; l'ADR dit le chantier non clos
+    · [ ] reste : API (`LegsView`, `foot`, `gait`, écouteur), sources, paramètres, `legs.command`, énergie, sauvegarde
+      NBT, `rename.*`, overlay des pieds, niveau de détail, coût, avertissements, assiette selon la pente, relèvement d'un
+      marcheur couché ; prédiction à deux processus et composition (roues, propulseurs, charges) non essayées
+    · [ ] défaut : un pied posé du quadrupède saute de 0,58 à 0,65 m en un tick, cause non trouvée
+    · [ ] défaut : dans les deux exemples, les passagers flottent au-dessus des corps (siège mal placé)
+    · ces deux défauts : correction signalée en cours le 2026-12-17, rien encore sur `master`
+  - [ ] hors des chantiers numérotés : CAP-107 (vitesse maximale réglable, A97) et CAP-114 (ADR-220 D2)
+    · [ADR-211](../docs/decisions/ADR-211.md) : quatre sources, plafond par dimension, `byId`, `all`, vitesses imposées,
+      masse et inertie (`1e98414e`, `04e6b659`, A125 et A127)
+    · [ ] non joués en jeu : la prédiction au-delà de 300 m/s et la remorque prédite au-delà de sa borne ; chargement du
+      terrain devant un engin rapide et coûts non mesurés
+  - [ ] à répartir à l'ouverture de leur chantier : CAP-100 (roues escamotables) et CAP-102 (réservoir largable), A96 —
+    aucun ADR ne les prend, rien de livré (CAP-101 est tenue avec le chantier 4)
 - À corriger par le premier chantier, relevé par l'audit : sans roue, `powertrain`, `steering`, `brakes` et `aero` sont
   acceptés puis ignorés sans un mot ; les sources `body.*` et `joint.*` sont acceptées par le schéma et ne sont pas
   produites (`Assembly.source` lève) ; l'origine flottante de R-462 n'est jamais rebasée.
+  **Fait** : blocs sans roue refusés et nommés au schéma 12, avertis aux schémas 1 à 11 (`39904ced`) ; sources `body.*` et
+  `joint.*` produites (`bc317374`) ; rebasage (`1f2c0bd1`, `055c4136`).
 
 ---
 
@@ -4819,9 +4893,11 @@ ses critères vérifiés **mécaniquement**.
       `ecouter` ne le dit plus. Pour qu'il le soit : un collider de capot qui dépasse l'enveloppe du châssis (modèle),
       ou un clic qui choisit le plus petit collider touché (moteur). Décidé par Killian le 2026-12-12 : capot tel quel,
       la limite est écrite aux guides `vehicule`.
-- [ ] **Un joueur assis garde son orientation de corps** (vu au film des buggys, 2026-12-12) : le passager du buggy
+- [x] **Un joueur assis garde son orientation de corps** (vu au film des buggys, 2026-12-12) : le passager du buggy
       reste tourné vers l'endroit où il visait avant de monter (ici le flanc, donc de côté par rapport au véhicule),
-      vu de l'extérieur. À examiner : suivre l'orientation du siège, ou la borner. Non chiffré, non traité.
+      vu de l'extérieur. À examiner : suivre l'orientation du siège, ou la borner. Non chiffré.
+      **Corrigé le 2026-12-17** pour un siège assis (`7d180c32`, ADR-209 tranche 5, T-466) : le corps prend le lacet du
+      siège ; debout, il garde son écart, à dessein.
 - [ ] **Le buggy d'exemple n'a ni piste `steer_angle` ni piste `compression`** : ses roues avant ne braquent pas et ses
       roues ne s'enfoncent pas à l'image. Hors du périmètre des deux défauts ci-dessus.
 - [x] **Le sens des roues se voyait mal sur le modèle livré** (solides de révolution lisses). Décidé par Killian le
