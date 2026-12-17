@@ -21,12 +21,13 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * Le rendu d'un occupant réglé par son siège (ADR-177 D1, ADR-209 D3), chez le client, sans Mixin : sa taille, sa pose
- * et son inclinaison.
+ * Le rendu d'un occupant réglé par son siège (ADR-177 D1, ADR-209 D3), chez le client : sa taille, sa pose, son
+ * inclinaison, et le lacet de son siège.
  *
  * <p>Avant que Minecraft ne dessine un passager d'assembly, {@link RenderLivingEvent.Pre} met le dessin à l'échelle
- * du siège et le penche avec lui ({@link OccupantTilt}), <b>autour du point du siège</b>, et dit à
- * {@link AxionEntity#shouldRiderSit()} si l'occupant est debout ; {@link RenderLivingEvent.Post} défait l'un et l'autre.
+ * du siège et l'y assoit, face à son avant et penché avec lui ({@link OccupantTilt#seated}), <b>autour du point du
+ * siège</b>, et dit à {@link AxionEntity#shouldRiderSit()} si l'occupant est debout ; {@link RenderLivingEvent.Post}
+ * défait l'un et l'autre.
  * Seul le dessin change : la boîte de collision, la sortie sûre (R-711) et ce que le serveur lit restent ceux d'un
  * joueur droit.
  *
@@ -56,17 +57,23 @@ public final class OccupantRender {
         final float scale;
         /** Vrai si l'occupant prend la posture de pilote (ADR-209 D4, {@code ride}). */
         final boolean ride;
+        /** L'inclinaison du buste vers l'avant, en degrés. */
+        final float lean;
+        /** L'écart du lacet du corps de Minecraft à celui du siège, en degrés, 0 sans siège connu. */
+        final float gap;
         /** L'inclinaison posée, {@code null} sans ; {@code null} aussi une fois remplacée pour le nom. */
         Quaternionf tilt;
         /** Le déplacement qui l'a remplacée pour le nom, {@code null} sans. */
         Vector3f shift;
 
-        Drawing(LivingEntity entity, double anchor, float scale, Quaternionf tilt, boolean ride) {
+        Drawing(LivingEntity entity, double anchor, float scale, Quaternionf tilt, boolean ride, float lean, float gap) {
             this.entity = entity;
             this.anchor = anchor;
             this.scale = scale;
             this.tilt = tilt;
             this.ride = ride;
+            this.lean = lean;
+            this.gap = gap;
         }
     }
 
@@ -74,12 +81,16 @@ public final class OccupantRender {
     public static final float RIDE_ARM_PITCH = -1.15f;
     public static final float RIDE_ARM_YAW = 0.2f;
     /**
-     * Les cuisses à 74° vers l'avant (la pose assise : 81°), écartées de 20° et de 6° : de part et d'autre d'une selle.
-     * Moins relevées, le buste penché les faisait passer sous un plancher (film du 2026-12-17).
+     * Les jambes à 52° vers l'avant du siège, vers des repose-pieds (la pose assise : 81°, à l'horizontale), ouvertes
+     * de 7° et de 13° : de part et d'autre de la selle et du réservoir, les pieds sous les hanches et devant. À 74° et
+     * ouvertes de 20°, elles passaient à l'horizontale au-dessus du réservoir, et de dos l'une sortait sur le côté (film
+     * d'ADR-215, 2026-12-17). Le buste ne les rabat pas : {@link #ride} en retire l'inclinaison.
      */
-    public static final float RIDE_LEG_PITCH = -1.3f;
-    public static final float RIDE_LEG_YAW = 0.35f;
-    public static final float RIDE_LEG_ROLL = 0.1f;
+    public static final float RIDE_LEG_PITCH = -0.9f;
+    public static final float RIDE_LEG_YAW = 0.12f;
+    public static final float RIDE_LEG_ROLL = 0.22f;
+    /** Le lacet de la tête d'un occupant au plus, de chaque côté de l'avant du siège : celui d'une monture vivante. */
+    static final float HEAD_YAW_LIMIT = 85f;
 
     /** Le dessin en cours ; {@code null} entre deux. Le rendu est d'un seul fil, et un dessin n'en contient pas d'autre. */
     private static Drawing drawing;
@@ -103,42 +114,89 @@ public final class OccupantRender {
         if (occupant.scale() != 1f) {
             about(stack, anchor, occupant.scale());
         }
-        Quaternionf tilt = turned(screen ? null : tilt(entity, event.getPartialTick()), occupant.lean(),
-                Mth.rotLerp(event.getPartialTick(), entity.yBodyRotO, entity.yBodyRot));
+        float bodyYaw = Mth.rotLerp(event.getPartialTick(), entity.yBodyRotO, entity.yBodyRot);
+        float[] seat = screen ? null : seatRotation(entity, event.getPartialTick());
+        // Assis, le corps regarde l'avant du siège ; debout, il se tourne où il veut, comme à pied.
+        boolean seated = occupant.pose() != Seating.Pose.STAND;
+        Quaternionf tilt = drawing(seat, occupant.lean(), bodyYaw, seated);
         if (tilt != null) {
             turn(stack, anchor, tilt);
         }
-        drawing = new Drawing(entity, anchor, occupant.scale(), tilt, occupant.pose() == Seating.Pose.RIDE);
+        drawing = new Drawing(entity, anchor, occupant.scale(), tilt, occupant.pose() == Seating.Pose.RIDE,
+                occupant.lean(), seat == null || !seated ? 0f : Mth.wrapDegrees(bodyYaw - SeatPlacement.yaw(seat)));
     }
 
     /**
-     * La posture de pilote (ADR-209 D4), à la fin de {@code HumanoidModel.setupAnim} ({@code HumanoidModelPostureMixin}) :
-     * les bras tendus vers un guidon, les jambes de part et d'autre de la selle. Rien hors du dessin d'un occupant que
-     * son siège met en {@code ride} : ni le bras à la première personne, ni un autre être.
+     * {@return ce que {@code Pre} pose sur le dessin d'un occupant, autour du point de son siège, {@code null} rien} Le
+     * siège, puis le buste. Assis, lacet du siège compris : le corps regarde l'avant du siège quel que soit le lacet que
+     * Minecraft lui donne (ADR-209, tranche 5) ; debout, le corps garde son écart au siège (D3).
+     *
+     * @param seat la rotation monde du siège à cette image, {@code [x, y, z, w]}, {@code null} inconnue ou dans un écran
+     * @param lean l'inclinaison du buste vers l'avant, en degrés
+     * @param bodyYaw le lacet du corps que Minecraft dessine, en degrés
+     * @param seated vrai si l'occupant est assis ({@code sit}, {@code ride})
+     */
+    static Quaternionf drawing(float[] seat, float lean, float bodyYaw, boolean seated) {
+        Quaternionf tilt = null;
+        if (seat != null) {
+            float[] q = seated ? OccupantTilt.seated(seat, bodyYaw) : OccupantTilt.of(seat);
+            tilt = OccupantTilt.level(q) ? null : new Quaternionf(q[0], q[1], q[2], q[3]);
+        }
+        return turned(tilt, lean, bodyYaw);
+    }
+
+    /**
+     * La tête et la posture d'un occupant (ADR-209 D4, tranche 5), à la fin de {@code HumanoidModel.setupAnim}
+     * ({@code HumanoidModelPostureMixin}) : la tête au lacet du regard dans le repère du siège, et en {@code ride} les
+     * bras tendus vers un guidon, les jambes de part et d'autre de la selle. Rien hors du dessin d'un occupant : ni le
+     * bras à la première personne, ni un autre être.
      *
      * @param entity l'être dont le modèle s'anime
      * @param model son modèle
      */
     public static void pose(LivingEntity entity, HumanoidModel<?> model) {
         Drawing shown = drawing;
-        if (shown == null || !shown.ride || shown.entity != entity) {
+        if (shown == null || shown.entity != entity) {
             return;
         }
-        ride(model);
+        posture(model, shown.ride, shown.lean, shown.gap);
     }
 
-    /** Pose bras et jambes en posture de pilote, sur ce que Minecraft a déjà posé (la tête et le buste restent). */
-    static void ride(HumanoidModel<?> model) {
+    /**
+     * La posture d'un occupant dessiné, sur ce que Minecraft a posé.
+     *
+     * @param model son modèle
+     * @param ride vrai en posture de pilote
+     * @param lean l'inclinaison du buste vers l'avant, en degrés
+     * @param gap l'écart du lacet de son corps à celui du siège, en degrés
+     */
+    static void posture(HumanoidModel<?> model, boolean ride, float lean, float gap) {
+        // Minecraft tourne la tête de l'écart du regard au corps ; le dessin a mis le corps au lacet du siège : la tête y
+        // reçoit l'écart du corps au siège, et regarde où le joueur regarde, bornée comme sur une monture vivante.
+        float head = Mth.wrapDegrees((float) Math.toDegrees(model.head.yRot) + gap);
+        model.head.yRot = (float) Math.toRadians(Mth.clamp(head, -HEAD_YAW_LIMIT, HEAD_YAW_LIMIT));
+        model.hat.copyFrom(model.head);
+        if (ride) {
+            ride(model, lean);
+        }
+    }
+
+    /**
+     * Pose bras et jambes en posture de pilote, sur ce que Minecraft a déjà posé (la tête et le buste restent). Le buste
+     * penche le dessin entier : les jambes, posées sur le véhicule, en retirent l'inclinaison ; les bras la gardent.
+     */
+    static void ride(HumanoidModel<?> model, float lean) {
+        float legPitch = RIDE_LEG_PITCH - (float) Math.toRadians(lean);
         model.rightArm.xRot = RIDE_ARM_PITCH;
         model.rightArm.yRot = -RIDE_ARM_YAW;
         model.rightArm.zRot = 0f;
         model.leftArm.xRot = RIDE_ARM_PITCH;
         model.leftArm.yRot = RIDE_ARM_YAW;
         model.leftArm.zRot = 0f;
-        model.rightLeg.xRot = RIDE_LEG_PITCH;
+        model.rightLeg.xRot = legPitch;
         model.rightLeg.yRot = RIDE_LEG_YAW;
         model.rightLeg.zRot = RIDE_LEG_ROLL;
-        model.leftLeg.xRot = RIDE_LEG_PITCH;
+        model.leftLeg.xRot = legPitch;
         model.leftLeg.yRot = -RIDE_LEG_YAW;
         model.leftLeg.zRot = -RIDE_LEG_ROLL;
     }
@@ -193,19 +251,15 @@ public final class OccupantRender {
     }
 
     /**
-     * {@return l'inclinaison de son siège à la pose dessinée de cette image, {@code null} droit ou inconnu} Celle-là même
-     * où {@code SeatedPassengers} l'a posé.
+     * {@return la rotation monde de son siège à la pose dessinée de cette image, {@code null} inconnue} Celle-là même où
+     * {@code SeatedPassengers} l'a posé.
      */
-    static Quaternionf tilt(LivingEntity entity, float partialTick) {
+    static float[] seatRotation(LivingEntity entity, float partialTick) {
         if (!(entity.getVehicle() instanceof AxionEntity assembly) || !assembly.interpolating()) {
             return null;
         }
         SeatPlacement.Pose seat = assembly.seatPoseAt(assembly.seatOf(entity), assembly.renderPose(partialTick));
-        if (seat == null) {
-            return null;
-        }
-        float[] tilt = OccupantTilt.of(seat.rotation());
-        return OccupantTilt.level(tilt) ? null : new Quaternionf(tilt[0], tilt[1], tilt[2], tilt[3]);
+        return seat == null ? null : seat.rotation();
     }
 
     /**

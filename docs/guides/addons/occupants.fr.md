@@ -75,20 +75,25 @@ Au schéma 16 ([ADR-209](../../decisions/ADR-209.md) D4), un siège peut offrir 
 
 `ride` (schéma 16), en `pose` comme dans `poses`, assoit le joueur **en pilote de deux-roues** : les bras tendus vers le
 guidon, les jambes de part et d'autre de la selle. Donne-lui un `lean` pour pencher le buste vers le guidon. Les autres
-joueurs la voient aussi. Un mob humanoïde qui anime ses bras lui-même (zombie, squelette) garde ses bras.
+joueurs la voient aussi. Un mob humanoïde qui anime ses bras lui-même (zombie, squelette) garde ses bras. Les jambes ne
+suivent pas le buste : quel que soit `lean`, elles restent devant et sous les hanches, de part et d'autre de la selle.
 
 ## Penché avec le véhicule
 
 Quand le véhicule penche — une pente, un virage relevé, un tonneau, une boucle —, **l'occupant penche avec son siège**
 ([ADR-209](../../decisions/ADR-209.md) D3) : il reste assis dans le siège, roulis et tangage compris, sur le dos comme à la
-verticale. Tu n'as rien à déclarer, et un siège droit est dessiné comme avant.
+verticale. Tu n'as rien à déclarer.
+
+**Assis, son corps regarde l'avant du siège**, même si le joueur est monté en visant le flanc (debout, il se tourne
+librement) : bras et jambes vont où le siège
+les attend, et sa tête regarde où il regarde, jusqu'à 85° de chaque côté.
 
 - C'est le **dessin** qui penche, pour tous les joueurs qui le voient, quelle que soit la vue que l'occupant a prise : la vue
   (`attitude`, voir [les caméras](cameras.md)) règle ce que *lui* voit, pas où son corps se tient.
 - Il penche **autour du point du siège**, comme l'échelle.
 - **Son nom** reste droit, au-dessus de sa tête penchée.
 - **Sa boîte de collision** reste droite : les collisions de Minecraft sont des boîtes droites.
-- Sa tête garde, dans le corps penché, l'angle que Minecraft lui donne.
+- Sa tête tourne dans le repère du siège ; son tangage reste celui que Minecraft lui donne, dans le corps penché.
 
 ## Le mannequin du joueur
 

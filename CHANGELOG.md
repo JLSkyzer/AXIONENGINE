@@ -10,6 +10,11 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Le pilote de la moto d'exemple enfourche sa selle : vu de dos, une jambe sortait à l'horizontale sur le côté. Les
+  jambes de `ride` descendent vers l'avant de part et d'autre de la selle et ne suivent plus le buste penché ; la moto
+  pose son pilote sur la selle et non 0,33 bloc au-dessus. Tout occupant est dessiné face à l'avant de son siège :
+  monté en visant le flanc, il restait assis de travers. Sa tête regarde où le joueur regarde, à 85° au plus du
+  siège (ADR-209, amendement A149).
 - Le glissement latéral qu'une roue rapporte (`WheelReport`, source `wheel.<n>.slip_lat`) est celui de son contact : il
   comptait la vitesse que les impulsions de suspension du sous-pas donnent au contact et que le pneu annule aussitôt.
   Sur un deux-roues penché, il valait dix fois le vrai (0,21 rad pour 0,022 à 3 m/s, guidon 0,5 ; T-386). La force du

@@ -90,6 +90,26 @@ class OccupantTiltTest {
     }
 
     @Test
+    @DisplayName("T-458, ADR-209 tranche 5 : assis, le dessin est le siège, quel que soit le lacet du corps ; l'identité"
+            + " sur un siège droit, le corps à son lacet")
+    void assisFaceAuSiege() {
+        double[][] attitudes = {{0, 0, 0}, {40, 8, 25}, {-120, 30, -60}, {75, 90, 0}, {200, 180, 0}, {60, 0, 180}};
+        for (double[] a : attitudes) {
+            float[] seat = seat(a[0], a[1], a[2]);
+            float seatYaw = SeatPlacement.yaw(seat);
+            for (double gap : new double[] {0, 30, -50, 90, 165, 179}) {
+                float[] drawn = SeatPlacement.multiply(OccupantTilt.seated(seat, (float) (seatYaw + gap)),
+                        body(seatYaw + gap));
+                sameRotation(seat, drawn, 2e-4, "attitude " + a[0] + "/" + a[1] + "/" + a[2] + ", écart " + gap);
+            }
+        }
+        for (double yaw = -180; yaw < 180; yaw += 7.5) {
+            assertTrue(OccupantTilt.level(OccupantTilt.seated(seat(yaw, 0, 0), (float) yaw)), "lacet " + yaw);
+        }
+        assertFalse(OccupantTilt.level(OccupantTilt.seated(seat(0, 0, 0), 90f)), "un corps de travers se tourne");
+    }
+
+    @Test
     @DisplayName("T-458 : tourné du lacet du siège d'image en image, le corps reste assis tout au long d'une boucle et d'un tonneau")
     void boucleEtTonneau() {
         for (boolean loop : new boolean[] {true, false}) {

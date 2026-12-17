@@ -74,20 +74,25 @@ At schema 16 ([ADR-209](../../decisions/ADR-209.md) D4), a seat can offer **seve
 
 `ride` (schema 16), as `pose` or within `poses`, seats the player **as a two-wheeler rider**: arms reaching for the
 handlebar, legs on either side of the saddle. Give it a `lean` to bend the torso toward the handlebar. Other players see it
-too. A humanoid mob that animates its own arms (zombie, skeleton) keeps its arms.
+too. A humanoid mob that animates its own arms (zombie, skeleton) keeps its arms. The legs do not follow the torso: whatever
+the `lean`, they stay forward of and below the hips, on either side of the saddle.
 
 ## Leaning with the vehicle
 
 When the vehicle leans — a slope, a banked turn, a barrel roll, a loop —, **the occupant leans with their seat**
 ([ADR-209](../../decisions/ADR-209.md) D3): they stay seated in it, roll and pitch included, upside down as well as vertical.
-There is nothing to declare, and an upright seat is drawn as before.
+There is nothing to declare.
+
+**Seated, their body faces the front of the seat**, even when the player climbed on while aiming at the flank (standing,
+they turn freely): arms and legs go
+where the seat expects them, and the head looks where the player looks, up to 85° to either side.
 
 - It is the **drawing** that leans, for every player who sees it, whatever view the occupant chose: the view (`attitude`, see
   [cameras](cameras.md)) sets what *they* see, not where their body sits.
 - It leans **around the seat point**, like the scale.
 - **Their name** stays upright, above their leaning head.
 - **Their collision box** stays upright: Minecraft collisions are upright boxes.
-- Their head keeps, within the leaning body, the angle Minecraft gives it.
+- Their head turns within the seat frame; its pitch stays the one Minecraft gives it, within the leaning body.
 
 ## The player mannequin
 

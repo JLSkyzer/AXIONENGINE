@@ -3537,8 +3537,10 @@ Tout se passe chez le client : rien ne se réplique ni ne se sauvegarde, le serv
   (`CamerasTest`, `VehicleViewsTest`).
 - R-1119 : **le dessin d'un occupant penche avec son siège** (ADR-209 D3, amendement A133, CAP-80), quelle que soit la
   vue de son joueur. Avant que Minecraft n'y pose le lacet du corps, `RenderLivingEvent.Pre` (`LOWEST`, sans les dessins
-  annulés) pose autour du point du siège `R · Ry(lacet du siège − 180°)` : le corps se tient dans le repère du siège,
-  roulis et tangage compris, au-delà de la verticale ; l'identité sur un siège droit. Le lacet d'un siège se lit sur son
+  annulés) pose autour du point du siège `R · Ry(lacet du corps − 180°)` : le corps assis se tient dans le repère du
+  siège, son lacet compris, quel que soit celui que Minecraft lui donne (amendement A149 ; debout, `R · Ry(lacet du
+  siège − 180°)`, le corps garde son écart au siège), roulis et tangage compris, au-delà
+  de la verticale ; l'identité sur un siège droit, le corps à son lacet. Le lacet d'un siège se lit sur son
   haut quand son avant est vertical, et le joueur local tourne avec lui. Le nom affiché reste droit au-dessus de la tête
   penchée (`RenderNameTagEvent`) ; `Post` rend la matrice ; un écran (l'inventaire) ne penche rien. La boîte de
   collision reste droite. Sans Mixin, au client seul. Tests : T-458 (`OccupantTiltTest`, `SeatPlacementTest`,
@@ -3553,7 +3555,10 @@ Tout se passe chez le client : rien ne se réplique ni ne se sauvegarde, le serv
 - R-1123 : **la posture de pilote** (ADR-209 D4, amendement A135, CAP-80, schéma 16). `pose` et `poses[].pose`
   admettent `ride` : assis, les bras vers le guidon, les jambes de part et d'autre de la selle, posés à la fin de
   `HumanoidModel.setupAnim` (cible de §26.2) sur le seul modèle de l'occupant que le rendu dessine, jamais sur le bras
-  à la première personne. Un modèle qui réécrit ses bras après (zombie, squelette) les garde. L'API dit `RIDE`.
+  à la première personne. Un modèle qui réécrit ses bras après (zombie, squelette) les garde. L'API dit `RIDE`. Les
+  jambes retirent l'inclinaison du buste : elles restent devant et sous les hanches quel que soit `lean`. Au même
+  point, la tête de tout occupant dessiné prend le lacet de son regard dans le repère du siège, borné à ±85°, le chapeau
+  avec elle (amendement A149).
   Tests : T-466 (`OccupantRenderTest`, `OccupantPosesTest`) ; client filmé `runFilmAssiette`.
 - R-1114 : **le tableau de bord.** Le défaut (vitesse dans l'unité du joueur, régime, rapport) s'affiche au conducteur
   seul, sauf `dashboard.seats` ; `dashboard.default: false` le retire. Les jauges déclarées (`dial`, `bar`, `text`,
@@ -6222,7 +6227,7 @@ T-847b impacts conservés en mode SAFE
 | `net.minecraft.world.entity.Entity` | `@Inject` sur `positionRider` / `getDismountLocationForPassenger` | occupants sur socket, sortie sûre | ✔ position d'occupant par tick classique |
 | `net.minecraft.client.renderer.LightTexture` | `@Inject` (lecture seule) | accès à la texture de lightmap pour le PBR | ✔ facteur de lightmap approché par `getLightColor` |
 | `net.minecraft.world.entity.Entity` | `@Inject` à `RETURN` de `collide` (client et serveur), `cancellable` : un déplacement raccourci, jamais allongé | les colliders d'une assembly dans le déplacement des entités : un joueur debout porté par elle (CAP-14, ADR-177 D4, amendement A28 ; injection exacte fixée par ADR-178 D1, `dev.axion.mixin.EntityCollideMixin`, R-714) | ✔ l'entité traverse l'assembly, comme avant |
-| `net.minecraft.client.model.HumanoidModel` | `@Inject` à `TAIL` de `setupAnim(LivingEntity, float×5)` (SRG `m_6973_`), client seul | la posture de pilote d'un occupant (`ride`) : bras et jambes posés sur le modèle de l'occupant entre `RenderLivingEvent.Pre` et `Post` (CAP-80, ADR-209 D4, amendement A135, `dev.axion.mixin.HumanoidModelPostureMixin`, R-1123) | ✔ l'occupant garde la pose assise de Minecraft |
+| `net.minecraft.client.model.HumanoidModel` | `@Inject` à `TAIL` de `setupAnim(LivingEntity, float×5)` (SRG `m_6973_`), client seul | la posture de pilote d'un occupant (`ride`) : bras et jambes posés sur le modèle de l'occupant entre `RenderLivingEvent.Pre` et `Post` (CAP-80, ADR-209 D4, amendement A135, `dev.axion.mixin.HumanoidModelPostureMixin`, R-1123) ; la tête de tout occupant dessiné, au lacet de son regard dans le repère du siège (amendement A149) | ✔ l'occupant garde la pose assise de Minecraft, la tête l'angle de Minecraft |
 
 - R-1920 : toutes les cibles sont du **code Minecraft**, jamais du code de mod (T-024).
 - R-1921 : aucune injection n'annule le comportement vanilla ; toutes sont non bloquantes en cas d'échec (colonne « échec toléré »). Une injection Mixin obligatoire au démarrage est interdite.
@@ -8376,6 +8381,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A136 | 2026-12-17 | ADR-215, précisions de la tranche 1 (T-323 sur le deux-roues, cause mesurée : la force latérale dépendait de l'ordre des roues) ; ADR-159 précisé | 12.4 : R-1075, la force latérale des contacts d'un corps résolue ensemble ; 12.9 : T-323 étendu au deux-roues et aux deux ordres de déclaration, T-331 | aucun schéma, ABI, protocole ni format persistant changé ; le comportement de tous les véhicules à roues change (aucune version publiée) : sur la berline d'essai, rayon de T-323 −3,0 % puis −2,8 % de l'attendu, slalom de 10 s 0,57 m plus loin, freinage droit identique ; T-320 à T-329 verts, aucun seuil changé |
 | A147 | 2026-12-17 | ADR-215, tranche 3 (à vérifier « glissement latéral gonflé » : confirmé et isolé ; D1 précisée : aucune valeur par défaut ; D2 précisée : la direction ne demande que 70 % de l'adhérence) | 12.4 : R-1075, glissement d'essai et glissement rapporté ; 12.6 : R-1101, borne de la direction ; 12.9 : T-386, T-389, T-391 ; 23.5 : R-1790, neuf definitions de démonstration, `axion:example/moto`, T-388 | aucun schéma, `DEFN`, ABI, protocole ni format persistant changé ; aucune trajectoire ne change, seul le glissement latéral rapporté (dix fois plus petit sur un deux-roues penché) ; le cercle de friction rogne le freinage en virage de 13 % de plus que la force latérale portée ne le voudrait (mesuré, laissé ouvert) |
 | A148 | 2026-12-17 | ADR-215, tranche 4 (clôture, grille d'ADR-160 D7 ; film `runFilmMoto`) | aucune règle nouvelle : la grille relève l'API, le JSON, l'instance, la sauvegarde, le réseau (`prediction.py --moto`), les bornes, le multijoueur, le créateur, la preuve, les côtés, l'évolution, le diagnostic et la présentation tenus | laissés ouverts : le cercle de friction en virage (A147), le véhicule à plusieurs corps, le coût (non mesuré), un contrôleur Java qui remplace l'équilibre (non essayé) |
+| A149 | 2026-12-17 | ADR-209, tranche 5 (correction : le pilote de la moto d'exemple avait, vu de dos, une jambe à l'horizontale hors de la selle) | 12.10 : R-1119, le corps dessiné au lacet du siège ; R-1123, jambes de `ride` à 52°, ouvertes de 7° et de 13°, sans le buste, tête au regard ; 23.5 : `axion:example/moto`, `selle_pilote` à 0,49 ; 26.2 : la cible `HumanoidModel.setupAnim` pose aussi la tête ; T-466, T-458 | aucun schéma, `DEFN`, ABI, protocole ni format persistant changé ; client seul, le dessin seul ; ni l'entité ni le serveur ne changent |
 
 ---
 

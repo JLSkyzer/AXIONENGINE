@@ -42,8 +42,10 @@ MATERIAUX = [
 RAYON = 0.32
 AVANT = (0.0, RAYON, -0.72)
 ARRIERE = (0.0, RAYON, 0.68)
-#: La selle du pilote, au-dessus du centre de masse.
-SELLE = (0.0, 0.82, 0.2)
+#: Le point du siège, au-dessus du centre de masse : Minecraft assoit le joueur 0,35 bloc au-dessus (son décalage de
+#: monture, voir le mannequin d'ADR-177) ; ses hanches sont ainsi sur le dessus de la selle (0,84). À 0,82, il
+#: flottait 0,33 bloc au-dessus.
+SELLE = (0.0, 0.49, 0.2)
 #: Le cadre que le collider enveloppe : de la hauteur des moyeux au haut du réservoir. Penché, son coin bas touche le sol
 #: à atan(0,32 / 0,17) ≈ 1,08 rad, au-delà de l'inclinaison la plus forte (0,75).
 CADRE = (0.0, 0.65, -0.02, 0.17, 0.33, 0.8)
