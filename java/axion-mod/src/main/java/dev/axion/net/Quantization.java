@@ -12,7 +12,11 @@ public final class Quantization {
     /** Position : pas de 1/1024 de bloc (21.5). */
     public static final int POSITION_STEPS_PER_BLOCK = 1024;
 
-    /** Vitesse linéaire : la borne de R-180, en m/s, portée par 32 767 pas. */
+    /**
+     * Vitesse linéaire : la pleine échelle des pas, en m/s, portée par 32 767 pas (9,2 mm/s le pas). Ce n'est plus une borne
+     * physique (ADR-211 D7) : une composante au-delà part en {@code float} dans la section des vitesses larges du snapshot,
+     * et la vitesse maximale d'une assembly se lit par {@code Assembly.speedLimit()}.
+     */
     public static final float MAX_LINEAR_VELOCITY = 300f;
 
     /** Vitesse angulaire : la borne de R-180, en rad/s, portée par 32 767 pas. */
@@ -44,12 +48,23 @@ public final class Quantization {
     }
 
     /**
-     * @param metresPerSecond composante de vitesse linéaire ; au-delà de la borne, elle est bornée,
-     *     comme le natif la borne (R-180)
+     * @param metresPerSecond composante de vitesse linéaire ; au-delà de la pleine échelle, le pas est borné, la vitesse
+     *     voyageant alors entière ({@link #beyondLinearScale})
      * @return la composante quantifiée
      */
     public static short linear(float metresPerSecond) {
         return clamp(metresPerSecond * (I16_STEPS / MAX_LINEAR_VELOCITY));
+    }
+
+    /**
+     * {@return vrai si une composante de la vitesse linéaire sort de la pleine échelle des pas (ADR-211 D7)} Elle voyage
+     * alors en {@code float}, sans perte.
+     *
+     * @param linear les trois composantes, en m/s, finies
+     */
+    public static boolean beyondLinearScale(float[] linear) {
+        return Math.abs(linear[0]) > MAX_LINEAR_VELOCITY || Math.abs(linear[1]) > MAX_LINEAR_VELOCITY
+                || Math.abs(linear[2]) > MAX_LINEAR_VELOCITY;
     }
 
     /**

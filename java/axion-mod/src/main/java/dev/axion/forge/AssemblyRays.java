@@ -136,6 +136,26 @@ final class AssemblyRays {
             runtime.fluidDensities().set(dev.axion.api.physics.FluidDensitySetting.Source.API, fluidType.toString(),
                     density.isPresent() ? density.getAsDouble() : null);
         }
+
+        @Override
+        public dev.axion.api.physics.DimensionSpeedCap dimensionSpeedCap(Level level) {
+            Objects.requireNonNull(level, "level");
+            AxionRuntime runtime = RuntimeAccess.get();
+            return runtime == null ? dev.axion.api.physics.DimensionSpeedCap.DEFAULT
+                    : runtime.speedCaps().cap(level.dimension().location().toString());
+        }
+
+        @Override
+        public void setDimensionSpeedCap(ResourceKey<Level> dimension, java.util.OptionalDouble metresPerSecond) {
+            Objects.requireNonNull(dimension, "dimension");
+            Objects.requireNonNull(metresPerSecond, "metresPerSecond");
+            AuthoritativeThread.require();
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                throw new IllegalStateException("setDimensionSpeedCap : AXION n'est pas démarré");
+            }
+            runtime.speedCaps().setApi(dimension.location().toString(), metresPerSecond);
+        }
     };
 
     /** {@return le type de fluide de cet identifiant} @throws IllegalArgumentException s'il n'existe pas */

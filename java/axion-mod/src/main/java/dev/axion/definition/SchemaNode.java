@@ -135,6 +135,12 @@ sealed interface SchemaNode {
         record Id() implements TextRule {}
 
         /**
+         * Un mot déclaré, sans sens pour le moteur : le type ou le sous-type d'une assembly (ADR-211 D2),
+         * {@code [a-z0-9_]{1,32}} précédé au besoin de {@code <ns>:}.
+         */
+        record Word() implements TextRule {}
+
+        /**
          * Une source de l'ANNEXE A.4, au schéma {@code version} : une famille n'existe qu'à partir du schéma qui l'a
          * ajoutée (R-2410).
          *

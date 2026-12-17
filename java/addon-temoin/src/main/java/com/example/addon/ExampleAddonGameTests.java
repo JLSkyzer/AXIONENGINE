@@ -51,6 +51,36 @@ public final class ExampleAddonGameTests {
         helper.succeed();
     }
 
+    // --8<-- [start:speed]
+    /**
+     * CAP-114 and CAP-107 through the API alone: the crate is found by its id and among its world's assemblies; a forced
+     * top speed of 5 m/s bounds the 20 m/s this mod imposes, and releasing the cause gives the speed back.
+     */
+    @GameTest(template = AxionGameTests.DALLE, timeoutTicks = 200)
+    public static void imposedVelocityRespectsTheTopSpeed(GameTestHelper helper) {
+        AxionGameTests.assertLoaded(helper, "example_addon:crate");
+        Assembly crate = AxionGameTests.spawn(helper, "example_addon:crate",
+                new Vec3(4.5, AxionGameTests.DESSUS_DALLE + 6, 4.5));
+        var assemblies = AxionApi.get().assemblies();
+        helper.assertTrue(assemblies.byId(crate.id()).map(Assembly::id).equals(Optional.of(crate.id())),
+                "found by its id");
+        helper.assertTrue(assemblies.all(helper.getLevel()).stream().anyMatch(a -> a.id().equals(crate.id())),
+                "listed among its world's assemblies");
+        crate.forceMaxSpeed("example_addon:limiter", 5.0);
+        helper.assertTrue(crate.speedLimit().metresPerSecond() == 5.0, "the cause bounds it: " + crate.speedLimit());
+        helper.startSequence()
+                .thenExecute(() -> crate.setLinearVelocity(new Vec3(20, 0, 0)))
+                .thenWaitUntil(() -> helper.assertTrue(crate.linearVelocity().length() > 1.0, "not moving yet"))
+                .thenExecute(() -> helper.assertTrue(crate.linearVelocity().length() <= 5.0 + 1.0e-3,
+                        "bounded at 5 m/s: " + crate.linearVelocity()))
+                .thenExecute(() -> {
+                    crate.releaseMaxSpeed("example_addon:limiter");
+                    helper.assertTrue(crate.speedLimit().metresPerSecond() > 5.0, "released: " + crate.speedLimit());
+                })
+                .thenSucceed();
+    }
+    // --8<-- [end:speed]
+
     // --8<-- [start:sections]
     /** The definition passed this mod's validator, and its slots are read back: 9 on the crate, 3 on its lid. */
     @GameTest(template = AxionGameTests.DALLE)

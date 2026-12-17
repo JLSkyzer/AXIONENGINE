@@ -15,16 +15,7 @@ use crate::sim::SimDriver;
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
-    body_force_flags, body_force_frame, dimension_env_flags, distance_scale_axes,
-    entity_proxy_shape, joint_motor_flags, move_flags, opcode, set_thrusters_flags, sim_mode,
-    vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader,
-    EntityProxyDesc, JamJoint, JointMotorOrder, MoveAssembly, RemoveAssembly, RemoveWorldTile,
-    SetAssemblyPose, SetAssemblyState, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy,
-    SetEntityProxies, SetFrozen, SetJointMotors, SetKinematic, SetObservers, SetParameters,
-    SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode, SetStateExport, SetThrusters,
-    SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid,
-    SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES, MAX_JOINT_MOTOR_ORDERS,
-    MAX_TILE_PALETTE,
+    body_force_flags, body_force_frame, dimension_env_flags, distance_scale_axes, entity_proxy_shape, joint_motor_flags, move_flags, opcode, set_thrusters_flags, sim_mode, vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, EntityProxyDesc, JamJoint, JointMotorOrder, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetFrozen, SetJointMotors, SetKinematic, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode, SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES, MAX_JOINT_MOTOR_ORDERS, MAX_TILE_PALETTE, assembly_velocity_flags, SetAssemblyVelocity, SetSpeedLimit,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -220,6 +211,38 @@ fn apply_one(
             expect_len(payload, SetFrozen::BYTES)?;
             driver.set_frozen(read_handle(payload, 0), read_u32(payload, 8) != 0);
             outcome.applied += 1;
+        }
+        // ADR-211 D10 : imposer la vitesse d'une assembly ; des drapeaux nuls ou inconnus, une valeur non finie, refusés.
+        opcode::SET_ASSEMBLY_VELOCITY => {
+            expect_len(payload, SetAssemblyVelocity::BYTES)?;
+            let flags = read_u32(payload, 8);
+            let linear = read_vec3(payload, 12);
+            let angular = read_vec3(payload, 24);
+            let valid = flags != 0
+                && flags & !assembly_velocity_flags::ALL == 0
+                && linear.is_finite()
+                && angular.is_finite();
+            if valid {
+                driver.set_assembly_velocity(
+                    read_handle(payload, 0),
+                    (flags & assembly_velocity_flags::LINEAR != 0).then_some(linear),
+                    (flags & assembly_velocity_flags::ANGULAR != 0).then_some(angular),
+                );
+                outcome.applied += 1;
+            } else {
+                outcome.sanitized += 1;
+            }
+        }
+        // ADR-211 D6 : la vitesse maximale de chaque corps d'une assembly ; une valeur hors domaine est refusée.
+        opcode::SET_SPEED_LIMIT => {
+            expect_len(payload, SetSpeedLimit::BYTES)?;
+            let max_linear = read_f32(payload, 8);
+            if max_linear.is_finite() && max_linear > 0.0 {
+                driver.set_speed_limit(read_handle(payload, 0), max_linear);
+                outcome.applied += 1;
+            } else {
+                outcome.sanitized += 1;
+            }
         }
         opcode::APPLY_IMPULSE => {
             expect_len(payload, ApplyForce::BYTES)?;
@@ -1072,6 +1095,82 @@ mod tests {
             .unwrap();
         driver.register_body(dimension, handle, body, 0);
         body
+    }
+
+    #[test]
+    fn adr211_d10_set_assembly_velocity_impose_et_refuse_l_absurde() {
+        let mut driver = SimDriver::new();
+        let handle = Handle::new(5, 1);
+        let body = body_in(&mut driver, 0, handle);
+        let imposer = |flags: u32, lin: [f32; 3], ang: [f32; 3]| {
+            let mut payload = handle.index.to_le_bytes().to_vec();
+            payload.extend_from_slice(&handle.generation.to_le_bytes());
+            payload.extend_from_slice(&flags.to_le_bytes());
+            payload.extend(f32s(&lin));
+            payload.extend(f32s(&ang));
+            payload.extend_from_slice(&0u32.to_le_bytes());
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_ASSEMBLY_VELOCITY, &payload);
+            bytes
+        };
+        let sortie = apply_command_stream(
+            &mut driver,
+            &imposer(
+                assembly_velocity_flags::ALL,
+                [3.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+            ),
+            1,
+        )
+        .unwrap();
+        assert_eq!((sortie.applied, sortie.sanitized), (1, 0));
+        let world = driver.world_mut(0).unwrap();
+        assert_eq!(world.velocity(body), Some(Vec3::new(3.0, 0.0, 0.0)));
+        assert_eq!(world.angular_velocity(body), Some(Vec3::new(0.0, 1.0, 0.0)));
+        for (flags, lin) in [
+            (0, [1.0, 0.0, 0.0]),
+            (4, [1.0, 0.0, 0.0]),
+            (assembly_velocity_flags::LINEAR, [f32::NAN, 0.0, 0.0]),
+        ] {
+            let sortie =
+                apply_command_stream(&mut driver, &imposer(flags, lin, [0.0; 3]), 1).unwrap();
+            assert_eq!((sortie.applied, sortie.sanitized), (0, 1), "{flags}");
+        }
+    }
+
+    #[test]
+    fn adr211_d6_set_speed_limit_regle_chaque_corps_et_refuse_l_absurde() {
+        let mut driver = SimDriver::new();
+        let handle = Handle::new(5, 1);
+        let body = body_in(&mut driver, 0, handle);
+        let limite = |valeur: f32| {
+            let mut payload = handle.index.to_le_bytes().to_vec();
+            payload.extend_from_slice(&handle.generation.to_le_bytes());
+            payload.extend_from_slice(&valeur.to_le_bytes());
+            payload.extend_from_slice(&0u32.to_le_bytes());
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_SPEED_LIMIT, &payload);
+            bytes
+        };
+        let sortie = apply_command_stream(&mut driver, &limite(3400.0), 1).unwrap();
+        assert_eq!((sortie.applied, sortie.sanitized), (1, 0));
+        let bornes = driver.world_mut(0).unwrap().velocity_limits(body);
+        assert_eq!(
+            bornes,
+            (3400.0, 100.0),
+            "la linéaire suit, l'angulaire de R-180 reste"
+        );
+        for absurde in [f32::NAN, 0.0, -5.0, f32::INFINITY] {
+            let sortie = apply_command_stream(&mut driver, &limite(absurde), 1).unwrap();
+            assert_eq!((sortie.applied, sortie.sanitized), (0, 1), "{absurde}");
+        }
+        assert_eq!(driver.world_mut(0).unwrap().velocity_limits(body).0, 3400.0);
+        let mut court = stream();
+        push(&mut court, opcode::SET_SPEED_LIMIT, &[0u8; 8]);
+        assert!(
+            apply_command_stream(&mut driver, &court, 1).is_err(),
+            "taille fausse"
+        );
     }
 
     #[test]

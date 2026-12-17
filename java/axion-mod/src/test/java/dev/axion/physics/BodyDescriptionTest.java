@@ -54,6 +54,16 @@ class BodyDescriptionTest {
     }
 
     @Test
+    @DisplayName("ADR-211 D2 : physics.max_speed donne la borne linéaire du corps ; l'angulaire garde R-180")
+    void laVitesseMaximaleDeclaree() {
+        BodyDescription body = BodyDescription.of(definition("{\"physics\": {\"max_speed\": 3400}}"),
+                SimCommandStream.BODY_DYNAMIC);
+        assertEquals(3400.0f, body.maxLinearVel());
+        assertEquals(100.0f, body.maxAngularVel());
+        assertEquals(3400.0f, body.asSecondaryBody(0).maxLinearVel(), "chaque corps de l'assembly");
+    }
+
+    @Test
     @DisplayName("Sur la frontière : 56 octets, dans l'ordre de BodyDesc::read_le côté natif")
     void ecritureSurLaFrontiere() {
         BodyDescription body = new BodyDescription(SimCommandStream.BODY_DYNAMIC, true, false, 1650.0f, 0.0f, -0.25f,

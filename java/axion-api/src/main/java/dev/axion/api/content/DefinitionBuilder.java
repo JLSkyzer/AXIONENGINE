@@ -253,6 +253,18 @@ public final class DefinitionBuilder {
     }
 
     /**
+     * {@code category}.
+     *
+     * @param config règle l'objet ; rappelée, elle complète le même
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder category(Consumer<Category> config) {
+        Map<String, Object> nested = object(values, "category");
+        Objects.requireNonNull(config, "config").accept(new Category(nested));
+        return this;
+    }
+
+    /**
      * {@code couplings} : au plus 16 éléments.
      *
      * @param name le champ obligatoire {@code name}
@@ -1559,6 +1571,39 @@ public final class DefinitionBuilder {
          */
         public Camera smoothingMs(double value) {
             values.put("smoothing_ms", value);
+            return this;
+        }
+    }
+
+    /** {@code category}. */
+    @Experimental
+    public static final class Category {
+
+        private final Map<String, Object> values;
+
+        private Category(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code category.subtype}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Category subtype(String value) {
+            values.put("subtype", Objects.requireNonNull(value, "subtype"));
+            return this;
+        }
+
+        /**
+         * {@code category.type}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Category type(String value) {
+            values.put("type", Objects.requireNonNull(value, "type"));
             return this;
         }
     }
@@ -5039,6 +5084,17 @@ public final class DefinitionBuilder {
          */
         public Physics mass(double value) {
             values.put("mass", value);
+            return this;
+        }
+
+        /**
+         * {@code physics.max_speed} : plus de 0 ; au plus 299792458.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Physics maxSpeed(double value) {
+            values.put("max_speed", value);
             return this;
         }
 

@@ -666,11 +666,13 @@ const SERVER_OVERRIDES_SECTION: &str = "\n## `axion-server-overrides.toml`\n\n\
      | `[definitions.\"<ns>:<définition>\"]` | `brake_torque` | multiplie `brakes.max_torque_front`, `max_torque_rear` et `handbrake_torque` |\n\
      | `[tires.\"<ns>:<pneu>\"]` | `grip` | multiplie `mu_long` et `mu_lat` |\n\
      | `[block_materials]` | `\"<ns>:<bloc>\"` ou `\"#<ns>:<étiquette>\"` | le matériau d'un bloc ou d'une étiquette de blocs, lu après les correspondances des mods |\n\
-     | `[dimensions.\"<ns>:<dimension>\"]` | `scale` | l'échelle des distances de la dimension, de 1 à 10 000 (ADR-207 D5) ; obligatoire sans `environment` |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `scale` | l'échelle des distances de la dimension, de 1 à 10 000 (ADR-207 D5) ; obligatoire dès qu'une clé de l'échelle est là, et dans une table sans `environment` ni `max_speed` |\n\
      | `[dimensions.\"<ns>:<dimension>\"]` | `axes` | `\"horizontal\"` (par défaut) ou `\"all\"` : les axes que l'échelle raccourcit |\n\
      | `[dimensions.\"<ns>:<dimension>\"]` | `near`, `far` | la bande de fondu en blocs, 16 et 64 par défaut, avec `0 ≤ near < far` : en deçà de `near` d'un collider l'échelle est 1, au-delà de `far` elle est entière |\n\
      | `[dimensions.\"<ns>:<dimension>\".environment]` | `gravity`, `wind` | la gravité (m/s², norme ≤ 50) et le vent (m/s, ≤ 10⁴) de la dimension, `[x, y, z]` (ADR-214 D1) ; sans, `physics.gravity` et aucun vent |\n\
      | `[dimensions.\"<ns>:<dimension>\".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | l'air selon l'altitude : 1,225 kg/m³ à `y = 63`, 8 500 blocs, 288,15 K par défaut ; sans la table, 1,225 kg/m³ partout ([Physique](PHYSICS.md#lenvironnement-dune-dimension)) |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `max_speed` | le plafond de vitesse de la dimension, en m/s, dans ]0 ; 299 792 458] (ADR-211 D5) ; 680 sans réglage ; seul, il ne règle pas l'échelle |\n\
+     | `[vehicle_speeds]` | `<type>` ou `\"<type>/<sous-type>\"` | la vitesse maximale, en m/s, des assemblies dont la definition déclare ce type ou ce sous-type dans `category` (ADR-211 D3) ; le sous-type l'emporte sur son type |\n\
      | `[fluids.\"<ns>:<type de fluide>\"]` | `density` | la masse volumique du fluide en kg/m³, finie, de valeur absolue au plus 100 000 (ADR-213 D3) ; obligatoire ; nulle ou négative, le fluide ne porte pas |\n\n\
      Un multiplicateur va de 0,1 à 10 et ne touche que les valeurs écrites ; le\n\
      produit s'arrondit à douze chiffres significatifs. Une surcharge est refusée,\n\
@@ -695,7 +697,13 @@ const SERVER_OVERRIDES_SECTION: &str = "\n## `axion-server-overrides.toml`\n\n\
      qu'un mod enregistre ; sans aucune, la densité que le type déclare (eau 1 000,\n\
      lave 3 000). Un fluide dont la table est fautive est refusé entier, nommé au\n\
      journal. Les joueurs reçoivent la densité en vigueur, et les volumes de fluide\n\
-     autour des assemblies se relisent.\n";
+     autour des assemblies se relisent.\n\n\
+     Les vitesses (CAP-107, ADR-211) : la vitesse maximale d'une assembly est la\n\
+     première présente d'une vitesse forcée par un mod (API), de la ligne de son\n\
+     sous-type puis de son type dans `[vehicle_speeds]`, de `physics.max_speed` de\n\
+     sa definition, et de 300 m/s ; le plafond de sa dimension (`max_speed`) la\n\
+     borne toujours. `/axion info` dit la vitesse effective et sa source,\n\
+     `/axion dimension` le plafond et ce que dit chacune de ses sources.\n";
 
 /// La même section, pour la page anglaise.
 const SERVER_OVERRIDES_SECTION_EN: &str = "\n## `axion-server-overrides.toml`\n\n\
@@ -715,11 +723,13 @@ const SERVER_OVERRIDES_SECTION_EN: &str = "\n## `axion-server-overrides.toml`\n\
      | `[definitions.\"<ns>:<definition>\"]` | `brake_torque` | multiplies `brakes.max_torque_front`, `max_torque_rear` and `handbrake_torque` |\n\
      | `[tires.\"<ns>:<tire>\"]` | `grip` | multiplies `mu_long` and `mu_lat` |\n\
      | `[block_materials]` | `\"<ns>:<block>\"` or `\"#<ns>:<tag>\"` | the material of a block or of a block tag, read after the mods' mappings |\n\
-     | `[dimensions.\"<ns>:<dimension>\"]` | `scale` | the distance scale of the dimension, from 1 to 10,000 (ADR-207 D5); required without `environment` |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `scale` | the distance scale of the dimension, from 1 to 10,000 (ADR-207 D5); required as soon as a key of the scale is present, and in a table without `environment` nor `max_speed` |\n\
      | `[dimensions.\"<ns>:<dimension>\"]` | `axes` | `\"horizontal\"` (default) or `\"all\"`: the axes the scale shortens |\n\
      | `[dimensions.\"<ns>:<dimension>\"]` | `near`, `far` | the fade band in blocks, 16 and 64 by default, with `0 ≤ near < far`: within `near` of a collider the scale is 1, beyond `far` it is full |\n\
      | `[dimensions.\"<ns>:<dimension>\".environment]` | `gravity`, `wind` | the dimension's gravity (m/s², magnitude ≤ 50) and wind (m/s, ≤ 10⁴), `[x, y, z]` (ADR-214 D1); without, `physics.gravity` and no wind |\n\
      | `[dimensions.\"<ns>:<dimension>\".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | air by altitude: 1.225 kg/m³ at `y = 63`, 8,500 blocks, 288.15 K by default; without the table, 1.225 kg/m³ everywhere ([Physics](PHYSICS.en.md#a-dimensions-environment)) |\n\
+     | `[dimensions.\"<ns>:<dimension>\"]` | `max_speed` | the speed cap of the dimension, in m/s, within ]0; 299,792,458] (ADR-211 D5); 680 when unset; on its own, it does not set the scale |\n\
+     | `[vehicle_speeds]` | `<type>` or `\"<type>/<subtype>\"` | the top speed, in m/s, of assemblies whose definition declares this type or subtype in `category` (ADR-211 D3); the subtype wins over its type |\n\
      | `[fluids.\"<ns>:<fluid type>\"]` | `density` | the density of the fluid in kg/m³, finite, of absolute value at most 100,000 (ADR-213 D3); required; zero or negative, the fluid carries nothing |\n\n\
      A multiplier ranges from 0.1 to 10 and only touches written values; the\n\
      product is rounded to twelve significant digits. An override is refused,\n\
@@ -742,7 +752,13 @@ const SERVER_OVERRIDES_SECTION_EN: &str = "\n## `axion-server-overrides.toml`\n\
      wins over the `axion/fluids/<path>.json` file a mod registers; with none, the\n\
      density the type declares (water 1,000, lava 3,000). A table with a fault is\n\
      refused whole and named in the log. Players receive the density in force, and\n\
-     the fluid volumes around assemblies are reread.\n";
+     the fluid volumes around assemblies are reread.\n\n\
+     Speeds (CAP-107, ADR-211): an assembly's top speed is the first present of a\n\
+     speed forced by a mod (API), the line of its subtype then of its type in\n\
+     `[vehicle_speeds]`, its definition's `physics.max_speed`, and 300 m/s; its\n\
+     dimension's cap (`max_speed`) always bounds it. `/axion info` tells the\n\
+     effective speed and its source, `/axion dimension` the cap and what each of\n\
+     its sources says.\n";
 
 #[cfg(test)]
 mod tests {

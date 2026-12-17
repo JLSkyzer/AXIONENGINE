@@ -244,6 +244,54 @@ class SimCommandStreamTest {
     }
 
     @Test
+    void setAssemblyVelocityEncodeCeQuIlImpose() throws Exception {
+        // ADR-211 D10 : opcode 40, 40 octets ; un vecteur absent part à zéro, son drapeau éteint.
+        ByteBuffer b = ByteBuffer.wrap(new SimCommandStream().setAssemblyVelocity(7, 3, new float[] {1f, 2f, 3f}, null)
+                .toBytes()).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(SimCommandStream.OP_SET_ASSEMBLY_VELOCITY, b.getInt(8));
+        assertEquals(SimCommandStream.SET_ASSEMBLY_VELOCITY_BYTES, b.getInt(12), "payload_len");
+        assertEquals(7, b.getInt(16));
+        assertEquals(SimCommandStream.ASSEMBLY_VELOCITY_LINEAR, b.getInt(24));
+        assertEquals(3f, b.getFloat(36));
+        assertEquals(0f, b.getFloat(40), "angulaire absente");
+        ByteBuffer w = ByteBuffer.wrap(new SimCommandStream().setAssemblyVelocity(7, 3, null, new float[] {0f, 4f, 0f})
+                .toBytes()).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(SimCommandStream.ASSEMBLY_VELOCITY_ANGULAR, w.getInt(24));
+        assertEquals(4f, w.getFloat(44));
+        assertThrows(IllegalArgumentException.class, () -> new SimCommandStream().setAssemblyVelocity(1, 1, null, null));
+
+        String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
+                "commands.rs"), StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_ASSEMBLY_VELOCITY: u32 = " + SimCommandStream.OP_SET_ASSEMBLY_VELOCITY
+                + ";"));
+        assertTrue(rust.contains("pub const LINEAR: u32 = 1 << 0;") && rust.contains("pub const ANGULAR: u32 = 1 << 1;"));
+        Matcher taille = Pattern.compile("impl SetAssemblyVelocity \\{[^}]*?pub const BYTES: usize = (\\d+);")
+                .matcher(rust);
+        assertTrue(taille.find(), "SetAssemblyVelocity");
+        assertEquals("" + SimCommandStream.SET_ASSEMBLY_VELOCITY_BYTES, taille.group(1));
+    }
+
+    @Test
+    void setSpeedLimitEncodeLeHandleEtLaVitesse() throws Exception {
+        // ADR-211 D6 : opcode 39, 16 octets ; la même disposition que le natif.
+        ByteBuffer b = ByteBuffer.wrap(new SimCommandStream().setSpeedLimit(7, 3, 3400f).toBytes())
+                .order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(SimCommandStream.OP_SET_SPEED_LIMIT, b.getInt(8));
+        assertEquals(SimCommandStream.SET_SPEED_LIMIT_BYTES, b.getInt(12), "payload_len");
+        assertEquals(7, b.getInt(16));
+        assertEquals(3, b.getInt(20));
+        assertEquals(3400f, b.getFloat(24));
+        assertEquals(0, b.getInt(28), "réservé");
+
+        String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
+                "commands.rs"), StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_SPEED_LIMIT: u32 = " + SimCommandStream.OP_SET_SPEED_LIMIT + ";"));
+        Matcher taille = Pattern.compile("impl SetSpeedLimit \\{[^}]*?pub const BYTES: usize = (\\d+);").matcher(rust);
+        assertTrue(taille.find(), "SetSpeedLimit");
+        assertEquals("" + SimCommandStream.SET_SPEED_LIMIT_BYTES, taille.group(1));
+    }
+
+    @Test
     void sansFluideLeDrapeauEstNul() {
         byte[] bytes = new SimCommandStream()
                 .setDimensionEnv(0L, new float[] {0, 0, 0}, new float[] {0, 0, 0}, 0, 0, false)

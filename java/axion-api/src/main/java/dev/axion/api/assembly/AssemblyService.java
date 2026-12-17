@@ -56,4 +56,29 @@ public interface AssemblyService {
      * @param radius rayon, en blocs
      */
     Collection<Assembly> inRange(Level level, Vec3 center, double radius);
+
+    /**
+     * {@return l'assembly de cet identifiant, chargée dans l'un des mondes du serveur, si elle y est (CAP-114, ADR-220
+     * D2)} L'identifiant est celui de {@link Assembly#id()}, l'UUID de son entité, stable d'une sauvegarde à l'autre.
+     *
+     * <p>Effet : lecture. Thread : autoritatif (serveur) uniquement, {@link IllegalStateException} ailleurs (R-1755).
+     * Coût : une recherche par monde chargé. Échec : vide si aucune assembly chargée ne porte cet identifiant.
+     *
+     * @param id l'identifiant
+     */
+    default Optional<Assembly> byId(java.util.UUID id) {
+        throw new UnsupportedOperationException("byId : ce service ne retrouve pas une assembly par son identifiant");
+    }
+
+    /**
+     * {@return toutes les assemblies chargées d'un monde (CAP-114, ADR-220 D2)}, dans un ordre non garanti.
+     *
+     * <p>Effet : lecture, une copie. Thread : autoritatif (serveur) uniquement, {@link IllegalStateException} ailleurs
+     * (R-1755). Coût : proportionnel au nombre d'entités du monde. Échec : collection vide si aucune.
+     *
+     * @param level monde interrogé, au serveur
+     */
+    default Collection<Assembly> all(Level level) {
+        throw new UnsupportedOperationException("all : ce service n'énumère pas les assemblies d'un monde");
+    }
 }

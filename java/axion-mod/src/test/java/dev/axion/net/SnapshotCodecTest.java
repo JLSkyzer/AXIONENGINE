@@ -3,6 +3,7 @@ package dev.axion.net;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -68,7 +69,7 @@ class SnapshotCodecTest {
         assertEquals(-1L, Quantization.position(-1.0 / 1024));
         assertEquals(1.5, Quantization.position(Quantization.position(1.5)));
         assertEquals(Short.MAX_VALUE, Quantization.linear(300f));
-        assertEquals(Short.MAX_VALUE, Quantization.linear(1e9f), "au-delà de R-180, la vitesse est bornée");
+        assertEquals(Short.MAX_VALUE, Quantization.linear(1e9f), "au-delà de la pleine échelle, le pas est borné");
         assertEquals(-Short.MAX_VALUE, Quantization.angular(-1e9f));
         assertEquals(Short.MAX_VALUE, Quantization.angular(100f));
         assertEquals(12.5f, Quantization.linear(Quantization.linear(12.5f)), 300f / Short.MAX_VALUE);
@@ -660,11 +661,75 @@ class SnapshotCodecTest {
     }
 
     @Test
+    @DisplayName("ADR-211 D7 : une vitesse au-delà de 300 m/s traverse le codec entière, une vitesse ordinaire sans un octet de plus")
+    void adr211VitessesLarges() throws MalformedPacketException {
+        assertEquals(29, NetProtocol.PROTOCOL_VERSION, "ADR-211 D7 : les vitesses larges montent le protocole");
+        assertEquals(22, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
+        double[] lieu = {10.0, 64.0, -3.0};
+        float[] repos = {0f, 0f, 0f, 1f};
+        float[] mach10 = {3400.25f, -12.5f, 0.125f};
+        AssemblyState missile = AssemblyState.of(lieu, repos, mach10, new float[3], null, null, false);
+        assertTrue(missile.velocity().wide());
+        SnapshotMessage.Entry entree = SnapshotMessage.Entry.full(7, missile);
+        SnapshotMessage lu = SnapshotMessage.decode(
+                new SnapshotMessage(1, 10, SnapshotMessage.DESCRIPTOR_VERSION, List.of(entree)).encode());
+        AssemblyState relu = lu.entries().get(0).resolve(null);
+        assertArrayEquals(mach10, relu.linearVelocity(), 0f, "exacte au float");
+        assertEquals(missile, relu);
+
+        // Une vitesse ordinaire : au pas de l'i16, et la section vide ne coûte qu'un octet par message.
+        float[] route = {12.5f, 0f, -3f};
+        AssemblyState voiture = AssemblyState.of(lieu, repos, route, new float[3], null, null, false);
+        assertTrue(!voiture.velocity().wide());
+        byte[] ordinaire = new SnapshotMessage(1, 10, SnapshotMessage.DESCRIPTOR_VERSION,
+                List.of(SnapshotMessage.Entry.full(7, voiture))).encode();
+        byte[] large = new SnapshotMessage(1, 10, SnapshotMessage.DESCRIPTOR_VERSION, List.of(entree)).encode();
+        assertEquals(ordinaire.length + 3 * Float.BYTES, large.length, "trois float après les pas, rien d'autre");
+        assertEquals(12.5f, SnapshotMessage.decode(ordinaire).entries().get(0).resolve(null).linearVelocity()[0],
+                300f / Short.MAX_VALUE);
+        assertEquals(SnapshotMessage.encodedSize(entree) - SnapshotMessage.encodedSize(SnapshotMessage.Entry.full(7,
+                voiture)), 3 * Float.BYTES, "la taille dite d'une entrée compte ses trois float");
+
+        // Le delta voit une vitesse large qui change, même quand ses pas, bornés, restent les mêmes.
+        AssemblyState plusVite = AssemblyState.of(lieu, repos, new float[] {3500f, -12.5f, 0.125f}, new float[3], null,
+                null, false);
+        SnapshotMessage.Entry delta = SnapshotMessage.Entry.delta(7, 1, missile, plusVite);
+        assertNotNull(delta.velocity(), "la vitesse a changé");
+        SnapshotMessage deltaLu = SnapshotMessage.decode(
+                new SnapshotMessage(2, 11, SnapshotMessage.DESCRIPTOR_VERSION, List.of(delta)).encode());
+        assertEquals(3500f, deltaLu.entries().get(0).resolve(missile).linearVelocity()[0], 0f);
+        // Redescendue sous 300 m/s, la vitesse redevient ordinaire.
+        SnapshotMessage.Entry retour = SnapshotMessage.Entry.delta(7, 1, missile, voiture);
+        assertArrayEquals(voiture.linearVelocity(), SnapshotMessage.decode(new SnapshotMessage(2, 11,
+                SnapshotMessage.DESCRIPTOR_VERSION, List.of(retour)).encode()).entries().get(0).resolve(missile)
+                .linearVelocity(), 0f);
+    }
+
+    @Test
+    @DisplayName("ADR-211 D7 : une vitesse large non finie, ou dans la pleine échelle des pas, est refusée")
+    void adr211VitesseLargeHostile() throws MalformedPacketException {
+        AssemblyState missile = AssemblyState.of(new double[] {0, 64, 0}, new float[] {0f, 0f, 0f, 1f},
+                new float[] {400f, 0f, 0f}, new float[3], null, null, false);
+        byte[] propre = new SnapshotMessage(1, 10, SnapshotMessage.DESCRIPTOR_VERSION,
+                List.of(SnapshotMessage.Entry.full(7, missile))).encode();
+        assertEquals(400f, SnapshotMessage.decode(propre).entries().get(0).resolve(null).linearVelocity()[0], 0f);
+        // Les trois float de la vitesse large précèdent l'octet de fin : on remplace le premier (gros-boutien).
+        int x = propre.length - 1 - 3 * Float.BYTES;
+        for (float fautive : new float[] {12f, Float.NaN, Float.POSITIVE_INFINITY}) {
+            byte[] message = propre.clone();
+            java.nio.ByteBuffer.wrap(message).putFloat(x, fautive);
+            assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(message), "" + fautive);
+        }
+        byte[] tronque = java.util.Arrays.copyOf(propre, propre.length - 5);
+        assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(tronque), "float tronqués");
+    }
+
+    @Test
     @DisplayName("ADR-208 D3 : tangage, roulis et lacet du conducteur se répliquent au 1/127, bornés, NaN à zéro")
     void adr208TangageRoulisLacetRepliques() throws MalformedPacketException {
-        assertEquals(31, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
-                + " bloc d'état 10 ; ADR-213 D3 : 31, les densités de fluide");
-        assertEquals(21, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
+        assertEquals(32, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
+                + " bloc d'état 10 ; ADR-213 D3 : 31, les densités de fluide ; ADR-211 D7 : 32, les vitesses larges");
+        assertEquals(22, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         AssemblyState.Vehicle pilote = AssemblyState.Vehicle.of(0f, 0f, 0, AssemblyState.Vehicle.DRIVER, 0f, 0f, 0f, 0f,
                 new float[4], 0f, MotorStates.NONE, new float[] {0.5f}, -1f, 7f, Float.NaN);
         assertEquals(-1f, pilote.pitch(), 0f);

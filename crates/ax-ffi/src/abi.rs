@@ -56,6 +56,9 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 62 depuis la pile du 2026-12-17 : la vitesse maximale réglable (ADR-211 D6, CAP-107), opcode `SET_SPEED_LIMIT`
+/// (39) de 16 octets ; et les vitesses imposées par l'API (ADR-211 D10, CAP-114), opcode `SET_ASSEMBLY_VELOCITY`
+/// (40) de 40 octets.
 /// 61 depuis la densité propre à chaque fluide (ADR-213 D3) : les boîtes de `SET_WORLD_FLUID` portent sept `f32`, la
 /// masse volumique de leur fluide en septième, et l'en-tête n'en porte plus.
 /// 60 depuis les joints commandés (ADR-216, CAP-77) : opcode `SET_JOINT_MOTORS`, `JointState` de 40 octets (`SIM_OUT`
@@ -125,7 +128,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 61;
+pub const AXION_ABI_VERSION: u32 = 62;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

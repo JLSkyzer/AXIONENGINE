@@ -131,6 +131,12 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     /** Les assemblies dont le natif sait qu'un joueur tient les commandes (ADR-192 D5). */
     private final Set<Integer> pilotedSent = new HashSet<>();
 
+    /**
+     * La vitesse maximale effective que le natif a reçue de chaque assembly dotée d'un corps, en m/s (ADR-211 D6) : elle
+     * ne repart que si elle change. Un corps créé la reçoit à son premier tick.
+     */
+    private final Map<Integer, Float> speedSent = new HashMap<>();
+
     /** La table de paramètres et sa version que le natif a reçues, par handle (ADR-167 D6). */
     private final Map<Integer, ParametersSent> parametersSent = new HashMap<>();
 
@@ -583,6 +589,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             driveSent.remove(cmd.index());
             pilotedSent.remove(cmd.index());
             parametersSent.remove(cmd.index());
+            speedSent.remove(cmd.index());
             torquesSent.remove(cmd.index());
             thrustersSent.remove(cmd.index());
             motorsSent.remove(cmd.index());
@@ -597,6 +604,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         pilots(stream);
         // Le gel d'abord : une impulsion du même tick pousse une assembly qu'on vient de rendre au moteur.
         freezes(stream);
+        velocities(stream);
         impulses(stream);
         moves(stream);
         drives(stream);
@@ -606,8 +614,33 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         wear(stream);
         weather(stream, tick);
         tune(stream, tick);
+        speeds(stream);
         export(stream);
         return stream;
+    }
+
+    /**
+     * Pousse au natif la vitesse maximale effective de chaque assembly dotée d'un corps (ADR-211 D1, D6), quand elle a
+     * changé ou que son corps vient de naître, et l'annonce aux joueurs qui la suivent (D7). Elle se recompose à chaque
+     * tick : la definition, le fichier de l'administrateur, les causes de l'API et le plafond de la dimension peuvent
+     * chacun changer.
+     */
+    private void speeds(SimCommandStream stream) {
+        dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
+        if (runtime == null) {
+            return;
+        }
+        Map<String, Double> file = runtime.vehicleSpeeds();
+        ledger.forEachBody((index, assembly) -> {
+            double cap = runtime.speedCaps().cap(assembly.level().dimension().location().toString()).metresPerSecond();
+            float now = (float) assembly.speedLimit(file, cap).metresPerSecond();
+            assembly.announceSpeedLimit(now);
+            Float sent = speedSent.get(index);
+            if (sent == null || sent != now) {
+                stream.setSpeedLimit(index, GENERATION, now);
+                speedSent.put(index, now);
+            }
+        });
     }
 
     /**
@@ -813,6 +846,19 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             // ADR-204 D7 : un corps nommé, après le corps racine qui mène tout ; il arrive à sa propre pose.
             assembly.takeBodyDrives().forEach((body, move) ->
                     stream.setKinematic(index, GENERATION, body, move.position(), move.rotation()));
+        });
+    }
+
+    /**
+     * Envoie les vitesses que les mods imposent (ADR-211 D10, CAP-114) aux corps qui existent, avant les impulsions du
+     * même tick, qui s'y ajoutent ; une assembly sans corps garde la sienne.
+     */
+    private void velocities(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            float[][] imposed = assembly.takeImposedVelocity();
+            if (imposed != null) {
+                stream.setAssemblyVelocity(index, GENERATION, imposed[0], imposed[1]);
+            }
         });
     }
 
@@ -1267,6 +1313,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         pilotedSent.clear();
         torquesSent.clear();
         parametersSent.clear();
+        speedSent.clear();
         exporting.clear();
         advanced.clear();
     }

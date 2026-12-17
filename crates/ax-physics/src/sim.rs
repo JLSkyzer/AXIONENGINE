@@ -2790,6 +2790,24 @@ impl SimDriver {
             .is_some_and(|world| world.set_frozen(handle, frozen))
     }
 
+    /// Applique `SET_SPEED_LIMIT` (ADR-211 D6, CAP-107) : la borne linéaire de chaque corps de l'assembly, dans la
+    /// grappe qui la porte. Rend faux pour une assembly inconnue ou une valeur hors domaine.
+    pub fn set_speed_limit(&mut self, handle: Handle, max_linear: f32) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_assembly_speed_limit(handle, max_linear))
+    }
+
+    /// Applique `SET_ASSEMBLY_VELOCITY` (ADR-211 D10, CAP-114) dans la grappe qui porte l'assembly.
+    pub fn set_assembly_velocity(
+        &mut self,
+        handle: Handle,
+        linear: Option<Vec3>,
+        angular: Option<Vec3>,
+    ) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_assembly_velocity(handle, linear, angular))
+    }
+
     /// Applique `SET_ASSEMBLY_POSE` (ADR-168, précision 6c-C2) : chaque corps **cinématique** de l'assembly dont
     /// le node figure reçoit sa pose monde pour le pas suivant, ramenée au repère local par l'origine flottante. Un corps
     /// simulé n'est jamais déplacé ; une pose non finie, un node absent sont ignorés.

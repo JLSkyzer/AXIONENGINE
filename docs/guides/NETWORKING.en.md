@@ -74,6 +74,13 @@ then on every change, within the player's bandwidth; a message replaces the prev
 there are none left. The client's predicted world carries its fluid volumes with them, rereading them on every change;
 an absent type keeps the density its type declares, the same on both sides. Disconnecting forgets them.
 
+An entry's **linear velocity** travels as three `i16` at a step of 300/32,767 m/s (9.2 mm/s), as long as no component
+leaves ±300 m/s. Beyond — a plane, a missile, a spacecraft (CAP-107, [ADR-211](../decisions/ADR-211.md) D7, protocol 32,
+descriptor 22) —, its x step carries the mark −32,768 (which clamping never produces) and its
+three components follow as `f32`: 12 more bytes for that entry only. The interpolation and extrapolation of other clients take that whole velocity. An assembly's
+**effective top speed** goes in its entity data; the driver's predicted world receives it through `SET_SPEED_LIMIT`
+and bounds its vehicle as the server does.
+
 ### Per-seat variables
 
 From schema 7, a variable declares `"scope": "seat"` to have **one value per seat** — each place's radio, the

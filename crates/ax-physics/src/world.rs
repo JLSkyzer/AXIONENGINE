@@ -3207,6 +3207,106 @@ impl PhysicsWorld {
         }
         self.velocity_limits
             .insert(id, (max_linear.max(0.0), max_angular.max(0.0)));
+        self.raise_solver_speed_cap(max_linear);
+    }
+
+    /// Relève le plafond interne du solveur de `rapier` à `max_linear` m/s s'il est plus bas (ADR-211 D6, CAP-107).
+    ///
+    /// `rapier` borne toute vitesse linéaire à la fin de chaque sous-pas de son solveur, 400 m/s par défaut
+    /// (`normalized_max_linear_velocity`), en deçà de R-180 réglée : sans ce relèvement, aucune borne au-delà de 400 m/s
+    /// n'aurait d'effet. Le plafond ne redescend jamais ; R-180, appliquée par AXION après chaque sous-pas, reste la
+    /// borne de chaque corps. Un monde dont aucune borne ne dépasse 400 m/s garde le défaut de `rapier`, bit pour bit.
+    pub(crate) fn raise_solver_speed_cap(&mut self, max_linear: f32) {
+        let params = &mut self.inner.integration_parameters;
+        if max_linear.is_finite() && max_linear > params.normalized_max_linear_velocity {
+            params.normalized_max_linear_velocity = max_linear;
+        }
+    }
+
+    /// Fixe la borne linéaire de chaque corps d'une assembly (ADR-211 D6, `SET_SPEED_LIMIT`, CAP-107), en m/s ; leur
+    /// borne angulaire (R-180) est gardée, et rien ne se réveille. La borne suit un corps qui change de grappe
+    /// (`world/transfer.rs`).
+    ///
+    /// Rend faux, sans rien changer, pour une valeur non finie, nulle ou négative, ou une assembly sans corps ici.
+    pub fn set_assembly_speed_limit(&mut self, assembly: Handle, max_linear: f32) -> bool {
+        if !(max_linear.is_finite() && max_linear > 0.0) {
+            return false;
+        }
+        let Some(members) = self.members.get(&handle_key(assembly)) else {
+            return false;
+        };
+        for &id in members {
+            let angular = self
+                .velocity_limits
+                .get(&id)
+                .map_or(DEFAULT_MAX_ANGULAR_VEL, |&(_, angular)| angular);
+            self.velocity_limits.insert(id, (max_linear, angular));
+        }
+        self.raise_solver_speed_cap(max_linear);
+        true
+    }
+
+    /// Impose la vitesse d'une assembly (ADR-211 D10, `SET_ASSEMBLY_VELOCITY`, CAP-114), en repère monde : `linear` est
+    /// celle du corps racine (le premier de l'assembly), `angular` la rotation de l'ensemble ; ce qui vaut `None` garde la
+    /// valeur du corps racine. Chaque corps dynamique reçoit le mouvement rigide qui en découle, `v + ω × r` (`r` de
+    /// centre de masse à centre de masse), borné par ses limites (R-180), et se réveille. Un corps figé ou cinématique
+    /// n'est pas touché.
+    ///
+    /// Rend faux, sans rien changer, pour une valeur non finie ou une assembly sans corps ici.
+    pub fn set_assembly_velocity(
+        &mut self,
+        assembly: Handle,
+        linear: Option<Vec3>,
+        angular: Option<Vec3>,
+    ) -> bool {
+        if linear.is_some_and(|v| !v.is_finite()) || angular.is_some_and(|w| !w.is_finite()) {
+            return false;
+        }
+        let Some(members) = self.members.get(&handle_key(assembly)).cloned() else {
+            return false;
+        };
+        let Some(root) = members
+            .first()
+            .and_then(|root| self.inner.bodies.get(root.handle()))
+        else {
+            return false;
+        };
+        let centre = root.mass_properties().world_com;
+        let linear = linear.unwrap_or_else(|| root.linvel());
+        let angular = angular.unwrap_or_else(|| root.angvel());
+        for id in members {
+            let (max_linear, max_angular) = self.velocity_limits(id);
+            if self.forced_sleep.contains_key(&id) && !self.is_safe_held(id) {
+                self.end_forced_sleep(id);
+            }
+            let Some(body) = self.inner.bodies.get_mut(id.handle()) else {
+                continue;
+            };
+            if !body.is_dynamic() {
+                continue;
+            }
+            let mut v = linear + angular.cross(body.mass_properties().world_com - centre);
+            if v.length() > max_linear {
+                v *= max_linear / v.length();
+            }
+            let mut w = angular;
+            if w.length() > max_angular {
+                w *= max_angular / w.length();
+            }
+            body.set_linvel(v, true);
+            body.set_angvel(w, true);
+        }
+        true
+    }
+
+    /// Les bornes de vitesse d'un corps (R-180), linéaire en m/s et angulaire en rad/s : celles de sa description, de
+    /// `SET_SPEED_LIMIT`, ou les défauts.
+    #[must_use]
+    pub fn velocity_limits(&self, id: BodyId) -> (f32, f32) {
+        self.velocity_limits
+            .get(&id)
+            .copied()
+            .unwrap_or((DEFAULT_MAX_LINEAR_VEL, DEFAULT_MAX_ANGULAR_VEL))
     }
 
     /// Nombre cumulé de clamps journalisés (R-180), après le débit d'au plus un
@@ -4858,6 +4958,110 @@ mod tests {
 
     fn monde() -> PhysicsWorld {
         PhysicsWorld::new(PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration valide"))
+    }
+
+    /// Lance une bille en vol libre, sans gravité, de `elan` m/s de plus, et rend sa vitesse après un pas : celle que
+    /// la borne lui laisse.
+    fn vitesse_apres_un_elan(world: &mut PhysicsWorld, id: BodyId, elan: f32) -> f32 {
+        let masse = world.body_mass(id).expect("corps");
+        world.apply_impulse(id, Vec3::new(masse * elan, 0.0, 0.0), Vec3::ZERO, false);
+        let lancee = world.velocity(id).expect("corps").length();
+        let pas = world.advance(1.0 / 60.0);
+        let vitesse = world.velocity(id).expect("corps").length();
+        eprintln!("élan {elan} : masse {masse}, lancée {lancee}, {pas} pas, vitesse {vitesse}");
+        vitesse
+    }
+
+    #[test]
+    fn adr211_d10_imposer_la_vitesse_d_une_assembly_respecte_ses_bornes() {
+        let mut world = monde();
+        world.set_gravity(Vec3::ZERO);
+        let id = world
+            .add_body(
+                BodyKind::Dynamic,
+                Vec3::ZERO,
+                Quat::IDENTITY,
+                Shape::Ball { radius: 0.5 },
+            )
+            .expect("corps");
+        let assembly = Handle::new(6, 1);
+        world.set_body_identity(id, assembly, 0);
+        assert!(world.set_assembly_velocity(assembly, Some(Vec3::new(12.0, 0.0, -5.0)), None));
+        assert_eq!(world.velocity(id), Some(Vec3::new(12.0, 0.0, -5.0)));
+        assert!(world.set_assembly_velocity(assembly, None, Some(Vec3::new(0.0, 2.0, 0.0))));
+        assert_eq!(
+            world.velocity(id),
+            Some(Vec3::new(12.0, 0.0, -5.0)),
+            "la linéaire gardée"
+        );
+        assert_eq!(world.angular_velocity(id), Some(Vec3::new(0.0, 2.0, 0.0)));
+        // Le plafond : 300 m/s par défaut (R-180), puis la vitesse maximale réglée.
+        assert!(world.set_assembly_velocity(assembly, Some(Vec3::new(1000.0, 0.0, 0.0)), None));
+        assert!((world.velocity(id).expect("corps").length() - 300.0).abs() < 1.0e-3);
+        assert!(world.set_assembly_speed_limit(assembly, 50.0));
+        assert!(world.set_assembly_velocity(assembly, Some(Vec3::new(1000.0, 0.0, 0.0)), None));
+        assert!((world.velocity(id).expect("corps").length() - 50.0).abs() < 1.0e-3);
+        assert!(world.set_assembly_velocity(assembly, None, Some(Vec3::new(0.0, 500.0, 0.0))));
+        assert!(
+            (world.angular_velocity(id).expect("corps").length() - DEFAULT_MAX_ANGULAR_VEL).abs()
+                < 1.0e-3
+        );
+        // Refus : non fini, assembly inconnue.
+        assert!(!world.set_assembly_velocity(assembly, Some(Vec3::NAN), None));
+        assert!(!world.set_assembly_velocity(Handle::new(9, 1), Some(Vec3::ONE), None));
+    }
+
+    #[test]
+    fn adr211_d6_la_borne_lineaire_d_une_assembly_se_regle_a_chaud_l_angulaire_gardee() {
+        let mut world = monde();
+        world.set_gravity(Vec3::ZERO);
+        let id = world
+            .add_body(
+                BodyKind::Dynamic,
+                Vec3::ZERO,
+                Quat::IDENTITY,
+                Shape::Ball { radius: 0.5 },
+            )
+            .expect("corps");
+        let assembly = Handle::new(4, 1);
+        world.set_body_identity(id, assembly, 0);
+        // R-180 : sans réglage, 300 m/s.
+        let vitesse = vitesse_apres_un_elan(&mut world, id, 600.0);
+        assert!((vitesse - 300.0).abs() < 1.0e-2, "{vitesse}");
+        // Le plafond interne de `rapier` (400 m/s) reste le sien tant qu'aucune borne ne le dépasse.
+        assert_eq!(
+            world
+                .inner
+                .integration_parameters
+                .normalized_max_linear_velocity,
+            400.0
+        );
+        // CAP-107 : Mach 10, au-delà de la vitesse du son ; `rapier` ne la coupe plus à 400 m/s.
+        assert!(world.set_assembly_speed_limit(assembly, 3400.0));
+        assert_eq!(
+            world
+                .inner
+                .integration_parameters
+                .normalized_max_linear_velocity,
+            3400.0
+        );
+        let vitesse = vitesse_apres_un_elan(&mut world, id, 6000.0);
+        assert!((vitesse - 3400.0).abs() < 1.0e-1, "{vitesse}");
+        assert_eq!(
+            world.velocity_limits(id),
+            (3400.0, DEFAULT_MAX_ANGULAR_VEL),
+            "l'angulaire est gardée"
+        );
+        // Elle redescend aussi : le corps lancé est ramené à la nouvelle borne au pas suivant.
+        assert!(world.set_assembly_speed_limit(assembly, 50.0));
+        world.advance(1.0 / 60.0);
+        assert!((world.velocity(id).expect("corps").length() - 50.0).abs() < 1.0e-3);
+        // Une valeur hors domaine, une assembly inconnue : refusées, rien ne change.
+        assert!(!world.set_assembly_speed_limit(assembly, f32::NAN));
+        assert!(!world.set_assembly_speed_limit(assembly, 0.0));
+        assert!(!world.set_assembly_speed_limit(assembly, f32::INFINITY));
+        assert!(!world.set_assembly_speed_limit(Handle::new(9, 1), 10.0));
+        assert_eq!(world.velocity_limits(id).0, 50.0);
     }
 
     /// Un événement d'un genre et d'une assembly donnés, d'impulsion et de point donnés.

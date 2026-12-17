@@ -117,6 +117,11 @@ pub mod opcode {
     /// La consigne des moteurs de joints d'une assembly ([`super::SetJointMotors`], puis `count`
     /// [`super::JointMotorOrder`]). CAP-77, ADR-216 D3.
     pub const SET_JOINT_MOTORS: u32 = 38;
+    /// La vitesse linéaire maximale de chaque corps d'une assembly ([`super::SetSpeedLimit`]). ADR-211 D6, CAP-107.
+    pub const SET_SPEED_LIMIT: u32 = 39;
+    /// Imposer la vitesse linéaire, angulaire ou les deux d'une assembly ([`super::SetAssemblyVelocity`]). ADR-211 D10,
+    /// CAP-114.
+    pub const SET_ASSEMBLY_VELOCITY: u32 = 40;
 }
 
 /// Drapeaux d'un [`JointMotorOrder`].
@@ -178,6 +183,16 @@ pub struct JointMotorOrder {
 impl JointMotorOrder {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 20;
+}
+
+/// Ce que [`SetAssemblyVelocity`] impose, champ `flags`.
+pub mod assembly_velocity_flags {
+    /// La vitesse linéaire du corps racine.
+    pub const LINEAR: u32 = 1 << 0;
+    /// La vitesse angulaire.
+    pub const ANGULAR: u32 = 1 << 1;
+    /// Les drapeaux connus.
+    pub const ALL: u32 = LINEAR | ANGULAR;
 }
 
 /// Les formes d'un capteur déclaré, champ `shape` de [`SetSensor`] (ADR-174 D5).
@@ -775,6 +790,50 @@ pub struct SetPiloted {
 impl SetPiloted {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 16;
+}
+
+/// Payload de `SET_SPEED_LIMIT` (ADR-211 D6, CAP-107) : 16 octets. La vitesse linéaire maximale, en m/s, de chaque corps
+/// de l'assembly ; leur borne angulaire (R-180) est gardée. Rien ne se réveille. Une valeur non finie, nulle ou négative
+/// est refusée (compte `sanitized`) : Java l'a déjà refusée et nommée.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetSpeedLimit {
+    /// L'assembly.
+    pub handle: Handle,
+    /// La vitesse linéaire maximale, en m/s.
+    pub max_linear: f32,
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl SetSpeedLimit {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+}
+
+/// Payload de `SET_ASSEMBLY_VELOCITY` (ADR-211 D10, CAP-114) : 40 octets. Impose, en repère monde, la vitesse linéaire du
+/// corps racine (m/s) et la vitesse angulaire (rad/s) de l'assembly, selon `flags` ; ce qui n'est pas imposé garde sa
+/// valeur. Chaque corps dynamique de l'assembly reçoit le mouvement rigide qui en découle, `v + ω × r`, borné par ses
+/// limites de R-180 (la vitesse maximale effective d'ADR-211 comprise), et se réveille. Une valeur non finie, ou des
+/// drapeaux inconnus ou nuls, sont refusés (compte `sanitized`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetAssemblyVelocity {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Ce qui est imposé, voir [`assembly_velocity_flags`].
+    pub flags: u32,
+    /// La vitesse linéaire du corps racine, en m/s.
+    pub linear: [f32; 3],
+    /// La vitesse angulaire, en rad/s.
+    pub angular: [f32; 3],
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl SetAssemblyVelocity {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 40;
 }
 
 /// Payload de `SET_FROZEN` (ADR-183 D3) : 16 octets. Une assembly figée est cinématique : rien ne la pousse, elle
@@ -1572,6 +1631,16 @@ mod tests {
         assert_eq!(opcode::SET_FROZEN, 33);
         assert_eq!(size_of::<SetFrozen>(), SetFrozen::BYTES);
         assert_eq!(offset_of!(SetFrozen, frozen), 8);
+        // ADR-211 D6 : SET_SPEED_LIMIT, 16 octets.
+        assert_eq!(opcode::SET_SPEED_LIMIT, 39);
+        assert_eq!(size_of::<SetSpeedLimit>(), SetSpeedLimit::BYTES);
+        assert_eq!(offset_of!(SetSpeedLimit, max_linear), 8);
+        // ADR-211 D10 : SET_ASSEMBLY_VELOCITY, 40 octets.
+        assert_eq!(opcode::SET_ASSEMBLY_VELOCITY, 40);
+        assert_eq!(size_of::<SetAssemblyVelocity>(), SetAssemblyVelocity::BYTES);
+        assert_eq!(offset_of!(SetAssemblyVelocity, flags), 8);
+        assert_eq!(offset_of!(SetAssemblyVelocity, linear), 12);
+        assert_eq!(offset_of!(SetAssemblyVelocity, angular), 24);
         assert_eq!(opcode::SET_PILOTED, 34);
         assert_eq!(size_of::<SetPiloted>(), SetPiloted::BYTES);
         assert_eq!(offset_of!(SetPiloted, piloted), 8);

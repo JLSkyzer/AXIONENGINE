@@ -367,6 +367,13 @@ Torques are **per wheel**, in N·m. The "front" brake applies to wheels ahead of
 | `downforce_front`, `downforce_rear` | 0, 0 | downforce per axle: `½ · 1.225 · k · v²` (`k` reads as a coefficient × area) |
 | `surfaces[]` | none | lifting surfaces: `node`, `area` (> 0), `cl`, `cd`; the normal is the node's `+Y` |
 
+**Its top speed** (schema 16, [ADR-211](../../decisions/ADR-211.md)): `"physics": { "max_speed": 680 }`, in m/s; without
+it, 300 m/s. Also declare what your craft is, `"category": { "type": "air", "subtype": "jet" }`: free words (`land`,
+`air`, `water`, `space`, `car`, `plane`…) that change nothing in the engine, but under which a server administrator sets
+the speed of every craft of a type (`[vehicle_speeds]`, see `CONFIGURATION.en.md`). A mod can force it with
+`Assembly.forceMaxSpeed`, and the dimension's cap (680 m/s when unset) bounds everything: see `PHYSICS.en.md`, "Top
+speed".
+
 ## 8. Seats, commands, variables
 
 | `seats[]` | When absent | What it is |

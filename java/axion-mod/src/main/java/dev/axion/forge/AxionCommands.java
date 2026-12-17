@@ -1275,6 +1275,9 @@ final class AxionCommands {
         // ADR-214 D1 : l'environnement, chaque champ avec sa source, et ce que dit chaque source.
         lines.addAll(dev.axion.diag.DimensionReport.environment(runtime.environments().setting(dimension),
                 runtime.environments().layersOf(dimension), runtime.defaultGravity()));
+        // ADR-211 D8 : le plafond de vitesse de la dimension, et ce qu'en dit chaque source.
+        lines.addAll(dev.axion.diag.DimensionReport.speedCap(runtime.speedCaps().cap(dimension),
+                runtime.speedCaps().layersOf(dimension)));
         return send(source, lines);
     }
 
@@ -1284,10 +1287,14 @@ final class AxionCommands {
             return 0;
         }
         String dimension = assembly.level().dimension().location().toString();
-        return send(source, dev.axion.diag.DimensionReport.info(assembly.definitionId(), dimension,
-                assembly.distanceScale(), runtime.distanceScales().setting(dimension),
+        List<String> lines = new java.util.ArrayList<>(dev.axion.diag.DimensionReport.info(assembly.definitionId(),
+                dimension, assembly.distanceScale(), runtime.distanceScales().setting(dimension),
                 runtime.clusters(dimension).clusterOf(AssemblyRuntime.handleIndexOf(assembly),
                         AssemblyRuntime.GENERATION)));
+        // ADR-211 D8 : sa vitesse maximale effective, sa source et ses causes.
+        lines.addAll(dev.axion.diag.DimensionReport.speed(assembly.speedLimit(runtime.vehicleSpeeds(),
+                runtime.speedCaps().cap(dimension).metresPerSecond()), assembly.speedCategory()));
+        return send(source, lines);
     }
 
     private static int sources(CommandSourceStack source, Entity target, String prefix) {

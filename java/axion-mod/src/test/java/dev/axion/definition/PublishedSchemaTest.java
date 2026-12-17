@@ -368,6 +368,35 @@ class PublishedSchemaTest {
     }
 
     @Test
+    @DisplayName("T-284 : docs/schema/definition-16.json est le rendu exact du schéma 16 (ADR-211)")
+    void schemaSeizePublieAJour() throws IOException {
+        Path file = property("axion.schema16.file");
+        String rendu = SchemaExport.render(16);
+
+        if (Boolean.getBoolean("axion.schema.update")) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, rendu, StandardCharsets.UTF_8);
+        }
+
+        assertTrue(Files.isReadable(file), () -> "schéma publié absent : " + file);
+        String publie = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
+        assertEquals(rendu, publie,
+                "le schéma 16 publié a divergé du validateur ; le régénérer avec :\n"
+                        + "  ./gradlew :axion-mod:test --tests dev.axion.definition.PublishedSchemaTest"
+                        + " -Daxion.schema.update=true");
+        String quinze = SchemaExport.render(15);
+        assertTrue(rendu.contains("\"category\""), "le schéma 16 porte la catégorie");
+        assertFalse(quinze.contains("\"category\""), "le schéma 15 ne la connaît pas");
+        assertTrue(physique(rendu).has("max_speed"), "le schéma 16 porte la vitesse maximale");
+        assertFalse(physique(quinze).has("max_speed"), "le schéma 15 ne la connaît pas");
+    }
+
+    private static JsonObject physique(String schema) {
+        return JsonParser.parseString(schema).getAsJsonObject().getAsJsonObject("properties")
+                .getAsJsonObject("physics").getAsJsonObject("properties");
+    }
+
+    @Test
     @DisplayName("ADR-171 D2 : au schéma 6 un socket est un objet qui nomme ses types ; au schéma 5, un nom")
     void contraintesDuSchemaSix() {
         JsonObject six = JsonParser.parseString(SchemaExport.render(6)).getAsJsonObject()

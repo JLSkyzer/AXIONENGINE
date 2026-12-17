@@ -206,16 +206,20 @@ final class SchemaOne {
     /** Le schéma 15 : le 14, l'assiette d'une vue (ADR-209), l'air (ADR-214) et les moteurs commandés (ADR-216). */
     static final SchemaNode ROOT_FIFTEEN = root(15);
 
+    /** Le schéma 16 (ADR-211) : le 15, la catégorie d'une assembly et sa vitesse maximale. */
+    static final SchemaNode ROOT_SIXTEEN = root(16);
+
 
     private SchemaOne() {}
 
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 15
+     * @param version de 1 à 16
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 16 -> ROOT_SIXTEEN;
             case 15 -> ROOT_FIFTEEN;
             case 14 -> ROOT_FOURTEEN;
             case 13 -> ROOT_THIRTEEN;
@@ -282,6 +286,14 @@ final class SchemaOne {
                     .req("joints", new Arr(refers(NameCategory.JOINT), 2, 2, true))
                     .req("ratio", number())
                     .build(), Couplings.MAX));
+        }
+        if (version >= DefinitionRegistry.SCHEMA_SIXTEEN) {
+            // ADR-211 D2 : le type et le sous-type de l'assembly, des mots sans sens pour le moteur ; le fichier de
+            // l'administrateur y cherche la vitesse maximale (D3).
+            root.opt("category", obj()
+                    .req("type", new Text(new TextRule.Word()))
+                    .opt("subtype", new Text(new TextRule.Word()))
+                    .build());
         }
         if (version >= DefinitionRegistry.SCHEMA_TWELVE) {
             // ADR-204 D2 : seize propulseurs au plus ; ce que chaque entraînement admet, et ce qu'ils exigent du véhicule, se
@@ -446,7 +458,7 @@ final class SchemaOne {
             // §10.4, ADR-151 D2 : les corps d'une assembly se touchent entre eux.
             physics.opt("self_collision", bool());
         }
-        return physics
+        physics
                 // DM-08 (ADR-130) : masse déclarée dans [0.001, 1e6] kg comme celle d'une part,
                 // amortissements positifs ou nuls ; une valeur hors domaine se refuse ici, avec son
                 // chemin, plutôt qu'à la frontière.
@@ -454,7 +466,12 @@ final class SchemaOne {
                 .opt("center_of_mass", vec3())
                 .opt("linear_damping", new Num(0, Double.POSITIVE_INFINITY, false, false))
                 .opt("angular_damping", new Num(0, Double.POSITIVE_INFINITY, false, false))
-                .opt("ccd", bool())
+                .opt("ccd", bool());
+        if (version >= DefinitionRegistry.SCHEMA_SIXTEEN) {
+            // ADR-211 D2, CAP-107 : la vitesse maximale que le mod donne à son engin, en m/s ; 300 sans (R-180).
+            physics.opt("max_speed", new Num(0, dev.axion.api.physics.SpeedLimit.MAX, true, false));
+        }
+        return physics
                 // R-980 : groupes désignés par nom — un réservé, ou l'identifiant d'un groupe tiers
                 // (axion:collision_group, ADR-132 A1). Le schéma juge la forme, le registre
                 // l'existence ; un nom inconnu se refuse avec son chemin, jamais ignoré.

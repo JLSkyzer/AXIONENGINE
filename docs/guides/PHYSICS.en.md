@@ -564,6 +564,55 @@ charge_origine`, three runs: the figures give an order of magnitude, not a budge
 A cluster rebases at most once per 1,024 blocks travelled: at 680 m/s, every 1.5 s (computed). A rebase at 5,000
 bodies, 2 ms, is therefore an average overhead of about 0.07 ms per tick (computed).
 
+## Top speed
+
+Each body has a top linear speed (R-180): beyond it, the native core brings it back to the bound, sets the `CLAMPED`
+flag and logs it at most once a minute. It can be set (CAP-107, [ADR-211](../decisions/ADR-211.md)), from Mach 1 to
+Mach 10 and beyond; it bounds the **real speed**, never the speed in blocks that the distance scale divides. The
+angular bound (100 rad/s) does not change.
+
+Four sources, from weakest to strongest:
+
+1. **the definition**: `"physics": { "max_speed": 680 }`, in m/s (schema 16); without it, 300 m/s;
+2. **the administrator's file**, `axion-server-overrides.toml`, per type and per subtype:
+
+   ```toml
+   [vehicle_speeds]
+   land = 90
+   "land/truck" = 30   # the subtype wins over its type
+   ```
+
+   The type and subtype are those the definition declares, `"category": { "type": "land", "subtype": "truck" }`
+   (schema 16): words of `[a-z0-9_]`, 1 to 32 characters, prefixed by a namespace when needed (`mymod:hover`). AXION
+   gives them no meaning; the customary words are `land`, `air`, `water`, `space`, and subtypes such as `car`,
+   `truck`, `motorcycle`, `tracked`, `plane`, `helicopter`, `jet`, `boat`, `submarine`, `missile`;
+3. **a mod, through the API**: `assembly.forceMaxSpeed("mymod:limiter", 30.0)`, removed by
+   `releaseMaxSpeed("mymod:limiter")`. A cause forces one value; with several causes, **the smallest wins**, whatever
+   the order of the calls. The value is saved with the assembly (`axion:vmax`);
+4. **the dimension's cap**, which nobody exceeds: 680 m/s when unset. It is set like the distance scale: the
+   `max_speed` key of a `[dimensions."<ns>:<path>"]` table of the server file, which wins, then
+   `physics().setDimensionSpeedCap(dimension, OptionalDouble.of(30_000))` from the dimension's mod, then its data file
+   at schema 2 (`{"schema": 2, "max_speed": 30000}`). AXION does not guess that a dimension is a space one: the
+   dimension declares its cap.
+
+The first three replace one another: the strongest present one gives the value, even a larger one (a file allowing
+planes 900 m/s raises the plane that declared 250). The cap bounds without ever raising. Every value is in m/s, within
+]0; 299,792,458]; a value out of that domain is refused and named.
+
+`assembly.speedLimit()` returns the effective value, its source and, on the server, the causes;
+`physics().dimensionSpeedCap(level)` the cap and its source. `/axion info <target>` tells the effective speed, its
+source, the category and the causes; `/axion dimension` the cap and what each of its sources says.
+
+The client receives the effective value (entity data): its predicted world bounds the vehicle as the server does. A
+speed beyond 300 m/s travels whole in the snapshot (see `NETWORKING.en.md`).
+
+### What is measured at high speed
+
+Measured on 2026-12-17 (desktop PC, shared machine, `cargo run --release -p ax-physics --example vitesse_haute`): a
+0.5-block ball shot at a one-block slab does not go through it from 100 to 3,400 m/s, with AXION's automatic CCD as
+with declared CCD; at 10,000 m/s, it ends up through it. A dimension cap beyond Mach 10 is set knowing this. The rest —
+other shapes, precision, terrain loading — is said unmeasured in [ADR-211](../decisions/ADR-211.md).
+
 ## Degradation
 
 The FM-21 governor judges the **p95** of the step duration over 100-tick windows, never a

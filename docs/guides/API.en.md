@@ -85,6 +85,15 @@ A controller, for its part, acts on every simulation tick. The witness addon's s
 --8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleSpeedLimiter.java:register"
 ```
 
+## Finding an assembly, imposing its velocity
+
+On the server (R-1755), `AxionApi.get().assemblies().byId(uuid)` finds a loaded assembly by its `id()`, in any world,
+and `all(level)` lists those of a world (CAP-114, [ADR-211](../decisions/ADR-211.md) D10).
+`assembly.setLinearVelocity(velocity)` and `setAngularVelocity(rotation)` impose its velocity on the next step, in world
+frame; it stays bounded by `assembly.speedLimit()` — the effective top speed, which `forceMaxSpeed(cause, m/s)` sets on
+behalf of a mod (see `PHYSICS.en.md`, "Top speed") — and by 100 rad/s for rotation. Players receive it in the next
+snapshot.
+
 ## Listing your vehicles in your own tab
 
 AXION already shows every loaded vehicle in its "AXION vehicles" tab. A mod that wants them together with its other items
@@ -217,11 +226,14 @@ Physics queries.
 |---|---|---|---|
 | `DimensionEnvironment` | record | `@Experimental` | The environment of a dimension (CAP-83, ADR-214): its gravity, wind and air, each field optional. |
 | `DimensionEnvironmentSetting` | record | `@Experimental` | The environment in force in a dimension, and the source of each of its fields. |
+| `DimensionSpeedCap` | record | `@Experimental` | The speed cap in force in a dimension, and the source that set it (CAP-107, ADR-211). |
 | `DistanceScale` | record | `@Experimental` | The distance scale of a dimension (CAP-113, ADR-207): what a craft far from everything covers in blocks is its real speed divided by the scale. |
 | `DistanceScaleSetting` | record | `@Experimental` | The distance scale in force in a dimension, and the source that set it. |
+| `FluidDensitySetting` | record | `@Experimental` | The density in force for a fluid type, and the source that set it (ADR-213). |
 | `PhysicsService` | interface | `@Experimental` | A mod's physics queries against assemblies. |
 | `RayExclusion` | enum | `@Experimental` | What a ray goes through when it excludes an assembly. |
 | `RayHit` | record | `@Experimental` | What a ray hit. |
+| `SpeedLimit` | record | `@Experimental` | The effective top speed of an assembly, and the source that gives it (CAP-107, ADR-211). |
 
 ### `dev.axion.api.hud`
 

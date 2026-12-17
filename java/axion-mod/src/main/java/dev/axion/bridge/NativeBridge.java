@@ -31,7 +31,9 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 61 depuis la densité propre à chaque fluide (ADR-213 D3) : les boîtes de
+     * {@code E-1002}. 62 depuis la vitesse maximale réglable (ADR-211 D6, CAP-107), opcode {@code SET_SPEED_LIMIT},
+     * et les vitesses imposées par l'API (ADR-211 D10, CAP-114), opcode {@code SET_ASSEMBLY_VELOCITY} ;
+     * 61 depuis la densité propre à chaque fluide (ADR-213 D3) : les boîtes de
      * {@code SET_WORLD_FLUID} portent sept {@code float}, la masse volumique en septième ; 60 depuis les joints
      * commandés (ADR-216) : {@code SET_JOINT_MOTORS}, {@code JointState} de 40 octets ({@code SIM_OUT} au schéma 16)
      * et le bloc d'état 10 ; 59 depuis l'air d'une dimension (ADR-214 D1) : {@code SetDimensionEnv} de 64 octets,
@@ -85,7 +87,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 61;
+    public static final int EXPECTED_ABI_VERSION = 62;
 
     /** Succès. */
     public static final int OK = 0;

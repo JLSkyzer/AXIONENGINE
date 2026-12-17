@@ -111,6 +111,8 @@ public final class ClientPrediction {
     /** Les derniers paramètres envoyés au monde prédit (ADR-168 D6) ; {@code null} avant le premier envoi. */
     private static float[] sentFields;
     private static float[] sentGears;
+    /** La vitesse maximale effective envoyée au monde prédit (ADR-211 D7), en m/s ; NaN avant le premier envoi. */
+    private static float sentSpeedLimit = Float.NaN;
     /** Les contrôleurs du véhicule prédit (ADR-168 D6, CAP-40). */
     private static dev.axion.entity.PredictedControl control;
     /** Le bloc d'état de la fin du tick précédent : celui du dernier pas, ou celui du serveur juste restauré. */
@@ -526,6 +528,7 @@ public final class ClientPrediction {
     private static void forgetBodyState() {
         sentFields = null;
         sentGears = null;
+        sentSpeedLimit = Float.NaN;
         stateBefore = null;
         resultBefore = null;
         settled = null;
@@ -1269,6 +1272,13 @@ public final class ClientPrediction {
      */
     private static SimCommandStream parameters() {
         SimCommandStream out = new SimCommandStream();
+        // ADR-211 D7 : la vitesse maximale effective que le serveur a annoncée borne le véhicule prédit comme le sien ;
+        // le monde prédit ne connaît sinon que celle de la definition.
+        float speedLimit = vehicle.announcedSpeedLimit();
+        if (Float.compare(speedLimit, sentSpeedLimit) != 0) {
+            out.setSpeedLimit(world.handle(), PredictedWorld.GENERATION, speedLimit);
+            sentSpeedLimit = speedLimit;
+        }
         double[] values = tickVariables();
         dev.axion.entity.AssemblyParameters table = vehicle.predictedParameters(values);
         if (table == null) {

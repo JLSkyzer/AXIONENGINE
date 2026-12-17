@@ -265,6 +265,12 @@ public final class AxionForgeEntrypoint {
             return;
         }
         runtime.onServerDistanceScales(overrides.dimensions());
+        // ADR-211 D3, D5 : le plafond de vitesse de chaque dimension et la vitesse par type, du même fichier.
+        runtime.onServerSpeeds(overrides.speedCaps(), overrides.vehicleSpeeds());
+        overrides.speedCaps().forEach((id, cap) -> applied.add("dimensions.\"" + id + "\" : plafond de vitesse "
+                + cap + " m/s"));
+        overrides.vehicleSpeeds().forEach((key, speed) -> applied.add("vehicle_speeds.\"" + key + "\" : " + speed
+                + " m/s"));
         overrides.dimensions().forEach((id, scale) -> applied.add("dimensions.\"" + id + "\" : échelle des distances "
                 + scale.scale() + " sur " + scale.axes().name().toLowerCase(java.util.Locale.ROOT) + ", fondu de "
                 + scale.near() + " à " + scale.far() + " blocs"));

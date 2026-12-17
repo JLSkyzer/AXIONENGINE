@@ -369,6 +369,13 @@ Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roue
 | `downforce_front`, `downforce_rear` | 0, 0 | appui par essieu : `½ · 1,225 · k · v²` (`k` s'entend comme un coefficient × surface) |
 | `surfaces[]` | aucune | surfaces portantes : `node`, `area` (> 0), `cl`, `cd` ; la normale est le `+Y` du node |
 
+**Sa vitesse maximale** (schéma 16, [ADR-211](../../decisions/ADR-211.md)) : `"physics": { "max_speed": 680 }`, en m/s ;
+sans elle, 300 m/s. Déclarez aussi ce qu'est votre engin, `"category": { "type": "air", "subtype": "jet" }` : des mots
+libres (`land`, `air`, `water`, `space`, `car`, `plane`…) qui ne changent rien au moteur, mais où l'administrateur
+d'un serveur règle la vitesse de tous les engins d'un type (`[vehicle_speeds]`, voir `CONFIGURATION.md`). Un mod peut
+la forcer par `Assembly.forceMaxSpeed`, et le plafond de la dimension (680 m/s sans réglage) borne tout : voir
+`PHYSICS.md`, « La vitesse maximale ».
+
 ## 8. Les sièges, les commandes, les variables
 
 | `seats[]` | Sans déclaration | Ce que c'est |

@@ -70,6 +70,9 @@ final class AssemblyTags {
      */
     static final String FREEZE_CAUSES = "axion:freeze_causes";
 
+    /** Les vitesses maximales forcées par l'API (ADR-211 D4) : une table cause → m/s ; absente sans elles. */
+    static final String FORCED_SPEEDS = "axion:vmax";
+
     /** Le carburant et la batterie (ADR-176 D3) : {@code {fuel, battery}}, en {@code double}. */
     static final String ENERGY = "axion:energy";
 
@@ -475,6 +478,51 @@ final class AssemblyTags {
         } else {
             stored.remove(LOD_BIAS);
         }
+    }
+
+    /**
+     * {@return les vitesses forcées gardées (ADR-211 D4)} Un NBT ne fait pas foi (obligation 3.13) : une cause mal formée
+     * ou une vitesse hors domaine se lit comme l'absence, et {@code problem} la nomme. La clé reste inconnue d'une
+     * version d'avant, qui la garde telle quelle (R-1710).
+     *
+     * @param stored les clés gardées
+     * @param problem reçoit ce qui n'a pas pu être lu
+     */
+    static dev.axion.entity.ForcedSpeeds forcedSpeeds(CompoundTag stored, java.util.function.Consumer<String> problem) {
+        dev.axion.entity.ForcedSpeeds speeds = new dev.axion.entity.ForcedSpeeds();
+        if (!stored.contains(FORCED_SPEEDS)) {
+            return speeds;
+        }
+        if (!stored.contains(FORCED_SPEEDS, Tag.TAG_COMPOUND)) {
+            problem.accept(FORCED_SPEEDS + " n'est pas une table cause → m/s : aucune vitesse forcée");
+            return speeds;
+        }
+        CompoundTag table = stored.getCompound(FORCED_SPEEDS);
+        for (String cause : new java.util.TreeSet<>(table.getAllKeys())) {
+            double value = table.contains(cause, Tag.TAG_ANY_NUMERIC) ? table.getDouble(cause) : Double.NaN;
+            try {
+                speeds.force(cause, value);
+            } catch (IllegalArgumentException refusal) {
+                problem.accept(FORCED_SPEEDS + "." + cause + " ignorée : " + refusal.getMessage());
+            }
+        }
+        return speeds;
+    }
+
+    /**
+     * Écrit les vitesses forcées ; sans elles, la clé est retirée.
+     *
+     * @param stored les clés gardées
+     * @param speeds chaque cause et sa vitesse
+     */
+    static void putForcedSpeeds(CompoundTag stored, java.util.Map<String, Double> speeds) {
+        if (speeds.isEmpty()) {
+            stored.remove(FORCED_SPEEDS);
+            return;
+        }
+        CompoundTag table = new CompoundTag();
+        speeds.forEach(table::putDouble);
+        stored.put(FORCED_SPEEDS, table);
     }
 
     /**

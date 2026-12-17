@@ -80,6 +80,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-211](ADR-211.md) | La vitesse maximale réglable : quatre sources, un plafond par dimension (CAP-107) | 2026-12-17 | accepté |
 | [ADR-210](ADR-210.md) | Un être vivant pèse son volume : poussé, il ne dévie une assembly qu'à proportion des masses (R-614, R-717) | 2026-12-17 | accepté |
 | [ADR-201](ADR-201.md) | L'état des couplages : prédit, montré, et la cause d'une échelle | 2026-12-10 | accepté |
 | [ADR-188](ADR-188.md) | Joints engrenage et crémaillère, échelle d'une definition (CAP-34) | 2026-12-02 | accepté |

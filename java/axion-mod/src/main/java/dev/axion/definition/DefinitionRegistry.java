@@ -101,6 +101,9 @@ public final class DefinitionRegistry {
      */
     public static final int SCHEMA_FIFTEEN = 15;
 
+    /** Schéma 16 (ADR-211) : la catégorie d'une assembly, {@code category}, et sa vitesse maximale, {@code physics.max_speed}. */
+    public static final int SCHEMA_SIXTEEN = 16;
+
     /** Espace de noms d'une {@code ResourceLocation}. */
     static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
 
@@ -653,13 +656,15 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_TWELVE)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_THIRTEEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_FOURTEEN)) != 0
-                && number.compareTo(BigDecimal.valueOf(SCHEMA_FIFTEEN)) != 0) {
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_FIFTEEN)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_SIXTEEN)) != 0) {
             throw DefinitionException.unknownSchema(
                     "$.schema", "version " + number.toPlainString() + " inconnue, seules "
                             + SCHEMA + ", " + SCHEMA_TWO + ", " + SCHEMA_THREE + ", " + SCHEMA_FOUR + ", " + SCHEMA_FIVE
                             + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
                             + ", " + SCHEMA_TEN + ", " + SCHEMA_ELEVEN + ", " + SCHEMA_TWELVE + ", "
-                            + SCHEMA_THIRTEEN + ", " + SCHEMA_FOURTEEN + " et " + SCHEMA_FIFTEEN + " sont lues");
+                            + SCHEMA_THIRTEEN + ", " + SCHEMA_FOURTEEN + ", " + SCHEMA_FIFTEEN + " et " + SCHEMA_SIXTEEN
+                            + " sont lues");
         }
         return number.intValueExact();
     }

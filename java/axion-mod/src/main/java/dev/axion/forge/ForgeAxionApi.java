@@ -226,6 +226,39 @@ public final class ForgeAxionApi implements AxionApi {
                     .stream().map(entity -> (Assembly) new View(entity)).toList();
             return found;
         }
+
+        @Override
+        public Optional<Assembly> byId(java.util.UUID id) {
+            java.util.Objects.requireNonNull(id, "id");
+            AuthoritativeThread.require();
+            net.minecraft.server.MinecraftServer server =
+                    net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+            if (server == null) {
+                throw new IllegalStateException("byId : pas de serveur (R-1755)");
+            }
+            for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
+                if (level.getEntity(id) instanceof AxionEntity entity && !entity.isRemoved()) {
+                    return Optional.of(new View(entity));
+                }
+            }
+            return Optional.empty();
+        }
+
+        @Override
+        public Collection<Assembly> all(Level level) {
+            java.util.Objects.requireNonNull(level, "level");
+            if (!(level instanceof net.minecraft.server.level.ServerLevel server)) {
+                throw new IllegalStateException("all : les assemblies s'énumèrent au serveur (R-1755)");
+            }
+            AuthoritativeThread.require();
+            List<Assembly> found = new java.util.ArrayList<>();
+            for (net.minecraft.world.entity.Entity entity : server.getAllEntities()) {
+                if (entity instanceof AxionEntity assembly && !assembly.isRemoved()) {
+                    found.add(new View(assembly));
+                }
+            }
+            return found;
+        }
     }
 
     /**
@@ -804,6 +837,45 @@ public final class ForgeAxionApi implements AxionApi {
         @Override
         public double distanceScale() {
             return entity.distanceScale();
+        }
+
+        @Override
+        public dev.axion.api.physics.SpeedLimit speedLimit() {
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (entity.level().isClientSide() || runtime == null) {
+                return new dev.axion.api.physics.SpeedLimit(entity.announcedSpeedLimit(),
+                        dev.axion.api.physics.SpeedLimit.Source.DEFAULT, java.util.Map.of());
+            }
+            return entity.speedLimit(runtime.vehicleSpeeds(),
+                    runtime.speedCaps().cap(entity.level().dimension().location().toString()).metresPerSecond());
+        }
+
+        @Override
+        public void setLinearVelocity(Vec3 velocity) {
+            serverSide().imposeVelocity(finiteVector(velocity, "setLinearVelocity"), null);
+        }
+
+        @Override
+        public void setAngularVelocity(Vec3 velocity) {
+            serverSide().imposeVelocity(null, finiteVector(velocity, "setAngularVelocity"));
+        }
+
+        private static float[] finiteVector(Vec3 velocity, String what) {
+            java.util.Objects.requireNonNull(velocity, what);
+            if (!finite(velocity)) {
+                throw new IllegalArgumentException(what + " : composante non finie " + velocity);
+            }
+            return new float[] {(float) velocity.x, (float) velocity.y, (float) velocity.z};
+        }
+
+        @Override
+        public void forceMaxSpeed(String cause, double metresPerSecond) {
+            entity.forceMaxSpeed(cause, metresPerSecond);
+        }
+
+        @Override
+        public void releaseMaxSpeed(String cause) {
+            entity.releaseMaxSpeed(cause);
         }
 
         @Override

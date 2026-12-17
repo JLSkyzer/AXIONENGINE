@@ -78,6 +78,18 @@ public final class SimCommandStream {
     public static final int DISTANCE_AXES_HORIZONTAL = 0;
     /** Axes de {@code SET_DISTANCE_SCALE} : les trois axes. */
     public static final int DISTANCE_AXES_ALL = 1;
+    /** Opcode {@code SET_SPEED_LIMIT} (ADR-211 D6, CAP-107) : la vitesse maximale de chaque corps d'une assembly. */
+    public static final int OP_SET_SPEED_LIMIT = 39;
+    /** Taille du payload de {@code SET_SPEED_LIMIT}, en octets. */
+    public static final int SET_SPEED_LIMIT_BYTES = 16;
+    /** Opcode {@code SET_ASSEMBLY_VELOCITY} (ADR-211 D10, CAP-114) : imposer la vitesse d'une assembly. */
+    public static final int OP_SET_ASSEMBLY_VELOCITY = 40;
+    /** Taille du payload de {@code SET_ASSEMBLY_VELOCITY}, en octets. */
+    public static final int SET_ASSEMBLY_VELOCITY_BYTES = 40;
+    /** Drapeau de {@code SET_ASSEMBLY_VELOCITY} : la vitesse linéaire est imposée. */
+    public static final int ASSEMBLY_VELOCITY_LINEAR = 1;
+    /** Drapeau de {@code SET_ASSEMBLY_VELOCITY} : la vitesse angulaire est imposée. */
+    public static final int ASSEMBLY_VELOCITY_ANGULAR = 2;
     /** Opcode {@code SET_FROZEN} (ADR-183 D3). */
     public static final int OP_SET_FROZEN = 33;
     /** Taille du payload de {@code SET_FROZEN}, en octets. */
@@ -1445,6 +1457,56 @@ public final class SimCommandStream {
         command.putFloat(near);
         command.putFloat(far);
         command.putInt(allAxes ? DISTANCE_AXES_ALL : DISTANCE_AXES_HORIZONTAL);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_SPEED_LIMIT} (ADR-211 D6, CAP-107) : la vitesse linéaire maximale de chaque corps
+     * d'une assembly, la borne angulaire de R-180 gardée. Elle ne réveille rien ; le natif refuse sans l'appliquer une
+     * valeur non finie ou qui n'est pas positive, Java l'ayant déjà refusée.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param metresPerSecond la vitesse maximale effective, en m/s
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setSpeedLimit(int handleIndex, int handleGeneration, float metresPerSecond) {
+        ByteBuffer command = beginCommand(OP_SET_SPEED_LIMIT, SET_SPEED_LIMIT_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putFloat(metresPerSecond);
+        command.putInt(0);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_ASSEMBLY_VELOCITY} (ADR-211 D10, CAP-114) : imposer la vitesse linéaire du corps
+     * racine, la vitesse angulaire, ou les deux, en repère monde ; ce qui est {@code null} garde sa valeur. Le natif borne
+     * le résultat par les limites de chaque corps (R-180, la vitesse maximale effective comprise).
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param linear la vitesse linéaire, en m/s, ou {@code null}
+     * @param angular la vitesse angulaire, en rad/s, ou {@code null}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException si les deux sont {@code null}
+     */
+    public SimCommandStream setAssemblyVelocity(int handleIndex, int handleGeneration, float[] linear, float[] angular) {
+        if (linear == null && angular == null) {
+            throw new IllegalArgumentException("setAssemblyVelocity : rien à imposer");
+        }
+        ByteBuffer command = beginCommand(OP_SET_ASSEMBLY_VELOCITY, SET_ASSEMBLY_VELOCITY_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putInt((linear != null ? ASSEMBLY_VELOCITY_LINEAR : 0) | (angular != null ? ASSEMBLY_VELOCITY_ANGULAR : 0));
+        for (float[] vector : new float[][] {linear, angular}) {
+            for (int axis = 0; axis < 3; axis++) {
+                command.putFloat(vector == null ? 0f : vector[axis]);
+            }
+        }
+        command.putInt(0);
         commands.add(command.array());
         return this;
     }

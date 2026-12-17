@@ -251,6 +251,46 @@ public interface Assembly {
     }
 
     /**
+     * {@return la vitesse maximale effective de l'assembly, sa source et, au serveur, les causes qui forcent une vitesse
+     * (CAP-107, ADR-211 D1)} Elle borne la vitesse réelle de chacun de ses corps. Au client, celle que le serveur a
+     * annoncée, de source {@link dev.axion.api.physics.SpeedLimit.Source#DEFAULT} et sans causes. Thread : quelconque.
+     */
+    default dev.axion.api.physics.SpeedLimit speedLimit() {
+        return new dev.axion.api.physics.SpeedLimit(dev.axion.api.physics.SpeedLimit.DEFAULT,
+                dev.axion.api.physics.SpeedLimit.Source.DEFAULT, java.util.Map.of());
+    }
+
+    /**
+     * Force la vitesse maximale de l'assembly au nom d'une cause (ADR-211 D4). Elle l'emporte sur la definition et sur le
+     * fichier par type de l'administrateur, jamais sur le plafond de la dimension. Une cause force au plus une valeur :
+     * la reposer la remplace. Plusieurs causes : la plus petite valeur l'emporte, quel que soit l'ordre des appels. La
+     * valeur se sauve avec l'assembly.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param cause qui force, {@code espace:chemin} en minuscules, 256 caractères au plus — d'ordinaire l'identifiant du
+     *     mod
+     * @param metresPerSecond la vitesse, en m/s, dans ]0 ; {@value dev.axion.api.physics.SpeedLimit#MAX}]
+     * @throws IllegalArgumentException si la cause est mal formée ou la vitesse hors domaine
+     * @throws IllegalStateException chez un client
+     */
+    default void forceMaxSpeed(String cause, double metresPerSecond) {
+        throw new UnsupportedOperationException("forceMaxSpeed : cette assembly ne règle pas sa vitesse maximale");
+    }
+
+    /**
+     * Retire la vitesse qu'une cause forçait (ADR-211 D4) ; sans effet si elle n'en forçait aucune.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param cause la cause
+     * @throws IllegalStateException chez un client
+     */
+    default void releaseMaxSpeed(String cause) {
+        throw new UnsupportedOperationException("releaseMaxSpeed : cette assembly ne règle pas sa vitesse maximale");
+    }
+
+    /**
      * Change l'échelle de l'instance (ADR-189) : ses longueurs — emprise, collisions, masses calculées, sockets, rayons —
      * sont celles de sa definition multipliées par {@code factor}. Le corps natif est recréé au tick suivant, à la manière
      * d'une definition rechargée : son état est repris (vitesses, angles et masses gardent leur valeur ; les longueurs
@@ -360,6 +400,38 @@ public interface Assembly {
      */
     default void applyImpulse(net.minecraft.world.phys.Vec3 impulse, net.minecraft.world.phys.Vec3 worldPoint) {
         throw new UnsupportedOperationException("applyImpulse : cette assembly ne se pousse pas");
+    }
+
+    /**
+     * Impose la vitesse linéaire de son corps racine au prochain pas physique, en m/s dans le repère du monde (CAP-114,
+     * ADR-211 D10). Ses autres corps suivent d'un mouvement rigide, sa rotation gardée. La vitesse reste bornée par
+     * {@link #speedLimit()} : au-delà, elle est ramenée à la borne, comme le moteur le fait à chaque pas. Elle part aux
+     * joueurs dans le snapshot suivant, et la prédiction du conducteur la reçoit comme une correction. Une imposition qui
+     * attend le corps de l'assembly part avec lui.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param velocity la vitesse, en m/s
+     * @throws IllegalArgumentException si une composante n'est pas finie
+     * @throws IllegalStateException chez un client
+     */
+    default void setLinearVelocity(net.minecraft.world.phys.Vec3 velocity) {
+        throw new UnsupportedOperationException("setLinearVelocity : cette assembly n'impose pas sa vitesse");
+    }
+
+    /**
+     * Impose sa vitesse angulaire au prochain pas physique, en rad/s dans le repère du monde (CAP-114, ADR-211 D10). Ses
+     * corps tournent ensemble autour du centre de masse du corps racine, dont la vitesse linéaire est gardée. Elle reste
+     * bornée à 100 rad/s (R-180).
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param velocity la vitesse angulaire, en rad/s
+     * @throws IllegalArgumentException si une composante n'est pas finie
+     * @throws IllegalStateException chez un client
+     */
+    default void setAngularVelocity(net.minecraft.world.phys.Vec3 velocity) {
+        throw new UnsupportedOperationException("setAngularVelocity : cette assembly n'impose pas sa vitesse");
     }
 
     /**

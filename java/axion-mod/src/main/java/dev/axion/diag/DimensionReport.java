@@ -4,7 +4,10 @@ import dev.axion.api.physics.DimensionEnvironment;
 import dev.axion.api.physics.DimensionEnvironmentSetting;
 import dev.axion.api.physics.DistanceScale;
 import dev.axion.api.physics.DistanceScaleSetting;
+import dev.axion.api.physics.DimensionSpeedCap;
+import dev.axion.api.physics.SpeedLimit;
 import dev.axion.bridge.SimClusters;
+import dev.axion.physics.SpeedLimits;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -85,6 +88,52 @@ public final class DimensionReport {
                         : " sur " + number(setting.scale().scale()) + " (fondu de " + number(setting.scale().near())
                                 + " à " + number(setting.scale().far()) + " blocs de tout collider)"));
         lines.add("  grappe : " + cluster.map(DimensionReport::cluster).orElse("inconnue du natif"));
+        return lines;
+    }
+
+    /**
+     * Compose ce que {@code /axion dimension} dit du plafond de vitesse (ADR-211 D5, D8) : le plafond en vigueur, sa
+     * source, et ce que chaque source en dit.
+     *
+     * @param effective le plafond en vigueur
+     * @param layers ce que chaque source dit de cette dimension, en m/s
+     * @return les lignes
+     */
+    public static List<String> speedCap(DimensionSpeedCap effective, Map<DistanceScaleSetting.Source, Double> layers) {
+        List<String> lines = new ArrayList<>();
+        lines.add("  plafond de vitesse : " + number(effective.metresPerSecond()) + " m/s — source : "
+                + (effective.source() == DistanceScaleSetting.Source.NONE ? "défaut d'AXION" : name(effective.source())));
+        for (DistanceScaleSetting.Source source : List.of(DistanceScaleSetting.Source.SERVER,
+                DistanceScaleSetting.Source.API, DistanceScaleSetting.Source.CONTENT)) {
+            Double said = layers.get(source);
+            if (said != null) {
+                lines.add("    " + name(source) + " : " + number(said) + " m/s"
+                        + (source != effective.source() ? " (recouvert)" : ""));
+            }
+        }
+        return lines;
+    }
+
+    /**
+     * Compose ce que {@code /axion info} dit de la vitesse maximale d'une assembly (ADR-211 D1, D8).
+     *
+     * @param limit sa vitesse maximale effective, sa source et ses causes
+     * @param category son type et son sous-type, ou {@code null}
+     * @return les lignes
+     */
+    public static List<String> speed(SpeedLimit limit, SpeedLimits.Category category) {
+        List<String> lines = new ArrayList<>();
+        lines.add("  vitesse maximale : " + number(limit.metresPerSecond()) + " m/s — source : "
+                + switch (limit.source()) {
+                    case DEFAULT -> "défaut de R-180";
+                    case DEFINITION -> "sa definition (physics.max_speed)";
+                    case CONFIG_TYPE -> "fichier de surcharges, type « " + category.type() + " »";
+                    case CONFIG_SUBTYPE -> "fichier de surcharges, sous-type « " + category.subtypeKey() + " »";
+                    case API -> "API d'un mod";
+                    case DIMENSION -> "plafond de sa dimension";
+                });
+        lines.add("    catégorie : " + (category == null ? "aucune" : category.toString()));
+        limit.causes().forEach((cause, value) -> lines.add("    cause " + cause + " : " + number(value) + " m/s"));
         return lines;
     }
 

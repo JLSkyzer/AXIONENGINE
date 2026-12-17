@@ -77,8 +77,8 @@ class ServerOverridesTest {
         assertTrue(refus.contains("dimensions.\"monmod:bande\".near, far : la bande de fondu (80.0, 64.0)"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:sans_echelle\".scale : obligatoire"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:axes\".axes : « horizontal » ou « all » attendu"), refus);
-        assertTrue(refus.contains("dimensions.\"monmod:cle\".couleur : clé inconnue ; admises : [axes, environment, far, near,"
-                + " scale]"),
+        assertTrue(refus.contains("dimensions.\"monmod:cle\".couleur : clé inconnue ; admises : [axes, environment, far,"
+                + " max_speed, near, scale]"),
                 refus);
         assertTrue(refus.contains("dimensions.\"pas un identifiant\" : identifiant de dimension attendu"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:texte\".scale : un nombre attendu"), refus);
@@ -118,6 +118,48 @@ class ServerOverridesTest {
         assertTrue(ServerOverrides.parse("[fluids.\"m:x\"]\ndensity = 1\n").fluids().size() == 1);
         assertTrue(ServerOverrides.parse(ServerOverrides.template()).fluids().isEmpty(), "le modèle est commenté");
         assertTrue(ServerOverrides.template().contains("[fluids."), "le modèle documente la section");
+    }
+
+    @Test
+    @DisplayName("ADR-211 D3, D5 : [vehicle_speeds] par type et sous-type, max_speed d'une dimension, seul ou avec l'échelle")
+    void lesVitesses() {
+        ServerOverrides surcharges = ServerOverrides.parse("""
+                [vehicle_speeds]
+                land = 90
+                "land/truck" = 30
+                "spacemod:craft/shuttle" = 30000
+                "Land" = 10
+                "land/car/sport" = 10
+                zero = 0
+                lumiere = 3.0e8
+                texte = "vite"
+                [dimensions."minecraft:overworld"]
+                max_speed = 500
+                [dimensions."spacemod:orbit"]
+                scale = 1000
+                axes = "all"
+                max_speed = 30000
+                [dimensions."monmod:negatif"]
+                max_speed = -1
+                [dimensions."monmod:vide"]
+                """);
+        assertEquals(java.util.Map.of("land", 90.0, "land/truck", 30.0, "spacemod:craft/shuttle", 30000.0),
+                surcharges.vehicleSpeeds());
+        assertEquals(java.util.Map.of("minecraft:overworld", 500.0, "spacemod:orbit", 30000.0),
+                surcharges.speedCaps());
+        assertEquals(java.util.Set.of("spacemod:orbit"), surcharges.dimensions().keySet(),
+                "max_speed seul ne règle pas l'échelle des distances");
+        String refus = String.join("\n", surcharges.refusals());
+        assertTrue(refus.contains("vehicle_speeds.\"Land\" : un type ou type/sous-type attendu"), refus);
+        assertTrue(refus.contains("vehicle_speeds.\"land/car/sport\" : un type ou type/sous-type attendu"), refus);
+        assertTrue(refus.contains("vehicle_speeds.\"zero\" : vitesse maximale 0.0 m/s hors de ]0 ; 299792458]"),
+                refus);
+        assertTrue(refus.contains("vehicle_speeds.\"lumiere\" : vitesse maximale 3.0E8 m/s"), refus);
+        assertTrue(refus.contains("vehicle_speeds.\"texte\" : une vitesse en m/s attendue"), refus);
+        assertTrue(refus.contains("dimensions.\"monmod:negatif\".max_speed : vitesse maximale -1.0 m/s"), refus);
+        assertTrue(refus.contains("dimensions.\"monmod:vide\" : table vide"), refus);
+        assertEquals(7, surcharges.refusals().size(), refus);
+        assertTrue(ServerOverrides.parse(ServerOverrides.template()).vehicleSpeeds().isEmpty(), "le modèle est commenté");
     }
 
     @Test

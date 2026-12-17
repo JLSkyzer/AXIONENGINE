@@ -186,6 +186,41 @@ public interface PhysicsService {
     }
 
     /**
+     * {@return le plafond de vitesse en vigueur dans la dimension de ce monde, et sa source (CAP-107, ADR-211 D5)} Sans
+     * réglage, {@link DimensionSpeedCap#DEFAULT} : {@value SpeedLimit#DEFAULT_DIMENSION_CAP} m/s.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur.
+     *
+     * @param level le monde
+     */
+    default DimensionSpeedCap dimensionSpeedCap(Level level) {
+        Objects.requireNonNull(level, "level");
+        return DimensionSpeedCap.DEFAULT;
+    }
+
+    /**
+     * Règle le plafond de vitesse d'une dimension, au nom de son mod (ADR-211 D5) : la source « API ». Le fichier de
+     * surcharges du serveur l'emporte sur elle, et elle sur le fichier {@code axion/dimensions/<chemin>.json} qu'un mod
+     * enregistre. Une dimension spatiale déclare ainsi un plafond bien au-delà du défaut de
+     * {@value SpeedLimit#DEFAULT_DIMENSION_CAP} m/s. Le plafond s'applique au tick suivant à chaque assembly de la
+     * dimension.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur seulement.
+     *
+     * @param dimension la dimension
+     * @param metresPerSecond le plafond, en m/s, dans ]0 ; {@value SpeedLimit#MAX}] ; vide : retirer ce que l'API avait
+     *     posé
+     * @throws IllegalArgumentException hors domaine
+     * @throws IllegalStateException sur un mauvais thread ou hors du serveur
+     * @throws UnsupportedOperationException si ce service ne règle rien
+     */
+    default void setDimensionSpeedCap(ResourceKey<Level> dimension, java.util.OptionalDouble metresPerSecond) {
+        Objects.requireNonNull(dimension, "dimension");
+        Objects.requireNonNull(metresPerSecond, "metresPerSecond");
+        throw new UnsupportedOperationException("setDimensionSpeedCap : ce service ne règle pas le plafond de vitesse");
+    }
+
+    /**
      * {@return la première assembly que le segment touche, ou vide} Comme {@link #raycast(Level, Vec3, Vec3, Assembly)}
      * sans exclusion.
      *

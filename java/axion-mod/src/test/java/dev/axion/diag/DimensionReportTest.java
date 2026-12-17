@@ -22,6 +22,30 @@ class DimensionReportTest {
 
     private static final SimClusters.Cluster CLUSTER = new SimClusters.Cluster(2, 3, 1200.5, 64, -80, 812.25);
 
+    @Test
+    @DisplayName("ADR-211 D8 : /axion dimension dit le plafond de vitesse et ses sources, /axion info la vitesse effective")
+    void vitesses() {
+        assertEquals(List.of("  plafond de vitesse : 680 m/s — source : défaut d'AXION"),
+                DimensionReport.speedCap(dev.axion.api.physics.DimensionSpeedCap.DEFAULT, Map.of()));
+        Map<Source, Double> layers = new EnumMap<>(Source.class);
+        layers.put(Source.SERVER, 8000.0);
+        layers.put(Source.CONTENT, 30000.0);
+        assertEquals(List.of("  plafond de vitesse : 8000 m/s — source : fichier de surcharges du serveur",
+                "    fichier de surcharges du serveur : 8000 m/s",
+                "    contenu enregistré par un mod : 30000 m/s (recouvert)"),
+                DimensionReport.speedCap(new dev.axion.api.physics.DimensionSpeedCap(8000, Source.SERVER), layers));
+        dev.axion.physics.SpeedLimits.Category jet = new dev.axion.physics.SpeedLimits.Category("air", "jet");
+        assertEquals(List.of("  vitesse maximale : 680 m/s — source : plafond de sa dimension",
+                "    catégorie : air/jet", "    cause missiles:booster : 3400 m/s"),
+                DimensionReport.speed(new dev.axion.api.physics.SpeedLimit(680,
+                        dev.axion.api.physics.SpeedLimit.Source.DIMENSION, Map.of("missiles:booster", 3400.0)), jet));
+        assertEquals("  vitesse maximale : 1200 m/s — source : fichier de surcharges, sous-type « air/jet »",
+                DimensionReport.speed(new dev.axion.api.physics.SpeedLimit(1200,
+                        dev.axion.api.physics.SpeedLimit.Source.CONFIG_SUBTYPE, Map.of()), jet).get(0));
+        assertEquals("    catégorie : aucune", DimensionReport.speed(new dev.axion.api.physics.SpeedLimit(300,
+                dev.axion.api.physics.SpeedLimit.Source.DEFAULT, Map.of()), null).get(1));
+    }
+
     private static byte[] table(int clusters, int members, int extra) {
         ByteBuffer out = ByteBuffer.allocate(8 + clusters * 40 + members * 12 + extra).order(ByteOrder.LITTLE_ENDIAN);
         out.putInt(clusters).putInt(members);

@@ -127,6 +127,12 @@ public final class AxionRuntime {
     private final dev.axion.physics.EnvironmentTable environments = new dev.axion.physics.EnvironmentTable();
     /** L'environnement que le serveur a annoncé à ce client, pour son monde prédit (ADR-214 D1). */
     private final dev.axion.physics.ClientEnvironment clientEnvironment = new dev.axion.physics.ClientEnvironment();
+
+    /** Le plafond de vitesse de chaque dimension, de ses trois sources (ADR-211 D5). */
+    private final dev.axion.physics.SpeedCapTable speedCaps = new dev.axion.physics.SpeedCapTable();
+
+    /** La vitesse maximale par type ou {@code type/sous-type}, du fichier de l'administrateur (ADR-211 D3). */
+    private volatile java.util.Map<String, Double> vehicleSpeeds = java.util.Map.of();
     /** L'échelle des distances que le serveur a annoncée à ce client, pour son monde prédit (ADR-207 D5). */
     private final dev.axion.physics.ClientDistanceScale clientDistanceScale = new dev.axion.physics.ClientDistanceScale();
     /** Les échelles que les mods enregistrent, au dernier rechargement : la source « contenu ». */
@@ -1182,8 +1188,10 @@ public final class AxionRuntime {
             dimensionScales = loaded;
             distanceScales.replace(DistanceScaleSetting.Source.CONTENT, loaded.scales());
             environments.replace(DistanceScaleSetting.Source.CONTENT, loaded.environments());
-            transitions.add(loaded.scales().size() + " échelle(s) et " + loaded.environments().size()
-                    + " environnement(s) de dimension chargé(s), " + loaded.refusals().size() + " refusé(s)");
+            speedCaps.replace(DistanceScaleSetting.Source.CONTENT, loaded.speedCaps());
+            transitions.add(loaded.scales().size() + " échelle(s), " + loaded.environments().size()
+                    + " environnement(s) et " + loaded.speedCaps().size() + " plafond(s) de vitesse de dimension"
+                    + " chargé(s), " + loaded.refusals().size() + " refusé(s)");
             loaded.refusals().forEach(transitions::add);
         });
     }
@@ -1269,6 +1277,28 @@ public final class AxionRuntime {
     /** {@return les densités de fluide que les mods ont enregistrées, et ce qui en a été refusé} */
     public dev.axion.definition.FluidDensities fluidDensityContent() {
         return fluidDensityContent;
+    }
+
+    /**
+     * Pose ce que le fichier de surcharges du serveur dit des vitesses (ADR-211) : le plafond de chaque dimension, la
+     * source « serveur » (D5), et la vitesse maximale par type et sous-type (D3).
+     *
+     * @param caps le plafond de chaque dimension que le fichier règle, {@code <ns>:<chemin>}, en m/s
+     * @param byCategory la vitesse maximale par type ou {@code type/sous-type}, en m/s
+     */
+    public void onServerSpeeds(java.util.Map<String, Double> caps, java.util.Map<String, Double> byCategory) {
+        speedCaps.replace(DistanceScaleSetting.Source.SERVER, caps);
+        vehicleSpeeds = java.util.Map.copyOf(byCategory);
+    }
+
+    /** {@return le plafond de vitesse de chaque dimension, de ses trois sources (ADR-211 D5)} */
+    public dev.axion.physics.SpeedCapTable speedCaps() {
+        return speedCaps;
+    }
+
+    /** {@return la vitesse maximale par type ou {@code type/sous-type} que le fichier de l'administrateur règle} */
+    public java.util.Map<String, Double> vehicleSpeeds() {
+        return vehicleSpeeds;
     }
 
     /**

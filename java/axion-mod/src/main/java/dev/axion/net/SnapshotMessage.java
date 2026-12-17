@@ -68,7 +68,8 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
         java.util.Map<Integer, Float> distanceScales) {
 
     /**
-     * Le descripteur d'états procéduraux (ADR-150 D6) : 21 depuis le tangage, le roulis et le lacet dans l'état du
+     * Le descripteur d'états procéduraux (ADR-150 D6) : 22 depuis les vitesses linéaires au-delà de la pleine échelle des
+     * pas, marquées dans leur pas x et suivies de leurs trois composantes en {@code float} (ADR-211 D7) ; 21 depuis le tangage, le roulis et le lacet dans l'état du
      * véhicule (ADR-208 D3) ; 20 depuis l'échelle effective des distances, en fin de message
      * (ADR-207 D5) ; 19 depuis les lectures envoyées (ADR-204 D6) ; 18 depuis les entités qu'une assembly porte (ADR-184 D1) ;
      * 17 depuis les moteurs électriques du véhicule (ADR-182 D5) ;
@@ -80,7 +81,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
      * l'état du véhicule et les drapeaux sur 16 bits (5, ADR-163 D1), les roues (4, ADR-159 D9), l'animation (3,
      * ADR-155), les corps autres que le corps racine et les joints (2, ADR-151 D8).
      */
-    public static final int DESCRIPTOR_VERSION = 21;
+    public static final int DESCRIPTOR_VERSION = 22;
 
     /**
      * La longueur maximale d'une cause ou d'un nom de paramètre sur le fil, en octets : {@link Modifier#MAX_LENGTH}
@@ -387,6 +388,8 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                 + (entry.full() ? 3 * Long.BYTES : varintSize(entry.base()) + 3 * Integer.BYTES)
                 + Integer.BYTES
                 + (entry.velocity() != null ? 6 * Short.BYTES : 0)
+                // ADR-211 D7 : une vitesse large porte ses trois composantes entières après ses pas.
+                + (entry.velocity() != null && entry.velocity().wide() ? 3 * Float.BYTES : 0)
                 + (entry.bounds() != null ? 6 * Short.BYTES : 0)
                 + (entry.bodies() != null ? bodiesSize(entry.bodies()) : 0)
                 + (entry.joints() != null
@@ -519,7 +522,12 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
             writer.i32(entry.rotation());
             if (entry.velocity() != null) {
                 AssemblyState.Velocity v = entry.velocity();
-                writer.i16(v.lx()).i16(v.ly()).i16(v.lz()).i16(v.ax()).i16(v.ay()).i16(v.az());
+                // ADR-211 D7 : au-delà de la pleine échelle des pas, le pas x porte la marque WIDE_MARK, que le bornage ne
+                // produit jamais, et les trois composantes entières suivent les pas.
+                writer.i16(v.wide() ? WIDE_MARK : v.lx()).i16(v.ly()).i16(v.lz()).i16(v.ax()).i16(v.ay()).i16(v.az());
+                if (v.wide()) {
+                    writer.f32(v.wx()).f32(v.wy()).f32(v.wz());
+                }
             }
             if (entry.bounds() != null) {
                 AssemblyState.Bounds b = entry.bounds();
@@ -642,8 +650,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                 z = reader.i32();
             }
             int rotation = reader.i32();
-            AssemblyState.Velocity velocity = (flags & FLAG_VELOCITY) == 0 ? null : new AssemblyState.Velocity(
-                    reader.i16(), reader.i16(), reader.i16(), reader.i16(), reader.i16(), reader.i16());
+            AssemblyState.Velocity velocity = (flags & FLAG_VELOCITY) == 0 ? null : readVelocity(reader, handle);
             AssemblyState.Bounds bounds = (flags & FLAG_BOUNDS) == 0 ? null : new AssemblyState.Bounds(
                     reader.i16(), reader.i16(), reader.i16(), reader.i16(), reader.i16(), reader.i16());
             List<AssemblyState.Body> bodies = (flags & FLAG_BODIES) == 0 ? null : readBodies(reader, handle);
@@ -687,6 +694,37 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
         }
         reader.expectEnd();
         return new SnapshotMessage(sequence, serverTick, descriptor, entries, distanceScales);
+    }
+
+    /**
+     * Le pas x d'une vitesse linéaire large (ADR-211 D7) : {@code Short.MIN_VALUE}, que {@link Quantization#linear(float)}
+     * ne rend jamais (il borne à ±32 767).
+     */
+    static final short WIDE_MARK = Short.MIN_VALUE;
+
+    /**
+     * Les vitesses d'une entrée ; marquées larges, leurs trois composantes linéaires entières, finies et hors de la pleine
+     * échelle des pas (ADR-211 D7).
+     */
+    private static AssemblyState.Velocity readVelocity(WireReader reader, int handle) throws MalformedPacketException {
+        short lx = reader.i16();
+        short ly = reader.i16();
+        short lz = reader.i16();
+        AssemblyState.Velocity velocity = new AssemblyState.Velocity(lx == WIDE_MARK ? (short) 0 : lx, ly, lz, reader.i16(),
+                reader.i16(), reader.i16());
+        if (lx != WIDE_MARK) {
+            return velocity;
+        }
+        float[] linear = {reader.f32(), reader.f32(), reader.f32()};
+        if (!Float.isFinite(linear[0]) || !Float.isFinite(linear[1]) || !Float.isFinite(linear[2])
+                || !Quantization.beyondLinearScale(linear)) {
+            throw new MalformedPacketException("vitesse large de l'entité " + handle
+                    + " non finie ou dans la pleine échelle des pas");
+        }
+        // Les pas d'une vitesse large sont ceux que le serveur a bornés : les mêmes, au bit près, que les siens.
+        return new AssemblyState.Velocity(Quantization.linear(linear[0]), Quantization.linear(linear[1]),
+                Quantization.linear(linear[2]), velocity.ax(), velocity.ay(), velocity.az(), linear[0], linear[1],
+                linear[2]);
     }
 
     /** Les corps d'une entrée : au plus {@link AssemblyState#MAX_BODIES}, chacun à un node distinct. */

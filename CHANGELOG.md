@@ -79,6 +79,21 @@ L'eau, tranche 1 d'ADR-213 (amendement A124, CAP-18, CAP-62) :
 - **ABI 61** (`SET_WORLD_FLUID` porte une densité par boîte) et **protocole** `AXION-31` (`S2C_FluidDensities`) : un
   client et un serveur d'avant cette version se refusent.
 
+Vitesse maximale réglable, ADR-211 (amendement A125, CAP-107) :
+
+- **Quatre sources, dans l'ordre décidé** : `physics.max_speed` de la definition (schéma 16), la vitesse par type et
+  sous-type de `[vehicle_speeds]` dans `axion-server-overrides.toml` (la definition déclare `category`), la vitesse
+  qu'un mod force par `Assembly.forceMaxSpeed` (la plus petite des causes, sauvegardée dans `axion:vmax`), et le plafond
+  de la dimension, que personne ne dépasse : 680 m/s sans réglage, `max_speed` des réglages de dimension (fichier du
+  serveur, `PhysicsService.setDimensionSpeedCap`, fichier de données au schéma 2).
+- **Natif** : opcode `SET_SPEED_LIMIT`, ABI 62 ; la borne angulaire de R-180 ne change pas.
+- **Réseau** : protocole 32, descripteur 22 ; une vitesse au-delà de 300 m/s voyage entière dans son entrée du
+  snapshot, et le monde prédit reçoit la vitesse maximale effective.
+- **API, CAP-114 (ADR-220 D2, amendement A126)** : `AssemblyService.byId(UUID)` et `all(Level)`,
+  `Assembly.setLinearVelocity` et `setAngularVelocity` (opcode `SET_ASSEMBLY_VELOCITY`), bornées par la vitesse maximale.
+- **Diagnostic** : `/axion info` dit la vitesse effective, sa source, la catégorie et les causes ; `/axion dimension` le
+  plafond et ses sources.
+
 Clôture d'ADR-208 (amendement A115) :
 
 - **Nom d'un axe traduisible** : `seats[].axes[].label`, clé de langue affichée à la montée à la place du nom.

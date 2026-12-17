@@ -46,6 +46,7 @@ axion:scale   double    facteur d'échelle de l'instance (ADR-189 D4), de 0,1 à
 axion:scale_cause string  qui a demandé ce facteur (ADR-201 D3), espace:chemin, absente tant que personne ne l'a changé
 axion:render_distance double  distance de dessin de l'instance (ADR-194 D4), en blocs, absente : celle de la definition
 axion:lod_bias int      biais de LOD de l'instance (ADR-194 D4), de -2 à 3, absente : celui de la definition
+axion:vmax    compound  vitesse maximale forcée par chaque cause de l'API, en m/s (ADR-211 D4), absente sans elles
 axion:atts    list      attaches posées par l'assembly (ADR-171 D7), absente sans elles
 axion:frozen  byte      1 : figée (ADR-183 D3), absente sinon
 axion:freeze_causes list  causes du gel, dans l'ordre de leur pose (ADR-183), absente sans gel
@@ -100,6 +101,14 @@ La distance de dessin (en blocs, de 0 à 100 000) et le biais de LOD (de -2 à 3
 (ADR-194). Chaque clé n'est écrite que si la valeur est réglée ; absente, la section `render` de la definition vaut. Une
 valeur illisible ou hors bornes se lit comme l'absence, et se dit au journal en nommant la clé. Clés optionnelles du
 schéma 6 : le format garde sa version, un lecteur d'avant les garde, les réécrit et les ignore (R-1710).
+
+### `axion:vmax`
+
+Les vitesses maximales que des mods forcent par l'API (`Assembly.forceMaxSpeed`, ADR-211 D4) : une table dont chaque clé
+est une cause `espace:chemin` et chaque valeur une vitesse en m/s, `double`, dans ]0 ; 299 792 458]. Écrite tant qu'une
+cause force une vitesse, absente sinon. Une entrée dont la cause est mal formée ou la valeur hors domaine se lit comme
+l'absence de cette cause, et se dit au journal en la nommant. Clé optionnelle : le format garde sa version, un lecteur
+d'avant la garde, la réécrit et l'ignore (R-1710).
 
 ### `axion:frozen` et `axion:freeze_causes`
 

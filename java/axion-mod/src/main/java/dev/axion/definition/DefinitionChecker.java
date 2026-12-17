@@ -352,6 +352,10 @@ final class DefinitionChecker {
             }
         } else if (rule instanceof TextRule.Id) {
             id(value, path);
+        } else if (rule instanceof TextRule.Word) {
+            if (!dev.axion.physics.SpeedLimits.isWord(value)) {
+                invalid(path, "« " + value + " » n'est pas un mot : [a-z0-9_]{1,32}, avec au besoin <ns>: devant");
+            }
         } else if (rule instanceof TextRule.Source) {
             source(value, path);
         } else if (rule instanceof TextRule.CollisionGroup group) {
@@ -395,7 +399,7 @@ final class DefinitionChecker {
         if (root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()) {
             double number = schema.getAsDouble();
             if (number == Math.rint(number) && number >= DefinitionRegistry.SCHEMA_TWO
-                    && number <= DefinitionRegistry.SCHEMA_FIFTEEN) {
+                    && number <= DefinitionRegistry.SCHEMA_SIXTEEN) {
                 return (int) number;
             }
         }
