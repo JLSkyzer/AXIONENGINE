@@ -587,6 +587,9 @@ put an animation on the nodes of a chain.
 **Not yet.** Sources, parameters, `VehicleView.legs()`, a step set by a controller, side-stepping from a seat axis,
 walking energy and saving the legs' state come later.
 
+**Together.** Wheels, tracks, rails and legs are accepted together on one vehicle; a
+definition that declares none of them does not change.
+
 ## 6. Brakes
 
 Torques are **per wheel**, in N·m. The "front" brake applies to wheels ahead of the center of mass.

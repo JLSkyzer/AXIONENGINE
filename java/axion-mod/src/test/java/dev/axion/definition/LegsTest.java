@@ -187,7 +187,7 @@ class LegsTest {
     }
 
     @Test
-    @DisplayName("ADR-219 : DEFN 10 — l'en-tête le dit au rang 175, l'enregistrement termine la section, octet par octet")
+    @DisplayName("ADR-219 : DEFN 10 — l'en-tête le dit au rang 175, l'enregistrement termine la section, après les rails, octet par octet")
     void section() throws DefinitionException {
         assertEquals(10, DefinitionEncoder.VERSION);
         Definition sans = lire(marcheur(17, "\"vehicle\": {}"));
@@ -197,13 +197,14 @@ class LegsTest {
         ByteBuffer in = section(avec);
         // En-tête, deux pattes de trois et deux nodes, une allure à deux phases.
         int enregistrement = 40 + (28 + 3 * 4) + (28 + 2 * 4) + (16 + 2 * 4);
-        assertEquals(VehicleSpec.HEADER_BYTES + enregistrement, in.remaining());
+        assertEquals(VehicleSpec.HEADER_BYTES + VehicleSpec.RAIL_HEADER_BYTES + enregistrement, in.remaining());
         assertEquals(VehicleSpec.size(sans.root()) + enregistrement, in.remaining());
         assertEquals(0, section(sans).get(175));
         assertEquals(0, in.get(174), "pas d'équilibre de deux-roues");
         assertEquals(1, in.get(175));
 
-        int tete = VehicleSpec.HEADER_BYTES;
+        // Les rails, toujours présents (ADR-218, DEFN 10), précèdent les pattes : leur en-tête seul, sans bogie.
+        int tete = VehicleSpec.HEADER_BYTES + VehicleSpec.RAIL_HEADER_BYTES;
         assertEquals(2, in.getShort(tete), "pattes");
         assertEquals(1, in.getShort(tete + 2), "allures");
         assertEquals(3, in.getShort(tete + 4), "edge walk et équilibre");
@@ -236,7 +237,8 @@ class LegsTest {
     @DisplayName("ADR-219 : sans turn_rate, edge, balance ni allure, les défauts partent au natif")
     void defauts() throws DefinitionException {
         ByteBuffer in = section(lire(marcheur(17, pattes("\"list\": [" + PATTE_GAUCHE + "], " + SOUTIEN))));
-        int tete = VehicleSpec.HEADER_BYTES;
+        // Les rails, toujours présents (ADR-218, DEFN 10), précèdent les pattes : leur en-tête seul, sans bogie.
+        int tete = VehicleSpec.HEADER_BYTES + VehicleSpec.RAIL_HEADER_BYTES;
         assertEquals(tete + 40 + 40, in.remaining());
         assertEquals(0, in.getShort(tete + 2), "aucune allure");
         assertEquals(0, in.getShort(tete + 4), "edge stop, sans équilibre");
@@ -254,14 +256,16 @@ class LegsTest {
         assertEquals(1, in.get(175));
         int pattes = in.remaining() - 80;
         assertEquals(1, in.getShort(pattes), "l'enregistrement des pattes est le dernier");
-        assertEquals(0.8f, in.getFloat(pattes - VehicleSpec.BALANCE_BYTES), "l'équilibre le précède");
+        assertEquals(0, in.get(pattes - VehicleSpec.RAIL_HEADER_BYTES), "l'en-tête des rails, sans bogie, le précède");
+        assertEquals(0.8f, in.getFloat(pattes - VehicleSpec.RAIL_HEADER_BYTES - VehicleSpec.BALANCE_BYTES),
+                "l'équilibre précède les rails");
     }
 
     @Test
     @DisplayName("ADR-188 D6, ADR-219 : à l'échelle 0,5, stance, step_height et lift sont moitié ; bend et vitesse, non")
     void echelle() throws DefinitionException {
         ByteBuffer in = section(lire(marcheur(17, "\"scale\": 0.5, " + pattes(PATTES))));
-        int gauche = VehicleSpec.HEADER_BYTES + 40;
+        int gauche = VehicleSpec.HEADER_BYTES + VehicleSpec.RAIL_HEADER_BYTES + 40;
         assertFlottants(in, gauche + 4, 0f, 0f, 1f, -0.25f, 0.125f, 0.3f);
         int allure = gauche + 40 + 36;
         assertFlottants(in, allure, 1.5f, 1.25f, 0.75f, 0.075f);
@@ -275,6 +279,51 @@ class LegsTest {
         assertTrue(natif.contains("pub const MAX_LEGS: usize = " + VehicleSpec.MAX_LEGS + ";"));
         assertTrue(natif.contains("pub const MAX_GAITS: usize = " + VehicleSpec.MAX_GAITS + ";"));
         assertTrue(natif.contains("pub const MAX_LEG_SEGMENTS: usize = " + (VehicleSpec.LEG_MAX_NODES - 1) + ";"));
+    }
+
+    /** Une chenille sur des nodes du marcheur, pour l'essai de la fusion (T-347). */
+    private static final String CHENILLES = "\"tracks\": {\"steering\": {\"mode\": \"differential\", \"max_torque\": 6000},"
+            + " \"list\": [{\"name\": \"gauche\", \"sprocket\": {\"node\": \"barbotin\", \"radius\": 0.3},"
+            + " \"idler\": {\"node\": \"tendeur\", \"radius\": 0.3}, \"road_wheels\": [{\"node\": \"galet_1\","
+            + " \"radius\": 0.25}, {\"node\": \"galet_2\", \"radius\": 0.25}], \"inertia\": 20}]}";
+
+    /** Un bogie sur un node du marcheur, pour l'essai de la fusion (T-347). */
+    private static final String RAILS = "\"rail\": {\"bogies\": [{\"name\": \"avant\", \"node\": \"bogie\","
+            + " \"axles\": [0.6, -0.6], \"height\": 0.35, \"retention\": \"gravity\"}]}";
+
+    @Test
+    @DisplayName("T-347 : roues, chenilles, rails et pattes ensemble — acceptés ; les rails puis les pattes en fin de"
+            + " section véhicule, la section chenilles après elle ; chacun y ajoute ce qu'il ajoute seul")
+    void fusionDesChantiers() throws DefinitionException {
+        String roues = "\"wheels\": [{\"node\": \"roue\", \"radius\": 0.3}], ";
+        String pattes = "\"legs\": {" + PATTES + "}";
+        Definition tout = lire(marcheur(17, roues + "\"vehicle\": {" + CHENILLES + ", " + RAILS + ", " + pattes
+                + "}"));
+        Definition sansRails = lire(marcheur(17, roues + "\"vehicle\": {" + CHENILLES + ", " + pattes + "}"));
+        Definition sansPattes = lire(marcheur(17, roues + "\"vehicle\": {" + CHENILLES + ", " + RAILS + "}"));
+        int octets = encoder(tout).bytes().length;
+        int chenilles = Tracks.size(tout.root());
+        assertEquals(Tracks.HEADER_BYTES + Tracks.TRACK_BYTES + 2 * Tracks.ROAD_WHEEL_BYTES, chenilles);
+        // Hors des sections, chaque node nommé ajoute une référence : on compare les sections du véhicule.
+        assertEquals(VehicleSpec.RAIL_BOGIE_BYTES, VehicleSpec.size(tout.root()) - VehicleSpec.size(sansRails.root()),
+                "un bogie");
+        assertEquals(Tracks.size(tout.root()), Tracks.size(sansRails.root()), "les chenilles ne changent pas");
+        assertTrue(VehicleSpec.size(tout.root()) > VehicleSpec.size(sansPattes.root()), "les pattes");
+        assertTrue(octets > encoder(sansPattes).bytes().length);
+
+        // La section véhicule précède la section chenilles : les rails (un bogie, sans rails motorisés) puis les pattes.
+        byte[] tous = encoder(tout).bytes();
+        ByteBuffer entete = ByteBuffer.wrap(tous).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(DefinitionEncoder.FLAG_VEHICLE | DefinitionEncoder.FLAG_TRACKS, entete.getShort(6));
+        int fin = tous.length - chenilles;
+        assertEquals(1, entete.getShort(fin), "une chenille, en tête de la dernière section");
+        ByteBuffer vehicule = ByteBuffer.wrap(tous, fin - VehicleSpec.size(tout.root()), VehicleSpec.size(tout.root()))
+                .slice().order(ByteOrder.LITTLE_ENDIAN);
+        int pattesEn = vehicule.remaining() - (VehicleSpec.size(tout.root()) - VehicleSpec.size(sansPattes.root()));
+        int railsEn = pattesEn - VehicleSpec.RAIL_HEADER_BYTES - VehicleSpec.RAIL_BOGIE_BYTES;
+        assertEquals(1, vehicule.get(railsEn), "un bogie à l'en-tête des rails");
+        assertEquals(0, vehicule.get(railsEn + 1), "sans rails motorisés");
+        assertEquals(2, vehicule.getShort(pattesEn), "deux pattes à l'en-tête des pattes");
     }
 
     private static void assertFlottants(ByteBuffer in, int debut, float... attendus) {

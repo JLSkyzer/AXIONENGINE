@@ -592,6 +592,9 @@ joueur : ne posez pas d'animation sur les nodes d'une chaîne.
 **Pas encore.** Les sources, les paramètres, `VehicleView.legs()`, le pas imposé par un contrôleur, la commande du
 pas de côté par un axe de siège, l'énergie de la marche et la sauvegarde de l'état des pattes viendront ensuite.
 
+**Ensemble.** Roues, chenilles, rails et pattes s'acceptent ensemble sur un même véhicule ; une
+definition qui n'en déclare aucun ne change pas.
+
 ## 6. Les freins
 
 Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roues devant le centre de masse.

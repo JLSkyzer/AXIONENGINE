@@ -103,6 +103,7 @@ fn description(legs: Option<LegsDesc>) -> VehicleDesc {
         generator: None,
         thrusters: Vec::new(),
         balance: None,
+        rail: None,
         legs,
         engine: EngineDesc {
             idle_rpm: 800.0,
@@ -774,6 +775,7 @@ fn t382_instantane_puis_restauration() {
         joints: Vec::new(),
         couplings: Vec::new(),
         vehicle: world.vehicle_snapshot(ASSEMBLY),
+        bogies: Vec::new(),
     };
     assert!(etat.vehicle.as_ref().is_some_and(|v| v.legs.is_some()));
     let relu = AssemblyState::decode(&etat.encode()).expect("relu");

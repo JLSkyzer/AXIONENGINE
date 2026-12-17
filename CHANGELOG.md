@@ -56,6 +56,14 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Chenilles, rails et marcheurs réunis (amendement A150) :
+
+- Un véhicule peut déclarer ensemble roues, chenilles (`vehicle.tracks`), rails (`vehicle.rail`) et pattes
+  (`vehicle.legs`), et porter des charges (`loads`) : une seule version de chaque format pour les trois chantiers — ABI 63,
+  `DEFN` 10, bloc d'état 11 (en-tête de 24 octets), `SIM_OUT` 17, schéma 17, protocole `AXION-33`. Une definition qui
+  n'en déclare aucun ne change pas.
+- Onze definitions de démonstration : la moto, le quadrupède et le bipède s'ajoutent aux huit d'avant.
+
 Deux-roues, tranches 3 et 4 d'ADR-215 (amendements A147 et A148, CAP-19) :
 
 - Exemple livré `axion:example/moto` (R-1790 : neuf exemples), généré par `tools/assets/exemple_moto.py` : une moto de

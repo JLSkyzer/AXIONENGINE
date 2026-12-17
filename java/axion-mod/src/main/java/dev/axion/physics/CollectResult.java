@@ -104,7 +104,7 @@ public record CollectResult(
     static CollectResult failed(int code) {
         return new CollectResult(
                 code, 0, 0, 0, 0, 0, 0, 0, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     /** {@return vrai si le collect a abouti} */

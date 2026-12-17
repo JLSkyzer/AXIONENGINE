@@ -92,17 +92,17 @@ pub use sim::{
 };
 pub use world::state;
 pub use world::vehicles::{
-    BalanceTelemetry, RoadWheel, Roller, SurfaceMount, ThrusterMount, TrackError, TrackSpec,
-    TrackState, TrackSteering, TrackSteeringMode, VehicleTelemetry, WheelMount, WheelState,
-    MAX_ROAD_WHEELS, MAX_SAMPLES_PER_GAP, MAX_TRACKS, FootState, LegMount, LegsError,
-    LegsTelemetry,
+    BalanceTelemetry, FootState, LegMount, LegsError, LegsTelemetry, RoadWheel, Roller,
+    SurfaceMount, ThrusterMount, TrackError, TrackSpec, TrackState, TrackSteering,
+    TrackSteeringMode, VehicleTelemetry, WheelMount, WheelState, MAX_ROAD_WHEELS,
+    MAX_SAMPLES_PER_GAP, MAX_TRACKS,
 };
 pub use world::{
     AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyLoad, BodyReports, BogieId,
-    BogieSpec, BogieState, CellMaterials, Migrated, PhysicsWorld, Pose, RailGuideError,
-    RailRetention, RailTrackId, RebaseError, TrackEndMode, TransferError, WorldCounters, MAX_AXLES,
-    MAX_BOGIES, MAX_PLACE_GAP, BogieSnapshot, AUTO_TRACK_BASE, SEEK_SUBSTEPS, RailControls,
-    RailSection, BUFFER_DECELERATION, JOIN_COS, JOIN_GAP, MAX_SECTIONS,
+    BogieSnapshot, BogieSpec, BogieState, CellMaterials, Migrated, PhysicsWorld, Pose,
+    RailControls, RailGuideError, RailRetention, RailSection, RailTrackId, RebaseError,
+    TrackEndMode, TransferError, WorldCounters, AUTO_TRACK_BASE, BUFFER_DECELERATION, JOIN_COS,
+    JOIN_GAP, MAX_AXLES, MAX_BOGIES, MAX_PLACE_GAP, MAX_SECTIONS, SEEK_SUBSTEPS,
 };
 pub use zones::{
     sample_zones, EnvironmentZone, ZoneBase, ZoneOp, ZoneSample, ZoneShape, MAX_ZONE_GRAVITY,

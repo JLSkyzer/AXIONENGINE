@@ -3171,6 +3171,45 @@ mod tests {
         assert_eq!(lire(&b), Ok((wagon, b.len())));
     }
 
+    /// T-347 (fusion des chantiers d'ADR-217 à ADR-219) : en fin de section, l'équilibre, puis les rails, puis les
+    /// pattes. Un véhicule qui les déclare tous, roues comprises, se relit à l'identique, et sa taille est celle de la
+    /// section nue plus ce que chacun ajoute seul ; sans roue ni équilibre, rails et pattes se relisent encore.
+    #[test]
+    fn t347_equilibre_rails_et_pattes_se_suivent_en_fin_de_section() {
+        let nue = octets(&vehicule()).len();
+        let seul = |v: VehicleDesc| octets(&v).len() - nue;
+        let rail = RailDesc {
+            bogies: vec![bogie()],
+            powered: None,
+        };
+        let tout = VehicleDesc {
+            balance: Some(equilibre()),
+            rail: Some(rail.clone()),
+            legs: Some(pattes()),
+            ..vehicule()
+        };
+        let bytes = octets(&tout);
+        assert_eq!(
+            bytes.len() - nue,
+            seul(VehicleDesc {
+                balance: Some(equilibre()),
+                ..vehicule()
+            }) + seul(VehicleDesc {
+                rail: Some(rail.clone()),
+                ..vehicule()
+            }) + seul(VehicleDesc {
+                legs: Some(pattes()),
+                ..vehicule()
+            })
+        );
+        assert_eq!(lire(&bytes), Ok((tout.clone(), bytes.len())));
+        let mut sans_roue = tout;
+        sans_roue.wheels.clear();
+        sans_roue.balance = None;
+        let b = octets(&sans_roue);
+        assert_eq!(lire(&b), Ok((sans_roue, b.len())));
+    }
+
     #[test]
     fn adr218_des_rails_hors_bornes_sont_refuses_par_leur_champ() {
         type Faussaire = fn(&mut RailBogieDesc);

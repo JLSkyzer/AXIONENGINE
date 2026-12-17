@@ -2774,7 +2774,7 @@ pub unsafe extern "C" fn axion_sim_collect(
                     + BodyEnvironment::SECTION_HEADER_BYTES
                     + reports.environments.len() * BodyEnvironment::BYTES
                     + BogieReport::SECTION_HEADER_BYTES
-                    + reports.bogies.len() * BogieReport::BYTES,
+                    + reports.bogies.len() * BogieReport::BYTES
                     + ax_model::dm::vehicle::LegReport::SECTION_HEADER_BYTES
                     + reports.legs.len() * ax_model::dm::vehicle::LegReport::BYTES,
             );
