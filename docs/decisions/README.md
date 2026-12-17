@@ -30,7 +30,8 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
-| [ADR-206](ADR-206.md) | L'objet des véhicules et leur onglet créatif (CAP-111) | 2026-12-13 | proposé |
+| [ADR-209](ADR-209.md) | L'assiette vue : vues et occupants penchés avec le véhicule, posture de pilote (CAP-80, CAP-101) | 2026-12-17 | proposé |
+| [ADR-208](ADR-208.md) | Les entrées de pilotage : axes progressifs, tangage, roulis et lacet, regard (CAP-60, CAP-81, CAP-17) | 2026-12-17 | accepté (accord général) |
 | [ADR-204](ADR-204.md) | Le véhicule sans roues : déclaré, propulsé, lisible, poussé sur un corps nommé (CAP-17, CAP-79, CAP-11) | 2026-12-12 | accepté |
 | [ADR-189](ADR-189.md) | L'échelle d'une instance, par commande et par API (CAP-34) | 2026-12-02 | accepté |
 | [ADR-185](ADR-185.md) | Le joueur porté dit lui-même sa place sur l'assembly (CAP-14) | 2026-11-26 | accepté |
@@ -68,11 +69,8 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
-| [ADR-207](ADR-207.md) | L'origine flottante par grappe, et l'échelle des distances par dimension (CAP-82, CAP-113) | 2026-12-13 | accepté (accord général) |
+| [ADR-201](ADR-201.md) | L'état des couplages : prédit, montré, et la cause d'une échelle | 2026-12-10 | accepté |
 | [ADR-188](ADR-188.md) | Joints engrenage et crémaillère, échelle d'une definition (CAP-34) | 2026-12-02 | accepté |
-| [ADR-201](ADR-201.md) | L'état des couplages : prédit, montré, et la cause d'une échelle | 2026-12-10 | proposé |
-| [ADR-202](ADR-202.md) | Le contact fantôme à la jointure des tuiles du sol : les faces cachées écartées | 2026-12-11 | proposé |
-| [ADR-203](ADR-203.md) | Un couplage se résout dans le solveur, en bloc avec ses deux joints | 2026-12-11 | proposé |
 | [ADR-181](ADR-181.md) | Le matériau sous la roue, à l'API et à l'écran (CAP-20, CAP-11) | 2026-11-25 | accepté |
 | [ADR-180](ADR-180.md) | Le matériau du sol sous chaque roue (CAP-20) | 2026-11-25 | accepté |
 | [ADR-152](ADR-152.md) | Rapier 0.35.3 vendorisé et corrigé : moteurs et friction résolus avec les axes bloqués, impulsion publiée par joint | 2026-10-22 | accepté |
@@ -92,14 +90,6 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
-| [ADR-192](ADR-192.md) | Le gouverneur de qualité (C-77), le palier `SAFE` et l'overlay (C-73) en M5 | 2026-12-03 | accepté |
-| [ADR-194](ADR-194.md) | Distance de rendu et biais de LOD par assembly, à chaud | 2026-12-05 | accepté |
-| [ADR-195](ADR-195.md) | Prendre le volant sans image longue : échauffer la prédiction, ne pas la paralléliser | 2026-12-05 | accepté |
-| [ADR-196](ADR-196.md) | La 1.0 avant l'espace : la Release passe en M13, l'espace en M14 | 2026-12-08 | accepté |
-| [ADR-197](ADR-197.md) | Un corps naît sur un sol bâti : sa création attend ses tuiles | 2026-12-08 | accepté |
-| [ADR-198](ADR-198.md) | Un moteur qui tournait tourne encore quand son corps renaît | 2026-12-08 | accepté |
-| [ADR-199](ADR-199.md) | L'API des sièges : l'occupant, asseoir, éjecter | 2026-12-08 | accepté |
-| [ADR-193](ADR-193.md) | Les restes de la grille D7 de l'API : registres en commande, rayon sur l'ensemble, rayon budgété | 2026-12-04 | accepté |
 | [ADR-164](ADR-164.md) | Le filtrage anisotrope des textures d'AXION | 2026-11-11 | accepté |
 | [ADR-157](ADR-157.md) | L'emprise exacte des assemblies articulées et animées au culling | 2026-11-05 | accepté |
 | [ADR-154](ADR-154.md) | Culling, LOD et instancing de M4 : IF-05, contexte de rendu séparé, ABI 9 | 2026-10-28 | accepté |
@@ -147,7 +137,6 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
 | [ADR-190](ADR-190.md) | Les derniers manques de l'API d'addon en M5 : sources, canaux, données envoyées aux clients, sections de pièce, nodes (CAP-11) | 2026-12-03 | accepté |
-| [ADR-191](ADR-191.md) | Les services de l'API que M0 à M5 doivent encore : état, diagnostic, definitions et registres, rayon, sockets, qualité (CAP-11) | 2026-12-03 | accepté |
 | [ADR-187](ADR-187.md) | Écouter la vie d'une assembly : apparition, retrait, chocs, commandes du conducteur (CAP-11) | 2026-11-27 | accepté |
 | [ADR-166](ADR-166.md) | La version d'API qu'un addon exige, le kit de GameTest et le validateur hors jeu | 2026-11-12 | accepté |
 | [ADR-165](ADR-165.md) | Les addons exigés à la connexion, et ce qu'un administrateur règle sans code | 2026-11-11 | accepté |
@@ -185,3 +174,23 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 - |
 | [ADR-100](ADR-100.md) | Point d'entrée Forge séparé de la classe `AxionMod` | 2026-09-09 | accepté
 - |
+
+## À classer
+
+| ADR | Décision | Date | Statut |
+|---|---|---|---|
+| [ADR-207](ADR-207.md) | L'origine flottante par grappe, et l'échelle des distances par dimension (CAP-82, CAP-113) | 2026-12-13 | accepté le 2026-12-13 sur l' |
+| [ADR-206](ADR-206.md) | L'objet des véhicules et leur onglet créatif (CAP-111) | 2026-12-13 | proposé
+- |
+| [ADR-205](ADR-205.md) | Un jalon M9b pour les effets spéciaux, créables par d'autres avec un repli obligatoire | 2026-12-13 | accepté |
+| [ADR-203](ADR-203.md) | Un couplage se résout dans le solveur, en bloc avec ses deux joints | 2026-12-11 | accepté |
+| [ADR-202](ADR-202.md) | Le contact fantôme à la jointure des tuiles du sol : les faces cachées écartées | 2026-12-11 | accepté |
+| [ADR-199](ADR-199.md) | L'API des sièges : l'occupant, asseoir, éjecter | 2026-12-08 | accepté |
+| [ADR-198](ADR-198.md) | Un moteur qui tournait tourne encore quand son corps renaît | 2026-12-08 | accepté |
+| [ADR-197](ADR-197.md) | Un corps naît sur un sol bâti : sa création attend ses tuiles | 2026-12-08 | accepté |
+| [ADR-196](ADR-196.md) | La 1.0 avant l'espace : la Release passe en M13, l'espace en M14 | 2026-12-08 | accepté |
+| [ADR-195](ADR-195.md) | Prendre le volant sans image longue : échauffer la prédiction, ne pas la paralléliser | 2026-12-05 | accepté |
+| [ADR-194](ADR-194.md) | Distance de rendu et biais de LOD par assembly, à chaud | 2026-12-05 | accepté |
+| [ADR-193](ADR-193.md) | Les restes de la grille D7 de l'API : registres en commande, rayon sur l'ensemble, rayon budgété | 2026-12-04 | accepté |
+| [ADR-192](ADR-192.md) | Le gouverneur de qualité (C-77) et l'overlay (C-73) en M5 | 2026-12-03 | accepté |
+| [ADR-191](ADR-191.md) | Les services de l'API que M0 à M5 doivent encore (CAP-11) | 2026-12-03 | accepté |
