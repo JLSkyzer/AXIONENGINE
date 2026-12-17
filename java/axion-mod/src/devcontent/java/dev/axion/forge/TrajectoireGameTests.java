@@ -61,7 +61,7 @@ public final class TrajectoireGameTests {
         AxionRuntime runtime = RuntimeAccess.get();
         long dimension = DimensionId.of(end.dimension().location().toString());
         ForgeWorldCollisionSource source = new ForgeWorldCollisionSource(id -> end, runtime::blockMaterials,
-                runtime::physicsMaterialIndex);
+                runtime::physicsMaterialIndex, runtime.fluidDensities());
         helper.assertTrue(!source.available(dimension, loin.x, loin.z), "le chunk attendu n'est pas disponible");
         source.tileOf(dimension, loin.x, 4, loin.z);
         helper.assertTrue(end.getChunkSource().getChunkNow(loin.x, loin.z) == null,
