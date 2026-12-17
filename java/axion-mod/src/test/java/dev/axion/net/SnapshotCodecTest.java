@@ -663,7 +663,7 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-211 D7 : une vitesse au-delà de 300 m/s traverse le codec entière, une vitesse ordinaire sans un octet de plus")
     void adr211VitessesLarges() throws MalformedPacketException {
-        assertEquals(29, NetProtocol.PROTOCOL_VERSION, "ADR-211 D7 : les vitesses larges montent le protocole");
+        assertEquals(32, NetProtocol.PROTOCOL_VERSION, "ADR-211 D7 : les vitesses larges montent le protocole");
         assertEquals(22, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         double[] lieu = {10.0, 64.0, -3.0};
         float[] repos = {0f, 0f, 0f, 1f};
