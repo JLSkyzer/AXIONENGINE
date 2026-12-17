@@ -221,6 +221,35 @@ public interface PhysicsService {
     }
 
     /**
+     * {@return les zones d'environnement d'une dimension, que les mods déclarent (ADR-214 D3, CAP-95)}
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur seulement.
+     *
+     * @param dimension la dimension
+     * @throws IllegalStateException sur un mauvais thread ou hors du serveur
+     * @throws UnsupportedOperationException si ce service ne tient pas de zones
+     */
+    default EnvironmentZones environmentZones(ResourceKey<Level> dimension) {
+        Objects.requireNonNull(dimension, "dimension");
+        throw new UnsupportedOperationException("environmentZones : ce service ne tient pas de zones");
+    }
+
+    /**
+     * {@return l'environnement en un point d'un monde, à l'instant du serveur, zones comprises (ADR-214 D3)}
+     *
+     * <p>Thread : au serveur, autoritatif ; au client, ce que le serveur lui a annoncé.
+     *
+     * @param level le monde
+     * @param position le point
+     * @throws UnsupportedOperationException si ce service ne le sait pas
+     */
+    default EnvironmentSample environmentAt(Level level, Vec3 position) {
+        Objects.requireNonNull(level, "level");
+        Objects.requireNonNull(position, "position");
+        throw new UnsupportedOperationException("environmentAt : ce service ne lit pas l'environnement");
+    }
+
+    /**
      * {@return la première assembly que le segment touche, ou vide} Comme {@link #raycast(Level, Vec3, Vec3, Assembly)}
      * sans exclusion.
      *

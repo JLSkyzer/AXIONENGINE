@@ -125,6 +125,9 @@ public final class AxionRuntime {
     private final DistanceScaleTable distanceScales = new DistanceScaleTable();
     /** L'environnement de chaque dimension, de ses trois sources (ADR-214 D1, CAP-83), et ce que le natif en a reçu. */
     private final dev.axion.physics.EnvironmentTable environments = new dev.axion.physics.EnvironmentTable();
+    /** Les zones d'environnement que les mods déclarent, par dimension (ADR-214 D3), et ce que le natif en a reçu. */
+    private final dev.axion.physics.ZoneTable zones = new dev.axion.physics.ZoneTable(() -> hasNativeRuntime()
+            ? (int) outcome.config().getInt("physics.environment_max_zones") : 0);
     /** L'environnement que le serveur a annoncé à ce client, pour son monde prédit (ADR-214 D1). */
     private final dev.axion.physics.ClientEnvironment clientEnvironment = new dev.axion.physics.ClientEnvironment();
 
@@ -618,7 +621,7 @@ public final class AxionRuntime {
     private void driveSimulation() {
         if (idleGate != null && simulationHealthy && trace == null && simulationJournal.degradationLevel() == 0
                 && !materialTable.changed() && !distanceScales.pending()
-                && !environments.pending(defaultGravity()) && assetsSettled()
+                && !environments.pending(defaultGravity()) && !zones.pending() && assetsSettled()
                 && idleGate.skippable(commandProviders, false)) {
             // ADR-192 D9 : rien à porter au natif ni à en suivre.
             lastTickIdle = true;
@@ -630,6 +633,7 @@ public final class AxionRuntime {
             materialTable.markChanged();
             distanceScales.markChanged();
             environments.markChanged();
+            zones.markChanged();
             simBudgetNs = outcome.config().getInt("budgets.sim_ns_per_tick");
             idleHookBudgetNs = outcome.config().getInt("budgets.idle_hook_ns");
             idleGate = new IdleGate(idleHookBudgetNs);
@@ -649,6 +653,11 @@ public final class AxionRuntime {
         distanceScales.encodeChanges(commands);
         // ADR-214 D1 : l'environnement des dimensions dont un réglage a changé, de même.
         environments.encodeChanges(commands, defaultGravity());
+        // ADR-214 D2 : l'horloge des rafales, au tick du serveur.
+        java.util.Set<String> clocked = environments.encodeClock(commands, tick, defaultGravity());
+        // ADR-214 D3 : les zones des mods, après l'environnement qu'elles changent, et l'horloge de leurs rafales.
+        zones.encodeChanges(commands);
+        zones.encodeClock(commands, tick, clocked);
         for (SimCommandProvider provider : commandProviders) {
             commands.merge(provider.commandsForTick(tick));
         }
@@ -1225,6 +1234,20 @@ public final class AxionRuntime {
                 : dev.axion.config.ConfigSchema.COMMON_OPTIONS.stream()
                         .filter(option -> option.path().equals("physics.gravity"))
                         .mapToDouble(option -> ((Number) option.defaultValue()).doubleValue()).findFirst().orElseThrow();
+    }
+
+    /** {@return les zones d'environnement que les mods déclarent, par dimension (ADR-214 D3)} */
+    public dev.axion.physics.ZoneTable zones() {
+        return zones;
+    }
+
+    /**
+     * {@return l'environnement résolu d'une dimension au serveur, ses zones comprises (ADR-214 D1 à D3)}
+     *
+     * @param dimension la dimension, {@code <ns>:<chemin>}
+     */
+    public dev.axion.physics.EnvironmentTable.Resolved environmentOf(String dimension) {
+        return environments.resolved(dimension, defaultGravity()).withZones(zones.zones(dimension));
     }
 
     /** {@return l'environnement de chaque dimension, de ses trois sources (ADR-214 D1)} */

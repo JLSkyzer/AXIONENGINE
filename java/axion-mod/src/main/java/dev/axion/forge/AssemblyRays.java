@@ -156,6 +156,60 @@ final class AssemblyRays {
             }
             runtime.speedCaps().setApi(dimension.location().toString(), metresPerSecond);
         }
+
+        @Override
+        public dev.axion.api.physics.EnvironmentZones environmentZones(ResourceKey<Level> dimension) {
+            Objects.requireNonNull(dimension, "dimension");
+            AuthoritativeThread.require();
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                throw new IllegalStateException("environmentZones : AXION n'est pas démarré");
+            }
+            dev.axion.api.physics.EnvironmentZones view = runtime.zones().view(dimension.location().toString());
+            // Chaque appel de la vue se fait au fil du serveur, comme l'obtenir.
+            return new dev.axion.api.physics.EnvironmentZones() {
+                @Override
+                public void put(dev.axion.api.physics.EnvironmentZone zone) {
+                    AuthoritativeThread.require();
+                    view.put(Objects.requireNonNull(zone, "zone"));
+                }
+
+                @Override
+                public boolean remove(String id) {
+                    AuthoritativeThread.require();
+                    return view.remove(Objects.requireNonNull(id, "id"));
+                }
+
+                @Override
+                public java.util.List<dev.axion.api.physics.EnvironmentZone> zones() {
+                    return view.zones();
+                }
+            };
+        }
+
+        @Override
+        public dev.axion.api.physics.EnvironmentSample environmentAt(Level level, Vec3 position) {
+            Objects.requireNonNull(level, "level");
+            Objects.requireNonNull(position, "position");
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                throw new UnsupportedOperationException("environmentAt : AXION n'est pas démarré");
+            }
+            String dimension = level.dimension().location().toString();
+            dev.axion.physics.EnvironmentTable.Resolved environment;
+            long tick;
+            if (level.isClientSide()) {
+                environment = runtime.clientEnvironment().effective(dimension);
+                if (environment == null) {
+                    throw new UnsupportedOperationException("environmentAt : le serveur n'a encore rien annoncé");
+                }
+                tick = -1;
+            } else {
+                environment = runtime.environmentOf(dimension);
+                tick = level.getServer() == null ? -1 : level.getServer().getTickCount();
+            }
+            return environment.sample(position.x, position.y, position.z, tick);
+        }
     };
 
     /** {@return le type de fluide de cet identifiant} @throws IllegalArgumentException s'il n'existe pas */

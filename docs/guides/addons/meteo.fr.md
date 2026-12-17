@@ -70,6 +70,13 @@ dernier matériau que la prédiction a vu sous la roue.
   d'addon. Au serveur, le mouillé que le serveur tient ; au client qui prédit, celui qu'il a reçu.
 - Le client le reçoit du serveur, en un octet ; il ne lit pas la pluie lui-même, donc il prédit la même chose que le serveur.
 
+## La pluie d'un mod
+
+Un mod de météo fait pleuvoir sans toucher au temps de Minecraft : une [zone d'environnement](../PHYSICS.md#les-zones-dun-mod)
+porte `rain` (de 0 à 1) et `wet` (de 0 à 1), et `grip` multiplie l'adhérence du sol en ses bornes (du verglas). Sous une
+zone, le mouillé monte comme sous la pluie, d'autant plus vite que la pluie de la zone est forte ; le `wet` d'une zone en
+est un plancher. La pluie du ciel et celle des zones sont des causes à part : la plus forte l'emporte.
+
 ## Ce que ça ne fait pas
 
 - Pas de flaques, pas d'aquaplanage : le mouillé est un facteur sur le coefficient, uniforme sous le véhicule.

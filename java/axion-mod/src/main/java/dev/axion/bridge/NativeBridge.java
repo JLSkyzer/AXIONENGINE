@@ -32,7 +32,8 @@ public final class NativeBridge {
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
      * {@code E-1002}. 62 depuis la vitesse maximale réglable (ADR-211 D6, CAP-107), opcode {@code SET_SPEED_LIMIT},
-     * et les vitesses imposées par l'API (ADR-211 D10, CAP-114), opcode {@code SET_ASSEMBLY_VELOCITY} ;
+     * et les vitesses imposées par l'API (ADR-211 D10, CAP-114), opcode {@code SET_ASSEMBLY_VELOCITY}, et les rafales et zones d'une dimension (ADR-214 D2, D3) :
+     * {@code SetDimensionEnv} de 80 octets, {@code SET_ENV_CLOCK} et {@code SET_ENV_ZONES} ;
      * 61 depuis la densité propre à chaque fluide (ADR-213 D3) : les boîtes de
      * {@code SET_WORLD_FLUID} portent sept {@code float}, la masse volumique en septième ; 60 depuis les joints
      * commandés (ADR-216) : {@code SET_JOINT_MOTORS}, {@code JointState} de 40 octets ({@code SIM_OUT} au schéma 16)

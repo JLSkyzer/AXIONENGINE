@@ -218,6 +218,14 @@ public final class ConfigSchema {
                     false,
                     "Plafond d'événements physiques traités par tick."),
             new Option(
+                    "physics.environment_max_zones",
+                    Kind.INTEGER,
+                    64L,
+                    new Domain(DomainKind.INT_RANGE, 0.0, 4096.0, List.of()),
+                    false,
+                    false,
+                    "Plafond de zones d'environnement (vent, air, gravité, pluie) que les mods déclarent par dimension ; au-delà, une zone est refusée et nommée. Valeur de départ, non mesurée."),
+            new Option(
                     "physics.entity_push",
                     Kind.BOOLEAN,
                     true,

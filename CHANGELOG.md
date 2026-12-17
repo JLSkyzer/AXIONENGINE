@@ -39,6 +39,19 @@ Vue solidaire, tranche 1 d'ADR-209 (amendement A118, CAP-80) :
   tête du joueur penche avec son siège, tonneau et boucle compris ; la visée reste au centre de l'écran. Sans Mixin.
 - **Confort** : l'option client `camera.level_horizon` tient l'horizon sur toutes les vues.
 
+Rafales et zones d'un mod, tranche 2 d'ADR-214 (amendement A129, CAP-89, CAP-95, ADR-220 D1) :
+
+- **Rafales** : une dimension déclare `gusts` (`amplitude`, `length`, `period`, `vertical`, `seed`) ; le vent de chaque
+  point en varie dans l'espace et le temps, au tick du serveur, et le client qui prédit retrouve la même rafale.
+- **Zones d'environnement** : un mod déclare des boîtes, des sphères ou toute une dimension
+  (`PhysicsService.environmentZones`) qui changent le vent, les rafales, la gravité, la densité et la température de
+  l'air, l'adhérence du sol, la pluie et le mouillé, par opération (remplacer, ajouter, multiplier), avec un fondu en
+  bord et une priorité. Elles partent aux clients, dont le monde prédit les applique même sans le mod.
+- **Lecture** : `VehicleView.environment()`, `PhysicsService.environmentAt`, `/axion env [<position>]` ; les sources
+  `env.*` et `body.airspeed` comptent rafales et zones.
+- **Réglage** : `physics.environment_max_zones` (64 par défaut) ; au-delà, une zone est refusée en nommant son mod.
+- **Compatibilité** : ABI 62, protocole `AXION-32`. Ni `DEFN`, ni bloc d'état, ni sauvegardes ne changent.
+
 Environnement d'une dimension, tranche 1 d'ADR-214 (amendement A120, CAP-83) :
 
 - **Gravité, vent et air par dimension** : réglés champ par champ par le fichier du serveur

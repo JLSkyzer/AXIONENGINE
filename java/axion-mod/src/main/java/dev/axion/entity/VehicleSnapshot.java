@@ -201,6 +201,11 @@ public final class VehicleSnapshot implements VehicleView {
         return bodies().body(Objects.requireNonNull(name, "name"));
     }
 
+    @Override
+    public dev.axion.api.physics.EnvironmentSample environment() {
+        return bodies().environment();
+    }
+
     /**
      * {@return le temps que le moteur a passé à préparer les sources de cette vue à leur première lecture, en
      * nanosecondes ; 0 sans source lue} Ce que le coût d'un contrôleur ne compte pas (ADR-204, tranche 4).

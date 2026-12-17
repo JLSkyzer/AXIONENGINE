@@ -641,7 +641,7 @@ D5) :
 | `body.<corps>.<champ>` | les mêmes champs pour un corps nommé de `bodies` |
 | `body.airspeed` | schéma 15 : vitesse relative à l'air, vent compris (m/s) — l'anémomètre |
 | `body.angle_of_attack`, `body.sideslip` | schéma 15 : incidence, **positive quand l'air vient de dessous** (nez au-dessus de la trajectoire), et dérapage, **positif quand le corps glisse vers sa droite** (rad) |
-| `env.wind_x`, `env.wind_y`, `env.wind_z`, `env.wind_speed` | schéma 15 : le vent de la dimension et sa vitesse (m/s) |
+| `env.wind_x`, `env.wind_y`, `env.wind_z`, `env.wind_speed` | schéma 15 : le vent au corps racine, rafales et zones d'un mod comprises, et sa vitesse (m/s) ; `view.environment()` donne tout l'environnement au véhicule |
 | `env.air_density`, `env.air_temperature` | schéma 15 : masse volumique de l'air à l'altitude du corps racine (kg/m³) et sa température (K) ; voir [l'environnement d'une dimension](../PHYSICS.md#lenvironnement-dune-dimension) |
 | `joint.<nom>.position`, `.velocity` | angle d'une charnière depuis la pose du modèle (rad), déplacement d'une glissière ou longueur d'une corde (blocs), et leur vitesse |
 | `joint.<nom>.force`, `.torque`, `.jammed`, `.broken` | ce que le joint transmet (N, N·m), grippé, rompu |

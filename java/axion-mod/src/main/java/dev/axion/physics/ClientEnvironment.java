@@ -19,6 +19,10 @@ import dev.axion.net.DimensionScaleMessage;
 public final class ClientEnvironment {
 
     private DimensionScaleMessage announced;
+    /** Les zones que le serveur a annoncées (ADR-214 D3) ; {@code null} avant. */
+    private dev.axion.net.EnvironmentZonesMessage zones;
+    /** Les zones que le monde prédit courant a reçues ; {@code null} : rien, un monde neuf. */
+    private java.util.List<dev.axion.api.physics.EnvironmentZone> sentZones;
     /** La gravité par défaut du serveur, celle de son handshake ; {@code NaN} avant lui. */
     private double serverGravity = Double.NaN;
     /** Ce que le monde prédit courant a reçu ; {@code null} : rien, un monde neuf. */
@@ -36,12 +40,33 @@ public final class ClientEnvironment {
     /** Un monde prédit neuf n'a rien reçu : l'environnement en vigueur lui repart au prochain pas en direct. */
     public synchronized void markChanged() {
         sent = null;
+        sentZones = null;
+    }
+
+    /**
+     * Retient les zones que le serveur vient de dire (ADR-214 D3).
+     *
+     * @param message le message
+     */
+    public synchronized void announceZones(dev.axion.net.EnvironmentZonesMessage message) {
+        zones = message;
+    }
+
+    /**
+     * {@return les zones en vigueur pour une dimension : celles du serveur si elles la nomment, sinon aucune}
+     *
+     * @param dimension la dimension du niveau du client, {@code <ns>:<chemin>}
+     */
+    public synchronized java.util.List<dev.axion.api.physics.EnvironmentZone> zones(String dimension) {
+        return zones != null && zones.dimension().equals(dimension) ? zones.zones() : java.util.List.of();
     }
 
     /** Une connexion qui se ferme : la suivante repart sans annonce. */
     public synchronized void reset() {
         announced = null;
         sent = null;
+        zones = null;
+        sentZones = null;
         serverGravity = Double.NaN;
     }
 
@@ -60,7 +85,7 @@ public final class ClientEnvironment {
      * @param dimension la dimension du niveau du client, {@code <ns>:<chemin>}
      */
     public synchronized EnvironmentTable.Resolved effective(String dimension) {
-        return Double.isNaN(serverGravity) ? null : effective(dimension, serverGravity);
+        return Double.isNaN(serverGravity) ? null : effective(dimension, serverGravity).withZones(zones(dimension));
     }
 
     /**
@@ -89,7 +114,25 @@ public final class ClientEnvironment {
         EnvironmentTable.Resolved environment = announced.environment();
         dev.axion.api.physics.DistanceScaleSetting.Source none = dev.axion.api.physics.DistanceScaleSetting.Source.NONE;
         return new dev.axion.api.physics.DimensionEnvironmentSetting(new dev.axion.api.physics.DimensionEnvironment(
-                environment.gravity(), environment.wind(), environment.air()), none, none, none);
+                environment.gravity(), environment.wind(), environment.air(), environment.gusts()), none, none, none,
+                none);
+    }
+
+    /**
+     * La commande qui recale l'horloge des rafales du monde prédit sur le tick du serveur qu'un pas représente (ADR-214
+     * D2) : rien sans rafales en vigueur.
+     *
+     * @param dimension la dimension du niveau du client, {@code <ns>:<chemin>}
+     * @param nativeDimension la clé de cette dimension pour le natif
+     * @param serverTick le tick du serveur que ce pas représente
+     * @return la commande, ou un flux vide
+     */
+    public synchronized SimCommandStream clock(String dimension, long nativeDimension, long serverTick) {
+        SimCommandStream stream = new SimCommandStream();
+        boolean gusts = announced != null && announced.dimension().equals(dimension)
+                && announced.environment().gusts() != null
+                || zones(dimension).stream().anyMatch(zone -> zone.gusts() != null);
+        return gusts && serverTick >= 0 ? stream.setEnvClock(nativeDimension, serverTick) : stream;
     }
 
     /**
@@ -103,10 +146,18 @@ public final class ClientEnvironment {
     public synchronized SimCommandStream takeIfChanged(String dimension, long nativeDimension, double serverGravity) {
         EnvironmentTable.Resolved now = effective(dimension, serverGravity);
         SimCommandStream stream = new SimCommandStream();
-        if (now.equals(sent)) {
-            return stream;
+        if (!now.equals(sent)) {
+            sent = now;
+            now.encode(stream, nativeDimension);
         }
-        sent = now;
-        return now.encode(stream, nativeDimension);
+        // ADR-214 D3 : les zones, un monde neuf n'en ayant aucune.
+        java.util.List<dev.axion.api.physics.EnvironmentZone> current = zones(dimension);
+        if (!current.equals(sentZones)) {
+            if (sentZones != null || !current.isEmpty()) {
+                stream.setEnvZones(nativeDimension, current);
+            }
+            sentZones = current;
+        }
+        return stream;
     }
 }

@@ -1312,6 +1312,11 @@ public final class ProceduralTracks {
         public dev.axion.api.vehicle.BodyView body(String name) {
             return new SourceReader(root).body(java.util.Objects.requireNonNull(name, "name"), frame);
         }
+
+        @Override
+        public dev.axion.api.physics.EnvironmentSample environment() {
+            return SourceReader.environmentOf(frame);
+        }
     }
 
     /**
@@ -1383,7 +1388,7 @@ public final class ProceduralTracks {
             Motion.Body root = motion.body(0);
             return motion.environment() == null || root == null || root.position() == null ? null
                     : known(Motion.environment(track.source().ordinal() - Source.ENV_WIND_X.ordinal(),
-                            motion.environment(), root.position()));
+                            motion.environmentAt(root.position())));
         }
         Motion.Body body = motion.body(whole ? 0 : track.index());
         if (body == null) {
@@ -1391,8 +1396,8 @@ public final class ProceduralTracks {
         }
         if (track.source() == Source.BODY_AIRSPEED || track.source() == Source.BODY_ANGLE_OF_ATTACK
                 || track.source() == Source.BODY_SIDESLIP) {
-            return motion.environment() == null ? null : known(Motion.air(
-                    track.source().ordinal() - Source.BODY_AIRSPEED.ordinal(), body, motion.environment()));
+            return motion.environment() == null || body.position() == null ? null : known(Motion.air(
+                    track.source().ordinal() - Source.BODY_AIRSPEED.ordinal(), body, motion.windAt(body.position())));
         }
         return known(switch (track.source()) {
             case BODY_LINEAR_SPEED -> Motion.norm(body.linear());

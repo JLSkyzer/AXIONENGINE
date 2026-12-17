@@ -7,15 +7,16 @@
 
 use crate::body::ContactMaterial;
 use crate::distance_scale::{DistanceScale, ScaleAxes};
-use crate::forces::{AirEnvironment, FluidEnvironment};
+use crate::forces::{AirEnvironment, FluidEnvironment, Gusts};
 use crate::joint::{JointOrder, MAX_COUPLINGS};
 use crate::proxies::{EntityProxy, ProxyShape};
 use crate::scheduler::SimMode;
 use crate::sim::SimDriver;
+use crate::zones::{EnvironmentZone, ZoneOp, ZoneShape};
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
-    body_force_flags, body_force_frame, dimension_env_flags, distance_scale_axes, entity_proxy_shape, joint_motor_flags, move_flags, opcode, set_thrusters_flags, sim_mode, vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, EntityProxyDesc, JamJoint, JointMotorOrder, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetFrozen, SetJointMotors, SetKinematic, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode, SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES, MAX_JOINT_MOTOR_ORDERS, MAX_TILE_PALETTE, assembly_velocity_flags, SetAssemblyVelocity, SetSpeedLimit,
+    body_force_flags, body_force_frame, dimension_env_flags, distance_scale_axes, entity_proxy_shape, joint_motor_flags, move_flags, opcode, set_thrusters_flags, sim_mode, vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, EntityProxyDesc, JamJoint, JointMotorOrder, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetFrozen, SetJointMotors, SetKinematic, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode, SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES, MAX_JOINT_MOTOR_ORDERS, MAX_TILE_PALETTE, assembly_velocity_flags, SetAssemblyVelocity, SetSpeedLimit, env_zone_mask, env_zone_shape, EnvZoneDesc, SetEnvClock, SetEnvZones,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -292,12 +293,56 @@ fn apply_one(
                 scale_height: read_f32(payload, 52),
                 temperature: read_f32(payload, 56),
             });
-            if air.is_some_and(|air| !air.is_valid()) {
+            // ADR-214 D2 : les rafales, refusées entières de même.
+            let gusts = (flags & dimension_env_flags::GUSTS_PRESENT != 0).then(|| Gusts {
+                amplitude: read_f32(payload, 60),
+                length: read_f32(payload, 64),
+                period: read_f32(payload, 68),
+                vertical: read_f32(payload, 72),
+                seed: read_u32(payload, 76),
+            });
+            if air.is_some_and(|air| !air.is_valid())
+                || gusts.is_some_and(|gusts| !gusts.is_valid())
+            {
                 outcome.sanitized += 1;
             } else {
                 driver.apply_dimension_env_with_air(dimension, gravity, wind, fluid, air);
+                driver.set_dimension_gusts(dimension, gusts);
                 outcome.applied += 1;
             }
+        }
+        // ADR-214 D3 : les zones d'environnement d'une dimension, refusées entières si l'une est hors bornes.
+        opcode::SET_ENV_ZONES => {
+            if payload.len() < SetEnvZones::BYTES {
+                return Err(CommandError::Truncated);
+            }
+            let count = read_u32(payload, 8);
+            if count > SetEnvZones::MAX_ZONES {
+                outcome.sanitized += 1;
+            } else {
+                expect_len(
+                    payload,
+                    SetEnvZones::BYTES + count as usize * EnvZoneDesc::BYTES,
+                )?;
+                let zones: Option<Vec<EnvironmentZone>> = (0..count as usize)
+                    .map(|rank| {
+                        read_env_zone(payload, SetEnvZones::BYTES + rank * EnvZoneDesc::BYTES)
+                    })
+                    .collect();
+                match zones.filter(|zones| zones.iter().all(EnvironmentZone::is_valid)) {
+                    Some(zones) => {
+                        driver.set_env_zones(read_u64(payload, 0), zones);
+                        outcome.applied += 1;
+                    }
+                    None => outcome.sanitized += 1,
+                }
+            }
+        }
+        // ADR-214 D2 : l'horloge des rafales d'une dimension.
+        opcode::SET_ENV_CLOCK => {
+            expect_len(payload, SetEnvClock::BYTES)?;
+            driver.set_env_clock(read_u64(payload, 0), read_u64(payload, 8));
+            outcome.applied += 1;
         }
         // ADR-207 D5 : l'échelle des distances d'une dimension. Une échelle de 1 retire le réglage.
         opcode::SET_DISTANCE_SCALE => {
@@ -993,6 +1038,63 @@ fn read_u16(bytes: &[u8], offset: usize) -> u16 {
     )
 }
 
+/// Une zone de `SET_ENV_ZONES` à `at` (ADR-214 D3) ; `None` pour une forme ou une opération inconnue.
+fn read_env_zone(payload: &[u8], at: usize) -> Option<EnvironmentZone> {
+    let mask = read_u32(payload, at + 4);
+    let ops = read_u32(payload, at + 8);
+    let op = |bit: u32| ZoneOp::from_code((ops >> (2 * bit)) & 3);
+    let point = |offset: usize| {
+        DVec3::new(
+            read_f64(payload, at + offset),
+            read_f64(payload, at + offset + 8),
+            read_f64(payload, at + offset + 16),
+        )
+    };
+    let shape = match read_u32(payload, at) {
+        env_zone_shape::BOX => ZoneShape::Box {
+            min: point(16),
+            max: point(40),
+        },
+        env_zone_shape::SPHERE => ZoneShape::Sphere {
+            center: point(16),
+            radius: read_f64(payload, at + 40),
+        },
+        env_zone_shape::DIMENSION => ZoneShape::Dimension,
+        _ => return None,
+    };
+    let present = |flag: u32| mask & flag != 0;
+    let vector = |flag: u32, bit: u32, offset: usize| -> Option<Option<(Vec3, ZoneOp)>> {
+        if present(flag) {
+            Some(Some((read_vec3(payload, at + offset), op(bit)?)))
+        } else {
+            Some(None)
+        }
+    };
+    let scalar = |flag: u32, bit: u32, offset: usize| -> Option<Option<(f32, ZoneOp)>> {
+        if present(flag) {
+            Some(Some((read_f32(payload, at + offset), op(bit)?)))
+        } else {
+            Some(None)
+        }
+    };
+    Some(EnvironmentZone {
+        shape,
+        fade: read_f32(payload, at + 12),
+        wind: vector(env_zone_mask::WIND, 0, 64)?,
+        gravity: vector(env_zone_mask::GRAVITY, 1, 76)?,
+        air_density: scalar(env_zone_mask::AIR_DENSITY, 2, 88)?,
+        air_temperature: scalar(env_zone_mask::AIR_TEMPERATURE, 3, 92)?,
+        grip: scalar(env_zone_mask::GRIP, 4, 96)?,
+        gusts: present(env_zone_mask::GUSTS).then(|| Gusts {
+            amplitude: read_f32(payload, at + 100),
+            length: read_f32(payload, at + 104),
+            period: read_f32(payload, at + 108),
+            vertical: read_f32(payload, at + 112),
+            seed: read_u32(payload, at + 116),
+        }),
+    })
+}
+
 fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(
         bytes[offset..offset + 4]
@@ -1201,6 +1303,174 @@ mod tests {
         assert!(world
             .fluid()
             .is_some_and(|f| f.surface_y == 10.0 && f.density == 2.0));
+    }
+
+    /// Une zone de `SET_ENV_ZONES` : une boîte de (0, 0, 0) à (10, 10, 10), un vent ajouté et une gravité remplacée.
+    fn zone_octets(shape: u32, ops: u32, gravity_y: f32) -> Vec<u8> {
+        let mut zone = shape.to_le_bytes().to_vec();
+        zone.extend_from_slice(&(env_zone_mask::WIND | env_zone_mask::GRAVITY).to_le_bytes());
+        zone.extend_from_slice(&ops.to_le_bytes());
+        zone.extend(f32s(&[2.0])); // fondu
+        for v in [0.0f64, 0.0, 0.0, 10.0, 10.0, 10.0] {
+            zone.extend_from_slice(&v.to_le_bytes());
+        }
+        zone.extend(f32s(&[4.0, 0.0, 0.0])); // vent
+        zone.extend(f32s(&[0.0, gravity_y, 0.0])); // gravité
+        zone.resize(EnvZoneDesc::BYTES, 0);
+        zone
+    }
+
+    #[test]
+    fn adr214_set_env_zones_pose_les_zones_et_refuse_une_zone_hors_bornes() {
+        let commande = |zones: &[Vec<u8>]| {
+            let mut payload = 3u64.to_le_bytes().to_vec();
+            payload.extend_from_slice(&(zones.len() as u32).to_le_bytes());
+            payload.extend_from_slice(&0u32.to_le_bytes());
+            for zone in zones {
+                payload.extend_from_slice(zone);
+            }
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_ENV_ZONES, &payload);
+            bytes
+        };
+        let mut driver = SimDriver::new();
+        driver.apply_dimension_env(3, Vec3::new(0.0, -9.81, 0.0), Vec3::ZERO, None);
+        // Le vent ajouté (op 1), la gravité remplacée (op 0, deux bits plus haut).
+        let outcome = apply_command_stream(
+            &mut driver,
+            &commande(&[zone_octets(env_zone_shape::BOX, 1, -1.62)]),
+            1,
+        )
+        .unwrap();
+        assert_eq!(outcome.applied, 1);
+        let world = driver.world_mut(3).unwrap();
+        assert_eq!(world.zones().len(), 1);
+        let zone = world.zones()[0];
+        assert_eq!(zone.wind, Some((Vec3::new(4.0, 0.0, 0.0), ZoneOp::Add)));
+        assert_eq!(
+            zone.gravity,
+            Some((Vec3::new(0.0, -1.62, 0.0), ZoneOp::Replace))
+        );
+        assert_eq!(zone.air_density, None);
+        let lu = world.environment_at(Vec3::new(5.0, 5.0, 5.0));
+        assert_eq!(lu.wind, Vec3::new(4.0, 0.0, 0.0));
+        assert_eq!(lu.gravity, Vec3::new(0.0, -1.62, 0.0));
+        assert_eq!(
+            world.environment_at(Vec3::new(50.0, 5.0, 5.0)).gravity,
+            Vec3::new(0.0, -9.81, 0.0)
+        );
+
+        // Une gravité hors bornes refuse toute la commande ; les zones d'avant restent.
+        let outcome = apply_command_stream(
+            &mut driver,
+            &commande(&[
+                zone_octets(env_zone_shape::BOX, 1, -1.62),
+                zone_octets(env_zone_shape::BOX, 1, -80.0),
+            ]),
+            1,
+        )
+        .unwrap();
+        assert_eq!((outcome.applied, outcome.sanitized), (0, 1));
+        assert_eq!(driver.world_mut(3).unwrap().zones().len(), 1);
+        // Une forme ou une opération inconnue aussi.
+        let outcome =
+            apply_command_stream(&mut driver, &commande(&[zone_octets(9, 1, -1.62)]), 1).unwrap();
+        assert_eq!(outcome.sanitized, 1);
+        let outcome = apply_command_stream(
+            &mut driver,
+            &commande(&[zone_octets(env_zone_shape::BOX, 3, -1.62)]),
+            1,
+        )
+        .unwrap();
+        assert_eq!(outcome.sanitized, 1);
+        // Un compte qui ne dit pas la longueur est une faute de flux.
+        let mut faux = 3u64.to_le_bytes().to_vec();
+        faux.extend_from_slice(&2u32.to_le_bytes());
+        faux.extend_from_slice(&0u32.to_le_bytes());
+        faux.extend_from_slice(&zone_octets(env_zone_shape::BOX, 1, -1.62));
+        let mut bytes = stream();
+        push(&mut bytes, opcode::SET_ENV_ZONES, &faux);
+        assert!(apply_command_stream(&mut driver, &bytes, 1).is_err());
+        // Zéro zone les retire, et les grappes à naître ne les ont plus.
+        assert_eq!(
+            apply_command_stream(&mut driver, &commande(&[]), 1)
+                .unwrap()
+                .applied,
+            1
+        );
+        assert!(driver.world_mut(3).unwrap().zones().is_empty());
+    }
+
+    #[test]
+    fn adr214_set_dimension_env_porte_les_rafales_et_set_env_clock_recale_leur_horloge() {
+        let commande = |amplitude: f32, drapeaux: u32| {
+            let mut payload = 2u64.to_le_bytes().to_vec(); // dimension 2
+            payload.extend(f32s(&[0.0, -9.81, 0.0])); // gravity
+            payload.extend(f32s(&[1.0, 0.0, 0.0])); // wind
+            payload.extend(f32s(&[0.0, 0.0])); // fluide absent
+            payload.extend_from_slice(&drapeaux.to_le_bytes());
+            payload.extend(f32s(&[0.0, 0.0, 0.0, 0.0])); // air absent
+            payload.extend(f32s(&[amplitude, 48.0, 6.0, 0.3])); // rafales
+            payload.extend_from_slice(&7u32.to_le_bytes()); // graine
+            assert_eq!(payload.len(), SetDimensionEnv::BYTES);
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_DIMENSION_ENV, &payload);
+            bytes
+        };
+        let mut driver = SimDriver::new();
+        let outcome = apply_command_stream(
+            &mut driver,
+            &commande(4.0, dimension_env_flags::GUSTS_PRESENT),
+            1,
+        )
+        .unwrap();
+        assert_eq!(outcome.applied, 1);
+        let attendu = Gusts {
+            amplitude: 4.0,
+            length: 48.0,
+            period: 6.0,
+            vertical: 0.3,
+            seed: 7,
+        };
+        assert_eq!(driver.world_mut(2).unwrap().gusts(), Some(attendu));
+
+        // Hors bornes : refusé entier, les rafales d'avant restent.
+        let outcome = apply_command_stream(
+            &mut driver,
+            &commande(-1.0, dimension_env_flags::GUSTS_PRESENT),
+            1,
+        )
+        .unwrap();
+        assert_eq!((outcome.applied, outcome.sanitized), (0, 1));
+        assert_eq!(driver.world_mut(2).unwrap().gusts(), Some(attendu));
+
+        // L'horloge : le tick du serveur, en secondes de 1/20.
+        let mut horloge = 2u64.to_le_bytes().to_vec();
+        horloge.extend_from_slice(&4_000u64.to_le_bytes());
+        let mut bytes = stream();
+        push(&mut bytes, opcode::SET_ENV_CLOCK, &horloge);
+        assert_eq!(
+            apply_command_stream(&mut driver, &bytes, 1)
+                .unwrap()
+                .applied,
+            1
+        );
+        assert_eq!(driver.world_mut(2).unwrap().gust_time(), 200.0);
+        let mut court = stream();
+        push(&mut court, opcode::SET_ENV_CLOCK, &[0u8; 8]);
+        assert!(
+            apply_command_stream(&mut driver, &court, 1).is_err(),
+            "longueur fausse refusée"
+        );
+
+        // Sans le drapeau, plus de rafales.
+        assert_eq!(
+            apply_command_stream(&mut driver, &commande(4.0, 0), 1)
+                .unwrap()
+                .applied,
+            1
+        );
+        assert_eq!(driver.world_mut(2).unwrap().gusts(), None);
     }
 
     #[test]

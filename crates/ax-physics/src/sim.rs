@@ -18,7 +18,7 @@ use crate::config::PhysicsConfig;
 use crate::debug::{select_drafts, DebugSelection};
 use crate::distance_scale::DistanceScale;
 use crate::forces::FluidVolume;
-use crate::forces::{AirEnvironment, FluidEnvironment};
+use crate::forces::{AirEnvironment, FluidEnvironment, Gusts};
 use crate::governor::{DegradationLevel, DegradationTransition, Governor};
 use crate::groups::CollisionGroups;
 use crate::joint::{JointOrder, JointSpec, MAX_COUPLINGS};
@@ -263,6 +263,8 @@ struct DimensionEnv {
     fluid: Option<FluidEnvironment>,
     /// L'air déclaré (ADR-214 D1) ; sans, l'air standard partout.
     air: Option<AirEnvironment>,
+    /// Les rafales (ADR-214 D2) ; sans, aucune.
+    gusts: Option<Gusts>,
 }
 
 /// Une force et un couple qu'un contrôleur pose sur un corps pour le prochain pas (`SET_BODY_FORCES`, ADR-204 D7).
@@ -322,6 +324,10 @@ pub struct SimDriver {
     envs: BTreeMap<u64, DimensionEnv>,
     /// L'échelle des distances de chaque dimension réglée (ADR-207 D5) : gardée par le pilote, comme l'environnement.
     scales: BTreeMap<u64, DistanceScale>,
+    /// Le dernier tick du serveur de chaque dimension (`SET_ENV_CLOCK`, ADR-214 D2) : l'horloge des rafales d'un monde neuf.
+    env_clocks: BTreeMap<u64, u64>,
+    /// Les zones d'environnement de chaque dimension (`SET_ENV_ZONES`, ADR-214 D3), gardées pour ses grappes à naître.
+    env_zones: BTreeMap<u64, Vec<crate::zones::EnvironmentZone>>,
     /// Observateurs du tick : positions monde finies des joueurs de chaque dimension
     /// (ADR-123 §2). État par tick, remis à zéro par [`begin_tick`](Self::begin_tick).
     observers: BTreeMap<u64, Vec<DVec3>>,
@@ -383,6 +389,8 @@ impl SimDriver {
             settings,
             envs: BTreeMap::new(),
             scales: BTreeMap::new(),
+            env_clocks: BTreeMap::new(),
+            env_zones: BTreeMap::new(),
             observers: BTreeMap::new(),
             proxy_declarations: BTreeMap::new(),
             retired: WorldCounters::default(),
@@ -485,6 +493,13 @@ impl SimDriver {
             world.set_wind(env.wind);
             world.set_fluid(env.fluid);
             world.set_air(env.air);
+            world.set_gusts(env.gusts);
+        }
+        if let Some(tick) = self.env_clocks.get(&dimension) {
+            world.set_env_clock(*tick);
+        }
+        if let Some(zones) = self.env_zones.get(&dimension) {
+            world.set_zones(zones.clone());
         }
         if let Some(scale) = self.scales.get(&dimension) {
             world.set_distance_scale(*scale);
@@ -3017,6 +3032,7 @@ impl SimDriver {
                 wind,
                 fluid,
                 air,
+                gusts: None,
             },
         );
         // Sans contenu, l'environnement n'a pas de lieu : un monde neuf naît à zéro, et son origine suivra son premier
@@ -3032,6 +3048,50 @@ impl SimDriver {
             sim.world.set_wind(wind);
             sim.world.set_fluid(fluid);
             sim.world.set_air(air);
+            sim.world.set_gusts(None);
+        }
+    }
+
+    /// Les rafales d'une dimension (ADR-214 D2), posées après son environnement : un `SET_DIMENSION_ENV` qui les porte
+    /// les règle ici, un qui ne les porte pas les a déjà retirées. Sans environnement réglé, sans effet.
+    pub fn set_dimension_gusts(&mut self, dimension: u64, gusts: Option<Gusts>) {
+        let Some(env) = self.envs.get_mut(&dimension) else {
+            return;
+        };
+        env.gusts = gusts;
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            sim.world.set_gusts(gusts);
+        }
+    }
+
+    /// Pose les zones d'environnement d'une dimension (`SET_ENV_ZONES`, ADR-214 D3) dans toutes ses grappes, et les garde
+    /// pour celles qui naîtront ; une liste vide les retire.
+    pub fn set_env_zones(&mut self, dimension: u64, zones: Vec<crate::zones::EnvironmentZone>) {
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            sim.world.set_zones(zones.clone());
+        }
+        if zones.is_empty() {
+            self.env_zones.remove(&dimension);
+        } else {
+            self.env_zones.insert(dimension, zones);
+        }
+    }
+
+    /// Recale l'horloge des rafales de toutes les grappes d'une dimension sur le tick `tick` du serveur
+    /// (`SET_ENV_CLOCK`, ADR-214 D2), et la garde pour les grappes qui naîtront.
+    pub fn set_env_clock(&mut self, dimension: u64, tick: u64) {
+        self.env_clocks.insert(dimension, tick);
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            sim.world.set_env_clock(tick);
         }
     }
 

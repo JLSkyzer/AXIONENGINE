@@ -68,6 +68,13 @@ material the prediction saw under the wheel.
   On the server, the wetness the server holds; on the predicting client, the one it received.
 - The client receives it from the server, in one byte; it does not read the rain itself, so it predicts the same thing as the server.
 
+## A mod's rain
+
+A weather mod makes it rain without touching Minecraft's weather: an [environment zone](../PHYSICS.en.md#a-mods-zones)
+carries `rain` (0 to 1) and `wet` (0 to 1), and `grip` multiplies ground grip within its bounds (black ice). Under a
+zone, wetness rises as under rain, faster as the zone's rain is stronger; a zone's `wet` is a floor. Sky rain and zone
+rain are separate causes: the stronger wins.
+
 ## What it does not do
 
 - No puddles, no aquaplaning: wetness is a factor on the coefficient, uniform under the vehicle.

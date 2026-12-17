@@ -2475,9 +2475,25 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 here.getBrightness(net.minecraft.world.level.LightLayer.SKY, at), here.getRainLevel(1f),
                 socketReadings(), -1, sensorState())
                 .withParameters(() -> ProceduralTracks.ParameterValues.of(parameters()))
-                .withMotion(() -> serverMotion().withEnvironment(environmentHere()), java.util.Map.of())
+                .withMotion(() -> serverMotion().withEnvironment(environmentHere(), environmentTick()),
+                        java.util.Map.of())
                 .withGazes(gazes());
     }
+
+    /**
+     * {@return le tick du serveur de cette trame, l'horloge des rafales (ADR-214 D2)} Au serveur, le sien ; au client, celui
+     * du snapshot le plus récent reçu ; -1 inconnu.
+     */
+    public long environmentTick() {
+        if (!level().isClientSide()) {
+            net.minecraft.server.MinecraftServer server = level().getServer();
+            return server == null ? -1 : server.getTickCount();
+        }
+        return latestSnapshotTick;
+    }
+
+    /** Le tick du serveur du snapshot le plus récent reçu (client) ; -1 avant le premier. */
+    private volatile long latestSnapshotTick = -1;
 
     /**
      * {@return l'environnement résolu de la dimension de cette assembly (ADR-214 D1)} Au serveur, celui de ses trois
@@ -2490,7 +2506,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         String dimension = level().dimension().location().toString();
         return level().isClientSide() ? runtime.clientEnvironment().effective(dimension)
-                : runtime.environments().resolved(dimension, runtime.defaultGravity());
+                : runtime.environmentOf(dimension);
     }
 
     /**
@@ -4397,7 +4413,19 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             return;
         }
         boolean raining = level().isRainingAt(BlockPos.containing(getX(), getBoundingBox().maxY, getZ()));
-        double next = raining ? Math.min(1.0, wetness + dt / riseSeconds) : Math.max(0.0, wetness - dt / drySeconds);
+        // ADR-214 D3 : la pluie et le mouillé que les zones d'un mod donnent ici, causes de plus que la pluie du ciel.
+        dev.axion.physics.EnvironmentTable.Resolved here = environmentHere();
+        double zoneRain = 0;
+        double zoneWet = 0;
+        if (here != null && !here.zones().isEmpty()) {
+            dev.axion.api.physics.EnvironmentSample sample = here.sample(getX(), getY(), getZ(), -1);
+            zoneRain = sample.rain();
+            zoneWet = sample.wet();
+        }
+        double rain = Math.max(raining ? 1.0 : 0.0, zoneRain);
+        double next = rain > 0 ? Math.min(1.0, wetness + rain * dt / riseSeconds)
+                : Math.max(0.0, wetness - dt / drySeconds);
+        next = Math.max(next, zoneWet);
         if (next != wetness) {
             wetness = next;
             wetPending = true;
@@ -5743,6 +5771,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @param distanceScale l'échelle effective des distances à ce tick, 1 sans
      */
     public void applySnapshot(AssemblyState state, long serverTick, float distanceScale) {
+        latestSnapshotTick = Math.max(latestSnapshotTick, serverTick);
         long now = System.nanoTime();
         interpolation.push(serverTick, state, distanceScale, clock.renderMillis(now), clock.localMillis(now));
         if (serverTick >= receivedJointsTick) {

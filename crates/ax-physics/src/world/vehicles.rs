@@ -1231,7 +1231,8 @@ impl PhysicsWorld {
         let velocity = root.linvel();
         let forward_speed = velocity.dot(forward);
         let yaw_rate = root.angvel().dot(up);
-        let air_speed = (velocity - self.wind).dot(forward);
+        // ADR-214 D2 : le vent au centre de masse du corps racine, rafale comprise.
+        let air_speed = (velocity - self.wind_at(root.mass_properties().world_com)).dot(forward);
         // ADR-214 D1 : l'appui lit la densité de l'air au centre de masse du corps racine.
         let air_density = self.air_density_at(root.mass_properties().world_com);
         let gravity = self.inner.gravity;
@@ -1829,7 +1830,13 @@ impl PhysicsWorld {
             let damp = 1.0
                 - vehicle.wet as f32
                     * (1.0 - (material.map_or(1.0, |m| m.wet) * wheel.wet_grip).min(1.0));
-            drive.surface = material.map_or(1.0, |m| m.friction) * worn * damp;
+            // ADR-214 D3 : l'adhérence qu'une zone d'un mod donne au sol en ce point (un orage, du verglas).
+            let zone_grip = if self.zones().is_empty() {
+                1.0
+            } else {
+                self.environment_at(point).grip
+            };
+            drive.surface = material.map_or(1.0, |m| m.friction) * worn * damp * zone_grip;
             drive.ground_speed = v_long;
             drive.lateral_speed = v_lat;
             drive.slip_lat = slip_lat;

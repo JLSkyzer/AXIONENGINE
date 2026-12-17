@@ -190,4 +190,65 @@ class EnvironmentTableTest {
         client.reset();
         assertNull(client.effective("monmod:ciel"));
     }
+
+    private static final DimensionEnvironment.Gusts RAFALES = new DimensionEnvironment.Gusts(4, 48, 6, 0.3, 7);
+
+    @Test
+    @DisplayName("ADR-214 D2 : les rafales suivent la référence du natif, se composent par source et ont leur horloge")
+    void rafales() throws MalformedPacketException {
+        // Les valeurs de référence du natif (forces.rs, adr214_rafales_conformes_a_la_reference).
+        Vector a = RAFALES.sample(10.5, 70.25, -33.0, 12.35);
+        assertEquals(1.1475905065869143, a.x(), 1e-12);
+        assertEquals(0.39539149572275806, a.y(), 1e-12);
+        assertEquals(-0.6156326365194059, a.z(), 1e-12);
+        Vector b = RAFALES.sample(-1000.0, 64.0, 2500.5, 1234.5);
+        assertEquals(-0.381279776758399, b.x(), 1e-12);
+        assertEquals(-0.5400916554396604, b.y(), 1e-12);
+        assertEquals(0.9847655248394128, b.z(), 1e-12);
+        assertEquals(Vector.ZERO, new DimensionEnvironment.Gusts(0, 48, 6, 0.3, 7).sample(1, 2, 3, 4));
+        assertThrows(IllegalArgumentException.class, () -> new DimensionEnvironment.Gusts(4, 0, 6, 0.3, 7));
+        assertThrows(IllegalArgumentException.class, () -> new DimensionEnvironment.Gusts(4, 48, 6, 1.5, 7));
+
+        // Par source, comme les autres champs ; le natif reçoit les rafales au drapeau GUSTS_PRESENT, puis l'horloge.
+        EnvironmentTable table = new EnvironmentTable();
+        table.replace(Source.CONTENT, Map.of("m:ciel", new DimensionEnvironment(null, null, null, RAFALES)));
+        table.setApi("m:ciel", new DimensionEnvironment(null, new Vector(2, 0, 0), null));
+        assertEquals(Source.CONTENT, table.setting("m:ciel").gusts());
+        assertEquals(RAFALES, table.resolved("m:ciel", G).gusts());
+        SimCommandStream envoi = new SimCommandStream();
+        table.encodeChanges(envoi, G);
+        assertEquals(SimCommandStream.GUSTS_PRESENT, wrap(envoi).getInt(56));
+        assertEquals(4f, wrap(envoi).getFloat(76));
+        assertEquals(7, wrap(envoi).getInt(92));
+        SimCommandStream horloge = new SimCommandStream();
+        table.encodeClock(horloge, 4_321L, G);
+        assertEquals(1, horloge.count());
+        assertEquals(SimCommandStream.OP_SET_ENV_CLOCK, wrap(horloge).getInt(8));
+        assertEquals(4_321L, wrap(horloge).getLong(24));
+        table.setApi("m:sans", new DimensionEnvironment(null, new Vector(1, 0, 0), null));
+        SimCommandStream seule = new SimCommandStream();
+        table.encodeClock(seule, 1L, G);
+        assertEquals(1, seule.count(), "une dimension sans rafales n'a pas d'horloge");
+
+        // Le vent au point, rafale comprise, au tick du serveur.
+        EnvironmentTable.Resolved resolu = table.resolved("m:ciel", G);
+        Vector vent = resolu.windAt(10.5, 70.25, -33.0, 247L);
+        assertEquals(2 + RAFALES.sample(10.5, 70.25, -33.0, 247 / 20.0).x(), vent.x(), 1e-12);
+
+        // Le message les porte (AXION-32) ; le monde prédit recale son horloge au tick de chaque pas.
+        DimensionScaleMessage lu = DimensionScaleMessage.decode(
+                new DimensionScaleMessage("m:ciel", DistanceScale.NONE, resolu).encode());
+        DimensionEnvironment.Gusts recues = lu.environment().gusts();
+        assertEquals(48.0, recues.length());
+        assertEquals(0.3, recues.vertical(), 1e-7, "en simple précision, comme le natif la reçoit");
+        assertEquals(7, recues.seed());
+        ClientEnvironment client = new ClientEnvironment();
+        assertEquals(0, client.clock("m:ciel", 9L, 100L).count(), "sans annonce, aucune horloge");
+        client.announce(lu);
+        SimCommandStream pas = client.clock("m:ciel", 9L, 100L);
+        assertEquals(1, pas.count());
+        assertEquals(100L, wrap(pas).getLong(24));
+        assertEquals(0, client.clock("m:autre", 9L, 100L).count(), "l'annonce ne vaut que pour sa dimension");
+        assertEquals(0, client.clock("m:ciel", 9L, -1L).count(), "avant la première correction, aucune");
+    }
 }

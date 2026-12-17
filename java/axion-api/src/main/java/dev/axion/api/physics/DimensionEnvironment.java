@@ -16,9 +16,10 @@ import java.util.Objects;
  *     {@code physics.gravity}
  * @param wind le vent, en m/s, de norme au plus {@value #MAX_WIND} ; {@code null} : aucun
  * @param air l'air ; {@code null} : l'air standard, {@value Air#STANDARD_DENSITY} kg/m³ à toute altitude
+ * @param gusts les rafales (ADR-214 D2) ; {@code null} : aucune
  */
 @Experimental
-public record DimensionEnvironment(Vector gravity, Vector wind, Air air) {
+public record DimensionEnvironment(Vector gravity, Vector wind, Air air, Gusts gusts) {
 
     /** La plus grande norme de gravité acceptée, en m/s² : la borne de {@code physics.gravity}. */
     public static final double MAX_GRAVITY = 50;
@@ -27,7 +28,7 @@ public record DimensionEnvironment(Vector gravity, Vector wind, Air air) {
     public static final double MAX_WIND = 1.0e4;
 
     /** Un environnement qui ne dit rien. */
-    public static final DimensionEnvironment NONE = new DimensionEnvironment(null, null, null);
+    public static final DimensionEnvironment NONE = new DimensionEnvironment(null, null, null, null);
 
     /**
      * Valide les bornes.
@@ -35,6 +36,7 @@ public record DimensionEnvironment(Vector gravity, Vector wind, Air air) {
      * @param gravity la gravité, ou {@code null}
      * @param wind le vent, ou {@code null}
      * @param air l'air, ou {@code null}
+     * @param gusts les rafales, ou {@code null}
      * @throws IllegalArgumentException si la gravité ou le vent passe sa borne ; le message nomme le champ
      */
     public DimensionEnvironment {
@@ -47,9 +49,20 @@ public record DimensionEnvironment(Vector gravity, Vector wind, Air air) {
         }
     }
 
+    /**
+     * Un environnement sans rafales.
+     *
+     * @param gravity la gravité, ou {@code null}
+     * @param wind le vent, ou {@code null}
+     * @param air l'air, ou {@code null}
+     */
+    public DimensionEnvironment(Vector gravity, Vector wind, Air air) {
+        this(gravity, wind, air, null);
+    }
+
     /** {@return vrai si aucun champ n'est dit} */
     public boolean isNone() {
-        return gravity == null && wind == null && air == null;
+        return gravity == null && wind == null && air == null && gusts == null;
     }
 
     /**
@@ -58,7 +71,7 @@ public record DimensionEnvironment(Vector gravity, Vector wind, Air air) {
      * @param value la gravité, ou {@code null}
      */
     public DimensionEnvironment withGravity(Vector value) {
-        return new DimensionEnvironment(value, wind, air);
+        return new DimensionEnvironment(value, wind, air, gusts);
     }
 
     /**
@@ -67,7 +80,7 @@ public record DimensionEnvironment(Vector gravity, Vector wind, Air air) {
      * @param value le vent, ou {@code null}
      */
     public DimensionEnvironment withWind(Vector value) {
-        return new DimensionEnvironment(gravity, value, air);
+        return new DimensionEnvironment(gravity, value, air, gusts);
     }
 
     /**
@@ -76,7 +89,126 @@ public record DimensionEnvironment(Vector gravity, Vector wind, Air air) {
      * @param value l'air, ou {@code null}
      */
     public DimensionEnvironment withAir(Air value) {
-        return new DimensionEnvironment(gravity, wind, value);
+        return new DimensionEnvironment(gravity, wind, value, gusts);
+    }
+
+    /**
+     * {@return cet environnement, ses rafales remplacées}
+     *
+     * @param value les rafales, ou {@code null}
+     */
+    public DimensionEnvironment withGusts(Gusts value) {
+        return new DimensionEnvironment(gravity, wind, air, value);
+    }
+
+    /**
+     * Les rafales d'une dimension (ADR-214 D2, CAP-89) : un bruit de valeurs sur un réseau entier de pas {@code length}
+     * blocs dans l'espace et {@code period} secondes dans le temps, chaque sommet tirant un vecteur d'un hachage de la
+     * graine et de ses coordonnées. Le vent d'un point est le vent de la dimension plus la rafale en ce point : une aile
+     * qui traverse une rafale la sent d'un bout à l'autre. Le temps est celui du serveur, en ticks de 1/20 s : le monde
+     * prédit d'un client retrouve la même rafale.
+     *
+     * @param amplitude la plus grande vitesse d'une rafale, en m/s, de 0 à {@value #MAX_VALUE}
+     * @param length le pas du réseau dans l'espace, en blocs, dans ]0 ; {@value #MAX_VALUE}]
+     * @param period le pas du réseau dans le temps, en secondes, dans ]0 ; {@value #MAX_VALUE}]
+     * @param vertical la part verticale, de 0 (rafales horizontales) à 1
+     * @param seed la graine, un entier de 32 bits
+     */
+    public record Gusts(double amplitude, double length, double period, double vertical, int seed) {
+
+        /** Borne haute de l'amplitude et des deux pas. */
+        public static final double MAX_VALUE = 1.0e4;
+
+        /**
+         * Valide les bornes.
+         *
+         * @param amplitude la plus grande vitesse
+         * @param length le pas dans l'espace
+         * @param period le pas dans le temps
+         * @param vertical la part verticale
+         * @param seed la graine
+         * @throws IllegalArgumentException hors bornes ; le message nomme le champ
+         */
+        public Gusts {
+            if (!(amplitude >= 0 && amplitude <= MAX_VALUE)) {
+                throw new IllegalArgumentException("amplitude : " + amplitude + " m/s hors de [0 ; " + (long) MAX_VALUE
+                        + "]");
+            }
+            if (!(length > 0 && length <= MAX_VALUE)) {
+                throw new IllegalArgumentException("length : " + length + " blocs hors de ]0 ; " + (long) MAX_VALUE
+                        + "]");
+            }
+            if (!(period > 0 && period <= MAX_VALUE)) {
+                throw new IllegalArgumentException("period : " + period + " s hors de ]0 ; " + (long) MAX_VALUE + "]");
+            }
+            if (!(vertical >= 0 && vertical <= 1)) {
+                throw new IllegalArgumentException("vertical : " + vertical + " hors de [0 ; 1]");
+            }
+        }
+
+        /**
+         * {@return la rafale en un point à un instant, en m/s} Le calcul du natif, en {@code double} : la valeur que lit
+         * un tableau de bord ; la physique la calcule au natif, en {@code f32}, à l'arrondi près.
+         *
+         * @param x position x, en blocs du monde
+         * @param y position y
+         * @param z position z
+         * @param time l'instant, en secondes du serveur ({@code tick / 20})
+         */
+        public Vector sample(double x, double y, double z, double time) {
+            if (amplitude == 0) {
+                return Vector.ZERO;
+            }
+            double[] fx = cell(x / length);
+            double[] fy = cell(y / length);
+            double[] fz = cell(z / length);
+            double[] ft = cell(time / period);
+            double[] weights = {smooth(fx[1]), smooth(fy[1]), smooth(fz[1]), smooth(ft[1])};
+            double sx = 0;
+            double sy = 0;
+            double sz = 0;
+            for (int corner = 0; corner < 16; corner++) {
+                double weight = 1;
+                for (int axis = 0; axis < 4; axis++) {
+                    weight *= ((corner >> axis) & 1) == 0 ? 1 - weights[axis] : weights[axis];
+                }
+                long h = splitmix(Integer.toUnsignedLong(seed));
+                h = splitmix(h ^ ((long) fx[0] + (corner & 1)));
+                h = splitmix(h ^ ((long) fy[0] + ((corner >> 1) & 1)));
+                h = splitmix(h ^ ((long) fz[0] + ((corner >> 2) & 1)));
+                h = splitmix(h ^ ((long) ft[0] + ((corner >> 3) & 1)));
+                sx += unit(h) * weight;
+                sy += unit(h >>> 21) * weight;
+                sz += unit(h >>> 42) * weight;
+            }
+            double vx = sx * amplitude;
+            double vy = sy * amplitude * vertical;
+            double vz = sz * amplitude;
+            double norm = Math.sqrt(vx * vx + vy * vy + vz * vz);
+            double factor = norm > amplitude ? amplitude / norm : 1;
+            return new Vector(vx * factor, vy * factor, vz * factor);
+        }
+
+        private static double[] cell(double x) {
+            double floor = Math.floor(x);
+            return new double[] {floor, x - floor};
+        }
+
+        private static double smooth(double t) {
+            return t * t * (3 - 2 * t);
+        }
+
+        private static long splitmix(long x) {
+            x += 0x9E3779B97F4A7C15L;
+            x = (x ^ (x >>> 30)) * 0xBF58476D1CE4E5B9L;
+            x = (x ^ (x >>> 27)) * 0x94D049BB133111EBL;
+            return x ^ (x >>> 31);
+        }
+
+        private static double unit(long bits) {
+            long mask = (1L << 21) - 1;
+            return (bits & mask) * (2.0 / mask) - 1.0;
+        }
     }
 
     /**
@@ -187,6 +319,7 @@ public record DimensionEnvironment(Vector gravity, Vector wind, Air air) {
     public DimensionEnvironment orElse(DimensionEnvironment weaker) {
         Objects.requireNonNull(weaker, "weaker");
         return new DimensionEnvironment(gravity != null ? gravity : weaker.gravity,
-                wind != null ? wind : weaker.wind, air != null ? air : weaker.air);
+                wind != null ? wind : weaker.wind, air != null ? air : weaker.air,
+                gusts != null ? gusts : weaker.gusts);
     }
 }

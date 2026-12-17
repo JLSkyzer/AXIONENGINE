@@ -90,6 +90,17 @@ public interface VehicleView {
     }
 
     /**
+     * {@return l'environnement à sa position au début du tick (ADR-214 D3)} : vent (rafales comprises), gravité, densité et
+     * température de l'air, pluie, mouillé et adhérence que les zones des mods y donnent. Au serveur, autoritatif ; au
+     * client qui prédit, celui que le serveur lui a annoncé, zones comprises.
+     *
+     * @throws UnsupportedOperationException si cette vue ne le lit pas
+     */
+    default dev.axion.api.physics.EnvironmentSample environment() {
+        throw new UnsupportedOperationException("environment : cette vue ne lit pas l'environnement");
+    }
+
+    /**
      * {@return son corps racine au début du tick (ADR-204 D5)} : attitude, vitesses dans le monde et dans son repère,
      * altitude, contact avec le monde et immersion. Son {@link BodyView#onGround()} ne dit que le contact du corps ; la
      * source {@code body.on_ground} compte aussi les autres corps et les roues qui portent.

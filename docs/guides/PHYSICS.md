@@ -472,7 +472,51 @@ premier pas. La gravité du client ne compte plus : seule celle du serveur fait 
 sont pas touchés. `/axion dimension` montre chaque champ et sa source ; un tableau de bord lit `env.*`,
 `body.airspeed`, `body.angle_of_attack` et `body.sideslip` ([sources](addons/vehicule.fr.md)).
 
-Les rafales et les zones qu'un mod de météo déclare viennent avec la tranche 2 d'ADR-214.
+### Les rafales
+
+Une dimension déclare des **rafales** ([ADR-214](../decisions/ADR-214.md) D2, R-1002), dans les mêmes trois sources :
+
+```json
+"environment": { "wind": [3, 0, 0],
+                 "gusts": { "amplitude": 4.0, "length": 48, "period": 6, "vertical": 0.3, "seed": 7 } }
+```
+
+Le vent d'un point devient le vent de la dimension plus une rafale qui change d'un point à l'autre (pas de `length`
+blocs) et d'un instant à l'autre (pas de `period` secondes), au plus `amplitude` m/s, sa part verticale réduite de
+`vertical`. Une aile qui traverse une rafale la sent d'un bout à l'autre, et l'avion roule. Le temps des rafales est
+celui du serveur : un client qui prédit son véhicule retrouve la même rafale, rejeux compris. `amplitude`, `length` et
+`period` sont obligatoires ; `vertical` et `seed` valent 0 sans.
+
+### Les zones d'un mod
+
+Un mod de météo ou de saisons **déclare des zones** ; il ne calcule pas les forces (R-1003) :
+
+```java
+api.physics().environmentZones(dimension).put(
+        EnvironmentZone.box("monmod:orage", min, max)
+                .wind(new Vector(8, 0, 0), Operation.ADD)
+                .gusts(new Gusts(6, 32, 4, 0.5, 11))
+                .airDensity(0.97, Operation.MULTIPLY)
+                .rain(1.0).wet(1.0).grip(0.8, Operation.MULTIPLY)
+                .fade(16));
+```
+
+- Une zone est une boîte, une sphère (`EnvironmentZone.sphere`) ou toute la dimension (`EnvironmentZone.dimension`),
+  avec un fondu en bord (`fade`, blocs) : sans effet au bord, pleine à `fade` blocs à l'intérieur.
+- Elle change le vent, la **gravité** (`gravity`, ADR-220 D1 : une zone lunaire), la densité et la température de
+  l'air, l'adhérence du sol, chacun par une opération — remplacer, ajouter, multiplier ; ses rafales remplacent celles
+  de la dimension ; sa pluie et son mouillé font mouiller la route (la règle de [la pluie](addons/meteo.fr.md)).
+- Plusieurs zones s'appliquent par priorité (`priority`), puis par identifiant ; chacune se retire seule
+  (`remove(id)`). `/axion env [<position>]` montre l'environnement au point et ce que chaque zone y fait.
+- Les zones partent aux clients : leur monde prédit les applique, même sans le mod qui les déclare.
+- Un contrôleur lit tout cela à la position du véhicule par `view.environment()` (vent, gravité, densité,
+  température, pluie, mouillé, adhérence) ; un mod, en un point, par `api.physics().environmentAt(level, position)`.
+- Bornes : vent ≤ 10⁴ m/s, gravité ≤ 50 m/s², densité de 0 à 10⁴ kg/m³, température dans ]0 ; 10⁴] K, adhérence de 0
+  à 4, pluie et mouillé de 0 à 1 ; une zone fautive est refusée en nommant son mod. Une dimension tient au plus
+  `physics.environment_max_zones` zones (64 par défaut).
+- Une zone est à son mod : AXION ne la sauvegarde pas, le mod la repose au démarrage. Les joueurs n'en sont pas
+  touchés.
+
 
 ## Loin de l'origine
 

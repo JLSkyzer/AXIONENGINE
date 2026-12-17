@@ -43,7 +43,25 @@ public final class SimCommandStream {
     public static final int OP_SET_DIMENSION_ENV = 5;
 
     /** Taille du payload {@code SetDimensionEnv}, en octets (remplissage compris) : 64 depuis l'air (ADR-214 D1, ABI 59). */
-    public static final int SET_DIMENSION_ENV_BYTES = 64;
+    public static final int SET_DIMENSION_ENV_BYTES = 80;
+
+    /** Opcode {@code SET_ENV_CLOCK} (ADR-214 D2). */
+    public static final int OP_SET_ENV_CLOCK = 41;
+
+    /** Taille du payload {@code SetEnvClock}, en octets. */
+    public static final int SET_ENV_CLOCK_BYTES = 16;
+
+    /** Opcode {@code SET_ENV_ZONES} (ADR-214 D3). */
+    public static final int OP_SET_ENV_ZONES = 42;
+
+    /** Taille de l'en-tête de {@code SET_ENV_ZONES}, en octets. */
+    public static final int SET_ENV_ZONES_BYTES = 16;
+
+    /** Taille d'une zone de {@code SET_ENV_ZONES} ({@code EnvZoneDesc}), en octets. */
+    public static final int ENV_ZONE_BYTES = 128;
+
+    /** Drapeau {@code GUSTS_PRESENT} de {@code SetDimensionEnv} : les rafales sont déclarées (ADR-214 D2). */
+    public static final int GUSTS_PRESENT = 1 << 2;
 
     /** Drapeau {@code FLUID_PRESENT} de {@code SetDimensionEnv}. */
     public static final int FLUID_PRESENT = 1;
@@ -618,7 +636,120 @@ public final class SimCommandStream {
             float fluidSurface,
             float fluidDensity,
             boolean fluid) {
-        return setDimensionEnv(dimension, gravity, wind, fluidSurface, fluidDensity, fluid, false, 0f, 0f, 0f, 0f);
+        return setDimensionEnv(dimension, gravity, wind, fluidSurface, fluidDensity, fluid, null, null, 0);
+    }
+
+    /**
+     * Ajoute une commande {@code SET_DIMENSION_ENV} sans fluide, avec l'air et les rafales de la dimension, chacun facultatif
+     * (ADR-214 D1, D2).
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param gravity gravité {@code [x, y, z]}, en m/s²
+     * @param wind vent {@code [x, y, z]}, en m/s
+     * @param air {@code [density, reference_y, scale_height, temperature]}, ou {@code null} : l'air standard
+     * @param gusts {@code [amplitude, length, period, vertical]}, ou {@code null} : aucune rafale
+     * @param seed la graine des rafales
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setDimensionEnv(long dimension, float[] gravity, float[] wind, float[] air, float[] gusts,
+            int seed) {
+        return setDimensionEnv(dimension, gravity, wind, 0f, 0f, false, air, gusts, seed);
+    }
+
+    /**
+     * Ajoute une commande {@code SET_ENV_ZONES} (ADR-214 D3) : les zones d'environnement d'une dimension, dans l'ordre où
+     * elles s'appliquent ; elles remplacent les précédentes, une liste vide les retire.
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param zones les zones, dans leur ordre
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setEnvZones(long dimension, java.util.List<dev.axion.api.physics.EnvironmentZone> zones) {
+        int payload = SET_ENV_ZONES_BYTES + zones.size() * ENV_ZONE_BYTES;
+        ByteBuffer command = ByteBuffer.allocate(COMMAND_HEADER_BYTES + payload).order(ByteOrder.LITTLE_ENDIAN);
+        command.putInt(OP_SET_ENV_ZONES);
+        command.putInt(payload);
+        command.putLong(dimension);
+        command.putInt(zones.size());
+        command.putInt(0);
+        for (dev.axion.api.physics.EnvironmentZone zone : zones) {
+            int start = command.position();
+            command.putInt(zone.shape().ordinal());
+            int mask = 0;
+            int ops = 0;
+            if (zone.wind() != null) {
+                mask |= 1;
+                ops |= zone.wind().operation().ordinal();
+            }
+            if (zone.gravity() != null) {
+                mask |= 1 << 1;
+                ops |= zone.gravity().operation().ordinal() << 2;
+            }
+            if (zone.airDensity() != null) {
+                mask |= 1 << 2;
+                ops |= zone.airDensity().operation().ordinal() << 4;
+            }
+            if (zone.airTemperature() != null) {
+                mask |= 1 << 3;
+                ops |= zone.airTemperature().operation().ordinal() << 6;
+            }
+            if (zone.grip() != null) {
+                mask |= 1 << 4;
+                ops |= zone.grip().operation().ordinal() << 8;
+            }
+            if (zone.gusts() != null) {
+                mask |= 1 << 5;
+            }
+            command.putInt(mask);
+            command.putInt(ops);
+            command.putFloat((float) zone.fade());
+            for (dev.axion.api.physics.DimensionEnvironment.Vector point : new dev.axion.api.physics.DimensionEnvironment
+                    .Vector[] {zone.min(), zone.max()}) {
+                command.putDouble(point.x());
+                command.putDouble(point.y());
+                command.putDouble(point.z());
+            }
+            putVector(command, zone.wind() == null ? null : zone.wind().value());
+            putVector(command, zone.gravity() == null ? null : zone.gravity().value());
+            command.putFloat(zone.airDensity() == null ? 0f : (float) zone.airDensity().value());
+            command.putFloat(zone.airTemperature() == null ? 0f : (float) zone.airTemperature().value());
+            command.putFloat(zone.grip() == null ? 0f : (float) zone.grip().value());
+            dev.axion.api.physics.DimensionEnvironment.Gusts gusts = zone.gusts();
+            command.putFloat(gusts == null ? 0f : (float) gusts.amplitude());
+            command.putFloat(gusts == null ? 0f : (float) gusts.length());
+            command.putFloat(gusts == null ? 0f : (float) gusts.period());
+            command.putFloat(gusts == null ? 0f : (float) gusts.vertical());
+            command.putInt(gusts == null ? 0 : gusts.seed());
+            // Les huit derniers octets d'une zone sont réservés, laissés à zéro.
+            command.position(start + ENV_ZONE_BYTES);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    private static void putVector(ByteBuffer command, dev.axion.api.physics.DimensionEnvironment.Vector vector) {
+        command.putFloat(vector == null ? 0f : (float) vector.x());
+        command.putFloat(vector == null ? 0f : (float) vector.y());
+        command.putFloat(vector == null ? 0f : (float) vector.z());
+    }
+
+    /**
+     * Ajoute une commande {@code SET_ENV_CLOCK} (ADR-214 D2) : le tick du serveur auquel le prochain pas de la dimension
+     * correspond, l'horloge de ses rafales.
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param tick le tick du serveur, positif ou nul
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setEnvClock(long dimension, long tick) {
+        ByteBuffer command = ByteBuffer.allocate(COMMAND_HEADER_BYTES + SET_ENV_CLOCK_BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        command.putInt(OP_SET_ENV_CLOCK);
+        command.putInt(SET_ENV_CLOCK_BYTES);
+        command.putLong(dimension);
+        command.putLong(tick);
+        commands.add(command.array());
+        return this;
     }
 
     /**
@@ -639,13 +770,15 @@ public final class SimCommandStream {
     public SimCommandStream setDimensionEnv(long dimension, float[] gravity, float[] wind, float fluidSurface,
             float fluidDensity, boolean fluid, float airDensity, float airReferenceY, float airScaleHeight,
             float airTemperature) {
-        return setDimensionEnv(dimension, gravity, wind, fluidSurface, fluidDensity, fluid, true, airDensity,
-                airReferenceY, airScaleHeight, airTemperature);
+        return setDimensionEnv(dimension, gravity, wind, fluidSurface, fluidDensity, fluid,
+                new float[] {airDensity, airReferenceY, airScaleHeight, airTemperature}, null, 0);
     }
 
     private SimCommandStream setDimensionEnv(long dimension, float[] gravity, float[] wind, float fluidSurface,
-            float fluidDensity, boolean fluid, boolean air, float airDensity, float airReferenceY, float airScaleHeight,
-            float airTemperature) {
+            float fluidDensity, boolean fluid, float[] air, float[] gusts, int seed) {
+        if ((air != null && air.length != 4) || (gusts != null && gusts.length != 4)) {
+            throw new IllegalArgumentException("l'air et les rafales sont des tableaux de 4 valeurs");
+        }
         if (gravity.length != 3 || wind.length != 3) {
             throw new IllegalArgumentException("gravité et vent sont des vecteurs à 3 composantes");
         }
@@ -662,12 +795,15 @@ public final class SimCommandStream {
         command.putFloat(wind[2]);
         command.putFloat(fluidSurface);
         command.putFloat(fluidDensity);
-        command.putInt((fluid ? FLUID_PRESENT : 0) | (air ? AIR_PRESENT : 0));
-        command.putFloat(airDensity);
-        command.putFloat(airReferenceY);
-        command.putFloat(airScaleHeight);
-        command.putFloat(airTemperature);
-        // Les 4 derniers octets du payload sont le remplissage, laissés à zéro.
+        command.putInt((fluid ? FLUID_PRESENT : 0) | (air != null ? AIR_PRESENT : 0)
+                | (gusts != null ? GUSTS_PRESENT : 0));
+        for (int i = 0; i < 4; i++) {
+            command.putFloat(air == null ? 0f : air[i]);
+        }
+        for (int i = 0; i < 4; i++) {
+            command.putFloat(gusts == null ? 0f : gusts[i]);
+        }
+        command.putInt(gusts == null ? 0 : seed);
         commands.add(command.array());
         return this;
     }

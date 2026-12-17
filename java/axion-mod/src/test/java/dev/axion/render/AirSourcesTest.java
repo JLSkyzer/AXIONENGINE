@@ -89,4 +89,29 @@ class AirSourcesTest {
         assertEquals(0.0, lecteur.read("body.angle_of_attack", arret), 0.0);
         assertEquals(0.0, lecteur.read("body.airspeed", arret), 0.0);
     }
+
+    @Test
+    @DisplayName("ADR-214 D2 : env.wind_* et body.airspeed comptent la rafale au tick du serveur de la trame")
+    void rafales() {
+        SourceReader lecteur = new SourceReader(AVION);
+        dev.axion.api.physics.DimensionEnvironment.Gusts rafales =
+                new dev.axion.api.physics.DimensionEnvironment.Gusts(6, 32, 4, 0.5, 11);
+        EnvironmentTable.Resolved vent = new EnvironmentTable.Resolved(new Vector(0, -9.81, 0), new Vector(3, 0, 0),
+                null, rafales);
+        double[] ici = {10.5, 80.0, -4.25};
+        Motion motion = new Motion(List.of(new Motion.Body(ici, q(new Quaternionf()), new float[3], new float[3], 0f, 0f,
+                0f)), List.of(), 0f, 0f).withEnvironment(vent, 1_234L);
+        ProceduralTracks.Frame trame = new ProceduralTracks.Frame(List.of(), new double[0],
+                Interpolation.VehiclePose.NONE, AssemblyState.VariableValues.NONE, new boolean[0], 0.0, 0f, 15f, 0f)
+                .withMotion(() -> motion, Map.of());
+        Vector rafale = rafales.sample(10.5, 80.0, -4.25, 1_234 / 20.0);
+        assertEquals(3 + rafale.x(), lecteur.read("env.wind_x", trame), 1e-12);
+        assertEquals(rafale.y(), lecteur.read("env.wind_y", trame), 1e-12);
+        // Immobile, le corps voit passer l'air de la rafale et du vent.
+        double attendue = Math.sqrt(Math.pow(3 + rafale.x(), 2) + rafale.y() * rafale.y() + rafale.z() * rafale.z());
+        assertEquals(attendue, lecteur.read("body.airspeed", trame), 1e-9);
+        // Sans tick connu, le vent seul.
+        ProceduralTracks.Frame sansTick = trame(ici, q(new Quaternionf()), new float[3], vent);
+        assertEquals(3.0, lecteur.read("env.wind_x", sansTick), 0.0);
+    }
 }

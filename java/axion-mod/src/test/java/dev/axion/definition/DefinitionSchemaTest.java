@@ -1308,7 +1308,7 @@ class DefinitionSchemaTest {
     }
 
     @Test
-    @DisplayName("ADR-214 D1 : au schéma 15, env.* et body.airspeed|angle_of_attack|sideslip existent ; au 13, refusés")
+    @DisplayName("ADR-214 D1 : au schéma 15, env.* et body.airspeed|angle_of_attack|sideslip existent ; au 14, refusés")
     void lesSourcesDeLAirAuSchema15() {
         String piste = "{\"node\": \"body\", \"channel\": \"rotation\", \"axis\": \"x\", \"source\": \"%s\"}";
         for (String source : List.of("env.wind_x", "env.wind_y", "env.wind_z", "env.wind_speed", "env.air_density",

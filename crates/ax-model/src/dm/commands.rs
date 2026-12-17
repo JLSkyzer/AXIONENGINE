@@ -122,6 +122,11 @@ pub mod opcode {
     /// Imposer la vitesse linéaire, angulaire ou les deux d'une assembly ([`super::SetAssemblyVelocity`]). ADR-211 D10,
     /// CAP-114.
     pub const SET_ASSEMBLY_VELOCITY: u32 = 40;
+    /// L'horloge des rafales d'une dimension, le tick du serveur ([`super::SetEnvClock`]). ADR-214 D2, CAP-89.
+    pub const SET_ENV_CLOCK: u32 = 41;
+    /// Les zones d'environnement d'une dimension ([`super::SetEnvZones`], puis `count` [`super::EnvZoneDesc`]). ADR-214 D3,
+    /// CAP-95.
+    pub const SET_ENV_ZONES: u32 = 42;
 }
 
 /// Drapeaux d'un [`JointMotorOrder`].
@@ -668,6 +673,8 @@ pub mod dimension_env_flags {
     pub const FLUID_PRESENT: u32 = 1 << 0;
     /// L'air est déclaré (ADR-214 D1) : `air_*` sont significatifs. Sans, l'air standard (1,225 kg/m³) partout.
     pub const AIR_PRESENT: u32 = 1 << 1;
+    /// Les rafales sont déclarées (ADR-214 D2) : `gust_*` sont significatifs. Sans, aucune rafale.
+    pub const GUSTS_PRESENT: u32 = 1 << 2;
 }
 
 /// Les axes de l'échelle des distances, champ `axes` de [`SetDistanceScale`] (ADR-207 D5).
@@ -901,11 +908,124 @@ pub struct SetDimensionEnv {
     pub air_scale_height: f32,
     /// Température de l'air au niveau de référence, en K (si `AIR_PRESENT`).
     pub air_temperature: f32,
+    /// La plus grande vitesse d'une rafale, en m/s (si `GUSTS_PRESENT`, ADR-214 D2).
+    pub gust_amplitude: f32,
+    /// Le pas du réseau des rafales dans l'espace, en blocs (si `GUSTS_PRESENT`).
+    pub gust_length: f32,
+    /// Le pas du réseau des rafales dans le temps, en s (si `GUSTS_PRESENT`).
+    pub gust_period: f32,
+    /// La part verticale des rafales, de 0 à 1 (si `GUSTS_PRESENT`).
+    pub gust_vertical: f32,
+    /// La graine des rafales (si `GUSTS_PRESENT`).
+    pub gust_seed: u32,
 }
 
 impl SetDimensionEnv {
-    /// Taille sur la frontière, en octets (remplissage compris) : 64 depuis l'air d'ADR-214 D1, 48 avant.
-    pub const BYTES: usize = 64;
+    /// Taille sur la frontière, en octets : 80 depuis les rafales d'ADR-214 D2, 64 depuis l'air de D1, 48 avant.
+    pub const BYTES: usize = 80;
+}
+
+/// Payload de `SET_ENV_CLOCK` (ADR-214 D2) : 16 octets, alignement 8. Le tick du serveur auquel le prochain pas de la
+/// dimension correspond ; le monde prédit d'un client y envoie celui de chaque pas qu'il rejoue.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetEnvClock {
+    /// Dimension visée.
+    pub dimension: u64,
+    /// Le tick du serveur.
+    pub tick: u64,
+}
+
+impl SetEnvClock {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+}
+
+/// En-tête de `SET_ENV_ZONES` (ADR-214 D3) : 16 octets, suivis de `count` [`EnvZoneDesc`]. La liste remplace les zones de
+/// la dimension, dans l'ordre où elles se composent ; `count` nul les retire.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetEnvZones {
+    /// Dimension visée.
+    pub dimension: u64,
+    /// Le nombre de zones qui suivent, au plus [`SetEnvZones::MAX_ZONES`].
+    pub count: u32,
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl SetEnvZones {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+    /// Le plus de zones qu'une commande porte : la borne de la frontière, au-delà de laquelle la commande est refusée.
+    /// Le plafond de jeu, plus bas, est `physics.environment_max_zones`, que Java applique.
+    pub const MAX_ZONES: u32 = 4096;
+}
+
+/// Les formes d'une zone, champ `shape` de [`EnvZoneDesc`].
+pub mod env_zone_shape {
+    /// Une boîte : `a` son coin bas, `b` son coin haut.
+    pub const BOX: u32 = 0;
+    /// Une sphère : `a` son centre, `b[0]` son rayon.
+    pub const SPHERE: u32 = 1;
+    /// Toute la dimension.
+    pub const DIMENSION: u32 = 2;
+}
+
+/// Les effets qu'une zone porte, champ `mask` de [`EnvZoneDesc`] ; leur opération (0 remplacer, 1 ajouter, 2 multiplier)
+/// est dans `ops`, deux bits par effet, au rang de son bit.
+pub mod env_zone_mask {
+    /// Le vent.
+    pub const WIND: u32 = 1 << 0;
+    /// La gravité (ADR-220 D1).
+    pub const GRAVITY: u32 = 1 << 1;
+    /// La masse volumique de l'air.
+    pub const AIR_DENSITY: u32 = 1 << 2;
+    /// La température de l'air.
+    pub const AIR_TEMPERATURE: u32 = 1 << 3;
+    /// L'adhérence du sol.
+    pub const GRIP: u32 = 1 << 4;
+    /// Des rafales, qui remplacent celles de la dimension (sans opération).
+    pub const GUSTS: u32 = 1 << 5;
+}
+
+/// Une zone d'environnement de `SET_ENV_ZONES` (ADR-214 D3) : 128 octets, alignement 8.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EnvZoneDesc {
+    /// La forme, voir [`env_zone_shape`].
+    pub shape: u32,
+    /// Les effets portés, voir [`env_zone_mask`].
+    pub mask: u32,
+    /// L'opération de chaque effet, deux bits au rang de son bit dans `mask`.
+    pub ops: u32,
+    /// La largeur du fondu en bord, en blocs.
+    pub fade: f32,
+    /// Le coin bas d'une boîte, ou le centre d'une sphère, en blocs du monde.
+    pub a: [f64; 3],
+    /// Le coin haut d'une boîte, ou le rayon d'une sphère en `b[0]`.
+    pub b: [f64; 3],
+    /// Le vent, en m/s.
+    pub wind: [f32; 3],
+    /// La gravité, en m/s².
+    pub gravity: [f32; 3],
+    /// La masse volumique de l'air, en kg/m³.
+    pub air_density: f32,
+    /// La température de l'air, en K.
+    pub air_temperature: f32,
+    /// Le facteur d'adhérence du sol.
+    pub grip: f32,
+    /// Les rafales : amplitude (m/s), pas d'espace (blocs), pas de temps (s), part verticale.
+    pub gusts: [f32; 4],
+    /// La graine des rafales.
+    pub gust_seed: u32,
+    /// Réservé, à zéro.
+    pub _pad: [u32; 2],
+}
+
+impl EnvZoneDesc {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 128;
 }
 
 /// Payload de `SET_DISTANCE_SCALE` (ADR-207 D5, CAP-113) : 24 octets, alignement 8. Une échelle de 1 retire le réglage ;
@@ -1448,6 +1568,33 @@ mod tests {
         assert_eq!(offset_of!(SetDimensionEnv, air_reference_y), 48);
         assert_eq!(offset_of!(SetDimensionEnv, air_scale_height), 52);
         assert_eq!(offset_of!(SetDimensionEnv, air_temperature), 56);
+        assert_eq!(offset_of!(SetDimensionEnv, gust_amplitude), 60);
+        assert_eq!(offset_of!(SetDimensionEnv, gust_length), 64);
+        assert_eq!(offset_of!(SetDimensionEnv, gust_period), 68);
+        assert_eq!(offset_of!(SetDimensionEnv, gust_vertical), 72);
+        assert_eq!(offset_of!(SetDimensionEnv, gust_seed), 76);
+
+        // ADR-214 D2 : SET_ENV_CLOCK, 16 octets.
+        assert_eq!(opcode::SET_ENV_CLOCK, 41);
+        assert_eq!(size_of::<SetEnvClock>(), SetEnvClock::BYTES);
+        assert_eq!(align_of::<SetEnvClock>(), 8);
+        assert_eq!(offset_of!(SetEnvClock, tick), 8);
+
+        // ADR-214 D3 : SET_ENV_ZONES, 16 octets d'en-tête et 128 par zone.
+        assert_eq!(opcode::SET_ENV_ZONES, 42);
+        assert_eq!(size_of::<SetEnvZones>(), SetEnvZones::BYTES);
+        assert_eq!(size_of::<EnvZoneDesc>(), EnvZoneDesc::BYTES);
+        assert_eq!(align_of::<EnvZoneDesc>(), 8);
+        assert_eq!(offset_of!(EnvZoneDesc, fade), 12);
+        assert_eq!(offset_of!(EnvZoneDesc, a), 16);
+        assert_eq!(offset_of!(EnvZoneDesc, b), 40);
+        assert_eq!(offset_of!(EnvZoneDesc, wind), 64);
+        assert_eq!(offset_of!(EnvZoneDesc, gravity), 76);
+        assert_eq!(offset_of!(EnvZoneDesc, air_density), 88);
+        assert_eq!(offset_of!(EnvZoneDesc, air_temperature), 92);
+        assert_eq!(offset_of!(EnvZoneDesc, grip), 96);
+        assert_eq!(offset_of!(EnvZoneDesc, gusts), 100);
+        assert_eq!(offset_of!(EnvZoneDesc, gust_seed), 116);
 
         // ADR-207 D5 : SET_DISTANCE_SCALE, 24 octets.
         assert_eq!(opcode::SET_DISTANCE_SCALE, 37);

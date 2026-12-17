@@ -144,6 +144,17 @@ public final class ClientPrediction {
      */
     private static long lastCorrectionTick = -1;
     private static long lastCorrectionSequence = -1;
+    /** Le tick du serveur que le pas prédit en cours représente (ADR-214 D2) ; -1 avant la première correction. */
+    private static long stepServerTick = -1;
+
+    /**
+     * {@return le tick du serveur qui applique l'entrée {@code sequence}} : le serveur en applique une par tick, dans
+     * l'ordre (ADR-168 D3) ; -1 avant la première correction.
+     */
+    static long serverTickOf(long sequence) {
+        return lastCorrectionTick < 0 || lastCorrectionSequence < 0 ? -1
+                : lastCorrectionTick + (sequence - lastCorrectionSequence);
+    }
     private static long starvedTicks;
     private static long skippedInputs;
     /**
@@ -199,6 +210,15 @@ public final class ClientPrediction {
             double[] at = predictedPosition();
             SimCommandStream around = new SimCommandStream()
                     .setObservers(world.dimension(), new double[][] {at});
+            // ADR-214 D2 : l'horloge des rafales au tick du serveur que ce pas représente, en direct comme au rejeu —
+            // le serveur applique une entrée par tick (ADR-168 D3).
+            stepServerTick = serverTickOf(sequence);
+            ClientLevel here = Minecraft.getInstance().level;
+            AxionRuntime clockRuntime = RuntimeAccess.get();
+            if (here != null && clockRuntime != null) {
+                around.merge(clockRuntime.clientEnvironment().clock(here.dimension().location().toString(),
+                        world.dimension(), stepServerTick));
+            }
             if (liveStep) {
                 AxionRuntime runtime = RuntimeAccess.get();
                 dev.axion.definition.PhysicsMaterialTable.Encoded materials = runtime.takePhysicsMaterialsIfChanged();
@@ -1171,7 +1191,7 @@ public final class ClientPrediction {
                 .withGazes(predictedGazes(input))
                 .withParameters(() -> dev.axion.render.ProceduralTracks.ParameterValues.of(
                         vehicle.predictedParameters(values)))
-                .withMotion(() -> predictedMotion().withEnvironment(vehicle.environmentHere()),
+                .withMotion(() -> predictedMotion().withEnvironment(vehicle.environmentHere(), stepServerTick),
                         resultBefore != null ? java.util.Map.of() : vehicle.receivedReadings());
     }
 

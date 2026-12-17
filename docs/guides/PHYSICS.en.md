@@ -466,7 +466,50 @@ first step. The client's own gravity no longer matters: only the server's drives
 not affected. `/axion dimension` shows each field and its source; a dashboard reads `env.*`, `body.airspeed`,
 `body.angle_of_attack` and `body.sideslip` ([sources](addons/vehicule.en.md)).
 
-Gusts and the zones a weather mod declares come with slice 2 of ADR-214.
+### Gusts
+
+A dimension declares **gusts** ([ADR-214](../decisions/ADR-214.md) D2, R-1002), through the same three sources:
+
+```json
+"environment": { "wind": [3, 0, 0],
+                 "gusts": { "amplitude": 4.0, "length": 48, "period": 6, "vertical": 0.3, "seed": 7 } }
+```
+
+The wind at a point becomes the dimension's wind plus a gust that varies from point to point (a `length`-block lattice)
+and from instant to instant (a `period`-second lattice), at most `amplitude` m/s, its vertical part reduced by
+`vertical`. A wing that crosses a gust feels it from tip to tip, and the plane rolls. Gust time is the server's: a
+client predicting its vehicle finds the same gust, replays included. `amplitude`, `length` and `period` are required;
+`vertical` and `seed` default to 0.
+
+### A mod's zones
+
+A weather or seasons mod **declares zones**; it does not compute forces (R-1003):
+
+```java
+api.physics().environmentZones(dimension).put(
+        EnvironmentZone.box("mymod:storm", min, max)
+                .wind(new Vector(8, 0, 0), Operation.ADD)
+                .gusts(new Gusts(6, 32, 4, 0.5, 11))
+                .airDensity(0.97, Operation.MULTIPLY)
+                .rain(1.0).wet(1.0).grip(0.8, Operation.MULTIPLY)
+                .fade(16));
+```
+
+- A zone is a box, a sphere (`EnvironmentZone.sphere`) or the whole dimension (`EnvironmentZone.dimension`), with an
+  edge fade (`fade`, blocks): no effect at the edge, full `fade` blocks inside.
+- It changes the wind, **gravity** (`gravity`, ADR-220 D1: a lunar zone), air density and temperature, and ground grip,
+  each through an operation — replace, add, multiply; its gusts replace the dimension's; its rain and wetness wet the
+  road ([the rain rule](addons/meteo.en.md)).
+- Several zones apply by priority (`priority`), then by identifier; each is removed on its own (`remove(id)`).
+  `/axion env [<position>]` shows the environment at a point and what each zone does there.
+- Zones are sent to clients: their predicted world applies them, even without the mod that declares them.
+- A controller reads all of it at the vehicle's position through `view.environment()` (wind, gravity, density,
+  temperature, rain, wetness, grip); a mod, at any point, through `api.physics().environmentAt(level, position)`.
+- Bounds: wind ≤ 10⁴ m/s, gravity ≤ 50 m/s², density 0 to 10⁴ kg/m³, temperature in ]0; 10⁴] K, grip 0 to 4, rain and
+  wetness 0 to 1; a faulty zone is refused, naming its mod. A dimension holds at most `physics.environment_max_zones`
+  zones (64 by default).
+- A zone belongs to its mod: AXION does not save it, the mod puts it back at startup. Players are not affected.
+
 
 ## Far from the origin
 

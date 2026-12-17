@@ -59,6 +59,9 @@ use ax_physics::{
 /// 62 depuis la pile du 2026-12-17 : la vitesse maximale réglable (ADR-211 D6, CAP-107), opcode `SET_SPEED_LIMIT`
 /// (39) de 16 octets ; et les vitesses imposées par l'API (ADR-211 D10, CAP-114), opcode `SET_ASSEMBLY_VELOCITY`
 /// (40) de 40 octets ; la masse et l'inertie se lisent par `axion_assembly_mass`.
+/// Également 62 : les rafales d'une dimension (ADR-214 D2, CAP-89), `SetDimensionEnv` de 80 octets, drapeau
+/// `GUSTS_PRESENT` et les cinq champs `gust_*`, opcode `SET_ENV_CLOCK` (41) de 16 octets ; et les zones d'un mod (D3),
+/// opcode `SET_ENV_ZONES` (42), en-tête de 16 octets et 128 par zone.
 /// 61 depuis la densité propre à chaque fluide (ADR-213 D3) : les boîtes de `SET_WORLD_FLUID` portent sept `f32`, la
 /// masse volumique de leur fluide en septième, et l'en-tête n'en porte plus.
 /// 60 depuis les joints commandés (ADR-216, CAP-77) : opcode `SET_JOINT_MOTORS`, `JointState` de 40 octets (`SIM_OUT`

@@ -231,6 +231,9 @@ Physics queries.
 | `DimensionSpeedCap` | record | `@Experimental` | The speed cap in force in a dimension, and the source that set it (CAP-107, ADR-211). |
 | `DistanceScale` | record | `@Experimental` | The distance scale of a dimension (CAP-113, ADR-207): what a craft far from everything covers in blocks is its real speed divided by the scale. |
 | `DistanceScaleSetting` | record | `@Experimental` | The distance scale in force in a dimension, and the source that set it. |
+| `EnvironmentSample` | record | `@Experimental` | What the environment is at a point and an instant (ADR-214): the dimension's, its gusts and the mods' zones included. |
+| `EnvironmentZone` | record | `@Experimental` | An environment zone a mod declares in a dimension (ADR-214 D3, CAP-95): wind, gusts, air, gravity, rain, wetness and grip over a box, a sphere or the whole dimension. |
+| `EnvironmentZones` | interface | `@Experimental` | The environment zones of a dimension, that mods declare (ADR-214 D3, CAP-95). |
 | `FluidDensitySetting` | record | `@Experimental` | The density in force for a fluid type, and the source that set it (ADR-213). |
 | `MassProperties` | record | `@Experimental` | The mass of an assembly, its dynamic bodies together: centre of mass and inertia tensor (CAP-114, ADR-211). |
 | `PhysicsService` | interface | `@Experimental` | A mod's physics queries against assemblies. |

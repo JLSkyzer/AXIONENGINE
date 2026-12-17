@@ -40,8 +40,8 @@ class SimCommandStreamTest {
 
         assertEquals(1, stream.count());
         byte[] bytes = stream.toBytes();
-        // en-tête de flux (8) + en-tête de commande (8) + payload (64, ADR-214 D1)
-        assertEquals(8 + 8 + 64, bytes.length);
+        // en-tête de flux (8) + en-tête de commande (8) + payload (80, ADR-214 D2)
+        assertEquals(8 + 8 + 80, bytes.length);
 
         ByteBuffer b = wrap(bytes);
         assertEquals(SimCommandStream.CURRENT_SCHEMA, b.getInt(0), "schema_version");
@@ -58,8 +58,8 @@ class SimCommandStreamTest {
         assertEquals(63.0f, b.getFloat(48), "fluid_surface");
         assertEquals(1000.0f, b.getFloat(52), "fluid_density");
         assertEquals(SimCommandStream.FLUID_PRESENT, b.getInt(56), "flags");
-        for (int at = 60; at < 80; at += 4) {
-            assertEquals(0, b.getInt(at), "sans air, ses champs et le remplissage restent nuls");
+        for (int at = 60; at < 96; at += 4) {
+            assertEquals(0, b.getInt(at), "sans air ni rafales, leurs champs restent nuls");
         }
     }
 
@@ -69,13 +69,34 @@ class SimCommandStreamTest {
                 .setDimensionEnv(7L, new float[] {0f, -3.7f, 0f}, new float[] {4f, 0f, -1f}, 0f, 0f, false, 0.02f, 63f,
                         11100f, 210f)
                 .toBytes());
-        assertEquals(8 + 8 + 64, b.capacity());
+        assertEquals(8 + 8 + 80, b.capacity());
         assertEquals(SimCommandStream.AIR_PRESENT, b.getInt(56), "flags : l'air seul");
         assertEquals(0.02f, b.getFloat(60), "air_density");
         assertEquals(63f, b.getFloat(64), "air_reference_y");
         assertEquals(11100f, b.getFloat(68), "air_scale_height");
         assertEquals(210f, b.getFloat(72), "air_temperature");
-        assertEquals(0, b.getInt(76), "remplissage");
+        assertEquals(0, b.getInt(76), "sans rafales");
+    }
+
+    @Test
+    void adr214EncodeLesRafalesEtLHorlogeDUneDimension() {
+        ByteBuffer b = wrap(new SimCommandStream()
+                .setDimensionEnv(7L, new float[] {0f, -9.81f, 0f}, new float[3], null,
+                        new float[] {4f, 48f, 6f, 0.3f}, -2)
+                .setEnvClock(7L, 123_456_789L)
+                .toBytes());
+        assertEquals(8 + 8 + 80 + 8 + 16, b.capacity());
+        assertEquals(SimCommandStream.GUSTS_PRESENT, b.getInt(56), "flags : les rafales seules");
+        assertEquals(4f, b.getFloat(76), "gust_amplitude");
+        assertEquals(48f, b.getFloat(80), "gust_length");
+        assertEquals(6f, b.getFloat(84), "gust_period");
+        assertEquals(0.3f, b.getFloat(88), "gust_vertical");
+        assertEquals(-2, b.getInt(92), "gust_seed, bits d'un u32");
+        int clock = 8 + 8 + 80;
+        assertEquals(SimCommandStream.OP_SET_ENV_CLOCK, b.getInt(clock));
+        assertEquals(16, b.getInt(clock + 4));
+        assertEquals(7L, b.getLong(clock + 8));
+        assertEquals(123_456_789L, b.getLong(clock + 16));
     }
 
     @Test
@@ -307,11 +328,11 @@ class SimCommandStreamTest {
 
         assertEquals(2, stream.count());
         byte[] bytes = stream.toBytes();
-        assertEquals(8 + 2 * (8 + 64), bytes.length);
+        assertEquals(8 + 2 * (8 + 80), bytes.length);
 
         ByteBuffer b = wrap(bytes);
         // Seconde commande : après l'en-tête de flux et la première commande.
-        int second = 8 + (8 + 64);
+        int second = 8 + (8 + 80);
         assertEquals(SimCommandStream.OP_SET_DIMENSION_ENV, b.getInt(second));
         assertEquals(1L, b.getLong(second + 8), "dimension de la seconde commande");
     }

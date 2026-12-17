@@ -34,6 +34,14 @@ class DimensionEnvironmentSpecTest {
         assertEquals(DistanceScale.of(4), vide.scales().get("m:x"));
         assertEquals(new DimensionEnvironment(null, null, Air.STANDARD), vide.environments().get("m:x"));
         assertTrue(lire("{\"schema\": 1, \"scale\": 4}").environments().isEmpty());
+
+        // ADR-214 D2 : les rafales, vertical et seed par défaut à 0 ; une graine au-delà de 2³¹ garde ses 32 bits.
+        DimensionScales rafales = lire("{\"schema\": 1, \"environment\": {\"gusts\": {\"amplitude\": 4,"
+                + " \"length\": 48, \"period\": 6}}}");
+        assertEquals(new DimensionEnvironment.Gusts(4, 48, 6, 0, 0), rafales.environments().get("m:x").gusts());
+        DimensionScales graine = lire("{\"schema\": 1, \"environment\": {\"gusts\": {\"amplitude\": 4,"
+                + " \"length\": 48, \"period\": 6, \"vertical\": 0.3, \"seed\": 4294967295}}}");
+        assertEquals(-1, graine.environments().get("m:x").gusts().seed());
     }
 
     @Test
@@ -43,7 +51,14 @@ class DimensionEnvironmentSpecTest {
             {"{\"schema\": 1}", "$.scale"},
             {"{\"schema\": 1, \"environment\": {}, \"near\": 8}", "$.near"},
             {"{\"schema\": 1, \"environment\": []}", "$.environment"},
-            {"{\"schema\": 1, \"environment\": {\"gusts\": {}}}", "$.environment.gusts"},
+            {"{\"schema\": 1, \"environment\": {\"gusts\": {}}}", "$.environment.gusts.amplitude"},
+            {"{\"schema\": 1, \"environment\": {\"gusts\": {\"amplitude\": 4, \"length\": 0, \"period\": 6}}}",
+                "$.environment.gusts.length"},
+            {"{\"schema\": 1, \"environment\": {\"gusts\": {\"amplitude\": 4, \"length\": 9, \"period\": 6,"
+                + " \"seed\": -1}}}", "$.environment.gusts.seed"},
+            {"{\"schema\": 1, \"environment\": {\"gusts\": {\"amplitude\": 4, \"length\": 9, \"period\": 6,"
+                + " \"rafale\": 1}}}", "$.environment.gusts.rafale"},
+            {"{\"schema\": 1, \"environment\": {\"orage\": {}}}", "$.environment.orage"},
             {"{\"schema\": 1, \"environment\": {\"wind\": [1, 2]}}", "$.environment.wind"},
             {"{\"schema\": 1, \"environment\": {\"wind\": [1, \"a\", 2]}}", "$.environment.wind[1]"},
             {"{\"schema\": 1, \"environment\": {\"wind\": [20000, 0, 0]}}", "$.environment.wind"},

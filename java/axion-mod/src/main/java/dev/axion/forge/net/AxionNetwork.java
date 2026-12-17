@@ -209,6 +209,11 @@ public final class AxionNetwork {
                 runtime.clientDistanceScale().announce(scale);
                 runtime.clientEnvironment().announce(scale);
             }
+            // ADR-214 D3 : les zones d'environnement que le serveur dit.
+            dev.axion.net.EnvironmentZonesMessage zones = session.environmentZones();
+            if (zones != null && runtime != null) {
+                runtime.clientEnvironment().announceZones(zones);
+            }
             // ADR-214 D1 : la gravité par défaut du serveur, pour l'environnement d'une dimension qu'il ne règle pas.
             if (runtime != null) {
                 session.server().ifPresent(server -> runtime.clientEnvironment().serverGravity(server.gravity()));
@@ -601,6 +606,12 @@ public final class AxionNetwork {
                 // ADR-213 D3 : les densités de fluide du serveur, que son monde prédit prend.
                 sync.fluidDensities(runtime.fluidDensities().effective());
                 for (byte[] frame : sync.fluidDensityFrames(SEQUENCE.getAndIncrement() & Integer.MAX_VALUE)) {
+                    AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                            new ChannelFrames.PlayToClient(frame));
+                }
+                // ADR-214 D3 : les zones d'environnement de sa dimension, que son monde prédit applique.
+                sync.environmentZones(dimension, runtime.zones().version(dimension), runtime.zones().zones(dimension));
+                for (byte[] frame : sync.environmentZonesFrames(SEQUENCE.getAndIncrement() & Integer.MAX_VALUE)) {
                     AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                             new ChannelFrames.PlayToClient(frame));
                 }

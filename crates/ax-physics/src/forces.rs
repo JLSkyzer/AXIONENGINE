@@ -1,6 +1,6 @@
 //! Types de forces environnementales déclaratives (§10.6).
 
-use ax_math::Vec3;
+use ax_math::{DVec3, Vec3};
 
 /// Le fluide d'une dimension, pour la flottabilité (§10.6).
 ///
@@ -159,6 +159,184 @@ pub struct LiftSurface {
     pub lift_coefficient: f32,
 }
 
+/// La durée d'un tick du serveur, en secondes : l'horloge des rafales avance de `tick × TICK_SECONDS` (ADR-214 D2).
+pub const ENV_TICK_SECONDS: f64 = 1.0 / 20.0;
+
+/// Les rafales d'une dimension (ADR-214 D2, CAP-89) : un **bruit de valeurs** sur un réseau entier de pas `length`
+/// (blocs) dans l'espace et `period` (s) dans le temps. Chaque sommet `(i, j, k, n)` tire un vecteur d'un hachage entier
+/// de la graine et de ses coordonnées ; un point s'interpole entre les seize sommets qui l'entourent par le lissage
+/// `3t² − 2t³`. Le vecteur est mis à l'échelle de `amplitude` (m/s), sa composante verticale de `vertical` en plus, et
+/// sa norme bornée à `amplitude`.
+///
+/// Aucune fonction transcendante ni table de hachage parcourue (R-510, R-1020) : le même point au même instant donne
+/// les mêmes bits sur toute plateforme ; un rejeu qui retrouve l'instant retrouve la rafale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gusts {
+    /// La plus grande vitesse d'une rafale, en m/s, de 0 à 10⁴.
+    pub amplitude: f32,
+    /// Le pas du réseau dans l'espace, en blocs, strictement positif.
+    pub length: f32,
+    /// Le pas du réseau dans le temps, en secondes, strictement positif.
+    pub period: f32,
+    /// La part verticale, de 0 (rafales horizontales) à 1.
+    pub vertical: f32,
+    /// La graine : deux dimensions de mêmes réglages et de graines différentes n'ont pas les mêmes rafales.
+    pub seed: u32,
+}
+
+impl Gusts {
+    /// Borne haute de l'amplitude (ADR-214 D3) et des deux pas.
+    pub const MAX_VALUE: f32 = 1.0e4;
+
+    /// Vrai si chaque champ est fini et dans ses bornes : amplitude dans [0 ; 10⁴], pas dans ]0 ; 10⁴], part verticale
+    /// dans [0 ; 1]. Le natif refuse le reste (compte `sanitized`) ; Java l'a déjà refusé et nommé.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        let step = |value: f32| value.is_finite() && value > 0.0 && value <= Self::MAX_VALUE;
+        self.amplitude.is_finite()
+            && (0.0..=Self::MAX_VALUE).contains(&self.amplitude)
+            && step(self.length)
+            && step(self.period)
+            && self.vertical.is_finite()
+            && (0.0..=1.0).contains(&self.vertical)
+    }
+
+    /// La rafale au point `world` (blocs du monde) à l'instant `time` (s), en m/s.
+    #[must_use]
+    pub fn sample(&self, world: DVec3, time: f64) -> Vec3 {
+        if self.amplitude == 0.0 {
+            return Vec3::ZERO;
+        }
+        let length = f64::from(self.length);
+        let (i, fx) = cell(world.x / length);
+        let (j, fy) = cell(world.y / length);
+        let (k, fz) = cell(world.z / length);
+        let (n, ft) = cell(time / f64::from(self.period));
+        let weights = [smooth(fx), smooth(fy), smooth(fz), smooth(ft)];
+        let mut sum = Vec3::ZERO;
+        for corner in 0..16u32 {
+            let bit = |axis: u32| (corner >> axis) & 1;
+            let mut weight = 1.0;
+            for (axis, w) in weights.iter().enumerate() {
+                weight *= if bit(axis as u32) == 0 { 1.0 - w } else { *w };
+            }
+            let value = lattice(
+                self.seed,
+                i + i64::from(bit(0)),
+                j + i64::from(bit(1)),
+                k + i64::from(bit(2)),
+                n + i64::from(bit(3)),
+            );
+            sum += value * weight;
+        }
+        let scaled = Vec3::new(
+            sum.x * self.amplitude,
+            sum.y * self.amplitude * self.vertical,
+            sum.z * self.amplitude,
+        );
+        let norm = scaled.length();
+        if norm > self.amplitude {
+            scaled * (self.amplitude / norm)
+        } else {
+            scaled
+        }
+    }
+}
+
+/// Le sommet entier sous `x` et la part de `x` au-delà, dans [0 ; 1[ : `floor` et une soustraction, exacts en `f64`.
+fn cell(x: f64) -> (i64, f32) {
+    let floor = x.floor();
+    (floor as i64, (x - floor) as f32)
+}
+
+/// Le lissage `3t² − 2t³`, de dérivée nulle aux sommets.
+fn smooth(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Une étape de SplitMix64 : mélange entier, identique sur toute plateforme.
+fn splitmix(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
+
+/// Le vecteur d'un sommet du réseau, chaque composante dans [−1 ; 1] : trois tranches de 21 bits du hachage, converties
+/// sans arrondi (moins de 2²⁴) puis mises à l'échelle.
+fn lattice(seed: u32, i: i64, j: i64, k: i64, n: i64) -> Vec3 {
+    let mut h = splitmix(u64::from(seed));
+    for coordinate in [i, j, k, n] {
+        h = splitmix(h ^ coordinate as u64);
+    }
+    const MASK: u64 = (1 << 21) - 1;
+    let unit = |bits: u64| (bits & MASK) as f32 * (2.0 / MASK as f32) - 1.0;
+    Vec3::new(unit(h), unit(h >> 21), unit(h >> 42))
+}
+
+/// L'air autour d'un point, tel que les forces le lisent (ADR-214 D1 à D3) : le vent de la dimension et ses rafales, la
+/// densité de l'air déclaré, la gravité, et les zones qu'un mod déclare par-dessus ; positions en coordonnées locales du
+/// monde physique, ramenées au monde par son origine.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AirField<'a> {
+    /// Le vent uniforme, en m/s.
+    pub wind: Vec3,
+    /// L'air déclaré ; sans, l'air standard.
+    pub air: Option<AirEnvironment>,
+    /// Les rafales ; sans, aucune.
+    pub gusts: Option<Gusts>,
+    /// L'instant des rafales, en s.
+    pub time: f64,
+    /// L'origine du monde physique, en blocs du monde.
+    pub origin: DVec3,
+    /// La gravité de la dimension.
+    pub gravity: Vec3,
+    /// Les zones d'un mod, dans leur ordre (ADR-214 D3) ; vides, l'air d'avant au bit près.
+    pub zones: &'a [crate::zones::EnvironmentZone],
+}
+
+impl AirField<'_> {
+    /// Le vent au point local `local`, rafale et zones comprises, en m/s.
+    pub fn wind_at(&self, local: Vec3) -> Vec3 {
+        if !self.zones.is_empty() {
+            return self.sample(local).wind;
+        }
+        match &self.gusts {
+            Some(gusts) => self.wind + gusts.sample(self.origin + local.as_dvec3(), self.time),
+            None => self.wind,
+        }
+    }
+
+    /// La masse volumique de l'air au point local `local`, zones comprises, en kg/m³.
+    pub fn density_at(&self, local: Vec3) -> f32 {
+        if !self.zones.is_empty() {
+            return self.sample(local).air_density;
+        }
+        air_density_at(self.air.as_ref(), self.origin.y + f64::from(local.y))
+    }
+
+    /// Tout l'environnement au point local `local`, zones comprises.
+    pub fn sample(&self, local: Vec3) -> crate::zones::ZoneSample {
+        let world = self.origin + local.as_dvec3();
+        let base = crate::zones::ZoneBase {
+            wind: self.wind,
+            gust: self
+                .gusts
+                .as_ref()
+                .map_or(Vec3::ZERO, |gusts| gusts.sample(world, self.time)),
+            gravity: self.gravity,
+            air_density: air_density_at(self.air.as_ref(), world.y),
+            air_temperature: self
+                .air
+                .map_or(STANDARD_AIR_TEMPERATURE, |air| air.temperature),
+        };
+        crate::zones::sample_zones(self.zones, world, self.time, base)
+    }
+}
+
+/// La température de l'air standard, en K, celle d'une dimension qui ne déclare pas son air (ADR-214 D1).
+pub const STANDARD_AIR_TEMPERATURE: f32 = 288.15;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,5 +439,141 @@ mod tests {
             ..ok
         }
         .is_valid());
+    }
+
+    fn rafales() -> Gusts {
+        Gusts {
+            amplitude: 4.0,
+            length: 48.0,
+            period: 6.0,
+            vertical: 0.3,
+            seed: 7,
+        }
+    }
+
+    #[test]
+    fn adr214_rafales_bornees_continues_et_reproductibles() {
+        let g = rafales();
+        assert!(g.is_valid());
+        let mut differentes = 0;
+        let mut avant = g.sample(DVec3::new(0.0, 64.0, 0.0), 0.0);
+        for pas in 1..2000 {
+            let t = f64::from(pas) * 0.05;
+            let p = DVec3::new(
+                f64::from(pas) * 0.7 - 300.0,
+                64.0 + f64::from(pas % 50),
+                -1.0e6,
+            );
+            let v = g.sample(p, t);
+            assert!(v.length() <= 4.0 + 1e-5, "norme bornée : {v}");
+            assert!(v.y.abs() <= 4.0 * 0.3 + 1e-5, "part verticale bornée : {v}");
+            assert_eq!(
+                v.to_array().map(f32::to_bits),
+                g.sample(p, t).to_array().map(f32::to_bits)
+            );
+            if v != avant {
+                differentes += 1;
+            }
+            avant = v;
+        }
+        assert!(
+            differentes > 1900,
+            "la rafale varie dans l'espace et le temps"
+        );
+        // Continue : un pas de 1 mm et de 1 ms ne la change presque pas.
+        let p = DVec3::new(12.3, 70.1, -5.5);
+        let d = g.sample(p, 3.0) - g.sample(p + DVec3::splat(0.001), 3.001);
+        assert!(d.length() < 0.01, "continue : {d}");
+        // Une autre graine, d'autres rafales ; une amplitude nulle, aucune.
+        assert_ne!(g.sample(p, 3.0), Gusts { seed: 8, ..g }.sample(p, 3.0));
+        assert_eq!(
+            Gusts {
+                amplitude: 0.0,
+                ..g
+            }
+            .sample(p, 3.0),
+            Vec3::ZERO
+        );
+        // Aux sommets mêmes, la valeur est celle du sommet : l'interpolation ne déborde pas.
+        assert!(g.sample(DVec3::new(48.0, 96.0, -48.0), 12.0).length() <= 4.0 + 1e-5);
+    }
+
+    #[test]
+    fn adr214_rafales_conformes_a_la_reference() {
+        // Valeurs de référence calculées hors du crate (même algorithme, en f64) ; `Gusts.sample` de l'API Java les
+        // retrouve aussi : le natif et les sources Java lisent la même rafale, à l'arrondi de f32 près.
+        let g = rafales();
+        for (p, t, attendu) in [
+            (
+                DVec3::new(10.5, 70.25, -33.0),
+                12.35,
+                [1.147_590_5_f32, 0.395_391_5, -0.615_632_6],
+            ),
+            (
+                DVec3::new(-1000.0, 64.0, 2500.5),
+                1234.5,
+                [-0.381_279_8, -0.540_091_7, 0.984_765_5],
+            ),
+        ] {
+            let v = g.sample(p, t);
+            for (lu, ref_) in v.to_array().iter().zip(attendu) {
+                assert!(
+                    (lu - ref_).abs() < 2e-5,
+                    "{p} à {t} : {v} contre {attendu:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn adr214_rafales_hors_bornes_refusees() {
+        let g = rafales();
+        for faux in [
+            Gusts {
+                amplitude: -1.0,
+                ..g
+            },
+            Gusts {
+                amplitude: 2.0e4,
+                ..g
+            },
+            Gusts { length: 0.0, ..g },
+            Gusts {
+                period: f32::NAN,
+                ..g
+            },
+            Gusts { period: 2.0e4, ..g },
+            Gusts { vertical: 1.5, ..g },
+        ] {
+            assert!(!faux.is_valid(), "{faux:?}");
+        }
+    }
+
+    #[test]
+    fn adr214_le_champ_d_air_ajoute_la_rafale_au_vent() {
+        let champ = AirField {
+            wind: Vec3::new(3.0, 0.0, 0.0),
+            air: None,
+            gusts: Some(rafales()),
+            time: 2.5,
+            origin: DVec3::new(1.0e6, 0.0, 0.0),
+            gravity: Vec3::new(0.0, -9.81, 0.0),
+            zones: &[],
+        };
+        let local = Vec3::new(5.0, 64.0, 2.0);
+        assert_eq!(
+            champ.wind_at(local),
+            Vec3::new(3.0, 0.0, 0.0) + rafales().sample(DVec3::new(1.0e6 + 5.0, 64.0, 2.0), 2.5),
+            "la rafale se lit au point du monde, origine comprise"
+        );
+        assert_eq!(
+            AirField {
+                gusts: None,
+                ..champ
+            }
+            .wind_at(local),
+            Vec3::new(3.0, 0.0, 0.0)
+        );
+        assert_eq!(champ.density_at(local), STANDARD_AIR_DENSITY);
     }
 }

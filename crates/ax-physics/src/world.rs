@@ -30,10 +30,13 @@ use crate::debug::{
     append_outline, box_edges, cross, DebugDraft, AXIS_LENGTH, CONTACT_CROSS, MASS_CROSS,
     NORMAL_LENGTH,
 };
-use crate::forces::{air_density_at, AirEnvironment, FluidEnvironment, FluidVolume, LiftSurface};
+use crate::forces::{
+    AirEnvironment, AirField, FluidEnvironment, FluidVolume, Gusts, LiftSurface, ENV_TICK_SECONDS,
+};
 use crate::groups::{CollisionGroups, ReservedGroup};
 use crate::materials::MaterialTable;
 use crate::sim::handle_key;
+use crate::zones::{EnvironmentZone, ZoneSample};
 use ax_model::dm::debug::{debug_body_flags, debug_frame, overlay, DebugSegment};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::joints::JointState;
@@ -451,6 +454,14 @@ pub struct PhysicsWorld {
     wind: Vec3,
     /// L'air déclaré de la dimension (ADR-214 D1) ; sans, [`STANDARD_AIR_DENSITY`](crate::forces::STANDARD_AIR_DENSITY) partout.
     air: Option<AirEnvironment>,
+    /// Les rafales de la dimension (ADR-214 D2) ; sans, aucune.
+    gusts: Option<Gusts>,
+    /// L'instant des rafales, en s : `tick × 1/20` au dernier `SET_ENV_CLOCK`, plus les sous-pas faits depuis.
+    gust_time: f64,
+    /// Les zones d'environnement d'un mod (ADR-214 D3), dans leur ordre.
+    zones: Vec<EnvironmentZone>,
+    /// Vrai si le dernier sous-pas a posé la gravité d'une zone (ADR-220 D1).
+    zone_gravity_applied: bool,
     /// Fluide de la dimension pour la flottabilité (§10.6) : une surface plate,
     /// absente par défaut. Les volumes d'eau **localisés** du monde vivent à part,
     /// dans `fluid_volumes`.
@@ -770,6 +781,10 @@ impl PhysicsWorld {
             accumulator: 0.0,
             wind: Vec3::ZERO,
             air: None,
+            gusts: None,
+            gust_time: 0.0,
+            zones: Vec::new(),
+            zone_gravity_applied: false,
             fluid: None,
             fluid_volumes: BTreeMap::new(),
             environment_forces_posed: false,
@@ -1182,6 +1197,8 @@ impl PhysicsWorld {
                 solids: &self.world_solids,
             };
             self.inner.step_with_events(&hooks, &collector);
+            // ADR-214 D2 : l'horloge des rafales avance d'un sous-pas.
+            self.gust_time += f64::from(dt);
             self.enforce_body_guardrails();
             self.apply_rolling_friction();
             self.stage_log
@@ -2285,7 +2302,12 @@ impl PhysicsWorld {
     /// est celui, déterministe, des corps `rapier` (R-1020).
     fn apply_aero_forces(&mut self) {
         let has_fluid = self.fluid.is_some() || !self.fluid_volumes.is_empty();
-        if self.aero.is_empty() && !has_fluid {
+        // ADR-220 D1 : une zone qui change la gravité tire tout corps dynamique ; au sous-pas qui suit son retrait, tous
+        // sont encore planifiés, pour que sa force tombe.
+        let zone_gravity = self.zones.iter().any(|zone| zone.gravity.is_some());
+        let plan_all = has_fluid || zone_gravity || self.zone_gravity_applied;
+        self.zone_gravity_applied = zone_gravity;
+        if self.aero.is_empty() && !plan_all {
             // Les forces `rapier` persistent : la dernière eau retirée, ce qu'elle posait — la poussée d'un corps qui
             // flottait, endormi compris — resterait appliqué sans fin. Une remise à zéro, une fois.
             if self.environment_forces_posed {
@@ -2300,9 +2322,8 @@ impl PhysicsWorld {
             return;
         }
         self.environment_forces_posed = true;
-        let wind = self.wind;
-        // ADR-214 D1 : la densité de l'air se lit au point où chaque force agit.
-        let air = self.air;
+        // ADR-214 D1, D2 : le vent, ses rafales et la densité de l'air se lisent au point où chaque force agit.
+        let field = self.air_field();
         let flat_fluid = self.fluid;
         // ADR-207 D2 : la surface plate se compare au monde, l'origine pouvant être hors de zéro en Y.
         let origin_y = self.origin.origin().y;
@@ -2326,7 +2347,7 @@ impl PhysicsWorld {
             .filter(|(_, body)| body.is_dynamic() && !body.is_sleeping())
             .filter_map(|(handle, body)| {
                 let profile = aero.get(&BodyId::from_handle(handle));
-                if profile.is_none() && !has_fluid {
+                if profile.is_none() && !plan_all {
                     return None;
                 }
                 let immersion = if has_fluid {
@@ -2345,7 +2366,7 @@ impl PhysicsWorld {
                 let mut at_points = Vec::new();
                 let mut torque = Vec3::ZERO;
                 if let Some(profile) = profile {
-                    let center_y = origin_y + f64::from(body.mass_properties().world_com.y);
+                    let center = body.mass_properties().world_com;
                     // L'air ne traîne que la part sèche (ADR-213 D2) ; hors de l'eau, la traînée d'avant au bit près.
                     let drag_cd_a = match &immersion {
                         Some(im) => profile.drag_cd_a * (1.0 - im.fraction),
@@ -2353,16 +2374,29 @@ impl PhysicsWorld {
                     };
                     central = drag_force(
                         body,
-                        wind,
+                        field.wind_at(center),
                         drag_cd_a,
-                        air_density_at(air.as_ref(), center_y),
+                        field.density_at(center),
                     );
                     let pose = body.position();
                     at_points.extend(profile.lift_surfaces.iter().filter_map(|surface| {
-                        lift_force(body, pose, wind, surface, |point| {
-                            air_density_at(air.as_ref(), origin_y + f64::from(point.y))
-                        })
+                        lift_force(
+                            body,
+                            pose,
+                            surface,
+                            |point| field.wind_at(point),
+                            |point| field.density_at(point),
+                        )
                     }));
+                }
+                // ADR-220 D1 : après la traînée, qu'elle ne remplace pas.
+                if zone_gravity {
+                    // La différence entre la gravité de la zone et celle que `rapier` applique, au centre de masse, à
+                    // l'échelle de gravité du corps.
+                    let local = field.sample(body.mass_properties().world_com).gravity;
+                    if local != gravity {
+                        central += (local - gravity) * (body.mass() * body.gravity_scale());
+                    }
                 }
                 if let Some(im) = &immersion {
                     torque = fluid_cell_forces(body, im, gravity, dt, &mut at_points);
@@ -2908,10 +2942,68 @@ impl PhysicsWorld {
     /// monde, l'origine pouvant être hors de zéro en Y (ADR-207 D2).
     #[must_use]
     pub fn air_density_at(&self, local: Vec3) -> f32 {
-        air_density_at(
-            self.air.as_ref(),
-            self.origin.origin().y + f64::from(local.y),
-        )
+        // ADR-214 D3 : zones comprises ; sans zone, l'air déclaré seul, au bit près.
+        self.air_field().density_at(local)
+    }
+
+    /// Fixe (ou retire, avec `None`) les rafales de la dimension (ADR-214 D2).
+    pub fn set_gusts(&mut self, gusts: Option<Gusts>) {
+        self.gusts = gusts;
+    }
+
+    /// Les rafales de la dimension, ou `None`.
+    #[must_use]
+    pub fn gusts(&self) -> Option<Gusts> {
+        self.gusts
+    }
+
+    /// Recale l'horloge des rafales sur le tick `tick` du serveur (`SET_ENV_CLOCK`, ADR-214 D2) : le monde prédit d'un
+    /// client la recale sur le tick du serveur auquel chaque pas correspond, et retrouve ainsi les mêmes rafales.
+    pub fn set_env_clock(&mut self, tick: u64) {
+        self.gust_time = tick as f64 * ENV_TICK_SECONDS;
+    }
+
+    /// L'instant des rafales, en s.
+    #[must_use]
+    pub fn gust_time(&self) -> f64 {
+        self.gust_time
+    }
+
+    /// Le vent au point local `local`, rafale comprise, en m/s (ADR-214 D2).
+    #[must_use]
+    pub fn wind_at(&self, local: Vec3) -> Vec3 {
+        self.air_field().wind_at(local)
+    }
+
+    /// L'air de la dimension tel que les forces le lisent, à l'instant courant, zones comprises.
+    pub(crate) fn air_field(&self) -> AirField<'_> {
+        AirField {
+            wind: self.wind,
+            air: self.air,
+            gusts: self.gusts,
+            time: self.gust_time,
+            origin: self.origin.origin(),
+            gravity: self.inner.gravity,
+            zones: &self.zones,
+        }
+    }
+
+    /// Pose les zones d'environnement de la dimension (`SET_ENV_ZONES`, ADR-214 D3), dans l'ordre où elles se composent :
+    /// elles remplacent les précédentes ; une liste vide les retire.
+    pub fn set_zones(&mut self, zones: Vec<EnvironmentZone>) {
+        self.zones = zones;
+    }
+
+    /// Les zones d'environnement de la dimension, dans leur ordre.
+    #[must_use]
+    pub fn zones(&self) -> &[EnvironmentZone] {
+        &self.zones
+    }
+
+    /// Tout l'environnement au point local `local`, zones comprises (ADR-214 D3).
+    #[must_use]
+    pub fn environment_at(&self, local: Vec3) -> ZoneSample {
+        self.air_field().sample(local)
     }
 
     /// Fixe (ou retire, avec `None`) le fluide de la dimension (§10.6).
@@ -4919,8 +5011,8 @@ fn fluid_cell_forces(
 fn lift_force(
     body: &RigidBody,
     pose: &RapierPose,
-    wind: Vec3,
     surface: &LiftSurface,
+    wind_at: impl Fn(Vec3) -> Vec3,
     air_density: impl Fn(Vec3) -> f32,
 ) -> Option<(Vec3, Vec3)> {
     if surface.lift_coefficient == 0.0 || surface.area <= 0.0 {
@@ -4931,7 +5023,7 @@ fn lift_force(
     if world_normal == Vec3::ZERO {
         return None;
     }
-    let relative = body.velocity_at_point(world_point) - wind;
+    let relative = body.velocity_at_point(world_point) - wind_at(world_point);
     let speed = relative.length();
     if speed <= f32::EPSILON {
         return None;

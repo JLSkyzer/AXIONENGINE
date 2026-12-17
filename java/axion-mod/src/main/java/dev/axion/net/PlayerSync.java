@@ -310,6 +310,52 @@ public final class PlayerSync {
         return Fragments.split(message, sequence);
     }
 
+    /** La dimension et la version de ses zones que ce joueur connaît (ADR-214 D3) ; au départ, aucune zone. */
+    private String knownZonesDimension;
+    private long knownZonesVersion;
+    private EnvironmentZonesMessage pendingZones;
+
+    /**
+     * Dit les zones d'environnement de la dimension du joueur à ce tick (ADR-214 D3). Un message part si la dimension ou
+     * la version des zones diffère de ce que le joueur connaît ; un joueur qui n'a jamais eu de zone, dans une dimension
+     * qui n'en a pas, n'en reçoit pas.
+     *
+     * @param dimension la dimension du joueur, {@code <ns>:<chemin>}
+     * @param version la version de ses zones, 0 si elle n'en a jamais eu
+     * @param zones ses zones, dans leur ordre
+     */
+    public void environmentZones(String dimension, long version,
+            java.util.List<dev.axion.api.physics.EnvironmentZone> zones) {
+        if (dimension.equals(knownZonesDimension) && version == knownZonesVersion) {
+            return;
+        }
+        boolean hadNone = knownZonesDimension == null || knownZonesVersion == 0;
+        knownZonesDimension = dimension;
+        knownZonesVersion = version;
+        if (zones.isEmpty() && hadNone) {
+            return;
+        }
+        pendingZones = new EnvironmentZonesMessage(dimension, zones);
+    }
+
+    /**
+     * Les trames des zones d'environnement qui attendent, dans le débit du joueur (21.10).
+     *
+     * @param sequence numéro du message pour sa fragmentation, positif ou nul
+     * @return ses trames ; vide sans changement, ou si le débit les retient
+     */
+    public List<byte[]> environmentZonesFrames(int sequence) {
+        if (pendingZones == null) {
+            return List.of();
+        }
+        byte[] message = pendingZones.encode();
+        if (!sender.spend(message.length)) {
+            return List.of();
+        }
+        pendingZones = null;
+        return Fragments.split(message, sequence);
+    }
+
     /** Octets de données visés par message, au-delà de la première entrée. */
     private static final int CUSTOM_DATA_MESSAGE_BYTES = 32768;
 

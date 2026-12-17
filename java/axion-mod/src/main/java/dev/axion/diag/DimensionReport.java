@@ -165,6 +165,8 @@ public final class DimensionReport {
                 + name(effective.wind())));
         lines.add("  air : " + (said.air() == null ? "standard, " + number(DimensionEnvironment.Air.STANDARD_DENSITY)
                 + " kg/m³ à toute altitude" : air(said.air()) + " — source : " + name(effective.air())));
+        lines.add("  rafales : " + (said.gusts() == null ? "aucune" : gusts(said.gusts()) + " — source : "
+                + name(effective.gusts())));
         for (DistanceScaleSetting.Source source : List.of(DistanceScaleSetting.Source.SERVER,
                 DistanceScaleSetting.Source.API, DistanceScaleSetting.Source.CONTENT)) {
             DimensionEnvironment layer = layers.get(source);
@@ -191,6 +193,9 @@ public final class DimensionReport {
         if (environment.air() != null) {
             parts.add("air " + air(environment.air()));
         }
+        if (environment.gusts() != null) {
+            parts.add("rafales " + gusts(environment.gusts()));
+        }
         return parts.isEmpty() ? "rien" : String.join(", ", parts);
     }
 
@@ -201,6 +206,82 @@ public final class DimensionReport {
     private static String air(DimensionEnvironment.Air air) {
         return number(air.density()) + " kg/m³ à y = " + number(air.referenceY()) + ", hauteur d'échelle "
                 + number(air.scaleHeight()) + " blocs, " + number(air.temperature()) + " K";
+    }
+
+    /**
+     * Compose le rapport de {@code /axion env} (ADR-214 D3) : l'environnement en un point, puis chaque zone qui le couvre,
+     * dans l'ordre où elle s'applique, avec son mod, son poids et ce qu'elle change : les causes et leurs origines.
+     *
+     * @param dimension la dimension, {@code <ns>:<chemin>}
+     * @param environment son environnement résolu, zones comprises
+     * @param x position x, en blocs du monde
+     * @param y position y
+     * @param z position z
+     * @param tick le tick du serveur
+     * @return les lignes
+     */
+    public static List<String> environmentAt(String dimension, dev.axion.physics.EnvironmentTable.Resolved environment,
+            double x, double y, double z, long tick) {
+        List<String> lines = new ArrayList<>();
+        dev.axion.api.physics.EnvironmentSample sample = environment.sample(x, y, z, tick);
+        lines.add("AXION : environnement de " + dimension + " en " + vector(new DimensionEnvironment.Vector(x, y, z)));
+        lines.add("  vent : " + vector(sample.wind()) + " m/s, gravité : " + vector(sample.gravity()) + " m/s²");
+        lines.add("  air : " + String.format(Locale.ROOT, "%.4f", sample.airDensity()) + " kg/m³, "
+                + number(sample.airTemperature()) + " K ; pluie " + number(sample.rain()) + ", mouillé "
+                + number(sample.wet()) + ", adhérence " + number(sample.grip()));
+        int covering = 0;
+        for (dev.axion.api.physics.EnvironmentZone zone : environment.zones()) {
+            double weight = zone.weight(x, y, z);
+            if (weight <= 0) {
+                continue;
+            }
+            covering++;
+            List<String> effects = new ArrayList<>();
+            if (zone.wind() != null) {
+                effects.add("vent " + effect(zone.wind().operation()) + " " + vector(zone.wind().value()));
+            }
+            if (zone.gravity() != null) {
+                effects.add("gravité " + effect(zone.gravity().operation()) + " " + vector(zone.gravity().value()));
+            }
+            if (zone.airDensity() != null) {
+                effects.add("densité " + effect(zone.airDensity().operation()) + " " + number(zone.airDensity().value()));
+            }
+            if (zone.airTemperature() != null) {
+                effects.add("température " + effect(zone.airTemperature().operation()) + " "
+                        + number(zone.airTemperature().value()));
+            }
+            if (zone.grip() != null) {
+                effects.add("adhérence " + effect(zone.grip().operation()) + " " + number(zone.grip().value()));
+            }
+            if (zone.gusts() != null) {
+                effects.add("rafales " + gusts(zone.gusts()));
+            }
+            if (zone.rain() != null) {
+                effects.add("pluie " + number(zone.rain()));
+            }
+            if (zone.wet() != null) {
+                effects.add("mouillé " + number(zone.wet()));
+            }
+            lines.add("    zone " + zone.id() + " (mod " + zone.mod() + ", priorité " + zone.priority() + ", poids "
+                    + String.format(Locale.ROOT, "%.2f", weight) + ") : "
+                    + (effects.isEmpty() ? "rien" : String.join(", ", effects)));
+        }
+        lines.add("  zones qui couvrent ce point : " + covering + " sur " + environment.zones().size());
+        return lines;
+    }
+
+    private static String effect(dev.axion.api.physics.EnvironmentZone.Operation operation) {
+        return switch (operation) {
+            case REPLACE -> "=";
+            case ADD -> "+";
+            case MULTIPLY -> "×";
+        };
+    }
+
+    private static String gusts(DimensionEnvironment.Gusts gusts) {
+        return "jusqu'à " + number(gusts.amplitude()) + " m/s, pas de " + number(gusts.length()) + " blocs et "
+                + number(gusts.period()) + " s, part verticale " + number(gusts.vertical()) + ", graine "
+                + Integer.toUnsignedString(gusts.seed());
     }
 
     private static String describe(DistanceScale scale) {

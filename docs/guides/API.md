@@ -232,6 +232,9 @@ Les requêtes physiques.
 | `DimensionSpeedCap` | record | `@Experimental` | Le plafond de vitesse en vigueur dans une dimension, et la source qui l'a posé : aucune assembly de la dimension n'y va plus vite, quoi que disent sa definition, le fichier par type ou l'API. |
 | `DistanceScale` | record | `@Experimental` | L'échelle des distances d'une dimension : ce qu'un engin éloigné de tout parcourt en blocs est sa vitesse réelle divisée par `scale()`. |
 | `DistanceScaleSetting` | record | `@Experimental` | Le réglage de l'échelle des distances en vigueur dans une dimension, et la source qui l'a posé. |
+| `EnvironmentSample` | record | `@Experimental` | Ce qu'est l'environnement en un point, à un instant : celui de la dimension, ses rafales et les zones des mods comprises. |
+| `EnvironmentZone` | record | `@Experimental` | Une zone d'environnement qu'un mod déclare dans une dimension : une boîte, une sphère ou toute la dimension, avec un fondu en bord, qui change ce que la physique y lit — vent, rafales, densité et température de l'air, gravité, pluie, mouillé et adhérence du sol. |
+| `EnvironmentZones` | interface | `@Experimental` | Les zones d'environnement d'une dimension, que les mods déclarent : un mod de météo y pose ses orages, un mod de saisons son hiver. |
 | `FluidDensitySetting` | record | `@Experimental` | La masse volumique en vigueur d'un fluide, et la source qui l'a posée. |
 | `MassProperties` | record | `@Experimental` | La masse d'une assembly, ses corps dynamiques réunis : ce que le moteur simule, densités des pièces ou masse déclarée, réglages d'instance compris. |
 | `PhysicsService` | interface | `@Experimental` | Les requêtes physiques d'un mod contre les assemblies : ce que Minecraft ne sait pas voir, leur collision étant faite de leurs formes et non d'une boîte. |
