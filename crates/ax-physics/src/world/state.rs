@@ -17,8 +17,8 @@
 //!            conducteur u8 | contact tenu u8 (ADR-176 D1) | régime f32 | boîte (rang i8, cible i8) |
 //!            moteur (phase u8, contact du pas précédent u8) | minuteur f32 | maintien f32 | direction f32 | patinage f32 |
 //!            charge f32 | temps restant au démarreur f32 | réserves f64×4 (ADR-176 D3, ADR-182) |
-//!            mouillé f64 (ADR-176 D5) | prolongateur u8 (ADR-182 D4) | 3 o à 0 | vitesse de l'arbre des
-//!            propulseurs f32 (ADR-204 D3) | tangage, roulis, lacet f32 | commandes 9 à 16 u8 | 3 o à 0
+//!            mouillé f64 (ADR-176 D5) | prolongateur u8 (ADR-182 D4) | tombé u8 (ADR-215 D5) | 2 o à 0 |
+//!            vitesse de l'arbre des propulseurs f32 (ADR-204 D3) | tangage, roulis, lacet f32 | commandes 9 à 16 u8 | 3 o à 0
 //!            (ADR-208 D3) : 120 o en tout
 //! roues      40 o chacune : rotation, compression, braquage, charge, glissement long, glissement latéral, couple
 //!            posé f32 | contact u8 | 3 o à 0 | usure f64 (ADR-176 D4)
@@ -38,9 +38,10 @@ use super::PhysicsWorld;
 use crate::body::BodyId;
 use ax_model::dm::handle::Handle;
 
-/// Version du format : 9 depuis le tangage, le roulis, le lacet et les commandes 9 à 16 de l'entrée (ADR-208 D3) ; 8
+/// Version du format : 10 depuis l'état « tombé » de l'équilibre (ADR-215 D5) ;
+/// 9 depuis le tangage, le roulis, le lacet et les commandes 9 à 16 de l'entrée (ADR-208 D3) ; 8
 /// depuis les propulseurs (ADR-204 D3).
-pub const STATE_VERSION: u16 = 9;
+pub const STATE_VERSION: u16 = 10;
 /// Octets de l'en-tête.
 pub const HEADER_BYTES: usize = 16;
 /// Octets d'un corps.
@@ -169,6 +170,8 @@ pub struct VehicleSnapshot {
     pub generating: bool,
     /// La vitesse propre de l'arbre des propulseurs, en rad/s, quand aucune roue n'est motrice (ADR-204 D3).
     pub shaft_speed: f32,
+    /// L'équilibre a lâché : le véhicule est tombé (ADR-215 D5).
+    pub fallen: bool,
     /// Chaque roue, dans l'ordre de la definition.
     pub wheels: Vec<WheelSnapshot>,
     /// Chaque propulseur, dans l'ordre de la definition (ADR-204 D3).
@@ -300,7 +303,9 @@ impl AssemblyState {
             // ADR-182 D4 : le prolongateur, sur huit octets pour garder les roues alignées ; ADR-204 D3 : l'arbre des
             // propulseurs dans les quatre derniers.
             out.push(u8::from(vehicle.generating));
-            out.extend_from_slice(&[0; 3]);
+            // ADR-215 D5 : tombé, dans le premier octet qui suit (version 10).
+            out.push(u8::from(vehicle.fallen));
+            out.extend_from_slice(&[0; 2]);
             out.extend_from_slice(&vehicle.shaft_speed.to_le_bytes());
             // ADR-208 D3 : tangage, roulis et lacet, puis l'octet fort des commandes génériques, sur seize octets.
             for value in [input.pitch, input.roll, input.yaw] {
@@ -458,7 +463,8 @@ impl AssemblyState {
                 return Err(StateError::NotFinite);
             }
             let generating = reader.u8()? != 0;
-            reader.skip(3)?;
+            let fallen = reader.u8()? != 0;
+            reader.skip(2)?;
             let shaft_speed = reader.f32()?;
             input.pitch = reader.f32()?;
             input.roll = reader.f32()?;
@@ -503,6 +509,7 @@ impl AssemblyState {
                 wet,
                 generating,
                 shaft_speed,
+                fallen,
                 wheels: Vec::with_capacity(wheels),
                 thrusters: Vec::with_capacity(thrusters),
             };

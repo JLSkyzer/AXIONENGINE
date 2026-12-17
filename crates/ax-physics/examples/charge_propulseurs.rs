@@ -57,6 +57,7 @@ fn engin(propulseurs: usize) -> VehicleDesc {
         motors: Vec::new(),
         generator: None,
         thrusters: vec![tuyere(); propulseurs],
+        balance: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 7000.0,

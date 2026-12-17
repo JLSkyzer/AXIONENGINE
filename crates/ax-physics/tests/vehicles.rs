@@ -121,6 +121,7 @@ fn description(roues: usize) -> VehicleDesc {
         motors: Vec::new(),
         generator: None,
         thrusters: Vec::new(),
+        balance: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 7000.0,
@@ -4376,8 +4377,8 @@ fn adr204_d3_le_bloc_d_etat_porte_les_propulseurs_et_l_arbre() {
     };
     let octets = etat.encode();
     assert_eq!(
-        STATE_VERSION, 9,
-        "9 depuis tangage, roulis et lacet (ADR-208 D3)"
+        STATE_VERSION, 10,
+        "10 depuis l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
     );
     assert_eq!(
         u16::from_le_bytes([octets[12], octets[13]]),
@@ -4607,4 +4608,332 @@ fn adr207_le_vehicule_migre_roule_encore_sur_ses_roues() {
     );
     let roues = arrivee.vehicle_wheels(ASSEMBLY).expect("véhicule arrivé");
     assert!(roues.iter().all(|roue| roue.on_ground));
+}
+
+// --- ADR-215 : les deux-roues, un équilibre déclaré (CAP-19). ---
+
+/// Demi-dimensions et masse du cadre d'un deux-roues d'essai : étroit, haut, long de deux mètres.
+const MOTO_DEMI: [f32; 3] = [0.2, 0.3, 1.0];
+const MOTO_MASSE: f32 = 250.0;
+/// Ses deux roues, alignées : l'avant braque, l'arrière entraîne. Empattement 1,4.
+const MOTO_ROUES: [(f32, f32); 2] = [(0.0, -0.7), (0.0, 0.7)];
+
+fn equilibre() -> ax_model::dm::vehicle::BalanceDesc {
+    ax_model::dm::vehicle::BalanceDesc {
+        max_lean: 0.8,
+        fall_angle: 1.0,
+        response: 8.0,
+        damping: 1.0,
+        max_torque: 3000.0,
+        rest_speed: 1.0,
+        parked: ax_model::dm::vehicle::balance_parked::UPRIGHT,
+        rider_pitch_torque: 0.0,
+        assist: 1.0,
+    }
+}
+
+/// Un deux-roues sans moteur : `set_wheel_torques` le pousse.
+fn moto(balance: Option<ax_model::dm::vehicle::BalanceDesc>) -> VehicleDesc {
+    let mut d = description(2);
+    d.wheels[0].flags = wheel_flags::STEERED;
+    d.wheels[1].flags = wheel_flags::DRIVEN | wheel_flags::HANDBRAKE;
+    d.balance = balance;
+    d
+}
+
+/// Un deux-roues posé sur une route plate de 600 m de côté, penché de `roulis` à droite.
+fn sur_la_route(desc: VehicleDesc, roulis: f32) -> (PhysicsWorld, BodyId) {
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [300.0, 300.0], 1.0);
+    let volume = 8.0 * MOTO_DEMI[0] * MOTO_DEMI[1] * MOTO_DEMI[2];
+    let cadre = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, hauteur_equilibre(), 0.0),
+            Quat::from_axis_angle(Vec3::NEG_Z, roulis),
+            &[collider(MOTO_DEMI, MOTO_MASSE / volume, 0.5)],
+        )
+        .expect("cadre");
+    let montures: Vec<WheelMount> = MOTO_ROUES
+        .iter()
+        .map(|&(x, z)| WheelMount {
+            body: 0,
+            center: Vec3::new(x, -REPOS, z),
+        })
+        .collect();
+    world.attach_vehicle(
+        ASSEMBLY,
+        &[cadre],
+        desc,
+        &montures,
+        &[],
+        &[],
+        CollisionGroups::ALL,
+    );
+    (world, cadre)
+}
+
+/// L'inclinaison lue par le test, indépendamment du natif : positive à droite.
+fn inclinaison(world: &PhysicsWorld, v: BodyId) -> f32 {
+    let rotation = world.pose(v).expect("pose").rotation;
+    let haut = rotation * Vec3::Y;
+    let avant = rotation * Vec3::NEG_Z;
+    let plat = Vec3::new(avant.x, 0.0, avant.z).normalize();
+    let droite = plat.cross(Vec3::Y);
+    haut.dot(droite).atan2(haut.y)
+}
+
+/// Pousse la roue arrière pour tenir la vitesse `vise`, et tient le guidon à `steer`, un tick.
+fn rouler(world: &mut PhysicsWorld, v: BodyId, vise: f32, steer: f32) {
+    let vitesse = world.velocity(v).expect("vitesse").length();
+    let couple = ((vise - vitesse) * 400.0).clamp(-300.0, 300.0);
+    conduire(world, entree(0.0, 0.0, steer));
+    world
+        .set_wheel_torques(ASSEMBLY, &[0.0, couple])
+        .expect("deux roues");
+    world.advance(TICK);
+}
+
+#[test]
+fn adr215_d5_sur_sa_bequille_il_reste_droit_sans_deriver() {
+    let (mut world, v) = sur_la_route(moto(Some(equilibre())), 0.05);
+    let depart = world.pose(v).expect("pose").translation;
+    avancer(&mut world, 10.0);
+    let fin = world.pose(v).expect("pose").translation;
+    let penche = inclinaison(&world, v);
+    assert!(penche.abs() < 0.01, "inclinaison {penche}");
+    let derive = Vec3::new(fin.x - depart.x, 0.0, fin.z - depart.z).length();
+    assert!(derive < 0.05, "dérive {derive} m");
+    let etat = world.vehicle_balance(ASSEMBLY).expect("équilibre déclaré");
+    assert!(!etat.fallen);
+}
+
+#[test]
+fn adr215_d3_temoin_correction_coupee_ou_absente_il_tombe() {
+    let coupee = ax_model::dm::vehicle::BalanceDesc {
+        assist: 0.0,
+        ..equilibre()
+    };
+    let (mut world, v) = sur_la_route(moto(Some(coupee)), 0.05);
+    avancer(&mut world, 5.0);
+    let penche = inclinaison(&world, v);
+    assert!(penche > 1.0, "assist 0 : couché, {penche}");
+    assert!(world.vehicle_balance(ASSEMBLY).expect("déclaré").fallen);
+    // Sans bloc, rien à lire (sa suspension, à l'ancrage, le retient : le témoin de D4).
+    let (world, _) = sur_la_route(moto(None), 0.05);
+    assert!(
+        world.vehicle_balance(ASSEMBLY).is_none(),
+        "rien à lire sans bloc"
+    );
+}
+
+/// L'inclinaison et l'inclinaison d'équilibre `atan(v·ω/g)` relevées à chaque tick d'un virage tenu à `vise` m/s, de 8 à
+/// 12 s, et la consigne du natif.
+fn virage_etabli(vise: f32, steer: f32) -> Vec<(f32, f32, f32)> {
+    let mut d = moto(Some(equilibre()));
+    d.steering.speed_sensitivity = 0.0;
+    let (mut world, v) = sur_la_route(d, 0.0);
+    let mut releves = Vec::new();
+    for tick in 0..(12.0 / TICK) as u32 {
+        rouler(&mut world, v, vise, steer);
+        if tick as f32 * TICK > 8.0 {
+            let vitesse = world.velocity(v).expect("vitesse");
+            let lacet = world.angular_velocity(v).expect("lacet").y;
+            let horizontale = Vec3::new(vitesse.x, 0.0, vitesse.z).length();
+            // À droite, le lacet est négatif (horaire vu de dessus).
+            let equilibre = (-horizontale * lacet / GRAVITE).atan();
+            let consigne = world
+                .vehicle_balance(ASSEMBLY)
+                .expect("déclaré")
+                .lean_target;
+            releves.push((inclinaison(&world, v), equilibre, consigne));
+        }
+    }
+    releves
+}
+
+#[test]
+fn adr215_d2_en_virage_etabli_l_inclinaison_tient_atan_v2_sur_r_g() {
+    for steer in [0.2f32, -0.2] {
+        let releves = virage_etabli(8.0, steer);
+        let n = releves.len() as f32;
+        let (penche, attendu, consigne) = releves.iter().fold((0.0, 0.0, 0.0), |(a, b, c), r| {
+            (a + r.0 / n, b + r.1 / n, c + r.2 / n)
+        });
+        assert!(
+            penche * steer.signum() > 0.2,
+            "penché du côté du virage : {penche}"
+        );
+        // Tolérance écrite : 5 % de l'inclinaison d'équilibre du virage parcouru.
+        assert!(
+            (penche - attendu).abs() < 0.05 * attendu.abs(),
+            "inclinaison {penche}, équilibre du virage {attendu}, consigne {consigne}"
+        );
+        assert!(
+            (penche - consigne).abs() < 0.05 * consigne.abs(),
+            "inclinaison {penche}, consigne {consigne}"
+        );
+    }
+    // C-16 : deux courses identiques, au bit près.
+    let a = virage_etabli(8.0, 0.2);
+    let b = virage_etabli(8.0, 0.2);
+    assert!(a
+        .iter()
+        .zip(&b)
+        .all(|(x, y)| x.0.to_bits() == y.0.to_bits() && x.2.to_bits() == y.2.to_bits()));
+}
+
+/// La vitesse de roulis, vers la droite, d'un deux-roues lâché penché de 0,3 rad à l'arrêt, après 0,1 s.
+fn roulis_au_lacher(balance: Option<ax_model::dm::vehicle::BalanceDesc>) -> f32 {
+    let (mut world, v) = sur_la_route(moto(balance), 0.3);
+    avancer(&mut world, 0.1);
+    let rotation = world.pose(v).expect("pose").rotation;
+    let avant = rotation * Vec3::NEG_Z;
+    let axe = Vec3::new(avant.x, 0.0, avant.z).normalize();
+    world.angular_velocity(v).expect("rotation").dot(axe)
+}
+
+#[test]
+fn adr215_d4_temoin_la_charge_a_l_ancrage_retient_un_vehicule_penche() {
+    // Sans correction (assist 0), la seule différence est le point de la suspension : au contact avec `balance`, à
+    // l'ancrage sans lui. À l'ancrage, le moment parasite t·N·sin φ (t ≈ 0,85 m, N ≈ m·g) compense presque celui de la
+    // gravité, m·g·h·sin φ (h = 0,95 m) : le véhicule penché tombe bien moins vite qu'il ne devrait.
+    let contact = roulis_au_lacher(Some(ax_model::dm::vehicle::BalanceDesc {
+        assist: 0.0,
+        ..equilibre()
+    }));
+    let ancrage = roulis_au_lacher(None);
+    // Le calcul : α = m·g·h·sin φ / (I + m·h²) ≈ 687 / 236 ≈ 2,9 rad/s² ; 0,29 rad/s après 0,1 s.
+    assert!(
+        contact > 0.1 && contact < 0.4,
+        "au contact, il tombe comme la gravité le veut : {contact} rad/s"
+    );
+    assert!(
+        ancrage.abs() < 0.35 * contact,
+        "à l'ancrage, retenu : {ancrage} contre {contact} rad/s"
+    );
+}
+
+#[test]
+fn adr215_d5_tombe_il_reste_couche_puis_un_conducteur_a_l_arret_le_releve() {
+    let (mut world, v) = sur_la_route(moto(Some(equilibre())), 1.1);
+    avancer(&mut world, 3.0);
+    assert!(inclinaison(&world, v) > 1.0, "couché sur son cadre");
+    assert!(world.vehicle_balance(ASSEMBLY).expect("déclaré").fallen);
+    // L'état « tombé » se garde dans le bloc d'état et se rend.
+    let couche = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+    assert!(couche.fallen);
+    let etat = ax_physics::state::AssemblyState {
+        bodies: Vec::new(),
+        joints: Vec::new(),
+        couplings: Vec::new(),
+        vehicle: Some(couche.clone()),
+    };
+    assert_eq!(
+        ax_physics::state::AssemblyState::decode(&etat.encode()),
+        Ok(etat)
+    );
+    // Endormi couché, il se réveille quand le conducteur monte, et se relève.
+    conduire(&mut world, VehicleInput::NONE);
+    avancer(&mut world, 4.0);
+    let penche = inclinaison(&world, v);
+    assert!(penche.abs() < 0.05, "relevé : {penche}");
+    let etat = world.vehicle_balance(ASSEMBLY).expect("déclaré");
+    assert!(!etat.fallen);
+    assert!(world.restore_vehicle(ASSEMBLY, &couche));
+    assert!(
+        world.vehicle_balance(ASSEMBLY).expect("déclaré").fallen,
+        "rendu tombé"
+    );
+}
+
+#[test]
+fn adr215_d5_recharge_couche_il_se_relit_tombe_par_son_seul_angle() {
+    // Un état neuf, pas tombé, posé couché : le premier sous-pas le lit tombé, et la béquille ne le relève pas.
+    let (mut world, v) = sur_la_route(moto(Some(equilibre())), 1.2);
+    world.advance(TICK);
+    assert!(world.vehicle_balance(ASSEMBLY).expect("déclaré").fallen);
+    avancer(&mut world, 3.0);
+    assert!(inclinaison(&world, v) > 1.0, "toujours couché");
+}
+
+#[test]
+fn adr215_d5_le_pilote_qui_saute_en_virage_le_laisse_tomber() {
+    let mut d = moto(Some(equilibre()));
+    d.steering.speed_sensitivity = 0.0;
+    let (mut world, v) = sur_la_route(d, 0.0);
+    for _ in 0..(6.0 / TICK) as u32 {
+        rouler(&mut world, v, 8.0, 0.2);
+    }
+    assert!(inclinaison(&world, v) > 0.2, "penché dans le virage");
+    world
+        .set_wheel_torques(ASSEMBLY, &[0.0, 0.0])
+        .expect("deux roues");
+    assert_eq!(
+        world.set_vehicle_input(ASSEMBLY, &VehicleInput::NONE, false),
+        Some(false)
+    );
+    avancer(&mut world, 3.0);
+    assert!(inclinaison(&world, v) > 1.0, "lâché en mouvement, il tombe");
+    assert!(world.vehicle_balance(ASSEMBLY).expect("déclaré").fallen);
+}
+
+/// Le tangage du cadre, positif nez levé.
+fn tangage(world: &PhysicsWorld, v: BodyId) -> f32 {
+    let avant = world.pose(v).expect("pose").rotation * Vec3::NEG_Z;
+    avant.y.asin()
+}
+
+#[test]
+fn adr215_d6_le_poids_du_pilote_cabre_et_un_moteur_fort_leve_l_avant() {
+    // D6 : le couple déclaré, mené par `pitch`, lève le nez.
+    let d = moto(Some(ax_model::dm::vehicle::BalanceDesc {
+        rider_pitch_torque: 3000.0,
+        ..equilibre()
+    }));
+    let (mut world, v) = sur_la_route(d, 0.0);
+    avancer(&mut world, 0.5);
+    conduire(
+        &mut world,
+        VehicleInput {
+            pitch: 1.0,
+            ..VehicleInput::NONE
+        },
+    );
+    let mut cabre = false;
+    for _ in 0..(1.0 / TICK) as u32 {
+        world.advance(TICK);
+        let roues = world.vehicle_wheels(ASSEMBLY).expect("véhicule");
+        cabre |= !roues[0].on_ground && roues[1].on_ground && tangage(&world, v) > 0.05;
+        println!(
+            "pilote : tangage {} avant {} arrière {}",
+            tangage(&world, v),
+            roues[0].on_ground,
+            roues[1].on_ground
+        );
+    }
+    assert!(cabre, "sur la roue arrière, nez levé");
+    // À vérifier d'ADR-215 D6 : sans couple de pilote, un moteur assez fort lève l'avant par le seul pneu.
+    let (mut world, v) = sur_la_route(moto(Some(equilibre())), 0.0);
+    avancer(&mut world, 0.5);
+    let mut leve = false;
+    for _ in 0..(1.0 / TICK) as u32 {
+        conduire(&mut world, VehicleInput::NONE);
+        world
+            .set_wheel_torques(ASSEMBLY, &[0.0, 1500.0])
+            .expect("deux roues");
+        world.advance(TICK);
+        let roues = world.vehicle_wheels(ASSEMBLY).expect("véhicule");
+        leve |= !roues[0].on_ground && tangage(&world, v) > 0.02;
+        println!(
+            "moteur : tangage {} avant {} {}",
+            tangage(&world, v),
+            roues[0].on_ground,
+            roues[0].load
+        );
+    }
+    assert!(
+        leve,
+        "le pneu arrière, sous le centre de masse, cabre le véhicule"
+    );
 }

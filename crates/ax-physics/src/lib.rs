@@ -90,7 +90,9 @@ pub use sim::{
     ClusterKey, SavedBody, SavedJoint, SimDriver, SimSettings, CLUSTER_HYSTERESIS,
 };
 pub use world::state;
-pub use world::vehicles::{SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState};
+pub use world::vehicles::{
+    BalanceTelemetry, SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState,
+};
 pub use world::{
     AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyReports, CellMaterials, Migrated,
     PhysicsWorld, Pose, RebaseError, TransferError, WorldCounters,

@@ -923,6 +923,41 @@ impl ThrusterDesc {
     pub const MIN_AXIS: f32 = 1.0e-3;
 }
 
+/// Ce que fait l'équilibre d'un véhicule sans conducteur, à l'arrêt (ADR-215 D5), champ `parked` de [`BalanceDesc`].
+pub mod balance_parked {
+    /// Sur sa béquille : tenu droit sous `rest_speed`. Le défaut.
+    pub const UPRIGHT: u8 = 0;
+    /// Lâché : sans conducteur, aucun couple.
+    pub const FREE: u8 = 1;
+    /// La dernière valeur connue.
+    pub const LAST: u8 = FREE;
+}
+
+/// L'équilibre déclaré d'un véhicule (ADR-215 D1) : un couple borné en roulis sur le corps racine, qui tient le véhicule à
+/// l'inclinaison que son virage demande. Sans lui, rien ne tient un véhicule debout.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BalanceDesc {
+    /// L'inclinaison de consigne la plus forte, en radians.
+    pub max_lean: f32,
+    /// Au-delà de cette inclinaison, en radians, l'équilibre lâche : le véhicule est tombé. Plus grande que `max_lean`.
+    pub fall_angle: f32,
+    /// La pulsation de la correction, en rad/s.
+    pub response: f32,
+    /// Son taux d'amortissement.
+    pub damping: f32,
+    /// Le couple le plus fort, en N·m.
+    pub max_torque: f32,
+    /// En dessous de cette vitesse, en m/s, le véhicule est à l'arrêt.
+    pub rest_speed: f32,
+    /// Sans conducteur à l'arrêt, voir [`balance_parked`].
+    pub parked: u8,
+    /// Le couple du poids du pilote mené par l'entrée `pitch`, en N·m, positif nez levé (D6).
+    pub rider_pitch_torque: f32,
+    /// Le facteur du couple, dans [0, 1] : 1 depuis la definition, un paramètre de l'instance le règle (D7). À 0, un
+    /// contrôleur remplace l'équilibre.
+    pub assist: f32,
+}
+
 /// La section véhicule d'un `DEFN`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VehicleDesc {
@@ -958,6 +993,8 @@ pub struct VehicleDesc {
     pub generator: Option<GeneratorDesc>,
     /// Les propulseurs, au plus [`MAX_THRUSTERS`], dans l'ordre de la definition (ADR-204 D2).
     pub thrusters: Vec<ThrusterDesc>,
+    /// L'équilibre, s'il est déclaré (ADR-215 D1).
+    pub balance: Option<BalanceDesc>,
 }
 
 /// Lecteur séquentiel, little-endian.
@@ -1656,6 +1693,7 @@ impl VehicleDesc {
                 motors,
                 generator,
                 thrusters,
+                balance: None,
             },
             at,
         ))
@@ -1862,6 +1900,7 @@ mod tests {
                 cd: 0.05,
             }],
             thrusters: Vec::new(),
+            balance: None,
         }
     }
 

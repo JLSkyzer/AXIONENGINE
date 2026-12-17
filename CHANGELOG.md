@@ -43,6 +43,16 @@ Environnement d'une dimension, tranche 1 d'ADR-214 (amendement A120, CAP-83) :
 - **Compatibilité** : ABI 59 (`SetDimensionEnv` de 64 octets), protocole `AXION-29`. Ni `DEFN`, ni bloc d'état, ni
   sauvegardes ne changent.
 
+Les deux-roues, tranche 1 d'ADR-215 (amendement A121, CAP-19), au natif seulement — la definition ne le déclare
+qu'à la tranche 2 :
+
+- **Équilibre déclaré** : un véhicule qui porte un bloc d'équilibre se penche seul dans un virage, à l'inclinaison
+  `atan(v²/(r·g))` du virage qu'il parcourt, par un couple borné sur son corps racine ; le guidon ne demande pas un
+  virage que l'inclinaison ne tient pas. Sa suspension pousse au point de contact. Calculs sans fonction de la libm (C-16).
+- **Chute et béquille** : au-delà de son angle de chute, il tombe et reste couché ; un conducteur qui monte à l'arrêt le
+  relève ; sans conducteur, il tient droit sur sa béquille à l'arrêt et se laisse tomber en mouvement. Le poids du pilote,
+  mené par le tangage du siège, lève le nez. Bloc d'état natif version 10 (l'état « tombé »).
+
 Clôture d'ADR-208 (amendement A115) :
 
 - **Nom d'un axe traduisible** : `seats[].axes[].label`, clé de langue affichée à la montée à la place du nom.

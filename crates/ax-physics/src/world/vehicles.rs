@@ -17,9 +17,10 @@ use ax_model::dm::handle::Handle;
 use ax_model::dm::scene::NONE_U16;
 use ax_model::dm::vehicle::{
     native_input_flags, thruster_drive, thruster_flags, transmission_kind, vehicle_flags,
-    vehicle_report_flags, wheel_flags, wheel_report_flags, ThrusterReport, VehicleDesc,
-    VehicleInput, VehicleReport, WheelReport, MAX_MOTORS, MAX_STORES, MAX_THRUSTERS,
+    vehicle_report_flags, wheel_flags, wheel_report_flags, BalanceDesc, ThrusterReport,
+    VehicleDesc, VehicleInput, VehicleReport, WheelReport, MAX_MOTORS, MAX_STORES, MAX_THRUSTERS,
 };
+use ax_vehicle::balance::{self, BalanceState, Situation};
 use ax_vehicle::energy::{Burn, EnergyState};
 use ax_vehicle::engine::EngineState;
 use ax_vehicle::motor::Motors;
@@ -30,7 +31,7 @@ use ax_vehicle::transmission::Gearbox;
 use ax_vehicle::tuning::Tuning;
 use ax_vehicle::{brakes, differential, engine, suspension, tire};
 use rapier3d::prelude::{
-    Collider, ColliderHandle, QueryFilter as RapierQueryFilter, QueryFilterFlags, Ray,
+    Collider, ColliderHandle, QueryFilter as RapierQueryFilter, QueryFilterFlags, Ray, RigidBody,
     RigidBodyHandle,
 };
 
@@ -105,6 +106,17 @@ pub struct VehicleTelemetry {
     pub steer: f32,
     /// Le siège `driver` est occupé.
     pub driver: bool,
+}
+
+/// Ce que l'équilibre d'un véhicule sait au dernier sous-pas (ADR-215 D7).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BalanceTelemetry {
+    /// Le véhicule est tombé (D5).
+    pub fallen: bool,
+    /// L'inclinaison de consigne, en radians, positive à droite (D2) ; 0 quand l'équilibre lâche.
+    pub lean_target: f32,
+    /// L'inclinaison lue, en radians, positive à droite.
+    pub lean: f32,
 }
 
 /// Le contact d'une roue au sous-pas : ce que la passe des impulsions relit après le moteur.
@@ -201,6 +213,13 @@ pub(super) struct Vehicle {
     shaft: Shaft,
     /// La poussée de chaque propulseur au dernier sous-pas, en newtons, signée.
     thrust: [f32; MAX_THRUSTERS],
+    /// L'état de l'équilibre (ADR-215 D5) ; sans effet sans `balance` déclaré.
+    balance: BalanceState,
+    /// L'inclinaison de consigne et l'inclinaison lues au dernier sous-pas (ADR-215 D7).
+    lean_target: f32,
+    lean: f32,
+    /// L'impulsion de couple du sous-pas sur le corps racine : l'équilibre et le poids du pilote (ADR-215 D3, D6).
+    torque: Vec3,
 }
 
 /// Une commande ou un niveau de propulseur borné : une valeur non finie compte pour zéro.
@@ -253,6 +272,28 @@ fn transfer_anti_roll(vehicle: &mut Vehicle) {
     }
 }
 
+/// ADR-215 D2 : l'adhérence latérale `µ` d'un véhicule, la moyenne de ses roues au sol au sous-pas précédent (matériau,
+/// usure et mouillé compris) ; sans roue au sol, celle de ses pneus déclarés.
+fn lateral_grip(vehicle: &Vehicle) -> f32 {
+    let wheels = &vehicle.desc.wheels;
+    let (sum, count) = vehicle
+        .drives
+        .iter()
+        .zip(wheels)
+        .zip(&vehicle.grounded)
+        .filter(|(_, grounded)| **grounded)
+        .fold((0.0, 0.0), |(s, n), ((drive, wheel), _)| {
+            (s + drive.surface * wheel.mu_lat, n + 1.0)
+        });
+    if count > 0.0 {
+        sum / count
+    } else if wheels.is_empty() {
+        0.0
+    } else {
+        wheels.iter().map(|wheel| wheel.mu_lat).sum::<f32>() / wheels.len() as f32
+    }
+}
+
 /// La traînée d'un véhicule sur son corps racine (12.7) : la sienne, plus celle de chaque surface portante.
 /// Le régime d'un moteur à la création, en rad/s : le ralenti s'il tourne ; zéro s'il attend son démarreur, s'il est
 /// absent, ou si la transmission est directe.
@@ -276,6 +317,18 @@ fn vehicle_drag(desc: &VehicleDesc) -> f32 {
             .sum::<f32>()
 }
 
+/// La correction de roulis d'un sous-pas (ADR-215 D3) : un couple autour du centre de masse de la racine et une force en
+/// son centre, qui ensemble la font tourner autour de la ligne de ses contacts.
+#[derive(Debug, Clone, Copy)]
+struct Roll {
+    /// Le couple, en N·m.
+    torque: Vec3,
+    /// La force, en N.
+    force: Vec3,
+    /// Le centre de masse de la racine, où la force s'applique.
+    center: Vec3,
+}
+
 impl Vehicle {
     /// Translate ce que le véhicule garde en coordonnées locales du monde d'un tick à l'autre (rebasage de l'origine
     /// flottante, ADR-207 D2) : l'ancrage et le bout du rayon de chaque roue, que rapportent `vehicle_wheels` et
@@ -284,6 +337,17 @@ impl Vehicle {
         for wheel in &mut self.wheels {
             wheel.anchor += shift;
             wheel.reach += shift;
+        }
+    }
+
+    /// Le point où la suspension d'une roue au sol pousse son corps : son contact pour un véhicule qui déclare son
+    /// équilibre (ADR-215 D4), dont le moment en roulis ne doit pas dépendre de l'inclinaison ; son ancrage sinon, à
+    /// l'identique d'avant lui.
+    fn load_point(&self, index: usize) -> Vec3 {
+        if self.desc.balance.is_some() {
+            self.contacts[index].point
+        } else {
+            self.wheels[index].anchor
         }
     }
 
@@ -475,6 +539,10 @@ impl PhysicsWorld {
             thruster_levels: [0.0; MAX_THRUSTERS],
             shaft: Shaft::default(),
             thrust: [0.0; MAX_THRUSTERS],
+            balance: BalanceState::default(),
+            lean_target: 0.0,
+            lean: 0.0,
+            torque: Vec3::ZERO,
             base: desc.clone(),
             desc,
         });
@@ -589,7 +657,7 @@ impl PhysicsWorld {
 
     /// Pose l'entrée du siège `driver` d'un véhicule (ADR-159 D8, étape 1). Elle est bornée de nouveau
     /// (R-1110) ; une entrée qui fait bouger le véhicule le réveille, la seule présence du conducteur
-    /// non. Rend `None` si l'assembly n'est pas un véhicule, sinon vrai si une valeur n'était pas
+    /// non, sauf quand il monte sur un véhicule tombé (ADR-215 D5). Rend `None` si l'assembly n'est pas un véhicule, sinon vrai si une valeur n'était pas
     /// finie.
     pub fn set_vehicle_input(
         &mut self,
@@ -607,9 +675,11 @@ impl PhysicsWorld {
         let ignition_changed =
             (clean.native_flags ^ vehicle.input.native_flags) & native_input_flags::IGNITION != 0
                 && vehicle.desc.engine.starter_time > 0.0;
+        // ADR-215 D5 : un conducteur qui monte sur un véhicule tombé, endormi couché, le réveille pour le relever.
+        let righting = driver && !vehicle.driver && vehicle.balance.fallen;
         vehicle.input = clean;
         vehicle.driver = driver;
-        if (driver && clean.moves()) || ignition_changed {
+        if (driver && clean.moves()) || ignition_changed || righting {
             let woken = vehicle.bodies.clone();
             self.wake_vehicle_bodies(&woken);
         }
@@ -704,6 +774,19 @@ impl PhysicsWorld {
         })
     }
 
+    /// L'équilibre d'un véhicule au dernier sous-pas (ADR-215 D7) ; `None` si l'assembly n'est pas un véhicule ou qu'il
+    /// n'en déclare pas.
+    #[must_use]
+    pub fn vehicle_balance(&self, assembly: Handle) -> Option<BalanceTelemetry> {
+        self.vehicle(assembly)
+            .filter(|vehicle| vehicle.desc.balance.is_some())
+            .map(|vehicle| BalanceTelemetry {
+                fallen: vehicle.balance.fallen,
+                lean_target: vehicle.lean_target,
+                lean: vehicle.lean,
+            })
+    }
+
     fn vehicle(&self, assembly: Handle) -> Option<&Vehicle> {
         self.vehicles
             .iter()
@@ -759,6 +842,7 @@ impl PhysicsWorld {
             traction_slip: vehicle.traction_slip,
             load: vehicle.load,
             shaft_speed: vehicle.shaft.speed,
+            fallen: vehicle.balance.fallen,
             thrusters: (0..vehicle.desc.thrusters.len())
                 .map(|rank| super::state::ThrusterSnapshot {
                     level: vehicle.thruster_levels[rank],
@@ -816,6 +900,8 @@ impl PhysicsWorld {
         vehicle.steering = Steering::at(snapshot.steering);
         vehicle.traction_slip = snapshot.traction_slip;
         vehicle.load = snapshot.load;
+        // ADR-215 D5 : tombé ne se garde que sur un véhicule qui déclare son équilibre.
+        vehicle.balance.fallen = snapshot.fallen && vehicle.desc.balance.is_some();
         // ADR-204 D3 : l'arbre et le niveau de chaque propulseur ; la poussée se recalcule au pas suivant.
         vehicle.shaft.speed = if snapshot.shaft_speed.is_finite() {
             snapshot.shaft_speed
@@ -1037,6 +1123,17 @@ impl PhysicsWorld {
                     body.apply_impulse_at_point(impulse, point, false);
                 }
             }
+            // ADR-215 D3, D6 : le couple de l'équilibre et du pilote, sur la racine, sans réveil.
+            let torque = std::mem::take(&mut vehicle.torque);
+            if torque != Vec3::ZERO {
+                if let Some(body) = vehicle
+                    .bodies
+                    .first()
+                    .and_then(|root| self.inner.bodies.get_mut(*root))
+                {
+                    body.apply_torque_impulse(torque, false);
+                }
+            }
         }
         self.vehicles = vehicles;
     }
@@ -1187,10 +1284,28 @@ impl PhysicsWorld {
         vehicle
             .steering
             .update(&vehicle.desc.steering, input.steer, dt);
-        let angle = vehicle.steering.position()
+        let mut angle = vehicle.steering.position()
             * steering::max_angle(&vehicle.desc.steering, velocity.length());
+        // ADR-215 D2 : le guidon ne demande pas un virage que l'inclinaison ne tient pas. L'adhérence latérale est celle des
+        // roues au sol au sous-pas précédent, celle des pneus déclarés sans roue au sol.
+        let grip = if vehicle.desc.balance.is_some() {
+            lateral_grip(vehicle)
+        } else {
+            0.0
+        };
+        if let Some(desc) = vehicle.desc.balance {
+            let limit = balance::steer_limit(
+                &desc,
+                vehicle.geometry.wheelbase,
+                forward_speed,
+                grip,
+                gravity.length(),
+            );
+            angle = angle.clamp(-limit, limit);
+        }
 
         self.cast_wheels(vehicle, &input, demand.brake, angle, dt);
+        self.balance_vehicle(vehicle, root, &input, grip, dt);
 
         let desc = &vehicle.desc;
         let mut throttle = demand.throttle;
@@ -1412,6 +1527,146 @@ impl PhysicsWorld {
         }
     }
 
+    /// ADR-215 D3, D5, D6 : l'impulsion de couple du sous-pas sur le corps racine d'un véhicule qui déclare son équilibre.
+    /// Le poids du pilote, mené par `pitch`, au sol comme en l'air ; puis la correction de roulis vers l'inclinaison que
+    /// l'état de l'équilibre tient, `(I + m·h²)·α` bornée, autour de l'avant projeté à l'horizontale. Une impulsion sans
+    /// réveil : elle ne tient pas un véhicule éveillé.
+    fn balance_vehicle(
+        &self,
+        vehicle: &mut Vehicle,
+        root: &RigidBody,
+        input: &VehicleInput,
+        grip: f32,
+        dt: f32,
+    ) {
+        let Some(desc) = vehicle.desc.balance else {
+            return;
+        };
+        let rotation: Quat = root.position().rotation;
+        let root_handle = vehicle.bodies[0];
+        // Un couple seul, sans force : le pneu le compte comme il compte la suspension, par la vitesse qu'il donne aux
+        // contacts.
+        let mut counted = Vec3::ZERO;
+        if vehicle.driver && desc.rider_pitch_torque != 0.0 {
+            // D6 : positif, le nez se lève (une rotation autour de la droite du véhicule).
+            let pitch = if input.pitch.is_finite() {
+                input.pitch.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+            counted += rotation * Vec3::X * (desc.rider_pitch_torque * pitch * dt);
+        }
+        vehicle.lean_target = 0.0;
+        if let Some(roll) = self.roll_correction(vehicle, &desc, root, grip) {
+            if roll.force == Vec3::ZERO {
+                counted += roll.torque * dt;
+            } else {
+                vehicle.torque += roll.torque * dt;
+                vehicle
+                    .impulses
+                    .push((root_handle, roll.force * dt, roll.center));
+            }
+        }
+        if counted == Vec3::ZERO {
+            return;
+        }
+        vehicle.torque += counted;
+        for index in 0..vehicle.wheels.len() {
+            if !vehicle.drives[index].grounded || vehicle.carriers[index] != root_handle {
+                continue;
+            }
+            let drive = &mut vehicle.drives[index];
+            let angular = drive.carrier_inv_inertia * counted;
+            drive.ground_speed += drive.offset.cross(drive.tangent).dot(angular);
+            drive.lateral_speed += drive.offset.cross(drive.right).dot(angular);
+            drive.slip_lat = tire::slip_lat(drive.lateral_speed, drive.ground_speed);
+            vehicle.wheels[index].slip_lat = drive.slip_lat;
+            vehicle.contacts[index].ground_speed = drive.ground_speed;
+        }
+    }
+
+    /// ADR-215 D3, D5 : la correction de roulis vers l'inclinaison que l'état de l'équilibre tient ; `None` quand il
+    /// lâche. Le moment `(I + m·h²)·α`, borné, fait tourner le corps autour de la ligne des contacts de ses roues au sol
+    /// (`h` : la distance de son centre de masse à cette ligne, perpendiculairement à l'axe ; nulle sans roue au sol, un
+    /// véhicule couché qu'on relève pivotant sur son cadre). Il se pose en deux parts : `I·α` autour du centre de masse,
+    /// et la force `m·α·(axe × bras)` au centre de masse, qui laisse immobiles les contacts. Le pneu n'a rien à reprendre ;
+    /// posé en couple seul, le corps tournait autour de son centre, et le pneu ramenait ses contacts par des forces
+    /// latérales qui le faisaient glisser (précisions de la tranche 1 d'ADR-215).
+    fn roll_correction(
+        &self,
+        vehicle: &mut Vehicle,
+        desc: &BalanceDesc,
+        root: &RigidBody,
+        grip: f32,
+    ) -> Option<Roll> {
+        let rotation: Quat = root.position().rotation;
+        // D2 : la verticale est celle de la gravité du monde, pas la normale du sol.
+        let gravity = self.inner.gravity;
+        let g = gravity.length();
+        if g.is_nan() || g <= 0.0 {
+            return None;
+        }
+        let vertical = -gravity / g;
+        let lean = balance::lean(rotation * Vec3::Y, rotation * Vec3::NEG_Z, vertical)?;
+        vehicle.lean = lean.angle;
+        let velocity = root.linvel();
+        // L'accélération latérale du virage parcouru, `ω × v` du lacet autour de la verticale, positive à droite.
+        let turning = vertical.cross(velocity) * root.angvel().dot(vertical);
+        let lateral = turning.dot(lean.axis.cross(vertical));
+        let situation = Situation {
+            angle: lean.angle,
+            speed: velocity.length(),
+            driver: vehicle.driver,
+            grounded: vehicle.grounded.iter().any(|grounded| *grounded),
+            target: balance::lean_target(desc, lateral, velocity.length(), grip, g),
+        };
+        let hold = vehicle.balance.step(desc, &situation)?;
+        vehicle.lean_target = hold;
+        let props = root.mass_properties();
+        let inverse = props.effective_world_inv_inertia;
+        let inverse = Mat3::from_cols(
+            Vec3::new(inverse.m11, inverse.m12, inverse.m13),
+            Vec3::new(inverse.m12, inverse.m22, inverse.m23),
+            Vec3::new(inverse.m13, inverse.m23, inverse.m33),
+        );
+        let along = lean.axis.dot(inverse * lean.axis);
+        if along.is_nan() || along <= 0.0 {
+            return None;
+        }
+        let root_handle = vehicle.bodies[0];
+        let (sum, count) = (0..vehicle.wheels.len())
+            .filter(|&index| vehicle.grounded[index] && vehicle.carriers[index] == root_handle)
+            .fold((Vec3::ZERO, 0.0), |(sum, n), index| {
+                (sum + vehicle.contacts[index].point, n + 1.0)
+            });
+        let arm = if count > 0.0 {
+            let arm = props.world_com - sum / count;
+            arm - lean.axis * arm.dot(lean.axis)
+        } else {
+            Vec3::ZERO
+        };
+        let own = 1.0 / along;
+        let mass = root.mass();
+        let inertia = own + mass * arm.length_squared();
+        let rate = root.angvel().dot(lean.axis);
+        let moment = balance::correction(desc, hold, lean.angle, rate, inertia);
+        // Tombé, on le relève : il repose sur son cadre, dont le point d'appui n'est pas connu ; le moment se pose en
+        // couple seul.
+        if vehicle.balance.fallen {
+            return Some(Roll {
+                torque: lean.axis * moment,
+                force: Vec3::ZERO,
+                center: props.world_com,
+            });
+        }
+        let alpha = moment / inertia;
+        Some(Roll {
+            torque: lean.axis * (own * alpha),
+            force: lean.axis.cross(arm) * (mass * alpha),
+            center: props.world_com,
+        })
+    }
+
     /// Lance le rayon de chaque roue : compression, charge, plan de contact et vitesses du contact,
     /// freins ; remplit `drives` et `contacts`, et pousse les impulsions de suspension.
     fn cast_wheels(
@@ -1608,11 +1863,10 @@ impl PhysicsWorld {
             vehicle.wheels[index].load = load;
             drive.hold += brakes::rolling_torque(contact.rolling, load, wheel.radius);
             let suspension_impulse = contact.normal * load * dt;
-            vehicle.impulses.push((
-                vehicle.carriers[index],
-                suspension_impulse,
-                vehicle.wheels[index].anchor,
-            ));
+            let at = vehicle.load_point(index);
+            vehicle
+                .impulses
+                .push((vehicle.carriers[index], suspension_impulse, at));
             if let Some(ground) = contact.ground {
                 vehicle
                     .impulses
@@ -1644,8 +1898,8 @@ impl PhysicsWorld {
                 }
                 let impulse = vehicle.contacts[other].normal * vehicle.drives[other].load * dt;
                 linear += impulse / drive.carrier_mass.max(f32::EPSILON);
-                angular += drive.carrier_inv_inertia
-                    * (vehicle.wheels[other].anchor - center).cross(impulse);
+                angular +=
+                    drive.carrier_inv_inertia * (vehicle.load_point(other) - center).cross(impulse);
             }
             let along = |direction: Vec3| {
                 direction.dot(linear) + drive.offset.cross(direction).dot(angular)

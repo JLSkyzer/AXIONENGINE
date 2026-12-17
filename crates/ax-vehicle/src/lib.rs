@@ -4,6 +4,7 @@
 //! forces, le client les rejoue à l'identique pour la prédiction. Le moteur ne connaît aucun nom
 //! de véhicule (INV-01) ; tout vient de la definition.
 
+pub mod balance;
 pub mod brakes;
 pub mod differential;
 pub mod energy;
@@ -81,6 +82,7 @@ mod tests_support {
             motors: Vec::new(),
             generator: None,
             thrusters: Vec::new(),
+            balance: None,
             engine: EngineDesc {
                 idle_rpm: 800.0,
                 max_rpm: 7000.0,
