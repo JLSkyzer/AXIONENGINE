@@ -2517,9 +2517,11 @@ impl SimDriver {
             || state.couplings.len() != sim.world.assembly_coupling_drifts(handle).len()
             || state.vehicle.is_some() != sim.world.vehicle_snapshot(handle).is_some()
             || state.vehicle.as_ref().is_some_and(|vehicle| {
-                sim.world
-                    .vehicle_snapshot(handle)
-                    .is_some_and(|live| live.wheels.len() != vehicle.wheels.len())
+                sim.world.vehicle_snapshot(handle).is_some_and(|live| {
+                    live.wheels.len() != vehicle.wheels.len()
+                        || live.legs.as_ref().map(|legs| legs.feet.len())
+                            != vehicle.legs.as_ref().map(|legs| legs.feet.len())
+                })
             })
             || state.bogies.len() != sim.world.rail_bogie_count(handle)
         {

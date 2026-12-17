@@ -1240,7 +1240,9 @@ class SimCommandStreamTest {
                 + 128 * constante.applyAsInt("JOINT_BYTES") + 16 * constante.applyAsInt("COUPLING_BYTES")
                 + constante.applyAsInt("VEHICLE_BYTES")
                 + 32 * constante.applyAsInt("WHEEL_BYTES") + 16 * constante.applyAsInt("THRUSTER_BYTES")
-                + 8 * constante.applyAsInt("TRACK_BYTES"),
+                + 8 * constante.applyAsInt("TRACK_BYTES")
+                + constante.applyAsInt("WALKER_BYTES") + 32 * constante.applyAsInt("LEG_BYTES")
+                + 32 * constante.applyAsInt("BOGIE_BYTES"),
                 SimCommandStream.MAX_ASSEMBLY_STATE_BYTES,
                 "le plus grand bloc, miroir de world::state::MAX_STATE_BYTES");
     }

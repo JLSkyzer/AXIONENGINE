@@ -171,6 +171,29 @@ Les deux-roues, tranche 2 d'ADR-215 (amendement A130, CAP-19) :
 - **Lisible** : sources `balance.fallen` et `balance.lean_target` (envoyées aux passagers quand une piste ou une jauge
   les lit), `VehicleView.balance()` dans l'API.
 
+Les marcheurs, tranche 1 d'ADR-219 (amendement A143, CAP-64), en fonctions pures que rien n'appelle encore :
+
+- **Cinématique inverse** : une patte de 1 à 8 segments atteint sa cible, pliée du côté déclaré, ou se tend vers elle ;
+  deux segments par la solution analytique, plus par 16 tours fixes de FABRIK. Sans fonction de la libm (C-16) : une
+  empreinte d'or la fige.
+- **Cycle de marche** : phase, appui et vol, arc du pied, allure choisie à la vitesse avec hystérésis, placement du pied
+  devant la vitesse, refus nommé d'un appui (vide, trop haut ou trop bas, pente que le frottement ne tient pas).
+
+Les marcheurs, fin de la tranche 2 d'ADR-219 (amendement A145), au natif :
+
+- **Équilibre** : un marcheur qui déclare `balance` se tient droit au trot et sur deux pieds ; sans, un bipède bascule.
+- **Les pattes touchent** : leurs colliders suivent la pose calculée, sans masse, et le pied ne porte que par son rayon.
+- **Sols en mouvement** : un pied posé sur un pont, un navire ou un autre véhicule le suit sans glisser.
+- **Compatibilité** : bloc d'état natif version 11 (les pattes) ; ni `DEFN`, ni ABI, ni protocole, ni sauvegardes ne
+  changent.
+
+Les marcheurs, tranche 2 d'ADR-219, première partie (amendement A144), au natif seulement — la definition ne les
+déclare qu'à la tranche 3 :
+
+- **Marcher sur ses pieds** : un véhicule à pattes se tient à la hauteur de son modèle, marche à la vitesse demandée,
+  tourne, patine sur la glace, monte une marche ; chaque pied posé porte et pousse, borné par le frottement du sol.
+- **Au bord du vide** : le pas est refusé et le marcheur s'arrête ; `edge_walk` le laisse tomber.
+
 Les deux-roues, tranche 1 d'ADR-215 (amendement A121, CAP-19), au natif seulement — la definition ne le déclare
 qu'à la tranche 2 :
 

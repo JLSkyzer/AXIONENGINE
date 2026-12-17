@@ -1261,6 +1261,56 @@ impl PoweredRailDesc {
     }
 }
 
+/// Le plus de pattes d'un véhicule (ADR-219 D1).
+pub const MAX_LEGS: usize = 32;
+/// Le plus de segments d'une patte, de la hanche au pied (ADR-219 D1).
+pub const MAX_LEG_SEGMENTS: usize = 8;
+/// Le plus d'allures d'un véhicule (ADR-219 D1).
+pub const MAX_GAITS: usize = 8;
+
+/// Une patte déclarée (ADR-219 D1). Sa chaîne de nodes, de la hanche au pied, est au montage (`ax-physics`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LegDesc {
+    /// Le côté où plie le genou, au repère du corps qui la porte.
+    pub bend: [f32; 3],
+    /// Le point neutre du pied relatif au sol sous la hanche, `[x, z]` au repère du véhicule (−Z avant).
+    pub stance: [f32; 2],
+    /// La plus grande hauteur, en mètres, qu'un pas monte ou descend.
+    pub step_height: f32,
+}
+
+/// Une allure (ADR-219 D1, D3).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GaitDesc {
+    /// La vitesse la plus forte de l'allure, en m/s : au-delà, l'allure suivante.
+    pub max_speed: f32,
+    /// La durée d'un cycle, en secondes.
+    pub period: f32,
+    /// La fraction du cycle où une patte est en appui, dans [0, 1].
+    pub duty: f32,
+    /// La hauteur de l'arc d'un pied en vol, en mètres.
+    pub lift: f32,
+    /// Le décalage de phase de chaque patte, à son rang, dans [0, 1).
+    pub phase: [f32; MAX_LEGS],
+}
+
+/// Les pattes d'un véhicule (ADR-219 D1 à D3) : un soutien au pied, relatif à la masse (R-1060).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegsDesc {
+    /// Les pattes, au plus [`MAX_LEGS`].
+    pub legs: Vec<LegDesc>,
+    /// Les allures, au plus [`MAX_GAITS`].
+    pub gaits: Vec<GaitDesc>,
+    /// La raideur du soutien, par kilogramme porté, en 1/s².
+    pub support_stiffness: f32,
+    /// Son amortissement, par kilogramme porté, en 1/s.
+    pub support_damping: f32,
+    /// Le lacet le plus rapide que la direction commande, en rad/s.
+    pub max_turn_rate: f32,
+    /// `edge: walk` (Q3) : un pas au-dessus du vide est fait au lieu d'être refusé.
+    pub edge_walk: bool,
+}
+
 /// La section véhicule d'un `DEFN`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VehicleDesc {
@@ -1300,6 +1350,8 @@ pub struct VehicleDesc {
     pub balance: Option<BalanceDesc>,
     /// Les rails, s'il en déclare (ADR-218 D3) : ses bogies et les rails motorisés.
     pub rail: Option<RailDesc>,
+    /// Les pattes, si elles sont déclarées (ADR-219 D1).
+    pub legs: Option<LegsDesc>,
 }
 
 /// Lecteur séquentiel, little-endian.
@@ -2154,6 +2206,7 @@ impl VehicleDesc {
                 thrusters,
                 balance,
                 rail,
+                legs: None,
             },
             at,
         ))
@@ -2375,6 +2428,7 @@ mod tests {
             thrusters: Vec::new(),
             balance: None,
             rail: None,
+            legs: None,
         }
     }
 

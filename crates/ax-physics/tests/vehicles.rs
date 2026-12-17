@@ -123,6 +123,7 @@ fn description(roues: usize) -> VehicleDesc {
         thrusters: Vec::new(),
         balance: None,
         rail: None,
+        legs: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 7000.0,
@@ -4532,7 +4533,7 @@ fn adr204_d3_le_bloc_d_etat_porte_les_propulseurs_et_l_arbre() {
     let octets = etat.encode();
     assert_eq!(
         STATE_VERSION, 11,
-        "11 depuis les bandes des chenilles (ADR-217) et les bogies (ADR-218 D9), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
+        "11 depuis les bandes des chenilles (ADR-217), les bogies (ADR-218 D9) et les pattes (ADR-219 D8), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
     );
     assert_eq!(
         u16::from_le_bytes([octets[12], octets[13]]),

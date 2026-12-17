@@ -94,7 +94,8 @@ pub use world::state;
 pub use world::vehicles::{
     BalanceTelemetry, RoadWheel, Roller, SurfaceMount, ThrusterMount, TrackError, TrackSpec,
     TrackState, TrackSteering, TrackSteeringMode, VehicleTelemetry, WheelMount, WheelState,
-    MAX_ROAD_WHEELS, MAX_SAMPLES_PER_GAP, MAX_TRACKS,
+    MAX_ROAD_WHEELS, MAX_SAMPLES_PER_GAP, MAX_TRACKS, FootState, LegMount, LegsError,
+    LegsTelemetry,
 };
 pub use world::{
     AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyLoad, BodyReports, BogieId,

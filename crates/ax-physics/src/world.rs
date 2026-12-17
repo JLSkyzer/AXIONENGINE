@@ -189,6 +189,7 @@ struct ContactHooks<'a> {
     cells: &'a HashMap<ColliderHandle, CellMaterials>,
     materials: &'a HashMap<ColliderHandle, ContactMaterial>,
     solids: &'a solids::WorldSolids,
+    feet: &'a HashMap<ColliderHandle, Vec3>,
 }
 
 impl PhysicsHooks for ContactHooks<'_> {
@@ -212,6 +213,7 @@ impl PhysicsHooks for ContactHooks<'_> {
 
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
         self.drop_buried_contacts(context);
+        self.drop_foot_contacts(context);
         let (field, other, field_is_first) = match (
             self.cells.get(&context.collider1),
             self.cells.get(&context.collider2),
@@ -252,7 +254,31 @@ impl PhysicsHooks for ContactHooks<'_> {
     }
 }
 
+/// Le rayon autour du pied d'une patte (ADR-219 D6) dans lequel le crochet retire les points de contact de son dernier
+/// segment : le pied porte par son rayon, et son collider, qui le touche à la pose, ne doit pas le porter une seconde
+/// fois. Choix de la tranche 2 : de quoi couvrir la capsule d'un pied, quinze centimètres.
+const FOOT_CONTACT_RADIUS: f32 = 0.15;
+
 impl ContactHooks<'_> {
+    /// ADR-219 D6 : retire les points de contact du dernier segment d'une patte posés près de son pied.
+    fn drop_foot_contacts(&self, context: &mut ContactModificationContext) {
+        if self.feet.is_empty() {
+            return;
+        }
+        let foot = self
+            .feet
+            .get(&context.collider1)
+            .or_else(|| self.feet.get(&context.collider2));
+        let Some(&foot) = foot else {
+            return;
+        };
+        context.solver_contacts.retain(|contact| {
+            // Dans le crochet, les ancres sont les points du monde.
+            (contact.anchor1 - foot).length() > FOOT_CONTACT_RADIUS
+                && (contact.anchor2 - foot).length() > FOOT_CONTACT_RADIUS
+        });
+    }
+
     /// Retire les points de contact posés sur une face enfouie d'une tuile en boîtes (ADR-202) : la face commune de
     /// deux boîtes du monde n'est pas une surface, et le contact qu'elle donnait à un corps enfoncé d'un rien près de la
     /// jointure dépendait de l'ordre de pose des tuiles. Le point est jugé sur la tuile, la normale tournée vers son
@@ -581,6 +607,9 @@ pub struct PhysicsWorld {
     cell_materials: HashMap<ColliderHandle, CellMaterials>,
     /// Les boîtes des tuiles du monde, par section, dont le crochet de contact écarte les faces enfouies (ADR-202).
     world_solids: solids::WorldSolids,
+    /// Le pied de chaque dernier segment de patte à collider (ADR-219 D6), au sous-pas : le crochet de contact retire
+    /// les points de ce collider à son voisinage.
+    leg_feet: HashMap<ColliderHandle, Vec3>,
     /// Les véhicules, dans leur ordre d'apparition (ADR-159).
     vehicles: Vec<vehicles::Vehicle>,
     /// Les voies et les bogies des véhicules sur rails (ADR-218).
@@ -879,6 +908,7 @@ impl PhysicsWorld {
             collider_materials: HashMap::new(),
             cell_materials: HashMap::new(),
             world_solids: solids::WorldSolids::default(),
+            leg_feet: HashMap::new(),
             vehicles: Vec::new(),
             rails: rails::Rails::default(),
             sleep_state: HashMap::new(),
@@ -1334,6 +1364,7 @@ impl PhysicsWorld {
                 cells: &self.cell_materials,
                 materials: &self.collider_materials,
                 solids: &self.world_solids,
+                feet: &self.leg_feet,
             };
             self.inner.step_with_events(&hooks, &collector);
             // ADR-214 D2 : l'horloge des rafales avance d'un sous-pas.
