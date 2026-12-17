@@ -1954,7 +1954,7 @@ public final class EssaiPrediction {
             long dimension = dev.axion.world.DimensionId.of(minecraft.level.dimension().location().toString());
             ForgeWorldCollisionSource source = new ForgeWorldCollisionSource(
                     id -> id == dimension ? minecraft.level : null, runtime::blockMaterials,
-                    runtime::physicsMaterialIndex);
+                    runtime::physicsMaterialIndex, runtime.fluidDensities());
             int melangees = 0;
             int sections = 0;
             for (int z = 0; z < SOL_LONGUEUR; z += 16) {

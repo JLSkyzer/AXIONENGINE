@@ -131,6 +131,11 @@ public final class AxionRuntime {
     private final dev.axion.physics.ClientDistanceScale clientDistanceScale = new dev.axion.physics.ClientDistanceScale();
     /** Les échelles que les mods enregistrent, au dernier rechargement : la source « contenu ». */
     private volatile DimensionScales dimensionScales = DimensionScales.empty();
+    /** Les densités des fluides de leurs trois sources, au serveur (ADR-213 D3). */
+    private final dev.axion.physics.FluidDensityTable fluidDensities = new dev.axion.physics.FluidDensityTable();
+    /** Les densités des fluides que le serveur a annoncées à ce client (ADR-213 D3). */
+    private final dev.axion.physics.FluidDensityTable clientFluidDensities = new dev.axion.physics.FluidDensityTable();
+    private volatile dev.axion.definition.FluidDensities fluidDensityContent = dev.axion.definition.FluidDensities.empty();
     private volatile BlockMaterials blockMaterials = BlockMaterials.empty();
     private volatile CollisionGroupRegistry collisionGroups = CollisionGroupRegistry.empty();
     /** Un registre des groupes a déjà été chargé : le suivant qui diffère se journalise. */
@@ -1222,6 +1227,48 @@ public final class AxionRuntime {
     /** {@return l'environnement que le serveur a annoncé à ce client (ADR-214 D1)} */
     public dev.axion.physics.ClientEnvironment clientEnvironment() {
         return clientEnvironment;
+    }
+
+    /**
+     * Charge les densités de fluide que les mods enregistrent (ADR-213 D3) : la source « contenu », la plus faible des
+     * trois.
+     *
+     * @param source ressources sous {@code axion/fluids}
+     */
+    public void onFluidDensityReload(AssetSource source) {
+        guard("fluidDensityReload").run(() -> {
+            dev.axion.definition.FluidDensities loaded = dev.axion.definition.FluidDensities.load(source);
+            fluidDensityContent = loaded;
+            fluidDensities.replace(dev.axion.api.physics.FluidDensitySetting.Source.CONTENT, loaded.densities());
+            transitions.add(loaded.densities().size() + " densité(s) de fluide chargée(s), " + loaded.refusals().size()
+                    + " refusée(s)");
+            loaded.refusals().forEach(transitions::add);
+        });
+    }
+
+    /**
+     * Pose ce que le fichier de surcharges du serveur dit des densités des fluides : la source « serveur », la plus forte
+     * (ADR-213 D3).
+     *
+     * @param densities la densité de chaque type de fluide que le fichier règle, {@code <ns>:<chemin>}
+     */
+    public void onServerFluidDensities(java.util.Map<String, Float> densities) {
+        fluidDensities.replace(dev.axion.api.physics.FluidDensitySetting.Source.SERVER, densities);
+    }
+
+    /** {@return les densités des fluides de leurs trois sources, au serveur} */
+    public dev.axion.physics.FluidDensityTable fluidDensities() {
+        return fluidDensities;
+    }
+
+    /** {@return les densités des fluides que le serveur a annoncées à ce client} */
+    public dev.axion.physics.FluidDensityTable clientFluidDensities() {
+        return clientFluidDensities;
+    }
+
+    /** {@return les densités de fluide que les mods ont enregistrées, et ce qui en a été refusé} */
+    public dev.axion.definition.FluidDensities fluidDensityContent() {
+        return fluidDensityContent;
     }
 
     /**

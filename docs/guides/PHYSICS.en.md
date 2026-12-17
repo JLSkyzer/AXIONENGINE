@@ -27,8 +27,8 @@ boxes, or a heightfield for regular terrain, with at most `world.tiles_per_tick`
 tick within a radius of `world.tile_radius` tiles. Friction and bounce come from each block's
 physical material (ADR-180), resolved by the mods' `axion/block_materials/` mappings — by block, then
 by tag, then the default (§11.4, ADR-145); materials and their format are described in
-[MATERIALS.md](MATERIALS.md). Fluid blocks become fluid volumes, at the density of water whatever
-the fluid, for now: a body that enters one is subject to buoyancy and drag.
+[MATERIALS.md](MATERIALS.md). Fluid blocks become fluid volumes, each at the density of its fluid: a body that
+enters one floats, is slowed and damped (see "Water" below).
 
 A body is only created on **built, up-to-date** ground (R-644, ADR-197): while the tile of its section, or of a
 section it occupies, waits in the queue — a hundred assemblies placed at once, ground that has just changed — its
@@ -363,6 +363,43 @@ Dimension gravity ([a dimension's environment](#a-dimensions-environment)), per-
 drag relative to the wind, lift from declared surfaces (R-1000) and buoyancy apply at every substep
 (§10.6).
 
+### Water
+
+Buoyancy is **continuous** (ADR-213 D1, R-642): a body's volume is split into eight cells, the
+octants of its bounds, and each counts the share of its height that the fluid covers. A crate
+lying flat therefore sinks by its relative density: at 300 kg/m³ in water, by 30% of its height,
+at 450, by 45%. Each cell's buoyancy applies at the middle of its submerged part; a wide, flat
+crate that is tilted rights itself. An air pocket under a ceiling counts itself, and the part of a
+cell caught in the rock of the bottom, under water, counts as submerged: a body resting on an
+uneven bottom does not start to spin.
+
+In the fluid, at each cell's point and according to its submerged share, the velocity **relative
+to the water** slows the body: quadratic drag along its three axes, the faces of its bounds with a
+coefficient of 1 (a beam slows more sideways than lengthwise), and a linear damping of 0.5 s⁻¹ so
+that a body at rest stops and falls asleep. Roll, pitch and yaw are damped the same way. Wind no
+longer pushes the submerged part, and a body's air drag only applies to its dry part. A body out
+of the water keeps, to the bit, the motion it had before. Water that changes — placed, removed,
+rising — wakes the sleeping bodies it touches. The hull's shape, resistances and damping will be
+declared in a definition (`water` block, slice 2 of ADR-213).
+
+Each fluid carries **its own density** (ADR-213 D3); two fluids of one section do not mix.
+Without a setting, it is the one its type declares: 1,000 kg/m³ for water, 3,000 for lava. Three
+sources set it, per fluid type (`minecraft:water` for still and flowing water alike), from
+strongest to weakest:
+
+1. the server file, `axion-server-overrides.toml`, table `[fluids."<ns>:<path>"]`, key `density`
+   (see `CONFIGURATION.md`);
+2. a mod's API, `AxionApi.get().physics().setFluidDensity(type, OptionalDouble.of(1025))`, on the
+   server thread; `OptionalDouble.empty()` removes what the API had set;
+3. content a mod registers, `axion/fluids/<path>.json` (`FLUID` family):
+   `{"schema": 1, "density": 1025}`. A fault refuses the file, named, without touching the others.
+
+A zero or negative density carries nothing: the fluid neither pushes nor slows. Beyond 100,000
+kg/m³ in absolute value, or not finite, it is refused and named. `physics().fluidDensity(type)`
+returns the density in force and its source. Players receive it (protocol 31): a client's
+predicted world carries bodies as the server does. A change rereads the fluid volumes around
+assemblies, on both sides.
+
 The simulation emits events in bounded batches (`physics.max_events_per_tick`, R-1011):
 sleep and wake-up, contact start and end, contact impulse above
 `physics.contact_event_threshold`, sensor enter and exit, joint break
@@ -604,5 +641,5 @@ native side: no Java API or boundary function exposes them yet.
 Commanding a motor through the API or a controller, tuning its force and speed per instance (ADR-216, slice 2), an
 animation driving a motor (`drives_joint`, R-932, reported at load), joints between assemblies (C-48, M5), sources of
 jamming (C-42 in M6, `jam_joint` action in M7),
-per-fluid density, the damage chain and deformation (C-41..C-45, M6), vehicle driving
+the damage chain and deformation (C-41..C-45, M6), vehicle driving
 (M5).

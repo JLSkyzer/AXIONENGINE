@@ -225,6 +225,8 @@ public final class AxionForgeEntrypoint {
                 new Family(ContentKind.TIRE, "pneu", runtime::onTireReload),
                 // ADR-207 D5 : l'échelle des distances, la plus faible de ses trois sources.
                 new Family(ContentKind.DIMENSION, "échelle de dimension", runtime::onDimensionScaleReload),
+                // ADR-213 D3 : la densité d'un fluide, la plus faible de ses trois sources.
+                new Family(ContentKind.FLUID, "densité de fluide", runtime::onFluidDensityReload),
                 // Les definitions rebâtissent le registre réseau ; s'il a changé, il repart vers les joueurs
                 // distants (ADR-150 D5).
                 new Family(ContentKind.DEFINITION, "definition", source -> {
@@ -248,6 +250,7 @@ public final class AxionForgeEntrypoint {
                 refused.addAll(overrides.refusals());
             }
             serverDimensions(family, overrides, applied);
+            serverFluids(family, overrides, applied);
             applyFamily(family, RegisteredContent.source(family.kind(), overrides, applied, refused), applied,
                     refused);
         }
@@ -269,6 +272,19 @@ public final class AxionForgeEntrypoint {
         runtime.onServerEnvironments(overrides.environments());
         overrides.environments().forEach((id, environment) -> applied.add("dimensions.\"" + id + "\" : environnement "
                 + dev.axion.diag.DimensionReport.describe(environment)));
+    }
+
+    /**
+     * ADR-213 D3 : ce que le fichier de surcharges dit des densités des fluides — la source « serveur », la plus forte —
+     * se pose au runtime avec la famille des fluides, et chaque réglage se dit comme une surcharge appliquée.
+     */
+    private void serverFluids(Family family, ServerOverrides overrides, List<String> applied) {
+        if (family.kind() != ContentKind.FLUID) {
+            return;
+        }
+        runtime.onServerFluidDensities(overrides.fluids());
+        overrides.fluids().forEach((id, density) -> applied.add("fluids.\"" + id + "\" : densité " + density
+                + " kg/m³"));
     }
 
     /**
@@ -381,6 +397,7 @@ public final class AxionForgeEntrypoint {
                     refused.addAll(overrides.refusals());
                 }
                 serverDimensions(family, overrides, applied);
+                serverFluids(family, overrides, applied);
                 return RegisteredContent.source(family.kind(), overrides, applied, refused);
             }
 
@@ -431,7 +448,8 @@ public final class AxionForgeEntrypoint {
                             radius,
                             perTick,
                             assemblyRuntime,
-                            runtime::traceTiles);
+                            runtime::traceTiles,
+                            runtime.fluidDensities());
             runtime.addCommandProvider(worldTileBridge);
             runtime.addCommandProvider(assemblyRuntime);
             // C-38 : un corps naît sur des tuiles bâties et à jour, jamais au travers d'un sol encore en file.

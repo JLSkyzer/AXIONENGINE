@@ -10,6 +10,7 @@ import com.google.gson.JsonParser;
 import dev.axion.api.content.ContentKind;
 import dev.axion.api.physics.DimensionEnvironment;
 import dev.axion.api.physics.DistanceScale;
+import dev.axion.api.physics.FluidDensitySetting;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -72,7 +73,7 @@ public final class ServerOverrides {
 
     /** Aucune surcharge : le fichier est absent. */
     public static final ServerOverrides NONE = new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-            Map.of(), List.of());
+            Map.of(), Map.of(), List.of());
 
     private final Map<String, Map<String, Double>> materials;
     private final Map<String, Map<String, Double>> definitions;
@@ -80,18 +81,20 @@ public final class ServerOverrides {
     private final Map<String, String> blocks;
     private final Map<String, DistanceScale> dimensions;
     private final Map<String, DimensionEnvironment> environments;
+    private final Map<String, Float> fluids;
     private final List<String> refusals;
 
     private ServerOverrides(Map<String, Map<String, Double>> materials, Map<String, Map<String, Double>> definitions,
             Map<String, Map<String, Double>> tires, Map<String, String> blocks,
             Map<String, DistanceScale> dimensions, Map<String, DimensionEnvironment> environments,
-            List<String> refusals) {
+            Map<String, Float> fluids, List<String> refusals) {
         this.materials = materials;
         this.definitions = definitions;
         this.tires = tires;
         this.blocks = blocks;
         this.dimensions = Map.copyOf(dimensions);
         this.environments = Map.copyOf(environments);
+        this.fluids = java.util.Collections.unmodifiableMap(new java.util.TreeMap<>(fluids));
         this.refusals = List.copyOf(refusals);
     }
 
@@ -109,7 +112,7 @@ public final class ServerOverrides {
             return parse(Files.readString(file, StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException failure) {
             return new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                    List.of(FILE_NAME + " illisible, aucune surcharge appliquée : " + failure.getMessage()));
+                    Map.of(), List.of(FILE_NAME + " illisible, aucune surcharge appliquée : " + failure.getMessage()));
         }
     }
 
@@ -128,6 +131,7 @@ public final class ServerOverrides {
         Map<String, String> blocks = new LinkedHashMap<>();
         Map<String, DistanceScale> dimensions = new LinkedHashMap<>();
         Map<String, DimensionEnvironment> environments = new LinkedHashMap<>();
+        Map<String, Float> fluids = new LinkedHashMap<>();
         List<String> refusals = new ArrayList<>();
         for (UnmodifiableConfig.Entry section : config.entrySet()) {
             switch (section.getKey()) {
@@ -136,11 +140,58 @@ public final class ServerOverrides {
                 case "tires" -> factors(section, TIRE_KEYS, tires, refusals);
                 case "block_materials" -> blocks(section, blocks, refusals);
                 case "dimensions" -> dimensions(section, dimensions, environments, refusals);
+                case "fluids" -> fluids(section, fluids, refusals);
                 default -> refusals.add("section inconnue [" + section.getKey()
-                        + "] ; admises : physics_materials, definitions, tires, block_materials, dimensions");
+                        + "] ; admises : physics_materials, definitions, tires, block_materials, dimensions, fluids");
             }
         }
-        return new ServerOverrides(materials, definitions, tires, blocks, dimensions, environments, refusals);
+        return new ServerOverrides(materials, definitions, tires, blocks, dimensions, environments, fluids, refusals);
+    }
+
+    /**
+     * Lit {@code [fluids."<ns>:<chemin>"]} (ADR-213 D3) : {@code density} obligatoire, en kg/m³, finie, de valeur
+     * absolue au plus {@link FluidDensitySetting#MAX_DENSITY} ; nulle ou négative, le fluide ne porte pas. Chaque faute
+     * est refusée et nommée, le fluide entier avec elle.
+     */
+    private static void fluids(UnmodifiableConfig.Entry section, Map<String, Float> out, List<String> refusals) {
+        if (!(section.getValue() instanceof UnmodifiableConfig targets)) {
+            refusals.add("[fluids] : une table par type de fluide attendue, [fluids.\"<ns>:<chemin>\"]");
+            return;
+        }
+        for (UnmodifiableConfig.Entry target : targets.entrySet()) {
+            String where = "fluids.\"" + target.getKey() + "\"";
+            if (!ID.matcher(target.getKey()).matches()) {
+                refusals.add(where + " : identifiant de type de fluide attendu, <ns>:<chemin>");
+                continue;
+            }
+            if (!(target.getValue() instanceof UnmodifiableConfig values)) {
+                refusals.add(where + " : une table attendue (density)");
+                continue;
+            }
+            int before = refusals.size();
+            Double density = null;
+            for (UnmodifiableConfig.Entry value : values.entrySet()) {
+                String at = where + "." + value.getKey();
+                if (!value.getKey().equals("density")) {
+                    refusals.add(at + " : clé inconnue ; admise : density");
+                } else if (!(value.getValue() instanceof Number number)) {
+                    refusals.add(at + " : un nombre attendu, en kg/m³");
+                } else {
+                    density = number.doubleValue();
+                }
+            }
+            if (density == null && refusals.size() == before) {
+                refusals.add(where + ".density : obligatoire");
+            }
+            if (refusals.size() != before) {
+                continue;
+            }
+            try {
+                out.put(target.getKey(), (float) FluidDensitySetting.check(density));
+            } catch (IllegalArgumentException refusal) {
+                refusals.add(where + "." + refusal.getMessage());
+            }
+        }
     }
 
     /**
@@ -303,10 +354,18 @@ public final class ServerOverrides {
         return environments;
     }
 
+    /**
+     * {@return la densité que le fichier règle par type de fluide, {@code <ns>:<chemin>}, en kg/m³ (ADR-213 D3) : la
+     * source « serveur », qui l'emporte sur l'API et sur le contenu des mods}
+     */
+    public Map<String, Float> fluids() {
+        return fluids;
+    }
+
     /** {@return vrai si le fichier ne porte aucune surcharge valide} */
     public boolean isEmpty() {
         return materials.isEmpty() && definitions.isEmpty() && tires.isEmpty() && blocks.isEmpty()
-                && dimensions.isEmpty() && environments.isEmpty();
+                && dimensions.isEmpty() && environments.isEmpty() && fluids.isEmpty();
     }
 
     /** {@return une valeur TOML en arbre simple : tables en {@link Map}, tableaux en {@link List}} */
@@ -589,6 +648,9 @@ public final class ServerOverrides {
                 "# reference_y = 63          # blocs",
                 "# scale_height = 8500       # blocs : la densité y est divisée par e",
                 "# temperature = 288.15      # K",
+                "#",
+                "# [fluids.\"minecraft:lava\"]   # la masse volumique d'un type de fluide (ADR-213 D3)",
+                "# density = 3100            # kg/m³ ; nulle ou négative, le fluide ne porte pas",
                 "");
     }
 

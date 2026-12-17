@@ -29,9 +29,8 @@ Les blocs autour de chaque assembly deviennent des **tuiles de collision** par s
 Frottement et rebond viennent du matériau physique de chaque bloc (ADR-180), que résolvent les
 mappages `axion/block_materials/` des mods — par bloc, puis par étiquette, puis le défaut
 (§11.4, ADR-145) ; les matériaux et leur format sont décrits dans [MATERIALS.md](MATERIALS.md).
-Les blocs de fluide deviennent des volumes de fluide, à la
-densité de l'eau quel que soit le fluide pour l'instant : un corps qui y entre subit poussée
-d'Archimède et traînée.
+Les blocs de fluide deviennent des volumes de fluide, chacun à la densité de son fluide : un
+corps qui y entre flotte, est freiné et s'amortit (voir « L'eau » ci-dessous).
 
 Un corps ne naît que sur un sol **bâti et à jour** (R-644, ADR-197) : tant que la tuile de sa section, ou d'une
 section qu'il occupe, attend dans la file — cent assemblies posées d'un coup, un sol qui vient de changer —, sa
@@ -366,6 +365,44 @@ Gravité de dimension ([l'environnement d'une dimension](#lenvironnement-dune-di
 corps, vent, traînée relative au vent, portance des surfaces déclarées (R-1000) et flottabilité s'appliquent à chaque sous-pas
 (§10.6).
 
+### L'eau
+
+La flottaison est **continue** (ADR-213 D1, R-642) : le volume d'un corps se partage en huit
+cellules, les octants de son emprise, et chacune compte la part de sa hauteur que couvre le
+fluide. Une caisse posée à plat s'enfonce donc de sa densité relative : à 300 kg/m³ dans l'eau,
+de 30 % de sa hauteur, à 450, de 45 %. La poussée de chaque cellule s'applique au milieu de sa
+part immergée ; une caisse large et plate, inclinée, se redresse d'elle-même. Une poche d'air
+sous un plafond se compte d'elle-même, et la part d'une cellule prise dans la roche du fond,
+sous l'eau, compte comme immergée : un corps posé sur un fond inégal ne se met pas à tourner.
+
+Dans le fluide, au point de chaque cellule et selon sa part immergée, la vitesse **relative à
+l'eau** freine le corps : une traînée quadratique sur ses trois axes, les faces de son emprise
+avec un coefficient de 1 (une poutre freine plus de côté qu'en long), et un amortissement linéaire
+de 0,5 s⁻¹ pour qu'un corps au repos s'arrête et s'endorme. Le roulis, le tangage et le lacet
+s'amortissent de la même façon. Le vent ne pousse plus la part immergée, et la traînée d'air
+d'un corps ne vaut plus que pour sa part sèche. Un corps hors de l'eau garde au bit près le
+mouvement qu'il avait avant. Une eau qui change — posée, retirée, montée — réveille les corps
+endormis qu'elle touche. La forme de la coque, ses résistances et son amortissement se
+déclareront dans une definition (bloc `water`, tranche 2 d'ADR-213).
+
+Chaque fluide porte **sa densité** (ADR-213 D3) ; deux fluides d'une même section ne se
+mélangent pas. Sans réglage, c'est celle que son type déclare : 1 000 kg/m³ pour l'eau, 3 000
+pour la lave. Trois sources la règlent, par type de fluide (`minecraft:water` pour l'eau calme
+comme pour celle qui s'écoule), de la plus forte à la plus faible :
+
+1. le fichier du serveur, `axion-server-overrides.toml`, table `[fluids."<ns>:<chemin>"]`, clé
+   `density` (voir `CONFIGURATION.md`) ;
+2. l'API d'un mod, `AxionApi.get().physics().setFluidDensity(type, OptionalDouble.of(1025))`, au
+   thread du serveur ; `OptionalDouble.empty()` retire ce que l'API avait posé ;
+3. le contenu qu'un mod enregistre, `axion/fluids/<chemin>.json` (famille `FLUID`) :
+   `{"schema": 1, "density": 1025}`. Une faute refuse le fichier, nommé, sans toucher aux autres.
+
+Une densité nulle ou négative ne porte pas : le fluide ne pousse ni ne freine. Au-delà de
+100 000 kg/m³ en valeur absolue, ou non finie, elle est refusée et nommée.
+`physics().fluidDensity(type)` rend la densité en vigueur et sa source. Les joueurs la reçoivent
+(protocole 31) : le monde prédit d'un client porte les corps comme le serveur. Un changement
+fait relire les volumes de fluide autour des assemblies, des deux côtés.
+
 La simulation émet des événements par lot borné (`physics.max_events_per_tick`, R-1011) :
 sommeil et réveil, début et fin de contact, impulsion de contact au-delà de
 `physics.contact_event_threshold`, entrée et sortie de capteur, rupture d'un joint
@@ -612,5 +649,5 @@ aujourd'hui que côté natif : aucune API Java ni fonction de la frontière ne l
 Commande d'un moteur par l'API et par un contrôleur, réglage de sa force et de sa vitesse par instance (ADR-216,
 tranche 2), animation qui mène un moteur (`drives_joint`, R-932, signalée au chargement), joints entre assemblies (C-48,
 M5), producteurs du grippage (C-42 en M6, action `jam_joint` en M7),
-densité propre à chaque fluide, chaîne de dommage et déformation (C-41..C-45, M6), pilotage des
+chaîne de dommage et déformation (C-41..C-45, M6), pilotage des
 véhicules (M5).

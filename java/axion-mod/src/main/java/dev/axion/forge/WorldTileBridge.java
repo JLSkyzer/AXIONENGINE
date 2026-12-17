@@ -73,6 +73,9 @@ public final class WorldTileBridge implements SimCommandProvider {
     private final AssemblyRuntime assemblies;
     private final TileTrace trace;
     private final WorldTileService service;
+    /** Les densités des fluides (ADR-213 D3) ; à chaque changement, les tuiles tenues se relisent. */
+    private final dev.axion.physics.FluidDensityTable fluidDensities;
+    private int fluidDensityVersion;
 
     /**
      * Sections invalidées par les événements, en attente du tick. Un événement peut venir d'un
@@ -105,6 +108,7 @@ public final class WorldTileBridge implements SimCommandProvider {
      * @param tilesPerTick {@code world.tiles_per_tick}
      * @param assemblies assemblies dotées d'un corps, et leur vitesse
      * @param trace destination des tuiles de chaque tick
+     * @param fluidDensities densités réglées des fluides (ADR-213 D3)
      */
     public WorldTileBridge(
             MinecraftServer server,
@@ -113,12 +117,16 @@ public final class WorldTileBridge implements SimCommandProvider {
             int tileRadius,
             int tilesPerTick,
             AssemblyRuntime assemblies,
-            TileTrace trace) {
+            TileTrace trace,
+            dev.axion.physics.FluidDensityTable fluidDensities) {
         this.server = server;
+        this.fluidDensities = fluidDensities;
+        this.fluidDensityVersion = fluidDensities.version();
         this.assemblies = assemblies;
         this.trace = trace;
         WorldTilePlanner planner = new WorldTilePlanner(tileRadius, tilesPerTick);
-        WorldCollisionSource source = new ForgeWorldCollisionSource(this::levelForId, materials, materialIndex);
+        WorldCollisionSource source =
+                new ForgeWorldCollisionSource(this::levelForId, materials, materialIndex, fluidDensities);
         this.service = new WorldTileService(planner, source);
         MinecraftForge.EVENT_BUS.register(this);
     }
@@ -143,6 +151,12 @@ public final class WorldTileBridge implements SimCommandProvider {
         for (SectionKey key = invalidated.poll(); key != null; key = invalidated.poll()) {
             awaiting.remove(key);
             service.invalidate(key);
+        }
+        // ADR-213 D3 : la densité d'un fluide a changé ; les volumes tenus la portent, ils se relisent.
+        int densities = fluidDensities.version();
+        if (densities != fluidDensityVersion) {
+            fluidDensityVersion = densities;
+            service.invalidateHeld();
         }
         Map<AxionEntity, Double> speeds = new IdentityHashMap<>();
         assemblies.forEachBody(speeds::put);

@@ -213,6 +213,12 @@ public final class AxionNetwork {
             if (runtime != null) {
                 session.server().ifPresent(server -> runtime.clientEnvironment().serverGravity(server.gravity()));
             }
+            // ADR-213 D3 : les densités de fluide que le serveur dit, pour les tuiles du monde prédit.
+            dev.axion.net.FluidDensitiesMessage densities = session.fluidDensities();
+            if (densities != null && runtime != null) {
+                runtime.clientFluidDensities().replace(dev.axion.api.physics.FluidDensitySetting.Source.SERVER,
+                        densities.densities());
+            }
             List<dev.axion.net.EventMessage.Event> events = session.drainEvents();
             if (!events.isEmpty()) {
                 clientEvents.accept(events);
@@ -589,6 +595,12 @@ public final class AxionNetwork {
                         runtime.environments().resolved(dimension, defaultGravity),
                         dev.axion.physics.EnvironmentTable.Resolved.standard(defaultGravity));
                 for (byte[] frame : sync.dimensionScaleFrames(SEQUENCE.getAndIncrement() & Integer.MAX_VALUE)) {
+                    AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                            new ChannelFrames.PlayToClient(frame));
+                }
+                // ADR-213 D3 : les densités de fluide du serveur, que son monde prédit prend.
+                sync.fluidDensities(runtime.fluidDensities().effective());
+                for (byte[] frame : sync.fluidDensityFrames(SEQUENCE.getAndIncrement() & Integer.MAX_VALUE)) {
                     AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                             new ChannelFrames.PlayToClient(frame));
                 }

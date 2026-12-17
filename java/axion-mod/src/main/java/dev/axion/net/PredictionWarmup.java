@@ -133,7 +133,7 @@ public final class PredictionWarmup {
             return new SectionTile(
                     new CollisionShape.Boxes(boxes.toArray(new float[0][]), palette.material(), palette.palette(),
                             palette.ranks()),
-                    WorldTileGeometry.mergeFluids(water).toArray(new float[0][]), 1000f);
+                    WorldTileGeometry.mergeFluids(water, 1000f).toArray(new float[0][]));
         };
         WorldTileService service = new WorldTileService(new WorldTilePlanner(1, 8), source);
         SectionKey host = new SectionKey(1L, 0, 4, 0);

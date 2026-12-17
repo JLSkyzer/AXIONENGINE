@@ -56,6 +56,12 @@ public final class MessageKinds {
      */
     public static final int DIMENSION_SCALE = 12;
 
+    /**
+     * {@code S2C_FluidDensities} (ADR-213 D3) : les densités de fluide que le serveur règle, que le monde prédit du
+     * client prend comme le serveur. Ajouté par le protocole 31.
+     */
+    public static final int FLUID_DENSITIES = 13;
+
     private MessageKinds() {
         throw new AssertionError("classe de constantes, non instanciable");
     }

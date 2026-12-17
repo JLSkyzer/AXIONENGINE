@@ -36,6 +36,9 @@ final class ClientTiles {
     private final ClientLevel level;
     private final long dimension;
     private final WorldTileService service;
+    /** Les densités des fluides que le serveur a annoncées (ADR-213 D3), et leur version vue. */
+    private final dev.axion.physics.FluidDensityTable fluidDensities;
+    private int fluidDensityVersion;
     private int ticks;
 
     ClientTiles(ClientLevel level, AxionRuntime runtime) {
@@ -44,8 +47,11 @@ final class ClientTiles {
         WorldTilePlanner planner = new WorldTilePlanner(
                 (int) runtime.outcome().config().getInt("world.tile_radius"),
                 (int) runtime.outcome().config().getInt("world.tiles_per_tick"));
+        this.fluidDensities = runtime.clientFluidDensities();
+        this.fluidDensityVersion = fluidDensities.version();
         this.service = new WorldTileService(planner, new ForgeWorldCollisionSource(
-                id -> id == dimension ? level : null, runtime::blockMaterials, runtime::physicsMaterialIndex));
+                id -> id == dimension ? level : null, runtime::blockMaterials, runtime::physicsMaterialIndex,
+                fluidDensities));
     }
 
     /** {@return la dimension du niveau} */
@@ -65,6 +71,12 @@ final class ClientTiles {
      */
     SimCommandStream tick(AxionEntity vehicle, double x, double y, double z, double speed) {
         AABB here = vehicle.getBoundingBox().move(x - vehicle.getX(), y - vehicle.getY(), z - vehicle.getZ());
+        // ADR-213 D3 : le serveur a annoncé d'autres densités ; les volumes tenus se relisent, comme au serveur.
+        int densities = fluidDensities.version();
+        if (densities != fluidDensityVersion) {
+            fluidDensityVersion = densities;
+            service.invalidateHeld();
+        }
         if (++ticks % RECUT_TICKS == 0) {
             recut(here.inflate(RECUT_MARGIN));
         }

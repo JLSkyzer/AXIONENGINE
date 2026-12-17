@@ -6,6 +6,14 @@ use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::geometry::WorldTransform;
 use ax_physics::{BodyCollider, BodyKind, ContactMaterial, Handle, Shape, SimDriver};
 
+/// Les boîtes de fluide d'une même masse volumique, au format de `set_world_fluid_tile` (ADR-213 D3).
+fn dense(boxes: &[[f32; 6]], density: f32) -> Vec<[f32; 7]> {
+    boxes
+        .iter()
+        .map(|b| [b[0], b[1], b[2], b[3], b[4], b[5], density])
+        .collect()
+}
+
 const DIM: u64 = 0;
 const CUBE: Handle = Handle {
     index: 1,
@@ -40,11 +48,13 @@ fn ocean(driver: &mut SimDriver) {
             driver.set_world_fluid_tile(
                 DIM,
                 [x, 3, z],
-                &[
-                    [0.0, 1.0, 0.0, 16.0, 14.0, 16.0],
-                    [0.0, 14.0, 0.0, 16.0, 14.0 + 8.0 / 9.0, 16.0],
-                ],
-                1000.0,
+                &dense(
+                    &[
+                        [0.0, 1.0, 0.0, 16.0, 14.0, 16.0],
+                        [0.0, 14.0, 0.0, 16.0, 14.0 + 8.0 / 9.0, 16.0],
+                    ],
+                    1000.0,
+                ),
             );
         }
     }
@@ -139,7 +149,7 @@ fn marches(driver: &mut SimDriver) {
                 )
             };
             driver.set_world_tile(DIM, [x, 3, z], solide, ContactMaterial::default());
-            driver.set_world_fluid_tile(DIM, [x, 3, z], eau, 1000.0);
+            driver.set_world_fluid_tile(DIM, [x, 3, z], &dense(eau, 1000.0));
         }
     }
 }
@@ -150,6 +160,11 @@ fn t375_un_cube_pose_sur_une_marche_du_fond_ne_s_emballe_pas() {
     // x = −112, a pris 3 rad/s de plus à chaque tick jusqu'au plafond de 47 rad/s. Les coins de son
     // AABB qui débordaient dans la roche comptaient comme hors de l'eau : la poussée, décentrée
     // vers les autres, faisait un couple constant. Sans source d'énergie, il doit rester calme.
+    // Depuis ADR-213 (traînée et amortissement dans l'eau), un cube de la densité de l'eau ne
+    // descend plus jusqu'au fond : celui-ci est plus dense, pour s'y poser.
+    const DENSITE: f32 = 1500.0;
+    let mut cube = cube_de_test();
+    cube.density = DENSITE;
     let mut driver = SimDriver::new();
     marches(&mut driver);
     driver.create_assembly(
@@ -160,10 +175,11 @@ fn t375_un_cube_pose_sur_une_marche_du_fond_ne_s_emballe_pas() {
             rotation: [0.0, 0.0, 0.0, 1.0],
         },
         BodyKind::Dynamic,
-        &[cube_de_test()],
+        &[cube],
     );
     let mut pose = None;
     let mut plus_vif = (0.0f32, 0u32);
+    let mut derniere = 0.0f32;
     for tick in 0..400u32 {
         driver.begin_tick();
         driver.set_observers(DIM, &[DVec3::new(-112.0, 90.0, -5.2)]);
@@ -178,11 +194,12 @@ fn t375_un_cube_pose_sur_une_marche_du_fond_ne_s_emballe_pas() {
             .expect("le cube est rapporté");
         let v2: f32 = etat.lin_vel.iter().map(|v| v * v).sum();
         let w2: f32 = etat.ang_vel.iter().map(|w| w * w).sum();
-        // Énergie cinétique, en kJ : masse 1 000 kg, inertie m/6 d'un cube d'un mètre.
-        let energie = (0.5 * 1000.0 * v2 + 0.5 * (1000.0 / 6.0) * w2) / 1000.0;
+        // Énergie cinétique, en kJ : inertie m/6 d'un cube d'un mètre.
+        let energie = (0.5 * DENSITE * v2 + 0.5 * (DENSITE / 6.0) * w2) / 1000.0;
         if pose.is_none() && etat.position[1] < 50.5 && v2 < 4.0 {
             pose = Some(tick);
         }
+        derniere = energie;
         if pose.is_some_and(|t| tick > t + 2) && energie > plus_vif.0 {
             plus_vif = (energie, tick);
         }
@@ -190,10 +207,14 @@ fn t375_un_cube_pose_sur_une_marche_du_fond_ne_s_emballe_pas() {
         driver.release_idle_dimensions();
     }
     let pose = pose.expect("le cube atteint le fond");
+    // Posé à cheval sur la marche, il peut en basculer : une chute d'un bloc, sous l'eau, libère au plus
+    // (ρ − ρ_eau)·g·V·1 m. L'emballement d'avant en prenait 186. Puis il s'arrête.
+    let bascule = (DENSITE - 1000.0) * 9.81 / 1000.0;
     assert!(
-        plus_vif.0 < 2.0,
-        "posé au tick {pose}, {} kJ au tick {}",
+        plus_vif.0 < bascule,
+        "posé au tick {pose}, {} kJ au tick {}, plus que les {bascule} kJ d'une bascule",
         plus_vif.0,
         plus_vif.1
     );
+    assert!(derniere < 1.0e-3, "encore {derniere} kJ au dernier tick");
 }

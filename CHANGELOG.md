@@ -67,6 +67,18 @@ Joints commandés, tranche 1 d'ADR-216 (amendement A122, CAP-77) :
   cible d'un servo avance en rampe, un moteur en vitesse arrêté tient sa position. La rampe et la position tenue se
   sauvent (schéma NBT 8). Protocole 29, ABI 60.
 
+L'eau, tranche 1 d'ADR-213 (amendement A124, CAP-18, CAP-62) :
+
+- **Flottaison continue** : un corps flotte au niveau de sa densité relative (une caisse de 300 kg/m³ s'enfonce de 30 %
+  de sa hauteur dans l'eau), au lieu des sauts 0, ½, 1 des huit coins ; une caisse large inclinée se redresse.
+- **Traînée relative à l'eau** et amortissement : un corps dans un fluide est freiné sur ses trois axes et s'arrête, puis
+  s'endort ; le vent ne pousse plus la part immergée. Une eau retirée ou posée réveille les corps qu'elle touchait.
+- **Densité propre à chaque fluide** : la lave (3 000 kg/m³) porte plus que l'eau ; réglable par le serveur
+  (`[fluids."<id>"]` d'`axion-server-overrides.toml`), l'API (`physics().setFluidDensity`) et le contenu d'un mod
+  (`axion/fluids/<chemin>.json`).
+- **ABI 61** (`SET_WORLD_FLUID` porte une densité par boîte) et **protocole** `AXION-31` (`S2C_FluidDensities`) : un
+  client et un serveur d'avant cette version se refusent.
+
 Clôture d'ADR-208 (amendement A115) :
 
 - **Nom d'un axe traduisible** : `seats[].axes[].label`, clé de langue affichée à la montée à la place du nom.

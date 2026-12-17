@@ -3,6 +3,7 @@ package dev.axion.net;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -209,6 +210,44 @@ public final class PlayerSync {
             return List.of();
         }
         eventsSent += count;
+        return Fragments.split(message, sequence);
+    }
+
+    /** Les densités de fluide que ce joueur connaît : au départ, aucune (ADR-213 D3). */
+    private Map<String, Float> knownDensities = Map.of();
+    private FluidDensitiesMessage pendingDensities;
+
+    /**
+     * Dit les densités de fluide que le serveur règle à ce tick (ADR-213 D3). Un message part si elles diffèrent de ce
+     * que le joueur connaît ; un joueur qui n'en connaît aucune et à qui aucune ne s'applique n'en reçoit pas. Le dernier
+     * état dit remplace celui qui attendait.
+     *
+     * @param densities par type de fluide, la densité en vigueur
+     */
+    public void fluidDensities(Map<String, Float> densities) {
+        if (densities.equals(knownDensities)) {
+            return;
+        }
+        knownDensities = Map.copyOf(densities);
+        pendingDensities = new FluidDensitiesMessage(densities);
+    }
+
+    /**
+     * Les trames des densités de fluide qui attendent, dans le débit du joueur (21.10) ; sans débit, rien ne part et
+     * rien ne se perd.
+     *
+     * @param sequence numéro du message pour sa fragmentation, positif ou nul
+     * @return ses trames ; vide sans changement, ou si le débit les retient
+     */
+    public List<byte[]> fluidDensityFrames(int sequence) {
+        if (pendingDensities == null) {
+            return List.of();
+        }
+        byte[] message = pendingDensities.encode();
+        if (!sender.spend(message.length)) {
+            return List.of();
+        }
+        pendingDensities = null;
         return Fragments.split(message, sequence);
     }
 

@@ -359,6 +359,16 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmEau {
+            // ADR-213 D1, D3 : la flottaison continue (FilmDeLEau) : des caisses de 300, 450, 700 kg/m3 dans l'eau, 1500 dans la lave.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-eau')
+            property 'axion.film', 'eau'
+            property 'axion.souris.libre', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmEchelleInstance {
             // ADR-189 : l'echelle d'une instance (FilmDeLEchelleVivante) : un buggy qui change d'echelle sous les yeux.
             parent minecraft.runs.client
@@ -1120,7 +1130,7 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 
 ['runFilmEchelle': 'echelle', 'runFilmEchelleInstance': 'instance', 'runFilmGel': 'gel', 'runFilmParametres': 'parametres', 'runFilmSport': 'sport', 'runFilmLimiteur': 'limiteur', 'runFilmMoteur': 'moteur',
         'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin',
-        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur'].each { tache, scene ->
+        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau'].each { tache, scene ->
     tasks.matching { it.name == tache }.configureEach {
         standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
         doFirst {

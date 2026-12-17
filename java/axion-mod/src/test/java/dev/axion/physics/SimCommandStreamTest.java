@@ -448,16 +448,23 @@ class SimCommandStreamTest {
     @Test
     void encodeUneCommandeSetWorldFluid() {
         SimCommandStream stream = new SimCommandStream()
-                .setWorldFluid(0L, new int[] {0, 0, 0}, new float[][] {{0f, 1f, 0f, 16f, 9f, 16f}}, 1000f);
+                .setWorldFluid(0L, new int[] {0, 0, 0}, new float[][] {
+                    {0f, 1f, 0f, 16f, 9f, 16f, 1000f}, {0f, 9f, 0f, 16f, 10f, 16f, 3000f}});
         byte[] bytes = stream.toBytes();
-        assertEquals(8 + 8 + 32 + 24, bytes.length);
+        // ADR-213 D3 : deux boîtes de 28 octets, chacune avec sa densité ; 32 + 56 = 88, déjà aligné sur 8.
+        assertEquals(8 + 8 + 32 + 56, bytes.length);
         ByteBuffer b = wrap(bytes);
         assertEquals(SimCommandStream.OP_SET_WORLD_FLUID, b.getInt(8), "opcode");
-        assertEquals(32 + 24, b.getInt(12), "payload_len");
-        assertEquals(1, b.getInt(36), "box_count");
-        assertEquals(1000f, b.getFloat(40), "density");
-        assertEquals(0, b.getInt(44), "_pad");
+        assertEquals(32 + 56, b.getInt(12), "payload_len");
+        assertEquals(2, b.getInt(36), "box_count");
+        assertEquals(0L, b.getLong(40), "_pad");
         assertEquals(1f, b.getFloat(52), "box.miny"); // offset 48 + 4
+        assertEquals(1000f, b.getFloat(48 + 24), "box.density");
+        assertEquals(9f, b.getFloat(48 + 28 + 4), "deuxième boîte, miny");
+        assertEquals(3000f, b.getFloat(48 + 28 + 24), "deuxième boîte, densité");
+        assertThrows(IllegalArgumentException.class, () -> new SimCommandStream()
+                .setWorldFluid(0L, new int[] {0, 0, 0}, new float[][] {{0f, 1f, 0f, 16f, 9f, 16f}}),
+                "une boîte sans densité");
     }
 
     @Test

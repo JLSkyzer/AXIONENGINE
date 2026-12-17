@@ -101,7 +101,52 @@ final class AssemblyRays {
             }
             runtime.environments().setApi(dimension.location().toString(), environment);
         }
+
+        @Override
+        public dev.axion.api.physics.FluidDensitySetting fluidDensity(
+                net.minecraft.resources.ResourceLocation fluidType) {
+            Objects.requireNonNull(fluidType, "fluidType");
+            net.minecraftforge.fluids.FluidType type = fluidTypeOf(fluidType);
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                return new dev.axion.api.physics.FluidDensitySetting(type.getDensity(),
+                        dev.axion.api.physics.FluidDensitySetting.Source.FLUID_TYPE);
+            }
+            dev.axion.physics.FluidDensityTable table =
+                    net.minecraftforge.fml.util.thread.EffectiveSide.get().isClient()
+                            ? runtime.clientFluidDensities()
+                            : runtime.fluidDensities();
+            return table.setting(fluidType.toString(), type.getDensity());
+        }
+
+        @Override
+        public void setFluidDensity(net.minecraft.resources.ResourceLocation fluidType,
+                java.util.OptionalDouble density) {
+            Objects.requireNonNull(fluidType, "fluidType");
+            Objects.requireNonNull(density, "density");
+            if (density.isPresent()) {
+                dev.axion.api.physics.FluidDensitySetting.check(density.getAsDouble());
+            }
+            AuthoritativeThread.require();
+            AxionRuntime runtime = RuntimeAccess.get();
+            if (runtime == null) {
+                throw new IllegalStateException("setFluidDensity : AXION n'est pas démarré");
+            }
+            fluidTypeOf(fluidType);
+            runtime.fluidDensities().set(dev.axion.api.physics.FluidDensitySetting.Source.API, fluidType.toString(),
+                    density.isPresent() ? density.getAsDouble() : null);
+        }
     };
+
+    /** {@return le type de fluide de cet identifiant} @throws IllegalArgumentException s'il n'existe pas */
+    private static net.minecraftforge.fluids.FluidType fluidTypeOf(net.minecraft.resources.ResourceLocation id) {
+        net.minecraftforge.fluids.FluidType type =
+                net.minecraftforge.registries.ForgeRegistries.FLUID_TYPES.get().getValue(id);
+        if (type == null || !id.equals(net.minecraftforge.registries.ForgeRegistries.FLUID_TYPES.get().getKey(type))) {
+            throw new IllegalArgumentException("fluidType : aucun type de fluide « " + id + " »");
+        }
+        return type;
+    }
 
     /** Le budget des rayons de chaque côté, le serveur d'abord (ADR-193 D3). */
     private static final QueryBudget[] BUDGETS = {budget(), budget()};

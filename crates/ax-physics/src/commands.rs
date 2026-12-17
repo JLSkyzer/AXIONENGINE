@@ -776,7 +776,7 @@ fn read_body_forces(payload: &[u8]) -> Result<Vec<crate::sim::BodyPush>, Command
         .collect())
 }
 
-/// Décode `SET_WORLD_FLUID` (ADR-117) et pose les volumes de fluide.
+/// Décode `SET_WORLD_FLUID` (ADR-117, ADR-213 D3) et pose les volumes de fluide, chacun avec sa densité.
 fn apply_set_world_fluid(driver: &mut SimDriver, payload: &[u8]) -> Result<(), CommandError> {
     if payload.len() < SetWorldFluid::BYTES {
         return Err(CommandError::BadPayloadLength);
@@ -784,9 +784,20 @@ fn apply_set_world_fluid(driver: &mut SimDriver, payload: &[u8]) -> Result<(), C
     let dimension = read_u64(payload, 0);
     let section = read_section(payload, 8);
     let box_count = read_u32(payload, 20);
-    let density = read_f32(payload, 24);
-    let boxes = read_boxes(payload, SetWorldFluid::BYTES, box_count)?;
-    driver.set_world_fluid_tile(dimension, section, &boxes, density);
+    if box_count > MAX_WORLD_TILE_BOXES {
+        return Err(CommandError::BadPayloadLength);
+    }
+    let count = box_count as usize;
+    if payload.len() != SetWorldFluid::BYTES + count * SetWorldFluid::BOX_BYTES {
+        return Err(CommandError::BadPayloadLength);
+    }
+    let boxes: Vec<[f32; 7]> = (0..count)
+        .map(|i| {
+            let at = SetWorldFluid::BYTES + i * SetWorldFluid::BOX_BYTES;
+            std::array::from_fn(|k| read_f32(payload, at + 4 * k))
+        })
+        .collect();
+    driver.set_world_fluid_tile(dimension, section, &boxes);
     Ok(())
 }
 
@@ -1650,11 +1661,24 @@ mod tests {
         let mut driver = SimDriver::new();
         let mut payload = 0u64.to_le_bytes().to_vec();
         payload.extend(section_bytes([0, 0, 0]));
-        payload.extend(1u32.to_le_bytes()); // box_count
-        payload.extend(f32s(&[1000.0])); // density
-        payload.extend(0u32.to_le_bytes()); // _pad
-        payload.extend(f32s(&[0.0, 1.0, 0.0, 16.0, 9.0, 16.0]));
-        assert_eq!(payload.len(), SetWorldFluid::BYTES + 24);
+        payload.extend(2u32.to_le_bytes()); // box_count
+        payload.extend([0u8; 8]); // _pad
+                                  // Eau dessous, lave dessus : deux densités dans une section (ADR-213 D3).
+        payload.extend(f32s(&[0.0, 1.0, 0.0, 16.0, 9.0, 16.0, 1000.0]));
+        payload.extend(f32s(&[0.0, 9.0, 0.0, 16.0, 10.0, 16.0, 3000.0]));
+        assert_eq!(
+            payload.len(),
+            SetWorldFluid::BYTES + 2 * SetWorldFluid::BOX_BYTES
+        );
+        // Une longueur qui ne tombe pas sur la boîte est refusée.
+        let mut bytes = stream();
+        push(
+            &mut bytes,
+            opcode::SET_WORLD_FLUID,
+            &payload[..payload.len() - 4],
+        );
+        assert!(apply_command_stream(&mut driver, &bytes, 1).is_err());
+        assert_eq!(driver.world_fluid_tile_count(), 0);
         let mut bytes = stream();
         push(&mut bytes, opcode::SET_WORLD_FLUID, &payload);
         assert_eq!(

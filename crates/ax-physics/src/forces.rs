@@ -6,9 +6,8 @@ use ax_math::Vec3;
 ///
 /// Modèle simple : une surface **plate** au niveau `surface_y` et une densité
 /// uniforme. La présence réelle de l'eau, par bloc, viendra du fournisseur de
-/// collision du monde (C-38) ; ce niveau plat suffit à porter le modèle de
-/// flottabilité, dont le volume immergé est de toute façon approché par les huit
-/// coins de l'AABB d'un corps.
+/// collision du monde (C-38) ; ce niveau plat couvre, sous lui, ce que les volumes
+/// localisés laissent (ADR-213 D1).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FluidEnvironment {
     /// Altitude de la surface du fluide, en blocs. Un point d'altitude
@@ -106,9 +105,9 @@ pub fn det_exp(x: f32) -> f32 {
 ///
 /// Les fluides sont des **volumes de flottabilité** — des « capteurs » : ils ne
 /// collisionnent pas solidement, ils portent et freinent les corps qui les traversent.
-/// Le volume immergé d'un corps y est approché par l'échantillonnage des **huit coins de
-/// son AABB** (§10.6) : chaque coin dans un volume compte pour un huitième du corps. Le
-/// modèle est explicitement approximatif et assumé comme tel.
+/// Le volume d'un corps s'y partage en huit cellules, les octants de son emprise locale ;
+/// chacune compte la part de son étendue verticale que le fluide couvre (§10.6, ADR-213
+/// D1) : l'immersion est continue, et une boîte à plat s'enfonce de sa densité relative.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FluidVolume {
     /// Coin bas (min) de la boîte, en blocs (coords locales du monde physique).

@@ -1,6 +1,7 @@
 package dev.axion.forge;
 
 import dev.axion.diag.WorldTileMetrics;
+import dev.axion.physics.FluidDensityTable;
 import dev.axion.physics.SimCommandStream;
 import dev.axion.world.BlockMaterials;
 import dev.axion.world.WorldCollisionSource;
@@ -24,6 +25,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraftforge.fluids.FluidType;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,13 +50,12 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
 
     private static final int SIZE = WorldTileGeometry.SECTION_SIZE;
 
-    /** Densité de l'eau douce, en kg/m³ (fluide par défaut d'une section). */
-    private static final float WATER_DENSITY = 1000f;
-
     private final LongFunction<? extends Level> levelById;
     private final Supplier<BlockMaterials> materials;
     /** Index d'un matériau dans la table de la session (ADR-149 D4). */
     private final ToIntFunction<String> materialIndex;
+    /** Les densités réglées des fluides (ADR-213 D3), lues à chaque tuile. */
+    private final FluidDensityTable fluidDensities;
 
     /** Sections déjà signalées en champ de hauteurs : un avertissement par section (R-641). */
     private final Set<SectionKey> heightfieldsWarned = new HashSet<>();
@@ -66,12 +67,16 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
      *     {@code null} si absent : celui du serveur, ou celui du client pour son monde prédit (ADR-168 D1)
      * @param materials mappage data-driven des matériaux (R-643, ADR-145), lu à chaque tuile : une
      *     tuile construite après un rechargement prend le mappage nouveau
+     * @param fluidDensities densités réglées des fluides (ADR-213 D3), lues à chaque tuile ; sans réglage, celle que
+     *     le type du fluide déclare
      */
     public ForgeWorldCollisionSource(
             LongFunction<? extends Level> levelById,
             Supplier<BlockMaterials> materials,
-            ToIntFunction<String> materialIndex) {
+            ToIntFunction<String> materialIndex,
+            FluidDensityTable fluidDensities) {
         this.materialIndex = materialIndex;
+        this.fluidDensities = fluidDensities;
         this.levelById = levelById;
         this.materials = materials;
     }
@@ -108,6 +113,9 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
         int[] fullMaterials = new int[SIZE * SIZE * SIZE];
         Arrays.fill(fullMaterials, -1);
         float[] fluidHeights = null;
+        float[] fluidDensityGrid = null;
+        // La densité de chaque type de fluide rencontré, résolue une fois par tuile.
+        Map<FluidType, Float> densityByType = new IdentityHashMap<>();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         boolean overBudget = false;
         // Les états lus d'abord : le bloc au-dessus de chacun, dans la section, est déjà là (ADR-180 D3).
@@ -170,8 +178,11 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
 
                     if (!state.getFluidState().isEmpty()) {
                         fluidHeights = fluidHeights == null ? new float[SIZE * SIZE * SIZE] : fluidHeights;
-                        fluidHeights[WorldTileGeometry.cellIndex(lx, ly, lz)] =
-                                state.getFluidState().getHeight(level, pos);
+                        fluidDensityGrid = fluidDensityGrid == null ? new float[SIZE * SIZE * SIZE] : fluidDensityGrid;
+                        int cell = WorldTileGeometry.cellIndex(lx, ly, lz);
+                        fluidHeights[cell] = state.getFluidState().getHeight(level, pos);
+                        fluidDensityGrid[cell] = densityByType.computeIfAbsent(
+                                state.getFluidState().getFluidType(), this::densityOf);
                     }
                 }
             }
@@ -203,9 +214,9 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
         BlockMaterials.Material material = census.dominant();
         // Fiche 5.30, étape 2, appliquée à l'eau (R-642) : une liste compacte, et non une boîte
         // par bloc d'eau — 3 840 pour une section de lac, que le natif garderait et parcourrait.
+        // ADR-213 D3 : chaque boîte porte la densité de son fluide, et deux fluides ne se fusionnent pas.
         float[][] fluidBoxes = fluidHeights == null ? new float[0][]
-                : WorldTileGeometry.mergeFluids(fluidHeights).toArray(new float[0][]);
-        float fluidDensity = fluidBoxes.length == 0 ? 0f : WATER_DENSITY;
+                : WorldTileGeometry.mergeFluids(fluidHeights, fluidDensityGrid).toArray(new float[0][]);
 
         int dominant = indexOf(material);
         CollisionShape collision;
@@ -219,7 +230,17 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
             collision = new CollisionShape.Boxes(boxes.toArray(new float[0][]), tile.material(), tile.palette(),
                     tile.ranks());
         }
-        return new SectionTile(collision, fluidBoxes, fluidDensity);
+        return new SectionTile(collision, fluidBoxes);
+    }
+
+    /**
+     * {@return la masse volumique d'un type de fluide (ADR-213 D3)} Celle qu'une source règle, sinon celle que le type
+     * déclare ({@link FluidType#getDensity()}). Aucun nom de fluide dans le code : le type le dit, ou le contenu.
+     */
+    private float densityOf(FluidType type) {
+        ResourceLocation id = ForgeRegistries.FLUID_TYPES.get().getKey(type);
+        float declared = type.getDensity();
+        return id == null ? declared : fluidDensities.densityOf(id.toString(), declared);
     }
 
     /**
@@ -262,8 +283,7 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
         float[][] full = {{0f, 0f, 0f, SIZE, SIZE, SIZE}};
         return new SectionTile(
                 new CollisionShape.Boxes(full, indexOf(fallback)),
-                new float[0][],
-                0f);
+                new float[0][]);
     }
 
     /** Un état de bloc rencontré dans la tuile en cours de lecture. */

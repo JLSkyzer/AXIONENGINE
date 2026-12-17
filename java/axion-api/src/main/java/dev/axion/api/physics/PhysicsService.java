@@ -4,7 +4,9 @@ import dev.axion.api.Experimental;
 import dev.axion.api.assembly.Assembly;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
@@ -143,6 +145,44 @@ public interface PhysicsService {
         Objects.requireNonNull(dimension, "dimension");
         Objects.requireNonNull(environment, "environment");
         throw new UnsupportedOperationException("setEnvironment : ce service ne règle pas l'environnement");
+    }
+
+    /**
+     * {@return la masse volumique en vigueur d'un type de fluide, et sa source} (ADR-213 D3) Sans réglage, celle que le
+     * type déclare, de source {@link FluidDensitySetting.Source#FLUID_TYPE}. La flottaison, la traînée et l'amortissement
+     * de tout corps dans ce fluide la prennent.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur ; au client, la densité que le serveur lui a annoncée.
+     *
+     * @param fluidType l'identifiant du type de fluide, {@code minecraft:water} pour l'eau calme comme pour celle qui
+     *     s'écoule
+     * @throws IllegalArgumentException si ce type n'existe pas
+     * @throws UnsupportedOperationException si ce service ne lit pas les densités
+     */
+    default FluidDensitySetting fluidDensity(ResourceLocation fluidType) {
+        Objects.requireNonNull(fluidType, "fluidType");
+        throw new UnsupportedOperationException("fluidDensity : ce service ne lit pas les densités des fluides");
+    }
+
+    /**
+     * Règle la masse volumique d'un type de fluide, au nom d'un mod (ADR-213 D3) : la source « API ». Le fichier de
+     * surcharges du serveur l'emporte sur elle, et elle sur le contenu qu'un mod enregistre ; {@link OptionalDouble#empty()}
+     * retire ce que l'API avait posé. Une densité nulle ou négative ne porte pas. Elle part aux joueurs, et les volumes de
+     * fluide autour des assemblies se relisent.
+     *
+     * <p>Thread : autoritatif (R-1755), au serveur seulement.
+     *
+     * @param fluidType l'identifiant du type de fluide
+     * @param density la masse volumique, en kg/m³, finie, de valeur absolue au plus
+     *     {@link FluidDensitySetting#MAX_DENSITY} ; vide pour retirer le réglage de l'API
+     * @throws IllegalArgumentException pour une densité hors de ces bornes, nommée {@code density}
+     * @throws IllegalStateException sur un mauvais thread ou hors du serveur
+     * @throws UnsupportedOperationException si ce service ne règle rien
+     */
+    default void setFluidDensity(ResourceLocation fluidType, OptionalDouble density) {
+        Objects.requireNonNull(fluidType, "fluidType");
+        Objects.requireNonNull(density, "density");
+        throw new UnsupportedOperationException("setFluidDensity : ce service ne règle pas les densités des fluides");
     }
 
     /**

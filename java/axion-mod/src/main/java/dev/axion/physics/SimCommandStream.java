@@ -327,6 +327,9 @@ public final class SimCommandStream {
     /** Taille de l'en-tête {@code SetWorldFluid}, en octets (hors boîtes). */
     public static final int SET_WORLD_FLUID_HEADER_BYTES = 32;
 
+    /** Taille d'une boîte de fluide, en octets : sept {@code float}, la masse volumique en septième (ADR-213 D3). */
+    public static final int FLUID_BOX_BYTES = 28;
+
     /** Taille du payload {@code RemoveWorldTile}, en octets. */
     public static final int REMOVE_WORLD_TILE_BYTES = 24;
 
@@ -1023,27 +1026,41 @@ public final class SimCommandStream {
      * Ajoute une commande {@code SET_WORLD_FLUID} (C-38, R-642 ; ADR-117).
      *
      * <p>Pose des volumes de fluide (« capteurs » de flottabilité) : {@code boxes} boîtes
-     * section-relatives, de masse volumique {@code density}. Une liste vide ou une densité
-     * {@code ≤ 0} retire les volumes de fluide.
+     * section-relatives, chacune avec la masse volumique de son fluide (ADR-213 D3). Une
+     * liste vide retire les volumes de fluide ; le natif ignore une boîte de densité
+     * {@code ≤ 0}.
      *
      * @param dimension dimension visée (R-610)
      * @param section index de section 16³
-     * @param boxes boîtes de fluide, section-relatives ; chacune de longueur 6
-     * @param density masse volumique du fluide (eau douce ≈ 1000)
+     * @param boxes boîtes de fluide, section-relatives ;
+     *     {@code [minx, miny, minz, maxx, maxy, maxz, densité]}, la densité en kg/m³
      * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException pour une boîte qui n'a pas sept valeurs, ou plus de
+     *     {@code MAX_WORLD_TILE_BOXES} boîtes
      */
-    public SimCommandStream setWorldFluid(
-            long dimension, int[] section, float[][] boxes, float density) {
+    public SimCommandStream setWorldFluid(long dimension, int[] section, float[][] boxes) {
         checkSection(section);
-        checkBoxes(boxes);
-        int payloadLen = SET_WORLD_FLUID_HEADER_BYTES + boxes.length * BOX_BYTES;
+        if (boxes.length > MAX_WORLD_TILE_BOXES) {
+            throw new IllegalArgumentException(
+                    "au plus " + MAX_WORLD_TILE_BOXES + " boîtes par tuile (R-641)");
+        }
+        for (float[] box : boxes) {
+            if (box.length != 7) {
+                throw new IllegalArgumentException(
+                        "une boîte de fluide est [minx,miny,minz,maxx,maxy,maxz,densité]");
+            }
+        }
+        int payloadLen = SET_WORLD_FLUID_HEADER_BYTES + boxes.length * FLUID_BOX_BYTES;
         ByteBuffer command = beginCommand(OP_SET_WORLD_FLUID, payloadLen);
         command.putLong(dimension);
         putSection(command, section);
         command.putInt(boxes.length);
-        command.putFloat(density);
-        command.putInt(0); // _pad
-        putBoxes(command, boxes);
+        command.putLong(0L); // _pad
+        for (float[] box : boxes) {
+            for (float value : box) {
+                command.putFloat(value);
+            }
+        }
         commands.add(command.array());
         return this;
     }

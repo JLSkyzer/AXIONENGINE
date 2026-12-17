@@ -189,6 +189,9 @@ class WorldTileGeometryTest {
     /** Hauteur de l'eau d'un bloc de surface sous l'air, celle que Minecraft donne à une source. */
     private static final float SURFACE = 8f / 9f;
 
+    /** La masse volumique de l'eau douce, en kg/m³ : celle de toutes les grilles d'un seul fluide. */
+    private static final float EAU = 1000f;
+
     /** Une grille de hauteurs d'eau : {@code hauteur} donne celle de chaque bloc, 0 sans eau. */
     private static float[] eau(java.util.function.Function<int[], Float> hauteur) {
         float[] hauteurs = new float[4096];
@@ -209,7 +212,8 @@ class WorldTileGeometryTest {
     private static void couvreExactementLEau(float[] hauteurs, List<float[]> boites) {
         int[] couverture = new int[4096];
         for (float[] b : boites) {
-            assertEquals(6, b.length);
+            assertEquals(7, b.length);
+            assertEquals(EAU, b[6], 0f, "la densité du fluide");
             assertTrue(b[0] < b[3] && b[1] < b[4] && b[2] < b[5], "boîte non vide");
             for (int x = (int) b[0]; x < b[3]; x++) {
                 for (int z = (int) b[2]; z < b[5]; z++) {
@@ -229,9 +233,9 @@ class WorldTileGeometryTest {
 
     @Test
     void uneSectionPleineDEauDevientUneSeuleBoite() {
-        List<float[]> boites = WorldTileGeometry.mergeFluids(eau(c -> 1f));
+        List<float[]> boites = WorldTileGeometry.mergeFluids(eau(c -> 1f), EAU);
         assertEquals(1, boites.size());
-        assertArrayEquals(new float[] {0f, 0f, 0f, 16f, 16f, 16f}, boites.get(0), 0f);
+        assertArrayEquals(new float[] {0f, 0f, 0f, 16f, 16f, 16f, EAU}, boites.get(0), 0f);
     }
 
     @Test
@@ -239,11 +243,11 @@ class WorldTileGeometryTest {
         // Quatorze couches pleines, puis la surface à 8/9 de bloc : 3 840 boîtes d'un bloc
         // jusqu'ici, deux désormais.
         float[] hauteurs = eau(c -> c[1] < 14 ? 1f : c[1] == 14 ? SURFACE : 0f);
-        List<float[]> boites = WorldTileGeometry.mergeFluids(hauteurs);
+        List<float[]> boites = WorldTileGeometry.mergeFluids(hauteurs, EAU);
         couvreExactementLEau(hauteurs, boites);
         assertEquals(2, boites.size());
-        assertArrayEquals(new float[] {0f, 0f, 0f, 16f, 14f, 16f}, boites.get(0), 0f);
-        assertArrayEquals(new float[] {0f, 14f, 0f, 16f, 14f + SURFACE, 16f}, boites.get(1), 1e-6f);
+        assertArrayEquals(new float[] {0f, 0f, 0f, 16f, 14f, 16f, EAU}, boites.get(0), 0f);
+        assertArrayEquals(new float[] {0f, 14f, 0f, 16f, 14f + SURFACE, 16f, EAU}, boites.get(1), 1e-6f);
     }
 
     @Test
@@ -251,7 +255,7 @@ class WorldTileGeometryTest {
         // Deux couches d'eau à mi-hauteur : une boîte qui les réunirait couvrirait l'air entre
         // elles.
         float[] hauteurs = eau(c -> c[1] == 3 || c[1] == 4 ? 0.5f : 0f);
-        List<float[]> boites = WorldTileGeometry.mergeFluids(hauteurs);
+        List<float[]> boites = WorldTileGeometry.mergeFluids(hauteurs, EAU);
         couvreExactementLEau(hauteurs, boites);
         assertEquals(2, boites.size());
     }
@@ -260,7 +264,7 @@ class WorldTileGeometryTest {
     void desHauteursDifferentesNeSeFusionnentPas() {
         // Une eau qui s'écoule : deux hauteurs dans la même couche, deux boîtes.
         float[] hauteurs = eau(c -> c[1] != 0 ? 0f : c[0] < 8 ? 0.5f : 0.75f);
-        List<float[]> boites = WorldTileGeometry.mergeFluids(hauteurs);
+        List<float[]> boites = WorldTileGeometry.mergeFluids(hauteurs, EAU);
         couvreExactementLEau(hauteurs, boites);
         assertEquals(2, boites.size());
     }
@@ -268,7 +272,7 @@ class WorldTileGeometryTest {
     @Test
     void uneHauteurAberranteNEstPasDeLEau() {
         float[] hauteurs = eau(c -> c[0] == 0 ? Float.NaN : c[0] == 1 ? -1f : 0f);
-        assertTrue(WorldTileGeometry.mergeFluids(hauteurs).isEmpty());
+        assertTrue(WorldTileGeometry.mergeFluids(hauteurs, EAU).isEmpty());
     }
 
     @Test
@@ -284,11 +288,11 @@ class WorldTileGeometryTest {
                         : 0f;
             }
             float[] copie = hauteurs.clone();
-            List<float[]> boites = WorldTileGeometry.mergeFluids(hauteurs);
+            List<float[]> boites = WorldTileGeometry.mergeFluids(hauteurs, EAU);
             couvreExactementLEau(hauteurs, boites);
             assertArrayEquals(copie, hauteurs, 0f, "la grille d'entrée n'est pas modifiée");
             // Même entrée, même sortie (R-1020).
-            List<float[]> encore = WorldTileGeometry.mergeFluids(hauteurs);
+            List<float[]> encore = WorldTileGeometry.mergeFluids(hauteurs, EAU);
             assertEquals(boites.size(), encore.size());
             for (int i = 0; i < boites.size(); i++) {
                 assertArrayEquals(boites.get(i), encore.get(i), 0f);
@@ -297,10 +301,44 @@ class WorldTileGeometryTest {
     }
 
     @Test
+    void deuxFluidesNeSeFusionnentPasEtPortentChacunSaDensite() {
+        // ADR-213 D3 : de l'eau à gauche, de la lave à droite, pleines ; un bloc de densité aberrante n'est pas du fluide.
+        float[] hauteurs = eau(c -> c[1] < 4 ? 1f : 0f);
+        float[] densites = new float[4096];
+        for (int x = 0; x < 16; x++) {
+            for (int y = 0; y < 16; y++) {
+                for (int z = 0; z < 16; z++) {
+                    densites[WorldTileGeometry.cellIndex(x, y, z)] =
+                            x == 15 && y == 0 && z == 0 ? Float.NaN : x < 8 ? 1000f : 3000f;
+                }
+            }
+        }
+        List<float[]> boites = WorldTileGeometry.mergeFluids(hauteurs, densites);
+        float volumeEau = 0f;
+        float volumeLave = 0f;
+        for (float[] b : boites) {
+            assertEquals(7, b.length);
+            float volume = (b[3] - b[0]) * (b[4] - b[1]) * (b[5] - b[2]);
+            if (b[6] == 1000f) {
+                assertTrue(b[3] <= 8f, "l'eau reste à gauche : " + java.util.Arrays.toString(b));
+                volumeEau += volume;
+            } else {
+                assertEquals(3000f, b[6], 0f);
+                assertTrue(b[0] >= 8f, "la lave reste à droite : " + java.util.Arrays.toString(b));
+                volumeLave += volume;
+            }
+        }
+        assertEquals(8f * 4f * 16f, volumeEau, 0f);
+        assertEquals(8f * 4f * 16f - 1f, volumeLave, 0f, "le bloc de densité aberrante n'est pas du fluide");
+        // Les densités croissantes : l'eau d'abord.
+        assertEquals(1000f, boites.get(0)[6], 0f);
+    }
+
+    @Test
     void uneGrilleDEauDeMauvaiseTailleEstRefusee() {
         assertThrows(
                 IllegalArgumentException.class,
-                () -> WorldTileGeometry.mergeFluids(new float[4095]));
+                () -> WorldTileGeometry.mergeFluids(new float[4095], EAU));
     }
 
     @org.junit.jupiter.api.Test

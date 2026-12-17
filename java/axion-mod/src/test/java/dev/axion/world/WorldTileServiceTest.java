@@ -37,8 +37,7 @@ class WorldTileServiceTest {
                 new SectionTile(
                         new CollisionShape.Boxes(
                                 new float[][] {{0f, 0f, 0f, 16f, 1f, 16f}}, 3),
-                        new float[0][],
-                        0.0f);
+                        new float[0][]);
         WorldTileService service =
                 new WorldTileService(new WorldTilePlanner(0, 8), constant(tile));
 
@@ -53,8 +52,7 @@ class WorldTileServiceTest {
         SectionTile tile =
                 new SectionTile(
                         new CollisionShape.Boxes(new float[0][], 3),
-                        new float[][] {{0f, 1f, 0f, 16f, 9f, 16f}},
-                        1000.0f);
+                        new float[][] {{0f, 1f, 0f, 16f, 9f, 16f, 1000f}});
         WorldTileService service =
                 new WorldTileService(new WorldTilePlanner(0, 8), constant(tile));
 
@@ -71,8 +69,7 @@ class WorldTileServiceTest {
                 new SectionTile(
                         new CollisionShape.Heightfield(
                                 2, 2, new float[] {1f, 1f, 1f, 1f}, new float[] {16f, 1f, 16f}, 3),
-                        new float[0][],
-                        0.0f);
+                        new float[0][]);
         WorldTileService service =
                 new WorldTileService(new WorldTilePlanner(0, 8), constant(tile));
 
@@ -84,7 +81,7 @@ class WorldTileServiceTest {
     @Test
     void uneSectionLibereeEmetLesDeuxRetraits() {
         SectionTile empty =
-                new SectionTile(new CollisionShape.Boxes(new float[0][], 3), new float[0][], 0f);
+                new SectionTile(new CollisionShape.Boxes(new float[0][], 3), new float[0][]);
         WorldTileService service =
                 new WorldTileService(new WorldTilePlanner(0, 64), constant(empty));
 
@@ -107,8 +104,7 @@ class WorldTileServiceTest {
                 new SectionTile(
                         new CollisionShape.Boxes(
                                 new float[][] {{0f, 0f, 0f, 16f, 1f, 16f}, {0f, 1f, 0f, 1f, 2f, 1f}}, 3),
-                        new float[][] {{0f, 1f, 0f, 16f, 9f, 16f}},
-                        1000f);
+                        new float[][] {{0f, 1f, 0f, 16f, 9f, 16f, 1000f}});
         WorldTileService service =
                 new WorldTileService(new WorldTilePlanner(0, 64), constant(tile));
 
@@ -151,20 +147,20 @@ class WorldTileServiceTest {
     @Test
     void uneTuileQuiChangeEnQuoiQueCeSoitEstRenvoyee() {
         float[][] dalle = {{0f, 0f, 0f, 16f, 1f, 16f}};
-        float[][] eau = {{0f, 1f, 0f, 16f, 9f, 16f}};
-        SectionTile depart = new SectionTile(new CollisionShape.Boxes(dalle, 3), eau, 1000f);
+        float[][] eau = {{0f, 1f, 0f, 16f, 9f, 16f, 1000f}};
+        SectionTile depart = new SectionTile(new CollisionShape.Boxes(dalle, 3), eau);
         List<SectionTile> variantes = List.of(
-                new SectionTile(new CollisionShape.Boxes(new float[][] {{0f, 0f, 0f, 16f, 2f, 16f}}, 3), eau, 1000f),
-                new SectionTile(new CollisionShape.Boxes(dalle, 4), eau, 1000f),
-                new SectionTile(new CollisionShape.Boxes(dalle, 3), new float[][] {{0f, 1f, 0f, 16f, 8f, 16f}}, 1000f),
-                new SectionTile(new CollisionShape.Boxes(dalle, 3), eau, 1025f),
-                new SectionTile(new CollisionShape.Boxes(dalle, 3), new float[0][], 1000f),
+                new SectionTile(new CollisionShape.Boxes(new float[][] {{0f, 0f, 0f, 16f, 2f, 16f}}, 3), eau),
+                new SectionTile(new CollisionShape.Boxes(dalle, 4), eau),
+                new SectionTile(new CollisionShape.Boxes(dalle, 3), new float[][] {{0f, 1f, 0f, 16f, 8f, 16f, 1000f}}),
+                new SectionTile(new CollisionShape.Boxes(dalle, 3), new float[][] {{0f, 1f, 0f, 16f, 9f, 16f, 1025f}}),
+                new SectionTile(new CollisionShape.Boxes(dalle, 3), new float[0][]),
                 new SectionTile(new CollisionShape.Heightfield(
-                        2, 2, new float[] {1f, 1f, 1f, 1f}, new float[] {16f, 1f, 16f}, 3), eau, 1000f),
+                        2, 2, new float[] {1f, 1f, 1f, 1f}, new float[] {16f, 1f, 16f}, 3), eau),
                 new SectionTile(new CollisionShape.Heightfield(
-                        2, 2, new float[] {1f, 1f, 1f, 2f}, new float[] {16f, 1f, 16f}, 3), eau, 1000f),
+                        2, 2, new float[] {1f, 1f, 1f, 2f}, new float[] {16f, 1f, 16f}, 3), eau),
                 new SectionTile(new CollisionShape.Heightfield(
-                        2, 2, new float[] {1f, 1f, 1f, 2f}, new float[] {16f, 2f, 16f}, 3), eau, 1000f));
+                        2, 2, new float[] {1f, 1f, 1f, 2f}, new float[] {16f, 2f, 16f}, 3), eau));
         SectionTile[] courante = {depart};
         WorldTileService service =
                 new WorldTileService(new WorldTilePlanner(0, 8), (dim, x, y, z) -> courante[0]);
@@ -175,6 +171,32 @@ class WorldTileServiceTest {
             assertEquals(2, service.tick(abri(0, 0, 0)).count(), "renvoyée : " + variante);
             assertEquals(0, service.lastUnchanged());
         }
+    }
+
+    /** ADR-213 D3 : une densité qui change fait relire les tuiles tenues ; seules celles qui changent repartent. */
+    @Test
+    void uneDensiteQuiChangeFaitRelireLesTuilesTenues() {
+        float[] densite = {1000f};
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(0, 8), (dim, x, y, z) -> new SectionTile(
+                new CollisionShape.Boxes(new float[0][], 3),
+                new float[][] {{0f, 1f, 0f, 16f, 9f, 16f, x == 0 ? densite[0] : 1000f}}));
+        List<Footprint> deux = List.of(Footprint.at(new SectionKey(0L, 0, 0, 0)),
+                Footprint.at(new SectionKey(0L, 1, 0, 0)));
+        service.tick(deux);
+        assertEquals(2, service.loadedCount());
+        // Rien n'a changé : relues, rien ne part.
+        service.invalidateHeld();
+        assertEquals(0, service.tick(deux).count());
+        assertEquals(2, service.lastUnchanged(), "les deux tuiles tenues sont relues");
+        // La densité de la première change : elle seule repart, collision et fluide.
+        densite[0] = 3000f;
+        service.invalidateHeld();
+        SimCommandStream stream = service.tick(deux);
+        assertEquals(2, stream.count());
+        assertEquals(1, service.lastUnchanged());
+        // Sans invalidation, une densité qui change n'est pas vue : c'est le pont qui appelle invalidateHeld.
+        densite[0] = 1000f;
+        assertEquals(0, service.tick(deux).count());
     }
 
     /** Une section libérée a quitté le natif : redemandée, elle repart, même identique. */
@@ -256,14 +278,14 @@ class WorldTileServiceTest {
         public SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ) {
             lectures++;
             return chargee ? sol(3) : new SectionTile(
-                    new CollisionShape.Boxes(new float[][] {{0f, 0f, 0f, 16f, 16f, 16f}}, 3), new float[0][], 0f);
+                    new CollisionShape.Boxes(new float[][] {{0f, 0f, 0f, 16f, 16f, 16f}}, 3), new float[0][]);
         }
     }
 
     /** {@return une dalle d'un bloc au fond de la section, du matériau {@code material}, sans fluide} */
     private static SectionTile sol(int material) {
         return new SectionTile(
-                new CollisionShape.Boxes(new float[][] {{0f, 0f, 0f, 16f, 1f, 16f}}, material), new float[0][], 0f);
+                new CollisionShape.Boxes(new float[][] {{0f, 0f, 0f, 16f, 1f, 16f}}, material), new float[0][]);
     }
 
     /** {@return un corps réduit à la section {@code (x, y, z)}} */

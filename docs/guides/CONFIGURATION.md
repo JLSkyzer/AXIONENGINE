@@ -379,6 +379,7 @@ serveur ; `/axion status` en donne le compte.
 | `[dimensions."<ns>:<dimension>"]` | `near`, `far` | la bande de fondu en blocs, 16 et 64 par défaut, avec `0 ≤ near < far` : en deçà de `near` d'un collider l'échelle est 1, au-delà de `far` elle est entière |
 | `[dimensions."<ns>:<dimension>".environment]` | `gravity`, `wind` | la gravité (m/s², norme ≤ 50) et le vent (m/s, ≤ 10⁴) de la dimension, `[x, y, z]` (ADR-214 D1) ; sans, `physics.gravity` et aucun vent |
 | `[dimensions."<ns>:<dimension>".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | l'air selon l'altitude : 1,225 kg/m³ à `y = 63`, 8 500 blocs, 288,15 K par défaut ; sans la table, 1,225 kg/m³ partout ([Physique](PHYSICS.md#lenvironnement-dune-dimension)) |
+| `[fluids."<ns>:<type de fluide>"]` | `density` | la masse volumique du fluide en kg/m³, finie, de valeur absolue au plus 100 000 (ADR-213 D3) ; obligatoire ; nulle ou négative, le fluide ne porte pas |
 
 Un multiplicateur va de 0,1 à 10 et ne touche que les valeurs écrites ; le
 produit s'arrondit à douze chiffres significatifs. Une surcharge est refusée,
@@ -397,3 +398,12 @@ lu ne serait celui de personne. `/axion dimension` dit l'échelle en vigueur et
 la source qui l'a posée. Sa sous-table `environment` règle de même la gravité,
 le vent et l'air (ADR-214 D1), champ par champ : le serveur peut régler le seul
 vent d'une dimension dont un mod déclare l'air.
+
+La section `[fluids]` ne multiplie rien non plus : elle règle la densité d'un
+type de fluide (`minecraft:water` pour l'eau calme comme pour celle qui
+s'écoule), la source « serveur » des trois (ADR-213 D3) — elle l'emporte sur
+l'API d'un mod, qui l'emporte sur le fichier `axion/fluids/<chemin>.json`
+qu'un mod enregistre ; sans aucune, la densité que le type déclare (eau 1 000,
+lave 3 000). Un fluide dont la table est fautive est refusé entier, nommé au
+journal. Les joueurs reçoivent la densité en vigueur, et les volumes de fluide
+autour des assemblies se relisent.

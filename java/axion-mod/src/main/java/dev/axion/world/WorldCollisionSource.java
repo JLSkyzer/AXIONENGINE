@@ -44,10 +44,10 @@ public interface WorldCollisionSource {
      * relatif à la section et quantifiés.
      *
      * @param collision forme de collision (jamais {@code null} ; boîtes vides = section vide)
-     * @param fluidBoxes boîtes de fluide {@code [minx,miny,minz,maxx,maxy,maxz]}, vides si aucun
-     * @param fluidDensity masse volumique du fluide (ignorée si {@code fluidBoxes} est vide)
+     * @param fluidBoxes boîtes de fluide {@code [minx,miny,minz,maxx,maxy,maxz,densité]}, vides si aucun ;
+     *     chacune porte la masse volumique de son fluide, en kg/m³ (ADR-213 D3)
      */
-    record SectionTile(CollisionShape collision, float[][] fluidBoxes, float fluidDensity) {}
+    record SectionTile(CollisionShape collision, float[][] fluidBoxes) {}
 
     /** Forme de collision d'une section : soit des boîtes, soit un champ de hauteurs (R-641). */
     sealed interface CollisionShape permits CollisionShape.Boxes, CollisionShape.Heightfield {

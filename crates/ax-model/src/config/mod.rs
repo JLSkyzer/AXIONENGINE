@@ -670,7 +670,8 @@ const SERVER_OVERRIDES_SECTION: &str = "\n## `axion-server-overrides.toml`\n\n\
      | `[dimensions.\"<ns>:<dimension>\"]` | `axes` | `\"horizontal\"` (par défaut) ou `\"all\"` : les axes que l'échelle raccourcit |\n\
      | `[dimensions.\"<ns>:<dimension>\"]` | `near`, `far` | la bande de fondu en blocs, 16 et 64 par défaut, avec `0 ≤ near < far` : en deçà de `near` d'un collider l'échelle est 1, au-delà de `far` elle est entière |\n\
      | `[dimensions.\"<ns>:<dimension>\".environment]` | `gravity`, `wind` | la gravité (m/s², norme ≤ 50) et le vent (m/s, ≤ 10⁴) de la dimension, `[x, y, z]` (ADR-214 D1) ; sans, `physics.gravity` et aucun vent |\n\
-     | `[dimensions.\"<ns>:<dimension>\".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | l'air selon l'altitude : 1,225 kg/m³ à `y = 63`, 8 500 blocs, 288,15 K par défaut ; sans la table, 1,225 kg/m³ partout ([Physique](PHYSICS.md#lenvironnement-dune-dimension)) |\n\n\
+     | `[dimensions.\"<ns>:<dimension>\".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | l'air selon l'altitude : 1,225 kg/m³ à `y = 63`, 8 500 blocs, 288,15 K par défaut ; sans la table, 1,225 kg/m³ partout ([Physique](PHYSICS.md#lenvironnement-dune-dimension)) |\n\
+     | `[fluids.\"<ns>:<type de fluide>\"]` | `density` | la masse volumique du fluide en kg/m³, finie, de valeur absolue au plus 100 000 (ADR-213 D3) ; obligatoire ; nulle ou négative, le fluide ne porte pas |\n\n\
      Un multiplicateur va de 0,1 à 10 et ne touche que les valeurs écrites ; le\n\
      produit s'arrondit à douze chiffres significatifs. Une surcharge est refusée,\n\
      et dite au journal avec sa cause, si sa cible n'existe pas, si sa clé est\n\
@@ -686,7 +687,15 @@ const SERVER_OVERRIDES_SECTION: &str = "\n## `axion-server-overrides.toml`\n\n\
      lu ne serait celui de personne. `/axion dimension` dit l'échelle en vigueur et\n\
      la source qui l'a posée. Sa sous-table `environment` règle de même la gravité,\n\
      le vent et l'air (ADR-214 D1), champ par champ : le serveur peut régler le seul\n\
-     vent d'une dimension dont un mod déclare l'air.\n";
+     vent d'une dimension dont un mod déclare l'air.\n\n\
+     La section `[fluids]` ne multiplie rien non plus : elle règle la densité d'un\n\
+     type de fluide (`minecraft:water` pour l'eau calme comme pour celle qui\n\
+     s'écoule), la source « serveur » des trois (ADR-213 D3) — elle l'emporte sur\n\
+     l'API d'un mod, qui l'emporte sur le fichier `axion/fluids/<chemin>.json`\n\
+     qu'un mod enregistre ; sans aucune, la densité que le type déclare (eau 1 000,\n\
+     lave 3 000). Un fluide dont la table est fautive est refusé entier, nommé au\n\
+     journal. Les joueurs reçoivent la densité en vigueur, et les volumes de fluide\n\
+     autour des assemblies se relisent.\n";
 
 /// La même section, pour la page anglaise.
 const SERVER_OVERRIDES_SECTION_EN: &str = "\n## `axion-server-overrides.toml`\n\n\
@@ -710,7 +719,8 @@ const SERVER_OVERRIDES_SECTION_EN: &str = "\n## `axion-server-overrides.toml`\n\
      | `[dimensions.\"<ns>:<dimension>\"]` | `axes` | `\"horizontal\"` (default) or `\"all\"`: the axes the scale shortens |\n\
      | `[dimensions.\"<ns>:<dimension>\"]` | `near`, `far` | the fade band in blocks, 16 and 64 by default, with `0 ≤ near < far`: within `near` of a collider the scale is 1, beyond `far` it is full |\n\
      | `[dimensions.\"<ns>:<dimension>\".environment]` | `gravity`, `wind` | the dimension's gravity (m/s², magnitude ≤ 50) and wind (m/s, ≤ 10⁴), `[x, y, z]` (ADR-214 D1); without, `physics.gravity` and no wind |\n\
-     | `[dimensions.\"<ns>:<dimension>\".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | air by altitude: 1.225 kg/m³ at `y = 63`, 8,500 blocks, 288.15 K by default; without the table, 1.225 kg/m³ everywhere ([Physics](PHYSICS.en.md#a-dimensions-environment)) |\n\n\
+     | `[dimensions.\"<ns>:<dimension>\".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | air by altitude: 1.225 kg/m³ at `y = 63`, 8,500 blocks, 288.15 K by default; without the table, 1.225 kg/m³ everywhere ([Physics](PHYSICS.en.md#a-dimensions-environment)) |\n\
+     | `[fluids.\"<ns>:<fluid type>\"]` | `density` | the density of the fluid in kg/m³, finite, of absolute value at most 100,000 (ADR-213 D3); required; zero or negative, the fluid carries nothing |\n\n\
      A multiplier ranges from 0.1 to 10 and only touches written values; the\n\
      product is rounded to twelve significant digits. An override is refused,\n\
      and logged with its reason, if its target does not exist, if its key is\n\
@@ -725,7 +735,14 @@ const SERVER_OVERRIDES_SECTION_EN: &str = "\n## `axion-server-overrides.toml`\n\
      half-read setting would be nobody's. `/axion dimension` tells the scale in\n\
      force and the source that set it. Its `environment` sub-table sets the\n\
      gravity, wind and air the same way (ADR-214 D1), field by field: the server can\n\
-     set only the wind of a dimension whose air a mod declares.\n";
+     set only the wind of a dimension whose air a mod declares.\n\n\
+     The `[fluids]` section multiplies nothing either: it sets the density of a\n\
+     fluid type (`minecraft:water` for still and flowing water alike), the\n\
+     \"server\" source of the three (ADR-213 D3) — it wins over a mod's API, which\n\
+     wins over the `axion/fluids/<path>.json` file a mod registers; with none, the\n\
+     density the type declares (water 1,000, lava 3,000). A table with a fault is\n\
+     refused whole and named in the log. Players receive the density in force, and\n\
+     the fluid volumes around assemblies are reread.\n";
 
 #[cfg(test)]
 mod tests {

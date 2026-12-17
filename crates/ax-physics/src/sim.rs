@@ -153,11 +153,11 @@ struct StoredTile {
     posed: Option<(u32, BodyId)>,
 }
 
-/// Les volumes de fluide d'une section gardés par le pilote, en coordonnées du monde, et la grappe où ils sont posés.
+/// Les volumes de fluide d'une section gardés par le pilote, en coordonnées du monde, chacun avec sa masse volumique
+/// (ADR-213 D3), et la grappe où ils sont posés.
 #[derive(Debug, Clone)]
 struct StoredFluid {
-    boxes: Vec<(DVec3, DVec3)>,
-    density: f32,
+    boxes: Vec<(DVec3, DVec3, f32)>,
     posed: Option<u32>,
 }
 
@@ -1075,10 +1075,10 @@ impl SimDriver {
         let volumes: Vec<FluidVolume> = fluid
             .boxes
             .iter()
-            .map(|(min, max)| FluidVolume {
+            .map(|(min, max, density)| FluidVolume {
                 min: origin.to_local(*min),
                 max: origin.to_local(*max),
-                density: fluid.density,
+                density: *density,
             })
             .collect();
         sim.world.set_fluid_volumes(section, volumes);
@@ -1454,53 +1454,54 @@ impl SimDriver {
     }
 
     /// Pose (ou remplace) les **volumes de fluide** d'une section 16³ (C-38, R-642) :
-    /// des boîtes d'eau (« capteurs » de flottabilité), et non de la collision solide.
+    /// des boîtes de fluide (« capteurs » de flottabilité), et non de la collision solide.
     ///
     /// Comme pour [`set_world_tile`](Self::set_world_tile), les boîtes sont en blocs,
     /// **relatives à l'origine de la section** (`section × 16`), et ramenées au repère
-    /// local par l'origine flottante de la dimension (créée au besoin, R-610). `density`
-    /// est la masse volumique du fluide (eau douce ≈ 1000), en kg/m³.
+    /// local par l'origine flottante de la dimension (créée au besoin, R-610). Chacune
+    /// porte en septième valeur la masse volumique de son fluide, en kg/m³ (ADR-213 D3).
     ///
-    /// Rend vrai si des volumes ont été posés. Une densité non positive, une liste vide,
-    /// ou des boîtes toutes dégénérées/non finies **retirent** les volumes de la section
-    /// et rendent faux (donnée venue du monde, jamais crue sur parole).
+    /// Rend vrai si des volumes ont été posés. Une boîte dégénérée, non finie, ou de
+    /// densité non positive ou non finie est ignorée ; une liste qui n'en garde aucune
+    /// **retire** les volumes de la section et rend faux (donnée venue du monde, jamais
+    /// crue sur parole). Des volumes identiques à ceux déjà posés ne changent rien et ne
+    /// réveillent personne.
     pub fn set_world_fluid_tile(
         &mut self,
         dimension: u64,
         section: [i32; 3],
-        boxes: &[[f32; 6]],
-        density: f32,
+        boxes: &[[f32; 7]],
     ) -> bool {
-        // Une densité non finie ou non positive n'est pas un fluide : on retire.
-        if !density.is_finite() || density <= 0.0 {
-            self.remove_world_fluid_tile(dimension, section);
-            return false;
-        }
         let corner = section_corner(section);
         let mut volumes = Vec::with_capacity(boxes.len());
         for b in boxes {
             let min = corner + DVec3::new(f64::from(b[0]), f64::from(b[1]), f64::from(b[2]));
             let max = corner + DVec3::new(f64::from(b[3]), f64::from(b[4]), f64::from(b[5]));
-            // Une boîte dégénérée ou non finie est ignorée, pas toute la tuile.
-            if !min.is_finite() || !max.is_finite() {
+            let density = b[6];
+            // Une boîte dégénérée, non finie ou sans fluide est ignorée, pas toute la tuile.
+            if !min.is_finite() || !max.is_finite() || !density.is_finite() || density <= 0.0 {
                 continue;
             }
             if max.x <= min.x || max.y <= min.y || max.z <= min.z {
                 continue;
             }
-            volumes.push((min, max));
+            volumes.push((min, max, density));
         }
         if volumes.is_empty() {
             self.remove_world_fluid_tile(dimension, section);
             return false;
         }
         let key = self.cluster_for(dimension, corner, false);
+        if let Some(stored) = self.fluids.get(&(dimension, section)) {
+            if stored.boxes == volumes && stored.posed == Some(key.1) {
+                return true;
+            }
+        }
         self.unpose_fluid(dimension, section);
         self.fluids.insert(
             (dimension, section),
             StoredFluid {
                 boxes: volumes,
-                density,
                 posed: None,
             },
         );
@@ -3377,6 +3378,14 @@ mod tests {
     use crate::Handle;
     use ax_math::{DVec3, Quat, Vec3};
 
+    /// Les boîtes de fluide d'une même masse volumique, au format de `set_world_fluid_tile` (ADR-213 D3).
+    fn dense(boxes: &[[f32; 6]], density: f32) -> Vec<[f32; 7]> {
+        boxes
+            .iter()
+            .map(|b| [b[0], b[1], b[2], b[3], b[4], b[5], density])
+            .collect()
+    }
+
     fn config() -> PhysicsConfig {
         PhysicsConfig::new(1.0 / 60.0, 4).unwrap()
     }
@@ -3427,8 +3436,7 @@ mod tests {
         assert!(driver.set_world_fluid_tile(
             3,
             [0, 0, 0],
-            &[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]],
-            1000.0
+            &dense(&[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]], 1000.0)
         ));
         driver.apply_dimension_env(4, Vec3::new(0.0, -9.81, 0.0), Vec3::ZERO, None);
         driver.begin_tick();
@@ -4939,7 +4947,11 @@ mod tests {
         );
         if eau {
             // Eau localisée en x ∈ [0, 4], toute la profondeur, de y=1 à y=9.
-            driver.set_world_fluid_tile(0, [0, 0, 0], &[[0.0, 1.0, 0.0, 4.0, 9.0, 16.0]], 1000.0);
+            driver.set_world_fluid_tile(
+                0,
+                [0, 0, 0],
+                &dense(&[[0.0, 1.0, 0.0, 4.0, 9.0, 16.0]], 1000.0),
+            );
         }
         let spawn = WorldTransform {
             position: [x, 7.0, 8.0],
@@ -5017,19 +5029,21 @@ mod tests {
         assert!(driver.set_world_fluid_tile(
             0,
             [1, 0, 2],
-            &[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]],
-            1000.0
+            &dense(&[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]], 1000.0)
         ));
         // Reposer la même section remplace le volume sans en cumuler un second.
         assert!(driver.set_world_fluid_tile(
             0,
             [1, 0, 2],
-            &[[0.0, 0.0, 0.0, 8.0, 8.0, 8.0]],
-            1000.0
+            &dense(&[[0.0, 0.0, 0.0, 8.0, 8.0, 8.0]], 1000.0)
         ));
         assert_eq!(driver.world_fluid_tile_count(), 1);
         // Une densité non positive retire le volume.
-        assert!(!driver.set_world_fluid_tile(0, [1, 0, 2], &[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]], 0.0));
+        assert!(!driver.set_world_fluid_tile(
+            0,
+            [1, 0, 2],
+            &dense(&[[0.0, 0.0, 0.0, 4.0, 4.0, 4.0]], 0.0)
+        ));
         assert_eq!(driver.world_fluid_tile_count(), 0);
         // Retirer une tuile de fluide absente est faux, sans paniquer.
         assert!(!driver.remove_world_fluid_tile(0, [9, 9, 9]));

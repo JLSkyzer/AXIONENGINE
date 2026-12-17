@@ -164,7 +164,8 @@ public final class MesureSol {
         AxionRuntime runtime = RuntimeAccess.get();
         long dimension = DimensionId.of(monde.dimension().location().toString());
         ForgeWorldCollisionSource source = new ForgeWorldCollisionSource(
-                id -> id == dimension ? monde : null, runtime::blockMaterials, runtime::physicsMaterialIndex);
+                id -> id == dimension ? monde : null, runtime::blockMaterials, runtime::physicsMaterialIndex,
+                runtime.fluidDensities());
         Set<SectionPos> plaine = new LinkedHashSet<>();
         List<SectionPos> mine = new ArrayList<>();
         for (int x = -RAYON; x < RAYON; x++) {

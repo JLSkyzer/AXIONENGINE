@@ -88,6 +88,39 @@ class ServerOverridesTest {
     }
 
     @Test
+    @DisplayName("ADR-213 D3 : [fluids.\"<id>\"] règle la densité d'un type de fluide ; chaque faute est refusée et nommée")
+    void lesFluides() {
+        ServerOverrides surcharges = ServerOverrides.parse("""
+                [fluids."minecraft:lava"]
+                density = 3100
+                [fluids."monmod:gaz"]
+                density = -1.5
+                [fluids."monmod:sans"]
+                [fluids."monmod:trop"]
+                density = 100001
+                [fluids."monmod:cle"]
+                density = 900
+                couleur = 2
+                [fluids."pas un identifiant"]
+                density = 10
+                [fluids."monmod:texte"]
+                density = "lourde"
+                """);
+        assertEquals(java.util.Map.of("minecraft:lava", 3100f, "monmod:gaz", -1.5f), surcharges.fluids());
+        String refus = String.join("\n", surcharges.refusals());
+        assertTrue(refus.contains("fluids.\"monmod:sans\".density : obligatoire"), refus);
+        assertTrue(refus.contains("fluids.\"monmod:trop\".density : 100001.0 kg/m³"), refus);
+        assertTrue(refus.contains("fluids.\"monmod:cle\".couleur : clé inconnue ; admise : density"), refus);
+        assertTrue(refus.contains("fluids.\"pas un identifiant\" : identifiant de type de fluide attendu"), refus);
+        assertTrue(refus.contains("fluids.\"monmod:texte\".density : un nombre attendu"), refus);
+        assertEquals(5, surcharges.refusals().size(), refus);
+        assertTrue(!surcharges.isEmpty());
+        assertTrue(ServerOverrides.parse("[fluids.\"m:x\"]\ndensity = 1\n").fluids().size() == 1);
+        assertTrue(ServerOverrides.parse(ServerOverrides.template()).fluids().isEmpty(), "le modèle est commenté");
+        assertTrue(ServerOverrides.template().contains("[fluids."), "le modèle documente la section");
+    }
+
+    @Test
     @DisplayName("ADR-165 D4 : une section, une clé, un identifiant ou un multiplicateur hors des règles est refusé et nommé")
     void laLectureRefuseEtNomme() {
         ServerOverrides surcharges = ServerOverrides.parse("""

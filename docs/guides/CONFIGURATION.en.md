@@ -379,6 +379,7 @@ server log; `/axion status` gives the count.
 | `[dimensions."<ns>:<dimension>"]` | `near`, `far` | the fade band in blocks, 16 and 64 by default, with `0 ≤ near < far`: within `near` of a collider the scale is 1, beyond `far` it is full |
 | `[dimensions."<ns>:<dimension>".environment]` | `gravity`, `wind` | the dimension's gravity (m/s², magnitude ≤ 50) and wind (m/s, ≤ 10⁴), `[x, y, z]` (ADR-214 D1); without, `physics.gravity` and no wind |
 | `[dimensions."<ns>:<dimension>".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | air by altitude: 1.225 kg/m³ at `y = 63`, 8,500 blocks, 288.15 K by default; without the table, 1.225 kg/m³ everywhere ([Physics](PHYSICS.en.md#a-dimensions-environment)) |
+| `[fluids."<ns>:<fluid type>"]` | `density` | the density of the fluid in kg/m³, finite, of absolute value at most 100,000 (ADR-213 D3); required; zero or negative, the fluid carries nothing |
 
 A multiplier ranges from 0.1 to 10 and only touches written values; the
 product is rounded to twelve significant digits. An override is refused,
@@ -396,3 +397,11 @@ half-read setting would be nobody's. `/axion dimension` tells the scale in
 force and the source that set it. Its `environment` sub-table sets the
 gravity, wind and air the same way (ADR-214 D1), field by field: the server can
 set only the wind of a dimension whose air a mod declares.
+
+The `[fluids]` section multiplies nothing either: it sets the density of a
+fluid type (`minecraft:water` for still and flowing water alike), the
+"server" source of the three (ADR-213 D3) — it wins over a mod's API, which
+wins over the `axion/fluids/<path>.json` file a mod registers; with none, the
+density the type declares (water 1,000, lava 3,000). A table with a fault is
+refused whole and named in the log. Players receive the density in force, and
+the fluid volumes around assemblies are reread.

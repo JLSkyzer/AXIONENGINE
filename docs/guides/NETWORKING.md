@@ -68,6 +68,12 @@ ensemble loin de tout —, un code logarithmique de deux octets (précision de 0
 des autres clients divisent sa vitesse de `s_eff` pour avancer son chemin, ses tangentes d'Hermite et sa détection de
 téléportation de même. La vitesse que la pose expose reste la réelle.
 
+Les **densités de fluide** que le serveur règle ([ADR-213](../decisions/ADR-213.md) D3) partent par
+`S2C_FluidDensities` (protocole 31) : la densité en vigueur de chaque type de fluide réglé, de ses trois sources, à la
+connexion s'il y en a, puis à chaque changement, dans le débit du joueur ; un message remplace le précédent, et un
+message vide dit qu'il n'y en a plus. Le monde prédit du client en porte ses volumes de fluide, qu'il relit à chaque
+changement ; un type absent garde la densité que son type déclare, la même des deux côtés. La déconnexion les oublie.
+
 ### Les variables par siège
 
 Au schéma 7, une variable déclare `"scope": "seat"` pour avoir **une valeur par siège** — la radio de chaque place, la

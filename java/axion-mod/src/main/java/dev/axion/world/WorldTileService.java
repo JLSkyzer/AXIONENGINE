@@ -102,6 +102,20 @@ public final class WorldTileService {
     }
 
     /**
+     * Marque à relire toutes les sections tenues (ADR-213 D3) : la densité d'un fluide a changé, et leurs volumes la
+     * portent. Une section relue identique n'est pas renvoyée ; dans l'ordre des sections, pour un plan déterministe
+     * (R-1020).
+     */
+    public void invalidateHeld() {
+        sent.keySet().stream()
+                .sorted(java.util.Comparator.comparingLong(SectionKey::dimension)
+                        .thenComparingInt(SectionKey::x)
+                        .thenComparingInt(SectionKey::y)
+                        .thenComparingInt(SectionKey::z))
+                .forEach(planner::invalidate);
+    }
+
+    /**
      * Calcule et encode les commandes de tuiles de ce tick autour des assemblies.
      *
      * @param bodies les corps : la section qui abrite chacun et ce qu'il occupe (doublons
@@ -155,7 +169,7 @@ public final class WorldTileService {
             sent.put(key, digest);
             emitCollision(stream, key.dimension(), section, tile.collision());
             // Fluide : une liste vide retire les volumes (compte nul, ADR-117).
-            stream.setWorldFluid(key.dimension(), section, tile.fluidBoxes(), tile.fluidDensity());
+            stream.setWorldFluid(key.dimension(), section, tile.fluidBoxes());
             int boxes = tile.collision() instanceof CollisionShape.Boxes solid
                     ? solid.boxes().length
                     : Tile.HEIGHTFIELD;
@@ -202,7 +216,7 @@ public final class WorldTileService {
 
     /**
      * {@return l'empreinte SHA-256 de ce que la tuile envoie au natif, bit pour bit} Sa collision — matériau, puis
-     * boîtes, ou dimensions, hauteurs et échelle du champ —, puis ses volumes de fluide et leur densité : deux
+     * boîtes, ou dimensions, hauteurs et échelle du champ —, puis ses volumes de fluide, chacun avec sa densité : deux
      * tuiles de même empreinte posent la même chose. Chaque tableau est précédé de sa longueur, pour que deux
      * découpages différents des mêmes nombres ne se confondent pas.
      *
@@ -234,7 +248,6 @@ public final class WorldTileService {
                 writePalette(out, field.palette(), field.ranks());
             }
             writeRows(out, tile.fluidBoxes());
-            out.writeFloat(tile.fluidDensity());
         } catch (IOException impossible) {
             // Le flux n'écrit nulle part : aucune entrée-sortie ne peut échouer.
             throw new UncheckedIOException(impossible);

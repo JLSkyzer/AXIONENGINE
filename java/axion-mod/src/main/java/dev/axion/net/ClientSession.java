@@ -190,6 +190,13 @@ public final class ClientSession {
             } catch (MalformedPacketException error) {
                 journal.add(error.report("échelle des distances"));
             }
+        } else if (kind == MessageKinds.FLUID_DENSITIES) {
+            // ADR-213 D3 : les densités de fluide du serveur, que le monde prédit prend.
+            try {
+                fluidDensities = FluidDensitiesMessage.decode(message);
+            } catch (MalformedPacketException error) {
+                journal.add(error.report("densités de fluide"));
+            }
         } else if (kind == MessageKinds.REGISTRY) {
             applyRegistry(message, "registre en jeu");
         } else {
@@ -204,6 +211,14 @@ public final class ClientSession {
      */
     public CorrectionMessage lastCorrection() {
         return lastCorrection;
+    }
+
+    /** Les dernières densités de fluide reçues (ADR-213 D3) ; {@code null} avant les premières. */
+    private volatile FluidDensitiesMessage fluidDensities;
+
+    /** {@return les dernières densités de fluide annoncées par le serveur (ADR-213 D3), {@code null} avant les premières} */
+    public FluidDensitiesMessage fluidDensities() {
+        return fluidDensities;
     }
 
     /** La dernière échelle des distances reçue (ADR-207 D5) ; {@code null} avant la première. */

@@ -37,7 +37,8 @@ pub mod opcode {
     /// [`super::SetWorldHeightfield`] + `rows × cols × f32`). ADR-117.
     pub const SET_WORLD_HEIGHTFIELD: u32 = 7;
     /// Poser des volumes de fluide du monde (C-38, R-642 ; en-tête
-    /// [`super::SetWorldFluid`] + `box_count × [f32;6]`). ADR-117.
+    /// [`super::SetWorldFluid`] + `box_count × [f32;7]`, la masse volumique en septième). ADR-117,
+    /// ADR-213 D3.
     pub const SET_WORLD_FLUID: u32 = 8;
     /// Retirer la tuile de collision d'une section (payload [`super::RemoveWorldTile`]).
     /// ADR-117.
@@ -1203,9 +1204,11 @@ impl SetWorldHeightfield {
 
 /// En-tête de `SET_WORLD_FLUID` (C-38, R-642 ; ADR-117).
 ///
-/// Suivi **dans le même payload** de `box_count` boîtes `[f32; 6]`, relatives à la
-/// section, quantifiées 1/16. `density` est la masse volumique du fluide (eau douce
-/// ≈ 1000). `box_count == 0` ou `density ≤ 0` retire les volumes de fluide.
+/// Suivi **dans le même payload** de `box_count` boîtes `[f32; 7]` : `[minx, miny, minz,
+/// maxx, maxy, maxz, densité]`, relatives à la section, quantifiées 1/16, chacune avec la
+/// masse volumique de son fluide en kg/m³ (ADR-213 D3 : une section peut mêler eau et lave,
+/// que la fusion des boîtes ne mêle pas). Une boîte de densité non positive est ignorée ;
+/// `box_count == 0`, ou aucune boîte gardée, retire les volumes de fluide.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SetWorldFluid {
@@ -1215,15 +1218,15 @@ pub struct SetWorldFluid {
     pub section: [i32; 3],
     /// Nombre de boîtes de fluide qui suivent.
     pub box_count: u32,
-    /// Masse volumique du fluide, en kg/m³.
-    pub density: f32,
-    /// Réservé, à zéro.
-    pub _pad: u32,
+    /// Réservé, à zéro (la densité d'une section, avant ADR-213, est passée à chaque boîte).
+    pub _pad: [u32; 2],
 }
 
 impl SetWorldFluid {
     /// Taille de l'en-tête sur la frontière, en octets (hors boîtes).
     pub const BYTES: usize = 32;
+    /// Taille d'une boîte qui suit l'en-tête, en octets : sept `f32`.
+    pub const BOX_BYTES: usize = 28;
 }
 
 /// Payload de `REMOVE_WORLD_COLLISION` et `REMOVE_WORLD_FLUID` (C-38 ; ADR-117).
@@ -1508,7 +1511,7 @@ mod tests {
         assert_eq!(offset_of!(SetWorldFluid, dimension), 0);
         assert_eq!(offset_of!(SetWorldFluid, section), 8);
         assert_eq!(offset_of!(SetWorldFluid, box_count), 20);
-        assert_eq!(offset_of!(SetWorldFluid, density), 24);
+        assert_eq!(offset_of!(SetWorldFluid, _pad), 24);
 
         assert_eq!(size_of::<RemoveWorldTile>(), RemoveWorldTile::BYTES);
         assert_eq!(align_of::<RemoveWorldTile>(), 8);
