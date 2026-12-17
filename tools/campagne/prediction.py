@@ -61,6 +61,9 @@ Avec --luge (ADR-204), le véhicule est la luge à réaction d'exemple, sans rou
 l'obstacle garé de côté. Avec --forces (ADR-204 D7), le serveur attache un contrôleur qui pousse le véhicule de côté ; en
 plus de T-415 et T-416, le verdict FORCES dit que le client qui prédit calcule ces forces et s'accorde avec le serveur.
 
+Avec --moto (ADR-215, tranche 3), le véhicule est la moto d'exemple, un deux-roues qui tient par son équilibre déclaré :
+le pilote part, vire et se penche dans le monde prédit comme au serveur ; T-415 et T-416 s'y jugent comme ailleurs.
+
 Avec --remorque, un véhicule en tire un autre à la corde — avec --luge, une luge tire une luge (ADR-204, CAP-37) — et le
 verdict ENSEMBLE dit que le monde prédit a porté les deux.
 
@@ -140,7 +143,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           tp: bool = False, echelle: float = 0.0, passager: str = "", observateur: bool = False,
           couplage: bool = False, luge: bool = False, forces: bool = False,
           remorque: bool = False, loin: int = 0, longue: int = 0, eloigne: bool = False,
-          levier: bool = False, souris: bool = False) -> dict[str, str]:
+          levier: bool = False, souris: bool = False, moto: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -149,6 +152,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     pose = os.environ.get("AXION_ESSAI_VEHICULE", defaut)
     if luge:
         pose = "axion:test/luge_attelee" if remorque else "axion:example/jet_sled"
+    elif moto:
+        pose = "axion:example/moto"
     elif remorque:
         pose = "axion:test/remorqueuse"
     vehicule = pose.rsplit("/", 1)[-1]
@@ -185,6 +190,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     if luge:
         environnement["AXION_ESSAI_SIEGE"] = "pilote"
         environnement["AXION_ESSAI_GLACE"] = "1"
+    if moto:
+        environnement["AXION_ESSAI_SIEGE"] = "pilote"
     if forces:
         environnement["AXION_ESSAI_CONTROLEUR"] = "axion:test/zigzag"
     if remorque:
@@ -339,6 +346,8 @@ def main() -> int:
                         help="la manette menée à la souris, puis le regard libre (ADR-208 D4) ; seul le verdict SOURIS compte")
     parser.add_argument("--luge", action="store_true",
                         help="la luge à réaction d'exemple, sans roue, sur une piste de glace (ADR-204)")
+    parser.add_argument("--moto", action="store_true",
+                        help="la moto d'exemple, un deux-roues tenu par son équilibre (ADR-215)")
     parser.add_argument("--forces", action="store_true",
                         help="un contrôleur pousse le véhicule de côté ; T-415, T-416 et le verdict FORCES (ADR-204 D7)")
     parser.add_argument("--remorque", action="store_true",
@@ -367,7 +376,7 @@ def main() -> int:
                              arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
                              arguments.observateur, arguments.couplage, arguments.luge, arguments.forces,
                              arguments.remorque, arguments.loin, arguments.longue, arguments.eloigne, arguments.levier,
-                             arguments.souris)
+                             arguments.souris, arguments.moto)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}")
             echecs += 1

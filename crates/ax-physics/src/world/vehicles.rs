@@ -1585,7 +1585,6 @@ impl PhysicsWorld {
             drive.ground_speed += drive.offset.cross(drive.tangent).dot(angular);
             drive.lateral_speed += drive.offset.cross(drive.right).dot(angular);
             drive.slip_lat = tire::slip_lat(drive.lateral_speed, drive.ground_speed);
-            vehicle.wheels[index].slip_lat = drive.slip_lat;
             vehicle.contacts[index].ground_speed = drive.ground_speed;
         }
     }
@@ -1891,6 +1890,12 @@ impl PhysicsWorld {
     /// la translation et la rotation de leur corps : le pneu les compte. Sans elles, il annulerait la
     /// vitesse de son contact en partie par un tangage que les ressorts défont aussitôt, et un véhicule
     /// freiné glisserait le long d'une pente.
+    ///
+    /// Le glissement d'essai qui en sort (`drive.slip_lat`) borne l'impulsion latérale de R-1075 : celle que le
+    /// pneu devrait donner pour arrêter son contact de côté. Il n'est pas le glissement du contact : penché, un
+    /// deux-roues reçoit de sa suspension, par le roulis, une vitesse latérale au contact que le pneu annule dans
+    /// le même sous-pas, et ce glissement d'essai valait dix fois celui du contact (0,21 rad pour 0,022, à 3 m/s,
+    /// guidon 0,5). Le rapport de la roue garde le glissement du contact en début de sous-pas (T-386).
     fn count_suspension(vehicle: &mut Vehicle, dt: f32) {
         let count = vehicle.wheels.len();
         for index in 0..count {
@@ -1919,7 +1924,6 @@ impl PhysicsWorld {
             wheel.ground_speed += along(drive.tangent);
             wheel.lateral_speed += along(drive.right);
             wheel.slip_lat = tire::slip_lat(wheel.lateral_speed, wheel.ground_speed);
-            vehicle.wheels[index].slip_lat = wheel.slip_lat;
             vehicle.contacts[index].ground_speed = wheel.ground_speed;
         }
     }

@@ -5161,3 +5161,193 @@ fn r1075_en_roue_libre_dans_un_virage_serre_le_deux_roues_ne_prend_pas_de_vitess
         );
     }
 }
+
+/// Le glissement latéral cinématique d'une roue : la vitesse de son point de contact, lue sur le mouvement du cadre après
+/// le tick, le long de la droite de la roue au sol, sur sa vitesse le long de son avant (ADR-215, T-386).
+fn glissement_du_contact(world: &PhysicsWorld, v: BodyId, roue: &ax_physics::WheelState) -> f32 {
+    let pose = world.pose(v).expect("pose");
+    let vitesse = world.velocity(v).expect("vitesse");
+    let rotation = world.angular_velocity(v).expect("rotation");
+    let au_contact = vitesse + rotation.cross(roue.reach - pose.translation);
+    let avant = pose.rotation * (Quat::from_rotation_y(-roue.steer_angle) * Vec3::NEG_Z);
+    let tangente = Vec3::new(avant.x, 0.0, avant.z).normalize();
+    let droite = tangente.cross(Vec3::Y);
+    au_contact.dot(droite).atan2(au_contact.dot(tangente).abs())
+}
+
+#[test]
+fn t386_le_glissement_lateral_rapporte_d_un_deux_roues_penche_est_celui_de_son_contact() {
+    // Précisions d'ADR-215 : à 3 m/s, guidon 0,5, le glissement rapporté valait 0,21 rad pour 0,2 g. Le pneu lisait sa
+    // courbe à la vitesse latérale que les impulsions de suspension du sous-pas donnent au contact par le roulis, et
+    // qu'il annule aussitôt : non un glissement, l'effet d'un pas de temps.
+    for (vise, steer) in [(3.0f32, 0.5f32), (5.0, 0.3), (8.0, 0.2)] {
+        let mut d = moto(Some(equilibre()));
+        d.steering.speed_sensitivity = 0.0;
+        let (mut world, v) = sur_la_route(d, 0.0);
+        let (mut rapporte, mut cinematique, mut penche, mut n) =
+            ([0.0f32; 2], [0.0f32; 2], 0.0f32, 0.0f32);
+        for tick in 0..(12.0 / TICK) as u32 {
+            rouler(&mut world, v, vise, steer);
+            if tick as f32 * TICK > 8.0 {
+                let roues = world.vehicle_wheels(ASSEMBLY).expect("roues").to_vec();
+                for (i, roue) in roues.iter().enumerate() {
+                    rapporte[i] += roue.slip_lat;
+                    cinematique[i] += glissement_du_contact(&world, v, roue);
+                }
+                penche += inclinaison(&world, v);
+                n += 1.0;
+            }
+        }
+        let penche = penche / n;
+        println!(
+            "T-386 v={vise} steer={steer} : inclinaison {penche:.3} rapporté avant {:.4} arrière {:.4}, contact avant {:.4} \
+             arrière {:.4}",
+            rapporte[0] / n,
+            rapporte[1] / n,
+            cinematique[0] / n,
+            cinematique[1] / n
+        );
+        assert!(penche.abs() > 0.1, "penché dans le virage : {penche}");
+        for i in 0..2 {
+            let (r, c) = (rapporte[i] / n, cinematique[i] / n);
+            assert!(
+                (r - c).abs() < 0.02,
+                "{vise} m/s, guidon {steer}, roue {i} : rapporté {r}, contact {c}"
+            );
+        }
+    }
+}
+
+/// La décélération d'un deux-roues qui freine à fond pendant 0,3 s, lancé à 5 m/s guidon tenu à `steer`, et son
+/// inclinaison au freinage.
+fn freinage_en_virage(steer: f32) -> (f32, f32) {
+    let mut d = moto(Some(equilibre()));
+    d.steering.speed_sensitivity = 0.0;
+    let (mut world, v) = sur_la_route(d, 0.0);
+    for _ in 0..(8.0 / TICK) as u32 {
+        rouler(&mut world, v, 5.0, steer);
+    }
+    let (avant, penche) = (
+        world.velocity(v).expect("v").length(),
+        inclinaison(&world, v),
+    );
+    for _ in 0..(0.3 / TICK).round() as u32 {
+        conduire(&mut world, entree(0.0, 1.0, steer));
+        world
+            .set_wheel_torques(ASSEMBLY, &[0.0, 0.0])
+            .expect("deux roues");
+        world.advance(TICK);
+    }
+    let apres = world.velocity(v).expect("v").length();
+    ((avant - apres) / 0.3, penche)
+}
+
+#[test]
+fn t386_mesure_penche_il_freine_moins_que_le_cercle_de_friction_ne_le_permet() {
+    // Le cercle de friction lit le glissement d'essai du pneu (R-1075) : penché, celui-ci est grand, et la force latérale
+    // qu'il promet rogne la force de freinage. Ce que le cercle laisserait, la force latérale portée seule comptée :
+    // √(1 − (a/g)²) de la décélération en ligne droite, a/g = tan φ. Mesuré le 2026-12-17 : 0,818 pour 0,944 (ADR-215,
+    // précisions de la tranche 3) ; l'écart reste ouvert, ce témoin garde la mesure et dit si elle bouge.
+    let (droit, _) = freinage_en_virage(0.0);
+    let (penche_dec, phi) = freinage_en_virage(0.3);
+    let attendu = (1.0 - phi.tan() * phi.tan()).max(0.0).sqrt();
+    println!(
+        "T-386 freinage : droit {droit:.3} m/s², penché de {phi:.3} rad {penche_dec:.3} m/s², rapport {:.3}, cercle {attendu:.3}",
+        penche_dec / droit
+    );
+    assert!(droit > 3.0, "il freine : {droit}");
+    let rapport = penche_dec / droit;
+    assert!(
+        rapport > 0.78 && rapport < attendu + 0.03,
+        "rapport {rapport}, cercle {attendu} : la mesure a bougé, relever l'écart d'ADR-215"
+    );
+}
+
+/// Un deux-roues posé sur une dalle inclinée de `pente` rad, d'axe `axe` (X : la pente monte vers son avant, −Z ;
+/// Z : elle monte vers sa gauche), sa base sur la dalle à l'origine.
+fn moto_sur_la_pente(desc: VehicleDesc, axe: Vec3, pente: f32) -> (PhysicsWorld, BodyId) {
+    let mut world = monde();
+    let tourne = Quat::from_axis_angle(axe, pente);
+    let normale = tourne * Vec3::Y;
+    world
+        .add_assembly(
+            BodyKind::Static,
+            -normale * 0.5,
+            tourne,
+            &[collider([300.0, 0.5, 300.0], 1000.0, 1.0)],
+        )
+        .expect("pente");
+    let volume = 8.0 * MOTO_DEMI[0] * MOTO_DEMI[1] * MOTO_DEMI[2];
+    let cadre = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            normale * hauteur_equilibre(),
+            tourne,
+            &[collider(MOTO_DEMI, MOTO_MASSE / volume, 0.5)],
+        )
+        .expect("cadre");
+    let montures: Vec<WheelMount> = MOTO_ROUES
+        .iter()
+        .map(|&(x, z)| WheelMount {
+            body: 0,
+            center: Vec3::new(x, -REPOS, z),
+        })
+        .collect();
+    world.attach_vehicle(
+        ASSEMBLY,
+        &[cadre],
+        desc,
+        &montures,
+        &[],
+        &[],
+        CollisionGroups::ALL,
+    );
+    (world, cadre)
+}
+
+#[test]
+fn t391_sur_une_pente_garee_elle_tient_droite_et_ne_glisse_pas_et_elle_la_monte_droite() {
+    let pente = 10.0f32.to_radians();
+    // Garée dans le sens de la pente, puis en travers : la béquille la tient droite contre la verticale de la gravité,
+    // non contre la normale du sol (ADR-215 D2), et le frein de stationnement de la roue arrière la retient.
+    for axe in [Vec3::X, Vec3::Z] {
+        let (mut world, v) = moto_sur_la_pente(moto(Some(equilibre())), axe, pente);
+        avancer(&mut world, 1.0);
+        let depart = world.pose(v).expect("pose").translation;
+        avancer(&mut world, 10.0);
+        let fin = world.pose(v).expect("pose").translation;
+        let penche = inclinaison(&world, v);
+        println!(
+            "T-391 garée, axe {axe:?} : inclinaison {penche:.4}, glissé de {:.4} m",
+            (fin - depart).length()
+        );
+        assert!(penche.abs() < 0.02, "axe {axe:?} : droite, {penche}");
+        assert!(
+            (fin - depart).length() < 0.05,
+            "axe {axe:?} : glissée de {} m",
+            (fin - depart).length()
+        );
+        assert!(!world.vehicle_balance(ASSEMBLY).expect("déclaré").fallen);
+    }
+    // Conduite, elle la monte droite.
+    let (mut world, v) = moto_sur_la_pente(moto(Some(equilibre())), Vec3::X, pente);
+    let depart = world.pose(v).expect("pose").translation;
+    let mut pire = 0.0f32;
+    for _ in 0..(8.0 / TICK) as u32 {
+        rouler(&mut world, v, 3.0, 0.0);
+        pire = pire.max(inclinaison(&world, v).abs());
+    }
+    let fin = world.pose(v).expect("pose").translation;
+    println!(
+        "T-391 montée : {:.2} m de dénivelé, inclinaison au pire {pire:.4}",
+        fin.y - depart.y
+    );
+    // Partie arrêtée, 8 s à 3 m/s au plus le long de 10° : un peu moins de 4,2 m de dénivelé.
+    assert!(
+        fin.y - depart.y > 2.0,
+        "elle monte : {} m",
+        fin.y - depart.y
+    );
+    assert!(pire < 0.05, "droite en montant : {pire}");
+    assert!(!world.vehicle_balance(ASSEMBLY).expect("déclaré").fallen);
+}

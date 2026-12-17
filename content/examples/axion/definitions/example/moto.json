@@ -1,0 +1,277 @@
+{
+  "schema": 16,
+  "asset": "axion:models/example/moto.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 180.0,
+    "center_of_mass": [
+      0.0,
+      0.6,
+      0.0
+    ],
+    "linear_damping": 0.05,
+    "angular_damping": 0.3,
+    "ccd": true,
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "cadre",
+      "root_node": "chassis"
+    }
+  ],
+  "wheels": [
+    {
+      "node": "roue_avant",
+      "steering": true,
+      "powered": false,
+      "radius": 0.32,
+      "width": 0.14,
+      "mass": 9.0,
+      "suspension": {
+        "rest_length": 0.2,
+        "max_travel": 0.14,
+        "stiffness": 25.0,
+        "damping_compression": 2.0,
+        "damping_rebound": 2.5,
+        "max_force": 12000.0
+      }
+    },
+    {
+      "node": "roue_arriere",
+      "steering": false,
+      "powered": true,
+      "radius": 0.32,
+      "width": 0.16,
+      "mass": 11.0,
+      "suspension": {
+        "rest_length": 0.2,
+        "max_travel": 0.14,
+        "stiffness": 25.0,
+        "damping_compression": 2.0,
+        "damping_rebound": 2.5,
+        "max_force": 12000.0
+      }
+    }
+  ],
+  "powertrain": {
+    "engine": {
+      "torque_curve": [
+        [
+          0,
+          0
+        ],
+        [
+          2000,
+          30
+        ],
+        [
+          5000,
+          45
+        ],
+        [
+          8000,
+          50
+        ],
+        [
+          10000,
+          42
+        ],
+        [
+          11000,
+          32
+        ]
+      ],
+      "idle_rpm": 1300,
+      "max_rpm": 11000,
+      "inertia": 0.012,
+      "braking_torque": 6.0
+    },
+    "transmission": {
+      "type": "automatic",
+      "gears": [
+        -2.5,
+        0.0,
+        2.8,
+        1.9,
+        1.45,
+        1.15,
+        0.95
+      ],
+      "final_drive": 4.5,
+      "shift_time": 0.15,
+      "auto_shift_up_rpm": 9500,
+      "auto_shift_down_rpm": 4000,
+      "efficiency": 0.9
+    },
+    "differential": {
+      "type": "open"
+    },
+    "drive_wheels": [
+      "roue_arriere"
+    ],
+    "traction_control": {
+      "enabled": true,
+      "slip_threshold": 0.08
+    }
+  },
+  "steering": {
+    "max_angle": 0.45,
+    "speed": 1.5,
+    "return_speed": 3.0,
+    "speed_sensitivity": 0.4,
+    "ackermann": 0.0,
+    "steered_wheels": [
+      "roue_avant"
+    ]
+  },
+  "brakes": {
+    "max_torque_front": 500.0,
+    "max_torque_rear": 300.0,
+    "handbrake_torque": 300.0,
+    "handbrake_wheels": [
+      "roue_arriere"
+    ],
+    "abs": {
+      "enabled": true,
+      "slip_threshold": 0.15
+    }
+  },
+  "aero": {
+    "drag_coefficient": 0.6,
+    "frontal_area": 0.6
+  },
+  "vehicle": {
+    "balance": {
+      "max_lean": 0.75,
+      "fall_angle": 1.0,
+      "response": 7.0,
+      "damping": 1.0,
+      "max_torque": 2500.0,
+      "rest_speed": 1.0,
+      "parked": "upright",
+      "rider_pitch_torque": 400.0
+    }
+  },
+  "parts": [
+    {
+      "name": "cadre",
+      "root_node": "chassis",
+      "material": "axion:steel",
+      "health": 300.0,
+      "structural_capacity": 30000.0,
+      "mass": 180.0,
+      "flags": [
+        "structural",
+        "critical"
+      ]
+    }
+  ],
+  "seats": [
+    {
+      "name": "pilote",
+      "node": "selle_pilote",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          0.9,
+          0.0,
+          0.0
+        ],
+        [
+          -0.9,
+          0.0,
+          0.0
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "brake",
+        "steer",
+        "handbrake"
+      ],
+      "occupant": {
+        "pose": "ride"
+      },
+      "axes": [
+        {
+          "name": "cabrer",
+          "target": "pitch",
+          "mode": "return",
+          "up": 1,
+          "down": 2,
+          "rate": 4.0,
+          "return_rate": 4.0,
+          "label": "axion.example.moto.cabrer"
+        }
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "chassis",
+      "action": "sit",
+      "seat": "pilote"
+    }
+  ],
+  "procedural": [
+    {
+      "node": "fourche",
+      "channel": "rotation",
+      "axis": "y",
+      "source": "wheel.roue_avant.steer_angle",
+      "scale": -1.0
+    },
+    {
+      "node": "roue_avant",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "wheel.roue_avant.spin_angle",
+      "scale": -1.0
+    },
+    {
+      "node": "roue_arriere",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "wheel.roue_arriere.spin_angle",
+      "scale": -1.0
+    }
+  ],
+  "cameras": [
+    {
+      "name": "pilote",
+      "kind": "cockpit"
+    },
+    {
+      "name": "poursuite",
+      "kind": "follow",
+      "distance": 5.0,
+      "height": 1.8,
+      "smoothing_ms": 200,
+      "recenter_ms": 1500
+    }
+  ],
+  "dashboard": {
+    "default": true,
+    "gauges": [
+      {
+        "name": "tombee",
+        "kind": "light",
+        "source": "balance.fallen",
+        "label": "axion.example.moto.tombee",
+        "anchor": "bottom_right",
+        "offset": [
+          -150,
+          -30
+        ],
+        "size": 12
+      }
+    ]
+  }
+}

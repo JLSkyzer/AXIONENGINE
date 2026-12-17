@@ -449,6 +449,19 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmMoto {
+            // Le film de la moto d'exemple (FilmDeLaMoto, ADR-215 tranche 4) : sur sa bequille, montee au clic, virages
+            // des deux cotes ou elle se penche seule, arret, choc qui la couche, relevee par son pilote.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-moto')
+            property 'axion.film', 'moto'
+            property 'axion.souris.libre', 'true'
+            // La moto d'exemple est du contenu de demonstration (R-1790), eteint par defaut.
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmObjet {
             // Le film de l'objet des véhicules (FilmDeLObjet, CAP-111, ADR-206) et son jugement chez le client : onglet,
             // noms, icônes, pose au clic, refus, onglet reconstruit après /axion dev reload.
@@ -1056,6 +1069,17 @@ tasks.matching { it.name == 'runFilmLuge' }.configureEach {
         delete rootProject.file('.runs/film-luge/saves/axion-film-luge')
         delete fileTree(rootProject.file('.runs/film-luge/axion-film'))
         delete rootProject.file('.runs/film-luge/axion/world')
+    }
+}
+
+// Le film de la moto d'exemple (FilmDeLaMoto), de meme.
+tasks.matching { it.name == 'runFilmMoto' }.configureEach {
+    standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
+    doFirst {
+        clientSilencieux(rootProject.file('.runs/film-moto'))
+        delete rootProject.file('.runs/film-moto/saves/axion-film-moto')
+        delete fileTree(rootProject.file('.runs/film-moto/axion-film'))
+        delete rootProject.file('.runs/film-moto/axion/world')
     }
 }
 

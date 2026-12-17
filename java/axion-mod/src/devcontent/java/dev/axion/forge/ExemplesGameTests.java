@@ -27,7 +27,7 @@ public final class ExemplesGameTests {
 
     private static final List<String> EXEMPLES = List.of("axion:example/barrier", "axion:example/buggy",
             "axion:example/control_post", "axion:example/crate", "axion:example/flag", "axion:example/gearbox",
-            "axion:example/jet_sled", "axion:example/winch_rope");
+            "axion:example/jet_sled", "axion:example/moto", "axion:example/winch_rope");
 
     private ExemplesGameTests() {}
 

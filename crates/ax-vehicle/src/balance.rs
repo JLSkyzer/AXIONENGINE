@@ -116,7 +116,13 @@ pub fn lean(up: Vec3, forward: Vec3, vertical: Vec3) -> Option<Lean> {
     })
 }
 
-/// Le braquage le plus fort que l'inclinaison peut tenir à la vitesse `speed` (D2), `φ_lim = min(max_lean, atan µ)`.
+/// La part de l'adhérence latérale que la direction demande au plus (D2, précisions de la tranche 3) : le reste, au cercle
+/// de friction, accélère et freine. Bornée à toute l'adhérence, la direction tenait le deux-roues au bord de la glissade,
+/// et des gaz à fond en virage le couchaient vers l'intérieur (mesuré en jeu, T-389).
+pub const STEER_GRIP_SHARE: f32 = 0.7;
+
+/// Le braquage le plus fort que l'inclinaison peut tenir à la vitesse `speed` (D2), à l'inclinaison
+/// `φ_lim = min(max_lean, atan(STEER_GRIP_SHARE·µ))`.
 ///
 /// Une roue braque autour du haut de son corps : penchée de `φ`, elle ne braque plus au sol que de
 /// `tan δ_sol = tan δ·cos φ`, et le virage a la courbure `κ = tan δ·cos φ / L`. L'équilibre `tan φ = v²·κ / g` à `φ_lim`
@@ -128,7 +134,7 @@ pub fn steer_limit(desc: &BalanceDesc, wheelbase: f32, speed: f32, grip: f32, gr
     if !(wheelbase > 0.0 && gravity > 0.0 && v2 > 0.0) || speed.abs() < desc.rest_speed {
         return f32::INFINITY;
     }
-    let t = lean_tangent_limit(desc, grip);
+    let t = lean_tangent_limit(desc, grip * STEER_GRIP_SHARE);
     atan(wheelbase * gravity * t * (1.0 + t * t).sqrt() / v2)
 }
 
@@ -343,6 +349,17 @@ mod tests {
         );
         assert_eq!(steer_limit(&d, empattement, 0.5, 2.0, g), f32::INFINITY);
         assert_eq!(steer_limit(&d, 0.0, v, 2.0, g), f32::INFINITY);
+        // T-389 : bornée par l'adhérence, la direction n'en demande que STEER_GRIP_SHARE ; le reste, au cercle de
+        // friction, accélère et freine. Sur la pierre (µ = 0,6), tan φ = 0,42 et non 0,6.
+        let borne = steer_limit(&d, empattement, v, 0.6, g);
+        let t = 0.6 * STEER_GRIP_SHARE;
+        let attendu = (empattement * g * t * (1.0 + t * t).sqrt() / (v * v)).atan();
+        assert!(
+            (borne - attendu).abs() < 1.0e-6,
+            "{borne} au lieu de {attendu}"
+        );
+        // La consigne, elle, garde toute l'adhérence : un virage pris plus serré se tient jusqu'à atan µ.
+        assert!((lean_target(&d, 30.0, 8.0, 0.6, g) - 0.6f32.atan()).abs() < 1.0e-6);
     }
 
     #[test]

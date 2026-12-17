@@ -70,3 +70,5 @@ if __name__ == "__main__":
     plancher("plancher", 8)
     # Assez large pour qu'un cube qui roule après sa chute ne tombe pas du bord.
     plancher("plancher_16", 16)
+    # Assez large pour qu'un deux-roues y vire des deux côtés à 5 m/s (ADR-215, T-389).
+    plancher("plancher_48", 48)

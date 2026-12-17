@@ -114,9 +114,9 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les huit definitions de démonstration (R-1790). */
-    private static final List<String> EXEMPLES =
-            List.of("barrier", "buggy", "control_post", "crate", "flag", "gearbox", "jet_sled", "winch_rope");
+    /** Les neuf definitions de démonstration (R-1790). */
+    private static final List<String> EXEMPLES = List.of("barrier", "buggy", "control_post", "crate", "flag",
+            "gearbox", "jet_sled", "moto", "winch_rope");
 
     @Test
     @DisplayName("ADR-160 D7, Présentation : chaque libellé d'un exemple est une clé, traduite en français et en anglais")
@@ -305,5 +305,21 @@ class ExampleDefinitionsTest {
         assertEquals("axion.example.control_post.levier", levier.get("label").getAsString());
         assertEquals(List.of("seat.operateur.look_yaw", "seat.operateur.look_pitch"),
                 dev.axion.render.ProceduralTracks.replicated(racine), "les autres clients voient la tourelle tourner");
+    }
+
+    @Test
+    @DisplayName("T-388 : axion:example/moto — un deux-roues qui déclare son équilibre, posture de pilote, cabrage")
+    void t388Moto() throws IOException, DefinitionException {
+        verifie("moto", AssemblyKind.VEHICLE);
+        JsonObject racine = JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/moto.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(2, racine.getAsJsonArray("wheels").size());
+        JsonObject equilibre = racine.getAsJsonObject("vehicle").getAsJsonObject("balance");
+        assertTrue(equilibre.get("fall_angle").getAsDouble() > equilibre.get("max_lean").getAsDouble());
+        assertEquals("upright", equilibre.get("parked").getAsString(), "droite sur sa béquille à l'arrêt (Q2)");
+        assertTrue(equilibre.get("rider_pitch_torque").getAsDouble() > 0, "le pilote cabre (Q4)");
+        JsonObject siege = racine.getAsJsonArray("seats").get(0).getAsJsonObject();
+        assertEquals("ride", siege.getAsJsonObject("occupant").get("pose").getAsString());
+        assertEquals("pitch", siege.getAsJsonArray("axes").get(0).getAsJsonObject().get("target").getAsString());
     }
 }

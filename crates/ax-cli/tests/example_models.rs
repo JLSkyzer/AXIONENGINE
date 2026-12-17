@@ -247,6 +247,42 @@ fn t636_jet_sled_compile_et_se_charge() {
     }
 }
 
+/// T-388 (ADR-215, tranche 3) : la moto — un seul corps, un collider pour le cadre (les roues ne sont que des rayons) ;
+/// la roue avant est dans la fourche, qui braque avec elle, à l'aplomb de son centre ; l'empattement est de 1,4.
+#[test]
+fn t388_moto_compile_et_se_charge() {
+    let moto = compile("moto");
+    assert_eq!(moto.colliders, 1, "le cadre, une boîte");
+    assert!(!moto.visible("chassis_collider"));
+    for vue in [
+        "chassis_peinture",
+        "chassis_acier",
+        "chassis_selle",
+        "fourche_vue",
+        "phare",
+        "roue_avant_pneu",
+        "roue_avant_repere",
+        "roue_arriere_pneu",
+        "roue_arriere_repere",
+    ] {
+        assert!(moto.visible(vue), "{vue} est rendu");
+    }
+    assert_eq!(
+        moto.translation("roue_avant"),
+        [0.0, 0.0, 0.0],
+        "au pivot de la fourche"
+    );
+    let (fourche, arriere) = (
+        moto.translation("fourche"),
+        moto.translation("roue_arriere"),
+    );
+    assert!((arriere[2] - fourche[2] - 1.4).abs() < 1e-6, "empattement");
+    assert_eq!(
+        fourche[1], arriere[1],
+        "deux roues de même rayon, à la même hauteur"
+    );
+}
+
 /// ADR-177 D2 : le mannequin du joueur compile par la chaîne d'assets du jeu et se charge, comme n'importe quel modèle ;
 /// ses douze parties sont des nodes, aux noms que le jeu leur donne.
 #[test]

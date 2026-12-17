@@ -375,11 +375,36 @@ change, à deux roues comme à quatre.
 | `parked` | sans conducteur à l'arrêt : `upright` (sur sa béquille, le défaut) ou `free` (il tombe) |
 | `rider_pitch_torque` | le poids du pilote mené par le tangage du siège (cabrer), en N·m ; 0 par défaut |
 
-Les six premiers champs n'ont pas encore de valeur par défaut : ils se déclarent tous.
+Les six premiers champs n'ont pas de valeur par défaut : ils se déclarent tous. Le couple qu'il faut dépend du véhicule
+(sa masse, la hauteur de son centre de masse) : il n'y a pas de valeur juste pour tous. Pour relever un véhicule couché,
+`max_torque` doit dépasser nettement `m·g·h` (`m` la masse, `h` la hauteur du centre de masse au-dessus des roues) ; le
+double est une bonne marge.
+
+**Un exemple complet : la moto.** `axion:example/moto` est livrée avec AXION ; active `examples = true` dans la section
+`[content]` de `axion-common.toml`, puis `/axion spawn axion:example/moto ^ ^ ^3`. Son modèle est généré par
+`tools/assets/exemple_moto.py` : un cadre étroit, une fourche (un node qui porte la roue avant et le guidon, et que la
+piste `wheel.roue_avant.steer_angle` tourne), la roue arrière motrice. 180 kg, centre de masse à 0,6 bloc, empattement
+de 1,4 bloc ; son équilibre :
+
+```json
+"vehicle": {
+  "balance": {
+    "max_lean": 0.75, "fall_angle": 1.0,
+    "response": 7, "damping": 1, "max_torque": 2500,
+    "rest_speed": 1, "parked": "upright", "rider_pitch_torque": 400
+  }
+}
+```
+
+Le pilote y est assis en posture de pilote (`"occupant": {"pose": "ride"}`, voir [les occupants](occupants.md)), et
+deux commandes mènent son poids vers l'arrière ou l'avant : un axe `cabrer` de cible `pitch`, en mode `return`. Son
+collider est le cadre seul, sans les roues, et il ne touche pas le sol avant `max_lean` : penché, son coin bas touche à
+1,08 rad.
 
 **Comment il roule.** Le guidon commande le virage, et le véhicule se penche seul à l'inclinaison qui équilibre le
 virage qu'il décrit, `atan(v² / (r·g))`. Le guidon ne demande pas un virage que l'inclinaison (`max_lean`, et
-l'adhérence de ses pneus) ne tient pas. En l'air, l'équilibre n'agit pas.
+70 % de l'adhérence de ses pneus : le reste sert à accélérer et à freiner en virage) ne tient pas. En l'air,
+l'équilibre n'agit pas.
 
 **Chute et béquille.** Penché au-delà de `fall_angle` — un choc, un virage trop serré, le pilote qui saute en
 mouvement —, il tombe et reste couché. Un conducteur qui monte dessus à l'arrêt le relève. Sans conducteur, à l'arrêt,

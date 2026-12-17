@@ -10,6 +10,10 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Le glissement latéral qu'une roue rapporte (`WheelReport`, source `wheel.<n>.slip_lat`) est celui de son contact : il
+  comptait la vitesse que les impulsions de suspension du sous-pas donnent au contact et que le pneu annule aussitôt.
+  Sur un deux-roues penché, il valait dix fois le vrai (0,21 rad pour 0,022 à 3 m/s, guidon 0,5 ; T-386). La force du
+  pneu ne change pas (amendement A147).
 - Un contrôleur de véhicule demande si le véhicule a une variable, `VehicleView.hasVariable(nom)`, comme un paramètre :
   la seule façon de le savoir était de rattraper l'exception de `variable`, qui coûtait de 15 à plus de 100 µs et
   faisait couper le contrôleur (`E-1011`).
@@ -46,6 +50,17 @@ Definition of Done (PARTIE 37.3).
   amendement A119, R-614).
 
 ### Ajoute
+
+Deux-roues, tranches 3 et 4 d'ADR-215 (amendements A147 et A148, CAP-19) :
+
+- Exemple livré `axion:example/moto` (R-1790 : neuf exemples), généré par `tools/assets/exemple_moto.py` : une moto de
+  180 kg qui tient par son équilibre déclaré, se penche seule dans ses virages, reste droite sur sa béquille sans
+  pilote, se relève quand on remonte dessus ; posture de pilote `ride`, poids du pilote sur deux commandes (`pitch`).
+  Vérifiée en jeu par les gestes du joueur (T-389), sur une pente au natif (T-391), et par l'essai à deux processus
+  (`prediction.py --moto`).
+- Un deux-roues ne braque plus qu'à 70 % de l'adhérence de ses pneus (R-1101) : au bord de la glissade, un coup de
+  gaz en virage le couchait vers l'intérieur. Les véhicules sans `vehicle.balance` ne changent pas.
+- Le film `runFilmMoto` (`FilmDeLaMoto`) et le gabarit de GameTest `axion:test/plancher_48`.
 
 Poses d'un occupant, tranches 3 et 4 d'ADR-209 (amendements A134 et A135, CAP-80, CAP-101) :
 
