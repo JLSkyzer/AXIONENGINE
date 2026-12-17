@@ -19,7 +19,7 @@ class ViewRigTest {
 
     private static VehicleViews.View poursuite(double distance, double height, double smoothing, double recenter) {
         return new VehicleViews.View("p", VehicleViews.Kind.FOLLOW, -1, VehicleViews.ALL_SEATS, null, distance,
-                height, Double.NaN, smoothing, recenter, 0, 0);
+                height, Double.NaN, smoothing, recenter, 0, 0, VehicleViews.Attitude.LEVEL);
     }
 
     @Test
@@ -126,5 +126,97 @@ class ViewRigTest {
         float[] angles = ViewRig.angles(0, 0, 1);
         assertEquals(0, angles[0], 1e-6);
         assertEquals(90, ViewRig.angles(-1, 0, 0)[0], 1e-4, "l'avant -X : lacet 90");
+    }
+
+    /** ADR-209 D2 : un véhicule à plat dont l'avant regarde au lacet 0, puis penché à droite de {@code bank}. */
+    private static float[] penche(double bank) {
+        return AttachedLookTest.array(AttachedLookTest.seat(0, 0, bank));
+    }
+
+    @Test
+    @DisplayName("T-456 : à plat et à l'arrêt, la poursuite solidaire se pose comme la poursuite à l'horizon tenu")
+    void poursuiteSolidaireAPlat() {
+        VehicleViews.View vue = poursuite(10, 2.5, 200, 1500);
+        ViewRig.Shot tenu = new ViewRig().follow(vue, ORIGINE, 0, ARRET, 4, 0, 0, 16, LIBRE);
+        ViewRig.Tilted solidaire = new ViewRig().followAttached(vue, ORIGINE, penche(0), 4, 0, 0, 16, LIBRE);
+        assertEquals(tenu.x(), solidaire.x(), 1e-4);
+        assertEquals(tenu.y(), solidaire.y(), 1e-4);
+        assertEquals(tenu.z(), solidaire.z(), 1e-4);
+        assertEquals(tenu.yaw(), solidaire.yaw(), 1e-3);
+        assertEquals(tenu.pitch(), solidaire.pitch(), 1e-3);
+        assertEquals(0, solidaire.roll(), 1e-3);
+    }
+
+    @Test
+    @DisplayName("T-456 : penché, la poursuite solidaire reste à sa place dans le repère du véhicule, et penche")
+    void poursuiteSolidairePenchee() {
+        ViewRig.Tilted vue = new ViewRig().followAttached(poursuite(10, 2.5, 0, 1500), ORIGINE, penche(90), 4, 0, 0,
+                16, LIBRE);
+        // Couché sur le flanc droit : le haut du véhicule est à sa droite, -X quand il regarde au lacet 0.
+        assertEquals(-2.5, vue.x(), 1e-4);
+        assertEquals(64, vue.y(), 1e-4);
+        assertEquals(-10, vue.z(), 1e-4);
+        assertTrue(vue.roll() > 45, "la vue penche avec lui : " + vue.roll());
+    }
+
+    @Test
+    @DisplayName("T-456 : en boucle, la poursuite solidaire tourne continûment avec le véhicule")
+    void poursuiteSolidaireEnBoucle() {
+        ViewRig rig = new ViewRig();
+        VehicleViews.View vue = poursuite(10, 2.5, 0, 1500);
+        ViewRig.Tilted avant = null;
+        for (int degres = 0; degres <= 360; degres += 3) {
+            ViewRig.Tilted apres = rig.followAttached(vue, ORIGINE,
+                    AttachedLookTest.array(AttachedLookTest.seat(0, degres, 0)), 4, 0, degres * 16, 16, LIBRE);
+            if (avant != null) {
+                double pas = Math.sqrt(Math.pow(apres.x() - avant.x(), 2) + Math.pow(apres.y() - avant.y(), 2)
+                        + Math.pow(apres.z() - avant.z(), 2));
+                assertEquals(2 * Math.sqrt(100 + 2.5 * 2.5) * Math.sin(Math.toRadians(1.5)), pas, 0.02,
+                        "à " + degres);
+            }
+            avant = apres;
+        }
+    }
+
+    @Test
+    @DisplayName("T-456 : la souris fait tourner la poursuite solidaire autour du véhicule, dans son repère")
+    void poursuiteSolidaireEnOrbite() {
+        ViewRig rig = new ViewRig();
+        VehicleViews.View vue = poursuite(10, 2, 0, 1500);
+        rig.followAttached(vue, ORIGINE, penche(0), 4, 0, 0, 16, LIBRE);
+        ViewRig.Tilted cote = rig.followAttached(vue, ORIGINE, penche(0), 4, 90, 16, 16, LIBRE);
+        assertEquals(10, cote.x(), 1e-4, "comme la poursuite à l'horizon tenu");
+        assertEquals(90, cote.yaw(), 1e-3);
+    }
+
+    @Test
+    @DisplayName("T-456 : la poursuite solidaire lisse l'assiette qu'elle suit sur smoothing_ms")
+    void poursuiteSolidaireLissee() {
+        ViewRig rig = new ViewRig();
+        VehicleViews.View vue = poursuite(10, 2, 200, 1500);
+        rig.followAttached(vue, ORIGINE, penche(0), 4, 0, 0, 16, LIBRE);
+        ViewRig.Tilted premiere = rig.followAttached(vue, ORIGINE, penche(60), 4, 0, 16, 16, LIBRE);
+        assertTrue(premiere.roll() > 0 && premiere.roll() < 15, "un premier pas : " + premiere.roll());
+        ViewRig.Tilted ensuite = premiere;
+        for (int i = 2; i < 200; i++) {
+            ensuite = rig.followAttached(vue, ORIGINE, penche(60), 4, 0, 16 * i, 16, LIBRE);
+        }
+        assertTrue(ensuite.roll() > 55, "puis il rejoint le véhicule : " + ensuite.roll());
+    }
+
+    @Test
+    @DisplayName("T-456 : en vue solidaire, l'œil s'incline avec le siège ; déclaré, il reste dans son repère")
+    void oeilSolidaire() {
+        float[] couche = penche(90);
+        SeatPlacement.Pose siege = new SeatPlacement.Pose(1, 64, 3, couche);
+        double[] minecraft = {1, 65.6, 3};
+        double[] incline = ViewRig.attachedEye(Seating.Occupant.DEFAULT, siege, minecraft);
+        assertArrayEquals(new double[] {-0.6, 64, 3}, incline, 1e-5, "la tête part du côté du haut du siège");
+        double[] aPlat = ViewRig.attachedEye(Seating.Occupant.DEFAULT, new SeatPlacement.Pose(1, 64, 3, penche(0)),
+                minecraft);
+        assertArrayEquals(minecraft, aPlat, 1e-5, "à plat, l'œil de Minecraft");
+        double[] declare = ViewRig.attachedEye(
+                new Seating.Occupant(Seating.Pose.SIT, 0.5f, new float[] {0, 0.75f, 0}), siege, minecraft);
+        assertArrayEquals(new double[] {0.25, 64, 3}, declare, 1e-5);
     }
 }

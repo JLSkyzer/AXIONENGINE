@@ -32,7 +32,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
-| [ADR-220](ADR-220.md) | Ce qu'un mod tiers demande à l'API : milieu, transfert, lecture et vitesses, corps statiques | 2026-12-17 | accepté le 2026-12-17 par l'auteur du projet (découpage proposé |
+| [ADR-220](ADR-220.md) | Ce qu'un mod tiers demande à l'API : milieu, transfert, lecture et vitesses, corps statiques | 2026-12-17 | accepté le 2026-12-17 par l'auteur du projet (découpage proposé, puis « je valide ») |
 | [ADR-219](ADR-219.md) | Les marcheurs : des pattes déclarées, posées au sol, pilotées et prédites (CAP-64) | 2026-12-17 | proposé |
 | [ADR-218](ADR-218.md) | Les véhicules sur rails : blocs de Minecraft, courbes du modèle, inversions (CAP-19) | 2026-12-17 | proposé |
 | [ADR-217](ADR-217.md) | Les chenilles et la charge portée (CAP-61, CAP-34) | 2026-12-17 | proposé |
@@ -41,7 +41,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 | [ADR-214](ADR-214.md) | L'air : surfaces portantes et gouvernes, hélices et rotors, plus léger que l'air, vent et environnement (CAP-17, CAP-63, CAP-83, CAP-89 à CAP-93, CAP-95, CAP-96, CAP-98) | 2026-12-17 | proposé |
 | [ADR-213](ADR-213.md) | L'eau : flottaison continue, hélice, safran, ballasts (CAP-18, CAP-62) | 2026-12-17 | proposé |
 | [ADR-212](ADR-212.md) | Charger la trajectoire d'un véhicule piloté, et voler sans terrain (CAP-35, CAP-112) | 2026-12-17 | proposé |
-| [ADR-209](ADR-209.md) | L'assiette vue : vues et occupants penchés avec le véhicule, posture de pilote (CAP-80, CAP-101) | 2026-12-17 | proposé |
+| [ADR-209](ADR-209.md) | L'assiette vue : vues et occupants penchés avec le véhicule, posture de pilote (CAP-80, CAP-101) | 2026-12-17 | accepté (choix recommandés, sous l'autonomie donnée par Killian) |
 | [ADR-208](ADR-208.md) | Les entrées de pilotage : axes progressifs, tangage, roulis et lacet, regard (CAP-60, CAP-81, CAP-17) | 2026-12-17 | accepté (accord général) |
 | [ADR-204](ADR-204.md) | Le véhicule sans roues : déclaré, propulsé, lisible, poussé sur un corps nommé (CAP-17, CAP-79, CAP-11) | 2026-12-12 | accepté |
 | [ADR-189](ADR-189.md) | L'échelle d'une instance, par commande et par API (CAP-34) | 2026-12-02 | accepté |

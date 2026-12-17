@@ -18,6 +18,12 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Vue solidaire, tranche 1 d'ADR-209 (amendement A118, CAP-80) :
+
+- **Assiette d'une vue** : une caméra déclare `attitude` au schéma 15 — `level` (défaut, comme avant) ou `attached` : la
+  tête du joueur penche avec son siège, tonneau et boucle compris ; la visée reste au centre de l'écran. Sans Mixin.
+- **Confort** : l'option client `camera.level_horizon` tient l'horizon sur toutes les vues.
+
 Clôture d'ADR-208 (amendement A115) :
 
 - **Nom d'un axe traduisible** : `seats[].axes[].label`, clé de langue affichée à la montée à la place du nom.

@@ -21,7 +21,8 @@ import org.joml.Vector3f;
  * comme avant, et rien de ce qui part au serveur ne vient d'ici.
  *
  * <p>Le joueur local tourne aussi avec l'assembly, d'image en image, comme le fait {@code Entity.turn} avec la
- * souris : son regard, sa tête et son corps gardent leur angle par rapport au véhicule. Les autres joueurs
+ * souris : son regard, sa tête et son corps gardent leur angle par rapport au véhicule. En vue solidaire (ADR-209 D2),
+ * {@link VehicleCamera} le tourne avec la rotation entière de son siège, à sa place. Les autres joueurs
  * tournent chez eux et arrivent tournés ; les tourner ici les tournerait deux fois.
  */
 final class SeatedPassengers {
@@ -89,7 +90,9 @@ final class SeatedPassengers {
         }
         float delta = Mth.wrapDegrees(yaw - lastYaw);
         lastYaw = yaw;
-        turn(player, delta);
+        if (!VehicleCamera.attached()) {
+            turn(player, delta);
+        }
     }
 
     /** Tourne le joueur, sa tête et son corps, de {@code delta} degrés, comme le fait la souris. */

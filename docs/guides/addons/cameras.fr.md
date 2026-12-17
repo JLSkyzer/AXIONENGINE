@@ -59,6 +59,7 @@ Trois sortes de vues :
 | `recenter_ms` | `follow` | le temps sans souris avant de revenir derrière (1 500 sans) | 0 à 5 000 |
 | `node` | `fixed` | le node du modèle où se pose la caméra | un node du modèle |
 | `look` | `cockpit`, `fixed` | de combien le regard tourne : `yaw` de chaque côté, `pitch` en haut et en bas, en degrés | 0 à 180 |
+| `attitude` | toutes | `level` (l'horizon reste tenu, sans rien écrire) ou `attached` (la vue suit roulis et tangage) ; schéma 15 | — |
 
 Sans `look`, le regard est libre au cockpit et figé sur une vue fixe. Seize vues au plus. En jeu,
 `/axion defs info <ta fiche>` liste les vues et le tableau de bord qu'AXION a retenus.
@@ -73,6 +74,26 @@ Le builder Java a les mêmes champs, générés depuis le même schéma :
 ```java
 .camera("loin", "follow", c -> c.distance(9.0).height(2.5))
 ```
+
+### Horizon tenu ou solidaire
+
+Par défaut, une vue garde l'horizon : le véhicule penche, le monde reste droit. Pour un avion, un bateau ou un grand huit,
+une vue **solidaire** (`attitude: attached`, schéma 15) suit le roulis et le tangage : la tête du joueur penche avec son
+siège, jusqu'au tonneau et à la boucle.
+
+```json
+"cameras": [
+  { "name": "horizon", "kind": "cockpit" },
+  { "name": "solidaire", "kind": "cockpit", "attitude": "attached" },
+  { "name": "dehors", "kind": "follow", "attitude": "attached", "distance": 6, "height": 2 }
+]
+```
+
+- Au cockpit, le regard se tient **dans le repère du siège** : la souris le tourne par rapport au véhicule, la visée reste
+  au centre de l'écran, et `look` le borne.
+- Une poursuite solidaire se tient dans le repère du véhicule : sur le toit, la caméra passe dessous.
+- Une vue `fixed` suit aussi le roulis de son node.
+- Le joueur peut tout tenir à l'horizon (section 7).
 
 ## 3. Poser une caméra sur ton modèle, dans Blender
 
@@ -277,6 +298,7 @@ Le joueur garde la main sur ce qu'il voit, dans la section `[hud]` d'`axion-clie
 | `hud.dashboard` | `false` masque tout le tableau de bord, le tien compris |
 | `hud.dashboard_scale` | son échelle, de 0,5 à 2 |
 | `hud.speed_unit` | `kmh` ou `mph` pour la vitesse du tableau par défaut |
+| `camera.level_horizon` | `true` tient l'horizon sur toutes les vues, les solidaires comprises (section `[camera]`) |
 
 **F1** masque le tableau de bord avec le reste de l'interface. Ces options se rechargent sans redémarrer.
 

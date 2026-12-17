@@ -796,6 +796,13 @@ pub const CLIENT: &[ConfigOption] = &[
         "Temps qu'un widget du tableau de bord peut prendre à chaque image, en nanosecondes ; vingt dépassements ou exceptions de suite le désactivent pour la session.",
     ))
     .en("Time a dashboard widget may take each frame, in nanoseconds; twenty overruns or exceptions in a row disable it for the session."),
+    // [camera] — ADR-209 D1 : le confort du joueur passe avant l'assiette que les vues déclarent.
+    hot(b(
+        "camera.level_horizon",
+        false,
+        "Tient l'horizon sur toutes les vues de véhicule, celles qui le déclarent solidaire comprises.",
+    ))
+    .en("Keeps the horizon level on every vehicle view, including those declared attached."),
     // [debug]
     hot(b(
         "debug.gl",

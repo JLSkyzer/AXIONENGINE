@@ -103,6 +103,21 @@ class VehicleViewsTest {
     }
 
     @Test
+    @DisplayName("ADR-209 D1 : chaque vue a son assiette, à l'horizon tenu sans le champ, comme les vues par défaut")
+    void assiette() {
+        VehicleViews views = compiler("{\"schema\": 15, \"asset\": \"m:a.glb\", \"kind\": \"rigid_object\", " + SIEGES
+                + ", \"cameras\": ["
+                + "{\"name\": \"pilote\", \"kind\": \"cockpit\", \"attitude\": \"attached\"},"
+                + "{\"name\": \"loin\", \"kind\": \"follow\", \"attitude\": \"level\"},"
+                + "{\"name\": \"capot\", \"kind\": \"fixed\", \"node\": \"cam\"}]}").views();
+        assertEquals(List.of(VehicleViews.Attitude.ATTACHED, VehicleViews.Attitude.LEVEL, VehicleViews.Attitude.LEVEL),
+                views.views().stream().map(VehicleViews.View::attitude).toList());
+        VehicleViews defauts = compiler("{\"schema\": 15, \"asset\": \"m:a.glb\", \"kind\": \"rigid_object\", "
+                + SIEGES + "}").views();
+        assertTrue(defauts.views().stream().allMatch(view -> view.attitude() == VehicleViews.Attitude.LEVEL));
+    }
+
+    @Test
     @DisplayName("D1 : une vue fixe sans bornes de regard est figée")
     void fixeFigee() {
         VehicleViews views = compiler("{\"schema\": 5, \"asset\": \"m:a.glb\", \"kind\": \"rigid_object\", " + SIEGES

@@ -47,6 +47,14 @@ public record VehicleViews(List<View> views) {
         }
     }
 
+    /** Comment une vue suit l'assiette du véhicule (ADR-209 D1, {@code attitude}). */
+    public enum Attitude {
+        /** L'horizon tenu : la vue suit le lacet seul. */
+        LEVEL,
+        /** Solidaire : la vue suit aussi le roulis et le tangage. */
+        ATTACHED
+    }
+
     /**
      * Une vue.
      *
@@ -62,9 +70,10 @@ public record VehicleViews(List<View> views) {
      * @param recenterMs le temps sans mouvement de souris après lequel une poursuite revient derrière
      * @param lookYaw de combien le regard tourne de part et d'autre, en degrés ; 0 : figé
      * @param lookPitch de combien il monte et descend, en degrés
+     * @param attitude comment elle suit le roulis et le tangage
      */
     public record View(String name, Kind kind, int node, long seats, float[] eye, double distance, double height,
-            double fov, double smoothingMs, double recenterMs, double lookYaw, double lookPitch) {
+            double fov, double smoothingMs, double recenterMs, double lookYaw, double lookPitch, Attitude attitude) {
 
         /** Copie l'œil. */
         public View {
@@ -97,9 +106,9 @@ public record VehicleViews(List<View> views) {
         if (!(root.get("cameras") instanceof JsonArray cameras)) {
             return new VehicleViews(List.of(
                     new View("cockpit", Kind.COCKPIT, -1, ALL_SEATS, null, Double.NaN, Double.NaN, Double.NaN,
-                            DEFAULT_SMOOTHING_MS, DEFAULT_RECENTER_MS, 180, 90),
+                            DEFAULT_SMOOTHING_MS, DEFAULT_RECENTER_MS, 180, 90, Attitude.LEVEL),
                     new View("poursuite", Kind.FOLLOW, -1, ALL_SEATS, null, Double.NaN, Double.NaN, Double.NaN,
-                            DEFAULT_SMOOTHING_MS, DEFAULT_RECENTER_MS, 0, 0)));
+                            DEFAULT_SMOOTHING_MS, DEFAULT_RECENTER_MS, 0, 0, Attitude.LEVEL)));
         }
         List<View> views = new ArrayList<>();
         for (int index = 0; index < cameras.size(); index++) {
@@ -137,9 +146,15 @@ public record VehicleViews(List<View> views) {
             views.add(new View(camera.get("name").getAsString(), kind, node, seats, eye,
                     number(camera, "distance", Double.NaN), number(camera, "height", Double.NaN),
                     number(camera, "fov", Double.NaN), number(camera, "smoothing_ms", DEFAULT_SMOOTHING_MS),
-                    number(camera, "recenter_ms", DEFAULT_RECENTER_MS), lookYaw, lookPitch));
+                    number(camera, "recenter_ms", DEFAULT_RECENTER_MS), lookYaw, lookPitch, attitude(camera)));
         }
         return new VehicleViews(views);
+    }
+
+    /** L'assiette que la vue déclare (schéma 15) ; l'horizon tenu sans le champ. */
+    private static Attitude attitude(JsonObject camera) {
+        return camera.get("attitude") instanceof com.google.gson.JsonPrimitive declared
+                && declared.getAsString().equals("attached") ? Attitude.ATTACHED : Attitude.LEVEL;
     }
 
     private static double number(JsonObject object, String key, double absent) {

@@ -58,6 +58,7 @@ Three kinds of view:
 | `recenter_ms` | `follow` | time without mouse movement before swinging back behind (1,500 without it) | 0 to 5,000 |
 | `node` | `fixed` | the model node the camera sits on | a node of the model |
 | `look` | `cockpit`, `fixed` | how far the gaze turns: `yaw` to each side, `pitch` up and down, in degrees | 0 to 180 |
+| `attitude` | all | `level` (the horizon stays level, the default) or `attached` (the view follows roll and pitch); schema 15 | — |
 
 Without `look`, the gaze is free in the cockpit and fixed on a fixed view. Sixteen views at most. In game,
 `/axion defs info <your definition>` lists the views and the dashboard AXION kept.
@@ -72,6 +73,26 @@ The Java builder has the same fields, generated from the same schema:
 ```java
 .camera("loin", "follow", c -> c.distance(9.0).height(2.5))
 ```
+
+### Level horizon or attached
+
+By default, a view keeps the horizon level: the vehicle leans, the world stays upright. For a plane, a boat or a roller
+coaster, an **attached** view (`attitude: attached`, schema 15) follows roll and pitch: the player's head leans with their
+seat, through a barrel roll or a loop.
+
+```json
+"cameras": [
+  { "name": "horizon", "kind": "cockpit" },
+  { "name": "solidaire", "kind": "cockpit", "attitude": "attached" },
+  { "name": "outside", "kind": "follow", "attitude": "attached", "distance": 6, "height": 2 }
+]
+```
+
+- In the cockpit, the gaze is held **in the seat's frame**: the mouse turns it relative to the vehicle, aiming stays at
+  the centre of the screen, and `look` bounds it.
+- An attached follow view lives in the vehicle's frame: upside down, the camera goes underneath.
+- A `fixed` view also follows its node's roll.
+- The player can keep everything level (section 7).
 
 ## 3. Place a camera on your model, in Blender
 
@@ -275,6 +296,7 @@ The player keeps control of what they see, in the `[hud]` section of `axion-clie
 | `hud.dashboard` | `false` hides the whole dashboard, yours included |
 | `hud.dashboard_scale` | its scale, from 0.5 to 2 |
 | `hud.speed_unit` | `kmh` or `mph` for the default dashboard's speed |
+| `camera.level_horizon` | `true` keeps the horizon level on every view, attached ones included (`[camera]` section) |
 
 **F1** hides the dashboard with the rest of the GUI. These options reload without a restart.
 

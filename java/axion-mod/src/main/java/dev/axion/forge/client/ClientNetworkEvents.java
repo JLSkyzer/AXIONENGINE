@@ -71,6 +71,7 @@ public final class ClientNetworkEvents {
         if (event.phase == TickEvent.Phase.END) {
             // ADR-208 D4 : la vue que la souris tournera avant la prochaine image.
             SeatAim.keep(Minecraft.getInstance());
+            VehicleCamera.afterFrame(Minecraft.getInstance());
         }
     }
 
@@ -106,20 +107,24 @@ public final class ClientNetworkEvents {
      * Une image commence, avant le rendu du monde : l'horloge de rendu de 21.7 note son heure, à laquelle
      * toutes ses passes se datent, et la pause d'un monde solo, qui suspend aussi son serveur. Puis les
      * passagers des assemblies sont posés à leur siège de cette image, avant que la caméra ne se place. Un siège qui
-     * suit la souris la reprend d'abord à la vue, et le regard se lit une fois les passagers posés (ADR-208 D4).
+     * suit la souris la reprend d'abord à la vue, et le regard se lit une fois les passagers posés (ADR-208 D4) et,
+     * en vue solidaire, le joueur tourné avec son siège (ADR-209 D2).
      */
     @SubscribeEvent
     public static void onRenderTick(TickEvent.RenderTickEvent event) {
         if (event.phase == TickEvent.Phase.START) {
             Minecraft minecraft = Minecraft.getInstance();
             ClientSnapshots.onFrame(System.nanoTime(), minecraft.isPaused());
+            VehicleCamera.beforeFrame(minecraft);
             SeatAim.takeMouse(minecraft);
             SeatedPassengers.onFrame(minecraft, event.renderTickTime);
+            VehicleCamera.onFrame(minecraft, event.renderTickTime);
             SeatAim.aim(minecraft, event.renderTickTime);
             CarriedPlayer.onFrame(minecraft, event.renderTickTime);
             CarriedOthers.onFrame(minecraft, event.renderTickTime);
         } else {
             SeatAim.keep(Minecraft.getInstance());
+            VehicleCamera.afterFrame(Minecraft.getInstance());
         }
     }
 }

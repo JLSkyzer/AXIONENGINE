@@ -485,6 +485,18 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmAssiette {
+            // ADR-209, tranche 1 : la vue solidaire (FilmDeLAssiette). Un buggy fige, penche, mene par le film : horizon
+            // tenu, vue solidaire, souris, tonneau, boucle, verticale, poursuite, camera.level_horizon ; juge a la matrice
+            // de vue de chaque image (axion-film/termine.json).
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-assiette')
+            property 'axion.film', 'assiette'
+            property 'axion.souris.libre', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmVues {
             // ADR-170, tranche 7b : la scene du film du vehicule, filmee par la camera de vehicule elle-meme (F5).
             parent minecraft.runs.client
@@ -1263,6 +1275,8 @@ tasks.named('test', Test).configure {
     systemProperty 'axion.schema13.file', rootProject.file('docs/schema/definition-13.json').absolutePath
     // Le schema 14 (ADR-208) : les axes d'un siege.
     systemProperty 'axion.schema14.file', rootProject.file('docs/schema/definition-14.json').absolutePath
+    // Le schema 15 (ADR-209) : l'assiette d'une vue.
+    systemProperty 'axion.schema15.file', rootProject.file('docs/schema/definition-15.json').absolutePath
     systemProperty 'axion.repo.dir', rootProject.projectDir.absolutePath
     // Les schemas publies (definition, persistence-5.md) sont lus par les tests : declares en
     // entree, un document modifie seul relance les tests au lieu de les laisser a jour.

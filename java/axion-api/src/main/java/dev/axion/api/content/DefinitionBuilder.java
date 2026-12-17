@@ -1,5 +1,5 @@
 // Fichier généré par `cargo run -p axion-codegen --bin gen_definition_builder` depuis
-// docs/schema/definition-14.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
+// docs/schema/definition-15.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
 // parite_builder échoue s'il diverge du schéma.
 package dev.axion.api.content;
 
@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 14, dont il est généré.
+ * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 15, dont il est généré.
  *
  * <p>Il produit le même document qu'un fichier JSON : {@link #build()} rend un {@link DefinitionDocument}
  * que {@link ContentRegistrar#register} enregistre, que le même schéma valide au chargement et dont
@@ -35,7 +35,7 @@ import java.util.function.Consumer;
 public final class DefinitionBuilder {
 
     /** La version du schéma que ce builder écrit dans le champ {@code schema}. */
-    public static final int SCHEMA = 14;
+    public static final int SCHEMA = 15;
 
     private final Map<String, Object> values = new LinkedHashMap<>();
 
@@ -1427,6 +1427,17 @@ public final class DefinitionBuilder {
 
         private Camera(Map<String, Object> values) {
             this.values = values;
+        }
+
+        /**
+         * {@code cameras[].attitude} : parmi {@code level}, {@code attached}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Camera attitude(String value) {
+            values.put("attitude", Objects.requireNonNull(value, "attitude"));
+            return this;
         }
 
         /**

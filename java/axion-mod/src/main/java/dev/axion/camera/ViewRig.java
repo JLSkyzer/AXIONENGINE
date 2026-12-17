@@ -9,6 +9,9 @@ import dev.axion.seat.SeatPlacement;
  * active. Logique pure, sans Minecraft : les angles suivent la convention de Minecraft — le lacet en degrés, l'avant
  * {@code (-sin lacet, 0, cos lacet)}, le tangage positif vers le bas.
  *
+ * <p>Une vue solidaire (ADR-209 D2) suit en plus le roulis et le tangage : sa prise porte un roulis, et la poursuite s'y
+ * tient dans le repère du véhicule.
+ *
  * <p>Une instance par joueur local : la poursuite garde sa direction lissée et son orbite d'une image à l'autre.
  */
 public final class ViewRig {
@@ -55,6 +58,20 @@ public final class ViewRig {
      */
     public record Shot(double x, double y, double z, float yaw, float pitch) {}
 
+    /**
+     * Une prise de vue solidaire (ADR-209 D2).
+     *
+     * @param x la position de la caméra
+     * @param y la position de la caméra
+     * @param z la position de la caméra
+     * @param yaw son lacet, en degrés
+     * @param pitch son tangage, en degrés
+     * @param roll son roulis, en degrés, positif à droite
+     */
+    public record Tilted(double x, double y, double z, float yaw, float pitch, float roll) {}
+
+    /** L'assiette lissée d'une poursuite solidaire, {@code (x, y, z, w)} ; {@code null} : à prendre. */
+    private float[] attitude;
     private boolean ready;
     private double dirX;
     private double dirZ;
@@ -65,6 +82,7 @@ public final class ViewRig {
     /** Oublie la poursuite : la prochaine image repart du cap du véhicule. */
     public void reset() {
         ready = false;
+        attitude = null;
         orbit = 0;
         lastRelative = Double.NaN;
         lastMouseMillis = Double.NEGATIVE_INFINITY;
@@ -112,7 +130,50 @@ public final class ViewRig {
                 dirZ /= norm;
             }
         }
-        // L'orbite suit la souris ; sans elle depuis recenter_ms, elle revient derrière.
+        double turn = Math.toRadians(orbit(view, relativeYaw, nowMillis, dtMillis));
+        // Le lacet tourne l'avant (-sin, cos) : le même sens que la souris.
+        double camX = dirX * Math.cos(turn) - dirZ * Math.sin(turn);
+        double camZ = dirX * Math.sin(turn) + dirZ * Math.cos(turn);
+        double distance = distance(view, size);
+        double[] focus = {target[0], target[1] + FOCUS_HEIGHT, target[2]};
+        double[] wanted = {target[0] - camX * distance, target[1] + height(view, size), target[2] - camZ * distance};
+        double[] at = clipped(focus, wanted, clip);
+        return lookAt(at[0], at[1], at[2], focus);
+    }
+
+    /**
+     * {@return la prise de vue d'une poursuite solidaire (ADR-209 D2)} La caméra se tient dans le repère du véhicule —
+     * derrière son avant, à sa hauteur le long de son haut — et regarde le point au-dessus de sa pose, la tête droite
+     * dans ce repère. Son assiette se lisse sur {@code smoothing_ms} ; la vitesse ne la dirige pas. La souris la fait
+     * tourner autour du véhicule, comme la poursuite à l'horizon tenu.
+     *
+     * @param view la vue
+     * @param target la pose du véhicule à l'image
+     * @param vehicle sa rotation {@code (x, y, z, w)}
+     * @param size la plus grande dimension horizontale de son emprise, en mètres
+     * @param relativeYaw le lacet du regard du joueur dans son siège, en degrés : la souris
+     * @param nowMillis l'heure de l'image, en millisecondes
+     * @param dtMillis le temps depuis l'image précédente
+     * @param clip le monde, pour ne pas passer derrière un bloc
+     */
+    public Tilted followAttached(VehicleViews.View view, double[] target, float[] vehicle, double size,
+            double relativeYaw, double nowMillis, double dtMillis, Clip clip) {
+        smooth(vehicle, view.smoothingMs(), dtMillis);
+        double turn = Math.toRadians(orbit(view, relativeYaw, nowMillis, dtMillis));
+        double distance = distance(view, size);
+        // Dans le repère du véhicule, l'avant -Z et la droite +X : une orbite positive tourne le regard à droite.
+        float[] back = {(float) (-Math.sin(turn) * distance), (float) height(view, size),
+            (float) (Math.cos(turn) * distance)};
+        double[] focus = transform(target, attitude, new float[] {0, (float) FOCUS_HEIGHT, 0});
+        double[] at = clipped(focus, transform(target, attitude, back), clip);
+        float[] toFocus = angles(-back[0], FOCUS_HEIGHT - back[1], -back[2]);
+        // angles() donne le lacet de Minecraft, mesuré depuis +Z ; dans le véhicule, l'avant est -Z.
+        AttachedLook.Angles looking = AttachedLook.compose(attitude, toFocus[0] - 180, toFocus[1]);
+        return new Tilted(at[0], at[1], at[2], looking.yaw(), looking.pitch(), looking.roll());
+    }
+
+    /** L'orbite suit la souris ; sans elle depuis recenter_ms, elle revient derrière. */
+    private double orbit(VehicleViews.View view, double relativeYaw, double nowMillis, double dtMillis) {
         if (!Double.isNaN(lastRelative)) {
             double delta = wrap(relativeYaw - lastRelative);
             if (Math.abs(delta) > 1e-3) {
@@ -124,22 +185,65 @@ public final class ViewRig {
         if (nowMillis - lastMouseMillis > view.recenterMs()) {
             orbit *= Math.exp(-Math.max(0, dtMillis) / RECENTER_TAU_MS);
         }
-        double turn = Math.toRadians(orbit);
-        // Le lacet tourne l'avant (-sin, cos) : le même sens que la souris.
-        double camX = dirX * Math.cos(turn) - dirZ * Math.sin(turn);
-        double camZ = dirX * Math.sin(turn) + dirZ * Math.cos(turn);
-        double distance = Double.isNaN(view.distance()) ? FOLLOW_BASE + FOLLOW_PER_SIZE * size : view.distance();
-        double height = Double.isNaN(view.height()) ? HEIGHT_BASE + HEIGHT_PER_SIZE * size : view.height();
-        double[] focus = {target[0], target[1] + FOCUS_HEIGHT, target[2]};
-        double[] wanted = {target[0] - camX * distance, target[1] + height, target[2] - camZ * distance};
+        return orbit;
+    }
+
+    /** Rapproche l'assiette lissée de celle du véhicule, par le plus court chemin. */
+    private void smooth(float[] vehicle, double smoothingMs, double dtMillis) {
+        if (attitude == null) {
+            attitude = vehicle.clone();
+            return;
+        }
+        double alpha = smoothingMs <= 0 ? 1 : 1 - Math.exp(-Math.max(0, dtMillis) / smoothingMs);
+        double dot = attitude[0] * vehicle[0] + attitude[1] * vehicle[1] + attitude[2] * vehicle[2]
+                + attitude[3] * vehicle[3];
+        double sign = dot < 0 ? -1 : 1;
+        double[] mixed = new double[4];
+        double norm = 0;
+        for (int axis = 0; axis < 4; axis++) {
+            mixed[axis] = attitude[axis] + (sign * vehicle[axis] - attitude[axis]) * alpha;
+            norm += mixed[axis] * mixed[axis];
+        }
+        for (int axis = 0; axis < 4; axis++) {
+            attitude[axis] = (float) (mixed[axis] / Math.sqrt(norm));
+        }
+    }
+
+    private static double distance(VehicleViews.View view, double size) {
+        return Double.isNaN(view.distance()) ? FOLLOW_BASE + FOLLOW_PER_SIZE * size : view.distance();
+    }
+
+    private static double height(VehicleViews.View view, double size) {
+        return Double.isNaN(view.height()) ? HEIGHT_BASE + HEIGHT_PER_SIZE * size : view.height();
+    }
+
+    /** {@return la position voulue, rapprochée du point visé par le premier bloc entre les deux} */
+    private static double[] clipped(double[] focus, double[] wanted, Clip clip) {
         double free = Math.max(0, Math.min(1, clip.free(focus, wanted)));
         double length = Math.sqrt(square(wanted[0] - focus[0]) + square(wanted[1] - focus[1])
                 + square(wanted[2] - focus[2]));
         double kept = free >= 1 ? 1 : Math.max(0, free - CLIP_MARGIN / Math.max(length, 1e-6));
-        double x = focus[0] + (wanted[0] - focus[0]) * kept;
-        double y = focus[1] + (wanted[1] - focus[1]) * kept;
-        double z = focus[2] + (wanted[2] - focus[2]) * kept;
-        return lookAt(x, y, z, focus);
+        return new double[] {focus[0] + (wanted[0] - focus[0]) * kept, focus[1] + (wanted[1] - focus[1]) * kept,
+            focus[2] + (wanted[2] - focus[2]) * kept};
+    }
+
+    /**
+     * {@return l'œil d'un occupant en vue solidaire (ADR-209 D2)} Celui que son siège déclare, dans son repère ; sinon
+     * l'écart de l'œil de Minecraft au point du siège, à l'échelle, incliné avec le siège. À plat, c'est
+     * {@link #occupantEye}.
+     *
+     * @param occupant ce que le siège règle
+     * @param seat la pose monde du siège
+     * @param vanilla l'œil de Minecraft, dans le repère du monde
+     */
+    public static double[] attachedEye(Seating.Occupant occupant, SeatPlacement.Pose seat, double[] vanilla) {
+        double[] origin = {seat.x(), seat.y(), seat.z()};
+        if (occupant.eye() != null) {
+            return transform(origin, seat.rotation(), occupant.eye());
+        }
+        double scale = occupant.scale();
+        return transform(origin, seat.rotation(), new float[] {(float) ((vanilla[0] - origin[0]) * scale),
+            (float) ((vanilla[1] - origin[1]) * scale), (float) ((vanilla[2] - origin[2]) * scale)});
     }
 
     /**

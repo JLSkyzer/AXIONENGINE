@@ -331,6 +331,12 @@ alors ignorée (R-1830).
 | `speed_unit` | chaîne | `"kmh"` | `kmh \| mph` | oui | non | Unité de la vitesse affichée par le tableau de bord. |
 | `widget_budget_ns` | entier | `200000` | `10000..5000000` | oui | non | Temps qu'un widget du tableau de bord peut prendre à chaque image, en nanosecondes ; vingt dépassements ou exceptions de suite le désactivent pour la session. |
 
+### `[camera]`
+
+| Option | Type | Défaut | Domaine | Chaud | Serveur | Description |
+|---|---|---|---|---|---|---|
+| `level_horizon` | booléen | `false` | `true \| false` | oui | non | Tient l'horizon sur toutes les vues de véhicule, celles qui le déclarent solidaire comprises. |
+
 ### `[debug]`
 
 | Option | Type | Défaut | Domaine | Chaud | Serveur | Description |

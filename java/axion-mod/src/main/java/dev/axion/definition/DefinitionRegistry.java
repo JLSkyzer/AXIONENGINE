@@ -95,6 +95,9 @@ public final class DefinitionRegistry {
     /** Schéma 14 (ADR-208) : les axes de pilotage d'un siège, {@code seats[].axes}, et la source {@code input}. */
     public static final int SCHEMA_FOURTEEN = 14;
 
+    /** Schéma 15 (ADR-209) : l'assiette d'une vue, {@code cameras[].attitude}. */
+    public static final int SCHEMA_FIFTEEN = 15;
+
     /** Espace de noms d'une {@code ResourceLocation}. */
     static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
 
@@ -628,13 +631,14 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_ELEVEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_TWELVE)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_THIRTEEN)) != 0
-                && number.compareTo(BigDecimal.valueOf(SCHEMA_FOURTEEN)) != 0) {
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_FOURTEEN)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_FIFTEEN)) != 0) {
             throw DefinitionException.unknownSchema(
                     "$.schema", "version " + number.toPlainString() + " inconnue, seules "
                             + SCHEMA + ", " + SCHEMA_TWO + ", " + SCHEMA_THREE + ", " + SCHEMA_FOUR + ", " + SCHEMA_FIVE
                             + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
                             + ", " + SCHEMA_TEN + ", " + SCHEMA_ELEVEN + ", " + SCHEMA_TWELVE + ", "
-                            + SCHEMA_THIRTEEN + " et " + SCHEMA_FOURTEEN + " sont lues");
+                            + SCHEMA_THIRTEEN + ", " + SCHEMA_FOURTEEN + " et " + SCHEMA_FIFTEEN + " sont lues");
         }
         return number.intValueExact();
     }

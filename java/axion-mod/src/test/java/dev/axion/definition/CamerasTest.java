@@ -114,4 +114,17 @@ class CamerasTest {
         assertTrue(refus(5, "\"dashboard\": {\"widgets\": [\"compte_tours\"]}")
                 .startsWith("$.dashboard.widgets[0]"), "un widget se nomme <mod>:<nom>");
     }
+
+    @Test
+    @DisplayName("T-457 : au schéma 15, chaque sorte de vue prend une assiette ; avant, le champ est refusé et nommé")
+    void assiette() {
+        String vues = "\"cameras\": ["
+                + "{\"name\": \"pilote\", \"kind\": \"cockpit\", \"attitude\": \"attached\"},"
+                + "{\"name\": \"loin\", \"kind\": \"follow\", \"attitude\": \"attached\"},"
+                + "{\"name\": \"capot\", \"kind\": \"fixed\", \"node\": \"cam\", \"attitude\": \"level\"}]";
+        assertDoesNotThrow(() -> lire(15, vues));
+        assertTrue(refus(14, vues).startsWith("$.cameras[0].attitude : "), refus(14, vues));
+        assertTrue(refus(15, "\"cameras\": [{\"name\": \"pilote\", \"kind\": \"cockpit\","
+                + " \"attitude\": \"penchee\"}]").startsWith("$.cameras[0].attitude : "));
+    }
 }

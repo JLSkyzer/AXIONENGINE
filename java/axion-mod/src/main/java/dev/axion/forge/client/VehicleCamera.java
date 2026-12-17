@@ -1,9 +1,11 @@
 package dev.axion.forge.client;
 
 import dev.axion.AxionMod;
+import dev.axion.camera.AttachedLook;
 import dev.axion.camera.ViewRig;
 import dev.axion.definition.Seating;
 import dev.axion.definition.VehicleViews;
+import dev.axion.forge.AuthoritativeThread;
 import dev.axion.forge.AxionEntity;
 import dev.axion.seat.SeatPlacement;
 import java.lang.reflect.Method;
@@ -20,6 +22,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.event.TickEvent;
@@ -44,6 +47,9 @@ import org.slf4j.LoggerFactory;
  *       personne de Minecraft ; le journal le dit une fois.</li>
  *   <li>Un autre mod qui pose la caméra après AXION l'emporte : la vue AXION s'abandonne pour la session, et le journal
  *       le dit une fois (R-1912).</li>
+ *   <li>Vue solidaire (ADR-209 D2, {@code attitude: attached}, sauf {@code camera.level_horizon}) : au début de l'image,
+ *       le lacet et le tangage du joueur tournent avec son siège, avant la visée ; la caméra n'ajoute que le roulis. Le
+ *       regard se tient dans le repère du siège ({@link AttachedLook}).</li>
  * </ul>
  */
 @Mod.EventBusSubscriber(modid = AxionMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
@@ -57,6 +63,12 @@ public final class VehicleCamera {
     /** La vue choisie, par definition et par siège, le temps de la session (D2). */
     private static final Map<String, Integer> chosen = new HashMap<>();
     private static final ViewRig rig = new ViewRig();
+    /** Le regard de la vue solidaire, dans le repère du siège. */
+    private static final AttachedLook look = new AttachedLook();
+    /** Les angles de la vue solidaire à cette image ; {@code null} à l'horizon tenu. */
+    private static AttachedLook.Angles tilt;
+    /** Le réglage du joueur qui tient l'horizon sur toutes les vues. */
+    private static boolean levelHorizon;
 
     private static Method setPosition;
     private static boolean positionUnavailable;
@@ -77,6 +89,77 @@ public final class VehicleCamera {
         return active;
     }
 
+    /** {@return vrai si la vue active suit le roulis et le tangage, le joueur ne tenant pas l'horizon} */
+    static boolean attached() {
+        return active != null && active.attitude() == VehicleViews.Attitude.ATTACHED && !levelHorizon && !overridden;
+    }
+
+    /**
+     * Début d'image, avant que la souris ne soit reprise ou les passagers posés : la vue solidaire retrouve le tangage
+     * que Minecraft a écrêté.
+     *
+     * @param minecraft le client
+     */
+    static void beforeFrame(Minecraft minecraft) {
+        AuthoritativeThread.requireClient();
+        LocalPlayer player = minecraft.player;
+        if (player != null && look.engaged()) {
+            float raw = look.rawPitch(player.getXRot(), player.xRotO);
+            player.setXRot(raw);
+            player.xRotO = raw;
+        }
+    }
+
+    /**
+     * Début d'image, les passagers posés : en vue solidaire, le lacet et le tangage du joueur tournent avec son siège à la
+     * pose que l'image dessine, avant la visée et la caméra.
+     *
+     * @param minecraft le client
+     * @param partialTick fraction du tick de l'image
+     */
+    static void onFrame(Minecraft minecraft, float partialTick) {
+        AuthoritativeThread.requireClient();
+        tilt = null;
+        LocalPlayer player = minecraft.player;
+        SeatPlacement.Pose seat = null;
+        if (player != null && attached() && minecraft.getCameraEntity() == player
+                && player.getVehicle() instanceof AxionEntity assembly) {
+            seat = assembly.seatPoseAt(assembly.seatOf(player), assembly.renderPose(partialTick));
+        }
+        if (seat == null) {
+            if (player != null && look.engaged()) {
+                player.setXRot(Mth.clamp(player.getXRot(), -90f, 90f));
+                player.xRotO = player.getXRot();
+            }
+            look.forget();
+            return;
+        }
+        boolean cockpit = active.kind() == VehicleViews.Kind.COCKPIT;
+        float yaw = player.getYRot();
+        tilt = look.follow(yaw, player.getXRot(), seat.rotation(), cockpit ? active.lookYaw() : 180,
+                cockpit ? active.lookPitch() : 90);
+        SeatedPassengers.turn(player, tilt.yaw() - yaw);
+        // La vue d'un joueur assis suit sa tête (LocalPlayer.getViewYRot) : la visée et la caméra la prennent d'ici.
+        player.setYHeadRot(tilt.yaw());
+        player.yHeadRotO = tilt.yaw();
+        player.setXRot(tilt.pitch());
+        player.xRotO = tilt.pitch();
+    }
+
+    /**
+     * Après un tick ou une image : {@code xRotO} à zéro, pour que la souris y laisse son mouvement entier. Rien si la vue a
+     * été tournée d'ailleurs depuis l'image.
+     *
+     * @param minecraft le client
+     */
+    static void afterFrame(Minecraft minecraft) {
+        AuthoritativeThread.requireClient();
+        LocalPlayer player = minecraft.player;
+        if (player != null && attached() && look.engaged() && player.getXRot() == look.pitch()) {
+            player.xRotO = 0f;
+        }
+    }
+
     /** Début du tick : F5 fait défiler les vues du siège, et la perspective suit la vue (D2). */
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
@@ -85,6 +168,7 @@ public final class VehicleCamera {
         }
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
+        levelHorizon = DashboardOverlay.client().getBoolean("camera.level_horizon");
         // La vue d'une autre entité (spectateur, caméra d'un mod ou d'un film) n'est pas celle du conducteur.
         Seat seat = player == null || minecraft.getCameraEntity() != player ? null : seat(player);
         if (seat == null || overridden) {
@@ -141,9 +225,13 @@ public final class VehicleCamera {
             velocity = velocity.add(measured.subtract(velocity).scale(Math.min(1, dt / 100.0)));
         }
         lastTarget = target;
+        AttachedLook.Angles tilted = tilt;
         switch (view.kind()) {
             case FOLLOW -> {
                 if (positionUnavailable) {
+                    if (tilted != null) {
+                        orient(event, tilted.yaw(), tilted.pitch(), tilted.roll());
+                    }
                     return;
                 }
                 // La poursuite cadre l'emprise de l'ensemble — le véhicule et ce qui lui est attaché (ADR-171 D7,
@@ -155,6 +243,16 @@ public final class VehicleCamera {
                 }
                 Vec3 shift = box.getCenter().subtract(assembly.getBoundingBox().getCenter());
                 double size = Math.max(box.getXsize(), box.getZsize());
+                if (tilted != null) {
+                    // ADR-209 D2 : la poursuite se tient dans le repère du véhicule ; la souris y tourne autour de lui.
+                    ViewRig.Tilted held = rig.followAttached(view,
+                            new double[] {target.x + shift.x, target.y, target.z + shift.z},
+                            rotation(shown.rotation()), size, look.localYaw(), now / 1e6, dt,
+                            (from, to) -> free(minecraft, player, from, to));
+                    place(event, held.x(), held.y(), held.z(), held.yaw(), held.pitch());
+                    event.setRoll(event.getRoll() + held.roll());
+                    return;
+                }
                 ViewRig.Shot shot = rig.follow(view, new double[] {target.x + shift.x, target.y, target.z + shift.z},
                         vehicleYaw,
                         new double[] {velocity.x, velocity.y, velocity.z}, size, relativeYaw, now / 1e6, dt,
@@ -163,13 +261,17 @@ public final class VehicleCamera {
             }
             case COCKPIT -> {
                 int seat = assembly.seatOf(player);
-                float[] look = ViewRig.bounded(vehicleYaw, 0, relativeYaw, playerPitch, view.lookYaw(),
+                if (tilted != null) {
+                    cockpitAttached(event, assembly, player, view, shown, tilted);
+                    return;
+                }
+                float[] bounded = ViewRig.bounded(vehicleYaw, 0, relativeYaw, playerPitch, view.lookYaw(),
                         view.lookPitch());
                 SeatPlacement.Pose pose = view.eye() == null ? null : assembly.seatPoseAt(seat, shown);
                 if (pose == null || positionUnavailable) {
                     // L'œil du joueur, celui de Minecraft ou celui que son siège règle : seul le regard se borne.
-                    event.setYaw(look[0]);
-                    event.setPitch(look[1]);
+                    event.setYaw(bounded[0]);
+                    event.setPitch(bounded[1]);
                     if (view.eye() == null) {
                         occupantEye(event, assembly, player, shown);
                     }
@@ -177,20 +279,57 @@ public final class VehicleCamera {
                 }
                 double[] eye = ViewRig.transform(new double[] {pose.x(), pose.y(), pose.z()}, pose.rotation(),
                         view.eye());
-                place(event, eye[0], eye[1], eye[2], look[0], look[1]);
+                place(event, eye[0], eye[1], eye[2], bounded[0], bounded[1]);
             }
             case FIXED -> {
                 SeatPlacement.Pose pose = assembly.nodePoseAt(view.node(), shown);
                 if (pose == null || positionUnavailable) {
                     return;
                 }
+                if (tilted != null) {
+                    // Solidaire : le node, sa tête et son roulis, et le regard du siège dans les bornes de la vue.
+                    float[] turned = ViewRig.bounded(0, 0, (float) look.localYaw(), (float) look.localPitch(),
+                            view.lookYaw(), view.lookPitch());
+                    AttachedLook.Angles fixed = AttachedLook.compose(pose.rotation(), turned[0], turned[1]);
+                    place(event, pose.x(), pose.y(), pose.z(), fixed.yaw(), fixed.pitch());
+                    event.setRoll(event.getRoll() + fixed.roll());
+                    return;
+                }
                 double[] forward = ViewRig.transform(new double[] {0, 0, 0}, pose.rotation(), new float[] {0, 0, -1});
                 float[] base = ViewRig.angles(forward[0], forward[1], forward[2]);
-                float[] look = ViewRig.bounded(base[0], base[1], Mth.wrapDegrees(player.getViewYRot(partialTick)
+                float[] bounded = ViewRig.bounded(base[0], base[1], Mth.wrapDegrees(player.getViewYRot(partialTick)
                         - vehicleYaw), playerPitch, view.lookYaw(), view.lookPitch());
-                place(event, pose.x(), pose.y(), pose.z(), look[0], look[1]);
+                place(event, pose.x(), pose.y(), pose.z(), bounded[0], bounded[1]);
             }
         }
+    }
+
+    /** Le cockpit solidaire : la vue du joueur, déjà tournée avec le siège, son roulis, et l'œil incliné avec lui. */
+    private static void cockpitAttached(ViewportEvent.ComputeCameraAngles event, AxionEntity assembly,
+            LocalPlayer player, VehicleViews.View view, AxionEntity.RenderPose shown, AttachedLook.Angles tilted) {
+        orient(event, tilted.yaw(), tilted.pitch(), tilted.roll());
+        SeatPlacement.Pose pose = assembly.seatPoseAt(assembly.seatOf(player), shown);
+        if (pose == null || positionUnavailable || event.getCamera().isDetached()) {
+            return;
+        }
+        Vec3 vanilla = event.getCamera().getPosition();
+        double[] eye = view.eye() != null
+                ? ViewRig.transform(new double[] {pose.x(), pose.y(), pose.z()}, pose.rotation(), view.eye())
+                : ViewRig.attachedEye(assembly.occupantOf(player), pose,
+                        new double[] {vanilla.x, vanilla.y, vanilla.z});
+        if (position(event.getCamera(), eye[0], eye[1], eye[2])) {
+            placed = new Vec3(eye[0], eye[1], eye[2]);
+        }
+    }
+
+    private static void orient(ViewportEvent.ComputeCameraAngles event, float yaw, float pitch, float roll) {
+        event.setYaw(yaw);
+        event.setPitch(pitch);
+        event.setRoll(event.getRoll() + roll);
+    }
+
+    private static float[] rotation(Quaternionf rotation) {
+        return new float[] {rotation.x, rotation.y, rotation.z, rotation.w};
     }
 
     /**
@@ -282,6 +421,7 @@ public final class VehicleCamera {
     /** La descente, ou un véhicule sans vue : la perspective d'avant revient. */
     private static void leave(Minecraft minecraft) {
         active = null;
+        tilt = null;
         placed = null;
         lastTarget = null;
         lastFrameNanos = 0;

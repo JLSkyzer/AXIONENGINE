@@ -1661,6 +1661,14 @@ public final class ConfigSchema {
                     false,
                     "Temps qu'un widget du tableau de bord peut prendre à chaque image, en nanosecondes ; vingt dépassements ou exceptions de suite le désactivent pour la session."),
             new Option(
+                    "camera.level_horizon",
+                    Kind.BOOLEAN,
+                    false,
+                    new Domain(DomainKind.BOOLEAN, 0.0, 0.0, List.of()),
+                    true,
+                    false,
+                    "Tient l'horizon sur toutes les vues de véhicule, celles qui le déclarent solidaire comprises."),
+            new Option(
                     "debug.gl",
                     Kind.BOOLEAN,
                     false,

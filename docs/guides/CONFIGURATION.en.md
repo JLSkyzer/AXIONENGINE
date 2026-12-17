@@ -331,6 +331,12 @@ ignored (R-1830).
 | `speed_unit` | string | `"kmh"` | `kmh \| mph` | yes | no | Unit of the speed shown by the dashboard. |
 | `widget_budget_ns` | integer | `200000` | `10000..5000000` | yes | no | Time a dashboard widget may take each frame, in nanoseconds; twenty overruns or exceptions in a row disable it for the session. |
 
+### `[camera]`
+
+| Option | Type | Default | Domain | Hot | Server | Description |
+|---|---|---|---|---|---|---|
+| `level_horizon` | boolean | `false` | `true \| false` | yes | no | Keeps the horizon level on every vehicle view, including those declared attached. |
+
 ### `[debug]`
 
 | Option | Type | Default | Domain | Hot | Server | Description |

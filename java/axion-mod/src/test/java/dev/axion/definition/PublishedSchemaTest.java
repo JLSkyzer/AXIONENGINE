@@ -344,6 +344,27 @@ class PublishedSchemaTest {
     }
 
     @Test
+    @DisplayName("T-284 : docs/schema/definition-15.json est le rendu exact du schéma 15 (ADR-209)")
+    void schemaQuinzePublieAJour() throws IOException {
+        Path file = property("axion.schema15.file");
+        String rendu = SchemaExport.render(15);
+
+        if (Boolean.getBoolean("axion.schema.update")) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, rendu, StandardCharsets.UTF_8);
+        }
+
+        assertTrue(Files.isReadable(file), () -> "schéma publié absent : " + file);
+        String publie = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
+        assertEquals(rendu, publie,
+                "le schéma 15 publié a divergé du validateur ; le régénérer avec :\n"
+                        + "  ./gradlew :axion-mod:test --tests dev.axion.definition.PublishedSchemaTest"
+                        + " -Daxion.schema.update=true");
+        assertTrue(rendu.contains("\"attitude\""), "le schéma 15 porte l'assiette d'une vue");
+        assertFalse(SchemaExport.render(14).contains("\"attitude\""), "le schéma 14 ne la connaît pas");
+    }
+
+    @Test
     @DisplayName("ADR-171 D2 : au schéma 6 un socket est un objet qui nomme ses types ; au schéma 5, un nom")
     void contraintesDuSchemaSix() {
         JsonObject six = JsonParser.parseString(SchemaExport.render(6)).getAsJsonObject()

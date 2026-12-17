@@ -195,16 +195,20 @@ final class SchemaOne {
     /** Le schéma 14 (ADR-208) : le 13 et les axes de pilotage d'un siège. */
     static final SchemaNode ROOT_FOURTEEN = root(14);
 
+    /** Le schéma 15 (ADR-209) : le 14 et l'assiette d'une vue. */
+    static final SchemaNode ROOT_FIFTEEN = root(15);
+
 
     private SchemaOne() {}
 
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 14
+     * @param version de 1 à 15
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 15 -> ROOT_FIFTEEN;
             case 14 -> ROOT_FOURTEEN;
             case 13 -> ROOT_THIRTEEN;
             case 12 -> ROOT_TWELVE;
@@ -370,7 +374,7 @@ final class SchemaOne {
         if (version >= 5) {
             // ADR-170 D3 : les vues ; ce que chaque sorte admet, et l'œil dans ±4 m, se vérifient avec la vue entière
             // (Cameras.check).
-            root.opt("cameras", cap(obj()
+            ObjBuilder camera = obj()
                     .req("name", declares(NameCategory.CAMERA))
                     .req("kind", oneOf("cockpit", "follow", "fixed"))
                     .opt("node", refers(NameCategory.NODE))
@@ -384,8 +388,12 @@ final class SchemaOne {
                     .opt("look", obj()
                             .opt("yaw", new Num(0, 180, false, false))
                             .opt("pitch", new Num(0, 180, false, false))
-                            .build())
-                    .build(), MAX_CAMERAS));
+                            .build());
+            if (version >= DefinitionRegistry.SCHEMA_FIFTEEN) {
+                // ADR-209 D1 : l'horizon tenu, ou la vue solidaire du roulis et du tangage.
+                camera.opt("attitude", oneOf("level", "attached"));
+            }
+            root.opt("cameras", cap(camera.build(), MAX_CAMERAS));
             // ADR-170 D4 : le tableau de bord ; une jauge lit une source de l'ANNEXE A.4, ses bornes se jugent ensemble
             // (Cameras.check).
             root.opt("dashboard", obj()

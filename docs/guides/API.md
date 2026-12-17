@@ -143,7 +143,7 @@ Déclarer du contenu et lire ce qui est chargé.
 | `ContentProvider` | interface | `@Experimental` | Le contenu d'un mod, tel qu'il le déclare à AXION. |
 | `ContentQuery` | interface | `@Experimental` | Ce qu'AXION a fait du contenu enregistré : quelles definitions sont chargées, et pourquoi une autre a été refusée. |
 | `ContentRegistrar` | interface | `@Experimental` | Ce que reçoit un `ContentProvider` : le moyen de déclarer à AXION le contenu de son mod. |
-| `DefinitionBuilder` | class | `@Experimental` | Le builder d'une definition : une méthode par champ du schéma 14, dont il est généré. |
+| `DefinitionBuilder` | class | `@Experimental` | Le builder d'une definition : une méthode par champ du schéma 15, dont il est généré. |
 | `DefinitionDescription` | record | `@Experimental` | Ce qu'une definition chargée déclare, tel que son document l'écrit : un mod s'y adapte sans lire de fichier. |
 | `DefinitionDocument` | class | `@Experimental` | Une definition construite en Java : le même document qu'un fichier JSON de definition, sous forme d'arbre de valeurs, sans dépendance. |
 | `DefinitionRef` | record | `@Stable` | Référence à une definition data-driven, par son identifiant. |

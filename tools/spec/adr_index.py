@@ -32,7 +32,7 @@ def lire(chemin):
     texte = chemin.read_text(encoding="utf-8")
     titre = texte.splitlines()[0].lstrip("# ").split(" — ", 1)[-1].strip()
     date = re.search(r"\*\*Date\*\* : (\d{4}-\d{2}-\d{2})", texte)
-    statut = re.search(r"\*\*Statut\*\* : \**([^*,.;]+)", texte)
+    statut = re.search(r"\*\*Statut\*\* : \**([^*,.;(]+(?:\([^)]*\))?)", texte)
     return titre, date.group(1) if date else "", statut.group(1).strip() if statut else ""
 
 
