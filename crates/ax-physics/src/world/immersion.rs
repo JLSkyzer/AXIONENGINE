@@ -13,7 +13,7 @@
 use super::FluidSection;
 use crate::forces::FluidEnvironment;
 use ax_math::{Quat, Vec3};
-use rapier3d::prelude::{ColliderSet, RigidBody};
+use rapier3d::prelude::{ColliderSet, Pose, RigidBody};
 use std::collections::BTreeMap;
 
 /// Nombre de cellules d'un corps sans flotteur : les octants de son emprise locale.
@@ -73,12 +73,15 @@ struct Span {
     density: f32,
 }
 
-/// Mesure l'immersion d'un corps dans les fluides donnés (ADR-213 D1). `None` si le corps n'a pas de collider, pas de
-/// volume, ou si aucune de ses cellules ne touche un fluide.
+/// Mesure l'immersion d'un corps, placé à `pose`, dans les fluides donnés (ADR-213 D1). `None` si le corps n'a pas de
+/// collider, pas de volume, ou si aucune de ses cellules ne touche un fluide.
 ///
-/// `in_solid` dit si un point du monde local est dans un solide fixe (les tuiles du monde).
+/// `pose` est la pose du corps où juger : la sienne pour ce qu'il est, celle où il sera pendant le pas pour la force
+/// qu'on y tiendra (`apply_aero_forces`). `in_solid` dit si un point du monde local est dans un solide fixe (les tuiles
+/// du monde).
 pub(super) fn sample_immersion(
     body: &RigidBody,
+    pose: &Pose,
     colliders: &ColliderSet,
     sections: &BTreeMap<[i32; 3], FluidSection>,
     flat: &Option<FluidEnvironment>,
@@ -103,7 +106,6 @@ pub(super) fn sample_immersion(
     if !(lo.is_finite() && hi.is_finite() && lo.cmple(hi).all()) {
         return None;
     }
-    let pose = body.position();
     let rotation: Quat = pose.rotation;
     let quarter = (hi - lo) * 0.25;
     // Demi-étendue verticale d'une cellule tournée : la projection de ses trois demi-axes sur la verticale.

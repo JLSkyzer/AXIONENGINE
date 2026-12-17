@@ -382,6 +382,10 @@ at 450, by 45%. Each cell's buoyancy applies at the middle of its submerged part
 crate that is tilted rights itself. An air pocket under a ceiling counts itself, and the part of a
 cell caught in the rock of the bottom, under water, counts as submerged: a body resting on an
 uneven bottom does not start to spin.
+Buoyancy is judged at the pose the body occupies during the step, not at the start of it: a
+floating crate comes to rest whatever `physics.velocity_iterations` is. Limit: a body so light and
+thin that its draft stays below `g·dt²` (11 mm at a 1/30 s step, 3 mm at 1/60 s, 0.7 mm at
+1/120 s) is not resolved by the step and may hop at the surface; make it thicker or heavier.
 
 In the fluid, at each cell's point and according to its submerged share, the velocity **relative
 to the water** slows the body: quadratic drag along its three axes, the faces of its bounds with a

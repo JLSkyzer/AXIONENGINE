@@ -2334,6 +2334,18 @@ impl PhysicsWorld {
         let origin_y = self.origin.origin().y;
         let gravity = self.inner.gravity;
         let dt = self.config.fixed_dt();
+        // ADR-213, précision de la tranche 1 bis : `rapier` tient les forces posées ici pendant ses `n` sous-pas
+        // internes, où le corps se déplace. Une force qui dépend de la pose — la poussée d'un fluide, la force d'une zone
+        // de gravité (ADR-220 D1) — s'y juge donc à la pose
+        // moyenne où ces sous-pas l'auraient évaluée, `dt·(n−1)/(2n)` plus loin selon la vitesse : jugée au début du
+        // pas, elle retardait, et le retard faisait entrer de l'énergie (`(n−1)/(2n)·(ω·dt)²` par pas) dans tout
+        // mouvement que la poussée rappelle. À un sous-pas, l'avance est nulle et rien ne change.
+        let substeps = self
+            .inner
+            .integration_parameters
+            .num_solver_iterations
+            .max(1) as f32;
+        let lead = dt * (substeps - 1.0) / (2.0 * substeps);
         // Références partagées prises avant l'itération : `bodies.iter()` n'emprunte
         // alors que `inner.bodies`, laissant lire `colliders`, `aero`, les volumes.
         let colliders = &self.inner.colliders;
@@ -2355,9 +2367,23 @@ impl PhysicsWorld {
                 if profile.is_none() && !plan_all {
                     return None;
                 }
+                // La pose où juger le fluide et la zone de gravité, et de combien son centre de masse y est déplacé : les
+                // points d'application en sont ramenés, pour que chaque force garde, autour du centre de masse
+                // d'aujourd'hui, le bras de levier qu'elle a à la pose jugée.
+                let predicted = ((has_fluid || zone_gravity) && lead > 0.0)
+                    .then(|| body.predict_position_using_velocity(lead));
+                let (fluid_pose, shift) = match &predicted {
+                    Some(pose) => (
+                        pose,
+                        pose.translation + pose.rotation * body.local_center_of_mass()
+                            - body.center_of_mass(),
+                    ),
+                    None => (body.position(), Vec3::ZERO),
+                };
                 let immersion = if has_fluid {
                     immersion::sample_immersion(
                         body,
+                        fluid_pose,
                         colliders,
                         fluid_volumes,
                         &flat_fluid,
@@ -2396,15 +2422,25 @@ impl PhysicsWorld {
                 }
                 // ADR-220 D1 : après la traînée, qu'elle ne remplace pas.
                 if zone_gravity {
-                    // La différence entre la gravité de la zone et celle que `rapier` applique, au centre de masse, à
-                    // l'échelle de gravité du corps.
-                    let local = field.sample(body.mass_properties().world_com).gravity;
+                    // La différence entre la gravité de la zone et celle que `rapier` applique, au centre de masse de la
+                    // pose jugée, à l'échelle de gravité du corps.
+                    let local = field
+                        .sample(body.mass_properties().world_com + shift)
+                        .gravity;
                     if local != gravity {
                         central += (local - gravity) * (body.mass() * body.gravity_scale());
                     }
                 }
                 if let Some(im) = &immersion {
-                    torque = fluid_cell_forces(body, im, gravity, dt, &mut at_points);
+                    torque = fluid_cell_forces(
+                        body,
+                        im,
+                        fluid_pose.rotation,
+                        shift,
+                        gravity,
+                        dt,
+                        &mut at_points,
+                    );
                 }
                 Some(BodyForcePlan {
                     handle,
@@ -3882,6 +3918,7 @@ impl PhysicsWorld {
         let solids = self.query_pipeline(RapierQueryFilter::only_fixed().exclude_sensors());
         immersion::sample_immersion(
             body,
+            body.position(),
             &self.inner.colliders,
             &self.fluid_volumes,
             &self.fluid,
@@ -4960,14 +4997,19 @@ fn drag_force(body: &RigidBody, wind: Vec3, drag_cd_a: f32, rho: f32) -> Vec3 {
 /// rotation. Sans lui, la poussée ne dérivait d'aucune énergie : une caisse plate qui flotte entretenait un roulis de
 /// 2° que l'amortissement ne réduisait jamais (essai du 2026-12-17). Nul pour une cellule toute immergée ou toute
 /// sèche.
+///
+/// `im` est mesurée à la pose où `rapier` tiendra ces forces en moyenne (`apply_aero_forces`), de rotation `rotation`
+/// et dont le centre de masse est à `shift` de l'actuel : chaque point s'en ramène de `shift`, gardant son bras de
+/// levier, et la vitesse s'y lit.
 fn fluid_cell_forces(
     body: &RigidBody,
     im: &immersion::Immersion,
+    rotation: Quat,
+    shift: Vec3,
     gravity: Vec3,
     dt: f32,
     at_points: &mut Vec<(Vec3, Vec3)>,
 ) -> Vec3 {
-    let rotation = body.position().rotation;
     let inverse = rotation.inverse();
     let size = im.size;
     let share = 1.0 / immersion::OCTANTS as f32;
@@ -4979,12 +5021,13 @@ fn fluid_cell_forces(
     for cell in im.cells.iter().filter(|cell| cell.part > 0.0) {
         at_points.push((
             -gravity * (cell.density_part * cell.volume),
-            cell.buoyancy_point,
+            cell.buoyancy_point - shift,
         ));
         shape_energy_rate +=
             -gravity.y * cell.volume * cell.density_part * (cell.center.y - cell.buoyancy_point.y)
                 / im.half_height;
-        let velocity = body.velocity_at_point(cell.center);
+        let center = cell.center - shift;
+        let velocity = body.velocity_at_point(center);
         let speed = velocity.length();
         if speed.is_nan() || speed <= f32::EPSILON {
             continue;
@@ -4995,14 +5038,13 @@ fn fluid_cell_forces(
         // Borne : l'impulsion le long de la vitesse ne dépasse pas ce qui l'annule au point.
         let direction = velocity / speed;
         let opposing = -force.dot(direction);
-        let limit =
-            effective_mass_at(cell.center, direction, Some(body), None) * share * speed / dt;
+        let limit = effective_mass_at(center, direction, Some(body), None) * share * speed / dt;
         let force = if opposing > limit && opposing > 0.0 {
             force * (limit / opposing)
         } else {
             force
         };
-        at_points.push((force, cell.center));
+        at_points.push((force, center));
     }
     // τ = −∂U/∂h · ∇h.
     -im.half_height_gradient * shape_energy_rate

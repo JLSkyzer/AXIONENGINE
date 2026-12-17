@@ -89,6 +89,99 @@ fn t378_le_tirant_d_eau_d_une_boite_vaut_sa_densite_relative() {
     }
 }
 
+/// Ce que fait une boîte lâchée à plat, sa face basse sur la surface (y = 0) d'un bassin en volumes, au pas et aux
+/// itérations du solveur donnés : sur ses cinq dernières secondes de `duree`, son tirant d'eau moyen, l'écart entre ses
+/// tirants extrêmes, et sa plus forte vitesse verticale.
+fn repos(demi: [f32; 3], densite: f32, pas: f32, iterations: u32, duree: f32) -> (f32, f32, f32) {
+    let mut config = PhysicsConfig::new(pas, 4).expect("pas autorisé");
+    config.velocity_iterations = iterations;
+    let mut world = PhysicsWorld::new(config);
+    world.set_fluid_volumes([0, 0, 0], bassin(1000.0));
+    let corps = boite(
+        &mut world,
+        Vec3::new(0.0, demi[1], 0.0),
+        Quat::IDENTITY,
+        demi,
+        densite,
+    );
+    let ticks = (duree / pas).round() as u32;
+    let mesure = ticks - (5.0 / pas).round() as u32;
+    let (mut somme, mut bas, mut haut, mut vitesse) =
+        (0.0f64, f32::INFINITY, f32::NEG_INFINITY, 0.0f32);
+    for tick in 0..ticks {
+        world.advance(pas);
+        if tick >= mesure {
+            let tirant = demi[1] - world.pose(corps).unwrap().translation.y;
+            somme += f64::from(tirant);
+            bas = bas.min(tirant);
+            haut = haut.max(tirant);
+            vitesse = vitesse.max(world.velocity(corps).unwrap().y.abs());
+        }
+    }
+    (
+        (somme / f64::from(ticks - mesure)) as f32,
+        haut - bas,
+        vitesse,
+    )
+}
+
+#[test]
+fn t378_une_caisse_lachee_se_pose_a_toute_densite_taille_et_pas() {
+    // La caisse plate de 2 × 0,5 × 2 m à 300 kg/m³ pilonnait sans fin (±3,8 cm, 0,30 m/s à 4 itérations) : la poussée,
+    // jugée au début du pas, était tenue pendant les sous-pas internes de `rapier`, et le retard faisait entrer de
+    // l'énergie, d'autant plus qu'il y a de sous-pas. Balayé : des densités très faibles, des caisses épaisses, plates et
+    // minces, les trois pas admis (R-990) et les itérations du solveur de 1 à 16 (A.3 : 2..16 ; le monde accepte 1).
+    //
+    // Le domaine : les cas où le pas résout le pilonnement, `ω·dt ≤ 1` avec `ω = √(g/tirant)`, soit un tirant d'au moins
+    // `g·dt²` (10,9 mm à 1/30 s, 2,7 mm à 1/60 s, 0,7 mm à 1/120 s). En deçà, une plaque très légère saute hors de l'eau
+    // d'un pas à l'autre, à une seule itération aussi : une autre limite, consignée dans ADR-213 (précision de la
+    // tranche 1 bis), que la poussée tenue sur un pas ne peut pas lever seule.
+    //
+    // Au repos : vitesse verticale sous le seuil du sommeil (fiche 5.23) sur les cinq dernières secondes, et tirant moyen
+    // à la densité relative près de ce que le sommeil peut figer. `rapier` endort un corps dont la dérive par pas reste
+    // sous `2·0,05 m/s·dt` une demi-seconde : un pilonnement d'amplitude `2·0,05/ω` peut s'y figer à toute phase.
+    let tailles: [[f32; 3]; 4] = [
+        [1.0, 0.25, 1.0],
+        [1.5, 0.05, 1.5],
+        [0.25, 0.1, 0.25],
+        [2.0, 0.5, 1.0],
+    ];
+    let mut echecs = Vec::new();
+    let mut cas = 0;
+    for demi in tailles {
+        for densite in [20.0f32, 50.0, 100.0, 200.0, 300.0, 450.0, 700.0] {
+            for pas in [1.0f32 / 30.0, 1.0 / 60.0, 1.0 / 120.0] {
+                let attendu = 2.0 * demi[1] * densite / 1000.0;
+                let omega = (9.81 / attendu).sqrt();
+                if omega * pas > 1.0 {
+                    continue;
+                }
+                for iterations in [1u32, 2, 4, 8, 16] {
+                    cas += 1;
+                    let (tirant, ecart, vitesse) = repos(demi, densite, pas, iterations, 60.0);
+                    let fige = 2.0 * 0.05 / omega + 0.001;
+                    let ok = vitesse < 0.05 && (tirant - attendu).abs() < fige;
+                    if !ok {
+                        echecs.push(format!(
+                            "demi {demi:?}, {densite} kg/m³, pas 1/{:.0}, {iterations} it. : tirant {tirant:.4} \
+                             ({attendu:.4} attendu), écart {ecart:.4}, vitesse {vitesse:.3}",
+                            1.0 / pas
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    // 4 tailles × 7 densités × 3 pas, moins les 7 hors du domaine, × 5 itérations.
+    assert_eq!(cas, 385, "le balayage a perdu des cas");
+    assert!(
+        echecs.is_empty(),
+        "{} cas sans repos :\n{}",
+        echecs.len(),
+        echecs.join("\n")
+    );
+}
+
 #[test]
 fn t379_chaque_fluide_porte_de_sa_densite() {
     // Dans une lave de 3 000 kg/m³, une boîte de 1 500 s'enfonce de moitié ; dans l'eau, elle coule.
