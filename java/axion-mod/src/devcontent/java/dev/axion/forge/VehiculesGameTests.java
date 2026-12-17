@@ -904,8 +904,10 @@ public final class VehiculesGameTests {
      * ADR-176 D5 : le mouillé d'un véhicule suit la pluie qu'il reçoit, lue à sa position — ciel visible, biome non froid. À
      * l'air libre il se mouille en {@code physics.wet_rise_seconds} ; sous un toit, au même instant, il reste sec ; sans
      * pluie, il sèche. Un mod lit le mouillé de chacun par {@code VehicleView.wet()} (CAP-20).
+     * Dans son propre batch : la pluie vaut pour toute la dimension, elle mouillerait les essais qui tournent en même
+     * temps ({@link MeteoDesGameTests}).
      */
-    @GameTest(template = "test/plancher", timeoutTicks = 600)
+    @GameTest(template = "test/plancher", batch = "pluie_mouille", timeoutTicks = 600)
     public static void adr176_LaPluieMouilleUnVehiculeALAirLibreEtPasSousUnToit(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
         AxionEntity dehors = AssembliesDeTest.poser(helper, "axion:test/vehicule_pneus",
@@ -954,8 +956,10 @@ public final class VehiculesGameTests {
      * ADR-176 D5, la preuve d'effet : sous la même pluie, le véhicule à l'air libre freine plus mal que son jumeau sous un toit.
      * Les deux prennent la même vitesse (le moteur ne patine pas) ; freinés ensemble, le mouillé garde plus de vitesse au bout
      * du même temps.
+     * Dans son propre batch : la pluie vaut pour toute la dimension, elle mouillerait les essais qui tournent en même
+     * temps ({@link MeteoDesGameTests}).
      */
-    @GameTest(template = "test/plancher_16", timeoutTicks = 900)
+    @GameTest(template = "test/plancher_16", batch = "pluie_freinage", timeoutTicks = 900)
     public static void adr176_SousLaPluieOnFreineMoinsBien(GameTestHelper helper) {
         ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
         AxionEntity dehors = AssembliesDeTest.poser(helper, "axion:test/vehicule",
