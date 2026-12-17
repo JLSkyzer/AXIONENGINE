@@ -28,12 +28,12 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
  * <p>Le monde des GameTests est plat (bedrock, deux de terre, herbe) : le sol est en y = -60 partout, aussi loin qu'on
  * aille. Les scènes se jouent à 30 000 blocs du centre, loin des gabarits.
  *
- * <p><b>Les noms des lots ne sont pas libres.</b> Le serveur de GameTests range les lots dans une table de hachage : leur
- * ordre est celui des noms, et en fin de passage le gouverneur de simulation descend jusqu'à SAFE, où les assemblies
- * naissent figées (ADR-192 D5). L'essai de l'horloge de redstone ({@code horloge_de_redstone}) doit s'y jouer avant : un lot
- * de plus entre la chute du gouverneur et lui, et il tombe en SAFE. {@code lointaines} et {@code fusion_choc} sont donc
- * choisis pour se jouer avant la chute, {@code teleportation} après l'horloge. Après avoir ajouté ou renommé un lot,
- * relire l'ordre du journal ({@code Running test batch}).
+ * <p><b>Les noms des lots.</b> Le serveur de GameTests range les lots dans une table de hachage : leur ordre est celui des
+ * noms. Le gouverneur de simulation y descendait jusqu'à SAFE en fin de passage, où les assemblies naissent figées
+ * (ADR-192 D5), et l'ordre des lots décidait qui tombait en SAFE ; depuis que la tâche des GameTests règle
+ * {@code budgets.sim_ns_per_tick} à 0 (sans limite), il ne descend plus. Après avoir ajouté ou renommé un lot, relire
+ * tout de même l'ordre du journal ({@code Running test batch}) : un essai qui laisse un état de session (un contrôleur
+ * désactivé, un écouteur) touche les lots qui suivent.
  */
 @GameTestHolder("axion")
 @PrefixGameTestTemplate(false)

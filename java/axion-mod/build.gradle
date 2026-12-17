@@ -279,6 +279,12 @@ minecraft {
             workingDirectory rootProject.file('.runs/gametest')
             // ADR-166 D3 : les GameTests de l'addon temoin, ecrits avec le kit de l'API, tournent avec ceux d'AXION.
             property 'forge.enabledGameTestNamespaces', "${mod_id},example_addon"
+            // Le gouverneur de la simulation juge le temps mural du pas (budgets.sim_ns_per_tick) : sur une machine
+            // chargée, il descendait à SAFE en cours de passage, et des dizaines d'essais voyaient leurs assemblies
+            // naître figées. Aucun GameTest n'éprouve ce budget — le gouverneur se prouve au natif, sur des durées
+            // données (governor.rs, sim_degradation_abi.rs, T-642) — : 0, sans limite, ici seulement. Les budgets
+            // qu'un GameTest éprouve (contrôleurs, débit réseau, journal de persistance) gardent leur défaut.
+            property 'axion.budgets.sim_ns_per_tick', '0'
             // T-437 : chaque écriture de fichier de la session, avec sa pile, pour l'audit qui suit le passage.
             jvmArg "-XX:StartFlightRecording=filename=${new File(auditEcritures, 'ecritures.jfr')},settings=${rootProject.file('tools/ci/audit_ecritures.jfc')},dumponexit=true"
             jvmArg '-XX:FlightRecorderOptions=stackdepth=256'
