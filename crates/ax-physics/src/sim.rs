@@ -31,8 +31,8 @@ use crate::world::vehicles::{
     SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState,
 };
 use crate::world::{
-    AttachEnd, AttachmentSpec, BirthClock, BodyReports, CellMaterials, PhysicsWorld, RebaseError,
-    WorldCounters,
+    AttachEnd, AttachmentSpec, BirthClock, BodyLoad, BodyReports, CellMaterials, PhysicsWorld,
+    RebaseError, WorldCounters,
 };
 use ax_math::{DVec3, FloatingOrigin, Mat3, Quat, Vec3};
 use ax_model::dm::attachments::Attach;
@@ -2786,6 +2786,37 @@ impl SimDriver {
                 sim.world.drive_frozen_body(handle, id, local, rotation);
             }
         }
+    }
+
+    /// Applique `SET_LOADS` (CAP-34, ADR-217 D7) : les charges portées de l'assembly, chacune sur le corps de son rang
+    /// ([`ax_model::dm::commands::ROOT_BODY`] et 0 pour le corps racine). La liste remplace la précédente : un corps
+    /// qu'aucune charge acceptée ne nomme n'en porte plus. Une charge à rang inconnu, à masse négative, non finie ou
+    /// au-delà de [`ax_model::dm::commands::MAX_LOAD_MASS`], à côté non strictement positif, à valeur non finie ou à
+    /// rotation non unitaire est refusée (R-1110). `None` pour une assembly inconnue ; sinon le nombre de refus.
+    pub fn apply_set_loads(&mut self, handle: Handle, loads: &[(u16, BodyLoad)]) -> Option<u32> {
+        let (dimension, bodies) = self.routes.get(&handle_key(handle))?;
+        let (dimension, bodies) = (*dimension, bodies.clone());
+        let mut carried: Vec<Vec<BodyLoad>> = vec![Vec::new(); bodies.len()];
+        let mut refused = 0;
+        for (body, load) in loads {
+            let rank = if is_root_rank(*body) {
+                0
+            } else {
+                usize::from(*body)
+            };
+            match carried.get_mut(rank) {
+                Some(list) if load.is_valid() => list.push(BodyLoad {
+                    rotation: load.rotation.normalize(),
+                    ..*load
+                }),
+                _ => refused += 1,
+            }
+        }
+        let sim = self.dimensions.get_mut(&dimension)?;
+        for (id, list) in bodies.iter().zip(&carried) {
+            sim.world.set_body_loads(*id, list);
+        }
+        Some(refused)
     }
 
     /// La grappe et le corps de rang `body` d'une assembly, dans l'ordre de `bodies` de sa definition (ADR-204 D7) :

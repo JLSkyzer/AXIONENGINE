@@ -1791,7 +1791,11 @@ impl PhysicsWorld {
             let ground_at =
                 |at: Vec3| ground.map_or(Vec3::ZERO, |(_, ground)| ground.velocity_at_point(at));
 
-            let mass_ref = body.mass() / vehicle.sharing[index];
+            // ADR-217 D8 : la masse de référence est celle du corps à vide ; une charge portée enfonce la suspension.
+            let unloaded = self
+                .body_unloaded_mass(BodyId::from_handle(vehicle.carriers[index]))
+                .unwrap_or_else(|| body.mass());
+            let mass_ref = unloaded / vehicle.sharing[index];
             let compression =
                 suspension::compression(&wheel.suspension, wheel.radius, hit.time_of_impact);
             let approach = (body.velocity_at_point(anchor) - ground_at(point)).dot(down);

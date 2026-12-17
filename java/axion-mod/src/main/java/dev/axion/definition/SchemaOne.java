@@ -300,6 +300,22 @@ final class SchemaOne {
                     .opt("subtype", new Text(new TextRule.Word()))
                     .build());
         }
+        if (version >= DefinitionRegistry.SCHEMA_FIFTEEN) {
+            // ADR-217 D7 : seize charges portées au plus, chacune sur un node ; ses côtés et la réplication de la variable
+            // qui donne son niveau se jugent avec la definition (Loads.check).
+            root.opt("loads", cap(obj()
+                    .req("name", declares(NameCategory.LOAD))
+                    .req("node", refers(NameCategory.NODE))
+                    .req("max_mass", new Num(0, Loads.MAX_MASS, true, false))
+                    .req("size", vec3())
+                    .opt("shift", vec3())
+                    .opt("command", obj()
+                            .req("source", new Text(new TextRule.Source(version)))
+                            .opt("scale", number())
+                            .opt("offset", number())
+                            .build())
+                    .build(), Loads.MAX));
+        }
         if (version >= DefinitionRegistry.SCHEMA_TWELVE) {
             // ADR-204 D2 : seize propulseurs au plus ; ce que chaque entraînement admet, et ce qu'ils exigent du véhicule, se
             // jugent avec la definition entière (VehicleSpec.checkPropulsion).

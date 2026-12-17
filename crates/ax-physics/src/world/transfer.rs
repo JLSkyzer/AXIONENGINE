@@ -379,6 +379,18 @@ impl PhysicsWorld {
             &bodies,
         );
         carry(
+            &mut self.mass_factors,
+            &mut dest.mass_factors,
+            &body_map,
+            &bodies,
+        );
+        carry(
+            &mut self.body_loads,
+            &mut dest.body_loads,
+            &body_map,
+            &bodies,
+        );
+        carry(
             &mut self.stack_watch,
             &mut dest.stack_watch,
             &body_map,
@@ -629,6 +641,9 @@ mod tests {
         d.ccd_declared.insert(b);
         let origine = MassProperties::from_ball(2.0, 0.5);
         d.mass_origins.insert(b, origine);
+        d.mass_factors.insert(b, 1.5);
+        let charge = MassProperties::from_ball(3.0, 0.25);
+        d.body_loads.insert(b, charge);
         d.stack_watch.insert(
             b,
             StackWatch {
@@ -673,6 +688,8 @@ mod tests {
         assert_eq!(a.ccd_threshold.get(&n), Some(&0.25), "seuil de CCD");
         assert!(a.ccd_declared.contains(&n), "CCD déclarée");
         assert_eq!(a.mass_origins.get(&n), Some(&origine), "masse d'origine");
+        assert_eq!(a.mass_factors.get(&n), Some(&1.5), "facteur de `mass`");
+        assert_eq!(a.body_loads.get(&n), Some(&charge), "charges portées");
         assert_eq!(a.stack_watch.get(&n).map(|w| w.path), Some(4.0), "FM-22");
         assert!(a.stack_damped.contains(&n), "amorti");
         assert_eq!(a.damping_backup.get(&n), Some(&(0.1, 0.2)), "amortissement");

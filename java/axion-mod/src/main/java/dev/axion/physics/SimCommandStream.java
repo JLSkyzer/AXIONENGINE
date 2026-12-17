@@ -484,6 +484,18 @@ public final class SimCommandStream {
     /** Consignes d'une commande, au plus : un joint par consigne (R-190). */
     public static final int MAX_JOINT_MOTORS = 128;
 
+    /** Opcode {@code SET_LOADS} : les charges portées d'une assembly (CAP-34, ADR-217 D7). */
+    public static final int OP_SET_LOADS = 43;
+
+    /** Taille de l'en-tête {@code SetLoads}, en octets : le handle, le nombre d'entrées, 2 octets à 0. */
+    public static final int SET_LOADS_BYTES = 12;
+
+    /** Taille d'une charge, en octets ({@code LoadEntry}). */
+    public static final int LOAD_BYTES = 48;
+
+    /** Charges d'une commande, au plus ({@code MAX_LOAD_ENTRIES} du natif, ADR-217 D7). */
+    public static final int MAX_LOADS = 16;
+
     /** Opcode {@code SET_WHEEL_TORQUES} : le couple posé sur chaque roue d'un véhicule (R-1082, ADR-167 D9). */
     public static final int OP_SET_WHEEL_TORQUES = 19;
 
@@ -2270,6 +2282,60 @@ public final class SimCommandStream {
             command.putShort((short) motor.joint()).putShort((short) (restored ? JOINT_MOTOR_POSITION : 0))
                     .putFloat(motor.target()).putFloat(motor.speed()).putFloat(motor.maxForce())
                     .putFloat(restored ? motor.position() : 0f);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Une charge portée (ADR-217 D7) : un pavé plein dans le repère du corps qui la porte.
+     *
+     * @param body rang du corps dans {@code bodies} de la definition, 0 pour le corps racine
+     * @param mass sa masse, en kg
+     * @param center son centre, {@code x, y, z}, en blocs
+     * @param rotation sa rotation, {@code x, y, z, w}
+     * @param size ses côtés, en blocs
+     */
+    public record Load(int body, float mass, float[] center, float[] rotation, float[] size) {
+
+        /** Copie les tableaux : la commande s'écrit plus tard. */
+        public Load {
+            center = center.clone();
+            rotation = rotation.clone();
+            size = size.clone();
+        }
+    }
+
+    /**
+     * Ajoute une commande {@code SET_LOADS} (CAP-34, ADR-217 D7) : la liste des charges de l'assembly, qui remplace la
+     * précédente ; une liste vide les retire toutes.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param loads les charges, au plus {@link #MAX_LOADS}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_LOADS} charges, ou pour un rang de corps hors d'un u16
+     */
+    public SimCommandStream setLoads(int handleIndex, int handleGeneration, List<Load> loads) {
+        if (loads.size() > MAX_LOADS) {
+            throw new IllegalArgumentException("au plus " + MAX_LOADS + " charges, " + loads.size() + " reçues");
+        }
+        ByteBuffer command = beginCommand(OP_SET_LOADS, SET_LOADS_BYTES + loads.size() * LOAD_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) loads.size()).putShort((short) 0);
+        for (Load load : loads) {
+            if (load.body() < 0 || load.body() > 0xFFFF) {
+                throw new IllegalArgumentException("le rang d'un corps tient sur un u16 : " + load.body());
+            }
+            command.putShort((short) load.body()).putShort((short) 0).putFloat(load.mass());
+            for (float value : load.center()) {
+                command.putFloat(value);
+            }
+            for (float value : load.rotation()) {
+                command.putFloat(value);
+            }
+            for (float value : load.size()) {
+                command.putFloat(value);
+            }
         }
         commands.add(command.array());
         return this;

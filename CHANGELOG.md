@@ -67,6 +67,16 @@ Deux-roues, tranches 3 et 4 d'ADR-215 (amendements A147 et A148, CAP-19) :
   gaz en virage le couchait vers l'intérieur. Les véhicules sans `vehicle.balance` ne changent pas.
 - Le film `runFilmMoto` (`FilmDeLaMoto`) et le gabarit de GameTest `axion:test/plancher_48`.
 
+Charge portée, tranche 1 d'ADR-217 (amendement A137, CAP-34) :
+
+- **`loads`** au schéma 15 : seize charges au plus, chacune un pavé plein sur un node, de masse `niveau × max_mass`, son
+  niveau lu à une source ou posé par `Assembly.loads().set(nom, kg)` (`@Experimental`), qui l'emporte jusqu'à `release`.
+  Elle s'ajoute à la masse, au centre de masse et à l'inertie du corps qui porte le node, recomposés depuis leur origine
+  après `mass` ; revenue à zéro, la masse est rendue au bit près.
+- **La charge enfonce la suspension** : la masse de référence des ressorts (R-1060) est celle du corps à vide. Témoin
+  vu rouge : avec la masse chargée, la compression d'un châssis chargé de moitié restait celle à vide.
+- Au natif, `SET_LOADS` (opcode 43, ABI 63) ; sauvegarde `axion:loads` (clé optionnelle du NBT 8), `rename.loads`.
+- Pas encore : le paramètre `load.<nom>.max_mass`, les sources `load.<nom>.*`, la prédiction chez le client.
 Poses d'un occupant, tranches 3 et 4 d'ADR-209 (amendements A134 et A135, CAP-80, CAP-101) :
 
 - **Plusieurs poses par siège** (schéma 16) : `seats[].occupant.poses`, d'une à huit poses avec l'inclinaison du buste

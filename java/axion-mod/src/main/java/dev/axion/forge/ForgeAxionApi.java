@@ -1211,6 +1211,41 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public dev.axion.api.assembly.Loads loads() {
+            return new dev.axion.api.assembly.Loads() {
+                @Override
+                public java.util.List<String> names() {
+                    AuthoritativeThread.require();
+                    return entity.loadNames();
+                }
+
+                @Override
+                public double mass(String name) {
+                    AuthoritativeThread.require();
+                    return entity.loadMass(name);
+                }
+
+                @Override
+                public double maxMass(String name) {
+                    AuthoritativeThread.require();
+                    return entity.loadMaxMass(name);
+                }
+
+                @Override
+                public void set(String name, double kilograms) {
+                    AuthoritativeThread.require();
+                    entity.setLoad(name, kilograms);
+                }
+
+                @Override
+                public boolean release(String name) {
+                    AuthoritativeThread.require();
+                    return entity.releaseLoad(name);
+                }
+            };
+        }
+
+        @Override
         public Optional<dev.axion.api.vehicle.VehicleControl> vehicle() {
             // ADR-204 D4 : un véhicule l'est par sa definition, roues ou non.
             return entity.declaresVehicle() ? Optional.of(new VehicleView(entity)) : Optional.empty();

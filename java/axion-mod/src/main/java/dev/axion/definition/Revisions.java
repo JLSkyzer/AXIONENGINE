@@ -24,10 +24,10 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
 
     /**
      * Ce qu'une migration renomme, dans l'ordre de la documentation ; {@code stores} au schéma 8 (ADR-182 D6),
-     * {@code thrusters} au schéma 12 (ADR-204 D2, CAP-38).
+     * {@code thrusters} au schéma 12 (ADR-204 D2, CAP-38), {@code loads} au schéma 15 (ADR-217 D7).
      */
     public static final List<String> KINDS =
-            List.of("nodes", "joints", "variables", "seats", "sockets", "parameters", "stores", "thrusters");
+            List.of("nodes", "joints", "variables", "seats", "sockets", "parameters", "stores", "thrusters", "loads");
 
     /**
      * {@return ce qu'une migration renomme au schéma {@code version}}
@@ -35,8 +35,9 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
      * @param version le schéma
      */
     static List<String> kinds(int version) {
-        return version >= DefinitionRegistry.SCHEMA_TWELVE ? KINDS
-                : version >= 8 ? KINDS.subList(0, KINDS.size() - 1) : KINDS.subList(0, KINDS.size() - 2);
+        return version >= DefinitionRegistry.SCHEMA_FIFTEEN ? KINDS
+                : version >= DefinitionRegistry.SCHEMA_TWELVE ? KINDS.subList(0, KINDS.size() - 1)
+                : version >= 8 ? KINDS.subList(0, KINDS.size() - 2) : KINDS.subList(0, KINDS.size() - 3);
     }
 
     /** Migrations d'une definition, au plus. */

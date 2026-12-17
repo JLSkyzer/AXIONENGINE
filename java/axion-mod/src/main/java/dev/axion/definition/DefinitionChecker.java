@@ -142,6 +142,7 @@ final class DefinitionChecker {
         }
         if (checker.version >= DefinitionRegistry.SCHEMA_FIFTEEN && checker.issues.isEmpty()) {
             JointMotors.check(root, checker::invalid);
+            Loads.check(root, checker::invalid);
         }
         return List.copyOf(checker.issues);
     }

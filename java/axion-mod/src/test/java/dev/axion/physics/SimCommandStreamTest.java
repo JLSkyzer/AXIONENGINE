@@ -239,6 +239,45 @@ class SimCommandStreamTest {
     }
 
     @Test
+    void encodeLesChargesPortees() throws IOException {
+        // ADR-217 D7 : SetLoads, 12 octets puis des charges de 48 : rang du corps, 2 octets à 0, masse, centre, rotation,
+        // côtés ; la disposition du natif.
+        ByteBuffer b = wrap(new SimCommandStream()
+                .setLoads(7, 1, java.util.List.of(new SimCommandStream.Load(2, 800f, new float[] {0f, 0.5f, 1f},
+                        new float[] {0f, 0f, 0f, 1f}, new float[] {0.8f, 0.5f, 0.6f})))
+                .toBytes());
+        assertEquals(SimCommandStream.OP_SET_LOADS, b.getInt(8));
+        assertEquals(12 + 48, b.getInt(12), "payload_len");
+        assertEquals(7, b.getInt(16));
+        assertEquals(1, b.getInt(20));
+        assertEquals(1, b.getShort(24), "count");
+        int entree = 16 + 12;
+        assertEquals(2, b.getShort(entree), "corps");
+        assertEquals(0, b.getShort(entree + 2), "réservé");
+        assertEquals(800f, b.getFloat(entree + 4));
+        assertEquals(0.5f, b.getFloat(entree + 12));
+        assertEquals(1f, b.getFloat(entree + 32), "w");
+        assertEquals(0.6f, b.getFloat(entree + 44));
+        assertEquals(0, wrap(new SimCommandStream().setLoads(7, 1, java.util.List.of()).toBytes()).getShort(24),
+                "une liste vide retire tout");
+        assertThrows(IllegalArgumentException.class, () -> new SimCommandStream().setLoads(7, 1,
+                java.util.Collections.nCopies(17, new SimCommandStream.Load(0, 1f, new float[3],
+                        new float[] {0f, 0f, 0f, 1f}, new float[] {1f, 1f, 1f}))), "au-delà de 16");
+
+        String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
+                "commands.rs"), StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_LOADS: u32 = " + SimCommandStream.OP_SET_LOADS + ";"));
+        assertTrue(rust.contains("pub const MAX_LOAD_ENTRIES: u16 = " + SimCommandStream.MAX_LOADS + ";"));
+        for (String[] paire : new String[][] {{"SetLoads", "" + SimCommandStream.SET_LOADS_BYTES},
+            {"LoadEntry", "" + SimCommandStream.LOAD_BYTES}}) {
+            Matcher taille = Pattern.compile("impl " + paire[0] + " \\{[^}]*?pub const BYTES: usize = (\\d+);")
+                    .matcher(rust);
+            assertTrue(taille.find(), paire[0]);
+            assertEquals(paire[1], taille.group(1), paire[0]);
+        }
+    }
+
+    @Test
     void setDistanceScaleEncodeLaDimensionEtLeReglage() throws Exception {
         // ADR-207 D5 : opcode 37, 24 octets, alignement 8 ; la même disposition que le natif.
         ByteBuffer b = ByteBuffer.wrap(new SimCommandStream().setDistanceScale(0xABCDEFL, 10f, 16f, 64f, true).toBytes())

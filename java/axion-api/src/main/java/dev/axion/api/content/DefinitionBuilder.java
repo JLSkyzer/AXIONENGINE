@@ -493,6 +493,40 @@ public final class DefinitionBuilder {
     }
 
     /**
+     * {@code loads} : au plus 16 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param node le champ obligatoire {@code node}
+     * @param maxMass le champ obligatoire {@code max_mass}
+     * @param size le champ obligatoire {@code size}
+     * @param config règle l'élément, ajouté à la suite des précédents
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder load(String name, String node, double maxMass, double[] size, Consumer<Load> config) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("name", Objects.requireNonNull(name, "name"));
+        item.put("node", Objects.requireNonNull(node, "node"));
+        item.put("max_mass", maxMass);
+        item.put("size", doubles(Objects.requireNonNull(size, "size")));
+        Objects.requireNonNull(config, "config").accept(new Load(item));
+        list(values, "loads").add(item);
+        return this;
+    }
+
+    /**
+     * {@code loads} : au plus 16 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param node le champ obligatoire {@code node}
+     * @param maxMass le champ obligatoire {@code max_mass}
+     * @param size le champ obligatoire {@code size}
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder load(String name, String node, double maxMass, double[] size) {
+        return load(name, node, maxMass, size, item -> { });
+    }
+
+    /**
      * {@code migrations} : au plus 64 éléments.
      *
      * @param from le champ obligatoire {@code from}
@@ -3547,6 +3581,128 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code loads[].command}. */
+    @Experimental
+    public static final class LoadCommand {
+
+        private final Map<String, Object> values;
+
+        private LoadCommand(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code loads[].command.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public LoadCommand offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code loads[].command.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public LoadCommand scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code loads[].command.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public LoadCommand source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code loads[]}. */
+    @Experimental
+    public static final class Load {
+
+        private final Map<String, Object> values;
+
+        private Load(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code loads[].command}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Load command(Consumer<LoadCommand> config) {
+            Map<String, Object> nested = object(values, "command");
+            Objects.requireNonNull(config, "config").accept(new LoadCommand(nested));
+            return this;
+        }
+
+        /**
+         * {@code loads[].max_mass} : plus de 0 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Load maxMass(double value) {
+            values.put("max_mass", value);
+            return this;
+        }
+
+        /**
+         * {@code loads[].name} : déclare un nom (load).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Load name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code loads[].node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Load node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code loads[].shift} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public Load shift(double... items) {
+            values.put("shift", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code loads[].size} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public Load size(double... items) {
+            values.put("size", doubles(items));
+            return this;
+        }
+    }
+
     /** {@code migrations[].rename}. */
     @Experimental
     public static final class MigrationRename {
@@ -3567,6 +3723,19 @@ public final class DefinitionBuilder {
         public MigrationRename joint(String name, String value) {
             Map<String, Object> table = object(values, "joints");
             table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "joints"));
+            return this;
+        }
+
+        /**
+         * {@code migrations[].rename.loads}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MigrationRename load(String name, String value) {
+            Map<String, Object> table = object(values, "loads");
+            table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "loads"));
             return this;
         }
 

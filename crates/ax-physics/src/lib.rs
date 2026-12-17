@@ -95,8 +95,8 @@ pub use world::vehicles::{
     BalanceTelemetry, SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState,
 };
 pub use world::{
-    AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyReports, CellMaterials, Migrated,
-    PhysicsWorld, Pose, RebaseError, TransferError, WorldCounters,
+    AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyLoad, BodyReports, CellMaterials,
+    Migrated, PhysicsWorld, Pose, RebaseError, TransferError, WorldCounters,
 };
 pub use zones::{
     sample_zones, EnvironmentZone, ZoneBase, ZoneOp, ZoneSample, ZoneShape, MAX_ZONE_GRAVITY,

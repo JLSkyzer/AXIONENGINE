@@ -127,6 +127,64 @@ pub mod opcode {
     /// Les zones d'environnement d'une dimension ([`super::SetEnvZones`], puis `count` [`super::EnvZoneDesc`]). ADR-214 D3,
     /// CAP-95.
     pub const SET_ENV_ZONES: u32 = 42;
+    /// Les charges portées d'une assembly ([`super::SetLoads`], puis `count` [`super::LoadEntry`]). CAP-34,
+    /// ADR-217 D7.
+    pub const SET_LOADS: u32 = 43;
+}
+
+/// En-tête de `SET_LOADS` (ADR-217 D7) : 12 octets, puis `count` [`LoadEntry`].
+///
+/// La liste remplace celle d'avant : un corps de l'assembly qu'aucune entrée ne nomme n'a plus de charge. Java ne
+/// l'envoie que lorsqu'elle change, et après la création d'un corps. `count` ne dépasse pas [`MAX_LOAD_ENTRIES`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetLoads {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Nombre d'entrées qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro.
+    pub reserved: u16,
+}
+
+impl SetLoads {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+}
+
+/// Le plus d'entrées d'un `SET_LOADS` : seize charges par assembly (ADR-217 D7). Un flux qui en annonce plus est
+/// refusé, avant toute allocation (R-901).
+pub const MAX_LOAD_ENTRIES: u16 = 16;
+
+/// La plus grande masse d'une charge, en kg : la borne de la masse d'une assembly (`physics.mass`, 23.4).
+pub const MAX_LOAD_MASS: f32 = 1.0e6;
+
+/// Une charge portée (ADR-217 D7) : 48 octets, alignement 4.
+///
+/// Un pavé plein de masse `mass`, de côtés `size`, centré en `center` et tourné de `rotation` dans le repère du corps
+/// qui le porte. Java a déjà placé le centre (node, puis `niveau × shift`) ; le natif refuse un rang de corps inconnu,
+/// une masse négative, non finie ou au-delà de [`MAX_LOAD_MASS`], un côté non strictement positif, une valeur non
+/// finie, un quaternion non unitaire, et compte le refus (R-1110). Une masse nulle ne pèse rien.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LoadEntry {
+    /// Le rang du corps dans `bodies` de la definition ; [`ROOT_BODY`] pour le corps racine.
+    pub body: u16,
+    /// Réservé, à zéro.
+    pub reserved: u16,
+    /// La masse, en kg.
+    pub mass: f32,
+    /// Le centre du pavé, dans le repère du corps, en blocs.
+    pub center: [f32; 3],
+    /// Sa rotation dans le repère du corps, `(x, y, z, w)`.
+    pub rotation: [f32; 4],
+    /// Ses côtés, en blocs.
+    pub size: [f32; 3],
+}
+
+impl LoadEntry {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 48;
 }
 
 /// Drapeaux d'un [`JointMotorOrder`].
@@ -1859,6 +1917,22 @@ mod tests {
         assert_eq!(align_of::<SetThrusters>(), 4);
         assert_eq!(offset_of!(SetThrusters, count), 8);
         assert_eq!(offset_of!(SetThrusters, flags), 10);
+    }
+
+    #[test]
+    fn dm_charges_portees_disposition_figee() {
+        // ADR-217 D7 : SET_LOADS, en-tête de 12 octets puis des entrées de 48.
+        assert_eq!(opcode::SET_LOADS, 43);
+        assert_eq!(size_of::<SetLoads>(), SetLoads::BYTES);
+        assert_eq!(align_of::<SetLoads>(), 4);
+        assert_eq!(offset_of!(SetLoads, count), 8);
+        assert_eq!(size_of::<LoadEntry>(), LoadEntry::BYTES);
+        assert_eq!(align_of::<LoadEntry>(), 4);
+        assert_eq!(offset_of!(LoadEntry, reserved), 2);
+        assert_eq!(offset_of!(LoadEntry, mass), 4);
+        assert_eq!(offset_of!(LoadEntry, center), 8);
+        assert_eq!(offset_of!(LoadEntry, rotation), 20);
+        assert_eq!(offset_of!(LoadEntry, size), 36);
     }
 
     #[test]

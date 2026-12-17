@@ -147,6 +147,15 @@ public interface Assembly {
     }
 
     /**
+     * {@return ses charges portées (CAP-34, ADR-217 D7) : ce qui pèse sans être un corps, par le nom que la definition
+     * leur donne ; {@link Loads#NONE} si elle n'en déclare pas} Thread : autoritatif uniquement (R-1755).
+     */
+    @dev.axion.api.Experimental
+    default Loads loads() {
+        return Loads.NONE;
+    }
+
+    /**
      * {@return ses attaches (ADR-171 D4) : poser, ancrer et défaire celles de ses sockets, les lire, piloter un treuil}
      * Thread : voir {@link dev.axion.api.attach.Attachments}.
      */

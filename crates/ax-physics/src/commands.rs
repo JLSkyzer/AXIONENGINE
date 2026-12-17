@@ -12,6 +12,7 @@ use crate::joint::{JointOrder, MAX_COUPLINGS};
 use crate::proxies::{EntityProxy, ProxyShape};
 use crate::scheduler::SimMode;
 use crate::sim::SimDriver;
+use crate::world::BodyLoad;
 use crate::zones::{EnvironmentZone, ZoneOp, ZoneShape};
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
@@ -20,13 +21,13 @@ use ax_model::dm::commands::{
     distance_scale_axes, entity_proxy_shape, env_zone_mask, env_zone_shape, joint_motor_flags,
     move_flags, opcode, set_thrusters_flags, sim_mode, vehicle_input_flags, ApplyForce,
     AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, EntityProxyDesc, EnvZoneDesc,
-    JamJoint, JointMotorOrder, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose,
+    JamJoint, JointMotorOrder, LoadEntry, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose,
     SetAssemblyState, SetAssemblyVelocity, SetBodyForces, SetDimensionEnv, SetDistanceScale,
-    SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones, SetFrozen, SetJointMotors, SetKinematic,
+    SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones, SetFrozen, SetJointMotors, SetKinematic, SetLoads,
     SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode,
     SetSpeedLimit, SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques,
     SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES,
-    MAX_JOINT_MOTOR_ORDERS, MAX_TILE_PALETTE,
+    MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES, MAX_TILE_PALETTE,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -58,7 +59,8 @@ pub struct CommandOutcome {
     pub deferred: u32,
     /// Opcodes inconnus, ignorés (compatibilité avant).
     pub ignored: u32,
-    /// Entrées de véhicule dont une valeur non finie a été ramenée à zéro, et consignes de moteur refusées (R-1110).
+    /// Entrées de véhicule dont une valeur non finie a été ramenée à zéro, consignes de moteur et charges refusées
+    /// (R-1110).
     pub sanitized: u32,
 }
 
@@ -425,6 +427,39 @@ fn apply_one(
             expect_len(payload, BreakJoint::BYTES)?;
             let joint = u16::from_le_bytes([payload[8], payload[9]]);
             driver.apply_break_joint(read_handle(payload, 0), joint);
+            outcome.applied += 1;
+        }
+        // CAP-34, ADR-217 D7 : les charges portées, jugées de nouveau au natif (R-1110).
+        opcode::SET_LOADS => {
+            if payload.len() < SetLoads::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = read_u16(payload, 8);
+            if count > MAX_LOAD_ENTRIES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(count);
+            expect_len(payload, SetLoads::BYTES + count * LoadEntry::BYTES)?;
+            let loads: Vec<(u16, BodyLoad)> = (0..count)
+                .map(|rank| {
+                    let at = SetLoads::BYTES + rank * LoadEntry::BYTES;
+                    let load = BodyLoad {
+                        mass: read_f32(payload, at + 4),
+                        center: read_vec3(payload, at + 8),
+                        rotation: Quat::from_xyzw(
+                            read_f32(payload, at + 20),
+                            read_f32(payload, at + 24),
+                            read_f32(payload, at + 28),
+                            read_f32(payload, at + 32),
+                        ),
+                        size: read_vec3(payload, at + 36),
+                    };
+                    (read_u16(payload, at), load)
+                })
+                .collect();
+            if let Some(refused) = driver.apply_set_loads(read_handle(payload, 0), &loads) {
+                outcome.sanitized += refused;
+            }
             outcome.applied += 1;
         }
         // CAP-77, ADR-216 D3 : la consigne des moteurs de joints, bornée de nouveau ici (R-1110).
@@ -2752,6 +2787,118 @@ mod tests {
         longue.resize(SetJointMotors::BYTES + trop * JointMotorOrder::BYTES, 0);
         assert_eq!(
             appliquer(&mut driver, opcode::SET_JOINT_MOTORS, &longue),
+            Err(CommandError::BadPayloadLength)
+        );
+    }
+
+    /// Une entrée de `SET_LOADS` : rang du corps, masse, centre, rotation, côtés.
+    fn charge(body: u16, mass: f32, center: [f32; 3]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&body.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&f32s(&[mass]));
+        out.extend_from_slice(&f32s(&center));
+        out.extend_from_slice(&f32s(&[0.0, 0.0, 0.0, 1.0]));
+        out.extend_from_slice(&f32s(&[0.8, 0.5, 0.6]));
+        assert_eq!(out.len(), LoadEntry::BYTES);
+        out
+    }
+
+    fn charges(handle: Handle, entries: &[Vec<u8>]) -> Vec<u8> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&handle.index.to_le_bytes());
+        payload.extend_from_slice(&handle.generation.to_le_bytes());
+        payload.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        payload.extend_from_slice(&0u16.to_le_bytes());
+        assert_eq!(payload.len(), SetLoads::BYTES);
+        for entry in entries {
+            payload.extend_from_slice(entry);
+        }
+        payload
+    }
+
+    #[test]
+    fn adr217_set_loads_pese_sur_le_corps_refuse_l_invalide_et_se_retire() {
+        // CAP-34, ADR-217 D7 : la charge acceptée s'ajoute à la masse du corps et déplace son centre ; une masse
+        // négative ou un rang inconnu se refusent et se comptent ; la liste vide rend la masse au bit près.
+        let mut driver = SimDriver::new();
+        let handle = Handle {
+            index: 3,
+            generation: 1,
+        };
+        let body = body_in(&mut driver, 0, handle);
+        fn world(driver: &SimDriver) -> &crate::world::PhysicsWorld {
+            driver
+                .assembly_world_ref(Handle {
+                    index: 3,
+                    generation: 1,
+                })
+                .expect("assembly")
+        }
+        let masse = world(&driver).body_mass(body).expect("corps");
+        let centre = world(&driver).body_center_of_mass(body).expect("corps");
+        let payload = charges(
+            handle,
+            &[
+                charge(0, 100.0, [0.0, 0.5, 0.0]),
+                charge(0, -1.0, [0.0, 0.0, 0.0]),
+                charge(4, 10.0, [0.0, 0.0, 0.0]),
+            ],
+        );
+        let outcome = appliquer(&mut driver, opcode::SET_LOADS, &payload).unwrap();
+        assert_eq!((outcome.applied, outcome.sanitized), (1, 2));
+        let chargee = world(&driver).body_mass(body).expect("corps");
+        assert!((chargee - (masse + 100.0)).abs() < 1e-3, "{chargee}");
+        let monte = world(&driver).body_center_of_mass(body).expect("corps").y - centre.y;
+        assert!(
+            (monte - 50.0 / (masse + 100.0)).abs() < 1e-4,
+            "centre monté de {monte}"
+        );
+        assert!(
+            (world(&driver).body_unloaded_mass(body).expect("corps") - masse).abs() < 1e-3,
+            "la masse de référence est celle du corps à vide"
+        );
+        appliquer(&mut driver, opcode::SET_LOADS, &charges(handle, &[])).unwrap();
+        assert_eq!(
+            world(&driver).body_mass(body).map(f32::to_bits),
+            Some(masse.to_bits()),
+            "sans charge, la masse revient au bit près"
+        );
+        assert_eq!(world(&driver).body_center_of_mass(body), Some(centre));
+    }
+
+    #[test]
+    fn adr217_set_loads_refuse_une_liste_tronquee_ou_trop_longue() {
+        let mut driver = SimDriver::new();
+        let handle = Handle {
+            index: 7,
+            generation: 1,
+        };
+        let payload = charges(handle, &[charge(0, 10.0, [0.0; 3])]);
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_LOADS, &payload)
+                .unwrap()
+                .applied,
+            1,
+            "une assembly inconnue ne change rien"
+        );
+        assert_eq!(
+            appliquer(
+                &mut driver,
+                opcode::SET_LOADS,
+                &payload[..payload.len() - 4]
+            ),
+            Err(CommandError::BadPayloadLength)
+        );
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_LOADS, &payload[..6]),
+            Err(CommandError::BadPayloadLength)
+        );
+        let trop: Vec<Vec<u8>> = (0..=MAX_LOAD_ENTRIES)
+            .map(|_| charge(0, 1.0, [0.0; 3]))
+            .collect();
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_LOADS, &charges(handle, &trop)),
             Err(CommandError::BadPayloadLength)
         );
     }

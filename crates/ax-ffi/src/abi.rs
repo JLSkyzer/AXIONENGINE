@@ -56,6 +56,7 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 63 depuis les charges portées (ADR-217 D7, CAP-34) : opcode `SET_LOADS`, `LoadEntry` de 48 octets.
 /// 62 depuis la pile du 2026-12-17 : la vitesse maximale réglable (ADR-211 D6, CAP-107), opcode `SET_SPEED_LIMIT`
 /// (39) de 16 octets ; et les vitesses imposées par l'API (ADR-211 D10, CAP-114), opcode `SET_ASSEMBLY_VELOCITY`
 /// (40) de 40 octets ; la masse et l'inertie se lisent par `axion_assembly_mass`.
@@ -134,7 +135,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 62;
+pub const AXION_ABI_VERSION: u32 = 63;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

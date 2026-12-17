@@ -115,6 +115,19 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private List<dev.axion.definition.JointMotors.Motor> commandedMotors = List.of();
     private Definition commandedDefinition;
 
+    /** Les charges portées de la definition lue, et cette definition (ADR-217 D7). */
+    private List<dev.axion.definition.Loads.Load> declaredLoads = List.of();
+    private Definition loadsDefinition;
+
+    /**
+     * La masse que l'API tient sur chaque charge, par nom, en kg (serveur, ADR-217 D7) ; gardée par nom, celle d'une
+     * charge que la definition ne déclare plus comprise.
+     */
+    private final Map<String, Double> heldLoads = new java.util.TreeMap<>();
+
+    /** Le niveau de chaque charge au dernier calcul, dans l'ordre de la definition (serveur). */
+    private double[] loadLevels = new double[0];
+
     /** Compression publiée de chaque roue (serveur, ADR-159 D9), en fraction du débattement. */
     private float[] wheelCompression = new float[0];
 
@@ -514,6 +527,130 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             jointMisalignment[i] = joints.get(i).misalignment();
             jointMotorPosition[i] = joints.get(i).motorPosition();
         }
+    }
+
+    /** {@return les charges portées de la definition que l'instance lit (ADR-217 D7) ; vide sans definition} */
+    List<dev.axion.definition.Loads.Load> declaredLoads() {
+        Definition definition = document();
+        if (definition != loadsDefinition) {
+            loadsDefinition = definition;
+            declaredLoads = definition == null ? List.of() : dev.axion.definition.Loads.of(definition.root());
+            loadLevels = new double[declaredLoads.size()];
+        }
+        return declaredLoads;
+    }
+
+    /** {@return le rang de la charge de ce nom} @throws IllegalArgumentException si la definition ne la déclare pas */
+    private int loadRank(String name) {
+        List<dev.axion.definition.Loads.Load> loads = declaredLoads();
+        for (int rank = 0; rank < loads.size(); rank++) {
+            if (loads.get(rank).name().equals(name)) {
+                return rank;
+            }
+        }
+        throw new IllegalArgumentException("charge « " + name + " » : la definition " + definitionId
+                + " n'en déclare aucune");
+    }
+
+    /** {@return les noms des charges de la definition, dans son ordre (ADR-217 D7)} */
+    public List<String> loadNames() {
+        return declaredLoads().stream().map(dev.axion.definition.Loads.Load::name).toList();
+    }
+
+    /**
+     * {@return la masse que porte une charge, en kg : celle que l'API tient, sinon celle que sa source a donnée au dernier
+     * tick (ADR-217 D7)}
+     *
+     * @param name son nom
+     * @throws IllegalArgumentException si la definition ne la déclare pas
+     */
+    public double loadMass(String name) {
+        int rank = loadRank(name);
+        dev.axion.definition.Loads.Load load = declaredLoads.get(rank);
+        Double held = heldLoads.get(name);
+        return held != null ? Math.min(held, load.maxMass()) : loadLevels[rank] * load.maxMass();
+    }
+
+    /**
+     * {@return la masse d'une charge au niveau 1, en kg}
+     *
+     * @param name son nom
+     * @throws IllegalArgumentException si la definition ne la déclare pas
+     */
+    public double loadMaxMass(String name) {
+        return declaredLoads().get(loadRank(name)).maxMass();
+    }
+
+    /**
+     * Pose la masse d'une charge, qui l'emporte sur sa source jusqu'à {@link #releaseLoad} (ADR-217 D7).
+     *
+     * @param name son nom
+     * @param kilograms de 0 à {@code max_mass}
+     * @throws IllegalArgumentException si la definition ne la déclare pas, ou une masse non finie ou hors bornes : refusée,
+     *     jamais tronquée
+     */
+    public void setLoad(String name, double kilograms) {
+        double max = loadMaxMass(name);
+        if (!(kilograms >= 0.0 && kilograms <= max)) {
+            throw new IllegalArgumentException("charge « " + name + " » : " + kilograms + " kg hors de [0, " + max
+                    + "] (max_mass)");
+        }
+        heldLoads.put(name, kilograms);
+    }
+
+    /**
+     * Rend une charge à sa source (ADR-217 D7).
+     *
+     * @param name son nom
+     * @return vrai si l'API la tenait
+     * @throws IllegalArgumentException si la definition ne la déclare pas
+     */
+    public boolean releaseLoad(String name) {
+        loadRank(name);
+        return heldLoads.remove(name) != null;
+    }
+
+    /**
+     * {@return les charges que le corps doit porter à ce tick, celles de masse nulle omises ; {@code null} sans
+     * definition compilée} Le niveau de chacune vient de l'API, sinon de sa source (ADR-217 D7) ; son centre est son node,
+     * déplacé de {@code niveau × shift}.
+     *
+     * @param ignored reçoit le nom de chaque source illisible
+     */
+    List<dev.axion.physics.SimCommandStream.Load> loadEntries(java.util.function.Consumer<String> ignored) {
+        List<dev.axion.definition.Loads.Load> loads = declaredLoads();
+        DefinitionCompiler.Summary summary = summaryHeld();
+        if (loads.isEmpty() || summary == null) {
+            return loads.isEmpty() ? List.of() : null;
+        }
+        List<dev.axion.definition.Loads.Mount> mounts =
+                dev.axion.definition.Loads.mounts(loadsDefinition.root(), summary.nodes(), summary.anatomy());
+        java.util.function.ToDoubleFunction<String> sources = null;
+        List<dev.axion.physics.SimCommandStream.Load> entries = new ArrayList<>();
+        for (int rank = 0; rank < loads.size(); rank++) {
+            dev.axion.definition.Loads.Load load = loads.get(rank);
+            Double held = heldLoads.get(load.name());
+            if (held != null) {
+                loadLevels[rank] = Math.min(held, load.maxMass()) / load.maxMass();
+            } else if (load.command() != null) {
+                if (sources == null) {
+                    sources = sources();
+                }
+                loadLevels[rank] = dev.axion.definition.Loads.level(load, loadLevels[rank], sources, ignored);
+            } else {
+                loadLevels[rank] = 0.0;
+            }
+            dev.axion.definition.Loads.Mount mount = mounts.get(rank);
+            float mass = (float) (loadLevels[rank] * load.maxMass());
+            if (mount == null || !(mass > 0f)) {
+                continue;
+            }
+            entries.add(new dev.axion.physics.SimCommandStream.Load(mount.body(), mass,
+                    dev.axion.definition.Loads.center(mount.translation(), mount.rotation(), load.shift(),
+                            loadLevels[rank]),
+                    mount.rotation(), load.size()));
+        }
+        return entries;
     }
 
     /** {@return les moteurs commandés de la definition que l'instance lit (ADR-216 D1) ; vide sans definition} */
@@ -6058,6 +6195,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         energyPending = false;
         // ADR-204 D8 : le niveau de chaque propulseur direct, par nom.
         savedThrusters = AssemblyTags.thrusters(stored);
+        // ADR-217 D7 : la masse que l'API tenait sur chaque charge, par nom.
+        heldLoads.clear();
+        heldLoads.putAll(AssemblyTags.loads(stored));
         thrusterLevels = new float[0];
         thrusterThrust = new float[0];
         thrustersInit = false;
@@ -6213,6 +6353,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 }
             }
             AssemblyTags.putThrusters(stored, levels);
+        }
+        // ADR-217 D7 : la masse que l'API tient sur chaque charge, par nom ; celle d'une charge que la definition ne
+        // déclare plus reste.
+        if (!inert) {
+            AssemblyTags.putLoads(stored, heldLoads);
         }
         // ADR-176 D4 : l'usure des pneus, par nom de roue ; celle d'une roue que la definition ne déclare plus reste.
         initWear();

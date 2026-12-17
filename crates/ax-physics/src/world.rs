@@ -397,6 +397,61 @@ impl EventHandler for ContactCollector {
     }
 }
 
+/// Une charge portée par un corps (ADR-217 D7) : un pavé plein, dans le repère du corps.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyLoad {
+    /// Sa masse, en kg ; nulle, elle ne pèse rien.
+    pub mass: f32,
+    /// Son centre, en blocs.
+    pub center: Vec3,
+    /// Sa rotation.
+    pub rotation: Quat,
+    /// Ses côtés, en blocs.
+    pub size: Vec3,
+}
+
+impl BodyLoad {
+    /// Vrai pour une charge que le natif accepte (R-1110) : masse finie de 0 à
+    /// [`ax_model::dm::commands::MAX_LOAD_MASS`], centre fini, rotation unitaire, côtés finis et strictement positifs.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        (0.0..=ax_model::dm::commands::MAX_LOAD_MASS).contains(&self.mass)
+            && self.center.is_finite()
+            && self.rotation.is_finite()
+            && (self.rotation.length_squared() - 1.0).abs() < 1e-3
+            && self.size.is_finite()
+            && self.size.min_element() > 0.0
+    }
+
+    /// Ses propriétés de masse : celles d'un pavé plein homogène, `I = m (b² + c²) / 12` sur chacun de ses axes.
+    fn mass_properties(&self) -> MassProperties {
+        let square = self.size * self.size;
+        let inertia = Vec3::new(
+            square.y + square.z,
+            square.x + square.z,
+            square.x + square.y,
+        ) * (self.mass / 12.0);
+        MassProperties::with_principal_inertia_frame(self.center, self.mass, inertia, self.rotation)
+    }
+}
+
+/// La masse d'un corps sans ses charges (ADR-217 D8) : sa masse telle quelle s'il n'en porte pas, au bit près ;
+/// sinon son origine mise à l'échelle par `mass`.
+fn unloaded_mass(
+    origins: &HashMap<BodyId, MassProperties>,
+    factors: &HashMap<BodyId, f32>,
+    loads: &HashMap<BodyId, MassProperties>,
+    id: BodyId,
+    mass: f32,
+) -> f32 {
+    if !loads.contains_key(&id) {
+        return mass;
+    }
+    origins.get(&id).map_or(mass, |origin| {
+        origin.mass() * factors.get(&id).copied().unwrap_or(1.0)
+    })
+}
+
 /// Pose rigide d'un corps : translation et rotation, sans échelle.
 ///
 /// Exprimée en `f32` **relativement à l'origine flottante** de la dimension
@@ -599,8 +654,14 @@ pub struct PhysicsWorld {
     ccd_threshold: HashMap<BodyId, f32>,
     /// Corps dont la CCD est déclarée (definition, API) : toujours active, jamais basculée.
     ccd_declared: HashSet<BodyId>,
-    /// La masse d'origine des corps dont un réglage a mis la masse à l'échelle (ADR-167 D6).
+    /// La masse d'origine des corps dont un réglage a mis la masse à l'échelle (ADR-167 D6) ou chargés (ADR-217 D7).
     mass_origins: HashMap<BodyId, MassProperties>,
+    /// Le facteur de `mass` de chaque corps mis à l'échelle (ADR-167 D6), 1 sans entrée : les charges se composent
+    /// après lui (ADR-217 D7). Consultée par clé, jamais itérée (R-1020).
+    mass_factors: HashMap<BodyId, f32>,
+    /// La somme des charges portées par chaque corps chargé (ADR-217 D7), sans entrée pour un corps sans charge.
+    /// Consultée par clé, jamais itérée (R-1020).
+    body_loads: HashMap<BodyId, MassProperties>,
     /// Le compteur des rangs de naissance, commun aux grappes de la dimension (R-613).
     birth_clock: BirthClock,
     /// Mouvement des corps éveillés et non fixes juste avant le sous-pas en cours : la
@@ -835,6 +896,8 @@ impl PhysicsWorld {
             ccd_threshold: HashMap::new(),
             ccd_declared: HashSet::new(),
             mass_origins: HashMap::new(),
+            mass_factors: HashMap::new(),
+            body_loads: HashMap::new(),
             birth_clock: BirthClock::default(),
             pre_step: HashMap::new(),
             solver_degraded: false,
@@ -1096,23 +1159,80 @@ impl PhysicsWorld {
         if factor == 1.0 && !self.mass_origins.contains_key(&id) {
             return;
         }
+        self.mass_factors.insert(id, factor);
+        self.compose_body_mass(id, &colliders);
+    }
+
+    /// Pose les charges portées d'un corps (ADR-217 D7) : chacune est un pavé plein, de masse, de centre, de rotation
+    /// et de côtés donnés dans le repère du corps, ajouté à sa masse d'origine mise à l'échelle par `mass`. Masse,
+    /// centre de masse et inertie sont recomposés depuis cette origine : les appels ne s'accumulent pas, et une liste
+    /// vide — ou de masses nulles — rend la masse d'avant les charges, au bit près pour un corps que `mass` n'a pas
+    /// réglé. Le corps est réveillé. Faux, sans effet, sur un corps absent ou non dynamique ; une liste sans masse sur
+    /// un corps sans charge ne le touche pas.
+    pub fn set_body_loads(&mut self, id: BodyId, loads: &[BodyLoad]) -> bool {
+        let colliders = match self.inner.bodies.get(id.handle()) {
+            Some(body) if body.is_dynamic() => body.colliders().to_vec(),
+            _ => return false,
+        };
+        let sum = loads
+            .iter()
+            .filter(|load| load.mass > 0.0)
+            .fold(MassProperties::default(), |sum, load| {
+                sum + load.mass_properties()
+            });
+        if sum.mass() > 0.0 {
+            self.body_loads.insert(id, sum);
+        } else if self.body_loads.remove(&id).is_none() {
+            return true;
+        }
+        self.compose_body_mass(id, &colliders);
+        true
+    }
+
+    /// Recompose la masse d'un corps dynamique depuis son origine : la masse d'origine, mise à l'échelle par `mass`,
+    /// puis ses charges (ADR-167 D6, ADR-217 D7). La première fois, ses propriétés — densités de ses colliders et masse
+    /// déclarée — sont gardées comme origine et passent toutes en masse déclarée. Sans facteur réglé, l'origine sert
+    /// telle quelle.
+    fn compose_body_mass(&mut self, id: BodyId, colliders: &[ColliderHandle]) {
+        let handle = id.handle();
         let origin = *self
             .mass_origins
             .entry(id)
             .or_insert_with(|| self.inner.bodies[handle].mass_properties().local_mprops);
-        for collider in &colliders {
+        for collider in colliders {
             if let Some(collider) = self.inner.colliders.get_mut(*collider) {
                 collider.set_density(0.0);
             }
         }
-        let scaled = MassProperties::with_inertia_matrix(
-            origin.local_com,
-            origin.mass() * factor,
-            origin.reconstruct_inertia_matrix() * factor,
-        );
+        let base = match self.mass_factors.get(&id) {
+            Some(&factor) => MassProperties::with_inertia_matrix(
+                origin.local_com,
+                origin.mass() * factor,
+                origin.reconstruct_inertia_matrix() * factor,
+            ),
+            None => origin,
+        };
+        let total = match self.body_loads.get(&id) {
+            Some(loads) => base + *loads,
+            None => base,
+        };
         let body = &mut self.inner.bodies[handle];
-        body.set_additional_mass_properties(scaled, true);
+        body.set_additional_mass_properties(total, true);
         body.recompute_mass_properties_from_colliders(&self.inner.colliders);
+    }
+
+    /// La masse d'un corps sans ses charges portées, celle que `mass` lui donne : la masse de référence de ses
+    /// suspensions (ADR-217 D8), qui gardent la raideur du corps à vide. `None` pour un corps absent.
+    #[must_use]
+    pub fn body_unloaded_mass(&self, id: BodyId) -> Option<f32> {
+        let body = self.inner.bodies.get(id.handle())?;
+        Some(unloaded_mass(
+            &self.mass_origins,
+            &self.mass_factors,
+            &self.body_loads,
+            id,
+            body.mass(),
+        ))
     }
 
     /// {@return le centre de masse du corps, en repère monde, ou `None`}
@@ -4318,6 +4438,8 @@ impl PhysicsWorld {
         self.ccd_threshold.remove(&id);
         self.ccd_declared.remove(&id);
         self.mass_origins.remove(&id);
+        self.mass_factors.remove(&id);
+        self.body_loads.remove(&id);
         self.stack_watch.remove(&id);
         self.stack_damped.remove(&id);
         self.damping_backup.remove(&id);

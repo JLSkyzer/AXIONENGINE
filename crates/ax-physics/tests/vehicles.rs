@@ -16,7 +16,7 @@ use ax_model::dm::vehicle::{
     VehicleDesc, VehicleInput, VehicleReport, WheelDesc, NO_STORE,
 };
 use ax_physics::{
-    apply_command_stream, BodyCollider, BodyId, BodyKind, CellMaterials, CollisionGroups,
+    apply_command_stream, BodyCollider, BodyId, BodyKind, BodyLoad, CellMaterials, CollisionGroups,
     CombineRule, ContactMaterial, DegradationLevel, DegradationTransition, Handle, PhysicsConfig,
     PhysicsWorld, Shape, SimDriver, SimSettings, ThrusterMount, WheelMount, NO_MATERIAL,
     WINDOW_TICKS,
@@ -956,6 +956,152 @@ fn adr167_la_masse_se_met_a_l_echelle_de_son_origine_centre_garde() {
     assert!(
         (world.body_mass(v).expect("masse") - masse).abs() < 1e-3 * masse,
         "un facteur non positif ou non fini ne change rien"
+    );
+}
+
+/// Une charge de `masse` kg, pavé de 1 × 0,4 × 1 bloc centré en `centre` du châssis.
+fn charge(masse: f32, centre: Vec3) -> BodyLoad {
+    BodyLoad {
+        mass: masse,
+        center: centre,
+        rotation: Quat::IDENTITY,
+        size: Vec3::new(1.0, 0.4, 1.0),
+    }
+}
+
+/// La compression moyenne des roues avant et celle des roues arrière.
+fn compressions(world: &PhysicsWorld) -> (f32, f32) {
+    let roues = world.vehicle_wheels(ASSEMBLY).expect("véhicule");
+    (
+        (roues[0].compression + roues[1].compression) / 2.0,
+        (roues[2].compression + roues[3].compression) / 2.0,
+    )
+}
+
+#[test]
+fn adr217_d8_une_charge_enfonce_la_suspension_et_change_l_assiette() {
+    // D8, Q4 : la masse de référence des ressorts est celle du corps à vide. 600 kg sur l'arrière d'un châssis de
+    // 1 200 kg : il descend, l'arrière plus que l'avant, et ne dérive pas. R-1060 garde la raideur du véhicule à vide ;
+    // chargé, la compression moyenne tend vers g (M + L) / (k M) = 0,49 (0,484 mesuré). Témoin : avec la masse de
+    // référence du corps chargé, elle restait 0,307, celle à vide (vu le 2026-12-17).
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+    let v = vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    avancer(&mut world, 3.0);
+    let vide = world.pose(v).expect("pose").translation;
+    let (avant_vide, arriere_vide) = compressions(&world);
+    assert!(world.set_body_loads(v, &[charge(600.0, Vec3::new(0.0, 0.2, 1.2))]));
+    assert_eq!(
+        world.is_sleeping(v),
+        Some(false),
+        "la charge réveille le corps"
+    );
+    avancer(&mut world, 4.0);
+    let charge_ = world.pose(v).expect("pose").translation;
+    let (avant, arriere) = compressions(&world);
+    let attendue = GRAVITE * (MASSE + 600.0) / (30.0 * MASSE);
+    assert!(
+        ((avant + arriere) / 2.0 - attendue).abs() < 0.02,
+        "compression moyenne {} au lieu de {attendue} ({avant_vide}, {arriere_vide} à vide)",
+        (avant + arriere) / 2.0
+    );
+    assert!(
+        vide.y - charge_.y > 0.03,
+        "il s'enfonce : {} -> {}",
+        vide.y,
+        charge_.y
+    );
+    assert!(
+        arriere - avant > 0.05 && (arriere_vide - avant_vide).abs() < 0.01,
+        "l'arrière chargé s'enfonce plus : avant {avant}, arrière {arriere}"
+    );
+    assert!(
+        charge_.x.abs() < 1e-3 && (charge_.z - vide.z).abs() < 0.01,
+        "dérive {vide:?} -> {charge_:?}"
+    );
+    let avant_retrait = world.pose(v).expect("pose").translation;
+    avancer(&mut world, 2.0);
+    assert!(
+        (world.pose(v).expect("pose").translation.y - avant_retrait.y).abs() < 0.005,
+        "chargé, il tient sa hauteur sans s'enfoncer davantage"
+    );
+    assert!(world.set_body_loads(v, &[]));
+    avancer(&mut world, 4.0);
+    let rendu = world.pose(v).expect("pose").translation;
+    assert!(
+        (rendu.y - vide.y).abs() < 0.01,
+        "déchargé, il remonte : {} au lieu de {}",
+        rendu.y,
+        vide.y
+    );
+}
+
+#[test]
+fn adr217_d7_niveau_zero_rend_la_masse_au_bit_pres_et_les_appels_ne_s_accumulent_pas() {
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [10.0, 10.0], 1.0);
+    let v = vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    let masse = world.body_mass(v).expect("masse");
+    let centre = world.body_center_of_mass(v).expect("centre");
+    assert!(world.set_body_loads(v, &[charge(0.0, Vec3::ZERO)]));
+    assert_eq!(
+        world.body_mass(v).map(f32::to_bits),
+        Some(masse.to_bits()),
+        "une charge nulle sur un corps sans charge ne le touche pas"
+    );
+    for _ in 0..3 {
+        world.set_body_loads(v, &[charge(400.0, Vec3::new(0.0, 0.0, 1.0))]);
+    }
+    let chargee = world.body_mass(v).expect("masse");
+    assert!(
+        (chargee - (masse + 400.0)).abs() < 1e-2,
+        "{chargee} : pas d'accumulation"
+    );
+    let recul = world.body_center_of_mass(v).expect("centre").z - centre.z;
+    assert!(
+        (recul - 400.0 / (masse + 400.0)).abs() < 1e-4,
+        "le centre de masse recule vers la charge : {recul}"
+    );
+    world.set_body_loads(v, &[charge(0.0, Vec3::new(0.0, 0.0, 1.0))]);
+    assert_eq!(
+        world.body_mass(v).map(f32::to_bits),
+        Some(masse.to_bits()),
+        "niveau 0 : la masse au bit près"
+    );
+    assert_eq!(world.body_center_of_mass(v), Some(centre), "et son centre");
+}
+
+#[test]
+fn adr217_d7_la_charge_se_compose_apres_mass() {
+    // Ordre : masse de la definition, puis `mass`, puis les charges ; la suspension se rapporte à la masse réglée.
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [10.0, 10.0], 1.0);
+    let v = vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    let masse = world.body_mass(v).expect("masse");
+    world.set_body_loads(v, &[charge(500.0, Vec3::ZERO)]);
+    world.scale_body_mass(v, 2.0);
+    assert!((world.body_mass(v).expect("masse") - (2.0 * masse + 500.0)).abs() < 0.1);
+    assert!((world.body_unloaded_mass(v).expect("masse") - 2.0 * masse).abs() < 0.1);
+    world.scale_body_mass(v, 1.0);
+    assert!((world.body_mass(v).expect("masse") - (masse + 500.0)).abs() < 0.1);
+    world.set_body_loads(v, &[]);
+    assert!((world.body_mass(v).expect("masse") - masse).abs() < 0.1);
+    assert_eq!(
+        world.body_unloaded_mass(v).map(f32::to_bits),
+        world.body_mass(v).map(f32::to_bits),
+        "sans charge, la masse de référence est la masse du corps"
     );
 }
 
