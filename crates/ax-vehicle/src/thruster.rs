@@ -35,6 +35,9 @@ pub struct Shaft {
     pub speed: f32,
     /// La poussée moyenne du sous-pas de chaque propulseur mené par l'arbre, en newtons, signée.
     pub thrust: [f32; MAX_THRUSTERS],
+    /// L'inertie de l'arbre sans roue motrice, en kg·m² : [`SHAFT_INERTIA`], ou la somme des `inertia` déclarées par ses
+    /// hélices (ADR-213 D4).
+    pub inertia: f32,
 }
 
 impl Default for Shaft {
@@ -43,7 +46,104 @@ impl Default for Shaft {
             pitch: [0.0; MAX_THRUSTERS],
             speed: 0.0,
             thrust: [0.0; MAX_THRUSTERS],
+            inertia: SHAFT_INERTIA,
         }
+    }
+}
+
+/// Le milieu où pousse une hélice (ADR-213 D4), champ `medium` de [`Propeller`].
+pub mod propeller_medium {
+    /// Tout milieu : le comportement d'ADR-204, à l'identique. Le défaut.
+    pub const ANY: u8 = 0;
+    /// L'eau : la poussée et la charge suivent la part immergée du disque et la masse volumique du fluide.
+    pub const WATER: u8 = 1;
+    /// L'air : la poussée et la charge suivent la part sèche du disque.
+    pub const AIR: u8 = 2;
+    /// La dernière valeur connue.
+    pub const LAST: u8 = AIR;
+}
+
+/// La masse volumique de référence d'une hélice à l'eau, en kg/m³ : celle où elle donne `max_thrust` (ADR-213 D4).
+pub const REFERENCE_WATER_DENSITY: f32 = 1000.0;
+
+/// Ce qu'une hélice ajoute à un propulseur d'ADR-204 (ADR-213 D4). Le défaut ne change rien.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Propeller {
+    /// Voir [`propeller_medium`].
+    pub medium: u8,
+    /// Le diamètre de son disque, en blocs : la part immergée se juge sur sa hauteur.
+    pub diameter: f32,
+    /// La vitesse d'avance, en m/s, le long de l'axe et relative à l'eau, où la poussée à pleine commande tombe à zéro ;
+    /// 0 : aucune perte à l'avance.
+    pub advance_speed: f32,
+    /// Le couple de réaction à pleine poussée, en N·m, autour de l'axe ; signé par le sens de rotation.
+    pub reaction_torque: f32,
+    /// L'inertie de son arbre, en kg·m² ; 0 : non déclarée.
+    pub inertia: f32,
+}
+
+impl Default for Propeller {
+    fn default() -> Self {
+        Self {
+            medium: propeller_medium::ANY,
+            diameter: 0.0,
+            advance_speed: 0.0,
+            reaction_torque: 0.0,
+            inertia: 0.0,
+        }
+    }
+}
+
+impl Propeller {
+    /// La plus grande valeur de `diameter`, en blocs, d'`advance_speed`, en m/s, et d'`inertia`, en kg·m².
+    pub const MAX_VALUE: f32 = 1.0e3;
+    /// Le plus grand couple de réaction, en valeur absolue, en N·m.
+    pub const MAX_REACTION_TORQUE: f32 = 1.0e6;
+
+    /// Vrai pour une hélice que le natif accepte (R-1110) : milieu connu, valeurs finies, diamètre, avance et inertie
+    /// dans `[0, MAX_VALUE]`, couple de réaction dans `[−MAX_REACTION_TORQUE, MAX_REACTION_TORQUE]`.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        let bounded = |value: f32| (0.0..=Self::MAX_VALUE).contains(&value);
+        self.medium <= propeller_medium::LAST
+            && bounded(self.diameter)
+            && bounded(self.advance_speed)
+            && bounded(self.inertia)
+            && self.reaction_torque.abs() <= Self::MAX_REACTION_TORQUE
+    }
+
+    /// Le facteur du milieu (ADR-213 D4) : 1 en tout milieu ; à l'eau, `part · ρ / 1000` ; dans l'air, `1 − part`.
+    /// `part` est la part immergée du disque, de 0 à 1, `density` la masse volumique moyenne du fluide qui la couvre.
+    #[must_use]
+    pub fn medium_factor(&self, part: f32, density: f32) -> f32 {
+        let part = if part.is_finite() {
+            part.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        match self.medium {
+            propeller_medium::WATER if density.is_finite() && density > 0.0 => {
+                part * density / REFERENCE_WATER_DENSITY
+            }
+            propeller_medium::WATER => 0.0,
+            propeller_medium::AIR => 1.0 - part,
+            _ => 1.0,
+        }
+    }
+
+    /// Le facteur de l'avance (ADR-213 D4) : `1 − avance / (advance_speed · |s|)`, borné à [0, 1], où `avance` est la
+    /// vitesse du point le long de la poussée, relative au fluide, et `s` la commande ou le régime rapporté au nominal.
+    /// 1 sans `advance_speed` ; 0 pour une hélice arrêtée.
+    #[must_use]
+    pub fn advance_factor(&self, advance: f32, s: f32) -> f32 {
+        if self.advance_speed <= 0.0 {
+            return 1.0;
+        }
+        let limit = self.advance_speed * s.abs();
+        if limit.is_nan() || limit <= 0.0 || !advance.is_finite() {
+            return 0.0;
+        }
+        (1.0 - advance / limit).clamp(0.0, 1.0)
     }
 }
 
@@ -290,5 +390,105 @@ mod tests {
             2400.0
         );
         assert_eq!(niveau, 0.6, "posée, sans dépasser");
+    }
+
+    #[test]
+    fn adr213_d4_une_helice_a_l_eau_suit_sa_part_immergee_et_la_densite() {
+        let helice = Propeller {
+            medium: propeller_medium::WATER,
+            diameter: 0.4,
+            ..Propeller::default()
+        };
+        assert_eq!(
+            helice.medium_factor(0.0, 1000.0),
+            0.0,
+            "hors de l'eau, rien"
+        );
+        assert_eq!(helice.medium_factor(1.0, 1000.0), 1.0);
+        assert_eq!(helice.medium_factor(0.5, 1000.0), 0.5);
+        assert!(
+            (helice.medium_factor(1.0, 1025.0) - 1.025).abs() < 1e-6,
+            "l'eau de mer pousse plus"
+        );
+        assert_eq!(helice.medium_factor(1.0, 0.0), 0.0);
+        assert_eq!(helice.medium_factor(f32::NAN, 1000.0), 0.0);
+        let air = Propeller {
+            medium: propeller_medium::AIR,
+            ..helice
+        };
+        assert_eq!(
+            air.medium_factor(0.25, 1000.0),
+            0.75,
+            "dans l'air, la part sèche"
+        );
+        assert_eq!(
+            Propeller::default().medium_factor(0.0, 0.0),
+            1.0,
+            "tout milieu : ADR-204 à l'identique"
+        );
+    }
+
+    #[test]
+    fn adr213_d4_la_poussee_tombe_a_zero_a_la_vitesse_d_avance() {
+        let helice = Propeller {
+            advance_speed: 8.0,
+            ..Propeller::default()
+        };
+        assert_eq!(
+            helice.advance_factor(0.0, 1.0),
+            1.0,
+            "à l'arrêt, toute la poussée"
+        );
+        assert_eq!(helice.advance_factor(4.0, 1.0), 0.5);
+        assert_eq!(
+            helice.advance_factor(8.0, 1.0),
+            0.0,
+            "à l'avance déclarée, plus rien"
+        );
+        assert_eq!(
+            helice.advance_factor(4.0, 0.5),
+            0.0,
+            "à mi-régime, l'avance limite est moitié"
+        );
+        assert_eq!(
+            helice.advance_factor(-3.0, 1.0),
+            1.0,
+            "en recul, pas plus qu'à l'arrêt"
+        );
+        assert_eq!(helice.advance_factor(1.0, 0.0), 0.0);
+        assert_eq!(
+            Propeller::default().advance_factor(50.0, 1.0),
+            1.0,
+            "sans avance déclarée, aucune perte"
+        );
+    }
+
+    #[test]
+    fn adr213_d4_une_helice_hors_bornes_est_refusee() {
+        assert!(Propeller::default().is_valid());
+        for faute in [
+            Propeller {
+                medium: 3,
+                ..Propeller::default()
+            },
+            Propeller {
+                diameter: -1.0,
+                ..Propeller::default()
+            },
+            Propeller {
+                advance_speed: f32::NAN,
+                ..Propeller::default()
+            },
+            Propeller {
+                inertia: 2.0e3,
+                ..Propeller::default()
+            },
+            Propeller {
+                reaction_torque: 2.0e6,
+                ..Propeller::default()
+            },
+        ] {
+            assert!(!faute.is_valid(), "{faute:?}");
+        }
     }
 }

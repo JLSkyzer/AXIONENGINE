@@ -118,6 +118,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** Les charges portées de la definition lue, et cette definition (ADR-217 D7). */
     private List<dev.axion.definition.Loads.Load> declaredLoads = List.of();
     private Definition loadsDefinition;
+    private List<dev.axion.definition.Propellers.Propeller> declaredPropellers = List.of();
+    private Definition propellersDefinition;
 
     /**
      * La masse que l'API tient sur chaque charge, par nom, en kg (serveur, ADR-217 D7) ; gardée par nom, celle d'une
@@ -920,6 +922,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     int index = tuned.tuning().indexOf(name);
                     return index >= 0 ? tuned.value(index) : Double.NaN;
                 });
+    }
+
+    /** {@return l'hélice des propulseurs de la definition (ADR-213 D4) ; vide sans definition ni hélice déclarée} */
+    public List<dev.axion.definition.Propellers.Propeller> propellers() {
+        Definition definition = document();
+        if (definition != propellersDefinition) {
+            propellersDefinition = definition;
+            declaredPropellers = definition == null ? List.of()
+                    : dev.axion.definition.Propellers.of(definition.root());
+        }
+        return declaredPropellers;
     }
 
     /** {@return les moteurs commandés de la definition que l'instance lit (ADR-216 D1) ; vide sans definition} */

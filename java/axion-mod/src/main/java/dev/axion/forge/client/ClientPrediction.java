@@ -121,6 +121,7 @@ public final class ClientPrediction {
     /** Les charges portées que le monde prédit a reçues, par handle (ADR-217 D7). */
     private static final dev.axion.physics.LoadSync loads = new dev.axion.physics.LoadSync();
     private static final dev.axion.physics.WaterSync water = new dev.axion.physics.WaterSync();
+    private static final dev.axion.physics.PropellerSync propellers = new dev.axion.physics.PropellerSync();
     /** Les contrôleurs du véhicule prédit (ADR-168 D6, CAP-40). */
     private static dev.axion.entity.PredictedControl control;
     /** Le bloc d'état de la fin du tick précédent : celui du dernier pas, ou celui du serveur juste restauré. */
@@ -558,6 +559,7 @@ public final class ClientPrediction {
                 speedLimits.forget(id);
                 loads.forget(id);
                 water.forget(id);
+                propellers.forget(id);
             }
             LOGGER.info("AXION : prédiction : entité {} refaite sur {}", id, definition.id());
         }
@@ -579,6 +581,7 @@ public final class ClientPrediction {
         speedLimits.forget(world.handle());
         loads.forget(world.handle());
         water.forget(world.handle());
+        propellers.forget(world.handle());
         stateBefore = null;
         resultBefore = null;
         settled = null;
@@ -928,6 +931,7 @@ public final class ClientPrediction {
                 speedLimits.forget(gone);
                 loads.forget(gone);
                 water.forget(gone);
+                propellers.forget(gone);
                 leaving.add(gone);
             }
         }
@@ -1092,6 +1096,7 @@ public final class ClientPrediction {
         speedLimits.clear();
         loads.clear();
         water.clear();
+        propellers.clear();
         builds.clear();
         notProxies.clear();
         leaving.clear();
@@ -1377,6 +1382,11 @@ public final class ClientPrediction {
             }
         });
         water.encode(hulls, PredictedWorld.GENERATION, out);
+        // ADR-213 D4 : l'hélice des propulseurs du véhicule et de son ensemble, comme au serveur.
+        java.util.Map<Integer, List<dev.axion.definition.Propellers.Propeller>> blades = new java.util.TreeMap<>();
+        blades.put(world.handle(), vehicle.propellers());
+        members.forEach((id, member) -> blades.put(id, member.entity().propellers()));
+        propellers.encode(blades, PredictedWorld.GENERATION, out);
         for (java.util.Map.Entry<Integer, Member> entry : members.entrySet()) {
             AxionEntity entity = entry.getValue().entity();
             dev.axion.entity.AssemblyParameters table = entity.predictedParameters(receivedValues(entity));

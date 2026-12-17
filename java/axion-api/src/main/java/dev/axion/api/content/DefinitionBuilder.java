@@ -6230,6 +6230,17 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code propulsion.thrusters[].advance_speed} : au moins 0 ; au plus 1000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster advanceSpeed(double value) {
+            values.put("advance_speed", value);
+            return this;
+        }
+
+        /**
          * {@code propulsion.thrusters[].axis} : 3 éléments.
          *
          * @param items les valeurs, dans l'ordre
@@ -6263,6 +6274,17 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code propulsion.thrusters[].diameter} : au moins 0 ; au plus 1000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster diameter(double value) {
+            values.put("diameter", value);
+            return this;
+        }
+
+        /**
          * {@code propulsion.thrusters[].drive} : parmi {@code direct}, {@code shaft}.
          *
          * @param value la valeur
@@ -6270,6 +6292,17 @@ public final class DefinitionBuilder {
          */
         public PropulsionThruster drive(String value) {
             values.put("drive", Objects.requireNonNull(value, "drive"));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].inertia} : au moins 0 ; au plus 1000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster inertia(double value) {
+            values.put("inertia", value);
             return this;
         }
 
@@ -6296,6 +6329,17 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code propulsion.thrusters[].medium} : parmi {@code any}, {@code water}, {@code air}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster medium(String value) {
+            values.put("medium", Objects.requireNonNull(value, "medium"));
+            return this;
+        }
+
+        /**
          * {@code propulsion.thrusters[].name} : déclare un nom (thruster).
          *
          * @param value la valeur
@@ -6314,6 +6358,17 @@ public final class DefinitionBuilder {
          */
         public PropulsionThruster node(String value) {
             values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].reaction_torque} : au moins -1000000 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster reactionTorque(double value) {
+            values.put("reaction_torque", value);
             return this;
         }
 
@@ -6708,6 +6763,17 @@ public final class DefinitionBuilder {
          */
         public Render shadow(String value) {
             values.put("shadow", Objects.requireNonNull(value, "shadow"));
+            return this;
+        }
+
+        /**
+         * {@code render.water_mask_nodes} : nom (node) dans le modèle.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public Render waterMaskNodes(String... items) {
+            values.put("water_mask_nodes", texts(items));
             return this;
         }
     }

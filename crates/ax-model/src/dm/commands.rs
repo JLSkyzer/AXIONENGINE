@@ -147,6 +147,9 @@ pub mod opcode {
     /// Ce que le bloc `water` d'une definition dit d'une assembly : ses flotteurs, sa traînée et son amortissement dans
     /// l'eau ([`super::SetWater`], puis `count` [`super::FloatEntry`]). ADR-213 D2, CAP-18.
     pub const SET_WATER: u32 = 55;
+    /// Ce que les propulseurs d'un véhicule ont d'une hélice : milieu, diamètre, avance, couple de réaction, inertie
+    /// ([`super::SetPropellers`], puis `count` [`super::PropellerEntry`]). ADR-213 D4, CAP-17.
+    pub const SET_PROPELLERS: u32 = 56;
 }
 
 /// En-tête de `SET_LOADS` (ADR-217 D7) : 12 octets, puis `count` [`LoadEntry`].
@@ -280,6 +283,53 @@ pub struct FloatEntry {
 impl FloatEntry {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 48;
+}
+
+/// En-tête de `SET_PROPELLERS` (ADR-213 D4) : 12 octets, puis `count` [`PropellerEntry`].
+///
+/// La liste remplace la précédente : un propulseur qu'elle ne nomme pas revient au comportement d'ADR-204. Java ne
+/// l'envoie qu'à la création d'un corps et quand elle change. `count` ne dépasse pas
+/// [`super::vehicle::MAX_THRUSTERS`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetPropellers {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Nombre d'entrées qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro.
+    pub reserved: u16,
+}
+
+impl SetPropellers {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+}
+
+/// L'hélice d'un propulseur (ADR-213 D4) : 20 octets, alignement 4. Le natif refuse un rang hors des propulseurs, un
+/// milieu inconnu, une valeur non finie ou hors de ses bornes, et compte le refus (R-1110).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PropellerEntry {
+    /// Le rang du propulseur dans `propulsion.thrusters` de la definition.
+    pub thruster: u16,
+    /// Son milieu : 0 tout milieu, 1 l'eau, 2 l'air.
+    pub medium: u8,
+    /// Réservé, à zéro.
+    pub reserved: u8,
+    /// Le diamètre de son disque, en blocs.
+    pub diameter: f32,
+    /// La vitesse d'avance où sa poussée tombe à zéro, en m/s ; 0 : aucune perte.
+    pub advance_speed: f32,
+    /// Son couple de réaction à pleine poussée, en N·m, signé.
+    pub reaction_torque: f32,
+    /// L'inertie de son arbre, en kg·m² ; 0 : non déclarée.
+    pub inertia: f32,
+}
+
+impl PropellerEntry {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 20;
 }
 
 /// Le genre d'un segment de voie, champ `kind` de [`RailTrackEnd`] (ADR-218 D6, Q2).
@@ -2348,6 +2398,21 @@ mod tests {
         assert_eq!(offset_of!(FloatEntry, center), 8);
         assert_eq!(offset_of!(FloatEntry, rotation), 20);
         assert_eq!(offset_of!(FloatEntry, size), 36);
+    }
+
+    #[test]
+    fn dm_helices_disposition_figee() {
+        // ADR-213 D4 : SET_PROPELLERS, en-tête de 12 octets puis des entrées de 20.
+        assert_eq!(opcode::SET_PROPELLERS, 56);
+        assert_eq!(size_of::<SetPropellers>(), SetPropellers::BYTES);
+        assert_eq!(offset_of!(SetPropellers, count), 8);
+        assert_eq!(size_of::<PropellerEntry>(), PropellerEntry::BYTES);
+        assert_eq!(align_of::<PropellerEntry>(), 4);
+        assert_eq!(offset_of!(PropellerEntry, medium), 2);
+        assert_eq!(offset_of!(PropellerEntry, diameter), 4);
+        assert_eq!(offset_of!(PropellerEntry, advance_speed), 8);
+        assert_eq!(offset_of!(PropellerEntry, reaction_torque), 12);
+        assert_eq!(offset_of!(PropellerEntry, inertia), 16);
     }
 
     #[test]

@@ -384,6 +384,28 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmRadeau {
+            // ADR-213 tranche 2 : la coque declaree (FilmDuRadeau) : le radeau d'exemple lache incline revient a plat sur ses flotteurs.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-radeau')
+            property 'axion.film', 'radeau'
+            property 'axion.souris.libre', 'true'
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
+        filmCanot {
+            // ADR-213 tranche 3 : l'helice et le masque d'eau (FilmDuCanot) : le canot d'exemple conduit sur un lac.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-canot')
+            property 'axion.film', 'canot'
+            property 'axion.souris.libre', 'true'
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmEchelleInstance {
             // ADR-189 : l'echelle d'une instance (FilmDeLEchelleVivante) : un buggy qui change d'echelle sous les yeux.
             parent minecraft.runs.client

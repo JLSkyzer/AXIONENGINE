@@ -358,20 +358,7 @@ final class SchemaOne {
             // ADR-204 D2 : seize propulseurs au plus ; ce que chaque entraînement admet, et ce qu'ils exigent du véhicule, se
             // jugent avec la definition entière (VehicleSpec.checkPropulsion).
             root.opt("propulsion", obj()
-                    .req("thrusters", new Arr(obj()
-                            .req("name", declares(NameCategory.THRUSTER))
-                            .req("node", refers(NameCategory.NODE))
-                            .req("drive", oneOf("direct", "shaft"))
-                            .opt("axis", vec3())
-                            .req("max_thrust", new Num(0, 1.0e7, true, false))
-                            .opt("reverse", new Num(0, 1, false, false))
-                            .opt("response", new Num(0, 10, false, false))
-                            .opt("max_torque", new Num(0, 1.0e6, true, false))
-                            .opt("shaft_rpm", new Num(0, 1.0e5, true, false))
-                            .opt("store", refers(NameCategory.STORE))
-                            .opt("consumption", curve())
-                            .opt("command", new Text(new TextRule.Source(version)))
-                            .build(), 1, VehicleSpec.MAX_THRUSTERS, false))
+                    .req("thrusters", new Arr(thruster(version), 1, VehicleSpec.MAX_THRUSTERS, false))
                     .build());
         }
         if (version >= 3) {
@@ -621,6 +608,36 @@ final class SchemaOne {
                     .build());
         }
         return root.build();
+    }
+
+    /**
+     * Un propulseur (ADR-204 D2) ; au schéma 18, son hélice (ADR-213 D4) : le milieu où il pousse, le diamètre de son
+     * disque, sa vitesse d'avance, son couple de réaction, l'inertie de son arbre.
+     */
+    private static SchemaNode thruster(int version) {
+        ObjBuilder thruster = obj()
+                .req("name", declares(NameCategory.THRUSTER))
+                .req("node", refers(NameCategory.NODE))
+                .req("drive", oneOf("direct", "shaft"))
+                .opt("axis", vec3())
+                .req("max_thrust", new Num(0, 1.0e7, true, false))
+                .opt("reverse", new Num(0, 1, false, false))
+                .opt("response", new Num(0, 10, false, false))
+                .opt("max_torque", new Num(0, 1.0e6, true, false))
+                .opt("shaft_rpm", new Num(0, 1.0e5, true, false))
+                .opt("store", refers(NameCategory.STORE))
+                .opt("consumption", curve())
+                .opt("command", new Text(new TextRule.Source(version)));
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            SchemaNode bounded = new Num(0, Propellers.MAX_VALUE, false, false);
+            thruster.opt("medium", oneOf(Propellers.MEDIA.toArray(String[]::new)))
+                    .opt("diameter", bounded)
+                    .opt("advance_speed", bounded)
+                    .opt("reaction_torque",
+                            new Num(-Propellers.MAX_REACTION_TORQUE, Propellers.MAX_REACTION_TORQUE, false, false))
+                    .opt("inertia", bounded);
+        }
+        return thruster.build();
     }
 
     /** DM-08. */
@@ -1256,6 +1273,10 @@ final class SchemaOne {
         if (version >= 11) {
             // ADR-192 D3 : les nodes de détail et d'intérieur, masqués avec leurs descendants à l'étape 10 de 19.12.
             render.opt("detail_nodes", list(refers(NameCategory.NODE)));
+        }
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            // ADR-213 D8 : les nodes de masque d'eau, dessinés en profondeur seule avec leurs descendants.
+            render.opt("water_mask_nodes", list(refers(NameCategory.NODE)));
         }
         return render.build();
     }

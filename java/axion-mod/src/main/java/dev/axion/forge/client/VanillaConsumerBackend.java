@@ -395,6 +395,44 @@ final class VanillaConsumerBackend implements RenderBackend {
                 .endVertex();
     }
 
+    /**
+     * Les masques d'eau de l'image (ADR-213 D8) : les dessins déclarés n'écrivent que la profondeur, par le type de
+     * rendu du masque du bateau de Minecraft, pour que l'eau dessinée ensuite ne traverse pas l'intérieur d'une coque.
+     * Quel que soit le backend des surfaces, ils passent par les tampons de Minecraft.
+     *
+     * @param frame l'image
+     * @param masks pour chaque assembly de {@code frame.assemblies()}, le drapeau de chacun de ses dessins, ou
+     *     {@code null}
+     */
+    static void drawWaterMasks(Frame frame, List<boolean[]> masks) {
+        RenderType type = RenderType.waterMask();
+        VertexConsumer out = null;
+        for (int index = 0; index < frame.assemblies().size() && index < masks.size(); index++) {
+            boolean[] flags = masks.get(index);
+            Assembly assembly = frame.assemblies().get(index);
+            RenderAsset asset = assembly.asset();
+            if (flags == null || asset == null) {
+                continue;
+            }
+            Placed placed = new Placed(asset,
+                    BodyParts.of(AssemblyPlacement.of(frame.partialTick(), assembly.entity()), assembly.rig()),
+                    assembly.draws(), assembly.skin(), null);
+            for (int rank = 0; rank < assembly.draws().size() && rank < flags.length; rank++) {
+                if (!flags[rank]) {
+                    continue;
+                }
+                GeometryTransfer.Draw draw = assembly.draws().get(rank);
+                if (out == null) {
+                    out = frame.buffers().getBuffer(type);
+                }
+                drawPart(frame, Part.of(placed, draw, rank, asset.look(draw.mesh()), null), out, false);
+            }
+        }
+        if (out != null) {
+            frame.buffers().endBatch(type);
+        }
+    }
+
     /** Boîtes de repli des assemblies sans géométrie prête, en un lot. */
     private static void drawBoxes(Frame frame) {
         RenderType type = RenderType.debugQuads();

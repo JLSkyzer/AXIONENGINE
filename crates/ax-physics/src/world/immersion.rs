@@ -300,6 +300,44 @@ fn vertical_extent(rotation: Quat, half: Vec3) -> (f32, Vec3) {
     (half_height, gradient)
 }
 
+/// La part d'un segment vertical de demi-hauteur `half`, centré en `point` (repère local du monde), que couvre du fluide,
+/// et la masse volumique moyenne de ce qui la couvre : le disque d'une hélice (ADR-213 D4). Une demi-hauteur nulle juge
+/// le seul point, sur [`MIN_HALF_HEIGHT`]. `(0, 0)` hors de tout fluide.
+pub(super) fn point_immersion(
+    sections: &BTreeMap<[i32; 3], FluidSection>,
+    flat: &Option<FluidEnvironment>,
+    origin_y: f64,
+    point: Vec3,
+    half: f32,
+) -> (f32, f32) {
+    let half = half.max(MIN_HALF_HEIGHT);
+    let surface = flat.filter(|fluid| fluid.density > 0.0).map(|fluid| {
+        (
+            (f64::from(fluid.surface_y) - origin_y) as f32,
+            fluid.density,
+        )
+    });
+    let mut spans = Vec::new();
+    fluid_spans(
+        sections,
+        surface,
+        point,
+        point.y - half,
+        point.y + half,
+        &mut spans,
+    );
+    let (covered, weighted) = spans
+        .iter()
+        .fold((0.0f32, 0.0f32), |(covered, weighted), span| {
+            let length = span.high - span.low;
+            (covered + length, weighted + span.density * length)
+        });
+    if covered <= 0.0 {
+        return (0.0, 0.0);
+    }
+    ((covered / (2.0 * half)).min(1.0), weighted / covered)
+}
+
 /// Côté d'un octant sur un axe, en quarts d'emprise depuis le coin bas : 1 pour la moitié basse, 3 pour la haute.
 fn octant_side(octant: usize, axis: usize) -> f32 {
     if octant & (1 << axis) == 0 {

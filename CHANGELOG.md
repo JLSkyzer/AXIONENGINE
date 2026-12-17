@@ -72,6 +72,15 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+L'eau, tranche 3 d'ADR-213 : l'hélice et le masque d'eau (amendement A153, CAP-17, CAP-18) :
+
+- **Hélice** : un propulseur déclare son milieu (`medium` : `any`, `water`, `air`), le diamètre de son disque, sa vitesse
+  d'avance, son couple de réaction et l'inertie de son arbre. À l'eau, il ne pousse qu'immergé, selon la densité ; sa
+  poussée tombe avec l'avance. Opcode `SET_PROPELLERS` (56).
+- **Masque d'eau** : `render.water_mask_nodes` ; l'eau ne traverse plus l'intérieur d'une coque.
+- Le canot d'exemple `axion:example/canoe`, à hélice sous la coque, qu'on conduit à l'eau.
+- Le film du radeau d'exemple (`runFilmRadeau`).
+
 L'eau, tranche 2 d'ADR-213 : la coque déclarée (amendement A152, CAP-18) :
 
 - **Flotteurs** : le bloc `water` d'une definition (schéma 18) déclare jusqu'à 64 flotteurs, des boîtes posées à des

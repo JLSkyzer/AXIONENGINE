@@ -115,8 +115,8 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les douze definitions de démonstration (R-1790). */
-    private static final List<String> EXEMPLES = List.of("barrier", "biped", "buggy", "control_post", "crate",
+    /** Les treize definitions de démonstration (R-1790). */
+    private static final List<String> EXEMPLES = List.of("barrier", "biped", "buggy", "canoe", "control_post", "crate",
             "flag", "gearbox", "jet_sled", "moto", "quadruped", "raft", "winch_rope");
 
     @Test
@@ -304,6 +304,19 @@ class ExampleDefinitionsTest {
         assertEquals(List.of("flotteur_babord", "flotteur_tribord"),
                 Water.floats(racine).stream().map(Water.Floater::node).toList());
         assertTrue(Water.drag(racine) != null && !Double.isNaN(Water.damping(racine)), "traînée et amortissement");
+    }
+
+    @Test
+    @DisplayName("T-510 : axion:example/canoe — embarquée, chargée si content.examples, schéma 18 sans faute, une hélice"
+            + " à l'eau et un masque d'eau")
+    void t510Canot() throws IOException, DefinitionException {
+        verifie("canoe", AssemblyKind.VEHICLE);
+        com.google.gson.JsonObject racine = com.google.gson.JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/canoe.json"), java.nio.charset.StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        assertEquals(2, Propellers.of(racine).size());
+        assertEquals(1, Propellers.of(racine).get(0).medium(), "l'hélice pousse dans l'eau");
+        assertEquals(4, Water.floats(racine).size());
     }
 
     @Test

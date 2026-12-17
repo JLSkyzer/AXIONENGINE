@@ -751,6 +751,11 @@ public final class AxionRenderPass {
             } else {
                 enforceGpuBudget();
                 backend.renderOpaque(frame);
+                // ADR-213 D8 : après les surfaces opaques, avant l'eau, la profondeur des masques d'eau.
+                List<boolean[]> masks = waterMasks(assemblies);
+                if (masks != null) {
+                    VanillaConsumerBackend.drawWaterMasks(frame, masks);
+                }
             }
         } catch (RuntimeException failure) {
             failed = true;
@@ -1430,10 +1435,15 @@ public final class AxionRenderPass {
     private static float[] drawLooks(AxionRuntime runtime, RenderBackend.Assembly assembly, ProceduralTracks.Pose pose) {
         dev.axion.net.NodeStates states = assembly.entity().nodeStates();
         boolean masking = QUALITY.detailsHidden() && !occupied(assembly.entity());
-        if (runtime == null || ((pose == null || pose.looks() == null) && states.states().isEmpty() && !masking)) {
+        if (runtime == null) {
             return null;
         }
         Rig known = known(runtime, assembly.entity());
+        // ADR-213 D8 : les nodes de masque d'eau ne se dessinent jamais ; ils n'écrivent que la profondeur.
+        boolean[] waterMask = known == null ? null : known.waterMask();
+        if (((pose == null || pose.looks() == null) && states.states().isEmpty() && !masking && waterMask == null)) {
+            return null;
+        }
         if (known == null || known.parents() == null) {
             return null;
         }
@@ -1441,7 +1451,32 @@ public final class AxionRenderPass {
         for (dev.axion.asset.GeometryTransfer.Draw draw : assembly.draws()) {
             nodes.add(draw.node());
         }
-        return NodeLooks.ofDraws(known.parents(), pose, states, masking ? known.details() : null, nodes);
+        return NodeLooks.ofDraws(known.parents(), pose, states,
+                dev.axion.render.WaterMaskNodes.hidden(masking ? known.details() : null, waterMask), nodes);
+    }
+
+    /**
+     * {@return pour chaque assembly de l'image, le drapeau de masque d'eau de chacun de ses dessins (ADR-213 D8), ou
+     * {@code null} pour une assembly qui n'en a pas}
+     */
+    private static List<boolean[]> waterMasks(List<RenderBackend.Assembly> assemblies) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        List<boolean[]> out = new ArrayList<>(assemblies.size());
+        boolean any = false;
+        for (RenderBackend.Assembly assembly : assemblies) {
+            Rig known = runtime == null ? null : known(runtime, assembly.entity());
+            boolean[] draws = null;
+            if (known != null && known.waterMask() != null) {
+                List<Integer> nodes = new ArrayList<>(assembly.draws().size());
+                for (dev.axion.asset.GeometryTransfer.Draw draw : assembly.draws()) {
+                    nodes.add(draw.node());
+                }
+                draws = dev.axion.render.WaterMaskNodes.draws(known.waterMask(), known.parents(), nodes);
+            }
+            any |= draws != null;
+            out.add(draws);
+        }
+        return any ? out : null;
     }
 
     /** {@return vrai si le joueur local est monté dans cette assembly, sur l'un de ses sièges} */
@@ -1477,7 +1512,8 @@ public final class AxionRenderPass {
             LayerWeights weights = LayerWeights.of(definition.root(), note -> LOGGER.warn("AXION : {} — {}", key, note));
             known = new Rig(source, rootNode < 0 ? null : new BodyRig(nodes, rootNode), tracks, weights,
                     NodeLooks.parents(nodes), DetailNodes.of(definition.root(), AssemblyBodies.names(nodes)),
-                    DefinitionRender.of(definition.root()));
+                    DefinitionRender.of(definition.root()),
+                    dev.axion.render.WaterMaskNodes.of(definition.root(), AssemblyBodies.names(nodes)));
             RIGS.put(key, known);
         }
         return known;
@@ -1489,7 +1525,7 @@ public final class AxionRenderPass {
      * biais de dessin (R-1785), et le conteneur compilé dont ils viennent.
      */
     private record Rig(AssetRegistry.Published source, BodyRig rig, ProceduralTracks tracks, LayerWeights weights,
-            int[] parents, boolean[] details, DefinitionRender render) {}
+            int[] parents, boolean[] details, DefinitionRender render, boolean[] waterMask) {}
 
     /**
      * Rechargement des ressources du client (R-752) : maillages, textures et ressources GPU du backend

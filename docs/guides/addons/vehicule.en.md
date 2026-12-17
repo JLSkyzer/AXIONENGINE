@@ -227,6 +227,25 @@ speed against that load; gearbox and clutch act as on wheels; without a driven w
 (0.5 kg·m²). It requires a `powertrain`; with driven wheels, it works alongside them (an amphibian). `command` is its
 pitch there, from 0 to 1.
 
+**A propeller** (schema 18, ADR-213 D4). A thruster, direct or shaft-driven, can state the medium it pushes in:
+
+```json
+{ "name": "helice", "node": "helice", "drive": "direct", "axis": [0, 0, -1], "max_thrust": 900.0,
+  "reverse": 0.5, "response": 0.5, "medium": "water", "diameter": 0.25, "advance_speed": 7.0,
+  "reaction_torque": 15.0 }
+```
+
+| Field | Meaning |
+|---|---|
+| `medium` | `any` (the default: it pushes everywhere, as before), `water` or `air`. In water, the thrust — and for a shaft thruster the load it takes — follows the submerged part of its disc and the fluid's density (`ρ/1000`): out of the water, it no longer pushes and the engine revs up. In air, the dry part |
+| `diameter` | the disc's diameter, 0 to 1,000 blocks: its submerged part is judged over that height, around the node |
+| `advance_speed` | the speed, in m/s, of the node along the thrust and relative to the water at which full-command thrust falls to zero; it falls as much at half speed. 0: no loss |
+| `reaction_torque` | the torque the propeller gives back to the body around its axis at full thrust, in N·m, signed by its direction of rotation |
+| `inertia` | the shaft inertia, in kg·m², for a shaft thruster with no driven wheel: declared inertias add up and replace the 0.5 kg·m² |
+
+A water jet or a bow thruster is a `direct` thruster in water. The example canoe `axion:example/canoe` has a propeller
+under its hull and a yaw thruster, both in water: placed on dry land at full throttle, it does not move.
+
 **Per instance.** `thruster.<name>.max_thrust` is a parameter ([Tuning a vehicle](regler.md)), in newtons.
 **Sources.** `thruster.<name>.thrust` (newtons, negative in reverse thrust) and `thruster.<name>.ratio` (0 to 1) are read
 by a track, a gauge, `Assembly.source` and `VehicleView.source`. The example sled `axion:example/jet_sled` uses it to slide

@@ -560,6 +560,18 @@ public final class SimCommandStream {
     /** Flotteurs d'une commande, au plus ({@code MAX_FLOAT_ENTRIES} du natif, ADR-213 D2). */
     public static final int MAX_FLOATS = 64;
 
+    /** Opcode {@code SET_PROPELLERS} : l'hélice des propulseurs d'un véhicule (CAP-17, ADR-213 D4). */
+    public static final int OP_SET_PROPELLERS = 56;
+
+    /** Taille de l'en-tête {@code SetPropellers}, en octets : le handle, le nombre. */
+    public static final int SET_PROPELLERS_BYTES = 12;
+
+    /** Taille d'une hélice ({@code PropellerEntry} du natif), en octets. */
+    public static final int PROPELLER_BYTES = 20;
+
+    /** Hélices d'une commande, au plus : une par propulseur ({@code MAX_THRUSTERS} du natif). */
+    public static final int MAX_PROPELLERS = 16;
+
     /** Opcode {@code SET_WHEEL_TORQUES} : le couple posé sur chaque roue d'un véhicule (R-1082, ADR-167 D9). */
     public static final int OP_SET_WHEEL_TORQUES = 19;
 
@@ -2680,6 +2692,37 @@ public final class SimCommandStream {
             for (float value : entry.size()) {
                 command.putFloat(value);
             }
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_PROPELLERS} (CAP-17, ADR-213 D4) : les hélices des propulseurs de l'assembly, qui
+     * remplacent les précédentes ; un propulseur absent de la liste revient au comportement d'ADR-204.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param propellers les hélices, au plus {@link #MAX_PROPELLERS}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_PROPELLERS} hélices, ou pour un rang ou un milieu hors de
+     *     leur champ
+     */
+    public SimCommandStream setPropellers(int handleIndex, int handleGeneration,
+            List<dev.axion.definition.Propellers.Propeller> propellers) {
+        if (propellers.size() > MAX_PROPELLERS) {
+            throw new IllegalArgumentException("au plus " + MAX_PROPELLERS + " hélices, " + propellers.size() + " reçues");
+        }
+        ByteBuffer command = beginCommand(OP_SET_PROPELLERS, SET_PROPELLERS_BYTES + propellers.size() * PROPELLER_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) propellers.size()).putShort((short) 0);
+        for (dev.axion.definition.Propellers.Propeller propeller : propellers) {
+            if (propeller.thruster() < 0 || propeller.thruster() > 0xFFFF || propeller.medium() < 0
+                    || propeller.medium() > 0xFF) {
+                throw new IllegalArgumentException("rang ou milieu hors de leur champ : " + propeller);
+            }
+            command.putShort((short) propeller.thruster()).put((byte) propeller.medium()).put((byte) 0)
+                    .putFloat(propeller.diameter()).putFloat(propeller.advanceSpeed())
+                    .putFloat(propeller.reactionTorque()).putFloat(propeller.inertia());
         }
         commands.add(command.array());
         return this;

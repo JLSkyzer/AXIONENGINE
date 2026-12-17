@@ -202,6 +202,7 @@
   "axion.example.control_post.levier": "Levier de levage",
   "axion.example.jet_sled.poussee": "Poussée",
   "axion.example.jet_sled.kerosene": "Kérosène",
+  "axion.vehicle.axion.example.canoe": "Canot à moteur d'exemple",
   "axion.vehicle.axion.example.jet_sled": "Luge à réaction d'exemple",
   "axion.vehicle.axion.example.moto": "Moto d'exemple",
   "axion.example.moto.cabrer": "Poids du pilote (arrière / avant)",

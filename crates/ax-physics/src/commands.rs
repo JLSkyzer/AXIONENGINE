@@ -12,14 +12,28 @@ use crate::joint::{JointOrder, MAX_COUPLINGS};
 use crate::proxies::{EntityProxy, ProxyShape};
 use crate::scheduler::SimMode;
 use crate::sim::SimDriver;
-use crate::{BodyLoad, terrain::TerrainColumn, world::BodyLoad, world::{BodyFloat};
+use crate::terrain::TerrainColumn;
+use crate::world::{BodyFloat, BodyLoad};
 use crate::zones::{EnvironmentZone, ZoneOp, ZoneShape};
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
     assembly_velocity_flags, body_force_flags, body_force_frame, dimension_env_flags,
     distance_scale_axes, entity_proxy_shape, env_zone_mask, env_zone_shape, joint_motor_flags,
-    ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, Derail, EntityProxyDesc, EnvZoneDesc, FloatEntry, JamJoint, JointMotorOrder, LoadEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES, MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, MoveAssembly, NO_RAIL_TRACK, PlaceOnRail, RailSectionDesc, RailTrackControls, RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack, RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones, SetFrozen, SetJointMotors, SetKinematic, SetLoads, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetRailTrack, SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetTerrainColumns, SetThrusters, SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry, move_flags, opcode, rail_track_flags, set_thrusters_flags, set_water_flags, sim_mode, terrain_columns_flags, vehicle_input_flags,
+    move_flags, opcode, rail_track_flags, set_thrusters_flags, set_water_flags, sim_mode,
+    terrain_columns_flags, vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce,
+    BreakJoint, CommandStreamHeader, Derail, EntityProxyDesc, EnvZoneDesc, FloatEntry, JamJoint,
+    JointMotorOrder, LoadEntry, MoveAssembly, PlaceOnRail, PropellerEntry, RailSectionDesc,
+    RailTrackControls, RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack,
+    RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity, SetBodyForces,
+    SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones,
+    SetFrozen, SetJointMotors, SetKinematic, SetLoads, SetObservers, SetParameters,
+    SetPhysicsMaterials, SetPiloted, SetPropellers, SetRailTrack, SetSensor, SetSimMode,
+    SetSpeedLimit, SetStateExport, SetTerrainColumns, SetThrusters, SetVehicleInput, SetWater,
+    SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield,
+    SimCommandHeader, TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES,
+    MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES, MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS,
+    MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -651,6 +665,41 @@ fn apply_one(
                 driver.apply_set_water(read_handle(payload, 0), &floats, drag, damping)
             {
                 outcome.sanitized += refused + unknown;
+            }
+            outcome.applied += 1;
+        }
+        // ADR-213 D4 : l'hélice de chaque propulseur, jugée de nouveau au natif (R-1110).
+        opcode::SET_PROPELLERS => {
+            if payload.len() < SetPropellers::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = read_u16(payload, 8);
+            if usize::from(count) > MAX_THRUSTERS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(count);
+            expect_len(
+                payload,
+                SetPropellers::BYTES + count * PropellerEntry::BYTES,
+            )?;
+            let propellers: Vec<(u16, ax_vehicle::thruster::Propeller)> = (0..count)
+                .map(|rank| {
+                    let at = SetPropellers::BYTES + rank * PropellerEntry::BYTES;
+                    (
+                        read_u16(payload, at),
+                        ax_vehicle::thruster::Propeller {
+                            medium: payload[at + 2],
+                            diameter: read_f32(payload, at + 4),
+                            advance_speed: read_f32(payload, at + 8),
+                            reaction_torque: read_f32(payload, at + 12),
+                            inertia: read_f32(payload, at + 16),
+                        },
+                    )
+                })
+                .collect();
+            if let Some(refused) = driver.apply_set_propellers(read_handle(payload, 0), &propellers)
+            {
+                outcome.sanitized += refused;
             }
             outcome.applied += 1;
         }
