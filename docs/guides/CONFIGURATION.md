@@ -38,6 +38,7 @@ alors ignorée (R-1830).
 | `broadphase_cell_size` | flottant | `2.0` | `0.5..16.0` | non | non | Taille de cellule de la broad phase, en blocs. |
 | `contact_event_threshold` | flottant | `0.5` | `0.0..100.0` | non | non | Impulsion minimale, en N·s, pour qu'un contact produise un événement. |
 | `max_events_per_tick` | entier | `4096` | `256..65536` | non | non | Plafond d'événements physiques traités par tick. |
+| `environment_max_zones` | entier | `64` | `0..4096` | non | non | Plafond de zones d'environnement (vent, air, gravité, pluie) que les mods déclarent par dimension ; au-delà, une zone est refusée et nommée. Valeur de départ, non mesurée. |
 | `entity_push` | booléen | `true` | `true \| false` | non | oui | Les assemblies poussent les entités vanilla qu'elles heurtent, joueurs exceptés. |
 | `entity_damage` | booléen | `true` | `true \| false` | non | oui | Un choc contre une assembly blesse les entités vivantes, comme une chute de même vitesse. |
 | `wet_rise_seconds` | flottant | `2.0` | `0.1..60.0` | non | oui | Secondes qu'un véhicule sous la pluie met à devenir tout à fait mouillé. |
@@ -383,11 +384,14 @@ serveur ; `/axion status` en donne le compte.
 | `[definitions."<ns>:<définition>"]` | `brake_torque` | multiplie `brakes.max_torque_front`, `max_torque_rear` et `handbrake_torque` |
 | `[tires."<ns>:<pneu>"]` | `grip` | multiplie `mu_long` et `mu_lat` |
 | `[block_materials]` | `"<ns>:<bloc>"` ou `"#<ns>:<étiquette>"` | le matériau d'un bloc ou d'une étiquette de blocs, lu après les correspondances des mods |
-| `[dimensions."<ns>:<dimension>"]` | `scale` | l'échelle des distances de la dimension, de 1 à 10 000 (ADR-207 D5) ; obligatoire sans `environment` |
+| `[dimensions."<ns>:<dimension>"]` | `scale` | l'échelle des distances de la dimension, de 1 à 10 000 (ADR-207 D5) ; obligatoire dès qu'une clé de l'échelle est là, et dans une table sans `environment` ni `max_speed` |
 | `[dimensions."<ns>:<dimension>"]` | `axes` | `"horizontal"` (par défaut) ou `"all"` : les axes que l'échelle raccourcit |
 | `[dimensions."<ns>:<dimension>"]` | `near`, `far` | la bande de fondu en blocs, 16 et 64 par défaut, avec `0 ≤ near < far` : en deçà de `near` d'un collider l'échelle est 1, au-delà de `far` elle est entière |
 | `[dimensions."<ns>:<dimension>".environment]` | `gravity`, `wind` | la gravité (m/s², norme ≤ 50) et le vent (m/s, ≤ 10⁴) de la dimension, `[x, y, z]` (ADR-214 D1) ; sans, `physics.gravity` et aucun vent |
 | `[dimensions."<ns>:<dimension>".environment.air]` | `density`, `reference_y`, `scale_height`, `temperature` | l'air selon l'altitude : 1,225 kg/m³ à `y = 63`, 8 500 blocs, 288,15 K par défaut ; sans la table, 1,225 kg/m³ partout ([Physique](PHYSICS.md#lenvironnement-dune-dimension)) |
+| `[dimensions."<ns>:<dimension>".environment.gusts]` | `amplitude`, `length`, `period`, `vertical`, `seed` | les rafales (ADR-214 D2) : jusqu'à `amplitude` m/s, un réseau de pas `length` blocs et `period` s ; les trois premières obligatoires, `vertical` et `seed` à 0 sans |
+| `[dimensions."<ns>:<dimension>"]` | `max_speed` | le plafond de vitesse de la dimension, en m/s, dans ]0 ; 299 792 458] (ADR-211 D5) ; 680 sans réglage ; seul, il ne règle pas l'échelle |
+| `[vehicle_speeds]` | `<type>` ou `"<type>/<sous-type>"` | la vitesse maximale, en m/s, des assemblies dont la definition déclare ce type ou ce sous-type dans `category` (ADR-211 D3) ; le sous-type l'emporte sur son type |
 | `[fluids."<ns>:<type de fluide>"]` | `density` | la masse volumique du fluide en kg/m³, finie, de valeur absolue au plus 100 000 (ADR-213 D3) ; obligatoire ; nulle ou négative, le fluide ne porte pas |
 
 Un multiplicateur va de 0,1 à 10 et ne touche que les valeurs écrites ; le
@@ -416,3 +420,10 @@ qu'un mod enregistre ; sans aucune, la densité que le type déclare (eau 1 000,
 lave 3 000). Un fluide dont la table est fautive est refusé entier, nommé au
 journal. Les joueurs reçoivent la densité en vigueur, et les volumes de fluide
 autour des assemblies se relisent.
+
+Les vitesses (CAP-107, ADR-211) : la vitesse maximale d'une assembly est la
+première présente d'une vitesse forcée par un mod (API), de la ligne de son
+sous-type puis de son type dans `[vehicle_speeds]`, de `physics.max_speed` de
+sa definition, et de 300 m/s ; le plafond de sa dimension (`max_speed`) la
+borne toujours. `/axion info` dit la vitesse effective et sa source,
+`/axion dimension` le plafond et ce que dit chacune de ses sources.

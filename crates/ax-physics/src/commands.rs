@@ -16,7 +16,17 @@ use crate::zones::{EnvironmentZone, ZoneOp, ZoneShape};
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
-    body_force_flags, body_force_frame, dimension_env_flags, distance_scale_axes, entity_proxy_shape, joint_motor_flags, move_flags, opcode, set_thrusters_flags, sim_mode, vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, EntityProxyDesc, JamJoint, JointMotorOrder, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetFrozen, SetJointMotors, SetKinematic, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode, SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES, MAX_JOINT_MOTOR_ORDERS, MAX_TILE_PALETTE, assembly_velocity_flags, SetAssemblyVelocity, SetSpeedLimit, env_zone_mask, env_zone_shape, EnvZoneDesc, SetEnvClock, SetEnvZones,
+    assembly_velocity_flags, body_force_flags, body_force_frame, dimension_env_flags,
+    distance_scale_axes, entity_proxy_shape, env_zone_mask, env_zone_shape, joint_motor_flags,
+    move_flags, opcode, set_thrusters_flags, sim_mode, vehicle_input_flags, ApplyForce,
+    AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, EntityProxyDesc, EnvZoneDesc,
+    JamJoint, JointMotorOrder, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose,
+    SetAssemblyState, SetAssemblyVelocity, SetBodyForces, SetDimensionEnv, SetDistanceScale,
+    SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones, SetFrozen, SetJointMotors, SetKinematic,
+    SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode,
+    SetSpeedLimit, SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques,
+    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES,
+    MAX_JOINT_MOTOR_ORDERS, MAX_TILE_PALETTE,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;

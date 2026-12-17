@@ -4970,7 +4970,11 @@ fn adr215_d7_l_assistance_reglee_a_zero_le_laisse_tomber_et_le_rapport_le_dit() 
             break;
         }
     }
-    assert!(tombe, "assistance à 0 : tombé en 5 s, {}", inclinaison(&world, v));
+    assert!(
+        tombe,
+        "assistance à 0 : tombé en 5 s, {}",
+        inclinaison(&world, v)
+    );
     assert!(dit, "le rapport le dit au même pas");
     assert!(inclinaison(&world, v) > 0.5);
 }

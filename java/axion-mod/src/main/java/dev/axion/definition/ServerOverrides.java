@@ -81,7 +81,7 @@ public final class ServerOverrides {
 
     /** Aucune surcharge : le fichier est absent. */
     public static final ServerOverrides NONE = new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-            Map.of(), Map.of(), List.of());
+            Map.of(), Map.of(), Map.of(), Map.of(), List.of());
 
     private final Map<String, Map<String, Double>> materials;
     private final Map<String, Map<String, Double>> definitions;
@@ -258,7 +258,6 @@ public final class ServerOverrides {
                         refusals.add(refusal.path() + " : " + refusal.getMessage());
                     }
                 } else if (value.getKey().equals("axes")) {
-                    band = true;
                     String name = value.getValue() instanceof String text ? text.toLowerCase(Locale.ROOT) : "";
                     switch (name) {
                         case "horizontal" -> axes = DistanceScale.Axes.HORIZONTAL;
@@ -274,7 +273,6 @@ public final class ServerOverrides {
                         case "max_speed" -> maxSpeed = number.doubleValue();
                         default -> far = number.doubleValue();
                     }
-                    band |= !value.getKey().equals("scale");
                 }
             }
             if (scaled && scale == null && refusals.size() == before) {
