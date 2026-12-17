@@ -30,6 +30,11 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-216](ADR-216.md) | Les joints commandés et la surface mobile (CAP-77, CAP-78) | 2026-12-17 | proposé |
+| [ADR-215](ADR-215.md) | Les deux-roues : un équilibre déclaré, prédit et remplaçable (CAP-19) | 2026-12-17 | proposé |
+| [ADR-214](ADR-214.md) | L'air : surfaces portantes et gouvernes, hélices et rotors, plus léger que l'air, vent et environnement (CAP-17, CAP-63, CAP-83, CAP-89 à CAP-93, CAP-95, CAP-96, CAP-98) | 2026-12-17 | proposé |
+| [ADR-213](ADR-213.md) | L'eau : flottaison continue, hélice, safran, ballasts (CAP-18, CAP-62) | 2026-12-17 | proposé |
+| [ADR-212](ADR-212.md) | Charger la trajectoire d'un véhicule piloté, et voler sans terrain (CAP-35, CAP-112) | 2026-12-17 | proposé |
 | [ADR-209](ADR-209.md) | L'assiette vue : vues et occupants penchés avec le véhicule, posture de pilote (CAP-80, CAP-101) | 2026-12-17 | proposé |
 | [ADR-208](ADR-208.md) | Les entrées de pilotage : axes progressifs, tangage, roulis et lacet, regard (CAP-60, CAP-81, CAP-17) | 2026-12-17 | accepté (accord général) |
 | [ADR-204](ADR-204.md) | Le véhicule sans roues : déclaré, propulsé, lisible, poussé sur un corps nommé (CAP-17, CAP-79, CAP-11) | 2026-12-12 | accepté |
