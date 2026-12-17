@@ -35,6 +35,12 @@ use rapier3d::prelude::{
     RigidBodyHandle,
 };
 
+mod tracks;
+pub use tracks::{
+    RoadWheel, Roller, TrackError, TrackSpec, TrackState, TrackSteering, TrackSteeringMode,
+    MAX_ROAD_WHEELS, MAX_SAMPLES_PER_GAP, MAX_TRACKS,
+};
+
 /// Où une roue est montée (ADR-159 D3).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WheelMount {
@@ -220,6 +226,8 @@ pub(super) struct Vehicle {
     lean: f32,
     /// L'impulsion de couple du sous-pas sur le corps racine : l'équilibre et le poids du pilote (ADR-215 D3, D6).
     torque: Vec3,
+    /// Ses chenilles (ADR-217, tranche 2) : leurs bandes suivent ses roues dans `drives`.
+    tracks: Option<Box<tracks::Tracks>>,
 }
 
 /// Une commande ou un niveau de propulseur borné : une valeur non finie compte pour zéro.
@@ -374,6 +382,9 @@ impl Vehicle {
         }
         for contact in &mut self.contacts {
             contact.ground = contact.ground.and_then(map);
+        }
+        if let Some(tracks) = &mut self.tracks {
+            tracks.remap(map);
         }
     }
 }
@@ -543,6 +554,7 @@ impl PhysicsWorld {
             lean_target: 0.0,
             lean: 0.0,
             torque: Vec3::ZERO,
+            tracks: None,
             base: desc.clone(),
             desc,
         });
@@ -596,10 +608,11 @@ impl PhysicsWorld {
             .vehicles
             .iter_mut()
             .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
-        if !torques.is_empty() && torques.len() != vehicle.drives.len() {
+        let wheels = vehicle.wheels.len();
+        if !torques.is_empty() && torques.len() != wheels {
             return None;
         }
-        for (rank, drive) in vehicle.drives.iter_mut().enumerate() {
+        for (rank, drive) in vehicle.drives.iter_mut().take(wheels).enumerate() {
             let torque = torques.get(rank).copied().unwrap_or(0.0);
             drive.torque = if torque.is_finite() { torque } else { 0.0 };
         }
@@ -619,6 +632,9 @@ impl PhysicsWorld {
             .iter_mut()
             .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
         vehicle.desc = tuning.apply(&vehicle.base);
+        if let Some(tracks) = &mut vehicle.tracks {
+            tracks.retune(&vehicle.desc);
+        }
         let drag = vehicle_drag(&vehicle.desc);
         let bodies = vehicle.bodies.clone();
         if let Some(&root) = bodies.first() {
@@ -1310,6 +1326,10 @@ impl PhysicsWorld {
         }
 
         self.cast_wheels(vehicle, &input, demand.brake, angle, dt);
+        // ADR-217 D4 : la direction des chenilles demande un moteur qui tourne, thermique ou électrique.
+        let turning = combustion(&vehicle.desc, &vehicle.engine, vehicle.generating)
+            || !vehicle.desc.motors.is_empty();
+        self.cast_tracks(vehicle, &input, demand.brake, turning, dt);
         self.balance_vehicle(vehicle, root, &input, grip, dt);
 
         let desc = &vehicle.desc;
@@ -1397,8 +1417,13 @@ impl PhysicsWorld {
                 0.0
             };
         }
+        // ADR-217 D3 : le groupe motopropulseur voit une roue de plus par chenille, sa bande.
+        let drive_desc = vehicle
+            .tracks
+            .as_ref()
+            .map_or(desc, |tracks| tracks.drive_desc());
         powertrain::step_with_shaft(
-            desc,
+            drive_desc,
             &command,
             &mut vehicle.engine_speed,
             &mut vehicle.drives,
@@ -1530,6 +1555,7 @@ impl PhysicsWorld {
                     .push((ground, -tire_impulse, contact.point));
             }
         }
+        Self::push_track_forces(vehicle, dt);
     }
 
     /// ADR-215 D3, D5, D6 : l'impulsion de couple du sous-pas sur le corps racine d'un véhicule qui déclare son équilibre.

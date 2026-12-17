@@ -67,6 +67,14 @@ Deux-roues, tranches 3 et 4 d'ADR-215 (amendements A147 et A148, CAP-19) :
   gaz en virage le couchait vers l'intérieur. Les véhicules sans `vehicle.balance` ne changent pas.
 - Le film `runFilmMoto` (`FilmDeLaMoto`) et le gabarit de GameTest `axion:test/plancher_48`.
 
+Chenilles au natif, tranche 2 d'ADR-217 (amendement A138, CAP-61) — pas encore au schéma :
+
+- `PhysicsWorld::attach_tracks` : jusqu'à huit chenilles par véhicule, leur bande menée par le groupe motopropulseur
+  comme une roue motrice, leur contact par des échantillons sous et entre les galets et sur les rampes du barbotin et du
+  tendeur ; direction `differential` (pivot à l'arrêt par `steer` seul) ou `clutch_brake`.
+- Mesuré : repos et pente sans rampement, ligne droite, pivot sur place, virages symétriques, glace ; une marche de
+  0,7 bloc franchie par les rampes, que le témoin sans rampe ne franchit pas.
+
 Charge portée, tranche 1 d'ADR-217 (amendement A137, CAP-34) :
 
 - **`loads`** au schéma 15 : seize charges au plus, chacune un pavé plein sur un node, de masse `niveau × max_mass`, son
@@ -77,6 +85,7 @@ Charge portée, tranche 1 d'ADR-217 (amendement A137, CAP-34) :
   vu rouge : avec la masse chargée, la compression d'un châssis chargé de moitié restait celle à vide.
 - Au natif, `SET_LOADS` (opcode 43, ABI 63) ; sauvegarde `axion:loads` (clé optionnelle du NBT 8), `rename.loads`.
 - Pas encore : le paramètre `load.<nom>.max_mass`, les sources `load.<nom>.*`, la prédiction chez le client.
+
 Poses d'un occupant, tranches 3 et 4 d'ADR-209 (amendements A134 et A135, CAP-80, CAP-101) :
 
 - **Plusieurs poses par siège** (schéma 16) : `seats[].occupant.poses`, d'une à huit poses avec l'inclinaison du buste

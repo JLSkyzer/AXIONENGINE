@@ -3386,6 +3386,17 @@ Pour chaque roue, à chaque sous-pas :
   10⁶ kg, côté non strictement positif ou rotation non unitaire est refusée et comptée (R-1110) ; ABI 63. Sauvegarde
   `axion:loads` (22.2, clé optionnelle du NBT 8) : la masse que l'API tient, par nom. Ni la masse ni les charges ne
   passent au bloc d'état : comme les paramètres, ce sont des entrées, que le monde prédit reçoit par commande.
+- R-1103 : **les chenilles au natif** (ADR-217 D1 à D4, tranche 2, amendement A138, CAP-61). Un véhicule porte jusqu'à
+  **huit chenilles**, de deux à **seize galets** chacune, roues et chenilles ensemble au plus 32. La bande d'une chenille
+  est une roue de plus pour le groupe motopropulseur — rayon du barbotin, inertie déclarée, pneu de la chenille —, que
+  le différentiel, la pédale et le frein à main mènent comme une roue motrice. Elle touche le sol par des échantillons :
+  un rayon sous chaque galet et de 0 à 4 entre deux voisins (centre, rayon et suspension interpolés), chacun avec sa
+  suspension, à l'équilibre de R-1060 ; deux échantillons de rampe au barbotin et au tendeur, selon la normale sortante
+  du tracé, qui ne comptent pas dans le partage de la masse. La force longitudinale de la bande se répartit au prorata
+  des charges le long du tracé en chaque point ; la force latérale se calcule à chaque échantillon. La direction
+  `differential` transfère entre les côtés un couple de somme nulle, borné par `max_torque`, vers l'écart de vitesse
+  `steer × (|v| + pivot_speed)` (pivot à l'arrêt) ; `clutch_brake` coupe et freine le côté intérieur ; sans moteur qui
+  tourne, rien ne transfère. Ni schéma, ni `DEFN`, ni bloc d'état à cette tranche.
 
 ## 12.4 Modèle de pneu
 
@@ -3517,6 +3528,10 @@ T-341  charge portée (A137) : 600 kg à l'arrière d'un châssis de 1 200 kg mu
 T-342  charges côté Java (A137) : forme et refus nommés, seize au plus, variable répliquée, niveau borné et source
        illisible, centre déplacé, montures, encodage de SET_LOADS contre le natif, sauvegarde et renommage par nom ;
        en jeu, la charge posée par l'API enfonce le véhicule et la sauvegarde la rend
+T-343  chenilles au natif (A138) : repos sans dérive ni rampement, 15° frein serré, ligne droite à 2 %, pivot à
+       l'arrêt sur place et témoin sans moteur, virages des deux côtés, clutch_brake sans pivot, glace
+T-344  marche de 0,7 bloc sous un châssis à 0,45 bloc : franchie par les échantillons de rampe ; témoin sans rampe
+       arrêté (A138)
 T-386  deux-roues penché en virage établi (A147) : le glissement latéral rapporté est celui du contact, à 0,02 rad
        près, à 3, 5 et 8 m/s ; témoin : la décélération penché, relevée contre ce que le cercle de friction permet
 T-389  moto d'exemple en jeu, par les gestes du joueur (A147) : droite sur sa béquille sans pilote, montée au clic,
@@ -8410,6 +8425,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A135 | 2026-12-17 | ADR-209, tranche 4 | 12.10 : R-1123, la posture de pilote `ride`, T-466 ; 23.4 : schéma 16, `ride` ; 26.2 : la cible `HumanoidModel.setupAnim`, client ; API : `Seat.Pose.RIDE` (`@Experimental`) | aucun format NBT, ABI ni protocole changé ; une cible Mixin de plus, cliente, sans effet hors d'un siège qui déclare la pose |
 | A136 | 2026-12-17 | ADR-215, précisions de la tranche 1 (T-323 sur le deux-roues, cause mesurée : la force latérale dépendait de l'ordre des roues) ; ADR-159 précisé | 12.4 : R-1075, la force latérale des contacts d'un corps résolue ensemble ; 12.9 : T-323 étendu au deux-roues et aux deux ordres de déclaration, T-331 | aucun schéma, ABI, protocole ni format persistant changé ; le comportement de tous les véhicules à roues change (aucune version publiée) : sur la berline d'essai, rayon de T-323 −3,0 % puis −2,8 % de l'attendu, slalom de 10 s 0,57 m plus loin, freinage droit identique ; T-320 à T-329 verts, aucun seuil changé |
 | A137 | 2026-12-17 | ADR-217, accepté (choix recommandés, sous l'autonomie donnée par Killian) ; tranche 1 | 12.3 : R-1060 précisée (la masse de référence des suspensions est celle du corps sans ses charges), R-1102 (les charges portées) ; 12.9 : T-341, T-342 ; 23.4 : `loads` au schéma de definition 15, R-1783 ; 22.2 : `axion:loads`, clé optionnelle du NBT 8 ; frontières : `SET_LOADS` (43), `LoadEntry` de 48 octets, ABI 63 ; API : `Assembly.loads()`, `Loads` (`@Experimental`), `DefinitionBuilder.load` | ni `DEFN`, ni bloc d'état, ni protocole ne changent ; restent à la tranche 1 : le paramètre `load.<nom>.max_mass`, les sources `load.<nom>.mass` et `level`, la réplication de la masse tenue par l'API et le monde prédit d'un client (un client qui prédit un véhicule chargé le pèse à vide) |
+| A138 | 2026-12-17 | ADR-217, tranche 2 | 12.3 : R-1103, les chenilles au natif ; 12.9 : T-343, T-344 | aucun schéma, `DEFN`, ABI, bloc d'état ni protocole changé : tout est au natif, posé par `attach_tracks` ; écarts dits dans la précision d'ADR-217 (ressort propre des échantillons intermédiaires, transfert de somme nulle, `pivot_speed`) |
 | A147 | 2026-12-17 | ADR-215, tranche 3 (à vérifier « glissement latéral gonflé » : confirmé et isolé ; D1 précisée : aucune valeur par défaut ; D2 précisée : la direction ne demande que 70 % de l'adhérence) | 12.4 : R-1075, glissement d'essai et glissement rapporté ; 12.6 : R-1101, borne de la direction ; 12.9 : T-386, T-389, T-391 ; 23.5 : R-1790, neuf definitions de démonstration, `axion:example/moto`, T-388 | aucun schéma, `DEFN`, ABI, protocole ni format persistant changé ; aucune trajectoire ne change, seul le glissement latéral rapporté (dix fois plus petit sur un deux-roues penché) ; le cercle de friction rogne le freinage en virage de 13 % de plus que la force latérale portée ne le voudrait (mesuré, laissé ouvert) |
 | A148 | 2026-12-17 | ADR-215, tranche 4 (clôture, grille d'ADR-160 D7 ; film `runFilmMoto`) | aucune règle nouvelle : la grille relève l'API, le JSON, l'instance, la sauvegarde, le réseau (`prediction.py --moto`), les bornes, le multijoueur, le créateur, la preuve, les côtés, l'évolution, le diagnostic et la présentation tenus | laissés ouverts : le cercle de friction en virage (A147), le véhicule à plusieurs corps, le coût (non mesuré), un contrôleur Java qui remplace l'équilibre (non essayé) |
 | A149 | 2026-12-17 | ADR-209, tranche 5 (correction : le pilote de la moto d'exemple avait, vu de dos, une jambe à l'horizontale hors de la selle) | 12.10 : R-1119, le corps dessiné au lacet du siège ; R-1123, jambes de `ride` à 52°, ouvertes de 7° et de 13°, sans le buste, tête au regard ; 23.5 : `axion:example/moto`, `selle_pilote` à 0,49 ; 26.2 : la cible `HumanoidModel.setupAnim` pose aussi la tête ; T-466, T-458 | aucun schéma, `DEFN`, ABI, protocole ni format persistant changé ; client seul, le dessin seul ; ni l'entité ni le serveur ne changent |

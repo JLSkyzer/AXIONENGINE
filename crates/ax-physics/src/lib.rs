@@ -92,7 +92,9 @@ pub use sim::{
 };
 pub use world::state;
 pub use world::vehicles::{
-    BalanceTelemetry, SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState,
+    BalanceTelemetry, RoadWheel, Roller, SurfaceMount, ThrusterMount, TrackError, TrackSpec,
+    TrackState, TrackSteering, TrackSteeringMode, VehicleTelemetry, WheelMount, WheelState,
+    MAX_ROAD_WHEELS, MAX_SAMPLES_PER_GAP, MAX_TRACKS,
 };
 pub use world::{
     AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyLoad, BodyReports, CellMaterials,
