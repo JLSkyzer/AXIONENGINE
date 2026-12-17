@@ -190,6 +190,76 @@ class WorldTileServiceTest {
         assertEquals(0, service.lastUnchanged());
     }
 
+    /**
+     * R-640 : une section posée pleine faute de chunk se reconstruit dès que le chunk répond, sans attendre
+     * d'événement — un chunk resté en mémoire dont le ticket revient n'en publie aucun.
+     */
+    @Test
+    void uneSectionPoseeSansSonChunkEstRebatieDesQueLeChunkRepond() {
+        SourceAChunks source = new SourceAChunks();
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(0, 8), source);
+        service.tick(abri(0, 0, 0));
+        assertEquals(1, source.lectures, "posée une fois, faute de chunk");
+
+        service.tick(abri(0, 0, 0));
+        assertEquals(1, source.lectures, "tant que le chunk manque, rien n'est relu");
+
+        source.chargee = true;
+        SimCommandStream apres = service.tick(abri(0, 0, 0));
+        assertEquals(2, source.lectures, "relue dès que le chunk répond, sans invalidation");
+        assertEquals(2, apres.count(), "la vraie tuile est envoyée : collision et fluide");
+
+        service.tick(abri(0, 0, 0));
+        assertEquals(2, source.lectures, "une fois rebâtie, elle n'est plus surveillée");
+    }
+
+    /** Une section libérée faute de corps n'est plus attendue : le chunk qui arrive ne la concerne plus. */
+    @Test
+    void uneSectionLibereeNEstPlusAttendue() {
+        SourceAChunks source = new SourceAChunks();
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(0, 8), source);
+        service.tick(abri(0, 0, 0));
+        service.tick(abri(50, 0, 0)); // libère l'origine, pose la section 50, sans chunk elle aussi
+        source.demandes.clear();
+        service.tick(abri(50, 0, 0));
+        assertEquals(List.of(50), source.demandes, "seule la section tenue est encore attendue");
+    }
+
+    /** Le chunk est celui d'une colonne : ses sections ne coûtent ensemble qu'une question par tick. */
+    @Test
+    void uneColonneAttendueNEstDemandeeQuUneFoisParTick() {
+        SourceAChunks source = new SourceAChunks();
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(1, 64), source);
+        service.tick(abri(0, 0, 0)); // 27 sections en 9 colonnes, toutes sans chunk
+        source.demandes.clear();
+        service.tick(abri(0, 0, 0));
+        assertEquals(9, source.demandes.size(), "une question par colonne attendue");
+
+        source.chargee = true;
+        service.tick(abri(0, 0, 0));
+        assertEquals(54, source.lectures, "les trois sections de chaque colonne sont rebâties");
+    }
+
+    /** Une source dont le chunk manque puis arrive : pleine tant qu'il manque, une dalle ensuite. */
+    private static final class SourceAChunks implements WorldCollisionSource {
+        private boolean chargee;
+        private int lectures;
+        private final List<Integer> demandes = new java.util.ArrayList<>();
+
+        @Override
+        public boolean available(long dimension, int sectionX, int sectionZ) {
+            demandes.add(sectionX);
+            return chargee;
+        }
+
+        @Override
+        public SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ) {
+            lectures++;
+            return chargee ? sol(3) : new SectionTile(
+                    new CollisionShape.Boxes(new float[][] {{0f, 0f, 0f, 16f, 16f, 16f}}, 3), new float[0][], 0f);
+        }
+    }
+
     /** {@return une dalle d'un bloc au fond de la section, du matériau {@code material}, sans fluide} */
     private static SectionTile sol(int material) {
         return new SectionTile(

@@ -688,6 +688,9 @@ overlay ; entrées du 11 novembre au 12 décembre 2026. ADR-201, ADR-202 et ADR-
 
 ### Corrige
 
+- Un véhicule ne s'arrête plus contre un mur invisible à une frontière de chunk : une section de collision posée pleine
+  faute de chunk (R-640) est rebâtie dès que le chunk répond, et non plus au seul `ChunkEvent.Load` qu'un chunk resté en
+  mémoire ne publie pas à nouveau (ADR-125, précision du 2026-12-17).
 - Poids d'un joueur porté (R-717, ADR-178, amendement A107) : debout sur une assembly, un joueur ne pesait rien quand la
   place que le serveur retient de lui flottait de plus d'un centimètre au-dessus du corps (une place jugée sur une pose en
   retard), ni sur un corps qui penche de quelques centièmes de radian (son proxy était une capsule, sa collision une

@@ -27,6 +27,19 @@ public interface WorldCollisionSource {
     SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ);
 
     /**
+     * {@return vrai si la colonne de sections {@code (sectionX, sectionZ)} a son chunk : {@link #tileOf} y lit le
+     * monde, et ne rend pas la section pleine et solide de R-640} Une section posée sans lui est rebâtie dès que
+     * cette réponse devient vraie. Une source qui lit toujours son monde n'a rien à redéfinir.
+     *
+     * @param dimension dimension visée
+     * @param sectionX index de section sur x
+     * @param sectionZ index de section sur z
+     */
+    default boolean available(long dimension, int sectionX, int sectionZ) {
+        return true;
+    }
+
+    /**
      * Contenu d'une section : sa forme de collision et ses volumes de fluide, en repère
      * relatif à la section et quantifiés.
      *

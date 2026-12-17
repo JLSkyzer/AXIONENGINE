@@ -157,6 +157,11 @@ public final class CollisionDuMondeGameTests {
         helper.assertFalse(level.hasChunk(loin.x, loin.z), "lire la section a chargé le chunk " + loin);
         pleineEtSolide(helper, tile, "chunk non chargé");
         pleineEtSolide(helper, source.tileOf(dimension + 1, loin.x, 4, loin.z), "dimension inconnue");
+        // Ce que le service redemande pour rebâtir une section posée sans son chunk (C-38).
+        helper.assertFalse(source.available(dimension, loin.x, loin.z), "le chunk non chargé n'est pas là");
+        helper.assertFalse(source.available(dimension + 1, loin.x, loin.z), "ni celui d'une dimension inconnue");
+        level.getChunk(loin.x, loin.z);
+        helper.assertTrue(source.available(dimension, loin.x, loin.z), "une fois chargé, il est là");
         helper.succeed();
     }
 

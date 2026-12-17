@@ -19,8 +19,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Orchestration du fournisseur de collision du monde (C-38) : à chaque tick, elle traduit
@@ -42,6 +46,11 @@ import java.util.Map;
  * qui reposait dans la section. Chaque section tenue garde l'empreinte de ce qu'elle a envoyé
  * ({@link #digestOf}) ; une section libérée l'oublie, et repart entière quand elle revient.
  *
+ * <p>Une section posée sans son chunk, pleine et solide (R-640), est attendue : à chaque tick la source est
+ * redemandée ({@link WorldCollisionSource#available}), et la section se reconstruit dès que le chunk répond. Un
+ * événement de chargement n'y suffit pas : un chunk resté en mémoire, dont le ticket expire puis revient, n'en
+ * publie aucun, et la section restait un mur (essai du 2026-12-17, frontière de chunk).
+ *
  * <p>Ce qu'un tick a posé et retiré reste lisible jusqu'au suivant ({@link #lastTiles}), pour la
  * trace de la simulation (C-71) ; une section relue identique n'y figure pas, n'ayant rien posé, et
  * se compte à part ({@link #lastUnchanged}).
@@ -58,6 +67,20 @@ public final class WorldTileService {
      * itérée : l'ordre des commandes ne dépend que du plan (R-1020).
      */
     private final Map<SectionKey, byte[]> sent = new HashMap<>();
+
+    /**
+     * Les sections tenues qui ont été posées sans leur chunk, par colonne : le chunk est celui de la colonne, une
+     * question par tick suffit à toutes. Colonnes et sections dans leur ordre de pose (R-1020).
+     */
+    private final Map<Column, Set<SectionKey>> waiting = new LinkedHashMap<>();
+
+    /** Une colonne de sections : celle d'un chunk. */
+    private record Column(long dimension, int x, int z) {
+
+        private static Column of(SectionKey key) {
+            return new Column(key.dimension(), key.x(), key.z());
+        }
+    }
 
     /**
      * @param planner planificateur (rayon et budget par tick)
@@ -86,6 +109,15 @@ public final class WorldTileService {
      * @return le flux de commandes à soumettre (peut être vide)
      */
     public SimCommandStream tick(Collection<Footprint> bodies) {
+        // Avant le plan : une section dont le chunk vient d'arriver repart en file, et se bâtit dès ce tick.
+        for (Iterator<Map.Entry<Column, Set<SectionKey>>> columns = waiting.entrySet().iterator(); columns.hasNext();) {
+            Map.Entry<Column, Set<SectionKey>> entry = columns.next();
+            Column column = entry.getKey();
+            if (source.available(column.dimension(), column.x(), column.z())) {
+                entry.getValue().forEach(planner::invalidate);
+                columns.remove();
+            }
+        }
         TilePlan plan = planner.plan(bodies);
         SimCommandStream stream = new SimCommandStream();
         lastTiles.clear();
@@ -98,6 +130,7 @@ public final class WorldTileService {
             stream.removeWorldCollision(key.dimension(), section);
             stream.removeWorldFluid(key.dimension(), section);
             sent.remove(key);
+            stopWaiting(key);
             lastTiles.add(Tile.released(key.x(), key.y(), key.z()));
         }
 
@@ -109,6 +142,11 @@ public final class WorldTileService {
             SectionKey key = toBuild.get(i);
             int[] section = {key.x(), key.y(), key.z()};
             SectionTile tile = source.tileOf(key.dimension(), key.x(), key.y(), key.z());
+            if (source.available(key.dimension(), key.x(), key.z())) {
+                stopWaiting(key);
+            } else {
+                waiting.computeIfAbsent(Column.of(key), column -> new LinkedHashSet<>()).add(key);
+            }
             byte[] digest = digestOf(tile);
             if (Arrays.equals(digest, sent.get(key))) {
                 lastUnchanged++;
@@ -126,6 +164,11 @@ public final class WorldTileService {
         }
 
         return stream;
+    }
+
+    /** La section n'est plus attendue ; sa colonne non plus, si elle était la dernière. */
+    private void stopWaiting(SectionKey key) {
+        waiting.computeIfPresent(Column.of(key), (column, keys) -> keys.remove(key) && keys.isEmpty() ? null : keys);
     }
 
     /** {@return les tuiles posées et retirées au dernier tick, dans l'ordre de leurs commandes} */

@@ -461,12 +461,6 @@ public final class EssaiPrediction {
                         }
                     }
                 }
-                if (LONGUE > 0 && "1".equals(System.getenv("AXION_ESSAI_FORCER"))) {
-                    // Sans cet essai de comparaison, les tronçons de la piste que personne ne tient plus se déchargent.
-                    for (int cz = 0; cz <= SOL_LONGUEUR >> 4; cz++) {
-                        monde.setChunkForced((LOIN >> 4), cz, true);
-                    }
-                }
                 conducteur.teleportTo(monde, LOIN + 8.0, SOL_Y + 1.0, SOL_LONGUEUR - 4.0, 180f, 0f);
                 try {
                     vehicule = AssembliesDeTest.poser(monde, VEHICULE,

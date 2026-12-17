@@ -77,12 +77,21 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
     }
 
     @Override
+    public boolean available(long dimension, int sectionX, int sectionZ) {
+        return available(levelById.apply(dimension), sectionX, sectionZ);
+    }
+
+    private static boolean available(Level level, int sectionX, int sectionZ) {
+        return level != null && level.hasChunk(sectionX, sectionZ);
+    }
+
+    @Override
     public SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ) {
         Level level = levelById.apply(dimension);
         BlockMaterials mapping = materials.get();
         BlockMaterials.Material fallback = mapping.fallback();
         // R-640 : niveau inconnu ou chunk non chargé → plein et solide, sans charger le chunk.
-        if (level == null || !level.hasChunk(sectionX, sectionZ)) {
+        if (!available(level, sectionX, sectionZ)) {
             WorldTileMetrics.GLOBAL.unloadedSection();
             return solidSection(fallback);
         }
