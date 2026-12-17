@@ -1710,5 +1710,37 @@ public final class ConfigSchema {
                     new Domain(DomainKind.BOOLEAN, 0.0, 0.0, List.of()),
                     false,
                     false,
-                    "Autorise le mode d'autorité SERVER_FULL pour les particules. EXPERIMENTAL."));
+                    "Autorise le mode d'autorité SERVER_FULL pour les particules. EXPERIMENTAL."),
+            new Option(
+                    "world.trajectory.horizon_s",
+                    Kind.FLOAT,
+                    10.0,
+                    new Domain(DomainKind.FLOAT_RANGE, 0.0, 60.0, List.of()),
+                    false,
+                    false,
+                    "Horizon, en secondes de course, des chunks chargés devant un véhicule piloté ; 0 : aucun."),
+            new Option(
+                    "world.trajectory.chunks_per_vehicle",
+                    Kind.INTEGER,
+                    64L,
+                    new Domain(DomainKind.INT_RANGE, 0.0, 1024.0, List.of()),
+                    false,
+                    false,
+                    "Chunks tenus au plus devant un véhicule piloté, les plus proches d'abord ; 0 : aucun."),
+            new Option(
+                    "world.trajectory.chunks_per_dimension",
+                    Kind.INTEGER,
+                    256L,
+                    new Domain(DomainKind.INT_RANGE, 0.0, 8192.0, List.of()),
+                    false,
+                    false,
+                    "Chunks tenus au plus par dimension, tous véhicules confondus, les plus proches d'abord ; 0 : aucun."),
+            new Option(
+                    "world.trajectory.requests_per_tick",
+                    Kind.INTEGER,
+                    4L,
+                    new Domain(DomainKind.INT_RANGE, 0.0, 64.0, List.of()),
+                    false,
+                    false,
+                    "Nouveaux chunks demandés au plus par tick, tous véhicules confondus ; 0 : aucun."));
 }

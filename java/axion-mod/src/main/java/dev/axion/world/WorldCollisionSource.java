@@ -40,6 +40,19 @@ public interface WorldCollisionSource {
     }
 
     /**
+     * {@return vrai si le chunk de la colonne manque mais qu'on le fait arriver} Un corps à créer sur elle attend qu'il
+     * soit là plutôt que de naître dans la section pleine posée à sa place (R-644) ; un chunk que rien ne fait arriver
+     * ne le retient pas.
+     *
+     * @param dimension dimension visée
+     * @param sectionX index de section sur x
+     * @param sectionZ index de section sur z
+     */
+    default boolean arriving(long dimension, int sectionX, int sectionZ) {
+        return false;
+    }
+
+    /**
      * Contenu d'une section : sa forme de collision et ses volumes de fluide, en repère
      * relatif à la section et quantifiés.
      *

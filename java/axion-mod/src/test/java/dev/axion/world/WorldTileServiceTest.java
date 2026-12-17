@@ -1,6 +1,8 @@
 package dev.axion.world;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.axion.physics.SimCommandStream;
 import dev.axion.physics.SimulationTrace.Tile;
@@ -262,9 +264,28 @@ class WorldTileServiceTest {
         assertEquals(54, source.lectures, "les trois sections de chaque colonne sont rebâties");
     }
 
+    /** Un corps attend le chunk que Minecraft fait arriver ; un chunk que rien ne demande ne le retient pas (R-644). */
+    @Test
+    void unCorpsAttendLeChunkQuiArrive() {
+        SourceAChunks source = new SourceAChunks();
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(0, 8), source);
+        Footprint corps = abri(0, 0, 0).get(0);
+        service.tick(abri(0, 0, 0));
+        assertTrue(service.ready(corps), "sans chunk en route, le corps naît comme avant");
+
+        source.enRoute = true;
+        assertFalse(service.ready(corps), "son chunk arrive : il attend");
+
+        source.enRoute = false;
+        source.chargee = true;
+        service.tick(abri(0, 0, 0));
+        assertTrue(service.ready(corps), "la vraie tuile est là");
+    }
+
     /** Une source dont le chunk manque puis arrive : pleine tant qu'il manque, une dalle ensuite. */
     private static final class SourceAChunks implements WorldCollisionSource {
         private boolean chargee;
+        private boolean enRoute;
         private int lectures;
         private final List<Integer> demandes = new java.util.ArrayList<>();
 
@@ -272,6 +293,11 @@ class WorldTileServiceTest {
         public boolean available(long dimension, int sectionX, int sectionZ) {
             demandes.add(sectionX);
             return chargee;
+        }
+
+        @Override
+        public boolean arriving(long dimension, int sectionX, int sectionZ) {
+            return enRoute;
         }
 
         @Override

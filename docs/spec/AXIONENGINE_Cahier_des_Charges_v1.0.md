@@ -2095,14 +2095,15 @@ Spécifié en **PARTIE 18**.
 5. les tuiles sans assembly proche (world.tile_radius, défaut 3) sont libérées
 ```
 
-- R-640 : la construction ne charge **jamais** de chunk ; une section non chargée est traitée comme **pleine et solide** (choix conservateur, empêche toute traversée). Seule exception (amendement A5, CAP-35) : un véhicule piloté charge les chunks de sa trajectoire, dans un rayon borné et au budget du gouverneur.
+- R-640 : la construction ne charge **jamais** de chunk ; une section non chargée est traitée comme **pleine et solide** (choix conservateur, empêche toute traversée). « Chargée » veut dire que le chunk est là, complet : un ticket posé qui le fait arriver ne suffit pas (`hasChunk` de Minecraft répond vrai dès le ticket, et y lire un bloc attendrait sa génération), et un corps à créer sur un chunk qui arrive attend qu'il soit là (R-644). À part de la construction, le serveur demande les chunks de la course des véhicules qu'un joueur pilote (R-646, amendements A5 et A128, CAP-35).
 - R-641 : au-delà de 4096 boîtes, la tuile est représentée par une heightfield conservative, avec avertissement.
 - R-642 : les fluides sont des **volumes de flottabilité** (capteurs), chacun avec la masse volumique de son fluide ; poussée d'Archimède et traînée appliquées selon le volume immergé. **Immersion continue** (ADR-213 D1, amendement A124) : le volume du corps (celui de ses colliders) se partage en huit cellules, les octants de son emprise locale ; l'immersion d'une cellule est la part de son étendue verticale, à la pose du sous-pas, couverte par les boîtes de fluide puis par la surface plate de la dimension, et sa poussée `ρ·V/8·part·g` s'applique au milieu de sa part immergée. La part d'une cellule prise dans un solide fixe sous la plus haute eau du corps compte comme immergée. Dans le fluide, au point de chaque cellule et selon sa part, une traînée quadratique sur les axes du corps (faces de l'emprise, `Cd` 1) et un amortissement linéaire (0,5 s⁻¹, choix de modèle) sur la vitesse relative à l'eau immobile ; leur impulsion d'un sous-pas est bornée pour ne jamais inverser cette vitesse ; l'air ne traîne que la part sèche. Un volume de fluide qui change réveille les corps endormis qu'il touche. **Densité par fluide** (ADR-213 D3) : de la plus forte à la plus faible, le fichier du serveur (`[fluids."<ns>:<chemin>"]`), l'API (`PhysicsService.setFluidDensity`), le contenu d'un mod (`axion/fluids/<chemin>.json`), sinon celle du type du fluide ; nulle ou négative, elle ne porte pas ; la fusion des boîtes ne mêle pas deux densités ; le client qui prédit reçoit les densités en vigueur (`S2C_FluidDensities`). Modèle explicitement approximatif, documenté.
 - R-643 : chaque bloc d'une tuile garde le **matériau physique** que résout le mappage data-driven `block_materials` (héritage par tag, défaut générique). Aucun nom de bloc n'est codé en dur. Une tuile porte une palette d'au plus 16 matériaux — au-delà, les moins nombreux prennent le dominant —, ses blocs pleins se fusionnant matériau par matériau ; trop découpée ainsi mais pas sans matériau, elle porte son seul dominant. La roue lit le matériau qu'elle touche, champ de hauteurs compris. Le contact d'un corps avec un champ de hauteurs prend la cellule touchée — frottement et rebond en moyenne sur les points d'une variété, le roulement et l'événement au point retenu ; la fin d'un contact garde le dominant (ADR-180, amendement A31).
 - R-644 : un corps ne naît que sur un sol **bâti et à jour** : l'abri de son assembly et tout ce qu'il occupe en tête ont leur tuile au natif, hors de la file des invalidations. Sinon sa création attend son tour, l'assembly remise en file (ADR-197, amendement A51).
 - R-645 : la face commune de deux boîtes du monde — de deux tuiles voisines, ou de deux colliders d'une même tuile — n'est pas une surface. Un point de contact posé sur une face de boîte qu'une autre boîte de tuile cache, ou sur une arête dont une face est cachée, et dont la normale penche vers cette face cachée, est écarté avant le solveur ; l'arête d'un sol plat ne pousse donc pas de côté. Le contact d'un corps avec le monde ne dépend ainsi ni de l'ordre de pose des tuiles ni du groupement de leurs boîtes en colliders. Un champ de hauteurs (R-641) ne cache rien et n'est pas jugé. Restent dans l'ordre de leurs paires les contacts réels d'un corps posé sur plusieurs tuiles à la fois, que le solveur résout l'un après l'autre (ADR-202, amendement A74).
+- R-646 : **la trajectoire d'un véhicule piloté se charge** (ADR-212 D1 à D5, amendement A128, CAP-35). Chaque tick, pour chaque véhicule (`kind: vehicle`) dont un joueur tient le siège `driver`, le serveur extrapole sa course — un arc à taux de lacet constant depuis sa pose et ses vitesses — sur `world.trajectory.horizon_s` secondes, et demande les colonnes du couloir (l'emprise de son ensemble attaché, plus 8 blocs), par temps d'arrivée, par un ticket `axion_trajectoire` de niveau complet (33 : ni entités ni blocs ne tournent), renouvelé à chaque tick et qui expire seul en 40 ticks. Bornes : `world.trajectory.chunks_per_vehicle`, `chunks_per_dimension` et `requests_per_tick`, les colonnes les plus lointaines étant toujours les premières laissées ; `0` à l'une d'elles ou à l'horizon coupe le chargement. Aux paliers de FM-21 (25.6), l'horizon et les demandes passent à 3/4, 1/2, 3/8 puis 1/4 (`SAFE`), les demandes jamais sous 1. Métriques `axion.world.trajectory.*`. Un véhicule qui devance la génération trouve la section pleine de R-640.
 
-**Tests.** T-370..T-376, T-378, T-379, T-385..T-387 (eau continue, densité par fluide, ADR-213).
+**Tests.** T-370..T-376, T-378, T-379, T-385..T-387 (eau continue, densité par fluide, ADR-213). R-646 : T-463 (le planificateur), T-464 (un ticket ne fait pas un chunk, GameTest), T-465 (un véhicule piloté lancé vers un terrain neuf, GameTest).
 
 ## 5.31 C-39 : Spatial Queries
 
@@ -6199,7 +6200,7 @@ T-847b impacts conservés en mode SAFE
 |---|---|---|
 | Entités | `AxionEntity` normale ; entités vanilla en proxies cinématiques | aucun changement de comportement vanilla |
 | Blocs | lecture des `VoxelShape` pour les tuiles | aucun bloc modifié, aucun chunk chargé |
-| Chunks | suivi du chargement | aucun chargement forcé, hors la trajectoire bornée d'un véhicule piloté (A5) |
+| Chunks | suivi du chargement | aucun chargement forcé, hors la trajectoire bornée d'un véhicule piloté (R-646, amendement A5) |
 | Dimensions | un monde physique par dimension | cycle de vie suivi |
 | Capabilities | AXION n'attache rien à des objets tiers | additif |
 | Événements Forge | abonnement seul, jamais d'annulation | R-400 |
@@ -8331,6 +8332,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A125 | 2026-12-17 | ADR-211, accepté (choix recommandés ; ordre de priorité décidé par Killian le 2026-12-17) ; tranches 1 à 3 | 3.8 : R-180, la vitesse maximale réglable, ses quatre sources et le plafond de dimension ; 23.4 : schéma de definition 16, `category` et `physics.max_speed`, R-1783 ; 21.5 : descripteur 22 et protocole 32, les vitesses larges dans leur entrée ; ABI 62, `SET_SPEED_LIMIT` ; A.3 : `[vehicle_speeds]` et `max_speed` des réglages de dimension ; 22.2 : `axion:vmax` ; A.7 : CAP-107 en cours | aucun schéma NBT : `axion:vmax` est une clé optionnelle (R-1710) |
 | A126 | 2026-12-17 | ADR-211 D10, sur ADR-220 D2 (CAP-114, décidé par Killian) | 23.2 : `AssemblyService.byId(UUID)`, `AssemblyService.all(Level)`, `Assembly.setLinearVelocity`, `setAngularVelocity`, bornées par R-180 ; ABI 62, `SET_ASSEMBLY_VELOCITY` (40 octets) ; masse et inertie restent à faire | aucun format NBT, réseau ni schéma |
 | A127 | 2026-12-17 | ADR-211, relecture de la fusion (précision du même jour) | 3.8 : R-180, une vitesse maximale positive en `f32`, le plafond interne de `rapier` recalculé avant chaque pas ; 23.2 : `Assembly.massProperties`, lue sur le thread autoritatif ; `speedLimit()` au serveur sur le thread autoritatif ; ABI 62 : `axion_assembly_mass` ; 21.5 : une vitesse large non finie ne s'écrit pas large ; le monde prédit reçoit la vitesse maximale de chaque membre de l'ensemble ; A.7 : CAP-114 tenue | aucun format de plus |
+| A128 | 2026-12-17 | ADR-212, accepté sous l'autonomie donnée par Killian ; tranche 1 | 5.30 : R-640 précisée (« chargée » : le chunk complet, pas le ticket), R-646, T-463 à T-465 ; 26.3 et A.5 ; A.3 : `[world.trajectory]` | aucun format NBT, schéma, ABI ni protocole changé ; la tuile jugeait un chunk par `hasChunk`, vrai dès le ticket, et pouvait attendre sa génération sur le thread du serveur |
 
 ---
 
@@ -8663,6 +8665,12 @@ gl = false
 allow_client_prediction = true
 kick_on_input_abuse = true
 allow_experimental_authority = false   # SERVER_FULL pour les particules
+
+[world.trajectory]
+horizon_s = 10.0                  # 0.0..60.0
+chunks_per_vehicle = 64           # 0..1024
+chunks_per_dimension = 256        # 0..8192
+requests_per_tick = 4             # 0..64
 ```
 
 - `axion-server-overrides.toml` : les surcharges de l'administrateur du serveur, des multiplicateurs bornés de 0,1 à 10 et des correspondances de blocs, sans nouveau contenu (ADR-165 D4, amendement A12). Ses sections nomment du contenu — matériaux, definitions, pneus, blocs —, que le registre de configuration ne connaît pas : son format est dans ADR-165 et dans `CONFIGURATION.md`, non dans cette annexe.
@@ -8760,7 +8768,8 @@ AXE           input.<n>   (schéma 14, ADR-208 : la position de l'axe <n> d'un s
 - les mobs vanilla ne contournent pas les assemblies (atténuation EXPERIMENTAL)
 - la collision des blocs AXION reste une VoxelShape déclarée
 - la flottabilité est approchée par échantillonnage
-- une section de chunk non chargée est traitée comme solide, hors la trajectoire bornée d'un véhicule piloté (A5)
+- une section de chunk non chargée est traitée comme solide ; seule la trajectoire bornée d'un véhicule piloté par un
+  joueur est chargée devant lui (R-646), et un véhicule qui devance la génération bute dessus
 - la physique n'est pas déterministe entre machines (le noyau de déformation l'est)
 - le client doit posséder le mod pour rejoindre
 - pas de pipeline HDR ni de post-processing plein écran

@@ -134,6 +134,10 @@ minecraft {
                     jvmArg "-XX:StartFlightRecording=settings=profile,filename=${rootProject.file('.runs/server/mesure/profil.jfr')},dumponexit=true"
                 }
             }
+            // ADR-212 D2, mesure du chargement de trajectoire (MesureTrajectoire) : son propre monde, neuf.
+            if (System.getenv('AXION_MESURE_TRAJECTOIRE') != null) {
+                args '--world', 'mesure-trajectoire-monde'
+            }
             // ADR-178, essai du portage (essaiClientPorteur) : son propre monde.
             if (System.getenv('AXION_ESSAI_PORTEUR') == '1') {
                 args '--world', 'essai-porteur'
@@ -890,6 +894,7 @@ tasks.matching { it.name.startsWith('prepareRun') }.configureEach {
 // -Paxion.menager=true|false le force ou le retire. Une mesure de coût n'est jamais bornée (CAP-53, ADR-180 D5).
 def menager = (findProperty('axion.menager') ?: (System.getenv('CLAUDECODE') == '1')).toString() == 'true'
 def mesureDeCout = System.getenv('AXION_MESURE') != null || System.getenv('AXION_MESURE_SOL') != null
+        || System.getenv('AXION_MESURE_TRAJECTOIRE') != null
 if (menager && !mesureDeCout) {
     tasks.withType(JavaExec).matching { it.name.startsWith('run') && it.name != 'runEssaiClientMesure' }.configureEach {
         def deja = System.getenv('JAVA_TOOL_OPTIONS') ?: ''

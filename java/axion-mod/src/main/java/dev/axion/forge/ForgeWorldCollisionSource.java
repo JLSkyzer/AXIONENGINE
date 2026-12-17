@@ -39,8 +39,10 @@ import org.slf4j.LoggerFactory;
  * résolution du matériau sont déléguées à {@link WorldTileGeometry} et
  * {@link BlockMaterials} (logique pure, testée).
  *
- * <p>R-640 : une section dont le chunk n'est pas chargé (ou dont le niveau est inconnu) est
- * rendue <b>pleine et solide</b> — jamais de chargement de chunk. R-641 : au-delà de
+ * <p>R-640 : une section dont le chunk n'est pas là (ou dont le niveau est inconnu) est
+ * rendue <b>pleine et solide</b> — jamais de chargement de chunk. « Là » veut dire le chunk complet
+ * ({@code getChunkNow}) : {@code hasChunk} répond vrai dès qu'un ticket le demande, avant qu'il soit généré, et y lire
+ * un bloc attendrait sa génération sur le thread du serveur (ADR-212 D1). R-641 : au-delà de
  * {@link WorldTileGeometry#MAX_TILE_BOXES} boîtes, la section bascule en champ de hauteurs
  * conservateur (hauteur maximale de collision par colonne), avec un avertissement par section.
  */
@@ -87,7 +89,13 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
     }
 
     private static boolean available(Level level, int sectionX, int sectionZ) {
-        return level != null && level.hasChunk(sectionX, sectionZ);
+        return level != null && level.getChunkSource().getChunkNow(sectionX, sectionZ) != null;
+    }
+
+    @Override
+    public boolean arriving(long dimension, int sectionX, int sectionZ) {
+        Level level = levelById.apply(dimension);
+        return level != null && level.hasChunk(sectionX, sectionZ) && !available(level, sectionX, sectionZ);
     }
 
     @Override

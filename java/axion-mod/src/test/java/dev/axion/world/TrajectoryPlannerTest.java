@@ -1,0 +1,178 @@
+package dev.axion.world;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.axion.world.TrajectoryPlanner.Column;
+import dev.axion.world.TrajectoryPlanner.Course;
+import dev.axion.world.TrajectoryPlanner.Limits;
+import dev.axion.world.TrajectoryPlanner.Plan;
+import java.util.List;
+import java.util.function.Predicate;
+import org.junit.jupiter.api.Test;
+
+/** T-463 : le planificateur de trajectoire d'un véhicule piloté (ADR-212 D2, D3). */
+class TrajectoryPlannerTest {
+
+    private static final long MONDE = 1L;
+
+    private static final Limits LARGE = new Limits(10.0, 1000, 10000, 1000);
+
+    private static final Predicate<Column> AUCUN = colonne -> false;
+
+    private static Course course(double x, double z, double vx, double vz, double lacet) {
+        return new Course(MONDE, x, z, vx, vz, lacet, 1.0);
+    }
+
+    private static Column colonne(int x, int z) {
+        return new Column(MONDE, x, z);
+    }
+
+    private static List<Column> tenues(Limits limites, Course... courses) {
+        return new TrajectoryPlanner().plan(List.of(courses), limites, 0, 0, AUCUN).hold();
+    }
+
+    /** À l'arrêt, seules les colonnes que l'emprise, marge comprise, touche déjà. */
+    @Test
+    void aLArretSeulementLEmprise() {
+        List<Column> colonnes = tenues(LARGE, course(8, 8, 0, 0, 0));
+        assertEquals(List.of(colonne(-1, -1), colonne(-1, 0), colonne(-1, 1), colonne(0, -1), colonne(0, 0),
+                colonne(0, 1), colonne(1, -1), colonne(1, 0), colonne(1, 1)), colonnes);
+    }
+
+    /** En ligne droite : le couloir jusqu'à l'horizon, les plus proches d'abord, rien derrière. */
+    @Test
+    void enLigneDroiteLesPlusProchesDAbord() {
+        // 32 m/s vers l'est pendant 10 s : 320 blocs, donc jusqu'à la colonne (8 + 320 + 9) / 16 = 21.
+        List<Column> colonnes = tenues(LARGE, course(8, 8, 32, 0, 0));
+        assertTrue(colonnes.contains(colonne(21, 0)), "le bout de l'horizon");
+        assertFalse(colonnes.contains(colonne(22, 0)), "rien au-delà de l'horizon");
+        assertFalse(colonnes.contains(colonne(-2, 0)), "rien derrière");
+        assertFalse(colonnes.contains(colonne(10, 2)), "le couloir reste étroit");
+        for (int i = 1; i < colonnes.size(); i++) {
+            assertTrue(colonnes.get(i - 1).x() <= colonnes.get(i).x(), "ordre d'arrivée : " + colonnes);
+        }
+    }
+
+    /**
+     * Un taux de lacet constant décrit un arc : à +y, l'est tourne vers le nord (ω × v). Un quart de tour de rayon
+     * 160 blocs finit 160 blocs à l'est et 160 au nord, sans passer par le bout de la tangente.
+     */
+    @Test
+    void unTauxDeLacetCourbeLeCouloir() {
+        double omega = Math.PI / 20.0;
+        double vitesse = 160.0 * omega;
+        List<Column> colonnes = tenues(LARGE, course(8, 8, vitesse, 0, omega));
+        assertTrue(colonnes.contains(colonne(10, -10)), "le bout de l'arc : " + colonnes);
+        assertFalse(colonnes.contains(colonne(16, 0)), "pas la ligne droite : " + colonnes);
+        List<Column> droite = tenues(LARGE, course(8, 8, vitesse, 0, -omega));
+        assertTrue(droite.contains(colonne(10, 10)), "l'autre sens tourne vers le sud : " + droite);
+    }
+
+    /** La borne par véhicule laisse les colonnes les plus lointaines, jamais les plus proches. */
+    @Test
+    void laBorneParVehiculeGardeLesPlusProches() {
+        List<Column> tout = tenues(LARGE, course(8, 8, 32, 0, 0));
+        List<Column> borne = tenues(new Limits(10.0, 12, 10000, 1000), course(8, 8, 32, 0, 0));
+        assertEquals(tout.subList(0, 12), borne);
+    }
+
+    /** La borne par dimension s'applique à l'ensemble des véhicules, par temps d'arrivée ; une dimension à part. */
+    @Test
+    void laBorneParDimensionSeulePourSaDimension() {
+        Course rapide = course(8, 8, 32, 0, 0);
+        Course loin = course(8 + 16000, 8, 32, 0, 0);
+        Course ailleurs = new Course(2L, 8, 8, 32, 0, 0, 1.0);
+        List<Column> colonnes = tenues(new Limits(10.0, 1000, 20, 1000), rapide, loin, ailleurs);
+        List<Column> monde = colonnes.stream().filter(c -> c.dimension() == MONDE).toList();
+        assertEquals(20, monde.size());
+        assertEquals(20, colonnes.stream().filter(c -> c.dimension() == 2L).count());
+        assertTrue(monde.stream().anyMatch(c -> c.x() < 4), "les deux véhicules sont servis : " + monde);
+        assertTrue(monde.stream().anyMatch(c -> c.x() > 900), "les deux véhicules sont servis : " + monde);
+        assertFalse(monde.stream().anyMatch(c -> c.x() > 4 && c.x() < 900), "les lointaines sont laissées : " + monde);
+    }
+
+    /** Deux véhicules sur la même colonne ne la tiennent qu'une fois. */
+    @Test
+    void sansDoublon() {
+        List<Column> colonnes = tenues(LARGE, course(8, 8, 0, 0, 0), course(9, 9, 0, 0, 0));
+        assertEquals(9, colonnes.size());
+    }
+
+    /** Les nouvelles demandes d'un tick sont bornées, les plus proches d'abord ; les tenues se renouvellent. */
+    @Test
+    void lesNouvellesDemandesSontBorneesParTick() {
+        TrajectoryPlanner planner = new TrajectoryPlanner();
+        Limits limites = new Limits(10.0, 1000, 10000, 4);
+        List<Column> tout = tenues(LARGE, course(8, 8, 32, 0, 0));
+        Plan premier = planner.plan(List.of(course(8, 8, 32, 0, 0)), limites, 0, 0, AUCUN);
+        assertEquals(tout.subList(0, 4), premier.hold());
+        assertEquals(4, premier.requested());
+        assertEquals(tout.size() - 4, premier.deferred());
+        Plan second = planner.plan(List.of(course(8, 8, 32, 0, 0)), limites, 0, 1, AUCUN);
+        assertEquals(tout.subList(0, 8), second.hold());
+        assertEquals(4, second.requested());
+    }
+
+    /** Une colonne qui n'est plus voulue n'est plus tenue, et revient comme une demande neuve. */
+    @Test
+    void sansVehiculeRienNEstTenu() {
+        TrajectoryPlanner planner = new TrajectoryPlanner();
+        planner.plan(List.of(course(8, 8, 0, 0, 0)), LARGE, 0, 0, AUCUN);
+        assertEquals(List.of(), planner.plan(List.of(), LARGE, 0, 1, AUCUN).hold());
+        assertEquals(9, planner.plan(List.of(course(8, 8, 0, 0, 0)), LARGE, 0, 2, AUCUN).requested());
+    }
+
+    /** {@code 0} à l'une des bornes coupe le chargement (ADR-212 D3). */
+    @Test
+    void zeroCoupe() {
+        for (Limits coupe : List.of(new Limits(0.0, 64, 256, 4), new Limits(10.0, 0, 256, 4),
+                new Limits(10.0, 64, 0, 4), new Limits(10.0, 64, 256, 0))) {
+            assertEquals(List.of(), tenues(coupe, course(8, 8, 32, 0, 0)), coupe.toString());
+        }
+    }
+
+    /** Aux paliers de FM-21, l'horizon et les demandes se réduisent sans jamais couper (ADR-212 D3). */
+    @Test
+    void lesPaliersReduisentSansCouper() {
+        Limits nominal = new Limits(8.0, 64, 256, 8);
+        assertEquals(nominal, nominal.degraded(0));
+        assertEquals(new Limits(6.0, 64, 256, 6), nominal.degraded(1));
+        assertEquals(new Limits(4.0, 64, 256, 4), nominal.degraded(2));
+        assertEquals(new Limits(3.0, 64, 256, 3), nominal.degraded(3));
+        assertEquals(new Limits(2.0, 64, 256, 2), nominal.degraded(4));
+        assertEquals(1, new Limits(8.0, 64, 256, 1).degraded(4).requestsPerTick(), "jamais coupé par un palier");
+        assertEquals(0, new Limits(8.0, 64, 256, 0).degraded(4).requestsPerTick(), "coupé reste coupé");
+
+        Plan safe = new TrajectoryPlanner().plan(List.of(course(8, 8, 32, 0, 0)), nominal, 4, 0, AUCUN);
+        assertEquals(2.0, safe.limits().horizonSeconds());
+        assertEquals(2, safe.hold().size());
+    }
+
+    /** La latence demande → prêt se mesure pour les seules colonnes qui n'étaient pas là à la demande. */
+    @Test
+    void laLatenceDeLaDemandeAuPret() {
+        TrajectoryPlanner planner = new TrajectoryPlanner();
+        List<Course> arret = List.of(course(8, 8, 0, 0, 0));
+        // Une colonne déjà là à la demande ne compte pas dans la latence.
+        Plan premier = planner.plan(arret, LARGE, 0, 100, c -> c.equals(colonne(0, 0)));
+        assertEquals(1, premier.ready());
+        assertEquals(List.of(), premier.arrivals());
+        Plan second = planner.plan(arret, LARGE, 0, 103, c -> c.x() <= 0);
+        assertEquals(6, second.ready());
+        assertEquals(List.of(3L, 3L, 3L, 3L, 3L), second.arrivals());
+        Plan troisieme = planner.plan(arret, LARGE, 0, 110, c -> true);
+        assertEquals(9, troisieme.ready());
+        assertEquals(List.of(10L, 10L, 10L), troisieme.arrivals());
+    }
+
+    /** Une valeur non finie du natif n'énumère rien de démesuré. */
+    @Test
+    void unEtatNonFiniNeCasseRien() {
+        assertEquals(List.of(), tenues(LARGE, course(Double.NaN, 8, 0, 0, 0)));
+        assertEquals(9, tenues(LARGE, course(8, 8, Double.NaN, 0, 0)).size());
+        assertEquals(9, tenues(LARGE, course(8, 8, 0, 0, Double.POSITIVE_INFINITY)).size());
+        assertEquals(64, tenues(new Limits(60.0, 64, 256, 1000), course(8, 8, 1e12, 0, 1e6)).size());
+    }
+}

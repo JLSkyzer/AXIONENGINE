@@ -354,6 +354,15 @@ ignored (R-1830).
 | `kick_on_input_abuse` | boolean | `true` | `true \| false` | no | no | Kicks a client whose inputs repeatedly fall outside the accepted bounds. |
 | `allow_experimental_authority` | boolean | `false` | `true \| false` | no | no | Allows the SERVER_FULL authority mode for particles. EXPERIMENTAL. |
 
+### `[world.trajectory]`
+
+| Option | Type | Default | Domain | Hot | Server | Description |
+|---|---|---|---|---|---|---|
+| `horizon_s` | float | `10.0` | `0.0..60.0` | no | no | Horizon, in seconds of travel, of the chunks loaded ahead of a driven vehicle; 0: none. |
+| `chunks_per_vehicle` | integer | `64` | `0..1024` | no | no | Most chunks held ahead of a driven vehicle, nearest first; 0: none. |
+| `chunks_per_dimension` | integer | `256` | `0..8192` | no | no | Most chunks held per dimension, all vehicles together, nearest first; 0: none. |
+| `requests_per_tick` | integer | `4` | `0..64` | no | no | Most new chunks requested per tick, all vehicles together; 0: none. |
+
 ## `axion-server-overrides.toml`
 
 The server administrator's overrides (ADR-162 D8, ADR-165 D4): bounded

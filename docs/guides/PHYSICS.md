@@ -32,6 +32,16 @@ mappages `axion/block_materials/` des mods — par bloc, puis par étiquette, pu
 Les blocs de fluide deviennent des volumes de fluide, chacun à la densité de son fluide : un
 corps qui y entre flotte, est freiné et s'amortit (voir « L'eau » ci-dessous).
 
+Une tuile ne charge **jamais** de chunk : la section dont le chunk n'est pas là — non chargé, ou demandé mais pas
+encore généré — est **pleine et solide** (R-640), rebâtie dès que le chunk arrive. Un véhicule qu'un joueur pilote fait
+charger à l'avance les chunks de sa course (R-646, ADR-212) : le serveur prolonge sa trajectoire — virage compris — sur
+`world.trajectory.horizon_s` secondes et demande le couloir de son ensemble attaché, les plus proches d'abord, sans que
+ces chunks fassent tourner leurs entités ni leurs blocs. Les bornes `world.trajectory.chunks_per_vehicle`,
+`chunks_per_dimension` et `requests_per_tick` (`axion-server.toml`) laissent toujours les plus lointaines ; `0` à l'une
+d'elles coupe le chargement, et une simulation dégradée le réduit sans le couper. Siège quitté, plus rien n'est demandé,
+et les demandes expirent seules en deux secondes. Un véhicule plus rapide que la génération du terrain bute sur la
+section pleine. Les métriques `axion.world.trajectory.*` disent ce qui est tenu, arrivé et en retard.
+
 Un corps ne naît que sur un sol **bâti et à jour** (R-644, ADR-197) : tant que la tuile de sa section, ou d'une
 section qu'il occupe, attend dans la file — cent assemblies posées d'un coup, un sol qui vient de changer —, sa
 création attend son tour. La jauge `axion.world.tiles_pending` dit la longueur de cette file.

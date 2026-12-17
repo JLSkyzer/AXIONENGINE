@@ -19,6 +19,9 @@ Definition of Done (PARTIE 37.3).
 - Un moteur de joint à `speed` et `target` ensemble passait la lecture et se refusait au natif : il se refuse au
   chargement, à `motor.target`.
 - `animations.<nom>.drives_joint` était accepté et lu par personne : le chargement le dit.
+- Une tuile de collision jugeait un chunk par `hasChunk`, qui répond vrai dès qu'un ticket le demande : sa construction
+  pouvait alors attendre sa génération sur le thread du serveur. Elle demande désormais le chunk complet, et la section
+  reste pleine tant qu'il n'est pas là (R-640).
 - Le bloc d'état du plus gros véhicule à propulseurs n'est plus refusé côté Java (la borne oubliait les 16
   propulseurs).
 - Un propulseur dont la `command` lit le regard d'un autre siège poussait à zéro chez le conducteur qui le prédit.
@@ -99,6 +102,12 @@ Vitesse maximale réglable, ADR-211 (amendement A125, CAP-107) :
   `Assembly.setLinearVelocity` et `setAngularVelocity` (opcode `SET_ASSEMBLY_VELOCITY`), bornées par la vitesse maximale.
 - **Diagnostic** : `/axion info` dit la vitesse effective, sa source, la catégorie et les causes ; `/axion dimension` le
   plafond et ses sources.
+
+Chargement de la trajectoire, tranche 1 d'ADR-212 (amendement A128, CAP-35) :
+
+- Un véhicule qu'un joueur pilote fait charger à l'avance les chunks de sa course, virage compris, avec ceux de son
+  ensemble attaché (R-646) ; réglages `[world.trajectory]` d'`axion-server.toml`, `0` pour couper, métriques
+  `axion.world.trajectory.*`.
 
 Clôture d'ADR-208 (amendement A115) :
 

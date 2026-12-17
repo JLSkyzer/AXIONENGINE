@@ -458,6 +458,17 @@ public final class AxionForgeEntrypoint {
                             runtime.fluidDensities());
             runtime.addCommandProvider(worldTileBridge);
             runtime.addCommandProvider(assemblyRuntime);
+            // ADR-212 D1 : les chunks de la course des véhicules pilotés, demandés à part des tuiles.
+            dev.axion.config.AxionConfig served = runtime.serverConfig();
+            TrajectoryRuntime.install(new TrajectoryRuntime(
+                    event.getServer(),
+                    assemblyRuntime,
+                    new dev.axion.world.TrajectoryPlanner.Limits(
+                            served.getFloat("world.trajectory.horizon_s"),
+                            (int) served.getInt("world.trajectory.chunks_per_vehicle"),
+                            (int) served.getInt("world.trajectory.chunks_per_dimension"),
+                            (int) served.getInt("world.trajectory.requests_per_tick")),
+                    runtime::degradationLevel));
             // C-38 : un corps naît sur des tuiles bâties et à jour, jamais au travers d'un sol encore en file.
             assemblyRuntime.groundReadyWhen(worldTileBridge::groundReady);
             runtime.setStateSink(assemblyRuntime);
@@ -526,6 +537,7 @@ public final class AxionForgeEntrypoint {
             worldTileBridge.close();
             worldTileBridge = null;
         }
+        TrajectoryRuntime.install(null);
         if (sensorEvents != null) {
             runtime.removeCollectListener(sensorEvents);
             sensorEvents = null;
@@ -616,6 +628,11 @@ public final class AxionForgeEntrypoint {
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             runtime.onTick();
+            // ADR-212 : après le pas, les vitesses des véhicules sont celles du tick.
+            TrajectoryRuntime trajectory = TrajectoryRuntime.current();
+            if (trajectory != null) {
+                trajectory.tick();
+            }
             seatReturns.tick(event.getServer());
             // Les états du natif viennent d'être appliqués aux entités : ils partent dans les snapshots.
             AxionNetwork.sendSnapshots(event.getServer());

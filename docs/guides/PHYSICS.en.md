@@ -30,6 +30,16 @@ by tag, then the default (§11.4, ADR-145); materials and their format are descr
 [MATERIALS.md](MATERIALS.md). Fluid blocks become fluid volumes, each at the density of its fluid: a body that
 enters one floats, is slowed and damped (see "Water" below).
 
+A tile **never** loads a chunk: a section whose chunk is not there — not loaded, or requested but not generated yet —
+is **full and solid** (R-640), and rebuilt as soon as the chunk arrives. A vehicle driven by a player has the chunks of
+its course loaded ahead (R-646, ADR-212): the server extends its trajectory — turns included — over
+`world.trajectory.horizon_s` seconds and requests the corridor of its attached ensemble, nearest first, without those
+chunks ticking their entities or blocks. The `world.trajectory.chunks_per_vehicle`, `chunks_per_dimension` and
+`requests_per_tick` limits (`axion-server.toml`) always drop the farthest ones; `0` in any of them turns loading off,
+and a degraded simulation reduces it without turning it off. Once the seat is left nothing more is requested, and the
+requests expire on their own within two seconds. A vehicle faster than terrain generation hits the solid section. The
+`axion.world.trajectory.*` metrics report what is held, arrived and late.
+
 A body is only created on **built, up-to-date** ground (R-644, ADR-197): while the tile of its section, or of a
 section it occupies, waits in the queue — a hundred assemblies placed at once, ground that has just changed — its
 creation waits its turn. The `axion.world.tiles_pending` gauge reports the length of that queue.
