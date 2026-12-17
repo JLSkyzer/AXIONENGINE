@@ -1882,6 +1882,18 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 : seating.seats().get(seat).bindings();
     }
 
+    /**
+     * {@return les axes d'un siège (ADR-208 D1), vide sans siège de ce rang ou sans definition compilée}
+     *
+     * @param seat rang du siège
+     */
+    public List<Seating.Axis> seatAxes(int seat) {
+        Seating seating = seating();
+        return seating == null || seat < 0 || seat >= seating.seats().size()
+                ? List.of()
+                : seating.seats().get(seat).axes();
+    }
+
     /** {@return vrai si ce siège envoie des entrées : un contrôle, une commande liée ou un axe (ADR-163, ADR-208)} */
     public boolean seatTakesInput(int seat) {
         Seating seating = seating();

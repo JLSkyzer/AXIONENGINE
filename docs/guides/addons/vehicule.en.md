@@ -428,9 +428,14 @@ the key is worth right now. A throttle lever, a winch, a flap ([ADR-208](../../d
 - A `direct` or `return` axis brings its variable back to neutral even if the API or another command set it elsewhere.
 - A passenger's axes that target a vehicle input can be read but have no effect on it, like their `controls`.
 
-For now axes are driven with the command keys (`G`, `H`, …), with no message when you take the seat, and **the driver's
-client does not predict them yet**: on a remote server, a vehicle driven through an axis gets corrected. Dedicated keys
-and prediction come in the next slices.
+Axes are driven with the command keys (`G`, `H`, …; commands 9 to 16 are for the player to bind). When taking the seat,
+the player reads the key that raises each axis and the one that lowers it, with its name (`G / H : gaz`). To invert an
+axis for themselves, they swap those two keys in the options; to invert it for everyone, the definition swaps `up` and
+`down`.
+
+**The driver's client predicts them**: the position moves there as the input leaves, one step per input as on the server,
+and the control it drives enters the predicted driving at once; a correction replays it from the server's state. A
+per-seat variable is not predicted, and neither are a passenger's axes: they follow the server.
 
 ### Pitch, roll, yaw
 
@@ -451,9 +456,10 @@ confused with `body.pitch`, the body's attitude. A thruster plugs into them thro
     "reverse": 1.0, "command": "vehicle.yaw" } ] }
 ```
 
-A mod sets them through `DriverInput` (nine values; the six-value constructor leaves them at zero). The keys for commands
-9 to 16 and for the three axes come with the next slice: until then, an axis that drives them is steered by a command the
-client already sends, or through the API.
+A seat that declares them in `controls` is driven with the numeric keypad (see below). The signs follow the body's
+attitude: pitch **positive nose up**, roll **positive right side down**; yaw is **positive to the right**, like steering.
+Since the engine does not act on them, the definition decides what they do. A mod sets them through `DriverInput` (nine
+values; the six-value constructor leaves them at zero).
 
 ### How the player drives
 
@@ -463,10 +469,14 @@ client already sends, or through the API.
 | Handbrake | jump |
 | Shift up / down (manual gearbox) | `R` / `F` |
 | Commands 1 to 8 | `G`, `H`, `J`, `K`, `Y`, `U`, `B`, `N` |
+| Commands 9 to 16 | unbound by default |
+| Pitch nose up / nose down | keypad `2` / `8` |
+| Roll left / right | keypad `4` / `6` |
+| Yaw left / right | keypad `7` / `9` |
 | Get off | sneak |
 
 All can be rebound ("AXION ENGINE" category of the controls). When taking a seat, the player reads `key : label` once for
-each binding.
+each binding, then `key / key : name` for each axis.
 
 ### Getting in
 

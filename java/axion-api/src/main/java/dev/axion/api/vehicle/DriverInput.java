@@ -9,7 +9,8 @@ import dev.axion.api.Experimental;
  *
  * <p>Tangage, roulis et lacet (ADR-208 D3) réveillent un véhicule endormi et se lisent par les sources
  * {@code vehicle.pitch}, {@code vehicle.roll} et {@code vehicle.yaw} ; le moteur ne les exécute pas de lui-même : un
- * propulseur s'y branche par sa commande.
+ * propulseur s'y branche par sa commande. Les signes, ceux des touches du client : tangage positif nez en haut, roulis
+ * positif côté droit vers le bas, lacet positif vers la droite, comme la direction.
  *
  * @param throttle accélérateur, dans [0, 1]
  * @param brake frein, dans [0, 1]

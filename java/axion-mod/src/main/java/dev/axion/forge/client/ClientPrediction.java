@@ -217,16 +217,18 @@ public final class ClientPrediction {
                 }
             }
             // ADR-168 D6 : les commandes du siège basculent les variables prédites au pas même, avant la physique,
-            // dans l'ordre du serveur (ses entrées, puis ses variables).
+            // dans l'ordre du serveur (ses entrées, puis ses variables). ADR-208 D2 : ses axes avancent d'un pas, et les
+            // contrôles qu'ils mènent valent leur position, dans un rejeu comme en direct.
+            VehicleInput driven = input;
             if (variables != null && drivingSeat >= 0) {
                 dev.axion.definition.Seating seating = vehicle.declaredSeating();
                 if (seating != null && drivingSeat < seating.seats().size()) {
-                    variables.step(sequence, drivingSeat, seating.seats().get(drivingSeat).bindings(), input.flags());
+                    driven = variables.drive(sequence, drivingSeat, seating.seats().get(drivingSeat), input);
                 }
             }
             // ADR-168 D6 : les contrôleurs, sur l'état du début de ce tick, avant les paramètres — leurs écritures de
             // variables et leurs modificateurs en font partie, comme au serveur.
-            around.merge(control(input));
+            around.merge(control(driven));
             // ADR-168 D6 : les paramètres que le serveur composerait avec les variables de ce pas — un mode basculé
             // règle le couple au pas même. L'état restauré ne les porte pas : le natif garde les derniers envoyés.
             around.merge(parameters());
@@ -240,8 +242,8 @@ public final class ClientPrediction {
             int ignitionVariable = vehicle.ignitionVariable();
             VehicleInput stepped = variables != null && ignitionVariable >= 0
                     && ignitionVariable < variables.values().length
-                    ? input.withIgnition(variables.values()[ignitionVariable] != 0.0)
-                    : input;
+                    ? driven.withIgnition(variables.values()[ignitionVariable] != 0.0)
+                    : driven;
             // ADR-182 D3 : les moteurs électriques autorisés, de même, d'après les variables prédites.
             double[] predicted = variables == null ? null : variables.values();
             stepped = stepped.withMotors(dev.axion.definition.ElectricMotors.enabled(vehicle.motorVariables(),
@@ -260,7 +262,7 @@ public final class ClientPrediction {
             }
             // ADR-168 D2 : la pose de ce pas, au tick de son entrée ; un pas rejoué réécrit le sien.
             AssemblyState pose = PredictedStates.of(lastStep.result(), world.handle(), PredictedWorld.GENERATION,
-                    rootNode, input, variables == null ? vehicle.receivedVariables()
+                    rootNode, driven, variables == null ? vehicle.receivedVariables()
                             : AssemblyState.VariableValues.of(variables.values()), vehicle.energySpec(),
                     vehicle.receivedWet());
             boolean afterAcceptance = liveStep && acceptedSinceStep;

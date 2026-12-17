@@ -2,6 +2,7 @@ package dev.axion.forge.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.axion.AxionMod;
+import dev.axion.seat.VehicleInput;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.KeyMapping;
@@ -14,10 +15,11 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * Les touches de boîte d'un véhicule (ADR-159 D6) : monter et descendre d'un rapport, pour une boîte
- * {@code manual} ; et les huit commandes génériques (ADR-163 D2), que les {@code bindings} d'un siège lient à des
- * variables. Réassignables dans les options du jeu ; le reste de la conduite passe par les touches de déplacement du
- * joueur. Forge n'accepte de touche qu'au démarrage, avant que les definitions n'arrivent : les commandes sont donc
- * génériques, et chaque definition dit ce qu'elle en fait.
+ * {@code manual} ; les seize commandes génériques (ADR-163 D2, ADR-208 D3), que les {@code bindings} d'un siège lient à
+ * des variables et ses {@code axes} à des leviers ; et le tangage, le roulis et le lacet des sièges qui les déclarent
+ * dans {@code controls} (ADR-208 D3). Réassignables dans les options du jeu ; le reste de la conduite passe par les
+ * touches de déplacement du joueur. Forge n'accepte de touche qu'au démarrage, avant que les definitions n'arrivent :
+ * les commandes sont donc génériques, et chaque definition dit ce qu'elle en fait.
  */
 @Mod.EventBusSubscriber(modid = AxionMod.MODID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class VehicleKeys {
@@ -39,16 +41,44 @@ public final class VehicleKeys {
         GLFW.GLFW_KEY_Y, GLFW.GLFW_KEY_U, GLFW.GLFW_KEY_B, GLFW.GLFW_KEY_N,
     };
 
-    /** Les commandes génériques 1 à 8 (ADR-163 D2), au rang {@code commande - 1}. */
+    /** Les commandes d'un siège au schéma 14 (ADR-208 D3) : les huit dernières n'ont pas de touche par défaut. */
+    private static final int COMMAND_COUNT = 16;
+
+    /** Les commandes génériques 1 à 16 (ADR-163 D2, ADR-208 D3), au rang {@code commande - 1}. */
     public static final List<KeyMapping> COMMANDS = commands();
 
     private static List<KeyMapping> commands() {
-        List<KeyMapping> commands = new ArrayList<>(COMMAND_KEYS.length);
-        for (int rank = 0; rank < COMMAND_KEYS.length; rank++) {
+        List<KeyMapping> commands = new ArrayList<>(COMMAND_COUNT);
+        for (int rank = 0; rank < COMMAND_COUNT; rank++) {
             commands.add(new KeyMapping("key.axion.command_" + (rank + 1), KeyConflictContext.IN_GAME,
-                    InputConstants.Type.KEYSYM, COMMAND_KEYS[rank], CATEGORY));
+                    rank < COMMAND_KEYS.length ? InputConstants.Type.KEYSYM.getOrCreate(COMMAND_KEYS[rank])
+                            : InputConstants.UNKNOWN,
+                    CATEGORY));
         }
         return List.copyOf(commands);
+    }
+
+    /** Tangage nez en haut : le pavé numérique, que le jeu de base laisse libre, comme un manche tiré (2). */
+    public static final KeyMapping PITCH_UP = keypad("pitch_up", GLFW.GLFW_KEY_KP_2);
+
+    /** Tangage nez en bas. */
+    public static final KeyMapping PITCH_DOWN = keypad("pitch_down", GLFW.GLFW_KEY_KP_8);
+
+    /** Roulis à gauche. */
+    public static final KeyMapping ROLL_LEFT = keypad("roll_left", GLFW.GLFW_KEY_KP_4);
+
+    /** Roulis à droite. */
+    public static final KeyMapping ROLL_RIGHT = keypad("roll_right", GLFW.GLFW_KEY_KP_6);
+
+    /** Lacet à gauche. */
+    public static final KeyMapping YAW_LEFT = keypad("yaw_left", GLFW.GLFW_KEY_KP_7);
+
+    /** Lacet à droite. */
+    public static final KeyMapping YAW_RIGHT = keypad("yaw_right", GLFW.GLFW_KEY_KP_9);
+
+    private static KeyMapping keypad(String name, int key) {
+        return new KeyMapping("key.axion." + name, KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, key,
+                CATEGORY);
     }
 
     private VehicleKeys() {}
@@ -63,6 +93,27 @@ public final class VehicleKeys {
         event.register(GEAR_UP);
         event.register(GEAR_DOWN);
         COMMANDS.forEach(event::register);
+        event.register(PITCH_UP);
+        event.register(PITCH_DOWN);
+        event.register(ROLL_LEFT);
+        event.register(ROLL_RIGHT);
+        event.register(YAW_LEFT);
+        event.register(YAW_RIGHT);
+    }
+
+    /** {@return le tangage que ses touches tiennent, positif nez en haut} */
+    static float pitch() {
+        return VehicleInput.ofKeyPair(PITCH_UP.isDown(), PITCH_DOWN.isDown());
+    }
+
+    /** {@return le roulis que ses touches tiennent, positif à droite} */
+    static float roll() {
+        return VehicleInput.ofKeyPair(ROLL_RIGHT.isDown(), ROLL_LEFT.isDown());
+    }
+
+    /** {@return le lacet que ses touches tiennent, positif à droite} */
+    static float yaw() {
+        return VehicleInput.ofKeyPair(YAW_RIGHT.isDown(), YAW_LEFT.isDown());
     }
 
     /** {@return les commandes tenues, un bit par commande : le bit 0 pour la commande 1} */

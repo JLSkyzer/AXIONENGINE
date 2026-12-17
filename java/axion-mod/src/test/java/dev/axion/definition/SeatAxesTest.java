@@ -386,4 +386,18 @@ class SeatAxesTest {
         assertEquals(Map.of(), fautes(document()));
         assertNotNull(compile(document()).seats().get(1).axes().get(1));
     }
+
+    @Test
+    @DisplayName("tranche 3 : le véhicule de l'essai à levier mène l'accélérateur par son axe, commandes 1 et 2")
+    void vehiculeALevier() throws java.io.IOException {
+        JsonObject root = JsonParser.parseString(java.nio.file.Files.readString(
+                java.nio.file.Path.of(System.getProperty("axion.repo.dir"),
+                        "content/test/axion/definitions/test/vehicule_levier.json"))).getAsJsonObject();
+        Seating.Seat conducteur = compile(root).seats().get(0);
+        assertEquals("conducteur", conducteur.name());
+        assertFalse(conducteur.allows(Seating.Control.THROTTLE), "l'accélérateur ne vient que de l'axe");
+        Seating.Axis gaz = conducteur.axes().get(0);
+        assertEquals(List.of("gaz", Seating.Control.THROTTLE, Seating.AxisMode.PROGRESSIVE, 1, 2),
+                List.of(gaz.name(), gaz.target(), gaz.mode(), gaz.up(), gaz.down()));
+    }
 }

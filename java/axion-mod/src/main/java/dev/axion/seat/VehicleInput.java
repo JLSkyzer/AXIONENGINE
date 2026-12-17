@@ -101,6 +101,29 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
     }
 
     /**
+     * {@return ce qu'une paire de touches opposées commande : 1, -1, ou 0 si les deux ou aucune sont tenues}
+     *
+     * @param plus vrai si la touche du côté positif est tenue
+     * @param minus vrai si celle du côté négatif est tenue
+     */
+    public static float ofKeyPair(boolean plus, boolean minus) {
+        return plus == minus ? 0f : plus ? 1f : -1f;
+    }
+
+    /**
+     * {@return cette entrée, le tangage, le roulis et le lacet que leurs touches commandent (ADR-208 D3)} Un siège qui
+     * ne les déclare pas les ramène à zéro ({@link #sanitized}).
+     *
+     * @param pitch tangage, positif nez en haut
+     * @param roll roulis, positif côté droit vers le bas
+     * @param yaw lacet, positif à droite, comme la direction
+     */
+    public VehicleInput withAttitude(float pitch, float roll, float yaw) {
+        return pitch == this.pitch && roll == this.roll && yaw == this.yaw ? this
+                : new VehicleInput(throttle, brake, steer, clutch, handbrake, gear, flags, pitch, roll, yaw);
+    }
+
+    /**
      * {@return cette entrée, chaque contrôle qu'un axe mène pris à la position de l'axe (ADR-208 D1), bornée comme
      * une entrée du réseau} Un axe qui mène une variable ne change rien ; sans axe d'entrée, c'est cette entrée même.
      *

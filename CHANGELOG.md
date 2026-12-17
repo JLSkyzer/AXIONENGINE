@@ -15,6 +15,16 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Touches et prédiction des axes, tranche 3 d'ADR-208 (amendement A113, CAP-60, CAP-17) :
+
+- **Prédiction** : le client du conducteur fait avancer ses axes d'un pas par entrée envoyée, comme le serveur, et les
+  contrôles qu'ils mènent entrent aussitôt dans la conduite prédite ; une correction les rejoue depuis l'état du serveur.
+  Un véhicule conduit à distance par un axe n'est plus corrigé à chaque pas.
+- **Touches** : les commandes 9 à 16, sans affectation par défaut, et le tangage, le roulis et le lacet au pavé
+  numérique (`2`/`8`, `4`/`6`, `7`/`9`), réassignables, libellés en français et en anglais. Tangage positif nez en haut,
+  roulis positif côté droit vers le bas, lacet positif à droite.
+- **À la montée**, chaque axe s'annonce avec la touche qui le monte et celle qui le descend.
+
 Tangage, roulis, lacet et seize commandes, tranche 2 d'ADR-208 (amendement A112, CAP-17) :
 
 - **Entrée du véhicule** : `pitch`, `roll` et `yaw`, dans [-1, 1], au schéma 14 — dans `controls`, comme cible d'un axe,

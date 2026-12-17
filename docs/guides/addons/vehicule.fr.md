@@ -430,9 +430,14 @@ ce que la touche vaut à l'instant. Une manette des gaz, un treuil, un volet ([A
 - Un axe `direct` ou `return` ramène sa variable au neutre même si l'API ou une autre commande l'a posée ailleurs.
 - Les axes d'un passager qui visent une entrée du véhicule sont lisibles mais sans effet sur lui, comme ses `controls`.
 
-Aujourd'hui les axes se pilotent avec les touches des commandes (`G`, `H`, …), sans message à la montée, et **le client
-du conducteur ne les prédit pas encore** : sur un serveur distant, un véhicule conduit par un axe est corrigé. Les
-touches dédiées et la prédiction sont les tranches suivantes.
+Les axes se pilotent avec les touches des commandes (`G`, `H`, … ; les commandes 9 à 16 sont à affecter par le joueur).
+En prenant le siège, le joueur lit la touche qui monte et celle qui descend de chaque axe, avec son nom
+(`G / H : gaz`). Pour inverser un axe chez lui, il échange ces deux touches dans les options ; pour l'inverser chez tout
+le monde, la definition échange `up` et `down`.
+
+**Le client du conducteur les prédit** : la position avance chez lui au moment où l'entrée part, d'un pas par entrée comme
+au serveur, et le contrôle qu'elle mène entre aussitôt dans la conduite prédite ; une correction la rejoue depuis l'état
+du serveur. Une variable par siège ne se prédit pas, et les axes d'un passager non plus : ils suivent le serveur.
 
 ### Tangage, roulis, lacet
 
@@ -453,9 +458,10 @@ avec `body.pitch`, l'attitude du corps. Un propulseur s'y branche par sa `comman
     "reverse": 1.0, "command": "vehicle.yaw" } ] }
 ```
 
-Un mod les pose par `DriverInput` (neuf valeurs ; le constructeur à six valeurs les laisse nuls). Les touches des
-commandes 9 à 16 et des trois axes viennent avec la tranche suivante : d'ici là, un axe qui les monte se pilote par une
-commande que le client envoie déjà, ou par l'API.
+Un siège qui les déclare dans `controls` se pilote aux touches du pavé numérique (voir ci-dessous). Le signe suit
+l'attitude du corps : tangage **positif nez en haut**, roulis **positif côté droit vers le bas** ; le lacet est **positif
+vers la droite**, comme la direction. Le moteur ne les exécutant pas, c'est la definition qui décide de leur effet. Un mod
+les pose par `DriverInput` (neuf valeurs ; le constructeur à six valeurs les laisse nuls).
 
 ### Comment le joueur conduit
 
@@ -465,10 +471,14 @@ commande que le client envoie déjà, ou par l'API.
 | Frein à main | saut |
 | Rapport supérieur / inférieur (boîte manuelle) | `R` / `F` |
 | Commandes 1 à 8 | `G`, `H`, `J`, `K`, `Y`, `U`, `B`, `N` |
+| Commandes 9 à 16 | aucune par défaut |
+| Tangage nez en haut / nez en bas | pavé numérique `2` / `8` |
+| Roulis à gauche / à droite | pavé numérique `4` / `6` |
+| Lacet à gauche / à droite | pavé numérique `7` / `9` |
 | Descendre | s'accroupir |
 
 Toutes sont réassignables (catégorie « AXION ENGINE » des contrôles). Quand il prend un siège, le joueur lit une fois
-`touche : libellé` pour chaque liaison.
+`touche : libellé` pour chaque liaison, puis `touche / touche : nom` pour chaque axe.
 
 ### Monter à bord
 

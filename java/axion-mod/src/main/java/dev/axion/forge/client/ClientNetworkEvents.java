@@ -84,7 +84,8 @@ public final class ClientNetworkEvents {
                 VehicleKeys.presses(VehicleKeys.GEAR_DOWN), assembly.gearRange());
         if (assembly.seatTakesInput(seat)) {
             VehicleInput input = VehicleInput.ofKeys(player.input.forwardImpulse, player.input.leftImpulse,
-                    player.input.jumping, gear, VehicleKeys.heldCommands());
+                    player.input.jumping, gear, VehicleKeys.heldCommands())
+                    .withAttitude(VehicleKeys.pitch(), VehicleKeys.roll(), VehicleKeys.yaw());
             // ADR-168 D3 : l'entrée partie s'applique aussitôt au véhicule prédit, qui règle aussi leur cadence.
             ClientPrediction.sendInputs(connection.getConnection(), assembly, seat, input);
         }

@@ -45,6 +45,9 @@ import org.slf4j.LoggerFactory;
  *   <li>Le serveur ({@code runServer}), sous {@code AXION_ESSAI_PREDICTION=1}, pose un sol de pierre en altitude, y
  *       amène le premier joueur, pose le véhicule de test et l'assoit au volant. Il s'arrête quand ce joueur part, ou
  *       au bout de {@link #DUREE_SERVEUR_S} secondes.</li>
+ *   <li>Avec un levier ({@code prediction.py --levier}, ADR-208), le client ne touche pas à l'accélérateur : il monte la
+ *       manette des gaz de {@code axion:test/vehicule_levier} à la commande 1, la lâche, la redescend à la commande 2, et
+ *       juge que sa prédiction n'a jamais été démentie (verdict {@code LEVIER}).</li>
  *   <li>Le client ({@code runEssaiClientPrediction}), sous {@code -Daxion.essai.prediction=<délai d'un sens, ms>},
  *       se connecte par le relais. Assis et prédit, il attend, accélère, braque, relâche, en notant à chaque tick la
  *       pose prédite et la pose interpolée. Puis il mesure au banc le rejeu de 64 ticks (ADR-168 D10), écrit son
@@ -229,6 +232,15 @@ public final class EssaiPrediction {
 
     /** Rejeux mesurés au banc, après dix d'échauffement. */
     private static final int REJEUX = 100;
+
+    /**
+     * ADR-208, tranche 3 : sous {@code -Daxion.essai.levier}, le client conduit à la manette des gaz et juge ce qu'il en
+     * prédit (verdict {@code LEVIER}) ; le serveur, sous {@code AXION_ESSAI_LEVIER=1}, gare l'obstacle de côté.
+     */
+    private static final boolean LEVIER = "1".equals(System.getenv("AXION_ESSAI_LEVIER"));
+    private static final boolean LEVIER_CLIENT = Boolean.getBoolean("axion.essai.levier");
+    /** La variable qui tient la position de la manette : le nom de l'axe. */
+    private static final String MANETTE = "gaz";
 
     private EssaiPrediction() {
         throw new AssertionError("classe utilitaire, non instanciable");
@@ -478,7 +490,8 @@ public final class EssaiPrediction {
                 // l'écart de 0,30 m qui en venait faisait échouer le verdict sur autre chose que la reliure.
                 try {
                     obstacle = AssembliesDeTest.poser(monde, VEHICULE,
-                            new Vec3(LOIN + (RECHARGE || GLACE || LONGUE > 0 || !PASSAGER.isEmpty() ? 14.0 : 8.5), SOL_Y + 1.0,
+                            new Vec3(LOIN + (RECHARGE || GLACE || LEVIER || LONGUE > 0 || !PASSAGER.isEmpty() ? 14.0 : 8.5),
+                            SOL_Y + 1.0,
                             SOL_LONGUEUR - 12.0 - OBSTACLE),
                             new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
@@ -980,9 +993,10 @@ public final class EssaiPrediction {
             if (LONGUE > 0) {
                 suivreLaPisteLongue(assembly);
             }
-            boolean avant = LONGUE > 0 ? tick >= ATTENTE && tickArrivee < 0
-                    : tick >= ATTENTE && tick < ATTENTE + ACCELERE + BRAQUE;
-            boolean gauche = LONGUE == 0 && tick >= ATTENTE + ACCELERE && tick < ATTENTE + ACCELERE + BRAQUE;
+            boolean avant = !LEVIER_CLIENT && (LONGUE > 0 ? tick >= ATTENTE && tickArrivee < 0
+                    : tick >= ATTENTE && tick < ATTENTE + ACCELERE + BRAQUE);
+            boolean gauche = !LEVIER_CLIENT && LONGUE == 0 && tick >= ATTENTE + ACCELERE
+                    && tick < ATTENTE + ACCELERE + BRAQUE;
             if (BASCULE < ATTENTE) {
                 minecraft.options.keyJump.setDown(tick < ATTENTE);
             }
@@ -990,7 +1004,7 @@ public final class EssaiPrediction {
             minecraft.options.keyLeft.setDown(gauche);
             // Prolongé, l'essai freine après le virage : sans quoi le véhicule sort du sol, tombe, et sa culbute
             // brouille la mesure de la cadence.
-            minecraft.options.keyDown.setDown(PROLONGER_S > 0
+            minecraft.options.keyDown.setDown(LEVIER_CLIENT ? tick >= ATTENTE + LEVIER_FREINE : PROLONGER_S > 0
                     && (LONGUE > 0 ? tickArrivee >= 0 : tick >= ATTENTE + ACCELERE + BRAQUE));
             if (tick == ATTENTE - 2) {
                 for (int i = 0; i < RAPPORTS; i++) {
@@ -998,6 +1012,9 @@ public final class EssaiPrediction {
                 }
             }
             basculer(assembly);
+            if (LEVIER_CLIENT) {
+                manoeuvrerLeLevier(assembly);
+            }
             noter(assembly, avant, gauche);
             if (GEL_CLIENT) {
                 suivreLeGel(assembly);
@@ -1037,6 +1054,99 @@ public final class EssaiPrediction {
                 fini = true;
                 terminer(minecraft);
             }
+        }
+
+        /**
+         * Les ticks où le levier monte, et, depuis l'appui, celui où il redescend puis celui du frein. La descente est tenue
+         * plus longtemps que la montée : la cadence des entrées (0, 1 ou 2 par tick) ne rend pas le même nombre de pas, et
+         * la borne basse arrête le levier à zéro.
+         */
+        private static final int LEVIER_COURSE = 20;
+        private static final int LEVIER_DESCEND = 60;
+        private static final int LEVIER_REDESCENTE = 30;
+        private static final int LEVIER_FREINE = 100;
+        /** La position prédite au tick d'avant ; NaN avant le premier relevé. */
+        private static double levierAvant = Double.NaN;
+        /** Le premier tick où la prédiction, puis le serveur, montrent le levier monté ; -1 avant. */
+        private static int levierPredit = -1;
+        private static int levierRecu = -1;
+        /** Les ticks où le levier prédit a reculé sous une commande, ou bougé lâché ; ceux sans prédiction. */
+        private static int levierReculs;
+        private static int levierSansPrediction;
+        /** La position lâchée en haut, prédite puis reçue du serveur, et les mêmes au dernier relevé. */
+        private static double[] levierPalier = {Double.NaN, Double.NaN};
+        private static double[] levierFin = {Double.NaN, Double.NaN};
+        /** Les démentis des variables et les rejeux à l'appui. */
+        private static long levierDementis = -1;
+        private static long levierRejeux;
+
+        /**
+         * ADR-208, tranche 3 : monte la manette à la commande 1, la lâche, la redescend à la commande 2, et relève à
+         * chaque tick ce que la prédiction en dit, puis le serveur. La position lue au début d'un tick est celle des
+         * entrées d'avant : la commande pressée à ce tick ne part qu'à sa fin.
+         */
+        private static void manoeuvrerLeLevier(AxionEntity assembly) {
+            boolean monte = tick >= ATTENTE && tick < ATTENTE + LEVIER_COURSE;
+            boolean descend = tick >= ATTENTE + LEVIER_DESCEND && tick < ATTENTE + LEVIER_DESCEND + LEVIER_REDESCENTE;
+            dev.axion.forge.client.VehicleKeys.COMMANDS.get(0).setDown(monte);
+            dev.axion.forge.client.VehicleKeys.COMMANDS.get(1).setDown(descend);
+            if (tick < ATTENTE) {
+                return;
+            }
+            dev.axion.entity.PredictedVariables predites = ClientPrediction.predictedVariables();
+            dev.axion.definition.Seating seating = assembly.declaredSeating();
+            int rang = seating == null ? -1 : seating.variables().indexOf(MANETTE);
+            if (predites == null || rang < 0 || rang >= assembly.receivedVariables().count()) {
+                levierSansPrediction++;
+                return;
+            }
+            double predit = predites.values()[rang];
+            double recu = assembly.receivedVariables().value(rang);
+            Prediction boucle = ClientPrediction.loop();
+            if (levierDementis < 0) {
+                levierDementis = predites.disagreements();
+                levierRejeux = boucle == null ? 0 : boucle.replays() + boucle.accepted();
+            }
+            if (levierPredit < 0 && predit > 0) {
+                levierPredit = tick - ATTENTE;
+            }
+            if (levierRecu < 0 && recu > 0) {
+                levierRecu = tick - ATTENTE;
+            }
+            int depuis = tick - ATTENTE;
+            boolean recule = depuis > 0 && depuis <= LEVIER_COURSE ? predit < levierAvant
+                    : depuis > LEVIER_COURSE + 1 && depuis <= LEVIER_DESCEND ? predit != levierAvant
+                    : depuis > LEVIER_DESCEND && depuis <= LEVIER_DESCEND + LEVIER_REDESCENTE ? predit > levierAvant
+                    : depuis > LEVIER_DESCEND + LEVIER_REDESCENTE + 1 && predit != levierAvant;
+            if (recule) {
+                levierReculs++;
+            }
+            levierAvant = predit;
+            if (depuis == LEVIER_DESCEND) {
+                levierPalier = new double[] {predit, recu};
+            }
+            levierFin = new double[] {predit, recu};
+        }
+
+        /**
+         * {@return le verdict du levier} Il monte dans la prédiction avant que le serveur ne le dise, ne recule jamais sous
+         * sa commande, reste lâché, redescend à zéro, finit comme au serveur, et aucune correction n'a démenti sa
+         * position.
+         */
+        private static String levier() {
+            dev.axion.entity.PredictedVariables predites = ClientPrediction.predictedVariables();
+            Prediction boucle = ClientPrediction.loop();
+            long dementis = predites == null || levierDementis < 0 ? -1 : predites.disagreements() - levierDementis;
+            long rejeux = boucle == null ? -1 : boucle.replays() + boucle.accepted() - levierRejeux;
+            boolean reussi = levierPredit >= 0 && levierPredit <= 2 && levierRecu > levierPredit && levierReculs == 0
+                    && levierSansPrediction == 0 && dementis == 0 && levierPalier[0] > 0.3
+                    && (float) levierPalier[0] == (float) levierPalier[1] && levierFin[0] == 0.0 && levierFin[1] == 0.0;
+            return String.format(Locale.ROOT, "LEVIER : %s — monté dans la prédiction %d tick(s) après l'appui (au plus 2),"
+                    + " chez le serveur vu au tick %d ; lâché à %.4f, au serveur %.4f (au moins 0,3, égaux) ; fini à %.4f,"
+                    + " au serveur %.4f (zéro) ; %d recul(s), %d tick(s) sans prédiction, %d correction(s) démentant sa"
+                    + " position (aucune) ; %d rejeu(x) de la physique depuis l'appui (relevé, pas un critère)",
+                    reussi ? "réussi" : "ÉCHOUÉ", levierPredit, levierRecu, levierPalier[0], levierPalier[1], levierFin[0],
+                    levierFin[1], levierReculs, levierSansPrediction, dementis, rejeux);
         }
 
         /** Le temps laissé à la conduite droite pour parcourir la piste longue, en secondes. */
@@ -1470,6 +1580,9 @@ public final class EssaiPrediction {
             }
             if (FORCES_CLIENT) {
                 rapport.add(forces());
+            }
+            if (LEVIER_CLIENT) {
+                rapport.add(levier());
             }
             if (REMORQUE_CLIENT) {
                 rapport.add(attelage());

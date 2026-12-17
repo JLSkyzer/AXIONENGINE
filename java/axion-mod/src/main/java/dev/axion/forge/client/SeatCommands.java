@@ -3,6 +3,7 @@ package dev.axion.forge.client;
 import dev.axion.definition.Seating;
 import dev.axion.forge.AxionEntity;
 import java.util.List;
+import java.util.function.IntFunction;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -10,8 +11,8 @@ import net.minecraft.network.chat.MutableComponent;
 /**
  * Ce que font les commandes génériques au siège que le joueur vient de prendre (ADR-163 D2, axe Présentation) : une
  * ligne dans la barre d'action, chaque commande avec la touche que le joueur lui a donnée et le libellé que la
- * definition déclare — une clé de traduction —, ou son nom générique sans libellé. Une fois par siège pris. Client
- * seul, thread du client.
+ * definition déclare — une clé de traduction —, ou son nom générique sans libellé ; puis chaque axe (ADR-208), la
+ * touche qui le monte, celle qui le descend et son nom. Une fois par siège pris. Client seul, thread du client.
  */
 final class SeatCommands {
 
@@ -40,24 +41,48 @@ final class SeatCommands {
         List<Seating.Binding> bindings = assembly.seatBindings(seat);
         shownAssembly = assembly.getId();
         shownSeat = seat;
-        if (!bindings.isEmpty()) {
-            player.displayClientMessage(line(bindings), true);
+        List<Seating.Axis> axes = assembly.seatAxes(seat);
+        if (!bindings.isEmpty() || !axes.isEmpty()) {
+            player.displayClientMessage(line(bindings, axes,
+                    command -> VehicleKeys.COMMANDS.get(command - 1).getTranslatedKeyMessage()), true);
         }
     }
 
-    /** {@return la ligne des commandes : « touche : libellé », séparés} */
-    static Component line(List<Seating.Binding> bindings) {
+    /**
+     * {@return la ligne du siège : « touche : libellé » par commande, puis « touche / touche : nom » par axe, séparés}
+     *
+     * @param bindings les commandes liées
+     * @param axes les axes
+     * @param key le nom de la touche d'une commande, de 1 à 16
+     */
+    static Component line(List<Seating.Binding> bindings, List<Seating.Axis> axes, IntFunction<Component> key) {
         MutableComponent line = Component.empty();
-        for (int rank = 0; rank < bindings.size(); rank++) {
-            Seating.Binding binding = bindings.get(rank);
-            if (rank > 0) {
-                line.append("   ");
-            }
-            line.append(VehicleKeys.COMMANDS.get(binding.command() - 1).getTranslatedKeyMessage())
+        for (Seating.Binding binding : bindings) {
+            separate(line).append(key.apply(binding.command()))
                     .append(" : ")
                     .append(Component.translatable(binding.label() != null
                             ? binding.label()
                             : "key.axion.command_" + binding.command()));
+        }
+        for (Seating.Axis axis : axes) {
+            separate(line);
+            if (axis.up() > 0) {
+                line.append(key.apply(axis.up()));
+            }
+            if (axis.up() > 0 && axis.down() > 0) {
+                line.append(" / ");
+            }
+            if (axis.down() > 0) {
+                line.append(key.apply(axis.down()));
+            }
+            line.append(" : ").append(axis.name());
+        }
+        return line;
+    }
+
+    private static MutableComponent separate(MutableComponent line) {
+        if (!line.getSiblings().isEmpty()) {
+            line.append("   ");
         }
         return line;
     }

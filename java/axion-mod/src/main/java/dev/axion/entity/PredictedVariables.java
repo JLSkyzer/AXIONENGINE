@@ -2,6 +2,7 @@ package dev.axion.entity;
 
 import dev.axion.definition.Seating;
 import dev.axion.definition.Variables;
+import dev.axion.seat.VehicleInput;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,9 @@ import java.util.Map;
  *   <li>Au rejeu, l'état gardé pour l'entrée acquittée revient — les commandes tenues et les {@code press} en cours sont
  *       ceux du client —, recalé sur les valeurs du serveur ; les pas rejoués rebasculent à partir de là.</li>
  * </ul>
+ *
+ * <p>Les axes du siège (ADR-208 D2) suivent la même voie : un pas par entrée, leur position et leurs commandes tenues
+ * dans l'état gardé, et les contrôles qu'ils mènent rendus à l'entrée prédite ({@link #drive}).
  *
  * <p>Logique pure, sans Forge. Thread du client seul.
  */
@@ -41,6 +45,7 @@ public final class PredictedVariables {
     };
     private double[] serverValues = new double[0];
     private long serverMask;
+    private long disagreements;
 
     /**
      * @param declared les variables que la definition déclare
@@ -62,14 +67,55 @@ public final class PredictedVariables {
      * @return les écritures refusées, à journaliser ; vide d'ordinaire
      */
     public List<String> step(long sequence, int seat, List<Seating.Binding> bindings, int mask) {
+        return step(sequence, seat, bindings, List.of(), mask);
+    }
+
+    /**
+     * Comme {@link #step(long, int, List, int)}, pour un siège qui a des axes (ADR-208 D2) : chacun avance d'un pas.
+     *
+     * @param sequence la séquence de l'entrée
+     * @param seat le rang du siège d'où elle part
+     * @param bindings les commandes que ce siège lie
+     * @param axes ses axes
+     * @param mask les commandes tenues, un bit par commande
+     * @return les écritures refusées, à journaliser ; vide d'ordinaire
+     */
+    public List<String> step(long sequence, int seat, List<Seating.Binding> bindings, List<Seating.Axis> axes,
+            int mask) {
         // ADR-174 D2 : une variable par siège ne se prédit pas — elle arrive du serveur, siège par siège.
-        List<Seating.Binding> predicted = bindings.stream()
-                .filter(binding -> !variables.declared().get(binding.variable()).perSeat()).toList();
-        List<String> refusals = predicted.isEmpty() ? List.of() : variables.input(seat, predicted, mask, DRIVER);
+        List<Seating.Binding> bound = bindings.stream().filter(binding -> predicts(binding.variable())).toList();
+        List<Seating.Axis> driven = axes.stream().filter(axis -> predicts(axis.variable())).toList();
+        List<String> refusals = bound.isEmpty() && driven.isEmpty() ? List.of()
+                : variables.input(seat, bound, driven, mask, DRIVER);
         variables.tick();
         states.remove(sequence);
         states.put(sequence, variables.state());
         return refusals;
+    }
+
+    /**
+     * Un pas prédit d'un siège, et l'entrée que le véhicule en reçoit (ADR-208 D1) : chaque contrôle qu'un axe mène
+     * pris à la position que ce pas lui donne, comme au serveur.
+     *
+     * @param sequence la séquence de l'entrée
+     * @param rank le rang du siège d'où elle part
+     * @param seat ce siège
+     * @param input l'entrée, bornée comme le serveur la borne, sans les axes
+     * @return l'entrée de ce pas ; {@code input} même si aucun axe ne mène de contrôle
+     */
+    public VehicleInput drive(long sequence, int rank, Seating.Seat seat, VehicleInput input) {
+        step(sequence, rank, seat.bindings(), seat.axes(), input.flags());
+        // Une position d'axe d'entrée est toujours une variable de l'assembly.
+        return input.withAxes(seat.axes(), axis -> variables.get(axis.variable()));
+    }
+
+    private boolean predicts(int variable) {
+        return !variables.declared().get(variable).perSeat();
+    }
+
+    /** {@return les reprises où une valeur prédite démentait le serveur} Les essais les lisent. */
+    public long disagreements() {
+        return disagreements;
     }
 
     /**
@@ -106,6 +152,9 @@ public final class PredictedVariables {
      * @param sequence la séquence acquittée, -1 sans entrée appliquée
      */
     public void restore(long sequence) {
+        if (!agrees(sequence)) {
+            disagreements++;
+        }
         AssemblyVariables.State state = sequence < 0 ? null : states.get(sequence);
         if (state != null) {
             variables.resume(state);
