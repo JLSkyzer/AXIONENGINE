@@ -126,6 +126,8 @@ final class SchemaOne {
             named("seat", NameCategory.SEAT, "occupied"),
             // ADR-174 D5 : au schéma 7, ce que compte un capteur déclaré.
             named("sensor", NameCategory.SENSOR, "count").since(7),
+            // ADR-208 D1 : au schéma 14, la position d'un axe de siège, input.<nom>.
+            named("input", NameCategory.AXIS).since(14),
             named("particles", NameCategory.PARTICLES, "max_stretch", "torn_ratio"),
             fixed("time", "seconds"),
             fixed("world", "time", "sky_light", "rain"),
@@ -135,6 +137,10 @@ final class SchemaOne {
     static final int MAX_CAMERAS = 16;
     static final int MAX_GAUGES = 32;
     static final int MAX_WIDGETS = 16;
+
+    /** ADR-208 D1 : les axes d'un siège au plus, et les crans d'un axe. */
+    static final int MAX_AXES = 16;
+    static final int MAX_DETENTS = 16;
 
     /** ADR-170 D4 : les ancres d'une jauge sur l'écran. */
     static final Set<String> ANCHORS = ordered("top_left", "top", "top_right", "left", "center", "right",
@@ -182,16 +188,20 @@ final class SchemaOne {
     /** Le schéma 13 (ADR-206) : le 12 et la section {@code item}, l'objet d'un véhicule. */
     static final SchemaNode ROOT_THIRTEEN = root(13);
 
+    /** Le schéma 14 (ADR-208) : le 13 et les axes de pilotage d'un siège. */
+    static final SchemaNode ROOT_FOURTEEN = root(14);
+
 
     private SchemaOne() {}
 
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 13
+     * @param version de 1 à 14
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 14 -> ROOT_FOURTEEN;
             case 13 -> ROOT_THIRTEEN;
             case 12 -> ROOT_TWELVE;
             case 11 -> ROOT_ELEVEN;
@@ -784,7 +794,35 @@ final class SchemaOne {
         if (version >= 7) {
             seat.opt("occupant", occupant());
         }
+        if (version >= DefinitionRegistry.SCHEMA_FOURTEEN) {
+            seat.opt("axes", cap(axis(), MAX_AXES));
+        }
         return seat.build();
+    }
+
+    /**
+     * ADR-208 D1 : un axe de pilotage. La cible — une entrée ({@code target}) ou une variable, l'une des deux —, les
+     * bornes, les vitesses et les crans selon le mode, les commandes employées une fois se jugent ensemble dans
+     * {@link DefinitionChecker}.
+     */
+    private static SchemaNode axis() {
+        SchemaNode position = new Num(-1.0, 1.0, false, false);
+        SchemaNode speed = new Num(0, Double.POSITIVE_INFINITY, true, false);
+        SchemaNode command = new Num(1, 8, false, true);
+        return obj()
+                .req("name", declares(NameCategory.AXIS))
+                .opt("target", oneOf("throttle", "brake", "steer", "clutch", "handbrake"))
+                .opt("variable", refers(NameCategory.VARIABLE))
+                .req("mode", oneOf("direct", "progressive", "return"))
+                .opt("min", position)
+                .opt("max", position)
+                .opt("neutral", position)
+                .opt("rate", speed)
+                .opt("return_rate", speed)
+                .opt("detents", cap(position, MAX_DETENTS))
+                .opt("up", command)
+                .opt("down", command)
+                .build();
     }
 
     /**

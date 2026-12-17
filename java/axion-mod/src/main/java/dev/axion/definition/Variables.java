@@ -203,15 +203,14 @@ public record Variables(List<Variable> declared) {
     }
 
     /**
-     * Lit les variables d'une definition acceptée.
+     * Lit les variables d'une definition acceptée : celles qu'elle déclare, puis la position de chaque axe de siège qui
+     * mène une entrée du véhicule, sous le nom de l'axe (ADR-208 D1).
      *
      * @param root document de la definition
      * @return la table, {@link #NONE} sans variable
      */
     public static Variables of(JsonObject root) {
-        if (!(root.get("variables") instanceof JsonObject variables) || variables.size() == 0) {
-            return NONE;
-        }
+        JsonObject variables = root.get("variables") instanceof JsonObject object ? object : new JsonObject();
         List<Variable> declared = new ArrayList<>();
         for (Map.Entry<String, JsonElement> entry : variables.entrySet()) {
             JsonObject spec = entry.getValue().getAsJsonObject();
@@ -234,7 +233,39 @@ public record Variables(List<Variable> declared) {
                             ? Scope.valueOf(spec.get("scope").getAsString().toUpperCase(Locale.ROOT))
                             : Scope.ASSEMBLY));
         }
-        return new Variables(declared);
+        axisPositions(root, declared);
+        return declared.isEmpty() ? NONE : new Variables(declared);
+    }
+
+    /**
+     * La position de chaque axe d'entrée (ADR-208 D1), dans l'ordre des sièges puis des axes : un {@code float} dans les
+     * bornes de l'axe, à son neutre, répliqué, qu'aucune liaison n'écrit ; sauvegardé, sauf pour un axe
+     * {@code direct}, qui retombe de lui-même. Un axe qui mène une variable n'en ajoute pas : la sienne est sa
+     * position. Ce qui est mal formé ne donne rien ; le vérificateur le refuse.
+     */
+    private static void axisPositions(JsonObject root, List<Variable> declared) {
+        if (!(root.get("seats") instanceof com.google.gson.JsonArray seats)) {
+            return;
+        }
+        for (JsonElement seat : seats) {
+            if (!(seat instanceof JsonObject object && object.get("axes") instanceof com.google.gson.JsonArray axes)) {
+                continue;
+            }
+            for (JsonElement element : axes) {
+                if (!(element instanceof JsonObject axis && axis.get("name") instanceof JsonPrimitive name
+                        && axis.get("target") instanceof JsonPrimitive target && !axis.has("variable")
+                        && axis.get("mode") instanceof JsonPrimitive mode)) {
+                    continue;
+                }
+                Seating.Control control = Seating.Control.of(target.getAsString());
+                if (control == null || declared.stream().anyMatch(v -> v.name().equals(name.getAsString()))) {
+                    continue;
+                }
+                AxisBounds bounds = AxisBounds.of(axis, control, null);
+                declared.add(new Variable(name.getAsString(), Type.FLOAT, bounds.neutral(), bounds.min(), bounds.max(),
+                        !"direct".equals(mode.getAsString()), Replicate.ALL, Write.NONE, Scope.ASSEMBLY));
+            }
+        }
     }
 
     /**

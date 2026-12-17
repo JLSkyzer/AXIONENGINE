@@ -379,6 +379,7 @@ Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roue
 | `exit_offsets` | — | positions de sortie essayées, dans le repère du siège |
 | `controls` | — | parmi `throttle`, `brake`, `steer`, `clutch`, `handbrake`, `gear` : ce qu'un siège ne nomme pas est ignoré |
 | `bindings` | — | jusqu'à 8 commandes liées à des variables |
+| `axes` | — | jusqu'à 16 [axes de pilotage](#les-axes-de-pilotage) (schéma 14) |
 | `occupant` | assis, échelle 1 | [pose, échelle, œil](occupants.md) |
 
 Une **liaison** : `command` (de 1 à 8, unique par siège), `label` (clé de traduction), `variable`, et `mode`
@@ -387,6 +388,51 @@ Une **liaison** : `command` (de 1 à 8, unique par siège), `label` (clé de tra
 Une **variable** (`variables`, 64 au plus) : `type` (`bool`, `int`, `float`), `default`, `min`, `max`, `persist` (faux),
 `replicate` (`all`, `driver`, `none` ; défaut `all`), `write` (`driver`, `seat`, `none` ; défaut `driver`), `scope`
 (`assembly` ; `seat` à partir du schéma 7). La variable d'un démarreur est un booléen de l'assembly, sans `persist`.
+
+### Les axes de pilotage
+
+Au **schéma 14**, un siège déclare des `axes` : des leviers dont la position reste, revient ou retombe, au lieu de valoir
+ce que la touche vaut à l'instant. Une manette des gaz, un treuil, un volet ([ADR-208](../../decisions/ADR-208.md)).
+
+```json
+"seats": [
+  { "name": "conducteur", "node": "siege_conducteur", "role": "driver",
+    "controls": ["steer", "brake", "handbrake"],
+    "axes": [
+      { "name": "gaz", "target": "throttle", "mode": "progressive", "rate": 0.5,
+        "detents": [0.5, 1.0], "up": 3, "down": 4 }
+    ] }
+]
+```
+
+| `axes[]` | Sans déclaration | Ce que c'est |
+|---|---|---|
+| `name` | obligatoire | unique dans la definition ; `input.<nom>` le lit |
+| `target` **ou** `variable` | l'un des deux | une entrée du véhicule (`throttle`, `brake`, `steer`, `clutch`, `handbrake`), ou une variable `float` que ce siège peut écrire |
+| `mode` | obligatoire | `direct` : la borne tant que la commande est tenue, le neutre sinon ; `progressive` : avance et **reste** ; `return` : avance, puis revient au neutre |
+| `up`, `down` | au moins l'une | la commande (1 à 8) qui fait monter, celle qui fait descendre |
+| `min`, `max` | `[0, 1]` ; `[-1, 1]` pour `steer` ; les bornes de la variable | dans `[-1, 1]` |
+| `neutral` | 0, ramené dans les bornes | la position au repos |
+| `rate` | obligatoire sauf `direct` | unités par seconde |
+| `return_rate` | obligatoire pour `return` | vitesse du retour au neutre |
+| `detents` | aucun | crans, pour `progressive` seul : la commande tenue s'y arrête, il faut la relâcher et la reprendre |
+
+- **Une commande ne sert qu'une fois par siège**, liaison ou axe. Une entrée menée par un axe ne se met pas aussi dans
+  `controls`.
+- **La position est une variable.** Avec `target`, le moteur ajoute une variable du nom de l'axe : `/axion variables` la
+  montre, l'API la lit et la pose (`assembly.variables()`), `var.<nom>` et `input.<nom>` la lisent. Elle est
+  sauvegardée, sauf pour un axe `direct`. Elle compte dans les 64 variables. Avec `variable`, la variable menée est la
+  position ; deux axes ne la partagent que s'ils sont tous deux `progressive`.
+- **Un pas par entrée reçue** (1/20 s), celles rattrapées après un retard comprises. Siège quitté ou muet : un axe
+  `progressive` reste, `return` revient, `direct` retombe. Sans conducteur, le véhicule ne reçoit aucune entrée (frein de
+  stationnement), même levier de gaz en avant : la position est gardée pour le prochain conducteur, et une source qui lit
+  `input.<nom>` continue de la voir.
+- Un axe `direct` ou `return` ramène sa variable au neutre même si l'API ou une autre commande l'a posée ailleurs.
+- Les axes d'un passager qui visent une entrée du véhicule sont lisibles mais sans effet sur lui, comme ses `controls`.
+
+Aujourd'hui les axes se pilotent avec les touches des commandes (`G`, `H`, …), sans message à la montée, et **le client
+du conducteur ne les prédit pas encore** : sur un serveur distant, un véhicule conduit par un axe est corrigé. Les
+touches dédiées et la prédiction sont les tranches suivantes.
 
 ### Comment le joueur conduit
 
@@ -437,7 +483,7 @@ la roue tournerait à l'envers.
     `./gradlew runFilmBuggys` filme `axion:example/buggy` en roulant : le repère doit tourner dans le sens des aiguilles
     d'une montre, vu du côté droit du véhicule.
 
-Autres sources utiles : `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<nom>`,
+Autres sources utiles : `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<nom>`, `input.<axe>`,
 `seat.<n>.occupied`. Les canaux `visibility`, `emissive` et `color` règlent l'apparence.
 
 ### Lire l'attitude, les corps et les joints

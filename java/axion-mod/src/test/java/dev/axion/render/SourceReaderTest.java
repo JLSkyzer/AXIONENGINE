@@ -79,6 +79,30 @@ class SourceReaderTest {
     }
 
     @Test
+    @DisplayName("ADR-208 D1 : input.<axe> lit la position de l'axe, au rang de sa variable ; par siège, au sien")
+    void laPositionDUnAxe() {
+        JsonObject definition = JsonParser.parseString("{\"schema\": 14, \"variables\": {\"phares\": {\"type\":"
+                + " \"bool\"}, \"volet\": {\"type\": \"float\", \"min\": 0, \"max\": 1, \"scope\": \"seat\"}},"
+                + " \"seats\": [{\"name\": \"conducteur\", \"axes\": [{\"name\": \"gaz\", \"target\": \"throttle\","
+                + " \"mode\": \"progressive\", \"rate\": 1, \"up\": 1}]}, {\"name\": \"passager\", \"axes\":"
+                + " [{\"name\": \"aile\", \"variable\": \"volet\", \"mode\": \"direct\", \"up\": 1}]}]}")
+                .getAsJsonObject();
+        ProceduralTracks.Frame trame = new ProceduralTracks.Frame(List.of(), new double[0],
+                Interpolation.VehiclePose.NONE, AssemblyState.VariableValues.of(new double[] {0, 0, 0.75},
+                        new double[][] {null, {0.25, 0.5}, null}), new boolean[] {true, true}, 0.0, 0f, 0f, 0f,
+                new double[0]);
+        SourceReader lecteur = new SourceReader(definition);
+        assertEquals(0.75, lecteur.read("input.gaz", trame), 1e-6);
+        assertEquals(0.75, lecteur.read("var.gaz", trame), 1e-6, "la même, sous son nom de variable");
+        assertEquals(0.5, lecteur.read("input.aile", trame), 1e-6, "la case du siège qui déclare l'axe");
+        assertEquals(0.5, lecteur.read("input.aile", trame.from(0)), 1e-6, "d'où qu'on lise");
+        assertEquals(null, ProceduralTracks.probe(definition, "input.phares"), "une variable n'est pas un axe");
+        assertEquals(null, ProceduralTracks.probe(definition, "input.frein"));
+        assertTrue(ProceduralTracks.available(definition).containsAll(List.of("input.gaz", "input.aile")),
+                () -> ProceduralTracks.available(definition).toString());
+    }
+
+    @Test
     @DisplayName("ADR-173 D1 : un nom qui n'est pas une source, ou qui nomme ce que la definition n'a pas, lève")
     void unNomInconnuLeve() {
         SourceReader lecteur = new SourceReader(DEFINITION);

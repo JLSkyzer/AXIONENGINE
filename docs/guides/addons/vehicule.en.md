@@ -377,6 +377,7 @@ Torques are **per wheel**, in N·m. The "front" brake applies to wheels ahead of
 | `exit_offsets` | — | exit positions tried, in the seat's frame |
 | `controls` | — | among `throttle`, `brake`, `steer`, `clutch`, `handbrake`, `gear`: what a seat does not name is ignored |
 | `bindings` | — | up to 8 commands bound to variables |
+| `axes` | — | up to 16 [drive axes](#flight-and-drive-axes) (schema 14) |
 | `occupant` | sitting, scale 1 | [pose, scale, eye](occupants.md) |
 
 A **binding**: `command` (1 to 8, unique per seat), `label` (translation key), `variable`, and `mode` (`toggle`, `hold`,
@@ -385,6 +386,51 @@ A **binding**: `command` (1 to 8, unique per seat), `label` (translation key), `
 A **variable** (`variables`, 64 at most): `type` (`bool`, `int`, `float`), `default`, `min`, `max`, `persist` (false),
 `replicate` (`all`, `driver`, `none`; default `all`), `write` (`driver`, `seat`, `none`; default `driver`), `scope`
 (`assembly`; `seat` from schema 7). A starter's variable is a boolean of the assembly, without `persist`.
+
+### Flight and drive axes
+
+With **schema 14**, a seat declares `axes`: levers whose position stays, returns or drops back, instead of being what
+the key is worth right now. A throttle lever, a winch, a flap ([ADR-208](../../decisions/ADR-208.md)).
+
+```json
+"seats": [
+  { "name": "conducteur", "node": "siege_conducteur", "role": "driver",
+    "controls": ["steer", "brake", "handbrake"],
+    "axes": [
+      { "name": "gaz", "target": "throttle", "mode": "progressive", "rate": 0.5,
+        "detents": [0.5, 1.0], "up": 3, "down": 4 }
+    ] }
+]
+```
+
+| `axes[]` | When absent | What it is |
+|---|---|---|
+| `name` | required | unique in the definition; `input.<name>` reads it |
+| `target` **or** `variable` | one of the two | a vehicle input (`throttle`, `brake`, `steer`, `clutch`, `handbrake`), or a `float` variable this seat may write |
+| `mode` | required | `direct`: the bound while the command is held, neutral otherwise; `progressive`: moves and **stays**; `return`: moves, then comes back to neutral |
+| `up`, `down` | at least one | the command (1 to 8) that raises it, the one that lowers it |
+| `min`, `max` | `[0, 1]`; `[-1, 1]` for `steer`; the variable's bounds | within `[-1, 1]` |
+| `neutral` | 0, clamped to the bounds | the rest position |
+| `rate` | required except `direct` | units per second |
+| `return_rate` | required for `return` | speed of the way back to neutral |
+| `detents` | none | notches, `progressive` only: the held command stops there; release it and press again |
+
+- **A command is used once per seat**, by a binding or an axis. An input an axis drives is not also listed in
+  `controls`.
+- **The position is a variable.** With `target`, the engine adds a variable named after the axis: `/axion variables`
+  shows it, the API reads and sets it (`assembly.variables()`), `var.<name>` and `input.<name>` read it. It is saved,
+  except for a `direct` axis. It counts among the 64 variables. With `variable`, the driven variable is the position;
+  two axes share it only if both are `progressive`.
+- **One step per input received** (1/20 s), inputs caught up after a delay included. Seat left or silent: a
+  `progressive` axis stays, `return` comes back, `direct` drops. With no driver the vehicle receives no input (parking
+  brake), even with the throttle lever forward: the position is kept for the next driver, and a source reading
+  `input.<name>` still sees it.
+- A `direct` or `return` axis brings its variable back to neutral even if the API or another command set it elsewhere.
+- A passenger's axes that target a vehicle input can be read but have no effect on it, like their `controls`.
+
+For now axes are driven with the command keys (`G`, `H`, …), with no message when you take the seat, and **the driver's
+client does not predict them yet**: on a remote server, a vehicle driven through an axis gets corrected. Dedicated keys
+and prediction come in the next slices.
 
 ### How the player drives
 
@@ -434,7 +480,7 @@ backwards.
     light bar on the outer face of each wheel; `./gradlew runFilmBuggys` films `axion:example/buggy` while driving: the
     mark must turn clockwise, seen from the vehicle's right side.
 
-Other useful sources: `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<name>`,
+Other useful sources: `vehicle.speed`, `engine.rpm`, `engine.running`, `transmission.gear`, `var.<name>`, `input.<axis>`,
 `seat.<n>.occupied`. The `visibility`, `emissive` and `color` channels set the appearance.
 
 ### Reading attitude, bodies and joints

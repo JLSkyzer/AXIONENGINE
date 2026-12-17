@@ -1224,6 +1224,8 @@ tasks.named('test', Test).configure {
     systemProperty 'axion.schema11.file', rootProject.file('docs/schema/definition-11.json').absolutePath
     systemProperty 'axion.schema12.file', rootProject.file('docs/schema/definition-12.json').absolutePath
     systemProperty 'axion.schema13.file', rootProject.file('docs/schema/definition-13.json').absolutePath
+    // Le schema 14 (ADR-208) : les axes d'un siege.
+    systemProperty 'axion.schema14.file', rootProject.file('docs/schema/definition-14.json').absolutePath
     systemProperty 'axion.repo.dir', rootProject.projectDir.absolutePath
     // Les schemas publies (definition, persistence-5.md) sont lus par les tests : declares en
     // entree, un document modifie seul relance les tests au lieu de les laisser a jour.

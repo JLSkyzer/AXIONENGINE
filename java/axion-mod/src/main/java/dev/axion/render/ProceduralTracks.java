@@ -42,6 +42,8 @@ import java.util.function.Supplier;
  *   <li>{@code time.seconds} (secondes de l'horloge du serveur) ;</li>
  *   <li>{@code var.<variable>} : une variable de contenu (ADR-163 D2), celle que le joueur a reçue, ou son défaut
  *       tant qu'il ne l'a pas reçue — elle ne part pas à lui ({@code replicate}) ou rien n'est encore arrivé ;</li>
+ *   <li>{@code input.<axe>} : la position d'un axe de siège (ADR-208 D1), lue à la variable qui la tient, au siège qui
+ *       déclare l'axe ;</li>
  *   <li>{@code world.time} (heure du jour : 0 à minuit, 0,5 à midi), {@code world.sky_light} (lumière du ciel au
  *       bloc de l'assembly, 0 à 15, sans l'heure), {@code world.rain} (0 à 1).</li>
  * </ul>
@@ -689,6 +691,9 @@ public final class ProceduralTracks {
             return VehicleExtensions.current().addonSource(source).isPresent()
                     ? new Reading(Source.ADDON, 0, Variables.Reading.READER, source) : null;
         }
+        if (source != null && source.startsWith("input.")) {
+            return axisReading(source.substring("input.".length()), variables, named);
+        }
         Source kind = kind(source);
         Integer index = kind == null ? null
                 : index(kind, source, wheels, seats, sockets, sensors, variables, energy, motors, thrusters, named);
@@ -705,6 +710,21 @@ public final class ProceduralTracks {
                     variables.resolve(source.substring(source.indexOf('.') + 1), names(seats)).seat());
         }
         return new Reading(kind, index);
+    }
+
+    /**
+     * {@return ce que lit {@code input.<name>} (ADR-208 D1) : la variable qui tient la position de cet axe, lue au siège
+     * qui le déclare quand elle est par siège ; {@code null} sans axe de ce nom}
+     */
+    private static Reading axisReading(String name, Variables variables, Names named) {
+        for (Axis axis : named.axes()) {
+            if (axis.name().equals(name)) {
+                int index = variables.indexOf(axis.variable());
+                return index < 0 ? null : new Reading(Source.VARIABLE, index,
+                        variables.get(index).perSeat() ? axis.seat() : Variables.Reading.READER);
+            }
+        }
+        return null;
     }
 
     /** Les noms d'une table nom → rang, rangés par rang. */
@@ -1319,15 +1339,44 @@ public final class ProceduralTracks {
     }
 
     /**
-     * Les noms des corps et des joints d'une definition, dans leur ordre (ADR-204 D5).
+     * Un axe de siège, pour la source {@code input.<nom>} (ADR-208 D1).
+     *
+     * @param name son nom
+     * @param variable le nom de la variable qui tient sa position
+     * @param seat le rang du siège qui le déclare
+     */
+    record Axis(String name, String variable, int seat) {}
+
+    /**
+     * Les noms des corps, des joints (ADR-204 D5) et des axes de siège (ADR-208) d'une definition, dans leur ordre.
      *
      * @param bodies les noms de {@code bodies}
      * @param joints les noms de {@code joints}
+     * @param axes les axes des sièges
      */
-    record Names(List<String> bodies, List<String> joints) {
+    record Names(List<String> bodies, List<String> joints, List<Axis> axes) {
 
         static Names of(JsonObject root) {
-            return new Names(names(root, "bodies"), names(root, "joints"));
+            return new Names(names(root, "bodies"), names(root, "joints"), axes(root));
+        }
+
+        private static List<Axis> axes(JsonObject root) {
+            List<Axis> axes = new ArrayList<>();
+            if (root.get("seats") instanceof JsonArray seats) {
+                for (int seat = 0; seat < seats.size(); seat++) {
+                    if (seats.get(seat) instanceof JsonObject declared
+                            && declared.get("axes") instanceof JsonArray list) {
+                        for (JsonElement element : list) {
+                            if (element instanceof JsonObject axis && text(axis, "name") != null) {
+                                String name = text(axis, "name");
+                                String variable = text(axis, "variable");
+                                axes.add(new Axis(name, variable == null ? name : variable, seat));
+                            }
+                        }
+                    }
+                }
+            }
+            return axes;
         }
 
         private static List<String> names(JsonObject root, String list) {
@@ -1466,6 +1515,9 @@ public final class ProceduralTracks {
         Variables variables = Variables.of(root);
         for (int i = 0; i < variables.size(); i++) {
             candidates.add("var." + variables.get(i).name());
+        }
+        for (Axis axis : named.axes()) {
+            candidates.add("input." + axis.name());
         }
         List<String> known = new ArrayList<>();
         for (String candidate : candidates) {

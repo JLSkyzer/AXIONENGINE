@@ -1,5 +1,5 @@
 // Fichier généré par `cargo run -p axion-codegen --bin gen_definition_builder` depuis
-// docs/schema/definition-13.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
+// docs/schema/definition-14.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
 // parite_builder échoue s'il diverge du schéma.
 package dev.axion.api.content;
 
@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 13, dont il est généré.
+ * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 14, dont il est généré.
  *
  * <p>Il produit le même document qu'un fichier JSON : {@link #build()} rend un {@link DefinitionDocument}
  * que {@link ContentRegistrar#register} enregistre, que le même schéma valide au chargement et dont
@@ -35,7 +35,7 @@ import java.util.function.Consumer;
 public final class DefinitionBuilder {
 
     /** La version du schéma que ce builder écrit dans le champ {@code schema}. */
-    public static final int SCHEMA = 13;
+    public static final int SCHEMA = 14;
 
     private final Map<String, Object> values = new LinkedHashMap<>();
 
@@ -5939,6 +5939,150 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code seats[].axes[]}. */
+    @Experimental
+    public static final class SeatAxis {
+
+        private final Map<String, Object> values;
+
+        private SeatAxis(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code seats[].axes[].detents} : au plus 16 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis detents(double... items) {
+            values.put("detents", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].down} : au moins 1 ; au plus 8.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis down(long value) {
+            values.put("down", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].max} : au moins -1 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis max(double value) {
+            values.put("max", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].min} : au moins -1 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis min(double value) {
+            values.put("min", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].mode} : parmi {@code direct}, {@code progressive}, {@code return}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis mode(String value) {
+            values.put("mode", Objects.requireNonNull(value, "mode"));
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].name} : déclare un nom (axis).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].neutral} : au moins -1 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis neutral(double value) {
+            values.put("neutral", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].rate} : plus de 0.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis rate(double value) {
+            values.put("rate", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].return_rate} : plus de 0.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis returnRate(double value) {
+            values.put("return_rate", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].target} : parmi {@code throttle}, {@code brake}, {@code steer}, {@code clutch},
+         * {@code handbrake}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis target(String value) {
+            values.put("target", Objects.requireNonNull(value, "target"));
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].up} : au moins 1 ; au plus 8.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis up(long value) {
+            values.put("up", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].variable} : nom (variable) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis variable(String value) {
+            values.put("variable", Objects.requireNonNull(value, "variable"));
+            return this;
+        }
+    }
+
     /** {@code seats[].bindings[]}. */
     @Experimental
     public static final class SeatBinding {
@@ -6057,6 +6201,34 @@ public final class DefinitionBuilder {
 
         private Seat(Map<String, Object> values) {
             this.values = values;
+        }
+
+        /**
+         * {@code seats[].axes} : au plus 16 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param mode le champ obligatoire {@code mode}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public Seat axis(String name, String mode, Consumer<SeatAxis> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", Objects.requireNonNull(name, "name"));
+            item.put("mode", Objects.requireNonNull(mode, "mode"));
+            Objects.requireNonNull(config, "config").accept(new SeatAxis(item));
+            list(values, "axes").add(item);
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes} : au plus 16 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param mode le champ obligatoire {@code mode}
+         * @return ce réglage, pour enchaîner
+         */
+        public Seat axis(String name, String mode) {
+            return axis(name, mode, item -> { });
         }
 
         /**

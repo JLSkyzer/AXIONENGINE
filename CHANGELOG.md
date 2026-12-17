@@ -10,6 +10,14 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Axes de siège, tranche 1 (ADR-208, amendement A111, CAP-60) :
+
+- **Schéma de definition 14** : un siège déclare des `axes` — leviers `direct`, `progressive` ou `return`, avec bornes,
+  neutre, vitesses, crans, et une commande qui monte et une qui descend — qui mènent une entrée du véhicule (`throttle`,
+  `brake`, `steer`, `clutch`, `handbrake`) ou une variable de la definition. La position est une variable : sauvegardée,
+  posable par l'API, lisible par la source `input.<nom>`. Le serveur avance d'un pas par entrée appliquée, les entrées
+  rattrapées comprises. Le client du conducteur ne les prédit pas encore (tranche 3).
+
 Grappes de simulation, origine flottante et échelle des distances (ADR-207, amendement A110, CAP-82 et CAP-113) :
 
 - La physique d'une dimension se partage en **grappes de simulation**, chacune autour de sa propre origine flottante : un

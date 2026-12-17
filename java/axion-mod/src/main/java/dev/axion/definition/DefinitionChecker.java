@@ -389,7 +389,7 @@ final class DefinitionChecker {
         if (root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()) {
             double number = schema.getAsDouble();
             if (number == Math.rint(number) && number >= DefinitionRegistry.SCHEMA_TWO
-                    && number <= DefinitionRegistry.SCHEMA_THIRTEEN) {
+                    && number <= DefinitionRegistry.SCHEMA_FOURTEEN) {
                 return (int) number;
             }
         }
@@ -451,6 +451,13 @@ final class DefinitionChecker {
                 if (!family.fieldsAt(version).contains(rest)) {
                     invalid(path, "« " + rest + " » inconnu pour " + family.prefix()
                             + " ; admis : " + String.join(", ", family.fieldsAt(version)));
+                }
+                return;
+            }
+            if (family.category() == NameCategory.AXIS) {
+                // input.<nom> (ADR-208) : un axe qu'un siège déclare, le nom entier.
+                if (validName(rest, path)) {
+                    references.add(new Reference(NameCategory.AXIS, rest, path));
                 }
                 return;
             }
@@ -537,11 +544,18 @@ final class DefinitionChecker {
             return;
         }
         String driver = null;
+        Set<String> declaredVariables = root.get("variables") instanceof JsonObject variables
+                ? variables.keySet()
+                : Set.of();
+        int variableCount = declaredVariables.size();
         for (int i = 0; i < seats.size(); i++) {
             if (!(seats.get(i) instanceof JsonObject seat)) {
                 continue;
             }
             String path = "$.seats[" + i + "]";
+            if (version >= DefinitionRegistry.SCHEMA_FOURTEEN && seat.get("axes") instanceof JsonArray axes) {
+                variableCount = checkAxes(seat, axes, path, declaredVariables, variableCount);
+            }
             if (seat.get("node") == null) {
                 invalid(path, "un siège est porté par un node, qui lui donne sa position (ADR-158 D1)");
             }
@@ -560,6 +574,220 @@ final class DefinitionChecker {
                         invalid(path + ".controls[" + k + "]", "contrôle inconnu « " + control.getAsString()
                                 + " » ; attendu throttle, brake, steer, clutch, handbrake ou gear");
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * ADR-208 D1 : ce qu'un axe dit sans ses variables — une cible, des commandes que le siège n'emploie qu'une fois,
+     * des vitesses et des crans qui vont avec son mode ; pour un axe d'entrée, ses bornes, et sa position, une variable
+     * de plus sous son nom. Un axe qui mène une variable se juge avec elle ({@link #checkAxisVariables}).
+     *
+     * @return le nombre de variables, positions de ces axes comprises
+     */
+    private int checkAxes(JsonObject seat, JsonArray axes, String path, Set<String> declaredVariables,
+            int variableCount) {
+        Map<Integer, String> commands = new HashMap<>();
+        if (seat.get("bindings") instanceof JsonArray bindings) {
+            for (int k = 0; k < bindings.size(); k++) {
+                if (bindings.get(k) instanceof JsonObject binding && binding.get("command") instanceof JsonPrimitive n
+                        && n.isNumber()) {
+                    commands.putIfAbsent(n.getAsInt(), path + ".bindings[" + k + "]");
+                }
+            }
+        }
+        Set<String> controls = new HashSet<>();
+        if (seat.get("controls") instanceof JsonArray declared) {
+            declared.forEach(control -> {
+                if (control instanceof JsonPrimitive name && name.isString()) {
+                    controls.add(name.getAsString());
+                }
+            });
+        }
+        Map<Seating.Control, String> targets = new HashMap<>();
+        int count = variableCount;
+        for (int k = 0; k < axes.size(); k++) {
+            if (!(axes.get(k) instanceof JsonObject axis)) {
+                continue;
+            }
+            String at = path + ".axes[" + k + "]";
+            if (axis.has("target") == axis.has("variable")) {
+                invalid(at, "un axe mène une entrée du véhicule (target) ou une variable (variable), l'un des deux"
+                        + " (ADR-208 D1)");
+            }
+            Seating.Control target = axis.has("variable") || string(axis, "target") == null
+                    ? null : Seating.Control.of(string(axis, "target"));
+            if (target != null && target != Seating.Control.GEAR) {
+                if (controls.contains(target.key())) {
+                    invalid(at + ".target", "« " + target.key() + " » est déjà dans « controls » de ce siège : la"
+                            + " touche ou l'axe, pas les deux");
+                }
+                String first = targets.putIfAbsent(target, at);
+                if (first != null) {
+                    invalid(at + ".target", "« " + target.key() + " » est déjà mené par " + first);
+                }
+                String name = string(axis, "name");
+                if (name != null && declaredVariables.contains(name)) {
+                    invalid(at + ".name", "« " + name + " » est déjà le nom d'une variable : la position d'un axe"
+                            + " d'entrée en est une, sous son nom");
+                } else if (++count > Variables.MAX) {
+                    issues.add(new Issue(DefinitionException.LIMIT, at, "au plus " + Variables.MAX + " variables : la"
+                            + " position de cet axe en ferait une de plus que les déclarées et les axes d'avant"));
+                }
+                checkAxisBounds(axis, at, AxisBounds.lowest(target), 1.0, "les valeurs de « " + target.key() + " »");
+            }
+            checkAxisCommands(axis, at, commands);
+            checkAxisMode(axis, at);
+        }
+        return count;
+    }
+
+    private void checkAxisCommands(JsonObject axis, String at, Map<Integer, String> commands) {
+        if (!axis.has("up") && !axis.has("down")) {
+            invalid(at, "un axe demande « up » ou « down », la commande qui le fait monter ou descendre");
+        }
+        for (String key : new String[] {"up", "down"}) {
+            if (axis.get(key) instanceof JsonPrimitive number && number.isNumber()) {
+                String first = commands.putIfAbsent(number.getAsInt(), at + "." + key);
+                if (first != null) {
+                    invalid(at + "." + key, "commande " + number.getAsInt() + " déjà employée par ce siège en "
+                            + first);
+                }
+            }
+        }
+    }
+
+    private void checkAxisMode(JsonObject axis, String at) {
+        String mode = string(axis, "mode");
+        boolean direct = "direct".equals(mode);
+        boolean progressive = "progressive".equals(mode);
+        boolean returns = "return".equals(mode);
+        if ((progressive || returns) && !axis.has("rate")) {
+            invalid(at + ".rate", "un axe « " + mode + " » demande « rate », sa vitesse en unités par seconde");
+        }
+        if (direct && axis.has("rate")) {
+            invalid(at + ".rate", "un axe « direct » va aussitôt à sa borne : il n'a pas de vitesse");
+        }
+        if (returns && !axis.has("return_rate")) {
+            invalid(at + ".return_rate", "un axe « return » demande « return_rate », la vitesse à laquelle il revient"
+                    + " au neutre");
+        }
+        if ((direct || progressive) && axis.has("return_rate")) {
+            invalid(at + ".return_rate", "« return_rate » ne vaut que pour un axe « return »");
+        }
+        if ((direct || returns) && axis.has("detents")) {
+            invalid(at + ".detents", "des crans ne se posent que sur un axe « progressive » : un axe « " + mode
+                    + " » quitte le cran de lui-même");
+        }
+        if (axis.get("detents") instanceof JsonArray detents) {
+            Set<Double> seen = new HashSet<>();
+            for (int i = 0; i < detents.size(); i++) {
+                if (detents.get(i) instanceof JsonPrimitive number && number.isNumber()
+                        && !seen.add(number.getAsDouble() + 0.0)) {
+                    invalid(at + ".detents[" + i + "]", "cran déjà posé");
+                }
+            }
+        }
+    }
+
+    /**
+     * Les bornes, le neutre et les crans d'un axe, dans ce que sa cible admet. Une valeur hors de [−1, 1] est déjà
+     * refusée par le schéma.
+     *
+     * @param low la plus petite position de la cible
+     * @param high la plus grande
+     * @param of ce qui les fixe, pour le message
+     */
+    private void checkAxisBounds(JsonObject axis, String at, double low, double high, String of) {
+        String range = "[" + format(low) + ", " + format(high) + "], " + of;
+        double min = low;
+        double max = high;
+        boolean sound = true;
+        if (axis.get("min") instanceof JsonPrimitive number && number.isNumber()) {
+            min = number.getAsDouble();
+            if (min < low && min >= -1.0) {
+                invalid(at + ".min", format(min) + " hors de " + range);
+                sound = false;
+            }
+        }
+        if (axis.get("max") instanceof JsonPrimitive number && number.isNumber()) {
+            max = number.getAsDouble();
+            if (max > high && max <= 1.0) {
+                invalid(at + ".max", format(max) + " hors de " + range);
+                sound = false;
+            }
+        }
+        if (!sound) {
+            return;
+        }
+        if (min >= max) {
+            invalid(at + ".min", "la borne basse doit être sous la borne haute");
+            return;
+        }
+        if (axis.get("neutral") instanceof JsonPrimitive number && number.isNumber()
+                && (number.getAsDouble() < min || number.getAsDouble() > max)) {
+            invalid(at + ".neutral", "neutre hors des bornes de l'axe, [" + format(min) + ", " + format(max) + "]");
+        }
+        if (axis.get("detents") instanceof JsonArray detents) {
+            for (int i = 0; i < detents.size(); i++) {
+                if (detents.get(i) instanceof JsonPrimitive number && number.isNumber()
+                        && (number.getAsDouble() < min || number.getAsDouble() > max)) {
+                    invalid(at + ".detents[" + i + "]", "cran hors des bornes de l'axe, [" + format(min) + ", "
+                            + format(max) + "]");
+                }
+            }
+        }
+    }
+
+    /** Un axe qui tient déjà une variable, et s'il la laisse à un autre. */
+    private record HeldVariable(String path, boolean progressive) {}
+
+    /**
+     * ADR-208 D1 : la variable qu'un axe mène est un {@code float} que son siège peut écrire et qui a des positions
+     * dans [−1, 1] ; deux axes ne la partagent que s'ils sont tous deux {@code progressive} — un {@code direct} ou un
+     * {@code return} la ramènerait sous la main de l'autre.
+     */
+    private void checkAxisVariables(JsonObject root, Variables variables) {
+        if (version < DefinitionRegistry.SCHEMA_FOURTEEN || !(root.get("seats") instanceof JsonArray seats)) {
+            return;
+        }
+        Map<String, HeldVariable> held = new HashMap<>();
+        for (int i = 0; i < seats.size(); i++) {
+            if (!(seats.get(i) instanceof JsonObject seat && seat.get("axes") instanceof JsonArray axes)) {
+                continue;
+            }
+            for (int k = 0; k < axes.size(); k++) {
+                if (!(axes.get(k) instanceof JsonObject axis) || string(axis, "variable") == null) {
+                    continue;
+                }
+                String at = "$.seats[" + i + "].axes[" + k + "]";
+                Variables.Variable variable = variables.get(variables.indexOf(string(axis, "variable")));
+                String named = "variable « " + variable.name() + " »";
+                if (variable.type() != Variables.Type.FLOAT) {
+                    invalid(at + ".variable", named + " de type " + variable.type().key()
+                            + " : un axe mène une variable « float »");
+                    continue;
+                }
+                if (variable.write() == Variables.Write.NONE
+                        || (variable.write() == Variables.Write.DRIVER && !"driver".equals(string(seat, "role")))) {
+                    invalid(at + ".variable", named + " que ce siège ne peut pas écrire (write : "
+                            + variable.write().name().toLowerCase(java.util.Locale.ROOT) + ")");
+                    continue;
+                }
+                double low = Math.max(-1.0, variable.min());
+                double high = Math.min(1.0, variable.max());
+                if (low >= high) {
+                    invalid(at + ".variable", named + " n'a pas deux positions dans [-1, 1]");
+                    continue;
+                }
+                checkAxisBounds(axis, at, low, high, "les bornes de la " + named);
+                boolean progressive = "progressive".equals(string(axis, "mode"));
+                HeldVariable first = held.putIfAbsent(variable.perSeat() ? variable.name() + "\n" + i
+                        : variable.name(), new HeldVariable(at, progressive));
+                if (first != null && !(first.progressive() && progressive)) {
+                    invalid(at + ".variable", named + " déjà menée par " + first.path()
+                            + " : deux axes ne la partagent que s'ils sont tous deux « progressive »");
                 }
             }
         }
@@ -664,6 +892,7 @@ final class DefinitionChecker {
             }
             int index = variables.indexOf(reference.name());
             if (index < 0 || !variables.get(index).perSeat() || reference.path().contains(".bindings[")
+                    || reference.path().contains(".axes[")
                     || reference.path().matches("\\$\\.interaction\\[\\d+]\\.variable")) {
                 continue;
             }
@@ -984,6 +1213,7 @@ final class DefinitionChecker {
         }
         checkStarterVariable(root, variables);
         checkMotorVariables(root, variables);
+        checkAxisVariables(root, variables);
         if (root.get("seats") instanceof JsonArray seats) {
             for (int i = 0; i < seats.size(); i++) {
                 if (seats.get(i) instanceof JsonObject seat && seat.get("bindings") instanceof JsonArray bindings) {

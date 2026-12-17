@@ -1,6 +1,8 @@
 package dev.axion.seat;
 
 import dev.axion.definition.Seating;
+import java.util.List;
+import java.util.function.ToDoubleFunction;
 
 /**
  * Les entrées d'un conducteur (12.8, ADR-158 D4). Ce qui vient du réseau n'est jamais utilisé tel quel :
@@ -73,6 +75,28 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
         // de celui d'une entrée nulle.
         return new VehicleInput(Math.max(forward, 0f), Math.max(-forward, 0f), 0f - left, 0f, jumping ? 1f : 0f, gear,
                 commands);
+    }
+
+    /**
+     * {@return cette entrée, chaque contrôle qu'un axe mène pris à la position de l'axe (ADR-208 D1), bornée comme
+     * une entrée du réseau} Un axe qui mène une variable ne change rien ; sans axe d'entrée, c'est cette entrée même.
+     *
+     * @param axes les axes du siège
+     * @param position la position de chacun
+     */
+    public VehicleInput withAxes(List<Seating.Axis> axes, ToDoubleFunction<Seating.Axis> position) {
+        float[] value = {throttle, brake, steer, clutch, handbrake};
+        boolean driven = false;
+        for (Seating.Axis axis : axes) {
+            if (axis.target() == null) {
+                continue;
+            }
+            // Les cinq premiers contrôles, dans l'ordre de leurs rangs ; le rapport n'est pas un axe.
+            int rank = axis.target().ordinal();
+            value[rank] = clamp((float) position.applyAsDouble(axis), rank == Seating.Control.STEER.ordinal() ? -1f : 0f);
+            driven = true;
+        }
+        return driven ? new VehicleInput(value[0], value[1], value[2], value[3], value[4], gear, flags) : this;
     }
 
     /** {@return cette entrée, le contact mis ou coupé selon {@code on}} */

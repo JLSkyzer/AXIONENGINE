@@ -1882,7 +1882,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 : seating.seats().get(seat).bindings();
     }
 
-    /** {@return vrai si ce siège envoie des entrées : un contrôle ou une commande liée (ADR-163 D2)} */
+    /** {@return vrai si ce siège envoie des entrées : un contrôle, une commande liée ou un axe (ADR-163, ADR-208)} */
     public boolean seatTakesInput(int seat) {
         Seating seating = seating();
         return seating != null && seat >= 0 && seat < seating.seats().size() && seating.seats().get(seat).takesInput();
@@ -2587,7 +2587,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             }
             hold(seat, declared, step.applied());
             VehicleInput before = inputs.applied;
-            inputs.applied = step.applied().input();
+            inputs.applied = withAxes(seat, step.applied().input());
             inputs.appliedTick = tickCount;
             // ADR-187 D3 : les mods apprennent que l'entrée du conducteur a changé, jamais qu'elle est restée la même.
             if (declared.driver() && !inputs.applied.equals(before)) {
@@ -2596,22 +2596,40 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
     }
 
-    /** ADR-163 D2 : les commandes tenues d'un siège, sur la séquence de ses entrées. */
+    /**
+     * ADR-163 D2, ADR-208 D2 : les commandes tenues d'un siège, sur la séquence de ses entrées ; ses axes avancent d'un
+     * pas à chacune, les entrées rattrapées comprises.
+     */
     private void hold(int seat, Seating.Seat declared, QueuedInput input) {
-        AssemblyVariables held = declared.bindings().isEmpty() ? null : variables();
+        AssemblyVariables held = declared.bindings().isEmpty() && declared.axes().isEmpty() ? null : variables();
         if (held != null) {
-            logRefusals(held.input(seat, declared.bindings(), input.input().flags(), input.writer()));
+            logRefusals(held.input(seat, declared.bindings(), declared.axes(), input.input().flags(), input.writer()));
         }
     }
 
     /**
+     * ADR-208 D1 : l'entrée d'un siège, chaque contrôle qu'un axe mène pris à la position de l'axe — qu'une entrée
+     * arrive ou non : un levier {@code progressive} reste où il est.
+     */
+    private VehicleInput withAxes(int seat, VehicleInput input) {
+        Seating seating = seating();
+        if (seating == null || seat < 0 || seat >= seating.seats().size()) {
+            return input;
+        }
+        List<Seating.Axis> axes = seating.seats().get(seat).axes();
+        AssemblyVariables held = axes.isEmpty() ? null : variables();
+        return held == null ? input : input.withAxes(axes, axis -> held.get(axis.variable()));
+    }
+
+    /**
      * {@return les entrées d'un siège, à ce tick : celles que sa file a appliquées, ou aucune s'il est libre ou que
-     * rien n'arrive depuis {@code net.extrapolation_max_ms}} Les véhicules les liront (C-33).
+     * rien n'arrive depuis {@code net.extrapolation_max_ms} ; les contrôles que ses axes mènent valent leur position
+     * (ADR-208 D1)} Les véhicules les liront (C-33).
      *
      * @param seat rang du siège
      */
     public VehicleInput seatInput(int seat) {
-        return inputSilent(seat) ? VehicleInput.NONE : seatInputs.get(seat).applied;
+        return withAxes(seat, inputSilent(seat) ? VehicleInput.NONE : seatInputs.get(seat).applied);
     }
 
     /** {@return vrai si rien n'est appliqué à ce siège, ou plus rien depuis {@code net.extrapolation_max_ms}} */
@@ -2679,7 +2697,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /**
      * Chaque tick, au serveur (ADR-163 D2) : un {@code press} qui a eu son tick revient, et un siège quitté ou dont
-     * les entrées se taisent relâche ses commandes {@code hold}.
+     * les entrées se taisent relâche ses commandes {@code hold} ; ses axes restent, reviennent ou retombent selon leur
+     * mode (ADR-208 D2).
      */
     private void tickVariables(Seating seating) {
         AssemblyVariables held = variables();
@@ -2690,15 +2709,20 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         SeatOccupancy occupancy = occupancy(seating);
         for (int seat = 0; seat < seating.seats().size(); seat++) {
             Seating.Seat declared = seating.seats().get(seat);
-            if (declared.bindings().isEmpty()) {
+            if (declared.bindings().isEmpty() && declared.axes().isEmpty()) {
                 continue;
             }
             int occupant = occupancy.occupant(seat);
+            String writer;
             if (occupant == SeatOccupancy.FREE || occupant == SeatOccupancy.LOST) {
-                held.release(seat, declared.bindings(), "siège " + declared.name() + " (quitté)");
+                writer = "siège " + declared.name() + " (quitté)";
             } else if (inputSilent(seat)) {
-                held.release(seat, declared.bindings(), "siège " + declared.name() + " (entrées tues)");
+                writer = "siège " + declared.name() + " (entrées tues)";
+            } else {
+                continue;
             }
+            held.release(seat, declared.bindings(), writer);
+            held.idle(seat, declared.axes(), writer);
         }
     }
 

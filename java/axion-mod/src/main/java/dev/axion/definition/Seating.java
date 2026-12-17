@@ -168,15 +168,33 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
      * @param controls les contrôles qu'il autorise, en bits de {@link Control}
      * @param bindings les commandes génériques qu'il lie à des variables (ADR-163 D2)
      * @param occupant la pose, l'échelle et l'œil de son occupant (ADR-177 D1)
+     * @param axes ses axes de pilotage, dans l'ordre de la definition (ADR-208 D1)
      */
     public record Seat(String name, int node, boolean driver, List<float[]> exits, int controls,
-            List<Binding> bindings, Occupant occupant) {
+            List<Binding> bindings, Occupant occupant, List<Axis> axes) {
 
-        /** Copie les positions de sortie et les commandes. */
+        /** Copie les positions de sortie, les commandes et les axes. */
         public Seat {
             exits = exits.stream().map(float[]::clone).toList();
             bindings = List.copyOf(bindings);
             occupant = occupant == null ? Occupant.DEFAULT : occupant;
+            axes = List.copyOf(axes);
+        }
+
+        /**
+         * Un siège sans axe.
+         *
+         * @param name son nom
+         * @param node l'index de son node
+         * @param driver vrai pour le siège conducteur
+         * @param exits ses positions de sortie
+         * @param controls ses contrôles
+         * @param bindings ses commandes liées
+         * @param occupant la pose, l'échelle et l'œil de son occupant
+         */
+        public Seat(String name, int node, boolean driver, List<float[]> exits, int controls,
+                List<Binding> bindings, Occupant occupant) {
+            this(name, node, driver, exits, controls, bindings, occupant, List.of());
         }
 
         /**
@@ -207,16 +225,19 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             this(name, node, driver, exits, controls, List.of());
         }
 
-        /** {@return vrai si le siège envoie des entrées : un contrôle ou une commande liée} */
+        /** {@return vrai si le siège envoie des entrées : un contrôle, une commande liée ou un axe} */
         public boolean takesInput() {
-            return controls != 0 || !bindings.isEmpty();
+            return controls != 0 || !bindings.isEmpty() || !axes.isEmpty();
         }
 
-        /** {@return les commandes qu'il lie, un bit par commande : le bit 0 pour la commande 1} */
+        /** {@return les commandes que lisent ses liaisons et ses axes, un bit par commande : le bit 0 pour la 1} */
         public int commandMask() {
             int mask = 0;
             for (Binding binding : bindings) {
                 mask |= 1 << (binding.command() - 1);
+            }
+            for (Axis axis : axes) {
+                mask |= axis.commandMask();
             }
             return mask;
         }
@@ -373,6 +394,138 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         public int count() {
             return values.length;
         }
+    }
+
+    /** Comment la position d'un axe suit ses commandes (ADR-208 D1, D2). */
+    public enum AxisMode {
+        /** La borne du côté de la commande tenue, le neutre sans : rien ne reste. */
+        DIRECT,
+        /** Avance à {@code rate} tant que la commande est tenue ; relâchée, reste. */
+        PROGRESSIVE,
+        /** Avance à {@code rate} tant que la commande est tenue ; relâchée, revient au neutre à {@code return_rate}. */
+        RETURN;
+
+        /**
+         * {@return le mode de ce nom}
+         *
+         * @param key nom dans une definition
+         */
+        static AxisMode of(String key) {
+            return valueOf(key.toUpperCase(java.util.Locale.ROOT));
+        }
+
+        /** {@return le nom du mode dans une definition} */
+        public String key() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    /**
+     * Un axe de pilotage d'un siège (ADR-208 D1) : deux commandes génériques en font avancer la position, d'un pas par
+     * entrée appliquée (D2).
+     *
+     * @param name son nom, unique dans la definition : {@code input.<nom>} le lit
+     * @param target l'entrée du véhicule qu'il mène, {@code null} s'il mène une variable de la definition
+     * @param variable le rang de la variable qui tient sa position : celle qu'il mène, ou celle que le moteur ajoute sous
+     *     son nom pour un axe d'entrée
+     * @param mode comment la position suit les commandes
+     * @param min sa borne basse, dans [−1, 1]
+     * @param max sa borne haute, dans [−1, 1]
+     * @param neutral sa position au repos, dans ses bornes
+     * @param rate sa vitesse sous la commande, en unités par seconde ; 0 pour un axe {@code direct}
+     * @param returnRate sa vitesse de retour au neutre ; 0 hors du mode {@code return}
+     * @param detents ses crans, croissants ; vide sans
+     * @param up la commande qui le fait monter, de 1 à 8 ; 0 sans
+     * @param down la commande qui le fait descendre, de 1 à 8 ; 0 sans
+     */
+    public record Axis(String name, Control target, int variable, AxisMode mode, double min, double max,
+            double neutral, double rate, double returnRate, double[] detents, int up, int down) {
+
+        /** Copie les crans. */
+        public Axis {
+            java.util.Objects.requireNonNull(name, "name");
+            java.util.Objects.requireNonNull(mode, "mode");
+            detents = detents.clone();
+        }
+
+        /** {@return une copie des crans} */
+        @Override
+        public double[] detents() {
+            return detents.clone();
+        }
+
+        /** {@return le bit de la commande qui monte, 0 sans} */
+        public int upMask() {
+            return up > 0 ? 1 << (up - 1) : 0;
+        }
+
+        /** {@return le bit de la commande qui descend, 0 sans} */
+        public int downMask() {
+            return down > 0 ? 1 << (down - 1) : 0;
+        }
+
+        /** {@return les commandes qu'il lit, un bit par commande} */
+        public int commandMask() {
+            return upMask() | downMask();
+        }
+
+        /**
+         * {@return la position après un pas d'entrée, 1/20 s} La même pour le serveur et pour qui rejoue la même suite
+         * d'entrées (ADR-208 D2) : rien d'autre que la position et les commandes n'entre dans le calcul.
+         *
+         * <p>Un cran arrête la commande tenue qui l'atteint ; il faut la relâcher et la reprendre pour le quitter.
+         *
+         * @param position la position avant le pas
+         * @param mask les commandes tenues à cette entrée
+         * @param before les commandes tenues à l'entrée précédente
+         */
+        public double step(double position, int mask, int before) {
+            int held = ((mask & upMask()) != 0 ? 1 : 0) - ((mask & downMask()) != 0 ? 1 : 0);
+            if (mode == AxisMode.DIRECT) {
+                return held > 0 ? max : held < 0 ? min : neutral;
+            }
+            if (held == 0) {
+                if (mode != AxisMode.RETURN || position == neutral) {
+                    return position;
+                }
+                double back = returnRate * STEP_SECONDS;
+                double next = position > neutral ? Math.max(neutral, position - back)
+                        : Math.min(neutral, position + back);
+                return snap(clamp(next), neutral);
+            }
+            double from = clamp(position);
+            boolean fresh = (before & (held > 0 ? upMask() : downMask())) == 0;
+            double next = clamp(from + held * rate * STEP_SECONDS);
+            next = snap(snap(snap(next, min), max), neutral);
+            double stop = Double.NaN;
+            for (double detent : detents) {
+                if (!fresh && Math.abs(from - detent) <= SNAP) {
+                    return detent;
+                }
+                // Le premier cran que ce pas atteint ou dépasse, dans son sens.
+                if (held > 0 ? detent > from + SNAP && detent <= next + SNAP
+                        : detent < from - SNAP && detent >= next - SNAP) {
+                    if (Double.isNaN(stop) || held * (detent - stop) < 0) {
+                        stop = detent;
+                    }
+                }
+            }
+            return Double.isNaN(stop) ? next : stop;
+        }
+
+        private double clamp(double value) {
+            return Math.max(min, Math.min(max, value));
+        }
+
+        /** Une somme de pas qui tombe à l'arrondi près sur une position nommée la prend au bit près. */
+        private static double snap(double value, double named) {
+            return Math.abs(value - named) <= SNAP ? named : value;
+        }
+
+        /** La durée d'un pas : une entrée du client, un tick. */
+        private static final double STEP_SECONDS = 0.05;
+
+        private static final double SNAP = 1e-9;
     }
 
     /** Ce qu'une interaction fait, et le chantier qui donnera leur effet aux autres (ADR-158 D6). */
@@ -904,10 +1057,14 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
                 bindings.add(new Binding(binding.get("command").getAsInt(), text(binding, "label"),
                         variables.indexOf(text(binding, "variable")), Mode.of(text(binding, "mode")), values));
             }
+            List<Axis> axes = new ArrayList<>();
+            for (JsonObject axis : objects(seat, "axes")) {
+                axes.add(axis(axis, variables));
+            }
             seatRanks.putIfAbsent(name, seats.size());
             seats.add(new Seat(name, node(byPath, path + ".node"),
                     "driver".equals(text(seat, "role")), exits, controls, bindings,
-                    Occupant.of(seat.get("occupant") instanceof JsonObject occupant ? occupant : null)));
+                    Occupant.of(seat.get("occupant") instanceof JsonObject occupant ? occupant : null), axes));
         }
         List<Interaction> interactions = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
@@ -974,6 +1131,33 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
                 ? NONE
                 : new Seating(seats, interactions, warnings, variables, VehicleViews.of(root, byPath, seatRanks),
                         VehicleDashboard.of(root, seatRanks, drivers(seats)), sockets, sensorNodes);
+    }
+
+    /** Compile un axe accepté : sa variable et les valeurs que la definition ne dit pas (ADR-208 D1). */
+    private static Axis axis(JsonObject declared, Variables variables) {
+        String name = declared.get("name").getAsString();
+        String target = text(declared, "target");
+        int variable = variables.indexOf(target == null ? text(declared, "variable") : name);
+        Control control = target == null ? null : Control.of(target);
+        AxisBounds bounds = AxisBounds.of(declared, control, control == null ? variables.get(variable) : null);
+        double[] detents = new double[0];
+        if (declared.get("detents") instanceof JsonArray list) {
+            detents = new double[list.size()];
+            for (int i = 0; i < detents.length; i++) {
+                detents[i] = list.get(i).getAsDouble();
+            }
+            java.util.Arrays.sort(detents);
+        }
+        return new Axis(name, control, variable,
+                AxisMode.of(text(declared, "mode")), bounds.min(), bounds.max(), bounds.neutral(),
+                number(declared, "rate"), number(declared, "return_rate"), detents,
+                (int) number(declared, "up"), (int) number(declared, "down"));
+    }
+
+    private static double number(JsonObject object, String key) {
+        return object.get(key) instanceof JsonPrimitive primitive && primitive.isNumber()
+                ? primitive.getAsDouble()
+                : 0.0;
     }
 
     /** {@return les sièges conducteurs, un bit par rang} */

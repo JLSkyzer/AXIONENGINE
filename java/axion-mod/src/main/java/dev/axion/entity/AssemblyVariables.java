@@ -306,6 +306,23 @@ public final class AssemblyVariables {
      * @return les écritures que le garde a refusées (ADR-167 D4), à journaliser ; vide d'ordinaire
      */
     public List<String> input(int seat, List<Seating.Binding> bindings, int mask, String writer) {
+        return input(seat, bindings, List.of(), mask, writer);
+    }
+
+    /**
+     * Comme {@link #input(int, List, int, String)}, pour un siège qui a des axes (ADR-208 D2) : chacun avance d'un pas
+     * par entrée, ses commandes comparées à celles de l'entrée précédente. Un pas que ses commandes demandent passe par
+     * le garde (ADR-167 D4) ; un retour au neutre passe toujours.
+     *
+     * @param seat rang du siège
+     * @param bindings les commandes que ce siège lie
+     * @param axes les axes de ce siège
+     * @param mask les commandes tenues, déjà réduites à celles du siège
+     * @param writer ce qui écrit, pour le diagnostic
+     * @return les écritures que le garde a refusées, à journaliser ; vide d'ordinaire
+     */
+    public List<String> input(int seat, List<Seating.Binding> bindings, List<Seating.Axis> axes, int mask,
+            String writer) {
         List<String> refusals = new ArrayList<>();
         if (seat >= held.length) {
             held = Arrays.copyOf(held, seat + 1);
@@ -350,7 +367,45 @@ public final class AssemblyVariables {
                 default -> throw new IllegalStateException();
             }
         }
+        for (Seating.Axis axis : axes) {
+            advance(seat, axis, mask, before, writer, refusals);
+        }
         return refusals;
+    }
+
+    /** Un pas d'un axe ; une position qui ne change pas n'est pas réécrite, son écrivain reste. */
+    private void advance(int seat, Seating.Axis axis, int mask, int before, String writer, List<String> refusals) {
+        int slot = slot(axis.variable(), seat);
+        double next = axis.step(values[slot], mask, before);
+        if (next == values[slot]) {
+            return;
+        }
+        String by = writer + " (axe « " + axis.name() + " »)";
+        boolean commanded = ((mask & axis.upMask()) != 0) != ((mask & axis.downMask()) != 0);
+        if (commanded) {
+            guarded(slot, next, by, refusals);
+        } else {
+            write(slot, next, by);
+        }
+    }
+
+    /**
+     * Un tick sans entrée d'un siège — libre, ou muet depuis {@code net.extrapolation_max_ms} (ADR-208 D2) : un axe
+     * {@code progressive} reste, un axe {@code return} fait un pas vers son neutre, un axe {@code direct} y retombe.
+     * Plus rien n'est tenu : la prochaine commande est neuve. Les commandes liées se relâchent par {@link #release},
+     * avant.
+     *
+     * @param seat rang du siège
+     * @param axes les axes de ce siège
+     * @param writer ce qui écrit, pour le diagnostic
+     */
+    public void idle(int seat, List<Seating.Axis> axes, String writer) {
+        if (seat < held.length) {
+            held[seat] = 0;
+        }
+        for (Seating.Axis axis : axes) {
+            advance(seat, axis, 0, 0, writer, List.of());
+        }
     }
 
     private static double next(Seating.Binding binding, double current) {

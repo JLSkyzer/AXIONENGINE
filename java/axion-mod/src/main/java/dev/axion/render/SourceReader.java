@@ -22,7 +22,7 @@ public final class SourceReader {
     static final String FAMILIES = "vehicle.*, engine.*, transmission.*, wheel.<roue>.*, thruster.<propulseur>.*,"
             + " body.*, body.<corps>.*, joint.<joint>.*,"
             + " seat.<siège>.occupied,"
-            + " attach.<socket>.*, socket.<socket>.*, time.seconds, var.<variable>, world.*";
+            + " attach.<socket>.*, socket.<socket>.*, time.seconds, var.<variable>, input.<axe>, world.*";
 
     private final JsonObject root;
     private final Map<String, ProceduralTracks.Probe> probes = new HashMap<>();

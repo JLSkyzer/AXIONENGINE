@@ -1,0 +1,29 @@
+{
+  "schema": 14,
+  "asset": "axion:models/test/siege.gltf",
+  "kind": "rigid_object",
+  "variables": {
+    "fleche": { "type": "float", "min": -1, "max": 1, "write": "seat" }
+  },
+  "seats": [
+    {
+      "name": "conducteur",
+      "node": "siege_g",
+      "role": "driver",
+      "exit_offsets": [[2.0, 0.0, 0.0], [-1.0, 0.0, 0.0]],
+      "controls": ["handbrake"],
+      "axes": [
+        { "name": "gaz", "target": "throttle", "mode": "progressive", "rate": 1, "up": 1, "down": 2 },
+        { "name": "barre", "target": "steer", "mode": "return", "rate": 4, "return_rate": 2, "up": 3, "down": 4 }
+      ]
+    },
+    {
+      "name": "passager",
+      "node": "siege_d",
+      "exit_offsets": [[0.0, 0.0, 1.5], [0.0, 0.0, -1.5]],
+      "axes": [
+        { "name": "treuil", "variable": "fleche", "mode": "progressive", "rate": 1, "up": 1, "down": 2 }
+      ]
+    }
+  ]
+}
