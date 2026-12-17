@@ -53,7 +53,7 @@ public final class FilmDeLEau {
     private static final double[] DENSITES = {300, 450, 700, 1500};
     private static final double[] FLUIDES = {1000, 1000, 1000, 3000};
     /** La place de chaque caisse en X ; la caméra regarde vers +Z, +X est à sa gauche. */
-    private static final double[] PLACES_X = {6.5, 3.5, 0.5, -5.0};
+    private static final double[] PLACES_X = {8.0, 4.5, 1.0, -6.5};
 
     /** La hauteur d'une caisse plate, en mètres. */
     private static final double HAUTEUR = 0.5;
@@ -64,7 +64,7 @@ public final class FilmDeLEau {
     private enum Phase { TITRE, CREATION, MONDE, DECOR, POSE, TOURNAGE, FIN }
 
     private enum Etape {
-        CHUTE(14.0), REPOS(5.0);
+        CHUTE(8.0), REPOS(52.0);
 
         final double duree;
 
@@ -91,6 +91,21 @@ public final class FilmDeLEau {
     /** Le tirant d'eau de chaque caisse à la dernière image, en mètres. */
     private static final double[] tirant = new double[PLACES];
 
+    /** Le plus petit et le plus grand tirant d'eau de chaque caisse sur les dix dernières secondes : son repos. */
+    private static final double[] tirantMin = new double[PLACES];
+    private static final double[] tirantMax = new double[PLACES];
+
+    /** La position horizontale et l'inclinaison de chaque caisse à la dernière image : une caisse qui ne se calme pas. */
+    private static final double[][] fin = new double[PLACES][3];
+
+    /** Les secondes du tournage où la caméra s'arrête devant chaque caisse, après la vue d'ensemble de la chute. */
+    private static final double VUE_ENSEMBLE = 8.0;
+    private static final double PAR_CAISSE = 13.0;
+    private static final double TRANSITION = 1.5;
+
+    /** {@code Entity.setSharedFlag}, pour éteindre à l'image le feu que la lave met à sa caisse (le moteur n'y est pour rien). */
+    private static java.lang.reflect.Method drapeau;
+
     private FilmDeLEau() {}
 
     private static Path dossier(Minecraft minecraft) {
@@ -112,6 +127,7 @@ public final class FilmDeLEau {
                     minecraft.mouseHandler.releaseMouse();
                 }
                 cadrer(minecraft);
+                eteindre(minecraft);
             }
             return;
         }
@@ -152,19 +168,68 @@ public final class FilmDeLEau {
     }
 
     /** La caméra, devant la vitre, à hauteur de l'eau : la part immergée de chaque caisse se voit à travers. */
+    /**
+     * La lave met le feu à toute entité qui n'y est pas immunisée, et Minecraft dessine des flammes sur elle : c'est le
+     * jeu, non la flottaison. Le drapeau de feu de la caisse de lave est éteint chez le client avant chaque image, pour que
+     * son enfoncement se voie ; le serveur la garde en feu (sans effet sur une assembly, qui n'a pas de vie).
+     */
+    private static void eteindre(Minecraft minecraft) {
+        Entity lave = ids[PLACES - 1] > 0 ? minecraft.level.getEntity(ids[PLACES - 1]) : null;
+        if (lave == null) {
+            return;
+        }
+        try {
+            if (drapeau == null) {
+                drapeau = Entity.class.getDeclaredMethod("setSharedFlag", int.class, boolean.class);
+                drapeau.setAccessible(true);
+            }
+            drapeau.invoke(lave, 0, false);
+            lave.clearFire();
+        } catch (ReflectiveOperationException faute) {
+            throw new IllegalStateException("feu de la caisse de lave", faute);
+        }
+    }
+
+    /**
+     * La caméra, dans une fosse devant la vitre, l'œil au ras de l'eau : une vue d'ensemble pendant la chute, puis un arrêt
+     * de treize secondes devant chaque caisse, de près, où la part immergée se voit à travers la vitre.
+     */
     private static void cadrer(Minecraft minecraft) {
         if (camera == null) {
             return;
         }
         double secondes = tournage == null ? 0.0 : (System.nanoTime() - tournage.debut()) / 1e9;
-        Vec3 voulu = new Vec3(0.8 * Math.sin(secondes * 0.3), SURFACE + 0.6, -9.5);
+        Vec3 ensemble = new Vec3(0.75, SURFACE + 0.05, -11.0);
+        Vec3 ensembleVise = new Vec3(0.75, SURFACE, 1.0);
+        Vec3 voulu;
+        Vec3 cible;
+        double champ;
+        if (secondes < VUE_ENSEMBLE) {
+            voulu = ensemble;
+            cible = ensembleVise;
+            champ = 70.0;
+        } else {
+            int place = Math.min(PLACES - 1, (int) ((secondes - VUE_ENSEMBLE) / PAR_CAISSE));
+            double dans = secondes - VUE_ENSEMBLE - place * PAR_CAISSE;
+            Vec3 ici = new Vec3(PLACES_X[place], SURFACE + 0.03, -6.0);
+            Vec3 iciVise = new Vec3(PLACES_X[place], SURFACE - 0.05, 1.0);
+            Vec3 avant = place == 0 ? ensemble : new Vec3(PLACES_X[place - 1], SURFACE + 0.03, -6.0);
+            Vec3 avantVise = place == 0 ? ensembleVise : new Vec3(PLACES_X[place - 1], SURFACE - 0.05, 1.0);
+            double t = Math.min(1.0, dans / TRANSITION);
+            t = t * t * (3.0 - 2.0 * t);
+            voulu = avant.lerp(ici, t);
+            cible = avantVise.lerp(iciVise, t);
+            double depart = place == 0 ? 70.0 : 30.0;
+            champ = depart + (30.0 - depart) * t;
+        }
+        minecraft.options.fov().set((int) Math.round(champ));
         oeil = voulu;
         double pieds = oeil.y - camera.getEyeHeight();
         camera.setPos(oeil.x, pieds, oeil.z);
         camera.xo = camera.xOld = oeil.x;
         camera.yo = camera.yOld = pieds;
         camera.zo = camera.zOld = oeil.z;
-        Vec3 vise = new Vec3(0.75, SURFACE - 0.1, 1.0).subtract(oeil);
+        Vec3 vise = cible.subtract(oeil);
         float lacet = (float) Math.toDegrees(Math.atan2(-vise.x, vise.z));
         float tangage = (float) -Math.toDegrees(Math.atan2(vise.y, Math.hypot(vise.x, vise.z)));
         camera.setYRot(lacet);
@@ -259,25 +324,36 @@ public final class FilmDeLEau {
     private static void poserLeDecor(Minecraft minecraft) {
         ServerLevel level = minecraft.getSingleplayerServer().overworld();
         level.setDayTime(6000);
-        for (int x = -12; x <= 12; x++) {
+        for (int x = -14; x <= 16; x++) {
             for (int z = -14; z <= 8; z++) {
                 boolean damier = ((x + z) & 1) == 0;
                 level.setBlockAndUpdate(new BlockPos(x, SOL - 1, z),
                         (damier ? Blocks.SMOOTH_STONE : Blocks.WHITE_CONCRETE).defaultBlockState());
             }
         }
-        // Deux bassins de trois blocs de fond, une vitre devant (z = -3) : l'eau à gauche, la lave à droite.
-        for (int x = -8; x <= 8; x++) {
+        // Deux bassins de trois blocs de fond, l'eau à gauche, la lave à droite, larges : une caisse reste à plus d'un
+        // mètre de tout bord. Devant (z = -3), une paroi de barrières, invisibles : la part immergée se voit sans le
+        // cadre d'une vitre, que la ligne d'eau, à 8/9 de son bloc, frôlerait.
+        for (int x = -10; x <= 12; x++) {
             for (int z = -3; z <= 4; z++) {
-                for (int y = SOL - 5; y <= SOL - 1; y++) {
-                    boolean bord = x == -8 || x == 8 || x == -3 || z == -3 || z == 4 || y == SOL - 5;
+                for (int y = SOL - 4; y <= SOL - 1; y++) {
+                    boolean bord = x == -10 || x == 12 || x == -3 || z == -3 || z == 4 || y == SOL - 4;
                     BlockPos pos = new BlockPos(x, y, z);
                     if (bord) {
-                        level.setBlockAndUpdate(pos, (z == -3 && y > SOL - 5 && x != -8 && x != 8 && x != -3
-                                ? Blocks.GLASS : Blocks.STONE_BRICKS).defaultBlockState());
+                        level.setBlockAndUpdate(pos, (z == -3 && y > SOL - 4 && x != -10 && x != 12 && x != -3
+                                ? Blocks.BARRIER : Blocks.STONE_BRICKS).defaultBlockState());
                     } else {
                         level.setBlockAndUpdate(pos, (x > -3 ? Blocks.WATER : Blocks.LAVA).defaultBlockState());
                     }
+                }
+            }
+        }
+        // Une fosse devant la vitre, pour que la caméra se tienne l'œil au ras de l'eau.
+        for (int x = -11; x <= 13; x++) {
+            for (int z = -12; z <= -4; z++) {
+                for (int y = SOL - 4; y <= SOL - 1; y++) {
+                    level.setBlockAndUpdate(new BlockPos(x, y, z),
+                            (y == SOL - 4 ? Blocks.SMOOTH_STONE : Blocks.AIR).defaultBlockState());
                 }
             }
         }
@@ -310,7 +386,19 @@ public final class FilmDeLEau {
         double dansEtape = secondes - debutEtape;
         for (int place = 0; place < PLACES; place++) {
             // L'origine du cube est au centre de sa face du bas : le tirant d'eau est la surface moins elle.
-            tirant[place] = SURFACE - minecraft.level.getEntity(ids[place]).getY();
+            Entity caisse = minecraft.level.getEntity(ids[place]);
+            tirant[place] = SURFACE - caisse.getY();
+            fin[place][0] = caisse.getX();
+            fin[place][1] = caisse.getZ();
+            if (caisse instanceof AxionEntity axion) {
+                org.joml.Vector3f haut = axion.orientation().transform(new org.joml.Vector3f(0f, 1f, 0f));
+                fin[place][2] = Math.toDegrees(Math.acos(Math.max(-1.0, Math.min(1.0, haut.y()))));
+            }
+            if (secondes >= Etape.CHUTE.duree + Etape.REPOS.duree - 10.0) {
+                boolean premier = tirantMax[place] == 0.0 && tirantMin[place] == 0.0;
+                tirantMin[place] = premier ? tirant[place] : Math.min(tirantMin[place], tirant[place]);
+                tirantMax[place] = premier ? tirant[place] : Math.max(tirantMax[place], tirant[place]);
+            }
         }
         if (tournage.imageAttendue()) {
             tournage.capturer(minecraft.getMainRenderTarget(), legende(), valeurs(),
@@ -330,7 +418,7 @@ public final class FilmDeLEau {
     private static String legende() {
         return switch (etape) {
             case CHUTE -> "Quatre caisses plates tombent : 300, 450, 700 kg/m³ dans l'eau, 1 500 kg/m³ dans la lave";
-            case REPOS -> "Chacune s'enfonce de sa densité relative, puis l'eau l'arrête";
+            case REPOS -> "Chacune s'enfonce de sa densité relative, puis l'eau l'amortit";
         };
     }
 
@@ -364,10 +452,12 @@ public final class FilmDeLEau {
             faute = ecriture != null ? ecriture : faute;
         }
         String bilan = String.format(Locale.ROOT, "{\"images\": %d, \"uniques\": %d, \"echec\": %s,"
-                        + " \"tirants\": [%.3f, %.3f, %.3f, %.3f]}%n",
+                        + " \"tirants\": [%.4f, %.4f, %.4f, %.4f], \"repos_min\": [%.4f, %.4f, %.4f, %.4f],"
+                        + " \"repos_max\": [%.4f, %.4f, %.4f, %.4f], \"fin_x_z_inclinaison\": %s}%n",
                 tournage == null ? 0 : tournage.images(), tournage == null ? 0 : tournage.uniques(),
                 faute == null ? "null" : "\"" + faute.replace('"', '\'') + "\"", tirant[0], tirant[1], tirant[2],
-                tirant[3]);
+                tirant[3], tirantMin[0], tirantMin[1], tirantMin[2], tirantMin[3], tirantMax[0], tirantMax[1],
+                tirantMax[2], tirantMax[3], java.util.Arrays.deepToString(fin));
         try {
             Files.createDirectories(dossier(minecraft));
             Files.writeString(dossier(minecraft).resolve("termine.json"), bilan, StandardCharsets.UTF_8);
