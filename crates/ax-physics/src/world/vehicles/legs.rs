@@ -591,8 +591,24 @@ impl PhysicsWorld {
             *speed = gait.max_speed;
         }
         let before = walker.gait;
-        walker.gait = (!gaits.is_empty())
-            .then(|| select_gait(&speeds[..gaits.len()], walker.gait, wanted.length()));
+        // Tranche 5 : l'allure se choisit à la vitesse voulue, mais ne redescend que quand le corps a aussi ralenti. À la
+        // vitesse voulue seule, un arrêt depuis le trot passait aussitôt au pas, le corps encore à 2,3 m/s : un pied posé
+        // du trot gardait un quart d'appui de pas de plus, et sortait de portée (film du 2026-12-17, pied lâché à 0,64 m).
+        // La vitesse du corps ne fait pas monter d'allure : au pas, elle passe la vitesse voulue par à-coups.
+        let body_speed = horizontal(root.linvel(), up).length();
+        walker.gait = (!gaits.is_empty()).then(|| {
+            let wanted_gait = select_gait(&speeds[..gaits.len()], walker.gait, wanted.length());
+            match walker.gait {
+                Some(current) if gaits[wanted_gait].max_speed < gaits[current].max_speed => {
+                    select_gait(
+                        &speeds[..gaits.len()],
+                        walker.gait,
+                        wanted.length().max(body_speed),
+                    )
+                }
+                _ => wanted_gait,
+            }
+        });
         let legs = walker.feet.len().min(MAX_LEGS);
 
         // D3 : sans commande, le cycle s'arrête quand tous les pieds sont posés chez eux. Un pied chez lui ne refait pas

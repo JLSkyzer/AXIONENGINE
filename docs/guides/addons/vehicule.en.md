@@ -581,7 +581,8 @@ or another vehicle follows it.
 horizontal reach is `√(L² − h²)`, `L` its stretched length and `h` the hip height at rest, and a gait's stride is its
 top speed times `duty` times `period`. Keep the stride under twice the reach, with a margin: the example quadruped has
 0.57 blocks of reach for a 0.75 stride. On setting off and on a gait change, the cycle resumes at the phase that suits
-the feet; a gait change waits, at most half a cycle, until it cuts no step in flight.
+the feet; a gait change waits, at most half a cycle, until it cuts no step in flight. A slower gait is only taken once the body has slowed down: stopping from a
+trot, it trots until it is slow enough to walk.
 
 **Its legs collide.** A collider carried by the node where a segment starts, or by a child of that node outside the
 chain, follows the leg: model it along the segment's Y axis. It adds no mass, and the foot carries only through the

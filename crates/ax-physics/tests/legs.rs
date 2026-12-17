@@ -822,7 +822,15 @@ fn t401_un_pied_pose_ne_glisse_pas_au_pas_au_trot_ni_au_changement() {
     let mut avant = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
     let mut pire: f32 = 0.0;
     let mut saut: f32 = 0.0;
-    for (gaz, secondes) in [(PAS, 3.0), (1.0, 3.0), (PAS, 3.0), (0.0, 2.0)] {
+    // Le pas, le trot, le retour au pas, l'arrêt depuis le pas ; puis le trot et l'arrêt depuis le trot (le film).
+    for (gaz, secondes) in [
+        (PAS, 3.0),
+        (1.0, 3.0),
+        (PAS, 3.0),
+        (0.0, 2.0),
+        (1.0, 3.0),
+        (0.0, 2.0),
+    ] {
         conduire(&mut world, gaz, 0.0);
         for _ in 0..(secondes / TICK) as u32 {
             world.advance(TICK);
@@ -839,4 +847,47 @@ fn t401_un_pied_pose_ne_glisse_pas_au_pas_au_trot_ni_au_changement() {
     assert!(pire < 1.0e-3, "un pied posé a glissé de {pire} m");
     // Ni posé ni en vol, un pied ne saute : en vol, mesuré à 0,093 m par tick au plus ; le saut était de 0,3 à 0,65 m.
     assert!(saut < 0.15, "un pied a sauté de {saut} m en un tick");
+}
+
+/// T-401, le parcours du film des marcheurs : pas, virage au pas, trot, arrêt depuis le trot, la marche déclarée
+/// d'abord comme au quadrupède d'exemple. L'arrêt se joue à chaque tick d'un cycle de trot : le film a vu un pied posé
+/// lâcher quand l'arrêt tombait à un moment du cycle que l'essai, arrêté ailleurs, ne voyait pas.
+#[test]
+fn t401_le_parcours_du_film_ne_fait_glisser_aucun_pied_pose() {
+    let mut legs = pattes(false);
+    legs.gaits.reverse();
+    let cycle = (legs.gaits[1].period / TICK).round() as u32;
+    for decalage in 0..cycle {
+        let mut world = monde();
+        dalle(&mut world, -80.0, 80.0, 0.0, 0.8);
+        let mut m = Marcheur::quadrupede(legs.clone());
+        m.balance = Some(equilibre());
+        m.poser(&mut world, Vec3::new(0.0, HAUTEUR, 0.0));
+        avancer(&mut world, 2.5);
+        let mut avant = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+        let mut pire: f32 = 0.0;
+        let trot = 3.5 + decalage as f32 * TICK;
+        for (gaz, volant, secondes) in [
+            (0.35, 0.0, 9.0),
+            (0.35, 1.0, 4.0),
+            (1.0, 0.0, trot),
+            (0.0, 0.0, 1.5),
+        ] {
+            conduire(&mut world, gaz, volant);
+            for _ in 0..(secondes / TICK).round() as u32 {
+                world.advance(TICK);
+                let pieds = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+                for (a, b) in avant.iter().zip(&pieds) {
+                    if a.stance && a.on_ground && b.stance && b.on_ground {
+                        pire = pire.max((b.foot - a.foot).length());
+                    }
+                }
+                avant = pieds;
+            }
+        }
+        assert!(
+            pire < 1.0e-3,
+            "arrêt {decalage} ticks plus tard : un pied posé a glissé de {pire} m"
+        );
+    }
 }

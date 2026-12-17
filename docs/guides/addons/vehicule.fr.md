@@ -587,7 +587,8 @@ portée horizontale d'une patte est `√(L² − h²)`, `L` sa longueur tendue e
 foulée d'une allure vaut sa vitesse maximale fois `duty` fois `period`. Gardez la foulée sous deux fois la portée,
 avec de la marge : le quadrupède d'exemple a 0,57 bloc de portée pour 0,75 de foulée. Au départ et au changement
 d'allure, le cycle reprend à la phase qui va aux pieds ; un changement d'allure attend, au plus un demi-cycle, de ne
-couper aucun pas en vol.
+couper aucun pas en vol. Une allure plus lente ne se prend qu'une fois le corps ralenti : à l'arrêt depuis le trot, il
+trotte jusqu'à ce qu'il aille assez lentement pour marcher.
 
 **Ses jambes touchent.** Un collider porté par le node où commence un segment, ou par un enfant de ce node hors de la
 chaîne, suit la jambe : modelez-le le long de l'axe Y du segment. Il ne pèse rien de plus, et le pied ne porte que par
