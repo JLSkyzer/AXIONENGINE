@@ -1464,6 +1464,9 @@
                   "type": "number",
                   "minimum": -1,
                   "maximum": 1
+                },
+                "label": {
+                  "type": "string"
                 }
               },
               "required": [

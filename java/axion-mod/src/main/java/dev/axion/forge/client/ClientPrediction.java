@@ -1086,6 +1086,13 @@ public final class ClientPrediction {
         return values;
     }
 
+    /** {@return les regards de la trame prédite ; vide sans sièges compilés} */
+    private static float[] predictedGazes(VehicleInput input) {
+        dev.axion.definition.Seating seating = vehicle.declaredSeating();
+        return seating == null ? new float[0]
+                : SeatAim.gazes(seating.seats(), localSeat(vehicle), input.gaze(), vehicle.receivedReadings());
+    }
+
     /**
      * Les contrôleurs du véhicule prédit, pour un tick (ADR-168 D6, ADR-167 D9) : sur l'état du début du tick, après
      * l'entrée ; leurs écritures vont aux variables prédites, leurs modificateurs aux paramètres prédits, leurs couples
@@ -1139,8 +1146,8 @@ public final class ClientPrediction {
                 dev.axion.render.ProceduralTracks.worldTime(level.getDayTime()),
                 level.getBrightness(net.minecraft.world.level.LightLayer.SKY, at), level.getRainLevel(1f),
                 vehicle.socketReadings(), localSeat(vehicle), vehicle.sensorState())
-                // ADR-208 D4 : le regard du siège prédit est celui de l'entrée de ce pas.
-                .withGazes(SeatAim.gazes(localSeat(vehicle), vehicle.declaredSeat(localSeat(vehicle)), input.gaze()))
+                // ADR-208 D4 : le regard du siège prédit est celui de l'entrée de ce pas ; les autres, reçus du serveur.
+                .withGazes(predictedGazes(input))
                 .withParameters(() -> dev.axion.render.ProceduralTracks.ParameterValues.of(
                         vehicle.predictedParameters(values)))
                 .withMotion(ClientPrediction::predictedMotion, resultBefore != null ? java.util.Map.of()

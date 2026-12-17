@@ -1,0 +1,143 @@
+{
+  "schema": 14,
+  "asset": "axion:models/example/control_post.glb",
+  "kind": "rigid_object",
+  "physics": {
+    "mass": 400.0,
+    "center_of_mass": [
+      0.0,
+      0.15,
+      0.0
+    ],
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "poste",
+      "root_node": "poste"
+    }
+  ],
+  "variables": {
+    "levage": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "persist": true,
+      "write": "seat"
+    }
+  },
+  "seats": [
+    {
+      "name": "operateur",
+      "node": "siege",
+      "exit_offsets": [
+        [
+          -1.9,
+          0.0,
+          0.6
+        ],
+        [
+          1.9,
+          0.0,
+          0.6
+        ]
+      ],
+      "look": true,
+      "axes": [
+        {
+          "name": "levier",
+          "variable": "levage",
+          "mode": "progressive",
+          "rate": 0.5,
+          "detents": [
+            0.0,
+            0.25,
+            0.5,
+            0.75,
+            1.0
+          ],
+          "up": 1,
+          "down": 2,
+          "label": "axion.example.control_post.levier"
+        }
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "poste",
+      "action": "sit",
+      "seat": "operateur"
+    }
+  ],
+  "procedural": [
+    {
+      "node": "levier",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "var.levage",
+      "map": [
+        [
+          0.0,
+          0.7
+        ],
+        [
+          1.0,
+          -0.7
+        ]
+      ]
+    },
+    {
+      "node": "charge",
+      "channel": "translation",
+      "axis": "y",
+      "source": "var.levage",
+      "scale": 1.1
+    },
+    {
+      "node": "lampe",
+      "channel": "emissive",
+      "source": "var.levage"
+    },
+    {
+      "node": "tourelle",
+      "channel": "rotation",
+      "axis": "y",
+      "source": "seat.operateur.look_yaw",
+      "scale": -1.0
+    },
+    {
+      "node": "canon",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "seat.operateur.look_pitch",
+      "clamp": [
+        -0.45,
+        0.8
+      ]
+    }
+  ],
+  "dashboard": {
+    "default": false,
+    "seats": [
+      "operateur"
+    ],
+    "gauges": [
+      {
+        "name": "levage",
+        "kind": "bar",
+        "source": "var.levage",
+        "min": 0,
+        "max": 1,
+        "label": "axion.example.control_post.levier",
+        "anchor": "bottom_left"
+      }
+    ]
+  }
+}

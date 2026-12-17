@@ -387,6 +387,22 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmAxes {
+            // ADR-208, cloture (FilmDesAxes) : le poste de manoeuvre d'exemple — le levier a crans monte et lache, la
+            // tourelle qui suit le regard —, puis un vehicule a manette des gaz.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-axes')
+            property 'axion.film', 'axes'
+            property 'axion.souris.libre', 'true'
+            property 'axion.content.examples', 'true'
+            // La fiche locale a manette du modele de Killian, hors du depot, si elle est la ; le vehicule d'essai a
+            // levier sinon.
+            def local = rootProject.file('local/contenu/axion/definitions/local/charger_axes.json').exists()
+            property 'axion.film.definition', local ? 'axion:local/charger_axes' : 'axion:test/vehicule_levier'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmLuge {
             // Le film de la luge a reaction d'exemple (FilmDeLaLuge, ADR-204 tranche 2) : monter au clic, pousser, la
             // flamme qui suit thruster.tuyere.ratio, freiner par la poussee inverse jusqu'a l'arret.
@@ -972,6 +988,22 @@ tasks.matching { it.name == 'runFilmSansRoue' }.configureEach {
         delete rootProject.file('.runs/film-sans-roue/saves/axion-film-sans-roue')
         delete fileTree(rootProject.file('.runs/film-sans-roue/axion-film'))
         delete rootProject.file('.runs/film-sans-roue/axion/world')
+    }
+}
+
+// Le film des entrees de pilotage (FilmDesAxes), de meme ; en francais, comme la personne qui le regarde.
+tasks.matching { it.name == 'runFilmAxes' }.configureEach {
+    standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
+    doFirst {
+        def dossier = rootProject.file('.runs/film-axes')
+        clientSilencieux(dossier)
+        def options = new File(dossier, 'options.txt')
+        def lignes = options.readLines('UTF-8').findAll { !it.startsWith('lang:') }
+        lignes << 'lang:fr_fr'
+        options.setText(lignes.collect { it + System.lineSeparator() }.join(''), 'UTF-8')
+        delete new File(dossier, 'saves/axion-film-axes')
+        delete fileTree(new File(dossier, 'axion-film'))
+        delete new File(dossier, 'axion/world')
     }
 }
 

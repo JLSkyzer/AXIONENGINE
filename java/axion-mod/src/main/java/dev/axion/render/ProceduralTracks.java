@@ -1437,7 +1437,8 @@ public final class ProceduralTracks {
 
     /**
      * Les sources que le serveur envoie chez les autres clients (ADR-204 D6) : celles que lisent les pistes, leurs
-     * portes, les poids pilotés et les jauges de la definition, et qu'un client ne peut pas calculer sur ce que les
+     * portes, les poids pilotés et les jauges de la definition, et les regards que lisent les commandes de ses
+     * propulseurs (ADR-208) ; parmi elles, celles qu'un client ne peut pas calculer sur ce que les
      * snapshots portent déjà — le contact avec le monde, l'immersion, la vitesse d'un corps autre que le corps racine,
      * la position, la vitesse, la force et le couple d'un joint. Dans l'ordre de leur première lecture, sans doublon,
      * {@link #MAX_READINGS} au plus.
@@ -1466,6 +1467,18 @@ public final class ProceduralTracks {
             for (JsonElement gauge : gauges) {
                 if (gauge instanceof JsonObject declared) {
                     names.add(text(declared, "source"));
+                }
+            }
+        }
+        // Un propulseur peut suivre le regard d'un siège : le conducteur prédit sa poussée sans le calculer lui-même.
+        if (root.get("propulsion") instanceof JsonObject propulsion
+                && propulsion.get("thrusters") instanceof JsonArray thrusters) {
+            for (JsonElement entry : thrusters) {
+                if (entry instanceof JsonObject declared) {
+                    Source kind = kind(text(declared, "command"));
+                    if (kind == Source.SEAT_LOOK_YAW || kind == Source.SEAT_LOOK_PITCH) {
+                        names.add(text(declared, "command"));
+                    }
                 }
             }
         }

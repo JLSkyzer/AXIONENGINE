@@ -531,16 +531,42 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
      * @param down la commande qui le fait descendre, de 1 à 16 ; 0 sans
      * @param source le mouvement de souris qu'il suit à la place des commandes (ADR-208 D4), {@code null} sans
      * @param sensitivity unités de position par degré de vue ; négative, elle inverse ; 0 sans {@code source}
+     * @param label la clé de langue qui le nomme au siège, {@code null} pour son nom
      */
     public record Axis(String name, Control target, int variable, AxisMode mode, double min, double max,
             double neutral, double rate, double returnRate, double[] detents, int up, int down, Mouse source,
-            double sensitivity) {
+            double sensitivity, String label) {
 
         /** Copie les crans. */
         public Axis {
             java.util.Objects.requireNonNull(name, "name");
             java.util.Objects.requireNonNull(mode, "mode");
             detents = detents.clone();
+        }
+
+        /**
+         * Un axe sans libellé.
+         *
+         * @param name son nom
+         * @param target l'entrée qu'il mène, {@code null} pour une variable
+         * @param variable le rang de sa variable
+         * @param mode son mode
+         * @param min sa borne basse
+         * @param max sa borne haute
+         * @param neutral sa position au repos
+         * @param rate sa vitesse
+         * @param returnRate sa vitesse de retour
+         * @param detents ses crans
+         * @param up la commande qui monte
+         * @param down la commande qui descend
+         * @param source le mouvement de souris qu'il suit, {@code null} sans
+         * @param sensitivity ses unités par degré de vue
+         */
+        public Axis(String name, Control target, int variable, AxisMode mode, double min, double max,
+                double neutral, double rate, double returnRate, double[] detents, int up, int down, Mouse source,
+                double sensitivity) {
+            this(name, target, variable, mode, min, max, neutral, rate, returnRate, detents, up, down, source,
+                    sensitivity, null);
         }
 
         /**
@@ -1301,7 +1327,7 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
                 AxisMode.of(text(declared, "mode")), bounds.min(), bounds.max(), bounds.neutral(),
                 number(declared, "rate"), number(declared, "return_rate"), detents,
                 (int) number(declared, "up"), (int) number(declared, "down"), Mouse.of(text(declared, "source")),
-                number(declared, "sensitivity"));
+                number(declared, "sensitivity"), text(declared, "label"));
     }
 
     private static double number(JsonObject object, String key) {

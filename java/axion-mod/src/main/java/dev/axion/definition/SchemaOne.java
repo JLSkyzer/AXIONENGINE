@@ -832,6 +832,8 @@ final class SchemaOne {
                 // ADR-208 D4 : ou la souris, à la place des commandes, et ses unités par degré de vue.
                 .opt("source", oneOf("mouse_x", "mouse_y"))
                 .opt("sensitivity", position)
+                // Sa clé de langue : la ligne du siège la montre à la place du nom.
+                .opt("label", text())
                 .build();
     }
 

@@ -409,6 +409,7 @@ ce que la touche vaut à l'instant. Une manette des gaz, un treuil, un volet ([A
 | `axes[]` | Sans déclaration | Ce que c'est |
 |---|---|---|
 | `name` | obligatoire | unique dans la definition ; `input.<nom>` le lit |
+| `label` | le nom | la **clé de traduction** qui le nomme au siège, à écrire dans `assets/<ns>/lang/` |
 | `target` **ou** `variable` | l'un des deux | une entrée du véhicule (`throttle`, `brake`, `steer`, `clutch`, `handbrake`, `pitch`, `roll`, `yaw`), ou une variable `float` que ce siège peut écrire |
 | `mode` | obligatoire | `direct` : la borne tant que la commande est tenue, le neutre sinon ; `progressive` : avance et **reste** ; `return` : avance, puis revient au neutre |
 | `up`, `down` | au moins l'une, sauf avec `source` | la commande (1 à 16) qui fait monter, celle qui fait descendre |
@@ -433,8 +434,8 @@ ce que la touche vaut à l'instant. Une manette des gaz, un treuil, un volet ([A
 - Les axes d'un passager qui visent une entrée du véhicule sont lisibles mais sans effet sur lui, comme ses `controls`.
 
 Les axes se pilotent avec les touches des commandes (`G`, `H`, … ; les commandes 9 à 16 sont à affecter par le joueur).
-En prenant le siège, le joueur lit la touche qui monte et celle qui descend de chaque axe, avec son nom
-(`G / H : gaz`). Pour inverser un axe chez lui, il échange ces deux touches dans les options ; pour l'inverser chez tout
+En prenant le siège, le joueur lit la touche qui monte et celle qui descend de chaque axe, avec son libellé
+(`G / H : Manette des gaz`) ou, sans `label`, son nom. Pour inverser un axe chez lui, il échange ces deux touches dans les options ; pour l'inverser chez tout
 le monde, la definition échange `up` et `down`.
 
 **Le client du conducteur les prédit** : la position avance chez lui au moment où l'entrée part, d'un pas par entrée comme
@@ -470,6 +471,72 @@ l'occupant regarde, ou se mènent à la souris.
 - Le conducteur les prédit comme ses autres axes. Ni le regard ni la souris ne réveillent un véhicule.
 - Si la souris ne monte plus la vue d'un siège, c'est qu'on s'y est assis en regardant le ciel ou le sol : relever la vue
   au regard libre.
+
+### Un exemple complet : le poste de manœuvre
+
+`axion:example/control_post` réunit les deux : un siège, devant à sa droite un levier à cinq crans, devant à gauche une
+charge qui monte sur un mât avec le levier, et plus loin une tourelle qui suit le regard. Ses fichiers sont dans le JAR et dans le dépôt
+(`content/examples/axion/`) ; `tools/assets/exemple_poste.py` écrit son modèle. Pour l'essayer : `examples = true` dans
+`[content]` de `axion-common.toml`, puis `/axion spawn axion:example/control_post ^ ^1 ^4`, un clic droit sur le socle
+(le siège regarde vers le nord), `G` pour monter le levier, `H` pour le descendre.
+
+**Le modèle** (GLB, avant en `-Z`). Une piste tourne autour de **l'origine** de son node : le pivot se place dans le
+modèle, pas dans la definition.
+
+| Node | Origine | Contenu |
+|---|---|---|
+| `poste` (racine) | au sol, au centre | le socle, le bâti, le siège ; ses colliders `auto_box` en enfants |
+| `siege` (vide) | sur l'assise | où l'occupant est posé |
+| `levier` | son pivot | la tige et le pommeau, au-dessus |
+| `charge` | sa position basse | le bloc qui monte |
+| `tourelle` | sur son axe vertical | la tête ; l'enfant `canon` |
+| `canon` | à sa culasse | le tube vers `-Z` ; l'enfant `lampe` |
+
+**La definition** :
+
+```json
+{
+  "schema": 14,
+  "asset": "axion:models/example/control_post.glb",
+  "kind": "rigid_object",
+  "physics": { "mass": 400.0, "center_of_mass": [0.0, 0.15, 0.0], "collision_group": "assembly",
+               "collides_with": ["world", "assembly", "entity_proxy", "debris"] },
+  "bodies": [ { "name": "poste", "root_node": "poste" } ],
+  "variables": { "levage": { "type": "float", "min": 0, "max": 1, "persist": true, "write": "seat" } },
+  "seats": [
+    { "name": "operateur", "node": "siege", "look": true,
+      "exit_offsets": [[-1.9, 0.0, 0.6], [1.9, 0.0, 0.6]],
+      "axes": [ { "name": "levier", "variable": "levage", "mode": "progressive", "rate": 0.5,
+                  "detents": [0.0, 0.25, 0.5, 0.75, 1.0], "up": 1, "down": 2,
+                  "label": "axion.example.control_post.levier" } ] }
+  ],
+  "interaction": [ { "node": "poste", "action": "sit", "seat": "operateur" } ],
+  "procedural": [
+    { "node": "levier", "channel": "rotation", "axis": "x", "source": "var.levage", "map": [[0.0, 0.7], [1.0, -0.7]] },
+    { "node": "charge", "channel": "translation", "axis": "y", "source": "var.levage", "scale": 1.1 },
+    { "node": "lampe", "channel": "emissive", "source": "var.levage" },
+    { "node": "tourelle", "channel": "rotation", "axis": "y", "source": "seat.operateur.look_yaw", "scale": -1.0 },
+    { "node": "canon", "channel": "rotation", "axis": "x", "source": "seat.operateur.look_pitch",
+      "clamp": [-0.45, 0.8] }
+  ],
+  "dashboard": { "default": false, "seats": ["operateur"],
+                 "gauges": [ { "name": "levage", "kind": "bar", "source": "var.levage", "min": 0, "max": 1,
+                               "label": "axion.example.control_post.levier", "anchor": "bottom_left" } ] }
+}
+```
+
+Ce qu'il faut en retenir :
+
+- Le levier **mène une variable** : sa position est la variable, que la charge, la lampe et la jauge lisent. Pour une
+  manette des gaz, remplace `"variable": "levage"` par `"target": "throttle"` : le moteur crée la variable.
+- `detents` contient aussi les bornes : relâcher et reprendre la commande fait passer d'un cran au suivant.
+- La tourelle ne passe par aucun axe : sa piste lit le regard. Pour la mener à la souris et la laisser où on l'a mise,
+  donne au siège un axe `"source": "mouse_x"` sur une variable et fais lire cette variable à la piste.
+- Le siège n'est pas `driver` : un siège conducteur affiche le tableau de bord du véhicule (vitesse, rapport, régime),
+  qui n'a rien à dire ici. `dashboard` nomme alors le siège qui voit la jauge et coupe le tableau par défaut.
+- La clé `axion.example.control_post.levier` se traduit dans `assets/<ns>/lang/fr_fr.json` et `en_us.json`.
+- Ce poste n'est pas un véhicule : rien ne s'y prédit, le levier et la charge bougent chez l'opérateur quand le serveur
+  les a avancés. La tourelle, elle, suit son regard dès l'image.
 
 ### Tangage, roulis, lacet
 
@@ -511,7 +578,7 @@ les pose par `DriverInput` (neuf valeurs ; le constructeur à six valeurs les la
 | Descendre | s'accroupir |
 
 Toutes sont réassignables (catégorie « AXION ENGINE » des contrôles). Quand il prend un siège, le joueur lit une fois
-`touche : libellé` pour chaque liaison, puis `touche / touche : nom` pour chaque axe.
+`touche : libellé` pour chaque liaison, puis `touche / touche : libellé` (ou le nom) pour chaque axe.
 
 ### Monter à bord
 

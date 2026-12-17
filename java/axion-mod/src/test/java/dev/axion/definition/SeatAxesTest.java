@@ -3,6 +3,7 @@ package dev.axion.definition;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -161,6 +162,16 @@ class SeatAxesTest {
                 .toList());
         assertEquals(0b10000, seating.seats().get(0).commandMask());
         assertFalse(seating.seats().get(1).takesInput());
+    }
+
+    @Test
+    @DisplayName("ADR-208, clôture : un axe dit son libellé, une clé de langue ; sans lui il n'en a pas")
+    void libelle() {
+        JsonObject root = document();
+        axe(root, 0, 0).addProperty("label", "mymod.axis.gaz");
+        Seating seating = compile(root);
+        assertEquals("mymod.axis.gaz", seating.seats().get(0).axes().get(0).label());
+        assertNull(seating.seats().get(0).axes().get(1).label());
     }
 
     @Test

@@ -26,8 +26,8 @@ public final class ExemplesGameTests {
     private static final double DESSUS_DALLE = 2.0;
 
     private static final List<String> EXEMPLES = List.of("axion:example/barrier", "axion:example/buggy",
-            "axion:example/crate", "axion:example/flag", "axion:example/gearbox", "axion:example/jet_sled",
-            "axion:example/winch_rope");
+            "axion:example/control_post", "axion:example/crate", "axion:example/flag", "axion:example/gearbox",
+            "axion:example/jet_sled", "axion:example/winch_rope");
 
     private ExemplesGameTests() {}
 
@@ -121,6 +121,63 @@ public final class ExemplesGameTests {
                             definition + " : au siège conducteur");
                     joueur.stopRiding();
                 })
+                .thenSucceed();
+    }
+
+    /**
+     * T-637 (ADR-208, clôture) : le poste de manœuvre d'exemple, par les gestes du joueur — il le monte au clic ; la
+     * commande 1 tenue arrête le levier sur son premier cran, relâchée puis reprise elle le mène au suivant, et il y
+     * reste ; son regard est la source que suit la tourelle.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 400)
+    public static void leLevierEtLaTourelleDuPoste(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity poste = AssembliesDeTest.poser(helper, "axion:example/control_post",
+                new Vec3(4.5, DESSUS_DALLE + 0.05, 4.5), new float[] {0f, 0f, 0f, 1f});
+        Assembly api = AxionApi.get().assemblies().byEntity(poste).orElseThrow();
+        ServerPlayer joueur = SiegesGameTests.joueur(helper, "poste");
+        dev.axion.seat.Gaze vise = dev.axion.seat.Gaze.look(60, 20);
+        dev.axion.seat.VehicleInput monte = new dev.axion.seat.VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 1)
+                .withGaze(vise);
+        dev.axion.seat.VehicleInput lache = dev.axion.seat.VehicleInput.NONE.withGaze(vise);
+        // Le client d'un joueur envoie son entrée à chaque tick.
+        dev.axion.seat.VehicleInput[] tenue = {null};
+        helper.onEachTick(() -> {
+            if (tenue[0] != null && joueur.getVehicle() == poste) {
+                helper.assertTrue(poste.receiveInput(joueur, 0, tenue[0]) == null, "l'entrée est reçue");
+            }
+        });
+        int rang = 0;
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(poste.hasPhysicalBounds() && poste.seatingKnown(),
+                        "le poste est simulé"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    InteractionResult resultat = SiegesGameTests.cliquer(poste, joueur, 0.52f, 0.4f, -0.05f);
+                    helper.assertTrue(resultat == InteractionResult.CONSUME, "le clic n'assoit pas : " + resultat);
+                    helper.assertTrue(joueur.getVehicle() == poste && poste.seatOf(joueur) == 0, "au siège");
+                    tenue[0] = monte;
+                })
+                .thenIdle(30)
+                .thenExecute(() -> {
+                    helper.assertTrue(Math.abs(poste.variables().get(rang) - 0.25) < 1e-6,
+                            "tenue, elle s'arrête sur le premier cran : " + poste.variables().get(rang));
+                    tenue[0] = lache;
+                })
+                .thenIdle(5)
+                .thenExecute(() -> tenue[0] = monte)
+                .thenIdle(30)
+                .thenExecute(() -> {
+                    helper.assertTrue(Math.abs(poste.variables().get(rang) - 0.5) < 1e-6,
+                            "reprise, elle va au suivant : " + poste.variables().get(rang));
+                    helper.assertTrue(Math.abs(api.source("seat.operateur.look_yaw") - Math.PI / 3) < 1e-3,
+                            "la tourelle suit ce regard : " + api.source("seat.operateur.look_yaw"));
+                    tenue[0] = null;
+                    joueur.stopRiding();
+                })
+                .thenIdle(10)
+                .thenExecute(() -> helper.assertTrue(Math.abs(poste.variables().get(rang) - 0.5) < 1e-6,
+                        "quitté, le levier reste où on l'a laissé : " + poste.variables().get(rang)))
                 .thenSucceed();
     }
 

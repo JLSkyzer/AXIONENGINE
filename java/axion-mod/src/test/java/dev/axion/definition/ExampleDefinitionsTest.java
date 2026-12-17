@@ -114,9 +114,9 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les sept definitions de démonstration (R-1790). */
+    /** Les huit definitions de démonstration (R-1790). */
     private static final List<String> EXEMPLES =
-            List.of("barrier", "buggy", "crate", "flag", "gearbox", "jet_sled", "winch_rope");
+            List.of("barrier", "buggy", "control_post", "crate", "flag", "gearbox", "jet_sled", "winch_rope");
 
     @Test
     @DisplayName("ADR-160 D7, Présentation : chaque libellé d'un exemple est une clé, traduite en français et en anglais")
@@ -290,5 +290,20 @@ class ExampleDefinitionsTest {
         assertEquals(List.of("tuyere", "lacet"), Thrusters.names(racine));
         assertTrue(Thrusters.vehicle(racine) && !racine.has("wheels"), "un véhicule sans roue");
         assertEquals(java.util.Arrays.asList(null, "vehicle.steer"), Thrusters.commands(racine));
+    }
+
+    @Test
+    @DisplayName("T-637 : axion:example/control_post — un levier à cinq crans et une tourelle qui suit le regard")
+    void t637PosteDeManoeuvre() throws IOException, DefinitionException {
+        verifie("control_post", AssemblyKind.RIGID_OBJECT);
+        JsonObject racine = JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/control_post.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject siege = racine.getAsJsonArray("seats").get(0).getAsJsonObject();
+        assertTrue(siege.get("look").getAsBoolean(), "le siège demande le regard");
+        JsonObject levier = siege.getAsJsonArray("axes").get(0).getAsJsonObject();
+        assertEquals(5, levier.getAsJsonArray("detents").size());
+        assertEquals("axion.example.control_post.levier", levier.get("label").getAsString());
+        assertEquals(List.of("seat.operateur.look_yaw", "seat.operateur.look_pitch"),
+                dev.axion.render.ProceduralTracks.replicated(racine), "les autres clients voient la tourelle tourner");
     }
 }

@@ -192,6 +192,7 @@
   "item.axion.vehicle.unavailable": "Véhicule indisponible (%s)",
   "itemGroup.axion.vehicles": "Véhicules AXION",
   "axion.example.buggy.name": "Buggy d'exemple",
+  "axion.example.control_post.levier": "Levier de levage",
   "axion.example.jet_sled.poussee": "Poussée",
   "axion.example.jet_sled.kerosene": "Kérosène",
   "axion.vehicle.axion.example.jet_sled": "Luge à réaction d'exemple",

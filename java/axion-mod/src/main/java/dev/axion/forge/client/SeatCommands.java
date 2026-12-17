@@ -51,8 +51,9 @@ final class SeatCommands {
     }
 
     /**
-     * {@return la ligne du siège : « touche : libellé » par commande, puis « touche / touche : nom » par axe, ou
-     * « souris : nom », séparés ; la touche du regard libre suit s'il y a un axe à la souris}
+     * {@return la ligne du siège : « touche : libellé » par commande, puis « touche / touche : libellé » par axe, ou
+     * « souris : libellé » — le nom de l'axe sans libellé —, séparés ; la touche du regard libre suit s'il y a un axe à
+     * la souris}
      *
      * @param bindings les commandes liées
      * @param axes les axes
@@ -85,7 +86,9 @@ final class SeatCommands {
             if (axis.down() > 0) {
                 line.append(key.apply(axis.down()));
             }
-            line.append(" : ").append(axis.name());
+            line.append(" : ").append(axis.label() != null
+                    ? Component.translatable(axis.label())
+                    : Component.literal(axis.name()));
         }
         if (mouse) {
             separate(line).append(freeLook).append(" : ").append(Component.translatable("key.axion.free_look"));

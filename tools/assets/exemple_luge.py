@@ -41,6 +41,10 @@ SIEGE = (0.0, 0.5, 0.2)
 class Luge(base.Glb):
     """Le GLB de la luge : des nodes vides en plus des maillages."""
 
+    #: Les matériaux du modèle et le script qui le génère, qu'un autre exemple remplace.
+    materiaux = MATERIAUX
+    generateur = "AXION tools/assets/exemple_luge.py"
+
     def node(self, nom, translation=None, mesh=None, enfants=None, extras=None):
         noeud = {"name": nom}
         if translation is not None:
@@ -75,9 +79,9 @@ class Luge(base.Glb):
         # Les matériaux de la luge, et l'émission de la flamme : le canal emissive des pistes la module.
         longueur = int.from_bytes(donnees[12:16], "little")
         document = json.loads(donnees[20:20 + longueur])
-        document["asset"]["generator"] = "AXION tools/assets/exemple_luge.py"
+        document["asset"]["generator"] = self.generateur
         materiaux = []
-        for nom, couleur, metal, rugosite, emission in MATERIAUX:
+        for nom, couleur, metal, rugosite, emission in self.materiaux:
             materiau = {"name": nom, "pbrMetallicRoughness": {
                 "baseColorFactor": couleur, "metallicFactor": metal, "roughnessFactor": rugosite}}
             if emission is not None:

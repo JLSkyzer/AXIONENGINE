@@ -164,6 +164,20 @@ class SeatLookSchemaTest {
     }
 
     @Test
+    @DisplayName("ADR-208, clôture : un regard que lit une commande de propulseur se réplique, la prédiction le lit")
+    void regardLuParUnPropulseur() {
+        JsonObject root = JsonParser.parseString("""
+                { "schema": 14, "seats": [ { "name": "pilote" }, { "name": "tireur", "look": true } ],
+                  "propulsion": { "thrusters": [
+                    { "name": "braque", "command": "seat.tireur.look_yaw" },
+                    { "name": "pousse", "command": "vehicle.throttle" },
+                    { "name": "muet" } ] } }
+                """).getAsJsonObject();
+        assertEquals(java.util.List.of("seat.tireur.look_yaw"),
+                dev.axion.render.ProceduralTracks.replicated(root));
+    }
+
+    @Test
     @DisplayName("T-451 : le regard d'un siège qui ne le demande pas est refusé, le siège nommé")
     void regardNonDemande() {
         JsonObject root = document();

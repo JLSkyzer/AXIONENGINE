@@ -6,6 +6,8 @@ import dev.axion.forge.AxionEntity;
 import dev.axion.seat.Gaze;
 import dev.axion.seat.HeldMouse;
 import dev.axion.seat.SeatPlacement;
+import java.util.List;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 
@@ -106,6 +108,35 @@ final class SeatAim {
             return new float[0];
         }
         return gazes(assembly.seatOf(player), assembly.declaredSeat(assembly.seatOf(player)), look);
+    }
+
+    /**
+     * {@return les regards d'une trame prédite : celui du siège prédit, et pour les autres sièges qui le demandent la
+     * dernière lecture reçue du serveur} Sans elle, la prédiction d'une commande qui lit le regard d'un passager le
+     * lirait nul dès son deuxième pas.
+     *
+     * @param seats les sièges de l'assembly
+     * @param rank le rang du siège prédit
+     * @param own son regard
+     * @param received les lectures reçues, par nom de source
+     */
+    static float[] gazes(List<Seating.Seat> seats, int rank, Gaze own, Map<String, Float> received) {
+        if (seats.stream().noneMatch(Seating.Seat::look)) {
+            return new float[0];
+        }
+        float[] gazes = new float[2 * seats.size()];
+        java.util.Arrays.fill(gazes, Float.NaN);
+        for (int at = 0; at < seats.size(); at++) {
+            Seating.Seat seat = seats.get(at);
+            if (!seat.look()) {
+                continue;
+            }
+            Float yaw = received.get("seat." + seat.name() + ".look_yaw");
+            Float pitch = received.get("seat." + seat.name() + ".look_pitch");
+            gazes[2 * at] = at == rank ? own.yawRadians() : yaw != null ? yaw : Float.NaN;
+            gazes[2 * at + 1] = at == rank ? own.pitchRadians() : pitch != null ? pitch : Float.NaN;
+        }
+        return gazes;
     }
 
     /**

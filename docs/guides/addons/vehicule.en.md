@@ -407,6 +407,7 @@ the key is worth right now. A throttle lever, a winch, a flap ([ADR-208](../../d
 | `axes[]` | When absent | What it is |
 |---|---|---|
 | `name` | required | unique in the definition; `input.<name>` reads it |
+| `label` | the name | the **translation key** naming it at the seat, to write in `assets/<ns>/lang/` |
 | `target` **or** `variable` | one of the two | a vehicle input (`throttle`, `brake`, `steer`, `clutch`, `handbrake`, `pitch`, `roll`, `yaw`), or a `float` variable this seat may write |
 | `mode` | required | `direct`: the bound while the command is held, neutral otherwise; `progressive`: moves and **stays**; `return`: moves, then comes back to neutral |
 | `up`, `down` | at least one, unless `source` | the command (1 to 16) that raises it, the one that lowers it |
@@ -431,7 +432,8 @@ the key is worth right now. A throttle lever, a winch, a flap ([ADR-208](../../d
 - A passenger's axes that target a vehicle input can be read but have no effect on it, like their `controls`.
 
 Axes are driven with the command keys (`G`, `H`, …; commands 9 to 16 are for the player to bind). When taking the seat,
-the player reads the key that raises each axis and the one that lowers it, with its name (`G / H : gaz`). To invert an
+the player reads the key that raises each axis and the one that lowers it, with its label (`G / H : Throttle lever`) or,
+without `label`, its name. To invert an
 axis for themselves, they swap those two keys in the options; to invert it for everyone, the definition swaps `up` and
 `down`.
 
@@ -468,6 +470,72 @@ occupant looks, or is driven by the mouse.
 - The driver's client predicts them like the other axes. Neither gaze nor mouse wakes a vehicle.
 - If the mouse no longer raises or lowers a seat's view, the player sat down while looking at the sky or the ground:
   level the view with free look.
+
+### A complete example: the operator post
+
+`axion:example/control_post` puts both together: a seat, a five-notch lever front right, a load that climbs a mast with
+the lever front left, and farther ahead a turret that follows the gaze. Its files are in the JAR and in the repository
+(`content/examples/axion/`); `tools/assets/exemple_poste.py` writes its model. To try it: `examples = true` under
+`[content]` in `axion-common.toml`, then `/axion spawn axion:example/control_post ^ ^1 ^4`, right-click the base (the
+seat faces north), `G` to raise the lever, `H` to lower it.
+
+**The model** (GLB, front toward `-Z`). A track turns about **the origin** of its node: the pivot is placed in the model,
+not in the definition.
+
+| Node | Origin | Content |
+|---|---|---|
+| `poste` (root) | on the ground, centred | base, frame, seat; its `auto_box` colliders as children |
+| `siege` (empty) | on the seat pan | where the occupant sits |
+| `levier` | its pivot | rod and knob, above it |
+| `charge` | its low position | the block that climbs |
+| `tourelle` | on its vertical axis | the head; the child `canon` |
+| `canon` | at its breech | the barrel toward `-Z`; the child `lampe` |
+
+**The definition**:
+
+```json
+{
+  "schema": 14,
+  "asset": "axion:models/example/control_post.glb",
+  "kind": "rigid_object",
+  "physics": { "mass": 400.0, "center_of_mass": [0.0, 0.15, 0.0], "collision_group": "assembly",
+               "collides_with": ["world", "assembly", "entity_proxy", "debris"] },
+  "bodies": [ { "name": "poste", "root_node": "poste" } ],
+  "variables": { "levage": { "type": "float", "min": 0, "max": 1, "persist": true, "write": "seat" } },
+  "seats": [
+    { "name": "operateur", "node": "siege", "look": true,
+      "exit_offsets": [[-1.9, 0.0, 0.6], [1.9, 0.0, 0.6]],
+      "axes": [ { "name": "levier", "variable": "levage", "mode": "progressive", "rate": 0.5,
+                  "detents": [0.0, 0.25, 0.5, 0.75, 1.0], "up": 1, "down": 2,
+                  "label": "axion.example.control_post.levier" } ] }
+  ],
+  "interaction": [ { "node": "poste", "action": "sit", "seat": "operateur" } ],
+  "procedural": [
+    { "node": "levier", "channel": "rotation", "axis": "x", "source": "var.levage", "map": [[0.0, 0.7], [1.0, -0.7]] },
+    { "node": "charge", "channel": "translation", "axis": "y", "source": "var.levage", "scale": 1.1 },
+    { "node": "lampe", "channel": "emissive", "source": "var.levage" },
+    { "node": "tourelle", "channel": "rotation", "axis": "y", "source": "seat.operateur.look_yaw", "scale": -1.0 },
+    { "node": "canon", "channel": "rotation", "axis": "x", "source": "seat.operateur.look_pitch",
+      "clamp": [-0.45, 0.8] }
+  ],
+  "dashboard": { "default": false, "seats": ["operateur"],
+                 "gauges": [ { "name": "levage", "kind": "bar", "source": "var.levage", "min": 0, "max": 1,
+                               "label": "axion.example.control_post.levier", "anchor": "bottom_left" } ] }
+}
+```
+
+What to take from it:
+
+- The lever **drives a variable**: its position is the variable, which the load, the lamp and the gauge read. For a
+  throttle lever, replace `"variable": "levage"` with `"target": "throttle"`: the engine creates the variable.
+- `detents` includes the bounds: release the command and press again to go from one notch to the next.
+- The turret goes through no axis: its track reads the gaze. To drive it with the mouse and leave it where it was put,
+  give the seat an axis `"source": "mouse_x"` on a variable and let the track read that variable.
+- The seat is not `driver`: a driver seat shows the vehicle dashboard (speed, gear, rpm), which has nothing to say here.
+  `dashboard` therefore names the seat that sees the gauge and turns the default panel off.
+- The key `axion.example.control_post.levier` is translated in `assets/<ns>/lang/fr_fr.json` and `en_us.json`.
+- This post is not a vehicle: nothing is predicted there, the lever and the load move on the operator's screen once the
+  server has moved them. The turret follows the gaze from the very frame.
 
 ### Pitch, roll, yaw
 
@@ -509,7 +577,7 @@ values; the six-value constructor leaves them at zero).
 | Get off | sneak |
 
 All can be rebound ("AXION ENGINE" category of the controls). When taking a seat, the player reads `key : label` once for
-each binding, then `key / key : name` for each axis.
+each binding, then `key / key : label` (or the name) for each axis.
 
 ### Getting in
 

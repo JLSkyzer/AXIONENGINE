@@ -27,6 +27,16 @@ class SeatCommandsTest {
     }
 
     @Test
+    @DisplayName("ADR-208, clôture : un axe qui a un libellé se dit dans la langue du joueur, pas par son nom")
+    void libelle() {
+        Seating.Axis gaz = new Seating.Axis("gaz", null, 0, Seating.AxisMode.PROGRESSIVE, -1, 1, 0, 1, 0,
+                new double[0], 1, 2, null, 0.0, "demo.axe.gaz");
+        Component ligne = SeatCommands.line(List.of(), List.of(gaz), commande -> Component.literal("T" + commande),
+                Component.literal("Alt"));
+        assertEquals("T1 / T2 : demo.axe.gaz", ligne.getString());
+    }
+
+    @Test
     @DisplayName("un siège sans commande liée annonce ses axes")
     void axesSeuls() {
         Component ligne = SeatCommands.line(List.of(), List.of(axe("gaz", 1, 2)),

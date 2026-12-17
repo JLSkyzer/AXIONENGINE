@@ -5972,6 +5972,17 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code seats[].axes[].label}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis label(String value) {
+            values.put("label", Objects.requireNonNull(value, "label"));
+            return this;
+        }
+
+        /**
          * {@code seats[].axes[].max} : au moins -1 ; au plus 1.
          *
          * @param value la valeur

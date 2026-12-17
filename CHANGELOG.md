@@ -12,8 +12,15 @@ Definition of Done (PARTIE 37.3).
 
 - Le bloc d'état du plus gros véhicule à propulseurs n'est plus refusé côté Java (la borne oubliait les 16
   propulseurs).
+- Un propulseur dont la `command` lit le regard d'un autre siège poussait à zéro chez le conducteur qui le prédit.
 
 ### Ajoute
+
+Clôture d'ADR-208 (amendement A115) :
+
+- **Nom d'un axe traduisible** : `seats[].axes[].label`, clé de langue affichée à la montée à la place du nom.
+- **Exemple livré** `axion:example/control_post` : un siège, un levier à cinq crans qui mène une charge, une tourelle qui
+  suit le regard (R-1790 : huit exemples).
 
 Regard et souris, tranche 4 d'ADR-208 (amendement A114, CAP-81) :
 

@@ -4703,7 +4703,7 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
         trajectoires au millième) ; vert sur le PC fixe (275/275). Le serveur de GameTests ne cadence pas ses ticks : l'échec
         tient 3600 ticks en 13 à 16 s. Le message d'échec dit désormais où la lancée s'est arrêtée, depuis quel tick, si elle
         dort, le palier et le nombre de grappes : **lire ce message au prochain rouge** avant toute autre instrumentation.
-  - [ ] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17)
+  - [x] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17) — clos le 2026-12-17
     · [ADR-208](../docs/decisions/ADR-208.md) **accepté** le 2026-12-17 sur l'accord général (Q1 à Q4 recommandées) ;
       cinq tranches : (1) schéma 14 et axes au serveur, (2) pitch/roll/yaw et 16 commandes (ABI, protocole), (3) client et
       prédiction, (4) regard et souris, (5) clôture
@@ -4713,7 +4713,13 @@ du monde), précisions de CAP-01 à 04, 07, 11, 18 et 27, six axes de plus à la
     · **tranche 3 faite** le 2026-12-17 (A113, T-449 ; 276 GameTests ; essai à client distant `prediction.py --levier` à
       100 ms par sens : réussi, aucune correction). Choix à ratifier : nez en haut, droite vers le bas, lacet à droite ;
       pavé numérique 2/8, 4/6, 7/9
-    · **tranche 4 faite** le 2026-12-17 (regard et souris, AXION-28, sans Mixin, A114). Reste : tranche 5 (clôture)
+    · **tranche 4 faite** le 2026-12-17 (regard et souris, AXION-28, sans Mixin, A114)
+    · **tranche 5 faite** le 2026-12-17 (grille D7, `axes[].label`, propulseur lisant un regard, exemple
+      `axion:example/control_post`, guides, film ; A115, T-637)
+    · **à proposer à Killian** (ADR-208, Clôture point 3) : un registre de l'API pour qu'un mod alimente un axe depuis un
+      périphérique du client (manette de jeu, manche, volant) — la liste des sources d'un axe est fermée (ADR-160 D5)
+    · non essayé à la clôture : un véhicule mené au levier qui remorque ; coût (temps, octets) non mesuré ; `--levier` non
+      rejoué depuis la clôture
     · à traiter après le chantier 3 : les êtres vivants sont des murs de masse infinie (un cheval fait pivoter un
       véhicule, mesuré le 2026-12-17) — leur donner une masse finie tirée du volume (nouvel ADR, amende ADR-178 D6)
   - [ ] 4. assiette vue (CAP-80)
