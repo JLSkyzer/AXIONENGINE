@@ -52,7 +52,9 @@ enum NameCategory {
     CAMERA("vue", true),
     /** Jauge du tableau de bord, {@code dashboard.gauges[].name} (ADR-170). */
     GAUGE("jauge", true),
-    /** Charge portée, {@code loads[].name} (schéma 15, ADR-217 D7). */
+    /** Chenille, {@code vehicle.tracks.list[].name} (schéma 17, ADR-217 D1). */
+    TRACK("chenille", true),
+    /** Charge portée, {@code loads[].name} (schéma 17, ADR-217 D7). */
     LOAD("charge", true),
     /** Node de l'asset. */
     NODE("node", false),

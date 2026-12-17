@@ -88,7 +88,7 @@ class BalanceTest {
     @Test
     @DisplayName("ADR-215 : DEFN 9 — l'en-tête le dit au rang 174, l'enregistrement de 32 octets termine la section")
     void section() throws DefinitionException {
-        assertEquals(9, DefinitionEncoder.VERSION);
+        assertEquals(10, DefinitionEncoder.VERSION, "10 depuis les chenilles (ADR-217), la section véhicule inchangée");
         assertEquals(32, VehicleSpec.BALANCE_BYTES);
         Definition sans = lire(moto(16, ROUES));
         Definition avec = lire(moto(16, ROUES + ", "

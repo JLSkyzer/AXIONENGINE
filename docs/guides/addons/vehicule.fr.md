@@ -284,6 +284,39 @@ sous 9,81, le véhicule serait posé en butée. Le rayon part de l'attache et de
     Une liste (`drive_wheels`, `steered_wheels`) l'emporte sur les drapeaux des roues ; un drapeau qui la contredit fait
     refuser la definition. Choisis l'un ou l'autre.
 
+### Les chenilles
+
+Au `schema: 17` ([ADR-217](../../decisions/ADR-217.md)), un véhicule roule sur des chenilles au lieu de roues, ou avec
+elles. Chacune nomme ses nodes — barbotin, tendeur, galets — et le moteur fait le reste :
+
+```json
+"vehicle": { "tracks": {
+  "steering": { "mode": "differential", "max_torque": 6000, "pivot": true, "pivot_speed": 1.0 },
+  "list": [
+    { "name": "gauche", "sprocket": { "node": "barbotin_g", "radius": 0.3 },
+      "idler": { "node": "tendeur_g", "radius": 0.3 },
+      "road_wheels": [ { "node": "galet_g1", "radius": 0.25, "suspension": { "stiffness": 30 } },
+                       { "node": "galet_g2", "radius": 0.25 }, { "node": "galet_g3", "radius": 0.25 } ],
+      "inertia": 20, "tire": "mymod:tire/acier", "samples_per_gap": 1 },
+    { "name": "droite", "…": "de même, de l'autre côté" }
+  ] } }
+```
+
+- **La bande** est menée par le groupe motopropulseur comme une roue motrice (rayon du barbotin, `inertia` de la bande
+  en kg·m²) ; `brakes` — pédale et frein à main — tient les barbotins. `"driven": false` laisse une chenille libre.
+- **Le contact** : un rayon sous chaque galet, avec la suspension du galet (comme une roue), et `samples_per_gap`
+  rayons entre deux galets (0 à 4) ; deux rayons sur les rampes du barbotin et du tendeur, vers l'extérieur, qui font
+  monter une marche. Les colliders sous un galet sont retirés : ses rayons en tiennent lieu. Une chenille tient sur un
+  seul corps.
+- **La direction** : `differential` fait tourner en poussant un côté plus vite que l'autre ; avec `pivot`, `steer` seul
+  fait tourner l'engin sur place à l'arrêt, les bandes en sens opposés (écart `pivot_speed` en m/s). `clutch_brake`
+  débraye et freine le côté intérieur : l'engin tourne autour de la chenille arrêtée, sans pivoter. Sans moteur qui
+  tourne, rien ne tourne.
+- Huit chenilles au plus, seize galets chacune ; roues et chenilles ensemble, trente-deux au plus.
+
+Pas encore : la bande dessinée qui défile et ses maillons (le rendu, tranche 4), les sources `track.*`, le couple d'une
+chenille par un contrôleur.
+
 ## 4. Le moteur, la boîte, le différentiel
 
 Un véhicule à moteur déclare `powertrain` ; une remorque ne le déclare pas. Il lui faut au moins une roue motrice.

@@ -271,7 +271,7 @@ schéma 9) :
 ### Charges portées
 
 Ce que le jeu représente autrement que par un corps — la terre d'un godet, le contenu d'une benne, un inventaire — ne
-pèse rien tant qu'on ne le déclare pas ([ADR-217](../decisions/ADR-217.md), `schema: 15`). Une assembly posée dans une
+pèse rien tant qu'on ne le déclare pas ([ADR-217](../decisions/ADR-217.md), `schema: 17`). Une assembly posée dans une
 benne pèse déjà par ses contacts, et un joueur porté par sa masse de joueur ; un item, lui, n'a pas de corps et ne pèse
 rien. Une **charge portée** se déclare sur un node, pour toute definition, véhicule ou non :
 
@@ -295,10 +295,12 @@ rien. Une **charge portée** se déclare sur un node, pour toute definition, vé
   talonne. Le paramètre `mass`, lui, garde son sens : un véhicule réglé plus lourd garde son assiette.
 - Chaque changement réveille l'assembly ; revenue à zéro, la masse est celle d'avant, au bit près.
 - La masse que l'API tient se sauve avec l'assembly, par nom de charge (`axion:loads`) ; `migrations[].rename.loads`
-  la suit.
-
-Pas encore là : le réglage `load.<nom>.max_mass`, les sources `load.<nom>.mass` et `level`, et la prédiction chez le
-client — un client qui conduit un véhicule chargé le pèse à vide, et le serveur le corrige.
+  la suit, et le réglage de la charge avec elle.
+- La masse pleine se **règle par instance**, comme les autres [paramètres](addons/regler.fr.md) : `load.<nom>.max_mass`,
+  en kg. Le niveau est alors la masse sur cette masse pleine réglée.
+- Les **sources** `load.<nom>.mass` (kg) et `load.<nom>.level` (0 à 1) se lisent partout où une source se nomme —
+  pistes, jauges, contrôleurs —, au serveur comme chez chaque joueur : le serveur annonce la masse de chaque charge.
+- Le conducteur d'un véhicule chargé le prédit chargé : son monde prédit pose les mêmes charges que le serveur.
 
 ### Échelle d'une definition
 

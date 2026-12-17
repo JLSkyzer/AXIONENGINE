@@ -342,6 +342,8 @@ public record Tuning(List<Parameter> parameters, List<Declared> declared, List<S
         }
         // ADR-188 D5 : le rapport de chaque couplage.
         Couplings.parameters(root, found);
+        // ADR-217 D7 : la masse pleine de chaque charge portée.
+        Loads.parameters(root, found);
         List<String> controllers = controllers(root);
         for (VehicleExtensions.Parameter parameter : extensions.parametersFor(controllers)) {
             found.add(parameter.tuning());

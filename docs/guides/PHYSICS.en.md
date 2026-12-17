@@ -269,7 +269,7 @@ A **coupling** ties two already-declared joints together and imposes a speed rat
 ### Carried loads
 
 What the game represents other than as a body — the earth in a bucket, the contents of a dump body, an inventory —
-weighs nothing until it is declared ([ADR-217](../decisions/ADR-217.md), `schema: 15`). An assembly lying in a dump body
+weighs nothing until it is declared ([ADR-217](../decisions/ADR-217.md), `schema: 17`). An assembly lying in a dump body
 already weighs through its contacts, and a carried player through its player mass; an item has no body and weighs
 nothing. A **carried load** is declared on a node, for any definition, vehicle or not:
 
@@ -293,10 +293,12 @@ nothing. A **carried load** is declared on a node, for any definition, vehicle o
   out. The `mass` parameter keeps its meaning: a vehicle tuned heavier keeps its ride height.
 - Every change wakes the assembly; back at zero, the mass is the one from before, bit for bit.
 - The mass the API holds is saved with the assembly, by load name (`axion:loads`); `migrations[].rename.loads` follows
-  it.
-
-Not there yet: the `load.<name>.max_mass` setting, the `load.<name>.mass` and `level` sources, and client prediction — a
-client driving a loaded vehicle weighs it empty, and the server corrects it.
+  it, and the load's setting with it.
+- The full mass is **tuned per instance**, like the other [parameters](addons/regler.en.md): `load.<name>.max_mass`, in
+  kg. The level is then the mass over that tuned full mass.
+- The `load.<name>.mass` (kg) and `load.<name>.level` (0 to 1) **sources** can be read wherever a source is named —
+  tracks, gauges, controllers —, on the server and on every player: the server announces each load's mass.
+- The driver of a loaded vehicle predicts it loaded: their predicted world carries the same loads as the server.
 
 ### Scale of a definition
 

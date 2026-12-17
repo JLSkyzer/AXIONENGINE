@@ -133,6 +133,8 @@ pub(crate) struct CompiledVehicle {
     pub surfaces: Vec<SurfaceMount>,
     /// Le montage de chaque propulseur, dans l'ordre de `desc.thrusters` (ADR-204 D3).
     pub thrusters: Vec<ThrusterMount>,
+    /// Ses chenilles, montées sur leur corps, et leur direction (ADR-217, tranche 3).
+    pub tracks: Option<(Vec<ax_physics::TrackSpec>, ax_physics::TrackSteering)>,
 }
 
 /// Le refus d'une definition.
@@ -340,10 +342,21 @@ fn prune_wheel_colliders(
     resolved: &[Option<u32>],
 ) -> Option<(Vec<NodeDesc>, Vec<ColliderDesc>, usize)> {
     let vehicle = definition.vehicle.as_ref()?;
-    // Les parents précèdent leurs enfants : une passe suffit.
+    // Les parents précèdent leurs enfants : une passe suffit. ADR-217 D2 : les échantillons d'un galet tiennent lieu de
+    // ses colliders, comme le rayon d'une roue.
     let mut in_wheel = vec![false; asset.nodes.len()];
-    for wheel in &vehicle.wheels {
-        if let Some(node) = resolved[wheel.node as usize] {
+    let road_wheels = definition
+        .tracks
+        .iter()
+        .flat_map(|tracks| tracks.tracks.iter())
+        .flat_map(|track| track.road_wheels.iter().map(|wheel| wheel.node));
+    for reference in vehicle
+        .wheels
+        .iter()
+        .map(|wheel| wheel.node)
+        .chain(road_wheels)
+    {
+        if let Some(node) = resolved[reference as usize] {
             in_wheel[node as usize] = true;
         }
     }
@@ -447,6 +460,10 @@ fn with_vehicle(
             axis: axis.normalize(),
         });
     }
+    let tracks = match &definition.tracks {
+        Some(declared) => Some(track_mounts(declared, &compiled, resolved)?),
+        None => None,
+    };
     if removed > 0 {
         compiled.warnings.push(format!(
             "{removed} collider(s) du sous-arbre des roues retiré(s) : le rayon de la roue en tient \
@@ -461,8 +478,97 @@ fn with_vehicle(
         mounts,
         surfaces,
         thrusters,
+        tracks,
     });
     Ok(compiled)
+}
+
+/// ADR-217 D1 : chaque chenille montée sur le corps qui porte ses nodes, chacun à sa pose de repos dans ce corps. Une
+/// chenille tient sur un seul corps ; un node qu'une échelle non uniforme sépare de son corps est refusé.
+fn track_mounts(
+    declared: &ax_model::dm::tracks::TracksDesc,
+    compiled: &CompiledDefinition,
+    resolved: &[Option<u32>],
+) -> Result<(Vec<ax_physics::TrackSpec>, ax_physics::TrackSteering), Refusal> {
+    use ax_model::dm::tracks::{track_flags, track_steering};
+    let mut specs = Vec::with_capacity(declared.tracks.len());
+    for track in &declared.tracks {
+        let mut body = None;
+        let mut place = |reference: u32| -> Result<Vec3, Refusal> {
+            let node = resolved[reference as usize].expect("référence NODE résolue");
+            let anatomy = compiled.anatomy[node as usize];
+            if anatomy.body == NONE_U32 {
+                return Err(Refusal::invalid(
+                    Some(reference),
+                    "une échelle non uniforme sépare ce node de chenille de son corps",
+                ));
+            }
+            match body {
+                Some(rank) if rank != anatomy.body => Err(Refusal::invalid(
+                    Some(reference),
+                    "une chenille tient sur un seul corps : ce node est sur un autre (ADR-217 D1)",
+                )),
+                _ => {
+                    body = Some(anatomy.body);
+                    Ok(Vec3::from_array(anatomy.translation))
+                }
+            }
+        };
+        let sprocket = place(track.sprocket_node)?;
+        let idler = place(track.idler_node)?;
+        let mut road_wheels = Vec::with_capacity(track.road_wheels.len());
+        for wheel in &track.road_wheels {
+            road_wheels.push(ax_physics::RoadWheel {
+                center: place(wheel.node)?,
+                radius: wheel.radius,
+                suspension: wheel.suspension,
+            });
+        }
+        let t = &track.tire;
+        specs.push(ax_physics::TrackSpec {
+            body: body.unwrap_or(0) as usize,
+            sprocket: ax_physics::Roller {
+                center: sprocket,
+                radius: track.sprocket_radius,
+            },
+            idler: ax_physics::Roller {
+                center: idler,
+                radius: track.idler_radius,
+            },
+            road_wheels,
+            samples_per_gap: track.samples_per_gap,
+            ramps: true,
+            inertia: track.inertia,
+            tire: ax_model::dm::vehicle::WheelDesc {
+                node: 0,
+                flags: 0,
+                axle: NONE_U16,
+                radius: track.sprocket_radius,
+                width: 0.0,
+                mass: 1.0,
+                suspension: track.road_wheels[0].suspension,
+                mu_long: t.mu_long,
+                mu_lat: t.mu_lat,
+                long: t.long,
+                lat: t.lat,
+                wear_rate: 0.0,
+                wear_grip_loss: 0.0,
+                wet_grip: t.wet_grip,
+            },
+            driven: track.flags & track_flags::DRIVEN != 0,
+        });
+    }
+    let steering = ax_physics::TrackSteering {
+        mode: if declared.mode == track_steering::CLUTCH_BRAKE {
+            ax_physics::TrackSteeringMode::ClutchBrake
+        } else {
+            ax_physics::TrackSteeringMode::Differential
+        },
+        max_torque: declared.max_torque,
+        pivot: declared.pivot,
+        pivot_speed: declared.pivot_speed,
+    };
+    Ok((specs, steering))
 }
 
 /// ADR-215 : un véhicule à équilibre penché jusqu'à `max_lean` autour du contact de ses roues, posé comme le modèle le
@@ -899,6 +1005,7 @@ mod tests {
             couplings: Vec::new(),
             parts: Vec::new(),
             vehicle: None,
+            tracks: None,
         }
     }
 
@@ -1072,6 +1179,103 @@ mod tests {
         )
         .expect("compilée");
         assert!(sans.warnings.is_empty());
+    }
+
+    /// Une chenille dont le barbotin, le tendeur et deux galets sont les références 0 à 3.
+    fn chenilles() -> ax_model::dm::tracks::TracksDesc {
+        use ax_model::dm::tracks::{RoadWheelDesc, TrackDesc, TrackTire, TracksDesc};
+        use ax_model::dm::vehicle::{SuspensionDesc, TireCurve};
+        let courbe = TireCurve {
+            peak_slip: 0.12,
+            peak_value: 1.0,
+            tail_slip: 0.5,
+            tail_value: 0.75,
+        };
+        let galet = |node| RoadWheelDesc {
+            node,
+            radius: 0.25,
+            suspension: SuspensionDesc {
+                rest_length: 0.3,
+                max_travel: 0.25,
+                stiffness: 30.0,
+                damping_compression: 2.3,
+                damping_rebound: 2.8,
+                max_force: 60_000.0,
+                anti_roll: 0.0,
+            },
+        };
+        TracksDesc {
+            mode: 0,
+            pivot: true,
+            max_torque: 6000.0,
+            pivot_speed: 1.0,
+            tracks: vec![TrackDesc {
+                sprocket_node: 0,
+                sprocket_radius: 0.3,
+                idler_node: 1,
+                idler_radius: 0.3,
+                inertia: 20.0,
+                samples_per_gap: 1,
+                flags: 1,
+                tire: TrackTire {
+                    mu_long: 1.0,
+                    mu_lat: 0.6,
+                    long: courbe,
+                    lat: courbe,
+                    wet_grip: 1.0,
+                },
+                road_wheels: vec![galet(2), galet(3)],
+            }],
+        }
+    }
+
+    #[test]
+    fn adr217_la_chenille_est_montee_sur_son_corps_et_ses_galets_perdent_leurs_colliders() {
+        // Le barbotin et le tendeur gardent leur collider ; celui d'un galet part, ses échantillons en tiennent lieu.
+        let nodes = vec![
+            node("base", NO_PARENT, 0.0, 0),
+            node("barbotin", 0, 2.0, NONE_U32),
+            node("tendeur", 0, -2.0, NONE_U32),
+            node("galet_1", 0, 1.0, 1),
+            node("galet_2", 0, -1.0, NONE_U32),
+        ];
+        let colliders = vec![boite(), boite()];
+        let mut d = definition(vec![
+            nommer("barbotin"),
+            nommer("tendeur"),
+            nommer("galet_1"),
+            nommer("galet_2"),
+        ]);
+        let mut sans_roue = vehicule(0);
+        sans_roue.wheels.clear();
+        d.vehicle = Some(sans_roue);
+        d.tracks = Some(chenilles());
+        let compilee = compile(&d, &asset(&nodes, &colliders)).expect("compilée");
+        assert_eq!(
+            compilee.bodies[0].colliders.len(),
+            1,
+            "le collider du galet est parti"
+        );
+        let (specs, direction) = compilee
+            .vehicle
+            .expect("véhicule")
+            .tracks
+            .expect("chenilles");
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].body, 0);
+        assert_eq!(specs[0].sprocket.center, Vec3::new(2.0, 0.0, 0.0));
+        assert_eq!(specs[0].idler.center, Vec3::new(-2.0, 0.0, 0.0));
+        assert_eq!(
+            specs[0]
+                .road_wheels
+                .iter()
+                .map(|w| w.center.x)
+                .collect::<Vec<_>>(),
+            vec![1.0, -1.0]
+        );
+        assert!(specs[0].driven && specs[0].ramps);
+        assert_eq!(direction.mode, ax_physics::TrackSteeringMode::Differential);
+        assert!(direction.pivot);
     }
 
     #[test]

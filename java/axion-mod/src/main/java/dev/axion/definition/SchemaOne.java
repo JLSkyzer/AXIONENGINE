@@ -102,6 +102,8 @@ final class SchemaOne {
             named("motor", NameCategory.MOTOR, "rpm", "power").since(8),
             // ADR-204 D5 : au schéma 12, la poussée et le niveau d'un propulseur nommé.
             named("thruster", NameCategory.THRUSTER, "thrust", "ratio").since(12),
+            // ADR-217 D7 : au schéma 17, la masse et le niveau d'une charge portée nommée.
+            named("load", NameCategory.LOAD, "mass", "level").since(DefinitionRegistry.SCHEMA_SEVENTEEN),
             fixed("transmission", "gear", "shifting"),
             named("wheel", NameCategory.WHEEL, "spin_angle", "steer_angle", "compression",
                     "slip_long", "slip_lat", "on_ground", "damage", "wear").late("wear"),
@@ -214,6 +216,9 @@ final class SchemaOne {
     /** Le schéma 16 (ADR-209 D4, ADR-211, ADR-215) : le 15, les poses, la catégorie, la vitesse, les deux-roues. */
     static final SchemaNode ROOT_SIXTEEN = root(16);
 
+    /** Le schéma 17 (ADR-217) : les charges portées et les chenilles. */
+    static final SchemaNode ROOT_SEVENTEEN = root(17);
+
 
     private SchemaOne() {}
 
@@ -224,6 +229,7 @@ final class SchemaOne {
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 17 -> ROOT_SEVENTEEN;
             case 16 -> ROOT_SIXTEEN;
             case 15 -> ROOT_FIFTEEN;
             case 14 -> ROOT_FOURTEEN;
@@ -300,7 +306,7 @@ final class SchemaOne {
                     .opt("subtype", new Text(new TextRule.Word()))
                     .build());
         }
-        if (version >= DefinitionRegistry.SCHEMA_FIFTEEN) {
+        if (version >= DefinitionRegistry.SCHEMA_SEVENTEEN) {
             // ADR-217 D7 : seize charges portées au plus, chacune sur un node ; ses côtés et la réplication de la variable
             // qui donne son niveau se jugent avec la definition (Loads.check).
             root.opt("loads", cap(obj()
@@ -424,6 +430,48 @@ final class SchemaOne {
                         .req("rest_speed", new Num(0, VehicleSpec.BALANCE_MAX_REST_SPEED, false, false))
                         .opt("parked", oneOf("upright", "free"))
                         .opt("rider_pitch_torque", new Num(0, VehicleSpec.BALANCE_MAX_TORQUE, false, false))
+                        .build());
+            }
+            if (version >= DefinitionRegistry.SCHEMA_SEVENTEEN) {
+                // ADR-217 D1, D4 : huit chenilles au plus, chacune sur ses nodes, et leur direction ; qu'elles soient sur
+                // un véhicule se juge avec la definition (Tracks.check). Le tracé et la bande dessinés viennent avec le
+                // rendu (tranche 4).
+                SchemaNode positive = new Num(0, Tracks.MAX_TORQUE, true, false);
+                SchemaNode roller = obj()
+                        .req("node", refers(NameCategory.NODE))
+                        .req("radius", new Num(0, 16, true, false))
+                        .build();
+                vehicle.opt("tracks", obj()
+                        .opt("steering", obj()
+                                .req("mode", oneOf("differential", "clutch_brake"))
+                                .req("max_torque", new Num(0, Tracks.MAX_TORQUE, false, false))
+                                .opt("pivot", bool())
+                                .opt("pivot_speed", new Num(0, 100, false, false))
+                                .build())
+                        .req("list", new Arr(obj()
+                                .req("name", declares(NameCategory.TRACK))
+                                // Obligatoires tous trois, jugés par Tracks.check : le générateur du builder n'écrit un
+                                // objet ou une liste d'objets que facultatif.
+                                .opt("sprocket", roller)
+                                .opt("idler", roller)
+                                .opt("road_wheels", new Arr(obj()
+                                        .req("node", refers(NameCategory.NODE))
+                                        .req("radius", new Num(0, 16, true, false))
+                                        .opt("suspension", obj()
+                                                .opt("rest_length", number())
+                                                .opt("max_travel", number())
+                                                .opt("stiffness", number())
+                                                .opt("damping_compression", number())
+                                                .opt("damping_rebound", number())
+                                                .opt("max_force", number())
+                                                .opt("anti_roll", number())
+                                                .build())
+                                        .build(), 2, Tracks.MAX_ROAD_WHEELS, false))
+                                .req("inertia", positive)
+                                .opt("tire", id())
+                                .opt("samples_per_gap", new Num(0, Tracks.MAX_SAMPLES_PER_GAP, false, false))
+                                .opt("driven", bool())
+                                .build(), 1, Tracks.MAX, false))
                         .build());
             }
             root.opt("vehicle", vehicle.build());

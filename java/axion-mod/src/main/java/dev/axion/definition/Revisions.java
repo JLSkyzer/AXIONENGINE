@@ -24,7 +24,7 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
 
     /**
      * Ce qu'une migration renomme, dans l'ordre de la documentation ; {@code stores} au schéma 8 (ADR-182 D6),
-     * {@code thrusters} au schéma 12 (ADR-204 D2, CAP-38), {@code loads} au schéma 15 (ADR-217 D7).
+     * {@code thrusters} au schéma 12 (ADR-204 D2, CAP-38), {@code loads} au schéma 17 (ADR-217 D7).
      */
     public static final List<String> KINDS =
             List.of("nodes", "joints", "variables", "seats", "sockets", "parameters", "stores", "thrusters", "loads");
@@ -35,7 +35,7 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
      * @param version le schéma
      */
     static List<String> kinds(int version) {
-        return version >= DefinitionRegistry.SCHEMA_FIFTEEN ? KINDS
+        return version >= DefinitionRegistry.SCHEMA_SEVENTEEN ? KINDS
                 : version >= DefinitionRegistry.SCHEMA_TWELVE ? KINDS.subList(0, KINDS.size() - 1)
                 : version >= 8 ? KINDS.subList(0, KINDS.size() - 2) : KINDS.subList(0, KINDS.size() - 3);
     }
@@ -116,6 +116,7 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
                     }
                 }
                 carryThrusterParameters(renames);
+                carryLoadParameters(renames);
                 migrations.add(new Migration(from.getAsInt(), renames));
             }
         }
@@ -129,6 +130,20 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
             });
         }
         return new Revisions(revision, migrations, replaces);
+    }
+
+    /**
+     * Le réglage d'une charge porte son nom ({@code load.<nom>.max_mass}) : il la suit quand {@code loads} la renomme
+     * (ADR-217 D7, CAP-38), où un renommage déclaré dans {@code parameters} l'emporte.
+     */
+    private static void carryLoadParameters(Map<String, Map<String, String>> renames) {
+        Map<String, String> loads = renames.getOrDefault("loads", Map.of());
+        if (loads.isEmpty()) {
+            return;
+        }
+        Map<String, String> parameters = new LinkedHashMap<>(renames.getOrDefault("parameters", Map.of()));
+        loads.forEach((from, to) -> parameters.putIfAbsent(Parameters.loadMaxMass(from), Parameters.loadMaxMass(to)));
+        renames.put("parameters", parameters);
     }
 
     /**

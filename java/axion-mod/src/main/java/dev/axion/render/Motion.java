@@ -30,10 +30,12 @@ import java.util.List;
  *     rafales n'y comptant pas
  * @param fallen l'équilibre a lâché (ADR-215 D5) : 1 tombé, 0 debout, {@code NaN} inconnu ou sans équilibre
  * @param leanTarget l'inclinaison de consigne de l'équilibre, en radians (ADR-215 D7) ; {@code NaN} inconnue
+ * @param loads la masse de chaque charge portée, en kg, dans l'ordre de {@code loads} de la definition (ADR-217 D7) ;
+ *     vide inconnue
  */
 public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid,
         dev.axion.physics.EnvironmentTable.Resolved environment, long environmentTick, float fallen,
-        float leanTarget) {
+        float leanTarget, float[] loads) {
 
     /** Rien de connu. */
     public static final Motion NONE = new Motion(List.of(), List.of(), Float.NaN, Float.NaN);
@@ -42,6 +44,48 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
     public Motion {
         bodies = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(bodies));
         joints = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(joints));
+        loads = loads.clone();
+    }
+
+    /**
+     * Un mouvement sans charge connue.
+     *
+     * @param bodies chaque corps
+     * @param joints chaque joint
+     * @param anyGround contact d'un corps
+     * @param anyFluid immersion d'un corps
+     * @param environment l'environnement de la dimension
+     * @param environmentTick le tick du serveur
+     * @param fallen l'équilibre a lâché
+     * @param leanTarget l'inclinaison de consigne
+     */
+    public Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid,
+            dev.axion.physics.EnvironmentTable.Resolved environment, long environmentTick, float fallen,
+            float leanTarget) {
+        this(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, new float[0]);
+    }
+
+    @Override
+    public float[] loads() {
+        return loads.clone();
+    }
+
+    /**
+     * {@return ce mouvement, avec la masse de chaque charge portée (ADR-217 D7)}
+     *
+     * @param masses la masse de chaque charge, en kg, dans l'ordre de la definition ; vide inconnue
+     */
+    public Motion withLoads(float[] masses) {
+        return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, masses);
+    }
+
+    /**
+     * {@return la masse de la charge de ce rang, en kg ; {@code NaN} inconnue}
+     *
+     * @param rank son rang dans {@code loads} de la definition
+     */
+    public double load(int rank) {
+        return rank >= 0 && rank < loads.length ? loads[rank] : Double.NaN;
     }
 
     /**
@@ -72,7 +116,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      * @param tick le tick du serveur de cette trame ; négatif inconnu
      */
     public Motion withEnvironment(dev.axion.physics.EnvironmentTable.Resolved value, long tick) {
-        return new Motion(bodies, joints, anyGround, anyFluid, value, tick, fallen, leanTarget);
+        return new Motion(bodies, joints, anyGround, anyFluid, value, tick, fallen, leanTarget, loads);
     }
 
     /**
@@ -104,7 +148,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
             return this;
         }
         return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick,
-                (report.flags() & dev.axion.physics.VehicleReport.FALLEN) != 0 ? 1f : 0f, report.leanTarget());
+                (report.flags() & dev.axion.physics.VehicleReport.FALLEN) != 0 ? 1f : 0f, report.leanTarget(), loads);
     }
 
     /**

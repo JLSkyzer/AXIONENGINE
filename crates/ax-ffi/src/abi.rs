@@ -56,7 +56,8 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
-/// 63 depuis les charges portées (ADR-217 D7, CAP-34) : opcode `SET_LOADS`, `LoadEntry` de 48 octets.
+/// 63 depuis les charges portées et les chenilles (ADR-217, CAP-34, CAP-61) : opcode `SET_LOADS`, `LoadEntry` de 48
+/// octets ; `DEFN` 10 et sa section chenilles ; le bloc d'état 11, la vitesse des bandes.
 /// 62 depuis la pile du 2026-12-17 : la vitesse maximale réglable (ADR-211 D6, CAP-107), opcode `SET_SPEED_LIMIT`
 /// (39) de 16 octets ; et les vitesses imposées par l'API (ADR-211 D10, CAP-114), opcode `SET_ASSEMBLY_VELOCITY`
 /// (40) de 40 octets ; la masse et l'inertie se lisent par `axion_assembly_mass`.
@@ -2399,6 +2400,10 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
             &vehicle.thrusters,
             groups,
         );
+        // ADR-217 : ses chenilles, que la compilation a montées et jugées.
+        if let Some((specs, steering)) = vehicle.tracks {
+            physics.attach_tracks(header.dimension, header.handle, specs, steering);
+        }
         // ADR-198 D2 : le moteur du corps précédent tournait ; le corps neuf ne relance pas son démarreur.
         if header.flags & create_assembly_flags::ENGINE_RUNNING != 0 {
             physics.start_vehicle_engine(header.handle);

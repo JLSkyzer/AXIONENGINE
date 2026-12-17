@@ -568,7 +568,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         int rank = loadRank(name);
         dev.axion.definition.Loads.Load load = declaredLoads.get(rank);
         Double held = heldLoads.get(name);
-        return held != null ? Math.min(held, load.maxMass()) : loadLevels[rank] * load.maxMass();
+        double max = effectiveMaxMass(load);
+        return held != null ? Math.min(held, max) : loadLevels[rank] * max;
     }
 
     /**
@@ -578,7 +579,19 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @throws IllegalArgumentException si la definition ne la déclare pas
      */
     public double loadMaxMass(String name) {
-        return declaredLoads().get(loadRank(name)).maxMass();
+        return effectiveMaxMass(declaredLoads().get(loadRank(name)));
+    }
+
+    /** {@return la masse pleine d'une charge : son paramètre {@code load.<nom>.max_mass} réglé, sinon la definition} */
+    private double effectiveMaxMass(dev.axion.definition.Loads.Load load) {
+        dev.axion.entity.AssemblyParameters tuned = parameters();
+        if (tuned != null) {
+            int index = tuned.tuning().indexOf(dev.axion.api.assembly.Parameters.loadMaxMass(load.name()));
+            if (index >= 0) {
+                return tuned.value(index);
+            }
+        }
+        return load.maxMass();
     }
 
     /**
@@ -612,26 +625,25 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /**
      * {@return les charges que le corps doit porter à ce tick, celles de masse nulle omises ; {@code null} sans
-     * definition compilée} Le niveau de chacune vient de l'API, sinon de sa source (ADR-217 D7) ; son centre est son node,
-     * déplacé de {@code niveau × shift}.
+     * definition compilée} Le niveau de chacune vient de l'API, sinon de sa source (ADR-217 D7) ; sa masse est annoncée aux
+     * joueurs qui suivent l'assembly, que leur monde prédit et leurs sources lisent.
      *
      * @param ignored reçoit le nom de chaque source illisible
      */
     List<dev.axion.physics.SimCommandStream.Load> loadEntries(java.util.function.Consumer<String> ignored) {
+        AuthoritativeThread.require();
         List<dev.axion.definition.Loads.Load> loads = declaredLoads();
-        DefinitionCompiler.Summary summary = summaryHeld();
-        if (loads.isEmpty() || summary == null) {
-            return loads.isEmpty() ? List.of() : null;
+        if (loads.isEmpty()) {
+            return List.of();
         }
-        List<dev.axion.definition.Loads.Mount> mounts =
-                dev.axion.definition.Loads.mounts(loadsDefinition.root(), summary.nodes(), summary.anatomy());
         java.util.function.ToDoubleFunction<String> sources = null;
-        List<dev.axion.physics.SimCommandStream.Load> entries = new ArrayList<>();
+        float[] masses = new float[loads.size()];
         for (int rank = 0; rank < loads.size(); rank++) {
             dev.axion.definition.Loads.Load load = loads.get(rank);
             Double held = heldLoads.get(load.name());
+            double max = effectiveMaxMass(load);
             if (held != null) {
-                loadLevels[rank] = Math.min(held, load.maxMass()) / load.maxMass();
+                loadLevels[rank] = max > 0.0 ? Math.min(held, max) / max : 0.0;
             } else if (load.command() != null) {
                 if (sources == null) {
                     sources = sources();
@@ -640,14 +652,63 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             } else {
                 loadLevels[rank] = 0.0;
             }
+            masses[rank] = (float) (loadLevels[rank] * max);
+        }
+        if (!java.util.Arrays.equals(masses, announcedLoadMasses())) {
+            CompoundTag tag = new CompoundTag();
+            int[] bits = new int[masses.length];
+            for (int rank = 0; rank < masses.length; rank++) {
+                bits[rank] = Float.floatToIntBits(masses[rank]);
+            }
+            tag.putIntArray(LOAD_MASSES_KEY, bits);
+            entityData.set(LOAD_MASSES, tag);
+        }
+        return loadEntriesOf(masses);
+    }
+
+    /**
+     * {@return la masse de chaque charge, en kg, dans l'ordre de la definition, telle que le serveur l'a annoncée en
+     * dernier (ADR-217 D7) ; vide avant}
+     */
+    public float[] announcedLoadMasses() {
+        int[] bits = entityData.get(LOAD_MASSES).getIntArray(LOAD_MASSES_KEY);
+        float[] masses = new float[bits.length];
+        for (int rank = 0; rank < bits.length; rank++) {
+            masses[rank] = Float.intBitsToFloat(bits[rank]);
+        }
+        return masses;
+    }
+
+    /**
+     * {@return les charges que portent ces masses, celles de masse nulle omises, dans le repère du corps qui porte
+     * chaque node ; {@code null} sans definition compilée} Au serveur comme au monde prédit d'un client (ADR-217 D7) : le
+     * niveau d'une charge, qui déplace son centre, est sa masse sur sa masse pleine.
+     *
+     * @param masses la masse de chaque charge, en kg, dans l'ordre de la definition
+     */
+    public List<dev.axion.physics.SimCommandStream.Load> loadEntriesOf(float[] masses) {
+        List<dev.axion.definition.Loads.Load> loads = declaredLoads();
+        DefinitionCompiler.Summary summary = summaryHeld();
+        if (loads.isEmpty()) {
+            return List.of();
+        }
+        if (summary == null) {
+            return null;
+        }
+        List<dev.axion.definition.Loads.Mount> mounts =
+                dev.axion.definition.Loads.mounts(loadsDefinition.root(), summary.nodes(), summary.anatomy());
+        List<dev.axion.physics.SimCommandStream.Load> entries = new ArrayList<>();
+        for (int rank = 0; rank < loads.size() && rank < masses.length; rank++) {
+            dev.axion.definition.Loads.Load load = loads.get(rank);
             dev.axion.definition.Loads.Mount mount = mounts.get(rank);
-            float mass = (float) (loadLevels[rank] * load.maxMass());
-            if (mount == null || !(mass > 0f)) {
+            float mass = masses[rank];
+            double max = effectiveMaxMass(load);
+            if (mount == null || !(mass > 0f) || !(max > 0.0)) {
                 continue;
             }
+            double level = Math.min(1.0, mass / max);
             entries.add(new dev.axion.physics.SimCommandStream.Load(mount.body(), mass,
-                    dev.axion.definition.Loads.center(mount.translation(), mount.rotation(), load.shift(),
-                            loadLevels[rank]),
+                    dev.axion.definition.Loads.center(mount.translation(), mount.rotation(), load.shift(), level),
                     mount.rotation(), load.size()));
         }
         return entries;
@@ -701,6 +762,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** Le réglage de dessin de l'instance : posé au serveur, annoncé au client. */
     private InstanceView view = InstanceView.NONE;
+
+    /**
+     * La masse de chaque charge portée, en kg, dans l'ordre de la definition (ADR-217 D7), sous la clé
+     * {@link #LOAD_MASSES_KEY} en bits de {@code float} : posée au serveur, annoncée au client, dont le monde prédit et les
+     * sources la lisent.
+     */
+    private static final EntityDataAccessor<CompoundTag> LOAD_MASSES =
+            SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.COMPOUND_TAG);
+
+    /** Clé des masses dans {@link #LOAD_MASSES}. */
+    private static final String LOAD_MASSES_KEY = "m";
 
     /** La vitesse maximale effective de l'instance, en m/s (ADR-211 D7) : posée au serveur, annoncée au client. */
     private static final EntityDataAccessor<Float> SPEED_LIMIT =
@@ -815,6 +887,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         entityData.define(RENDER_DISTANCE, InstanceView.NONE.distanceData());
         entityData.define(LOD_BIAS, InstanceView.NONE.biasData());
         entityData.define(SPEED_LIMIT, (float) dev.axion.api.physics.SpeedLimit.DEFAULT);
+        entityData.define(LOAD_MASSES, new CompoundTag());
     }
 
     @Override
@@ -2625,7 +2698,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 .withParameters(() -> ProceduralTracks.ParameterValues.of(parameters()))
                 .withMotion(() -> serverMotion().withEnvironment(environmentHere(), environmentTick())
                         .withBalance(vehicleReport,
-                        document() != null && dev.axion.render.Motion.balanceDeclared(document().root())),
+                        document() != null && dev.axion.render.Motion.balanceDeclared(document().root()))
+                        .withLoads(announcedLoadMasses()),
                         java.util.Map.of())
                 .withGazes(gazes());
     }

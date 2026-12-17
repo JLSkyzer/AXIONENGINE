@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -28,7 +29,7 @@ class LoadsTest {
     private static JsonObject benne() {
         return JsonParser.parseString("""
                 {
-                  "schema": 15,
+                  "schema": 17,
                   "asset": "mymod:models/benne.glb",
                   "kind": "rigid_object",
                   "physics": { "mass": 3000.0, "collides_with": ["world"] },
@@ -93,6 +94,23 @@ class LoadsTest {
         assertEquals("$.loads[1].name", refus(root -> load(root, 1).addProperty("name", "godet")));
         assertEquals("$.loads[0].node", refus(root -> load(root, 0).remove("node")));
         assertEquals("$.loads[0].densite", refus(root -> load(root, 0).addProperty("densite", 1)));
+    }
+
+    @Test
+    @DisplayName("ADR-217 D7 : la masse pleine de chaque charge est un paramètre de l'instance, load.<nom>.max_mass")
+    void parametre() throws DefinitionException {
+        Tuning tuning = Tuning.of("mymod:benne", read(benne()).root(), VehicleExtensions.current());
+        int godet = tuning.indexOf("load.godet.max_mass");
+        assertTrue(godet >= 0, "le paramètre existe");
+        assertEquals(800.0, tuning.parameters().get(godet).base());
+        assertTrue(tuning.indexOf("load.caisse.max_mass") >= 0);
+        assertEquals("axion.parameter.load.max_mass",
+                dev.axion.api.assembly.Parameters.translationKey("load.godet.max_mass"));
+        Revisions revisions = Revisions.of(JsonParser.parseString("{\"schema\": 17, \"revision\": 2, \"migrations\":"
+                + " [{\"from\": 1, \"rename\": {\"loads\": {\"godet\": \"benne\"}}}]}").getAsJsonObject());
+        assertEquals("load.benne.max_mass",
+                revisions.migrations().get(0).of("parameters").get("load.godet.max_mass"),
+                "le réglage suit la charge renommée");
     }
 
     @Test

@@ -227,7 +227,8 @@ final class VehicleSpec {
         if (wheeled(root)) {
             return;
         }
-        for (String block : List.of("steering", "brakes")) {
+        // ADR-217 D3 : la pédale et le frein à main tiennent aussi les barbotins.
+        for (String block : Tracks.declared(root) ? List.of("steering") : List.of("steering", "brakes")) {
             if (root.has(block)) {
                 fault.accept("$." + block, WHEELS_ONLY);
             }
@@ -250,9 +251,9 @@ final class VehicleSpec {
     private static void checkWheelless(JsonObject root, BiConsumer<String, String> fault) {
         JsonObject powertrain = object(root, "powertrain");
         if (powertrain != null) {
-            if (!shaftDriven(root)) {
+            if (!shaftDriven(root) && !Tracks.driven(root)) {
                 fault.accept("$.powertrain", "un groupe motopropulseur entraîne au moins une roue ou un propulseur mené"
-                        + " par l'arbre (propulsion.thrusters, drive « shaft »)");
+                        + " par l'arbre (propulsion.thrusters, drive « shaft »), ou une chenille (vehicle.tracks)");
             }
             if (!motors(powertrain).isEmpty()) {
                 fault.accept("$.powertrain.electric_motors", "un moteur électrique entraîne des roues : la definition n'en"

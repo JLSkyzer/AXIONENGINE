@@ -31,7 +31,7 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 63 depuis les charges portées (ADR-217 D7) : {@code SET_LOADS} ; 62 depuis la vitesse maximale réglable (ADR-211 D6, CAP-107), opcode {@code SET_SPEED_LIMIT},
+     * {@code E-1002}. 63 depuis les charges portées et les chenilles (ADR-217) : {@code SET_LOADS}, {@code DEFN} 10, bloc d'état 11 ; 62 depuis la vitesse maximale réglable (ADR-211 D6, CAP-107), opcode {@code SET_SPEED_LIMIT},
      * et les vitesses imposées par l'API (ADR-211 D10, CAP-114), opcode {@code SET_ASSEMBLY_VELOCITY}, et les rafales et zones d'une dimension (ADR-214 D2, D3) :
      * {@code SetDimensionEnv} de 80 octets, {@code SET_ENV_CLOCK} et {@code SET_ENV_ZONES} ;
      * 61 depuis la densité propre à chaque fluide (ADR-213 D3) : les boîtes de

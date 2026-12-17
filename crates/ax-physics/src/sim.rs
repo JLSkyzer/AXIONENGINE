@@ -1307,6 +1307,19 @@ impl SimDriver {
         }
     }
 
+    /// Pose les chenilles d'un véhicule de la dimension `dimension` (ADR-217) ; voir
+    /// [`PhysicsWorld::attach_tracks`]. Faux, sans rien changer, pour une assembly absente ou un refus.
+    pub fn attach_tracks(
+        &mut self,
+        dimension: u64,
+        handle: Handle,
+        specs: Vec<crate::TrackSpec>,
+        steering: crate::TrackSteering,
+    ) -> bool {
+        self.handle_sim_mut(dimension, handle)
+            .is_some_and(|sim| sim.world.attach_tracks(handle, specs, steering).is_ok())
+    }
+
     /// La grappe d'une assembly de la dimension `dimension`, ou `None` si elle n'y vit pas.
     fn handle_sim(&self, dimension: u64, handle: Handle) -> Option<&DimensionSim> {
         let (key, _) = self.routes.get(&handle_key(handle))?;

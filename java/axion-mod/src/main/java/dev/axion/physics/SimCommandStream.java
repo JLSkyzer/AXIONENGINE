@@ -530,9 +530,10 @@ public final class SimCommandStream {
      * Le plus grand bloc d'état, en octets (miroir de {@code world::state::MAX_STATE_BYTES}) : 64 corps, 128 joints,
      * 16 couplages (ADR-201 D1), un véhicule de 32 roues (120 octets depuis le bloc 9, ADR-208 D3) et de 16
      * propulseurs de 8 octets (ADR-204 D3) ; 24 octets par joint depuis le bloc 10, le moteur commandé avec lui
-     * (ADR-216 D4).
+     * (ADR-216 D4) ; et 8 chenilles de 8 octets depuis le bloc 11 (ADR-217 D3).
      */
-    public static final int MAX_ASSEMBLY_STATE_BYTES = 16 + 64 * 64 + 128 * 24 + 16 * 8 + 120 + 32 * 40 + 16 * 8;
+    public static final int MAX_ASSEMBLY_STATE_BYTES =
+            16 + 64 * 64 + 128 * 24 + 16 * 8 + 120 + 32 * 40 + 16 * 8 + 8 * 8;
 
     /**
      * Taille du payload {@code SetVehicleInput}, en octets : le handle, l'entrée de 12.8 avec tangage, roulis, lacet et

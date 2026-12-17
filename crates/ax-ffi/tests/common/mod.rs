@@ -160,6 +160,7 @@ impl Modele {
             couplings: self.couplings.clone(),
             parts,
             vehicle: None,
+            tracks: None,
         }
         .write_le(&mut bytes);
         bytes

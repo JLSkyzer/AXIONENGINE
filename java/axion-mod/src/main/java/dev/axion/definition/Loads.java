@@ -93,6 +93,21 @@ public final class Loads {
         return List.copyOf(names);
     }
 
+    /**
+     * Ajoute le paramètre de chaque charge (ADR-217 D7, ADR-167) : {@code load.<nom>.max_mass}, en kg, dans ]0 ; 10⁶],
+     * de base sa {@code max_mass}.
+     *
+     * @param root la definition
+     * @param found la liste où l'ajouter
+     */
+    static void parameters(JsonObject root, List<Tuning.Parameter> found) {
+        for (Load load : of(root)) {
+            found.add(new Tuning.Parameter(dev.axion.api.assembly.Parameters.loadMaxMass(load.name()), "kg",
+                    load.maxMass(), new dev.axion.api.assembly.Parameters.Range(0, false, MAX_MASS, true),
+                    Tuning.unbounded()));
+        }
+    }
+
     private static float[] vector(JsonElement element, float fallback) {
         float[] out = {fallback, fallback, fallback};
         if (element instanceof JsonArray values) {

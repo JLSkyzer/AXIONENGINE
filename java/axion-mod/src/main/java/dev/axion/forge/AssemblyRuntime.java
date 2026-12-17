@@ -164,7 +164,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      * Les charges portées parties au natif (ADR-217 D7), à plat, par assembly dont le corps les connaît ; une source
      * illisible ne se dit qu'une fois par definition.
      */
-    private final Map<Integer, float[]> loadsSent = new HashMap<>();
+    private final dev.axion.physics.LoadSync loadsSent = new dev.axion.physics.LoadSync();
     private final Set<String> loadSourcesIgnored = new HashSet<>();
 
     /** La commande des propulseurs lus de leur source à ce tick, en attente d'envoi (ADR-204 D2). */
@@ -598,7 +598,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             torquesSent.remove(cmd.index());
             thrustersSent.remove(cmd.index());
             motorsSent.remove(cmd.index());
-            loadsSent.remove(cmd.index());
+            loadsSent.forget(cmd.index());
             // Le natif oublie l'export d'une assembly retirée ; une assembly créée part sans.
             exporting.remove(cmd.index());
         }
@@ -762,11 +762,6 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     }
 
     /**
-     * Calcule la consigne de chaque moteur de joint commandé et pousse au natif celles qui ont changé (ADR-216 D3) :
-     * {@code SET_JOINT_MOTORS}. Le premier envoi à un corps les porte toutes, avec la position que la sauvegarde ou le
-     * corps précédent leur a laissée.
-     */
-    /**
      * Calcule les charges portées de chaque assembly et pousse au natif la liste qui a changé (ADR-217 D7) :
      * {@code SET_LOADS}. Une charge pèse sur le corps qui porte son node ; le natif en recompose masse, centre de masse et
      * inertie, et la suspension s'enfonce (D8).
@@ -782,32 +777,15 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             if (loads == null) {
                 return;
             }
-            float[] flat = flatten(loads);
-            // Un corps neuf ne porte rien : une liste vide ne lui part pas.
-            float[] sent = loadsSent.getOrDefault(index, new float[0]);
-            if (!java.util.Arrays.equals(flat, sent)) {
-                stream.setLoads(index, GENERATION, loads);
-                loadsSent.put(index, flat);
-            }
+            loadsSent.encode(Map.of(index, loads), GENERATION, stream);
         });
     }
 
-    /** {@return une liste de charges à plat, pour savoir si elle a changé depuis le dernier envoi} */
-    static float[] flatten(List<SimCommandStream.Load> loads) {
-        float[] flat = new float[loads.size() * 12];
-        int at = 0;
-        for (SimCommandStream.Load load : loads) {
-            flat[at++] = load.body();
-            flat[at++] = load.mass();
-            for (float[] part : List.of(load.center(), load.rotation(), load.size())) {
-                for (float value : part) {
-                    flat[at++] = value;
-                }
-            }
-        }
-        return flat;
-    }
-
+    /**
+     * Calcule la consigne de chaque moteur de joint commandé et pousse au natif celles qui ont changé (ADR-216 D3) :
+     * {@code SET_JOINT_MOTORS}. Le premier envoi à un corps les porte toutes, avec la position que la sauvegarde ou le
+     * corps précédent leur a laissée.
+     */
     private void motors(SimCommandStream stream) {
         if (!joints) {
             return;

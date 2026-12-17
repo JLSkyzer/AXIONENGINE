@@ -118,6 +118,7 @@ public final class ProceduralTracks {
         FUEL, FUEL_RATIO, BATTERY, STORE_AMOUNT, STORE_RATIO,
         MOTOR_RPM, MOTOR_POWER,
         THRUSTER_THRUST, THRUSTER_RATIO,
+        LOAD_MASS, LOAD_LEVEL,
         BALANCE_FALLEN, BALANCE_LEAN_TARGET,
         BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
         BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
@@ -863,6 +864,12 @@ public final class ProceduralTracks {
                 default -> null;
             };
             // ADR-204 D5 : la poussée et le niveau d'un propulseur nommé.
+            // ADR-217 D7 : la masse et le niveau d'une charge portée nommée.
+            case "load" -> !named ? null : switch (field) {
+                case "mass" -> Source.LOAD_MASS;
+                case "level" -> Source.LOAD_LEVEL;
+                default -> null;
+            };
             case "thruster" -> !named ? null : switch (field) {
                 case "thrust" -> Source.THRUSTER_THRUST;
                 case "ratio" -> Source.THRUSTER_RATIO;
@@ -953,6 +960,10 @@ public final class ProceduralTracks {
             case MOTOR_RPM, MOTOR_POWER -> {
                 int motor = motors.indexOf(element(source));
                 yield motor < 0 ? null : motor;
+            }
+            case LOAD_MASS, LOAD_LEVEL -> {
+                int load = named.loads().indexOf(element(source));
+                yield load < 0 ? null : load;
             }
             case THRUSTER_THRUST, THRUSTER_RATIO -> {
                 int thruster = thrusters.indexOf(element(source));
@@ -1164,6 +1175,30 @@ public final class ProceduralTracks {
         return tuned >= 0 ? parameters.values()[tuned] : dev.axion.definition.Thrusters.maxThrusts(root)[rank];
     }
 
+    /**
+     * {@return la masse d'une charge portée, en kg, ou son niveau, de 0 à 1 (ADR-217 D7) ; {@code null} sans masse connue}
+     * Le niveau rapporte la masse à la masse pleine que l'instance règle ({@code load.<nom>.max_mass}), sinon à celle de la
+     * fiche.
+     */
+    private Double load(Reading track, Frame frame) {
+        double mass = frame.motion().get().load(track.index());
+        if (Double.isNaN(mass)) {
+            return null;
+        }
+        if (track.source() == Source.LOAD_MASS) {
+            return mass;
+        }
+        List<dev.axion.definition.Loads.Load> loads = dev.axion.definition.Loads.of(root);
+        if (track.index() >= loads.size()) {
+            return null;
+        }
+        dev.axion.definition.Loads.Load declared = loads.get(track.index());
+        ParameterValues parameters = frame.parameters().get();
+        int tuned = parameters.names().indexOf(dev.axion.api.assembly.Parameters.loadMaxMass(declared.name()));
+        double max = tuned >= 0 ? parameters.values()[tuned] : declared.maxMass();
+        return max > 0.0 ? mass / max : 0.0;
+    }
+
     /** {@return la valeur d'une source à cette image, {@code null} si sa roue ou son siège manque} */
     private Double raw(Reading track, Frame frame) {
         Interpolation.VehiclePose vehicle = frame.vehicle();
@@ -1198,6 +1233,7 @@ public final class ProceduralTracks {
                     JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN ->
                     motion(track, frame);
             case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> balance(track, frame);
+            case LOAD_MASS, LOAD_LEVEL -> load(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
             case THRUSTER_THRUST -> (double) vehicle.thruster(track.index()) * maxThrust(track.index(), frame);
             case STORE_AMOUNT -> (double) vehicle.storeRatio(track.index()) * energy.capacity(track.index());
@@ -1454,11 +1490,12 @@ public final class ProceduralTracks {
      * @param bodies les noms de {@code bodies}
      * @param joints les noms de {@code joints}
      * @param axes les axes des sièges
+     * @param loads les noms de {@code loads} (ADR-217 D7)
      */
-    record Names(List<String> bodies, List<String> joints, List<Axis> axes) {
+    record Names(List<String> bodies, List<String> joints, List<Axis> axes, List<String> loads) {
 
         static Names of(JsonObject root) {
-            return new Names(names(root, "bodies"), names(root, "joints"), axes(root));
+            return new Names(names(root, "bodies"), names(root, "joints"), axes(root), names(root, "loads"));
         }
 
         private static List<Axis> axes(JsonObject root) {
@@ -1587,6 +1624,10 @@ public final class ProceduralTracks {
         for (String thruster : dev.axion.definition.Thrusters.names(root)) {
             candidates.add("thruster." + thruster + ".thrust");
             candidates.add("thruster." + thruster + ".ratio");
+        }
+        for (String load : dev.axion.definition.Loads.names(root)) {
+            candidates.add("load." + load + ".mass");
+            candidates.add("load." + load + ".level");
         }
         for (String wheel : ranked(ranks(root, "wheels", "node"))) {
             for (String field : List.of("spin_angle", "steer_angle", "compression", "on_ground", "wear")) {

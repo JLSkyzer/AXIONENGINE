@@ -552,7 +552,7 @@ class PersistedStateTest {
         assertEquals(java.util.Map.of("godet", 400.0, "caisse", 1200.0), AssemblyTags.loads(stored));
         stored.putInt("axion:rev", 1);
         dev.axion.definition.Revisions revisions = dev.axion.definition.Revisions.of(
-                com.google.gson.JsonParser.parseString("{\"schema\": 15, \"revision\": 2, \"migrations\": ["
+                com.google.gson.JsonParser.parseString("{\"schema\": 17, \"revision\": 2, \"migrations\": ["
                         + "{\"from\": 1, \"rename\": {\"loads\": {\"godet\": \"benne\"}}}]}").getAsJsonObject());
         AssemblyTags.evolve(stored, revisions, "sha", 1L, note -> {});
         assertEquals(java.util.Map.of("benne", 400.0, "caisse", 1200.0), AssemblyTags.loads(stored));

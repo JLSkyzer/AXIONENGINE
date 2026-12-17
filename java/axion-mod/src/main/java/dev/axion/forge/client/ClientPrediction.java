@@ -114,6 +114,9 @@ public final class ClientPrediction {
     private static float[] sentGears;
     /** La vitesse maximale effective que le monde prédit a reçue du véhicule et de chaque membre (ADR-211 D7). */
     private static final dev.axion.physics.SpeedLimitSync speedLimits = new dev.axion.physics.SpeedLimitSync();
+
+    /** Les charges portées que le monde prédit a reçues, par handle (ADR-217 D7). */
+    private static final dev.axion.physics.LoadSync loads = new dev.axion.physics.LoadSync();
     /** Les contrôleurs du véhicule prédit (ADR-168 D6, CAP-40). */
     private static dev.axion.entity.PredictedControl control;
     /** Le bloc d'état de la fin du tick précédent : celui du dernier pas, ou celui du serveur juste restauré. */
@@ -533,6 +536,7 @@ public final class ClientPrediction {
                 members.put(id, new Member(entity, members.get(id).track(), summary.rootNode(), new SentParameters()));
                 // Refait, le membre naît à la borne de sa definition : la sienne repart.
                 speedLimits.forget(id);
+                loads.forget(id);
             }
             LOGGER.info("AXION : prédiction : entité {} refaite sur {}", id, definition.id());
         }
@@ -552,6 +556,7 @@ public final class ClientPrediction {
         sentFields = null;
         sentGears = null;
         speedLimits.forget(world.handle());
+        loads.forget(world.handle());
         stateBefore = null;
         resultBefore = null;
         settled = null;
@@ -899,6 +904,7 @@ public final class ClientPrediction {
                 builds.forget(gone);
                 members.remove(gone).entity().predictWith(null);
                 speedLimits.forget(gone);
+                loads.forget(gone);
                 leaving.add(gone);
             }
         }
@@ -1059,6 +1065,7 @@ public final class ClientPrediction {
         }
         members.clear();
         speedLimits.clear();
+        loads.clear();
         builds.clear();
         notProxies.clear();
         leaving.clear();
@@ -1194,7 +1201,8 @@ public final class ClientPrediction {
                 .withGazes(predictedGazes(input))
                 .withParameters(() -> dev.axion.render.ProceduralTracks.ParameterValues.of(
                         vehicle.predictedParameters(values)))
-                .withMotion(() -> predictedMotion().withEnvironment(vehicle.environmentHere(), stepServerTick),
+                .withMotion(() -> predictedMotion().withEnvironment(vehicle.environmentHere(), stepServerTick)
+                        .withLoads(vehicle.announcedLoadMasses()),
                         resultBefore != null ? java.util.Map.of() : vehicle.receivedReadings());
     }
 
@@ -1310,6 +1318,20 @@ public final class ClientPrediction {
         announced.put(world.handle(), vehicle.announcedSpeedLimit());
         members.forEach((id, member) -> announced.put(id, member.entity().announcedSpeedLimit()));
         speedLimits.encode(announced, PredictedWorld.GENERATION, out);
+        // ADR-217 D7 : les charges portées que le serveur a annoncées pèsent au monde prédit comme au serveur, sur le
+        // véhicule et sur chaque membre de son ensemble.
+        java.util.Map<Integer, List<SimCommandStream.Load>> carried = new java.util.TreeMap<>();
+        List<SimCommandStream.Load> own = vehicle.loadEntriesOf(vehicle.announcedLoadMasses());
+        if (own != null) {
+            carried.put(world.handle(), own);
+        }
+        members.forEach((id, member) -> {
+            List<SimCommandStream.Load> theirs = member.entity().loadEntriesOf(member.entity().announcedLoadMasses());
+            if (theirs != null) {
+                carried.put(id, theirs);
+            }
+        });
+        loads.encode(carried, PredictedWorld.GENERATION, out);
         for (java.util.Map.Entry<Integer, Member> entry : members.entrySet()) {
             AxionEntity entity = entry.getValue().entity();
             dev.axion.entity.AssemblyParameters table = entity.predictedParameters(receivedValues(entity));

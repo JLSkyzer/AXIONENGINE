@@ -283,6 +283,38 @@ the vehicle would sit on the bump stops. The ray starts at the mount and reaches
     A list (`drive_wheels`, `steered_wheels`) overrides the wheel flags; a flag that contradicts it makes the definition
     refused. Use one or the other.
 
+### Tracks
+
+At `schema: 17` ([ADR-217](../../decisions/ADR-217.md)), a vehicle runs on tracks instead of wheels, or with them.
+Each track names its nodes — sprocket, idler, road wheels — and the engine does the rest:
+
+```json
+"vehicle": { "tracks": {
+  "steering": { "mode": "differential", "max_torque": 6000, "pivot": true, "pivot_speed": 1.0 },
+  "list": [
+    { "name": "gauche", "sprocket": { "node": "barbotin_g", "radius": 0.3 },
+      "idler": { "node": "tendeur_g", "radius": 0.3 },
+      "road_wheels": [ { "node": "galet_g1", "radius": 0.25, "suspension": { "stiffness": 30 } },
+                       { "node": "galet_g2", "radius": 0.25 }, { "node": "galet_g3", "radius": 0.25 } ],
+      "inertia": 20, "tire": "mymod:tire/acier", "samples_per_gap": 1 },
+    { "name": "droite", "…": "the same, on the other side" }
+  ] } }
+```
+
+- **The band** is driven by the powertrain like a driven wheel (sprocket radius, band `inertia` in kg·m²); `brakes` —
+  pedal and handbrake — hold the sprockets. `"driven": false` leaves a track free.
+- **Contact**: one ray under each road wheel, with that wheel's suspension (like a wheel), and `samples_per_gap` rays
+  between two road wheels (0 to 4); two rays on the sprocket and idler ramps, outwards, which climb a step. Colliders
+  under a road wheel are removed: its rays stand in for them. A track sits on a single body.
+- **Steering**: `differential` turns by driving one side faster than the other; with `pivot`, `steer` alone spins the
+  vehicle on the spot when stopped, bands in opposite directions (`pivot_speed` m/s apart). `clutch_brake` declutches
+  and brakes the inner side: the vehicle turns around the stopped track, without pivoting. With no engine running,
+  nothing turns.
+- Eight tracks at most, sixteen road wheels each; wheels and tracks together, thirty-two at most.
+
+Not yet: the drawn scrolling band and its links (rendering, slice 4), the `track.*` sources, a controller's track
+torque.
+
 ## 4. Engine, gearbox, differential
 
 A powered vehicle declares `powertrain`; a trailer does not. It needs at least one driven wheel.

@@ -865,6 +865,11 @@ impl PhysicsWorld {
                     command: vehicle.thruster_commands[rank],
                 })
                 .collect(),
+            // ADR-217 D3 : la bande de chaque chenille, après les roues dans `drives`.
+            tracks: vehicle.drives[vehicle.wheels.len()..]
+                .iter()
+                .map(|drive| drive.spin)
+                .collect(),
             wheels: vehicle
                 .wheels
                 .iter()
@@ -900,6 +905,7 @@ impl PhysicsWorld {
         };
         if snapshot.wheels.len() != vehicle.wheels.len()
             || snapshot.thrusters.len() != vehicle.desc.thrusters.len()
+            || snapshot.tracks.len() != vehicle.drives.len() - vehicle.wheels.len()
         {
             return false;
         }
@@ -927,6 +933,10 @@ impl PhysicsWorld {
         for (rank, saved) in snapshot.thrusters.iter().enumerate() {
             vehicle.thruster_levels[rank] = bounded_unit(saved.level);
             vehicle.thruster_commands[rank] = bounded_unit(saved.command);
+        }
+        let wheels = vehicle.wheels.len();
+        for (drive, spin) in vehicle.drives[wheels..].iter_mut().zip(&snapshot.tracks) {
+            drive.spin = if spin.is_finite() { *spin } else { 0.0 };
         }
         for ((wheel, drive), saved) in vehicle
             .wheels

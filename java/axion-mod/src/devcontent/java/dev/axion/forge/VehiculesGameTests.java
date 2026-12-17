@@ -318,6 +318,53 @@ public final class VehiculesGameTests {
     }
 
     /**
+     * T-345, ADR-217 D1 à D4 : un véhicule déclaré par ses chenilles ({@code vehicle.tracks}, schéma 17) naît monté sur
+     * elles : posé, il tient sur ses échantillons (ses galets n'ont plus de collider) ; plein gaz, il avance ; à l'arrêt,
+     * {@code steer} seul le fait pivoter sur place.
+     */
+    @GameTest(batch = "chenilles", template = "test/plancher_16", timeoutTicks = 400)
+    public static void t345_UnVehiculeAChenillesRouleEtPivote(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity engin = AssembliesDeTest.poser(helper, "axion:test/vehicule_chenilles",
+                new Vec3(8.0, DESSUS_DALLE + 1.0, 12.0), IDENTITE);
+        // Le même buggy sur ses roues, mêmes nodes et même suspension : la hauteur de référence.
+        AxionEntity roues = AssembliesDeTest.poser(helper, "axion:test/vehicule_assiette",
+                new Vec3(3.0, DESSUS_DALLE + 1.0, 3.0), IDENTITE);
+        Vec3[] depart = {null};
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(engin.hasPhysicalBounds() && roues.hasPhysicalBounds(),
+                        "les engins sont simulés"))
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    double ecart = engin.getY() - roues.getY();
+                    helper.assertTrue(Math.abs(ecart) < 0.1,
+                            "il tient sur ses échantillons à la hauteur du buggy sur roues : écart " + ecart);
+                    depart[0] = engin.position();
+                    engin.drive(new dev.axion.api.vehicle.DriverInput(1.0, 0, 0, 0, 0, 1));
+                })
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    double avance = engin.position().distanceTo(depart[0]);
+                    helper.assertTrue(avance > 1.0, "plein gaz, il avance : " + avance + " bloc");
+                    // Le frein à main : la pédale, à l'arrêt, passerait la boîte automatique en marche arrière.
+                    engin.drive(new dev.axion.api.vehicle.DriverInput(0, 0, 0, 0, 1.0, 1));
+                })
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    depart[0] = engin.position();
+                    engin.drive(new dev.axion.api.vehicle.DriverInput(0, 0, 1.0, 0, 0, 1));
+                })
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    double lacet = ForgeAxionApi.view(engin).angularVelocity().y;
+                    double glisse = engin.position().distanceTo(depart[0]);
+                    helper.assertTrue(Math.abs(lacet) > 0.2, "steer seul, il pivote : " + lacet + " rad/s");
+                    helper.assertTrue(glisse < 0.6, "sur place : " + glisse + " bloc");
+                })
+                .thenSucceed();
+    }
+
+    /**
      * T-342, ADR-217 D7, D8 : une charge posée par l'API pèse sur le véhicule et l'enfonce ; relâchée, il remonte. Deux
      * buggys au repos côte à côte ; l'un reçoit 340 kg, sa propre masse, sur le siège : sa suspension, qui garde la
      * raideur du véhicule à vide, double à peu près sa compression. Une masse hors de [0 ; max_mass] est refusée.
@@ -359,8 +406,28 @@ public final class VehiculesGameTests {
                     ForgeAxionApi.view(charge).loads().release("caisse");
                 })
                 .thenIdle(80)
-                .thenExecute(() -> helper.assertTrue(Math.abs(repos[1] - charge.getY()) < 0.01,
-                        "relâché, il remonte : " + (repos[1] - charge.getY())))
+                .thenExecute(() -> {
+                    helper.assertTrue(Math.abs(repos[1] - charge.getY()) < 0.01,
+                            "relâché, il remonte : " + (repos[1] - charge.getY()));
+                    // La masse pleine est un paramètre : réglée au double, la même masse est un demi-niveau, et une
+                    // masse que la fiche refusait passe.
+                    charge.parameters().modify(new dev.axion.api.assembly.Modifier("essai:benne",
+                            "load.caisse.max_mass", dev.axion.api.assembly.Modifier.Operation.ADD, 340.0),
+                            dev.axion.entity.AssemblyParameters.API);
+                    dev.axion.api.assembly.Loads loads = ForgeAxionApi.view(charge).loads();
+                    helper.assertTrue(loads.maxMass("caisse") == 680.0, "max_mass réglée : " + loads.maxMass("caisse"));
+                    loads.set("caisse", 340.0);
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    dev.axion.api.assembly.Assembly vue = ForgeAxionApi.view(charge);
+                    helper.assertTrue(vue.source("load.caisse.mass") == 340.0,
+                            "source load.caisse.mass : " + vue.source("load.caisse.mass"));
+                    helper.assertTrue(Math.abs(vue.source("load.caisse.level") - 0.5) < 1e-6,
+                            "source load.caisse.level : " + vue.source("load.caisse.level"));
+                    helper.assertTrue(java.util.Arrays.equals(charge.announcedLoadMasses(), new float[] {340f}),
+                            "la masse annoncée aux clients : " + java.util.Arrays.toString(charge.announcedLoadMasses()));
+                })
                 .thenSucceed();
     }
 

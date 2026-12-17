@@ -40,6 +40,7 @@
   "axion.parameter.transmission.gear": "Rapport %s",
   "axion.parameter.motor.torque": "Couple du moteur électrique %s",
   "axion.parameter.thruster.max_thrust": "Poussée du propulseur %s",
+  "axion.parameter.load.max_mass": "Masse pleine de la charge %s",
   "axion.parameter.motor.regen": "Récupération du moteur électrique %s",
   "axion.parameter.coupling.ratio": "Rapport du couplage %s",
   "axion.parameter.brakes.front": "Freins avant",

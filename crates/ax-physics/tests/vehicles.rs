@@ -4523,8 +4523,8 @@ fn adr204_d3_le_bloc_d_etat_porte_les_propulseurs_et_l_arbre() {
     };
     let octets = etat.encode();
     assert_eq!(
-        STATE_VERSION, 10,
-        "10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
+        STATE_VERSION, 11,
+        "11 depuis les bandes des chenilles (ADR-217), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5)"
     );
     assert_eq!(
         u16::from_le_bytes([octets[12], octets[13]]),

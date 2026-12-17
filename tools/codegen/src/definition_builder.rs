@@ -115,6 +115,7 @@ pub const SINGULARS: &[(&str, &str)] = &[
     ("poses", "pose_choice"),
     ("parts", "part"),
     ("ranges", "range"),
+    ("road_wheels", "road_wheel"),
     ("seats", "seat"),
     ("sockets", "socket"),
     ("stores", "store"),
@@ -575,7 +576,13 @@ impl Generator {
                         &name,
                         &[],
                         &params,
-                        &format!("list(values, \"{key}\").add(item);"),
+                        // Un champ nommé `list` donne une méthode `list` qui masquerait l'aide statique : elle se
+                        // qualifie alors (ADR-217, `vehicle.tracks.list`).
+                        &if adder == "list" {
+                            format!("DefinitionBuilder.list(values, \"{key}\").add(item);")
+                        } else {
+                            format!("list(values, \"{key}\").add(item);")
+                        },
                         "Map<String, Object> item = new LinkedHashMap<>();",
                     ));
                 }

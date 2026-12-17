@@ -562,3 +562,40 @@ fn adr217_refus_nommes() {
         "un refus ne pose rien"
     );
 }
+
+#[test]
+fn adr217_d3_la_vitesse_des_bandes_passe_le_bloc_d_etat() {
+    // Bloc d'état 11 : la vitesse du barbotin de chaque chenille ; restaurée, la bande repart de là.
+    let (mut world, _) = sur_le_plat(engin(), TrackSteeringMode::Differential, 0.9);
+    conduire(&mut world, 1.0, 0.0);
+    avancer(&mut world, 1.0);
+    let instantane = world.vehicle_snapshot(ENGIN).expect("véhicule");
+    assert_eq!(instantane.tracks.len(), 2);
+    assert!(
+        instantane.tracks[0] > 1.0,
+        "la bande tourne : {:?}",
+        instantane.tracks
+    );
+    let etat = ax_physics::state::AssemblyState {
+        bodies: Vec::new(),
+        joints: Vec::new(),
+        couplings: Vec::new(),
+        vehicle: Some(instantane.clone()),
+    };
+    let bloc = etat.encode();
+    assert_eq!(u16::from_le_bytes([bloc[0], bloc[1]]), 11, "version 11");
+    assert_eq!(ax_physics::state::AssemblyState::decode(&bloc), Ok(etat));
+    let mut arrete = instantane.clone();
+    arrete.tracks = vec![0.0, 0.0];
+    assert!(world.restore_vehicle(ENGIN, &arrete));
+    assert_eq!(
+        world.vehicle_tracks(ENGIN).expect("chenilles")[0].speed,
+        0.0
+    );
+    let mut faux = instantane;
+    faux.tracks.pop();
+    assert!(
+        !world.restore_vehicle(ENGIN, &faux),
+        "une bande de moins ne se pose pas"
+    );
+}
