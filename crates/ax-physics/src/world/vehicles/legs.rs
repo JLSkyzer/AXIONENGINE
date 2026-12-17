@@ -31,9 +31,6 @@ const REST_TOLERANCE: f32 = 0.05;
 /// « trop bas ».
 const RAY_MARGIN: f32 = 0.5;
 
-/// La patte se tend au plus de 2 % au-delà de sa longueur avant de lâcher son appui.
-const REACH_SLACK: f32 = 1.02;
-
 /// Où une patte est montée : son corps, et sa chaîne au repos, de la hanche au pied, au repère de ce corps.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LegMount {
@@ -254,6 +251,9 @@ pub(super) fn fits(walker: Option<&Walker>, saved: Option<&LegsSnapshot>) -> boo
     }
 }
 
+/// La patte se tend au plus de 2 % au-delà de sa longueur avant de lâcher son appui.
+const REACH_SLACK: f32 = 1.02;
+
 /// Un point du monde au repère d'un corps.
 fn to_frame(body: &rapier3d::prelude::RigidBody, point: Vec3) -> Vec3 {
     let pose = body.position();
@@ -264,6 +264,25 @@ fn to_frame(body: &rapier3d::prelude::RigidBody, point: Vec3) -> Vec3 {
 fn from_frame(body: &rapier3d::prelude::RigidBody, local: Vec3) -> Vec3 {
     let pose = body.position();
     pose.translation + pose.rotation * local
+}
+
+/// Le rayon de la semelle d'un pied, en mètres : le moment de pivot qu'un pied posé tient vaut au plus le frottement fois
+/// sa charge fois ce rayon. Choix de la tranche 4 d'ADR-219, faute de semelle déclarée.
+const FOOT_GRIP_RADIUS: f32 = 0.1;
+
+/// Le tenseur d'inertie d'un corps au repère du monde (nul pour un corps sans inertie).
+fn world_inertia(body: &rapier3d::prelude::RigidBody) -> Mat3 {
+    let inverse = body.mass_properties().effective_world_inv_inertia;
+    let inverse = Mat3::from_cols(
+        Vec3::new(inverse.m11, inverse.m12, inverse.m13),
+        Vec3::new(inverse.m12, inverse.m22, inverse.m23),
+        Vec3::new(inverse.m13, inverse.m23, inverse.m33),
+    );
+    if inverse.determinant() == 0.0 {
+        Mat3::ZERO
+    } else {
+        inverse.inverse()
+    }
 }
 
 /// `v` privé de sa part le long de `up`.
@@ -344,8 +363,9 @@ impl PhysicsWorld {
             });
         }
         let count = mounts.len();
-        // D6 : les colliders des pattes ne pèsent rien ; le pied ne porte pas par le sien (crochet de contact).
-        let mut touched = Vec::new();
+        // D6 : les colliders des pattes ne pèsent rien ; le pied ne porte pas par le sien (crochet de contact). La masse
+        // du corps reste celle qu'il avait, la definition l'ayant répartie sur tous ses colliders : les autres la reprennent.
+        let mut touched: Vec<(RigidBodyHandle, f32)> = Vec::new();
         for (mount, carrier) in mounts.iter().zip(&carriers) {
             let Some(handles) = self
                 .inner
@@ -366,11 +386,21 @@ impl PhysicsWorld {
                     }
                 }
             }
-            touched.push(*carrier);
+            if !mount.colliders.is_empty() && !touched.iter().any(|(handle, _)| handle == carrier) {
+                let mass = self.inner.bodies.get(*carrier).map_or(0.0, |b| b.mass());
+                touched.push((*carrier, mass));
+            }
         }
-        for carrier in touched {
-            if let Some(body) = self.inner.bodies.get_mut(carrier) {
-                body.recompute_mass_properties_from_colliders(&self.inner.colliders);
+        for &(carrier, before) in &touched {
+            let after = match self.inner.bodies.get_mut(carrier) {
+                Some(body) => {
+                    body.recompute_mass_properties_from_colliders(&self.inner.colliders);
+                    body.mass()
+                }
+                None => continue,
+            };
+            if after > 0.0 && before > 0.0 && after != before {
+                self.scale_density(BodyId::from_handle(carrier), before / after);
             }
         }
         self.vehicles[index].walker = Some(Walker {
@@ -417,6 +447,52 @@ impl PhysicsWorld {
             fallen: walker.fallen,
             feet: walker.feet.clone(),
         })
+    }
+
+    /// La pose de chaque patte des marcheurs éveillés (ADR-219 D5), pour le rendu : la chaîne posée par la cinématique
+    /// inverse, de la hanche au pied, au repère du corps porteur.
+    #[must_use]
+    pub fn leg_reports(&self) -> Vec<ax_model::dm::vehicle::LegReport> {
+        let mut reports = Vec::new();
+        for vehicle in &self.vehicles {
+            let (Some(walker), Some(desc)) = (&vehicle.walker, &vehicle.desc.legs) else {
+                continue;
+            };
+            if self.vehicle_asleep(vehicle) {
+                continue;
+            }
+            for (leg, foot) in walker.feet.iter().enumerate() {
+                let Some(body) = self.inner.bodies.get(walker.carriers[leg]) else {
+                    continue;
+                };
+                let mut joints = walker.joints[leg].clone();
+                let target = to_frame(body, foot.foot);
+                let bend = Vec3::from_array(desc.legs[leg].bend);
+                if solve_chain(
+                    &mut joints,
+                    &walker.lengths[leg],
+                    target,
+                    bend,
+                    CHAIN_ITERATIONS,
+                )
+                .is_err()
+                {
+                    continue;
+                }
+                let mut points = [[0.0f32; 3]; ax_model::dm::vehicle::MAX_LEG_SEGMENTS + 1];
+                for (point, joint) in points.iter_mut().zip(&joints) {
+                    *point = joint.to_array();
+                }
+                reports.push(ax_model::dm::vehicle::LegReport {
+                    handle: vehicle.assembly,
+                    index: u16::try_from(leg).unwrap_or(u16::MAX),
+                    flags: u8::from(foot.stance) | u8::from(foot.on_ground) << 1,
+                    count: u8::try_from(joints.len()).unwrap_or(u8::MAX),
+                    joints: points,
+                });
+            }
+        }
+        reports
     }
 
     /// Le frottement du sol au point touché, mouillé compris, et son corps s'il n'est pas fixe (D7).
@@ -566,7 +642,7 @@ impl PhysicsWorld {
             let Some(body) = self.inner.bodies.get(walker.carriers[leg]) else {
                 continue;
             };
-            let spec = desc.legs[leg];
+            let spec = &desc.legs[leg];
             let pose = body.position();
             let hip = pose.translation + pose.rotation * walker.hips[leg];
             let hip_ground = hip - up * walker.rest_heights[leg];
@@ -589,7 +665,7 @@ impl PhysicsWorld {
                     None => walker.target_ground[leg] = None,
                 }
             }
-            let in_stance = match (gait, walker.resting) {
+            let phase_stance = match (gait, walker.resting) {
                 (Some(gait), false) => {
                     match stage(leg_phase(walker.phase, gait.phase[leg]), gait.duty) {
                         LegStage::Stance { .. } => true,
@@ -598,6 +674,7 @@ impl PhysicsWorld {
                 }
                 _ => true,
             };
+            let in_stance = phase_stance;
             let was_stance = walker.feet[leg].stance;
             if let (true, false, Some(gait)) = (was_stance, in_stance, gait) {
                 // Lever : le placement (D2), admis par un rayon, sinon un pas plus court, sinon le même point.
@@ -736,7 +813,8 @@ impl PhysicsWorld {
                 continue;
             }
             if foot.on_ground && (hip - foot.foot).length() > walker.reaches[leg] * REACH_SLACK {
-                // Hors de portée : la patte lâche son appui.
+                // Hors de portée : la patte lâche son appui. Défaut ouvert (ADR-219, tranche 4) : la recherche qui suit
+                // repose aussitôt le pied sous la hanche, un saut de 0,65 m en un tick, vu au trot et au départ.
                 foot.on_ground = false;
             }
             if !foot.on_ground {
@@ -770,6 +848,7 @@ impl PhysicsWorld {
             .num_solver_iterations
             .max(1) as f32;
         let settle = gravity * (dt * (iterations - 1.0) / (2.0 * iterations));
+        let mut grip = 0.0f32;
         let supporting = walker
             .feet
             .iter()
@@ -808,6 +887,7 @@ impl PhysicsWorld {
                 tangential *= limit / size;
             }
             walker.feet[leg].load = normal;
+            grip += walker.friction[leg].max(0.0) * normal * FOOT_GRIP_RADIUS;
             let impulse = (up * normal + tangential) * dt;
             vehicle
                 .impulses
@@ -824,12 +904,21 @@ impl PhysicsWorld {
         }
 
         if supporting > 0 {
+            // D2 : un pied posé tient aussi le lacet, par le frottement de sa semelle : sans lui, un seul appui qui pousse
+            // hors de l'axe du corps (un bipède) le fait tourner, et il marche en arc (mesuré en GameTest : 2,7 m de
+            // côté pour 3,5 m d'avance).
+            let inertia = world_inertia(root);
+            let yaw_inertia = up.dot(inertia * up);
+            let gain = 2.0 * desc.support_stiffness.max(0.0).sqrt();
+            let torque =
+                (yaw_inertia * gain * (spin.dot(up) - root.angvel().dot(up))).clamp(-grip, grip);
+            vehicle.torque += up * (torque * dt);
             self.hold_attitude(vehicle, walker, root, up, dt);
         }
         self.pose_legs(walker, desc);
     }
 
-    /// D4 : l'équilibre d'un marcheur qui le déclare (le bloc `balance` d'ADR-215), pieds au sol. Le couple borné
+    /// D4 : l'équilibre d'un marcheur qui le déclare (`legs.balance`), pieds au sol. Le couple borné
     /// `I·(ω²·e − 2·ζ·ω·Ω)` ramène son haut vers la verticale (`e` : l'axe et le sinus de l'écart du haut du corps au haut
     /// du monde, `Ω` : sa vitesse angulaire hors du lacet), multiplié par `assist`, borné par `max_torque`, posé en
     /// impulsion sans réveil sur le corps racine : un moment sans réaction, comme le pilote d'un deux-roues. Au-delà de
@@ -842,7 +931,7 @@ impl PhysicsWorld {
         up: Vec3,
         dt: f32,
     ) {
-        let Some(desc) = vehicle.desc.balance else {
+        let Some(desc) = vehicle.desc.legs.as_ref().and_then(|legs| legs.balance) else {
             return;
         };
         let body_up = root.position().rotation * Vec3::Y;
@@ -863,16 +952,7 @@ impl PhysicsWorld {
         let tilting = spin - up * spin.dot(up);
         let omega = desc.response;
         let accel = error * (omega * omega) - tilting * (2.0 * desc.damping * omega);
-        let inverse = root.mass_properties().effective_world_inv_inertia;
-        let inverse = Mat3::from_cols(
-            Vec3::new(inverse.m11, inverse.m12, inverse.m13),
-            Vec3::new(inverse.m12, inverse.m22, inverse.m23),
-            Vec3::new(inverse.m13, inverse.m23, inverse.m33),
-        );
-        if inverse.determinant() == 0.0 {
-            return;
-        }
-        let mut torque = inverse.inverse() * accel * desc.assist.clamp(0.0, 1.0);
+        let mut torque = world_inertia(root) * accel * desc.assist.clamp(0.0, 1.0);
         let size = torque.length();
         if size > desc.max_torque {
             torque *= desc.max_torque / size;

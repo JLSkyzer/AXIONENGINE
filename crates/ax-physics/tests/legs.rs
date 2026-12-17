@@ -3,9 +3,8 @@
 
 use ax_math::{Quat, Vec3};
 use ax_model::dm::vehicle::{
-    AeroDesc, AssistDesc, BalanceDesc, BrakesDesc, DifferentialDesc, EnergyDesc, EngineDesc,
-    GaitDesc, LegDesc, LegsDesc, SteeringDesc, TransmissionDesc, VehicleDesc, VehicleInput,
-    MAX_LEGS,
+    AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc, EnergyDesc, EngineDesc, GaitDesc, LegDesc,
+    LegsBalance, LegsDesc, SteeringDesc, TransmissionDesc, VehicleDesc, VehicleInput, MAX_LEGS,
 };
 use ax_physics::{
     BodyCollider, BodyId, BodyKind, CollisionGroups, ContactMaterial, Handle, LegMount, LegsError,
@@ -65,6 +64,7 @@ fn phases(valeurs: [f32; 4]) -> [f32; MAX_LEGS] {
 
 fn pattes(edge_walk: bool) -> LegsDesc {
     let patte = LegDesc {
+        nodes: Vec::new(),
         bend: [0.0, 0.0, 1.0],
         stance: [0.0, 0.0],
         step_height: 0.6,
@@ -91,6 +91,7 @@ fn pattes(edge_walk: bool) -> LegsDesc {
         support_damping: 2.0 * 30.0f32.sqrt(),
         max_turn_rate: LACET,
         edge_walk,
+        balance: None,
     }
 }
 
@@ -173,7 +174,7 @@ fn marcheur(world: &mut PhysicsWorld, position: Vec3, legs: LegsDesc) -> BodyId 
 /// Un marcheur à monter : ses pattes, son équilibre, ses hanches, et s'il porte des colliders de pattes.
 struct Marcheur {
     legs: LegsDesc,
-    balance: Option<BalanceDesc>,
+    balance: Option<LegsBalance>,
     hanches: Vec<(f32, f32)>,
     colliders: bool,
     rotation: Quat,
@@ -221,8 +222,9 @@ impl Marcheur {
         let corps = world
             .add_assembly(BodyKind::Dynamic, position, self.rotation, &colliders)
             .expect("corps");
-        let mut desc = description(Some(self.legs));
-        desc.balance = self.balance;
+        let mut legs = self.legs;
+        legs.balance = self.balance;
+        let desc = description(Some(legs));
         world.attach_vehicle(
             ASSEMBLY,
             &[corps],
@@ -248,16 +250,12 @@ impl Marcheur {
     }
 }
 
-fn equilibre() -> BalanceDesc {
-    BalanceDesc {
-        max_lean: 0.0,
-        fall_angle: 0.9,
+fn equilibre() -> LegsBalance {
+    LegsBalance {
         response: 10.0,
         damping: 1.0,
         max_torque: 20_000.0,
-        rest_speed: 0.0,
-        parked: 0,
-        rider_pitch_torque: 0.0,
+        fall_angle: 0.9,
         assist: 1.0,
     }
 }
@@ -289,7 +287,7 @@ fn cap(rotation: Quat) -> f32 {
 }
 
 #[test]
-fn t343_debout_sans_derive_ni_tremblement() {
+fn t373_debout_sans_derive_ni_tremblement() {
     let mut world = monde();
     dalle(&mut world, -20.0, 20.0, 0.0, 0.8);
     let corps = marcheur(
@@ -335,7 +333,7 @@ fn vitesse_de_marche(throttle: f32, friction: f32) -> (f32, f32, Option<usize>) 
 }
 
 #[test]
-fn t343_il_marche_a_la_vitesse_demandee() {
+fn t373_il_marche_a_la_vitesse_demandee() {
     let (v, _, allure) = vitesse_de_marche(PAS, 0.8);
     assert!(
         (v - 0.95 * MARCHE).abs() < 0.15 * MARCHE,
@@ -345,7 +343,7 @@ fn t343_il_marche_a_la_vitesse_demandee() {
 }
 
 #[test]
-fn t343_l_allure_suit_la_vitesse_demandee() {
+fn t373_l_allure_suit_la_vitesse_demandee() {
     let mut world = monde();
     dalle(&mut world, -40.0, 10.0, 0.0, 0.8);
     marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
@@ -363,7 +361,7 @@ fn t343_l_allure_suit_la_vitesse_demandee() {
 }
 
 #[test]
-fn t343_sur_la_glace_il_patine() {
+fn t373_sur_la_glace_il_patine() {
     let mut world = monde();
     dalle(&mut world, -40.0, 10.0, 0.0, 0.02);
     let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
@@ -376,7 +374,7 @@ fn t343_sur_la_glace_il_patine() {
 }
 
 #[test]
-fn t343_il_tourne_a_droite() {
+fn t373_il_tourne_a_droite() {
     let mut world = monde();
     dalle(&mut world, -40.0, 40.0, 0.0, 0.8);
     let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
@@ -394,7 +392,7 @@ fn t343_il_tourne_a_droite() {
 }
 
 #[test]
-fn t343_au_bord_du_vide_il_refuse_le_pas_et_s_arrete() {
+fn t373_au_bord_du_vide_il_refuse_le_pas_et_s_arrete() {
     let mut world = monde();
     // Le sol finit à z = -2 ; le vide devant.
     dalle(&mut world, -2.0, 10.0, 0.0, 0.8);
@@ -419,7 +417,7 @@ fn t343_au_bord_du_vide_il_refuse_le_pas_et_s_arrete() {
 }
 
 #[test]
-fn t343_avec_edge_walk_il_tombe() {
+fn t373_avec_edge_walk_il_tombe() {
     let mut world = monde();
     dalle(&mut world, -2.0, 10.0, 0.0, 0.8);
     let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(true));
@@ -431,7 +429,7 @@ fn t343_avec_edge_walk_il_tombe() {
 }
 
 #[test]
-fn t343_il_monte_une_marche_d_un_demi_bloc() {
+fn t373_il_monte_une_marche_d_un_demi_bloc() {
     let mut world = monde();
     dalle(&mut world, -1.5, 10.0, 0.0, 0.8);
     dalle(&mut world, -30.0, -1.5, 0.5, 0.8);
@@ -448,7 +446,7 @@ fn t343_il_monte_une_marche_d_un_demi_bloc() {
 }
 
 #[test]
-fn t343_memes_bits_d_une_course_a_l_autre() {
+fn t373_memes_bits_d_une_course_a_l_autre() {
     let course = || {
         let mut world = monde();
         dalle(&mut world, -40.0, 40.0, 0.0, 0.8);
@@ -475,7 +473,7 @@ fn t343_memes_bits_d_une_course_a_l_autre() {
 }
 
 #[test]
-fn t343_refus_nommes_au_montage() {
+fn t373_refus_nommes_au_montage() {
     let mut world = monde();
     let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
     let corps = world
@@ -528,8 +526,9 @@ fn t343_refus_nommes_au_montage() {
 // T-374 : l'équilibre à moins de trois appuis (D4)
 // ---------------------------------------------------------------------------------------------------------------
 
-/// La vitesse moyenne le long de -Z entre 3 et 8 s, et la plus forte inclinaison sur ce temps.
-fn course_equilibree(m: Marcheur, throttle: f32) -> (f32, f32) {
+/// La vitesse moyenne le long de -Z entre 3 et 8 s, la plus forte inclinaison sur ce temps, et l'écart de côté rapporté à
+/// l'avance.
+fn course_equilibree(m: Marcheur, throttle: f32) -> (f32, f32, f32) {
     let mut world = monde();
     dalle(&mut world, -60.0, 10.0, 0.0, 0.8);
     let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR, 0.0));
@@ -548,24 +547,26 @@ fn course_equilibree(m: Marcheur, throttle: f32) -> (f32, f32) {
         }
     }
     let fin = world.pose(corps).expect("pose").translation;
-    ((debut.z - fin.z) / 5.0, pire)
+    let ecart = (fin.x - debut.x).abs() / (debut.z - fin.z).abs().max(0.5);
+    ((debut.z - fin.z) / 5.0, pire, ecart)
 }
 
 #[test]
-fn t344_au_trot_l_equilibre_le_tient() {
+fn t374_au_trot_l_equilibre_le_tient() {
     let mut m = Marcheur::quadrupede(pattes(false));
     m.balance = Some(equilibre());
-    let (v, pire) = course_equilibree(m, 1.0);
+    let (v, pire, ecart) = course_equilibree(m, 1.0);
     assert!(pire < 0.25, "inclinaison {pire}");
+    assert!(ecart < 0.1, "il trotte en arc : {ecart}");
     assert!((v - TROT).abs() < 0.2 * TROT, "trot à {v} m/s");
 }
 
 #[test]
-fn t344_au_trot_sans_equilibre_il_roule_temoin() {
-    let (_, sans) = course_equilibree(Marcheur::quadrupede(pattes(false)), 1.0);
+fn t374_au_trot_sans_equilibre_il_roule_temoin() {
+    let (_, sans, _) = course_equilibree(Marcheur::quadrupede(pattes(false)), 1.0);
     let mut m = Marcheur::quadrupede(pattes(false));
     m.balance = Some(equilibre());
-    let (_, avec) = course_equilibree(m, 1.0);
+    let (_, avec, _) = course_equilibree(m, 1.0);
     assert!(
         sans > 0.3 && sans > 1.5 * avec,
         "le témoin roule : {sans} sans équilibre, {avec} avec"
@@ -573,8 +574,9 @@ fn t344_au_trot_sans_equilibre_il_roule_temoin() {
 }
 
 /// Un bipède : deux hanches côte à côte, une allure à phases opposées.
-fn bipede(balance: Option<BalanceDesc>) -> Marcheur {
+fn bipede(balance: Option<LegsBalance>) -> Marcheur {
     let patte = LegDesc {
+        nodes: Vec::new(),
         bend: [0.0, 0.0, 1.0],
         stance: [0.0, 0.0],
         step_height: 0.4,
@@ -592,6 +594,7 @@ fn bipede(balance: Option<BalanceDesc>) -> Marcheur {
         support_damping: 2.0 * 30.0f32.sqrt(),
         max_turn_rate: LACET,
         edge_walk: false,
+        balance: None,
     };
     Marcheur {
         legs,
@@ -603,7 +606,7 @@ fn bipede(balance: Option<BalanceDesc>) -> Marcheur {
 }
 
 #[test]
-fn t344_un_bipede_tient_debout_par_son_equilibre_et_bascule_sans() {
+fn t374_un_bipede_tient_debout_par_son_equilibre_et_bascule_sans() {
     for (balance, tient) in [(Some(equilibre()), true), (None, false)] {
         let mut world = monde();
         dalle(&mut world, -20.0, 20.0, 0.0, 0.8);
@@ -621,8 +624,9 @@ fn t344_un_bipede_tient_debout_par_son_equilibre_et_bascule_sans() {
 }
 
 #[test]
-fn t344_un_bipede_marche_par_son_equilibre() {
-    let (v, pire) = course_equilibree(bipede(Some(equilibre())), 0.9);
+fn t374_un_bipede_marche_par_son_equilibre() {
+    let (v, pire, ecart) = course_equilibree(bipede(Some(equilibre())), 0.9);
+    assert!(ecart < 0.1, "il marche en arc : {ecart}");
     assert!(pire < 0.3, "inclinaison {pire}");
     assert!(v > 0.5 * 0.9 * 0.8, "marche à {v} m/s");
 }
@@ -632,7 +636,7 @@ fn t344_un_bipede_marche_par_son_equilibre() {
 // ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn t345_les_colliders_des_pattes_n_ajoutent_ni_masse_ni_appui() {
+fn t381_les_colliders_des_pattes_n_ajoutent_ni_masse_ni_appui() {
     let mut hauteurs = Vec::new();
     for colliders in [false, true] {
         let mut world = monde();
@@ -640,7 +644,26 @@ fn t345_les_colliders_des_pattes_n_ajoutent_ni_masse_ni_appui() {
         let mut m = Marcheur::quadrupede(pattes(false));
         m.colliders = colliders;
         let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR, 0.0));
-        assert!((world.body_mass(corps).expect("masse") - MASSE).abs() < 1.0e-3);
+        // La masse que le corps avait, capsules comprises : leurs densités tombent à zéro, les autres colliders reprennent
+        // leur part (comme la masse déclarée d'une definition, répartie sur tous ses colliders).
+        let capsules: f32 = chaine(0.0, 0.0)
+            .windows(2)
+            .map(|s| {
+                let h = (s[1] - s[0]).length();
+                1000.0
+                    * std::f32::consts::PI
+                    * RAYON_PATTE
+                    * RAYON_PATTE
+                    * (h + 4.0 / 3.0 * RAYON_PATTE)
+            })
+            .sum::<f32>()
+            * 4.0;
+        let attendue = if colliders { MASSE + capsules } else { MASSE };
+        let masse = world.body_mass(corps).expect("masse");
+        assert!(
+            (masse - attendue).abs() < 1.0e-2 * attendue,
+            "{masse} contre {attendue}"
+        );
         avancer(&mut world, 4.0);
         hauteurs.push(world.pose(corps).expect("pose").translation);
     }
@@ -651,7 +674,7 @@ fn t345_les_colliders_des_pattes_n_ajoutent_ni_masse_ni_appui() {
 }
 
 #[test]
-fn t345_une_patte_arrete_une_caisse() {
+fn t381_une_patte_arrete_une_caisse() {
     let mut fins = Vec::new();
     for colliders in [true, false] {
         let mut world = monde();
@@ -693,7 +716,7 @@ fn t345_une_patte_arrete_une_caisse() {
 // ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn t346_sur_un_pont_qui_avance_il_suit_sans_glisser() {
+fn t382_sur_un_pont_qui_avance_il_suit_sans_glisser() {
     let mut world = monde();
     let pont = world
         .add_assembly(
@@ -732,7 +755,7 @@ fn t346_sur_un_pont_qui_avance_il_suit_sans_glisser() {
 }
 
 #[test]
-fn t346_instantane_puis_restauration() {
+fn t382_instantane_puis_restauration() {
     use ax_physics::state::{AssemblyState, LiveBody};
     let mut world = monde();
     dalle(&mut world, -60.0, 10.0, 0.0, 0.8);

@@ -1584,6 +1584,19 @@ impl SimDriver {
             .is_some_and(|sim| sim.world.attach_tracks(handle, specs, steering).is_ok())
     }
 
+    /// Monte les pattes d'un véhicule de la dimension `dimension` (ADR-219) ; faux si l'assembly n'y vit pas ou si le
+    /// natif refuse les montures.
+    pub fn attach_legs(
+        &mut self,
+        dimension: u64,
+        handle: Handle,
+        bodies: &[BodyId],
+        mounts: &[crate::LegMount],
+    ) -> bool {
+        self.handle_sim_mut(dimension, handle)
+            .is_some_and(|sim| sim.world.attach_legs(handle, bodies, mounts).is_ok())
+    }
+
     /// La grappe d'une assembly de la dimension `dimension`, ou `None` si elle n'y vit pas.
     fn handle_sim(&self, dimension: u64, handle: Handle) -> Option<&DimensionSim> {
         let (key, _) = self.routes.get(&handle_key(handle))?;

@@ -179,6 +179,19 @@ Les marcheurs, tranche 1 d'ADR-219 (amendement A143, CAP-64), en fonctions pures
 - **Cycle de marche** : phase, appui et vol, arc du pied, allure choisie à la vitesse avec hystérésis, placement du pied
   devant la vitesse, refus nommé d'un appui (vide, trop haut ou trop bas, pente que le frottement ne tient pas).
 
+Les marcheurs, tranche 4 d'ADR-219 :
+
+- **Deux exemples** : un quadrupède (marche, trot) et un bipède, `axion:example/quadruped` et `axion:example/biped`.
+- **Tout droit** : un pied posé tient le lacet par sa semelle ; le bipède ne marche plus en arc.
+
+Les marcheurs, tranche 3 d'ADR-219 (amendement A146) :
+
+- **Déclarer des pattes** : `vehicle.legs` au schéma 17 (pattes, allures, soutien, lacet, bord du vide, équilibre), un
+  véhicule sans roue ; chaque écart refusé en le nommant.
+- **Les voir marcher** : le moteur pose chaque jambe de la hanche au pied et l'envoie aux joueurs ; les colliders des
+  jambes la suivent, sans masse.
+- **Compatibilité** : `DEFN` 10, ABI 63, `SIM_OUT` schéma 17, protocole `AXION-33`.
+
 Les marcheurs, fin de la tranche 2 d'ADR-219 (amendement A145), au natif :
 
 - **Équilibre** : un marcheur qui déclare `balance` se tient droit au trot et sur deux pieds ; sans, un bipède bascule.

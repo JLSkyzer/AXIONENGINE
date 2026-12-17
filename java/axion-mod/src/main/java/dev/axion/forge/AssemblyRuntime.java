@@ -1337,6 +1337,22 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     }
 
     @Override
+    public void applyLegs(long tick, List<dev.axion.physics.LegReport> legs) {
+        AuthoritativeThread.require();
+        // ADR-219 D5 : le natif rapporte toutes les pattes d'un marcheur éveillé à chaque tick ; endormi, il garde les
+        // dernières.
+        Map<AxionEntity, List<dev.axion.net.LegsMessage.Leg>> walkers = new LinkedHashMap<>();
+        for (dev.axion.physics.LegReport leg : legs) {
+            AxionEntity entity = leg.handleGeneration() == GENERATION ? ledger.entity(leg.handleIndex()) : null;
+            if (entity != null && leg.index() < dev.axion.net.LegsMessage.MAX_LEGS) {
+                walkers.computeIfAbsent(entity, key -> new ArrayList<>())
+                        .add(new dev.axion.net.LegsMessage.Leg(leg.index(), leg.flags(), leg.points()));
+            }
+        }
+        walkers.forEach(AxionEntity::setLegStates);
+    }
+
+    @Override
     public void applyCouplings(long tick, List<dev.axion.physics.CouplingState> couplings) {
         AuthoritativeThread.require();
         // ADR-201 D2 : comme les joints, retenu sur l'entité ; un couplage endormi garde son dernier état.

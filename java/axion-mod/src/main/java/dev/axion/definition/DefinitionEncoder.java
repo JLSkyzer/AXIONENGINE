@@ -45,7 +45,8 @@ import java.util.function.ToIntFunction;
 public final class DefinitionEncoder {
 
     /**
-     * Version du format : 10 depuis les rails d'un véhicule en fin de section véhicule (ADR-218), 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule
+     * Version du format : 10 depuis la section chenilles (ADR-217), et les rails puis les pattes d'un marcheur en fin de
+     * section véhicule (ADR-218, ADR-219), 9 depuis l'équilibre d'un deux-roues (ADR-215), 8 depuis le véhicule
      * sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
      * (ADR-188 D3), 3 depuis les correcteurs de la section véhicule (ADR-159, tranche 3).
      */

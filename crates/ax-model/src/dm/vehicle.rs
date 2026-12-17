@@ -304,6 +304,84 @@ impl VehicleReport {
     }
 }
 
+/// La pose d'une patte pour Java, à la fin d'un tick (ADR-219 D5, D8), dans la section des pattes de `SIM_OUT`, après
+/// celle de l'environnement des corps : leur nombre (`u32`), 4 octets réservés, puis un enregistrement par patte d'un
+/// véhicule éveillé, dans l'ordre de sa definition. Les points de la chaîne posée sont au repère du corps qui porte la
+/// patte, de la hanche au pied, par la cinématique inverse du natif : le rendu en tire la rotation de chaque node.
+///
+/// **Disposition figée** : 128 octets, alignement 4 : le handle, le rang, les drapeaux (bit 0 en appui, bit 1 au sol),
+/// le nombre de points (2 à 9), 4 octets réservés, 9 points `f32×3` (les absents à zéro), 4 octets réservés.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LegReport {
+    /// L'assembly du véhicule.
+    pub handle: super::handle::Handle,
+    /// Le rang de la patte dans `legs.list`.
+    pub index: u16,
+    /// Bit 0 : en appui ; bit 1 : au sol.
+    pub flags: u8,
+    /// Le nombre de points de la chaîne.
+    pub count: u8,
+    /// Les points posés, au repère du corps porteur.
+    pub joints: [[f32; 3]; MAX_LEG_SEGMENTS + 1],
+}
+
+impl LegReport {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 128;
+    /// Taille de l'en-tête de la section dans `SIM_OUT`.
+    pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Écrit la patte en little-endian, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.handle.index.to_le_bytes());
+        out.extend_from_slice(&self.handle.generation.to_le_bytes());
+        out.extend_from_slice(&self.index.to_le_bytes());
+        out.push(self.flags);
+        out.push(self.count);
+        out.extend_from_slice(&[0u8; 4]);
+        for point in &self.joints {
+            for value in point {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&[0u8; 4]);
+    }
+
+    /// Lit une patte au début de `bytes` ; `None` s'il en manque.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        let mut joints = [[0.0f32; 3]; MAX_LEG_SEGMENTS + 1];
+        for (rank, point) in joints.iter_mut().enumerate() {
+            for (axis, value) in point.iter_mut().enumerate() {
+                *value = f32::from_bits(u32_at(16 + rank * 12 + axis * 4));
+            }
+        }
+        Some(Self {
+            handle: super::handle::Handle::new(u32_at(0), u32_at(4)),
+            index: u16::from_le_bytes([bytes[8], bytes[9]]),
+            flags: bytes[10],
+            count: bytes[11],
+            joints,
+        })
+    }
+
+    /// Écrit la section des pattes : leur nombre, 4 octets réservés, puis chacune.
+    ///
+    /// # Panics
+    ///
+    /// Au-delà de `u32::MAX` pattes.
+    pub fn write_section(legs: &[Self], out: &mut Vec<u8>) {
+        let count = u32::try_from(legs.len()).expect("au plus u32::MAX pattes");
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        for leg in legs {
+            leg.write_le(out);
+        }
+    }
+}
+
 /// L'état d'un propulseur pour Java, à la fin d'un tick (ADR-204 D3), dans la section des propulseurs de `SIM_OUT`
 /// (schéma 12), après celle des couplages : leur nombre (`u32`), 4 octets réservés, puis un enregistrement par propulseur
 /// d'un véhicule éveillé, dans l'ordre de sa definition.
@@ -1268,9 +1346,12 @@ pub const MAX_LEG_SEGMENTS: usize = 8;
 /// Le plus d'allures d'un véhicule (ADR-219 D1).
 pub const MAX_GAITS: usize = 8;
 
-/// Une patte déclarée (ADR-219 D1). Sa chaîne de nodes, de la hanche au pied, est au montage (`ax-physics`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Une patte déclarée (ADR-219 D1).
+#[derive(Debug, Clone, PartialEq)]
 pub struct LegDesc {
+    /// Sa chaîne de nodes, de la hanche au pied : des rangs de références `NODE` (2 à 9). Vide pour une patte montée
+    /// directement (`ax-physics`, essais).
+    pub nodes: Vec<u32>,
     /// Le côté où plie le genou, au repère du corps qui la porte.
     pub bend: [f32; 3],
     /// Le point neutre du pied relatif au sol sous la hanche, `[x, z]` au repère du véhicule (−Z avant).
@@ -1309,6 +1390,195 @@ pub struct LegsDesc {
     pub max_turn_rate: f32,
     /// `edge: walk` (Q3) : un pas au-dessus du vide est fait au lieu d'être refusé.
     pub edge_walk: bool,
+    /// L'équilibre d'appui (D4), s'il est déclaré.
+    pub balance: Option<LegsBalance>,
+}
+
+/// L'équilibre d'un marcheur (ADR-219 D4) : un couple borné qui ramène son haut vers la verticale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LegsBalance {
+    /// La pulsation, en rad/s.
+    pub response: f32,
+    /// Le taux d'amortissement.
+    pub damping: f32,
+    /// Le plus fort couple, en N·m.
+    pub max_torque: f32,
+    /// Au-delà de cette inclinaison, en radians, il est tombé.
+    pub fall_angle: f32,
+    /// Le facteur du couple, dans [0, 1] : 1 depuis la definition.
+    pub assist: f32,
+}
+
+impl LegsDesc {
+    /// Octets de l'en-tête de l'enregistrement en fin de section (`DEFN` 10).
+    pub const HEADER_BYTES: usize = 40;
+
+    fn write_le(&self, out: &mut Vec<u8>) {
+        let count = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+        out.extend_from_slice(&count(self.legs.len()).to_le_bytes());
+        out.extend_from_slice(&count(self.gaits.len()).to_le_bytes());
+        let flags = u16::from(self.edge_walk) | u16::from(self.balance.is_some()) << 1;
+        out.extend_from_slice(&flags.to_le_bytes());
+        out.extend_from_slice(&[0u8; 2]);
+        let b = self.balance.unwrap_or(LegsBalance {
+            response: 0.0,
+            damping: 0.0,
+            max_torque: 0.0,
+            fall_angle: 0.0,
+            assist: 1.0,
+        });
+        for value in [
+            self.support_stiffness,
+            self.support_damping,
+            self.max_turn_rate,
+            b.response,
+            b.damping,
+            b.max_torque,
+            b.fall_angle,
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&[0u8; 4]);
+        for leg in &self.legs {
+            out.extend_from_slice(&count(leg.nodes.len()).to_le_bytes());
+            out.extend_from_slice(&[0u8; 2]);
+            for value in [
+                leg.bend[0],
+                leg.bend[1],
+                leg.bend[2],
+                leg.stance[0],
+                leg.stance[1],
+                leg.step_height,
+            ] {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            for node in &leg.nodes {
+                out.extend_from_slice(&node.to_le_bytes());
+            }
+        }
+        for gait in &self.gaits {
+            for value in [gait.max_speed, gait.period, gait.duty, gait.lift] {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            for phase in &gait.phase[..self.legs.len().min(MAX_LEGS)] {
+                out.extend_from_slice(&phase.to_le_bytes());
+            }
+        }
+    }
+
+    /// Lit l'enregistrement et le juge (ADR-219 D1) : bornes de R-1107, nombres finis, nodes du modèle.
+    fn read_le(c: &mut Cursor<'_>, is_node: &impl Fn(u32) -> bool) -> Result<Self, DefnError> {
+        let field = DefnError::Field("legs");
+        let legs = usize::from(c.u16()?);
+        let gaits = usize::from(c.u16()?);
+        let flags = c.u16()?;
+        if c.u16()? != 0 || legs == 0 || legs > MAX_LEGS || gaits > MAX_GAITS || flags > 3 {
+            return Err(field);
+        }
+        let mut f = [0.0f32; 7];
+        for value in &mut f {
+            *value = c.f32("legs")?;
+        }
+        if c.u32()? != 0 {
+            return Err(field);
+        }
+        let within = |v: f32, low: f32, high: f32| v.is_finite() && v >= low && v <= high;
+        if !(within(f[0], 0.0, 1000.0)
+            && f[0] > 0.0
+            && within(f[1], 0.0, 1000.0)
+            && within(f[2], 0.0, 20.0))
+        {
+            return Err(DefnError::Field("legs.support"));
+        }
+        let balance = if flags & 2 != 0 {
+            if !(within(f[3], 0.0, 100.0)
+                && f[3] > 0.0
+                && within(f[4], 0.0, 10.0)
+                && within(f[5], 0.0, 1.0e6)
+                && within(f[6], 0.0, std::f32::consts::FRAC_PI_2)
+                && f[6] > 0.0)
+            {
+                return Err(DefnError::Field("legs.balance"));
+            }
+            Some(LegsBalance {
+                response: f[3],
+                damping: f[4],
+                max_torque: f[5],
+                fall_angle: f[6],
+                assist: 1.0,
+            })
+        } else {
+            None
+        };
+        let mut list = Vec::with_capacity(legs);
+        for _ in 0..legs {
+            let nodes = usize::from(c.u16()?);
+            if c.u16()? != 0 || !(2..=MAX_LEG_SEGMENTS + 1).contains(&nodes) {
+                return Err(DefnError::Field("legs.list.chain"));
+            }
+            let mut v = [0.0f32; 6];
+            for value in &mut v {
+                *value = c.f32("legs.list")?;
+            }
+            if !(within(v[5], 0.0, 1.0e3) && v[5] > 0.0 && v[..5].iter().all(|x| x.is_finite()))
+                || v[..3].iter().all(|x| *x == 0.0)
+            {
+                return Err(DefnError::Field("legs.list"));
+            }
+            let mut chain = Vec::with_capacity(nodes);
+            for _ in 0..nodes {
+                let node = c.u32()?;
+                if !is_node(node) {
+                    return Err(DefnError::Field("legs.list.chain"));
+                }
+                chain.push(node);
+            }
+            list.push(LegDesc {
+                nodes: chain,
+                bend: [v[0], v[1], v[2]],
+                stance: [v[3], v[4]],
+                step_height: v[5],
+            });
+        }
+        let mut gait_list = Vec::with_capacity(gaits);
+        for _ in 0..gaits {
+            let mut g = [0.0f32; 4];
+            for value in &mut g {
+                *value = c.f32("legs.gaits")?;
+            }
+            let mut phase = [0.0f32; MAX_LEGS];
+            for value in phase.iter_mut().take(legs) {
+                *value = c.f32("legs.gaits.phase")?;
+                if !(value.is_finite() && *value >= 0.0 && *value < 1.0) {
+                    return Err(DefnError::Field("legs.gaits.phase"));
+                }
+            }
+            if !(within(g[0], 0.0, 100.0)
+                && within(g[1], 0.0, 60.0)
+                && g[1] > 0.0
+                && within(g[2], 0.0, 1.0)
+                && within(g[3], 0.0, 1.0e3))
+            {
+                return Err(DefnError::Field("legs.gaits"));
+            }
+            gait_list.push(GaitDesc {
+                max_speed: g[0],
+                period: g[1],
+                duty: g[2],
+                lift: g[3],
+                phase,
+            });
+        }
+        Ok(Self {
+            legs: list,
+            gaits: gait_list,
+            support_stiffness: f[0],
+            support_damping: f[1],
+            max_turn_rate: f[2],
+            edge_walk: flags & 1 != 0,
+            balance,
+        })
+    }
 }
 
 /// La section véhicule d'un `DEFN`.
@@ -1804,7 +2074,8 @@ impl VehicleDesc {
         out.extend_from_slice(&count(self.thrusters.len()).to_le_bytes());
         // ADR-215 : l'équilibre déclaré, son enregistrement en fin de section (`DEFN` 9).
         out.push(u8::from(self.balance.is_some()));
-        out.push(0);
+        // ADR-219 : les pattes, leur enregistrement après celui de l'équilibre (`DEFN` 10).
+        out.push(u8::from(self.legs.is_some()));
         for wheel in &self.wheels {
             out.extend_from_slice(&wheel.node.to_le_bytes());
             out.extend_from_slice(&wheel.flags.to_le_bytes());
@@ -1934,6 +2205,9 @@ impl VehicleDesc {
                     bogie.flange,
                 ],
             );
+        }
+        if let Some(legs) = &self.legs {
+            legs.write_le(out);
         }
     }
 
@@ -2089,8 +2363,12 @@ impl VehicleDesc {
             return Err(DefnError::Field("propulsion.thrusters"));
         }
         let balanced = c.u8()?;
-        if balanced > 1 || c.u8()? != 0 {
+        let legged = c.u8()?;
+        if balanced > 1 {
             return Err(DefnError::Field("balance"));
+        }
+        if legged > 1 {
+            return Err(DefnError::Field("legs"));
         }
 
         let mut wheel_table = Vec::with_capacity(wheels);
@@ -2185,6 +2463,11 @@ impl VehicleDesc {
             None
         };
         let rail = c.rail(&is_node)?;
+        let legs = if legged == 1 {
+            Some(LegsDesc::read_le(&mut c, &is_node)?)
+        } else {
+            None
+        };
         let at = c.at;
         Ok((
             Self {
@@ -2206,7 +2489,7 @@ impl VehicleDesc {
                 thrusters,
                 balance,
                 rail,
-                legs: None,
+                legs,
             },
             at,
         ))
@@ -2440,6 +2723,81 @@ mod tests {
 
     fn lire(bytes: &[u8]) -> Result<(VehicleDesc, usize), DefnError> {
         VehicleDesc::read_le(bytes, |rang| rang < 8)
+    }
+
+    fn pattes() -> LegsDesc {
+        let mut phase = [0.0; MAX_LEGS];
+        phase[1] = 0.5;
+        LegsDesc {
+            legs: vec![
+                LegDesc {
+                    nodes: vec![1, 2, 3],
+                    bend: [0.0, 0.0, 1.0],
+                    stance: [-0.1, 0.2],
+                    step_height: 0.6,
+                },
+                LegDesc {
+                    nodes: vec![4, 5],
+                    bend: [0.0, 0.0, -1.0],
+                    stance: [0.1, 0.0],
+                    step_height: 0.5,
+                },
+            ],
+            gaits: vec![GaitDesc {
+                max_speed: 1.0,
+                period: 1.0,
+                duty: 0.75,
+                lift: 0.15,
+                phase,
+            }],
+            support_stiffness: 30.0,
+            support_damping: 11.0,
+            max_turn_rate: 0.5,
+            edge_walk: true,
+            balance: Some(LegsBalance {
+                response: 10.0,
+                damping: 1.0,
+                max_torque: 2.0e4,
+                fall_angle: 0.9,
+                assist: 1.0,
+            }),
+        }
+    }
+
+    #[test]
+    fn adr219_les_pattes_se_relisent_a_l_identique_et_se_refusent_en_le_nommant() {
+        let mut marcheur = vehicule();
+        marcheur.wheels.clear();
+        marcheur.legs = Some(pattes());
+        let bytes = octets(&marcheur);
+        let sans = octets(&VehicleDesc {
+            legs: None,
+            ..marcheur.clone()
+        });
+        // L'en-tête, deux pattes (4 + 24 + 4 × nodes), une allure (16 + 4 × 2).
+        assert_eq!(
+            bytes.len() - sans.len(),
+            LegsDesc::HEADER_BYTES + (28 + 12) + (28 + 8) + (16 + 8)
+        );
+        let (relu, taille) = lire(&bytes).expect("relu");
+        assert_eq!(taille, bytes.len());
+        assert_eq!(relu, marcheur);
+        // Un node hors des références NODE, une phase de 1, une raideur nulle : refusés, nommés.
+        let mut faux = marcheur.clone();
+        faux.legs.as_mut().expect("pattes").legs[0].nodes[1] = 9;
+        assert_eq!(
+            lire(&octets(&faux)),
+            Err(DefnError::Field("legs.list.chain"))
+        );
+        let mut faux = marcheur.clone();
+        faux.legs.as_mut().expect("pattes").gaits[0].phase[0] = 1.0;
+        assert_eq!(
+            lire(&octets(&faux)),
+            Err(DefnError::Field("legs.gaits.phase"))
+        );
+        let mut faux = marcheur;
+        faux.legs.as_mut().expect("pattes").support_stiffness = 0.0;
+        assert_eq!(lire(&octets(&faux)), Err(DefnError::Field("legs.support")));
     }
 
     #[test]

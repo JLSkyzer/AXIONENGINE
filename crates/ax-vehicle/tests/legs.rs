@@ -33,7 +33,7 @@ fn cote(point: Vec3, a: Vec3, b: Vec3, bend: Vec3) -> f32 {
 // ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn t341_deux_segments_atteignent_la_cible_pliee_du_cote_declare() {
+fn t371_deux_segments_atteignent_la_cible_pliee_du_cote_declare() {
     let hanche = Vec3::new(0.3, 1.2, -0.4);
     let bend = Vec3::new(0.0, 0.0, -1.0);
     for (cible, haut, bas) in [
@@ -61,7 +61,7 @@ fn t341_deux_segments_atteignent_la_cible_pliee_du_cote_declare() {
 }
 
 #[test]
-fn t341_hors_de_portee_la_patte_se_tend_vers_la_cible() {
+fn t371_hors_de_portee_la_patte_se_tend_vers_la_cible() {
     let hanche = Vec3::new(0.0, 2.0, 0.0);
     let loin = Vec3::new(3.0, -2.0, 0.0);
     let s = solve_two_bone(hanche, loin, 0.7, 0.6, Vec3::Z);
@@ -85,7 +85,7 @@ fn t341_hors_de_portee_la_patte_se_tend_vers_la_cible() {
 }
 
 #[test]
-fn t341_une_chaine_longue_atteint_la_cible_en_gardant_ses_longueurs() {
+fn t371_une_chaine_longue_atteint_la_cible_en_gardant_ses_longueurs() {
     let bend = Vec3::new(0.0, 0.0, 1.0);
     for segments in [3usize, 5, MAX_SEGMENTS] {
         // Une patte au repos, droite et verticale, de segments égaux de 0,4.
@@ -134,7 +134,7 @@ fn t341_une_chaine_longue_atteint_la_cible_en_gardant_ses_longueurs() {
 }
 
 #[test]
-fn t341_deux_segments_et_un_segment_par_la_chaine() {
+fn t371_deux_segments_et_un_segment_par_la_chaine() {
     let repos = [
         Vec3::new(0.0, 1.0, 0.0),
         Vec3::new(0.0, 0.5, 0.0),
@@ -158,7 +158,7 @@ fn t341_deux_segments_et_un_segment_par_la_chaine() {
 }
 
 #[test]
-fn t341_refus_nommes() {
+fn t371_refus_nommes() {
     let trop: Vec<Vec3> = (0..=MAX_SEGMENTS + 1)
         .map(|i| Vec3::new(0.0, -(i as f32), 0.0))
         .collect();
@@ -176,7 +176,7 @@ fn t341_refus_nommes() {
 }
 
 #[test]
-fn t341_la_rotation_d_un_segment_sans_trigonometrie() {
+fn t371_la_rotation_d_un_segment_sans_trigonometrie() {
     for (de, vers) in [
         (Vec3::NEG_Y, Vec3::new(0.3, -0.9, 0.1)),
         (Vec3::NEG_Y, Vec3::NEG_Y),
@@ -237,7 +237,7 @@ fn grille_ik() -> u64 {
 const EMPREINTE_IK: u64 = 0x0635_8be8_a49b_ac25;
 
 #[test]
-fn t341_memes_bits_d_une_course_a_l_autre_et_empreinte_d_or() {
+fn t371_memes_bits_d_une_course_a_l_autre_et_empreinte_d_or() {
     let a = grille_ik();
     assert_eq!(a, grille_ik());
     assert_eq!(a, EMPREINTE_IK, "empreinte {a:#018x}");
@@ -248,7 +248,7 @@ fn t341_memes_bits_d_une_course_a_l_autre_et_empreinte_d_or() {
 // ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn t342_la_phase_avance_et_reste_dans_l_intervalle() {
+fn t372_la_phase_avance_et_reste_dans_l_intervalle() {
     let mut phase = 0.0f32;
     for _ in 0..600 {
         phase = advance_phase(phase, 1.0 / 60.0, 1.2);
@@ -267,7 +267,7 @@ fn t342_la_phase_avance_et_reste_dans_l_intervalle() {
 }
 
 #[test]
-fn t342_appui_puis_vol() {
+fn t372_appui_puis_vol() {
     assert_eq!(stage(0.0, 0.75), LegStage::Stance { progress: 0.0 });
     assert_eq!(stage(0.375, 0.75), LegStage::Stance { progress: 0.5 });
     assert_eq!(stage(0.75, 0.75), LegStage::Swing { progress: 0.0 });
@@ -284,7 +284,7 @@ fn appuis(phase: f32, decalages: &[f32], duty: f32) -> usize {
 }
 
 #[test]
-fn t342_la_marche_garde_trois_appuis_la_course_a_des_phases_de_vol() {
+fn t372_la_marche_garde_trois_appuis_la_course_a_des_phases_de_vol() {
     let marche = [0.0, 0.5, 0.75, 0.25];
     let course = [0.0, 0.5, 0.5, 0.0];
     let mut vol = false;
@@ -297,7 +297,7 @@ fn t342_la_marche_garde_trois_appuis_la_course_a_des_phases_de_vol() {
 }
 
 #[test]
-fn t342_l_arc_du_pied() {
+fn t372_l_arc_du_pied() {
     let de = Vec3::new(0.0, 0.0, 0.5);
     let vers = Vec3::new(0.0, 1.0, -0.5);
     assert_eq!(swing_point(de, vers, 0.0, 0.35, Vec3::Y), de);
@@ -317,7 +317,7 @@ fn t342_l_arc_du_pied() {
 }
 
 #[test]
-fn t342_l_allure_suit_la_vitesse_avec_hysteresis() {
+fn t372_l_allure_suit_la_vitesse_avec_hysteresis() {
     // Déclarées dans le désordre : le choix suit les vitesses, pas l'ordre.
     let max = [5.0, 2.0, 12.0];
     let (marche, trot, galop) = (1usize, 0usize, 2usize);
@@ -346,7 +346,7 @@ fn t342_l_allure_suit_la_vitesse_avec_hysteresis() {
 }
 
 #[test]
-fn t342_le_pied_se_pose_en_avant_de_la_vitesse_et_corrige_l_ecart() {
+fn t372_le_pied_se_pose_en_avant_de_la_vitesse_et_corrige_l_ecart() {
     let neutre = Vec3::new(-0.9, 0.0, -0.8);
     let duree = 0.9;
     // Au repos : le point neutre.
@@ -369,7 +369,7 @@ fn t342_le_pied_se_pose_en_avant_de_la_vitesse_et_corrige_l_ecart() {
 }
 
 #[test]
-fn t342_un_point_d_appui_se_refuse_en_le_nommant() {
+fn t372_un_point_d_appui_se_refuse_en_le_nommant() {
     let haut = Vec3::Y;
     let sol = Vec3::new(0.0, 64.0, 0.0);
     // Le frottement 0,8 tient une pente de atan(0,8) ≈ 38,7°.

@@ -38,6 +38,10 @@ import java.util.List;
  *     si le {@code SIM_OUT} du natif précède le schéma 11
  * @param thrusters états des propulseurs des véhicules éveillés (ADR-204 D3), dans l'ordre du natif ; liste vide si le
  *     {@code SIM_OUT} du natif précède le schéma 12
+ * @param bogies états des bogies des véhicules sur rails (ADR-218 D10), dans l'ordre du natif ; liste vide si le
+ *     {@code SIM_OUT} du natif précède le schéma 17
+ * @param legs pose des pattes des marcheurs éveillés (ADR-219 D5), dans l'ordre du natif ; liste vide si le
+ *     {@code SIM_OUT} du natif précède le schéma 17
  * @param events événements décodés, dans l'ordre d'émission
  */
 public record CollectResult(
@@ -59,16 +63,20 @@ public record CollectResult(
         List<CouplingState> couplings,
         List<ThrusterReport> thrusters,
         List<BogieReport> bogies,
+        List<LegReport> legs,
         List<PhysicsEvent> events) {
 
-    /** Un résultat sans bogies : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction, essais). */
+    /**
+     * Un résultat sans bogies ni pattes : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction,
+     * essais).
+     */
     public CollectResult(int code, int stateCount, int eventCount, int deformPageCount, int refitCount,
             int detachCount, int netBytes, int flags, List<BodyState> bodies, List<BodyBounds> bounds,
             List<JointState> joints, List<WheelReport> wheels, List<VehicleReport> vehicles,
             List<AssemblyStateReport> states, List<AttachmentReport> attachments, List<CouplingState> couplings,
             List<ThrusterReport> thrusters, List<PhysicsEvent> events) {
         this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
-                joints, wheels, vehicles, states, attachments, couplings, thrusters, List.of(), events);
+                joints, wheels, vehicles, states, attachments, couplings, thrusters, List.of(), List.of(), events);
     }
 
     /**
@@ -96,7 +104,7 @@ public record CollectResult(
     static CollectResult failed(int code) {
         return new CollectResult(
                 code, 0, 0, 0, 0, 0, 0, 0, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     /** {@return vrai si le collect a abouti} */

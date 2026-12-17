@@ -143,7 +143,7 @@ fn sim_out_porte_l_emprise_apres_les_etats() {
     assert_eq!(header.kind, BufferKind::SimOut);
     assert_eq!(
         header.schema_version, 17,
-        "schéma de SIM_OUT (ADR-218 D10 : la section des bogies, après les environnements des corps)"
+        "schéma de SIM_OUT (ADR-218 D10 et ADR-219 : les sections des bogies puis des pattes, après les environnements des corps)"
     );
     let node = &out_view[HEADER_BYTES + 76..HEADER_BYTES + 80];
     assert_eq!(

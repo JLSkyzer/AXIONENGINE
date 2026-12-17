@@ -228,6 +228,11 @@ public final class AxionNetwork {
             if (!events.isEmpty()) {
                 clientEvents.accept(events);
             }
+            // ADR-219 D8 : la pose des pattes des marcheurs, après le snapshot qu'elle accompagne.
+            List<dev.axion.net.LegsMessage> legs = session.drainLegs();
+            if (!legs.isEmpty()) {
+                clientLegs.accept(legs);
+            }
             List<dev.axion.net.CustomDataMessage.Entry> data = session.drainCustomData();
             if (!data.isEmpty()) {
                 clientCustomData.accept(data);
@@ -421,6 +426,19 @@ public final class AxionNetwork {
         clientEvents = sink;
     }
 
+    /** Ce que le client fait des poses de pattes reçues (ADR-219 D8) ; rien tant que son code ne l'a pas posé. */
+    private static volatile java.util.function.Consumer<List<dev.axion.net.LegsMessage>> clientLegs = messages -> { };
+
+    /**
+     * Pose ce que le client fait des poses de pattes reçues (ADR-219 D8). Appelé par le code du client, à son
+     * démarrage.
+     *
+     * @param sink appelé sur le thread de Netty, avec les messages reçus
+     */
+    public static void installClientLegs(java.util.function.Consumer<List<dev.axion.net.LegsMessage>> sink) {
+        clientLegs = sink;
+    }
+
     /** Ce que le client fait des données de mods reçues (ADR-190 D3) ; rien tant que son code ne l'a pas posé. */
     private static volatile java.util.function.Consumer<List<dev.axion.net.CustomDataMessage.Entry>> clientCustomData =
             entries -> { };
@@ -592,6 +610,12 @@ public final class AxionNetwork {
                     AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                             new ChannelFrames.PlayToClient(frame));
                 }
+                // ADR-219 D8 : la pose des pattes des marcheurs que ce snapshot porte, à la cadence de leur état.
+                for (byte[] frame : sync.legsFrames(tick, walkersSent(player, sync),
+                        SEQUENCE.getAndIncrement() & Integer.MAX_VALUE)) {
+                    AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                            new ChannelFrames.PlayToClient(frame));
+                }
                 // ADR-207 D5, ADR-214 D1 : l'échelle des distances et l'environnement de sa dimension, que son monde prédit
                 // applique.
                 String dimension = player.level().dimension().location().toString();
@@ -649,6 +673,18 @@ public final class AxionNetwork {
                     PlayerSync.ABUSE_SECONDS);
             player.connection.disconnect(Component.literal("AXION : trop de paquets envoyés au serveur (R-1690)"));
         }
+    }
+
+    /** {@return les marcheurs que le snapshot de ce tick porte à ce joueur, avec leurs pattes (ADR-219 D8)} */
+    private static List<dev.axion.net.LegsMessage.Walker> walkersSent(ServerPlayer player, PlayerSync sync) {
+        List<dev.axion.net.LegsMessage.Walker> walkers = new ArrayList<>();
+        for (int handle : sync.sender().lastSent()) {
+            if (player.serverLevel().getEntity(handle) instanceof AxionEntity assembly
+                    && !assembly.legStates().isEmpty()) {
+                walkers.add(new dev.axion.net.LegsMessage.Walker(handle, assembly.legStates()));
+            }
+        }
+        return walkers;
     }
 
     /**

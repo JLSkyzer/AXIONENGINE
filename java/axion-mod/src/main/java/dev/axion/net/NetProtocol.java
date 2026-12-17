@@ -42,13 +42,14 @@ public final class NetProtocol {
      * (ADR-216), 31 avec {@code S2C_FluidDensities}, les densités de fluide que le serveur règle (ADR-213 D3), 32 avec les
      * vitesses linéaires au-delà de la pleine échelle des pas, entières dans leur entrée (descripteur d'états 22), et la
      * vitesse maximale effective d'une assembly dans ses données d'entité (ADR-211 D7), les rafales de la dimension et les zones d'environnement d'un mod
-     * ({@code S2C_EnvironmentZones}, ADR-214 D2, D3), 33 avec le bloc d'état 11, les bogies d'un véhicule sur rails
-     * (ADR-218 D9).
+     * ({@code S2C_EnvironmentZones}, ADR-214 D2, D3), 33 avec le bloc d'état 11 (les bandes des chenilles, ADR-217 D3 ;
+     * les bogies d'un véhicule sur rails, ADR-218 D9 ; les pattes d'un marcheur, ADR-219 D8) et {@code S2C_Legs}, la
+     * pose des pattes des marcheurs (ADR-219 D5).
      */
     public static final String VERSION = "AXION-33";
 
     /** {@code protocol_version} du handshake (21.3) : le numéro de {@link #VERSION}. */
-    public static final int PROTOCOL_VERSION = 32;
+    public static final int PROTOCOL_VERSION = 33;
 
     /**
      * Taille maximale d'une trame AXION, en-tête de fragment compris, dans les deux sens.

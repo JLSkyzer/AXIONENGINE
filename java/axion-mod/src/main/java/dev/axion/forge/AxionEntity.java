@@ -620,6 +620,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private boolean showingPredicted;
     /** La dernière pose prédite affichée, d'où part le retour à l'interpolation. */
     private Interpolation.Pose lastPredictedPose;
+    /** Les pattes du dernier pas prédit et de celui d'avant (client, ADR-219 D8) ; vides sans. */
+    private List<dev.axion.net.LegsMessage.Leg> predictedLegs = List.of();
+    private List<dev.axion.net.LegsMessage.Leg> predictedLegsBefore = List.of();
+    /** Les pattes que le serveur a envoyées (client, ADR-219 D8). */
+    private final dev.axion.net.LegTrack legTrack = new dev.axion.net.LegTrack();
+    /** Les pattes du dernier tick éveillé (serveur, ADR-219 D5). */
+    private List<dev.axion.net.LegsMessage.Leg> legStates = List.of();
+    /** La chaîne de chaque patte, et la definition tenue dont elle vient. */
+    private List<dev.axion.render.LegPoses.Chain> legChains = List.of();
+    private dev.axion.definition.HeldDefinition legChainsOf;
 
     private RenderClock clock;
 
@@ -6302,6 +6312,74 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     public void predictWith(dev.axion.net.PredictedTrack track) {
         predicted = track;
+        predictedLegs = List.of();
+        predictedLegsBefore = List.of();
+    }
+
+    /**
+     * Pose les pattes du dernier pas prédit (client, ADR-219 D8) : le véhicule prédit se dessine avec elles, entre le pas
+     * d'avant et celui-ci, comme sa pose. Un pas qui n'en rapporte pas — le marcheur dort — rend le dessin à celles du
+     * serveur.
+     *
+     * @param legs les pattes du pas
+     */
+    public void predictLegs(List<dev.axion.net.LegsMessage.Leg> legs) {
+        predictedLegsBefore = predictedLegs.isEmpty() ? legs : predictedLegs;
+        predictedLegs = legs;
+    }
+
+    /**
+     * Note les pattes que le serveur a envoyées (client, ADR-219 D8).
+     *
+     * @param serverTick le tick du serveur de leur snapshot
+     * @param legs les pattes
+     */
+    public void receiveLegs(long serverTick, List<dev.axion.net.LegsMessage.Leg> legs) {
+        legTrack.add(serverTick, legs);
+    }
+
+    /**
+     * Retient les pattes que le natif a posées à ce tick (serveur, ADR-219 D5).
+     *
+     * @param legs toutes les pattes du marcheur ; copie
+     */
+    void setLegStates(List<dev.axion.net.LegsMessage.Leg> legs) {
+        AuthoritativeThread.require();
+        legStates = List.copyOf(legs);
+    }
+
+    /** {@return les pattes du dernier tick où le marcheur était éveillé (serveur), vide sans (ADR-219 D8)} */
+    public List<dev.axion.net.LegsMessage.Leg> legStates() {
+        return legStates;
+    }
+
+    /**
+     * {@return la pose des pistes procédurales augmentée de celle des pattes à cette image (client, ADR-219 D5) ; les
+     * pistes telles quelles sans pattes} Celles du monde prédit pour le véhicule que le joueur local prédit, sinon celles
+     * du serveur, interpolées au tick de rendu.
+     *
+     * @param tracks la pose des pistes, ou {@code null}
+     * @param renderTick le tick de rendu de l'image, fraction comprise
+     * @param partialTick la fraction du tick écoulée, entre les deux pas prédits
+     */
+    public dev.axion.render.ProceduralTracks.Pose legPose(dev.axion.render.ProceduralTracks.Pose tracks,
+            double renderTick, float partialTick) {
+        List<dev.axion.net.LegsMessage.Leg> legs = predicted != null && predicted.started() && !predictedLegs.isEmpty()
+                ? dev.axion.net.LegTrack.between(predictedLegsBefore, predictedLegs, partialTick)
+                : legTrack.at(renderTick);
+        return legs.isEmpty() ? tracks : dev.axion.render.LegPoses.merge(tracks, legChains(), legs);
+    }
+
+    /** {@return la chaîne de chaque patte dans l'asset de la definition tenue (ADR-219 D5), vide sans} */
+    private List<dev.axion.render.LegPoses.Chain> legChains() {
+        dev.axion.definition.HeldDefinition tenue = held();
+        if (tenue != legChainsOf) {
+            legChainsOf = tenue;
+            legChains = tenue == null || tenue.summary() == null ? List.of()
+                    : dev.axion.render.LegPoses.chains(tenue.definition().root(), tenue.nodeNames(),
+                            tenue.summary().anatomy());
+        }
+        return legChains;
     }
 
     /**

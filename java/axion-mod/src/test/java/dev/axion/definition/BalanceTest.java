@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * ADR-215, tranche 2 : l'équilibre d'un deux-roues au schéma 16 — {@code vehicle.balance}, ses refus nommés, son
- * enregistrement en fin de section du {@code DEFN} 9, ses deux paramètres et ses deux sources.
+ * enregistrement en fin de section depuis le {@code DEFN} 9, ses deux paramètres et ses deux sources.
  */
 class BalanceTest {
 
@@ -86,9 +86,9 @@ class BalanceTest {
     }
 
     @Test
-    @DisplayName("ADR-215 : DEFN 9 — l'en-tête le dit au rang 174, l'enregistrement de 32 octets termine la section")
+    @DisplayName("ADR-215 : depuis le DEFN 9, l'en-tête le dit au rang 174, l'enregistrement de 32 octets termine la section")
     void section() throws DefinitionException {
-        assertEquals(10, DefinitionEncoder.VERSION, "10 depuis les chenilles (ADR-217) et les rails (ADR-218)");
+        assertEquals(10, DefinitionEncoder.VERSION, "10 depuis les chenilles (ADR-217), les rails (ADR-218) et les pattes (ADR-219)");
         assertEquals(32, VehicleSpec.BALANCE_BYTES);
         Definition sans = lire(moto(16, ROUES));
         Definition avec = lire(moto(16, ROUES + ", "

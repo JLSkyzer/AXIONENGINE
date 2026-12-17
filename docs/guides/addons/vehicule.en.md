@@ -532,6 +532,61 @@ rank (rounded: 0 is the first). The other way, from a branch to the trunk, there
 is a source: running above 0.5. Without `command` it runs, and a mod sets it through `Assembly.railTracks()`. The source
 `bogie.<name>.section` gives the section under a bogie (0 none, 1 lift, 2 brake, 3 station, 4 boost).
 
+### A walker: legs
+
+At schema 17, `vehicle.legs` makes a vehicle walk on legs: each foot lands on the ground, carries and pushes the body,
+then lifts and lands further on. It is not an AI creature: a driver steers it, throttle and steering, like a wheeled
+vehicle. A walker needs no wheels.
+
+```json
+"schema": 17,
+"vehicle": {
+  "legs": {
+    "list": [
+      { "name": "av_g", "chain": ["hanche_av_g", "genou_av_g", "pied_av_g"],
+        "bend": [0, 0, 1], "stance": [0, 0], "step_height": 0.6 }
+    ],
+    "gaits": [
+      { "name": "marche", "max_speed": 1.0, "period": 1.0, "duty": 0.75, "lift": 0.15,
+        "phase": { "av_g": 0.0, "av_d": 0.5, "ar_g": 0.75, "ar_d": 0.25 } }
+    ],
+    "support": { "stiffness": 30, "damping": 11 },
+    "turn_rate": 0.5,
+    "edge": "stop",
+    "balance": { "response": 10, "damping": 1, "max_torque": 20000, "fall_angle": 0.9 }
+  }
+}
+```
+
+| `vehicle.legs` | What it is |
+|---|---|
+| `list[].chain` | the model nodes from hip to foot (2 to 9), each **a child of the previous one**, on one body; lengths are read from the model, which shows the walker **standing**, feet on the ground |
+| `list[].bend` | which way the knee bends, in the body frame |
+| `list[].stance` | the neutral foot point under the hip, `[x, z]` (−Z forward) |
+| `list[].step_height` | the highest step a stride climbs or descends, in blocks |
+| `gaits[]` | the gaits (at most 8): top speed, cycle duration, share of the cycle on the ground (`duty`), step height (`lift`), offset of each leg (`phase`, 0 to 1) |
+| `support` | stiffness and damping of the support, per kilogram carried (`2·√stiffness`: no bounce) |
+| `turn_rate` | the fastest yaw, in rad/s (1 by default) |
+| `edge` | at the edge of a drop: `stop` (the step is refused, it stops; the default) or `walk` (it goes, and falls) |
+| `balance` | balance: a bounded torque that keeps it upright; required on two feet, and at a trot |
+
+**How it walks.** Throttle minus brake asks for a speed up to the fastest gait; steering asks for a yaw up to
+`turn_rate`. The gait is chosen from the requested speed. Each planted foot carries the body, the mass shared between
+the feet on the ground, and pushes it toward the requested speed as far as ground friction allows: on ice, it slips.
+A step toward a point too high, too low, too steep or over a drop is refused; the walker tries a shorter step, and
+otherwise stops in that direction. Without input, its feet come back under it and it stands. A foot planted on a boat
+or another vehicle follows it.
+
+**Its legs collide.** A collider carried by the node where a segment starts, or by a child of that node outside the
+chain, follows the leg: model it along the segment's Y axis. It adds no mass, and the foot carries only through the
+engine, not through its collider.
+
+**What players see.** The engine computes each leg's pose, hip to foot, and hands it to every player's renderer: do not
+put an animation on the nodes of a chain.
+
+**Not yet.** Sources, parameters, `VehicleView.legs()`, a step set by a controller, side-stepping from a seat axis,
+walking energy and saving the legs' state come later.
+
 ## 6. Brakes
 
 Torques are **per wheel**, in N·m. The "front" brake applies to wheels ahead of the center of mass.

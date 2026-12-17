@@ -3234,6 +3234,193 @@
             "bogies"
           ],
           "additionalProperties": false
+        },
+        "legs": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[ -~]{1,64}$",
+                    "x-axion-declares": "leg"
+                  },
+                  "chain": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[ -~]{1,64}$",
+                      "x-axion-refers": "node"
+                    },
+                    "minItems": 2,
+                    "maxItems": 9
+                  },
+                  "bend": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "stance": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "step_height": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 4
+                  }
+                },
+                "required": [
+                  "name",
+                  "chain",
+                  "bend",
+                  "stance",
+                  "step_height"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 32,
+              "x-axion-code": "E-3050"
+            },
+            "gaits": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[ -~]{1,64}$",
+                    "x-axion-declares": "gait"
+                  },
+                  "max_speed": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "period": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 60
+                  },
+                  "duty": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "lift": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4
+                  },
+                  "phase": {
+                    "type": "object",
+                    "propertyNames": {
+                      "pattern": "^[ -~]{1,64}$",
+                      "x-axion-refers": "leg",
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "maxProperties": 32,
+                    "x-axion-code": "E-3050"
+                  }
+                },
+                "required": [
+                  "name",
+                  "max_speed",
+                  "period",
+                  "duty",
+                  "lift"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 8,
+              "x-axion-code": "E-3050"
+            },
+            "support": {
+              "type": "object",
+              "properties": {
+                "stiffness": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000
+                },
+                "damping": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                }
+              },
+              "required": [
+                "stiffness",
+                "damping"
+              ],
+              "additionalProperties": false
+            },
+            "turn_rate": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "edge": {
+              "type": "string",
+              "enum": [
+                "stop",
+                "walk"
+              ]
+            },
+            "balance": {
+              "type": "object",
+              "properties": {
+                "response": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 100
+                },
+                "damping": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 10
+                },
+                "max_torque": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                "fall_angle": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1.5707963267948966
+                }
+              },
+              "required": [
+                "response",
+                "damping",
+                "max_torque",
+                "fall_angle"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "list",
+            "support"
+          ],
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

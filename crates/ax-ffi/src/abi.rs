@@ -59,9 +59,10 @@ use ax_physics::{
 /// 63 depuis la pile du 2026-12-17, deuxième vague : les charges portées et les chenilles (ADR-217, CAP-34, CAP-61) —
 /// opcode `SET_LOADS` (43), `LoadEntry` de 48 octets ; les véhicules sur rails (ADR-218, CAP-19) — opcodes
 /// `SET_RAIL_TRACK` (47, en-tête de 16 octets et 56 par bout), `REMOVE_RAIL_TRACK` (48, 16 octets), `PLACE_ON_RAIL`
-/// (49) et `DERAIL` (50, 8 octets chacun), la section `BogieReport` de `SIM_OUT` (schéma 17, 40 octets par bogie, après
-/// les environnements). `DEFN` version 10 : la section chenilles, puis les rails, en fin de section véhicule. Bloc
-/// d'état natif version 11 : la vitesse des bandes, puis 8 octets par bogie.
+/// (49) et `DERAIL` (50, 8 octets chacun) ; les marcheurs (ADR-219). `DEFN` version 10 : les rails puis les pattes en
+/// fin de section véhicule, la section chenilles après elle. `SIM_OUT` schéma 17 : après les environnements des corps,
+/// la section `BogieReport` (40 octets par bogie), puis la section `LegReport` (la pose des pattes). Bloc d'état natif
+/// version 11 : un en-tête de 24 octets, la vitesse des bandes, l'état du marcheur et de ses pattes, 8 octets par bogie.
 /// 62 depuis la pile du 2026-12-17 : la vitesse maximale réglable (ADR-211 D6, CAP-107), opcode `SET_SPEED_LIMIT`
 /// (39) de 16 octets ; et les vitesses imposées par l'API (ADR-211 D10, CAP-114), opcode `SET_ASSEMBLY_VELOCITY`
 /// (40) de 40 octets ; la masse et l'inertie se lisent par `axion_assembly_mass`.
@@ -2419,6 +2420,10 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
                 &vehicle.bogies,
             );
         }
+        // ADR-219 : ses pattes, montées sur les corps qu'on vient de créer.
+        if !vehicle.legs.is_empty() {
+            physics.attach_legs(header.dimension, header.handle, &created, &vehicle.legs);
+        }
         // ADR-198 D2 : le moteur du corps précédent tournait ; le corps neuf ne relance pas son démarreur.
         if header.flags & create_assembly_flags::ENGINE_RUNNING != 0 {
             physics.start_vehicle_engine(header.handle);
@@ -2770,6 +2775,8 @@ pub unsafe extern "C" fn axion_sim_collect(
                     + reports.environments.len() * BodyEnvironment::BYTES
                     + BogieReport::SECTION_HEADER_BYTES
                     + reports.bogies.len() * BogieReport::BYTES,
+                    + ax_model::dm::vehicle::LegReport::SECTION_HEADER_BYTES
+                    + reports.legs.len() * ax_model::dm::vehicle::LegReport::BYTES,
             );
             for state in states {
                 state.write_le(&mut sim_out_bytes);
@@ -2797,6 +2804,8 @@ pub unsafe extern "C" fn axion_sim_collect(
             BodyEnvironment::write_section(&reports.environments, &mut sim_out_bytes);
             // ADR-218 D10 : les bogies suivent (schéma 17).
             BogieReport::write_section(&reports.bogies, &mut sim_out_bytes);
+            // ADR-219 D5 : la pose des pattes des marcheurs suit (schéma 17).
+            ax_model::dm::vehicle::LegReport::write_section(&reports.legs, &mut sim_out_bytes);
             let mut events_bytes = Vec::new();
             for event in &events {
                 event.write_le(&mut events_bytes);

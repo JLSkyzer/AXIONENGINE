@@ -119,9 +119,9 @@ class PropulsionTest {
 
     @Test
     @DisplayName("ADR-204 D3 : DEFN 8 — l'en-tête de 176 octets compte les propulseurs, chacun fait 48 octets puis sa"
-            + " consommation (DEFN 9 depuis l'équilibre, ADR-215)")
+            + " consommation (DEFN 9 depuis l'équilibre, ADR-215 ; 10 depuis les pattes, ADR-219)")
     void section() throws DefinitionException {
-        assertEquals(10, DefinitionEncoder.VERSION, "10 depuis les chenilles (ADR-217) et les rails (ADR-218)");
+        assertEquals(10, DefinitionEncoder.VERSION, "10 depuis les chenilles (ADR-217), les rails (ADR-218) et les pattes (ADR-219)");
         Definition luge = lire(luge(MOTEUR + ", " + RESERVE + ", " + VARIABLE + ", " + propulsion(TUYERE, HELICE)));
         ByteBuffer in = section(luge);
         assertEquals(176, VehicleSpec.HEADER_BYTES);

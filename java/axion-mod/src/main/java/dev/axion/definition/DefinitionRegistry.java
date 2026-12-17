@@ -110,9 +110,9 @@ public final class DefinitionRegistry {
     public static final int SCHEMA_SIXTEEN = 16;
 
     /**
-     * Schéma 17 (ADR-217, ADR-218) : les charges portées, {@code loads}, les chenilles, {@code vehicle.tracks}, les
-     * véhicules sur rails, {@code vehicle.rail} (bogies, rails motorisés), et les sources {@code rail.*} et
-     * {@code bogie.*}.
+     * Schéma 17 (ADR-217, ADR-218, ADR-219) : les charges portées, {@code loads}, les chenilles, {@code vehicle.tracks},
+     * les véhicules sur rails, {@code vehicle.rail} (bogies, rails motorisés), les sources {@code rail.*} et
+     * {@code bogie.*}, et les pattes d'un marcheur, {@code vehicle.legs}.
      */
     public static final int SCHEMA_SEVENTEEN = 17;
 
@@ -677,8 +677,7 @@ public final class DefinitionRegistry {
                             + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
                             + ", " + SCHEMA_TEN + ", " + SCHEMA_ELEVEN + ", " + SCHEMA_TWELVE + ", "
                             + SCHEMA_THIRTEEN + ", " + SCHEMA_FOURTEEN + ", " + SCHEMA_FIFTEEN + ", " + SCHEMA_SIXTEEN
-                            + " et " + SCHEMA_SEVENTEEN
-                            + " sont lues");
+                            + " et " + SCHEMA_SEVENTEEN + " sont lues");
         }
         return number.intValueExact();
     }

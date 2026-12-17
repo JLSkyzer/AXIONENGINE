@@ -64,4 +64,12 @@ public interface SimStateSink {
      * @param bogies les rapports, dans l'ordre du natif
      */
     default void applyBogies(long tick, List<BogieReport> bogies) {}
+
+    /**
+     * Reçoit la pose des pattes des marcheurs éveillés au tick donné (ADR-219 D5). Par défaut, rien.
+     *
+     * @param tick tick serveur du collect
+     * @param legs les pattes, dans l'ordre du natif
+     */
+    default void applyLegs(long tick, List<LegReport> legs) {}
 }

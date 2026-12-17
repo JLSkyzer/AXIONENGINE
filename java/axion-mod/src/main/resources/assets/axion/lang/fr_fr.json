@@ -202,6 +202,8 @@
   "axion.vehicle.axion.example.moto": "Moto d'exemple",
   "axion.example.moto.cabrer": "Poids du pilote (arrière / avant)",
   "axion.example.moto.tombee": "Tombée",
+  "axion.vehicle.axion.example.quadruped": "Quadrupède d'exemple",
+  "axion.vehicle.axion.example.biped": "Bipède d'exemple",
   "axion.vehicle_item.no_definition": "Cet objet ne porte aucun véhicule.",
   "axion.vehicle_item.unavailable": "Aucun mod ne fournit plus le véhicule %s ; l'objet est gardé.",
   "axion.vehicle_item.not_vehicle": "%s n'est plus un véhicule.",

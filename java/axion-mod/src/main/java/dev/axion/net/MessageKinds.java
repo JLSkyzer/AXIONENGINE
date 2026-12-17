@@ -68,6 +68,12 @@ public final class MessageKinds {
      */
     public static final int ENVIRONMENT_ZONES = 14;
 
+    /**
+     * {@code S2C_Legs} (ADR-219 D5, D8) : la pose des pattes des marcheurs qu'un snapshot porte. Ajouté par le
+     * protocole 33.
+     */
+    public static final int LEGS = 17;
+
     private MessageKinds() {
         throw new AssertionError("classe de constantes, non instanciable");
     }

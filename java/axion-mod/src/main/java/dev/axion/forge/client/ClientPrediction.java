@@ -293,6 +293,12 @@ public final class ClientPrediction {
                     lastRoot = state;
                 }
             }
+            // ADR-219 D8 : les pattes de ce pas, pour le véhicule et chaque membre de l'ensemble.
+            vehicle.predictLegs(PredictedStates.legs(lastStep.result(), world.handle(), PredictedWorld.GENERATION));
+            for (java.util.Map.Entry<Integer, Member> entry : members.entrySet()) {
+                entry.getValue().entity().predictLegs(
+                        PredictedStates.legs(lastStep.result(), entry.getKey(), PredictedWorld.GENERATION));
+            }
             // ADR-168 D2 : la pose de ce pas, au tick de son entrée ; un pas rejoué réécrit le sien.
             AssemblyState pose = PredictedStates.of(lastStep.result(), world.handle(), PredictedWorld.GENERATION,
                     rootNode, driven, variables == null ? vehicle.receivedVariables()

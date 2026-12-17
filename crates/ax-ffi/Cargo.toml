@@ -52,6 +52,8 @@ ax-mem.workspace = true
 ax-render-prep.workspace = true
 # C-37 / ADR-155 : les clips d'un asset, joués par le rendu et, quand il le faut, par le serveur.
 ax-anim.workspace = true
+# C-33 / ADR-219 : les chaînes des pattes d'un marcheur se jugent à la compilation de la definition.
+ax-vehicle.workspace = true
 ciborium.workspace = true
 jni.workspace = true
 

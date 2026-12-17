@@ -56,6 +56,10 @@ enum NameCategory {
     RAIL_SWITCH("aiguillage", true),
     /** Axe de pilotage d'un siège, {@code seats[].axes[].name} (schéma 14, ADR-208 D1). */
     AXIS("axe", true),
+    /** Patte d'un marcheur, {@code vehicle.legs.list[].name} (schéma 17, ADR-219 D1). */
+    LEG("patte", true),
+    /** Allure d'un marcheur, {@code vehicle.legs.gaits[].name} (schéma 17, ADR-219 D3). */
+    GAIT("allure", true),
     /** Vue de véhicule, {@code cameras[].name} (ADR-170). */
     CAMERA("vue", true),
     /** Jauge du tableau de bord, {@code dashboard.gauges[].name} (ADR-170). */

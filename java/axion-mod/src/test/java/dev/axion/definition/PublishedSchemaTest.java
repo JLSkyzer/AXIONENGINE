@@ -396,7 +396,7 @@ class PublishedSchemaTest {
     }
 
     @Test
-    @DisplayName("T-284 : docs/schema/definition-17.json est le rendu exact du schéma 17 (ADR-217, ADR-218)")
+    @DisplayName("T-284 : docs/schema/definition-17.json est le rendu exact du schéma 17 (ADR-217, ADR-218, ADR-219)")
     void schemaDixSeptPublieAJour() throws IOException {
         Path file = property("axion.schema17.file");
         String rendu = SchemaExport.render(17);
@@ -419,6 +419,8 @@ class PublishedSchemaTest {
         assertFalse(seize.has("loads"), "le schéma 16 ne les connaît pas");
         assertTrue(rendu.contains("\"powered_rail\""), "le schéma 17 porte les véhicules sur rails");
         assertFalse(SchemaExport.render(16).contains("\"powered_rail\""), "le schéma 16 ne les connaît pas");
+        assertTrue(rendu.contains("\"legs\""), "le schéma 17 porte les pattes d'un marcheur");
+        assertFalse(SchemaExport.render(16).contains("\"legs\""), "le schéma 16 ne les connaît pas");
     }
 
     private static JsonObject physique(String schema) {

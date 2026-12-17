@@ -38,6 +38,7 @@ public final class AxionClientSetup {
     @SubscribeEvent
     public static void onClientSetup(FMLClientSetupEvent event) {
         AxionNetwork.installClientSnapshots(ClientSnapshots::apply);
+        AxionNetwork.installClientLegs(ClientSnapshots::applyLegs);
         // ADR-174 D2 : les événements de contenu, relayés aux écouteurs des mods sur le thread du client.
         AxionNetwork.installClientEvents(events -> net.minecraft.client.Minecraft.getInstance()
                 .execute(() -> dev.axion.forge.ClientContentEvents.relay(events)));

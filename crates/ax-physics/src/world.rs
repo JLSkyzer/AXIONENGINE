@@ -800,6 +800,8 @@ pub struct BodyReports {
     pub environments: Vec<ax_model::dm::physics::BodyEnvironment>,
     /// États des bogies, après les environnements dans `SIM_OUT` (ADR-218 D10, schéma 17).
     pub bogies: Vec<ax_model::dm::vehicle::BogieReport>,
+    /// La pose de chaque patte des marcheurs éveillés (ADR-219 D5).
+    pub legs: Vec<ax_model::dm::vehicle::LegReport>,
 }
 
 impl BodyReports {
@@ -816,6 +818,7 @@ impl BodyReports {
         self.thrusters.append(&mut other.thrusters);
         self.environments.append(&mut other.environments);
         self.bogies.append(&mut other.bogies);
+        self.legs.append(&mut other.legs);
     }
 }
 
@@ -3810,6 +3813,7 @@ impl PhysicsWorld {
         reports.vehicles = self.vehicle_reports();
         reports.thrusters = self.thruster_reports();
         reports.bogies = self.bogie_reports();
+        reports.legs = self.leg_reports();
         reports
     }
 

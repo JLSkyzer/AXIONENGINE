@@ -213,6 +213,34 @@ public final class PlayerSync {
         return Fragments.split(message, sequence);
     }
 
+    private long legsHeld;
+
+    /**
+     * Les trames de la pose des pattes des marcheurs que le snapshot de ce tick porte (ADR-219 D8), après lui, dans le
+     * débit du joueur (21.10). Sans débit, elles ne partent pas : les suivantes, plus fraîches, les remplacent.
+     *
+     * @param serverTick tick du serveur du snapshot
+     * @param walkers les marcheurs que ce snapshot porte
+     * @param sequence numéro du message pour sa fragmentation, positif ou nul
+     * @return ses trames ; vide sans marcheur, ou si le débit les retient
+     */
+    public List<byte[]> legsFrames(long serverTick, List<LegsMessage.Walker> walkers, int sequence) {
+        if (walkers.isEmpty()) {
+            return List.of();
+        }
+        byte[] message = new LegsMessage(serverTick, walkers).encode();
+        if (!sender.spend(message.length)) {
+            legsHeld++;
+            return List.of();
+        }
+        return Fragments.split(message, sequence);
+    }
+
+    /** {@return les ticks où le débit a retenu des poses de pattes depuis la connexion} */
+    public long legsHeld() {
+        return legsHeld;
+    }
+
     /** Les densités de fluide que ce joueur connaît : au départ, aucune (ADR-213 D3). */
     private Map<String, Float> knownDensities = Map.of();
     private FluidDensitiesMessage pendingDensities;

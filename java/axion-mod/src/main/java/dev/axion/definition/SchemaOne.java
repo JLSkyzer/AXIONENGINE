@@ -222,7 +222,10 @@ final class SchemaOne {
     /** Le schéma 16 (ADR-209 D4, ADR-211, ADR-215) : le 15, les poses, la catégorie, la vitesse, les deux-roues. */
     static final SchemaNode ROOT_SIXTEEN = root(16);
 
-    /** Le schéma 17 (ADR-217, ADR-218) : le 16, les charges portées, les chenilles et les véhicules sur rails. */
+    /**
+     * Le schéma 17 (ADR-217, ADR-218, ADR-219 D1) : le 16, les charges portées, les chenilles, les véhicules sur rails et
+     * les pattes d'un marcheur, {@code vehicle.legs}.
+     */
     static final SchemaNode ROOT_SEVENTEEN = root(17);
 
 
@@ -231,7 +234,7 @@ final class SchemaOne {
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 16
+     * @param version de 1 à 17
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
@@ -532,6 +535,8 @@ final class SchemaOne {
                                         .build())
                                 .build())
                         .build());
+                // ADR-219 D1 : les pattes d'un marcheur.
+                vehicle.opt("legs", legs());
             }
             root.opt("vehicle", vehicle.build());
         }
@@ -1057,6 +1062,44 @@ final class SchemaOne {
                     .opt("pose_variable", refers(NameCategory.VARIABLE));
         }
         return occupant.build();
+    }
+
+    /**
+     * ADR-219 D1 : les pattes d'un marcheur, leurs allures, leur soutien et leur équilibre. Qu'un véhicule les porte,
+     * qu'un {@code bend} ne soit pas nul et qu'une phase reste sous 1 se jugent avec la definition entière
+     * (VehicleSpec.checkLegs).
+     */
+    private static SchemaNode legs() {
+        return obj()
+                .req("list", new Arr(obj()
+                        .req("name", declares(NameCategory.LEG))
+                        .req("chain", new Arr(refers(NameCategory.NODE), VehicleSpec.LEG_MIN_NODES,
+                                VehicleSpec.LEG_MAX_NODES, false))
+                        .req("bend", vec3())
+                        .req("stance", pair())
+                        .req("step_height", new Num(0, VehicleSpec.LEG_MAX_STEP_HEIGHT, true, false))
+                        .build(), 1, VehicleSpec.MAX_LEGS, true))
+                .opt("gaits", cap(obj()
+                        .req("name", declares(NameCategory.GAIT))
+                        .req("max_speed", new Num(0, VehicleSpec.GAIT_MAX_SPEED, false, false))
+                        .req("period", new Num(0, VehicleSpec.GAIT_MAX_PERIOD, true, false))
+                        .req("duty", fraction())
+                        .req("lift", new Num(0, VehicleSpec.GAIT_MAX_LIFT, false, false))
+                        .opt("phase", new Dict(new TextRule.Refers(NameCategory.LEG), fraction(), VehicleSpec.MAX_LEGS))
+                        .build(), VehicleSpec.MAX_GAITS))
+                .req("support", obj()
+                        .req("stiffness", new Num(0, VehicleSpec.SUPPORT_MAX_STIFFNESS, true, false))
+                        .req("damping", new Num(0, VehicleSpec.SUPPORT_MAX_DAMPING, false, false))
+                        .build())
+                .opt("turn_rate", new Num(0, VehicleSpec.LEGS_MAX_TURN_RATE, false, false))
+                .opt("edge", oneOf("stop", "walk"))
+                .opt("balance", obj()
+                        .req("response", new Num(0, VehicleSpec.BALANCE_MAX_RESPONSE, true, false))
+                        .req("damping", new Num(0, VehicleSpec.BALANCE_MAX_DAMPING, false, false))
+                        .req("max_torque", new Num(0, VehicleSpec.BALANCE_MAX_TORQUE, false, false))
+                        .req("fall_angle", new Num(0, Math.PI / 2, true, false))
+                        .build())
+                .build();
     }
 
     /**

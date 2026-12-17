@@ -537,6 +537,61 @@ la branche (arrondi : 0 la première). En sens inverse, d'une branche vers le tr
 source : en marche au-dessus de 0,5. Sans `command`, elle est en marche, et un mod la règle par `Assembly.railTracks()`.
 La source `bogie.<nom>.section` dit la section sous un bogie (0 aucune, 1 chaîne, 2 frein, 3 gare, 4 lanceur).
 
+### Un marcheur : les pattes
+
+Au schéma 17, `vehicle.legs` fait marcher un véhicule sur des pattes : chaque pied se pose au sol, porte et pousse le
+corps, puis se lève et va se poser plus loin. Ce n'est pas une créature à IA : un conducteur le mène, avance et
+direction, comme un véhicule à roues. Un marcheur n'a pas besoin de roues.
+
+```json
+"schema": 17,
+"vehicle": {
+  "legs": {
+    "list": [
+      { "name": "av_g", "chain": ["hanche_av_g", "genou_av_g", "pied_av_g"],
+        "bend": [0, 0, 1], "stance": [0, 0], "step_height": 0.6 }
+    ],
+    "gaits": [
+      { "name": "marche", "max_speed": 1.0, "period": 1.0, "duty": 0.75, "lift": 0.15,
+        "phase": { "av_g": 0.0, "av_d": 0.5, "ar_g": 0.75, "ar_d": 0.25 } }
+    ],
+    "support": { "stiffness": 30, "damping": 11 },
+    "turn_rate": 0.5,
+    "edge": "stop",
+    "balance": { "response": 10, "damping": 1, "max_torque": 20000, "fall_angle": 0.9 }
+  }
+}
+```
+
+| `vehicle.legs` | Ce que c'est |
+|---|---|
+| `list[].chain` | les nodes du modèle de la hanche au pied (2 à 9), chacun **enfant du précédent**, sur un même corps ; les longueurs se lisent au modèle, qui montre le marcheur **posé**, pieds au sol |
+| `list[].bend` | de quel côté plie le genou, au repère du corps |
+| `list[].stance` | le point neutre du pied sous la hanche, `[x, z]` (−Z avant) |
+| `list[].step_height` | la plus grande marche qu'un pas monte ou descend, en blocs |
+| `gaits[]` | les allures (8 au plus) : vitesse maximale, durée d'un cycle, part du cycle au sol (`duty`), hauteur du pas (`lift`), décalage de chaque patte (`phase`, 0 à 1) |
+| `support` | la raideur et l'amortissement du soutien, par kilogramme porté (`2·√stiffness` : sans rebond) |
+| `turn_rate` | le lacet le plus rapide, en rad/s (1 par défaut) |
+| `edge` | au bord du vide : `stop` (le pas est refusé, il s'arrête ; le défaut) ou `walk` (il y va, et tombe) |
+| `balance` | l'équilibre : un couple borné qui le garde droit ; indispensable sur deux pieds, et au trot |
+
+**Comment il marche.** L'accélérateur, moins le frein, demande une vitesse jusqu'à la plus grande des allures ; la
+direction, un lacet jusqu'à `turn_rate`. L'allure se choisit à la vitesse demandée. Chaque pied posé porte le corps,
+la masse partagée entre les pieds au sol, et le pousse vers la vitesse demandée autant que le frottement du sol le
+permet : sur la glace, il patine. Un pas vers un point trop haut, trop bas, trop raide ou dans le vide est refusé ; le
+marcheur cherche un pas plus court, et sinon s'arrête dans ce sens. Sans commande, ses pieds reviennent sous lui et il
+se tient. Un pied posé sur un bateau ou un autre véhicule le suit.
+
+**Ses jambes touchent.** Un collider porté par le node où commence un segment, ou par un enfant de ce node hors de la
+chaîne, suit la jambe : modelez-le le long de l'axe Y du segment. Il ne pèse rien de plus, et le pied ne porte que par
+le moteur, pas par son collider.
+
+**Ce qu'on voit.** Le moteur calcule la pose de chaque jambe, de la hanche au pied, et la donne au rendu de chaque
+joueur : ne posez pas d'animation sur les nodes d'une chaîne.
+
+**Pas encore.** Les sources, les paramètres, `VehicleView.legs()`, le pas imposé par un contrôleur, la commande du
+pas de côté par un axe de siège, l'énergie de la marche et la sauvegarde de l'état des pattes viendront ensuite.
+
 ## 6. Les freins
 
 Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roues devant le centre de masse.

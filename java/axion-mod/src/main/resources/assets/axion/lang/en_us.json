@@ -202,6 +202,8 @@
   "axion.vehicle.axion.example.moto": "Example motorcycle",
   "axion.example.moto.cabrer": "Rider weight (back / forward)",
   "axion.example.moto.tombee": "Fallen",
+  "axion.vehicle.axion.example.quadruped": "Example quadruped walker",
+  "axion.vehicle.axion.example.biped": "Example biped walker",
   "axion.vehicle_item.no_definition": "This item carries no vehicle.",
   "axion.vehicle_item.unavailable": "No mod provides the vehicle %s anymore; the item is kept.",
   "axion.vehicle_item.not_vehicle": "%s is no longer a vehicle.",

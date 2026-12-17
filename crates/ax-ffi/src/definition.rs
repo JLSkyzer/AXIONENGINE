@@ -138,6 +138,8 @@ pub(crate) struct CompiledVehicle {
     /// Le montage de chaque bogie, dans l'ordre de `desc.rail` (ADR-218 D3) : le rang de son corps, la position et la
     /// rotation de son node dans ce corps.
     pub bogies: Vec<(usize, Vec3, Quat)>,
+    /// Le montage de chaque patte, dans l'ordre de `desc.legs` (ADR-219 D1, D6) ; vide sans pattes.
+    pub legs: Vec<ax_physics::LegMount>,
 }
 
 /// Le refus d'une definition.
@@ -484,6 +486,7 @@ fn with_vehicle(
             Quat::from_array(anatomy.rotation).normalize(),
         ));
     }
+    let legs = leg_mounts(&compiled, desc, resolved)?;
     if removed > 0 {
         compiled.warnings.push(format!(
             "{removed} collider(s) du sous-arbre des roues retiré(s) : le rayon de la roue en tient \
@@ -500,6 +503,7 @@ fn with_vehicle(
         thrusters,
         tracks,
         bogies,
+        legs,
     });
     Ok(compiled)
 }
@@ -590,6 +594,84 @@ fn track_mounts(
         pivot_speed: declared.pivot_speed,
     };
     Ok((specs, steering))
+}
+
+/// ADR-219 D1, D6 : le montage de chaque patte. Sa chaîne de nodes est sur un seul corps, et ses points au repos, dans
+/// ce corps, ne se confondent pas. Le collider d'un segment est le premier collider du corps que porte le node où le
+/// segment commence : le pas le pose le long du segment, son axe Y du node au suivant.
+fn leg_mounts(
+    compiled: &CompiledDefinition,
+    desc: &VehicleDesc,
+    resolved: &[Option<u32>],
+) -> Result<Vec<ax_physics::LegMount>, Refusal> {
+    let Some(legs) = &desc.legs else {
+        return Ok(Vec::new());
+    };
+    let mut mounts = Vec::with_capacity(legs.legs.len());
+    for leg in &legs.legs {
+        let first = leg.nodes[0];
+        let nodes: Vec<u32> = leg
+            .nodes
+            .iter()
+            .map(|reference| resolved[*reference as usize].expect("référence NODE résolue"))
+            .collect();
+        let body = compiled.anatomy[nodes[0] as usize].body;
+        if body == NONE_U32
+            || nodes
+                .iter()
+                .any(|node| compiled.anatomy[*node as usize].body != body)
+        {
+            return Err(Refusal::invalid(
+                Some(first),
+                "les nodes d'une patte doivent être sur un même corps, à l'échelle uniforme",
+            ));
+        }
+        // D5 : le rendu tourne chaque node de la chaîne depuis son parent ; ils se suivent donc de parent en enfant.
+        if nodes
+            .windows(2)
+            .any(|pair| compiled.anatomy[pair[1] as usize].parent != pair[0])
+        {
+            return Err(Refusal::invalid(
+                Some(first),
+                "les nodes d'une patte doivent se suivre de parent en enfant, de la hanche au pied",
+            ));
+        }
+        let joints: Vec<Vec3> = nodes
+            .iter()
+            .map(|node| Vec3::from_array(compiled.anatomy[*node as usize].translation))
+            .collect();
+        if let Err(error) = ax_vehicle::legs::chain_lengths(&joints) {
+            return Err(Refusal::invalid(
+                Some(first),
+                format!("chaîne de patte refusée : {error:?}"),
+            ));
+        }
+        let carried = compiled.carriers.get(body as usize);
+        let colliders: Vec<Option<usize>> = nodes[..nodes.len() - 1]
+            .iter()
+            .map(|node| {
+                // Le collider du node lui-même, ou celui d'un enfant hors de la chaîne : un node de rôle `collider` ne
+                // se dessine pas, et un segment se modèle volontiers par un enfant collider de son node.
+                carried.and_then(|list| {
+                    list.iter().position(|carrier| {
+                        carrier == node
+                            || (compiled.anatomy[*carrier as usize].parent == *node
+                                && !nodes.contains(carrier))
+                    })
+                })
+            })
+            .collect();
+        mounts.push(ax_physics::LegMount {
+            body: body as usize,
+            joints,
+            colliders: if colliders.iter().any(Option::is_some) {
+                colliders
+            } else {
+                Vec::new()
+            },
+        });
+    }
+    Ok(mounts)
 }
 
 /// ADR-215 : un véhicule à équilibre penché jusqu'à `max_lean` autour du contact de ses roues, posé comme le modèle le
