@@ -24,13 +24,22 @@
 //! `derail_ratio` fois la charge. En bout de voie ouverte, `buffer` arrête l'essieu au bout, `open` laisse sortir : le
 //! bogie déraille. Déraillé, le corps est libre sur ses colliders.
 //!
+//! **Raccords et aiguillages** (tranche 3) : chaque essieu a sa voie. Un essieu qui passe le bout d'une voie continue
+//! sur la voie dont un bout coïncide avec celui-là, au monde, en position (à [`JOIN_GAP`] près) et dans son sens de
+//! marche (à [`JOIN_COS`] près) : des modules d'un grand huit, une voie de modèle posée au bout des rails du monde, un
+//! pont tournant aligné. Plusieurs voies s'y raccordent : l'aiguillage de la voie quittée ([`RailControls::next`])
+//! choisit, puis celle qu'un autre essieu du bogie tient déjà, puis la plus petite. Un bout sans raccord est un heurtoir
+//! ou une sortie ; le heurtoir arrête l'essieu au bout sans le renvoyer : en approche, le moteur de son joint ne lui
+//! laisse que la vitesse qui l'arrête au bout à [`BUFFER_DECELERATION`]. Une voie peut porter des **sections** commandées (D6, [`RailSection`]) :
+//! chaîne, frein, gare, lanceur ; en marche, chacune mène l'essieu par le moteur de son joint.
+//!
 //! Domaine mesuré (`tests/rails_guidage.rs`) : la voie tourne de 0,3 rad par pas au plus sous un essieu.
 
 use super::PhysicsWorld;
 use crate::body::BodyId;
 use crate::sim::handle_key;
 use ax_math::{DVec3, Mat3, Quat, Vec3};
-use ax_model::dm::commands::rail_segment_kind;
+use ax_model::dm::commands::{rail_section_kind, rail_segment_kind};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::vehicle::{bogie_report_flags, BogieReport, PoweredRailDesc};
 use ax_vehicle::rail::{RailFrame, RailTrack};
@@ -59,6 +68,21 @@ const LIMIT_FAR: f32 = 1.0e6;
 const STILL: f32 = 0.05;
 /// Le moteur rigide d'un rail motorisé : il vise sa vitesse à chaque sous-pas, plafonné par sa force (ADR-216).
 const RIGID: f32 = f32::MAX;
+
+/// L'écart, en blocs, sous lequel deux bouts de voie se raccordent au monde (tranche 3). Plus large que celui des
+/// segments d'une voie : une voie de modèle qui bouge s'aligne à la main ou par un joint.
+pub const JOIN_GAP: f32 = 0.05;
+
+/// Le cosinus sous lequel deux bouts ne se raccordent pas : leurs sens de marche diffèrent de 8° au plus.
+pub const JOIN_COS: f32 = 0.99;
+
+/// La décélération du heurtoir, en blocs/s² : en approche, l'essieu ne va pas plus vite que ce qui l'arrête au bout à
+/// cette décélération (`√(2·a·d)` à `d` du bout). Un arrêt net en un sous-pas, sous un centre de masse haut, faisait piquer
+/// le wagon contre le heurtoir et le renvoyait (0,45 m/s mesurés, wagonnet de mine à 6 m/s).
+pub const BUFFER_DECELERATION: f32 = 20.0;
+
+/// Le plus de sections d'une voie : un bit chacune dans [`RailControls::active`].
+pub const MAX_SECTIONS: usize = 32;
 
 /// Une voie du monde physique.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -135,6 +159,8 @@ pub struct BogieState {
     pub speed: f32,
     /// Le chemin parcouru le long de la voie, en blocs, positif vers son avant.
     pub travel: f32,
+    /// Le genre de la section en marche sous son premier essieu ([`rail_section_kind`]) ; 0 : aucune.
+    pub section: u8,
     /// La courbure de la voie sous lui, en 1/bloc.
     pub curvature: f32,
     /// La pente vers son avant : le sinus de l'angle de la voie avec l'horizontale, positif en montée.
@@ -149,6 +175,125 @@ pub struct BogieSnapshot {
     pub derailed: bool,
     /// Le chemin parcouru, en blocs.
     pub travel: f32,
+}
+
+/// Une section commandée d'une voie (ADR-218 D6), au repère de la voie : de `start` sur `length` blocs dans le sens de
+/// la voie, en passant le premier bout sur une voie fermée.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RailSection {
+    /// L'abscisse où elle commence, dans le sens de la voie.
+    pub start: f32,
+    /// Sa longueur, en blocs, strictement positive.
+    pub length: f32,
+    /// +1 : elle mène dans le sens de la voie ; −1 : à rebours.
+    pub sense: f32,
+    /// Son genre, voir [`rail_section_kind`].
+    pub kind: u8,
+    /// La vitesse qu'elle vise, en blocs/s.
+    pub speed: f32,
+    /// L'effort qu'elle donne à chaque essieu, en newtons.
+    pub force: f32,
+}
+
+impl RailSection {
+    /// La section d'une voie qui va de son bout `from` à son bout `to` (rangs des bouts, dans l'ordre de la voie) : dans
+    /// le sens de la voie si `from < to`, à rebours sinon ; sur une voie fermée, toujours dans son sens, quitte à passer
+    /// le premier bout. `None` : un rang hors de la voie, ou deux rangs qui ne délimitent rien.
+    #[must_use]
+    pub fn between(
+        track: &RailTrack,
+        from: usize,
+        to: usize,
+        kind: u8,
+        speed: f32,
+        force: f32,
+    ) -> Option<Self> {
+        let closed = track.is_closed();
+        let ends = track.segments().len() + usize::from(!closed);
+        if from >= ends || to >= ends || from == to {
+            return None;
+        }
+        let abscissa = |end: usize| -> f32 {
+            track.segments()[..end]
+                .iter()
+                .map(ax_vehicle::rail::RailSegment::length)
+                .sum()
+        };
+        let (a, b) = (abscissa(from), abscissa(to));
+        let (start, length, sense) = if closed {
+            (a, (b - a).rem_euclid(track.length()), 1.0)
+        } else if a < b {
+            (a, b - a, 1.0)
+        } else {
+            (b, a - b, -1.0)
+        };
+        let section = Self {
+            start,
+            length,
+            sense,
+            kind,
+            speed,
+            force,
+        };
+        section.is_valid().then_some(section)
+    }
+
+    fn is_valid(&self) -> bool {
+        self.start.is_finite()
+            && self.length.is_finite()
+            && self.length > 0.0
+            && (self.sense == 1.0 || self.sense == -1.0)
+            && (rail_section_kind::LIFT..=rail_section_kind::LAST).contains(&self.kind)
+            && self.speed.is_finite()
+            && self.speed >= 0.0
+            && self.force.is_finite()
+            && self.force > 0.0
+    }
+
+    /// L'abscisse `s` est-elle dans la section, sur une voie de longueur `length`.
+    fn contains(&self, s: f32, length: f32, closed: bool) -> bool {
+        let from = if closed {
+            (s - self.start).rem_euclid(length)
+        } else {
+            s - self.start
+        };
+        (0.0..=self.length).contains(&from)
+    }
+
+    /// La vitesse, le long de la tangente de la voie, que la section donne à un essieu qui y va à `along` ; `None` si
+    /// elle le laisse faire.
+    fn target(&self, along: f32) -> Option<f32> {
+        let own = along * self.sense;
+        let wanted = match self.kind {
+            rail_section_kind::LIFT | rail_section_kind::STATION => self.speed,
+            rail_section_kind::BOOST if own < self.speed => self.speed,
+            rail_section_kind::BRAKE if along.abs() > self.speed => {
+                return Some(along.signum() * self.speed);
+            }
+            _ => return None,
+        };
+        Some(wanted * self.sense)
+    }
+}
+
+/// Les commandes d'une voie (ADR-218 D6, aiguillages) : ses sections en marche, et la voie où continuer à chacun de ses
+/// bouts quand plusieurs s'y raccordent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RailControls {
+    /// Bit `i` : la section `i` est en marche.
+    pub active: u32,
+    /// L'aiguillage au premier bout, puis au dernier ; `None` : aucune préférence.
+    pub next: [Option<RailTrackId>; 2],
+}
+
+impl Default for RailControls {
+    /// Toutes les sections en marche, aucune préférence.
+    fn default() -> Self {
+        Self {
+            active: u32::MAX,
+            next: [None, None],
+        }
+    }
 }
 
 /// Pourquoi une voie ou un bogie est refusé ; chaque refus se nomme (ADR-218, bornes).
@@ -183,7 +328,7 @@ pub(super) struct Rails {
 }
 
 #[derive(Debug)]
-struct TrackEntry {
+pub(super) struct TrackEntry {
     track: RailTrack,
     /// Le corps porteur ; `None` : une voie du monde.
     owner: Option<BodyId>,
@@ -193,6 +338,10 @@ struct TrackEntry {
     anchor: Option<BodyId>,
     /// Le genre de chaque segment, voir [`rail_segment_kind`].
     kinds: Vec<u8>,
+    /// Ses sections commandées, au plus [`MAX_SECTIONS`].
+    sections: Vec<RailSection>,
+    /// Ses commandes.
+    controls: RailControls,
     /// Sa boîte au repère du porteur, élargie de [`MAX_PLACE_GAP`] : un bogie qui cherche ne regarde que les voies dont
     /// la boîte le contient.
     bounds: (Vec3, Vec3),
@@ -201,6 +350,10 @@ struct TrackEntry {
 #[derive(Debug, Clone)]
 struct Axle {
     offset: f32,
+    /// Sa voie : celle du bogie, ou celle qu'il a prise à un raccord.
+    track: u32,
+    /// +1 : l'avant du bogie va dans le sens de sa voie ; −1 : à rebours.
+    direction: f32,
     joint: Option<ImpulseJointHandle>,
     /// L'abscisse de son point de rail, d'où la recherche du prochain part.
     abscissa: f32,
@@ -220,6 +373,8 @@ struct BogieEntry {
     state: BogieState,
     /// Les sous-pas de recherche qui lui restent ; 0 : il ne cherche pas.
     seeking: u32,
+    /// L'abscisse de son nœud sur la voie de son premier essieu, sans la borner aux bouts : le parcours la suit.
+    raw: f32,
 }
 
 /// Aucune voie encore.
@@ -393,6 +548,8 @@ impl PhysicsWorld {
                 origin: self.origin.origin(),
                 anchor: None,
                 kinds,
+                sections: Vec::new(),
+                controls: RailControls::default(),
                 bounds,
             },
         );
@@ -430,6 +587,8 @@ impl PhysicsWorld {
                 origin,
                 anchor: None,
                 kinds,
+                sections: Vec::new(),
+                controls: RailControls::default(),
                 bounds,
             },
         );
@@ -442,7 +601,11 @@ impl PhysicsWorld {
             .rails
             .bogies
             .iter()
-            .filter(|(_, bogie)| bogie.state.track == id && !bogie.state.derailed)
+            .filter(|(_, bogie)| {
+                !bogie.state.derailed
+                    && (bogie.state.track == id
+                        || bogie.axles.iter().any(|axle| axle.track == id.0))
+            })
             .map(|(key, _)| *key)
             .collect();
         for key in riding {
@@ -467,6 +630,314 @@ impl PhysicsWorld {
             );
         }
         true
+    }
+
+    /// Pose ou remplace la voie `id`, portée par le corps `owner` (ADR-218 D2, tranche 3) : ses bouts sont au repère de
+    /// ce corps, elle bouge avec lui et lui rend la réaction ; elle part avec lui d'une grappe à l'autre, et disparaît
+    /// avec lui. Un genre par segment. Les bogies qui roulaient sur la voie remplacée cherchent leur voie de nouveau.
+    ///
+    /// # Errors
+    ///
+    /// [`RailGuideError::MissingBody`] : `owner` n'existe pas ou n'est pas dynamique ; [`RailGuideError::InvalidSetting`] :
+    /// un identifiant des voies numérotées par le monde, un genre inconnu ou pas un genre par segment.
+    pub fn set_owned_rail_track(
+        &mut self,
+        id: RailTrackId,
+        owner: BodyId,
+        track: RailTrack,
+        kinds: Vec<u8>,
+    ) -> Result<(), RailGuideError> {
+        if id.0 >= AUTO_TRACK_BASE
+            || kinds.len() != track.segments().len()
+            || kinds.iter().any(|kind| *kind > rail_segment_kind::LAST)
+        {
+            return Err(RailGuideError::InvalidSetting);
+        }
+        if self.inner.bodies.get(owner.handle()).is_none() {
+            return Err(RailGuideError::MissingBody);
+        }
+        self.remove_rail_track(id);
+        let bounds = track_bounds(&track);
+        self.rails.tracks.insert(
+            id.0,
+            TrackEntry {
+                track,
+                owner: Some(owner),
+                origin: DVec3::ZERO,
+                anchor: None,
+                kinds,
+                sections: Vec::new(),
+                controls: RailControls::default(),
+                bounds,
+            },
+        );
+        Ok(())
+    }
+
+    /// Les sections commandées de la voie `id` (ADR-218 D6), qui remplacent les précédentes.
+    ///
+    /// # Errors
+    ///
+    /// [`RailGuideError::MissingTrack`] ; [`RailGuideError::InvalidSetting`] : plus de [`MAX_SECTIONS`] sections, ou une
+    /// section invalide (genre inconnu, longueur nulle, vitesse négative, effort nul, valeur non finie), ou qui dépasse
+    /// la voie ouverte.
+    pub fn set_rail_sections(
+        &mut self,
+        id: RailTrackId,
+        sections: Vec<RailSection>,
+    ) -> Result<(), RailGuideError> {
+        let Some(entry) = self.rails.tracks.get_mut(&id.0) else {
+            return Err(RailGuideError::MissingTrack);
+        };
+        let length = entry.track.length();
+        let closed = entry.track.is_closed();
+        let fits = |section: &RailSection| {
+            section.is_valid()
+                && (closed && section.length <= length + 1.0e-3
+                    || section.start >= -1.0e-3
+                        && section.start + section.length <= length + 1.0e-3)
+        };
+        if sections.len() > MAX_SECTIONS || !sections.iter().all(fits) {
+            return Err(RailGuideError::InvalidSetting);
+        }
+        entry.sections = sections;
+        Ok(())
+    }
+
+    /// Les commandes de la voie `id` : ses sections en marche et ses aiguillages. Faux si elle n'existe pas. Les corps
+    /// des bogies qui y roulent se réveillent : un wagon endormi sur une section qu'on met en marche part.
+    pub fn set_rail_controls(&mut self, id: RailTrackId, controls: RailControls) -> bool {
+        let Some(entry) = self.rails.tracks.get_mut(&id.0) else {
+            return false;
+        };
+        let changed = entry.controls != controls;
+        entry.controls = controls;
+        if changed {
+            let riding: Vec<BodyId> = self
+                .rails
+                .bogies
+                .values()
+                .filter(|bogie| {
+                    !bogie.state.derailed && bogie.axles.iter().any(|axle| axle.track == id.0)
+                })
+                .map(|bogie| bogie.spec.body)
+                .collect();
+            for body in riding {
+                if let Some(body) = self.inner.bodies.get_mut(body.handle()) {
+                    body.wake_up(true);
+                }
+            }
+        }
+        true
+    }
+
+    /// Les commandes de la voie `id`.
+    #[must_use]
+    pub fn rail_controls(&self, id: RailTrackId) -> Option<RailControls> {
+        self.rails.tracks.get(&id.0).map(|entry| entry.controls)
+    }
+
+    /// Les sections de la voie `id`.
+    #[must_use]
+    pub fn rail_sections(&self, id: RailTrackId) -> Option<&[RailSection]> {
+        self.rails
+            .tracks
+            .get(&id.0)
+            .map(|entry| entry.sections.as_slice())
+    }
+
+    /// Les voies portées par des corps qui quittent ce monde (ADR-207 D1) ; [`Self::adopt_rail_tracks`] les reçoit.
+    pub(super) fn take_rail_tracks(
+        &mut self,
+        to_body: &dyn Fn(BodyId) -> Option<BodyId>,
+    ) -> Vec<(u32, TrackEntry)> {
+        let ids: Vec<u32> = self
+            .rails
+            .tracks
+            .iter()
+            .filter(|(_, entry)| entry.owner.and_then(to_body).is_some())
+            .map(|(id, _)| *id)
+            .collect();
+        ids.into_iter()
+            .filter_map(|id| self.rails.tracks.remove(&id).map(|entry| (id, entry)))
+            .collect()
+    }
+
+    /// Reçoit les voies portées par des corps venus d'un autre monde.
+    pub(super) fn adopt_rail_tracks(
+        &mut self,
+        tracks: Vec<(u32, TrackEntry)>,
+        to_body: &dyn Fn(BodyId) -> Option<BodyId>,
+    ) {
+        for (id, mut entry) in tracks {
+            entry.owner = entry.owner.and_then(to_body);
+            if entry.owner.is_some() {
+                self.rails.tracks.insert(id, entry);
+            }
+        }
+    }
+
+    /// Les voies dont le corps porteur a disparu partent ; leurs bogies cherchent leur voie au pas suivant.
+    fn drop_orphan_tracks(&mut self) {
+        let orphans: Vec<u32> = self
+            .rails
+            .tracks
+            .iter()
+            .filter(|(_, entry)| {
+                entry
+                    .owner
+                    .is_some_and(|owner| self.inner.bodies.get(owner.handle()).is_none())
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in orphans {
+            self.remove_rail_track(RailTrackId(id));
+        }
+    }
+
+    /// La voie qui continue celle-ci à son premier bout (`far` faux) ou à son dernier (ADR-218 tranche 3), pour le
+    /// bogie `bogie` : sa voie, le bout par lequel on y entre (faux : le premier) ; `None` sans raccord.
+    fn junction(&self, track: u32, far: bool, bogie: u32) -> Option<(u32, bool)> {
+        let entry = self.rails.tracks.get(&track)?;
+        if entry.track.is_closed() {
+            return None;
+        }
+        let carrier = self.carrier_of(track)?;
+        let end = entry
+            .track
+            .frame(if far { entry.track.length() } else { 0.0 });
+        let point = carrier.pose.transform_point(end.position);
+        // Le sens de marche en sortant : la tangente au dernier bout, son opposé au premier.
+        let leaving = carrier.pose.rotation * end.tangent * if far { 1.0 } else { -1.0 };
+        let mut candidates: Vec<(u32, bool)> = Vec::new();
+        for (other, candidate) in &self.rails.tracks {
+            if *other == track || candidate.track.is_closed() {
+                continue;
+            }
+            let Some(other_carrier) = self.carrier_of(*other) else {
+                continue;
+            };
+            for enter_far in [false, true] {
+                let frame = candidate.track.frame(if enter_far {
+                    candidate.track.length()
+                } else {
+                    0.0
+                });
+                let there = other_carrier.pose.transform_point(frame.position);
+                // Le sens de marche en entrant : la tangente au premier bout, son opposé au dernier.
+                let entering = other_carrier.pose.rotation
+                    * frame.tangent
+                    * if enter_far { -1.0 } else { 1.0 };
+                if (there - point).length() <= JOIN_GAP && entering.dot(leaving) >= JOIN_COS {
+                    candidates.push((*other, enter_far));
+                }
+            }
+        }
+        if candidates.is_empty() {
+            return None;
+        }
+        let preferred = entry.controls.next[usize::from(far)];
+        if let Some(chosen) = candidates
+            .iter()
+            .find(|(other, _)| preferred == Some(RailTrackId(*other)))
+        {
+            return Some(*chosen);
+        }
+        let held: Vec<u32> = self
+            .rails
+            .bogies
+            .get(&bogie)
+            .map(|b| b.axles.iter().map(|axle| axle.track).collect())
+            .unwrap_or_default();
+        if let Some(chosen) = candidates.iter().find(|(other, _)| held.contains(other)) {
+            return Some(*chosen);
+        }
+        candidates.into_iter().min()
+    }
+
+    /// La section en marche de la voie `track` sous l'abscisse `s`.
+    fn active_section(&self, track: u32, s: f32) -> Option<RailSection> {
+        let entry = self.rails.tracks.get(&track)?;
+        let length = entry.track.length();
+        let closed = entry.track.is_closed();
+        entry
+            .sections
+            .iter()
+            .enumerate()
+            .find(|(rank, section)| {
+                entry.controls.active & (1 << rank) != 0 && section.contains(s, length, closed)
+            })
+            .map(|(_, section)| *section)
+    }
+
+    /// Les essieux d'un bogie passés au bout raccordé de leur voie y changent de voie (ADR-218 tranche 3) : leur joint
+    /// est refait sur la voie qui continue, à l'abscisse du point le plus proche.
+    fn cross_junctions(&mut self, id: u32) {
+        let Some(bogie) = self.rails.bogies.get(&id) else {
+            return;
+        };
+        if bogie.state.derailed || bogie.seeking > 0 {
+            return;
+        }
+        let Some(body) = self.inner.bodies.get(bogie.spec.body.handle()) else {
+            return;
+        };
+        let body_pose = *body.position();
+        let front = body_pose.rotation * (bogie.spec.frame.1 * -Vec3::Z);
+        let mut crossings = Vec::new();
+        for (rank, axle) in bogie.axles.iter().enumerate() {
+            let Some(entry) = self.rails.tracks.get(&axle.track) else {
+                continue;
+            };
+            if entry.track.is_closed() {
+                continue;
+            }
+            let Some(carrier) = self.carrier_of(axle.track) else {
+                continue;
+            };
+            let world = body_pose.transform_point(bogie.spec.contact(axle.offset));
+            let s = entry.track.closest(carrier.to_track(world), axle.abscissa);
+            let far = if s > entry.track.length() {
+                true
+            } else if s < 0.0 {
+                false
+            } else {
+                continue;
+            };
+            let Some((next, enter_far)) = self.junction(axle.track, far, id) else {
+                continue;
+            };
+            let Some(next_carrier) = self.carrier_of(next) else {
+                continue;
+            };
+            let next_track = &self.rails.tracks[&next].track;
+            let guess = if enter_far { next_track.length() } else { 0.0 };
+            let abscissa = next_track
+                .closest(next_carrier.to_track(world), guess)
+                .clamp(0.0, next_track.length());
+            let tangent = next_track.frame(abscissa).tangent;
+            let direction = if next_carrier.to_track_vector(front).dot(tangent) >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
+            crossings.push((rank, next, abscissa, direction));
+        }
+        for (rank, next, abscissa, direction) in crossings {
+            if let Some(bogie) = self.rails.bogies.get_mut(&id) {
+                let axle = &mut bogie.axles[rank];
+                if let Some(handle) = axle.joint.take() {
+                    self.inner.impulse_joints.remove(handle, true);
+                }
+                axle.track = next;
+                axle.abscissa = abscissa;
+                axle.direction = direction;
+                if rank == 0 {
+                    bogie.direction = direction;
+                }
+            }
+            self.engage_axle(id, rank);
+        }
     }
 
     /// La voie `id`.
@@ -557,6 +1028,8 @@ impl PhysicsWorld {
             .iter()
             .map(|offset| Axle {
                 offset: *offset,
+                track: NO_TRACK.0,
+                direction: 1.0,
                 joint: None,
                 abscissa: 0.0,
                 holds_roll: false,
@@ -580,10 +1053,12 @@ impl PhysicsWorld {
                     seeking: false,
                     speed: 0.0,
                     travel: 0.0,
+                    section: 0,
                     curvature: 0.0,
                     grade: 0.0,
                 },
                 seeking: 0,
+                raw: 0.0,
             },
         );
         id
@@ -728,10 +1203,13 @@ impl PhysicsWorld {
         };
         for (axle, abscissa) in bogie.axles.iter_mut().zip(abscissae) {
             axle.abscissa = abscissa;
+            axle.track = track;
+            axle.direction = direction;
         }
         bogie.direction = direction;
         bogie.state.track = RailTrackId(track);
         bogie.state.abscissa = node;
+        bogie.raw = node;
         bogie.state.forward = direction > 0.0;
         bogie.state.derailed = false;
         bogie.state.seeking = false;
@@ -757,13 +1235,12 @@ impl PhysicsWorld {
         best.is_some_and(|(_, track)| self.seat_bogie(id, track))
     }
 
-    /// Crée les joints des essieux d'un bogie, à son abscisse.
+    /// Crée les joints des essieux d'un bogie, chacun sur sa voie, à son abscisse.
     fn engage_bogie(&mut self, id: u32) {
         let Some(bogie) = self.rails.bogies.get(&id) else {
             return;
         };
         let body = bogie.spec.body;
-        let track = bogie.state.track.0;
         // Le roulis d'un corps n'est tenu qu'une fois : par le premier essieu du premier bogie engagé sur lui.
         let roll_taken = self.rails.bogies.iter().any(|(other, entry)| {
             *other != id
@@ -774,6 +1251,25 @@ impl PhysicsWorld {
                     .iter()
                     .any(|axle| axle.holds_roll && axle.joint.is_some())
         });
+        let count = bogie.axles.len();
+        if let Some(bogie) = self.rails.bogies.get_mut(&id) {
+            for (rank, axle) in bogie.axles.iter_mut().enumerate() {
+                axle.holds_roll = rank == 0 && !roll_taken;
+            }
+            bogie.state.derailed = false;
+        }
+        for rank in 0..count {
+            self.engage_axle(id, rank);
+        }
+    }
+
+    /// Crée le joint d'un essieu sur sa voie, à son abscisse.
+    fn engage_axle(&mut self, id: u32, rank: usize) {
+        let Some(bogie) = self.rails.bogies.get(&id) else {
+            return;
+        };
+        let body = bogie.spec.body;
+        let track = bogie.axles[rank].track;
         if self.inner.bodies.get(body.handle()).is_none() {
             return;
         }
@@ -783,34 +1279,22 @@ impl PhysicsWorld {
         let Some(bogie) = self.rails.bogies.get(&id) else {
             return;
         };
+        let axle = &bogie.axles[rank];
         let rail = &self.rails.tracks[&track].track;
-        let mut joints = Vec::with_capacity(bogie.axles.len());
-        for (rank, axle) in bogie.axles.iter().enumerate() {
-            let holds_roll = rank == 0 && !roll_taken;
-            let frame = rail.frame(axle.abscissa);
-            let joint = axle_joint(
-                &bogie.spec,
-                axle.offset,
-                &frame,
-                bogie.direction,
-                holds_roll,
-            );
-            joints.push((joint, holds_roll));
-        }
-        let mut handles = Vec::with_capacity(joints.len());
-        for (joint, holds_roll) in joints {
-            let handle =
-                self.inner
-                    .impulse_joints
-                    .insert(carrier.handle(), body.handle(), joint, true);
-            handles.push((handle, holds_roll));
-        }
+        let frame = rail.frame(axle.abscissa);
+        let joint = axle_joint(
+            &bogie.spec,
+            axle.offset,
+            &frame,
+            axle.direction,
+            axle.holds_roll,
+        );
+        let handle = self
+            .inner
+            .impulse_joints
+            .insert(carrier.handle(), body.handle(), joint, true);
         if let Some(bogie) = self.rails.bogies.get_mut(&id) {
-            for (axle, (handle, holds_roll)) in bogie.axles.iter_mut().zip(handles) {
-                axle.joint = Some(handle);
-                axle.holds_roll = holds_roll;
-            }
-            bogie.state.derailed = false;
+            bogie.axles[rank].joint = Some(handle);
         }
     }
 
@@ -893,10 +1377,14 @@ impl PhysicsWorld {
         self.disengage_bogie(id.0);
         if let Some(bogie) = self.rails.bogies.get_mut(&id.0) {
             bogie.state = *state;
+            bogie.raw = state.abscissa;
             bogie.seeking = 0;
             bogie.direction = if state.forward { 1.0 } else { -1.0 };
+            let direction = bogie.direction;
             for (axle, abscissa) in bogie.axles.iter_mut().zip(abscissae) {
                 axle.abscissa = abscissa;
+                axle.track = state.track.0;
+                axle.direction = direction;
             }
         }
         if !state.derailed {
@@ -971,6 +1459,7 @@ impl PhysicsWorld {
                 if s.forward {
                     flags |= bogie_report_flags::FORWARD;
                 }
+                flags |= u16::from(s.section) << bogie_report_flags::SECTION_SHIFT;
                 BogieReport {
                     handle: bogie.assembly,
                     bogie: bogie.index,
@@ -1029,6 +1518,8 @@ impl PhysicsWorld {
                 .iter()
                 .map(|offset| Axle {
                     offset: *offset,
+                    track: NO_TRACK.0,
+                    direction: 1.0,
                     joint: None,
                     abscissa: 0.0,
                     holds_roll: false,
@@ -1048,6 +1539,7 @@ impl PhysicsWorld {
                         ..state
                     },
                     seeking,
+                    raw: state.abscissa,
                 },
             );
         }
@@ -1061,8 +1553,10 @@ impl PhysicsWorld {
         if self.rails.bogies.is_empty() {
             return;
         }
+        self.drop_orphan_tracks();
         let ids: Vec<u32> = self.rails.bogies.keys().copied().collect();
         for id in ids {
+            self.cross_junctions(id);
             let seeking = self.rails.bogies.get(&id).map_or(0, |bogie| bogie.seeking);
             if seeking > 0 && !self.seek_bogie(id) {
                 if let Some(bogie) = self.rails.bogies.get_mut(&id) {
@@ -1105,33 +1599,28 @@ impl PhysicsWorld {
         if bogie.state.derailed || bogie.seeking > 0 || body.is_sleeping() {
             return Guide::Held;
         }
-        let Some(carrier) = self.carrier_of(bogie.state.track.0) else {
-            return Guide::Unseated;
-        };
         let body_pose = *body.position();
-        let entry = &self.rails.tracks[&bogie.state.track.0];
-        let track = &entry.track;
-        let direction = bogie.direction;
-        let length = track.length();
-        let closed = track.is_closed();
         let mut updates = Vec::with_capacity(bogie.axles.len());
         for axle in &bogie.axles {
+            let Some(carrier) = self.carrier_of(axle.track) else {
+                return Guide::Unseated;
+            };
+            let entry = &self.rails.tracks[&axle.track];
+            let track = &entry.track;
+            let direction = axle.direction;
+            let length = track.length();
+            let closed = track.is_closed();
             let world = body_pose.transform_point(bogie.spec.contact(axle.offset));
             let point = carrier.to_track(world);
             let s = track.closest(point, axle.abscissa);
-            let beyond = !closed && (s < 0.0 || s > length);
-            if beyond && bogie.spec.end == TrackEndMode::Open {
-                return Guide::Left;
-            }
             let held = if closed { s } else { s.clamp(0.0, length) };
             let velocity =
                 carrier.to_track_vector(body.velocity_at_point(world) - carrier.velocity_at(world));
             let frame = track.frame(held);
             let along = velocity.dot(frame.tangent);
             let ahead = held + along * dt;
-            let rotation = track_rotation(&frame, direction);
-            // Un heurtoir : l'essieu ne passe pas le bout ; il y est, ou y sera en un pas.
-            let buffer = if closed || bogie.spec.end != TrackEndMode::Buffer {
+            // Le bout qu'il passe, ou passera en un pas, s'il n'a pas de raccord : un heurtoir ou une sortie.
+            let at_end = if closed {
                 None
             } else if s >= length || ahead >= length {
                 Some(true)
@@ -1139,17 +1628,39 @@ impl PhysicsWorld {
                 Some(false)
             } else {
                 None
-            };
-            let (position, rotation, slide, limit) = match buffer {
+            }
+            .filter(|far| self.junction(axle.track, *far, id).is_none());
+            let beyond = s < 0.0 || s > length;
+            if at_end.is_some() && beyond && bogie.spec.end == TrackEndMode::Open {
+                return Guide::Left;
+            }
+            let buffer = at_end.filter(|_| bogie.spec.end == TrackEndMode::Buffer);
+            let rotation = track_rotation(&frame, direction);
+            let (position, rotation, slide, limit, stop) = match buffer {
                 Some(far) => {
                     // Au bout lointain, l'essieu reste en deçà le long de la tangente ; au départ, au-delà. Le repère
                     // du joint porte la tangente dans le sens de l'avant du bogie.
-                    let stays_before = if far { 1.0 } else { -1.0 } * direction;
+                    let toward = if far { 1.0 } else { -1.0 };
+                    let stays_before = toward * direction;
+                    // La butée tient là où l'essieu est déjà, s'il a passé le bout : elle l'empêche d'aller plus loin
+                    // sans le repousser. Repoussé, il gardait la vitesse de la correction (0,45 m/s mesurés sur le
+                    // wagonnet de mine, dont le centre de masse haut le fait piquer contre le heurtoir).
+                    let past = if far { s - length } else { -s }.max(0.0);
                     let limit = if stays_before > 0.0 {
-                        [-LIMIT_FAR, 0.0]
+                        [-LIMIT_FAR, past]
                     } else {
-                        [0.0, LIMIT_FAR]
+                        [-past, LIMIT_FAR]
                     };
+                    // En approche, le moteur du joint ne lui laisse que la vitesse qui l'arrête au bout : la butée
+                    // arrête sans renvoyer (une butée seule ne s'engage qu'une fois dépassée, et sa correction de
+                    // position rendait l'élan).
+                    let stop = (along * toward > 0.0).then(|| {
+                        let remaining = if far { length - s } else { s }.max(0.0);
+                        let allowed = (2.0 * BUFFER_DECELERATION * remaining)
+                            .sqrt()
+                            .min(remaining / dt);
+                        (toward * allowed * direction, RIGID)
+                    });
                     // Le repère est au bout même : la butée y arrête l'essieu.
                     let end = track.frame(if far { length } else { 0.0 });
                     (
@@ -1157,6 +1668,7 @@ impl PhysicsWorld {
                         track_rotation(&end, direction),
                         [0.0; 6],
                         Some(limit),
+                        stop,
                     )
                 }
                 None => {
@@ -1167,24 +1679,39 @@ impl PhysicsWorld {
                     });
                     let turn = rotation.inverse()
                         * turn_rate(rotation, track_rotation(&next, direction), dt);
+                    // Vers un heurtoir, il ne va pas plus vite que ce qui l'y arrête à `BUFFER_DECELERATION`.
+                    let toward = if along >= 0.0 { 1.0 } else { -1.0 };
+                    let remaining = if toward > 0.0 { length - s } else { s };
+                    let allowed = (2.0 * BUFFER_DECELERATION * remaining.max(0.0)).sqrt();
+                    let braking = !closed
+                        && bogie.spec.end == TrackEndMode::Buffer
+                        && along.abs() > allowed
+                        && self.junction(axle.track, toward > 0.0, id).is_none();
+                    let stop = braking.then_some(((toward * allowed - along) * direction, RIGID));
                     (
                         frame.position,
                         rotation,
                         [along * direction, 0.0, 0.0, turn.x, turn.y, turn.z],
                         None,
+                        stop,
                     )
                 }
             };
-            // D6, Q2 : un rail motorisé ne mène que le bogie qui le déclare. Alimenté, il le pousse vers `on_speed` dans
-            // son sens de marche (vers son avant à l'arrêt) ; éteint, il le freine. La vitesse visée est relative au
-            // repère du joint, qui avance déjà de `along`.
+            // D6 : une section en marche mène tout essieu ; sinon, un rail motorisé ne mène que le bogie qui le déclare
+            // (Q2) : alimenté, il le pousse vers `on_speed` dans son sens de marche (vers son avant à l'arrêt) ; éteint,
+            // il le freine. La vitesse visée est relative au repère du joint, qui avance déjà de `along`.
+            let section = self.active_section(axle.track, held).and_then(|section| {
+                section
+                    .target(along)
+                    .map(|wanted| ((wanted - along) * direction, section.force))
+            });
             let (index, _) = track.locate(held);
             let kind = entry
                 .kinds
                 .get(index)
                 .copied()
                 .unwrap_or(rail_segment_kind::PLAIN);
-            let motor = bogie.spec.powered.and_then(|powered| {
+            let powered = bogie.spec.powered.and_then(|powered| {
                 let own = along * direction;
                 match kind {
                     rail_segment_kind::POWERED_ON => {
@@ -1195,6 +1722,7 @@ impl PhysicsWorld {
                     _ => None,
                 }
             });
+            let motor = stop.or(section).or(powered);
             updates.push((axle.joint, held, position, rotation, slide, limit, motor));
         }
         for (rank, (joint, held, position, rotation, slide, limit, motor)) in
@@ -1248,14 +1776,14 @@ impl PhysicsWorld {
             if body.is_sleeping() {
                 continue;
             }
-            let Some(carrier) = self.carrier_of(bogie.state.track.0) else {
-                continue;
-            };
             let body_pose = *body.position();
-            let track = &self.rails.tracks[&bogie.state.track.0].track;
             let mut derail = false;
             let mut lifted = false;
             for axle in &bogie.axles {
+                let Some(carrier) = self.carrier_of(axle.track) else {
+                    continue;
+                };
+                let track = &self.rails.tracks[&axle.track].track;
                 let Some(joint) = axle.joint.and_then(|h| self.inner.impulse_joints.get(h)) else {
                     continue;
                 };
@@ -1304,7 +1832,8 @@ impl PhysicsWorld {
         }
     }
 
-    /// Relit l'abscisse, la vitesse, le parcours, la courbure et la pente d'un bogie.
+    /// Relit, sur la voie de son premier essieu, l'abscisse, la vitesse, le parcours, la courbure, la pente et la section
+    /// d'un bogie.
     fn refresh_bogie_state(&mut self, id: u32, dt: f32) {
         let Some(bogie) = self.rails.bogies.get(&id) else {
             return;
@@ -1312,13 +1841,22 @@ impl PhysicsWorld {
         let Some(body) = self.inner.bodies.get(bogie.spec.body.handle()) else {
             return;
         };
-        let Some(carrier) = self.carrier_of(bogie.state.track.0) else {
+        let Some(first) = bogie.axles.first() else {
             return;
         };
-        let track = &self.rails.tracks[&bogie.state.track.0].track;
+        let track_id = first.track;
+        let Some(carrier) = self.carrier_of(track_id) else {
+            return;
+        };
+        let track = &self.rails.tracks[&track_id].track;
         let world = body.position().transform_point(bogie.spec.node_contact());
         let point = carrier.to_track(world);
-        let s = track.closest(point, bogie.state.abscissa);
+        let same_track = bogie.state.track.0 == track_id;
+        let s = if same_track {
+            track.closest(point, bogie.raw)
+        } else {
+            track.closest(point, track.nearest(point).0)
+        };
         let held = if track.is_closed() {
             s
         } else {
@@ -1327,24 +1865,34 @@ impl PhysicsWorld {
         let frame = track.frame(held);
         let velocity =
             carrier.to_track_vector(body.velocity_at_point(world) - carrier.velocity_at(world));
-        let direction = bogie.direction;
-        let moved = if dt > 0.0 {
-            advance_between(track, bogie.state.abscissa, held) * direction
-        } else {
+        let direction = first.direction;
+        let speed = velocity.dot(frame.tangent) * direction;
+        // Sur la même voie, le parcours suit l'abscisse ; à un raccord, la vitesse du pas.
+        let moved = if dt <= 0.0 {
             0.0
+        } else if same_track {
+            advance_between(track, bogie.raw, s) * direction
+        } else {
+            speed * dt
         };
         let (segment, _) = track.locate(held);
         let curvature = track.curvature(held);
-        let speed = velocity.dot(frame.tangent) * direction;
         // La pente au monde : la tangente du porteur ramenée au monde.
         let grade = (carrier.pose.rotation * frame.tangent).y * direction;
+        let section = self
+            .active_section(track_id, first.abscissa)
+            .map_or(0, |section| section.kind);
         if let Some(bogie) = self.rails.bogies.get_mut(&id) {
+            bogie.state.track = RailTrackId(track_id);
+            bogie.state.forward = direction > 0.0;
             bogie.state.abscissa = held;
+            bogie.raw = s;
             bogie.state.segment = segment as u32;
             bogie.state.speed = speed;
             bogie.state.travel += moved;
             bogie.state.curvature = curvature;
             bogie.state.grade = grade;
+            bogie.state.section = section;
         }
     }
 }

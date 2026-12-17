@@ -911,3 +911,581 @@ fn t395_une_voie_du_monde_refusee_se_nomme() {
     );
     assert_eq!(world.rail_track_count(), 0);
 }
+
+/// T-399 : le heurtoir arrête le wagon sans le renvoyer (ouvert de la tranche 2 : le film le voyait repartir à 1,7 m/s
+/// après l'avoir touché à 5,8 m/s), à toute vitesse d'arrivée.
+#[test]
+fn t399_le_heurtoir_arrete_sans_renvoyer() {
+    for arrivee in [2.0_f32, 6.0, 12.0] {
+        let mut world = monde();
+        let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 16, &[0; 4]);
+        world
+            .set_world_rail_track(Voie(1), origine, voie, genres)
+            .unwrap();
+        let corps = wagon_monde(&mut world, Vec3::new(4.0, HAUTEUR, 0.0), arrivee);
+        world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+        let mut plus_loin: f32 = 0.0;
+        let mut retour: f32 = 0.0;
+        for _ in 0..160 {
+            world.advance(TICK);
+            let x = world.pose(corps).unwrap().translation.x;
+            plus_loin = plus_loin.max(x);
+            retour = retour.min(world.velocity(corps).unwrap().x);
+        }
+        let x = world.pose(corps).unwrap().translation.x;
+        eprintln!("heurtoir à {arrivee} m/s : x au plus {plus_loin:.3}, à la fin {x:.3}, retour {retour:.3} m/s");
+        assert!(
+            (plus_loin - (16.0 - 0.6)).abs() < 0.02,
+            "au bout : {plus_loin}"
+        );
+        assert!(retour > -0.05 * arrivee, "renvoyé à {retour} m/s");
+        assert!(plus_loin - x < 0.02, "reparti de {}", plus_loin - x);
+    }
+}
+
+// ---- Tranche 3 : raccords, aiguillages, sections, voies des modèles (ADR-218 D2, D6) ----
+
+use ax_model::dm::commands::rail_section_kind;
+use ax_physics::{RailControls, RailSection};
+
+/// Une voie du monde d'un seul segment, de `a` à `b` (au monde), tangentes `ta` et `tb`.
+fn troncon(world: &mut PhysicsWorld, id: u32, a: Vec3, ta: Vec3, b: Vec3, tb: Vec3) {
+    let segment = RailSegment::new(bout(a, ta, Vec3::Y), bout(b, tb, Vec3::Y)).unwrap();
+    world
+        .set_world_rail_track(
+            Voie(id),
+            DVec3::ZERO,
+            RailTrack::new(vec![segment], false).unwrap(),
+            vec![0],
+        )
+        .unwrap();
+}
+
+/// La voie de chaque essieu du premier bogie, et son état.
+fn voie_du_bogie(world: &PhysicsWorld) -> ax_physics::BogieState {
+    let b = world.rail_bogies(ASSEMBLY)[0];
+    world.bogie_state(b).unwrap()
+}
+
+/// T-494 : deux voies raccordées bout à bout (des modules) se parcourent comme une seule : le wagon passe de l'une à
+/// l'autre sans dérailler ni perdre de vitesse, dans un sens puis dans l'autre.
+#[test]
+fn t494_deux_voies_raccordees_se_parcourent_comme_une() {
+    for (depart, vitesse, arrivee) in [(3.0_f32, 4.0_f32, 2), (13.0, -4.0, 1)] {
+        let mut world = monde();
+        troncon(
+            &mut world,
+            1,
+            Vec3::ZERO,
+            Vec3::X,
+            Vec3::new(8.0, 0.0, 0.0),
+            Vec3::X,
+        );
+        troncon(
+            &mut world,
+            2,
+            Vec3::new(8.0, 0.0, 0.0),
+            Vec3::X,
+            Vec3::new(24.0, 0.0, 0.0),
+            Vec3::X,
+        );
+        let corps = wagon_monde(&mut world, Vec3::new(depart, HAUTEUR, 0.0), vitesse);
+        world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+        for _ in 0..30 {
+            world.advance(TICK);
+        }
+        let etat = voie_du_bogie(&world);
+        let v = world.velocity(corps).unwrap().x;
+        let x = world.pose(corps).unwrap().translation.x;
+        eprintln!(
+            "raccord {vitesse:+} : voie {:?}, x {x:.3}, v {v:.4}",
+            etat.track
+        );
+        assert!(!etat.derailed && etat.track == Voie(arrivee), "{etat:?}");
+        assert!((v - vitesse).abs() < 0.02, "vitesse {v}");
+        assert!((x - (depart + vitesse * 1.5)).abs() < 0.05, "x {x}");
+        assert!(
+            (etat.travel.abs() - 6.0).abs() < 0.05,
+            "parcours {}",
+            etat.travel
+        );
+    }
+}
+
+/// Le tronc d'un aiguillage (0 → 8 le long de X) et ses deux branches : 2 tout droit, 3 en quart de cercle de rayon 4
+/// vers +Z.
+fn aiguillage(world: &mut PhysicsWorld) {
+    troncon(
+        world,
+        1,
+        Vec3::ZERO,
+        Vec3::X,
+        Vec3::new(8.0, 0.0, 0.0),
+        Vec3::X,
+    );
+    troncon(
+        world,
+        2,
+        Vec3::new(8.0, 0.0, 0.0),
+        Vec3::X,
+        Vec3::new(20.0, 0.0, 0.0),
+        Vec3::X,
+    );
+    troncon(
+        world,
+        3,
+        Vec3::new(8.0, 0.0, 0.0),
+        Vec3::X,
+        Vec3::new(12.0, 0.0, 4.0),
+        Vec3::Z,
+    );
+}
+
+/// T-495 : l'aiguillage du tronc choisit la branche ; sans préférence, la plus petite ; en talon, d'une branche vers le
+/// tronc, il n'y a qu'un chemin.
+#[test]
+fn t495_l_aiguillage_choisit_la_branche() {
+    for (preference, attendue) in [(None, 2), (Some(3), 3), (Some(2), 2)] {
+        let mut world = monde();
+        aiguillage(&mut world);
+        world.set_rail_controls(
+            Voie(1),
+            RailControls {
+                active: u32::MAX,
+                next: [None, preference.map(Voie)],
+            },
+        );
+        let corps = wagon_monde(&mut world, Vec3::new(4.0, HAUTEUR, 0.0), 3.0);
+        world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+        for _ in 0..50 {
+            world.advance(TICK);
+        }
+        let etat = voie_du_bogie(&world);
+        let pose = world.pose(corps).unwrap().translation;
+        eprintln!(
+            "aiguillage {preference:?} : voie {:?}, {pose:?}",
+            etat.track
+        );
+        assert!(!etat.derailed && etat.track == Voie(attendue), "{etat:?}");
+        if attendue == 3 {
+            assert!(pose.z > 1.0, "dans la courbe : {pose:?}");
+            assert!((vitesse(&world, corps) - 3.0).abs() < 0.05);
+        } else {
+            assert!(pose.z.abs() < 2.0e-3, "tout droit : {pose:?}");
+        }
+    }
+    // En talon : depuis la branche droite vers le tronc, l'aiguillage du tronc ne compte pas.
+    let mut world = monde();
+    aiguillage(&mut world);
+    world.set_rail_controls(
+        Voie(1),
+        RailControls {
+            active: u32::MAX,
+            next: [None, Some(Voie(3))],
+        },
+    );
+    let corps = wagon_monde(&mut world, Vec3::new(12.0, HAUTEUR, 0.0), -3.0);
+    world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+    for _ in 0..40 {
+        world.advance(TICK);
+    }
+    let etat = voie_du_bogie(&world);
+    assert!(!etat.derailed && etat.track == Voie(1), "{etat:?}");
+}
+
+/// La vitesse le long de X d'un wagon lancé à `depart` sur une droite de 32 blocs (huit segments de 4) qui porte une
+/// section du bout 1 au bout 7 (x de 4 à 28) ; `en_marche` : ses commandes.
+fn sous_section(kind: u8, speed: f32, depart: f32, en_marche: bool) -> f32 {
+    let mut world = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 32, &[0; 8]);
+    let section = RailSection::between(&voie, 1, 7, kind, speed, 4000.0).unwrap();
+    world
+        .set_world_rail_track(Voie(1), origine, voie, genres)
+        .unwrap();
+    world.set_rail_sections(Voie(1), vec![section]).unwrap();
+    world.set_rail_controls(
+        Voie(1),
+        RailControls {
+            active: u32::from(en_marche),
+            next: [None, None],
+        },
+    );
+    let corps = wagon_monde(&mut world, Vec3::new(8.0, HAUTEUR, 0.0), depart);
+    world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+    for _ in 0..40 {
+        world.advance(TICK);
+    }
+    assert_eq!(
+        voie_du_bogie(&world).section,
+        if en_marche { kind } else { 0 }
+    );
+    world.velocity(corps).unwrap().x
+}
+
+/// T-496 : les sections commandées (D6) : la chaîne amène à sa vitesse, le frein ramène sans pousser, la gare tient à
+/// l'arrêt, le lanceur pousse sans retenir ; arrêtées, elles laissent passer. Une section à rebours mène vers −X.
+#[test]
+fn t496_les_sections_menent_le_wagon() {
+    let chaine = sous_section(rail_section_kind::LIFT, 2.0, 0.0, true);
+    let frein = sous_section(rail_section_kind::BRAKE, 2.0, 6.0, true);
+    let frein_lent = sous_section(rail_section_kind::BRAKE, 2.0, 1.0, true);
+    let gare = sous_section(rail_section_kind::STATION, 0.0, 3.0, true);
+    let lanceur = sous_section(rail_section_kind::BOOST, 5.0, 1.0, true);
+    let lanceur_vite = sous_section(rail_section_kind::BOOST, 5.0, 7.0, true);
+    let arretee = sous_section(rail_section_kind::LIFT, 2.0, 0.5, false);
+    eprintln!(
+        "chaîne {chaine:.3}, frein {frein:.3} / {frein_lent:.3}, gare {gare:.3}, lanceur {lanceur:.3} / {lanceur_vite:.3}, arrêtée {arretee:.3}"
+    );
+    assert!((chaine - 2.0).abs() < 0.02);
+    assert!((frein - 2.0).abs() < 0.02);
+    assert!((frein_lent - 1.0).abs() < 0.02);
+    assert!(gare.abs() < 0.02);
+    assert!((lanceur - 5.0).abs() < 0.02);
+    assert!((lanceur_vite - 7.0).abs() < 0.02);
+    assert!((arretee - 0.5).abs() < 0.02);
+
+    // À rebours : du bout 7 au bout 1, la chaîne mène vers −X.
+    let mut world = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 32, &[0; 8]);
+    let section = RailSection::between(&voie, 7, 1, rail_section_kind::LIFT, 2.0, 4000.0).unwrap();
+    assert_eq!(section.sense, -1.0);
+    world
+        .set_world_rail_track(Voie(1), origine, voie, genres)
+        .unwrap();
+    world.set_rail_sections(Voie(1), vec![section]).unwrap();
+    let corps = wagon_monde(&mut world, Vec3::new(16.0, HAUTEUR, 0.0), 0.0);
+    world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+    for _ in 0..40 {
+        world.advance(TICK);
+    }
+    assert!((world.velocity(corps).unwrap().x + 2.0).abs() < 0.02);
+}
+
+/// T-399 : de même au bout de la voie d'un modèle fixe, à deux voies raccordées (le film de la tranche 3 voyait le wagon
+/// repartir à 0,5 m/s).
+#[test]
+fn t399_le_heurtoir_d_une_voie_de_modele_arrete_sans_renvoyer() {
+    for arrivee in [2.0_f32, 6.0] {
+        let mut world = monde();
+        let socle = world
+            .add_assembly(
+                BodyKind::Static,
+                Vec3::new(8.0, -1.0, 0.0),
+                Quat::IDENTITY,
+                &[BodyCollider {
+                    shape: Shape::Cuboid {
+                        half_extents: [8.0, 0.1, 1.0],
+                    },
+                    density: 1000.0,
+                    material: ContactMaterial::default(),
+                    translation: Vec3::ZERO,
+                    rotation: Quat::IDENTITY,
+                }],
+            )
+            .unwrap();
+        let droite = |a: f32, b: f32| {
+            RailTrack::new(
+                vec![RailSegment::new(
+                    bout(Vec3::new(a, 1.0, 0.0), Vec3::X, Vec3::Y),
+                    bout(Vec3::new(b, 1.0, 0.0), Vec3::X, Vec3::Y),
+                )
+                .unwrap()],
+                false,
+            )
+            .unwrap()
+        };
+        world
+            .set_owned_rail_track(Voie(1), socle, droite(-8.0, 0.0), vec![0])
+            .unwrap();
+        world
+            .set_owned_rail_track(Voie(2), socle, droite(0.0, 8.0), vec![0])
+            .unwrap();
+        let corps = wagon_monde(&mut world, Vec3::new(2.0, HAUTEUR, 0.0), arrivee);
+        world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+        let mut plus_loin: f32 = 0.0;
+        let mut retour: f32 = 0.0;
+        for _ in 0..160 {
+            world.advance(TICK);
+            let x = world.pose(corps).unwrap().translation.x;
+            plus_loin = plus_loin.max(x);
+            retour = retour.min(world.velocity(corps).unwrap().x);
+        }
+        let x = world.pose(corps).unwrap().translation.x;
+        eprintln!("heurtoir de modèle à {arrivee} m/s : x au plus {plus_loin:.3}, à la fin {x:.3}, retour {retour:.3}");
+        assert!(
+            (plus_loin - (16.0 - 0.6)).abs() < 0.02,
+            "au bout : {plus_loin}"
+        );
+        assert!(retour > -0.05 * arrivee, "renvoyé à {retour} m/s");
+    }
+}
+
+/// T-496 : un wagon endormi sur une section arrêtée part quand on la met en marche (le film de la tranche 3 le voyait
+/// rester sur place : un moteur de joint ne réveille pas un corps endormi).
+#[test]
+fn t496_une_section_mise_en_marche_reveille_le_wagon() {
+    let mut world = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 32, &[0; 8]);
+    let section = RailSection::between(&voie, 1, 7, rail_section_kind::LIFT, 2.0, 4000.0).unwrap();
+    world
+        .set_world_rail_track(Voie(1), origine, voie, genres)
+        .unwrap();
+    world.set_rail_sections(Voie(1), vec![section]).unwrap();
+    let arretee = RailControls {
+        active: 0,
+        next: [None, None],
+    };
+    world.set_rail_controls(Voie(1), arretee);
+    let corps = wagon_monde(&mut world, Vec3::new(8.0, HAUTEUR, 0.0), 0.0);
+    world.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+    for _ in 0..200 {
+        world.advance(TICK);
+    }
+    assert_eq!(
+        world.is_sleeping(corps),
+        Some(true),
+        "le wagon à l'arrêt s'endort"
+    );
+    world.set_rail_controls(
+        Voie(1),
+        RailControls {
+            active: 1,
+            ..arretee
+        },
+    );
+    for _ in 0..20 {
+        world.advance(TICK);
+    }
+    let v = world.velocity(corps).unwrap().x;
+    assert!((v - 2.0).abs() < 0.02, "parti à {v}");
+}
+
+/// Les refus d'une section : des bouts hors de la voie ou confondus, un genre inconnu, un effort nul ; plus de
+/// `MAX_SECTIONS`.
+#[test]
+fn t496_une_section_refusee_se_nomme() {
+    let mut world = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 32, &[0; 8]);
+    assert!(RailSection::between(&voie, 1, 9, rail_section_kind::LIFT, 1.0, 1.0).is_none());
+    assert!(RailSection::between(&voie, 3, 3, rail_section_kind::LIFT, 1.0, 1.0).is_none());
+    assert!(RailSection::between(&voie, 1, 2, 0, 1.0, 1.0).is_none());
+    assert!(RailSection::between(&voie, 1, 2, rail_section_kind::LAST + 1, 1.0, 1.0).is_none());
+    assert!(RailSection::between(&voie, 1, 2, rail_section_kind::LIFT, 1.0, 0.0).is_none());
+    assert!(RailSection::between(&voie, 1, 2, rail_section_kind::LIFT, -1.0, 1.0).is_none());
+    let une = RailSection::between(&voie, 1, 2, rail_section_kind::LIFT, 1.0, 1.0).unwrap();
+    world
+        .set_world_rail_track(Voie(1), origine, voie, genres)
+        .unwrap();
+    assert_eq!(
+        world.set_rail_sections(Voie(1), vec![une; ax_physics::MAX_SECTIONS + 1]),
+        Err(RailGuideError::InvalidSetting)
+    );
+    assert_eq!(
+        world.set_rail_sections(Voie(9), vec![une]),
+        Err(RailGuideError::MissingTrack)
+    );
+    assert!(world.set_rail_sections(Voie(1), vec![une; 3]).is_ok());
+}
+
+/// Une plate-forme de 2000 kg, sans gravité, qui porte une voie de modèle de 24 blocs le long de son X, une gare (vitesse
+/// 0) de son bout 2 à son bout 3 (x de 12 à 18) ; le wagon y est lancé à 2 m/s.
+fn plate_forme(world: &mut PhysicsWorld) -> (BodyId, BodyId) {
+    world.set_gravity(Vec3::ZERO);
+    let plate = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(12.0, -1.0, 0.0),
+            Quat::IDENTITY,
+            &[BodyCollider {
+                shape: Shape::Cuboid {
+                    half_extents: [12.0, 0.5, 1.0],
+                },
+                density: 2000.0 / (24.0 * 1.0 * 2.0),
+                material: ContactMaterial::default(),
+                translation: Vec3::ZERO,
+                rotation: Quat::IDENTITY,
+            }],
+        )
+        .unwrap();
+    let segments = (0..4)
+        .map(|i| {
+            let x = -12.0 + 6.0 * i as f32;
+            RailSegment::new(
+                bout(Vec3::new(x, 1.0, 0.0), Vec3::X, Vec3::Y),
+                bout(Vec3::new(x + 6.0, 1.0, 0.0), Vec3::X, Vec3::Y),
+            )
+            .unwrap()
+        })
+        .collect();
+    let voie = RailTrack::new(segments, false).unwrap();
+    let gare = RailSection::between(&voie, 2, 3, rail_section_kind::STATION, 0.0, 1.0e5).unwrap();
+    world
+        .set_owned_rail_track(Voie(1), plate, voie, vec![0; 4])
+        .unwrap();
+    world.set_rail_sections(Voie(1), vec![gare]).unwrap();
+    let wagon = wagon_monde(world, Vec3::new(4.0, HAUTEUR, 0.0), 2.0);
+    world.attach_rail_bogies(ASSEMBLY, &[retenu(wagon)]);
+    (plate, wagon)
+}
+
+/// T-497 : une voie de modèle bouge avec son corps et lui rend la réaction : la gare qui arrête le wagon sur la
+/// plate-forme libre la met en mouvement, la quantité de mouvement gardée (500 kg à 2 m/s).
+#[test]
+fn t497_une_voie_de_modele_rend_la_reaction() {
+    let mut world = monde();
+    let (plate, wagon) = plate_forme(&mut world);
+    for _ in 0..80 {
+        world.advance(TICK);
+    }
+    let v_plate = world.velocity(plate).unwrap().x;
+    let v_wagon = world.velocity(wagon).unwrap().x;
+    let etat = voie_du_bogie(&world);
+    eprintln!("plate-forme {v_plate:.4} m/s, wagon {v_wagon:.4} m/s, {etat:?}");
+    assert!(!etat.derailed && etat.track == Voie(1));
+    assert_eq!(etat.section, rail_section_kind::STATION);
+    // La réaction passe par la voie, au-dessus du centre de la plate-forme : elle la fait aussi tourner, et le centre de
+    // chaque corps n'a pas la même vitesse ; la quantité de mouvement, elle, se garde.
+    let quantite = 500.0 * v_wagon + 2000.0 * v_plate;
+    assert!(
+        (quantite - 1000.0).abs() < 5.0,
+        "quantité de mouvement {quantite}"
+    );
+    assert!(v_plate > 0.3, "la plate-forme part : {v_plate}");
+    assert!(
+        etat.speed.abs() < 0.01,
+        "à l'arrêt sur la plate-forme : {}",
+        etat.speed
+    );
+}
+
+/// T-498 : la voie d'un modèle part avec son corps : retiré, le wagon cherche une voie, n'en trouve pas et déraille ;
+/// migré d'une grappe à l'autre avec le wagon, elle le porte encore.
+#[test]
+fn t498_la_voie_de_modele_suit_son_corps() {
+    let mut world = monde();
+    let (plate, _) = plate_forme(&mut world);
+    world.advance(TICK);
+    assert!(world.remove_body(plate));
+    world.advance(TICK);
+    assert_eq!(world.rail_track_count(), 0);
+    for _ in 0..30 {
+        world.advance(TICK);
+    }
+    assert!(voie_du_bogie(&world).derailed);
+
+    let mut depart = monde();
+    let mut arrivee = monde();
+    arrivee.set_gravity(Vec3::ZERO);
+    let (plate, _) = plate_forme(&mut depart);
+    const PLATE: Handle = Handle {
+        index: 8,
+        generation: 1,
+    };
+    depart.set_body_identity(plate, PLATE, 0);
+    for _ in 0..5 {
+        depart.advance(TICK);
+    }
+    depart
+        .transfer_assemblies(&mut arrivee, &[ASSEMBLY, PLATE])
+        .unwrap();
+    assert_eq!(depart.rail_track_count(), 0);
+    assert_eq!(arrivee.rail_track_count(), 1);
+    for _ in 0..80 {
+        arrivee.advance(TICK);
+    }
+    let etat = voie_du_bogie(&arrivee);
+    assert!(!etat.derailed && etat.track == Voie(1), "{etat:?}");
+    assert_eq!(etat.section, rail_section_kind::STATION);
+}
+
+/// Le module d'essai et le wagonnet de mine tels que le jeu les pose (`content/test/.../rails`) : un socle fixe, le
+/// tronc de z = 0 à −6 avec son lanceur, la branche droite jusqu'à −14 ; un wagon de 300 kg, son bogie à 0,15 sous un
+/// nœud, essieux à ±0,38. Le wagon lancé arrive au heurtoir et y reste.
+#[test]
+fn t499_le_module_d_essai_arrete_le_wagonnet_au_heurtoir() {
+    let mut world = monde();
+    let socle = world
+        .add_assembly(
+            BodyKind::Static,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            &[BodyCollider {
+                shape: Shape::Cuboid {
+                    half_extents: [5.5, 0.012, 7.5],
+                },
+                density: 1000.0,
+                material: ContactMaterial::default(),
+                translation: Vec3::new(-4.5, 0.012, -7.0),
+                rotation: Quat::IDENTITY,
+            }],
+        )
+        .unwrap();
+    let point = |z: f32| bout(Vec3::new(0.0, 0.125, z), -Vec3::Z, Vec3::Y);
+    let tronc = RailTrack::new(
+        vec![
+            RailSegment::new(point(0.0), point(-3.0)).unwrap(),
+            RailSegment::new(point(-3.0), point(-6.0)).unwrap(),
+        ],
+        false,
+    )
+    .unwrap();
+    let lanceur =
+        RailSection::between(&tronc, 0, 1, rail_section_kind::BOOST, 6.0, 3000.0).unwrap();
+    world
+        .set_owned_rail_track(Voie(1 << 30), socle, tronc, vec![0, 0])
+        .unwrap();
+    world
+        .set_rail_sections(Voie(1 << 30), vec![lanceur])
+        .unwrap();
+    let droite = RailTrack::new(
+        vec![RailSegment::new(point(-6.0), point(-14.0)).unwrap()],
+        false,
+    )
+    .unwrap();
+    world
+        .set_owned_rail_track(Voie((1 << 30) + 1), socle, droite, vec![0])
+        .unwrap();
+    let wagon = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, 0.125, -1.2),
+            Quat::IDENTITY,
+            &[BodyCollider {
+                shape: Shape::Cuboid {
+                    half_extents: [0.45, 0.27, 0.64],
+                },
+                density: 300.0 / (0.9 * 0.54 * 1.28),
+                material: ContactMaterial::default(),
+                translation: Vec3::new(0.0, 0.58, 0.0),
+                rotation: Quat::IDENTITY,
+            }],
+        )
+        .unwrap();
+    world.set_body_identity(wagon, ASSEMBLY, 0);
+    let spec = BogieSpec {
+        body: wagon,
+        frame: (Vec3::new(0.0, 0.15, 0.0), Quat::IDENTITY),
+        axles: vec![0.38, -0.38],
+        height: 0.15,
+        retention: RailRetention::Captive { break_force: 0.0 },
+        end: TrackEndMode::Buffer,
+        powered: None,
+    };
+    world.attach_rail_bogies(ASSEMBLY, &[spec]);
+    let mut plus_loin: f32 = 0.0;
+    let mut retour: f32 = 0.0;
+    for _ in 0..120 {
+        world.advance(TICK);
+        let z = world.pose(wagon).unwrap().translation.z;
+        plus_loin = plus_loin.min(z);
+        retour = retour.max(world.velocity(wagon).unwrap().z);
+    }
+    let z = world.pose(wagon).unwrap().translation.z;
+    eprintln!(
+        "module d'essai : z au plus {plus_loin:.3}, à la fin {z:.3}, retour {retour:.3} m/s, {:?}",
+        voie_du_bogie(&world)
+    );
+    assert!((plus_loin + 13.62).abs() < 0.02, "au bout : {plus_loin}");
+    assert!(retour < 0.05, "renvoyé à {retour} m/s");
+    assert!((z - plus_loin).abs() < 0.01, "reparti de {}", z - plus_loin);
+}

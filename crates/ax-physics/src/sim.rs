@@ -358,6 +358,8 @@ struct StoredRailTrack {
     origin: DVec3,
     track: ax_vehicle::rail::RailTrack,
     kinds: Vec<u8>,
+    sections: Vec<crate::world::RailSection>,
+    controls: crate::world::RailControls,
 }
 
 /// Un bout de voie du monde reçu par `SET_RAIL_TRACK` : position du monde, tangente, haut, genre du segment qui en part.
@@ -530,25 +532,36 @@ impl SimDriver {
             .rail_tracks
             .range((dimension, 0)..=(dimension, u32::MAX))
         {
-            let _ = world.set_world_rail_track(
-                crate::world::RailTrackId(*id),
-                stored.origin,
-                stored.track.clone(),
-                stored.kinds.clone(),
-            );
+            let id = crate::world::RailTrackId(*id);
+            if world
+                .set_world_rail_track(
+                    id,
+                    stored.origin,
+                    stored.track.clone(),
+                    stored.kinds.clone(),
+                )
+                .is_ok()
+            {
+                let _ = world.set_rail_sections(id, stored.sections.clone());
+                world.set_rail_controls(id, stored.controls);
+            }
         }
     }
 
-    /// Pose ou remplace la voie du monde `id` d'une dimension (`SET_RAIL_TRACK`, ADR-218 D2) dans toutes ses grappes, et
-    /// la garde pour celles qui naîtront. Les bouts sont dans l'ordre de parcours ; une voie fermée revient au premier.
-    /// Faux, sans rien changer, si la voie ne se construit pas (un segment refusé, trop peu de bouts, un identifiant au
-    /// moins `2³¹`, un genre inconnu).
+    /// Pose ou remplace la voie `id` d'une dimension (`SET_RAIL_TRACK`, ADR-218 D2). Une voie du monde (`owner` vide)
+    /// se pose dans toutes ses grappes et se garde pour celles qui naîtront ; une voie de modèle (tranche 3) est portée
+    /// par le corps de rang `owner.1` de l'assembly `owner.0`, ses bouts au repère de ce corps, et vit dans la grappe de
+    /// cette assembly. Les bouts sont dans l'ordre de parcours ; une voie fermée revient au premier. Ses sections
+    /// commandées vont d'un bout à un autre. Faux, sans rien changer, si la voie ne se construit pas (un segment refusé,
+    /// trop peu de bouts, un identifiant au moins `2³¹`, un genre inconnu, une section invalide, un corps absent).
     pub fn set_rail_track(
         &mut self,
         dimension: u64,
         id: u32,
         ends: &[WorldRailEnd],
         closed: bool,
+        owner: Option<(Handle, u16)>,
+        sections: &[ax_model::dm::commands::RailSectionDesc],
     ) -> bool {
         use ax_vehicle::rail::{RailEnd, RailSegment, RailTrack};
         if ends.len() < 2
@@ -557,8 +570,13 @@ impl SimDriver {
         {
             return false;
         }
-        // Le repère de la voie : son premier bout, ramené au bloc ; chaque point y est un `f32` proche de zéro.
-        let origin = ends[0].0.floor();
+        // Le repère d'une voie du monde : son premier bout, ramené au bloc ; chaque point y est un `f32` proche de zéro.
+        // Celui d'une voie de modèle : son corps.
+        let origin = if owner.is_some() {
+            DVec3::ZERO
+        } else {
+            ends[0].0.floor()
+        };
         let local = |end: &WorldRailEnd| RailEnd {
             position: (end.0 - origin).as_vec3(),
             tangent: end.1,
@@ -578,23 +596,63 @@ impl SimDriver {
         let Ok(track) = RailTrack::new(segments, closed) else {
             return false;
         };
+        let Some(sections) = sections
+            .iter()
+            .map(|desc| {
+                crate::world::RailSection::between(
+                    &track,
+                    usize::from(desc.from),
+                    usize::from(desc.to),
+                    desc.kind,
+                    desc.speed,
+                    desc.force,
+                )
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            return false;
+        };
+        let track_id = crate::world::RailTrackId(id);
+        if let Some((handle, rank)) = owner {
+            let Some(sim) = self.handle_sim_mut(dimension, handle) else {
+                return false;
+            };
+            let Some(body) = sim
+                .world
+                .assembly_bodies(handle)
+                .get(usize::from(rank))
+                .copied()
+            else {
+                return false;
+            };
+            return sim
+                .world
+                .set_owned_rail_track(track_id, body, track, kinds)
+                .and_then(|()| sim.world.set_rail_sections(track_id, sections))
+                .is_ok();
+        }
         let stored = StoredRailTrack {
             origin,
             track,
             kinds,
+            sections,
+            controls: crate::world::RailControls::default(),
         };
         for (_, sim) in self
             .dimensions
             .range_mut((dimension, 0)..=(dimension, u32::MAX))
         {
-            if sim
-                .world
-                .set_world_rail_track(
-                    crate::world::RailTrackId(id),
-                    stored.origin,
-                    stored.track.clone(),
-                    stored.kinds.clone(),
-                )
+            let posed = sim.world.set_world_rail_track(
+                track_id,
+                stored.origin,
+                stored.track.clone(),
+                stored.kinds.clone(),
+            );
+            if posed
+                .and_then(|()| {
+                    sim.world
+                        .set_rail_sections(track_id, stored.sections.clone())
+                })
                 .is_err()
             {
                 return false;
@@ -602,6 +660,29 @@ impl SimDriver {
         }
         self.rail_tracks.insert((dimension, id), stored);
         true
+    }
+
+    /// Les commandes de la voie `id` d'une dimension (`SET_RAIL_TRACK` avec `CONTROLS`, ADR-218 D6) : ses sections en
+    /// marche et ses aiguillages, dans chaque grappe qui la porte. Faux si aucune ne la porte.
+    pub fn set_rail_controls(
+        &mut self,
+        dimension: u64,
+        id: u32,
+        controls: crate::world::RailControls,
+    ) -> bool {
+        let track_id = crate::world::RailTrackId(id);
+        let mut found = false;
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            found |= sim.world.set_rail_controls(track_id, controls);
+        }
+        if let Some(stored) = self.rail_tracks.get_mut(&(dimension, id)) {
+            stored.controls = controls;
+            found = true;
+        }
+        found
     }
 
     /// Retire la voie du monde `id` d'une dimension (`REMOVE_RAIL_TRACK`) ; vrai si elle existait.

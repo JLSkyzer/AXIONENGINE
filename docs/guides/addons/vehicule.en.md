@@ -493,6 +493,45 @@ no chunk: it stops at the edge of what is loaded.
 its front), `.travel` (blocks travelled), `.grade` (the slope, positive uphill), `.curvature` (1/block) and `.derailed`
 (0 or 1). For a mod, `Assembly.rail()` gives its bogies, `place()` puts it back on the track, `derail()` derails it.
 
+### Tracks in a model
+
+At schema 17, any assembly can carry tracks: a roller coaster module, a turntable, rails on a ship. `rail_tracks` draws
+them through nodes of its model — the node's position, its −Z the direction of the track, its +Y the up —, all on one
+body. The track moves with that body; whatever runs on it pushes it back.
+
+```json
+"rail_tracks": [
+  { "name": "trunk", "points": ["t0", "t1", "t2"],
+    "sections": [ { "name": "launcher", "from": "t0", "to": "t1", "kind": "boost", "speed": 6, "force": 3000,
+                    "command": "var.start" } ] },
+  { "name": "right", "points": ["t2", "d1"] },
+  { "name": "left", "points": ["t2", "g1", "g2"] }
+],
+"rail_switches": [
+  { "name": "switch", "track": "trunk", "end": "end", "branches": ["right", "left"],
+    "command": "var.switch" }
+]
+```
+
+**Joins.** Two tracks join on their own when an end of one lies on an end of the other — within 0.05 block and 8°, in
+the same direction of travel: the tracks of one model, two modules laid end to end, a module at the end of Minecraft
+rails. An end without a join stays a buffer stop (or an exit, depending on the bogie); the buffer stop stops the car
+without bouncing it back.
+
+**Switches.** At the end of an open track, `rail_switches` chooses the branch to continue on; `command` gives the branch
+rank (rounded: 0 is the first). The other way, from a branch to the trunk, there is only one path.
+
+| `sections[].kind` | What it does to the car, from `from` to `to` |
+|---|---|
+| `lift` | the chain: brings it to `speed` and holds it from rolling back |
+| `station` | the station: brings it back to `speed`; at 0, it stays stopped |
+| `brake` | the brake: above `speed`, slows it down; below, nothing |
+| `boost` | the launcher: below `speed`, pushes it; above, nothing |
+
+`force` is the force per axle, in newtons. A section drives any car, without the car declaring anything. Its `command`
+is a source: running above 0.5. Without `command` it runs, and a mod sets it through `Assembly.railTracks()`. The source
+`bogie.<name>.section` gives the section under a bogie (0 none, 1 lift, 2 brake, 3 station, 4 boost).
+
 ## 6. Brakes
 
 Torques are **per wheel**, in N·m. The "front" brake applies to wheels ahead of the center of mass.

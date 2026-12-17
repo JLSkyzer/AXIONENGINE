@@ -123,6 +123,10 @@ Véhicules sur rails, tranche 1 d'ADR-218 (amendement A140, CAP-19), au natif se
   dans les sections que la collision du monde tient ; un véhicule posé sur un rail s'y tient, les rails motorisés le
   poussent s'il le déclare (`powered_rail`) ; sources `rail.on_track`, `bogie.<nom>.*`, API `Assembly.rail()`.
   ABI 63, `DEFN` 10, bloc d'état 11, protocole `AXION-33`.
+- **Les voies des modèles**, tranche 3 d'ADR-218 (amendement A142) : `rail_tracks` trace des voies par les nodes d'un
+  modèle, qui bougent avec lui ; les voies se raccordent bout à bout (modules), `rail_switches` aiguille, des sections
+  commandées (chaîne, frein, gare, lanceur) mènent les wagons ; API `Assembly.railTracks()`, source
+  `bogie.<nom>.section`. Le heurtoir arrête sans renvoyer.
 
 Vue solidaire, tranche 1 d'ADR-209 (amendement A118, CAP-80) :
 

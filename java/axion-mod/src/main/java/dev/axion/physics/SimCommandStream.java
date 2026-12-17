@@ -72,6 +72,21 @@ public final class SimCommandStream {
     /** Le plus de bouts d'une voie ({@code SetRailTrack::MAX_ENDS}). */
     public static final int MAX_RAIL_TRACK_ENDS = 4097;
 
+    /** Drapeau {@code CLOSED} de {@code SET_RAIL_TRACK} : la voie se referme. */
+    public static final int RAIL_TRACK_CLOSED = 1;
+
+    /** Drapeau {@code EXTRA} de {@code SET_RAIL_TRACK} : le corps porteur et les sections suivent l'en-tête (tranche 3). */
+    public static final int RAIL_TRACK_EXTRA = 1 << 1;
+
+    /** Drapeau {@code CONTROLS} de {@code SET_RAIL_TRACK} : seules les commandes d'une voie existante suivent. */
+    public static final int RAIL_TRACK_CONTROLS = 1 << 2;
+
+    /** Taille de {@code RailTrackExtra}, de {@code RailSectionDesc} et de {@code RailTrackControls}, en octets. */
+    public static final int RAIL_TRACK_EXTRA_BYTES = 16;
+
+    /** Aucune voie : un aiguillage sans préférence ({@code NO_RAIL_TRACK}). */
+    public static final int NO_RAIL_TRACK = -1;
+
     /** Opcode {@code REMOVE_RAIL_TRACK} (ADR-218 D2), 16 octets. */
     public static final int OP_REMOVE_RAIL_TRACK = 48;
 
@@ -799,6 +814,98 @@ public final class SimCommandStream {
             command.put((byte) end.kind());
             command.put(new byte[7]);
         }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Une section d'une voie de modèle, pour {@link #setModelRailTrack} : du bout {@code from} au bout {@code to}.
+     *
+     * @param from le rang du bout où elle commence
+     * @param to le rang du bout où elle finit
+     * @param kind son genre, de 1 (chaîne) à 4 (lanceur)
+     * @param speed la vitesse visée, en m/s
+     * @param force l'effort par essieu, en newtons
+     */
+    public record RailSection(int from, int to, int kind, float speed, float force) {}
+
+    /**
+     * Ajoute une commande {@code SET_RAIL_TRACK} avec {@code EXTRA} (ADR-218 D2, tranche 3) : la voie {@code id} portée
+     * par le corps de rang {@code body} d'une assembly, ses bouts au repère de ce corps, et ses sections.
+     *
+     * @param dimension identifiant de la dimension de l'assembly
+     * @param id l'identifiant de la voie, positif
+     * @param handleIndex rang du handle de l'assembly
+     * @param handleGeneration génération du handle
+     * @param body le rang du corps porteur dans l'assembly
+     * @param ends les bouts, neuf {@code float} chacun : la position au repère du corps, la tangente, le haut,
+     *     {@code [x, y, z, tx, ty, tz, ux, uy, uz]}
+     * @param closed la voie se referme
+     * @param sections ses sections, au plus 32
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException moins de deux bouts, trop de bouts ou de sections, un identifiant négatif
+     */
+    public SimCommandStream setModelRailTrack(long dimension, int id, int handleIndex, int handleGeneration, int body,
+            java.util.List<float[]> ends, boolean closed, java.util.List<RailSection> sections) {
+        if (id < 0 || ends.size() < 2 || ends.size() > MAX_RAIL_TRACK_ENDS || sections.size() > 32
+                || body < 0 || body > 0xFFFF) {
+            throw new IllegalArgumentException("voie de modèle " + id + " de " + ends.size() + " bouts et "
+                    + sections.size() + " sections");
+        }
+        int payload = SET_RAIL_TRACK_BYTES + RAIL_TRACK_EXTRA_BYTES + ends.size() * RAIL_TRACK_END_BYTES
+                + sections.size() * RAIL_TRACK_EXTRA_BYTES;
+        ByteBuffer command = beginCommand(OP_SET_RAIL_TRACK, payload);
+        command.putLong(dimension);
+        command.putInt(id);
+        command.putShort((short) ends.size());
+        command.putShort((short) (RAIL_TRACK_EXTRA | (closed ? RAIL_TRACK_CLOSED : 0)));
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putShort((short) body);
+        command.putShort((short) sections.size());
+        command.putInt(0);
+        for (float[] end : ends) {
+            command.putDouble(end[0]);
+            command.putDouble(end[1]);
+            command.putDouble(end[2]);
+            for (int k = 3; k < 9; k++) {
+                command.putFloat(end[k]);
+            }
+            command.put(new byte[8]);
+        }
+        for (RailSection section : sections) {
+            command.putShort((short) section.from());
+            command.putShort((short) section.to());
+            command.put((byte) section.kind());
+            command.put(new byte[3]);
+            command.putFloat(section.speed());
+            command.putFloat(section.force());
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_RAIL_TRACK} avec {@code CONTROLS} (ADR-218 D6) : les sections en marche et les
+     * aiguillages d'une voie existante.
+     *
+     * @param dimension identifiant de la dimension
+     * @param id l'identifiant de la voie
+     * @param active bit {@code i} : la section {@code i} est en marche
+     * @param nextStart la voie où continuer au premier bout, {@link #NO_RAIL_TRACK} : aucune préférence
+     * @param nextEnd de même au dernier bout
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setRailControls(long dimension, int id, int active, int nextStart, int nextEnd) {
+        ByteBuffer command = beginCommand(OP_SET_RAIL_TRACK, SET_RAIL_TRACK_BYTES + RAIL_TRACK_EXTRA_BYTES);
+        command.putLong(dimension);
+        command.putInt(id);
+        command.putShort((short) 0);
+        command.putShort((short) RAIL_TRACK_CONTROLS);
+        command.putInt(active);
+        command.putInt(nextStart);
+        command.putInt(nextEnd);
+        command.putInt(0);
         commands.add(command.array());
         return this;
     }

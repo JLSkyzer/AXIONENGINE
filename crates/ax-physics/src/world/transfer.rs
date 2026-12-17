@@ -498,6 +498,8 @@ impl PhysicsWorld {
         }
         // ADR-218 : les bogies suivent leurs corps ; dans le monde d'arrivée, ils cherchent leur voie, que le pilote a
         // posée dans chaque grappe de la dimension.
+        let tracks = self.take_rail_tracks(&to_body);
+        dest.adopt_rail_tracks(tracks, &to_body);
         let bogies = self.take_rail_bogies(&keys);
         dest.adopt_rail_bogies(bogies, &to_body);
 

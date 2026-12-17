@@ -436,6 +436,17 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmModule {
+            // ADR-218, tranche 3 (FilmDuModule) : un module de voie a aiguillage, deux wagonnets de mine, le lanceur, la
+            // courbe et son frein, le heurtoir sans rebond.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-module')
+            property 'axion.film', 'module'
+            property 'axion.souris.libre', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmAxes {
             // ADR-208, cloture (FilmDesAxes) : le poste de manoeuvre d'exemple — le levier a crans monte et lache, la
             // tourelle qui suit le regard —, puis un vehicule a manette des gaz.
@@ -1064,6 +1075,17 @@ tasks.matching { it.name == 'runFilmSansRoue' }.configureEach {
         delete rootProject.file('.runs/film-sans-roue/saves/axion-film-sans-roue')
         delete fileTree(rootProject.file('.runs/film-sans-roue/axion-film'))
         delete rootProject.file('.runs/film-sans-roue/axion/world')
+    }
+}
+
+// Le film des voies des modeles (FilmDuModule, ADR-218 tranche 3), de meme.
+tasks.matching { it.name == 'runFilmModule' }.configureEach {
+    standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
+    doFirst {
+        clientSilencieux(rootProject.file('.runs/film-module'))
+        delete rootProject.file('.runs/film-module/saves/axion-film-module')
+        delete fileTree(rootProject.file('.runs/film-module/axion-film'))
+        delete rootProject.file('.runs/film-module/axion/world')
     }
 }
 

@@ -29,7 +29,8 @@ use ax_model::dm::commands::{
     SetVehicleInput, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid,
     SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES, MAX_JOINT_MOTOR_ORDERS,
     MAX_LOAD_ENTRIES, MAX_TILE_PALETTE, rail_track_flags, Derail, PlaceOnRail, RailTrackEnd,
-    RemoveRailTrack, SetRailTrack,
+    RemoveRailTrack, SetRailTrack, RailSectionDesc, RailTrackControls, RailTrackExtra,
+    NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -353,20 +354,66 @@ fn apply_one(
                 }
             }
         }
-        // ADR-218 D2 : une voie du monde, refusée entière si un bout n'est pas fini ou qu'elle ne se construit pas.
+        // ADR-218 D2 : une voie du monde ou d'un modèle, refusée entière si un bout n'est pas fini ou qu'elle ne se
+        // construit pas ; ou les seules commandes d'une voie (D6, tranche 3).
         opcode::SET_RAIL_TRACK => {
             if payload.len() < SetRailTrack::BYTES {
                 return Err(CommandError::Truncated);
             }
+            let dimension = read_u64(payload, 0);
+            let id = read_u32(payload, 8);
             let count = read_u16(payload, 12);
-            if count > SetRailTrack::MAX_ENDS {
+            let flags = read_u16(payload, 14);
+            if count > SetRailTrack::MAX_ENDS || flags & !rail_track_flags::ALL != 0 {
+                return Err(CommandError::BadPayloadLength);
+            }
+            if flags & rail_track_flags::CONTROLS != 0 {
+                if count != 0 || flags != rail_track_flags::CONTROLS {
+                    return Err(CommandError::BadPayloadLength);
+                }
+                expect_len(payload, SetRailTrack::BYTES + RailTrackControls::BYTES)?;
+                let at = SetRailTrack::BYTES;
+                let next =
+                    |raw: u32| (raw != NO_RAIL_TRACK).then_some(crate::world::RailTrackId(raw));
+                let controls = crate::world::RailControls {
+                    active: read_u32(payload, at),
+                    next: [
+                        next(read_u32(payload, at + 4)),
+                        next(read_u32(payload, at + 8)),
+                    ],
+                };
+                if driver.set_rail_controls(dimension, id, controls) {
+                    outcome.applied += 1;
+                } else {
+                    outcome.sanitized += 1;
+                }
+                return Ok(());
+            }
+            let extra = flags & rail_track_flags::EXTRA != 0;
+            let head = SetRailTrack::BYTES + if extra { RailTrackExtra::BYTES } else { 0 };
+            if payload.len() < head {
+                return Err(CommandError::Truncated);
+            }
+            let (owner, section_count) = if extra {
+                let at = SetRailTrack::BYTES;
+                let handle = read_handle(payload, at);
+                let owner = (!handle.is_absent()).then_some((handle, read_u16(payload, at + 8)));
+                (owner, read_u16(payload, at + 10))
+            } else {
+                (None, 0)
+            };
+            if section_count > RailTrackExtra::MAX_SECTIONS {
                 return Err(CommandError::BadPayloadLength);
             }
             let count = usize::from(count);
-            expect_len(payload, SetRailTrack::BYTES + count * RailTrackEnd::BYTES)?;
+            let sections_at = head + count * RailTrackEnd::BYTES;
+            expect_len(
+                payload,
+                sections_at + usize::from(section_count) * RailSectionDesc::BYTES,
+            )?;
             let ends: Vec<crate::sim::WorldRailEnd> = (0..count)
                 .map(|rank| {
-                    let at = SetRailTrack::BYTES + rank * RailTrackEnd::BYTES;
+                    let at = head + rank * RailTrackEnd::BYTES;
                     (
                         DVec3::new(
                             read_f64(payload, at),
@@ -387,8 +434,21 @@ fn apply_one(
                     )
                 })
                 .collect();
-            let closed = read_u16(payload, 14) & rail_track_flags::CLOSED != 0;
-            if driver.set_rail_track(read_u64(payload, 0), read_u32(payload, 8), &ends, closed) {
+            let sections: Vec<RailSectionDesc> = (0..usize::from(section_count))
+                .map(|rank| {
+                    let at = sections_at + rank * RailSectionDesc::BYTES;
+                    RailSectionDesc {
+                        from: read_u16(payload, at),
+                        to: read_u16(payload, at + 2),
+                        kind: payload[at + 4],
+                        _pad: [0; 3],
+                        speed: read_f32(payload, at + 8),
+                        force: read_f32(payload, at + 12),
+                    }
+                })
+                .collect();
+            let closed = flags & rail_track_flags::CLOSED != 0;
+            if driver.set_rail_track(dimension, id, &ends, closed, owner, &sections) {
                 outcome.applied += 1;
             } else {
                 outcome.sanitized += 1;
@@ -1264,7 +1324,7 @@ mod tests {
     use crate::config::PhysicsConfig;
     use crate::sim::SimDriver;
     use ax_math::{FloatingOrigin, Vec3};
-    use ax_model::dm::commands::ROOT_BODY;
+    use ax_model::dm::commands::{rail_section_kind, ROOT_BODY};
     use ax_model::dm::physics::{combine, NO_MATERIAL};
 
     fn config() -> PhysicsConfig {
@@ -1305,6 +1365,100 @@ mod tests {
             .unwrap();
         driver.register_body(dimension, handle, body, 0);
         body
+    }
+
+    /// Un bout de `SET_RAIL_TRACK` : position (f64), tangente, haut, genre.
+    fn bout_de_voie(position: [f64; 3], tangent: [f32; 3]) -> Vec<u8> {
+        let mut bytes: Vec<u8> = position.iter().flat_map(|v| v.to_le_bytes()).collect();
+        bytes.extend(f32s(&tangent));
+        bytes.extend(f32s(&[0.0, 1.0, 0.0]));
+        bytes.extend_from_slice(&[0; 8]);
+        bytes
+    }
+
+    /// ADR-218 tranche 3 : une voie de modèle portée par un corps d'une assembly, avec une section ; puis ses seules
+    /// commandes. Une commande pour une voie inconnue est écartée ; des drapeaux inconnus ou des commandes avec des bouts
+    /// rompent le flux.
+    #[test]
+    fn adr218_t3_une_voie_de_modele_et_ses_commandes() {
+        let mut driver = SimDriver::new();
+        let handle = Handle::new(5, 1);
+        let body = body_in(&mut driver, 0, handle);
+        let voie = |flags: u16, count: u16, extra: &[u8], rest: &[u8]| {
+            let mut payload = 0u64.to_le_bytes().to_vec();
+            payload.extend_from_slice(&7u32.to_le_bytes());
+            payload.extend_from_slice(&count.to_le_bytes());
+            payload.extend_from_slice(&flags.to_le_bytes());
+            payload.extend_from_slice(extra);
+            payload.extend_from_slice(rest);
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_RAIL_TRACK, &payload);
+            bytes
+        };
+        let mut extra = handle.index.to_le_bytes().to_vec();
+        extra.extend_from_slice(&handle.generation.to_le_bytes());
+        extra.extend_from_slice(&0u16.to_le_bytes());
+        extra.extend_from_slice(&1u16.to_le_bytes());
+        extra.extend_from_slice(&0u32.to_le_bytes());
+        let mut ends = bout_de_voie([0.0, -1.0, 0.0], [1.0, 0.0, 0.0]);
+        ends.extend(bout_de_voie([8.0, -1.0, 0.0], [1.0, 0.0, 0.0]));
+        let mut section = 0u16.to_le_bytes().to_vec();
+        section.extend_from_slice(&1u16.to_le_bytes());
+        section.extend_from_slice(&[rail_section_kind::BRAKE, 0, 0, 0]);
+        section.extend(f32s(&[2.0, 500.0]));
+        ends.extend(section);
+        let outcome = apply_command_stream(
+            &mut driver,
+            &voie(rail_track_flags::EXTRA, 2, &extra, &ends),
+            1,
+        )
+        .unwrap();
+        assert_eq!(outcome.applied, 1);
+        let world = driver.world_or_create(0, config(), FloatingOrigin::new(DVec3::ZERO));
+        let id = crate::world::RailTrackId(7);
+        assert_eq!(world.rail_sections(id).map(<[_]>::len), Some(1));
+        assert!(world.rail_track(id).is_some());
+        let _ = body;
+
+        let mut controles = 1u32.to_le_bytes().to_vec();
+        controles.extend_from_slice(&NO_RAIL_TRACK.to_le_bytes());
+        controles.extend_from_slice(&9u32.to_le_bytes());
+        controles.extend_from_slice(&0u32.to_le_bytes());
+        let outcome = apply_command_stream(
+            &mut driver,
+            &voie(rail_track_flags::CONTROLS, 0, &controles, &[]),
+            1,
+        )
+        .unwrap();
+        assert_eq!(outcome.applied, 1);
+        let world = driver.world_or_create(0, config(), FloatingOrigin::new(DVec3::ZERO));
+        assert_eq!(
+            world.rail_controls(id),
+            Some(crate::world::RailControls {
+                active: 1,
+                next: [None, Some(crate::world::RailTrackId(9))],
+            })
+        );
+        assert!(apply_command_stream(&mut driver, &voie(1 << 7, 0, &controles, &[]), 1).is_err());
+        assert!(apply_command_stream(
+            &mut driver,
+            &voie(rail_track_flags::CONTROLS, 2, &controles, &[]),
+            1
+        )
+        .is_err());
+        let mut inconnue = stream();
+        let mut payload = 0u64.to_le_bytes().to_vec();
+        payload.extend_from_slice(&8u32.to_le_bytes());
+        payload.extend_from_slice(&0u16.to_le_bytes());
+        payload.extend_from_slice(&rail_track_flags::CONTROLS.to_le_bytes());
+        payload.extend_from_slice(&controles);
+        push(&mut inconnue, opcode::SET_RAIL_TRACK, &payload);
+        assert_eq!(
+            apply_command_stream(&mut driver, &inconnue, 1)
+                .unwrap()
+                .sanitized,
+            1
+        );
     }
 
     #[test]

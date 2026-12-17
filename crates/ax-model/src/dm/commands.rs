@@ -130,8 +130,9 @@ pub mod opcode {
     /// Les charges portées d'une assembly ([`super::SetLoads`], puis `count` [`super::LoadEntry`]). CAP-34,
     /// ADR-217 D7.
     pub const SET_LOADS: u32 = 43;
-    /// Pose ou remplace une voie du monde d'une dimension ([`super::SetRailTrack`], puis `count`
-    /// [`super::RailTrackEnd`]). ADR-218 D2, CAP-19.
+    /// Pose ou remplace une voie d'une dimension ([`super::SetRailTrack`], puis, selon ses drapeaux, un
+    /// [`super::RailTrackExtra`] ou un [`super::RailTrackControls`], `count` [`super::RailTrackEnd`] et les
+    /// [`super::RailSectionDesc`]) ; ou n'en change que les commandes. ADR-218 D2, D6, CAP-19.
     pub const SET_RAIL_TRACK: u32 = 47;
     /// Retire une voie du monde ([`super::RemoveRailTrack`]). ADR-218 D2.
     pub const REMOVE_RAIL_TRACK: u32 = 48;
@@ -212,6 +213,97 @@ pub mod rail_segment_kind {
 pub mod rail_track_flags {
     /// La voie se referme : son dernier segment revient à son premier bout.
     pub const CLOSED: u16 = 1 << 0;
+    /// Un [`super::RailTrackExtra`] suit l'en-tête : le corps qui porte la voie, et ses sections (ADR-218 tranche 3).
+    pub const EXTRA: u16 = 1 << 1;
+    /// La voie existe : seul un [`super::RailTrackControls`] suit, et `count` vaut 0. Ses sections et ses aiguillages
+    /// changent sans que la voie soit remplacée.
+    pub const CONTROLS: u16 = 1 << 2;
+    /// Tous les drapeaux connus.
+    pub const ALL: u16 = CLOSED | EXTRA | CONTROLS;
+}
+
+/// Le genre d'une section commandée d'une voie, champ `kind` de [`RailSectionDesc`] (ADR-218 D6).
+pub mod rail_section_kind {
+    /// La chaîne : elle amène à `speed`, dans son sens, sous `force`, et retient du recul.
+    pub const LIFT: u8 = 1;
+    /// Le frein : au-delà de `speed`, il ramène à `speed` sous `force` ; en deçà, rien.
+    pub const BRAKE: u8 = 2;
+    /// La gare : elle ramène à `speed` dans son sens, sous `force` ; 0, l'arrêt tenu.
+    pub const STATION: u8 = 3;
+    /// Le lanceur : en deçà de `speed` dans son sens, il pousse sous `force` ; au-delà, rien.
+    pub const BOOST: u8 = 4;
+    /// La dernière valeur connue.
+    pub const LAST: u8 = BOOST;
+}
+
+/// Aucune voie : le champ `next_start` ou `next_end` de [`RailTrackControls`] sans préférence.
+pub const NO_RAIL_TRACK: u32 = u32::MAX;
+
+/// Ce qui suit l'en-tête de `SET_RAIL_TRACK` avec [`rail_track_flags::EXTRA`] : 16 octets (ADR-218 tranche 3).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RailTrackExtra {
+    /// L'assembly dont un corps porte la voie : ses bouts sont alors au repère de ce corps, et la voie bouge avec lui et
+    /// lui rend la réaction. [`Handle::ABSENT`] : une voie du monde.
+    pub owner: Handle,
+    /// Le rang de ce corps dans l'assembly.
+    pub body: u16,
+    /// Le nombre de [`RailSectionDesc`] qui suivent les bouts, au plus [`RailTrackExtra::MAX_SECTIONS`].
+    pub section_count: u16,
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl RailTrackExtra {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+    /// Le plus de sections d'une voie : un bit chacune dans [`RailTrackControls::active`].
+    pub const MAX_SECTIONS: u16 = 32;
+}
+
+/// Une section commandée d'une voie : 16 octets. Elle va du bout `from` au bout `to` ; son sens est celui de la voie si
+/// `from < to`, l'inverse sinon ; sur une voie fermée, elle va toujours dans le sens de la voie, quitte à passer le
+/// premier bout.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RailSectionDesc {
+    /// Le rang du bout où elle commence.
+    pub from: u16,
+    /// Le rang du bout où elle finit.
+    pub to: u16,
+    /// Voir [`rail_section_kind`].
+    pub kind: u8,
+    /// Réservé, à zéro.
+    pub _pad: [u8; 3],
+    /// La vitesse qu'elle vise, en blocs/s, positive ou nulle.
+    pub speed: f32,
+    /// L'effort qu'elle donne à chaque essieu, en newtons, strictement positif.
+    pub force: f32,
+}
+
+impl RailSectionDesc {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+}
+
+/// Les commandes d'une voie, `SET_RAIL_TRACK` avec [`rail_track_flags::CONTROLS`] : 16 octets.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RailTrackControls {
+    /// Bit `i` : la section `i` est en marche ; arrêtée, elle laisse passer.
+    pub active: u32,
+    /// L'aiguillage au premier bout : la voie où un essieu qui en sort continue quand plusieurs s'y raccordent ;
+    /// [`NO_RAIL_TRACK`] : aucune préférence.
+    pub next_start: u32,
+    /// L'aiguillage au dernier bout, de même.
+    pub next_end: u32,
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl RailTrackControls {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
 }
 
 /// En-tête de `SET_RAIL_TRACK` (ADR-218 D2) : 16 octets, puis `count` [`RailTrackEnd`] dans l'ordre de parcours. Une
@@ -1773,6 +1865,17 @@ mod tests {
         assert_eq!(offset_of!(RailTrackEnd, up), 36);
         assert_eq!(offset_of!(RailTrackEnd, kind), 48);
         assert_eq!(size_of::<RemoveRailTrack>(), RemoveRailTrack::BYTES);
+        // ADR-218 tranche 3 : les voies des modèles, leurs sections et leurs commandes.
+        assert_eq!(size_of::<RailTrackExtra>(), RailTrackExtra::BYTES);
+        assert_eq!(offset_of!(RailTrackExtra, body), 8);
+        assert_eq!(offset_of!(RailTrackExtra, section_count), 10);
+        assert_eq!(size_of::<RailSectionDesc>(), RailSectionDesc::BYTES);
+        assert_eq!(offset_of!(RailSectionDesc, kind), 4);
+        assert_eq!(offset_of!(RailSectionDesc, speed), 8);
+        assert_eq!(offset_of!(RailSectionDesc, force), 12);
+        assert_eq!(size_of::<RailTrackControls>(), RailTrackControls::BYTES);
+        assert_eq!(offset_of!(RailTrackControls, next_start), 4);
+        assert_eq!(offset_of!(RailTrackControls, next_end), 8);
         assert_eq!(size_of::<PlaceOnRail>(), PlaceOnRail::BYTES);
         assert_eq!(size_of::<Derail>(), Derail::BYTES);
 

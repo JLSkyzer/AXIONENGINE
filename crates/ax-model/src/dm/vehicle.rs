@@ -392,6 +392,11 @@ pub mod bogie_report_flags {
     pub const FORWARD: u16 = 1 << 3;
     /// Le bogie cherche sa voie.
     pub const SEEKING: u16 = 1 << 4;
+    /// Le premier bit du genre de la section en marche sous son premier essieu (`rail_section_kind` des commandes) ; 0 :
+    /// aucune (ADR-218 tranche 3).
+    pub const SECTION_SHIFT: u16 = 8;
+    /// Le masque de ce genre, sur quatre bits.
+    pub const SECTION_MASK: u16 = 0xF << SECTION_SHIFT;
 }
 
 /// L'état d'un bogie pour Java, à la fin d'un tick (ADR-218 D10), dans la section des bogies de `SIM_OUT` (schéma 17),

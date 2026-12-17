@@ -115,9 +115,12 @@ pub const SINGULARS: &[(&str, &str)] = &[
     // `pose` est déjà le réglage d'une seule pose (ADR-209 D4) : un élément de `poses` s'ajoute par `poseChoice`.
     ("poses", "pose_choice"),
     ("parts", "part"),
+    ("rail_switches", "rail_switch"),
+    ("rail_tracks", "rail_track"),
     ("ranges", "range"),
     ("road_wheels", "road_wheel"),
     ("seats", "seat"),
+    ("sections", "section"),
     ("sockets", "socket"),
     ("stores", "store"),
     ("electric_motors", "electric_motor"),

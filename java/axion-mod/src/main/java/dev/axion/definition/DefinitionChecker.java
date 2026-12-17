@@ -146,6 +146,7 @@ final class DefinitionChecker {
         if (checker.version >= DefinitionRegistry.SCHEMA_SEVENTEEN && checker.issues.isEmpty()) {
             Loads.check(root, checker::invalid);
             Tracks.check(root, checker::invalid);
+            ModelRails.check(root, checker::invalid);
         }
         return List.copyOf(checker.issues);
     }

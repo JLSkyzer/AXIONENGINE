@@ -69,6 +69,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
             case 1 -> report.travel();
             case 2 -> report.grade();
             case 3 -> report.curvature();
+            case 5 -> report.section();
             default -> report.derailed() ? 1f : 0f;
         };
     }

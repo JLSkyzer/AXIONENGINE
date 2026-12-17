@@ -122,9 +122,10 @@ final class SchemaOne {
             // ADR-215 D7 : au schéma 16, l'équilibre d'un deux-roues : tombé (0 ou 1) et l'inclinaison de consigne (rad).
             fixed("balance", "fallen", "lean_target").since(DefinitionRegistry.SCHEMA_SIXTEEN),
             // ADR-218 D10 : au schéma 17, un véhicule sur rails : sa voie tient-elle (0 ou 1), et chaque bogie nommé — sa
-            // vitesse le long de la voie (m/s), son parcours (blocs), la pente et la courbure sous lui, déraillé (0 ou 1).
+            // vitesse le long de la voie (m/s), son parcours (blocs), la pente et la courbure sous lui, déraillé (0 ou 1), le
+            // genre de la section en marche sous lui (0 aucune, 1 chaîne, 2 frein, 3 gare, 4 lanceur ; tranche 3).
             fixed("rail", "on_track").since(DefinitionRegistry.SCHEMA_SEVENTEEN),
-            named("bogie", NameCategory.BOGIE, "speed", "travel", "grade", "curvature", "derailed")
+            named("bogie", NameCategory.BOGIE, "speed", "travel", "grade", "curvature", "derailed", "section")
                     .since(DefinitionRegistry.SCHEMA_SEVENTEEN),
             // ADR-214 D1 : au schéma 15, le vent, la densité et la température de l'air au corps racine.
             fixed("env", "wind_x", "wind_y", "wind_z", "wind_speed", "air_density", "air_temperature")
@@ -351,6 +352,32 @@ final class SchemaOne {
             // ADR-163 D2 : 64 variables au plus, chacune par instance.
             root.opt("variables",
                     new Dict(new TextRule.Declares(NameCategory.VARIABLE), variable(version), Variables.MAX));
+        }
+        if (version >= DefinitionRegistry.SCHEMA_SEVENTEEN) {
+            // ADR-218 D2, D6 : les voies d'un modèle, chaque point un node, et leurs sections commandées ; les aiguillages
+            // au bout d'une voie. Qu'une section aille d'un point de sa voie à un autre, qu'un aiguillage soit au bout
+            // d'une voie ouverte, un seul par bout, se juge avec la definition entière (ModelRails.check).
+            root.opt("rail_tracks", new Arr(obj()
+                    .req("name", declares(NameCategory.RAIL_TRACK))
+                    .req("points", new Arr(refers(NameCategory.NODE), 2, ModelRails.MAX_POINTS, false))
+                    .opt("closed", bool())
+                    .opt("sections", new Arr(obj()
+                            .req("name", declares(NameCategory.RAIL_SECTION))
+                            .req("from", refers(NameCategory.NODE))
+                            .req("to", refers(NameCategory.NODE))
+                            .req("kind", oneOf(ModelRails.KINDS.toArray(String[]::new)))
+                            .req("speed", new Num(0, ModelRails.MAX_SPEED, false, false))
+                            .req("force", new Num(0, ModelRails.MAX_FORCE, true, false))
+                            .opt("command", new Text(new TextRule.Source(version)))
+                            .build(), 1, ModelRails.MAX_SECTIONS, true))
+                    .build(), 1, ModelRails.MAX_TRACKS, true));
+            root.opt("rail_switches", new Arr(obj()
+                    .req("name", declares(NameCategory.RAIL_SWITCH))
+                    .req("track", refers(NameCategory.RAIL_TRACK))
+                    .req("end", oneOf("start", "end"))
+                    .req("branches", new Arr(refers(NameCategory.RAIL_TRACK), 2, ModelRails.MAX_BRANCHES, false))
+                    .opt("command", new Text(new TextRule.Source(version)))
+                    .build(), 1, ModelRails.MAX_SWITCHES, true));
         }
         if (version >= 7) {
             // ADR-178 Q5 : une assembly qui ne porte pas ce qui se pose sur elle (une porte de hangar) ; la collision reste.

@@ -229,6 +229,120 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return due;
     }
 
+    /** Les voies que la definition porte (ADR-218 D2, tranche 3), lues pour {@link #railDefinition}. */
+    private dev.axion.definition.ModelRails modelRails = dev.axion.definition.ModelRails.NONE;
+    private Definition railDefinition;
+    /** Ce que l'API a réglé des sections et des aiguillages sans commande, par nom ; gardé par la sauvegarde. */
+    private final Map<String, Boolean> railSections = new java.util.TreeMap<>();
+    private final Map<String, Integer> railSwitches = new java.util.TreeMap<>();
+    /** La clé de ces réglages dans l'état gardé. */
+    private static final String RAIL_CONTROLS = "axion:rail_controls";
+
+    /** {@return les voies que la definition porte (ADR-218 D2)} */
+    public dev.axion.definition.ModelRails modelRails() {
+        Definition definition = document();
+        if (definition != railDefinition) {
+            railDefinition = definition;
+            modelRails = definition == null ? dev.axion.definition.ModelRails.NONE
+                    : dev.axion.definition.ModelRails.of(definition.root());
+        }
+        return modelRails;
+    }
+
+    /**
+     * {@return la géométrie d'une voie de la definition : le corps qui la porte et ses bouts à son repère, ou
+     * {@code null}} si l'assembly n'est pas compilée, qu'un point manque à l'asset ou que ses points ne sont pas sur un
+     * même corps.
+     *
+     * @param track la voie
+     */
+    public dev.axion.definition.ModelRails.Geometry railGeometry(dev.axion.definition.ModelRails.Track track) {
+        DefinitionCompiler.Summary summary = summaryHeld();
+        if (summary == null) {
+            return null;
+        }
+        dev.axion.asset.Anatomy anatomy = summary.anatomy();
+        List<String> names = AxionEntities.nodeNames(definitionId).orElse(List.of());
+        return dev.axion.definition.ModelRails.geometry(track, names, anatomy::body, anatomy::translation,
+                anatomy::rotation);
+    }
+
+    /**
+     * Règle une section sans commande (ADR-218 D10) ; elle tient jusqu'au réglage suivant, sauvegarde comprise.
+     *
+     * @param name son nom
+     * @param on en marche
+     * @return faux si la definition n'a pas de section de ce nom, ou qu'une source la commande
+     */
+    public boolean setRailSection(String name, boolean on) {
+        AuthoritativeThread.require();
+        for (dev.axion.definition.ModelRails.Track track : modelRails().tracks()) {
+            for (dev.axion.definition.ModelRails.Section section : track.sections()) {
+                if (section.name().equals(name)) {
+                    if (section.command() != null) {
+                        return false;
+                    }
+                    railSections.put(name, on);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Règle un aiguillage sans commande (ADR-218 D10).
+     *
+     * @param name son nom
+     * @param branch le rang de sa branche
+     * @return faux si la definition n'a pas d'aiguillage de ce nom, qu'une source le commande, ou que le rang est hors
+     *     de ses branches
+     */
+    public boolean setRailSwitch(String name, int branch) {
+        AuthoritativeThread.require();
+        for (dev.axion.definition.ModelRails.Switch declared : modelRails().switches()) {
+            if (declared.name().equals(name)) {
+                if (declared.command() != null || branch < 0 || branch >= declared.branches().size()) {
+                    return false;
+                }
+                railSwitches.put(name, branch);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@return une section est-elle en marche} : sa commande au-dessus de 0,5 ; sans commande, ce que l'API a réglé, en
+     * marche sinon.
+     *
+     * @param section la section
+     * @param sources les sources de l'assembly
+     */
+    public boolean railSectionActive(dev.axion.definition.ModelRails.Section section,
+            java.util.function.ToDoubleFunction<String> sources) {
+        if (section.command() == null) {
+            return railSections.getOrDefault(section.name(), true);
+        }
+        return dev.axion.definition.ModelRails.active(sources.applyAsDouble(section.command()));
+    }
+
+    /**
+     * {@return le rang de la branche d'un aiguillage} : sa commande arrondie et bornée ; sans commande, ce que l'API a
+     * réglé, la première sinon.
+     *
+     * @param declared l'aiguillage
+     * @param sources les sources de l'assembly
+     */
+    public int railSwitchBranch(dev.axion.definition.ModelRails.Switch declared,
+            java.util.function.ToDoubleFunction<String> sources) {
+        if (declared.command() == null) {
+            return railSwitches.getOrDefault(declared.name(), 0);
+        }
+        return dev.axion.definition.ModelRails.branch(sources.applyAsDouble(declared.command()),
+                declared.branches().size());
+    }
+
     /** {@return les noms des bogies que la definition déclare, dans leur ordre (ADR-218 D3)} */
     public java.util.List<String> bogieNames() {
         java.util.List<String> names = new java.util.ArrayList<>();
@@ -6286,6 +6400,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // R-1710 : un schéma antérieur se migre par une fonction explicite avant d'être lu.
         stored = AssemblyTags.migrate(AssemblyTags.extract(tag));
         simulated = false;
+        railSections.clear();
+        railSwitches.clear();
+        if (stored.get(RAIL_CONTROLS) instanceof CompoundTag controls) {
+            for (String key : controls.getAllKeys()) {
+                if (key.startsWith("section:")) {
+                    railSections.put(key.substring("section:".length()), controls.getBoolean(key));
+                } else if (key.startsWith("switch:")) {
+                    railSwitches.put(key.substring("switch:".length()), controls.getInt(key));
+                }
+            }
+        }
         loadedFromSave = true;
         AssemblyBinding binding = AssemblyBinding.resolve(
                 AssemblyTags.version(stored),
@@ -6443,6 +6568,15 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             stored.remove(AssemblyTags.FROZEN);
         }
         AssemblyTags.putFreezeCauses(stored, freezeCauses.list());
+        // ADR-218 D10 : les sections et les aiguillages que l'API a réglés.
+        if (railSections.isEmpty() && railSwitches.isEmpty()) {
+            stored.remove(RAIL_CONTROLS);
+        } else {
+            CompoundTag controls = new CompoundTag();
+            railSections.forEach((name, on) -> controls.putBoolean("section:" + name, on));
+            railSwitches.forEach((name, branch) -> controls.putInt("switch:" + name, branch));
+            stored.put(RAIL_CONTROLS, controls);
+        }
         // ADR-175 D3 : la révision et l'empreinte de la definition à laquelle cet état est écrit.
         if (!inert) {
             java.util.Optional.ofNullable(document()).ifPresent(bound -> AssemblyTags.putRevision(stored,

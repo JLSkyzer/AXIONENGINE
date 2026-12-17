@@ -714,6 +714,68 @@ public final class DefinitionBuilder {
     }
 
     /**
+     * {@code rail_switches} : au moins 1 élément ; au plus 32 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param track le champ obligatoire {@code track}
+     * @param end le champ obligatoire {@code end}
+     * @param branches le champ obligatoire {@code branches}
+     * @param config règle l'élément, ajouté à la suite des précédents
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder railSwitch(String name, String track, String end, String[] branches, Consumer<RailSwitch> config) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("name", Objects.requireNonNull(name, "name"));
+        item.put("track", Objects.requireNonNull(track, "track"));
+        item.put("end", Objects.requireNonNull(end, "end"));
+        item.put("branches", texts(Objects.requireNonNull(branches, "branches")));
+        Objects.requireNonNull(config, "config").accept(new RailSwitch(item));
+        list(values, "rail_switches").add(item);
+        return this;
+    }
+
+    /**
+     * {@code rail_switches} : au moins 1 élément ; au plus 32 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param track le champ obligatoire {@code track}
+     * @param end le champ obligatoire {@code end}
+     * @param branches le champ obligatoire {@code branches}
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder railSwitch(String name, String track, String end, String[] branches) {
+        return railSwitch(name, track, end, branches, item -> { });
+    }
+
+    /**
+     * {@code rail_tracks} : au moins 1 élément ; au plus 64 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param points le champ obligatoire {@code points}
+     * @param config règle l'élément, ajouté à la suite des précédents
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder railTrack(String name, String[] points, Consumer<RailTrack> config) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("name", Objects.requireNonNull(name, "name"));
+        item.put("points", texts(Objects.requireNonNull(points, "points")));
+        Objects.requireNonNull(config, "config").accept(new RailTrack(item));
+        list(values, "rail_tracks").add(item);
+        return this;
+    }
+
+    /**
+     * {@code rail_tracks} : au moins 1 élément ; au plus 64 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param points le champ obligatoire {@code points}
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder railTrack(String name, String[] points) {
+        return railTrack(name, points, item -> { });
+    }
+
+    /**
      * {@code render}.
      *
      * @param config règle l'objet ; rappelée, elle complète le même
@@ -6308,6 +6370,245 @@ public final class DefinitionBuilder {
          */
         public Propulsion thruster(String name, String node, String drive, double maxThrust) {
             return thruster(name, node, drive, maxThrust, item -> { });
+        }
+    }
+
+    /** {@code rail_switches[]}. */
+    @Experimental
+    public static final class RailSwitch {
+
+        private final Map<String, Object> values;
+
+        private RailSwitch(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code rail_switches[].branches} : au moins 2 éléments ; au plus 8 éléments ; nom (rail_track) dans le
+         * modèle.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public RailSwitch branches(String... items) {
+            values.put("branches", texts(items));
+            return this;
+        }
+
+        /**
+         * {@code rail_switches[].command}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailSwitch command(String value) {
+            values.put("command", Objects.requireNonNull(value, "command"));
+            return this;
+        }
+
+        /**
+         * {@code rail_switches[].end} : parmi {@code start}, {@code end}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailSwitch end(String value) {
+            values.put("end", Objects.requireNonNull(value, "end"));
+            return this;
+        }
+
+        /**
+         * {@code rail_switches[].name} : déclare un nom (rail_switch).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailSwitch name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code rail_switches[].track} : nom (rail_track) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailSwitch track(String value) {
+            values.put("track", Objects.requireNonNull(value, "track"));
+            return this;
+        }
+    }
+
+    /** {@code rail_tracks[].sections[]}. */
+    @Experimental
+    public static final class RailTrackSection {
+
+        private final Map<String, Object> values;
+
+        private RailTrackSection(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].command}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection command(String value) {
+            values.put("command", Objects.requireNonNull(value, "command"));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].force} : plus de 0 ; au plus 10000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection force(double value) {
+            values.put("force", value);
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].from} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection from(String value) {
+            values.put("from", Objects.requireNonNull(value, "from"));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].kind} : parmi {@code lift}, {@code brake}, {@code station}, {@code boost}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection kind(String value) {
+            values.put("kind", Objects.requireNonNull(value, "kind"));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].name} : déclare un nom (rail_section).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].speed} : au moins 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection speed(double value) {
+            values.put("speed", value);
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].to} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection to(String value) {
+            values.put("to", Objects.requireNonNull(value, "to"));
+            return this;
+        }
+    }
+
+    /** {@code rail_tracks[]}. */
+    @Experimental
+    public static final class RailTrack {
+
+        private final Map<String, Object> values;
+
+        private RailTrack(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code rail_tracks[].closed}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrack closed(boolean value) {
+            values.put("closed", value);
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].name} : déclare un nom (rail_track).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrack name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].points} : au moins 2 éléments ; au plus 4097 éléments ; nom (node) dans le modèle.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrack points(String... items) {
+            values.put("points", texts(items));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections} : au moins 1 élément ; au plus 32 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param from le champ obligatoire {@code from}
+         * @param to le champ obligatoire {@code to}
+         * @param kind le champ obligatoire {@code kind}
+         * @param speed le champ obligatoire {@code speed}
+         * @param force le champ obligatoire {@code force}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrack section(String name, String from, String to, String kind, double speed, double force, Consumer<RailTrackSection> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", Objects.requireNonNull(name, "name"));
+            item.put("from", Objects.requireNonNull(from, "from"));
+            item.put("to", Objects.requireNonNull(to, "to"));
+            item.put("kind", Objects.requireNonNull(kind, "kind"));
+            item.put("speed", speed);
+            item.put("force", force);
+            Objects.requireNonNull(config, "config").accept(new RailTrackSection(item));
+            list(values, "sections").add(item);
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections} : au moins 1 élément ; au plus 32 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param from le champ obligatoire {@code from}
+         * @param to le champ obligatoire {@code to}
+         * @param kind le champ obligatoire {@code kind}
+         * @param speed le champ obligatoire {@code speed}
+         * @param force le champ obligatoire {@code force}
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrack section(String name, String from, String to, String kind, double speed, double force) {
+            return section(name, from, to, kind, speed, force, item -> { });
         }
     }
 

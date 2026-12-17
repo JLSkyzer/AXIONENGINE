@@ -95,6 +95,7 @@ ANGLAIS = {
     "vehicle/VehicleController": "A vehicle controller: each tick it reads the vehicle and writes its outputs.",
     "vehicle/BalanceView": "The balance of a two-wheeler at the start of a tick: fallen or not, and the lean it holds.",
     "vehicle/Rail": "The rails of a rail vehicle: its bogies at the start of a tick, putting it back on the track, derailing it.",
+    "vehicle/RailTracks": "The tracks an assembly carries: its commanded sections and its switches, read and set.",
     "vehicle/BodyView": "The state of one body of a vehicle at the start of a tick: attitude, velocities, contact, immersion.",
     "vehicle/VehicleView": "The state of a vehicle at the start of a tick.",
     "vehicle/WheelView": "The state of one wheel at the start of a tick.",

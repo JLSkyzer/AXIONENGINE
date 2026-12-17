@@ -1260,10 +1260,11 @@ public final class ForgeAxionApi implements AxionApi {
                     for (int i = 0; i < names.size(); i++) {
                         dev.axion.physics.BogieReport report = i < reports.size() ? reports.get(i) : null;
                         bogies.add(report == null
-                                ? new dev.axion.api.vehicle.Rail.Bogie(names.get(i), false, false, 0, 0, 0, 0)
+                                ? new dev.axion.api.vehicle.Rail.Bogie(names.get(i), false, false, 0, 0, 0, 0, "")
                                 : new dev.axion.api.vehicle.Rail.Bogie(names.get(i), report.onTrack(),
                                         report.derailed(), report.speed(), report.travel(), report.grade(),
-                                        report.curvature()));
+                                        report.curvature(), report.section() == 0 ? ""
+                                                : dev.axion.definition.ModelRails.KINDS.get(report.section() - 1)));
                     }
                     return java.util.List.copyOf(bogies);
                 }
@@ -1278,6 +1279,59 @@ public final class ForgeAxionApi implements AxionApi {
                 public void derail() {
                     AuthoritativeThread.require();
                     entity.requestRail(false);
+                }
+            });
+        }
+
+        @Override
+        public Optional<dev.axion.api.vehicle.RailTracks> railTracks() {
+            // ADR-218 D2, D10 : les voies que la definition porte.
+            dev.axion.definition.ModelRails rails = entity.modelRails();
+            if (rails.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(new dev.axion.api.vehicle.RailTracks() {
+                @Override
+                public java.util.List<String> tracks() {
+                    return rails.tracks().stream().map(dev.axion.definition.ModelRails.Track::name).toList();
+                }
+
+                @Override
+                public java.util.List<String> sections() {
+                    return rails.tracks().stream().flatMap(track -> track.sections().stream())
+                            .map(dev.axion.definition.ModelRails.Section::name).toList();
+                }
+
+                @Override
+                public java.util.List<String> switches() {
+                    return rails.switches().stream().map(dev.axion.definition.ModelRails.Switch::name).toList();
+                }
+
+                @Override
+                public boolean sectionActive(String name) {
+                    AuthoritativeThread.require();
+                    return rails.tracks().stream().flatMap(track -> track.sections().stream())
+                            .filter(section -> section.name().equals(name)).findFirst()
+                            .map(section -> entity.railSectionActive(section, entity.sources()))
+                            .orElseThrow(() -> new IllegalArgumentException("aucune section « " + name + " »"));
+                }
+
+                @Override
+                public int switchBranch(String name) {
+                    AuthoritativeThread.require();
+                    return rails.switches().stream().filter(declared -> declared.name().equals(name)).findFirst()
+                            .map(declared -> entity.railSwitchBranch(declared, entity.sources()))
+                            .orElseThrow(() -> new IllegalArgumentException("aucun aiguillage « " + name + " »"));
+                }
+
+                @Override
+                public boolean setSection(String name, boolean active) {
+                    return entity.setRailSection(java.util.Objects.requireNonNull(name, "name"), active);
+                }
+
+                @Override
+                public boolean setSwitch(String name, int branch) {
+                    return entity.setRailSwitch(java.util.Objects.requireNonNull(name, "name"), branch);
                 }
             });
         }

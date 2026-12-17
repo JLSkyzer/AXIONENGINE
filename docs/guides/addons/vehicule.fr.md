@@ -498,6 +498,45 @@ raccordent en douceur. Une voie ne charge aucun chunk : elle s'arrête au bord d
 avant), `.travel` (blocs parcourus), `.grade` (la pente, positive en montée), `.curvature` (1/bloc) et `.derailed` (0 ou
 1). Pour un mod, `Assembly.rail()` donne ses bogies, `place()` le repose sur la voie, `derail()` le fait dérailler.
 
+### Des voies dans un modèle
+
+Au schéma 17, toute assembly peut porter des voies : un module de grand huit, un pont tournant, des rails sur un navire.
+`rail_tracks` les trace par des nodes de son modèle — la position du node, son −Z le sens de la voie, son +Y le haut —,
+tous sur un même corps. La voie bouge avec lui ; ce qui roule dessus le pousse en retour.
+
+```json
+"rail_tracks": [
+  { "name": "tronc", "points": ["t0", "t1", "t2"],
+    "sections": [ { "name": "lanceur", "from": "t0", "to": "t1", "kind": "boost", "speed": 6, "force": 3000,
+                    "command": "var.depart" } ] },
+  { "name": "droite", "points": ["t2", "d1"] },
+  { "name": "gauche", "points": ["t2", "g1", "g2"] }
+],
+"rail_switches": [
+  { "name": "aiguille", "track": "tronc", "end": "end", "branches": ["droite", "gauche"],
+    "command": "var.aiguille" }
+]
+```
+
+**Raccords.** Deux voies se raccordent seules quand un bout de l'une est sur un bout de l'autre — à 0,05 bloc et 8° près,
+dans le même sens de marche : les voies d'un modèle, deux modules posés bout à bout, un module au bout des rails de
+Minecraft. Un bout sans raccord reste un heurtoir (ou une sortie, selon le bogie) ; le heurtoir arrête le wagon sans le
+renvoyer.
+
+**Aiguillages.** Au bout d'une voie ouverte, `rail_switches` choisit la branche où continuer ; `command` donne le rang de
+la branche (arrondi : 0 la première). En sens inverse, d'une branche vers le tronc, il n'y a qu'un chemin.
+
+| `sections[].kind` | Ce qu'elle fait au wagon, de `from` vers `to` |
+|---|---|
+| `lift` | la chaîne : elle l'amène à `speed` et le retient de reculer |
+| `station` | la gare : elle le ramène à `speed` ; 0, il reste arrêté |
+| `brake` | le frein : au-dessus de `speed`, elle le ralentit ; en dessous, rien |
+| `boost` | le lanceur : en dessous de `speed`, elle le pousse ; au-dessus, rien |
+
+`force` est l'effort par essieu, en newtons. Une section mène tout wagon, sans qu'il le déclare. Sa `command` est une
+source : en marche au-dessus de 0,5. Sans `command`, elle est en marche, et un mod la règle par `Assembly.railTracks()`.
+La source `bogie.<nom>.section` dit la section sous un bogie (0 aucune, 1 chaîne, 2 frein, 3 gare, 4 lanceur).
+
 ## 6. Les freins
 
 Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roues devant le centre de masse.

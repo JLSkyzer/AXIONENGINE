@@ -100,6 +100,9 @@ serveur sur le thread autoritatif.
 `assembly.rail()` donne les rails d'un véhicule qui en déclare ([ADR-218](../decisions/ADR-218.md) D10) : `bogies()`,
 chacun avec son nom, sur sa voie ou déraillé, sa vitesse, son parcours, la pente et la courbure sous lui ; `place()` le
 repose sur la voie la plus proche au prochain pas, `derail()` le fait dérailler. Au serveur, sur le thread autoritatif.
+`assembly.railTracks()` donne les voies qu'une assembly porte (`rail_tracks`) : `sections()`, `switches()`,
+`sectionActive(nom)`, `switchBranch(nom)` ; `setSection(nom, marche)` et `setSwitch(nom, rang)` règlent ce qu'aucune
+source ne commande, réglage gardé par la sauvegarde, et rendent faux pour le reste.
 
 ## Ranger ses véhicules dans son onglet
 

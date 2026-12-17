@@ -167,6 +167,32 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     private final dev.axion.physics.LoadSync loadsSent = new dev.axion.physics.LoadSync();
     private final Set<String> loadSourcesIgnored = new HashSet<>();
 
+    /**
+     * Les voies de modèle posées au natif, par corps (ADR-218 D2, tranche 3) : pour chacune, ses commandes envoyées en
+     * dernier ({@code active, nextStart, nextEnd}), ou {@code null} si elle n'a pas pu l'être.
+     */
+    private final Map<Integer, int[][]> railsSent = new HashMap<>();
+    private final Set<String> railFaults = new HashSet<>();
+
+    /**
+     * Le premier identifiant des voies de modèle d'une dimension : sous lui, celles du monde ({@code RailNetwork}) ; au
+     * natif, toutes sous {@code 2³¹}.
+     */
+    static final int MODEL_TRACK_BASE = 1 << 30;
+
+    /** Le plus grand rang de handle dont les voies se numérotent sous {@code 2³¹}. */
+    static final int MAX_RAIL_HANDLE = (Integer.MAX_VALUE - MODEL_TRACK_BASE) / dev.axion.definition.ModelRails.MAX_TRACKS;
+
+    /**
+     * {@return l'identifiant au natif de la voie de rang {@code rank} de l'assembly de rang {@code index}}
+     *
+     * @param index rang du handle
+     * @param rank rang de la voie dans la definition
+     */
+    static int modelTrackId(int index, int rank) {
+        return MODEL_TRACK_BASE + index * dev.axion.definition.ModelRails.MAX_TRACKS + rank;
+    }
+
     /** La commande des propulseurs lus de leur source à ce tick, en attente d'envoi (ADR-204 D2). */
     private final Map<Integer, float[]> thrusterCommands = new HashMap<>();
 
@@ -599,6 +625,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             thrustersSent.remove(cmd.index());
             motorsSent.remove(cmd.index());
             loadsSent.forget(cmd.index());
+            railsSent.remove(cmd.index());
             // Le natif oublie l'export d'une assembly retirée ; une assembly créée part sans.
             exporting.remove(cmd.index());
         }
@@ -621,6 +648,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         thrusters(stream);
         motors(stream);
         loads(stream);
+        rails(stream);
         wear(stream);
         weather(stream, tick);
         tune(stream, tick);
@@ -826,6 +854,93 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 stream.setJointMotors(index, GENERATION, changed);
             }
             motorsSent.put(index, orders);
+        });
+    }
+
+    /**
+     * Pose au natif les voies de modèle d'un corps neuf, puis leurs commandes quand elles changent (ADR-218 D2, D6) :
+     * {@code SET_RAIL_TRACK}. Les voies partent avec leur corps : le natif les retire quand il disparaît.
+     */
+    private void rails(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            dev.axion.definition.ModelRails rails = assembly.modelRails();
+            if (rails.isEmpty() || index > MAX_RAIL_HANDLE) {
+                return;
+            }
+            long dimension = DimensionId.of(assembly.level().dimension().location().toString());
+            int[][] sent = railsSent.get(index);
+            if (sent == null || sent.length != rails.tracks().size()) {
+                sent = new int[rails.tracks().size()][];
+                for (int rank = 0; rank < rails.tracks().size(); rank++) {
+                    dev.axion.definition.ModelRails.Track track = rails.tracks().get(rank);
+                    dev.axion.definition.ModelRails.Geometry geometry = assembly.railGeometry(track);
+                    if (geometry == null) {
+                        if (railFaults.add(assembly.definitionId() + ' ' + track.name())) {
+                            LOGGER.warn("AXION : {} — la voie « {} » n'a pas tous ses points sur un même corps de"
+                                    + " l'asset : elle n'est pas posée", assembly.definitionId(), track.name());
+                        }
+                        continue;
+                    }
+                    List<SimCommandStream.RailSection> sections = new ArrayList<>();
+                    for (dev.axion.definition.ModelRails.Section section : track.sections()) {
+                        sections.add(new SimCommandStream.RailSection(section.from(), section.to(), section.kind(),
+                                section.speed(), section.force()));
+                    }
+                    stream.setModelRailTrack(dimension, modelTrackId(index, rank), index, GENERATION,
+                            geometry.body(), geometry.ends(), track.closed(), sections);
+                    sent[rank] = new int[] {0, 0, 0};
+                }
+                railsSent.put(index, sent);
+                // Un corps neuf : ses commandes partent toutes.
+                for (int[] controls : sent) {
+                    if (controls != null) {
+                        controls[0] = ~0;
+                        controls[1] = Integer.MIN_VALUE;
+                    }
+                }
+            }
+            java.util.function.ToDoubleFunction<String> sources = assembly.sources();
+            java.util.function.ToDoubleFunction<String> guarded = name -> {
+                try {
+                    return sources.applyAsDouble(name);
+                } catch (RuntimeException unreadable) {
+                    if (railFaults.add(assembly.definitionId() + ' ' + name)) {
+                        LOGGER.warn("AXION : {} — la source « {} » d'une section ou d'un aiguillage ne se lit pas :"
+                                + " il est arrêté, ou sur sa première branche", assembly.definitionId(), name);
+                    }
+                    return Double.NaN;
+                }
+            };
+            for (int rank = 0; rank < rails.tracks().size(); rank++) {
+                if (sent[rank] == null) {
+                    continue;
+                }
+                dev.axion.definition.ModelRails.Track track = rails.tracks().get(rank);
+                int active = 0;
+                for (int k = 0; k < track.sections().size(); k++) {
+                    if (assembly.railSectionActive(track.sections().get(k), guarded)) {
+                        active |= 1 << k;
+                    }
+                }
+                int nextStart = SimCommandStream.NO_RAIL_TRACK;
+                int nextEnd = SimCommandStream.NO_RAIL_TRACK;
+                for (dev.axion.definition.ModelRails.Switch declared : rails.switches()) {
+                    if (declared.track() != rank) {
+                        continue;
+                    }
+                    int branch = declared.branches().get(assembly.railSwitchBranch(declared, guarded));
+                    if (declared.far()) {
+                        nextEnd = modelTrackId(index, branch);
+                    } else {
+                        nextStart = modelTrackId(index, branch);
+                    }
+                }
+                int[] controls = {active, nextStart, nextEnd};
+                if (!java.util.Arrays.equals(controls, sent[rank])) {
+                    stream.setRailControls(dimension, modelTrackId(index, rank), active, nextStart, nextEnd);
+                    sent[rank] = controls;
+                }
+            }
         });
     }
 

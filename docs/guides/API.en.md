@@ -99,6 +99,9 @@ assembly is simulated). `speedLimit()` and `massProperties()` are read on the se
 `assembly.rail()` gives the rails of a vehicle that declares them ([ADR-218](../decisions/ADR-218.md) D10): `bogies()`,
 each with its name, on its track or derailed, its speed, its travel, the slope and the curvature under it; `place()`
 puts it back on the nearest track at the next step, `derail()` derails it. On the server, on the authoritative thread.
+`assembly.railTracks()` gives the tracks an assembly carries (`rail_tracks`): `sections()`, `switches()`,
+`sectionActive(name)`, `switchBranch(name)`; `setSection(name, running)` and `setSwitch(name, rank)` set what no source
+commands, kept by the save, and return false for the rest.
 
 ## Listing your vehicles in your own tab
 

@@ -1,0 +1,14 @@
+{
+  "schema": 17,
+  "asset": "axion:models/test/rails/wagonnet_mine.glb",
+  "kind": "vehicle",
+  "physics": { "mass": 300.0 },
+  "vehicle": {
+    "rail": {
+      "bogies": [
+        { "name": "chassis", "node": "bogie", "axles": [0.38, -0.38], "height": 0.15, "retention": "captive" }
+      ],
+      "powered_rail": { "on": { "speed": 8, "force": 2000 }, "off": { "force": 3000 } }
+    }
+  }
+}

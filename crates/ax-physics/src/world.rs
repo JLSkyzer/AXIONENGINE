@@ -56,8 +56,9 @@ mod immersion;
 mod joints;
 mod rails;
 pub use rails::{
-    BogieId, BogieSnapshot, BogieSpec, BogieState, RailGuideError, RailRetention, RailTrackId,
-    TrackEndMode, AUTO_TRACK_BASE, MAX_AXLES, MAX_BOGIES, MAX_PLACE_GAP, SEEK_SUBSTEPS,
+    BogieId, BogieSnapshot, BogieSpec, BogieState, RailControls, RailGuideError, RailRetention,
+    RailSection, RailTrackId, TrackEndMode, AUTO_TRACK_BASE, BUFFER_DECELERATION, JOIN_COS,
+    JOIN_GAP, MAX_AXLES, MAX_BOGIES, MAX_PLACE_GAP, MAX_SECTIONS, SEEK_SUBSTEPS,
 };
 mod rebase;
 pub use rebase::RebaseError;

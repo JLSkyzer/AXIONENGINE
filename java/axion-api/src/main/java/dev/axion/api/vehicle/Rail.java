@@ -38,8 +38,10 @@ public interface Rail {
      * @param travel le chemin parcouru le long de la voie, en blocs
      * @param grade la pente vers son avant, le sinus de l'angle avec l'horizontale, positif en montée
      * @param curvature la courbure de la voie sous lui, en 1/bloc
+     * @param section le genre de la section en marche sous son premier essieu — {@code lift}, {@code brake},
+     *     {@code station} ou {@code boost} —, vide sans
      */
     record Bogie(String name, boolean onTrack, boolean derailed, double speed, double travel, double grade,
-            double curvature) {
+            double curvature, String section) {
     }
 }

@@ -48,6 +48,12 @@ enum NameCategory {
     THRUSTER("propulseur", true),
     /** Bogie d'un véhicule sur rails, {@code vehicle.rail.bogies[].name} (schéma 17, ADR-218 D3). */
     BOGIE("bogie", true),
+    /** Voie d'un modèle, {@code rail_tracks[].name} (schéma 17, ADR-218 D2). */
+    RAIL_TRACK("voie", true),
+    /** Section commandée d'une voie, {@code rail_tracks[].sections[].name} (schéma 17, ADR-218 D6). */
+    RAIL_SECTION("section", true),
+    /** Aiguillage, {@code rail_switches[].name} (schéma 17, ADR-218 D2). */
+    RAIL_SWITCH("aiguillage", true),
     /** Axe de pilotage d'un siège, {@code seats[].axes[].name} (schéma 14, ADR-208 D1). */
     AXIS("axe", true),
     /** Vue de véhicule, {@code cameras[].name} (ADR-170). */

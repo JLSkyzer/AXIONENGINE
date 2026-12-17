@@ -91,6 +91,14 @@ public interface Assembly {
     }
 
     /**
+     * {@return les voies qu'elle porte, si elle en déclare (ADR-218 D2, D10) : leurs sections et leurs aiguillages}
+     * Vide pour une assembly sans {@code rail_tracks}.
+     */
+    default java.util.Optional<dev.axion.api.vehicle.RailTracks> railTracks() {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * {@return ses sièges, dans l'ordre de sa definition, chacun avec la pose et l'échelle de son occupant (ADR-177) ;
      * vide sans siège, ou avant que sa definition ne soit prête} Thread : autoritatif uniquement (R-1755).
      */

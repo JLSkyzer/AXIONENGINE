@@ -60,6 +60,17 @@ public record BogieReport(int handleIndex, int handleGeneration, int index, int 
         return (flags & DERAILED) != 0;
     }
 
+    /** Le premier bit du genre de la section sous son premier essieu ({@code SECTION_SHIFT}, ADR-218 tranche 3). */
+    public static final int SECTION_SHIFT = 8;
+
+    /**
+     * {@return le genre de la section en marche sous son premier essieu} : 1 la chaîne, 2 le frein, 3 la gare, 4 le
+     * lanceur ; 0 sans section.
+     */
+    public int section() {
+        return (flags >> SECTION_SHIFT) & 0xF;
+    }
+
     /**
      * Décode la section des bogies qui commence à l'octet {@code base}.
      *

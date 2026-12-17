@@ -120,7 +120,7 @@ public final class ProceduralTracks {
         THRUSTER_THRUST, THRUSTER_RATIO,
         LOAD_MASS, LOAD_LEVEL,
         BALANCE_FALLEN, BALANCE_LEAN_TARGET,
-        RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED,
+        RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION,
         BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
         BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
         ENV_WIND_X, ENV_WIND_Y, ENV_WIND_Z, ENV_WIND_SPEED, ENV_AIR_DENSITY, ENV_AIR_TEMPERATURE,
@@ -907,6 +907,7 @@ public final class ProceduralTracks {
                 case "grade" -> Source.BOGIE_GRADE;
                 case "curvature" -> Source.BOGIE_CURVATURE;
                 case "derailed" -> Source.BOGIE_DERAILED;
+                case "section" -> Source.BOGIE_SECTION;
                 default -> null;
             };
             case "balance" -> named ? null : switch (field) {
@@ -983,7 +984,7 @@ public final class ProceduralTracks {
                 int thruster = thrusters.indexOf(element(source));
                 yield thruster < 0 ? null : thruster;
             }
-            case BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED -> {
+            case BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION -> {
                 int bogie = named.bogies().indexOf(element(source));
                 yield bogie < 0 ? null : bogie;
             }
@@ -1252,7 +1253,7 @@ public final class ProceduralTracks {
                     motion(track, frame);
             case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> balance(track, frame);
             case LOAD_MASS, LOAD_LEVEL -> load(track, frame);
-            case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED ->
+            case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION ->
                     rail(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
             case THRUSTER_THRUST -> (double) vehicle.thruster(track.index()) * maxThrust(track.index(), frame);
@@ -1426,6 +1427,7 @@ public final class ProceduralTracks {
             case BOGIE_TRAVEL -> motion.bogie(track.index(), 1);
             case BOGIE_GRADE -> motion.bogie(track.index(), 2);
             case BOGIE_CURVATURE -> motion.bogie(track.index(), 3);
+            case BOGIE_SECTION -> motion.bogie(track.index(), 5);
             default -> motion.bogie(track.index(), 4);
         });
     }
@@ -1707,7 +1709,7 @@ public final class ProceduralTracks {
         }
         for (String bogie : named.bogies()) {
             if (bogie != null) {
-                for (String field : List.of("speed", "travel", "grade", "curvature", "derailed")) {
+                for (String field : List.of("speed", "travel", "grade", "curvature", "derailed", "section")) {
                     candidates.add("bogie." + bogie + "." + field);
                 }
             }
@@ -1795,7 +1797,7 @@ public final class ProceduralTracks {
             // ADR-215 D7 : seul le natif sait l'équilibre ; le passager le reçoit.
             case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> true;
             // ADR-218 D10 : seul le natif sait les bogies.
-            case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED -> true;
+            case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION -> true;
             // La vitesse du corps racine part avec sa pose ; celle d'un autre corps, non.
             case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_VERTICAL_SPEED, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK,
                     BODY_SIDESLIP -> index > 0;
