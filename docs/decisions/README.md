@@ -18,6 +18,8 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-221](ADR-221.md) | L'espace avant la 1.0 : l'Espace passe en M13, la Release en M14 | 2026-12-17 | accepté |
+| [ADR-196](ADR-196.md) | La 1.0 avant l'espace : la Release passe en M13, l'espace en M14 | 2026-12-08 | accepté |
 | [ADR-146](ADR-146.md) | La Definition of Done de M3 se prononce sur un périmètre borné, composant par composant | 2026-10-17 | accepté |
 | [ADR-144](ADR-144.md) | DoD de M3 : niveaux de qualité renvoyés, export cliente des métriques, tests hors liste attribués au jalon de leur composant | 2026-10-16 | accepté |
 | [ADR-141](ADR-141.md) | Tests de M2 que le CDC ne décrit que par plages : T-240..T-244, T-280..T-284, T-400..T-404 | 2026-10-15 | accepté |
@@ -197,7 +199,6 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 | [ADR-199](ADR-199.md) | L'API des sièges : l'occupant, asseoir, éjecter | 2026-12-08 | accepté |
 | [ADR-198](ADR-198.md) | Un moteur qui tournait tourne encore quand son corps renaît | 2026-12-08 | accepté |
 | [ADR-197](ADR-197.md) | Un corps naît sur un sol bâti : sa création attend ses tuiles | 2026-12-08 | accepté |
-| [ADR-196](ADR-196.md) | La 1.0 avant l'espace : la Release passe en M13, l'espace en M14 | 2026-12-08 | accepté |
 | [ADR-195](ADR-195.md) | Prendre le volant sans image longue : échauffer la prédiction, ne pas la paralléliser | 2026-12-05 | accepté |
 | [ADR-194](ADR-194.md) | Distance de rendu et biais de LOD par assembly, à chaud | 2026-12-05 | accepté |
 | [ADR-193](ADR-193.md) | Les restes de la grille D7 de l'API : registres en commande, rayon sur l'ensemble, rayon budgété | 2026-12-04 | accepté |

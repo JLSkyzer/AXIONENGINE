@@ -4777,11 +4777,11 @@ Fiches complètes : `sed -n '7180,7319p' docs/spec/AXIONENGINE_Cahier_des_Charge
 - [ ] **M12** Optimisation client et serveur — TPS, FPS, RAM mesurés ; plafonds de R-190 relevés sur mesure
       (CAP-72 à CAP-75 ; ADR-172, amendement A22, 2026-11-18). Y entre aussi la **poussée prédite** (décision du
       2026-12-09 ; avec elle le choc prédit contre un proxy cinématique, C-33)
-- [ ] **M13** Release 1.0.0 — documentation, benchmarks B-01..B-30, SBOM, packaging (ADR-196, A50, 2026-12-08 ;
-      un ADR qui dit « M12 » pour la Release, avant A22, ou « M14 », de A22 à A50, la désigne)
-- [ ] **M14** Espace, après la 1.0 — six degrés de liberté, gravité par zone et apesanteur, étagement, amarrage,
-      grands vaisseaux habitables, du sol à l'espace (CAP-65 à CAP-71 ; ADR-172, A22 ; ADR-196, A50). Le monde
-      spatial est un mod à part, plus tard, sur l'API d'AXION
+- [ ] **M13** Espace — six degrés de liberté, gravité par zone et apesanteur, étagement, amarrage, grands vaisseaux
+      habitables, du sol à l'espace (CAP-65 à CAP-71, CAP-115 ; ADR-172, A22 ; ADR-221, A117). Le monde spatial est un
+      mod à part, plus tard, sur l'API d'AXION
+- [ ] **M14** Release 1.0.0, après tout le reste — documentation, benchmarks B-01..B-30, SBOM, packaging (ADR-221, A117,
+      2026-12-17 ; un texte daté de A50 à A116 qui dit « M13 » pour la Release, ou « M14 » pour l'espace, la désigne ainsi)
 
 Règles de jalon (R-2390..R-2393) : chaque jalon se termine par un **JAR
 installable et jouable**, préserve intégralement les jalons précédents, et voit
@@ -4834,7 +4834,7 @@ ses critères vérifiés **mécaniquement**.
       `ASSETS.md`, `PHYSICS.md`, `DAMAGE.md`, `DEFORMATION.md`, `RENDERING.md`,
       `NETWORKING.md`, `API.md`, `BENCHMARKS.md`, `TROUBLESHOOTING.md`,
       `RELEASING.md`, `SECURITY.md`, `CONTRIBUTING.md`. Existent au 2026-12-11 : `INSTALLATION`, `CONFIGURATION`,
-      `ASSETS`, `API`, `PHYSICS`, `RENDERING`, `NETWORKING` (dans `docs/guides/`) ; six sont renvoyés à M13 (A84). Les
+      `ASSETS`, `API`, `PHYSICS`, `RENDERING`, `NETWORKING` (dans `docs/guides/`) ; six sont renvoyés à la 1.0, M14 (A84, A117). Les
       écrire au fil des jalons concernés, jamais en bloc à la fin, et **jamais
       vides** : un fichier vide vaut un placeholder.
 
