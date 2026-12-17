@@ -215,6 +215,9 @@ public final class GrappesGameTests {
         boolean[] rouler = {false};
         boolean[] heurte = {false};
         Vec3[] place = new Vec3[1];
+        // Où et depuis quand la lancée n'avance plus : ce que l'échec du choc doit dire.
+        Vec3[] arret = new Vec3[1];
+        long[] arretDepuis = {0};
         helper.onEachTick(() -> {
             for (JoueurSimule joueur : joueurs) {
                 if (joueur != null && joueur.connecte()) {
@@ -228,6 +231,10 @@ public final class GrappesGameTests {
                 }
                 if (vehicules[0].position().distanceTo(place[0]) > 0.3) {
                     heurte[0] = true;
+                }
+                if (arret[0] == null || vehicules[1].position().distanceTo(arret[0]) > 0.05) {
+                    arret[0] = vehicules[1].position();
+                    arretDepuis[0] = helper.getTick();
                 }
             }
         });
@@ -276,7 +283,10 @@ public final class GrappesGameTests {
                     rouler[0] = true;
                 })
                 .thenWaitUntil(() -> helper.assertTrue(heurte[0], "le choc : la garée bouge, la lancée à "
-                        + vehicules[1].position().distanceTo(vehicules[0].position()) + " blocs"))
+                        + vehicules[1].position().distanceTo(vehicules[0].position()) + " blocs, en " + arret[0]
+                        + " sans avancer depuis le tick " + arretDepuis[0] + " (tick " + helper.getTick()
+                        + "), endormie " + vehicules[1].asleep() + ", palier " + metrique("axion.sim.degradation_level")
+                        + ", grappes " + grappes()))
                 .thenExecute(() -> {
                     rouler[0] = false;
                     try {
