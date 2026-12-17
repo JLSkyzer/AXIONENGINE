@@ -218,6 +218,8 @@ public final class GrappesGameTests {
         // Où et depuis quand la lancée n'avance plus : ce que l'échec du choc doit dire.
         Vec3[] arret = new Vec3[1];
         long[] arretDepuis = {0};
+        // Un choc manqué est une déviation : le premier tick où le cap de la lancée bouge, et ce qu'il y avait autour.
+        String[] deviation = {"jamais"};
         helper.onEachTick(() -> {
             for (JoueurSimule joueur : joueurs) {
                 if (joueur != null && joueur.connecte()) {
@@ -235,6 +237,11 @@ public final class GrappesGameTests {
                 if (arret[0] == null || vehicules[1].position().distanceTo(arret[0]) > 0.05) {
                     arret[0] = vehicules[1].position();
                     arretDepuis[0] = helper.getTick();
+                }
+                if ("jamais".equals(deviation[0]) && Math.abs(cap(vehicules[1])) > 0.5) {
+                    deviation[0] = "au tick " + helper.getTick() + " en " + vehicules[1].position() + ", à côté de "
+                            + level.getEntities(vehicules[1], vehicules[1].getBoundingBox().inflate(6.0)).stream()
+                                    .map(e -> e.getName().getString() + " " + e.position()).toList();
                 }
             }
         });
@@ -285,7 +292,8 @@ public final class GrappesGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(heurte[0], "le choc : la garée bouge, la lancée à "
                         + vehicules[1].position().distanceTo(vehicules[0].position()) + " blocs, en " + arret[0]
                         + " sans avancer depuis le tick " + arretDepuis[0] + " (tick " + helper.getTick()
-                        + "), endormie " + vehicules[1].asleep() + ", palier " + metrique("axion.sim.degradation_level")
+                        + "), endormie " + vehicules[1].asleep() + ", cap " + cap(vehicules[1]) + "°, dévié "
+                        + deviation[0] + ", palier " + metrique("axion.sim.degradation_level")
                         + ", grappes " + grappes()))
                 .thenExecute(() -> {
                     rouler[0] = false;
@@ -301,6 +309,12 @@ public final class GrappesGameTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    /** Le cap d'un véhicule en degrés, nul quand il regarde vers -z. */
+    private static double cap(AxionEntity vehicule) {
+        org.joml.Vector3f avant = new org.joml.Vector3f(0, 0, -1).rotate(vehicule.orientation());
+        return Math.toDegrees(Math.atan2(avant.x, -avant.z));
     }
 
     /** Une téléportation par l'API, à l'arrêt, sans tourner. */
