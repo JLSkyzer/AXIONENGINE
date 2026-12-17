@@ -18,6 +18,13 @@ Definition of Done (PARTIE 37.3).
 - La masse réglée d'une assembly d'un seul corps — un modificateur sur `mass`, ou le carburant d'un réservoir — atteint
   enfin la physique : elle ne changeait que la valeur lue. Un véhicule au réservoir plein pèse désormais son carburant,
   et le monde prédit d'un client règle aussi les autres assemblies de l'ensemble (ADR-167, amendement A131).
+- La force latérale des pneus ne dépend plus de l'ordre dans lequel une definition déclare ses roues : les contacts
+  d'un même corps se résolvent ensemble (R-1075, amendement A136). Sur un deux-roues, le rayon d'un virage était de
+  0,53 à 0,69 fois celui que donnent l'angle et l'empattement, ou de 1,35 à 1,65 fois les roues déclarées dans l'autre
+  ordre, et le véhicule prenait de la vitesse en roue libre dans un virage serré ; il est maintenant de 0,91 à 1,00 fois
+  dans les deux ordres. Tous les véhicules à roues en sont touchés, un peu : sur la berline
+  d'essai, le rayon d'un virage lent passe de 8,99 à 9,01 m, une sortie de fosse en différentiel bloqué de 0,665 à
+  0,645 m/s, et dix secondes de slalom finissent 0,57 m plus loin ; le freinage en ligne droite ne change pas.
 - Les roues d'un véhicule se relisent à leur place dans le bloc d'état : depuis la version 9 (ADR-208), le décodeur
   Java les lisait 16 octets trop tôt, et l'affichage prédit comme celui du serveur en était faux.
 
