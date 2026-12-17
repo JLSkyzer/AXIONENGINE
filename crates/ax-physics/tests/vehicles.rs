@@ -1697,20 +1697,32 @@ fn adr208_d3_tangage_roulis_et_lacet_reveillent_le_vehicule_et_sont_bornes() {
     for axe in 0..3 {
         let (mut world, v) = sur_le_plat(berline(), [100.0, 100.0], 1.0);
         avancer(&mut world, 6.0);
-        assert_eq!(world.is_sleeping(v), Some(true), "axe {axe} : endormi d'abord");
+        assert_eq!(
+            world.is_sleeping(v),
+            Some(true),
+            "axe {axe} : endormi d'abord"
+        );
         let mut tenu = VehicleInput::NONE;
         *[&mut tenu.pitch, &mut tenu.roll, &mut tenu.yaw][axe] = -0.5;
         conduire(&mut world, tenu);
         assert_eq!(world.is_sleeping(v), Some(false), "axe {axe} : réveillé");
         // Tenu, il le garde éveillé au-delà du délai d'endormissement.
         avancer(&mut world, 6.0);
-        assert_eq!(world.is_sleeping(v), Some(false), "axe {axe} : tenu éveillé");
+        assert_eq!(
+            world.is_sleeping(v),
+            Some(false),
+            "axe {axe} : tenu éveillé"
+        );
         // Sans conducteur, l'axe ne réveille rien.
         let (mut seul, w) = sur_le_plat(berline(), [100.0, 100.0], 1.0);
         avancer(&mut seul, 6.0);
         assert_eq!(seul.set_vehicle_input(ASSEMBLY, &tenu, false), Some(false));
         avancer(&mut seul, 0.1);
-        assert_eq!(seul.is_sleeping(w), Some(true), "axe {axe} : sans conducteur");
+        assert_eq!(
+            seul.is_sleeping(w),
+            Some(true),
+            "axe {axe} : sans conducteur"
+        );
     }
     // Bornés, et un NaN compté (R-1110) : le bloc d'état relit ce que le natif a retenu.
     let (mut world, _) = sur_le_plat(berline(), [100.0, 100.0], 1.0);
@@ -4363,7 +4375,10 @@ fn adr204_d3_le_bloc_d_etat_porte_les_propulseurs_et_l_arbre() {
         vehicle: Some(snapshot.clone()),
     };
     let octets = etat.encode();
-    assert_eq!(STATE_VERSION, 9, "9 depuis tangage, roulis et lacet (ADR-208 D3)");
+    assert_eq!(
+        STATE_VERSION, 9,
+        "9 depuis tangage, roulis et lacet (ADR-208 D3)"
+    );
     assert_eq!(
         u16::from_le_bytes([octets[12], octets[13]]),
         2,

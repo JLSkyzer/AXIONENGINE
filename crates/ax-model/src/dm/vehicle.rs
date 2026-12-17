@@ -1919,8 +1919,16 @@ mod tests {
         let mut octets = Vec::new();
         entree.write_le(&mut octets);
         assert_eq!(octets.len(), VehicleInput::BYTES);
-        assert_eq!(&octets[20..24], &(-0.5f32).to_le_bytes(), "le tangage, à l'octet 20");
-        assert_eq!(&octets[28..32], &1.0f32.to_le_bytes(), "le lacet, à l'octet 28");
+        assert_eq!(
+            &octets[20..24],
+            &(-0.5f32).to_le_bytes(),
+            "le tangage, à l'octet 20"
+        );
+        assert_eq!(
+            &octets[28..32],
+            &1.0f32.to_le_bytes(),
+            "le lacet, à l'octet 28"
+        );
         assert_eq!(VehicleInput::read_le(&octets), Some(entree));
         assert_eq!(VehicleInput::read_le(&octets[..35]), None);
         assert_eq!(entree.sanitized(), (entree, false));
