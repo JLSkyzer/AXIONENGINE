@@ -673,6 +673,14 @@ public final class AxionRuntime {
             if (!result.thrusters().isEmpty()) {
                 stateSink.applyThrusters(tick, result.thrusters());
             }
+            // ADR-218 D10 : les bogies aussi, avant les états.
+            if (!result.bogies().isEmpty()) {
+                stateSink.applyBogies(tick, result.bogies());
+            }
+            // ADR-219 D5 : la pose des pattes, que le réseau envoie après le snapshot.
+            if (!result.legs().isEmpty()) {
+                stateSink.applyLegs(tick, result.legs());
+            }
             stateSink.applyStates(
                     tick, result.bodies(), result.bounds(), result.joints(), result.wheels(), result.vehicles());
             if (!result.states().isEmpty()) {

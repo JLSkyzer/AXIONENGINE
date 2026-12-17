@@ -26,10 +26,10 @@ class PredictedControlTest {
     /** Un bloc de véhicule à un corps, sans joint, deux roues ; le moteur à 300 rad/s, en deuxième. */
     static byte[] bloc(boolean vehicule) {
         int roues = vehicule ? 2 : 0;
-        ByteBuffer b = ByteBuffer.allocate(16 + 64 + (vehicule ? NativeStateLayout.bytes("VEHICLE_BYTES") + roues * 40 : 0)).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(NativeStateLayout.bytes("HEADER_BYTES") + 64 + (vehicule ? NativeStateLayout.bytes("VEHICLE_BYTES") + roues * 40 : 0)).order(ByteOrder.LITTLE_ENDIAN);
         b.putShort((short) 1).putShort((short) (vehicule ? 1 : 0)).putShort((short) 1).putShort((short) 0)
                 .putShort((short) roues);
-        b.position(16);
+        b.position(NativeStateLayout.bytes("HEADER_BYTES"));
         b.putDouble(10).putDouble(64).putDouble(-5);
         // Tourné d'un demi-tour autour de Y : l'avant, son -Z, regarde vers +Z.
         b.putFloat(0f).putFloat(1f).putFloat(0f).putFloat(0f);
@@ -49,7 +49,7 @@ class PredictedControlTest {
             b.putDouble(0).putDouble(0).putDouble(0).putDouble(0).putDouble(0.6);
             // ADR-182 D4 : le prolongateur, sur huit octets ; les roues suivent l'en-tête du véhicule.
             b.putLong(0);
-            b.position(16 + 64 + NativeStateLayout.bytes("VEHICLE_BYTES"));
+            b.position(NativeStateLayout.bytes("HEADER_BYTES") + 64 + NativeStateLayout.bytes("VEHICLE_BYTES"));
             for (int i = 0; i < roues; i++) {
                 b.putFloat(40f + i).putFloat(0.25f).putFloat(0.1f * i).putFloat(3000f).putFloat(0.05f).putFloat(0.02f)
                         .putFloat(-7f * i).put((byte) (i == 0 ? 1 : 0)).put(new byte[3]).putDouble(0.25 * i);

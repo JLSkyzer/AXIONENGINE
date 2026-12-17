@@ -160,6 +160,7 @@ fn definition(bodies: Vec<AssemblyBodyEntry>, noms: &[&str]) -> Vec<u8> {
         couplings: Vec::new(),
         parts: Vec::new(),
         vehicle: None,
+        tracks: None,
     }
     .write_le(&mut bytes);
     bytes

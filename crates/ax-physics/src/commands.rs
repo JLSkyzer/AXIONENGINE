@@ -12,21 +12,24 @@ use crate::joint::{JointOrder, MAX_COUPLINGS};
 use crate::proxies::{EntityProxy, ProxyShape};
 use crate::scheduler::SimMode;
 use crate::sim::SimDriver;
+use crate::world::BodyLoad;
 use crate::zones::{EnvironmentZone, ZoneOp, ZoneShape};
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
     assembly_velocity_flags, body_force_flags, body_force_frame, dimension_env_flags,
     distance_scale_axes, entity_proxy_shape, env_zone_mask, env_zone_shape, joint_motor_flags,
-    move_flags, opcode, set_thrusters_flags, sim_mode, vehicle_input_flags, ApplyForce,
-    AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, EntityProxyDesc, EnvZoneDesc,
-    JamJoint, JointMotorOrder, MoveAssembly, RemoveAssembly, RemoveWorldTile, SetAssemblyPose,
-    SetAssemblyState, SetAssemblyVelocity, SetBodyForces, SetDimensionEnv, SetDistanceScale,
-    SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones, SetFrozen, SetJointMotors, SetKinematic,
-    SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetSensor, SetSimMode,
-    SetSpeedLimit, SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques,
+    move_flags, opcode, rail_track_flags, set_thrusters_flags, sim_mode, vehicle_input_flags,
+    ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, Derail,
+    EntityProxyDesc, EnvZoneDesc, JamJoint, JointMotorOrder, LoadEntry, MoveAssembly, PlaceOnRail,
+    RailSectionDesc, RailTrackControls, RailTrackEnd, RailTrackExtra, RemoveAssembly,
+    RemoveRailTrack, RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity,
+    SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock,
+    SetEnvZones, SetFrozen, SetJointMotors, SetKinematic, SetLoads, SetObservers, SetParameters,
+    SetPhysicsMaterials, SetPiloted, SetRailTrack, SetSensor, SetSimMode, SetSpeedLimit,
+    SetStateExport, SetThrusters, SetVehicleInput, SetWear, SetWet, SetWheelTorques,
     SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, MAX_BODY_FORCES,
-    MAX_JOINT_MOTOR_ORDERS, MAX_TILE_PALETTE,
+    MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -58,7 +61,8 @@ pub struct CommandOutcome {
     pub deferred: u32,
     /// Opcodes inconnus, ignorés (compatibilité avant).
     pub ignored: u32,
-    /// Entrées de véhicule dont une valeur non finie a été ramenée à zéro, et consignes de moteur refusées (R-1110).
+    /// Entrées de véhicule dont une valeur non finie a été ramenée à zéro, consignes de moteur et charges refusées
+    /// (R-1110).
     pub sanitized: u32,
 }
 
@@ -349,6 +353,122 @@ fn apply_one(
                 }
             }
         }
+        // ADR-218 D2 : une voie du monde ou d'un modèle, refusée entière si un bout n'est pas fini ou qu'elle ne se
+        // construit pas ; ou les seules commandes d'une voie (D6, tranche 3).
+        opcode::SET_RAIL_TRACK => {
+            if payload.len() < SetRailTrack::BYTES {
+                return Err(CommandError::Truncated);
+            }
+            let dimension = read_u64(payload, 0);
+            let id = read_u32(payload, 8);
+            let count = read_u16(payload, 12);
+            let flags = read_u16(payload, 14);
+            if count > SetRailTrack::MAX_ENDS || flags & !rail_track_flags::ALL != 0 {
+                return Err(CommandError::BadPayloadLength);
+            }
+            if flags & rail_track_flags::CONTROLS != 0 {
+                if count != 0 || flags != rail_track_flags::CONTROLS {
+                    return Err(CommandError::BadPayloadLength);
+                }
+                expect_len(payload, SetRailTrack::BYTES + RailTrackControls::BYTES)?;
+                let at = SetRailTrack::BYTES;
+                let next =
+                    |raw: u32| (raw != NO_RAIL_TRACK).then_some(crate::world::RailTrackId(raw));
+                let controls = crate::world::RailControls {
+                    active: read_u32(payload, at),
+                    next: [
+                        next(read_u32(payload, at + 4)),
+                        next(read_u32(payload, at + 8)),
+                    ],
+                };
+                if driver.set_rail_controls(dimension, id, controls) {
+                    outcome.applied += 1;
+                } else {
+                    outcome.sanitized += 1;
+                }
+                return Ok(());
+            }
+            let extra = flags & rail_track_flags::EXTRA != 0;
+            let head = SetRailTrack::BYTES + if extra { RailTrackExtra::BYTES } else { 0 };
+            if payload.len() < head {
+                return Err(CommandError::Truncated);
+            }
+            let (owner, section_count) = if extra {
+                let at = SetRailTrack::BYTES;
+                let handle = read_handle(payload, at);
+                let owner = (!handle.is_absent()).then_some((handle, read_u16(payload, at + 8)));
+                (owner, read_u16(payload, at + 10))
+            } else {
+                (None, 0)
+            };
+            if section_count > RailTrackExtra::MAX_SECTIONS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(count);
+            let sections_at = head + count * RailTrackEnd::BYTES;
+            expect_len(
+                payload,
+                sections_at + usize::from(section_count) * RailSectionDesc::BYTES,
+            )?;
+            let ends: Vec<crate::sim::WorldRailEnd> = (0..count)
+                .map(|rank| {
+                    let at = head + rank * RailTrackEnd::BYTES;
+                    (
+                        DVec3::new(
+                            read_f64(payload, at),
+                            read_f64(payload, at + 8),
+                            read_f64(payload, at + 16),
+                        ),
+                        Vec3::new(
+                            read_f32(payload, at + 24),
+                            read_f32(payload, at + 28),
+                            read_f32(payload, at + 32),
+                        ),
+                        Vec3::new(
+                            read_f32(payload, at + 36),
+                            read_f32(payload, at + 40),
+                            read_f32(payload, at + 44),
+                        ),
+                        payload[at + 48],
+                    )
+                })
+                .collect();
+            let sections: Vec<RailSectionDesc> = (0..usize::from(section_count))
+                .map(|rank| {
+                    let at = sections_at + rank * RailSectionDesc::BYTES;
+                    RailSectionDesc {
+                        from: read_u16(payload, at),
+                        to: read_u16(payload, at + 2),
+                        kind: payload[at + 4],
+                        _pad: [0; 3],
+                        speed: read_f32(payload, at + 8),
+                        force: read_f32(payload, at + 12),
+                    }
+                })
+                .collect();
+            let closed = flags & rail_track_flags::CLOSED != 0;
+            if driver.set_rail_track(dimension, id, &ends, closed, owner, &sections) {
+                outcome.applied += 1;
+            } else {
+                outcome.sanitized += 1;
+            }
+        }
+        opcode::REMOVE_RAIL_TRACK => {
+            expect_len(payload, RemoveRailTrack::BYTES)?;
+            driver.remove_rail_track(read_u64(payload, 0), read_u32(payload, 8));
+            outcome.applied += 1;
+        }
+        // ADR-218 D5, D10 : poser une assembly sur la voie, ou la faire dérailler.
+        opcode::PLACE_ON_RAIL => {
+            expect_len(payload, PlaceOnRail::BYTES)?;
+            driver.place_on_rail(read_handle(payload, 0));
+            outcome.applied += 1;
+        }
+        opcode::DERAIL => {
+            expect_len(payload, Derail::BYTES)?;
+            driver.derail(read_handle(payload, 0));
+            outcome.applied += 1;
+        }
         // ADR-214 D2 : l'horloge des rafales d'une dimension.
         opcode::SET_ENV_CLOCK => {
             expect_len(payload, SetEnvClock::BYTES)?;
@@ -425,6 +545,39 @@ fn apply_one(
             expect_len(payload, BreakJoint::BYTES)?;
             let joint = u16::from_le_bytes([payload[8], payload[9]]);
             driver.apply_break_joint(read_handle(payload, 0), joint);
+            outcome.applied += 1;
+        }
+        // CAP-34, ADR-217 D7 : les charges portées, jugées de nouveau au natif (R-1110).
+        opcode::SET_LOADS => {
+            if payload.len() < SetLoads::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = read_u16(payload, 8);
+            if count > MAX_LOAD_ENTRIES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(count);
+            expect_len(payload, SetLoads::BYTES + count * LoadEntry::BYTES)?;
+            let loads: Vec<(u16, BodyLoad)> = (0..count)
+                .map(|rank| {
+                    let at = SetLoads::BYTES + rank * LoadEntry::BYTES;
+                    let load = BodyLoad {
+                        mass: read_f32(payload, at + 4),
+                        center: read_vec3(payload, at + 8),
+                        rotation: Quat::from_xyzw(
+                            read_f32(payload, at + 20),
+                            read_f32(payload, at + 24),
+                            read_f32(payload, at + 28),
+                            read_f32(payload, at + 32),
+                        ),
+                        size: read_vec3(payload, at + 36),
+                    };
+                    (read_u16(payload, at), load)
+                })
+                .collect();
+            if let Some(refused) = driver.apply_set_loads(read_handle(payload, 0), &loads) {
+                outcome.sanitized += refused;
+            }
             outcome.applied += 1;
         }
         // CAP-77, ADR-216 D3 : la consigne des moteurs de joints, bornée de nouveau ici (R-1110).
@@ -1170,7 +1323,7 @@ mod tests {
     use crate::config::PhysicsConfig;
     use crate::sim::SimDriver;
     use ax_math::{FloatingOrigin, Vec3};
-    use ax_model::dm::commands::ROOT_BODY;
+    use ax_model::dm::commands::{rail_section_kind, ROOT_BODY};
     use ax_model::dm::physics::{combine, NO_MATERIAL};
 
     fn config() -> PhysicsConfig {
@@ -1211,6 +1364,100 @@ mod tests {
             .unwrap();
         driver.register_body(dimension, handle, body, 0);
         body
+    }
+
+    /// Un bout de `SET_RAIL_TRACK` : position (f64), tangente, haut, genre.
+    fn bout_de_voie(position: [f64; 3], tangent: [f32; 3]) -> Vec<u8> {
+        let mut bytes: Vec<u8> = position.iter().flat_map(|v| v.to_le_bytes()).collect();
+        bytes.extend(f32s(&tangent));
+        bytes.extend(f32s(&[0.0, 1.0, 0.0]));
+        bytes.extend_from_slice(&[0; 8]);
+        bytes
+    }
+
+    /// ADR-218 tranche 3 : une voie de modèle portée par un corps d'une assembly, avec une section ; puis ses seules
+    /// commandes. Une commande pour une voie inconnue est écartée ; des drapeaux inconnus ou des commandes avec des bouts
+    /// rompent le flux.
+    #[test]
+    fn adr218_t3_une_voie_de_modele_et_ses_commandes() {
+        let mut driver = SimDriver::new();
+        let handle = Handle::new(5, 1);
+        let body = body_in(&mut driver, 0, handle);
+        let voie = |flags: u16, count: u16, extra: &[u8], rest: &[u8]| {
+            let mut payload = 0u64.to_le_bytes().to_vec();
+            payload.extend_from_slice(&7u32.to_le_bytes());
+            payload.extend_from_slice(&count.to_le_bytes());
+            payload.extend_from_slice(&flags.to_le_bytes());
+            payload.extend_from_slice(extra);
+            payload.extend_from_slice(rest);
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_RAIL_TRACK, &payload);
+            bytes
+        };
+        let mut extra = handle.index.to_le_bytes().to_vec();
+        extra.extend_from_slice(&handle.generation.to_le_bytes());
+        extra.extend_from_slice(&0u16.to_le_bytes());
+        extra.extend_from_slice(&1u16.to_le_bytes());
+        extra.extend_from_slice(&0u32.to_le_bytes());
+        let mut ends = bout_de_voie([0.0, -1.0, 0.0], [1.0, 0.0, 0.0]);
+        ends.extend(bout_de_voie([8.0, -1.0, 0.0], [1.0, 0.0, 0.0]));
+        let mut section = 0u16.to_le_bytes().to_vec();
+        section.extend_from_slice(&1u16.to_le_bytes());
+        section.extend_from_slice(&[rail_section_kind::BRAKE, 0, 0, 0]);
+        section.extend(f32s(&[2.0, 500.0]));
+        ends.extend(section);
+        let outcome = apply_command_stream(
+            &mut driver,
+            &voie(rail_track_flags::EXTRA, 2, &extra, &ends),
+            1,
+        )
+        .unwrap();
+        assert_eq!(outcome.applied, 1);
+        let world = driver.world_or_create(0, config(), FloatingOrigin::new(DVec3::ZERO));
+        let id = crate::world::RailTrackId(7);
+        assert_eq!(world.rail_sections(id).map(<[_]>::len), Some(1));
+        assert!(world.rail_track(id).is_some());
+        let _ = body;
+
+        let mut controles = 1u32.to_le_bytes().to_vec();
+        controles.extend_from_slice(&NO_RAIL_TRACK.to_le_bytes());
+        controles.extend_from_slice(&9u32.to_le_bytes());
+        controles.extend_from_slice(&0u32.to_le_bytes());
+        let outcome = apply_command_stream(
+            &mut driver,
+            &voie(rail_track_flags::CONTROLS, 0, &controles, &[]),
+            1,
+        )
+        .unwrap();
+        assert_eq!(outcome.applied, 1);
+        let world = driver.world_or_create(0, config(), FloatingOrigin::new(DVec3::ZERO));
+        assert_eq!(
+            world.rail_controls(id),
+            Some(crate::world::RailControls {
+                active: 1,
+                next: [None, Some(crate::world::RailTrackId(9))],
+            })
+        );
+        assert!(apply_command_stream(&mut driver, &voie(1 << 7, 0, &controles, &[]), 1).is_err());
+        assert!(apply_command_stream(
+            &mut driver,
+            &voie(rail_track_flags::CONTROLS, 2, &controles, &[]),
+            1
+        )
+        .is_err());
+        let mut inconnue = stream();
+        let mut payload = 0u64.to_le_bytes().to_vec();
+        payload.extend_from_slice(&8u32.to_le_bytes());
+        payload.extend_from_slice(&0u16.to_le_bytes());
+        payload.extend_from_slice(&rail_track_flags::CONTROLS.to_le_bytes());
+        payload.extend_from_slice(&controles);
+        push(&mut inconnue, opcode::SET_RAIL_TRACK, &payload);
+        assert_eq!(
+            apply_command_stream(&mut driver, &inconnue, 1)
+                .unwrap()
+                .sanitized,
+            1
+        );
     }
 
     #[test]
@@ -2752,6 +2999,118 @@ mod tests {
         longue.resize(SetJointMotors::BYTES + trop * JointMotorOrder::BYTES, 0);
         assert_eq!(
             appliquer(&mut driver, opcode::SET_JOINT_MOTORS, &longue),
+            Err(CommandError::BadPayloadLength)
+        );
+    }
+
+    /// Une entrée de `SET_LOADS` : rang du corps, masse, centre, rotation, côtés.
+    fn charge(body: u16, mass: f32, center: [f32; 3]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&body.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&f32s(&[mass]));
+        out.extend_from_slice(&f32s(&center));
+        out.extend_from_slice(&f32s(&[0.0, 0.0, 0.0, 1.0]));
+        out.extend_from_slice(&f32s(&[0.8, 0.5, 0.6]));
+        assert_eq!(out.len(), LoadEntry::BYTES);
+        out
+    }
+
+    fn charges(handle: Handle, entries: &[Vec<u8>]) -> Vec<u8> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&handle.index.to_le_bytes());
+        payload.extend_from_slice(&handle.generation.to_le_bytes());
+        payload.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        payload.extend_from_slice(&0u16.to_le_bytes());
+        assert_eq!(payload.len(), SetLoads::BYTES);
+        for entry in entries {
+            payload.extend_from_slice(entry);
+        }
+        payload
+    }
+
+    #[test]
+    fn adr217_set_loads_pese_sur_le_corps_refuse_l_invalide_et_se_retire() {
+        // CAP-34, ADR-217 D7 : la charge acceptée s'ajoute à la masse du corps et déplace son centre ; une masse
+        // négative ou un rang inconnu se refusent et se comptent ; la liste vide rend la masse au bit près.
+        let mut driver = SimDriver::new();
+        let handle = Handle {
+            index: 3,
+            generation: 1,
+        };
+        let body = body_in(&mut driver, 0, handle);
+        fn world(driver: &SimDriver) -> &crate::world::PhysicsWorld {
+            driver
+                .assembly_world_ref(Handle {
+                    index: 3,
+                    generation: 1,
+                })
+                .expect("assembly")
+        }
+        let masse = world(&driver).body_mass(body).expect("corps");
+        let centre = world(&driver).body_center_of_mass(body).expect("corps");
+        let payload = charges(
+            handle,
+            &[
+                charge(0, 100.0, [0.0, 0.5, 0.0]),
+                charge(0, -1.0, [0.0, 0.0, 0.0]),
+                charge(4, 10.0, [0.0, 0.0, 0.0]),
+            ],
+        );
+        let outcome = appliquer(&mut driver, opcode::SET_LOADS, &payload).unwrap();
+        assert_eq!((outcome.applied, outcome.sanitized), (1, 2));
+        let chargee = world(&driver).body_mass(body).expect("corps");
+        assert!((chargee - (masse + 100.0)).abs() < 1e-3, "{chargee}");
+        let monte = world(&driver).body_center_of_mass(body).expect("corps").y - centre.y;
+        assert!(
+            (monte - 50.0 / (masse + 100.0)).abs() < 1e-4,
+            "centre monté de {monte}"
+        );
+        assert!(
+            (world(&driver).body_unloaded_mass(body).expect("corps") - masse).abs() < 1e-3,
+            "la masse de référence est celle du corps à vide"
+        );
+        appliquer(&mut driver, opcode::SET_LOADS, &charges(handle, &[])).unwrap();
+        assert_eq!(
+            world(&driver).body_mass(body).map(f32::to_bits),
+            Some(masse.to_bits()),
+            "sans charge, la masse revient au bit près"
+        );
+        assert_eq!(world(&driver).body_center_of_mass(body), Some(centre));
+    }
+
+    #[test]
+    fn adr217_set_loads_refuse_une_liste_tronquee_ou_trop_longue() {
+        let mut driver = SimDriver::new();
+        let handle = Handle {
+            index: 7,
+            generation: 1,
+        };
+        let payload = charges(handle, &[charge(0, 10.0, [0.0; 3])]);
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_LOADS, &payload)
+                .unwrap()
+                .applied,
+            1,
+            "une assembly inconnue ne change rien"
+        );
+        assert_eq!(
+            appliquer(
+                &mut driver,
+                opcode::SET_LOADS,
+                &payload[..payload.len() - 4]
+            ),
+            Err(CommandError::BadPayloadLength)
+        );
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_LOADS, &payload[..6]),
+            Err(CommandError::BadPayloadLength)
+        );
+        let trop: Vec<Vec<u8>> = (0..=MAX_LOAD_ENTRIES)
+            .map(|_| charge(0, 1.0, [0.0; 3]))
+            .collect();
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_LOADS, &charges(handle, &trop)),
             Err(CommandError::BadPayloadLength)
         );
     }

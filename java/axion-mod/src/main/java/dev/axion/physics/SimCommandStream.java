@@ -60,6 +60,42 @@ public final class SimCommandStream {
     /** Taille d'une zone de {@code SET_ENV_ZONES} ({@code EnvZoneDesc}), en octets. */
     public static final int ENV_ZONE_BYTES = 128;
 
+    /** Opcode {@code SET_RAIL_TRACK} (ADR-218 D2). */
+    public static final int OP_SET_RAIL_TRACK = 47;
+
+    /** Taille de l'en-tête de {@code SET_RAIL_TRACK}, en octets. */
+    public static final int SET_RAIL_TRACK_BYTES = 16;
+
+    /** Taille d'un bout de {@code SET_RAIL_TRACK} ({@code RailTrackEnd}), en octets. */
+    public static final int RAIL_TRACK_END_BYTES = 56;
+
+    /** Le plus de bouts d'une voie ({@code SetRailTrack::MAX_ENDS}). */
+    public static final int MAX_RAIL_TRACK_ENDS = 4097;
+
+    /** Drapeau {@code CLOSED} de {@code SET_RAIL_TRACK} : la voie se referme. */
+    public static final int RAIL_TRACK_CLOSED = 1;
+
+    /** Drapeau {@code EXTRA} de {@code SET_RAIL_TRACK} : le corps porteur et les sections suivent l'en-tête (tranche 3). */
+    public static final int RAIL_TRACK_EXTRA = 1 << 1;
+
+    /** Drapeau {@code CONTROLS} de {@code SET_RAIL_TRACK} : seules les commandes d'une voie existante suivent. */
+    public static final int RAIL_TRACK_CONTROLS = 1 << 2;
+
+    /** Taille de {@code RailTrackExtra}, de {@code RailSectionDesc} et de {@code RailTrackControls}, en octets. */
+    public static final int RAIL_TRACK_EXTRA_BYTES = 16;
+
+    /** Aucune voie : un aiguillage sans préférence ({@code NO_RAIL_TRACK}). */
+    public static final int NO_RAIL_TRACK = -1;
+
+    /** Opcode {@code REMOVE_RAIL_TRACK} (ADR-218 D2), 16 octets. */
+    public static final int OP_REMOVE_RAIL_TRACK = 48;
+
+    /** Opcode {@code PLACE_ON_RAIL} (ADR-218 D5), 8 octets. */
+    public static final int OP_PLACE_ON_RAIL = 49;
+
+    /** Opcode {@code DERAIL} (ADR-218 D5), 8 octets. */
+    public static final int OP_DERAIL = 50;
+
     /** Drapeau {@code GUSTS_PRESENT} de {@code SetDimensionEnv} : les rafales sont déclarées (ADR-214 D2). */
     public static final int GUSTS_PRESENT = 1 << 2;
 
@@ -484,6 +520,18 @@ public final class SimCommandStream {
     /** Consignes d'une commande, au plus : un joint par consigne (R-190). */
     public static final int MAX_JOINT_MOTORS = 128;
 
+    /** Opcode {@code SET_LOADS} : les charges portées d'une assembly (CAP-34, ADR-217 D7). */
+    public static final int OP_SET_LOADS = 43;
+
+    /** Taille de l'en-tête {@code SetLoads}, en octets : le handle, le nombre d'entrées, 2 octets à 0. */
+    public static final int SET_LOADS_BYTES = 12;
+
+    /** Taille d'une charge, en octets ({@code LoadEntry}). */
+    public static final int LOAD_BYTES = 48;
+
+    /** Charges d'une commande, au plus ({@code MAX_LOAD_ENTRIES} du natif, ADR-217 D7). */
+    public static final int MAX_LOADS = 16;
+
     /** Opcode {@code SET_WHEEL_TORQUES} : le couple posé sur chaque roue d'un véhicule (R-1082, ADR-167 D9). */
     public static final int OP_SET_WHEEL_TORQUES = 19;
 
@@ -518,9 +566,11 @@ public final class SimCommandStream {
      * Le plus grand bloc d'état, en octets (miroir de {@code world::state::MAX_STATE_BYTES}) : 64 corps, 128 joints,
      * 16 couplages (ADR-201 D1), un véhicule de 32 roues (120 octets depuis le bloc 9, ADR-208 D3) et de 16
      * propulseurs de 8 octets (ADR-204 D3) ; 24 octets par joint depuis le bloc 10, le moteur commandé avec lui
-     * (ADR-216 D4).
+     * (ADR-216 D4) ; depuis le bloc 11, un en-tête de 24 octets, 8 chenilles de 8 octets (ADR-217 D3), un marcheur de
+     * 24 octets et 32 pattes de 48 (ADR-219 D8), 32 bogies de 8 octets (ADR-218 D9).
      */
-    public static final int MAX_ASSEMBLY_STATE_BYTES = 16 + 64 * 64 + 128 * 24 + 16 * 8 + 120 + 32 * 40 + 16 * 8;
+    public static final int MAX_ASSEMBLY_STATE_BYTES =
+            24 + 64 * 64 + 128 * 24 + 16 * 8 + 120 + 32 * 40 + 16 * 8 + 8 * 8 + 24 + 32 * 48 + 32 * 8;
 
     /**
      * Taille du payload {@code SetVehicleInput}, en octets : le handle, l'entrée de 12.8 avec tangage, roulis, lacet et
@@ -726,6 +776,183 @@ public final class SimCommandStream {
             // Les huit derniers octets d'une zone sont réservés, laissés à zéro.
             command.position(start + ENV_ZONE_BYTES);
         }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_RAIL_TRACK} (ADR-218 D2) : la voie du monde {@code id} d'une dimension, ses bouts
+     * dans l'ordre de parcours ; elle remplace celle du même identifiant.
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param id l'identifiant de la voie, positif
+     * @param path la voie : ses bouts, ouverte ou fermée
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException moins de deux bouts, plus de {@link #MAX_RAIL_TRACK_ENDS}, ou un identifiant
+     *     négatif
+     */
+    public SimCommandStream setRailTrack(long dimension, int id, dev.axion.world.RailBlockPaths.Path path) {
+        java.util.List<dev.axion.world.RailBlockPaths.End> ends = path.ends();
+        if (id < 0 || ends.size() < 2 || ends.size() > MAX_RAIL_TRACK_ENDS) {
+            throw new IllegalArgumentException("voie " + id + " de " + ends.size() + " bouts");
+        }
+        int payload = SET_RAIL_TRACK_BYTES + ends.size() * RAIL_TRACK_END_BYTES;
+        ByteBuffer command = beginCommand(OP_SET_RAIL_TRACK, payload);
+        command.putLong(dimension);
+        command.putInt(id);
+        command.putShort((short) ends.size());
+        command.putShort((short) (path.closed() ? 1 : 0));
+        for (dev.axion.world.RailBlockPaths.End end : ends) {
+            command.putDouble(end.x());
+            command.putDouble(end.y());
+            command.putDouble(end.z());
+            command.putFloat((float) end.tx());
+            command.putFloat((float) end.ty());
+            command.putFloat((float) end.tz());
+            command.putFloat((float) end.ux());
+            command.putFloat((float) end.uy());
+            command.putFloat((float) end.uz());
+            command.put((byte) end.kind());
+            command.put(new byte[7]);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Une section d'une voie de modèle, pour {@link #setModelRailTrack} : du bout {@code from} au bout {@code to}.
+     *
+     * @param from le rang du bout où elle commence
+     * @param to le rang du bout où elle finit
+     * @param kind son genre, de 1 (chaîne) à 4 (lanceur)
+     * @param speed la vitesse visée, en m/s
+     * @param force l'effort par essieu, en newtons
+     */
+    public record RailSection(int from, int to, int kind, float speed, float force) {}
+
+    /**
+     * Ajoute une commande {@code SET_RAIL_TRACK} avec {@code EXTRA} (ADR-218 D2, tranche 3) : la voie {@code id} portée
+     * par le corps de rang {@code body} d'une assembly, ses bouts au repère de ce corps, et ses sections.
+     *
+     * @param dimension identifiant de la dimension de l'assembly
+     * @param id l'identifiant de la voie, positif
+     * @param handleIndex rang du handle de l'assembly
+     * @param handleGeneration génération du handle
+     * @param body le rang du corps porteur dans l'assembly
+     * @param ends les bouts, neuf {@code float} chacun : la position au repère du corps, la tangente, le haut,
+     *     {@code [x, y, z, tx, ty, tz, ux, uy, uz]}
+     * @param closed la voie se referme
+     * @param sections ses sections, au plus 32
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException moins de deux bouts, trop de bouts ou de sections, un identifiant négatif
+     */
+    public SimCommandStream setModelRailTrack(long dimension, int id, int handleIndex, int handleGeneration, int body,
+            java.util.List<float[]> ends, boolean closed, java.util.List<RailSection> sections) {
+        if (id < 0 || ends.size() < 2 || ends.size() > MAX_RAIL_TRACK_ENDS || sections.size() > 32
+                || body < 0 || body > 0xFFFF) {
+            throw new IllegalArgumentException("voie de modèle " + id + " de " + ends.size() + " bouts et "
+                    + sections.size() + " sections");
+        }
+        int payload = SET_RAIL_TRACK_BYTES + RAIL_TRACK_EXTRA_BYTES + ends.size() * RAIL_TRACK_END_BYTES
+                + sections.size() * RAIL_TRACK_EXTRA_BYTES;
+        ByteBuffer command = beginCommand(OP_SET_RAIL_TRACK, payload);
+        command.putLong(dimension);
+        command.putInt(id);
+        command.putShort((short) ends.size());
+        command.putShort((short) (RAIL_TRACK_EXTRA | (closed ? RAIL_TRACK_CLOSED : 0)));
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putShort((short) body);
+        command.putShort((short) sections.size());
+        command.putInt(0);
+        for (float[] end : ends) {
+            command.putDouble(end[0]);
+            command.putDouble(end[1]);
+            command.putDouble(end[2]);
+            for (int k = 3; k < 9; k++) {
+                command.putFloat(end[k]);
+            }
+            command.put(new byte[8]);
+        }
+        for (RailSection section : sections) {
+            command.putShort((short) section.from());
+            command.putShort((short) section.to());
+            command.put((byte) section.kind());
+            command.put(new byte[3]);
+            command.putFloat(section.speed());
+            command.putFloat(section.force());
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_RAIL_TRACK} avec {@code CONTROLS} (ADR-218 D6) : les sections en marche et les
+     * aiguillages d'une voie existante.
+     *
+     * @param dimension identifiant de la dimension
+     * @param id l'identifiant de la voie
+     * @param active bit {@code i} : la section {@code i} est en marche
+     * @param nextStart la voie où continuer au premier bout, {@link #NO_RAIL_TRACK} : aucune préférence
+     * @param nextEnd de même au dernier bout
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setRailControls(long dimension, int id, int active, int nextStart, int nextEnd) {
+        ByteBuffer command = beginCommand(OP_SET_RAIL_TRACK, SET_RAIL_TRACK_BYTES + RAIL_TRACK_EXTRA_BYTES);
+        command.putLong(dimension);
+        command.putInt(id);
+        command.putShort((short) 0);
+        command.putShort((short) RAIL_TRACK_CONTROLS);
+        command.putInt(active);
+        command.putInt(nextStart);
+        command.putInt(nextEnd);
+        command.putInt(0);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code REMOVE_RAIL_TRACK} (ADR-218 D2).
+     *
+     * @param dimension identifiant de la dimension visée
+     * @param id l'identifiant de la voie
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream removeRailTrack(long dimension, int id) {
+        ByteBuffer command = beginCommand(OP_REMOVE_RAIL_TRACK, 16);
+        command.putLong(dimension);
+        command.putInt(id);
+        command.putInt(0);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code PLACE_ON_RAIL} (ADR-218 D5) : les bogies de l'assembly cherchent leur voie.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream placeOnRail(int handleIndex, int handleGeneration) {
+        return handleOnly(OP_PLACE_ON_RAIL, handleIndex, handleGeneration);
+    }
+
+    /**
+     * Ajoute une commande {@code DERAIL} (ADR-218 D5) : les bogies de l'assembly déraillent.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream derail(int handleIndex, int handleGeneration) {
+        return handleOnly(OP_DERAIL, handleIndex, handleGeneration);
+    }
+
+    private SimCommandStream handleOnly(int opcode, int handleIndex, int handleGeneration) {
+        ByteBuffer command = beginCommand(opcode, 8);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
         commands.add(command.array());
         return this;
     }
@@ -2270,6 +2497,60 @@ public final class SimCommandStream {
             command.putShort((short) motor.joint()).putShort((short) (restored ? JOINT_MOTOR_POSITION : 0))
                     .putFloat(motor.target()).putFloat(motor.speed()).putFloat(motor.maxForce())
                     .putFloat(restored ? motor.position() : 0f);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Une charge portée (ADR-217 D7) : un pavé plein dans le repère du corps qui la porte.
+     *
+     * @param body rang du corps dans {@code bodies} de la definition, 0 pour le corps racine
+     * @param mass sa masse, en kg
+     * @param center son centre, {@code x, y, z}, en blocs
+     * @param rotation sa rotation, {@code x, y, z, w}
+     * @param size ses côtés, en blocs
+     */
+    public record Load(int body, float mass, float[] center, float[] rotation, float[] size) {
+
+        /** Copie les tableaux : la commande s'écrit plus tard. */
+        public Load {
+            center = center.clone();
+            rotation = rotation.clone();
+            size = size.clone();
+        }
+    }
+
+    /**
+     * Ajoute une commande {@code SET_LOADS} (CAP-34, ADR-217 D7) : la liste des charges de l'assembly, qui remplace la
+     * précédente ; une liste vide les retire toutes.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param loads les charges, au plus {@link #MAX_LOADS}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_LOADS} charges, ou pour un rang de corps hors d'un u16
+     */
+    public SimCommandStream setLoads(int handleIndex, int handleGeneration, List<Load> loads) {
+        if (loads.size() > MAX_LOADS) {
+            throw new IllegalArgumentException("au plus " + MAX_LOADS + " charges, " + loads.size() + " reçues");
+        }
+        ByteBuffer command = beginCommand(OP_SET_LOADS, SET_LOADS_BYTES + loads.size() * LOAD_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) loads.size()).putShort((short) 0);
+        for (Load load : loads) {
+            if (load.body() < 0 || load.body() > 0xFFFF) {
+                throw new IllegalArgumentException("le rang d'un corps tient sur un u16 : " + load.body());
+            }
+            command.putShort((short) load.body()).putShort((short) 0).putFloat(load.mass());
+            for (float value : load.center()) {
+                command.putFloat(value);
+            }
+            for (float value : load.rotation()) {
+                command.putFloat(value);
+            }
+            for (float value : load.size()) {
+                command.putFloat(value);
+            }
         }
         commands.add(command.array());
         return this;

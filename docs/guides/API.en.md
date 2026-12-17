@@ -96,6 +96,13 @@ snapshot. `assembly.massProperties()` reads what the engine simulates at the las
 mass in kg, the centre of mass in world coordinates and the inertia tensor about it, in the world frame (empty until the
 assembly is simulated). `speedLimit()` and `massProperties()` are read on the server, on the authoritative thread.
 
+`assembly.rail()` gives the rails of a vehicle that declares them ([ADR-218](../decisions/ADR-218.md) D10): `bogies()`,
+each with its name, on its track or derailed, its speed, its travel, the slope and the curvature under it; `place()`
+puts it back on the nearest track at the next step, `derail()` derails it. On the server, on the authoritative thread.
+`assembly.railTracks()` gives the tracks an assembly carries (`rail_tracks`): `sections()`, `switches()`,
+`sectionActive(name)`, `switchBranch(name)`; `setSection(name, running)` and `setSwitch(name, rank)` set what no source
+commands, kept by the save, and return false for the rest.
+
 ## Listing your vehicles in your own tab
 
 AXION already shows every loaded vehicle in its "AXION vehicles" tab. A mod that wants them together with its other items

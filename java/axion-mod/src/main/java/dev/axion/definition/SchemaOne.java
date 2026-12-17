@@ -102,6 +102,8 @@ final class SchemaOne {
             named("motor", NameCategory.MOTOR, "rpm", "power").since(8),
             // ADR-204 D5 : au schéma 12, la poussée et le niveau d'un propulseur nommé.
             named("thruster", NameCategory.THRUSTER, "thrust", "ratio").since(12),
+            // ADR-217 D7 : au schéma 17, la masse et le niveau d'une charge portée nommée.
+            named("load", NameCategory.LOAD, "mass", "level").since(DefinitionRegistry.SCHEMA_SEVENTEEN),
             fixed("transmission", "gear", "shifting"),
             named("wheel", NameCategory.WHEEL, "spin_angle", "steer_angle", "compression",
                     "slip_long", "slip_lat", "on_ground", "damage", "wear").late("wear"),
@@ -119,6 +121,12 @@ final class SchemaOne {
                     .added(DefinitionRegistry.SCHEMA_FIFTEEN, "airspeed", "angle_of_attack", "sideslip"),
             // ADR-215 D7 : au schéma 16, l'équilibre d'un deux-roues : tombé (0 ou 1) et l'inclinaison de consigne (rad).
             fixed("balance", "fallen", "lean_target").since(DefinitionRegistry.SCHEMA_SIXTEEN),
+            // ADR-218 D10 : au schéma 17, un véhicule sur rails : sa voie tient-elle (0 ou 1), et chaque bogie nommé — sa
+            // vitesse le long de la voie (m/s), son parcours (blocs), la pente et la courbure sous lui, déraillé (0 ou 1), le
+            // genre de la section en marche sous lui (0 aucune, 1 chaîne, 2 frein, 3 gare, 4 lanceur ; tranche 3).
+            fixed("rail", "on_track").since(DefinitionRegistry.SCHEMA_SEVENTEEN),
+            named("bogie", NameCategory.BOGIE, "speed", "travel", "grade", "curvature", "derailed", "section")
+                    .since(DefinitionRegistry.SCHEMA_SEVENTEEN),
             // ADR-214 D1 : au schéma 15, le vent, la densité et la température de l'air au corps racine.
             fixed("env", "wind_x", "wind_y", "wind_z", "wind_speed", "air_density", "air_temperature")
                     .since(DefinitionRegistry.SCHEMA_FIFTEEN),
@@ -214,16 +222,23 @@ final class SchemaOne {
     /** Le schéma 16 (ADR-209 D4, ADR-211, ADR-215) : le 15, les poses, la catégorie, la vitesse, les deux-roues. */
     static final SchemaNode ROOT_SIXTEEN = root(16);
 
+    /**
+     * Le schéma 17 (ADR-217, ADR-218, ADR-219 D1) : le 16, les charges portées, les chenilles, les véhicules sur rails et
+     * les pattes d'un marcheur, {@code vehicle.legs}.
+     */
+    static final SchemaNode ROOT_SEVENTEEN = root(17);
+
 
     private SchemaOne() {}
 
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 16
+     * @param version de 1 à 17
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 17 -> ROOT_SEVENTEEN;
             case 16 -> ROOT_SIXTEEN;
             case 15 -> ROOT_FIFTEEN;
             case 14 -> ROOT_FOURTEEN;
@@ -300,6 +315,22 @@ final class SchemaOne {
                     .opt("subtype", new Text(new TextRule.Word()))
                     .build());
         }
+        if (version >= DefinitionRegistry.SCHEMA_SEVENTEEN) {
+            // ADR-217 D7 : seize charges portées au plus, chacune sur un node ; ses côtés et la réplication de la variable
+            // qui donne son niveau se jugent avec la definition (Loads.check).
+            root.opt("loads", cap(obj()
+                    .req("name", declares(NameCategory.LOAD))
+                    .req("node", refers(NameCategory.NODE))
+                    .req("max_mass", new Num(0, Loads.MAX_MASS, true, false))
+                    .req("size", vec3())
+                    .opt("shift", vec3())
+                    .opt("command", obj()
+                            .req("source", new Text(new TextRule.Source(version)))
+                            .opt("scale", number())
+                            .opt("offset", number())
+                            .build())
+                    .build(), Loads.MAX));
+        }
         if (version >= DefinitionRegistry.SCHEMA_TWELVE) {
             // ADR-204 D2 : seize propulseurs au plus ; ce que chaque entraînement admet, et ce qu'ils exigent du véhicule, se
             // jugent avec la definition entière (VehicleSpec.checkPropulsion).
@@ -324,6 +355,32 @@ final class SchemaOne {
             // ADR-163 D2 : 64 variables au plus, chacune par instance.
             root.opt("variables",
                     new Dict(new TextRule.Declares(NameCategory.VARIABLE), variable(version), Variables.MAX));
+        }
+        if (version >= DefinitionRegistry.SCHEMA_SEVENTEEN) {
+            // ADR-218 D2, D6 : les voies d'un modèle, chaque point un node, et leurs sections commandées ; les aiguillages
+            // au bout d'une voie. Qu'une section aille d'un point de sa voie à un autre, qu'un aiguillage soit au bout
+            // d'une voie ouverte, un seul par bout, se juge avec la definition entière (ModelRails.check).
+            root.opt("rail_tracks", new Arr(obj()
+                    .req("name", declares(NameCategory.RAIL_TRACK))
+                    .req("points", new Arr(refers(NameCategory.NODE), 2, ModelRails.MAX_POINTS, false))
+                    .opt("closed", bool())
+                    .opt("sections", new Arr(obj()
+                            .req("name", declares(NameCategory.RAIL_SECTION))
+                            .req("from", refers(NameCategory.NODE))
+                            .req("to", refers(NameCategory.NODE))
+                            .req("kind", oneOf(ModelRails.KINDS.toArray(String[]::new)))
+                            .req("speed", new Num(0, ModelRails.MAX_SPEED, false, false))
+                            .req("force", new Num(0, ModelRails.MAX_FORCE, true, false))
+                            .opt("command", new Text(new TextRule.Source(version)))
+                            .build(), 1, ModelRails.MAX_SECTIONS, true))
+                    .build(), 1, ModelRails.MAX_TRACKS, true));
+            root.opt("rail_switches", new Arr(obj()
+                    .req("name", declares(NameCategory.RAIL_SWITCH))
+                    .req("track", refers(NameCategory.RAIL_TRACK))
+                    .req("end", oneOf("start", "end"))
+                    .req("branches", new Arr(refers(NameCategory.RAIL_TRACK), 2, ModelRails.MAX_BRANCHES, false))
+                    .opt("command", new Text(new TextRule.Source(version)))
+                    .build(), 1, ModelRails.MAX_SWITCHES, true));
         }
         if (version >= 7) {
             // ADR-178 Q5 : une assembly qui ne porte pas ce qui se pose sur elle (une porte de hangar) ; la collision reste.
@@ -409,6 +466,77 @@ final class SchemaOne {
                         .opt("parked", oneOf("upright", "free"))
                         .opt("rider_pitch_torque", new Num(0, VehicleSpec.BALANCE_MAX_TORQUE, false, false))
                         .build());
+            }
+            if (version >= DefinitionRegistry.SCHEMA_SEVENTEEN) {
+                // ADR-217 D1, D4 : huit chenilles au plus, chacune sur ses nodes, et leur direction ; qu'elles soient sur
+                // un véhicule se juge avec la definition (Tracks.check). Le tracé et la bande dessinés viennent avec le
+                // rendu (tranche 4).
+                SchemaNode positive = new Num(0, Tracks.MAX_TORQUE, true, false);
+                SchemaNode roller = obj()
+                        .req("node", refers(NameCategory.NODE))
+                        .req("radius", new Num(0, 16, true, false))
+                        .build();
+                vehicle.opt("tracks", obj()
+                        .opt("steering", obj()
+                                .req("mode", oneOf("differential", "clutch_brake"))
+                                .req("max_torque", new Num(0, Tracks.MAX_TORQUE, false, false))
+                                .opt("pivot", bool())
+                                .opt("pivot_speed", new Num(0, 100, false, false))
+                                .build())
+                        .req("list", new Arr(obj()
+                                .req("name", declares(NameCategory.TRACK))
+                                // Obligatoires tous trois, jugés par Tracks.check : le générateur du builder n'écrit un
+                                // objet ou une liste d'objets que facultatif.
+                                .opt("sprocket", roller)
+                                .opt("idler", roller)
+                                .opt("road_wheels", new Arr(obj()
+                                        .req("node", refers(NameCategory.NODE))
+                                        .req("radius", new Num(0, 16, true, false))
+                                        .opt("suspension", obj()
+                                                .opt("rest_length", number())
+                                                .opt("max_travel", number())
+                                                .opt("stiffness", number())
+                                                .opt("damping_compression", number())
+                                                .opt("damping_rebound", number())
+                                                .opt("max_force", number())
+                                                .opt("anti_roll", number())
+                                                .build())
+                                        .build(), 2, Tracks.MAX_ROAD_WHEELS, false))
+                                .req("inertia", positive)
+                                .opt("tire", id())
+                                .opt("samples_per_gap", new Num(0, Tracks.MAX_SAMPLES_PER_GAP, false, false))
+                                .opt("driven", bool())
+                                .build(), 1, Tracks.MAX, false))
+                        .build());
+                // ADR-218 D3, D5, D6 : les bogies d'un véhicule sur rails, et ce que les rails motorisés de Minecraft lui
+                // font. La retenue n'a pas de défaut (Q1) ; le bout de voie suit la retenue ; la rupture, le rapport et le
+                // boudin aussi. Qu'une retenue gravity n'ait pas de break_force se juge avec la definition entière
+                // (VehicleSpec.checkRail).
+                SchemaNode reach = new Num(-VehicleSpec.RAIL_MAX_REACH, VehicleSpec.RAIL_MAX_REACH, false, false);
+                vehicle.opt("rail", obj()
+                        .req("bogies", new Arr(obj()
+                                .req("name", declares(NameCategory.BOGIE))
+                                .req("node", refers(NameCategory.NODE))
+                                .req("axles", new Arr(reach, 1, VehicleSpec.RAIL_MAX_AXLES, false))
+                                .req("height", new Num(0, VehicleSpec.RAIL_MAX_REACH, false, false))
+                                .req("retention", oneOf("captive", "gravity"))
+                                .opt("end", oneOf("buffer", "open"))
+                                .opt("break_force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, false, false))
+                                .opt("derail_ratio", new Num(0, VehicleSpec.RAIL_MAX_DERAIL_RATIO, true, false))
+                                .opt("flange", new Num(0, VehicleSpec.RAIL_MAX_REACH, true, false))
+                                .build(), 1, VehicleSpec.RAIL_MAX_BOGIES, true))
+                        .opt("powered_rail", obj()
+                                .req("on", obj()
+                                        .req("speed", new Num(0, VehicleSpec.RAIL_MAX_SPEED, false, false))
+                                        .req("force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, false, false))
+                                        .build())
+                                .req("off", obj()
+                                        .req("force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, false, false))
+                                        .build())
+                                .build())
+                        .build());
+                // ADR-219 D1 : les pattes d'un marcheur.
+                vehicle.opt("legs", legs());
             }
             root.opt("vehicle", vehicle.build());
         }
@@ -934,6 +1062,44 @@ final class SchemaOne {
                     .opt("pose_variable", refers(NameCategory.VARIABLE));
         }
         return occupant.build();
+    }
+
+    /**
+     * ADR-219 D1 : les pattes d'un marcheur, leurs allures, leur soutien et leur équilibre. Qu'un véhicule les porte,
+     * qu'un {@code bend} ne soit pas nul et qu'une phase reste sous 1 se jugent avec la definition entière
+     * (VehicleSpec.checkLegs).
+     */
+    private static SchemaNode legs() {
+        return obj()
+                .req("list", new Arr(obj()
+                        .req("name", declares(NameCategory.LEG))
+                        .req("chain", new Arr(refers(NameCategory.NODE), VehicleSpec.LEG_MIN_NODES,
+                                VehicleSpec.LEG_MAX_NODES, false))
+                        .req("bend", vec3())
+                        .req("stance", pair())
+                        .req("step_height", new Num(0, VehicleSpec.LEG_MAX_STEP_HEIGHT, true, false))
+                        .build(), 1, VehicleSpec.MAX_LEGS, true))
+                .opt("gaits", cap(obj()
+                        .req("name", declares(NameCategory.GAIT))
+                        .req("max_speed", new Num(0, VehicleSpec.GAIT_MAX_SPEED, false, false))
+                        .req("period", new Num(0, VehicleSpec.GAIT_MAX_PERIOD, true, false))
+                        .req("duty", fraction())
+                        .req("lift", new Num(0, VehicleSpec.GAIT_MAX_LIFT, false, false))
+                        .opt("phase", new Dict(new TextRule.Refers(NameCategory.LEG), fraction(), VehicleSpec.MAX_LEGS))
+                        .build(), VehicleSpec.MAX_GAITS))
+                .req("support", obj()
+                        .req("stiffness", new Num(0, VehicleSpec.SUPPORT_MAX_STIFFNESS, true, false))
+                        .req("damping", new Num(0, VehicleSpec.SUPPORT_MAX_DAMPING, false, false))
+                        .build())
+                .opt("turn_rate", new Num(0, VehicleSpec.LEGS_MAX_TURN_RATE, false, false))
+                .opt("edge", oneOf("stop", "walk"))
+                .opt("balance", obj()
+                        .req("response", new Num(0, VehicleSpec.BALANCE_MAX_RESPONSE, true, false))
+                        .req("damping", new Num(0, VehicleSpec.BALANCE_MAX_DAMPING, false, false))
+                        .req("max_torque", new Num(0, VehicleSpec.BALANCE_MAX_TORQUE, false, false))
+                        .req("fall_angle", new Num(0, Math.PI / 2, true, false))
+                        .build())
+                .build();
     }
 
     /**

@@ -115,6 +115,19 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private List<dev.axion.definition.JointMotors.Motor> commandedMotors = List.of();
     private Definition commandedDefinition;
 
+    /** Les charges portées de la definition lue, et cette definition (ADR-217 D7). */
+    private List<dev.axion.definition.Loads.Load> declaredLoads = List.of();
+    private Definition loadsDefinition;
+
+    /**
+     * La masse que l'API tient sur chaque charge, par nom, en kg (serveur, ADR-217 D7) ; gardée par nom, celle d'une
+     * charge que la definition ne déclare plus comprise.
+     */
+    private final Map<String, Double> heldLoads = new java.util.TreeMap<>();
+
+    /** Le niveau de chaque charge au dernier calcul, dans l'ordre de la definition (serveur). */
+    private double[] loadLevels = new double[0];
+
     /** Compression publiée de chaque roue (serveur, ADR-159 D9), en fraction du débattement. */
     private float[] wheelCompression = new float[0];
 
@@ -175,6 +188,179 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private long fillTick = Long.MIN_VALUE;
     /** Vrai tant que le natif n'a pas reçu l'énergie que Java tient ({@code SET_ENERGY}). */
     private boolean energyPending;
+
+    /** Le dernier rapport du natif sur chaque bogie, au rang de la definition (serveur, ADR-218 D10) ; vide sans. */
+    private dev.axion.physics.BogieReport[] bogieReports = new dev.axion.physics.BogieReport[0];
+
+    /**
+     * Retient ce que le natif a rapporté d'un bogie (serveur, thread autoritatif, ADR-218 D10).
+     *
+     * @param report le rapport
+     */
+    void setBogieState(dev.axion.physics.BogieReport report) {
+        AuthoritativeThread.require();
+        int index = report.index();
+        if (index < 0 || index >= dev.axion.render.Motion.MAX_BOGIES) {
+            return;
+        }
+        if (index >= bogieReports.length) {
+            bogieReports = java.util.Arrays.copyOf(bogieReports, index + 1);
+        }
+        bogieReports[index] = report;
+    }
+
+    /** Ce que l'API a demandé aux bogies pour le prochain pas (ADR-218 D10) : 0 rien, 1 poser, 2 dérailler. */
+    private int railRequest;
+
+    /**
+     * Demande au natif de poser les bogies sur la voie, ou de les faire dérailler, au prochain pas (serveur, ADR-218 D10).
+     *
+     * @param place vrai pour poser, faux pour dérailler
+     */
+    void requestRail(boolean place) {
+        AuthoritativeThread.require();
+        railRequest = place ? 1 : 2;
+    }
+
+    /** {@return la demande faite aux bogies (0 rien, 1 poser, 2 dérailler), et l'oublie} */
+    int takeRailRequest() {
+        int due = railRequest;
+        railRequest = 0;
+        return due;
+    }
+
+    /** Les voies que la definition porte (ADR-218 D2, tranche 3), lues pour {@link #railDefinition}. */
+    private dev.axion.definition.ModelRails modelRails = dev.axion.definition.ModelRails.NONE;
+    private Definition railDefinition;
+    /** Ce que l'API a réglé des sections et des aiguillages sans commande, par nom ; gardé par la sauvegarde. */
+    private final Map<String, Boolean> railSections = new java.util.TreeMap<>();
+    private final Map<String, Integer> railSwitches = new java.util.TreeMap<>();
+    /** La clé de ces réglages dans l'état gardé. */
+    private static final String RAIL_CONTROLS = "axion:rail_controls";
+
+    /** {@return les voies que la definition porte (ADR-218 D2)} */
+    public dev.axion.definition.ModelRails modelRails() {
+        Definition definition = document();
+        if (definition != railDefinition) {
+            railDefinition = definition;
+            modelRails = definition == null ? dev.axion.definition.ModelRails.NONE
+                    : dev.axion.definition.ModelRails.of(definition.root());
+        }
+        return modelRails;
+    }
+
+    /**
+     * {@return la géométrie d'une voie de la definition : le corps qui la porte et ses bouts à son repère, ou
+     * {@code null}} si l'assembly n'est pas compilée, qu'un point manque à l'asset ou que ses points ne sont pas sur un
+     * même corps.
+     *
+     * @param track la voie
+     */
+    public dev.axion.definition.ModelRails.Geometry railGeometry(dev.axion.definition.ModelRails.Track track) {
+        DefinitionCompiler.Summary summary = summaryHeld();
+        if (summary == null) {
+            return null;
+        }
+        dev.axion.asset.Anatomy anatomy = summary.anatomy();
+        List<String> names = AxionEntities.nodeNames(definitionId).orElse(List.of());
+        return dev.axion.definition.ModelRails.geometry(track, names, anatomy::body, anatomy::translation,
+                anatomy::rotation);
+    }
+
+    /**
+     * Règle une section sans commande (ADR-218 D10) ; elle tient jusqu'au réglage suivant, sauvegarde comprise.
+     *
+     * @param name son nom
+     * @param on en marche
+     * @return faux si la definition n'a pas de section de ce nom, ou qu'une source la commande
+     */
+    public boolean setRailSection(String name, boolean on) {
+        AuthoritativeThread.require();
+        for (dev.axion.definition.ModelRails.Track track : modelRails().tracks()) {
+            for (dev.axion.definition.ModelRails.Section section : track.sections()) {
+                if (section.name().equals(name)) {
+                    if (section.command() != null) {
+                        return false;
+                    }
+                    railSections.put(name, on);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Règle un aiguillage sans commande (ADR-218 D10).
+     *
+     * @param name son nom
+     * @param branch le rang de sa branche
+     * @return faux si la definition n'a pas d'aiguillage de ce nom, qu'une source le commande, ou que le rang est hors
+     *     de ses branches
+     */
+    public boolean setRailSwitch(String name, int branch) {
+        AuthoritativeThread.require();
+        for (dev.axion.definition.ModelRails.Switch declared : modelRails().switches()) {
+            if (declared.name().equals(name)) {
+                if (declared.command() != null || branch < 0 || branch >= declared.branches().size()) {
+                    return false;
+                }
+                railSwitches.put(name, branch);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@return une section est-elle en marche} : sa commande au-dessus de 0,5 ; sans commande, ce que l'API a réglé, en
+     * marche sinon.
+     *
+     * @param section la section
+     * @param sources les sources de l'assembly
+     */
+    public boolean railSectionActive(dev.axion.definition.ModelRails.Section section,
+            java.util.function.ToDoubleFunction<String> sources) {
+        if (section.command() == null) {
+            return railSections.getOrDefault(section.name(), true);
+        }
+        return dev.axion.definition.ModelRails.active(sources.applyAsDouble(section.command()));
+    }
+
+    /**
+     * {@return le rang de la branche d'un aiguillage} : sa commande arrondie et bornée ; sans commande, ce que l'API a
+     * réglé, la première sinon.
+     *
+     * @param declared l'aiguillage
+     * @param sources les sources de l'assembly
+     */
+    public int railSwitchBranch(dev.axion.definition.ModelRails.Switch declared,
+            java.util.function.ToDoubleFunction<String> sources) {
+        if (declared.command() == null) {
+            return railSwitches.getOrDefault(declared.name(), 0);
+        }
+        return dev.axion.definition.ModelRails.branch(sources.applyAsDouble(declared.command()),
+                declared.branches().size());
+    }
+
+    /** {@return les noms des bogies que la definition déclare, dans leur ordre (ADR-218 D3)} */
+    public java.util.List<String> bogieNames() {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        if (document() != null && document().root().get("vehicle") instanceof com.google.gson.JsonObject vehicle
+                && vehicle.get("rail") instanceof com.google.gson.JsonObject rail
+                && rail.get("bogies") instanceof com.google.gson.JsonArray bogies) {
+            for (com.google.gson.JsonElement bogie : bogies) {
+                names.add(bogie instanceof com.google.gson.JsonObject declared && declared.get("name") != null
+                        ? declared.get("name").getAsString() : null);
+            }
+        }
+        return names;
+    }
+
+    /** {@return le dernier rapport du natif sur chaque bogie, au rang de la definition ; un rang sans rapport est nul} */
+    public java.util.List<dev.axion.physics.BogieReport> bogieReports() {
+        return java.util.Collections.unmodifiableList(java.util.Arrays.asList(bogieReports.clone()));
+    }
 
     /** {@return le dernier rapport du natif sur le motopropulseur, ou {@code null} tant qu'il n'en a pas envoyé} */
     VehicleReport vehicleReport() {
@@ -434,6 +620,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private boolean showingPredicted;
     /** La dernière pose prédite affichée, d'où part le retour à l'interpolation. */
     private Interpolation.Pose lastPredictedPose;
+    /** Les pattes du dernier pas prédit et de celui d'avant (client, ADR-219 D8) ; vides sans. */
+    private List<dev.axion.net.LegsMessage.Leg> predictedLegs = List.of();
+    private List<dev.axion.net.LegsMessage.Leg> predictedLegsBefore = List.of();
+    /** Les pattes que le serveur a envoyées (client, ADR-219 D8). */
+    private final dev.axion.net.LegTrack legTrack = new dev.axion.net.LegTrack();
+    /** Les pattes du dernier tick éveillé (serveur, ADR-219 D5). */
+    private List<dev.axion.net.LegsMessage.Leg> legStates = List.of();
+    /** La chaîne de chaque patte, et la definition tenue dont elle vient. */
+    private List<dev.axion.render.LegPoses.Chain> legChains = List.of();
+    private dev.axion.definition.HeldDefinition legChainsOf;
 
     private RenderClock clock;
 
@@ -516,6 +712,191 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
     }
 
+    /** {@return les charges portées de la definition que l'instance lit (ADR-217 D7) ; vide sans definition} */
+    List<dev.axion.definition.Loads.Load> declaredLoads() {
+        Definition definition = document();
+        if (definition != loadsDefinition) {
+            loadsDefinition = definition;
+            declaredLoads = definition == null ? List.of() : dev.axion.definition.Loads.of(definition.root());
+            loadLevels = new double[declaredLoads.size()];
+        }
+        return declaredLoads;
+    }
+
+    /** {@return le rang de la charge de ce nom} @throws IllegalArgumentException si la definition ne la déclare pas */
+    private int loadRank(String name) {
+        List<dev.axion.definition.Loads.Load> loads = declaredLoads();
+        for (int rank = 0; rank < loads.size(); rank++) {
+            if (loads.get(rank).name().equals(name)) {
+                return rank;
+            }
+        }
+        throw new IllegalArgumentException("charge « " + name + " » : la definition " + definitionId
+                + " n'en déclare aucune");
+    }
+
+    /** {@return les noms des charges de la definition, dans son ordre (ADR-217 D7)} */
+    public List<String> loadNames() {
+        return declaredLoads().stream().map(dev.axion.definition.Loads.Load::name).toList();
+    }
+
+    /**
+     * {@return la masse que porte une charge, en kg : celle que l'API tient, sinon celle que sa source a donnée au dernier
+     * tick (ADR-217 D7)}
+     *
+     * @param name son nom
+     * @throws IllegalArgumentException si la definition ne la déclare pas
+     */
+    public double loadMass(String name) {
+        int rank = loadRank(name);
+        dev.axion.definition.Loads.Load load = declaredLoads.get(rank);
+        Double held = heldLoads.get(name);
+        double max = effectiveMaxMass(load);
+        return held != null ? Math.min(held, max) : loadLevels[rank] * max;
+    }
+
+    /**
+     * {@return la masse d'une charge au niveau 1, en kg}
+     *
+     * @param name son nom
+     * @throws IllegalArgumentException si la definition ne la déclare pas
+     */
+    public double loadMaxMass(String name) {
+        return effectiveMaxMass(declaredLoads().get(loadRank(name)));
+    }
+
+    /** {@return la masse pleine d'une charge : son paramètre {@code load.<nom>.max_mass} réglé, sinon la definition} */
+    private double effectiveMaxMass(dev.axion.definition.Loads.Load load) {
+        dev.axion.entity.AssemblyParameters tuned = parameters();
+        if (tuned != null) {
+            int index = tuned.tuning().indexOf(dev.axion.api.assembly.Parameters.loadMaxMass(load.name()));
+            if (index >= 0) {
+                return tuned.value(index);
+            }
+        }
+        return load.maxMass();
+    }
+
+    /**
+     * Pose la masse d'une charge, qui l'emporte sur sa source jusqu'à {@link #releaseLoad} (ADR-217 D7).
+     *
+     * @param name son nom
+     * @param kilograms de 0 à {@code max_mass}
+     * @throws IllegalArgumentException si la definition ne la déclare pas, ou une masse non finie ou hors bornes : refusée,
+     *     jamais tronquée
+     */
+    public void setLoad(String name, double kilograms) {
+        double max = loadMaxMass(name);
+        if (!(kilograms >= 0.0 && kilograms <= max)) {
+            throw new IllegalArgumentException("charge « " + name + " » : " + kilograms + " kg hors de [0, " + max
+                    + "] (max_mass)");
+        }
+        heldLoads.put(name, kilograms);
+    }
+
+    /**
+     * Rend une charge à sa source (ADR-217 D7).
+     *
+     * @param name son nom
+     * @return vrai si l'API la tenait
+     * @throws IllegalArgumentException si la definition ne la déclare pas
+     */
+    public boolean releaseLoad(String name) {
+        loadRank(name);
+        return heldLoads.remove(name) != null;
+    }
+
+    /**
+     * {@return les charges que le corps doit porter à ce tick, celles de masse nulle omises ; {@code null} sans
+     * definition compilée} Le niveau de chacune vient de l'API, sinon de sa source (ADR-217 D7) ; sa masse est annoncée aux
+     * joueurs qui suivent l'assembly, que leur monde prédit et leurs sources lisent.
+     *
+     * @param ignored reçoit le nom de chaque source illisible
+     */
+    List<dev.axion.physics.SimCommandStream.Load> loadEntries(java.util.function.Consumer<String> ignored) {
+        AuthoritativeThread.require();
+        List<dev.axion.definition.Loads.Load> loads = declaredLoads();
+        if (loads.isEmpty()) {
+            return List.of();
+        }
+        java.util.function.ToDoubleFunction<String> sources = null;
+        float[] masses = new float[loads.size()];
+        for (int rank = 0; rank < loads.size(); rank++) {
+            dev.axion.definition.Loads.Load load = loads.get(rank);
+            Double held = heldLoads.get(load.name());
+            double max = effectiveMaxMass(load);
+            if (held != null) {
+                loadLevels[rank] = max > 0.0 ? Math.min(held, max) / max : 0.0;
+            } else if (load.command() != null) {
+                if (sources == null) {
+                    sources = sources();
+                }
+                loadLevels[rank] = dev.axion.definition.Loads.level(load, loadLevels[rank], sources, ignored);
+            } else {
+                loadLevels[rank] = 0.0;
+            }
+            masses[rank] = (float) (loadLevels[rank] * max);
+        }
+        if (!java.util.Arrays.equals(masses, announcedLoadMasses())) {
+            CompoundTag tag = new CompoundTag();
+            int[] bits = new int[masses.length];
+            for (int rank = 0; rank < masses.length; rank++) {
+                bits[rank] = Float.floatToIntBits(masses[rank]);
+            }
+            tag.putIntArray(LOAD_MASSES_KEY, bits);
+            entityData.set(LOAD_MASSES, tag);
+        }
+        return loadEntriesOf(masses);
+    }
+
+    /**
+     * {@return la masse de chaque charge, en kg, dans l'ordre de la definition, telle que le serveur l'a annoncée en
+     * dernier (ADR-217 D7) ; vide avant}
+     */
+    public float[] announcedLoadMasses() {
+        int[] bits = entityData.get(LOAD_MASSES).getIntArray(LOAD_MASSES_KEY);
+        float[] masses = new float[bits.length];
+        for (int rank = 0; rank < bits.length; rank++) {
+            masses[rank] = Float.intBitsToFloat(bits[rank]);
+        }
+        return masses;
+    }
+
+    /**
+     * {@return les charges que portent ces masses, celles de masse nulle omises, dans le repère du corps qui porte
+     * chaque node ; {@code null} sans definition compilée} Au serveur comme au monde prédit d'un client (ADR-217 D7) : le
+     * niveau d'une charge, qui déplace son centre, est sa masse sur sa masse pleine.
+     *
+     * @param masses la masse de chaque charge, en kg, dans l'ordre de la definition
+     */
+    public List<dev.axion.physics.SimCommandStream.Load> loadEntriesOf(float[] masses) {
+        List<dev.axion.definition.Loads.Load> loads = declaredLoads();
+        DefinitionCompiler.Summary summary = summaryHeld();
+        if (loads.isEmpty()) {
+            return List.of();
+        }
+        if (summary == null) {
+            return null;
+        }
+        List<dev.axion.definition.Loads.Mount> mounts =
+                dev.axion.definition.Loads.mounts(loadsDefinition.root(), summary.nodes(), summary.anatomy());
+        List<dev.axion.physics.SimCommandStream.Load> entries = new ArrayList<>();
+        for (int rank = 0; rank < loads.size() && rank < masses.length; rank++) {
+            dev.axion.definition.Loads.Load load = loads.get(rank);
+            dev.axion.definition.Loads.Mount mount = mounts.get(rank);
+            float mass = masses[rank];
+            double max = effectiveMaxMass(load);
+            if (mount == null || !(mass > 0f) || !(max > 0.0)) {
+                continue;
+            }
+            double level = Math.min(1.0, mass / max);
+            entries.add(new dev.axion.physics.SimCommandStream.Load(mount.body(), mass,
+                    dev.axion.definition.Loads.center(mount.translation(), mount.rotation(), load.shift(), level),
+                    mount.rotation(), load.size()));
+        }
+        return entries;
+    }
+
     /** {@return les moteurs commandés de la definition que l'instance lit (ADR-216 D1) ; vide sans definition} */
     List<dev.axion.definition.JointMotors.Motor> commandedMotors() {
         Definition definition = document();
@@ -564,6 +945,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** Le réglage de dessin de l'instance : posé au serveur, annoncé au client. */
     private InstanceView view = InstanceView.NONE;
+
+    /**
+     * La masse de chaque charge portée, en kg, dans l'ordre de la definition (ADR-217 D7), sous la clé
+     * {@link #LOAD_MASSES_KEY} en bits de {@code float} : posée au serveur, annoncée au client, dont le monde prédit et les
+     * sources la lisent.
+     */
+    private static final EntityDataAccessor<CompoundTag> LOAD_MASSES =
+            SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.COMPOUND_TAG);
+
+    /** Clé des masses dans {@link #LOAD_MASSES}. */
+    private static final String LOAD_MASSES_KEY = "m";
 
     /** La vitesse maximale effective de l'instance, en m/s (ADR-211 D7) : posée au serveur, annoncée au client. */
     private static final EntityDataAccessor<Float> SPEED_LIMIT =
@@ -678,6 +1070,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         entityData.define(RENDER_DISTANCE, InstanceView.NONE.distanceData());
         entityData.define(LOD_BIAS, InstanceView.NONE.biasData());
         entityData.define(SPEED_LIMIT, (float) dev.axion.api.physics.SpeedLimit.DEFAULT);
+        entityData.define(LOAD_MASSES, new CompoundTag());
     }
 
     @Override
@@ -2488,7 +2881,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 .withParameters(() -> ProceduralTracks.ParameterValues.of(parameters()))
                 .withMotion(() -> serverMotion().withEnvironment(environmentHere(), environmentTick())
                         .withBalance(vehicleReport,
-                        document() != null && dev.axion.render.Motion.balanceDeclared(document().root())),
+                        document() != null && dev.axion.render.Motion.balanceDeclared(document().root()))
+                        .withLoads(announcedLoadMasses())
+                        .withBogies(bogieReports()),
                         java.util.Map.of())
                 .withGazes(gazes());
     }
@@ -5917,6 +6312,74 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     public void predictWith(dev.axion.net.PredictedTrack track) {
         predicted = track;
+        predictedLegs = List.of();
+        predictedLegsBefore = List.of();
+    }
+
+    /**
+     * Pose les pattes du dernier pas prédit (client, ADR-219 D8) : le véhicule prédit se dessine avec elles, entre le pas
+     * d'avant et celui-ci, comme sa pose. Un pas qui n'en rapporte pas — le marcheur dort — rend le dessin à celles du
+     * serveur.
+     *
+     * @param legs les pattes du pas
+     */
+    public void predictLegs(List<dev.axion.net.LegsMessage.Leg> legs) {
+        predictedLegsBefore = predictedLegs.isEmpty() ? legs : predictedLegs;
+        predictedLegs = legs;
+    }
+
+    /**
+     * Note les pattes que le serveur a envoyées (client, ADR-219 D8).
+     *
+     * @param serverTick le tick du serveur de leur snapshot
+     * @param legs les pattes
+     */
+    public void receiveLegs(long serverTick, List<dev.axion.net.LegsMessage.Leg> legs) {
+        legTrack.add(serverTick, legs);
+    }
+
+    /**
+     * Retient les pattes que le natif a posées à ce tick (serveur, ADR-219 D5).
+     *
+     * @param legs toutes les pattes du marcheur ; copie
+     */
+    void setLegStates(List<dev.axion.net.LegsMessage.Leg> legs) {
+        AuthoritativeThread.require();
+        legStates = List.copyOf(legs);
+    }
+
+    /** {@return les pattes du dernier tick où le marcheur était éveillé (serveur), vide sans (ADR-219 D8)} */
+    public List<dev.axion.net.LegsMessage.Leg> legStates() {
+        return legStates;
+    }
+
+    /**
+     * {@return la pose des pistes procédurales augmentée de celle des pattes à cette image (client, ADR-219 D5) ; les
+     * pistes telles quelles sans pattes} Celles du monde prédit pour le véhicule que le joueur local prédit, sinon celles
+     * du serveur, interpolées au tick de rendu.
+     *
+     * @param tracks la pose des pistes, ou {@code null}
+     * @param renderTick le tick de rendu de l'image, fraction comprise
+     * @param partialTick la fraction du tick écoulée, entre les deux pas prédits
+     */
+    public dev.axion.render.ProceduralTracks.Pose legPose(dev.axion.render.ProceduralTracks.Pose tracks,
+            double renderTick, float partialTick) {
+        List<dev.axion.net.LegsMessage.Leg> legs = predicted != null && predicted.started() && !predictedLegs.isEmpty()
+                ? dev.axion.net.LegTrack.between(predictedLegsBefore, predictedLegs, partialTick)
+                : legTrack.at(renderTick);
+        return legs.isEmpty() ? tracks : dev.axion.render.LegPoses.merge(tracks, legChains(), legs);
+    }
+
+    /** {@return la chaîne de chaque patte dans l'asset de la definition tenue (ADR-219 D5), vide sans} */
+    private List<dev.axion.render.LegPoses.Chain> legChains() {
+        dev.axion.definition.HeldDefinition tenue = held();
+        if (tenue != legChainsOf) {
+            legChainsOf = tenue;
+            legChains = tenue == null || tenue.summary() == null ? List.of()
+                    : dev.axion.render.LegPoses.chains(tenue.definition().root(), tenue.nodeNames(),
+                            tenue.summary().anatomy());
+        }
+        return legChains;
     }
 
     /**
@@ -6015,6 +6478,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // R-1710 : un schéma antérieur se migre par une fonction explicite avant d'être lu.
         stored = AssemblyTags.migrate(AssemblyTags.extract(tag));
         simulated = false;
+        railSections.clear();
+        railSwitches.clear();
+        if (stored.get(RAIL_CONTROLS) instanceof CompoundTag controls) {
+            for (String key : controls.getAllKeys()) {
+                if (key.startsWith("section:")) {
+                    railSections.put(key.substring("section:".length()), controls.getBoolean(key));
+                } else if (key.startsWith("switch:")) {
+                    railSwitches.put(key.substring("switch:".length()), controls.getInt(key));
+                }
+            }
+        }
         loadedFromSave = true;
         AssemblyBinding binding = AssemblyBinding.resolve(
                 AssemblyTags.version(stored),
@@ -6058,6 +6532,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         energyPending = false;
         // ADR-204 D8 : le niveau de chaque propulseur direct, par nom.
         savedThrusters = AssemblyTags.thrusters(stored);
+        // ADR-217 D7 : la masse que l'API tenait sur chaque charge, par nom.
+        heldLoads.clear();
+        heldLoads.putAll(AssemblyTags.loads(stored));
         thrusterLevels = new float[0];
         thrusterThrust = new float[0];
         thrustersInit = false;
@@ -6169,6 +6646,15 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             stored.remove(AssemblyTags.FROZEN);
         }
         AssemblyTags.putFreezeCauses(stored, freezeCauses.list());
+        // ADR-218 D10 : les sections et les aiguillages que l'API a réglés.
+        if (railSections.isEmpty() && railSwitches.isEmpty()) {
+            stored.remove(RAIL_CONTROLS);
+        } else {
+            CompoundTag controls = new CompoundTag();
+            railSections.forEach((name, on) -> controls.putBoolean("section:" + name, on));
+            railSwitches.forEach((name, branch) -> controls.putInt("switch:" + name, branch));
+            stored.put(RAIL_CONTROLS, controls);
+        }
         // ADR-175 D3 : la révision et l'empreinte de la definition à laquelle cet état est écrit.
         if (!inert) {
             java.util.Optional.ofNullable(document()).ifPresent(bound -> AssemblyTags.putRevision(stored,
@@ -6213,6 +6699,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 }
             }
             AssemblyTags.putThrusters(stored, levels);
+        }
+        // ADR-217 D7 : la masse que l'API tient sur chaque charge, par nom ; celle d'une charge que la definition ne
+        // déclare plus reste.
+        if (!inert) {
+            AssemblyTags.putLoads(stored, heldLoads);
         }
         // ADR-176 D4 : l'usure des pneus, par nom de roue ; celle d'une roue que la definition ne déclare plus reste.
         initWear();

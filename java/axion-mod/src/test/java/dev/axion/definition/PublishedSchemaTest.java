@@ -395,6 +395,34 @@ class PublishedSchemaTest {
         assertFalse(SchemaExport.render(15).contains("\"poses\""), "le schéma 15 ne les connaît pas");
     }
 
+    @Test
+    @DisplayName("T-284 : docs/schema/definition-17.json est le rendu exact du schéma 17 (ADR-217, ADR-218, ADR-219)")
+    void schemaDixSeptPublieAJour() throws IOException {
+        Path file = property("axion.schema17.file");
+        String rendu = SchemaExport.render(17);
+
+        if (Boolean.getBoolean("axion.schema.update")) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, rendu, StandardCharsets.UTF_8);
+        }
+
+        assertTrue(Files.isReadable(file), () -> "schéma publié absent : " + file);
+        String publie = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
+        assertEquals(rendu, publie,
+                "le schéma 17 publié a divergé du validateur ; le régénérer avec :\n"
+                        + "  ./gradlew :axion-mod:test --tests dev.axion.definition.PublishedSchemaTest"
+                        + " -Daxion.schema.update=true");
+        JsonObject dixSept = JsonParser.parseString(rendu).getAsJsonObject().getAsJsonObject("properties");
+        JsonObject seize = JsonParser.parseString(SchemaExport.render(16)).getAsJsonObject()
+                .getAsJsonObject("properties");
+        assertTrue(dixSept.has("loads"), "le schéma 17 porte les charges");
+        assertFalse(seize.has("loads"), "le schéma 16 ne les connaît pas");
+        assertTrue(rendu.contains("\"powered_rail\""), "le schéma 17 porte les véhicules sur rails");
+        assertFalse(SchemaExport.render(16).contains("\"powered_rail\""), "le schéma 16 ne les connaît pas");
+        assertTrue(rendu.contains("\"legs\""), "le schéma 17 porte les pattes d'un marcheur");
+        assertFalse(SchemaExport.render(16).contains("\"legs\""), "le schéma 16 ne les connaît pas");
+    }
+
     private static JsonObject physique(String schema) {
         return JsonParser.parseString(schema).getAsJsonObject().getAsJsonObject("properties")
                 .getAsJsonObject("physics").getAsJsonObject("properties");

@@ -134,6 +134,7 @@ dependencies = [
  "ax-render-prep",
  "ax-scene",
  "ax-telemetry",
+ "ax-vehicle",
  "ciborium",
  "crossbeam-epoch",
  "jni",

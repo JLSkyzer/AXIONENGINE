@@ -67,6 +67,7 @@ class PublishedPersistenceSchemaTest {
         AssemblyTags.putEnergy(stored, java.util.Map.of("fuel", 12.5, "battery", 0.75));
         AssemblyTags.putWheels(stored, java.util.Map.of("roue_arriere_gauche", 0.5));
         AssemblyTags.putThrusters(stored, java.util.Map.of("tuyere", 0.75));
+        AssemblyTags.putLoads(stored, java.util.Map.of("godet", 400.0));
         AssemblyTags.putScale(stored, 0.5);
         AssemblyTags.putNodes(stored, java.util.Map.of("porte_d", new AssemblyTags.SavedNode(true, 2f,
                 new float[] {1f, 0f, 0f}, "porte_d_ouverte", List.of("ascenseur:porte"))), java.util.Set.of("porte_d"));

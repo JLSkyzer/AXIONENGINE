@@ -1,0 +1,604 @@
+//! Tests des chenilles au natif (ADR-217, tranche 2) : repos, pente, ligne droite, pivot, virages, glace, marche.
+
+use ax_math::{Quat, Vec3};
+use ax_model::dm::vehicle::{
+    transmission_kind, vehicle_flags, AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc,
+    EnergyDesc, EngineDesc, SteeringDesc, SuspensionDesc, TireCurve, TransmissionDesc, VehicleDesc,
+    VehicleInput, WheelDesc,
+};
+use ax_physics::{
+    BodyCollider, BodyId, BodyKind, CollisionGroups, ContactMaterial, Handle, PhysicsConfig,
+    PhysicsWorld, RoadWheel, Roller, Shape, TrackError, TrackSpec, TrackSteering,
+    TrackSteeringMode,
+};
+
+const TICK: f32 = 1.0 / 60.0;
+const ENGIN: Handle = Handle {
+    index: 1,
+    generation: 1,
+};
+/// La masse du châssis, en kg.
+const MASSE: f32 = 4000.0;
+/// Les demi-dimensions du châssis : son dessous est à 0,45 bloc du sol au repos.
+const DEMI: [f32; 3] = [1.2, 0.35, 2.2];
+/// Le centre des galets sous le centre du châssis, et leur rayon : le châssis repose à 0,8 bloc du sol.
+const GALET_Y: f32 = -0.55;
+const GALET_R: f32 = 0.25;
+const HAUTEUR: f32 = 0.8;
+
+fn monde() -> PhysicsWorld {
+    PhysicsWorld::new(PhysicsConfig::new(TICK, 4).expect("configuration valide"))
+}
+
+fn contact(friction: f32) -> ContactMaterial {
+    ContactMaterial {
+        friction,
+        ..ContactMaterial::default()
+    }
+}
+
+fn collider(half_extents: [f32; 3], density: f32, friction: f32) -> BodyCollider {
+    BodyCollider {
+        shape: Shape::Cuboid { half_extents },
+        density,
+        material: contact(friction),
+        translation: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+    }
+}
+
+/// Une dalle fixe de dessus à `y`, centrée en `(x, z)`, tournée de `rotation`.
+fn dalle(world: &mut PhysicsWorld, centre: Vec3, demi: [f32; 2], rotation: Quat, friction: f32) {
+    world
+        .add_assembly(
+            BodyKind::Static,
+            centre - rotation * Vec3::new(0.0, 0.5, 0.0),
+            rotation,
+            &[collider([demi[0], 0.5, demi[1]], 1000.0, friction)],
+        )
+        .expect("dalle");
+}
+
+fn courbe() -> TireCurve {
+    TireCurve {
+        peak_slip: 0.12,
+        peak_value: 1.0,
+        tail_slip: 0.5,
+        tail_value: 0.75,
+    }
+}
+
+fn suspension() -> SuspensionDesc {
+    SuspensionDesc {
+        rest_length: 0.3,
+        max_travel: 0.25,
+        stiffness: 30.0,
+        damping_compression: 2.3,
+        damping_rebound: 2.8,
+        max_force: 200_000.0,
+        anti_roll: 0.0,
+    }
+}
+
+fn pneu() -> WheelDesc {
+    WheelDesc {
+        node: 0,
+        flags: 0,
+        axle: 0xFFFF,
+        radius: GALET_R,
+        width: 0.5,
+        mass: 0.0,
+        suspension: suspension(),
+        mu_long: 1.0,
+        // Une bande d'acier glisse de côté plus qu'un pneu ne dérape : c'est ce qui la laisse pivoter.
+        mu_lat: 0.6,
+        long: courbe(),
+        lat: courbe(),
+        wear_rate: 0.0,
+        wear_grip_loss: 0.4,
+        wet_grip: 1.0,
+    }
+}
+
+/// Un engin sans roue : un moteur à couple plein dès l'arrêt, une boîte directe, des freins sur les barbotins.
+fn engin() -> VehicleDesc {
+    VehicleDesc {
+        flags: vehicle_flags::POWERTRAIN,
+        energy: EnergyDesc::NONE,
+        motors: Vec::new(),
+        generator: None,
+        thrusters: Vec::new(),
+        balance: None,
+        rail: None,
+        legs: None,
+        engine: EngineDesc {
+            idle_rpm: 800.0,
+            max_rpm: 9000.0,
+            inertia: 0.3,
+            braking_torque: 25.0,
+            starter_time: 0.0,
+        },
+        transmission: TransmissionDesc {
+            kind: transmission_kind::DIRECT,
+            final_drive: 10.0,
+            shift_time: 0.0,
+            auto_shift_up_rpm: 6200.0,
+            auto_shift_down_rpm: 2200.0,
+            efficiency: 0.95,
+        },
+        differential: DifferentialDesc {
+            kind: 0,
+            front_rear_split: 0.0,
+            lock: 0.0,
+        },
+        steering: SteeringDesc {
+            max_angle: 0.0,
+            speed: 3.0,
+            return_speed: 4.0,
+            speed_sensitivity: 0.0,
+            ackermann: 0.0,
+        },
+        brakes: BrakesDesc {
+            max_torque_front: 6000.0,
+            max_torque_rear: 6000.0,
+            handbrake_torque: 6000.0,
+            abs_slip_threshold: 0.15,
+        },
+        aero: AeroDesc {
+            drag_coefficient: 0.0,
+            frontal_area: 0.0,
+            downforce_front: 0.0,
+            downforce_rear: 0.0,
+        },
+        assists: AssistDesc {
+            traction_slip_threshold: 0.2,
+            stability_yaw_tolerance: 0.15,
+        },
+        wheels: Vec::new(),
+        torque_curve: vec![[0.0, 600.0], [3000.0, 600.0], [9000.0, 200.0]],
+        gears: Vec::new(),
+        surfaces: Vec::new(),
+    }
+}
+
+/// Une chenille à cinq galets, du côté `x`, le barbotin à l'arrière, le tendeur devant, plus haut que les galets et
+/// devant le châssis.
+fn chenille(x: f32, rampes: bool) -> TrackSpec {
+    TrackSpec {
+        body: 0,
+        sprocket: Roller {
+            center: Vec3::new(x, -0.35, 2.4),
+            radius: 0.3,
+        },
+        idler: Roller {
+            center: Vec3::new(x, -0.35, -2.4),
+            radius: 0.3,
+        },
+        road_wheels: [-1.6, -0.8, 0.0, 0.8, 1.6]
+            .iter()
+            .map(|&z| RoadWheel {
+                center: Vec3::new(x, GALET_Y, z),
+                radius: GALET_R,
+                suspension: suspension(),
+            })
+            .collect(),
+        samples_per_gap: 1,
+        ramps: rampes,
+        inertia: 20.0,
+        tire: pneu(),
+        driven: true,
+    }
+}
+
+fn direction(mode: TrackSteeringMode) -> TrackSteering {
+    TrackSteering {
+        mode,
+        max_torque: 6000.0,
+        pivot: true,
+        pivot_speed: 1.0,
+    }
+}
+
+/// Un engin à deux chenilles posé à `position`, tourné de `rotation`.
+fn poser(
+    world: &mut PhysicsWorld,
+    position: Vec3,
+    rotation: Quat,
+    desc: VehicleDesc,
+    mode: TrackSteeringMode,
+    rampes: bool,
+) -> BodyId {
+    let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+    let chassis = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            position,
+            rotation,
+            &[collider(DEMI, MASSE / volume, 0.5)],
+        )
+        .expect("châssis");
+    world.attach_vehicle(ENGIN, &[chassis], desc, &[], &[], &[], CollisionGroups::ALL);
+    world
+        .attach_tracks(
+            ENGIN,
+            vec![chenille(-1.0, rampes), chenille(1.0, rampes)],
+            direction(mode),
+        )
+        .expect("chenilles");
+    chassis
+}
+
+fn avancer(world: &mut PhysicsWorld, secondes: f32) {
+    for _ in 0..(secondes / TICK).round() as u32 {
+        world.advance(TICK);
+    }
+}
+
+fn conduire(world: &mut PhysicsWorld, throttle: f32, steer: f32) {
+    let entree = VehicleInput {
+        throttle,
+        steer,
+        ..VehicleInput::NONE
+    };
+    assert_eq!(world.set_vehicle_input(ENGIN, &entree, true), Some(false));
+}
+
+/// Le cap, en radians : l'angle de l'avant (-Z) autour de +Y, positif à gauche.
+fn cap(world: &PhysicsWorld, v: BodyId) -> f32 {
+    let avant = world.pose(v).expect("pose").rotation * Vec3::NEG_Z;
+    (-avant.x).atan2(-avant.z)
+}
+
+/// Un engin sur un sol plat d'adhérence `friction`, posé à l'équilibre, le conducteur assis.
+fn sur_le_plat(
+    desc: VehicleDesc,
+    mode: TrackSteeringMode,
+    friction: f32,
+) -> (PhysicsWorld, BodyId) {
+    let mut world = monde();
+    dalle(
+        &mut world,
+        Vec3::ZERO,
+        [200.0, 200.0],
+        Quat::IDENTITY,
+        friction,
+    );
+    let v = poser(
+        &mut world,
+        Vec3::new(0.0, HAUTEUR, 0.0),
+        Quat::IDENTITY,
+        desc,
+        mode,
+        true,
+    );
+    conduire(&mut world, 0.0, 0.0);
+    avancer(&mut world, 1.0);
+    (world, v)
+}
+
+#[test]
+fn adr217_d2_au_repos_il_tient_sa_hauteur_sans_deriver() {
+    // R-1060 : chaque échantillon de sol à la compression g / k, comme une roue ; le châssis à sa hauteur posée.
+    let mut world = monde();
+    dalle(&mut world, Vec3::ZERO, [20.0, 20.0], Quat::IDENTITY, 0.8);
+    let v = poser(
+        &mut world,
+        Vec3::new(0.0, HAUTEUR + 0.2, 0.0),
+        Quat::IDENTITY,
+        engin(),
+        TrackSteeringMode::Differential,
+        true,
+    );
+    avancer(&mut world, 3.0);
+    let a = world.pose(v).expect("pose").translation;
+    assert!(
+        (a.y - HAUTEUR).abs() < 0.03,
+        "hauteur {} au lieu de {HAUTEUR}",
+        a.y
+    );
+    assert!(a.x.abs() < 1e-3 && a.z.abs() < 1e-3, "dérive {a:?}");
+    let etats = world.vehicle_tracks(ENGIN).expect("chenilles");
+    assert_eq!(etats.len(), 2);
+    let sol = &etats[0].loads[..etats[0].ground_samples];
+    assert_eq!(
+        sol.len(),
+        9,
+        "cinq galets et un échantillon entre chaque paire"
+    );
+    let total: f32 = etats.iter().flat_map(|e| e.loads.iter()).sum();
+    assert!(
+        (total - MASSE * 9.81).abs() < 0.05 * MASSE * 9.81,
+        "les échantillons portent le poids : {total} N"
+    );
+    assert!(
+        etats[0].loads[etats[0].ground_samples..]
+            .iter()
+            .all(|l| *l == 0.0),
+        "au plat, les rampes ne touchent pas"
+    );
+    avancer(&mut world, 5.0);
+    let b = world.pose(v).expect("pose").translation;
+    assert!((a - b).length() < 0.005, "rampement {a:?} -> {b:?}");
+}
+
+#[test]
+fn adr217_d3_en_pente_frein_serre_il_ne_rampe_pas() {
+    // Sans conducteur, le frein de stationnement serre les barbotins : sur 15°, l'engin tient.
+    let mut world = monde();
+    let pente = Quat::from_rotation_x(15f32.to_radians());
+    dalle(&mut world, Vec3::ZERO, [20.0, 20.0], pente, 0.9);
+    let v = poser(
+        &mut world,
+        pente * Vec3::new(0.0, HAUTEUR, 0.0),
+        pente,
+        engin(),
+        TrackSteeringMode::Differential,
+        true,
+    );
+    avancer(&mut world, 3.0);
+    let a = world.pose(v).expect("pose").translation;
+    avancer(&mut world, 5.0);
+    let b = world.pose(v).expect("pose").translation;
+    assert!(
+        (a - b).length() < 0.01,
+        "rampement en pente : {a:?} -> {b:?}"
+    );
+}
+
+#[test]
+fn adr217_d3_en_ligne_droite_il_avance_droit() {
+    let (mut world, v) = sur_le_plat(engin(), TrackSteeringMode::Differential, 0.9);
+    let depart = world.pose(v).expect("pose").translation;
+    conduire(&mut world, 1.0, 0.0);
+    avancer(&mut world, 4.0);
+    let p = world.pose(v).expect("pose").translation - depart;
+    let distance = -p.z;
+    assert!(distance > 10.0, "il avance : {distance} blocs");
+    assert!(p.x.abs() < 0.02 * distance, "écart {} sur {distance}", p.x);
+    assert!(cap(&world, v).abs() < 0.02, "cap {}", cap(&world, v));
+    let bandes = world.vehicle_tracks(ENGIN).expect("chenilles");
+    let vitesse = -world.velocity(v).expect("vitesse").z;
+    assert!(
+        (bandes[0].speed - vitesse).abs() < 0.1 * vitesse,
+        "la bande roule à la vitesse de l'engin : {} contre {vitesse}",
+        bandes[0].speed
+    );
+}
+
+#[test]
+fn adr217_d4_a_l_arret_steer_seul_le_fait_pivoter_sur_place() {
+    // Q3 : à l'arrêt, sans gaz, `steer` seul fait tourner les bandes en sens opposés ; `steer` positif tourne à droite.
+    let (mut world, v) = sur_le_plat(engin(), TrackSteeringMode::Differential, 0.9);
+    let depart = world.pose(v).expect("pose").translation;
+    conduire(&mut world, 0.0, 1.0);
+    avancer(&mut world, 3.0);
+    let tourne = cap(&world, v);
+    let p = world.pose(v).expect("pose").translation - depart;
+    assert!(tourne < -0.5, "il pivote à droite : cap {tourne}");
+    assert!(
+        (p.x * p.x + p.z * p.z).sqrt() < 0.3,
+        "sur place : le centre a bougé de {p:?}"
+    );
+    let bandes = world.vehicle_tracks(ENGIN).expect("chenilles");
+    assert!(
+        bandes[0].speed > 0.0 && bandes[1].speed < 0.0,
+        "gauche en avant, droite en arrière : {} et {}",
+        bandes[0].speed,
+        bandes[1].speed
+    );
+}
+
+#[test]
+fn adr217_d4_temoin_sans_moteur_rien_ne_pivote() {
+    let mut desc = engin();
+    desc.flags |= vehicle_flags::NO_ENGINE;
+    let (mut world, v) = sur_le_plat(desc, TrackSteeringMode::Differential, 0.9);
+    conduire(&mut world, 0.0, 1.0);
+    avancer(&mut world, 3.0);
+    assert!(cap(&world, v).abs() < 0.01, "cap {}", cap(&world, v));
+}
+
+/// Le cap après `secondes` à 0,6 de gaz, `steer` donné.
+fn virage(mode: TrackSteeringMode, steer: f32, secondes: f32) -> f32 {
+    let (mut world, v) = sur_le_plat(engin(), mode, 0.9);
+    conduire(&mut world, 0.6, steer);
+    avancer(&mut world, secondes);
+    cap(&world, v)
+}
+
+#[test]
+fn adr217_d4_il_tourne_des_deux_cotes() {
+    let droite = virage(TrackSteeringMode::Differential, 0.5, 1.5);
+    let gauche = virage(TrackSteeringMode::Differential, -0.5, 1.5);
+    assert!(
+        droite < -0.3 && gauche > 0.3,
+        "droite {droite}, gauche {gauche}"
+    );
+    assert!(
+        (droite + gauche).abs() < 0.15 * gauche,
+        "symétrique : {droite} et {gauche}"
+    );
+}
+
+#[test]
+fn adr217_d4_embrayage_frein_tourne_autour_de_la_chenille_arretee_sans_pivoter() {
+    let (mut world, v) = sur_le_plat(engin(), TrackSteeringMode::ClutchBrake, 0.9);
+    conduire(&mut world, 0.0, 1.0);
+    avancer(&mut world, 2.0);
+    assert!(
+        cap(&world, v).abs() < 0.01,
+        "pas de pivot : cap {}",
+        cap(&world, v)
+    );
+    // Vu le 2026-12-17 : un demi-tour en 3 s ; le cap se lit avant d'avoir tourné de π.
+    let tourne = virage(TrackSteeringMode::ClutchBrake, 1.0, 1.5);
+    assert!(
+        tourne < -0.3,
+        "il tourne à droite, gaz donnés : cap {tourne}"
+    );
+}
+
+#[test]
+fn adr217_d2_sur_la_glace_la_bande_patine() {
+    // R-1070 : l'adhérence du matériau borne la traction ; la bande tourne plus vite que l'engin n'avance.
+    let (mut world, v) = sur_le_plat(engin(), TrackSteeringMode::Differential, 0.05);
+    conduire(&mut world, 1.0, 0.0);
+    avancer(&mut world, 2.0);
+    let vitesse = -world.velocity(v).expect("vitesse").z;
+    assert!(
+        vitesse < 0.05 * 9.81 * 2.0 * 1.3,
+        "la glace borne l'accélération : {vitesse} m/s en 2 s"
+    );
+    let bande = world.vehicle_tracks(ENGIN).expect("chenilles")[0].speed;
+    assert!(
+        bande > 2.0 * vitesse,
+        "la bande patine : {bande} contre {vitesse}"
+    );
+}
+
+/// Un engin lancé vers une marche de `hauteur` dont le bord est à 3 blocs devant son tendeur ; rend sa position après
+/// dix secondes plein gaz.
+fn franchir(hauteur: f32, rampes: bool) -> Vec3 {
+    let mut world = monde();
+    dalle(
+        &mut world,
+        Vec3::new(0.0, 0.0, 20.0),
+        [20.0, 25.0],
+        Quat::IDENTITY,
+        0.9,
+    );
+    dalle(
+        &mut world,
+        Vec3::new(0.0, hauteur, -205.0),
+        [20.0, 200.0],
+        Quat::IDENTITY,
+        0.9,
+    );
+    let v = poser(
+        &mut world,
+        Vec3::new(0.0, HAUTEUR, 0.0),
+        Quat::IDENTITY,
+        engin(),
+        TrackSteeringMode::Differential,
+        rampes,
+    );
+    conduire(&mut world, 0.0, 0.0);
+    avancer(&mut world, 1.0);
+    conduire(&mut world, 1.0, 0.0);
+    avancer(&mut world, 10.0);
+    world.pose(v).expect("pose").translation
+}
+
+#[test]
+fn adr217_d2_les_rampes_montent_une_marche_que_le_temoin_ne_monte_pas() {
+    // Le dessous du châssis est à 0,45 bloc : une marche de 0,7 l'arrête de front. Le tendeur, devant et plus haut,
+    // la touche d'abord par ses échantillons de rampe, qui portent et tirent le long du tracé.
+    let avec = franchir(0.7, true);
+    let sans = franchir(0.7, false);
+    assert!(
+        avec.z < -12.0 && avec.y > 0.7 + HAUTEUR - 0.1,
+        "les rampes la franchissent : {avec:?}"
+    );
+    assert!(sans.z > -6.0, "le témoin sans rampe bute : {sans:?}");
+}
+
+#[test]
+fn adr217_refus_nommes() {
+    let mut world = monde();
+    let chassis = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, 2.0, 0.0),
+            Quat::IDENTITY,
+            &[collider(DEMI, 100.0, 0.5)],
+        )
+        .expect("châssis");
+    let pas_un_vehicule = world.attach_tracks(
+        ENGIN,
+        vec![chenille(-1.0, true)],
+        direction(TrackSteeringMode::Differential),
+    );
+    assert_eq!(pas_un_vehicule, Err(TrackError::NotAVehicle));
+    world.attach_vehicle(
+        ENGIN,
+        &[chassis],
+        engin(),
+        &[],
+        &[],
+        &[],
+        CollisionGroups::ALL,
+    );
+    let mut un_galet = chenille(-1.0, true);
+    un_galet.road_wheels.truncate(1);
+    let mut corps = chenille(-1.0, true);
+    corps.body = 3;
+    let mut rayon = chenille(-1.0, true);
+    rayon.sprocket.radius = 0.0;
+    let mut gaps = chenille(-1.0, true);
+    gaps.samples_per_gap = 5;
+    for (spec, attendu) in [
+        (un_galet, TrackError::RoadWheels),
+        (corps, TrackError::Body),
+        (rayon, TrackError::Value),
+        (gaps, TrackError::Samples),
+    ] {
+        assert_eq!(
+            world.attach_tracks(
+                ENGIN,
+                vec![spec],
+                direction(TrackSteeringMode::Differential)
+            ),
+            Err(attendu)
+        );
+    }
+    assert_eq!(
+        world.attach_tracks(
+            ENGIN,
+            vec![chenille(-1.0, true); 9],
+            direction(TrackSteeringMode::Differential)
+        ),
+        Err(TrackError::TooManyTracks)
+    );
+    assert!(
+        world.vehicle_tracks(ENGIN).is_none(),
+        "un refus ne pose rien"
+    );
+}
+
+#[test]
+fn adr217_d3_la_vitesse_des_bandes_passe_le_bloc_d_etat() {
+    // Bloc d'état 11 : la vitesse du barbotin de chaque chenille ; restaurée, la bande repart de là.
+    let (mut world, _) = sur_le_plat(engin(), TrackSteeringMode::Differential, 0.9);
+    conduire(&mut world, 1.0, 0.0);
+    avancer(&mut world, 1.0);
+    let instantane = world.vehicle_snapshot(ENGIN).expect("véhicule");
+    assert_eq!(instantane.tracks.len(), 2);
+    assert!(
+        instantane.tracks[0] > 1.0,
+        "la bande tourne : {:?}",
+        instantane.tracks
+    );
+    let etat = ax_physics::state::AssemblyState {
+        bodies: Vec::new(),
+        joints: Vec::new(),
+        couplings: Vec::new(),
+        vehicle: Some(instantane.clone()),
+        bogies: Vec::new(),
+    };
+    let bloc = etat.encode();
+    assert_eq!(u16::from_le_bytes([bloc[0], bloc[1]]), 11, "version 11");
+    assert_eq!(ax_physics::state::AssemblyState::decode(&bloc), Ok(etat));
+    let mut arrete = instantane.clone();
+    arrete.tracks = vec![0.0, 0.0];
+    assert!(world.restore_vehicle(ENGIN, &arrete));
+    assert_eq!(
+        world.vehicle_tracks(ENGIN).expect("chenilles")[0].speed,
+        0.0
+    );
+    let mut faux = instantane;
+    faux.tracks.pop();
+    assert!(
+        !world.restore_vehicle(ENGIN, &faux),
+        "une bande de moins ne se pose pas"
+    );
+}

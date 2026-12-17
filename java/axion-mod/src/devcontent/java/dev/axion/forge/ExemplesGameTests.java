@@ -25,9 +25,10 @@ public final class ExemplesGameTests {
     /** Le dessus de la dalle des gabarits {@code plancher}, en coordonnées du test. */
     private static final double DESSUS_DALLE = 2.0;
 
-    private static final List<String> EXEMPLES = List.of("axion:example/barrier", "axion:example/buggy",
-            "axion:example/control_post", "axion:example/crate", "axion:example/flag", "axion:example/gearbox",
-            "axion:example/jet_sled", "axion:example/moto", "axion:example/winch_rope");
+    private static final List<String> EXEMPLES = List.of("axion:example/barrier", "axion:example/biped",
+            "axion:example/buggy", "axion:example/control_post", "axion:example/crate", "axion:example/flag",
+            "axion:example/gearbox", "axion:example/jet_sled", "axion:example/moto", "axion:example/quadruped",
+            "axion:example/winch_rope");
 
     private ExemplesGameTests() {}
 

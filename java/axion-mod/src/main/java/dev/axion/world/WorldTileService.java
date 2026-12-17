@@ -59,6 +59,8 @@ public final class WorldTileService {
 
     private final WorldTilePlanner planner;
     private final WorldCollisionSource source;
+    /** Les voies que les rails des sections tenues forment (ADR-218 D2). */
+    private final RailNetwork rails = new RailNetwork();
     private final List<Tile> lastTiles = new ArrayList<>();
     private int lastUnchanged;
 
@@ -143,6 +145,7 @@ public final class WorldTileService {
             int[] section = {key.x(), key.y(), key.z()};
             stream.removeWorldCollision(key.dimension(), section);
             stream.removeWorldFluid(key.dimension(), section);
+            rails.removeSection(key.dimension(), key.x(), key.y(), key.z());
             sent.remove(key);
             stopWaiting(key);
             lastTiles.add(Tile.released(key.x(), key.y(), key.z()));
@@ -161,6 +164,9 @@ public final class WorldTileService {
             } else {
                 waiting.computeIfAbsent(Column.of(key), column -> new LinkedHashSet<>()).add(key);
             }
+            // ADR-218 D2 : les rails de la section, relus même quand sa collision n'a pas changé.
+            rails.setSection(key.dimension(), key.x(), key.y(), key.z(),
+                    source.railsOf(key.dimension(), key.x(), key.y(), key.z()));
             byte[] digest = digestOf(tile);
             if (Arrays.equals(digest, sent.get(key))) {
                 lastUnchanged++;
@@ -176,8 +182,15 @@ public final class WorldTileService {
             lastTiles.add(
                     Tile.built(key.x(), key.y(), key.z(), boxes, tile.fluidBoxes().length, i < plan.urgent()));
         }
+        // ADR-218 D2 : les voies changées, après les tuiles.
+        rails.emit(stream);
 
         return stream;
+    }
+
+    /** {@return les voies du monde que le natif tient (ADR-218 D2)} */
+    public RailNetwork rails() {
+        return rails;
     }
 
     /** La section n'est plus attendue ; sa colonne non plus, si elle était la dernière. */

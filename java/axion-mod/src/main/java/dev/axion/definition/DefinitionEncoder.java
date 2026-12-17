@@ -39,16 +39,18 @@ import java.util.function.ToIntFunction;
  * couplage      16 o : CouplingDesc (ADR-188), rangs de deux joints
  * part            8 o : rang de la référence de son root_node u32, matériau u16 (0xFFFF sans), drapeaux u16
  * véhicule          : si {@link #FLAG_VEHICLE}, voir {@link VehicleSpec} (ADR-159)
+ * chenilles         : si {@link #FLAG_TRACKS}, voir {@link Tracks} (ADR-217)
  * </pre>
  */
 public final class DefinitionEncoder {
 
     /**
-     * Version du format : 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule
+     * Version du format : 10 depuis la section chenilles (ADR-217), et les rails puis les pattes d'un marcheur en fin de
+     * section véhicule (ADR-218, ADR-219), 9 depuis l'équilibre d'un deux-roues (ADR-215), 8 depuis le véhicule
      * sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
      * (ADR-188 D3), 3 depuis les correcteurs de la section véhicule (ADR-159, tranche 3).
      */
-    public static final int VERSION = 9;
+    public static final int VERSION = 10;
 
     /** Taille de l'en-tête, en octets. */
     public static final int HEADER_BYTES = 36 + 2 * BodyDescription.WIRE_BYTES;
@@ -70,6 +72,9 @@ public final class DefinitionEncoder {
 
     /** Une section véhicule suit les parts (ADR-159). */
     static final int FLAG_VEHICLE = 2;
+
+    /** Une section chenilles suit la section véhicule (ADR-217) ; elle demande {@link #FLAG_VEHICLE}. */
+    static final int FLAG_TRACKS = 4;
 
     /** La part porte au moins une région de déformation (R-623). */
     static final int PART_DEFORMABLE = 1;
@@ -254,6 +259,7 @@ public final class DefinitionEncoder {
         }
 
         boolean vehicle = VehicleSpec.declared(root);
+        boolean tracked = vehicle && Tracks.declared(root);
         int size = HEADER_BYTES
                 + references.size() * REFERENCE_BYTES
                 + bodies.size() * BODY_BYTES
@@ -261,11 +267,13 @@ public final class DefinitionEncoder {
                 + jamPoints.size() * JointDescription.JAM_POINT_BYTES
                 + couplings.size() * COUPLING_BYTES
                 + parts.size() * PART_BYTES
-                + (vehicle ? VehicleSpec.size(root) : 0);
+                + (vehicle ? VehicleSpec.size(root) : 0)
+                + (tracked ? Tracks.size(root) : 0);
         ByteBuffer out = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
         out.put("DEFN".getBytes(StandardCharsets.US_ASCII));
         out.putShort((short) VERSION);
-        out.putShort((short) ((selfCollision ? FLAG_SELF_COLLISION : 0) | (vehicle ? FLAG_VEHICLE : 0)));
+        out.putShort((short) ((selfCollision ? FLAG_SELF_COLLISION : 0) | (vehicle ? FLAG_VEHICLE : 0)
+                | (tracked ? FLAG_TRACKS : 0)));
         out.putInt(groups.membership(root));
         out.putInt(groups.filter(root));
         out.putFloat(physics.mass());
@@ -316,6 +324,9 @@ public final class DefinitionEncoder {
         }
         if (vehicle) {
             VehicleSpec.write(root, tires, byPath, out);
+        }
+        if (tracked) {
+            Tracks.write(root, tires, byPath, out);
         }
         return new Encoded(out.array(), references);
     }

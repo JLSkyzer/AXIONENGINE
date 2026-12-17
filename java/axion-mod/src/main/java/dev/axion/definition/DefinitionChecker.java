@@ -143,6 +143,11 @@ final class DefinitionChecker {
         if (checker.version >= DefinitionRegistry.SCHEMA_FIFTEEN && checker.issues.isEmpty()) {
             JointMotors.check(root, checker::invalid);
         }
+        if (checker.version >= DefinitionRegistry.SCHEMA_SEVENTEEN && checker.issues.isEmpty()) {
+            Loads.check(root, checker::invalid);
+            Tracks.check(root, checker::invalid);
+            ModelRails.check(root, checker::invalid);
+        }
         return List.copyOf(checker.issues);
     }
 
@@ -402,7 +407,7 @@ final class DefinitionChecker {
         if (root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()) {
             double number = schema.getAsDouble();
             if (number == Math.rint(number) && number >= DefinitionRegistry.SCHEMA_TWO
-                    && number <= DefinitionRegistry.SCHEMA_SIXTEEN) {
+                    && number <= DefinitionRegistry.SCHEMA_SEVENTEEN) {
                 return (int) number;
             }
         }

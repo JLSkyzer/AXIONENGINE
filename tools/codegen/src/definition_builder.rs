@@ -87,6 +87,11 @@ const JAVA_KEYWORDS: &[&str] = &[
     "yield",
 ];
 
+/// Le singulier d'un tableau d'objets désigné par son chemin, quand son nom seul ne le dit pas : `list` est le nom des
+/// pattes (`vehicle.legs.list`, ADR-219), un élément s'y ajoute par `leg` ; ailleurs (`vehicle.tracks.list`, ADR-217),
+/// il reste `list`, que la méthode d'ajout qualifie.
+pub const PATH_SINGULARS: &[(&str, &str)] = &[("vehicle.legs.list", "leg")];
+
 /// Le singulier des tableaux et des tables d'objets, qui nomme leur méthode d'ajout et leur classe.
 pub const SINGULARS: &[(&str, &str)] = &[
     ("actions", "action"),
@@ -94,6 +99,7 @@ pub const SINGULARS: &[(&str, &str)] = &[
     ("axes", "axis"),
     ("bindings", "binding"),
     ("bodies", "body"),
+    ("bogies", "bogie"),
     ("bones", "bone"),
     ("cameras", "camera"),
     ("collider_variants", "collider_variant"),
@@ -101,20 +107,26 @@ pub const SINGULARS: &[(&str, &str)] = &[
     ("couplings", "coupling"),
     ("damage_zones", "damage_zone"),
     ("events", "event"),
+    ("gaits", "gait"),
     ("sensors", "sensor"),
     ("nodes", "node"),
     ("migrations", "migration"),
     ("parameters", "parameter"),
     ("gauges", "gauge"),
     ("joints", "joint"),
+    ("loads", "load"),
     ("modifiers", "modifier"),
     ("morphs", "morph"),
     ("particles", "particle"),
     // `pose` est déjà le réglage d'une seule pose (ADR-209 D4) : un élément de `poses` s'ajoute par `poseChoice`.
     ("poses", "pose_choice"),
     ("parts", "part"),
+    ("rail_switches", "rail_switch"),
+    ("rail_tracks", "rail_track"),
     ("ranges", "range"),
+    ("road_wheels", "road_wheel"),
     ("seats", "seat"),
+    ("sections", "section"),
     ("sockets", "socket"),
     ("stores", "store"),
     ("electric_motors", "electric_motor"),
@@ -131,6 +143,7 @@ const TABLE_KEYS: &[(&str, &[&str])] = &[
     ("custom", &["key"]),
     ("on_detach", &["part"]),
     ("on_part_stage", &["part", "stage"]),
+    ("phase", &["leg"]),
     ("ranges", &["parameter"]),
     ("set_variable", &["variable"]),
 ];
@@ -331,6 +344,13 @@ fn camel(snake: &str) -> String {
     } else {
         name
     }
+}
+
+fn singular_at<'a>(jpath: &str, key: &'a str) -> Result<&'a str, String> {
+    if let Some((_, s)) = PATH_SINGULARS.iter().find(|(p, _)| *p == jpath) {
+        return Ok(s);
+    }
+    singular(key)
 }
 
 fn singular(key: &str) -> Result<&str, String> {
@@ -558,7 +578,7 @@ impl Generator {
                     );
                 }
                 Shape::ObjectArray(items) => {
-                    let one = singular(key)?;
+                    let one = singular_at(&jpath, key)?;
                     let name = self.class(
                         &format!("{prefix}{}", pascal(one)),
                         items,
@@ -574,7 +594,13 @@ impl Generator {
                         &name,
                         &[],
                         &params,
-                        &format!("list(values, \"{key}\").add(item);"),
+                        // Un champ nommé `list` donne une méthode `list` qui masquerait l'aide statique : elle se
+                        // qualifie alors (ADR-217, `vehicle.tracks.list`).
+                        &if adder == "list" {
+                            format!("DefinitionBuilder.list(values, \"{key}\").add(item);")
+                        } else {
+                            format!("list(values, \"{key}\").add(item);")
+                        },
                         "Map<String, Object> item = new LinkedHashMap<>();",
                     ));
                 }

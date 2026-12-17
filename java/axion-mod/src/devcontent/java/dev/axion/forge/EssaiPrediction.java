@@ -826,7 +826,7 @@ public final class EssaiPrediction {
         private static double tourDuDisque;
         private static org.joml.Quaternionf disqueAvant;
 
-        /** Le bloc d'état d'ADR-201 : en-tête de 16 octets, corps de 64, joints de 8, couplages de 8. */
+        /** Le bloc d'état d'ADR-201 : en-tête de 24 octets (version 11), corps de 64, joints de 8, couplages de 8. */
         private static void suivreLeCouplage(byte[] predit, byte[] serveur) {
             java.nio.ByteBuffer p = java.nio.ByteBuffer.wrap(predit).order(java.nio.ByteOrder.LITTLE_ENDIAN);
             java.nio.ByteBuffer s = java.nio.ByteBuffer.wrap(serveur).order(java.nio.ByteOrder.LITTLE_ENDIAN);
@@ -858,7 +858,7 @@ public final class EssaiPrediction {
         }
 
         private static org.joml.Quaternionf rotationDuCorps(java.nio.ByteBuffer bloc, int corps) {
-            int a = 16 + corps * 64 + 24;
+            int a = 24 + corps * 64 + 24;
             return new org.joml.Quaternionf(bloc.getFloat(a), bloc.getFloat(a + 4), bloc.getFloat(a + 8),
                     bloc.getFloat(a + 12));
         }

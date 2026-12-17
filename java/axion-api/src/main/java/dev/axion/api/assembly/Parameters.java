@@ -142,6 +142,16 @@ public interface Parameters {
     }
 
     /**
+     * {@return le nom du paramètre de la masse d'une charge portée au niveau 1 (ADR-217 D7), en kilogrammes, de 0 exclu à
+     * 10⁶} Seulement pour une definition qui déclare cette charge ({@code loads}).
+     *
+     * @param load le nom de la charge
+     */
+    static String loadMaxMass(String load) {
+        return "load." + load + ".max_mass";
+    }
+
+    /**
      * {@return la clé de traduction du nom d'un paramètre (ADR-167 D10)}, pour l'écran d'un mod d'améliorations :
      * <ul>
      *   <li>{@code axion.parameter.<nom>} pour un paramètre d'AXION, traduit par AXION en français et en anglais
@@ -153,6 +163,7 @@ public interface Parameters {
      *   <li>{@code axion.parameter.coupling.ratio} pour le rapport d'un couplage : son nom se passe en argument ;</li>
      *   <li>{@code axion.parameter.thruster.max_thrust} pour la poussée d'un propulseur : son nom se passe en
      *       argument ;</li>
+     *   <li>{@code axion.parameter.load.max_mass} pour la masse d'une charge portée : son nom se passe en argument ;</li>
      *   <li>{@code <espace de noms>.parameter.<chemin>} pour le paramètre d'un addon, que son mod traduit
      *       ({@code turbo:boost_max} → {@code turbo.parameter.boost_max}).</li>
      * </ul>
@@ -175,6 +186,9 @@ public interface Parameters {
         }
         if (name.startsWith("thruster.") && name.endsWith(".max_thrust")) {
             return "axion.parameter.thruster.max_thrust";
+        }
+        if (name.startsWith("load.") && name.endsWith(".max_mass")) {
+            return "axion.parameter.load.max_mass";
         }
         return "axion.parameter." + (name.startsWith("transmission.gear.") ? "transmission.gear" : name);
     }

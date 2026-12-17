@@ -176,6 +176,13 @@ public final class ClientSession {
             } catch (MalformedPacketException error) {
                 journal.add(error.report("événements"));
             }
+        } else if (kind == MessageKinds.LEGS) {
+            // ADR-219 D8 : la pose des pattes des marcheurs, que le client pose sur ses assemblies.
+            try {
+                receivedLegs.add(LegsMessage.decode(message));
+            } catch (MalformedPacketException error) {
+                journal.add(error.report("pattes"));
+            }
         } else if (kind == MessageKinds.CUSTOM_DATA) {
             // ADR-190 D3 : les données de mods, que le client pose sur ses assemblies.
             try {
@@ -254,6 +261,16 @@ public final class ClientSession {
     public synchronized List<EventMessage.Event> drainEvents() {
         List<EventMessage.Event> drained = List.copyOf(receivedEvents);
         receivedEvents.clear();
+        return drained;
+    }
+
+    /** Les poses de pattes reçues et pas encore posées (ADR-219 D8). */
+    private final List<LegsMessage> receivedLegs = new java.util.ArrayList<>();
+
+    /** {@return les poses de pattes reçues depuis le dernier appel, dans l'ordre (ADR-219 D8)} */
+    public synchronized List<LegsMessage> drainLegs() {
+        List<LegsMessage> drained = List.copyOf(receivedLegs);
+        receivedLegs.clear();
         return drained;
     }
 

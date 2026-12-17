@@ -1,4 +1,4 @@
-//! T-630..T-635, moitié native — les modèles des six definitions de démonstration (R-1790)
+//! T-630..T-635, moitié native — les modèles des dix definitions de démonstration (R-1790)
 //! compilent par la chaîne d'assets du jeu, puis se chargent (ADR-134, option A).
 //!
 //! L'autre moitié, la definition elle-même (embarquée, filtrée par `content.examples`, schéma 1
@@ -281,6 +281,28 @@ fn t388_moto_compile_et_se_charge() {
         fourche[1], arriere[1],
         "deux roues de même rayon, à la même hauteur"
     );
+}
+
+/// T-383 (ADR-219, tranche 4) : les marcheurs d'exemple — chaque patte est une chaîne de nodes rendus, de la hanche au
+/// pied, chacun enfant du précédent ; le collider d'un segment est un enfant du node où il commence, et ne se rend pas.
+#[test]
+fn t383_les_marcheurs_compilent_et_se_chargent() {
+    for (nom, pattes) in [
+        ("quadruped", vec!["av_g", "av_d", "ar_g", "ar_d"]),
+        ("biped", vec!["g", "d"]),
+    ] {
+        let marcheur = compile(nom);
+        for patte in pattes {
+            for node in ["hanche", "genou", "pied"] {
+                let nom_node = format!("{node}_{patte}");
+                assert!(
+                    marcheur.nodes.iter().any(|n| n.name == nom_node),
+                    "{nom} : {nom_node} absent"
+                );
+            }
+        }
+        assert!(marcheur.colliders > 0, "{nom} : des colliders");
+    }
 }
 
 /// ADR-177 D2 : le mannequin du joueur compile par la chaîne d'assets du jeu et se charge, comme n'importe quel modèle ;

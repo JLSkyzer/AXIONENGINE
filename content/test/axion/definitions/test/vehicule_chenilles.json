@@ -1,0 +1,238 @@
+{
+  "schema": 17,
+  "asset": "axion:models/example/buggy.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 340.0,
+    "center_of_mass": [
+      0.0,
+      0.45,
+      0.0
+    ]
+  },
+  "powertrain": {
+    "engine": {
+      "torque_curve": [
+        [
+          0,
+          0
+        ],
+        [
+          1500,
+          45
+        ],
+        [
+          3500,
+          60
+        ],
+        [
+          5500,
+          55
+        ],
+        [
+          6500,
+          45
+        ]
+      ],
+      "idle_rpm": 900,
+      "max_rpm": 6500,
+      "inertia": 0.08,
+      "braking_torque": 8.0
+    },
+    "transmission": {
+      "type": "automatic",
+      "gears": [
+        -2.8,
+        0.0,
+        2.8,
+        1.8,
+        1.25,
+        0.95
+      ],
+      "final_drive": 3.0,
+      "shift_time": 0.2,
+      "auto_shift_up_rpm": 5800,
+      "auto_shift_down_rpm": 2200,
+      "efficiency": 0.9
+    }
+  },
+  "brakes": {
+    "max_torque_front": 600.0,
+    "max_torque_rear": 400.0,
+    "handbrake_torque": 800.0
+  },
+  "aero": {
+    "drag_coefficient": 0.45,
+    "frontal_area": 1.6
+  },
+  "variables": {
+    "posture": {
+      "type": "int",
+      "min": 0,
+      "max": 3,
+      "scope": "seat",
+      "write": "seat"
+    }
+  },
+  "seats": [
+    {
+      "name": "conducteur",
+      "node": "siege_conducteur",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          -1.2,
+          0.0,
+          0.0
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "brake",
+        "steer",
+        "clutch",
+        "handbrake",
+        "gear"
+      ],
+      "occupant": {
+        "pose_variable": "posture",
+        "poses": [
+          {
+            "pose": "sit"
+          },
+          {
+            "pose": "sit",
+            "lean": 20
+          },
+          {
+            "pose": "ride",
+            "lean": 25
+          },
+          {
+            "pose": "stand",
+            "lean": 10
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "command": 1,
+          "variable": "posture",
+          "mode": "cycle",
+          "values": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "passager",
+      "node": "volant",
+      "role": "passenger",
+      "exit_offsets": [
+        [
+          1.2,
+          0.0,
+          0.0
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "steer"
+      ]
+    }
+  ],
+  "vehicle": {
+    "tracks": {
+      "steering": {
+        "mode": "differential",
+        "max_torque": 1500.0,
+        "pivot": true,
+        "pivot_speed": 1.0
+      },
+      "list": [
+        {
+          "name": "gauche",
+          "sprocket": {
+            "node": "roue_arriere_gauche",
+            "radius": 0.2
+          },
+          "idler": {
+            "node": "roue_avant_gauche",
+            "radius": 0.2
+          },
+          "road_wheels": [
+            {
+              "node": "roue_avant_gauche",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.25,
+                "max_travel": 0.18,
+                "stiffness": 25.0,
+                "damping_compression": 2.0,
+                "damping_rebound": 2.5,
+                "max_force": 20000.0
+              }
+            },
+            {
+              "node": "roue_arriere_gauche",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.25,
+                "max_travel": 0.18,
+                "stiffness": 25.0,
+                "damping_compression": 2.0,
+                "damping_rebound": 2.5,
+                "max_force": 20000.0
+              }
+            }
+          ],
+          "inertia": 2.0,
+          "samples_per_gap": 2
+        },
+        {
+          "name": "droite",
+          "sprocket": {
+            "node": "roue_arriere_droite",
+            "radius": 0.2
+          },
+          "idler": {
+            "node": "roue_avant_droite",
+            "radius": 0.2
+          },
+          "road_wheels": [
+            {
+              "node": "roue_avant_droite",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.25,
+                "max_travel": 0.18,
+                "stiffness": 25.0,
+                "damping_compression": 2.0,
+                "damping_rebound": 2.5,
+                "max_force": 20000.0
+              }
+            },
+            {
+              "node": "roue_arriere_droite",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.25,
+                "max_travel": 0.18,
+                "stiffness": 25.0,
+                "damping_compression": 2.0,
+                "damping_rebound": 2.5,
+                "max_force": 20000.0
+              }
+            }
+          ],
+          "inertia": 2.0,
+          "samples_per_gap": 2
+        }
+      ]
+    }
+  }
+}

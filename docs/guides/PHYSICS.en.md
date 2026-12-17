@@ -266,6 +266,40 @@ A **coupling** ties two already-declared joints together and imposes a speed rat
 - A revision of the definition may reorder or rename (through a migration) the joints: the coupling finds them by name,
   and the ratio an instance tuned stays.
 
+### Carried loads
+
+What the game represents other than as a body — the earth in a bucket, the contents of a dump body, an inventory —
+weighs nothing until it is declared ([ADR-217](../decisions/ADR-217.md), `schema: 17`). An assembly lying in a dump body
+already weighs through its contacts, and a carried player through its player mass; an item has no body and weighs
+nothing. A **carried load** is declared on a node, for any definition, vehicle or not:
+
+```json
+"loads": [
+  { "name": "godet", "node": "godet", "max_mass": 800, "size": [0.8, 0.5, 0.6],
+    "shift": [0, 0.25, 0], "command": { "source": "var.remplissage" } },
+  { "name": "caisse", "node": "caisse", "max_mass": 2000, "size": [2, 1, 3] }
+]
+```
+
+- It is a solid box of sides `size` (in the node's frame), centred on the node then moved by `level × shift`: a bucket
+  that fills raises its centre of mass. Its mass is `level × max_mass` (up to 10⁶ kg) and is added to the mass, centre of
+  mass and inertia of the **body that carries the node**. Sixteen loads at most, unique names.
+- The **level**, from 0 to 1, comes from `command` — an ANNEX A.4 source read on the server, `source × scale + offset`
+  clamped to [0; 1]; an unreadable reading keeps the previous level and is logged once — or from the API, which wins:
+  `assembly.loads().set("caisse", 1200.0)` in kg, refused outside [0; `max_mass`], until `release("caisse")`. With
+  neither, the load weighs nothing. A variable read as a level must be replicated.
+- **A load compresses the suspension**: the springs keep the stiffness of the empty vehicle. 600 kg at the back of a
+  1,200 kg chassis multiply the mean compression by 1.5 (measured), the rear more than the front; overloaded, it bottoms
+  out. The `mass` parameter keeps its meaning: a vehicle tuned heavier keeps its ride height.
+- Every change wakes the assembly; back at zero, the mass is the one from before, bit for bit.
+- The mass the API holds is saved with the assembly, by load name (`axion:loads`); `migrations[].rename.loads` follows
+  it, and the load's setting with it.
+- The full mass is **tuned per instance**, like the other [parameters](addons/regler.en.md): `load.<name>.max_mass`, in
+  kg. The level is then the mass over that tuned full mass.
+- The `load.<name>.mass` (kg) and `load.<name>.level` (0 to 1) **sources** can be read wherever a source is named —
+  tracks, gauges, controllers —, on the server and on every player: the server announces each load's mass.
+- The driver of a loaded vehicle predicts it loaded: their predicted world carries the same loads as the server.
+
 ### Scale of a definition
 
 A root field `scale` (schema 9, 0.1 to 10, 1 by default) enlarges or shrinks the definition's **geometry**

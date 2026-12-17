@@ -125,7 +125,7 @@ class VehicleSpecTest {
     @DisplayName("ADR-159 : sans bloc, les défauts de 12.3 et 12.6, le pneu générique, une boîte directe")
     void defauts() throws DefinitionException {
         ByteBuffer in = section(vehicule(ROUE), TireProfiles.empty());
-        assertEquals(VehicleSpec.HEADER_BYTES + VehicleSpec.WHEEL_BYTES, in.remaining());
+        assertEquals(VehicleSpec.HEADER_BYTES + VehicleSpec.WHEEL_BYTES + VehicleSpec.RAIL_HEADER_BYTES, in.remaining());
         assertEquals(1, in.getShort(0), "roues");
         assertEquals(0, in.getShort(8), "ni moteur ni ABS");
         assertEquals(2, in.get(10), "transmission directe");
@@ -225,7 +225,7 @@ class VehicleSpecTest {
             assertEquals(attendus[i], in.getFloat(moteur + 8 + 4 * i), "champ " + i);
         }
         assertEquals(60f, in.getFloat(moteur + VehicleSpec.MOTOR_BYTES + 12), "second point de la courbe");
-        assertEquals(moteur + VehicleSpec.MOTOR_BYTES + 16, in.limit());
+        assertEquals(moteur + VehicleSpec.MOTOR_BYTES + 16 + VehicleSpec.RAIL_HEADER_BYTES, in.limit());
 
         String boite = ARRIERE.replace(", \"coupling\": {\"wheels\": [\"b\"], \"ratio\": 8}", "")
                 .replace(", \"regen\": {\"lift_off\": 20, \"brake\": 60}", "");

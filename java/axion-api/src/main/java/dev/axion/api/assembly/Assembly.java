@@ -83,6 +83,22 @@ public interface Assembly {
     java.util.Optional<dev.axion.api.vehicle.VehicleControl> vehicle();
 
     /**
+     * {@return ses rails, s'il en déclare (ADR-218 D10) : ses bogies, les poser sur la voie, les faire dérailler} Vide
+     * pour une assembly sans {@code vehicle.rail}.
+     */
+    default java.util.Optional<dev.axion.api.vehicle.Rail> rail() {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * {@return les voies qu'elle porte, si elle en déclare (ADR-218 D2, D10) : leurs sections et leurs aiguillages}
+     * Vide pour une assembly sans {@code rail_tracks}.
+     */
+    default java.util.Optional<dev.axion.api.vehicle.RailTracks> railTracks() {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * {@return ses sièges, dans l'ordre de sa definition, chacun avec la pose et l'échelle de son occupant (ADR-177) ;
      * vide sans siège, ou avant que sa definition ne soit prête} Thread : autoritatif uniquement (R-1755).
      */
@@ -144,6 +160,15 @@ public interface Assembly {
      */
     default Energy energy() {
         throw new UnsupportedOperationException("energy : cette assembly n'expose pas son énergie");
+    }
+
+    /**
+     * {@return ses charges portées (CAP-34, ADR-217 D7) : ce qui pèse sans être un corps, par le nom que la definition
+     * leur donne ; {@link Loads#NONE} si elle n'en déclare pas} Thread : autoritatif uniquement (R-1755).
+     */
+    @dev.axion.api.Experimental
+    default Loads loads() {
+        return Loads.NONE;
     }
 
     /**

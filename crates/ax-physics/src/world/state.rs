@@ -6,8 +6,9 @@
 //! vivante, valeurs finies, quaternions normés (R-1650, R-1693).
 //!
 //! ```text
-//! en-tête    16 o : version u16 | drapeaux u16 (bit 0 : véhicule) | corps u16 | joints u16 | roues u16 |
-//!            couplages u16 (ADR-201 D1) | propulseurs u16 (ADR-204 D3) | 2 o à 0
+//! en-tête    24 o : version u16 | drapeaux u16 (bit 0 : véhicule, bit 1 : marcheur) | corps u16 | joints u16 |
+//!            roues u16 | couplages u16 (ADR-201 D1) | propulseurs u16 (ADR-204 D3) | chenilles u16 (ADR-217) |
+//!            bogies u16 (ADR-218 D9) | pattes u16 (ADR-219 D8) | 4 o à 0 : 24 o en tout depuis la version 11
 //! corps      64 o chacun, dans l'ordre de l'assembly : position monde f64×3 | rotation f32×4 | vitesse f32×3 |
 //!            vitesse angulaire f32×3
 //! joints     24 o chacun, dans l'ordre de la definition : rompu u8 | moteur u8 (bit 0 : commandé, bit 1 : il tient sa
@@ -25,6 +26,14 @@
 //! roues      40 o chacune : rotation, compression, braquage, charge, glissement long, glissement latéral, couple
 //!            posé f32 | contact u8 | 3 o à 0 | usure f64 (ADR-176 D4)
 //! propulseurs 8 o chacun, dans l'ordre de la definition (ADR-204 D3) : niveau suivi f32 | commande posée f32
+//! chenilles  8 o chacune, dans l'ordre de la definition (ADR-217 D3) : vitesse de rotation du barbotin f32 | 4 o à 0
+//! marcheur  24 o, s'il a des pattes (ADR-219 D8) : allure u8 (255 : aucune) | au repos u8 | tombé u8 | arrêté u8 |
+//!            phase f32 | sens arrêté f32×3 | 4 o à 0
+//! pattes    48 o chacune, dans l'ordre de la definition : étape u8 (bit 0 en appui, bit 1 au sol, bit 2 se pose sur un
+//!            sol) | pas refusé u8 (0 aucun, 1 vide, 2 trop haut, 3 trop bas, 4 trop raide) | 2 o à 0 | pied, cible,
+//!            point levé f32×3 chacun, au repère du corps qui porte la patte | frottement f32 | 4 o à 0
+//! bogies      8 o chacun, dans l'ordre de la definition (ADR-218 D9) : déraillé u8 | 3 o à 0 | parcours f32 ; sa
+//!            place sur la voie se retrouve depuis la pose de son corps
 //! ```
 //!
 //! Le bloc ne porte ni les paramètres réglés (ADR-167 D6), que Java renvoie, ni l'état de contact que rapier garde d'un
@@ -41,12 +50,12 @@ use crate::body::BodyId;
 use crate::joint::JointDrive;
 use ax_model::dm::handle::Handle;
 
-/// Version du format : 10 depuis la consigne des moteurs de joints (ADR-216) et l'état « tombé » de l'équilibre
+/// Version du format : 11 depuis la vitesse de la bande de chaque chenille (ADR-217 D3), les bogies d'un véhicule sur rails (ADR-218 D9), les pattes d'un marcheur (ADR-219 D8) et l'en-tête de 24 octets ; 10 depuis la consigne des moteurs de joints (ADR-216) et l'état « tombé » de l'équilibre
 /// (ADR-215 D5) ; 9 depuis le tangage, le roulis, le lacet et les commandes 9 à 16 de l'entrée (ADR-208 D3) ; 8
 /// depuis les propulseurs (ADR-204 D3).
-pub const STATE_VERSION: u16 = 10;
-/// Octets de l'en-tête.
-pub const HEADER_BYTES: usize = 16;
+pub const STATE_VERSION: u16 = 11;
+/// Octets de l'en-tête (24 depuis la version 11 : chenilles, bogies et pattes).
+pub const HEADER_BYTES: usize = 24;
 /// Octets d'un corps.
 pub const BODY_BYTES: usize = 64;
 /// Octets d'un joint.
@@ -59,6 +68,18 @@ pub const VEHICLE_BYTES: usize = 120;
 pub const WHEEL_BYTES: usize = 40;
 /// Octets d'un propulseur (ADR-204 D3).
 pub const THRUSTER_BYTES: usize = 8;
+/// Octets d'une chenille (ADR-217 D3).
+pub const TRACK_BYTES: usize = 8;
+/// Octets d'un bogie (ADR-218 D9).
+pub const BOGIE_BYTES: usize = 8;
+/// Octets de l'état d'un marcheur, pattes à part (ADR-219 D8).
+pub const WALKER_BYTES: usize = 24;
+/// Octets d'une patte (ADR-219 D8).
+pub const LEG_BYTES: usize = 48;
+/// Drapeau d'en-tête : le véhicule a des pattes.
+const FLAG_LEGS: u16 = 2;
+/// Le plus de pattes (ADR-219 D1).
+const MAX_LEGS: usize = ax_model::dm::vehicle::MAX_LEGS;
 /// Drapeau d'en-tête : l'assembly est un véhicule.
 const FLAG_VEHICLE: u16 = 1;
 /// Drapeaux du moteur d'un joint : il est commandé ; il tient sa position.
@@ -72,6 +93,8 @@ const MAX_JOINTS: usize = 128;
 const MAX_WHEELS: usize = 32;
 const MAX_COUPLINGS: usize = crate::joint::MAX_COUPLINGS;
 const MAX_THRUSTERS: usize = ax_model::dm::vehicle::MAX_THRUSTERS;
+const MAX_TRACKS: usize = ax_model::dm::tracks::MAX_TRACKS;
+const MAX_BOGIES: usize = super::rails::MAX_BOGIES;
 
 /// Le plus grand bloc possible, en octets : de quoi borner toute lecture.
 pub const MAX_STATE_BYTES: usize = HEADER_BYTES
@@ -80,7 +103,11 @@ pub const MAX_STATE_BYTES: usize = HEADER_BYTES
     + MAX_COUPLINGS * COUPLING_BYTES
     + VEHICLE_BYTES
     + MAX_WHEELS * WHEEL_BYTES
-    + MAX_THRUSTERS * THRUSTER_BYTES;
+    + MAX_THRUSTERS * THRUSTER_BYTES
+    + MAX_TRACKS * TRACK_BYTES
+    + WALKER_BYTES
+    + MAX_LEGS * LEG_BYTES
+    + MAX_BOGIES * BOGIE_BYTES;
 
 /// Pourquoi un état ne se lit pas, ou ne se pose pas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +175,45 @@ pub struct ThrusterSnapshot {
     pub command: f32,
 }
 
+/// L'état d'une patte d'un marcheur (ADR-219 D8). Les points sont au repère du corps qui la porte : un client dont
+/// l'origine flottante n'est pas celle du serveur les relit justes, aux poses des corps restaurées.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FootSnapshot {
+    /// En appui.
+    pub stance: bool,
+    /// En appui sur un sol.
+    pub on_ground: bool,
+    /// Le pied en vol se posera sur un sol.
+    pub landing: bool,
+    /// Le dernier pas refusé.
+    pub refused: Option<ax_vehicle::legs::FootholdRefusal>,
+    /// Le pied, la cible et le point levé, au repère du corps porteur.
+    pub foot: Vec3,
+    /// La cible.
+    pub target: Vec3,
+    /// Le point levé.
+    pub liftoff: Vec3,
+    /// Le frottement sous le pied.
+    pub friction: f32,
+}
+
+/// L'état des pattes d'un marcheur (ADR-219 D8).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegsSnapshot {
+    /// L'allure en cours.
+    pub gait: Option<u8>,
+    /// La phase du cycle, dans [0, 1).
+    pub phase: f32,
+    /// Au repos.
+    pub resting: bool,
+    /// Tombé (D4).
+    pub fallen: bool,
+    /// Le sens où un pas refusé arrête la marche.
+    pub blocked: Option<Vec3>,
+    /// Chaque patte, dans l'ordre de la definition.
+    pub feet: Vec<FootSnapshot>,
+}
+
 /// L'état interne d'un véhicule, d'un pas au suivant.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VehicleSnapshot {
@@ -182,6 +248,10 @@ pub struct VehicleSnapshot {
     pub wheels: Vec<WheelSnapshot>,
     /// Chaque propulseur, dans l'ordre de la definition (ADR-204 D3).
     pub thrusters: Vec<ThrusterSnapshot>,
+    /// La vitesse de rotation du barbotin de chaque chenille, en rad/s, dans l'ordre de la definition (ADR-217 D3).
+    pub tracks: Vec<f32>,
+    /// Ses pattes, s'il en a de montées (ADR-219 D8).
+    pub legs: Option<LegsSnapshot>,
 }
 
 /// L'état d'un joint d'une assembly : rompu ou non, et ce que son moteur commandé tient (ADR-216).
@@ -205,6 +275,8 @@ pub struct AssemblyState {
     pub couplings: Vec<f32>,
     /// Son véhicule, s'il en est un.
     pub vehicle: Option<VehicleSnapshot>,
+    /// Ses bogies, dans l'ordre de la definition (ADR-218 D9).
+    pub bogies: Vec<super::rails::BogieSnapshot>,
 }
 
 impl AssemblyState {
@@ -219,6 +291,14 @@ impl AssemblyState {
             .vehicle
             .as_ref()
             .map_or(0, |vehicle| vehicle.thrusters.len());
+        let tracks = self
+            .vehicle
+            .as_ref()
+            .map_or(0, |vehicle| vehicle.tracks.len());
+        let legs = self
+            .vehicle
+            .as_ref()
+            .and_then(|vehicle| vehicle.legs.as_ref());
         let mut out = Vec::with_capacity(
             HEADER_BYTES
                 + self.bodies.len() * BODY_BYTES
@@ -230,14 +310,17 @@ impl AssemblyState {
                     0
                 }
                 + wheels * WHEEL_BYTES
-                + thrusters * THRUSTER_BYTES,
+                + thrusters * THRUSTER_BYTES
+                + tracks * TRACK_BYTES
+                + legs.map_or(0, |legs| WALKER_BYTES + legs.feet.len() * LEG_BYTES)
+                + self.bogies.len() * BOGIE_BYTES,
         );
         out.extend_from_slice(&STATE_VERSION.to_le_bytes());
         let flags = if self.vehicle.is_some() {
             FLAG_VEHICLE
         } else {
             0
-        };
+        } | if legs.is_some() { FLAG_LEGS } else { 0 };
         out.extend_from_slice(&flags.to_le_bytes());
         for count in [
             self.bodies.len(),
@@ -245,10 +328,14 @@ impl AssemblyState {
             wheels,
             self.couplings.len(),
             thrusters,
+            tracks,
+            self.bogies.len(),
+            legs.map_or(0, |legs| legs.feet.len()),
         ] {
             out.extend_from_slice(&u16::try_from(count).unwrap_or(u16::MAX).to_le_bytes());
         }
-        out.extend_from_slice(&[0; 2]);
+        // Version 11 : l'en-tête tient sur 24 octets, les quatre derniers à zéro.
+        out.extend_from_slice(&[0; 4]);
         for body in &self.bodies {
             for value in body.position.to_array() {
                 out.extend_from_slice(&value.to_le_bytes());
@@ -358,6 +445,18 @@ impl AssemblyState {
                 out.extend_from_slice(&thruster.level.to_le_bytes());
                 out.extend_from_slice(&thruster.command.to_le_bytes());
             }
+            for spin in &vehicle.tracks {
+                out.extend_from_slice(&spin.to_le_bytes());
+                out.extend_from_slice(&[0; 4]);
+            }
+            if let Some(legs) = &vehicle.legs {
+                encode_legs(legs, &mut out);
+            }
+        }
+        for bogie in &self.bogies {
+            out.push(u8::from(bogie.derailed));
+            out.extend_from_slice(&[0; 3]);
+            out.extend_from_slice(&bogie.travel.to_le_bytes());
         }
         out
     }
@@ -379,12 +478,21 @@ impl AssemblyState {
         let wheels = usize::from(reader.u16()?);
         let couplings = usize::from(reader.u16()?);
         let thrusters = usize::from(reader.u16()?);
-        reader.skip(2)?;
+        let tracks = usize::from(reader.u16()?);
+        let bogies_count = usize::from(reader.u16()?);
+        let legs = usize::from(reader.u16()?);
+        reader.skip(4)?;
+        let walker = flags & FLAG_LEGS != 0;
+        if legs > MAX_LEGS {
+            return Err(StateError::TooLarge);
+        }
         if bodies > MAX_BODIES
             || joints > MAX_JOINTS
             || wheels > MAX_WHEELS
             || couplings > MAX_COUPLINGS
             || thrusters > MAX_THRUSTERS
+            || tracks > MAX_TRACKS
+            || bogies_count > MAX_BOGIES
         {
             return Err(StateError::TooLarge);
         }
@@ -394,11 +502,23 @@ impl AssemblyState {
             + joints * JOINT_BYTES
             + couplings * COUPLING_BYTES
             + if vehicle {
-                VEHICLE_BYTES + wheels * WHEEL_BYTES + thrusters * THRUSTER_BYTES
+                VEHICLE_BYTES
+                    + wheels * WHEEL_BYTES
+                    + thrusters * THRUSTER_BYTES
+                    + tracks * TRACK_BYTES
             } else {
                 0
-            };
-        if bytes.len() != expected || (!vehicle && (wheels != 0 || thrusters != 0)) {
+            }
+            + if walker {
+                WALKER_BYTES + legs * LEG_BYTES
+            } else {
+                0
+            }
+            + bogies_count * BOGIE_BYTES;
+        if bytes.len() != expected
+            || (!vehicle && (wheels != 0 || thrusters != 0 || tracks != 0 || walker))
+            || (!walker && legs != 0)
+        {
             return Err(StateError::Length);
         }
         let mut state = AssemblyState {
@@ -406,6 +526,7 @@ impl AssemblyState {
             joints: Vec::with_capacity(joints),
             couplings: Vec::with_capacity(couplings),
             vehicle: None,
+            bogies: Vec::with_capacity(bogies_count),
         };
         for _ in 0..bodies {
             let position = DVec3::new(reader.f64()?, reader.f64()?, reader.f64()?);
@@ -557,6 +678,8 @@ impl AssemblyState {
                 fallen,
                 wheels: Vec::with_capacity(wheels),
                 thrusters: Vec::with_capacity(thrusters),
+                tracks: Vec::with_capacity(tracks),
+                legs: None,
             };
             for _ in 0..wheels {
                 let wheel = WheelSnapshot {
@@ -604,10 +727,133 @@ impl AssemblyState {
                 }
                 snapshot.thrusters.push(thruster);
             }
+            for _ in 0..tracks {
+                let spin = reader.f32()?;
+                reader.skip(4)?;
+                if !spin.is_finite() {
+                    return Err(StateError::NotFinite);
+                }
+                snapshot.tracks.push(spin);
+            }
+            if walker {
+                snapshot.legs = Some(decode_legs(&mut reader, legs)?);
+            }
             state.vehicle = Some(snapshot);
+        }
+        for _ in 0..bogies_count {
+            let derailed = match reader.u8()? {
+                0 => false,
+                1 => true,
+                _ => return Err(StateError::Mismatch),
+            };
+            reader.skip(3)?;
+            let travel = reader.f32()?;
+            if !travel.is_finite() {
+                return Err(StateError::NotFinite);
+            }
+            state
+                .bogies
+                .push(super::rails::BogieSnapshot { derailed, travel });
         }
         Ok(state)
     }
+}
+
+/// Écrit l'état d'un marcheur et de ses pattes (ADR-219 D8).
+fn encode_legs(legs: &LegsSnapshot, out: &mut Vec<u8>) {
+    out.push(legs.gait.unwrap_or(u8::MAX));
+    out.push(u8::from(legs.resting));
+    out.push(u8::from(legs.fallen));
+    out.push(u8::from(legs.blocked.is_some()));
+    out.extend_from_slice(&legs.phase.to_le_bytes());
+    for value in legs.blocked.unwrap_or(Vec3::ZERO).to_array() {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out.extend_from_slice(&[0; 4]);
+    for foot in &legs.feet {
+        out.push(
+            u8::from(foot.stance) | u8::from(foot.on_ground) << 1 | u8::from(foot.landing) << 2,
+        );
+        out.push(refusal_code(foot.refused));
+        out.extend_from_slice(&[0; 2]);
+        for point in [foot.foot, foot.target, foot.liftoff] {
+            for value in point.to_array() {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&foot.friction.to_le_bytes());
+        out.extend_from_slice(&[0; 4]);
+    }
+}
+
+fn refusal_code(refusal: Option<ax_vehicle::legs::FootholdRefusal>) -> u8 {
+    use ax_vehicle::legs::FootholdRefusal;
+    match refusal {
+        None => 0,
+        Some(FootholdRefusal::NoGround) => 1,
+        Some(FootholdRefusal::TooHigh) => 2,
+        Some(FootholdRefusal::TooLow) => 3,
+        Some(FootholdRefusal::TooSteep) => 4,
+    }
+}
+
+/// Lit l'état d'un marcheur et de ses `count` pattes (ADR-219 D8).
+fn decode_legs(reader: &mut Reader<'_>, count: usize) -> Result<LegsSnapshot, StateError> {
+    use ax_vehicle::legs::FootholdRefusal;
+    let gait = match reader.u8()? {
+        u8::MAX => None,
+        rank if usize::from(rank) < ax_model::dm::vehicle::MAX_GAITS => Some(rank),
+        _ => return Err(StateError::Mismatch),
+    };
+    let resting = reader.u8()? != 0;
+    let fallen = reader.u8()? != 0;
+    let blocked = reader.u8()? != 0;
+    let phase = reader.f32()?;
+    let direction = Vec3::new(reader.f32()?, reader.f32()?, reader.f32()?);
+    reader.skip(4)?;
+    if !(phase.is_finite() && (0.0..1.0).contains(&phase) && direction.is_finite()) {
+        return Err(StateError::NotFinite);
+    }
+    let mut legs = LegsSnapshot {
+        gait,
+        phase,
+        resting,
+        fallen,
+        blocked: blocked.then_some(direction),
+        feet: Vec::with_capacity(count),
+    };
+    for _ in 0..count {
+        let stage = reader.u8()?;
+        let refused = match reader.u8()? {
+            0 => None,
+            1 => Some(FootholdRefusal::NoGround),
+            2 => Some(FootholdRefusal::TooHigh),
+            3 => Some(FootholdRefusal::TooLow),
+            4 => Some(FootholdRefusal::TooSteep),
+            _ => return Err(StateError::Mismatch),
+        };
+        reader.skip(2)?;
+        let mut points = [Vec3::ZERO; 3];
+        for point in &mut points {
+            *point = Vec3::new(reader.f32()?, reader.f32()?, reader.f32()?);
+        }
+        let friction = reader.f32()?;
+        reader.skip(4)?;
+        if !(points.iter().all(|p| p.is_finite()) && friction.is_finite()) {
+            return Err(StateError::NotFinite);
+        }
+        legs.feet.push(FootSnapshot {
+            stance: stage & 1 != 0,
+            on_ground: stage & 2 != 0,
+            landing: stage & 4 != 0,
+            refused,
+            foot: points[0],
+            target: points[1],
+            liftoff: points[2],
+            friction,
+        });
+    }
+    Ok(legs)
 }
 
 /// Un lecteur petit-boutiste qui refuse de lire au-delà de son bloc.

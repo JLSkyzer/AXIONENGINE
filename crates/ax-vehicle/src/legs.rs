@@ -1,0 +1,442 @@
+//! Les pattes d'un marcheur (ADR-219, tranche 1, R-1107) : la cinématique inverse (D5) et le cycle de marche (D2, D3),
+//! en fonctions pures.
+//!
+//! Le natif s'en servira pour poser le soutien au pied et les colliders des segments (tranche 2), le client pour la pose
+//! des nodes et la prédiction (tranche 3) : une seule mise en œuvre, des deux côtés. Repère du véhicule (§6.5) : -Z
+//! avant, +X droite, +Y haut ; les fonctions prennent leurs points et leur « haut » dans le repère que l'appelant choisit.
+//!
+//! **Voie déterministe (C-16, R-510).** Seules `+ - * /` et `sqrt` y entrent, en `f32`, sur les vecteurs scalaires
+//! `Vec3` (jamais `Vec3A` ni les quaternions de `glam`, dont le produit scalaire SIMD n'additionne pas dans le même ordre
+//! selon l'architecture), et la partie entière, exacte par définition. Aucune fonction de la libm, aucun `mul_add`.
+//! Les itérations sont en nombre fixe : la même entrée rend les mêmes bits sur toute la matrice de validation (5.12bis),
+//! ce que l'empreinte d'or de T-371 constate.
+
+use ax_math::{Quat, Vec3};
+
+pub use ax_model::dm::vehicle::{MAX_GAITS, MAX_LEGS};
+
+/// Le plus de segments d'une chaîne, de la hanche au pied (ADR-219 D1) : neuf nodes.
+pub const MAX_SEGMENTS: usize = ax_model::dm::vehicle::MAX_LEG_SEGMENTS;
+
+/// Le nombre de tours de la résolution d'une chaîne de plus de deux segments (ADR-219 D5) : fixe, pour que le coût et le
+/// résultat ne dépendent pas de la cible. Choix de la tranche 1 : à 16 tours, une chaîne de huit segments atteint une
+/// cible à portée au millimètre (T-371).
+pub const CHAIN_ITERATIONS: u32 = 16;
+
+/// L'écart, en mètres, sous lequel une chaîne de plus de deux segments est dite avoir atteint sa cible.
+pub const REACH_TOLERANCE: f32 = 1.0e-3;
+
+/// La bande d'hystérésis du choix d'allure (ADR-219 D3), en fraction de la vitesse de bascule : on passe à l'allure
+/// supérieure au-delà de la vitesse maximale de l'allure courante, et on n'en redescend que sous 90 % de celle de
+/// l'allure inférieure. Sans elle, une vitesse qui hésite à la bascule changerait d'allure à chaque pas.
+pub const GAIT_HYSTERESIS: f32 = 0.1;
+
+/// Une longueur sous laquelle une direction n'est pas définie.
+const DEGENERATE: f32 = 1.0e-6;
+
+/// La direction d'une patte dont la cible est sur la hanche : vers le bas du repère.
+const FALLBACK_AXIS: Vec3 = Vec3::NEG_Y;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Cinématique inverse (D5)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Une chaîne refusée, et pourquoi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChainError {
+    /// Moins de deux nodes : aucun segment.
+    TooShort,
+    /// Plus de [`MAX_SEGMENTS`] segments.
+    TooManySegments,
+    /// Deux nodes consécutifs confondus (ou une coordonnée qui n'est pas un nombre) : un segment sans longueur.
+    ZeroLength,
+    /// Autant de longueurs que de nodes, ou moins d'une : la chaîne et ses longueurs ne vont pas ensemble.
+    LengthMismatch,
+}
+
+/// La solution d'une patte à deux segments.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TwoBone {
+    /// Le genou.
+    pub knee: Vec3,
+    /// Le pied : la cible quand elle est à portée.
+    pub foot: Vec3,
+    /// La cible est à portée : entre `|haut − bas|` et `haut + bas` de la hanche.
+    pub reached: bool,
+}
+
+/// Les longueurs des segments d'une chaîne, lues de ses nodes au repos, de la hanche au pied.
+///
+/// # Errors
+///
+/// [`ChainError::TooShort`], [`ChainError::TooManySegments`] ou [`ChainError::ZeroLength`].
+pub fn chain_lengths(rest: &[Vec3]) -> Result<Vec<f32>, ChainError> {
+    if rest.len() < 2 {
+        return Err(ChainError::TooShort);
+    }
+    if rest.len() - 1 > MAX_SEGMENTS {
+        return Err(ChainError::TooManySegments);
+    }
+    let lengths: Vec<f32> = rest.windows(2).map(|w| (w[1] - w[0]).length()).collect();
+    if lengths.iter().any(|l| !l.is_finite() || *l <= DEGENERATE) {
+        return Err(ChainError::ZeroLength);
+    }
+    Ok(lengths)
+}
+
+/// La direction unitaire de `delta`, ou [`FALLBACK_AXIS`] s'il est nul.
+fn direction(delta: Vec3) -> (Vec3, f32) {
+    let length = delta.length();
+    if length > DEGENERATE {
+        (delta / length, length)
+    } else {
+        (FALLBACK_AXIS, length)
+    }
+}
+
+/// La direction du pli : `bend` privé de sa part le long de `axis` (unitaire), unitaire. Quand `bend` est parallèle à
+/// la patte, une perpendiculaire fixe, pour que la réponse reste définie et la même partout.
+fn bend_direction(axis: Vec3, bend: Vec3) -> Vec3 {
+    let perpendicular = bend - axis * bend.dot(axis);
+    let length = perpendicular.length();
+    if length > DEGENERATE && length.is_finite() {
+        return perpendicular / length;
+    }
+    let candidate = axis.cross(Vec3::X);
+    let candidate = if candidate.length() > 0.1 {
+        candidate
+    } else {
+        axis.cross(Vec3::Z)
+    };
+    candidate / candidate.length()
+}
+
+/// La patte à deux segments, par la solution analytique : le genou est dans le plan de la hanche, de la cible et de
+/// `bend`, du côté de `bend`. Hors de portée, la patte se tend vers la cible (trop loin) ou s'arrête sur la droite à sa
+/// portée minimale (trop près).
+#[must_use]
+pub fn solve_two_bone(hip: Vec3, target: Vec3, upper: f32, lower: f32, bend: Vec3) -> TwoBone {
+    let (axis, distance) = direction(target - hip);
+    let shortest = (upper - lower).abs();
+    let longest = upper + lower;
+    let (reach, reached) = if distance > longest {
+        (longest, false)
+    } else if distance < shortest {
+        (shortest, false)
+    } else {
+        (distance, true)
+    };
+    let side = bend_direction(axis, bend);
+    if reach <= DEGENERATE {
+        // Deux segments égaux repliés sur la hanche : le genou part du côté du pli.
+        return TwoBone {
+            knee: hip + side * upper,
+            foot: if reached { target } else { hip },
+            reached,
+        };
+    }
+    // Loi des cosinus sans cosinus : `along` est la projection du genou sur l'axe, `out` son écart à l'axe.
+    let along = (upper * upper - lower * lower + reach * reach) / (2.0 * reach);
+    // Hors de portée, la patte est droite : l'écart arrondi de `upper² − along²` (de l'ordre de 10⁻⁷) en donnerait un
+    // de 3·10⁻⁴ par la racine.
+    let out = if reached {
+        (upper * upper - along * along).max(0.0).sqrt()
+    } else {
+        0.0
+    };
+    TwoBone {
+        knee: hip + axis * along + side * out,
+        foot: if reached { target } else { hip + axis * reach },
+        reached,
+    }
+}
+
+/// Pose une chaîne de la hanche (`joints[0]`, qui ne bouge pas) vers `target`, en gardant ses longueurs ; rend si le
+/// pied atteint la cible. Les autres points de `joints` sont réécrits : la réponse ne dépend pas de la pose précédente.
+///
+/// - un segment : pointé vers la cible ;
+/// - deux : [`solve_two_bone`] ;
+/// - plus : une première pose pliée en arc dans le plan de la cible et de `bend`, puis `iterations` tours de FABRIK
+///   (aller du pied, retour de la hanche), qui gardent la chaîne dans ce plan. Hors de portée : tendue vers la cible.
+///
+/// # Errors
+///
+/// [`ChainError::LengthMismatch`] si `lengths` n'a pas un élément de moins que `joints`, [`ChainError::TooShort`],
+/// [`ChainError::TooManySegments`], [`ChainError::ZeroLength`].
+pub fn solve_chain(
+    joints: &mut [Vec3],
+    lengths: &[f32],
+    target: Vec3,
+    bend: Vec3,
+    iterations: u32,
+) -> Result<bool, ChainError> {
+    if lengths.is_empty() || joints.len() != lengths.len() + 1 {
+        return Err(if joints.len() < 2 {
+            ChainError::TooShort
+        } else {
+            ChainError::LengthMismatch
+        });
+    }
+    if lengths.len() > MAX_SEGMENTS {
+        return Err(ChainError::TooManySegments);
+    }
+    if lengths.iter().any(|l| !l.is_finite() || *l <= DEGENERATE) {
+        return Err(ChainError::ZeroLength);
+    }
+    let hip = joints[0];
+    let segments = lengths.len();
+    let (axis, distance) = direction(target - hip);
+    if segments == 1 {
+        joints[1] = hip + axis * lengths[0];
+        return Ok((distance - lengths[0]).abs() <= REACH_TOLERANCE);
+    }
+    if segments == 2 {
+        let solution = solve_two_bone(hip, target, lengths[0], lengths[1], bend);
+        joints[1] = solution.knee;
+        joints[2] = solution.foot;
+        return Ok(solution.reached);
+    }
+    let total: f32 = lengths.iter().sum();
+    if distance >= total {
+        for i in 1..=segments {
+            joints[i] = joints[i - 1] + axis * lengths[i - 1];
+        }
+        return Ok(distance - total <= REACH_TOLERANCE);
+    }
+    // Première pose : un arc de parabole dans le plan (axe, pli), de la hanche à la cible, d'autant plus bombé que la
+    // cible est proche ; ses points sont répartis selon les longueurs cumulées.
+    let side = bend_direction(axis, bend);
+    let bulge = 0.5 * (total * total - distance * distance).max(0.0).sqrt();
+    let mut covered = 0.0;
+    for i in 1..segments {
+        covered += lengths[i - 1];
+        let t = covered / total;
+        joints[i] = hip + axis * (distance * t) + side * (4.0 * bulge * t * (1.0 - t));
+    }
+    joints[segments] = target;
+    for _ in 0..iterations {
+        joints[segments] = target;
+        for i in (0..segments).rev() {
+            let (dir, _) = direction(joints[i] - joints[i + 1]);
+            joints[i] = joints[i + 1] + dir * lengths[i];
+        }
+        joints[0] = hip;
+        for i in 1..=segments {
+            let (dir, _) = direction(joints[i] - joints[i - 1]);
+            joints[i] = joints[i - 1] + dir * lengths[i - 1];
+        }
+    }
+    Ok((joints[segments] - target).length() <= REACH_TOLERANCE)
+}
+
+/// La plus petite rotation qui porte la direction `from` sur la direction `to`, sans trigonométrie : pour orienter un
+/// segment de sa direction au repos vers sa direction posée. Identité si l'une est nulle ; un demi-tour autour d'une
+/// perpendiculaire fixe si elles sont opposées.
+#[must_use]
+pub fn rotation_between(from: Vec3, to: Vec3) -> Quat {
+    let (a, b) = (from.length(), to.length());
+    if !a.is_finite() || !b.is_finite() || a <= DEGENERATE || b <= DEGENERATE {
+        return Quat::IDENTITY;
+    }
+    let (u, v) = (from / a, to / b);
+    let cos = u.dot(v);
+    let (x, y, z, w) = if cos < -1.0 + 1.0e-6 {
+        let axis = bend_direction(u, Vec3::ZERO);
+        (axis.x, axis.y, axis.z, 0.0)
+    } else {
+        // q = (u × v, 1 + u·v), normalisé : le demi-angle sans le calculer.
+        let c = u.cross(v);
+        (c.x, c.y, c.z, 1.0 + cos)
+    };
+    // Normalisé composante par composante, dans un ordre fixe (non par le produit scalaire SIMD de `Quat`).
+    let norm = (x * x + y * y + z * z + w * w).sqrt();
+    Quat::from_xyzw(x / norm, y / norm, z / norm, w / norm)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Le cycle (D2, D3)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Ramène une phase dans [0, 1).
+fn wrap(phase: f32) -> f32 {
+    let wrapped = phase - phase.floor();
+    if wrapped >= 1.0 {
+        0.0
+    } else {
+        wrapped
+    }
+}
+
+/// La phase du cycle après `dt` secondes, pour une allure de période `period` : dans [0, 1). À reculons si `dt` est
+/// négatif ; figée si la période n'est pas positive ou si un argument n'est pas un nombre fini.
+#[must_use]
+pub fn advance_phase(phase: f32, dt: f32, period: f32) -> f32 {
+    if !period.is_finite() || period <= 0.0 || !dt.is_finite() || !phase.is_finite() {
+        return phase;
+    }
+    wrap(phase + dt / period)
+}
+
+/// La phase d'une patte, décalée de `offset` (le `phase` de son allure) sur celle du cycle : dans [0, 1).
+#[must_use]
+pub fn leg_phase(cycle: f32, offset: f32) -> f32 {
+    wrap(cycle + offset)
+}
+
+/// Où en est une patte de son cycle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LegStage {
+    /// Au sol, de 0 (posée) à 1 (levée) : elle porte et pousse.
+    Stance {
+        /// L'avancement de l'appui, dans [0, 1).
+        progress: f32,
+    },
+    /// En l'air, de 0 (levée) à 1 (posée) : elle ne porte rien.
+    Swing {
+        /// L'avancement du vol, dans [0, 1).
+        progress: f32,
+    },
+}
+
+/// L'étape d'une patte à sa phase : l'appui occupe la fraction `duty` du cycle, depuis 0, le vol le reste. `duty` est
+/// borné à [0, 1] ; sous 0,5, des instants peuvent n'avoir aucun pied au sol (une course).
+#[must_use]
+pub fn stage(leg_phase: f32, duty: f32) -> LegStage {
+    let duty = if duty > 0.0 { duty.min(1.0) } else { 0.0 };
+    if leg_phase < duty {
+        LegStage::Stance {
+            progress: leg_phase / duty,
+        }
+    } else {
+        LegStage::Swing {
+            progress: (leg_phase - duty) / (1.0 - duty),
+        }
+    }
+}
+
+/// Le point d'un pied en vol : de `from` (où il s'est levé) à `to` (où il se pose), en ligne droite, levé d'un arc de
+/// parabole de hauteur `lift` au milieu, le long de `up`. L'avancement est borné à [0, 1] ; une hauteur négative compte
+/// pour nulle : le pied ne passe jamais sous la corde.
+#[must_use]
+pub fn swing_point(from: Vec3, to: Vec3, progress: f32, lift: f32, up: Vec3) -> Vec3 {
+    let s = if progress > 0.0 {
+        progress.min(1.0)
+    } else {
+        0.0
+    };
+    let lift = if lift > 0.0 { lift } else { 0.0 };
+    from + (to - from) * s + up * (lift * 4.0 * s * (1.0 - s))
+}
+
+/// L'allure à prendre à la vitesse `speed` (en valeur absolue), parmi des allures de vitesses maximales `max_speeds`,
+/// dans l'ordre déclaré ; `current` est l'allure en cours (aucune au départ).
+///
+/// Les allures se rangent par vitesse maximale croissante, à égalité dans l'ordre déclaré. Sans allure en cours, ou d'un
+/// rang inconnu : la première dont la vitesse maximale atteint `speed`, sinon la plus rapide. Sinon on monte tant que
+/// `speed` dépasse la vitesse maximale de l'allure courante, et on ne redescend que sous `1 − GAIT_HYSTERESIS` fois celle
+/// de l'allure inférieure. Seules les [`MAX_GAITS`] premières allures comptent ; sans allure, 0.
+#[must_use]
+pub fn select_gait(max_speeds: &[f32], current: Option<usize>, speed: f32) -> usize {
+    let count = max_speeds.len().min(MAX_GAITS);
+    if count == 0 {
+        return 0;
+    }
+    // Tri par insertion, stable : les rangs déclarés, par vitesse maximale croissante.
+    let mut order = [0usize; MAX_GAITS];
+    for i in 0..count {
+        let mut j = i;
+        while j > 0 && max_speeds[order[j - 1]].total_cmp(&max_speeds[i]).is_gt() {
+            order[j] = order[j - 1];
+            j -= 1;
+        }
+        order[j] = i;
+    }
+    let order = &order[..count];
+    let speed = speed.abs();
+    let Some(mut position) = current.and_then(|c| order.iter().position(|&o| o == c)) else {
+        return order
+            .iter()
+            .copied()
+            .find(|&o| max_speeds[o] >= speed)
+            .unwrap_or(order[count - 1]);
+    };
+    while position + 1 < count && speed > max_speeds[order[position]] {
+        position += 1;
+    }
+    while position > 0 && speed < (1.0 - GAIT_HYSTERESIS) * max_speeds[order[position - 1]] {
+        position -= 1;
+    }
+    order[position]
+}
+
+/// Où poser un pied, relativement au point du sol sous sa hanche (ADR-219 D2) : son point neutre `neutral` (le
+/// `stance` de la patte), avancé de la vitesse de la hanche `velocity` pendant la moitié de l'appui (`stance_time` :
+/// `duty · period`), pour que le pied passe sous la hanche au milieu de l'appui, puis corrigé de l'écart à la vitesse
+/// voulue `desired` par le gain `√(h / g)` (`h` : hauteur de la hanche, `g` : gravité), qui pose le pied plus loin pour
+/// freiner un corps trop rapide et plus près pour l'accélérer. Sans hauteur ou sans gravité, pas de correction.
+#[must_use]
+pub fn foot_target(
+    neutral: Vec3,
+    velocity: Vec3,
+    desired: Vec3,
+    stance_time: f32,
+    hip_height: f32,
+    gravity: f32,
+) -> Vec3 {
+    let mut target = neutral + velocity * (stance_time * 0.5);
+    if hip_height > 0.0 && gravity > 0.0 {
+        target += (velocity - desired) * (hip_height / gravity).sqrt();
+    }
+    target
+}
+
+/// Pourquoi un point d'appui est refusé (ADR-219 D2, Q3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FootholdRefusal {
+    /// Le rayon n'a rien trouvé : du vide.
+    NoGround,
+    /// Plus haut que `step_height` au-dessus de l'appui de référence.
+    TooHigh,
+    /// Plus bas que `step_height` sous l'appui de référence.
+    TooLow,
+    /// Une pente que le frottement ne tient pas : `tan θ > µ`.
+    TooSteep,
+}
+
+/// Juge un point d'appui trouvé par un rayon : `hit` est le point touché et la normale du sol (aucun : du vide),
+/// `support` le point de référence de l'appui (le sol sous la hanche), `up` le haut unitaire. Admis si sa hauteur est à
+/// `step_height` près de la référence et si sa pente tient par le frottement `friction` (`cos θ ≥ 1 / √(1 + µ²)`) : sur
+/// la glace, une pente douce se refuse.
+///
+/// # Errors
+///
+/// La raison du refus.
+pub fn accept_foothold(
+    support: Vec3,
+    hit: Option<(Vec3, Vec3)>,
+    up: Vec3,
+    step_height: f32,
+    friction: f32,
+) -> Result<(), FootholdRefusal> {
+    let Some((point, normal)) = hit else {
+        return Err(FootholdRefusal::NoGround);
+    };
+    let rise = (point - support).dot(up);
+    if rise > step_height {
+        return Err(FootholdRefusal::TooHigh);
+    }
+    if rise < -step_height {
+        return Err(FootholdRefusal::TooLow);
+    }
+    let length = normal.length();
+    let cos = if length > DEGENERATE {
+        normal.dot(up) / length
+    } else {
+        0.0
+    };
+    let friction = if friction > 0.0 { friction } else { 0.0 };
+    if cos.is_nan() || cos < 1.0 / (1.0 + friction * friction).sqrt() {
+        return Err(FootholdRefusal::TooSteep);
+    }
+    Ok(())
+}

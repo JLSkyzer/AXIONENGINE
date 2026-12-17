@@ -663,7 +663,7 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-211 D7 : une vitesse au-delà de 300 m/s traverse le codec entière, une vitesse ordinaire sans un octet de plus")
     void adr211VitessesLarges() throws MalformedPacketException {
-        assertEquals(32, NetProtocol.PROTOCOL_VERSION, "ADR-211 D7 : les vitesses larges montent le protocole");
+        assertEquals(33, NetProtocol.PROTOCOL_VERSION, "ADR-219 D5 : la pose des pattes monte le protocole");
         assertEquals(22, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         double[] lieu = {10.0, 64.0, -3.0};
         float[] repos = {0f, 0f, 0f, 1f};
@@ -741,8 +741,8 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-208 D3 : tangage, roulis et lacet du conducteur se répliquent au 1/127, bornés, NaN à zéro")
     void adr208TangageRoulisLacetRepliques() throws MalformedPacketException {
-        assertEquals(32, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
-                + " bloc d'état 10 ; ADR-213 D3 : 31, les densités de fluide ; ADR-211 D7 et ADR-214 D2 : 32, les vitesses larges et les rafales");
+        assertEquals(33, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
+                + " bloc d'état 10 ; ADR-213 D3 : 31, les densités de fluide ; ADR-211 D7 et ADR-214 D2 : 32, les vitesses larges et les rafales ; ADR-219 : 33, la pose des pattes");
         assertEquals(22, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         AssemblyState.Vehicle pilote = AssemblyState.Vehicle.of(0f, 0f, 0, AssemblyState.Vehicle.DRIVER, 0f, 0f, 0f, 0f,
                 new float[4], 0f, MotorStates.NONE, new float[] {0.5f}, -1f, 7f, Float.NaN);

@@ -451,10 +451,10 @@ fn adr168_d1_un_etat_qui_ne_convient_pas_est_refuse_sans_rien_changer() {
     version[0] = 8;
     assert_eq!(refus(&mut driver, &version), StateError::Version(8));
     let mut infini = exporte.clone();
-    infini[16..24].copy_from_slice(&f64::NAN.to_le_bytes());
+    infini[24..32].copy_from_slice(&f64::NAN.to_le_bytes());
     assert_eq!(refus(&mut driver, &infini), StateError::NotFinite);
     let mut tordu = exporte.clone();
-    tordu[40..44].copy_from_slice(&2.0f32.to_le_bytes());
+    tordu[48..52].copy_from_slice(&2.0f32.to_le_bytes());
     assert_eq!(refus(&mut driver, &tordu), StateError::Rotation);
     let mut deux = ax_physics::state::AssemblyState::decode(&exporte).unwrap();
     deux.bodies.pop();

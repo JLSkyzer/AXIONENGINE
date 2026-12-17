@@ -268,6 +268,40 @@ schéma 9) :
 - Une révision de la definition peut réordonner ou renommer (par une migration) les joints : le couplage les retrouve par
   leur nom, et le rapport qu'une instance a réglé reste.
 
+### Charges portées
+
+Ce que le jeu représente autrement que par un corps — la terre d'un godet, le contenu d'une benne, un inventaire — ne
+pèse rien tant qu'on ne le déclare pas ([ADR-217](../decisions/ADR-217.md), `schema: 17`). Une assembly posée dans une
+benne pèse déjà par ses contacts, et un joueur porté par sa masse de joueur ; un item, lui, n'a pas de corps et ne pèse
+rien. Une **charge portée** se déclare sur un node, pour toute definition, véhicule ou non :
+
+```json
+"loads": [
+  { "name": "godet", "node": "godet", "max_mass": 800, "size": [0.8, 0.5, 0.6],
+    "shift": [0, 0.25, 0], "command": { "source": "var.remplissage" } },
+  { "name": "caisse", "node": "caisse", "max_mass": 2000, "size": [2, 1, 3] }
+]
+```
+
+- C'est un pavé plein de côtés `size` (dans le repère du node), centré au node puis déplacé de `niveau × shift` : le
+  godet qui se remplit monte son centre de masse. Sa masse vaut `niveau × max_mass` (jusqu'à 10⁶ kg) et s'ajoute à la
+  masse, au centre de masse et à l'inertie du **corps qui porte le node**. Seize charges au plus, noms uniques.
+- Le **niveau**, de 0 à 1, vient de `command` — une source de l'ANNEXE A.4 lue au serveur, `source × scale + offset`
+  bornée à [0 ; 1] ; une lecture illisible garde le niveau d'avant et se dit une fois au journal — ou de l'API, qui
+  l'emporte : `assembly.loads().set("caisse", 1200.0)` en kg, refusé hors de [0 ; `max_mass`], jusqu'à
+  `release("caisse")`. Sans l'un ni l'autre, la charge ne pèse rien. Une variable lue comme niveau doit être répliquée.
+- **La charge enfonce la suspension** : les ressorts gardent la raideur du véhicule à vide. 600 kg à l'arrière d'un
+  châssis de 1 200 kg multiplient la compression moyenne par 1,5 (mesuré), l'arrière plus que l'avant ; trop chargé, il
+  talonne. Le paramètre `mass`, lui, garde son sens : un véhicule réglé plus lourd garde son assiette.
+- Chaque changement réveille l'assembly ; revenue à zéro, la masse est celle d'avant, au bit près.
+- La masse que l'API tient se sauve avec l'assembly, par nom de charge (`axion:loads`) ; `migrations[].rename.loads`
+  la suit, et le réglage de la charge avec elle.
+- La masse pleine se **règle par instance**, comme les autres [paramètres](addons/regler.fr.md) : `load.<nom>.max_mass`,
+  en kg. Le niveau est alors la masse sur cette masse pleine réglée.
+- Les **sources** `load.<nom>.mass` (kg) et `load.<nom>.level` (0 à 1) se lisent partout où une source se nomme —
+  pistes, jauges, contrôleurs —, au serveur comme chez chaque joueur : le serveur annonce la masse de chaque charge.
+- Le conducteur d'un véhicule chargé le prédit chargé : son monde prédit pose les mêmes charges que le serveur.
+
 ### Échelle d'une definition
 
 Un champ racine `scale` (schéma 9, de 0,1 à 10, 1 par défaut) agrandit ou réduit **la géométrie** de la definition

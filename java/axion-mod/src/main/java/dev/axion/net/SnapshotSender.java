@@ -111,6 +111,7 @@ public final class SnapshotSender {
     private long sentBytes;
     private long sentSnapshots;
     private boolean degraded;
+    private List<Integer> lastSent = List.of();
 
     /**
      * @param snapshotRateHz {@code net.snapshot_rate_hz}, la fréquence {@link Frequency#NORMAL}
@@ -181,6 +182,7 @@ public final class SnapshotSender {
      */
     public byte[] tick(long serverTick, List<Candidate> candidates) {
         lastTick = serverTick;
+        lastSent = List.of();
         tokens = Math.min(burst, tokens + bytesPerTick);
         List<Due> due = new ArrayList<>();
         for (Candidate candidate : candidates) {
@@ -257,6 +259,7 @@ public final class SnapshotSender {
         sentAt[next % WINDOW] = serverTick;
         sentBytes += message.length;
         sentSnapshots++;
+        lastSent = sent.stream().map(d -> d.candidate().handle()).toList();
         for (Due d : sent) {
             Track track = d.track();
             AssemblyState state = d.candidate().state();
@@ -304,6 +307,14 @@ public final class SnapshotSender {
             degraded = false;
             journal.add("débit revenu sous le plafond ; " + delayedEntries + " entrée(s) retardée(s) en tout");
         }
+    }
+
+    /**
+     * {@return les identifiants des assemblies que le snapshot du dernier tick porte, vide s'il n'en est pas parti} Ce
+     * qui accompagne un état à sa cadence — la pose des pattes (ADR-219 D8) — les suit.
+     */
+    public List<Integer> lastSent() {
+        return lastSent;
     }
 
     /**

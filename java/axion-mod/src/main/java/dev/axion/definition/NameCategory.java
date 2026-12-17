@@ -46,12 +46,28 @@ enum NameCategory {
     MOTOR("moteur électrique", true),
     /** Propulseur, {@code propulsion.thrusters[].name} (schéma 12, ADR-204 D2). */
     THRUSTER("propulseur", true),
+    /** Bogie d'un véhicule sur rails, {@code vehicle.rail.bogies[].name} (schéma 17, ADR-218 D3). */
+    BOGIE("bogie", true),
+    /** Voie d'un modèle, {@code rail_tracks[].name} (schéma 17, ADR-218 D2). */
+    RAIL_TRACK("voie", true),
+    /** Section commandée d'une voie, {@code rail_tracks[].sections[].name} (schéma 17, ADR-218 D6). */
+    RAIL_SECTION("section", true),
+    /** Aiguillage, {@code rail_switches[].name} (schéma 17, ADR-218 D2). */
+    RAIL_SWITCH("aiguillage", true),
     /** Axe de pilotage d'un siège, {@code seats[].axes[].name} (schéma 14, ADR-208 D1). */
     AXIS("axe", true),
+    /** Patte d'un marcheur, {@code vehicle.legs.list[].name} (schéma 17, ADR-219 D1). */
+    LEG("patte", true),
+    /** Allure d'un marcheur, {@code vehicle.legs.gaits[].name} (schéma 17, ADR-219 D3). */
+    GAIT("allure", true),
     /** Vue de véhicule, {@code cameras[].name} (ADR-170). */
     CAMERA("vue", true),
     /** Jauge du tableau de bord, {@code dashboard.gauges[].name} (ADR-170). */
     GAUGE("jauge", true),
+    /** Chenille, {@code vehicle.tracks.list[].name} (schéma 17, ADR-217 D1). */
+    TRACK("chenille", true),
+    /** Charge portée, {@code loads[].name} (schéma 17, ADR-217 D7). */
+    LOAD("charge", true),
     /** Node de l'asset. */
     NODE("node", false),
     /** Node de l'asset qui porte le rôle {@code socket} (ADR-171 D2) : le natif l'exige à la résolution. */

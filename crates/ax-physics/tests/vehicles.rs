@@ -16,7 +16,7 @@ use ax_model::dm::vehicle::{
     VehicleDesc, VehicleInput, VehicleReport, WheelDesc, NO_STORE,
 };
 use ax_physics::{
-    apply_command_stream, BodyCollider, BodyId, BodyKind, CellMaterials, CollisionGroups,
+    apply_command_stream, BodyCollider, BodyId, BodyKind, BodyLoad, CellMaterials, CollisionGroups,
     CombineRule, ContactMaterial, DegradationLevel, DegradationTransition, Handle, PhysicsConfig,
     PhysicsWorld, Shape, SimDriver, SimSettings, ThrusterMount, WheelMount, NO_MATERIAL,
     WINDOW_TICKS,
@@ -122,6 +122,8 @@ fn description(roues: usize) -> VehicleDesc {
         generator: None,
         thrusters: Vec::new(),
         balance: None,
+        rail: None,
+        legs: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 7000.0,
@@ -959,6 +961,152 @@ fn adr167_la_masse_se_met_a_l_echelle_de_son_origine_centre_garde() {
     );
 }
 
+/// Une charge de `masse` kg, pavé de 1 × 0,4 × 1 bloc centré en `centre` du châssis.
+fn charge(masse: f32, centre: Vec3) -> BodyLoad {
+    BodyLoad {
+        mass: masse,
+        center: centre,
+        rotation: Quat::IDENTITY,
+        size: Vec3::new(1.0, 0.4, 1.0),
+    }
+}
+
+/// La compression moyenne des roues avant et celle des roues arrière.
+fn compressions(world: &PhysicsWorld) -> (f32, f32) {
+    let roues = world.vehicle_wheels(ASSEMBLY).expect("véhicule");
+    (
+        (roues[0].compression + roues[1].compression) / 2.0,
+        (roues[2].compression + roues[3].compression) / 2.0,
+    )
+}
+
+#[test]
+fn adr217_d8_une_charge_enfonce_la_suspension_et_change_l_assiette() {
+    // D8, Q4 : la masse de référence des ressorts est celle du corps à vide. 600 kg sur l'arrière d'un châssis de
+    // 1 200 kg : il descend, l'arrière plus que l'avant, et ne dérive pas. R-1060 garde la raideur du véhicule à vide ;
+    // chargé, la compression moyenne tend vers g (M + L) / (k M) = 0,49 (0,484 mesuré). Témoin : avec la masse de
+    // référence du corps chargé, elle restait 0,307, celle à vide (vu le 2026-12-17).
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+    let v = vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    avancer(&mut world, 3.0);
+    let vide = world.pose(v).expect("pose").translation;
+    let (avant_vide, arriere_vide) = compressions(&world);
+    assert!(world.set_body_loads(v, &[charge(600.0, Vec3::new(0.0, 0.2, 1.2))]));
+    assert_eq!(
+        world.is_sleeping(v),
+        Some(false),
+        "la charge réveille le corps"
+    );
+    avancer(&mut world, 4.0);
+    let charge_ = world.pose(v).expect("pose").translation;
+    let (avant, arriere) = compressions(&world);
+    let attendue = GRAVITE * (MASSE + 600.0) / (30.0 * MASSE);
+    assert!(
+        ((avant + arriere) / 2.0 - attendue).abs() < 0.02,
+        "compression moyenne {} au lieu de {attendue} ({avant_vide}, {arriere_vide} à vide)",
+        (avant + arriere) / 2.0
+    );
+    assert!(
+        vide.y - charge_.y > 0.03,
+        "il s'enfonce : {} -> {}",
+        vide.y,
+        charge_.y
+    );
+    assert!(
+        arriere - avant > 0.05 && (arriere_vide - avant_vide).abs() < 0.01,
+        "l'arrière chargé s'enfonce plus : avant {avant}, arrière {arriere}"
+    );
+    assert!(
+        charge_.x.abs() < 1e-3 && (charge_.z - vide.z).abs() < 0.01,
+        "dérive {vide:?} -> {charge_:?}"
+    );
+    let avant_retrait = world.pose(v).expect("pose").translation;
+    avancer(&mut world, 2.0);
+    assert!(
+        (world.pose(v).expect("pose").translation.y - avant_retrait.y).abs() < 0.005,
+        "chargé, il tient sa hauteur sans s'enfoncer davantage"
+    );
+    assert!(world.set_body_loads(v, &[]));
+    avancer(&mut world, 4.0);
+    let rendu = world.pose(v).expect("pose").translation;
+    assert!(
+        (rendu.y - vide.y).abs() < 0.01,
+        "déchargé, il remonte : {} au lieu de {}",
+        rendu.y,
+        vide.y
+    );
+}
+
+#[test]
+fn adr217_d7_niveau_zero_rend_la_masse_au_bit_pres_et_les_appels_ne_s_accumulent_pas() {
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [10.0, 10.0], 1.0);
+    let v = vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    let masse = world.body_mass(v).expect("masse");
+    let centre = world.body_center_of_mass(v).expect("centre");
+    assert!(world.set_body_loads(v, &[charge(0.0, Vec3::ZERO)]));
+    assert_eq!(
+        world.body_mass(v).map(f32::to_bits),
+        Some(masse.to_bits()),
+        "une charge nulle sur un corps sans charge ne le touche pas"
+    );
+    for _ in 0..3 {
+        world.set_body_loads(v, &[charge(400.0, Vec3::new(0.0, 0.0, 1.0))]);
+    }
+    let chargee = world.body_mass(v).expect("masse");
+    assert!(
+        (chargee - (masse + 400.0)).abs() < 1e-2,
+        "{chargee} : pas d'accumulation"
+    );
+    let recul = world.body_center_of_mass(v).expect("centre").z - centre.z;
+    assert!(
+        (recul - 400.0 / (masse + 400.0)).abs() < 1e-4,
+        "le centre de masse recule vers la charge : {recul}"
+    );
+    world.set_body_loads(v, &[charge(0.0, Vec3::new(0.0, 0.0, 1.0))]);
+    assert_eq!(
+        world.body_mass(v).map(f32::to_bits),
+        Some(masse.to_bits()),
+        "niveau 0 : la masse au bit près"
+    );
+    assert_eq!(world.body_center_of_mass(v), Some(centre), "et son centre");
+}
+
+#[test]
+fn adr217_d7_la_charge_se_compose_apres_mass() {
+    // Ordre : masse de la definition, puis `mass`, puis les charges ; la suspension se rapporte à la masse réglée.
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [10.0, 10.0], 1.0);
+    let v = vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    let masse = world.body_mass(v).expect("masse");
+    world.set_body_loads(v, &[charge(500.0, Vec3::ZERO)]);
+    world.scale_body_mass(v, 2.0);
+    assert!((world.body_mass(v).expect("masse") - (2.0 * masse + 500.0)).abs() < 0.1);
+    assert!((world.body_unloaded_mass(v).expect("masse") - 2.0 * masse).abs() < 0.1);
+    world.scale_body_mass(v, 1.0);
+    assert!((world.body_mass(v).expect("masse") - (masse + 500.0)).abs() < 0.1);
+    world.set_body_loads(v, &[]);
+    assert!((world.body_mass(v).expect("masse") - masse).abs() < 0.1);
+    assert_eq!(
+        world.body_unloaded_mass(v).map(f32::to_bits),
+        world.body_mass(v).map(f32::to_bits),
+        "sans charge, la masse de référence est la masse du corps"
+    );
+}
+
 /// Lance une berline à 20 m/s puis freine à fond jusqu'à l'arrêt ; rend la vitesse au début du
 /// freinage et la distance parcourue.
 fn freiner(desc: VehicleDesc, friction: f32) -> (f32, f32) {
@@ -1743,6 +1891,7 @@ fn adr208_d3_tangage_roulis_et_lacet_reveillent_le_vehicule_et_sont_bornes() {
         joints: Vec::new(),
         couplings: Vec::new(),
         vehicle: Some(snapshot),
+        bogies: Vec::new(),
     };
     let relu = ax_physics::state::AssemblyState::decode(&etat.encode()).expect("bloc lisible");
     assert_eq!(relu, etat);
@@ -1828,6 +1977,7 @@ fn adr168_d1_l_etat_du_vehicule_se_relit_et_se_rend() {
         joints: Vec::new(),
         couplings: Vec::new(),
         vehicle: Some(etat.clone()),
+        bogies: Vec::new(),
     };
     let relu = ax_physics::state::AssemblyState::decode(&bloc.encode()).expect("lisible");
     assert_eq!(relu.vehicle.as_ref(), Some(&etat));
@@ -2068,6 +2218,7 @@ fn adr176_d1_l_etat_du_moteur_et_le_contact_passent_dans_le_bloc_d_etat() {
         joints: Vec::new(),
         couplings: Vec::new(),
         vehicle: Some(etat.clone()),
+        bogies: Vec::new(),
     };
     let relu = ax_physics::state::AssemblyState::decode(&bloc.encode()).expect("lisible");
     assert_eq!(
@@ -2231,6 +2382,7 @@ fn adr176_d3_l_energie_se_relit_dans_le_bloc_d_etat_et_reste_dans_les_capacites(
         joints: Vec::new(),
         couplings: Vec::new(),
         vehicle: Some(etat.clone()),
+        bogies: Vec::new(),
     };
     let octets = bloc.encode();
     let relu = ax_physics::state::AssemblyState::decode(&octets).expect("lisible");
@@ -2417,6 +2569,7 @@ fn adr176_d4_l_usure_se_relit_dans_le_bloc_d_etat_et_se_rend() {
         joints: Vec::new(),
         couplings: Vec::new(),
         vehicle: Some(etat.clone()),
+        bogies: Vec::new(),
     };
     let octets = bloc.encode();
     assert_eq!(octets.len() % 8, 0, "un bloc reste un multiple de 8");
@@ -2571,6 +2724,7 @@ fn adr176_d5_le_mouille_se_relit_dans_le_bloc_d_etat_et_se_rend() {
         joints: Vec::new(),
         couplings: Vec::new(),
         vehicle: Some(etat.clone()),
+        bogies: Vec::new(),
     };
     let octets = bloc.encode();
     assert_eq!(octets.len() % 8, 0, "un bloc reste un multiple de 8");
@@ -4374,11 +4528,12 @@ fn adr204_d3_le_bloc_d_etat_porte_les_propulseurs_et_l_arbre() {
         joints: Vec::new(),
         couplings: Vec::new(),
         vehicle: Some(snapshot.clone()),
+        bogies: Vec::new(),
     };
     let octets = etat.encode();
     assert_eq!(
-        STATE_VERSION, 10,
-        "10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
+        STATE_VERSION, 11,
+        "11 depuis les bandes des chenilles (ADR-217), les bogies (ADR-218 D9) et les pattes (ADR-219 D8), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
     );
     assert_eq!(
         u16::from_le_bytes([octets[12], octets[13]]),
@@ -4828,6 +4983,7 @@ fn adr215_d5_tombe_il_reste_couche_puis_un_conducteur_a_l_arret_le_releve() {
         joints: Vec::new(),
         couplings: Vec::new(),
         vehicle: Some(couche.clone()),
+        bogies: Vec::new(),
     };
     assert_eq!(
         ax_physics::state::AssemblyState::decode(&etat.encode()),

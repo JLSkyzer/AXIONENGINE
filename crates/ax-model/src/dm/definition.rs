@@ -27,22 +27,24 @@
 //! CouplingDesc[coupling_count]              16 o chacun — rangs de deux joints (ADR-188 D3)
 //! DefinitionPart[part_count]                 8 o chacune
 //! VehicleDesc                                 si `VEHICLE` : voir [`super::vehicle`] (ADR-159)
+//! TracksDesc                                  si `TRACKS` : voir [`super::tracks`] (ADR-217)
 //! ```
 
 use super::commands::{AssemblyBodyEntry, MAX_ASSEMBLY_BODIES};
 use super::joints::{CouplingDesc, JointDesc, MAX_COUPLINGS};
 use super::physics::BodyDesc;
 use super::scene::{NONE_U16, NONE_U32};
+use super::tracks::TracksDesc;
 use super::vehicle::VehicleDesc;
 
 /// Signature d'un `DEFN`.
 pub const DEFN_MAGIC: [u8; 4] = *b"DEFN";
 
-/// Version du format : 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
+/// Version du format : 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
 /// (ADR-188 D3), 6 depuis le prolongateur d'autonomie (ADR-182 D4), 5 depuis les moteurs électriques (D3), 4 depuis les 4 réserves d'énergie (D1), 3 depuis
 /// l'antipatinage et le contrôle de stabilité de la section véhicule (ADR-159, tranche 3), 2 depuis la section
 /// véhicule (tranche 1).
-pub const DEFN_VERSION: u16 = 9;
+pub const DEFN_VERSION: u16 = 10;
 
 /// Drapeaux de [`DefinitionHeader`], champ `flags`.
 pub mod definition_flags {
@@ -50,8 +52,10 @@ pub mod definition_flags {
     pub const SELF_COLLISION: u16 = 1 << 0;
     /// Une section véhicule suit les parts (ADR-159).
     pub const VEHICLE: u16 = 1 << 1;
+    /// Une section chenilles suit la section véhicule (ADR-217) ; elle exige `VEHICLE`.
+    pub const TRACKS: u16 = 1 << 2;
     /// Tous les drapeaux connus.
-    pub const ALL: u16 = SELF_COLLISION | VEHICLE;
+    pub const ALL: u16 = SELF_COLLISION | VEHICLE | TRACKS;
 }
 
 /// Catégorie d'une [`DefinitionRef`] : la table de l'asset où son nom se résout.
@@ -270,6 +274,8 @@ pub struct Definition {
     pub parts: Vec<DefinitionPart>,
     /// Le véhicule qu'elle déclare, s'il en est un (ADR-159).
     pub vehicle: Option<VehicleDesc>,
+    /// Ses chenilles, s'il en a (ADR-217) ; seulement avec un véhicule.
+    pub tracks: Option<TracksDesc>,
 }
 
 impl Definition {
@@ -287,10 +293,16 @@ impl Definition {
             jam_points: count(self.jam_points.len()),
             part_count: count(self.parts.len()),
             coupling_count: count(self.couplings.len()),
-            flags: if self.vehicle.is_some() {
-                self.header.flags | definition_flags::VEHICLE
-            } else {
-                self.header.flags & !definition_flags::VEHICLE
+            flags: {
+                let mut flags =
+                    self.header.flags & !(definition_flags::VEHICLE | definition_flags::TRACKS);
+                if self.vehicle.is_some() {
+                    flags |= definition_flags::VEHICLE;
+                }
+                if self.tracks.is_some() {
+                    flags |= definition_flags::TRACKS;
+                }
+                flags
             },
             ..self.header
         }
@@ -316,6 +328,9 @@ impl Definition {
         }
         if let Some(vehicle) = &self.vehicle {
             vehicle.write_le(out);
+        }
+        if let Some(tracks) = &self.tracks {
+            tracks.write_le(out);
         }
     }
 
@@ -443,6 +458,17 @@ impl Definition {
         } else {
             None
         };
+        // ADR-217 : les chenilles d'un véhicule, après lui.
+        let tracks = if header.flags & definition_flags::TRACKS != 0 {
+            if vehicle.is_none() {
+                return Err(DefnError::Field("tracks"));
+            }
+            let (tracks, size) = TracksDesc::read_le(&bytes[at..], node_ref)?;
+            at += size;
+            Some(tracks)
+        } else {
+            None
+        };
 
         if at != bytes.len() {
             return Err(DefnError::Trailing);
@@ -456,6 +482,7 @@ impl Definition {
             couplings,
             parts,
             vehicle,
+            tracks,
         })
     }
 }
@@ -818,6 +845,7 @@ mod tests {
                 flags: part_flags::DEFORMABLE,
             }],
             vehicle: None,
+            tracks: None,
         }
     }
 
@@ -966,8 +994,8 @@ mod tests {
         magic[0] = b'X';
         assert_eq!(Definition::read_le(&magic), Err(DefnError::Magic));
         let mut version = bytes;
-        version[4] = 10;
-        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(10)));
+        version[4] = 11;
+        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(11)));
     }
 
     #[test]

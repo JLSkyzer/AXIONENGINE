@@ -58,7 +58,10 @@ public final class DefinitionScale {
             "sockets[].winch.min_length",
             "sockets[].winch.max_length",
             "sockets[].misalignment",
-            "interaction[].distance");
+            "interaction[].distance",
+            "vehicle.legs.list[].stance[]",
+            "vehicle.legs.list[].step_height",
+            "vehicle.legs.gaits[].lift");
 
     /** Les surfaces, en mètres carrés : multipliées par le carré de l'échelle. */
     static final Set<String> AREAS = Set.of("aero.frontal_area", "aero.surfaces[].area");
@@ -150,7 +153,12 @@ public final class DefinitionScale {
             "sockets[].transfer.damage",
             "on_part_stage.{}.{}.set_variable.{}", "on_detach.{}.set_variable.{}",
             "interaction[].actions[].emit_event.value", "interaction[].actions[].set_wear.value",
-            "interaction[].actions[].refuel.litres", "interaction[].actions[].refuel.amount");
+            "interaction[].actions[].refuel.litres", "interaction[].actions[].refuel.amount",
+            // ADR-219 : bend est une direction ; une allure garde sa vitesse, sa période et ses phases.
+            "vehicle.legs.list[].bend[]", "vehicle.legs.gaits[].max_speed", "vehicle.legs.gaits[].period",
+            "vehicle.legs.gaits[].duty", "vehicle.legs.gaits[].phase.{}", "vehicle.legs.support.stiffness",
+            "vehicle.legs.support.damping", "vehicle.legs.turn_rate", "vehicle.legs.balance.response",
+            "vehicle.legs.balance.damping", "vehicle.legs.balance.max_torque", "vehicle.legs.balance.fall_angle");
 
     private DefinitionScale() {}
 
@@ -208,6 +216,13 @@ public final class DefinitionScale {
         if (out.get("aero") instanceof JsonObject aero) {
             multiply(aero, "frontal_area", scale * scale);
             each(aero, "surfaces", surface -> multiply(surface, "area", scale * scale));
+        }
+        if (out.get("vehicle") instanceof JsonObject vehicle && vehicle.get("legs") instanceof JsonObject legs) {
+            each(legs, "list", leg -> {
+                vector(leg.get("stance"), scale);
+                length(leg, "step_height", scale);
+            });
+            each(legs, "gaits", gait -> length(gait, "lift", scale));
         }
         each(out, "particles", particle -> {
             for (String key : new String[] {"max_distance_from_anchor", "max_length", "radius"}) {

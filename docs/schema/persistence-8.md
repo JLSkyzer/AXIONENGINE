@@ -41,6 +41,7 @@ axion:sha     string    empreinte SHA-256 du contenu de cette definition, en hex
 axion:energy  compound  contenu de chaque réserve d'énergie, par nom (ADR-176 D3, ADR-182), absente sans énergie
 axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), absente si aucun pneu n'est usé
 axion:thrusters compound niveau suivi de chaque propulseur direct, par nom (ADR-204 D8), absente sans propulseur
+axion:loads   compound  masse que l'API tient sur chaque charge portée, en kg, par nom (ADR-217 D7), absente sans elle
 axion:nodes   compound  état de chaque node changé, par nom (ADR-174 D3), absente sans lui
 axion:scale   double    facteur d'échelle de l'instance (ADR-189 D4), de 0,1 à 10, absente : 1
 axion:scale_cause string  qui a demandé ce facteur (ADR-201 D3), espace:chemin, absente tant que personne ne l'a changé
@@ -79,6 +80,14 @@ axion:freeze_causes list  causes du gel, dans l'ordre de leur pose (ADR-183), ab
   la position de son entité. Une orientation unitaire au flottant près est rendue au bit près.
 - **Chargement.** Toute assembly chargée est créée endormie (22.4), puis réveillée par la gestion
   d'activité ; ses vitesses lui sont rendues au réveil.
+
+### `axion:loads`
+
+La masse qu'`Assembly.loads().set` tient sur chaque charge portée (ADR-217 D7), un `double` en kg par nom de charge ; une
+charge que sa source commande n'y est pas, sa source la redonne. Écrite tant que l'API en tient une, retirée sinon ; celle
+d'une charge que la definition ne déclare plus reste. Une valeur négative ou non finie ne se lit pas ; une valeur au-delà
+de `max_mass` pèse `max_mass`. Un renommage `loads` des `migrations` la suit. Clé optionnelle du schéma 8 : un lecteur
+d'avant la garde, la réécrit et l'ignore (R-1710) — l'assembly y perd alors le poids de sa charge.
 
 ### `axion:scale`
 
@@ -137,7 +146,8 @@ l'état a été écrit (ADR-175 D3), réécrites à chaque sauvegarde. À la lec
 - un état d'une révision antérieure à celle de la definition est mené jusqu'à elle par ses `migrations`, dont le `from`
   va de la révision gardée à la courante : elles **renomment** ce que l'état nomme — les corps et l'état des nodes
   (`nodes`), les joints, les variables et leurs sièges, les sockets des attaches, les paramètres des modificateurs, les
-  réserves d'énergie (`stores`, schéma 8) —, et rien d'autre ;
+  réserves d'énergie (`stores`, schéma 8), les propulseurs (`thrusters`) et les charges portées (`loads`, ADR-217) —, et
+  rien d'autre ;
 - un contenu qui a changé sans nouvelle révision, ou un état d'une révision plus récente, se restaure par nom (D2) et
   le dit une fois, en avertissement ;
 - `axion:def` suit l'identifiant que la definition a pris : une definition qui en `replaces` une autre reprend ses

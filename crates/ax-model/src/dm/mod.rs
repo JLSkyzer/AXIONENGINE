@@ -38,4 +38,5 @@ pub mod quality;
 pub mod render;
 pub mod scene;
 pub mod state;
+pub mod tracks;
 pub mod vehicle;

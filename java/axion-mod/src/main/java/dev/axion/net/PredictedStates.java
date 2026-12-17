@@ -112,6 +112,25 @@ public final class PredictedStates {
     }
 
     /**
+     * {@return les pattes d'une assembly à ce pas du monde prédit (ADR-219 D8), vide si le pas n'en rapporte pas} Le
+     * véhicule prédit se dessine avec les siennes, sans attendre le serveur.
+     *
+     * @param result la collecte du pas
+     * @param handle le rang du handle de l'assembly
+     * @param generation sa génération
+     */
+    public static List<LegsMessage.Leg> legs(CollectResult result, int handle, int generation) {
+        List<LegsMessage.Leg> legs = new ArrayList<>();
+        for (dev.axion.physics.LegReport leg : result.legs()) {
+            if (leg.handleIndex() == handle && leg.handleGeneration() == generation
+                    && leg.index() < LegsMessage.MAX_LEGS) {
+                legs.add(new LegsMessage.Leg(leg.index(), leg.flags(), leg.points()));
+            }
+        }
+        return legs;
+    }
+
+    /**
      * {@return les corps et les joints d'une assembly à ce pas du monde prédit (ADR-204 D5)} : ce que le natif prédit en
      * rapporte, comme au serveur — pose, vitesses, contact avec le monde et immersion de chaque corps, position, vitesse,
      * force, couple et bits de chaque joint. Un corps que le pas ne rapporte pas manque ; un joint non rapporté (son
@@ -161,6 +180,28 @@ public final class PredictedStates {
             }
         }
         return new dev.axion.render.Motion(bodies, joints, ground, fluid);
+    }
+
+    /**
+     * {@return les rapports des bogies d'une assembly dans une collecte, au rang de la definition} ; un rang sans rapport
+     * est nul (ADR-218 D10).
+     *
+     * @param result la collecte du monde prédit
+     * @param handle le rang du handle de l'assembly
+     * @param generation sa génération
+     */
+    public static List<dev.axion.physics.BogieReport> bogieReports(CollectResult result, int handle, int generation) {
+        List<dev.axion.physics.BogieReport> placed = new java.util.ArrayList<>();
+        for (dev.axion.physics.BogieReport report : result.bogies()) {
+            if (report.handleIndex() == handle && report.handleGeneration() == generation
+                    && report.index() < dev.axion.render.Motion.MAX_BOGIES) {
+                while (placed.size() <= report.index()) {
+                    placed.add(null);
+                }
+                placed.set(report.index(), report);
+            }
+        }
+        return placed;
     }
 
     /**

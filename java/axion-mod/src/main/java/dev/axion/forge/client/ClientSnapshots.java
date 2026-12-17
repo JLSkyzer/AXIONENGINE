@@ -62,6 +62,29 @@ final class ClientSnapshots {
     }
 
     /**
+     * Les poses de pattes reçues (ADR-219 D8), posées sur leurs marcheurs, après les états qu'elles accompagnent : elles
+     * passent au thread du client dans l'ordre de leur réception.
+     *
+     * @param messages les messages, depuis le thread de Netty
+     */
+    static void applyLegs(List<dev.axion.net.LegsMessage> messages) {
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.execute(() -> {
+            ClientLevel level = minecraft.level;
+            if (level == null) {
+                return;
+            }
+            for (dev.axion.net.LegsMessage message : messages) {
+                for (dev.axion.net.LegsMessage.Walker walker : message.walkers()) {
+                    if (level.getEntity(walker.entity()) instanceof AxionEntity assembly) {
+                        assembly.receiveLegs(message.serverTick(), walker.legs());
+                    }
+                }
+            }
+        });
+    }
+
+    /**
      * Une image commence : l'horloge note son heure, et si le jeu est en pause.
      *
      * @param nowNanos heure locale, en nanosecondes

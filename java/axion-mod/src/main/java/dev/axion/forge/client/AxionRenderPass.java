@@ -991,6 +991,8 @@ public final class AxionRenderPass {
                     ? null : frameOf(assembly.entity(), partialTick, renderTick);
             ProceduralTracks.Pose pose = frame == null || known.tracks().isEmpty() ? null
                     : known.tracks().evaluate(frame, assembly.entity().trackState());
+            // ADR-219 D5 : les nodes des pattes d'un marcheur, menés par la physique, avec ou sans piste.
+            pose = assembly.entity().legPose(pose, renderTick, partialTick);
             // ADR-174 D4 : le poids que des sources pilotent, évalué à l'image comme les pistes.
             float[] weights = frame == null || known.weights().isEmpty() ? null : known.weights().evaluate(frame);
             posed[rank] = pose != null;
@@ -1397,7 +1399,7 @@ public final class AxionRenderPass {
                 .withParameters(() -> ProceduralTracks.ParameterValues.of(entity.parameters()))
                 // ADR-204 D6 : les corps tels qu'ils sont dessinés, et les lectures que le serveur envoie.
                 .withMotion(() -> entity.seenMotion(pose).withEnvironment(entity.environmentHere(),
-                        entity.environmentTick()),
+                        entity.environmentTick()).withLoads(entity.announcedLoadMasses()),
                         entity.receivedReadings())
                 // ADR-208 D4 : le regard du joueur local, sans attendre le serveur.
                 .withGazes(SeatAim.gazes(entity));

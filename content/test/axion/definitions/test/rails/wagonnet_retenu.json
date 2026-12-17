@@ -1,0 +1,14 @@
+{
+  "schema": 17,
+  "asset": "axion:models/test/cube.gltf",
+  "kind": "vehicle",
+  "physics": { "mass": 500.0 },
+  "vehicle": {
+    "rail": {
+      "bogies": [
+        { "name": "caisse", "node": "cube", "axles": [0.3, -0.3], "height": 0.3, "retention": "captive" }
+      ],
+      "powered_rail": { "on": { "speed": 8, "force": 2000 }, "off": { "force": 4000 } }
+    }
+  }
+}

@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-218, 2026-12-17): `GenericJoint::axion_frame_velocity`, a first frame
+// that slides over its body during the step (patch P7). See third_party/rapier3d/AXION.md.
 // Modified for AXION ENGINE (ADR-152, 2026-10-22): per-axis internal friction
 // (`GenericJoint::friction`), and every impulse joint built on the scalar path
 // (`supports_simd_constraints`). See third_party/rapier3d/AXION.md.
@@ -303,6 +305,13 @@ pub struct GenericJoint {
     /// bounded by `friction * dt`, solved with the locked axes: it holds a smaller load and lets a
     /// larger one slide.
     pub friction: [Real; SPATIAL_DIM],
+    /// AXION (ADR-218, P7): the velocity at which the first frame slides over the first body during
+    /// the step, linear then angular, in the first frame's own axes. The frame moves rigidly from
+    /// where `local_frame1` puts it at the start of the step, and every row targets the velocity of
+    /// that moving frame: a guide whose frame is replaced at each step along a curve follows the
+    /// curve without the projection that would take kinetic energy at each replacement. Zero: a
+    /// frame fixed on its body, as in rapier.
+    pub axion_frame_velocity: [Real; SPATIAL_DIM],
     /// The coefficients controlling the joint constraints’ softness.
     pub softness: SpringCoefficients<Real>,
     /// Are contacts between the attached rigid-bodies enabled?
@@ -325,6 +334,7 @@ impl Default for GenericJoint {
             limits: [JointLimits::default(); SPATIAL_DIM],
             motors: [JointMotor::default(); SPATIAL_DIM],
             friction: [0.0; SPATIAL_DIM],
+            axion_frame_velocity: [0.0; SPATIAL_DIM],
             softness: SpringCoefficients::joint_defaults(),
             contacts_enabled: true,
             enabled: JointEnabled::Enabled,
@@ -590,6 +600,13 @@ impl GenericJoint {
     /// AXION: sets the internal friction along the specified axis, a force or a torque.
     pub fn set_friction(&mut self, axis: JointAxis, friction: Real) -> &mut Self {
         self.friction[axis as usize] = friction;
+        self
+    }
+
+    /// AXION (ADR-218, P7): sets the velocity at which the first frame slides over the first body
+    /// during the next steps, linear then angular, in the first frame's own axes.
+    pub fn set_axion_frame_velocity(&mut self, velocity: [Real; SPATIAL_DIM]) -> &mut Self {
+        self.axion_frame_velocity = velocity;
         self
     }
 

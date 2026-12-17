@@ -31,6 +31,10 @@
 //! (ThrusterDesc, [f32; 2][points])[propulseurs] : 48 o — node u32, entraînement u8, réserve u8, drapeaux u16,
 //!                                 axe f32×3, poussée maximale, part inverse, réponse, couple maximal, régime d'arbre
 //!                                 en f32, points de consommation u16, 2 + 4 octets à zéro — puis sa consommation
+//! BalanceDesc              32 o, si l'en-tête le dit (ADR-215, `DEFN` 9)
+//! rails                     4 o, toujours (ADR-218, `DEFN` 10) : bogies u8 (0 à 32), drapeaux u8 (bit 0 : rails
+//!                                 motorisés), 2 octets à zéro ; puis, motorisés, 16 o : vitesse, force alimenté,
+//!                                 force éteint en f32, 4 octets à zéro ; puis RailBogieDesc[bogies], 40 o
 //! ```
 
 use super::definition::DefnError;
@@ -300,6 +304,84 @@ impl VehicleReport {
     }
 }
 
+/// La pose d'une patte pour Java, à la fin d'un tick (ADR-219 D5, D8), dans la section des pattes de `SIM_OUT`, après
+/// celle de l'environnement des corps : leur nombre (`u32`), 4 octets réservés, puis un enregistrement par patte d'un
+/// véhicule éveillé, dans l'ordre de sa definition. Les points de la chaîne posée sont au repère du corps qui porte la
+/// patte, de la hanche au pied, par la cinématique inverse du natif : le rendu en tire la rotation de chaque node.
+///
+/// **Disposition figée** : 128 octets, alignement 4 : le handle, le rang, les drapeaux (bit 0 en appui, bit 1 au sol),
+/// le nombre de points (2 à 9), 4 octets réservés, 9 points `f32×3` (les absents à zéro), 4 octets réservés.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LegReport {
+    /// L'assembly du véhicule.
+    pub handle: super::handle::Handle,
+    /// Le rang de la patte dans `legs.list`.
+    pub index: u16,
+    /// Bit 0 : en appui ; bit 1 : au sol.
+    pub flags: u8,
+    /// Le nombre de points de la chaîne.
+    pub count: u8,
+    /// Les points posés, au repère du corps porteur.
+    pub joints: [[f32; 3]; MAX_LEG_SEGMENTS + 1],
+}
+
+impl LegReport {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 128;
+    /// Taille de l'en-tête de la section dans `SIM_OUT`.
+    pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Écrit la patte en little-endian, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.handle.index.to_le_bytes());
+        out.extend_from_slice(&self.handle.generation.to_le_bytes());
+        out.extend_from_slice(&self.index.to_le_bytes());
+        out.push(self.flags);
+        out.push(self.count);
+        out.extend_from_slice(&[0u8; 4]);
+        for point in &self.joints {
+            for value in point {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&[0u8; 4]);
+    }
+
+    /// Lit une patte au début de `bytes` ; `None` s'il en manque.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        let mut joints = [[0.0f32; 3]; MAX_LEG_SEGMENTS + 1];
+        for (rank, point) in joints.iter_mut().enumerate() {
+            for (axis, value) in point.iter_mut().enumerate() {
+                *value = f32::from_bits(u32_at(16 + rank * 12 + axis * 4));
+            }
+        }
+        Some(Self {
+            handle: super::handle::Handle::new(u32_at(0), u32_at(4)),
+            index: u16::from_le_bytes([bytes[8], bytes[9]]),
+            flags: bytes[10],
+            count: bytes[11],
+            joints,
+        })
+    }
+
+    /// Écrit la section des pattes : leur nombre, 4 octets réservés, puis chacune.
+    ///
+    /// # Panics
+    ///
+    /// Au-delà de `u32::MAX` pattes.
+    pub fn write_section(legs: &[Self], out: &mut Vec<u8>) {
+        let count = u32::try_from(legs.len()).expect("au plus u32::MAX pattes");
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        for leg in legs {
+            leg.write_le(out);
+        }
+    }
+}
+
 /// L'état d'un propulseur pour Java, à la fin d'un tick (ADR-204 D3), dans la section des propulseurs de `SIM_OUT`
 /// (schéma 12), après celle des couplages : leur nombre (`u32`), 4 octets réservés, puis un enregistrement par propulseur
 /// d'un véhicule éveillé, dans l'ordre de sa definition.
@@ -366,6 +448,126 @@ impl ThrusterReport {
     }
 
     /// Lit la section des propulseurs au début de `bytes` ; `None` si elle est tronquée.
+    #[must_use]
+    pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
+        let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
+        let records = bytes.get(Self::SECTION_HEADER_BYTES..)?;
+        (0..count)
+            .map(|rank| Self::read_le(records.get(rank.checked_mul(Self::BYTES)?..)?))
+            .collect()
+    }
+}
+
+/// Drapeaux de [`BogieReport`], champ `flags` (ADR-218 D10).
+pub mod bogie_report_flags {
+    /// Le bogie est tenu à sa voie.
+    pub const ON_TRACK: u16 = 1 << 0;
+    /// Le bogie a déraillé : son corps est libre.
+    pub const DERAILED: u16 = 1 << 1;
+    /// Un essieu ne porte plus de charge (`gravity`).
+    pub const LIFTED: u16 = 1 << 2;
+    /// L'avant du bogie va dans le sens de la voie.
+    pub const FORWARD: u16 = 1 << 3;
+    /// Le bogie cherche sa voie.
+    pub const SEEKING: u16 = 1 << 4;
+    /// Le premier bit du genre de la section en marche sous son premier essieu (`rail_section_kind` des commandes) ; 0 :
+    /// aucune (ADR-218 tranche 3).
+    pub const SECTION_SHIFT: u16 = 8;
+    /// Le masque de ce genre, sur quatre bits.
+    pub const SECTION_MASK: u16 = 0xF << SECTION_SHIFT;
+}
+
+/// L'état d'un bogie pour Java, à la fin d'un tick (ADR-218 D10), dans la section des bogies de `SIM_OUT` (schéma 17),
+/// après celle des environnements de corps : leur nombre (`u32`), 4 octets réservés, puis un enregistrement par bogie,
+/// dans l'ordre des assemblies puis de leur definition.
+///
+/// **Disposition figée** : 40 octets, alignement 4 : le handle, le rang, les drapeaux, la voie, le segment, puis
+/// l'abscisse, la vitesse, le parcours, la pente et la courbure en `f32`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BogieReport {
+    /// L'assembly du véhicule.
+    pub handle: super::handle::Handle,
+    /// Le rang du bogie dans `vehicle.rail.bogies`.
+    pub bogie: u16,
+    /// Voir [`bogie_report_flags`].
+    pub flags: u16,
+    /// L'identifiant de sa voie ; `u32::MAX` sans voie.
+    pub track: u32,
+    /// Le segment de la voie sous son nœud.
+    pub segment: u32,
+    /// L'abscisse de son nœud sur la voie, en blocs.
+    pub abscissa: f32,
+    /// Sa vitesse le long de la voie, en m/s, positive vers son avant.
+    pub speed: f32,
+    /// Le chemin parcouru le long de la voie, en blocs, positif vers son avant.
+    pub travel: f32,
+    /// La pente vers son avant, le sinus de l'angle avec l'horizontale.
+    pub grade: f32,
+    /// La courbure de la voie sous lui, en 1/bloc.
+    pub curvature: f32,
+}
+
+impl BogieReport {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 40;
+
+    /// Taille de l'en-tête de la section dans `SIM_OUT` : leur nombre et 4 octets réservés.
+    pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Écrit le bogie en little-endian, dans sa disposition figée, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.handle.index.to_le_bytes());
+        out.extend_from_slice(&self.handle.generation.to_le_bytes());
+        out.extend_from_slice(&self.bogie.to_le_bytes());
+        out.extend_from_slice(&self.flags.to_le_bytes());
+        out.extend_from_slice(&self.track.to_le_bytes());
+        out.extend_from_slice(&self.segment.to_le_bytes());
+        for value in [
+            self.abscissa,
+            self.speed,
+            self.travel,
+            self.grade,
+            self.curvature,
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+
+    /// Lit un bogie au début de `bytes` ; `None` s'il en manque.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        Some(Self {
+            handle: super::handle::Handle::new(u32_at(0), u32_at(4)),
+            bogie: u16::from_le_bytes([bytes[8], bytes[9]]),
+            flags: u16::from_le_bytes([bytes[10], bytes[11]]),
+            track: u32_at(12),
+            segment: u32_at(16),
+            abscissa: f32::from_bits(u32_at(20)),
+            speed: f32::from_bits(u32_at(24)),
+            travel: f32::from_bits(u32_at(28)),
+            grade: f32::from_bits(u32_at(32)),
+            curvature: f32::from_bits(u32_at(36)),
+        })
+    }
+
+    /// Écrit la section des bogies de `SIM_OUT` à la fin de `out` : leur nombre, 4 octets réservés, puis chacun.
+    ///
+    /// # Panics
+    ///
+    /// Au-delà de `u32::MAX` bogies.
+    pub fn write_section(bogies: &[Self], out: &mut Vec<u8>) {
+        let count = u32::try_from(bogies.len()).expect("au plus u32::MAX bogies");
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        for bogie in bogies {
+            bogie.write_le(out);
+        }
+    }
+
+    /// Lit la section des bogies au début de `bytes` ; `None` si elle est tronquée.
     #[must_use]
     pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
         let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
@@ -1014,6 +1216,371 @@ impl BalanceDesc {
     }
 }
 
+/// La retenue d'un bogie (ADR-218 D5), champ `retention` de [`RailBogieDesc`].
+pub mod rail_retention {
+    /// Roues dessus, dessous et de côté : le grand huit et ses inversions.
+    pub const CAPTIVE: u8 = 0;
+    /// La voie porte mais ne tire pas : le train, qui décolle et déraille.
+    pub const GRAVITY: u8 = 1;
+    /// La dernière valeur connue.
+    pub const LAST: u8 = GRAVITY;
+}
+
+/// Ce qu'un bout de voie ouverte fait d'un essieu (ADR-218 D5), champ `end` de [`RailBogieDesc`].
+pub mod rail_end {
+    /// Un heurtoir : l'essieu s'arrête au bout.
+    pub const BUFFER: u8 = 0;
+    /// L'essieu sort, le bogie déraille.
+    pub const OPEN: u8 = 1;
+    /// La dernière valeur connue.
+    pub const LAST: u8 = OPEN;
+}
+
+/// Un bogie déclaré (ADR-218 D3) : son node, ses essieux sur l'avant du node, sa hauteur au-dessus du rail, sa retenue.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RailBogieDesc {
+    /// Le node du bogie, rang d'une référence `NODE`.
+    pub node: u32,
+    /// Le nombre d'essieux, de 1 à [`RailDesc::MAX_AXLES`].
+    pub axle_count: u8,
+    /// La retenue, voir [`rail_retention`].
+    pub retention: u8,
+    /// Le bout de voie ouverte, voir [`rail_end`].
+    pub end: u8,
+    /// La position de chaque essieu sur l'avant (−Z) du node, en blocs ; au-delà de `axle_count`, zéro.
+    pub axles: [f32; 4],
+    /// La hauteur du node au-dessus du rail, en blocs.
+    pub height: f32,
+    /// `captive` : l'effort d'un essieu, en newtons, qui arrache le bogie ; 0 : jamais.
+    pub break_force: f32,
+    /// `gravity` : le rapport de l'effort latéral à la charge au-delà duquel il déraille.
+    pub derail_ratio: f32,
+    /// `gravity` : la hauteur, en blocs, dont un essieu se soulève avant de dérailler.
+    pub flange: f32,
+}
+
+/// Ce que font les rails motorisés de Minecraft à un véhicule qui le déclare (ADR-218 D6, Q2).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PoweredRailDesc {
+    /// Alimenté : la vitesse, en m/s, vers laquelle il pousse le bogie dans son sens de marche.
+    pub on_speed: f32,
+    /// Alimenté : la force la plus forte, en newtons, par essieu.
+    pub on_force: f32,
+    /// Éteint : la force de freinage la plus forte, en newtons, par essieu.
+    pub off_force: f32,
+}
+
+/// Les rails d'un véhicule (ADR-218 D3, D6) : ses bogies, et ce que lui font les rails motorisés.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RailDesc {
+    /// Les bogies, dans l'ordre de la definition, au plus [`RailDesc::MAX_BOGIES`].
+    pub bogies: Vec<RailBogieDesc>,
+    /// Les rails motorisés, s'il les déclare ; sans, ils sont sans effet sur lui.
+    pub powered: Option<PoweredRailDesc>,
+}
+
+impl RailDesc {
+    /// Le plus de bogies d'un véhicule (ADR-218 D3).
+    pub const MAX_BOGIES: usize = 32;
+    /// Le plus d'essieux d'un bogie.
+    pub const MAX_AXLES: usize = 4;
+    /// La plus grande distance d'un essieu au node, et la plus grande hauteur, en blocs.
+    pub const MAX_REACH: f32 = 64.0;
+    /// La plus forte force, en newtons, d'un essieu.
+    pub const MAX_FORCE: f32 = 1.0e7;
+    /// La plus haute vitesse des rails motorisés, en m/s.
+    pub const MAX_SPEED: f32 = 100.0;
+    /// Le plus grand rapport de déraillement.
+    pub const MAX_DERAIL_RATIO: f32 = 10.0;
+    /// L'en-tête de l'enregistrement, en fin de section (`DEFN` 10) : bogies u8, drapeaux u8, 2 octets à zéro.
+    pub const HEADER_BYTES: usize = 4;
+    /// Les rails motorisés : trois `f32`, 4 octets à zéro.
+    pub const POWERED_BYTES: usize = 16;
+    /// Un bogie : node u32, essieux u8, retenue u8, bout u8, un octet à zéro, quatre positions, hauteur, effort de
+    /// rupture, rapport de déraillement, boudin en `f32`.
+    pub const BOGIE_BYTES: usize = 40;
+    /// Drapeau de l'en-tête : les rails motorisés suivent.
+    pub const POWERED: u8 = 1;
+}
+
+impl RailBogieDesc {
+    /// La description est cohérente : essieux en nombre, finis et dans leur portée, codes connus, réglages dans leurs
+    /// bornes.
+    #[must_use]
+    pub fn is_sound(&self) -> bool {
+        let within =
+            |value: f32, low: f32, high: f32| value.is_finite() && value >= low && value <= high;
+        let count = usize::from(self.axle_count);
+        (1..=RailDesc::MAX_AXLES).contains(&count)
+            && self.axles[..count]
+                .iter()
+                .all(|a| within(*a, -RailDesc::MAX_REACH, RailDesc::MAX_REACH))
+            && self.axles[count..].iter().all(|a| *a == 0.0)
+            && self.retention <= rail_retention::LAST
+            && self.end <= rail_end::LAST
+            && within(self.height, 0.0, RailDesc::MAX_REACH)
+            && within(self.break_force, 0.0, RailDesc::MAX_FORCE)
+            && within(self.derail_ratio, 0.0, RailDesc::MAX_DERAIL_RATIO)
+            && within(self.flange, 0.0, RailDesc::MAX_REACH)
+            && (self.retention == rail_retention::CAPTIVE
+                || (self.derail_ratio > 0.0 && self.flange > 0.0))
+    }
+}
+
+impl PoweredRailDesc {
+    /// Les trois valeurs sont finies et dans leurs bornes.
+    #[must_use]
+    pub fn is_sound(&self) -> bool {
+        let within =
+            |value: f32, low: f32, high: f32| value.is_finite() && value >= low && value <= high;
+        within(self.on_speed, 0.0, RailDesc::MAX_SPEED)
+            && within(self.on_force, 0.0, RailDesc::MAX_FORCE)
+            && within(self.off_force, 0.0, RailDesc::MAX_FORCE)
+    }
+}
+
+/// Le plus de pattes d'un véhicule (ADR-219 D1).
+pub const MAX_LEGS: usize = 32;
+/// Le plus de segments d'une patte, de la hanche au pied (ADR-219 D1).
+pub const MAX_LEG_SEGMENTS: usize = 8;
+/// Le plus d'allures d'un véhicule (ADR-219 D1).
+pub const MAX_GAITS: usize = 8;
+
+/// Une patte déclarée (ADR-219 D1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegDesc {
+    /// Sa chaîne de nodes, de la hanche au pied : des rangs de références `NODE` (2 à 9). Vide pour une patte montée
+    /// directement (`ax-physics`, essais).
+    pub nodes: Vec<u32>,
+    /// Le côté où plie le genou, au repère du corps qui la porte.
+    pub bend: [f32; 3],
+    /// Le point neutre du pied relatif au sol sous la hanche, `[x, z]` au repère du véhicule (−Z avant).
+    pub stance: [f32; 2],
+    /// La plus grande hauteur, en mètres, qu'un pas monte ou descend.
+    pub step_height: f32,
+}
+
+/// Une allure (ADR-219 D1, D3).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GaitDesc {
+    /// La vitesse la plus forte de l'allure, en m/s : au-delà, l'allure suivante.
+    pub max_speed: f32,
+    /// La durée d'un cycle, en secondes.
+    pub period: f32,
+    /// La fraction du cycle où une patte est en appui, dans [0, 1].
+    pub duty: f32,
+    /// La hauteur de l'arc d'un pied en vol, en mètres.
+    pub lift: f32,
+    /// Le décalage de phase de chaque patte, à son rang, dans [0, 1).
+    pub phase: [f32; MAX_LEGS],
+}
+
+/// Les pattes d'un véhicule (ADR-219 D1 à D3) : un soutien au pied, relatif à la masse (R-1060).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegsDesc {
+    /// Les pattes, au plus [`MAX_LEGS`].
+    pub legs: Vec<LegDesc>,
+    /// Les allures, au plus [`MAX_GAITS`].
+    pub gaits: Vec<GaitDesc>,
+    /// La raideur du soutien, par kilogramme porté, en 1/s².
+    pub support_stiffness: f32,
+    /// Son amortissement, par kilogramme porté, en 1/s.
+    pub support_damping: f32,
+    /// Le lacet le plus rapide que la direction commande, en rad/s.
+    pub max_turn_rate: f32,
+    /// `edge: walk` (Q3) : un pas au-dessus du vide est fait au lieu d'être refusé.
+    pub edge_walk: bool,
+    /// L'équilibre d'appui (D4), s'il est déclaré.
+    pub balance: Option<LegsBalance>,
+}
+
+/// L'équilibre d'un marcheur (ADR-219 D4) : un couple borné qui ramène son haut vers la verticale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LegsBalance {
+    /// La pulsation, en rad/s.
+    pub response: f32,
+    /// Le taux d'amortissement.
+    pub damping: f32,
+    /// Le plus fort couple, en N·m.
+    pub max_torque: f32,
+    /// Au-delà de cette inclinaison, en radians, il est tombé.
+    pub fall_angle: f32,
+    /// Le facteur du couple, dans [0, 1] : 1 depuis la definition.
+    pub assist: f32,
+}
+
+impl LegsDesc {
+    /// Octets de l'en-tête de l'enregistrement en fin de section (`DEFN` 10).
+    pub const HEADER_BYTES: usize = 40;
+
+    fn write_le(&self, out: &mut Vec<u8>) {
+        let count = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+        out.extend_from_slice(&count(self.legs.len()).to_le_bytes());
+        out.extend_from_slice(&count(self.gaits.len()).to_le_bytes());
+        let flags = u16::from(self.edge_walk) | u16::from(self.balance.is_some()) << 1;
+        out.extend_from_slice(&flags.to_le_bytes());
+        out.extend_from_slice(&[0u8; 2]);
+        let b = self.balance.unwrap_or(LegsBalance {
+            response: 0.0,
+            damping: 0.0,
+            max_torque: 0.0,
+            fall_angle: 0.0,
+            assist: 1.0,
+        });
+        for value in [
+            self.support_stiffness,
+            self.support_damping,
+            self.max_turn_rate,
+            b.response,
+            b.damping,
+            b.max_torque,
+            b.fall_angle,
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&[0u8; 4]);
+        for leg in &self.legs {
+            out.extend_from_slice(&count(leg.nodes.len()).to_le_bytes());
+            out.extend_from_slice(&[0u8; 2]);
+            for value in [
+                leg.bend[0],
+                leg.bend[1],
+                leg.bend[2],
+                leg.stance[0],
+                leg.stance[1],
+                leg.step_height,
+            ] {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            for node in &leg.nodes {
+                out.extend_from_slice(&node.to_le_bytes());
+            }
+        }
+        for gait in &self.gaits {
+            for value in [gait.max_speed, gait.period, gait.duty, gait.lift] {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            for phase in &gait.phase[..self.legs.len().min(MAX_LEGS)] {
+                out.extend_from_slice(&phase.to_le_bytes());
+            }
+        }
+    }
+
+    /// Lit l'enregistrement et le juge (ADR-219 D1) : bornes de R-1107, nombres finis, nodes du modèle.
+    fn read_le(c: &mut Cursor<'_>, is_node: &impl Fn(u32) -> bool) -> Result<Self, DefnError> {
+        let field = DefnError::Field("legs");
+        let legs = usize::from(c.u16()?);
+        let gaits = usize::from(c.u16()?);
+        let flags = c.u16()?;
+        if c.u16()? != 0 || legs == 0 || legs > MAX_LEGS || gaits > MAX_GAITS || flags > 3 {
+            return Err(field);
+        }
+        let mut f = [0.0f32; 7];
+        for value in &mut f {
+            *value = c.f32("legs")?;
+        }
+        if c.u32()? != 0 {
+            return Err(field);
+        }
+        let within = |v: f32, low: f32, high: f32| v.is_finite() && v >= low && v <= high;
+        if !(within(f[0], 0.0, 1000.0)
+            && f[0] > 0.0
+            && within(f[1], 0.0, 1000.0)
+            && within(f[2], 0.0, 20.0))
+        {
+            return Err(DefnError::Field("legs.support"));
+        }
+        let balance = if flags & 2 != 0 {
+            if !(within(f[3], 0.0, 100.0)
+                && f[3] > 0.0
+                && within(f[4], 0.0, 10.0)
+                && within(f[5], 0.0, 1.0e6)
+                && within(f[6], 0.0, std::f32::consts::FRAC_PI_2)
+                && f[6] > 0.0)
+            {
+                return Err(DefnError::Field("legs.balance"));
+            }
+            Some(LegsBalance {
+                response: f[3],
+                damping: f[4],
+                max_torque: f[5],
+                fall_angle: f[6],
+                assist: 1.0,
+            })
+        } else {
+            None
+        };
+        let mut list = Vec::with_capacity(legs);
+        for _ in 0..legs {
+            let nodes = usize::from(c.u16()?);
+            if c.u16()? != 0 || !(2..=MAX_LEG_SEGMENTS + 1).contains(&nodes) {
+                return Err(DefnError::Field("legs.list.chain"));
+            }
+            let mut v = [0.0f32; 6];
+            for value in &mut v {
+                *value = c.f32("legs.list")?;
+            }
+            if !(within(v[5], 0.0, 1.0e3) && v[5] > 0.0 && v[..5].iter().all(|x| x.is_finite()))
+                || v[..3].iter().all(|x| *x == 0.0)
+            {
+                return Err(DefnError::Field("legs.list"));
+            }
+            let mut chain = Vec::with_capacity(nodes);
+            for _ in 0..nodes {
+                let node = c.u32()?;
+                if !is_node(node) {
+                    return Err(DefnError::Field("legs.list.chain"));
+                }
+                chain.push(node);
+            }
+            list.push(LegDesc {
+                nodes: chain,
+                bend: [v[0], v[1], v[2]],
+                stance: [v[3], v[4]],
+                step_height: v[5],
+            });
+        }
+        let mut gait_list = Vec::with_capacity(gaits);
+        for _ in 0..gaits {
+            let mut g = [0.0f32; 4];
+            for value in &mut g {
+                *value = c.f32("legs.gaits")?;
+            }
+            let mut phase = [0.0f32; MAX_LEGS];
+            for value in phase.iter_mut().take(legs) {
+                *value = c.f32("legs.gaits.phase")?;
+                if !(value.is_finite() && *value >= 0.0 && *value < 1.0) {
+                    return Err(DefnError::Field("legs.gaits.phase"));
+                }
+            }
+            if !(within(g[0], 0.0, 100.0)
+                && within(g[1], 0.0, 60.0)
+                && g[1] > 0.0
+                && within(g[2], 0.0, 1.0)
+                && within(g[3], 0.0, 1.0e3))
+            {
+                return Err(DefnError::Field("legs.gaits"));
+            }
+            gait_list.push(GaitDesc {
+                max_speed: g[0],
+                period: g[1],
+                duty: g[2],
+                lift: g[3],
+                phase,
+            });
+        }
+        Ok(Self {
+            legs: list,
+            gaits: gait_list,
+            support_stiffness: f[0],
+            support_damping: f[1],
+            max_turn_rate: f[2],
+            edge_walk: flags & 1 != 0,
+            balance,
+        })
+    }
+}
+
 /// La section véhicule d'un `DEFN`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VehicleDesc {
@@ -1051,6 +1618,10 @@ pub struct VehicleDesc {
     pub thrusters: Vec<ThrusterDesc>,
     /// L'équilibre, s'il est déclaré (ADR-215 D1).
     pub balance: Option<BalanceDesc>,
+    /// Les rails, s'il en déclare (ADR-218 D3) : ses bogies et les rails motorisés.
+    pub rail: Option<RailDesc>,
+    /// Les pattes, si elles sont déclarées (ADR-219 D1).
+    pub legs: Option<LegsDesc>,
 }
 
 /// Lecteur séquentiel, little-endian.
@@ -1237,6 +1808,75 @@ impl Cursor<'_> {
     }
 
     /// Un propulseur et sa consommation, jugés (ADR-204 D2, D3) : une valeur hors bornes est refusée, jamais corrigée.
+    /// L'enregistrement des rails en fin de section (ADR-218, `DEFN` 10) ; `None` sans bogie.
+    fn rail(&mut self, is_node: &impl Fn(u32) -> bool) -> Result<Option<RailDesc>, DefnError> {
+        const FIELD: &str = "rail";
+        let bogies = usize::from(self.u8()?);
+        let flags = self.u8()?;
+        if bogies > RailDesc::MAX_BOGIES
+            || flags & !RailDesc::POWERED != 0
+            || [self.u8()?, self.u8()?] != [0; 2]
+        {
+            return Err(DefnError::Field(FIELD));
+        }
+        let powered = if flags & RailDesc::POWERED != 0 {
+            let powered = PoweredRailDesc {
+                on_speed: self.f32("rail.powered_rail")?,
+                on_force: self.f32("rail.powered_rail")?,
+                off_force: self.f32("rail.powered_rail")?,
+            };
+            if self.u32()? != 0 || !powered.is_sound() {
+                return Err(DefnError::Field("rail.powered_rail"));
+            }
+            Some(powered)
+        } else {
+            None
+        };
+        if bogies == 0 {
+            return if powered.is_some() {
+                Err(DefnError::Field(FIELD))
+            } else {
+                Ok(None)
+            };
+        }
+        let mut table = Vec::with_capacity(bogies);
+        for _ in 0..bogies {
+            let node = self.u32()?;
+            let axle_count = self.u8()?;
+            let retention = self.u8()?;
+            let end = self.u8()?;
+            if self.u8()? != 0 {
+                return Err(DefnError::Field("rail.bogies"));
+            }
+            let mut axles = [0.0f32; 4];
+            for axle in &mut axles {
+                *axle = self.f32("rail.bogies.axles")?;
+            }
+            let bogie = RailBogieDesc {
+                node,
+                axle_count,
+                retention,
+                end,
+                axles,
+                height: self.f32("rail.bogies")?,
+                break_force: self.f32("rail.bogies")?,
+                derail_ratio: self.f32("rail.bogies")?,
+                flange: self.f32("rail.bogies")?,
+            };
+            if !is_node(node) {
+                return Err(DefnError::Field("rail.bogies.node"));
+            }
+            if !bogie.is_sound() {
+                return Err(DefnError::Field("rail.bogies"));
+            }
+            table.push(bogie);
+        }
+        Ok(Some(RailDesc {
+            bogies: table,
+            powered,
+        }))
+    }
+
     fn thruster(&mut self, powered: bool, energy: &EnergyDesc) -> Result<ThrusterDesc, DefnError> {
         const FIELD: &str = "propulsion.thrusters";
         let node = self.u32()?;
@@ -1434,7 +2074,8 @@ impl VehicleDesc {
         out.extend_from_slice(&count(self.thrusters.len()).to_le_bytes());
         // ADR-215 : l'équilibre déclaré, son enregistrement en fin de section (`DEFN` 9).
         out.push(u8::from(self.balance.is_some()));
-        out.push(0);
+        // ADR-219 : les pattes, leur enregistrement après celui de l'équilibre (`DEFN` 10).
+        out.push(u8::from(self.legs.is_some()));
         for wheel in &self.wheels {
             out.extend_from_slice(&wheel.node.to_le_bytes());
             out.extend_from_slice(&wheel.flags.to_le_bytes());
@@ -1532,6 +2173,41 @@ impl VehicleDesc {
             );
             out.push(b.parked);
             out.extend_from_slice(&[0u8; 3]);
+        }
+        // ADR-218 : les rails, toujours présents en fin de section (`DEFN` 10) ; zéro bogie sans rails.
+        let rail = self.rail.as_ref();
+        let bogies = rail.map_or(0, |r| r.bogies.len());
+        out.push(u8::try_from(bogies).unwrap_or(u8::MAX));
+        let powered = rail.and_then(|r| r.powered);
+        out.push(if powered.is_some() {
+            RailDesc::POWERED
+        } else {
+            0
+        });
+        out.extend_from_slice(&[0u8; 2]);
+        if let Some(p) = powered {
+            put(out, &[p.on_speed, p.on_force, p.off_force]);
+            out.extend_from_slice(&[0u8; 4]);
+        }
+        for bogie in rail.map_or(&[][..], |r| &r.bogies) {
+            out.extend_from_slice(&bogie.node.to_le_bytes());
+            out.push(bogie.axle_count);
+            out.push(bogie.retention);
+            out.push(bogie.end);
+            out.push(0);
+            put(out, &bogie.axles);
+            put(
+                out,
+                &[
+                    bogie.height,
+                    bogie.break_force,
+                    bogie.derail_ratio,
+                    bogie.flange,
+                ],
+            );
+        }
+        if let Some(legs) = &self.legs {
+            legs.write_le(out);
         }
     }
 
@@ -1687,8 +2363,12 @@ impl VehicleDesc {
             return Err(DefnError::Field("propulsion.thrusters"));
         }
         let balanced = c.u8()?;
-        if balanced > 1 || c.u8()? != 0 {
+        let legged = c.u8()?;
+        if balanced > 1 {
             return Err(DefnError::Field("balance"));
+        }
+        if legged > 1 {
+            return Err(DefnError::Field("legs"));
         }
 
         let mut wheel_table = Vec::with_capacity(wheels);
@@ -1782,6 +2462,12 @@ impl VehicleDesc {
         } else {
             None
         };
+        let rail = c.rail(&is_node)?;
+        let legs = if legged == 1 {
+            Some(LegsDesc::read_le(&mut c, &is_node)?)
+        } else {
+            None
+        };
         let at = c.at;
         Ok((
             Self {
@@ -1802,6 +2488,8 @@ impl VehicleDesc {
                 generator,
                 thrusters,
                 balance,
+                rail,
+                legs,
             },
             at,
         ))
@@ -2022,6 +2710,8 @@ mod tests {
             }],
             thrusters: Vec::new(),
             balance: None,
+            rail: None,
+            legs: None,
         }
     }
 
@@ -2035,6 +2725,81 @@ mod tests {
         VehicleDesc::read_le(bytes, |rang| rang < 8)
     }
 
+    fn pattes() -> LegsDesc {
+        let mut phase = [0.0; MAX_LEGS];
+        phase[1] = 0.5;
+        LegsDesc {
+            legs: vec![
+                LegDesc {
+                    nodes: vec![1, 2, 3],
+                    bend: [0.0, 0.0, 1.0],
+                    stance: [-0.1, 0.2],
+                    step_height: 0.6,
+                },
+                LegDesc {
+                    nodes: vec![4, 5],
+                    bend: [0.0, 0.0, -1.0],
+                    stance: [0.1, 0.0],
+                    step_height: 0.5,
+                },
+            ],
+            gaits: vec![GaitDesc {
+                max_speed: 1.0,
+                period: 1.0,
+                duty: 0.75,
+                lift: 0.15,
+                phase,
+            }],
+            support_stiffness: 30.0,
+            support_damping: 11.0,
+            max_turn_rate: 0.5,
+            edge_walk: true,
+            balance: Some(LegsBalance {
+                response: 10.0,
+                damping: 1.0,
+                max_torque: 2.0e4,
+                fall_angle: 0.9,
+                assist: 1.0,
+            }),
+        }
+    }
+
+    #[test]
+    fn adr219_les_pattes_se_relisent_a_l_identique_et_se_refusent_en_le_nommant() {
+        let mut marcheur = vehicule();
+        marcheur.wheels.clear();
+        marcheur.legs = Some(pattes());
+        let bytes = octets(&marcheur);
+        let sans = octets(&VehicleDesc {
+            legs: None,
+            ..marcheur.clone()
+        });
+        // L'en-tête, deux pattes (4 + 24 + 4 × nodes), une allure (16 + 4 × 2).
+        assert_eq!(
+            bytes.len() - sans.len(),
+            LegsDesc::HEADER_BYTES + (28 + 12) + (28 + 8) + (16 + 8)
+        );
+        let (relu, taille) = lire(&bytes).expect("relu");
+        assert_eq!(taille, bytes.len());
+        assert_eq!(relu, marcheur);
+        // Un node hors des références NODE, une phase de 1, une raideur nulle : refusés, nommés.
+        let mut faux = marcheur.clone();
+        faux.legs.as_mut().expect("pattes").legs[0].nodes[1] = 9;
+        assert_eq!(
+            lire(&octets(&faux)),
+            Err(DefnError::Field("legs.list.chain"))
+        );
+        let mut faux = marcheur.clone();
+        faux.legs.as_mut().expect("pattes").gaits[0].phase[0] = 1.0;
+        assert_eq!(
+            lire(&octets(&faux)),
+            Err(DefnError::Field("legs.gaits.phase"))
+        );
+        let mut faux = marcheur;
+        faux.legs.as_mut().expect("pattes").support_stiffness = 0.0;
+        assert_eq!(lire(&octets(&faux)), Err(DefnError::Field("legs.support")));
+    }
+
     #[test]
     fn la_section_se_relit_a_l_identique_et_sa_taille_est_celle_annoncee() {
         let bytes = octets(&vehicule());
@@ -2045,6 +2810,7 @@ mod tests {
                 + 2 * 8
                 + 3 * 4
                 + AeroSurfaceDesc::BYTES
+                + RailDesc::HEADER_BYTES
         );
         assert_eq!(lire(&bytes), Ok((vehicule(), bytes.len())));
     }
@@ -2236,8 +3002,9 @@ mod tests {
                 + 3 * 4
                 + AeroSurfaceDesc::BYTES
                 + 2 * ThrusterDesc::BYTES
-                + 2 * 8,
-            "deux propulseurs de 48 octets, la consommation de la tuyère"
+                + 2 * 8
+                + RailDesc::HEADER_BYTES,
+            "deux propulseurs de 48 octets, la consommation de la tuyère, l'en-tête des rails (DEFN 10)"
         );
         // L'en-tête porte leur nombre au rang 172, puis un réservé.
         assert_eq!(u16::from_le_bytes([bytes[172], bytes[173]]), 2);
@@ -2316,6 +3083,213 @@ mod tests {
         bornes.thrusters[1].max_torque = ThrusterDesc::MAX_TORQUE;
         bornes.thrusters[1].shaft_rpm = ThrusterDesc::MAX_SHAFT_RPM;
         assert!(lire(&octets(&bornes)).is_ok());
+    }
+
+    #[test]
+    fn adr218_un_rapport_de_bogie_fait_quarante_octets_et_se_relit() {
+        let report = BogieReport {
+            handle: crate::dm::handle::Handle::new(9, 2),
+            bogie: 3,
+            flags: bogie_report_flags::ON_TRACK | bogie_report_flags::FORWARD,
+            track: 17,
+            segment: 4,
+            abscissa: 12.5,
+            speed: -3.25,
+            travel: 140.0,
+            grade: 0.1,
+            curvature: 2.0,
+        };
+        let mut out = Vec::new();
+        BogieReport::write_section(&[report, report], &mut out);
+        assert_eq!(
+            out.len(),
+            BogieReport::SECTION_HEADER_BYTES + 2 * BogieReport::BYTES
+        );
+        assert_eq!(std::mem::size_of::<BogieReport>(), BogieReport::BYTES);
+        assert_eq!(BogieReport::read_section(&out), Some(vec![report, report]));
+        assert_eq!(BogieReport::read_section(&out[..out.len() - 1]), None);
+    }
+
+    fn bogie() -> RailBogieDesc {
+        RailBogieDesc {
+            node: 4,
+            axle_count: 2,
+            retention: rail_retention::GRAVITY,
+            end: rail_end::OPEN,
+            axles: [0.6, -0.6, 0.0, 0.0],
+            height: 0.35,
+            break_force: 0.0,
+            derail_ratio: 1.0,
+            flange: 0.0625,
+        }
+    }
+
+    #[test]
+    fn adr218_les_rails_se_relisent_en_fin_de_section_et_leur_taille_est_celle_annoncee() {
+        let sans = vehicule();
+        // Sans rails : l'en-tête seul, à zéro.
+        let nus = octets(&sans);
+        assert_eq!(&nus[nus.len() - RailDesc::HEADER_BYTES..], &[0, 0, 0, 0]);
+        assert_eq!(lire(&nus), Ok((sans.clone(), nus.len())));
+        let mut v = vehicule();
+        v.rail = Some(RailDesc {
+            bogies: vec![
+                bogie(),
+                RailBogieDesc {
+                    node: 5,
+                    axle_count: 1,
+                    retention: rail_retention::CAPTIVE,
+                    end: rail_end::BUFFER,
+                    axles: [0.0; 4],
+                    break_force: 5.0e4,
+                    ..bogie()
+                },
+            ],
+            powered: Some(PoweredRailDesc {
+                on_speed: 8.0,
+                on_force: 2000.0,
+                off_force: 4000.0,
+            }),
+        });
+        let bytes = octets(&v);
+        assert_eq!(
+            bytes.len(),
+            nus.len() + RailDesc::POWERED_BYTES + 2 * RailDesc::BOGIE_BYTES
+        );
+        assert_eq!(RailDesc::BOGIE_BYTES, 40);
+        assert_eq!(lire(&bytes), Ok((v.clone(), bytes.len())));
+        // Sans rails motorisés, seize octets de moins.
+        let mut sans_moteur = v.clone();
+        sans_moteur.rail.as_mut().unwrap().powered = None;
+        let b = octets(&sans_moteur);
+        assert_eq!(b.len(), bytes.len() - RailDesc::POWERED_BYTES);
+        assert_eq!(lire(&b), Ok((sans_moteur, b.len())));
+        // Un véhicule à rails peut n'avoir aucune roue (R-1096 amendée, ADR-218 D3).
+        let mut wagon = v;
+        wagon.wheels.clear();
+        let b = octets(&wagon);
+        assert_eq!(lire(&b), Ok((wagon, b.len())));
+    }
+
+    /// T-347 (fusion des chantiers d'ADR-217 à ADR-219) : en fin de section, l'équilibre, puis les rails, puis les
+    /// pattes. Un véhicule qui les déclare tous, roues comprises, se relit à l'identique, et sa taille est celle de la
+    /// section nue plus ce que chacun ajoute seul ; sans roue ni équilibre, rails et pattes se relisent encore.
+    #[test]
+    fn t347_equilibre_rails_et_pattes_se_suivent_en_fin_de_section() {
+        let nue = octets(&vehicule()).len();
+        let seul = |v: VehicleDesc| octets(&v).len() - nue;
+        let rail = RailDesc {
+            bogies: vec![bogie()],
+            powered: None,
+        };
+        let tout = VehicleDesc {
+            balance: Some(equilibre()),
+            rail: Some(rail.clone()),
+            legs: Some(pattes()),
+            ..vehicule()
+        };
+        let bytes = octets(&tout);
+        assert_eq!(
+            bytes.len() - nue,
+            seul(VehicleDesc {
+                balance: Some(equilibre()),
+                ..vehicule()
+            }) + seul(VehicleDesc {
+                rail: Some(rail.clone()),
+                ..vehicule()
+            }) + seul(VehicleDesc {
+                legs: Some(pattes()),
+                ..vehicule()
+            })
+        );
+        assert_eq!(lire(&bytes), Ok((tout.clone(), bytes.len())));
+        let mut sans_roue = tout;
+        sans_roue.wheels.clear();
+        sans_roue.balance = None;
+        let b = octets(&sans_roue);
+        assert_eq!(lire(&b), Ok((sans_roue, b.len())));
+    }
+
+    #[test]
+    fn adr218_des_rails_hors_bornes_sont_refuses_par_leur_champ() {
+        type Faussaire = fn(&mut RailBogieDesc);
+        let faux: [Faussaire; 11] = [
+            |b| b.axle_count = 0,
+            |b| b.axle_count = 5,
+            |b| b.axles[3] = 0.5,
+            |b| b.axles[0] = RailDesc::MAX_REACH * 1.01,
+            |b| b.retention = rail_retention::LAST + 1,
+            |b| b.end = rail_end::LAST + 1,
+            |b| b.height = -0.1,
+            |b| b.break_force = -1.0,
+            |b| b.derail_ratio = 0.0,
+            |b| b.flange = 0.0,
+            |b| b.derail_ratio = RailDesc::MAX_DERAIL_RATIO * 1.01,
+        ];
+        for (rang, fausser) in faux.iter().enumerate() {
+            let mut b = bogie();
+            fausser(&mut b);
+            let mut v = vehicule();
+            v.rail = Some(RailDesc {
+                bogies: vec![b],
+                powered: None,
+            });
+            assert_eq!(
+                lire(&octets(&v)),
+                Err(DefnError::Field("rail.bogies")),
+                "faux n° {rang}"
+            );
+        }
+        // Retenu, il n'a besoin ni de rapport ni de boudin.
+        let mut retenu = vehicule();
+        retenu.rail = Some(RailDesc {
+            bogies: vec![RailBogieDesc {
+                retention: rail_retention::CAPTIVE,
+                derail_ratio: 0.0,
+                flange: 0.0,
+                ..bogie()
+            }],
+            powered: None,
+        });
+        assert!(lire(&octets(&retenu)).is_ok());
+        // Un node qui n'en est pas un.
+        let mut v = vehicule();
+        v.rail = Some(RailDesc {
+            bogies: vec![RailBogieDesc { node: 9, ..bogie() }],
+            powered: None,
+        });
+        assert_eq!(lire(&octets(&v)), Err(DefnError::Field("rail.bogies.node")));
+        // Des rails motorisés hors bornes, ou sans bogie.
+        let mut v = vehicule();
+        v.rail = Some(RailDesc {
+            bogies: vec![bogie()],
+            powered: Some(PoweredRailDesc {
+                on_speed: -1.0,
+                on_force: 1.0,
+                off_force: 1.0,
+            }),
+        });
+        assert_eq!(
+            lire(&octets(&v)),
+            Err(DefnError::Field("rail.powered_rail"))
+        );
+        let mut bytes = octets(&vehicule());
+        let fin = bytes.len();
+        bytes[fin - 3] = RailDesc::POWERED;
+        bytes.extend_from_slice(&[0u8; 16]);
+        assert_eq!(lire(&bytes), Err(DefnError::Field("rail")));
+        // Un remplissage non nul, un drapeau inconnu, trop de bogies.
+        for (rang, octet) in [(2usize, 2u8), (3, 1), (4, 1)] {
+            let mut bytes = octets(&vehicule());
+            let fin = bytes.len();
+            let at = fin - RailDesc::HEADER_BYTES + rang - 1;
+            bytes[at] = octet;
+            assert_eq!(lire(&bytes), Err(DefnError::Field("rail")), "octet {rang}");
+        }
+        let mut bytes = octets(&vehicule());
+        let fin = bytes.len();
+        bytes[fin - RailDesc::HEADER_BYTES] = 33;
+        assert_eq!(lire(&bytes), Err(DefnError::Field("rail")));
     }
 
     fn equilibre() -> BalanceDesc {
@@ -2399,7 +3373,8 @@ mod tests {
         let mut v = vehicule();
         v.balance = Some(equilibre());
         let mut bytes = octets(&v);
-        let fin = bytes.len();
+        // Le dernier octet de l'équilibre précède l'en-tête des rails (`DEFN` 10).
+        let fin = bytes.len() - RailDesc::HEADER_BYTES;
         bytes[fin - 1] = 1;
         assert_eq!(lire(&bytes), Err(DefnError::Field("balance")));
         // Les bornes elles-mêmes sont admises.

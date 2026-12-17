@@ -35,6 +35,15 @@ use rapier3d::prelude::{
     RigidBodyHandle,
 };
 
+mod tracks;
+pub use tracks::{
+    RoadWheel, Roller, TrackError, TrackSpec, TrackState, TrackSteering, TrackSteeringMode,
+    MAX_ROAD_WHEELS, MAX_SAMPLES_PER_GAP, MAX_TRACKS,
+};
+mod legs;
+
+pub use legs::{FootState, LegMount, LegsError, LegsTelemetry};
+
 /// Où une roue est montée (ADR-159 D3).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WheelMount {
@@ -220,6 +229,10 @@ pub(super) struct Vehicle {
     lean: f32,
     /// L'impulsion de couple du sous-pas sur le corps racine : l'équilibre et le poids du pilote (ADR-215 D3, D6).
     torque: Vec3,
+    /// Ses chenilles (ADR-217, tranche 2) : leurs bandes suivent ses roues dans `drives`.
+    tracks: Option<Box<tracks::Tracks>>,
+    /// Les pattes montées (ADR-219), s'il en déclare.
+    walker: Option<legs::Walker>,
 }
 
 /// Une commande ou un niveau de propulseur borné : une valeur non finie compte pour zéro.
@@ -338,6 +351,9 @@ impl Vehicle {
             wheel.anchor += shift;
             wheel.reach += shift;
         }
+        if let Some(walker) = &mut self.walker {
+            walker.shift(shift);
+        }
     }
 
     /// Le point où la suspension d'une roue au sol pousse son corps : son contact pour un véhicule qui déclare son
@@ -374,6 +390,12 @@ impl Vehicle {
         }
         for contact in &mut self.contacts {
             contact.ground = contact.ground.and_then(map);
+        }
+        if let Some(tracks) = &mut self.tracks {
+            tracks.remap(map);
+        }
+        if let Some(walker) = &mut self.walker {
+            walker.remap(map);
         }
     }
 }
@@ -543,6 +565,8 @@ impl PhysicsWorld {
             lean_target: 0.0,
             lean: 0.0,
             torque: Vec3::ZERO,
+            tracks: None,
+            walker: None,
             base: desc.clone(),
             desc,
         });
@@ -596,10 +620,11 @@ impl PhysicsWorld {
             .vehicles
             .iter_mut()
             .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
-        if !torques.is_empty() && torques.len() != vehicle.drives.len() {
+        let wheels = vehicle.wheels.len();
+        if !torques.is_empty() && torques.len() != wheels {
             return None;
         }
-        for (rank, drive) in vehicle.drives.iter_mut().enumerate() {
+        for (rank, drive) in vehicle.drives.iter_mut().take(wheels).enumerate() {
             let torque = torques.get(rank).copied().unwrap_or(0.0);
             drive.torque = if torque.is_finite() { torque } else { 0.0 };
         }
@@ -619,6 +644,9 @@ impl PhysicsWorld {
             .iter_mut()
             .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
         vehicle.desc = tuning.apply(&vehicle.base);
+        if let Some(tracks) = &mut vehicle.tracks {
+            tracks.retune(&vehicle.desc);
+        }
         let drag = vehicle_drag(&vehicle.desc);
         let bodies = vehicle.bodies.clone();
         if let Some(&root) = bodies.first() {
@@ -843,11 +871,20 @@ impl PhysicsWorld {
             load: vehicle.load,
             shaft_speed: vehicle.shaft.speed,
             fallen: vehicle.balance.fallen,
+            legs: vehicle
+                .walker
+                .as_ref()
+                .map(|walker| walker.snapshot(&self.inner.bodies)),
             thrusters: (0..vehicle.desc.thrusters.len())
                 .map(|rank| super::state::ThrusterSnapshot {
                     level: vehicle.thruster_levels[rank],
                     command: vehicle.thruster_commands[rank],
                 })
+                .collect(),
+            // ADR-217 D3 : la bande de chaque chenille, après les roues dans `drives`.
+            tracks: vehicle.drives[vehicle.wheels.len()..]
+                .iter()
+                .map(|drive| drive.spin)
                 .collect(),
             wheels: vehicle
                 .wheels
@@ -884,8 +921,14 @@ impl PhysicsWorld {
         };
         if snapshot.wheels.len() != vehicle.wheels.len()
             || snapshot.thrusters.len() != vehicle.desc.thrusters.len()
+            || snapshot.tracks.len() != vehicle.drives.len() - vehicle.wheels.len()
+            || !legs::fits(vehicle.walker.as_ref(), snapshot.legs.as_ref())
         {
             return false;
+        }
+        // ADR-219 D8 : les pattes, aux poses des corps déjà restaurées.
+        if let (Some(walker), Some(saved)) = (&mut vehicle.walker, &snapshot.legs) {
+            walker.restore(saved, &self.inner.bodies);
         }
         vehicle.input = snapshot.input;
         vehicle.driver = snapshot.driver;
@@ -911,6 +954,10 @@ impl PhysicsWorld {
         for (rank, saved) in snapshot.thrusters.iter().enumerate() {
             vehicle.thruster_levels[rank] = bounded_unit(saved.level);
             vehicle.thruster_commands[rank] = bounded_unit(saved.command);
+        }
+        let wheels = vehicle.wheels.len();
+        for (drive, spin) in vehicle.drives[wheels..].iter_mut().zip(&snapshot.tracks) {
+            drive.spin = if spin.is_finite() { *spin } else { 0.0 };
         }
         for ((wheel, drive), saved) in vehicle
             .wheels
@@ -1080,6 +1127,8 @@ impl PhysicsWorld {
             return;
         }
         let mut vehicles = std::mem::take(&mut self.vehicles);
+        // ADR-219 D6 : les pieds dont le crochet de contact retire les points, refaits à chaque sous-pas.
+        self.leg_feet.clear();
         for vehicle in &mut vehicles {
             // ADR-183 D3, ADR-192 D5 : figé, ses roues et ses moteurs ne tournent pas ; rien ne s'y consomme.
             if self.is_stilled(vehicle.assembly) {
@@ -1116,6 +1165,8 @@ impl PhysicsWorld {
                 || charging
                 || thrusting
                 || vehicle.engine.cranking()
+                // ADR-219 D3 : un marcheur qui n'a pas fini son pas reste éveillé.
+                || vehicle.walker.as_ref().is_some_and(legs::Walker::busy)
             {
                 self.wake_vehicle_bodies(&vehicle.bodies);
             } else if self.vehicle_asleep(vehicle) {
@@ -1138,6 +1189,7 @@ impl PhysicsWorld {
                     body.apply_torque_impulse(torque, false);
                 }
             }
+            self.place_leg_colliders(vehicle);
         }
         self.vehicles = vehicles;
     }
@@ -1310,7 +1362,13 @@ impl PhysicsWorld {
         }
 
         self.cast_wheels(vehicle, &input, demand.brake, angle, dt);
+        // ADR-217 D4 : la direction des chenilles demande un moteur qui tourne, thermique ou électrique.
+        let turning = combustion(&vehicle.desc, &vehicle.engine, vehicle.generating)
+            || !vehicle.desc.motors.is_empty();
+        self.cast_tracks(vehicle, &input, demand.brake, turning, dt);
         self.balance_vehicle(vehicle, root, &input, grip, dt);
+        // ADR-219 D2, D3 : les pattes.
+        self.step_legs(vehicle, &input, dt);
 
         let desc = &vehicle.desc;
         let mut throttle = demand.throttle;
@@ -1397,8 +1455,13 @@ impl PhysicsWorld {
                 0.0
             };
         }
+        // ADR-217 D3 : le groupe motopropulseur voit une roue de plus par chenille, sa bande.
+        let drive_desc = vehicle
+            .tracks
+            .as_ref()
+            .map_or(desc, |tracks| tracks.drive_desc());
         powertrain::step_with_shaft(
-            desc,
+            drive_desc,
             &command,
             &mut vehicle.engine_speed,
             &mut vehicle.drives,
@@ -1530,6 +1593,7 @@ impl PhysicsWorld {
                     .push((ground, -tire_impulse, contact.point));
             }
         }
+        Self::push_track_forces(vehicle, dt);
     }
 
     /// ADR-215 D3, D5, D6 : l'impulsion de couple du sous-pas sur le corps racine d'un véhicule qui déclare son équilibre.
@@ -1547,6 +1611,10 @@ impl PhysicsWorld {
         let Some(desc) = vehicle.desc.balance else {
             return;
         };
+        // ADR-219 D4 : un marcheur tient son équilibre par ses pieds (`legs`), non par ses roues.
+        if vehicle.walker.is_some() {
+            return;
+        }
         let rotation: Quat = root.position().rotation;
         let root_handle = vehicle.bodies[0];
         // Un couple seul, sans force : le pneu le compte comme il compte la suspension, par la vitesse qu'il donne aux
@@ -1791,7 +1859,11 @@ impl PhysicsWorld {
             let ground_at =
                 |at: Vec3| ground.map_or(Vec3::ZERO, |(_, ground)| ground.velocity_at_point(at));
 
-            let mass_ref = body.mass() / vehicle.sharing[index];
+            // ADR-217 D8 : la masse de référence est celle du corps à vide ; une charge portée enfonce la suspension.
+            let unloaded = self
+                .body_unloaded_mass(BodyId::from_handle(vehicle.carriers[index]))
+                .unwrap_or_else(|| body.mass());
+            let mass_ref = unloaded / vehicle.sharing[index];
             let compression =
                 suspension::compression(&wheel.suspension, wheel.radius, hit.time_of_impact);
             let approach = (body.velocity_at_point(anchor) - ground_at(point)).dot(down);

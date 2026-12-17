@@ -28,7 +28,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * T-630..T-635 — les six definitions de démonstration de R-1790, option A d'ADR-134 (la sixième : ADR-201, A67).
+ * T-630..T-637 — les definitions de démonstration de R-1790, option A d'ADR-134 (la sixième : ADR-201, A67), et les
+ * deux marcheurs d'ADR-219.
  *
  * <p>Chacune est embarquée sous {@code axion/definitions/example/}, ne se charge que
  * si {@code content.examples} est vrai, passe le validateur du schéma 1 (C-27, le même qui juge
@@ -114,9 +115,9 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les neuf definitions de démonstration (R-1790). */
-    private static final List<String> EXEMPLES = List.of("barrier", "buggy", "control_post", "crate", "flag",
-            "gearbox", "jet_sled", "moto", "winch_rope");
+    /** Les onze definitions de démonstration (R-1790). */
+    private static final List<String> EXEMPLES = List.of("barrier", "biped", "buggy", "control_post", "crate",
+            "flag", "gearbox", "jet_sled", "moto", "quadruped", "winch_rope");
 
     @Test
     @DisplayName("ADR-160 D7, Présentation : chaque libellé d'un exemple est une clé, traduite en français et en anglais")
@@ -290,6 +291,27 @@ class ExampleDefinitionsTest {
         assertEquals(List.of("tuyere", "lacet"), Thrusters.names(racine));
         assertTrue(Thrusters.vehicle(racine) && !racine.has("wheels"), "un véhicule sans roue");
         assertEquals(java.util.Arrays.asList(null, "vehicle.steer"), Thrusters.commands(racine));
+    }
+
+    @Test
+    @DisplayName("ADR-219 D1 : axion:example/quadruped et biped — véhicules à pattes, sans roue, aux chaînes que leur"
+            + " modèle porte")
+    void adr219Marcheurs() throws IOException, DefinitionException {
+        for (Map.Entry<String, Integer> marcheur : Map.of("quadruped", 4, "biped", 2).entrySet()) {
+            String nom = marcheur.getKey();
+            verifie(nom, AssemblyKind.VEHICLE);
+            JsonObject racine = JsonParser.parseString(new String(
+                    embarquee("axion/definitions/example/" + nom + ".json"), StandardCharsets.UTF_8)).getAsJsonObject();
+            var pattes = racine.getAsJsonObject("vehicle").getAsJsonObject("legs").getAsJsonArray("list");
+            assertEquals(marcheur.getValue(), pattes.size(), nom);
+            Set<String> nodes = noms(embarquee("axion/models/example/" + nom + ".glb")).nodes();
+            for (JsonElement patte : pattes) {
+                for (JsonElement node : patte.getAsJsonObject().getAsJsonArray("chain")) {
+                    assertTrue(nodes.contains(node.getAsString()), nom + " : " + node);
+                }
+            }
+            assertTrue(!racine.has("wheels"), nom + " : sans roue");
+        }
     }
 
     @Test

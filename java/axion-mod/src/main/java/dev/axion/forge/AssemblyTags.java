@@ -104,6 +104,12 @@ final class AssemblyTags {
     static final String THRUSTERS = "axion:thrusters";
 
     /**
+     * La masse que l'API a posée sur chaque charge portée (ADR-217 D7), clé optionnelle du schéma NBT 8 : un compound
+     * {@code <nom> : double}, en kg ; absente tant que l'API n'en tient aucune.
+     */
+    static final String LOADS = "axion:loads";
+
+    /**
      * Contrôleurs de véhicule attachés par l'API (ADR-167 D7, D9) : leurs identifiants, dans l'ordre de l'attache ;
      * absente sans eux.
      */
@@ -711,6 +717,46 @@ final class AssemblyTags {
     }
 
     /**
+     * Écrit la masse que l'API tient sur chaque charge, par nom (ADR-217 D7) ; sans aucune, la clé est retirée.
+     *
+     * @param stored les clés gardées
+     * @param masses la masse de chaque charge tenue, en kg, par nom
+     */
+    static void putLoads(CompoundTag stored, Map<String, Double> masses) {
+        if (masses.isEmpty()) {
+            stored.remove(LOADS);
+            return;
+        }
+        CompoundTag loads = new CompoundTag();
+        masses.forEach(loads::putDouble);
+        stored.put(LOADS, loads);
+    }
+
+    /**
+     * {@return la masse gardée de chaque charge que l'API tenait, par nom ; vide sans {@code axion:loads}} Une valeur
+     * négative ou non finie est ignorée : un NBT ne fait pas foi (obligation 3.13) ; la borne de la definition se juge à
+     * la relecture.
+     *
+     * @param stored les clés gardées
+     */
+    static Map<String, Double> loads(CompoundTag stored) {
+        Map<String, Double> saved = new java.util.TreeMap<>();
+        if (!stored.contains(LOADS, Tag.TAG_COMPOUND)) {
+            return saved;
+        }
+        CompoundTag loads = stored.getCompound(LOADS);
+        for (String name : loads.getAllKeys()) {
+            if (loads.contains(name, Tag.TAG_DOUBLE)) {
+                double value = loads.getDouble(name);
+                if (Double.isFinite(value) && value >= 0.0) {
+                    saved.put(name, value);
+                }
+            }
+        }
+        return saved;
+    }
+
+    /**
      * Écrit le contenu des réserves, par nom (ADR-176 D3, ADR-182 D6) : au schéma 7, {@code fuel} et {@code battery}.
      *
      * @param stored les clés gardées
@@ -1057,6 +1103,10 @@ final class AssemblyTags {
         // ADR-204 D8, CAP-38 : un propulseur renommé garde son niveau.
         if (stored.contains(THRUSTERS, Tag.TAG_COMPOUND)) {
             count += renameKeys(stored.getCompound(THRUSTERS), migration.of("thrusters"));
+        }
+        // ADR-217 D7, CAP-38 : une charge renommée garde sa masse.
+        if (stored.contains(LOADS, Tag.TAG_COMPOUND)) {
+            count += renameKeys(stored.getCompound(LOADS), migration.of("loads"));
         }
         count += renameField(stored, ATTACHMENTS, "socket", migration.of("sockets"));
         count += renameField(stored, PARAMETERS, "parameter", migration.of("parameters"));

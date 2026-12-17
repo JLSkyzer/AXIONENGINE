@@ -27,7 +27,7 @@ final class VehicleSpec {
 
     /**
      * Taille de l'en-tête de la section, en octets : 172, puis le nombre de propulseurs (ADR-204 D3), l'équilibre déclaré
-     * ({@code u8}, ADR-215) et un octet à zéro.
+     * ({@code u8}, ADR-215) et les pattes déclarées ({@code u8}, ADR-219).
      */
     static final int HEADER_BYTES = 176;
 
@@ -49,8 +49,89 @@ final class VehicleSpec {
     /** La plus haute vitesse « à l'arrêt », en m/s : {@code BalanceDesc::MAX_REST_SPEED}. */
     static final double BALANCE_MAX_REST_SPEED = 50;
 
+    /** Taille de l'en-tête de l'enregistrement des pattes, en fin de section (ADR-219). */
+    static final int LEGS_HEADER_BYTES = 40;
+
+    /** Taille d'une patte, ses références de nodes non comprises. */
+    static final int LEG_BYTES = 28;
+
+    /** Taille d'une allure, ses phases non comprises. */
+    static final int GAIT_BYTES = 16;
+
+    /** Au plus ce nombre de pattes (ADR-219 D1) : {@code MAX_LEGS} du natif. */
+    static final int MAX_LEGS = 32;
+
+    /** Au plus ce nombre d'allures (ADR-219 D1) : {@code MAX_GAITS} du natif. */
+    static final int MAX_GAITS = 8;
+
+    /** Les nodes d'une chaîne, de la hanche au pied : un segment au moins. */
+    static final int LEG_MIN_NODES = 2;
+
+    /** Les nodes d'une chaîne au plus : huit segments, {@code MAX_SEGMENTS} du natif. */
+    static final int LEG_MAX_NODES = 9;
+
+    /** La plus haute marche qu'une patte monte ou descende, en mètres. */
+    static final double LEG_MAX_STEP_HEIGHT = 4;
+
+    /** La plus haute vitesse d'une allure, en m/s. */
+    static final double GAIT_MAX_SPEED = 100;
+
+    /** La plus longue période d'une allure, en secondes. */
+    static final double GAIT_MAX_PERIOD = 60;
+
+    /** La plus haute levée d'un pied, en mètres. */
+    static final double GAIT_MAX_LIFT = 4;
+
+    /** La plus forte raideur du soutien, relative à la masse. */
+    static final double SUPPORT_MAX_STIFFNESS = 1000;
+
+    /** Le plus fort amortissement du soutien, relatif à la masse. */
+    static final double SUPPORT_MAX_DAMPING = 1000;
+
+    /** La plus haute vitesse de rotation d'un marcheur, en rad/s. */
+    static final double LEGS_MAX_TURN_RATE = 20;
+
+    /** La vitesse de rotation d'un marcheur sans {@code turn_rate}, en rad/s. */
+    private static final float LEGS_TURN_RATE = 1f;
+
+    private static final int LEGS_EDGE_WALK = 1;
+    private static final int LEGS_BALANCE = 2;
+
     /** Au plus ce nombre de propulseurs (ADR-204 D2) : {@code MAX_THRUSTERS} du natif. */
     static final int MAX_THRUSTERS = 16;
+
+    /** L'en-tête des rails, toujours en fin de section (ADR-218, {@code DEFN} 10) : {@code RailDesc::HEADER_BYTES}. */
+    static final int RAIL_HEADER_BYTES = 4;
+
+    /** Les rails motorisés : {@code RailDesc::POWERED_BYTES}. */
+    static final int RAIL_POWERED_BYTES = 16;
+
+    /** Un bogie : {@code RailDesc::BOGIE_BYTES}. */
+    static final int RAIL_BOGIE_BYTES = 40;
+
+    /** Au plus ce nombre de bogies : {@code RailDesc::MAX_BOGIES}. */
+    static final int RAIL_MAX_BOGIES = 32;
+
+    /** Au plus ce nombre d'essieux par bogie : {@code RailDesc::MAX_AXLES}. */
+    static final int RAIL_MAX_AXLES = 4;
+
+    /** La plus grande distance d'un essieu à son node, et la plus grande hauteur, en blocs : {@code RailDesc::MAX_REACH}. */
+    static final double RAIL_MAX_REACH = 64;
+
+    /** La plus forte force d'un essieu, en newtons : {@code RailDesc::MAX_FORCE}. */
+    static final double RAIL_MAX_FORCE = 1e7;
+
+    /** La plus haute vitesse des rails motorisés, en m/s : {@code RailDesc::MAX_SPEED}. */
+    static final double RAIL_MAX_SPEED = 100;
+
+    /** Le plus grand rapport de déraillement : {@code RailDesc::MAX_DERAIL_RATIO}. */
+    static final double RAIL_MAX_DERAIL_RATIO = 10;
+
+    /** Le rapport de déraillement d'un bogie {@code gravity} qui ne le dit pas (ADR-218 D5) : l'effort latéral égal à la charge. */
+    static final float RAIL_DERAIL_RATIO = 1f;
+
+    /** La hauteur dont un essieu {@code gravity} se soulève avant de dérailler, s'il ne le dit pas : un pixel, en blocs. */
+    static final float RAIL_FLANGE = 0.0625f;
 
     /** Taille de l'enregistrement d'un propulseur, sa consommation non comprise : {@code ThrusterDesc::BYTES}. */
     static final int THRUSTER_BYTES = 48;
@@ -227,7 +308,8 @@ final class VehicleSpec {
         if (wheeled(root)) {
             return;
         }
-        for (String block : List.of("steering", "brakes")) {
+        // ADR-217 D3 : la pédale et le frein à main tiennent aussi les barbotins.
+        for (String block : Tracks.declared(root) ? List.of("steering") : List.of("steering", "brakes")) {
             if (root.has(block)) {
                 fault.accept("$." + block, WHEELS_ONLY);
             }
@@ -250,9 +332,9 @@ final class VehicleSpec {
     private static void checkWheelless(JsonObject root, BiConsumer<String, String> fault) {
         JsonObject powertrain = object(root, "powertrain");
         if (powertrain != null) {
-            if (!shaftDriven(root)) {
+            if (!shaftDriven(root) && !Tracks.driven(root)) {
                 fault.accept("$.powertrain", "un groupe motopropulseur entraîne au moins une roue ou un propulseur mené"
-                        + " par l'arbre (propulsion.thrusters, drive « shaft »)");
+                        + " par l'arbre (propulsion.thrusters, drive « shaft »), ou une chenille (vehicle.tracks)");
             }
             if (!motors(powertrain).isEmpty()) {
                 fault.accept("$.powertrain.electric_motors", "un moteur électrique entraîne des roues : la definition n'en"
@@ -345,6 +427,8 @@ final class VehicleSpec {
             checkUnexecuted(root, fault);
         }
         checkBalance(root, fault);
+        checkRail(root, fault);
+        checkLegs(root, fault);
         if (!wheeled(root)) {
             if (kindDecides(root)) {
                 if (declared(root)) {
@@ -409,6 +493,65 @@ final class VehicleSpec {
                 && !(balance.get("fall_angle").getAsDouble() > balance.get("max_lean").getAsDouble())) {
             fault.accept("$.vehicle.balance.fall_angle", "plus grand que max_lean : au-delà, l'équilibre lâche");
         }
+    }
+
+    /** {@return les pattes que la definition déclare (ADR-219 D1), {@code null} sans} */
+    static JsonObject legs(JsonObject root) {
+        return object(object(root, "vehicle"), "legs");
+    }
+
+    /**
+     * ADR-219 D1 : des pattes n'existent que sur un véhicule, roues ou non ; ce que le schéma n'exprime pas — un
+     * {@code bend} qui n'est pas nul, une phase sous 1 — se juge ici.
+     */
+    private static void checkLegs(JsonObject root, BiConsumer<String, String> fault) {
+        JsonObject legs = legs(root);
+        if (legs == null) {
+            return;
+        }
+        if (!declared(root)) {
+            fault.accept("$.vehicle.legs", VEHICLE_ONLY);
+        }
+        JsonArray list = legs.getAsJsonArray("list");
+        for (int i = 0; i < list.size(); i++) {
+            JsonObject leg = list.get(i).getAsJsonObject();
+            String at = "$.vehicle.legs.list[" + i + "]";
+            JsonArray bend = leg.getAsJsonArray("bend");
+            if (!finite(bend)) {
+                fault.accept(at + ".bend", "trois nombres finis");
+            } else if (bend.get(0).getAsFloat() == 0f && bend.get(1).getAsFloat() == 0f
+                    && bend.get(2).getAsFloat() == 0f) {
+                fault.accept(at + ".bend", "un côté de pliure qui n'est pas nul");
+            }
+            if (!finite(leg.getAsJsonArray("stance"))) {
+                fault.accept(at + ".stance", "deux nombres finis");
+            }
+        }
+        if (legs.get("gaits") instanceof JsonArray gaits) {
+            for (int i = 0; i < gaits.size(); i++) {
+                JsonObject phases = object(gaits.get(i).getAsJsonObject(), "phase");
+                if (phases == null) {
+                    continue;
+                }
+                for (Map.Entry<String, JsonElement> phase : phases.entrySet()) {
+                    // Jugée telle qu'elle part au natif : un nombre tout proche de 1 s'y arrondit à 1.
+                    if (!(phase.getValue().getAsFloat() < 1f)) {
+                        fault.accept(StrictJson.member("$.vehicle.legs.gaits[" + i + "].phase", phase.getKey()),
+                                "une phase de 0 à 1, 1 exclu");
+                    }
+                }
+            }
+        }
+    }
+
+    /** {@return vrai si chaque nombre du tableau reste fini sur 32 bits, comme il part au natif} */
+    private static boolean finite(JsonArray numbers) {
+        for (JsonElement number : numbers) {
+            if (!Float.isFinite(number.getAsFloat())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static float antiRoll(JsonArray wheels, int index) {
@@ -862,7 +1005,62 @@ final class VehicleSpec {
                 + consumption(root).size() * 8
                 + motors(powertrain).stream()
                         .mapToInt(motor -> MOTOR_BYTES + count(motor, "torque_curve") * 8).sum()
-                + (balance(root) != null ? BALANCE_BYTES : 0);
+                + (balance(root) != null ? BALANCE_BYTES : 0)
+                + RAIL_HEADER_BYTES
+                + (object(rail(root), "powered_rail") != null ? RAIL_POWERED_BYTES : 0)
+                + count(rail(root), "bogies") * RAIL_BOGIE_BYTES
+                + legsSize(legs(root));
+    }
+
+    /** {@return les rails que la definition déclare (ADR-218 D3), {@code null} sans} */
+    static JsonObject rail(JsonObject root) {
+        return object(object(root, "vehicle"), "rail");
+    }
+
+    /**
+     * ADR-218 D3, D5 : un véhicule sur rails est un véhicule ; un bogie retenu ({@code captive}) n'a ni rapport de
+     * déraillement ni boudin, un bogie porté ({@code gravity}) ne casse pas ({@code break_force}) ; et les rails motorisés
+     * demandent des bogies.
+     */
+    private static void checkRail(JsonObject root, BiConsumer<String, String> fault) {
+        JsonObject rail = rail(root);
+        if (rail == null) {
+            return;
+        }
+        if (!declared(root)) {
+            fault.accept("$.vehicle.rail", "des bogies n'existent que sur une definition de kind « vehicle » (R-1096)");
+        }
+        if (rail.get("bogies") instanceof JsonArray bogies) {
+            for (int i = 0; i < bogies.size(); i++) {
+                if (!(bogies.get(i) instanceof JsonObject bogie)) {
+                    continue;
+                }
+                String at = "$.vehicle.rail.bogies[" + i + "]";
+                boolean captive = "captive".equals(string(bogie, "retention"));
+                if (captive) {
+                    for (String key : List.of("derail_ratio", "flange")) {
+                        if (bogie.has(key)) {
+                            fault.accept(at + "." + key, "un bogie retenu (captive) ne déraille que par break_force");
+                        }
+                    }
+                } else if (bogie.has("break_force")) {
+                    fault.accept(at + ".break_force", "un bogie porté (gravity) déraille par derail_ratio et flange");
+                }
+            }
+        }
+    }
+
+    /** {@return la taille de l'enregistrement des pattes, 0 sans} */
+    private static int legsSize(JsonObject legs) {
+        if (legs == null) {
+            return 0;
+        }
+        JsonArray list = legs.getAsJsonArray("list");
+        int size = LEGS_HEADER_BYTES + count(legs, "gaits") * (GAIT_BYTES + list.size() * 4);
+        for (JsonElement leg : list) {
+            size += LEG_BYTES + count(leg.getAsJsonObject(), "chain") * 4;
+        }
+        return size;
     }
 
     /**
@@ -940,10 +1138,12 @@ final class VehicleSpec {
                 generator == null ? 0f : number(generator, "stop_above", GENERATOR_STOP));
         List<JsonObject> thrusters = thrusters(root);
         out.putShort((short) thrusters.size());
-        // ADR-215 : l'équilibre déclaré, puis un octet à zéro ; son enregistrement termine la section.
+        // ADR-215 : l'équilibre déclaré ; ADR-219 : les pattes déclarées. Leurs enregistrements terminent la section,
+        // l'équilibre puis les pattes.
         JsonObject balance = balance(root);
         out.put((byte) (balance != null ? 1 : 0));
-        out.put((byte) 0);
+        JsonObject legs = legs(root);
+        out.put((byte) (legs != null ? 1 : 0));
 
         Set<String> steered = listOr(steering, "steered_wheels");
         Set<String> driven = listOr(powertrain, "drive_wheels");
@@ -1002,6 +1202,96 @@ final class VehicleSpec {
         }
         if (balance != null) {
             writeBalance(balance, out);
+        }
+        writeRail(rail(root), references, out);
+        if (legs != null) {
+            writeLegs(legs, references, out);
+        }
+    }
+
+    /**
+     * Les rails (ADR-218, {@code DEFN} 10), toujours présents : le nombre de bogies ({@code u8}), les drapeaux ({@code u8},
+     * bit 0 les rails motorisés), deux octets à zéro ; puis les rails motorisés (vitesse, force alimenté, force éteint, en
+     * {@code f32}, quatre octets à zéro) ; puis chaque bogie, {@code RailBogieDesc} du natif. Un bogie {@code captive}
+     * sort par défaut sur un heurtoir, un bogie {@code gravity} par le bout ouvert (D5).
+     */
+    private static void writeRail(JsonObject rail, Map<String, Integer> references, ByteBuffer out) {
+        JsonArray bogies = rail != null && rail.get("bogies") instanceof JsonArray list ? list : new JsonArray();
+        JsonObject powered = object(rail, "powered_rail");
+        out.put((byte) bogies.size());
+        out.put((byte) (powered != null ? 1 : 0));
+        out.putShort((short) 0);
+        if (powered != null) {
+            put(out, number(object(powered, "on"), "speed", 0f), number(object(powered, "on"), "force", 0f),
+                    number(object(powered, "off"), "force", 0f));
+            out.putInt(0);
+        }
+        for (int i = 0; i < bogies.size(); i++) {
+            JsonObject bogie = bogies.get(i).getAsJsonObject();
+            boolean captive = "captive".equals(string(bogie, "retention"));
+            String end = string(bogie, "end");
+            boolean open = end == null ? !captive : "open".equals(end);
+            JsonArray axles = bogie.getAsJsonArray("axles");
+            out.putInt(references.get("$.vehicle.rail.bogies[" + i + "].node"));
+            out.put((byte) axles.size());
+            out.put((byte) (captive ? 0 : 1));
+            out.put((byte) (open ? 1 : 0));
+            out.put((byte) 0);
+            for (int k = 0; k < RAIL_MAX_AXLES; k++) {
+                out.putFloat(k < axles.size() ? axles.get(k).getAsFloat() : 0f);
+            }
+            put(out, number(bogie, "height", 0f), captive ? number(bogie, "break_force", 0f) : 0f,
+                    captive ? 0f : number(bogie, "derail_ratio", RAIL_DERAIL_RATIO),
+                    captive ? 0f : number(bogie, "flange", RAIL_FLANGE));
+        }
+    }
+
+    /**
+     * Les pattes d'un marcheur (ADR-219), little-endian. L'en-tête de 40 octets : le nombre de pattes et d'allures
+     * ({@code u16}), les drapeaux ({@code u16} : bit 0 {@code edge: walk}, bit 1 équilibre déclaré), un {@code u16} à
+     * zéro, la raideur et l'amortissement du soutien, {@code turn_rate}, la pulsation, l'amortissement, le couple et
+     * l'angle de chute de l'équilibre (des zéros sans lui), quatre octets à zéro. Puis chaque patte, dans son ordre : le
+     * nombre de nodes de sa chaîne ({@code u16}), un {@code u16} à zéro, {@code bend}, {@code stance},
+     * {@code step_height}, et le rang de la référence de chaque node ({@code u32}). Puis chaque allure :
+     * {@code max_speed}, {@code period}, {@code duty}, {@code lift}, et la phase de chaque patte, dans l'ordre des pattes
+     * (0 pour une patte que {@code phase} tait). Les noms des pattes et des allures n'y sont pas.
+     */
+    private static void writeLegs(JsonObject legs, Map<String, Integer> references, ByteBuffer out) {
+        JsonArray list = legs.getAsJsonArray("list");
+        JsonArray gaits = legs.get("gaits") instanceof JsonArray declared ? declared : new JsonArray();
+        JsonObject support = object(legs, "support");
+        JsonObject balance = object(legs, "balance");
+        out.putShort((short) list.size());
+        out.putShort((short) gaits.size());
+        out.putShort((short) (("walk".equals(string(legs, "edge")) ? LEGS_EDGE_WALK : 0)
+                | (balance != null ? LEGS_BALANCE : 0)));
+        out.putShort((short) 0);
+        put(out, number(support, "stiffness", 0f), number(support, "damping", 0f),
+                number(legs, "turn_rate", LEGS_TURN_RATE));
+        put(out, number(balance, "response", 0f), number(balance, "damping", 0f), number(balance, "max_torque", 0f),
+                number(balance, "fall_angle", 0f));
+        out.putInt(0);
+        for (int i = 0; i < list.size(); i++) {
+            JsonObject leg = list.get(i).getAsJsonObject();
+            JsonArray chain = leg.getAsJsonArray("chain");
+            JsonArray bend = leg.getAsJsonArray("bend");
+            JsonArray stance = leg.getAsJsonArray("stance");
+            out.putShort((short) chain.size());
+            out.putShort((short) 0);
+            put(out, bend.get(0).getAsFloat(), bend.get(1).getAsFloat(), bend.get(2).getAsFloat(),
+                    stance.get(0).getAsFloat(), stance.get(1).getAsFloat(), number(leg, "step_height", 0f));
+            for (int node = 0; node < chain.size(); node++) {
+                out.putInt(references.get("$.vehicle.legs.list[" + i + "].chain[" + node + "]"));
+            }
+        }
+        for (JsonElement element : gaits) {
+            JsonObject gait = element.getAsJsonObject();
+            put(out, number(gait, "max_speed", 0f), number(gait, "period", 0f), number(gait, "duty", 0f),
+                    number(gait, "lift", 0f));
+            JsonObject phases = object(gait, "phase");
+            for (JsonElement leg : list) {
+                out.putFloat(number(phases, string(leg.getAsJsonObject(), "name"), 0f));
+            }
         }
     }
 

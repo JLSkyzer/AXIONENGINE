@@ -56,4 +56,20 @@ public interface SimStateSink {
      * @param thrusters les rapports, dans l'ordre du natif
      */
     default void applyThrusters(long tick, List<ThrusterReport> thrusters) {}
+
+    /**
+     * Reçoit l'état des bogies au tick donné (ADR-218 D10), <strong>avant</strong> {@link #applyStates}. Par défaut, rien.
+     *
+     * @param tick tick serveur du collect
+     * @param bogies les rapports, dans l'ordre du natif
+     */
+    default void applyBogies(long tick, List<BogieReport> bogies) {}
+
+    /**
+     * Reçoit la pose des pattes des marcheurs éveillés au tick donné (ADR-219 D5). Par défaut, rien.
+     *
+     * @param tick tick serveur du collect
+     * @param legs les pattes, dans l'ordre du natif
+     */
+    default void applyLegs(long tick, List<LegReport> legs) {}
 }

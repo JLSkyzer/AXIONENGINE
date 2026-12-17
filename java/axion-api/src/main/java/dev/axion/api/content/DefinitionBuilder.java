@@ -1,5 +1,5 @@
 // Fichier généré par `cargo run -p axion-codegen --bin gen_definition_builder` depuis
-// docs/schema/definition-16.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
+// docs/schema/definition-17.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
 // parite_builder échoue s'il diverge du schéma.
 package dev.axion.api.content;
 
@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 16, dont il est généré.
+ * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 17, dont il est généré.
  *
  * <p>Il produit le même document qu'un fichier JSON : {@link #build()} rend un {@link DefinitionDocument}
  * que {@link ContentRegistrar#register} enregistre, que le même schéma valide au chargement et dont
@@ -35,7 +35,7 @@ import java.util.function.Consumer;
 public final class DefinitionBuilder {
 
     /** La version du schéma que ce builder écrit dans le champ {@code schema}. */
-    public static final int SCHEMA = 16;
+    public static final int SCHEMA = 17;
 
     private final Map<String, Object> values = new LinkedHashMap<>();
 
@@ -493,6 +493,40 @@ public final class DefinitionBuilder {
     }
 
     /**
+     * {@code loads} : au plus 16 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param node le champ obligatoire {@code node}
+     * @param maxMass le champ obligatoire {@code max_mass}
+     * @param size le champ obligatoire {@code size}
+     * @param config règle l'élément, ajouté à la suite des précédents
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder load(String name, String node, double maxMass, double[] size, Consumer<Load> config) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("name", Objects.requireNonNull(name, "name"));
+        item.put("node", Objects.requireNonNull(node, "node"));
+        item.put("max_mass", maxMass);
+        item.put("size", doubles(Objects.requireNonNull(size, "size")));
+        Objects.requireNonNull(config, "config").accept(new Load(item));
+        list(values, "loads").add(item);
+        return this;
+    }
+
+    /**
+     * {@code loads} : au plus 16 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param node le champ obligatoire {@code node}
+     * @param maxMass le champ obligatoire {@code max_mass}
+     * @param size le champ obligatoire {@code size}
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder load(String name, String node, double maxMass, double[] size) {
+        return load(name, node, maxMass, size, item -> { });
+    }
+
+    /**
      * {@code migrations} : au plus 64 éléments.
      *
      * @param from le champ obligatoire {@code from}
@@ -677,6 +711,68 @@ public final class DefinitionBuilder {
         Map<String, Object> nested = object(values, "propulsion");
         Objects.requireNonNull(config, "config").accept(new Propulsion(nested));
         return this;
+    }
+
+    /**
+     * {@code rail_switches} : au moins 1 élément ; au plus 32 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param track le champ obligatoire {@code track}
+     * @param end le champ obligatoire {@code end}
+     * @param branches le champ obligatoire {@code branches}
+     * @param config règle l'élément, ajouté à la suite des précédents
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder railSwitch(String name, String track, String end, String[] branches, Consumer<RailSwitch> config) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("name", Objects.requireNonNull(name, "name"));
+        item.put("track", Objects.requireNonNull(track, "track"));
+        item.put("end", Objects.requireNonNull(end, "end"));
+        item.put("branches", texts(Objects.requireNonNull(branches, "branches")));
+        Objects.requireNonNull(config, "config").accept(new RailSwitch(item));
+        list(values, "rail_switches").add(item);
+        return this;
+    }
+
+    /**
+     * {@code rail_switches} : au moins 1 élément ; au plus 32 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param track le champ obligatoire {@code track}
+     * @param end le champ obligatoire {@code end}
+     * @param branches le champ obligatoire {@code branches}
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder railSwitch(String name, String track, String end, String[] branches) {
+        return railSwitch(name, track, end, branches, item -> { });
+    }
+
+    /**
+     * {@code rail_tracks} : au moins 1 élément ; au plus 64 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param points le champ obligatoire {@code points}
+     * @param config règle l'élément, ajouté à la suite des précédents
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder railTrack(String name, String[] points, Consumer<RailTrack> config) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("name", Objects.requireNonNull(name, "name"));
+        item.put("points", texts(Objects.requireNonNull(points, "points")));
+        Objects.requireNonNull(config, "config").accept(new RailTrack(item));
+        list(values, "rail_tracks").add(item);
+        return this;
+    }
+
+    /**
+     * {@code rail_tracks} : au moins 1 élément ; au plus 64 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param points le champ obligatoire {@code points}
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder railTrack(String name, String[] points) {
+        return railTrack(name, points, item -> { });
     }
 
     /**
@@ -3547,6 +3643,128 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code loads[].command}. */
+    @Experimental
+    public static final class LoadCommand {
+
+        private final Map<String, Object> values;
+
+        private LoadCommand(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code loads[].command.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public LoadCommand offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code loads[].command.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public LoadCommand scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code loads[].command.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public LoadCommand source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code loads[]}. */
+    @Experimental
+    public static final class Load {
+
+        private final Map<String, Object> values;
+
+        private Load(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code loads[].command}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Load command(Consumer<LoadCommand> config) {
+            Map<String, Object> nested = object(values, "command");
+            Objects.requireNonNull(config, "config").accept(new LoadCommand(nested));
+            return this;
+        }
+
+        /**
+         * {@code loads[].max_mass} : plus de 0 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Load maxMass(double value) {
+            values.put("max_mass", value);
+            return this;
+        }
+
+        /**
+         * {@code loads[].name} : déclare un nom (load).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Load name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code loads[].node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Load node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code loads[].shift} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public Load shift(double... items) {
+            values.put("shift", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code loads[].size} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public Load size(double... items) {
+            values.put("size", doubles(items));
+            return this;
+        }
+    }
+
     /** {@code migrations[].rename}. */
     @Experimental
     public static final class MigrationRename {
@@ -3567,6 +3785,19 @@ public final class DefinitionBuilder {
         public MigrationRename joint(String name, String value) {
             Map<String, Object> table = object(values, "joints");
             table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "joints"));
+            return this;
+        }
+
+        /**
+         * {@code migrations[].rename.loads}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MigrationRename load(String name, String value) {
+            Map<String, Object> table = object(values, "loads");
+            table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "loads"));
             return this;
         }
 
@@ -6142,6 +6373,245 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code rail_switches[]}. */
+    @Experimental
+    public static final class RailSwitch {
+
+        private final Map<String, Object> values;
+
+        private RailSwitch(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code rail_switches[].branches} : au moins 2 éléments ; au plus 8 éléments ; nom (rail_track) dans le
+         * modèle.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public RailSwitch branches(String... items) {
+            values.put("branches", texts(items));
+            return this;
+        }
+
+        /**
+         * {@code rail_switches[].command}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailSwitch command(String value) {
+            values.put("command", Objects.requireNonNull(value, "command"));
+            return this;
+        }
+
+        /**
+         * {@code rail_switches[].end} : parmi {@code start}, {@code end}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailSwitch end(String value) {
+            values.put("end", Objects.requireNonNull(value, "end"));
+            return this;
+        }
+
+        /**
+         * {@code rail_switches[].name} : déclare un nom (rail_switch).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailSwitch name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code rail_switches[].track} : nom (rail_track) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailSwitch track(String value) {
+            values.put("track", Objects.requireNonNull(value, "track"));
+            return this;
+        }
+    }
+
+    /** {@code rail_tracks[].sections[]}. */
+    @Experimental
+    public static final class RailTrackSection {
+
+        private final Map<String, Object> values;
+
+        private RailTrackSection(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].command}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection command(String value) {
+            values.put("command", Objects.requireNonNull(value, "command"));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].force} : plus de 0 ; au plus 10000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection force(double value) {
+            values.put("force", value);
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].from} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection from(String value) {
+            values.put("from", Objects.requireNonNull(value, "from"));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].kind} : parmi {@code lift}, {@code brake}, {@code station}, {@code boost}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection kind(String value) {
+            values.put("kind", Objects.requireNonNull(value, "kind"));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].name} : déclare un nom (rail_section).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].speed} : au moins 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection speed(double value) {
+            values.put("speed", value);
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections[].to} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrackSection to(String value) {
+            values.put("to", Objects.requireNonNull(value, "to"));
+            return this;
+        }
+    }
+
+    /** {@code rail_tracks[]}. */
+    @Experimental
+    public static final class RailTrack {
+
+        private final Map<String, Object> values;
+
+        private RailTrack(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code rail_tracks[].closed}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrack closed(boolean value) {
+            values.put("closed", value);
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].name} : déclare un nom (rail_track).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrack name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].points} : au moins 2 éléments ; au plus 4097 éléments ; nom (node) dans le modèle.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrack points(String... items) {
+            values.put("points", texts(items));
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections} : au moins 1 élément ; au plus 32 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param from le champ obligatoire {@code from}
+         * @param to le champ obligatoire {@code to}
+         * @param kind le champ obligatoire {@code kind}
+         * @param speed le champ obligatoire {@code speed}
+         * @param force le champ obligatoire {@code force}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrack section(String name, String from, String to, String kind, double speed, double force, Consumer<RailTrackSection> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", Objects.requireNonNull(name, "name"));
+            item.put("from", Objects.requireNonNull(from, "from"));
+            item.put("to", Objects.requireNonNull(to, "to"));
+            item.put("kind", Objects.requireNonNull(kind, "kind"));
+            item.put("speed", speed);
+            item.put("force", force);
+            Objects.requireNonNull(config, "config").accept(new RailTrackSection(item));
+            list(values, "sections").add(item);
+            return this;
+        }
+
+        /**
+         * {@code rail_tracks[].sections} : au moins 1 élément ; au plus 32 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param from le champ obligatoire {@code from}
+         * @param to le champ obligatoire {@code to}
+         * @param kind le champ obligatoire {@code kind}
+         * @param speed le champ obligatoire {@code speed}
+         * @param force le champ obligatoire {@code force}
+         * @return ce réglage, pour enchaîner
+         */
+        public RailTrack section(String name, String from, String to, String kind, double speed, double force) {
+            return section(name, from, to, kind, speed, force, item -> { });
+        }
+    }
+
     /** {@code render}. */
     @Experimental
     public static final class Render {
@@ -7721,6 +8191,1053 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code vehicle.legs.balance}. */
+    @Experimental
+    public static final class VehicleLegsBalance {
+
+        private final Map<String, Object> values;
+
+        private VehicleLegsBalance(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.legs.balance.damping} : au moins 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsBalance damping(double value) {
+            values.put("damping", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.balance.fall_angle} : plus de 0 ; au plus 1.5707963267948966.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsBalance fallAngle(double value) {
+            values.put("fall_angle", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.balance.max_torque} : au moins 0 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsBalance maxTorque(double value) {
+            values.put("max_torque", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.balance.response} : plus de 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsBalance response(double value) {
+            values.put("response", value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.legs.gaits[]}. */
+    @Experimental
+    public static final class VehicleLegsGait {
+
+        private final Map<String, Object> values;
+
+        private VehicleLegsGait(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.legs.gaits[].duty} : au moins 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsGait duty(double value) {
+            values.put("duty", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.gaits[].lift} : au moins 0 ; au plus 4.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsGait lift(double value) {
+            values.put("lift", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.gaits[].max_speed} : au moins 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsGait maxSpeed(double value) {
+            values.put("max_speed", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.gaits[].name} : déclare un nom (gait).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsGait name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.gaits[].period} : plus de 0 ; au plus 60.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsGait period(double value) {
+            values.put("period", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.gaits[].phase}.
+         *
+         * @param leg clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsGait phase(String leg, double value) {
+            Map<String, Object> table = object(values, "phase");
+            table.put(Objects.requireNonNull(leg, "leg"), value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.legs.list[]}. */
+    @Experimental
+    public static final class VehicleLegsLeg {
+
+        private final Map<String, Object> values;
+
+        private VehicleLegsLeg(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.legs.list[].bend} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsLeg bend(double... items) {
+            values.put("bend", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.list[].chain} : au moins 2 éléments ; au plus 9 éléments ; nom (node) dans le modèle.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsLeg chain(String... items) {
+            values.put("chain", texts(items));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.list[].name} : déclare un nom (leg).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsLeg name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.list[].stance} : 2 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsLeg stance(double... items) {
+            values.put("stance", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.list[].step_height} : plus de 0 ; au plus 4.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsLeg stepHeight(double value) {
+            values.put("step_height", value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.legs.support}. */
+    @Experimental
+    public static final class VehicleLegsSupport {
+
+        private final Map<String, Object> values;
+
+        private VehicleLegsSupport(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.legs.support.damping} : au moins 0 ; au plus 1000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsSupport damping(double value) {
+            values.put("damping", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.support.stiffness} : plus de 0 ; au plus 1000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsSupport stiffness(double value) {
+            values.put("stiffness", value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.legs}. */
+    @Experimental
+    public static final class VehicleLegs {
+
+        private final Map<String, Object> values;
+
+        private VehicleLegs(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.legs.balance}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs balance(Consumer<VehicleLegsBalance> config) {
+            Map<String, Object> nested = object(values, "balance");
+            Objects.requireNonNull(config, "config").accept(new VehicleLegsBalance(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.edge} : parmi {@code stop}, {@code walk}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs edge(String value) {
+            values.put("edge", Objects.requireNonNull(value, "edge"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.gaits} : au plus 8 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param maxSpeed le champ obligatoire {@code max_speed}
+         * @param period le champ obligatoire {@code period}
+         * @param duty le champ obligatoire {@code duty}
+         * @param lift le champ obligatoire {@code lift}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs gait(String name, double maxSpeed, double period, double duty, double lift, Consumer<VehicleLegsGait> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", Objects.requireNonNull(name, "name"));
+            item.put("max_speed", maxSpeed);
+            item.put("period", period);
+            item.put("duty", duty);
+            item.put("lift", lift);
+            Objects.requireNonNull(config, "config").accept(new VehicleLegsGait(item));
+            list(values, "gaits").add(item);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.gaits} : au plus 8 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param maxSpeed le champ obligatoire {@code max_speed}
+         * @param period le champ obligatoire {@code period}
+         * @param duty le champ obligatoire {@code duty}
+         * @param lift le champ obligatoire {@code lift}
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs gait(String name, double maxSpeed, double period, double duty, double lift) {
+            return gait(name, maxSpeed, period, duty, lift, item -> { });
+        }
+
+        /**
+         * {@code vehicle.legs.list} : au moins 1 élément ; au plus 32 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param chain le champ obligatoire {@code chain}
+         * @param bend le champ obligatoire {@code bend}
+         * @param stance le champ obligatoire {@code stance}
+         * @param stepHeight le champ obligatoire {@code step_height}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs leg(String name, String[] chain, double[] bend, double[] stance, double stepHeight, Consumer<VehicleLegsLeg> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", Objects.requireNonNull(name, "name"));
+            item.put("chain", texts(Objects.requireNonNull(chain, "chain")));
+            item.put("bend", doubles(Objects.requireNonNull(bend, "bend")));
+            item.put("stance", doubles(Objects.requireNonNull(stance, "stance")));
+            item.put("step_height", stepHeight);
+            Objects.requireNonNull(config, "config").accept(new VehicleLegsLeg(item));
+            list(values, "list").add(item);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.list} : au moins 1 élément ; au plus 32 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param chain le champ obligatoire {@code chain}
+         * @param bend le champ obligatoire {@code bend}
+         * @param stance le champ obligatoire {@code stance}
+         * @param stepHeight le champ obligatoire {@code step_height}
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs leg(String name, String[] chain, double[] bend, double[] stance, double stepHeight) {
+            return leg(name, chain, bend, stance, stepHeight, item -> { });
+        }
+
+        /**
+         * {@code vehicle.legs.support}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs support(Consumer<VehicleLegsSupport> config) {
+            Map<String, Object> nested = object(values, "support");
+            Objects.requireNonNull(config, "config").accept(new VehicleLegsSupport(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.turn_rate} : au moins 0 ; au plus 20.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs turnRate(double value) {
+            values.put("turn_rate", value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.rail.bogies[]}. */
+    @Experimental
+    public static final class VehicleRailBogie {
+
+        private final Map<String, Object> values;
+
+        private VehicleRailBogie(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.rail.bogies[].axles} : au moins 1 élément ; au plus 4 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailBogie axles(double... items) {
+            values.put("axles", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.bogies[].break_force} : au moins 0 ; au plus 10000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailBogie breakForce(double value) {
+            values.put("break_force", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.bogies[].derail_ratio} : plus de 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailBogie derailRatio(double value) {
+            values.put("derail_ratio", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.bogies[].end} : parmi {@code buffer}, {@code open}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailBogie end(String value) {
+            values.put("end", Objects.requireNonNull(value, "end"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.bogies[].flange} : plus de 0 ; au plus 64.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailBogie flange(double value) {
+            values.put("flange", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.bogies[].height} : au moins 0 ; au plus 64.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailBogie height(double value) {
+            values.put("height", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.bogies[].name} : déclare un nom (bogie).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailBogie name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.bogies[].node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailBogie node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.bogies[].retention} : parmi {@code captive}, {@code gravity}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailBogie retention(String value) {
+            values.put("retention", Objects.requireNonNull(value, "retention"));
+            return this;
+        }
+    }
+
+    /** {@code vehicle.rail.powered_rail.off}. */
+    @Experimental
+    public static final class VehicleRailPoweredRailOff {
+
+        private final Map<String, Object> values;
+
+        private VehicleRailPoweredRailOff(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.rail.powered_rail.off.force} : au moins 0 ; au plus 10000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailPoweredRailOff force(double value) {
+            values.put("force", value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.rail.powered_rail.on}. */
+    @Experimental
+    public static final class VehicleRailPoweredRailOn {
+
+        private final Map<String, Object> values;
+
+        private VehicleRailPoweredRailOn(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.rail.powered_rail.on.force} : au moins 0 ; au plus 10000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailPoweredRailOn force(double value) {
+            values.put("force", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.powered_rail.on.speed} : au moins 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailPoweredRailOn speed(double value) {
+            values.put("speed", value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.rail.powered_rail}. */
+    @Experimental
+    public static final class VehicleRailPoweredRail {
+
+        private final Map<String, Object> values;
+
+        private VehicleRailPoweredRail(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.rail.powered_rail.off}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailPoweredRail off(Consumer<VehicleRailPoweredRailOff> config) {
+            Map<String, Object> nested = object(values, "off");
+            Objects.requireNonNull(config, "config").accept(new VehicleRailPoweredRailOff(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.powered_rail.on}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailPoweredRail on(Consumer<VehicleRailPoweredRailOn> config) {
+            Map<String, Object> nested = object(values, "on");
+            Objects.requireNonNull(config, "config").accept(new VehicleRailPoweredRailOn(nested));
+            return this;
+        }
+    }
+
+    /** {@code vehicle.rail}. */
+    @Experimental
+    public static final class VehicleRail {
+
+        private final Map<String, Object> values;
+
+        private VehicleRail(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.rail.bogies} : au moins 1 élément ; au plus 32 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param node le champ obligatoire {@code node}
+         * @param axles le champ obligatoire {@code axles}
+         * @param height le champ obligatoire {@code height}
+         * @param retention le champ obligatoire {@code retention}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRail bogie(String name, String node, double[] axles, double height, String retention, Consumer<VehicleRailBogie> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", Objects.requireNonNull(name, "name"));
+            item.put("node", Objects.requireNonNull(node, "node"));
+            item.put("axles", doubles(Objects.requireNonNull(axles, "axles")));
+            item.put("height", height);
+            item.put("retention", Objects.requireNonNull(retention, "retention"));
+            Objects.requireNonNull(config, "config").accept(new VehicleRailBogie(item));
+            list(values, "bogies").add(item);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.bogies} : au moins 1 élément ; au plus 32 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param node le champ obligatoire {@code node}
+         * @param axles le champ obligatoire {@code axles}
+         * @param height le champ obligatoire {@code height}
+         * @param retention le champ obligatoire {@code retention}
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRail bogie(String name, String node, double[] axles, double height, String retention) {
+            return bogie(name, node, axles, height, retention, item -> { });
+        }
+
+        /**
+         * {@code vehicle.rail.powered_rail}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRail poweredRail(Consumer<VehicleRailPoweredRail> config) {
+            Map<String, Object> nested = object(values, "powered_rail");
+            Objects.requireNonNull(config, "config").accept(new VehicleRailPoweredRail(nested));
+            return this;
+        }
+    }
+
+    /** {@code vehicle.tracks.list[].idler}. */
+    @Experimental
+    public static final class VehicleTracksListIdler {
+
+        private final Map<String, Object> values;
+
+        private VehicleTracksListIdler(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].idler.node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListIdler node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].idler.radius} : plus de 0 ; au plus 16.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListIdler radius(double value) {
+            values.put("radius", value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.tracks.list[].road_wheels[].suspension}. */
+    @Experimental
+    public static final class VehicleTracksListRoadWheelSuspension {
+
+        private final Map<String, Object> values;
+
+        private VehicleTracksListRoadWheelSuspension(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels[].suspension.anti_roll}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListRoadWheelSuspension antiRoll(double value) {
+            values.put("anti_roll", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels[].suspension.damping_compression}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListRoadWheelSuspension dampingCompression(double value) {
+            values.put("damping_compression", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels[].suspension.damping_rebound}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListRoadWheelSuspension dampingRebound(double value) {
+            values.put("damping_rebound", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels[].suspension.max_force}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListRoadWheelSuspension maxForce(double value) {
+            values.put("max_force", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels[].suspension.max_travel}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListRoadWheelSuspension maxTravel(double value) {
+            values.put("max_travel", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels[].suspension.rest_length}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListRoadWheelSuspension restLength(double value) {
+            values.put("rest_length", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels[].suspension.stiffness}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListRoadWheelSuspension stiffness(double value) {
+            values.put("stiffness", value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.tracks.list[].road_wheels[]}. */
+    @Experimental
+    public static final class VehicleTracksListRoadWheel {
+
+        private final Map<String, Object> values;
+
+        private VehicleTracksListRoadWheel(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels[].node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListRoadWheel node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels[].radius} : plus de 0 ; au plus 16.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListRoadWheel radius(double value) {
+            values.put("radius", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels[].suspension}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListRoadWheel suspension(Consumer<VehicleTracksListRoadWheelSuspension> config) {
+            Map<String, Object> nested = object(values, "suspension");
+            Objects.requireNonNull(config, "config").accept(new VehicleTracksListRoadWheelSuspension(nested));
+            return this;
+        }
+    }
+
+    /** {@code vehicle.tracks.list[].sprocket}. */
+    @Experimental
+    public static final class VehicleTracksListSprocket {
+
+        private final Map<String, Object> values;
+
+        private VehicleTracksListSprocket(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].sprocket.node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListSprocket node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].sprocket.radius} : plus de 0 ; au plus 16.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListSprocket radius(double value) {
+            values.put("radius", value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.tracks.list[]}. */
+    @Experimental
+    public static final class VehicleTracksList {
+
+        private final Map<String, Object> values;
+
+        private VehicleTracksList(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].driven}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList driven(boolean value) {
+            values.put("driven", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].idler}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList idler(Consumer<VehicleTracksListIdler> config) {
+            Map<String, Object> nested = object(values, "idler");
+            Objects.requireNonNull(config, "config").accept(new VehicleTracksListIdler(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].inertia} : plus de 0 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList inertia(double value) {
+            values.put("inertia", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].name} : déclare un nom (track).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels} : au moins 2 éléments ; au plus 16 éléments.
+         *
+         * @param node le champ obligatoire {@code node}
+         * @param radius le champ obligatoire {@code radius}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList roadWheel(String node, double radius, Consumer<VehicleTracksListRoadWheel> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("node", Objects.requireNonNull(node, "node"));
+            item.put("radius", radius);
+            Objects.requireNonNull(config, "config").accept(new VehicleTracksListRoadWheel(item));
+            list(values, "road_wheels").add(item);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].road_wheels} : au moins 2 éléments ; au plus 16 éléments.
+         *
+         * @param node le champ obligatoire {@code node}
+         * @param radius le champ obligatoire {@code radius}
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList roadWheel(String node, double radius) {
+            return roadWheel(node, radius, item -> { });
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].samples_per_gap} : au moins 0 ; au plus 4.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList samplesPerGap(double value) {
+            values.put("samples_per_gap", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].sprocket}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList sprocket(Consumer<VehicleTracksListSprocket> config) {
+            Map<String, Object> nested = object(values, "sprocket");
+            Objects.requireNonNull(config, "config").accept(new VehicleTracksListSprocket(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].tire}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList tire(String value) {
+            values.put("tire", Objects.requireNonNull(value, "tire"));
+            return this;
+        }
+    }
+
+    /** {@code vehicle.tracks.steering}. */
+    @Experimental
+    public static final class VehicleTracksSteering {
+
+        private final Map<String, Object> values;
+
+        private VehicleTracksSteering(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.tracks.steering.max_torque} : au moins 0 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksSteering maxTorque(double value) {
+            values.put("max_torque", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.steering.mode} : parmi {@code differential}, {@code clutch_brake}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksSteering mode(String value) {
+            values.put("mode", Objects.requireNonNull(value, "mode"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.steering.pivot}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksSteering pivot(boolean value) {
+            values.put("pivot", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.steering.pivot_speed} : au moins 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksSteering pivotSpeed(double value) {
+            values.put("pivot_speed", value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.tracks}. */
+    @Experimental
+    public static final class VehicleTracks {
+
+        private final Map<String, Object> values;
+
+        private VehicleTracks(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.tracks.list} : au moins 1 élément ; au plus 8 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param inertia le champ obligatoire {@code inertia}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracks list(String name, double inertia, Consumer<VehicleTracksList> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", Objects.requireNonNull(name, "name"));
+            item.put("inertia", inertia);
+            Objects.requireNonNull(config, "config").accept(new VehicleTracksList(item));
+            DefinitionBuilder.list(values, "list").add(item);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list} : au moins 1 élément ; au plus 8 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param inertia le champ obligatoire {@code inertia}
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracks list(String name, double inertia) {
+            return list(name, inertia, item -> { });
+        }
+
+        /**
+         * {@code vehicle.tracks.steering}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracks steering(Consumer<VehicleTracksSteering> config) {
+            Map<String, Object> nested = object(values, "steering");
+            Objects.requireNonNull(config, "config").accept(new VehicleTracksSteering(nested));
+            return this;
+        }
+    }
+
     /** {@code vehicle}. */
     @Experimental
     public static final class Vehicle {
@@ -7751,6 +9268,42 @@ public final class DefinitionBuilder {
          */
         public Vehicle controllers(String... items) {
             values.put("controllers", texts(items));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Vehicle legs(Consumer<VehicleLegs> config) {
+            Map<String, Object> nested = object(values, "legs");
+            Objects.requireNonNull(config, "config").accept(new VehicleLegs(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Vehicle rail(Consumer<VehicleRail> config) {
+            Map<String, Object> nested = object(values, "rail");
+            Objects.requireNonNull(config, "config").accept(new VehicleRail(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Vehicle tracks(Consumer<VehicleTracks> config) {
+            Map<String, Object> nested = object(values, "tracks");
+            Objects.requireNonNull(config, "config").accept(new VehicleTracks(nested));
             return this;
         }
     }

@@ -541,6 +541,26 @@ class PersistedStateTest {
     }
 
     @Test
+    @DisplayName("ADR-217 D7 : la masse tenue d'une charge se garde par nom et suit son renommage")
+    void lesChargesTenuesSeGardentParNomEtSuiventLeurRenommage() {
+        // ADR-217 D7 : la masse que l'API tient, par nom ; une valeur négative ou non finie ne se lit pas ; sans charge
+        // tenue, la clé disparaît ; `rename.loads` la porte au nouveau nom.
+        CompoundTag stored = new CompoundTag();
+        AssemblyTags.putLoads(stored, java.util.Map.of("godet", 400.0, "caisse", 1200.0));
+        stored.getCompound("axion:loads").putDouble("faux", -1.0);
+        stored.getCompound("axion:loads").putDouble("nan", Double.NaN);
+        assertEquals(java.util.Map.of("godet", 400.0, "caisse", 1200.0), AssemblyTags.loads(stored));
+        stored.putInt("axion:rev", 1);
+        dev.axion.definition.Revisions revisions = dev.axion.definition.Revisions.of(
+                com.google.gson.JsonParser.parseString("{\"schema\": 17, \"revision\": 2, \"migrations\": ["
+                        + "{\"from\": 1, \"rename\": {\"loads\": {\"godet\": \"benne\"}}}]}").getAsJsonObject());
+        AssemblyTags.evolve(stored, revisions, "sha", 1L, note -> {});
+        assertEquals(java.util.Map.of("benne", 400.0, "caisse", 1200.0), AssemblyTags.loads(stored));
+        AssemblyTags.putLoads(stored, java.util.Map.of());
+        assertFalse(stored.contains("axion:loads"), "sans charge tenue, rien n'est écrit");
+    }
+
+    @Test
     @DisplayName("ADR-204 D8, CAP-38 : un propulseur renommé garde son niveau et le réglage de sa poussée, deux noms"
             + " s'échangent, un renommage de paramètre déclaré l'emporte")
     void migrationDUnPropulseur() {

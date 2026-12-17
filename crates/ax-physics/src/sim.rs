@@ -31,8 +31,8 @@ use crate::world::vehicles::{
     SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState,
 };
 use crate::world::{
-    AttachEnd, AttachmentSpec, BirthClock, BodyReports, CellMaterials, PhysicsWorld, RebaseError,
-    WorldCounters,
+    AttachEnd, AttachmentSpec, BirthClock, BodyLoad, BodyReports, CellMaterials, PhysicsWorld,
+    RebaseError, WorldCounters,
 };
 use ax_math::{DVec3, FloatingOrigin, Mat3, Quat, Vec3};
 use ax_model::dm::attachments::Attach;
@@ -346,7 +346,24 @@ pub struct SimDriver {
     /// Les assemblies dont chaque collecte exporte l'état complet (ADR-168 D1, `SET_STATE_EXPORT`), avec le statut de
     /// leur dernière restauration. Consultée par clé, parcourue dans l'ordre des clés (R-1020).
     exports: BTreeMap<u64, (Handle, u32)>,
+    /// Les voies du monde de chaque dimension (`SET_RAIL_TRACK`, ADR-218 D2), par (dimension, identifiant), posées dans
+    /// toutes ses grappes et gardées pour celles qui naîtront.
+    rail_tracks: BTreeMap<(u64, u32), StoredRailTrack>,
 }
+
+/// Une voie du monde gardée par le pilote (ADR-218 D2) : l'origine de son repère, en coordonnées du monde, la voie dans ce
+/// repère et le genre de chaque segment.
+#[derive(Debug, Clone)]
+struct StoredRailTrack {
+    origin: DVec3,
+    track: ax_vehicle::rail::RailTrack,
+    kinds: Vec<u8>,
+    sections: Vec<crate::world::RailSection>,
+    controls: crate::world::RailControls,
+}
+
+/// Un bout de voie du monde reçu par `SET_RAIL_TRACK` : position du monde, tangente, haut, genre du segment qui en part.
+pub type WorldRailEnd = (DVec3, Vec3, Vec3, u8);
 
 impl Default for SimDriver {
     /// Un pilote aux réglages par défaut de l'annexe A.3.
@@ -398,6 +415,7 @@ impl SimDriver {
             mode: SimMode::Server,
             replaying: false,
             exports: BTreeMap::new(),
+            rail_tracks: BTreeMap::new(),
         }
     }
 
@@ -504,7 +522,252 @@ impl SimDriver {
         if let Some(scale) = self.scales.get(&dimension) {
             world.set_distance_scale(*scale);
         }
+        self.pose_rail_tracks(dimension, &mut world);
         world
+    }
+
+    /// Pose dans un monde neuf les voies gardées de sa dimension (ADR-218 D2).
+    fn pose_rail_tracks(&self, dimension: u64, world: &mut PhysicsWorld) {
+        for ((_, id), stored) in self
+            .rail_tracks
+            .range((dimension, 0)..=(dimension, u32::MAX))
+        {
+            let id = crate::world::RailTrackId(*id);
+            if world
+                .set_world_rail_track(
+                    id,
+                    stored.origin,
+                    stored.track.clone(),
+                    stored.kinds.clone(),
+                )
+                .is_ok()
+            {
+                let _ = world.set_rail_sections(id, stored.sections.clone());
+                world.set_rail_controls(id, stored.controls);
+            }
+        }
+    }
+
+    /// Pose ou remplace la voie `id` d'une dimension (`SET_RAIL_TRACK`, ADR-218 D2). Une voie du monde (`owner` vide)
+    /// se pose dans toutes ses grappes et se garde pour celles qui naîtront ; une voie de modèle (tranche 3) est portée
+    /// par le corps de rang `owner.1` de l'assembly `owner.0`, ses bouts au repère de ce corps, et vit dans la grappe de
+    /// cette assembly. Les bouts sont dans l'ordre de parcours ; une voie fermée revient au premier. Ses sections
+    /// commandées vont d'un bout à un autre. Faux, sans rien changer, si la voie ne se construit pas (un segment refusé,
+    /// trop peu de bouts, un identifiant au moins `2³¹`, un genre inconnu, une section invalide, un corps absent).
+    pub fn set_rail_track(
+        &mut self,
+        dimension: u64,
+        id: u32,
+        ends: &[WorldRailEnd],
+        closed: bool,
+        owner: Option<(Handle, u16)>,
+        sections: &[ax_model::dm::commands::RailSectionDesc],
+    ) -> bool {
+        use ax_vehicle::rail::{RailEnd, RailSegment, RailTrack};
+        if ends.len() < 2
+            || id >= crate::world::AUTO_TRACK_BASE
+            || ends.iter().any(|end| !end.0.is_finite())
+        {
+            return false;
+        }
+        // Le repère d'une voie du monde : son premier bout, ramené au bloc ; chaque point y est un `f32` proche de zéro.
+        // Celui d'une voie de modèle : son corps.
+        let origin = if owner.is_some() {
+            DVec3::ZERO
+        } else {
+            ends[0].0.floor()
+        };
+        let local = |end: &WorldRailEnd| RailEnd {
+            position: (end.0 - origin).as_vec3(),
+            tangent: end.1,
+            up: end.2,
+        };
+        let count = if closed { ends.len() } else { ends.len() - 1 };
+        let mut segments = Vec::with_capacity(count);
+        let mut kinds = Vec::with_capacity(count);
+        for rank in 0..count {
+            let next = (rank + 1) % ends.len();
+            let Ok(segment) = RailSegment::new(local(&ends[rank]), local(&ends[next])) else {
+                return false;
+            };
+            segments.push(segment);
+            kinds.push(ends[rank].3);
+        }
+        let Ok(track) = RailTrack::new(segments, closed) else {
+            return false;
+        };
+        let Some(sections) = sections
+            .iter()
+            .map(|desc| {
+                crate::world::RailSection::between(
+                    &track,
+                    usize::from(desc.from),
+                    usize::from(desc.to),
+                    desc.kind,
+                    desc.speed,
+                    desc.force,
+                )
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            return false;
+        };
+        let track_id = crate::world::RailTrackId(id);
+        if let Some((handle, rank)) = owner {
+            let Some(sim) = self.handle_sim_mut(dimension, handle) else {
+                return false;
+            };
+            let Some(body) = sim
+                .world
+                .assembly_bodies(handle)
+                .get(usize::from(rank))
+                .copied()
+            else {
+                return false;
+            };
+            return sim
+                .world
+                .set_owned_rail_track(track_id, body, track, kinds)
+                .and_then(|()| sim.world.set_rail_sections(track_id, sections))
+                .is_ok();
+        }
+        let stored = StoredRailTrack {
+            origin,
+            track,
+            kinds,
+            sections,
+            controls: crate::world::RailControls::default(),
+        };
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            let posed = sim.world.set_world_rail_track(
+                track_id,
+                stored.origin,
+                stored.track.clone(),
+                stored.kinds.clone(),
+            );
+            if posed
+                .and_then(|()| {
+                    sim.world
+                        .set_rail_sections(track_id, stored.sections.clone())
+                })
+                .is_err()
+            {
+                return false;
+            }
+        }
+        self.rail_tracks.insert((dimension, id), stored);
+        true
+    }
+
+    /// Les commandes de la voie `id` d'une dimension (`SET_RAIL_TRACK` avec `CONTROLS`, ADR-218 D6) : ses sections en
+    /// marche et ses aiguillages, dans chaque grappe qui la porte. Faux si aucune ne la porte.
+    pub fn set_rail_controls(
+        &mut self,
+        dimension: u64,
+        id: u32,
+        controls: crate::world::RailControls,
+    ) -> bool {
+        let track_id = crate::world::RailTrackId(id);
+        let mut found = false;
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            found |= sim.world.set_rail_controls(track_id, controls);
+        }
+        if let Some(stored) = self.rail_tracks.get_mut(&(dimension, id)) {
+            stored.controls = controls;
+            found = true;
+        }
+        found
+    }
+
+    /// Retire la voie du monde `id` d'une dimension (`REMOVE_RAIL_TRACK`) ; vrai si elle existait.
+    pub fn remove_rail_track(&mut self, dimension: u64, id: u32) -> bool {
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            sim.world.remove_rail_track(crate::world::RailTrackId(id));
+        }
+        self.rail_tracks.remove(&(dimension, id)).is_some()
+    }
+
+    /// Le nombre de voies du monde gardées pour une dimension.
+    #[must_use]
+    pub fn rail_track_count(&self, dimension: u64) -> usize {
+        self.rail_tracks
+            .range((dimension, 0)..=(dimension, u32::MAX))
+            .count()
+    }
+
+    /// Fait d'une assembly tout juste créée un véhicule sur rails : ses bogies cherchent leur voie (ADR-218 D3).
+    /// `mounts` donne, pour chaque bogie de `rail`, le rang de son corps dans `bodies` et son nœud dans ce corps.
+    pub fn attach_rail_bogies(
+        &mut self,
+        dimension: u64,
+        handle: Handle,
+        bodies: &[BodyId],
+        rail: &ax_model::dm::vehicle::RailDesc,
+        mounts: &[(usize, Vec3, Quat)],
+    ) -> usize {
+        use ax_model::dm::vehicle::{rail_end, rail_retention};
+        let specs: Vec<crate::world::BogieSpec> = rail
+            .bogies
+            .iter()
+            .zip(mounts)
+            .filter_map(|(bogie, (body, position, rotation))| {
+                Some(crate::world::BogieSpec {
+                    body: *bodies.get(*body)?,
+                    frame: (*position, *rotation),
+                    axles: bogie.axles[..usize::from(bogie.axle_count)].to_vec(),
+                    height: bogie.height,
+                    retention: if bogie.retention == rail_retention::CAPTIVE {
+                        crate::world::RailRetention::Captive {
+                            break_force: bogie.break_force,
+                        }
+                    } else {
+                        crate::world::RailRetention::Gravity {
+                            derail_ratio: bogie.derail_ratio,
+                            flange: bogie.flange,
+                        }
+                    },
+                    end: if bogie.end == rail_end::BUFFER {
+                        crate::world::TrackEndMode::Buffer
+                    } else {
+                        crate::world::TrackEndMode::Open
+                    },
+                    powered: rail.powered,
+                })
+            })
+            .collect();
+        self.handle_sim_mut(dimension, handle)
+            .map_or(0, |sim| sim.world.attach_rail_bogies(handle, &specs))
+    }
+
+    /// Pose sur la voie les bogies d'une assembly (`PLACE_ON_RAIL`, ADR-218 D5) ; faux sans bogie.
+    pub fn place_on_rail(&mut self, handle: Handle) -> bool {
+        let Some((key, _)) = self.routes.get(&handle_key(handle)) else {
+            return false;
+        };
+        let key = *key;
+        self.dimensions
+            .get_mut(&key)
+            .is_some_and(|sim| sim.world.place_on_rail(handle))
+    }
+
+    /// Fait dérailler les bogies d'une assembly (`DERAIL`, ADR-218 D5) ; faux sans bogie.
+    pub fn derail(&mut self, handle: Handle) -> bool {
+        let Some((key, _)) = self.routes.get(&handle_key(handle)) else {
+            return false;
+        };
+        let key = *key;
+        self.dimensions
+            .get_mut(&key)
+            .is_some_and(|sim| sim.world.derail_assembly(handle))
     }
 
     /// La distance de fusion des grappes (ADR-207 D1) : `2 × sim.simulation_radius + 64` blocs. Deux grappes dont des
@@ -654,6 +917,7 @@ impl SimDriver {
                 world
                     .rebase(origin.origin())
                     .expect("un monde vide se pose sur toute origine exacte");
+                self.pose_rail_tracks(dimension, &mut world);
                 self.dimensions.insert(key, DimensionSim { world });
                 key
             }
@@ -1305,6 +1569,32 @@ impl SimDriver {
             sim.world
                 .attach_vehicle(handle, bodies, desc, mounts, surfaces, thrusters, groups);
         }
+    }
+
+    /// Pose les chenilles d'un véhicule de la dimension `dimension` (ADR-217) ; voir
+    /// [`PhysicsWorld::attach_tracks`]. Faux, sans rien changer, pour une assembly absente ou un refus.
+    pub fn attach_tracks(
+        &mut self,
+        dimension: u64,
+        handle: Handle,
+        specs: Vec<crate::TrackSpec>,
+        steering: crate::TrackSteering,
+    ) -> bool {
+        self.handle_sim_mut(dimension, handle)
+            .is_some_and(|sim| sim.world.attach_tracks(handle, specs, steering).is_ok())
+    }
+
+    /// Monte les pattes d'un véhicule de la dimension `dimension` (ADR-219) ; faux si l'assembly n'y vit pas ou si le
+    /// natif refuse les montures.
+    pub fn attach_legs(
+        &mut self,
+        dimension: u64,
+        handle: Handle,
+        bodies: &[BodyId],
+        mounts: &[crate::LegMount],
+    ) -> bool {
+        self.handle_sim_mut(dimension, handle)
+            .is_some_and(|sim| sim.world.attach_legs(handle, bodies, mounts).is_ok())
     }
 
     /// La grappe d'une assembly de la dimension `dimension`, ou `None` si elle n'y vit pas.
@@ -2185,6 +2475,7 @@ impl SimDriver {
             joints: Vec::new(),
             couplings: sim.world.assembly_coupling_drifts(handle),
             vehicle: sim.world.vehicle_snapshot(handle),
+            bogies: sim.world.rail_snapshot(handle),
         };
         for id in bodies {
             let (position, rotation, linvel, angvel) = sim.world.live_body(*id)?;
@@ -2239,10 +2530,13 @@ impl SimDriver {
             || state.couplings.len() != sim.world.assembly_coupling_drifts(handle).len()
             || state.vehicle.is_some() != sim.world.vehicle_snapshot(handle).is_some()
             || state.vehicle.as_ref().is_some_and(|vehicle| {
-                sim.world
-                    .vehicle_snapshot(handle)
-                    .is_some_and(|live| live.wheels.len() != vehicle.wheels.len())
+                sim.world.vehicle_snapshot(handle).is_some_and(|live| {
+                    live.wheels.len() != vehicle.wheels.len()
+                        || live.legs.as_ref().map(|legs| legs.feet.len())
+                            != vehicle.legs.as_ref().map(|legs| legs.feet.len())
+                })
             })
+            || state.bogies.len() != sim.world.rail_bogie_count(handle)
         {
             return Err(StateError::Mismatch);
         }
@@ -2275,6 +2569,8 @@ impl SimDriver {
         if let Some(vehicle) = &state.vehicle {
             sim.world.restore_vehicle(handle, vehicle);
         }
+        // ADR-218 D9 : les bogies, après les poses : sur la voie, ils retrouvent leur place depuis celle de leur corps.
+        sim.world.restore_rail(handle, &state.bogies);
         Ok(())
     }
 
@@ -2786,6 +3082,37 @@ impl SimDriver {
                 sim.world.drive_frozen_body(handle, id, local, rotation);
             }
         }
+    }
+
+    /// Applique `SET_LOADS` (CAP-34, ADR-217 D7) : les charges portées de l'assembly, chacune sur le corps de son rang
+    /// ([`ax_model::dm::commands::ROOT_BODY`] et 0 pour le corps racine). La liste remplace la précédente : un corps
+    /// qu'aucune charge acceptée ne nomme n'en porte plus. Une charge à rang inconnu, à masse négative, non finie ou
+    /// au-delà de [`ax_model::dm::commands::MAX_LOAD_MASS`], à côté non strictement positif, à valeur non finie ou à
+    /// rotation non unitaire est refusée (R-1110). `None` pour une assembly inconnue ; sinon le nombre de refus.
+    pub fn apply_set_loads(&mut self, handle: Handle, loads: &[(u16, BodyLoad)]) -> Option<u32> {
+        let (dimension, bodies) = self.routes.get(&handle_key(handle))?;
+        let (dimension, bodies) = (*dimension, bodies.clone());
+        let mut carried: Vec<Vec<BodyLoad>> = vec![Vec::new(); bodies.len()];
+        let mut refused = 0;
+        for (body, load) in loads {
+            let rank = if is_root_rank(*body) {
+                0
+            } else {
+                usize::from(*body)
+            };
+            match carried.get_mut(rank) {
+                Some(list) if load.is_valid() => list.push(BodyLoad {
+                    rotation: load.rotation.normalize(),
+                    ..*load
+                }),
+                _ => refused += 1,
+            }
+        }
+        let sim = self.dimensions.get_mut(&dimension)?;
+        for (id, list) in bodies.iter().zip(&carried) {
+            sim.world.set_body_loads(*id, list);
+        }
+        Some(refused)
     }
 
     /// La grappe et le corps de rang `body` d'une assembly, dans l'ordre de `bodies` de sa definition (ADR-204 D7) :

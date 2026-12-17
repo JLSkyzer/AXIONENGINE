@@ -9,8 +9,9 @@ import java.nio.ByteOrder;
  * contrôleurs du client lisent l'état du début du tick que le serveur a lu (D6). Le reste demeure opaque pour Java.
  *
  * <pre>
- * en-tête   16 o : version u16 | drapeaux u16 (1 : véhicule) | corps u16 | joints u16 | roues u16 | couplages u16
- *                  | propulseurs u16 (ADR-204 D3, version 8) | 2 o à zéro
+ * en-tête   24 o : version u16 | drapeaux u16 (1 : véhicule, 2 : marcheur) | corps u16 | joints u16 | roues u16
+ *                  | couplages u16 | propulseurs u16 (ADR-204 D3, version 8) | chenilles u16 (ADR-217 D3) | bogies u16
+ *                  (ADR-218 D9 ; 8 o chacun en fin de bloc) | pattes u16 (ADR-219 D8) | 4 o à zéro (version 11)
  * corps     64 o : position monde f64×3 | rotation f32×4 | vitesse f32×3 | vitesse angulaire f32×3
  * joint      8 o : rompu u8 | 7 o à zéro
  * couplage   8 o : écart de position f32 | 4 o à zéro (ADR-201 D1, version 7)
@@ -27,7 +28,7 @@ import java.nio.ByteOrder;
  */
 public final class AssemblyStateView {
 
-    private static final int HEADER_BYTES = 16;
+    private static final int HEADER_BYTES = 24;
     private static final int BODY_BYTES = 64;
     private static final int JOINT_BYTES = 8;
     private static final int COUPLING_BYTES = 8;

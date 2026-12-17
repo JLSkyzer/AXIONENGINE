@@ -56,6 +56,14 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+Chenilles, rails et marcheurs réunis (amendement A150) :
+
+- Un véhicule peut déclarer ensemble roues, chenilles (`vehicle.tracks`), rails (`vehicle.rail`) et pattes
+  (`vehicle.legs`), et porter des charges (`loads`) : une seule version de chaque format pour les trois chantiers — ABI 63,
+  `DEFN` 10, bloc d'état 11 (en-tête de 24 octets), `SIM_OUT` 17, schéma 17, protocole `AXION-33`. Une definition qui
+  n'en déclare aucun ne change pas.
+- Onze definitions de démonstration : la moto, le quadrupède et le bipède s'ajoutent aux huit d'avant.
+
 Deux-roues, tranches 3 et 4 d'ADR-215 (amendements A147 et A148, CAP-19) :
 
 - Exemple livré `axion:example/moto` (R-1790 : neuf exemples), généré par `tools/assets/exemple_moto.py` : une moto de
@@ -66,6 +74,34 @@ Deux-roues, tranches 3 et 4 d'ADR-215 (amendements A147 et A148, CAP-19) :
 - Un deux-roues ne braque plus qu'à 70 % de l'adhérence de ses pneus (R-1101) : au bord de la glissade, un coup de
   gaz en virage le couchait vers l'intérieur. Les véhicules sans `vehicle.balance` ne changent pas.
 - Le film `runFilmMoto` (`FilmDeLaMoto`) et le gabarit de GameTest `axion:test/plancher_48`.
+
+Chenilles déclarées, tranche 3 d'ADR-217 en partie (amendement A139, CAP-61) :
+
+- `vehicle.tracks` au schéma 17 : barbotin, tendeur, galets et leur suspension, inertie de la bande, pneu, direction
+  `differential` (pivot) ou `clutch_brake` ; un véhicule sans roue roule sur ses chenilles. `DEFN` 10, ABI 63 ; la
+  vitesse des bandes au bloc d'état 11, restaurée par le monde prédit.
+- Pas encore : le dessin de la bande (tranche 4), les sources `track.*`, le couple d'un contrôleur.
+
+Chenilles au natif, tranche 2 d'ADR-217 (amendement A138, CAP-61) :
+
+- `PhysicsWorld::attach_tracks` : jusqu'à huit chenilles par véhicule, leur bande menée par le groupe motopropulseur
+  comme une roue motrice, leur contact par des échantillons sous et entre les galets et sur les rampes du barbotin et du
+  tendeur ; direction `differential` (pivot à l'arrêt par `steer` seul) ou `clutch_brake`.
+- Mesuré : repos et pente sans rampement, ligne droite, pivot sur place, virages symétriques, glace ; une marche de
+  0,7 bloc franchie par les rampes, que le témoin sans rampe ne franchit pas.
+
+Charge portée, tranche 1 d'ADR-217 (amendement A137, CAP-34) :
+
+- **`loads`** au schéma 17 : seize charges au plus, chacune un pavé plein sur un node, de masse `niveau × max_mass`, son
+  niveau lu à une source ou posé par `Assembly.loads().set(nom, kg)` (`@Experimental`), qui l'emporte jusqu'à `release`.
+  Elle s'ajoute à la masse, au centre de masse et à l'inertie du corps qui porte le node, recomposés depuis leur origine
+  après `mass` ; revenue à zéro, la masse est rendue au bit près.
+- **La charge enfonce la suspension** : la masse de référence des ressorts (R-1060) est celle du corps à vide. Témoin
+  vu rouge : avec la masse chargée, la compression d'un châssis chargé de moitié restait celle à vide.
+- Au natif, `SET_LOADS` (opcode 43, ABI 63) ; sauvegarde `axion:loads` (clé optionnelle du NBT 8), `rename.loads`.
+- Fin de tranche (amendement A139) : `loads` au schéma 17 ; le paramètre `load.<nom>.max_mass` ; les sources
+  `load.<nom>.mass` et `level` ; la masse de chaque charge annoncée aux clients, et le monde prédit du conducteur la
+  pose comme le serveur.
 
 Poses d'un occupant, tranches 3 et 4 d'ADR-209 (amendements A134 et A135, CAP-80, CAP-101) :
 
@@ -81,6 +117,24 @@ Occupants penchés, tranche 2 d'ADR-209 (amendement A133, CAP-80) :
   sa vue ; son nom reste droit au-dessus de sa tête. Un siège droit est dessiné comme avant. Sans Mixin.
 - Le joueur local tourne avec le lacet de son siège (et non plus de l'avant du véhicule) ; le lacet d'un siège dressé à la
   verticale se lit sur son haut.
+
+Véhicules sur rails, tranche 1 d'ADR-218 (amendement A140, CAP-19), au natif seulement :
+
+- **La voie** (`ax_vehicle::rail`) : des segments courbes raccordés, paramétrés par leur longueur, avec dévers, boucle et
+  vrille ; évaluée à l'identique au serveur et au client.
+- **Les bogies** (`PhysicsWorld::add_rail_track`, `add_bogie`) : chaque essieu tenu à la voie par le solveur, retenu
+  (`captive`, boucles tête en bas) ou porté (`gravity`, qui décolle et déraille), heurtoir ou sortie en bout de voie ;
+  état lisible et restaurable. Correctif P7 du Rapier vendorisé : le repère d'un joint avance avec la voie pendant le
+  pas, sans quoi chaque courbe rognait la vitesse. Rien encore côté definition ni en jeu (tranche 2).
+- **Les véhicules sur rails en jeu**, tranche 2 (amendement A141, schéma 17) : `vehicle.rail` déclare des bogies ; les
+  rails de Minecraft et des mods deviennent des voies (virages en quart de cercle, pentes raccordées en douceur), lues
+  dans les sections que la collision du monde tient ; un véhicule posé sur un rail s'y tient, les rails motorisés le
+  poussent s'il le déclare (`powered_rail`) ; sources `rail.on_track`, `bogie.<nom>.*`, API `Assembly.rail()`.
+  ABI 63, `DEFN` 10, bloc d'état 11, protocole `AXION-33`.
+- **Les voies des modèles**, tranche 3 d'ADR-218 (amendement A142) : `rail_tracks` trace des voies par les nodes d'un
+  modèle, qui bougent avec lui ; les voies se raccordent bout à bout (modules), `rail_switches` aiguille, des sections
+  commandées (chaîne, frein, gare, lanceur) mènent les wagons ; API `Assembly.railTracks()`, source
+  `bogie.<nom>.section`. Le heurtoir arrête sans renvoyer.
 
 Vue solidaire, tranche 1 d'ADR-209 (amendement A118, CAP-80) :
 
@@ -124,6 +178,42 @@ Les deux-roues, tranche 2 d'ADR-215 (amendement A130, CAP-19) :
   pose l'assistance à 0 et son couple remplace l'équilibre.
 - **Lisible** : sources `balance.fallen` et `balance.lean_target` (envoyées aux passagers quand une piste ou une jauge
   les lit), `VehicleView.balance()` dans l'API.
+
+Les marcheurs, tranche 1 d'ADR-219 (amendement A143, CAP-64), en fonctions pures que rien n'appelle encore :
+
+- **Cinématique inverse** : une patte de 1 à 8 segments atteint sa cible, pliée du côté déclaré, ou se tend vers elle ;
+  deux segments par la solution analytique, plus par 16 tours fixes de FABRIK. Sans fonction de la libm (C-16) : une
+  empreinte d'or la fige.
+- **Cycle de marche** : phase, appui et vol, arc du pied, allure choisie à la vitesse avec hystérésis, placement du pied
+  devant la vitesse, refus nommé d'un appui (vide, trop haut ou trop bas, pente que le frottement ne tient pas).
+
+Les marcheurs, tranche 4 d'ADR-219 :
+
+- **Deux exemples** : un quadrupède (marche, trot) et un bipède, `axion:example/quadruped` et `axion:example/biped`.
+- **Tout droit** : un pied posé tient le lacet par sa semelle ; le bipède ne marche plus en arc.
+
+Les marcheurs, tranche 3 d'ADR-219 (amendement A146) :
+
+- **Déclarer des pattes** : `vehicle.legs` au schéma 17 (pattes, allures, soutien, lacet, bord du vide, équilibre), un
+  véhicule sans roue ; chaque écart refusé en le nommant.
+- **Les voir marcher** : le moteur pose chaque jambe de la hanche au pied et l'envoie aux joueurs ; les colliders des
+  jambes la suivent, sans masse.
+- **Compatibilité** : `DEFN` 10, ABI 63, `SIM_OUT` schéma 17, protocole `AXION-33`.
+
+Les marcheurs, fin de la tranche 2 d'ADR-219 (amendement A145), au natif :
+
+- **Équilibre** : un marcheur qui déclare `balance` se tient droit au trot et sur deux pieds ; sans, un bipède bascule.
+- **Les pattes touchent** : leurs colliders suivent la pose calculée, sans masse, et le pied ne porte que par son rayon.
+- **Sols en mouvement** : un pied posé sur un pont, un navire ou un autre véhicule le suit sans glisser.
+- **Compatibilité** : bloc d'état natif version 11 (les pattes) ; ni `DEFN`, ni ABI, ni protocole, ni sauvegardes ne
+  changent.
+
+Les marcheurs, tranche 2 d'ADR-219, première partie (amendement A144), au natif seulement — la definition ne les
+déclare qu'à la tranche 3 :
+
+- **Marcher sur ses pieds** : un véhicule à pattes se tient à la hauteur de son modèle, marche à la vitesse demandée,
+  tourne, patine sur la glace, monte une marche ; chaque pied posé porte et pousse, borné par le frottement du sol.
+- **Au bord du vide** : le pas est refusé et le marcheur s'arrête ; `edge_walk` le laisse tomber.
 
 Les deux-roues, tranche 1 d'ADR-215 (amendement A121, CAP-19), au natif seulement — la definition ne le déclare
 qu'à la tranche 2 :

@@ -30,10 +30,63 @@ import java.util.List;
  *     rafales n'y comptant pas
  * @param fallen l'équilibre a lâché (ADR-215 D5) : 1 tombé, 0 debout, {@code NaN} inconnu ou sans équilibre
  * @param leanTarget l'inclinaison de consigne de l'équilibre, en radians (ADR-215 D7) ; {@code NaN} inconnue
+ * @param loads la masse de chaque charge portée, en kg, dans l'ordre de {@code loads} de la definition (ADR-217 D7) ;
+ *     vide inconnue
+ * @param bogies l'état de chaque bogie que le natif a rapporté, au rang de la definition (ADR-218 D10) ; vide sans
+ *     rapport, un rang sans rapport nul
  */
 public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid,
         dev.axion.physics.EnvironmentTable.Resolved environment, long environmentTick, float fallen,
-        float leanTarget) {
+        float leanTarget, float[] loads, List<dev.axion.physics.BogieReport> bogies) {
+
+    /** Le plus de bogies qu'un véhicule déclare (ADR-218 D3). */
+    public static final int MAX_BOGIES = 32;
+
+    /**
+     * {@return ce mouvement, avec l'état des bogies que le natif a rapporté (ADR-218 D10)} ; un rang sans rapport est nul.
+     *
+     * @param reports les rapports, au rang de la definition
+     */
+    public Motion withBogies(List<dev.axion.physics.BogieReport> reports) {
+        return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads,
+                reports);
+    }
+
+    /**
+     * {@return une grandeur d'un bogie (ADR-218 D10)} Dans l'ordre : vitesse, parcours, pente, courbure, déraillé ;
+     * {@code NaN} inconnue.
+     *
+     * @param index le rang du bogie
+     * @param field 0 à 4
+     */
+    public float bogie(int index, int field) {
+        if (index < 0 || index >= bogies.size() || bogies.get(index) == null) {
+            return Float.NaN;
+        }
+        dev.axion.physics.BogieReport report = bogies.get(index);
+        return switch (field) {
+            case 0 -> report.speed();
+            case 1 -> report.travel();
+            case 2 -> report.grade();
+            case 3 -> report.curvature();
+            case 5 -> report.section();
+            default -> report.derailed() ? 1f : 0f;
+        };
+    }
+
+    /** {@return 1 si chaque bogie rapporté est tenu à sa voie, 0 sinon ; {@code NaN} sans rapport (ADR-218 D10)} */
+    public float onTrack() {
+        boolean any = false;
+        for (dev.axion.physics.BogieReport report : bogies) {
+            if (report != null) {
+                any = true;
+                if (!report.onTrack()) {
+                    return 0f;
+                }
+            }
+        }
+        return any ? 1f : Float.NaN;
+    }
 
     /** Rien de connu. */
     public static final Motion NONE = new Motion(List.of(), List.of(), Float.NaN, Float.NaN);
@@ -42,6 +95,50 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
     public Motion {
         bodies = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(bodies));
         joints = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(joints));
+        loads = loads.clone();
+    }
+
+    /**
+     * Un mouvement sans charge ni bogie connus.
+     *
+     * @param bodies chaque corps
+     * @param joints chaque joint
+     * @param anyGround contact d'un corps
+     * @param anyFluid immersion d'un corps
+     * @param environment l'environnement de la dimension
+     * @param environmentTick le tick du serveur
+     * @param fallen l'équilibre a lâché
+     * @param leanTarget l'inclinaison de consigne
+     */
+    public Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid,
+            dev.axion.physics.EnvironmentTable.Resolved environment, long environmentTick, float fallen,
+            float leanTarget) {
+        this(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, new float[0],
+                List.of());
+    }
+
+    @Override
+    public float[] loads() {
+        return loads.clone();
+    }
+
+    /**
+     * {@return ce mouvement, avec la masse de chaque charge portée (ADR-217 D7)}
+     *
+     * @param masses la masse de chaque charge, en kg, dans l'ordre de la definition ; vide inconnue
+     */
+    public Motion withLoads(float[] masses) {
+        return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, masses,
+                bogies);
+    }
+
+    /**
+     * {@return la masse de la charge de ce rang, en kg ; {@code NaN} inconnue}
+     *
+     * @param rank son rang dans {@code loads} de la definition
+     */
+    public double load(int rank) {
+        return rank >= 0 && rank < loads.length ? loads[rank] : Double.NaN;
     }
 
     /**
@@ -72,7 +169,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      * @param tick le tick du serveur de cette trame ; négatif inconnu
      */
     public Motion withEnvironment(dev.axion.physics.EnvironmentTable.Resolved value, long tick) {
-        return new Motion(bodies, joints, anyGround, anyFluid, value, tick, fallen, leanTarget);
+        return new Motion(bodies, joints, anyGround, anyFluid, value, tick, fallen, leanTarget, loads, bogies);
     }
 
     /**
@@ -104,7 +201,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
             return this;
         }
         return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick,
-                (report.flags() & dev.axion.physics.VehicleReport.FALLEN) != 0 ? 1f : 0f, report.leanTarget());
+                (report.flags() & dev.axion.physics.VehicleReport.FALLEN) != 0 ? 1f : 0f, report.leanTarget(), loads, bogies);
     }
 
     /**

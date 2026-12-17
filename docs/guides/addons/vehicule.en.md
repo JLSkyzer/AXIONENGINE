@@ -283,6 +283,38 @@ the vehicle would sit on the bump stops. The ray starts at the mount and reaches
     A list (`drive_wheels`, `steered_wheels`) overrides the wheel flags; a flag that contradicts it makes the definition
     refused. Use one or the other.
 
+### Tracks
+
+At `schema: 17` ([ADR-217](../../decisions/ADR-217.md)), a vehicle runs on tracks instead of wheels, or with them.
+Each track names its nodes — sprocket, idler, road wheels — and the engine does the rest:
+
+```json
+"vehicle": { "tracks": {
+  "steering": { "mode": "differential", "max_torque": 6000, "pivot": true, "pivot_speed": 1.0 },
+  "list": [
+    { "name": "gauche", "sprocket": { "node": "barbotin_g", "radius": 0.3 },
+      "idler": { "node": "tendeur_g", "radius": 0.3 },
+      "road_wheels": [ { "node": "galet_g1", "radius": 0.25, "suspension": { "stiffness": 30 } },
+                       { "node": "galet_g2", "radius": 0.25 }, { "node": "galet_g3", "radius": 0.25 } ],
+      "inertia": 20, "tire": "mymod:tire/acier", "samples_per_gap": 1 },
+    { "name": "droite", "…": "the same, on the other side" }
+  ] } }
+```
+
+- **The band** is driven by the powertrain like a driven wheel (sprocket radius, band `inertia` in kg·m²); `brakes` —
+  pedal and handbrake — hold the sprockets. `"driven": false` leaves a track free.
+- **Contact**: one ray under each road wheel, with that wheel's suspension (like a wheel), and `samples_per_gap` rays
+  between two road wheels (0 to 4); two rays on the sprocket and idler ramps, outwards, which climb a step. Colliders
+  under a road wheel are removed: its rays stand in for them. A track sits on a single body.
+- **Steering**: `differential` turns by driving one side faster than the other; with `pivot`, `steer` alone spins the
+  vehicle on the spot when stopped, bands in opposite directions (`pivot_speed` m/s apart). `clutch_brake` declutches
+  and brakes the inner side: the vehicle turns around the stopped track, without pivoting. With no engine running,
+  nothing turns.
+- Eight tracks at most, sixteen road wheels each; wheels and tracks together, thirty-two at most.
+
+Not yet: the drawn scrolling band and its links (rendering, slice 4), the `track.*` sources, a controller's track
+torque.
+
 ## 4. Engine, gearbox, differential
 
 A powered vehicle declares `powertrain`; a trailer does not. It needs at least one driven wheel.
@@ -414,6 +446,149 @@ compilation says so in its warnings, with the angle where it touches.
 track or a gauge. The parameters `balance.assist` (0 to 1) and `balance.max_torque` tune it per instance
 ([Tuning a vehicle](regler.md)); a controller that sets `balance.assist` to 0 and applies its own torque replaces it.
 `VehicleView.balance()` gives it to a controller.
+
+### A rail vehicle
+
+At schema 17, `vehicle.rail` puts a vehicle on Minecraft rails — the game's and other mods', through the shape each block
+declares. Its **bogies** follow the track: the engine holds them there, through curves and slopes, without spring or
+imposed pose; impacts, couplings and passengers act. It needs neither wheels nor an engine.
+
+```json
+"schema": 17,
+"kind": "vehicle",
+"vehicle": {
+  "rail": {
+    "bogies": [
+      { "name": "front", "node": "bogie_front", "axles": [0.6, -0.6], "height": 0.35, "retention": "gravity" }
+    ],
+    "powered_rail": { "on": { "speed": 8, "force": 2000 }, "off": { "force": 4000 } }
+  }
+}
+```
+
+| `vehicle.rail.bogies[]` | What it is |
+|---|---|
+| `name` | its name, for the `bogie.<name>.*` sources |
+| `node` | the node that carries it: −Z its front, +Y its up |
+| `axles` | where each axle sits along the node's front, in blocks; one to four |
+| `height` | the node's height above the rail, in blocks |
+| `retention` | `gravity`: the track carries but does not pull — it lifts off and derails; `captive`: held above, below and sideways |
+| `end` | at the end of the track: `open` (it leaves, derailed; the `gravity` default) or `buffer` (a buffer stop; the `captive` one) |
+| `derail_ratio`, `flange` | `gravity`: it derails when the side force exceeds this ratio of the load (1 by default), or when lifted more than `flange` blocks (1/16 by default) |
+| `break_force` | `captive`: the force on one axle, in newtons, that tears it off; 0 (the default): never |
+
+At most 32 bogies. Two multi-axle bogies on one rigid body fight each other in curves: a two-axle bogie goes on its own
+body, pinned to the car; on the car itself, one axle per bogie.
+
+**Powered rails.** Without `powered_rail` they do nothing to it. With it, a powered rail pushes it towards `on.speed`
+(m/s) in its direction of travel, towards its front when stopped, under `on.force` newtons per axle; an unpowered one
+brakes it under `off.force`.
+
+**Placing it.** Its item, used on a rail block, places it on the rail, along the track, on the side the player faces.
+When it is created, each bogie looks for the track nearest its axles, half a block away at most, for one second;
+without one it derails and its body is free. Minecraft curves are quarter circles, slopes join smoothly. A track loads
+no chunk: it stops at the edge of what is loaded.
+
+**Reading it.** The sources `rail.on_track` (1 when every bogie is on its track) and `bogie.<name>.speed` (m/s, towards
+its front), `.travel` (blocks travelled), `.grade` (the slope, positive uphill), `.curvature` (1/block) and `.derailed`
+(0 or 1). For a mod, `Assembly.rail()` gives its bogies, `place()` puts it back on the track, `derail()` derails it.
+
+### Tracks in a model
+
+At schema 17, any assembly can carry tracks: a roller coaster module, a turntable, rails on a ship. `rail_tracks` draws
+them through nodes of its model — the node's position, its −Z the direction of the track, its +Y the up —, all on one
+body. The track moves with that body; whatever runs on it pushes it back.
+
+```json
+"rail_tracks": [
+  { "name": "trunk", "points": ["t0", "t1", "t2"],
+    "sections": [ { "name": "launcher", "from": "t0", "to": "t1", "kind": "boost", "speed": 6, "force": 3000,
+                    "command": "var.start" } ] },
+  { "name": "right", "points": ["t2", "d1"] },
+  { "name": "left", "points": ["t2", "g1", "g2"] }
+],
+"rail_switches": [
+  { "name": "switch", "track": "trunk", "end": "end", "branches": ["right", "left"],
+    "command": "var.switch" }
+]
+```
+
+**Joins.** Two tracks join on their own when an end of one lies on an end of the other — within 0.05 block and 8°, in
+the same direction of travel: the tracks of one model, two modules laid end to end, a module at the end of Minecraft
+rails. An end without a join stays a buffer stop (or an exit, depending on the bogie); the buffer stop stops the car
+without bouncing it back.
+
+**Switches.** At the end of an open track, `rail_switches` chooses the branch to continue on; `command` gives the branch
+rank (rounded: 0 is the first). The other way, from a branch to the trunk, there is only one path.
+
+| `sections[].kind` | What it does to the car, from `from` to `to` |
+|---|---|
+| `lift` | the chain: brings it to `speed` and holds it from rolling back |
+| `station` | the station: brings it back to `speed`; at 0, it stays stopped |
+| `brake` | the brake: above `speed`, slows it down; below, nothing |
+| `boost` | the launcher: below `speed`, pushes it; above, nothing |
+
+`force` is the force per axle, in newtons. A section drives any car, without the car declaring anything. Its `command`
+is a source: running above 0.5. Without `command` it runs, and a mod sets it through `Assembly.railTracks()`. The source
+`bogie.<name>.section` gives the section under a bogie (0 none, 1 lift, 2 brake, 3 station, 4 boost).
+
+### A walker: legs
+
+At schema 17, `vehicle.legs` makes a vehicle walk on legs: each foot lands on the ground, carries and pushes the body,
+then lifts and lands further on. It is not an AI creature: a driver steers it, throttle and steering, like a wheeled
+vehicle. A walker needs no wheels.
+
+```json
+"schema": 17,
+"vehicle": {
+  "legs": {
+    "list": [
+      { "name": "av_g", "chain": ["hanche_av_g", "genou_av_g", "pied_av_g"],
+        "bend": [0, 0, 1], "stance": [0, 0], "step_height": 0.6 }
+    ],
+    "gaits": [
+      { "name": "marche", "max_speed": 1.0, "period": 1.0, "duty": 0.75, "lift": 0.15,
+        "phase": { "av_g": 0.0, "av_d": 0.5, "ar_g": 0.75, "ar_d": 0.25 } }
+    ],
+    "support": { "stiffness": 30, "damping": 11 },
+    "turn_rate": 0.5,
+    "edge": "stop",
+    "balance": { "response": 10, "damping": 1, "max_torque": 20000, "fall_angle": 0.9 }
+  }
+}
+```
+
+| `vehicle.legs` | What it is |
+|---|---|
+| `list[].chain` | the model nodes from hip to foot (2 to 9), each **a child of the previous one**, on one body; lengths are read from the model, which shows the walker **standing**, feet on the ground |
+| `list[].bend` | which way the knee bends, in the body frame |
+| `list[].stance` | the neutral foot point under the hip, `[x, z]` (−Z forward) |
+| `list[].step_height` | the highest step a stride climbs or descends, in blocks |
+| `gaits[]` | the gaits (at most 8): top speed, cycle duration, share of the cycle on the ground (`duty`), step height (`lift`), offset of each leg (`phase`, 0 to 1) |
+| `support` | stiffness and damping of the support, per kilogram carried (`2·√stiffness`: no bounce) |
+| `turn_rate` | the fastest yaw, in rad/s (1 by default) |
+| `edge` | at the edge of a drop: `stop` (the step is refused, it stops; the default) or `walk` (it goes, and falls) |
+| `balance` | balance: a bounded torque that keeps it upright; required on two feet, and at a trot |
+
+**How it walks.** Throttle minus brake asks for a speed up to the fastest gait; steering asks for a yaw up to
+`turn_rate`. The gait is chosen from the requested speed. Each planted foot carries the body, the mass shared between
+the feet on the ground, and pushes it toward the requested speed as far as ground friction allows: on ice, it slips.
+A step toward a point too high, too low, too steep or over a drop is refused; the walker tries a shorter step, and
+otherwise stops in that direction. Without input, its feet come back under it and it stands. A foot planted on a boat
+or another vehicle follows it.
+
+**Its legs collide.** A collider carried by the node where a segment starts, or by a child of that node outside the
+chain, follows the leg: model it along the segment's Y axis. It adds no mass, and the foot carries only through the
+engine, not through its collider.
+
+**What players see.** The engine computes each leg's pose, hip to foot, and hands it to every player's renderer: do not
+put an animation on the nodes of a chain.
+
+**Not yet.** Sources, parameters, `VehicleView.legs()`, a step set by a controller, side-stepping from a seat axis,
+walking energy and saving the legs' state come later.
+
+**Together.** Wheels, tracks, rails and legs are accepted together on one vehicle; a
+definition that declares none of them does not change.
 
 ## 6. Brakes
 

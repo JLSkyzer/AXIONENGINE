@@ -11,8 +11,10 @@ pub mod differential;
 pub mod energy;
 pub mod engine;
 pub mod generator;
+pub mod legs;
 pub mod motor;
 pub mod powertrain;
+pub mod rail;
 pub mod steering;
 pub mod suspension;
 pub mod thruster;
@@ -84,6 +86,8 @@ mod tests_support {
             generator: None,
             thrusters: Vec::new(),
             balance: None,
+            rail: None,
+            legs: None,
             engine: EngineDesc {
                 idle_rpm: 800.0,
                 max_rpm: 7000.0,

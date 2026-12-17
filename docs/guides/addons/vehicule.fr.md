@@ -284,6 +284,39 @@ sous 9,81, le véhicule serait posé en butée. Le rayon part de l'attache et de
     Une liste (`drive_wheels`, `steered_wheels`) l'emporte sur les drapeaux des roues ; un drapeau qui la contredit fait
     refuser la definition. Choisis l'un ou l'autre.
 
+### Les chenilles
+
+Au `schema: 17` ([ADR-217](../../decisions/ADR-217.md)), un véhicule roule sur des chenilles au lieu de roues, ou avec
+elles. Chacune nomme ses nodes — barbotin, tendeur, galets — et le moteur fait le reste :
+
+```json
+"vehicle": { "tracks": {
+  "steering": { "mode": "differential", "max_torque": 6000, "pivot": true, "pivot_speed": 1.0 },
+  "list": [
+    { "name": "gauche", "sprocket": { "node": "barbotin_g", "radius": 0.3 },
+      "idler": { "node": "tendeur_g", "radius": 0.3 },
+      "road_wheels": [ { "node": "galet_g1", "radius": 0.25, "suspension": { "stiffness": 30 } },
+                       { "node": "galet_g2", "radius": 0.25 }, { "node": "galet_g3", "radius": 0.25 } ],
+      "inertia": 20, "tire": "mymod:tire/acier", "samples_per_gap": 1 },
+    { "name": "droite", "…": "de même, de l'autre côté" }
+  ] } }
+```
+
+- **La bande** est menée par le groupe motopropulseur comme une roue motrice (rayon du barbotin, `inertia` de la bande
+  en kg·m²) ; `brakes` — pédale et frein à main — tient les barbotins. `"driven": false` laisse une chenille libre.
+- **Le contact** : un rayon sous chaque galet, avec la suspension du galet (comme une roue), et `samples_per_gap`
+  rayons entre deux galets (0 à 4) ; deux rayons sur les rampes du barbotin et du tendeur, vers l'extérieur, qui font
+  monter une marche. Les colliders sous un galet sont retirés : ses rayons en tiennent lieu. Une chenille tient sur un
+  seul corps.
+- **La direction** : `differential` fait tourner en poussant un côté plus vite que l'autre ; avec `pivot`, `steer` seul
+  fait tourner l'engin sur place à l'arrêt, les bandes en sens opposés (écart `pivot_speed` en m/s). `clutch_brake`
+  débraye et freine le côté intérieur : l'engin tourne autour de la chenille arrêtée, sans pivoter. Sans moteur qui
+  tourne, rien ne tourne.
+- Huit chenilles au plus, seize galets chacune ; roues et chenilles ensemble, trente-deux au plus.
+
+Pas encore : la bande dessinée qui défile et ses maillons (le rendu, tranche 4), les sources `track.*`, le couple d'une
+chenille par un contrôleur.
+
 ## 4. Le moteur, la boîte, le différentiel
 
 Un véhicule à moteur déclare `powertrain` ; une remorque ne le déclare pas. Il lui faut au moins une roue motrice.
@@ -418,6 +451,149 @@ avant `max_lean`, la compilation le dit dans ses avertissements, avec l'angle o�
 montrent à une piste ou une jauge. Les paramètres `balance.assist` (0 à 1) et `balance.max_torque` le règlent par
 instance ([Régler un véhicule](regler.md)) ; un contrôleur qui pose `balance.assist` à 0 et son propre couple le
 remplace. `VehicleView.balance()` le donne à un contrôleur.
+
+### Un véhicule sur rails
+
+Au schéma 17, `vehicle.rail` pose un véhicule sur les rails de Minecraft — ceux du jeu et ceux des mods, par la forme
+que chaque bloc déclare. Ses **bogies** suivent la voie : le moteur les y tient, dans les virages comme dans les pentes,
+sans ressort ni pose imposée ; chocs, attelages et passagers agissent. Il n'a besoin ni de roues ni de moteur.
+
+```json
+"schema": 17,
+"kind": "vehicle",
+"vehicle": {
+  "rail": {
+    "bogies": [
+      { "name": "avant", "node": "bogie_av", "axles": [0.6, -0.6], "height": 0.35, "retention": "gravity" }
+    ],
+    "powered_rail": { "on": { "speed": 8, "force": 2000 }, "off": { "force": 4000 } }
+  }
+}
+```
+
+| `vehicle.rail.bogies[]` | Ce que c'est |
+|---|---|
+| `name` | son nom, pour les sources `bogie.<nom>.*` |
+| `node` | le node qui le porte : −Z son avant, +Y son haut |
+| `axles` | la position de chaque essieu sur l'avant du node, en blocs ; un à quatre |
+| `height` | la hauteur du node au-dessus du rail, en blocs |
+| `retention` | `gravity` : la voie porte sans tirer — il décolle et déraille ; `captive` : retenu dessus, dessous et de côté |
+| `end` | en bout de voie : `open` (il sort, déraillé ; le défaut de `gravity`) ou `buffer` (un heurtoir ; celui de `captive`) |
+| `derail_ratio`, `flange` | `gravity` : il déraille quand l'effort de côté dépasse ce rapport de la charge (1 par défaut), ou soulevé de plus de `flange` blocs (1/16 par défaut) |
+| `break_force` | `captive` : l'effort d'un essieu, en newtons, qui l'arrache ; 0 (le défaut) : jamais |
+
+Au plus 32 bogies. Deux bogies à plusieurs essieux sur un même corps rigide se gênent dans les virages : un bogie à deux
+essieux se monte sur son propre corps, lié à la caisse par un pivot ; sur la caisse même, un essieu par bogie.
+
+**Les rails motorisés.** Sans `powered_rail`, ils sont sans effet sur lui. Avec, un rail alimenté le pousse vers
+`on.speed` (m/s) dans son sens de marche, vers son avant à l'arrêt, sous `on.force` newtons par essieu ; un rail éteint
+le freine sous `off.force`.
+
+**Le poser.** Son objet, utilisé sur un bloc de rail, le pose dessus, le long de la voie, du côté que le joueur regarde.
+À sa création, chaque bogie cherche la voie la plus proche de ses essieux, à un demi-bloc au plus, pendant une seconde ;
+sans voie, il déraille, et son corps est libre. Les virages de Minecraft sont des quarts de cercle, les pentes se
+raccordent en douceur. Une voie ne charge aucun chunk : elle s'arrête au bord de ce qui est chargé.
+
+**Le lire.** Les sources `rail.on_track` (1 si chaque bogie est sur sa voie) et `bogie.<nom>.speed` (m/s, vers son
+avant), `.travel` (blocs parcourus), `.grade` (la pente, positive en montée), `.curvature` (1/bloc) et `.derailed` (0 ou
+1). Pour un mod, `Assembly.rail()` donne ses bogies, `place()` le repose sur la voie, `derail()` le fait dérailler.
+
+### Des voies dans un modèle
+
+Au schéma 17, toute assembly peut porter des voies : un module de grand huit, un pont tournant, des rails sur un navire.
+`rail_tracks` les trace par des nodes de son modèle — la position du node, son −Z le sens de la voie, son +Y le haut —,
+tous sur un même corps. La voie bouge avec lui ; ce qui roule dessus le pousse en retour.
+
+```json
+"rail_tracks": [
+  { "name": "tronc", "points": ["t0", "t1", "t2"],
+    "sections": [ { "name": "lanceur", "from": "t0", "to": "t1", "kind": "boost", "speed": 6, "force": 3000,
+                    "command": "var.depart" } ] },
+  { "name": "droite", "points": ["t2", "d1"] },
+  { "name": "gauche", "points": ["t2", "g1", "g2"] }
+],
+"rail_switches": [
+  { "name": "aiguille", "track": "tronc", "end": "end", "branches": ["droite", "gauche"],
+    "command": "var.aiguille" }
+]
+```
+
+**Raccords.** Deux voies se raccordent seules quand un bout de l'une est sur un bout de l'autre — à 0,05 bloc et 8° près,
+dans le même sens de marche : les voies d'un modèle, deux modules posés bout à bout, un module au bout des rails de
+Minecraft. Un bout sans raccord reste un heurtoir (ou une sortie, selon le bogie) ; le heurtoir arrête le wagon sans le
+renvoyer.
+
+**Aiguillages.** Au bout d'une voie ouverte, `rail_switches` choisit la branche où continuer ; `command` donne le rang de
+la branche (arrondi : 0 la première). En sens inverse, d'une branche vers le tronc, il n'y a qu'un chemin.
+
+| `sections[].kind` | Ce qu'elle fait au wagon, de `from` vers `to` |
+|---|---|
+| `lift` | la chaîne : elle l'amène à `speed` et le retient de reculer |
+| `station` | la gare : elle le ramène à `speed` ; 0, il reste arrêté |
+| `brake` | le frein : au-dessus de `speed`, elle le ralentit ; en dessous, rien |
+| `boost` | le lanceur : en dessous de `speed`, elle le pousse ; au-dessus, rien |
+
+`force` est l'effort par essieu, en newtons. Une section mène tout wagon, sans qu'il le déclare. Sa `command` est une
+source : en marche au-dessus de 0,5. Sans `command`, elle est en marche, et un mod la règle par `Assembly.railTracks()`.
+La source `bogie.<nom>.section` dit la section sous un bogie (0 aucune, 1 chaîne, 2 frein, 3 gare, 4 lanceur).
+
+### Un marcheur : les pattes
+
+Au schéma 17, `vehicle.legs` fait marcher un véhicule sur des pattes : chaque pied se pose au sol, porte et pousse le
+corps, puis se lève et va se poser plus loin. Ce n'est pas une créature à IA : un conducteur le mène, avance et
+direction, comme un véhicule à roues. Un marcheur n'a pas besoin de roues.
+
+```json
+"schema": 17,
+"vehicle": {
+  "legs": {
+    "list": [
+      { "name": "av_g", "chain": ["hanche_av_g", "genou_av_g", "pied_av_g"],
+        "bend": [0, 0, 1], "stance": [0, 0], "step_height": 0.6 }
+    ],
+    "gaits": [
+      { "name": "marche", "max_speed": 1.0, "period": 1.0, "duty": 0.75, "lift": 0.15,
+        "phase": { "av_g": 0.0, "av_d": 0.5, "ar_g": 0.75, "ar_d": 0.25 } }
+    ],
+    "support": { "stiffness": 30, "damping": 11 },
+    "turn_rate": 0.5,
+    "edge": "stop",
+    "balance": { "response": 10, "damping": 1, "max_torque": 20000, "fall_angle": 0.9 }
+  }
+}
+```
+
+| `vehicle.legs` | Ce que c'est |
+|---|---|
+| `list[].chain` | les nodes du modèle de la hanche au pied (2 à 9), chacun **enfant du précédent**, sur un même corps ; les longueurs se lisent au modèle, qui montre le marcheur **posé**, pieds au sol |
+| `list[].bend` | de quel côté plie le genou, au repère du corps |
+| `list[].stance` | le point neutre du pied sous la hanche, `[x, z]` (−Z avant) |
+| `list[].step_height` | la plus grande marche qu'un pas monte ou descend, en blocs |
+| `gaits[]` | les allures (8 au plus) : vitesse maximale, durée d'un cycle, part du cycle au sol (`duty`), hauteur du pas (`lift`), décalage de chaque patte (`phase`, 0 à 1) |
+| `support` | la raideur et l'amortissement du soutien, par kilogramme porté (`2·√stiffness` : sans rebond) |
+| `turn_rate` | le lacet le plus rapide, en rad/s (1 par défaut) |
+| `edge` | au bord du vide : `stop` (le pas est refusé, il s'arrête ; le défaut) ou `walk` (il y va, et tombe) |
+| `balance` | l'équilibre : un couple borné qui le garde droit ; indispensable sur deux pieds, et au trot |
+
+**Comment il marche.** L'accélérateur, moins le frein, demande une vitesse jusqu'à la plus grande des allures ; la
+direction, un lacet jusqu'à `turn_rate`. L'allure se choisit à la vitesse demandée. Chaque pied posé porte le corps,
+la masse partagée entre les pieds au sol, et le pousse vers la vitesse demandée autant que le frottement du sol le
+permet : sur la glace, il patine. Un pas vers un point trop haut, trop bas, trop raide ou dans le vide est refusé ; le
+marcheur cherche un pas plus court, et sinon s'arrête dans ce sens. Sans commande, ses pieds reviennent sous lui et il
+se tient. Un pied posé sur un bateau ou un autre véhicule le suit.
+
+**Ses jambes touchent.** Un collider porté par le node où commence un segment, ou par un enfant de ce node hors de la
+chaîne, suit la jambe : modelez-le le long de l'axe Y du segment. Il ne pèse rien de plus, et le pied ne porte que par
+le moteur, pas par son collider.
+
+**Ce qu'on voit.** Le moteur calcule la pose de chaque jambe, de la hanche au pied, et la donne au rendu de chaque
+joueur : ne posez pas d'animation sur les nodes d'une chaîne.
+
+**Pas encore.** Les sources, les paramètres, `VehicleView.legs()`, le pas imposé par un contrôleur, la commande du
+pas de côté par un axe de siège, l'énergie de la marche et la sauvegarde de l'état des pattes viendront ensuite.
+
+**Ensemble.** Roues, chenilles, rails et pattes s'acceptent ensemble sur un même véhicule ; une
+definition qui n'en déclare aucun ne change pas.
 
 ## 6. Les freins
 
