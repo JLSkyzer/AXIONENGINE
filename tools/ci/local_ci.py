@@ -17,7 +17,8 @@ avertissement le rappelle quand l'arbre suivi n'est pas propre.
 
 Usage :
 
-    python tools/ci/local_ci.py                 # tous les jobs
+    python tools/ci/local_ci.py                 # tous les jobs qui n'ouvrent pas de fenêtre de jeu
+    python tools/ci/local_ci.py --tout          # tous les jobs : avant toute poussée, sous le verrou du jeu
     python tools/ci/local_ci.py lint-rust deps  # seulement ceux-là
     python tools/ci/local_ci.py --list          # les jobs et leurs étapes
 
@@ -119,7 +120,7 @@ JOBS: list[tuple[str, list[tuple[str, list[str]]]]] = [
 
 TAIL = 40
 
-# Jobs qui ouvrent une fenêtre de jeu sur la machine : ils ne partent que nommés
+# Jobs qui ouvrent une fenêtre de jeu sur la machine : ils ne partent que nommés, ou sous --tout
 # (ADR-126 — on ne lance pas le jeu chez quelqu'un sans le lui demander). Sans eux,
 # le résumé les dit non lancés, et la CI locale n'est verte que « hors » eux.
 ON_REQUEST = {"test-render"}
@@ -161,6 +162,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("jobs", nargs="*", help="jobs à exécuter (tous par défaut)")
     parser.add_argument("--list", action="store_true", help="lister les jobs et leurs étapes")
+    parser.add_argument("--tout", action="store_true",
+                        help="tous les jobs, ceux qui ouvrent le jeu compris (avant toute poussée, sous le verrou du jeu)")
     args = parser.parse_args()
 
     known = [name for name, _ in JOBS]
@@ -184,7 +187,7 @@ def main() -> int:
     for name, steps in JOBS:
         if args.jobs and name not in args.jobs:
             continue
-        if not args.jobs and name in ON_REQUEST:
+        if not args.jobs and not args.tout and name in ON_REQUEST:
             not_launched.append(name)
             continue
         failed = False

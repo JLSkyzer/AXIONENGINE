@@ -78,6 +78,8 @@ ANGLAIS = {
     "assembly/EnergyStore": "One energy store of an assembly, named in `energy.stores`.",
     "assembly/InteractionHandler": "An interaction a mod adds to the closed list of a definition's interactions.",
     "assembly/InteractionListener": "Follows the interactions of assemblies on the server, and may refuse them.",
+    "assembly/Loads": "The loads an assembly carries (CAP-34): what the game holds other than as a body, such as the earth in "
+                      "a bucket or an inventory, and that must weigh.",
     "assembly/Modifier": "A modifier: what one cause does to a parameter of one instance.",
     "assembly/Nodes": "The state of an assembly's nodes, by their name in the model.",
     "assembly/Parameters": "The adjustable parameters of one assembly: mass, engine torque, brakes, tire grip...",
@@ -108,6 +110,7 @@ ANGLAIS = {
     "physics/EnvironmentSample": "What the environment is at a point and an instant (ADR-214): the dimension's, its gusts and the mods' zones included.",
     "physics/EnvironmentZone": "An environment zone a mod declares in a dimension (ADR-214 D3, CAP-95): wind, gusts, air, gravity, rain, wetness and grip over a box, a sphere or the whole dimension.",
     "physics/EnvironmentZones": "The environment zones of a dimension, that mods declare (ADR-214 D3, CAP-95).",
+    "physics/DimensionTerrain": "What terrain a dimension has, for a section whose chunk is not loaded (CAP-112).",
     "physics/DistanceScale": "The distance scale of a dimension (CAP-113, ADR-207): what a craft far from everything covers in blocks is its real speed divided by the scale.",
     "physics/DistanceScaleSetting": "The distance scale in force in a dimension, and the source that set it.",
     "physics/MassProperties": "The mass of an assembly, its dynamic bodies together: centre of mass and inertia tensor (CAP-114, ADR-211).",

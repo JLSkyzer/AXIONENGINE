@@ -207,6 +207,8 @@ public final class BancDeRendu {
     /** Par siège relevé : l'échelle mesurée, la dérive du point du siège, assis au modèle. */
     private static final List<String> DESSINS = new ArrayList<>();
     private static boolean dessinsJustes = true;
+    /** Vrai une fois {@link #apresLOccupant} branché. */
+    private static boolean apresAxionEcoute;
 
     /** ADR-163 D3 : le panneau dont trois variables pilotent l'apparence — émission, rouge, visibilité. */
     private static final String APPARENCE = "axion:test/materiaux/apparence";
@@ -798,10 +800,16 @@ public final class BancDeRendu {
         // T-550, amendement A1 d'ADR-121 : les sept overlays allumés sur la scène posée — un cube
         // au sol, ses tuiles —, la géométrie de chacun reçue du natif et dessinée. Une erreur au
         // dessin éteint les overlays et se journalise : le verdict « erreurs AXION » la voit.
+        // ADR-212 D8 : l'overlay trajectory trace le couloir des véhicules pilotés ; sans véhicule ici, un mod le demande
+        // par l'API (CAP-97) pour le cube posé derrière la caméra.
+        serveur("demander le chargement d'une trajectoire", s -> demanderTrajectoire(s, true));
         une("allumer les overlays de debug", mc -> AxionRenderPass.setAllOverlays(true));
+        // Le client lit le plan tous les dix ticks, et le serveur ne le publie qu'après une première lecture.
+        pendant("le plan de la trajectoire", 30);
         stabiliser("les overlays de debug");
         une("juger les overlays de debug", mc -> jugerOverlays());
         une("éteindre les overlays de debug", mc -> AxionRenderPass.setAllOverlays(false));
+        serveur("rendre la trajectoire", s -> demanderTrajectoire(s, false));
         stabiliser("la scène vanilla");
 
         // T-470 : la même scène, avec puis sans les passes d'AXION, puis de nouveau avec.
@@ -963,6 +971,7 @@ public final class BancDeRendu {
             jusqua("la caisse réglée simulée", 60, mc -> siegeRegle.hasPhysicalBounds()
                     && mc.level.getEntity(siegeRegle.getId()) instanceof AxionEntity && mc.player.getVehicle() == null);
             pendant("la caisse réglée au repos", 40);
+            une("relever le dessin après AXION", mc -> ecouterApresAxion());
             for (int place : new int[] {1, 0}) {
                 serveur("asseoir au siège réglé " + place, s -> passagerAssis =
                         siegeRegle.sit(s.getPlayerList().getPlayers().get(0), place));
@@ -1848,6 +1857,20 @@ public final class BancDeRendu {
         // Derrière la caméra, au sud : hors de vue au nord comme à l'ouest.
         for (int i = 0; i < DERRIERE.size(); i++) {
             AssembliesDeTest.poser(monde, DERRIERE.get(i), placeDerriere(i), IDENTITE);
+        }
+    }
+
+    /** ADR-212 D8 : sur le thread du serveur, le chargement de la trajectoire du premier cube de la rangée, ou sa fin. */
+    private static void demanderTrajectoire(MinecraftServer serveur, boolean demande) {
+        ServerLevel monde = serveur.overworld();
+        Vec3 ou = placeDerriere(0);
+        AxionEntity cube = monde.getEntitiesOfClass(AxionEntity.class, new net.minecraft.world.phys.AABB(ou, ou).inflate(1.0))
+                .get(0);
+        dev.axion.api.assembly.Assembly vue = dev.axion.api.AxionApi.get().assemblies().byId(cube.getUUID()).orElseThrow();
+        if (!demande) {
+            vue.cancelTrajectoryLoading();
+        } else if (!vue.requestTrajectoryLoading(1200)) {
+            throw new IllegalStateException("le serveur refuse le chargement de la trajectoire");
         }
     }
 
@@ -2953,9 +2976,21 @@ public final class BancDeRendu {
         }
     }
 
+    /**
+     * Branche {@link #apresLOccupant} une fois le jeu lancé : {@code OccupantRender} pose l'échelle en {@code LOWEST}, et à
+     * priorité égale Forge appelle dans l'ordre d'inscription. Inscrit par annotation, le relevé passait avant lui.
+     */
+    private static void ecouterApresAxion() {
+        if (!apresAxionEcoute) {
+            apresAxionEcoute = true;
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+                    net.minecraftforge.eventbus.api.EventPriority.LOWEST, false,
+                    net.minecraftforge.client.event.RenderLivingEvent.Pre.class, BancDeRendu::apresLOccupant);
+        }
+    }
+
     /** @param event après le gestionnaire d'AXION : la matrice dans laquelle l'occupant se dessine */
-    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
-    public static void apresLOccupant(net.minecraftforge.client.event.RenderLivingEvent.Pre<?, ?> event) {
+    private static void apresLOccupant(net.minecraftforge.client.event.RenderLivingEvent.Pre<?, ?> event) {
         if (releveOccupant && event.getEntity() == Minecraft.getInstance().player) {
             COUT_AVANT.add(System.nanoTime() - debutDessin);
             occupantApres = new org.joml.Matrix4f(event.getPoseStack().last().pose());

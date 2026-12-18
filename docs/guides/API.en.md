@@ -209,6 +209,7 @@ The objects in the world: create, read, act, listen.
 | `EnergyStore` | interface | `@Experimental` | One energy store of an assembly, named in `energy.stores`. |
 | `InteractionHandler` | interface | `@Experimental` | An interaction a mod adds to the closed list of a definition's interactions. |
 | `InteractionListener` | interface | `@Experimental` | Follows the interactions of assemblies on the server, and may refuse them. |
+| `Loads` | interface | `@Experimental` | The loads an assembly carries (CAP-34): what the game holds other than as a body, such as the earth in a bucket or an inventory, and that must weigh. |
 | `Modifier` | record | `@Experimental` | A modifier: what one cause does to a parameter of one instance. |
 | `Nodes` | interface | `@Experimental` | The state of an assembly's nodes, by their name in the model. |
 | `Parameters` | interface | `@Experimental` | The adjustable parameters of one assembly: mass, engine torque, brakes, tire grip... |
@@ -232,6 +233,8 @@ Vehicles: state, driving, controllers.
 | `BodyView` | interface | `@Experimental` | The state of one body of a vehicle at the start of a tick: attitude, velocities, contact, immersion. |
 | `ControllerOutput` | interface | `@Experimental` | What a controller writes for one tick; valid during its call only. |
 | `DriverInput` | record | `@Experimental` | What drives a vehicle: a seated player's input, or the one a mod sets. |
+| `Rail` | interface | `@Experimental` | The rails of a rail vehicle: its bogies at the start of a tick, putting it back on the track, derailing it. |
+| `RailTracks` | interface | `@Experimental` | The tracks an assembly carries: its commanded sections and its switches, read and set. |
 | `VehicleControl` | interface | `@Experimental` | A vehicle as the API sees it: its state, its controllers, its driving by a mod. |
 | `VehicleController` | interface | `@Experimental` | A vehicle controller: each tick it reads the vehicle and writes its outputs. |
 | `VehicleView` | interface | `@Experimental` | The state of a vehicle at the start of a tick. |
@@ -256,6 +259,7 @@ Physics queries.
 | `DimensionEnvironment` | record | `@Experimental` | The environment of a dimension (CAP-83, ADR-214): its gravity, wind and air, each field optional. |
 | `DimensionEnvironmentSetting` | record | `@Experimental` | The environment in force in a dimension, and the source of each of its fields. |
 | `DimensionSpeedCap` | record | `@Experimental` | The speed cap in force in a dimension, and the source that set it (CAP-107, ADR-211). |
+| `DimensionTerrain` | record | `@Experimental` | What terrain a dimension has, for a section whose chunk is not loaded (CAP-112). |
 | `DistanceScale` | record | `@Experimental` | The distance scale of a dimension (CAP-113, ADR-207): what a craft far from everything covers in blocks is its real speed divided by the scale. |
 | `DistanceScaleSetting` | record | `@Experimental` | The distance scale in force in a dimension, and the source that set it. |
 | `EnvironmentSample` | record | `@Experimental` | What the environment is at a point and an instant (ADR-214): the dimension's, its gusts and the mods' zones included. |

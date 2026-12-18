@@ -348,7 +348,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** {@return les noms des bogies que la definition déclare, dans leur ordre (ADR-218 D3)} */
     public java.util.List<String> bogieNames() {
         java.util.List<String> names = new java.util.ArrayList<>();
-        if (document() != null && document().root().get("vehicle") instanceof com.google.gson.JsonObject vehicle
+        Definition read = document();
+        if (read != null && read.root().get("vehicle") instanceof com.google.gson.JsonObject vehicle
                 && vehicle.get("rail") instanceof com.google.gson.JsonObject rail
                 && rail.get("bogies") instanceof com.google.gson.JsonArray bogies) {
             for (com.google.gson.JsonElement bogie : bogies) {
@@ -1706,7 +1707,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** {@return les sièges et les interactions de la definition, ou {@code null} : inerte, ou pas encore compilée} */
     private Seating seating() {
-        return held() == null ? null : held().seating();
+        // Lu une fois : chez le client, held() lâche ce qu'il tient quand le registre change, et le fil du serveur
+        // intégré le change entre deux appels.
+        dev.axion.definition.HeldDefinition tenue = held();
+        return tenue == null ? null : tenue.seating();
     }
 
     /** {@return l'occupation des sièges, telle que la donnée synchronisée la porte} */
@@ -2708,7 +2712,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     private dev.axion.definition.Tuning tuning() {
-        dev.axion.definition.Tuning compiled = held() == null ? null : held().tuning();
+        dev.axion.definition.HeldDefinition tenue = held();
+        dev.axion.definition.Tuning compiled = tenue == null ? null : tenue.tuning();
         if (compiled == null) {
             return null;
         }

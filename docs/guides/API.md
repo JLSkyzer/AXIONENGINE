@@ -181,7 +181,7 @@ Déclarer du contenu et lire ce qui est chargé.
 | `ContentProvider` | interface | `@Experimental` | Le contenu d'un mod, tel qu'il le déclare à AXION. |
 | `ContentQuery` | interface | `@Experimental` | Ce qu'AXION a fait du contenu enregistré : quelles definitions sont chargées, et pourquoi une autre a été refusée. |
 | `ContentRegistrar` | interface | `@Experimental` | Ce que reçoit un `ContentProvider` : le moyen de déclarer à AXION le contenu de son mod. |
-| `DefinitionBuilder` | class | `@Experimental` | Le builder d'une definition : une méthode par champ du schéma 16, dont il est généré. |
+| `DefinitionBuilder` | class | `@Experimental` | Le builder d'une definition : une méthode par champ du schéma 18, dont il est généré. |
 | `DefinitionDescription` | record | `@Experimental` | Ce qu'une definition chargée déclare, tel que son document l'écrit : un mod s'y adapte sans lire de fichier. |
 | `DefinitionDocument` | class | `@Experimental` | Une definition construite en Java : le même document qu'un fichier JSON de definition, sous forme d'arbre de valeurs, sans dépendance. |
 | `DefinitionRef` | record | `@Stable` | Référence à une definition data-driven, par son identifiant. |
@@ -210,6 +210,7 @@ Les objets en jeu : créer, lire, agir, écouter.
 | `EnergyStore` | interface | `@Experimental` | Une réserve d'énergie d'une assembly : ce que sa definition nomme dans `energy.stores` — au schéma 7, `fuel` et `battery`. |
 | `InteractionHandler` | interface | `@Experimental` | Une interaction qu'un mod ajoute à la liste fermée d'une definition : une entrée `interaction` dont l'`action` est `<modId>:<nom>`, ou `open_container`, qu'AXION délègue à l'interaction de ce nom qu'un mod enregistre. |
 | `InteractionListener` | interface | `@Experimental` | Suit les interactions des assemblies au serveur, et peut en refuser : le clic d'un joueur sur un node qui porte une interaction de la definition. |
+| `Loads` | interface | `@Experimental` | Les charges portées d'une assembly : ce que le jeu représente autrement que par un corps — la terre d'un godet, le contenu d'une benne, un inventaire — et qui doit peser. |
 | `Modifier` | record | `@Experimental` | Un modificateur : ce qu'une cause fait à un paramètre d'une instance. |
 | `Nodes` | interface | `@Experimental` | L'état des nodes d'une assembly, par leur nom dans le modèle : ce que les actions d'interaction font, un mod le fait ici, avec les mêmes bornes, la même sauvegarde (`axion:nodes`) et la même réplication aux joueurs. |
 | `Parameters` | interface | `@Experimental` | Les paramètres réglables d'une assembly : des grandeurs de sa definition — sa masse, le couple de son moteur, ses freins, l'adhérence de ses pneus… — qu'une instance règle à chaud, sans toucher aux autres instances. |
@@ -233,6 +234,8 @@ Les véhicules : état, conduite, contrôleurs.
 | `BodyView` | interface | `@Experimental` | L'état d'un corps d'un véhicule au début d'un tick : ce qu'un contrôleur lit de son attitude, de ses vitesses et de son environnement — les mêmes valeurs que les sources `body.*`, typées. |
 | `ControllerOutput` | interface | `@Experimental` | Ce qu'un contrôleur écrit pour un tick : valable pendant son appel seulement. |
 | `DriverInput` | record | `@Experimental` | Ce qui conduit un véhicule : celle d'un joueur au volant, ou celle qu'un mod pose (`VehicleControl#drive`). |
+| `Rail` | interface | `@Experimental` | Les rails d'un véhicule : ses bogies tels que le dernier pas les a laissés — les mêmes valeurs que les sources `rail.on_track` et `bogie.<nom>.*` —, et deux gestes. |
+| `RailTracks` | interface | `@Experimental` | Les voies qu'une assembly porte : ses sections commandées et ses aiguillages, qui se lisent et, sans source qui les commande, se règlent. |
 | `VehicleControl` | interface | `@Experimental` | Un véhicule vu par l'API, rendu par `dev.axion.api.assembly.Assembly#vehicle()` : son état, ses contrôleurs, et son pilotage par un mod. |
 | `VehicleController` | interface | `@Experimental` | Un contrôleur de véhicule (registre `axion:vehicle_controller`) : à chaque tick, il lit l'état du véhicule au début du tick et écrit ses sorties — des modificateurs pour ce tick, le couple de chaque roue, des variables. |
 | `VehicleView` | interface | `@Experimental` | L'état d'un véhicule au début d'un tick : ce que ses contrôleurs lisent, et ce que `VehicleControl#state()` rend. |
@@ -257,6 +260,7 @@ Les requêtes physiques.
 | `DimensionEnvironment` | record | `@Experimental` | L'environnement d'une dimension : sa gravité, son vent et son air. |
 | `DimensionEnvironmentSetting` | record | `@Experimental` | L'environnement en vigueur dans une dimension, et la source de chacun de ses champs. |
 | `DimensionSpeedCap` | record | `@Experimental` | Le plafond de vitesse en vigueur dans une dimension, et la source qui l'a posé : aucune assembly de la dimension n'y va plus vite, quoi que disent sa definition, le fichier par type ou l'API. |
+| `DimensionTerrain` | record | `@Experimental` | Ce qu'une dimension a de terrain, pour une section dont le chunk n'est pas chargé. |
 | `DistanceScale` | record | `@Experimental` | L'échelle des distances d'une dimension : ce qu'un engin éloigné de tout parcourt en blocs est sa vitesse réelle divisée par `scale()`. |
 | `DistanceScaleSetting` | record | `@Experimental` | Le réglage de l'échelle des distances en vigueur dans une dimension, et la source qui l'a posé. |
 | `EnvironmentSample` | record | `@Experimental` | Ce qu'est l'environnement en un point, à un instant : celui de la dimension, ses rafales et les zones des mods comprises. |
