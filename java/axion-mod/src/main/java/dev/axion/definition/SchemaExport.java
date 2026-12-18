@@ -71,7 +71,7 @@ public final class SchemaExport {
      * schéma 14 (ADR-208) dans {@code docs/schema/definition-14.json}, le schéma 15 (ADR-209, ADR-214, ADR-216) dans
      * {@code docs/schema/definition-15.json}, le schéma 16 (ADR-209 D4, ADR-211, ADR-215) dans
      * {@code docs/schema/definition-16.json}, le schéma 17 (ADR-217, ADR-218, ADR-219) dans
-     * {@code docs/schema/definition-17.json}, le schéma 18 (ADR-213) dans {@code docs/schema/definition-18.json}.
+     * {@code docs/schema/definition-17.json}, le schéma 18 (ADR-213, ADR-214 D4) dans {@code docs/schema/definition-18.json}.
      *
      * @param version de 1 à 18
      */

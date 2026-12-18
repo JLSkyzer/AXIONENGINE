@@ -68,6 +68,9 @@ public final class NativeSimulation {
     /** Schéma de {@code SIM_OUT} depuis lequel la pose des pattes suit l'environnement des corps (ADR-219 D5). */
     private static final int LEGS_SINCE_SCHEMA = 17;
 
+    /** Schéma de {@code SIM_OUT} depuis lequel la section des surfaces à incidence suit les pattes (ADR-214 D4). */
+    private static final int SURFACES_SINCE_SCHEMA = 18;
+
     private final long context;
 
     /** Réutilisé à chaque {@code collect} : aucune allocation par tick. */
@@ -208,6 +211,8 @@ public final class NativeSimulation {
                 simOut.thrusters(),
                 simOut.bogies(),
                 simOut.legs(),
+                simOut.surfaces(),
+                simOut.envelopes(),
                 events);
     }
 
@@ -228,7 +233,9 @@ public final class NativeSimulation {
             List<WheelReport> wheels, List<VehicleReport> vehicles, List<AssemblyStateReport> states,
             List<AttachmentReport> attachments, List<CouplingState> couplings, List<ThrusterReport> thrusters,
             List<BogieReport> bogies,
-            List<LegReport> legs) {}
+            List<LegReport> legs,
+            List<SurfaceReport> surfaces,
+            List<EnvelopeReport> envelopes) {}
 
     /**
      * Lit les {@code state_count} états de {@code SIM_OUT}, depuis le schéma 1 leurs emprises
@@ -244,7 +251,7 @@ public final class NativeSimulation {
         ByteBuffer buffer = NativeBridge.acquire(context, BufferKinds.SIM_OUT, 0);
         if (buffer == null) {
             return new SimOut(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                    List.of(), List.of(), List.of());
+                    List.of(), List.of(), List.of(), List.of(), List.of());
         }
         int generation = buffer.getInt(GENERATION_OFFSET);
         int schema = buffer.getInt(SCHEMA_OFFSET);
@@ -259,6 +266,8 @@ public final class NativeSimulation {
         List<ThrusterReport> thrusters = List.of();
         List<BogieReport> bogies = List.of();
         List<LegReport> legs = List.of();
+        List<SurfaceReport> surfaces = List.of();
+        List<EnvelopeReport> envelopes = List.of();
         long available = Math.max(0, buffer.capacity() - BufferKinds.HEADER_BYTES);
         if ((long) count * BodyState.BYTES <= available) {
             for (int i = 0; i < count; i++) {
@@ -315,8 +324,23 @@ public final class NativeSimulation {
                                                     bogies = BogieReport.decodeSection(buffer, bogiesAt);
                                                     if (schema >= LEGS_SINCE_SCHEMA) {
                                                         // ADR-219 D5 : la pose des pattes suit les bogies.
-                                                        legs = LegReport.decodeSection(buffer, bogiesAt + BogieReport.SECTION_HEADER_BYTES
-                                                                + bogies.size() * BogieReport.BYTES);
+                                                        int legsAt = bogiesAt + BogieReport.SECTION_HEADER_BYTES
+                                                                + bogies.size() * BogieReport.BYTES;
+                                                        legs = LegReport.decodeSection(buffer, legsAt);
+                                                        if (schema >= SURFACES_SINCE_SCHEMA
+                                                                && (long) legsAt + LegReport.SECTION_HEADER_BYTES
+                                                                        <= buffer.capacity()) {
+                                                            // ADR-214 D4 : les surfaces à incidence suivent les pattes,
+                                                            // au nombre que leur section annonce.
+                                                            long legCount = Integer.toUnsignedLong(buffer.getInt(legsAt));
+                                                            long surfacesAt = legsAt + LegReport.SECTION_HEADER_BYTES
+                                                                    + legCount * LegReport.BYTES;
+                                                            if (surfacesAt <= Integer.MAX_VALUE) {
+                                                                surfaces = SurfaceReport.decodeSection(buffer,
+                                                                        (int) surfacesAt);
+                                                                envelopes = envelopesAfter(buffer, surfacesAt);
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -331,7 +355,26 @@ public final class NativeSimulation {
         }
         NativeBridge.release(context, BufferKinds.SIM_OUT, generation);
         return new SimOut(bodies, bounds, joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies,
-                legs);
+                legs, surfaces, envelopes);
+    }
+
+    /**
+     * {@return les enveloppes plus légères que l'air (ADR-214 D7), dont la section suit celle des surfaces à incidence
+     * au nombre que celle-ci annonce} Vide si le tampon s'arrête avant : un natif qui ne l'écrit pas n'en a pas.
+     *
+     * @param buffer {@code SIM_OUT}
+     * @param surfacesAt l'octet où commence la section des surfaces
+     */
+    static List<EnvelopeReport> envelopesAfter(ByteBuffer buffer, long surfacesAt) {
+        if (surfacesAt + SurfaceReport.SECTION_HEADER_BYTES > buffer.capacity()) {
+            return List.of();
+        }
+        long count = Integer.toUnsignedLong(buffer.getInt((int) surfacesAt));
+        long at = surfacesAt + SurfaceReport.SECTION_HEADER_BYTES + count * SurfaceReport.BYTES;
+        if (at + EnvelopeReport.SECTION_HEADER_BYTES > buffer.capacity() || at > Integer.MAX_VALUE) {
+            return List.of();
+        }
+        return EnvelopeReport.decodeSection(buffer, (int) at);
     }
 
     /** Lit les {@code event_count} événements d'{@code EVENTS}, puis relâche (R-322). */

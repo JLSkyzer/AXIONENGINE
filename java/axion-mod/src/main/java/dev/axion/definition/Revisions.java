@@ -25,10 +25,10 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
     /**
      * Ce qu'une migration renomme, dans l'ordre de la documentation ; {@code stores} au schéma 8 (ADR-182 D6),
      * {@code thrusters} au schéma 12 (ADR-204 D2, CAP-38), {@code loads} au schéma 17 (ADR-217 D7), {@code ballasts} au
-     * schéma 18 (ADR-213 D7).
+     * schéma 18 (ADR-213 D7), {@code surfaces} et {@code envelopes} au schéma 18 aussi (ADR-214 D4, D7).
      */
     public static final List<String> KINDS = List.of("nodes", "joints", "variables", "seats", "sockets", "parameters",
-            "stores", "thrusters", "loads", "ballasts");
+            "stores", "thrusters", "loads", "ballasts", "surfaces", "envelopes");
 
     /**
      * {@return ce qu'une migration renomme au schéma {@code version}}
@@ -37,9 +37,9 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
      */
     static List<String> kinds(int version) {
         return version >= DefinitionRegistry.SCHEMA_EIGHTEEN ? KINDS
-                : version >= DefinitionRegistry.SCHEMA_SEVENTEEN ? KINDS.subList(0, KINDS.size() - 1)
-                : version >= DefinitionRegistry.SCHEMA_TWELVE ? KINDS.subList(0, KINDS.size() - 2)
-                : version >= 8 ? KINDS.subList(0, KINDS.size() - 3) : KINDS.subList(0, KINDS.size() - 4);
+                : version >= DefinitionRegistry.SCHEMA_SEVENTEEN ? KINDS.subList(0, KINDS.size() - 3)
+                : version >= DefinitionRegistry.SCHEMA_TWELVE ? KINDS.subList(0, KINDS.size() - 4)
+                : version >= 8 ? KINDS.subList(0, KINDS.size() - 5) : KINDS.subList(0, KINDS.size() - 6);
     }
 
     /** Migrations d'une definition, au plus. */
@@ -119,6 +119,8 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
                 }
                 carryThrusterParameters(renames);
                 carryLoadParameters(renames);
+                carrySurfaceParameters(renames);
+                carryEnvelopeParameters(renames);
                 migrations.add(new Migration(from.getAsInt(), renames));
             }
         }
@@ -145,6 +147,38 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
         }
         Map<String, String> parameters = new LinkedHashMap<>(renames.getOrDefault("parameters", Map.of()));
         loads.forEach((from, to) -> parameters.putIfAbsent(Parameters.loadMaxMass(from), Parameters.loadMaxMass(to)));
+        renames.put("parameters", parameters);
+    }
+
+    /**
+     * Le volume d'une enveloppe porte son nom ({@code envelope.<nom>.volume}) : il la suit quand {@code envelopes} la
+     * renomme (ADR-214 D7, CAP-38), où un renommage déclaré dans {@code parameters} l'emporte.
+     */
+    private static void carryEnvelopeParameters(Map<String, Map<String, String>> renames) {
+        Map<String, String> envelopes = renames.getOrDefault("envelopes", Map.of());
+        if (envelopes.isEmpty()) {
+            return;
+        }
+        Map<String, String> parameters = new LinkedHashMap<>(renames.getOrDefault("parameters", Map.of()));
+        envelopes.forEach((from, to) -> parameters.putIfAbsent(Parameters.envelopeVolume(from),
+                Parameters.envelopeVolume(to)));
+        renames.put("parameters", parameters);
+    }
+
+    /**
+     * Les facteurs d'une surface portante portent son nom ({@code surface.<nom>.lift} et {@code .drag}) : ils la suivent
+     * quand {@code surfaces} la renomme (ADR-214 D4, CAP-38), où un renommage déclaré dans {@code parameters} l'emporte.
+     */
+    private static void carrySurfaceParameters(Map<String, Map<String, String>> renames) {
+        Map<String, String> surfaces = renames.getOrDefault("surfaces", Map.of());
+        if (surfaces.isEmpty()) {
+            return;
+        }
+        Map<String, String> parameters = new LinkedHashMap<>(renames.getOrDefault("parameters", Map.of()));
+        surfaces.forEach((from, to) -> {
+            parameters.putIfAbsent(Parameters.surfaceLift(from), Parameters.surfaceLift(to));
+            parameters.putIfAbsent(Parameters.surfaceDrag(from), Parameters.surfaceDrag(to));
+        });
         renames.put("parameters", parameters);
     }
 

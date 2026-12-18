@@ -183,6 +183,52 @@ public final class PredictedStates {
     }
 
     /**
+     * {@return l'état de chaque surface à incidence de l'assembly que le pas a rapporté, au rang de sa definition (ADR-214
+     * D4)} ; un rang sans rapport est nul.
+     *
+     * @param result le résultat du pas
+     * @param handle l'index du handle de l'assembly
+     * @param generation la génération de son handle
+     */
+    public static List<dev.axion.physics.SurfaceReport> surfaceReports(CollectResult result, int handle,
+            int generation) {
+        List<dev.axion.physics.SurfaceReport> placed = new java.util.ArrayList<>();
+        for (dev.axion.physics.SurfaceReport report : result.surfaces()) {
+            if (report.handleIndex() == handle && report.handleGeneration() == generation
+                    && report.index() < dev.axion.render.Motion.MAX_SURFACES) {
+                while (placed.size() <= report.index()) {
+                    placed.add(null);
+                }
+                placed.set(report.index(), report);
+            }
+        }
+        return placed;
+    }
+
+    /**
+     * {@return l'état de chaque enveloppe plus légère que l'air de l'assembly que le pas a rapporté, au rang de sa
+     * definition (ADR-214 D7)} ; un rang sans rapport est nul.
+     *
+     * @param result le résultat du pas
+     * @param handle l'index du handle de l'assembly
+     * @param generation la génération de son handle
+     */
+    public static List<dev.axion.physics.EnvelopeReport> envelopeReports(CollectResult result, int handle,
+            int generation) {
+        List<dev.axion.physics.EnvelopeReport> placed = new java.util.ArrayList<>();
+        for (dev.axion.physics.EnvelopeReport report : result.envelopes()) {
+            if (report.handleIndex() == handle && report.handleGeneration() == generation
+                    && report.index() < dev.axion.render.Motion.MAX_ENVELOPES) {
+                while (placed.size() <= report.index()) {
+                    placed.add(null);
+                }
+                placed.set(report.index(), report);
+            }
+        }
+        return placed;
+    }
+
+    /**
      * {@return les rapports des bogies d'une assembly dans une collecte, au rang de la definition} ; un rang sans rapport
      * est nul (ADR-218 D10).
      *

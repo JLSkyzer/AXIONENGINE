@@ -107,6 +107,7 @@ pub const SINGULARS: &[(&str, &str)] = &[
     ("collision_proxies", "collision_proxy"),
     ("couplings", "coupling"),
     ("damage_zones", "damage_zone"),
+    ("envelopes", "envelope"),
     ("events", "event"),
     ("gaits", "gait"),
     ("sensors", "sensor"),

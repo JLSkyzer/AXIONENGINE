@@ -27,18 +27,18 @@ use ax_model::dm::commands::{
     RailTrackControls, RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack,
     RemoveWorldTile, SetAssemblyDistanceScale, SetAssemblyPose, SetAssemblyState,
     SetAssemblyVelocity, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy,
-    SetEntityProxies, SetEnvClock, SetEnvZones, SetFrozen, SetJointMotors, SetKinematic, SetLoads,
-    SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetPropellers, SetRailTrack,
-    SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetTerrainColumns, SetThrusters,
-    SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid,
-    SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES,
-    MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES, MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS,
-    MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
+    SetEntityProxies, SetEnvClock, SetEnvZones, SetEnvelopes, SetFrozen, SetJointMotors,
+    SetKinematic, SetLoads, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted,
+    SetPropellers, SetRailTrack, SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetSurfaces,
+    SetTerrainColumns, SetThrusters, SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques,
+    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry,
+    MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES,
+    MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
 use ax_model::dm::vehicle::VehicleInput;
-use ax_model::dm::vehicle::MAX_THRUSTERS;
+use ax_model::dm::vehicle::{MAX_ENVELOPES, MAX_FOILS, MAX_THRUSTERS};
 use ax_vehicle::tuning::Tuning;
 
 /// Plafond de boîtes d'une tuile (collision ou fluide), donnée hostile bornée avant
@@ -818,6 +818,54 @@ fn apply_one(
             let commands: Vec<f32> = (0..count).map(read).collect();
             let levels: Option<Vec<f32>> = levelled.then(|| (count..2 * count).map(read).collect());
             driver.apply_set_thrusters(read_handle(payload, 0), &commands, levels.as_deref());
+            outcome.applied += 1;
+        }
+        // ADR-214 D4 : la commande et les facteurs d'instance de chaque surface à incidence.
+        opcode::SET_SURFACES => {
+            if payload.len() < SetSurfaces::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(read_u16(payload, 8));
+            if count > MAX_FOILS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            expect_len(
+                payload,
+                SetSurfaces::BYTES + count * SetSurfaces::ENTRY_BYTES,
+            )?;
+            let entries: Vec<[f32; 3]> = (0..count)
+                .map(|rank| {
+                    let at = SetSurfaces::BYTES + SetSurfaces::ENTRY_BYTES * rank;
+                    [
+                        read_f32(payload, at),
+                        read_f32(payload, at + 4),
+                        read_f32(payload, at + 8),
+                    ]
+                })
+                .collect();
+            driver.apply_set_surfaces(read_handle(payload, 0), &entries);
+            outcome.applied += 1;
+        }
+        // ADR-214 D7 : la commande du brûleur et le volume de chaque enveloppe plus légère que l'air.
+        opcode::SET_ENVELOPES => {
+            if payload.len() < SetEnvelopes::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(read_u16(payload, 8));
+            if count > MAX_ENVELOPES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            expect_len(
+                payload,
+                SetEnvelopes::BYTES + count * SetEnvelopes::ENTRY_BYTES,
+            )?;
+            let entries: Vec<[f32; 2]> = (0..count)
+                .map(|rank| {
+                    let at = SetEnvelopes::BYTES + SetEnvelopes::ENTRY_BYTES * rank;
+                    [read_f32(payload, at), read_f32(payload, at + 4)]
+                })
+                .collect();
+            driver.apply_set_envelopes(read_handle(payload, 0), &entries);
             outcome.applied += 1;
         }
         // ADR-168 D1 : le rôle des mondes, l'export de l'état complet d'une assembly, sa restauration.

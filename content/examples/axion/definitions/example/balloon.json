@@ -1,0 +1,122 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/balloon.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 250.0,
+    "center_of_mass": [
+      0.0,
+      0.8,
+      0.0
+    ],
+    "linear_damping": 0.0,
+    "angular_damping": 2.0,
+    "ccd": true,
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "montgolfiere",
+      "root_node": "nacelle"
+    }
+  ],
+  "parts": [
+    {
+      "name": "nacelle",
+      "root_node": "nacelle",
+      "health": 300.0,
+      "structural_capacity": 20000.0,
+      "mass": 250.0,
+      "flags": [
+        "structural"
+      ]
+    }
+  ],
+  "aero": {
+    "drag_coefficient": 0.5,
+    "frontal_area": 40.0
+  },
+  "envelopes": [
+    {
+      "name": "enveloppe",
+      "node": "enveloppe",
+      "volume": 1500.0,
+      "hot_air": {
+        "command": "vehicle.throttle",
+        "heat": 4.0,
+        "cooling": 45.0,
+        "max_temperature": 380.0
+      }
+    }
+  ],
+  "seats": [
+    {
+      "name": "pilote",
+      "node": "siege",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          1.2,
+          0.0,
+          0.0
+        ],
+        [
+          -1.2,
+          0.0,
+          0.0
+        ]
+      ],
+      "controls": [
+        "throttle"
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "nacelle",
+      "action": "sit",
+      "seat": "pilote"
+    }
+  ],
+  "cameras": [
+    {
+      "name": "pilote",
+      "kind": "cockpit"
+    },
+    {
+      "name": "dehors",
+      "kind": "follow",
+      "distance": 22.0,
+      "height": 6.0
+    }
+  ],
+  "dashboard": {
+    "default": true,
+    "gauges": [
+      {
+        "name": "temperature",
+        "kind": "bar",
+        "source": "envelope.enveloppe.temperature",
+        "min": 280,
+        "max": 390,
+        "label": "axion.example.balloon.temperature",
+        "anchor": "bottom_left"
+      },
+      {
+        "name": "variometre",
+        "kind": "bar",
+        "source": "body.vertical_speed",
+        "min": -5,
+        "max": 5,
+        "label": "axion.example.balloon.variometre",
+        "anchor": "bottom_right"
+      }
+    ]
+  }
+}

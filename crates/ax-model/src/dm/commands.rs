@@ -153,6 +153,12 @@ pub mod opcode {
     /// Ce que les propulseurs d'un véhicule ont d'une hélice : milieu, diamètre, avance, couple de réaction, inertie
     /// ([`super::SetPropellers`], puis `count` [`super::PropellerEntry`]). ADR-213 D4, CAP-17.
     pub const SET_PROPELLERS: u32 = 56;
+    /// La commande et les facteurs d'instance de chaque surface à incidence d'un véhicule ([`super::SetSurfaces`], puis
+    /// `count` fois trois `f32`). ADR-214 D4, CAP-17, CAP-96.
+    pub const SET_SURFACES: u32 = 59;
+    /// La commande du brûleur et le volume de chaque enveloppe plus légère que l'air d'un véhicule
+    /// ([`super::SetEnvelopes`], puis `count` fois deux `f32`). ADR-214 D7, CAP-63.
+    pub const SET_ENVELOPES: u32 = 60;
 }
 
 /// En-tête de `SET_LOADS` (ADR-217 D7) : 12 octets, puis `count` [`LoadEntry`].
@@ -941,6 +947,55 @@ pub struct SetThrusters {
 impl SetThrusters {
     /// Taille de l'en-tête sur la frontière, en octets.
     pub const BYTES: usize = 12;
+}
+
+/// En-tête de `SET_SURFACES` (ADR-214 D4) : 12 octets, puis, pour chaque surface à incidence du véhicule dans l'ordre de
+/// la definition, trois `f32` : sa commande, dans [−1, 1], que seules les surfaces liées à une source lisent ; puis ses
+/// facteurs d'instance `surface.<n>.lift` et `surface.<n>.drag`, dans [0, 4] (CAP-96). Une commande non finie compte pour
+/// zéro, un facteur non fini pour 1, une valeur hors bornes y est ramenée. `count` vaut le nombre de surfaces à incidence
+/// du véhicule, au plus [`super::vehicle::MAX_FOILS`] ; un autre nombre est ignoré. Le tout vaut jusqu'au suivant.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetSurfaces {
+    /// L'assembly du véhicule.
+    pub handle: Handle,
+    /// Nombre de surfaces qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro.
+    pub _pad: u16,
+}
+
+impl SetSurfaces {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+
+    /// Taille d'une surface, en octets.
+    pub const ENTRY_BYTES: usize = 12;
+}
+
+/// En-tête de `SET_ENVELOPES` (ADR-214 D7) : 12 octets, puis, pour chaque enveloppe du véhicule dans l'ordre de la
+/// definition, deux `f32` : la commande de son brûleur, dans [0, 1], que seules les enveloppes à air chaud lisent ; puis
+/// son volume effectif en m³, le paramètre d'instance `envelope.<n>.volume`, dans [0, 10⁶] (CAP-03, CAP-39). Une
+/// commande non finie compte pour zéro, un volume non fini pour celui de la definition, une valeur hors bornes y est
+/// ramenée. `count` vaut le nombre d'enveloppes du véhicule, au plus [`super::vehicle::MAX_ENVELOPES`] ; un autre nombre
+/// est ignoré. Le tout vaut jusqu'au suivant.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetEnvelopes {
+    /// L'assembly du véhicule.
+    pub handle: Handle,
+    /// Nombre d'enveloppes qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro.
+    pub _pad: u16,
+}
+
+impl SetEnvelopes {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+
+    /// Taille d'une enveloppe, en octets.
+    pub const ENTRY_BYTES: usize = 8;
 }
 
 /// Le rang de corps qui désigne le corps racine d'une assembly, dans [`ApplyForce`], [`SetKinematic`] et
@@ -2407,6 +2462,12 @@ mod tests {
         assert_eq!(offset_of!(SetParameters, balance_max_torque), 232);
         assert_eq!(offset_of!(SetParameters, gear_count), 236);
         assert_eq!(opcode::SET_THRUSTERS, 35);
+        assert_eq!(opcode::SET_SURFACES, 59);
+        assert_eq!(size_of::<SetSurfaces>(), SetSurfaces::BYTES);
+        assert_eq!(offset_of!(SetSurfaces, count), 8);
+        assert_eq!(opcode::SET_ENVELOPES, 60);
+        assert_eq!(size_of::<SetEnvelopes>(), SetEnvelopes::BYTES);
+        assert_eq!(offset_of!(SetEnvelopes, count), 8);
         assert_eq!(size_of::<SetThrusters>(), SetThrusters::BYTES);
         assert_eq!(align_of::<SetThrusters>(), 4);
         assert_eq!(offset_of!(SetThrusters, count), 8);

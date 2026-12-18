@@ -88,12 +88,12 @@ class RailSpecTest {
     @Test
     @DisplayName("ADR-218 : DEFN 10 — les rails terminent la section : en-tête, rails motorisés, puis 40 octets par bogie")
     void section() throws DefinitionException {
-        assertEquals(10, DefinitionEncoder.VERSION);
+        assertEquals(11, DefinitionEncoder.VERSION);
         Definition wagon = lire(wagon(17, "{\"bogies\": [" + PORTE + ", " + RETENU + "], \"powered_rail\": {\"on\":"
                 + " {\"speed\": 8, \"force\": 2000}, \"off\": {\"force\": 4000}}}"));
         ByteBuffer in = section(wagon);
         int rails = in.remaining() - VehicleSpec.RAIL_HEADER_BYTES - VehicleSpec.RAIL_POWERED_BYTES
-                - 2 * VehicleSpec.RAIL_BOGIE_BYTES;
+                - 2 * VehicleSpec.RAIL_BOGIE_BYTES - Foils.HEADER_BYTES - Envelopes.HEADER_BYTES;
         assertEquals(2, in.get(rails));
         assertEquals(1, in.get(rails + 1), "rails motorisés");
         assertEquals(0, in.getShort(rails + 2));

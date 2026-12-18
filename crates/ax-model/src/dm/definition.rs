@@ -40,11 +40,11 @@ use super::vehicle::VehicleDesc;
 /// Signature d'un `DEFN`.
 pub const DEFN_MAGIC: [u8; 4] = *b"DEFN";
 
-/// Version du format : 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
+/// Version du format : 11 depuis le profil des surfaces portantes à incidence en fin de section véhicule (ADR-214 D4) ; 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
 /// (ADR-188 D3), 6 depuis le prolongateur d'autonomie (ADR-182 D4), 5 depuis les moteurs électriques (D3), 4 depuis les 4 réserves d'énergie (D1), 3 depuis
 /// l'antipatinage et le contrôle de stabilité de la section véhicule (ADR-159, tranche 3), 2 depuis la section
 /// véhicule (tranche 1).
-pub const DEFN_VERSION: u16 = 10;
+pub const DEFN_VERSION: u16 = 11;
 
 /// Drapeaux de [`DefinitionHeader`], champ `flags`.
 pub mod definition_flags {
@@ -994,8 +994,8 @@ mod tests {
         magic[0] = b'X';
         assert_eq!(Definition::read_le(&magic), Err(DefnError::Magic));
         let mut version = bytes;
-        version[4] = 11;
-        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(11)));
+        version[4] = 12;
+        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(12)));
     }
 
     #[test]

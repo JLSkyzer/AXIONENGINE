@@ -99,6 +99,276 @@ pub fn det_exp(x: f32) -> f32 {
     p * f32::from_bits(biased << 23)
 }
 
+/// `atan2(y, x)` en `f32` par les seules opérations exactes d'IEEE 754 (R-510, ADR-214 D12) : l'incidence d'une surface
+/// portante (D4) entre dans la physique que le client prédit, et l'`atan2f` de la bibliothèque n'est pas la même sur
+/// toute plateforme. Réduction au premier octant (`t = min/max` dans [0 ; 1]), puis autour de π/4 au-delà de
+/// `tan(π/8)` (`t' = (t − 1)/(t + 1)`, `|t'| ≤ tan(π/8)`), et la série de `atan` jusqu'au degré 15, dont le reste est
+/// sous 2·10⁻⁸ ; les quadrants se recomposent par symétries exactes. Rend 0 pour `(0, 0)` et NaN si un argument l'est.
+#[must_use]
+pub fn det_atan2(y: f32, x: f32) -> f32 {
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+    const TAN_PI_8: f32 = 0.414_213_57;
+    if y.is_nan() || x.is_nan() {
+        return f32::NAN;
+    }
+    let (ay, ax) = (y.abs(), x.abs());
+    if ay == 0.0 && ax == 0.0 {
+        return 0.0;
+    }
+    let (num, den, swapped) = if ay > ax {
+        (ax, ay, true)
+    } else {
+        (ay, ax, false)
+    };
+    // `den` est le plus grand des deux, non nul ; un infini donne 0 ou NaN, ramené à 0 (l'angle d'un axe).
+    let t = num / den;
+    let t = if t.is_finite() { t } else { 0.0 };
+    let (base, u) = if t > TAN_PI_8 {
+        (FRAC_PI_4, (t - 1.0) / (t + 1.0))
+    } else {
+        (0.0, t)
+    };
+    let u2 = u * u;
+    let series = u
+        * (1.0
+            + u2 * (-1.0 / 3.0
+                + u2 * (1.0 / 5.0
+                    + u2 * (-1.0 / 7.0
+                        + u2 * (1.0 / 9.0
+                            + u2 * (-1.0 / 11.0 + u2 * (1.0 / 13.0 + u2 * (-1.0 / 15.0))))))));
+    let mut angle = base + series;
+    if swapped {
+        angle = FRAC_PI_2 - angle;
+    }
+    if x < 0.0 {
+        angle = PI - angle;
+    }
+    if y < 0.0 {
+        -angle
+    } else {
+        angle
+    }
+}
+
+/// Le profil d'une surface portante à incidence (ADR-214 D4, ADR-213 D5, CAP-17) : `cl` et `cd` selon l'incidence,
+/// linéaires par morceaux. Java compile en cette table les paramètres d'un profil (`cl_alpha`, `alpha_zero`,
+/// `stall_angle`, `cd0`, traînée induite) ou la reprend telle qu'un créateur l'écrit : le natif n'a qu'une loi.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Foil {
+    /// La corde de la surface, dans le repère de son corps : le −Z de son node, unitaire. L'envergure est
+    /// `corde × normale`, que l'écoulement ne porte pas.
+    pub local_chord: Vec3,
+    /// La table, par incidence croissante dans [−π ; π] : incidence (rad), `cl`, `cd`. Au moins deux points ; au-delà
+    /// de ses bornes, la valeur du bout.
+    pub table: Vec<[f32; 3]>,
+    /// L'incidence en deçà de laquelle la surface décroche, en rad.
+    pub stall_low: f32,
+    /// L'incidence au-delà de laquelle la surface décroche, en rad.
+    pub stall_high: f32,
+    /// La part du braquage qui décale l'incidence, dans [0 ; 1] : une gouverne n'est qu'une part de la surface.
+    pub effectiveness: f32,
+    /// Le braquage courant, en rad (un état : bloc d'état, réplication).
+    pub deflection: f32,
+    /// Le facteur de portance d'instance, `surface.<n>.lift` (CAP-96), dans [0 ; 4].
+    pub lift_scale: f32,
+    /// Le facteur de traînée d'instance, `surface.<n>.drag` (CAP-96), dans [0 ; 4].
+    pub drag_scale: f32,
+    /// Son rang parmi les surfaces de sa definition.
+    pub rank: u16,
+}
+
+/// **La loi à incidence** d'une surface portante (ADR-214 D4, ADR-213 D5, CAP-17), pure et partagée par l'air et l'eau :
+/// la force que rend un profil, au repère du monde, et ce qu'il a rendu (incidence, portance signée, décrochage).
+///
+/// - `area` : la surface, en m² ; `normal` et `chord` : sa normale (+Y de son node) et sa corde (−Z), unitaires, au
+///   repère du monde ; l'envergure est `corde × normale`, et l'écoulement le long d'elle ne porte pas ;
+/// - `relative` : la vitesse du point de la surface **relative au milieu** (l'air et son vent, ou l'eau), en m/s ;
+/// - `density` : la masse volumique du milieu au point, en kg/m³.
+///
+/// L'incidence `α = atan2(−v·n, v·c)` (positive quand le milieu arrive du côté opposé à la normale, `det_atan2`, R-510)
+/// est décalée de `effectiveness · deflection` ; portance `½·ρ·q²·A·cl(α)·lift_scale` selon `f × s` (perpendiculaire à
+/// l'écoulement `f`, du côté de la normale pour `cl > 0`), traînée `½·ρ·q²·A·cd(α)·drag_scale` le long de `f`. Rend
+/// `None` sans écoulement dans le plan, pour une aire nulle ou un repère dégénéré, ou une force non finie.
+#[must_use]
+pub fn foil_force_at(
+    foil: &Foil,
+    area: f32,
+    normal: Vec3,
+    chord: Vec3,
+    relative: Vec3,
+    density: f32,
+) -> (Option<Vec3>, FoilReading) {
+    let alpha_rest = foil.effectiveness * foil.deflection;
+    let rest = FoilReading {
+        alpha: alpha_rest,
+        lift: 0.0,
+        stalled: alpha_rest < foil.stall_low || alpha_rest > foil.stall_high,
+    };
+    let span = chord.cross(normal).normalize_or_zero();
+    if area <= 0.0 || normal == Vec3::ZERO || chord == Vec3::ZERO || span == Vec3::ZERO {
+        return (None, rest);
+    }
+    let in_plane = relative - span * relative.dot(span);
+    let speed_sq = in_plane.length_squared();
+    if speed_sq <= f32::EPSILON {
+        return (None, rest);
+    }
+    let speed = speed_sq.sqrt();
+    let alpha = det_atan2(-in_plane.dot(normal), in_plane.dot(chord)) + alpha_rest;
+    let (cl, cd) = foil.coefficients(alpha);
+    // L'écoulement vu de la surface : le milieu va à l'inverse de son mouvement.
+    let flow = -in_plane / speed;
+    let pressure = 0.5 * density * speed_sq * area;
+    let lift = pressure * cl * foil.lift_scale;
+    let drag = pressure * cd * foil.drag_scale;
+    let force = flow.cross(span) * lift + flow * drag;
+    let reading = FoilReading {
+        alpha,
+        lift,
+        stalled: alpha < foil.stall_low || alpha > foil.stall_high,
+    };
+    (force.is_finite().then_some(force), reading)
+}
+
+/// Une enveloppe plus légère que l'air (ADR-214 D7, CAP-63), au profil aérodynamique du corps qui la porte : sa poussée
+/// s'applique au point de son node.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Envelope {
+    /// Le point d'application, dans le repère de son corps : le node qui la porte.
+    pub local_point: Vec3,
+    /// Son volume effectif, en m³ : celui de la definition, ou le paramètre d'instance `envelope.<n>.volume`.
+    pub volume: f32,
+    /// La densité de son gaz porteur, en kg/m³ ; `None` pour l'air chaud, dont la densité suit la température.
+    pub gas_density: Option<f32>,
+    /// La température de l'air chaud, en K (un état : bloc d'état) ; sans effet pour un gaz porteur.
+    pub temperature: f32,
+    /// Ce qu'elle a rendu au dernier sous-pas.
+    pub reading: EnvelopeReading,
+}
+
+/// Ce qu'une enveloppe a rendu au dernier sous-pas (ADR-214 D7) : la source `envelope.<n>.lift`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct EnvelopeReading {
+    /// Sa poussée, en N, positive à l'opposé de la gravité.
+    pub lift: f32,
+    /// Son point est dans un fluide : elle ne porte pas dans l'air.
+    pub in_fluid: bool,
+}
+
+/// **La loi d'une enveloppe** (ADR-214 D7, CAP-63), pure : la poussée `(ρ_air − ρ_gaz) · V · |g|`, opposée à `gravity`,
+/// au repère du monde.
+///
+/// - `air_density`, `air_temperature` : l'air au point de l'enveloppe (altitude et zones comprises), en kg/m³ et en K ;
+/// - `gas_density` : la densité du gaz porteur ; `None`, de l'air chaud à `temperature` K, de densité
+///   `ρ_air · T_air / T` (gaz parfait à la pression de l'air qui l'entoure) ;
+/// - `volume` en m³, `gravity` en m/s².
+///
+/// Une enveloppe plus dense que l'air pèse (poussée négative). Rend la force et sa grandeur signée ; une force nulle si
+/// un terme n'est pas fini ou une température n'est pas positive.
+#[must_use]
+pub fn envelope_lift_at(
+    air_density: f32,
+    air_temperature: f32,
+    gas_density: Option<f32>,
+    temperature: f32,
+    volume: f32,
+    gravity: Vec3,
+) -> (Vec3, f32) {
+    let gas = match gas_density {
+        Some(density) => density,
+        None if temperature > 0.0 => air_density * (air_temperature / temperature),
+        None => return (Vec3::ZERO, 0.0),
+    };
+    let lift = (air_density - gas) * volume * gravity.length();
+    let force = -gravity * ((air_density - gas) * volume);
+    if lift.is_finite() && force.is_finite() {
+        (force, lift)
+    } else {
+        (Vec3::ZERO, 0.0)
+    }
+}
+
+/// La température de l'air chaud d'une enveloppe après `dt` secondes (ADR-214 D7) : elle monte de `heat · command` K/s,
+/// revient vers `air_temperature` en `cooling` secondes (relaxation au premier ordre, bornée à un pas entier), et ne
+/// dépasse pas `max_temperature`. `command` est dans [0, 1].
+#[must_use]
+pub fn heat_envelope(
+    temperature: f32,
+    air_temperature: f32,
+    command: f32,
+    heat: f32,
+    cooling: f32,
+    max_temperature: f32,
+    dt: f32,
+) -> f32 {
+    let warmed = temperature + heat * command * dt;
+    let relax = (dt / cooling).min(1.0);
+    let next = warmed + (air_temperature - warmed) * relax;
+    next.min(max_temperature)
+}
+
+/// Ce qu'une surface à incidence a rendu au dernier sous-pas (ADR-214 D4) : les sources `surface.<n>.alpha`,
+/// `.lift` et `.stalled`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FoilReading {
+    /// L'incidence effective, braquage compris, en rad.
+    pub alpha: f32,
+    /// La portance, en N, signée selon la normale de la surface.
+    pub lift: f32,
+    /// Vrai si l'incidence est hors de la plage d'avant le décrochage.
+    pub stalled: bool,
+}
+
+impl Foil {
+    /// `cl` et `cd` à l'incidence `alpha` (rad), ramenée dans ]−π ; π], par interpolation linéaire de la table.
+    #[must_use]
+    pub fn coefficients(&self, alpha: f32) -> (f32, f32) {
+        use std::f32::consts::{PI, TAU};
+        let mut a = alpha;
+        if a > PI {
+            a -= TAU;
+        } else if a <= -PI {
+            a += TAU;
+        }
+        let table = &self.table;
+        let Some(first) = table.first() else {
+            return (0.0, 0.0);
+        };
+        if a <= first[0] {
+            return (first[1], first[2]);
+        }
+        for pair in table.windows(2) {
+            let (lo, hi) = (pair[0], pair[1]);
+            if a <= hi[0] {
+                let span = hi[0] - lo[0];
+                let t = if span > 0.0 { (a - lo[0]) / span } else { 1.0 };
+                return (lo[1] + (hi[1] - lo[1]) * t, lo[2] + (hi[2] - lo[2]) * t);
+            }
+        }
+        let last = table[table.len() - 1];
+        (last[1], last[2])
+    }
+
+    /// Vrai si la table est utilisable : au moins deux points, finis, d'incidence strictement croissante dans
+    /// [−π ; π], `cd` positif ou nul ; plage de décrochage ordonnée ; facteurs et efficacité bornés.
+    #[must_use]
+    pub fn is_sound(&self) -> bool {
+        use std::f32::consts::PI;
+        self.table.len() >= 2
+            && self.table.iter().all(|p| {
+                p.iter().all(|v| v.is_finite()) && (-PI..=PI).contains(&p[0]) && p[2] >= 0.0
+            })
+            && self.table.windows(2).all(|p| p[1][0] > p[0][0])
+            && self.stall_low.is_finite()
+            && self.stall_high.is_finite()
+            && self.stall_low <= self.stall_high
+            && (0.0..=1.0).contains(&self.effectiveness)
+            && (0.0..=4.0).contains(&self.lift_scale)
+            && (0.0..=4.0).contains(&self.drag_scale)
+            && self.local_chord.is_finite()
+    }
+}
+
 /// Un volume de fluide **localisé**, produit par le fournisseur de collision du monde
 /// (C-38, R-642) : une boîte d'eau (ou autre fluide) en coordonnées **locales** du monde
 /// physique, avec sa densité.
@@ -146,8 +416,18 @@ impl FluidVolume {
 /// alignée avec l'écoulement (de profil) ne porte pas ; une surface qui lui fait
 /// face porte au maximum. `Cl` reste un coefficient déclaré constant — le modèle
 /// ne le fait pas varier avec l'incidence. La force s'applique **au point** de la
-/// surface, créant donc le moment qui fait tanguer, rouler et virer.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// surface, créant donc le moment qui fait tanguer, rouler et virer. C'est la loi
+/// des surfaces des schémas 1 à 17 (ADR-214 Q2).
+///
+/// # Loi à incidence (ADR-214 D4, schéma 18)
+///
+/// Avec un [`Foil`], la surface suit la loi à incidence : l'écoulement relatif à
+/// l'air (vent, rafale et zones compris), privé de sa part d'envergure, fait avec la
+/// corde l'incidence `α = atan2(−v·n, v·c)` ; le braquage la décale de
+/// `efficacité · δ`. Portance `½·ρ·q²·A·cl(α)` perpendiculaire à l'écoulement,
+/// traînée `½·ρ·q²·A·cd(α)` le long de lui, toutes deux au point de la surface, avec
+/// la densité du milieu où il est : un fluide qui le couvre, sinon l'air à son altitude.
+#[derive(Debug, Clone, PartialEq)]
 pub struct LiftSurface {
     /// Point d'application, en coordonnées locales du corps (blocs).
     pub local_point: Vec3,
@@ -155,8 +435,12 @@ pub struct LiftSurface {
     pub local_normal: Vec3,
     /// Aire de référence, en m².
     pub area: f32,
-    /// Coefficient de portance `Cl`.
+    /// Coefficient de portance `Cl` (loi des schémas 1 à 17 ; sans effet avec `foil`).
     pub lift_coefficient: f32,
+    /// Le profil à incidence (ADR-214 D4) ; sans lui, la loi d'avant.
+    pub foil: Option<Foil>,
+    /// Ce que la loi à incidence a rendu au dernier sous-pas.
+    pub reading: FoilReading,
 }
 
 /// La durée d'un tick du serveur, en secondes : l'horloge des rafales avance de `tick × TICK_SECONDS` (ADR-214 D2).
@@ -354,6 +638,92 @@ mod tests {
         assert!(det_exp(f32::NAN).is_nan());
         assert!(det_exp(-1.0e6) > 0.0, "borné, jamais nul ni sous-normal");
         assert!(det_exp(1.0e6).is_finite(), "borné, jamais infini");
+    }
+
+    #[test]
+    fn adr214_det_atan2_suit_atan2_et_ses_quadrants() {
+        let mut pire = 0.0_f64;
+        for i in 0..720 {
+            let angle =
+                f64::from(i) * std::f64::consts::TAU / 720.0 - std::f64::consts::PI + 1.0e-3;
+            for rayon in [1.0e-3_f64, 0.7, 13.0, 4.0e4] {
+                let (y, x) = ((angle.sin() * rayon) as f32, (angle.cos() * rayon) as f32);
+                let attendu = f64::from(y).atan2(f64::from(x));
+                let ecart = (f64::from(det_atan2(y, x)) - attendu).abs();
+                pire = pire.max(ecart);
+            }
+        }
+        assert!(pire < 1.0e-6, "atan2 : écart absolu {pire}");
+        assert_eq!(det_atan2(0.0, 0.0), 0.0);
+        assert_eq!(det_atan2(0.0, 2.0), 0.0);
+        assert!((det_atan2(1.0, 0.0) - std::f32::consts::FRAC_PI_2).abs() < 1.0e-7);
+        assert!((det_atan2(-1.0, 0.0) + std::f32::consts::FRAC_PI_2).abs() < 1.0e-7);
+        assert!((det_atan2(0.0, -1.0) - std::f32::consts::PI).abs() < 1.0e-7);
+        assert!(det_atan2(f32::NAN, 1.0).is_nan());
+    }
+
+    fn profil(table: Vec<[f32; 3]>) -> Foil {
+        Foil {
+            local_chord: Vec3::NEG_Z,
+            table,
+            stall_low: -0.26,
+            stall_high: 0.26,
+            effectiveness: 1.0,
+            deflection: 0.0,
+            lift_scale: 1.0,
+            drag_scale: 1.0,
+            rank: 0,
+        }
+    }
+
+    #[test]
+    fn adr214_la_table_d_un_profil_s_interpole_et_se_borne() {
+        let pi = std::f32::consts::PI;
+        let foil = profil(vec![
+            [-pi, 0.0, 1.0],
+            [-0.26, -1.5, 0.05],
+            [0.0, 0.0, 0.02],
+            [0.26, 1.5, 0.05],
+            [0.4, 0.8, 0.6],
+            [pi, 0.0, 1.0],
+        ]);
+        assert!(foil.is_sound());
+        assert_eq!(
+            foil.coefficients(0.0),
+            (0.0, 0.02),
+            "symétrique : rien à incidence nulle"
+        );
+        let (cl, cd) = foil.coefficients(0.13);
+        assert!(
+            (cl - 0.75).abs() < 1.0e-6 && (cd - 0.035).abs() < 1.0e-6,
+            "{cl} {cd}"
+        );
+        assert!(
+            foil.coefficients(-0.13).0 < 0.0,
+            "porte avec le signe de l'incidence"
+        );
+        assert!(
+            foil.coefficients(0.4).0 < foil.coefficients(0.26).0,
+            "décroche au-delà"
+        );
+        // Un tour de plus ramène dans ]−π ; π].
+        let (tour, une) = (
+            foil.coefficients(0.13 + std::f32::consts::TAU),
+            foil.coefficients(0.13),
+        );
+        assert!(
+            (tour.0 - une.0).abs() < 1.0e-5 && (tour.1 - une.1).abs() < 1.0e-6,
+            "{tour:?} {une:?}"
+        );
+        let mut faux = foil.clone();
+        faux.table.swap(1, 2);
+        assert!(!faux.is_sound(), "incidence non croissante");
+        let mut faux = foil.clone();
+        faux.table[2][2] = -0.1;
+        assert!(!faux.is_sound(), "traînée négative");
+        let mut faux = foil;
+        faux.lift_scale = 5.0;
+        assert!(!faux.is_sound(), "facteur au-delà de 4");
     }
 
     #[test]

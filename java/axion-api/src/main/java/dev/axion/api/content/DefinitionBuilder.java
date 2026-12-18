@@ -408,6 +408,37 @@ public final class DefinitionBuilder {
     }
 
     /**
+     * {@code envelopes} : au plus 16 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param node le champ obligatoire {@code node}
+     * @param volume le champ obligatoire {@code volume}
+     * @param config règle l'élément, ajouté à la suite des précédents
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder envelope(String name, String node, double volume, Consumer<Envelope> config) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("name", Objects.requireNonNull(name, "name"));
+        item.put("node", Objects.requireNonNull(node, "node"));
+        item.put("volume", volume);
+        Objects.requireNonNull(config, "config").accept(new Envelope(item));
+        list(values, "envelopes").add(item);
+        return this;
+    }
+
+    /**
+     * {@code envelopes} : au plus 16 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param node le champ obligatoire {@code node}
+     * @param volume le champ obligatoire {@code volume}
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder envelope(String name, String node, double volume) {
+        return envelope(name, node, volume, item -> { });
+    }
+
+    /**
      * {@code events}.
      *
      * @param name clé de la table
@@ -1106,6 +1137,160 @@ public final class DefinitionBuilder {
         return out;
     }
 
+    /** {@code aero.surfaces[].control}. */
+    @Experimental
+    public static final class AeroSurfaceControl {
+
+        private final Map<String, Object> values;
+
+        private AeroSurfaceControl(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code aero.surfaces[].control.effectiveness} : au moins 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceControl effectiveness(double value) {
+            values.put("effectiveness", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.surfaces[].control.gain} : au moins -1 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceControl gain(double value) {
+            values.put("gain", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.surfaces[].control.input} : parmi {@code pitch}, {@code roll}, {@code yaw}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceControl input(String value) {
+            values.put("input", Objects.requireNonNull(value, "input"));
+            return this;
+        }
+
+        /**
+         * {@code aero.surfaces[].control.max_deflection} : au moins 0 ; au plus 90.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceControl maxDeflection(double value) {
+            values.put("max_deflection", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.surfaces[].control.rate} : plus de 0 ; au plus 3600.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceControl rate(double value) {
+            values.put("rate", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.surfaces[].control.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceControl source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code aero.surfaces[].foil}. */
+    @Experimental
+    public static final class AeroSurfaceFoil {
+
+        private final Map<String, Object> values;
+
+        private AeroSurfaceFoil(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code aero.surfaces[].foil.alpha_zero} : au moins -30 ; au plus 30.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceFoil alphaZero(double value) {
+            values.put("alpha_zero", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.surfaces[].foil.cd0} : au moins 0 ; au plus 2.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceFoil cd0(double value) {
+            values.put("cd0", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.surfaces[].foil.cl_alpha} : plus de 0 ; au plus 20.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceFoil clAlpha(double value) {
+            values.put("cl_alpha", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.surfaces[].foil.induced_drag} : au moins 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceFoil inducedDrag(double value) {
+            values.put("induced_drag", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.surfaces[].foil.stall_angle} : au moins 1 ; au plus 60.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceFoil stallAngle(double value) {
+            values.put("stall_angle", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.surfaces[].foil.table} : au moins 2 éléments ; au plus 64 éléments.
+         *
+         * @param rows les lignes, une par élément
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurfaceFoil table(double[]... rows) {
+            values.put("table", rows(rows));
+            return this;
+        }
+    }
+
     /** {@code aero.surfaces[]}. */
     @Experimental
     public static final class AeroSurface {
@@ -1117,7 +1302,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code aero.surfaces[].area}.
+         * {@code aero.surfaces[].area} : plus de 0 ; au plus 10000.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
@@ -1128,24 +1313,37 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code aero.surfaces[].cd}.
+         * {@code aero.surfaces[].control}.
          *
-         * @param value la valeur
+         * @param config règle l'objet ; rappelée, elle complète le même
          * @return ce réglage, pour enchaîner
          */
-        public AeroSurface cd(double value) {
-            values.put("cd", value);
+        public AeroSurface control(Consumer<AeroSurfaceControl> config) {
+            Map<String, Object> nested = object(values, "control");
+            Objects.requireNonNull(config, "config").accept(new AeroSurfaceControl(nested));
             return this;
         }
 
         /**
-         * {@code aero.surfaces[].cl}.
+         * {@code aero.surfaces[].foil}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroSurface foil(Consumer<AeroSurfaceFoil> config) {
+            Map<String, Object> nested = object(values, "foil");
+            Objects.requireNonNull(config, "config").accept(new AeroSurfaceFoil(nested));
+            return this;
+        }
+
+        /**
+         * {@code aero.surfaces[].name} : déclare un nom (surface).
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
          */
-        public AeroSurface cl(double value) {
-            values.put("cl", value);
+        public AeroSurface name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
             return this;
         }
 
@@ -1216,16 +1414,34 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code aero.surfaces}.
+         * {@code aero.surfaces} : au plus 32 éléments.
          *
+         * @param name le champ obligatoire {@code name}
+         * @param node le champ obligatoire {@code node}
+         * @param area le champ obligatoire {@code area}
          * @param config règle l'élément, ajouté à la suite des précédents
          * @return ce réglage, pour enchaîner
          */
-        public Aero surface(Consumer<AeroSurface> config) {
+        public Aero surface(String name, String node, double area, Consumer<AeroSurface> config) {
             Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", Objects.requireNonNull(name, "name"));
+            item.put("node", Objects.requireNonNull(node, "node"));
+            item.put("area", area);
             Objects.requireNonNull(config, "config").accept(new AeroSurface(item));
             list(values, "surfaces").add(item);
             return this;
+        }
+
+        /**
+         * {@code aero.surfaces} : au plus 32 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param node le champ obligatoire {@code node}
+         * @param area le champ obligatoire {@code area}
+         * @return ce réglage, pour enchaîner
+         */
+        public Aero surface(String name, String node, double area) {
+            return surface(name, node, area, item -> { });
         }
     }
 
@@ -2474,6 +2690,128 @@ public final class DefinitionBuilder {
          */
         public Energy store(String name, double capacity) {
             return store(name, capacity, item -> { });
+        }
+    }
+
+    /** {@code envelopes[].hot_air}. */
+    @Experimental
+    public static final class EnvelopeHotAir {
+
+        private final Map<String, Object> values;
+
+        private EnvelopeHotAir(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code envelopes[].hot_air.command}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public EnvelopeHotAir command(String value) {
+            values.put("command", Objects.requireNonNull(value, "command"));
+            return this;
+        }
+
+        /**
+         * {@code envelopes[].hot_air.cooling} : plus de 0 ; au plus 10000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public EnvelopeHotAir cooling(double value) {
+            values.put("cooling", value);
+            return this;
+        }
+
+        /**
+         * {@code envelopes[].hot_air.heat} : plus de 0 ; au plus 10000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public EnvelopeHotAir heat(double value) {
+            values.put("heat", value);
+            return this;
+        }
+
+        /**
+         * {@code envelopes[].hot_air.max_temperature} : plus de 0 ; au plus 10000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public EnvelopeHotAir maxTemperature(double value) {
+            values.put("max_temperature", value);
+            return this;
+        }
+    }
+
+    /** {@code envelopes[]}. */
+    @Experimental
+    public static final class Envelope {
+
+        private final Map<String, Object> values;
+
+        private Envelope(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code envelopes[].gas_density} : au moins 0 ; au plus 10000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Envelope gasDensity(double value) {
+            values.put("gas_density", value);
+            return this;
+        }
+
+        /**
+         * {@code envelopes[].hot_air}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Envelope hotAir(Consumer<EnvelopeHotAir> config) {
+            Map<String, Object> nested = object(values, "hot_air");
+            Objects.requireNonNull(config, "config").accept(new EnvelopeHotAir(nested));
+            return this;
+        }
+
+        /**
+         * {@code envelopes[].name} : déclare un nom (envelope).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Envelope name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code envelopes[].node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Envelope node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code envelopes[].volume} : plus de 0 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Envelope volume(double value) {
+            values.put("volume", value);
+            return this;
         }
     }
 
@@ -3812,6 +4150,19 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code migrations[].rename.envelopes}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MigrationRename envelope(String name, String value) {
+            Map<String, Object> table = object(values, "envelopes");
+            table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "envelopes"));
+            return this;
+        }
+
+        /**
          * {@code migrations[].rename.joints}.
          *
          * @param name clé de la table
@@ -3899,6 +4250,19 @@ public final class DefinitionBuilder {
         public MigrationRename store(String name, String value) {
             Map<String, Object> table = object(values, "stores");
             table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "stores"));
+            return this;
+        }
+
+        /**
+         * {@code migrations[].rename.surfaces}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MigrationRename surface(String name, String value) {
+            Map<String, Object> table = object(values, "surfaces");
+            table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "surfaces"));
             return this;
         }
 

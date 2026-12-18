@@ -217,6 +217,8 @@ public final class DefinitionScale {
             multiply(aero, "frontal_area", scale * scale);
             each(aero, "surfaces", surface -> multiply(surface, "area", scale * scale));
         }
+        // ADR-214 D7 : le volume d'une enveloppe suit l'échelle au cube, comme la masse qu'elle doit porter.
+        each(out, "envelopes", envelope -> multiply(envelope, "volume", scale * scale * scale));
         if (out.get("vehicle") instanceof JsonObject vehicle && vehicle.get("legs") instanceof JsonObject legs) {
             each(legs, "list", leg -> {
                 vector(leg.get("stance"), scale);

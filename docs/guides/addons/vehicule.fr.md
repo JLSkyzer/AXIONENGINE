@@ -652,7 +652,7 @@ Les couples sont **par roue**, en N·m. Le frein « avant » s'applique aux roue
 |---|---|---|
 | `drag_coefficient`, `frontal_area` | 0, 0 | traînée : `½ · 1,225 · Cd · S · v²` |
 | `downforce_front`, `downforce_rear` | 0, 0 | appui par essieu : `½ · 1,225 · k · v²` (`k` s'entend comme un coefficient × surface) |
-| `surfaces[]` | aucune | surfaces portantes : `node`, `area` (> 0), `cl`, `cd` ; la normale est le `+Y` du node |
+| `surfaces[]` | aucune | surfaces portantes : `node`, `area` (> 0), `cl`, `cd` ; la normale est le `+Y` du node. Au schéma 18, chaque surface est nommée et suit l'incidence, avec son profil et sa gouverne : voir [Faire voler un engin](voler.md) |
 
 **Sa vitesse maximale** (schéma 16, [ADR-211](../../decisions/ADR-211.md)) : `"physics": { "max_speed": 680 }`, en m/s ;
 sans elle, 300 m/s. Déclarez aussi ce qu'est votre engin, `"category": { "type": "air", "subtype": "jet" }` : des mots

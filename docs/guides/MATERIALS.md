@@ -146,6 +146,7 @@ plastifier ; `max_strain` est borné à 1 par DM-07, et une matière qui s'allon
 | `blue_ice` | hérite de `ice` | | | | | | |
 | `slime` | hérite de `rubber` (bloc de jeu) | | | | | | |
 | `honey` | bloc de jeu, contact seul | | | | | | |
+| `ski` | patins de l'avion d'exemple : hérite de `aluminium`, frottement 0,1 combiné par `min` (de conception) | | | | | | |
 
 Les énergies de rupture dérivées le sont de la ténacité, `Gc = K_IC² / E` (contraintes planes) ;
 les déformations à la rupture dérivées, de `σ_rupture / E`. Le contact des blocs (frottement,

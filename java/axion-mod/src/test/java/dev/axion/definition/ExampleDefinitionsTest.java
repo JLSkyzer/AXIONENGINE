@@ -115,9 +115,9 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les quatorze definitions de démonstration (R-1790). */
-    private static final List<String> EXEMPLES = List.of("barrier", "biped", "buggy", "canoe", "control_post", "crate",
-            "flag", "gearbox", "jet_sled", "moto", "quadruped", "raft", "submarine", "winch_rope");
+    /** Les seize definitions de démonstration (R-1790). */
+    private static final List<String> EXEMPLES = List.of("balloon", "barrier", "biped", "buggy", "canoe", "control_post",
+            "crate", "flag", "gearbox", "jet_sled", "moto", "plane", "quadruped", "raft", "submarine", "winch_rope");
 
     @Test
     @DisplayName("ADR-160 D7, Présentation : chaque libellé d'un exemple est une clé, traduite en français et en anglais")
@@ -337,6 +337,41 @@ class ExampleDefinitionsTest {
         double eau = Ballasts.of(racine).stream().mapToDouble(b -> Ballasts.mass(1.0, b.capacity(), 1000.0, 1000.0))
                 .sum();
         assertTrue(masse < volume * 1000.0 && masse + eau > volume * 1000.0, masse + " + " + eau + " pour " + volume);
+    }
+
+    @Test
+    @DisplayName("ADR-214 D4 : axion:example/plane — embarquée, schéma 18 sans faute, un véhicule sans roue à quatre"
+            + " surfaces à incidence, braquées par le roulis, le tangage et le lacet")
+    void adr214Avion() throws IOException, DefinitionException {
+        verifie("plane", AssemblyKind.VEHICLE);
+        JsonObject racine = JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/plane.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(List.of("aile_g", "aile_d", "profondeur", "derive"), Foils.names(racine));
+        List<Foils.Foil> surfaces = Foils.of(racine);
+        assertEquals(Foils.CONTROL_ROLL, surfaces.get(0).control());
+        assertEquals(-surfaces.get(0).gain(), surfaces.get(1).gain(), "ailerons de gains opposés");
+        assertEquals(Foils.CONTROL_PITCH, surfaces.get(2).control());
+        assertEquals(Foils.CONTROL_YAW, surfaces.get(3).control());
+        assertEquals(List.of("helice"), Thrusters.names(racine));
+    }
+
+    @Test
+    @DisplayName("ADR-214 D7 : axion:example/balloon — embarquée, schéma 18 sans faute, un véhicule sans roue ni"
+            + " propulseur, une enveloppe d'air chaud que l'accélérateur chauffe")
+    void adr214Montgolfiere() throws IOException, DefinitionException {
+        verifie("balloon", AssemblyKind.VEHICLE);
+        JsonObject racine = JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/balloon.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(List.of("enveloppe"), Envelopes.names(racine));
+        Envelopes.Envelope enveloppe = Envelopes.of(racine).get(0);
+        assertTrue(enveloppe.hotAir());
+        assertEquals("vehicle.throttle", enveloppe.command());
+        // À la température maximale, dans l'air standard, l'enveloppe porte plus que la masse ; à 333 K, pas encore.
+        double masse = racine.getAsJsonObject("physics").get("mass").getAsDouble();
+        double porte = 1.225 * (1 - 288.15 / enveloppe.maxTemperature()) * enveloppe.volume();
+        assertTrue(porte > 1.3 * masse, "porte " + porte + " kg pour " + masse);
+        assertTrue(1.225 * (1 - 288.15 / 333.0) * enveloppe.volume() < masse);
+        assertTrue(Thrusters.names(racine).isEmpty(), "sans propulseur");
     }
 
     @Test

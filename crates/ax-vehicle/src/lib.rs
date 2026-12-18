@@ -88,6 +88,8 @@ mod tests_support {
             balance: None,
             rail: None,
             legs: None,
+            foils: Vec::new(),
+            envelopes: Vec::new(),
             engine: EngineDesc {
                 idle_rpm: 800.0,
                 max_rpm: 7000.0,

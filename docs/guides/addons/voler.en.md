@@ -1,0 +1,209 @@
+# Making a craft fly
+
+A plane, a glider, a hydrofoil: AXION has no "plane system". Your craft flies because you give it **lifting
+surfaces** — a wing, a tailplane, a fin — and thrust. At every moment and at the point of each surface, the engine
+computes what the air does to it. This page explains how to declare them (schema 18,
+[ADR-214](../../decisions/ADR-214.md)).
+
+!!! info "What is coming"
+    This page grows with the air work: propellers that depend on the air, helicopter rotors, the example airship,
+    engine temperature, wakes, dropping loads. Recommended speeds depending on terrain loading will only be written
+    here once **measured in flight**: none is given yet.
+
+## 1. A lifting surface
+
+A surface is attached to a **node** of your model, and that node's frame is what matters:
+
+- its **+Y** is the **normal**: the side it lifts towards when the air comes from below;
+- its **−Z** is the **chord**: the front of the surface, like the front of any vehicle;
+- its **+X** is the **span**: air sliding along it does not lift.
+
+For a fin (the vertical tail surface), rotate its node in Blender so that its +Y faces sideways.
+
+```json
+"schema": 18,
+"aero": {
+  "drag_coefficient": 0.35, "frontal_area": 0.9,
+  "surfaces": [
+    { "name": "aile_g", "node": "aile_g", "area": 4.3,
+      "foil": { "cl_alpha": 5.5, "alpha_zero": -2, "stall_angle": 14, "cd0": 0.015, "induced_drag": 0.05 } }
+  ]
+}
+```
+
+| Field | What it is |
+|---|---|
+| `name` | its unique name; sources and tuning use it (`surface.aile_g.lift`) |
+| `node` | the node that carries it: its point of application and its frame |
+| `area` | its area, in m² (1 block = 1 m) |
+| `foil` | its **profile**: how it lifts and drags depending on the **angle of attack** (below) |
+| `control` | its **control surface**, if it deflects (section 3) |
+
+At most thirty-two surfaces per vehicle.
+
+## 2. The profile
+
+The **angle of attack** `α` is the angle between the chord and the oncoming air. The profile says how much the
+surface lifts (`cl`) and drags (`cd`) at each angle. Lift is `½ · ρ · v² · area · cl`, perpendicular to the relative
+wind, and drag `½ · ρ · v² · area · cd`, along it; `ρ` is the air density at the surface's altitude, or the water's if
+the surface is in it. Both forces act **at the surface's point**: a wing lifting more on one side rolls the craft, a
+tailplane lifting downwards raises the nose.
+
+You can give the profile in two ways.
+
+**By its parameters** — the simplest:
+
+| Parameter | What it is |
+|---|---|
+| `cl_alpha` | the lift slope, per radian (around 5 to 6 for a wing; ]0; 20]) |
+| `stall_angle` | the **stall** angle, in degrees, counted from `alpha_zero` (1 to 60) |
+| `cd0` | the drag at zero lift (0 to 2) |
+| `alpha_zero` | the angle at which the surface lifts nothing, in degrees; 0 for a **symmetric** surface, negative for a cambered wing that already lifts when level (−30 to 30, 0 if absent) |
+| `induced_drag` | the drag that comes with lift: `cd = cd0 + induced_drag · cl²` (0 if absent) |
+
+Past the stall, lift collapses within two degrees, then the surface behaves like a flat plate: that is the stall the
+pilot must avoid.
+
+**By a table** — for a real airfoil whose curves you have:
+
+```json
+"foil": { "table": [[-180, 0, 1.2], [-12, -1.1, 0.06], [0, 0, 0.01], [12, 1.1, 0.06], [20, 0.6, 0.5], [180, 0, 1.2]] }
+```
+
+Each row is `[angle in degrees, cl, cd]`, from −180 to 180, angles strictly increasing, 2 to 64 rows. Between two
+rows the value is interpolated. The stall lies between the angles of the smallest and largest `cl`. A table together
+with parameters is refused.
+
+## 3. Control surfaces
+
+A surface can **deflect**: an aileron, an elevator, a rudder, a flap.
+
+```json
+"control": { "input": "pitch", "gain": -1, "rate": 80, "max_deflection": 20, "effectiveness": 0.5 }
+```
+
+| Field | What it is |
+|---|---|
+| `input` | what the pilot commands: `pitch` (nose up positive), `roll` (right side down positive) or `yaw` (to the right positive) — see a seat's `controls` |
+| `source` | or a **source**: a flap driven by a variable, `"var.flaps"`; one of the two, not both |
+| `gain` | from −1 to 1 (1 if absent): the direction. The left and right ailerons have **opposite** gains |
+| `rate` | the deflection speed, in degrees per second |
+| `max_deflection` | the largest deflection, in degrees (0 to 90) |
+| `effectiveness` | the part of the surface that deflects, 0 to 1 (1 if absent): a control surface is often only one edge of the wing |
+
+A positive deflection lowers the trailing edge and increases lift. For **pulling the stick to raise the nose**, the
+elevator, behind the centre of mass, must lift downwards: its `gain` is −1.
+
+## 4. What your dashboard can read
+
+| Source | What it is |
+|---|---|
+| `surface.<name>.deflection` | the deflection, in radians: the track that turns the drawn control surface |
+| `surface.<name>.alpha` | the angle of attack, in radians, deflection included |
+| `surface.<name>.lift` | the lift, in newtons (negative towards the underside of the surface) |
+| `surface.<name>.stalled` | 1 if the surface is stalled: the stall warning |
+| `body.airspeed`, `body.angle_of_attack` | the airspeed and the fuselage's angle of attack |
+
+A track that turns the drawn control surface about its span:
+
+```json
+{ "node": "profondeur_vue", "channel": "rotation", "axis": "x", "source": "surface.profondeur.deflection", "scale": 1 }
+```
+
+## 5. Tuning a surface live
+
+Each surface has two **instance parameters**, factors from 0 to 4, 1 by default: `surface.<name>.lift` and
+`surface.<name>.drag`. Icing from a weather mod, flaps from an upgrade, a damaged wing: a mod changes them like any
+tuning (see [Tune a vehicle](regler.md)). Renaming a surface in a new revision (`migrations[].rename.surfaces`) carries
+its tuning along.
+
+## 6. The example
+
+`axion:example/plane` is a small plane on skids: two half-wings that double as ailerons, an elevator, a fin on a
+rotated node, a propeller at the nose. Its definition and the script that generates its model
+(`tools/assets/exemple_avion.py`) are in the repository.
+
+!!! warning "Before schema 18"
+    In schemas 1 to 17, a surface (`node`, `area`, `cl`, `cd`, no name) keeps the old law: a constant lift whatever
+    the angle of attack, and its drag counted at the vehicle's centre. Move to schema 18 for angle of attack, stall
+    and control surfaces.
+
+## 7. Flying the example from the keyboard
+
+Right-click the fuselage to get in. Controls, rebindable in the game options (AXION ENGINE category for the numeric
+keypad):
+
+| Key | Effect |
+|---|---|
+| W (forward) | full throttle; released, the propeller stops |
+| S (back) | the propeller reverses, at 40 %: it brakes |
+| Keypad 2 / 8 | pitch up / pitch down |
+| Keypad 4 / 6 | bank left / right |
+| Keypad 7 / 9 | yaw left / right |
+
+The dashboard shows airspeed. Its angle-of-attack and stall gauges show “—” on the client: this is a known engine
+defect (see ADR-214), `surface.<n>.*` sources are not read there yet.
+
+1. Hold W. The plane runs straight on its skids.
+2. Around 28 m/s, pull up with short taps. It leaves the ground around 30 m/s, after about 165 blocks: it needs flat,
+   clear ground.
+3. Climb, then let go. Dose pitch with short taps: a held key drives the elevator to its stop.
+4. To turn, bank about twenty degrees, let go, then level with the opposite key.
+5. Release W: it glides.
+6. About 8 blocks up, a few short pull-up taps: the flare.
+7. On the ground, hold S: it stops.
+
+What a test flight in game measured (automatic pilot using the same keys, no wind): 36.8 m/s at most, 24.5 blocks high,
+26° of bank, touchdown at 25 m/s and −2 m/s vertical, then a 72-block slide. These are the figures of that flight, not
+the limits of the plane.
+
+## 8. Lighter than air: balloons and hot-air balloons
+
+A balloon has no wing: it floats in the air like a cork in water. Declare its **envelopes** (schema 18, sixteen at
+most, on a vehicle — `kind: vehicle`, with or without a seat):
+
+```json
+"envelopes": [
+  { "name": "ballonnet", "node": "haut", "volume": 120, "gas_density": 0.164 },
+  { "name": "enveloppe", "node": "enveloppe", "volume": 1500,
+    "hot_air": { "command": "vehicle.throttle", "heat": 4.0, "cooling": 45, "max_temperature": 380 } }
+]
+```
+
+| Field | What it is |
+|---|---|
+| `name` | its name, unique: sources and tuning (`envelope.enveloppe.temperature`) |
+| `node` | the node where it pushes, at the centre of the envelope: above the centre of mass, the balloon rights itself |
+| `volume` | its volume, in m³ (from 0 excluded to 10⁶) |
+| `gas_density` | a **lifting gas**, its density in kg/m³ (helium 0.164, hydrogen 0.084) |
+| `hot_air` | or **hot air**: `command`, the source that opens the burner (0 to 1, here the throttle); `heat`, degrees gained per second with the burner open; `cooling`, the time in seconds to return to the outside air; `max_temperature`, in kelvins, which it never exceeds |
+
+Each envelope pushes up by `(ρ_air − ρ_gas) · volume · g`, at the point of its node. `ρ_air` is the air density **at the
+node's altitude**: it drops as you climb if your dimension declares its air (`scale_height`, see
+[a dimension's environment](../../decisions/ADR-214.md)), and a mod's weather zone changes it. A gas balloon therefore
+climbs to the altitude where its lift equals its weight, then floats there. In Minecraft's standard air, with no air
+declared, the density is the same everywhere: it keeps climbing while it is lighter, with no ceiling.
+
+Hot air is less dense than the outside air: `ρ_gas = ρ_air · T_air / T`. Burner open, `T` rises; closed, it falls back
+towards the air's (288 K by default). To know whether your hot-air balloon will take off, compare its mass with what
+the envelope carries at its maximum temperature: `1.225 · (1 − 288 / max_temperature) · volume` kilograms.
+
+What your dashboard can read:
+
+| Source | What it is |
+|---|---|
+| `envelope.<name>.temperature` | the temperature of its gas, in kelvins |
+| `envelope.<name>.lift` | its lift, in newtons (negative if it weighs; 0 in water) |
+| `body.vertical_speed` | the variometer |
+
+`envelope.<name>.volume` is an **instance parameter**, in m³: a punctured envelope, a ballonet being inflated. Ballast
+is mass (`physics.mass`, or a carried load). An envelope under water no longer lifts in the air: the hull's buoyancy is
+what counts.
+
+!!! note "Not yet"
+    The hot-air temperature is not saved: a reloaded hot-air balloon starts cold. An envelope only exists on a
+    vehicle. The example airship is not done yet.
+
+The `axion:example/balloon` example is a hot-air balloon: climb into the basket with a right click, hold **W** to open
+the burner. It should leave the ground after about a dozen seconds (a calculation, not yet measured in game); let go, it cools and comes back down. Its definition and
+the script that generates its model (`tools/assets/exemple_montgolfiere.py`) are in the repository.

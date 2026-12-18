@@ -8,7 +8,7 @@
 use super::PhysicsWorld;
 use crate::body::BodyId;
 use crate::debug::{DebugDraft, ROUND_SUBDIVISIONS};
-use crate::forces::LiftSurface;
+use crate::forces::{Envelope, EnvelopeReading, Foil, FoilReading, LiftSurface};
 use crate::groups::CollisionGroups;
 use crate::sim::handle_key;
 use ax_math::{DVec3, FloatingOrigin, Mat3, Quat, Vec3};
@@ -16,9 +16,11 @@ use ax_model::dm::debug::{debug_frame, overlay, DebugSegment};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::scene::NONE_U16;
 use ax_model::dm::vehicle::{
-    native_input_flags, thruster_drive, thruster_flags, transmission_kind, vehicle_flags,
-    vehicle_report_flags, wheel_flags, wheel_report_flags, BalanceDesc, ThrusterReport,
-    VehicleDesc, VehicleInput, VehicleReport, WheelReport, MAX_MOTORS, MAX_STORES, MAX_THRUSTERS,
+    envelope_kind, envelope_report_flags, foil_control, native_input_flags, surface_report_flags,
+    thruster_drive, thruster_flags, transmission_kind, vehicle_flags, vehicle_report_flags,
+    wheel_flags, wheel_report_flags, BalanceDesc, EnvelopeReport, SurfaceReport, ThrusterReport,
+    VehicleDesc, VehicleInput, VehicleReport, WheelReport, MAX_ENVELOPES, MAX_ENVELOPE_VOLUME,
+    MAX_FOILS, MAX_MOTORS, MAX_STORES, MAX_THRUSTERS,
 };
 use ax_vehicle::balance::{self, BalanceState, Situation};
 use ax_vehicle::energy::{Burn, EnergyState};
@@ -62,6 +64,17 @@ pub struct SurfaceMount {
     pub point: Vec3,
     /// Sa normale, dans le repère de ce corps : le +Y de son node.
     pub normal: Vec3,
+    /// Sa corde, dans le repère de ce corps : le −Z de son node (ADR-214 D4).
+    pub chord: Vec3,
+}
+
+/// Où une enveloppe plus légère que l'air porte (ADR-214 D7), dans l'ordre des `envelopes` de la definition.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EnvelopeMount {
+    /// Le rang, parmi les corps de l'assembly, du corps qui porte son node.
+    pub body: usize,
+    /// Son point d'application, dans le repère de ce corps, en blocs.
+    pub point: Vec3,
 }
 
 /// Où un propulseur pousse (ADR-204 D3), dans l'ordre des `thrusters` de la definition.
@@ -235,6 +248,25 @@ pub(super) struct Vehicle {
     tracks: Option<Box<tracks::Tracks>>,
     /// Les pattes montées (ADR-219), s'il en déclare.
     walker: Option<legs::Walker>,
+    /// Le corps de chaque surface à incidence, et son rang parmi les surfaces de ce corps (ADR-214 D4), au rang de la
+    /// surface dans la definition.
+    surface_mounts: Vec<(RigidBodyHandle, usize)>,
+    /// La commande que Java a posée pour chaque surface liée à une source (`SET_SURFACES`), dans [−1, 1].
+    surface_commands: [f32; MAX_FOILS],
+    /// Les facteurs d'instance `surface.<n>.lift` et `.drag` de chaque surface (CAP-96), posés par `SET_SURFACES`.
+    surface_scales: [[f32; 2]; MAX_FOILS],
+    /// Le braquage de chaque surface, en rad : un état (bloc d'état).
+    deflections: [f32; MAX_FOILS],
+    /// Le corps de chaque enveloppe et son rang parmi les enveloppes de ce corps (ADR-214 D7), au rang de l'enveloppe ;
+    /// vide tant que [`PhysicsWorld::attach_envelopes`] ne les a pas montées.
+    envelope_mounts: Vec<(RigidBodyHandle, usize)>,
+    /// La commande du brûleur de chaque enveloppe, dans [0, 1], posée par `SET_ENVELOPES`.
+    envelope_commands: [f32; MAX_ENVELOPES],
+    /// Le volume effectif de chaque enveloppe, en m³ (`envelope.<n>.volume`, CAP-03), posé par `SET_ENVELOPES`.
+    envelope_volumes: [f32; MAX_ENVELOPES],
+    /// La température du gaz de chaque enveloppe, en K : un état (bloc d'état) pour l'air chaud, celle de l'air autour
+    /// pour un gaz porteur.
+    temperatures: [f32; MAX_ENVELOPES],
 }
 
 /// Une commande ou un niveau de propulseur borné : une valeur non finie compte pour zéro.
@@ -323,13 +355,37 @@ fn starting_speed(desc: &VehicleDesc, engine: &EngineState) -> f32 {
     }
 }
 
+/// La traînée centrale du véhicule, `Cd · A`. Aux schémas 1 à 17, la traînée propre de chaque surface s'y ajoute ; une
+/// surface à incidence (ADR-214 D4) traîne en son point, et n'y compte pas.
 fn vehicle_drag(desc: &VehicleDesc) -> f32 {
-    desc.aero.drag_coefficient * desc.aero.frontal_area
-        + desc
-            .surfaces
+    let surfaces = if desc.foils.is_empty() {
+        desc.surfaces
             .iter()
             .map(|surface| surface.cd * surface.area)
             .sum::<f32>()
+    } else {
+        0.0
+    };
+    desc.aero.drag_coefficient * desc.aero.frontal_area + surfaces
+}
+
+/// Le braquage visé d'une surface (ADR-214 D4) : sa commande — l'axe de l'entrée ou la source que Java a posée, fois le
+/// gain — bornée à [−1, 1], fois le braquage maximal.
+fn deflection_target(
+    control: u8,
+    gain: f32,
+    input: &VehicleInput,
+    commanded: f32,
+    max: f32,
+) -> f32 {
+    let command = match control {
+        foil_control::PITCH => input.pitch * gain,
+        foil_control::ROLL => input.roll * gain,
+        foil_control::YAW => input.yaw * gain,
+        foil_control::COMMANDED => commanded * gain,
+        _ => 0.0,
+    };
+    bounded_unit(command) * max
 }
 
 /// La correction de roulis d'un sous-pas (ADR-215 D3) : un couple autour du centre de masse de la racine et une force en
@@ -388,6 +444,12 @@ impl Vehicle {
             keep(body);
         }
         for (body, _, _) in &mut self.thruster_mounts {
+            keep(body);
+        }
+        for (body, _) in &mut self.surface_mounts {
+            keep(body);
+        }
+        for (body, _) in &mut self.envelope_mounts {
             keep(body);
         }
         for contact in &mut self.contacts {
@@ -521,7 +583,7 @@ impl PhysicsWorld {
         let fronts = front.iter().filter(|f| **f).count() as f32;
         let engine = EngineState::new(desc.engine.starter_time);
         let engine_speed = starting_speed(&desc, &engine);
-        self.attach_aero(bodies, &desc, surfaces);
+        let surface_mounts = self.attach_aero(bodies, &desc, surfaces);
         let wheels = vec![WheelState::default(); count];
         self.vehicles.push(Vehicle {
             assembly,
@@ -570,6 +632,14 @@ impl PhysicsWorld {
             torque: Vec3::ZERO,
             tracks: None,
             walker: None,
+            surface_mounts,
+            surface_commands: [0.0; MAX_FOILS],
+            surface_scales: [[1.0; 2]; MAX_FOILS],
+            deflections: [0.0; MAX_FOILS],
+            envelope_mounts: Vec::new(),
+            envelope_commands: [0.0; MAX_ENVELOPES],
+            envelope_volumes: [0.0; MAX_ENVELOPES],
+            temperatures: [0.0; MAX_ENVELOPES],
             base: desc.clone(),
             desc,
         });
@@ -620,6 +690,274 @@ impl PhysicsWorld {
             self.wake_vehicle_bodies(&woken);
         }
         Some(refused)
+    }
+
+    /// Pose la commande et les facteurs d'instance de chaque surface à incidence d'un véhicule (ADR-214 D4, CAP-96),
+    /// dans l'ordre de sa definition : la commande ne vaut que pour celles que leur definition lie à une source, et tient
+    /// jusqu'au prochain appel ; les facteurs `lift` et `drag` multiplient sa portance et sa traînée. Une commande non
+    /// finie compte pour zéro, hors de [−1, 1] y est ramenée ; un facteur non fini ou hors de [0, 4] y est ramené (1
+    /// pour un non-fini). Un changement réveille le véhicule. Rend `None` si l'assembly n'est pas un véhicule, ou si
+    /// la liste n'a pas une entrée par surface à incidence.
+    pub fn set_surfaces(&mut self, assembly: Handle, entries: &[[f32; 3]]) -> Option<()> {
+        let vehicle = self
+            .vehicles
+            .iter_mut()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
+        if entries.len() != vehicle.desc.foils.len() {
+            return None;
+        }
+        let scale = |value: f32| {
+            if value.is_finite() {
+                value.clamp(0.0, 4.0)
+            } else {
+                1.0
+            }
+        };
+        let mut changed = false;
+        for (rank, entry) in entries.iter().enumerate() {
+            let command = bounded_unit(entry[0]);
+            let scales = [scale(entry[1]), scale(entry[2])];
+            changed |=
+                vehicle.surface_commands[rank] != command || vehicle.surface_scales[rank] != scales;
+            vehicle.surface_commands[rank] = command;
+            vehicle.surface_scales[rank] = scales;
+        }
+        if changed {
+            let woken = vehicle.bodies.clone();
+            self.wake_vehicle_bodies(&woken);
+        }
+        Some(())
+    }
+
+    /// Monte les enveloppes plus légères que l'air d'un véhicule (ADR-214 D7, CAP-63) : `mounts` en donne une par
+    /// enveloppe de sa definition, dans son ordre. Chacune entre au profil aérodynamique du corps qui la porte, à son
+    /// volume déclaré, son gaz à la température de l'air qui l'entoure. Rend `None`, sans rien changer, si l'assembly
+    /// n'est pas un véhicule ou si `mounts` n'a pas une entrée par enveloppe.
+    ///
+    /// # Panics
+    ///
+    /// Si une monture désigne un corps hors de `bodies`.
+    pub fn attach_envelopes(
+        &mut self,
+        assembly: Handle,
+        bodies: &[BodyId],
+        mounts: &[EnvelopeMount],
+    ) -> Option<()> {
+        let rank = self
+            .vehicles
+            .iter()
+            .position(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
+        let descs = self.vehicles[rank].desc.envelopes.clone();
+        if descs.len() != mounts.len() {
+            return None;
+        }
+        let field = self.air_field();
+        let mut temperatures = [0.0; MAX_ENVELOPES];
+        let mut placed = vec![(RigidBodyHandle::invalid(), 0); descs.len()];
+        let mut by_body: Vec<(BodyId, Vec<Envelope>)> = Vec::new();
+        for (index, (mount, desc)) in mounts.iter().zip(&descs).enumerate() {
+            let body = bodies[mount.body];
+            let point = self
+                .inner
+                .bodies
+                .get(body.handle())
+                .map_or(mount.point, |rigid| {
+                    let pose = rigid.position();
+                    pose.translation + pose.rotation * mount.point
+                });
+            let temperature = field.sample(point).air_temperature;
+            temperatures[index] = temperature;
+            let slot = match by_body.iter().position(|(id, _)| *id == body) {
+                Some(slot) => slot,
+                None => {
+                    by_body.push((body, Vec::new()));
+                    by_body.len() - 1
+                }
+            };
+            placed[index] = (body.handle(), by_body[slot].1.len());
+            by_body[slot].1.push(Envelope {
+                local_point: mount.point,
+                volume: desc.volume,
+                gas_density: (desc.kind == envelope_kind::GAS).then_some(desc.gas_density),
+                temperature,
+                reading: EnvelopeReading::default(),
+            });
+        }
+        for (body, envelopes) in by_body {
+            self.set_body_envelopes(body, envelopes);
+        }
+        let vehicle = &mut self.vehicles[rank];
+        vehicle.envelope_mounts = placed;
+        vehicle.temperatures = temperatures;
+        vehicle.envelope_commands = [0.0; MAX_ENVELOPES];
+        for (volume, desc) in vehicle.envelope_volumes.iter_mut().zip(&descs) {
+            *volume = desc.volume;
+        }
+        Some(())
+    }
+
+    /// Pose la commande du brûleur et le volume de chaque enveloppe d'un véhicule (ADR-214 D7, CAP-03), dans l'ordre de
+    /// sa definition : la commande ne vaut que pour l'air chaud, et tient jusqu'au prochain appel. Une commande non finie
+    /// compte pour zéro, hors de [0, 1] y est ramenée ; un volume non fini compte pour celui de la definition, hors de
+    /// [0, 10⁶] y est ramené. Un changement réveille le véhicule. Rend `None` si l'assembly n'est pas un véhicule, ou si la
+    /// liste n'a pas une entrée par enveloppe montée.
+    pub fn set_envelopes(&mut self, assembly: Handle, entries: &[[f32; 2]]) -> Option<()> {
+        let vehicle = self
+            .vehicles
+            .iter_mut()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
+        if entries.len() != vehicle.envelope_mounts.len() {
+            return None;
+        }
+        let mut changed = false;
+        for (rank, (entry, desc)) in entries.iter().zip(&vehicle.desc.envelopes).enumerate() {
+            let command = if entry[0].is_finite() {
+                entry[0].clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let volume = if entry[1].is_finite() {
+                entry[1].clamp(0.0, MAX_ENVELOPE_VOLUME)
+            } else {
+                desc.volume
+            };
+            changed |= vehicle.envelope_commands[rank] != command
+                || vehicle.envelope_volumes[rank] != volume;
+            vehicle.envelope_commands[rank] = command;
+            vehicle.envelope_volumes[rank] = volume;
+        }
+        if changed {
+            let woken = vehicle.bodies.clone();
+            self.wake_vehicle_bodies(&woken);
+        }
+        Some(())
+    }
+
+    /// Mène la température de chaque enveloppe à air chaud d'un véhicule sur `dt` (ADR-214 D7) : elle monte de `heat`
+    /// fois la commande du brûleur, revient vers l'air qui l'entoure en `cooling` s, et ne passe pas sa température
+    /// maximale ; celle d'un gaz porteur est celle de l'air. Pose la température et le volume au profil que la loi lit.
+    /// Rend vrai si un brûleur chauffe, si un air chaud n'a pas rejoint la température de l'air, ou si ses enveloppes
+    /// portent un véhicule qui ne touche rien : `rapier` endormirait un ballon au sommet d'une oscillation, là où sa
+    /// vitesse s'annule, et la poussée, qui ne réveille pas, l'y laisserait suspendu loin de son équilibre.
+    fn heat_envelopes(&mut self, vehicle: &mut Vehicle, dt: f32) -> bool {
+        /// Un air chaud à moins de cet écart de l'air qui l'entoure, brûleur éteint, l'a rejoint : la relaxation n'y
+        /// arrive qu'à l'infini, et le véhicule ne s'endormirait jamais.
+        const SETTLED: f32 = 1.0e-3;
+        let mut busy = false;
+        {
+            let field = self.air_field();
+            for (rank, &(body, _)) in vehicle.envelope_mounts.iter().enumerate() {
+                let Some(rigid) = self.inner.bodies.get(body) else {
+                    continue;
+                };
+                let desc = &vehicle.desc.envelopes[rank];
+                let point = {
+                    let pose = rigid.position();
+                    let (_, index) = vehicle.envelope_mounts[rank];
+                    let local = self
+                        .aero
+                        .get(&BodyId::from_handle(body))
+                        .and_then(|profile| profile.envelopes.get(index))
+                        .map_or(Vec3::ZERO, |envelope| envelope.local_point);
+                    pose.translation + pose.rotation * local
+                };
+                let air = field.sample(point).air_temperature;
+                if desc.kind == envelope_kind::HOT_AIR {
+                    let command = vehicle.envelope_commands[rank];
+                    let mut next = crate::forces::heat_envelope(
+                        vehicle.temperatures[rank],
+                        air,
+                        command,
+                        desc.heat,
+                        desc.cooling,
+                        desc.max_temperature,
+                        dt,
+                    );
+                    if command == 0.0 && (next - air).abs() <= SETTLED {
+                        next = air;
+                    }
+                    vehicle.temperatures[rank] = next;
+                    busy |= command > 0.0 || next != air;
+                } else {
+                    vehicle.temperatures[rank] = air;
+                }
+            }
+        }
+        self.pose_envelopes(vehicle);
+        busy || self.floating(vehicle)
+    }
+
+    /// Vrai si les enveloppes d'un véhicule portent (poussée totale positive) et qu'aucun collider de ses corps n'a de
+    /// contact actif : il flotte en l'air.
+    fn floating(&self, vehicle: &Vehicle) -> bool {
+        let lift: f32 = vehicle
+            .envelope_mounts
+            .iter()
+            .filter_map(|&(body, index)| {
+                self.aero
+                    .get(&BodyId::from_handle(body))
+                    .and_then(|profile| profile.envelopes.get(index))
+                    .map(|envelope| envelope.reading.lift)
+            })
+            .sum();
+        lift > 0.0
+            && !vehicle.bodies.iter().any(|&handle| {
+                self.inner.bodies.get(handle).is_some_and(|body| {
+                    body.colliders().iter().any(|&collider| {
+                        self.inner
+                            .contact_pairs_with(collider)
+                            .any(rapier3d::prelude::ContactPair::has_any_active_contact)
+                    })
+                })
+            })
+    }
+
+    /// Pose la température et le volume effectif de chaque enveloppe d'un véhicule au profil que la loi lit.
+    fn pose_envelopes(&mut self, vehicle: &Vehicle) {
+        for (rank, &(body, index)) in vehicle.envelope_mounts.iter().enumerate() {
+            if let Some(envelope) = self
+                .aero
+                .get_mut(&BodyId::from_handle(body))
+                .and_then(|profile| profile.envelopes.get_mut(index))
+            {
+                envelope.temperature = vehicle.temperatures[rank];
+                envelope.volume = vehicle.envelope_volumes[rank];
+            }
+        }
+    }
+
+    /// Mène le braquage de chaque surface à incidence d'un véhicule vers sa commande, au plus à sa vitesse, sur `dt`, et
+    /// le pose, avec ses facteurs d'instance, au profil de la surface que la loi lit (ADR-214 D4). Rend vrai si une
+    /// surface n'a pas fini de se braquer.
+    fn steer_surfaces(&mut self, vehicle: &mut Vehicle, dt: f32) -> bool {
+        let mut moving = false;
+        for (rank, foil) in vehicle.desc.foils.iter().enumerate() {
+            let target = deflection_target(
+                foil.control,
+                foil.gain,
+                &vehicle.input,
+                vehicle.surface_commands[rank],
+                foil.max_deflection,
+            );
+            let current = vehicle.deflections[rank];
+            let step = foil.rate * dt;
+            let next = current + (target - current).clamp(-step, step);
+            vehicle.deflections[rank] = next;
+            moving |= next != target;
+            let (body, index) = vehicle.surface_mounts[rank];
+            if let Some(surface) = self
+                .aero
+                .get_mut(&BodyId::from_handle(body))
+                .and_then(|profile| profile.lift_surfaces.get_mut(index))
+            {
+                if let Some(state) = surface.foil.as_mut() {
+                    state.deflection = next;
+                    state.lift_scale = vehicle.surface_scales[rank][0];
+                    state.drag_scale = vehicle.surface_scales[rank][1];
+                }
+            }
+        }
+        moving
     }
 
     /// Pose la commande de chaque propulseur d'un véhicule (ADR-204 D3), dans l'ordre de sa definition : seuls ceux qu'elle
@@ -706,31 +1044,56 @@ impl PhysicsWorld {
         Some(())
     }
 
-    /// 12.7 : la traînée du véhicule sur son corps racine, ses surfaces portantes sur leurs corps ; la
-    /// traînée propre de chaque surface s'ajoute à celle du véhicule.
-    fn attach_aero(&mut self, bodies: &[BodyId], desc: &VehicleDesc, surfaces: &[SurfaceMount]) {
+    /// 12.7 : la traînée du véhicule sur son corps racine, ses surfaces portantes sur leurs corps ; aux schémas 1 à 17,
+    /// la traînée propre de chaque surface s'ajoute à celle du véhicule. Une surface à incidence (ADR-214 D4) reçoit son
+    /// profil ; rend, pour chacune, le corps qui la porte et son rang parmi les surfaces de ce corps.
+    fn attach_aero(
+        &mut self,
+        bodies: &[BodyId],
+        desc: &VehicleDesc,
+        surfaces: &[SurfaceMount],
+    ) -> Vec<(RigidBodyHandle, usize)> {
         let drag = vehicle_drag(desc);
         if let Some(&root) = bodies.first() {
             if drag > 0.0 {
                 self.set_drag(root, drag, 1.0);
             }
         }
+        let mut foil_mounts = vec![(RigidBodyHandle::invalid(), 0); desc.foils.len()];
         for (rank, body) in bodies.iter().enumerate() {
-            let lifts: Vec<LiftSurface> = surfaces
-                .iter()
-                .zip(&desc.surfaces)
-                .filter(|(mount, _)| mount.body == rank)
-                .map(|(mount, surface)| LiftSurface {
+            let mut lifts = Vec::new();
+            for (index, (mount, surface)) in surfaces.iter().zip(&desc.surfaces).enumerate() {
+                if mount.body != rank {
+                    continue;
+                }
+                let foil = desc.foils.get(index).map(|foil| {
+                    foil_mounts[index] = (body.handle(), lifts.len());
+                    Foil {
+                        local_chord: mount.chord,
+                        table: foil.table.clone(),
+                        stall_low: foil.stall_low,
+                        stall_high: foil.stall_high,
+                        effectiveness: foil.effectiveness,
+                        deflection: 0.0,
+                        lift_scale: 1.0,
+                        drag_scale: 1.0,
+                        rank: u16::try_from(index).unwrap_or(u16::MAX),
+                    }
+                });
+                lifts.push(LiftSurface {
                     local_point: mount.point,
                     local_normal: mount.normal,
                     area: surface.area,
                     lift_coefficient: surface.cl,
-                })
-                .collect();
+                    foil,
+                    reading: FoilReading::default(),
+                });
+            }
             if !lifts.is_empty() {
                 self.set_lift_surfaces(*body, lifts);
             }
         }
+        foil_mounts
     }
 
     /// Pose l'entrée du siège `driver` d'un véhicule (ADR-159 D8, étape 1). Elle est bornée de nouveau
@@ -925,6 +1288,8 @@ impl PhysicsWorld {
                 .walker
                 .as_ref()
                 .map(|walker| walker.snapshot(&self.inner.bodies)),
+            surfaces: vehicle.deflections[..vehicle.desc.foils.len()].to_vec(),
+            envelopes: vehicle.temperatures[..vehicle.envelope_mounts.len()].to_vec(),
             thrusters: (0..vehicle.desc.thrusters.len())
                 .map(|rank| super::state::ThrusterSnapshot {
                     level: vehicle.thruster_levels[rank],
@@ -973,8 +1338,39 @@ impl PhysicsWorld {
             || snapshot.thrusters.len() != vehicle.desc.thrusters.len()
             || snapshot.tracks.len() != vehicle.drives.len() - vehicle.wheels.len()
             || !legs::fits(vehicle.walker.as_ref(), snapshot.legs.as_ref())
+            || snapshot.surfaces.len() != vehicle.desc.foils.len()
+            || snapshot.envelopes.len() != vehicle.envelope_mounts.len()
         {
             return false;
+        }
+        // ADR-214 D7 : la température de chaque enveloppe, positive et bornée à son maximum pour l'air chaud ; la loi la
+        // relit au sous-pas suivant.
+        for (rank, (saved, desc)) in snapshot
+            .envelopes
+            .iter()
+            .zip(&vehicle.desc.envelopes)
+            .enumerate()
+        {
+            if saved.is_finite() && *saved > 0.0 {
+                vehicle.temperatures[rank] = if desc.kind == envelope_kind::HOT_AIR {
+                    saved.min(desc.max_temperature)
+                } else {
+                    *saved
+                };
+            }
+        }
+        // ADR-214 D4 : le braquage de chaque surface, borné à son maximum ; la loi le relit au sous-pas suivant.
+        for (rank, (saved, foil)) in snapshot
+            .surfaces
+            .iter()
+            .zip(&vehicle.desc.foils)
+            .enumerate()
+        {
+            vehicle.deflections[rank] = if saved.is_finite() {
+                saved.clamp(-foil.max_deflection, foil.max_deflection)
+            } else {
+                0.0
+            };
         }
         // ADR-219 D8 : les pattes, aux poses des corps déjà restaurées.
         if let (Some(walker), Some(saved)) = (&mut vehicle.walker, &snapshot.legs) {
@@ -1099,6 +1495,63 @@ impl PhysicsWorld {
         reports
     }
 
+    /// L'état de chaque surface à incidence de chaque véhicule éveillé, pour Java (ADR-214 D4) : son braquage, et ce que
+    /// la loi a rendu au dernier sous-pas (incidence, portance, décrochage).
+    #[must_use]
+    pub fn surface_reports(&self) -> Vec<SurfaceReport> {
+        let mut reports = Vec::new();
+        for vehicle in self.vehicles.iter().filter(|v| !self.vehicle_asleep(v)) {
+            for (rank, &(body, index)) in vehicle.surface_mounts.iter().enumerate() {
+                let reading = self
+                    .aero
+                    .get(&BodyId::from_handle(body))
+                    .and_then(|profile| profile.lift_surfaces.get(index))
+                    .map_or(FoilReading::default(), |surface| surface.reading);
+                reports.push(SurfaceReport {
+                    handle: vehicle.assembly,
+                    index: u16::try_from(rank).unwrap_or(u16::MAX),
+                    flags: if reading.stalled {
+                        surface_report_flags::STALLED
+                    } else {
+                        0
+                    },
+                    deflection: vehicle.deflections[rank],
+                    alpha: reading.alpha,
+                    lift: reading.lift,
+                });
+            }
+        }
+        reports
+    }
+
+    /// L'état de chaque enveloppe de chaque véhicule éveillé, pour Java (ADR-214 D7) : la température de son gaz, et la
+    /// poussée que la loi a rendue au dernier sous-pas.
+    #[must_use]
+    pub fn envelope_reports(&self) -> Vec<EnvelopeReport> {
+        let mut reports = Vec::new();
+        for vehicle in self.vehicles.iter().filter(|v| !self.vehicle_asleep(v)) {
+            for (rank, &(body, index)) in vehicle.envelope_mounts.iter().enumerate() {
+                let reading = self
+                    .aero
+                    .get(&BodyId::from_handle(body))
+                    .and_then(|profile| profile.envelopes.get(index))
+                    .map_or(EnvelopeReading::default(), |envelope| envelope.reading);
+                reports.push(EnvelopeReport {
+                    handle: vehicle.assembly,
+                    index: u16::try_from(rank).unwrap_or(u16::MAX),
+                    flags: if reading.in_fluid {
+                        envelope_report_flags::IN_FLUID
+                    } else {
+                        0
+                    },
+                    temperature: vehicle.temperatures[rank],
+                    lift: reading.lift,
+                });
+            }
+        }
+        reports
+    }
+
     /// Arrête les roues d'un véhicule qu'on fige (ADR-183 D3) ; le moteur, la boîte et les réserves restent.
     pub(super) fn still_vehicle(&mut self, assembly: Handle) {
         for vehicle in &mut self.vehicles {
@@ -1210,10 +1663,16 @@ impl PhysicsWorld {
                         || (spec.flags & thruster_flags::COMMANDED != 0
                             && vehicle.thruster_commands[rank] != 0.0)
                 });
+            // ADR-214 D4 : une gouverne qui n'a pas rejoint sa commande le tient éveillé.
+            let steering = !vehicle.desc.foils.is_empty() && self.steer_surfaces(vehicle, dt);
+            // ADR-214 D7 : un brûleur qui chauffe, ou un air chaud qui n'a pas rejoint l'air, le tient éveillé.
+            let heating = !vehicle.envelope_mounts.is_empty() && self.heat_envelopes(vehicle, dt);
             if (vehicle.driver && vehicle.input.moves())
                 || driven
                 || charging
                 || thrusting
+                || steering
+                || heating
                 || vehicle.engine.cranking()
                 // ADR-219 D3 : un marcheur qui n'a pas fini son pas reste éveillé.
                 || vehicle.walker.as_ref().is_some_and(legs::Walker::busy)

@@ -1020,7 +1020,9 @@ final class VehicleSpec {
                 + RAIL_HEADER_BYTES
                 + (object(rail(root), "powered_rail") != null ? RAIL_POWERED_BYTES : 0)
                 + count(rail(root), "bogies") * RAIL_BOGIE_BYTES
-                + legsSize(legs(root));
+                + legsSize(legs(root))
+                + Foils.size(root)
+                + Envelopes.size(root);
     }
 
     /** {@return les rails que la definition déclare (ADR-218 D3), {@code null} sans} */
@@ -1218,6 +1220,10 @@ final class VehicleSpec {
         if (legs != null) {
             writeLegs(legs, references, out);
         }
+        // ADR-214 D4 : le profil de chaque surface à incidence, en fin de section (DEFN 11).
+        Foils.write(root, out);
+        // ADR-214 D7 : les enveloppes plus légères que l'air, après les profils (DEFN 11).
+        Envelopes.write(root, references, out);
     }
 
     /**
@@ -1450,6 +1456,19 @@ final class VehicleSpec {
         for (JsonObject thruster : thrusters(root)) {
             out.add(new Tuning.Parameter(Parameters.thrusterMaxThrust(string(thruster, "name")), "N",
                     number(thruster, "max_thrust", 0f), new Parameters.Range(0, false, 1e7, true), Tuning.unbounded()));
+        }
+        // ADR-214 D4, CAP-96 : la portance et la traînée de chaque surface à incidence, des facteurs dans [0 ; 4], 1 à la
+        // fiche, dans l'ordre de la definition.
+        // ADR-214 D7, CAP-03 : le volume de chaque enveloppe, en m³, celui de la fiche, dans [0 ; 10⁶].
+        for (Envelopes.Envelope envelope : Envelopes.of(root)) {
+            out.add(new Tuning.Parameter(Parameters.envelopeVolume(envelope.name()), "m³", (float) envelope.volume(),
+                    new Parameters.Range(0, false, Envelopes.MAX_VOLUME, true), Tuning.unbounded()));
+        }
+        for (String surface : Foils.names(root)) {
+            out.add(new Tuning.Parameter(Parameters.surfaceLift(surface), "×", 1,
+                    new Parameters.Range(0, true, Foils.MAX_SCALE, true), Tuning.unbounded()));
+            out.add(new Tuning.Parameter(Parameters.surfaceDrag(surface), "×", 1,
+                    new Parameters.Range(0, true, Foils.MAX_SCALE, true), Tuning.unbounded()));
         }
         JsonObject aero = object(root, "aero");
         // ADR-204 D1 : sans roue, ni frein, ni pneu, ni suspension, ni braquage, ni appui sur un essieu ; la traînée reste.

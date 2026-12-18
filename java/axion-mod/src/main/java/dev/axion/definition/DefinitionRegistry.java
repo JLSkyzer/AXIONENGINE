@@ -117,8 +117,10 @@ public final class DefinitionRegistry {
     public static final int SCHEMA_SEVENTEEN = 17;
 
     /**
-     * Schéma 18 (ADR-213, chantier 6 de M5b) : l'eau, {@code water} (flotteurs, traînée et amortissement), et l'échelle
-     * de gravité, {@code physics.gravity_scale} et {@code bodies[].gravity_scale}.
+     * Schéma 18 (ADR-213 et ADR-214 D4, chantiers 6 et 7 de M5b) : l'eau, {@code water} (flotteurs, traînée et
+     * amortissement), l'échelle de gravité, {@code physics.gravity_scale} et {@code bodies[].gravity_scale}, et les
+     * surfaces portantes à incidence, {@code aero.surfaces[]} nommées avec leur profil ({@code foil}) et leur gouverne
+     * ({@code control}), et les sources {@code surface.*}.
      */
     public static final int SCHEMA_EIGHTEEN = 18;
 

@@ -29,6 +29,9 @@ Definition of Done (PARTIE 37.3).
   couperait un pas en vol attend ; une allure plus lente attend que le corps ait ralenti ; à l'arrêt, un pied déjà chez
   lui ne refait pas de pas (ADR-219, amendement A151).
 - Les passagers du quadrupède et du bipède d'exemple sont assis sur le tronc, et non plus 0,35 bloc au-dessus.
+- L'avion d'exemple `axion:example/plane` décolle, vole et se pose au clavier : ses ailes ont une collision, qui
+  leur rend leur inertie de roulis, et son centre de masse, ses patins (`axion:ski`, nouveau matériau), ses
+  gouvernes et son hélice sont réglés sur un vol d'essai (ADR-214, précision « l'avion d'exemple calibré »).
 - Le pilote de la moto d'exemple enfourche sa selle : vu de dos, une jambe sortait à l'horizontale sur le côté. Les
   jambes de `ride` descendent vers l'avant de part et d'autre de la selle et ne suivent plus le buste penché ; la moto
   pose son pilote sur la selle et non 0,33 bloc au-dessus. Tout occupant est dessiné face à l'avant de son siège :
@@ -74,6 +77,23 @@ Definition of Done (PARTIE 37.3).
   amendement A119, R-614).
 
 ### Ajoute
+
+- Plus léger que l'air (schéma 18, ADR-214 D7, amendement A159, CAP-63) : un véhicule déclare jusqu'à seize
+  `envelopes`, chacune à un node, d'un volume et d'un gaz porteur (`gas_density`) ou d'air chaud (`hot_air` : une source
+  commande le brûleur, `heat`, `cooling`, `max_temperature`). La poussée `(ρ_air − ρ_gaz)·V·|g|`, opposée à la gravité,
+  s'applique au node, dans l'air de son altitude et des zones ; un ballon à gaz monte jusqu'à l'altitude où elle égale
+  son poids, une montgolfière monte au brûleur et redescend sans lui ; dans l'eau, une enveloppe ne porte plus dans l'air.
+  Paramètre d'instance `envelope.<nom>.volume`, sources `envelope.<nom>.temperature | lift`, `rename.envelopes`, nouvel
+  exemple `axion:example/balloon`, section « Plus léger que l'air » du guide « Faire voler un engin ». Aux numéros
+  prolongés : `DEFN` 11, opcode `SET_ENVELOPES` (60), bloc d'état 12, `SIM_OUT` 18, ABI 66.
+- Les surfaces portantes suivent l'incidence (schéma 18, ADR-214 D4, amendement A158) : chaque surface est nommée,
+  porte selon son profil — ses paramètres (`cl_alpha`, `alpha_zero`, `stall_angle`, `cd0`, `induced_drag`) ou une
+  table — et décroche ; une surface symétrique ne porte rien à incidence nulle ; portance et traînée s'appliquent au
+  point de la surface, dans l'air à son altitude ou dans l'eau qui la couvre. Une gouverne (`control`) se braque par le
+  tangage, le roulis ou le lacet du pilote, ou par une source, à sa vitesse et jusqu'à son maximum. Paramètres
+  d'instance `surface.<nom>.lift` et `.drag`, sources `surface.<nom>.deflection | alpha | lift | stalled`, nouvel
+  exemple `axion:example/plane`, nouveau guide « Faire voler un engin ». `DEFN` 11, opcode `SET_SURFACES`, bloc
+  d'état 12, `SIM_OUT` 18, ABI 66.
 
 L'eau, tranche 4 d'ADR-213 : les ballasts, les sources de l'eau, le siège étanche (amendement A154, CAP-18, CAP-62) :
 

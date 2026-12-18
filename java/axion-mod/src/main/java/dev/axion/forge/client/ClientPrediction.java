@@ -147,6 +147,12 @@ public final class ClientPrediction {
 
     /** La dernière commande des propulseurs liés à une source envoyée au monde prédit (ADR-204 D2), {@code null} sans. */
     private static float[] sentThrusters;
+
+    /** Ce que le monde prédit a reçu des surfaces à incidence du véhicule ({@code SET_SURFACES}, ADR-214 D4). */
+    private static float[] sentSurfaces;
+
+    /** Ce que le monde prédit a reçu des enveloppes du véhicule ({@code SET_ENVELOPES}, ADR-214 D7). */
+    private static float[] sentEnvelopes;
     /** Vrai après une restauration : le natif tient les couples du serveur, les prochains partent quoi qu'ils vaillent. */
     private static boolean torquesUnknown;
     /**
@@ -604,6 +610,8 @@ public final class ClientPrediction {
         settled = null;
         sentTorques = null;
         sentThrusters = null;
+        sentSurfaces = null;
+        sentEnvelopes = null;
         torquesUnknown = false;
     }
 
@@ -1136,6 +1144,8 @@ public final class ClientPrediction {
         surfaces.clear();
         sentTorques = null;
         sentThrusters = null;
+        sentSurfaces = null;
+        sentEnvelopes = null;
         irreconcilable = false;
         lastStep = null;
         lastRoot = null;
@@ -1276,6 +1286,12 @@ public final class ClientPrediction {
                         PredictedWorld.GENERATION), dev.axion.render.Motion.balanceDeclared(definition.root()))
                 // ADR-218 D10 : les bogies du pas prédit, comme au serveur.
                 .withBogies(dev.axion.net.PredictedStates.bogieReports(resultBefore, world.handle(),
+                        PredictedWorld.GENERATION))
+                // ADR-214 D4 : les surfaces à incidence du pas prédit, comme au serveur.
+                .withSurfaces(dev.axion.net.PredictedStates.surfaceReports(resultBefore, world.handle(),
+                        PredictedWorld.GENERATION))
+                // ADR-214 D7 : les enveloppes du pas prédit, comme au serveur.
+                .withEnvelopes(dev.axion.net.PredictedStates.envelopeReports(resultBefore, world.handle(),
                         PredictedWorld.GENERATION));
     }
 
@@ -1293,7 +1309,8 @@ public final class ClientPrediction {
             return out;
         }
         List<dev.axion.definition.VehicleExtensions.Controller> attached = vehicle.runnableControllers();
-        if (attached.isEmpty() && sentTorques == null && !torquesUnknown && !vehicle.commandsThrusters()) {
+        if (attached.isEmpty() && sentTorques == null && !torquesUnknown && !vehicle.commandsThrusters()
+                && vehicle.surfaceNames().isEmpty() && vehicle.envelopeNames().isEmpty()) {
             table.control(List.of());
             return out;
         }
@@ -1348,6 +1365,18 @@ public final class ClientPrediction {
         if (commands != null && (torquesUnknown || !java.util.Arrays.equals(sentThrusters, commands))) {
             out.setThrusters(world.handle(), PredictedWorld.GENERATION, commands, null);
             sentThrusters = commands;
+        }
+        // ADR-214 D4 : la commande et les facteurs de chaque surface à incidence, comme au serveur.
+        float[] surfaces = vehicle.surfaceEntries(view::source, table);
+        if (surfaces != null && (torquesUnknown || !java.util.Arrays.equals(sentSurfaces, surfaces))) {
+            out.setSurfaces(world.handle(), PredictedWorld.GENERATION, surfaces);
+            sentSurfaces = surfaces;
+        }
+        // ADR-214 D7 : la commande du brûleur et le volume de chaque enveloppe, comme au serveur.
+        float[] envelopes = vehicle.envelopeEntries(view::source, table);
+        if (envelopes != null && (torquesUnknown || !java.util.Arrays.equals(sentEnvelopes, envelopes))) {
+            out.setEnvelopes(world.handle(), PredictedWorld.GENERATION, envelopes);
+            sentEnvelopes = envelopes;
         }
         torquesUnknown = false;
         return out;

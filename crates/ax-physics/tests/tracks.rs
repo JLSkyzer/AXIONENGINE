@@ -111,6 +111,8 @@ fn engin() -> VehicleDesc {
         balance: None,
         rail: None,
         legs: None,
+        foils: Vec::new(),
+        envelopes: Vec::new(),
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 9000.0,
@@ -586,7 +588,11 @@ fn adr217_d3_la_vitesse_des_bandes_passe_le_bloc_d_etat() {
         bogies: Vec::new(),
     };
     let bloc = etat.encode();
-    assert_eq!(u16::from_le_bytes([bloc[0], bloc[1]]), 11, "version 11");
+    assert_eq!(
+        u16::from_le_bytes([bloc[0], bloc[1]]),
+        ax_physics::state::STATE_VERSION,
+        "la version du bloc"
+    );
     assert_eq!(ax_physics::state::AssemblyState::decode(&bloc), Ok(etat));
     let mut arrete = instantane.clone();
     arrete.tracks = vec![0.0, 0.0];

@@ -72,4 +72,22 @@ public interface SimStateSink {
      * @param legs les pattes, dans l'ordre du natif
      */
     default void applyLegs(long tick, List<LegReport> legs) {}
+
+    /**
+     * Reçoit l'état des surfaces à incidence des véhicules éveillés au tick donné (ADR-214 D4), <strong>avant</strong>
+     * {@link #applyStates}. Par défaut, rien.
+     *
+     * @param tick tick serveur du collect
+     * @param surfaces les surfaces, dans l'ordre du natif
+     */
+    default void applySurfaces(long tick, List<SurfaceReport> surfaces) {}
+
+    /**
+     * Reçoit l'état des enveloppes plus légères que l'air des véhicules éveillés au tick donné (ADR-214 D7),
+     * <strong>avant</strong> {@link #applyStates}. Par défaut, rien.
+     *
+     * @param tick tick serveur du collect
+     * @param envelopes les enveloppes, dans l'ordre du natif
+     */
+    default void applyEnvelopes(long tick, List<EnvelopeReport> envelopes) {}
 }

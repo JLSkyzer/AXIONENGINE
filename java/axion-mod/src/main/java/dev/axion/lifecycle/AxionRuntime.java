@@ -687,6 +687,14 @@ public final class AxionRuntime {
             if (!result.legs().isEmpty()) {
                 stateSink.applyLegs(tick, result.legs());
             }
+            // ADR-214 D4 : les surfaces à incidence, avant les états, comme les bogies.
+            if (!result.surfaces().isEmpty()) {
+                stateSink.applySurfaces(tick, result.surfaces());
+            }
+            // ADR-214 D7 : les enveloppes, avant les états, comme les surfaces.
+            if (!result.envelopes().isEmpty()) {
+                stateSink.applyEnvelopes(tick, result.envelopes());
+            }
             stateSink.applyStates(
                     tick, result.bodies(), result.bounds(), result.joints(), result.wheels(), result.vehicles());
             if (!result.states().isEmpty()) {

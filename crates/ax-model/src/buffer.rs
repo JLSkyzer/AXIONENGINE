@@ -157,7 +157,8 @@ impl BufferKind {
     /// comment lire ce qui suit. Elle change avec la disposition de la charge,
     /// et le lecteur refuse une version qu'il ne connaît pas (R-262, R-491).
     ///
-    /// - `SIM_OUT` = 17 (ADR-218 D10 : la section des bogies, `BogieReport[n]`, après les environnements des corps, puis
+    /// - `SIM_OUT` = 18 (ADR-214 D4 : la section des surfaces à incidence, `SurfaceReport[n]`, après celle des pattes ;
+    ///   17 depuis ADR-218 D10 : la section des bogies, `BogieReport[n]`, après les environnements des corps, puis
     ///   ADR-219 : la section `LegReport` des pattes des marcheurs ; 16
     ///   depuis ADR-216 : `JointState` passe à 40 octets, avec la position du moteur commandé ; 15 depuis
     ///   ADR-207 D5 : la charge est celle du schéma 14, mais le dernier champ de chaque `BodyEnvironment`,
@@ -196,7 +197,7 @@ impl BufferKind {
     pub const fn schema_version(self) -> u32 {
         match self {
             BufferKind::Debug | BufferKind::RenderDebug => 2,
-            BufferKind::SimOut => 17,
+            BufferKind::SimOut => 18,
             BufferKind::RenderIn => 4,
             BufferKind::RenderOut => 4,
             BufferKind::AssetOut => 1,
@@ -557,7 +558,7 @@ mod tests {
                 BufferKind::RenderOut => 4,
                 BufferKind::RenderIn => 4,
                 BufferKind::Debug | BufferKind::RenderDebug => 2,
-                BufferKind::SimOut => 17,
+                BufferKind::SimOut => 18,
                 BufferKind::AssetOut => 1,
                 _ => 0,
             };

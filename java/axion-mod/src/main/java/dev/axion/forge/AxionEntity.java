@@ -3195,7 +3195,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                         .withBalance(vehicleReport,
                         document() != null && dev.axion.render.Motion.balanceDeclared(document().root()))
                         .withLoads(announcedLoadMasses())
-                        .withBogies(bogieReports())),
+                        .withBogies(bogieReports())
+                        .withSurfaces(surfaceReports())
+                        .withEnvelopes(envelopeReports())),
                         java.util.Map.of())
                 .withGazes(gazes());
     }
@@ -5298,6 +5300,199 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             thrusterSources = definition == null ? List.of() : dev.axion.definition.Thrusters.commands(definition.root());
         }
         return thrusterSources;
+    }
+
+    /** Les surfaces à incidence de la definition retenue, mises en cache avec elle (ADR-214 D4). */
+    private List<String> surfaceNames = List.of();
+    private List<String> surfaceSources = List.of();
+    private Definition surfacesOf;
+
+    /** Le dernier rapport du natif sur chaque surface à incidence, au rang de la definition (ADR-214 D4) ; vide sans. */
+    private dev.axion.physics.SurfaceReport[] surfaceReports = new dev.axion.physics.SurfaceReport[0];
+
+    /** {@return le nom de chaque surface à incidence, dans l'ordre de sa definition ; vide sans (ADR-214 D4)} */
+    public List<String> surfaceNames() {
+        cacheSurfaces();
+        return surfaceNames;
+    }
+
+    private void cacheSurfaces() {
+        Definition definition = document();
+        if (definition != surfacesOf) {
+            surfacesOf = definition;
+            surfaceNames = definition == null ? List.of() : dev.axion.definition.Foils.names(definition.root());
+            surfaceSources = definition == null ? List.of() : dev.axion.definition.Foils.commands(definition.root());
+            surfaceReports = new dev.axion.physics.SurfaceReport[0];
+        }
+    }
+
+    /**
+     * {@return pour chaque surface à incidence, dans l'ordre de sa definition, sa commande et ses facteurs d'instance,
+     * trois nombres à la suite ({@code SET_SURFACES}, ADR-214 D4) ; {@code null} sans surface} La commande d'une surface
+     * liée à une source est lue par {@code sources} au début du tick et bornée à [−1, 1], 0 pour les autres ; une source
+     * qui ne se lit pas, ou une valeur non finie, compte pour zéro. Les facteurs sont {@code surface.<n>.lift} et
+     * {@code .drag} de {@code parameters}, 1 sans table. Le serveur et le client qui prédit la lisent de même.
+     *
+     * @param sources la lecture des sources de l'instant
+     * @param parameters les paramètres de l'instance, ou {@code null}
+     */
+    public float[] surfaceEntries(java.util.function.ToDoubleFunction<String> sources,
+            dev.axion.entity.AssemblyParameters parameters) {
+        cacheSurfaces();
+        if (surfaceNames.isEmpty()) {
+            return null;
+        }
+        List<String> factors = new java.util.ArrayList<>(surfaceNames.size() * 2);
+        for (String name : surfaceNames) {
+            factors.add(dev.axion.api.assembly.Parameters.surfaceLift(name));
+            factors.add(dev.axion.api.assembly.Parameters.surfaceDrag(name));
+        }
+        float[] tuned = parameters == null ? null : parameters.fields(factors);
+        float[] entries = new float[surfaceNames.size() * 3];
+        for (int rank = 0; rank < surfaceNames.size(); rank++) {
+            String source = surfaceSources.get(rank);
+            double value = 0.0;
+            if (source != null) {
+                try {
+                    value = sources.applyAsDouble(source);
+                } catch (IllegalArgumentException | IllegalStateException unreadable) {
+                    value = 0.0;
+                }
+            }
+            entries[rank * 3] = Double.isFinite(value) ? (float) Math.max(-1.0, Math.min(1.0, value)) : 0f;
+            entries[rank * 3 + 1] = tuned == null || Float.isNaN(tuned[rank * 2]) ? 1f : tuned[rank * 2];
+            entries[rank * 3 + 2] = tuned == null || Float.isNaN(tuned[rank * 2 + 1]) ? 1f : tuned[rank * 2 + 1];
+        }
+        return entries;
+    }
+
+    /**
+     * Retient ce que le natif a rapporté d'une surface à incidence (serveur, thread autoritatif, ADR-214 D4).
+     *
+     * @param report le rapport
+     */
+    void setSurfaceState(dev.axion.physics.SurfaceReport report) {
+        AuthoritativeThread.require();
+        cacheSurfaces();
+        int index = report.index();
+        if (index < 0 || index >= surfaceNames.size()) {
+            return;
+        }
+        if (index >= surfaceReports.length) {
+            surfaceReports = java.util.Arrays.copyOf(surfaceReports, surfaceNames.size());
+        }
+        surfaceReports[index] = report;
+    }
+
+    /** {@return le dernier rapport du natif sur chaque surface à incidence, au rang de la definition ; un rang sans est nul} */
+    public List<dev.axion.physics.SurfaceReport> surfaceReports() {
+        return java.util.Collections.unmodifiableList(java.util.Arrays.asList(surfaceReports.clone()));
+    }
+
+    /** Les enveloppes plus légères que l'air de la definition retenue, mises en cache avec elle (ADR-214 D7). */
+    private List<String> envelopeNames = List.of();
+    private List<String> envelopeSources = List.of();
+    private double[] envelopeVolumes = new double[0];
+    private Definition envelopesOf;
+
+    /** Le dernier rapport du natif sur chaque enveloppe, au rang de la definition (ADR-214 D7) ; vide sans. */
+    private dev.axion.physics.EnvelopeReport[] envelopeReports = new dev.axion.physics.EnvelopeReport[0];
+
+    /** {@return le nom de chaque enveloppe plus légère que l'air, dans l'ordre de sa definition ; vide sans (ADR-214 D7)} */
+    public List<String> envelopeNames() {
+        cacheEnvelopes();
+        return envelopeNames;
+    }
+
+    private void cacheEnvelopes() {
+        Definition definition = document();
+        if (definition != envelopesOf) {
+            envelopesOf = definition;
+            envelopeNames = definition == null ? List.of() : dev.axion.definition.Envelopes.names(definition.root());
+            envelopeSources = definition == null ? List.of()
+                    : dev.axion.definition.Envelopes.commands(definition.root());
+            envelopeVolumes = definition == null ? new double[0]
+                    : dev.axion.definition.Envelopes.volumes(definition.root());
+            envelopeReports = new dev.axion.physics.EnvelopeReport[0];
+        }
+    }
+
+    /**
+     * {@return pour chaque enveloppe, dans l'ordre de sa definition, la commande de son brûleur et son volume effectif,
+     * deux nombres à la suite ({@code SET_ENVELOPES}, ADR-214 D7) ; {@code null} sans enveloppe} La commande d'un air
+     * chaud est lue par {@code sources} au début du tick et bornée à [0, 1], 0 pour un gaz porteur ; une source qui ne se
+     * lit pas, ou une valeur non finie, compte pour zéro. Le volume est {@code envelope.<n>.volume} de
+     * {@code parameters}, celui de la fiche sans table. Le serveur et le client qui prédit la lisent de même.
+     *
+     * @param sources la lecture des sources de l'instant
+     * @param parameters les paramètres de l'instance, ou {@code null}
+     */
+    public float[] envelopeEntries(java.util.function.ToDoubleFunction<String> sources,
+            dev.axion.entity.AssemblyParameters parameters) {
+        cacheEnvelopes();
+        if (envelopeNames.isEmpty()) {
+            return null;
+        }
+        List<String> volumes = new java.util.ArrayList<>(envelopeNames.size());
+        for (String name : envelopeNames) {
+            volumes.add(dev.axion.api.assembly.Parameters.envelopeVolume(name));
+        }
+        float[] tuned = parameters == null ? null : parameters.fields(volumes);
+        float[] entries = new float[envelopeNames.size() * 2];
+        for (int rank = 0; rank < envelopeNames.size(); rank++) {
+            String source = envelopeSources.get(rank);
+            double value = 0.0;
+            if (source != null) {
+                try {
+                    value = sources.applyAsDouble(source);
+                } catch (IllegalArgumentException | IllegalStateException unreadable) {
+                    value = 0.0;
+                }
+            }
+            entries[rank * 2] = Double.isFinite(value) ? (float) Math.max(0.0, Math.min(1.0, value)) : 0f;
+            entries[rank * 2 + 1] = tuned == null || Float.isNaN(tuned[rank])
+                    ? (float) envelopeVolumes[rank] : tuned[rank];
+        }
+        return entries;
+    }
+
+    /**
+     * {@return les entrées {@code SET_ENVELOPES} de la fiche : brûleurs éteints, volumes déclarés ; {@code null} sans
+     * enveloppe} Le natif naît avec elles (ADR-214 D7).
+     */
+    public float[] envelopeRest() {
+        cacheEnvelopes();
+        if (envelopeNames.isEmpty()) {
+            return null;
+        }
+        float[] rest = new float[envelopeNames.size() * 2];
+        for (int rank = 0; rank < envelopeNames.size(); rank++) {
+            rest[rank * 2 + 1] = (float) envelopeVolumes[rank];
+        }
+        return rest;
+    }
+
+    /**
+     * Retient ce que le natif a rapporté d'une enveloppe (serveur, thread autoritatif, ADR-214 D7).
+     *
+     * @param report le rapport
+     */
+    void setEnvelopeState(dev.axion.physics.EnvelopeReport report) {
+        AuthoritativeThread.require();
+        cacheEnvelopes();
+        int index = report.index();
+        if (index < 0 || index >= envelopeNames.size()) {
+            return;
+        }
+        if (index >= envelopeReports.length) {
+            envelopeReports = java.util.Arrays.copyOf(envelopeReports, envelopeNames.size());
+        }
+        envelopeReports[index] = report;
+    }
+
+    /** {@return le dernier rapport du natif sur chaque enveloppe, au rang de la definition ; un rang sans est nul} */
+    public List<dev.axion.physics.EnvelopeReport> envelopeReports() {
+        return java.util.Collections.unmodifiableList(java.util.Arrays.asList(envelopeReports.clone()));
     }
 
     /** {@return vrai si sa definition lie au moins un propulseur à une source (ADR-204 D2)} */

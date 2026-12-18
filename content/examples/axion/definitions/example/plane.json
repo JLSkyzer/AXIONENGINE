@@ -1,0 +1,247 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/plane.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 320.0,
+    "center_of_mass": [
+      0.0,
+      0.6,
+      0.3
+    ],
+    "linear_damping": 0.0,
+    "angular_damping": 0.8,
+    "ccd": true,
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "avion",
+      "root_node": "fuselage"
+    }
+  ],
+  "parts": [
+    {
+      "name": "cellule",
+      "root_node": "fuselage",
+      "material": "axion:ski",
+      "health": 400.0,
+      "structural_capacity": 30000.0,
+      "mass": 320.0,
+      "flags": [
+        "structural"
+      ]
+    }
+  ],
+  "aero": {
+    "drag_coefficient": 0.5,
+    "frontal_area": 1.2,
+    "surfaces": [
+      {
+        "name": "aile_g",
+        "node": "aile_g",
+        "area": 4.3,
+        "foil": {
+          "cl_alpha": 5.5,
+          "alpha_zero": -2.0,
+          "stall_angle": 14.0,
+          "cd0": 0.015,
+          "induced_drag": 0.05
+        },
+        "control": {
+          "input": "roll",
+          "gain": 1.0,
+          "rate": 90.0,
+          "max_deflection": 8.0,
+          "effectiveness": 0.25
+        }
+      },
+      {
+        "name": "aile_d",
+        "node": "aile_d",
+        "area": 4.3,
+        "foil": {
+          "cl_alpha": 5.5,
+          "alpha_zero": -2.0,
+          "stall_angle": 14.0,
+          "cd0": 0.015,
+          "induced_drag": 0.05
+        },
+        "control": {
+          "input": "roll",
+          "gain": -1.0,
+          "rate": 90.0,
+          "max_deflection": 8.0,
+          "effectiveness": 0.25
+        }
+      },
+      {
+        "name": "profondeur",
+        "node": "profondeur",
+        "area": 1.7,
+        "foil": {
+          "cl_alpha": 4.5,
+          "alpha_zero": 0.5,
+          "stall_angle": 16.0,
+          "cd0": 0.015,
+          "induced_drag": 0.08
+        },
+        "control": {
+          "input": "pitch",
+          "gain": -1.0,
+          "rate": 60.0,
+          "max_deflection": 10.0,
+          "effectiveness": 0.5
+        }
+      },
+      {
+        "name": "derive",
+        "node": "derive",
+        "area": 0.6,
+        "foil": {
+          "cl_alpha": 4.0,
+          "stall_angle": 18.0,
+          "cd0": 0.015,
+          "induced_drag": 0.1
+        },
+        "control": {
+          "input": "yaw",
+          "gain": -1.0,
+          "rate": 80.0,
+          "max_deflection": 25.0,
+          "effectiveness": 0.5
+        }
+      }
+    ]
+  },
+  "propulsion": {
+    "thrusters": [
+      {
+        "name": "helice",
+        "node": "helice",
+        "drive": "direct",
+        "axis": [
+          0,
+          0,
+          -1
+        ],
+        "max_thrust": 1500.0,
+        "reverse": 0.4,
+        "response": 0.6
+      }
+    ]
+  },
+  "seats": [
+    {
+      "name": "pilote",
+      "node": "siege",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          1.2,
+          0.0,
+          0.0
+        ],
+        [
+          -1.2,
+          0.0,
+          0.0
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "brake",
+        "pitch",
+        "roll",
+        "yaw"
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "fuselage",
+      "action": "sit",
+      "seat": "pilote"
+    }
+  ],
+  "procedural": [
+    {
+      "node": "profondeur_vue",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "surface.profondeur.deflection",
+      "scale": 1.0
+    },
+    {
+      "node": "derive_vue",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "surface.derive.deflection",
+      "scale": 1.0
+    },
+    {
+      "node": "aile_g_vue",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "surface.aile_g.deflection",
+      "scale": 0.5
+    },
+    {
+      "node": "aile_d_vue",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "surface.aile_d.deflection",
+      "scale": 0.5
+    }
+  ],
+  "cameras": [
+    {
+      "name": "pilote",
+      "kind": "cockpit"
+    },
+    {
+      "name": "dehors",
+      "kind": "follow",
+      "distance": 9.0,
+      "height": 2.5
+    }
+  ],
+  "dashboard": {
+    "default": true,
+    "gauges": [
+      {
+        "name": "vitesse",
+        "kind": "bar",
+        "source": "body.airspeed",
+        "min": 0,
+        "max": 60,
+        "label": "axion.example.plane.vitesse",
+        "anchor": "bottom_left"
+      },
+      {
+        "name": "incidence",
+        "kind": "bar",
+        "source": "surface.aile_g.alpha",
+        "min": -0.3,
+        "max": 0.3,
+        "label": "axion.example.plane.incidence",
+        "anchor": "bottom"
+      },
+      {
+        "name": "decrochage",
+        "kind": "bar",
+        "source": "surface.aile_g.stalled",
+        "min": 0,
+        "max": 1,
+        "label": "axion.example.plane.decrochage",
+        "anchor": "bottom_right"
+      }
+    ]
+  }
+}

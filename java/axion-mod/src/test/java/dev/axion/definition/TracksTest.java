@@ -102,7 +102,7 @@ class TracksTest {
         DefinitionEncoder.Encoded encoded = DefinitionEncoder.encode(read(engin()), true,
                 CollisionGroupRegistry.empty(), name -> 7);
         ByteBuffer in = ByteBuffer.wrap(encoded.bytes()).order(ByteOrder.LITTLE_ENDIAN);
-        assertEquals(10, DefinitionEncoder.VERSION);
+        assertEquals(11, DefinitionEncoder.VERSION);
         assertEquals(DefinitionEncoder.VERSION, in.getShort(4));
         assertEquals(DefinitionEncoder.FLAG_VEHICLE | DefinitionEncoder.FLAG_TRACKS, in.getShort(6));
         int taille = Tracks.HEADER_BYTES + 2 * Tracks.TRACK_BYTES + 5 * Tracks.ROAD_WHEEL_BYTES;

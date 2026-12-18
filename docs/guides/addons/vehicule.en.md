@@ -646,7 +646,7 @@ Torques are **per wheel**, in N·m. The "front" brake applies to wheels ahead of
 |---|---|---|
 | `drag_coefficient`, `frontal_area` | 0, 0 | drag: `½ · 1.225 · Cd · S · v²` |
 | `downforce_front`, `downforce_rear` | 0, 0 | downforce per axle: `½ · 1.225 · k · v²` (`k` reads as a coefficient × area) |
-| `surfaces[]` | none | lifting surfaces: `node`, `area` (> 0), `cl`, `cd`; the normal is the node's `+Y` |
+| `surfaces[]` | none | lifting surfaces: `node`, `area` (> 0), `cl`, `cd`; the normal is the node's `+Y`. In schema 18, each surface is named and follows the angle of attack, with its profile and control surface: see [Making a craft fly](voler.md) |
 
 **Its top speed** (schema 16, [ADR-211](../../decisions/ADR-211.md)): `"physics": { "max_speed": 680 }`, in m/s; without
 it, 300 m/s. Also declare what your craft is, `"category": { "type": "air", "subtype": "jet" }`: free words (`land`,

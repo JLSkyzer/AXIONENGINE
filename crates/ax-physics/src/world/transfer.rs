@@ -635,6 +635,7 @@ mod tests {
             AeroProfile {
                 drag_cd_a: 1.5,
                 lift_surfaces: Vec::new(),
+                envelopes: Vec::new(),
             },
         );
         d.sleep_state.insert(b, true);

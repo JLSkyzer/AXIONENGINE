@@ -31,7 +31,8 @@ use crate::debug::{
     NORMAL_LENGTH,
 };
 use crate::forces::{
-    AirEnvironment, AirField, FluidEnvironment, FluidVolume, Gusts, LiftSurface, ENV_TICK_SECONDS,
+    envelope_lift_at, AirEnvironment, AirField, Envelope, EnvelopeReading, FluidEnvironment,
+    FluidVolume, Foil, FoilReading, Gusts, LiftSurface, ENV_TICK_SECONDS,
 };
 use crate::groups::{CollisionGroups, ReservedGroup};
 use crate::materials::MaterialTable;
@@ -119,6 +120,8 @@ struct AeroProfile {
     drag_cd_a: f32,
     /// Surfaces portantes déclarées (§10.6, R-1000).
     lift_surfaces: Vec<LiftSurface>,
+    /// Enveloppes plus légères que l'air (ADR-214 D7), posées par leur véhicule.
+    envelopes: Vec<Envelope>,
 }
 
 /// Moitié de la plus petite étendue d'une forme, dans son repère (fiche 5.23) ; pour
@@ -154,6 +157,10 @@ struct BodyForcePlan {
     at_points: Vec<(Vec3, Vec3)>,
     /// Couple pur, au repère du monde (ADR-213 D1 : celui que la forme des cellules doit à l'orientation).
     torque: Vec3,
+    /// Ce que chaque surface à incidence a rendu, par rang dans le profil, quand cela a changé (ADR-214 D4).
+    readings: Vec<(usize, FoilReading)>,
+    /// Ce que chaque enveloppe a rendu, par rang dans le profil, quand cela a changé (ADR-214 D7).
+    envelope_readings: Vec<(usize, EnvelopeReading)>,
 }
 
 /// Identité d'un corps pour les événements (§10.7) : à quelle assembly et quel
@@ -849,6 +856,10 @@ pub struct BodyReports {
     pub bogies: Vec<ax_model::dm::vehicle::BogieReport>,
     /// La pose de chaque patte des marcheurs éveillés (ADR-219 D5).
     pub legs: Vec<ax_model::dm::vehicle::LegReport>,
+    /// Les surfaces à incidence des véhicules éveillés, après les pattes dans `SIM_OUT` (ADR-214 D4, schéma 18).
+    pub surfaces: Vec<ax_model::dm::vehicle::SurfaceReport>,
+    /// Les enveloppes des véhicules éveillés, après les surfaces dans `SIM_OUT` (ADR-214 D7, schéma 18 prolongé).
+    pub envelopes: Vec<ax_model::dm::vehicle::EnvelopeReport>,
 }
 
 impl BodyReports {
@@ -866,6 +877,8 @@ impl BodyReports {
         self.environments.append(&mut other.environments);
         self.bogies.append(&mut other.bogies);
         self.legs.append(&mut other.legs);
+        self.surfaces.append(&mut other.surfaces);
+        self.envelopes.append(&mut other.envelopes);
     }
 }
 
@@ -2690,6 +2703,8 @@ impl PhysicsWorld {
                 let mut central = Vec3::ZERO;
                 let mut at_points = Vec::new();
                 let mut torque = Vec3::ZERO;
+                let mut readings = Vec::new();
+                let mut envelope_readings = Vec::new();
                 if let Some(profile) = profile {
                     let center = body.mass_properties().world_com;
                     // L'air ne traîne que la part sèche (ADR-213 D2) ; hors de l'eau, la traînée d'avant au bit près.
@@ -2704,15 +2719,71 @@ impl PhysicsWorld {
                         field.density_at(center),
                     );
                     let pose = body.position();
-                    at_points.extend(profile.lift_surfaces.iter().filter_map(|surface| {
-                        lift_force(
-                            body,
-                            pose,
-                            surface,
-                            |point| field.wind_at(point),
-                            |point| field.density_at(point),
-                        )
-                    }));
+                    for (rank, surface) in profile.lift_surfaces.iter().enumerate() {
+                        match &surface.foil {
+                            // ADR-214 D4 : la loi à incidence, dans le milieu où est le point.
+                            Some(foil) => {
+                                let (forces, reading) =
+                                    foil_force(body, pose, surface, foil, |point| {
+                                        // Dans un fluide, l'eau immobile d'ADR-213 (Q4) ; sinon l'air, vent compris.
+                                        match fluid_density_at(
+                                            point,
+                                            &flat_fluid,
+                                            origin_y,
+                                            fluid_volumes,
+                                        ) {
+                                            Some(density) => (Vec3::ZERO, density),
+                                            None => (field.wind_at(point), field.density_at(point)),
+                                        }
+                                    });
+                                at_points.extend(forces);
+                                if reading != surface.reading {
+                                    readings.push((rank, reading));
+                                }
+                            }
+                            None => at_points.extend(lift_force(
+                                body,
+                                pose,
+                                surface,
+                                |point| field.wind_at(point),
+                                |point| field.density_at(point),
+                            )),
+                        }
+                    }
+                    // ADR-214 D7 : chaque enveloppe porte au point de son node, dans l'air qui l'entoure ; dans un
+                    // fluide, elle ne porte plus dans l'air, et la flottaison des cellules (ADR-213 D1) prend le relais.
+                    for (rank, envelope) in profile.envelopes.iter().enumerate() {
+                        let point = pose.translation + pose.rotation * envelope.local_point;
+                        let reading =
+                            if fluid_density_at(point, &flat_fluid, origin_y, fluid_volumes)
+                                .is_some()
+                            {
+                                EnvelopeReading {
+                                    lift: 0.0,
+                                    in_fluid: true,
+                                }
+                            } else {
+                                let air = field.sample(point);
+                                let (force, lift) = envelope_lift_at(
+                                    air.air_density,
+                                    air.air_temperature,
+                                    envelope.gas_density,
+                                    envelope.temperature,
+                                    envelope.volume,
+                                    air.gravity,
+                                );
+                                if force != Vec3::ZERO {
+                                    at_points.push((force, point));
+                                }
+                                EnvelopeReading {
+                                    lift,
+                                    in_fluid: false,
+                                }
+                            };
+                        if reading != envelope.reading {
+                            envelope_readings.push((rank, reading));
+                        }
+                    }
                 }
                 // ADR-220 D1 : après la traînée, qu'elle ne remplace pas.
                 if zone_gravity {
@@ -2742,6 +2813,8 @@ impl PhysicsWorld {
                     central,
                     at_points,
                     torque,
+                    readings,
+                    envelope_readings,
                 })
             })
             .collect();
@@ -2753,6 +2826,24 @@ impl PhysicsWorld {
         // de l'eau : un cube au repos que l'eau gagnait tournait jusqu'au plafond de
         // `rapier` (47 rad/s) et traversait le terrain (CI de 6cdc2ec, 2026-10-12).
         for plan in plans {
+            if !plan.envelope_readings.is_empty() {
+                if let Some(profile) = self.aero.get_mut(&BodyId::from_handle(plan.handle)) {
+                    for (rank, reading) in &plan.envelope_readings {
+                        if let Some(envelope) = profile.envelopes.get_mut(*rank) {
+                            envelope.reading = *reading;
+                        }
+                    }
+                }
+            }
+            if !plan.readings.is_empty() {
+                if let Some(profile) = self.aero.get_mut(&BodyId::from_handle(plan.handle)) {
+                    for (rank, reading) in &plan.readings {
+                        if let Some(surface) = profile.lift_surfaces.get_mut(*rank) {
+                            surface.reading = *reading;
+                        }
+                    }
+                }
+            }
             if let Some(body) = self.inner.bodies.get_mut(plan.handle) {
                 body.reset_forces(false);
                 body.reset_torques(false);
@@ -3942,6 +4033,8 @@ impl PhysicsWorld {
         reports.thrusters = self.thruster_reports();
         reports.bogies = self.bogie_reports();
         reports.legs = self.leg_reports();
+        reports.surfaces = self.surface_reports();
+        reports.envelopes = self.envelope_reports();
         reports
     }
 
@@ -4380,6 +4473,15 @@ impl PhysicsWorld {
             return;
         }
         self.aero.entry(id).or_default().lift_surfaces = surfaces;
+    }
+
+    /// Déclare les enveloppes plus légères que l'air d'un corps (ADR-214 D7) ; sans effet si le corps n'existe pas.
+    /// Remplace celles déclarées ; une liste vide les retire.
+    pub(crate) fn set_body_envelopes(&mut self, id: BodyId, envelopes: Vec<Envelope>) {
+        if self.inner.bodies.get(id.handle()).is_none() {
+            return;
+        }
+        self.aero.entry(id).or_default().envelopes = envelopes;
     }
 
     /// Relève les corps sujets à la gestion d'activité (R-612, R-613, ADR-123 §3) : les
@@ -5418,6 +5520,58 @@ fn lift_force(
     Some((direction * magnitude, world_point))
 }
 
+/// La loi à incidence d'une surface portante (ADR-214 D4, ADR-213 D5, CAP-17) : portance et traînée au point de la
+/// surface, et ce qu'elle a rendu (incidence, portance signée, décrochage).
+///
+/// `medium_at` rend, au point, la vitesse et la masse volumique du milieu : un fluide qui le couvre (immobile), sinon
+/// l'air (vent, rafale, zones). L'écoulement est la vitesse du point relative au milieu, privée de sa part le long
+/// de l'envergure (`corde × normale`). L'incidence `α = atan2(−v·n, v·c)` est positive quand l'écoulement vient du côté
+/// de la normale opposé (la surface avance « nez haut »), puis décalée de `efficacité · δ`. Portance
+/// `½·ρ·q²·A·cl(α)·facteur` selon `f × s` (perpendiculaire à l'écoulement `f`, côté normale pour `cl > 0`), traînée
+/// `½·ρ·q²·A·cd(α)·facteur` le long de `f`. Une surface immobile dans son milieu ne pousse rien et lit son incidence à
+/// zéro.
+fn foil_force(
+    body: &RigidBody,
+    pose: &RapierPose,
+    surface: &LiftSurface,
+    foil: &Foil,
+    medium_at: impl Fn(Vec3) -> (Vec3, f32),
+) -> (Option<(Vec3, Vec3)>, FoilReading) {
+    let world_point = pose.translation + pose.rotation * surface.local_point;
+    let (medium_velocity, density) = medium_at(world_point);
+    let (force, reading) = crate::forces::foil_force_at(
+        foil,
+        surface.area,
+        (pose.rotation * surface.local_normal).normalize_or_zero(),
+        (pose.rotation * foil.local_chord).normalize_or_zero(),
+        body.velocity_at_point(world_point) - medium_velocity,
+        density,
+    );
+    (force.map(|force| (force, world_point)), reading)
+}
+
+/// La masse volumique du fluide qui couvre un point du monde local (ADR-214 D4 : une surface immergée porte à la densité
+/// de son fluide), ou `None` hors de tout fluide : la surface plate d'abord, puis les volumes des sections, dans l'ordre
+/// de leurs clés.
+fn fluid_density_at(
+    point: Vec3,
+    flat: &Option<FluidEnvironment>,
+    origin_y: f64,
+    sections: &BTreeMap<[i32; 3], FluidSection>,
+) -> Option<f32> {
+    if let Some(fluid) = flat.filter(|fluid| fluid.density > 0.0) {
+        if f64::from(point.y) + origin_y < f64::from(fluid.surface_y) {
+            return Some(fluid.density);
+        }
+    }
+    sections
+        .values()
+        .filter(|section| point.cmpge(section.min).all() && point.cmple(section.max).all())
+        .flat_map(|section| section.volumes.iter())
+        .find(|volume| volume.density > 0.0 && volume.contains(point))
+        .map(|volume| volume.density)
+}
+
 /// Les volumes de fluide d'une section 16³ (C-38, R-642), avec la boîte qui les englobe.
 ///
 /// Une section d'eau en compte jusqu'à 4 096, un par bloc, et la verticale de chacune des
@@ -5814,5 +5968,209 @@ mod tests {
         assert_eq!(pair_key(a, b), pair_key(b, a));
         assert_ne!(pair_key(a, b), pair_key(c, b));
         assert_eq!(pair_key(a, b), ((1 << 32) | 3, (2 << 32) | 1));
+    }
+
+    /// Un profil symétrique : cl = 2π·α jusqu'à ±0,26 rad, puis une chute ; cd = 0,02 au centre.
+    fn profil_symetrique() -> Foil {
+        let pi = std::f32::consts::PI;
+        Foil {
+            local_chord: Vec3::NEG_Z,
+            table: vec![
+                [-pi, 0.0, 1.2],
+                [-0.4, -0.7, 0.5],
+                [-0.26, -0.26 * std::f32::consts::TAU, 0.06],
+                [0.0, 0.0, 0.02],
+                [0.26, 0.26 * std::f32::consts::TAU, 0.06],
+                [0.4, 0.7, 0.5],
+                [pi, 0.0, 1.2],
+            ],
+            stall_low: -0.26,
+            stall_high: 0.26,
+            effectiveness: 1.0,
+            deflection: 0.0,
+            lift_scale: 1.0,
+            drag_scale: 1.0,
+            rank: 0,
+        }
+    }
+
+    fn surface_a_incidence(point: Vec3) -> LiftSurface {
+        LiftSurface {
+            local_point: point,
+            local_normal: Vec3::Y,
+            area: 2.0,
+            lift_coefficient: 0.0,
+            foil: Some(profil_symetrique()),
+            reading: FoilReading::default(),
+        }
+    }
+
+    /// La force d'une surface d'un corps qui va à `vitesse` dans un air immobile de densité 1.
+    fn force_a(vitesse: Vec3, surface: &LiftSurface) -> (Option<(Vec3, Vec3)>, FoilReading) {
+        let body = rapier3d::prelude::RigidBodyBuilder::dynamic()
+            .linvel(vitesse)
+            .build();
+        let foil = surface.foil.as_ref().expect("profil");
+        foil_force(&body, body.position(), surface, foil, |_| (Vec3::ZERO, 1.0))
+    }
+
+    #[test]
+    fn adr214_une_surface_symetrique_ne_porte_rien_a_incidence_nulle() {
+        let surface = surface_a_incidence(Vec3::ZERO);
+        // Elle avance le long de sa corde (−Z) : α = 0.
+        let (force, lu) = force_a(Vec3::new(0.0, 0.0, -10.0), &surface);
+        let (force, point) = force.expect("une traînée");
+        assert_eq!(lu.alpha, 0.0);
+        assert_eq!(force.y, 0.0, "aucune portance à incidence nulle");
+        assert_eq!(force.x, 0.0);
+        // ½·ρ·q²·A·cd = 0,5 · 1 · 100 · 2 · 0,02, vers l'arrière.
+        assert!((force.z - 2.0).abs() < 1.0e-5, "traînée {force:?}");
+        assert_eq!(point, Vec3::ZERO);
+        assert!(!lu.stalled);
+    }
+
+    #[test]
+    fn adr214_la_portance_suit_le_signe_de_l_incidence_et_tombe_au_decrochage() {
+        let surface = surface_a_incidence(Vec3::ZERO);
+        let portance = |descente: f32| {
+            let (force, lu) = force_a(Vec3::new(0.0, -descente, -10.0), &surface);
+            (force.expect("force").0, lu)
+        };
+        // Elle descend en avançant : l'air vient d'en dessous, α > 0, la portance monte.
+        let (haut, lu) = portance(1.0);
+        assert!(
+            (lu.alpha - (0.1_f32).atan()).abs() < 1.0e-6,
+            "α = {}",
+            lu.alpha
+        );
+        assert!(haut.y > 0.0 && lu.lift > 0.0, "{haut:?}");
+        let (bas, lu_bas) = portance(-1.0);
+        assert!(
+            bas.y < 0.0 && lu_bas.lift < 0.0,
+            "α < 0 : portance vers le bas, {bas:?}"
+        );
+        assert!((lu.lift + lu_bas.lift).abs() < 1.0e-3, "symétrique");
+        // La portance est perpendiculaire à l'écoulement : son produit avec la vitesse ne vient que de la traînée.
+        // Au-delà de 0,26 rad, elle décroche.
+        let (_, attache) = portance(2.6);
+        let (_, decroche) = portance(4.5);
+        assert!(!attache.stalled && decroche.stalled);
+        assert!(
+            decroche.lift < attache.lift,
+            "la portance tombe au décrochage : {} puis {}",
+            attache.lift,
+            decroche.lift
+        );
+        // L'envergure ne porte pas : un dérapage pur ne change ni l'incidence ni la portance.
+        let (_, derape) = force_a(Vec3::new(3.0, -1.0, -10.0), &surface);
+        assert!((derape.alpha - lu.alpha).abs() < 1.0e-6);
+        assert!((derape.lift - lu.lift).abs() < 1.0e-3);
+    }
+
+    #[test]
+    fn adr214_le_braquage_et_les_facteurs_d_instance_changent_la_force() {
+        let mut surface = surface_a_incidence(Vec3::ZERO);
+        let droite = Vec3::new(0.0, 0.0, -10.0);
+        let foil = surface.foil.as_mut().expect("profil");
+        foil.deflection = 0.1;
+        foil.effectiveness = 0.5;
+        let (force, lu) = force_a(droite, &surface);
+        assert!(
+            (lu.alpha - 0.05).abs() < 1.0e-7,
+            "α décalé de efficacité · δ"
+        );
+        assert!(
+            force.expect("force").0.y > 0.0,
+            "braquée, elle porte à incidence nulle"
+        );
+        let foil = surface.foil.as_mut().expect("profil");
+        foil.deflection = 0.0;
+        foil.lift_scale = 0.0;
+        foil.drag_scale = 2.0;
+        let (force, _) = force_a(Vec3::new(0.0, -1.0, -10.0), &surface);
+        let (force, _) = force.expect("force");
+        let flow = Vec3::new(0.0, 1.0, 10.0).normalize();
+        assert!(
+            force.normalize().dot(flow) > 1.0 - 1.0e-6,
+            "sans portance, la seule traînée, le long de l'écoulement : {force:?}"
+        );
+    }
+
+    #[test]
+    fn adr214_une_surface_immobile_dans_son_milieu_ne_pousse_rien() {
+        let surface = surface_a_incidence(Vec3::ZERO);
+        let (force, lu) = force_a(Vec3::ZERO, &surface);
+        assert!(force.is_none());
+        assert_eq!(lu.lift, 0.0);
+    }
+
+    #[test]
+    fn adr214_la_densite_du_fluide_au_point() {
+        let flat = Some(FluidEnvironment {
+            surface_y: 10.0,
+            density: 1000.0,
+        });
+        let sections = BTreeMap::new();
+        assert_eq!(
+            fluid_density_at(Vec3::new(0.0, 9.0, 0.0), &flat, 0.0, &sections),
+            Some(1000.0)
+        );
+        assert_eq!(
+            fluid_density_at(Vec3::new(0.0, 11.0, 0.0), &flat, 0.0, &sections),
+            None
+        );
+        // L'origine flottante : y local 9 est à 109 dans le monde.
+        assert_eq!(
+            fluid_density_at(Vec3::new(0.0, 9.0, 0.0), &flat, 100.0, &sections),
+            None
+        );
+        let mut sections = BTreeMap::new();
+        sections.insert(
+            [0, 0, 0],
+            FluidSection::new(vec![FluidVolume {
+                min: Vec3::new(0.0, 0.0, 0.0),
+                max: Vec3::new(1.0, 1.0, 1.0),
+                density: 3000.0,
+            }]),
+        );
+        assert_eq!(
+            fluid_density_at(Vec3::splat(0.5), &None, 0.0, &sections),
+            Some(3000.0)
+        );
+        assert_eq!(
+            fluid_density_at(Vec3::splat(1.5), &None, 0.0, &sections),
+            None
+        );
+    }
+
+    #[test]
+    fn adr214_les_rapports_de_deux_mondes_gardent_surfaces_et_enveloppes() {
+        // Le pilote réunit les rapports de chaque monde par `append` : les enveloppes s'y perdaient, et leurs sources
+        // ne se lisaient pas au serveur (GameTest de la montgolfière, 2026-12-18).
+        let handle = Handle {
+            index: 3,
+            generation: 1,
+        };
+        let mut tous = BodyReports::default();
+        let mut un = BodyReports::default();
+        un.surfaces.push(ax_model::dm::vehicle::SurfaceReport {
+            handle,
+            index: 0,
+            flags: 0,
+            deflection: 0.1,
+            alpha: 0.2,
+            lift: 30.0,
+        });
+        un.envelopes.push(ax_model::dm::vehicle::EnvelopeReport {
+            handle,
+            index: 0,
+            flags: 0,
+            temperature: 350.0,
+            lift: 4000.0,
+        });
+        tous.append(un);
+        assert_eq!(tous.surfaces.len(), 1);
+        assert_eq!(tous.envelopes.len(), 1);
+        assert_eq!(tous.envelopes[0].temperature, 350.0);
     }
 }

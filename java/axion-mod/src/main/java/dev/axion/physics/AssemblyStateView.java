@@ -11,7 +11,9 @@ import java.nio.ByteOrder;
  * <pre>
  * en-tête   24 o : version u16 | drapeaux u16 (1 : véhicule, 2 : marcheur) | corps u16 | joints u16 | roues u16
  *                  | couplages u16 | propulseurs u16 (ADR-204 D3, version 8) | chenilles u16 (ADR-217 D3) | bogies u16
- *                  (ADR-218 D9 ; 8 o chacun en fin de bloc) | pattes u16 (ADR-219 D8) | 4 o à zéro (version 11)
+ *                  (ADR-218 D9 ; 8 o chacun en fin de bloc) | pattes u16 (ADR-219 D8) | surfaces à incidence u16
+ *                  (ADR-214 D4, version 12 ; 8 o chacune après les pattes, Java ne les lit pas) | enveloppes u16
+ *                  (ADR-214 D7, version 12 prolongée ; 8 o chacune après les surfaces, Java ne les lit pas)
  * corps     64 o : position monde f64×3 | rotation f32×4 | vitesse f32×3 | vitesse angulaire f32×3
  * joint      8 o : rompu u8 | 7 o à zéro
  * couplage   8 o : écart de position f32 | 4 o à zéro (ADR-201 D1, version 7)

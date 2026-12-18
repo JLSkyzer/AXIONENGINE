@@ -25,7 +25,8 @@ use ax_model::dm::physics::{collider_flags, ColliderDesc, ColliderShape};
 use ax_model::dm::scene::{node_flags, NodeDesc, NONE_U16, NONE_U32, NO_PARENT};
 use ax_model::dm::vehicle::VehicleDesc;
 use ax_physics::{
-    AssemblyBody, AssemblyJoint, CollisionGroups, SurfaceMount, ThrusterMount, WheelMount,
+    AssemblyBody, AssemblyJoint, CollisionGroups, EnvelopeMount, SurfaceMount, ThrusterMount,
+    WheelMount,
 };
 
 use crate::assembly::{prepare, AnimationVerdict, ServerAnimation};
@@ -133,6 +134,8 @@ pub(crate) struct CompiledVehicle {
     pub surfaces: Vec<SurfaceMount>,
     /// Le montage de chaque propulseur, dans l'ordre de `desc.thrusters` (ADR-204 D3).
     pub thrusters: Vec<ThrusterMount>,
+    /// Le montage de chaque enveloppe, dans l'ordre de `desc.envelopes` (ADR-214 D7).
+    pub envelopes: Vec<EnvelopeMount>,
     /// Ses chenilles, montées sur leur corps, et leur direction (ADR-217, tranche 3).
     pub tracks: Option<(Vec<ax_physics::TrackSpec>, ax_physics::TrackSteering)>,
     /// Le montage de chaque bogie, dans l'ordre de `desc.rail` (ADR-218 D3) : le rang de son corps, la position et la
@@ -445,6 +448,7 @@ fn with_vehicle(
             body: anatomy.body as usize,
             point: Vec3::from_array(anatomy.translation),
             normal: Quat::from_array(anatomy.rotation) * Vec3::Y,
+            chord: Quat::from_array(anatomy.rotation) * Vec3::NEG_Z,
         });
     }
     // ADR-204 D3 : un propulseur pousse au node qui le porte, le long de son axe dans le repère de ce node, normé.
@@ -463,6 +467,22 @@ fn with_vehicle(
             body: anatomy.body as usize,
             point: Vec3::from_array(anatomy.translation),
             axis: axis.normalize(),
+        });
+    }
+    // ADR-214 D7 : une enveloppe porte au node qui la porte.
+    let mut envelopes = Vec::with_capacity(desc.envelopes.len());
+    for envelope in &desc.envelopes {
+        let node = resolved[envelope.node as usize].expect("référence NODE résolue");
+        let anatomy = compiled.anatomy[node as usize];
+        if anatomy.body == NONE_U32 {
+            return Err(Refusal::invalid(
+                Some(envelope.node),
+                "une échelle non uniforme sépare cette enveloppe de son corps",
+            ));
+        }
+        envelopes.push(EnvelopeMount {
+            body: anatomy.body as usize,
+            point: Vec3::from_array(anatomy.translation),
         });
     }
     let tracks = match &definition.tracks {
@@ -501,6 +521,7 @@ fn with_vehicle(
         mounts,
         surfaces,
         thrusters,
+        envelopes,
         tracks,
         bogies,
         legs,
@@ -1133,6 +1154,8 @@ mod tests {
             balance: None,
             rail: None,
             legs: None,
+            foils: Vec::new(),
+            envelopes: Vec::new(),
             engine: EngineDesc {
                 idle_rpm: 800.0,
                 max_rpm: 7000.0,

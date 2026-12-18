@@ -189,7 +189,7 @@ class LegsTest {
     @Test
     @DisplayName("ADR-219 : DEFN 10 — l'en-tête le dit au rang 175, l'enregistrement termine la section, après les rails, octet par octet")
     void section() throws DefinitionException {
-        assertEquals(10, DefinitionEncoder.VERSION);
+        assertEquals(11, DefinitionEncoder.VERSION);
         Definition sans = lire(marcheur(17, "\"vehicle\": {}"));
         Definition avec = lire(marcheur(17, pattes(PATTES + ", " + EQUILIBRE
                 + ", \"turn_rate\": 0.5, \"edge\": \"walk\"")));
@@ -197,7 +197,9 @@ class LegsTest {
         ByteBuffer in = section(avec);
         // En-tête, deux pattes de trois et deux nodes, une allure à deux phases.
         int enregistrement = 40 + (28 + 3 * 4) + (28 + 2 * 4) + (16 + 2 * 4);
-        assertEquals(VehicleSpec.HEADER_BYTES + VehicleSpec.RAIL_HEADER_BYTES + enregistrement, in.remaining());
+        assertEquals(VehicleSpec.HEADER_BYTES + VehicleSpec.RAIL_HEADER_BYTES + enregistrement + Foils.HEADER_BYTES
+                + Envelopes.HEADER_BYTES,
+                in.remaining());
         assertEquals(VehicleSpec.size(sans.root()) + enregistrement, in.remaining());
         assertEquals(0, section(sans).get(175));
         assertEquals(0, in.get(174), "pas d'équilibre de deux-roues");
@@ -230,7 +232,8 @@ class LegsTest {
         // La patte que phase tait reçoit 0, à son rang.
         int allure = droite + 36;
         assertFlottants(in, allure, 1.5f, 1.25f, 0.75f, 0.15f, 0f, 0.5f);
-        assertEquals(in.remaining(), allure + 24);
+        // ADR-214 D4 (DEFN 11) : l'en-tête des profils, sans profil, termine la section.
+        assertEquals(in.remaining(), allure + 24 + Foils.HEADER_BYTES + Envelopes.HEADER_BYTES);
     }
 
     @Test
@@ -239,7 +242,7 @@ class LegsTest {
         ByteBuffer in = section(lire(marcheur(17, pattes("\"list\": [" + PATTE_GAUCHE + "], " + SOUTIEN))));
         // Les rails, toujours présents (ADR-218, DEFN 10), précèdent les pattes : leur en-tête seul, sans bogie.
         int tete = VehicleSpec.HEADER_BYTES + VehicleSpec.RAIL_HEADER_BYTES;
-        assertEquals(tete + 40 + 40, in.remaining());
+        assertEquals(tete + 40 + 40 + Foils.HEADER_BYTES + Envelopes.HEADER_BYTES, in.remaining());
         assertEquals(0, in.getShort(tete + 2), "aucune allure");
         assertEquals(0, in.getShort(tete + 4), "edge stop, sans équilibre");
         assertFlottants(in, tete + 8, 30f, 11f, 1f, 0f, 0f, 0f, 0f);
@@ -254,7 +257,7 @@ class LegsTest {
         ByteBuffer in = section(lire(marcheur(17, moto)));
         assertEquals(1, in.get(174));
         assertEquals(1, in.get(175));
-        int pattes = in.remaining() - 80;
+        int pattes = in.remaining() - 80 - Foils.HEADER_BYTES - Envelopes.HEADER_BYTES;
         assertEquals(1, in.getShort(pattes), "l'enregistrement des pattes est le dernier");
         assertEquals(0, in.get(pattes - VehicleSpec.RAIL_HEADER_BYTES), "l'en-tête des rails, sans bogie, le précède");
         assertEquals(0.8f, in.getFloat(pattes - VehicleSpec.RAIL_HEADER_BYTES - VehicleSpec.BALANCE_BYTES),
@@ -319,7 +322,8 @@ class LegsTest {
         assertEquals(1, entete.getShort(fin), "une chenille, en tête de la dernière section");
         ByteBuffer vehicule = ByteBuffer.wrap(tous, fin - VehicleSpec.size(tout.root()), VehicleSpec.size(tout.root()))
                 .slice().order(ByteOrder.LITTLE_ENDIAN);
-        int pattesEn = vehicule.remaining() - (VehicleSpec.size(tout.root()) - VehicleSpec.size(sansPattes.root()));
+        int pattesEn = vehicule.remaining() - Foils.HEADER_BYTES - Envelopes.HEADER_BYTES
+                - (VehicleSpec.size(tout.root()) - VehicleSpec.size(sansPattes.root()));
         int railsEn = pattesEn - VehicleSpec.RAIL_HEADER_BYTES - VehicleSpec.RAIL_BOGIE_BYTES;
         assertEquals(1, vehicule.get(railsEn), "un bogie à l'en-tête des rails");
         assertEquals(0, vehicule.get(railsEn + 1), "sans rails motorisés");

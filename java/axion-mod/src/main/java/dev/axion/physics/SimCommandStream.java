@@ -529,6 +529,36 @@ public final class SimCommandStream {
     /** Au plus ce nombre de propulseurs par véhicule ({@code MAX_THRUSTERS} du natif, ADR-204 D2). */
     public static final int MAX_THRUSTERS = 16;
 
+    /**
+     * Opcode {@code SET_SURFACES} : la commande et les facteurs d'instance de chaque surface à incidence d'un véhicule
+     * (ADR-214 D4, CAP-96).
+     */
+    public static final int OP_SET_SURFACES = 59;
+
+    /** Taille de l'en-tête {@code SetSurfaces}, en octets : le handle, le nombre de surfaces, 2 octets à 0. */
+    public static final int SET_SURFACES_BYTES = 12;
+
+    /** Taille d'une surface de {@code SET_SURFACES}, en octets : commande, portance, traînée en {@code f32}. */
+    public static final int SURFACE_ENTRY_BYTES = 12;
+
+    /** Au plus ce nombre de surfaces à incidence par véhicule ({@code MAX_FOILS} du natif, ADR-214 D4). */
+    public static final int MAX_SURFACES = 32;
+
+    /**
+     * Opcode {@code SET_ENVELOPES} : la commande du brûleur et le volume de chaque enveloppe plus légère que l'air d'un
+     * véhicule (ADR-214 D7, CAP-63).
+     */
+    public static final int OP_SET_ENVELOPES = 60;
+
+    /** Taille de l'en-tête {@code SetEnvelopes}, en octets : le handle, le nombre d'enveloppes, 2 octets à 0. */
+    public static final int SET_ENVELOPES_BYTES = 12;
+
+    /** Taille d'une enveloppe de {@code SET_ENVELOPES}, en octets : commande du brûleur, volume en {@code f32}. */
+    public static final int ENVELOPE_ENTRY_BYTES = 8;
+
+    /** Au plus ce nombre d'enveloppes par véhicule ({@code MAX_ENVELOPES} du natif, ADR-214 D7). */
+    public static final int MAX_ENVELOPES = 16;
+
     /** Opcode {@code SET_JOINT_MOTORS} : la consigne des moteurs de joints d'une assembly (CAP-77, ADR-216 D3). */
     public static final int OP_SET_JOINT_MOTORS = 38;
 
@@ -621,10 +651,12 @@ public final class SimCommandStream {
      * 16 couplages (ADR-201 D1), un véhicule de 32 roues (120 octets depuis le bloc 9, ADR-208 D3) et de 16
      * propulseurs de 8 octets (ADR-204 D3) ; 24 octets par joint depuis le bloc 10, le moteur commandé avec lui
      * (ADR-216 D4) ; depuis le bloc 11, un en-tête de 24 octets, 8 chenilles de 8 octets (ADR-217 D3), un marcheur de
-     * 24 octets et 32 pattes de 48 (ADR-219 D8), 32 bogies de 8 octets (ADR-218 D9).
+     * 24 octets et 32 pattes de 48 (ADR-219 D8), 32 bogies de 8 octets (ADR-218 D9) ; depuis le bloc 12, 32 surfaces à
+     * incidence de 8 octets (ADR-214 D4), et 16 enveloppes de 8 octets (ADR-214 D7, le bloc 12 prolongé) : 4 octets de
+     * valeur et 4 à zéro, pour que le bloc reste un multiple de 8.
      */
     public static final int MAX_ASSEMBLY_STATE_BYTES =
-            24 + 64 * 64 + 128 * 24 + 16 * 8 + 120 + 32 * 40 + 16 * 8 + 8 * 8 + 24 + 32 * 48 + 32 * 8;
+            24 + 64 * 64 + 128 * 24 + 16 * 8 + 120 + 32 * 40 + 16 * 8 + 8 * 8 + 24 + 32 * 48 + 32 * 8 + 16 * 8 + 32 * 8;
 
     /**
      * Taille du payload {@code SetVehicleInput}, en octets : le handle, l'entrée de 12.8 avec tangage, roulis, lacet et
@@ -2571,6 +2603,60 @@ public final class SimCommandStream {
             for (float value : levels) {
                 command.putFloat(value);
             }
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute {@code SET_SURFACES} (ADR-214 D4) : pour chaque surface à incidence du véhicule, dans l'ordre de sa
+     * definition, sa commande (dans [−1, 1], lue des seules surfaces liées à une source) et ses facteurs d'instance
+     * {@code surface.<n>.lift} et {@code .drag} (dans [0, 4]). Le tout vaut jusqu'au suivant.
+     *
+     * @param handleIndex index du handle de l'assembly
+     * @param handleGeneration génération du handle
+     * @param entries trois nombres par surface, à la suite : commande, portance, traînée
+     * @return ce flux
+     * @throws IllegalArgumentException si {@code entries} n'a pas trois nombres par surface, ou au-delà de
+     *     {@link #MAX_SURFACES} surfaces
+     */
+    public SimCommandStream setSurfaces(int handleIndex, int handleGeneration, float[] entries) {
+        if (entries.length % 3 != 0 || entries.length / 3 > MAX_SURFACES) {
+            throw new IllegalArgumentException(entries.length + " nombres : trois par surface, " + MAX_SURFACES
+                    + " surfaces au plus");
+        }
+        int count = entries.length / 3;
+        ByteBuffer command = beginCommand(OP_SET_SURFACES, SET_SURFACES_BYTES + count * SURFACE_ENTRY_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) count).putShort((short) 0);
+        for (float value : entries) {
+            command.putFloat(value);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute {@code SET_ENVELOPES} (ADR-214 D7) : pour chaque enveloppe plus légère que l'air du véhicule, dans l'ordre de
+     * sa definition, la commande de son brûleur (dans [0, 1], que seul l'air chaud lit) et son volume effectif en m³, le
+     * paramètre d'instance {@code envelope.<n>.volume}. Le tout vaut jusqu'au suivant.
+     *
+     * @param handleIndex index du handle de l'assembly
+     * @param handleGeneration génération du handle
+     * @param entries deux nombres par enveloppe, à la suite : commande, volume
+     * @return ce flux
+     * @throws IllegalArgumentException si {@code entries} n'a pas deux nombres par enveloppe, ou au-delà de
+     *     {@link #MAX_ENVELOPES} enveloppes
+     */
+    public SimCommandStream setEnvelopes(int handleIndex, int handleGeneration, float[] entries) {
+        if (entries.length % 2 != 0 || entries.length / 2 > MAX_ENVELOPES) {
+            throw new IllegalArgumentException(entries.length + " nombres : deux par enveloppe, " + MAX_ENVELOPES
+                    + " enveloppes au plus");
+        }
+        int count = entries.length / 2;
+        ByteBuffer command = beginCommand(OP_SET_ENVELOPES, SET_ENVELOPES_BYTES + count * ENVELOPE_ENTRY_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) count).putShort((short) 0);
+        for (float value : entries) {
+            command.putFloat(value);
         }
         commands.add(command.array());
         return this;

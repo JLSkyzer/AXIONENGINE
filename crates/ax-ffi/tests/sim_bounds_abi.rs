@@ -142,8 +142,8 @@ fn sim_out_porte_l_emprise_apres_les_etats() {
     let header = BufferHeader::read(out_view).expect("en-tête SIM_OUT lisible");
     assert_eq!(header.kind, BufferKind::SimOut);
     assert_eq!(
-        header.schema_version, 17,
-        "schéma de SIM_OUT (ADR-218 D10 et ADR-219 : les sections des bogies puis des pattes, après les environnements des corps)"
+        header.schema_version, 18,
+        "schéma de SIM_OUT (ADR-218 D10 et ADR-219 : les sections des bogies puis des pattes, après les environnements des corps ; ADR-214 D4 : celle des surfaces après les pattes)"
     );
     let node = &out_view[HEADER_BYTES + 76..HEADER_BYTES + 80];
     assert_eq!(

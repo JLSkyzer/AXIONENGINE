@@ -73,8 +73,9 @@ pub use debug::{
 };
 pub use distance_scale::{DistanceScale, DistanceScaleError, ScaleAxes, MAX_DISTANCE_SCALE};
 pub use forces::{
-    air_density_at, det_exp, AirEnvironment, FluidEnvironment, FluidVolume, Gusts, LiftSurface,
-    ENV_TICK_SECONDS, STANDARD_AIR_DENSITY,
+    air_density_at, det_atan2, det_exp, envelope_lift_at, foil_force_at, heat_envelope,
+    AirEnvironment, Envelope, EnvelopeReading, FluidEnvironment, FluidVolume, Foil, FoilReading,
+    Gusts, LiftSurface, ENV_TICK_SECONDS, STANDARD_AIR_DENSITY,
 };
 pub use governor::{DegradationLevel, DegradationTransition, Governor, WINDOW_TICKS};
 pub use groups::{CollisionGroups, GroupError, GroupRegistry, ReservedGroup, GROUP_COUNT};
@@ -94,8 +95,8 @@ pub use sim::{
 pub use terrain::TerrainColumn;
 pub use world::state;
 pub use world::vehicles::{
-    BalanceTelemetry, FootState, LegMount, LegsError, LegsTelemetry, RoadWheel, Roller,
-    SurfaceMount, ThrusterMount, TrackError, TrackSpec, TrackState, TrackSteering,
+    BalanceTelemetry, EnvelopeMount, FootState, LegMount, LegsError, LegsTelemetry, RoadWheel,
+    Roller, SurfaceMount, ThrusterMount, TrackError, TrackSpec, TrackState, TrackSteering,
     TrackSteeringMode, VehicleTelemetry, WheelMount, WheelState, MAX_ROAD_WHEELS,
     MAX_SAMPLES_PER_GAP, MAX_TRACKS,
 };

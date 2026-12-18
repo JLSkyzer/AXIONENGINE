@@ -79,6 +79,7 @@ plugins:
             Moteur, démarreur et contact: Engine, starter and ignition
             Pneus et usure: Tires and wear
             Pluie, neige et adhérence: Rain, snow and grip
+            Faire voler un engin: Making a craft fly
             L'API Java: The Java API
             Glossaire: Glossary
             Jouer et héberger: Play and host
@@ -112,6 +113,7 @@ nav:
       - Moteur, démarreur et contact: addons/moteur.md
       - Pneus et usure: addons/pneus.md
       - Pluie, neige et adhérence: addons/meteo.md
+      - Faire voler un engin: addons/voler.md
       - L'API Java: API.md
       - Glossaire: addons/glossaire.md
   - Jouer et héberger:

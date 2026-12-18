@@ -35,6 +35,15 @@
 //! rails                     4 o, toujours (ADR-218, `DEFN` 10) : bogies u8 (0 à 32), drapeaux u8 (bit 0 : rails
 //!                                 motorisés), 2 octets à zéro ; puis, motorisés, 16 o : vitesse, force alimenté,
 //!                                 force éteint en f32, 4 octets à zéro ; puis RailBogieDesc[bogies], 40 o
+//! LegsDesc                  si l'en-tête le dit (ADR-219, `DEFN` 10)
+//! profils                   4 o, toujours (ADR-214 D4, `DEFN` 11) : nombre u16 (0, ou celui des surfaces), 2 octets
+//!                                 à zéro ; puis FoilDesc[nombre], 28 o — commande u8, points u8 (2 à 64), 2 octets à
+//!                                 zéro, 6 f32 : gain, vitesse de braquage, braquage maximal, efficacité, décrochage
+//!                                 bas et haut — puis sa table, 12 o par point : incidence, cl, cd
+//! enveloppes                4 o, toujours (ADR-214 D7, `DEFN` 11 prolongé) : nombre u16 (0 à 16), 2 octets à zéro ;
+//!                                 puis EnvelopeDesc[nombre], 28 o — node u32, genre u8 (0 gaz porteur, 1 air chaud),
+//!                                 3 octets à zéro, 5 f32 : volume, densité du gaz, chauffe, refroidissement,
+//!                                 température maximale
 //! ```
 
 use super::definition::DefnError;
@@ -448,6 +457,93 @@ impl ThrusterReport {
     }
 
     /// Lit la section des propulseurs au début de `bytes` ; `None` si elle est tronquée.
+    #[must_use]
+    pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
+        let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
+        let records = bytes.get(Self::SECTION_HEADER_BYTES..)?;
+        (0..count)
+            .map(|rank| Self::read_le(records.get(rank.checked_mul(Self::BYTES)?..)?))
+            .collect()
+    }
+}
+
+/// Une surface portante à incidence au dernier sous-pas (ADR-214 D4), dans la section des surfaces de `SIM_OUT` : une
+/// par surface d'un véhicule éveillé qui en déclare, dans l'ordre de sa definition. Les sources `surface.<n>.deflection`,
+/// `.alpha`, `.lift` et `.stalled`.
+///
+/// **Disposition figée** : 24 octets, alignement 4 : le handle, le rang, les drapeaux, le braquage, l'incidence, la
+/// portance.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceReport {
+    /// L'assembly du véhicule.
+    pub handle: super::handle::Handle,
+    /// Le rang de la surface dans `aero.surfaces`.
+    pub index: u16,
+    /// Bit 0 : la surface décroche.
+    pub flags: u16,
+    /// Son braquage, en rad.
+    pub deflection: f32,
+    /// Son incidence effective, braquage compris, en rad.
+    pub alpha: f32,
+    /// Sa portance, en newtons, signée selon sa normale.
+    pub lift: f32,
+}
+
+/// Drapeaux de [`SurfaceReport`].
+pub mod surface_report_flags {
+    /// L'incidence est hors de la plage d'avant le décrochage.
+    pub const STALLED: u16 = 1 << 0;
+}
+
+impl SurfaceReport {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 24;
+
+    /// Taille de l'en-tête de la section dans `SIM_OUT` : leur nombre et 4 octets réservés.
+    pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Écrit la surface en little-endian, dans sa disposition figée, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.handle.index.to_le_bytes());
+        out.extend_from_slice(&self.handle.generation.to_le_bytes());
+        out.extend_from_slice(&self.index.to_le_bytes());
+        out.extend_from_slice(&self.flags.to_le_bytes());
+        out.extend_from_slice(&self.deflection.to_le_bytes());
+        out.extend_from_slice(&self.alpha.to_le_bytes());
+        out.extend_from_slice(&self.lift.to_le_bytes());
+    }
+
+    /// Lit une surface au début de `bytes` ; `None` s'il en manque.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        Some(Self {
+            handle: super::handle::Handle::new(u32_at(0), u32_at(4)),
+            index: u16::from_le_bytes([bytes[8], bytes[9]]),
+            flags: u16::from_le_bytes([bytes[10], bytes[11]]),
+            deflection: f32::from_bits(u32_at(12)),
+            alpha: f32::from_bits(u32_at(16)),
+            lift: f32::from_bits(u32_at(20)),
+        })
+    }
+
+    /// Écrit la section des surfaces de `SIM_OUT` à la fin de `out` : leur nombre, 4 octets réservés, puis chacune.
+    ///
+    /// # Panics
+    ///
+    /// Au-delà de `u32::MAX` surfaces.
+    pub fn write_section(surfaces: &[Self], out: &mut Vec<u8>) {
+        let count = u32::try_from(surfaces.len()).expect("au plus u32::MAX surfaces");
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        for surface in surfaces {
+            surface.write_le(out);
+        }
+    }
+
+    /// Lit la section des surfaces au début de `bytes` ; `None` si elle est tronquée.
     #[must_use]
     pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
         let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
@@ -1064,6 +1160,235 @@ impl AeroSurfaceDesc {
     pub const BYTES: usize = 16;
 }
 
+/// Nombre maximal de surfaces à incidence d'un véhicule (ADR-214 D4) : ce que le bloc d'état et `SET_SURFACES` portent.
+pub const MAX_FOILS: usize = 32;
+
+/// Nombre maximal de points de la table d'un profil (ADR-214 D4).
+pub const MAX_FOIL_POINTS: usize = 64;
+
+/// Ce qui braque une surface à incidence (ADR-214 D4), champ `control` de [`FoilDesc`].
+pub mod foil_control {
+    /// Aucune gouverne : la surface ne se braque pas.
+    pub const NONE: u8 = 0;
+    /// Le tangage de l'entrée du véhicule (ADR-208), fois le gain.
+    pub const PITCH: u8 = 1;
+    /// Le roulis de l'entrée du véhicule, fois le gain.
+    pub const ROLL: u8 = 2;
+    /// Le lacet de l'entrée du véhicule, fois le gain.
+    pub const YAW: u8 = 3;
+    /// Une source, que Java lit au début du tick et pose par `SET_SURFACES`.
+    pub const COMMANDED: u8 = 4;
+    /// La plus grande valeur admise.
+    pub const LAST: u8 = COMMANDED;
+}
+
+/// Le profil et la gouverne d'une surface portante à incidence (ADR-214 D4, `DEFN` 11), au rang de sa surface.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoilDesc {
+    /// Ce qui la braque, voir [`foil_control`].
+    pub control: u8,
+    /// Le gain signé de la commande, dans [−1 ; 1] : l'aileron gauche et le droit ont des gains opposés.
+    pub gain: f32,
+    /// La vitesse de braquage, en rad/s, strictement positive avec une gouverne.
+    pub rate: f32,
+    /// Le braquage maximal, en rad, dans [0 ; π/2].
+    pub max_deflection: f32,
+    /// La part du braquage qui décale l'incidence, dans [0 ; 1].
+    pub effectiveness: f32,
+    /// L'incidence en deçà de laquelle la surface décroche, en rad.
+    pub stall_low: f32,
+    /// L'incidence au-delà de laquelle elle décroche, en rad.
+    pub stall_high: f32,
+    /// La table : incidence (rad, strictement croissante dans [−π ; π]), `cl`, `cd` (positif ou nul).
+    pub table: Vec<[f32; 3]>,
+}
+
+impl FoilDesc {
+    /// Taille d'un profil avant sa table, en octets.
+    pub const BYTES: usize = 28;
+
+    /// Taille de l'en-tête des profils, en fin de section : leur nombre `u16` et deux octets à zéro.
+    pub const HEADER_BYTES: usize = 4;
+
+    /// Vrai si le profil est de forme saine (ADR-214 D4).
+    #[must_use]
+    pub fn is_sound(&self) -> bool {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let controlled = self.control != foil_control::NONE;
+        self.control <= foil_control::LAST
+            && (2..=MAX_FOIL_POINTS).contains(&self.table.len())
+            && self.table.iter().all(|p| {
+                p.iter().all(|v| v.is_finite()) && (-PI..=PI).contains(&p[0]) && p[2] >= 0.0
+            })
+            && self.table.windows(2).all(|p| p[1][0] > p[0][0])
+            && self.gain.is_finite()
+            && (-1.0..=1.0).contains(&self.gain)
+            && self.rate.is_finite()
+            && (if controlled {
+                self.rate > 0.0
+            } else {
+                self.rate >= 0.0
+            })
+            && (0.0..=FRAC_PI_2).contains(&self.max_deflection)
+            && (0.0..=1.0).contains(&self.effectiveness)
+            && self.stall_low.is_finite()
+            && self.stall_high.is_finite()
+            && self.stall_low <= self.stall_high
+    }
+}
+
+/// Nombre maximal d'enveloppes plus légères que l'air d'un véhicule (ADR-214 D7) : ce que le bloc d'état et
+/// `SET_ENVELOPES` portent.
+pub const MAX_ENVELOPES: usize = 16;
+
+/// Le plus grand volume d'une enveloppe, en m³ (ADR-214 D7, « Bornes ») : au-delà des plus grands dirigeables bâtis.
+pub const MAX_ENVELOPE_VOLUME: f32 = 1.0e6;
+
+/// La plus grande densité d'un gaz porteur, en kg/m³, la chauffe la plus forte en K/s, le refroidissement le plus lent
+/// en s et la température la plus haute d'une enveloppe en K (ADR-214 D7, comme les bornes de l'air de D3).
+pub const MAX_ENVELOPE_VALUE: f32 = 1.0e4;
+
+/// Le gaz d'une enveloppe (ADR-214 D7), champ `kind` de [`EnvelopeDesc`].
+pub mod envelope_kind {
+    /// Un gaz porteur, de densité fixe (`gas_density`).
+    pub const GAS: u8 = 0;
+    /// De l'air chaud : `ρ_gaz = ρ_air · T_air / T`, la température suivant la commande du brûleur.
+    pub const HOT_AIR: u8 = 1;
+}
+
+/// Une enveloppe plus légère que l'air (ADR-214 D7, CAP-63, `DEFN` 11) : poussée `(ρ_air − ρ_gaz) · V · |g|` opposée à
+/// la gravité, au node qui la porte.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EnvelopeDesc {
+    /// Rang de la référence `NODE` où la poussée s'applique.
+    pub node: u32,
+    /// Son gaz, voir [`envelope_kind`].
+    pub kind: u8,
+    /// Son volume, en m³, dans ]0 ; [`MAX_ENVELOPE_VOLUME`]].
+    pub volume: f32,
+    /// La densité du gaz porteur, en kg/m³, dans [0 ; [`MAX_ENVELOPE_VALUE`]] ; 0 pour l'air chaud.
+    pub gas_density: f32,
+    /// Air chaud : la chauffe du brûleur à pleine commande, en K/s, dans ]0 ; 10⁴] ; 0 pour un gaz porteur.
+    pub heat: f32,
+    /// Air chaud : le temps de retour vers la température de l'air, en s, dans ]0 ; 10⁴] ; 0 pour un gaz porteur.
+    pub cooling: f32,
+    /// Air chaud : la température que le brûleur ne dépasse pas, en K, dans ]0 ; 10⁴] ; 0 pour un gaz porteur.
+    pub max_temperature: f32,
+}
+
+impl EnvelopeDesc {
+    /// Taille d'une enveloppe, en octets.
+    pub const BYTES: usize = 28;
+
+    /// Taille de l'en-tête des enveloppes, en fin de section : leur nombre `u16` et deux octets à zéro.
+    pub const HEADER_BYTES: usize = 4;
+
+    /// Vrai si l'enveloppe est de forme saine (ADR-214 D7) : chaque grandeur finie et dans ses bornes, celles de l'air
+    /// chaud nulles pour un gaz porteur et strictement positives pour l'air chaud, une densité nulle pour l'air chaud.
+    #[must_use]
+    pub fn is_sound(&self) -> bool {
+        let within = |value: f32, max: f32| value.is_finite() && value > 0.0 && value <= max;
+        within(self.volume, MAX_ENVELOPE_VOLUME)
+            && match self.kind {
+                envelope_kind::GAS => {
+                    self.gas_density.is_finite()
+                        && (0.0..=MAX_ENVELOPE_VALUE).contains(&self.gas_density)
+                        && self.heat == 0.0
+                        && self.cooling == 0.0
+                        && self.max_temperature == 0.0
+                }
+                envelope_kind::HOT_AIR => {
+                    self.gas_density == 0.0
+                        && within(self.heat, MAX_ENVELOPE_VALUE)
+                        && within(self.cooling, MAX_ENVELOPE_VALUE)
+                        && within(self.max_temperature, MAX_ENVELOPE_VALUE)
+                }
+                _ => false,
+            }
+    }
+}
+
+/// Une enveloppe au dernier sous-pas (ADR-214 D7), dans la section des enveloppes de `SIM_OUT` : une par enveloppe d'un
+/// véhicule éveillé qui en déclare, dans l'ordre de sa definition. Les sources `envelope.<n>.temperature` et `.lift`.
+///
+/// **Disposition figée** : 20 octets, alignement 4 : le handle, le rang, les drapeaux, la température, la poussée.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EnvelopeReport {
+    /// L'assembly du véhicule.
+    pub handle: super::handle::Handle,
+    /// Le rang de l'enveloppe dans `envelopes`.
+    pub index: u16,
+    /// Voir [`envelope_report_flags`].
+    pub flags: u16,
+    /// La température de son gaz, en K : celle de l'air chaud, ou celle de l'air autour d'un gaz porteur.
+    pub temperature: f32,
+    /// Sa poussée, en newtons, positive vers le haut, négative si elle pèse ; nulle dans un fluide.
+    pub lift: f32,
+}
+
+/// Drapeaux de [`EnvelopeReport`].
+pub mod envelope_report_flags {
+    /// Son node est dans un fluide : elle ne porte pas dans l'air (la flottaison des cellules s'en charge).
+    pub const IN_FLUID: u16 = 1 << 0;
+}
+
+impl EnvelopeReport {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 20;
+
+    /// Taille de l'en-tête de la section dans `SIM_OUT` : leur nombre et 4 octets réservés.
+    pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Écrit l'enveloppe en little-endian, dans sa disposition figée, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.handle.index.to_le_bytes());
+        out.extend_from_slice(&self.handle.generation.to_le_bytes());
+        out.extend_from_slice(&self.index.to_le_bytes());
+        out.extend_from_slice(&self.flags.to_le_bytes());
+        out.extend_from_slice(&self.temperature.to_le_bytes());
+        out.extend_from_slice(&self.lift.to_le_bytes());
+    }
+
+    /// Lit une enveloppe au début de `bytes` ; `None` s'il en manque.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        Some(Self {
+            handle: super::handle::Handle::new(u32_at(0), u32_at(4)),
+            index: u16::from_le_bytes([bytes[8], bytes[9]]),
+            flags: u16::from_le_bytes([bytes[10], bytes[11]]),
+            temperature: f32::from_bits(u32_at(12)),
+            lift: f32::from_bits(u32_at(16)),
+        })
+    }
+
+    /// Écrit la section des enveloppes de `SIM_OUT` à la fin de `out` : leur nombre, 4 octets réservés, puis chacune.
+    ///
+    /// # Panics
+    ///
+    /// Au-delà de `u32::MAX` enveloppes.
+    pub fn write_section(envelopes: &[Self], out: &mut Vec<u8>) {
+        let count = u32::try_from(envelopes.len()).expect("au plus u32::MAX enveloppes");
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        for envelope in envelopes {
+            envelope.write_le(out);
+        }
+    }
+
+    /// Lit la section des enveloppes au début de `bytes` ; `None` si elle est tronquée.
+    #[must_use]
+    pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
+        let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
+        let records = bytes.get(Self::SECTION_HEADER_BYTES..)?;
+        (0..count)
+            .map(|rank| Self::read_le(records.get(rank.checked_mul(Self::BYTES)?..)?))
+            .collect()
+    }
+}
+
 /// Le prolongateur d'autonomie (ADR-182 D4) : le moteur à combustion, découplé des roues, charge une réserve entre deux
 /// seuils.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1622,6 +1947,11 @@ pub struct VehicleDesc {
     pub rail: Option<RailDesc>,
     /// Les pattes, si elles sont déclarées (ADR-219 D1).
     pub legs: Option<LegsDesc>,
+    /// Le profil de chaque surface portante, au rang de sa surface (ADR-214 D4, schéma 18) : vide, toutes suivent la
+    /// loi des schémas 1 à 17 ; sinon une par surface, au plus [`MAX_FOILS`].
+    pub foils: Vec<FoilDesc>,
+    /// Les enveloppes plus légères que l'air, au plus [`MAX_ENVELOPES`], dans l'ordre de la definition (ADR-214 D7).
+    pub envelopes: Vec<EnvelopeDesc>,
 }
 
 /// Lecteur séquentiel, little-endian.
@@ -1809,6 +2139,65 @@ impl Cursor<'_> {
 
     /// Un propulseur et sa consommation, jugés (ADR-204 D2, D3) : une valeur hors bornes est refusée, jamais corrigée.
     /// L'enregistrement des rails en fin de section (ADR-218, `DEFN` 10) ; `None` sans bogie.
+    /// Une enveloppe plus légère que l'air (ADR-214 D7), vérifiée : son node est une référence `NODE`.
+    fn envelope(&mut self, is_node: &impl Fn(u32) -> bool) -> Result<EnvelopeDesc, DefnError> {
+        const FIELD: &str = "envelopes";
+        let node = self.u32()?;
+        let kind = self.u8()?;
+        if self.u8()? != 0 || self.u16()? != 0 || !is_node(node) {
+            return Err(DefnError::Field(FIELD));
+        }
+        let mut field = [0.0f32; 5];
+        for value in &mut field {
+            *value = self.f32(FIELD)?;
+        }
+        let envelope = EnvelopeDesc {
+            node,
+            kind,
+            volume: field[0],
+            gas_density: field[1],
+            heat: field[2],
+            cooling: field[3],
+            max_temperature: field[4],
+        };
+        if !envelope.is_sound() {
+            return Err(DefnError::Field(FIELD));
+        }
+        Ok(envelope)
+    }
+
+    /// Le profil d'une surface à incidence (ADR-214 D4), vérifié.
+    fn foil(&mut self) -> Result<FoilDesc, DefnError> {
+        const FIELD: &str = "aero.surfaces.foil";
+        let control = self.u8()?;
+        let points = usize::from(self.u8()?);
+        if self.u16()? != 0 || points > MAX_FOIL_POINTS {
+            return Err(DefnError::Field(FIELD));
+        }
+        let mut field = [0.0f32; 6];
+        for value in &mut field {
+            *value = self.f32(FIELD)?;
+        }
+        let mut table = Vec::with_capacity(points);
+        for _ in 0..points {
+            table.push([self.f32(FIELD)?, self.f32(FIELD)?, self.f32(FIELD)?]);
+        }
+        let foil = FoilDesc {
+            control,
+            gain: field[0],
+            rate: field[1],
+            max_deflection: field[2],
+            effectiveness: field[3],
+            stall_low: field[4],
+            stall_high: field[5],
+            table,
+        };
+        if !foil.is_sound() {
+            return Err(DefnError::Field(FIELD));
+        }
+        Ok(foil)
+    }
+
     fn rail(&mut self, is_node: &impl Fn(u32) -> bool) -> Result<Option<RailDesc>, DefnError> {
         const FIELD: &str = "rail";
         let bogies = usize::from(self.u8()?);
@@ -2209,6 +2598,44 @@ impl VehicleDesc {
         if let Some(legs) = &self.legs {
             legs.write_le(out);
         }
+        out.extend_from_slice(&count(self.foils.len()).to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        for foil in &self.foils {
+            out.push(foil.control);
+            out.push(u8::try_from(foil.table.len()).expect("au plus 255 points"));
+            out.extend_from_slice(&[0, 0]);
+            put(
+                out,
+                &[
+                    foil.gain,
+                    foil.rate,
+                    foil.max_deflection,
+                    foil.effectiveness,
+                    foil.stall_low,
+                    foil.stall_high,
+                ],
+            );
+            for point in &foil.table {
+                put(out, point);
+            }
+        }
+        out.extend_from_slice(&count(self.envelopes.len()).to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        for envelope in &self.envelopes {
+            out.extend_from_slice(&envelope.node.to_le_bytes());
+            out.push(envelope.kind);
+            out.extend_from_slice(&[0, 0, 0]);
+            put(
+                out,
+                &[
+                    envelope.volume,
+                    envelope.gas_density,
+                    envelope.heat,
+                    envelope.cooling,
+                    envelope.max_temperature,
+                ],
+            );
+        }
     }
 
     /// Lit la section au début de `bytes` et vérifie sa forme ; rend aussi sa taille.
@@ -2468,6 +2895,24 @@ impl VehicleDesc {
         } else {
             None
         };
+        // ADR-214 D4 : aucun profil, ou un par surface.
+        let foil_count = usize::from(c.u16()?);
+        if c.u16()? != 0 || (foil_count != 0 && foil_count != surfaces) || foil_count > MAX_FOILS {
+            return Err(DefnError::Field("aero.surfaces.foil"));
+        }
+        let mut foils = Vec::with_capacity(foil_count);
+        for _ in 0..foil_count {
+            foils.push(c.foil()?);
+        }
+        // ADR-214 D7 : les enveloppes plus légères que l'air, au plus seize.
+        let envelope_count = usize::from(c.u16()?);
+        if c.u16()? != 0 || envelope_count > MAX_ENVELOPES {
+            return Err(DefnError::Field("envelopes"));
+        }
+        let mut envelopes = Vec::with_capacity(envelope_count);
+        for _ in 0..envelope_count {
+            envelopes.push(c.envelope(&is_node)?);
+        }
         let at = c.at;
         Ok((
             Self {
@@ -2490,6 +2935,8 @@ impl VehicleDesc {
                 balance,
                 rail,
                 legs,
+                foils,
+                envelopes,
             },
             at,
         ))
@@ -2712,6 +3159,8 @@ mod tests {
             balance: None,
             rail: None,
             legs: None,
+            foils: Vec::new(),
+            envelopes: Vec::new(),
         }
     }
 
@@ -2723,6 +3172,240 @@ mod tests {
 
     fn lire(bytes: &[u8]) -> Result<(VehicleDesc, usize), DefnError> {
         VehicleDesc::read_le(bytes, |rang| rang < 8)
+    }
+
+    fn profil() -> FoilDesc {
+        FoilDesc {
+            control: foil_control::PITCH,
+            gain: -0.5,
+            rate: 1.0,
+            max_deflection: 0.4,
+            effectiveness: 0.6,
+            stall_low: -0.26,
+            stall_high: 0.26,
+            table: vec![[-3.0, 0.0, 1.0], [0.0, 0.0, 0.02], [3.0, 0.0, 1.0]],
+        }
+    }
+
+    #[test]
+    fn adr214_le_profil_des_surfaces_se_relit_et_refuse_une_forme_fausse() {
+        let sans = vehicule();
+        let nu = octets(&sans);
+        assert_eq!(lire(&nu), Ok((sans.clone(), nu.len())));
+        let avec = VehicleDesc {
+            foils: vec![profil()],
+            ..sans
+        };
+        let bytes = octets(&avec);
+        assert_eq!(
+            bytes.len() - nu.len(),
+            FoilDesc::BYTES + 3 * 12,
+            "28 octets et 12 par point"
+        );
+        assert_eq!(lire(&bytes), Ok((avec.clone(), bytes.len())));
+        let refuse = |foil: FoilDesc| {
+            lire(&octets(&VehicleDesc {
+                foils: vec![foil],
+                ..avec.clone()
+            }))
+        };
+        let faute = Err(DefnError::Field("aero.surfaces.foil"));
+        let mut faux = profil();
+        faux.table.swap(0, 1);
+        assert_eq!(refuse(faux), faute, "incidence non croissante");
+        let mut faux = profil();
+        faux.table.truncate(1);
+        assert_eq!(refuse(faux), faute, "un seul point");
+        let mut faux = profil();
+        faux.rate = 0.0;
+        assert_eq!(refuse(faux), faute, "gouverne sans vitesse de braquage");
+        let mut faux = profil();
+        faux.control = foil_control::LAST + 1;
+        assert_eq!(refuse(faux), faute, "commande inconnue");
+        let mut faux = profil();
+        faux.gain = 1.5;
+        assert_eq!(refuse(faux), faute, "gain hors de [−1 ; 1]");
+        let mut faux = profil();
+        faux.table[1][2] = -0.01;
+        assert_eq!(refuse(faux), faute, "traînée négative");
+        // Un profil par surface, ou aucun.
+        assert_eq!(
+            lire(&octets(&VehicleDesc {
+                foils: vec![profil(), profil()],
+                ..avec
+            })),
+            faute
+        );
+    }
+
+    fn ballon() -> EnvelopeDesc {
+        EnvelopeDesc {
+            node: 3,
+            kind: envelope_kind::GAS,
+            volume: 2200.0,
+            gas_density: 0.164,
+            heat: 0.0,
+            cooling: 0.0,
+            max_temperature: 0.0,
+        }
+    }
+
+    fn montgolfiere() -> EnvelopeDesc {
+        EnvelopeDesc {
+            node: 4,
+            kind: envelope_kind::HOT_AIR,
+            volume: 2800.0,
+            gas_density: 0.0,
+            heat: 3.0,
+            cooling: 600.0,
+            max_temperature: 400.0,
+        }
+    }
+
+    #[test]
+    fn adr214_les_enveloppes_se_relisent_et_refusent_leurs_bornes() {
+        let sans = vehicule();
+        let nu = octets(&sans);
+        let avec = VehicleDesc {
+            envelopes: vec![ballon(), montgolfiere()],
+            ..sans
+        };
+        let bytes = octets(&avec);
+        assert_eq!(
+            bytes.len() - nu.len(),
+            2 * EnvelopeDesc::BYTES,
+            "28 octets par enveloppe après l'en-tête"
+        );
+        // L'en-tête des enveloppes ferme la section : leur nombre, puis deux octets à zéro.
+        let tete = nu.len() - EnvelopeDesc::HEADER_BYTES;
+        assert_eq!(&nu[tete..], &[0, 0, 0, 0]);
+        assert_eq!(u16::from_le_bytes([bytes[tete], bytes[tete + 1]]), 2);
+        assert_eq!(lire(&bytes), Ok((avec.clone(), bytes.len())));
+        let faute = Err(DefnError::Field("envelopes"));
+        let refuse = |envelope: EnvelopeDesc| {
+            lire(&octets(&VehicleDesc {
+                envelopes: vec![envelope],
+                ..avec.clone()
+            }))
+        };
+        for (pourquoi, faux) in [
+            (
+                "volume nul",
+                EnvelopeDesc {
+                    volume: 0.0,
+                    ..ballon()
+                },
+            ),
+            (
+                "volume au-delà de 10⁶ m³",
+                EnvelopeDesc {
+                    volume: 1.1e6,
+                    ..ballon()
+                },
+            ),
+            (
+                "densité négative",
+                EnvelopeDesc {
+                    gas_density: -0.1,
+                    ..ballon()
+                },
+            ),
+            (
+                "densité non finie",
+                EnvelopeDesc {
+                    gas_density: f32::NAN,
+                    ..ballon()
+                },
+            ),
+            (
+                "gaz porteur qui chauffe",
+                EnvelopeDesc {
+                    heat: 1.0,
+                    ..ballon()
+                },
+            ),
+            (
+                "air chaud sans chauffe",
+                EnvelopeDesc {
+                    heat: 0.0,
+                    ..montgolfiere()
+                },
+            ),
+            (
+                "air chaud sans refroidissement",
+                EnvelopeDesc {
+                    cooling: 0.0,
+                    ..montgolfiere()
+                },
+            ),
+            (
+                "température maximale au-delà de 10⁴ K",
+                EnvelopeDesc {
+                    max_temperature: 2.0e4,
+                    ..montgolfiere()
+                },
+            ),
+            (
+                "air chaud avec une densité de gaz",
+                EnvelopeDesc {
+                    gas_density: 0.2,
+                    ..montgolfiere()
+                },
+            ),
+            (
+                "genre inconnu",
+                EnvelopeDesc {
+                    kind: 2,
+                    ..ballon()
+                },
+            ),
+            (
+                "node qui n'est pas une référence NODE",
+                EnvelopeDesc {
+                    node: 9,
+                    ..ballon()
+                },
+            ),
+        ] {
+            assert_eq!(refuse(faux), faute, "{pourquoi}");
+        }
+        // Les bornes elles-mêmes passent.
+        assert!(refuse(EnvelopeDesc {
+            volume: MAX_ENVELOPE_VOLUME,
+            gas_density: 0.0,
+            ..ballon()
+        })
+        .is_ok());
+        // Seize au plus.
+        assert_eq!(
+            lire(&octets(&VehicleDesc {
+                envelopes: vec![ballon(); MAX_ENVELOPES + 1],
+                ..avec
+            })),
+            faute
+        );
+    }
+
+    #[test]
+    fn adr214_le_rapport_des_enveloppes_se_relit() {
+        let rapport = EnvelopeReport {
+            handle: super::super::handle::Handle::new(7, 2),
+            index: 1,
+            flags: envelope_report_flags::IN_FLUID,
+            temperature: 351.5,
+            lift: 4_200.0,
+        };
+        let mut out = Vec::new();
+        EnvelopeReport::write_section(&[rapport, rapport], &mut out);
+        assert_eq!(
+            out.len(),
+            EnvelopeReport::SECTION_HEADER_BYTES + 2 * EnvelopeReport::BYTES
+        );
+        assert_eq!(
+            EnvelopeReport::read_section(&out),
+            Some(vec![rapport, rapport])
+        );
+        assert_eq!(EnvelopeReport::read_section(&out[..out.len() - 1]), None);
     }
 
     fn pattes() -> LegsDesc {
@@ -2811,6 +3494,8 @@ mod tests {
                 + 3 * 4
                 + AeroSurfaceDesc::BYTES
                 + RailDesc::HEADER_BYTES
+                + FoilDesc::HEADER_BYTES
+                + EnvelopeDesc::HEADER_BYTES
         );
         assert_eq!(lire(&bytes), Ok((vehicule(), bytes.len())));
     }
@@ -3003,8 +3688,11 @@ mod tests {
                 + AeroSurfaceDesc::BYTES
                 + 2 * ThrusterDesc::BYTES
                 + 2 * 8
-                + RailDesc::HEADER_BYTES,
-            "deux propulseurs de 48 octets, la consommation de la tuyère, l'en-tête des rails (DEFN 10)"
+                + RailDesc::HEADER_BYTES
+                + FoilDesc::HEADER_BYTES
+                + EnvelopeDesc::HEADER_BYTES,
+            "deux propulseurs de 48 octets, la consommation de la tuyère, l'en-tête des rails (DEFN 10), celui des profils
+             et celui des enveloppes (DEFN 11)"
         );
         // L'en-tête porte leur nombre au rang 172, puis un réservé.
         assert_eq!(u16::from_le_bytes([bytes[172], bytes[173]]), 2);
@@ -3273,21 +3961,22 @@ mod tests {
             lire(&octets(&v)),
             Err(DefnError::Field("rail.powered_rail"))
         );
+        // La fin des rails précède l'en-tête des profils et celui des enveloppes (`DEFN` 11).
         let mut bytes = octets(&vehicule());
-        let fin = bytes.len();
+        let fin = bytes.len() - FoilDesc::HEADER_BYTES - EnvelopeDesc::HEADER_BYTES;
         bytes[fin - 3] = RailDesc::POWERED;
-        bytes.extend_from_slice(&[0u8; 16]);
+        bytes.splice(fin..fin, [0u8; 16]);
         assert_eq!(lire(&bytes), Err(DefnError::Field("rail")));
         // Un remplissage non nul, un drapeau inconnu, trop de bogies.
         for (rang, octet) in [(2usize, 2u8), (3, 1), (4, 1)] {
             let mut bytes = octets(&vehicule());
-            let fin = bytes.len();
+            let fin = bytes.len() - FoilDesc::HEADER_BYTES - EnvelopeDesc::HEADER_BYTES;
             let at = fin - RailDesc::HEADER_BYTES + rang - 1;
             bytes[at] = octet;
             assert_eq!(lire(&bytes), Err(DefnError::Field("rail")), "octet {rang}");
         }
         let mut bytes = octets(&vehicule());
-        let fin = bytes.len();
+        let fin = bytes.len() - FoilDesc::HEADER_BYTES - EnvelopeDesc::HEADER_BYTES;
         bytes[fin - RailDesc::HEADER_BYTES] = 33;
         assert_eq!(lire(&bytes), Err(DefnError::Field("rail")));
     }
@@ -3374,7 +4063,10 @@ mod tests {
         v.balance = Some(equilibre());
         let mut bytes = octets(&v);
         // Le dernier octet de l'équilibre précède l'en-tête des rails (`DEFN` 10).
-        let fin = bytes.len() - RailDesc::HEADER_BYTES;
+        let fin = bytes.len()
+            - RailDesc::HEADER_BYTES
+            - FoilDesc::HEADER_BYTES
+            - EnvelopeDesc::HEADER_BYTES;
         bytes[fin - 1] = 1;
         assert_eq!(lire(&bytes), Err(DefnError::Field("balance")));
         // Les bornes elles-mêmes sont admises.

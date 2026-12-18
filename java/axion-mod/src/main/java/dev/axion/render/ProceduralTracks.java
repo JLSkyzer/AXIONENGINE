@@ -121,6 +121,8 @@ public final class ProceduralTracks {
         LOAD_MASS, LOAD_LEVEL, BALLAST_LEVEL,
         BALANCE_FALLEN, BALANCE_LEAN_TARGET,
         RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION,
+        SURFACE_DEFLECTION, SURFACE_ALPHA, SURFACE_LIFT, SURFACE_STALLED,
+        ENVELOPE_TEMPERATURE, ENVELOPE_LIFT,
         BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
         BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
         BODY_DEPTH, BODY_FLUID_DENSITY,
@@ -723,8 +725,9 @@ public final class ProceduralTracks {
             return null;
         }
         if (kind.ordinal() >= Source.BODY_LINEAR_SPEED.ordinal() && kind.ordinal() <= Source.JOINT_BROKEN.ordinal()
-                || kind == Source.SEAT_LOOK_YAW || kind == Source.SEAT_LOOK_PITCH) {
-            // ADR-204 D6 : son nom est la clé de ce que le serveur envoie chez un passager.
+                || kind == Source.SEAT_LOOK_YAW || kind == Source.SEAT_LOOK_PITCH || replicable(kind, index)) {
+            // ADR-204 D6 : son nom est la clé de ce que le serveur envoie chez un passager — pour toute source que
+            // replicable() fait partir : l'équilibre, les bogies et les surfaces à incidence n'étaient jamais relus.
             return new Reading(kind, index, Variables.Reading.READER, null, source);
         }
         if (kind == Source.VARIABLE) {
@@ -881,6 +884,20 @@ public final class ProceduralTracks {
             };
             // ADR-213 D7 : le niveau d'un ballast nommé.
             case "ballast" -> named && "level".equals(field) ? Source.BALLAST_LEVEL : null;
+            // ADR-214 D4 : le braquage, l'incidence, la portance et le décrochage d'une surface portante nommée.
+            case "surface" -> !named ? null : switch (field) {
+                case "deflection" -> Source.SURFACE_DEFLECTION;
+                case "alpha" -> Source.SURFACE_ALPHA;
+                case "lift" -> Source.SURFACE_LIFT;
+                case "stalled" -> Source.SURFACE_STALLED;
+                default -> null;
+            };
+            // ADR-214 D7 : la température du gaz et la poussée d'une enveloppe nommée.
+            case "envelope" -> !named ? null : switch (field) {
+                case "temperature" -> Source.ENVELOPE_TEMPERATURE;
+                case "lift" -> Source.ENVELOPE_LIFT;
+                default -> null;
+            };
             // ADR-204 D5 : body.<champ> lit le corps racine (au sol et dans un fluide : tout corps), body.<corps>.<champ>
             // un corps nommé de bodies.
             case "body" -> switch (field) {
@@ -999,6 +1016,14 @@ public final class ProceduralTracks {
             case BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION -> {
                 int bogie = named.bogies().indexOf(element(source));
                 yield bogie < 0 ? null : bogie;
+            }
+            case SURFACE_DEFLECTION, SURFACE_ALPHA, SURFACE_LIFT, SURFACE_STALLED -> {
+                int surface = named.surfaces().indexOf(element(source));
+                yield surface < 0 ? null : surface;
+            }
+            case ENVELOPE_TEMPERATURE, ENVELOPE_LIFT -> {
+                int envelope = named.envelopes().indexOf(element(source));
+                yield envelope < 0 ? null : envelope;
             }
             case STORE_AMOUNT, STORE_RATIO -> {
                 int slot = energy.indexOf(element(source));
@@ -1268,6 +1293,8 @@ public final class ProceduralTracks {
             case LOAD_MASS, LOAD_LEVEL -> load(track, frame);
             case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION ->
                     rail(track, frame);
+            case SURFACE_DEFLECTION, SURFACE_ALPHA, SURFACE_LIFT, SURFACE_STALLED -> surface(track, frame);
+            case ENVELOPE_TEMPERATURE, ENVELOPE_LIFT -> envelope(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
             case THRUSTER_IMMERSION -> known(frame.motion().get().thrusterImmersion(track.index()));
             case BALLAST_LEVEL -> known(frame.motion().get().ballast(track.index()));
@@ -1448,6 +1475,37 @@ public final class ProceduralTracks {
     }
 
     /**
+     * ADR-214 D4 : une surface à incidence, telle que le natif l'a rapportée au serveur et au client qui prédit ; chez un
+     * passager, la lecture que le serveur a envoyée. {@code null} si ce côté ne la connaît pas.
+     */
+    private static Double surface(Reading track, Frame frame) {
+        Float sent = track.name() == null ? null : frame.received().get(track.name());
+        if (sent != null) {
+            return (double) sent;
+        }
+        Motion motion = frame.motion().get();
+        return known(motion.surface(track.index(), switch (track.source()) {
+            case SURFACE_DEFLECTION -> 0;
+            case SURFACE_ALPHA -> 1;
+            case SURFACE_LIFT -> 2;
+            default -> 3;
+        }));
+    }
+
+    /**
+     * ADR-214 D7 : une enveloppe, telle que le natif l'a rapportée au serveur et au client qui prédit ; chez un passager,
+     * la lecture que le serveur a envoyée. {@code null} si ce côté ne la connaît pas.
+     */
+    private static Double envelope(Reading track, Frame frame) {
+        Float sent = track.name() == null ? null : frame.received().get(track.name());
+        if (sent != null) {
+            return (double) sent;
+        }
+        Motion motion = frame.motion().get();
+        return known(motion.envelope(track.index(), track.source() == Source.ENVELOPE_TEMPERATURE ? 0 : 1));
+    }
+
+    /**
      * ADR-215 D7 : l'équilibre, tel que le natif l'a rapporté au serveur et au client qui prédit ; chez un passager, la
      * lecture que le serveur a envoyée. {@code null} si ce côté ne le connaît pas, ou sans équilibre déclaré.
      */
@@ -1551,18 +1609,21 @@ public final class ProceduralTracks {
      * @param joints les noms de {@code joints}
      * @param axes les axes des sièges
      * @param loads les noms de {@code loads} (ADR-217 D7)
+     * @param surfaces les noms des surfaces à incidence, {@code aero.surfaces} (ADR-214 D4)
      * @param bogies les noms des bogies (ADR-218 D10)
      * @param ballasts les noms de {@code water.ballasts} (ADR-213 D6)
+     * @param envelopes les noms des enveloppes plus légères que l'air, {@code envelopes} (ADR-214 D7)
      */
     record Names(List<String> bodies, List<String> joints, List<Axis> axes, List<String> loads,
-            List<String> bogies, List<String> ballasts) {
+            List<String> surfaces, List<String> bogies, List<String> ballasts, List<String> envelopes) {
 
         static Names of(JsonObject root) {
             JsonObject rail = root.get("vehicle") instanceof JsonObject vehicle
                     && vehicle.get("rail") instanceof JsonObject declared ? declared : new JsonObject();
             JsonObject water = root.get("water") instanceof JsonObject declared ? declared : new JsonObject();
             return new Names(names(root, "bodies"), names(root, "joints"), axes(root), names(root, "loads"),
-                    names(rail, "bogies"), names(water, "ballasts"));
+                    dev.axion.definition.Foils.names(root),
+                    names(rail, "bogies"), names(water, "ballasts"), dev.axion.definition.Envelopes.names(root));
         }
 
         private static List<Axis> axes(JsonObject root) {
@@ -1700,6 +1761,15 @@ public final class ProceduralTracks {
         for (String ballast : dev.axion.definition.Ballasts.names(root)) {
             candidates.add("ballast." + ballast + ".level");
         }
+        for (String surface : dev.axion.definition.Foils.names(root)) {
+            for (String field : List.of("deflection", "alpha", "lift", "stalled")) {
+                candidates.add("surface." + surface + "." + field);
+            }
+        }
+        for (String envelope : dev.axion.definition.Envelopes.names(root)) {
+            candidates.add("envelope." + envelope + ".temperature");
+            candidates.add("envelope." + envelope + ".lift");
+        }
         for (String wheel : ranked(ranks(root, "wheels", "node"))) {
             for (String field : List.of("spin_angle", "steer_angle", "compression", "on_ground", "wear")) {
                 candidates.add("wheel." + wheel + "." + field);
@@ -1824,6 +1894,10 @@ public final class ProceduralTracks {
             case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> true;
             // ADR-218 D10 : seul le natif sait les bogies.
             case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION -> true;
+            // ADR-214 D4 : seul le natif sait le braquage et l'incidence d'une surface.
+            case SURFACE_DEFLECTION, SURFACE_ALPHA, SURFACE_LIFT, SURFACE_STALLED -> true;
+            // ADR-214 D7 : seul le natif sait la température et la poussée d'une enveloppe.
+            case ENVELOPE_TEMPERATURE, ENVELOPE_LIFT -> true;
             // La vitesse du corps racine part avec sa pose ; celle d'un autre corps, non.
             case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_VERTICAL_SPEED, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK,
                     BODY_SIDESLIP -> index > 0;

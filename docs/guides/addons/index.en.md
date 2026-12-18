@@ -21,6 +21,7 @@ rest of the documentation without getting lost.
 | [7. Tune a vehicle](regler.md) | Change the engine, the brakes or the weight of one vehicle, like an upgrade kit | 15 min |
 | [8. Vehicle cameras and dashboard](cameras.md) | The vehicle's views, a camera placed in Blender, gauges, a dial drawn in Java | 20 min |
 | [9. Attachments](attaches.md) | Your model's sockets: where it hitches, gets towed, anchors | 15 min |
+| [Making a craft fly](voler.md) | Lifting surfaces, profiles, stall, ailerons, elevator and fin | 20 min |
 | [3D models](../ASSETS.md) | The formats AXION reads, what they cannot carry, how to prepare a model | for reference |
 | [The Java API](../API.md) | Act on vehicles from your mod, and the list of types | for reference |
 | [Glossary](glossaire.md) | AXION's words, explained simply | keep it at hand |

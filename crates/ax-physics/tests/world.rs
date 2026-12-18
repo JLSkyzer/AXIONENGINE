@@ -477,6 +477,8 @@ fn aile(world: &mut PhysicsWorld, normal: Vec3) -> ax_physics::BodyId {
             local_normal: normal,
             area: 1.0,
             lift_coefficient: 0.5,
+            foil: None,
+            reading: Default::default(),
         }],
     );
     world.set_wind(Vec3::new(5.0, 0.0, 0.0));

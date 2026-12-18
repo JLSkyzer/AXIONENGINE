@@ -206,6 +206,18 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     /** La commande des propulseurs lus de leur source à ce tick, en attente d'envoi (ADR-204 D2). */
     private final Map<Integer, float[]> thrusterCommands = new HashMap<>();
 
+    /** La commande et les facteurs de chaque surface à incidence lus ce tick, par assembly (ADR-214 D4). */
+    private final Map<Integer, float[]> surfaceEntries = new HashMap<>();
+
+    /** Ce que le natif a reçu des surfaces à incidence de chaque assembly ({@code SET_SURFACES}, ADR-214 D4). */
+    private final Map<Integer, float[]> surfacesSent = new HashMap<>();
+
+    /** La commande du brûleur et le volume de chaque enveloppe lus ce tick, par assembly (ADR-214 D7). */
+    private final Map<Integer, float[]> envelopeEntries = new HashMap<>();
+
+    /** Ce que le natif a reçu des enveloppes de chaque assembly ({@code SET_ENVELOPES}, ADR-214 D7). */
+    private final Map<Integer, float[]> envelopesSent = new HashMap<>();
+
     /** Fait tourner les contrôleurs de véhicule et mesure leur coût (ADR-167 D9, R-1770). */
     private final dev.axion.entity.ControllerRunner controllers;
 
@@ -643,6 +655,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             distanceScaleSent.forget(cmd.index());
             torquesSent.remove(cmd.index());
             thrustersSent.remove(cmd.index());
+            surfacesSent.remove(cmd.index());
+            envelopesSent.remove(cmd.index());
             motorsSent.remove(cmd.index());
             loadsSent.forget(cmd.index());
             waterSent.forget(cmd.index());
@@ -669,6 +683,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         drives(stream);
         energy(stream);
         thrusters(stream);
+        surfaces(stream);
+        envelopes(stream);
         motors(stream);
         loads(stream);
         water(stream);
@@ -780,6 +796,24 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                     thrusterCommands.put(index, assembly.thrusterCommands(sources::source));
                 }
             }
+            // ADR-214 D4 : la commande d'une surface liée à une source se lit de même, avec ses facteurs d'instance.
+            if (!assembly.surfaceNames().isEmpty()) {
+                dev.axion.entity.VehicleSnapshot sources = assembly.vehicleSnapshot();
+                float[] entries = assembly.surfaceEntries(
+                        sources == null ? source -> 0.0 : sources::source, assembly.parameters());
+                if (entries != null) {
+                    surfaceEntries.put(index, entries);
+                }
+            }
+            // ADR-214 D7 : la commande du brûleur d'une enveloppe se lit de même, avec son volume d'instance.
+            if (!assembly.envelopeNames().isEmpty()) {
+                dev.axion.entity.VehicleSnapshot sources = assembly.vehicleSnapshot();
+                float[] entries = assembly.envelopeEntries(
+                        sources == null ? source -> 0.0 : sources::source, assembly.parameters());
+                if (entries != null) {
+                    envelopeEntries.put(index, entries);
+                }
+            }
             if (attached.isEmpty() && !torquesSent.containsKey(index)) {
                 dev.axion.entity.AssemblyParameters table = assembly.parameters();
                 if (table != null) {
@@ -834,6 +868,54 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             stream.setThrusters(index, GENERATION, commands, push ? assembly.trackedThrusterLevels() : null);
             thrustersSent.put(index, commands);
         });
+    }
+
+    /**
+     * Pousse au natif la commande et les facteurs d'instance de chaque surface à incidence quand ils ont changé
+     * (ADR-214 D4, CAP-96) : {@code SET_SURFACES}, après la création, avant son premier pas. Les valeurs de la fiche (rien
+     * de commandé, facteurs à 1) ne partent pas vers un corps neuf, qui naît avec elles.
+     */
+    private void surfaces(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            float[] entries = surfaceEntries.remove(index);
+            if (entries == null) {
+                return;
+            }
+            float[] sent = surfacesSent.get(index);
+            if (java.util.Arrays.equals(entries, sent) || (sent == null && atRest(entries))) {
+                return;
+            }
+            stream.setSurfaces(index, GENERATION, entries);
+            surfacesSent.put(index, entries);
+        });
+    }
+
+    /**
+     * Pousse au natif la commande du brûleur et le volume de chaque enveloppe quand ils ont changé (ADR-214 D7) :
+     * {@code SET_ENVELOPES}, après la création, avant son premier pas. Les valeurs de la fiche (brûleurs éteints,
+     * volumes déclarés) ne partent pas vers un corps neuf, qui naît avec elles.
+     */
+    private void envelopes(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            float[] entries = envelopeEntries.remove(index);
+            float[] sent = envelopesSent.get(index);
+            if (entries == null || java.util.Arrays.equals(entries, sent)
+                    || (sent == null && java.util.Arrays.equals(entries, assembly.envelopeRest()))) {
+                return;
+            }
+            stream.setEnvelopes(index, GENERATION, entries);
+            envelopesSent.put(index, entries);
+        });
+    }
+
+    /** {@return vrai si chaque surface est sans commande et à ses facteurs de fiche} */
+    private static boolean atRest(float[] entries) {
+        for (int at = 0; at < entries.length; at += 3) {
+            if (entries[at] != 0f || entries[at + 1] != 1f || entries[at + 2] != 1f) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -1394,6 +1476,30 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             AxionEntity entity = bogie.handleGeneration() == GENERATION ? ledger.entity(bogie.handleIndex()) : null;
             if (entity != null) {
                 entity.setBogieState(bogie);
+            }
+        }
+    }
+
+    @Override
+    public void applySurfaces(long tick, List<dev.axion.physics.SurfaceReport> surfaces) {
+        AuthoritativeThread.require();
+        // ADR-214 D4 : retenu sur l'entité, comme les bogies.
+        for (dev.axion.physics.SurfaceReport surface : surfaces) {
+            AxionEntity entity = surface.handleGeneration() == GENERATION ? ledger.entity(surface.handleIndex()) : null;
+            if (entity != null) {
+                entity.setSurfaceState(surface);
+            }
+        }
+    }
+
+    @Override
+    public void applyEnvelopes(long tick, List<dev.axion.physics.EnvelopeReport> envelopes) {
+        AuthoritativeThread.require();
+        // ADR-214 D7 : retenu sur l'entité, comme les surfaces.
+        for (dev.axion.physics.EnvelopeReport envelope : envelopes) {
+            AxionEntity entity = envelope.handleGeneration() == GENERATION ? ledger.entity(envelope.handleIndex()) : null;
+            if (entity != null) {
+                entity.setEnvelopeState(envelope);
             }
         }
     }

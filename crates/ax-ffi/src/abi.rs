@@ -49,13 +49,23 @@ use ax_model::dm::physics::{BodyBounds, BodyEnvironment, BodyState};
 use ax_model::dm::quality::QualityProfile;
 use ax_model::dm::scene::NONE_U32;
 use ax_model::dm::state::AssemblyStateReport;
-use ax_model::dm::vehicle::{BogieReport, ThrusterReport, VehicleReport, WheelReport};
+use ax_model::dm::vehicle::{
+    BogieReport, EnvelopeReport, SurfaceReport, ThrusterReport, VehicleReport, WheelReport,
+};
 use ax_physics::{
     BodyKind, DegradationLevel, PhysicsConfig, SavedBody, SavedJoint, SimSettings, Stage,
 };
 
 /// Version de l'ABI.
 ///
+/// 66 depuis l'air d'ADR-214 (tranches 3 et 5), réunis après l'échelle d'une assembly (65) : les surfaces portantes à
+/// incidence (ADR-214 D4) : `DEFN` 11 (profil de chaque surface en fin de section
+/// véhicule), opcode `SET_SURFACES` (59), bloc d'état natif version 12 (braquage de chaque surface) et `SIM_OUT` schéma
+/// 18 (section `SurfaceReport`, 24 octets par surface, après les pattes).
+/// Puis les enveloppes plus légères que l'air (ADR-214 D7), aux mêmes numéros prolongés : `DEFN` 11 (les
+/// enveloppes après les profils, en fin de section véhicule), opcode `SET_ENVELOPES` (60), bloc d'état 12 (le dernier
+/// `u16` de l'en-tête compte les enveloppes, 4 octets de température chacune après les surfaces) et `SIM_OUT` 18
+/// (section `EnvelopeReport`, 20 octets par enveloppe, après les surfaces).
 /// 64 depuis la troisième vague du 2026-12-17 ; pour l'eau (ADR-213, tranche 2), l'opcode `SET_WATER` (55), en-tête
 /// de 28 octets et `FloatEntry` de 48 octets : les flotteurs, la traînée et l'amortissement dans l'eau d'une assembly.
 /// 63 depuis la pile du 2026-12-17, deuxième vague : les charges portées et les chenilles (ADR-217, CAP-34, CAP-61) —
@@ -145,7 +155,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 65;
+pub const AXION_ABI_VERSION: u32 = 66;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2410,6 +2420,15 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
             &vehicle.thrusters,
             groups,
         );
+        // ADR-214 D7 : ses enveloppes plus légères que l'air, sur les corps qu'on vient de créer.
+        if !vehicle.envelopes.is_empty() {
+            physics.attach_envelopes(
+                header.dimension,
+                header.handle,
+                &created,
+                &vehicle.envelopes,
+            );
+        }
         // ADR-217 : ses chenilles, que la compilation a montées et jugées.
         if let Some((specs, steering)) = vehicle.tracks {
             physics.attach_tracks(header.dimension, header.handle, specs, steering);
@@ -2780,7 +2799,11 @@ pub unsafe extern "C" fn axion_sim_collect(
                     + BogieReport::SECTION_HEADER_BYTES
                     + reports.bogies.len() * BogieReport::BYTES
                     + ax_model::dm::vehicle::LegReport::SECTION_HEADER_BYTES
-                    + reports.legs.len() * ax_model::dm::vehicle::LegReport::BYTES,
+                    + reports.legs.len() * ax_model::dm::vehicle::LegReport::BYTES
+                    + SurfaceReport::SECTION_HEADER_BYTES
+                    + reports.surfaces.len() * SurfaceReport::BYTES
+                    + EnvelopeReport::SECTION_HEADER_BYTES
+                    + reports.envelopes.len() * EnvelopeReport::BYTES,
             );
             for state in states {
                 state.write_le(&mut sim_out_bytes);
@@ -2810,6 +2833,10 @@ pub unsafe extern "C" fn axion_sim_collect(
             BogieReport::write_section(&reports.bogies, &mut sim_out_bytes);
             // ADR-219 D5 : la pose des pattes des marcheurs suit (schéma 17).
             ax_model::dm::vehicle::LegReport::write_section(&reports.legs, &mut sim_out_bytes);
+            // ADR-214 D4 : les surfaces à incidence suivent (schéma 18).
+            SurfaceReport::write_section(&reports.surfaces, &mut sim_out_bytes);
+            // ADR-214 D7 : les enveloppes suivent (schéma 18 prolongé).
+            EnvelopeReport::write_section(&reports.envelopes, &mut sim_out_bytes);
             let mut events_bytes = Vec::new();
             for event in &events {
                 event.write_le(&mut events_bytes);

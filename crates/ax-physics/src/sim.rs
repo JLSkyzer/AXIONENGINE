@@ -2627,6 +2627,8 @@ impl SimDriver {
                     live.wheels.len() != vehicle.wheels.len()
                         || live.legs.as_ref().map(|legs| legs.feet.len())
                             != vehicle.legs.as_ref().map(|legs| legs.feet.len())
+                        || live.surfaces.len() != vehicle.surfaces.len()
+                        || live.envelopes.len() != vehicle.envelopes.len()
                 })
             })
             || state.bogies.len() != sim.world.rail_bogie_count(handle)
@@ -2912,6 +2914,36 @@ impl SimDriver {
         };
         sim.world.set_coupling_ratios(handle, magnitudes);
         true
+    }
+
+    /// Applique `SET_SURFACES` (ADR-214 D4) : la commande et les facteurs d'instance de chaque surface à incidence d'un
+    /// véhicule. Rend faux si l'assembly n'est pas un véhicule de ce pilote, ou si la liste n'a pas une entrée par
+    /// surface ; rien n'est changé alors.
+    pub fn apply_set_surfaces(&mut self, handle: Handle, entries: &[[f32; 3]]) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_surfaces(handle, entries).is_some())
+    }
+
+    /// Applique `SET_ENVELOPES` (ADR-214 D7) : la commande du brûleur et le volume de chaque enveloppe d'un véhicule.
+    /// Rend faux si l'assembly n'est pas un véhicule de ce pilote, ou si la liste n'a pas une entrée par enveloppe ; rien
+    /// n'est changé alors.
+    pub fn apply_set_envelopes(&mut self, handle: Handle, entries: &[[f32; 2]]) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_envelopes(handle, entries).is_some())
+    }
+
+    /// Monte les enveloppes plus légères que l'air d'un véhicule tout juste attaché (ADR-214 D7) ; voir
+    /// [`PhysicsWorld::attach_envelopes`]. Sans effet si l'assembly n'y vit pas.
+    pub fn attach_envelopes(
+        &mut self,
+        dimension: u64,
+        handle: Handle,
+        bodies: &[BodyId],
+        mounts: &[crate::EnvelopeMount],
+    ) {
+        if let Some(sim) = self.handle_sim_mut(dimension, handle) {
+            sim.world.attach_envelopes(handle, bodies, mounts);
+        }
     }
 
     /// Applique `SET_THRUSTERS` (ADR-204 D3, D8) : la commande de chaque propulseur d'un véhicule, et son niveau avec

@@ -145,6 +145,7 @@ polypropylene) is brought back to it.
 | `blue_ice` | inherits from `ice` | | | | | | |
 | `slime` | inherits from `rubber` (game block) | | | | | | |
 | `honey` | game block, contact only | | | | | | |
+| `ski` | skids of the example plane: inherits `aluminium`, friction 0.1 combined by `min` (by design) | | | | | | |
 
 Derived fracture energies come from fracture toughness, `Gc = K_IC² / E` (plane stress);
 derived strains at fracture, from `σ_fracture / E`. Block contact (friction,

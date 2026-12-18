@@ -424,7 +424,7 @@ class PublishedSchemaTest {
     }
 
     @Test
-    @DisplayName("T-284 : docs/schema/definition-18.json est le rendu exact du schéma 18 (ADR-213)")
+    @DisplayName("T-284 : docs/schema/definition-18.json est le rendu exact du schéma 18 (ADR-213, ADR-214 D4)")
     void schemaDixHuitPublieAJour() throws IOException {
         Path file = property("axion.schema18.file");
         String rendu = SchemaExport.render(18);
@@ -447,6 +447,9 @@ class PublishedSchemaTest {
         assertFalse(dixSept.has("water"), "le schéma 17 ne la connaît pas");
         assertTrue(rendu.contains("\"gravity_scale\""), "le schéma 18 porte l'échelle de gravité");
         assertFalse(SchemaExport.render(17).contains("\"gravity_scale\""), "le schéma 17 ne la connaît pas");
+        assertTrue(rendu.contains("\"stall_angle\""), "le schéma 18 porte le profil d'une surface");
+        assertFalse(SchemaExport.render(17).contains("\"stall_angle\""), "le schéma 17 ne le connaît pas");
+        assertTrue(rendu.contains("\"max_deflection\""), "le schéma 18 porte la gouverne d'une surface");
     }
 
     private static JsonObject physique(String schema) {

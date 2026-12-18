@@ -70,6 +70,10 @@ enum NameCategory {
     LOAD("charge", true),
     /** Ballast, {@code water.ballasts[].name} (schéma 18, ADR-213 D6). */
     BALLAST("ballast", true),
+    /** Surface portante, {@code aero.surfaces[].name} (schéma 18, ADR-214 D4). */
+    SURFACE("surface portante", true),
+    /** Enveloppe plus légère que l'air, {@code envelopes[].name} (schéma 18, ADR-214 D7). */
+    ENVELOPE("enveloppe", true),
     /** Node de l'asset. */
     NODE("node", false),
     /** Node de l'asset qui porte le rôle {@code socket} (ADR-171 D2) : le natif l'exige à la résolution. */

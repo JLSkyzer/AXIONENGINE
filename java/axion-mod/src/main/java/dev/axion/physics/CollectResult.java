@@ -42,6 +42,10 @@ import java.util.List;
  *     {@code SIM_OUT} du natif précède le schéma 17
  * @param legs pose des pattes des marcheurs éveillés (ADR-219 D5), dans l'ordre du natif ; liste vide si le
  *     {@code SIM_OUT} du natif précède le schéma 17
+ * @param surfaces surfaces portantes à incidence des véhicules éveillés (ADR-214 D4), dans l'ordre du natif ; liste
+ *     vide si le {@code SIM_OUT} du natif précède le schéma 18
+ * @param envelopes enveloppes plus légères que l'air des véhicules éveillés (ADR-214 D7), dans l'ordre du natif ; liste
+ *     vide si le {@code SIM_OUT} du natif n'en porte pas la section
  * @param events événements décodés, dans l'ordre d'émission
  */
 public record CollectResult(
@@ -64,7 +68,37 @@ public record CollectResult(
         List<ThrusterReport> thrusters,
         List<BogieReport> bogies,
         List<LegReport> legs,
+        List<SurfaceReport> surfaces,
+        List<EnvelopeReport> envelopes,
         List<PhysicsEvent> events) {
+
+    /**
+     * Un résultat sans enveloppes : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction, essais).
+     */
+    public CollectResult(int code, int stateCount, int eventCount, int deformPageCount, int refitCount,
+            int detachCount, int netBytes, int flags, List<BodyState> bodies, List<BodyBounds> bounds,
+            List<JointState> joints, List<WheelReport> wheels, List<VehicleReport> vehicles,
+            List<AssemblyStateReport> states, List<AttachmentReport> attachments, List<CouplingState> couplings,
+            List<ThrusterReport> thrusters, List<BogieReport> bogies, List<LegReport> legs,
+            List<SurfaceReport> surfaces, List<PhysicsEvent> events) {
+        this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
+                joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, List.of(),
+                events);
+    }
+
+    /**
+     * Un résultat sans surfaces à incidence : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction,
+     * essais).
+     */
+    public CollectResult(int code, int stateCount, int eventCount, int deformPageCount, int refitCount,
+            int detachCount, int netBytes, int flags, List<BodyState> bodies, List<BodyBounds> bounds,
+            List<JointState> joints, List<WheelReport> wheels, List<VehicleReport> vehicles,
+            List<AssemblyStateReport> states, List<AttachmentReport> attachments, List<CouplingState> couplings,
+            List<ThrusterReport> thrusters, List<BogieReport> bogies, List<LegReport> legs,
+            List<PhysicsEvent> events) {
+        this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
+                joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, List.of(), events);
+    }
 
     /**
      * Un résultat sans bogies ni pattes : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction,
@@ -104,7 +138,7 @@ public record CollectResult(
     static CollectResult failed(int code) {
         return new CollectResult(
                 code, 0, 0, 0, 0, 0, 0, 0, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     /** {@return vrai si le collect a abouti} */

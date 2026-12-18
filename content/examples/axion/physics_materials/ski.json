@@ -1,0 +1,5 @@
+{
+  "parent": "axion:aluminium",
+  "friction": 0.1,
+  "friction_combine": "min"
+}

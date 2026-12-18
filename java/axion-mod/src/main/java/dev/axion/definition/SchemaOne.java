@@ -108,6 +108,12 @@ final class SchemaOne {
             named("load", NameCategory.LOAD, "mass", "level").since(DefinitionRegistry.SCHEMA_SEVENTEEN),
             // ADR-213 D7 : au schéma 18, le niveau d'un ballast nommé, de 0 à 1.
             named("ballast", NameCategory.BALLAST, "level").since(DefinitionRegistry.SCHEMA_EIGHTEEN),
+            // ADR-214 D4 : au schéma 18, le braquage (rad), l'incidence (rad), la portance (N) et le décrochage (0 ou 1)
+            // d'une surface portante nommée.
+            named("surface", NameCategory.SURFACE, "deflection", "alpha", "lift", "stalled")
+                    .since(DefinitionRegistry.SCHEMA_EIGHTEEN),
+            // ADR-214 D7 : au schéma 18, la température du gaz (K) et la poussée (N) d'une enveloppe nommée.
+            named("envelope", NameCategory.ENVELOPE, "temperature", "lift").since(DefinitionRegistry.SCHEMA_EIGHTEEN),
             fixed("transmission", "gear", "shifting"),
             named("wheel", NameCategory.WHEEL, "spin_angle", "steer_angle", "compression",
                     "slip_long", "slip_lat", "on_ground", "damage", "wear").late("wear"),
@@ -235,7 +241,10 @@ final class SchemaOne {
      */
     static final SchemaNode ROOT_SEVENTEEN = root(17);
 
-    /** Le schéma 18 (ADR-213) : le 17, l'eau ({@code water}) et l'échelle de gravité. */
+    /**
+     * Le schéma 18 (ADR-213, ADR-214 D4) : le 17, l'eau ({@code water}), l'échelle de gravité, et les surfaces portantes
+     * à incidence, nommées, avec leur profil et leur gouverne ; les sources {@code surface.*}.
+     */
     static final SchemaNode ROOT_EIGHTEEN = root(18);
 
 
@@ -244,7 +253,7 @@ final class SchemaOne {
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 17
+     * @param version de 1 à 18
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
@@ -285,7 +294,7 @@ final class SchemaOne {
                 .opt("powertrain", powertrain(version))
                 .opt("steering", steering())
                 .opt("brakes", brakes())
-                .opt("aero", aero())
+                .opt("aero", aero(version))
                 .opt("parts", cap(part(version), 64))
                 .opt("structural_links", cap(link(), 256))
                 .opt("damage_zones", list(zone()))
@@ -375,6 +384,21 @@ final class SchemaOne {
                                     .build())
                             .build(), Ballasts.MAX))
                     .build());
+            // ADR-214 D7 : seize enveloppes plus légères que l'air au plus, chacune à un node ; le choix entre gaz porteur
+            // et air chaud, et ce que l'air chaud exige, se jugent avec la definition (Envelopes.check).
+            SchemaNode positive = new Num(0, Envelopes.MAX_VALUE, true, false);
+            root.opt("envelopes", cap(obj()
+                    .req("name", declares(NameCategory.ENVELOPE))
+                    .req("node", refers(NameCategory.NODE))
+                    .req("volume", new Num(0, Envelopes.MAX_VOLUME, true, false))
+                    .opt("gas_density", new Num(0, Envelopes.MAX_VALUE, false, false))
+                    .opt("hot_air", obj()
+                            .opt("command", new Text(new TextRule.Source(version)))
+                            .opt("heat", positive)
+                            .opt("cooling", positive)
+                            .opt("max_temperature", positive)
+                            .build())
+                    .build(), Envelopes.MAX));
         }
         if (version >= DefinitionRegistry.SCHEMA_TWELVE) {
             // ADR-204 D2 : seize propulseurs au plus ; ce que chaque entraînement admet, et ce qu'ils exigent du véhicule, se
@@ -932,19 +956,45 @@ final class SchemaOne {
                 .build();
     }
 
-    /** §12.7. */
-    private static SchemaNode aero() {
+    /**
+     * §12.7. Au schéma 18 (ADR-214 D4), chaque surface est nommée et suit la loi à incidence : son profil ({@code foil},
+     * paramètres ou table) et sa gouverne ({@code control}) ; ce qui se juge ensemble est dans {@link Foils#check}.
+     */
+    private static SchemaNode aero(int version) {
+        SchemaNode surface = version >= DefinitionRegistry.SCHEMA_EIGHTEEN
+                ? obj()
+                        .req("name", declares(NameCategory.SURFACE))
+                        .req("node", refers(NameCategory.NODE))
+                        .req("area", new Num(0, 1.0e4, true, false))
+                        .opt("foil", obj()
+                                .opt("cl_alpha", new Num(0, 20, true, false))
+                                .opt("alpha_zero", new Num(-30, 30, false, false))
+                                .opt("stall_angle", new Num(1, 60, false, false))
+                                .opt("cd0", new Num(0, 2, false, false))
+                                .opt("induced_drag", new Num(0, 10, false, false))
+                                .opt("table", new Arr(new Arr(number(), 3, 3, false), 2, Foils.MAX_POINTS, false))
+                                .build())
+                        .opt("control", obj()
+                                .opt("input", oneOf("pitch", "roll", "yaw"))
+                                .opt("source", new Text(new TextRule.Source(version)))
+                                .opt("gain", new Num(-1, 1, false, false))
+                                .opt("rate", new Num(0, 3600, true, false))
+                                .opt("max_deflection", new Num(0, 90, false, false))
+                                .opt("effectiveness", new Num(0, 1, false, false))
+                                .build())
+                        .build()
+                : obj()
+                        .opt("node", refers(NameCategory.NODE))
+                        .opt("area", number())
+                        .opt("cl", number())
+                        .opt("cd", number())
+                        .build();
         return obj()
                 .opt("drag_coefficient", number())
                 .opt("frontal_area", number())
                 .opt("downforce_front", number())
                 .opt("downforce_rear", number())
-                .opt("surfaces", list(obj()
-                        .opt("node", refers(NameCategory.NODE))
-                        .opt("area", number())
-                        .opt("cl", number())
-                        .opt("cd", number())
-                        .build()))
+                .opt("surfaces", version >= DefinitionRegistry.SCHEMA_EIGHTEEN ? cap(surface, Foils.MAX) : list(surface))
                 .build();
     }
 
