@@ -6,11 +6,11 @@
 //! vivante, valeurs finies, quaternions normés (R-1650, R-1693).
 //!
 //! ```text
-//! en-tête    24 o : version u16 | drapeaux u16 (bit 0 : véhicule, bit 1 : marcheur) | corps u16 | joints u16 |
+//! en-tête    32 o : version u16 | drapeaux u16 (bit 0 : véhicule, bit 1 : marcheur) | corps u16 | joints u16 |
 //!            roues u16 | couplages u16 (ADR-201 D1) | propulseurs u16 (ADR-204 D3) | chenilles u16 (ADR-217) |
 //!            bogies u16 (ADR-218 D9) | pattes u16 (ADR-219 D8) | surfaces à incidence u16 (ADR-214 D4, version 12) |
-//!            enveloppes u16 (ADR-214 D7, version 12 prolongée : ce `u16` était à zéro) : 24 o en tout depuis la
-//!            version 11
+//!            enveloppes u16 (ADR-214 D7, version 12 prolongée : ce `u16` était à zéro) | surfaces mobiles u16
+//!            (ADR-216 D6, version 12 réunie) | 6 o à 0 : 32 o en tout depuis la version 12 réunie (24 en version 11)
 //! corps      64 o chacun, dans l'ordre de l'assembly : position monde f64×3 | rotation f32×4 | vitesse f32×3 |
 //!            vitesse angulaire f32×3
 //! joints     24 o chacun, dans l'ordre de la definition : rompu u8 | moteur u8 (bit 0 : commandé, bit 1 : il tient sa
@@ -39,6 +39,8 @@
 //!            4 o à 0 ; comme toute entrée du bloc, un multiple de 8 octets, que Java exige du bloc entier
 //! bogies      8 o chacun, dans l'ordre de la definition (ADR-218 D9) : déraillé u8 | 3 o à 0 | parcours f32 ; sa
 //!            place sur la voie se retrouve depuis la pose de son corps
+//! surfaces mobiles 8 o chacune, dans l'ordre de `moving_surfaces` de la definition (ADR-216 D6), véhicule ou non :
+//!            commande f32, dans [-1, 1] | 4 o à 0
 //! ```
 //!
 //! Le bloc ne porte ni les paramètres réglés (ADR-167 D6), que Java renvoie, ni l'état de contact que rapier garde d'un
@@ -55,12 +57,13 @@ use crate::body::BodyId;
 use crate::joint::JointDrive;
 use ax_model::dm::handle::Handle;
 
-/// Version du format : 12 depuis le braquage de chaque surface à incidence (ADR-214 D4) ; 11 depuis la vitesse de la bande de chaque chenille (ADR-217 D3), les bogies d'un véhicule sur rails (ADR-218 D9), les pattes d'un marcheur (ADR-219 D8) et l'en-tête de 24 octets ; 10 depuis la consigne des moteurs de joints (ADR-216) et l'état « tombé » de l'équilibre
+/// Version du format : 12 depuis le braquage de chaque surface à incidence (ADR-214 D4), la température des enveloppes (ADR-214 D7) et la commande des surfaces mobiles (ADR-216 D6), comptés dans un en-tête de 32 octets ; 11 depuis la vitesse de la bande de chaque chenille (ADR-217 D3), les bogies d'un véhicule sur rails (ADR-218 D9), les pattes d'un marcheur (ADR-219 D8) et l'en-tête de 24 octets ; 10 depuis la consigne des moteurs de joints (ADR-216) et l'état « tombé » de l'équilibre
 /// (ADR-215 D5) ; 9 depuis le tangage, le roulis, le lacet et les commandes 9 à 16 de l'entrée (ADR-208 D3) ; 8
 /// depuis les propulseurs (ADR-204 D3).
 pub const STATE_VERSION: u16 = 12;
-/// Octets de l'en-tête (24 depuis la version 11 : chenilles, bogies et pattes).
-pub const HEADER_BYTES: usize = 24;
+/// Octets de l'en-tête (24 depuis la version 11 : chenilles, bogies et pattes ; 32 depuis la version 12 : surfaces à
+/// incidence, enveloppes et surfaces mobiles).
+pub const HEADER_BYTES: usize = 32;
 /// Octets d'un corps.
 pub const BODY_BYTES: usize = 64;
 /// Octets d'un joint.
@@ -89,6 +92,8 @@ const MAX_FOILS: usize = ax_model::dm::vehicle::MAX_FOILS;
 pub const ENVELOPE_BYTES: usize = 8;
 /// Le plus d'enveloppes (ADR-214 D7).
 const MAX_ENVELOPES: usize = ax_model::dm::vehicle::MAX_ENVELOPES;
+/// Octets d'une surface mobile (ADR-216 D6).
+pub const MOVING_SURFACE_BYTES: usize = 8;
 /// Drapeau d'en-tête : le véhicule a des pattes.
 const FLAG_LEGS: u16 = 2;
 /// Le plus de pattes (ADR-219 D1).
@@ -108,6 +113,7 @@ const MAX_COUPLINGS: usize = crate::joint::MAX_COUPLINGS;
 const MAX_THRUSTERS: usize = ax_model::dm::vehicle::MAX_THRUSTERS;
 const MAX_TRACKS: usize = ax_model::dm::tracks::MAX_TRACKS;
 const MAX_BOGIES: usize = super::rails::MAX_BOGIES;
+const MAX_MOVING_SURFACES: usize = ax_model::dm::surfaces::MAX_MOVING_SURFACES;
 
 /// Le plus grand bloc possible, en octets : de quoi borner toute lecture.
 pub const MAX_STATE_BYTES: usize = HEADER_BYTES
@@ -122,7 +128,8 @@ pub const MAX_STATE_BYTES: usize = HEADER_BYTES
     + MAX_LEGS * LEG_BYTES
     + MAX_FOILS * SURFACE_BYTES
     + MAX_ENVELOPES * ENVELOPE_BYTES
-    + MAX_BOGIES * BOGIE_BYTES;
+    + MAX_BOGIES * BOGIE_BYTES
+    + MAX_MOVING_SURFACES * MOVING_SURFACE_BYTES;
 
 /// Pourquoi un état ne se lit pas, ou ne se pose pas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -296,6 +303,8 @@ pub struct AssemblyState {
     pub vehicle: Option<VehicleSnapshot>,
     /// Ses bogies, dans l'ordre de la definition (ADR-218 D9).
     pub bogies: Vec<super::rails::BogieSnapshot>,
+    /// La commande de chacune de ses surfaces mobiles, dans l'ordre de la definition (ADR-216 D6).
+    pub moving_surfaces: Vec<f32>,
 }
 
 impl AssemblyState {
@@ -342,7 +351,8 @@ impl AssemblyState {
                 + legs.map_or(0, |legs| WALKER_BYTES + legs.feet.len() * LEG_BYTES)
                 + surfaces * SURFACE_BYTES
                 + envelopes * ENVELOPE_BYTES
-                + self.bogies.len() * BOGIE_BYTES,
+                + self.bogies.len() * BOGIE_BYTES
+                + self.moving_surfaces.len() * MOVING_SURFACE_BYTES,
         );
         out.extend_from_slice(&STATE_VERSION.to_le_bytes());
         let flags = if self.vehicle.is_some() {
@@ -362,9 +372,12 @@ impl AssemblyState {
             legs.map_or(0, |legs| legs.feet.len()),
             surfaces,
             envelopes,
+            self.moving_surfaces.len(),
         ] {
             out.extend_from_slice(&u16::try_from(count).unwrap_or(u16::MAX).to_le_bytes());
         }
+        // Version 12 réunie : l'en-tête tient sur 32 octets, les six derniers à zéro.
+        out.extend_from_slice(&[0; 6]);
         for body in &self.bodies {
             for value in body.position.to_array() {
                 out.extend_from_slice(&value.to_le_bytes());
@@ -495,6 +508,10 @@ impl AssemblyState {
             out.extend_from_slice(&[0; 3]);
             out.extend_from_slice(&bogie.travel.to_le_bytes());
         }
+        for command in &self.moving_surfaces {
+            out.extend_from_slice(&command.to_le_bytes());
+            out.extend_from_slice(&[0; 4]);
+        }
         out
     }
 
@@ -520,6 +537,8 @@ impl AssemblyState {
         let legs = usize::from(reader.u16()?);
         let surfaces = usize::from(reader.u16()?);
         let envelopes = usize::from(reader.u16()?);
+        let moving_surfaces = usize::from(reader.u16()?);
+        reader.skip(6)?;
         let walker = flags & FLAG_LEGS != 0;
         if legs > MAX_LEGS {
             return Err(StateError::TooLarge);
@@ -533,6 +552,7 @@ impl AssemblyState {
             || bogies_count > MAX_BOGIES
             || surfaces > MAX_FOILS
             || envelopes > MAX_ENVELOPES
+            || moving_surfaces > MAX_MOVING_SURFACES
         {
             return Err(StateError::TooLarge);
         }
@@ -556,7 +576,8 @@ impl AssemblyState {
             } else {
                 0
             }
-            + bogies_count * BOGIE_BYTES;
+            + bogies_count * BOGIE_BYTES
+            + moving_surfaces * MOVING_SURFACE_BYTES;
         if bytes.len() != expected
             || (!vehicle
                 && (wheels != 0
@@ -575,6 +596,7 @@ impl AssemblyState {
             couplings: Vec::with_capacity(couplings),
             vehicle: None,
             bogies: Vec::with_capacity(bogies_count),
+            moving_surfaces: Vec::with_capacity(moving_surfaces),
         };
         for _ in 0..bodies {
             let position = DVec3::new(reader.f64()?, reader.f64()?, reader.f64()?);
@@ -820,6 +842,15 @@ impl AssemblyState {
             state
                 .bogies
                 .push(super::rails::BogieSnapshot { derailed, travel });
+        }
+        for _ in 0..moving_surfaces {
+            let command = reader.f32()?;
+            reader.skip(4)?;
+            // Une commande hors de [-1, 1] n'est pas un état que le monde tient.
+            if !(command.is_finite() && (-1.0..=1.0).contains(&command)) {
+                return Err(StateError::NotFinite);
+            }
+            state.moving_surfaces.push(command);
         }
         Ok(state)
     }

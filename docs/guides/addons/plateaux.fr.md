@@ -79,6 +79,26 @@ la porte ouverte, et refusent puis acceptent la descente d'un joueur assis.
 Le joueur pris dans l'ouverture quand le vantail se ferme n'est pas éprouvé. Ouvrir la porte au clic ou à la touche est la variable
 qu'on commande : une liaison de siège, une interaction ou l'API, au choix du créateur.
 
+## Tapis et convoyeurs
+
+Une assembly peut **entraîner** ce qui la touche sans bouger elle-même : un tapis roulant, un convoyeur, un escalator
+([ADR-216](../../decisions/ADR-216.md) D5, `schema: 18`). La surface se déclare sur un node qui porte un collider :
+
+```json
+"moving_surfaces": [ { "name": "tapis", "node": "belt", "velocity": [0, 0, -2], "max_angle": 0.79,
+                       "command": { "source": "var.marche" } } ]
+```
+
+`velocity` est la vitesse de la bande en blocs par seconde, dans le repère du node, pour une commande de 1 ; seules les
+faces dont la normale est à moins de `max_angle` du +Y du node entraînent. La commande, lue à sa source à chaque tick et
+bornée à [−1 ; 1], met la vitesse à l'échelle (−1 : à l'envers ; sans `command`, la bande tourne toujours). Les
+caisses, les assemblies et les véhicules à roues posés dessus suivent la bande ; une commande qui change réveille ce qui
+dort dessus. Les sources `surface.tapis.speed` et `surface.tapis.travel` font défiler une texture ou des marches.
+
+**Pas encore** : un joueur, un mob ou un item posé sur la bande est porté par le corps, pas par la bande — il reste sur
+place. Leur entraînement vient à la tranche suivante d'ADR-216 (D7). Le détail est dans le guide
+[Physique](../PHYSICS.md#surfaces-mobiles).
+
 ## Une assembly qui ne porte rien
 
 Une porte de hangar arrête, mais n'a pas à emporter celui qui s'y appuie : au schéma 7,

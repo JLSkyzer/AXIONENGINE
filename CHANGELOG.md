@@ -137,6 +137,19 @@ L'eau, tranche 2 d'ADR-213 : la coque déclarée (amendement A152, CAP-18) :
 - **Échelle de gravité** : `physics.gravity_scale` et `bodies[].gravity_scale` règlent le poids, sans changer la poussée.
 - Le radeau d'exemple `axion:example/raft`, sur deux flotteurs, qui se redresse posé de travers. Opcode `SET_WATER`
   (55), ABI 64.
+Surfaces mobiles, solveur et roues (ADR-216, tranche 3, CAP-78, R-638, amendement A167) :
+
+- Une definition déclare jusqu'à seize surfaces mobiles (`moving_surfaces`, schéma 18) : un node, une vitesse en
+  blocs/s au repère du node (40 au plus), l'angle des faces qui entraînent, et une commande facultative lue à une source,
+  bornée à [−1 ; 1]. Une caisse posée sur un tapis le suit dans le sens et à la vitesse de sa commande ; le dessous et les
+  flancs n'entraînent rien ; un convoyeur libre et léger recule sous sa charge ; un véhicule à roues est entraîné. Une
+  commande qui change réveille ce qui touche la surface.
+- Sources `surface.<nom>.speed` et `surface.<nom>.travel`, et `joint.<nom>.command` désormais déclarable (schéma 18).
+- Le conducteur prédit la même vitesse sur son véhicule, les membres de son ensemble et les tapis qu'il voit en proxies.
+- Formats : ABI 67, `DEFN` 11 (drapeau bit 3, section à la fin), opcode `SET_MOVING_SURFACES` (63), bloc d'état natif 12
+  (en-tête porté à 32 octets, les surfaces mobiles comptées à l'octet 24), réunis avec l'air d'ADR-214 (amendement
+  A167). Une definition sans surface ne change
+  pas. Le portage des joueurs, des mobs et des items par la surface vient à la tranche 4.
 
 Chenilles, rails et marcheurs réunis (amendement A150) :
 

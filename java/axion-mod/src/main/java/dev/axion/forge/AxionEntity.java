@@ -137,6 +137,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private Definition loadsDefinition;
     private List<dev.axion.definition.Propellers.Propeller> declaredPropellers = List.of();
     private Definition propellersDefinition;
+    /** Les surfaces mobiles de la definition (ADR-216 D5), relues quand elle change. */
+    private List<dev.axion.definition.MovingSurfaces.Surface> declaredSurfaces = List.of();
+    private Definition surfacesDefinition;
+    /** La distance parcourue par chaque surface, en blocs, intégrée au tick du niveau (source {@code surface.<n>.travel}). */
+    private double[] surfaceTravel = new double[0];
+    private long surfaceTravelTick = Long.MIN_VALUE;
 
     /**
      * La masse que l'API tient sur chaque charge, par nom, en kg (serveur, ADR-217 D7) ; gardée par nom, celle d'une
@@ -743,6 +749,86 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
     }
 
+    /** {@return les surfaces mobiles de la definition que l'instance lit (ADR-216 D5) ; vide sans definition} */
+    public List<dev.axion.definition.MovingSurfaces.Surface> declaredSurfaces() {
+        Definition definition = document();
+        if (definition != surfacesDefinition) {
+            surfacesDefinition = definition;
+            declaredSurfaces = definition == null ? List.of()
+                    : dev.axion.definition.MovingSurfaces.of(definition.root());
+            surfaceTravel = new double[declaredSurfaces.size()];
+            surfaceTravelTick = Long.MIN_VALUE;
+        }
+        return declaredSurfaces;
+    }
+
+    /**
+     * {@return la commande de chaque surface mobile à ce tick, lue à sa source, dans l'ordre de la definition ; vide sans
+     * surface} Au serveur (ADR-216 D6) : la commande est annoncée aux joueurs qui suivent l'assembly, dont le monde prédit
+     * pose la même vitesse sur le véhicule, les membres de son ensemble et ses proxies, et dont les sources la lisent.
+     *
+     * @param ignored reçoit le nom de chaque source illisible
+     */
+    float[] surfaceCommands(java.util.function.Consumer<String> ignored) {
+        AuthoritativeThread.require();
+        List<dev.axion.definition.MovingSurfaces.Surface> surfaces = declaredSurfaces();
+        if (surfaces.isEmpty()) {
+            return new float[0];
+        }
+        float[] before = announcedSurfaceCommands();
+        float[] commands = dev.axion.definition.MovingSurfaces.commands(surfaces,
+                before.length == surfaces.size() ? before : null, this::sources, ignored);
+        if (!java.util.Arrays.equals(commands, before)) {
+            CompoundTag tag = new CompoundTag();
+            int[] bits = new int[commands.length];
+            for (int rank = 0; rank < commands.length; rank++) {
+                bits[rank] = Float.floatToIntBits(commands[rank]);
+            }
+            tag.putIntArray(SURFACE_COMMANDS_KEY, bits);
+            entityData.set(SURFACE_COMMANDS, tag);
+        }
+        return commands;
+    }
+
+    /**
+     * {@return la commande de chaque surface mobile, dans l'ordre de la definition, telle que le serveur l'a annoncée en
+     * dernier (ADR-216 D6) ; vide avant}
+     */
+    public float[] announcedSurfaceCommands() {
+        int[] bits = entityData.get(SURFACE_COMMANDS).getIntArray(SURFACE_COMMANDS_KEY);
+        float[] commands = new float[bits.length];
+        for (int rank = 0; rank < bits.length; rank++) {
+            commands[rank] = Float.intBitsToFloat(bits[rank]);
+        }
+        return commands;
+    }
+
+    /**
+     * {@return la vitesse commandée (blocs/s) puis la distance parcourue (blocs) de chaque surface mobile, à la suite,
+     * telles que {@link dev.axion.render.Motion#withMovingSurfaces} les prend (ADR-216 D5) ; vide sans surface} La distance
+     * s'intègre au tick du niveau sur la commande annoncée, au serveur comme chez chaque client : elle part de zéro à
+     * l'apparition de l'entité, et un client la compte depuis qu'il la voit.
+     */
+    public double[] movingSurfaceReadings() {
+        List<dev.axion.definition.MovingSurfaces.Surface> surfaces = declaredSurfaces();
+        if (surfaces.isEmpty()) {
+            return new double[0];
+        }
+        float[] commands = announcedSurfaceCommands();
+        long tick = level().getGameTime();
+        long elapsed = surfaceTravelTick == Long.MIN_VALUE ? 0 : Math.max(0, tick - surfaceTravelTick);
+        surfaceTravelTick = tick;
+        double[] readings = new double[2 * surfaces.size()];
+        for (int rank = 0; rank < surfaces.size(); rank++) {
+            double speed = commands.length == surfaces.size()
+                    ? dev.axion.definition.MovingSurfaces.speed(surfaces.get(rank), commands[rank]) : 0.0;
+            surfaceTravel[rank] += speed * elapsed * dev.axion.net.ServerClock.TICK_MILLIS / 1000.0;
+            readings[2 * rank] = speed;
+            readings[2 * rank + 1] = surfaceTravel[rank];
+        }
+        return readings;
+    }
+
     /** {@return les charges portées de la definition que l'instance lit (ADR-217 D7) ; vide sans definition} */
     List<dev.axion.definition.Loads.Load> declaredLoads() {
         Definition definition = document();
@@ -1302,6 +1388,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private static final String BALLAST_MASSES_KEY = "m";
 
     /**
+     * La commande de chaque surface mobile, dans l'ordre de la definition (ADR-216 D6), sous la clé
+     * {@link #SURFACE_COMMANDS_KEY} en bits de {@code float} : posée au serveur, annoncée au client, dont le monde prédit et
+     * les sources la lisent.
+     */
+    private static final EntityDataAccessor<CompoundTag> SURFACE_COMMANDS =
+            SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.COMPOUND_TAG);
+
+    /** Clé des commandes dans {@link #SURFACE_COMMANDS}. */
+    private static final String SURFACE_COMMANDS_KEY = "c";
+
+    /**
      * Les commandes que l'API tient sur les joints (ADR-216 D3), à la forme de {@code axion:joint_commands} : posées au
      * serveur, annoncées au client qui prédit la même consigne.
      */
@@ -1435,6 +1532,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         entityData.define(BALLASTS, new CompoundTag());
         entityData.define(OWN_DISTANCE_SCALE, new CompoundTag());
         entityData.define(JOINT_COMMANDS, new CompoundTag());
+        entityData.define(SURFACE_COMMANDS, new CompoundTag());
     }
 
     @Override
@@ -3336,7 +3434,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                         .withLoads(announcedLoadMasses())
                         .withBogies(bogieReports())
                         .withSurfaces(surfaceReports())
-                        .withEnvelopes(envelopeReports())),
+                        .withEnvelopes(envelopeReports())
+                        .withMovingSurfaces(movingSurfaceReadings())),
                         java.util.Map.of())
                 .withGazes(gazes());
     }

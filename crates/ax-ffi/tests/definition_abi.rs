@@ -161,6 +161,7 @@ fn definition(bodies: Vec<AssemblyBodyEntry>, noms: &[&str]) -> Vec<u8> {
         parts: Vec::new(),
         vehicle: None,
         tracks: None,
+        moving_surfaces: None,
     }
     .write_le(&mut bytes);
     bytes

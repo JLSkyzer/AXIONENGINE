@@ -778,6 +778,7 @@ fn t382_instantane_puis_restauration() {
         couplings: Vec::new(),
         vehicle: world.vehicle_snapshot(ASSEMBLY),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     assert!(etat.vehicle.as_ref().is_some_and(|v| v.legs.is_some()));
     let relu = AssemblyState::decode(&etat.encode()).expect("relu");

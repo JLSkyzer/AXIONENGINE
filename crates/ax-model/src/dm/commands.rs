@@ -159,7 +159,36 @@ pub mod opcode {
     /// La commande du brûleur et le volume de chaque enveloppe plus légère que l'air d'un véhicule
     /// ([`super::SetEnvelopes`], puis `count` fois deux `f32`). ADR-214 D7, CAP-63.
     pub const SET_ENVELOPES: u32 = 60;
+    /// La commande de chaque surface mobile d'une assembly ([`super::SetMovingSurfaces`], puis `count × f32`). CAP-78,
+    /// ADR-216 D6.
+    pub const SET_MOVING_SURFACES: u32 = 63;
 }
+
+/// En-tête de `SET_MOVING_SURFACES` (ADR-216 D6) : 12 octets, puis `count` commandes en `f32`.
+///
+/// La commande de chaque surface mobile d'une assembly, dans l'ordre de la definition, dans [-1, 1] : la vitesse de la
+/// surface est sa `velocity` déclarée multipliée par elle. Une valeur non finie compte pour zéro, une valeur hors bornes
+/// y est ramenée. `count` vaut le nombre de surfaces de l'assembly ; un autre nombre est ignoré. La commande vaut
+/// jusqu'à la suivante ; une commande qui change réveille les corps qui touchent la surface.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetMovingSurfaces {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Nombre de commandes qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro ; ignoré.
+    pub reserved: u16,
+}
+
+impl SetMovingSurfaces {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+}
+
+/// Le plus de commandes d'un `SET_MOVING_SURFACES` : les seize surfaces d'une definition (ADR-216 D5). Un flux qui en annonce
+/// plus est refusé (donnée hostile bornée avant allocation, R-901).
+pub const MAX_SET_MOVING_SURFACES: u16 = 16;
 
 /// En-tête de `SET_LOADS` (ADR-217 D7) : 12 octets, puis `count` [`LoadEntry`].
 ///
@@ -2472,6 +2501,17 @@ mod tests {
         assert_eq!(align_of::<SetThrusters>(), 4);
         assert_eq!(offset_of!(SetThrusters, count), 8);
         assert_eq!(offset_of!(SetThrusters, flags), 10);
+    }
+
+    #[test]
+    fn dm_surfaces_mobiles_disposition_figee() {
+        // ADR-216 D6 : SET_MOVING_SURFACES, opcode 63, en-tête de 12 octets puis une commande f32 par surface.
+        assert_eq!(opcode::SET_MOVING_SURFACES, 63);
+        assert_eq!(size_of::<SetMovingSurfaces>(), SetMovingSurfaces::BYTES);
+        assert_eq!(align_of::<SetMovingSurfaces>(), 4);
+        assert_eq!(offset_of!(SetMovingSurfaces, count), 8);
+        assert_eq!(offset_of!(SetMovingSurfaces, reserved), 10);
+        assert_eq!(MAX_SET_MOVING_SURFACES, 16);
     }
 
     #[test]

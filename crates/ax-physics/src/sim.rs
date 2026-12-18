@@ -2569,6 +2569,7 @@ impl SimDriver {
             couplings: sim.world.assembly_coupling_drifts(handle),
             vehicle: sim.world.vehicle_snapshot(handle),
             bogies: sim.world.rail_snapshot(handle),
+            moving_surfaces: sim.world.surface_commands(handle),
         };
         for id in bodies {
             let (position, rotation, linvel, angvel) = sim.world.live_body(*id)?;
@@ -2632,6 +2633,7 @@ impl SimDriver {
                 })
             })
             || state.bogies.len() != sim.world.rail_bogie_count(handle)
+            || state.moving_surfaces.len() != sim.world.surface_count(handle)
         {
             return Err(StateError::Mismatch);
         }
@@ -2666,6 +2668,11 @@ impl SimDriver {
         }
         // ADR-218 D9 : les bogies, après les poses : sur la voie, ils retrouvent leur place depuis celle de leur corps.
         sim.world.restore_rail(handle, &state.bogies);
+        // ADR-216 D6 : la commande de chaque surface mobile, celle que le serveur tenait.
+        if !state.moving_surfaces.is_empty() {
+            sim.world
+                .set_surface_commands(handle, &state.moving_surfaces);
+        }
         Ok(())
     }
 
@@ -2956,6 +2963,29 @@ impl SimDriver {
     ) -> bool {
         self.assembly_world(handle)
             .is_some_and(|world| world.set_thrusters(handle, commands, levels).is_some())
+    }
+
+    /// Applique `SET_MOVING_SURFACES` (ADR-216 D6) : la commande de chaque surface mobile d'une assembly. Faux pour une assembly
+    /// inconnue, sans surface, ou dont le nombre de surfaces diffère.
+    pub fn apply_set_moving_surfaces(&mut self, handle: Handle, commands: &[f32]) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_surface_commands(handle, commands).is_some())
+    }
+
+    /// Pose les surfaces mobiles d'une assembly tout juste créée (ADR-216 D6), sur ses corps `created`. Faux, sans rien
+    /// poser, pour une assembly absente ou un refus.
+    pub fn attach_moving_surfaces(
+        &mut self,
+        dimension: u64,
+        handle: Handle,
+        created: &[BodyId],
+        specs: &[crate::MovingSurfaceSpec],
+    ) -> bool {
+        self.handle_sim_mut(dimension, handle).is_some_and(|sim| {
+            sim.world
+                .attach_moving_surfaces(handle, created, specs)
+                .is_ok()
+        })
     }
 
     /// Applique `SET_WHEEL_TORQUES` (R-1082, ADR-167 D9) : le couple de chaque roue d'un véhicule. Faux pour une

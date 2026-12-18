@@ -574,6 +574,15 @@ public final class SimCommandStream {
     /** Consignes d'une commande, au plus : un joint par consigne (R-190). */
     public static final int MAX_JOINT_MOTORS = 128;
 
+    /** Opcode {@code SET_MOVING_SURFACES} : la commande de chaque surface mobile d'une assembly (CAP-78, ADR-216 D6). */
+    public static final int OP_SET_MOVING_SURFACES = 63;
+
+    /** Taille de l'en-tête {@code SetMovingSurfaces}, en octets : le handle, le nombre de commandes, 2 octets à 0. */
+    public static final int SET_MOVING_SURFACES_BYTES = 12;
+
+    /** Au plus ce nombre de surfaces mobiles par assembly ({@code MAX_SET_MOVING_SURFACES} du natif, ADR-216 D5). */
+    public static final int MAX_MOVING_SURFACES = 16;
+
     /** Opcode {@code SET_LOADS} : les charges portées d'une assembly (CAP-34, ADR-217 D7). */
     public static final int OP_SET_LOADS = 43;
 
@@ -653,10 +662,11 @@ public final class SimCommandStream {
      * (ADR-216 D4) ; depuis le bloc 11, un en-tête de 24 octets, 8 chenilles de 8 octets (ADR-217 D3), un marcheur de
      * 24 octets et 32 pattes de 48 (ADR-219 D8), 32 bogies de 8 octets (ADR-218 D9) ; depuis le bloc 12, 32 surfaces à
      * incidence de 8 octets (ADR-214 D4), et 16 enveloppes de 8 octets (ADR-214 D7, le bloc 12 prolongé) : 4 octets de
-     * valeur et 4 à zéro, pour que le bloc reste un multiple de 8.
+     * valeur et 4 à zéro, pour que le bloc reste un multiple de 8 ; puis, le bloc 12 réuni, un en-tête de 32 octets et
+     * 16 surfaces mobiles de 8 octets (ADR-216 D6).
      */
-    public static final int MAX_ASSEMBLY_STATE_BYTES =
-            24 + 64 * 64 + 128 * 24 + 16 * 8 + 120 + 32 * 40 + 16 * 8 + 8 * 8 + 24 + 32 * 48 + 32 * 8 + 16 * 8 + 32 * 8;
+    public static final int MAX_ASSEMBLY_STATE_BYTES = 32 + 64 * 64 + 128 * 24 + 16 * 8 + 120 + 32 * 40 + 16 * 8 + 8 * 8
+            + 24 + 32 * 48 + 32 * 8 + 16 * 8 + 32 * 8 + 16 * 8;
 
     /**
      * Taille du payload {@code SetVehicleInput}, en octets : le handle, l'entrée de 12.8 avec tangage, roulis, lacet et
@@ -2565,6 +2575,30 @@ public final class SimCommandStream {
         command.putInt(handleIndex).putInt(handleGeneration).putShort((short) torques.length).putShort((short) 0);
         for (float torque : torques) {
             command.putFloat(torque);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_MOVING_SURFACES} (ADR-216 D6) : la commande de chaque surface mobile d'une assembly, qui
+     * vaut jusqu'à la suivante ; le natif réveille les corps qui touchent une surface dont la commande change.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param orders une commande par surface, dans l'ordre de la definition, dans [-1, 1]
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_MOVING_SURFACES} surfaces
+     */
+    public SimCommandStream setMovingSurfaces(int handleIndex, int handleGeneration, float[] orders) {
+        if (orders.length > MAX_MOVING_SURFACES) {
+            throw new IllegalArgumentException(orders.length + " commandes, au-delà de " + MAX_MOVING_SURFACES
+                    + " surfaces mobiles");
+        }
+        ByteBuffer command = beginCommand(OP_SET_MOVING_SURFACES, SET_MOVING_SURFACES_BYTES + orders.length * 4);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) orders.length).putShort((short) 0);
+        for (float value : orders) {
+            command.putFloat(value);
         }
         commands.add(command.array());
         return this;

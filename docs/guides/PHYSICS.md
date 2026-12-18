@@ -365,6 +365,40 @@ rien. Une **charge portée** se déclare sur un node, pour toute definition, vé
   pistes, jauges, contrôleurs —, au serveur comme chez chaque joueur : le serveur annonce la masse de chaque charge.
 - Le conducteur d'un véhicule chargé le prédit chargé : son monde prédit pose les mêmes charges que le serveur.
 
+### Surfaces mobiles
+
+Un tapis roulant, un convoyeur ou un escalator **entraîne** ce qui le touche sans bouger lui-même
+([ADR-216](../decisions/ADR-216.md) D5, D6, `schema: 18`). Une surface se déclare sur un node, pour toute definition :
+
+```json
+"moving_surfaces": [ { "name": "tapis", "node": "belt", "velocity": [0, 0, -2], "max_angle": 0.79,
+                       "command": { "source": "var.marche" } } ]
+```
+
+- Elle vaut pour les colliders que porte `node` (lui ou un de ses descendants sur le même corps ; un node sans collider
+  est refusé à la compilation), et seulement sur les faces dont la normale est à moins de `max_angle` (radians, dans
+  ]0 ; π/2]) du +Y du node : le dessous et les flancs d'un tapis n'entraînent rien. Un escalator est une surface inclinée.
+- `velocity` est la vitesse de la surface, en blocs par seconde, **dans le repère du node**, pour une commande de 1 ; 40
+  blocs/s au plus. Seize surfaces au plus par definition, noms uniques ; chaque écart est refusé en nommant son chemin.
+- La **commande**, dans [−1 ; 1], met la vitesse à l'échelle : `command` est une source de l'ANNEXE A.4 lue au début du
+  tick, `source × scale + offset`, bornée ; une lecture illisible garde la commande d'avant et se dit une fois au
+  journal. Sans `command`, la surface tourne toujours (commande 1). Une variable lue comme commande doit être répliquée.
+- Le corps qui porte la surface ne bouge pas : c'est le **contact** qui glisse. Une caisse posée sur un tapis fixe part
+  dans le sens de `velocity` et s'y tient à sa vitesse ; posée sur un convoyeur libre et léger, elle avance et le
+  convoyeur **recule** sous elle, la quantité de mouvement gardée. Un véhicule à roues est entraîné : ses pneus lisent la
+  vitesse de la surface sous chaque roue.
+- Une commande qui change **réveille** ce qui touche la surface : une caisse endormie sur un tapis arrêté repart quand on
+  le met en marche. À la commande 0, rien n'est entraîné, et le frottement arrête ce qui roulait.
+- Les **sources** `surface.<nom>.speed` (blocs/s, signée par la commande) et `surface.<nom>.travel` (blocs parcourus,
+  comptés à chaque tick sur la commande) font défiler une bande ou des marches. Le serveur annonce la commande aux
+  joueurs ; le conducteur la pose à l'identique dans son monde prédit, sur son véhicule, son ensemble et les tapis
+  qu'il voit en proxies.
+- **Coût mesuré** : cinquante caisses qui roulent sur un tapis coûtent de 21 à 25 % de plus que les mêmes caisses qui
+  glissent à la même vitesse sans surface (deux passes, machine chargée ; détail dans ADR-216, précisions de la
+  tranche 3).
+- **Pas encore** : un joueur, un mob ou un item reste porté par le corps, sans la vitesse de la bande (tranche 4,
+  ADR-216 D7).
+
 ### Échelle d'une definition
 
 Un champ racine `scale` (schéma 9, de 0,1 à 10, 1 par défaut) agrandit ou réduit **la géométrie** de la definition

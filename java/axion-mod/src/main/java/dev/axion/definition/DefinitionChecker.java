@@ -154,6 +154,7 @@ final class DefinitionChecker {
             Foils.check(root, checker::invalid);
             Envelopes.check(root, checker::invalid);
             SeatGates.check(root, checker::invalid);
+            MovingSurfaces.check(root, checker::invalid);
         }
         return List.copyOf(checker.issues);
     }
@@ -504,6 +505,11 @@ final class DefinitionChecker {
             }
             String name = rest.substring(0, dot);
             String field = rest.substring(dot + 1);
+            // Deux familles nommées peuvent partager leur préfixe — surface.<surface portante>.lift (ADR-214 D4) et
+            // surface.<surface mobile>.speed (ADR-216 D5) — : le champ les départage.
+            if (!family.fieldsAt(version).contains(field) && namedSiblingHas(family, field)) {
+                continue;
+            }
             if (!family.fieldsAt(version).contains(field)) {
                 invalid(path, "« " + field + " » inconnu pour " + family.prefix()
                         + " ; admis : " + String.join(", ", family.fieldsAt(version)));
@@ -518,6 +524,12 @@ final class DefinitionChecker {
             return;
         }
         invalid(path, "source « " + value + " » absente de l'ANNEXE A.4");
+    }
+
+    /** {@return vrai si une autre famille nommée, connue de ce schéma, au même préfixe, admet ce champ} */
+    private boolean namedSiblingHas(SourceFamily family, String field) {
+        return SchemaOne.SOURCES.stream().anyMatch(other -> other != family && other.since() <= version
+                && other.named() && other.prefix().equals(family.prefix()) && other.fieldsAt(version).contains(field));
     }
 
     /** {@return vrai si une autre famille, connue de ce schéma, porte le même préfixe} */

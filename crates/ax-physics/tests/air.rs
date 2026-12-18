@@ -347,6 +347,7 @@ fn adr214_le_bloc_d_etat_porte_le_braquage_des_surfaces() {
         couplings: Vec::new(),
         vehicle: Some(snapshot.clone()),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     let octets = etat.encode();
     assert_eq!(STATE_VERSION, 12);
@@ -423,6 +424,7 @@ fn adr214_le_bloc_d_etat_reste_un_multiple_de_8_octets() {
         couplings: Vec::new(),
         vehicle: world.vehicle_snapshot(PLANEUR),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     let octets = etat.encode();
     assert_eq!(octets.len() % 8, 0, "{} octets", octets.len());

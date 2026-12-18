@@ -437,6 +437,9 @@ impl PhysicsWorld {
             }
         }
 
+        // ADR-216 D6 : les surfaces mobiles, leurs corps et leurs colliders retraduits.
+        self.transfer_surfaces(dest, &keys, &body_map, &collider_map);
+
         // 5. Par assembly.
         let remap_body = |id: &mut BodyId| {
             if let Some(mapped) = body_map.get(id) {

@@ -28,12 +28,13 @@ use ax_model::dm::commands::{
     RemoveWorldTile, SetAssemblyDistanceScale, SetAssemblyPose, SetAssemblyState,
     SetAssemblyVelocity, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy,
     SetEntityProxies, SetEnvClock, SetEnvZones, SetEnvelopes, SetFrozen, SetJointMotors,
-    SetKinematic, SetLoads, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted,
-    SetPropellers, SetRailTrack, SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetSurfaces,
-    SetTerrainColumns, SetThrusters, SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques,
-    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry,
-    MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES,
-    MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
+    SetKinematic, SetLoads, SetMovingSurfaces, SetObservers, SetParameters, SetPhysicsMaterials,
+    SetPiloted, SetPropellers, SetRailTrack, SetSensor, SetSimMode, SetSpeedLimit, SetStateExport,
+    SetSurfaces, SetTerrainColumns, SetThrusters, SetVehicleInput, SetWater, SetWear, SetWet,
+    SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader,
+    TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS,
+    MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS,
+    MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -803,6 +804,23 @@ fn apply_one(
                 .map(|rank| read_f32(payload, SetWheelTorques::BYTES + 4 * rank))
                 .collect();
             driver.apply_set_wheel_torques(read_handle(payload, 0), &torques);
+            outcome.applied += 1;
+        }
+        // ADR-216 D6 : la commande de chaque surface mobile.
+        opcode::SET_MOVING_SURFACES => {
+            if payload.len() < SetMovingSurfaces::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = read_u16(payload, 8);
+            if count > MAX_SET_MOVING_SURFACES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(count);
+            expect_len(payload, SetMovingSurfaces::BYTES + count * 4)?;
+            let commands: Vec<f32> = (0..count)
+                .map(|rank| read_f32(payload, SetMovingSurfaces::BYTES + 4 * rank))
+                .collect();
+            driver.apply_set_moving_surfaces(read_handle(payload, 0), &commands);
             outcome.applied += 1;
         }
         // ADR-204 D3, D8 : la commande de chaque propulseur, et son niveau à la restauration.

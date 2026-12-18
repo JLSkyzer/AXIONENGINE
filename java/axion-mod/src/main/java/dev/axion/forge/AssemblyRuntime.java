@@ -178,6 +178,13 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     private final Set<String> loadSourcesIgnored = new HashSet<>();
 
     /**
+     * Les commandes des surfaces mobiles parties au natif (ADR-216 D6), par assembly dont le corps les connaît ; une source
+     * illisible ne se dit qu'une fois par definition.
+     */
+    private final dev.axion.physics.SurfaceSync movingSurfacesSent = new dev.axion.physics.SurfaceSync();
+    private final Set<String> movingSurfaceSourcesIgnored = new HashSet<>();
+
+    /**
      * Les voies de modèle posées au natif, par corps (ADR-218 D2, tranche 3) : pour chacune, ses commandes envoyées en
      * dernier ({@code active, nextStart, nextEnd}), ou {@code null} si elle n'a pas pu l'être.
      */
@@ -661,6 +668,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             loadsSent.forget(cmd.index());
             waterSent.forget(cmd.index());
             propellersSent.forget(cmd.index());
+            movingSurfacesSent.forget(cmd.index());
             railsSent.remove(cmd.index());
             // Le natif oublie l'export d'une assembly retirée ; une assembly créée part sans.
             exporting.remove(cmd.index());
@@ -688,6 +696,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         motors(stream);
         loads(stream);
         water(stream);
+        movingSurfaces(stream);
         rails(stream);
         wear(stream);
         weather(stream, tick);
@@ -952,6 +961,22 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             }
             // ADR-213 D4 : l'hélice des propulseurs, à la création du corps.
             propellersSent.encode(Map.of(index, assembly.propellers()), GENERATION, stream);
+        });
+    }
+
+    /**
+     * Lit la commande de chaque surface mobile à sa source et pousse au natif celles qui ont changé (ADR-216 D6) :
+     * {@code SET_MOVING_SURFACES}. Le natif réveille ce qui touche une surface dont la commande change.
+     */
+    private void movingSurfaces(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            float[] commands = assembly.surfaceCommands(source -> {
+                if (movingSurfaceSourcesIgnored.add(assembly.definitionId() + ' ' + source)) {
+                    LOGGER.warn("AXION : {} — la source « {} » d'une surface mobile ne se lit pas ou n'est pas finie ;"
+                            + " la commande précédente tient", assembly.definitionId(), source);
+                }
+            });
+            movingSurfacesSent.send(stream, index, GENERATION, commands);
         });
     }
 

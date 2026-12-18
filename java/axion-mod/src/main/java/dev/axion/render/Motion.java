@@ -40,11 +40,14 @@ import java.util.List;
  *     vide sans rapport, un rang sans rapport nul
  * @param envelopes l'état de chaque enveloppe plus légère que l'air que le natif a rapporté, au rang de la definition
  *     (ADR-214 D7) ; vide sans rapport, un rang sans rapport nul
+ * @param movingSurfaces la vitesse commandée (blocs/s) puis la distance parcourue (blocs) de chaque surface mobile, à
+ *     la suite, dans l'ordre de {@code moving_surfaces} de la definition (ADR-216 D5) ; vide inconnues
  */
 public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid,
         dev.axion.physics.EnvironmentTable.Resolved environment, long environmentTick, float fallen,
         float leanTarget, float[] loads, List<dev.axion.physics.BogieReport> bogies, Water water,
-        List<dev.axion.physics.SurfaceReport> surfaces, List<dev.axion.physics.EnvelopeReport> envelopes) {
+        List<dev.axion.physics.SurfaceReport> surfaces, List<dev.axion.physics.EnvelopeReport> envelopes,
+        double[] movingSurfaces) {
 
     /**
      * Un mouvement sans surface ni enveloppe connues.
@@ -65,7 +68,32 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
             dev.axion.physics.EnvironmentTable.Resolved environment, long environmentTick, float fallen,
             float leanTarget, float[] loads, List<dev.axion.physics.BogieReport> bogies, Water water) {
         this(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads, bogies, water,
-                List.of(), List.of());
+                List.of(), List.of(), new double[0]);
+    }
+
+    /**
+     * Un mouvement sans surface mobile connue.
+     *
+     * @param bodies chaque corps
+     * @param joints chaque joint
+     * @param anyGround contact d'un corps
+     * @param anyFluid immersion d'un corps
+     * @param environment l'environnement de la dimension
+     * @param environmentTick le tick du serveur
+     * @param fallen l'équilibre a lâché
+     * @param leanTarget l'inclinaison de consigne
+     * @param loads la masse de chaque charge
+     * @param bogies l'état de chaque bogie
+     * @param water ce que l'eau dit de l'assembly
+     * @param surfaces l'état de chaque surface à incidence
+     * @param envelopes l'état de chaque enveloppe
+     */
+    public Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid,
+            dev.axion.physics.EnvironmentTable.Resolved environment, long environmentTick, float fallen,
+            float leanTarget, float[] loads, List<dev.axion.physics.BogieReport> bogies, Water water,
+            List<dev.axion.physics.SurfaceReport> surfaces, List<dev.axion.physics.EnvelopeReport> envelopes) {
+        this(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads, bogies, water,
+                surfaces, envelopes, new double[0]);
     }
 
     /** Le plus de surfaces à incidence qu'un véhicule déclare (ADR-214 D4). */
@@ -82,7 +110,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      */
     public Motion withSurfaces(List<dev.axion.physics.SurfaceReport> reports) {
         return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads,
-                bogies, water, reports, envelopes);
+                bogies, water, reports, envelopes, movingSurfaces);
     }
 
     /**
@@ -93,7 +121,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      */
     public Motion withEnvelopes(List<dev.axion.physics.EnvelopeReport> reports) {
         return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads,
-                bogies, water, surfaces, reports);
+                bogies, water, surfaces, reports, movingSurfaces);
     }
 
     /**
@@ -220,7 +248,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      */
     public Motion withWater(Water value) {
         return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads,
-                bogies, value == null ? Water.NONE : value, surfaces, envelopes);
+                bogies, value == null ? Water.NONE : value, surfaces, envelopes, movingSurfaces);
     }
 
     /**
@@ -268,7 +296,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      */
     public Motion withBogies(List<dev.axion.physics.BogieReport> reports) {
         return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads,
-                reports, water, surfaces, envelopes);
+                reports, water, surfaces, envelopes, movingSurfaces);
     }
 
     /**
@@ -318,6 +346,33 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
         water = water == null ? Water.NONE : water;
         surfaces = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(surfaces));
         envelopes = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(envelopes));
+        movingSurfaces = movingSurfaces.clone();
+    }
+
+    @Override
+    public double[] movingSurfaces() {
+        return movingSurfaces.clone();
+    }
+
+    /**
+     * {@return ce mouvement, avec la vitesse et le parcours de chaque surface mobile (ADR-216 D5)}
+     *
+     * @param readings la vitesse commandée puis la distance parcourue de chaque surface, à la suite ; vide inconnues
+     */
+    public Motion withMovingSurfaces(double[] readings) {
+        return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads,
+                bogies, water, surfaces, envelopes, readings);
+    }
+
+    /**
+     * {@return une grandeur d'une surface mobile ; {@code NaN} inconnue}
+     *
+     * @param rank son rang dans {@code moving_surfaces}
+     * @param field 0 la vitesse commandée, 1 la distance parcourue
+     */
+    public double movingSurface(int rank, int field) {
+        int at = 2 * rank + field;
+        return rank >= 0 && at < movingSurfaces.length ? movingSurfaces[at] : Double.NaN;
     }
 
     /**
@@ -351,7 +406,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      */
     public Motion withLoads(float[] masses) {
         return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, masses,
-                bogies, water, surfaces, envelopes);
+                bogies, water, surfaces, envelopes, movingSurfaces);
     }
 
     /**
@@ -392,7 +447,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      */
     public Motion withEnvironment(dev.axion.physics.EnvironmentTable.Resolved value, long tick) {
         return new Motion(bodies, joints, anyGround, anyFluid, value, tick, fallen, leanTarget, loads, bogies, water,
-                surfaces, envelopes);
+                surfaces, envelopes, movingSurfaces);
     }
 
     /**
@@ -425,7 +480,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
         }
         return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick,
                 (report.flags() & dev.axion.physics.VehicleReport.FALLEN) != 0 ? 1f : 0f, report.leanTarget(), loads, bogies,
-                water, surfaces, envelopes);
+                water, surfaces, envelopes, movingSurfaces);
     }
 
     /**
@@ -564,7 +619,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
             }
         }
         return new Motion(bodies, all, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads,
-                bogies, water, surfaces, envelopes);
+                bogies, water, surfaces, envelopes, movingSurfaces);
     }
 
     /**

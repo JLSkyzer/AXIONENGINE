@@ -2440,8 +2440,13 @@ impl PhysicsWorld {
                 .get(collider)
                 .and_then(Collider::parent)
                 .and_then(|parent| self.inner.bodies.get(parent).map(|ground| (parent, ground)));
-            let ground_at =
-                |at: Vec3| ground.map_or(Vec3::ZERO, |(_, ground)| ground.velocity_at_point(at));
+            // ADR-216 D6 : une surface mobile ajoute sa vitesse à celle du corps touché, sur une face qui entraîne.
+            let belt = self
+                .surface_velocity_at(collider, normal)
+                .unwrap_or(Vec3::ZERO);
+            let ground_at = |at: Vec3| {
+                ground.map_or(Vec3::ZERO, |(_, ground)| ground.velocity_at_point(at)) + belt
+            };
 
             // ADR-217 D8 : la masse de référence est celle du corps à vide ; une charge portée enfonce la suspension.
             let unloaded = self

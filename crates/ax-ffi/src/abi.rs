@@ -58,6 +58,11 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 67 depuis les surfaces mobiles (ADR-216 D5, D6, CAP-78), réunies après l'air (66) : opcode `SET_MOVING_SURFACES`
+/// (63, en-tête de 12 octets puis une commande `f32` par surface) ; `DEFN` 11 prolongé (drapeau `MOVING_SURFACES`, bit 3 :
+/// une section de 4 + 24 octets par surface après la section chenilles, à la fin) ; bloc d'état natif 12 prolongé
+/// (en-tête de 32 octets : le `u16` de l'octet 24 compte les surfaces mobiles, 6 octets à zéro ; 8 octets par surface
+/// mobile à la fin, après les bogies).
 /// 66 depuis l'air d'ADR-214 (tranches 3 et 5), réunis après l'échelle d'une assembly (65) : les surfaces portantes à
 /// incidence (ADR-214 D4) : `DEFN` 11 (profil de chaque surface en fin de section
 /// véhicule), opcode `SET_SURFACES` (59), bloc d'état natif version 12 (braquage de chaque surface) et `SIM_OUT` schéma
@@ -155,7 +160,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 66;
+pub const AXION_ABI_VERSION: u32 = 67;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2363,6 +2368,8 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
         compiled.vehicle.clone()
     };
     let restored = if kinematic { None } else { restored };
+    // ADR-216 D6 : les surfaces mobiles, proxies compris — le monde prédit pose les mêmes vitesses sur ses proxies.
+    let moving_surfaces = compiled.moving_surfaces.clone();
     let physics = session.physics();
     let Some(created) = physics.create_assembly_bodies_coupled(
         header.dimension,
@@ -2406,6 +2413,9 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
             })
             .collect();
         physics.restore_assembly(header.dimension, header.handle, &created, &saved, &joints);
+    }
+    if !moving_surfaces.is_empty() {
+        physics.attach_moving_surfaces(header.dimension, header.handle, &created, &moving_surfaces);
     }
     // ADR-159 : ses roues entrent au pas physique avec elle.
     if let Some(vehicle) = vehicle {

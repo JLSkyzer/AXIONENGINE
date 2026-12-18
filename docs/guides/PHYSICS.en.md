@@ -362,6 +362,36 @@ nothing. A **carried load** is declared on a node, for any definition, vehicle o
   tracks, gauges, controllers —, on the server and on every player: the server announces each load's mass.
 - The driver of a loaded vehicle predicts it loaded: their predicted world carries the same loads as the server.
 
+### Moving surfaces
+
+A treadmill, a conveyor or an escalator **drives** what touches it without moving itself
+([ADR-216](../decisions/ADR-216.md) D5, D6, `schema: 18`). A surface is declared on a node, for any definition:
+
+```json
+"moving_surfaces": [ { "name": "belt", "node": "belt", "velocity": [0, 0, -2], "max_angle": 0.79,
+                       "command": { "source": "var.running" } } ]
+```
+
+- It applies to the colliders `node` carries (itself or a descendant on the same body; a node without a collider is
+  refused at compilation), and only on faces whose normal is within `max_angle` (radians, in ]0, π/2]) of the node's +Y:
+  the underside and the flanks of a belt drive nothing. An escalator is a tilted surface.
+- `velocity` is the surface speed, in blocks per second, **in the node's frame**, for a command of 1; 40 blocks/s at
+  most. Sixteen surfaces at most per definition, unique names; every deviation is refused with its path.
+- The **command**, in [−1, 1], scales the speed: `command` is an ANNEX A.4 source read at the start of the tick,
+  `source × scale + offset`, clamped; an unreadable value keeps the previous command and is logged once. Without
+  `command`, the surface always runs (command 1). A variable read as a command must be replicated.
+- The body that carries the surface does not move: the **contact** slides. A crate on a fixed belt leaves in the
+  direction of `velocity` and holds its speed; on a free, light conveyor it moves forward and the conveyor **recoils**
+  under it, momentum kept. A wheeled vehicle is driven: its tyres read the surface speed under each wheel.
+- A command that changes **wakes** what touches the surface: a crate asleep on a stopped belt starts again when the belt
+  is switched on. At command 0 nothing is driven, and friction stops what was rolling.
+- The `surface.<name>.speed` (blocks/s, signed by the command) and `surface.<name>.travel` (blocks travelled, counted
+  every tick on the command) **sources** scroll a band or steps. The server announces the command to players; the driver
+  applies the same one in their predicted world, on their vehicle, its ensemble and the belts they see as proxies.
+- **Measured cost**: fifty crates riding a belt cost 21 to 25 % more than the same crates sliding at the same speed
+  without a surface (two runs, loaded machine; details in ADR-216, slice 3 clarifications).
+- **Not yet**: a player, a mob or an item stays carried by the body, without the belt speed (slice 4, ADR-216 D7).
+
 ### Scale of a definition
 
 A root field `scale` (schema 9, 0.1 to 10, 1 by default) enlarges or shrinks the definition's **geometry**

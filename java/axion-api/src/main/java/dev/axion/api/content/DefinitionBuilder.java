@@ -583,6 +583,40 @@ public final class DefinitionBuilder {
     }
 
     /**
+     * {@code moving_surfaces} : au plus 16 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param node le champ obligatoire {@code node}
+     * @param velocity le champ obligatoire {@code velocity}
+     * @param maxAngle le champ obligatoire {@code max_angle}
+     * @param config règle l'élément, ajouté à la suite des précédents
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder movingSurface(String name, String node, double[] velocity, double maxAngle, Consumer<MovingSurface> config) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("name", Objects.requireNonNull(name, "name"));
+        item.put("node", Objects.requireNonNull(node, "node"));
+        item.put("velocity", doubles(Objects.requireNonNull(velocity, "velocity")));
+        item.put("max_angle", maxAngle);
+        Objects.requireNonNull(config, "config").accept(new MovingSurface(item));
+        list(values, "moving_surfaces").add(item);
+        return this;
+    }
+
+    /**
+     * {@code moving_surfaces} : au plus 16 éléments.
+     *
+     * @param name le champ obligatoire {@code name}
+     * @param node le champ obligatoire {@code node}
+     * @param velocity le champ obligatoire {@code velocity}
+     * @param maxAngle le champ obligatoire {@code max_angle}
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder movingSurface(String name, String node, double[] velocity, double maxAngle) {
+        return movingSurface(name, node, velocity, maxAngle, item -> { });
+    }
+
+    /**
      * {@code on_detach}.
      *
      * @param part clé de la table
@@ -4323,6 +4357,117 @@ public final class DefinitionBuilder {
         public Migration rename(Consumer<MigrationRename> config) {
             Map<String, Object> nested = object(values, "rename");
             Objects.requireNonNull(config, "config").accept(new MigrationRename(nested));
+            return this;
+        }
+    }
+
+    /** {@code moving_surfaces[].command}. */
+    @Experimental
+    public static final class MovingSurfaceCommand {
+
+        private final Map<String, Object> values;
+
+        private MovingSurfaceCommand(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code moving_surfaces[].command.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MovingSurfaceCommand offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code moving_surfaces[].command.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MovingSurfaceCommand scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code moving_surfaces[].command.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MovingSurfaceCommand source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code moving_surfaces[]}. */
+    @Experimental
+    public static final class MovingSurface {
+
+        private final Map<String, Object> values;
+
+        private MovingSurface(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code moving_surfaces[].command}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public MovingSurface command(Consumer<MovingSurfaceCommand> config) {
+            Map<String, Object> nested = object(values, "command");
+            Objects.requireNonNull(config, "config").accept(new MovingSurfaceCommand(nested));
+            return this;
+        }
+
+        /**
+         * {@code moving_surfaces[].max_angle} : plus de 0 ; au plus 1.5707963267948966.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MovingSurface maxAngle(double value) {
+            values.put("max_angle", value);
+            return this;
+        }
+
+        /**
+         * {@code moving_surfaces[].name} : déclare un nom (moving_surface).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MovingSurface name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code moving_surfaces[].node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MovingSurface node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code moving_surfaces[].velocity} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public MovingSurface velocity(double... items) {
+            values.put("velocity", doubles(items));
             return this;
         }
     }

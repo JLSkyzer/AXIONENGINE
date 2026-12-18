@@ -79,6 +79,26 @@ the open door, and refuse then accept a seated player's exit.
 player caught in the opening as the leaf closes has not been tested. Opening the door on a click or a key is the variable you
 command: a seat binding, an interaction or the API, as the creator chooses.
 
+## Belts and conveyors
+
+An assembly can **drive** what touches it without moving itself: a treadmill, a conveyor, an escalator
+([ADR-216](../../decisions/ADR-216.md) D5, `schema: 18`). The surface is declared on a node that carries a collider:
+
+```json
+"moving_surfaces": [ { "name": "belt", "node": "belt", "velocity": [0, 0, -2], "max_angle": 0.79,
+                       "command": { "source": "var.running" } } ]
+```
+
+`velocity` is the belt speed in blocks per second, in the node's frame, for a command of 1; only faces whose normal is
+within `max_angle` of the node's +Y drive. The command, read from its source each tick and clamped to [−1, 1], scales the
+speed (−1: backwards; without `command` the belt always runs). Crates, assemblies and wheeled vehicles resting on it
+follow the belt; a command that changes wakes what sleeps on it. The `surface.belt.speed` and `surface.belt.travel`
+sources scroll a texture or steps.
+
+**Not yet**: a player, a mob or an item standing on the belt is carried by the body, not by the belt — it stays in place.
+Driving them comes with the next slice of ADR-216 (D7). Details are in the [Physics](../PHYSICS.en.md#moving-surfaces)
+guide.
+
 ## An assembly that carries nothing
 
 A hangar door stops, but should not take along whoever leans on it: in schema 7,

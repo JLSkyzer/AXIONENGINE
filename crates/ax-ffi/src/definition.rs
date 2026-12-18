@@ -106,6 +106,8 @@ pub(crate) struct CompiledDefinition {
     pub carriers: Vec<Vec<u32>>,
     /// Le véhicule qu'elle déclare (ADR-159).
     pub vehicle: Option<CompiledVehicle>,
+    /// Ses surfaces mobiles, montées sur leurs corps (ADR-216 D5, D6) ; vide sans elles.
+    pub moving_surfaces: Vec<ax_physics::MovingSurfaceSpec>,
     /// Les colliders de chaque corps, formes construites, pour le balayage d'une boîte (ADR-178 D1) :
     /// bâtis au premier appel, puis gardés avec la definition.
     pub prepared: std::sync::OnceLock<Vec<ax_physics::PreparedBody>>,
@@ -219,7 +221,8 @@ pub(crate) fn compile(
             (colliders, children),
             (clips, nodes),
         )
-        .and_then(|compiled| with_vehicle(definition, compiled, &resolved, removed));
+        .and_then(|compiled| with_vehicle(definition, compiled, &resolved, removed))
+        .and_then(|compiled| with_moving_surfaces(definition, compiled, &resolved));
     }
     let mut roots: Vec<u32> = Vec::with_capacity(definition.bodies.len());
     // La référence qui nomme le node racine de chaque corps, pour désigner un refus.
@@ -305,6 +308,69 @@ pub(crate) fn compile(
         (clips, nodes),
     )
     .and_then(|compiled| with_vehicle(definition, compiled, &resolved, removed))
+    .and_then(|compiled| with_moving_surfaces(definition, compiled, &resolved))
+}
+
+/// ADR-216 D5 : chaque surface mobile montée sur le corps qui porte son node. Elle entraîne les colliders que ce node
+/// porte, lui ou un de ses descendants sur le même corps ; sa vitesse et ses faces sont au repère du node, que la pose de
+/// repos tourne dans celui du corps. Un node qu'une échelle non uniforme sépare de son corps, ou qui ne porte aucun
+/// collider, est refusé.
+fn with_moving_surfaces(
+    definition: &Definition,
+    mut compiled: CompiledDefinition,
+    resolved: &[Option<u32>],
+) -> Result<CompiledDefinition, Refusal> {
+    let Some(declared) = &definition.moving_surfaces else {
+        return Ok(compiled);
+    };
+    let mut specs = Vec::with_capacity(declared.surfaces.len());
+    for surface in &declared.surfaces {
+        let node = resolved[surface.node as usize].expect("référence NODE résolue");
+        let anatomy = compiled.anatomy[node as usize];
+        if anatomy.body == NONE_U32 {
+            return Err(Refusal::invalid(
+                Some(surface.node),
+                "une échelle non uniforme sépare cette surface mobile de son corps",
+            ));
+        }
+        // Le node lui-même, ou un descendant : les parents précèdent leurs enfants dans l'anatomie.
+        let descends = |mut at: u32| loop {
+            if at == node {
+                break true;
+            }
+            match compiled.anatomy.get(at as usize) {
+                Some(entry) if entry.parent != NONE_U32 => at = entry.parent,
+                _ => break false,
+            }
+        };
+        let colliders: Vec<usize> = compiled
+            .carriers
+            .get(anatomy.body as usize)
+            .map(|carriers| {
+                carriers
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, carrier)| **carrier != NONE_U32 && descends(**carrier))
+                    .map(|(rank, _)| rank)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if colliders.is_empty() {
+            return Err(Refusal::invalid(
+                Some(surface.node),
+                "ce node de surface mobile ne porte aucun collider de son corps (ADR-216 D5)",
+            ));
+        }
+        specs.push(ax_physics::MovingSurfaceSpec {
+            body: anatomy.body as usize,
+            colliders,
+            rotation: Quat::from_array(anatomy.rotation).normalize(),
+            velocity: Vec3::from_array(surface.velocity),
+            max_angle: surface.max_angle,
+        });
+    }
+    compiled.moving_surfaces = specs;
+    Ok(compiled)
 }
 
 /// ADR-159 D3 : le node d'une roue ne peut pas être la racine d'un corps, ni celle de l'asset.
@@ -823,6 +889,7 @@ fn finish(
         anatomy: prepared.anatomy,
         carriers: prepared.carriers,
         vehicle: None,
+        moving_surfaces: Vec::new(),
         prepared: std::sync::OnceLock::new(),
     })
 }
@@ -1130,6 +1197,7 @@ mod tests {
             parts: Vec::new(),
             vehicle: None,
             tracks: None,
+            moving_surfaces: None,
         }
     }
 

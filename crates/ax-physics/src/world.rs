@@ -66,6 +66,8 @@ pub use rebase::RebaseError;
 mod safe;
 mod solids;
 pub mod state;
+mod surfaces;
+pub use surfaces::{MovingSurfaceSpec, SurfaceError};
 mod transfer;
 pub use transfer::{AssemblyNode, Migrated, TransferError};
 pub mod vehicles;
@@ -192,11 +194,15 @@ const PAIR_ASSEMBLY_SHIFT: u32 = 64;
 /// - Les faces enfouies des tuiles en boîtes (C-38, ADR-202) : un point de contact sur la face commune de deux boîtes du
 ///   monde — deux tuiles voisines, deux colliders d'une tuile — est retiré avant le solveur. Posé par
 ///   [`PhysicsWorld::set_world_solids`].
+/// - Les surfaces mobiles (ADR-216 D6) : la vitesse d'une surface de commande non nulle, projetée sur le plan de
+///   contact, devient la vitesse tangentielle relative de ses points. Posé par
+///   [`PhysicsWorld::attach_moving_surfaces`].
 struct ContactHooks<'a> {
     cells: &'a HashMap<ColliderHandle, CellMaterials>,
     materials: &'a HashMap<ColliderHandle, ContactMaterial>,
     solids: &'a solids::WorldSolids,
     feet: &'a HashMap<ColliderHandle, Vec3>,
+    surfaces: &'a HashMap<ColliderHandle, surfaces::SurfaceHook>,
 }
 
 impl PhysicsHooks for ContactHooks<'_> {
@@ -221,6 +227,8 @@ impl PhysicsHooks for ContactHooks<'_> {
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
         self.drop_buried_contacts(context);
         self.drop_foot_contacts(context);
+        // ADR-216 D6 : la vitesse d'une surface mobile, sur les points qui restent.
+        surfaces::drive_contacts(self.surfaces, context);
         let (field, other, field_is_first) = match (
             self.cells.get(&context.collider1),
             self.cells.get(&context.collider2),
@@ -660,6 +668,8 @@ pub struct PhysicsWorld {
     /// Le pied de chaque dernier segment de patte à collider (ADR-219 D6), au sous-pas : le crochet de contact retire
     /// les points de ce collider à son voisinage.
     leg_feet: HashMap<ColliderHandle, Vec3>,
+    /// Les surfaces mobiles des assemblies (ADR-216 D5, D6).
+    moving_surfaces: surfaces::MovingSurfaces,
     /// Les véhicules, dans leur ordre d'apparition (ADR-159).
     vehicles: Vec<vehicles::Vehicle>,
     /// Les voies et les bogies des véhicules sur rails (ADR-218).
@@ -973,6 +983,7 @@ impl PhysicsWorld {
             cell_materials: HashMap::new(),
             world_solids: solids::WorldSolids::default(),
             leg_feet: HashMap::new(),
+            moving_surfaces: surfaces::MovingSurfaces::default(),
             vehicles: Vec::new(),
             rails: rails::Rails::default(),
             sleep_state: HashMap::new(),
@@ -1507,6 +1518,7 @@ impl PhysicsWorld {
                 materials: &self.collider_materials,
                 solids: &self.world_solids,
                 feet: &self.leg_feet,
+                surfaces: &self.moving_surfaces.index,
             };
             self.inner.step_with_events(&hooks, &collector);
             // ADR-214 D2 : l'horloge des rafales avance d'un sous-pas.
@@ -4693,6 +4705,7 @@ impl PhysicsWorld {
     /// Retire un corps ; renvoie vrai s'il existait.
     pub fn remove_body(&mut self, id: BodyId) -> bool {
         self.forget_vehicle_body(id);
+        self.forget_surface_body(id);
         self.aero.remove(&id);
         if let Some(identity) = self.identity.remove(&id) {
             self.forget_member(identity.assembly, id);

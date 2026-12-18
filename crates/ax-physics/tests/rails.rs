@@ -824,6 +824,7 @@ fn t395_l_etat_des_bogies_passe_le_bloc_d_etat() {
                 travel: -3.0,
             },
         ],
+        moving_surfaces: Vec::new(),
     };
     let bloc = etat.encode();
     assert_eq!(

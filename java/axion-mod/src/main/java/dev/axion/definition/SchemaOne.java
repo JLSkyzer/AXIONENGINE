@@ -152,8 +152,12 @@ final class SchemaOne {
             fixed("structure", "connected_parts_ratio"),
             named("wear", NameCategory.PART, "scratch", "soil", "burn", "rust"),
             // ADR-204 D5 : au schéma 12, le couple qu'un joint transmet et sa rupture.
-            named("joint", NameCategory.JOINT, "position", "velocity", "force", "jammed", "torque", "broken")
-                    .added(12, "torque", "broken"),
+            // ADR-216 D4 : au schéma 18, la consigne qu'applique un moteur commandé.
+            named("joint", NameCategory.JOINT, "position", "velocity", "force", "jammed", "torque", "broken", "command")
+                    .added(12, "torque", "broken").added(DefinitionRegistry.SCHEMA_EIGHTEEN, "command"),
+            // ADR-216 D5 : au schéma 18, la vitesse commandée d'une surface mobile (blocs/s, signée) et la distance qu'elle
+            // a parcourue (blocs, signée), pour une piste qui fait défiler des marches.
+            named("surface", NameCategory.MOVING_SURFACE, "speed", "travel").since(DefinitionRegistry.SCHEMA_EIGHTEEN),
             named("socket", NameCategory.SOCKET, "misalignment"),
             named("attach", null, "length", "tension", "attached"),
             // ADR-208 D4 : au schéma 14, le regard d'un siège qui le demande, en radians dans son repère.
@@ -242,8 +246,10 @@ final class SchemaOne {
     static final SchemaNode ROOT_SEVENTEEN = root(17);
 
     /**
-     * Le schéma 18 (ADR-213, ADR-214 D4) : le 17, l'eau ({@code water}), l'échelle de gravité, et les surfaces portantes
-     * à incidence, nommées, avec leur profil et leur gouverne ; les sources {@code surface.*}.
+     * Le schéma 18 (ADR-213, ADR-214 D4, ADR-216) : le 17, l'eau ({@code water}), l'échelle de gravité, et les surfaces
+     * portantes à incidence, nommées, avec leur profil et leur gouverne ; les sources {@code surface.*} ; les surfaces
+     * mobiles, {@code moving_surfaces}, leurs sources {@code surface.<nom>.speed} et {@code .travel}, et
+     * {@code joint.<nom>.command} (ADR-216, tranche 3).
      */
     static final SchemaNode ROOT_EIGHTEEN = root(18);
 
@@ -399,6 +405,20 @@ final class SchemaOne {
                             .opt("max_temperature", positive)
                             .build())
                     .build(), Envelopes.MAX));
+            // ADR-216 D5 : seize surfaces mobiles au plus, chacune sur un node ; sa vitesse en blocs par seconde au repère
+            // du node pour une commande de 1, et l'angle des faces qui entraînent. La borne de la vitesse et la réplication
+            // de la variable qui la commande se jugent avec la definition (MovingSurfaces.check).
+            root.opt("moving_surfaces", cap(obj()
+                    .req("name", declares(NameCategory.MOVING_SURFACE))
+                    .req("node", refers(NameCategory.NODE))
+                    .req("velocity", vec3())
+                    .req("max_angle", new Num(0, Math.PI / 2, true, false))
+                    .opt("command", obj()
+                            .req("source", new Text(new TextRule.Source(version)))
+                            .opt("scale", number())
+                            .opt("offset", number())
+                            .build())
+                    .build(), MovingSurfaces.MAX));
         }
         if (version >= DefinitionRegistry.SCHEMA_TWELVE) {
             // ADR-204 D2 : seize propulseurs au plus ; ce que chaque entraînement admet, et ce qu'ils exigent du véhicule, se

@@ -14,12 +14,15 @@ import org.junit.jupiter.api.Test;
 /** ADR-168 D5, précision 6c-B : l'écart entre deux blocs d'état, au format de {@code world::state}. */
 class AssemblyStateViewTest {
 
+    /** L'en-tête du bloc, miroir de {@code world::state::HEADER_BYTES}. */
+    private static final int HEADER = NativeStateLayout.bytes("HEADER_BYTES");
+
     /** Un bloc de deux corps ; la queue (joints, véhicule) reste opaque et ne compte pas. */
     private static byte[] bloc(double[][] positions, float[][] rotations, float[][] vitesses) {
         int corps = positions.length;
-        ByteBuffer b = ByteBuffer.allocate(24 + corps * 64 + 24).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(HEADER + corps * 64 + 24).order(ByteOrder.LITTLE_ENDIAN);
         b.putShort((short) 1).putShort((short) 0).putShort((short) corps).putShort((short) 0).putShort((short) 0);
-        b.position(24);
+        b.position(HEADER);
         for (int i = 0; i < corps; i++) {
             for (double v : positions[i]) {
                 b.putDouble(v);
@@ -70,7 +73,7 @@ class AssemblyStateViewTest {
                 new float[][] {{0, 0, 0}, {0, 0, 0}});
         byte[] un = bloc(new double[][] {{0, 0, 0}}, new float[][] {IDENTITE}, new float[][] {{0, 0, 0}});
         assertNull(AssemblyStateView.errors(deux, un));
-        assertNull(AssemblyStateView.errors(deux, Arrays.copyOf(deux, 24 + 64)));
+        assertNull(AssemblyStateView.errors(deux, Arrays.copyOf(deux, HEADER + 64)));
         assertNull(AssemblyStateView.errors(deux, null));
         assertNull(AssemblyStateView.errors(new byte[3], new byte[3]));
         assertEquals(0.0, AssemblyStateView.errors(deux, deux.clone()).position());
@@ -78,9 +81,9 @@ class AssemblyStateViewTest {
 
     /** Un bloc d'un corps et d'un véhicule sans roue, au format v6 d'{@code world::state} : réserves, mouillé. */
     private static byte[] blocDeVehicule(double fuel, double battery) {
-        ByteBuffer b = ByteBuffer.allocate(24 + 64 + VEHICULE).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(HEADER + 64 + VEHICULE).order(ByteOrder.LITTLE_ENDIAN);
         b.putShort((short) 6).putShort((short) 1).putShort((short) 1).putShort((short) 0).putShort((short) 0);
-        b.position(24 + 64 + 56);
+        b.position(HEADER + 64 + 56);
         b.putDouble(fuel).putDouble(battery);
         return b.array();
     }
@@ -90,9 +93,9 @@ class AssemblyStateViewTest {
     void ecartDuMouille() {
         byte[] sec = blocDeVehicule(0, 0);
         byte[] humide = blocDeVehicule(0, 0);
-        ByteBuffer.wrap(humide).order(ByteOrder.LITTLE_ENDIAN).putDouble(24 + 64 + 88, 0.5);
+        ByteBuffer.wrap(humide).order(ByteOrder.LITTLE_ENDIAN).putDouble(HEADER + 64 + 88, 0.5);
         byte[] presque = blocDeVehicule(0, 0);
-        ByteBuffer.wrap(presque).order(ByteOrder.LITTLE_ENDIAN).putDouble(24 + 64 + 88, 0.004);
+        ByteBuffer.wrap(presque).order(ByteOrder.LITTLE_ENDIAN).putDouble(HEADER + 64 + 88, 0.004);
         AssemblyStateView.Errors ecart = AssemblyStateView.errors(sec, humide);
         assertEquals(0.5, ecart.wet(), 1e-12);
         assertFalse(ecart.within(1, 1, 1, 1, 1, 0.05), "un véhicule mouillé par le serveur se corrige");
@@ -103,7 +106,7 @@ class AssemblyStateViewTest {
     @DisplayName("ADR-176 D5 : le bloc de véhicule porte le mouillé, un f64 après les réserves")
     void mouille() {
         byte[] bloc = blocDeVehicule(0, 0);
-        ByteBuffer.wrap(bloc).order(ByteOrder.LITTLE_ENDIAN).putDouble(24 + 64 + 88, 0.625);
+        ByteBuffer.wrap(bloc).order(ByteOrder.LITTLE_ENDIAN).putDouble(HEADER + 64 + 88, 0.625);
         assertEquals(0.625, AssemblyStateView.vehicle(bloc).wet());
         assertEquals(0.0, AssemblyStateView.vehicle(blocDeVehicule(0, 0)).wet());
     }
@@ -115,7 +118,7 @@ class AssemblyStateViewTest {
         assertEquals(12.5, v.store(0));
         assertEquals(0.75, v.store(1));
         byte[] quatrieme = blocDeVehicule(12.5, 0.75);
-        ByteBuffer.wrap(quatrieme).order(ByteOrder.LITTLE_ENDIAN).putDouble(24 + 64 + 80, 5.0);
+        ByteBuffer.wrap(quatrieme).order(ByteOrder.LITTLE_ENDIAN).putDouble(HEADER + 64 + 80, 5.0);
         assertEquals(5.0, AssemblyStateView.vehicle(quatrieme).store(3));
         assertEquals(1.0, AssemblyStateView.errors(blocDeVehicule(12.5, 0.75), quatrieme).energy(), 1e-12,
                 "chaque réserve compte à l'écart");
@@ -134,9 +137,9 @@ class AssemblyStateViewTest {
 
     /** Un bloc d'un corps et d'un véhicule à une roue, au format v6 d'{@code world::state} : l'usure de la roue. */
     private static byte[] blocAUneRoue(double usure) {
-        ByteBuffer b = ByteBuffer.allocate(24 + 64 + VEHICULE + 40).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(HEADER + 64 + VEHICULE + 40).order(ByteOrder.LITTLE_ENDIAN);
         b.putShort((short) 6).putShort((short) 1).putShort((short) 1).putShort((short) 0).putShort((short) 1);
-        b.position(24 + 64 + VEHICULE + 32);
+        b.position(HEADER + 64 + VEHICULE + 32);
         b.putDouble(usure);
         return b.array();
     }
@@ -156,11 +159,11 @@ class AssemblyStateViewTest {
     }
     /** Un bloc v7 d'un corps, d'un joint, de deux couplages et d'un véhicule à une roue (ADR-201 D1). */
     private static byte[] blocCouple(double usure) {
-        ByteBuffer b = ByteBuffer.allocate(24 + 64 + 8 + 2 * 8 + VEHICULE + 40).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(HEADER + 64 + 8 + 2 * 8 + VEHICULE + 40).order(ByteOrder.LITTLE_ENDIAN);
         b.putShort((short) 7).putShort((short) 1).putShort((short) 1).putShort((short) 1).putShort((short) 1)
                 .putShort((short) 2);
-        b.putFloat(24 + 64 + 8, 0.25f).putFloat(24 + 64 + 16, -0.5f);
-        int vehicule = 24 + 64 + 8 + 16;
+        b.putFloat(HEADER + 64 + 8, 0.25f).putFloat(HEADER + 64 + 16, -0.5f);
+        int vehicule = HEADER + 64 + 8 + 16;
         b.putDouble(vehicule + 56, 30.0).putDouble(vehicule + 88, 0.25);
         b.putDouble(vehicule + VEHICULE + 32, usure);
         return b.array();

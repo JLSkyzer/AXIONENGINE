@@ -119,6 +119,7 @@ public final class ProceduralTracks {
         MOTOR_RPM, MOTOR_POWER,
         THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION,
         LOAD_MASS, LOAD_LEVEL, BALLAST_LEVEL,
+        MOVING_SURFACE_SPEED, MOVING_SURFACE_TRAVEL,
         BALANCE_FALLEN, BALANCE_LEAN_TARGET,
         RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION,
         SURFACE_DEFLECTION, SURFACE_ALPHA, SURFACE_LIFT, SURFACE_STALLED,
@@ -885,7 +886,11 @@ public final class ProceduralTracks {
             // ADR-213 D7 : le niveau d'un ballast nommé.
             case "ballast" -> named && "level".equals(field) ? Source.BALLAST_LEVEL : null;
             // ADR-214 D4 : le braquage, l'incidence, la portance et le décrochage d'une surface portante nommée.
+            // ADR-216 D5 : la vitesse commandée et le parcours d'une surface mobile nommée (`moving_surfaces`) ; le champ
+            // dit de quelle liste est le nom, les deux familles n'en partagent aucun.
             case "surface" -> !named ? null : switch (field) {
+                case "speed" -> Source.MOVING_SURFACE_SPEED;
+                case "travel" -> Source.MOVING_SURFACE_TRAVEL;
                 case "deflection" -> Source.SURFACE_DEFLECTION;
                 case "alpha" -> Source.SURFACE_ALPHA;
                 case "lift" -> Source.SURFACE_LIFT;
@@ -1005,6 +1010,10 @@ public final class ProceduralTracks {
             case LOAD_MASS, LOAD_LEVEL -> {
                 int load = named.loads().indexOf(element(source));
                 yield load < 0 ? null : load;
+            }
+            case MOVING_SURFACE_SPEED, MOVING_SURFACE_TRAVEL -> {
+                int surface = named.movingSurfaces().indexOf(element(source));
+                yield surface < 0 ? null : surface;
             }
             case THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION -> {
                 int thruster = thrusters.indexOf(element(source));
@@ -1292,6 +1301,12 @@ public final class ProceduralTracks {
                     motion(track, frame);
             case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> balance(track, frame);
             case LOAD_MASS, LOAD_LEVEL -> load(track, frame);
+            // ADR-216 D5 : ce que la trame sait de la surface ; inconnue, pas d'état.
+            case MOVING_SURFACE_SPEED, MOVING_SURFACE_TRAVEL -> {
+                double value = frame.motion().get().movingSurface(track.index(),
+                        track.source() == Source.MOVING_SURFACE_SPEED ? 0 : 1);
+                yield Double.isNaN(value) ? null : value;
+            }
             case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION ->
                     rail(track, frame);
             case SURFACE_DEFLECTION, SURFACE_ALPHA, SURFACE_LIFT, SURFACE_STALLED -> surface(track, frame);
@@ -1622,9 +1637,11 @@ public final class ProceduralTracks {
      * @param bogies les noms des bogies (ADR-218 D10)
      * @param ballasts les noms de {@code water.ballasts} (ADR-213 D6)
      * @param envelopes les noms des enveloppes plus légères que l'air, {@code envelopes} (ADR-214 D7)
+     * @param movingSurfaces les noms des surfaces mobiles, {@code moving_surfaces} (ADR-216 D5)
      */
     record Names(List<String> bodies, List<String> joints, List<Axis> axes, List<String> loads,
-            List<String> surfaces, List<String> bogies, List<String> ballasts, List<String> envelopes) {
+            List<String> surfaces, List<String> bogies, List<String> ballasts, List<String> envelopes,
+            List<String> movingSurfaces) {
 
         static Names of(JsonObject root) {
             JsonObject rail = root.get("vehicle") instanceof JsonObject vehicle
@@ -1632,7 +1649,8 @@ public final class ProceduralTracks {
             JsonObject water = root.get("water") instanceof JsonObject declared ? declared : new JsonObject();
             return new Names(names(root, "bodies"), names(root, "joints"), axes(root), names(root, "loads"),
                     dev.axion.definition.Foils.names(root),
-                    names(rail, "bogies"), names(water, "ballasts"), dev.axion.definition.Envelopes.names(root));
+                    names(rail, "bogies"), names(water, "ballasts"), dev.axion.definition.Envelopes.names(root),
+                    names(root, "moving_surfaces"));
         }
 
         private static List<Axis> axes(JsonObject root) {
@@ -1812,6 +1830,13 @@ public final class ProceduralTracks {
                 if (commanded.contains(joint)) {
                     candidates.add("joint." + joint + ".command");
                 }
+            }
+        }
+        // ADR-216 D5 : la vitesse et le parcours de chaque surface mobile.
+        for (String surface : named.movingSurfaces()) {
+            if (surface != null) {
+                candidates.add("surface." + surface + ".speed");
+                candidates.add("surface." + surface + ".travel");
             }
         }
         // ADR-218 D10 : la voie et chaque bogie d'un véhicule sur rails.

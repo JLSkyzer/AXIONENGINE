@@ -125,6 +125,8 @@ public final class ClientPrediction {
     private static final dev.axion.physics.LoadSync loads = new dev.axion.physics.LoadSync();
     private static final dev.axion.physics.WaterSync water = new dev.axion.physics.WaterSync();
     private static final dev.axion.physics.PropellerSync propellers = new dev.axion.physics.PropellerSync();
+    /** Les commandes des surfaces mobiles que le monde prédit a reçues, par handle (ADR-216 D6). */
+    private static final dev.axion.physics.SurfaceSync surfaceCommands = new dev.axion.physics.SurfaceSync();
     /** Les consignes des moteurs de joint que le monde prédit a reçues, par handle (ADR-216 D3). */
     private static final dev.axion.physics.MotorSync motors = new dev.axion.physics.MotorSync();
     /** Les commandes des contrôleurs du véhicule prédit pour ce tick, par nom de joint (ADR-216 D2). */
@@ -419,6 +421,7 @@ public final class ClientPrediction {
             resultBefore = null;
             torquesUnknown = true;
             motors.invalidate();
+            surfaceCommands.invalidate();
             surfaces.restore(sequence);
             if (variables != null) {
                 variables.restore(sequence);
@@ -591,6 +594,7 @@ public final class ClientPrediction {
                 water.forget(id);
                 propellers.forget(id);
                 motors.forget(id);
+                surfaceCommands.forget(id);
             }
             LOGGER.info("AXION : prédiction : entité {} refaite sur {}", id, definition.id());
         }
@@ -615,6 +619,7 @@ public final class ClientPrediction {
         water.forget(world.handle());
         propellers.forget(world.handle());
         motors.forget(world.handle());
+        surfaceCommands.forget(world.handle());
         stateBefore = null;
         resultBefore = null;
         settled = null;
@@ -969,6 +974,7 @@ public final class ClientPrediction {
                 water.forget(gone);
                 propellers.forget(gone);
                 motors.forget(gone);
+                surfaceCommands.forget(gone);
                 leaving.add(gone);
             }
         }
@@ -1136,6 +1142,7 @@ public final class ClientPrediction {
         water.clear();
         propellers.clear();
         motors.clear();
+        surfaceCommands.clear();
         controllerJoints = java.util.Map.of();
         builds.clear();
         notProxies.clear();
@@ -1278,7 +1285,8 @@ public final class ClientPrediction {
                 .withParameters(() -> dev.axion.render.ProceduralTracks.ParameterValues.of(
                         vehicle.predictedParameters(values)))
                 .withMotion(() -> vehicle.withWater(predictedMotion().withEnvironment(vehicle.environmentHere(),
-                        stepServerTick).withLoads(vehicle.announcedLoadMasses())),
+                        stepServerTick).withLoads(vehicle.announcedLoadMasses())
+                        .withMovingSurfaces(vehicle.movingSurfaceReadings())),
                         resultBefore != null ? java.util.Map.of() : vehicle.receivedReadings());
     }
 
@@ -1469,7 +1477,8 @@ public final class ClientPrediction {
                         entity.predictedParameters(receivedValues(entity))))
                 .withMotion(() -> memberMotion(handle, entity, memberRootNode)
                                 .withEnvironment(entity.environmentHere(), stepServerTick)
-                                .withLoads(entity.announcedLoadMasses()),
+                                .withLoads(entity.announcedLoadMasses())
+                                .withMovingSurfaces(entity.movingSurfaceReadings()),
                         resultBefore != null ? java.util.Map.of() : entity.receivedReadings());
     }
 
@@ -1544,6 +1553,11 @@ public final class ClientPrediction {
         blades.put(world.handle(), vehicle.propellers());
         members.forEach((id, member) -> blades.put(id, member.entity().propellers()));
         propellers.encode(blades, PredictedWorld.GENERATION, out);
+        // ADR-216 D6 : les surfaces mobiles du véhicule et de chaque membre de son ensemble tournent à la commande que le
+        // serveur a annoncée ; celles des proxies, par ClientProxies.
+        surfaceCommands.send(out, world.handle(), PredictedWorld.GENERATION, vehicle.announcedSurfaceCommands());
+        members.forEach((id, member) -> surfaceCommands.send(out, id, PredictedWorld.GENERATION,
+                member.entity().announcedSurfaceCommands()));
         for (java.util.Map.Entry<Integer, Member> entry : members.entrySet()) {
             AxionEntity entity = entry.getValue().entity();
             dev.axion.entity.AssemblyParameters table = entity.predictedParameters(receivedValues(entity));

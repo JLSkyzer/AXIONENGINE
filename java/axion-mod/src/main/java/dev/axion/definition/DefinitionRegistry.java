@@ -121,6 +121,8 @@ public final class DefinitionRegistry {
      * amortissement), l'échelle de gravité, {@code physics.gravity_scale} et {@code bodies[].gravity_scale}, et les
      * surfaces portantes à incidence, {@code aero.surfaces[]} nommées avec leur profil ({@code foil}) et leur gouverne
      * ({@code control}), et les sources {@code surface.*}.
+     * Schéma 18 (ADR-216, tranche 3) : les surfaces mobiles, {@code moving_surfaces}, leurs sources
+     * {@code surface.<nom>.speed} et {@code .travel}, et la source {@code joint.<nom>.command}.
      */
     public static final int SCHEMA_EIGHTEEN = 18;
 

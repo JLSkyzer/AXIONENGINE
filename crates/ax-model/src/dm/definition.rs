@@ -28,19 +28,21 @@
 //! DefinitionPart[part_count]                 8 o chacune
 //! VehicleDesc                                 si `VEHICLE` : voir [`super::vehicle`] (ADR-159)
 //! TracksDesc                                  si `TRACKS` : voir [`super::tracks`] (ADR-217)
+//! MovingSurfacesDesc                          si `MOVING_SURFACES` : voir [`super::surfaces`] (ADR-216 D5)
 //! ```
 
 use super::commands::{AssemblyBodyEntry, MAX_ASSEMBLY_BODIES};
 use super::joints::{CouplingDesc, JointDesc, MAX_COUPLINGS};
 use super::physics::BodyDesc;
 use super::scene::{NONE_U16, NONE_U32};
+use super::surfaces::MovingSurfacesDesc;
 use super::tracks::TracksDesc;
 use super::vehicle::VehicleDesc;
 
 /// Signature d'un `DEFN`.
 pub const DEFN_MAGIC: [u8; 4] = *b"DEFN";
 
-/// Version du format : 11 depuis le profil des surfaces portantes à incidence en fin de section véhicule (ADR-214 D4) ; 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
+/// Version du format : 11 depuis le profil des surfaces portantes à incidence en fin de section véhicule (ADR-214 D4) et la section des surfaces mobiles, à la fin (ADR-216 D5, drapeau `MOVING_SURFACES`) ; 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
 /// (ADR-188 D3), 6 depuis le prolongateur d'autonomie (ADR-182 D4), 5 depuis les moteurs électriques (D3), 4 depuis les 4 réserves d'énergie (D1), 3 depuis
 /// l'antipatinage et le contrôle de stabilité de la section véhicule (ADR-159, tranche 3), 2 depuis la section
 /// véhicule (tranche 1).
@@ -54,8 +56,10 @@ pub mod definition_flags {
     pub const VEHICLE: u16 = 1 << 1;
     /// Une section chenilles suit la section véhicule (ADR-217) ; elle exige `VEHICLE`.
     pub const TRACKS: u16 = 1 << 2;
+    /// Une section des surfaces mobiles termine le `DEFN` (ADR-216 D5) ; elle n'exige pas de véhicule.
+    pub const MOVING_SURFACES: u16 = 1 << 3;
     /// Tous les drapeaux connus.
-    pub const ALL: u16 = SELF_COLLISION | VEHICLE | TRACKS;
+    pub const ALL: u16 = SELF_COLLISION | VEHICLE | TRACKS | MOVING_SURFACES;
 }
 
 /// Catégorie d'une [`DefinitionRef`] : la table de l'asset où son nom se résout.
@@ -276,6 +280,8 @@ pub struct Definition {
     pub vehicle: Option<VehicleDesc>,
     /// Ses chenilles, s'il en a (ADR-217) ; seulement avec un véhicule.
     pub tracks: Option<TracksDesc>,
+    /// Ses surfaces mobiles, s'il en a (ADR-216 D5).
+    pub moving_surfaces: Option<MovingSurfacesDesc>,
 }
 
 impl Definition {
@@ -294,13 +300,18 @@ impl Definition {
             part_count: count(self.parts.len()),
             coupling_count: count(self.couplings.len()),
             flags: {
-                let mut flags =
-                    self.header.flags & !(definition_flags::VEHICLE | definition_flags::TRACKS);
+                let mut flags = self.header.flags
+                    & !(definition_flags::VEHICLE
+                        | definition_flags::TRACKS
+                        | definition_flags::MOVING_SURFACES);
                 if self.vehicle.is_some() {
                     flags |= definition_flags::VEHICLE;
                 }
                 if self.tracks.is_some() {
                     flags |= definition_flags::TRACKS;
+                }
+                if self.moving_surfaces.is_some() {
+                    flags |= definition_flags::MOVING_SURFACES;
                 }
                 flags
             },
@@ -331,6 +342,9 @@ impl Definition {
         }
         if let Some(tracks) = &self.tracks {
             tracks.write_le(out);
+        }
+        if let Some(surfaces) = &self.moving_surfaces {
+            surfaces.write_le(out);
         }
     }
 
@@ -469,6 +483,14 @@ impl Definition {
         } else {
             None
         };
+        // ADR-216 D5 : les surfaces mobiles, à la fin.
+        let moving_surfaces = if header.flags & definition_flags::MOVING_SURFACES != 0 {
+            let (surfaces, size) = MovingSurfacesDesc::read_le(&bytes[at..], node_ref)?;
+            at += size;
+            Some(surfaces)
+        } else {
+            None
+        };
 
         if at != bytes.len() {
             return Err(DefnError::Trailing);
@@ -483,6 +505,7 @@ impl Definition {
             parts,
             vehicle,
             tracks,
+            moving_surfaces,
         })
     }
 }
@@ -846,6 +869,7 @@ mod tests {
             }],
             vehicle: None,
             tracks: None,
+            moving_surfaces: None,
         }
     }
 

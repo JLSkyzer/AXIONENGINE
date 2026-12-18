@@ -414,6 +414,7 @@ fn adr214_le_bloc_d_etat_porte_la_temperature_des_enveloppes() {
         couplings: Vec::new(),
         vehicle: Some(snapshot.clone()),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     let octets = etat.encode();
     assert_eq!(

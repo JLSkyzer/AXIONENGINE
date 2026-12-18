@@ -69,6 +69,8 @@ final class ClientProxies {
     private final Map<Integer, Proxy> assemblies = new LinkedHashMap<>();
     /** Ce sur quoi chaque proxy est bâti. */
     private final dev.axion.net.PredictedBuilds builds = new dev.axion.net.PredictedBuilds();
+    /** Les commandes des surfaces mobiles des proxies que le monde prédit a reçues (ADR-216 D6). */
+    private final dev.axion.physics.SurfaceSync surfaces = new dev.axion.physics.SurfaceSync();
     private List<SimCommandStream.EntityProxy> entities = List.of();
     private List<SimCommandStream.EntityProxy> posed = List.of();
     /** Les entités qu'une assembly du monde prédit porte, par identifiant réseau (R-717). */
@@ -143,6 +145,7 @@ final class ClientProxies {
             if (!wanted.containsKey(id) || outdated) {
                 out.removeAssembly(id, PredictedWorld.GENERATION);
                 builds.forget(id);
+                surfaces.forget(id);
                 wanted.remove(id);
                 it.remove();
             }
@@ -216,6 +219,9 @@ final class ClientProxies {
             if (pose != null) {
                 out.setAssemblyPose(entry.getKey(), PredictedWorld.GENERATION, bodies(pose, entry.getValue().rootNode()));
             }
+            // ADR-216 D6 : un tapis posé en proxy entraîne au monde prédit comme au serveur, à la commande annoncée.
+            surfaces.send(out, entry.getKey(), PredictedWorld.GENERATION,
+                    entry.getValue().entity().announcedSurfaceCommands());
         }
         if (!entities.isEmpty()) {
             double lead = Math.max(0, stepTick - displayedTick) * ServerClock.TICK_MILLIS / 1000.0;
@@ -307,6 +313,7 @@ final class ClientProxies {
         }
         assemblies.clear();
         builds.clear();
+        surfaces.clear();
         entities = List.of();
         posed = List.of();
         carried = Map.of();

@@ -1894,6 +1894,7 @@ fn adr208_d3_tangage_roulis_et_lacet_reveillent_le_vehicule_et_sont_bornes() {
         couplings: Vec::new(),
         vehicle: Some(snapshot),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     let relu = ax_physics::state::AssemblyState::decode(&etat.encode()).expect("bloc lisible");
     assert_eq!(relu, etat);
@@ -1980,6 +1981,7 @@ fn adr168_d1_l_etat_du_vehicule_se_relit_et_se_rend() {
         couplings: Vec::new(),
         vehicle: Some(etat.clone()),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     let relu = ax_physics::state::AssemblyState::decode(&bloc.encode()).expect("lisible");
     assert_eq!(relu.vehicle.as_ref(), Some(&etat));
@@ -2221,6 +2223,7 @@ fn adr176_d1_l_etat_du_moteur_et_le_contact_passent_dans_le_bloc_d_etat() {
         couplings: Vec::new(),
         vehicle: Some(etat.clone()),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     let relu = ax_physics::state::AssemblyState::decode(&bloc.encode()).expect("lisible");
     assert_eq!(
@@ -2385,6 +2388,7 @@ fn adr176_d3_l_energie_se_relit_dans_le_bloc_d_etat_et_reste_dans_les_capacites(
         couplings: Vec::new(),
         vehicle: Some(etat.clone()),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     let octets = bloc.encode();
     let relu = ax_physics::state::AssemblyState::decode(&octets).expect("lisible");
@@ -2572,6 +2576,7 @@ fn adr176_d4_l_usure_se_relit_dans_le_bloc_d_etat_et_se_rend() {
         couplings: Vec::new(),
         vehicle: Some(etat.clone()),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     let octets = bloc.encode();
     assert_eq!(octets.len() % 8, 0, "un bloc reste un multiple de 8");
@@ -2727,6 +2732,7 @@ fn adr176_d5_le_mouille_se_relit_dans_le_bloc_d_etat_et_se_rend() {
         couplings: Vec::new(),
         vehicle: Some(etat.clone()),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     let octets = bloc.encode();
     assert_eq!(octets.len() % 8, 0, "un bloc reste un multiple de 8");
@@ -4531,11 +4537,12 @@ fn adr204_d3_le_bloc_d_etat_porte_les_propulseurs_et_l_arbre() {
         couplings: Vec::new(),
         vehicle: Some(snapshot.clone()),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     let octets = etat.encode();
     assert_eq!(
         STATE_VERSION, 12,
-        "12 depuis le braquage des surfaces (ADR-214 D4), 11 depuis les bandes des chenilles (ADR-217), les bogies (ADR-218 D9) et les pattes (ADR-219 D8), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
+        "12 depuis le braquage des surfaces (ADR-214 D4) et les surfaces mobiles (ADR-216 D6), 11 depuis les bandes des chenilles (ADR-217), les bogies (ADR-218 D9) et les pattes (ADR-219 D8), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
     );
     assert_eq!(
         u16::from_le_bytes([octets[12], octets[13]]),
@@ -4986,6 +4993,7 @@ fn adr215_d5_tombe_il_reste_couche_puis_un_conducteur_a_l_arret_le_releve() {
         couplings: Vec::new(),
         vehicle: Some(couche.clone()),
         bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
     };
     assert_eq!(
         ax_physics::state::AssemblyState::decode(&etat.encode()),

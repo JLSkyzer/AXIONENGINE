@@ -994,6 +994,36 @@ class SimCommandStreamTest {
     }
 
     @Test
+    void t973EncodeLaCommandeDesSurfacesMobilesAuBitPres() throws IOException {
+        // ADR-216 D6 : SetMovingSurfaces, opcode 63, 12 octets — handle, nombre, 2 octets à 0 —, puis une commande f32 par
+        // surface ; la commande suivante commence alignée sur 8 octets.
+        byte[] bytes = new SimCommandStream().setMovingSurfaces(7, 3, new float[] {1f, -0.5f, 0f})
+                .removeAssembly(9, 1).toBytes();
+        ByteBuffer b = wrap(bytes);
+        assertEquals(63, SimCommandStream.OP_SET_MOVING_SURFACES);
+        assertEquals(SimCommandStream.OP_SET_MOVING_SURFACES, b.getInt(8), "opcode");
+        assertEquals(12 + 3 * 4, b.getInt(12), "payload_len");
+        assertEquals(7, b.getInt(16), "handle.index");
+        assertEquals(3, b.getInt(20), "handle.generation");
+        assertEquals(3, b.getShort(24), "count");
+        assertEquals(0, b.getShort(26), "réservé");
+        assertEquals(Float.floatToRawIntBits(1f), b.getInt(28));
+        assertEquals(Float.floatToRawIntBits(-0.5f), b.getInt(32));
+        assertEquals(Float.floatToRawIntBits(0f), b.getInt(36));
+        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 24), "commande suivante, alignée");
+        assertThrows(IllegalArgumentException.class,
+                () -> new SimCommandStream().setMovingSurfaces(7, 3, new float[17]));
+
+        Path source = Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm", "commands.rs");
+        String rust = Files.readString(source, StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_MOVING_SURFACES: u32 = " + SimCommandStream.OP_SET_MOVING_SURFACES + ";"));
+        Matcher taille = Pattern.compile("impl SetMovingSurfaces \\{[^}]*?pub const BYTES: usize = (\\d+);").matcher(rust);
+        assertTrue(taille.find(), "SetMovingSurfaces::BYTES dans commands.rs");
+        assertEquals(Integer.parseInt(taille.group(1)), SimCommandStream.SET_MOVING_SURFACES_BYTES);
+        assertTrue(rust.contains("pub const MAX_SET_MOVING_SURFACES: u16 = " + SimCommandStream.MAX_MOVING_SURFACES + ";"));
+    }
+
+    @Test
     void adr204EncodeLaCommandeDesPropulseurs() throws IOException {
         // ADR-204 D3, D8 : SetThrusters, 12 octets — handle, nombre, drapeaux —, puis les commandes, puis les niveaux.
         byte[] bytes = new SimCommandStream().setThrusters(7, 3, new float[] {0.5f, -1f}, new float[] {0.25f, 0f})
@@ -1281,7 +1311,8 @@ class SimCommandStreamTest {
                 + constante.applyAsInt("WALKER_BYTES") + 32 * constante.applyAsInt("LEG_BYTES")
                 + 32 * constante.applyAsInt("SURFACE_BYTES")
                 + 16 * constante.applyAsInt("ENVELOPE_BYTES")
-                + 32 * constante.applyAsInt("BOGIE_BYTES"),
+                + 32 * constante.applyAsInt("BOGIE_BYTES")
+                + 16 * constante.applyAsInt("MOVING_SURFACE_BYTES"),
                 SimCommandStream.MAX_ASSEMBLY_STATE_BYTES,
                 "le plus grand bloc, miroir de world::state::MAX_STATE_BYTES");
     }
