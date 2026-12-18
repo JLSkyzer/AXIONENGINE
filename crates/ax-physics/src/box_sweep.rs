@@ -12,6 +12,7 @@
 use crate::body::{BodyCollider, BodyError, Shape};
 use ax_math::{DVec3, Quat, Vec3};
 use rapier3d::parry::query::{self, ShapeCastOptions, ShapeCastStatus};
+use rapier3d::parry::shape::{FeatureId, Shape as ParryShape};
 use rapier3d::prelude::{Pose as RapierPose, SharedShape};
 
 /// Un collider prêt à servir : sa forme construite, son rang parmi ceux de son corps dans la
@@ -152,13 +153,38 @@ fn box_shape(min: DVec3, max: DVec3) -> Option<(SharedShape, DVec3)> {
 /// long de la face y entre alors d'un rien, et n'en est pas moins une glissade.
 const CONTACT_SLACK: f32 = 1.0e-4;
 
+/// De combien on écarte le point de contact de la forme, le long de la normale du balayage, pour lire la face qu'il touche
+/// (`face_normal`), en blocs : bien plus que l'erreur du point (de l'ordre du millionième), bien moins qu'une face.
+const FEATURE_PROBE: f32 = 1.0e-3;
+
+/// La normale exacte de la face qu'un contact touche, dans le repère de la forme, ou `None` : la forme n'est pas un
+/// convexe qui dit ses faces (un `Compound`), ou le contact est sur une arête ou un sommet.
+///
+/// Le balayage en simple précision rend, pour une boîte qui touche une face plate, une normale qui en penche de quelques
+/// millièmes de radian, et jusqu'à 7° pour une boîte qui la longe exactement au contact (relevé sur la bande du convoyeur
+/// de T-975, ADR-216 point ouvert 10) : le calcul de la normale entre deux faces presque confondues est mal conditionné.
+/// Le point de contact, lui, est juste à l'erreur près ; écarté de la forme le long de cette normale, il tombe dans la
+/// région de la face qu'il touche — ou de l'arête, du sommet, pour un vrai contact d'arête —, dont la normale est exacte.
+fn face_normal(shape: &dyn ParryShape, witness: Vec3, normal: Vec3) -> Option<Vec3> {
+    let probe = witness + normal.normalize_or_zero() * FEATURE_PROBE;
+    let (projection, feature) = shape.project_local_point_and_get_feature(probe);
+    if !matches!(feature, FeatureId::Face(_)) || projection.is_inside {
+        return None;
+    }
+    shape
+        .feature_normal_at_point(feature, projection.point)
+        .and_then(Vec3::try_normalize)
+}
+
 /// Balaie la boîte `[min, max]` du vecteur `motion` contre les colliders des corps posés, et rend le
 /// premier contact.
 ///
 /// Un contact **qui s'éloigne** déjà au départ n'en est pas un : une boîte posée sur un sol qui s'y
 /// enfonce d'un rien, et qui glisse, n'est pas arrêtée. Un contact déjà là que le déplacement n'enfonce pas de plus de
-/// `CONTACT_SLACK` non plus : une boîte qui glisse le long d'une face à peine penchée vers elle. `None` sans contact,
-/// si le déplacement est nul, ou si la boîte est vide.
+/// `CONTACT_SLACK` non plus : une boîte qui glisse le long d'une face à peine penchée vers elle. La normale d'un contact
+/// sur la face d'un convexe est celle de la face (`face_normal`), et un tel contact que le déplacement longe sans y
+/// entrer au-delà du jeu ne l'arrête pas non plus, au contact ou à un rien de lui : longer la face d'un convexe ne mène
+/// pas dans ce convexe. `None` sans contact, si le déplacement est nul, ou si la boîte est vide.
 ///
 /// # Panics
 ///
@@ -197,12 +223,14 @@ pub fn sweep_box(
             ) else {
                 continue;
             };
-            // La normale vient dans le repère du collider : le monde la voit tournée comme lui.
-            let normal = (at.rotation * hit.normal1).normalize_or_zero();
-            if hit.status == ShapeCastStatus::PenetratingOrWithinTargetDist
+            // La normale vient dans le repère du collider : le monde la voit tournée comme lui. Sur la face d'un convexe,
+            // celle de la face ; sinon, celle du balayage.
+            let face = face_normal(collider.shape.as_ref(), hit.witness1, hit.normal1);
+            let normal = (at.rotation * face.unwrap_or(hit.normal1)).normalize_or_zero();
+            if (face.is_some() || hit.status == ShapeCastStatus::PenetratingOrWithinTargetDist)
                 && -motion.dot(normal) <= CONTACT_SLACK
             {
-                // Déjà au contact, et le pas ne l'enfonce pas au-delà du jeu : il glisse.
+                // Le pas longe la face, ou ne l'enfonce pas au-delà du jeu : il glisse.
                 continue;
             }
             if best.is_none_or(|current| hit.time_of_impact < current.fraction) {
@@ -388,6 +416,79 @@ mod tests {
         let hit = sweep_box(&wall, &poses, min, max, Vec3::new(0.2, 0.0, 0.0)).expect("mur");
         assert!(hit.fraction < 1.0e-3, "{}", hit.fraction);
         assert!((hit.normal - Vec3::NEG_X).length() < 1e-3);
+    }
+
+    #[test]
+    fn t_adr216_un_item_sur_la_bande_du_convoyeur_voit_la_face_plate() {
+        // ADR-216, point ouvert 10 : la scène de T-975, relevée tick par tick en jeu le 2026-12-18. La bande du convoyeur
+        // d'exemple (une boîte de 2 × 0,5 × 8, son centre à 0,25 au-dessus du corps) est posée à plat — sa pose penche de
+        // quelques millionièmes de radian —, et l'item (une boîte de 0,25) y repose, enfoncé ou au-dessus d'un rien. La
+        // normale que rendait le balayage au contact penchait pourtant de 0,1 à 2,4 mrad selon la place de l'item : le bruit
+        // du calcul en simple précision d'un contact face contre face. Un pas de 0,1 bloc le long de la bande l'y enfonçait
+        // de plus que le jeu (`CONTACT_SLACK`), et l'arrêtait net ; le portage projetait aussi le pas de la bande sur cette
+        // normale, et l'item descendait ou montait d'un dixième de millième par tick.
+        let belt = [body(&[BodyCollider {
+            translation: Vec3::new(0.0, 0.25, 0.0),
+            ..cuboid([1.0, 0.25, 4.0])
+        }])];
+        let rotation =
+            Quat::from_xyzw(-7.303_462e-7, -5.865_933e-8, -2.382_779e-6, 1.0).normalize();
+        let poses = [BodyPose {
+            position: DVec3::new(352.5, -58.000_015_258_789_06, 8.5),
+            rotation,
+        }];
+        let up = rotation * Vec3::Y;
+        let top = -58.000_015_258_789_06 + 0.5;
+        // Le pas exact d'une passe rouge (PC fixe, 2026-12-18, tick 65 de l'essai) : la bande renversée mène l'item vers
+        // +z, le long de la face ; sa boîte est à 2·10⁻⁶ bloc au-dessus. Le balayage rendait un contact à la fraction 0,
+        // de normale plate, quatre fois de suite : la glissade ne pouvait rien en retrancher, et l'item ne bougeait plus.
+        let arret = sweep_box(
+            &belt,
+            &poses,
+            DVec3::new(
+                352.373_834_996_846_14,
+                -57.500_013_192_902_89,
+                9.077_756_413_620_524,
+            ),
+            DVec3::new(
+                352.623_834_996_846_14,
+                -57.250_013_192_902_89,
+                9.327_756_413_620_524,
+            ),
+            Vec3::new(-4.573_326e-9, 1.139_284_6e-7, 0.1),
+        );
+        assert!(arret.is_none(), "le pas de la passe rouge : {arret:?}");
+        let mut worst: f32 = 0.0;
+        let mut stopped = Vec::new();
+        for step in 0..=160 {
+            let z = 7.0 + f64::from(step) * 0.0173;
+            for gap in [-3.0e-5, -1.2e-5, -2.0e-6, 0.0, 2.0e-6, 1.0e-5, 6.0e-5] {
+                let y = top + gap;
+                let min = DVec3::new(352.374_992_2, y, z - 0.125);
+                let max = DVec3::new(352.624_992_2, y + 0.25, z + 0.125);
+                // Posé ou retombant : le contact sous l'item a la normale de la face, à plat.
+                if let Some(hit) = sweep_box(&belt, &poses, min, max, Vec3::new(0.0, -0.16, 0.0)) {
+                    worst = worst.max(hit.normal.angle_between(up));
+                }
+                if let Some(inside) = penetration(&belt, &poses, min, max) {
+                    worst = worst.max(inside.normal.angle_between(up));
+                }
+                // Mené le long de la bande, dans un sens puis dans l'autre : rien ne l'arrête.
+                for along in [0.1_f32, -0.1] {
+                    if let Some(hit) =
+                        sweep_box(&belt, &poses, min, max, Vec3::new(0.0, 0.0, along))
+                    {
+                        stopped.push((z, gap, along, hit.fraction, hit.normal));
+                    }
+                }
+            }
+        }
+        assert!(
+            worst < 1.0e-5 && stopped.is_empty(),
+            "la normale de la face plate penche jusqu'à {worst} rad ; {} pas arrêtés, dont {:?}",
+            stopped.len(),
+            stopped.first()
+        );
     }
 
     #[test]

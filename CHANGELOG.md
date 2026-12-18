@@ -10,6 +10,11 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Un item sur la bande renversée du convoyeur d'exemple ne s'arrête plus après un bloc (T-975, ADR-216 point ouvert 10,
+  amendement A183) : le balayage de collision des entités rendait un contact à la fraction 0 pour une boîte qui longe une
+  face à deux millionièmes de bloc au-dessus, et des normales penchées de quelques millièmes de radian à quelques degrés
+  sur une face plate. Sur la face d'un collider convexe, la normale rendue est désormais celle de la face, et un contact
+  que le pas longe ne l'arrête plus ; T-975 juge de nouveau les 2 blocs parcourus en vingt ticks après le renversement.
 - T-465 (`unVehiculePiloteChargeDevantLui`) ne dépend plus de la vitesse de la machine : le serveur de GameTests tourne à
   plus de 100 ticks par seconde, et le chunk que le véhicule atteint n'avait que 0,2 s pour être généré (CI rouge sur
   `90f98ea4` et `f2ed6e19`, reproduite sur `f8a79788` à 2 processeurs). Le lot `adr212_sans_sol` se joue à 20 ticks par

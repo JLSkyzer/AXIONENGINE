@@ -255,13 +255,11 @@ public final class ExemplesCommandesGameTests {
                 })
                 .thenIdle(20)
                 .thenExecute(() -> {
-                    // La bande repart à −2 (variable à −1) et l'item la suit vers +z. Le parcours au-delà d'un bloc n'est pas
-                    // jugé : sur le mini PC, l'item s'est arrêté sur la bande renversée après 1,1 bloc dans trois passes de
-                    // suite, sans que le natif ni le crochet disent pourquoi (ADR-216, clôture, point ouvert 10).
                     helper.assertTrue(convoyeur.movingSurfaceReadings()[0] == -2.0, "la bande recule : "
                             + convoyeur.movingSurfaceReadings()[0]);
-                    helper.assertTrue(item.getZ() - z[1] > 0.5, "« recule » : l'item repart vers +z : "
-                            + (item.getZ() - z[1]));
+                    double parcouru = item.getZ() - z[1];
+                    helper.assertTrue(Math.abs(parcouru - 2.0) < 0.5, "« recule » : l'item suit la bande, vers +z : "
+                            + parcouru);
                     item.discard();
                 })
                 .thenSucceed();
