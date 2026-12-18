@@ -1,0 +1,247 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/excavator.glb",
+  "kind": "vehicle",
+  "physics": {
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "chassis",
+      "root_node": "excavatrice",
+      "mass": 3000.0
+    },
+    {
+      "name": "fleche",
+      "root_node": "fleche",
+      "mass": 300.0
+    },
+    {
+      "name": "balancier",
+      "root_node": "balancier",
+      "mass": 200.0
+    },
+    {
+      "name": "godet",
+      "root_node": "godet",
+      "mass": 150.0
+    }
+  ],
+  "joints": [
+    {
+      "name": "fleche",
+      "type": "revolute",
+      "a": "chassis",
+      "b_node": "fleche",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "limits": [
+        -0.1,
+        0.9
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 300000,
+        "damping": 60000,
+        "max_force": 40000,
+        "max_speed": 0.6,
+        "command": {
+          "target": {
+            "source": "var.fleche"
+          }
+        }
+      }
+    },
+    {
+      "name": "balancier",
+      "type": "revolute",
+      "a": "fleche",
+      "b_node": "balancier",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "limits": [
+        -0.8,
+        0.9
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 120000,
+        "damping": 25000,
+        "max_force": 20000,
+        "max_speed": 0.8,
+        "command": {
+          "target": {
+            "source": "var.balancier"
+          }
+        }
+      }
+    },
+    {
+      "name": "godet",
+      "type": "revolute",
+      "a": "balancier",
+      "b_node": "godet",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "limits": [
+        -0.6,
+        1.0
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 40000,
+        "damping": 8000,
+        "max_force": 8000,
+        "max_speed": 1.2,
+        "command": {
+          "target": {
+            "source": "var.godet"
+          }
+        }
+      }
+    }
+  ],
+  "variables": {
+    "fleche": {
+      "type": "float",
+      "min": -0.1,
+      "max": 0.9,
+      "persist": true,
+      "write": "seat"
+    },
+    "balancier": {
+      "type": "float",
+      "min": -0.8,
+      "max": 0.9,
+      "persist": true,
+      "write": "seat"
+    },
+    "godet": {
+      "type": "float",
+      "min": -0.6,
+      "max": 1.0,
+      "persist": true,
+      "write": "seat"
+    }
+  },
+  "seats": [
+    {
+      "name": "conducteur",
+      "node": "siege",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          -1.6,
+          0.0,
+          0.2
+        ],
+        [
+          1.6,
+          0.0,
+          0.2
+        ]
+      ],
+      "axes": [
+        {
+          "name": "fleche",
+          "variable": "fleche",
+          "mode": "progressive",
+          "rate": 0.5,
+          "up": 1,
+          "down": 2,
+          "label": "axion.example.excavator.fleche"
+        },
+        {
+          "name": "balancier",
+          "variable": "balancier",
+          "mode": "progressive",
+          "rate": 0.6,
+          "up": 3,
+          "down": 4,
+          "label": "axion.example.excavator.balancier"
+        },
+        {
+          "name": "godet",
+          "variable": "godet",
+          "mode": "progressive",
+          "rate": 0.8,
+          "up": 5,
+          "down": 6,
+          "label": "axion.example.excavator.godet"
+        }
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "excavatrice",
+      "action": "sit",
+      "seat": "conducteur"
+    }
+  ],
+  "dashboard": {
+    "default": false,
+    "seats": [
+      "conducteur"
+    ],
+    "gauges": [
+      {
+        "name": "fleche",
+        "kind": "bar",
+        "source": "joint.fleche.position",
+        "min": -0.1,
+        "max": 0.9,
+        "label": "axion.example.excavator.fleche",
+        "anchor": "bottom_left"
+      },
+      {
+        "name": "balancier",
+        "kind": "bar",
+        "source": "joint.balancier.position",
+        "min": -0.8,
+        "max": 0.9,
+        "label": "axion.example.excavator.balancier",
+        "anchor": "bottom"
+      },
+      {
+        "name": "godet",
+        "kind": "bar",
+        "source": "joint.godet.position",
+        "min": -0.6,
+        "max": 1.0,
+        "label": "axion.example.excavator.godet",
+        "anchor": "bottom_right"
+      }
+    ]
+  }
+}

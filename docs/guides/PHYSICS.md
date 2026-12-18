@@ -278,8 +278,9 @@ m/s) sont des [paramètres](addons/regler.fr.md) : un vérin amélioré est un m
 rampe d'un servo, et la vitesse d'un moteur déclaré sans `speed`, les suivent.
 
 **Lire la consigne.** La source `joint.<nom>.command` donne la cible d'un servo ou la vitesse d'un moteur en vitesse,
-à l'API, aux contrôleurs et aux sources d'addon, au serveur et chez le conducteur. Une definition ne peut pas encore la
-nommer (une piste, un cadran), et un passager ne la reçoit donc pas : ce sera au prochain schéma.
+à l'API, aux contrôleurs et aux sources d'addon, et une definition la nomme au `schema: 18` (une piste, un cadran, un
+propulseur). Elle se calcule au serveur et chez le client qui prédit l'assembly : un autre client n'en a pas, et la
+valeur y est inconnue. Sans moteur commandé, ou joint rompu, elle n'a pas d'état.
 
 **Le conducteur la prédit.** Le client de celui qui conduit calcule la même consigne que le serveur. Les contrôleurs
 des remorques ne se prédisent pas. Seul un véhicule se prédit, et aucun véhicule n'a encore de racine fixe : le bras
@@ -412,6 +413,32 @@ Un tapis roulant, un convoyeur ou un escalator **entraîne** ce qui le touche sa
 - **Un tapis `static` d'un seul corps ne porte qu'au-dessus de son bloc central** : une assembly statique d'un seul
   corps n'a pas d'emprise rapportée et garde la boîte provisoire d'un bloc (ADR-120). Posez le convoyeur en
   `rigid_object` sur le sol, ou donnez-lui un second corps, tant que ce défaut n'est pas levé.
+
+### Trois exemples livrés : pelleteuse, grande roue, convoyeur
+
+Les joints commandés et la surface mobile ont chacun un exemple qui marche, livré avec le moteur
+(`content/examples/axion/`, activés par `examples = true` dans `[content]` de `axion-common.toml`, puis
+`/axion spawn <id> ^ ^ ^6`). Leurs modèles sont écrits par `tools/assets/exemples_commandes.py` : un node racine par
+corps, le pivot d'un joint à l'origine de son node, `anchor` à `[0, 0, 0]`.
+
+| Exemple | Ce qu'il montre | Pour le mener |
+|---|---|---|
+| `axion:example/excavator` | **Un bras à godet commandé par son conducteur** (véhicule sans roue, quatre corps, trois joints `revolute` à servo : flèche, balancier, godet). Chaque siège-axe mène une variable (`fleche`, `balancier`, `godet`), bornée comme son joint, et cette variable est la cible du servo : `motor.command.target.source = "var.fleche"`. Le conducteur d'un véhicule se prédit : le bras bouge sans attendre le serveur. La machine ne roule pas (ses chenilles ne sont que des volumes) et ne creuse pas : le monde n'est pas modifié. | clic droit sur la machine ; `G` / `H` : flèche, `J` / `K` : balancier, `Y` / `U` : godet |
+| `axion:example/ferris_wheel` | **Un moteur en vitesse qu'on démarre et qu'on arrête** : une roue de 3,2 blocs de rayon, quatre nacelles pendues à sa jante par des joints libres (un frottement sec les amortit), un siège d'opérateur à côté, quatre sièges de passager. La manette de l'opérateur est un axe `progressive` à trois crans (0, ½, 1) sur la variable `marche` ; `motor.command.speed` la met à l'échelle (`scale: 0.5`, soit 0,5 rad/s au plein). Ramenée à 0, la roue **tient sa position** (Q1) au lieu de dériver. | clic droit sur le socle (opérateur) ou sur une nacelle (passager) ; `G` monte la manette d'un cran (relâcher, puis reprendre), `H` la descend |
+| `axion:example/conveyor` | **Une surface mobile commandée par une variable** : huit blocs de bande, `moving_surfaces[bande]` à `[0, 0, -2]`, `command` sur `var.marche` (de −1 à 1, 1 au départ). Trois boutons au pupitre posent la variable (`set_variable` : vert avance, rouge arrête, bleu recule) ; les deux tambours tournent avec `surface.bande.travel`. Un item, un mob, un joueur posés dessus suivent la bande (D7), arrêtés par les blocs et les assemblies. Rails et pupitre sont des colliders hors du node de la bande : ils n'entraînent rien. | clic droit sur un bouton |
+
+Ce qu'il faut en retenir :
+
+- **Un moteur commandable déclare `max_force` et `max_speed`**, et sa `command` lit une source : une variable, qu'un axe de
+  siège mène, ou un contrôleur, ou l'API (`assembly.joints().drive("fleche", JointCommand.target(0.4))`), qui l'emporte.
+- **Une variable qui mène un joint a ses bornes** : la pelleteuse donne à `fleche` les `limits` du joint, la manette ne
+  va donc pas plus loin que le bras.
+- **Un convoyeur est un `rigid_object`**, pas un `static` : une assembly statique d'un seul corps n'a pas d'emprise
+  rapportée (voir plus haut).
+- Le défilement d'une texture de bande est au chantier du rendu ; le convoyeur d'exemple fait tourner ses tambours.
+- Les trois exemples se vérifient par T-975 : les déclarations (JUnit, `ExampleDefinitionsTest`) et, en jeu, le
+  conducteur qui mène le bras, l'opérateur qui démarre et arrête la roue avec un passager, l'item qui suit la bande puis
+  s'arrête au bouton (`ExemplesCommandesGameTests`).
 
 ### Échelle d'une definition
 
@@ -998,7 +1025,7 @@ aujourd'hui que côté natif : aucune API Java ni fonction de la frontière ne l
 
 ## Ce qui n'existe pas encore
 
-Racine fixe d'un véhicule prédit (grue à pied), `joint.<nom>.command` nommée par une definition (ADR-216), animation qui mène un moteur (`drives_joint`, R-932, signalée au chargement), joints entre assemblies (C-48,
+Racine fixe d'un véhicule prédit (grue à pied), animation qui mène un moteur (`drives_joint`, R-932, signalée au chargement), joints entre assemblies (C-48,
 M5), producteurs du grippage (C-42 en M6, action `jam_joint` en M7),
 chaîne de dommage et déformation (C-41..C-45, M6), pilotage des
 véhicules (M5).

@@ -276,8 +276,9 @@ are [parameters](addons/regler.en.md): an upgraded ram is a modifier. The comman
 and the speed of a motor declared without `speed`, follow them.
 
 **Reading the command.** The source `joint.<name>.command` gives a servo's target or a velocity motor's speed to the
-API, controllers and addon sources, on the server and on the driver's client. A definition cannot name it yet (a track,
-a gauge), so a passenger does not receive it: that comes with the next schema.
+API, controllers and addon sources, and a definition names it at `schema: 18` (a track, a dial, a thruster). It is
+computed on the server and on the client that predicts the assembly: any other client has none, and the value is
+unknown there. With no commanded motor, or a broken joint, it has no state.
 
 **The driver predicts it.** The driving client computes the same command as the server. Trailers' controllers are not
 predicted. Only a vehicle is predicted, and no vehicle has a fixed root yet: a machine's arm reacts on its chassis.
@@ -405,6 +406,32 @@ A treadmill, a conveyor or an escalator **drives** what touches it without movin
 - **A single-body `static` belt only carries above its central block**: a static assembly with one body has no reported
   extent and keeps the one-block provisional box (ADR-120). Lay the conveyor as a `rigid_object` on the ground, or give
   it a second body, until this defect is lifted.
+
+### Three shipped examples: excavator, Ferris wheel, conveyor
+
+Commanded joints and the moving surface each have a working example shipped with the engine
+(`content/examples/axion/`, enabled by `examples = true` in `[content]` of `axion-common.toml`, then
+`/axion spawn <id> ^ ^ ^6`). Their models are written by `tools/assets/exemples_commandes.py`: one root node per body, a
+joint's pivot at its node's origin, `anchor` at `[0, 0, 0]`.
+
+| Example | What it shows | How to drive it |
+|---|---|---|
+| `axion:example/excavator` | **A bucket arm commanded by its driver** (a wheelless vehicle, four bodies, three servo `revolute` joints: boom, stick, bucket). Each seat axis drives a variable (`fleche`, `balancier`, `godet`), bounded like its joint, and that variable is the servo's target: `motor.command.target.source = "var.fleche"`. A vehicle's driver is predicted: the arm moves without waiting for the server. The machine does not drive (its tracks are only volumes) and does not dig: the world is not modified. | right-click the machine; `G` / `H`: boom, `J` / `K`: stick, `Y` / `U`: bucket |
+| `axion:example/ferris_wheel` | **A velocity motor you start and stop**: a wheel of 3.2 blocks radius, four gondolas hanging from its rim on free joints (dry friction damps them), an operator seat beside it, four passenger seats. The operator's lever is a three-notch `progressive` axis (0, ½, 1) on the variable `marche`; `motor.command.speed` scales it (`scale: 0.5`, i.e. 0.5 rad/s at full). Brought back to 0, the wheel **holds its position** (Q1) instead of drifting. | right-click the base (operator) or a gondola (passenger); `G` raises the lever one notch (release, then press again), `H` lowers it |
+| `axion:example/conveyor` | **A moving surface commanded by a variable**: eight blocks of belt, `moving_surfaces[bande]` at `[0, 0, -2]`, `command` on `var.marche` (−1 to 1, 1 at start). Three buttons on the desk set the variable (`set_variable`: green forward, red stop, blue reverse); the two drums turn with `surface.bande.travel`. An item, a mob or a player standing on it follows the belt (D7), stopped by blocks and assemblies. The rails and the desk are colliders outside the belt's node: they drive nothing. | right-click a button |
+
+What to take from them:
+
+- **A commandable motor declares `max_force` and `max_speed`**, and its `command` reads a source: a variable, which a seat
+  axis drives, or a controller, or the API (`assembly.joints().drive("fleche", JointCommand.target(0.4))`), which wins.
+- **A variable that drives a joint has its bounds**: the excavator gives `fleche` the joint's `limits`, so the lever
+  goes no further than the arm.
+- **A conveyor is a `rigid_object`**, not a `static`: a static single-body assembly has no reported footprint (see
+  above).
+- Scrolling a belt texture belongs to the rendering work; the example conveyor turns its drums.
+- The three examples are checked by T-975: the declarations (JUnit, `ExampleDefinitionsTest`) and, in game, the driver
+  who leads the arm, the operator who starts and stops the wheel with a passenger, the item that follows the belt and
+  stops at the button (`ExemplesCommandesGameTests`).
 
 ### Scale of a definition
 
@@ -983,7 +1010,7 @@ native side: no Java API or boundary function exposes them yet.
 
 ## What does not exist yet
 
-A fixed root for a predicted vehicle (a crane on a base), `joint.<name>.command` named by a definition (ADR-216), an
+A fixed root for a predicted vehicle (a crane on a base), an
 animation driving a motor (`drives_joint`, R-932, reported at load), joints between assemblies (C-48, M5), sources of
 jamming (C-42 in M6, `jam_joint` action in M7),
 the damage chain and deformation (C-41..C-45, M6), vehicle driving

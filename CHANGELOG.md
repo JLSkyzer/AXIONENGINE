@@ -119,6 +119,18 @@ L'eau, tranche 4 d'ADR-213 : les ballasts, les sources de l'eau, le siège étan
   petite de ses membres ; sauvegardée (`axion:dscale`), prédite par le client, dite par `/axion info` (opcode
   `SET_ASSEMBLY_DISTANCE_SCALE`, ABI 65, protocole 35 ; ADR-207, CAP-117, amendement A181).
 
+Joints commandés et surface mobile, clôture d'ADR-216 (tranche 5, CAP-77, CAP-78, amendement A169, T-975) :
+
+- Trois exemples : `axion:example/excavator` (une pelleteuse dont trois axes du siège mènent flèche, balancier et godet,
+  prédits chez le conducteur), `axion:example/ferris_wheel` (une grande roue qu'une manette à trois crans démarre et
+  arrête, quatre nacelles, un opérateur, des passagers) et `axion:example/conveyor` (une bande commandée par une variable
+  que trois boutons posent, qui porte items, mobs et joueurs). R-1790 passe à dix-neuf, avec l'avion, la montgolfière et le sous-marin. Le générateur de leurs modèles est
+  `tools/assets/exemples_commandes.py`.
+- Guides (FR, EN) : les trois exemples dans PHYSICS, `joint.<nom>.command` déclarable, les sources `surface.*` et
+  `joint.<nom>.command` dans le guide des véhicules, le portage par la bande dans celui des plateaux.
+- La grille D7 d'ADR-160 de CAP-77 et CAP-78 est dans ADR-216 : les deux capacités sont tenues sauf des points ouverts
+  nommés (aucun essai de prédiction à deux processus, le joueur porté non exécuté en jeu, aucun film).
+
 L'eau, tranche 3 d'ADR-213 : l'hélice et le masque d'eau (amendement A153, CAP-17, CAP-18) :
 
 - **Hélice** : un propulseur déclare son milieu (`medium` : `any`, `water`, `air`), le diamètre de son disque, sa vitesse

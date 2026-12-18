@@ -771,7 +771,9 @@ l'occupant regarde, ou se mènent à la souris.
 charge qui monte sur un mât avec le levier, et plus loin une tourelle qui suit le regard. Ses fichiers sont dans le JAR et dans le dépôt
 (`content/examples/axion/`) ; `tools/assets/exemple_poste.py` écrit son modèle. Pour l'essayer : `examples = true` dans
 `[content]` de `axion-common.toml`, puis `/axion spawn axion:example/control_post ^ ^1 ^4`, un clic droit sur le socle
-(le siège regarde vers le nord), `G` pour monter le levier, `H` pour le descendre.
+(le siège regarde vers le nord), `G` pour monter le levier, `H` pour le descendre. Les mêmes axes mènent des moteurs de
+joint dans `axion:example/excavator` (flèche, balancier, godet) et `axion:example/ferris_wheel` (la vitesse d'une roue) :
+voir [leurs exemples](../PHYSICS.md#trois-exemples-livres-pelleteuse-grande-roue-convoyeur).
 
 **Le modèle** (GLB, avant en `-Z`). Une piste tourne autour de **l'origine** de son node : le pivot se place dans le
 modèle, pas dans la definition.
@@ -931,6 +933,8 @@ D5) :
 | `env.air_density`, `env.air_temperature` | schéma 15 : masse volumique de l'air à l'altitude du corps racine (kg/m³) et sa température (K) ; voir [l'environnement d'une dimension](../PHYSICS.md#lenvironnement-dune-dimension) |
 | `joint.<nom>.position`, `.velocity` | angle d'une charnière depuis la pose du modèle (rad), déplacement d'une glissière ou longueur d'une corde (blocs), et leur vitesse |
 | `joint.<nom>.force`, `.torque`, `.jammed`, `.broken` | ce que le joint transmet (N, N·m), grippé, rompu |
+| `joint.<nom>.command` | schéma 18 : la cible qu'applique un servo, la vitesse qu'applique un [moteur de joint commandé](../PHYSICS.md#moteurs-commandes) ; sans moteur commandé, ou rompu, pas de valeur |
+| `surface.<nom>.speed`, `.travel` | schéma 18 : la vitesse commandée d'une [surface mobile](../PHYSICS.md#surfaces-mobiles) (blocs/s, signée) et la distance qu'elle a parcourue (blocs) |
 
 Un horizon artificiel, par exemple : une piste `rotation` autour de `z` lue sur `body.roll`, une `translation` en `y`
 lue sur `body.pitch`. Un contrôleur lit les mêmes valeurs typées par `view.body()` ou `view.body("bras")` (une

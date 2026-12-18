@@ -1,0 +1,87 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/conveyor.glb",
+  "kind": "rigid_object",
+  "physics": {
+    "mass": 600.0,
+    "center_of_mass": [
+      0.0,
+      0.25,
+      0.0
+    ],
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "convoyeur",
+      "root_node": "convoyeur"
+    }
+  ],
+  "variables": {
+    "marche": {
+      "type": "float",
+      "min": -1,
+      "max": 1,
+      "default": 1,
+      "persist": true,
+      "replicate": "all"
+    }
+  },
+  "moving_surfaces": [
+    {
+      "name": "bande",
+      "node": "bande",
+      "velocity": [
+        0.0,
+        0.0,
+        -2.0
+      ],
+      "max_angle": 0.79,
+      "command": {
+        "source": "var.marche"
+      }
+    }
+  ],
+  "interaction": [
+    {
+      "node": "bouton_avance",
+      "action": "set_variable",
+      "variable": "marche",
+      "value": 1
+    },
+    {
+      "node": "bouton_stop",
+      "action": "set_variable",
+      "variable": "marche",
+      "value": 0
+    },
+    {
+      "node": "bouton_recule",
+      "action": "set_variable",
+      "variable": "marche",
+      "value": -1
+    }
+  ],
+  "procedural": [
+    {
+      "node": "tambour_avant",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "surface.bande.travel",
+      "scale": -4.0
+    },
+    {
+      "node": "tambour_arriere",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "surface.bande.travel",
+      "scale": -4.0
+    }
+  ]
+}

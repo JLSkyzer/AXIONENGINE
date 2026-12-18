@@ -95,9 +95,12 @@ bornée à [−1 ; 1], met la vitesse à l'échelle (−1 : à l'envers ; sans `
 caisses, les assemblies et les véhicules à roues posés dessus suivent la bande ; une commande qui change réveille ce qui
 dort dessus. Les sources `surface.tapis.speed` et `surface.tapis.travel` font défiler une texture ou des marches.
 
-**Pas encore** : un joueur, un mob ou un item posé sur la bande est porté par le corps, pas par la bande — il reste sur
-place. Leur entraînement vient à la tranche suivante d'ADR-216 (D7). Le détail est dans le guide
-[Physique](../PHYSICS.md#surfaces-mobiles).
+**Les joueurs, mobs et items** posés sur la bande la suivent aussi (ADR-216 D7) : `vitesse × 1/20 s` à chaque tick en plus
+du corps, arrêtés par les blocs et les assemblies — le tapis ne pousse personne dans un mur. Un joueur marche à
+contresens, et garde l'élan de la bande s'il saute. `carry: false` arrête sans rien entraîner. L'exemple livré
+`axion:example/conveyor` (huit blocs, trois boutons qui posent la variable de la bande, deux tambours qui tournent avec
+`surface.bande.travel`) montre le tout ; le détail et les limites sont dans le guide
+[Physique](../PHYSICS.md#surfaces-mobiles) et [ses exemples](../PHYSICS.md#trois-exemples-livres-pelleteuse-grande-roue-convoyeur).
 
 ## Une assembly qui ne porte rien
 

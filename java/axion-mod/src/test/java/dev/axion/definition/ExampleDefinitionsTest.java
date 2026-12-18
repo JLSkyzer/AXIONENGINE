@@ -115,9 +115,10 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les seize definitions de démonstration (R-1790). */
+    /** Les dix-neuf definitions de démonstration (R-1790). */
     private static final List<String> EXEMPLES = List.of("balloon", "barrier", "biped", "buggy", "canoe", "control_post",
-            "crate", "flag", "gearbox", "jet_sled", "moto", "plane", "quadruped", "raft", "submarine", "winch_rope");
+            "conveyor", "crate", "excavator", "ferris_wheel", "flag", "gearbox", "jet_sled", "moto", "plane", "quadruped",
+            "raft", "submarine", "winch_rope");
 
     @Test
     @DisplayName("ADR-160 D7, Présentation : chaque libellé d'un exemple est une clé, traduite en français et en anglais")
@@ -424,5 +425,87 @@ class ExampleDefinitionsTest {
         JsonObject siege = racine.getAsJsonArray("seats").get(0).getAsJsonObject();
         assertEquals("ride", siege.getAsJsonObject("occupant").get("pose").getAsString());
         assertEquals("pitch", siege.getAsJsonArray("axes").get(0).getAsJsonObject().get("target").getAsString());
+    }
+
+    @Test
+    @DisplayName("T-975 : axion:example/excavator — chaque joint se commande par la variable que mène un axe du siège"
+            + " conducteur, bornée comme le joint")
+    void t975Pelleteuse() throws IOException, DefinitionException {
+        verifie("excavator", AssemblyKind.VEHICLE);
+        JsonObject racine = JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/excavator.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject variables = racine.getAsJsonObject("variables");
+        JsonObject siege = racine.getAsJsonArray("seats").get(0).getAsJsonObject();
+        assertEquals("driver", siege.get("role").getAsString());
+        Map<String, String> axes = new java.util.HashMap<>();
+        for (JsonElement axe : siege.getAsJsonArray("axes")) {
+            axes.put(axe.getAsJsonObject().get("variable").getAsString(), axe.getAsJsonObject().get("mode").getAsString());
+        }
+        assertEquals(3, racine.getAsJsonArray("joints").size());
+        for (JsonElement element : racine.getAsJsonArray("joints")) {
+            JsonObject joint = element.getAsJsonObject();
+            String nom = joint.get("name").getAsString();
+            JsonObject moteur = joint.getAsJsonObject("motor");
+            assertTrue(moteur.has("max_force") && moteur.has("max_speed"), nom + " : un moteur commandable");
+            assertEquals("var." + nom, moteur.getAsJsonObject("command").getAsJsonObject("target").get("source")
+                    .getAsString(), nom + " : sa cible est la variable du même nom");
+            assertEquals("progressive", axes.get(nom), nom + " : un axe de siège mène la variable");
+            assertEquals("seat", variables.getAsJsonObject(nom).get("write").getAsString());
+            assertEquals(joint.getAsJsonArray("limits").get(0).getAsDouble(),
+                    variables.getAsJsonObject(nom).get("min").getAsDouble(), nom + " : borne basse");
+            assertEquals(joint.getAsJsonArray("limits").get(1).getAsDouble(),
+                    variables.getAsJsonObject(nom).get("max").getAsDouble(), nom + " : borne haute");
+        }
+    }
+
+    @Test
+    @DisplayName("T-975 : axion:example/ferris_wheel — la vitesse du moteur de la roue est la variable que mène la"
+            + " manette de l'opérateur ; les nacelles pendent à des joints libres")
+    void t975GrandeRoue() throws IOException, DefinitionException {
+        verifie("ferris_wheel", AssemblyKind.RIGID_OBJECT);
+        JsonObject racine = JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/ferris_wheel.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject roue = null;
+        int libres = 0;
+        for (JsonElement element : racine.getAsJsonArray("joints")) {
+            JsonObject joint = element.getAsJsonObject();
+            if ("roue".equals(joint.get("name").getAsString())) {
+                roue = joint;
+            } else {
+                assertTrue(!joint.getAsJsonObject("motor").has("max_speed"), "une nacelle n'est pas commandée");
+                libres++;
+            }
+        }
+        assertEquals(4, libres, "quatre nacelles");
+        JsonObject commande = roue.getAsJsonObject("motor").getAsJsonObject("command").getAsJsonObject("speed");
+        assertEquals("var.marche", commande.get("source").getAsString());
+        assertTrue(commande.get("scale").getAsDouble() <= roue.getAsJsonObject("motor").get("max_speed").getAsDouble(),
+                "la pleine marche reste dans max_speed");
+        JsonObject operateur = racine.getAsJsonArray("seats").get(0).getAsJsonObject();
+        assertEquals("marche", operateur.getAsJsonArray("axes").get(0).getAsJsonObject().get("variable").getAsString());
+        assertEquals(5, racine.getAsJsonArray("seats").size(), "l'opérateur et quatre passagers");
+    }
+
+    @Test
+    @DisplayName("T-975 : axion:example/conveyor — une surface mobile commandée par une variable, trois boutons qui la"
+            + " posent, des tambours qui suivent sa distance parcourue")
+    void t975Convoyeur() throws IOException, DefinitionException {
+        verifie("conveyor", AssemblyKind.RIGID_OBJECT);
+        JsonObject racine = JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/conveyor.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject bande = racine.getAsJsonArray("moving_surfaces").get(0).getAsJsonObject();
+        assertEquals("bande", bande.get("name").getAsString());
+        assertEquals("var.marche", bande.getAsJsonObject("command").get("source").getAsString());
+        assertTrue(noms(embarquee("axion/models/example/conveyor.glb")).nodes().contains("bande"));
+        assertTrue(!"none".equals(racine.getAsJsonObject("variables").getAsJsonObject("marche").get("replicate")
+                .getAsString()), "la commande est répliquée : une surface ne se commande pas par une variable muette");
+        List<Double> valeurs = new ArrayList<>();
+        for (JsonElement bouton : racine.getAsJsonArray("interaction")) {
+            valeurs.add(bouton.getAsJsonObject().get("value").getAsDouble());
+        }
+        assertEquals(List.of(1.0, 0.0, -1.0), valeurs, "avance, arrête, recule");
+        for (JsonElement piste : racine.getAsJsonArray("procedural")) {
+            assertEquals("surface.bande.travel", piste.getAsJsonObject().get("source").getAsString());
+        }
     }
 }

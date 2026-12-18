@@ -766,7 +766,9 @@ occupant looks, or is driven by the mouse.
 the lever front left, and farther ahead a turret that follows the gaze. Its files are in the JAR and in the repository
 (`content/examples/axion/`); `tools/assets/exemple_poste.py` writes its model. To try it: `examples = true` under
 `[content]` in `axion-common.toml`, then `/axion spawn axion:example/control_post ^ ^1 ^4`, right-click the base (the
-seat faces north), `G` to raise the lever, `H` to lower it.
+seat faces north), `G` to raise the lever, `H` to lower it. The same axes drive joint motors in
+`axion:example/excavator` (boom, stick, bucket) and `axion:example/ferris_wheel` (a wheel's speed): see
+[their examples](../PHYSICS.en.md#three-shipped-examples-excavator-ferris-wheel-conveyor).
 
 **The model** (GLB, front toward `-Z`). A track turns about **the origin** of its node: the pivot is placed in the model,
 not in the definition.
@@ -925,6 +927,8 @@ At schema 12, a track, a gauge or a controller can read the state of bodies and 
 | `env.air_density`, `env.air_temperature` | schema 15: air density at the root body's altitude (kg/m³) and its temperature (K); see [a dimension's environment](../PHYSICS.en.md#a-dimensions-environment) |
 | `joint.<name>.position`, `.velocity` | angle of a hinge from the model's pose (rad), travel of a slider or length of a rope (blocks), and their rate |
 | `joint.<name>.force`, `.torque`, `.jammed`, `.broken` | what the joint transmits (N, N·m), jammed, broken |
+| `joint.<name>.command` | schema 18: the target a servo applies, the speed a [commanded joint motor](../PHYSICS.en.md#commanded-motors) applies; with no commanded motor, or broken, no value |
+| `surface.<name>.speed`, `.travel` | schema 18: the commanded speed of a [moving surface](../PHYSICS.en.md#moving-surfaces) (blocks/s, signed) and the distance it has travelled (blocks) |
 
 An artificial horizon, for instance: a `rotation` track about `z` reading `body.roll`, a `translation` along `y`
 reading `body.pitch`. A controller reads the same values, typed, through `view.body()` or `view.body("arm")` (a

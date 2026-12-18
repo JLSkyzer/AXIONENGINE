@@ -1,0 +1,315 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/ferris_wheel.glb",
+  "kind": "rigid_object",
+  "physics": {
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "socle",
+      "root_node": "socle",
+      "mass": 8000.0
+    },
+    {
+      "name": "roue",
+      "root_node": "roue",
+      "mass": 1500.0
+    },
+    {
+      "name": "nacelle_est",
+      "root_node": "nacelle_est",
+      "mass": 250.0
+    },
+    {
+      "name": "nacelle_haut",
+      "root_node": "nacelle_haut",
+      "mass": 250.0
+    },
+    {
+      "name": "nacelle_ouest",
+      "root_node": "nacelle_ouest",
+      "mass": 250.0
+    },
+    {
+      "name": "nacelle_bas",
+      "root_node": "nacelle_bas",
+      "mass": 250.0
+    }
+  ],
+  "joints": [
+    {
+      "name": "roue",
+      "type": "revolute",
+      "a": "socle",
+      "b_node": "roue",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "motor": {
+        "speed": 0.0,
+        "max_force": 80000,
+        "max_speed": 0.5,
+        "command": {
+          "speed": {
+            "source": "var.marche",
+            "scale": 0.5
+          }
+        }
+      }
+    },
+    {
+      "name": "nacelle_est",
+      "type": "revolute",
+      "a": "roue",
+      "b_node": "nacelle_est",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "motor": {
+        "speed": 0.0,
+        "max_force": 200
+      }
+    },
+    {
+      "name": "nacelle_haut",
+      "type": "revolute",
+      "a": "roue",
+      "b_node": "nacelle_haut",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "motor": {
+        "speed": 0.0,
+        "max_force": 200
+      }
+    },
+    {
+      "name": "nacelle_ouest",
+      "type": "revolute",
+      "a": "roue",
+      "b_node": "nacelle_ouest",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "motor": {
+        "speed": 0.0,
+        "max_force": 200
+      }
+    },
+    {
+      "name": "nacelle_bas",
+      "type": "revolute",
+      "a": "roue",
+      "b_node": "nacelle_bas",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "motor": {
+        "speed": 0.0,
+        "max_force": 200
+      }
+    }
+  ],
+  "variables": {
+    "marche": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "persist": true,
+      "write": "seat"
+    }
+  },
+  "seats": [
+    {
+      "name": "operateur",
+      "node": "siege_operateur",
+      "exit_offsets": [
+        [
+          1.2,
+          0.0,
+          0.0
+        ],
+        [
+          -1.2,
+          0.0,
+          0.0
+        ]
+      ],
+      "axes": [
+        {
+          "name": "manette",
+          "variable": "marche",
+          "mode": "progressive",
+          "rate": 0.4,
+          "detents": [
+            0.0,
+            0.5,
+            1.0
+          ],
+          "up": 1,
+          "down": 2,
+          "label": "axion.example.ferris_wheel.manette"
+        }
+      ]
+    },
+    {
+      "name": "passager_est",
+      "node": "siege_est",
+      "exit_offsets": [
+        [
+          1.4,
+          0.0,
+          0.0
+        ],
+        [
+          -1.4,
+          0.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "name": "passager_haut",
+      "node": "siege_haut",
+      "exit_offsets": [
+        [
+          1.4,
+          0.0,
+          0.0
+        ],
+        [
+          -1.4,
+          0.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "name": "passager_ouest",
+      "node": "siege_ouest",
+      "exit_offsets": [
+        [
+          1.4,
+          0.0,
+          0.0
+        ],
+        [
+          -1.4,
+          0.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "name": "passager_bas",
+      "node": "siege_bas",
+      "exit_offsets": [
+        [
+          1.4,
+          0.0,
+          0.0
+        ],
+        [
+          -1.4,
+          0.0,
+          0.0
+        ]
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "socle",
+      "action": "sit",
+      "seat": "operateur"
+    },
+    {
+      "node": "nacelle_est",
+      "action": "sit",
+      "seat": "passager_est"
+    },
+    {
+      "node": "nacelle_haut",
+      "action": "sit",
+      "seat": "passager_haut"
+    },
+    {
+      "node": "nacelle_ouest",
+      "action": "sit",
+      "seat": "passager_ouest"
+    },
+    {
+      "node": "nacelle_bas",
+      "action": "sit",
+      "seat": "passager_bas"
+    }
+  ],
+  "dashboard": {
+    "default": false,
+    "seats": [
+      "operateur"
+    ],
+    "gauges": [
+      {
+        "name": "marche",
+        "kind": "bar",
+        "source": "var.marche",
+        "min": 0,
+        "max": 1,
+        "label": "axion.example.ferris_wheel.manette",
+        "anchor": "bottom_left"
+      },
+      {
+        "name": "vitesse",
+        "kind": "bar",
+        "source": "joint.roue.velocity",
+        "min": 0,
+        "max": 0.5,
+        "label": "axion.example.ferris_wheel.vitesse",
+        "anchor": "bottom_right"
+      }
+    ]
+  }
+}

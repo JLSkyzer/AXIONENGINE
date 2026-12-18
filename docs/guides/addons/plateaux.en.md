@@ -95,9 +95,12 @@ speed (−1: backwards; without `command` the belt always runs). Crates, assembl
 follow the belt; a command that changes wakes what sleeps on it. The `surface.belt.speed` and `surface.belt.travel`
 sources scroll a texture or steps.
 
-**Not yet**: a player, a mob or an item standing on the belt is carried by the body, not by the belt — it stays in place.
-Driving them comes with the next slice of ADR-216 (D7). Details are in the [Physics](../PHYSICS.en.md#moving-surfaces)
-guide.
+**Players, mobs and items** standing on the belt follow it too (ADR-216 D7): `speed × 1/20 s` each tick on top of the
+body, stopped by blocks and assemblies — the belt pushes no one into a wall. A player walks against it, and keeps the
+belt's momentum when jumping. `carry: false` stops without driving anything. The shipped example
+`axion:example/conveyor` (eight blocks, three buttons that set the belt's variable, two drums that turn with
+`surface.bande.travel`) shows it all; details and limits are in the [Physics](../PHYSICS.en.md#moving-surfaces) guide
+and [its examples](../PHYSICS.en.md#three-shipped-examples-excavator-ferris-wheel-conveyor).
 
 ## An assembly that carries nothing
 
