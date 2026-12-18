@@ -4714,6 +4714,11 @@ les commits cités sont ceux de `master`.
         dort, le palier et le nombre de grappes : **lire ce message au prochain rouge** avant toute autre instrumentation.
       · [x] cause établie ensuite, le 2026-12-17 (`980a3f65`, leçon du même jour) : un cheval né à la génération des chunks,
         mur de masse infinie pour la physique, faisait pivoter la lancée ; l'essai libère désormais la voie devant lui
+      · [x] **échelle propre à une assembly** (CAP-117, A181, demande acceptée par Killian le 2026-12-17, ajoutée à
+        M5b) — faite le 2026-12-17 : `Assembly.setDistanceScale(scale, cause)`, `clearDistanceScale`, `ownDistanceScale`,
+        `distanceScaleCauses` ; remplace l'échelle de la dimension (1 exempte), plus petite des causes et des membres d'un
+        ensemble ; opcode 72, ABI 65, `axion:dscale`, protocole 35 (données d'entité), relief des dimensions où une
+        assembly a la sienne. Précision d'ADR-207 du 2026-12-17 ; numéros à renuméroter à la fusion.
   - [x] 3. entrées de pilotage (CAP-60, CAP-81, axes de CAP-17) — clos le 2026-12-17
     · [ADR-208](../docs/decisions/ADR-208.md) **accepté** le 2026-12-17 sur l'accord général (Q1 à Q4 recommandées) ;
       cinq tranches : (1) schéma 14 et axes au serveur, (2) pitch/roll/yaw et 16 commandes (ABI, protocole), (3) client et

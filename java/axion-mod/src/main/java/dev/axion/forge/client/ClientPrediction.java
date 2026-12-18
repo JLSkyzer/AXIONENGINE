@@ -117,6 +117,9 @@ public final class ClientPrediction {
     private static float[] sentGears;
     /** La vitesse maximale effective que le monde prédit a reçue du véhicule et de chaque membre (ADR-211 D7). */
     private static final dev.axion.physics.SpeedLimitSync speedLimits = new dev.axion.physics.SpeedLimitSync();
+    /** L'échelle des distances propre que le monde prédit a reçue du véhicule et de chaque membre (A181). */
+    private static final dev.axion.physics.AssemblyDistanceScaleSync ownScales =
+            new dev.axion.physics.AssemblyDistanceScaleSync();
 
     /** Les charges portées que le monde prédit a reçues, par handle (ADR-217 D7). */
     private static final dev.axion.physics.LoadSync loads = new dev.axion.physics.LoadSync();
@@ -243,9 +246,21 @@ public final class ClientPrediction {
                     // ADR-207 D5, A178 : le relief des chunks du client, que l'échelle juge comme le serveur juge le sien ;
                     // un client n'apprend aucun changement de bloc : ses chunks se relisent chacun à son tour.
                     dev.axion.api.physics.DistanceScale scale = runtime.clientDistanceScale().effective(levelName);
+                    // A181 : une échelle propre au véhicule ou à un membre fait compter le relief et les voisins jusqu'à
+                    // son `far`, comme celle de la dimension.
+                    double reach = scale.isNone() ? 0.0 : scale.far();
+                    java.util.List<AxionEntity> own = new java.util.ArrayList<>();
+                    own.add(vehicle);
+                    members.values().forEach(member -> own.add(member.entity()));
+                    for (AxionEntity entity : own) {
+                        dev.axion.api.physics.DistanceScale theirs = entity.ownDistanceScale().orElse(null);
+                        if (theirs != null && !theirs.isNone()) {
+                            reach = Math.max(reach, theirs.far());
+                        }
+                    }
                     TerrainColumns.CLIENT.refresh(world.dimension(), TERRAIN_REFRESH_PER_STEP);
                     TerrainColumns.CLIENT.encode(around,
-                            scale.isNone() ? java.util.Set.of() : java.util.Set.of(world.dimension()),
+                            reach <= 0.0 ? java.util.Set.of() : java.util.Set.of(world.dimension()),
                             (dimension, x, z) -> TerrainColumns.column(level, x, z));
                     // ADR-214 D1 : l'environnement que le serveur a dit, sinon celui d'une dimension qu'il ne règle pas,
                     // de la gravité de son handshake : jamais celle du client.
@@ -261,7 +276,7 @@ public final class ClientPrediction {
                     // pour que l'échelle les voie comme le serveur ; les entités restent au rayon des proxies.
                     around.merge(proxies.select(level, vehicle, predictedSpeed(),
                             runtime.outcome().config().getFloat("net.prediction_proxy_radius"),
-                            scale.isNone() ? 0.0 : scale.far(), notProxies, together));
+                            reach, notProxies, together));
                 }
             }
             // ADR-168 D6 : les commandes du siège basculent les variables prédites au pas même, avant la physique,
@@ -557,6 +572,7 @@ public final class ClientPrediction {
                 members.put(id, new Member(entity, members.get(id).track(), summary.rootNode(), new SentParameters()));
                 // Refait, le membre naît à la borne de sa definition : la sienne repart.
                 speedLimits.forget(id);
+                ownScales.forget(id);
                 loads.forget(id);
                 water.forget(id);
                 propellers.forget(id);
@@ -579,6 +595,7 @@ public final class ClientPrediction {
         sentFields = null;
         sentGears = null;
         speedLimits.forget(world.handle());
+        ownScales.forget(world.handle());
         loads.forget(world.handle());
         water.forget(world.handle());
         propellers.forget(world.handle());
@@ -929,6 +946,7 @@ public final class ClientPrediction {
                 builds.forget(gone);
                 members.remove(gone).entity().predictWith(null);
                 speedLimits.forget(gone);
+                ownScales.forget(gone);
                 loads.forget(gone);
                 water.forget(gone);
                 propellers.forget(gone);
@@ -1094,6 +1112,7 @@ public final class ClientPrediction {
         }
         members.clear();
         speedLimits.clear();
+        ownScales.clear();
         loads.clear();
         water.clear();
         propellers.clear();
@@ -1355,6 +1374,11 @@ public final class ClientPrediction {
         announced.put(world.handle(), vehicle.announcedSpeedLimit());
         members.forEach((id, member) -> announced.put(id, member.entity().announcedSpeedLimit()));
         speedLimits.encode(announced, PredictedWorld.GENERATION, out);
+        // A181 : l'échelle des distances propre que le serveur a annoncée, au véhicule et à chaque membre, comme au serveur.
+        java.util.Map<Integer, java.util.Optional<dev.axion.api.physics.DistanceScale>> ownScale = new java.util.TreeMap<>();
+        ownScale.put(world.handle(), vehicle.ownDistanceScale());
+        members.forEach((id, member) -> ownScale.put(id, member.entity().ownDistanceScale()));
+        ownScales.encode(ownScale, PredictedWorld.GENERATION, out);
         // ADR-217 D7 : les charges portées que le serveur a annoncées pèsent au monde prédit comme au serveur, sur le
         // véhicule et sur chaque membre de son ensemble.
         java.util.Map<Integer, List<SimCommandStream.Load>> carried = new java.util.TreeMap<>();

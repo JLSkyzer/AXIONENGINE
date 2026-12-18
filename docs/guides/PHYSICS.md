@@ -754,6 +754,31 @@ recouverte est nommée) et les grappes de simulation de la dimension : origine, 
 l'échelle effective de l'ensemble d'une assembly, celle de sa dimension et sa grappe. Les deux demandent le niveau
 d'opérateur ; pour un mod, `physics().distanceScale(level)` et `Assembly.distanceScale()`.
 
+#### L'échelle propre à une assembly
+
+Un mod peut aussi donner son échelle à une assembly (CAP-117, amendement A181), au thread du serveur :
+
+```java
+Assembly vaisseau = AxionApi.get().assemblies().byEntity(entity).orElseThrow();
+vaisseau.setDistanceScale(new DistanceScale(50, DistanceScale.Axes.ALL, 32, 256), "monmod:croisiere");
+vaisseau.clearDistanceScale("monmod:croisiere"); // vrai si cette cause en posait une
+```
+
+- **Elle remplace celle de la dimension** pour cette assembly : échelle, axes et bande. Une échelle de 1
+  (`DistanceScale.NONE`) l'**exempte** de l'échelle de sa dimension ; une échelle plus forte vaut même dans une dimension
+  qui n'en a pas. Les bornes et la bande sont celles d'une dimension, refusées et nommées de même.
+- **Plusieurs causes** : chacune pose au plus un réglage (le reposer le remplace) ; la plus petite échelle l'emporte, puis
+  les axes horizontaux, puis la plus grande bande, quel que soit l'ordre des appels. `ownDistanceScale()` dit celui qui
+  l'emporte, `distanceScaleCauses()` ce que pose chaque cause.
+- **Un ensemble attaché** se juge comme un tout : chaque membre donne l'échelle de son réglage (le sien, sinon celui de sa
+  dimension) à la distance du plus proche voisin de l'ensemble, et l'ensemble prend **la plus petite**. Un membre sans
+  échelle tient l'ensemble à 1 : pour mettre à l'échelle un vaisseau et ce qu'il remorque, réglez chacun.
+- Elle **se sauvegarde** avec l'assembly (`axion:dscale`), suit l'assembly d'une grappe à l'autre, s'annonce aux clients
+  qui la suivent (le monde prédit du conducteur l'applique comme le serveur) et fait compter le relief des chunks chargés
+  de sa dimension, comme une dimension à l'échelle. Un rejeu de prédiction applique le réglage du moment ; un changement
+  se rattrape à la correction suivante.
+- `/axion info <cible>` dit l'échelle propre qui l'emporte et la cause de chaque réglage.
+
 ### Ce que cela coûte
 
 Mesuré le 2026-12-16 sur le mini PC de développement, machine partagée (`cargo run --release -p ax-physics --example

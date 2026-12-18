@@ -620,6 +620,9 @@ pub struct PhysicsWorld {
     /// L'échelle effective de chaque ensemble attaché au dernier tick, par `handle_key` de chacune de ses assemblies ;
     /// absente, elle vaut 1. Ordonnée (R-1020).
     effective_scales: BTreeMap<u64, f32>,
+    /// L'échelle des distances propre à une assembly (A181, CAP-117), par `handle_key` : elle remplace pour elle celle
+    /// de la dimension. Suit l'assembly d'une grappe à l'autre et part avec son dernier corps. Ordonnée (R-1020).
+    assembly_scales: BTreeMap<u64, crate::distance_scale::DistanceScale>,
     /// Joints du monde (C-34, ADR-151 D4), par rang de création : l'ordre de l'étape 5 (R-1020).
     joints: BTreeMap<u64, joints::JointEntry>,
     /// Les couplages entre deux joints d'une assembly, par ordre de création (ADR-188).
@@ -943,6 +946,7 @@ impl PhysicsWorld {
             members: BTreeMap::new(),
             distance_scale: crate::distance_scale::DistanceScale::NONE,
             effective_scales: BTreeMap::new(),
+            assembly_scales: BTreeMap::new(),
             joints: BTreeMap::new(),
             couplings: BTreeMap::new(),
             next_coupling: 0,
@@ -3465,6 +3469,9 @@ impl PhysicsWorld {
             members.retain(|member| *member != id);
             if members.is_empty() {
                 self.members.remove(&key);
+                // A181 : le réglage d'échelle propre à l'assembly part avec son dernier corps.
+                self.assembly_scales.remove(&key);
+                self.effective_scales.remove(&key);
             }
         }
     }

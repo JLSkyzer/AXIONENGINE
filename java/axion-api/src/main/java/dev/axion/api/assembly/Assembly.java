@@ -277,6 +277,68 @@ public interface Assembly {
     }
 
     /**
+     * Pose, au nom d'une cause, une échelle des distances propre à l'assembly (A181, CAP-117) : elle <b>remplace</b> pour
+     * elle celle de sa dimension (ADR-207 D5), avec les mêmes bornes, la même bande {@code near}/{@code far} et les mêmes
+     * axes. {@link dev.axion.api.physics.DistanceScale#NONE} est un réglage : l'assembly est exemptée de l'échelle de sa
+     * dimension ; une échelle plus forte s'applique même dans une dimension qui n'en a pas.
+     *
+     * <p>Une cause pose au plus un réglage : le reposer le remplace. Plusieurs causes : la plus petite échelle l'emporte
+     * (puis les axes horizontaux, puis la plus grande bande), quel que soit l'ordre des appels. Le réglage se sauve avec
+     * l'assembly et s'annonce aux clients qui la suivent, dont le monde prédit l'applique comme le serveur.
+     *
+     * <p>Un ensemble d'assemblies attachées se juge comme un tout : chacune donne l'échelle de son réglage (le sien, ou
+     * celui de sa dimension) à la distance du plus proche voisin de l'ensemble, et l'ensemble prend la plus petite — un
+     * membre sans échelle le tient à 1. Pour mettre à l'échelle un ensemble entier, réglez chacun de ses membres.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param scale le réglage
+     * @param cause qui le pose, {@code espace:chemin} en minuscules, 256 caractères au plus — d'ordinaire l'identifiant du
+     *     mod
+     * @throws IllegalArgumentException si la cause est mal formée
+     * @throws NullPointerException si {@code scale} est {@code null}
+     * @throws IllegalStateException chez un client
+     */
+    @dev.axion.api.Experimental
+    default void setDistanceScale(dev.axion.api.physics.DistanceScale scale, String cause) {
+        throw new UnsupportedOperationException("setDistanceScale : cette assembly ne règle pas son échelle des distances");
+    }
+
+    /**
+     * Retire le réglage d'échelle des distances qu'une cause avait posé (A181) ; sans réglage d'aucune cause, l'assembly
+     * retrouve l'échelle de sa dimension.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur.
+     *
+     * @param cause la cause
+     * @return vrai si la cause avait posé un réglage
+     * @throws IllegalStateException chez un client
+     */
+    @dev.axion.api.Experimental
+    default boolean clearDistanceScale(String cause) {
+        throw new UnsupportedOperationException("clearDistanceScale : cette assembly ne règle pas son échelle des distances");
+    }
+
+    /**
+     * {@return le réglage d'échelle des distances propre à l'assembly qui l'emporte (A181), vide sans réglage : elle suit
+     * alors sa dimension} Au client, celui que le serveur a annoncé. Thread : au serveur, autoritatif uniquement ; au
+     * client, quelconque.
+     */
+    @dev.axion.api.Experimental
+    default java.util.Optional<dev.axion.api.physics.DistanceScale> ownDistanceScale() {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * {@return le réglage d'échelle des distances que chaque cause a posé, trié par cause (A181)} Au serveur ; au client,
+     * toujours vide. Thread : autoritatif uniquement, au serveur.
+     */
+    @dev.axion.api.Experimental
+    default java.util.Map<String, dev.axion.api.physics.DistanceScale> distanceScaleCauses() {
+        return java.util.Map.of();
+    }
+
+    /**
      * {@return la vitesse maximale effective de l'assembly, sa source et, au serveur, les causes qui forcent une vitesse
      * (CAP-107, ADR-211 D1)} Elle borne la vitesse réelle de chacun de ses corps. Au client, celle que le serveur a
      * annoncée, de source {@link dev.axion.api.physics.SpeedLimit.Source#DEFAULT} et sans causes. Thread : au serveur,

@@ -127,6 +127,21 @@ class DistanceScaleTableTest {
         new DistanceScale(1, DistanceScale.Axes.ALL, 0, 1);
     }
 
+    @Test
+    @DisplayName("A181 : une dimension compte à l'échelle pour son relief dès qu'une de ses assemblies a la sienne")
+    void dimensionsALEchelle() {
+        DistanceScaleTable table = new DistanceScaleTable();
+        assertEquals(java.util.Set.of(), table.scaledDimensions());
+        table.replace(Source.CONTENT, Map.of(OVERWORLD, DIX, "minecraft:the_end", DistanceScale.NONE));
+        assertEquals(java.util.Set.of(OVERWORLD), table.scaledDimensions());
+        table.assemblyScaled(java.util.Set.of("minecraft:the_nether"));
+        assertEquals(java.util.Set.of(OVERWORLD, "minecraft:the_nether"), table.scaledDimensions());
+        assertEquals(new DistanceScaleSetting(DistanceScale.NONE, Source.NONE), table.setting("minecraft:the_nether"),
+                "le réglage de la dimension n'en change pas");
+        table.assemblyScaled(java.util.Set.of());
+        assertEquals(java.util.Set.of(OVERWORLD), table.scaledDimensions());
+    }
+
     private static SimCommandStream envoyer(DistanceScaleTable table) {
         SimCommandStream stream = new SimCommandStream();
         table.encodeChanges(stream);

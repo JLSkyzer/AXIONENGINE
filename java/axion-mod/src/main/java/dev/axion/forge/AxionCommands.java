@@ -1308,6 +1308,9 @@ final class AxionCommands {
                 dimension, assembly.distanceScale(), runtime.distanceScales().setting(dimension),
                 runtime.clusters(dimension).clusterOf(AssemblyRuntime.handleIndexOf(assembly),
                         AssemblyRuntime.GENERATION)));
+        // A181 : son échelle des distances propre, et ce que chaque cause pose.
+        lines.addAll(dev.axion.diag.DimensionReport.ownScale(assembly.distanceScaleCauses(),
+                assembly.ownDistanceScale()));
         // ADR-211 D8 : sa vitesse maximale effective, sa source et ses causes.
         lines.addAll(dev.axion.diag.DimensionReport.speed(assembly.speedLimit(runtime.vehicleSpeeds(),
                 runtime.speedCaps().cap(dimension).metresPerSecond()), assembly.speedCategory()));

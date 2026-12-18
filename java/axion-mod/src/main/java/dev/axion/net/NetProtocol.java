@@ -45,12 +45,13 @@ public final class NetProtocol {
      * ({@code S2C_EnvironmentZones}, ADR-214 D2, D3), 33 avec le bloc d'état 11 (les bandes des chenilles, ADR-217 D3 ;
      * les bogies d'un véhicule sur rails, ADR-218 D9 ; les pattes d'un marcheur, ADR-219 D8) et {@code S2C_Legs}, la
      * pose des pattes des marcheurs (ADR-219 D5), 34 avec le terrain de la dimension dans {@code S2C_DimensionScale} (vol
-     * sans terrain, ADR-212 D7).
+     * sans terrain, ADR-212 D7), 35 avec l'échelle des distances propre d'une assembly dans ses données d'entité
+     * (A181, CAP-117).
      */
-    public static final String VERSION = "AXION-34";
+    public static final String VERSION = "AXION-35";
 
     /** {@code protocol_version} du handshake (21.3) : le numéro de {@link #VERSION}. */
-    public static final int PROTOCOL_VERSION = 34;
+    public static final int PROTOCOL_VERSION = 35;
 
     /**
      * Taille maximale d'une trame AXION, en-tête de fragment compris, dans les deux sens.

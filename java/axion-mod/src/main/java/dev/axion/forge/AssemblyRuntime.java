@@ -138,6 +138,13 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      */
     private final Map<Integer, Float> speedSent = new HashMap<>();
 
+    /**
+     * L'échelle des distances propre que le natif a reçue de chaque assembly dotée d'un corps (A181) : elle ne repart que
+     * si elle change ; un corps créé la reçoit à son premier tick.
+     */
+    private final dev.axion.physics.AssemblyDistanceScaleSync distanceScaleSent =
+            new dev.axion.physics.AssemblyDistanceScaleSync();
+
     /** La table de paramètres et sa version que le natif a reçues, par handle (ADR-167 D6). */
     private final Map<Integer, ParametersSent> parametersSent = new HashMap<>();
 
@@ -633,6 +640,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             pilotedSent.remove(cmd.index());
             parametersSent.remove(cmd.index());
             speedSent.remove(cmd.index());
+            distanceScaleSent.forget(cmd.index());
             torquesSent.remove(cmd.index());
             thrustersSent.remove(cmd.index());
             motorsSent.remove(cmd.index());
@@ -654,6 +662,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         // ADR-211 D6 : les bornes avant les vitesses imposées du même tick, corps nés ce tick compris ; sinon une vitesse
         // imposée au-delà de l'ancienne borne y serait ramenée.
         speeds(stream);
+        distanceScales(stream);
         velocities(stream);
         impulses(stream);
         moves(stream);
@@ -693,6 +702,29 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 speedSent.put(index, now);
             }
         });
+    }
+
+    /**
+     * Pousse au natif l'échelle des distances propre de chaque assembly dotée d'un corps (A181, CAP-117), quand elle a
+     * changé ou que son corps vient de naître, et l'annonce aux joueurs qui la suivent. Les dimensions où une assembly
+     * porte une échelle plus grande que 1 sont retenues : leur relief part au natif (A178).
+     */
+    private void distanceScales(SimCommandStream stream) {
+        dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
+        Map<Integer, java.util.Optional<dev.axion.api.physics.DistanceScale>> wanted = new java.util.TreeMap<>();
+        Set<String> scaled = new java.util.TreeSet<>();
+        ledger.forEachBody((index, assembly) -> {
+            java.util.Optional<dev.axion.api.physics.DistanceScale> own = assembly.ownDistanceScale();
+            assembly.announceOwnDistanceScale(own);
+            wanted.put(index, own);
+            if (own.isPresent() && !own.get().isNone()) {
+                scaled.add(assembly.level().dimension().location().toString());
+            }
+        });
+        distanceScaleSent.encode(wanted, GENERATION, stream);
+        if (runtime != null) {
+            runtime.distanceScales().assemblyScaled(scaled);
+        }
     }
 
     /**
@@ -1522,6 +1554,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         torquesSent.clear();
         parametersSent.clear();
         speedSent.clear();
+        distanceScaleSent.clear();
         exporting.clear();
         advanced.clear();
     }

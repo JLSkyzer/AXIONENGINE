@@ -22,7 +22,8 @@ class AxionChannelTest {
     @DisplayName("T-419 : seul un pair AXION-4 est accepté ; canal absent et client vanilla sont refusés")
     void t419_unClientSansAxionEstRefuse() {
         assertTrue(NetProtocol.accepts(NetProtocol.VERSION));
-        assertTrue(NetProtocol.accepts("AXION-34"), "ADR-212 D7 : le terrain de la dimension monte le protocole");
+        assertTrue(NetProtocol.accepts("AXION-35"), "A181 : l'échelle propre d'une assembly monte le protocole");
+        assertFalse(NetProtocol.accepts("AXION-34"), "protocole du terrain de la dimension, antérieur à l'échelle propre");
         assertFalse(NetProtocol.accepts("AXION-33"), "protocole des bogies et des pattes, antérieur au terrain");
         assertFalse(NetProtocol.accepts("AXION-32"), "protocole des vitesses larges et des rafales, antérieur aux bogies");
         assertFalse(NetProtocol.accepts("AXION-31"), "protocole des densités de fluide, antérieur aux vitesses"

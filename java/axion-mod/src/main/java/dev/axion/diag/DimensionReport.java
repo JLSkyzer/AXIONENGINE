@@ -92,6 +92,24 @@ public final class DimensionReport {
     }
 
     /**
+     * Compose ce que {@code /axion info} dit de l'échelle des distances propre d'une assembly (A181) : celle qui
+     * l'emporte, puis ce que chaque cause pose.
+     *
+     * @param causes le réglage de chaque cause, triées
+     * @param inForce celui qui l'emporte, vide sans cause
+     * @return les lignes
+     */
+    public static List<String> ownScale(Map<String, DistanceScale> causes, Optional<DistanceScale> inForce) {
+        if (inForce.isEmpty()) {
+            return List.of("  échelle propre : aucune, elle suit celle de sa dimension");
+        }
+        List<String> lines = new ArrayList<>();
+        lines.add("  échelle propre : " + describe(inForce.get()) + " — remplace celle de sa dimension");
+        new java.util.TreeMap<>(causes).forEach((cause, scale) -> lines.add("    " + cause + " : " + describe(scale)));
+        return lines;
+    }
+
+    /**
      * Compose ce que {@code /axion dimension} dit du plafond de vitesse (ADR-211 D5, D8) : le plafond en vigueur, sa
      * source, et ce que chaque source en dit.
      *

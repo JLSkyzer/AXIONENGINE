@@ -49,6 +49,7 @@ axion:scale_cause string  qui a demandé ce facteur (ADR-201 D3), espace:chemin,
 axion:render_distance double  distance de dessin de l'instance (ADR-194 D4), en blocs, absente : celle de la definition
 axion:lod_bias int      biais de LOD de l'instance (ADR-194 D4), de -2 à 3, absente : celui de la definition
 axion:vmax    compound  vitesse maximale forcée par chaque cause de l'API, en m/s (ADR-211 D4), absente sans elles
+axion:dscale  compound  échelle des distances propre posée par chaque cause de l'API (A181), absente sans elles
 axion:atts    list      attaches posées par l'assembly (ADR-171 D7), absente sans elles
 axion:frozen  byte      1 : figée (ADR-183 D3), absente sinon
 axion:freeze_causes list  causes du gel, dans l'ordre de leur pose (ADR-183), absente sans gel
@@ -127,6 +128,16 @@ est une cause `espace:chemin` et chaque valeur une vitesse en m/s, `double`, dan
 cause force une vitesse, absente sinon. Une entrée dont la cause est mal formée ou la valeur hors domaine se lit comme
 l'absence de cette cause, et se dit au journal en la nommant. Clé optionnelle : le format garde sa version, un lecteur
 d'avant la garde, la réécrit et l'ignore (R-1710).
+
+### `axion:dscale`
+
+L'échelle des distances que des mods posent sur l'assembly par l'API (`Assembly.setDistanceScale`, ADR-207, précision du
+2026-12-17, amendement A181, CAP-117) : une table dont chaque clé est une cause `espace:chemin` et chaque valeur une table
+`{scale: double, axes: string, near: double, far: double}` — l'échelle de 1 à 10 000 (1 exempte l'assembly de l'échelle
+de sa dimension), `horizontal` ou `all`, la bande `0 ≤ near < far` en blocs. Écrite tant qu'une cause pose un réglage,
+absente sinon. Une entrée dont la cause est mal formée, les axes inconnus ou un nombre hors bornes se lit comme l'absence
+de cette cause, et se dit au journal en la nommant. Clé optionnelle : le format garde sa version, un lecteur d'avant la
+garde, la réécrit et l'ignore (R-1710).
 
 ### `axion:frozen` et `axion:freeze_causes`
 

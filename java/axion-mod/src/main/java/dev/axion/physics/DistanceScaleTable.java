@@ -7,6 +7,7 @@ import dev.axion.world.DimensionId;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
@@ -28,6 +29,7 @@ public final class DistanceScaleTable {
 
     private final Map<String, EnumMap<Source, DistanceScale>> layers = new TreeMap<>();
     private final Map<String, DistanceScale> sent = new TreeMap<>();
+    private Set<String> assemblyScaled = Set.of();
     private long version;
 
     /**
@@ -121,6 +123,30 @@ public final class DistanceScaleTable {
                 out.put(dimension, setting);
             }
         }
+        return out;
+    }
+
+    /**
+     * Retient les dimensions où au moins une assembly porte sa propre échelle, plus grande que 1 (A181) : leur relief
+     * part au natif comme celui d'une dimension à l'échelle.
+     *
+     * @param dimensions les dimensions, {@code <ns>:<chemin>}
+     */
+    public synchronized void assemblyScaled(Set<String> dimensions) {
+        assemblyScaled = Set.copyOf(dimensions);
+    }
+
+    /**
+     * {@return les dimensions dont le relief compte pour l'échelle des distances : celles dont une échelle est en vigueur,
+     * et celles où une assembly porte la sienne (A181)}
+     */
+    public synchronized Set<String> scaledDimensions() {
+        Set<String> out = new TreeSet<>(assemblyScaled);
+        settings().forEach((dimension, setting) -> {
+            if (!setting.scale().isNone()) {
+                out.add(dimension);
+            }
+        });
         return out;
     }
 

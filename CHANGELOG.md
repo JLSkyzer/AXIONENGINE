@@ -84,6 +84,11 @@ L'eau, tranche 4 d'ADR-213 : les ballasts, les sources de l'eau, le siège étan
 - **Siège étanche** : `seats[].sealed` ; son occupant respire sous l'eau.
 - **Moteur électrique à l'arbre** : sans roue, un moteur électrique couplé à la boîte mène les propulseurs `shaft`.
 - Le sous-marin d'exemple `axion:example/submarine`, et son film (`runFilmSousMarin`).
+- Une assembly peut avoir sa propre échelle des distances : `Assembly.setDistanceScale(DistanceScale, cause)`, retirée
+  par `clearDistanceScale(cause)`, lue par `ownDistanceScale()` et `distanceScaleCauses()`. Elle remplace pour elle celle
+  de sa dimension (l'échelle 1 l'en exempte), la plus petite des causes l'emporte, un ensemble attaché prend la plus
+  petite de ses membres ; sauvegardée (`axion:dscale`), prédite par le client, dite par `/axion info` (opcode
+  `SET_ASSEMBLY_DISTANCE_SCALE`, ABI 65, protocole 35 ; ADR-207, CAP-117, amendement A181).
 
 L'eau, tranche 3 d'ADR-213 : l'hélice et le masque d'eau (amendement A153, CAP-17, CAP-18) :
 

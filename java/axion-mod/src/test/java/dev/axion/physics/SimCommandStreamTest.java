@@ -305,6 +305,42 @@ class SimCommandStreamTest {
     }
 
     @Test
+    void setAssemblyDistanceScaleEncodeLeReglageEtSonRetrait() throws Exception {
+        // A181 : opcode 72, 24 octets ; la même disposition que le natif.
+        ByteBuffer b = ByteBuffer.wrap(new SimCommandStream()
+                        .setAssemblyDistanceScale(7, 3, new dev.axion.api.physics.DistanceScale(10,
+                                dev.axion.api.physics.DistanceScale.Axes.ALL, 20, 80))
+                        .toBytes()).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(SimCommandStream.OP_SET_ASSEMBLY_DISTANCE_SCALE, b.getInt(8));
+        assertEquals(SimCommandStream.SET_ASSEMBLY_DISTANCE_SCALE_BYTES, b.getInt(12), "payload_len");
+        assertEquals(7, b.getInt(16));
+        assertEquals(3, b.getInt(20));
+        assertEquals(10f, b.getFloat(24));
+        assertEquals(20f, b.getFloat(28));
+        assertEquals(80f, b.getFloat(32));
+        assertEquals(SimCommandStream.ASSEMBLY_DISTANCE_SCALE_ALL_AXES, b.getInt(36));
+        ByteBuffer plan = ByteBuffer.wrap(new SimCommandStream()
+                .setAssemblyDistanceScale(7, 3, dev.axion.api.physics.DistanceScale.NONE).toBytes())
+                .order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(1f, plan.getFloat(24), "l'échelle 1 est un réglage : l'exemption");
+        assertEquals(0, plan.getInt(36), "axes horizontaux");
+        ByteBuffer retrait = ByteBuffer.wrap(new SimCommandStream().setAssemblyDistanceScale(7, 3, null).toBytes())
+                .order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(SimCommandStream.ASSEMBLY_DISTANCE_SCALE_CLEAR, retrait.getInt(36), "le retrait");
+
+        String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
+                "commands.rs"), StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_ASSEMBLY_DISTANCE_SCALE: u32 = "
+                + SimCommandStream.OP_SET_ASSEMBLY_DISTANCE_SCALE + ";"));
+        assertTrue(rust.contains("pub const ALL_AXES: u32 = " + SimCommandStream.ASSEMBLY_DISTANCE_SCALE_ALL_AXES + ";"));
+        assertTrue(rust.contains("pub const CLEAR: u32 = " + SimCommandStream.ASSEMBLY_DISTANCE_SCALE_CLEAR + ";"));
+        Matcher taille = Pattern.compile("impl SetAssemblyDistanceScale \\{[^}]*?pub const BYTES: usize = (\\d+);")
+                .matcher(rust);
+        assertTrue(taille.find(), "SetAssemblyDistanceScale");
+        assertEquals("" + SimCommandStream.SET_ASSEMBLY_DISTANCE_SCALE_BYTES, taille.group(1));
+    }
+
+    @Test
     void setAssemblyVelocityEncodeCeQuIlImpose() throws Exception {
         // ADR-211 D10 : opcode 40, 40 octets ; un vecteur absent part à zéro, son drapeau éteint.
         ByteBuffer b = ByteBuffer.wrap(new SimCommandStream().setAssemblyVelocity(7, 3, new float[] {1f, 2f, 3f}, null)

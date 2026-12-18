@@ -137,6 +137,17 @@ public final class SimCommandStream {
      * des distances juge proche sans tuile posée.
      */
     public static final int OP_SET_TERRAIN_COLUMNS = 71;
+    /**
+     * Opcode {@code SET_ASSEMBLY_DISTANCE_SCALE} (ADR-207, A181, CAP-117) : l'échelle des distances propre à une assembly,
+     * qui remplace pour elle celle de sa dimension.
+     */
+    public static final int OP_SET_ASSEMBLY_DISTANCE_SCALE = 72;
+    /** Taille du payload de {@code SET_ASSEMBLY_DISTANCE_SCALE}, en octets. */
+    public static final int SET_ASSEMBLY_DISTANCE_SCALE_BYTES = 24;
+    /** Drapeau de {@code SET_ASSEMBLY_DISTANCE_SCALE} : les trois axes. */
+    public static final int ASSEMBLY_DISTANCE_SCALE_ALL_AXES = 1;
+    /** Drapeau de {@code SET_ASSEMBLY_DISTANCE_SCALE} : le réglage se retire. */
+    public static final int ASSEMBLY_DISTANCE_SCALE_CLEAR = 2;
     /** Taille de l'en-tête de {@code SET_TERRAIN_COLUMNS}, en octets. */
     public static final int SET_TERRAIN_COLUMNS_BYTES = 16;
     /** Taille d'une colonne de {@code SET_TERRAIN_COLUMNS}, en octets. */
@@ -1866,6 +1877,32 @@ public final class SimCommandStream {
         command.putFloat(near);
         command.putFloat(far);
         command.putInt(allAxes ? DISTANCE_AXES_ALL : DISTANCE_AXES_HORIZONTAL);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_ASSEMBLY_DISTANCE_SCALE} (ADR-207, A181, CAP-117) : l'échelle des distances propre à
+     * une assembly, qui remplace pour elle celle de sa dimension ({@link dev.axion.api.physics.DistanceScale#NONE}
+     * l'exempte), ou son retrait. Le natif refuse sans l'appliquer un réglage hors bornes ou une assembly sans corps.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param scale le réglage, ou {@code null} pour le retirer
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setAssemblyDistanceScale(int handleIndex, int handleGeneration,
+            dev.axion.api.physics.DistanceScale scale) {
+        ByteBuffer command = beginCommand(OP_SET_ASSEMBLY_DISTANCE_SCALE, SET_ASSEMBLY_DISTANCE_SCALE_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        if (scale == null) {
+            command.putFloat(1f).putFloat(0f).putFloat(1f).putInt(ASSEMBLY_DISTANCE_SCALE_CLEAR);
+        } else {
+            command.putFloat((float) scale.scale()).putFloat((float) scale.near()).putFloat((float) scale.far())
+                    .putInt(scale.axes() == dev.axion.api.physics.DistanceScale.Axes.ALL
+                            ? ASSEMBLY_DISTANCE_SCALE_ALL_AXES : 0);
+        }
         commands.add(command.array());
         return this;
     }

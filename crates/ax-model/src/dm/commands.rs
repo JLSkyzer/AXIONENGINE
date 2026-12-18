@@ -143,6 +143,9 @@ pub mod opcode {
     /// Pose ou retire des colonnes du relief d'une dimension ([`super::SetTerrainColumns`], puis `count`
     /// [`super::TerrainColumnEntry`]) : ce que l'échelle des distances juge proche sans tuile posée. ADR-207 D5, A178.
     pub const SET_TERRAIN_COLUMNS: u32 = 71;
+    /// Pose ou retire l'échelle des distances propre à une assembly ([`super::SetAssemblyDistanceScale`]) : elle
+    /// remplace pour elle celle de sa dimension. ADR-207, précision du 2026-12-17 (A181), CAP-117.
+    pub const SET_ASSEMBLY_DISTANCE_SCALE: u32 = 72;
 
     /// Ce que le bloc `water` d'une definition dit d'une assembly : ses flotteurs, sa traînée et son amortissement dans
     /// l'eau ([`super::SetWater`], puis `count` [`super::FloatEntry`]). ADR-213 D2, CAP-18.
@@ -1143,6 +1146,38 @@ impl TerrainColumnEntry {
     pub const BYTES: usize = 16;
 }
 
+/// Les drapeaux de [`SetAssemblyDistanceScale`] (A181). Un drapeau inconnu fait refuser la commande.
+pub mod assembly_distance_scale_flags {
+    /// Les trois axes ; sans lui, le plan horizontal (x et z).
+    pub const ALL_AXES: u32 = 1;
+    /// Retire le réglage de l'assembly, qui retrouve celui de sa dimension ; les autres champs ne sont pas lus.
+    pub const CLEAR: u32 = 2;
+}
+
+/// Payload de `SET_ASSEMBLY_DISTANCE_SCALE` (ADR-207, précision du 2026-12-17, A181, CAP-117) : 24 octets. L'échelle
+/// des distances propre à une assembly, qui **remplace** pour elle celle de sa dimension ; une échelle de 1 est un
+/// réglage (l'assembly en est exemptée), le retrait passe par [`assembly_distance_scale_flags::CLEAR`]. Mêmes bornes que
+/// [`SetDistanceScale`] ; hors bornes, drapeau inconnu ou assembly inconnue : refusée (compte `sanitized`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetAssemblyDistanceScale {
+    /// L'assembly.
+    pub handle: Handle,
+    /// L'échelle au large, de 1 à 10 000.
+    pub scale: f32,
+    /// Distance en deçà de laquelle l'échelle vaut 1, en blocs.
+    pub near: f32,
+    /// Distance au-delà de laquelle l'échelle vaut `scale`, en blocs.
+    pub far: f32,
+    /// Voir [`assembly_distance_scale_flags`].
+    pub flags: u32,
+}
+
+impl SetAssemblyDistanceScale {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 24;
+}
+
 /// Les axes de l'échelle des distances, champ `axes` de [`SetDistanceScale`] (ADR-207 D5).
 pub mod distance_scale_axes {
     /// Le plan horizontal, x et z : l'altitude garde ses blocs.
@@ -2101,6 +2136,18 @@ mod tests {
         assert_eq!(offset_of!(SetDistanceScale, far), 16);
         assert_eq!(offset_of!(SetDistanceScale, axes), 20);
 
+        // A181 : SET_ASSEMBLY_DISTANCE_SCALE, 24 octets.
+        assert_eq!(opcode::SET_ASSEMBLY_DISTANCE_SCALE, 72);
+        assert_eq!(
+            size_of::<SetAssemblyDistanceScale>(),
+            SetAssemblyDistanceScale::BYTES
+        );
+        assert_eq!(offset_of!(SetAssemblyDistanceScale, scale), 8);
+        assert_eq!(offset_of!(SetAssemblyDistanceScale, near), 12);
+        assert_eq!(offset_of!(SetAssemblyDistanceScale, far), 16);
+        assert_eq!(offset_of!(SetAssemblyDistanceScale, flags), 20);
+        assert_eq!(assembly_distance_scale_flags::ALL_AXES, 1);
+        assert_eq!(assembly_distance_scale_flags::CLEAR, 2);
         // ADR-207 D5, A178 : SET_TERRAIN_COLUMNS, en-tête de 16 octets, entrées de 16.
         assert_eq!(opcode::SET_TERRAIN_COLUMNS, 71);
         assert_eq!(size_of::<SetTerrainColumns>(), SetTerrainColumns::BYTES);

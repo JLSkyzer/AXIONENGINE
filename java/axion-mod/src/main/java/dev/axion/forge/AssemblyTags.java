@@ -73,6 +73,12 @@ final class AssemblyTags {
     /** Les vitesses maximales forcées par l'API (ADR-211 D4) : une table cause → m/s ; absente sans elles. */
     static final String FORCED_SPEEDS = "axion:vmax";
 
+    /**
+     * L'échelle des distances propre que des causes de l'API posent (A181, CAP-117) : une table cause →
+     * {@code {scale, axes, near, far}} ; absente sans elles.
+     */
+    static final String OWN_DISTANCE_SCALES = "axion:dscale";
+
     /** Le carburant et la batterie (ADR-176 D3) : {@code {fuel, battery}}, en {@code double}. */
     static final String ENERGY = "axion:energy";
 
@@ -516,6 +522,101 @@ final class AssemblyTags {
             }
         }
         return speeds;
+    }
+
+    /**
+     * Lit l'échelle propre que chaque cause pose (A181) ; une entrée fautive se lit absente et se nomme.
+     *
+     * @param stored les clés gardées
+     * @param problem reçoit chaque entrée ignorée
+     * @return les réglages relus
+     */
+    static dev.axion.entity.OwnDistanceScales ownDistanceScales(CompoundTag stored,
+            java.util.function.Consumer<String> problem) {
+        dev.axion.entity.OwnDistanceScales scales = new dev.axion.entity.OwnDistanceScales();
+        if (!stored.contains(OWN_DISTANCE_SCALES)) {
+            return scales;
+        }
+        if (!stored.contains(OWN_DISTANCE_SCALES, Tag.TAG_COMPOUND)) {
+            problem.accept(OWN_DISTANCE_SCALES + " n'est pas une table cause → réglage : aucune échelle propre");
+            return scales;
+        }
+        CompoundTag table = stored.getCompound(OWN_DISTANCE_SCALES);
+        for (String cause : new java.util.TreeSet<>(table.getAllKeys())) {
+            try {
+                if (!table.contains(cause, Tag.TAG_COMPOUND)) {
+                    throw new IllegalArgumentException("pas une table {scale, axes, near, far}");
+                }
+                scales.set(cause, distanceScaleOf(table.getCompound(cause)));
+            } catch (IllegalArgumentException refusal) {
+                problem.accept(OWN_DISTANCE_SCALES + "." + cause + " ignorée : " + refusal.getMessage());
+            }
+        }
+        return scales;
+    }
+
+    /**
+     * Écrit l'échelle propre que chaque cause pose (A181) ; sans elles, la clé est retirée.
+     *
+     * @param stored les clés gardées
+     * @param scales chaque cause et son réglage
+     */
+    static void putOwnDistanceScales(CompoundTag stored,
+            java.util.Map<String, dev.axion.api.physics.DistanceScale> scales) {
+        if (scales.isEmpty()) {
+            stored.remove(OWN_DISTANCE_SCALES);
+            return;
+        }
+        CompoundTag table = new CompoundTag();
+        scales.forEach((cause, scale) -> table.put(cause, distanceScaleTag(scale)));
+        stored.put(OWN_DISTANCE_SCALES, table);
+    }
+
+    /**
+     * {@return l'annonce au client de l'échelle propre qui l'emporte (A181) : vide sans elle}
+     *
+     * @param scale le réglage, ou rien
+     */
+    public static CompoundTag distanceScaleAnnouncement(java.util.Optional<dev.axion.api.physics.DistanceScale> scale) {
+        return scale.map(AssemblyTags::distanceScaleTag).orElseGet(CompoundTag::new);
+    }
+
+    /**
+     * {@return l'échelle propre qu'une annonce dit ; rien pour une annonce vide ou fautive}
+     *
+     * @param announced l'annonce
+     */
+    public static java.util.Optional<dev.axion.api.physics.DistanceScale> announcedDistanceScale(CompoundTag announced) {
+        if (announced.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        try {
+            return java.util.Optional.of(distanceScaleOf(announced));
+        } catch (IllegalArgumentException refusal) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    private static CompoundTag distanceScaleTag(dev.axion.api.physics.DistanceScale scale) {
+        CompoundTag tag = new CompoundTag();
+        tag.putDouble("scale", scale.scale());
+        tag.putString("axes", scale.axes() == dev.axion.api.physics.DistanceScale.Axes.ALL ? "all" : "horizontal");
+        tag.putDouble("near", scale.near());
+        tag.putDouble("far", scale.far());
+        return tag;
+    }
+
+    private static dev.axion.api.physics.DistanceScale distanceScaleOf(CompoundTag tag) {
+        dev.axion.api.physics.DistanceScale.Axes axes = switch (tag.getString("axes")) {
+            case "horizontal" -> dev.axion.api.physics.DistanceScale.Axes.HORIZONTAL;
+            case "all" -> dev.axion.api.physics.DistanceScale.Axes.ALL;
+            default -> throw new IllegalArgumentException("axes : « " + tag.getString("axes")
+                    + " » n'est ni horizontal ni all");
+        };
+        double scale = tag.contains("scale", Tag.TAG_ANY_NUMERIC) ? tag.getDouble("scale") : Double.NaN;
+        double near = tag.contains("near", Tag.TAG_ANY_NUMERIC) ? tag.getDouble("near") : Double.NaN;
+        double far = tag.contains("far", Tag.TAG_ANY_NUMERIC) ? tag.getDouble("far") : Double.NaN;
+        return new dev.axion.api.physics.DistanceScale(scale, axes, near, far);
     }
 
     /**

@@ -21,6 +21,57 @@ import org.junit.jupiter.api.Test;
 class AssemblyTagsTest {
 
     @Test
+    @DisplayName("A181 : l'échelle des distances propre se garde dans axion:dscale ; une entrée fautive se lit absente, nommée")
+    void echellePropreGardee() {
+        dev.axion.api.physics.DistanceScale dix = dev.axion.api.physics.DistanceScale.of(10);
+        dev.axion.api.physics.DistanceScale espace =
+                new dev.axion.api.physics.DistanceScale(1000, dev.axion.api.physics.DistanceScale.Axes.ALL, 50, 500);
+        CompoundTag stored = new CompoundTag();
+        AssemblyTags.putOwnDistanceScales(stored, java.util.Map.of("vaisseaux:croisiere", espace, "rp:limiteur", dix));
+        java.util.List<String> notes = new java.util.ArrayList<>();
+        assertEquals(java.util.Map.of("vaisseaux:croisiere", espace, "rp:limiteur", dix),
+                AssemblyTags.ownDistanceScales(stored, notes::add).asMap());
+        assertTrue(notes.isEmpty(), notes.toString());
+        CompoundTag table = stored.getCompound(AssemblyTags.OWN_DISTANCE_SCALES);
+        table.put("Pas Une Cause", table.getCompound("rp:limiteur").copy());
+        CompoundTag sous = table.getCompound("rp:limiteur").copy();
+        sous.putDouble("scale", 0.5);
+        table.put("mod:sous_un", sous);
+        CompoundTag bande = table.getCompound("rp:limiteur").copy();
+        bande.putDouble("near", 80);
+        table.put("mod:bande", bande);
+        CompoundTag axes = table.getCompound("rp:limiteur").copy();
+        axes.putString("axes", "diagonale");
+        table.put("mod:axes", axes);
+        table.putString("mod:texte", "vite");
+        assertEquals(java.util.Map.of("vaisseaux:croisiere", espace, "rp:limiteur", dix),
+                AssemblyTags.ownDistanceScales(stored, notes::add).asMap());
+        assertEquals(5, notes.size(), notes.toString());
+        AssemblyTags.putOwnDistanceScales(stored, java.util.Map.of());
+        assertFalse(stored.contains(AssemblyTags.OWN_DISTANCE_SCALES), "sans cause, la clé part");
+        stored.putString(AssemblyTags.OWN_DISTANCE_SCALES, "x");
+        assertTrue(AssemblyTags.ownDistanceScales(stored, notes::add).asMap().isEmpty());
+    }
+
+    @Test
+    @DisplayName("A181 : l'échelle propre annoncée au client se relit telle quelle ; rien se lit rien")
+    void echellePropreAnnoncee() {
+        dev.axion.api.physics.DistanceScale espace =
+                new dev.axion.api.physics.DistanceScale(1000, dev.axion.api.physics.DistanceScale.Axes.ALL, 50, 500);
+        assertEquals(java.util.Optional.of(espace),
+                AssemblyTags.announcedDistanceScale(AssemblyTags.distanceScaleAnnouncement(java.util.Optional.of(espace))));
+        assertEquals(java.util.Optional.of(dev.axion.api.physics.DistanceScale.NONE),
+                AssemblyTags.announcedDistanceScale(AssemblyTags.distanceScaleAnnouncement(
+                        java.util.Optional.of(dev.axion.api.physics.DistanceScale.NONE))), "l'exemption s'annonce");
+        assertEquals(java.util.Optional.empty(),
+                AssemblyTags.announcedDistanceScale(AssemblyTags.distanceScaleAnnouncement(java.util.Optional.empty())));
+        assertEquals(java.util.Optional.empty(), AssemblyTags.announcedDistanceScale(new CompoundTag()));
+        CompoundTag faux = AssemblyTags.distanceScaleAnnouncement(java.util.Optional.of(espace));
+        faux.putDouble("scale", -3);
+        assertEquals(java.util.Optional.empty(), AssemblyTags.announcedDistanceScale(faux), "une annonce fautive : rien");
+    }
+
+    @Test
     @DisplayName("ADR-211 D4 : les vitesses forcées se gardent dans axion:vmax ; une entrée fautive se lit absente, nommée")
     void vitessesForceesGardees() {
         CompoundTag stored = new CompoundTag();

@@ -746,6 +746,31 @@ smallest length the cluster's simulation tells apart at its farthest point). `/a
 scale of an assembly's group, that of its dimension and its cluster. Both need operator level; for a mod,
 `physics().distanceScale(level)` and `Assembly.distanceScale()`.
 
+#### An assembly's own scale
+
+A mod can also give an assembly its own scale (CAP-117, amendment A181), on the server thread:
+
+```java
+Assembly ship = AxionApi.get().assemblies().byEntity(entity).orElseThrow();
+ship.setDistanceScale(new DistanceScale(50, DistanceScale.Axes.ALL, 32, 256), "mymod:cruise");
+ship.clearDistanceScale("mymod:cruise"); // true if that cause had set one
+```
+
+- **It replaces the dimension's** for that assembly: scale, axes and band. A scale of 1 (`DistanceScale.NONE`)
+  **exempts** it from its dimension's scale; a larger scale applies even in a dimension that has none. The bounds and the
+  band are a dimension's, refused and named the same way.
+- **Several causes**: each sets at most one setting (setting it again replaces it); the smallest scale wins, then the
+  horizontal axes, then the widest band, whatever the order of the calls. `ownDistanceScale()` tells the one that wins,
+  `distanceScaleCauses()` what each cause sets.
+- **An attached group** is judged as a whole: each member gives the scale of its setting (its own, otherwise its
+  dimension's) at the distance of the group's nearest neighbour, and the group takes **the smallest**. A member with no
+  scale holds the group at 1: to scale a ship and what it tows, set each of them.
+- It **is saved** with the assembly (`axion:dscale`), follows the assembly from one cluster to another, is announced to
+  the clients that track it (the driver's predicted world applies it like the server) and makes the relief of its
+  dimension's loaded chunks count, like a scaled dimension. A prediction replay applies the setting of the moment; a
+  change is caught up by the next correction.
+- `/axion info <target>` tells the own scale that wins and the cause of each setting.
+
 ### What it costs
 
 Measured on 2026-12-16 on the development mini PC, a shared machine (`cargo run --release -p ax-physics --example

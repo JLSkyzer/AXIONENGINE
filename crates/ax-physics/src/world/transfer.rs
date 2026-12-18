@@ -469,6 +469,13 @@ impl PhysicsWorld {
             if self.piloted.remove(key) {
                 dest.piloted.insert(*key);
             }
+            // A181 : l'échelle propre à l'assembly la suit, et son dernier jugement avec elle.
+            if let Some(scale) = self.assembly_scales.remove(key) {
+                dest.assembly_scales.insert(*key, scale);
+            }
+            if let Some(effective) = self.effective_scales.remove(key) {
+                dest.effective_scales.insert(*key, effective);
+            }
             if let Some(mut held) = self.safe_held.remove(key) {
                 for entry in &mut held {
                     entry.remap(&to_body);

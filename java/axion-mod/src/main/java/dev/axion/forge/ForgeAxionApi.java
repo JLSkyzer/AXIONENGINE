@@ -840,6 +840,33 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public void setDistanceScale(dev.axion.api.physics.DistanceScale scale, String cause) {
+            entity.setOwnDistanceScale(scale, cause);
+        }
+
+        @Override
+        public boolean clearDistanceScale(String cause) {
+            return entity.clearOwnDistanceScale(cause);
+        }
+
+        @Override
+        public java.util.Optional<dev.axion.api.physics.DistanceScale> ownDistanceScale() {
+            if (!entity.level().isClientSide()) {
+                AuthoritativeThread.require();
+            }
+            return entity.ownDistanceScale();
+        }
+
+        @Override
+        public java.util.Map<String, dev.axion.api.physics.DistanceScale> distanceScaleCauses() {
+            if (entity.level().isClientSide()) {
+                return java.util.Map.of();
+            }
+            AuthoritativeThread.require();
+            return java.util.Collections.unmodifiableMap(new java.util.TreeMap<>(entity.distanceScaleCauses()));
+        }
+
+        @Override
         public dev.axion.api.physics.SpeedLimit speedLimit() {
             AxionRuntime runtime = RuntimeAccess.get();
             if (!entity.level().isClientSide()) {

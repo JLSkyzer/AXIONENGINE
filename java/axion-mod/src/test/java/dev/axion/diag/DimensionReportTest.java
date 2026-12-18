@@ -113,6 +113,22 @@ class DimensionReportTest {
     }
 
     @Test
+    @DisplayName("A181 : /axion info dit l'échelle propre qui l'emporte, et ce que chaque cause pose")
+    void echellePropre() {
+        assertEquals(List.of("  échelle propre : aucune, elle suit celle de sa dimension"),
+                DimensionReport.ownScale(java.util.Map.of(), Optional.empty()));
+        DistanceScale espace = new DistanceScale(1000, DistanceScale.Axes.ALL, 50, 500);
+        java.util.Map<String, DistanceScale> causes = new java.util.TreeMap<>();
+        causes.put("vaisseaux:croisiere", espace);
+        causes.put("rp:limiteur", DistanceScale.NONE);
+        List<String> lignes = DimensionReport.ownScale(causes, Optional.of(DistanceScale.NONE));
+        assertEquals("  échelle propre : 1, axes horizontaux, fondu de 16 à 64 blocs — remplace celle de sa dimension",
+                lignes.get(0));
+        assertEquals(List.of("    rp:limiteur : 1, axes horizontaux, fondu de 16 à 64 blocs",
+                "    vaisseaux:croisiere : 1000, axes tous, fondu de 50 à 500 blocs"), lignes.subList(1, 3));
+    }
+
+    @Test
     @DisplayName("La table native : deux comptes, les grappes, les assemblies ; la grappe d'une assembly se retrouve")
     void table() {
         SimClusters read = SimClusters.decode(table(2, 3, 0));

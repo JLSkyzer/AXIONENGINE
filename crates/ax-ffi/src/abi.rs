@@ -87,7 +87,8 @@ use ax_physics::{
 ///
 /// Versionnée indépendamment du produit (R-261) : toute rupture de
 /// compatibilité binaire l'incrémente. Java la compare à la sienne avant tout
-/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 64 depuis le relief des chunks chargés pour l'échelle
+/// autre appel et bascule en `DISABLED` sur écart (R-260, `E-1002`). 65 depuis l'échelle des distances propre à une
+/// assembly (ADR-207, A181, CAP-117) : opcode `SET_ASSEMBLY_DISTANCE_SCALE` (72). 64 depuis le relief des chunks chargés pour l'échelle
 /// des distances (ADR-207 D5, A178) : opcode `SET_TERRAIN_COLUMNS` (71). 55 depuis le point du monde des événements (ADR-207
 /// D3) : `PhysicsEvent` de 88 octets, `data` avant le point, point en `f64` du monde. 54 depuis le corps nommé (ADR-204 D7) : le rang du
 /// corps dans `ApplyForce` (40 octets) et `SetKinematic` (56 octets), opcode `SET_BODY_FORCES`. 53 depuis les sources
@@ -144,7 +145,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 64;
+pub const AXION_ABI_VERSION: u32 = 65;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

@@ -228,4 +228,74 @@ public final class EchelleDesDistancesGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * A181, CAP-117 : l'échelle des distances propre à une assembly, posée par l'API d'un mod, dans l'overworld des essais
+     * qui n'en a pas. Un véhicule à 300 blocs au-dessus du sol plat : (1) réglé à 20 avec la bande par défaut, il a
+     * l'échelle entière, et le relief de l'overworld part au natif alors que la dimension n'a pas d'échelle ; (2) la même
+     * cause pose une bande de 2 000 à 4 000 blocs : le sol, à moins de {@code near}, le ramène à 1 ; (3) le réglage est
+     * gardé dans le NBT ; (4) la dimension réglée à 10, l'échelle 1 propre l'en exempte ; (5) retiré, l'assembly suit de
+     * nouveau sa dimension, et sans échelle nulle part le relief se retire.
+     */
+    @GameTest(template = "test/plancher", batch = "a181_echelle_propre", timeoutTicks = 400)
+    public static void a181_LEchellePropreDUneAssembly(GameTestHelper helper) {
+        net.minecraft.server.level.ServerLevel level = helper.getLevel();
+        ResourceKey<Level> cle = level.dimension();
+        long dimension = dev.axion.world.DimensionId.of(cle.location().toString());
+        String cause = "axion_test:echelle_propre";
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE + 300, 4.0));
+        AxionEntity engin = AssembliesDeTest.poser(helper, VEHICULE, new Vec3(4.5, DESSUS_DALLE + 300, 4.5), DROIT);
+        dev.axion.api.assembly.Assembly api = AxionApi.get().assemblies().byEntity(engin).orElseThrow();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(engin.hasPhysicalBounds(), "l'engin est simulé"))
+                .thenExecute(() -> {
+                    helper.assertTrue(AxionApi.get().physics().distanceScale(level).scale().isNone(),
+                            "l'overworld des essais n'a pas d'échelle");
+                    api.setDistanceScale(DistanceScale.of(20), cause);
+                })
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    helper.assertTrue(Math.abs(engin.distanceScale() - 20.0) < 1e-3,
+                            "loin de tout, l'échelle propre entière : s_eff " + engin.distanceScale());
+                    helper.assertTrue(TerrainColumns.SERVER.sentCount(dimension) > 0,
+                            "le relief part pour une assembly à l'échelle : "
+                                    + TerrainColumns.SERVER.sentCount(dimension) + " colonnes");
+                    api.setDistanceScale(new DistanceScale(20, DistanceScale.Axes.HORIZONTAL, 2000, 4000), cause);
+                })
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    helper.assertTrue(engin.distanceScale() == 1.0,
+                            "le sol, à moins de near, la ramène à 1 : s_eff " + engin.distanceScale());
+                    net.minecraft.nbt.CompoundTag sauve = engin.saveWithoutId(new net.minecraft.nbt.CompoundTag());
+                    helper.assertTrue(sauve.toString().contains("axion:dscale"), "le réglage est gardé : " + sauve);
+                    helper.assertTrue(api.distanceScaleCauses().containsKey(cause), "la cause est dite");
+                    api.setDistanceScale(DistanceScale.NONE, cause);
+                    AxionApi.get().physics().setDistanceScale(cle, DistanceScale.of(10));
+                })
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    try {
+                        helper.assertTrue(engin.distanceScale() == 1.0,
+                                "l'échelle 1 propre exempte de celle de la dimension : s_eff " + engin.distanceScale());
+                        helper.assertTrue(api.clearDistanceScale(cause), "le retrait trouve la cause");
+                    } catch (RuntimeException echec) {
+                        AxionApi.get().physics().setDistanceScale(cle, DistanceScale.NONE);
+                        throw echec;
+                    }
+                })
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    try {
+                        helper.assertTrue(Math.abs(engin.distanceScale() - 10.0) < 1e-3,
+                                "retirée, l'assembly suit sa dimension : s_eff " + engin.distanceScale());
+                        helper.assertTrue(api.ownDistanceScale().isEmpty(), "plus d'échelle propre");
+                    } finally {
+                        AxionApi.get().physics().setDistanceScale(cle, DistanceScale.NONE);
+                    }
+                })
+                .thenIdle(5)
+                .thenExecute(() -> helper.assertTrue(TerrainColumns.SERVER.sentCount(dimension) == 0,
+                        "sans échelle nulle part, le relief se retire : " + TerrainColumns.SERVER.sentCount(dimension)))
+                .thenSucceed();
+    }
 }

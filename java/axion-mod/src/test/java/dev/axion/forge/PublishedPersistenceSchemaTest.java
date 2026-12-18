@@ -76,6 +76,8 @@ class PublishedPersistenceSchemaTest {
         AssemblyTags.putView(stored,
                 new dev.axion.render.InstanceView(java.util.OptionalDouble.of(200.0), java.util.OptionalInt.of(1)));
         AssemblyTags.putForcedSpeeds(stored, java.util.Map.of("missiles:booster", 3400.0));
+        AssemblyTags.putOwnDistanceScales(stored,
+                java.util.Map.of("vaisseaux:croisiere", dev.axion.api.physics.DistanceScale.of(10)));
         stored.putBoolean(AssemblyTags.FROZEN, true);
         AssemblyTags.putFreezeCauses(stored, List.of("axion:admin"));
         AssemblyTags.putAttachments(stored, List.of(new dev.axion.attach.AttachmentRecord("attelage", null, null,

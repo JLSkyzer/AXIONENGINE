@@ -129,14 +129,15 @@ public final class TerrainColumns {
         return new int[] {bottom, top};
     }
 
-    /** {@return les dimensions du serveur dont une échelle des distances est en vigueur} @param runtime le runtime */
+    /**
+     * {@return les dimensions du serveur dont le relief compte : une échelle des distances y est en vigueur, ou une de ses
+     * assemblies porte la sienne (A181)}
+     *
+     * @param runtime le runtime
+     */
     static Set<Long> scaledDimensions(AxionRuntime runtime) {
         Set<Long> scaled = new HashSet<>();
-        runtime.distanceScales().settings().forEach((name, setting) -> {
-            if (!setting.scale().isNone()) {
-                scaled.add(DimensionId.of(name));
-            }
-        });
+        runtime.distanceScales().scaledDimensions().forEach(name -> scaled.add(DimensionId.of(name)));
         return scaled;
     }
 

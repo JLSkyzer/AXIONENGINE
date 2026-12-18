@@ -97,6 +97,12 @@ snapshot. `assembly.massProperties()` reads what the engine simulates at the las
 mass in kg, the centre of mass in world coordinates and the inertia tensor about it, in the world frame (empty until the
 assembly is simulated). `speedLimit()` and `massProperties()` are read on the server, on the authoritative thread.
 
+**A craft's distance scale** (CAP-117, [ADR-207](../decisions/ADR-207.md), clarification of 2026-12-17).
+`assembly.setDistanceScale(DistanceScale, cause)` gives an assembly its own distance scale, which replaces its
+dimension's for it (`DistanceScale.NONE` exempts it); `clearDistanceScale(cause)` removes it, `ownDistanceScale()` tells
+the one that wins (the smallest of the causes), `distanceScaleCauses()` what each cause sets. An attached group takes the
+smallest scale of its members. Saved, announced to clients; see `PHYSICS.en.md`, "An assembly's own scale".
+
 **Loading a pilotless craft's trajectory** (CAP-97, [ADR-212](../decisions/ADR-212.md) Q3). A vehicle driven by a player
 has the chunks of its course loaded ahead; a pilotless craft — autonomous vehicle, missile, drone — asks for it:
 `assembly.requestTrajectoryLoading(ticks)`, from 1 to `Assembly.MAX_TRAJECTORY_LOADING_TICKS` (1,200, one minute),

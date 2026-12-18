@@ -18,20 +18,20 @@ use crate::zones::{EnvironmentZone, ZoneOp, ZoneShape};
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
-    assembly_velocity_flags, body_force_flags, body_force_frame, dimension_env_flags,
-    distance_scale_axes, entity_proxy_shape, env_zone_mask, env_zone_shape, joint_motor_flags,
-    move_flags, opcode, rail_track_flags, set_thrusters_flags, set_water_flags, sim_mode,
-    terrain_columns_flags, vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce,
+    assembly_distance_scale_flags, assembly_velocity_flags, body_force_flags, body_force_frame,
+    dimension_env_flags, distance_scale_axes, entity_proxy_shape, env_zone_mask, env_zone_shape,
+    joint_motor_flags, move_flags, opcode, rail_track_flags, set_thrusters_flags, set_water_flags,
+    sim_mode, terrain_columns_flags, vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce,
     BreakJoint, CommandStreamHeader, Derail, EntityProxyDesc, EnvZoneDesc, FloatEntry, JamJoint,
     JointMotorOrder, LoadEntry, MoveAssembly, PlaceOnRail, PropellerEntry, RailSectionDesc,
     RailTrackControls, RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack,
-    RemoveWorldTile, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity, SetBodyForces,
-    SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones,
-    SetFrozen, SetJointMotors, SetKinematic, SetLoads, SetObservers, SetParameters,
-    SetPhysicsMaterials, SetPiloted, SetPropellers, SetRailTrack, SetSensor, SetSimMode,
-    SetSpeedLimit, SetStateExport, SetTerrainColumns, SetThrusters, SetVehicleInput, SetWater,
-    SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield,
-    SimCommandHeader, TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES,
+    RemoveWorldTile, SetAssemblyDistanceScale, SetAssemblyPose, SetAssemblyState,
+    SetAssemblyVelocity, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy,
+    SetEntityProxies, SetEnvClock, SetEnvZones, SetFrozen, SetJointMotors, SetKinematic, SetLoads,
+    SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetPropellers, SetRailTrack,
+    SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetTerrainColumns, SetThrusters,
+    SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques, SetWorldCollision, SetWorldFluid,
+    SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES,
     MAX_JOINT_MOTOR_ORDERS, MAX_LOAD_ENTRIES, MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS,
     MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
@@ -498,6 +498,39 @@ fn apply_one(
                     outcome.applied += 1;
                 }
                 Err(_) => outcome.sanitized += 1,
+            }
+        }
+        // A181 : l'échelle des distances propre à une assembly, qui remplace pour elle celle de sa dimension.
+        opcode::SET_ASSEMBLY_DISTANCE_SCALE => {
+            expect_len(payload, SetAssemblyDistanceScale::BYTES)?;
+            let handle = read_handle(payload, 0);
+            let flags = read_u32(payload, 20);
+            let known =
+                assembly_distance_scale_flags::ALL_AXES | assembly_distance_scale_flags::CLEAR;
+            let setting = if flags & !known != 0 {
+                Err(())
+            } else if flags & assembly_distance_scale_flags::CLEAR != 0 {
+                Ok(None)
+            } else {
+                let axes = if flags & assembly_distance_scale_flags::ALL_AXES != 0 {
+                    ScaleAxes::All
+                } else {
+                    ScaleAxes::Horizontal
+                };
+                DistanceScale::new(
+                    read_f32(payload, 8),
+                    axes,
+                    read_f32(payload, 12),
+                    read_f32(payload, 16),
+                )
+                .map(Some)
+                .map_err(|_| ())
+            };
+            match setting {
+                Ok(setting) if driver.set_assembly_distance_scale(handle, setting) => {
+                    outcome.applied += 1;
+                }
+                _ => outcome.sanitized += 1,
             }
         }
         // ADR-207 D5, A178 : le relief des chunks chargés, pour l'échelle des distances.
@@ -1957,6 +1990,69 @@ mod tests {
         // Un payload de la mauvaise taille est refusé.
         let mut court = stream();
         push(&mut court, opcode::SET_DISTANCE_SCALE, &[0u8; 8]);
+        assert!(apply_command_stream(&mut driver, &court, 1).is_err());
+    }
+
+    #[test]
+    fn a181_set_assembly_distance_scale_regle_retire_et_refuse() {
+        use ax_model::dm::commands::assembly_distance_scale_flags as drapeaux;
+        let mut driver = SimDriver::new();
+        let handle = Handle::new(5, 1);
+        let _ = body_in(&mut driver, 0, handle);
+        let commande = |cible: Handle, echelle: f32, near: f32, far: f32, flags: u32| {
+            let mut payload = cible.index.to_le_bytes().to_vec();
+            payload.extend_from_slice(&cible.generation.to_le_bytes());
+            payload.extend(f32s(&[echelle, near, far]));
+            payload.extend(flags.to_le_bytes());
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_ASSEMBLY_DISTANCE_SCALE, &payload);
+            bytes
+        };
+        let sortie =
+            apply_command_stream(&mut driver, &commande(handle, 10.0, 16.0, 64.0, 0), 1).unwrap();
+        assert_eq!((sortie.applied, sortie.sanitized), (1, 0));
+        let regle = driver.assembly_own_distance_scale(handle).expect("réglée");
+        assert_eq!(
+            (regle.scale(), regle.axes(), regle.near(), regle.far()),
+            (10.0, ScaleAxes::Horizontal, 16.0, 64.0)
+        );
+        // Les trois axes ; une échelle de 1 est un réglage (l'exemption), pas un retrait.
+        apply_command_stream(
+            &mut driver,
+            &commande(handle, 1.0, 8.0, 32.0, drapeaux::ALL_AXES),
+            1,
+        )
+        .unwrap();
+        let regle = driver.assembly_own_distance_scale(handle).expect("réglée");
+        assert_eq!((regle.scale(), regle.axes()), (1.0, ScaleAxes::All));
+        // Hors bornes, drapeau inconnu, assembly inconnue : refusés, le réglage reste.
+        for refus in [
+            commande(handle, 0.5, 16.0, 64.0, 0),
+            commande(handle, 20_000.0, 16.0, 64.0, 0),
+            commande(handle, 10.0, 64.0, 16.0, 0),
+            commande(handle, 10.0, 16.0, 64.0, 8),
+            commande(Handle::new(9, 1), 10.0, 16.0, 64.0, 0),
+        ] {
+            let sortie = apply_command_stream(&mut driver, &refus, 1).unwrap();
+            assert_eq!((sortie.applied, sortie.sanitized), (0, 1));
+        }
+        assert_eq!(
+            driver
+                .assembly_own_distance_scale(handle)
+                .map(|r| r.scale()),
+            Some(1.0)
+        );
+        // Le retrait : les autres champs ne sont pas lus.
+        let sortie = apply_command_stream(
+            &mut driver,
+            &commande(handle, 0.0, 0.0, 0.0, drapeaux::CLEAR),
+            1,
+        )
+        .unwrap();
+        assert_eq!((sortie.applied, sortie.sanitized), (1, 0));
+        assert_eq!(driver.assembly_own_distance_scale(handle), None);
+        let mut court = stream();
+        push(&mut court, opcode::SET_ASSEMBLY_DISTANCE_SCALE, &[0u8; 8]);
         assert!(apply_command_stream(&mut driver, &court, 1).is_err());
     }
 

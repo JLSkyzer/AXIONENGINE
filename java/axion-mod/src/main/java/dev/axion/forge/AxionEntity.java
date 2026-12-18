@@ -1174,6 +1174,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private static final EntityDataAccessor<Float> SPEED_LIMIT =
             SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.FLOAT);
 
+    /**
+     * L'échelle des distances propre qui l'emporte (A181, CAP-117), posée au serveur et annoncée au client : une table vide
+     * sans réglage, sinon {@code {scale, axes, near, far}} ({@link AssemblyTags#distanceScaleAnnouncement}).
+     */
+    private static final EntityDataAccessor<CompoundTag> OWN_DISTANCE_SCALE =
+            SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.COMPOUND_TAG);
+
+    /** L'échelle des distances propre que des causes posent par l'API (serveur, A181) ; sauvegardée. */
+    private dev.axion.entity.OwnDistanceScales ownDistanceScales = new dev.axion.entity.OwnDistanceScales();
+
     /** Les vitesses que des causes forcent par l'API (serveur, ADR-211 D4) ; sauvegardées. */
     private dev.axion.entity.ForcedSpeeds forcedSpeeds = new dev.axion.entity.ForcedSpeeds();
 
@@ -1285,6 +1295,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         entityData.define(SPEED_LIMIT, (float) dev.axion.api.physics.SpeedLimit.DEFAULT);
         entityData.define(LOAD_MASSES, new CompoundTag());
         entityData.define(BALLASTS, new CompoundTag());
+        entityData.define(OWN_DISTANCE_SCALE, new CompoundTag());
     }
 
     @Override
@@ -1437,6 +1448,66 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     public void setDistanceScale(float scale) {
         effectiveDistanceScale = scale >= 1f ? scale : 1f;
+    }
+
+    /**
+     * {@return l'échelle des distances propre qui l'emporte (A181, CAP-117), vide sans réglage} Au serveur, celle que les
+     * causes posent ; au client, celle que le serveur a annoncée.
+     */
+    public java.util.Optional<dev.axion.api.physics.DistanceScale> ownDistanceScale() {
+        if (level().isClientSide()) {
+            return AssemblyTags.announcedDistanceScale(entityData.get(OWN_DISTANCE_SCALE));
+        }
+        return ownDistanceScales.inForce();
+    }
+
+    /** {@return le réglage d'échelle des distances que chaque cause pose (serveur, A181)} */
+    public java.util.Map<String, dev.axion.api.physics.DistanceScale> distanceScaleCauses() {
+        return ownDistanceScales.asMap();
+    }
+
+    /**
+     * Pose l'échelle des distances propre au nom d'une cause (serveur, A181) ; la reposer la remplace.
+     *
+     * @param scale le réglage
+     * @param cause {@code espace:chemin}
+     * @throws IllegalArgumentException si la cause est mal formée
+     * @throws IllegalStateException chez un client
+     */
+    public void setOwnDistanceScale(dev.axion.api.physics.DistanceScale scale, String cause) {
+        AuthoritativeThread.require();
+        if (level().isClientSide()) {
+            throw new IllegalStateException("setDistanceScale : l'échelle des distances se règle au serveur");
+        }
+        ownDistanceScales.set(cause, scale);
+    }
+
+    /**
+     * Retire l'échelle des distances qu'une cause posait (serveur, A181).
+     *
+     * @param cause la cause
+     * @return vrai si elle en posait une
+     * @throws IllegalStateException chez un client
+     */
+    public boolean clearOwnDistanceScale(String cause) {
+        AuthoritativeThread.require();
+        if (level().isClientSide()) {
+            throw new IllegalStateException("clearDistanceScale : l'échelle des distances se règle au serveur");
+        }
+        return ownDistanceScales.release(cause);
+    }
+
+    /**
+     * Annonce l'échelle des distances propre aux joueurs qui suivent l'assembly (serveur, A181).
+     *
+     * @param scale le réglage qui l'emporte, ou rien
+     */
+    void announceOwnDistanceScale(java.util.Optional<dev.axion.api.physics.DistanceScale> scale) {
+        AuthoritativeThread.require();
+        CompoundTag announced = AssemblyTags.distanceScaleAnnouncement(scale);
+        if (!entityData.get(OWN_DISTANCE_SCALE).equals(announced)) {
+            entityData.set(OWN_DISTANCE_SCALE, announced);
+        }
     }
 
     /**
@@ -6834,6 +6905,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // ADR-211 D4 : les vitesses forcées gardées ; une entrée illisible se lit comme absente, nommée.
         forcedSpeeds = AssemblyTags.forcedSpeeds(stored,
                 note -> LOGGER.warn("AXION : assembly {} de {} — {}", getUUID(), definitionId, note));
+        // A181 : l'échelle des distances propre gardée ; une entrée illisible se lit comme absente, nommée.
+        ownDistanceScales = AssemblyTags.ownDistanceScales(stored,
+                note -> LOGGER.warn("AXION : assembly {} de {} — {}", getUUID(), definitionId, note));
         // ADR-175 D3 : une definition qui en remplace une, ou qui a changé de révision, mène l'état à elle avant
         // qu'il soit lu : ses renommages s'appliquent aux noms que le NBT garde.
         binding.bound().ifPresent(bound -> AssemblyTags.evolve(stored, dev.axion.definition.Revisions.of(bound.root()),
@@ -7043,6 +7117,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         AssemblyTags.putView(stored, view);
         // ADR-211 D4 : les vitesses forcées par l'API.
         AssemblyTags.putForcedSpeeds(stored, forcedSpeeds.asMap());
+        // A181 : l'échelle des distances propre posée par l'API.
+        AssemblyTags.putOwnDistanceScales(stored, ownDistanceScales.asMap());
         // ADR-163 D2 : les variables gardées, si l'assembly en a déjà ; sinon, celles que son NBT portait restent.
         if (!inert && variables != null) {
             AssemblyTags.putVariables(stored, variables.persisted());

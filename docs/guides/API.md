@@ -98,6 +98,13 @@ dynamiques réunis : la masse en kg, le centre de masse en coordonnées du monde
 dans le repère du monde (vide tant que l'assembly n'est pas simulée). `speedLimit()` et `massProperties()` se lisent au
 serveur sur le thread autoritatif.
 
+**L'échelle des distances d'un engin** (CAP-117, [ADR-207](../decisions/ADR-207.md), précision du 2026-12-17).
+`assembly.setDistanceScale(DistanceScale, cause)` donne à une assembly sa propre échelle des distances, qui remplace pour
+elle celle de sa dimension (`DistanceScale.NONE` l'en exempte) ; `clearDistanceScale(cause)` la retire,
+`ownDistanceScale()` dit celle qui l'emporte (la plus petite des causes), `distanceScaleCauses()` ce que pose chaque cause.
+Un ensemble attaché prend la plus petite échelle de ses membres. Sauvegardée, annoncée aux clients ; voir `PHYSICS.md`,
+« L'échelle propre à une assembly ».
+
 **Charger la trajectoire d'un engin sans pilote** (CAP-97, [ADR-212](../decisions/ADR-212.md) Q3). Un véhicule piloté par
 un joueur fait charger devant lui les chunks de sa course ; un engin sans pilote — véhicule autonome, missile, drone —
 le demande : `assembly.requestTrajectoryLoading(ticks)`, de 1 à `Assembly.MAX_TRAJECTORY_LOADING_TICKS` (1 200, une

@@ -2141,9 +2141,9 @@ impl SimDriver {
         if others.is_empty() && relief.is_none() {
             return gaps;
         }
-        let scale = sim.world.distance_scale();
-        let (near, far) = (scale.near(), scale.far());
-        for (assembly, probes) in sim.world.scale_probes(starts) {
+        for (assembly, band, probes) in sim.world.scale_probes(starts) {
+            // A181 : la bande de l'ensemble, celle de ses membres réunis.
+            let (near, far) = (band.near, band.far);
             let mut nearest = f32::INFINITY;
             if let Some(relief) = relief {
                 for probe in &probes {
@@ -3498,6 +3498,25 @@ impl SimDriver {
         {
             sim.world.set_distance_scale(scale);
         }
+    }
+
+    /// Pose (`Some`) ou retire (`None`) l'échelle des distances propre à une assembly (A181, CAP-117), dans la grappe qui
+    /// la porte : elle remplace pour son ensemble celle de la dimension — une échelle de 1 l'en exempte. Le réglage suit
+    /// l'assembly d'une grappe à l'autre et part avec elle. Faux, sans rien changer, pour une assembly inconnue.
+    pub fn set_assembly_distance_scale(
+        &mut self,
+        handle: Handle,
+        setting: Option<DistanceScale>,
+    ) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_assembly_distance_scale(handle, setting))
+    }
+
+    /// L'échelle des distances propre à une assembly (A181) ; `None` sans réglage ou pour une assembly inconnue.
+    #[must_use]
+    pub fn assembly_own_distance_scale(&self, handle: Handle) -> Option<DistanceScale> {
+        self.assembly_world_ref(handle)?
+            .assembly_own_distance_scale(handle)
     }
 
     /// L'échelle des distances d'une dimension ; [`DistanceScale::NONE`] sans réglage.
