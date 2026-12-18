@@ -3799,6 +3799,19 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code migrations[].rename.ballasts}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MigrationRename ballast(String name, String value) {
+            Map<String, Object> table = object(values, "ballasts");
+            table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "ballasts"));
+            return this;
+        }
+
+        /**
          * {@code migrations[].rename.joints}.
          *
          * @param name clé de la table
@@ -7280,6 +7293,17 @@ public final class DefinitionBuilder {
             values.put("role", Objects.requireNonNull(value, "role"));
             return this;
         }
+
+        /**
+         * {@code seats[].sealed}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Seat sealed_(boolean value) {
+            values.put("sealed", value);
+            return this;
+        }
     }
 
     /** {@code sensors[]}. */
@@ -9408,6 +9432,128 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code water.ballasts[].command}. */
+    @Experimental
+    public static final class WaterBallastCommand {
+
+        private final Map<String, Object> values;
+
+        private WaterBallastCommand(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code water.ballasts[].command.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterBallastCommand offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code water.ballasts[].command.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterBallastCommand scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code water.ballasts[].command.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterBallastCommand source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code water.ballasts[]}. */
+    @Experimental
+    public static final class WaterBallast {
+
+        private final Map<String, Object> values;
+
+        private WaterBallast(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code water.ballasts[].capacity} : plus de 0 ; au plus 1000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterBallast capacity(double value) {
+            values.put("capacity", value);
+            return this;
+        }
+
+        /**
+         * {@code water.ballasts[].command}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterBallast command(Consumer<WaterBallastCommand> config) {
+            Map<String, Object> nested = object(values, "command");
+            Objects.requireNonNull(config, "config").accept(new WaterBallastCommand(nested));
+            return this;
+        }
+
+        /**
+         * {@code water.ballasts[].name} : déclare un nom (ballast).
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterBallast name(String value) {
+            values.put("name", Objects.requireNonNull(value, "name"));
+            return this;
+        }
+
+        /**
+         * {@code water.ballasts[].node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterBallast node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code water.ballasts[].rate} : plus de 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterBallast rate(double value) {
+            values.put("rate", value);
+            return this;
+        }
+
+        /**
+         * {@code water.ballasts[].size} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public WaterBallast size(double... items) {
+            values.put("size", doubles(items));
+            return this;
+        }
+    }
+
     /** {@code water.drag}. */
     @Experimental
     public static final class WaterDrag {
@@ -9504,6 +9650,40 @@ public final class DefinitionBuilder {
 
         private Water(Map<String, Object> values) {
             this.values = values;
+        }
+
+        /**
+         * {@code water.ballasts} : au plus 16 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param node le champ obligatoire {@code node}
+         * @param capacity le champ obligatoire {@code capacity}
+         * @param rate le champ obligatoire {@code rate}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public Water ballast(String name, String node, double capacity, double rate, Consumer<WaterBallast> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", Objects.requireNonNull(name, "name"));
+            item.put("node", Objects.requireNonNull(node, "node"));
+            item.put("capacity", capacity);
+            item.put("rate", rate);
+            Objects.requireNonNull(config, "config").accept(new WaterBallast(item));
+            list(values, "ballasts").add(item);
+            return this;
+        }
+
+        /**
+         * {@code water.ballasts} : au plus 16 éléments.
+         *
+         * @param name le champ obligatoire {@code name}
+         * @param node le champ obligatoire {@code node}
+         * @param capacity le champ obligatoire {@code capacity}
+         * @param rate le champ obligatoire {@code rate}
+         * @return ce réglage, pour enchaîner
+         */
+        public Water ballast(String name, String node, double capacity, double rate) {
+            return ballast(name, node, capacity, rate, item -> { });
         }
 
         /**

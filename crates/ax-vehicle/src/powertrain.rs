@@ -242,7 +242,8 @@ pub fn step_with_shaft(
                 (*engine_speed + (torque - clutch_torque) * h / engine_inertia).clamp(floor, max);
         }
         let mut output = clutch_torque * ratio * efficiency;
-        let micro = electric.then(|| motors.micro_step(desc, command, wheels, carrier, h));
+        let micro =
+            electric.then(|| motors.micro_step(desc, command, wheels, carrier, free_shaft, h));
         if let Some(micro) = &micro {
             output += micro.shaft;
         }

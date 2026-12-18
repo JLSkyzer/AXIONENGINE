@@ -5632,3 +5632,72 @@ fn t509_une_helice_hors_bornes_ou_hors_rang_est_refusee() {
         Some(2)
     );
 }
+
+// --- ADR-213 D4, tranche 4 : un moteur électrique mène l'arbre des hélices d'un véhicule sans roue. ---
+
+/// Un véhicule sans roue, sans moteur à combustion : un moteur électrique couplé à la boîte (directe) mène le
+/// ventilateur par l'arbre, sur la réserve de rang 0 (kWh).
+fn electrique_a_ventilateur(capacite: f32) -> VehicleDesc {
+    let mut d = sans_roue(vec![ventilateur()]);
+    d.flags = vehicle_flags::POWERTRAIN | vehicle_flags::NO_ENGINE;
+    d.transmission.kind = transmission_kind::DIRECT;
+    d.transmission.final_drive = 1.0;
+    d.transmission.efficiency = 0.95;
+    d.torque_curve.clear();
+    d.gears.clear();
+    d.energy = EnergyDesc {
+        capacities: [capacite, 0.0, 0.0, 0.0],
+        ..EnergyDesc::NONE
+    };
+    d.motors = vec![MotorDesc {
+        store: 0,
+        coupling: motor_coupling::TRANSMISSION,
+        wheels: 0,
+        max_rpm: 6000.0,
+        efficiency: 0.9,
+        ratio: 0.0,
+        regen_lift_off: 0.0,
+        regen_brake: 0.0,
+        regen_efficiency: 0.7,
+        torque_curve: vec![[0.0, 150.0], [6000.0, 150.0]],
+    }];
+    d
+}
+
+#[test]
+fn t512_un_moteur_electrique_mene_l_arbre_d_un_vehicule_sans_roue() {
+    let mut world = monde();
+    let v = poser_sans_roue(&mut world, electrique_a_ventilateur(10.0), 0.02);
+    conduire(&mut world, moteur_autorise(VehicleInput::NONE));
+    avancer(&mut world, 0.5);
+    conduire(&mut world, moteur_autorise(entree(1.0, 0.0, 0.0)));
+    avancer(&mut world, 8.0);
+    let snapshot = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+    assert!(
+        snapshot.shaft_speed > 100.0,
+        "le moteur fait tourner l'arbre : {} rad/s",
+        snapshot.shaft_speed
+    );
+    let poussee = world.thruster_reports()[0].thrust;
+    assert!(poussee > 1000.0, "le ventilateur pousse : {poussee} N");
+    assert!(
+        snapshot.energy.stores[0] < 10.0,
+        "la réserve se vide : {}",
+        snapshot.energy.stores[0]
+    );
+    assert!(
+        vers_l_avant(&world, v) > 1.0,
+        "il avance : {} m/s",
+        vers_l_avant(&world, v)
+    );
+    // Moteur non autorisé, rien ne tourne : c'est bien lui qui mène l'arbre.
+    let mut world = monde();
+    let v = poser_sans_roue(&mut world, electrique_a_ventilateur(10.0), 0.02);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 4.0);
+    assert_eq!(world.thruster_reports()[0].thrust, 0.0);
+    assert!(
+        vers_l_avant(&world, v).abs() < 0.05,
+        "sans moteur, il reste"
+    );
+}

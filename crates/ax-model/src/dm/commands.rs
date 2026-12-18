@@ -172,9 +172,9 @@ impl SetLoads {
     pub const BYTES: usize = 12;
 }
 
-/// Le plus d'entrées d'un `SET_LOADS` : seize charges par assembly (ADR-217 D7). Un flux qui en annonce plus est
-/// refusé, avant toute allocation (R-901).
-pub const MAX_LOAD_ENTRIES: u16 = 16;
+/// Le plus d'entrées d'un `SET_LOADS` : seize charges et seize ballasts par assembly (ADR-217 D7, ADR-213 D6). Un flux
+/// qui en annonce plus est refusé, avant toute allocation (R-901).
+pub const MAX_LOAD_ENTRIES: u16 = 32;
 
 /// La plus grande masse d'une charge, en kg : la borne de la masse d'une assembly (`physics.mass`, 23.4).
 pub const MAX_LOAD_MASS: f32 = 1.0e6;

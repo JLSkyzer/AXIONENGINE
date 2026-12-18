@@ -1235,8 +1235,8 @@ public final class ClientPrediction {
                 .withGazes(predictedGazes(input))
                 .withParameters(() -> dev.axion.render.ProceduralTracks.ParameterValues.of(
                         vehicle.predictedParameters(values)))
-                .withMotion(() -> predictedMotion().withEnvironment(vehicle.environmentHere(), stepServerTick)
-                        .withLoads(vehicle.announcedLoadMasses()),
+                .withMotion(() -> vehicle.withWater(predictedMotion().withEnvironment(vehicle.environmentHere(),
+                        stepServerTick).withLoads(vehicle.announcedLoadMasses())),
                         resultBefore != null ? java.util.Map.of() : vehicle.receivedReadings());
     }
 

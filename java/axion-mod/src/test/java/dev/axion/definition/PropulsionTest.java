@@ -68,6 +68,24 @@ class PropulsionTest {
     }
 
     @Test
+    @DisplayName("ADR-213 D4 : au schéma 18, un moteur électrique couplé à la boîte mène l'arbre d'un véhicule sans roue")
+    void moteurElectriqueALArbre() throws DefinitionException {
+        String pile = "\"energy\": {\"stores\": [{\"name\": \"pile\", \"capacity\": 50}]}";
+        String moteur = "\"powertrain\": {\"electric_motors\": [{\"name\": \"m\", \"store\": \"pile\","
+                + " \"torque_curve\": [[0, 100]], \"max_rpm\": 9000%s}]}";
+        String dixHuit = luge(pile + ", " + moteur.formatted("") + ", " + VARIABLE + ", " + propulsion(HELICE))
+                .replace("\"schema\": 12", "\"schema\": 18");
+        lire(dixHuit);
+        // Couplé à des roues qu'il n'a pas : refusé, nommé.
+        assertEquals("$.powertrain.electric_motors[0].coupling.wheels[0]", refus(luge(pile + ", "
+                + moteur.formatted(", \"coupling\": {\"wheels\": [\"x\"], \"ratio\": 2}") + ", " + VARIABLE + ", "
+                + propulsion(HELICE)).replace("\"schema\": 12", "\"schema\": 18")));
+        // Sans propulseur mené par l'arbre, il ne mène rien : refusé.
+        assertEquals("$.powertrain", refus(luge(pile + ", " + moteur.formatted("") + ", "
+                + propulsion(TUYERE.replace("kerosene", "pile"))).replace("\"schema\": 12", "\"schema\": 18")));
+    }
+
+    @Test
     @DisplayName("ADR-204 D2 : ce que chaque entraînement admet est refusé et nommé, jamais ignoré")
     void entrainements() {
         assertEquals("$.propulsion.thrusters[0]", refus(luge(MOTEUR + ", " + VARIABLE + ", "

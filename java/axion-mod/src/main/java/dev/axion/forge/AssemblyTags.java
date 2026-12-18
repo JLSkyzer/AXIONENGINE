@@ -109,6 +109,9 @@ final class AssemblyTags {
      */
     static final String LOADS = "axion:loads";
 
+    /** Le niveau de chaque ballast, par nom (ADR-213 D7) ; clé facultative. */
+    static final String BALLASTS = "axion:ballasts";
+
     /**
      * Contrôleurs de véhicule attachés par l'API (ADR-167 D7, D9) : leurs identifiants, dans l'ordre de l'attache ;
      * absente sans eux.
@@ -757,6 +760,45 @@ final class AssemblyTags {
     }
 
     /**
+     * Écrit le niveau de chaque ballast, par nom (ADR-213 D7) ; sans aucun, la clé est retirée.
+     *
+     * @param stored les clés gardées
+     * @param levels le niveau de chaque ballast, de 0 à 1, par nom
+     */
+    static void putBallasts(CompoundTag stored, Map<String, Double> levels) {
+        if (levels.isEmpty()) {
+            stored.remove(BALLASTS);
+            return;
+        }
+        CompoundTag ballasts = new CompoundTag();
+        levels.forEach(ballasts::putDouble);
+        stored.put(BALLASTS, ballasts);
+    }
+
+    /**
+     * {@return le niveau gardé de chaque ballast, par nom ; vide sans {@code axion:ballasts}} Une valeur non finie est
+     * ignorée, une autre ramenée à [0, 1] : un NBT ne fait pas foi (obligation 3.13).
+     *
+     * @param stored les clés gardées
+     */
+    static Map<String, Double> ballasts(CompoundTag stored) {
+        Map<String, Double> saved = new java.util.TreeMap<>();
+        if (!stored.contains(BALLASTS, Tag.TAG_COMPOUND)) {
+            return saved;
+        }
+        CompoundTag ballasts = stored.getCompound(BALLASTS);
+        for (String name : ballasts.getAllKeys()) {
+            if (ballasts.contains(name, Tag.TAG_DOUBLE)) {
+                double value = ballasts.getDouble(name);
+                if (Double.isFinite(value)) {
+                    saved.put(name, Math.max(0.0, Math.min(1.0, value)));
+                }
+            }
+        }
+        return saved;
+    }
+
+    /**
      * Écrit le contenu des réserves, par nom (ADR-176 D3, ADR-182 D6) : au schéma 7, {@code fuel} et {@code battery}.
      *
      * @param stored les clés gardées
@@ -1107,6 +1149,10 @@ final class AssemblyTags {
         // ADR-217 D7, CAP-38 : une charge renommée garde sa masse.
         if (stored.contains(LOADS, Tag.TAG_COMPOUND)) {
             count += renameKeys(stored.getCompound(LOADS), migration.of("loads"));
+        }
+        // ADR-213 D7, CAP-38 : un ballast renommé garde son niveau.
+        if (stored.contains(BALLASTS, Tag.TAG_COMPOUND)) {
+            count += renameKeys(stored.getCompound(BALLASTS), migration.of("ballasts"));
         }
         count += renameField(stored, ATTACHMENTS, "socket", migration.of("sockets"));
         count += renameField(stored, PARAMETERS, "parameter", migration.of("parameters"));

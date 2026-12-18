@@ -97,6 +97,7 @@ pub const SINGULARS: &[(&str, &str)] = &[
     ("actions", "action"),
     ("animations", "animation"),
     ("axes", "axis"),
+    ("ballasts", "ballast"),
     ("bindings", "binding"),
     ("bodies", "body"),
     ("bogies", "bogie"),

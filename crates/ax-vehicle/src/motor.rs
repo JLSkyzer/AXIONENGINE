@@ -55,13 +55,15 @@ impl Motors {
     }
 
     /// Ce que les moteurs font à un micro-pas de `h` secondes : leur couple, et ce qu'ils tirent de leurs réserves.
-    /// `carrier` est la vitesse moyenne des roues motrices à la sortie de la boîte, en rad/s.
+    /// `carrier` est la vitesse moyenne des roues motrices à la sortie de la boîte, en rad/s ; avec `free_shaft`, celle de
+    /// l'arbre des propulseurs d'un véhicule sans roue motrice (ADR-213 D4), qu'un moteur couplé à la boîte mène.
     pub(crate) fn micro_step(
         &mut self,
         desc: &VehicleDesc,
         command: &DriveCommand,
         wheels: &[WheelDrive],
         carrier: f32,
+        free_shaft: bool,
         h: f32,
     ) -> MicroStep {
         let mut micro = MicroStep {
@@ -96,7 +98,8 @@ impl Motors {
                 }
             });
             let count = driven.clone().count() as f32;
-            if count == 0.0 {
+            // ADR-213 D4 : sans roue motrice, un moteur couplé à la boîte mène l'arbre des hélices ; il n'y récupère rien.
+            if count == 0.0 && !(transmitted && free_shaft) {
                 continue;
             }
             if command.throttle > 0.0 {

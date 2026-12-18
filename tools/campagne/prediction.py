@@ -64,6 +64,10 @@ plus de T-415 et T-416, le verdict FORCES dit que le client qui prédit calcule 
 Avec --moto (ADR-215, tranche 3), le véhicule est la moto d'exemple, un deux-roues qui tient par son équilibre déclaré :
 le pilote part, vire et se penche dans le monde prédit comme au serveur ; T-415 et T-416 s'y jugent comme ailleurs.
 
+Avec --canot ou --sous-marin (ADR-213, tranche 5), le véhicule est le canot ou le sous-marin d'exemple, sur un canal de
+quatre blocs d'eau, l'obstacle garé de côté : il flotte et avance à l'hélice dans le monde prédit comme au serveur ; T-415
+et T-416 s'y jugent comme ailleurs. L'eau entre dans le monde prédit par les tuiles du client.
+
 Avec --remorque, un véhicule en tire un autre à la corde — avec --luge, une luge tire une luge (ADR-204, CAP-37) — et le
 verdict ENSEMBLE dit que le monde prédit a porté les deux.
 
@@ -143,7 +147,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           tp: bool = False, echelle: float = 0.0, passager: str = "", observateur: bool = False,
           couplage: bool = False, luge: bool = False, forces: bool = False,
           remorque: bool = False, loin: int = 0, longue: int = 0, eloigne: bool = False,
-          levier: bool = False, souris: bool = False, moto: bool = False) -> dict[str, str]:
+          levier: bool = False, souris: bool = False, moto: bool = False, eau: str = "") -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -154,6 +158,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         pose = "axion:test/luge_attelee" if remorque else "axion:example/jet_sled"
     elif moto:
         pose = "axion:example/moto"
+    elif eau:
+        pose = {"canot": "axion:example/canoe", "sous_marin": "axion:example/submarine"}[eau]
     elif remorque:
         pose = "axion:test/remorqueuse"
     vehicule = pose.rsplit("/", 1)[-1]
@@ -185,8 +191,11 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     environnement.pop("AXION_ESSAI_SOL_MIXTE", None)
     if sol_mixte:
         environnement["AXION_ESSAI_SOL_MIXTE"] = "1"
-    for variable in ("AXION_ESSAI_SIEGE", "AXION_ESSAI_GLACE", "AXION_ESSAI_REMORQUE_DEFINITION"):
+    for variable in ("AXION_ESSAI_SIEGE", "AXION_ESSAI_GLACE", "AXION_ESSAI_REMORQUE_DEFINITION", "AXION_ESSAI_EAU"):
         environnement.pop(variable, None)
+    if eau:
+        environnement["AXION_ESSAI_SIEGE"] = "pilote"
+        environnement["AXION_ESSAI_EAU"] = "1"
     if luge:
         environnement["AXION_ESSAI_SIEGE"] = "pilote"
         environnement["AXION_ESSAI_GLACE"] = "1"
@@ -348,6 +357,10 @@ def main() -> int:
                         help="la luge à réaction d'exemple, sans roue, sur une piste de glace (ADR-204)")
     parser.add_argument("--moto", action="store_true",
                         help="la moto d'exemple, un deux-roues tenu par son équilibre (ADR-215)")
+    parser.add_argument("--canot", action="store_const", const="canot", default="", dest="eau",
+                        help="le canot d'exemple sur un canal d'eau (ADR-213, tranche 5)")
+    parser.add_argument("--sous-marin", action="store_const", const="sous_marin", dest="eau",
+                        help="le sous-marin d'exemple sur un canal d'eau (ADR-213, tranche 5)")
     parser.add_argument("--forces", action="store_true",
                         help="un contrôleur pousse le véhicule de côté ; T-415, T-416 et le verdict FORCES (ADR-204 D7)")
     parser.add_argument("--remorque", action="store_true",
@@ -376,7 +389,7 @@ def main() -> int:
                              arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
                              arguments.observateur, arguments.couplage, arguments.luge, arguments.forces,
                              arguments.remorque, arguments.loin, arguments.longue, arguments.eloigne, arguments.levier,
-                             arguments.souris, arguments.moto)
+                             arguments.souris, arguments.moto, arguments.eau)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}")
             echecs += 1

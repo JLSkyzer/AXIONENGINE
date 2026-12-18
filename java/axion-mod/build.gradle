@@ -406,6 +406,18 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmSousMarin {
+            // ADR-213 tranche 4 : les ballasts et le siege etanche (FilmDuSousMarin) : le sous-marin d'exemple plonge,
+            // avance entre deux eaux et remonte.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-sous-marin')
+            property 'axion.film', 'sous_marin'
+            property 'axion.souris.libre', 'true'
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmEchelleInstance {
             // ADR-189 : l'echelle d'une instance (FilmDeLEchelleVivante) : un buggy qui change d'echelle sous les yeux.
             parent minecraft.runs.client

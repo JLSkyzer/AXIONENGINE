@@ -492,6 +492,39 @@ sans flotteur), et `damping` vaut pour chacun. `water.drag.side`, `water.drag.ve
 `water.drag.forward` et `water.damping` sont des paramètres de l'instance (ADR-167) quand la
 definition les déclare. L'exemple `axion:example/raft` en est un.
 
+**Les ballasts** (`water.ballasts`, schéma 18, ADR-213 D6) font plonger, remonter et pencher :
+
+```json
+"water": { "ballasts": [
+  { "name": "avant", "node": "caisse_avant", "capacity": 1.2, "rate": 0.08,
+    "size": [1.0, 0.6, 2.0], "command": { "source": "var.ballast_avant" } }
+] }
+```
+
+| Clé | Ce qu'elle dit |
+|---|---|
+| `capacity` | le volume de la caisse, en m³, de 0 (exclu) à 1 000 |
+| `rate` | la vitesse à laquelle elle se remplit et se vide, en parts de sa capacité par seconde, jusqu'à 100 |
+| `size` | les côtés de la caisse, au node ; sans, un cube de sa capacité |
+| `command` | la source qui dit le niveau voulu, de 0 à 1 (`scale` et `offset` comme pour une charge) ; une variable lue ici est répliquée |
+
+Seize ballasts au plus, chacun nommé. À chaque tick du serveur, le niveau suit sa commande au plus
+à `rate`, et l'eau embarquée — niveau × capacité × densité du fluide où est l'assembly, celle de
+l'eau hors de tout fluide — pèse sur le corps du node, comme une charge portée centrée au node :
+sa masse, son centre de masse et son inertie changent. Plus lourd que l'eau qu'il déplace, un
+corps plonge ; vidé, il remonte ; un ballast plus plein que l'autre le penche. La tenue de
+profondeur n'est pas un automatisme : un contrôleur lit `body.depth` et écrit la variable. Les
+joueurs reçoivent le niveau et la masse de chaque ballast : leur monde prédit pèse la même eau.
+Le niveau se sauve par nom (`axion:ballasts`), et `migrations[].rename.ballasts` le porte. Le
+sous-marin d'exemple `axion:example/submarine` en a deux.
+
+**Ce que l'eau dit d'une assembly** se lit en source (pistes, jauges, `Assembly.source`) :
+`body.depth`, la hauteur d'eau au-dessus de l'origine du corps, en blocs ; `body.fluid_density`,
+la masse volumique du fluide où elle est (0 hors fluide) ; toutes deux lues des blocs du niveau,
+au serveur comme au client, et aussi pour un corps nommé (`body.<corps>.depth`) ;
+`ballast.<nom>.level`, de 0 à 1 ; `thruster.<nom>.immersion`, la part immergée du disque d'un
+propulseur.
+
 Chaque fluide porte **sa densité** (ADR-213 D3) ; deux fluides d'une même section ne se
 mélangent pas. Sans réglage, c'est celle que son type déclare : 1 000 kg/m³ pour l'eau, 3 000
 pour la lave. Trois sources la règlent, par type de fluide (`minecraft:water` pour l'eau calme

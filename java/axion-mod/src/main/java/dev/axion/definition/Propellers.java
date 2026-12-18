@@ -76,6 +76,58 @@ public final class Propellers {
         return flat;
     }
 
+    /**
+     * {@return la part immergée du disque de chaque propulseur, dans l'ordre de {@code propulsion.thrusters} (ADR-213
+     * D7) : celle d'un segment vertical de son {@code diameter} à son node, 1 ou 0 sans diamètre ; {@code NaN} quand
+     * la pose de son corps n'est pas connue}
+     *
+     * @param root la definition compilée
+     * @param mounts le node de chaque propulseur dans son corps ({@link #mounts}), {@code null} sans corps
+     * @param bodies le corps de chaque rang
+     * @param probe le fluide du niveau
+     */
+    public static float[] immersions(JsonObject root, List<Loads.Mount> mounts,
+            java.util.function.IntFunction<dev.axion.render.Motion.Body> bodies,
+            dev.axion.render.Motion.FluidProbe probe) {
+        List<JsonObject> thrusters = Thrusters.declared(root);
+        float[] parts = new float[thrusters.size()];
+        for (int rank = 0; rank < parts.length; rank++) {
+            Loads.Mount mount = rank < mounts.size() ? mounts.get(rank) : null;
+            double[] at = mount == null ? null
+                    : dev.axion.render.Motion.pointOf(bodies.apply(mount.body()), mount.translation());
+            parts[rank] = at == null || probe == null ? Float.NaN
+                    : (float) probe.immersion(at[0], at[1], at[2], number(thrusters.get(rank), "diameter"));
+        }
+        return parts;
+    }
+
+    /**
+     * {@return le node de chaque propulseur dans son corps, dans l'ordre de la definition ; {@code null} pour un
+     * propulseur dont le node n'a pas de corps}
+     *
+     * @param root la definition compilée
+     * @param nodes le node que le natif a résolu pour chaque référence de {@link DefinitionChecker#assetReferences}
+     * @param anatomy les nodes de l'asset, avec leur corps et leur pose
+     */
+    public static List<Loads.Mount> mounts(JsonObject root, int[] nodes, dev.axion.asset.Anatomy anatomy) {
+        int count = Thrusters.declared(root).size();
+        if (count == 0) {
+            return List.of();
+        }
+        java.util.Map<String, Integer> byPath = new java.util.HashMap<>();
+        List<DefinitionChecker.AssetReference> references = DefinitionChecker.assetReferences(root);
+        for (int rank = 0; rank < references.size() && rank < nodes.length; rank++) {
+            byPath.put(references.get(rank).path(), nodes[rank]);
+        }
+        List<Loads.Mount> mounts = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            Integer node = byPath.get("$.propulsion.thrusters[" + i + "].node");
+            int body = node == null || node < 0 || node >= anatomy.size() ? -1 : anatomy.body(node);
+            mounts.add(body < 0 ? null : new Loads.Mount(body, anatomy.translation(node), anatomy.rotation(node)));
+        }
+        return java.util.Collections.unmodifiableList(mounts);
+    }
+
     private static float number(JsonObject thruster, String field) {
         return thruster.get(field) instanceof JsonPrimitive value ? value.getAsFloat() : 0f;
     }

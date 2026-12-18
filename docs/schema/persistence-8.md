@@ -42,6 +42,7 @@ axion:energy  compound  contenu de chaque réserve d'énergie, par nom (ADR-176 
 axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), absente si aucun pneu n'est usé
 axion:thrusters compound niveau suivi de chaque propulseur direct, par nom (ADR-204 D8), absente sans propulseur
 axion:loads   compound  masse que l'API tient sur chaque charge portée, en kg, par nom (ADR-217 D7), absente sans elle
+axion:ballasts compound niveau de chaque ballast, de 0 à 1, par nom (ADR-213 D7), absente sans ballast
 axion:nodes   compound  état de chaque node changé, par nom (ADR-174 D3), absente sans lui
 axion:scale   double    facteur d'échelle de l'instance (ADR-189 D4), de 0,1 à 10, absente : 1
 axion:scale_cause string  qui a demandé ce facteur (ADR-201 D3), espace:chemin, absente tant que personne ne l'a changé
@@ -88,6 +89,14 @@ charge que sa source commande n'y est pas, sa source la redonne. Écrite tant qu
 d'une charge que la definition ne déclare plus reste. Une valeur négative ou non finie ne se lit pas ; une valeur au-delà
 de `max_mass` pèse `max_mass`. Un renommage `loads` des `migrations` la suit. Clé optionnelle du schéma 8 : un lecteur
 d'avant la garde, la réécrit et l'ignore (R-1710) — l'assembly y perd alors le poids de sa charge.
+
+### `axion:ballasts`
+
+Le niveau de chaque ballast (ADR-213 D7), un `double` de 0 à 1 par nom de ballast. Relu, il est reposé avant le premier pas
+de l'assembly : un sous-marin relu garde sa flottabilité, puis le niveau suit de nouveau sa commande. Celui d'un ballast
+que la definition ne déclare plus reste. Une valeur non finie ne se lit pas ; une autre est ramenée à [0, 1]. Un
+renommage `ballasts` des `migrations` la suit. Clé optionnelle du schéma 8 : un lecteur d'avant la garde, la réécrit et
+l'ignore (R-1710) — l'assembly y repart ballasts vides.
 
 ### `axion:scale`
 

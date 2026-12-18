@@ -28,7 +28,7 @@ public final class ExemplesGameTests {
     private static final List<String> EXEMPLES = List.of("axion:example/barrier", "axion:example/biped",
             "axion:example/buggy", "axion:example/canoe", "axion:example/control_post", "axion:example/crate",
             "axion:example/flag", "axion:example/gearbox", "axion:example/jet_sled", "axion:example/moto",
-            "axion:example/quadruped", "axion:example/raft", "axion:example/winch_rope");
+            "axion:example/quadruped", "axion:example/raft", "axion:example/submarine", "axion:example/winch_rope");
 
     private ExemplesGameTests() {}
 
@@ -145,16 +145,106 @@ public final class ExemplesGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * T-513 (ADR-213, tranche 4) : le sous-marin d'exemple, par les gestes du joueur. Il flotte, kiosque hors de l'eau ; le
+     * pilote monte au clic et tient les commandes qui remplissent ses deux ballasts : il plonge. Sous l'eau, son passager —
+     * un cochon, que Minecraft fait respirer comme tout mob — ne perd pas d'air au siège étanche. Le pilote tient celles
+     * qui les vident : il remonte. En surface, l'accélérateur mène l'hélice par le moteur électrique.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 4000)
+    public static void adr213_leSousMarinPlongeEtRemonte(GameTestHelper helper) {
+        bassin(helper, 16);
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, 16.0, 8.0));
+        AxionEntity sousMarin = AssembliesDeTest.poser(helper, "axion:example/submarine", new Vec3(8.0, 16.2, 8.0),
+                new float[] {0f, 0f, 0f, 1f});
+        Assembly api = AxionApi.get().assemblies().byEntity(sousMarin).orElseThrow();
+        ServerPlayer joueur = SiegesGameTests.joueur(helper, "sous_marin");
+        net.minecraft.world.entity.animal.Pig cochon = helper.spawn(net.minecraft.world.entity.EntityType.PIG,
+                new Vec3(8.0, 18.0, 11.0));
+        int remplir = 0b0101;
+        int vider = 0b1010;
+        dev.axion.seat.VehicleInput[] tenue = {null};
+        helper.onEachTick(() -> {
+            if (tenue[0] != null && joueur.getVehicle() == sousMarin) {
+                helper.assertTrue(sousMarin.receiveInput(joueur, 0, tenue[0]) == null, "l'entrée est reçue");
+            }
+        });
+        int[] sousLEau = {0};
+        double[] surface = new double[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(sousMarin.hasPhysicalBounds() && sousMarin.seatingKnown(),
+                        "le sous-marin est simulé"))
+                .thenIdle(200)
+                .thenExecute(() -> {
+                    surface[0] = api.source("body.depth");
+                    helper.assertTrue(surface[0] > 0.8 && surface[0] < 1.4,
+                            "à vide, il flotte, la coque dans l'eau et le kiosque dehors : profondeur " + surface[0]);
+                    helper.assertTrue(api.source("body.fluid_density") == 1000.0,
+                            "l'eau : " + api.source("body.fluid_density"));
+                    helper.assertTrue(api.source("ballast.avant.level") == 0.0, "ballasts vides");
+                    InteractionResult resultat = SiegesGameTests.cliquer(sousMarin, joueur, 0f, 1.4f, -0.4f);
+                    helper.assertTrue(resultat == InteractionResult.CONSUME, "le clic n'assoit pas : " + resultat);
+                    helper.assertTrue(joueur.getVehicle() == sousMarin && sousMarin.drivenBy(joueur), "au siège pilote");
+                    helper.assertTrue(cochon.startRiding(sousMarin, true) && sousMarin.seatOf(cochon) == 1,
+                            "le cochon au siège passager : " + sousMarin.seatOf(cochon));
+                    tenue[0] = new dev.axion.seat.VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, remplir);
+                })
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(api.source("ballast.avant.level") == 1.0
+                            && api.source("ballast.arriere.level") == 1.0,
+                            "les ballasts se remplissent : " + api.source("ballast.avant.level"));
+                    helper.assertTrue(api.source("body.depth") > surface[0] + 4.0,
+                            "il plonge : profondeur " + api.source("body.depth"));
+                })
+                .thenExecute(() -> tenue[0] = dev.axion.seat.VehicleInput.NONE)
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(cochon.getVehicle() == sousMarin, "le cochon reste assis");
+                    helper.assertTrue(cochon.isEyeInFluidType(net.minecraftforge.common.ForgeMod.WATER_TYPE.get()),
+                            "le cochon a la tête sous l'eau");
+                    helper.assertTrue(cochon.getAirSupply() >= cochon.getMaxAirSupply() - 1,
+                            "au siège étanche, il respire : air " + cochon.getAirSupply());
+                    sousLEau[0]++;
+                    helper.assertTrue(sousLEau[0] > 400, "400 ticks sous l'eau, où l'air d'un mob s'épuise en 300");
+                })
+                .thenExecute(() -> tenue[0] = new dev.axion.seat.VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, vider))
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(api.source("ballast.avant.level") == 0.0, "les ballasts se vident");
+                    helper.assertTrue(api.source("body.depth") < surface[0] + 0.3,
+                            "il remonte : profondeur " + api.source("body.depth"));
+                })
+                .thenExecute(() -> tenue[0] = new dev.axion.seat.VehicleInput(1f, 0f, 0f, 0f, 0f, (byte) 0, 0))
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(api.source("thruster.helice.immersion") > 0.9,
+                            "l'hélice est dans l'eau : " + api.source("thruster.helice.immersion"));
+                    helper.assertTrue(api.source("thruster.helice.thrust") > 200,
+                            "le moteur électrique mène l'hélice : " + api.source("thruster.helice.thrust"));
+                })
+                .thenExecute(() -> {
+                    tenue[0] = null;
+                    joueur.stopRiding();
+                    cochon.stopRiding();
+                })
+                .thenSucceed();
+    }
+
     /** Un bassin de 12 × 12 blocs, trois de profondeur, dans des parois de verre : sa surface vers y = 5. */
     private static void bassin(GameTestHelper helper) {
+        bassin(helper, 4);
+    }
+
+    /**
+     * Un bassin de 12 × 12 blocs dans des parois de verre, son eau de y = 2 à {@code haut} : sa surface vers
+     * {@code haut + 1}.
+     */
+    private static void bassin(GameTestHelper helper, int haut) {
         for (int x = 1; x <= 14; x++) {
             for (int z = 1; z <= 14; z++) {
                 boolean paroi = x == 1 || x == 14 || z == 1 || z == 14;
-                for (int y = 2; y <= 5; y++) {
+                for (int y = 2; y <= haut + 1; y++) {
                     if (paroi) {
                         helper.setBlock(new net.minecraft.core.BlockPos(x, y, z),
                                 net.minecraft.world.level.block.Blocks.GLASS);
-                    } else if (y <= 4) {
+                    } else if (y <= haut) {
                         helper.setBlock(new net.minecraft.core.BlockPos(x, y, z),
                                 net.minecraft.world.level.block.Blocks.WATER);
                     }
@@ -477,7 +567,8 @@ public final class ExemplesGameTests {
                     var serveur = helper.getLevel().getServer();
                     int sources = serveur.getCommands().performPrefixedCommand(serveur.createCommandSourceStack(),
                             "axion sources " + luges[1].getUUID() + " thruster.");
-                    helper.assertTrue(sources == 4, "D10 : les quatre sources de ses propulseurs : " + sources);
+                    helper.assertTrue(sources == 6, "D10 : les six sources de ses propulseurs (ADR-213 D7 : l'immersion) : "
+                            + sources);
                     fiche.vehicle().orElseThrow().drive(dev.axion.api.vehicle.DriverInput.NONE);
                     reglee.vehicle().orElseThrow().drive(dev.axion.api.vehicle.DriverInput.NONE);
                 })

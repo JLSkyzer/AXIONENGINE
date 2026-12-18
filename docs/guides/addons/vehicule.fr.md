@@ -246,6 +246,17 @@ amphibie). `command` y est le pas, de 0 à 1.
 Un hydrojet ou un propulseur d'étrave est un propulseur `direct` à l'eau. Le canot d'exemple `axion:example/canoe` a une
 hélice sous sa coque et un propulseur de lacet, tous deux à l'eau : posé à sec, plein gaz, il ne bouge pas.
 
+**Un moteur électrique à l'arbre** (schéma 18, ADR-213 D4). Sur un véhicule sans roue qui a un propulseur `shaft`, un
+moteur électrique déclaré sans `coupling` — couplé à la boîte — mène l'arbre, comme un moteur à combustion ; il tire sa
+réserve et ne récupère rien. Couplé à des roues que le véhicule n'a pas, il est refusé. Le sous-marin d'exemple
+`axion:example/submarine` mène ainsi son hélice.
+
+**Un siège étanche.** `"sealed": true` sur un siège (schéma 18, ADR-213 D8) : son occupant, joueur ou mob, respire sous
+l'eau et y reprend son air. La vue sous l'eau reste celle de Minecraft.
+
+**La part immergée d'un propulseur** se lit par la source `thruster.<nom>.immersion`, de 0 à 1 : celle de son disque, au
+node, lue des blocs du niveau.
+
 **Par instance.** `thruster.<nom>.max_thrust` est un paramètre ([Régler un véhicule](regler.md)), en newtons.
 **Sources.** `thruster.<nom>.thrust` (newtons, négative en poussée inverse) et `thruster.<nom>.ratio` (de 0 à 1) se lisent
 dans une piste, une jauge, `Assembly.source` et `VehicleView.source`. La luge d'exemple `axion:example/jet_sled` en fait

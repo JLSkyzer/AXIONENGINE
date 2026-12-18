@@ -561,6 +561,25 @@ class PersistedStateTest {
     }
 
     @Test
+    @DisplayName("ADR-213 D7, CAP-38 : le niveau de chaque ballast se garde par nom, borné ; un ballast renommé le garde")
+    void ballasts() {
+        CompoundTag stored = new CompoundTag();
+        AssemblyTags.putBallasts(stored, java.util.Map.of("avant", 0.75, "arriere", 0.25));
+        stored.getCompound("axion:ballasts").putDouble("trop", 4.0);
+        stored.getCompound("axion:ballasts").putDouble("nan", Double.NaN);
+        assertEquals(java.util.Map.of("avant", 0.75, "arriere", 0.25, "trop", 1.0), AssemblyTags.ballasts(stored));
+        stored.putInt("axion:rev", 1);
+        dev.axion.definition.Revisions revisions = dev.axion.definition.Revisions.of(
+                com.google.gson.JsonParser.parseString("{\"schema\": 18, \"revision\": 2, \"migrations\": ["
+                        + "{\"from\": 1, \"rename\": {\"ballasts\": {\"avant\": \"proue\"}}}]}").getAsJsonObject());
+        AssemblyTags.evolve(stored, revisions, "sha", 1L, note -> {});
+        assertEquals(0.75, AssemblyTags.ballasts(stored).get("proue"));
+        assertFalse(AssemblyTags.ballasts(stored).containsKey("avant"));
+        AssemblyTags.putBallasts(stored, java.util.Map.of());
+        assertFalse(stored.contains("axion:ballasts"), "sans ballast, rien n'est écrit");
+    }
+
+    @Test
     @DisplayName("ADR-204 D8, CAP-38 : un propulseur renommé garde son niveau et le réglage de sa poussée, deux noms"
             + " s'échangent, un renommage de paramètre déclaré l'emporte")
     void migrationDUnPropulseur() {

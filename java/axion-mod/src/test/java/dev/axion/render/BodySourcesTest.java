@@ -226,7 +226,7 @@ class BodySourcesTest {
                 assertTrue(!envoyees.contains(nom) && List.of("on_ground", "in_fluid", "immersion", "linear_speed",
                         "angular_speed", "vertical_speed", "position", "velocity", "force", "torque", "airspeed",
                         "angle_of_attack", "sideslip", "wind_x", "wind_y", "wind_z", "wind_speed", "air_density",
-                        "air_temperature").contains(nom.substring(nom.lastIndexOf('.') + 1)),
+                        "air_temperature", "depth", "fluid_density").contains(nom.substring(nom.lastIndexOf('.') + 1)),
                         "inconnu chez le passager : " + nom);
                 continue;
             }

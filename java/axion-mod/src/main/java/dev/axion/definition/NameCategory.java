@@ -68,6 +68,8 @@ enum NameCategory {
     TRACK("chenille", true),
     /** Charge portée, {@code loads[].name} (schéma 17, ADR-217 D7). */
     LOAD("charge", true),
+    /** Ballast, {@code water.ballasts[].name} (schéma 18, ADR-213 D6). */
+    BALLAST("ballast", true),
     /** Node de l'asset. */
     NODE("node", false),
     /** Node de l'asset qui porte le rôle {@code socket} (ADR-171 D2) : le natif l'exige à la résolution. */

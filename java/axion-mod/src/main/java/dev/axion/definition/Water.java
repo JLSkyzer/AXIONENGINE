@@ -62,6 +62,40 @@ public final class Water {
         }
     }
 
+    /**
+     * L'air qu'un occupant d'un siège étanche gagne à chaque tick (ADR-213 D8), en plus du tick de Minecraft qui lui en
+     * retire un sous l'eau : il se recharge comme hors de l'eau, de quatre par tick.
+     */
+    public static final int SEALED_AIR_PER_TICK = 5;
+
+    /**
+     * {@return pour chaque siège, dans l'ordre de {@code seats}, vrai s'il est étanche ({@code sealed}, ADR-213 D8)}
+     *
+     * @param root la definition
+     */
+    public static boolean[] sealedSeats(JsonObject root) {
+        if (!(root.get("seats") instanceof JsonArray seats)) {
+            return new boolean[0];
+        }
+        boolean[] sealed = new boolean[seats.size()];
+        for (int rank = 0; rank < sealed.length; rank++) {
+            sealed[rank] = seats.get(rank) instanceof JsonObject seat && seat.get("sealed") instanceof JsonPrimitive flag
+                    && flag.isBoolean() && flag.getAsBoolean();
+        }
+        return sealed;
+    }
+
+    /**
+     * {@return l'air d'un occupant de siège étanche après ce tick, posé avant que Minecraft ne lui en retire un sous l'eau}
+     * Au plus son maximum : il ne se noie jamais, et se recharge.
+     *
+     * @param air son air
+     * @param max son air maximal
+     */
+    public static int sealedAir(int air, int max) {
+        return Math.min(max, Math.max(air, 0) + SEALED_AIR_PER_TICK);
+    }
+
     /** {@return vrai si la definition déclare un bloc {@code water}} */
     public static boolean declared(JsonObject root) {
         return root.get("water") instanceof JsonObject;

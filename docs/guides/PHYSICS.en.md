@@ -490,6 +490,39 @@ applies to each. `water.drag.side`, `water.drag.vertical`, `water.drag.forward` 
 `water.damping` are instance parameters (ADR-167) when the definition declares them. The example
 `axion:example/raft` is one.
 
+**Ballasts** (`water.ballasts`, schema 18, ADR-213 D6) make a body dive, surface and trim:
+
+```json
+"water": { "ballasts": [
+  { "name": "avant", "node": "caisse_avant", "capacity": 1.2, "rate": 0.08,
+    "size": [1.0, 0.6, 2.0], "command": { "source": "var.ballast_avant" } }
+] }
+```
+
+| Key | What it says |
+|---|---|
+| `capacity` | the tank's volume, in m³, from 0 (excluded) to 1,000 |
+| `rate` | how fast it fills and empties, in parts of its capacity per second, up to 100 |
+| `size` | the tank's sides, at the node; without it, a cube of its capacity |
+| `command` | the source that gives the wanted level, 0 to 1 (`scale` and `offset` as for a load); a variable read here is replicated |
+
+At most sixteen ballasts, each named. On each server tick, the level follows its command at no
+more than `rate`, and the water taken on — level × capacity × density of the fluid the assembly
+is in, that of water outside any fluid — weighs on the node's body like a carried load centred
+on the node: its mass, centre of mass and inertia change. Heavier than the water it displaces, a
+body dives; emptied, it rises; one ballast fuller than the other trims it. Holding a depth is
+not built in: a controller reads `body.depth` and writes the variable. Players receive each
+ballast's level and mass: their predicted world weighs the same water. The level is saved by
+name (`axion:ballasts`), and `migrations[].rename.ballasts` carries it. The example submarine
+`axion:example/submarine` has two.
+
+**What the water says about an assembly** is read as a source (tracks, gauges,
+`Assembly.source`): `body.depth`, the height of water above the body's origin, in blocks;
+`body.fluid_density`, the density of the fluid it is in (0 outside any fluid); both read from the
+level's blocks, on the server as on the client, and also for a named body
+(`body.<body>.depth`); `ballast.<name>.level`, 0 to 1; `thruster.<name>.immersion`, the
+submerged part of a thruster's disc.
+
 Each fluid carries **its own density** (ADR-213 D3); two fluids of one section do not mix.
 Without a setting, it is the one its type declares: 1,000 kg/m³ for water, 3,000 for lava. Three
 sources set it, per fluid type (`minecraft:water` for still and flowing water alike), from

@@ -34,10 +34,139 @@ import java.util.List;
  *     vide inconnue
  * @param bogies l'état de chaque bogie que le natif a rapporté, au rang de la definition (ADR-218 D10) ; vide sans
  *     rapport, un rang sans rapport nul
+ * @param water ce que l'eau dit de l'assembly (ADR-213 D7) : le niveau de ses ballasts, la part immergée de chaque
+ *     propulseur, la profondeur et la densité du fluide en un point ; {@link Water#NONE} inconnu
  */
 public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, float anyFluid,
         dev.axion.physics.EnvironmentTable.Resolved environment, long environmentTick, float fallen,
-        float leanTarget, float[] loads, List<dev.axion.physics.BogieReport> bogies) {
+        float leanTarget, float[] loads, List<dev.axion.physics.BogieReport> bogies, Water water) {
+
+    /**
+     * Ce qu'on lit du fluide du niveau en un point (ADR-213 D7), des blocs du niveau, au serveur comme au client : les
+     * tuiles du natif n'entourent que l'assembly et ne disent pas la colonne d'eau au-dessus d'un sous-marin profond.
+     */
+    public interface FluidProbe {
+
+        /**
+         * {@return la hauteur de fluide au-dessus du point, en blocs : de lui à la surface de la colonne de fluide qui le
+         * contient ; 0 hors fluide}
+         *
+         * @param x en blocs du monde
+         * @param y en blocs du monde
+         * @param z en blocs du monde
+         */
+        double depth(double x, double y, double z);
+
+        /**
+         * {@return la masse volumique du fluide au point, en kg/m³ (ADR-213 D3) ; 0 hors fluide}
+         *
+         * @param x en blocs du monde
+         * @param y en blocs du monde
+         * @param z en blocs du monde
+         */
+        double density(double x, double y, double z);
+
+        /**
+         * {@return la part d'un segment vertical centré au point qui est dans le fluide, de 0 à 1} Un segment de hauteur
+         * nulle vaut 1 dans le fluide, 0 hors.
+         *
+         * @param x en blocs du monde
+         * @param y en blocs du monde, le milieu du segment
+         * @param z en blocs du monde
+         * @param height sa hauteur, en blocs
+         */
+        double immersion(double x, double y, double z, double height);
+    }
+
+    /**
+     * {@return un point du repère d'un corps, en blocs du monde ; {@code null} sans pose connue}
+     *
+     * @param body le corps
+     * @param local le point dans son repère
+     */
+    public static double[] pointOf(Body body, float[] local) {
+        if (body == null || body.position() == null || body.rotation() == null) {
+            return null;
+        }
+        double[] turned = rotate(body.rotation(), local[0], local[1], local[2]);
+        double[] p = body.position();
+        return new double[] {p[0] + turned[0], p[1] + turned[1], p[2] + turned[2]};
+    }
+
+    /**
+     * Ce que l'eau dit d'une assembly (ADR-213 D7).
+     *
+     * @param ballasts le niveau de chaque ballast, de 0 à 1, dans l'ordre de {@code water.ballasts} ; vide inconnu
+     * @param thrusters la part immergée du disque de chaque propulseur, de 0 à 1, dans l'ordre de
+     *     {@code propulsion.thrusters} ; vide inconnue
+     * @param probe le fluide du niveau, {@code null} inconnu
+     */
+    public record Water(float[] ballasts, float[] thrusters, FluidProbe probe) {
+
+        /** Rien de connu. */
+        public static final Water NONE = new Water(new float[0], new float[0], null);
+
+        /** Copie les tableaux. */
+        public Water {
+            ballasts = ballasts.clone();
+            thrusters = thrusters.clone();
+        }
+
+        @Override
+        public float[] ballasts() {
+            return ballasts.clone();
+        }
+
+        @Override
+        public float[] thrusters() {
+            return thrusters.clone();
+        }
+    }
+
+    /**
+     * {@return ce mouvement, avec ce que l'eau dit de l'assembly (ADR-213 D7)}
+     *
+     * @param value le niveau des ballasts, l'immersion des propulseurs et le fluide du niveau
+     */
+    public Motion withWater(Water value) {
+        return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads,
+                bogies, value == null ? Water.NONE : value);
+    }
+
+    /**
+     * {@return le niveau du ballast de ce rang, de 0 à 1 ; {@code NaN} inconnu (ADR-213 D7)}
+     *
+     * @param rank son rang dans {@code water.ballasts}
+     */
+    public double ballast(int rank) {
+        float[] levels = water.ballasts;
+        return rank >= 0 && rank < levels.length ? levels[rank] : Double.NaN;
+    }
+
+    /**
+     * {@return la part immergée du disque du propulseur de ce rang, de 0 à 1 ; {@code NaN} inconnue (ADR-213 D7)}
+     *
+     * @param rank son rang dans {@code propulsion.thrusters}
+     */
+    public double thrusterImmersion(int rank) {
+        float[] parts = water.thrusters;
+        return rank >= 0 && rank < parts.length ? parts[rank] : Double.NaN;
+    }
+
+    /**
+     * {@return la profondeur (champ 0, en blocs) ou la masse volumique du fluide (champ 1, en kg/m³) à l'origine d'un
+     * corps (ADR-213 D7) ; {@code NaN} inconnue}
+     *
+     * @param body le corps
+     * @param field 0 ou 1
+     */
+    public double fluid(Body body, int field) {
+        if (water.probe == null || body.position() == null) {
+            return Double.NaN;
+        }
+        double[] p = body.position();
+        return field == 0 ? water.probe.depth(p[0], p[1], p[2]) : water.probe.density(p[0], p[1], p[2]);
+    }
 
     /** Le plus de bogies qu'un véhicule déclare (ADR-218 D3). */
     public static final int MAX_BOGIES = 32;
@@ -49,7 +178,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      */
     public Motion withBogies(List<dev.axion.physics.BogieReport> reports) {
         return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, loads,
-                reports);
+                reports, water);
     }
 
     /**
@@ -96,6 +225,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
         bodies = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(bodies));
         joints = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(joints));
         loads = loads.clone();
+        water = water == null ? Water.NONE : water;
     }
 
     /**
@@ -114,7 +244,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
             dev.axion.physics.EnvironmentTable.Resolved environment, long environmentTick, float fallen,
             float leanTarget) {
         this(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, new float[0],
-                List.of());
+                List.of(), Water.NONE);
     }
 
     @Override
@@ -129,7 +259,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      */
     public Motion withLoads(float[] masses) {
         return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick, fallen, leanTarget, masses,
-                bogies);
+                bogies, water);
     }
 
     /**
@@ -169,7 +299,7 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
      * @param tick le tick du serveur de cette trame ; négatif inconnu
      */
     public Motion withEnvironment(dev.axion.physics.EnvironmentTable.Resolved value, long tick) {
-        return new Motion(bodies, joints, anyGround, anyFluid, value, tick, fallen, leanTarget, loads, bogies);
+        return new Motion(bodies, joints, anyGround, anyFluid, value, tick, fallen, leanTarget, loads, bogies, water);
     }
 
     /**
@@ -201,7 +331,8 @@ public record Motion(List<Body> bodies, List<Joint> joints, float anyGround, flo
             return this;
         }
         return new Motion(bodies, joints, anyGround, anyFluid, environment, environmentTick,
-                (report.flags() & dev.axion.physics.VehicleReport.FALLEN) != 0 ? 1f : 0f, report.leanTarget(), loads, bogies);
+                (report.flags() & dev.axion.physics.VehicleReport.FALLEN) != 0 ? 1f : 0f, report.leanTarget(), loads, bogies,
+                water);
     }
 
     /**

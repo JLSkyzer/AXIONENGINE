@@ -150,6 +150,7 @@ final class DefinitionChecker {
         }
         if (checker.version >= DefinitionRegistry.SCHEMA_EIGHTEEN && checker.issues.isEmpty()) {
             Water.check(root, checker::invalid);
+            Ballasts.check(root, checker::invalid);
         }
         return List.copyOf(checker.issues);
     }

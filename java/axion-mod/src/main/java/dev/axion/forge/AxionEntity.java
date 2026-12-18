@@ -131,6 +131,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** Le niveau de chaque charge au dernier calcul, dans l'ordre de la definition (serveur). */
     private double[] loadLevels = new double[0];
 
+    /** Les ballasts de la definition que l'instance lit (ADR-213 D6), et celle-ci. */
+    private List<dev.axion.definition.Ballasts.Ballast> declaredBallasts = List.of();
+    private Definition ballastsDefinition;
+
+    /** Le niveau de chaque ballast, de 0 à 1, et le niveau que sa commande demande, dans l'ordre de la definition (serveur). */
+    private double[] ballastLevels = new double[0];
+    private double[] ballastTargets = new double[0];
+
+    /** Les niveaux des ballasts que la sauvegarde garde, par nom (ADR-213 D7), ceux d'un ballast retiré compris. */
+    private final Map<String, Double> savedBallasts = new java.util.TreeMap<>();
+
     /** Compression publiée de chaque roue (serveur, ADR-159 D9), en fraction du débattement. */
     private float[] wheelCompression = new float[0];
 
@@ -819,9 +830,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     List<dev.axion.physics.SimCommandStream.Load> loadEntries(java.util.function.Consumer<String> ignored) {
         AuthoritativeThread.require();
+        stepBallasts(ignored);
         List<dev.axion.definition.Loads.Load> loads = declaredLoads();
         if (loads.isEmpty()) {
-            return List.of();
+            return loadEntriesOf(new float[0]);
         }
         java.util.function.ToDoubleFunction<String> sources = null;
         float[] masses = new float[loads.size()];
@@ -875,16 +887,25 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     public List<dev.axion.physics.SimCommandStream.Load> loadEntriesOf(float[] masses) {
         List<dev.axion.definition.Loads.Load> loads = declaredLoads();
+        List<dev.axion.definition.Ballasts.Ballast> ballasts = declaredBallasts();
         DefinitionCompiler.Summary summary = summaryHeld();
-        if (loads.isEmpty()) {
+        if (loads.isEmpty() && ballasts.isEmpty()) {
             return List.of();
         }
         if (summary == null) {
             return null;
         }
+        List<dev.axion.physics.SimCommandStream.Load> entries = new ArrayList<>();
+        // ADR-213 D6 : l'eau des ballasts pèse par le même chemin que les charges, après elles.
+        if (!ballasts.isEmpty()) {
+            entries.addAll(dev.axion.definition.Ballasts.entries(ballasts, dev.axion.definition.Ballasts.mounts(
+                    ballastsDefinition.root(), summary.nodes(), summary.anatomy()), announcedBallasts(BALLAST_MASSES_KEY)));
+        }
+        if (loads.isEmpty()) {
+            return entries;
+        }
         List<dev.axion.definition.Loads.Mount> mounts =
                 dev.axion.definition.Loads.mounts(loadsDefinition.root(), summary.nodes(), summary.anatomy());
-        List<dev.axion.physics.SimCommandStream.Load> entries = new ArrayList<>();
         for (int rank = 0; rank < loads.size() && rank < masses.length; rank++) {
             dev.axion.definition.Loads.Load load = loads.get(rank);
             dev.axion.definition.Loads.Mount mount = mounts.get(rank);
@@ -899,6 +920,144 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     mount.rotation(), load.size()));
         }
         return entries;
+    }
+
+    /** {@return les ballasts de la definition que l'instance lit (ADR-213 D6) ; vide sans definition} */
+    List<dev.axion.definition.Ballasts.Ballast> declaredBallasts() {
+        Definition definition = document();
+        if (definition != ballastsDefinition) {
+            ballastsDefinition = definition;
+            declaredBallasts = definition == null ? List.of() : dev.axion.definition.Ballasts.of(definition.root());
+            ballastLevels = new double[declaredBallasts.size()];
+            ballastTargets = new double[declaredBallasts.size()];
+            for (int rank = 0; rank < ballastLevels.length; rank++) {
+                Double saved = savedBallasts.get(declaredBallasts.get(rank).name());
+                if (saved != null) {
+                    ballastLevels[rank] = Math.max(0.0, Math.min(1.0, saved));
+                    ballastTargets[rank] = ballastLevels[rank];
+                }
+            }
+        }
+        return declaredBallasts;
+    }
+
+    /** {@return les noms des ballasts de la definition, dans son ordre (ADR-213 D6)} */
+    public List<String> ballastNames() {
+        return declaredBallasts().stream().map(dev.axion.definition.Ballasts.Ballast::name).toList();
+    }
+
+    /**
+     * Avance les ballasts d'un tick (serveur, ADR-213 D6) : chaque niveau suit sa commande au plus à son débit, et l'eau
+     * embarquée pèse niveau × capacité × masse volumique du fluide autour de l'assembly — celle de l'eau hors de tout
+     * fluide. Les niveaux et les masses sont annoncés aux joueurs qui suivent l'assembly : leur monde prédit pèse la
+     * même eau, et leurs sources lisent le même niveau.
+     *
+     * @param ignored reçoit le nom de chaque source illisible
+     */
+    private void stepBallasts(java.util.function.Consumer<String> ignored) {
+        List<dev.axion.definition.Ballasts.Ballast> ballasts = declaredBallasts();
+        if (ballasts.isEmpty()) {
+            return;
+        }
+        java.util.function.ToDoubleFunction<String> sources = sources();
+        LevelFluidProbe probe = fluidProbe();
+        double around = probe.density(getX(), getY(), getZ());
+        double water = probe.waterDensity();
+        float[] levels = new float[ballasts.size()];
+        float[] masses = new float[ballasts.size()];
+        double seconds = dev.axion.net.ServerClock.TICK_MILLIS / 1000.0;
+        for (int rank = 0; rank < ballasts.size(); rank++) {
+            dev.axion.definition.Ballasts.Ballast ballast = ballasts.get(rank);
+            ballastTargets[rank] =
+                    dev.axion.definition.Ballasts.target(ballast, ballastTargets[rank], sources, ignored);
+            ballastLevels[rank] = dev.axion.definition.Ballasts.step(ballastLevels[rank], ballastTargets[rank],
+                    ballast.rate(), seconds);
+            levels[rank] = (float) ballastLevels[rank];
+            masses[rank] = (float) dev.axion.definition.Ballasts.mass(ballastLevels[rank], ballast.capacity(), around,
+                    water);
+        }
+        if (!Arrays.equals(levels, announcedBallasts(BALLAST_LEVELS_KEY))
+                || !Arrays.equals(masses, announcedBallasts(BALLAST_MASSES_KEY))) {
+            CompoundTag tag = new CompoundTag();
+            tag.putIntArray(BALLAST_LEVELS_KEY, bitsOf(levels));
+            tag.putIntArray(BALLAST_MASSES_KEY, bitsOf(masses));
+            entityData.set(BALLASTS, tag);
+        }
+    }
+
+    private static int[] bitsOf(float[] values) {
+        int[] bits = new int[values.length];
+        for (int rank = 0; rank < values.length; rank++) {
+            bits[rank] = Float.floatToIntBits(values[rank]);
+        }
+        return bits;
+    }
+
+    /**
+     * {@return ce que le serveur a annoncé en dernier des ballasts (ADR-213 D7), dans l'ordre de la definition : le
+     * niveau de chacun ({@link #BALLAST_LEVELS_KEY}), ou la masse de son eau en kg ({@link #BALLAST_MASSES_KEY}) ; vide
+     * avant}
+     */
+    private float[] announcedBallasts(String key) {
+        int[] bits = entityData.get(BALLASTS).getIntArray(key);
+        float[] values = new float[bits.length];
+        for (int rank = 0; rank < bits.length; rank++) {
+            values[rank] = Float.intBitsToFloat(bits[rank]);
+        }
+        return values;
+    }
+
+    /** {@return le niveau de chaque ballast, de 0 à 1, que le serveur a annoncé en dernier (ADR-213 D7) ; vide avant} */
+    public float[] announcedBallastLevels() {
+        return announcedBallasts(BALLAST_LEVELS_KEY);
+    }
+
+    /** {@return le fluide du niveau de ce côté (ADR-213 D7), avec les masses volumiques que ce côté règle} */
+    LevelFluidProbe fluidProbe() {
+        dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
+        return new LevelFluidProbe(level(), runtime == null ? null
+                : level().isClientSide() ? runtime.clientFluidDensities() : runtime.fluidDensities());
+    }
+
+    /**
+     * {@return ce mouvement, avec ce que l'eau dit de l'assembly (ADR-213 D7)} : le niveau annoncé des ballasts, la part
+     * immergée du disque de chaque propulseur à la pose de ses corps, et le fluide du niveau pour {@code body.depth} et
+     * {@code body.fluid_density}. Au serveur comme au client.
+     *
+     * @param motion le mouvement, ses corps posés
+     */
+    public dev.axion.render.Motion withWater(dev.axion.render.Motion motion) {
+        LevelFluidProbe probe = fluidProbe();
+        Definition definition = document();
+        DefinitionCompiler.Summary summary = summaryHeld();
+        float[] thrusters = new float[0];
+        if (definition != null && summary != null
+                && !dev.axion.definition.Thrusters.declared(definition.root()).isEmpty()) {
+            thrusters = dev.axion.definition.Propellers.immersions(definition.root(),
+                    dev.axion.definition.Propellers.mounts(definition.root(), summary.nodes(), summary.anatomy()),
+                    motion::body, probe);
+        }
+        return motion.withWater(new dev.axion.render.Motion.Water(announcedBallastLevels(), thrusters, probe));
+    }
+
+    /**
+     * Fait respirer l'occupant de chaque siège étanche (ADR-213 D8) : avant son tick, que Minecraft fait après celui de
+     * l'assembly, il regagne l'air que ce tick lui retirera sous l'eau, et plus. Des deux côtés, pour que la jauge d'air
+     * du joueur ne descende pas entre deux annonces.
+     */
+    private void breatheSealedSeats() {
+        Definition definition = document();
+        if (definition == null || getPassengers().isEmpty()) {
+            return;
+        }
+        boolean[] sealed = dev.axion.definition.Water.sealedSeats(definition.root());
+        for (Entity passenger : getPassengers()) {
+            int seat = seatOf(passenger);
+            if (passenger instanceof LivingEntity living && seat >= 0 && seat < sealed.length && sealed[seat]) {
+                living.setAirSupply(dev.axion.definition.Water.sealedAir(living.getAirSupply(),
+                        living.getMaxAirSupply()));
+            }
+        }
     }
 
     /**
@@ -996,6 +1155,20 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** Clé des masses dans {@link #LOAD_MASSES}. */
     private static final String LOAD_MASSES_KEY = "m";
+
+    /**
+     * Les ballasts (ADR-213 D7) : le niveau de chacun sous {@link #BALLAST_LEVELS_KEY} et la masse de son eau sous
+     * {@link #BALLAST_MASSES_KEY}, en bits de {@code float}, dans l'ordre de la definition — posés au serveur, annoncés
+     * au client, dont le monde prédit et les sources les lisent.
+     */
+    private static final EntityDataAccessor<CompoundTag> BALLASTS =
+            SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.COMPOUND_TAG);
+
+    /** Clé des niveaux dans {@link #BALLASTS}. */
+    private static final String BALLAST_LEVELS_KEY = "l";
+
+    /** Clé des masses dans {@link #BALLASTS}. */
+    private static final String BALLAST_MASSES_KEY = "m";
 
     /** La vitesse maximale effective de l'instance, en m/s (ADR-211 D7) : posée au serveur, annoncée au client. */
     private static final EntityDataAccessor<Float> SPEED_LIMIT =
@@ -1111,6 +1284,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         entityData.define(LOD_BIAS, InstanceView.NONE.biasData());
         entityData.define(SPEED_LIMIT, (float) dev.axion.api.physics.SpeedLimit.DEFAULT);
         entityData.define(LOAD_MASSES, new CompoundTag());
+        entityData.define(BALLASTS, new CompoundTag());
     }
 
     @Override
@@ -2946,11 +3120,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 here.getBrightness(net.minecraft.world.level.LightLayer.SKY, at), here.getRainLevel(1f),
                 socketReadings(), -1, sensorState())
                 .withParameters(() -> ProceduralTracks.ParameterValues.of(parameters()))
-                .withMotion(() -> serverMotion().withEnvironment(environmentHere(), environmentTick())
+                .withMotion(() -> withWater(serverMotion().withEnvironment(environmentHere(), environmentTick())
                         .withBalance(vehicleReport,
                         document() != null && dev.axion.render.Motion.balanceDeclared(document().root()))
                         .withLoads(announcedLoadMasses())
-                        .withBogies(bogieReports()),
+                        .withBogies(bogieReports())),
                         java.util.Map.of())
                 .withGazes(gazes());
     }
@@ -6608,6 +6782,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (!level().isClientSide()) {
             settlePassengers();
         }
+        breatheSealedSeats();
         if (interpolation == null) {
             return;
         }
@@ -6685,6 +6860,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // ADR-217 D7 : la masse que l'API tenait sur chaque charge, par nom.
         heldLoads.clear();
         heldLoads.putAll(AssemblyTags.loads(stored));
+        // ADR-213 D7 : le niveau de chaque ballast, par nom ; reposé à la première lecture de la definition, avant le
+        // premier pas.
+        savedBallasts.clear();
+        savedBallasts.putAll(AssemblyTags.ballasts(stored));
+        ballastsDefinition = null;
         thrusterLevels = new float[0];
         thrusterThrust = new float[0];
         thrustersInit = false;
@@ -6898,6 +7078,14 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // déclare plus reste.
         if (!inert) {
             AssemblyTags.putLoads(stored, heldLoads);
+            // ADR-213 D7 : le niveau de chaque ballast, par nom ; celui d'un ballast que la definition ne déclare plus
+            // reste.
+            Map<String, Double> ballasts = new java.util.TreeMap<>(savedBallasts);
+            List<dev.axion.definition.Ballasts.Ballast> declared = declaredBallasts();
+            for (int rank = 0; rank < declared.size() && rank < ballastLevels.length; rank++) {
+                ballasts.put(declared.get(rank).name(), ballastLevels[rank]);
+            }
+            AssemblyTags.putBallasts(stored, ballasts);
         }
         // ADR-176 D4 : l'usure des pneus, par nom de roue ; celle d'une roue que la definition ne déclare plus reste.
         initWear();

@@ -117,12 +117,13 @@ public final class ProceduralTracks {
         RPM, LOAD, RUNNING,
         FUEL, FUEL_RATIO, BATTERY, STORE_AMOUNT, STORE_RATIO,
         MOTOR_RPM, MOTOR_POWER,
-        THRUSTER_THRUST, THRUSTER_RATIO,
-        LOAD_MASS, LOAD_LEVEL,
+        THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION,
+        LOAD_MASS, LOAD_LEVEL, BALLAST_LEVEL,
         BALANCE_FALLEN, BALANCE_LEAN_TARGET,
         RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION,
         BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
         BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
+        BODY_DEPTH, BODY_FLUID_DENSITY,
         ENV_WIND_X, ENV_WIND_Y, ENV_WIND_Z, ENV_WIND_SPEED, ENV_AIR_DENSITY, ENV_AIR_TEMPERATURE,
         JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN,
         GEAR, SHIFTING,
@@ -874,8 +875,12 @@ public final class ProceduralTracks {
             case "thruster" -> !named ? null : switch (field) {
                 case "thrust" -> Source.THRUSTER_THRUST;
                 case "ratio" -> Source.THRUSTER_RATIO;
+                // ADR-213 D7 : la part immergée de son disque.
+                case "immersion" -> Source.THRUSTER_IMMERSION;
                 default -> null;
             };
+            // ADR-213 D7 : le niveau d'un ballast nommé.
+            case "ballast" -> named && "level".equals(field) ? Source.BALLAST_LEVEL : null;
             // ADR-204 D5 : body.<champ> lit le corps racine (au sol et dans un fluide : tout corps), body.<corps>.<champ>
             // un corps nommé de bodies.
             case "body" -> switch (field) {
@@ -893,6 +898,9 @@ public final class ProceduralTracks {
                 case "airspeed" -> Source.BODY_AIRSPEED;
                 case "angle_of_attack" -> Source.BODY_ANGLE_OF_ATTACK;
                 case "sideslip" -> Source.BODY_SIDESLIP;
+                // ADR-213 D7 : la hauteur de fluide au-dessus de l'origine du corps, et la masse volumique du fluide.
+                case "depth" -> Source.BODY_DEPTH;
+                case "fluid_density" -> Source.BODY_FLUID_DENSITY;
                 default -> null;
             };
             // ADR-215 D7 : l'équilibre d'un deux-roues.
@@ -960,7 +968,7 @@ public final class ProceduralTracks {
         return switch (kind) {
             case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
                     BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK,
-                    BODY_SIDESLIP -> {
+                    BODY_SIDESLIP, BODY_DEPTH, BODY_FLUID_DENSITY -> {
                 if (source.indexOf('.') == source.lastIndexOf('.')) {
                     yield -1;
                 }
@@ -980,9 +988,13 @@ public final class ProceduralTracks {
                 int load = named.loads().indexOf(element(source));
                 yield load < 0 ? null : load;
             }
-            case THRUSTER_THRUST, THRUSTER_RATIO -> {
+            case THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION -> {
                 int thruster = thrusters.indexOf(element(source));
                 yield thruster < 0 ? null : thruster;
+            }
+            case BALLAST_LEVEL -> {
+                int ballast = named.ballasts().indexOf(element(source));
+                yield ballast < 0 ? null : ballast;
             }
             case BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION -> {
                 int bogie = named.bogies().indexOf(element(source));
@@ -1248,6 +1260,7 @@ public final class ProceduralTracks {
             case MOTOR_POWER -> (double) vehicle.motors().power(track.index());
             case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
                     BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
+                    BODY_DEPTH, BODY_FLUID_DENSITY,
                     ENV_WIND_X, ENV_WIND_Y, ENV_WIND_Z, ENV_WIND_SPEED, ENV_AIR_DENSITY, ENV_AIR_TEMPERATURE,
                     JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN ->
                     motion(track, frame);
@@ -1256,6 +1269,8 @@ public final class ProceduralTracks {
             case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION ->
                     rail(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
+            case THRUSTER_IMMERSION -> known(frame.motion().get().thrusterImmersion(track.index()));
+            case BALLAST_LEVEL -> known(frame.motion().get().ballast(track.index()));
             case THRUSTER_THRUST -> (double) vehicle.thruster(track.index()) * maxThrust(track.index(), frame);
             case STORE_AMOUNT -> (double) vehicle.storeRatio(track.index()) * energy.capacity(track.index());
             case STORE_RATIO -> (double) vehicle.storeRatio(track.index());
@@ -1493,6 +1508,9 @@ public final class ProceduralTracks {
         if (body == null) {
             return null;
         }
+        if (track.source() == Source.BODY_DEPTH || track.source() == Source.BODY_FLUID_DENSITY) {
+            return known(motion.fluid(body, track.source() == Source.BODY_DEPTH ? 0 : 1));
+        }
         if (track.source() == Source.BODY_AIRSPEED || track.source() == Source.BODY_ANGLE_OF_ATTACK
                 || track.source() == Source.BODY_SIDESLIP) {
             return motion.environment() == null || body.position() == null ? null : known(Motion.air(
@@ -1533,15 +1551,18 @@ public final class ProceduralTracks {
      * @param joints les noms de {@code joints}
      * @param axes les axes des sièges
      * @param loads les noms de {@code loads} (ADR-217 D7)
+     * @param bogies les noms des bogies (ADR-218 D10)
+     * @param ballasts les noms de {@code water.ballasts} (ADR-213 D6)
      */
     record Names(List<String> bodies, List<String> joints, List<Axis> axes, List<String> loads,
-            List<String> bogies) {
+            List<String> bogies, List<String> ballasts) {
 
         static Names of(JsonObject root) {
             JsonObject rail = root.get("vehicle") instanceof JsonObject vehicle
                     && vehicle.get("rail") instanceof JsonObject declared ? declared : new JsonObject();
+            JsonObject water = root.get("water") instanceof JsonObject declared ? declared : new JsonObject();
             return new Names(names(root, "bodies"), names(root, "joints"), axes(root), names(root, "loads"),
-                    names(rail, "bogies"));
+                    names(rail, "bogies"), names(water, "ballasts"));
         }
 
         private static List<Axis> axes(JsonObject root) {
@@ -1670,10 +1691,14 @@ public final class ProceduralTracks {
         for (String thruster : dev.axion.definition.Thrusters.names(root)) {
             candidates.add("thruster." + thruster + ".thrust");
             candidates.add("thruster." + thruster + ".ratio");
+            candidates.add("thruster." + thruster + ".immersion");
         }
         for (String load : dev.axion.definition.Loads.names(root)) {
             candidates.add("load." + load + ".mass");
             candidates.add("load." + load + ".level");
+        }
+        for (String ballast : dev.axion.definition.Ballasts.names(root)) {
+            candidates.add("ballast." + ballast + ".level");
         }
         for (String wheel : ranked(ranks(root, "wheels", "node"))) {
             for (String field : List.of("spin_angle", "steer_angle", "compression", "on_ground", "wear")) {
@@ -1681,7 +1706,8 @@ public final class ProceduralTracks {
             }
         }
         List<String> bodyFields = List.of("linear_speed", "angular_speed", "yaw", "pitch", "roll", "on_ground",
-                "in_fluid", "vertical_speed", "altitude", "immersion", "airspeed", "angle_of_attack", "sideslip");
+                "in_fluid", "vertical_speed", "altitude", "immersion", "airspeed", "angle_of_attack", "sideslip", "depth",
+                "fluid_density");
         for (String field : List.of("wind_x", "wind_y", "wind_z", "wind_speed", "air_density", "air_temperature")) {
             candidates.add("env." + field);
         }

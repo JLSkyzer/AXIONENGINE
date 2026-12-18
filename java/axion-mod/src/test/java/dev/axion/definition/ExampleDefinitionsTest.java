@@ -115,9 +115,9 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les treize definitions de démonstration (R-1790). */
+    /** Les quatorze definitions de démonstration (R-1790). */
     private static final List<String> EXEMPLES = List.of("barrier", "biped", "buggy", "canoe", "control_post", "crate",
-            "flag", "gearbox", "jet_sled", "moto", "quadruped", "raft", "winch_rope");
+            "flag", "gearbox", "jet_sled", "moto", "quadruped", "raft", "submarine", "winch_rope");
 
     @Test
     @DisplayName("ADR-160 D7, Présentation : chaque libellé d'un exemple est une clé, traduite en français et en anglais")
@@ -317,6 +317,26 @@ class ExampleDefinitionsTest {
         assertEquals(2, Propellers.of(racine).size());
         assertEquals(1, Propellers.of(racine).get(0).medium(), "l'hélice pousse dans l'eau");
         assertEquals(4, Water.floats(racine).size());
+    }
+
+    @Test
+    @DisplayName("T-513 : axion:example/submarine — embarquée, chargée si content.examples, schéma 18 sans faute, deux"
+            + " ballasts, une hélice d'arbre menée par un moteur électrique, un siège étanche")
+    void t513SousMarin() throws IOException, DefinitionException {
+        verifie("submarine", AssemblyKind.VEHICLE);
+        com.google.gson.JsonObject racine = com.google.gson.JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/submarine.json"), java.nio.charset.StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        assertEquals(List.of("avant", "arriere"), Ballasts.names(racine));
+        assertEquals(List.of("helice", "lacet"), Thrusters.names(racine));
+        assertTrue(Water.sealedSeats(racine)[0], "le siège du pilote est étanche");
+        assertEquals(1, racine.getAsJsonObject("powertrain").getAsJsonArray("electric_motors").size());
+        // À vide il flotte ; ballasts pleins, il pèse plus que l'eau que ses flotteurs déplacent.
+        double volume = Water.floats(racine).stream().mapToDouble(Water.Floater::volume).sum();
+        double masse = racine.getAsJsonObject("physics").get("mass").getAsDouble();
+        double eau = Ballasts.of(racine).stream().mapToDouble(b -> Ballasts.mass(1.0, b.capacity(), 1000.0, 1000.0))
+                .sum();
+        assertTrue(masse < volume * 1000.0 && masse + eau > volume * 1000.0, masse + " + " + eau + " pour " + volume);
     }
 
     @Test

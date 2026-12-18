@@ -326,8 +326,8 @@ final class VehicleSpec {
 
     /**
      * ADR-204 D1, D2 : ce qu'un véhicule sans roue déclare, à partir du schéma 12. Un groupe motopropulseur y mène au moins
-     * un propulseur par l'arbre ; un moteur électrique n'y mène encore rien (il entraîne des roues, ADR-182 D3) et est
-     * refusé plutôt qu'ignoré.
+     * un propulseur par l'arbre. Un moteur électrique couplé à la boîte y mène l'arbre des propulseurs (ADR-213 D4, au
+     * schéma 18) ; couplé à des roues, ou avant le schéma 18, il n'y mène rien et est refusé plutôt qu'ignoré.
      */
     private static void checkWheelless(JsonObject root, BiConsumer<String, String> fault) {
         JsonObject powertrain = object(root, "powertrain");
@@ -336,9 +336,20 @@ final class VehicleSpec {
                 fault.accept("$.powertrain", "un groupe motopropulseur entraîne au moins une roue ou un propulseur mené"
                         + " par l'arbre (propulsion.thrusters, drive « shaft »), ou une chenille (vehicle.tracks)");
             }
-            if (!motors(powertrain).isEmpty()) {
-                fault.accept("$.powertrain.electric_motors", "un moteur électrique entraîne des roues : la definition n'en"
-                        + " déclare pas, et il ne mène pas encore de propulseur (ADR-204, tranche 2)");
+            List<JsonObject> motors = motors(powertrain);
+            boolean shaft = root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()
+                    && schema.getAsInt() >= DefinitionRegistry.SCHEMA_EIGHTEEN && shaftDriven(root);
+            for (int i = 0; i < motors.size(); i++) {
+                if (!shaft) {
+                    fault.accept("$.powertrain.electric_motors", "un moteur électrique entraîne des roues, ou, au schéma"
+                            + " 18, l'arbre des propulseurs (drive « shaft ») : la definition ne déclare ni l'un ni"
+                            + " l'autre");
+                    break;
+                }
+                if (motors.get(i).get("coupling") != null) {
+                    fault.accept("$.powertrain.electric_motors[" + i + "].coupling", "sans roue, un moteur électrique se"
+                            + " couple à la boîte, qui mène l'arbre des propulseurs : retirer « coupling »");
+                }
             }
             checkPowertrain(powertrain, new JsonArray(), root, fault);
         }

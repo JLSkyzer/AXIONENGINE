@@ -246,6 +246,17 @@ pitch there, from 0 to 1.
 A water jet or a bow thruster is a `direct` thruster in water. The example canoe `axion:example/canoe` has a propeller
 under its hull and a yaw thruster, both in water: placed on dry land at full throttle, it does not move.
 
+**An electric motor on the shaft** (schema 18, ADR-213 D4). On a vehicle without wheels that has a `shaft` thruster, an
+electric motor declared without `coupling` — coupled to the gearbox — drives the shaft, like a combustion engine; it draws
+on its store and recovers nothing. Coupled to wheels the vehicle does not have, it is refused. The example submarine
+`axion:example/submarine` drives its propeller this way.
+
+**A sealed seat.** `"sealed": true` on a seat (schema 18, ADR-213 D8): its occupant, player or mob, breathes under water
+and gets its air back. The underwater view stays Minecraft's.
+
+**A thruster's submerged part** is read by the source `thruster.<name>.immersion`, 0 to 1: that of its disc, at the node,
+read from the level's blocks.
+
 **Per instance.** `thruster.<name>.max_thrust` is a parameter ([Tuning a vehicle](regler.md)), in newtons.
 **Sources.** `thruster.<name>.thrust` (newtons, negative in reverse thrust) and `thruster.<name>.ratio` (0 to 1) are read
 by a track, a gauge, `Assembly.source` and `VehicleView.source`. The example sled `axion:example/jet_sled` uses it to slide

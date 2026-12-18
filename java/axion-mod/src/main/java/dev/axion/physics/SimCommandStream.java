@@ -542,8 +542,11 @@ public final class SimCommandStream {
     /** Taille d'une charge, en octets ({@code LoadEntry}). */
     public static final int LOAD_BYTES = 48;
 
-    /** Charges d'une commande, au plus ({@code MAX_LOAD_ENTRIES} du natif, ADR-217 D7). */
-    public static final int MAX_LOADS = 16;
+    /**
+     * Charges d'une commande, au plus ({@code MAX_LOAD_ENTRIES} du natif) : seize charges portées (ADR-217 D7) et seize
+     * ballasts (ADR-213 D6), qui pèsent par le même chemin.
+     */
+    public static final int MAX_LOADS = 32;
 
     /**
      * Opcode {@code SET_WATER} : les flotteurs, la traînée et l'amortissement dans l'eau d'une assembly (CAP-18,

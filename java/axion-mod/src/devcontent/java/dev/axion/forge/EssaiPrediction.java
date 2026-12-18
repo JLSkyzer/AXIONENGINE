@@ -119,6 +119,14 @@ public final class EssaiPrediction {
     private static final boolean GLACE = "1".equals(System.getenv("AXION_ESSAI_GLACE"));
 
     /**
+     * ADR-213, tranche 5 : sous {@code AXION_ESSAI_EAU=1}, la piste est un canal de {@link #PROFONDEUR_EAU} blocs d'eau,
+     * sa surface au niveau du sol, entre des berges de pierre ; le véhicule et l'obstacle, garé de côté, y flottent. Le
+     * client qui prédit construit l'eau de ses tuiles par le même code que le serveur.
+     */
+    private static final boolean EAU = "1".equals(System.getenv("AXION_ESSAI_EAU"));
+    private static final int PROFONDEUR_EAU = 4;
+
+    /**
      * ADR-204 D7 : sous {@code -Daxion.essai.forces}, le client juge les forces des contrôleurs qu'il prédit (verdict
      * {@code FORCES}) ; le serveur les attache sous {@code AXION_ESSAI_CONTROLEUR=axion:test/zigzag}.
      */
@@ -467,7 +475,20 @@ public final class EssaiPrediction {
                     serveur.overworld().setWeatherParameters(20 * 60 * 20, 0, false, false);
                 }
                 conducteur = premier;
-                for (int x = 0; x < SOL_LARGEUR; x++) {
+                if (EAU) {
+                    // Le canal : un fond de pierre, l'eau jusqu'au niveau du sol, des berges qui la tiennent.
+                    for (int x = -1; x <= SOL_LARGEUR; x++) {
+                        for (int z = -1; z <= SOL_LONGUEUR; z++) {
+                            boolean berge = x < 0 || x == SOL_LARGEUR || z < 0 || z == SOL_LONGUEUR;
+                            for (int y = SOL_Y - PROFONDEUR_EAU; y <= SOL_Y; y++) {
+                                boolean pierre = berge || y == SOL_Y - PROFONDEUR_EAU;
+                                monde.setBlock(new BlockPos(x + LOIN, y, z),
+                                        (pierre ? Blocks.STONE : Blocks.WATER).defaultBlockState(), 2);
+                            }
+                        }
+                    }
+                }
+                for (int x = 0; x < (EAU ? 0 : SOL_LARGEUR); x++) {
                     for (int z = 0; z < SOL_LONGUEUR; z++) {
                         boolean glace = GLACE || SOL_MIXTE && x < 8 && Math.floorMod(Math.floorDiv(z, 8), 2) == 1;
                         monde.setBlockAndUpdate(new BlockPos(x + LOIN, SOL_Y, z),
@@ -481,7 +502,8 @@ public final class EssaiPrediction {
                 conducteur.teleportTo(monde, LOIN + 8.0, SOL_Y + 1.0, SOL_LONGUEUR - 4.0, 180f, 0f);
                 try {
                     vehicule = AssembliesDeTest.poser(monde, VEHICULE,
-                            new Vec3(LOIN + 8.5, SOL_Y + 1.0, SOL_LONGUEUR - 12.0), new float[] {0f, 0f, 0f, 1f});
+                            new Vec3(LOIN + 8.5, SOL_Y + (EAU ? 0.5 : 1.0), SOL_LONGUEUR - 12.0),
+                            new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
                     LOGGER.error("[essai] ÉCHEC : véhicule non posé — {}", refus.getMessage());
                     serveur.halt(false);
@@ -495,8 +517,9 @@ public final class EssaiPrediction {
                 // l'écart de 0,30 m qui en venait faisait échouer le verdict sur autre chose que la reliure.
                 try {
                     obstacle = AssembliesDeTest.poser(monde, VEHICULE,
-                            new Vec3(LOIN + (RECHARGE || GLACE || LEVIER || LONGUE > 0 || !PASSAGER.isEmpty() ? 14.0 : 8.5),
-                            SOL_Y + 1.0,
+                            new Vec3(LOIN + (RECHARGE || GLACE || EAU || LEVIER || LONGUE > 0 || !PASSAGER.isEmpty()
+                                    ? 14.0 : 8.5),
+                            SOL_Y + (EAU ? 0.5 : 1.0),
                             SOL_LONGUEUR - 12.0 - OBSTACLE),
                             new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {

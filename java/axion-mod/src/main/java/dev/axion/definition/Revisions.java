@@ -24,10 +24,11 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
 
     /**
      * Ce qu'une migration renomme, dans l'ordre de la documentation ; {@code stores} au schéma 8 (ADR-182 D6),
-     * {@code thrusters} au schéma 12 (ADR-204 D2, CAP-38), {@code loads} au schéma 17 (ADR-217 D7).
+     * {@code thrusters} au schéma 12 (ADR-204 D2, CAP-38), {@code loads} au schéma 17 (ADR-217 D7), {@code ballasts} au
+     * schéma 18 (ADR-213 D7).
      */
-    public static final List<String> KINDS =
-            List.of("nodes", "joints", "variables", "seats", "sockets", "parameters", "stores", "thrusters", "loads");
+    public static final List<String> KINDS = List.of("nodes", "joints", "variables", "seats", "sockets", "parameters",
+            "stores", "thrusters", "loads", "ballasts");
 
     /**
      * {@return ce qu'une migration renomme au schéma {@code version}}
@@ -35,9 +36,10 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
      * @param version le schéma
      */
     static List<String> kinds(int version) {
-        return version >= DefinitionRegistry.SCHEMA_SEVENTEEN ? KINDS
-                : version >= DefinitionRegistry.SCHEMA_TWELVE ? KINDS.subList(0, KINDS.size() - 1)
-                : version >= 8 ? KINDS.subList(0, KINDS.size() - 2) : KINDS.subList(0, KINDS.size() - 3);
+        return version >= DefinitionRegistry.SCHEMA_EIGHTEEN ? KINDS
+                : version >= DefinitionRegistry.SCHEMA_SEVENTEEN ? KINDS.subList(0, KINDS.size() - 1)
+                : version >= DefinitionRegistry.SCHEMA_TWELVE ? KINDS.subList(0, KINDS.size() - 2)
+                : version >= 8 ? KINDS.subList(0, KINDS.size() - 3) : KINDS.subList(0, KINDS.size() - 4);
     }
 
     /** Migrations d'une definition, au plus. */

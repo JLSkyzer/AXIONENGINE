@@ -11,6 +11,11 @@
 //! La scène est jouée deux fois : l'eau en **une boîte par bloc**, ce que le pont Forge envoie,
 //! puis **fusionnée** en une boîte par section et par hauteur d'eau.
 //!
+//! ADR-213, tranche 5 : l'eau fusionnée se rejoue avec la coque déclarée de chaque cube — huit
+//! octants (sans bloc `water`), un flotteur, puis 64 flotteurs (le plafond de D2) — et avec deux
+//! ballasts dont la masse change à chaque tick (`SET_LOADS`, D6) : le coût d'une cellule et celui
+//! d'un ballast qui se remplit.
+//!
 //! ```bash
 //! cargo run --release -p ax-physics --example charge_eau
 //! ```
@@ -19,7 +24,9 @@ use std::time::Instant;
 
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::geometry::WorldTransform;
-use ax_physics::{BodyCollider, BodyKind, ContactMaterial, Handle, Shape, SimDriver};
+use ax_physics::{
+    BodyCollider, BodyFloat, BodyKind, BodyLoad, ContactMaterial, Handle, Shape, SimDriver,
+};
 
 const DIM: u64 = 0;
 const TICK_DT: f32 = 1.0 / 20.0;
@@ -151,8 +158,67 @@ fn report(phase: &str, mut durations: Vec<f64>) {
     );
 }
 
+/// La coque de chaque cube (ADR-213 D2, D6).
+#[derive(Clone, Copy, PartialEq)]
+enum Coque {
+    /// Sans bloc `water` : ses huit octants.
+    Octants,
+    /// `n` flotteurs, une grille de boîtes qui partagent le cube.
+    Flotteurs(u32),
+    /// Un flotteur, et deux ballasts dont la masse change à chaque tick.
+    Ballasts,
+}
+
+/// `n` flotteurs (un carré parfait ou 64) qui partagent le cube d'un mètre en colonnes.
+fn flotteurs(n: u32) -> Vec<(u16, BodyFloat)> {
+    let cote = (n as f32).sqrt().round().max(1.0) as u32;
+    let pas = 1.0 / cote as f32;
+    (0..cote * cote)
+        .map(|rang| {
+            let (i, j) = (rang % cote, rang / cote);
+            (
+                0,
+                BodyFloat {
+                    center: Vec3::new(
+                        -0.5 + pas * (i as f32 + 0.5),
+                        0.0,
+                        -0.5 + pas * (j as f32 + 0.5),
+                    ),
+                    rotation: Quat::IDENTITY,
+                    size: Vec3::new(pas, 1.0, pas),
+                    volume: pas * pas,
+                },
+            )
+        })
+        .collect()
+}
+
+/// Les deux ballasts du tick `t` : leur masse va et vient de 0 à 120 kg.
+fn ballasts(t: u32) -> Vec<(u16, BodyLoad)> {
+    let niveau = (t % 40) as f32 / 40.0;
+    [-0.3f32, 0.3]
+        .into_iter()
+        .map(|z| {
+            (
+                0,
+                BodyLoad {
+                    mass: 120.0 * niveau,
+                    center: Vec3::new(0.0, -0.2, z),
+                    rotation: Quat::IDENTITY,
+                    size: Vec3::new(0.4, 0.3, 0.3),
+                },
+            )
+        })
+        .collect()
+}
+
 /// Joue toute la scène avec l'eau que `water` donne pour une section.
 fn scenario(title: &str, water: fn(u32, Option<f32>) -> Vec<[f32; 6]>) {
+    scene(title, water, Coque::Octants);
+}
+
+/// Joue toute la scène avec l'eau que `water` donne pour une section, et la coque `coque` de chaque cube.
+fn scene(title: &str, water: fn(u32, Option<f32>) -> Vec<[f32; 6]>, coque: Coque) {
     let tiles = lake();
     let total: usize = tiles
         .iter()
@@ -183,6 +249,19 @@ fn scenario(title: &str, water: fn(u32, Option<f32>) -> Vec<[f32; 6]>) {
             BodyKind::Dynamic,
             &[floating_cube()],
         );
+        let handle = Handle {
+            index: index + 1,
+            generation: 1,
+        };
+        match coque {
+            Coque::Octants => {}
+            Coque::Flotteurs(nombre) => {
+                driver.apply_set_water(handle, &flotteurs(nombre), None, None);
+            }
+            Coque::Ballasts => {
+                driver.apply_set_water(handle, &flotteurs(1), None, None);
+            }
+        }
     }
 
     // 1. Diffusion : huit sections par tick, comme le planificateur.
@@ -215,8 +294,24 @@ fn scenario(title: &str, water: fn(u32, Option<f32>) -> Vec<[f32; 6]>) {
     report("pose des tuiles (hors advance_all)", apply);
     report("advance_all pendant la diffusion", streaming);
 
-    // 2. Régime établi : les cubes flottent, plus aucune tuile ne change.
-    let (steps, collects): (Vec<f64>, Vec<f64>) = (0..200).map(|_| tick(&mut driver)).unzip();
+    // 2. Régime établi : les cubes flottent, plus aucune tuile ne change ; les ballasts, s'il y en a, se remplissent et se
+    // vident, leur commande posée avant le pas comme le fait Java.
+    let (steps, collects): (Vec<f64>, Vec<f64>) = (0..200u32)
+        .map(|t| {
+            if coque == Coque::Ballasts {
+                for index in 0..6u32 {
+                    driver.apply_set_loads(
+                        Handle {
+                            index: index + 1,
+                            generation: 1,
+                        },
+                        &ballasts(t),
+                    );
+                }
+            }
+            tick(&mut driver)
+        })
+        .unzip();
     report("advance_all, régime établi", steps);
     report("collect_reports, régime établi", collects);
 }
@@ -224,4 +319,19 @@ fn scenario(title: &str, water: fn(u32, Option<f32>) -> Vec<[f32; 6]>) {
 fn main() {
     scenario("Une boîte d'eau par bloc", water_per_block);
     scenario("Eau fusionnée", water_merged);
+    scene(
+        "Eau fusionnée, un flotteur par cube",
+        water_merged,
+        Coque::Flotteurs(1),
+    );
+    scene(
+        "Eau fusionnée, 64 flotteurs par cube",
+        water_merged,
+        Coque::Flotteurs(64),
+    );
+    scene(
+        "Eau fusionnée, un flotteur et deux ballasts qui changent à chaque tick",
+        water_merged,
+        Coque::Ballasts,
+    );
 }

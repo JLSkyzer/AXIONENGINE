@@ -101,24 +101,31 @@ final class SchemaOne {
             named("energy", NameCategory.STORE, "amount", "ratio").since(8),
             named("motor", NameCategory.MOTOR, "rpm", "power").since(8),
             // ADR-204 D5 : au schéma 12, la poussée et le niveau d'un propulseur nommé.
-            named("thruster", NameCategory.THRUSTER, "thrust", "ratio").since(12),
+            // ADR-213 D7 : au schéma 18, la part immergée de son disque.
+            named("thruster", NameCategory.THRUSTER, "thrust", "ratio", "immersion").since(12)
+                    .added(DefinitionRegistry.SCHEMA_EIGHTEEN, "immersion"),
             // ADR-217 D7 : au schéma 17, la masse et le niveau d'une charge portée nommée.
             named("load", NameCategory.LOAD, "mass", "level").since(DefinitionRegistry.SCHEMA_SEVENTEEN),
+            // ADR-213 D7 : au schéma 18, le niveau d'un ballast nommé, de 0 à 1.
+            named("ballast", NameCategory.BALLAST, "level").since(DefinitionRegistry.SCHEMA_EIGHTEEN),
             fixed("transmission", "gear", "shifting"),
             named("wheel", NameCategory.WHEEL, "spin_angle", "steer_angle", "compression",
                     "slip_long", "slip_lat", "on_ground", "damage", "wear").late("wear"),
             // ADR-204 D5 : au schéma 12, la vitesse verticale, l'altitude et la part immergée du corps racine ; et les
             // mêmes champs pour un corps nommé de bodies.
             // ADR-214 D1 : au schéma 15, la vitesse relative à l'air, l'incidence et le dérapage d'un corps.
+            // ADR-213 D7 : au schéma 18, la hauteur de fluide au-dessus de l'origine du corps et la masse volumique du fluide.
             fixed("body", "linear_speed", "angular_speed", "pitch", "roll", "yaw",
                     "on_ground", "in_fluid", "vertical_speed", "altitude", "immersion", "airspeed", "angle_of_attack",
-                    "sideslip")
+                    "sideslip", "depth", "fluid_density")
                     .added(12, "vertical_speed", "altitude", "immersion")
-                    .added(DefinitionRegistry.SCHEMA_FIFTEEN, "airspeed", "angle_of_attack", "sideslip"),
+                    .added(DefinitionRegistry.SCHEMA_FIFTEEN, "airspeed", "angle_of_attack", "sideslip")
+                    .added(DefinitionRegistry.SCHEMA_EIGHTEEN, "depth", "fluid_density"),
             named("body", NameCategory.BODY, "linear_speed", "angular_speed", "pitch", "roll", "yaw",
                     "on_ground", "in_fluid", "vertical_speed", "altitude", "immersion", "airspeed", "angle_of_attack",
-                    "sideslip").since(12)
-                    .added(DefinitionRegistry.SCHEMA_FIFTEEN, "airspeed", "angle_of_attack", "sideslip"),
+                    "sideslip", "depth", "fluid_density").since(12)
+                    .added(DefinitionRegistry.SCHEMA_FIFTEEN, "airspeed", "angle_of_attack", "sideslip")
+                    .added(DefinitionRegistry.SCHEMA_EIGHTEEN, "depth", "fluid_density"),
             // ADR-215 D7 : au schéma 16, l'équilibre d'un deux-roues : tombé (0 ou 1) et l'inclinaison de consigne (rad).
             fixed("balance", "fallen", "lean_target").since(DefinitionRegistry.SCHEMA_SIXTEEN),
             // ADR-218 D10 : au schéma 17, un véhicule sur rails : sa voie tient-elle (0 ou 1), et chaque bogie nommé — sa
@@ -352,6 +359,21 @@ final class SchemaOne {
                             .req("forward", drag)
                             .build())
                     .opt("damping", new Num(0, Water.MAX_DAMPING, false, false))
+                    // ADR-213 D6 : seize ballasts au plus, chacun à un node ; la réplication de la variable qui commande
+                    // son niveau se juge avec la definition (Ballasts.check).
+                    .opt("ballasts", cap(obj()
+                            .req("name", declares(NameCategory.BALLAST))
+                            .req("node", refers(NameCategory.NODE))
+                            .req("capacity", new Num(0, Ballasts.MAX_CAPACITY, true, false))
+                            .req("rate", new Num(0, Ballasts.MAX_RATE, true, false))
+                            .opt("size", vec3())
+                            // Exigée (Ballasts.check) : le builder ne prend pas d'objet obligatoire en argument.
+                            .opt("command", obj()
+                                    .req("source", new Text(new TextRule.Source(version)))
+                                    .opt("scale", number())
+                                    .opt("offset", number())
+                                    .build())
+                            .build(), Ballasts.MAX))
                     .build());
         }
         if (version >= DefinitionRegistry.SCHEMA_TWELVE) {
@@ -1063,6 +1085,10 @@ final class SchemaOne {
             seat.opt("axes", cap(axis(), MAX_AXES));
             // ADR-208 D4 : le siège demande le regard de son occupant, envoyé avec ses entrées.
             seat.opt("look", bool());
+        }
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            // ADR-213 D8 : un siège étanche ; son occupant respire sous l'eau.
+            seat.opt("sealed", bool());
         }
         return seat.build();
     }

@@ -1,0 +1,305 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/submarine.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 8800.0,
+    "center_of_mass": [
+      0.0,
+      0.45,
+      0.0
+    ],
+    "angular_damping": 0.8,
+    "ccd": true,
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "sous_marin",
+      "root_node": "sous_marin"
+    }
+  ],
+  "parts": [
+    {
+      "name": "coque",
+      "root_node": "sous_marin",
+      "material": "axion:steel",
+      "health": 2000.0,
+      "structural_capacity": 400000.0,
+      "mass": 8800.0,
+      "flags": [
+        "structural"
+      ]
+    }
+  ],
+  "variables": {
+    "ballast_avant": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "persist": true,
+      "write": "seat"
+    },
+    "ballast_arriere": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "persist": true,
+      "write": "seat"
+    }
+  },
+  "energy": {
+    "stores": [
+      {
+        "name": "batterie",
+        "carrier": "axion:electricity",
+        "capacity": 40.0,
+        "max_fill_rate": 2.0
+      }
+    ]
+  },
+  "powertrain": {
+    "transmission": {
+      "type": "direct",
+      "final_drive": 1.0,
+      "efficiency": 0.95
+    },
+    "electric_motors": [
+      {
+        "name": "moteur",
+        "store": "batterie",
+        "torque_curve": [
+          [
+            0,
+            320
+          ],
+          [
+            1200,
+            320
+          ],
+          [
+            2000,
+            120
+          ]
+        ],
+        "max_rpm": 2000,
+        "efficiency": 0.9
+      }
+    ]
+  },
+  "water": {
+    "floats": [
+      {
+        "node": "flotteur_coque",
+        "size": [
+          1.4,
+          1.4,
+          5.0
+        ]
+      },
+      {
+        "node": "flotteur_kiosque",
+        "size": [
+          0.8,
+          1.0,
+          1.2
+        ]
+      }
+    ],
+    "drag": {
+      "side": 6.0,
+      "vertical": 9.0,
+      "forward": 0.6
+    },
+    "damping": 0.4,
+    "ballasts": [
+      {
+        "name": "avant",
+        "node": "caisse_avant",
+        "capacity": 1.2,
+        "rate": 0.08,
+        "size": [
+          1.0,
+          0.6,
+          2.0
+        ],
+        "command": {
+          "source": "var.ballast_avant"
+        }
+      },
+      {
+        "name": "arriere",
+        "node": "caisse_arriere",
+        "capacity": 1.2,
+        "rate": 0.08,
+        "size": [
+          1.0,
+          0.6,
+          2.0
+        ],
+        "command": {
+          "source": "var.ballast_arriere"
+        }
+      }
+    ]
+  },
+  "propulsion": {
+    "thrusters": [
+      {
+        "name": "helice",
+        "node": "helice",
+        "drive": "shaft",
+        "axis": [
+          0,
+          0,
+          -1
+        ],
+        "max_thrust": 4000.0,
+        "max_torque": 300.0,
+        "shaft_rpm": 1200.0,
+        "reverse": 0.5,
+        "medium": "water",
+        "diameter": 0.9,
+        "advance_speed": 6.0,
+        "reaction_torque": 0.0,
+        "inertia": 2.0
+      },
+      {
+        "name": "lacet",
+        "node": "lacet",
+        "drive": "direct",
+        "axis": [
+          -1,
+          0,
+          0
+        ],
+        "max_thrust": 900.0,
+        "reverse": 1.0,
+        "response": 0.4,
+        "command": "vehicle.steer",
+        "medium": "water",
+        "diameter": 0.4
+      }
+    ]
+  },
+  "seats": [
+    {
+      "name": "pilote",
+      "node": "siege",
+      "role": "driver",
+      "sealed": true,
+      "exit_offsets": [
+        [
+          0.0,
+          2.6,
+          -0.4
+        ],
+        [
+          1.6,
+          1.0,
+          0.0
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "brake",
+        "steer"
+      ],
+      "axes": [
+        {
+          "name": "avant",
+          "variable": "ballast_avant",
+          "mode": "progressive",
+          "rate": 0.25,
+          "up": 1,
+          "down": 2,
+          "label": "axion.example.submarine.avant"
+        },
+        {
+          "name": "arriere",
+          "variable": "ballast_arriere",
+          "mode": "progressive",
+          "rate": 0.25,
+          "up": 3,
+          "down": 4,
+          "label": "axion.example.submarine.arriere"
+        }
+      ]
+    },
+    {
+      "name": "passager",
+      "node": "siege_passager",
+      "role": "passenger",
+      "sealed": true,
+      "exit_offsets": [
+        [
+          0.0,
+          2.6,
+          0.4
+        ],
+        [
+          -1.6,
+          1.0,
+          0.0
+        ]
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "sous_marin",
+      "action": "sit",
+      "seat": "pilote"
+    }
+  ],
+  "dashboard": {
+    "gauges": [
+      {
+        "name": "profondeur",
+        "kind": "text",
+        "source": "body.depth",
+        "unit": "m",
+        "label": "axion.example.submarine.depth"
+      },
+      {
+        "name": "avant",
+        "kind": "bar",
+        "source": "ballast.avant.level",
+        "min": 0,
+        "max": 1,
+        "label": "axion.example.submarine.avant"
+      },
+      {
+        "name": "arriere",
+        "kind": "bar",
+        "source": "ballast.arriere.level",
+        "min": 0,
+        "max": 1,
+        "label": "axion.example.submarine.arriere"
+      }
+    ]
+  },
+  "render": {
+    "water_mask_nodes": [
+      "masque_eau"
+    ]
+  },
+  "cameras": [
+    {
+      "name": "pilote",
+      "kind": "cockpit"
+    },
+    {
+      "name": "dehors",
+      "kind": "follow",
+      "distance": 9.0,
+      "height": 2.5
+    }
+  ]
+}

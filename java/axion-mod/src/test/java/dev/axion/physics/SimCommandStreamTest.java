@@ -261,8 +261,9 @@ class SimCommandStreamTest {
         assertEquals(0, wrap(new SimCommandStream().setLoads(7, 1, java.util.List.of()).toBytes()).getShort(24),
                 "une liste vide retire tout");
         assertThrows(IllegalArgumentException.class, () -> new SimCommandStream().setLoads(7, 1,
-                java.util.Collections.nCopies(17, new SimCommandStream.Load(0, 1f, new float[3],
-                        new float[] {0f, 0f, 0f, 1f}, new float[] {1f, 1f, 1f}))), "au-delà de 16");
+                java.util.Collections.nCopies(SimCommandStream.MAX_LOADS + 1, new SimCommandStream.Load(0, 1f,
+                        new float[3], new float[] {0f, 0f, 0f, 1f}, new float[] {1f, 1f, 1f}))),
+                "au-delà de seize charges et seize ballasts");
 
         String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
                 "commands.rs"), StandardCharsets.UTF_8);

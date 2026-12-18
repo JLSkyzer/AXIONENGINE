@@ -75,6 +75,16 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+L'eau, tranche 4 d'ADR-213 : les ballasts, les sources de l'eau, le siège étanche (amendement A154, CAP-18, CAP-62) :
+
+- **Ballasts** : `water.ballasts`, seize au plus ; le niveau suit sa commande à son débit, et l'eau embarquée pèse sur le
+  corps du node — plonger, remonter, l'assiette. Le niveau et la masse s'annoncent aux joueurs ; le niveau se sauve par
+  nom (`axion:ballasts`, `rename.ballasts`).
+- **Sources** : `body.depth`, `body.fluid_density`, `thruster.<n>.immersion`, `ballast.<n>.level`.
+- **Siège étanche** : `seats[].sealed` ; son occupant respire sous l'eau.
+- **Moteur électrique à l'arbre** : sans roue, un moteur électrique couplé à la boîte mène les propulseurs `shaft`.
+- Le sous-marin d'exemple `axion:example/submarine`, et son film (`runFilmSousMarin`).
+
 L'eau, tranche 3 d'ADR-213 : l'hélice et le masque d'eau (amendement A153, CAP-17, CAP-18) :
 
 - **Hélice** : un propulseur déclare son milieu (`medium` : `any`, `water`, `air`), le diamètre de son disque, sa vitesse
