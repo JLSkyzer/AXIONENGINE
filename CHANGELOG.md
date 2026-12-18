@@ -10,6 +10,10 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- T-465 (`unVehiculePiloteChargeDevantLui`) ne dépend plus de la vitesse de la machine : le serveur de GameTests tourne à
+  plus de 100 ticks par seconde, et le chunk que le véhicule atteint n'avait que 0,2 s pour être généré (CI rouge sur
+  `90f98ea4` et `f2ed6e19`, reproduite sur `f8a79788` à 2 processeurs). Le lot `adr212_sans_sol` se joue à 20 ticks par
+  seconde (`RythmeDeTest`), comme en jeu (ADR-212, précision du 2026-12-18).
 - `AssemblyListener.removed` dit toute sortie d'une assembly, une fois : elle n'était pas appelée au déchargement
   ordinaire d'un tronçon, ni à l'arrêt du serveur, ni pour une assembly cachée qu'on retirait. Par un portail,
   `LEFT_DIMENSION` vient désormais avant le `CREATED` de l'autre monde (ADR-187, amendement A180).

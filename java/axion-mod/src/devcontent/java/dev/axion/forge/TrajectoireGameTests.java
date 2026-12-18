@@ -56,10 +56,14 @@ public final class TrajectoireGameTests {
     @net.minecraft.gametest.framework.BeforeBatch(batch = SANS_SOL)
     public static void avantSansSol(ServerLevel monde) {
         estimationAvant = TrajectoryRuntime.current().unloaded().estimateGround(false);
+        // Ces vols jugent une avance du chargement sur le temps réel : au rythme du serveur de GameTests, qui ne dort
+        // pas entre deux ticks, le chunk n'a plus que 0,2 s pour être là (RythmeDeTest, lessons du 2026-12-18).
+        RythmeDeTest.imposer();
     }
 
     @net.minecraft.gametest.framework.AfterBatch(batch = SANS_SOL)
     public static void apresSansSol(ServerLevel monde) {
+        RythmeDeTest.rendre();
         TrajectoryRuntime.current().unloaded().estimateGround(estimationAvant);
     }
 
@@ -127,8 +131,13 @@ public final class TrajectoireGameTests {
                     ChunkPos sous = vehicule[0].chunkPosition();
                     absent[0] |= end.getChunkSource().getChunkNow(sous.x, sous.z) == null;
                     Vec3 vitesse = vehicule[0].currentVelocity(false);
+                    ChunkPos devant = new ChunkPos(sous.x + 1, sous.z);
                     helper.assertTrue(vehicule[0].getX() >= DEPART_X + DISTANCE,
-                            "en vol : " + vehicule[0].position() + ", " + vitesse);
+                            "en vol : " + vehicule[0].position() + ", " + vitesse + " ; suivi par le monde : "
+                                    + (end.getEntity(vehicule[0].getId()) == vehicule[0]) + ", chunk " + sous
+                                    + " entités chargées : " + end.areEntitiesLoaded(sous.toLong()) + ", chunk d'après "
+                                    + devant + " là : " + (end.getChunkSource().getChunkNow(devant.x, devant.z) != null)
+                                    + ", entités chargées : " + end.areEntitiesLoaded(devant.toLong()));
                 })
                 .thenExecute(() -> {
                     helper.assertTrue(!absent[0], "un chunk absent sous le véhicule pendant le vol");
