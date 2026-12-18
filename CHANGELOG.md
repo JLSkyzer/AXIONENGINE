@@ -151,6 +151,23 @@ Surfaces mobiles, solveur et roues (ADR-216, tranche 3, CAP-78, R-638, amendemen
   A167). Une definition sans surface ne change
   pas. Le portage des joueurs, des mobs et des items par la surface vient à la tranche 4.
 
+Surfaces mobiles, joueurs, mobs et items (ADR-216, tranche 4, CAP-78, R-639, amendement A168) :
+
+- Un joueur, un mob ou un item posé sur un tapis avance avec la bande, `vitesse × 1/20 s` par tick en plus de ce que le
+  corps le déplace, sur les seules faces que `max_angle` admet, arrêté par les blocs et les assemblies : un tapis ne
+  pousse personne dans un mur. Le joueur est entraîné par son client et le serveur le juge avec le même pas ; il marche à
+  contresens, et garde l'élan horizontal de la bande quand il saute.
+- Le solveur n'entraîne plus le proxy d'une entité (R-638, défaut de la tranche 3) : il ne suit que son point d'appui.
+  Une entité que la bande n'entraîne pas n'y glisse plus — un cochon posé sur un tapis `carry: false` en était poussé —,
+  et une entité portée ne tire ni ne retient un convoyeur libre.
+- Le balayage de collision des entités ne bute plus sur la face où une boîte repose quand le pas ne l'y enfonce pas de
+  plus de 10⁻⁴ bloc : un item glissait sur un tapis en perdant un pas sur cinq à dix, la face du corps penchée d'un
+  rien vers lui.
+- `carry: false` arrête sans entraîner ; au-delà de `physics.carry_max_entities`, et sous le palier du gouverneur qui
+  coupe le transport des entités autres que les joueurs, elles s'arrêtent, et le journal le dit. `/axion carry` dit ce
+  que chaque entité portée au-dessus d'une surface a parcouru, ou pourquoi elle n'est pas entraînée.
+- Ni format, ni ABI, ni protocole, ni schéma ne changent : le balayage de collision rendait déjà le collider touché.
+
 Chenilles, rails et marcheurs réunis (amendement A150) :
 
 - Un véhicule peut déclarer ensemble roues, chenilles (`vehicle.tracks`), rails (`vehicle.rail`) et pattes

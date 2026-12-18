@@ -1,0 +1,98 @@
+{
+  "asset": {
+    "version": "2.0",
+    "generator": "AXION test content"
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [
+        0,
+        1
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "tapis",
+      "mesh": 0
+    },
+    {
+      "name": "bande",
+      "mesh": 0,
+      "extras": {
+        "axion": {
+          "role": "collider",
+          "shape": "auto_box"
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "tapis",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1
+          },
+          "indices": 2
+        }
+      ]
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 24,
+      "type": "VEC3",
+      "min": [
+        -1.0,
+        0.0,
+        -4.0
+      ],
+      "max": [
+        1.0,
+        0.5,
+        4.0
+      ]
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 24,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5123,
+      "count": 36,
+      "type": "SCALAR"
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 288
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 288,
+      "byteLength": 288
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 576,
+      "byteLength": 72
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 648,
+      "uri": "data:application/octet-stream;base64,AACAPwAAAAAAAIDAAACAPwAAAD8AAIDAAACAPwAAAD8AAIBAAACAPwAAAAAAAIBAAACAvwAAAAAAAIDAAACAvwAAAAAAAIBAAACAvwAAAD8AAIBAAACAvwAAAD8AAIDAAACAvwAAAD8AAIDAAACAvwAAAD8AAIBAAACAPwAAAD8AAIBAAACAPwAAAD8AAIDAAACAvwAAAAAAAIDAAACAPwAAAAAAAIDAAACAPwAAAAAAAIBAAACAvwAAAAAAAIBAAACAvwAAAAAAAIBAAACAPwAAAAAAAIBAAACAPwAAAD8AAIBAAACAvwAAAD8AAIBAAACAvwAAAAAAAIDAAACAvwAAAD8AAIDAAACAPwAAAD8AAIDAAACAPwAAAAAAAIDAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcA"
+    }
+  ]
+}

@@ -62,7 +62,7 @@ public final class BodyFrame {
     }
 
     /** Un vecteur tourné par un quaternion unitaire {@code (x, y, z, w)} : {@code v + 2w(q×v) + 2q×(q×v)}. */
-    private static double[] rotate(double qx, double qy, double qz, double qw, double vx, double vy, double vz) {
+    static double[] rotate(double qx, double qy, double qz, double qw, double vx, double vy, double vz) {
         double tx = 2.0 * (qy * vz - qz * vy);
         double ty = 2.0 * (qz * vx - qx * vz);
         double tz = 2.0 * (qx * vy - qy * vx);

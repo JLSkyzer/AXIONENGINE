@@ -11,7 +11,7 @@
 
 use crate::body::{BodyCollider, BodyError, Shape};
 use ax_math::{DVec3, Quat, Vec3};
-use rapier3d::parry::query::{self, ShapeCastOptions};
+use rapier3d::parry::query::{self, ShapeCastOptions, ShapeCastStatus};
 use rapier3d::prelude::{Pose as RapierPose, SharedShape};
 
 /// Un collider prêt à servir : sa forme construite, son rang parmi ceux de son corps dans la
@@ -146,12 +146,19 @@ fn box_shape(min: DVec3, max: DVec3) -> Option<(SharedShape, DVec3)> {
     Some((shape, center))
 }
 
+/// Ce qu'un déplacement peut enfoncer une boîte déjà au contact sans en être arrêté, en blocs : le jeu que la glissade
+/// laisse au contact (`BoxSlide.SKIN` côté Java). Une boîte posée sur une face qui bouge d'un rien d'un tick à l'autre
+/// (le corps d'un tapis sous son item, ADR-216 D7) s'y enfonce et la voit pencher de quelques dix-millièmes : un pas le
+/// long de la face y entre alors d'un rien, et n'en est pas moins une glissade.
+const CONTACT_SLACK: f32 = 1.0e-4;
+
 /// Balaie la boîte `[min, max]` du vecteur `motion` contre les colliders des corps posés, et rend le
 /// premier contact.
 ///
 /// Un contact **qui s'éloigne** déjà au départ n'en est pas un : une boîte posée sur un sol qui s'y
-/// enfonce d'un rien, et qui glisse, n'est pas arrêtée. `None` sans contact, si le déplacement est
-/// nul, ou si la boîte est vide.
+/// enfonce d'un rien, et qui glisse, n'est pas arrêtée. Un contact déjà là que le déplacement n'enfonce pas de plus de
+/// `CONTACT_SLACK` non plus : une boîte qui glisse le long d'une face à peine penchée vers elle. `None` sans contact,
+/// si le déplacement est nul, ou si la boîte est vide.
 ///
 /// # Panics
 ///
@@ -190,9 +197,15 @@ pub fn sweep_box(
             ) else {
                 continue;
             };
+            // La normale vient dans le repère du collider : le monde la voit tournée comme lui.
+            let normal = (at.rotation * hit.normal1).normalize_or_zero();
+            if hit.status == ShapeCastStatus::PenetratingOrWithinTargetDist
+                && -motion.dot(normal) <= CONTACT_SLACK
+            {
+                // Déjà au contact, et le pas ne l'enfonce pas au-delà du jeu : il glisse.
+                continue;
+            }
             if best.is_none_or(|current| hit.time_of_impact < current.fraction) {
-                // La normale vient dans le repère du collider : le monde la voit tournée comme lui.
-                let normal = (at.rotation * hit.normal1).normalize_or_zero();
                 best = Some(BoxHit {
                     body: rank,
                     collider: collider.rank,
@@ -339,6 +352,42 @@ mod tests {
             sweep_box(&platform, &poses, min, max, Vec3::new(0.0, -0.5, 0.0)).expect("sol");
         assert!(enfonce.fraction < 0.01, "{}", enfonce.fraction);
         assert!((enfonce.normal - Vec3::Y).length() < 1e-3);
+    }
+
+    #[test]
+    fn t_adr216_une_boite_qui_frole_un_sol_a_peine_penche_glisse_sans_s_arreter() {
+        // ADR-216 D7, précision de la tranche 4 : un item posé sur un tapis glisse de 0,1 bloc par tick le long de sa
+        // face. Le corps du tapis bouge d'un rien d'un tick à l'autre : la boîte s'y enfonce d'un centième de millième,
+        // et la face penche de quelques dix-millièmes vers le déplacement. Ce pas ne l'enfonce que de 5·10⁻⁵ bloc, moins
+        // que le jeu laissé au contact : il n'est pas arrêté (vu en jeu le 2026-12-18 : un pas nul sur cinq à dix).
+        let platform = [body(&[cuboid([5.0, 0.25, 5.0])])];
+        let tilt = Quat::from_rotation_x(5.0e-4);
+        let poses = [BodyPose {
+            position: DVec3::new(0.0, -0.25, 0.0),
+            rotation: tilt,
+        }];
+        let (min, max) = player(0.0, -1.0e-5, 0.0);
+        let glisse = sweep_box(&platform, &poses, min, max, Vec3::new(0.0, 0.0, -0.1));
+        assert!(glisse.is_none(), "{glisse:?}");
+        // Un pas qui l'enfonce au-delà du jeu reste arrêté au contact : le même sol, penché de deux centièmes.
+        let poses = [BodyPose {
+            position: DVec3::new(0.0, -0.25, 0.0),
+            rotation: Quat::from_rotation_x(0.02),
+        }];
+        let enfonce = sweep_box(&platform, &poses, min, max, Vec3::new(0.0, 0.0, -0.1))
+            .expect("le pas entre dans la face");
+        assert!(enfonce.fraction < 1.0e-3, "{}", enfonce.fraction);
+    }
+
+    #[test]
+    fn t_adr216_une_boite_qui_touche_un_mur_ne_le_traverse_pas() {
+        // Le mur de t_adr178 : le joueur y entre d'un centième de millième, et avance encore vers lui.
+        let wall = [body(&[cuboid([0.25, 1.0, 2.0])])];
+        let poses = [at(5.0, 1.0, 0.0)];
+        let (min, max) = player(4.45 + 1.0e-5, 0.0, 0.0);
+        let hit = sweep_box(&wall, &poses, min, max, Vec3::new(0.2, 0.0, 0.0)).expect("mur");
+        assert!(hit.fraction < 1.0e-3, "{}", hit.fraction);
+        assert!((hit.normal - Vec3::NEG_X).length() < 1e-3);
     }
 
     #[test]

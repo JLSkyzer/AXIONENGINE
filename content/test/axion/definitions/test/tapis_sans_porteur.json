@@ -1,0 +1,9 @@
+{
+  "schema": 18,
+  "asset": "axion:models/test/tapis.gltf",
+  "kind": "rigid_object",
+  "moving_surfaces": [
+    { "name": "bande", "node": "bande", "velocity": [0, 0, -2], "max_angle": 0.79 }
+  ],
+  "carry": false
+}

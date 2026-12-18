@@ -143,6 +143,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** La distance parcourue par chaque surface, en blocs, intégrée au tick du niveau (source {@code surface.<n>.travel}). */
     private double[] surfaceTravel = new double[0];
     private long surfaceTravelTick = Long.MIN_VALUE;
+    /** Le node de chaque surface mobile parmi ceux de l'asset (ADR-216 D7), relu quand les surfaces ou la compilation changent. */
+    private int[] surfaceNodes = new int[0];
+    private List<dev.axion.definition.MovingSurfaces.Surface> surfaceNodesOf;
+    private Object surfaceNodesSummary;
 
     /**
      * La masse que l'API tient sur chaque charge, par nom, en kg (serveur, ADR-217 D7) ; gardée par nom, celle d'une
@@ -801,6 +805,35 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             commands[rank] = Float.intBitsToFloat(bits[rank]);
         }
         return commands;
+    }
+
+    /**
+     * {@return ce que la surface mobile sous une entité portée fait d'elle (ADR-216 D7, R-639)} Le collider et la face touchés
+     * disent la surface ; sa vitesse, au repère de son node, se tourne par la pose du node dans le corps puis par celle du
+     * corps, à la commande annoncée. Sans surface déclarée, {@link dev.axion.physics.SurfaceCarry.Drive#NONE} sans autre
+     * calcul. Au serveur comme chez le client.
+     *
+     * @param poses la pose de chaque corps à laquelle l'entité est portée
+     * @param body le rang du corps touché
+     * @param collider le rang du collider touché parmi ceux de ce corps, {@code -1} inconnu
+     * @param normal la normale de la face touchée, du collider vers l'entité ; {@code null} inconnue
+     */
+    public dev.axion.physics.SurfaceCarry.Drive surfaceDrive(double[] poses, int body, int collider, double[] normal) {
+        List<dev.axion.definition.MovingSurfaces.Surface> surfaces = declaredSurfaces();
+        if (surfaces.isEmpty()) {
+            return dev.axion.physics.SurfaceCarry.Drive.NONE;
+        }
+        DefinitionCompiler.Summary summary = summaryHeld();
+        if (summary == null) {
+            return dev.axion.physics.SurfaceCarry.Drive.NONE;
+        }
+        if (surfaceNodesOf != surfaces || surfaceNodesSummary != summary) {
+            surfaceNodes = dev.axion.physics.SurfaceCarry.nodes(surfaces, heldNodeNames());
+            surfaceNodesOf = surfaces;
+            surfaceNodesSummary = summary;
+        }
+        return dev.axion.physics.SurfaceCarry.resolve(surfaces, surfaceNodes, announcedSurfaceCommands(),
+                summary.anatomy(), poses, body, collider, normal);
     }
 
     /**

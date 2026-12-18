@@ -8,7 +8,8 @@
 //! Le corps qui porte la surface ne bouge pas pour convoyer : le crochet de contact du monde écrit la vitesse de la
 //! surface, projetée sur le plan de contact, dans `SolverContact::tangent_velocity` — la vitesse tangentielle relative
 //! que le frottement doit tenir. Les impulsions vont aux deux corps : un convoyeur libre et léger recule sous sa charge.
-//! Un rayon de roue qui touche une face entraînante y ajoute la vitesse de la surface à celle du corps touché.
+//! Un rayon de roue qui touche une face entraînante y ajoute la vitesse de la surface à celle du corps touché. Le proxy
+//! d'une entité n'est pas entraîné par le solveur : c'est le portage Java qui l'entraîne (ADR-216 D7).
 //!
 //! Le signe : `rapier` résout `(v₁ − v₂)·t + tangent_velocity·t = 0` pour chaque tangente `t` d'un contact, soit
 //! `v₂ − v₁ = tangent_velocity` dans le plan. Le second collider doit glisser sur le premier à la vitesse de la surface
@@ -125,8 +126,15 @@ impl MovingSurfaces {
 
 /// ADR-216 D6 : écrit la vitesse tangentielle relative d'une paire dont un collider au moins porte une surface de
 /// commande non nulle. Rien sinon : une paire sans surface ne paie qu'une recherche dans un index vide ou court.
+///
+/// Rien non plus contre le proxy d'une entité (`proxies`, ADR-216 D7) : les entités ne passent pas par le solveur, leur
+/// entraînement est le portage Java, qui donne au proxy la vitesse de la bande. Écrite au contact d'un proxy que Java
+/// redéclare à chaque tick à la vitesse de l'entité, la vitesse de la surface y faisait un glissement, donc une impulsion
+/// tangentielle à chaque sous-pas : les dégâts de collision d'une entité que le portage n'entraîne pas (`carry: false`,
+/// limite, palier), jusqu'à la tuer (vu le 2026-12-18).
 pub(super) fn drive_contacts(
     index: &HashMap<ColliderHandle, SurfaceHook>,
+    proxies: &HashMap<ColliderHandle, u32>,
     context: &mut ContactModificationContext,
 ) {
     if index.is_empty() {
@@ -134,6 +142,9 @@ pub(super) fn drive_contacts(
     }
     let (first, second) = (index.get(&context.collider1), index.get(&context.collider2));
     if first.is_none() && second.is_none() {
+        return;
+    }
+    if proxies.contains_key(&context.collider1) || proxies.contains_key(&context.collider2) {
         return;
     }
     // La normale sort du premier collider.

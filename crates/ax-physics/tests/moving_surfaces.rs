@@ -3,7 +3,7 @@
 //! un véhicule à roues est entraîné, une commande qui change réveille une caisse endormie, la commande 0 ne fait rien,
 //! le bloc d'état porte la commande ; et le coût du crochet, mesuré.
 
-use ax_math::{Quat, Vec3};
+use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::geometry::WorldTransform;
 use ax_model::dm::physics::BodyDesc;
 use ax_model::dm::scene::NONE_U16;
@@ -13,9 +13,9 @@ use ax_model::dm::vehicle::{
     WheelDesc,
 };
 use ax_physics::{
-    AssemblyBody, BodyCollider, BodyId, BodyKind, CollisionGroups, CombineRule, ContactMaterial,
-    Handle, MovingSurfaceSpec, PhysicsConfig, PhysicsWorld, Shape, SimDriver, SimSettings,
-    SurfaceError, WheelMount,
+    event_data, event_kind, AssemblyBody, BodyCollider, BodyId, BodyKind, CollisionGroups,
+    CombineRule, ContactMaterial, EntityProxy, Handle, MovingSurfaceSpec, PhysicsConfig,
+    PhysicsWorld, ProxyShape, Shape, SimDriver, SimSettings, SurfaceError, WheelMount,
 };
 
 const TICK: f32 = 1.0 / 20.0;
@@ -509,6 +509,74 @@ fn t968_le_bloc_d_etat_porte_et_rend_la_commande() {
     let fin = faux.len();
     faux[fin - 8..fin - 4].copy_from_slice(&1.5f32.to_le_bytes());
     assert!(ax_physics::state::AssemblyState::decode(&faux).is_err());
+}
+
+/// La somme, sur `ticks` ticks, des impulsions tangentielles que la bande donne au proxy d'une entité de `mass` kg posé
+/// au repos sur un tapis fixe en marche — redéclaré chaque tick à sa place et à vitesse nulle, comme Java le fait pour
+/// une entité que le portage n'entraîne pas.
+fn entite_sur_tapis_en_marche(mass: f32, ticks: usize) -> f32 {
+    let mut driver = SimDriver::new();
+    driver.apply_dimension_env(0, Vec3::new(0.0, -9.81, 0.0), Vec3::ZERO, None);
+    let belt = driver
+        .create_assembly(
+            0,
+            TAPIS,
+            WorldTransform {
+                position: [0.0, -0.5, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+            },
+            BodyKind::Static,
+            &[boite(
+                [4.0, 0.5, 4.0],
+                1000.0,
+                matiere(1.0, CombineRule::Average),
+            )],
+        )
+        .expect("tapis");
+    assert!(driver.attach_moving_surfaces(0, TAPIS, &[belt], &[surface(Quat::IDENTITY, VITESSE)]));
+    assert!(driver.apply_set_moving_surfaces(TAPIS, &[1.0]));
+    // Un cochon : 0,9 × 0,9 × 0,9, posé sur le dessus à y = 0.
+    let cochon = EntityProxy {
+        entity: 42,
+        center: DVec3::new(0.0, 0.45, 0.0),
+        half_extents: [0.45, 0.45, 0.45],
+        velocity: Vec3::ZERO,
+        shape: ProxyShape::Box,
+        mass,
+    };
+    let mut tangentielle = 0.0;
+    for _ in 0..ticks {
+        driver.begin_tick();
+        driver.set_entity_proxies(0, vec![cochon]);
+        driver.sync_entity_proxies();
+        driver.advance_all(TICK);
+        tangentielle += driver
+            .drain_events()
+            .iter()
+            .filter(|e| {
+                e.kind == event_kind::CONTACT_IMPULSE
+                    && e.data & event_data::CONTACT_OTHER_ENTITY != 0
+            })
+            .map(|e| e.tangent_impulse.abs())
+            .sum::<f32>();
+    }
+    tangentielle
+}
+
+#[test]
+fn t968_une_surface_n_entraine_pas_le_proxy_d_une_entite() {
+    // ADR-216 D7, précision de la tranche 4 : les entités ne passent pas par le solveur ; leur entraînement est le
+    // portage Java, qui donne à leur proxy la vitesse de la bande. Le crochet n'écrit donc aucune vitesse de surface
+    // contre un proxy : sans quoi une entité que le portage n'entraîne pas (`carry: false`, limite, palier) glissait
+    // contre son proxy à chaque sous-pas, un choc à chaque fois, jusqu'à la tuer (vu en jeu le 2026-12-18).
+    // Un proxy de masse finie (un être vivant, ADR-210) et un proxy cinématique (masse nulle).
+    for masse in [30.0, 0.0] {
+        let tangentielle = entite_sur_tapis_en_marche(masse, 20);
+        assert!(
+            tangentielle < 0.5,
+            "masse {masse} : aucune impulsion tangentielle de la bande sur le proxy, {tangentielle} N·s en 20 ticks"
+        );
+    }
 }
 
 /// Le coût du crochet de contact, mesuré et imprimé : cinquante caisses sur un tapis fixe, sans surface, avec une surface

@@ -45,6 +45,14 @@ public final class CarrySupports {
         private double[] support;
         private double[] previousLocal;
         private int lag = -1;
+        /** Le collider touché sous l'entité, parmi ceux du corps, {@code -1} inconnu (ADR-216 D7). */
+        private int collider = -1;
+        /** La normale de la face touchée, du collider vers l'entité ; {@code null} inconnue. */
+        private double[] normal;
+        /** Ce que la surface sous elle a fait d'elle au dernier tick (ADR-216 D7) : ce que le diagnostic dit. */
+        private dev.axion.physics.SurfaceCarry.Drive drive = dev.axion.physics.SurfaceCarry.Drive.NONE;
+        /** La vitesse que le portage lui a donnée sur la surface au dernier tick, au monde, en blocs par seconde. */
+        private double[] driven = new double[3];
 
         private Support(AxionEntity assembly, int body) {
             this.assembly = assembly;
@@ -73,6 +81,54 @@ public final class CarrySupports {
         /** {@return le rang du corps porteur} */
         public int body() {
             return body;
+        }
+
+        /** {@return le collider touché sous l'entité, parmi ceux de son corps, {@code -1} inconnu} */
+        public int collider() {
+            return collider;
+        }
+
+        /** {@return la normale de la face touchée sous l'entité, du collider vers elle, {@code null} inconnue} */
+        public double[] normal() {
+            return normal == null ? null : normal.clone();
+        }
+
+        /**
+         * Retient le contact sous l'entité : le collider et la normale de la face, ce qui dit la surface mobile qui l'entraîne
+         * (ADR-216 D7). Un contact avec un autre corps ne change rien : le support est celui de son corps.
+         *
+         * @param body le rang du corps touché
+         * @param rank le rang du collider touché parmi ceux de ce corps, {@code -1} inconnu
+         * @param face la normale de la face, trois valeurs ; nulle, inconnue
+         */
+        public void touch(int body, int rank, double[] face) {
+            if (body != this.body || rank < 0 || face == null || (face[0] == 0.0 && face[1] == 0.0 && face[2] == 0.0)) {
+                return;
+            }
+            collider = rank;
+            normal = new double[] {face[0], face[1], face[2]};
+        }
+
+        /** {@return ce que la surface sous l'entité a fait d'elle au dernier tick} */
+        public dev.axion.physics.SurfaceCarry.Drive drive() {
+            return drive;
+        }
+
+        /** {@return la vitesse que la surface lui a donnée au dernier tick, au monde, en blocs par seconde ; nulle sans} */
+        public double[] driven() {
+            return driven.clone();
+        }
+
+        /**
+         * Retient ce que la surface a fait de l'entité à ce tick.
+         *
+         * @param what ce qu'elle en dit
+         * @param velocity la vitesse que le portage lui a donnée sur la surface, au monde, en blocs par seconde : ce qu'elle a
+         *     parcouru, arrêtée par les blocs et les assemblies, sur la durée du tick
+         */
+        public void drove(dev.axion.physics.SurfaceCarry.Drive what, double[] velocity) {
+            drive = what;
+            driven = velocity.clone();
         }
 
         /** {@return la place de l'entité dans le corps à la fin du dernier tick, {@code null} avant la première} */
@@ -117,22 +173,28 @@ public final class CarrySupports {
     }
 
     /**
-     * L'entité repose sur ce corps : le même garde ses places, un autre corps en prend de neuves.
+     * L'entité repose sur ce corps : le même garde ses places, un autre corps en prend de neuves. Le contact — le collider et
+     * la face touchés — se retient dans les deux cas (ADR-216 D7).
      *
      * @param entity l'entité
      * @param assembly l'assembly porteuse
      * @param body le rang du corps
+     * @param collider le rang du collider touché parmi ceux du corps, {@code -1} inconnu
+     * @param normal la normale de la face touchée, du collider vers l'entité ; {@code null} inconnue
      */
-    static void land(Entity entity, AxionEntity assembly, int body) {
+    static void land(Entity entity, AxionEntity assembly, int body, int collider, double[] normal) {
         boolean client = entity.level().isClientSide();
         Map<Entity, Support> side = of(client);
         Support before;
         synchronized (side) {
             before = side.get(entity);
             if (before != null && before.assembly == assembly && before.body == body && before.current()) {
+                before.touch(body, collider, normal);
                 return;
             }
-            side.put(entity, new Support(assembly, body));
+            Support landed = new Support(assembly, body);
+            landed.touch(body, collider, normal);
+            side.put(entity, landed);
         }
         // ADR-178 : les écouteurs du serveur apprennent ce qui monte et descend ; un corps change, pas l'assembly.
         if (!client && (before == null || before.assembly != assembly)) {
@@ -150,9 +212,11 @@ public final class CarrySupports {
      * @param assembly l'assembly porteuse
      * @param body le rang du corps
      * @param lag le retard en ticks de la pose
+     * @param collider le rang du collider touché parmi ceux du corps, {@code -1} inconnu
+     * @param normal la normale de la face touchée ; {@code null} inconnue
      */
-    static void landAt(Entity entity, AxionEntity assembly, int body, int lag) {
-        land(entity, assembly, body);
+    static void landAt(Entity entity, AxionEntity assembly, int body, int lag, int collider, double[] normal) {
+        land(entity, assembly, body, collider, normal);
         Support held = of(entity.level().isClientSide()).get(entity);
         if (held != null) {
             held.lag = lag;
@@ -247,9 +311,27 @@ public final class CarrySupports {
      * @param box la boîte de l'entité, ses pieds à sa place
      */
     public static double[] settled(AxionEntity assembly, double[] poses, int body, AABB box) {
+        return settled(assembly, poses, body, box, new double[4]);
+    }
+
+    /**
+     * {@return la place et le point d'appui, comme l'autre forme} Écrit aussi le contact où la boîte s'appuie sur le corps
+     * porteur : le rang du collider ({@code -1} sans appui), puis la normale de sa face — ce qui dit la surface mobile sous
+     * l'entité (ADR-216 D7).
+     *
+     * @param assembly l'assembly porteuse
+     * @param poses la pose de chaque corps, à la queue leu leu
+     * @param body le rang du corps porteur
+     * @param box la boîte de l'entité, ses pieds à sa place
+     * @param contact quatre valeurs, écrites : le collider, puis la normale
+     */
+    public static double[] settled(AxionEntity assembly, double[] poses, int body, AABB box, double[] contact) {
         double[] normal = new double[3];
+        int[] rank = {-1};
         double drop = settle(AxionEntities.collider(), assembly.collisionKey(), poses, body, box,
-                AxionEntities.carryTolerance() + SETTLE_SLACK, normal);
+                AxionEntities.carryTolerance() + SETTLE_SLACK, normal, rank);
+        contact[0] = rank[0];
+        System.arraycopy(normal, 0, contact, 1, 3);
         return dev.axion.physics.CarriedMotion.placeAndBearing(poses, body,
                 new double[] {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ}, drop, normal);
     }
@@ -288,7 +370,26 @@ public final class CarrySupports {
      */
     public static double settle(AxionEntities.Collider collider, long key, double[] poses, int body, AABB box,
             double reach, double[] normal) {
+        return settle(collider, key, poses, body, box, reach, normal, new int[1]);
+    }
+
+    /**
+     * {@return de combien la boîte descend pour reposer sur le corps porteur ; voir les autres formes} Écrit aussi le rang du
+     * collider où elle s'appuie, {@code -1} sans appui sur ce corps (ADR-216 D7).
+     *
+     * @param collider le balayage natif
+     * @param key la definition compilée de l'assembly
+     * @param poses la pose de chaque corps, à la queue leu leu
+     * @param body le rang du corps porteur
+     * @param box la boîte de l'entité
+     * @param reach la portée, en blocs
+     * @param normal trois valeurs, écrites
+     * @param rank une valeur, écrite
+     */
+    static double settle(AxionEntities.Collider collider, long key, double[] poses, int body, AABB box,
+            double reach, double[] normal, int[] rank) {
         java.util.Arrays.fill(normal, 0, 3, 0.0);
+        rank[0] = -1;
         if (poses == null || key == 0L) {
             return 0.0;
         }
@@ -301,6 +402,7 @@ public final class CarrySupports {
                 return 0.0;
             }
             System.arraycopy(out, 3, normal, 0, 3);
+            rank[0] = (int) out[6];
             return -Math.min(out[2] / out[4], reach);
         }
         input[7] = -reach;
@@ -309,6 +411,7 @@ public final class CarrySupports {
             return 0.0;
         }
         System.arraycopy(out, 3, normal, 0, 3);
+        rank[0] = (int) out[6];
         return Math.max(0.0, out[2]) * reach;
     }
 }

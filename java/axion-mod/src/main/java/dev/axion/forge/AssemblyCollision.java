@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
@@ -40,6 +41,12 @@ public final class AssemblyCollision {
     private static final ThreadLocal<double[][]> BUFFERS = ThreadLocal.withInitial(
             () -> new double[][] {new double[NativeBridge.COLLIDE_INPUT], new double[NativeBridge.COLLIDE_OUTPUT]});
 
+    /**
+     * Vrai pendant le pas qu'une surface mobile fait faire à une entité portée (ADR-216 D7) : ce déplacement est arrêté par les
+     * blocs et les assemblies comme un autre, mais il ne dit rien du support — il ne le fait ni naître ni mourir.
+     */
+    private static final ThreadLocal<Boolean> DRIVING = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
     private AssemblyCollision() {}
 
     /** La normale à partir de laquelle une surface se marche : plus raide que 45°, l'entité n'y tient pas. */
@@ -48,10 +55,15 @@ public final class AssemblyCollision {
     /** Une assembly posée, prête à être balayée. */
     private record Placed(AxionEntity assembly, long key, double[] poses, int count) {}
 
-    /** Ce qui a arrêté l'entité vers le bas, le temps d'un déplacement : l'assembly et le corps. */
+    /**
+     * Ce qui a arrêté l'entité vers le bas, le temps d'un déplacement : l'assembly, le corps, le collider et la normale de la
+     * face (ADR-216 D7 : ce qui dit la surface mobile sous elle).
+     */
     private static final class Landing {
         private AxionEntity assembly;
         private int body;
+        private int collider = -1;
+        private final double[] normal = new double[3];
     }
 
     /**
@@ -90,8 +102,12 @@ public final class AssemblyCollision {
         if (AssemblyIndex.isAssembly(entity) || motion.lengthSqr() < 1.0e-12) {
             return null;
         }
+        // ADR-216 D7 : le pas d'une surface mobile est arrêté comme un autre, sans toucher au support.
+        boolean driving = DRIVING.get();
         if (entity.noPhysics || entity.isSpectator() || entity.isPassenger() || !AxionEntities.carry()) {
-            CarrySupports.clear(entity);
+            if (!driving) {
+                CarrySupports.clear(entity);
+            }
             return null;
         }
         // ADR-178 D4 : un joueur du serveur se juge, son support compris, à la pose que son client dessine ; ses supports
@@ -106,7 +122,7 @@ public final class AssemblyCollision {
             near.add(support.assembly());
         }
         if (near.isEmpty()) {
-            if (!serverPlayer) {
+            if (!serverPlayer && !driving) {
                 CarrySupports.clear(entity);
             }
             return null;
@@ -122,7 +138,7 @@ public final class AssemblyCollision {
             }
         }
         if (placed.isEmpty()) {
-            if (!serverPlayer) {
+            if (!serverPlayer && !driving) {
                 CarrySupports.clear(entity);
             }
             return null;
@@ -133,9 +149,9 @@ public final class AssemblyCollision {
                 new double[] {motion.x, motion.y, motion.z}, sweeper, entity.maxUpStep(), entity.onGround());
         // ADR-178 D2 : le support naît d'une chute arrêtée par une surface qu'on marche ; sinon, il meurt. Celui d'un
         // joueur au serveur se cherche à la fin du tick (D4) : ses déplacements annoncés n'y disent rien.
-        if (!serverPlayer) {
+        if (!serverPlayer && !driving) {
             if (motion.y < 0.0 && slid[1] > motion.y + 1.0e-9 && landing.assembly != null && landing.assembly.carries()) {
-                CarrySupports.land(entity, landing.assembly, landing.body);
+                CarrySupports.land(entity, landing.assembly, landing.body, landing.collider, landing.normal);
             } else {
                 CarrySupports.clear(entity);
             }
@@ -160,6 +176,7 @@ public final class AssemblyCollision {
         BoxSlide.Hit best = null;
         Placed bestOf = null;
         int bestBody = 0;
+        int bestCollider = -1;
         for (Placed assembly : placed) {
             int code = AxionEntities.collider().collide(assembly.key(), NativeBridge.COLLIDE_SWEEP, assembly.poses(),
                     assembly.count(), input, out);
@@ -171,11 +188,16 @@ public final class AssemblyCollision {
                 best = new BoxSlide.Hit(out[2], out[3], out[4], out[5]);
                 bestOf = assembly;
                 bestBody = (int) out[1];
+                bestCollider = (int) out[6];
             }
         }
         if (best != null && my < 0.0 && best.ny() >= WALKABLE) {
             landing.assembly = bestOf.assembly();
             landing.body = bestBody;
+            landing.collider = bestCollider;
+            landing.normal[0] = best.nx();
+            landing.normal[1] = best.ny();
+            landing.normal[2] = best.nz();
         }
         return best;
     }
@@ -238,6 +260,28 @@ public final class AssemblyCollision {
                     entity.getName().getString());
         }
         return free;
+    }
+
+    /**
+     * Le pas qu'une surface mobile fait faire à une entité portée (ADR-216 D7, R-639) : un déplacement de l'entité, que les
+     * blocs arrêtent par la collision de vanilla et les assemblies par celle-ci — un tapis ne pousse personne dans un mur —,
+     * sans rien dire du support. L'entité reste au sol : elle est posée sur la bande.
+     *
+     * @param entity l'entité portée
+     * @param step le pas, au monde, en blocs
+     * @return ce qu'elle a parcouru
+     */
+    public static Vec3 drive(Entity entity, double[] step) {
+        Vec3 before = entity.position();
+        boolean ground = entity.onGround();
+        DRIVING.set(Boolean.TRUE);
+        try {
+            entity.move(MoverType.SELF, new Vec3(step[0], step[1], step[2]));
+        } finally {
+            DRIVING.set(Boolean.FALSE);
+        }
+        entity.setOnGround(ground);
+        return entity.position().subtract(before);
     }
 
     /** Rend à la fonction sa première heure : pour un test. */

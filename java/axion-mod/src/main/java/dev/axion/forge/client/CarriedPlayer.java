@@ -9,6 +9,7 @@ import dev.axion.forge.CarrySupports;
 import dev.axion.forge.net.AxionNetwork;
 import dev.axion.net.CarriedMessage;
 import dev.axion.physics.BodyFrame;
+import dev.axion.physics.SurfaceCarry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
@@ -25,10 +26,12 @@ import net.minecraftforge.fml.common.Mod;
  *
  * <ul>
  *   <li><b>au début de son tick</b>, il est reposé à sa place <b>dans le corps à la pose du tick</b> — celle que la collision
- *       balaie —, si bien que son mouvement part du plateau qui a bougé ;</li>
+ *       balaie —, si bien que son mouvement part du plateau qui a bougé ; puis, sur une face qu'une surface mobile entraîne,
+ *       il avance de {@code vitesse × 1/20 s}, arrêté par les blocs et les assemblies (ADR-216 D7) — le serveur juge sa
+ *       position avec le même pas ;</li>
  *   <li><b>à la fin du tick</b>, sa place dans le corps se recalcule de là où son mouvement l'a mené, et part au serveur, qui
  *       la montre aux autres joueurs (ADR-185 D1) ; un joueur qui quitte le support en l'air garde la vitesse horizontale
- *       que le plateau lui donnait ;</li>
+ *       que le plateau et sa surface mobile lui donnaient ;</li>
  *   <li><b>au début de chaque image</b>, il est posé à la pose <b>dessinée</b> à cette image, entre ses deux dernières places,
  *       et tourne avec elle — comme un passager assis (ADR-158 D3) : sans cela, il tremblerait d'un tick de retard sur le
  *       plateau.</li>
@@ -98,6 +101,17 @@ public final class CarriedPlayer {
         double[] world = BodyFrame.toWorld(poses, carried.body(), carried.local());
         carry = new Vec3(world[0] - player.getX(), world[1] - player.getY(), world[2] - player.getZ());
         player.setPos(world[0], world[1], world[2]);
+        // ADR-216 D7 : le pas de la surface mobile sous lui, arrêté par les blocs et les assemblies.
+        SurfaceCarry.Drive drive = carried.assembly().surfaceDrive(poses, carried.body(), carried.collider(),
+                carried.normal());
+        if (drive.driven()) {
+            Vec3 moved = AssemblyCollision.drive(player, drive.perTick());
+            carry = carry.add(moved);
+            carried.drove(drive, new double[] {moved.x / SurfaceCarry.TICK_SECONDS, moved.y / SurfaceCarry.TICK_SECONDS,
+                moved.z / SurfaceCarry.TICK_SECONDS});
+        } else {
+            carried.drove(drive, new double[3]);
+        }
         // Le transport n'est pas un pas : les positions d'avant suivent, et l'animation de marche ne lit que le mouvement
         // propre du joueur.
         player.xo += carry.x;
@@ -116,9 +130,10 @@ public final class CarriedPlayer {
         }
         CarrySupports.Support now = CarrySupports.of(player);
         if (now == null) {
-            // Un saut ou le bord : il emporte la vitesse que le plateau lui donnait ce tick, à l'horizontale.
+            // Un saut ou le bord : il emporte la vitesse que le plateau et sa surface lui donnaient ce tick, à l'horizontale.
             if (carried != null && !player.onGround() && !player.isPassenger()) {
-                player.setDeltaMovement(player.getDeltaMovement().add(carry.x, 0.0, carry.z));
+                double[] kept = SurfaceCarry.jumpKeeps(new double[] {carry.x, carry.y, carry.z});
+                player.setDeltaMovement(player.getDeltaMovement().add(kept[0], kept[1], kept[2]));
             }
             carried = null;
             return;

@@ -396,8 +396,22 @@ Un tapis roulant, un convoyeur ou un escalator **entraîne** ce qui le touche sa
 - **Coût mesuré** : cinquante caisses qui roulent sur un tapis coûtent de 21 à 25 % de plus que les mêmes caisses qui
   glissent à la même vitesse sans surface (deux passes, machine chargée ; détail dans ADR-216, précisions de la
   tranche 3).
-- **Pas encore** : un joueur, un mob ou un item reste porté par le corps, sans la vitesse de la bande (tranche 4,
-  ADR-216 D7).
+- Les **joueurs, mobs et items** posés sur une face qui entraîne avancent avec la bande (ADR-216 D7) : en plus de ce
+  que le corps les déplace, `vitesse × 1/20 s` à chaque tick, arrêté par les blocs et les assemblies — un tapis ne pousse
+  personne dans un mur, il le tient contre. Un joueur marche à contresens et, s'il saute, garde l'élan horizontal de la
+  bande. Accroupi, le recul de vanilla au bord ne voit que les blocs : sur un tapis posé au sol, rien ne le retient au
+  bout de la bande ; au-dessus du vide, il ne bouge plus, ni en marchant ni par la bande (comme sur toute assembly,
+  lu au code de vanilla). `"carry": false` arrête sans rien entraîner ; au-delà de
+  `physics.carry_max_entities`, et sous le palier du gouverneur qui coupe le transport des entités autres que les
+  joueurs, elles s'arrêtent (le journal le dit). `/axion carry` dit, pour chaque entité portée au-dessus d'une surface,
+  ce qu'elle a parcouru ou pourquoi elle ne l'est pas.
+- Le proxy physique d'une entité n'est jamais entraîné par la bande dans le solveur : il ne suit que le point où elle
+  s'appuie. Un mob que la bande n'entraîne pas (`"carry": false`, limite, palier) n'y glisse donc pas, n'en reçoit ni
+  dégât ni poussée, et une entité portée ne tire ni ne retient un convoyeur libre.
+- Les flèches et projectiles plantés ne sont pas portés : ils ne passent pas par la collision des entités.
+- **Un tapis `static` d'un seul corps ne porte qu'au-dessus de son bloc central** : une assembly statique d'un seul
+  corps n'a pas d'emprise rapportée et garde la boîte provisoire d'un bloc (ADR-120). Posez le convoyeur en
+  `rigid_object` sur le sol, ou donnez-lui un second corps, tant que ce défaut n'est pas levé.
 
 ### Échelle d'une definition
 

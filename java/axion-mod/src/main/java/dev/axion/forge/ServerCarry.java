@@ -5,6 +5,7 @@ import dev.axion.bridge.NativeBridge;
 import dev.axion.net.AssemblyState;
 import dev.axion.physics.BodyFrame;
 import dev.axion.physics.CarriedPlace;
+import dev.axion.physics.SurfaceCarry;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -15,10 +16,13 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Le transport au serveur (ADR-178 D4, CAP-14) : à la fin de chaque tick, chaque entité posée sur une assembly est déplacée de ce
@@ -38,6 +42,11 @@ import net.minecraftforge.fml.common.Mod;
  *
  * <p>Dans les deux cas, la place de l'entité dans le corps se retient : la physique voit une entité portée <b>là où elle est sur
  * son support aujourd'hui</b> ({@link EntityPresenceBridge#candidateOf}), d'où l'ordre : avant le pas de la simulation.
+ *
+ * <p><b>Les surfaces mobiles</b> (ADR-216 D7, R-639) : posée sur une face qu'une surface entraîne, l'entité avance en plus de
+ * {@code vitesse × 1/20 s}, par un déplacement que les blocs et les assemblies arrêtent ; un joueur, de même, au retard où il est
+ * porté — son client fait le même pas, et le serveur le juge avec. Le proxy de l'entité ne suit que son point d'appui : le
+ * solveur n'entraîne pas un proxy (R-638), il ne glisse donc pas sur la bande et ne tire ni ne retient le convoyeur.
  *
  * <p>Chaque assembly apprend enfin qui elle a porté ce tick, et où (ADR-184 D1), au plus
  * {@code physics.carry_max_entities} entités, les joueurs d'abord : ses snapshots le disent aux clients, qui les dessinent
@@ -60,6 +69,11 @@ public final class ServerCarry {
     private static final int PLACE_FRESH_TICKS = 5;
 
     private static final AtomicLong REFUSED_PLACES = new AtomicLong();
+
+    private static final Logger LOGGER = LoggerFactory.getLogger("AXION portage");
+
+    /** Vrai tant que le palier du gouverneur coupe le transport des entités autres que les joueurs : dit une fois par coupe. */
+    private static boolean cut;
 
     private ServerCarry() {}
 
@@ -88,14 +102,43 @@ public final class ServerCarry {
                     note(riders, player);
                 }
                 // ADR-178 D7 : au deuxième palier, le gouverneur coupe le transport des entités autres que les joueurs ;
-                // jamais la collision ni celui d'un joueur.
-                if (AxionEntities.degradationLevel() < 2) {
+                // jamais la collision ni celui d'un joueur. ADR-216 Q4 : celui des surfaces mobiles aussi — elles s'arrêtent.
+                int degradation = AxionEntities.degradationLevel();
+                if (degradation < 2) {
                     carryOthers(level, riders);
+                } else {
+                    holdOthers(level, degradation);
                 }
             }
             for (AxionEntity assembly : assemblies) {
                 assembly.carriedOnNet(AssemblyState.Carried.of(riders.getOrDefault(assembly, List.of())));
             }
+        }
+        if (cut && AxionEntities.degradationLevel() < 2) {
+            cut = false;
+            LOGGER.info("AXION : le transport des entités autres que les joueurs reprend, surfaces mobiles comprises");
+        }
+    }
+
+    /**
+     * Sous le palier qui coupe le transport des entités autres que les joueurs (ADR-178 D7, ADR-216 Q4) : elles restent où
+     * elles sont, et leur support le dit au diagnostic ; la coupe se dit une fois au journal.
+     */
+    private static void holdOthers(ServerLevel level, int degradation) {
+        int held = 0;
+        for (Map.Entry<Entity, CarrySupports.Support> entry : CarrySupports.serverEntries()) {
+            Entity entity = entry.getKey();
+            CarrySupports.Support support = entry.getValue();
+            if (entity instanceof Player || entity.level() != level || !support.current()) {
+                continue;
+            }
+            support.drove(support.drive().withheld(SurfaceCarry.Reason.GOVERNOR), new double[3]);
+            held++;
+        }
+        if (held > 0 && !cut) {
+            cut = true;
+            LOGGER.warn("AXION : le palier {} du gouverneur coupe le transport de {} entité(s) autre(s) que les joueurs ;"
+                    + " elles s'arrêtent, sur les surfaces mobiles comme ailleurs (ADR-178 D7, ADR-216 Q4)", degradation, held);
         }
     }
 
@@ -170,9 +213,11 @@ public final class ServerCarry {
                 continue;
             }
             for (AxionEntity assembly : near) {
-                int body = probe(assembly, assembly.carryPoses(lag), box, tolerance + PROBE_SLACK);
-                if (body >= 0) {
-                    CarrySupports.landAt(player, assembly, body, lag);
+                double[] touched = probe(assembly, assembly.carryPoses(lag), box, tolerance + PROBE_SLACK);
+                if (touched != null) {
+                    int body = (int) touched[1];
+                    CarrySupports.landAt(player, assembly, body, lag, (int) touched[6],
+                            new double[] {touched[3], touched[4], touched[5]});
                     shift(player, assembly, body, lag);
                     return;
                 }
@@ -181,7 +226,11 @@ public final class ServerCarry {
         CarrySupports.clear(player);
     }
 
-    /** Déplace le joueur, et les références de position de vanilla, de ce que le corps a bougé à ce retard. */
+    /**
+     * Déplace le joueur, et les références de position de vanilla, de ce que le corps a bougé à ce retard, puis du pas de la
+     * surface mobile sous lui (ADR-216 D7) : le même que son client fait, si bien que le mouvement qu'il annonce ensuite se lit
+     * comme le sien — marcher à contresens d'un tapis s'en déduit.
+     */
     private static void shift(ServerPlayer player, AxionEntity assembly, int body, int lag) {
         int after = Math.max(lag - 1, 0);
         double[] before = assembly.carryPoses(after + 1);
@@ -195,6 +244,10 @@ public final class ServerCarry {
         double dy = world[1] - player.getY();
         double dz = world[2] - player.getZ();
         player.setPos(world[0], world[1], world[2]);
+        Vec3 driven = drive(player, CarrySupports.of(player), now);
+        dx += driven.x;
+        dy += driven.y;
+        dz += driven.z;
         keep(player, assembly, now, body);
         player.connection.firstGoodX += dx;
         player.connection.firstGoodY += dy;
@@ -220,20 +273,49 @@ public final class ServerCarry {
                 CarrySupports.clear(entity);
                 continue;
             }
+            double[] now = support.assembly().carryPoses(0);
             if (carried.merge(support.assembly(), 1, Integer::sum) > cap) {
+                // Au-delà de la limite, ni portée ni entraînée : le diagnostic le dit.
+                support.drove(support.assembly().surfaceDrive(now, support.body(), support.collider(), support.normal())
+                        .withheld(SurfaceCarry.Reason.OVER_CAP), new double[3]);
                 continue;
             }
             double[] before = support.assembly().carryPoses(1);
-            double[] now = support.assembly().carryPoses(0);
             if (before == null || now == null) {
                 continue;
             }
             double[] local = BodyFrame.toLocal(before, support.body(), entity.getX(), entity.getY(), entity.getZ());
             double[] world = BodyFrame.toWorld(now, support.body(), local);
             entity.setPos(world[0], world[1], world[2]);
+            drive(entity, support, now);
             keep(entity, support.assembly(), now, support.body());
             note(riders, entity);
         }
+    }
+
+    /**
+     * Le pas de la surface mobile sous une entité portée (ADR-216 D7) : {@code vitesse × 1/20 s}, arrêté par les blocs et les
+     * assemblies ; ce qu'elle a parcouru se retient, pour le diagnostic.
+     *
+     * @param entity l'entité, déjà portée du mouvement de son corps
+     * @param support son support
+     * @param poses les poses des corps à laquelle elle est portée
+     * @return ce qu'elle a parcouru sur la surface
+     */
+    private static Vec3 drive(Entity entity, CarrySupports.Support support, double[] poses) {
+        if (support == null) {
+            return Vec3.ZERO;
+        }
+        SurfaceCarry.Drive drive = support.assembly().surfaceDrive(poses, support.body(), support.collider(),
+                support.normal());
+        if (!drive.driven()) {
+            support.drove(drive, new double[3]);
+            return Vec3.ZERO;
+        }
+        Vec3 moved = AssemblyCollision.drive(entity, drive.perTick());
+        support.drove(drive, new double[] {moved.x / SurfaceCarry.TICK_SECONDS, moved.y / SurfaceCarry.TICK_SECONDS,
+            moved.z / SurfaceCarry.TICK_SECONDS});
+        return moved;
     }
 
     /**
@@ -290,20 +372,26 @@ public final class ServerCarry {
                 BodyFrame.toLocal(poses, body, entity.getX(), entity.getY(), entity.getZ()));
         AABB box = entity.getBoundingBox()
                 .move(here[0] - entity.getX(), here[1] - entity.getY(), here[2] - entity.getZ());
-        double[] settled = CarrySupports.settled(assembly, now, body, box);
+        double[] contact = new double[4];
+        double[] settled = CarrySupports.settled(assembly, now, body, box, contact);
         support.place(java.util.Arrays.copyOfRange(settled, 0, 3), java.util.Arrays.copyOfRange(settled, 3, 6));
+        // ADR-216 D7 : la face où elle s'appuie à la pose du tick dit la surface qui l'entraînera au suivant.
+        support.touch(body, (int) contact[0], new double[] {contact[1], contact[2], contact[3]});
     }
 
-    /** {@return le corps que la sonde rencontre sous la boîte, sur une surface qui se marche, ou {@code -1}} */
-    private static int probe(AxionEntity assembly, double[] poses, AABB box, double reach) {
+    /**
+     * {@return ce que la sonde rencontre sous la boîte, sur une surface qui se marche — la réponse du balayage : le corps, la
+     * normale, le collider —, ou {@code null}}
+     */
+    private static double[] probe(AxionEntity assembly, double[] poses, AABB box, double reach) {
         long key = assembly.collisionKey();
         if (poses == null || key == 0L || !assembly.carries()) {
-            return -1;
+            return null;
         }
         double[] input = {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, 0.0, -reach, 0.0};
         double[] out = new double[NativeBridge.COLLIDE_OUTPUT];
         int code = AxionEntities.collider().collide(key, NativeBridge.COLLIDE_SWEEP, poses,
                 poses.length / NativeBridge.COLLIDE_POSE, input, out);
-        return code == NativeBridge.OK && out[0] > 0.5 && out[4] >= AssemblyCollision.WALKABLE ? (int) out[1] : -1;
+        return code == NativeBridge.OK && out[0] > 0.5 && out[4] >= AssemblyCollision.WALKABLE ? out : null;
     }
 }

@@ -390,7 +390,21 @@ A treadmill, a conveyor or an escalator **drives** what touches it without movin
   applies the same one in their predicted world, on their vehicle, its ensemble and the belts they see as proxies.
 - **Measured cost**: fifty crates riding a belt cost 21 to 25 % more than the same crates sliding at the same speed
   without a surface (two runs, loaded machine; details in ADR-216, slice 3 clarifications).
-- **Not yet**: a player, a mob or an item stays carried by the body, without the belt speed (slice 4, ADR-216 D7).
+- **Players, mobs and items** standing on a driving face move with the belt (ADR-216 D7): on top of what the body moves
+  them, `velocity × 1/20 s` every tick, stopped by blocks and assemblies — a belt does not push anyone into a wall, it
+  holds them against it. A player walks against the belt and, when jumping, keeps the belt's horizontal momentum.
+  Sneaking, vanilla's edge back-off only sees blocks: on a belt laid on the ground nothing holds them at its end; above
+  the void they do not move at all, neither walking nor by the belt (as on any assembly, read from vanilla's code).
+  `"carry": false` stops without driving anything; beyond `physics.carry_max_entities`, and
+  under the governor level that cuts the transport of non-player entities, they stop (the log says so). `/axion carry`
+  tells, for each entity carried above a surface, what it travelled or why it is not driven.
+- An entity's physics proxy is never driven by the belt in the solver: it only follows the point it stands on. A mob
+  that the belt does not drive (`"carry": false`, cap, governor level) therefore neither slides on it nor gets hurt or
+  pushed by it, and a carried entity neither drags nor holds back a free conveyor.
+- Stuck arrows and projectiles are not carried: they do not go through entity collision.
+- **A single-body `static` belt only carries above its central block**: a static assembly with one body has no reported
+  extent and keeps the one-block provisional box (ADR-120). Lay the conveyor as a `rigid_object` on the ground, or give
+  it a second body, until this defect is lifted.
 
 ### Scale of a definition
 

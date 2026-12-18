@@ -196,13 +196,16 @@ const PAIR_ASSEMBLY_SHIFT: u32 = 64;
 ///   [`PhysicsWorld::set_world_solids`].
 /// - Les surfaces mobiles (ADR-216 D6) : la vitesse d'une surface de commande non nulle, projetée sur le plan de
 ///   contact, devient la vitesse tangentielle relative de ses points. Posé par
-///   [`PhysicsWorld::attach_moving_surfaces`].
+///   [`PhysicsWorld::attach_moving_surfaces`]. Jamais contre le proxy d'une entité (ADR-216 D7) : son entraînement est
+///   le portage Java, qui donne la vitesse de la bande au proxy.
 struct ContactHooks<'a> {
     cells: &'a HashMap<ColliderHandle, CellMaterials>,
     materials: &'a HashMap<ColliderHandle, ContactMaterial>,
     solids: &'a solids::WorldSolids,
     feet: &'a HashMap<ColliderHandle, Vec3>,
     surfaces: &'a HashMap<ColliderHandle, surfaces::SurfaceHook>,
+    /// Les colliders des proxies d'entités du tick, que les surfaces n'entraînent pas.
+    proxies: &'a HashMap<ColliderHandle, u32>,
 }
 
 impl PhysicsHooks for ContactHooks<'_> {
@@ -228,7 +231,7 @@ impl PhysicsHooks for ContactHooks<'_> {
         self.drop_buried_contacts(context);
         self.drop_foot_contacts(context);
         // ADR-216 D6 : la vitesse d'une surface mobile, sur les points qui restent.
-        surfaces::drive_contacts(self.surfaces, context);
+        surfaces::drive_contacts(self.surfaces, self.proxies, context);
         let (field, other, field_is_first) = match (
             self.cells.get(&context.collider1),
             self.cells.get(&context.collider2),
@@ -1519,6 +1522,7 @@ impl PhysicsWorld {
                 solids: &self.world_solids,
                 feet: &self.leg_feet,
                 surfaces: &self.moving_surfaces.index,
+                proxies: &self.proxy_colliders,
             };
             self.inner.step_with_events(&hooks, &collector);
             // ADR-214 D2 : l'horloge des rafales avance d'un sous-pas.

@@ -1189,7 +1189,8 @@ final class AxionCommands {
         for (var entry : CarrySupports.serverEntries()) {
             CarrySupports.Support support = entry.getValue();
             lines.add(entry.getKey().getName().getString() + " : sur l'assembly " + support.assembly().getUUID()
-                    + ", corps " + support.body() + (support.lag() >= 0 ? ", retard " + support.lag() + " tick(s)" : ""));
+                    + ", corps " + support.body() + (support.lag() >= 0 ? ", retard " + support.lag() + " tick(s)" : "")
+                    + surface(support));
         }
         String report = (lines.isEmpty() ? "AXION : aucune entité portée" : "AXION : " + lines.size()
                 + " entité(s) portée(s)\n" + String.join("\n", lines))
@@ -1197,6 +1198,25 @@ final class AxionCommands {
                 + ServerCarry.refusedPlaces();
         source.sendSuccess(() -> Component.literal(report), false);
         return lines.size();
+    }
+
+    /**
+     * {@return ce que la surface mobile sous une entité portée a fait d'elle au dernier tick (ADR-216 D7) : rien sans surface
+     * sous elle ; sinon son nom, et sa vitesse ou ce qui ne l'entraîne pas}
+     */
+    private static String surface(CarrySupports.Support support) {
+        dev.axion.physics.SurfaceCarry.Drive drive = support.drive();
+        if (drive.surface() < 0) {
+            return "";
+        }
+        List<dev.axion.definition.MovingSurfaces.Surface> surfaces = support.assembly().declaredSurfaces();
+        String name = drive.surface() < surfaces.size() ? surfaces.get(drive.surface()).name() : "#" + drive.surface();
+        if (!drive.driven()) {
+            return ", surface « " + name + " » : non entraînée, " + drive.reason().said();
+        }
+        double[] driven = support.driven();
+        return String.format(java.util.Locale.ROOT, ", surface « %s » : entraînée, %.2f bloc/s parcourus", name,
+                Math.sqrt(driven[0] * driven[0] + driven[1] * driven[1] + driven[2] * driven[2]));
     }
 
     /** Change un pneu, ou tous : commande d'administration, mutante, journalisée avec son auteur (R-810). */

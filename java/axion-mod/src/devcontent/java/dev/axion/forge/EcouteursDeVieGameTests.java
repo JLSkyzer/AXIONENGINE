@@ -144,11 +144,7 @@ public final class EcouteursDeVieGameTests {
                 sourds.add(contact);
             }
         };
-        List<ListenerEntry<ContactListener>> avant = ContentListeners.contactListeners();
-        List<ListenerEntry<ContactListener>> avec = new ArrayList<>(avant);
-        avec.add(new ListenerEntry<>("essai", tout));
-        avec.add(new ListenerEntry<>("essai", exigeant));
-        ContentListeners.publishContacts(avec);
+        ajouterEcouteurs(tout, exigeant);
         AxionEntity dessous = AssembliesDeTest.poser(helper, CAISSE, new Vec3(4.5, DESSUS_DALLE, 4.5), DROIT);
         AxionEntity dessus = AssembliesDeTest.poser(helper, CAISSE, new Vec3(4.5, DESSUS_DALLE + 4.0, 4.5), DROIT);
         // Elle tombe loin d'une face de section : le sol y est fait de deux colliders, et sur leur face commune naît un
@@ -186,7 +182,7 @@ public final class EcouteursDeVieGameTests {
                                                 + ((Contact) vu[1]).point()).toList());
                         helper.assertTrue(sourds.isEmpty(), "l'écouteur exigeant n'a rien reçu : " + sourds.size());
                     } finally {
-                        ContentListeners.publishContacts(avant);
+                        retirerEcouteurs(tout, exigeant);
                         dessous.discard();
                         dessus.discard();
                         seule.discard();
@@ -237,10 +233,7 @@ public final class EcouteursDeVieGameTests {
                 }
             }
         };
-        List<ListenerEntry<ContactListener>> avant = ContentListeners.contactListeners();
-        List<ListenerEntry<ContactListener>> avec = new ArrayList<>(avant);
-        avec.add(new ListenerEntry<>("essai", ecoute));
-        ContentListeners.publishContacts(avec);
+        ajouterEcouteurs(ecoute);
         caisse[0] = AssembliesDeTest.poser(helper, CAISSE, new Vec3(x, DESSUS_DALLE + 3.0, z), DROIT);
         String scene = "caisse en " + x + ", " + z + " (relatif), structure en " + origine + ", jointures x " + jointureX
                 + " z " + jointureZ + (bandePosee ? ", bande de pierre" : "");
@@ -254,7 +247,7 @@ public final class EcouteursDeVieGameTests {
                                     + " au point " + contact.point() + ", impulsion " + contact.impulse() + " ; " + scene);
                         }
                     } finally {
-                        ContentListeners.publishContacts(avant);
+                        retirerEcouteurs(ecoute);
                         caisse[0].discard();
                         if (bandePosee) {
                             for (int dz = 0; dz < 16; dz++) {
@@ -277,6 +270,33 @@ public final class EcouteursDeVieGameTests {
             }
         }
         throw new IllegalStateException("aucune place loin d'une face de section depuis " + origine);
+    }
+
+    /**
+     * Ajoute des écouteurs de chocs d'essai à ceux qui sont publiés. Les GameTests d'un lot tournent ensemble : un essai
+     * qui republiait en finissant la liste lue à son départ retirait ceux qu'un autre avait ajoutés entre-temps. Vu le
+     * 2026-12-18 : {@code adr202} part avant {@code adr187} dans le même lot et, en rendant sa liste de départ (vide), retire
+     * ceux d'{@code adr187} avant que ses caisses ne se touchent — « la caisse du dessus a heurté l'autre » ne se voit
+     * plus. Chacun n'ajoute et ne retire que les siens.
+     */
+    private static void ajouterEcouteurs(ContactListener... miens) {
+        List<ListenerEntry<ContactListener>> avec = new ArrayList<>(ContentListeners.contactListeners());
+        for (ContactListener ecouteur : miens) {
+            avec.add(new ListenerEntry<>("essai", ecouteur));
+        }
+        ContentListeners.publishContacts(avec);
+    }
+
+    /** Retire les écouteurs de chocs d'essai qu'{@link #ajouterEcouteurs} a ajoutés, et eux seuls. */
+    private static void retirerEcouteurs(ContactListener... miens) {
+        List<ContactListener> retires = List.of(miens);
+        List<ListenerEntry<ContactListener>> restants = new ArrayList<>();
+        for (ListenerEntry<ContactListener> entree : ContentListeners.contactListeners()) {
+            if (retires.stream().noneMatch(ecouteur -> ecouteur == entree.listener())) {
+                restants.add(entree);
+            }
+        }
+        ContentListeners.publishContacts(restants);
     }
 
     private static Contact contactDe(List<Object[]> recus, Entity assembly, Contact.Kind kind) {
