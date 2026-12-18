@@ -26,6 +26,7 @@ import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 import net.minecraft.client.CloudStatus;
+import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.ParticleStatus;
@@ -109,6 +110,21 @@ final class Tournage {
         debut = System.nanoTime();
     }
 
+    /**
+     * Le mode graphique des films : Fancy. Fabulous, essayé sur la même scène et aux mêmes images, n'a changé aucun pixel
+     * (0 sur 2 073 600, deux images) : il ne montre rien de plus, et ajouterait ses cibles de rendu supplémentaires.
+     */
+    private static final GraphicsStatus GRAPHISME = GraphicsStatus.FANCY;
+
+    /** Les niveaux de mipmaps de Minecraft : 4 est le maximum de l'écran des options. */
+    private static final int MIPMAPS_MAX = 4;
+
+    /** Le fondu des biomes : 7, soit 15 × 15 blocs, est le maximum de l'écran des options. */
+    private static final int BIOME_MAX = 7;
+
+    /** La distance à laquelle les entités se dessinent : 5, soit cinq fois la normale, est le maximum de l'écran des options. */
+    private static final double ENTITES_MAX = 5.0;
+
     /** Les options d'un client qui se filme : fenêtre à la taille du film, ni interface ni son, rien qui bouge seul. */
     static void reglerLesOptions(Minecraft minecraft) {
         Options options = minecraft.options;
@@ -121,8 +137,16 @@ final class Tournage {
         options.onboardAccessibility = false;
         options.fov().set(70);
         options.renderDistance().set(12);
+        // La qualité au maximum, pour qu'un film montre les détails : détail des textures (mipmaps), ombrage des
+        // coins, fondu des biomes, entités vues de loin, particules. La distance d'affichage reste à 12.
+        options.graphicsMode().set(GRAPHISME);
+        options.mipmapLevels().set(MIPMAPS_MAX);
+        options.ambientOcclusion().set(true);
+        options.biomeBlendRadius().set(BIOME_MAX);
+        options.entityDistanceScaling().set(ENTITES_MAX);
+        options.entityShadows().set(true);
         options.cloudStatus().set(CloudStatus.OFF);
-        options.particles().set(ParticleStatus.MINIMAL);
+        options.particles().set(ParticleStatus.ALL);
         options.bobView().set(false);
         options.fovEffectScale().set(0.0);
         options.screenEffectScale().set(0.0);

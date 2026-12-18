@@ -27,6 +27,7 @@
   "key.axion.yaw_left": "AXION : lacet à gauche",
   "key.axion.yaw_right": "AXION : lacet à droite",
   "key.axion.free_look": "AXION : regard libre",
+  "axion.seat.exit_blocked": "Sortie fermée : impossible de descendre pour l’instant.",
   "axion.seat.mouse_x": "Souris gauche/droite",
   "axion.seat.mouse_y": "Souris haut/bas",
   "axion.example.buggy.attelage": "Attelage (sortir/rentrer)",

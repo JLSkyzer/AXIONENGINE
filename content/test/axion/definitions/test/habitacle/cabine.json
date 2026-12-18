@@ -1,0 +1,76 @@
+{
+  "schema": 18,
+  "asset": "axion:models/test/habitacle/cabine.gltf",
+  "kind": "static",
+  "variables": {
+    "porte": {
+      "type": "float",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0
+    }
+  },
+  "bodies": [
+    {
+      "name": "cabine",
+      "root_node": "cabine"
+    },
+    {
+      "name": "porte",
+      "root_node": "porte"
+    }
+  ],
+  "joints": [
+    {
+      "name": "coulisse",
+      "type": "prismatic",
+      "a": "cabine",
+      "b_node": "porte",
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "limits": [
+        0.0,
+        1.2
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 20000,
+        "damping": 2000,
+        "max_force": 4000,
+        "max_speed": 3.0,
+        "command": {
+          "target": {
+            "source": "var.porte",
+            "scale": 1.2
+          }
+        }
+      }
+    }
+  ],
+  "seats": [
+    {
+      "name": "banc",
+      "node": "siege",
+      "role": "passenger",
+      "exit_offsets": [
+        [
+          0.0,
+          0.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          -1.0
+        ]
+      ],
+      "exit_when": {
+        "variable": "porte",
+        "min": 0.5
+      }
+    }
+  ]
+}

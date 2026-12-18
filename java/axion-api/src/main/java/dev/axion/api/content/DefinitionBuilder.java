@@ -7398,6 +7398,61 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code seats[].exit_when}. */
+    @Experimental
+    public static final class SeatExitWhen {
+
+        private final Map<String, Object> values;
+
+        private SeatExitWhen(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code seats[].exit_when.max}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatExitWhen max(double value) {
+            values.put("max", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].exit_when.message}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatExitWhen message(String value) {
+            values.put("message", Objects.requireNonNull(value, "message"));
+            return this;
+        }
+
+        /**
+         * {@code seats[].exit_when.min}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatExitWhen min(double value) {
+            values.put("min", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].exit_when.variable} : nom (variable) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatExitWhen variable(String value) {
+            values.put("variable", Objects.requireNonNull(value, "variable"));
+            return this;
+        }
+    }
+
     /** {@code seats[].occupant.poses[]}. */
     @Experimental
     public static final class SeatOccupantPoseChoice {
@@ -7599,6 +7654,18 @@ public final class DefinitionBuilder {
          */
         public Seat exitOffsets(double[]... rows) {
             values.put("exit_offsets", rows(rows));
+            return this;
+        }
+
+        /**
+         * {@code seats[].exit_when}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Seat exitWhen(Consumer<SeatExitWhen> config) {
+            Map<String, Object> nested = object(values, "exit_when");
+            Objects.requireNonNull(config, "config").accept(new SeatExitWhen(nested));
             return this;
         }
 

@@ -4248,6 +4248,14 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 positionRider(passenger);
                 return false;
             }
+            // ADR-222 D2 : la definition peut fermer la descente d'un siège tant qu'une variable n'est pas dans ses bornes.
+            dev.axion.definition.SeatGates.Gate gate = seatGate(seat);
+            if (gate != null && !gate.opens(view.variables().get(gate.variable()))) {
+                exitRefusedUntil.put(id, tickCount + EXIT_RETRY_TICKS);
+                refuse(passenger, new ContentListeners.Refusal("axion", gate.message()));
+                positionRider(passenger);
+                return false;
+            }
         }
         SeatExit.Spot spot = exitSpot(passenger, seat, false);
         if (spot == null) {
@@ -4259,6 +4267,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         exitRefusedUntil.remove(id);
         departure = new Departure(id, seat, spot);
         return true;
+    }
+
+    /** {@return la condition de descente du siège de ce rang (ADR-222 D2), {@code null} sans} */
+    private dev.axion.definition.SeatGates.Gate seatGate(int seat) {
+        Definition definition = document();
+        if (definition == null || seat < 0) {
+            return null;
+        }
+        List<dev.axion.definition.SeatGates.Gate> gates = dev.axion.definition.SeatGates.gates(definition.root());
+        return seat < gates.size() ? gates.get(seat) : null;
     }
 
     /**

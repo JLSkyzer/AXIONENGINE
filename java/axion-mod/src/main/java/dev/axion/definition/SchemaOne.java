@@ -1139,6 +1139,13 @@ final class SchemaOne {
         if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
             // ADR-213 D8 : un siège étanche ; son occupant respire sous l'eau.
             seat.opt("sealed", bool());
+            // ADR-222 D2 : la descente voulue de ce siège ne s'ouvre que si une variable de l'assembly est dans ses bornes.
+            seat.opt("exit_when", obj()
+                    .req("variable", refers(NameCategory.VARIABLE))
+                    .opt("min", number())
+                    .opt("max", number())
+                    .opt("message", text())
+                    .build());
         }
         return seat.build();
     }

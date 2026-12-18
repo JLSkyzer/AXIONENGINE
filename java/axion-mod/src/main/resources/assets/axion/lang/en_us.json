@@ -27,6 +27,7 @@
   "key.axion.yaw_left": "AXION: yaw left",
   "key.axion.yaw_right": "AXION: yaw right",
   "key.axion.free_look": "AXION: free look",
+  "axion.seat.exit_blocked": "Exit closed: you cannot get off right now.",
   "axion.seat.mouse_x": "Mouse left/right",
   "axion.seat.mouse_y": "Mouse up/down",
   "axion.example.buggy.attelage": "Tow hitch (extend/retract)",

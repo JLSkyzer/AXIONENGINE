@@ -667,6 +667,7 @@ speed".
 | `bindings` | — | up to 16 commands bound to variables (8 before schema 14) |
 | `axes` | — | up to 16 [drive axes](#flight-and-drive-axes) (schema 14) |
 | `look` | false | true: the [occupant's gaze](#gaze-and-mouse) is sent (schema 14) |
+| `exit_when` | — | `{ variable, min?, max?, message? }`: getting off by choice is accepted only while the assembly variable is within these bounds ([a cabin you live in](plateaux.en.md#a-cabin-you-live-in), schema 18) |
 | `occupant` | sitting, scale 1 | [pose, scale, eye](occupants.md) |
 
 A **binding**: `command` (1 to 16 with schema 14, 1 to 8 before; unique per seat), `label` (translation key), `variable`, and `mode` (`toggle`, `hold`,

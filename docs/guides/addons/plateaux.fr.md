@@ -37,6 +37,48 @@ se tient debout sur un plateau qui roule, un ascenseur monte ceux qu'il porte, u
   son propre jeu envoie, vérifiée par le serveur contre sa position ; non confirmée, celle du serveur la remplace, et peut
   glisser le long du véhicule (`/axion carry` les compte). Celle d'un mob ou d'un objet vient du serveur.
 
+## Une cabine qu'on habite
+
+Un train, un avion, une cabine : on s'y tient **debout** pendant le trajet, on y **marche**, on s'y **assoit**, et on n'en sort que par
+une **porte ouverte** ([ADR-222](../../decisions/ADR-222.md), CAP-118). Rien de plus à écrire que ce que la page décrit déjà :
+
+- **Debout.** Parois, toit, plancher et **vitres** sont des colliders pleins. Une vitre transparente à l'image arrête quand même :
+  l'image (`<nom>_vue`) et la collision (`<nom>_collideur`) sont deux nodes. Un joueur debout est porté par la voiture où il se tient,
+  passe d'une voiture à l'autre par le soufflet, et reste à l'intérieur à l'accélération, au freinage et dans une courbe.
+- **La porte est un corps.** Un vantail avec son collider, sur un joint `prismatic` qu'une variable commande :
+
+  ```json
+  "joints": [{ "name": "coulisse", "type": "prismatic", "a": "cabine", "b_node": "porte", "axis": [0, 0, 1], "limits": [0.0, 1.2],
+    "motor": { "target": 0.0, "stiffness": 20000, "damping": 2000, "max_force": 4000, "max_speed": 3.0,
+               "command": { "target": { "source": "var.porte", "scale": 1.2 } } } }]
+  ```
+
+  Fermé, le vantail ferme l'ouverture à la limite de la paroi ; ouvert, l'ouverture est libre et le joueur debout sort. Percer la
+  paroi d'une ouverture et la fermer par le vantail, plutôt que de poser un vantail sur une paroi pleine : sinon rien ne s'ouvre.
+  Laisser au moins la hauteur du joueur (1,8 bloc) sous le linteau, et un peu plus : une boîte qui touche juste le linteau se
+  coince.
+- **Assis.** `exit_when` sur un siège (schéma 18) : la descente **voulue** — le sneak — n'est acceptée que si la variable est dans ses bornes.
+
+  ```json
+  { "name": "voyageur", "node": "siege_3", "exit_offsets": [[0.0, -0.4, -1.0]],
+    "exit_when": { "variable": "portes", "min": 0.5, "message": "monmod.train.portes_fermees" } }
+  ```
+
+  Sinon le joueur reste assis, le message s'affiche (par défaut « Sortie fermée : impossible de descendre pour l'instant. », clé
+  `axion.seat.exit_blocked`) et la descente n'est pas retentée avant une seconde environ. Au moins une borne ; `min` ≤ `max` ;
+  une variable de l'assembly, pas une variable par siège. Les `exit_offsets` d'un siège sont dans **son** repère : `z` positif va
+  vers le dossier, `y` est vertical à partir du node du siège.
+- **Jamais enfermé.** Seule la descente voulue se juge. Une éjection (`Assembly.eject`), la mort, une téléportation, un siège
+  détruit ou détaché ne se refusent jamais. Le siège du conducteur se déclare sans condition tant qu'on ne la demande pas.
+
+L'exemple de l'essai est `axion:test/habitacle/cabine`, généré par `tools/assets/essai_habitacle.py` ; ses GameTests
+(`HabitacleGameTests`) tiennent debout un joueur contre chaque paroi, le toit, le plancher et la porte fermée, le font sortir par
+la porte ouverte, et refusent puis acceptent la descente d'un joueur assis.
+
+**Ce qui n'y est pas.** Faute de la *surface mobile* (CAP-78), un joueur debout **sur** un vantail qui glisse n'est pas emporté par lui.
+Le joueur pris dans l'ouverture quand le vantail se ferme n'est pas éprouvé. Ouvrir la porte au clic ou à la touche est la variable
+qu'on commande : une liaison de siège, une interaction ou l'API, au choix du créateur.
+
 ## Une assembly qui ne porte rien
 
 Une porte de hangar arrête, mais n'a pas à emporter celui qui s'y appuie : au schéma 7,

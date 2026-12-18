@@ -1689,6 +1689,29 @@
           },
           "sealed": {
             "type": "boolean"
+          },
+          "exit_when": {
+            "type": "object",
+            "properties": {
+              "variable": {
+                "type": "string",
+                "pattern": "^[ -~]{1,64}$",
+                "x-axion-refers": "variable"
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "variable"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

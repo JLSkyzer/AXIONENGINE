@@ -82,6 +82,11 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- L'habitacle : un joueur debout dans un véhicule fermé en est arrêté par les parois, le toit, le plancher et les vitres,
+  et n'en sort que par une porte ouverte — un vantail est un corps que commande une variable. Assis (schéma 18),
+  `seats[].exit_when { variable, min?, max?, message? }` ne laisse accepter la descente voulue que si la variable de
+  l'assembly est dans ses bornes, et le dit (`axion.seat.exit_blocked`) ; une éjection ne se refuse jamais. Cabine d'essai
+  `axion:test/habitacle/cabine`, trois GameTests (ADR-222, CAP-118, amendement A182).
 - Plus léger que l'air (schéma 18, ADR-214 D7, amendement A159, CAP-63) : un véhicule déclare jusqu'à seize
   `envelopes`, chacune à un node, d'un volume et d'un gaz porteur (`gas_density`) ou d'air chaud (`hot_air` : une source
   commande le brûleur, `heat`, `cooling`, `max_temperature`). La poussée `(ρ_air − ρ_gaz)·V·|g|`, opposée à la gravité,
