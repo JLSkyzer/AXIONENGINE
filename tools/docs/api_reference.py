@@ -78,6 +78,13 @@ ANGLAIS = {
     "assembly/EnergyStore": "One energy store of an assembly, named in `energy.stores`.",
     "assembly/InteractionHandler": "An interaction a mod adds to the closed list of a definition's interactions.",
     "assembly/InteractionListener": "Follows the interactions of assemblies on the server, and may refuse them.",
+    "assembly/JointCommand": "A command to a joint motor (CAP-77): a target or a speed, a force and a speed limit; each "
+                             "quantity present is commanded, one absent stays with what is under it.",
+    "assembly/JointResult": "What became of a request on a joint: the command is held, or the request is refused and "
+                            "changes nothing.",
+    "assembly/JointView": "A joint of an assembly at one instant (CAP-77): its name, type, position and speed.",
+    "assembly/Joints": "The joints of an assembly and the command of their motors (CAP-77): drive holds a command "
+                       "until release.",
     "assembly/Loads": "The loads an assembly carries (CAP-34): what the game holds other than as a body, such as the earth in "
                       "a bucket or an inventory, and that must weigh.",
     "assembly/Modifier": "A modifier: what one cause does to a parameter of one instance.",
