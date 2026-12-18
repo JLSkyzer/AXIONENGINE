@@ -452,6 +452,18 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmCommandes {
+            // ADR-216, cloture (FilmDesCommandes) : la pelleteuse, la grande roue et le convoyeur d'exemple, un item, un cochon
+            // et le joueur portes par la bande.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-commandes')
+            property 'axion.film', 'commandes'
+            property 'axion.souris.libre', 'true'
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmReducteur {
             // ADR-201 (A67) : le reducteur d'exemple (FilmDuReducteur) : axion:example/gearbox, deux etages de 1/3.
             parent minecraft.runs.client
@@ -1286,7 +1298,7 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 
 ['runFilmEchelle': 'echelle', 'runFilmEchelleInstance': 'instance', 'runFilmGel': 'gel', 'runFilmParametres': 'parametres', 'runFilmSport': 'sport', 'runFilmLimiteur': 'limiteur', 'runFilmMoteur': 'moteur',
         'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin',
-        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs'].each { tache, scene ->
+        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs', 'runFilmCommandes': 'commandes'].each { tache, scene ->
     tasks.matching { it.name == tache }.configureEach {
         standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
         doFirst {
