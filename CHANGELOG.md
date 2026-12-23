@@ -112,7 +112,8 @@ Definition of Done (PARTIE 37.3).
   dans le monde que le joueur voit, et l'œil d'un passager suit son siège. À 6 m/s, aucun clic n'aboutissait, assis ou debout.
 - Un engin posé sur la voie d'une autre assembly ne saute plus quand un joueur y monte (ADR-218 D9, amendement A295) : les voies
   portées sont au monde prédit dès le premier tick. Mesuré avant : 1,85 bloc d'écart à la première correction.
-
+- Un engin pris sur la voie d'un module en rejoignant un serveur ne tombe plus à travers elle chez son conducteur (ADR-168 D8,
+  amendement A295) : la prédiction attend que les assemblies voisines soient compilées.
 - Banc de rendu, T-478 (ADR-154, amendement A294) : les deux images comparées sont celles de la même scène, copies
   endormies ; le tassement des copies, que la rotation du fil sur 48 bits laisse voir, faisait différer 7 pixels à la CI.
 - La température d'une montgolfière est sauvegardée : le natif la retenait, mais rien ne l'écrivait au NBT, et une

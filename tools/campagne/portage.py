@@ -46,7 +46,7 @@ import subprocess
 import sys
 import time
 
-from prediction import GRADLE, JOURNAL_SERVEUR, RACINE, SERVEUR_FIN_S, SERVEUR_PRET_S, arreter, effacer
+from prediction import GRADLE, JOURNAL_SERVEUR, RACINE, SERVEUR_FIN_S, SERVEUR_PRET_S, arreter, effacer, lire_journal
 
 ESSAI = RACINE / ".runs/essai-porteur"
 RAPPORT = ESSAI / "rapport-porteur.txt"
@@ -192,7 +192,7 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
                                    stdin=subprocess.DEVNULL, stdout=sortie, stderr=subprocess.STDOUT)
     try:
         debut = time.monotonic()
-        while not (JOURNAL_SERVEUR.exists() and "Done (" in JOURNAL_SERVEUR.read_text("utf-8", "replace")):
+        while not (JOURNAL_SERVEUR.exists() and "Done (" in lire_journal()):
             if serveur.poll() is not None or time.monotonic() - debut > SERVEUR_PRET_S:
                 raise RuntimeError(f"serveur pas prêt (voir {journal_serveur})")
             time.sleep(1)
@@ -235,7 +235,7 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
     if not RAPPORT.exists():
         raise RuntimeError("aucun rapport : le client n'a rien mesuré")
     lignes = RAPPORT.read_text("utf-8").splitlines()
-    journal = JOURNAL_SERVEUR.read_text("utf-8", "replace").splitlines()
+    journal = lire_journal().splitlines()
     (SORTIES / f"rapport-{latence}{suffixe}.txt").write_text("\n".join(lignes) + "\n", encoding="utf-8")
     (SORTIES / f"journal-serveur-{latence}{suffixe}.log").write_text("\n".join(journal) + "\n", encoding="utf-8")
     for ligne in lignes:

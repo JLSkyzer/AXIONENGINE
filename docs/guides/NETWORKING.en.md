@@ -124,7 +124,9 @@ Prediction does not run:
 - if more than `net.prediction_max_corrections` of the last 100 corrections contradicted it: it tries again by itself
   100 corrections later;
 - as long as the client does not have the chunks the vehicle is in, when the player joins or after a teleport: the
-  vehicle often arrives before its chunk. It opens on the tick the chunk is there.
+  vehicle often arrives before its chunk. It opens on the tick the chunk is there;
+- as long as the client has not compiled the definition of a neighbouring assembly, on opening only: a track carried by a
+  module would be missing under the machine.
 
 `/axion metrics export client` says what it costs the client's main thread: new predicted steps and their time
 (`axion.prediction.steps`, `.step_ns`), corrections handled and their time, replay included

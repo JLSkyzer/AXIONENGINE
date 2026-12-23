@@ -54,7 +54,7 @@ import org.slf4j.Logger;
  *   <li>Il ne s'ouvre pas sur une connexion en mémoire (un contexte natif par processus, R-450 : le client y partage
  *       celui du serveur intégré), sans {@code net.prediction}, quand le serveur ne la permet pas, quand la simulation
  *       du client n'est pas celle que le serveur annonce, au-delà de {@code net.prediction_max_ping}, ou tant que le
- *       client n'a pas les chunks où se trouve le véhicule.</li>
+ *       client n'a pas les chunks où se trouve le véhicule, ou pas compilé les assemblies voisines.</li>
  * </ul>
  *
  * <p>Le journal dit chaque changement : monde ouvert, fermé, prédiction coupée et sa cause, rétablie.
@@ -224,15 +224,19 @@ public final class ClientPrediction {
     /** La cause d'une coupure faute du terrain : le chunk arrive après le véhicule, ou n'est plus chez le client. */
     private static final String BLIND_REFUSAL = "le client n'a pas encore le chunk où se trouve le véhicule";
 
-    /** Une correction reçue avant les chunks où se trouve le véhicule. */
+    /** La cause d'une ouverture retenue : une voisine serait absente du monde prédit, une voie comprise. */
+    private static final String UNCOMPILED_REFUSAL =
+            "la definition d'une assembly voisine n'est pas encore compilée chez ce client";
+
+    /** Une correction reçue avant les chunks où se trouve le véhicule, ou avant la definition compilée d'une voisine. */
     private record Awaiting(Connection connection, CorrectionMessage correction) {}
 
     /**
-     * La dernière correction que l'attente d'un chunk a retenue, reprise à chaque tick du client ; {@code null} sans. Un
+     * La dernière correction que cette attente a retenue, reprise à chaque tick du client ; {@code null} sans. Un
      * véhicule endormi n'en reçoit qu'une par seconde : sans elle, la prédiction s'ouvrirait jusqu'à une seconde après le
      * chunk.
      */
-    private static Awaiting awaitingGround;
+    private static Awaiting awaiting;
     /** D8 : le taux de corrections qui démentent la prédiction, sur une fenêtre glissante ; un par connexion. */
     private static CorrectionRate correctionRate = new CorrectionRate();
     /** Une correction acceptée sans rejeu depuis le dernier pas : le pas suivant reprend la piste (R-1682, 6e). */
@@ -497,7 +501,7 @@ public final class ClientPrediction {
     }
 
     private static void correct(Connection connection, CorrectionMessage correction, long received) {
-        awaitingGround = null;
+        awaiting = null;
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         ClientLevel level = minecraft.level;
@@ -515,7 +519,10 @@ public final class ClientPrediction {
         String why = refusal(connection, prediction);
         if (why.isEmpty() && blind(correction, assembly, level, prediction)) {
             why = BLIND_REFUSAL;
-            awaitingGround = new Awaiting(connection, correction);
+            awaiting = new Awaiting(connection, correction);
+        } else if (why.isEmpty() && vehicle != assembly && !neighboursCompiled(assembly, level)) {
+            why = UNCOMPILED_REFUSAL;
+            awaiting = new Awaiting(connection, correction);
         }
         report(why);
         if (!why.isEmpty()) {
@@ -599,7 +606,8 @@ public final class ClientPrediction {
             if (!builds.rescaled(id, predictedEntity(id).readDefinition())) {
                 AxionEntity driven = vehicle;
                 close();
-                return open(driven, level);
+                // Les voisines rechargées avec lui se recompilent aussi : la correction suivante le rouvrira.
+                return neighboursCompiled(driven, level) && open(driven, level);
             }
         }
         AxionRuntime runtime = RuntimeAccess.get();
@@ -794,7 +802,7 @@ public final class ClientPrediction {
         if (vehicle != null && (vehicle.isRemoved() || player.getVehicle() != vehicle || !vehicle.drivenBy(player))) {
             close();
         }
-        Awaiting held = awaitingGround;
+        Awaiting held = awaiting;
         if (held != null) {
             handle(held.connection(), held.correction(), System.nanoTime());
         }
@@ -804,7 +812,7 @@ public final class ClientPrediction {
     static void reset() {
         close();
         loop = null;
-        awaitingGround = null;
+        awaiting = null;
         refusal = "";
         correctionRate = new CorrectionRate();
         lastSent = null;
@@ -989,6 +997,25 @@ public final class ClientPrediction {
             }
         }
         return false;
+    }
+
+    /**
+     * {@return vrai si ce client a compilé la definition de chaque assembly à portée des proxies} Une voisine non compilée
+     * n'a pas de proxy : une voie manquait au monde prédit, et l'engin posé dessus tombait à travers jusqu'à la correction
+     * suivante (A295). Une definition refusée n'est plus au registre : elle ne fait pas attendre. Ne vaut qu'à l'ouverture :
+     * une voisine qui arrive ensuite ne coupe rien.
+     */
+    private static boolean neighboursCompiled(AxionEntity assembly, ClientLevel level) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        double radius = runtime.outcome().config().getFloat("net.prediction_proxy_radius");
+        for (AxionEntity other : level.getEntitiesOfClass(AxionEntity.class, assembly.getBoundingBox().inflate(radius),
+                other -> other != assembly && other.isAlive())) {
+            Definition definition = other.readDefinition();
+            if (definition != null && runtime.compiledDefinition(definition.id()).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Dit au journal un changement de cause, une fois par changement (D8). */

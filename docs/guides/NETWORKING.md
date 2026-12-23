@@ -125,7 +125,9 @@ La prédiction ne tourne pas :
 - si plus de `net.prediction_max_corrections` des 100 dernières corrections l'ont démentie : elle se retente d'elle-même
   100 corrections plus tard ;
 - tant que le client n'a pas les chunks où se trouve le véhicule, à l'arrivée du joueur ou après une téléportation : le
-  véhicule arrive souvent avant son chunk. Elle s'ouvre au tick où le chunk est là.
+  véhicule arrive souvent avant son chunk. Elle s'ouvre au tick où le chunk est là ;
+- tant que le client n'a pas compilé la definition d'une assembly voisine, à l'ouverture seulement : une voie portée par un
+  module manquerait sous l'engin.
 
 `/axion metrics export client` dit ce qu'elle coûte au fil principal du client : les pas neufs prédits et leur temps
 (`axion.prediction.steps`, `.step_ns`), les corrections traitées et leur temps, rejeu compris

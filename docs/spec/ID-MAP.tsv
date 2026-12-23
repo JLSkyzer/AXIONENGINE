@@ -62,7 +62,7 @@ ADR-164	ADR		1876	3	5.19 C-26 : Textures & Matériaux (client)
 ADR-165	ADR		5608	6	21.3 Handshake
 ADR-166	ADR		6049	4	23.1 Principes
 ADR-167	ADR		2351	21	5.44 C-53 : Interaction & Sièges
-ADR-168	ADR		2059	20	5.26 C-34 : Joints & Constraints
+ADR-168	ADR		2059	21	5.26 C-34 : Joints & Constraints
 ADR-169	ADR		8684	1	38.9 Registre des amendements postérieurs au gel
 ADR-170	ADR		2047	11	5.25 C-33 : Vehicle System
 ADR-171	ADR		1158	26	3.17 DM-17 : Attache entre assemblies
@@ -1053,7 +1053,7 @@ R-1674	R	5748	5748	1	21.6 Réplication de la déformation (mécanisme central)
 R-1680	R	5762	2347	7	21.8 Prédiction et réconciliation
 R-1681	R	5763	5763	2	21.8 Prédiction et réconciliation
 R-1682	R	5764	5764	3	21.8 Prédiction et réconciliation
-R-1683	R	5765	5765	4	21.8 Prédiction et réconciliation
+R-1683	R	5765	5765	5	21.8 Prédiction et réconciliation
 R-1684	R	5766	5766	2	21.8 Prédiction et réconciliation
 R-1685	R	5767	5767	3	21.8 Prédiction et réconciliation
 R-1690	R	5771	5771	3	21.9 Sécurité réseau

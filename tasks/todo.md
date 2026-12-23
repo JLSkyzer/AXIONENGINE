@@ -4871,7 +4871,7 @@ les commits cités sont ceux de `master`.
       écrit 47 Mo/s d'images, essai joué sans le jeu ; sur C:, aucun blocage. Un film s'écrit sur C:
     · [x] tranche 7 (copie `rails3`, A295 à A297, R-794, T-1045 à T-1047, CAP-120) : essai à deux processus joué, vert à 50 et
       100 ms (debout, assis, sur le toit, voie d'une autre assembly prédite) ; trois défauts corrigés (saut de 1,85 bloc à la
-      montée, clics perdus en roulant assis et debout) ; un siège déclare ses boutons (`seats[].buttons`, option 1 de Killian)
+      montée, clics perdus en roulant assis et debout), et la prédiction attend les voisines compilées (ADR-168 D8) ; un siège déclare ses boutons (`seats[].buttons`, option 1 de Killian)
     · [ ] ouverts :
       `Assembly.rail().place()` ne redresse pas un wagon posé à plat sur une pente, qui déraille ;
       le heurtoir (20 m/s²) soulève l'essieu arrière d'un wagon `gravity` court et le fait dérailler dès 4 m/s ;

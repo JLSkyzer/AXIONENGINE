@@ -126,6 +126,18 @@ PROPRIETES_SERVEUR = RACINE / ".runs/server/server.properties"
 REGLAGES_SERVEUR = {"server-port": "25599", "online-mode": "false", "difficulty": "peaceful", "spawn-monsters": "false"}
 
 
+def lire_journal() -> str:
+    """
+    Le journal du serveur dédié. Java 17 l'écrit dans l'encodage du système : UTF-8 sur une machine, la page de code de
+    Windows sur une autre, où « à » lu en UTF-8 faisait échouer VOIE sans défaut (mini PC, 2026-12-23).
+    """
+    octets = JOURNAL_SERVEUR.read_bytes()
+    try:
+        return octets.decode("utf-8")
+    except UnicodeDecodeError:
+        return octets.decode("cp1252", "replace")
+
+
 def regler_serveur() -> None:
     """Pose dans server.properties les réglages de l'essai, sans toucher au reste du fichier."""
     lignes = PROPRIETES_SERVEUR.read_text("utf-8").splitlines() if PROPRIETES_SERVEUR.exists() else []
@@ -290,7 +302,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     sortie_regard = None
     try:
         debut = time.monotonic()
-        while not (JOURNAL_SERVEUR.exists() and "Done (" in JOURNAL_SERVEUR.read_text("utf-8", "replace")):
+        while not (JOURNAL_SERVEUR.exists() and "Done (" in lire_journal()):
             if serveur.poll() is not None or time.monotonic() - debut > SERVEUR_PRET_S:
                 raise RuntimeError(f"serveur pas prêt (voir {SORTIES / f'serveur-{nom}.log'})")
             time.sleep(1)
@@ -300,7 +312,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                                       cwd=RACINE, stdin=subprocess.DEVNULL, stdout=sortie_regard,
                                       stderr=subprocess.STDOUT)
             # Le conducteur n'arrive qu'après : le serveur attend les deux, et lui compte ses secondes au volant.
-            while "Observateur joined the game" not in JOURNAL_SERVEUR.read_text("utf-8", "replace"):
+            while "Observateur joined the game" not in lire_journal():
                 if regard.poll() is not None or time.monotonic() - debut > SERVEUR_PRET_S + CLIENT_MAX_S:
                     raise RuntimeError(f"observateur jamais entré (voir {SORTIES / f'regard-{nom}.log'})")
                 time.sleep(1)
@@ -359,7 +371,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
             raise RuntimeError(f"{test} absent du rapport")
         verdicts[test] = ligne
     if rails:
-        journal = JOURNAL_SERVEUR.read_text("utf-8", "replace") if JOURNAL_SERVEUR.exists() else ""
+        journal = lire_journal() if JOURNAL_SERVEUR.exists() else ""
         (SORTIES / f"journal-serveur-{nom}.log").write_text(journal, encoding="utf-8")
         dits = re.findall(r"\[essai\] rails (\d+) : hors voie (\d+) tick\(s\), à \((-?[\d.]+) ; (-?[\d.]+)\)", journal)
         verdicts["VOIE"] = (
@@ -367,7 +379,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
             + (f"{dits[-1][1]} tick(s) hors voie sur {dits[-1][0]}, engin arrivé à ({dits[-1][2]} ; {dits[-1][3]}) de la voie"
                if dits else "aucun relevé des bogies"))
     if eloigne:
-        journal = JOURNAL_SERVEUR.read_text("utf-8", "replace") if JOURNAL_SERVEUR.exists() else ""
+        journal = lire_journal() if JOURNAL_SERVEUR.exists() else ""
         (SORTIES / f"journal-serveur-{nom}.log").write_text(journal, encoding="utf-8")
         grappes = [int(m) for m in re.findall(r"grappes de simulation : (\d+)", journal)]
         verdicts["ELOIGNE"] = (

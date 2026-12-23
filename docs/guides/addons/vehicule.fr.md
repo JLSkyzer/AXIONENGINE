@@ -634,7 +634,8 @@ la branche (arrondi : 0 la première). En sens inverse, d'une branche vers le tr
 
 **Chez le client qui conduit**, la voie d'un module est posée dans son monde prédit comme au serveur, aiguillages et
 sections compris : rien à déclarer. La `command` d'une section ou d'un aiguillage peut donc être une variable que le client
-ne lit pas ; le serveur annonce ce qu'elle donne.
+ne lit pas ; le serveur annonce ce qu'elle donne. À la connexion, la prédiction commence une fois la voie compilée chez ce
+client ; d'ici là, il voit l'engin tel que le serveur le dit.
 
 **Empattement et dévers.** Un rail courbe de Minecraft a un rayon d'un demi-bloc : un bogie de 0,4 à 1,2 bloc
 d'empattement le passe jusqu'à 8 m/s, essieux à moins d'un centimètre de la voie. Sur une voie qui se vrille, un corps

@@ -627,7 +627,8 @@ rank (rounded: 0 is the first). The other way, from a branch to the trunk, there
 
 **On the driving client**, a module's track is laid in its predicted world as on the server, switches and sections
 included: nothing to declare. The `command` of a section or a switch may therefore be a variable the client cannot read;
-the server announces what it gives.
+the server announces what it gives. On connecting, prediction starts once this client has compiled the track; until then
+it sees the machine as the server reports it.
 
 **Wheelbase and banking.** A curved Minecraft rail has a radius of half a block: a bogie with a wheelbase of 0.4 to 1.2
 blocks takes it at up to 8 m/s, its axles within a centimetre of the track. On a track that twists, a rigid body cannot
