@@ -19,7 +19,8 @@ import org.junit.jupiter.api.Test;
  */
 class TrackPistesTest {
 
-    private static final List<String> NOEUDS = List.of("caisse", "barbotin", "tendeur", "galet1", "galet2");
+    private static final List<String> NOEUDS =
+            List.of("caisse", "barbotin", "tendeur", "galet1", "galet2", "bande", "rouleau");
 
     private static JsonObject definition(String procedural) {
         return JsonParser.parseString("""
@@ -103,6 +104,59 @@ class TrackPistesTest {
         assertEquals(Math.sin(0.5), d[5], 1e-5);
         float[] galet = delta(pistes.evaluate(trame(rapport(1.0))), 3);
         assertTrue(Math.abs(galet[3]) > 0.1f, "les autres nodes gardent leur piste implicite");
+    }
+
+    private static JsonObject definitionDessinee(String bande) {
+        return JsonParser.parseString("""
+                {"schema": 18, "asset": "t:char", "kind": "vehicle",
+                 "vehicle": {"tracks": {"steering": {"mode": "differential", "max_torque": 1000},
+                   "list": [{"name": "gauche", "inertia": 100,
+                      "sprocket": {"node": "barbotin", "radius": 0.4}, "idler": {"node": "tendeur", "radius": 0.3},
+                      "road_wheels": [{"node": "galet1", "radius": 0.25}, {"node": "galet2", "radius": 0.25}],
+                      "return_rollers": [{"node": "rouleau", "radius": 0.1}],
+                      "band": %s}]}}}
+                """.formatted(bande)).getAsJsonObject();
+    }
+
+    private static float[] defilement(ProceduralTracks.Pose pose, int noeud) {
+        for (int slot = 0; slot < pose.nodes().length; slot++) {
+            if (pose.nodes()[slot] == noeud) {
+                int at = slot * ProceduralTracks.LOOK_FLOATS;
+                return new float[] {pose.looks()[at + NodeLooks.SCROLL_U], pose.looks()[at + NodeLooks.SCROLL_V]};
+            }
+        }
+        throw new AssertionError("node " + noeud + " sans apparence");
+    }
+
+    @Test
+    @DisplayName("ADR-217 D6 : la texture de la bande défile de chemin / repeat, en V par défaut, de l'autre côté si reverse")
+    void laTextureDeLaBandeDefile() {
+        ProceduralTracks pistes = ProceduralTracks.of(definitionDessinee("{\"node\": \"bande\", \"repeat\": 0.5}"),
+                NOEUDS, new ArrayList<String>()::add);
+        // 0,75 m de bande = 1,5 tour de texture : le décalage reste dans [0 ; 1), à 0,5.
+        float[] v = defilement(pistes.evaluate(trame(rapport(0.75))), 5);
+        assertEquals(0f, v[0], 1e-6f);
+        assertEquals(0.5f, v[1], 1e-5f);
+        // Un mètre de plus : un tour entier de plus, le même décalage (exact après des heures de route).
+        assertEquals(0.5f, defilement(pistes.evaluate(trame(rapport(1.75))), 5)[1], 1e-5f);
+
+        ProceduralTracks inverse = ProceduralTracks.of(definitionDessinee(
+                "{\"node\": \"bande\", \"repeat\": 2.0, \"axis\": \"u\", \"reverse\": true}"), NOEUDS,
+                new ArrayList<String>()::add);
+        float[] u = defilement(inverse.evaluate(trame(rapport(0.5))), 5);
+        assertEquals(-0.25f, u[0], 1e-5f, "reverse : l'autre sens, en U ; la texture se répète, -0,25 vaut 0,75");
+        assertEquals(0f, u[1], 1e-6f);
+    }
+
+    @Test
+    @DisplayName("ADR-217 D6 : un rouleau de retour tourne avec la bande, comme le barbotin")
+    void unRouleauDeRetourTourne() {
+        ProceduralTracks pistes = ProceduralTracks.of(definitionDessinee("{\"node\": \"bande\", \"repeat\": 0.5}"),
+                NOEUDS, new ArrayList<String>()::add);
+        float[] d = delta(pistes.evaluate(trame(rapport(0.2))), 6);
+        double angle = -0.2 / 0.1;
+        assertEquals(Math.sin(angle / 2), d[3], 1e-5);
+        assertEquals(Math.cos(angle / 2), d[6], 1e-5);
     }
 
     @Test

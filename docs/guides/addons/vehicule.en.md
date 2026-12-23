@@ -351,7 +351,22 @@ write. A `procedural` track on the same node and the same channel wins. A contro
 sprocket's torque with `trackTorque(name, torque)` ([Tuning](regler.en.md)); the driver predicts it, passengers
 receive the readings.
 
-Not yet: the drawn scrolling band and its links (rendering, slice 4).
+**The drawn band.** At `schema: 18`, a track also names its band node and its return rollers:
+
+```json
+{ "name": "left", "…": "…",
+  "return_rollers": [ { "node": "roller_l1", "radius": 0.11 }, { "node": "roller_l2", "radius": 0.11 } ],
+  "band": { "node": "track_l", "repeat": 0.657, "reverse": true } }
+```
+
+- `band.node` is the band mesh, a single piece, whose **texture scrolls** with the band's path: `repeat` metres of band
+  make one turn of the texture (measure it on your model: the band length between two identical patterns), `axis` (`u`
+  or `v`, `v` by default) says which way the model was unfolded, `reverse` flips it. The direction is judged by eye: the
+  part of the band touching the ground must stay still relative to the ground when the vehicle rolls.
+- **The band's texture must repeat**: draw its UVs beyond [0; 1] (a link's pattern repeated along the whole length), as
+  Blender does with a repeating material. A texture whose UVs fit in [0; 1] is packed into an atlas and does not scroll.
+- `return_rollers` (one to eight) turn with the band, like the sprocket.
+- Links drawn one by one along the path are not done: the band is a scrolling texture.
 
 ## 4. Engine, gearbox, differential
 

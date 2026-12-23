@@ -329,6 +329,23 @@ joueur avec le snapshot.
   nodes.setEmissive("feu_arriere", 4.0);
   ```
 
+## Faire défiler la texture d'un node
+
+Au `schema: 18` ([ADR-217](../decisions/ADR-217.md)), les canaux `texture_u` et `texture_v` d'une piste `procedural`
+décalent les coordonnées de texture d'un node : une bande de chenille, un tapis, un liquide qui coule.
+
+```json
+"procedural": [ { "node": "tapis", "channel": "texture_v", "source": "surface.tapis.travel", "period": 2.0, "scale": 0.5 } ]
+```
+
+- Le décalage est en **unités de texture** : 1 fait un tour. Avec une `period` égale à la longueur d'un motif et une
+  `scale` de 1 / `period`, le décalage reste exact après des heures. Ces canaux ne prennent pas d'axe.
+- Le décalage vaut 0 au repos et **s'ajoute** de parent à enfant (la visibilité, l'émission et la teinte se multiplient).
+- **La texture doit se répéter** : un mesh dont les UV sortent de [0 ; 1] garde sa texture seule, et la répétition du
+  matériel fait le reste ; une texture rangée dans un atlas lirait la tuile voisine.
+- Deux dessins de décalages différents ne s'instancient pas ensemble : un par décalage. Les deux backends le font.
+- Une chenille déclarée (`band`) en pose un d'elle-même, voir [les chenilles](addons/vehicule.fr.md#les-chenilles).
+
 ## Ressources GPU
 
 - **Maillages** sous-alloués dans des arènes de 16 Mio partagées (VBO, EBO), tampon d'instances

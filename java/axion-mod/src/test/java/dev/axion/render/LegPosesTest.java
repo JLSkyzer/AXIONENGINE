@@ -111,7 +111,7 @@ class LegPosesTest {
         pistes[6] = 1f;
         pistes[7] = 9f;
         pistes[13] = 1f;
-        float[] apparence = {0f, 2f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f};
+        float[] apparence = {0f, 2f, 1f, 1f, 1f, 0f, 0f, 1f, 1f, 1f, 1f, 1f, 0f, 0f};
         ProceduralTracks.Pose pose = new ProceduralTracks.Pose(new int[] {8, 2}, pistes, apparence);
         float y = 0.5f * (float) Math.cos(Math.toRadians(30));
         LegsMessage.Leg patte = new LegsMessage.Leg(0, 0, 0f, 255,

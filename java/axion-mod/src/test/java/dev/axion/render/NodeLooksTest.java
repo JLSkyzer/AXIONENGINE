@@ -39,7 +39,7 @@ class NodeLooksTest {
         int[] parents = {-1, 0, 1, 0};
         // Le nœud 1 : émission 2, teinte rouge ; le nœud 3 : caché.
         ProceduralTracks.Pose pose = new ProceduralTracks.Pose(new int[] {1, 3}, new float[14],
-                new float[] {1f, 2f, 1f, 0.5f, 0.5f, 0f, 1f, 1f, 1f, 1f});
+                new float[] {1f, 2f, 1f, 0.5f, 0.5f, 0f, 0f, 0f, 1f, 1f, 1f, 1f, 0f, 0f});
         // Quatre dessins : sur les nœuds 0, 1, 2 (enfant de 1), 3.
         float[] looks = NodeLooks.ofDraws(parents, pose, List.of(0, 1, 2, 3));
         assertFalse(NodeLooks.hidden(looks, 0));
@@ -53,9 +53,26 @@ class NodeLooksTest {
     }
 
     @Test
+    @DisplayName("ADR-217 D6 : le décalage de texture s'ajoute de parent à enfant, vaut 0 au repos, et ne teinte pas")
+    void defilementDeTexture() {
+        int[] parents = {-1, 0, 1, 0};
+        // Le nœud 1 défile de 0,25 en V ; le nœud 3 de 0,5 en U et de 0,125 en V.
+        ProceduralTracks.Pose pose = new ProceduralTracks.Pose(new int[] {1, 3}, new float[14],
+                new float[] {1f, 1f, 1f, 1f, 1f, 0f, 0.25f, 1f, 1f, 1f, 1f, 1f, 0.5f, 0.125f});
+        float[] looks = NodeLooks.ofDraws(parents, pose, List.of(0, 1, 2, 3));
+        assertArrayEquals(new float[] {0f, 0f}, NodeLooks.scroll(looks, 0), "la racine, au repos");
+        assertArrayEquals(new float[] {0f, 0.25f}, NodeLooks.scroll(looks, 1));
+        assertArrayEquals(new float[] {0f, 0.25f}, NodeLooks.scroll(looks, 2), "l'enfant du nœud 1 défile avec lui");
+        assertArrayEquals(new float[] {0.5f, 0.125f}, NodeLooks.scroll(looks, 3));
+        assertArrayEquals(new float[] {1f, 1f, 1f, 1f}, NodeLooks.tint(looks, 1, true), "le défilement ne teinte pas");
+        assertArrayEquals(new float[] {0f, 0f}, NodeLooks.scroll(null, 0), "sans apparence, aucun décalage");
+        assertFalse(NodeLooks.hidden(looks, 1));
+    }
+
+    @Test
     @DisplayName("le backend vanilla multiplie ses octets, bornés à 255 ; l'alpha ne change pas")
     void octets() {
-        float[] looks = {1f, 3f, 1f, 0.5f, 0f};
+        float[] looks = {1f, 3f, 1f, 0.5f, 0f, 0f, 0f};
         assertEquals(0x80FF4000, NodeLooks.tinted(0x80FF8080, looks, 0, false), "rouge, vert à moitié, bleu éteint");
         assertEquals(0x80FFC000, NodeLooks.tinted(0x80FF8080, looks, 0, true), "× 3 en émission, saturé");
         assertEquals(0x12345678, NodeLooks.tinted(0x12345678, null, 0, true), "sans apparence, inchangée");
@@ -68,7 +85,7 @@ class NodeLooksTest {
         // La piste montre le nœud 1 (visibilité 1), émission 2, teinte rouge ; une action le cache, et pose
         // l'émission 0,5 et la teinte verte au nœud 3.
         ProceduralTracks.Pose pose = new ProceduralTracks.Pose(new int[] {1}, new float[7],
-                new float[] {1f, 2f, 1f, 0.5f, 0.5f});
+                new float[] {1f, 2f, 1f, 0.5f, 0.5f, 0f, 0f});
         dev.axion.net.NodeStates etats = new dev.axion.net.NodeStates(List.of(
                 new dev.axion.net.NodeStates.State(1, true, Float.NaN, null),
                 new dev.axion.net.NodeStates.State(3, false, 0.5f, new float[] {0f, 1f, 0f})));

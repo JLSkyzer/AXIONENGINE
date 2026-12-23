@@ -369,9 +369,9 @@ class ProceduralTracksTest {
                 new ArrayList<>());
         float[] looks = pistes.evaluate(instant(3.0, 1f)).looks();
         assertEquals(2 * ProceduralTracks.LOOK_FLOATS, looks.length, "deux nœuds pilotés");
-        assertArrayEquals(new float[] {1f, 2.25f, 1f, 0f, 1f}, java.util.Arrays.copyOfRange(looks, 0, 5), 1e-6f,
-                "visible, 1,5 × 1,5, vert négatif ramené à 0");
-        assertArrayEquals(new float[] {1f, 1f, 1f, 1f, 1f}, java.util.Arrays.copyOfRange(looks, 5, 10), 1e-6f,
+        assertArrayEquals(new float[] {1f, 2.25f, 1f, 0f, 1f, 0f, 0f}, java.util.Arrays.copyOfRange(looks, 0, 7), 1e-6f,
+                "visible, 1,5 × 1,5, vert négatif ramené à 0, sans décalage de texture");
+        assertArrayEquals(new float[] {1f, 1f, 1f, 1f, 1f, 0f, 0f}, java.util.Arrays.copyOfRange(looks, 7, 14), 1e-6f,
                 "la caisse n'a que sa rotation : apparence au repos");
         assertEquals(0f, pistes.evaluate(instant(3.0, 0f)).looks()[0], "une piste sous 0,5 cache le nœud");
     }

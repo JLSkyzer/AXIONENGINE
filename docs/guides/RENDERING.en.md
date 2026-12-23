@@ -323,6 +323,23 @@ snapshot.
   nodes.setEmissive("tail_light", 4.0);
   ```
 
+## Scrolling a node's texture
+
+At `schema: 18` ([ADR-217](../decisions/ADR-217.md)), the `texture_u` and `texture_v` channels of a `procedural` track
+shift a node's texture coordinates: a track band, a conveyor, a flowing liquid.
+
+```json
+"procedural": [ { "node": "belt", "channel": "texture_v", "source": "surface.belt.travel", "period": 2.0, "scale": 0.5 } ]
+```
+
+- The shift is in **texture units**: 1 is one turn. With a `period` equal to the length of one pattern and a `scale` of
+  1 / `period`, the shift stays exact after hours. These channels take no axis.
+- The shift is 0 at rest and **adds up** from parent to child (visibility, emission and tint multiply).
+- **The texture must repeat**: a mesh whose UVs go outside [0; 1] keeps its own texture, and hardware repetition does
+  the rest; a texture packed in an atlas would read the neighbouring tile.
+- Two draws with different shifts are not instanced together: one per shift. Both backends do it.
+- A declared track (`band`) sets one by itself, see [tracks](addons/vehicule.en.md#tracks).
+
 ## GPU resources
 
 - **Meshes** sub-allocated in shared 16 MiB arenas (VBO, EBO), a common instance buffer, release deferred

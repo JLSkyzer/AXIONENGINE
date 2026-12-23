@@ -4794,7 +4794,11 @@ les commits cités sont ceux de `master`.
       `road_wheel.<node>.compression`, pistes implicites du barbotin, du tendeur et des galets, `trackTorque`, vue
       `TrackView`
     · [ ] reste de la tranche 3 : prédiction à deux processus
-    · [ ] tranche 4 dessin de la bande ; tranche 5 bande en surface mobile, contenu d'exemple, grille D7, guides, film
+    · [x] tranche 4, en partie (A201) : `band` et `return_rollers` au schéma 18, canaux `texture_u` et `texture_v`
+      (`LOOK_FLOATS` 7, uniforme `u_uv_scroll`), pistes implicites des galets, du barbotin, du tendeur et des rouleaux
+    · [ ] reste de la tranche 4 : maillons en instances le long du tracé (`band.link`, `pitch`), niveaux de détail,
+      `idler.travel`, galets qui suivent le tracé
+    · [ ] tranche 5 bande en surface mobile, contenu d'exemple, grille D7, guides, film
     · [ ] charge portée : pas de film consigné, prédiction non essayée à deux processus ; coûts non mesurés
   - [ ] 11. rails (CAP-19)
     · [ADR-218](../docs/decisions/ADR-218.md) accepté : tranche 1 voie et bogies au natif (`0b26c696`), tranche 2 rails de

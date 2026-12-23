@@ -97,6 +97,62 @@ class TracksTest {
     }
 
     @Test
+    @DisplayName("ADR-217 D6, schéma 18 : la bande dessinée (band, return_rollers) et les canaux texture_u et texture_v")
+    void laBandeDessinee() throws DefinitionException {
+        JsonObject root = engin();
+        root.addProperty("schema", 18);
+        JsonObject bande = new JsonObject();
+        bande.addProperty("node", "chenille_g");
+        bande.addProperty("repeat", 0.657);
+        bande.addProperty("axis", "v");
+        bande.addProperty("reverse", true);
+        chenille(root, 0).add("band", bande);
+        com.google.gson.JsonArray rouleaux = new com.google.gson.JsonArray();
+        JsonObject rouleau = new JsonObject();
+        rouleau.addProperty("node", "rouleau_g1");
+        rouleau.addProperty("radius", 0.11);
+        rouleaux.add(rouleau);
+        chenille(root, 0).add("return_rollers", rouleaux);
+        read(root);
+
+        // Un canal texture_v se déclare au schéma 18, sans axe, et pas avant.
+        JsonObject piste = new JsonObject();
+        piste.addProperty("node", "chenille_d");
+        piste.addProperty("channel", "texture_v");
+        piste.addProperty("source", "vehicle.speed");
+        com.google.gson.JsonArray pistes = new com.google.gson.JsonArray();
+        pistes.add(piste);
+        root.add("procedural", pistes);
+        read(root);
+        piste.addProperty("axis", "x");
+        assertEquals("$.procedural[0].axis", assertThrows(DefinitionException.class, () -> read(root)).path(),
+                "texture_v ne prend aucun axe");
+        piste.remove("axis");
+
+        // Refus nommés : un tour de texture nul, un axe inconnu.
+        assertEquals("$.vehicle.tracks.list[0].band.repeat", refus(r -> {
+            r.addProperty("schema", 18);
+            bande.addProperty("repeat", 0);
+            chenille(r, 0).add("band", bande);
+        }));
+        bande.addProperty("repeat", 0.657);
+        assertEquals("$.vehicle.tracks.list[0].band.axis", refus(r -> {
+            r.addProperty("schema", 18);
+            bande.addProperty("axis", "w");
+            chenille(r, 0).add("band", bande);
+        }));
+        bande.addProperty("axis", "v");
+        assertEquals("$.vehicle.tracks.list[0].return_rollers", refus(r -> {
+            r.addProperty("schema", 17);
+            chenille(r, 0).add("return_rollers", rouleaux);
+        }), "au schéma 17, un rouleau de retour n'est lu de personne");
+        assertEquals("$.procedural[0].channel", refus(r -> {
+            r.addProperty("schema", 17);
+            r.add("procedural", pistes);
+        }), "texture_v est du schéma 18");
+    }
+
+    @Test
     @DisplayName("ADR-217 : DEFN 10, drapeau TRACKS, la section après le véhicule, à la disposition du natif")
     void section() throws Exception {
         DefinitionEncoder.Encoded encoded = DefinitionEncoder.encode(read(engin()), true,

@@ -6642,7 +6642,8 @@ public final class DefinitionBuilder {
 
         /**
          * {@code procedural[].channel} : parmi {@code rotation}, {@code translation}, {@code visibility},
-         * {@code emissive}, {@code color} ; ou un identifiant {@code <ns>:<chemin>}.
+         * {@code emissive}, {@code color}, {@code texture_u}, {@code texture_v} ; ou un identifiant
+         * {@code <ns>:<chemin>}.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
@@ -9984,6 +9985,61 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code vehicle.tracks.list[].band}. */
+    @Experimental
+    public static final class VehicleTracksListBand {
+
+        private final Map<String, Object> values;
+
+        private VehicleTracksListBand(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].band.axis} : parmi {@code u}, {@code v}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListBand axis(String value) {
+            values.put("axis", Objects.requireNonNull(value, "axis"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].band.node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListBand node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].band.repeat} : plus de 0 ; au plus 64.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListBand repeat(double value) {
+            values.put("repeat", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].band.reverse}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListBand reverse(boolean value) {
+            values.put("reverse", value);
+            return this;
+        }
+    }
+
     /** {@code vehicle.tracks.list[].idler}. */
     @Experimental
     public static final class VehicleTracksListIdler {
@@ -10012,6 +10068,39 @@ public final class DefinitionBuilder {
          * @return ce réglage, pour enchaîner
          */
         public VehicleTracksListIdler radius(double value) {
+            values.put("radius", value);
+            return this;
+        }
+    }
+
+    /** {@code vehicle.tracks.list[].return_rollers[]}. */
+    @Experimental
+    public static final class VehicleTracksListReturnRoller {
+
+        private final Map<String, Object> values;
+
+        private VehicleTracksListReturnRoller(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].return_rollers[].node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListReturnRoller node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].return_rollers[].radius} : plus de 0 ; au plus 16.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListReturnRoller radius(double value) {
             values.put("radius", value);
             return this;
         }
@@ -10194,6 +10283,18 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code vehicle.tracks.list[].band}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList band(Consumer<VehicleTracksListBand> config) {
+            Map<String, Object> nested = object(values, "band");
+            Objects.requireNonNull(config, "config").accept(new VehicleTracksListBand(nested));
+            return this;
+        }
+
+        /**
          * {@code vehicle.tracks.list[].driven}.
          *
          * @param value la valeur
@@ -10236,6 +10337,34 @@ public final class DefinitionBuilder {
         public VehicleTracksList name(String value) {
             values.put("name", Objects.requireNonNull(value, "name"));
             return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].return_rollers} : au moins 1 élément ; au plus 8 éléments.
+         *
+         * @param node le champ obligatoire {@code node}
+         * @param radius le champ obligatoire {@code radius}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList returnRoller(String node, double radius, Consumer<VehicleTracksListReturnRoller> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("node", Objects.requireNonNull(node, "node"));
+            item.put("radius", radius);
+            Objects.requireNonNull(config, "config").accept(new VehicleTracksListReturnRoller(item));
+            list(values, "return_rollers").add(item);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].return_rollers} : au moins 1 élément ; au plus 8 éléments.
+         *
+         * @param node le champ obligatoire {@code node}
+         * @param radius le champ obligatoire {@code radius}
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksList returnRoller(String node, double radius) {
+            return returnRoller(node, radius, item -> { });
         }
 
         /**

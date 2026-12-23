@@ -80,11 +80,11 @@ public final class ProceduralTracks {
     public static final int DELTA_FLOATS = 7;
 
     /** Flottants de l'apparence d'un nœud (ADR-163 D3) : visibilité (0 ou 1), émission, teinte r, g, b. */
-    public static final int LOOK_FLOATS = 5;
+    public static final int LOOK_FLOATS = 7;
 
     /** Le canal d'une piste. */
     private enum Channel {
-        ROTATION, TRANSLATION, VISIBILITY, EMISSIVE, COLOR, ADDON
+        ROTATION, TRANSLATION, VISIBILITY, EMISSIVE, COLOR, TEXTURE_U, TEXTURE_V, ADDON
     }
 
     /**
@@ -543,7 +543,8 @@ public final class ProceduralTracks {
         boolean any = false;
         for (Track track : tracks) {
             any |= track.channel() == Channel.VISIBILITY || track.channel() == Channel.EMISSIVE
-                    || track.channel() == Channel.COLOR;
+                    || track.channel() == Channel.COLOR || track.channel() == Channel.TEXTURE_U
+                    || track.channel() == Channel.TEXTURE_V;
         }
         this.looked = any;
     }
@@ -791,6 +792,8 @@ public final class ProceduralTracks {
             case "visibility" -> Channel.VISIBILITY;
             case "emissive" -> Channel.EMISSIVE;
             case "color" -> Channel.COLOR;
+            case "texture_u" -> Channel.TEXTURE_U;
+            case "texture_v" -> Channel.TEXTURE_V;
             default -> null;
         };
     }
@@ -803,7 +806,7 @@ public final class ProceduralTracks {
         return switch (channel) {
             case ROTATION, TRANSLATION -> axis == null ? -1 : "xyz".indexOf(axis.length() == 1 ? axis : "?");
             case COLOR -> axis == null ? -1 : "rgb".indexOf(axis.length() == 1 ? axis : "?");
-            case VISIBILITY, EMISSIVE, ADDON -> axis == null ? 0 : -1;
+            case VISIBILITY, EMISSIVE, TEXTURE_U, TEXTURE_V, ADDON -> axis == null ? 0 : -1;
         };
     }
 
@@ -1237,6 +1240,11 @@ public final class ProceduralTracks {
         float[] looks = looked ? new float[nodes.length * LOOK_FLOATS] : null;
         if (looks != null) {
             java.util.Arrays.fill(looks, 1f);
+            // Le décalage de texture vaut 0 au repos, non 1 : il s'ajoute, il ne se multiplie pas.
+            for (int slot = 0; slot < nodes.length; slot++) {
+                looks[slot * LOOK_FLOATS + NodeLooks.SCROLL_U] = 0f;
+                looks[slot * LOOK_FLOATS + NodeLooks.SCROLL_V] = 0f;
+            }
         }
         double elapsed = 0.0;
         if (state != null) {
@@ -1269,6 +1277,8 @@ public final class ProceduralTracks {
             }
             case EMISSIVE -> looks[look + 1] *= (float) Math.max(0.0, value);
             case COLOR -> looks[look + 2 + track.axis()] *= (float) Math.max(0.0, value);
+            case TEXTURE_U -> looks[look + NodeLooks.SCROLL_U] += (float) value;
+            case TEXTURE_V -> looks[look + NodeLooks.SCROLL_V] += (float) value;
             default -> throw new IllegalStateException();
         }
     }

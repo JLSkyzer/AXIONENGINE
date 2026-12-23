@@ -353,7 +353,23 @@ leur node, et les galets **montent** de `compression × max_travel` (0,25 sans s
 couple d'un barbotin par `trackTorque(nom, couple)` ([Régler](regler.fr.md#6-un-controleur-de-vehicule)) ; le
 conducteur le prédit, les passagers reçoivent les lectures.
 
-Pas encore : la bande dessinée qui défile et ses maillons (le rendu, tranche 4).
+**La bande dessinée.** Au `schema: 18`, une chenille nomme en plus le node de sa bande et ses rouleaux de retour :
+
+```json
+{ "name": "gauche", "…": "…",
+  "return_rollers": [ { "node": "rouleau_g1", "radius": 0.11 }, { "node": "rouleau_g2", "radius": 0.11 } ],
+  "band": { "node": "chenille_g", "repeat": 0.657, "reverse": true } }
+```
+
+- `band.node` est le mesh de la bande, une seule pièce, dont la **texture défile** du chemin de la bande : `repeat`
+  mètres de bande font un tour de texture (mesure-le sur ton modèle : la longueur de bande entre deux motifs identiques),
+  `axis` (`u` ou `v`, `v` par défaut) dit le sens du dépliage, `reverse` l'inverse. Le sens se juge à l'œil : la
+  partie de la bande qui touche le sol doit rester immobile par rapport au sol quand l'engin roule.
+- **La texture de la bande doit se répéter** : dessine ses UV au-delà de [0 ; 1] (le motif d'un maillon répété sur toute
+  la longueur), comme Blender le fait avec un matériau en répétition. Une texture dont les UV tiennent dans [0 ; 1]
+  est rangée dans un atlas et ne défile pas.
+- `return_rollers` (un à huit) tournent avec la bande, comme le barbotin.
+- Les maillons dessinés un par un le long du tracé ne sont pas faits : la bande est une texture qui défile.
 
 ## 4. Le moteur, la boîte, le différentiel
 

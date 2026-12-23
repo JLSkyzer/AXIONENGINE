@@ -1897,7 +1897,9 @@
                   "translation",
                   "visibility",
                   "emissive",
-                  "color"
+                  "color",
+                  "texture_u",
+                  "texture_v"
                 ]
               },
               {
@@ -3673,6 +3675,61 @@
                   },
                   "driven": {
                     "type": "boolean"
+                  },
+                  "return_rollers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "node": {
+                          "type": "string",
+                          "pattern": "^[ -~]{1,64}$",
+                          "x-axion-refers": "node"
+                        },
+                        "radius": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 16
+                        }
+                      },
+                      "required": [
+                        "node",
+                        "radius"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "band": {
+                    "type": "object",
+                    "properties": {
+                      "node": {
+                        "type": "string",
+                        "pattern": "^[ -~]{1,64}$",
+                        "x-axion-refers": "node"
+                      },
+                      "repeat": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 64
+                      },
+                      "axis": {
+                        "type": "string",
+                        "enum": [
+                          "u",
+                          "v"
+                        ]
+                      },
+                      "reverse": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "node",
+                      "repeat"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [

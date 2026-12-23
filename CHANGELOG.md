@@ -232,6 +232,14 @@ Deux-roues, tranches 3 et 4 d'ADR-215 (amendements A147 et A148, CAP-19) :
   gaz en virage le couchait vers l'intérieur. Les véhicules sans `vehicle.balance` ne changent pas.
 - Le film `runFilmMoto` (`FilmDeLaMoto`) et le gabarit de GameTest `axion:test/plancher_48`.
 
+Chenilles : la bande dessinée qui défile, tranche 4 d'ADR-217 en partie (amendement A201, CAP-61) :
+
+- Une chenille déclare, au schéma 18, `band { node, repeat, axis?, reverse? }` et `return_rollers` : la texture de la bande
+  défile du chemin parcouru, les rouleaux de retour tournent avec elle.
+- Canaux de piste `texture_u` et `texture_v` (schéma 18) : le décalage de texture d'un node, ajouté de parent à enfant ;
+  uniforme `u_uv_scroll` du shader de surface (backend natif), sommets décalés (backend vanilla).
+- Pas encore : les maillons dessinés en instances le long du tracé et les niveaux de détail qui les remplacent.
+
 Chenilles : sources, couple d'un contrôleur et vue typée, tranche 3 d'ADR-217 (amendement A200, CAP-61) :
 
 - Le natif rend un rapport par chenille (vitesse de la bande, glissements, charge, contact, chemin parcouru, compression

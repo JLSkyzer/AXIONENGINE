@@ -12,8 +12,22 @@ import java.util.List;
  * matériau. Logique pure, sans GL ni Minecraft.
  *
  * <p>Une assembly dont aucune piste ne pilote l'apparence n'en a pas ({@code null}) : rien ne lui coûte de plus.
+ *
+ * <p>Deux flottants de plus par nœud, {@link #SCROLL_U} et {@link #SCROLL_V}, décalent les coordonnées de texture du
+ * dessin (ADR-217 D6, canaux {@code texture_u} et {@code texture_v}) : une bande de chenille ou un tapis dont la texture
+ * défile. Ils valent 0 au repos et, à la différence des autres, **s'ajoutent** de parent à enfant au lieu de se
+ * multiplier.
  */
 public final class NodeLooks {
+
+    /** Rang, dans l'apparence d'un nœud, du décalage de texture en U. */
+    public static final int SCROLL_U = 5;
+
+    /** Rang, dans l'apparence d'un nœud, du décalage de texture en V. */
+    public static final int SCROLL_V = 6;
+
+    /** Les flottants d'apparence qui se multiplient d'un parent à son enfant : tous ceux d'avant le défilement. */
+    private static final int INHERITED_BY_PRODUCT = SCROLL_U;
 
     private static final int HEADER_BYTES = 8;
     private static final int NODE_BYTES = 80;
@@ -99,6 +113,9 @@ public final class NodeLooks {
         int width = ProceduralTracks.LOOK_FLOATS;
         float[] nodes = new float[parents.length * width];
         java.util.Arrays.fill(nodes, 1f);
+        for (int node = 0; node < parents.length; node++) {
+            java.util.Arrays.fill(nodes, node * width + SCROLL_U, (node + 1) * width, 0f);
+        }
         if (tracked) {
             int[] posed = pose.nodes();
             float[] own = pose.looks();
@@ -133,7 +150,11 @@ public final class NodeLooks {
             int parent = parents[node];
             if (parent >= 0) {
                 for (int k = 0; k < width; k++) {
-                    nodes[node * width + k] *= nodes[parent * width + k];
+                    if (k < INHERITED_BY_PRODUCT) {
+                        nodes[node * width + k] *= nodes[parent * width + k];
+                    } else {
+                        nodes[node * width + k] += nodes[parent * width + k];
+                    }
                 }
             }
         }
@@ -143,7 +164,7 @@ public final class NodeLooks {
             if (node >= 0 && node < parents.length) {
                 System.arraycopy(nodes, node * width, draws, draw * width, width);
             } else {
-                java.util.Arrays.fill(draws, draw * width, (draw + 1) * width, 1f);
+                java.util.Arrays.fill(draws, draw * width, draw * width + SCROLL_U, 1f);
             }
         }
         return draws;
@@ -158,6 +179,25 @@ public final class NodeLooks {
     public static boolean hidden(float[] looks, int draw) {
         return looks != null && looks[draw * ProceduralTracks.LOOK_FLOATS] < 0.5f;
     }
+
+    /**
+     * {@return le décalage de texture d'un dessin, {@code {u, v}}, en unités de texture} {@code {0, 0}} sans apparence.
+     *
+     * @param looks l'apparence des dessins, ou {@code null}
+     * @param draw le rang du dessin
+     */
+    public static float[] scroll(float[] looks, int draw) {
+        if (looks == null) {
+            return NO_SCROLL;
+        }
+        int at = draw * ProceduralTracks.LOOK_FLOATS;
+        float u = looks[at + SCROLL_U];
+        float v = looks[at + SCROLL_V];
+        return u == 0f && v == 0f ? NO_SCROLL : new float[] {u, v};
+    }
+
+    /** Le décalage nul : un seul tableau, jamais modifié. */
+    private static final float[] NO_SCROLL = {0f, 0f};
 
     /**
      * {@return la teinte RGBA d'un dessin : sa couleur, multipliée par son émission pour la passe d'émission}

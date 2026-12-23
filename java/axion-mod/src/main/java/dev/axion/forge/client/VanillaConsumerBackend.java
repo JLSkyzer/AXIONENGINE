@@ -317,6 +317,8 @@ final class VanillaConsumerBackend implements RenderBackend {
             vertices = new Vertices(skinned.positions(), skinned.normals(), base, mesh.uvs());
         }
         int end = desc.indexOffset() + desc.indexCount();
+        // ADR-217 D6 : la texture qui défile (une bande de chenille) décale les coordonnées avant la tuile.
+        float[] scroll = NodeLooks.scroll(part.assembly().looks(), part.rank());
         for (int i = desc.indexOffset(); i < end; i += 3) {
             int a = indices[i];
             int b = indices[i + 1];
@@ -331,10 +333,10 @@ final class VanillaConsumerBackend implements RenderBackend {
             int colorA = NodeLooks.tinted(emission ? look.emissiveColor() : look.colorOf(a), looks, part.rank(), emission);
             int colorB = NodeLooks.tinted(emission ? look.emissiveColor() : look.colorOf(b), looks, part.rank(), emission);
             int colorC = NodeLooks.tinted(emission ? look.emissiveColor() : look.colorOf(c), looks, part.rank(), emission);
-            vertex(out, position, normal, scratch, vertices, region, base + a, colorA, light);
-            vertex(out, position, normal, scratch, vertices, region, base + b, colorB, light);
-            vertex(out, position, normal, scratch, vertices, region, base + c, colorC, light);
-            vertex(out, position, normal, scratch, vertices, region, base + c, colorC, light);
+            vertex(out, position, normal, scratch, vertices, region, scroll, base + a, colorA, light);
+            vertex(out, position, normal, scratch, vertices, region, scroll, base + b, colorB, light);
+            vertex(out, position, normal, scratch, vertices, region, scroll, base + c, colorC, light);
+            vertex(out, position, normal, scratch, vertices, region, scroll, base + c, colorC, light);
         }
         pose.popPose();
     }
@@ -354,6 +356,7 @@ final class VanillaConsumerBackend implements RenderBackend {
      * Émet un sommet.
      *
      * @param region place de l'image dans la texture liée ; {@code null} pour la texture neutre
+     * @param scroll le décalage de texture du dessin, {@code {u, v}}, avant la tuile
      * @param vertex rang du sommet dans le tableau des sommets
      * @param color couleur ARGB du sommet
      */
@@ -364,6 +367,7 @@ final class VanillaConsumerBackend implements RenderBackend {
             Vector3f scratch,
             Vertices vertices,
             TextureRegion region,
+            float[] scroll,
             int vertex,
             int color,
             int light) {
@@ -380,8 +384,8 @@ final class VanillaConsumerBackend implements RenderBackend {
         }
         scratch.normalize();
 
-        float u = uvs[vertex * 2];
-        float v = uvs[vertex * 2 + 1];
+        float u = uvs[vertex * 2] + scroll[0];
+        float v = uvs[vertex * 2 + 1] + scroll[1];
         if (region != null) {
             u = region.u(u);
             v = region.v(v);

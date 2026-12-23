@@ -3442,7 +3442,14 @@ Pour chaque roue, à chaque sous-pas :
   montent sans qu'aucune piste soit écrite** — rotation autour de l'axe X du node, de `travel / rayon` (vers l'avant),
   et pour un galet une translation en Y de `compression × max_travel` (0,25 sans suspension déclarée) —, une piste de la
   definition sur le même node et le même canal l'emportant. Écart avec ADR-217 D6 : la compression d'un galet se lit à
-  `road_wheel.<node>.compression`, par le node, non à `track.<nom>.compression.<galet>`.
+  `road_wheel.<node>.compression`, par le node, non à `track.<nom>.compression.<galet>`. **La bande dessinée**
+  (amendement A201, tranche 4) : au schéma 18, une chenille déclare `return_rollers` (1 à 8 `{ node, radius }`, qui
+  tournent avec la bande comme le barbotin) et `band { node, repeat, axis?, reverse? }` — `repeat` mètres de bande font
+  un tour de la texture du node (> 0, 64 au plus), `axis` `u` ou `v` (défaut `v`), `reverse` pour l'autre sens —, et la
+  texture de ce node **défile** du chemin de la bande, modulo le tour : canaux `texture_u` et `texture_v`, que toute piste
+  `procedural` peut aussi mener (au schéma 18, sans axe), ajoutés aux coordonnées de texture avant la tuile, additifs
+  de parent à enfant, nuls au repos. Une texture qui défile se **répète** : un mesh dont les UV sortent de [0 ; 1]
+  garde sa texture seule, et la répétition du matériel fait le reste.
 
 ## 12.4 Modèle de pneu
 
@@ -3601,6 +3608,10 @@ T-990  chenilles côté Java (A200) : le rapport de 104 octets et sa section de 
        répliquées chez un passager), les pistes que la déclaration fait naître (rotation de `travel / rayon`, galets
        qui montent, la piste de la definition prime), `trackTorque` (nom inconnu refusé, somme des contrôleurs) ; en
        jeu, un contrôleur fait avancer l'engin par le seul couple des chenilles et la vue typée dit leur bande
+T-991  bande dessinée (A201) : `band` et `return_rollers` au schéma 18, refus nommés (tour nul, axe inconnu, schéma 17) ;
+       canaux `texture_u` et `texture_v` du schéma 18 sans axe ; le décalage de la texture s'ajoute de parent à enfant, vaut 0
+       au repos et ne teinte pas ; le chemin de la bande le mène modulo le tour, dans l'un ou l'autre sens, et fait tourner
+       les rouleaux de retour
 T-371  cinématique inverse d'une patte (A143) : deux segments atteignent la cible, pliés du côté de bend ; 3, 5 et
        8 segments à 1 mm près en gardant leurs longueurs ; hors de portée, tendue ; refus nommés ; mêmes bits sur deux
        courses et empreinte d'or d'une grille
@@ -8700,6 +8711,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A231 | 2026-12-23 | ADR-219, tranche 7 | 12.1 : R-1126, les clés, les sources, la commande, l'API et les avertissements des pattes d'un marcheur au schéma 18 ; 12.9 : T-995 à T-999 | aucune frontière natif ne change (ABI 68, `DEFN` 12) ; le schéma reste le 18, non publié : un 19 de plus n'aurait rien apporté à un auteur ; `rename.legs` et `rename.gaits` non déclarés : aucun état n'est gardé par nom de patte, la restauration se fait par rang |
 | A232 | 2026-12-23 | ADR-219, tranche 8 | 12.1 : R-1127, le niveau de détail de pose, l'overlay `legs` (§31.4), la composition et le coût des marcheurs ; 12.9 : T-1000 à T-1011 | aucune frontière ne change (ABI 68, `DEFN` 12, `SIM_OUT` 19, bloc d'état 13, `AXION-36`) ; défaut corrigé au natif : un marcheur endormi sur un sol qui bouge ne le suivait pas ; D8 disait « rejoue le cycle depuis la phase » : le niveau de détail implémenté est un rythme de recomposition de la pose au client, la cinématique inverse n'ayant qu'un seul lieu (R-1107) |
 | A200 | 2026-12-23 | ADR-217, tranche 3 (suite) : ce que le moteur dit de chaque chenille | 12.3 : R-1103 précisée (`SIM_OUT` 19, opcode `SET_TRACK_TORQUES` 79, ABI 68, `trackTorque`, `VehicleView.tracks()`, pistes implicites du barbotin, du tendeur et des galets) ; 12.9 : T-989, T-990 ; A.4 : `track.<n>.*`, `road_wheel.<node>.compression` ; schéma de definition 18 | ni `DEFN`, ni bloc d'état, ni protocole changé ; l'écart d'ADR-217 D6 sur la compression des galets est consigné ; restent le dessin de la bande (tranche 4) et la bande en surface mobile (tranche 5) |
+| A201 | 2026-12-23 | ADR-217, tranche 4 (en partie) : la bande dessinée qui défile | 12.3 : R-1103 précisée (`band`, `return_rollers`, canaux `texture_u` et `texture_v`) ; 12.9 : T-991 ; 18.3 : canaux de pistes du schéma 18 | aucun `DEFN`, ABI, bloc d'état ni protocole changé ; `LOOK_FLOATS` passe de 5 à 7 (décalage de texture), uniforme `u_uv_scroll` du shader de surface, sommets décalés au backend vanilla ; restent les maillons le long d'un tracé et les niveaux de détail de D6 |
 
 ---
 

@@ -562,6 +562,41 @@ final class SchemaOne {
                         .req("node", refers(NameCategory.NODE))
                         .req("radius", new Num(0, 16, true, false))
                         .build();
+                // ADR-217 D6, tranche 4 (schéma 18) : ce que la bande dessinée lit — les rouleaux de retour, qui tournent
+                // avec elle, et le node de la bande, dont la texture défile.
+                boolean drawn = version >= DefinitionRegistry.SCHEMA_EIGHTEEN;
+                ObjBuilder trackEntry = obj()
+                        .req("name", declares(NameCategory.TRACK))
+                        // Obligatoires tous trois, jugés par Tracks.check : le générateur du builder n'écrit un
+                        // objet ou une liste d'objets que facultatif.
+                        .opt("sprocket", roller)
+                        .opt("idler", roller)
+                        .opt("road_wheels", new Arr(obj()
+                                .req("node", refers(NameCategory.NODE))
+                                .req("radius", new Num(0, 16, true, false))
+                                .opt("suspension", obj()
+                                        .opt("rest_length", number())
+                                        .opt("max_travel", number())
+                                        .opt("stiffness", number())
+                                        .opt("damping_compression", number())
+                                        .opt("damping_rebound", number())
+                                        .opt("max_force", number())
+                                        .opt("anti_roll", number())
+                                        .build())
+                                .build(), 2, Tracks.MAX_ROAD_WHEELS, false))
+                        .req("inertia", positive)
+                        .opt("tire", id())
+                        .opt("samples_per_gap", new Num(0, Tracks.MAX_SAMPLES_PER_GAP, false, false))
+                        .opt("driven", bool());
+                if (drawn) {
+                    trackEntry.opt("return_rollers", new Arr(roller, 1, Tracks.MAX_RETURN_ROLLERS, false))
+                            .opt("band", obj()
+                                    .req("node", refers(NameCategory.NODE))
+                                    .req("repeat", new Num(0, 64, true, false))
+                                    .opt("axis", oneOf("u", "v"))
+                                    .opt("reverse", bool())
+                                    .build());
+                }
                 vehicle.opt("tracks", obj()
                         .opt("steering", obj()
                                 .req("mode", oneOf("differential", "clutch_brake"))
@@ -569,30 +604,7 @@ final class SchemaOne {
                                 .opt("pivot", bool())
                                 .opt("pivot_speed", new Num(0, 100, false, false))
                                 .build())
-                        .req("list", new Arr(obj()
-                                .req("name", declares(NameCategory.TRACK))
-                                // Obligatoires tous trois, jugés par Tracks.check : le générateur du builder n'écrit un
-                                // objet ou une liste d'objets que facultatif.
-                                .opt("sprocket", roller)
-                                .opt("idler", roller)
-                                .opt("road_wheels", new Arr(obj()
-                                        .req("node", refers(NameCategory.NODE))
-                                        .req("radius", new Num(0, 16, true, false))
-                                        .opt("suspension", obj()
-                                                .opt("rest_length", number())
-                                                .opt("max_travel", number())
-                                                .opt("stiffness", number())
-                                                .opt("damping_compression", number())
-                                                .opt("damping_rebound", number())
-                                                .opt("max_force", number())
-                                                .opt("anti_roll", number())
-                                                .build())
-                                        .build(), 2, Tracks.MAX_ROAD_WHEELS, false))
-                                .req("inertia", positive)
-                                .opt("tire", id())
-                                .opt("samples_per_gap", new Num(0, Tracks.MAX_SAMPLES_PER_GAP, false, false))
-                                .opt("driven", bool())
-                                .build(), 1, Tracks.MAX, false))
+                        .req("list", new Arr(trackEntry.build(), 1, Tracks.MAX, false))
                         .build());
                 // ADR-218 D3, D5, D6 : les bogies d'un véhicule sur rails, et ce que les rails motorisés de Minecraft lui
                 // font. La retenue n'a pas de défaut (Q1) ; le bout de voie suit la retenue ; la rupture, le rapport et le
@@ -1355,7 +1367,10 @@ final class SchemaOne {
                 .opt("node", refers(NameCategory.NODE))
                 .opt("bone", refers(NameCategory.BONE));
         if (version >= 3) {
-            String[] channels = {"rotation", "translation", "visibility", "emissive", "color"};
+            // ADR-217 D6 : au schéma 18, la texture d'un node qui défile (une bande de chenille).
+            String[] channels = version >= DefinitionRegistry.SCHEMA_EIGHTEEN
+                    ? new String[] {"rotation", "translation", "visibility", "emissive", "color", "texture_u", "texture_v"}
+                    : new String[] {"rotation", "translation", "visibility", "emissive", "color"};
             // ADR-190 D2 : au schéma 10, le canal qu'un mod enregistre, <modId>:<nom>.
             track.req("channel", version >= 10
                             ? new Text(new TextRule.OneOfOrChannel(new java.util.LinkedHashSet<>(List.of(channels))))

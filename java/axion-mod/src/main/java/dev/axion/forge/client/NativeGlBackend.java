@@ -355,7 +355,8 @@ final class NativeGlBackend implements RenderBackend {
                 && a.rank() == b.rank()
                 && InstanceLayout.mirrors(a.rows()) == InstanceLayout.mirrors(b.rows())
                 && a.skinned() == b.skinned()
-                && !(a.skinned() && palettes.ubo());
+                && !(a.skinned() && palettes.ubo())
+                && java.util.Arrays.equals(a.scroll(), b.scroll());
     }
 
     /**
@@ -376,7 +377,8 @@ final class NativeGlBackend implements RenderBackend {
                 && a.mesh().uvMin() == b.mesh().uvMin()
                 && a.mesh().uvSpan() == b.mesh().uvSpan()
                 && InstanceLayout.mirrors(a.rows()) == InstanceLayout.mirrors(b.rows())
-                && a.skinned() == b.skinned();
+                && a.skinned() == b.skinned()
+                && java.util.Arrays.equals(a.scroll(), b.scroll());
     }
 
     /** {@return les séries de dessins de même clé, dans l'ordre des meshes posés} */
@@ -705,9 +707,14 @@ final class NativeGlBackend implements RenderBackend {
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + NativeShaders.ALBEDO_UNIT);
     }
 
-    /** Uniformes de lecture des coordonnées de texture d'un mesh : sa plage d'UV, puis sa tuile. */
+    /**
+     * Uniformes de lecture des coordonnées de texture d'un mesh : sa plage d'UV, son décalage (la texture qui défile,
+     * ADR-217 D6), puis sa tuile.
+     */
     private static void meshUniforms(NativeShaders.Program program, Part part, TextureRegion region) {
         GL20.glUniform2f(program.uniform("u_uv_range"), part.mesh().uvMin(), part.mesh().uvSpan());
+        float[] scroll = part.scroll();
+        GL20.glUniform2f(program.uniform("u_uv_scroll"), scroll[0], scroll[1]);
         if (region == null) {
             GL20.glUniform4f(program.uniform("u_uv_region"), 0.0f, 0.0f, 1.0f, 1.0f);
         } else {
@@ -848,6 +855,11 @@ final class NativeGlBackend implements RenderBackend {
             float[] looks,
             int draw,
             int streamed) {
+
+        /** {@return le décalage de texture de son dessin, {@code {u, v}}} */
+        float[] scroll() {
+            return NodeLooks.scroll(looks, draw);
+        }
 
         /** {@return vrai si le mesh se skinne au GPU : il l'est, et son assembly porte une palette} */
         boolean skinned() {

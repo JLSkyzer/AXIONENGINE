@@ -30,6 +30,9 @@ public final class Tracks {
     /** Galets d'une chenille, au plus. */
     public static final int MAX_ROAD_WHEELS = 16;
 
+    /** Rouleaux de retour d'une chenille, au plus (ADR-217 D6, schéma 18). */
+    public static final int MAX_RETURN_ROLLERS = 8;
+
     /** Échantillons entre deux galets, au plus ; 1 par défaut. */
     public static final int MAX_SAMPLES_PER_GAP = 4;
 
@@ -113,6 +116,30 @@ public final class Tracks {
             for (String roller : List.of("sprocket", "idler")) {
                 if (track.get(roller) instanceof JsonObject declaredRoller) {
                     spin(pistes, taken, travel, text(declaredRoller, "node"), number(declaredRoller, "radius", 0f));
+                }
+            }
+            // Les rouleaux de retour tournent avec la bande, comme le barbotin.
+            if (track.get("return_rollers") instanceof JsonArray rollers) {
+                for (JsonElement entry : rollers) {
+                    if (entry instanceof JsonObject roller) {
+                        spin(pistes, taken, travel, text(roller, "node"), number(roller, "radius", 0f));
+                    }
+                }
+            }
+            // La texture de la bande défile de son chemin : `repeat` mètres de bande font un tour de texture, et la
+            // période garde le décalage exact après des heures de route.
+            if (track.get("band") instanceof JsonObject band && text(band, "node") != null) {
+                String channel = "u".equals(text(band, "axis")) ? "texture_u" : "texture_v";
+                float repeat = number(band, "repeat", 0f);
+                if (repeat > 0f && taken.add(text(band, "node") + "/" + channel)) {
+                    JsonObject scroll = new JsonObject();
+                    scroll.addProperty("node", text(band, "node"));
+                    scroll.addProperty("channel", channel);
+                    scroll.addProperty("source", travel);
+                    scroll.addProperty("period", repeat);
+                    boolean reverse = band.get("reverse") instanceof JsonPrimitive r && r.getAsBoolean();
+                    scroll.addProperty("scale", (reverse ? -1.0 : 1.0) / repeat);
+                    pistes.add(scroll);
                 }
             }
             if (track.get("road_wheels") instanceof JsonArray wheels) {

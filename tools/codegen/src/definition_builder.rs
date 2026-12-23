@@ -128,6 +128,7 @@ pub const SINGULARS: &[(&str, &str)] = &[
     ("rail_switches", "rail_switch"),
     ("rail_tracks", "rail_track"),
     ("ranges", "range"),
+    ("return_rollers", "return_roller"),
     ("road_wheels", "road_wheel"),
     ("seats", "seat"),
     ("sections", "section"),

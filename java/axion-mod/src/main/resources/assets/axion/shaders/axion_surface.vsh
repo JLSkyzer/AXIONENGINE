@@ -48,6 +48,8 @@ uniform mat4 u_view;
 // échelle u, v (TextureRegion).
 uniform vec2 u_uv_range;
 uniform vec4 u_uv_region;
+// Décalage de texture du dessin, en unités de texture (ADR-217 D6) : la bande d'une chenille qui défile.
+uniform vec2 u_uv_scroll;
 // 1 si le matériau porte VERTEX_COLOR : la couleur des sommets module l'albedo.
 uniform int u_vertex_color;
 
@@ -85,7 +87,7 @@ void main() {
     // Inverse-transposée : une normale juste sous une échelle non uniforme.
     v_normal = transpose(inverse(mat3(model))) * normal;
     v_tangent = vec4(mat3(model) * tangent, a_tangent.w);
-    vec2 uv = u_uv_range.x + a_uv0 * u_uv_range.y;
+    vec2 uv = u_uv_range.x + a_uv0 * u_uv_range.y + u_uv_scroll;
     v_uv = u_uv_region.xy + uv * u_uv_region.zw;
     v_uv_raw = uv;
     v_color = (u_vertex_color == 1 ? a_color : vec4(1.0)) * i_tint;
