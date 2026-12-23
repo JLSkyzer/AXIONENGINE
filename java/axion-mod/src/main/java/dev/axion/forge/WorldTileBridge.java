@@ -137,6 +137,7 @@ public final class WorldTileBridge implements SimCommandProvider {
         WorldCollisionSource source =
                 new ForgeWorldCollisionSource(this::levelForId, materials, materialIndex, fluidDensities, () -> unloaded);
         this.service = new WorldTileService(planner, source);
+        RailOverlay.publishServer(service.rails());
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -192,6 +193,17 @@ public final class WorldTileBridge implements SimCommandProvider {
                 service.lastTiles(), service.lastUnchanged(), service.pendingCount(), service.loadedCount(), nanos);
         trace.tiles(tick, service.lastTiles(), service.pendingCount());
         return stream;
+    }
+
+    /**
+     * {@return la voie du monde que le natif tient sous cet identifiant, {@code null} si aucune} Pour le chemin d'un véhicule
+     * sur une voie, que la trajectoire suit (ADR-218 D8).
+     *
+     * @param dimension la clé native de la dimension
+     * @param id l'identifiant de la voie
+     */
+    dev.axion.world.RailBlockPaths.Path railPath(long dimension, int id) {
+        return service.rails().track(dimension, id);
     }
 
     /**
@@ -322,6 +334,7 @@ public final class WorldTileBridge implements SimCommandProvider {
 
     /** Se désabonne du bus d'événements (arrêt du serveur). */
     public void close() {
+        RailOverlay.publishServer(null);
         MinecraftForge.EVENT_BUS.unregister(this);
     }
 }

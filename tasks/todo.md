@@ -4797,8 +4797,13 @@ les commits cités sont ceux de `master`.
     · [ADR-218](../docs/decisions/ADR-218.md) accepté : tranche 1 voie et bogies au natif (`0b26c696`), tranche 2 rails de
       Minecraft (`af666d91`, `0f1ad699`), tranche 3 voies des modèles et aiguillages (`6b9c0b03`, film `d2cddbe2`)
     · [x] le rebond sur le heurtoir est corrigé (tranche 3, `6b9c0b03`)
-    · [ ] reste : tranche 4 voie fournie par un mod, trajectoire sur la voie, rame attachée, `RailListener`, overlay
-      `rails` ; tranche 5 contenu d'exemple, grille D7, guides, film de clôture
+    · [x] tranche 4 (A215, schéma 18) : bogies moteurs et `vehicle.rail.traction`, rame attelée (T-515, T-516), voie
+      fournie par un mod `registerRailProvider` (T-517), trajectoire sur la voie (T-518), `RailListener` et overlay
+      `rails` (T-519) ; GameTests 339 verts
+    · [ ] reste : tranche 5 contenu d'exemple (wagonnet, rame à deux voitures, grand huit à boucle), grille D7, guides,
+      film de clôture ; défauts du film de la rame à chercher avec mesures (tick de 11 à 13 s à l'entrée en gare,
+      « assembly agitée sur place » FM-22 : pas encore reproduits), joueur debout porté dans une rame en mouvement
+      jusqu'à un aiguillage, portes ouvrables au clic (deux boutons `set_variable`)
     · [ ] ouverts : prédiction sur la voie d'une autre assembly ; aucun essai à client distant consigné ; empattement dans
       un virage de rayon 0,5, roulis sur une voie de modèle rapide et coût non mesurés ; renommer un bogie n'existe pas ;
       rails d'un mod non essayés en jeu

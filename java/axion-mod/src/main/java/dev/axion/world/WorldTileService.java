@@ -146,6 +146,7 @@ public final class WorldTileService {
             stream.removeWorldCollision(key.dimension(), section);
             stream.removeWorldFluid(key.dimension(), section);
             rails.removeSection(key.dimension(), key.x(), key.y(), key.z());
+            rails.setProvided(key.dimension(), key.x(), key.y(), key.z(), List.of());
             sent.remove(key);
             stopWaiting(key);
             lastTiles.add(Tile.released(key.x(), key.y(), key.z()));
@@ -167,6 +168,8 @@ public final class WorldTileService {
             // ADR-218 D2 : les rails de la section, relus même quand sa collision n'a pas changé.
             rails.setSection(key.dimension(), key.x(), key.y(), key.z(),
                     source.railsOf(key.dimension(), key.x(), key.y(), key.z()));
+            rails.setProvided(key.dimension(), key.x(), key.y(), key.z(),
+                    source.providedOf(key.dimension(), key.x(), key.y(), key.z()));
             byte[] digest = digestOf(tile);
             if (Arrays.equals(digest, sent.get(key))) {
                 lastUnchanged++;

@@ -169,6 +169,24 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
         return rails;
     }
 
+    /**
+     * ADR-218 D2, tranche 4 : les voies que les sources des mods fournissent pour la section. Une section sans son chunk n'en
+     * a pas (R-640).
+     */
+    @Override
+    public List<dev.axion.world.RailProviders.Provided> providedOf(
+            long dimension, int sectionX, int sectionY, int sectionZ) {
+        if (!dev.axion.world.RailProviders.any()) {
+            return List.of();
+        }
+        Level level = levelById.apply(dimension);
+        if (!available(level, sectionX, sectionZ)) {
+            return List.of();
+        }
+        return dev.axion.world.RailProviders.tracksIn(level.dimension().location().toString(), sectionX * SIZE,
+                sectionY * SIZE, sectionZ * SIZE, SIZE);
+    }
+
     @Override
     public SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ) {
         Level level = levelById.apply(dimension);

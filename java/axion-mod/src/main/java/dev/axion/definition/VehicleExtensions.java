@@ -170,6 +170,7 @@ public final class VehicleExtensions {
     private Map<String, dev.axion.api.content.SectionValidator> sections = Map.of();
     private Map<String, SourceEntry> addonSources = Map.of();
     private Map<String, ChannelEntry> addonChannels = Map.of();
+    private Map<String, RailProviderEntry> railProviders = Map.of();
 
     /**
      * {@return ces extensions, avec les actions et les interactions des mods (ADR-174 D6)}
@@ -243,6 +244,39 @@ public final class VehicleExtensions {
     }
 
     /**
+     * Une source de voie qu'un mod fournit (ADR-218 D2).
+     *
+     * @param id son nom, {@code <modId>:<chemin>}
+     * @param owner le mod qui la livre
+     * @param provider ce qui rend ses voies
+     */
+    public record RailProviderEntry(String id, String owner, dev.axion.api.vehicle.RailProvider provider) {
+
+        /** Refuse un champ absent. */
+        public RailProviderEntry {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(owner, "owner");
+            Objects.requireNonNull(provider, "provider");
+        }
+    }
+
+    /**
+     * {@return ces extensions, avec les sources de voie des mods (ADR-218 D2)}
+     *
+     * @param registered les sources, par nom
+     */
+    public VehicleExtensions withRailProviders(Map<String, RailProviderEntry> registered) {
+        VehicleExtensions copy = copy();
+        copy.railProviders = Map.copyOf(registered);
+        return copy;
+    }
+
+    /** {@return les sources de voie des mods (ADR-218 D2), dans l'ordre de leur nom} */
+    public List<RailProviderEntry> railProviders() {
+        return railProviders.values().stream().sorted(java.util.Comparator.comparing(RailProviderEntry::id)).toList();
+    }
+
+    /**
      * {@return ces extensions, avec les canaux de sortie des mods (ADR-190 D2)}
      *
      * @param registered les canaux, par nom
@@ -294,6 +328,7 @@ public final class VehicleExtensions {
         copy.sections = sections;
         copy.addonSources = addonSources;
         copy.addonChannels = addonChannels;
+        copy.railProviders = railProviders;
         return copy;
     }
 

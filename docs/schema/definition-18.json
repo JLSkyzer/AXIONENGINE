@@ -3737,6 +3737,9 @@
                       "open"
                     ]
                   },
+                  "driven": {
+                    "type": "boolean"
+                  },
                   "break_force": {
                     "type": "number",
                     "minimum": 0,
@@ -3807,6 +3810,41 @@
               "required": [
                 "on",
                 "off"
+              ],
+              "additionalProperties": false
+            },
+            "traction": {
+              "type": "object",
+              "properties": {
+                "force": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000000
+                },
+                "max_speed": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 100
+                },
+                "reverse_speed": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "brake_force": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 10000000
+                },
+                "hold_force": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 10000000
+                }
+              },
+              "required": [
+                "force",
+                "max_speed"
               ],
               "additionalProperties": false
             }

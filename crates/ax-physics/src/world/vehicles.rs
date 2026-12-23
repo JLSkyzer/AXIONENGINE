@@ -1096,6 +1096,15 @@ impl PhysicsWorld {
         foil_mounts
     }
 
+    /// L'entrée que le conducteur donne à un véhicule, et si le siège `driver` est occupé (ADR-218 D6, la traction des
+    /// bogies) ; `None` si l'assembly n'est pas un véhicule.
+    pub(super) fn drive_input(&self, assembly: Handle) -> Option<(VehicleInput, bool)> {
+        self.vehicles
+            .iter()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))
+            .map(|vehicle| (vehicle.input, vehicle.driver))
+    }
+
     /// Pose l'entrée du siège `driver` d'un véhicule (ADR-159 D8, étape 1). Elle est bornée de nouveau
     /// (R-1110) ; une entrée qui fait bouger le véhicule le réveille, la seule présence du conducteur
     /// non, sauf quand il monte sur un véhicule tombé (ADR-215 D5). Rend `None` si l'assembly n'est pas un véhicule, sinon vrai si une valeur n'était pas

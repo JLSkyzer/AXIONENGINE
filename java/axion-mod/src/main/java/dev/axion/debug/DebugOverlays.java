@@ -86,6 +86,12 @@ public final class DebugOverlays {
          * d'un serveur distant n'a rien à tracer.
          */
         TRAJECTORY("trajectory", 1L << 40, Source.JAVA),
+        /**
+         * Les voies du monde, celles des blocs de rail et des sources de mods : chaque voie en ligne brisée de bout en bout, un
+         * repère à chaque bout, et un trait à chaque bogie d'un véhicule sur rails (ADR-218 D10). Rang 41, au bout du §31.4.
+         * En Java seul : les voies viennent du serveur intégré, ou de celles que le client construit pour prédire.
+         */
+        RAILS("rails", 1L << 41, Source.JAVA),
         /** Les tuiles de collision du monde (C-38, A1). Rang 30. */
         WORLD_TILES("world_tiles", NativeBridge.OVERLAY_WORLD_TILES, Source.PHYSICS),
         /** Le centre de masse de chaque corps (A1). Rang 31. */

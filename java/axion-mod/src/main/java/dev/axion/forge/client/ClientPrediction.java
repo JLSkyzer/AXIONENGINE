@@ -1081,6 +1081,7 @@ public final class ClientPrediction {
         // ADR-207 D5, A178 : un monde prédit neuf n'a reçu aucun relief.
         TerrainColumns.CLIENT.markChanged();
         tiles = new ClientTiles(level, runtime);
+        dev.axion.forge.RailOverlay.publishClient(tiles.rails(), tiles.dimension());
         proxies = new ClientProxies(runtime, tiles.dimension());
         Quaternionf rotation = assembly.orientation();
         world = PredictedWorld.open(new NativeSimulation(runtime.outcome().context()),
@@ -1123,6 +1124,7 @@ public final class ClientPrediction {
         PredictedWorld closing = world;
         ClientTiles released = tiles;
         ClientProxies releasedProxies = proxies;
+        dev.axion.forge.RailOverlay.publishClient(null, 0L);
         world = null;
         tiles = null;
         proxies = null;

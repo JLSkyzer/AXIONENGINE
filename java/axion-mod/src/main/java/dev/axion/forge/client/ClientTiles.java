@@ -61,6 +61,11 @@ final class ClientTiles {
                 fluidDensities, () -> unloaded));
     }
 
+    /** {@return les voies que ce client construit pour prédire (ADR-218 D9)} */
+    dev.axion.world.RailNetwork rails() {
+        return service.rails();
+    }
+
     /** {@return la dimension du niveau} */
     long dimension() {
         return dimension;

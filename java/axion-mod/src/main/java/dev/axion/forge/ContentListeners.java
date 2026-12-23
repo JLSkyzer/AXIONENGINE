@@ -61,6 +61,22 @@ final class ContentListeners {
         return carriers;
     }
 
+    private static volatile List<ListenerEntry<dev.axion.api.vehicle.RailListener>> rails = List.of();
+
+    /**
+     * Publie les écouteurs des bogies sur rails (ADR-218 D10).
+     *
+     * @param listeners les écouteurs, dans l'ordre
+     */
+    static synchronized void publishRails(List<ListenerEntry<dev.axion.api.vehicle.RailListener>> listeners) {
+        rails = List.copyOf(listeners);
+    }
+
+    /** {@return les écouteurs des bogies sur rails} */
+    static List<ListenerEntry<dev.axion.api.vehicle.RailListener>> railListeners() {
+        return rails;
+    }
+
     private static volatile List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> lives = List.of();
     private static volatile List<ListenerEntry<dev.axion.api.assembly.ContactListener>> contacts = List.of();
     private static volatile List<ListenerEntry<dev.axion.api.assembly.DriverInputListener>> drivers = List.of();

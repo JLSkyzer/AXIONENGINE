@@ -5,9 +5,14 @@
 //! à ±0,6 bloc, le centre à 0,25 bloc au-dessus du rail. Sans frottement ni sol : seule la voie le porte.
 
 use ax_math::{Quat, Vec3};
+use ax_model::dm::vehicle::{
+    AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc, EnergyDesc, EngineDesc, RailDesc,
+    SteeringDesc, TractionDesc, TransmissionDesc, VehicleDesc, VehicleInput,
+};
 use ax_physics::{
-    BodyCollider, BodyId, BodyKind, BogieSpec, ContactMaterial, Handle, PhysicsConfig,
-    PhysicsWorld, RailGuideError, RailRetention, RailTrackId, Shape, TrackEndMode, MAX_AXLES,
+    AxisMode, BodyCollider, BodyId, BodyKind, BogieSpec, BreakThresholds, ContactMaterial, Handle,
+    JointKind, JointSpec, PhysicsConfig, PhysicsWorld, RailGuideError, RailRetention, RailTrackId,
+    Shape, TrackEndMode, MAX_AXLES,
 };
 use ax_vehicle::rail::{RailEnd, RailSegment, RailTrack};
 
@@ -80,6 +85,8 @@ fn bogie(corps: BodyId, retention: RailRetention, end: TrackEndMode) -> BogieSpe
         retention,
         end,
         powered: None,
+        driven: false,
+        traction: None,
     }
 }
 
@@ -1471,6 +1478,8 @@ fn t499_le_module_d_essai_arrete_le_wagonnet_au_heurtoir() {
         retention: RailRetention::Captive { break_force: 0.0 },
         end: TrackEndMode::Buffer,
         powered: None,
+        driven: false,
+        traction: None,
     };
     world.attach_rail_bogies(ASSEMBLY, &[spec]);
     let mut plus_loin: f32 = 0.0;
@@ -1489,4 +1498,391 @@ fn t499_le_module_d_essai_arrete_le_wagonnet_au_heurtoir() {
     assert!((plus_loin + 13.62).abs() < 0.02, "au bout : {plus_loin}");
     assert!(retour < 0.05, "renvoyé à {retour} m/s");
     assert!((z - plus_loin).abs() < 0.01, "reparti de {}", z - plus_loin);
+}
+
+/// Un véhicule sans roue ni groupe motopropulseur : ce qu'une rame sur rails déclare au natif.
+fn vehicule_sur_rails() -> VehicleDesc {
+    VehicleDesc {
+        flags: 0,
+        energy: EnergyDesc::NONE,
+        motors: Vec::new(),
+        generator: None,
+        thrusters: Vec::new(),
+        balance: None,
+        rail: None,
+        legs: None,
+        foils: Vec::new(),
+        envelopes: Vec::new(),
+        engine: EngineDesc {
+            idle_rpm: 800.0,
+            max_rpm: 9000.0,
+            inertia: 0.3,
+            braking_torque: 25.0,
+            starter_time: 0.0,
+        },
+        transmission: TransmissionDesc {
+            kind: ax_model::dm::vehicle::transmission_kind::DIRECT,
+            final_drive: 10.0,
+            shift_time: 0.0,
+            auto_shift_up_rpm: 6200.0,
+            auto_shift_down_rpm: 2200.0,
+            efficiency: 0.95,
+        },
+        differential: DifferentialDesc {
+            kind: 0,
+            front_rear_split: 0.0,
+            lock: 0.0,
+        },
+        steering: SteeringDesc {
+            max_angle: 0.0,
+            speed: 3.0,
+            return_speed: 4.0,
+            speed_sensitivity: 0.0,
+            ackermann: 0.0,
+        },
+        brakes: BrakesDesc {
+            max_torque_front: 0.0,
+            max_torque_rear: 0.0,
+            handbrake_torque: 0.0,
+            abs_slip_threshold: 0.15,
+        },
+        aero: AeroDesc {
+            drag_coefficient: 0.0,
+            frontal_area: 0.0,
+            downforce_front: 0.0,
+            downforce_rear: 0.0,
+        },
+        assists: AssistDesc {
+            traction_slip_threshold: 0.2,
+            stability_yaw_tolerance: 0.15,
+        },
+        wheels: Vec::new(),
+        torque_curve: vec![[0.0, 600.0], [3000.0, 600.0], [9000.0, 200.0]],
+        gears: Vec::new(),
+        surfaces: Vec::new(),
+    }
+}
+
+const TRACTION: TractionDesc = TractionDesc {
+    force: 3000.0,
+    max_speed: 8.0,
+    reverse_speed: 3.0,
+    brake_force: 6000.0,
+    hold_force: 0.0,
+};
+
+/// Le wagon moteur d'une traction : sur une voie du monde, avec son véhicule déclaré au natif, son conducteur et son
+/// entrée posés à chaque pas par `entree`.
+fn wagon_moteur(traction: TractionDesc, vitesse: f32) -> (PhysicsWorld, BodyId) {
+    wagon_moteur_en(traction, 4.0, vitesse)
+}
+
+/// Le même, posé à `x` sur la voie.
+fn wagon_moteur_en(traction: TractionDesc, x: f32, vitesse: f32) -> (PhysicsWorld, BodyId) {
+    let mut world = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 400, &[0; 100]);
+    world
+        .set_world_rail_track(Voie(1), origine, voie, genres)
+        .unwrap();
+    let corps = wagon_monde(&mut world, Vec3::new(x, HAUTEUR, 0.0), vitesse);
+    let mut spec = retenu(corps);
+    spec.driven = true;
+    spec.traction = Some(traction);
+    let mut desc = vehicule_sur_rails();
+    desc.rail = Some(RailDesc {
+        bogies: Vec::new(),
+        powered: None,
+        traction: Some(traction),
+    });
+    world.attach_vehicle(
+        ASSEMBLY,
+        &[corps],
+        desc,
+        &[],
+        &[],
+        &[],
+        ax_physics::CollisionGroups::ALL,
+    );
+    assert_eq!(world.attach_rail_bogies(ASSEMBLY, &[spec]), 1);
+    (world, corps)
+}
+
+fn entree(throttle: f32, brake: f32, handbrake: f32) -> VehicleInput {
+    VehicleInput {
+        throttle,
+        brake,
+        handbrake,
+        ..VehicleInput::NONE
+    }
+}
+
+fn vitesse_du_bogie(world: &PhysicsWorld) -> f32 {
+    world
+        .bogie_state(world.rail_bogies(ASSEMBLY)[0])
+        .unwrap()
+        .speed
+}
+
+fn rouler(world: &mut PhysicsWorld, secondes: f32, input: &VehicleInput, conducteur: bool) {
+    // Le client renvoie son entrée à chaque tick : elle réveille aussi la rame que son frein a endormie.
+    for _ in 0..(secondes / TICK).round() as u32 {
+        world
+            .set_vehicle_input(ASSEMBLY, input, conducteur)
+            .unwrap();
+        world.advance(TICK);
+    }
+}
+
+/// T-515 (ADR-218 D6, tranche 4) : un bogie moteur tire sa rame. L'accélérateur pousse jusqu'à la vitesse maximale et la tient,
+/// une demi-pédale vise la moitié, le frein ramène à l'arrêt sans jamais faire repartir en arrière.
+#[test]
+fn t4_un_bogie_moteur_tire_la_rame_et_le_frein_l_arrete() {
+    let (mut world, _) = wagon_moteur(TRACTION, 0.0);
+    rouler(&mut world, 0.3, &entree(1.0, 0.0, 0.0), true);
+    let au_depart = vitesse_du_bogie(&world);
+    rouler(&mut world, 5.0, &entree(1.0, 0.0, 0.0), true);
+    let plein = vitesse_du_bogie(&world);
+    eprintln!("après 0,3 s : {au_depart:.3} ; plein : {plein:.3}");
+    // 3000 N par essieu, deux essieux, 500 kg : 12 m/s² ; après 0,3 s, 3,6 m/s.
+    assert!((au_depart - 3.6).abs() < 0.3, "départ : {au_depart}");
+    assert!((plein - 8.0).abs() < 0.05, "plein : {plein}");
+    // Une demi-pédale vise la moitié de la vitesse maximale.
+    let (mut doux, _) = wagon_moteur(TRACTION, 0.0);
+    rouler(&mut doux, 6.0, &entree(0.5, 0.0, 0.0), true);
+    assert!(
+        (vitesse_du_bogie(&doux) - 4.0).abs() < 0.05,
+        "demi : {}",
+        vitesse_du_bogie(&doux)
+    );
+    // L'accélérateur relâché ne retient pas : la rame roule libre.
+    rouler(&mut world, 2.0, &entree(0.0, 0.0, 0.0), true);
+    assert!((vitesse_du_bogie(&world) - 8.0).abs() < 0.05);
+    // 12 000 N pour 500 kg : de 8 m/s à l'arrêt en 0,33 s. Le frein tenu 0,3 s de plus à l'arrêt changerait le sens :
+    // on le lâche à 0,5 s.
+    let mut plus_bas = f32::INFINITY;
+    for _ in 0..10 {
+        world
+            .set_vehicle_input(ASSEMBLY, &entree(0.0, 1.0, 0.0), true)
+            .unwrap();
+        world.advance(TICK);
+        plus_bas = plus_bas.min(vitesse_du_bogie(&world));
+    }
+    rouler(&mut world, 2.0, &entree(0.0, 0.0, 0.0), true);
+    plus_bas = plus_bas.min(vitesse_du_bogie(&world));
+    eprintln!("freinée : plus bas {plus_bas:.4}");
+    assert!(plus_bas > -0.05, "le frein a renversé la rame : {plus_bas}");
+    assert!(vitesse_du_bogie(&world).abs() < 0.05);
+}
+
+/// T-515 : le frein tenu à l'arrêt change le sens (comme la boîte d'une voiture) : accélérateur et frein s'échangent, et la rame
+/// recule jusqu'à la vitesse de marche arrière.
+#[test]
+fn t4_le_frein_tenu_a_l_arret_inverse_la_marche() {
+    let (mut world, _) = wagon_moteur_en(TRACTION, 100.0, 0.0);
+    rouler(&mut world, 0.5, &entree(0.0, 1.0, 0.0), true);
+    rouler(&mut world, 5.0, &entree(0.0, 1.0, 0.0), true);
+    let arriere = vitesse_du_bogie(&world);
+    eprintln!("marche arrière : {arriere:.3}");
+    assert!((arriere + 3.0).abs() < 0.05, "marche arrière : {arriere}");
+    // Le frein devenu accélérateur : relâché, la rame garde sa vitesse ; l'accélérateur devenu frein l'arrête.
+    rouler(&mut world, 0.3, &entree(1.0, 0.0, 0.0), true);
+    assert!(vitesse_du_bogie(&world).abs() < 0.1);
+}
+
+/// T-515 : sans conducteur, la rame roule libre ; avec une force de tenue, elle s'arrête à l'arrêt et y reste.
+#[test]
+fn t4_sans_conducteur_la_rame_roule_libre_ou_tient_son_arret() {
+    let (mut libre, _) = wagon_moteur(TRACTION, 5.0);
+    rouler(&mut libre, 3.0, &VehicleInput::NONE, false);
+    assert!((vitesse_du_bogie(&libre) - 5.0).abs() < 0.05);
+    let (mut tenu, _) = wagon_moteur(
+        TractionDesc {
+            hold_force: 3000.0,
+            ..TRACTION
+        },
+        0.3,
+    );
+    rouler(&mut tenu, 3.0, &VehicleInput::NONE, false);
+    assert!(
+        vitesse_du_bogie(&tenu).abs() < 0.02,
+        "tenue : {}",
+        vitesse_du_bogie(&tenu)
+    );
+}
+
+/// T-515 : un bogie moteur sans traction déclarée est refusé ; sans conducteur ni moteur, rien ne le pousse.
+#[test]
+fn t4_un_bogie_moteur_demande_la_traction() {
+    let mut world = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 64, &[0; 16]);
+    world
+        .set_world_rail_track(Voie(1), origine, voie, genres)
+        .unwrap();
+    let corps = wagon_monde(&mut world, Vec3::new(4.0, HAUTEUR, 0.0), 0.0);
+    let mut spec = retenu(corps);
+    spec.driven = true;
+    assert_eq!(world.attach_rail_bogies(ASSEMBLY, &[spec]), 0);
+}
+
+const REMORQUE: Handle = Handle {
+    index: 8,
+    generation: 1,
+};
+
+/// Une voie du monde : 30 blocs droits vers +X, puis un quart de cercle de rayon 40 vers +Z (quatre segments), puis 60
+/// blocs droits vers +Z.
+fn voie_en_courbe() -> RailTrack {
+    let mut segments = vec![RailSegment::new(
+        bout(Vec3::ZERO, Vec3::X, Vec3::Y),
+        bout(Vec3::new(30.0, 0.0, 0.0), Vec3::X, Vec3::Y),
+    )
+    .unwrap()];
+    let point = |degres: f32| {
+        let phi = degres.to_radians();
+        bout(
+            Vec3::new(30.0 + 40.0 * phi.sin(), 0.0, 40.0 - 40.0 * phi.cos()),
+            Vec3::new(phi.cos(), 0.0, phi.sin()),
+            Vec3::Y,
+        )
+    };
+    for i in 0..4 {
+        let (a, b) = (i as f32 * 22.5, (i + 1) as f32 * 22.5);
+        segments.push(RailSegment::new(point(a), point(b)).unwrap());
+    }
+    segments.push(
+        RailSegment::new(
+            bout(Vec3::new(70.0, 0.0, 40.0), Vec3::Z, Vec3::Y),
+            bout(Vec3::new(70.0, 0.0, 100.0), Vec3::Z, Vec3::Y),
+        )
+        .unwrap(),
+    );
+    RailTrack::new(segments, false).unwrap()
+}
+
+fn etat_de(world: &PhysicsWorld, assembly: Handle) -> ax_physics::BogieState {
+    world.bogie_state(world.rail_bogies(assembly)[0]).unwrap()
+}
+
+/// Un attelage rigide : les trois axes de translation bloqués, les rotations libres, d'une ancre à l'arrière du premier
+/// corps à une ancre à l'avant du second (leur repère local : l'avant est −Z).
+fn attelage(arriere: Vec3, avant: Vec3) -> JointSpec {
+    JointSpec {
+        kind: JointKind::Generic,
+        frame_a: (arriere, Quat::IDENTITY),
+        frame_b: (avant, Quat::IDENTITY),
+        limits: None,
+        motor: None,
+        friction: None,
+        breaking: BreakThresholds::NONE,
+        axes: [
+            AxisMode::Locked,
+            AxisMode::Locked,
+            AxisMode::Locked,
+            AxisMode::Free,
+            AxisMode::Free,
+            AxisMode::Free,
+        ],
+        max_length: 0.0,
+        rest_length: 0.0,
+        stiffness: 0.0,
+        damping: 0.0,
+        collide: false,
+        jam: None,
+    }
+}
+
+/// T-516 (ADR-218 D7, tranche 4) : une rame de deux assemblies attachées, chacune avec son bogie. Le bogie moteur de la motrice
+/// tire la remorque à travers un quart de cercle, sans que l'une ou l'autre quitte la voie ni que l'attelage se détende ;
+/// le frein les arrête ensemble, sans choc entre elles.
+#[test]
+fn t4_une_rame_attelee_suit_son_bogie_moteur_dans_la_courbe() {
+    let mut world = monde();
+    world
+        .set_world_rail_track(Voie(1), DVec3::ZERO, voie_en_courbe(), vec![0; 6])
+        .unwrap();
+    // La motrice à x = 6, la remorque 2,4 blocs derrière elle (leurs centres), 0,4 bloc d'écart entre les caisses.
+    let motrice = wagon_monde(&mut world, Vec3::new(6.0, HAUTEUR, 0.0), 0.0);
+    let remorque = wagon_monde(&mut world, Vec3::new(3.6, HAUTEUR, 0.0), 0.0);
+    world.set_body_identity(remorque, REMORQUE, 0);
+    world
+        .add_joint(
+            ASSEMBLY,
+            0,
+            motrice,
+            remorque,
+            &attelage(Vec3::new(0.0, 0.0, 1.2), Vec3::new(0.0, 0.0, -1.2)),
+        )
+        .unwrap();
+    let mut desc = vehicule_sur_rails();
+    desc.rail = Some(RailDesc {
+        bogies: Vec::new(),
+        powered: None,
+        traction: Some(TRACTION),
+    });
+    world.attach_vehicle(
+        ASSEMBLY,
+        &[motrice],
+        desc,
+        &[],
+        &[],
+        &[],
+        ax_physics::CollisionGroups::ALL,
+    );
+    let mut moteur = retenu(motrice);
+    moteur.driven = true;
+    moteur.traction = Some(TRACTION);
+    assert_eq!(world.attach_rail_bogies(ASSEMBLY, &[moteur]), 1);
+    assert_eq!(world.attach_rail_bogies(REMORQUE, &[retenu(remorque)]), 1);
+    let mut ecart_max = 0.0_f32;
+    let mut plus_loin_en_z = 0.0_f32;
+    for _ in 0..(14.0 / TICK) as u32 {
+        world
+            .set_vehicle_input(ASSEMBLY, &entree(1.0, 0.0, 0.0), true)
+            .unwrap();
+        world.advance(TICK);
+        let (a, b) = (
+            world.pose(motrice).unwrap().translation,
+            world.pose(remorque).unwrap().translation,
+        );
+        ecart_max = ecart_max.max(((a - b).length() - 2.4).abs());
+        plus_loin_en_z = plus_loin_en_z.max(b.z);
+    }
+    let (m, r) = (etat_de(&world, ASSEMBLY), etat_de(&world, REMORQUE));
+    eprintln!(
+        "rame : motrice {:.2} m/s s={:.1} ; remorque {:.2} m/s s={:.1} ; écart d'attelage max {ecart_max:.3} ; z max {plus_loin_en_z:.1}",
+        m.speed, m.travel, r.speed, r.travel
+    );
+    assert!(!m.derailed && !r.derailed, "déraillé : {m:?} {r:?}");
+    assert!(m.track == Voie(1) && r.track == Voie(1));
+    assert!(
+        plus_loin_en_z > 20.0,
+        "la remorque a passé la courbe : {plus_loin_en_z}"
+    );
+    assert!(
+        (m.speed - 8.0).abs() < 0.1 && (r.speed - m.speed).abs() < 0.1,
+        "vitesses {m:?} {r:?}"
+    );
+    assert!(
+        ecart_max < 0.15,
+        "l'attelage s'est détendu ou comprimé de {ecart_max}"
+    );
+    // Le frein les arrête ensemble.
+    let mut plus_bas = f32::INFINITY;
+    for _ in 0..(3.0 / TICK) as u32 {
+        world
+            .set_vehicle_input(ASSEMBLY, &entree(0.0, 1.0, 0.0), true)
+            .unwrap();
+        world.advance(TICK);
+        plus_bas = plus_bas.min(etat_de(&world, ASSEMBLY).speed);
+        if etat_de(&world, ASSEMBLY).speed.abs() < 0.05 {
+            break;
+        }
+    }
+    rouler(&mut world, 1.0, &entree(0.0, 0.0, 0.0), true);
+    let (m, r) = (etat_de(&world, ASSEMBLY), etat_de(&world, REMORQUE));
+    assert!(
+        m.speed.abs() < 0.1 && r.speed.abs() < 0.1,
+        "à l'arrêt : {m:?} {r:?}"
+    );
+    assert!(plus_bas > -0.1, "la rame a reculé : {plus_bas}");
 }

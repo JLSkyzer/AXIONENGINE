@@ -106,6 +106,12 @@ final class VehicleSpec {
     /** Les rails motorisés : {@code RailDesc::POWERED_BYTES}. */
     static final int RAIL_POWERED_BYTES = 16;
 
+    /** La traction : {@code RailDesc::TRACTION_BYTES}. */
+    static final int RAIL_TRACTION_BYTES = 24;
+
+    /** La marche arrière d'une traction qui ne dit pas sa vitesse : le tiers de la marche avant (ADR-218 D6). */
+    static final float RAIL_REVERSE_SHARE = 1f / 3f;
+
     /** Un bogie : {@code RailDesc::BOGIE_BYTES}. */
     static final int RAIL_BOGIE_BYTES = 40;
 
@@ -1019,6 +1025,7 @@ final class VehicleSpec {
                 + (balance(root) != null ? BALANCE_BYTES : 0)
                 + RAIL_HEADER_BYTES
                 + (object(rail(root), "powered_rail") != null ? RAIL_POWERED_BYTES : 0)
+                + (object(rail(root), "traction") != null ? RAIL_TRACTION_BYTES : 0)
                 + count(rail(root), "bogies") * RAIL_BOGIE_BYTES
                 + legsSize(legs(root))
                 + Foils.size(root)
@@ -1043,11 +1050,13 @@ final class VehicleSpec {
         if (!declared(root)) {
             fault.accept("$.vehicle.rail", "des bogies n'existent que sur une definition de kind « vehicle » (R-1096)");
         }
+        boolean driven = false;
         if (rail.get("bogies") instanceof JsonArray bogies) {
             for (int i = 0; i < bogies.size(); i++) {
                 if (!(bogies.get(i) instanceof JsonObject bogie)) {
                     continue;
                 }
+                driven |= bogie.has("driven") && bogie.get("driven").getAsBoolean();
                 String at = "$.vehicle.rail.bogies[" + i + "]";
                 boolean captive = "captive".equals(string(bogie, "retention"));
                 if (captive) {
@@ -1060,6 +1069,13 @@ final class VehicleSpec {
                     fault.accept(at + ".break_force", "un bogie porté (gravity) déraille par derail_ratio et flange");
                 }
             }
+        }
+        // ADR-218 D6 : la traction pousse les bogies moteurs, et ne va pas sans eux.
+        boolean traction = object(rail, "traction") != null;
+        if (driven && !traction) {
+            fault.accept("$.vehicle.rail.traction", "un bogie moteur (driven) demande la traction du véhicule");
+        } else if (traction && !driven) {
+            fault.accept("$.vehicle.rail.traction", "la traction demande au moins un bogie moteur (driven)");
         }
     }
 
@@ -1228,19 +1244,28 @@ final class VehicleSpec {
 
     /**
      * Les rails (ADR-218, {@code DEFN} 10), toujours présents : le nombre de bogies ({@code u8}), les drapeaux ({@code u8},
-     * bit 0 les rails motorisés), deux octets à zéro ; puis les rails motorisés (vitesse, force alimenté, force éteint, en
-     * {@code f32}, quatre octets à zéro) ; puis chaque bogie, {@code RailBogieDesc} du natif. Un bogie {@code captive}
+     * bit 0 les rails motorisés, bit 1 la traction), deux octets à zéro ; puis les rails motorisés (vitesse, force
+     * alimenté, force éteint, en {@code f32}, quatre octets à zéro) ; puis la traction (force, vitesse maximale, vitesse
+     * en marche arrière, force de freinage, force de tenue, en {@code f32}, quatre octets à zéro) ; puis chaque bogie,
+     * {@code RailBogieDesc} du natif, dont le quatrième octet est le drapeau moteur. Un bogie {@code captive}
      * sort par défaut sur un heurtoir, un bogie {@code gravity} par le bout ouvert (D5).
      */
     private static void writeRail(JsonObject rail, Map<String, Integer> references, ByteBuffer out) {
         JsonArray bogies = rail != null && rail.get("bogies") instanceof JsonArray list ? list : new JsonArray();
         JsonObject powered = object(rail, "powered_rail");
+        JsonObject traction = object(rail, "traction");
         out.put((byte) bogies.size());
-        out.put((byte) (powered != null ? 1 : 0));
+        out.put((byte) ((powered != null ? 1 : 0) | (traction != null ? 2 : 0)));
         out.putShort((short) 0);
         if (powered != null) {
             put(out, number(object(powered, "on"), "speed", 0f), number(object(powered, "on"), "force", 0f),
                     number(object(powered, "off"), "force", 0f));
+            out.putInt(0);
+        }
+        if (traction != null) {
+            float top = number(traction, "max_speed", 0f);
+            put(out, number(traction, "force", 0f), top, number(traction, "reverse_speed", top * RAIL_REVERSE_SHARE),
+                    number(traction, "brake_force", 0f), number(traction, "hold_force", 0f));
             out.putInt(0);
         }
         for (int i = 0; i < bogies.size(); i++) {
@@ -1253,7 +1278,7 @@ final class VehicleSpec {
             out.put((byte) axles.size());
             out.put((byte) (captive ? 0 : 1));
             out.put((byte) (open ? 1 : 0));
-            out.put((byte) 0);
+            out.put((byte) (bogie.has("driven") && bogie.get("driven").getAsBoolean() ? 1 : 0));
             for (int k = 0; k < RAIL_MAX_AXLES; k++) {
                 out.putFloat(k < axles.size() ? axles.get(k).getAsFloat() : 0f);
             }

@@ -567,6 +567,96 @@ la branche (arrondi : 0 la première). En sens inverse, d'une branche vers le tr
 source : en marche au-dessus de 0,5. Sans `command`, elle est en marche, et un mod la règle par `Assembly.railTracks()`.
 La source `bogie.<nom>.section` dit la section sous un bogie (0 aucune, 1 chaîne, 2 frein, 3 gare, 4 lanceur).
 
+### Une rame : des bogies moteurs, des voitures attelées
+
+Au schéma 18, un bogie se déclare **moteur** (`driven`) et `vehicle.rail.traction` dit ce que le conducteur en tire.
+La rame d'une maquette de métro ou de banlieue est une suite d'assemblies attachées (socket `hitch`), chacune avec ses
+bogies ; seuls les bogies moteurs poussent, les autres suivent l'attelage.
+
+```json
+"rail": {
+  "bogies": [
+    { "name": "bg1a", "node": "bg1a", "axles": [1.25, -1.25], "height": 0.46, "retention": "captive", "driven": true },
+    { "name": "bg2a", "node": "bg2a", "axles": [1.25, -1.25], "height": 0.46, "retention": "captive" }
+  ],
+  "traction": { "force": 25000, "max_speed": 18, "reverse_speed": 6, "brake_force": 40000, "hold_force": 30000 }
+}
+```
+
+| `vehicle.rail.traction` | Ce que c'est |
+|---|---|
+| `force` | la poussée la plus forte d'**un essieu** moteur, en newtons (requis, positif) |
+| `max_speed` | la vitesse en m/s que l'accélérateur à fond vise en marche avant ; une demi-pédale en vise la moitié (requis) |
+| `reverse_speed` | idem en marche arrière ; le tiers de `max_speed` par défaut |
+| `brake_force` | l'effort de freinage d'un essieu moteur, frein à fond, en newtons ; 0 par défaut (aucun frein) |
+| `hold_force` | l'effort qui tient la rame arrêtée quand personne ne conduit ; 0 par défaut (elle roule libre) |
+
+**La conduite.** L'accélérateur et le frein sont ceux du siège `driver` (les mêmes commandes que pour toute autre
+conduite). L'inverseur est celui d'une boîte de voiture : le frein tenu 0,3 s à l'arrêt (sous 0,5 m/s) passe en marche
+arrière, où les deux pédales s'échangent ; l'accélérateur tenu de même à l'arrêt, en marche arrière, remet la marche
+avant. Une pression plus courte ne change rien ; le frein à main freine dans les deux sens. Une section de voie en marche prime sur tout (la chaîne d'un grand huit mène la rame), puis un rail motorisé de
+Minecraft que le véhicule déclare (`powered_rail`), puis la traction. `driven` sans `traction`, ou `traction` sans bogie `driven`, est refusé en nommant
+le chemin.
+
+**Les voitures.** Une voiture sans bogie moteur ne pousse rien : l'attelage la tire, et elle suit en courbe sur ses
+propres bogies. Le heurtoir de bout de voie arrête toute la rame sans la renvoyer. Le sens de marche inversé n'est pas
+sauvegardé : après un rechargement la rame repart en marche avant.
+
+**Ce qu'on lit.** `bogie.<nom>.speed`, `.travel`, `.section` pour chaque bogie, moteur ou non ; une définition de rame
+affiche la vitesse de sa tête sur son tableau de bord comme n'importe quelle source.
+
+### Une voie qu'un mod fournit
+
+Un câble, un monorail, une voie générée : ce qu'aucun bloc de rail ne dit. Un mod fournit ses voies par
+`ContentRegistrar.registerRailProvider(nom, fournisseur)` ; AXION y puise comme aux rails de Minecraft, bogies et
+sections comprises.
+
+```java
+registrar.registerRailProvider("cable", (dimension, x, y, z, taille) -> List.of(
+        new RailProvider.Track("cable-nord", List.of(
+                new RailProvider.Point(0, 70, 0, 0, 0, -1),
+                new RailProvider.Point(0, 70, -8, 0, 0, -1),
+                new RailProvider.Point(4, 72, -16, 1, 0, -1)), false)));
+```
+
+- Une voie est une **suite de points** (position, tangente, haut optionnel) sous une **clé stable** de 1 à 64 caractères ;
+  ouverte (`n` segments, `n + 1` points) ou fermée. La même clé et les mêmes points, d'une section à l'autre : une voie qui
+  traverse plusieurs sections de 16 blocs est rendue pour chacune.
+- Le fournisseur est appelé **par section de 16 blocs que la simulation tient** : aucun chunk n'est chargé pour lui. Sa
+  réponse est **pure** — mêmes arguments, mêmes voies, au serveur comme chez le client qui prédit. Un fournisseur qui
+  dépend d'un état le réplique au client ; le mod est exigé du client à la connexion (R-1640).
+- Une voie invalide (moins de deux points, une valeur non finie, une tangente nulle, plus de 4096 points) est refusée
+  **seule**, avec sa clé, au journal. Une exception est journalisée en nommant le mod ; `content.listener_strikes` de suite
+  désactivent le fournisseur pour la session.
+- Les voies fournies sont de genre simple : ni section ni aiguillage — pour cela, une voie de modèle.
+
+### Suivre les rails : `RailListener`
+
+```java
+registrar.registerRailListener(new RailListener() {
+    @Override public void sectionEntered(Assembly a, String bogie, String kind) { /* chaîne, frein, gare, lanceur */ }
+    @Override public void sectionLeft(Assembly a, String bogie, String kind) { }
+    @Override public void placed(Assembly a, String bogie) { }
+    @Override public void derailed(Assembly a, String bogie) { }
+});
+```
+
+Au serveur, sur le thread autoritatif, une fois par tick au plus et par bogie, dans l'ordre des mods puis de leur
+enregistrement. Chaque méthode a un défaut vide. Une exception désactive l'écouteur après `content.listener_strikes` de
+suite, en nommant le mod.
+
+### Voir la voie et la trajectoire
+
+**La trajectoire (ADR-212).** Un véhicule sur une voie de Minecraft ou d'un mod voit **sa trajectoire suivre la voie**,
+pas son arc : le couloir que la prévision des chunks et le coût des tuiles lisent est tracé le long des points de la voie
+devant lui, bouclé si elle est fermée, prolongé en droite après un bout ouvert. Sur la voie d'un modèle, la trajectoire
+garde l'arc du véhicule : limite assumée (D8).
+
+**L'overlay `rails`** (`/axion debug rails on`, rang 41) dessine les voies du monde et des mods que la simulation tient :
+la ligne brisée de chaque voie, un repère à chaque bout (tangente en bleu, haut en vert), et pour chaque bogie un trait
+à son point de la voie, blanc tenu, orange déraillé ou en recherche. Il se publie au serveur et chez le client qui
+prédit ; la légende de l'overlay dit le sens des couleurs.
+
 ### Un marcheur : les pattes
 
 Au schéma 17, `vehicle.legs` fait marcher un véhicule sur des pattes : chaque pied se pose au sol, porte et pousse le

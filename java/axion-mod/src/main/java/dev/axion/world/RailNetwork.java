@@ -29,6 +29,9 @@ public final class RailNetwork {
     /** Les rails tenus de chaque section, par dimension puis section. */
     private final Map<Long, Map<WorldTilePlanner.SectionKey, List<Placed>>> sections = new HashMap<>();
 
+    /** Les voies des sources de mods de chaque section tenue, par dimension puis section (ADR-218 D2, tranche 4). */
+    private final Map<Long, Map<WorldTilePlanner.SectionKey, List<RailProviders.Provided>>> provided = new HashMap<>();
+
     /** Les voies envoyées de chaque dimension, par identifiant. */
     private final Map<Long, Map<Integer, Path>> sent = new HashMap<>();
 
@@ -67,6 +70,37 @@ public final class RailNetwork {
     }
 
     /**
+     * Les voies que les sources des mods fournissent pour une section tenue ; une liste vide l'oublie. Une voie qui traverse
+     * plusieurs sections, sous une même clé, ne compte qu'une fois : elle vit tant qu'une section qui la porte est tenue.
+     *
+     * @param dimension la dimension
+     * @param sectionX la section, en x
+     * @param sectionY la section, en y
+     * @param sectionZ la section, en z
+     * @param tracks ses voies fournies
+     */
+    public void setProvided(long dimension, int sectionX, int sectionY, int sectionZ,
+            List<RailProviders.Provided> tracks) {
+        WorldTilePlanner.SectionKey key = new WorldTilePlanner.SectionKey(dimension, sectionX, sectionY, sectionZ);
+        Map<WorldTilePlanner.SectionKey, List<RailProviders.Provided>> held =
+                provided.computeIfAbsent(dimension, d -> new HashMap<>());
+        List<RailProviders.Provided> before = held.get(key);
+        if (tracks.isEmpty()) {
+            if (before != null) {
+                held.remove(key);
+                dirty.put(dimension, true);
+            }
+            return;
+        }
+        List<RailProviders.Provided> sorted = new ArrayList<>(tracks);
+        sorted.sort(Comparator.comparing(RailProviders.Provided::key));
+        if (!sorted.equals(before)) {
+            held.put(key, List.copyOf(sorted));
+            dirty.put(dimension, true);
+        }
+    }
+
+    /**
      * Oublie les rails d'une section libérée.
      *
      * @param dimension la dimension
@@ -88,7 +122,15 @@ public final class RailNetwork {
             long dimension = dirty.pollFirstEntry().getKey();
             List<Placed> rails = new ArrayList<>();
             sections.getOrDefault(dimension, Map.of()).values().forEach(rails::addAll);
-            List<Path> paths = RailBlockPaths.paths(rails);
+            List<Path> paths = new ArrayList<>(RailBlockPaths.paths(rails));
+            // Les voies des mods, une par clé, dans l'ordre des clés : elles ne dépendent que des sections tenues.
+            Map<String, Path> fromMods = new java.util.TreeMap<>();
+            provided.getOrDefault(dimension, Map.of()).entrySet().stream()
+                    .sorted(Comparator.comparingInt((Map.Entry<WorldTilePlanner.SectionKey, ?> e) -> e.getKey().x())
+                            .thenComparingInt(e -> e.getKey().y()).thenComparingInt(e -> e.getKey().z()))
+                    .forEach(entry -> entry.getValue()
+                            .forEach(track -> fromMods.putIfAbsent(track.key(), track.path())));
+            paths.addAll(fromMods.values());
             Map<Integer, Path> before = sent.computeIfAbsent(dimension, d -> new LinkedHashMap<>());
             Map<Path, Integer> kept = new HashMap<>();
             before.forEach((id, path) -> kept.put(path, id));
@@ -123,6 +165,18 @@ public final class RailNetwork {
      */
     public int trackCount(long dimension) {
         return sent.getOrDefault(dimension, Map.of()).size();
+    }
+
+    /**
+     * {@return la voie que le natif tient sous cet identifiant, {@code null} si aucune} Sans copie : pour ce qui se lit à chaque
+     * tick, comme le chemin d'un véhicule sur une voie (ADR-218 D8).
+     *
+     * @param dimension la dimension
+     * @param id l'identifiant de la voie
+     */
+    public Path track(long dimension, int id) {
+        Map<Integer, Path> held = sent.get(dimension);
+        return held == null ? null : held.get(id);
     }
 
     /**

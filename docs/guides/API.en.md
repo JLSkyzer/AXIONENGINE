@@ -128,6 +128,11 @@ puts it back on the nearest track at the next step, `derail()` derails it. On th
 `sectionActive(name)`, `switchBranch(name)`; `setSection(name, running)` and `setSwitch(name, rank)` set what no source
 commands, kept by the save, and return false for the rest.
 
+`registrar.registerRailProvider(name, provider)` provides tracks that neither Minecraft nor a model carries
+(`RailProvider`, pure and deterministic, called for each held 16-block section, no chunk loaded);
+`registrar.registerRailListener(listener)` follows the sections bogies enter and leave, their placements and their
+derailments (`RailListener`, on the server). See the vehicle guide, "A track a mod provides".
+
 ## Listing your vehicles in your own tab
 
 AXION already shows every loaded vehicle in its "AXION vehicles" tab. A mod that wants them together with its other items
@@ -244,6 +249,8 @@ Vehicles: state, driving, controllers.
 | `ControllerOutput` | interface | `@Experimental` | What a controller writes for one tick; valid during its call only. |
 | `DriverInput` | record | `@Experimental` | What drives a vehicle: a seated player's input, or the one a mod sets. |
 | `Rail` | interface | `@Experimental` | The rails of a rail vehicle: its bogies at the start of a tick, putting it back on the track, derailing it. |
+| `RailListener` | interface | `@Experimental` | Follows, on the server, the sections the bogies of a rail vehicle enter and leave, and their derailments. |
+| `RailProvider` | interface | `@Experimental` | A mod's source of tracks for rail vehicles, asked for each held 16-block section. |
 | `RailTracks` | interface | `@Experimental` | The tracks an assembly carries: its commanded sections and its switches, read and set. |
 | `VehicleControl` | interface | `@Experimental` | A vehicle as the API sees it: its state, its controllers, its driving by a mod. |
 | `VehicleController` | interface | `@Experimental` | A vehicle controller: each tick it reads the vehicle and writes its outputs. |

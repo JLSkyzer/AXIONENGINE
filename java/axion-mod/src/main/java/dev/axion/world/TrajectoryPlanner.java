@@ -46,19 +46,62 @@ public final class TrajectoryPlanner {
      * @param halfHeight demi-hauteur de ce qu'il occupe, ensemble attaché compris, en blocs
      * @param aboard vrai si un joueur est à bord : Minecraft chargera et générera de toute façon le terrain sous lui
      *     (ADR-212 Q5), et le demander d'avance le prépare ; le vol sans terrain ne retire alors aucune colonne
+     * @param route le chemin que le véhicule va suivre, quand il roule sur une voie (ADR-218 D8) : des points
+     *     {@code x, y, z} à la queue leu leu, le premier à sa pose, au moins deux, sinon {@code null} ; la course suit ce
+     *     chemin à sa vitesse au lieu de l'arc que la vitesse et le lacet donnent
      */
     public record Course(long dimension, double x, double y, double z, double vx, double vy, double vz, double yawRate,
-            double reach, double halfHeight, boolean aboard) {
+            double reach, double halfHeight, boolean aboard, double[] route) {
+
+        /** Un chemin de moins de deux points, ou qui ne se range pas par triplets, n'en est pas un. */
+        public Course {
+            if (route != null && (route.length < 6 || route.length % 3 != 0)) {
+                route = null;
+            }
+            route = route == null ? null : route.clone();
+        }
+
+        /** Une course sans chemin. */
+        public Course(long dimension, double x, double y, double z, double vx, double vy, double vz, double yawRate,
+                double reach, double halfHeight, boolean aboard) {
+            this(dimension, x, y, z, vx, vy, vz, yawRate, reach, halfHeight, aboard, null);
+        }
 
         /** Une course sans joueur à bord. */
         public Course(long dimension, double x, double y, double z, double vx, double vy, double vz, double yawRate,
                 double reach, double halfHeight) {
-            this(dimension, x, y, z, vx, vy, vz, yawRate, reach, halfHeight, false);
+            this(dimension, x, y, z, vx, vy, vz, yawRate, reach, halfHeight, false, null);
         }
 
         /** Une course sans hauteur : elle ne sert qu'avec {@link Terrain#SOLID}. */
         public Course(long dimension, double x, double z, double vx, double vz, double yawRate, double reach) {
-            this(dimension, x, 0, z, vx, 0, vz, yawRate, reach, 0, false);
+            this(dimension, x, 0, z, vx, 0, vz, yawRate, reach, 0, false, null);
+        }
+
+        /** {@return le chemin, copié, ou {@code null}} */
+        @Override
+        public double[] route() {
+            return route == null ? null : route.clone();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Course c && dimension == c.dimension && x == c.x && y == c.y && z == c.z
+                    && vx == c.vx && vy == c.vy && vz == c.vz && yawRate == c.yawRate && reach == c.reach
+                    && halfHeight == c.halfHeight && aboard == c.aboard && java.util.Arrays.equals(route, c.route);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(dimension, x, y, z, vx, vy, vz, yawRate, reach, halfHeight, aboard,
+                    java.util.Arrays.hashCode(route));
+        }
+
+        @Override
+        public String toString() {
+            return "Course[dimension=" + dimension + ", x=" + x + ", y=" + y + ", z=" + z + ", v=(" + vx + ", " + vy + ", "
+                    + vz + "), yawRate=" + yawRate + ", reach=" + reach + ", halfHeight=" + halfHeight + ", aboard="
+                    + aboard + ", route=" + (route == null ? "none" : route.length / 3 + " points") + "]";
         }
     }
 
@@ -313,6 +356,10 @@ public final class TrajectoryPlanner {
         double halfHeight = Double.isFinite(course.halfHeight())
                 ? Math.min(MAX_HALF_WIDTH, Math.max(0, course.halfHeight()) + MARGIN_BLOCKS) : MAX_HALF_WIDTH;
         double speed = Math.hypot(vx, vz);
+        double[] route = course.route();
+        if (route != null) {
+            return routeCorridor(course, route, limits, terrain, half, halfHeight);
+        }
         double step = speed > 0 ? STEP_BLOCKS / speed : limits.horizonSeconds();
         if (Math.abs(vy) > 0) {
             step = Math.min(step, STEP_BLOCKS / Math.abs(vy));
@@ -341,6 +388,79 @@ public final class TrajectoryPlanner {
             }
         }
         return new Corridor(columns, empty);
+    }
+
+    /**
+     * Le couloir d'un véhicule sur une voie (ADR-218 D8) : les mêmes carrés que l'arc, posés tous les
+     * {@link #STEP_BLOCKS} blocs <em>le long du chemin</em> que sa voie lui fait suivre, au temps que sa vitesse y met. Un
+     * véhicule sans vitesse ne regarde que sa pose.
+     */
+    private Corridor routeCorridor(Course course, double[] route, Limits limits, Terrain terrain, double half,
+            double halfHeight) {
+        Map<Column, Double> columns = new LinkedHashMap<>();
+        double speed = Math.sqrt(sq(course.vx()) + sq(course.vy()) + sq(course.vz()));
+        speed = Double.isFinite(speed) ? speed : 0;
+        double reachLength = Math.min(speed * limits.horizonSeconds(), MAX_SAMPLES * STEP_BLOCKS);
+        boolean heightKnown = Double.isFinite(course.y());
+        Map<Column, Touched> touched = new LinkedHashMap<>();
+        int kept = 0;
+        int most = limits.perVehicle();
+        int seen = (int) Math.min(Integer.MAX_VALUE, (long) most * SEEN_PER_HELD);
+        int points = route.length / 3;
+        double travelled = 0;
+        double nextAt = 0;
+        double offsetY = heightKnown ? course.y() - route[1] : 0;
+        for (int i = 0; i < points && kept < most && touched.size() < seen; i++) {
+            if (i > 0) {
+                double dx = route[3 * i] - route[3 * i - 3];
+                double dy = route[3 * i + 1] - route[3 * i - 2];
+                double dz = route[3 * i + 2] - route[3 * i - 1];
+                double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (!Double.isFinite(length)) {
+                    break;
+                }
+                // Les points de pose tombent sur le segment, tous les STEP_BLOCKS ; le dernier sur son bout.
+                while (nextAt + STEP_BLOCKS <= travelled + length && nextAt + STEP_BLOCKS <= reachLength) {
+                    nextAt += STEP_BLOCKS;
+                    double f = (nextAt - travelled) / length;
+                    kept += addRoutePoint(touched, course, route[3 * i - 3] + dx * f, route[3 * i - 2] + dy * f + offsetY,
+                            route[3 * i - 1] + dz * f, speed > 0 ? nextAt / speed : 0, half, halfHeight, heightKnown,
+                            terrain, most - kept, seen);
+                }
+                travelled += length;
+                if (travelled >= reachLength) {
+                    break;
+                }
+                if (i == points - 1) {
+                    kept += addRoutePoint(touched, course, route[3 * i], route[3 * i + 1] + offsetY, route[3 * i + 2],
+                            speed > 0 ? Math.min(travelled, reachLength) / speed : 0, half, halfHeight, heightKnown,
+                            terrain, most - kept, seen);
+                }
+            } else {
+                kept += addRoutePoint(touched, course, route[0], route[1] + offsetY, route[2], 0, half, halfHeight,
+                        heightKnown, terrain, most - kept, seen);
+            }
+        }
+        List<Column> empty = new ArrayList<>();
+        for (Map.Entry<Column, Touched> entry : touched.entrySet()) {
+            if (entry.getValue().empty) {
+                empty.add(entry.getKey());
+            } else if (columns.size() < most) {
+                columns.put(entry.getKey(), entry.getValue().time);
+            }
+        }
+        return new Corridor(columns, empty);
+    }
+
+    private static int addRoutePoint(Map<Column, Touched> touched, Course course, double x, double y, double z,
+            double time, double half, double halfHeight, boolean heightKnown, Terrain terrain, int room, int seen) {
+        double minY = heightKnown ? y - halfHeight : Double.NEGATIVE_INFINITY;
+        double maxY = heightKnown ? y + halfHeight : Double.POSITIVE_INFINITY;
+        return add(touched, course.dimension(), x, z, half, time, minY, maxY, terrain, room, seen);
+    }
+
+    private static double sq(double value) {
+        return Double.isFinite(value) ? value * value : 0;
     }
 
     /** Le déplacement vers l'est après {@code t} secondes, la vitesse tournant de {@code dv/dt = ω × v}. */

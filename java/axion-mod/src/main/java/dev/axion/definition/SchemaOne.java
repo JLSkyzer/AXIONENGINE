@@ -589,18 +589,22 @@ final class SchemaOne {
                 // boudin aussi. Qu'une retenue gravity n'ait pas de break_force se juge avec la definition entière
                 // (VehicleSpec.checkRail).
                 SchemaNode reach = new Num(-VehicleSpec.RAIL_MAX_REACH, VehicleSpec.RAIL_MAX_REACH, false, false);
-                vehicle.opt("rail", obj()
-                        .req("bogies", new Arr(obj()
-                                .req("name", declares(NameCategory.BOGIE))
-                                .req("node", refers(NameCategory.NODE))
-                                .req("axles", new Arr(reach, 1, VehicleSpec.RAIL_MAX_AXLES, false))
-                                .req("height", new Num(0, VehicleSpec.RAIL_MAX_REACH, false, false))
-                                .req("retention", oneOf("captive", "gravity"))
-                                .opt("end", oneOf("buffer", "open"))
-                                .opt("break_force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, false, false))
-                                .opt("derail_ratio", new Num(0, VehicleSpec.RAIL_MAX_DERAIL_RATIO, true, false))
-                                .opt("flange", new Num(0, VehicleSpec.RAIL_MAX_REACH, true, false))
-                                .build(), 1, VehicleSpec.RAIL_MAX_BOGIES, true))
+                ObjBuilder bogie = obj()
+                        .req("name", declares(NameCategory.BOGIE))
+                        .req("node", refers(NameCategory.NODE))
+                        .req("axles", new Arr(reach, 1, VehicleSpec.RAIL_MAX_AXLES, false))
+                        .req("height", new Num(0, VehicleSpec.RAIL_MAX_REACH, false, false))
+                        .req("retention", oneOf("captive", "gravity"))
+                        .opt("end", oneOf("buffer", "open"));
+                if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+                    // ADR-218 D6, tranche 4 : un bogie moteur, que la traction du véhicule pousse.
+                    bogie.opt("driven", bool());
+                }
+                bogie.opt("break_force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, false, false))
+                        .opt("derail_ratio", new Num(0, VehicleSpec.RAIL_MAX_DERAIL_RATIO, true, false))
+                        .opt("flange", new Num(0, VehicleSpec.RAIL_MAX_REACH, true, false));
+                ObjBuilder rail = obj()
+                        .req("bogies", new Arr(bogie.build(), 1, VehicleSpec.RAIL_MAX_BOGIES, true))
                         .opt("powered_rail", obj()
                                 .req("on", obj()
                                         .req("speed", new Num(0, VehicleSpec.RAIL_MAX_SPEED, false, false))
@@ -609,8 +613,19 @@ final class SchemaOne {
                                 .req("off", obj()
                                         .req("force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, false, false))
                                         .build())
-                                .build())
-                        .build());
+                                .build());
+                if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+                    // ADR-218 D6, tranche 4 : la traction des bogies `driven`. Qu'elle aille avec au moins un bogie moteur
+                    // se juge avec la definition entière (VehicleSpec.checkRail).
+                    rail.opt("traction", obj()
+                            .req("force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, true, false))
+                            .req("max_speed", new Num(0, VehicleSpec.RAIL_MAX_SPEED, true, false))
+                            .opt("reverse_speed", new Num(0, VehicleSpec.RAIL_MAX_SPEED, false, false))
+                            .opt("brake_force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, false, false))
+                            .opt("hold_force", new Num(0, VehicleSpec.RAIL_MAX_FORCE, false, false))
+                            .build());
+                }
+                vehicle.opt("rail", rail.build());
                 // ADR-219 D1 : les pattes d'un marcheur.
                 vehicle.opt("legs", legs());
             }

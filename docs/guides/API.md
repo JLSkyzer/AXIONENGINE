@@ -130,6 +130,8 @@ repose sur la voie la plus proche au prochain pas, `derail()` le fait dérailler
 `sectionActive(nom)`, `switchBranch(nom)` ; `setSection(nom, marche)` et `setSwitch(nom, rang)` règlent ce qu'aucune
 source ne commande, réglage gardé par la sauvegarde, et rendent faux pour le reste.
 
+`registrar.registerRailProvider(nom, fournisseur)` fournit des voies que ni Minecraft ni un modèle ne portent (`RailProvider`, pur et déterministe, appelé par section de 16 blocs tenue, aucun chunk chargé) ; `registrar.registerRailListener(écouteur)` suit les sections que les bogies entrent et quittent, leurs poses et leurs déraillements (`RailListener`, au serveur). Voir le guide du véhicule, « Une voie qu'un mod fournit ».
+
 ## Ranger ses véhicules dans son onglet
 
 AXION montre déjà chaque véhicule chargé dans son onglet « Véhicules AXION ». Un mod qui les veut avec ses autres objets
@@ -246,6 +248,8 @@ Les véhicules : état, conduite, contrôleurs.
 | `ControllerOutput` | interface | `@Experimental` | Ce qu'un contrôleur écrit pour un tick : valable pendant son appel seulement. |
 | `DriverInput` | record | `@Experimental` | Ce qui conduit un véhicule : celle d'un joueur au volant, ou celle qu'un mod pose (`VehicleControl#drive`). |
 | `Rail` | interface | `@Experimental` | Les rails d'un véhicule : ses bogies tels que le dernier pas les a laissés — les mêmes valeurs que les sources `rail.on_track` et `bogie.<nom>.*` —, et deux gestes. |
+| `RailListener` | interface | `@Experimental` | Suit, au serveur, ce que les bogies d'un véhicule sur rails vivent : une section de voie dont ils entrent en marche ou sortent, une voie qu'ils prennent ou quittent, un déraillement. |
+| `RailProvider` | interface | `@Experimental` | Une source de voie qu'un mod fournit (tranche 4) : un câble, un monorail, une voie générée, ce qu'aucun bloc de rail ne dit. |
 | `RailTracks` | interface | `@Experimental` | Les voies qu'une assembly porte : ses sections commandées et ses aiguillages, qui se lisent et, sans source qui les commande, se règlent. |
 | `VehicleControl` | interface | `@Experimental` | Un véhicule vu par l'API, rendu par `dev.axion.api.assembly.Assembly#vehicle()` : son état, ses contrôleurs, et son pilotage par un mod. |
 | `VehicleController` | interface | `@Experimental` | Un contrôleur de véhicule (registre `axion:vehicle_controller`) : à chaque tick, il lit l'état du véhicule au début du tick et écrit ses sorties — des modificateurs pour ce tick, le couple de chaque roue, des variables. |

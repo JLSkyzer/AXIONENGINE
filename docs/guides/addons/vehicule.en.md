@@ -562,6 +562,96 @@ rank (rounded: 0 is the first). The other way, from a branch to the trunk, there
 is a source: running above 0.5. Without `command` it runs, and a mod sets it through `Assembly.railTracks()`. The source
 `bogie.<name>.section` gives the section under a bogie (0 none, 1 lift, 2 brake, 3 station, 4 boost).
 
+### A train: driven bogies, hitched cars
+
+At schema 18, a bogie is declared **driven** (`driven`) and `vehicle.rail.traction` says what the driver gets out of it.
+A subway or commuter train model is a string of attached assemblies (`hitch` socket), each with its own bogies; only the
+driven bogies push, the others follow the coupling.
+
+```json
+"rail": {
+  "bogies": [
+    { "name": "bg1a", "node": "bg1a", "axles": [1.25, -1.25], "height": 0.46, "retention": "captive", "driven": true },
+    { "name": "bg2a", "node": "bg2a", "axles": [1.25, -1.25], "height": 0.46, "retention": "captive" }
+  ],
+  "traction": { "force": 25000, "max_speed": 18, "reverse_speed": 6, "brake_force": 40000, "hold_force": 30000 }
+}
+```
+
+| `vehicle.rail.traction` | What it is |
+|---|---|
+| `force` | the strongest push of **one** driven axle, in newtons (required, positive) |
+| `max_speed` | the speed in m/s the throttle at full aims for going forward; half a pedal aims for half (required) |
+| `reverse_speed` | the same in reverse; a third of `max_speed` by default |
+| `brake_force` | the braking effort of one driven axle, brake fully pressed, in newtons; 0 by default (no brake) |
+| `hold_force` | the effort that keeps the train stopped when nobody drives; 0 by default (it rolls free) |
+
+**Driving.** The throttle and the brake are those of the `driver` seat (the same controls as any other driving). The
+reverser is that of a car gearbox: the brake held 0.3 s at standstill (below 0.5 m/s) shifts to reverse, where the two
+pedals swap; the throttle held the same way at standstill, in reverse, shifts back to forward. A shorter press changes
+nothing; the handbrake brakes in both senses. A running track section takes
+precedence over everything (a roller-coaster lift drives the train), then a Minecraft powered rail the vehicle declares
+(`powered_rail`), then traction. `driven`
+without `traction`, or `traction` without a `driven` bogie, is refused with its path.
+
+**The cars.** A car without a driven bogie pushes nothing: the coupling pulls it, and it follows through curves on its own
+bogies. A buffer at the end of a track stops the whole train without sending it back. The reversed sense is not saved:
+after a reload the train starts forward again.
+
+**What you read.** `bogie.<name>.speed`, `.travel`, `.section` for every bogie, driven or not; a train definition shows
+the speed of its head on its dashboard like any other source.
+
+### A track a mod provides
+
+A cable, a monorail, a generated track: what no rail block says. A mod provides its tracks through
+`ContentRegistrar.registerRailProvider(name, provider)`; AXION draws on it as on Minecraft's rails, bogies and sections
+included.
+
+```java
+registrar.registerRailProvider("cable", (dimension, x, y, z, size) -> List.of(
+        new RailProvider.Track("cable-north", List.of(
+                new RailProvider.Point(0, 70, 0, 0, 0, -1),
+                new RailProvider.Point(0, 70, -8, 0, 0, -1),
+                new RailProvider.Point(4, 72, -16, 1, 0, -1)), false)));
+```
+
+- A track is a **sequence of points** (position, tangent, optional up) under a **stable key** of 1 to 64 characters; open
+  (`n` segments, `n + 1` points) or closed. The same key and the same points from one section to the next: a track that
+  crosses several 16-block sections is returned for each.
+- The provider is called **for each 16-block section the simulation holds**: no chunk is loaded for it. Its answer is
+  **pure** — same arguments, same tracks, on the server and on the predicting client. A provider that depends on state
+  replicates it to the client; the mod is required of the client at login (R-1640).
+- An invalid track (fewer than two points, a non-finite value, a zero tangent, more than 4096 points) is refused **alone**,
+  with its key, in the log. An exception is logged naming the mod; `content.listener_strikes` in a row disable the
+  provider for the session.
+- Provided tracks are of the plain kind: no section, no switch — for those, a model track.
+
+### Following the rails: `RailListener`
+
+```java
+registrar.registerRailListener(new RailListener() {
+    @Override public void sectionEntered(Assembly a, String bogie, String kind) { /* lift, brake, station, boost */ }
+    @Override public void sectionLeft(Assembly a, String bogie, String kind) { }
+    @Override public void placed(Assembly a, String bogie) { }
+    @Override public void derailed(Assembly a, String bogie) { }
+});
+```
+
+On the server, on the authoritative thread, at most once per tick and per bogie, in the order of the mods then of their
+registration. Every method has an empty default. An exception disables the listener after `content.listener_strikes` in a
+row, naming the mod.
+
+### Seeing the track and the trajectory
+
+**The trajectory (ADR-212).** A vehicle on a Minecraft or mod track has **its trajectory follow the track**, not its arc:
+the corridor that chunk prediction and tile cost read is laid along the track points ahead of it, looped if it is closed,
+extended in a straight line past an open end. On a model track the trajectory keeps the vehicle's arc: a stated limit (D8).
+
+**The `rails` overlay** (`/axion debug rails on`, rank 41) draws the world and mod tracks the simulation holds: the
+broken line of each track, a mark at each end (tangent in blue, up in green), and for each bogie a stroke at its point of
+the track, white when held, orange when derailed or searching. It is published on the server and on the predicting client;
+the overlay legend gives the meaning of the colours.
+
 ### A walker: legs
 
 At schema 17, `vehicle.legs` makes a vehicle walk on legs: each foot lands on the ground, carries and pushes the body,

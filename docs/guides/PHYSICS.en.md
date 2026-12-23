@@ -33,7 +33,7 @@ enters one floats, is slowed and damped (see "Water" below).
 A tile **never** loads a chunk: a section whose chunk is not there — not loaded, or requested but not generated yet —
 is **full and solid** (R-640), and rebuilt as soon as the chunk arrives. A vehicle driven by a player has the chunks of
 its course loaded ahead (R-646, ADR-212): the server extends its trajectory — turns included — over
-`world.trajectory.horizon_s` seconds and requests the corridor of its attached ensemble, nearest first, without those
+`world.trajectory.horizon_s` seconds — along its track, if it runs on Minecraft or mod rails (ADR-218) — and requests the corridor of its attached ensemble, nearest first, without those
 chunks ticking their entities or blocks. The `world.trajectory.chunks_per_vehicle`, `chunks_per_dimension` and
 `requests_per_tick` limits (`axion-server.toml`) always drop the farthest ones; `0` in any of them turns loading off,
 and a degraded simulation reduces it without turning it off. Once the seat is left nothing more is requested, and the

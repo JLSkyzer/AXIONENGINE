@@ -40,6 +40,19 @@ public interface WorldCollisionSource {
     }
 
     /**
+     * {@return les voies que les sources des mods fournissent pour la section demandée (ADR-218 D2, tranche 4)} Vide sans
+     * source ; une section sans son chunk n'en a pas, comme pour les rails (R-640).
+     *
+     * @param dimension dimension visée
+     * @param sectionX index de section sur x
+     * @param sectionY index de section sur y
+     * @param sectionZ index de section sur z
+     */
+    default java.util.List<RailProviders.Provided> providedOf(long dimension, int sectionX, int sectionY, int sectionZ) {
+        return java.util.List.of();
+    }
+
+    /**
      * {@return vrai si la colonne de sections {@code (sectionX, sectionZ)} a son chunk : {@link #tileOf} y lit le
      * monde, et ne rend pas la section pleine et solide de R-640} Une section posée sans lui est rebâtie dès que
      * cette réponse devient vraie. Une source qui lit toujours son monde n'a rien à redéfinir.

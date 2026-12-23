@@ -70,6 +70,7 @@ public final class ContentRegistry {
     private final Map<String, dev.axion.api.content.SectionValidator> sectionValidators = new TreeMap<>();
     private final Map<String, dev.axion.definition.VehicleExtensions.SourceEntry> addonSources = new TreeMap<>();
     private final Map<String, dev.axion.definition.VehicleExtensions.ChannelEntry> addonChannels = new TreeMap<>();
+    private final Map<String, dev.axion.definition.VehicleExtensions.RailProviderEntry> railProviders = new TreeMap<>();
     /** Les actions et les interactions des mods (ADR-174 D6), par identifiant. */
     private final Map<String, dev.axion.definition.VehicleExtensions.Handler> actions = new TreeMap<>();
     private final Map<String, dev.axion.definition.VehicleExtensions.Handler> interactions = new TreeMap<>();
@@ -90,6 +91,7 @@ public final class ContentRegistry {
     private final List<ListenerEntry<dev.axion.api.assembly.CarryListener>> carryListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> assemblyListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.ContactListener>> contactListeners = new ArrayList<>();
+    private final List<ListenerEntry<dev.axion.api.vehicle.RailListener>> railListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.DriverInputListener>> driverInputListeners =
             new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.InteractionListener>> interactionListeners =
@@ -135,6 +137,11 @@ public final class ContentRegistry {
     /** {@return les écouteurs de la vie des assemblies, dans l'ordre (ADR-187 D1)} */
     public List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> assemblyListeners() {
         return List.copyOf(assemblyListeners);
+    }
+
+    /** {@return les écouteurs des bogies sur rails, dans l'ordre (ADR-218 D10)} */
+    public List<ListenerEntry<dev.axion.api.vehicle.RailListener>> railListeners() {
+        return List.copyOf(railListeners);
     }
 
     /** {@return les écouteurs des chocs, dans l'ordre (ADR-187 D2)} */
@@ -195,7 +202,8 @@ public final class ContentRegistry {
                 .withHandlers(actions, interactions)
                 .withSections(sectionValidators)
                 .withAddonSources(addonSources)
-                .withAddonChannels(addonChannels);
+                .withAddonChannels(addonChannels)
+                .withRailProviders(railProviders);
     }
 
     /** {@return les erreurs consignées, dans leur ordre} */
@@ -536,6 +544,12 @@ public final class ContentRegistry {
         }
 
         @Override
+        public void registerRailListener(dev.axion.api.vehicle.RailListener listener) {
+            ensureOpen();
+            railListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
+        }
+
+        @Override
         public void registerContactListener(dev.axion.api.assembly.ContactListener listener) {
             ensureOpen();
             contactListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
@@ -608,6 +622,18 @@ public final class ContentRegistry {
                 return;
             }
             addonSources.put(id, new dev.axion.definition.VehicleExtensions.SourceEntry(id, modId, source));
+        }
+
+        @Override
+        public void registerRailProvider(String name, dev.axion.api.vehicle.RailProvider provider) {
+            ensureOpen();
+            Objects.requireNonNull(provider, "provider");
+            String id = modId + ":" + checkedName(name);
+            if (railProviders.containsKey(id)) {
+                errors.add("doublon refusé : la source de voie " + id + " est déjà enregistrée par " + modId);
+                return;
+            }
+            railProviders.put(id, new dev.axion.definition.VehicleExtensions.RailProviderEntry(id, modId, provider));
         }
 
         @Override

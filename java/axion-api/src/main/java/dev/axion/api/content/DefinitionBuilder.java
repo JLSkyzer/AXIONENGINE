@@ -9299,6 +9299,17 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code vehicle.rail.bogies[].driven}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailBogie driven(boolean value) {
+            values.put("driven", value);
+            return this;
+        }
+
+        /**
          * {@code vehicle.rail.bogies[].end} : parmi {@code buffer}, {@code open}.
          *
          * @param value la valeur
@@ -9455,6 +9466,72 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code vehicle.rail.traction}. */
+    @Experimental
+    public static final class VehicleRailTraction {
+
+        private final Map<String, Object> values;
+
+        private VehicleRailTraction(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.rail.traction.brake_force} : au moins 0 ; au plus 10000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailTraction brakeForce(double value) {
+            values.put("brake_force", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.traction.force} : plus de 0 ; au plus 10000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailTraction force(double value) {
+            values.put("force", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.traction.hold_force} : au moins 0 ; au plus 10000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailTraction holdForce(double value) {
+            values.put("hold_force", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.traction.max_speed} : plus de 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailTraction maxSpeed(double value) {
+            values.put("max_speed", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.traction.reverse_speed} : au moins 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRailTraction reverseSpeed(double value) {
+            values.put("reverse_speed", value);
+            return this;
+        }
+    }
+
     /** {@code vehicle.rail}. */
     @Experimental
     public static final class VehicleRail {
@@ -9511,6 +9588,18 @@ public final class DefinitionBuilder {
         public VehicleRail poweredRail(Consumer<VehicleRailPoweredRail> config) {
             Map<String, Object> nested = object(values, "powered_rail");
             Objects.requireNonNull(config, "config").accept(new VehicleRailPoweredRail(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.rail.traction}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleRail traction(Consumer<VehicleRailTraction> config) {
+            Map<String, Object> nested = object(values, "traction");
+            Objects.requireNonNull(config, "config").accept(new VehicleRailTraction(nested));
             return this;
         }
     }

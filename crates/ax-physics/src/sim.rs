@@ -750,6 +750,8 @@ impl SimDriver {
                         crate::world::TrackEndMode::Open
                     },
                     powered: rail.powered,
+                    driven: bogie.driven,
+                    traction: rail.traction,
                 })
             })
             .collect();

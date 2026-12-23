@@ -241,6 +241,30 @@ public interface ContentRegistrar {
     }
 
     /**
+     * Enregistre une source de voie (ADR-218 D2, CAP-19) sous {@code <modId>:<nom>} : les voies qu'elle fournit, les véhicules
+     * sur rails les suivent comme celles des blocs de rail. Le mod est exigé des clients à la connexion (R-1640).
+     *
+     * @param name son nom dans l'espace du mod
+     * @param provider la source
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerRailProvider(String name, dev.axion.api.vehicle.RailProvider provider) {
+        throw new UnsupportedOperationException("registerRailProvider : ce registraire ne fournit pas de voies");
+    }
+
+    /**
+     * Enregistre un écouteur des bogies sur rails (ADR-218 D10, CAP-19) : au serveur, chaque section dont un bogie entre en
+     * marche ou sort, chaque pose sur une voie et chaque déraillement. Les écouteurs sont appelés dans l'ordre des mods, puis
+     * de leur enregistrement.
+     *
+     * @param listener l'écouteur
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerRailListener(dev.axion.api.vehicle.RailListener listener) {
+        throw new UnsupportedOperationException("registerRailListener : ce registraire ne suit pas les bogies sur rails");
+    }
+
+    /**
      * Enregistre un écouteur de la vie des assemblies (ADR-187 D1, CAP-11) : au serveur, chaque apparition et chaque
      * disparition, avec sa cause. Les écouteurs sont appelés dans l'ordre des mods, puis de leur enregistrement.
      *

@@ -236,17 +236,20 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * Retient ce que le natif a rapporté d'un bogie (serveur, thread autoritatif, ADR-218 D10).
      *
      * @param report le rapport
+     * @return le rapport précédent du même bogie, {@code null} s'il n'y en avait pas
      */
-    void setBogieState(dev.axion.physics.BogieReport report) {
+    dev.axion.physics.BogieReport setBogieState(dev.axion.physics.BogieReport report) {
         AuthoritativeThread.require();
         int index = report.index();
         if (index < 0 || index >= dev.axion.render.Motion.MAX_BOGIES) {
-            return;
+            return null;
         }
         if (index >= bogieReports.length) {
             bogieReports = java.util.Arrays.copyOf(bogieReports, index + 1);
         }
+        dev.axion.physics.BogieReport before = bogieReports[index];
         bogieReports[index] = report;
+        return before;
     }
 
     /** Ce que l'API a demandé aux bogies pour le prochain pas (ADR-218 D10) : 0 rien, 1 poser, 2 dérailler. */

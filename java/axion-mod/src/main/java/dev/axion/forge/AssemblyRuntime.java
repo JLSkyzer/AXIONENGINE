@@ -195,7 +195,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      * Le premier identifiant des voies de modèle d'une dimension : sous lui, celles du monde ({@code RailNetwork}) ; au
      * natif, toutes sous {@code 2³¹}.
      */
-    static final int MODEL_TRACK_BASE = 1 << 30;
+    public static final int MODEL_TRACK_BASE = 1 << 30;
 
     /** Le plus grand rang de handle dont les voies se numérotent sous {@code 2³¹}. */
     static final int MAX_RAIL_HANDLE = (Integer.MAX_VALUE - MODEL_TRACK_BASE) / dev.axion.definition.ModelRails.MAX_TRACKS;
@@ -1482,7 +1482,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         for (dev.axion.physics.BogieReport bogie : bogies) {
             AxionEntity entity = bogie.handleGeneration() == GENERATION ? ledger.entity(bogie.handleIndex()) : null;
             if (entity != null) {
-                entity.setBogieState(bogie);
+                RailEvents.tell(entity, entity.setBogieState(bogie), bogie);
             }
         }
     }

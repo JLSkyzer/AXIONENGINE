@@ -27,6 +27,7 @@ public final class RegisteredContent {
 
     /** La version de chaque mod qui enregistre un contrôleur de véhicule (ADR-167 D8), vide avant l'enregistrement. */
     private static volatile Map<String, String> controllerVersions = Map.of();
+    private static volatile Map<String, String> railProviderVersions = Map.of();
     private static final AtomicLong GENERATION = new AtomicLong();
 
     private RegisteredContent() {
@@ -120,10 +121,21 @@ public final class RegisteredContent {
      */
     public static Map<String, String> required(java.util.Set<String> controllerOwners) {
         Map<String, String> required = new java.util.TreeMap<>(owners);
+        // ADR-218 D9 : le mod d'une source de voie que le serveur construit est exigé, il bâtit les mêmes segments.
+        railProviderVersions.forEach(required::putIfAbsent);
         for (String owner : controllerOwners) {
             required.putIfAbsent(owner, controllerVersions.getOrDefault(owner, "?"));
         }
         return required;
+    }
+
+    /**
+     * Publie la version de chaque mod qui enregistre une source de voie (ADR-218 D9).
+     *
+     * @param versions la version de chacun, par identifiant
+     */
+    public static void publishRailProviderOwners(Map<String, String> versions) {
+        railProviderVersions = Map.copyOf(versions);
     }
 
     /**

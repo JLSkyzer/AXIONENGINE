@@ -35,7 +35,7 @@ corps qui y entre flotte, est freiné et s'amortit (voir « L'eau » ci-dessous)
 Une tuile ne charge **jamais** de chunk : la section dont le chunk n'est pas là — non chargé, ou demandé mais pas
 encore généré — est **pleine et solide** (R-640), rebâtie dès que le chunk arrive. Un véhicule qu'un joueur pilote fait
 charger à l'avance les chunks de sa course (R-646, ADR-212) : le serveur prolonge sa trajectoire — virage compris — sur
-`world.trajectory.horizon_s` secondes et demande le couloir de son ensemble attaché, les plus proches d'abord, sans que
+`world.trajectory.horizon_s` secondes — le long de sa voie, s'il roule sur des rails de Minecraft ou d'un mod (ADR-218) — et demande le couloir de son ensemble attaché, les plus proches d'abord, sans que
 ces chunks fassent tourner leurs entités ni leurs blocs. Les bornes `world.trajectory.chunks_per_vehicle`,
 `chunks_per_dimension` et `requests_per_tick` (`axion-server.toml`) laissent toujours les plus lointaines ; `0` à l'une
 d'elles coupe le chargement, et une simulation dégradée le réduit sans le couper. Siège quitté, plus rien n'est demandé,

@@ -41,7 +41,9 @@ use crate::sim::handle_key;
 use ax_math::{DVec3, Mat3, Quat, Vec3};
 use ax_model::dm::commands::{rail_section_kind, rail_segment_kind};
 use ax_model::dm::handle::Handle;
-use ax_model::dm::vehicle::{bogie_report_flags, BogieReport, PoweredRailDesc};
+use ax_model::dm::vehicle::{
+    bogie_report_flags, BogieReport, PoweredRailDesc, TractionDesc, VehicleInput,
+};
 use ax_vehicle::rail::{RailFrame, RailTrack};
 use rapier3d::prelude::{
     GenericJoint, GenericJointBuilder, ImpulseJointHandle, JointAxesMask, JointAxis, MotorModel,
@@ -136,6 +138,10 @@ pub struct BogieSpec {
     pub end: TrackEndMode,
     /// Ce que lui font les rails motorisés, s'il le déclare (D6, Q2) ; sans, ils sont sans effet sur lui.
     pub powered: Option<PoweredRailDesc>,
+    /// Il est moteur : la traction de son véhicule pousse chacun de ses essieux (D6, tranche 4).
+    pub driven: bool,
+    /// La traction de son véhicule ; demandée par `driven`.
+    pub traction: Option<TractionDesc>,
 }
 
 /// L'état d'un bogie : ce qui se lit, se sauvegarde et se restaure (ADR-218 D9, D10).
@@ -325,7 +331,29 @@ pub(super) struct Rails {
     bogies: BTreeMap<u32, BogieEntry>,
     next_track: u32,
     next_bogie: u32,
+    /// Ce que le conducteur de chaque assembly à bogies moteurs demande au sous-pas, par clé de handle (D6).
+    drives: BTreeMap<u64, DriveState>,
 }
+
+/// La traction d'une assembly au sous-pas : ce que le conducteur demande, et l'inverseur. Il n'est pas sauvegardé : une
+/// assembly relue repart en marche avant.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct DriveState {
+    /// Marche arrière : accélérateur et frein s'échangent, comme pour une voiture (ADR-159 D6).
+    reverse: bool,
+    /// Le temps, en secondes, que la touche de l'autre sens est tenue à l'arrêt.
+    hold: f32,
+    /// L'accélérateur demandé, dans [0, 1], l'échange fait.
+    throttle: f32,
+    /// Le frein demandé, dans [0, 1], frein à main compris, l'échange fait.
+    brake: f32,
+    /// Un conducteur tient le siège `driver`.
+    manned: bool,
+}
+
+/// La vitesse, en m/s, sous laquelle une rame sans conducteur est à l'arrêt et que sa force de tenue la retient : celle
+/// de la boîte d'une voiture (`NEAR_STOP`).
+const PARKED_SPEED: f32 = ax_vehicle::transmission::NEAR_STOP;
 
 #[derive(Debug)]
 pub(super) struct TrackEntry {
@@ -399,6 +427,8 @@ impl BogieSpec {
             && self.height >= 0.0
             && self.axles.iter().all(|a| a.is_finite())
             && self.powered.is_none_or(|p| p.is_sound())
+            && self.traction.is_none_or(|t| t.is_sound())
+            && (!self.driven || self.traction.is_some())
             && retention
     }
 
@@ -1554,6 +1584,7 @@ impl PhysicsWorld {
             return;
         }
         self.drop_orphan_tracks();
+        self.update_drives(dt);
         let ids: Vec<u32> = self.rails.bogies.keys().copied().collect();
         for id in ids {
             self.cross_junctions(id);
@@ -1587,6 +1618,87 @@ impl PhysicsWorld {
                 }
             }
         }
+    }
+
+    /// La traction de chaque assembly à bogies moteurs (D6) : l'entrée de son conducteur, et son inverseur, qui change de
+    /// sens quand le frein est tenu à l'arrêt (ou l'accélérateur, en marche arrière), comme la boîte d'une voiture.
+    fn update_drives(&mut self, dt: f32) {
+        let mut speeds: BTreeMap<u64, (Handle, f32, u32)> = BTreeMap::new();
+        for bogie in self.rails.bogies.values() {
+            if bogie.spec.driven && !bogie.state.derailed {
+                let entry =
+                    speeds
+                        .entry(handle_key(bogie.assembly))
+                        .or_insert((bogie.assembly, 0.0, 0));
+                entry.1 += bogie.state.speed;
+                entry.2 += 1;
+            }
+        }
+        self.rails.drives.retain(|key, _| speeds.contains_key(key));
+        for (key, (assembly, sum, count)) in speeds {
+            let (input, manned) = self
+                .drive_input(assembly)
+                .unwrap_or((VehicleInput::NONE, false));
+            let speed = if count == 0 { 0.0 } else { sum / count as f32 };
+            let drive = self.rails.drives.entry(key).or_default();
+            drive.manned = manned;
+            if !manned {
+                drive.throttle = 0.0;
+                drive.brake = 0.0;
+                drive.hold = 0.0;
+                continue;
+            }
+            let other = if drive.reverse {
+                input.throttle
+            } else {
+                input.brake
+            };
+            if other > 0.0 && speed.abs() < ax_vehicle::transmission::NEAR_STOP {
+                drive.hold += dt;
+                if drive.hold >= ax_vehicle::transmission::REVERSE_HOLD {
+                    drive.hold = 0.0;
+                    drive.reverse = !drive.reverse;
+                }
+            } else {
+                drive.hold = 0.0;
+            }
+            let (push, brake) = if drive.reverse {
+                (input.brake, input.throttle)
+            } else {
+                (input.throttle, input.brake)
+            };
+            drive.throttle = push.clamp(0.0, 1.0);
+            drive.brake = brake.max(input.handbrake).clamp(0.0, 1.0);
+        }
+    }
+
+    /// Le moteur d'un essieu de bogie moteur (D6, tranche 4) : `own` est sa vitesse vers l'avant du bogie. Le frein ramène
+    /// à l'arrêt sans jamais l'inverser ; l'accélérateur pousse jusqu'à la fraction de la vitesse maximale qu'il
+    /// demande, sans retenir au-delà ; sans conducteur, la force de tenue retient une rame arrêtée. Rend (vitesse visée
+    /// relative au repère du joint, force).
+    fn traction_motor(&self, bogie: &BogieEntry, own: f32) -> Option<(f32, f32)> {
+        let traction = bogie.spec.traction?;
+        if !bogie.spec.driven {
+            return None;
+        }
+        let drive = self.rails.drives.get(&handle_key(bogie.assembly))?;
+        if !drive.manned {
+            return (traction.hold_force > 0.0 && own.abs() < PARKED_SPEED)
+                .then_some((-own, traction.hold_force));
+        }
+        if drive.brake > 0.0 {
+            return Some((-own, drive.brake * traction.brake_force));
+        }
+        if drive.throttle > 0.0 {
+            let (sense, top) = if drive.reverse {
+                (-1.0, traction.reverse_speed)
+            } else {
+                (1.0, traction.max_speed)
+            };
+            let wanted = sense * top * drive.throttle;
+            return (own * sense < wanted * sense).then_some((wanted - own, traction.force));
+        }
+        None
     }
 
     fn guide_bogie(&mut self, id: u32, dt: f32) -> Guide {
@@ -1722,7 +1834,10 @@ impl PhysicsWorld {
                     _ => None,
                 }
             });
-            let motor = stop.or(section).or(powered);
+            let motor = stop
+                .or(section)
+                .or(powered)
+                .or_else(|| self.traction_motor(bogie, along * direction));
             updates.push((axle.joint, held, position, rotation, slide, limit, motor));
         }
         for (rank, (joint, held, position, rotation, slide, limit, motor)) in

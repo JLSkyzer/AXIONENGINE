@@ -127,4 +127,41 @@ class RailSpecTest {
         ByteBuffer nue = section(voiture);
         assertEquals(0, nue.getInt(nue.remaining() - VehicleSpec.RAIL_HEADER_BYTES));
     }
+
+    private static final String MOTEUR = "{\"name\": \"moteur\", \"node\": \"bogie_mo\", \"axles\": [0.6, -0.6],"
+            + " \"height\": 0.35, \"retention\": \"captive\", \"driven\": true}";
+
+    private static final String TRACTION = "\"traction\": {\"force\": 40000, \"max_speed\": 25, \"brake_force\": 60000,"
+            + " \"hold_force\": 20000}";
+
+    @Test
+    @DisplayName("T-515, ADR-218 D6, tranche 4 : un bogie moteur et la traction vont ensemble, au schéma 18 seulement")
+    void traction() throws DefinitionException {
+        lire(wagon(18, "{\"bogies\": [" + MOTEUR + ", " + RETENU + "], " + TRACTION + "}"));
+        assertEquals("$.vehicle.rail", refus(wagon(17, "{\"bogies\": [" + MOTEUR + "], " + TRACTION + "}")).path()
+                .substring(0, "$.vehicle.rail".length()));
+        assertEquals("$.vehicle.rail.traction", refus(wagon(18, "{\"bogies\": [" + MOTEUR + "]}")).path());
+        assertEquals("$.vehicle.rail.traction",
+                refus(wagon(18, "{\"bogies\": [" + RETENU + "], " + TRACTION + "}")).path());
+        assertEquals("$.vehicle.rail.traction.force",
+                refus(wagon(18, "{\"bogies\": [" + MOTEUR + "], \"traction\": {\"max_speed\": 25}}")).path());
+        assertEquals("$.vehicle.rail.traction.max_speed", refus(wagon(18, "{\"bogies\": [" + MOTEUR
+                + "], \"traction\": {\"force\": 1, \"max_speed\": 0}}")).path());
+        // L'enregistrement : drapeau 2 de l'en-tête, la traction en f32 (la marche arrière au tiers par défaut), le
+        // drapeau moteur au quatrième octet du bogie.
+        ByteBuffer in = section(lire(wagon(18, "{\"bogies\": [" + MOTEUR + "], " + TRACTION + "}")));
+        int rails = in.remaining() - VehicleSpec.RAIL_HEADER_BYTES - VehicleSpec.RAIL_TRACTION_BYTES
+                - VehicleSpec.RAIL_BOGIE_BYTES - Foils.HEADER_BYTES - Envelopes.HEADER_BYTES;
+        assertEquals(1, in.get(rails));
+        assertEquals(2, in.get(rails + 1), "traction");
+        int t = rails + VehicleSpec.RAIL_HEADER_BYTES;
+        assertEquals(40000f, in.getFloat(t));
+        assertEquals(25f, in.getFloat(t + 4));
+        assertEquals(25f / 3f, in.getFloat(t + 8), 1e-4f);
+        assertEquals(60000f, in.getFloat(t + 12));
+        assertEquals(20000f, in.getFloat(t + 16));
+        assertEquals(0, in.getInt(t + 20));
+        int bogie = t + VehicleSpec.RAIL_TRACTION_BYTES;
+        assertEquals(1, in.get(bogie + 7), "moteur");
+    }
 }

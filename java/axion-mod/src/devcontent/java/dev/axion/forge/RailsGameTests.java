@@ -1,7 +1,13 @@
 package dev.axion.forge;
 
 import dev.axion.api.vehicle.Rail;
+import dev.axion.api.vehicle.RailListener;
+import dev.axion.api.vehicle.RailProvider;
+import dev.axion.content.ContentRegistry.ListenerEntry;
+import dev.axion.definition.VehicleExtensions.RailProviderEntry;
 import dev.axion.physics.BogieReport;
+import dev.axion.world.RailProviders;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -220,6 +226,93 @@ public final class RailsGameTests {
                     helper.assertTrue(Math.abs(ici.x - 12.5) < 0.01, "tout droit : " + ici);
                     helper.assertTrue(rapport.onTrack() && Math.abs(rapport.speed()) < 0.05, "à l'arrêt, sur la voie");
                 })
+                .thenSucceed();
+    }
+
+    // ---- Tranche 4 : l'écouteur des bogies et la source de voie d'un mod (ADR-218 D2, D10 ; T-517, T-519) ----
+
+    /**
+     * T-519 : l'écouteur des rails voit le wagonnet de mine se poser, entrer dans la section du lanceur quand elle se met en
+     * marche, en sortir, puis entrer dans le frein de la branche où l'aiguillage l'envoie.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 300)
+    public static void t519LEcouteurDesRailsVoitLesSectionsDuModule(GameTestHelper helper) {
+        AxionEntity[] poses = poserLeModule(helper);
+        AxionEntity module = poses[0];
+        AxionEntity wagon = poses[1];
+        List<String> journal = new ArrayList<>();
+        RailListener ecouteur = new RailListener() {
+            @Override
+            public void placed(dev.axion.api.assembly.Assembly assembly, String bogie) {
+                if (assembly.entity() == wagon) {
+                    journal.add("pose " + bogie);
+                }
+            }
+
+            @Override
+            public void sectionEntered(dev.axion.api.assembly.Assembly assembly, String bogie, String kind) {
+                if (assembly.entity() == wagon) {
+                    journal.add("entre " + kind);
+                }
+            }
+
+            @Override
+            public void sectionLeft(dev.axion.api.assembly.Assembly assembly, String bogie, String kind) {
+                if (assembly.entity() == wagon) {
+                    journal.add("sort " + kind);
+                }
+            }
+        };
+        List<ListenerEntry<RailListener>> avant = ContentListeners.railListeners();
+        List<ListenerEntry<RailListener>> avec = new ArrayList<>(avant);
+        avec.add(new ListenerEntry<>("essai", ecouteur));
+        ContentListeners.publishRails(avec);
+        helper.startSequence()
+                .thenWaitUntil(() -> surLaVoie(helper, wagon))
+                .thenExecute(() -> {
+                    vue(module).variables().set("aiguille", 1);
+                    vue(module).variables().set("depart", 1);
+                })
+                .thenIdle(120)
+                .thenExecute(() -> {
+                    ContentListeners.publishRails(avant);
+                    helper.assertTrue(!journal.isEmpty() && journal.get(0).startsWith("pose "), "posé d'abord : " + journal);
+                    int lanceur = journal.indexOf("entre boost");
+                    int sortie = journal.indexOf("sort boost");
+                    int frein = journal.indexOf("entre brake");
+                    helper.assertTrue(lanceur >= 0 && sortie > lanceur && frein > sortie,
+                            "le lanceur, puis le frein, dans l'ordre : " + journal);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-517 : la voie qu'un mod fournit tient le wagonnet comme des rails de blocs — rendue pour la section que le monde tient,
+     * suivie à la pose, sans qu'un seul bloc de rail soit posé.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 300)
+    public static void t517UneSourceDeVoieDUnModTientLeWagonnet(GameTestHelper helper) {
+        BlockPos depart = helper.absolutePos(new BlockPos(LIGNE_X, RAILS_Y, 1));
+        BlockPos fin = helper.absolutePos(new BlockPos(LIGNE_X, RAILS_Y, 14));
+        double y = depart.getY() + 1.0 / 16.0;
+        RailProvider cable = (dimension, minX, minY, minZ, size) -> List.of(new RailProvider.Track("ligne",
+                List.of(new RailProvider.Point(depart.getX() + 0.5, y, depart.getZ() + 0.5, 0, 0, 1),
+                        new RailProvider.Point(fin.getX() + 0.5, y, fin.getZ() + 0.5, 0, 0, 1)), false));
+        RailProviders.publish(List.of(new RailProviderEntry("essai:cable", "essai", cable)));
+        // Le monde relit la section : un bloc posé la fait rebâtir, et la source est appelée.
+        helper.setBlock(new BlockPos(LIGNE_X + 3, RAILS_Y, 2), Blocks.GLASS);
+        AxionEntity wagon = poser(helper, 7.5);
+        helper.startSequence()
+                .thenWaitUntil(() -> surLaVoie(helper, wagon))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    BogieReport rapport = bogie(helper, wagon);
+                    helper.assertTrue(rapport.onTrack(), "le bogie n'est pas sur la voie du mod : " + rapport.flags());
+                    Vec3 ici = helper.relativeVec(wagon.position());
+                    helper.assertTrue(Math.abs(ici.x - (LIGNE_X + 0.5)) < 0.01, "écart de côté : " + ici);
+                    helper.assertTrue(Math.abs(ici.y - (RAILS_Y + 1.0 / 16.0 + 0.1)) < 0.01, "hauteur : " + ici);
+                })
+                .thenExecute(() -> RailProviders.publish(List.of()))
                 .thenSucceed();
     }
 }

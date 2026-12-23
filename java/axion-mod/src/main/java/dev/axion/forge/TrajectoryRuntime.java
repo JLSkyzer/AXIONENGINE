@@ -72,6 +72,8 @@ public final class TrajectoryRuntime {
     private final boolean allowApi;
     /** Le dernier tick où le journal a dit l'arrêt d'une assembly devant le terrain (ADR-212 D8). */
     private final Map<UUID, Long> journaled = new HashMap<>();
+    /** Les voies du monde que le natif tient, par dimension puis identifiant : de quoi suivre un véhicule sur rails. */
+    private final java.util.function.BiFunction<Long, Integer, dev.axion.world.RailBlockPaths.Path> railPaths;
 
     /** Une ligne de journal par assembly arrêtée, au plus une fois par minute (ADR-212 D8). */
     private static final long JOURNAL_TICKS = 1200;
@@ -85,9 +87,12 @@ public final class TrajectoryRuntime {
      * @param degradation palier de la dégradation de la simulation (FM-21), lu à chaque tick
      * @param unloaded ce qu'une section non chargée a de vide (ADR-212 D6)
      * @param allowApi vrai si un mod peut demander le chargement de la trajectoire d'une assembly (Q3)
+     * @param railPaths les voies du monde que le natif tient, par dimension puis identifiant (ADR-218 D8)
      */
     TrajectoryRuntime(MinecraftServer server, AssemblyRuntime assemblies, Limits limits, IntSupplier degradation,
-            UnloadedTerrain unloaded, boolean allowApi) {
+            UnloadedTerrain unloaded, boolean allowApi,
+            java.util.function.BiFunction<Long, Integer, dev.axion.world.RailBlockPaths.Path> railPaths) {
+        this.railPaths = railPaths;
         this.allowApi = allowApi;
         this.server = server;
         this.assemblies = assemblies;
@@ -200,7 +205,7 @@ public final class TrajectoryRuntime {
         List<UUID> owners = new ArrayList<>();
         assemblies.forEachBody((assembly, speed) -> {
             if (!assembly.isRemoved() && eligible(assembly)) {
-                courses.add(course(assembly));
+                courses.add(onTrack(course(assembly), assembly));
                 owners.add(assembly.getUUID());
             }
         });
@@ -345,6 +350,34 @@ public final class TrajectoryRuntime {
         }
         return new Course(DimensionId.of(level.dimension().location().toString()), x, y, z, velocity.x, velocity.y,
                 velocity.z, vehicle.currentVelocity(true).y, reach, halfHeight, aboard);
+    }
+
+    /**
+     * ADR-218 D8 : un véhicule dont un bogie roule sur une voie du monde ({@code RailNetwork} : celles des blocs et des mods)
+     * suit cette voie, dans le sens de sa marche, au lieu de l'arc que sa vitesse et son lacet donnent. Une voie de modèle
+     * (l'assembly qui la porte est déjà tenue) ou un véhicule à l'arrêt gardent l'arc.
+     */
+    private Course onTrack(Course course, AxionEntity vehicle) {
+        for (dev.axion.physics.BogieReport bogie : vehicle.bogieReports()) {
+            if (bogie == null || !bogie.onTrack() || bogie.track() < 0 || bogie.track() >= AssemblyRuntime.MODEL_TRACK_BASE) {
+                continue;
+            }
+            dev.axion.world.RailBlockPaths.Path path = railPaths.apply(course.dimension(), bogie.track());
+            double speed = Math.sqrt(course.vx() * course.vx() + course.vy() * course.vy() + course.vz() * course.vz());
+            if (path == null || !(speed > 0.05)) {
+                continue;
+            }
+            // Le sens de marche le long de la voie : la vitesse du bogie, positive vers son avant, et son avant va dans le
+            // sens de la voie ou contre lui.
+            int along = bogie.speed() * ((bogie.flags() & dev.axion.physics.BogieReport.FORWARD) != 0 ? 1 : -1) >= 0 ? 1 : -1;
+            double[] route = dev.axion.world.TrackRoute.ahead(path, course.x(), course.y(), course.z(), along,
+                    speed * applied.horizonSeconds());
+            if (route != null) {
+                return new Course(course.dimension(), course.x(), course.y(), course.z(), course.vx(), course.vy(),
+                        course.vz(), course.yawRate(), course.reach(), course.halfHeight(), course.aboard(), route);
+            }
+        }
+        return course;
     }
 
     /** {@return la demi-largeur, autour de {@code (x, z)}, du carré qui contient la boîte} */

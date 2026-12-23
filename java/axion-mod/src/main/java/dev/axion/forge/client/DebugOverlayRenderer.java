@@ -185,6 +185,7 @@ final class DebugOverlayRenderer {
     private List<dev.axion.forge.TrajectoryRuntime.OverlayColumn> trajectory = List.of();
     private int trajectoryTicks;
     private int trajectoryDrawn;
+    private int railsDrawn;
     private int forcesDrawn;
     private int thrustDrawn;
 
@@ -315,12 +316,14 @@ final class DebugOverlayRenderer {
         supportsDrawn = 0;
         clustersDrawn = 0;
         trajectoryDrawn = 0;
+        railsDrawn = 0;
         forcesDrawn = 0;
         thrustDrawn = 0;
         boolean forces = overlays.isOn(DebugOverlays.Overlay.FORCES);
         boolean supports = overlays.isOn(DebugOverlays.Overlay.SUPPORTS);
         boolean clustersOn = overlays.isOn(DebugOverlays.Overlay.CLUSTERS);
         boolean trajectoryOn = overlays.isOn(DebugOverlays.Overlay.TRAJECTORY);
+        boolean railsOn = overlays.isOn(DebugOverlays.Overlay.RAILS);
         boolean seats = overlays.isOn(DebugOverlays.Overlay.SEATS);
         boolean sensors = overlays.isOn(DebugOverlays.Overlay.SENSORS);
         boolean network = overlays.isOn(DebugOverlays.Overlay.NETWORK);
@@ -329,7 +332,7 @@ final class DebugOverlayRenderer {
         boolean sockets = overlays.isOn(DebugOverlays.Overlay.SOCKETS);
         if (overlays.mask() == 0L || (geometry.ranges().isEmpty() && animation.ranges().isEmpty() && !network && !lod
                 && !culled && !sockets && !sensors && !seats && !supports && !forces && !clustersOn
-                && !trajectoryOn)) {
+                && !trajectoryOn && !railsOn)) {
             return;
         }
         RenderType type = RenderType.lines();
@@ -392,6 +395,9 @@ final class DebugOverlayRenderer {
         }
         if (trajectoryOn) {
             out = drawTrajectory(frame, out, type, scratch);
+        }
+        if (railsOn) {
+            out = drawRails(frame, out, type, scratch);
         }
         if (out != null) {
             frame.buffers().endBatch(type);
@@ -633,6 +639,89 @@ final class DebugOverlayRenderer {
             trajectoryDrawn++;
         }
         return out;
+    }
+
+    /**
+     * L'overlay {@code rails} (ADR-218 D10) : chaque voie du monde en ligne brisée avec ses repères de bout, et un trait à
+     * chaque bogie des véhicules de la frame, blanc tenu à sa voie, orange déraillé ou en recherche.
+     */
+    private VertexConsumer drawRails(RenderBackend.Frame frame, VertexConsumer out, RenderType type, Vector3f scratch) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return out;
+        }
+        long dimension = dev.axion.world.DimensionId.of(minecraft.level.dimension().location().toString());
+        List<dev.axion.world.RailBlockPaths.Path> tracks = dev.axion.forge.RailOverlay.tracks(dimension);
+        Vec3 eye = frame.camera();
+        PoseStack.Pose last = frame.pose().last();
+        for (dev.axion.world.RailBlockPaths.Path path : tracks) {
+            float[] lines = dev.axion.debug.RailLines.track(path, eye.x, eye.y, eye.z);
+            if (lines.length == 0) {
+                continue;
+            }
+            if (out == null) {
+                out = frame.buffers().getBuffer(type);
+            }
+            emit(out, last.pose(), last.normal(), scratch, lines, dev.axion.debug.RailLines.TRACK_COLOR);
+            railsDrawn++;
+        }
+        for (RenderBackend.Assembly assembly : frame.assemblies()) {
+            AxionEntity entity = assembly.entity();
+            for (dev.axion.physics.BogieReport bogie : entity.bogieReports()) {
+                if (bogie == null || bogie.track() < 0 || bogie.track() >= dev.axion.forge.AssemblyRuntime.MODEL_TRACK_BASE
+                        || !bogie.onTrack() && !bogie.derailed()) {
+                    continue;
+                }
+                // Le point de la voie sous le bogie : le plus proche de l'assembly.
+                double[] at = nearestOnAny(tracks, entity.getX(), entity.getY(), entity.getZ());
+                if (at == null) {
+                    continue;
+                }
+                if (out == null) {
+                    out = frame.buffers().getBuffer(type);
+                }
+                emit(out, last.pose(), last.normal(), scratch,
+                        dev.axion.debug.RailLines.bogie(at[0], at[1], at[2], eye.x, eye.y, eye.z),
+                        bogie.onTrack() && !bogie.derailed() ? dev.axion.debug.RailLines.BOGIE_COLOR
+                                : dev.axion.debug.RailLines.LOST_COLOR);
+                railsDrawn++;
+            }
+        }
+        return out;
+    }
+
+    /** {@return le point d'une des voies le plus proche de {@code (x, y, z)}, ou {@code null} sans voie} */
+    private static double[] nearestOnAny(List<dev.axion.world.RailBlockPaths.Path> tracks, double x, double y, double z) {
+        double[] best = null;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        for (dev.axion.world.RailBlockPaths.Path path : tracks) {
+            List<dev.axion.world.RailBlockPaths.End> ends = path.ends();
+            int segments = path.closed() ? ends.size() : ends.size() - 1;
+            for (int i = 0; i < segments; i++) {
+                dev.axion.world.RailBlockPaths.End a = ends.get(i);
+                dev.axion.world.RailBlockPaths.End b = ends.get((i + 1) % ends.size());
+                double dx = b.x() - a.x();
+                double dy = b.y() - a.y();
+                double dz = b.z() - a.z();
+                double span = dx * dx + dy * dy + dz * dz;
+                double t = span > 0
+                        ? Math.max(0, Math.min(1, ((x - a.x()) * dx + (y - a.y()) * dy + (z - a.z()) * dz) / span)) : 0;
+                double px = a.x() + dx * t;
+                double py = a.y() + dy * t;
+                double pz = a.z() + dz * t;
+                double distance = (px - x) * (px - x) + (py - y) * (py - y) + (pz - z) * (pz - z);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = new double[] {px, py, pz};
+                }
+            }
+        }
+        return best;
+    }
+
+    /** {@return les voies et les bogies dessinés à la dernière frame (ADR-218 D10)} */
+    int railsDrawn() {
+        return railsDrawn;
     }
 
     /** {@return les colonnes du couloir dessinées à la dernière frame (ADR-212 D8)} */
@@ -1120,6 +1209,7 @@ final class DebugOverlayRenderer {
             case SUPPORTS -> SUPPORT_COLOR;
             case CLUSTERS -> dev.axion.debug.ClusterZones.ZONE_COLOR;
             case TRAJECTORY -> dev.axion.debug.TrajectoryColumns.READY_COLOR;
+            case RAILS -> dev.axion.debug.RailLines.TRACK_COLOR;
             case FORCES -> dev.axion.debug.ForceArrows.THRUST_COLOR;
             case WORLD_TILES -> TILE_COLOR;
             case CENTER_OF_MASS -> MASS_COLOR;
@@ -1173,6 +1263,9 @@ final class DebugOverlayRenderer {
             case TRAJECTORY -> "le couloir des véhicules, une boîte par colonne de chunks à la hauteur de la caméra : vert,"
                     + " tenue et prête ; orange, demandée et pas encore là ; bleu, laissée, vide sans son chunk ;"
                     + " en partie solo ou sur le serveur intégré seulement";
+            case RAILS -> "bleu clair : chaque voie du monde, blocs de rail et sources de mods, de bout en bout, avec la"
+                    + " tangente (bleu) et le haut (vert) de chaque bout ; blanc : un bogie tenu à sa voie ; orange : un bogie"
+                    + " déraillé ou en recherche";
             case FORCES -> "orange : la poussée de chaque propulseur, à son node ; une couleur par mod : les forces et"
                     + " les couples de ses contrôleurs au dernier tick, nommés par lui ; la longueur sature à 3 blocs";
             case SEATS -> "orange : l'occupant de chaque siège mis à l'échelle, et sa croix à l'œil ; gris : la boîte de"

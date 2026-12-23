@@ -1572,6 +1572,8 @@ pub struct RailBogieDesc {
     pub retention: u8,
     /// Le bout de voie ouverte, voir [`rail_end`].
     pub end: u8,
+    /// Il est moteur : la traction du véhicule ([`TractionDesc`]) pousse chacun de ses essieux (ADR-218 D6, tranche 4).
+    pub driven: bool,
     /// La position de chaque essieu sur l'avant (−Z) du node, en blocs ; au-delà de `axle_count`, zéro.
     pub axles: [f32; 4],
     /// La hauteur du node au-dessus du rail, en blocs.
@@ -1595,6 +1597,22 @@ pub struct PoweredRailDesc {
     pub off_force: f32,
 }
 
+/// La traction d'un véhicule sur rails (ADR-218 D6, tranche 4) : ce que ses bogies `driven` donnent à chacun de leurs
+/// essieux, sous l'accélérateur et le frein du conducteur.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TractionDesc {
+    /// La force la plus forte d'un essieu moteur, en newtons, accélérateur à fond.
+    pub force: f32,
+    /// La vitesse, en m/s, que l'accélérateur à fond vise en marche avant ; l'accélérateur en vise la fraction.
+    pub max_speed: f32,
+    /// La vitesse, en m/s, que l'accélérateur à fond vise en marche arrière.
+    pub reverse_speed: f32,
+    /// La force de freinage d'un essieu moteur, en newtons, pédale ou frein à main à fond.
+    pub brake_force: f32,
+    /// La force qui tient un essieu moteur à l'arrêt quand personne ne conduit, en newtons ; 0 : la rame roule libre.
+    pub hold_force: f32,
+}
+
 /// Les rails d'un véhicule (ADR-218 D3, D6) : ses bogies, et ce que lui font les rails motorisés.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RailDesc {
@@ -1602,6 +1620,8 @@ pub struct RailDesc {
     pub bogies: Vec<RailBogieDesc>,
     /// Les rails motorisés, s'il les déclare ; sans, ils sont sans effet sur lui.
     pub powered: Option<PoweredRailDesc>,
+    /// La traction de ses bogies `driven` ; sans, aucun n'est moteur.
+    pub traction: Option<TractionDesc>,
 }
 
 impl RailDesc {
@@ -1621,11 +1641,17 @@ impl RailDesc {
     pub const HEADER_BYTES: usize = 4;
     /// Les rails motorisés : trois `f32`, 4 octets à zéro.
     pub const POWERED_BYTES: usize = 16;
-    /// Un bogie : node u32, essieux u8, retenue u8, bout u8, un octet à zéro, quatre positions, hauteur, effort de
-    /// rupture, rapport de déraillement, boudin en `f32`.
+    /// La traction : cinq `f32`, 4 octets à zéro.
+    pub const TRACTION_BYTES: usize = 24;
+    /// Un bogie : node u32, essieux u8, retenue u8, bout u8, drapeaux u8 (bit 0 : moteur), quatre positions, hauteur,
+    /// effort de rupture, rapport de déraillement, boudin en `f32`.
     pub const BOGIE_BYTES: usize = 40;
     /// Drapeau de l'en-tête : les rails motorisés suivent.
     pub const POWERED: u8 = 1;
+    /// Drapeau de l'en-tête : la traction suit les rails motorisés.
+    pub const TRACTION: u8 = 2;
+    /// Drapeau d'un bogie : il est moteur.
+    pub const DRIVEN: u8 = 1;
 }
 
 impl RailBogieDesc {
@@ -1649,6 +1675,20 @@ impl RailBogieDesc {
             && within(self.flange, 0.0, RailDesc::MAX_REACH)
             && (self.retention == rail_retention::CAPTIVE
                 || (self.derail_ratio > 0.0 && self.flange > 0.0))
+    }
+}
+
+impl TractionDesc {
+    /// Les cinq valeurs sont finies et dans leurs bornes ; la force et la vitesse avant sont strictement positives.
+    #[must_use]
+    pub fn is_sound(&self) -> bool {
+        let within =
+            |value: f32, low: f32, high: f32| value.is_finite() && value >= low && value <= high;
+        within(self.force, f32::MIN_POSITIVE, RailDesc::MAX_FORCE)
+            && within(self.max_speed, f32::MIN_POSITIVE, RailDesc::MAX_SPEED)
+            && within(self.reverse_speed, 0.0, RailDesc::MAX_SPEED)
+            && within(self.brake_force, 0.0, RailDesc::MAX_FORCE)
+            && within(self.hold_force, 0.0, RailDesc::MAX_FORCE)
     }
 }
 
@@ -2203,7 +2243,7 @@ impl Cursor<'_> {
         let bogies = usize::from(self.u8()?);
         let flags = self.u8()?;
         if bogies > RailDesc::MAX_BOGIES
-            || flags & !RailDesc::POWERED != 0
+            || flags & !(RailDesc::POWERED | RailDesc::TRACTION) != 0
             || [self.u8()?, self.u8()?] != [0; 2]
         {
             return Err(DefnError::Field(FIELD));
@@ -2221,8 +2261,24 @@ impl Cursor<'_> {
         } else {
             None
         };
+        let traction = if flags & RailDesc::TRACTION != 0 {
+            const TRACTION: &str = "rail.traction";
+            let traction = TractionDesc {
+                force: self.f32(TRACTION)?,
+                max_speed: self.f32(TRACTION)?,
+                reverse_speed: self.f32(TRACTION)?,
+                brake_force: self.f32(TRACTION)?,
+                hold_force: self.f32(TRACTION)?,
+            };
+            if self.u32()? != 0 || !traction.is_sound() {
+                return Err(DefnError::Field(TRACTION));
+            }
+            Some(traction)
+        } else {
+            None
+        };
         if bogies == 0 {
-            return if powered.is_some() {
+            return if powered.is_some() || traction.is_some() {
                 Err(DefnError::Field(FIELD))
             } else {
                 Ok(None)
@@ -2234,7 +2290,8 @@ impl Cursor<'_> {
             let axle_count = self.u8()?;
             let retention = self.u8()?;
             let end = self.u8()?;
-            if self.u8()? != 0 {
+            let bogie_flags = self.u8()?;
+            if bogie_flags & !RailDesc::DRIVEN != 0 {
                 return Err(DefnError::Field("rail.bogies"));
             }
             let mut axles = [0.0f32; 4];
@@ -2246,6 +2303,7 @@ impl Cursor<'_> {
                 axle_count,
                 retention,
                 end,
+                driven: bogie_flags & RailDesc::DRIVEN != 0,
                 axles,
                 height: self.f32("rail.bogies")?,
                 break_force: self.f32("rail.bogies")?,
@@ -2260,9 +2318,14 @@ impl Cursor<'_> {
             }
             table.push(bogie);
         }
+        // Un bogie moteur demande la traction, et la traction un bogie moteur.
+        if table.iter().any(|b| b.driven) != traction.is_some() {
+            return Err(DefnError::Field("rail.traction"));
+        }
         Ok(Some(RailDesc {
             bogies: table,
             powered,
+            traction,
         }))
     }
 
@@ -2568,14 +2631,34 @@ impl VehicleDesc {
         let bogies = rail.map_or(0, |r| r.bogies.len());
         out.push(u8::try_from(bogies).unwrap_or(u8::MAX));
         let powered = rail.and_then(|r| r.powered);
-        out.push(if powered.is_some() {
-            RailDesc::POWERED
-        } else {
-            0
-        });
+        let traction = rail.and_then(|r| r.traction);
+        out.push(
+            if powered.is_some() {
+                RailDesc::POWERED
+            } else {
+                0
+            } | if traction.is_some() {
+                RailDesc::TRACTION
+            } else {
+                0
+            },
+        );
         out.extend_from_slice(&[0u8; 2]);
         if let Some(p) = powered {
             put(out, &[p.on_speed, p.on_force, p.off_force]);
+            out.extend_from_slice(&[0u8; 4]);
+        }
+        if let Some(t) = traction {
+            put(
+                out,
+                &[
+                    t.force,
+                    t.max_speed,
+                    t.reverse_speed,
+                    t.brake_force,
+                    t.hold_force,
+                ],
+            );
             out.extend_from_slice(&[0u8; 4]);
         }
         for bogie in rail.map_or(&[][..], |r| &r.bogies) {
@@ -2583,7 +2666,7 @@ impl VehicleDesc {
             out.push(bogie.axle_count);
             out.push(bogie.retention);
             out.push(bogie.end);
-            out.push(0);
+            out.push(if bogie.driven { RailDesc::DRIVEN } else { 0 });
             put(out, &bogie.axles);
             put(
                 out,
@@ -3804,6 +3887,7 @@ mod tests {
             axle_count: 2,
             retention: rail_retention::GRAVITY,
             end: rail_end::OPEN,
+            driven: false,
             axles: [0.6, -0.6, 0.0, 0.0],
             height: 0.35,
             break_force: 0.0,
@@ -3828,6 +3912,7 @@ mod tests {
                     axle_count: 1,
                     retention: rail_retention::CAPTIVE,
                     end: rail_end::BUFFER,
+                    driven: false,
                     axles: [0.0; 4],
                     break_force: 5.0e4,
                     ..bogie()
@@ -3838,6 +3923,7 @@ mod tests {
                 on_force: 2000.0,
                 off_force: 4000.0,
             }),
+            traction: None,
         });
         let bytes = octets(&v);
         assert_eq!(
@@ -3859,6 +3945,70 @@ mod tests {
         assert_eq!(lire(&b), Ok((wagon, b.len())));
     }
 
+    /// ADR-218 D6, tranche 4 : la traction et les bogies moteurs se relisent à l'identique, et chacun demande l'autre.
+    #[test]
+    fn t4_la_traction_et_les_bogies_moteurs_se_relisent_et_se_demandent() {
+        let traction = TractionDesc {
+            force: 40_000.0,
+            max_speed: 25.0,
+            reverse_speed: 5.0,
+            brake_force: 60_000.0,
+            hold_force: 20_000.0,
+        };
+        let mut v = vehicule();
+        v.rail = Some(RailDesc {
+            bogies: vec![
+                RailBogieDesc {
+                    driven: true,
+                    ..bogie()
+                },
+                RailBogieDesc { node: 5, ..bogie() },
+            ],
+            powered: None,
+            traction: Some(traction),
+        });
+        let bytes = octets(&v);
+        assert_eq!(lire(&bytes), Ok((v.clone(), bytes.len())));
+        let sans = {
+            let mut s = v.clone();
+            s.rail.as_mut().unwrap().traction = None;
+            octets(&s).len()
+        };
+        assert_eq!(bytes.len() - sans, RailDesc::TRACTION_BYTES);
+        // Un bogie moteur sans traction, une traction sans bogie moteur : refusés par leur champ.
+        let mut sans_traction = v.clone();
+        sans_traction.rail.as_mut().unwrap().traction = None;
+        assert_eq!(
+            lire(&octets(&sans_traction)),
+            Err(DefnError::Field("rail.traction"))
+        );
+        let mut sans_moteur = v.clone();
+        sans_moteur.rail.as_mut().unwrap().bogies[0].driven = false;
+        assert_eq!(
+            lire(&octets(&sans_moteur)),
+            Err(DefnError::Field("rail.traction"))
+        );
+        // Des valeurs hors bornes.
+        let faux: [fn(&mut TractionDesc); 5] = [
+            |t| t.force = 0.0,
+            |t| t.max_speed = RailDesc::MAX_SPEED * 1.01,
+            |t| t.reverse_speed = -1.0,
+            |t| t.brake_force = f32::NAN,
+            |t| t.hold_force = RailDesc::MAX_FORCE * 2.0,
+        ];
+        for (rang, fausser) in faux.iter().enumerate() {
+            let mut t = traction;
+            fausser(&mut t);
+            let mut mauvais = v.clone();
+            mauvais.rail.as_mut().unwrap().traction = Some(t);
+            assert_eq!(
+                lire(&octets(&mauvais)),
+                Err(DefnError::Field("rail.traction")),
+                "faux n° {rang}"
+            );
+        }
+    }
+
     /// T-347 (fusion des chantiers d'ADR-217 à ADR-219) : en fin de section, l'équilibre, puis les rails, puis les
     /// pattes. Un véhicule qui les déclare tous, roues comprises, se relit à l'identique, et sa taille est celle de la
     /// section nue plus ce que chacun ajoute seul ; sans roue ni équilibre, rails et pattes se relisent encore.
@@ -3869,6 +4019,7 @@ mod tests {
         let rail = RailDesc {
             bogies: vec![bogie()],
             powered: None,
+            traction: None,
         };
         let tout = VehicleDesc {
             balance: Some(equilibre()),
@@ -3921,6 +4072,7 @@ mod tests {
             v.rail = Some(RailDesc {
                 bogies: vec![b],
                 powered: None,
+                traction: None,
             });
             assert_eq!(
                 lire(&octets(&v)),
@@ -3938,6 +4090,7 @@ mod tests {
                 ..bogie()
             }],
             powered: None,
+            traction: None,
         });
         assert!(lire(&octets(&retenu)).is_ok());
         // Un node qui n'en est pas un.
@@ -3945,6 +4098,7 @@ mod tests {
         v.rail = Some(RailDesc {
             bogies: vec![RailBogieDesc { node: 9, ..bogie() }],
             powered: None,
+            traction: None,
         });
         assert_eq!(lire(&octets(&v)), Err(DefnError::Field("rail.bogies.node")));
         // Des rails motorisés hors bornes, ou sans bogie.
@@ -3956,6 +4110,7 @@ mod tests {
                 on_force: 1.0,
                 off_force: 1.0,
             }),
+            traction: None,
         });
         assert_eq!(
             lire(&octets(&v)),
@@ -3968,7 +4123,7 @@ mod tests {
         bytes.splice(fin..fin, [0u8; 16]);
         assert_eq!(lire(&bytes), Err(DefnError::Field("rail")));
         // Un remplissage non nul, un drapeau inconnu, trop de bogies.
-        for (rang, octet) in [(2usize, 2u8), (3, 1), (4, 1)] {
+        for (rang, octet) in [(2usize, 4u8), (3, 1), (4, 1)] {
             let mut bytes = octets(&vehicule());
             let fin = bytes.len() - FoilDesc::HEADER_BYTES - EnvelopeDesc::HEADER_BYTES;
             let at = fin - RailDesc::HEADER_BYTES + rang - 1;

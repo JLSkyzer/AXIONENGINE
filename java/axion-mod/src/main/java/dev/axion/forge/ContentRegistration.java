@@ -157,6 +157,7 @@ final class ContentRegistration {
         ContentListeners.publishEvents(registry.eventListeners());
         ContentListeners.publishSyncedData(registry.syncedDataListeners());
         ContentListeners.publishCarry(registry.carryListeners());
+        ContentListeners.publishRails(registry.railListeners());
         // ADR-187 : la vie des assemblies, leurs chocs et les commandes de leur conducteur.
         ContentListeners.publishAssembly(registry.assemblyListeners());
         ContentListeners.publishContacts(registry.contactListeners());
@@ -174,6 +175,13 @@ final class ContentRegistration {
             controllerOwners.put(controller.owner(), version == null ? "?" : version);
         });
         RegisteredContent.publishControllerOwners(controllerOwners);
+        Map<String, String> providerOwners = new TreeMap<>();
+        extensions.railProviders().forEach(provider -> {
+            String version = RequiredAddons.installed(provider.owner());
+            providerOwners.put(provider.owner(), version == null ? "?" : version);
+        });
+        RegisteredContent.publishRailProviderOwners(providerOwners);
+        dev.axion.world.RailProviders.publish(extensions.railProviders());
         RegisteredContent.publish(resolved);
         // ADR-165 D1 : chaque mod propriétaire d'une entrée, remplacements compris, est exigé du client.
         Map<String, String> owners = new TreeMap<>();

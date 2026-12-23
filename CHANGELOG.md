@@ -264,6 +264,12 @@ Véhicules sur rails, tranche 1 d'ADR-218 (amendement A140, CAP-19), au natif se
   modèle, qui bougent avec lui ; les voies se raccordent bout à bout (modules), `rail_switches` aiguille, des sections
   commandées (chaîne, frein, gare, lanceur) mènent les wagons ; API `Assembly.railTracks()`, source
   `bogie.<nom>.section`. Le heurtoir arrête sans renvoyer.
+- **Une rame, une voie de mod, la trajectoire**, tranche 4 d'ADR-218 (amendement A215, schéma 18) : des bogies `driven` et
+  `vehicle.rail.traction` (force par essieu, vitesse maximale, marche arrière, frein, force de tenue) font tirer la rame
+  par ses bogies moteurs, les voitures attelées suivant leurs propres bogies ; `registerRailProvider` fournit des voies
+  qu'aucun bloc ne porte (pures, validées, une par section de 16 blocs tenue, aucun chunk chargé) ;
+  `registerRailListener` suit les sections entrées et quittées, les poses et les déraillements ; la trajectoire d'un
+  véhicule (ADR-212) longe la voie de bloc ou de mod qu'il suit ; l'overlay `rails` (31.4) la dessine avec chaque bogie.
 
 Vue solidaire, tranche 1 d'ADR-209 (amendement A118, CAP-80) :
 

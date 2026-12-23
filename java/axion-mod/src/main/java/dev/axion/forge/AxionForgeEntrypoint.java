@@ -436,6 +436,7 @@ public final class AxionForgeEntrypoint {
             // les tuiles passent d'abord, ce que ces corps occupent en tête.
             // ADR-174 D1 : l'isolement des écouteurs des mods.
             ContentListeners.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
+            dev.axion.world.RailProviders.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
             dev.axion.render.AddonReads.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
             dev.axion.render.AddonSinks.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
             assemblyRuntime = new AssemblyRuntime(
@@ -485,7 +486,8 @@ public final class AxionForgeEntrypoint {
                             (int) served.getInt("world.trajectory.requests_per_tick")),
                     runtime::degradationLevel,
                     unloaded,
-                    served.getBoolean("world.trajectory.allow_api")));
+                    served.getBoolean("world.trajectory.allow_api"),
+                    worldTileBridge::railPath));
             // C-38 : un corps naît sur des tuiles bâties et à jour, jamais au travers d'un sol encore en file.
             assemblyRuntime.groundReadyWhen(worldTileBridge::groundReady);
             runtime.setStateSink(assemblyRuntime);
