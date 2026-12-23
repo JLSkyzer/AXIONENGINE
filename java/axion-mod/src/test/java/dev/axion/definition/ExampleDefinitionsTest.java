@@ -331,6 +331,13 @@ class ExampleDefinitionsTest {
                 .getAsJsonObject();
         assertEquals(List.of("avant", "arriere"), Ballasts.names(racine));
         assertEquals(List.of("helice", "lacet"), Thrusters.names(racine));
+        // ADR-213 D5 : deux barres de plongée que le tangage braque, un gouvernail que la direction braque.
+        assertEquals(List.of("barre_babord", "barre_tribord", "gouvernail"), Foils.names(racine));
+        List<Foils.Foil> surfaces = Foils.of(racine);
+        assertEquals(Foils.CONTROL_PITCH, surfaces.get(0).control());
+        assertEquals(Foils.CONTROL_PITCH, surfaces.get(1).control());
+        assertEquals(Foils.CONTROL_COMMANDED, surfaces.get(2).control());
+        assertEquals("vehicle.steer", surfaces.get(2).source());
         assertTrue(Water.sealedSeats(racine)[0], "le siège du pilote est étanche");
         assertEquals(1, racine.getAsJsonObject("powertrain").getAsJsonArray("electric_motors").size());
         // À vide il flotte ; ballasts pleins, il pèse plus que l'eau que ses flotteurs déplacent.

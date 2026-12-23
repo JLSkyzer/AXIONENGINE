@@ -2,7 +2,8 @@
 
 Un petit sous-marin : une coque fermée, un kiosque, deux caisses de ballast — à l'avant et à l'arrière — que le pilote
 remplit et vide par deux axes de son siège, une hélice d'arbre que mène un moteur électrique (ADR-213 D4), un propulseur
-de lacet à l'eau que mène ``vehicle.steer``, et deux sièges étanches : sous l'eau, le pilote et son passager respirent. Rien n'y est un
+de lacet à l'eau que mène ``vehicle.steer``, deux barres de plongée à l'avant que mène le tangage et un gouvernail à
+l'arrière que mène la direction (ADR-213 D5 : la loi à incidence d'ADR-214, dans l'eau), et deux sièges étanches : sous l'eau, le pilote et son passager respirent. Rien n'y est un
 « sous-marin » pour le moteur : des flotteurs, des ballasts, des propulseurs et un siège, que toute assembly compose.
 
 Sa flottabilité : 8 800 kg à vide pour 10,76 m³ de flotteurs (coque et kiosque), il flotte, la coque presque toute dans
@@ -22,7 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import exemple_luge as luge  # noqa: E402  (le GLB à nodes vides et matériaux)
+import exemple_avion as avion  # noqa: E402  (le GLB à nodes vides, dont un tourné)
 import exemple_reducteur as base  # noqa: E402  (les boîtes)
 
 RACINE = Path(__file__).resolve().parents[2]
@@ -52,8 +53,17 @@ LACET = (0.0, 0.7, 2.3)
 SIEGE = (0.0, 0.45, -0.4)
 PASSAGER = (0.0, 0.45, 0.6)
 
+# Les surfaces portantes, dans l'eau : deux barres de plongée à plat, sorties de la coque à l'avant (+Y du node : leur
+# normale ; −Z : leur corde), et un gouvernail vertical derrière la coque, le +Y de son node tourné vers +X.
+BARRE_G = (-0.95, 0.7, -1.9)
+BARRE_D = (0.95, 0.7, -1.9)
+GOUVERNAIL = (0.0, 0.7, 2.95)
+GOUVERNAIL_ROTATION = avion.autour_de_z(-90.0)
+BARRE_DEMI = (0.45, 0.02, 0.25)
+GOUVERNAIL_DEMI = (0.4, 0.02, 0.3)
 
-class SousMarin(luge.Luge):
+
+class SousMarin(avion.Avion):
     """Le GLB du sous-marin."""
 
     materiaux = MATERIAUX
@@ -77,6 +87,9 @@ def modele():
     masque = boite(0.0, COQUE[1] + KIOSQUE[1] / 2, KIOSQUE_Z, KIOSQUE[0] / 2 - 0.05, KIOSQUE[1] / 2 - 0.02,
                    KIOSQUE[2] / 2 - 0.05)
     collider = boite(0.0, h, 0.0, l, h, lg)
+    # Les maillages des surfaces sont dans le repère de leur node.
+    barre = boite(0.0, 0.0, 0.0, *BARRE_DEMI)
+    gouvernail = boite(0.0, 0.0, 0.0, *GOUVERNAIL_DEMI)
 
     enfants = [
         glb.node("sous_marin_coque", mesh=glb.maillage("sous_marin_coque", coque, 0)),
@@ -94,6 +107,10 @@ def modele():
         glb.node("flotteur_kiosque", translation=(0.0, COQUE[1] + KIOSQUE[1] / 2, KIOSQUE_Z)),
     ]
     enfants += [glb.node(nom, translation=place) for nom, place in CAISSES]
+    for nom, point, rotation, maillage in (("barre_babord", BARRE_G, None, barre), ("barre_tribord", BARRE_D, None, barre),
+                                           ("gouvernail", GOUVERNAIL, GOUVERNAIL_ROTATION, gouvernail)):
+        vue = glb.node(nom + "_vue", mesh=glb.maillage(nom + "_vue", maillage, 2))
+        enfants.append(glb.node(nom, translation=point, rotation=rotation, enfants=[vue]))
     racine = glb.node("sous_marin", translation=(0.0, 0.0, 0.0), enfants=enfants)
     return glb.octets([glb.ordonner(racine)])
 
@@ -101,6 +118,13 @@ def modele():
 def axe(nom, haut, bas):
     return {"name": nom, "variable": "ballast_" + nom, "mode": "progressive", "rate": 0.25, "up": haut, "down": bas,
             "label": "axion.example.submarine." + nom}
+
+
+def barre(nom):
+    """Une barre de plongée : tout entière braquée (``effectiveness`` 1) par le tangage du pilote, nez en haut positif."""
+    return {"name": nom, "node": nom, "area": 0.5,
+            "foil": {"cl_alpha": 3.5, "stall_angle": 14.0, "cd0": 0.02, "induced_drag": 0.1},
+            "control": {"input": "pitch", "gain": 1.0, "rate": 60.0, "max_deflection": 20.0, "effectiveness": 1.0}}
 
 
 def definition():
@@ -138,6 +162,15 @@ def definition():
                  "command": {"source": "var.ballast_arriere"}},
             ],
         },
+        "aero": {"surfaces": [
+            barre("barre_babord"),
+            barre("barre_tribord"),
+            # Le gouvernail : la direction du pilote, par sa source ; positive à droite, il se braque de l'autre côté.
+            {"name": "gouvernail", "node": "gouvernail", "area": 0.5,
+             "foil": {"cl_alpha": 3.5, "stall_angle": 14.0, "cd0": 0.02, "induced_drag": 0.1},
+             "control": {"source": "vehicle.steer", "gain": -1.0, "rate": 60.0, "max_deflection": 25.0,
+                         "effectiveness": 1.0}},
+        ]},
         "propulsion": {"thrusters": [
             {"name": "helice", "node": "helice", "drive": "shaft", "axis": [0, 0, -1], "max_thrust": 4000.0,
              "max_torque": 300.0, "shaft_rpm": 1200.0, "reverse": 0.5, "medium": "water", "diameter": 0.9,
@@ -147,12 +180,20 @@ def definition():
         ]},
         "seats": [{"name": "pilote", "node": "siege", "role": "driver", "sealed": True,
                    "exit_offsets": [[0.0, 2.6, -0.4], [1.6, 1.0, 0.0]],
-                   "controls": ["throttle", "brake", "steer"],
+                   "controls": ["throttle", "brake", "steer", "pitch"],
                    "axes": [axe("avant", 1, 2), axe("arriere", 3, 4)]},
                   {"name": "passager", "node": "siege_passager", "role": "passenger", "sealed": True,
                    "exit_offsets": [[0.0, 2.6, 0.4], [-1.6, 1.0, 0.0]]}],
         "interaction": [{"node": "sous_marin", "action": "sit", "seat": "pilote"}],
-        "procedural": [],
+        # Le braquage tourne la vue de chaque surface autour de son envergure (+X du node), comme à l'avion d'exemple.
+        "procedural": [
+            {"node": "barre_babord_vue", "channel": "rotation", "axis": "x", "source": "surface.barre_babord.deflection",
+             "scale": 1.0},
+            {"node": "barre_tribord_vue", "channel": "rotation", "axis": "x", "source": "surface.barre_tribord.deflection",
+             "scale": 1.0},
+            {"node": "gouvernail_vue", "channel": "rotation", "axis": "x", "source": "surface.gouvernail.deflection",
+             "scale": 1.0},
+        ],
         "dashboard": {"gauges": [
             {"name": "profondeur", "kind": "text", "source": "body.depth", "unit": "m", "label": "axion.example.submarine.depth"},
             {"name": "avant", "kind": "bar", "source": "ballast.avant.level", "min": 0, "max": 1,
@@ -170,8 +211,6 @@ def main():
     MODELE.parent.mkdir(parents=True, exist_ok=True)
     MODELE.write_bytes(modele())
     racine = definition()
-    if not racine["procedural"]:
-        del racine["procedural"]
     DEFINITION.write_text(json.dumps(racine, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
                           newline="\n")
 

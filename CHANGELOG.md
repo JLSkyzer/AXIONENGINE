@@ -126,6 +126,12 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Le sous-marin d'exemple (`axion:example/submarine`) plonge et vire par des surfaces portantes dans l'eau : deux barres de
+  plongée à l'avant que le tangage braque, un gouvernail vertical à la poupe que la direction braque, trois pistes qui
+  les tournent. La loi à incidence d'ADR-214 lisait déjà le fluide qui couvre la surface ; quatre essais natifs jugent
+  sa portance dans l'eau (à 5 % de la formule, au rapport des densités à 10 %) et son décrochage (ADR-213 D5,
+  amendement A246). Le guide « Faire voler un engin » (FR et EN) a sa section sur l'eau.
+
 - L'habitacle : un joueur debout dans un véhicule fermé en est arrêté par les parois, le toit, le plancher et les vitres,
   et n'en sort que par une porte ouverte — un vantail est un corps que commande une variable. Assis (schéma 18),
   `seats[].exit_when { variable, min?, max?, message? }` ne laisse accepter la descente voulue que si la variable de

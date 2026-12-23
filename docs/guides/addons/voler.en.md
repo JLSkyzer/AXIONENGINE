@@ -207,3 +207,24 @@ what counts.
 The `axion:example/balloon` example is a hot-air balloon: climb into the basket with a right click, hold **W** to open
 the burner. It should leave the ground after about a dozen seconds (a calculation, not yet measured in game); let go, it cools and comes back down. Its definition and
 the script that generates its model (`tools/assets/exemple_montgolfiere.py`) are in the repository.
+
+## 9. In water: rudder and dive planes
+
+The surface law does not change in water: the flow is the point's velocity relative to the **medium** that covers it, and
+the density is that medium's. A surface below the water therefore lifts with `ρ = 1000 kg/m³` instead of 1.225: at
+equal incidence, eight hundred times as much. Nothing more to declare: a rudder, a dive plane, a keel fin, a hydrofoil are
+`aero.surfaces[]` like a wing.
+
+- **A rudder** is a vertical surface (its node rotated −90° about Z: the normal points to the boat's right) at the
+  stern, deflected by `"control": { "source": "vehicle.steer", "gain": -1, ... }` or by `"input": "yaw"`. A positive
+  deflection lifts toward the normal, so it pushes the stern toward the normal's side and turns the boat the other
+  way; `gain` −1 makes the boat turn right when the steering is positive (right).
+- **A dive plane** is a horizontal surface, at the bow (gain +1) or at the stern (gain −1), deflected by
+  `"input": "pitch"`: pulling the stick back raises the nose.
+- In air they lift with the density of air; a surface that leaves the water therefore loses its lift as it emerges (the
+  medium is judged at the surface's point).
+- The stall (`stall_angle`) is the same; a hull that drifts sideways at 1 m/s stalls its rudder.
+
+The `axion:example/submarine` example carries two dive planes at the bow (pitch) and a rudder at the stern (steering),
+drawn by `surface.<name>.deflection` tracks; the `axion:example/canoe` example steers its thrust instead of carrying a
+rudder (see [Thrusters](vehicule.md#thrusters)).

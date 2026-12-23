@@ -21,7 +21,7 @@ lire le reste de la documentation sans te perdre.
 | [7. Régler un véhicule](regler.md) | Changer le moteur, les freins ou le poids d'un seul véhicule, comme un kit d'amélioration | 15 min |
 | [8. Caméras et tableau de bord](cameras.md) | Les vues du véhicule, une caméra posée dans Blender, des jauges, un cadran dessiné en Java | 20 min |
 | [9. Attaches](attaches.md) | Les sockets de ton modèle : où il s'attelle, se remorque, s'ancre | 15 min |
-| [Faire voler un engin](voler.md) | Surfaces portantes, profils, décrochage, ailerons, profondeur et dérive | 20 min |
+| [Faire voler un engin](voler.md) | Surfaces portantes, profils, décrochage, ailerons, profondeur et dérive, safran et barres de plongée | 20 min |
 | [Les modèles 3D](../ASSETS.md) | Les formats lus, ce qu'ils ne transportent pas, comment préparer un modèle | à consulter |
 | [L'API Java](../API.md) | Agir sur les véhicules depuis ton mod, et la liste des types | à consulter |
 | [Glossaire](glossaire.md) | Les mots d'AXION, expliqués simplement | à garder sous la main |

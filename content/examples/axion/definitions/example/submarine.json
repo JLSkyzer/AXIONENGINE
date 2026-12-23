@@ -149,6 +149,64 @@
       }
     ]
   },
+  "aero": {
+    "surfaces": [
+      {
+        "name": "barre_babord",
+        "node": "barre_babord",
+        "area": 0.5,
+        "foil": {
+          "cl_alpha": 3.5,
+          "stall_angle": 14.0,
+          "cd0": 0.02,
+          "induced_drag": 0.1
+        },
+        "control": {
+          "input": "pitch",
+          "gain": 1.0,
+          "rate": 60.0,
+          "max_deflection": 20.0,
+          "effectiveness": 1.0
+        }
+      },
+      {
+        "name": "barre_tribord",
+        "node": "barre_tribord",
+        "area": 0.5,
+        "foil": {
+          "cl_alpha": 3.5,
+          "stall_angle": 14.0,
+          "cd0": 0.02,
+          "induced_drag": 0.1
+        },
+        "control": {
+          "input": "pitch",
+          "gain": 1.0,
+          "rate": 60.0,
+          "max_deflection": 20.0,
+          "effectiveness": 1.0
+        }
+      },
+      {
+        "name": "gouvernail",
+        "node": "gouvernail",
+        "area": 0.5,
+        "foil": {
+          "cl_alpha": 3.5,
+          "stall_angle": 14.0,
+          "cd0": 0.02,
+          "induced_drag": 0.1
+        },
+        "control": {
+          "source": "vehicle.steer",
+          "gain": -1.0,
+          "rate": 60.0,
+          "max_deflection": 25.0,
+          "effectiveness": 1.0
+        }
+      }
+    ]
+  },
   "propulsion": {
     "thrusters": [
       {
@@ -209,7 +267,8 @@
       "controls": [
         "throttle",
         "brake",
-        "steer"
+        "steer",
+        "pitch"
       ],
       "axes": [
         {
@@ -256,6 +315,29 @@
       "node": "sous_marin",
       "action": "sit",
       "seat": "pilote"
+    }
+  ],
+  "procedural": [
+    {
+      "node": "barre_babord_vue",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "surface.barre_babord.deflection",
+      "scale": 1.0
+    },
+    {
+      "node": "barre_tribord_vue",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "surface.barre_tribord.deflection",
+      "scale": 1.0
+    },
+    {
+      "node": "gouvernail_vue",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "surface.gouvernail.deflection",
+      "scale": 1.0
     }
   ],
   "dashboard": {

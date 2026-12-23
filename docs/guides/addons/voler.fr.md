@@ -207,3 +207,24 @@ flottaison de la coque qui compte.
 L'exemple `axion:example/balloon` est une montgolfière : monte dans la nacelle par un clic droit, tiens **W** pour
 ouvrir le brûleur. Elle devrait quitter le sol au bout d'une douzaine de secondes (un calcul, pas encore une mesure en jeu) ; relâche, elle refroidit et redescend.
 Sa definition et le script qui génère son modèle (`tools/assets/exemple_montgolfiere.py`) sont dans le dépôt.
+
+## 9. Dans l'eau : safran et barres de plongée
+
+La loi de la surface ne change pas dans l'eau : l'écoulement est la vitesse du point relative au **milieu** qui le couvre,
+et la masse volumique est celle de ce milieu. Une surface sous la surface de l'eau porte donc avec `ρ = 1000 kg/m³` au
+lieu de 1,225 : à incidence égale, huit cents fois plus. Rien de plus à déclarer : un safran, une barre de plongée, une
+dérive de quille, un hydroptère sont des `aero.surfaces[]` comme une aile.
+
+- **Un safran** est une surface verticale (son node tourné de −90° autour de Z : la normale vers la droite du bateau) à
+  la poupe, braquée par `"control": { "source": "vehicle.steer", "gain": -1, ... }` ou par `"input": "yaw"`. Un
+  braquage positif porte vers la normale, donc pousse la poupe du côté de la normale et vire le bateau de l'autre ; le
+  `gain` de −1 fait qu'à droite (direction positive), le bateau vire à droite.
+- **Une barre de plongée** est une surface horizontale, à l'étrave (gain +1) ou à la poupe (gain −1), braquée par
+  `"input": "pitch"` : tirer le manche lève le nez.
+- Hors de l'eau, dans l'air, elles portent avec la masse volumique de l'air ; une surface qui sort de l'eau perd donc sa
+  portance au moment où elle l'émerge (le milieu se juge au point de la surface).
+- Le décrochage (`stall_angle`) y est le même ; une coque qui dérive de côté à 1 m/s décroche son safran.
+
+Le sous-marin d'exemple `axion:example/submarine` porte deux barres de plongée à l'avant (tangage) et un gouvernail à la
+poupe (direction), dessinés par des pistes `surface.<nom>.deflection` ; le canot `axion:example/canoe` oriente sa
+poussée plutôt que de porter un safran (voir [Les propulseurs](vehicule.md#les-propulseurs)).
