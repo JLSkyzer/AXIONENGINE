@@ -16,6 +16,9 @@ Definition of Done (PARTIE 37.3).
   engin » §14 « Ce que des vols d'essai ont montré » (FR et EN) ; phrases anglaises de `Launch`, `Release` et
   `ThrusterIngestListener` dans la référence de l'API. L'exemple `axion:example/helicopter` porte à vingt-six les
   exemples embarqués (R-1790, `validateJar`).
+  Trois films en 60 Hz (ADR-214 « Films ») : l'avion léger et l'hélicoptère léger décollent, volent et se posent ; l'avion
+  de 20 t décolle et vole jusqu'à 41 m puis perd le contrôle en roulis (pilote au clavier, sans manette analogique ni trim :
+  trois tentatives, film non refait).
 - `world.trajectory.pending_per_dimension` (16 par défaut, mesuré) borne les chunks de la trajectoire demandés et pas
   encore là, les plus proches gardés (ADR-212, amendement A184) : Minecraft génère au même rang tout ce qui est demandé au
   même niveau de ticket. Mesuré sur le mini PC, un véhicule lancé d'un coup à 40 m/s vers un terrain jamais généré ne

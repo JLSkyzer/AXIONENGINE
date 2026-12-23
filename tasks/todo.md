@@ -4786,8 +4786,13 @@ les commits cités sont ceux de `master`.
       sans film, overlay ni mesure ; valeurs par défaut de départ non mesurées
     · tranche 8 (larguer et lancer : A188, R-1009, T-1033, opcode 75, ABI 74, état 15) livrée le 2026-12-23, sans film ni essai
       à deux clients ; marge, ticks dégagés et durée de départ non mesurés
-    · tranche 9 (clôture : vols d'essai, coûts mesurés, grille D7, guide §13, mutations) livrée le 2026-12-23
-    · [ ] reste : les films de l'avion léger, de l'avion de 20 t et de l'hélicoptère léger (en cours) ; non faits : film de décrochage, dirigeable d'exemple, overlay `forces`, `aero` hors véhicule (D4), manette analogique et trim au clavier (manque au moteur)
+    · tranche 9 (clôture : vols d'essai, coûts mesurés, grille D7, guide §14, mutations) livrée le 2026-12-23
+    · films rendus le 2026-12-23 (`C:\Users\killi\Videos\AxionEngine\`, voir ADR-214 « Films ») : l'avion léger décolle, vole et se
+      pose ; l'hélicoptère léger décolle, stationne, avance et se pose ; l'avion de 20 t décolle et vole jusqu'à 41 m puis
+      **perd le contrôle en roulis** (trois tentatives, règle atteinte : cause retenue non prouvée, pilote au clavier sans
+      manette analogique ni trim)
+    · [ ] reste : refaire le film de l'avion de 20 t quand le moteur aura une manette analogique et un trim au clavier (ou qu'un pilote à
+      commande analogique existera) ; non faits : film de décrochage, dirigeable d'exemple, overlay `forces`, `aero` hors véhicule (D4), manette analogique et trim au clavier (manque au moteur)
     · [ ] non faits : les films des tranches 1 et 2 ; aucun essai à client
   - [x] 8. deux-roues (CAP-19) — clos le 2026-12-17, avec un défaut ouvert
     · [ADR-215](../docs/decisions/ADR-215.md), quatre tranches et grille D7 (`645807c0`, `b977b995`, `6db09de6`) ; forces
