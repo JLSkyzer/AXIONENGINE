@@ -162,6 +162,88 @@ pub mod opcode {
     /// La commande de chaque surface mobile d'une assembly ([`super::SetMovingSurfaces`], puis `count × f32`). CAP-78,
     /// ADR-216 D6.
     pub const SET_MOVING_SURFACES: u32 = 63;
+    /// La commande d'un marcheur : avance et virage, pas de côté, hauteur du corps, allure imposée et pied imposé de chaque patte
+    /// ([`super::SetLegCommand`], puis `count` [`super::LegFootOrder`]). ADR-219 D3, D9, CAP-64.
+    pub const SET_LEG_COMMAND: u32 = 91;
+}
+
+/// En-tête de `SET_LEG_COMMAND` (ADR-219 D3, D9) : 32 octets, puis `count` [`LegFootOrder`].
+///
+/// Ce que les sources `legs.command` et un contrôleur disent d'un marcheur, en plus de l'accélérateur et de la direction
+/// du conducteur : `strafe` et `height` dans [-1, 1] (une valeur non finie compte pour zéro, une valeur hors bornes y est
+/// ramenée), `forward` et `turn` qui remplacent `throttle − brake` et `steer` du conducteur quand `flags` les porte (un
+/// marcheur se mène alors sans siège), `gait` le rang d'une allure à tenir ou -1 pour que le moteur la choisisse, et un point d'appui imposé à
+/// chaque patte nommée. La commande **remplace** celle d'avant : une patte qu'aucune entrée ne nomme est libre. Elle vaut
+/// jusqu'à la suivante ; Java ne l'envoie que lorsqu'elle change, et après la création d'un corps. `count` ne dépasse
+/// pas [`MAX_LEG_FOOT_ORDERS`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetLegCommand {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Le pas de côté voulu, dans [-1, 1] ; positif vers la droite du marcheur.
+    pub strafe: f32,
+    /// La hauteur du corps voulue, dans [-1, 1], de `-height_range` à `+height_range`.
+    pub height: f32,
+    /// L'avance voulue, dans [-1, 1], quand [`leg_command_flags::FORWARD`] est levé ; sinon sans effet.
+    pub forward: f32,
+    /// Le virage voulu, dans [-1, 1], positif à droite, quand [`leg_command_flags::TURN`] est levé ; sinon sans effet.
+    pub turn: f32,
+    /// Le rang de l'allure à tenir, ou -1 : le moteur la choisit à la vitesse demandée.
+    pub gait: i16,
+    /// Nombre d'entrées qui suivent.
+    pub count: u16,
+    /// Drapeaux de [`leg_command_flags`].
+    pub flags: u32,
+}
+
+impl SetLegCommand {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 32;
+}
+
+/// Ce que porte l'en-tête de [`SetLegCommand`], champ `flags`.
+pub mod leg_command_flags {
+    /// `forward` remplace l'accélérateur et le frein du conducteur.
+    pub const FORWARD: u32 = 1 << 0;
+    /// `turn` remplace la direction du conducteur.
+    pub const TURN: u32 = 1 << 1;
+    /// Les drapeaux connus.
+    pub const ALL: u32 = FORWARD | TURN;
+}
+
+/// Le plus d'entrées d'un `SET_LEG_COMMAND` : les trente-deux pattes d'un marcheur (ADR-219 D1). Un flux qui en annonce
+/// plus est refusé, avant toute allocation (R-901).
+pub const MAX_LEG_FOOT_ORDERS: u16 = 32;
+
+/// Ce que dit une entrée de [`SetLegCommand`], champ `flags`.
+pub mod leg_foot_flags {
+    /// Le prochain appui de la patte est `point`.
+    pub const TARGET: u16 = 1 << 0;
+    /// Les drapeaux connus.
+    pub const ALL: u16 = TARGET;
+}
+
+/// Le pied imposé d'une patte (ADR-219 D9) : 32 octets, alignement 8. `point` est en coordonnées du monde, en blocs
+/// (`f64`, comme toute position de commande : le natif le ramène à son repère local, qu'un rebasage déplace) ; le natif en
+/// cherche le sol d'un rayon (un point en l'air est visé tel quel), et le refuse s'il n'est pas fini. Le pied s'y rend dès
+/// qu'il est posé, hors du cycle de l'allure, puis y reste tant que la commande y est.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LegFootOrder {
+    /// Rang de la patte dans `legs.list`.
+    pub leg: u16,
+    /// Voir [`leg_foot_flags`] ; un bit inconnu est ignoré.
+    pub flags: u16,
+    /// Quatre octets réservés, à zéro.
+    pub reserved: u32,
+    /// Le point d'appui voulu, en coordonnées du monde.
+    pub point: [f64; 3],
+}
+
+impl LegFootOrder {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 32;
 }
 
 /// En-tête de `SET_MOVING_SURFACES` (ADR-216 D6) : 12 octets, puis `count` commandes en `f32`.
@@ -851,7 +933,7 @@ impl SetVehicleInput {
     pub const BYTES: usize = 48;
 }
 
-/// En-tête de `SET_PARAMETERS` (ADR-167 D6) : 240 octets, puis `gear_count` rapports en `f32`.
+/// En-tête de `SET_PARAMETERS` (ADR-167 D6) : 248 octets, puis `gear_count` rapports en `f32`.
 ///
 /// Chaque champ porte la **valeur effective** d'un paramètre, dans l'unité de la definition, ou **NaN** pour garder
 /// la base : une assembly sans masse déclarée, un véhicule sans moteur, une assembly qui n'est pas un véhicule. Les
@@ -907,6 +989,11 @@ pub struct SetParameters {
     pub balance_assist: f32,
     /// `balance.max_torque`, le couple le plus fort de l'équilibre, en N·m (ADR-215 D7). NaN garde la fiche.
     pub balance_max_torque: f32,
+    /// `legs.max_force`, la plus forte force qu'un pied exerce, soutien et poussée, en newtons (ADR-219 D9). NaN garde la
+    /// fiche : aucune borne.
+    pub legs_max_force: f32,
+    /// `legs.speed_scale`, le facteur de la vitesse voulue d'un marcheur (ADR-219 D9). NaN garde la fiche, 1.
+    pub legs_speed_scale: f32,
     /// Nombre de rapports qui suivent : celui de la table de la definition, ou 0.
     pub gear_count: u16,
     /// Réservé, à zéro.
@@ -915,11 +1002,11 @@ pub struct SetParameters {
 
 impl SetParameters {
     /// Taille de l'en-tête sur la frontière, en octets : 168, puis la poussée de 16 propulseurs (ADR-204 D2), puis
-    /// l'équilibre (ADR-215 D7).
-    pub const BYTES: usize = 240;
+    /// l'équilibre (ADR-215 D7), puis la force et l'échelle de vitesse des pattes (ADR-219 D9).
+    pub const BYTES: usize = 248;
 
     /// Rang, dans l'en-tête, du nombre de rapports (`u16`).
-    pub const GEAR_COUNT_OFFSET: usize = 236;
+    pub const GEAR_COUNT_OFFSET: usize = 244;
 }
 
 /// En-tête de `SET_WHEEL_TORQUES` (R-1082, ADR-167 D9) : 12 octets, puis `count` couples en `f32`.
@@ -2489,7 +2576,9 @@ mod tests {
         assert_eq!(offset_of!(SetParameters, thruster_max_thrust), 164);
         assert_eq!(offset_of!(SetParameters, balance_assist), 228);
         assert_eq!(offset_of!(SetParameters, balance_max_torque), 232);
-        assert_eq!(offset_of!(SetParameters, gear_count), 236);
+        assert_eq!(offset_of!(SetParameters, legs_max_force), 236);
+        assert_eq!(offset_of!(SetParameters, legs_speed_scale), 240);
+        assert_eq!(offset_of!(SetParameters, gear_count), 244);
         assert_eq!(opcode::SET_THRUSTERS, 35);
         assert_eq!(opcode::SET_SURFACES, 59);
         assert_eq!(size_of::<SetSurfaces>(), SetSurfaces::BYTES);
@@ -2596,6 +2685,25 @@ mod tests {
         assert_eq!(offset_of!(BodyForce, torque), 28);
         assert_eq!(ROOT_BODY, u16::MAX);
         assert_eq!(MAX_BODY_FORCES, 64);
+    }
+
+    #[test]
+    fn adr219_set_leg_command_disposition_figee() {
+        assert_eq!(opcode::SET_LEG_COMMAND, 91);
+        assert_eq!(size_of::<SetLegCommand>(), SetLegCommand::BYTES);
+        assert_eq!(align_of::<SetLegCommand>(), 4);
+        assert_eq!(offset_of!(SetLegCommand, strafe), 8);
+        assert_eq!(offset_of!(SetLegCommand, height), 12);
+        assert_eq!(offset_of!(SetLegCommand, forward), 16);
+        assert_eq!(offset_of!(SetLegCommand, turn), 20);
+        assert_eq!(offset_of!(SetLegCommand, gait), 24);
+        assert_eq!(offset_of!(SetLegCommand, count), 26);
+        assert_eq!(offset_of!(SetLegCommand, flags), 28);
+        assert_eq!(size_of::<LegFootOrder>(), LegFootOrder::BYTES);
+        assert_eq!(offset_of!(LegFootOrder, point), 8);
+        assert_eq!(align_of::<LegFootOrder>(), 8);
+        assert_eq!(leg_foot_flags::ALL, 1);
+        assert_eq!(MAX_LEG_FOOT_ORDERS, 32);
     }
 
     #[test]

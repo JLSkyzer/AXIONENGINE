@@ -58,6 +58,11 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 68 depuis la tranche 6 des marcheurs (ADR-219, CAP-64) : opcode `SET_LEG_COMMAND` (91, en-tête de 32 octets — avance et virage compris — puis 32
+/// par patte imposée, en `f64` monde), `SetParameters` de 248 octets (`legs_max_force`, `legs_speed_scale`), `DEFN` 12 (l'en-tête des pattes
+/// passe à 48 octets : drapeaux d'attitude et de relèvement, hauteur, force, échelle de vitesse, réserve et consommation),
+/// `SIM_OUT` schéma 19 (`LegReport` de 144 octets : phase, allure, cible et charge de chaque patte), bloc d'état natif
+/// version 13 (la commande du marcheur et le pas imposé de chaque patte : 56 octets par marcheur, 88 par patte).
 /// 67 depuis les surfaces mobiles (ADR-216 D5, D6, CAP-78), réunies après l'air (66) : opcode `SET_MOVING_SURFACES`
 /// (63, en-tête de 12 octets puis une commande `f32` par surface) ; `DEFN` 11 prolongé (drapeau `MOVING_SURFACES`, bit 3 :
 /// une section de 4 + 24 octets par surface après la section chenilles, à la fin) ; bloc d'état natif 12 prolongé
@@ -160,7 +165,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 67;
+pub const AXION_ABI_VERSION: u32 = 68;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

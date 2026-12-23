@@ -95,9 +95,9 @@ pub use sim::{
 pub use terrain::TerrainColumn;
 pub use world::state;
 pub use world::vehicles::{
-    BalanceTelemetry, EnvelopeMount, FootState, LegMount, LegsError, LegsTelemetry, RoadWheel,
-    Roller, SurfaceMount, ThrusterMount, TrackError, TrackSpec, TrackState, TrackSteering,
-    TrackSteeringMode, VehicleTelemetry, WheelMount, WheelState, MAX_ROAD_WHEELS,
+    BalanceTelemetry, EnvelopeMount, FootState, LegCommand, LegMount, LegsError, LegsTelemetry,
+    RoadWheel, Roller, SurfaceMount, ThrusterMount, TrackError, TrackSpec, TrackState,
+    TrackSteering, TrackSteeringMode, VehicleTelemetry, WheelMount, WheelState, MAX_ROAD_WHEELS,
     MAX_SAMPLES_PER_GAP, MAX_TRACKS,
 };
 pub use world::{

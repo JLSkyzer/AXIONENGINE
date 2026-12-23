@@ -1521,7 +1521,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             AxionEntity entity = leg.handleGeneration() == GENERATION ? ledger.entity(leg.handleIndex()) : null;
             if (entity != null && leg.index() < dev.axion.net.LegsMessage.MAX_LEGS) {
                 walkers.computeIfAbsent(entity, key -> new ArrayList<>())
-                        .add(new dev.axion.net.LegsMessage.Leg(leg.index(), leg.flags(), leg.points()));
+                        .add(new dev.axion.net.LegsMessage.Leg(leg.index(), leg.flags(), leg.phase(), leg.gait(),
+                                leg.points()));
             }
         }
         walkers.forEach(AxionEntity::setLegStates);

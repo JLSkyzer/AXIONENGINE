@@ -1057,7 +1057,7 @@ class SimCommandStreamTest {
 
     @Test
     void encodeLesParametresDUneInstance() throws IOException {
-        // ADR-167 D6, ADR-182 D4 et F, ADR-188 D5, ADR-204 D2, ADR-215 D7 : SetParameters, 240 octets — handle, cinquante-sept f32,
+        // ADR-167 D6, ADR-182 D4 et F, ADR-188 D5, ADR-204 D2, ADR-215 D7 : SetParameters, 248 octets — handle, cinquante-neuf f32,
         // nombre de rapports — puis les rapports.
         float[] valeurs = new float[SimCommandStream.PARAMETER_FIELDS.size()];
         java.util.Arrays.fill(valeurs, Float.NaN);
@@ -1065,18 +1065,18 @@ class SimCommandStreamTest {
         valeurs[1] = 390f;
         byte[] bytes = new SimCommandStream().setParameters(7, 3, valeurs, new float[] {-3.2f, 0f, 3.5f})
                 .removeAssembly(9, 1).toBytes();
-        assertEquals(8 + (8 + 256) + (8 + 8), bytes.length, "252 octets de payload, complétés à 256");
+        assertEquals(8 + (8 + 264) + (8 + 8), bytes.length, "260 octets de payload, complétés à 264");
         ByteBuffer b = wrap(bytes);
         assertEquals(SimCommandStream.OP_SET_PARAMETERS, b.getInt(8), "opcode");
-        assertEquals(240 + 3 * 4, b.getInt(12), "payload_len, rapports compris");
+        assertEquals(248 + 3 * 4, b.getInt(12), "payload_len, rapports compris");
         assertEquals(7, b.getInt(16), "handle.index");
         assertEquals(1100f, b.getFloat(24), "mass");
         assertEquals(390f, b.getFloat(28), "torque");
         assertTrue(Float.isNaN(b.getFloat(32)), "max_rpm : la base");
-        assertEquals(3, b.getShort(16 + 236), "gear_count");
-        assertEquals(-3.2f, b.getFloat(16 + 240), "premier rapport");
-        assertEquals(3.5f, b.getFloat(16 + 248), "dernier rapport");
-        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 256), "commande suivante, alignée");
+        assertEquals(3, b.getShort(16 + 244), "gear_count");
+        assertEquals(-3.2f, b.getFloat(16 + 248), "premier rapport");
+        assertEquals(3.5f, b.getFloat(16 + 256), "dernier rapport");
+        assertEquals(SimCommandStream.OP_REMOVE_ASSEMBLY, b.getInt(8 + 8 + 264), "commande suivante, alignée");
         assertThrows(IllegalArgumentException.class,
                 () -> new SimCommandStream().setParameters(7, 3, new float[3], new float[0]));
 
@@ -1096,7 +1096,7 @@ class SimCommandStreamTest {
         }
         assertEquals(java.util.List.of("mass", "torque", "max_rpm", "final_drive", "shift_time", "brake_front",
                 "brake_rear", "handbrake", "grip", "stiffness", "damping", "max_angle", "drag", "downforce_front",
-                "downforce_rear", "balance_assist", "balance_max_torque"), champs);
+                "downforce_rear", "balance_assist", "balance_max_torque", "legs_max_force", "legs_speed_scale"), champs);
         assertTrue(struct.group(1).contains("pub motor_torque: [f32; 4],"), "puis le couple des quatre moteurs");
         assertTrue(struct.group(1).contains("pub motor_regen: [f32; 4],"), "puis leur récupération");
         assertTrue(struct.group(1).contains("pub coupling_ratio: [f32; super::joints::MAX_COUPLINGS],"),
@@ -1112,8 +1112,52 @@ class SimCommandStreamTest {
                 "coupling#13", "coupling#14", "coupling#15", "thruster#0", "thruster#1", "thruster#2", "thruster#3",
                 "thruster#4", "thruster#5", "thruster#6", "thruster#7", "thruster#8", "thruster#9", "thruster#10",
                 "thruster#11", "thruster#12", "thruster#13", "thruster#14", "thruster#15", "balance.assist",
-                "balance.max_torque"), SimCommandStream.PARAMETER_FIELDS,
+                "balance.max_torque", "legs.max_force", "legs.speed_scale"), SimCommandStream.PARAMETER_FIELDS,
                 "un paramètre par champ, dans le même ordre ; les moteurs, les couplages et les propulseurs par leur rang");
+    }
+
+    @Test
+    void encodeLaCommandeDUnMarcheur() throws IOException {
+        // ADR-219 D3, D9 : SetLegCommand, 32 octets — handle, pas de côté, hauteur, avance, virage, allure (i16), nombre, drapeaux — puis un pied
+        // imposé de 32 octets : patte, drapeaux, 4 octets à 0, le point en f64.
+        byte[] bytes = new SimCommandStream().setLegCommand(7, 3, 0.75f, null, 0.5f, -0.25f,
+                SimCommandStream.LEG_GAIT_AUTO,
+                java.util.List.of(new SimCommandStream.LegFoot(2, 10.5, 64.0, -3.25))).toBytes();
+        assertEquals(8 + 8 + 64, bytes.length, "64 octets de payload");
+        ByteBuffer b = wrap(bytes);
+        assertEquals(SimCommandStream.OP_SET_LEG_COMMAND, b.getInt(8), "opcode");
+        assertEquals(64, b.getInt(12), "payload_len");
+        assertEquals(7, b.getInt(16), "handle.index");
+        assertEquals(3, b.getInt(20), "handle.generation");
+        assertEquals(0.5f, b.getFloat(24), "strafe");
+        assertEquals(-0.25f, b.getFloat(28), "height");
+        assertEquals(0.75f, b.getFloat(32), "avance");
+        assertEquals(0f, b.getFloat(36), "virage absent");
+        assertEquals(-1, b.getShort(40), "allure : le moteur choisit");
+        assertEquals(1, b.getShort(42), "un pied");
+        assertEquals(SimCommandStream.LEG_COMMAND_FORWARD, b.getInt(44), "drapeaux : l'avance seule");
+        assertEquals(2, b.getShort(48), "patte");
+        assertEquals(SimCommandStream.LEG_FOOT_TARGET, b.getShort(50), "drapeaux du pied");
+        assertEquals(10.5, b.getDouble(56), "x du point");
+        assertEquals(64.0, b.getDouble(64), "y du point");
+        assertEquals(-3.25, b.getDouble(72), "z du point");
+        assertThrows(IllegalArgumentException.class, () -> new SimCommandStream().setLegCommand(1, 1, null, null, 0f,
+                0f, -2, java.util.List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new SimCommandStream().setLegCommand(1, 1, null, null, 0f,
+                0f, 0,
+                java.util.Collections.nCopies(SimCommandStream.MAX_LEG_FOOT_ORDERS + 1,
+                        new SimCommandStream.LegFoot(0, 0, 0, 0))));
+
+        String rust = Files.readString(Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm",
+                "commands.rs"), StandardCharsets.UTF_8);
+        assertTrue(rust.contains("pub const SET_LEG_COMMAND: u32 = " + SimCommandStream.OP_SET_LEG_COMMAND + ";"));
+        assertTrue(rust.contains("pub const MAX_LEG_FOOT_ORDERS: u16 = " + SimCommandStream.MAX_LEG_FOOT_ORDERS + ";"));
+        Matcher tete = Pattern.compile("impl SetLegCommand \\{[^}]*?pub const BYTES: usize = (\\d+);").matcher(rust);
+        assertTrue(tete.find(), "SetLegCommand::BYTES dans commands.rs");
+        assertEquals(Integer.parseInt(tete.group(1)), SimCommandStream.SET_LEG_COMMAND_BYTES);
+        Matcher pied = Pattern.compile("impl LegFootOrder \\{[^}]*?pub const BYTES: usize = (\\d+);").matcher(rust);
+        assertTrue(pied.find(), "LegFootOrder::BYTES dans commands.rs");
+        assertEquals(Integer.parseInt(pied.group(1)), SimCommandStream.LEG_FOOT_ORDER_BYTES);
     }
 
     @Test

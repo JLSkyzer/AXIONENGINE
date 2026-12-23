@@ -84,8 +84,23 @@ public interface Parameters {
      */
     String BALANCE_ASSIST = "balance.assist";
 
-    /** Le couple le plus fort de l'équilibre d'un deux-roues (ADR-215 D7), en N·m. Seulement avec {@code vehicle.balance}. */
+    /**
+     * Le couple le plus fort de l'équilibre d'un deux-roues (ADR-215 D7) ou d'un marcheur (ADR-219 D4), en N·m.
+     * Seulement avec {@code vehicle.balance} ou {@code vehicle.legs.balance}.
+     */
     String BALANCE_MAX_TORQUE = "balance.max_torque";
+
+    /**
+     * La force la plus forte qu'un pied exerce, soutien et poussée (ADR-219 D9), en newtons ; 0 : aucune borne. Seulement
+     * pour une definition qui déclare {@code vehicle.legs}.
+     */
+    String LEGS_MAX_FORCE = "legs.max_force";
+
+    /**
+     * Le facteur de la vitesse que demande un marcheur (ADR-219 D9), dans ]0 ; 100] : 1 à la fiche. Seulement pour une
+     * definition qui déclare {@code vehicle.legs}.
+     */
+    String LEGS_SPEED_SCALE = "legs.speed_scale";
 
     /**
      * La traînée dans l'eau de côté, sur l'axe x du corps (ADR-213 D2), une surface {@code Cd·A} en m², de 0 à 10⁴.

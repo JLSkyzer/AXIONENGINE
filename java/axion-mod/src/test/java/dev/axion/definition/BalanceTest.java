@@ -88,8 +88,8 @@ class BalanceTest {
     @Test
     @DisplayName("ADR-215 : depuis le DEFN 9, l'en-tête le dit au rang 174, l'enregistrement de 32 octets termine la section")
     void section() throws DefinitionException {
-        assertEquals(11, DefinitionEncoder.VERSION, "11 depuis les profils des surfaces (ADR-214) et les surfaces mobiles"
-                + " (ADR-216), 10 depuis les chenilles, les rails et les pattes");
+        assertEquals(12, DefinitionEncoder.VERSION, "12 depuis la commande et l'énergie des pattes (ADR-219 tranche 6), 11"
+                + " depuis les profils des surfaces (ADR-214) et les surfaces mobiles (ADR-216), 10 depuis les chenilles, les rails et les pattes");
         assertEquals(32, VehicleSpec.BALANCE_BYTES);
         Definition sans = lire(moto(16, ROUES));
         Definition avec = lire(moto(16, ROUES + ", "
@@ -129,14 +129,17 @@ class BalanceTest {
         assertEquals(3000, couple.base());
         assertTrue(couple.limit().contains(0) && couple.limit().contains(1e6));
         assertEquals("axion.parameter.balance.assist", Parameters.translationKey(Parameters.BALANCE_ASSIST));
-        // Ils partent aux deux derniers champs de l'en-tête de SET_PARAMETERS, aux offsets 228 et 232 du natif.
+        // Ils partent aux champs de l'en-tête de SET_PARAMETERS, aux offsets 228 et 232 du natif, que suivent les deux
+        // réglages des pattes (ADR-219, tranche 6) : aux offsets 236 et 240.
         AssemblyParameters parametres = new AssemblyParameters(table);
         float[] champs = parametres.fields(SimCommandStream.PARAMETER_FIELDS);
-        int dernier = SimCommandStream.PARAMETER_FIELDS.size() - 1;
+        int dernier = SimCommandStream.PARAMETER_FIELDS.size() - 3;
         assertEquals(Parameters.BALANCE_MAX_TORQUE, SimCommandStream.PARAMETER_FIELDS.get(dernier));
+        assertEquals(Parameters.LEGS_MAX_FORCE, SimCommandStream.PARAMETER_FIELDS.get(dernier + 1));
+        assertEquals(Parameters.LEGS_SPEED_SCALE, SimCommandStream.PARAMETER_FIELDS.get(dernier + 2));
         assertEquals(3000f, champs[dernier]);
         assertEquals(1f, champs[dernier - 1]);
-        assertEquals(240, SimCommandStream.SET_PARAMETERS_BYTES);
+        assertEquals(248, SimCommandStream.SET_PARAMETERS_BYTES);
         assertEquals(SimCommandStream.SET_PARAMETERS_BYTES, 8 + 4 * SimCommandStream.PARAMETER_FIELDS.size() + 4,
                 "le handle, les champs, le nombre de rapports et son réservé");
         // Sans équilibre, ni l'un ni l'autre.

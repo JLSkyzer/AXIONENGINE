@@ -11,12 +11,13 @@ use crate::body::BodyId;
 use crate::world::state::{FootSnapshot, LegsSnapshot};
 use ax_math::{Mat3, Quat, Vec3};
 use ax_model::dm::handle::Handle;
-use ax_model::dm::vehicle::{GaitDesc, LegsDesc, VehicleInput, MAX_GAITS, MAX_LEGS};
+use ax_model::dm::vehicle::{GaitDesc, LegsDesc, VehicleInput, MAX_GAITS, MAX_LEGS, NO_STORE};
 use ax_vehicle::balance;
 use ax_vehicle::legs::{
-    accept_foothold, advance_phase, chain_lengths, fit_stride, foot_target, hip_travel, leg_phase,
-    match_phase, rotation_between, select_gait, solve_chain, stage, swing_origin, swing_point,
-    ChainError, FootholdRefusal, LegStage, CHAIN_ITERATIONS, GAIT_SWITCH_TOLERANCE,
+    accept_foothold, advance_phase, chain_lengths, drain, fit_stride, foot_target, hip_travel,
+    leg_phase, match_phase, rotation_between, select_gait, slope_normal, solve_chain, stage,
+    swing_origin, swing_point, ChainError, FootholdRefusal, LegStage, CHAIN_ITERATIONS,
+    GAIT_SWITCH_TOLERANCE,
 };
 use rapier3d::prelude::{
     ActiveHooks, Collider, ColliderHandle, QueryFilter as RapierQueryFilter, QueryFilterFlags, Ray,
@@ -30,6 +31,104 @@ const REST_TOLERANCE: f32 = 0.05;
 /// Ce qu'un rayon de placement cherche sous `step_height` de descente, en mètres, avant de dire « du vide » plutôt que
 /// « trop bas ».
 const RAY_MARGIN: f32 = 0.5;
+
+/// La durée, en secondes, d'un pas que la commande impose à un pied (tranche 6) : le pied lève, passe l'arc de la première
+/// allure et se pose au point demandé. Choix de la tranche, faute de déclaration : l'allure d'un pas imposé n'est pas celle
+/// du cycle.
+const LED_SWING_TIME: f32 = 0.4;
+
+/// La levée, en mètres, d'un pas imposé quand la definition ne déclare aucune allure.
+const LED_LIFT: f32 = 0.15;
+
+/// L'écart, en mètres, sous lequel un point imposé qui change n'est pas un nouveau pas.
+const LED_SAME_POINT: f32 = 0.01;
+
+/// Jusqu'où, en mètres, un point imposé est « au sol » : un sol dans cet écart au-dessus ou au-dessous de lui porte le
+/// pied ; au-delà, le pied reste levé à ce point (une patte qui danse).
+const LED_GROUND_BAND: f32 = 0.12;
+
+/// La vitesse, en m/s, à laquelle la hauteur du corps suit la commande `height`.
+const HEIGHT_RATE: f32 = 0.5;
+
+/// Le temps, en secondes, qu'un marcheur tombé reste immobile avant de se relever de lui-même (`legs.get_up`).
+const GET_UP_DELAY: f32 = 1.0;
+
+/// La vitesse, en m/s, sous laquelle un marcheur tombé est dit immobile.
+const GET_UP_REST_SPEED: f32 = 0.5;
+
+/// Le sinus de l'écart, sous lequel un haut de corps retourné n'a plus d'axe de rotation lisible : on prend l'axe avant.
+const INVERTED_AXIS_MIN: f32 = 1.0e-3;
+
+/// Le sinus de l'écart, à la normale visée, au-delà duquel l'équilibre garde le marcheur éveillé : un degré.
+const UNSETTLED_SIN: f32 = 0.0175;
+
+/// La part de `fall_angle` que peut faire l'assiette selon la pente avec la verticale : au-delà, le plan des pieds est
+/// ramené à cette inclinaison, pour que le marcheur ne se couche pas en voulant suivre un mur.
+const SLOPE_LIMIT: f32 = 0.6;
+
+/// Ce que la commande dit d'un marcheur (ADR-219 D3, D9), posée par `SET_LEG_COMMAND` : elle vaut jusqu'à la suivante.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegCommand {
+    /// L'avance voulue, dans [-1, 1], à la place de `throttle − brake` du conducteur ; aucune : celle du conducteur (et rien
+    /// sans conducteur). Une source déclarée (`legs.command.forward`) la pose : un marcheur se conduit alors sans siège.
+    pub forward: Option<f32>,
+    /// Le virage voulu, dans [-1, 1], positif à droite, à la place de `steer` ; aucun : celui du conducteur.
+    pub turn: Option<f32>,
+    /// Le pas de côté voulu, dans [-1, 1], positif vers la droite.
+    pub strafe: f32,
+    /// La hauteur du corps voulue, dans [-1, 1].
+    pub height: f32,
+    /// Le rang de l'allure à tenir ; aucun : le moteur la choisit.
+    pub gait: Option<usize>,
+    /// Le point d'appui imposé de chaque patte, au repère local du monde, dans l'ordre de la definition.
+    pub feet: Vec<Option<Vec3>>,
+}
+
+impl LegCommand {
+    /// Aucune commande : ni pas de côté, ni hauteur, l'allure au moteur, tous les pieds libres.
+    #[must_use]
+    pub fn none(legs: usize) -> Self {
+        Self {
+            forward: None,
+            turn: None,
+            strafe: 0.0,
+            height: 0.0,
+            gait: None,
+            feet: vec![None; legs],
+        }
+    }
+}
+
+/// Le pas qu'une commande impose à un pied (tranche 6) : `None` quand le pied suit le cycle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Led {
+    /// Le pied rejoint un point : celui qu'on lui a dit, ou, une fois l'ordre retiré, son point neutre.
+    pub active: bool,
+    /// L'ordre est retiré : le pied rentre à son point neutre avant de rendre la main au cycle.
+    pub returning: bool,
+    /// L'avancement du pas, dans [0, 1] ; 1 : arrivé.
+    pub progress: f32,
+    /// Le point de départ du pas.
+    pub from: Vec3,
+    /// Le point d'arrivée.
+    pub to: Vec3,
+    /// Un sol porte l'arrivée : le pied s'y pose (sinon il reste levé).
+    pub planted: bool,
+    /// L'ordre qui a lancé ce pas : un autre ordre, à plus de `LED_SAME_POINT`, relance un pas.
+    pub order: Vec3,
+}
+
+impl Led {
+    pub(super) const IDLE: Self = Self {
+        active: false,
+        returning: false,
+        progress: 1.0,
+        from: Vec3::ZERO,
+        to: Vec3::ZERO,
+        planted: false,
+        order: Vec3::ZERO,
+    };
+}
 
 /// Où une patte est montée : son corps, et sa chaîne au repos, de la hanche au pied, au repère de ce corps.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,6 +186,8 @@ pub struct FootState {
     pub refused: Option<FootholdRefusal>,
     /// La force de soutien, en newtons.
     pub load: f32,
+    /// Un pas imposé par la commande le mène : il ne suit pas le cycle de l'allure.
+    pub led: bool,
 }
 
 /// Les pattes d'un marcheur, au dernier sous-pas.
@@ -100,6 +201,14 @@ pub struct LegsTelemetry {
     pub resting: bool,
     /// L'équilibre a lâché : le marcheur est tombé (D4).
     pub fallen: bool,
+    /// La hauteur du corps au-dessus du repos, en mètres : la commande `height` suivie.
+    pub height: f32,
+    /// L'effort de la marche, dans [0, 1], dernier sous-pas : ce qui vide la réserve.
+    pub effort: f32,
+    /// La réserve est vide : le marcheur se tient sans avancer.
+    pub exhausted: bool,
+    /// La normale que le haut du corps vise, au repère du monde.
+    pub attitude: Vec3,
     /// Chaque patte, dans l'ordre de la definition.
     pub feet: Vec<FootState>,
 }
@@ -145,6 +254,22 @@ pub(super) struct Walker {
     feet_contacts: Vec<(RigidBodyHandle, usize, Vec3)>,
     /// La direction horizontale d'un pas refusé : la vitesse voulue n'y avance plus tant que la commande y pousse.
     blocked: Option<Vec3>,
+    /// La commande de Java (tranche 6) : pas de côté, hauteur, allure, pieds imposés.
+    command: LegCommand,
+    /// Le pas imposé de chaque patte.
+    led: Vec<Led>,
+    /// La hauteur du corps au-dessus du repos, qui suit `command.height` (m).
+    height: f32,
+    /// Depuis combien de secondes le marcheur tombé est immobile.
+    down_time: f32,
+    /// L'effort de la marche au dernier sous-pas, et la réserve vide.
+    effort: f32,
+    exhausted: bool,
+    /// La normale visée par le haut du corps au dernier sous-pas.
+    attitude: Vec3,
+    /// L'équilibre travaille encore (un écart de plus d'un degré à la normale visée, ou un tombé qui va se relever) : le
+    /// marcheur ne doit pas s'endormir couché de travers.
+    unsettled: bool,
 }
 
 impl Walker {
@@ -156,6 +281,13 @@ impl Walker {
         }
         for point in &mut self.liftoff {
             *point += shift;
+        }
+        for point in self.command.feet.iter_mut().flatten() {
+            *point += shift;
+        }
+        for led in &mut self.led {
+            led.from += shift;
+            led.to += shift;
         }
     }
 
@@ -186,6 +318,13 @@ impl Walker {
             resting: self.resting,
             fallen: self.fallen,
             blocked: self.blocked,
+            forward: self.command.forward,
+            turn: self.command.turn,
+            strafe: self.command.strafe,
+            height_command: self.command.height,
+            forced_gait: self.command.gait.and_then(|rank| u8::try_from(rank).ok()),
+            height: self.height,
+            down_time: self.down_time,
             feet: self
                 .feet
                 .iter()
@@ -199,6 +338,13 @@ impl Walker {
                     target: local(leg, foot.target),
                     liftoff: local(leg, self.liftoff[leg]),
                     friction: self.friction[leg],
+                    order: self.command.feet[leg].map(|point| local(leg, point)),
+                    led: self.led[leg].active,
+                    returning: self.led[leg].returning,
+                    planted: self.led[leg].planted,
+                    led_progress: self.led[leg].progress,
+                    led_from: local(leg, self.led[leg].from),
+                    led_to: local(leg, self.led[leg].to),
                 })
                 .collect(),
         }
@@ -212,6 +358,13 @@ impl Walker {
         self.resting = saved.resting;
         self.fallen = saved.fallen;
         self.blocked = saved.blocked;
+        self.command.forward = saved.forward;
+        self.command.turn = saved.turn;
+        self.command.strafe = saved.strafe;
+        self.command.height = saved.height_command;
+        self.command.gait = saved.forced_gait.map(usize::from);
+        self.height = saved.height;
+        self.down_time = saved.down_time;
         for (leg, foot) in saved.feet.iter().enumerate() {
             let world = |point: Vec3| {
                 bodies
@@ -225,6 +378,17 @@ impl Walker {
                 target: world(foot.target),
                 refused: foot.refused,
                 load: 0.0,
+                led: foot.led,
+            };
+            self.command.feet[leg] = foot.order.map(world);
+            self.led[leg] = Led {
+                active: foot.led,
+                returning: foot.returning,
+                progress: foot.led_progress,
+                from: world(foot.led_from),
+                to: world(foot.led_to),
+                planted: foot.planted,
+                order: foot.order.map_or_else(|| world(foot.led_to), world),
             };
             self.liftoff[leg] = world(foot.liftoff);
             self.landing[leg] = foot.landing;
@@ -238,7 +402,7 @@ impl Walker {
 
     /// Le marcheur a un pas en cours : il doit rester éveillé.
     pub(super) fn busy(&self) -> bool {
-        !self.resting
+        !self.resting || self.unsettled
     }
 }
 
@@ -360,6 +524,7 @@ impl PhysicsWorld {
                 target: foot,
                 refused: None,
                 load: 0.0,
+                led: false,
             });
         }
         let count = mounts.len();
@@ -427,8 +592,55 @@ impl PhysicsWorld {
             poses: Vec::new(),
             feet_contacts: Vec::new(),
             blocked: None,
+            command: LegCommand::none(count),
+            led: vec![Led::IDLE; count],
+            height: 0.0,
+            down_time: 0.0,
+            effort: 0.0,
+            exhausted: false,
+            attitude: Vec3::Y,
+            unsettled: false,
         });
         Ok(())
+    }
+
+    /// Pose la commande d'un marcheur (ADR-219 D3, D9) : pas de côté et hauteur bornés à [-1, 1] (une valeur non finie
+    /// compte pour zéro), l'allure à tenir, le point d'appui imposé de chaque patte. Elle remplace celle d'avant et vaut
+    /// jusqu'à la suivante. `None` pour une assembly sans marcheur, une allure ou une patte hors de la definition, ou un
+    /// point qui n'est pas fini ; rien n'est alors changé.
+    pub fn set_leg_command(&mut self, assembly: Handle, command: &LegCommand) -> Option<()> {
+        let vehicle = self.vehicles.iter_mut().find(|v| v.assembly == assembly)?;
+        let walker = vehicle.walker.as_mut()?;
+        let gaits = vehicle.desc.legs.as_ref()?.gaits.len();
+        if command.feet.len() != walker.feet.len()
+            || command.gait.is_some_and(|rank| rank >= gaits)
+            || command.feet.iter().flatten().any(|p| !p.is_finite())
+        {
+            return None;
+        }
+        let unit = |v: f32| {
+            if v.is_finite() {
+                v.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let next = LegCommand {
+            forward: command.forward.map(unit),
+            turn: command.turn.map(unit),
+            strafe: unit(command.strafe),
+            height: unit(command.height),
+            gait: command.gait,
+            feet: command.feet.clone(),
+        };
+        // Une commande qui change réveille le marcheur : posé et immobile, il dormirait et ne ferait pas le pas.
+        let changed = walker.command != next;
+        walker.command = next;
+        if changed {
+            let woken = vehicle.bodies.clone();
+            self.wake_vehicle_bodies(&woken);
+        }
+        Some(())
     }
 
     /// Les pattes d'un véhicule, ou `None` s'il n'en a pas de montées.
@@ -445,6 +657,10 @@ impl PhysicsWorld {
             phase: walker.phase,
             resting: walker.resting,
             fallen: walker.fallen,
+            height: walker.height,
+            effort: walker.effort,
+            exhausted: walker.exhausted,
+            attitude: walker.attitude,
             feet: walker.feet.clone(),
         })
     }
@@ -486,8 +702,22 @@ impl PhysicsWorld {
                 reports.push(ax_model::dm::vehicle::LegReport {
                     handle: vehicle.assembly,
                     index: u16::try_from(leg).unwrap_or(u16::MAX),
-                    flags: u8::from(foot.stance) | u8::from(foot.on_ground) << 1,
+                    flags: u8::from(foot.stance)
+                        | u8::from(foot.on_ground) << 1
+                        | u8::from(walker.fallen) << 2
+                        | u8::from(walker.resting) << 3
+                        | u8::from(foot.led) << 4,
                     count: u8::try_from(joints.len()).unwrap_or(u8::MAX),
+                    phase: leg_phase(
+                        walker.phase,
+                        walker.gait.map_or(0.0, |rank| desc.gaits[rank].phase[leg]),
+                    ),
+                    gait: walker
+                        .gait
+                        .and_then(|rank| u8::try_from(rank).ok())
+                        .unwrap_or(u8::MAX),
+                    target: to_frame(body, foot.target).to_array(),
+                    load: foot.load,
                     joints: points,
                 });
             }
@@ -562,8 +792,9 @@ impl PhysicsWorld {
         let right = horizontal(rotation * Vec3::X, up).normalize_or_zero();
         let com = root.mass_properties().world_com;
 
-        // D3 : avant et virage, du conducteur ; sans lui, rien.
-        let (command, turn) = if vehicle.driver {
+        // D3 : avant et virage, du conducteur ; sans lui, rien, sauf si la commande de Java (tranche 6) les pose : une
+        // source déclarée mène un marcheur sans siège. Le pas de côté et la hauteur ne viennent que d'elle.
+        let (driven, steered) = if vehicle.driver {
             (
                 (input.throttle - input.brake).clamp(-1.0, 1.0),
                 input.steer.clamp(-1.0, 1.0),
@@ -571,7 +802,58 @@ impl PhysicsWorld {
         } else {
             (0.0, 0.0)
         };
-        let mut wanted = forward * (command * top_speed(&desc.gaits));
+        let command = walker.command.forward.unwrap_or(driven);
+        let turn = walker.command.turn.unwrap_or(steered);
+        let strafe = walker.command.strafe;
+        // La réserve vide (D9) : le marcheur se tient sans avancer.
+        let store = usize::from(desc.store);
+        walker.exhausted = desc.store != NO_STORE
+            && vehicle
+                .energy
+                .stores
+                .get(store)
+                .is_none_or(|content| *content <= 0.0);
+        let gaits = &desc.gaits[..desc.gaits.len().min(MAX_GAITS)];
+        // L'allure imposée (D9) fixe aussi la vitesse que la commande demande.
+        let forced = walker.command.gait.filter(|&rank| rank < gaits.len());
+        let top = forced.map_or_else(|| top_speed(&desc.gaits), |rank| gaits[rank].max_speed);
+        let (command, strafe, turn) = if walker.exhausted {
+            (0.0, 0.0, 0.0)
+        } else {
+            (command, strafe, turn)
+        };
+        let mut heading = forward * command + right * strafe;
+        let length = heading.length();
+        if length > 1.0 {
+            heading /= length;
+        }
+        walker.effort = length.min(1.0).max(turn.abs());
+        if desc.store != NO_STORE && !walker.exhausted {
+            if let Some(content) = vehicle.energy.stores.get_mut(store) {
+                *content = drain(&desc.consumption, walker.effort, *content, dt);
+            }
+        }
+        let mut wanted = heading * (top * desc.speed_scale);
+        // La hauteur du corps (D9) suit sa commande à `HEIGHT_RATE`, bornée à ce que les pattes permettent.
+        let ceiling = (0..walker.reaches.len())
+            .map(|leg| 0.95 * walker.reaches[leg] - walker.rest_heights[leg])
+            .fold(f32::INFINITY, f32::min)
+            .max(0.0);
+        let floor = -0.5
+            * walker
+                .rest_heights
+                .iter()
+                .copied()
+                .fold(f32::INFINITY, f32::min);
+        let wanted_height = if walker.exhausted {
+            0.0
+        } else {
+            walker.command.height * desc.height_range
+        }
+        .clamp(floor.min(0.0), ceiling);
+        let step = HEIGHT_RATE * dt;
+        walker.height += (wanted_height - walker.height).clamp(-step, step);
+        let lift = walker.height;
         // Q3 : un pas refusé arrête la marche dans son sens tant que la commande y pousse.
         if let Some(dir) = walker.blocked {
             let along = wanted.dot(dir);
@@ -585,7 +867,6 @@ impl PhysicsWorld {
         let commanded = wanted != Vec3::ZERO || spin != Vec3::ZERO;
 
         // L'allure, à la vitesse voulue, et la phase.
-        let gaits = &desc.gaits[..desc.gaits.len().min(MAX_GAITS)];
         let mut speeds = [0.0f32; MAX_GAITS];
         for (speed, gait) in speeds.iter_mut().zip(gaits) {
             *speed = gait.max_speed;
@@ -597,6 +878,9 @@ impl PhysicsWorld {
         // La vitesse du corps ne fait pas monter d'allure : au pas, elle passe la vitesse voulue par à-coups.
         let body_speed = horizontal(root.linvel(), up).length();
         walker.gait = (!gaits.is_empty()).then(|| {
+            if let Some(rank) = forced {
+                return rank;
+            }
             let wanted_gait = select_gait(&speeds[..gaits.len()], walker.gait, wanted.length());
             match walker.gait {
                 Some(current) if gaits[wanted_gait].max_speed < gaits[current].max_speed => {
@@ -620,12 +904,16 @@ impl PhysicsWorld {
         };
         let home: Vec<bool> = (0..walker.feet.len())
             .map(|leg| {
+                // Un pied qu'un ordre mène est chez lui quand son pas est fini.
+                if walker.command.feet[leg].is_some() || walker.led[leg].active {
+                    return walker.led[leg].progress >= 1.0;
+                }
                 let Some(body) = self.inner.bodies.get(walker.carriers[leg]) else {
                     return true;
                 };
                 let pose = body.position();
                 let hip = pose.translation + pose.rotation * walker.hips[leg];
-                let neutral = neutral_of(leg, hip - up * walker.rest_heights[leg]);
+                let neutral = neutral_of(leg, hip - up * (walker.rest_heights[leg] + lift));
                 let foot = &walker.feet[leg];
                 foot.stance
                     && (foot.on_ground || walker.landing[leg])
@@ -680,7 +968,17 @@ impl PhysicsWorld {
             }
         }
         let gait = walker.gait.map(|rank| gaits[rank]);
-        if commanded {
+        let led_busy = walker
+            .led
+            .iter()
+            .any(|led| led.active && led.progress < 1.0)
+            || walker
+                .command
+                .feet
+                .iter()
+                .zip(&walker.led)
+                .any(|(order, led)| order.is_some() && !led.active);
+        if commanded || led_busy {
             walker.resting = false;
         } else if !walker.resting {
             walker.resting = home.iter().all(|&h| h);
@@ -714,7 +1012,7 @@ impl PhysicsWorld {
             let spec = &desc.legs[leg];
             let pose = body.position();
             let hip = pose.translation + pose.rotation * walker.hips[leg];
-            let hip_ground = hip - up * walker.rest_heights[leg];
+            let hip_ground = hip - up * (walker.rest_heights[leg] + lift);
             let neutral = neutral_of(leg, hip_ground) - hip_ground;
             // D7 : un pied posé sur un corps mobile, et le point où se pose un pied en vol, suivent ce corps.
             if let Some(frame) = walker.ground[leg] {
@@ -752,7 +1050,7 @@ impl PhysicsWorld {
             let velocity = horizontal(body.velocity_at_point(hip), up);
             let desired = horizontal(wanted + spin.cross(hip - com), up);
             let accel = walker.friction[leg].max(0.0) * g;
-            let rest = walker.rest_heights[leg];
+            let rest = walker.rest_heights[leg] + lift;
             let reach = walker.reaches[leg];
             // La portée horizontale de la patte, la hanche à `height` au-dessus du pied (au moins sa hauteur de repos).
             let radius_at = |height: f32| {
@@ -809,6 +1107,91 @@ impl PhysicsWorld {
                     verdict,
                 )
             };
+            // Tranche 6 : un pied qu'une commande mène (`ControllerOutput.foot`) ne suit pas le cycle de l'allure.
+            let order = walker.command.feet[leg];
+            if order.is_some() || walker.led[leg].active {
+                let swing_lift = desc.gaits.first().map_or(LED_LIFT, |g| g.lift);
+                // Où le pied va : le point ordonné (un sol à `LED_GROUND_BAND` près le porte), ou, l'ordre retiré, son
+                // point neutre.
+                let mut destination: Option<(Vec3, bool, f32, Option<RigidBodyHandle>)> = None;
+                match order {
+                    Some(point) => {
+                        let origin = point + up * (LED_GROUND_BAND + 0.02);
+                        let length = 2.0 * LED_GROUND_BAND + 0.04;
+                        let hit =
+                            pipeline.cast_ray_and_get_normal(&Ray::new(origin, -up), length, true);
+                        destination = Some(match hit {
+                            Some((collider, hit)) if hit.time_of_impact > 0.0 => {
+                                let ground_point = origin - up * hit.time_of_impact;
+                                let (friction, ground) =
+                                    self.foot_ground(collider, ground_point, wet);
+                                (ground_point, true, friction, ground)
+                            }
+                            _ => (point, false, 1.0, None),
+                        });
+                    }
+                    None => {
+                        if let (Some((point, friction, ground)), Ok(())) = probe(neutral) {
+                            destination = Some((point, true, friction, ground));
+                        }
+                    }
+                }
+                let Some((to, planted, friction, ground)) = destination else {
+                    // Rien où rentrer : la main revient au cycle.
+                    walker.led[leg] = Led::IDLE;
+                    walker.feet[leg].led = false;
+                    continue;
+                };
+                let from_order = order.unwrap_or(to);
+                let current = walker.led[leg];
+                // Un pas qui rentre ne se recommence pas quand la hanche bouge : son point neutre n'est choisi qu'au départ.
+                let fresh = !current.active
+                    || current.returning != order.is_none()
+                    || (order.is_some() && (from_order - current.order).length() > LED_SAME_POINT);
+                if fresh {
+                    walker.led[leg] = Led {
+                        active: true,
+                        returning: order.is_none(),
+                        progress: 0.0,
+                        from: walker.feet[leg].foot,
+                        to,
+                        planted,
+                        order: from_order,
+                    };
+                    walker.feet[leg].stance = false;
+                    walker.feet[leg].on_ground = false;
+                    walker.landing[leg] = false;
+                }
+                let led = &mut walker.led[leg];
+                if led.progress < 1.0 {
+                    led.progress = (led.progress + dt / LED_SWING_TIME).min(1.0);
+                    let arc = swing_point(led.from, led.to, led.progress, swing_lift, up);
+                    walker.feet[leg].foot = arc;
+                    walker.feet[leg].target = led.to;
+                    walker.feet[leg].load = 0.0;
+                    if led.progress >= 1.0 {
+                        let (at, planted) = (led.to, led.planted);
+                        let returning = led.returning;
+                        walker.feet[leg].foot = at;
+                        walker.feet[leg].stance = planted;
+                        walker.feet[leg].on_ground = planted;
+                        walker.landing[leg] = planted;
+                        if planted {
+                            walker.friction[leg] = friction;
+                            walker.ground[leg] = ground;
+                            walker.ground_local[leg] = ground
+                                .and_then(|handle| self.inner.bodies.get(handle))
+                                .map_or(at, |body| to_frame(body, at));
+                        }
+                        if returning {
+                            walker.led[leg].active = false;
+                        }
+                    }
+                }
+                walker.feet[leg].led = walker.led[leg].active;
+                continue;
+            }
+            walker.feet[leg].led = false;
             let was_stance = walker.feet[leg].stance;
             if let (true, false, Some(gait)) = (was_stance, in_stance, gait) {
                 // Lever : le placement (D2), admis par un rayon, sinon un pas plus court, sinon le même point. Le vol qui
@@ -988,9 +1371,12 @@ impl PhysicsWorld {
             .iter()
             .filter(|f| f.stance && f.on_ground)
             .count();
+        // Tombé, un marcheur est couché sur son corps : ses pattes ne portent plus (un pied cherche son sol d'un rayon
+        // vers le bas du monde, et une patte retournée au-dessus du corps le tiendrait en l'air sur un appui fantôme).
+        let carrying = !walker.fallen;
         for leg in 0..walker.feet.len() {
             let foot = walker.feet[leg];
-            if !(foot.stance && foot.on_ground) {
+            if !(carrying && foot.stance && foot.on_ground) {
                 walker.feet[leg].load = 0.0;
                 continue;
             }
@@ -1008,14 +1394,21 @@ impl PhysicsWorld {
             let velocity = body.velocity_at_point(hip) - ground_velocity - settle;
             let mass = body.mass() / supporting as f32;
             let height = (hip - foot.foot).dot(up);
-            let normal = (mass
-                * (g + desc.support_stiffness * (walker.rest_heights[leg] - height)
+            let mut normal = (mass
+                * (g + desc.support_stiffness * (walker.rest_heights[leg] + lift - height)
                     - desc.support_damping * velocity.dot(up)))
             .max(0.0);
+            // `legs.max_force` : ce qu'un pied exerce au plus, soutien et poussée (0 : aucune borne).
+            let cap = if desc.max_force > 0.0 {
+                desc.max_force
+            } else {
+                f32::INFINITY
+            };
+            normal = normal.min(cap);
             let desired = horizontal(wanted + spin.cross(hip - com), up);
             let gain = 2.0 * desc.support_stiffness.max(0.0).sqrt();
             let mut tangential = (desired - horizontal(velocity, up)) * (mass * gain);
-            let limit = walker.friction[leg].max(0.0) * normal;
+            let limit = (walker.friction[leg].max(0.0) * normal).min(cap);
             let size = tangential.length();
             if size > limit {
                 tangential *= limit / size;
@@ -1037,7 +1430,7 @@ impl PhysicsWorld {
             }
         }
 
-        if supporting > 0 {
+        if supporting > 0 || walker.fallen {
             // D2 : un pied posé tient aussi le lacet, par le frottement de sa semelle : sans lui, un seul appui qui pousse
             // hors de l'axe du corps (un bipède) le fait tourner, et il marche en arc (mesuré en GameTest : 2,7 m de
             // côté pour 3,5 m d'avance).
@@ -1053,10 +1446,13 @@ impl PhysicsWorld {
     }
 
     /// D4 : l'équilibre d'un marcheur qui le déclare (`legs.balance`), pieds au sol. Le couple borné
-    /// `I·(ω²·e − 2·ζ·ω·Ω)` ramène son haut vers la verticale (`e` : l'axe et le sinus de l'écart du haut du corps au haut
-    /// du monde, `Ω` : sa vitesse angulaire hors du lacet), multiplié par `assist`, borné par `max_torque`, posé en
-    /// impulsion sans réveil sur le corps racine : un moment sans réaction, comme le pilote d'un deux-roues. Au-delà de
-    /// `fall_angle`, tombé : plus de couple, jusqu'à revenir sous la moitié de cet angle.
+    /// `I·(ω²·e − 2·ζ·ω·Ω)` ramène son haut vers la normale visée (`e` : l'axe et le sinus de l'écart du haut du corps à
+    /// cette normale, `Ω` : sa vitesse angulaire hors du lacet), multiplié par `assist`, borné par `max_torque`, posé en
+    /// impulsion sans réveil sur le corps racine : un moment sans réaction, comme le pilote d'un deux-roues. La normale
+    /// visée est le haut du monde (`attitude: level`), ou, `slope`, celle du plan que dessinent les pieds posés quand ils
+    /// sont trois au moins, ramenée à `SLOPE_LIMIT` fois `fall_angle` au plus. Au-delà de `fall_angle` de la verticale,
+    /// tombé : plus de couple, jusqu'à revenir sous la moitié de cet angle ; sauf `get_up`, qui relève de lui-même un
+    /// marcheur tombé et immobile depuis `GET_UP_DELAY`, sous la même bride de couple.
     fn hold_attitude(
         &self,
         vehicle: &mut Vehicle,
@@ -1065,24 +1461,91 @@ impl PhysicsWorld {
         up: Vec3,
         dt: f32,
     ) {
-        let Some(desc) = vehicle.desc.legs.as_ref().and_then(|legs| legs.balance) else {
+        let Some(legs) = vehicle.desc.legs.as_ref() else {
             return;
         };
-        let body_up = root.position().rotation * Vec3::Y;
-        let cos = body_up.dot(up);
-        let error = body_up.cross(up);
-        let sin = error.length();
-        // Sans fonction de la libm (C-16) : comparé par la tangente, `sin > cos · tan(angle)`.
-        let beyond = |angle: f32| cos <= 0.0 || sin > cos * balance::tan(angle);
-        if walker.fallen {
-            walker.fallen = beyond(0.5 * desc.fall_angle);
-        } else {
-            walker.fallen = beyond(desc.fall_angle);
-        }
-        if walker.fallen {
+        let Some(desc) = legs.balance else {
+            walker.attitude = up;
             return;
+        };
+        let (slope, get_up) = (legs.slope_attitude, legs.get_up);
+        let rotation = root.position().rotation;
+        let body_up = rotation * Vec3::Y;
+        // Sans fonction de la libm (C-16) : comparé par la tangente, `sin > cos · tan(angle)`.
+        let beyond = |from: Vec3, angle: f32| {
+            let cos = body_up.dot(from);
+            cos <= 0.0 || body_up.cross(from).length() > cos * balance::tan(angle)
+        };
+        let was_fallen = walker.fallen;
+        if walker.fallen {
+            walker.fallen = beyond(up, 0.5 * desc.fall_angle);
+        } else {
+            walker.fallen = beyond(up, desc.fall_angle);
+        }
+        if was_fallen && !walker.fallen {
+            // Relevé, ses pieds sont restés où il est tombé : le cycle reprend et les ramène chez eux, sans quoi le corps
+            // resterait penché sur des pieds laissés derrière lui.
+            walker.resting = false;
         }
         let spin = root.angvel();
+        let resting =
+            root.linvel().length() < GET_UP_REST_SPEED && spin.length() < GET_UP_REST_SPEED;
+        // Le relèvement ne s'interrompt pas de lui-même : le corps qui se redresse bouge, et ne compterait plus comme immobile.
+        let getting_up = walker.down_time >= GET_UP_DELAY;
+        walker.down_time = if walker.fallen && (resting || getting_up) {
+            walker.down_time + dt
+        } else {
+            0.0
+        };
+        let rising = walker.fallen && get_up && walker.down_time >= GET_UP_DELAY;
+        if walker.fallen && !rising {
+            walker.attitude = up;
+            // Un tombé qui doit se relever reste éveillé jusque-là ; sans `get_up`, il dort couché.
+            walker.unsettled = get_up;
+            return;
+        }
+        // La normale visée.
+        let mut target = up;
+        if slope && !walker.fallen {
+            let right = horizontal(rotation * Vec3::X, up).normalize_or_zero();
+            let forward = horizontal(rotation * Vec3::NEG_Z, up).normalize_or_zero();
+            let planted: Vec<Vec3> = walker
+                .feet
+                .iter()
+                .filter(|foot| foot.stance && foot.on_ground)
+                .map(|foot| foot.foot)
+                .collect();
+            if let Some(normal) = slope_normal(&planted, right, forward, up) {
+                let lean = horizontal(normal, up);
+                let height = normal.dot(up);
+                let allowed = balance::tan(SLOPE_LIMIT * desc.fall_angle);
+                let size = lean.length();
+                let scale = if height > 0.0 && size > height * allowed {
+                    height * allowed / size
+                } else {
+                    1.0
+                };
+                if height > 0.0 {
+                    target = (up * height + lean * scale).normalize_or_zero();
+                    if target == Vec3::ZERO {
+                        target = up;
+                    }
+                }
+            }
+        }
+        walker.attitude = target;
+        // Sur le dos, le haut du corps est opposé à la cible : le produit vectoriel s'annule, et aucun couple ne le retournerait.
+        // Il pivote alors autour de son axe avant, le plus court des demi-tours qu'un animal sait faire.
+        let mut error = body_up.cross(target);
+        if body_up.dot(target) < 0.0 {
+            let axis = if error.length() > INVERTED_AXIS_MIN {
+                error.normalize_or_zero()
+            } else {
+                horizontal(rotation * Vec3::NEG_Z, target).normalize_or_zero()
+            };
+            error = axis;
+        }
+        walker.unsettled = error.length() > UNSETTLED_SIN;
         let tilting = spin - up * spin.dot(up);
         let omega = desc.response;
         let accel = error * (omega * omega) - tilting * (2.0 * desc.damping * omega);

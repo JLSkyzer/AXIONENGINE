@@ -475,11 +475,11 @@ public final class SimCommandStream {
     public static final int OP_SET_PARAMETERS = 18;
 
     /**
-     * Taille de l'en-tête {@code SetParameters}, en octets : le handle, trente-neuf valeurs, le nombre de rapports.
+     * Taille de l'en-tête {@code SetParameters}, en octets : le handle, cinquante-neuf valeurs, le nombre de rapports.
      * 168 depuis le rapport de chaque couplage (ADR-188 D5), 232 depuis la poussée de chaque propulseur (ADR-204 D2), 240
-     * depuis l'équilibre (ADR-215 D7).
+     * depuis l'équilibre (ADR-215 D7), 248 depuis la force et l'échelle de vitesse des pattes (ADR-219 D9).
      */
-    public static final int SET_PARAMETERS_BYTES = 240;
+    public static final int SET_PARAMETERS_BYTES = 248;
 
     /**
      * Les paramètres que porte l'en-tête de {@code SET_PARAMETERS}, dans son ordre (ADR-167 D6) ; les rapports
@@ -514,8 +514,10 @@ public final class SimCommandStream {
             AssemblyParameters.THRUSTER_SLOT + 10, AssemblyParameters.THRUSTER_SLOT + 11,
             AssemblyParameters.THRUSTER_SLOT + 12, AssemblyParameters.THRUSTER_SLOT + 13,
             AssemblyParameters.THRUSTER_SLOT + 14, AssemblyParameters.THRUSTER_SLOT + 15,
-            // ADR-215 D7 : le facteur et le couple de l'équilibre.
-            Parameters.BALANCE_ASSIST, Parameters.BALANCE_MAX_TORQUE);
+            // ADR-215 D7 : le facteur et le couple de l'équilibre (ADR-219 D4 : aussi celui d'un marcheur).
+            Parameters.BALANCE_ASSIST, Parameters.BALANCE_MAX_TORQUE,
+            // ADR-219 D9 : la force la plus forte d'un pied, et le facteur de la vitesse voulue d'un marcheur.
+            Parameters.LEGS_MAX_FORCE, Parameters.LEGS_SPEED_SCALE);
 
     /** Opcode {@code SET_THRUSTERS} : la commande de chaque propulseur d'un véhicule (ADR-204 D3, D8). */
     public static final int OP_SET_THRUSTERS = 35;
@@ -660,13 +662,13 @@ public final class SimCommandStream {
      * 16 couplages (ADR-201 D1), un véhicule de 32 roues (120 octets depuis le bloc 9, ADR-208 D3) et de 16
      * propulseurs de 8 octets (ADR-204 D3) ; 24 octets par joint depuis le bloc 10, le moteur commandé avec lui
      * (ADR-216 D4) ; depuis le bloc 11, un en-tête de 24 octets, 8 chenilles de 8 octets (ADR-217 D3), un marcheur de
-     * 24 octets et 32 pattes de 48 (ADR-219 D8), 32 bogies de 8 octets (ADR-218 D9) ; depuis le bloc 12, 32 surfaces à
+     * 24 octets et 32 pattes de 48 (ADR-219 D8 ; 56 et 88 depuis le bloc 13, sa commande et ses pas imposés), 32 bogies de 8 octets (ADR-218 D9) ; depuis le bloc 12, 32 surfaces à
      * incidence de 8 octets (ADR-214 D4), et 16 enveloppes de 8 octets (ADR-214 D7, le bloc 12 prolongé) : 4 octets de
      * valeur et 4 à zéro, pour que le bloc reste un multiple de 8 ; puis, le bloc 12 réuni, un en-tête de 32 octets et
      * 16 surfaces mobiles de 8 octets (ADR-216 D6).
      */
     public static final int MAX_ASSEMBLY_STATE_BYTES = 32 + 64 * 64 + 128 * 24 + 16 * 8 + 120 + 32 * 40 + 16 * 8 + 8 * 8
-            + 24 + 32 * 48 + 32 * 8 + 16 * 8 + 32 * 8 + 16 * 8;
+            + 56 + 32 * 88 + 32 * 8 + 16 * 8 + 32 * 8 + 16 * 8;
 
     /**
      * Taille du payload {@code SetVehicleInput}, en octets : le handle, l'entrée de 12.8 avec tangage, roulis, lacet et
@@ -2731,6 +2733,86 @@ public final class SimCommandStream {
             command.putShort((short) motor.joint()).putShort((short) (restored ? JOINT_MOTOR_POSITION : 0))
                     .putFloat(motor.target()).putFloat(motor.speed()).putFloat(motor.maxForce())
                     .putFloat(restored ? motor.position() : 0f);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /** Opcode {@code SET_LEG_COMMAND} : la commande d'un marcheur, avance, virage, pas de côté, hauteur, allure, pieds (ADR-219 D3, D9). */
+    public static final int OP_SET_LEG_COMMAND = 91;
+
+    /** Taille de l'en-tête {@code SetLegCommand}, en octets : le handle, le pas de côté, la hauteur, l'avance, le virage, l'allure, le
+     * nombre, les drapeaux. */
+    public static final int SET_LEG_COMMAND_BYTES = 32;
+
+    /** Drapeau de l'en-tête : l'avance remplace celle du conducteur. */
+    public static final int LEG_COMMAND_FORWARD = 1;
+
+    /** Drapeau de l'en-tête : le virage remplace celui du conducteur. */
+    public static final int LEG_COMMAND_TURN = 2;
+
+    /** Taille d'un pied imposé, en octets ({@code LegFootOrder}) : la patte, les drapeaux, 4 octets à 0, le point en f64. */
+    public static final int LEG_FOOT_ORDER_BYTES = 32;
+
+    /** Au plus ce nombre de pieds imposés par commande : les trente-deux pattes d'un marcheur. */
+    public static final int MAX_LEG_FOOT_ORDERS = 32;
+
+    /** Drapeau d'un pied imposé : son prochain appui est le point. */
+    public static final int LEG_FOOT_TARGET = 1;
+
+    /** Le rang d'allure qui laisse le moteur choisir. */
+    public static final int LEG_GAIT_AUTO = -1;
+
+    /**
+     * Un pied imposé (ADR-219 D9).
+     *
+     * @param leg rang de la patte dans {@code legs.list}
+     * @param x le point d'appui voulu, en coordonnées du monde, en blocs
+     * @param y idem
+     * @param z idem
+     */
+    public record LegFoot(int leg, double x, double y, double z) {}
+
+    /**
+     * Ajoute une commande {@code SET_LEG_COMMAND} (ADR-219 D3, D9) : ce que les sources {@code legs.command} et un
+     * contrôleur disent d'un marcheur en plus de l'accélérateur et de la direction du conducteur. Elle <strong>remplace</strong>
+     * celle d'avant et vaut jusqu'à la suivante : une patte qu'aucun pied ne nomme est libre.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param forward l'avance, dans [-1, 1], qui prend la place de l'accélérateur et du frein du conducteur, ou
+     *     {@code null} : celle du conducteur
+     * @param turn le virage, dans [-1, 1], positif à droite, qui prend la place de la direction du conducteur, ou
+     *     {@code null} : celle du conducteur
+     * @param strafe le pas de côté, dans [-1, 1], positif à droite
+     * @param height la hauteur du corps, dans [-1, 1]
+     * @param gait le rang de l'allure à tenir, ou {@link #LEG_GAIT_AUTO}
+     * @param feet les pieds imposés, au plus {@link #MAX_LEG_FOOT_ORDERS}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_LEG_FOOT_ORDERS} pieds, pour un rang de patte ou d'allure
+     *     hors d'un u16 ou d'un i16
+     */
+    public SimCommandStream setLegCommand(int handleIndex, int handleGeneration, Float forward, Float turn, float strafe,
+            float height, int gait, List<LegFoot> feet) {
+        if (feet.size() > MAX_LEG_FOOT_ORDERS) {
+            throw new IllegalArgumentException("au plus " + MAX_LEG_FOOT_ORDERS + " pieds imposés, " + feet.size()
+                    + " reçus");
+        }
+        if (gait < LEG_GAIT_AUTO || gait > Short.MAX_VALUE) {
+            throw new IllegalArgumentException("rang d'allure hors d'un i16 : " + gait);
+        }
+        ByteBuffer command = beginCommand(OP_SET_LEG_COMMAND,
+                SET_LEG_COMMAND_BYTES + feet.size() * LEG_FOOT_ORDER_BYTES);
+        int flags = (forward != null ? LEG_COMMAND_FORWARD : 0) | (turn != null ? LEG_COMMAND_TURN : 0);
+        command.putInt(handleIndex).putInt(handleGeneration).putFloat(strafe).putFloat(height)
+                .putFloat(forward != null ? forward : 0f).putFloat(turn != null ? turn : 0f)
+                .putShort((short) gait).putShort((short) feet.size()).putInt(flags);
+        for (LegFoot foot : feet) {
+            if (foot.leg() < 0 || foot.leg() > 0xFFFF) {
+                throw new IllegalArgumentException("rang de patte hors d'un u16 : " + foot.leg());
+            }
+            command.putShort((short) foot.leg()).putShort((short) LEG_FOOT_TARGET).putInt(0).putDouble(foot.x())
+                    .putDouble(foot.y()).putDouble(foot.z());
         }
         commands.add(command.array());
         return this;

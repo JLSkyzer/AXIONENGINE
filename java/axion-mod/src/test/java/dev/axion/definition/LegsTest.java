@@ -189,14 +189,14 @@ class LegsTest {
     @Test
     @DisplayName("ADR-219 : DEFN 10 — l'en-tête le dit au rang 175, l'enregistrement termine la section, après les rails, octet par octet")
     void section() throws DefinitionException {
-        assertEquals(11, DefinitionEncoder.VERSION);
+        assertEquals(12, DefinitionEncoder.VERSION);
         Definition sans = lire(marcheur(17, "\"vehicle\": {}"));
         Definition avec = lire(marcheur(17, pattes(PATTES + ", " + EQUILIBRE
                 + ", \"turn_rate\": 0.5, \"edge\": \"walk\"")));
         DefinitionEncoder.Encoded encode = encoder(avec);
         ByteBuffer in = section(avec);
         // En-tête, deux pattes de trois et deux nodes, une allure à deux phases.
-        int enregistrement = 40 + (28 + 3 * 4) + (28 + 2 * 4) + (16 + 2 * 4);
+        int enregistrement = 48 + (28 + 3 * 4) + (28 + 2 * 4) + (16 + 2 * 4);
         assertEquals(VehicleSpec.HEADER_BYTES + VehicleSpec.RAIL_HEADER_BYTES + enregistrement + Foils.HEADER_BYTES
                 + Envelopes.HEADER_BYTES,
                 in.remaining());
@@ -210,11 +210,11 @@ class LegsTest {
         assertEquals(2, in.getShort(tete), "pattes");
         assertEquals(1, in.getShort(tete + 2), "allures");
         assertEquals(3, in.getShort(tete + 4), "edge walk et équilibre");
-        assertEquals(0, in.getShort(tete + 6));
-        assertFlottants(in, tete + 8, 30f, 11f, 0.5f, 10f, 1f, 20000f, 0.9f);
-        assertEquals(0, in.getInt(tete + 36));
+        assertEquals(255, Byte.toUnsignedInt(in.get(tete + 6)), "aucune réserve");
+        assertEquals(0, in.get(tete + 7), "aucun point de consommation");
+        assertFlottants(in, tete + 8, 30f, 11f, 0.5f, 10f, 1f, 20000f, 0.9f, 0f, 0f, 1f);
 
-        int gauche = tete + 40;
+        int gauche = tete + 48;
         assertEquals(3, in.getShort(gauche));
         assertEquals(0, in.getShort(gauche + 2));
         assertFlottants(in, gauche + 4, 0f, 0f, 1f, -0.5f, 0.25f, 0.6f);
@@ -242,10 +242,10 @@ class LegsTest {
         ByteBuffer in = section(lire(marcheur(17, pattes("\"list\": [" + PATTE_GAUCHE + "], " + SOUTIEN))));
         // Les rails, toujours présents (ADR-218, DEFN 10), précèdent les pattes : leur en-tête seul, sans bogie.
         int tete = VehicleSpec.HEADER_BYTES + VehicleSpec.RAIL_HEADER_BYTES;
-        assertEquals(tete + 40 + 40 + Foils.HEADER_BYTES + Envelopes.HEADER_BYTES, in.remaining());
+        assertEquals(tete + 48 + 40 + Foils.HEADER_BYTES + Envelopes.HEADER_BYTES, in.remaining());
         assertEquals(0, in.getShort(tete + 2), "aucune allure");
         assertEquals(0, in.getShort(tete + 4), "edge stop, sans équilibre");
-        assertFlottants(in, tete + 8, 30f, 11f, 1f, 0f, 0f, 0f, 0f);
+        assertFlottants(in, tete + 8, 30f, 11f, 1f, 0f, 0f, 0f, 0f, 0f, 0f, 1f);
     }
 
     @Test
@@ -257,7 +257,7 @@ class LegsTest {
         ByteBuffer in = section(lire(marcheur(17, moto)));
         assertEquals(1, in.get(174));
         assertEquals(1, in.get(175));
-        int pattes = in.remaining() - 80 - Foils.HEADER_BYTES - Envelopes.HEADER_BYTES;
+        int pattes = in.remaining() - 88 - Foils.HEADER_BYTES - Envelopes.HEADER_BYTES;
         assertEquals(1, in.getShort(pattes), "l'enregistrement des pattes est le dernier");
         assertEquals(0, in.get(pattes - VehicleSpec.RAIL_HEADER_BYTES), "l'en-tête des rails, sans bogie, le précède");
         assertEquals(0.8f, in.getFloat(pattes - VehicleSpec.RAIL_HEADER_BYTES - VehicleSpec.BALANCE_BYTES),
@@ -268,7 +268,7 @@ class LegsTest {
     @DisplayName("ADR-188 D6, ADR-219 : à l'échelle 0,5, stance, step_height et lift sont moitié ; bend et vitesse, non")
     void echelle() throws DefinitionException {
         ByteBuffer in = section(lire(marcheur(17, "\"scale\": 0.5, " + pattes(PATTES))));
-        int gauche = VehicleSpec.HEADER_BYTES + VehicleSpec.RAIL_HEADER_BYTES + 40;
+        int gauche = VehicleSpec.HEADER_BYTES + VehicleSpec.RAIL_HEADER_BYTES + 48;
         assertFlottants(in, gauche + 4, 0f, 0f, 1f, -0.25f, 0.125f, 0.3f);
         int allure = gauche + 40 + 36;
         assertFlottants(in, allure, 1.5f, 1.25f, 0.75f, 0.075f);

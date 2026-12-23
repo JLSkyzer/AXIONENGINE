@@ -4820,14 +4820,19 @@ les commits cités sont ceux de `master`.
       un virage de rayon 0,5, roulis sur une voie de modèle rapide et coût non mesurés ; renommer un bogie n'existe pas ;
       rails d'un mod non essayés en jeu
   - [ ] 12. marcheurs (CAP-64)
-    · [ADR-219](../docs/decisions/ADR-219.md) accepté : tranches 1 à 4 livrées (`7d7670e7`, `cbeed73a`), quadrupède et
-      bipède d'exemple, film ; l'ADR dit le chantier non clos
-    · [ ] reste : API (`LegsView`, `foot`, `gait`, écouteur), sources, paramètres, `legs.command`, énergie, sauvegarde
-      NBT, `rename.*`, overlay des pieds, niveau de détail, coût, avertissements, assiette selon la pente, relèvement d'un
-      marcheur couché ; prédiction à deux processus et composition (roues, propulseurs, charges) non essayées
-    · [ ] défaut : un pied posé du quadrupède saute de 0,58 à 0,65 m en un tick, cause non trouvée
-    · [ ] défaut : dans les deux exemples, les passagers flottent au-dessus des corps (siège mal placé)
-    · ces deux défauts : correction signalée en cours le 2026-12-17, rien encore sur `master`
+    · [ADR-219](../docs/decisions/ADR-219.md) accepté : tranches 1 à 5 livrées (`7d7670e7`, `cbeed73a`, `bb05c093`,
+      `f9842414`, `d60b9c74`), quadrupède et bipède d'exemple, film ; l'ADR dit le chantier non clos
+    · [x] le pied posé qui sautait de 0,58 à 0,65 m et les passagers qui flottaient : corrigés en tranche 5 (A151, T-401,
+      T-402) ; la ligne « défaut » qui les disait ouverts était périmée
+    · [x] tranche 6 (copie `marcheurs`, A230) : au natif et sur la frontière, la commande d'un marcheur (avance, virage,
+      pas de côté, hauteur, allure imposée, pieds imposés), l'énergie, l'assiette selon la pente, le relèvement d'un
+      marcheur couché, `legs.max_force`, `legs.speed_scale`, `balance.assist`, `balance.max_torque` ; ABI 68, `DEFN` 12,
+      `SIM_OUT` 19, bloc d'état 13, opcode 91, `AXION-36`
+    · [ ] reste : schéma 19 (clés `command`, `store`, `consumption`, `attitude`, `get_up`, `height_range`), sources
+      (`leg.<nom>.on_ground`, `.phase`, `legs.gait`, `legs.speed`), API (`LegsView`, `foot`, `gait`, écouteur),
+      contrôleur et prédiction, sauvegarde NBT, `rename.*`, avertissements ; puis overlay des pieds, niveau de détail,
+      coût, composition (roues, propulseurs, charges, joueur debout, pied qui pousse un sol), prédiction à deux
+      processus, film de clôture
   - [ ] hors des chantiers numérotés : CAP-107 (vitesse maximale réglable, A97) et CAP-114 (ADR-220 D2)
     · [ADR-211](../docs/decisions/ADR-211.md) : quatre sources, plafond par dimension, `byId`, `all`, vitesses imposées,
       masse et inertie (`1e98414e`, `04e6b659`, A125 et A127)

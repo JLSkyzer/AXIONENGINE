@@ -571,3 +571,96 @@ pub fn accept_foothold(
     }
     Ok(())
 }
+
+/// L'assiette selon la pente (ADR-219 D4, tranche 6) : la normale du plan que dessinent des pieds posés, vue du haut
+/// `up`, au sens des moindres carrés. Le plan est la hauteur `h = a·x + b·z` des pieds au-dessus du plus bas centroïde,
+/// `x` le long de `right`, `z` le long de `forward` ; sa normale est `up − a·right − b·forward`, de norme 1, du côté de
+/// `up`. Rien que `+ - * /` et `sqrt` (C-16). `None` sous trois pieds, ou quand ils sont alignés (le plan n'est pas
+/// défini : la normale de la verticale s'impose à l'appelant).
+#[must_use]
+pub fn slope_normal(feet: &[Vec3], right: Vec3, forward: Vec3, up: Vec3) -> Option<Vec3> {
+    if feet.len() < 3 {
+        return None;
+    }
+    let count = feet.len() as f32;
+    let mut centre = Vec3::ZERO;
+    for foot in feet {
+        centre += *foot;
+    }
+    centre /= count;
+    let (mut sxx, mut sxz, mut szz, mut sxh, mut szh) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    for foot in feet {
+        let d = *foot - centre;
+        let (x, z, h) = (d.dot(right), d.dot(forward), d.dot(up));
+        sxx += x * x;
+        sxz += x * z;
+        szz += z * z;
+        sxh += x * h;
+        szh += z * h;
+    }
+    let det = sxx * szz - sxz * sxz;
+    let scale = sxx + szz;
+    if scale <= DEGENERATE || det <= 1.0e-4 * scale * scale {
+        return None;
+    }
+    let a = (sxh * szz - szh * sxz) / det;
+    let b = (szh * sxx - sxh * sxz) / det;
+    let normal = up - right * a - forward * b;
+    let length = normal.length();
+    (length > DEGENERATE).then(|| normal / length)
+}
+
+#[cfg(test)]
+mod slope_tests {
+    use super::*;
+
+    #[test]
+    fn la_normale_du_plan_de_quatre_pieds_suit_la_pente() {
+        // Un plan qui monte de 0,2 par bloc vers l'avant (-Z) : h = -0,2·z.
+        let feet: Vec<Vec3> = [(-0.35, -0.5), (0.35, -0.5), (-0.35, 0.5), (0.35, 0.5)]
+            .iter()
+            .map(|&(x, z)| Vec3::new(x, -0.2 * z, z))
+            .collect();
+        // `forward` est -Z : un pas vers l'avant monte.
+        let normal = slope_normal(&feet, Vec3::X, Vec3::NEG_Z, Vec3::Y).expect("plan");
+        let attendu = Vec3::new(0.0, 1.0, 0.2).normalize();
+        assert!((normal - attendu).length() < 1e-5, "{normal:?}");
+        // La même entrée donne les mêmes bits.
+        assert_eq!(
+            normal,
+            slope_normal(&feet, Vec3::X, Vec3::NEG_Z, Vec3::Y).expect("plan")
+        );
+    }
+
+    #[test]
+    fn deux_pieds_ou_trois_pieds_alignes_ne_dessinent_pas_de_plan() {
+        let deux = [Vec3::ZERO, Vec3::X];
+        assert_eq!(slope_normal(&deux, Vec3::X, Vec3::NEG_Z, Vec3::Y), None);
+        let alignes = [Vec3::ZERO, Vec3::X, Vec3::X * 2.0];
+        assert_eq!(slope_normal(&alignes, Vec3::X, Vec3::NEG_Z, Vec3::Y), None);
+    }
+}
+
+/// Ce que reste une réserve après un sous-pas de marche (ADR-219 D9) : `content` moins la consommation de la courbe à
+/// l'effort `effort` (dans [0, 1]), en unités par heure, sur `dt` secondes ; jamais sous zéro. Une courbe vide ne vide
+/// rien. La même loi que celle d'un propulseur direct (R-1093).
+#[must_use]
+pub fn drain(curve: &[[f32; 2]], effort: f32, content: f64, dt: f32) -> f64 {
+    let per_hour = f64::from(crate::energy::consumption(curve, effort));
+    (content - per_hour / 3600.0 * f64::from(dt)).max(0.0)
+}
+
+#[cfg(test)]
+mod drain_tests {
+    use super::drain;
+
+    #[test]
+    fn la_marche_vide_la_reserve_a_la_courbe_et_jamais_sous_zero() {
+        let courbe = [[0.0, 0.0], [1.0, 3600.0]];
+        // Pleine charge : 3600 unités par heure, une par seconde.
+        assert!((drain(&courbe, 1.0, 10.0, 0.5) - 9.5).abs() < 1e-9);
+        assert_eq!(drain(&courbe, 0.0, 10.0, 0.5), 10.0);
+        assert_eq!(drain(&courbe, 1.0, 0.2, 0.5), 0.0);
+        assert_eq!(drain(&[], 1.0, 10.0, 0.5), 10.0);
+    }
+}

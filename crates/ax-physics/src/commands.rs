@@ -20,21 +20,22 @@ use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
 use ax_model::dm::commands::{
     assembly_distance_scale_flags, assembly_velocity_flags, body_force_flags, body_force_frame,
     dimension_env_flags, distance_scale_axes, entity_proxy_shape, env_zone_mask, env_zone_shape,
-    joint_motor_flags, move_flags, opcode, rail_track_flags, set_thrusters_flags, set_water_flags,
-    sim_mode, terrain_columns_flags, vehicle_input_flags, ApplyForce, AssemblyBodyPose, BodyForce,
-    BreakJoint, CommandStreamHeader, Derail, EntityProxyDesc, EnvZoneDesc, FloatEntry, JamJoint,
-    JointMotorOrder, LoadEntry, MoveAssembly, PlaceOnRail, PropellerEntry, RailSectionDesc,
-    RailTrackControls, RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack,
-    RemoveWorldTile, SetAssemblyDistanceScale, SetAssemblyPose, SetAssemblyState,
-    SetAssemblyVelocity, SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy,
-    SetEntityProxies, SetEnvClock, SetEnvZones, SetEnvelopes, SetFrozen, SetJointMotors,
-    SetKinematic, SetLoads, SetMovingSurfaces, SetObservers, SetParameters, SetPhysicsMaterials,
-    SetPiloted, SetPropellers, SetRailTrack, SetSensor, SetSimMode, SetSpeedLimit, SetStateExport,
-    SetSurfaces, SetTerrainColumns, SetThrusters, SetVehicleInput, SetWater, SetWear, SetWet,
-    SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader,
-    TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS,
-    MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS,
-    MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
+    joint_motor_flags, leg_command_flags, leg_foot_flags, move_flags, opcode, rail_track_flags,
+    set_thrusters_flags, set_water_flags, sim_mode, terrain_columns_flags, vehicle_input_flags,
+    ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, Derail,
+    EntityProxyDesc, EnvZoneDesc, FloatEntry, JamJoint, JointMotorOrder, LegFootOrder, LoadEntry,
+    MoveAssembly, PlaceOnRail, PropellerEntry, RailSectionDesc, RailTrackControls, RailTrackEnd,
+    RailTrackExtra, RemoveAssembly, RemoveRailTrack, RemoveWorldTile, SetAssemblyDistanceScale,
+    SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity, SetBodyForces, SetDimensionEnv,
+    SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones, SetEnvelopes,
+    SetFrozen, SetJointMotors, SetKinematic, SetLegCommand, SetLoads, SetMovingSurfaces,
+    SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetPropellers, SetRailTrack,
+    SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetSurfaces, SetTerrainColumns,
+    SetThrusters, SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques, SetWorldCollision,
+    SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry, MAX_BODY_FORCES,
+    MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS, MAX_LEG_FOOT_ORDERS, MAX_LOAD_ENTRIES,
+    MAX_SET_MOVING_SURFACES, MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT,
+    MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -823,6 +824,48 @@ fn apply_one(
             driver.apply_set_moving_surfaces(read_handle(payload, 0), &commands);
             outcome.applied += 1;
         }
+        // ADR-219 D3, D9 : la commande d'un marcheur : pas de côté, hauteur, allure, pieds imposés.
+        opcode::SET_LEG_COMMAND => {
+            if payload.len() < SetLegCommand::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = read_u16(payload, 26);
+            let flags = read_u32(payload, 28);
+            if count > MAX_LEG_FOOT_ORDERS || flags & !leg_command_flags::ALL != 0 {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(count);
+            expect_len(payload, SetLegCommand::BYTES + count * LegFootOrder::BYTES)?;
+            let gait = i16::from_le_bytes([payload[24], payload[25]]);
+            let orders: Vec<(usize, ax_math::DVec3)> = (0..count)
+                .filter_map(|rank| {
+                    let at = SetLegCommand::BYTES + rank * LegFootOrder::BYTES;
+                    (read_u16(payload, at + 2) & leg_foot_flags::TARGET != 0).then(|| {
+                        (
+                            usize::from(read_u16(payload, at)),
+                            ax_math::DVec3::new(
+                                read_f64(payload, at + 8),
+                                read_f64(payload, at + 16),
+                                read_f64(payload, at + 24),
+                            ),
+                        )
+                    })
+                })
+                .collect();
+            driver.apply_set_leg_command(
+                read_handle(payload, 0),
+                crate::sim::LegAxes {
+                    strafe: read_f32(payload, 8),
+                    height: read_f32(payload, 12),
+                    forward: (flags & leg_command_flags::FORWARD != 0)
+                        .then(|| read_f32(payload, 16)),
+                    turn: (flags & leg_command_flags::TURN != 0).then(|| read_f32(payload, 20)),
+                },
+                usize::try_from(gait).ok(),
+                &orders,
+            );
+            outcome.applied += 1;
+        }
         // ADR-204 D3, D8 : la commande de chaque propulseur, et son niveau à la restauration.
         opcode::SET_THRUSTERS => {
             if payload.len() < SetThrusters::BYTES {
@@ -1056,6 +1099,9 @@ fn apply_set_parameters(driver: &mut SimDriver, payload: &[u8]) -> Result<(), Co
         // ADR-215 D7 : l'équilibre, après les propulseurs.
         balance_assist: value(23 + MAX_COUPLINGS + MAX_THRUSTERS),
         balance_max_torque: value(24 + MAX_COUPLINGS + MAX_THRUSTERS),
+        // ADR-219 D9 : la force et l'échelle de vitesse des pattes, après l'équilibre.
+        legs_max_force: value(25 + MAX_COUPLINGS + MAX_THRUSTERS),
+        legs_speed_scale: value(26 + MAX_COUPLINGS + MAX_THRUSTERS),
         gears: (0..gears)
             .map(|rank| read_f32(payload, SetParameters::BYTES + 4 * rank))
             .collect(),
@@ -3219,7 +3265,7 @@ mod tests {
         let mut payload = Vec::new();
         payload.extend_from_slice(&7u32.to_le_bytes());
         payload.extend_from_slice(&1u32.to_le_bytes());
-        for _ in 0..57 {
+        for _ in 0..59 {
             payload.extend_from_slice(&f32::NAN.to_le_bytes());
         }
         payload.extend_from_slice(&2u16.to_le_bytes());
@@ -3240,6 +3286,68 @@ mod tests {
         assert_eq!(
             appliquer(&mut driver, opcode::SET_PARAMETERS, &payload[..40]),
             Err(CommandError::BadPayloadLength)
+        );
+    }
+
+    #[test]
+    fn adr219_set_leg_command_se_lit_et_refuse_un_flux_tronque_ou_trop_long() {
+        // ADR-219 D9 : l'en-tête de 20 octets, puis `count` pieds de 32 ; l'assembly inconnue ne change rien, un nombre
+        // qui dépasse les trente-deux pattes ou une liste plus courte que lui refuse le flux, avant toute allocation.
+        let mut driver = SimDriver::new();
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&7u32.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&0.5f32.to_le_bytes());
+        payload.extend_from_slice(&(-0.5f32).to_le_bytes());
+        payload.extend_from_slice(&0.25f32.to_le_bytes());
+        payload.extend_from_slice(&0.75f32.to_le_bytes());
+        payload.extend_from_slice(&(-1i16).to_le_bytes());
+        payload.extend_from_slice(&1u16.to_le_bytes());
+        payload.extend_from_slice(&leg_command_flags::ALL.to_le_bytes());
+        assert_eq!(payload.len(), SetLegCommand::BYTES);
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_LEG_COMMAND, &payload),
+            Err(CommandError::BadPayloadLength),
+            "un pied annoncé, aucun présent"
+        );
+        payload.extend_from_slice(&2u16.to_le_bytes());
+        payload.extend_from_slice(&leg_foot_flags::TARGET.to_le_bytes());
+        payload.extend_from_slice(&0u32.to_le_bytes());
+        for value in [10.5f64, 64.0, -3.25] {
+            payload.extend_from_slice(&value.to_le_bytes());
+        }
+        assert_eq!(payload.len(), SetLegCommand::BYTES + LegFootOrder::BYTES);
+        let outcome = appliquer(&mut driver, opcode::SET_LEG_COMMAND, &payload).unwrap();
+        assert_eq!(
+            outcome.applied, 1,
+            "une assembly inconnue ne change rien, le flux est lu"
+        );
+        assert_eq!(
+            appliquer(
+                &mut driver,
+                opcode::SET_LEG_COMMAND,
+                &payload[..SetLegCommand::BYTES + 8]
+            ),
+            Err(CommandError::BadPayloadLength)
+        );
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_LEG_COMMAND, &payload[..12]),
+            Err(CommandError::BadPayloadLength)
+        );
+        let mut trop = payload[..SetLegCommand::BYTES].to_vec();
+        trop[26..28].copy_from_slice(&(MAX_LEG_FOOT_ORDERS + 1).to_le_bytes());
+        trop.resize(SetLegCommand::BYTES + 33 * LegFootOrder::BYTES, 0);
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_LEG_COMMAND, &trop),
+            Err(CommandError::BadPayloadLength),
+            "plus de pieds que de pattes"
+        );
+        let mut inconnu = payload.clone();
+        inconnu[28..32].copy_from_slice(&0x80u32.to_le_bytes());
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_LEG_COMMAND, &inconnu),
+            Err(CommandError::BadPayloadLength),
+            "un drapeau inconnu"
         );
     }
 

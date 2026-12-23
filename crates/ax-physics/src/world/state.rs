@@ -29,11 +29,15 @@
 //!            posé f32 | contact u8 | 3 o à 0 | usure f64 (ADR-176 D4)
 //! propulseurs 8 o chacun, dans l'ordre de la definition (ADR-204 D3) : niveau suivi f32 | commande posée f32
 //! chenilles  8 o chacune, dans l'ordre de la definition (ADR-217 D3) : vitesse de rotation du barbotin f32 | 4 o à 0
-//! marcheur  24 o, s'il a des pattes (ADR-219 D8) : allure u8 (255 : aucune) | au repos u8 | tombé u8 | arrêté u8 |
-//!            phase f32 | sens arrêté f32×3 | 4 o à 0
-//! pattes    48 o chacune, dans l'ordre de la definition : étape u8 (bit 0 en appui, bit 1 au sol, bit 2 se pose sur un
-//!            sol) | pas refusé u8 (0 aucun, 1 vide, 2 trop haut, 3 trop bas, 4 trop raide) | 2 o à 0 | pied, cible,
-//!            point levé f32×3 chacun, au repère du corps qui porte la patte | frottement f32 | 4 o à 0
+//! marcheur  56 o, s'il a des pattes (ADR-219 D8, 24 o avant la tranche 6) : allure u8 (255 : aucune) | au repos u8 |
+//!            tombé u8 | arrêté u8 | phase f32 | sens arrêté f32×3 | 4 o à 0 | pas de côté commandé f32 | hauteur
+//!            commandée f32 | allure imposée u8 (255 : libre) | 3 o à 0 | hauteur du corps f32 | durée couché f32 |
+//!            avance commandée f32 | virage commandé f32 (NaN : celui du conducteur) | 4 o à 0
+//! pattes    88 o chacune, dans l'ordre de la definition (48 o avant la tranche 6) : étape u8 (bit 0 en appui, bit 1 au
+//!            sol, bit 2 se pose sur un sol, bit 3 un pied est imposé, bit 4 un pas imposé est en cours, bit 5 il
+//!            rentre, bit 6 posé par ce pas) | pas refusé u8 (0 aucun, 1 vide, 2 trop haut, 3 trop bas, 4 trop raide) |
+//!            2 o à 0 | pied, cible, point levé f32×3 chacun, au repère du corps qui porte la patte | frottement f32 |
+//!            4 o à 0 | pied imposé, départ et arrivée du pas imposé f32×3 chacun | avancement du pas imposé f32
 //! surfaces    8 o chacune, dans l'ordre de la definition (ADR-214 D4, version 12) : braquage f32, en rad | 4 o à 0
 //! enveloppes  8 o chacune, dans l'ordre de la definition (ADR-214 D7) : température de son gaz f32, en K, positive |
 //!            4 o à 0 ; comme toute entrée du bloc, un multiple de 8 octets, que Java exige du bloc entier
@@ -57,10 +61,10 @@ use crate::body::BodyId;
 use crate::joint::JointDrive;
 use ax_model::dm::handle::Handle;
 
-/// Version du format : 12 depuis le braquage de chaque surface à incidence (ADR-214 D4), la température des enveloppes (ADR-214 D7) et la commande des surfaces mobiles (ADR-216 D6), comptés dans un en-tête de 32 octets ; 11 depuis la vitesse de la bande de chaque chenille (ADR-217 D3), les bogies d'un véhicule sur rails (ADR-218 D9), les pattes d'un marcheur (ADR-219 D8) et l'en-tête de 24 octets ; 10 depuis la consigne des moteurs de joints (ADR-216) et l'état « tombé » de l'équilibre
+/// Version du format : 13 depuis la commande d'un marcheur et les pas qu'elle impose (ADR-219 D8, D9, tranche 6) ; 12 depuis le braquage de chaque surface à incidence (ADR-214 D4), la température des enveloppes (ADR-214 D7) et la commande des surfaces mobiles (ADR-216 D6), comptés dans un en-tête de 32 octets ; 11 depuis la vitesse de la bande de chaque chenille (ADR-217 D3), les bogies d'un véhicule sur rails (ADR-218 D9), les pattes d'un marcheur (ADR-219 D8) et l'en-tête de 24 octets ; 10 depuis la consigne des moteurs de joints (ADR-216) et l'état « tombé » de l'équilibre
 /// (ADR-215 D5) ; 9 depuis le tangage, le roulis, le lacet et les commandes 9 à 16 de l'entrée (ADR-208 D3) ; 8
 /// depuis les propulseurs (ADR-204 D3).
-pub const STATE_VERSION: u16 = 12;
+pub const STATE_VERSION: u16 = 13;
 /// Octets de l'en-tête (24 depuis la version 11 : chenilles, bogies et pattes ; 32 depuis la version 12 : surfaces à
 /// incidence, enveloppes et surfaces mobiles).
 pub const HEADER_BYTES: usize = 32;
@@ -81,9 +85,9 @@ pub const TRACK_BYTES: usize = 8;
 /// Octets d'un bogie (ADR-218 D9).
 pub const BOGIE_BYTES: usize = 8;
 /// Octets de l'état d'un marcheur, pattes à part (ADR-219 D8).
-pub const WALKER_BYTES: usize = 24;
+pub const WALKER_BYTES: usize = 56;
 /// Octets d'une patte (ADR-219 D8).
-pub const LEG_BYTES: usize = 48;
+pub const LEG_BYTES: usize = 88;
 /// Octets d'une surface à incidence (ADR-214 D4).
 pub const SURFACE_BYTES: usize = 8;
 /// Le plus de surfaces à incidence (ADR-214 D4).
@@ -217,6 +221,21 @@ pub struct FootSnapshot {
     pub liftoff: Vec3,
     /// Le frottement sous le pied.
     pub friction: f32,
+    /// Le point d'appui que la commande impose (tranche 6), au repère du corps porteur.
+    pub order: Option<Vec3>,
+    /// Le pas imposé : en cours (`led`), de retour à son point neutre (`returning`), posé sur un sol à l'arrivée
+    /// (`planted`), son avancement, ses deux points au repère du corps porteur.
+    pub led: bool,
+    /// Voir `led`.
+    pub returning: bool,
+    /// Voir `led`.
+    pub planted: bool,
+    /// Voir `led`.
+    pub led_progress: f32,
+    /// Voir `led`.
+    pub led_from: Vec3,
+    /// Voir `led`.
+    pub led_to: Vec3,
 }
 
 /// L'état des pattes d'un marcheur (ADR-219 D8).
@@ -232,6 +251,20 @@ pub struct LegsSnapshot {
     pub fallen: bool,
     /// Le sens où un pas refusé arrête la marche.
     pub blocked: Option<Vec3>,
+    /// L'avance et le virage commandés à la place du conducteur, aucun : le sien (tranche 6).
+    pub forward: Option<f32>,
+    /// Voir `forward`.
+    pub turn: Option<f32>,
+    /// La commande de pas de côté et de hauteur, l'allure imposée (tranche 6).
+    pub strafe: f32,
+    /// Voir `strafe`.
+    pub height_command: f32,
+    /// Voir `strafe`.
+    pub forced_gait: Option<u8>,
+    /// La hauteur du corps au-dessus du repos, en mètres.
+    pub height: f32,
+    /// Depuis combien de secondes le marcheur tombé est immobile.
+    pub down_time: f32,
     /// Chaque patte, dans l'ordre de la definition.
     pub feet: Vec<FootSnapshot>,
 }
@@ -867,9 +900,24 @@ fn encode_legs(legs: &LegsSnapshot, out: &mut Vec<u8>) {
         out.extend_from_slice(&value.to_le_bytes());
     }
     out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&legs.strafe.to_le_bytes());
+    out.extend_from_slice(&legs.height_command.to_le_bytes());
+    out.push(legs.forced_gait.unwrap_or(u8::MAX));
+    out.extend_from_slice(&[0; 3]);
+    out.extend_from_slice(&legs.height.to_le_bytes());
+    out.extend_from_slice(&legs.down_time.to_le_bytes());
+    out.extend_from_slice(&legs.forward.unwrap_or(f32::NAN).to_le_bytes());
+    out.extend_from_slice(&legs.turn.unwrap_or(f32::NAN).to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
     for foot in &legs.feet {
         out.push(
-            u8::from(foot.stance) | u8::from(foot.on_ground) << 1 | u8::from(foot.landing) << 2,
+            u8::from(foot.stance)
+                | u8::from(foot.on_ground) << 1
+                | u8::from(foot.landing) << 2
+                | u8::from(foot.order.is_some()) << 3
+                | u8::from(foot.led) << 4
+                | u8::from(foot.returning) << 5
+                | u8::from(foot.planted) << 6,
         );
         out.push(refusal_code(foot.refused));
         out.extend_from_slice(&[0; 2]);
@@ -880,6 +928,12 @@ fn encode_legs(legs: &LegsSnapshot, out: &mut Vec<u8>) {
         }
         out.extend_from_slice(&foot.friction.to_le_bytes());
         out.extend_from_slice(&[0; 4]);
+        for point in [foot.order.unwrap_or(Vec3::ZERO), foot.led_from, foot.led_to] {
+            for value in point.to_array() {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&foot.led_progress.to_le_bytes());
     }
 }
 
@@ -908,7 +962,30 @@ fn decode_legs(reader: &mut Reader<'_>, count: usize) -> Result<LegsSnapshot, St
     let phase = reader.f32()?;
     let direction = Vec3::new(reader.f32()?, reader.f32()?, reader.f32()?);
     reader.skip(4)?;
-    if !(phase.is_finite() && (0.0..1.0).contains(&phase) && direction.is_finite()) {
+    let strafe = reader.f32()?;
+    let height_command = reader.f32()?;
+    let forced_gait = match reader.u8()? {
+        u8::MAX => None,
+        rank if usize::from(rank) < ax_model::dm::vehicle::MAX_GAITS => Some(rank),
+        _ => return Err(StateError::Mismatch),
+    };
+    reader.skip(3)?;
+    let height = reader.f32()?;
+    let down_time = reader.f32()?;
+    // Une avance ou un virage absent s'écrit NaN ; un autre nombre non fini est refusé.
+    let forward = reader.f32()?;
+    let turn = reader.f32()?;
+    reader.skip(4)?;
+    if !(phase.is_finite()
+        && (forward.is_nan() || forward.is_finite())
+        && (turn.is_nan() || turn.is_finite())
+        && (0.0..1.0).contains(&phase)
+        && direction.is_finite()
+        && strafe.is_finite()
+        && height_command.is_finite()
+        && height.is_finite()
+        && down_time.is_finite())
+    {
         return Err(StateError::NotFinite);
     }
     let mut legs = LegsSnapshot {
@@ -917,6 +994,13 @@ fn decode_legs(reader: &mut Reader<'_>, count: usize) -> Result<LegsSnapshot, St
         resting,
         fallen,
         blocked: blocked.then_some(direction),
+        forward: (!forward.is_nan()).then_some(forward),
+        turn: (!turn.is_nan()).then_some(turn),
+        strafe,
+        height_command,
+        forced_gait,
+        height,
+        down_time,
         feet: Vec::with_capacity(count),
     };
     for _ in 0..count {
@@ -936,7 +1020,16 @@ fn decode_legs(reader: &mut Reader<'_>, count: usize) -> Result<LegsSnapshot, St
         }
         let friction = reader.f32()?;
         reader.skip(4)?;
-        if !(points.iter().all(|p| p.is_finite()) && friction.is_finite()) {
+        let mut led_points = [Vec3::ZERO; 3];
+        for point in &mut led_points {
+            *point = Vec3::new(reader.f32()?, reader.f32()?, reader.f32()?);
+        }
+        let led_progress = reader.f32()?;
+        if !(points.iter().all(|p| p.is_finite())
+            && led_points.iter().all(|p| p.is_finite())
+            && friction.is_finite()
+            && led_progress.is_finite())
+        {
             return Err(StateError::NotFinite);
         }
         legs.feet.push(FootSnapshot {
@@ -948,6 +1041,13 @@ fn decode_legs(reader: &mut Reader<'_>, count: usize) -> Result<LegsSnapshot, St
             target: points[1],
             liftoff: points[2],
             friction,
+            order: (stage & 8 != 0).then_some(led_points[0]),
+            led: stage & 16 != 0,
+            returning: stage & 32 != 0,
+            planted: stage & 64 != 0,
+            led_progress,
+            led_from: led_points[1],
+            led_to: led_points[2],
         });
     }
     Ok(legs)

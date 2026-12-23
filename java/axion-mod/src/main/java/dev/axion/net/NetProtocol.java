@@ -46,12 +46,13 @@ public final class NetProtocol {
      * les bogies d'un véhicule sur rails, ADR-218 D9 ; les pattes d'un marcheur, ADR-219 D8) et {@code S2C_Legs}, la
      * pose des pattes des marcheurs (ADR-219 D5), 34 avec le terrain de la dimension dans {@code S2C_DimensionScale} (vol
      * sans terrain, ADR-212 D7), 35 avec l'échelle des distances propre d'une assembly dans ses données d'entité
-     * (A181, CAP-117).
+     * (A181, CAP-117), 36 avec le bloc d'état 13 (la commande des pattes et les pas imposés, ADR-219 D9) et la phase et
+     * l'allure de chaque patte dans {@code S2C_Legs}.
      */
-    public static final String VERSION = "AXION-35";
+    public static final String VERSION = "AXION-36";
 
     /** {@code protocol_version} du handshake (21.3) : le numéro de {@link #VERSION}. */
-    public static final int PROTOCOL_VERSION = 35;
+    public static final int PROTOCOL_VERSION = 36;
 
     /**
      * Taille maximale d'une trame AXION, en-tête de fragment compris, dans les deux sens.

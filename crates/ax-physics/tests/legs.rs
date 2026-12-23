@@ -5,6 +5,7 @@ use ax_math::{Quat, Vec3};
 use ax_model::dm::vehicle::{
     AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc, EnergyDesc, EngineDesc, GaitDesc, LegDesc,
     LegsBalance, LegsDesc, SteeringDesc, TransmissionDesc, VehicleDesc, VehicleInput, MAX_LEGS,
+    NO_STORE,
 };
 use ax_physics::{
     BodyCollider, BodyId, BodyKind, CollisionGroups, ContactMaterial, Handle, LegMount, LegsError,
@@ -92,6 +93,28 @@ fn pattes(edge_walk: bool) -> LegsDesc {
         max_turn_rate: LACET,
         edge_walk,
         balance: None,
+        ..options()
+    }
+}
+
+/// Les réglages de la tranche 6, tous éteints : ni attitude selon la pente, ni relèvement, ni course de hauteur, ni borne
+/// de force, ni réserve.
+fn options() -> LegsDesc {
+    LegsDesc {
+        legs: Vec::new(),
+        gaits: Vec::new(),
+        support_stiffness: 30.0,
+        support_damping: 2.0 * 30.0f32.sqrt(),
+        max_turn_rate: LACET,
+        edge_walk: false,
+        balance: None,
+        slope_attitude: false,
+        get_up: false,
+        height_range: 0.0,
+        max_force: 0.0,
+        speed_scale: 1.0,
+        store: NO_STORE,
+        consumption: Vec::new(),
     }
 }
 
@@ -227,7 +250,10 @@ impl Marcheur {
             .expect("corps");
         let mut legs = self.legs;
         legs.balance = self.balance;
-        let desc = description(Some(legs));
+        let mut desc = description(Some(legs));
+        if desc.legs.as_ref().is_some_and(|l| l.store != NO_STORE) {
+            desc.energy.capacities[0] = 10.0;
+        }
         world.attach_vehicle(
             ASSEMBLY,
             &[corps],
@@ -598,6 +624,7 @@ fn bipede(balance: Option<LegsBalance>) -> Marcheur {
         max_turn_rate: LACET,
         edge_walk: false,
         balance: None,
+        ..options()
     };
     Marcheur {
         legs,
@@ -893,4 +920,551 @@ fn t401_le_parcours_du_film_ne_fait_glisser_aucun_pied_pose() {
             "arrêt {decalage} ticks plus tard : un pied posé a glissé de {pire} m"
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tranche 6 (ADR-219 D3, D4, D9) : la commande d'un marcheur, la hauteur, le pied imposé, l'énergie, l'assiette selon la
+// pente, le relèvement, la force bornée.
+// ---------------------------------------------------------------------------------------------------------------
+
+use ax_physics::LegCommand;
+
+/// La commande d'un quadrupède : pas de côté, hauteur, allure imposée et pieds imposés (au monde local).
+fn commande(strafe: f32, height: f32, gait: Option<usize>, feet: [Option<Vec3>; 4]) -> LegCommand {
+    LegCommand {
+        strafe,
+        height,
+        gait,
+        feet: feet.to_vec(),
+        ..LegCommand::none(4)
+    }
+}
+
+fn poser_commande(world: &mut PhysicsWorld, c: &LegCommand) {
+    assert!(
+        world.set_leg_command(ASSEMBLY, c).is_some(),
+        "refusée : {c:?}"
+    );
+}
+
+#[test]
+fn t6_une_commande_refusee_ne_change_rien() {
+    let mut world = monde();
+    dalle(&mut world, -20.0, 20.0, 0.0, 0.8);
+    marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
+    // Une allure absente, une patte de trop, un point qui n'est pas fini : refusés.
+    let bonne = commande(0.5, 0.0, Some(1), [None; 4]);
+    poser_commande(&mut world, &bonne);
+    assert!(world
+        .set_leg_command(ASSEMBLY, &commande(0.0, 0.0, Some(2), [None; 4]))
+        .is_none());
+    assert!(world
+        .set_leg_command(
+            ASSEMBLY,
+            &LegCommand {
+                feet: vec![None; 5],
+                ..bonne.clone()
+            }
+        )
+        .is_none());
+    assert!(world
+        .set_leg_command(
+            ASSEMBLY,
+            &commande(0.0, 0.0, None, [Some(Vec3::NAN), None, None, None])
+        )
+        .is_none());
+    // Une valeur hors bornes est ramenée, une valeur non finie compte pour zéro.
+    poser_commande(&mut world, &commande(f32::NAN, 7.0, None, [None; 4]));
+}
+
+#[test]
+fn t6_le_pas_de_cote_va_a_droite_a_la_vitesse_de_l_allure() {
+    for (strafe, signe) in [(PAS, 1.0f32), (-PAS, -1.0)] {
+        let mut world = monde();
+        dalle(&mut world, -20.0, 20.0, 0.0, 0.8);
+        let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
+        avancer(&mut world, 0.5);
+        conduire(&mut world, 0.0, 0.0);
+        poser_commande(&mut world, &commande(strafe, 0.0, None, [None; 4]));
+        avancer(&mut world, 3.0);
+        let a = world.pose(corps).expect("pose").translation;
+        avancer(&mut world, 4.0);
+        let b = world.pose(corps).expect("pose").translation;
+        let v = signe * (b.x - a.x) / 4.0;
+        assert!(
+            (v - 0.95 * MARCHE).abs() < 0.2 * MARCHE,
+            "pas de côté à {v} m/s (signe {signe})"
+        );
+        assert!(
+            (b.z - a.z).abs() < 0.1 * (b.x - a.x).abs(),
+            "il dérive en avant : {a:?} {b:?}"
+        );
+        assert!(b.y > 0.7, "le corps s'est affaissé : {b:?}");
+    }
+}
+
+#[test]
+fn t6_l_avance_et_le_virage_commandes_menent_un_marcheur_sans_conducteur_et_prennent_sa_place() {
+    // Sans siège occupé, la commande seule mène : avance le long de l'avant (−Z), virage à droite négatif en cap.
+    let mut world = monde();
+    dalle(&mut world, -60.0, 60.0, 0.0, 0.8);
+    let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
+    avancer(&mut world, 0.5);
+    let depart = world.pose(corps).expect("pose").translation;
+    avancer(&mut world, 2.0);
+    let repos = world.pose(corps).expect("pose").translation;
+    assert!((repos - depart).length() < 0.02, "il marche sans commande");
+    poser_commande(
+        &mut world,
+        &LegCommand {
+            forward: Some(PAS),
+            ..LegCommand::none(4)
+        },
+    );
+    avancer(&mut world, 5.0);
+    let a = world.pose(corps).expect("pose").translation;
+    assert!(
+        repos.z - a.z > 2.0 && (a.x - repos.x).abs() < 0.3,
+        "il n'avance pas droit : {repos:?} -> {a:?}"
+    );
+    poser_commande(
+        &mut world,
+        &LegCommand {
+            forward: Some(0.0),
+            turn: Some(1.0),
+            ..LegCommand::none(4)
+        },
+    );
+    let cap0 = cap(world.pose(corps).expect("pose").rotation);
+    avancer(&mut world, 2.0);
+    let cap1 = cap(world.pose(corps).expect("pose").rotation);
+    assert!(
+        cap0 - cap1 > 0.3,
+        "il ne tourne pas à droite : {cap0} -> {cap1}"
+    );
+
+    // Une avance commandée prend la place de celle du conducteur ; la sienne revient quand la commande la retire.
+    let mut world = monde();
+    dalle(&mut world, -60.0, 60.0, 0.0, 0.8);
+    let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
+    avancer(&mut world, 0.5);
+    conduire(&mut world, 1.0, 0.0);
+    poser_commande(
+        &mut world,
+        &LegCommand {
+            forward: Some(0.0),
+            ..LegCommand::none(4)
+        },
+    );
+    let p = world.pose(corps).expect("pose").translation;
+    avancer(&mut world, 3.0);
+    let q = world.pose(corps).expect("pose").translation;
+    assert!(
+        (q - p).length() < 0.1,
+        "le conducteur l'emporte : {p:?} -> {q:?}"
+    );
+    poser_commande(&mut world, &LegCommand::none(4));
+    avancer(&mut world, 4.0);
+    let r = world.pose(corps).expect("pose").translation;
+    assert!(
+        q.z - r.z > 1.0,
+        "le conducteur ne mène plus : {q:?} -> {r:?}"
+    );
+}
+
+#[test]
+fn t6_la_hauteur_du_corps_suit_la_commande_dans_sa_course() {
+    let mut legs = pattes(false);
+    legs.height_range = 0.15;
+    let mut world = monde();
+    dalle(&mut world, -20.0, 20.0, 0.0, 0.8);
+    let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), legs);
+    avancer(&mut world, 1.0);
+    let repos = world.pose(corps).expect("pose").translation.y;
+    for (cmd, attendu) in [(1.0, repos + 0.15), (-1.0, repos - 0.15), (0.0, repos)] {
+        poser_commande(&mut world, &commande(0.0, cmd, None, [None; 4]));
+        avancer(&mut world, 2.5);
+        let y = world.pose(corps).expect("pose").translation.y;
+        assert!((y - attendu).abs() < 0.03, "hauteur {y} contre {attendu}");
+        assert!(
+            (world.vehicle_legs(ASSEMBLY).expect("marcheur").height - (attendu - repos)).abs()
+                < 1.0e-4
+        );
+    }
+    // Une course nulle : la commande ne change rien.
+    let mut world = monde();
+    dalle(&mut world, -20.0, 20.0, 0.0, 0.8);
+    let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
+    poser_commande(&mut world, &commande(0.0, 1.0, None, [None; 4]));
+    avancer(&mut world, 3.0);
+    assert!((world.pose(corps).expect("pose").translation.y - repos).abs() < 0.03);
+}
+
+#[test]
+fn t6_l_allure_imposee_tient_malgre_la_vitesse_demandee() {
+    let mut world = monde();
+    dalle(&mut world, -40.0, 10.0, 0.0, 0.8);
+    let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
+    avancer(&mut world, 0.5);
+    // La marche (rang 1) imposée, l'accélérateur à fond : la vitesse demandée est celle de la marche, et le trot (rang 0)
+    // n'est jamais pris.
+    poser_commande(&mut world, &commande(0.0, 0.0, Some(1), [None; 4]));
+    conduire(&mut world, 1.0, 0.0);
+    for _ in 0..(4.0 / TICK) as u32 {
+        world.advance(TICK);
+        assert_eq!(
+            world.vehicle_legs(ASSEMBLY).expect("marcheur").gait,
+            Some(1)
+        );
+    }
+    let v = -world.velocity(corps).expect("vitesse").z;
+    assert!(v < 1.2 * MARCHE && v > 0.6 * MARCHE, "{v} m/s");
+    // L'allure libre, le trot revient.
+    poser_commande(&mut world, &commande(0.0, 0.0, None, [None; 4]));
+    avancer(&mut world, 1.5);
+    assert_eq!(
+        world.vehicle_legs(ASSEMBLY).expect("marcheur").gait,
+        Some(0)
+    );
+}
+
+#[test]
+fn t6_l_echelle_de_vitesse_et_la_borne_de_force_se_lisent_de_la_fiche() {
+    let (plein, _, _) = vitesse_de_marche(PAS, 0.8);
+    let mut moitie = pattes(false);
+    moitie.speed_scale = 0.5;
+    let mut world = monde();
+    dalle(&mut world, -40.0, 10.0, 0.0, 0.8);
+    let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), moitie);
+    avancer(&mut world, 0.5);
+    conduire(&mut world, PAS, 0.0);
+    avancer(&mut world, 2.5);
+    let a = world.pose(corps).expect("pose").translation;
+    avancer(&mut world, 5.0);
+    let b = world.pose(corps).expect("pose").translation;
+    let v = (a.z - b.z) / 5.0;
+    assert!((v - 0.5 * plein).abs() < 0.1 * plein, "{v} contre {plein}");
+    // Une borne de force sous le poids d'un pied : il ne porte plus, le corps s'affaisse.
+    let mut faible = pattes(false);
+    faible.max_force = 0.3 * MASSE * 9.81 / 4.0;
+    let mut world = monde();
+    dalle(&mut world, -40.0, 10.0, 0.0, 0.8);
+    let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), faible);
+    avancer(&mut world, 3.0);
+    let y = world.pose(corps).expect("pose").translation.y;
+    assert!(y < HAUTEUR - 0.2, "il devrait s'affaisser : {y}");
+    // Une borne large ne change rien.
+    let mut large = pattes(false);
+    large.max_force = 1.0e6;
+    let mut world = monde();
+    dalle(&mut world, -40.0, 10.0, 0.0, 0.8);
+    let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), large);
+    avancer(&mut world, 3.0);
+    assert!((world.pose(corps).expect("pose").translation.y - HAUTEUR).abs() < 0.02);
+}
+
+#[test]
+fn t6_un_pied_impose_va_a_son_point_et_y_porte_puis_revient() {
+    let mut world = monde();
+    dalle(&mut world, -20.0, 20.0, 0.0, 0.8);
+    let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
+    avancer(&mut world, 1.0);
+    let pied0 = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet[0].foot;
+    // Le pied avant gauche, 0,25 m en avant et 0,1 m vers l'extérieur, au sol.
+    let but = pied0 + Vec3::new(-0.1, 0.0, -0.25);
+    poser_commande(
+        &mut world,
+        &commande(0.0, 0.0, None, [Some(but), None, None, None]),
+    );
+    avancer(&mut world, 0.2);
+    let en_route = world.vehicle_legs(ASSEMBLY).expect("marcheur");
+    assert!(
+        !en_route.feet[0].stance && en_route.feet[0].led,
+        "il est levé, mené"
+    );
+    assert!(!en_route.resting, "un pas imposé réveille le cycle");
+    assert!(
+        en_route.feet[1..].iter().all(|f| f.stance && f.on_ground),
+        "les autres tiennent"
+    );
+    avancer(&mut world, 1.5);
+    let la = world.vehicle_legs(ASSEMBLY).expect("marcheur");
+    let f = &la.feet[0];
+    assert!(f.stance && f.on_ground && f.led, "posé et tenu : {f:?}");
+    assert!(
+        (f.foot - but).length() < 0.03,
+        "{:?} contre {but:?}",
+        f.foot
+    );
+    assert!(f.load > 0.0, "il porte");
+    assert!(la.resting, "le marcheur se tient de nouveau");
+    let y = world.pose(corps).expect("pose").translation.y;
+    assert!((y - HAUTEUR).abs() < 0.03, "{y}");
+    // Il y reste : rien ne bouge en 3 s.
+    avancer(&mut world, 3.0);
+    let encore = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet[0].foot;
+    assert!((encore - but).length() < 0.005);
+    // L'ordre retiré, il rentre à son point neutre et rend la main au cycle.
+    poser_commande(&mut world, &commande(0.0, 0.0, None, [None; 4]));
+    avancer(&mut world, 1.5);
+    let fin = world.vehicle_legs(ASSEMBLY).expect("marcheur");
+    assert!(!fin.feet[0].led, "main rendue");
+    assert!(fin.feet[0].stance && fin.feet[0].on_ground);
+    assert!(
+        (fin.feet[0].foot - pied0).length() < 0.06,
+        "revenu : {:?} contre {pied0:?}",
+        fin.feet[0].foot
+    );
+}
+
+#[test]
+fn t6_un_pied_impose_en_l_air_reste_leve_et_les_autres_tiennent() {
+    let mut world = monde();
+    dalle(&mut world, -20.0, 20.0, 0.0, 0.8);
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = Some(equilibre());
+    let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR, 0.0));
+    avancer(&mut world, 1.0);
+    let pied0 = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet[1].foot;
+    let en_l_air = pied0 + Vec3::new(0.0, 0.3, -0.1);
+    poser_commande(
+        &mut world,
+        &commande(0.0, 0.0, None, [None, Some(en_l_air), None, None]),
+    );
+    avancer(&mut world, 3.0);
+    let pattes = world.vehicle_legs(ASSEMBLY).expect("marcheur");
+    let f = &pattes.feet[1];
+    assert!(!f.stance && !f.on_ground && f.led, "levé : {f:?}");
+    assert!((f.foot - en_l_air).length() < 0.03, "{:?}", f.foot);
+    assert_eq!(f.load, 0.0);
+    let pose = world.pose(corps).expect("pose");
+    assert!(
+        inclinaison(pose.rotation) < 0.2,
+        "il tient sur trois pattes"
+    );
+    assert!(pose.translation.y > 0.6, "{:?}", pose.translation);
+    // Le sol revient : l'ordre retiré, le pied se repose.
+    poser_commande(&mut world, &commande(0.0, 0.0, None, [None; 4]));
+    avancer(&mut world, 2.0);
+    let f = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet[1];
+    assert!(f.stance && f.on_ground && !f.led, "{f:?}");
+}
+
+/// Un marcheur dont la réserve se vide à `par_heure` unités par heure à pleine charge.
+fn marcheur_a_reserve(par_heure: f32) -> LegsDesc {
+    let mut legs = pattes(false);
+    legs.store = 0;
+    legs.consumption = vec![[0.0, 0.0], [1.0, par_heure]];
+    legs
+}
+
+/// Ce que contient la première réserve du véhicule.
+fn contenu(world: &PhysicsWorld) -> f32 {
+    world
+        .vehicle_snapshot(ASSEMBLY)
+        .expect("état")
+        .energy
+        .stores[0] as f32
+}
+
+fn reserve(unites: f32) -> [f32; ax_model::dm::vehicle::MAX_STORES] {
+    let mut stores = [0.0; ax_model::dm::vehicle::MAX_STORES];
+    stores[0] = unites;
+    stores
+}
+
+#[test]
+fn t6_la_marche_vide_la_reserve_et_vide_il_se_tient_sans_avancer() {
+    let mut world = monde();
+    dalle(&mut world, -60.0, 10.0, 0.0, 0.8);
+    // Pleine charge : 9000 unités par heure ; à l'effort de la marche (0,38), une unité par seconde : 2 unités, 2 s de marche.
+    let corps = marcheur(
+        &mut world,
+        Vec3::new(0.0, HAUTEUR, 0.0),
+        marcheur_a_reserve(9000.0),
+    );
+    assert!(world.set_vehicle_energy(ASSEMBLY, reserve(2.0)));
+    avancer(&mut world, 0.5);
+    conduire(&mut world, PAS, 0.0);
+    avancer(&mut world, 1.0);
+    let milieu = world.vehicle_legs(ASSEMBLY).expect("marcheur");
+    assert!(!milieu.exhausted && milieu.effort > 0.3, "{milieu:?}");
+    let reste = contenu(&world);
+    assert!(reste > 0.4 && reste < 1.4, "il reste {reste}");
+    avancer(&mut world, 2.0);
+    let vide = world.vehicle_legs(ASSEMBLY).expect("marcheur");
+    assert!(vide.exhausted, "{vide:?}");
+    assert_eq!(contenu(&world), 0.0);
+    // Vide, il se tient : la commande n'avance plus rien, le corps garde sa hauteur.
+    avancer(&mut world, 2.0);
+    let a = world.pose(corps).expect("pose").translation;
+    avancer(&mut world, 3.0);
+    let b = world.pose(corps).expect("pose").translation;
+    assert!((a - b).length() < 0.05, "il avance encore : {a:?} {b:?}");
+    assert!((b.y - HAUTEUR).abs() < 0.03, "{b:?}");
+    // Sans réserve déclarée, la marche ne coûte rien.
+    let mut libre = monde();
+    dalle(&mut libre, -60.0, 10.0, 0.0, 0.8);
+    marcheur(&mut libre, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
+    conduire(&mut libre, PAS, 0.0);
+    avancer(&mut libre, 3.0);
+    assert!(!libre.vehicle_legs(ASSEMBLY).expect("marcheur").exhausted);
+}
+
+/// Une dalle d'une pente de `angle` radians qui monte vers l'avant (-Z), son dessus passant par l'origine.
+fn rampe(world: &mut PhysicsWorld, angle: f32, friction: f32) {
+    let rotation = Quat::from_rotation_x(angle);
+    let normale = rotation * Vec3::Y;
+    world
+        .add_assembly(
+            BodyKind::Static,
+            -normale * 0.5,
+            rotation,
+            &[collider([10.0, 0.5, 30.0], 1000.0, friction)],
+        )
+        .expect("rampe");
+}
+
+/// L'angle que fait le haut du corps avec la verticale, et celui qu'il fait avec le plan de la rampe.
+fn assiette_sur_pente(slope_attitude: bool, angle: f32) -> (f32, Vec3) {
+    let mut legs = pattes(false);
+    legs.slope_attitude = slope_attitude;
+    let mut m = Marcheur::quadrupede(legs);
+    m.balance = Some(equilibre());
+    let mut world = monde();
+    rampe(&mut world, angle, 0.9);
+    let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR + 0.05, 0.0));
+    avancer(&mut world, 8.0);
+    let rotation = world.pose(corps).expect("pose").rotation;
+    let cible = world.vehicle_legs(ASSEMBLY).expect("marcheur").attitude;
+    (inclinaison(rotation), cible)
+}
+
+#[test]
+fn t6_l_assiette_selon_la_pente_suit_le_plan_des_pieds_et_le_niveau_la_refuse() {
+    let angle = 0.2;
+    let (suivie, cible) = assiette_sur_pente(true, angle);
+    let (niveau, vers_le_haut) = assiette_sur_pente(false, angle);
+    assert!(
+        (suivie - angle).abs() < 0.04,
+        "selon la pente : {suivie} rad pour une pente de {angle}"
+    );
+    assert!(
+        (cible.y.acos() - angle).abs() < 0.04,
+        "la normale visée : {cible:?}"
+    );
+    assert!(niveau < 0.6 * angle, "de niveau : {niveau} rad");
+    assert_eq!(vers_le_haut, Vec3::Y);
+}
+
+#[test]
+fn t6_un_marcheur_couche_sur_le_flanc_ou_sur_le_dos_se_releve_s_il_le_declare_et_reste_couche_sinon(
+) {
+    for (roulis, releve, attendu) in [
+        (1.6, true, true),
+        (1.6, false, false),
+        (3.0, true, true),
+        (3.0, false, false),
+    ] {
+        let mut legs = pattes(false);
+        legs.get_up = releve;
+        let mut m = Marcheur::quadrupede(legs);
+        m.balance = Some(equilibre());
+        m.rotation = Quat::from_rotation_z(roulis);
+        let mut world = monde();
+        dalle(&mut world, -20.0, 20.0, 0.0, 0.8);
+        let corps = m.poser(&mut world, Vec3::new(0.0, 0.7, 0.0));
+        avancer(&mut world, 12.0);
+        let pose = world.pose(corps).expect("pose");
+        let penche = inclinaison(pose.rotation);
+        let pattes = world.vehicle_legs(ASSEMBLY).expect("marcheur");
+        if attendu {
+            assert!(penche < 0.1, "relevé : {penche} rad");
+            assert!(!pattes.fallen, "{pattes:?}");
+            assert!((pose.translation.y - HAUTEUR).abs() < 0.05, "{pose:?}");
+        } else {
+            assert!(
+                penche > 0.8 && pattes.fallen,
+                "couché : {penche}, {pattes:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn t6_la_commande_se_sauve_et_se_rejoue_a_l_identique() {
+    use ax_physics::state::{AssemblyState, LiveBody};
+    let mut world = monde();
+    dalle(&mut world, -60.0, 10.0, 0.0, 0.8);
+    let mut legs = pattes(false);
+    legs.height_range = 0.1;
+    let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), legs);
+    avancer(&mut world, 1.0);
+    let pied = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet[2].foot;
+    poser_commande(
+        &mut world,
+        &commande(
+            0.3,
+            0.5,
+            None,
+            [None, None, Some(pied + Vec3::new(0.0, 0.0, 0.3)), None],
+        ),
+    );
+    avancer(&mut world, 0.15);
+    let (p, r, v, w) = world.live_body(corps).expect("corps");
+    let etat = AssemblyState {
+        bodies: vec![LiveBody {
+            position: p.as_dvec3(),
+            rotation: r,
+            linvel: v,
+            angvel: w,
+        }],
+        joints: Vec::new(),
+        couplings: Vec::new(),
+        vehicle: world.vehicle_snapshot(ASSEMBLY),
+        bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
+    };
+    let relu = AssemblyState::decode(&etat.encode()).expect("relu");
+    assert_eq!(
+        relu, etat,
+        "le bloc d'état garde la commande et le pas imposé"
+    );
+    let legs = relu
+        .vehicle
+        .as_ref()
+        .and_then(|v| v.legs.as_ref())
+        .expect("pattes");
+    assert!(
+        legs.feet[2].order.is_some() && legs.feet[2].led,
+        "{:?}",
+        legs.feet[2]
+    );
+    assert_eq!(legs.strafe, 0.3);
+    avancer(&mut world, 1.5);
+    let a = (
+        world.pose(corps).expect("pose"),
+        world.vehicle_legs(ASSEMBLY).expect("marcheur"),
+    );
+    world.set_live_body(corps, p, r, v, w);
+    assert!(world.restore_vehicle(ASSEMBLY, relu.vehicle.as_ref().expect("véhicule")));
+    avancer(&mut world, 1.5);
+    let b = (
+        world.pose(corps).expect("pose"),
+        world.vehicle_legs(ASSEMBLY).expect("marcheur"),
+    );
+    assert!(
+        (a.0.translation - b.0.translation).length() < 1.0e-3,
+        "{:?} contre {:?}",
+        a.0,
+        b.0
+    );
+    for (x, y) in a.1.feet.iter().zip(&b.1.feet) {
+        assert_eq!(
+            (x.stance, x.on_ground, x.led),
+            (y.stance, y.on_ground, y.led)
+        );
+        assert!((x.foot - y.foot).length() < 1.0e-3);
+    }
+    assert!((a.1.height - b.1.height).abs() < 1.0e-4);
 }

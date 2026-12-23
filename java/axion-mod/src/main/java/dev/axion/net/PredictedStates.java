@@ -124,7 +124,7 @@ public final class PredictedStates {
         for (dev.axion.physics.LegReport leg : result.legs()) {
             if (leg.handleIndex() == handle && leg.handleGeneration() == generation
                     && leg.index() < LegsMessage.MAX_LEGS) {
-                legs.add(new LegsMessage.Leg(leg.index(), leg.flags(), leg.points()));
+                legs.add(new LegsMessage.Leg(leg.index(), leg.flags(), leg.phase(), leg.gait(), leg.points()));
             }
         }
         return legs;

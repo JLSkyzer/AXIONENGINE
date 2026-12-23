@@ -99,7 +99,7 @@ public final class LegTrack {
             for (int value = 0; value < points.length; value++) {
                 points[value] = origin[value] + (points[value] - origin[value]) * t;
             }
-            legs.add(new LegsMessage.Leg(end.index(), end.flags(), points));
+            legs.add(new LegsMessage.Leg(end.index(), end.flags(), end.phase(), end.gait(), points));
         }
         return legs;
     }

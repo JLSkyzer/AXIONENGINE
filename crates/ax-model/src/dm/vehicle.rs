@@ -318,25 +318,37 @@ impl VehicleReport {
 /// véhicule éveillé, dans l'ordre de sa definition. Les points de la chaîne posée sont au repère du corps qui porte la
 /// patte, de la hanche au pied, par la cinématique inverse du natif : le rendu en tire la rotation de chaque node.
 ///
-/// **Disposition figée** : 128 octets, alignement 4 : le handle, le rang, les drapeaux (bit 0 en appui, bit 1 au sol),
-/// le nombre de points (2 à 9), 4 octets réservés, 9 points `f32×3` (les absents à zéro), 4 octets réservés.
+/// **Disposition figée** : 144 octets, alignement 4 (128 avant la tranche 6) : le handle, le rang, les drapeaux (bit 0 en
+/// appui, bit 1 au sol, bit 2 le marcheur est tombé, bit 3 il se tient au repos, bit 4 un pas imposé mène le pied), le
+/// nombre de points (2 à 9), la phase de la patte (`f32`), 9 points `f32×3` (les absents à zéro), le rang de l'allure
+/// (`u8`, 255 aucune) et 3 octets à zéro, la cible du pied (`f32×3`, au repère du corps porteur), la force de soutien du
+/// pied en newtons (`f32`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LegReport {
     /// L'assembly du véhicule.
     pub handle: super::handle::Handle,
     /// Le rang de la patte dans `legs.list`.
     pub index: u16,
-    /// Bit 0 : en appui ; bit 1 : au sol.
+    /// Bit 0 : en appui ; bit 1 : au sol ; bit 2 : le marcheur est tombé ; bit 3 : il se tient au repos ; bit 4 : un pas
+    /// imposé mène le pied.
     pub flags: u8,
     /// Le nombre de points de la chaîne.
     pub count: u8,
+    /// La phase de la patte dans son cycle, dans [0, 1).
+    pub phase: f32,
+    /// L'allure en cours, à son rang dans la definition ; 255 : aucune.
+    pub gait: u8,
     /// Les points posés, au repère du corps porteur.
     pub joints: [[f32; 3]; MAX_LEG_SEGMENTS + 1],
+    /// Le point où le pied se pose (en vol) ou s'est posé (en appui), au repère du corps porteur.
+    pub target: [f32; 3],
+    /// La force de soutien du pied, en newtons.
+    pub load: f32,
 }
 
 impl LegReport {
     /// Taille sur la frontière, en octets.
-    pub const BYTES: usize = 128;
+    pub const BYTES: usize = 144;
     /// Taille de l'en-tête de la section dans `SIM_OUT`.
     pub const SECTION_HEADER_BYTES: usize = 8;
 
@@ -347,13 +359,18 @@ impl LegReport {
         out.extend_from_slice(&self.index.to_le_bytes());
         out.push(self.flags);
         out.push(self.count);
-        out.extend_from_slice(&[0u8; 4]);
+        out.extend_from_slice(&self.phase.to_le_bytes());
         for point in &self.joints {
             for value in point {
                 out.extend_from_slice(&value.to_le_bytes());
             }
         }
-        out.extend_from_slice(&[0u8; 4]);
+        out.push(self.gait);
+        out.extend_from_slice(&[0u8; 3]);
+        for value in self.target {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&self.load.to_le_bytes());
     }
 
     /// Lit une patte au début de `bytes` ; `None` s'il en manque.
@@ -372,7 +389,11 @@ impl LegReport {
             index: u16::from_le_bytes([bytes[8], bytes[9]]),
             flags: bytes[10],
             count: bytes[11],
+            phase: f32::from_bits(u32_at(12)),
+            gait: bytes[124],
             joints,
+            target: std::array::from_fn(|axis| f32::from_bits(u32_at(128 + axis * 4))),
+            load: f32::from_bits(u32_at(140)),
         })
     }
 
@@ -1757,6 +1778,23 @@ pub struct LegsDesc {
     pub edge_walk: bool,
     /// L'équilibre d'appui (D4), s'il est déclaré.
     pub balance: Option<LegsBalance>,
+    /// `legs.attitude: "slope"` (D4) : le haut du corps suit le plan que ses pieds posés dessinent, au lieu de rester à
+    /// la verticale (`level`, par défaut).
+    pub slope_attitude: bool,
+    /// `legs.get_up` (D4) : un marcheur tombé se relève de lui-même, sous la bride du couple de son équilibre.
+    pub get_up: bool,
+    /// La course de `legs.command.height` en mètres : à 1, la hanche se tient `height_range` plus haut que son repos ; à
+    /// −1, d'autant plus bas. Zéro : le corps garde sa hauteur.
+    pub height_range: f32,
+    /// Le rang de la réserve que la marche vide (D9), ou [`NO_STORE`] : un marcheur sans réserve n'en dépend pas.
+    pub store: u8,
+    /// La plus forte force qu'un pied exerce, soutien et poussée, en newtons ; 0 : aucune borne (`legs.max_force`).
+    pub max_force: f32,
+    /// Le facteur de la vitesse voulue, 1 à la fiche (`legs.speed_scale`).
+    pub speed_scale: f32,
+    /// La consommation de la marche : charge de l'effort dans [0, 1] strictement croissante, unités de la réserve par
+    /// heure ; vide sans réserve.
+    pub consumption: Vec<[f32; 2]>,
 }
 
 /// L'équilibre d'un marcheur (ADR-219 D4) : un couple borné qui ramène son haut vers la verticale.
@@ -1775,16 +1813,24 @@ pub struct LegsBalance {
 }
 
 impl LegsDesc {
-    /// Octets de l'en-tête de l'enregistrement en fin de section (`DEFN` 10).
-    pub const HEADER_BYTES: usize = 40;
+    /// Octets de l'en-tête de l'enregistrement en fin de section (`DEFN` 10, 48 depuis la tranche 6).
+    pub const HEADER_BYTES: usize = 48;
+
+    /// Au plus ce nombre de points de consommation.
+    pub const MAX_CONSUMPTION_POINTS: usize = 64;
 
     fn write_le(&self, out: &mut Vec<u8>) {
         let count = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
         out.extend_from_slice(&count(self.legs.len()).to_le_bytes());
         out.extend_from_slice(&count(self.gaits.len()).to_le_bytes());
-        let flags = u16::from(self.edge_walk) | u16::from(self.balance.is_some()) << 1;
+        let flags = u16::from(self.edge_walk)
+            | u16::from(self.balance.is_some()) << 1
+            | u16::from(self.slope_attitude) << 2
+            | u16::from(self.get_up) << 3
+            | u16::from(self.store != NO_STORE) << 4;
         out.extend_from_slice(&flags.to_le_bytes());
-        out.extend_from_slice(&[0u8; 2]);
+        out.push(self.store);
+        out.push(u8::try_from(self.consumption.len()).unwrap_or(u8::MAX));
         let b = self.balance.unwrap_or(LegsBalance {
             response: 0.0,
             damping: 0.0,
@@ -1800,10 +1846,16 @@ impl LegsDesc {
             b.damping,
             b.max_torque,
             b.fall_angle,
+            self.height_range,
+            self.max_force,
+            self.speed_scale,
         ] {
             out.extend_from_slice(&value.to_le_bytes());
         }
-        out.extend_from_slice(&[0u8; 4]);
+        for point in &self.consumption {
+            out.extend_from_slice(&point[0].to_le_bytes());
+            out.extend_from_slice(&point[1].to_le_bytes());
+        }
         for leg in &self.legs {
             out.extend_from_slice(&count(leg.nodes.len()).to_le_bytes());
             out.extend_from_slice(&[0u8; 2]);
@@ -1837,15 +1889,21 @@ impl LegsDesc {
         let legs = usize::from(c.u16()?);
         let gaits = usize::from(c.u16()?);
         let flags = c.u16()?;
-        if c.u16()? != 0 || legs == 0 || legs > MAX_LEGS || gaits > MAX_GAITS || flags > 3 {
+        let store = c.u8()?;
+        let points = usize::from(c.u8()?);
+        if legs == 0 || legs > MAX_LEGS || gaits > MAX_GAITS || flags > 31 {
             return Err(field);
         }
-        let mut f = [0.0f32; 7];
+        // Une réserve, ou aucune : le drapeau et le rang disent la même chose, et la consommation va avec.
+        if (flags & 16 != 0) != (store != NO_STORE)
+            || (store == NO_STORE) != (points == 0)
+            || points > Self::MAX_CONSUMPTION_POINTS
+        {
+            return Err(DefnError::Field("legs.energy"));
+        }
+        let mut f = [0.0f32; 10];
         for value in &mut f {
             *value = c.f32("legs")?;
-        }
-        if c.u32()? != 0 {
-            return Err(field);
         }
         let within = |v: f32, low: f32, high: f32| v.is_finite() && v >= low && v <= high;
         if !(within(f[0], 0.0, 1000.0)
@@ -1854,6 +1912,23 @@ impl LegsDesc {
             && within(f[2], 0.0, 20.0))
         {
             return Err(DefnError::Field("legs.support"));
+        }
+        if !within(f[7], 0.0, 10.0) {
+            return Err(DefnError::Field("legs.height_range"));
+        }
+        if !(within(f[8], 0.0, 1.0e9) && within(f[9], 0.0, 100.0) && f[9] > 0.0) {
+            return Err(DefnError::Field("legs.parameters"));
+        }
+        let mut consumption: Vec<[f32; 2]> = Vec::with_capacity(points);
+        for _ in 0..points {
+            let point = [c.f32("legs.energy")?, c.f32("legs.energy")?];
+            if !(within(point[0], 0.0, 1.0)
+                && within(point[1], 0.0, 1.0e6)
+                && consumption.last().is_none_or(|last| point[0] > last[0]))
+            {
+                return Err(DefnError::Field("legs.energy"));
+            }
+            consumption.push(point);
         }
         let balance = if flags & 2 != 0 {
             if !(within(f[3], 0.0, 100.0)
@@ -1942,6 +2017,13 @@ impl LegsDesc {
             max_turn_rate: f[2],
             edge_walk: flags & 1 != 0,
             balance,
+            slope_attitude: flags & 4 != 0,
+            get_up: flags & 8 != 0,
+            height_range: f[7],
+            max_force: f[8],
+            speed_scale: f[9],
+            store,
+            consumption,
         })
     }
 }
@@ -3527,6 +3609,13 @@ mod tests {
                 fall_angle: 0.9,
                 assist: 1.0,
             }),
+            slope_attitude: true,
+            get_up: true,
+            height_range: 0.2,
+            max_force: 0.0,
+            speed_scale: 1.0,
+            store: 0,
+            consumption: vec![[0.0, 0.0], [1.0, 90.0]],
         }
     }
 
@@ -3543,7 +3632,7 @@ mod tests {
         // L'en-tête, deux pattes (4 + 24 + 4 × nodes), une allure (16 + 4 × 2).
         assert_eq!(
             bytes.len() - sans.len(),
-            LegsDesc::HEADER_BYTES + (28 + 12) + (28 + 8) + (16 + 8)
+            LegsDesc::HEADER_BYTES + 16 + (28 + 12) + (28 + 8) + (16 + 8)
         );
         let (relu, taille) = lire(&bytes).expect("relu");
         assert_eq!(taille, bytes.len());

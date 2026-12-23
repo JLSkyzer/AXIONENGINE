@@ -50,7 +50,7 @@ final class VehicleSpec {
     static final double BALANCE_MAX_REST_SPEED = 50;
 
     /** Taille de l'en-tête de l'enregistrement des pattes, en fin de section (ADR-219). */
-    static final int LEGS_HEADER_BYTES = 40;
+    static final int LEGS_HEADER_BYTES = 48;
 
     /** Taille d'une patte, ses références de nodes non comprises. */
     static final int LEG_BYTES = 28;
@@ -96,6 +96,18 @@ final class VehicleSpec {
 
     private static final int LEGS_EDGE_WALK = 1;
     private static final int LEGS_BALANCE = 2;
+    private static final int LEGS_SLOPE = 4;
+    private static final int LEGS_GET_UP = 8;
+    private static final int LEGS_ENERGY = 16;
+
+    /** La course de la hauteur du corps, en mètres, au plus (ADR-219 D9) : {@code legs.height_range}. */
+    static final double LEGS_MAX_HEIGHT_RANGE = 10;
+
+    /** La plus forte force d'un pied, en newtons : {@code legs.max_force}. */
+    static final double LEGS_MAX_FORCE = 1e9;
+
+    /** Le plus fort facteur de vitesse : {@code legs.speed_scale}. */
+    static final double LEGS_MAX_SPEED_SCALE = 100;
 
     /** Au plus ce nombre de propulseurs (ADR-204 D2) : {@code MAX_THRUSTERS} du natif. */
     static final int MAX_THRUSTERS = 16;
@@ -543,6 +555,13 @@ final class VehicleSpec {
             if (!finite(leg.getAsJsonArray("stance"))) {
                 fault.accept(at + ".stance", "deux nombres finis");
             }
+        }
+        // ADR-219 D9 : la réserve que la marche vide et sa consommation vont ensemble, comme celles d'un propulseur.
+        if (legs.has("store") != legs.has("consumption")) {
+            fault.accept("$.vehicle.legs", "« store » et « consumption » vont ensemble : la réserve que la marche vide, et"
+                    + " comment");
+        } else if (legs.has("consumption")) {
+            checkConsumption(legs, "$.vehicle.legs", fault);
         }
         if (legs.get("gaits") instanceof JsonArray gaits) {
             for (int i = 0; i < gaits.size(); i++) {
@@ -1085,7 +1104,8 @@ final class VehicleSpec {
             return 0;
         }
         JsonArray list = legs.getAsJsonArray("list");
-        int size = LEGS_HEADER_BYTES + count(legs, "gaits") * (GAIT_BYTES + list.size() * 4);
+        int size = LEGS_HEADER_BYTES + count(legs, "consumption") * 8
+                + count(legs, "gaits") * (GAIT_BYTES + list.size() * 4);
         for (JsonElement leg : list) {
             size += LEG_BYTES + count(leg.getAsJsonObject(), "chain") * 4;
         }
@@ -1234,7 +1254,7 @@ final class VehicleSpec {
         }
         writeRail(rail(root), references, out);
         if (legs != null) {
-            writeLegs(legs, references, out);
+            writeLegs(legs, reserves, references, out);
         }
         // ADR-214 D4 : le profil de chaque surface à incidence, en fin de section (DEFN 11).
         Foils.write(root, out);
@@ -1298,21 +1318,31 @@ final class VehicleSpec {
      * {@code max_speed}, {@code period}, {@code duty}, {@code lift}, et la phase de chaque patte, dans l'ordre des pattes
      * (0 pour une patte que {@code phase} tait). Les noms des pattes et des allures n'y sont pas.
      */
-    private static void writeLegs(JsonObject legs, Map<String, Integer> references, ByteBuffer out) {
+    private static void writeLegs(JsonObject legs, EnergySpec reserves, Map<String, Integer> references,
+            ByteBuffer out) {
         JsonArray list = legs.getAsJsonArray("list");
         JsonArray gaits = legs.get("gaits") instanceof JsonArray declared ? declared : new JsonArray();
         JsonObject support = object(legs, "support");
         JsonObject balance = object(legs, "balance");
         out.putShort((short) list.size());
         out.putShort((short) gaits.size());
+        String store = string(legs, "store");
+        JsonArray curve = legs.get("consumption") instanceof JsonArray points ? points : new JsonArray();
         out.putShort((short) (("walk".equals(string(legs, "edge")) ? LEGS_EDGE_WALK : 0)
-                | (balance != null ? LEGS_BALANCE : 0)));
-        out.putShort((short) 0);
+                | (balance != null ? LEGS_BALANCE : 0)
+                | ("slope".equals(string(legs, "attitude")) ? LEGS_SLOPE : 0)
+                | (bool(legs, "get_up") ? LEGS_GET_UP : 0)
+                | (store != null ? LEGS_ENERGY : 0)));
+        out.put((byte) (store == null ? 255 : reserves.indexOf(store)));
+        out.put((byte) curve.size());
         put(out, number(support, "stiffness", 0f), number(support, "damping", 0f),
                 number(legs, "turn_rate", LEGS_TURN_RATE));
         put(out, number(balance, "response", 0f), number(balance, "damping", 0f), number(balance, "max_torque", 0f),
                 number(balance, "fall_angle", 0f));
-        out.putInt(0);
+        put(out, number(legs, "height_range", 0f), number(legs, "max_force", 0f), number(legs, "speed_scale", 1f));
+        for (JsonElement point : curve) {
+            put(out, point.getAsJsonArray().get(0).getAsFloat(), point.getAsJsonArray().get(1).getAsFloat());
+        }
         for (int i = 0; i < list.size(); i++) {
             JsonObject leg = list.get(i).getAsJsonObject();
             JsonArray chain = leg.getAsJsonArray("chain");
@@ -1496,6 +1526,22 @@ final class VehicleSpec {
                     new Parameters.Range(0, true, Foils.MAX_SCALE, true), Tuning.unbounded()));
         }
         JsonObject aero = object(root, "aero");
+        // ADR-219 D9 : un marcheur règle la force de ses pieds et sa vitesse ; son équilibre, le facteur et le couple qu'a
+        // celui d'un deux-roues (D4), et non le bloc des roues, qu'il n'a pas.
+        JsonObject legs = legs(root);
+        if (legs != null) {
+            out.add(new Tuning.Parameter(Parameters.LEGS_MAX_FORCE, "N", number(legs, "max_force", 0f),
+                    new Parameters.Range(0, true, LEGS_MAX_FORCE, true), Tuning.unbounded()));
+            out.add(new Tuning.Parameter(Parameters.LEGS_SPEED_SCALE, "×", number(legs, "speed_scale", 1f),
+                    new Parameters.Range(0, false, LEGS_MAX_SPEED_SCALE, true), Tuning.unbounded()));
+            JsonObject stride = object(legs, "balance");
+            if (stride != null && balance(root) == null) {
+                out.add(new Tuning.Parameter(Parameters.BALANCE_ASSIST, "×", 1, new Parameters.Range(0, true, 1, true),
+                        Tuning.unbounded()));
+                out.add(new Tuning.Parameter(Parameters.BALANCE_MAX_TORQUE, "N·m", number(stride, "max_torque", 0f),
+                        new Parameters.Range(0, true, BALANCE_MAX_TORQUE, true), Tuning.unbounded()));
+            }
+        }
         // ADR-204 D1 : sans roue, ni frein, ni pneu, ni suspension, ni braquage, ni appui sur un essieu ; la traînée reste.
         if (!wheeled(root)) {
             out.add(Tuning.above(Parameters.AERO_DRAG, "", number(aero, "drag_coefficient", DRAG), 0, true));

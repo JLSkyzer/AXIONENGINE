@@ -298,6 +298,20 @@ pub(crate) fn handle_key(handle: Handle) -> u64 {
 /// assembly avant le pas, et la distance du plus proche voisin hors de la grappe de chaque ensemble jugé.
 type ScaleJudgment = (ClusterKey, Vec<(Handle, Vec3)>, BTreeMap<u64, f32>);
 
+/// Les axes que `SET_LEG_COMMAND` pose à un marcheur (ADR-219 D3, D9) : le pas de côté et la hauteur, toujours ; l'avance et le
+/// virage, seulement quand une source les mène à la place du conducteur.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LegAxes {
+    /// Le pas de côté voulu, dans [-1, 1].
+    pub strafe: f32,
+    /// La hauteur du corps voulue, dans [-1, 1].
+    pub height: f32,
+    /// L'avance voulue, à la place de celle du conducteur.
+    pub forward: Option<f32>,
+    /// Le virage voulu, à la place de celui du conducteur.
+    pub turn: Option<f32>,
+}
+
 /// Pilote de simulation : un monde physique par dimension (R-610).
 ///
 /// Tient aussi le routage d'un handle d'assembly vers ses corps et sa dimension,
@@ -2965,6 +2979,44 @@ impl SimDriver {
     ) -> bool {
         self.assembly_world(handle)
             .is_some_and(|world| world.set_thrusters(handle, commands, levels).is_some())
+    }
+
+    /// Applique `SET_LEG_COMMAND` (ADR-219 D3, D9) : la commande d'un marcheur, `orders` les points d'appui imposés, par rang
+    /// de patte, au repère local du monde. Faux, sans rien changer, pour une assembly sans marcheur, une allure ou une patte
+    /// qu'il n'a pas, ou un point qui n'est pas fini.
+    pub fn apply_set_leg_command(
+        &mut self,
+        handle: Handle,
+        axes: LegAxes,
+        gait: Option<usize>,
+        orders: &[(usize, DVec3)],
+    ) -> bool {
+        self.assembly_world(handle).is_some_and(|world| {
+            let Some(legs) = world.vehicle_legs(handle) else {
+                return false;
+            };
+            let origin = world.origin();
+            let mut feet = vec![None; legs.feet.len()];
+            for &(leg, point) in orders {
+                match feet.get_mut(leg) {
+                    Some(slot) => *slot = Some(origin.to_local(point)),
+                    None => return false,
+                }
+            }
+            world
+                .set_leg_command(
+                    handle,
+                    &crate::LegCommand {
+                        forward: axes.forward,
+                        turn: axes.turn,
+                        strafe: axes.strafe,
+                        height: axes.height,
+                        gait,
+                        feet,
+                    },
+                )
+                .is_some()
+        })
     }
 
     /// Applique `SET_MOVING_SURFACES` (ADR-216 D6) : la commande de chaque surface mobile d'une assembly. Faux pour une assembly

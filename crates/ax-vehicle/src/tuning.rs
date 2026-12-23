@@ -50,6 +50,10 @@ pub struct Tuning {
     pub balance_assist: f32,
     /// Le couple le plus fort de l'équilibre, en N·m (ADR-215 D7).
     pub balance_max_torque: f32,
+    /// La plus forte force qu'un pied de marcheur exerce, en newtons (ADR-219 D9) ; NaN garde la fiche.
+    pub legs_max_force: f32,
+    /// Le facteur de la vitesse voulue d'un marcheur (ADR-219 D9), 1 à la fiche.
+    pub legs_speed_scale: f32,
     /// La table des rapports, vide pour garder celle de la base.
     pub gears: Vec<f32>,
 }
@@ -78,6 +82,8 @@ impl Tuning {
             thrusters: [f32::NAN; MAX_THRUSTERS],
             balance_assist: f32::NAN,
             balance_max_torque: f32::NAN,
+            legs_max_force: f32::NAN,
+            legs_speed_scale: f32::NAN,
             gears: Vec::new(),
         }
     }
@@ -149,6 +155,23 @@ impl Tuning {
             }
             if let Some(torque) = finite(self.balance_max_torque) {
                 balance.max_torque = torque.max(0.0);
+            }
+        }
+        // ADR-219 D4, D9 : l'équilibre d'un marcheur reprend les deux mêmes paramètres que celui des roues.
+        if let Some(legs) = desc.legs.as_mut() {
+            if let Some(balance) = legs.balance.as_mut() {
+                if let Some(assist) = finite(self.balance_assist) {
+                    balance.assist = assist.clamp(0.0, 1.0);
+                }
+                if let Some(torque) = finite(self.balance_max_torque) {
+                    balance.max_torque = torque.max(0.0);
+                }
+            }
+            if let Some(force) = finite(self.legs_max_force) {
+                legs.max_force = force.max(0.0);
+            }
+            if let Some(scale) = finite(self.legs_speed_scale) {
+                legs.speed_scale = scale.max(0.0);
             }
         }
         for (wheel, of) in desc.wheels.iter_mut().zip(&base.wheels) {

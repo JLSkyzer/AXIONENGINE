@@ -61,6 +61,8 @@
   "axion.parameter.aero.downforce_rear": "Rear downforce",
   "axion.parameter.balance.assist": "Balance assist",
   "axion.parameter.balance.max_torque": "Balance maximum torque",
+  "axion.parameter.legs.max_force": "Foot maximum force",
+  "axion.parameter.legs.speed_scale": "Walking speed factor",
   "axion.parameter.water.drag.side": "Water drag, side",
   "axion.parameter.water.drag.vertical": "Water drag, vertical",
   "axion.parameter.water.drag.forward": "Water drag, forward",

@@ -350,7 +350,7 @@ fn adr214_le_bloc_d_etat_porte_le_braquage_des_surfaces() {
         moving_surfaces: Vec::new(),
     };
     let octets = etat.encode();
-    assert_eq!(STATE_VERSION, 12);
+    assert_eq!(STATE_VERSION, 13);
     assert_eq!(
         u16::from_le_bytes([octets[20], octets[21]]),
         2,

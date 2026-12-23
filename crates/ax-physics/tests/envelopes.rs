@@ -418,7 +418,7 @@ fn adr214_le_bloc_d_etat_porte_la_temperature_des_enveloppes() {
     };
     let octets = etat.encode();
     assert_eq!(
-        STATE_VERSION, 12,
+        STATE_VERSION, 13,
         "le format se prolonge sans changer de numéro"
     );
     assert_eq!(

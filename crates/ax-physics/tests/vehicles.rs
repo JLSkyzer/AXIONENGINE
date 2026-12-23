@@ -4541,8 +4541,8 @@ fn adr204_d3_le_bloc_d_etat_porte_les_propulseurs_et_l_arbre() {
     };
     let octets = etat.encode();
     assert_eq!(
-        STATE_VERSION, 12,
-        "12 depuis le braquage des surfaces (ADR-214 D4) et les surfaces mobiles (ADR-216 D6), 11 depuis les bandes des chenilles (ADR-217), les bogies (ADR-218 D9) et les pattes (ADR-219 D8), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
+        STATE_VERSION, 13,
+        "13 depuis la commande des pattes et les pas imposés (ADR-219 D9, tranche 6), 12 depuis le braquage des surfaces (ADR-214 D4) et les surfaces mobiles (ADR-216 D6), 11 depuis les bandes des chenilles (ADR-217), les bogies (ADR-218 D9) et les pattes (ADR-219 D8), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
     );
     assert_eq!(
         u16::from_le_bytes([octets[12], octets[13]]),

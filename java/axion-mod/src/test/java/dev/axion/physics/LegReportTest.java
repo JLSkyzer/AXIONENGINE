@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Épingle le décodage de la section des pattes de {@code SIM_OUT} (schéma 17, ADR-219 D5) sur la disposition figée de
- * {@code LegReport} : 128 octets, little-endian, posés aux offsets du natif.
+ * {@code LegReport} : 144 octets, little-endian, posés aux offsets du natif.
  */
 class LegReportTest {
 
@@ -21,6 +21,13 @@ class LegReportTest {
         buffer.putShort(at + 8, (short) index);
         buffer.put(at + 10, (byte) flags);
         buffer.put(at + 11, (byte) count);
+        // La phase, l'allure, la cible et la charge, aux offsets de la tranche 6.
+        buffer.putFloat(at + 12, 0.25f + index);
+        buffer.put(at + 124, (byte) (index == 0 ? 1 : 255));
+        buffer.putFloat(at + 128, 10f + index);
+        buffer.putFloat(at + 132, 20f);
+        buffer.putFloat(at + 136, 30f);
+        buffer.putFloat(at + 140, 490.5f);
         for (int value = 0; value < count * 3 && value < 27; value++) {
             buffer.putFloat(at + 16 + value * 4, first + value);
         }
@@ -35,10 +42,10 @@ class LegReportTest {
 
     @Test
     void decodeLitLesChampsAuxOffsetsFiges() {
-        assertEquals(128, LegReport.BYTES);
+        assertEquals(144, LegReport.BYTES);
         ByteBuffer buffer = section(2);
         record(buffer, 8, 0, LegReport.STANCE | LegReport.ON_GROUND, 3, 1f);
-        record(buffer, 136, 5, LegReport.ON_GROUND, 9, 100f);
+        record(buffer, 152, 5, LegReport.ON_GROUND | LegReport.FALLEN, 9, 100f);
 
         List<LegReport> legs = LegReport.decodeSection(buffer, 0);
 
@@ -48,8 +55,14 @@ class LegReportTest {
         assertEquals(3, first.handleGeneration());
         assertEquals(0, first.index());
         assertEquals(3, first.flags());
+        assertEquals(0.25f, first.phase(), 0f);
+        assertEquals(1, first.gait());
+        assertArrayEquals(new float[] {10f, 20f, 30f}, first.target(), 0f);
+        assertEquals(490.5f, first.load(), 0f);
         assertArrayEquals(new float[] {1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f}, first.points(), 0f);
         assertEquals(5, legs.get(1).index());
+        assertEquals(LegReport.NO_GAIT, legs.get(1).gait());
+        assertEquals(LegReport.ON_GROUND | LegReport.FALLEN, legs.get(1).flags());
         assertEquals(27, legs.get(1).points().length);
         assertEquals(126f, legs.get(1).points()[26], 0f);
     }
@@ -66,8 +79,8 @@ class LegReportTest {
     void unNombreDePointsHorsBornesOuUnPointNonFiniSontIgnores() {
         ByteBuffer buffer = section(3);
         record(buffer, 8, 0, 0, 1, 0f);
-        record(buffer, 136, 1, 0, 10, 0f);
-        record(buffer, 264, 2, 0, 2, Float.NaN);
+        record(buffer, 152, 1, 0, 10, 0f);
+        record(buffer, 296, 2, 0, 2, Float.NaN);
         assertTrue(LegReport.decodeSection(buffer, 0).isEmpty());
     }
 }

@@ -5,13 +5,15 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * {@code S2C_Legs} (ADR-219 D5, D8, protocole 33) : la pose des pattes des marcheurs qu'un snapshot porte, telle que le
+ * {@code S2C_Legs} (ADR-219 D5, D8, protocole 33 ; 36 avec la phase et l'allure) : la pose des pattes des marcheurs qu'un snapshot porte, telle que le
  * natif du serveur l'a calculée au dernier tick où le marcheur était éveillé. Il part après le snapshot du même tick, à la
  * cadence de l'état du véhicule.
  *
  * <p>Disposition : le genre, le tick du serveur ({@code i64}), le nombre de marcheurs (varint), puis par marcheur
  * l'identifiant réseau de son entité (varint), le nombre de ses pattes ({@code u8}), et par patte son rang
- * ({@code u8}), ses drapeaux ({@code u8}), le nombre de points de sa chaîne ({@code u8}), puis {@code x, y, z} de chaque
+ * ({@code u8}), ses drapeaux ({@code u8} : bit 0 en appui, bit 1 au sol, bit 2 tombé, bit 3 au repos, bit 4 pas imposé),
+ * sa phase ({@code u8}, au 1/{@value #PHASE_STEPS} de cycle), le rang de l'allure ({@code u8}, 255 aucune), le nombre
+ * de points de sa chaîne ({@code u8}), puis {@code x, y, z} de chaque
  * point en varint zigzag, au 1/{@value #UNITS_PER_BLOCK} de bloc : l'écart d'arrondi est d'au plus 1 mm par axe, et une
  * coordonnée à moins de 16 blocs de l'origine du corps tient sur 2 octets.
  *
@@ -35,21 +37,30 @@ public record LegsMessage(long serverTick, List<Walker> walkers) {
     /** Le pas de quantification : unités par bloc. */
     public static final int UNITS_PER_BLOCK = 512;
 
+    /** Le pas de quantification de la phase : crans par cycle. */
+    public static final int PHASE_STEPS = 256;
+
+    /** Le rang d'allure d'un marcheur sans allure. */
+    public static final int NO_GAIT = 255;
+
     /**
      * Une patte.
      *
      * @param index son rang dans {@code legs.list}
-     * @param flags bit 0 en appui, bit 1 au sol
+     * @param flags bit 0 en appui, bit 1 au sol, bit 2 le marcheur est tombé, bit 3 il se tient au repos, bit 4 un pas
+     *     imposé mène le pied
+     * @param phase sa phase dans le cycle, dans [0, 1) : arrondie au 1/{@value #PHASE_STEPS} par le réseau
+     * @param gait le rang de l'allure en cours, ou {@link #NO_GAIT}
      * @param points les points posés de sa chaîne, {@code x, y, z} à la suite, de la hanche au pied, au repère du corps
      *     qui la porte, en blocs ; copie
      */
-    public record Leg(int index, int flags, float[] points) {
+    public record Leg(int index, int flags, float phase, int gait, float[] points) {
 
         /** Refuse un rang, des drapeaux ou un nombre de points hors bornes, un point non fini ; copie. */
         public Leg {
             int count = points.length / 3;
-            if (index < 0 || index >= MAX_LEGS || flags < 0 || flags > 0xFF || points.length % 3 != 0
-                    || count < MIN_POINTS || count > MAX_POINTS) {
+            if (index < 0 || index >= MAX_LEGS || flags < 0 || flags > 0xFF || gait < 0 || gait > 0xFF
+                    || !Float.isFinite(phase) || points.length % 3 != 0 || count < MIN_POINTS || count > MAX_POINTS) {
                 throw new IllegalArgumentException("patte " + index + " de " + points.length + " valeurs");
             }
             for (float value : points) {
@@ -68,13 +79,13 @@ public record LegsMessage(long serverTick, List<Walker> walkers) {
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof Leg leg && index == leg.index && flags == leg.flags
-                    && Arrays.equals(points, leg.points);
+            return other instanceof Leg leg && index == leg.index && flags == leg.flags && gait == leg.gait
+                    && Float.compare(phase, leg.phase) == 0 && Arrays.equals(points, leg.points);
         }
 
         @Override
         public int hashCode() {
-            return 31 * (31 * index + flags) + Arrays.hashCode(points);
+            return 31 * (31 * (31 * (31 * index + flags) + gait) + Float.hashCode(phase)) + Arrays.hashCode(points);
         }
     }
 
@@ -110,7 +121,8 @@ public record LegsMessage(long serverTick, List<Walker> walkers) {
         for (Walker walker : walkers) {
             writer.varUInt(walker.entity()).u8(walker.legs().size());
             for (Leg leg : walker.legs()) {
-                writer.u8(leg.index()).u8(leg.flags()).u8(leg.points.length / 3);
+                int phase = Math.floorMod(Math.round(leg.phase() * PHASE_STEPS), PHASE_STEPS);
+                writer.u8(leg.index()).u8(leg.flags()).u8(phase).u8(leg.gait()).u8(leg.points.length / 3);
                 for (float value : leg.points) {
                     writer.varInt(Math.round(value * UNITS_PER_BLOCK));
                 }
@@ -147,6 +159,8 @@ public record LegsMessage(long serverTick, List<Walker> walkers) {
                 for (int k = 0; k < legCount; k++) {
                     int index = reader.u8();
                     int flags = reader.u8();
+                    int phase = reader.u8();
+                    int gait = reader.u8();
                     int points = reader.u8();
                     if (points < MIN_POINTS || points > MAX_POINTS) {
                         throw new MalformedPacketException(points + " points dans une chaîne");
@@ -155,7 +169,7 @@ public record LegsMessage(long serverTick, List<Walker> walkers) {
                     for (int value = 0; value < values.length; value++) {
                         values[value] = (float) reader.varInt() / UNITS_PER_BLOCK;
                     }
-                    legs.add(new Leg(index, flags, values));
+                    legs.add(new Leg(index, flags, (float) phase / PHASE_STEPS, gait, values));
                 }
                 walkers.add(new Walker(entity, legs));
             }

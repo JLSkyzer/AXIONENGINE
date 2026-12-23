@@ -8,6 +8,17 @@ Definition of Done (PARTIE 37.3).
 
 ## [Non publie]
 
+### Ajoute
+
+- Un marcheur reçoit une commande (ADR-219 tranche 6, amendement A230, R-1125) : l'avance et le virage prennent la
+  place de ceux du conducteur, le pas de côté et la hauteur du corps s'y ajoutent, une allure peut être imposée, et
+  un pied peut l'être, au point d'un monde en `f64`. S'y ajoutent l'énergie de la marche (réserve vide : il se tient
+  sans avancer), l'assiette selon la pente (le plan des pieds) et le relèvement d'un marcheur couché (`get_up`), la
+  force et la vitesse réglables (`legs.max_force`, `legs.speed_scale`) et l'équilibre réglable (`balance.assist`,
+  `balance.max_torque`). Formats : ABI 68, `DEFN` 12, `SIM_OUT` 19, bloc d'état natif 13, opcode `SET_LEG_COMMAND` (91),
+  protocole `AXION-36` (le message des pattes porte la phase et l'allure). Les clés de la definition et l'API suivent
+  à la tranche 7.
+
 ### Corrige
 
 - Un item sur la bande renversée du convoyeur d'exemple ne s'arrête plus après un bloc (T-975, ADR-216 point ouvert 10,

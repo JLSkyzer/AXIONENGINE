@@ -13,14 +13,14 @@ import org.junit.jupiter.api.Test;
 class LegsMessageTest {
 
     private static LegsMessage.Leg patte(int rang, float y) {
-        return new LegsMessage.Leg(rang, 3, new float[] {0.5f, 1f, -0.25f, 0.5f, y, -0.25f});
+        return new LegsMessage.Leg(rang, 3, 0.25f, 1, new float[] {0.5f, 1f, -0.25f, 0.5f, y, -0.25f});
     }
 
     @Test
     void allerRetourAuPasDeQuantification() throws MalformedPacketException {
         float[] points = {0.1234f, -1.9999f, 40.5f, -300.001f, 0f, 2.5f, 1f, 1f, 1f};
         LegsMessage envoye = new LegsMessage(123456789L, List.of(
-                new LegsMessage.Walker(42, List.of(new LegsMessage.Leg(31, 2, points), patte(0, 0.5f)))));
+                new LegsMessage.Walker(42, List.of(new LegsMessage.Leg(31, 2, 0.75f, 255, points), patte(0, 0.5f)))));
 
         LegsMessage recu = LegsMessage.decode(envoye.encode());
 
@@ -29,6 +29,8 @@ class LegsMessageTest {
         assertEquals(42, marcheur.entity());
         assertEquals(31, marcheur.legs().get(0).index());
         assertEquals(2, marcheur.legs().get(0).flags());
+        assertEquals(0.75f, marcheur.legs().get(0).phase(), 0f, "la phase au 1/256 de cycle");
+        assertEquals(255, marcheur.legs().get(0).gait());
         assertArrayEquals(points, marcheur.legs().get(0).points(), 1f / LegsMessage.UNITS_PER_BLOCK);
         assertEquals(patte(0, 0.5f), marcheur.legs().get(1));
     }
@@ -41,9 +43,10 @@ class LegsMessageTest {
         byte[] genre = bon.clone();
         genre[0] = (byte) MessageKinds.EVENT;
         assertThrows(MalformedPacketException.class, () -> LegsMessage.decode(genre));
-        // Genre (1), tick (8), marcheurs, entité, pattes, rang, drapeaux (1 chacun) : le nombre de points est à l'octet 14.
+        // Genre (1), tick (8), marcheurs, entité, pattes, rang, drapeaux, phase, allure (1 chacun) : le nombre de points
+        // est à l'octet 16.
         byte[] points = bon.clone();
-        points[14] = 1;
+        points[16] = 1;
         assertThrows(MalformedPacketException.class, () -> LegsMessage.decode(points));
     }
 

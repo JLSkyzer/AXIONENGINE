@@ -61,6 +61,8 @@
   "axion.parameter.aero.downforce_rear": "Appui arrière",
   "axion.parameter.balance.assist": "Assistance de l'équilibre",
   "axion.parameter.balance.max_torque": "Couple maximal de l'équilibre",
+  "axion.parameter.legs.max_force": "Force maximale d'un pied",
+  "axion.parameter.legs.speed_scale": "Facteur de la vitesse de marche",
   "axion.parameter.water.drag.side": "Traînée dans l'eau, de côté",
   "axion.parameter.water.drag.vertical": "Traînée dans l'eau, verticale",
   "axion.parameter.water.drag.forward": "Traînée dans l'eau, en avant",

@@ -44,7 +44,7 @@ pub use tracks::{
 };
 mod legs;
 
-pub use legs::{FootState, LegMount, LegsError, LegsTelemetry};
+pub use legs::{FootState, LegCommand, LegMount, LegsError, LegsTelemetry};
 
 /// Où une roue est montée (ADR-159 D3).
 #[derive(Debug, Clone, Copy, PartialEq)]
