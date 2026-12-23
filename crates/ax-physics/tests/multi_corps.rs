@@ -7,7 +7,7 @@
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::geometry::WorldTransform;
 use ax_model::dm::joints::joint_state_flags;
-use ax_model::dm::physics::{body_state_flags, event_kind, BodyDesc};
+use ax_model::dm::physics::{body_state_flags, event_kind, BodyBounds, BodyDesc};
 use ax_physics::{
     AssemblyBody, AssemblyJoint, AxisMode, BodyCollider, BodyId, BodyKind, BreakThresholds,
     CollisionGroups, ContactMaterial, EntityProxy, Handle, Jam, JointKind, JointSpec, ProxyShape,
@@ -823,8 +823,8 @@ fn adr151_jam_joint_ne_vise_que_le_joint_de_l_assembly_nommee() {
 #[test]
 fn adr151_la_racine_fixe_d_une_assembly_a_plusieurs_corps_est_rapportee() {
     // Sans gravité, une racine statique soudée à un corps qui finit par s'endormir : la racine est
-    // rapportée pour l'emprise de l'entité, et dort quand l'autre corps dort. Un corps statique seul,
-    // lui, n'a rien à rapporter.
+    // rapportée pour l'emprise de l'entité, et dort quand l'autre corps dort. Un corps statique seul
+    // l'est aussi, endormi, avec son emprise (ADR-216, précision du 2026-12-23).
     let mut driver = pilote(128.0, 2048);
     let mut racine = corps(0, Vec3::ZERO);
     racine.kind = BodyKind::Static;
@@ -857,9 +857,21 @@ fn adr151_la_racine_fixe_d_une_assembly_a_plusieurs_corps_est_rapportee() {
 
     let racine_rapportee = |driver: &mut SimDriver| {
         let reports = driver.collect_reports();
-        assert!(
-            reports.states.iter().all(|state| state.handle != seule),
-            "un corps statique seul n'est pas rapporté"
+        let seul = reports
+            .states
+            .iter()
+            .position(|state| state.handle == seule)
+            .expect("un corps statique seul est rapporté");
+        assert_eq!(reports.states[seul].position, [20.0, 64.0, 0.0]);
+        assert_eq!(
+            reports.states[seul].flags & body_state_flags::SLEEPING,
+            body_state_flags::SLEEPING,
+            "seul, il dort toujours"
+        );
+        assert_ne!(
+            reports.bounds[seul],
+            BodyBounds::EMPTY,
+            "avec son emprise, celle de l'entité"
         );
         let rang = reports
             .states

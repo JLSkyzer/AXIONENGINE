@@ -1262,8 +1262,8 @@ fn body_states_compose_la_position_monde() {
 }
 
 #[test]
-fn body_states_filtre_statiques_et_anonymes() {
-    // DM-08 : seuls les corps mobiles identifiés sont rapportés.
+fn body_states_rapporte_les_statiques_et_filtre_les_anonymes() {
+    // DM-08 : seuls les corps identifiés sont rapportés, statiques compris (ADR-216, précision du 2026-12-23).
     let mut world = PhysicsWorld::new(config());
     let sol = world
         .add_body(
@@ -1299,11 +1299,17 @@ fn body_states_filtre_statiques_et_anonymes() {
         world.advance(1.0 / 60.0);
     }
     let states = world.body_states(&FloatingOrigin::new(DVec3::ZERO));
-    assert_eq!(states.len(), 1, "seul le dynamique identifié");
-    assert_eq!(states[0].handle, Handle::new(9, 1));
+    let handles: Vec<Handle> = states.iter().map(|state| state.handle).collect();
+    assert_eq!(
+        handles,
+        [Handle::new(1, 1), Handle::new(9, 1)],
+        "les deux corps identifiés, le statique compris ; pas l'anonyme"
+    );
     assert!(
-        states[0].flags & body_state_flags::SLEEPING != 0,
-        "la bille posée finit par dormir"
+        states
+            .iter()
+            .all(|state| state.flags & body_state_flags::SLEEPING != 0),
+        "un statique dort toujours, et la bille posée finit par dormir"
     );
 }
 
@@ -2587,8 +2593,8 @@ fn cube_bas_centre() -> BodyCollider {
 fn adr120_etats_et_emprises_sont_apparies() {
     // Un même parcours produit les deux tableaux : même longueur, même ordre, et
     // l'emprise de rang i est celle du corps de rang i — ici des formes de
-    // tailles distinctes, reconnaissables. Statique et anonyme : ni état ni
-    // emprise.
+    // tailles distinctes, reconnaissables, statique compris (R-702, amendement
+    // A260). Anonyme : ni état ni emprise.
     let mut world = PhysicsWorld::new(config());
     let sol = world
         .add_body(
@@ -2631,10 +2637,12 @@ fn adr120_etats_et_emprises_sont_apparies() {
     world.set_body_identity(caisse, Handle::new(3, 1), 0);
 
     let reports = world.body_reports(&FloatingOrigin::new(DVec3::ZERO));
-    assert_eq!(reports.states.len(), 2);
+    assert_eq!(reports.states.len(), 3);
     assert_eq!(reports.bounds.len(), reports.states.len());
     for (state, bounds) in reports.states.iter().zip(&reports.bounds) {
-        if state.handle == Handle::new(2, 1) {
+        if state.handle == Handle::new(1, 1) {
+            assert_emprise(bounds, [-5.0, -0.5, -5.0], [5.0, 0.5, 5.0]);
+        } else if state.handle == Handle::new(2, 1) {
             assert_emprise(bounds, [-0.5; 3], [0.5; 3]);
         } else {
             assert_eq!(state.handle, Handle::new(3, 1));
@@ -3446,4 +3454,43 @@ fn adr214_une_zone_change_la_gravite_et_le_vent_de_ce_qui_la_traverse() {
         "la gravité du monde revient : {}",
         apres - avant
     );
+}
+
+/// Le coût du rapport des corps statiques (R-702, amendement A260), mesuré et imprimé : mille corps statiques identifiés
+/// d'une boîte, contre mille anonymes, que le rapport saute. `cargo test --release -p ax-physics --test world r702_cout
+/// -- --nocapture`. Rien n'est jugé sur le temps : il dépend de la machine.
+#[test]
+fn r702_cout_du_rapport_des_statiques_mesure() {
+    let mesurer = |identifies: bool| -> (f64, usize) {
+        let mut world = PhysicsWorld::new(config());
+        for i in 0..1000u32 {
+            let body = world
+                .add_body(
+                    BodyKind::Static,
+                    Vec3::new((i % 40) as f32 * 3.0, 0.0, (i / 40) as f32 * 3.0),
+                    Quat::IDENTITY,
+                    Shape::Cuboid {
+                        half_extents: [0.5; 3],
+                    },
+                )
+                .unwrap();
+            if identifies {
+                world.set_body_identity(body, Handle::new(i + 1, 1), 0);
+            }
+        }
+        let origin = FloatingOrigin::new(DVec3::ZERO);
+        let mut durees = Vec::new();
+        let mut rapportes = 0;
+        for _ in 0..500 {
+            let debut = std::time::Instant::now();
+            rapportes = world.body_reports(&origin).states.len();
+            durees.push(debut.elapsed().as_secs_f64() * 1e6);
+        }
+        durees.sort_by(f64::total_cmp);
+        (durees[250], rapportes)
+    };
+    let (sautes, aucun) = mesurer(false);
+    let (dits, mille) = mesurer(true);
+    println!("R-702, mille corps statiques : sautés {sautes:.1} µs, rapportés {dits:.1} µs par tick (médianes de 500)");
+    assert_eq!((aucun, mille), (0, 1000));
 }

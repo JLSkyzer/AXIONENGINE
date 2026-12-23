@@ -4,11 +4,13 @@ import dev.axion.AxionMod;
 import dev.axion.diag.CarryMetrics;
 import dev.axion.forge.AssemblyCollision;
 import dev.axion.forge.AuthoritativeThread;
+import dev.axion.forge.AxionEntities;
 import dev.axion.forge.AxionEntity;
 import dev.axion.forge.CarrySupports;
 import dev.axion.forge.net.AxionNetwork;
 import dev.axion.net.CarriedMessage;
 import dev.axion.physics.BodyFrame;
+import dev.axion.physics.CarriedPlace;
 import dev.axion.physics.SurfaceCarry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -36,6 +38,9 @@ import net.minecraftforge.fml.common.Mod;
  *       et tourne avec elle — comme un passager assis (ADR-158 D3) : sans cela, il tremblerait d'un tick de retard sur le
  *       plateau.</li>
  * </ul>
+ *
+ * <p>Déplacé par autre chose entre deux de ces moments — une téléportation, une correction du serveur —, il perd son support
+ * ({@link CarriedPlace#displaced}) : le portage l'y ramènerait. S'il est retombé sur l'assembly, un support neuf y naît.
  */
 @Mod.EventBusSubscriber(modid = AxionMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class CarriedPlayer {
@@ -49,6 +54,8 @@ public final class CarriedPlayer {
     /** L'assembly qui a porté le joueur local à ce tick, et la pose sur laquelle il a été posé. */
     private static AxionEntity placedOn;
     private static double[] placed;
+    /** Où le portage a laissé le joueur, au monde : à la fin de son tick, ou à la dernière image ; {@code null} sans support. */
+    private static double[] left;
 
     private CarriedPlayer() {}
 
@@ -86,8 +93,28 @@ public final class CarriedPlayer {
         return assembly == placedOn ? placed : null;
     }
 
+    /** Le portage laisse le joueur là. */
+    private static void leave(LocalPlayer player) {
+        left = new double[] {player.getX(), player.getY(), player.getZ()};
+    }
+
+    /** {@return vrai si le joueur a été déplacé par autre chose que le portage ; son support est alors oublié} */
+    private static boolean displaced(LocalPlayer player) {
+        if (!CarriedPlace.displaced(left, player.getX(), player.getY(), player.getZ(), AxionEntities.carryTolerance())) {
+            return false;
+        }
+        CarrySupports.forget(player);
+        carried = null;
+        turnedWith = null;
+        left = null;
+        return true;
+    }
+
     private static void start(LocalPlayer player) {
         carry = Vec3.ZERO;
+        if (displaced(player)) {
+            return;
+        }
         carried = CarrySupports.of(player);
         if (carried == null || carried.local() == null) {
             return;
@@ -136,6 +163,7 @@ public final class CarriedPlayer {
                 player.setDeltaMovement(player.getDeltaMovement().add(kept[0], kept[1], kept[2]));
             }
             carried = null;
+            left = null;
             return;
         }
         double[] poses = now.assembly().collisionPoses();
@@ -146,6 +174,7 @@ public final class CarriedPlayer {
                     CarriedMessage.of(now.assembly().getId(), now.body(), now.local()));
         }
         carried = now;
+        leave(player);
     }
 
     /**
@@ -160,6 +189,9 @@ public final class CarriedPlayer {
         CarrySupports.Support support = player == null || minecraft.isPaused() ? null : CarrySupports.of(player);
         if (support == null || support.local() == null || player.isPassenger()) {
             turnedWith = null;
+            return;
+        }
+        if (displaced(player)) {
             return;
         }
         long start = System.nanoTime();
@@ -180,6 +212,7 @@ public final class CarriedPlayer {
                 Mth.lerp(partialTick, before[2], after[2])};
         double[] world = BodyFrame.toWorld(poses, support.body(), between);
         SeatedPassengers.place(player, world[0], world[1], world[2]);
+        leave(player);
         float yaw = BodyFrame.yaw(poses, support.body());
         if (turnedWith == support) {
             SeatedPassengers.turn(player, Mth.wrapDegrees(yaw - lastYaw));

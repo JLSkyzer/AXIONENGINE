@@ -25,6 +25,10 @@ temps que le portage lui a pris (ligne COUT).
 Avec --ascenseur, le serveur fige le véhicule et le mène en hauteur puis de côté (ADR-183 D4). Avec --poussee, il le mène
 contre le joueur debout au sol, que son client doit sortir du chemin (ADR-178 D5) : seul le journal du serveur juge.
 
+Avec --quai (ADR-216), aucun véhicule : la plateforme du quai d'exemple, un corps sur joint commandé, monte le joueur de
+trois blocs puis le redescend. Avec --bande, la bande du convoyeur d'exemple l'emporte à deux blocs par seconde : sa place
+sur le corps change, et le client juge son trajet sans retour en arrière.
+
 Avec --siege VEHICULE --echelle FACTEUR, le serveur change l'échelle du véhicule occupé en cours de mesure (ADR-189) : un
 second client juge que le véhicule vu a pris la taille, que le porté est resté assis, et que sa place dans le véhicule a suivi.
 
@@ -132,11 +136,12 @@ def poussee_jugee(journal: list[str], latence: int) -> bool:
 
 def essai(latence: int, film: bool, observateur: bool = False, assis: bool = False, gigue: int = 0,
           ascenseur: bool = False, poussee: bool = False, profil: bool = False, attelage: bool = False,
-          mob: bool = False, cout: bool = False) -> bool:
+          mob: bool = False, cout: bool = False, poste: str = "") -> bool:
     """Joue l'essai ; rend vrai si le client est vert et le serveur sans correction ni expulsion."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     # Les variantes de CAP-14 gardent chacune leurs relevés ; les essais d'avant gardent leurs noms (retard.py les lit).
-    suffixe = ("-attelage" if attelage else "") + ("-mob" if mob else "") + ("-cout" if cout else "")
+    suffixe = ("-attelage" if attelage else "") + ("-mob" if mob else "") + ("-cout" if cout else "") + (
+        f"-{poste}" if poste else "")
     for fichier in (JOURNAL_SERVEUR, RAPPORT, RAPPORT_OBSERVATEUR):
         fichier.unlink(missing_ok=True)
     # Les défauts du dépôt, pas une configuration restée d'un lancement d'avant.
@@ -153,6 +158,9 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
     environnement.pop("AXION_ESSAI_POUSSEE", None)
     environnement.pop("AXION_ESSAI_PORTEUR_ATTELAGE", None)
     environnement.pop("AXION_ESSAI_PORTEUR_MOB", None)
+    environnement.pop("AXION_ESSAI_PORTEUR_POSTE", None)
+    if poste:
+        environnement["AXION_ESSAI_PORTEUR_POSTE"] = poste
     if attelage:
         environnement["AXION_ESSAI_PORTEUR_ATTELAGE"] = "1"
     if mob:
@@ -191,6 +199,7 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
             # Avec un observateur, c'est lui qu'on filme : deux clients qui encodent à la fois se ralentiraient.
             commande += ["-PessaiFilm"] if film and not observateur else []
             commande += ["-PessaiAscenseur"] if ascenseur else []
+            commande += [f"-PessaiPoste={poste}"] if poste else []
             commande += ["-PessaiMob"] if mob else []
             commande += ["-PessaiCout"] if cout else []
             commande += ["-PessaiProfil"] if profil else []
@@ -264,6 +273,10 @@ def main() -> int:
     parser.add_argument("--observateur", action="store_true", help="un second client juge ce qu'il voit du porté")
     parser.add_argument("--ascenseur", action="store_true",
                         help="le plateau figé et mené vers le haut, le bas et de côté au lieu d'être conduit (ADR-183 D4)")
+    parser.add_argument("--quai", action="store_const", const="quai", default="", dest="poste",
+                        help="la plateforme du quai d'exemple, un joint commandé : elle monte et redescend le joueur (ADR-216)")
+    parser.add_argument("--bande", action="store_const", const="bande", dest="poste",
+                        help="la bande du convoyeur d'exemple, une surface mobile, sous le joueur (ADR-216)")
     parser.add_argument("--attelage", action="store_true",
                         help="une remorque tirée à la corde, le joueur lâché sur elle (CAP-14)")
     parser.add_argument("--mob", action="store_true",
@@ -305,7 +318,7 @@ def main() -> int:
             os.environ["AXION_ESSAI_RETARD"] = "1"
         vert = essai(arguments.latence, arguments.film, arguments.observateur or bool(arguments.siege),
                      bool(arguments.siege), arguments.gigue, arguments.ascenseur, arguments.poussee, arguments.profil,
-                     arguments.attelage, arguments.mob, arguments.cout)
+                     arguments.attelage, arguments.mob, arguments.cout, arguments.poste)
     except (RuntimeError, subprocess.TimeoutExpired) as faute:
         print(f"ÉCHEC : {faute}")
         vert = False

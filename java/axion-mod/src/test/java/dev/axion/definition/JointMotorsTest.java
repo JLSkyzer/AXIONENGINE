@@ -89,6 +89,9 @@ class JointMotorsTest {
         assertEquals(new JointMotors.Order(2, 0.6f, 0f, 20000f), resolve(motors.get(1), values, ignored));
         // Une rotation sans limites : 4 rad, c'est 4 − 2π.
         assertEquals((float) (4.0 - 2.0 * Math.PI), resolve(motors.get(2), values, ignored).target(), 1.0e-6f);
+        // Un demi-tour a une seule cible, de quelque côté qu'on le demande : ]−π ; π].
+        assertEquals((float) Math.PI, JointMotors.target(motors.get(2), -Math.PI));
+        assertEquals((float) Math.PI, JointMotors.target(motors.get(2), Math.PI));
         values.put("var.lever", 10.0);
         values.put("var.force", -5.0);
         assertEquals(new JointMotors.Order(2, 1.2f, 0f, 0f), resolve(motors.get(1), values, ignored));

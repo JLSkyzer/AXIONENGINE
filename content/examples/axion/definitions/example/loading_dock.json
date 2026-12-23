@@ -1,0 +1,199 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/loading_dock.glb",
+  "kind": "static",
+  "physics": {
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "quai",
+      "root_node": "quai"
+    },
+    {
+      "name": "plateau",
+      "root_node": "plateau",
+      "mass": 600.0
+    },
+    {
+      "name": "rampe",
+      "root_node": "rampe",
+      "mass": 300.0
+    },
+    {
+      "name": "porte",
+      "root_node": "porte",
+      "mass": 150.0
+    }
+  ],
+  "joints": [
+    {
+      "name": "plateau",
+      "type": "prismatic",
+      "a": "quai",
+      "b_node": "plateau",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        1,
+        0
+      ],
+      "limits": [
+        0.0,
+        3.0
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 400000,
+        "damping": 40000,
+        "max_force": 60000,
+        "max_speed": 1.0,
+        "command": {
+          "target": {
+            "source": "var.plateau",
+            "scale": 3.0
+          }
+        }
+      }
+    },
+    {
+      "name": "rampe",
+      "type": "revolute",
+      "a": "quai",
+      "b_node": "rampe",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "limits": [
+        -0.30000000000000004,
+        0.05
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 400000,
+        "damping": 60000,
+        "max_force": 60000,
+        "max_speed": 0.25,
+        "command": {
+          "target": {
+            "source": "var.rampe",
+            "scale": 0.28,
+            "offset": -0.28
+          }
+        }
+      }
+    },
+    {
+      "name": "porte",
+      "type": "revolute",
+      "a": "quai",
+      "b_node": "porte",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        1,
+        0
+      ],
+      "limits": [
+        -0.05,
+        1.45
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 60000,
+        "damping": 15000,
+        "max_force": 20000,
+        "max_speed": 0.7,
+        "command": {
+          "target": {
+            "source": "var.porte",
+            "scale": 1.4
+          }
+        }
+      }
+    }
+  ],
+  "variables": {
+    "plateau": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "persist": true,
+      "replicate": "all"
+    },
+    "rampe": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "persist": true,
+      "replicate": "all"
+    },
+    "porte": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "persist": true,
+      "replicate": "all"
+    }
+  },
+  "interaction": [
+    {
+      "node": "bouton_plateau_haut",
+      "action": "set_variable",
+      "variable": "plateau",
+      "value": 1
+    },
+    {
+      "node": "bouton_plateau_bas",
+      "action": "set_variable",
+      "variable": "plateau",
+      "value": 0
+    },
+    {
+      "node": "bouton_rampe_haut",
+      "action": "set_variable",
+      "variable": "rampe",
+      "value": 1
+    },
+    {
+      "node": "bouton_rampe_bas",
+      "action": "set_variable",
+      "variable": "rampe",
+      "value": 0
+    },
+    {
+      "node": "bouton_porte_ouvre",
+      "action": "set_variable",
+      "variable": "porte",
+      "value": 1
+    },
+    {
+      "node": "bouton_porte_ferme",
+      "action": "set_variable",
+      "variable": "porte",
+      "value": 0
+    }
+  ]
+}

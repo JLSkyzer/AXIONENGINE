@@ -62,6 +62,9 @@ public final class ServerCarry {
     /** La portée de la sonde, au-delà de la tolérance : le tremblement d'un corps posé. */
     private static final double PROBE_SLACK = CarrySupports.SETTLE_SLACK;
 
+    /** L'enfoncement au-delà duquel une entité portée ressort de son corps porteur, en blocs : plus que le jeu d'un contact. */
+    private static final double SUNK = 1.0e-3;
+
     /** Millisecondes d'un tick. */
     private static final double TICK_MILLIS = 50.0;
 
@@ -289,7 +292,26 @@ public final class ServerCarry {
             entity.setPos(world[0], world[1], world[2]);
             drive(entity, support, now);
             keep(entity, support.assembly(), now, support.body());
+            surface(entity, support, now);
             note(riders, entity);
+        }
+    }
+
+    /**
+     * Ressort une entité que le portage a laissée dans son corps porteur (ADR-216, précision du 2026-12-23). Sur un corps qui
+     * descend, sa propre chute l'a déjà posée sur la pose de ce tick, et le portage la descend encore d'autant : tant que le
+     * corps continue, il la rejoint au tick suivant ; quand il s'arrête, elle restait enfoncée d'un tick de descente pour de
+     * bon — 5,6 cm sur une plateforme à un bloc par seconde. Sa place retenue par {@link #keep}, elle, est posée sur le corps :
+     * l'entité y remonte, à la verticale. Un joueur se place chez son client, qui le porte avant de le faire tomber.
+     */
+    private static void surface(Entity entity, CarrySupports.Support support, double[] poses) {
+        double[] place = support.local();
+        if (place == null) {
+            return;
+        }
+        double feet = BodyFrame.toWorld(poses, support.body(), place)[1];
+        if (feet > entity.getY() + SUNK) {
+            entity.setPos(entity.getX(), feet, entity.getZ());
         }
     }
 

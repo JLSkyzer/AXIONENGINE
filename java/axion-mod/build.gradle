@@ -205,6 +205,9 @@ minecraft {
             property 'axion.essai.film', project.hasProperty('essaiFilm').toString()
             // -PessaiAscenseur : le plateau mené vers le haut, le bas et de côté (ADR-183 D4).
             property 'axion.essai.ascenseur', project.hasProperty('essaiAscenseur').toString()
+            // -PessaiPoste=quai|bande (portage.py --quai, --bande) : le poste fixe d'exemple qui porte le joueur (ADR-216).
+            property 'axion.essai.poste', (project.findProperty('essaiPoste') ?: '').toString()
+            property 'axion.content.examples', 'true'
             // -PessaiMob (portage.py --mob) : le porté juge aussi le cochon porté avec lui (CAP-14).
             property 'axion.essai.mob', project.hasProperty('essaiMob').toString()
             // -PessaiCout (portage.py --cout) : le temps que le portage prend à chaque tick du client (CAP-14).
@@ -244,6 +247,8 @@ minecraft {
             property 'axion.essai.forces', project.hasProperty('essaiForces').toString()
             // -PessaiLevier (prediction.py --levier) : le client conduit à la manette des gaz et la juge (ADR-208).
             property 'axion.essai.levier', project.hasProperty('essaiLevier').toString()
+            // -PessaiBras (prediction.py --bras) : la fleche de la pelleteuse d'exemple, un joint commande et predit (ADR-216).
+            property 'axion.essai.bras', project.hasProperty('essaiBras').toString()
             // -PessaiSouris (prediction.py --souris) : le levier se mène à la souris, et le regard libre la rend
             // (ADR-208 D4).
             property 'axion.essai.souris', project.hasProperty('essaiSouris').toString()
@@ -458,6 +463,18 @@ minecraft {
             parent minecraft.runs.client
             workingDirectory rootProject.file('.runs/film-commandes')
             property 'axion.film', 'commandes'
+            property 'axion.souris.libre', 'true'
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
+        filmPorteurs {
+            // ADR-216, precision du 2026-12-23 (FilmDesPorteurs) : le quai d'exemple, sa plateforme, son portillon et sa rampe
+            // commandes, le joueur, un cochon et des caisses portes.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-porteurs')
+            property 'axion.film', 'porteurs'
             property 'axion.souris.libre', 'true'
             property 'axion.content.examples', 'true'
             jvmArgs '-Xmx4G'
@@ -1310,7 +1327,7 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 
 ['runFilmEchelle': 'echelle', 'runFilmEchelleInstance': 'instance', 'runFilmGel': 'gel', 'runFilmParametres': 'parametres', 'runFilmSport': 'sport', 'runFilmLimiteur': 'limiteur', 'runFilmMoteur': 'moteur',
         'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin',
-        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs', 'runFilmCommandes': 'commandes',
+        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs', 'runFilmCommandes': 'commandes', 'runFilmPorteurs': 'porteurs',
         'runFilmExemplesRails': 'exemples-rails'].each { tache, scene ->
     tasks.matching { it.name == tache }.configureEach {
         standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))

@@ -417,9 +417,8 @@ Un tapis roulant, un convoyeur ou un escalator **entraîne** ce qui le touche sa
   s'appuie. Un mob que la bande n'entraîne pas (`"carry": false`, limite, palier) n'y glisse donc pas, n'en reçoit ni
   dégât ni poussée, et une entité portée ne tire ni ne retient un convoyeur libre.
 - Les flèches et projectiles plantés ne sont pas portés : ils ne passent pas par la collision des entités.
-- **Un tapis `static` d'un seul corps ne porte qu'au-dessus de son bloc central** : une assembly statique d'un seul
-  corps n'a pas d'emprise rapportée et garde la boîte provisoire d'un bloc (ADR-120). Posez le convoyeur en
-  `rigid_object` sur le sol, ou donnez-lui un second corps, tant que ce défaut n'est pas levé.
+- Un tapis `static` porte sur toute sa longueur, comme un `rigid_object` : le natif rapporte l'emprise d'un corps statique
+  seul (R-702, amendement A260).
 
 ### Une bande de chenille qui porte
 
@@ -461,10 +460,10 @@ Ce qu'il faut en retenir :
   siège mène, ou un contrôleur, ou l'API (`assembly.joints().drive("fleche", JointCommand.target(0.4))`), qui l'emporte.
 - **Une variable qui mène un joint a ses bornes** : la pelleteuse donne à `fleche` les `limits` du joint, la manette ne
   va donc pas plus loin que le bras.
-- **Un convoyeur est un `rigid_object`**, pas un `static` : une assembly statique d'un seul corps n'a pas d'emprise
-  rapportée (voir plus haut).
+- **`static` ou `rigid_object`** : un convoyeur `static` ne bouge jamais ; un `rigid_object` se pousse et recule sous ce
+  qu'il entraîne. L'exemple est un `rigid_object`.
 - Le défilement d'une texture de bande se déclare par les canaux `texture_u` et `texture_v` d'une piste (RENDERING) ; le convoyeur d'exemple fait tourner ses tambours.
-- Deux engins chenillés complètent ces exemples (section suivante).
+- Un quai de chargement et deux engins chenillés complètent ces exemples (sections suivantes).
 - Les trois exemples se vérifient par T-975 : les déclarations (JUnit, `ExampleDefinitionsTest`) et, en jeu, le
   conducteur qui mène le bras, l'opérateur qui démarre et arrête la roue avec un passager, l'item qui suit la bande puis
   s'arrête au bouton (`ExemplesCommandesGameTests`).

@@ -365,7 +365,7 @@ public final class AxionEntities {
     }
 
     /** {@return la tolérance de la sonde sous les pieds d'un joueur porté, en blocs} */
-    static double carryTolerance() {
+    public static double carryTolerance() {
         return carryTolerance.getAsDouble();
     }
 

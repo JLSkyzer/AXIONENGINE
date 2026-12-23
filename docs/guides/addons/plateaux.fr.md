@@ -75,8 +75,10 @@ L'exemple de l'essai est `axion:test/habitacle/cabine`, généré par `tools/ass
 (`HabitacleGameTests`) tiennent debout un joueur contre chaque paroi, le toit, le plancher et la porte fermée, le font sortir par
 la porte ouverte, et refusent puis acceptent la descente d'un joueur assis.
 
-**Ce qui n'y est pas.** Faute de la *surface mobile* (CAP-78), un joueur debout **sur** un vantail qui glisse n'est pas emporté par lui.
-Le joueur pris dans l'ouverture quand le vantail se ferme n'est pas éprouvé. Ouvrir la porte au clic ou à la touche est la variable
+Un corps mobile emporte ce qui tient **sur** lui : un joueur, un mob ou une caisse debout sur le marchepied d'un vantail, sur une
+rampe qui s'incline ou sur une plateforme qui monte la suit ([Des portes, des rampes, des plateformes](#des-portes-des-rampes-des-plateformes)).
+
+**Ce qui n'y est pas.** Le joueur pris dans l'ouverture quand le vantail se ferme n'est pas éprouvé. Ouvrir la porte au clic ou à la touche est la variable
 qu'on commande : une liaison de siège, une interaction ou l'API, au choix du créateur.
 
 ## Tapis et convoyeurs
@@ -101,6 +103,32 @@ contresens, et garde l'élan de la bande s'il saute. `carry: false` arrête sans
 `axion:example/conveyor` (huit blocs, trois boutons qui posent la variable de la bande, deux tambours qui tournent avec
 `surface.bande.travel`) montre le tout ; le détail et les limites sont dans le guide
 [Physique](../PHYSICS.md#surfaces-mobiles) et [ses exemples](../PHYSICS.md#trois-exemples-livres-pelleteuse-grande-roue-convoyeur).
+
+## Des portes, des rampes, des plateformes
+
+Un corps sur joint commandé porte sans rien déclarer de plus : le portage suit le **corps** sous les pieds, pas l'assembly.
+L'exemple `axion:example/loading_dock` ([ADR-216](../../decisions/ADR-216.md), amendement A260) les réunit sur un quai `static` que
+rien ne déplace, chacun mené par une variable de 0 à 1 et deux boutons du pupitre :
+
+| Corps | Joint | Ce qu'il montre |
+|---|---|---|
+| `plateau` | `prismatic`, 0 à 3 blocs, 1 bloc/s | un joueur, un mob et une caisse montent avec lui et redescendent sans le quitter |
+| `porte` | `revolute` vertical, 0 à 1,4 rad, 0,7 rad/s | celui qui se tient sur son marchepied tourne avec elle |
+| `rampe` | `revolute` horizontal, −0,28 à 0 rad, 0,25 rad/s | ce qu'elle porte s'incline avec elle et se relève |
+
+```json
+"joints": [ { "name": "plateau", "type": "prismatic", "a": "quai", "b_node": "plateau", "axis": [0, 1, 0], "limits": [0.0, 3.0],
+  "motor": { "target": 0.0, "stiffness": 400000, "damping": 40000, "max_force": 60000, "max_speed": 1.0,
+             "command": { "target": { "source": "var.plateau", "scale": 3.0 } } } } ]
+```
+
+- `max_force` doit porter le corps **et** sa charge : ici 60 000 N pour 600 kg, soit 5 900 N de poids à vide.
+- Garder `max_speed` modérée : c'est elle qui fait un mouvement régulier, pas la raideur.
+- Laisser passer ce qui tourne : un marchepied trop près d'une dalle la heurte, et le servo pousse jusqu'à `max_force`.
+- Un joueur qu'un mod téléporte hors d'un plateau en marche reste où il est envoyé : au-delà de `net.carry_tolerance`, le client
+  lâche son support.
+- Ouvrir une porte par choc, la gripper ou l'arracher n'y est pas : la déformation vient avec le jalon M6, le détachement par
+  dommage avec le M7.
 
 ## Une assembly qui ne porte rien
 

@@ -10,6 +10,12 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Les corps commandés qui portent (ADR-216, précision du 2026-12-23, amendement A260, T-1034) : l'exemple
+  `axion:example/loading_dock`, un quai fixe dont la plateforme monte, le portillon tourne et la rampe s'incline avec le
+  joueur, le mob ou la caisse qui se tient dessus ; vingt-sept exemples embarqués (R-1790). Corrigés : une assembly
+  `static` d'un seul corps a son emprise réelle et porte sur toute sa longueur (R-702) ; un mob ou un item ne reste plus
+  enfoncé dans un plateau qui descend puis s'arrête ; un joueur porté qu'on téléporte reste où on l'envoie. Film
+  `runFilmPorteurs` ; essais à deux processus `prediction.py --bras`, `portage.py --quai` et `--bande`, écrits, pas joués.
 - Clôture du chantier de l'air (ADR-214, tranche 9, CAP-17, CAP-63, CAP-83, CAP-89 à CAP-93, CAP-95, CAP-96, CAP-98) : vols
   d'essai d'un avion léger, d'un avion de 20 t et d'un hélicoptère léger, qui décollent, volent et se posent ; coûts
   mesurés par l'exemple `charge_air` (six surfaces, sillage) ; grille D7 relevée axe par axe ; guide « Faire voler un

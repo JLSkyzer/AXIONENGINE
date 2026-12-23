@@ -251,9 +251,16 @@ public final class EssaiPrediction {
      * la souris (verdict {@code SOURIS}) ; la conduite et le serveur sont ceux de l'essai à levier.
      */
     private static final boolean SOURIS_CLIENT = Boolean.getBoolean("axion.essai.souris");
-    private static final boolean LEVIER_CLIENT = Boolean.getBoolean("axion.essai.levier") || SOURIS_CLIENT;
+    /**
+     * ADR-216 : sous {@code -Daxion.essai.bras}, les deux touches mènent la flèche d'une pelleteuse, dont la variable commande un
+     * servo : le client prédit la variable et le joint, et juge les deux (verdicts {@code LEVIER} et {@code BRAS}).
+     */
+    private static final boolean BRAS_CLIENT = Boolean.getBoolean("axion.essai.bras");
+    private static final boolean LEVIER_CLIENT = Boolean.getBoolean("axion.essai.levier") || SOURIS_CLIENT || BRAS_CLIENT;
     /** La variable qui tient la position de la manette : le nom de l'axe. */
-    private static final String MANETTE = "gaz";
+    private static final String MANETTE = BRAS_CLIENT ? "fleche" : "gaz";
+    /** Où la descente l'arrête : sa borne basse. */
+    private static final double MANETTE_BASSE = BRAS_CLIENT ? -0.1 : 0.0;
 
     private EssaiPrediction() {
         throw new AssertionError("classe utilitaire, non instanciable");
@@ -849,7 +856,10 @@ public final class EssaiPrediction {
         private static double tourDuDisque;
         private static org.joml.Quaternionf disqueAvant;
 
-        /** Le bloc d'état d'ADR-201 : en-tête de 24 octets (version 11), corps de 64, joints de 8, couplages de 8. */
+        /** L'en-tête d'un bloc d'état, en octets ({@link dev.axion.physics.AssemblyStateView}). */
+        private static final int ENTETE = 32;
+
+        /** Un bloc d'état : l'en-tête, des corps de 64 octets, des joints de 8, des couplages de 8. */
         private static void suivreLeCouplage(byte[] predit, byte[] serveur) {
             java.nio.ByteBuffer p = java.nio.ByteBuffer.wrap(predit).order(java.nio.ByteOrder.LITTLE_ENDIAN);
             java.nio.ByteBuffer s = java.nio.ByteBuffer.wrap(serveur).order(java.nio.ByteOrder.LITTLE_ENDIAN);
@@ -874,16 +884,44 @@ public final class EssaiPrediction {
             }
             double ecart = 0;
             for (int i = 0; i < couplages; i++) {
-                int a = 16 + corps * 64 + joints * 8 + i * 8;
+                int a = ENTETE + corps * 64 + joints * 8 + i * 8;
                 ecart = Math.max(ecart, Math.abs(p.getFloat(a) - s.getFloat(a)));
             }
             couplagesSuivis.add(new double[] {rotation, ecart});
         }
 
         private static org.joml.Quaternionf rotationDuCorps(java.nio.ByteBuffer bloc, int corps) {
-            int a = 24 + corps * 64 + 24;
+            int a = ENTETE + corps * 64 + 24;
             return new org.joml.Quaternionf(bloc.getFloat(a), bloc.getFloat(a + 4), bloc.getFloat(a + 8),
                     bloc.getFloat(a + 12));
+        }
+
+        /** ADR-216 : l'angle du premier corps sur joint par rapport à la racine, le plus grand vu au serveur. */
+        private static double brasMax;
+        /** Le pire écart de cet angle entre prédit et serveur, au même pas, et le nombre de corrections comparées. */
+        private static double brasEcart;
+        private static int brasCompares;
+
+        private static void suivreLeBras(byte[] predit, byte[] serveur) {
+            java.nio.ByteBuffer p = java.nio.ByteBuffer.wrap(predit).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            java.nio.ByteBuffer s = java.nio.ByteBuffer.wrap(serveur).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            if (tick < ATTENTE || s.getShort(4) < 2 || predit.length != serveur.length) {
+                return;
+            }
+            org.joml.Quaternionf auServeur = rotationDuCorps(s, 0).conjugate().mul(rotationDuCorps(s, 1));
+            org.joml.Quaternionf auClient = rotationDuCorps(p, 0).conjugate().mul(rotationDuCorps(p, 1));
+            brasMax = Math.max(brasMax, angle(auServeur, new org.joml.Quaternionf()));
+            brasEcart = Math.max(brasEcart, angle(auServeur, auClient));
+            brasCompares++;
+        }
+
+        /** {@return le verdict du bras} Le servo l'a levé au serveur, et le client l'a prédit au même angle au même pas. */
+        private static String bras(Prediction boucle) {
+            boolean reussi = brasCompares >= 20 && brasMax > 0.3 && brasEcart < 0.02 && boucle.matches() > 0;
+            return String.format(Locale.ROOT, "BRAS : %s — levé de %.3f rad au serveur (plus de 0,3) ; %d correction(s)"
+                    + " comparées (au moins 20), pire écart d'angle entre prédit et serveur %.5f rad (sous 0,02) ;"
+                    + " %d correction(s) confirmées, %d rejeu(x)", reussi ? "réussi" : "ÉCHOUÉ", brasMax, brasCompares,
+                    brasEcart, boucle.matches(), boucle.replays());
         }
 
         private static double angle(org.joml.Quaternionf a, org.joml.Quaternionf b) {
@@ -932,6 +970,9 @@ public final class EssaiPrediction {
                     dev.axion.physics.AssemblyStateView.Errors e =
                             dev.axion.physics.AssemblyStateView.errors(predit, serveur);
                     suivreLeCouplage(predit, serveur);
+                    if (BRAS_CLIENT) {
+                        suivreLeBras(predit, serveur);
+                    }
                     if (e != null && e.velocity() > 1.0 && corpsDivergents.size() < 12) {
                         corpsDivergents.add(corpsDivergents(tick, predit, serveur));
                     }
@@ -1095,6 +1136,8 @@ public final class EssaiPrediction {
         private static final int LEVIER_FREINE = 100;
         /** La position prédite au tick d'avant ; NaN avant le premier relevé. */
         private static double levierAvant = Double.NaN;
+        /** Sa position au premier relevé, avant que la touche n'ait porté. */
+        private static double levierRepos;
         /** Le premier tick où la prédiction, puis le serveur, montrent le levier monté ; -1 avant. */
         private static int levierPredit = -1;
         private static int levierRecu = -1;
@@ -1141,11 +1184,12 @@ public final class EssaiPrediction {
             if (levierDementis < 0) {
                 levierDementis = predites.disagreements();
                 levierRejeux = boucle == null ? 0 : boucle.replays() + boucle.accepted();
+                levierRepos = predit;
             }
-            if (levierPredit < 0 && predit > 0) {
+            if (levierPredit < 0 && predit > levierRepos) {
                 levierPredit = tick - ATTENTE;
             }
-            if (levierRecu < 0 && recu > 0) {
+            if (levierRecu < 0 && recu > levierRepos) {
                 levierRecu = tick - ATTENTE;
             }
             int depuis = tick - ATTENTE;
@@ -1263,10 +1307,11 @@ public final class EssaiPrediction {
             long rejeux = boucle == null ? -1 : boucle.replays() + boucle.accepted() - levierRejeux;
             boolean reussi = levierPredit >= 0 && levierPredit <= 2 && levierRecu > levierPredit && levierReculs == 0
                     && levierSansPrediction == 0 && dementis == 0 && levierPalier[0] > 0.3
-                    && (float) levierPalier[0] == (float) levierPalier[1] && levierFin[0] == 0.0 && levierFin[1] == 0.0;
+                    && (float) levierPalier[0] == (float) levierPalier[1]
+                    && Math.abs(levierFin[0] - MANETTE_BASSE) < 1e-6 && Math.abs(levierFin[1] - MANETTE_BASSE) < 1e-6;
             return String.format(Locale.ROOT, "LEVIER : %s — monté dans la prédiction %d tick(s) après l'appui (au plus 2),"
                     + " chez le serveur vu au tick %d ; lâché à %.4f, au serveur %.4f (au moins 0,3, égaux) ; fini à %.4f,"
-                    + " au serveur %.4f (zéro) ; %d recul(s), %d tick(s) sans prédiction, %d correction(s) démentant sa"
+                    + " au serveur %.4f (sa borne basse) ; %d recul(s), %d tick(s) sans prédiction, %d correction(s) démentant sa"
                     + " position (aucune) ; %d rejeu(x) de la physique depuis l'appui (relevé, pas un critère)",
                     reussi ? "réussi" : "ÉCHOUÉ", levierPredit, levierRecu, levierPalier[0], levierPalier[1], levierFin[0],
                     levierFin[1], levierReculs, levierSansPrediction, dementis, rejeux);
@@ -1706,6 +1751,9 @@ public final class EssaiPrediction {
             }
             if (LEVIER_CLIENT) {
                 rapport.add(SOURIS_CLIENT ? souris() : levier());
+            }
+            if (BRAS_CLIENT) {
+                rapport.add(bras(boucle));
             }
             if (REMORQUE_CLIENT) {
                 rapport.add(attelage());

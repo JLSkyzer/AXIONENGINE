@@ -248,6 +248,15 @@ public final class CarrySupports {
     }
 
     /**
+     * Le client oublie le support de son joueur : autre chose que le portage l'a déplacé (ADR-216, précision du 2026-12-23).
+     *
+     * @param player le joueur local
+     */
+    public static void forget(net.minecraft.world.entity.player.Player player) {
+        clear(player);
+    }
+
+    /**
      * {@return les entités que cette assembly porte au serveur}
      *
      * @param assembly l'assembly

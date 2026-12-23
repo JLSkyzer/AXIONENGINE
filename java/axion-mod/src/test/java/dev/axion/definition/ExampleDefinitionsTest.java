@@ -115,10 +115,10 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les vingt-six definitions de démonstration (R-1790). */
+    /** Les vingt-sept definitions de démonstration (R-1790). */
     private static final List<String> EXEMPLES = List.of("balloon", "barrier", "biped", "buggy", "canoe", "coaster_module",
             "control_post", "conveyor", "crate", "crawler_dumper", "crawler_excavator", "excavator", "ferris_wheel", "flag",
-            "gearbox", "helicopter", "jet_sled", "mine_cart", "moto", "plane", "quadruped", "rail_car", "rail_locomotive", "raft",
+            "gearbox", "helicopter", "jet_sled", "loading_dock", "mine_cart", "moto", "plane", "quadruped", "rail_car", "rail_locomotive", "raft",
             "submarine", "winch_rope");
 
     @Test
@@ -603,6 +603,32 @@ class ExampleDefinitionsTest {
         for (JsonElement piste : racine.getAsJsonArray("procedural")) {
             assertEquals("surface.bande.travel", piste.getAsJsonObject().get("source").getAsString());
         }
+    }
+
+    @Test
+    @DisplayName("T-1034 : axion:example/loading_dock — trois corps menés par des servos que des variables commandent, deux"
+            + " boutons par variable")
+    void t1034QuaiDeChargement() throws IOException, DefinitionException {
+        verifie("loading_dock", AssemblyKind.STATIC);
+        JsonObject racine = exemple("loading_dock");
+        Set<String> commandees = new java.util.HashSet<>();
+        for (JsonElement element : racine.getAsJsonArray("joints")) {
+            JsonObject joint = element.getAsJsonObject();
+            JsonObject cible = joint.getAsJsonObject("motor").getAsJsonObject("command").getAsJsonObject("target");
+            commandees.add(cible.get("source").getAsString().substring("var.".length()));
+            double depart = cible.has("offset") ? cible.get("offset").getAsDouble() : 0.0;
+            double fin = depart + cible.get("scale").getAsDouble();
+            assertTrue(depart >= joint.getAsJsonArray("limits").get(0).getAsDouble()
+                    && fin <= joint.getAsJsonArray("limits").get(1).getAsDouble(),
+                    joint.get("name").getAsString() + " : la variable, de 0 à 1, reste dans les limites du joint");
+        }
+        assertEquals(Set.of("plateau", "rampe", "porte"), commandees);
+        assertEquals(commandees, racine.getAsJsonObject("variables").keySet());
+        List<String> boutons = new ArrayList<>();
+        for (JsonElement bouton : racine.getAsJsonArray("interaction")) {
+            boutons.add(bouton.getAsJsonObject().get("variable").getAsString() + bouton.getAsJsonObject().get("value").getAsInt());
+        }
+        assertEquals(List.of("plateau1", "plateau0", "rampe1", "rampe0", "porte1", "porte0"), boutons);
     }
 
     private static JsonObject exemple(String nom) throws IOException {

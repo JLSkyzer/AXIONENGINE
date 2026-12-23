@@ -409,9 +409,8 @@ A treadmill, a conveyor or an escalator **drives** what touches it without movin
   that the belt does not drive (`"carry": false`, cap, governor level) therefore neither slides on it nor gets hurt or
   pushed by it, and a carried entity neither drags nor holds back a free conveyor.
 - Stuck arrows and projectiles are not carried: they do not go through entity collision.
-- **A single-body `static` belt only carries above its central block**: a static assembly with one body has no reported
-  extent and keeps the one-block provisional box (ADR-120). Lay the conveyor as a `rigid_object` on the ground, or give
-  it a second body, until this defect is lifted.
+- A `static` belt carries along its whole length, like a `rigid_object`: the native side reports the extent of a lone
+  static body (R-702, amendment A260).
 
 ### A track band that carries
 
@@ -452,10 +451,10 @@ What to take from them:
   axis drives, or a controller, or the API (`assembly.joints().drive("fleche", JointCommand.target(0.4))`), which wins.
 - **A variable that drives a joint has its bounds**: the excavator gives `fleche` the joint's `limits`, so the lever
   goes no further than the arm.
-- **A conveyor is a `rigid_object`**, not a `static`: a static single-body assembly has no reported footprint (see
-  above).
+- **`static` or `rigid_object`**: a `static` conveyor never moves; a `rigid_object` can be pushed and recoils under what
+  it drives. The example is a `rigid_object`.
 - A belt texture scrolls through the `texture_u` and `texture_v` channels of a track (RENDERING); the example conveyor turns its drums.
-- Two tracked machines complete these examples (next section).
+- A loading dock and two tracked machines complete these examples (next sections).
 - The three examples are checked by T-975: the declarations (JUnit, `ExampleDefinitionsTest`) and, in game, the driver
   who leads the arm, the operator who starts and stops the wheel with a passenger, the item that follows the belt and
   stops at the button (`ExemplesCommandesGameTests`).

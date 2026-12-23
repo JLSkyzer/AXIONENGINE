@@ -146,6 +146,20 @@ class JointCommandsTest {
     }
 
     @Test
+    @DisplayName("T-967 : un maximum d'instance négatif vaut zéro : le moteur s'arrête, il ne s'inverse pas")
+    void maximumNegatif() {
+        JointMotors.Order[] ordres = JointMotors.orders(JointMotors.of(GRUE), null,
+                name -> name.equals(Parameters.jointMaxSpeed("tambour"))
+                        || name.equals(Parameters.jointMaxForce("tambour")) ? -2.0 : Double.NaN,
+                Map.of("tambour", JointCommand.speed(2.0)), Map.of(),
+                () -> sources(Map.of("var.tourner", 0.0, "var.lever", 0.0)), source -> { });
+        JointMotors.Order tambour = java.util.Arrays.stream(ordres).filter(ordre -> ordre.joint() == TAMBOUR)
+                .findFirst().orElseThrow();
+        assertEquals(0.0, tambour.speed(), 0.0);
+        assertEquals(0.0, tambour.maxForce(), 0.0);
+    }
+
+    @Test
     @DisplayName("T-967 : chaque refus d'une commande de l'API est nommé, et les bornes sont admises à leur valeur")
     void refusNommes() {
         JointMotors.Table table = JointMotors.Table.of(GRUE);

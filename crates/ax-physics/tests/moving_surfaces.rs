@@ -143,6 +143,36 @@ fn t968_le_repere_du_node_tourne_la_vitesse() {
 }
 
 #[test]
+fn t968_le_corps_qui_tourne_emporte_la_vitesse_de_sa_surface() {
+    // Le corps, et non le node, tourné d'un quart de tour autour de Y : un tapis posé de côté entraîne de côté.
+    let mut world = monde();
+    let belt = world
+        .add_assembly(
+            BodyKind::Static,
+            Vec3::new(0.0, -0.5, 0.0),
+            Quat::from_rotation_y(core::f32::consts::FRAC_PI_2),
+            &[boite(
+                [8.0, 0.5, 8.0],
+                1000.0,
+                matiere(1.0, CombineRule::Average),
+            )],
+        )
+        .expect("tapis");
+    world
+        .attach_moving_surfaces(TAPIS, &[belt], &[surface(Quat::IDENTITY, VITESSE)])
+        .expect("surface");
+    let crate_ = caisse(&mut world, 0.0, 0.0);
+    avancer(&mut world, 10);
+    world.set_surface_commands(TAPIS, &[1.0]);
+    avancer(&mut world, 30);
+    let v = world.velocity(crate_).unwrap();
+    assert!(
+        (v.x + 2.0).abs() < 0.1 && v.z.abs() < 0.05,
+        "le tapis posé de côté entraîne vers -X : {v:?}"
+    );
+}
+
+#[test]
 fn t968_le_dessous_et_les_flancs_n_entrainent_rien() {
     // Le +Y du node vers le bas : la face sur laquelle la caisse repose est le dessous de la surface.
     let dessous = Quat::from_rotation_x(core::f32::consts::PI);

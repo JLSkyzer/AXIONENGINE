@@ -39,4 +39,16 @@ class CarriedPlaceTest {
         assertFalse(CarriedPlace.agrees(retard -> null, 0, PLACE, new double[] {10.0, 65.0, 0.5}, 0.25), "sans pose");
         assertFalse(CarriedPlace.agrees(POSES, 3, PLACE, new double[] {10.0, 65.0, 0.5}, 0.25), "corps sans pose");
     }
+
+    @Test
+    @DisplayName("ADR-216 : un joueur porté que rien d'autre n'a déplacé garde son support ; téléporté, il le perd")
+    void adr216Deplace() {
+        double[] laisse = {10.0, 65.0, 0.5};
+        assertFalse(CarriedPlace.displaced(null, 500.0, 65.0, 0.5, 0.25), "jamais posé par le portage");
+        assertFalse(CarriedPlace.displaced(laisse, 10.0, 65.0, 0.5, 0.25), "là où le portage l'a laissé");
+        assertFalse(CarriedPlace.displaced(laisse, 10.2, 65.0, 0.5, 0.25), "un écart sous la tolérance");
+        assertTrue(CarriedPlace.displaced(laisse, 10.0, 65.3, 0.5, 0.25), "0,3 bloc plus haut");
+        assertTrue(CarriedPlace.displaced(laisse, 9.8, 65.0, 0.7, 0.25), "0,28 bloc en diagonale");
+        assertTrue(CarriedPlace.displaced(laisse, 14.0, 65.0, 0.5, 0.25), "téléporté à quatre blocs");
+    }
 }

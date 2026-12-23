@@ -368,12 +368,12 @@ tasks.register('validateJar') {
         }
 
         // R-1790 (ADR-134, ADR-201 A67, ADR-204 A90, ADR-208 A115, ADR-215 A147, ADR-219, ADR-213 A152, A153, A154, ADR-214 A158, A159, A185,
-        // ADR-216 A169, ADR-218 A216, ADR-217 A202) : le mod embarque exactement vingt-six definitions de demonstration,
-        // chacune avec le modele qu'elle designe. Une vingt-septieme, ou un modele oublie, ne se verrait qu'en jeu, et
+        // ADR-216 A169, A260, ADR-218 A216, ADR-217 A202) : le mod embarque exactement vingt-sept definitions de demonstration,
+        // chacune avec le modele qu'elle designe. Une vingt-huitieme, ou un modele oublie, ne se verrait qu'en jeu, et
         // seulement avec content.examples.
         List<String> examples = ['balloon', 'barrier', 'biped', 'buggy', 'canoe', 'coaster_module', 'control_post', 'conveyor',
                                  'crate', 'crawler_dumper', 'crawler_excavator', 'excavator', 'ferris_wheel', 'flag', 'gearbox',
-                                 'helicopter', 'jet_sled', 'mine_cart', 'moto', 'plane', 'quadruped', 'raft', 'rail_car', 'rail_locomotive',
+                                 'helicopter', 'jet_sled', 'loading_dock', 'mine_cart', 'moto', 'plane', 'quadruped', 'raft', 'rail_car', 'rail_locomotive',
                                  'submarine', 'winch_rope']
         String exampleDefinitions = 'axion/definitions/example/'
         List<String> shipped = entries.findAll {

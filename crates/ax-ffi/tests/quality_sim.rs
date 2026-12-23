@@ -33,6 +33,8 @@ const TICKS: u64 = 90;
 
 /// Les caisses lâchées sur le socle.
 const CAISSES: usize = 3;
+/// Les corps rapportés à chaque tick : les caisses et le socle fixe (R-702, amendement A260).
+const RAPPORTES: usize = CAISSES + 1;
 
 /// Octets d'un `BodyState` (DM-08).
 const ETAT: usize = 80;
@@ -179,8 +181,8 @@ fn empreintes(profil: Option<[u8; QualityProfile::BYTES]>) -> Vec<u64> {
         let etats = tick(ctx, numero, &commandes);
         assert_eq!(
             etats.len(),
-            CAISSES * ETAT,
-            "les trois caisses, tick {numero} ; le socle fixe n'est pas rapporté"
+            RAPPORTES * ETAT,
+            "les trois caisses et le socle fixe, tick {numero}"
         );
         suite.push(digest64(&etats));
         if numero == 1 {
@@ -200,9 +202,9 @@ fn empreintes(profil: Option<[u8; QualityProfile::BYTES]>) -> Vec<u64> {
         Vec3::new(lire(8), lire(16), lire(24))
     };
     assert!(
-        (0..CAISSES).any(|corps| position(&dernier, corps).y < position(&premier, corps).y - 0.5)
+        (0..RAPPORTES).any(|corps| position(&dernier, corps).y < position(&premier, corps).y - 0.5)
     );
-    assert!((0..CAISSES).any(|corps| {
+    assert!((0..RAPPORTES).any(|corps| {
         let avant = position(&premier, corps);
         let apres = position(&dernier, corps);
         (avant.x - apres.x).abs() > 0.05 || (avant.z - apres.z).abs() > 0.05

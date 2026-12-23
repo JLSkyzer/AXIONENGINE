@@ -27,7 +27,7 @@ voir la section M5.
 **Jalon courant : M5b** (hors roues, avant M6) : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
 séquencé par Killian (A88) ; chantiers 1, 2, 3, 5 et 8 clos, chantier 0 codé mais son ADR reste « proposé » ; les
 chantiers 6 (eau), 7 (air), 10 (chenilles), 11 (rails) et 12 (marcheurs) ont rendu leur lot le 2026-12-23 avec un reste
-ouvert nommé dans leur section ; chantiers 4 (clôture, grille D7) et 9 (tranches 2 à 5, surface mobile) non clos — voir la
+ouvert nommé dans leur section ; chantier 4 (clôture, grille D7) non clos, chantier 9 livré avec un reste nommé — voir la
 section M5b (relevé du 2026-12-23 sur `8f9a50ca`, CI verte).
 Valeurs du jour : ABI 74, protocole `AXION-36`, schéma de definition 18, `DEFN` 14, bloc d'état natif 15, schéma NBT 8,
 `SIM_OUT` 22.
@@ -4805,9 +4805,17 @@ les commits cités sont ceux de `master`.
     · [ ] non essayés ou non mesurés : véhicule à plusieurs corps, contrôleur Java qui remplace l'équilibre, coût ; les
       trois corrections de prédiction de `prediction.py --moto` ne sont pas situées dans la conduite
   - [ ] 9. joints commandés et surface mobile (CAP-77, CAP-78)
-    · [ADR-216](../docs/decisions/ADR-216.md) accepté : tranche 1, les moteurs commandés au serveur (`32878700`, A122)
-    · [ ] reste : tranche 2 API, contrôleur, paramètres, sources `joint.<nom>.command`, prédiction ; tranches 3 et 4 la
-      surface mobile (CAP-78, rien de livré) ; tranche 5 clôture
+    · [ADR-216](../docs/decisions/ADR-216.md) accepté, cinq tranches et grille D7 : moteurs commandés (`32878700`, A122), API,
+      contrôleur, paramètres et prédiction (`6021f62b`), surfaces mobiles (`9ef2bdb0`), portage des entités (`01c7f72c`),
+      clôture (`1a1ba163`), bande renversée (`55ad6268`, A183), film (`232ccfb7`)
+    · [x] reprise du 2026-12-23 (A260, T-1034) : exemple `loading_dock` (plateforme, portillon, rampe qui portent), emprise
+      d'un corps statique seul, entité enfoncée à l'arrêt d'une descente, joueur porté téléporté ; mutations (26 sur 26),
+      coûts au calme, film : voir la précision du 2026-12-23 d'ADR-216
+    · [ ] reste : essais à deux processus écrits, pas joués : accepter l'EULA dans `.runs/server/eula.txt`, puis par le lanceur
+      `prediction.py --bras --reglage 100:20`, `prediction.py --couplage`, `portage.py --quai`, `--bande` et sans option ;
+      `animations.<nom>.drives_joint` (R-932) non exécuté ; véhicule prédit à racine fixe (grue à pied) absent ;
+      « le proxy ne suit que son point d'appui » attend la validation de Killian ; l'élan d'un saut et la marche à contresens
+      non joués en jeu ; T-950 à T-953 (porte déformée, grippée, arrachée) attendent M6 et M7
   - [ ] 10. chenilles et charge portée (CAP-61, CAP-34)
     · [ADR-217](../docs/decisions/ADR-217.md) accepté : charge portée (`987158e3`, fin `341b8392`), chenille au natif
       (`dd50bc65`), chenilles déclarées au schéma 17, en partie (`341b8392`) ; fusion `bb05c093`

@@ -202,7 +202,7 @@ class PhysicsMaterialsTest {
         DefinitionRegistry definitions = DefinitionRegistry.load(
                 dossier(data, "axion:", DefinitionRegistry.PREFIX),
                 new DefinitionRules(true, asset -> true, true, CollisionGroupRegistry.empty(), bibliotheque));
-        assertEquals(26, definitions.size(), definitions.refusals()::toString);
+        assertEquals(27, definitions.size(), definitions.refusals()::toString);
         assertTrue(definitions.warnings().isEmpty(), definitions.warnings()::toString);
     }
 

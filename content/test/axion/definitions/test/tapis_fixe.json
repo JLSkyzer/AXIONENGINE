@@ -1,0 +1,12 @@
+{
+  "schema": 18,
+  "asset": "axion:models/test/tapis.gltf",
+  "kind": "static",
+  "variables": {
+    "marche": { "type": "float", "min": -1, "max": 1, "default": 1, "replicate": "all" }
+  },
+  "moving_surfaces": [
+    { "name": "bande", "node": "bande", "velocity": [0, 0, -2], "max_angle": 0.79,
+      "command": { "source": "var.marche" } }
+  ]
+}
