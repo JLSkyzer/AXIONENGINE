@@ -157,6 +157,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      * tick à l'autre, et repart de zéro à chaque création.
      */
     private final Map<Integer, float[]> torquesSent = new HashMap<>();
+    /** Les couples de chenille que le natif a reçus par assembly (ADR-217 D3) ; absent : aucun, ou tous nuls. */
+    private final Map<Integer, float[]> trackTorquesSent = new HashMap<>();
 
     /** La dernière commande des propulseurs partie au natif, par assembly (ADR-204 D3). */
     private final Map<Integer, float[]> thrustersSent = new HashMap<>();
@@ -664,6 +666,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             speedSent.remove(cmd.index());
             distanceScaleSent.forget(cmd.index());
             torquesSent.remove(cmd.index());
+            trackTorquesSent.remove(cmd.index());
             thrustersSent.remove(cmd.index());
             surfacesSent.remove(cmd.index());
             envelopesSent.remove(cmd.index());
@@ -831,7 +834,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                     envelopeEntries.put(index, entries);
                 }
             }
-            if (attached.isEmpty() && !torquesSent.containsKey(index)) {
+            if (attached.isEmpty() && !torquesSent.containsKey(index) && !trackTorquesSent.containsKey(index)) {
                 dev.axion.entity.AssemblyParameters table = assembly.parameters();
                 if (table != null) {
                     table.control(List.of());
@@ -844,7 +847,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 return;
             }
             dev.axion.entity.ControllerRunner.Outcome outcome = controllers.run(attached, view,
-                    assembly.declaredBodyNames(), assembly.jointTable(), assembly.legSpec());
+                    assembly.declaredBodyNames(), assembly.jointTable(), assembly.legSpec(), assembly.trackNames());
             assembly.applyControl(outcome);
             // ADR-204 D7 : les forces valent le prochain pas, et s'oublient ; elles partent à chaque tick où il y en a.
             if (!outcome.forces().isEmpty()) {
@@ -861,6 +864,18 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 torquesSent.remove(index);
             } else {
                 torquesSent.put(index, torques);
+            }
+            // ADR-217 D3 : le couple de chaque chenille vaut jusqu'à la suivante ; il ne part que s'il change.
+            float[] trackTorques = outcome.trackTorques();
+            float[] trackSent = trackTorquesSent.get(index);
+            boolean trackSilent = trackSent == null && allZero(trackTorques);
+            if (!trackSilent && (trackSent == null || !java.util.Arrays.equals(trackSent, trackTorques))) {
+                stream.setTrackTorques(index, GENERATION, trackTorques);
+            }
+            if (allZero(trackTorques)) {
+                trackTorquesSent.remove(index);
+            } else {
+                trackTorquesSent.put(index, trackTorques);
             }
         });
     }
@@ -1514,6 +1529,18 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     }
 
     @Override
+    public void applyTracks(long tick, List<dev.axion.physics.TrackReport> tracks) {
+        AuthoritativeThread.require();
+        // ADR-217 D6 : retenu sur l'entité, comme les bogies.
+        for (dev.axion.physics.TrackReport track : tracks) {
+            AxionEntity entity = track.handleGeneration() == GENERATION ? ledger.entity(track.handleIndex()) : null;
+            if (entity != null) {
+                entity.setTrackState(track);
+            }
+        }
+    }
+
+    @Override
     public void applySurfaces(long tick, List<dev.axion.physics.SurfaceReport> surfaces) {
         AuthoritativeThread.require();
         // ADR-214 D4 : retenu sur l'entité, comme les bogies.
@@ -1692,6 +1719,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         driveSent.clear();
         pilotedSent.clear();
         torquesSent.clear();
+        trackTorquesSent.clear();
         motorsSent.clear();
         parametersSent.clear();
         speedSent.clear();

@@ -3049,6 +3049,13 @@ impl SimDriver {
             .is_some_and(|world| world.set_wheel_torques(handle, torques).is_some())
     }
 
+    /// Applique `SET_TRACK_TORQUES` (ADR-217 D3) : le couple du barbotin de chaque chenille d'un véhicule. Faux pour une
+    /// assembly inconnue, qui n'a pas de chenille, ou dont le nombre de chenilles diffère.
+    pub fn apply_set_track_torques(&mut self, handle: Handle, torques: &[f32]) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_track_torques(handle, torques).is_some())
+    }
+
     /// Applique `BREAK_JOINT` (ADR-151 D5) : rompt le joint de rang `joint` de l'assembly. Faux
     /// pour une assembly ou un joint inconnus, ou déjà rompu.
     pub fn apply_break_joint(&mut self, handle: Handle, joint: u16) -> bool {

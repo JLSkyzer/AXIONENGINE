@@ -360,6 +360,122 @@ impl Cursor<'_> {
     }
 }
 
+/// Drapeaux de [`TrackReport`], champ `flags` (ADR-217 D6).
+pub mod track_report_flags {
+    /// Un échantillon de la chenille au moins porte sur le sol.
+    pub const ON_GROUND: u16 = 1 << 0;
+}
+
+/// L'état d'une chenille pour Java, à la fin d'un tick (ADR-217 D6), dans la section des chenilles de `SIM_OUT`
+/// (schéma 19), après celle des enveloppes : leur nombre (`u32`), 4 octets réservés, puis un enregistrement par chenille,
+/// dans l'ordre des assemblies puis de leur definition.
+///
+/// **Disposition figée** : 104 octets, alignement 8 : le handle, le rang, les drapeaux, puis la vitesse de la bande, ses
+/// glissements longitudinal et latéral, la charge totale et la part des échantillons de sol qui portent en `f32`, le
+/// chemin parcouru par la bande en `f64`, et la compression de chacun des seize galets en `f32`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrackReport {
+    /// L'assembly du véhicule.
+    pub handle: super::handle::Handle,
+    /// Le rang de la chenille dans `vehicle.tracks.list`.
+    pub track: u16,
+    /// Voir [`track_report_flags`].
+    pub flags: u16,
+    /// La vitesse de la bande, en m/s, positive en marche avant.
+    pub speed: f32,
+    /// Le glissement longitudinal de la bande contre le sol, celui que le pneu lit.
+    pub slip_long: f32,
+    /// Le glissement latéral moyen des échantillons, pondéré par leur charge.
+    pub slip_lat: f32,
+    /// La charge que le sol porte sur la chenille, en newtons.
+    pub load: f32,
+    /// La part des échantillons de sol qui portent, de 0 à 1.
+    pub grounded: f32,
+    /// Le chemin que la bande a parcouru depuis la pose de la chenille, en mètres, positif en marche avant : la somme de
+    /// sa vitesse sur chaque sous-pas, en double. Il n'est pas dans le bloc d'état : une assembly restaurée repart de 0.
+    pub travel: f64,
+    /// La compression de chaque galet, relative à la pose du modèle, en fraction de son débattement ; `0` au-delà des
+    /// galets que la chenille a.
+    pub compression: [f32; MAX_ROAD_WHEELS],
+}
+
+impl TrackReport {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 104;
+
+    /// Taille de l'en-tête de la section dans `SIM_OUT` : leur nombre et 4 octets réservés.
+    pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Écrit la chenille en little-endian, dans sa disposition figée, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.handle.index.to_le_bytes());
+        out.extend_from_slice(&self.handle.generation.to_le_bytes());
+        out.extend_from_slice(&self.track.to_le_bytes());
+        out.extend_from_slice(&self.flags.to_le_bytes());
+        for value in [
+            self.speed,
+            self.slip_long,
+            self.slip_lat,
+            self.load,
+            self.grounded,
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&self.travel.to_le_bytes());
+        for value in self.compression {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+
+    /// Lit une chenille au début de `bytes` ; `None` s'il en manque.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        let mut compression = [0.0; MAX_ROAD_WHEELS];
+        for (rank, slot) in compression.iter_mut().enumerate() {
+            *slot = f32::from_bits(u32_at(40 + 4 * rank));
+        }
+        Some(Self {
+            handle: super::handle::Handle::new(u32_at(0), u32_at(4)),
+            track: u16::from_le_bytes([bytes[8], bytes[9]]),
+            flags: u16::from_le_bytes([bytes[10], bytes[11]]),
+            speed: f32::from_bits(u32_at(12)),
+            slip_long: f32::from_bits(u32_at(16)),
+            slip_lat: f32::from_bits(u32_at(20)),
+            load: f32::from_bits(u32_at(24)),
+            grounded: f32::from_bits(u32_at(28)),
+            travel: f64::from_le_bytes(bytes[32..40].try_into().expect("borne")),
+            compression,
+        })
+    }
+
+    /// Écrit la section des chenilles de `SIM_OUT` à la fin de `out` : leur nombre, 4 octets réservés, puis chacune.
+    ///
+    /// # Panics
+    ///
+    /// Au-delà de `u32::MAX` chenilles.
+    pub fn write_section(tracks: &[Self], out: &mut Vec<u8>) {
+        let count = u32::try_from(tracks.len()).expect("au plus u32::MAX chenilles");
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        for track in tracks {
+            track.write_le(out);
+        }
+    }
+
+    /// Lit la section des chenilles au début de `bytes` ; `None` si elle est tronquée.
+    #[must_use]
+    pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
+        let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
+        let records = bytes.get(Self::SECTION_HEADER_BYTES..)?;
+        (0..count)
+            .map(|rank| Self::read_le(records.get(rank.checked_mul(Self::BYTES)?..)?))
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -466,5 +582,37 @@ mod tests {
             TracksDesc::read_le(&out[..out.len() - 1], |_| true).expect_err("tronqué"),
             DefnError::Truncated
         );
+    }
+    #[test]
+    fn adr217_d6_le_rapport_d_une_chenille_fait_l_aller_retour_sur_104_octets() {
+        use super::{track_report_flags, TrackReport};
+        use crate::dm::handle::Handle;
+        assert_eq!(std::mem::size_of::<TrackReport>(), TrackReport::BYTES);
+        let mut compression = [0.0; MAX_ROAD_WHEELS];
+        compression[0] = 0.25;
+        compression[15] = -0.5;
+        let rapport = TrackReport {
+            handle: Handle::new(7, 3),
+            track: 2,
+            flags: track_report_flags::ON_GROUND,
+            speed: 4.5,
+            slip_long: 0.1,
+            slip_lat: -0.2,
+            load: 12_000.0,
+            grounded: 0.75,
+            travel: 123_456.789_012,
+            compression,
+        };
+        let mut out = Vec::new();
+        TrackReport::write_section(&[rapport, rapport], &mut out);
+        assert_eq!(
+            out.len(),
+            TrackReport::SECTION_HEADER_BYTES + 2 * TrackReport::BYTES
+        );
+        assert_eq!(
+            TrackReport::read_section(&out),
+            Some(vec![rapport, rapport])
+        );
+        assert_eq!(TrackReport::read_section(&out[..out.len() - 1]), None);
     }
 }

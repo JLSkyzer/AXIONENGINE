@@ -198,6 +198,33 @@ public final class SourceReader {
         }
 
         /**
+         * {@return les chenilles de la definition à cet instant (ADR-217 D6)}, dans l'ordre de {@code vehicle.tracks.list} ;
+         * une grandeur que la trame ne porte pas vaut {@code NaN}
+         */
+        public List<dev.axion.api.vehicle.TrackView> tracks() {
+            ProceduralTracks.Names named = ProceduralTracks.Names.of(root);
+            List<dev.axion.api.vehicle.TrackView> views = new java.util.ArrayList<>();
+            for (int rank = 0; rank < named.tracks().size(); rank++) {
+                String track = named.tracks().get(rank);
+                if (track == null) {
+                    continue;
+                }
+                Map<String, Double> compression = new java.util.LinkedHashMap<>();
+                for (String node : named.roadWheels().get(rank)) {
+                    if (node != null) {
+                        compression.put(node, applyAsDouble("road_wheel." + node + ".compression"));
+                    }
+                }
+                views.add(new dev.axion.api.vehicle.TrackView(track, applyAsDouble("track." + track + ".speed"),
+                        applyAsDouble("track." + track + ".travel"),
+                        applyAsDouble("track." + track + ".on_ground") > 0.5,
+                        applyAsDouble("track." + track + ".slip"), applyAsDouble("track." + track + ".slip_lateral"),
+                        applyAsDouble("track." + track + ".load"), compression));
+            }
+            return List.copyOf(views);
+        }
+
+        /**
          * {@return l'environnement à la position du corps racine à cet instant (ADR-214 D3)}
          *
          * @throws UnsupportedOperationException si la trame ne le porte pas

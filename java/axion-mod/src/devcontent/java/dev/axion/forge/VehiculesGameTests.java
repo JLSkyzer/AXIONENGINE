@@ -365,6 +365,55 @@ public final class VehiculesGameTests {
     }
 
     /**
+     * ADR-217 D3, D6, CAP-61 : un contrôleur pose un couple sur le barbotin d'une chenille par son nom, sans gaz
+     * ni conducteur : l'engin avance, et la vue typée rend la vitesse de chaque bande, son chemin, le contact et la
+     * compression de ses galets — les mêmes valeurs que les sources {@code track.<nom>.*} ; un nom inconnu est refusé.
+     */
+    @GameTest(batch = "chenilles", template = "test/plancher_16", timeoutTicks = 400)
+    public static void adr217_UnControleurCommandeLesChenillesParLeurNom(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity engin = AssembliesDeTest.poser(helper, "axion:test/vehicule_chenilles",
+                new Vec3(8.0, DESSUS_DALLE + 1.0, 12.0), IDENTITE);
+        Vec3[] depart = {null};
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(engin.hasPhysicalBounds(), "l'engin est simulé"))
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    depart[0] = engin.position();
+                    dev.axion.api.vehicle.VehicleControl vehicule = ForgeAxionApi.view(engin).vehicle().orElseThrow();
+                    helper.assertTrue(vehicule.state().tracks().size() == 2, "deux chenilles, lues par la vue : "
+                            + vehicule.state().tracks().size());
+                    vehicule.attach("axion:test/chenilles");
+                    // Un mod qui conduit lâche le frein de stationnement : aucune pédale, aucun volant, et seul le couple
+                    // des contrôleurs mène les barbotins.
+                    engin.drive(new dev.axion.api.vehicle.DriverInput(0, 0, 0, 0, 0, 1));
+                })
+                .thenIdle(80)
+                .thenExecute(() -> {
+                    double avance = engin.position().distanceTo(depart[0]);
+                    helper.assertTrue(avance > 1.0, "le couple des contrôleurs le fait avancer, sans gaz : " + avance);
+                    java.util.List<dev.axion.api.vehicle.TrackView> chenilles =
+                            ForgeAxionApi.view(engin).vehicle().orElseThrow().state().tracks();
+                    for (dev.axion.api.vehicle.TrackView chenille : chenilles) {
+                        helper.assertTrue(chenille.speed() > 0.3, chenille.name() + " : sa bande tourne, "
+                                + chenille.speed() + " m/s");
+                        helper.assertTrue(chenille.travel() > 0.5, chenille.name() + " : son chemin, " + chenille.travel());
+                        helper.assertTrue(chenille.onGround() && chenille.load() > 1000.0,
+                                chenille.name() + " : elle porte " + chenille.load() + " N");
+                        helper.assertTrue(!chenille.compression().isEmpty()
+                                && chenille.compression().values().stream().allMatch(c -> Math.abs(c) <= 1.0),
+                                chenille.name() + " : compressions bornées " + chenille.compression());
+                    }
+                    // La source procédurale est la même lecture que la vue typée.
+                    double source = ForgeAxionApi.view(engin).vehicle().orElseThrow().state()
+                            .source("track." + chenilles.get(0).name() + ".speed");
+                    helper.assertTrue(Math.abs(source - chenilles.get(0).speed()) < 0.5,
+                            "la source dit " + source + ", la vue " + chenilles.get(0).speed());
+                })
+                .thenSucceed();
+    }
+
+    /**
      * T-342, ADR-217 D7, D8 : une charge posée par l'API pèse sur le véhicule et l'enfonce ; relâchée, il remonte. Deux
      * buggys au repos côte à côte ; l'un reçoit 340 kg, sa propre masse, sur le siège : sa suspension, qui garde la
      * raideur du véhicule à vide, double à peu près sa compression. Une masse hors de [0 ; max_mass] est refusée.

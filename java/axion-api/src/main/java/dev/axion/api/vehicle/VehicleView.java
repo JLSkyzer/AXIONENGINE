@@ -144,6 +144,14 @@ public interface VehicleView {
     }
 
     /**
+     * {@return ses chenilles au début du tick, dans l'ordre de {@code vehicle.tracks.list} (ADR-217 D6, CAP-61)} : les
+     * mêmes grandeurs que les sources {@code track.<nom>.*}. Vide sans chenille, ou si ce côté ne les connaît pas.
+     */
+    default java.util.List<TrackView> tracks() {
+        return java.util.List.of();
+    }
+
+    /**
      * {@return son équilibre au début du tick (ADR-215 D7)} ; vide si la definition ne déclare pas {@code vehicle.balance},
      * ou si ce côté ne le connaît pas (un client qui ne le prédit pas, sans source {@code balance.*} affichée). Un
      * contrôleur qui le remplace pose le paramètre {@code balance.assist} à 0 et son propre couple

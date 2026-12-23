@@ -49,6 +49,7 @@ use ax_model::dm::physics::{BodyBounds, BodyEnvironment, BodyState};
 use ax_model::dm::quality::QualityProfile;
 use ax_model::dm::scene::NONE_U32;
 use ax_model::dm::state::AssemblyStateReport;
+use ax_model::dm::tracks::TrackReport;
 use ax_model::dm::vehicle::{
     BogieReport, EnvelopeReport, SurfaceReport, ThrusterReport, VehicleReport, WheelReport,
 };
@@ -58,6 +59,8 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 69 depuis les chenilles lisibles (ADR-217 D3, D6, CAP-61) : opcode `SET_TRACK_TORQUES` (79, en-tête de 12 octets puis un
+/// couple `f32` par chenille) et `SIM_OUT` schéma 20 (section `TrackReport`, 104 octets par chenille, après les enveloppes).
 /// 68 depuis la tranche 6 des marcheurs (ADR-219, CAP-64) : opcode `SET_LEG_COMMAND` (91, en-tête de 32 octets — avance et virage compris — puis 32
 /// par patte imposée, en `f64` monde), `SetParameters` de 248 octets (`legs_max_force`, `legs_speed_scale`), `DEFN` 12 (l'en-tête des pattes
 /// passe à 48 octets : drapeaux d'attitude et de relèvement, hauteur, force, échelle de vitesse, réserve et consommation),
@@ -165,7 +168,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 68;
+pub const AXION_ABI_VERSION: u32 = 69;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2818,7 +2821,9 @@ pub unsafe extern "C" fn axion_sim_collect(
                     + SurfaceReport::SECTION_HEADER_BYTES
                     + reports.surfaces.len() * SurfaceReport::BYTES
                     + EnvelopeReport::SECTION_HEADER_BYTES
-                    + reports.envelopes.len() * EnvelopeReport::BYTES,
+                    + reports.envelopes.len() * EnvelopeReport::BYTES
+                    + TrackReport::SECTION_HEADER_BYTES
+                    + reports.tracks.len() * TrackReport::BYTES,
             );
             for state in states {
                 state.write_le(&mut sim_out_bytes);
@@ -2852,6 +2857,8 @@ pub unsafe extern "C" fn axion_sim_collect(
             SurfaceReport::write_section(&reports.surfaces, &mut sim_out_bytes);
             // ADR-214 D7 : les enveloppes suivent (schéma 18 prolongé).
             EnvelopeReport::write_section(&reports.envelopes, &mut sim_out_bytes);
+            // ADR-217 D6 : les chenilles suivent les enveloppes (schéma 19).
+            TrackReport::write_section(&reports.tracks, &mut sim_out_bytes);
             let mut events_bytes = Vec::new();
             for event in &events {
                 event.write_le(&mut events_bytes);

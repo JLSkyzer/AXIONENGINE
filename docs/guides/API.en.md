@@ -254,6 +254,7 @@ Vehicles: state, driving, controllers.
 | `RailListener` | interface | `@Experimental` | Follows, on the server, the sections the bogies of a rail vehicle enter and leave, and their derailments. |
 | `RailProvider` | interface | `@Experimental` | A mod's source of tracks for rail vehicles, asked for each held 16-block section. |
 | `RailTracks` | interface | `@Experimental` | The tracks an assembly carries: its commanded sections and its switches, read and set. |
+| `TrackView` | record | `@Experimental` | The state of one track of a vehicle at the start of a tick: its band, its contact, its road wheels. |
 | `VehicleControl` | interface | `@Experimental` | A vehicle as the API sees it: its state, its controllers, its driving by a mod. |
 | `VehicleController` | interface | `@Experimental` | A vehicle controller: each tick it reads the vehicle and writes its outputs. |
 | `VehicleView` | interface | `@Experimental` | The state of a vehicle at the start of a tick. |

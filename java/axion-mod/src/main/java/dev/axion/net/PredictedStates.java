@@ -251,6 +251,28 @@ public final class PredictedStates {
     }
 
     /**
+     * {@return les rapports des chenilles d'une assembly dans une collecte, au rang de la definition} ; un rang sans
+     * rapport est nul (ADR-217 D6).
+     *
+     * @param result la collecte du monde prédit
+     * @param handle le rang du handle de l'assembly
+     * @param generation sa génération
+     */
+    public static List<dev.axion.physics.TrackReport> trackReports(CollectResult result, int handle, int generation) {
+        List<dev.axion.physics.TrackReport> placed = new java.util.ArrayList<>();
+        for (dev.axion.physics.TrackReport report : result.tracks()) {
+            if (report.handleIndex() == handle && report.handleGeneration() == generation
+                    && report.index() < dev.axion.render.Motion.MAX_TRACKS) {
+                while (placed.size() <= report.index()) {
+                    placed.add(null);
+                }
+                placed.set(report.index(), report);
+            }
+        }
+        return placed;
+    }
+
+    /**
      * {@return le rapport du véhicule d'une assembly dans une collecte, {@code null} sans} : un véhicule endormi n'en a
      * pas (ADR-215 D7).
      *

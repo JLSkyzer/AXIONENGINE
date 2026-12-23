@@ -257,4 +257,39 @@ class ControllerRunnerTest {
             assertFalse(refus.journal().isEmpty(), "la faute se dit");
         }
     }
+
+    @Test
+    @DisplayName("ADR-217 D3 : trackTorque pose le couple d'une chenille par son nom ; plusieurs contrôleurs s'ajoutent")
+    void coupleDeChenille() {
+        List<String> chenilles = List.of("gauche", "droite");
+        VehicleController premier = (vue, sortie) -> {
+            sortie.trackTorque("gauche", 800);
+            sortie.trackTorque("gauche", 1000);
+            sortie.trackTorque("droite", -200);
+        };
+        VehicleController second = (vue, sortie) -> sortie.trackTorque("gauche", 50);
+        ControllerRunner.Outcome sorties = runner.run(
+                List.of(controleur("tc:a", premier), controleur("tc:b", second)), vue(), List.of(),
+                dev.axion.definition.JointMotors.Table.EMPTY, chenilles);
+        assertArrayEquals(new float[] {1050, -200}, sorties.trackTorques(), "reposer remplace ; deux contrôleurs s'ajoutent");
+        assertArrayEquals(new float[] {0, 0}, runner.run(List.of(), vue(), List.of(),
+                dev.axion.definition.JointMotors.Table.EMPTY, chenilles).trackTorques());
+        for (VehicleController fautif : List.<VehicleController>of(
+                (vue, sortie) -> sortie.trackTorque("centre", 1),
+                (vue, sortie) -> sortie.trackTorque("gauche", Double.NaN),
+                (vue, sortie) -> sortie.trackTorque("gauche", Double.MAX_VALUE))) {
+            ControllerRunner.Outcome refus = new ControllerRunner(new ControllerRunner.Limits(1_000, 3), () -> now[0])
+                    .run(List.of(controleur("tc:fautif", (vue, sortie) -> {
+                        sortie.trackTorque("droite", 7);
+                        fautif.control(vue, sortie);
+                    })), vue(), List.of(), dev.axion.definition.JointMotors.Table.EMPTY, chenilles);
+            assertArrayEquals(new float[] {0, 0}, refus.trackTorques(), "la faute écarte tout ce que le tick a posé");
+            assertFalse(refus.journal().isEmpty(), "la faute se dit");
+        }
+        // Sans chenille déclarée, aucun nom n'est connu.
+        ControllerRunner.Outcome aucune = runner.run(List.of(controleur("tc:c",
+                (vue, sortie) -> sortie.trackTorque("gauche", 1))), vue());
+        assertEquals(0, aucune.trackTorques().length);
+        assertFalse(aucune.journal().isEmpty());
+    }
 }

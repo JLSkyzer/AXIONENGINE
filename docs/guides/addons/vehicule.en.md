@@ -342,8 +342,16 @@ Each track names its nodes — sprocket, idler, road wheels — and the engine d
   nothing turns.
 - Eight tracks at most, sixteen road wheels each; wheels and tracks together, thirty-two at most.
 
-Not yet: the drawn scrolling band and its links (rendering, slice 4), the `track.*` sources, a controller's track
-torque.
+**What the engine says about tracks, and what turns with nothing written.** Each track has the sources
+`track.<name>.speed` (m/s of the band, positive forwards), `.travel` (the path covered, in blocks), `.on_ground` (0 or
+1), `.slip`, `.slip_lateral` and `.load` (N), and each of its road wheels `road_wheel.<node>.compression` (−1 to 1). The
+sprocket, the idler and the road wheels you named **turn by themselves** by `travel / radius` about the X axis of their
+node, and the road wheels **rise** by `compression × max_travel` (0.25 without a declared suspension): no track to
+write. A `procedural` track on the same node and the same channel wins. A controller reads `view.tracks()` and sets a
+sprocket's torque with `trackTorque(name, torque)` ([Tuning](regler.en.md)); the driver predicts it, passengers
+receive the readings.
+
+Not yet: the drawn scrolling band and its links (rendering, slice 4).
 
 ## 4. Engine, gearbox, differential
 
@@ -1133,6 +1141,8 @@ At schema 12, a track, a gauge or a controller can read the state of bodies and 
 | `joint.<name>.position`, `.velocity` | angle of a hinge from the model's pose (rad), travel of a slider or length of a rope (blocks), and their rate |
 | `joint.<name>.force`, `.torque`, `.jammed`, `.broken` | what the joint transmits (N, N·m), jammed, broken |
 | `joint.<name>.command` | schema 18: the target a servo applies, the speed a [commanded joint motor](../PHYSICS.en.md#commanded-motors) applies; with no commanded motor, or broken, no value |
+| `track.<name>.speed`, `.travel`, `.on_ground`, `.slip`, `.slip_lateral`, `.load` | schema 18: a [track](#tracks) — its band's speed (m/s), its path (blocks), contact, slips, load (N) |
+| `road_wheel.<node>.compression` | schema 18: the compression of a track's road wheel, −1 to 1 |
 | `surface.<name>.speed`, `.travel` | schema 18: the commanded speed of a [moving surface](../PHYSICS.en.md#moving-surfaces) (blocks/s, signed) and the distance it has travelled (blocks) |
 
 An artificial horizon, for instance: a `rotation` track about `z` reading `body.roll`, a `translation` along `y`

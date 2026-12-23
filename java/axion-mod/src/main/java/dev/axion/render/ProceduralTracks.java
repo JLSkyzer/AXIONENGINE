@@ -125,6 +125,7 @@ public final class ProceduralTracks {
         RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION,
         SURFACE_DEFLECTION, SURFACE_ALPHA, SURFACE_LIFT, SURFACE_STALLED,
         ENVELOPE_TEMPERATURE, ENVELOPE_LIFT,
+        TRACK_SPEED, TRACK_TRAVEL, TRACK_ON_GROUND, TRACK_SLIP, TRACK_SLIP_LATERAL, TRACK_LOAD, TRACK_COMPRESSION,
         BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_YAW, BODY_PITCH, BODY_ROLL, BODY_ON_GROUND, BODY_IN_FLUID,
         BODY_VERTICAL_SPEED, BODY_ALTITUDE, BODY_IMMERSION, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK, BODY_SIDESLIP,
         BODY_DEPTH, BODY_FLUID_DENSITY,
@@ -556,7 +557,19 @@ public final class ProceduralTracks {
      * @return les pistes, {@link #NONE} s'il n'y en a aucune de valide
      */
     public static ProceduralTracks of(JsonObject root, List<String> nodeNames, Consumer<String> journal) {
-        if (!(root.get("procedural") instanceof JsonArray entries)) {
+        List<JsonObject> declared = new ArrayList<>();
+        if (root.get("procedural") instanceof JsonArray entries) {
+            for (JsonElement entry : entries) {
+                if (entry instanceof JsonObject track) {
+                    declared.add(track);
+                }
+            }
+        }
+        // ADR-217 D6 : les chenilles déclarées font tourner leurs galets, leur barbotin et leur tendeur, et monter leurs
+        // galets, sans qu'une piste soit écrite ; après celles de la definition, qui priment sur le même node.
+        List<JsonObject> entries = new ArrayList<>(declared);
+        entries.addAll(dev.axion.definition.Tracks.implicitPistes(root, declared));
+        if (entries.isEmpty()) {
             return NONE;
         }
         Map<String, Integer> wheels = ranks(root, "wheels", "node");
@@ -571,11 +584,9 @@ public final class ProceduralTracks {
         Map<Integer, Integer> slots = new LinkedHashMap<>();
         List<Track> tracks = new ArrayList<>();
         Set<String> notes = new LinkedHashSet<>();
-        for (JsonElement entry : entries) {
-            if (entry instanceof JsonObject track) {
-                read(track, wheels, seats, sockets, sensors, variables, energy, motors, thrusters, named, nodeNames, slots,
-                        tracks, notes);
-            }
+        for (JsonObject track : entries) {
+            read(track, wheels, seats, sockets, sensors, variables, energy, motors, thrusters, named, nodeNames, slots,
+                    tracks, notes);
         }
         notes.forEach(journal);
         if (tracks.isEmpty()) {
@@ -932,6 +943,17 @@ public final class ProceduralTracks {
                 case "on_track" -> Source.RAIL_ON_TRACK;
                 default -> null;
             };
+            // ADR-217 D6 : une chenille nommée, et la compression d'un galet désigné par son node.
+            case "track" -> !named ? null : switch (field) {
+                case "speed" -> Source.TRACK_SPEED;
+                case "travel" -> Source.TRACK_TRAVEL;
+                case "on_ground" -> Source.TRACK_ON_GROUND;
+                case "slip" -> Source.TRACK_SLIP;
+                case "slip_lateral" -> Source.TRACK_SLIP_LATERAL;
+                case "load" -> Source.TRACK_LOAD;
+                default -> null;
+            };
+            case "road_wheel" -> named && "compression".equals(field) ? Source.TRACK_COMPRESSION : null;
             case "bogie" -> !named ? null : switch (field) {
                 case "speed" -> Source.BOGIE_SPEED;
                 case "travel" -> Source.BOGIE_TRAVEL;
@@ -1046,6 +1068,14 @@ public final class ProceduralTracks {
             case SURFACE_DEFLECTION, SURFACE_ALPHA, SURFACE_LIFT, SURFACE_STALLED -> {
                 int surface = named.surfaces().indexOf(element(source));
                 yield surface < 0 ? null : surface;
+            }
+            case TRACK_SPEED, TRACK_TRAVEL, TRACK_ON_GROUND, TRACK_SLIP, TRACK_SLIP_LATERAL, TRACK_LOAD -> {
+                int chenille = named.tracks().indexOf(element(source));
+                yield chenille < 0 ? null : chenille;
+            }
+            case TRACK_COMPRESSION -> {
+                int galet = named.roadWheel(element(source));
+                yield galet < 0 ? null : galet;
             }
             case ENVELOPE_TEMPERATURE, ENVELOPE_LIFT -> {
                 int envelope = named.envelopes().indexOf(element(source));
@@ -1327,6 +1357,8 @@ public final class ProceduralTracks {
             case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION ->
                     rail(track, frame);
             case SURFACE_DEFLECTION, SURFACE_ALPHA, SURFACE_LIFT, SURFACE_STALLED -> surface(track, frame);
+            case TRACK_SPEED, TRACK_TRAVEL, TRACK_ON_GROUND, TRACK_SLIP, TRACK_SLIP_LATERAL, TRACK_LOAD,
+                    TRACK_COMPRESSION -> tracked(track, frame);
             case ENVELOPE_TEMPERATURE, ENVELOPE_LIFT -> envelope(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
             case THRUSTER_IMMERSION -> known(frame.motion().get().thrusterImmersion(track.index()));
@@ -1532,6 +1564,30 @@ public final class ProceduralTracks {
     }
 
     /**
+     * ADR-217 D6 : une chenille ou la compression d'un de ses galets, telles que le natif les a rapportées au serveur et au
+     * client qui prédit ; chez un passager, la lecture que le serveur a envoyée. {@code null} si ce côté ne les connaît pas.
+     */
+    private static Double tracked(Reading track, Frame frame) {
+        Float sent = track.name() == null ? null : frame.received().get(track.name());
+        if (sent != null) {
+            return (double) sent;
+        }
+        Motion motion = frame.motion().get();
+        if (track.source() == Source.TRACK_COMPRESSION) {
+            return known(motion.trackCompression(track.index() / Names.WHEELS_PER_TRACK,
+                    track.index() % Names.WHEELS_PER_TRACK));
+        }
+        return known(motion.track(track.index(), switch (track.source()) {
+            case TRACK_SPEED -> 0;
+            case TRACK_SLIP -> 1;
+            case TRACK_SLIP_LATERAL -> 2;
+            case TRACK_ON_GROUND -> 3;
+            case TRACK_LOAD -> 4;
+            default -> 6;
+        }));
+    }
+
+    /**
      * ADR-214 D7 : une enveloppe, telle que le natif l'a rapportée au serveur et au client qui prédit ; chez un passager,
      * la lecture que le serveur a envoyée. {@code null} si ce côté ne la connaît pas.
      */
@@ -1674,10 +1730,27 @@ public final class ProceduralTracks {
      * @param envelopes les noms des enveloppes plus légères que l'air, {@code envelopes} (ADR-214 D7)
      * @param movingSurfaces les noms des surfaces mobiles, {@code moving_surfaces} (ADR-216 D5)
      * @param legs les noms des pattes d'un marcheur, {@code vehicle.legs.list} (ADR-219 D1)
+     * @param tracks les noms des chenilles, {@code vehicle.tracks.list} (ADR-217 D1)
+     * @param roadWheels les nodes des galets de chaque chenille, dans l'ordre de la definition (ADR-217 D6)
      */
     record Names(List<String> bodies, List<String> joints, List<Axis> axes, List<String> loads,
             List<String> surfaces, List<String> bogies, List<String> ballasts, List<String> envelopes,
-            List<String> movingSurfaces, List<String> legs) {
+            List<String> movingSurfaces, List<String> legs, List<String> tracks,
+            List<List<String>> roadWheels) {
+
+        /** Le rang d'un galet se code {@code chenille × WHEELS_PER_TRACK + galet}. */
+        static final int WHEELS_PER_TRACK = dev.axion.definition.Tracks.MAX_ROAD_WHEELS;
+
+        /** {@return le rang codé du galet porté par ce node, -1 si aucune chenille n'en a un de ce nom} */
+        int roadWheel(String node) {
+            for (int track = 0; track < roadWheels.size(); track++) {
+                int wheel = roadWheels.get(track).indexOf(node);
+                if (wheel >= 0) {
+                    return track * WHEELS_PER_TRACK + wheel;
+                }
+            }
+            return -1;
+        }
 
         static Names of(JsonObject root) {
             JsonObject rail = root.get("vehicle") instanceof JsonObject vehicle
@@ -1686,7 +1759,25 @@ public final class ProceduralTracks {
             return new Names(names(root, "bodies"), names(root, "joints"), axes(root), names(root, "loads"),
                     dev.axion.definition.Foils.names(root),
                     names(rail, "bogies"), names(water, "ballasts"), dev.axion.definition.Envelopes.names(root),
-                    names(root, "moving_surfaces"), dev.axion.definition.LegCommands.names(root));
+                    names(root, "moving_surfaces"), dev.axion.definition.LegCommands.names(root), dev.axion.definition.Tracks.names(root),
+                    roadWheelNodes(root));
+        }
+
+        private static List<List<String>> roadWheelNodes(JsonObject root) {
+            List<List<String>> tracks = new ArrayList<>();
+            if (root.get("vehicle") instanceof JsonObject vehicle && vehicle.get("tracks") instanceof JsonObject block
+                    && block.get("list") instanceof JsonArray list) {
+                for (JsonElement entry : list) {
+                    List<String> nodes = new ArrayList<>();
+                    if (entry instanceof JsonObject track && track.get("road_wheels") instanceof JsonArray wheels) {
+                        for (JsonElement wheel : wheels) {
+                            nodes.add(wheel instanceof JsonObject declared ? text(declared, "node") : null);
+                        }
+                    }
+                    tracks.add(nodes);
+                }
+            }
+            return tracks;
         }
 
         private static List<Axis> axes(JsonObject root) {
@@ -1732,25 +1823,32 @@ public final class ProceduralTracks {
      */
     public static List<String> replicated(JsonObject root) {
         Set<String> names = new LinkedHashSet<>();
+        List<JsonObject> declared = new ArrayList<>();
         if (root.get("procedural") instanceof JsonArray entries) {
             for (JsonElement entry : entries) {
                 if (entry instanceof JsonObject track) {
-                    names.add(text(track, "source"));
-                    names.add(text(track, "gate"));
+                    declared.add(track);
                 }
             }
         }
+        // ADR-217 D6 : les pistes que la déclaration des chenilles fait naître lisent aussi ces sources.
+        List<JsonObject> all = new ArrayList<>(declared);
+        all.addAll(dev.axion.definition.Tracks.implicitPistes(root, declared));
+        for (JsonObject track : all) {
+            names.add(text(track, "source"));
+            names.add(text(track, "gate"));
+        }
         if (root.get("animations") instanceof JsonObject animations) {
             for (Map.Entry<String, JsonElement> animation : animations.entrySet()) {
-                if (animation.getValue() instanceof JsonObject declared) {
-                    names.add(text(declared, "weight_source"));
+                if (animation.getValue() instanceof JsonObject layer) {
+                    names.add(text(layer, "weight_source"));
                 }
             }
         }
         if (root.get("dashboard") instanceof JsonObject dashboard && dashboard.get("gauges") instanceof JsonArray gauges) {
             for (JsonElement gauge : gauges) {
-                if (gauge instanceof JsonObject declared) {
-                    names.add(text(declared, "source"));
+                if (gauge instanceof JsonObject dial) {
+                    names.add(text(dial, "source"));
                 }
             }
         }
@@ -1758,10 +1856,10 @@ public final class ProceduralTracks {
         if (root.get("propulsion") instanceof JsonObject propulsion
                 && propulsion.get("thrusters") instanceof JsonArray thrusters) {
             for (JsonElement entry : thrusters) {
-                if (entry instanceof JsonObject declared) {
-                    Source kind = kind(text(declared, "command"));
+                if (entry instanceof JsonObject thruster) {
+                    Source kind = kind(text(thruster, "command"));
                     if (kind == Source.SEAT_LOOK_YAW || kind == Source.SEAT_LOOK_PITCH) {
-                        names.add(text(declared, "command"));
+                        names.add(text(thruster, "command"));
                     }
                 }
             }
@@ -1886,6 +1984,21 @@ public final class ProceduralTracks {
                 candidates.add("leg." + leg + ".phase");
             }
         }
+        // ADR-217 D6 : chaque chenille, et la compression de chacun de ses galets.
+        for (int track = 0; track < named.tracks().size(); track++) {
+            String declared = named.tracks().get(track);
+            if (declared == null) {
+                continue;
+            }
+            for (String field : List.of("speed", "travel", "on_ground", "slip", "slip_lateral", "load")) {
+                candidates.add("track." + declared + "." + field);
+            }
+            for (String node : named.roadWheels().get(track)) {
+                if (node != null) {
+                    candidates.add("road_wheel." + node + ".compression");
+                }
+            }
+        }
         // ADR-218 D10 : la voie et chaque bogie d'un véhicule sur rails.
         if (!named.bogies().isEmpty()) {
             candidates.add("rail.on_track");
@@ -1985,6 +2098,9 @@ public final class ProceduralTracks {
             case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION -> true;
             // ADR-214 D4 : seul le natif sait le braquage et l'incidence d'une surface.
             case SURFACE_DEFLECTION, SURFACE_ALPHA, SURFACE_LIFT, SURFACE_STALLED -> true;
+            // ADR-217 D6 : seul le natif sait la bande, ses glissements et la compression de ses galets.
+            case TRACK_SPEED, TRACK_TRAVEL, TRACK_ON_GROUND, TRACK_SLIP, TRACK_SLIP_LATERAL, TRACK_LOAD,
+                    TRACK_COMPRESSION -> true;
             // ADR-214 D7 : seul le natif sait la température et la poussée d'une enveloppe.
             case ENVELOPE_TEMPERATURE, ENVELOPE_LIFT -> true;
             // La vitesse du corps racine part avec sa pose ; celle d'un autre corps, non.

@@ -155,6 +155,8 @@ public final class ClientPrediction {
     private static final dev.axion.entity.SurfaceHistory surfaces = new dev.axion.entity.SurfaceHistory();
     /** Les derniers couples de roue envoyés au monde prédit ; {@code null} : aucun, ou tous nuls. */
     private static float[] sentTorques;
+    /** Les derniers couples de chenille envoyés au monde prédit (ADR-217 D3) ; {@code null} : aucun, ou tous nuls. */
+    private static float[] sentTrackTorques;
 
     /** La dernière commande des propulseurs liés à une source envoyée au monde prédit (ADR-204 D2), {@code null} sans. */
     private static float[] sentThrusters;
@@ -634,6 +636,7 @@ public final class ClientPrediction {
         resultBefore = null;
         settled = null;
         sentTorques = null;
+        sentTrackTorques = null;
         sentThrusters = null;
         sentSurfaces = null;
         sentEnvelopes = null;
@@ -1178,6 +1181,7 @@ public final class ClientPrediction {
         settled = null;
         surfaces.clear();
         sentTorques = null;
+        sentTrackTorques = null;
         sentThrusters = null;
         sentSurfaces = null;
         sentEnvelopes = null;
@@ -1328,6 +1332,9 @@ public final class ClientPrediction {
                 // ADR-218 D10 : les bogies du pas prédit, comme au serveur.
                 .withBogies(dev.axion.net.PredictedStates.bogieReports(resultBefore, world.handle(),
                         PredictedWorld.GENERATION))
+                // ADR-217 D6 : les chenilles du pas prédit, comme au serveur.
+                .withTracks(dev.axion.net.PredictedStates.trackReports(resultBefore, world.handle(),
+                        PredictedWorld.GENERATION))
                 // ADR-214 D4 : les surfaces à incidence du pas prédit, comme au serveur.
                 .withSurfaces(dev.axion.net.PredictedStates.surfaceReports(resultBefore, world.handle(),
                         PredictedWorld.GENERATION))
@@ -1352,7 +1359,8 @@ public final class ClientPrediction {
             return out;
         }
         List<dev.axion.definition.VehicleExtensions.Controller> attached = vehicle.runnableControllers();
-        if (attached.isEmpty() && sentTorques == null && !torquesUnknown && !vehicle.commandsThrusters()
+        if (attached.isEmpty() && sentTorques == null && sentTrackTorques == null && !torquesUnknown
+                && !vehicle.commandsThrusters()
                 && vehicle.surfaceNames().isEmpty() && vehicle.envelopeNames().isEmpty()) {
             table.control(List.of());
             return out;
@@ -1365,7 +1373,7 @@ public final class ClientPrediction {
         view = view.withSources(vehicle.sources(() -> predictedFrame(seen, values, input)));
         vehicle.predictView(view);
         dev.axion.entity.ControllerRunner.Outcome outcome =
-                control.run(attached, view, vehicle.declaredBodyNames(), vehicle.jointTable(), vehicle.legSpec());
+                control.run(attached, view, vehicle.declaredBodyNames(), vehicle.jointTable(), vehicle.legSpec(), vehicle.trackNames());
         controllerJoints = outcome.joints();
         controllerLegs = outcome.legs();
         if (variables != null) {
@@ -1392,6 +1400,18 @@ public final class ClientPrediction {
             out.setWheelTorques(world.handle(), PredictedWorld.GENERATION, torques);
         }
         sentTorques = zero ? null : torques;
+        // ADR-217 D3 : le couple de chaque chenille, posé au monde prédit comme au serveur.
+        float[] trackTorques = outcome.trackTorques();
+        boolean trackZero = true;
+        for (float torque : trackTorques) {
+            trackZero &= torque == 0f;
+        }
+        boolean trackSilent = sentTrackTorques == null && trackZero && !torquesUnknown;
+        if (!trackSilent && (sentTrackTorques == null || torquesUnknown
+                || !java.util.Arrays.equals(sentTrackTorques, trackTorques))) {
+            out.setTrackTorques(world.handle(), PredictedWorld.GENERATION, trackTorques);
+        }
+        sentTrackTorques = trackZero ? null : trackTorques;
         // ADR-204 D7 : les forces des contrôleurs sur les corps, posées au monde prédit comme au serveur ; elles valent
         // le prochain pas, et partent à chaque tick où il y en a.
         if (!outcome.forces().isEmpty()) {

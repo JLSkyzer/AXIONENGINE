@@ -1,6 +1,7 @@
 //! Tests des chenilles au natif (ADR-217, tranche 2) : repos, pente, ligne droite, pivot, virages, glace, marche.
 
 use ax_math::{Quat, Vec3};
+use ax_model::dm::tracks::track_report_flags;
 use ax_model::dm::vehicle::{
     transmission_kind, vehicle_flags, AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc,
     EnergyDesc, EngineDesc, SteeringDesc, SuspensionDesc, TireCurve, TransmissionDesc, VehicleDesc,
@@ -607,5 +608,125 @@ fn adr217_d3_la_vitesse_des_bandes_passe_le_bloc_d_etat() {
     assert!(
         !world.restore_vehicle(ENGIN, &faux),
         "une bande de moins ne se pose pas"
+    );
+}
+
+#[test]
+fn adr217_d6_le_rapport_dit_la_bande_le_chemin_la_charge_et_la_compression() {
+    // Au repos : chaque chenille pose sur le sol, ses galets à leur compression de pose, soit 0 relativement au modèle.
+    let (mut world, v) = sur_le_plat(engin(), TrackSteeringMode::Differential, 0.9);
+    assert!(
+        world.track_reports().is_empty(),
+        "un véhicule qui dort ne rapporte rien : Java garde le dernier rapport"
+    );
+    // Un souffle de gaz le réveille sans le faire avancer d'un galet.
+    conduire(&mut world, 0.02, 0.0);
+    avancer(&mut world, 0.2);
+    let repos = world.track_reports();
+    assert_eq!(repos.len(), 2, "une ligne par chenille");
+    for (rang, rapport) in repos.iter().enumerate() {
+        assert_eq!(rapport.handle, ENGIN);
+        assert_eq!(usize::from(rapport.track), rang);
+        assert_eq!(
+            rapport.flags & track_report_flags::ON_GROUND,
+            1,
+            "elle porte"
+        );
+        assert!(
+            rapport.grounded > 0.99,
+            "tous ses échantillons : {}",
+            rapport.grounded
+        );
+        assert!(
+            rapport.load > 0.5 * MASSE * 9.81 / 2.0,
+            "elle porte sa part : {}",
+            rapport.load
+        );
+        for galet in 0..5 {
+            assert!(
+                rapport.compression[galet].abs() < 0.15,
+                "le galet {galet} est à sa pose : {}",
+                rapport.compression[galet]
+            );
+        }
+        assert_eq!(rapport.compression[5], 0.0, "au-delà des galets : 0");
+    }
+    // En marche : la bande tourne plus vite que le sol ne défile (elle patine un peu), et son chemin est celui du châssis
+    // au moins : la somme de sa vitesse, en double.
+    let depart = world.pose(v).expect("pose").translation;
+    conduire(&mut world, 1.0, 0.0);
+    avancer(&mut world, 3.0);
+    let fait = (world.pose(v).expect("pose").translation - depart).length();
+    let marche = world.track_reports();
+    for rapport in &marche {
+        assert!(rapport.speed > 1.0, "la bande tourne : {}", rapport.speed);
+        assert!(
+            f64::from(fait) * 0.9 < rapport.travel && rapport.travel < f64::from(fait) * 1.8,
+            "chemin de la bande {} pour {} m parcourus",
+            rapport.travel,
+            fait
+        );
+    }
+    // Le chemin de la bande est la somme de sa vitesse : un pas de plus l'augmente de vitesse × pas, à 1 % près.
+    let avant = marche[0];
+    avancer(&mut world, 0.5);
+    let apres = world.track_reports()[0];
+    let attendu = f64::from(0.5 * 0.5 * (avant.speed + apres.speed));
+    assert!(
+        ((apres.travel - avant.travel) - attendu).abs() < 0.05 * attendu.abs().max(1.0),
+        "écart de chemin {} pour {attendu}",
+        apres.travel - avant.travel
+    );
+}
+
+#[test]
+fn adr217_d3_le_couple_d_un_controleur_fait_tourner_la_chenille_sans_accelerateur() {
+    // CAP-61 : trackTorque, le couple d'un contrôleur sur le barbotin d'une chenille, sans moteur ni accélérateur.
+    let (mut world, _) = sur_le_plat(engin(), TrackSteeringMode::Differential, 0.9);
+    conduire(&mut world, 0.0, 0.0);
+    avancer(&mut world, 0.5);
+    let nul = world.track_reports();
+    assert!(
+        nul.iter().all(|r| r.speed.abs() < 0.05),
+        "elle ne bouge pas : {:?}",
+        nul
+    );
+    assert_eq!(
+        world.set_track_torques(ENGIN, &[3000.0]),
+        None,
+        "une chenille de moins : refusé"
+    );
+    assert_eq!(
+        world.set_track_torques(
+            Handle {
+                index: 9,
+                generation: 9
+            },
+            &[0.0, 0.0]
+        ),
+        None,
+        "pas un véhicule chenillé"
+    );
+    assert_eq!(world.set_track_torques(ENGIN, &[4000.0, 0.0]), Some(()));
+    avancer(&mut world, 2.0);
+    let poussee = world.track_reports();
+    assert!(
+        poussee[0].speed > 0.5,
+        "la bande poussée tourne : {}",
+        poussee[0].speed
+    );
+    assert!(
+        poussee[0].speed > poussee[1].speed + 0.3,
+        "l'autre chenille ne reçoit rien : {} contre {}",
+        poussee[0].speed,
+        poussee[1].speed
+    );
+    // Le couple vaut jusqu'au suivant ; une liste vide le retire.
+    assert_eq!(world.set_track_torques(ENGIN, &[]), Some(()));
+    let encore = world.track_reports()[0].speed;
+    avancer(&mut world, 3.0);
+    assert!(
+        world.track_reports()[0].speed < encore,
+        "sans couple, la bande ralentit"
     );
 }

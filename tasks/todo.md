@@ -4790,7 +4790,10 @@ les commits cités sont ceux de `master`.
   - [ ] 10. chenilles et charge portée (CAP-61, CAP-34)
     · [ADR-217](../docs/decisions/ADR-217.md) accepté : charge portée (`987158e3`, fin `341b8392`), chenille au natif
       (`dd50bc65`), chenilles déclarées au schéma 17, en partie (`341b8392`) ; fusion `bb05c093`
-    · [ ] reste de la tranche 3 : sources `track.<nom>.*`, `trackTorque` et vue typée, prédiction à deux processus
+    · [x] tranche 3, suite (A200, ABI 68, `SIM_OUT` 19, opcode 79) : rapport natif par chenille, sources `track.<nom>.*` et
+      `road_wheel.<node>.compression`, pistes implicites du barbotin, du tendeur et des galets, `trackTorque`, vue
+      `TrackView`
+    · [ ] reste de la tranche 3 : prédiction à deux processus
     · [ ] tranche 4 dessin de la bande ; tranche 5 bande en surface mobile, contenu d'exemple, grille D7, guides, film
     · [ ] charge portée : pas de film consigné, prédiction non essayée à deux processus ; coûts non mesurés
   - [ ] 11. rails (CAP-19)

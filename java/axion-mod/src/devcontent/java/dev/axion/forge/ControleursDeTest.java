@@ -31,6 +31,23 @@ public final class ControleursDeTest {
         }
     };
 
+    /** Le couple que {@link #CHENILLES} pose sur le barbotin de chaque chenille, en N·m (ADR-217 D3). */
+    static final double COUPLE_PAR_CHENILLE = 600.0;
+
+    /**
+     * ADR-217 D3, D6 : lit chaque chenille de la vue typée — vitesse de la bande, glissement, compression de ses galets —
+     * et pose un couple sur son barbotin, par son nom. Au client qui prédit, une lecture différente de celle du serveur
+     * donnerait un autre couple : la prédiction divergerait.
+     */
+    static final VehicleController CHENILLES = (vue, sortie) -> {
+        for (dev.axion.api.vehicle.TrackView chenille : vue.tracks()) {
+            double galets = chenille.compression().values().stream().mapToDouble(Double::doubleValue).sum();
+            double lu = Double.isNaN(chenille.slip()) || Double.isNaN(galets) ? 0.0
+                    : 5.0 * Math.max(-1.0, Math.min(1.0, galets)) - 5.0 * Math.max(-1.0, Math.min(1.0, chenille.slip()));
+            sortie.trackTorque(chenille.name(), COUPLE_PAR_CHENILLE + lu);
+        }
+    };
+
     /** Compte ses ticks dans la variable {@code compteur} — son état —, et ajoute 1 au gain pour ce tick. */
     static final VehicleController COMPTEUR = (vue, sortie) -> {
         // Attaché à un véhicule qui ne déclare pas « compteur », il ne règle que le gain : il le demande, sans rattraper
@@ -259,6 +276,7 @@ public final class ControleursDeTest {
         InterModComms.sendTo(AxionContent.MOD_ID, AxionContent.REGISTER, () -> (ContentProvider) registrar -> {
             registrar.registerController("test/propulsion", PROPULSION);
             registrar.registerController("test/compteur", COMPTEUR);
+            registrar.registerController("test/chenilles", CHENILLES);
             registrar.registerController("test/casse", CASSE);
             registrar.registerController("test/excessif", EXCESSIF);
             registrar.registerController("test/regulateur", REGULATEUR);

@@ -253,6 +253,7 @@ Les véhicules : état, conduite, contrôleurs.
 | `RailListener` | interface | `@Experimental` | Suit, au serveur, ce que les bogies d'un véhicule sur rails vivent : une section de voie dont ils entrent en marche ou sortent, une voie qu'ils prennent ou quittent, un déraillement. |
 | `RailProvider` | interface | `@Experimental` | Une source de voie qu'un mod fournit (tranche 4) : un câble, un monorail, une voie générée, ce qu'aucun bloc de rail ne dit. |
 | `RailTracks` | interface | `@Experimental` | Les voies qu'une assembly porte : ses sections commandées et ses aiguillages, qui se lisent et, sans source qui les commande, se règlent. |
+| `TrackView` | record | `@Experimental` | Une chenille d'un véhicule au début d'un tick : les mêmes valeurs que les sources `track.<nom>.*` et `road_wheel.<node>.compression`. |
 | `VehicleControl` | interface | `@Experimental` | Un véhicule vu par l'API, rendu par `dev.axion.api.assembly.Assembly#vehicle()` : son état, ses contrôleurs, et son pilotage par un mod. |
 | `VehicleController` | interface | `@Experimental` | Un contrôleur de véhicule (registre `axion:vehicle_controller`) : à chaque tick, il lit l'état du véhicule au début du tick et écrit ses sorties — des modificateurs pour ce tick, le couple de chaque roue, des variables. |
 | `VehicleView` | interface | `@Experimental` | L'état d'un véhicule au début d'un tick : ce que ses contrôleurs lisent, et ce que `VehicleControl#state()` rend. |

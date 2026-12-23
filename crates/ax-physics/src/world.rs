@@ -873,6 +873,8 @@ pub struct BodyReports {
     pub surfaces: Vec<ax_model::dm::vehicle::SurfaceReport>,
     /// Les enveloppes des véhicules éveillés, après les surfaces dans `SIM_OUT` (ADR-214 D7, schéma 18 prolongé).
     pub envelopes: Vec<ax_model::dm::vehicle::EnvelopeReport>,
+    /// Les chenilles des véhicules éveillés, après les enveloppes dans `SIM_OUT` (ADR-217 D6, schéma 19).
+    pub tracks: Vec<ax_model::dm::tracks::TrackReport>,
 }
 
 impl BodyReports {
@@ -892,6 +894,7 @@ impl BodyReports {
         self.legs.append(&mut other.legs);
         self.surfaces.append(&mut other.surfaces);
         self.envelopes.append(&mut other.envelopes);
+        self.tracks.append(&mut other.tracks);
     }
 }
 
@@ -4051,6 +4054,7 @@ impl PhysicsWorld {
         reports.legs = self.leg_reports();
         reports.surfaces = self.surface_reports();
         reports.envelopes = self.envelope_reports();
+        reports.tracks = self.track_reports();
         reports
     }
 

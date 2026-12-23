@@ -162,6 +162,10 @@ pub mod opcode {
     /// La commande de chaque surface mobile d'une assembly ([`super::SetMovingSurfaces`], puis `count × f32`). CAP-78,
     /// ADR-216 D6.
     pub const SET_MOVING_SURFACES: u32 = 63;
+    /// Le couple posé sur le barbotin de chaque chenille d'un véhicule ([`super::SetTrackTorques`], puis `count × f32`).
+    /// ADR-217 D3, CAP-61.
+    pub const SET_TRACK_TORQUES: u32 = 79;
+
     /// La commande d'un marcheur : avance et virage, pas de côté, hauteur du corps, allure imposée et pied imposé de chaque patte
     /// ([`super::SetLegCommand`], puis `count` [`super::LegFootOrder`]). ADR-219 D3, D9, CAP-64.
     pub const SET_LEG_COMMAND: u32 = 91;
@@ -245,6 +249,31 @@ impl LegFootOrder {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 32;
 }
+
+/// En-tête de `SET_TRACK_TORQUES` (ADR-217 D3) : 12 octets, puis `count` couples en `f32`.
+///
+/// Le couple que les contrôleurs d'un véhicule posent sur le barbotin de chacune de ses chenilles, dans l'ordre de la
+/// definition, en N·m, positif vers l'avant. Il s'ajoute à celui du motopropulseur et de la direction. `count` vaut le
+/// nombre de chenilles du véhicule, ou 0 pour n'en poser aucun ; un autre nombre est ignoré. La commande vaut jusqu'à la
+/// suivante.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetTrackTorques {
+    /// L'assembly du véhicule.
+    pub handle: Handle,
+    /// Nombre de couples qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro.
+    pub _pad: u16,
+}
+
+impl SetTrackTorques {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+}
+
+/// Le plus de couples d'un `SET_TRACK_TORQUES` : les huit chenilles d'un véhicule (ADR-217 D1).
+pub const MAX_SET_TRACK_TORQUES: u16 = 8;
 
 /// En-tête de `SET_MOVING_SURFACES` (ADR-216 D6) : 12 octets, puis `count` commandes en `f32`.
 ///
@@ -2601,6 +2630,12 @@ mod tests {
         assert_eq!(offset_of!(SetMovingSurfaces, count), 8);
         assert_eq!(offset_of!(SetMovingSurfaces, reserved), 10);
         assert_eq!(MAX_SET_MOVING_SURFACES, 16);
+        // ADR-217 D3 : SET_TRACK_TORQUES, opcode 79, en-tête de 12 octets puis un couple f32 par chenille.
+        assert_eq!(opcode::SET_TRACK_TORQUES, 79);
+        assert_eq!(size_of::<SetTrackTorques>(), SetTrackTorques::BYTES);
+        assert_eq!(align_of::<SetTrackTorques>(), 4);
+        assert_eq!(offset_of!(SetTrackTorques, count), 8);
+        assert_eq!(MAX_SET_TRACK_TORQUES, 8);
     }
 
     #[test]

@@ -232,6 +232,17 @@ Deux-roues, tranches 3 et 4 d'ADR-215 (amendements A147 et A148, CAP-19) :
   gaz en virage le couchait vers l'intérieur. Les véhicules sans `vehicle.balance` ne changent pas.
 - Le film `runFilmMoto` (`FilmDeLaMoto`) et le gabarit de GameTest `axion:test/plancher_48`.
 
+Chenilles : sources, couple d'un contrôleur et vue typée, tranche 3 d'ADR-217 (amendement A200, CAP-61) :
+
+- Le natif rend un rapport par chenille (vitesse de la bande, glissements, charge, contact, chemin parcouru, compression
+  de chaque galet) : `SIM_OUT` 19, ABI 68. Sources `track.<nom>.speed | travel | on_ground | slip | slip_lateral |
+  load` et `road_wheel.<node>.compression` (schéma 18), répliquées chez les passagers.
+- Le barbotin, le tendeur et les galets d'une chenille déclarée tournent et montent sans piste écrite ; une piste de la
+  definition l'emporte.
+- Un contrôleur lit `view.tracks()` (`TrackView`) et pose le couple d'un barbotin par `trackTorque(nom, couple)` :
+  opcode `SET_TRACK_TORQUES` (79) ; le conducteur le prédit.
+- Pas encore : le dessin de la bande qui défile et de ses maillons (tranche 4).
+
 Chenilles déclarées, tranche 3 d'ADR-217 en partie (amendement A139, CAP-61) :
 
 - `vehicle.tracks` au schéma 17 : barbotin, tendeur, galets et leur suspension, inertie de la bande, pneu, direction

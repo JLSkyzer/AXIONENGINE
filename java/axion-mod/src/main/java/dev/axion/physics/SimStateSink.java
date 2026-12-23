@@ -66,6 +66,15 @@ public interface SimStateSink {
     default void applyBogies(long tick, List<BogieReport> bogies) {}
 
     /**
+     * Reçoit l'état des chenilles des véhicules éveillés au tick donné (ADR-217 D6), <strong>avant</strong>
+     * {@link #applyStates}. Par défaut, rien.
+     *
+     * @param tick tick serveur du collect
+     * @param tracks les chenilles, dans l'ordre du natif
+     */
+    default void applyTracks(long tick, List<TrackReport> tracks) {}
+
+    /**
      * Reçoit la pose des pattes des marcheurs éveillés au tick donné (ADR-219 D5). Par défaut, rien.
      *
      * @param tick tick serveur du collect

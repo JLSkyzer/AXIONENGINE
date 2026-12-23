@@ -218,6 +218,7 @@ What it **writes** (`ControllerOutput`), for this tick only:
 |---|---|
 | `modify(parameter, operation, amount)` | a modifier in the controller's name, composed with the others; if it would take the parameter out of its bounds, it is left out for this tick |
 | `wheelTorque(wheel, torque)` | a wheel's torque, in N·m: added to the engine's, or all the torque of a vehicle without `powertrain` |
+| `trackTorque(track, torque)` | the torque of a track's sprocket (`vehicle.tracks`), in N·m, by its name: added to the powertrain's; an unknown name is refused, the vehicle's tracks listed; the view gives `view.tracks()` (band speed, travelled path, contact, slips, load, each road wheel's compression) |
 | `variable(name, value)` | a vehicle variable, within its bounds: that is where your controller's state lives, saved and sent to players |
 | `force(body, force, point, frame)` | a force in N on a body of `bodies` (`null`: the root body), at a point or at the center of mass (`point` `null`) |
 | `torque(body, torque, frame)` | a torque in N·m on that body |

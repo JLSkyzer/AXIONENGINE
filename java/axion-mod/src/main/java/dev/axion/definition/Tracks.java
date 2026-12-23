@@ -85,6 +85,75 @@ public final class Tracks {
         return list(root).stream().map(track -> track.get("name").getAsString()).toList();
     }
 
+    /**
+     * {@return les pistes procédurales que la déclaration des chenilles fait naître (ADR-217 D6)} : le barbotin, le
+     * tendeur et chaque galet tournent d'un angle {@code chemin de la bande / rayon} autour de l'axe X de leur node (celui
+     * d'une roue, {@code scale} -1 pour qu'une marche avant fasse rouler vers l'avant), et chaque galet monte avec sa
+     * compression, de son débattement, le long de l'axe Y. Une piste que la definition déclare déjà sur le même node et le
+     * même canal prime : le contenu qui veut un autre axe ou un autre sens l'écrit, et rien n'est doublé.
+     *
+     * @param root la definition
+     * @param declared les pistes {@code procedural} de la definition, dans l'ordre
+     */
+    public static List<JsonObject> implicitPistes(JsonObject root, List<JsonObject> declared) {
+        List<JsonObject> pistes = new java.util.ArrayList<>();
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        for (JsonObject piste : declared) {
+            String node = text(piste, "node");
+            if (node != null) {
+                taken.add(node + "/" + text(piste, "channel"));
+            }
+        }
+        for (JsonObject track : list(root)) {
+            String name = text(track, "name");
+            if (name == null) {
+                continue;
+            }
+            String travel = "track." + name + ".travel";
+            for (String roller : List.of("sprocket", "idler")) {
+                if (track.get(roller) instanceof JsonObject declaredRoller) {
+                    spin(pistes, taken, travel, text(declaredRoller, "node"), number(declaredRoller, "radius", 0f));
+                }
+            }
+            if (track.get("road_wheels") instanceof JsonArray wheels) {
+                for (JsonElement entry : wheels) {
+                    if (!(entry instanceof JsonObject wheel) || text(wheel, "node") == null) {
+                        continue;
+                    }
+                    String node = text(wheel, "node");
+                    spin(pistes, taken, travel, node, number(wheel, "radius", 0f));
+                    if (taken.add(node + "/translation")) {
+                        JsonObject rise = new JsonObject();
+                        rise.addProperty("node", node);
+                        rise.addProperty("channel", "translation");
+                        rise.addProperty("axis", "y");
+                        rise.addProperty("source", "road_wheel." + node + ".compression");
+                        JsonObject suspension = wheel.get("suspension") instanceof JsonObject s ? s : null;
+                        rise.addProperty("scale", number(suspension, "max_travel", 0.25f));
+                        pistes.add(rise);
+                    }
+                }
+            }
+        }
+        return pistes;
+    }
+
+    private static void spin(List<JsonObject> pistes, java.util.Set<String> taken, String travel, String node,
+            float radius) {
+        if (node == null || !(radius > 0f) || !taken.add(node + "/rotation")) {
+            return;
+        }
+        JsonObject turn = new JsonObject();
+        turn.addProperty("node", node);
+        turn.addProperty("channel", "rotation");
+        turn.addProperty("axis", "x");
+        turn.addProperty("source", travel);
+        // Le chemin revient à zéro à chaque tour : l'angle reste exact après des heures de route.
+        turn.addProperty("period", 2.0 * Math.PI * radius);
+        turn.addProperty("scale", -1.0 / radius);
+        pistes.add(turn);
+    }
+
     /** {@return vrai si une chenille au moins reçoit le couple du groupe motopropulseur} */
     static boolean driven(JsonObject root) {
         return list(root).stream().anyMatch(Tracks::drivenTrack);

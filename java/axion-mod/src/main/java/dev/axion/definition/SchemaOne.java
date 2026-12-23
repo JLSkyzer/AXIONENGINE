@@ -144,6 +144,12 @@ final class SchemaOne {
             fixed("rail", "on_track").since(DefinitionRegistry.SCHEMA_SEVENTEEN),
             named("bogie", NameCategory.BOGIE, "speed", "travel", "grade", "curvature", "derailed", "section")
                     .since(DefinitionRegistry.SCHEMA_SEVENTEEN),
+            // ADR-217 D6 : au schéma 18, une chenille nommée — la vitesse de sa bande (m/s), le chemin parcouru (m), le
+            // contact avec le sol (0 ou 1), les glissements longitudinal et latéral, la charge portée (N) — et la
+            // compression d'un galet, désigné par son node, en fraction de son débattement.
+            named("track", NameCategory.TRACK, "speed", "travel", "on_ground", "slip", "slip_lateral", "load")
+                    .since(DefinitionRegistry.SCHEMA_EIGHTEEN),
+            named("road_wheel", NameCategory.NODE, "compression").since(DefinitionRegistry.SCHEMA_EIGHTEEN),
             // ADR-214 D1 : au schéma 15, le vent, la densité et la température de l'air au corps racine.
             fixed("env", "wind_x", "wind_y", "wind_z", "wind_speed", "air_density", "air_temperature")
                     .since(DefinitionRegistry.SCHEMA_FIFTEEN),

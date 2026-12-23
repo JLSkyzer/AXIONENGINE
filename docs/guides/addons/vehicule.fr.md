@@ -344,8 +344,16 @@ elles. Chacune nomme ses nodes — barbotin, tendeur, galets — et le moteur fa
   tourne, rien ne tourne.
 - Huit chenilles au plus, seize galets chacune ; roues et chenilles ensemble, trente-deux au plus.
 
-Pas encore : la bande dessinée qui défile et ses maillons (le rendu, tranche 4), les sources `track.*`, le couple d'une
-chenille par un contrôleur.
+**Ce que le moteur dit des chenilles, et ce qui tourne sans rien écrire.** Chaque chenille a ses sources
+`track.<nom>.speed` (m/s de la bande, positive vers l'avant), `.travel` (le chemin parcouru, en blocs), `.on_ground`
+(0 ou 1), `.slip`, `.slip_lateral` et `.load` (N), et chacun de ses galets `road_wheel.<node>.compression` (de −1 à 1).
+Le barbotin, le tendeur et les galets que tu as nommés **tournent d'eux-mêmes** de `travel / rayon` autour de l'axe X de
+leur node, et les galets **montent** de `compression × max_travel` (0,25 sans suspension déclarée) : aucune piste à
+écrire. Une piste `procedural` sur le même node et le même canal l'emporte. Un contrôleur lit `view.tracks()` et pose le
+couple d'un barbotin par `trackTorque(nom, couple)` ([Régler](regler.fr.md#6-un-controleur-de-vehicule)) ; le
+conducteur le prédit, les passagers reçoivent les lectures.
+
+Pas encore : la bande dessinée qui défile et ses maillons (le rendu, tranche 4).
 
 ## 4. Le moteur, la boîte, le différentiel
 
@@ -1142,6 +1150,8 @@ D5) :
 | `joint.<nom>.position`, `.velocity` | angle d'une charnière depuis la pose du modèle (rad), déplacement d'une glissière ou longueur d'une corde (blocs), et leur vitesse |
 | `joint.<nom>.force`, `.torque`, `.jammed`, `.broken` | ce que le joint transmet (N, N·m), grippé, rompu |
 | `joint.<nom>.command` | schéma 18 : la cible qu'applique un servo, la vitesse qu'applique un [moteur de joint commandé](../PHYSICS.md#moteurs-commandes) ; sans moteur commandé, ou rompu, pas de valeur |
+| `track.<nom>.speed`, `.travel`, `.on_ground`, `.slip`, `.slip_lateral`, `.load` | schéma 18 : une [chenille](#les-chenilles) — la vitesse de sa bande (m/s), son chemin (blocs), le contact, ses glissements, sa charge (N) |
+| `road_wheel.<node>.compression` | schéma 18 : la compression d'un galet de chenille, de −1 à 1 |
 | `surface.<nom>.speed`, `.travel` | schéma 18 : la vitesse commandée d'une [surface mobile](../PHYSICS.md#surfaces-mobiles) (blocs/s, signée) et la distance qu'elle a parcourue (blocs) |
 
 Un horizon artificiel, par exemple : une piste `rotation` autour de `z` lue sur `body.roll`, une `translation` en `y`

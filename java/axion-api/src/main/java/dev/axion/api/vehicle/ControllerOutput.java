@@ -35,6 +35,22 @@ public interface ControllerOutput {
     void wheelTorque(int wheel, double torque);
 
     /**
+     * Pose, pour ce tick, le couple moteur sur le barbotin d'une chenille (ADR-217 D3, CAP-61), comme {@link #wheelTorque}
+     * le fait d'une roue : il s'ajoute à celui du motopropulseur et de la direction de la chenille, et les couples de
+     * plusieurs contrôleurs sur une même chenille s'additionnent. Prédit : le client qui conduit le véhicule le pose aussi
+     * dans son monde prédit.
+     *
+     * @param track le nom de la chenille dans {@code vehicle.tracks.list}
+     * @param torque le couple, en N·m, positif vers l'avant ; fini, et dans ce qu'un {@code float} porte
+     * @throws IllegalArgumentException si le véhicule n'a pas cette chenille (le message cite celles qu'il a), ou si le
+     *     couple n'est pas fini ou dépasse ce qu'un {@code float} porte
+     * @throws UnsupportedOperationException si cette sortie ne commande pas de chenille
+     */
+    default void trackTorque(String track, double torque) {
+        throw new UnsupportedOperationException("trackTorque : cette sortie ne commande pas de chenille");
+    }
+
+    /**
      * Écrit une variable du véhicule, dans ses bornes : c'est là que vit l'état d'un contrôleur. Une valeur que la
      * variable refuse, ou que ce qu'elle règle refuse, est écartée et dite au journal, à débit limité.
      *

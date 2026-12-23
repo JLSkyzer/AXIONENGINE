@@ -3431,7 +3431,18 @@ Pour chaque roue, à chaque sous-pas :
   véhicule (en-tête 16 octets, 68 par chenille, 36 par galet) ; ABI 63 ; la vitesse du barbotin de chaque chenille au
   bloc d'état 11 (8 octets par chenille, leur nombre dans l'en-tête), que le monde prédit restaure. Le tracé dessiné,
   la bande et ses maillons (`return_rollers`, `width`, `band`, `idler.travel`) viennent avec le rendu (tranche 4) et
-  ne sont pas acceptés avant.
+  ne sont pas acceptés avant. **Ce que le moteur dit de chaque chenille** (amendement A200, tranche 3) : `SIM_OUT` 19
+  porte une section de rapports par chenille (104 octets : sa vitesse, ses glissements, sa charge, son contact, le
+  **chemin parcouru** en `f64` et la compression de chacun de ses galets, bornée à [−1 ; 1]) ; l'opcode `SET_TRACK_TORQUES`
+  (79) porte le couple qu'un contrôleur pose sur le barbotin de chaque chenille, ajouté à celui du groupe motopropulseur
+  et tenu jusqu'au prochain ordre ; ABI 68. Un contrôleur le pose par `trackTorque(nom, couple)` (nom inconnu refusé,
+  les noms du véhicule listés) et lit la vue typée `VehicleView.tracks()` (`TrackView`) ; le client qui prédit calcule
+  les mêmes lectures. Sources, au schéma 18 : `track.<nom>.speed | travel | on_ground | slip | slip_lateral | load` et
+  `road_wheel.<node>.compression` ; les nodes que la definition nomme comme barbotin, tendeur et galets **tournent et
+  montent sans qu'aucune piste soit écrite** — rotation autour de l'axe X du node, de `travel / rayon` (vers l'avant),
+  et pour un galet une translation en Y de `compression × max_travel` (0,25 sans suspension déclarée) —, une piste de la
+  definition sur le même node et le même canal l'emportant. Écart avec ADR-217 D6 : la compression d'un galet se lit à
+  `road_wheel.<node>.compression`, par le node, non à `track.<nom>.compression.<galet>`.
 
 ## 12.4 Modèle de pneu
 
@@ -3582,6 +3593,14 @@ T-346  bloc d'état 11 (A139) : la vitesse des bandes y passe et se restaure ; u
 T-347  roues, chenilles, rails et pattes ensemble (A150) : une definition qui les déclare tous est acceptée ; au
        DEFN 10, l'équilibre, les rails puis les pattes terminent la section véhicule, la section chenilles la suit, et
        chacun y ajoute ce qu'il ajoute seul ; relue au natif à l'identique, avec ou sans roue
+T-989  rapport natif des chenilles (A200) : l'engin posé dit sa charge, son contact et la compression de ses galets,
+       son chemin suit la distance parcourue et croît pas à pas ; au repos endormi, aucun rapport ; le couple posé
+       par `SET_TRACK_TORQUES` fait rouler sans accélérateur, une liste tronquée ou trop longue est refusée
+T-990  chenilles côté Java (A200) : le rapport de 104 octets et sa section de `SIM_OUT` 19, l'encodage de l'opcode 79
+       contre le natif, les sources `track.<nom>.*` et `road_wheel.<node>.compression` (noms inconnus refusés,
+       répliquées chez un passager), les pistes que la déclaration fait naître (rotation de `travel / rayon`, galets
+       qui montent, la piste de la definition prime), `trackTorque` (nom inconnu refusé, somme des contrôleurs) ; en
+       jeu, un contrôleur fait avancer l'engin par le seul couple des chenilles et la vue typée dit leur bande
 T-371  cinématique inverse d'une patte (A143) : deux segments atteignent la cible, pliés du côté de bend ; 3, 5 et
        8 segments à 1 mm près en gardant leurs longueurs ; hors de portée, tendue ; refus nommés ; mêmes bits sur deux
        courses et empreinte d'or d'une grille
@@ -8680,6 +8699,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A230 | 2026-12-23 | ADR-219, tranche 6 | 12.1 : R-1125, la commande d'un marcheur (avance, virage, pas de côté, hauteur, allure, pieds imposés), son énergie, son assiette selon la pente et son relèvement, au natif ; 12.9 : T-990 à T-994 ; frontières : ABI 68, `DEFN` 12, `SIM_OUT` 19, bloc d'état natif 13, opcode 91, `SetParameters` 248 octets, protocole `AXION-36` | ni schéma ni NBT changés : les clés `command`, `store`, `consumption`, `attitude`, `get_up` et les sources viennent à la tranche 7 ; le relèvement s'interrompait tant que le corps tournait encore, un marcheur tombé portait encore par ses pieds, et des pieds laissés derrière tiraient le corps penché après le relèvement : trois défauts trouvés par les essais de la tranche |
 | A231 | 2026-12-23 | ADR-219, tranche 7 | 12.1 : R-1126, les clés, les sources, la commande, l'API et les avertissements des pattes d'un marcheur au schéma 18 ; 12.9 : T-995 à T-999 | aucune frontière natif ne change (ABI 68, `DEFN` 12) ; le schéma reste le 18, non publié : un 19 de plus n'aurait rien apporté à un auteur ; `rename.legs` et `rename.gaits` non déclarés : aucun état n'est gardé par nom de patte, la restauration se fait par rang |
 | A232 | 2026-12-23 | ADR-219, tranche 8 | 12.1 : R-1127, le niveau de détail de pose, l'overlay `legs` (§31.4), la composition et le coût des marcheurs ; 12.9 : T-1000 à T-1011 | aucune frontière ne change (ABI 68, `DEFN` 12, `SIM_OUT` 19, bloc d'état 13, `AXION-36`) ; défaut corrigé au natif : un marcheur endormi sur un sol qui bouge ne le suivait pas ; D8 disait « rejoue le cycle depuis la phase » : le niveau de détail implémenté est un rythme de recomposition de la pose au client, la cinématique inverse n'ayant qu'un seul lieu (R-1107) |
+| A200 | 2026-12-23 | ADR-217, tranche 3 (suite) : ce que le moteur dit de chaque chenille | 12.3 : R-1103 précisée (`SIM_OUT` 19, opcode `SET_TRACK_TORQUES` 79, ABI 68, `trackTorque`, `VehicleView.tracks()`, pistes implicites du barbotin, du tendeur et des galets) ; 12.9 : T-989, T-990 ; A.4 : `track.<n>.*`, `road_wheel.<node>.compression` ; schéma de definition 18 | ni `DEFN`, ni bloc d'état, ni protocole changé ; l'écart d'ADR-217 D6 sur la compression des galets est consigné ; restent le dessin de la bande (tranche 4) et la bande en surface mobile (tranche 5) |
 
 ---
 
@@ -9065,6 +9085,9 @@ ENVIRONNEMENT env.wind_x | wind_y | wind_z | wind_speed | air_density | air_temp
 ÉQUILIBRE     balance.fallen | lean_target   (schéma 16, ADR-215 D7 : 0 ou 1, puis radians, positif quand le
               côté droit descend ; inconnues sans vehicle.balance ; un passager les reçoit quand la definition les
               affiche)
+CHENILLES     track.<n>.speed | travel | on_ground | slip | slip_lateral | load   (schéma 18, ADR-217 D6, A200 : m/s
+              de la bande, chemin parcouru en blocs, 0 ou 1, glissements, charge en N ; inconnues sans
+              vehicle.tracks ; un passager les reçoit) ; road_wheel.<node>.compression   (compression d'un galet, [−1 ; 1])
 RAILS         rail.on_track ; bogie.<n>.speed | travel | grade | curvature | derailed | section   (schéma 17, ADR-218 D10 :
               0 ou 1, puis m/s vers son avant, blocs, sinus de la pente, 1/bloc, 0 ou 1, le genre de la section
               en marche — 0 aucune, 1 chaîne, 2 frein, 3 gare, 4 lanceur ; inconnues sans vehicle.rail ; un passager les reçoit quand la definition les affiche)

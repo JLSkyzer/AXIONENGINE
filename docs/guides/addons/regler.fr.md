@@ -222,6 +222,7 @@ Ce qu'il **écrit** (`ControllerOutput`), pour ce tick seulement :
 |---|---|
 | `modify(paramètre, opération, quantité)` | un modificateur au nom du contrôleur, composé avec les autres ; s'il sortait le paramètre de ses bornes, il est écarté pour ce tick |
 | `wheelTorque(roue, couple)` | le couple d'une roue, en N·m : ajouté à celui du moteur, ou tout le couple d'un véhicule sans `powertrain` |
+| `trackTorque(chenille, couple)` | le couple du barbotin d'une chenille (`vehicle.tracks`), en N·m, par son nom : ajouté à celui du groupe motopropulseur ; un nom inconnu est refusé, les chenilles du véhicule listées ; la vue donne `view.tracks()` (vitesse de la bande, chemin, contact, glissements, charge, compression de chaque galet) |
 | `variable(nom, valeur)` | une variable du véhicule, dans ses bornes : c'est là que vit l'état de ton contrôleur, sauvegardé et envoyé aux joueurs |
 | `force(corps, force, point, repère)` | une force en N sur un corps de `bodies` (`null` : le corps racine), en un point ou au centre de masse (`point` `null`) |
 | `torque(corps, couple, repère)` | un couple en N·m sur ce corps |

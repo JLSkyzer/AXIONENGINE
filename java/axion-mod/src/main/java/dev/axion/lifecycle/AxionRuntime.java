@@ -683,6 +683,10 @@ public final class AxionRuntime {
             if (!result.bogies().isEmpty()) {
                 stateSink.applyBogies(tick, result.bogies());
             }
+            // ADR-217 D6 : les chenilles, avant les états, comme les bogies.
+            if (!result.tracks().isEmpty()) {
+                stateSink.applyTracks(tick, result.tracks());
+            }
             // ADR-219 D5 : la pose des pattes, que le réseau envoie après le snapshot.
             if (!result.legs().isEmpty()) {
                 stateSink.applyLegs(tick, result.legs());

@@ -256,6 +256,37 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return before;
     }
 
+    /** Le dernier rapport du natif sur chaque chenille, au rang de la definition (serveur, ADR-217 D6) ; vide sans. */
+    private dev.axion.physics.TrackReport[] trackReports = new dev.axion.physics.TrackReport[0];
+
+    /**
+     * Retient ce que le natif a rapporté d'une chenille (serveur, thread autoritatif, ADR-217 D6).
+     *
+     * @param report le rapport
+     */
+    void setTrackState(dev.axion.physics.TrackReport report) {
+        AuthoritativeThread.require();
+        int index = report.index();
+        if (index < 0 || index >= dev.axion.render.Motion.MAX_TRACKS) {
+            return;
+        }
+        if (index >= trackReports.length) {
+            trackReports = java.util.Arrays.copyOf(trackReports, index + 1);
+        }
+        trackReports[index] = report;
+    }
+
+    /** {@return le dernier rapport du natif sur chaque chenille, au rang de la definition ; un rang sans rapport est nul} */
+    public java.util.List<dev.axion.physics.TrackReport> trackReports() {
+        return java.util.Collections.unmodifiableList(java.util.Arrays.asList(trackReports.clone()));
+    }
+
+    /** {@return les noms des chenilles que la definition déclare, dans leur ordre (ADR-217 D1)} */
+    public java.util.List<String> trackNames() {
+        Definition read = document();
+        return read == null ? java.util.List.of() : dev.axion.definition.Tracks.names(read.root());
+    }
+
     /** Ce que l'API a demandé aux bogies pour le prochain pas (ADR-218 D10) : 0 rien, 1 poser, 2 dérailler. */
     private int railRequest;
 
@@ -3528,6 +3559,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                         document() != null && dev.axion.render.Motion.balanceDeclared(document().root()))
                         .withLoads(announcedLoadMasses())
                         .withBogies(bogieReports())
+                        .withTracks(trackReports())
                         .withSurfaces(surfaceReports())
                         .withEnvelopes(envelopeReports())
                         .withMovingSurfaces(movingSurfaceReadings())

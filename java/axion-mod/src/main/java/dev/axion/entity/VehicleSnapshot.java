@@ -254,6 +254,11 @@ public final class VehicleSnapshot implements VehicleView {
     }
 
     @Override
+    public List<dev.axion.api.vehicle.TrackView> tracks() {
+        return sources instanceof dev.axion.render.SourceReader.Instant instant ? instant.tracks() : List.of();
+    }
+
+    @Override
     public dev.axion.api.assembly.JointView joint(String name) {
         Objects.requireNonNull(name, "name");
         return bodies().joint(name);

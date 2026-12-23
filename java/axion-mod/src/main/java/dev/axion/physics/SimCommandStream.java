@@ -636,6 +636,15 @@ public final class SimCommandStream {
     /** Couples d'un véhicule, au plus : un par roue (R-1052). */
     public static final int MAX_WHEEL_TORQUES = 32;
 
+    /** Opcode {@code SET_TRACK_TORQUES} : le couple posé sur le barbotin de chaque chenille (ADR-217 D3, CAP-61). */
+    public static final int OP_SET_TRACK_TORQUES = 79;
+
+    /** Taille de l'en-tête {@code SetTrackTorques}, en octets : le handle, le nombre de couples. */
+    public static final int SET_TRACK_TORQUES_BYTES = 12;
+
+    /** Couples d'un véhicule, au plus : un par chenille ({@code MAX} des chenilles d'ADR-217 D1). */
+    public static final int MAX_TRACK_TORQUES = 8;
+
     /** Opcode {@code SET_SIM_MODE} : le rôle de tous les mondes de la simulation (ADR-168 D1). */
     public static final int OP_SET_SIM_MODE = 20;
 
@@ -2574,6 +2583,32 @@ public final class SimCommandStream {
             throw new IllegalArgumentException(torques.length + " couples, au-delà de " + MAX_WHEEL_TORQUES + " roues");
         }
         ByteBuffer command = beginCommand(OP_SET_WHEEL_TORQUES, SET_WHEEL_TORQUES_BYTES + torques.length * 4);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) torques.length).putShort((short) 0);
+        for (float torque : torques) {
+            command.putFloat(torque);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_TRACK_TORQUES} (ADR-217 D3, CAP-61) : le couple que les contrôleurs d'un véhicule
+     * posent sur le barbotin de chacune de ses chenilles, qui vaut jusqu'à la suivante. Il s'ajoute à celui du
+     * motopropulseur et de la direction.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param torques un couple par chenille, dans l'ordre de la definition, en N·m, positif vers l'avant ; vide pour n'en
+     *     poser aucun
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_TRACK_TORQUES} couples
+     */
+    public SimCommandStream setTrackTorques(int handleIndex, int handleGeneration, float[] torques) {
+        if (torques.length > MAX_TRACK_TORQUES) {
+            throw new IllegalArgumentException(torques.length + " couples, au-delà de " + MAX_TRACK_TORQUES
+                    + " chenilles");
+        }
+        ByteBuffer command = beginCommand(OP_SET_TRACK_TORQUES, SET_TRACK_TORQUES_BYTES + torques.length * 4);
         command.putInt(handleIndex).putInt(handleGeneration).putShort((short) torques.length).putShort((short) 0);
         for (float torque : torques) {
             command.putFloat(torque);

@@ -31,11 +31,11 @@ use ax_model::dm::commands::{
     SetFrozen, SetJointMotors, SetKinematic, SetLegCommand, SetLoads, SetMovingSurfaces,
     SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetPropellers, SetRailTrack,
     SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetSurfaces, SetTerrainColumns,
-    SetThrusters, SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques, SetWorldCollision,
-    SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry, MAX_BODY_FORCES,
-    MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS, MAX_LEG_FOOT_ORDERS, MAX_LOAD_ENTRIES,
-    MAX_SET_MOVING_SURFACES, MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT,
-    MAX_TILE_PALETTE, NO_RAIL_TRACK,
+    SetThrusters, SetTrackTorques, SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques,
+    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry,
+    MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS, MAX_LEG_FOOT_ORDERS,
+    MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_SET_TRACK_TORQUES, MAX_TERRAIN_CHUNK,
+    MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -805,6 +805,23 @@ fn apply_one(
                 .map(|rank| read_f32(payload, SetWheelTorques::BYTES + 4 * rank))
                 .collect();
             driver.apply_set_wheel_torques(read_handle(payload, 0), &torques);
+            outcome.applied += 1;
+        }
+        // ADR-217 D3 : le couple que les contrôleurs posent sur le barbotin de chaque chenille.
+        opcode::SET_TRACK_TORQUES => {
+            if payload.len() < SetTrackTorques::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = read_u16(payload, 8);
+            if count > MAX_SET_TRACK_TORQUES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(count);
+            expect_len(payload, SetTrackTorques::BYTES + count * 4)?;
+            let torques: Vec<f32> = (0..count)
+                .map(|rank| read_f32(payload, SetTrackTorques::BYTES + 4 * rank))
+                .collect();
+            driver.apply_set_track_torques(read_handle(payload, 0), &torques);
             outcome.applied += 1;
         }
         // ADR-216 D6 : la commande de chaque surface mobile.
@@ -3376,6 +3393,39 @@ mod tests {
         );
         assert_eq!(
             appliquer(&mut driver, opcode::SET_WHEEL_TORQUES, &payload[..6]),
+            Err(CommandError::BadPayloadLength)
+        );
+    }
+
+    #[test]
+    fn adr217_d3_set_track_torques_se_lit_et_refuse_une_liste_tronquee_ou_trop_longue() {
+        // ADR-217 D3 : le handle, le nombre de couples, puis les couples ; l'assembly inconnue ne change rien, une liste
+        // plus courte que son nombre ou de plus de huit couples refuse le flux.
+        let mut driver = SimDriver::new();
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&7u32.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&2u16.to_le_bytes());
+        payload.extend_from_slice(&0u16.to_le_bytes());
+        assert_eq!(payload.len(), SetTrackTorques::BYTES);
+        payload.extend_from_slice(&150f32.to_le_bytes());
+        payload.extend_from_slice(&(-150f32).to_le_bytes());
+        let outcome = appliquer(&mut driver, opcode::SET_TRACK_TORQUES, &payload).unwrap();
+        assert_eq!(outcome.applied, 1);
+        assert_eq!(
+            appliquer(
+                &mut driver,
+                opcode::SET_TRACK_TORQUES,
+                &payload[..SetTrackTorques::BYTES + 4]
+            ),
+            Err(CommandError::BadPayloadLength)
+        );
+        let mut trop = payload[..8].to_vec();
+        trop.extend_from_slice(&9u16.to_le_bytes());
+        trop.extend_from_slice(&0u16.to_le_bytes());
+        trop.extend_from_slice(&[0u8; 36]);
+        assert_eq!(
+            appliquer(&mut driver, opcode::SET_TRACK_TORQUES, &trop),
             Err(CommandError::BadPayloadLength)
         );
     }

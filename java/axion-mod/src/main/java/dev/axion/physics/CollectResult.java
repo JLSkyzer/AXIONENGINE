@@ -46,6 +46,8 @@ import java.util.List;
  *     vide si le {@code SIM_OUT} du natif précède le schéma 18
  * @param envelopes enveloppes plus légères que l'air des véhicules éveillés (ADR-214 D7), dans l'ordre du natif ; liste
  *     vide si le {@code SIM_OUT} du natif n'en porte pas la section
+ * @param tracks chenilles des véhicules éveillés (ADR-217 D6), dans l'ordre du natif ; liste vide si le
+ *     {@code SIM_OUT} du natif précède le schéma 19
  * @param events événements décodés, dans l'ordre d'émission
  */
 public record CollectResult(
@@ -70,7 +72,20 @@ public record CollectResult(
         List<LegReport> legs,
         List<SurfaceReport> surfaces,
         List<EnvelopeReport> envelopes,
+        List<TrackReport> tracks,
         List<PhysicsEvent> events) {
+
+    /** Un résultat sans chenilles : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction, essais). */
+    public CollectResult(int code, int stateCount, int eventCount, int deformPageCount, int refitCount,
+            int detachCount, int netBytes, int flags, List<BodyState> bodies, List<BodyBounds> bounds,
+            List<JointState> joints, List<WheelReport> wheels, List<VehicleReport> vehicles,
+            List<AssemblyStateReport> states, List<AttachmentReport> attachments, List<CouplingState> couplings,
+            List<ThrusterReport> thrusters, List<BogieReport> bogies, List<LegReport> legs,
+            List<SurfaceReport> surfaces, List<EnvelopeReport> envelopes, List<PhysicsEvent> events) {
+        this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
+                joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, envelopes,
+                List.of(), events);
+    }
 
     /**
      * Un résultat sans enveloppes : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction, essais).
@@ -138,7 +153,7 @@ public record CollectResult(
     static CollectResult failed(int code) {
         return new CollectResult(
                 code, 0, 0, 0, 0, 0, 0, 0, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     /** {@return vrai si le collect a abouti} */

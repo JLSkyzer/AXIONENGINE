@@ -135,14 +135,18 @@ public final class ControllerRunner {
      * @param forces les forces et les couples sur les corps, dans l'ordre des contrôleurs, au plus {@link #MAX_FORCES}
      * @param joints la commande de chaque joint, par nom (ADR-216 D2)
      * @param legs ce que les contrôleurs demandent des pattes d'un marcheur : pieds et allure (ADR-219 D9)
+     * @param trackTorques le couple de chaque chenille, en N·m, sommé sur les contrôleurs (ADR-217 D3) ; vide si le
+     *     véhicule n'en a pas
      */
     public record Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal,
             Map<String, String> blamed, List<Force> forces,
-            Map<String, dev.axion.api.assembly.JointCommand> joints, dev.axion.definition.LegCommands.Orders legs) {
-        /** Copie les listes et le tableau. */
+            Map<String, dev.axion.api.assembly.JointCommand> joints, dev.axion.definition.LegCommands.Orders legs,
+            float[] trackTorques) {
+        /** Copie les listes et les tableaux. */
         public Outcome {
             modifiers = List.copyOf(modifiers);
             torques = torques.clone();
+            trackTorques = trackTorques.clone();
             writes = List.copyOf(writes);
             blamed = Map.copyOf(blamed);
             journal = List.copyOf(journal);
@@ -150,12 +154,27 @@ public final class ControllerRunner {
             joints = Map.copyOf(joints);
         }
 
+        /** Des sorties sans couple de chenille. */
+        public Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal,
+                Map<String, String> blamed, List<Force> forces,
+                Map<String, dev.axion.api.assembly.JointCommand> joints, dev.axion.definition.LegCommands.Orders legs) {
+            this(modifiers, torques, writes, journal, blamed, forces, joints, legs, new float[0]);
+        }
+
         /** Des sorties sans demande aux pattes. */
+        public Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal,
+                Map<String, String> blamed, List<Force> forces,
+                Map<String, dev.axion.api.assembly.JointCommand> joints, float[] trackTorques) {
+            this(modifiers, torques, writes, journal, blamed, forces, joints,
+                    dev.axion.definition.LegCommands.Orders.NONE, trackTorques);
+        }
+
+        /** Des sorties sans demande aux pattes ni couple de chenille. */
         public Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal,
                 Map<String, String> blamed, List<Force> forces,
                 Map<String, dev.axion.api.assembly.JointCommand> joints) {
             this(modifiers, torques, writes, journal, blamed, forces, joints,
-                    dev.axion.definition.LegCommands.Orders.NONE);
+                    dev.axion.definition.LegCommands.Orders.NONE, new float[0]);
         }
 
         /** Des sorties sans force sur les corps. */
@@ -167,6 +186,11 @@ public final class ControllerRunner {
         @Override
         public float[] torques() {
             return torques.clone();
+        }
+
+        @Override
+        public float[] trackTorques() {
+            return trackTorques.clone();
         }
 
         /** {@return le mod d'une ligne du journal, vide si elle n'en vient d'aucun} */
@@ -238,23 +262,26 @@ public final class ControllerRunner {
      */
     public Outcome run(List<VehicleExtensions.Controller> controllers, VehicleSnapshot view, List<String> bodies,
             dev.axion.definition.JointMotors.Table jointTable) {
-        return run(controllers, view, bodies, jointTable, dev.axion.definition.LegCommands.Spec.NONE);
+        return run(controllers, view, bodies, jointTable, dev.axion.definition.LegCommands.Spec.NONE, List.of());
     }
 
     /**
-     * Fait tourner les contrôleurs d'un véhicule pour un tick, ses corps nommés, ses joints, ses pattes et ses allures
-     * connus (ADR-219 D9).
+     * Fait tourner les contrôleurs d'un véhicule pour un tick, ses corps nommés, ses joints, ses pattes, ses allures et
+     * ses chenilles connus (ADR-219 D9, ADR-217 D3).
      *
      * @param controllers ses contrôleurs, dans leur ordre : ceux de sa definition, puis ceux de l'API
      * @param view son état au début du tick
      * @param bodies les noms des corps de {@code bodies}, rang par rang ; {@code null} pour un corps sans nom
      * @param jointTable les joints de sa definition
      * @param legSpec ses pattes et ses allures
+     * @param tracks les noms de ses chenilles, dans l'ordre de {@code vehicle.tracks.list}
      * @return les sorties assemblées
      */
     public Outcome run(List<VehicleExtensions.Controller> controllers, VehicleSnapshot view, List<String> bodies,
-            dev.axion.definition.JointMotors.Table jointTable, dev.axion.definition.LegCommands.Spec legSpec) {
+            dev.axion.definition.JointMotors.Table jointTable, dev.axion.definition.LegCommands.Spec legSpec,
+            List<String> tracks) {
         dev.axion.definition.LegCommands.Orders orders = dev.axion.definition.LegCommands.Orders.NONE;
+        float[] trackTorques = new float[tracks.size()];
         List<Force> forces = new ArrayList<>();
         Map<String, JointCommand> joints = new LinkedHashMap<>();
         List<Modifier> modifiers = new ArrayList<>();
@@ -267,7 +294,7 @@ public final class ControllerRunner {
             if (state.reason != null) {
                 continue;
             }
-            Output out = new Output(controller.id(), controller.owner(), view, bodies, jointTable, legSpec);
+            Output out = new Output(controller.id(), controller.owner(), view, bodies, jointTable, legSpec, tracks);
             Throwable failure = null;
             long prepared = view.preparationNanos();
             long start = clock.getAsLong();
@@ -289,6 +316,9 @@ public final class ControllerRunner {
             for (int wheel = 0; wheel < torques.length; wheel++) {
                 torques[wheel] += out.torques[wheel];
             }
+            for (int track = 0; track < trackTorques.length; track++) {
+                trackTorques[track] += out.trackTorques[track];
+            }
             for (Map.Entry<String, Double> write : out.variables.entrySet()) {
                 writes.add(new Write(controller.id(), write.getKey(), write.getValue()));
             }
@@ -303,7 +333,7 @@ public final class ControllerRunner {
                 journal.subList(told, journal.size()).forEach(line -> blamed.put(line, controller.owner()));
             }
         }
-        return new Outcome(modifiers, torques, writes, journal, blamed, forces, joints, orders);
+        return new Outcome(modifiers, torques, writes, journal, blamed, forces, joints, orders, trackTorques);
     }
 
     /** {@return une commande de joint, puis la suivante : ce que la suivante commande l'emporte} */
@@ -417,6 +447,8 @@ public final class ControllerRunner {
         private final Map<String, JointCommand> joints = new LinkedHashMap<>();
         private final Map<String, Modifier> modifiers = new LinkedHashMap<>();
         private final float[] torques;
+        private final List<String> tracks;
+        private final float[] trackTorques;
         private final Map<String, Double> variables = new LinkedHashMap<>();
         private final List<Force> forces = new ArrayList<>();
         /** Les forces posées au-delà de ce qu'un tick peut garder : comptées, pas gardées. */
@@ -424,8 +456,11 @@ public final class ControllerRunner {
         private boolean closed;
 
         private Output(String cause, String owner, VehicleSnapshot view, List<String> bodies,
-                dev.axion.definition.JointMotors.Table jointTable, dev.axion.definition.LegCommands.Spec legSpec) {
+                dev.axion.definition.JointMotors.Table jointTable, dev.axion.definition.LegCommands.Spec legSpec,
+                List<String> tracks) {
             this.legSpec = legSpec;
+            this.tracks = tracks;
+            trackTorques = new float[tracks.size()];
             this.cause = cause;
             this.owner = owner;
             this.view = view;
@@ -540,6 +575,22 @@ public final class ControllerRunner {
                         + ", non fini ou hors de ce que le moteur physique porte");
             }
             torques[wheel] = (float) torque;
+        }
+
+        @Override
+        public void trackTorque(String track, double torque) {
+            open();
+            Objects.requireNonNull(track, "track");
+            int rank = tracks.indexOf(track);
+            if (rank < 0) {
+                throw new IllegalArgumentException("chenille « " + track + " » inconnue de ce véhicule ; ses chenilles : "
+                        + (tracks.isEmpty() ? "aucune" : String.join(", ", tracks)));
+            }
+            if (!Double.isFinite(torque) || Math.abs(torque) > Float.MAX_VALUE) {
+                throw new IllegalArgumentException("couple de la chenille « " + track + " » : " + torque
+                        + ", non fini ou hors de ce que le moteur physique porte");
+            }
+            trackTorques[rank] = (float) torque;
         }
 
         @Override

@@ -71,6 +71,9 @@ public final class NativeSimulation {
     /** Schéma de {@code SIM_OUT} depuis lequel la section des surfaces à incidence suit les pattes (ADR-214 D4). */
     private static final int SURFACES_SINCE_SCHEMA = 18;
 
+    /** Schéma de {@code SIM_OUT} depuis lequel la section des chenilles suit celle des enveloppes (ADR-217 D6). */
+    private static final int TRACKS_SINCE_SCHEMA = 19;
+
     private final long context;
 
     /** Réutilisé à chaque {@code collect} : aucune allocation par tick. */
@@ -213,6 +216,7 @@ public final class NativeSimulation {
                 simOut.legs(),
                 simOut.surfaces(),
                 simOut.envelopes(),
+                simOut.tracks(),
                 events);
     }
 
@@ -235,7 +239,8 @@ public final class NativeSimulation {
             List<BogieReport> bogies,
             List<LegReport> legs,
             List<SurfaceReport> surfaces,
-            List<EnvelopeReport> envelopes) {}
+            List<EnvelopeReport> envelopes,
+            List<TrackReport> tracks) {}
 
     /**
      * Lit les {@code state_count} états de {@code SIM_OUT}, depuis le schéma 1 leurs emprises
@@ -251,7 +256,7 @@ public final class NativeSimulation {
         ByteBuffer buffer = NativeBridge.acquire(context, BufferKinds.SIM_OUT, 0);
         if (buffer == null) {
             return new SimOut(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                    List.of(), List.of(), List.of(), List.of(), List.of());
+                    List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
         }
         int generation = buffer.getInt(GENERATION_OFFSET);
         int schema = buffer.getInt(SCHEMA_OFFSET);
@@ -268,6 +273,7 @@ public final class NativeSimulation {
         List<LegReport> legs = List.of();
         List<SurfaceReport> surfaces = List.of();
         List<EnvelopeReport> envelopes = List.of();
+        List<TrackReport> tracks = List.of();
         long available = Math.max(0, buffer.capacity() - BufferKinds.HEADER_BYTES);
         if ((long) count * BodyState.BYTES <= available) {
             for (int i = 0; i < count; i++) {
@@ -339,6 +345,9 @@ public final class NativeSimulation {
                                                                 surfaces = SurfaceReport.decodeSection(buffer,
                                                                         (int) surfacesAt);
                                                                 envelopes = envelopesAfter(buffer, surfacesAt);
+                                                                if (schema >= TRACKS_SINCE_SCHEMA) {
+                                                                    tracks = tracksAfter(buffer, surfacesAt);
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -355,7 +364,7 @@ public final class NativeSimulation {
         }
         NativeBridge.release(context, BufferKinds.SIM_OUT, generation);
         return new SimOut(bodies, bounds, joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies,
-                legs, surfaces, envelopes);
+                legs, surfaces, envelopes, tracks);
     }
 
     /**
@@ -375,6 +384,30 @@ public final class NativeSimulation {
             return List.of();
         }
         return EnvelopeReport.decodeSection(buffer, (int) at);
+    }
+
+    /**
+     * {@return les chenilles (ADR-217 D6), dont la section suit celle des enveloppes, au nombre que chaque section
+     * annonce} Vide si le tampon s'arrête avant : un natif qui ne l'écrit pas n'en a pas.
+     *
+     * @param buffer {@code SIM_OUT}
+     * @param surfacesAt l'octet où commence la section des surfaces
+     */
+    static List<TrackReport> tracksAfter(ByteBuffer buffer, long surfacesAt) {
+        if (surfacesAt + SurfaceReport.SECTION_HEADER_BYTES > buffer.capacity()) {
+            return List.of();
+        }
+        long surfaces = Integer.toUnsignedLong(buffer.getInt((int) surfacesAt));
+        long envelopesAt = surfacesAt + SurfaceReport.SECTION_HEADER_BYTES + surfaces * SurfaceReport.BYTES;
+        if (envelopesAt + EnvelopeReport.SECTION_HEADER_BYTES > buffer.capacity() || envelopesAt > Integer.MAX_VALUE) {
+            return List.of();
+        }
+        long envelopes = Integer.toUnsignedLong(buffer.getInt((int) envelopesAt));
+        long at = envelopesAt + EnvelopeReport.SECTION_HEADER_BYTES + envelopes * EnvelopeReport.BYTES;
+        if (at + TrackReport.SECTION_HEADER_BYTES > buffer.capacity() || at > Integer.MAX_VALUE) {
+            return List.of();
+        }
+        return TrackReport.decodeSection(buffer, (int) at);
     }
 
     /** Lit les {@code event_count} événements d'{@code EVENTS}, puis relâche (R-322). */

@@ -20,6 +20,7 @@ use super::Vehicle;
 use crate::world::PhysicsWorld;
 use ax_math::{Mat3, Quat, Vec3};
 use ax_model::dm::scene::NONE_U16;
+use ax_model::dm::tracks::{track_report_flags, TrackReport};
 use ax_model::dm::vehicle::{
     vehicle_flags, wheel_flags, SuspensionDesc, VehicleDesc, VehicleInput, WheelDesc, MAX_WHEELS,
 };
@@ -153,6 +154,8 @@ struct Sample {
     direction: Vec3,
     /// `Ground` : la hauteur de l'ancrage au-dessus du centre au repos.
     anchor_height: f32,
+    /// `Ground` : la compression à l'équilibre, en fraction du débattement : celle où le modèle est dessiné.
+    settled: f32,
 }
 
 /// L'état d'un échantillon au sous-pas.
@@ -179,6 +182,8 @@ struct SampleContact {
     offset: Vec3,
     /// Le corps dynamique touché.
     ground: Option<RigidBodyHandle>,
+    /// La compression de la suspension de l'échantillon, en fraction du débattement.
+    compression: f32,
 }
 
 /// Une chenille posée.
@@ -192,6 +197,10 @@ struct Track {
     front: bool,
     samples: Vec<Sample>,
     contacts: Vec<SampleContact>,
+    /// Le couple qu'un contrôleur pose sur son barbotin, en N·m (ADR-217 D3) ; il vaut jusqu'au prochain appel.
+    controller_torque: f32,
+    /// Le chemin que la bande a parcouru, en mètres (D6) : la somme de sa vitesse sur chaque sous-pas.
+    travel: f64,
 }
 
 /// Les chenilles d'un véhicule, la direction qui les mène, et la description que voit le groupe motopropulseur.
@@ -270,6 +279,7 @@ impl TrackSpec {
                 suspension,
                 direction: Vec3::NEG_Y,
                 anchor_height: suspension.rest_length - settled * suspension.max_travel,
+                settled,
             }
         };
         let mut samples = Vec::new();
@@ -322,6 +332,7 @@ impl TrackSpec {
                         },
                         direction: Vec3::new(0.0, -angle.cos(), outward * angle.sin()),
                         anchor_height: 0.0,
+                        settled: 0.0,
                     });
                 }
             }
@@ -438,6 +449,8 @@ impl PhysicsWorld {
                     contacts: vec![SampleContact::default(); samples.len()],
                     samples,
                     spec,
+                    controller_torque: 0.0,
+                    travel: 0.0,
                 }
             })
             .collect();
@@ -483,6 +496,125 @@ impl PhysicsWorld {
             steer_integral: 0.0,
         }));
         Ok(())
+    }
+
+    /// Les chenilles de chaque véhicule éveillé, pour Java (ADR-217 D6) : la vitesse de la bande, ses glissements, ce que le
+    /// sol porte, et la compression de chaque galet relative à la pose du modèle, comme celle d'une roue.
+    #[must_use]
+    pub fn track_reports(&self) -> Vec<TrackReport> {
+        let mut reports = Vec::new();
+        for vehicle in self.vehicles.iter().filter(|v| !self.vehicle_asleep(v)) {
+            let Some(tracks) = vehicle.tracks.as_ref() else {
+                continue;
+            };
+            let wheels = vehicle.wheels.len();
+            let still = self.is_stilled(vehicle.assembly);
+            for (rank, track) in tracks.tracks.iter().enumerate() {
+                let drive = vehicle.drives[wheels + rank];
+                let band = if still {
+                    0.0
+                } else {
+                    drive.spin * track.spec.sprocket.radius
+                };
+                let grounded: Vec<&SampleContact> = track
+                    .samples
+                    .iter()
+                    .zip(&track.contacts)
+                    .filter(|(sample, contact)| {
+                        sample.kind == SampleKind::Ground && contact.grounded
+                    })
+                    .map(|(_, contact)| contact)
+                    .collect();
+                let ground_samples = track
+                    .samples
+                    .iter()
+                    .filter(|s| s.kind == SampleKind::Ground)
+                    .count();
+                let load: f32 = track.contacts.iter().map(|c| c.load).sum();
+                let slip_lat = if load > 0.0 {
+                    track
+                        .contacts
+                        .iter()
+                        .filter(|c| c.grounded)
+                        .map(|c| c.load * tire::slip_lat(c.lateral_speed, c.ground_speed))
+                        .sum::<f32>()
+                        / load
+                } else {
+                    0.0
+                };
+                let mut compression = [0.0; MAX_ROAD_WHEELS];
+                let stride = 1 + usize::from(track.spec.samples_per_gap);
+                for (wheel, slot) in compression
+                    .iter_mut()
+                    .enumerate()
+                    .take(track.spec.road_wheels.len())
+                {
+                    let at = wheel * stride;
+                    if let (Some(sample), Some(contact)) =
+                        (track.samples.get(at), track.contacts.get(at))
+                    {
+                        let value = if contact.grounded {
+                            contact.compression
+                        } else {
+                            0.0
+                        };
+                        *slot = value.clamp(-1.0, 1.0) - sample.settled;
+                    }
+                }
+                reports.push(TrackReport {
+                    handle: vehicle.assembly,
+                    track: u16::try_from(rank).unwrap_or(u16::MAX),
+                    flags: if grounded.is_empty() {
+                        0
+                    } else {
+                        track_report_flags::ON_GROUND
+                    },
+                    speed: band,
+                    slip_long: if drive.grounded {
+                        tire::slip_long(band, drive.ground_speed)
+                    } else {
+                        0.0
+                    },
+                    slip_lat,
+                    load,
+                    travel: track.travel,
+                    grounded: if ground_samples == 0 {
+                        0.0
+                    } else {
+                        grounded.len() as f32 / ground_samples as f32
+                    },
+                    compression,
+                });
+            }
+        }
+        reports
+    }
+
+    /// Pose le couple du barbotin de chaque chenille d'un véhicule (ADR-217 D3), dans l'ordre de sa definition : il
+    /// s'ajoute à celui du motopropulseur et de la direction au sous-pas suivant, et vaut jusqu'au prochain appel. Une
+    /// liste vide n'en pose aucun ; un couple non fini compte pour zéro. Un couple non nul réveille le véhicule. Rend
+    /// `None` si l'assembly n'est pas un véhicule chenillé, ou si la liste n'a pas autant de couples que de chenilles.
+    pub fn set_track_torques(
+        &mut self,
+        assembly: ax_model::dm::handle::Handle,
+        torques: &[f32],
+    ) -> Option<()> {
+        let vehicle = self.vehicles.iter_mut().find(|vehicle| {
+            crate::sim::handle_key(vehicle.assembly) == crate::sim::handle_key(assembly)
+        })?;
+        let tracks = vehicle.tracks.as_mut()?;
+        if !torques.is_empty() && torques.len() != tracks.tracks.len() {
+            return None;
+        }
+        for (rank, track) in tracks.tracks.iter_mut().enumerate() {
+            let torque = torques.get(rank).copied().unwrap_or(0.0);
+            track.controller_torque = if torque.is_finite() { torque } else { 0.0 };
+        }
+        if tracks.tracks.iter().any(|t| t.controller_torque != 0.0) {
+            let woken = vehicle.bodies.clone();
+            self.wake_vehicle_bodies(&woken);
+        }
+        Some(())
     }
 
     /// L'état des chenilles d'un véhicule, dans l'ordre de leur pose ; `None` sans chenille.
@@ -570,6 +702,7 @@ impl PhysicsWorld {
             .collect();
         for (rank, track) in tracks.tracks.iter_mut().enumerate() {
             let drive = &mut vehicle.drives[wheels + rank];
+            track.travel += f64::from(drive.spin * track.spec.sprocket.radius) * f64::from(dt);
             drive.grounded = false;
             drive.load = 0.0;
             drive.ground_speed = 0.0;
@@ -578,7 +711,7 @@ impl PhysicsWorld {
             drive.brake = brakes::pedal_torque(&desc.brakes, track.front, brake);
             drive.hold = brakes::handbrake_torque(&desc.brakes, input.handbrake);
             drive.share = tracks.shares[wheels + rank];
-            drive.torque = 0.0;
+            drive.torque = track.controller_torque;
             let Some(body) = self.inner.bodies.get(track.carrier) else {
                 track.contacts.fill(SampleContact::default());
                 continue;
@@ -681,6 +814,7 @@ impl PhysicsWorld {
                     lateral_speed: relative.dot(right),
                     offset: point - props.world_com,
                     ground: ground.filter(|(_, g)| g.is_dynamic()).map(|(p, _)| p),
+                    compression,
                 };
                 if load > 0.0 {
                     drive.hold += brakes::rolling_torque(
