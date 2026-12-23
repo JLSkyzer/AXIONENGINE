@@ -4923,6 +4923,14 @@ ses critères vérifiés **mécaniquement**.
 
 ## Dette et points ouverts
 
+- [ ] **T-465 rouge par moments à la CI GitHub** (`unVehiculePiloteChargeDevantLui`, C-38, R-640, R-648 ; état du
+      2026-12-23). La garde de R-648 arrête le véhicule devant (504, 500), pas encore là après quelque 40 ticks de vol à
+      50 ms ; chez nous il y est au 8e à 10e tick, même sur un processeur. Cause **non trouvée**, non reproduite ; pistes
+      écartées et mesures : ADR-212, « suite de la précision du 2026-12-18 ». **Reprise** : au prochain rouge, lire dans le
+      journal de `test-gametest` la ligne « T-465 : véhicule arrêté à x = » (tick de la demande, étape de chaque chunk,
+      file du pool, piles des fils) ; demandé tard = le planificateur, demandé tôt et bloqué à une étape = la génération.
+      L'artefact `gametests-trace` des passages rouges, non lu, date aussi l'arrivée des tuiles.
+
 À traiter le moment venu, pas oubliés :
 
 - [x] **Les roues des buggys d'exemple tournaient à l'envers à l'image** (relevé le 2026-12-11, par lecture ; corrigé

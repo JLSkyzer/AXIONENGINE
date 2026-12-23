@@ -114,6 +114,7 @@ public final class TrajectoireGameTests {
         pilote.stopRiding();
         boolean[] absent = new boolean[1];
         Column[] bout = new Column[1];
+        ReleveDuVol releve = new ReleveDuVol(end, new ChunkPos(base.x + 4, base.z));
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(end.getChunkSource().getChunkNow(base.x, base.z) != null
                         && end.isPositionEntityTicking(base.getWorldPosition()), "le départ est chargé"))
@@ -132,12 +133,13 @@ public final class TrajectoireGameTests {
                     absent[0] |= end.getChunkSource().getChunkNow(sous.x, sous.z) == null;
                     Vec3 vitesse = vehicule[0].currentVelocity(false);
                     ChunkPos devant = new ChunkPos(sous.x + 1, sous.z);
+                    releve.tick(vehicule[0].getX(), vitesse);
                     helper.assertTrue(vehicule[0].getX() >= DEPART_X + DISTANCE,
                             "en vol : " + vehicule[0].position() + ", " + vitesse + " ; suivi par le monde : "
                                     + (end.getEntity(vehicule[0].getId()) == vehicule[0]) + ", chunk " + sous
                                     + " entités chargées : " + end.areEntitiesLoaded(sous.toLong()) + ", chunk d'après "
                                     + devant + " là : " + (end.getChunkSource().getChunkNow(devant.x, devant.z) != null)
-                                    + ", entités chargées : " + end.areEntitiesLoaded(devant.toLong()));
+                                    + ", entités chargées : " + end.areEntitiesLoaded(devant.toLong()) + releve.resume());
                 })
                 .thenExecute(() -> {
                     helper.assertTrue(!absent[0], "un chunk absent sous le véhicule pendant le vol");
@@ -170,6 +172,100 @@ public final class TrajectoireGameTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * Ce que devient, tick par tick, le premier chunk que seule la trajectoire charge. T-465 échoue par moments à la CI
+     * GitHub sans se reproduire ailleurs, et son message, écrit au délai dépassé, ne dit rien des deux secondes qui
+     * comptent (ADR-212, suite de la précision du 2026-12-18). Ce relevé ne juge rien : quand le véhicule est arrêté en
+     * vol, il écrit une fois au journal quand le chunk a été demandé, où en est sa génération et ce que font ses fils.
+     */
+    private static final class ReleveDuVol {
+
+        private final ServerLevel monde;
+        private final ChunkPos premier;
+        private final StringBuilder ticks = new StringBuilder();
+        private long depart = -1;
+        private int compte;
+        private int demande = -1;
+        private int arrive = -1;
+        private boolean dit;
+
+        ReleveDuVol(ServerLevel monde, ChunkPos premier) {
+            this.monde = monde;
+            this.premier = premier;
+        }
+
+        void tick(double x, Vec3 vitesse) {
+            if (depart < 0) {
+                depart = System.nanoTime();
+            }
+            if (dit) {
+                return;
+            }
+            long dimension = DimensionId.of(monde.dimension().location().toString());
+            int tenues = 0;
+            int attendues = 0;
+            for (Column colonne : TrajectoryRuntime.current().held()) {
+                if (colonne.dimension() != dimension) {
+                    continue;
+                }
+                tenues++;
+                attendues += monde.getChunkSource().getChunkNow(colonne.x(), colonne.z()) == null ? 1 : 0;
+                if (demande < 0 && colonne.x() == premier.x && colonne.z() == premier.z) {
+                    demande = compte;
+                }
+            }
+            if (arrive < 0 && monde.getChunkSource().getChunkNow(premier.x, premier.z) != null) {
+                arrive = compte;
+            }
+            ticks.append(String.format(java.util.Locale.ROOT, " %d:%dms/%d/%d", compte, millis(), tenues, attendues));
+            compte++;
+            // La garde de R-648 impose une vitesse nulle : à l'instant de l'arrêt, le chunk est encore là où il est resté.
+            if (vitesse.horizontalDistance() < 0.1) {
+                dit = true;
+                org.slf4j.LoggerFactory.getLogger("axion").warn("T-465 : véhicule arrêté à x = {}{} ; tick:temps/tenues/"
+                        + "attendues{} ; chunks devant{} ; génération : {} ; fils{}", x, resume(), ticks, chunks(),
+                        net.minecraft.Util.backgroundExecutor(), fils());
+            }
+        }
+
+        private long millis() {
+            return (System.nanoTime() - depart) / 1_000_000;
+        }
+
+        String resume() {
+            return " ; " + premier + " demandé au tick " + demande + ", là au tick " + arrive + " du vol, sur " + compte;
+        }
+
+        /** L'état que Minecraft tient de chaque chunk autour du premier : niveau de ticket et étape atteinte. */
+        private String chunks() {
+            StringBuilder etats = new StringBuilder();
+            for (int dx = 0; dx <= 2; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    ChunkPos ici = new ChunkPos(premier.x + dx, premier.z + dz);
+                    etats.append(' ').append(ici).append(" {").append(monde.getChunkSource().getChunkDebugData(ici)
+                            .replaceAll("\\u00a7.", "").replaceAll("\\s+", " ")).append('}');
+                }
+            }
+            return etats.toString();
+        }
+
+        /** Ce que font les fils de la génération et des entrées-sorties à cet instant : le haut de leur pile. */
+        private static String fils() {
+            StringBuilder piles = new StringBuilder();
+            Thread.getAllStackTraces().forEach((fil, pile) -> {
+                if (fil.getName().startsWith("Worker-") || fil.getName().startsWith("IO-Worker-")) {
+                    piles.append(' ').append(fil.getName()).append(' ').append(fil.getState()).append(" [");
+                    for (int i = 0; i < Math.min(pile.length, 8); i++) {
+                        piles.append(i == 0 ? "" : " < ").append(pile[i].getClassName()).append('.')
+                                .append(pile[i].getMethodName());
+                    }
+                    piles.append(']');
+                }
+            });
+            return piles.toString();
+        }
     }
 
     /** {@return les arrêts devant une section non prête, comptés depuis le lancement du serveur (R-648)} */

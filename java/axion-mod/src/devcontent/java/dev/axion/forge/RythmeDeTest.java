@@ -18,6 +18,9 @@ import net.minecraftforge.fml.common.Mod;
  * rythme des GameTests, 0,2 s, et l'essai ne jugeait plus la trajectoire mais la vitesse de la machine (CI GitHub du
  * 2026-12-18, deux passages rouges de suite, sans changement du moteur).
  *
+ * <p>Ce rythme rend le vol fidèle au jeu ; il ne suffit pas à T-465, qui échoue encore par moments à la CI pour une cause
+ * non trouvée (ADR-212, suite de la précision du 2026-12-18).
+ *
  * <p>Pendant un lot qui la demande, ce gestionnaire attend la fin des 50 ms de chaque tick, comme le fait un vrai
  * serveur, en exécutant les tâches en attente pendant l'attente ({@code managedBlock}) : la génération et le chargement
  * des chunks avancent comme en jeu. Hors de ces lots, rien ne change.
