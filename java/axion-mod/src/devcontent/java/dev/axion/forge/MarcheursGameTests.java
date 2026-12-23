@@ -107,10 +107,13 @@ public final class MarcheursGameTests {
             return hauteur() + pied.y;
         }
 
-        /** Tous les pieds en appui, au sol, à la hauteur de la dalle. */
+        /**
+         * Tous les pieds en appui, au sol, à la hauteur de la dalle ; le drapeau « au repos » (A230) s'ajoute à l'arrêt, ni
+         * « tombé » ni « mené par un pas imposé » ne le font.
+         */
         private void assertPiedsAuSol() {
             for (LegsMessage.Leg patte : entite.legStates()) {
-                helper.assertTrue(patte.flags() == (LegReport.STANCE | LegReport.ON_GROUND),
+                helper.assertTrue((patte.flags() & ~LegReport.RESTING) == (LegReport.STANCE | LegReport.ON_GROUND),
                         "patte " + patte.index() + " : drapeaux " + patte.flags());
                 helper.assertTrue(Math.abs(hauteurDuPied(patte)) < 0.05,
                         "pied " + patte.index() + " à " + hauteurDuPied(patte) + " de la dalle");
