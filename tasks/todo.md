@@ -4767,8 +4767,11 @@ les commits cités sont ceux de `master`.
       (2026-12-23, branche `eau`) : 6.1 la plaque légère à 1/30 s, défaut de la tranche 1 bis levé (A245) ; 6.2 le
       safran et les barres de plongée dans l'eau, sous-marin d'exemple équipé (A246, T-1020) ; 6.3 la poussée vectorielle
       d'un propulseur sans second corps, `gimbal` + `SET_GIMBALS` (A247, CAP-119, T-1021) ; 6.4 le contact coque-eau dit
-      aux écouteurs d'assembly, déclencheur seul (A248, T-1022) ; [ ] reste : les films (moto à eau, radeau, canot,
-      sous-marin) et la passe complète de fin de lot
+      aux écouteurs d'assembly, déclencheur seul (A248, T-1022) ; passe complète rejouée après le rebase sur
+      `6d2f9c7e` (ABI 70, opcode 97) ; films du 2026-12-23 dans `C:\Users\killi\Videos\AxionEngine\` : sous-marin (barres,
+      gouvernail, caméra dans l'eau), canot (hélice orientable), radeau de bambou avec hors-bord et gouvernail, bateau à
+      tuyères orientables (contenu local, non versé) ; [ ] non fait : sillage et gerbe (M9b, après la 1.0), poussée
+      vectorielle menée par autre chose que l'entrée du conducteur
   - [ ] 7. air (CAP-17, CAP-63, CAP-83 ; CAP-89 à CAP-93, amendement A93 ; CAP-95 et CAP-96, amendement A94) ; CAP-97 (avec le chargement de trajectoire) et CAP-98 (A95)
     - guide des véhicules volants, FR et EN (demande de Killian, 2026-12-13) : recommander une vitesse maximale dans trois cas, sans mod d'optimisation du monde, avec des mods d'optimisation nommés, avec le mod de génération de Killian quand il sortira ; chaque chiffre mesuré en volant en jeu, avec ses conditions (PC, distance d'affichage, terrain neuf ou déjà généré) ; un cas non mesuré est dit non mesuré. Repère de départ, calculé et non volé : 130 à 195 km/h en terrain neuf sans mod, distance 12
     · [ADR-214](../docs/decisions/ADR-214.md) accepté : tranche 1 environnement d'une dimension (`6f402e92`, A120), tranche
