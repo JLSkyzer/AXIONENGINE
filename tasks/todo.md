@@ -4839,7 +4839,8 @@ les commits cités sont ceux de `master`.
     · [x] tranche 6 (A306, A307) : `/axion tracks`, overlay `wheels` étendu aux chenilles (T-1065), engin chenillé qui
       remorque (T-1061, socket `attelage`), ballast d'un engin chenillé (T-1066), `rename.tracks` sans objet ; repos du
       tombereau : `TRACK_ROLLING_FRICTION` 0,03 (T-1060, T-1067, mutation jouée), `EssaiPrediction` juge un engin à
-      chenilles comme un engin à roues
+      chenilles comme un engin à roues ; T-415 réussi aux six passes à deux processus ; film des deux exemples avec charge
+      portée et maillons (`axion-chenilles-tombereau-et-pelleteuse-charge-portee-maillons-adr217-2026-12-23.mp4`)
     · [x] tranche 5 (A202, T-1015 à T-1019) : `ground_contact: false` (mot de drapeaux du `DEFN`), bande qui porte, exemples
       `crawler_excavator` et `crawler_dumper` (R-1790 : 21), coût mesuré sur machine partagée (0,0086 à 0,0195 ms par
       engin et par pas), grille D7 dans ADR-217, guides FR et EN, film du char local
@@ -4847,7 +4848,8 @@ les commits cités sont ceux de `master`.
       tombereau : le monde prédit bondit de 2 m avant le premier acquittement, premier contact à 582 kN par chenille au
       lieu de 9 kN par échantillon ; 3 tentatives faites, voir ADR-217 tranche 6 ; 4e : tracer hauteur de l'engin et
       arrivée du collider du sol à chaque pas du client), prédiction avec charge portée, palier du gouverneur,
-      coût au calme, mutation de toutes les pièces touchées, touches par défaut des commandes 9 à 16
+      touches par défaut des commandes 9 à 16 ; coût au calme mesuré (0,006 à 0,016 ms par engin et par pas selon
+      les échantillons par intervalle) et mutations de `TrackLinks` et `TrackPath` jouées, rouges comme voulu
   - [ ] 11. rails (CAP-19)
     · [ADR-218](../docs/decisions/ADR-218.md) accepté : tranche 1 voie et bogies au natif (`0b26c696`), tranche 2 rails de
       Minecraft (`af666d91`, `0f1ad699`), tranche 3 voies des modèles et aiguillages (`6b9c0b03`, film `d2cddbe2`)
