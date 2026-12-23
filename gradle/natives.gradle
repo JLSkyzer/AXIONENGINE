@@ -373,7 +373,7 @@ tasks.register('validateJar') {
         // seulement avec content.examples.
         List<String> examples = ['balloon', 'barrier', 'biped', 'buggy', 'canoe', 'coaster_module', 'control_post', 'conveyor',
                                  'crate', 'excavator', 'ferris_wheel', 'flag', 'gearbox', 'jet_sled', 'mine_cart', 'moto',
-                                 'plane', 'quadruped', 'rail_car', 'rail_locomotive', 'raft', 'submarine', 'winch_rope']
+                                 'plane', 'quadruped', 'raft', 'rail_car', 'rail_locomotive', 'submarine', 'winch_rope']
         String exampleDefinitions = 'axion/definitions/example/'
         List<String> shipped = entries.findAll {
             it.startsWith(exampleDefinitions) && it.endsWith('.json')

@@ -39,7 +39,16 @@ public interface RailProvider {
      */
     record Point(double x, double y, double z, double tx, double ty, double tz, double ux, double uy, double uz) {
 
-        /** Un point dont le haut est +Y. */
+        /**
+         * Un point dont le haut est +Y.
+         *
+         * @param x position, en blocs
+         * @param y position, en blocs
+         * @param z position, en blocs
+         * @param tx tangente
+         * @param ty tangente
+         * @param tz tangente
+         */
         public Point(double x, double y, double z, double tx, double ty, double tz) {
             this(x, y, z, tx, ty, tz, 0, 1, 0);
         }
@@ -56,7 +65,13 @@ public interface RailProvider {
      */
     record Track(String key, List<Point> points, boolean closed) {
 
-        /** Refuse un champ absent. */
+        /**
+         * Refuse un champ absent.
+         *
+         * @param key la clé, de 1 à 64 caractères imprimables
+         * @param points les points
+         * @param closed vrai si la voie est une boucle
+         */
         public Track {
             Objects.requireNonNull(key, "key");
             points = List.copyOf(points);
