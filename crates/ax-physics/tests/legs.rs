@@ -273,7 +273,7 @@ impl Marcheur {
             })
             .collect();
         desc.thrusters = self.propulseurs;
-        desc.wheels = self.roues.iter().map(|(roue, _)| roue.clone()).collect();
+        desc.wheels = self.roues.iter().map(|(roue, _)| *roue).collect();
         let montures: Vec<WheelMount> = self
             .roues
             .iter()

@@ -15,7 +15,13 @@ import java.util.Optional;
 @Experimental
 public record LegsView(Optional<String> gait, double speed, List<LegView> legs) {
 
-    /** Copie la liste. */
+    /**
+     * Copie la liste.
+     *
+     * @param gait le nom de l'allure tenue ; vide sans allure
+     * @param speed sa vitesse au sol, en m/s
+     * @param legs ses pattes, dans l'ordre de la definition
+     */
     public LegsView {
         legs = List.copyOf(legs);
     }

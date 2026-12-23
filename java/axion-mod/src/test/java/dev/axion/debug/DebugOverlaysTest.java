@@ -79,11 +79,10 @@ class DebugOverlaysTest {
                         .filter(overlay -> overlay.source() == DebugOverlays.Source.RENDER).toList(),
                 "bones, nodes et pivots, du contexte de rendu (ADR-155, tranche 6b)");
         assertEquals(List.of(Overlay.SOCKETS, Overlay.SENSORS, Overlay.SEATS, Overlay.SUPPORTS, Overlay.FORCES,
-                        Overlay.CLUSTERS, Overlay.TRAJECTORY, Overlay.RAILS, Overlay.NETWORK, Overlay.LOD, Overlay.CULLING),
+                        Overlay.CLUSTERS, Overlay.TRAJECTORY, Overlay.RAILS, Overlay.LEGS, Overlay.NETWORK, Overlay.LOD, Overlay.CULLING),
                 java.util.Arrays.stream(Overlay.values())
                         .filter(overlay -> overlay.source() == DebugOverlays.Source.JAVA).toList(),
-                "sockets (ADR-171), sensors (ADR-174), seats (ADR-177), supports (ADR-178), forces (ADR-204 D10), clusters (ADR-207 D6), trajectory (ADR-212 D8), rails (ADR-218 D10), network, lod et"
-        assertEquals(Overlay.LEGS, Overlay.ofRank(42), "legs, rang 42 au 31.4 (ADR-219 D9)");
+                "sockets (ADR-171), sensors (ADR-174), seats (ADR-177), supports (ADR-178), forces (ADR-204 D10), clusters (ADR-207 D6), trajectory (ADR-212 D8), rails (ADR-218 D10), legs (ADR-219 D9), network, lod et"
                         + " culling, en Java seul, venus en"
                         + " M4 avec C-51 et"
                         + " C-64 (ADR-146 §1, ADR-154)");
