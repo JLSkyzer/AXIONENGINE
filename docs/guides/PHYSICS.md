@@ -37,8 +37,10 @@ encore généré — est **pleine et solide** (R-640), rebâtie dès que le chun
 charger à l'avance les chunks de sa course (R-646, ADR-212) : le serveur prolonge sa trajectoire — virage compris — sur
 `world.trajectory.horizon_s` secondes — le long de sa voie, s'il roule sur des rails de Minecraft ou d'un mod (ADR-218) — et demande le couloir de son ensemble attaché, les plus proches d'abord, sans que
 ces chunks fassent tourner leurs entités ni leurs blocs. Les bornes `world.trajectory.chunks_per_vehicle`,
-`chunks_per_dimension` et `requests_per_tick` (`axion-server.toml`) laissent toujours les plus lointaines ; `0` à l'une
-d'elles coupe le chargement, et une simulation dégradée le réduit sans le couper. Siège quitté, plus rien n'est demandé,
+`chunks_per_dimension`, `requests_per_tick` et `pending_per_dimension` (`axion-server.toml`) laissent toujours les plus
+lointaines — la dernière borne les chunks demandés pas encore là, car Minecraft génère au même rang tout ce qui est
+demandé, et une longue file retarde le plus proche ; `0` à l'une d'elles coupe le chargement, et une simulation
+dégradée le réduit sans le couper. Siège quitté, plus rien n'est demandé,
 et les demandes expirent seules en deux secondes. Les métriques `axion.world.trajectory.*` disent ce qui est tenu,
 arrivé, laissé vide et en retard ; `/axion info <assembly>` dit l'horizon, le palier et les colonnes de l'assembly, et
 l'overlay `trajectory` (`/axion debug trajectory on`, en partie solo) trace le couloir : vert prêt, orange demandé,

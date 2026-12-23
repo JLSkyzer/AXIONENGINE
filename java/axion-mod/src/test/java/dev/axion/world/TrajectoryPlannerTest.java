@@ -115,6 +115,50 @@ class TrajectoryPlannerTest {
         assertEquals(4, second.requested());
     }
 
+    /**
+     * Les colonnes demandées et pas encore là sont bornées par dimension, les plus proches d'abord : Minecraft génère
+     * au même rang tout ce qui est demandé au même niveau, et une longue file retarde celles que le véhicule va
+     * atteindre (T-463, ADR-212, amendement A184). Les colonnes prêtes ne comptent pas ; une colonne arrivée libère sa place pour la suivante.
+     */
+    @Test
+    void lesColonnesEnAttenteSontBorneesLesPlusProchesDAbord() {
+        TrajectoryPlanner planner = new TrajectoryPlanner();
+        Limits limites = new Limits(10.0, 1000, 10000, 1000, 6);
+        List<Column> tout = tenues(LARGE, course(8, 8, 32, 0, 0));
+        Plan premier = planner.plan(List.of(course(8, 8, 32, 0, 0)), limites, 0, 0, AUCUN);
+        assertEquals(tout.subList(0, 6), premier.hold());
+        assertEquals(6, premier.requested());
+        assertEquals(tout.size() - 6, premier.deferred());
+        Plan second = planner.plan(List.of(course(8, 8, 32, 0, 0)), limites, 0, 1, AUCUN);
+        assertEquals(tout.subList(0, 6), second.hold(), "rien de neuf tant que les six attendent");
+        assertEquals(0, second.requested());
+
+        java.util.Set<Column> arrivees = new java.util.HashSet<>(tout.subList(0, 3));
+        Plan troisieme = planner.plan(List.of(course(8, 8, 32, 0, 0)), limites, 0, 2, arrivees::contains);
+        assertEquals(tout.subList(0, 9), troisieme.hold(), "trois arrivées, trois places");
+        assertEquals(3, troisieme.requested());
+
+        Plan pret = new TrajectoryPlanner().plan(List.of(course(8, 8, 32, 0, 0)), limites, 0, 0, colonne -> true);
+        assertEquals(tout, pret.hold(), "des colonnes prêtes ne comptent pas");
+    }
+
+    /** La borne des colonnes en attente vaut pour chaque dimension, et une course qui tourne lâche les plus lointaines. */
+    @Test
+    void laBorneDesColonnesEnAttenteParDimension() {
+        Limits limites = new Limits(10.0, 1000, 10000, 1000, 4);
+        Course ici = course(8, 8, 32, 0, 0);
+        Course ailleurs = new Course(2L, 8, 8, 32, 0, 0, 1.0);
+        List<Column> deux = new TrajectoryPlanner().plan(List.of(ici, ailleurs), limites, 0, 0, AUCUN).hold();
+        assertEquals(4, deux.stream().filter(c -> c.dimension() == MONDE).count());
+        assertEquals(4, deux.stream().filter(c -> c.dimension() == 2L).count());
+
+        TrajectoryPlanner planner = new TrajectoryPlanner();
+        planner.plan(List.of(course(8, 8, 32, 0, 0)), limites, 0, 0, AUCUN);
+        Course demiTour = course(8, 8, -32, 0, 0);
+        List<Column> apres = planner.plan(List.of(demiTour), limites, 0, 1, AUCUN).hold();
+        assertEquals(tenues(LARGE, demiTour).subList(0, 4), apres, "les plus proches de la nouvelle course");
+    }
+
     /** Une colonne qui n'est plus voulue n'est plus tenue, et revient comme une demande neuve. */
     @Test
     void sansVehiculeRienNEstTenu() {
@@ -128,7 +172,7 @@ class TrajectoryPlannerTest {
     @Test
     void zeroCoupe() {
         for (Limits coupe : List.of(new Limits(0.0, 64, 256, 4), new Limits(10.0, 0, 256, 4),
-                new Limits(10.0, 64, 0, 4), new Limits(10.0, 64, 256, 0))) {
+                new Limits(10.0, 64, 0, 4), new Limits(10.0, 64, 256, 0), new Limits(10.0, 64, 256, 4, 0))) {
             assertEquals(List.of(), tenues(coupe, course(8, 8, 32, 0, 0)), coupe.toString());
         }
     }
@@ -144,6 +188,8 @@ class TrajectoryPlannerTest {
         assertEquals(new Limits(2.0, 64, 256, 2), nominal.degraded(4));
         assertEquals(1, new Limits(8.0, 64, 256, 1).degraded(4).requestsPerTick(), "jamais coupé par un palier");
         assertEquals(0, new Limits(8.0, 64, 256, 0).degraded(4).requestsPerTick(), "coupé reste coupé");
+        assertEquals(12, new Limits(8.0, 64, 256, 8, 12).degraded(4).pendingPerDimension(),
+                "un palier réduit les demandes par tick, pas la file qui ordonne la génération");
 
         Plan safe = new TrajectoryPlanner().plan(List.of(course(8, 8, 32, 0, 0)), nominal, 4, 0, AUCUN);
         assertEquals(2.0, safe.limits().horizonSeconds());

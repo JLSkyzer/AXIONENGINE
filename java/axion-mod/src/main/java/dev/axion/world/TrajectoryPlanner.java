@@ -19,7 +19,9 @@ import java.util.function.Predicate;
  * l'horizon. Chaque colonne prend pour temps d'arrivée le premier point qui la touche.
  *
  * <p>Les bornes laissent toujours les colonnes les plus lointaines : par véhicule, puis par dimension, puis sur les
- * seules colonnes neuves du tick, celles déjà tenues se renouvelant.
+ * seules colonnes neuves du tick, celles déjà tenues se renouvelant. Les colonnes demandées dont le chunk n'est pas
+ * encore là sont bornées par dimension, les plus proches gardées : Minecraft génère au même rang tout ce qu'un ticket
+ * de même niveau demande, et une longue file retarde celles que le véhicule va atteindre (ADR-212, amendement A184).
  *
  * <p>Vol sans terrain (ADR-212 D6, R-647) : une colonne dont tout le couloir passe dans des sections qui seraient vides
  * sans leur chunk ({@link Terrain}) n'est pas demandée et ne compte pas dans les bornes ; la hauteur du couloir suit la
@@ -129,15 +131,32 @@ public final class TrajectoryPlanner {
      * @param perVehicle colonnes tenues au plus par véhicule
      * @param perDimension colonnes tenues au plus par dimension
      * @param requestsPerTick colonnes neuves demandées au plus par tick
+     * @param pendingPerDimension colonnes demandées dont le chunk n'est pas encore là, au plus par dimension : Minecraft
+     *     génère au même rang tout ce qu'un ticket de même niveau demande, et une file longue retarde la plus proche
+     *     (ADR-212, amendement A184)
      */
-    public record Limits(double horizonSeconds, int perVehicle, int perDimension, int requestsPerTick) {
+    public record Limits(double horizonSeconds, int perVehicle, int perDimension, int requestsPerTick,
+            int pendingPerDimension) {
 
         /** La part de l'horizon et des demandes que garde chaque palier de FM-21 (0 : nominal ; 4 : SAFE). */
         private static final double[] LEVEL_SHARE = {1.0, 0.75, 0.5, 0.375, 0.25};
 
+        /**
+         * Des bornes sans borne propre aux colonnes en attente : elles le sont déjà par {@code perDimension}.
+         *
+         * @param horizonSeconds durée de course anticipée
+         * @param perVehicle colonnes tenues au plus par véhicule
+         * @param perDimension colonnes tenues au plus par dimension
+         * @param requestsPerTick colonnes neuves demandées au plus par tick
+         */
+        public Limits(double horizonSeconds, int perVehicle, int perDimension, int requestsPerTick) {
+            this(horizonSeconds, perVehicle, perDimension, requestsPerTick, perDimension);
+        }
+
         /** {@return vrai si une borne est nulle : rien ne se charge} */
         public boolean off() {
-            return !(horizonSeconds > 0) || perVehicle <= 0 || perDimension <= 0 || requestsPerTick <= 0;
+            return !(horizonSeconds > 0) || perVehicle <= 0 || perDimension <= 0 || requestsPerTick <= 0
+                    || pendingPerDimension <= 0;
         }
 
         /**
@@ -149,7 +168,7 @@ public final class TrajectoryPlanner {
             double share = LEVEL_SHARE[Math.max(0, Math.min(level, LEVEL_SHARE.length - 1))];
             int requests = requestsPerTick <= 0 ? requestsPerTick
                     : Math.max(1, (int) Math.floor(requestsPerTick * share));
-            return new Limits(horizonSeconds * share, perVehicle, perDimension, requests);
+            return new Limits(horizonSeconds * share, perVehicle, perDimension, requests, pendingPerDimension);
         }
     }
 
@@ -281,6 +300,7 @@ public final class TrajectoryPlanner {
         nearest.sort(NEAREST);
 
         Map<Long, Integer> perDimension = new HashMap<>();
+        Map<Long, Integer> pending = new HashMap<>();
         Map<Column, Long> next = new HashMap<>();
         List<Column> hold = new ArrayList<>();
         List<Long> arrivals = new ArrayList<>();
@@ -294,6 +314,14 @@ public final class TrajectoryPlanner {
                 continue;
             }
             Long since = held.get(column);
+            boolean there = ready.test(column);
+            int waiting = pending.getOrDefault(column.dimension(), 0);
+            if (!there && waiting >= limits.pendingPerDimension()) {
+                // Minecraft génère au même rang tout ce qu'un ticket de même niveau demande : une colonne de plus en
+                // file retarde les plus proches. Elle attend qu'une place se libère, même si elle était tenue.
+                deferred++;
+                continue;
+            }
             if (since == null) {
                 if (requested >= limits.requestsPerTick()) {
                     deferred++;
@@ -303,7 +331,6 @@ public final class TrajectoryPlanner {
             }
             perDimension.put(column.dimension(), count + 1);
             hold.add(column);
-            boolean there = ready.test(column);
             if (there) {
                 present++;
                 if (since != null && since >= 0) {
@@ -311,6 +338,7 @@ public final class TrajectoryPlanner {
                 }
                 next.put(column, -1L);
             } else {
+                pending.put(column.dimension(), waiting + 1);
                 // Un chunk parti puis attendu de nouveau se compte comme une demande neuve de ce tick.
                 next.put(column, since == null || since < 0 ? tick : since);
             }

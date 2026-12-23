@@ -363,6 +363,7 @@ ignored (R-1830).
 | `chunks_per_vehicle` | integer | `64` | `0..1024` | no | no | Most chunks held ahead of a driven vehicle, nearest first; 0: none. |
 | `chunks_per_dimension` | integer | `256` | `0..8192` | no | no | Most chunks held per dimension, all vehicles together, nearest first; 0: none. |
 | `requests_per_tick` | integer | `4` | `0..64` | no | no | Most new chunks requested per tick, all vehicles together; 0: none. |
+| `pending_per_dimension` | integer | `16` | `0..8192` | no | no | Most requested chunks not yet there per dimension, nearest first: Minecraft generates everything requested at the same rank; 0: none. |
 | `allow_api` | boolean | `true` | `true \| false` | no | no | Grants mods that ask for it the loading of a pilotless craft's trajectory (CAP-97). |
 
 ### `[world.terrain]`

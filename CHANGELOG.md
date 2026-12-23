@@ -10,6 +10,11 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- `world.trajectory.pending_per_dimension` (16 par défaut, mesuré) borne les chunks de la trajectoire demandés et pas
+  encore là, les plus proches gardés (ADR-212, amendement A184) : Minecraft génère au même rang tout ce qui est demandé au
+  même niveau de ticket. Mesuré sur le mini PC, un véhicule lancé d'un coup à 40 m/s vers un terrain jamais généré ne
+  manque plus aucune colonne (27 et 21 ticks sans elle auparavant).
+
 - Les marcheurs se voient, se composent et se mesurent (ADR-219 tranche 8, amendement A232, R-1127) : l'overlay `legs`
   dessine leurs pieds (vert posé, orange levé) et leur polygone d'appui ; le client recompose la pose des pattes moins
   souvent avec la distance (32, 64, 128 blocs), sans rien retirer ; un marcheur se compose avec propulseurs, roues, charge,

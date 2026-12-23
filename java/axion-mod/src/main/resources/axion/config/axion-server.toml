@@ -10,6 +10,7 @@ horizon_s = 10.0                  # 0.0..60.0
 chunks_per_vehicle = 64           # 0..1024
 chunks_per_dimension = 256        # 0..8192
 requests_per_tick = 4             # 0..64
+pending_per_dimension = 16        # 0..8192
 allow_api = true
 
 [world.terrain]

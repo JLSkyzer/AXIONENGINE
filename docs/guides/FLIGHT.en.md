@@ -28,6 +28,7 @@ In `axion-server.toml`:
 | `world.trajectory.chunks_per_vehicle` | 64 | most chunks held ahead of a vehicle; it is what bounds the lead above about 34 m/s |
 | `world.trajectory.chunks_per_dimension` | 256 | most chunks held per dimension, all vehicles together |
 | `world.trajectory.requests_per_tick` | 4 | most new chunks requested per tick |
+| `world.trajectory.pending_per_dimension` | 16 | most requested chunks not yet there per dimension, nearest first: Minecraft generates everything requested at the same rank, and a long queue delays the chunk the vehicle is about to reach |
 | `world.trajectory.allow_api` | `true` | mods may ask for a pilotless craft's loading |
 | `world.terrain.ground_estimate` | `true` | above the estimated ground plus the margin, an unloaded section is empty |
 | `world.terrain.ground_margin` | 96 | margin above the estimated ground, in blocks; raise it on a server with tall towers |

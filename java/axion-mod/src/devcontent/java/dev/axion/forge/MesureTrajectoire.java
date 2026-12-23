@@ -39,6 +39,45 @@ public final class MesureTrajectoire {
 
     private static final boolean ACTIVE = System.getenv("AXION_MESURE_TRAJECTOIRE") != null;
 
+    /**
+     * {@code AXION_MESURE_TRAJECTOIRE=attente} : la seule série de la file d'attente (ADR-212, amendement
+     * A184), sans les colonnes seules, les bandes ni les vols accélérés.
+     */
+    private static final boolean ATTENTE_SEULE = "attente".equals(System.getenv("AXION_MESURE_TRAJECTOIRE"));
+
+    /**
+     * Un vol de la série de la file d'attente.
+     *
+     * @param vitesse vitesse tenue, en m/s
+     * @param acceleration 0 : lancé à pleine vitesse depuis l'arrêt, comme T-465 ; sinon en m/s²
+     * @param attente borne des colonnes en attente ; 256, celle par dimension, revient à ne pas borner
+     */
+    private record VolFile(double vitesse, double acceleration, int attente) {}
+
+    /** Les vols de la série : lancés (25, 40, 80 m/s, deux fois chacun) puis accélérés à 8 m/s² (80, 160 m/s). */
+    private static final List<VolFile> VOLS_FILE = volsFile();
+
+    private static List<VolFile> volsFile() {
+        List<VolFile> vols = new ArrayList<>();
+        int[] attentes = {256, 12, 16, 24};
+        for (int repetition = 0; repetition < 2; repetition++) {
+            for (int attente : attentes) {
+                for (double vitesse : new double[] {25, 40, 80}) {
+                    vols.add(new VolFile(vitesse, 0, attente));
+                }
+            }
+        }
+        for (int attente : attentes) {
+            for (double vitesse : new double[] {80, 160}) {
+                vols.add(new VolFile(vitesse, ACCELERATION, attente));
+            }
+        }
+        return List.copyOf(vols);
+    }
+
+    /** La durée d'un vol lancé, en secondes. */
+    private static final double LANCE_S = 15.0;
+
     private static final TicketType<ChunkPos> TICKET = TicketType.create("axion_mesure_trajectoire",
             Comparator.comparingLong(ChunkPos::toLong), 40);
 
@@ -65,7 +104,11 @@ public final class MesureTrajectoire {
     private static final List<Double> DUREES_TICK = new ArrayList<>();
     private static int tenuesMax;
 
-    private enum Phase { ATTENTE, SEULE, BANDE, RANGEMENT, RELUE, VOL, FIN }
+    private enum Phase { ATTENTE, SEULE, BANDE, RANGEMENT, RELUE, VOL, PREPARATION, LANCE, FIN }
+
+    private static int lance;
+    private static long latencePremiere;
+    private static int premiereDemande;
 
     private MesureTrajectoire() {}
 
@@ -85,7 +128,7 @@ public final class MesureTrajectoire {
         switch (phase) {
             case ATTENTE -> {
                 if (tick >= 200) {
-                    commencer(Phase.SEULE);
+                    commencer(ATTENTE_SEULE ? Phase.PREPARATION : Phase.SEULE);
                 }
             }
             case SEULE -> seule(level);
@@ -99,6 +142,8 @@ public final class MesureTrajectoire {
             }
             case RELUE -> bande(level, "deja_genere", Phase.VOL);
             case VOL -> voler(level);
+            case PREPARATION -> preparer(level);
+            case LANCE -> lancer(level);
             case FIN -> {
                 if (tick - debutPhase == 1) {
                     LOGGER.info("[mesure trajectoire] terminee");
@@ -180,7 +225,7 @@ public final class MesureTrajectoire {
     /** Un véhicule fictif accélère puis tient sa vitesse : la colonne qu'il atteint est-elle prête ? */
     private static void voler(ServerLevel level) {
         if (essai >= VITESSES.length * HORIZONS.length) {
-            commencer(Phase.FIN);
+            commencer(Phase.PREPARATION);
             return;
         }
         double vitesse = VITESSES[essai % VITESSES.length];
@@ -223,6 +268,90 @@ public final class MesureTrajectoire {
             essai++;
             planner = null;
             commencer(Phase.VOL);
+        }
+    }
+
+    /** Le départ d'un vol lancé : x de départ, et sa bande (z), loin de tout ce que les autres vols ont généré. */
+    private static double departLance() {
+        return 400_008.0;
+    }
+
+    private static int zLance() {
+        return 8192 * (lance + 1) + 8;
+    }
+
+    /**
+     * Comme T-465 : le terrain est prêt sur trois colonnes devant le départ (ce qu'un chunk forcé porte), le reste
+     * jamais généré ; on attend qu'il soit là avant de lancer.
+     */
+    private static void preparer(ServerLevel level) {
+        if (lance >= VOLS_FILE.size()) {
+            commencer(Phase.FIN);
+            return;
+        }
+        int cx = (int) Math.floor(departLance() / 16.0);
+        int cz = Math.floorDiv(zLance(), 16);
+        boolean tout = true;
+        for (int dx = -1; dx <= 3; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                demander(level, cx + dx, cz + dz);
+                tout &= pret(level, cx + dx, cz + dz);
+            }
+        }
+        if (tout && tick - debutPhase > 40) {
+            planner = new TrajectoryPlanner();
+            position = departLance();
+            manques = 0;
+            premierManque = -1;
+            tenuesMax = 0;
+            latencePremiere = -1;
+            premiereDemande = -1;
+            commencer(Phase.LANCE);
+        }
+    }
+
+    /**
+     * Un véhicule fictif lancé à pleine vitesse depuis l'arrêt, sous une borne des colonnes en attente : à quelle
+     * distance manque-t-il la première colonne devant lui, combien de ticks sans elle, et combien de temps la première
+     * colonne neuve (la quatrième devant le départ) met à venir.
+     */
+    private static void lancer(ServerLevel level) {
+        VolFile vol = VOLS_FILE.get(lance);
+        int attente = vol.attente();
+        double t = (tick - debutPhase) / 20.0;
+        double vitesse = vol.acceleration() > 0 ? Math.min(vol.vitesse(), vol.acceleration() * t) : vol.vitesse();
+        int cz = Math.floorDiv(zLance(), 16);
+        position += vitesse / 20.0;
+        TrajectoryPlanner.Plan plan = planner.plan(List.of(new Course(0L, position, zLance(), vitesse, 0, 0, 1.0)),
+                new Limits(10.0, 64, 256, 4, attente), 0, tick, c -> pret(level, c.x(), c.z()));
+        plan.hold().forEach(c -> demander(level, c.x(), c.z()));
+        tenuesMax = Math.max(tenuesMax, plan.hold().size());
+        int premiere = (int) Math.floor(departLance() / 16.0) + 4;
+        if (premiereDemande < 0 && plan.hold().stream().anyMatch(c -> c.x() == premiere && c.z() == cz)) {
+            premiereDemande = tick;
+        }
+        if (premiereDemande >= 0 && latencePremiere < 0 && pret(level, premiere, cz)) {
+            latencePremiere = tick - premiereDemande;
+        }
+        // Ce que la garde de R-648 regarde : la colonne que l'emprise (demi-longueur de 3,7 blocs) atteint d'ici 0,1 s.
+        int devant = (int) Math.floor((position + 3.7 + 1.0 + vitesse * 0.1) / 16.0);
+        if (!pret(level, devant, cz)) {
+            manques++;
+            if (premierManque < 0) {
+                premierManque = position - departLance();
+            }
+        }
+        double duree = LANCE_S + (vol.acceleration() > 0 ? vol.vitesse() / vol.acceleration() : 0);
+        if (t >= duree) {
+            noter(String.format(Locale.ROOT, "{\"cas\":\"%s\",\"vitesse\":%.0f,\"attente_max\":%d,"
+                    + "\"processeurs\":%d,\"distance\":%.0f,\"ticks\":%d,\"ticks_sans_colonne\":%d,"
+                    + "\"premier_manque_a\":%.0f,\"premiere_colonne_ticks\":%d,\"tenues_max\":%d}",
+                    vol.acceleration() > 0 ? "accelere" : "lance", vol.vitesse(),
+                    attente, Runtime.getRuntime().availableProcessors(), position - departLance(), tick - debutPhase,
+                    manques, premierManque, latencePremiere, tenuesMax));
+            lance++;
+            planner = null;
+            commencer(Phase.PREPARATION);
         }
     }
 

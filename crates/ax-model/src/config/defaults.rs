@@ -850,6 +850,8 @@ pub const SERVER: &[ConfigOption] = &[
         .en("Most chunks held per dimension, all vehicles together, nearest first; 0: none."),
     i("world.trajectory.requests_per_tick", 4, 0, 64, "Nouveaux chunks demandés au plus par tick, tous véhicules confondus ; 0 : aucun.")
         .en("Most new chunks requested per tick, all vehicles together; 0: none."),
+    i("world.trajectory.pending_per_dimension", 16, 0, 8192, "Chunks demandés pas encore là au plus par dimension, les plus proches d'abord : Minecraft génère au même rang tout ce qui est demandé ; 0 : aucun.")
+        .en("Most requested chunks not yet there per dimension, nearest first: Minecraft generates everything requested at the same rank; 0: none."),
     b("world.trajectory.allow_api", true, "Accorde aux mods qui le demandent le chargement de la trajectoire d'un engin sans pilote (CAP-97).")
         .en("Grants mods that ask for it the loading of a pilotless craft's trajectory (CAP-97)."),
 

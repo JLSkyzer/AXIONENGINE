@@ -1752,6 +1752,14 @@ public final class ConfigSchema {
                     false,
                     "Nouveaux chunks demandés au plus par tick, tous véhicules confondus ; 0 : aucun."),
             new Option(
+                    "world.trajectory.pending_per_dimension",
+                    Kind.INTEGER,
+                    16L,
+                    new Domain(DomainKind.INT_RANGE, 0.0, 8192.0, List.of()),
+                    false,
+                    false,
+                    "Chunks demandés pas encore là au plus par dimension, les plus proches d'abord : Minecraft génère au même rang tout ce qui est demandé ; 0 : aucun."),
+            new Option(
                     "world.trajectory.allow_api",
                     Kind.BOOLEAN,
                     true,
