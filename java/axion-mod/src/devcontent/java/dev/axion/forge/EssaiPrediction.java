@@ -1594,9 +1594,10 @@ public final class EssaiPrediction {
             if (tick == ATTENTE && racine != null && ClientPrediction.predicting()) {
                 poseAppui = predite.clone();
                 rotationAppui = racine.rotation().clone();
-                // Sur la seule absence de roues : un propulseur que la prédiction n'allumerait pas fait échouer le
-                // critère de la poussée, sans retomber sur celui des roues.
-                sansRoue = assembly.wheelNodes().isEmpty();
+                // Sur la seule absence de roues et de chenilles : un propulseur que la prédiction n'allumerait pas fait
+                // échouer le critère de la poussée, sans retomber sur celui des roues. Un engin chenillé n'a pas de roue
+                // ni de propulseur : ses bandes sont ses roues, il se juge comme un véhicule à roues (A307).
+                sansRoue = assembly.wheelNodes().isEmpty() && assembly.trackNames().isEmpty();
             }
             // Le bruit au repos des vingt ticks qui précèdent l'appui : ce que le seuil doit dépasser.
             if (tick > ATTENTE - 20 && tick <= ATTENTE && racine != null) {

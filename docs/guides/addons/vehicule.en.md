@@ -380,7 +380,8 @@ receive the readings.
 ```json
 { "name": "left", "…": "…",
   "return_rollers": [ { "node": "roller_l1", "radius": 0.11 }, { "node": "roller_l2", "radius": 0.11 } ],
-  "band": { "node": "track_l", "repeat": 0.657, "reverse": true } }
+  "band": { "node": "track_l", "repeat": 0.657, "reverse": true,
+            "link": "link_l", "pitch": 0.2, "link_distance": 24, "scroll_distance": 64 } }
 ```
 
 - `band.node` is the band mesh, a single piece, whose **texture scrolls** with the band's path: `repeat` metres of band
@@ -390,7 +391,27 @@ receive the readings.
 - **The band's texture must repeat**: draw its UVs beyond [0; 1] (a link's pattern repeated along the whole length), as
   Blender does with a repeating material. A texture whose UVs fit in [0; 1] is packed into an atlas and does not scroll.
 - `return_rollers` (one to eight) turn with the band, like the sprocket.
-- Links drawn one by one along the path are not done: the band is a scrolling texture.
+- **Links, one by one, along the path** (A305, D6.2). Add a `link` node to `band` — **one single link**, its mesh and its
+  node, the origin laid flat in the middle of the band: **−Z along the band** (the link's front), **+Y out of the
+  loop**, its origin on the band's centreline — and its `pitch`, the distance in blocks from one link to the next
+  (`link` and `pitch` go together; the `link` node is not `band.node`). The engine works out the band's path — the
+  tangents between the circles of the sprocket, the road wheels, the idler and the return rollers, leaving out any
+  circle the band does not touch — and places as many copies of the link as fit at that pitch, spread so the loop
+  holds a whole number of links. The links **advance** by `travel` along the path (no track to write: the engine reads
+  the phase of the `link` node), **follow** each road wheel's compression, and the idler **moves back** within its
+  `idler.travel` (in blocks, 0 without the key) so the band keeps its length when a road wheel rises. Three levels of
+  detail by distance from the camera, in blocks:
+
+  | Distance | What you see | Setting (default) |
+  |---|---|---|
+  | up to `link_distance` | the links as instances, `band.node` hidden | 24 |
+  | up to `scroll_distance` | `band.node`, its texture scrolls | 64 (at least twice `link_distance`) |
+  | beyond | `band.node`, still texture | |
+
+  Nothing is removed: these are quality levels over the same data. Links need the sprocket, idler, road wheels and
+  return rollers to all sit on the vehicle's **root body**; otherwise the engine says so in the log and keeps the
+  textured band. A track draws 512 links at most (and three at least): a pitch too small for its length grows so the
+  loop holds 512.
 - **What rests on the band follows it** if you declare the band as a **moving surface with no ground contact**
   (`moving_surfaces[]` with `ground_contact: false`, driven by `track.<name>.speed`; recipe and limits in
   [Physics](../PHYSICS.en.md#a-track-band-that-carries)). Two complete machines use it: `axion:example/crawler_excavator`

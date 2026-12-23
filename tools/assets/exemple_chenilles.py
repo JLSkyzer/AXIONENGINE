@@ -163,6 +163,10 @@ LARGEUR_BANDE = 0.5
 EPAISSEUR_BANDE = 0.05
 #: Un tour de texture vaut environ cette longueur de bande ; ``repeat`` est ajusté pour que la boucle compte un nombre entier de tours.
 PAS_DE_TEXTURE = 0.25
+#: Le pas des maillons dessinés (``band.pitch``) : le moteur l'ajuste pour que la boucle compte un nombre entier de maillons.
+PAS_DU_MAILLON = 0.2
+#: La course du tendeur (``idler.travel``), en mètres.
+COURSE_DU_TENDEUR = 0.12
 
 
 def enveloppe(roues, marge):
@@ -291,6 +295,13 @@ def chenilles_nodes(glb, dim, cotes=(("g", -1), ("d", 1))):
         x = signe * dim.voie / 2
         bande, repeat = bande_de_chenille(glb, f"chenille_{lettre}", x, dim.roues())
         nodes.append(bande)
+        # Le maillon (ADR-217 D6.2) : le repère de son node, -Z le long de la bande et +Y vers l'extérieur de la boucle ;
+        # le moteur le pose tous les ``PAS_DU_MAILLON`` blocs le long du tracé, de près (sa copie au repos est cachée).
+        nodes.append(glb.vue(f"maillon_{lettre}",
+                             boite(0.0, EPAISSEUR_BANDE / 2 + 0.005, 0.0, LARGEUR_BANDE / 2, EPAISSEUR_BANDE / 2,
+                                   PAS_DU_MAILLON / 2 - 0.012)
+                             + boite(0.0, EPAISSEUR_BANDE + 0.017, 0.0, LARGEUR_BANDE / 2 - 0.03, 0.012, 0.022),
+                             GALET, translation=[x, 0.0, 0.0]))
         z, y, r = dim.barbotin
         nodes.append(roue_nodes(glb, f"barbotin_{lettre}", (x, y, z), r, 0.16, signe, ACIER))
         z, y, r = dim.tendeur
@@ -317,7 +328,7 @@ def description_chenille(lettre, dim, nom, suspension, inertie, par_intervalle=1
     return {
         "name": nom,
         "sprocket": {"node": f"barbotin_{lettre}", "radius": r_b},
-        "idler": {"node": f"tendeur_{lettre}", "radius": r_t},
+        "idler": {"node": f"tendeur_{lettre}", "radius": r_t, "travel": COURSE_DU_TENDEUR},
         "road_wheels": [{"node": f"galet_{lettre}{rang}", "radius": dim.rayon_galet, "suspension": dict(suspension)}
                         for rang in range(1, len(dim.galets_z) + 1)],
         "return_rollers": [{"node": f"rouleau_{lettre}{rang}", "radius": r}
@@ -480,7 +491,8 @@ def pelle_definition(repeat):
         "vehicle": {"tracks": {
             "steering": {"mode": "differential", "max_torque": 26000.0, "pivot": True, "pivot_speed": 1.2},
             "list": [dict(description_chenille(lettre, PELLE, nom, susp, 25.0),
-                          band={"node": f"chenille_{lettre}", "repeat": round(repeat, 5), "reverse": False})
+                          band={"node": f"chenille_{lettre}", "repeat": round(repeat, 5), "reverse": False,
+                                "link": f"maillon_{lettre}", "pitch": PAS_DU_MAILLON})
                      for lettre, nom in (("g", "gauche"), ("d", "droite"))]}},
         "moving_surfaces": [surface_de_bande("g", "gauche"), surface_de_bande("d", "droite")],
         "loads": [{"name": "godet", "node": "godet", "max_mass": MASSE_GODET_PLEIN, "size": [0.7, 0.3, 0.8],
@@ -535,6 +547,8 @@ def benne_modele():
         glb.collider("porteur_collider", boite(0.0, 0.7, 0.0, 0.75, 0.22, 1.45)),
         glb.collider("porteur_collider_cabine", boite(0.0, 1.0, -0.8, 0.55, 0.3, 0.4)),
         glb.node("siege", translation=(0.0, 1.0, -0.8)),
+        # L'attelage à l'arrière du cadre : un engin chenillé tire ce qu'on y accroche (ADR-171, ADR-217 D8).
+        glb.node("attelage", translation=(0.0, 0.7, 1.6), extras={"axion": {"role": "socket"}}),
     ] + chenilles)
 
     # La benne : un fond et trois parois (la quatrième, devant, est la cabine ; derrière, la ridelle s'ouvre en basculant).
@@ -580,9 +594,12 @@ def benne_definition(repeat):
         "vehicle": {"tracks": {
             "steering": {"mode": "differential", "max_torque": 16000.0, "pivot": True, "pivot_speed": 1.2},
             "list": [dict(description_chenille(lettre, BENNE, nom, susp, 18.0),
-                          band={"node": f"chenille_{lettre}", "repeat": round(repeat, 5), "reverse": False})
+                          band={"node": f"chenille_{lettre}", "repeat": round(repeat, 5), "reverse": False,
+                                "link": f"maillon_{lettre}", "pitch": PAS_DU_MAILLON})
                      for lettre, nom in (("g", "gauche"), ("d", "droite"))]}},
         "moving_surfaces": [surface_de_bande("g", "gauche"), surface_de_bande("d", "droite")],
+        "sockets": [{"name": "attelage", "accepts": ["hitch", "rope"], "tag": "ball_50",
+                     "max_force": 60000.0, "hitch": {"cone": 40.0}}],
         "loads": [{"name": "benne", "node": "benne", "max_mass": MASSE_BENNE_PLEINE, "size": [1.7, 0.5, 2.2],
                    "shift": [0.0, 0.3, -1.2], "command": {"source": "var.chargement"}}],
         "seats": [{"name": "conducteur", "node": "siege", "role": "driver",

@@ -167,4 +167,20 @@ class TrackPistesTest {
         assertTrue(repliquees.contains("road_wheel.galet1.compression"), repliquees.toString());
         assertTrue(repliquees.contains("road_wheel.galet2.compression"), repliquees.toString());
     }
+
+    @Test
+    @DisplayName("A305 : un maillon déclaré avance de chemin modulo pas, sur le node du maillon, sans piste écrite")
+    void laPhaseDuMaillon() {
+        List<String> noeuds = List.of("caisse", "barbotin", "tendeur", "galet1", "galet2", "bande", "rouleau", "maillon");
+        JsonObject root = definitionDessinee("{\"node\": \"bande\", \"repeat\": 0.5, \"link\": \"maillon\","
+                + " \"pitch\": 0.25}");
+        ProceduralTracks pistes = ProceduralTracks.of(root, noeuds, new ArrayList<String>()::add);
+        float[] d = delta(pistes.evaluate(trame(rapport(1.1))), 7);
+        // 1,1 m de bande, au pas de 0,25 : il reste 0,1 m, en translation selon Z.
+        assertEquals(0.1f, d[2], 1e-5f);
+        assertEquals(0f, d[0], 1e-6f);
+        // Plusieurs pas plus loin, la même phase : le chemin revient à zéro à chaque pas.
+        float[] loin = delta(pistes.evaluate(trame(rapport(1.1 + 40 * 0.25))), 7);
+        assertEquals(d[2], loin[2], 2e-5f);
+    }
 }

@@ -1,6 +1,7 @@
 //! Tests des chenilles au natif (ADR-217, tranche 2) : repos, pente, ligne droite, pivot, virages, glace, marche.
 
-use ax_math::{Quat, Vec3};
+use ax_math::{DVec3, FloatingOrigin, Quat, Vec3};
+use ax_model::dm::debug::{debug_frame, overlay};
 use ax_model::dm::tracks::track_report_flags;
 use ax_model::dm::vehicle::{
     transmission_kind, vehicle_flags, AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc,
@@ -8,8 +9,8 @@ use ax_model::dm::vehicle::{
     VehicleInput, WheelDesc,
 };
 use ax_physics::{
-    BodyCollider, BodyId, BodyKind, CollisionGroups, ContactMaterial, Handle, PhysicsConfig,
-    PhysicsWorld, RoadWheel, Roller, Shape, TrackError, TrackSpec, TrackSteering,
+    BodyCollider, BodyId, BodyKind, BodyLoad, CollisionGroups, ContactMaterial, Handle,
+    PhysicsConfig, PhysicsWorld, RoadWheel, Roller, Shape, TrackError, TrackSpec, TrackSteering,
     TrackSteeringMode,
 };
 
@@ -825,4 +826,156 @@ fn adr217_cout_des_chenilles_mesure() {
         );
         assert!(zero.is_finite() && un.is_finite() && maximum.is_finite());
     }
+}
+
+#[test]
+fn adr217_d6_les_overlays_des_roues_tracent_aussi_les_chenilles() {
+    // A305 : `raycasts`, `wheels` et `suspension` tracent chaque échantillon de chenille comme une roue : un rayon, un
+    // ressort pour ceux du sol, un cercle de seize traits pour chacun, rampes et barbotin compris.
+    let (world, _) = sur_le_plat(engin(), TrackSteeringMode::Differential, 0.8);
+    let origine = FloatingOrigin::new(DVec3::ZERO);
+    let plages = world.debug_drafts(
+        &origine,
+        DVec3::ZERO,
+        overlay::RAYCASTS | overlay::WHEELS | overlay::SUSPENSION,
+    );
+    let segments = |bit: u64| {
+        let plage = plages
+            .iter()
+            .find(|plage| plage.overlay == overlay::rank(bit))
+            .expect("une plage");
+        assert_eq!(plage.frame, debug_frame::ORIGIN);
+        assert_eq!(plage.handle, ENGIN);
+        plage.segments.clone()
+    };
+    // Cinq galets et quatre intervalles à un échantillon : neuf échantillons de sol par chenille ; deux rampes (30° et
+    // 60°) au barbotin et deux au tendeur : treize échantillons.
+    let par_chenille = 9 + 4;
+    let rayons = segments(overlay::RAYCASTS);
+    assert_eq!(rayons.len(), 2 * par_chenille, "un rayon par échantillon");
+    assert_eq!(
+        segments(overlay::SUSPENSION).len(),
+        2 * 9,
+        "un ressort par échantillon de sol"
+    );
+    assert_eq!(
+        segments(overlay::WHEELS).len(),
+        2 * par_chenille * 16,
+        "seize traits par cercle"
+    );
+    // Les rayons de sol finissent sur le sol : posé à l'équilibre, leur bout est à la hauteur de la dalle.
+    let au_sol = rayons.iter().filter(|r| r.b[1].abs() < 0.02).count();
+    assert!(au_sol >= 2 * 9, "les rayons de sol touchent : {au_sol}");
+}
+
+#[test]
+fn adr217_d8_un_ballast_enfonce_la_chenille_et_garde_la_raideur_du_vide() {
+    // D8, ADR-213 D6 : l'eau d'un ballast pèse par le chemin des charges ; la masse de référence des suspensions reste
+    // celle du véhicule à vide — l'engin ballasté descend de ce que la charge ajoute (la compression passe de 1 à 1,5 fois
+    // sa valeur à vide, un demi-débattement de l'équilibre), et chaque galet porte sa part du poids total.
+    let mut world = monde();
+    dalle(&mut world, Vec3::ZERO, [20.0, 20.0], Quat::IDENTITY, 0.8);
+    let v = poser(
+        &mut world,
+        Vec3::new(0.0, HAUTEUR + 0.2, 0.0),
+        Quat::IDENTITY,
+        engin(),
+        TrackSteeringMode::Differential,
+        true,
+    );
+    avancer(&mut world, 3.0);
+    let vide = world.pose(v).expect("pose").translation.y;
+    let masse_a_vide = world.body_unloaded_mass(v).expect("masse");
+    let ballast = [-1.0f32, 1.0]
+        .into_iter()
+        .map(|z| BodyLoad {
+            mass: 1000.0,
+            center: Vec3::new(0.0, 0.0, z),
+            rotation: Quat::IDENTITY,
+            size: Vec3::new(0.8, 0.4, 0.8),
+        })
+        .collect::<Vec<_>>();
+    assert!(world.set_body_loads(v, &ballast));
+    assert!(
+        (world.body_mass(v).expect("masse") - (masse_a_vide + 2000.0)).abs() < 1e-2,
+        "le ballast pèse"
+    );
+    assert!(
+        (world.body_unloaded_mass(v).expect("masse") - masse_a_vide).abs() < 1e-3,
+        "la masse de référence des suspensions ne le compte pas"
+    );
+    avancer(&mut world, 3.0);
+    let plein = world.pose(v).expect("pose").translation.y;
+    let attendu = 0.5 * (9.81 / 30.0) * 0.25;
+    assert!(
+        (vide - plein - attendu).abs() < 0.015,
+        "il descend de {} blocs au lieu de {attendu}",
+        vide - plein
+    );
+    let etats = world.vehicle_tracks(ENGIN).expect("chenilles");
+    let total: f32 = etats.iter().flat_map(|e| e.loads.iter()).sum();
+    let poids = (MASSE + 2000.0) * 9.81;
+    assert!(
+        (total - poids).abs() < 0.05 * poids,
+        "les échantillons portent le poids ballasté : {total} N pour {poids}"
+    );
+    // Vidé, il retrouve sa hauteur.
+    assert!(world.set_body_loads(v, &[]));
+    avancer(&mut world, 3.0);
+    let revenu = world.pose(v).expect("pose").translation.y;
+    assert!(
+        (revenu - vide).abs() < 0.01,
+        "vidé : {revenu} au lieu de {vide}"
+    );
+}
+
+#[test]
+fn adr217_d3_une_chenille_au_point_mort_tient_une_pente_douce_sur_un_sol_sans_roulement() {
+    // A307 : la dalle ne déclare aucun frottement de roulement (matériau par défaut), elle penche d'un demi-degré, le
+    // conducteur est assis, les gaz à zéro, la boîte automatique au point mort. Sans résistance au roulement, la bande
+    // libre n'oppose rien à la pente (0,085 m/s² : un mètre en cinq secondes) : le tombereau garé glissait sur un sol
+    // qui n'était pas de niveau. La chenille a son propre frottement de roulement (`TRACK_ROLLING_FRICTION`, de
+    // l'ordre de 1,7° de pente tenue) : le même engin reste là où il est.
+    let mut desc = engin();
+    desc.transmission.kind = transmission_kind::AUTOMATIC;
+    desc.transmission.final_drive = 5.5;
+    desc.transmission.shift_time = 0.4;
+    desc.transmission.auto_shift_up_rpm = 2500.0;
+    desc.transmission.auto_shift_down_rpm = 1200.0;
+    desc.engine.idle_rpm = 900.0;
+    desc.engine.max_rpm = 2800.0;
+    desc.engine.inertia = 1.2;
+    desc.engine.braking_torque = 105.0;
+    desc.torque_curve = vec![
+        [0.0, 0.0],
+        [900.0, 560.0],
+        [1800.0, 700.0],
+        [2400.0, 595.0],
+        [2800.0, 420.0],
+    ];
+    desc.gears = vec![-5.0, 0.0, 6.0, 4.5];
+    let pente = Quat::from_rotation_x(0.5_f32.to_radians());
+    let mut world = monde();
+    dalle(&mut world, Vec3::ZERO, [200.0, 200.0], pente, 0.8);
+    let v = poser(
+        &mut world,
+        pente * Vec3::new(0.0, HAUTEUR + 0.1, 0.0),
+        pente,
+        desc,
+        TrackSteeringMode::Differential,
+        true,
+    );
+    conduire(&mut world, 0.0, 0.0);
+    // Un millième de newton-mètre aux barbotins, sans effet sur la pente, pour que le véhicule reste éveillé : un corps
+    // qui glisse à quelques centimètres par seconde s'endormirait sous le seuil de Rapier, et l'essai ne verrait rien.
+    assert_eq!(world.set_track_torques(ENGIN, &[1.0e-3, 1.0e-3]), Some(()));
+    avancer(&mut world, 2.0);
+    let avant = world.pose(v).expect("pose").translation;
+    avancer(&mut world, 5.0);
+    let apres = world.pose(v).expect("pose").translation;
+    assert!(
+        (apres - avant).length() < 0.02,
+        "il a glissé de {} m en cinq secondes sur un demi-degré de pente",
+        (apres - avant).length()
+    );
 }

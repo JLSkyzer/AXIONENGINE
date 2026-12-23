@@ -33,6 +33,18 @@ public final class Tracks {
     /** Rouleaux de retour d'une chenille, au plus (ADR-217 D6, schéma 18). */
     public static final int MAX_RETURN_ROLLERS = 8;
 
+    /** La course du tendeur, au plus, en blocs (ADR-217 D6.2, schéma 18). */
+    public static final double MAX_IDLER_TRAVEL = 2.0;
+
+    /** Le pas des maillons, au plus, en blocs. */
+    public static final double MAX_LINK_PITCH = 4.0;
+
+    /** Les distances de dessin des maillons et de la bande qui défile, au plus, en blocs. */
+    public static final double MAX_LOD_DISTANCE = 1024.0;
+
+    /** Les maillons d'une chenille, au plus : au-delà, le pas est trop fin pour la longueur de la bande. */
+    public static final int MAX_LINKS = 512;
+
     /** Échantillons entre deux galets, au plus ; 1 par défaut. */
     public static final int MAX_SAMPLES_PER_GAP = 4;
 
@@ -142,6 +154,19 @@ public final class Tracks {
                     pistes.add(scroll);
                 }
             }
+            // Les maillons : leur phase, le chemin de la bande modulo le pas, que le rendu lit en translation du node du
+            // maillon (ADR-217 D6.2). Le même chemin que la texture : le serveur le répète aux autres clients.
+            if (track.get("band") instanceof JsonObject band && text(band, "link") != null
+                    && number(band, "pitch", 0f) > 0f && taken.add(text(band, "link") + "/translation")) {
+                JsonObject phase = new JsonObject();
+                phase.addProperty("node", text(band, "link"));
+                phase.addProperty("channel", "translation");
+                phase.addProperty("axis", "z");
+                phase.addProperty("source", travel);
+                phase.addProperty("period", number(band, "pitch", 0f));
+                phase.addProperty("scale", 1.0);
+                pistes.add(phase);
+            }
             if (track.get("road_wheels") instanceof JsonArray wheels) {
                 for (JsonElement entry : wheels) {
                     if (!(entry instanceof JsonObject wheel) || text(wheel, "node") == null) {
@@ -210,6 +235,37 @@ public final class Tracks {
                     fault.accept("$.vehicle.tracks.list[" + i + "]." + roller, "champ obligatoire d'une chenille");
                 }
             }
+            checkLinks(tracks.get(i), "$.vehicle.tracks.list[" + i + "].band", fault);
+        }
+    }
+
+    /**
+     * Juge les maillons d'une bande (ADR-217 D6.2) : {@code link} et {@code pitch} vont ensemble, le maillon n'est pas
+     * le node de la bande, et la bande qui défile ne laisse pas la place à la bande fixe avant les maillons.
+     */
+    private static void checkLinks(JsonObject track, String path, BiConsumer<String, String> fault) {
+        if (!(track.get("band") instanceof JsonObject band)) {
+            return;
+        }
+        boolean link = text(band, "link") != null;
+        boolean pitch = band.get("pitch") instanceof JsonPrimitive;
+        if (link != pitch) {
+            fault.accept(path + (link ? ".pitch" : ".link"),
+                    "`link` et `pitch` vont ensemble : le maillon se pose tous les `pitch` blocs de la bande");
+        }
+        if (link && text(band, "link").equals(text(band, "node"))) {
+            fault.accept(path + ".link", "le maillon n'est pas le node de la bande, qui le remplace de loin");
+        }
+        float near = number(band, "link_distance", 0f);
+        float far = number(band, "scroll_distance", 0f);
+        if ((band.get("link_distance") instanceof JsonPrimitive || band.get("scroll_distance") instanceof JsonPrimitive)
+                && !link) {
+            fault.accept(path + (band.get("link_distance") instanceof JsonPrimitive ? ".link_distance"
+                    : ".scroll_distance"), "les distances de dessin ne servent qu'avec des maillons (`link`, `pitch`)");
+        }
+        if (near > 0f && far > 0f && near >= far) {
+            fault.accept(path + ".scroll_distance",
+                    "la bande qui défile prend la suite des maillons : `scroll_distance` dépasse `link_distance`");
         }
     }
 

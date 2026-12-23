@@ -153,6 +153,61 @@ class TracksTest {
     }
 
     @Test
+    @DisplayName("A305, schéma 18 : les maillons (band.link, pitch, distances) et la course du tendeur, et leurs refus")
+    void lesMaillons() throws DefinitionException {
+        JsonObject root = engin();
+        root.addProperty("schema", 18);
+        JsonObject bande = new JsonObject();
+        bande.addProperty("node", "chenille_g");
+        bande.addProperty("repeat", 0.657);
+        bande.addProperty("link", "maillon_g");
+        bande.addProperty("pitch", 0.2);
+        bande.addProperty("link_distance", 24);
+        bande.addProperty("scroll_distance", 64);
+        chenille(root, 0).add("band", bande);
+        chenille(root, 0).getAsJsonObject("idler").addProperty("travel", 0.12);
+        read(root);
+
+        assertEquals("$.vehicle.tracks.list[0].band.pitch", refus(r -> {
+            r.addProperty("schema", 18);
+            JsonObject b = bande.deepCopy();
+            b.remove("pitch");
+            chenille(r, 0).add("band", b);
+        }), "un maillon sans pas");
+        assertEquals("$.vehicle.tracks.list[0].band.link", refus(r -> {
+            r.addProperty("schema", 18);
+            JsonObject b = bande.deepCopy();
+            b.remove("link");
+            chenille(r, 0).add("band", b);
+        }), "un pas sans maillon");
+        assertEquals("$.vehicle.tracks.list[0].band.link", refus(r -> {
+            r.addProperty("schema", 18);
+            JsonObject b = bande.deepCopy();
+            b.addProperty("link", "chenille_g");
+            chenille(r, 0).add("band", b);
+        }), "le maillon n'est pas la bande");
+        assertEquals("$.vehicle.tracks.list[0].band.scroll_distance", refus(r -> {
+            r.addProperty("schema", 18);
+            JsonObject b = bande.deepCopy();
+            b.addProperty("scroll_distance", 10);
+            chenille(r, 0).add("band", b);
+        }), "la bande qui défile prend la suite des maillons");
+        assertEquals("$.vehicle.tracks.list[0].band.link_distance", refus(r -> {
+            r.addProperty("schema", 18);
+            JsonObject b = bande.deepCopy();
+            b.remove("link");
+            b.remove("pitch");
+            b.remove("scroll_distance");
+            chenille(r, 0).add("band", b);
+        }), "une distance de maillon sans maillon");
+        assertEquals("$.vehicle.tracks.list[0].idler.travel", refus(r -> {
+            r.addProperty("schema", 18);
+            JsonObject idler = chenille(r, 0).getAsJsonObject("idler");
+            idler.addProperty("travel", -0.1);
+        }), "une course négative");
+    }
+
+    @Test
     @DisplayName("ADR-217 : DEFN 10, drapeau TRACKS, la section après le véhicule, à la disposition du natif")
     void section() throws Exception {
         DefinitionEncoder.Encoded encoded = DefinitionEncoder.encode(read(engin()), true,

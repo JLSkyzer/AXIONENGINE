@@ -158,6 +158,17 @@ interface RenderBackend {
         }
 
         /**
+         * {@return la même assembly avec d'autres dessins, et leur apparence : les maillons d'une chenille, posés le long
+         * de son tracé (ADR-217 D6.2)}
+         *
+         * @param drawn les dessins : ceux d'avant, modifiés ou non, puis les copies
+         * @param drawLooks l'apparence de chacun
+         */
+        Assembly withDraws(List<GeometryTransfer.Draw> drawn, float[] drawLooks) {
+            return new Assembly(entity, asset, rig, drawn, palette, skin, drawLooks);
+        }
+
+        /**
          * {@return la même assembly, avec l'apparence de ses dessins (ADR-163 D3)}
          *
          * @param drawLooks l'apparence de chaque dessin, ou {@code null}

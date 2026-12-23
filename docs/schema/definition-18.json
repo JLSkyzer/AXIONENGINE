@@ -3888,6 +3888,11 @@
                         "type": "number",
                         "exclusiveMinimum": 0,
                         "maximum": 16
+                      },
+                      "travel": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 2
                       }
                     },
                     "required": [
@@ -4012,6 +4017,26 @@
                       },
                       "reverse": {
                         "type": "boolean"
+                      },
+                      "link": {
+                        "type": "string",
+                        "pattern": "^[ -~]{1,64}$",
+                        "x-axion-refers": "node"
+                      },
+                      "pitch": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 4
+                      },
+                      "link_distance": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1024
+                      },
+                      "scroll_distance": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1024
                       }
                     },
                     "required": [

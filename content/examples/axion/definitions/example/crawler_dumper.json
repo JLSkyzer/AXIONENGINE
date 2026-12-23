@@ -143,7 +143,8 @@
           },
           "idler": {
             "node": "tendeur_g",
-            "radius": 0.29
+            "radius": 0.29,
+            "travel": 0.12
           },
           "road_wheels": [
             {
@@ -194,7 +195,9 @@
           "band": {
             "node": "chenille_g",
             "repeat": 0.24608,
-            "reverse": false
+            "reverse": false,
+            "link": "maillon_g",
+            "pitch": 0.2
           }
         },
         {
@@ -205,7 +208,8 @@
           },
           "idler": {
             "node": "tendeur_d",
-            "radius": 0.29
+            "radius": 0.29,
+            "travel": 0.12
           },
           "road_wheels": [
             {
@@ -256,7 +260,9 @@
           "band": {
             "node": "chenille_d",
             "repeat": 0.24608,
-            "reverse": false
+            "reverse": false,
+            "link": "maillon_d",
+            "pitch": 0.2
           }
         }
       ]
@@ -291,6 +297,20 @@
       "command": {
         "source": "track.droite.speed",
         "scale": 0.025
+      }
+    }
+  ],
+  "sockets": [
+    {
+      "name": "attelage",
+      "accepts": [
+        "hitch",
+        "rope"
+      ],
+      "tag": "ball_50",
+      "max_force": 60000.0,
+      "hitch": {
+        "cone": 40.0
       }
     }
   ],

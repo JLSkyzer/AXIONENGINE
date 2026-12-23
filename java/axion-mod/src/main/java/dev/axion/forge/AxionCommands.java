@@ -404,6 +404,11 @@ final class AxionCommands {
                                                         .executes(context -> energyBattery(context.getSource(),
                                                                 EntityArgument.getEntity(context, "cible"),
                                                                 DoubleArgumentType.getDouble(context, "charge")))))))
+                        // ADR-217 D6 (A306) : ce que le natif rapporte de chaque chenille d'un véhicule.
+                        .then(Commands.literal("tracks")
+                                .then(Commands.argument("cible", EntityArgument.entity())
+                                        .executes(context -> tracks(context.getSource(),
+                                                EntityArgument.getEntity(context, "cible")))))
                         // ADR-176 D4 : voir et poser l'usure des pneus d'un véhicule.
                         .then(Commands.literal("wear")
                                 .then(Commands.argument("cible", EntityArgument.entity())
@@ -953,6 +958,53 @@ final class AxionCommands {
         }
         lines.add(String.format(java.util.Locale.ROOT, "  route : mouillée à %.0f %%", 100.0 * assembly.wetness()));
         return lines;
+    }
+
+    /**
+     * Les chenilles d'un véhicule, une ligne chacune (ADR-217 D6, A306) : la vitesse de la bande, son chemin, ce que le sol
+     * porte (la charge et la part des échantillons qui touchent), ses glissements, et la compression de chaque galet — de
+     * quoi lire une chenille comme {@code /axion wear} lit une roue.
+     */
+    static List<String> tracksLines(AxionEntity assembly) {
+        List<String> lines = new java.util.ArrayList<>();
+        lines.add("AXION : chenilles de " + assembly.definitionId());
+        List<String> names = assembly.trackNames();
+        if (names.isEmpty()) {
+            lines.add("  aucune chenille : la definition n'en déclare pas");
+            return lines;
+        }
+        List<dev.axion.physics.TrackReport> reports = assembly.trackReports();
+        for (int rank = 0; rank < names.size(); rank++) {
+            if (rank >= reports.size()) {
+                lines.add("  " + names.get(rank) + " : pas encore rapportée par le natif");
+                continue;
+            }
+            dev.axion.physics.TrackReport report = reports.get(rank);
+            StringBuilder wheels = new StringBuilder();
+            for (int wheel = 0; wheel < dev.axion.physics.TrackReport.MAX_ROAD_WHEELS; wheel++) {
+                float compression = report.compression(wheel);
+                if (compression != 0f || wheel < 3) {
+                    wheels.append(String.format(java.util.Locale.ROOT, "%s%.2f", wheels.length() == 0 ? "" : " ", compression));
+                }
+            }
+            lines.add(String.format(java.util.Locale.ROOT,
+                    "  %s : bande %.2f m/s, chemin %.2f m, %s (%.0f %% des échantillons), charge %.0f N, glissement %.3f"
+                            + " en long et %.3f de côté, galets %s",
+                    names.get(rank), report.speed(), report.travel(),
+                    (report.flags() & dev.axion.physics.TrackReport.ON_GROUND) != 0 ? "au sol" : "en l'air",
+                    100.0 * report.grounded(), report.load(), report.slipLong(), report.slipLat(), wheels));
+        }
+        return lines;
+    }
+
+    private static int tracks(CommandSourceStack source, Entity target) {
+        AxionEntity assembly = energyTarget(source, target);
+        if (assembly == null) {
+            return 0;
+        }
+        List<String> lines = tracksLines(assembly);
+        source.sendSuccess(() -> Component.literal(String.join("\n", lines)), false);
+        return assembly.trackNames().size();
     }
 
     private static int wear(CommandSourceStack source, Entity target) {

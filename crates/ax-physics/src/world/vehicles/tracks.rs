@@ -17,8 +17,10 @@
 //! sans terme inventé.
 
 use super::Vehicle;
+use crate::debug::ROUND_SUBDIVISIONS;
 use crate::world::PhysicsWorld;
 use ax_math::{Mat3, Quat, Vec3};
+use ax_model::dm::debug::DebugSegment;
 use ax_model::dm::scene::NONE_U16;
 use ax_model::dm::tracks::{track_report_flags, TrackReport};
 use ax_model::dm::vehicle::{
@@ -41,6 +43,13 @@ pub const MAX_SAMPLES_PER_GAP: u8 = 4;
 const RAMP_ANGLES: [f32; 2] = [std::f32::consts::FRAC_PI_6, std::f32::consts::FRAC_PI_3];
 /// Ce qu'un échantillon de rampe comprime au plus, en blocs, au-delà du rayon de sa roue : le faible débattement de D2.
 const RAMP_TRAVEL: f32 = 0.1;
+/// Le frottement de roulement qu'une chenille garde sur tout sol, quel que soit le matériau qui le porte (A307) : la
+/// résistance de la bande qui plie à chaque maillon, de ses axes et de ses galets, qu'aucun matériau de sol ne dit. Sans
+/// elle, une bande libre sur un sol qui n'en déclare pas ne perd rien : l'engin lancé par le tassement de sa pose, ou par
+/// le réveil de son conducteur, roule indéfiniment à sa vitesse résiduelle — le glissement de 0,7 mm par tick que
+/// l'essai de prédiction (T-415) a vu sur le tombereau garé. Un matériau qui déclare plus l'emporte. Valeur de départ
+/// d'ingénierie (quelques centièmes pour une chenille sur sol dur), non mesurée ici : `tests/tracks.rs` en mesure l'effet.
+pub const TRACK_ROLLING_FRICTION: f32 = 0.03;
 /// La constante de temps de la part intégrale du couple de transfert de la direction, en secondes (D4) : elle reprend en
 /// régime établi ce que le sol oppose aux bandes.
 const STEER_INTEGRAL_TIME: f32 = 0.2;
@@ -498,6 +507,82 @@ impl PhysicsWorld {
         Ok(())
     }
 
+    /// Ce que les plages `raycasts`, `wheels` et `suspension` tracent d'une chenille (ADR-217 D6, A305) : le rayon de chaque
+    /// échantillon, du sol à son ancrage jusqu'au sol touché ou au bout de sa course ; le cercle de sa roue, au sol ou à
+    /// fond de détente, dans le plan du corps (le barbotin et le tendeur y sont tracés à leur centre) ; le ressort d'un
+    /// échantillon de sol, de son ancrage au centre de sa roue. Les mêmes plages que celles des roues : une chenille se
+    /// lit comme un véhicule à roues, un cercle par appui.
+    pub(super) fn track_segments(
+        &self,
+        vehicle: &Vehicle,
+        relative: &dyn Fn(Vec3) -> [f32; 3],
+        rays: &mut Vec<DebugSegment>,
+        circles: &mut Vec<DebugSegment>,
+        springs: &mut Vec<DebugSegment>,
+    ) {
+        let Some(tracks) = vehicle.tracks.as_ref() else {
+            return;
+        };
+        for track in &tracks.tracks {
+            let Some(body) = self.inner.bodies.get(track.carrier) else {
+                continue;
+            };
+            let pose = body.position();
+            let rotation: Quat = pose.rotation;
+            let up = rotation * Vec3::Y;
+            let forward = rotation * Vec3::NEG_Z;
+            for (sample, contact) in track.samples.iter().zip(track.contacts.iter()) {
+                let center = pose.translation + rotation * sample.center;
+                let (origin, direction, length) = match sample.kind {
+                    SampleKind::Ground => (
+                        center + up * sample.anchor_height,
+                        -up,
+                        suspension::ray_length(&sample.suspension, sample.radius),
+                    ),
+                    SampleKind::Ramp => (
+                        center,
+                        rotation * sample.direction,
+                        sample.radius + RAMP_TRAVEL,
+                    ),
+                };
+                let reach = if contact.grounded {
+                    contact.point
+                } else {
+                    origin + direction * length
+                };
+                rays.push(DebugSegment {
+                    a: relative(origin),
+                    b: relative(reach),
+                });
+                let wheel = match sample.kind {
+                    SampleKind::Ground => {
+                        let wheel = if contact.grounded {
+                            contact.point + up * sample.radius
+                        } else {
+                            origin + direction * (length - sample.radius)
+                        };
+                        springs.push(DebugSegment {
+                            a: relative(origin),
+                            b: relative(wheel),
+                        });
+                        wheel
+                    }
+                    SampleKind::Ramp => center,
+                };
+                let point = |step: u32| {
+                    let angle = std::f32::consts::TAU * step as f32 / ROUND_SUBDIVISIONS as f32;
+                    wheel + (forward * angle.cos() + up * angle.sin()) * sample.radius
+                };
+                for step in 0..ROUND_SUBDIVISIONS {
+                    circles.push(DebugSegment {
+                        a: relative(point(step)),
+                        b: relative(point(step + 1)),
+                    });
+                }
+            }
+        }
+    }
+
     /// Les chenilles de chaque véhicule éveillé, pour Java (ADR-217 D6) : la vitesse de la bande, ses glissements, ce que le
     /// sol porte, et la compression de chaque galet relative à la pose du modèle, comme celle d'une roue.
     #[must_use]
@@ -818,7 +903,9 @@ impl PhysicsWorld {
                 };
                 if load > 0.0 {
                     drive.hold += brakes::rolling_torque(
-                        material.map_or(0.0, |m| m.rolling_friction),
+                        material
+                            .map_or(0.0, |m| m.rolling_friction)
+                            .max(TRACK_ROLLING_FRICTION),
                         load,
                         track.spec.sprocket.radius,
                     );

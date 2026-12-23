@@ -382,7 +382,8 @@ conducteur le prédit, les passagers reçoivent les lectures.
 ```json
 { "name": "gauche", "…": "…",
   "return_rollers": [ { "node": "rouleau_g1", "radius": 0.11 }, { "node": "rouleau_g2", "radius": 0.11 } ],
-  "band": { "node": "chenille_g", "repeat": 0.657, "reverse": true } }
+  "band": { "node": "chenille_g", "repeat": 0.657, "reverse": true,
+            "link": "maillon_g", "pitch": 0.2, "link_distance": 24, "scroll_distance": 64 } }
 ```
 
 - `band.node` est le mesh de la bande, une seule pièce, dont la **texture défile** du chemin de la bande : `repeat`
@@ -393,7 +394,27 @@ conducteur le prédit, les passagers reçoivent les lectures.
   la longueur), comme Blender le fait avec un matériau en répétition. Une texture dont les UV tiennent dans [0 ; 1]
   est rangée dans un atlas et ne défile pas.
 - `return_rollers` (un à huit) tournent avec la bande, comme le barbotin.
-- Les maillons dessinés un par un le long du tracé ne sont pas faits : la bande est une texture qui défile.
+- **Les maillons, un par un, le long du tracé** (A305, D6.2). Ajoute à `band` un node `link` — **un seul maillon**, son
+  mesh et son node, le repère posé à plat sur le milieu de la bande : **−Z le long de la bande** (l'avant du maillon),
+  **+Y vers l'extérieur de la boucle**, son origine au centre de la bande — et son `pitch`, le pas en blocs d'un
+  maillon au suivant (`link` et `pitch` vont ensemble ; le node `link` n'est pas celui de `band.node`). Le moteur
+  calcule le tracé de la bande — les tangentes aux cercles du barbotin, des galets, du tendeur et des rouleaux de
+  retour, en laissant de côté un cercle que la bande ne touche pas — et pose autant de copies du maillon qu'il en tient
+  au pas, réparties pour que la boucle compte un nombre entier de maillons. Les maillons **avancent** de `travel` le long
+  du tracé (aucune piste à écrire : le moteur lit la phase du node `link`), **suivent** la compression de chaque galet,
+  et le tendeur **recule** dans sa course `idler.travel` (en blocs, 0 sans cette clé) pour que la bande garde sa
+  longueur quand un galet monte. Trois niveaux de détail selon la distance à la caméra, en blocs :
+
+  | Distance | Ce qu'on voit | Réglage (défaut) |
+  |---|---|---|
+  | jusqu'à `link_distance` | les maillons en instances, `band.node` caché | 24 |
+  | jusqu'à `scroll_distance` | `band.node`, sa texture défile | 64 (au moins le double de `link_distance`) |
+  | au-delà | `band.node`, texture immobile | |
+
+  Rien n'est retiré : ce sont des niveaux de qualité, les mêmes données servent aux trois. Les maillons demandent que le
+  barbotin, le tendeur, les galets et les rouleaux soient tous sur le **corps racine** du véhicule ; sinon le moteur le
+  dit au journal et garde la bande à texture. Une chenille dessine 512 maillons au plus (et trois au moins) : un pas trop petit pour sa longueur
+  s'agrandit pour que la boucle en compte 512.
 - **Ce qui est posé sur la bande la suit** si tu déclares la bande comme **surface mobile sans contact au sol**
   (`moving_surfaces[]` avec `ground_contact: false`, menée par `track.<nom>.speed` ; recette et limites dans
   [Physique](../PHYSICS.md#une-bande-de-chenille-qui-porte)). Deux engins complets s'en servent : `axion:example/crawler_excavator`

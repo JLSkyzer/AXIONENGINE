@@ -10566,6 +10566,28 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code vehicle.tracks.list[].band.link} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListBand link(String value) {
+            values.put("link", Objects.requireNonNull(value, "link"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].band.link_distance} : plus de 0 ; au plus 1024.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListBand linkDistance(double value) {
+            values.put("link_distance", value);
+            return this;
+        }
+
+        /**
          * {@code vehicle.tracks.list[].band.node} : nom (node) dans le modèle.
          *
          * @param value la valeur
@@ -10573,6 +10595,17 @@ public final class DefinitionBuilder {
          */
         public VehicleTracksListBand node(String value) {
             values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].band.pitch} : plus de 0 ; au plus 4.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListBand pitch(double value) {
+            values.put("pitch", value);
             return this;
         }
 
@@ -10595,6 +10628,17 @@ public final class DefinitionBuilder {
          */
         public VehicleTracksListBand reverse(boolean value) {
             values.put("reverse", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].band.scroll_distance} : plus de 0 ; au plus 1024.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListBand scrollDistance(double value) {
+            values.put("scroll_distance", value);
             return this;
         }
     }
@@ -10628,6 +10672,17 @@ public final class DefinitionBuilder {
          */
         public VehicleTracksListIdler radius(double value) {
             values.put("radius", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.tracks.list[].idler.travel} : plus de 0 ; au plus 2.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleTracksListIdler travel(double value) {
+            values.put("travel", value);
             return this;
         }
     }

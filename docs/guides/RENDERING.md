@@ -345,6 +345,11 @@ décalent les coordonnées de texture d'un node : une bande de chenille, un tapi
   matériel fait le reste ; une texture rangée dans un atlas lirait la tuile voisine.
 - Deux dessins de décalages différents ne s'instancient pas ensemble : un par décalage. Les deux backends le font.
 - Une chenille déclarée (`band`) en pose un d'elle-même, voir [les chenilles](addons/vehicule.fr.md#les-chenilles).
+- **Les maillons d'une chenille** (`band.link`, A305) sont des dessins ajoutés à chaque image au client : le maillon
+  déclaré est copié le long du tracé de la bande (tangentes aux cercles du barbotin, des galets, du tendeur et des
+  rouleaux), avec le même maillage et la même apparence ; les copies se regroupent en une série instanciée par les deux
+  backends. Trois niveaux de détail, par la distance de la caméra à l'assembly : maillons (`link_distance`, 24 blocs par
+  défaut), bande à texture qui défile (`scroll_distance`, 64), bande à texture fixe au-delà.
 
 ## Ressources GPU
 

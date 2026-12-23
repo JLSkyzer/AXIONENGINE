@@ -459,6 +459,18 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmExemplesChenilles {
+            // ADR-217, tranche 6 (FilmDesExemplesChenilles) : le tombereau et la pelleteuse chenillés d'exemple, benne pleine et
+            // godet charge, maillons visibles : avancer, pivoter sur place, basculer la benne, tourner la tourelle.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-exemples-chenilles')
+            property 'axion.film', 'exemples-chenilles'
+            property 'axion.souris.libre', 'true'
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmCommandes {
             // ADR-216, cloture (FilmDesCommandes) : la pelleteuse, la grande roue et le convoyeur d'exemple, un item, un cochon
             // et le joueur portes par la bande.

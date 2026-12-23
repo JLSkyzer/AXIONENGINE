@@ -570,12 +570,17 @@ final class SchemaOne {
                 // ADR-217 D6, tranche 4 (schéma 18) : ce que la bande dessinée lit — les rouleaux de retour, qui tournent
                 // avec elle, et le node de la bande, dont la texture défile.
                 boolean drawn = version >= DefinitionRegistry.SCHEMA_EIGHTEEN;
+                SchemaNode idler = !drawn ? roller : obj()
+                        .req("node", refers(NameCategory.NODE))
+                        .req("radius", new Num(0, 16, true, false))
+                        .opt("travel", new Num(0, Tracks.MAX_IDLER_TRAVEL, true, false))
+                        .build();
                 ObjBuilder trackEntry = obj()
                         .req("name", declares(NameCategory.TRACK))
                         // Obligatoires tous trois, jugés par Tracks.check : le générateur du builder n'écrit un
                         // objet ou une liste d'objets que facultatif.
                         .opt("sprocket", roller)
-                        .opt("idler", roller)
+                        .opt("idler", idler)
                         .opt("road_wheels", new Arr(obj()
                                 .req("node", refers(NameCategory.NODE))
                                 .req("radius", new Num(0, 16, true, false))
@@ -594,12 +599,19 @@ final class SchemaOne {
                         .opt("samples_per_gap", new Num(0, Tracks.MAX_SAMPLES_PER_GAP, false, false))
                         .opt("driven", bool());
                 if (drawn) {
+                    // ADR-217 D6.2 (A305) : `band.link` et `band.pitch` posent des maillons en instances le long du tracé,
+                    // `idler.travel` la course du tendeur qui garde la bande tendue, `link_distance` et `scroll_distance`
+                    // les distances où les maillons laissent la place à la bande qui défile, puis à la bande fixe.
                     trackEntry.opt("return_rollers", new Arr(roller, 1, Tracks.MAX_RETURN_ROLLERS, false))
                             .opt("band", obj()
                                     .req("node", refers(NameCategory.NODE))
                                     .req("repeat", new Num(0, 64, true, false))
                                     .opt("axis", oneOf("u", "v"))
                                     .opt("reverse", bool())
+                                    .opt("link", refers(NameCategory.NODE))
+                                    .opt("pitch", new Num(0, Tracks.MAX_LINK_PITCH, true, false))
+                                    .opt("link_distance", new Num(0, Tracks.MAX_LOD_DISTANCE, true, false))
+                                    .opt("scroll_distance", new Num(0, Tracks.MAX_LOD_DISTANCE, true, false))
                                     .build());
                 }
                 vehicle.opt("tracks", obj()

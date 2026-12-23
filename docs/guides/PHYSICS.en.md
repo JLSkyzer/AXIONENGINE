@@ -474,7 +474,17 @@ under `content/examples/axion/`.
 - A load sits on a node (`loads`, [ADR-217](../decisions/ADR-217.md) D7): its mass is added to the body that carries it and
   moves its centre of mass; `load.<name>.mass` reports it.
 - The band texture's scrolling comes from `band.repeat`; the band length between two identical patterns is measured on
-  the model. Links drawn one by one are not done.
+  the model. Up close, each band is drawn as individual **links** (`band.link`, `pitch`, [the vehicle
+  guide](addons/vehicule.en.md#tracks)) that follow each road wheel's compression; further out, the scrolling texture,
+  and further still, the still band.
+- The dumper carries a **hitch** at the back (`sockets`): a tracked machine tows what you attach there, rope or hitch,
+  like a wheeled vehicle (T-1061).
+- `/axion tracks <target>` reports, per track, the band speed, its path, the ground load, the slips and each road
+  wheel's compression; the `raycasts`, `wheels` and `suspension` overlays (`/axion debug …`) draw its samples — a ray
+  per sample, a circle per bearing wheel, a spring per ground sample — like those of a wheeled vehicle.
+- **A ballast or a load presses the track down** (ADR-213 D6, ADR-217 D8): the springs' reference mass is that of the
+  empty vehicle, a ballast's water weighs through the loads' path; the ballasted machine sinks by what the load adds
+  and comes back up emptied (native test `adr217_d8_un_ballast_enfonce_la_chenille…`).
 - Checked by T-1018 (JUnit: the definitions declare themselves, each track names its band, its return rollers and its
   surface) and, in game, by T-1016 (the excavator drives, its loaded bucket presses it down, an item resting on its track
   moves with the band) and T-1017 (the bed loads and tips), `ExemplesChenillesGameTests`.

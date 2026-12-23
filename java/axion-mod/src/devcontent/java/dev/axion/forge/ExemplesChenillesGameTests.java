@@ -203,4 +203,144 @@ public final class ExemplesChenillesGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * T-1068 (A307) : posé à sa hauteur de repos et éveillé dès son premier tick, le tombereau ne bondit pas. Le monde
+     * prédit du client simule un engin que le serveur laisse dormir, et y a bondi de deux mètres avant son premier
+     * acquittement dans quatre campagnes de prédiction sur cinq (T-416 ; non résolu, voir l'ADR-217, tranche 6) : cet essai
+     * garde le monde du serveur de ce défaut, il ne s'élève pas de plus de 5 cm et ne dépasse pas 0,5 m/s sur ses 40
+     * premiers ticks.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 200, batch = "adr217_exemples")
+    public static void t1068_leTombereauPoseAuRepos_neBonditPas(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity engin = AssembliesDeTest.poser(helper, "axion:example/crawler_dumper",
+                new Vec3(8.5, DESSUS_DALLE, 8.5), IDENTITE);
+        double[] sommet = {-1e9, 0.0, 1e9};
+        double[] ticks = {0};
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(engin.hasPhysicalBounds() && engin.netState() != null, "simulé"))
+                .thenExecute(() -> {
+                    engin.drive(new DriverInput(0.0, 0.0, 0.0, 0.0, 0.0, 1));
+                    sommet[2] = engin.position().y;
+                })
+                .thenWaitUntil(() -> {
+                    sommet[0] = Math.max(sommet[0], engin.position().y);
+                    sommet[1] = Math.max(sommet[1], ForgeAxionApi.view(engin).source("vehicle.speed"));
+                    ticks[0]++;
+                    helper.assertTrue(ticks[0] >= 40, "attente");
+                })
+                .thenExecute(() -> {
+                    System.out.println(String.format(java.util.Locale.ROOT,
+                            "[T-1068] hauteur de départ %.4f, sommet %.4f, vitesse max %.3f m/s", sommet[2], sommet[0],
+                            sommet[1]));
+                    helper.assertTrue(sommet[0] - sommet[2] < 0.05, "il bondit de " + (sommet[0] - sommet[2]) + " m");
+                    helper.assertTrue(sommet[1] < 0.5, "il part à " + sommet[1] + " m/s");
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Le tombereau chenillé, conducteur assis et sans toucher à rien, ne bouge pas (T-1060, ADR-217) : l'essai à deux
+     * processus de la prédiction (T-415) lui a vu un glissement de 0,7 mm par tick au repos, aussi bien au serveur que
+     * dans le monde prédit. Trois tombereaux, chacun dans sa voie et sous une commande tenue — rien, l'embrayage
+     * débrayé, le frein à main —, restent assis ; le glissement se lit sur les derniers cent ticks.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 900, batch = "adr217_exemples")
+    public static void t1060_leTombereauAuRepos_neGlissePas(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        String[] noms = {"rien", "débrayé", "frein à main"};
+        DriverInput[] commandes = {new DriverInput(0.0, 0.0, 0.0, 0.0, 0.0, 1), new DriverInput(0.0, 0.0, 0.0, 1.0, 0.0, 1),
+                new DriverInput(0.0, 0.0, 0.0, 0.0, 1.0, 1)};
+        double[][] places = {{3.0, 8.5}, {8.0, 8.5}, {13.0, 8.5}};
+        AxionEntity[] engins = new AxionEntity[3];
+        for (int i = 0; i < 3; i++) {
+            engins[i] = AssembliesDeTest.poser(helper, "axion:example/crawler_dumper",
+                    new Vec3(places[i][0], DESSUS_DALLE + 0.3, places[i][1]), IDENTITE);
+        }
+        double[][] depart = new double[3][3];
+        double[] benne = new double[3];
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    for (AxionEntity engin : engins) {
+                        helper.assertTrue(engin.hasPhysicalBounds() && engin.netState() != null, "simulé");
+                    }
+                })
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    for (int i = 0; i < 3; i++) {
+                        engins[i].drive(commandes[i]);
+                    }
+                })
+                .thenIdle(120)
+                .thenExecute(() -> {
+                    for (int i = 0; i < 3; i++) {
+                        depart[i] = new double[] {engins[i].position().x, engins[i].position().y, engins[i].position().z};
+                        benne[i] = ForgeAxionApi.view(engins[i]).joints().view("benne").orElseThrow().position();
+                    }
+                })
+                .thenIdle(100)
+                .thenExecute(() -> {
+                    StringBuilder resume = new StringBuilder();
+                    double pire = 0.0;
+                    for (int i = 0; i < 3; i++) {
+                        Assembly vue = ForgeAxionApi.view(engins[i]);
+                        double dx = engins[i].position().x - depart[i][0];
+                        double dy = engins[i].position().y - depart[i][1];
+                        double dz = engins[i].position().z - depart[i][2];
+                        resume.append(String.format(java.util.Locale.ROOT, "%s : dz %.3f dx %.3f dy %.3f mm par tick ; bandes %.4f"
+                                + " / %.4f m/s ; vitesse %.4f ; régime %.0f ; rapport %.0f ; benne %.5f rad (vitesse %.5f, force %.1f) || ", noms[i], 10.0 * dz, 10.0 * dx,
+                                10.0 * dy, vue.source("track.gauche.speed"), vue.source("track.droite.speed"),
+                                vue.source("vehicle.speed"), vue.source("engine.rpm"), vue.source("transmission.gear"),
+                                vue.joints().view("benne").orElseThrow().position() - benne[i],
+                                vue.joints().view("benne").orElseThrow().velocity(),
+                                vue.joints().view("benne").orElseThrow().force()));
+                        pire = Math.max(pire, 10.0 * Math.hypot(dx, dz));
+                    }
+                    System.out.println("[T-1060] " + resume);
+                    java.util.List<String> lignes = AxionCommands.tracksLines(engins[0]);
+                    helper.assertTrue(lignes.size() == 3 && lignes.get(1).contains("gauche : bande")
+                                    && lignes.get(1).contains("au sol") && lignes.get(2).contains("droite : bande"),
+                            "le diagnostic des chenilles : " + lignes);
+                    helper.assertTrue(pire < 0.1, "il glisse au repos : " + resume);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Le tombereau chenillé tire un maillon à la corde (T-1061, ADR-217, ensemble : engin chenillé qui remorque) : sa corde
+     * tient à son attelage, se tend, et ce qu'il tire le suit.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 400, batch = "adr217_exemples")
+    public static void t1061_leTombereauChenilleTireUnMaillon(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity engin = AssembliesDeTest.poser(helper, "axion:example/crawler_dumper",
+                new Vec3(8.5, DESSUS_DALLE + 0.3, 8.5), IDENTITE);
+        AxionEntity maillon = AssembliesDeTest.poser(helper, "axion:test/maillon",
+                new Vec3(8.5, DESSUS_DALLE + 0.05, 13.0), IDENTITE);
+        double[] depart = new double[2];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(engin.hasPhysicalBounds() && engin.netState() != null
+                        && maillon.hasPhysicalBounds(), "les deux sont simulés"))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    var resultat = ForgeAxionApi.view(engin).attachments().attach("attelage", ForgeAxionApi.view(maillon),
+                            "avant", "rope");
+                    helper.assertTrue(resultat.status() == dev.axion.api.attach.AttachResult.Status.ATTACHED,
+                            "la corde s'accroche à l'attelage du tombereau : " + resultat);
+                    depart[0] = maillon.position().z;
+                    depart[1] = engin.position().z;
+                    engin.drive(conduite(0.5, 0.0));
+                })
+                .thenIdle(70)
+                .thenExecute(() -> {
+                    double tire = depart[0] - maillon.position().z;
+                    helper.assertTrue(ForgeAxionApi.view(engin).attachments().list().size() == 1, "la corde tient");
+                    helper.assertTrue(depart[1] - engin.position().z > 2.0, "le tombereau avance : "
+                            + (depart[1] - engin.position().z) + " blocs");
+                    helper.assertTrue(tire > 1.5, "le maillon le suit : " + tire + " blocs");
+                    engin.drive(DriverInput.NONE);
+                })
+                .thenSucceed();
+    }
 }

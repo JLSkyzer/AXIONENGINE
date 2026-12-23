@@ -2031,10 +2031,19 @@ impl PhysicsWorld {
                     }
                 }
             }
-            let anchor = vehicle
-                .wheels
-                .first()
-                .map_or(DVec3::ZERO, |state| origin.to_world(state.anchor));
+            self.track_segments(vehicle, &relative, &mut rays, &mut circles, &mut springs);
+            let anchor = vehicle.wheels.first().map_or_else(
+                || {
+                    vehicle
+                        .bodies
+                        .first()
+                        .and_then(|root| self.inner.bodies.get(*root))
+                        .map_or(DVec3::ZERO, |root| {
+                            origin.to_world(root.position().translation)
+                        })
+                },
+                |state| origin.to_world(state.anchor),
+            );
             for (bit, segments) in [
                 (overlay::RAYCASTS, rays),
                 (overlay::WHEELS, circles),

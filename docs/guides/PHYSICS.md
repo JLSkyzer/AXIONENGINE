@@ -483,7 +483,18 @@ tours entiers, des rouleaux de retour), sous `content/examples/axion/`.
 - Une charge se pose sur un node (`loads`, [ADR-217](../decisions/ADR-217.md) D7) : sa masse s'ajoute au corps qui la
   porte et déplace son centre de masse, `load.<nom>.mass` la dit.
 - Le défilement de la texture de la bande vient de `band.repeat` ; la longueur de bande entre deux motifs identiques se
-  mesure sur le modèle. Les maillons dessinés un par un ne sont pas faits.
+  mesure sur le modèle. De près, chaque bande se dessine en **maillons** un par un (`band.link`, `pitch`, [le guide
+  du véhicule](addons/vehicule.fr.md#les-chenilles)), qui épousent la compression des galets ; plus loin la texture qui
+  défile, plus loin encore la bande fixe.
+- Le tombereau porte un **attelage** à l'arrière (`sockets`) : un engin chenillé tire ce qu'on y accroche, corde ou
+  attelage, comme un véhicule à roues (T-1061).
+- `/axion tracks <cible>` dit, par chenille, la vitesse de la bande, son chemin, la charge du sol, les glissements et la
+  compression de chaque galet ; les overlays `raycasts`, `wheels` et `suspension` (`/axion debug …`) tracent ses
+  échantillons — un rayon par échantillon, un cercle par roue d'appui, un ressort par échantillon de sol — comme ceux
+  d'un véhicule à roues.
+- **Un ballast ou une charge enfonce la chenille** (ADR-213 D6, ADR-217 D8) : la masse de référence des ressorts est celle
+  du véhicule à vide, l'eau d'un ballast pèse par le chemin des charges ; l'engin ballasté descend de ce que la charge
+  ajoute et remonte vidé (essai natif `adr217_d8_un_ballast_enfonce_la_chenille…`).
 - Vérifiés par T-1018 (JUnit : les fiches se déclarent, chaque chenille nomme sa bande, ses rouleaux de retour et sa
   surface) et, en jeu, par T-1016 (la pelleteuse roule, son godet chargé l'enfonce, un item posé sur sa chenille avance
   avec la bande) et T-1017 (la benne se charge et bascule), `ExemplesChenillesGameTests`.

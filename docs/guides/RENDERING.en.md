@@ -339,6 +339,11 @@ shift a node's texture coordinates: a track band, a conveyor, a flowing liquid.
   the rest; a texture packed in an atlas would read the neighbouring tile.
 - Two draws with different shifts are not instanced together: one per shift. Both backends do it.
 - A declared track (`band`) sets one by itself, see [tracks](addons/vehicule.en.md#tracks).
+- **A track's links** (`band.link`, A305) are draws added on the client each frame: the declared link is copied along the
+  band's path (tangents between the sprocket, road wheel, idler and roller circles), with the same mesh and appearance;
+  the copies group into one instanced run in both backends. Three levels of detail, by the camera's distance to the
+  assembly: links (`link_distance`, 24 blocks by default), a band with a scrolling texture (`scroll_distance`, 64), a
+  band with a still texture beyond.
 
 ## GPU resources
 

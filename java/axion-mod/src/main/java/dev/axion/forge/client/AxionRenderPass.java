@@ -54,6 +54,7 @@ import dev.axion.render.RenderPrepCodec;
 import dev.axion.render.ShaderVariants;
 import dev.axion.render.ShaderpackProbe;
 import dev.axion.render.ShownModels;
+import dev.axion.render.TrackLinks;
 import dev.axion.seat.SeatPlacement;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -738,6 +739,7 @@ public final class AxionRenderPass {
         List<RenderBackend.Assembly> assemblies =
                 translucent ? frameAssemblies : cull(event, minecraft, assemblies(minecraft.level, true));
         if (!translucent) {
+            assemblies = withLinks(assemblies, event.getCamera().getPosition(), event.getPartialTick());
             frameAssemblies = assemblies;
             lastFrame = FrameStats.of(assemblies);
             reportFrame(assemblies);
@@ -1364,6 +1366,38 @@ public final class AxionRenderPass {
     }
 
     /**
+     * ADR-217 D6.2 : les assemblies à chenilles à maillons, chacune avec ses maillons posés le long du tracé de ses
+     * bandes, ou sa bande qui défile quand elle est loin. Les autres passent telles quelles.
+     */
+    private static List<RenderBackend.Assembly> withLinks(List<RenderBackend.Assembly> drawn, Vec3 camera,
+            float partialTick) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        if (runtime == null) {
+            return drawn;
+        }
+        double renderTick = ClientSnapshots.renderTick();
+        List<RenderBackend.Assembly> out = null;
+        for (int rank = 0; rank < drawn.size(); rank++) {
+            RenderBackend.Assembly assembly = drawn.get(rank);
+            Rig known = known(runtime, assembly.entity());
+            if (known == null || known.links() == null || assembly.asset() == null) {
+                continue;
+            }
+            ProceduralTracks.Pose pose = proceduralPose(runtime, assembly.entity(), partialTick, renderTick);
+            TrackLinks.Applied applied = known.links().apply(assembly.draws(), assembly.looks(), pose,
+                    assembly.entity().position().distanceTo(camera));
+            if (applied == null) {
+                continue;
+            }
+            if (out == null) {
+                out = new ArrayList<>(drawn);
+            }
+            out.set(rank, assembly.withDraws(applied.draws(), applied.looks()));
+        }
+        return out == null ? drawn : out;
+    }
+
+    /**
      * Remet aux canaux des mods les valeurs de leurs pistes, pour les assemblies dessinées à cette image (ADR-190 D2) :
      * le node à sa place dans la pose courante de son corps. La trame relue à la même heure n'avance pas les roues une
      * seconde fois.
@@ -1522,10 +1556,13 @@ public final class AxionRenderPass {
             ProceduralTracks tracks = ProceduralTracks.of(definition.root(), AssemblyBodies.names(nodes),
                     note -> LOGGER.warn("AXION : {} — {}", key, note));
             LayerWeights weights = LayerWeights.of(definition.root(), note -> LOGGER.warn("AXION : {} — {}", key, note));
+            dev.axion.asset.DefinitionCompiler.Summary compiled = runtime.compiledDefinition(key).orElse(null);
+            TrackLinks links = compiled == null ? null : TrackLinks.of(definition.root(),
+                    AssemblyBodies.names(nodes), compiled.anatomy(), note -> LOGGER.warn("AXION : {} — {}", key, note));
             known = new Rig(source, rootNode < 0 ? null : new BodyRig(nodes, rootNode), tracks, weights,
                     NodeLooks.parents(nodes), DetailNodes.of(definition.root(), AssemblyBodies.names(nodes)),
                     DefinitionRender.of(definition.root()),
-                    dev.axion.render.WaterMaskNodes.of(definition.root(), AssemblyBodies.names(nodes)));
+                    dev.axion.render.WaterMaskNodes.of(definition.root(), AssemblyBodies.names(nodes)), links);
             RIGS.put(key, known);
         }
         return known;
@@ -1537,7 +1574,7 @@ public final class AxionRenderPass {
      * biais de dessin (R-1785), et le conteneur compilé dont ils viennent.
      */
     private record Rig(AssetRegistry.Published source, BodyRig rig, ProceduralTracks tracks, LayerWeights weights,
-            int[] parents, boolean[] details, DefinitionRender render, boolean[] waterMask) {}
+            int[] parents, boolean[] details, DefinitionRender render, boolean[] waterMask, TrackLinks links) {}
 
     /**
      * Rechargement des ressources du client (R-752) : maillages, textures et ressources GPU du backend

@@ -32,6 +32,19 @@ Definition of Done (PARTIE 37.3).
   `F5`). Guides « occupants » et « caméras » (FR et EN). Film `runFilmBoucle` : un avion fait une boucle complète, le
   joueur à bord, jugé à chaque image. Limite connue : un occupant debout, vu d'un autre client, tourne sur lui-même au
   passage d'un pôle de boucle (ADR-209 « Clôture »).
+- Les chenilles se voient, se mesurent et tiennent au repos (ADR-217 tranche 6, amendements A305 à A307, R-1103) : les
+  maillons (`band.link`, `band.pitch`) sont dessinés en instances le long du tracé de la bande, les galets le déforment
+  par leur compression et le tendeur recule dans sa course (`idler.travel`) pour garder la longueur ; deux distances
+  (`band.link_distance`, `band.scroll_distance`) remplacent les maillons par la bande à texture qui défile puis par la
+  bande fixe, sans rien retirer ; `/axion tracks` dit chaque chenille et l'overlay `wheels` trace leurs rayons, galets et
+  ressorts ; le tombereau d'exemple porte des maillons et un socket d'attelage, et remorque un maillon d'essai (T-1061) ;
+  un ballast d'un engin chenillé enfonce la chenille sans changer sa raideur (T-1066). **Défaut corrigé** : une chenille
+  n'avait aucune résistance au roulement sur un sol qui n'en déclare pas (matériau par défaut), si bien qu'un tombereau
+  « garé » glissait de 0,18 mm par tick, dans le monde du serveur comme dans le monde prédit ; elle a désormais un
+  plancher de 0,03 (`TRACK_ROLLING_FRICTION`, valeur d'ingénierie non mesurée) : 0,183 puis 0,000 mm par tick au même
+  GameTest (T-1060), et un engin sur une pente d'un demi-degré, boîte au point mort, ne glisse plus (1,73 m en 5 s
+  sans le plancher, T-1067). `EssaiPrediction` jugeait un engin à chenilles comme un engin à propulseurs, ce qui rendait
+  T-415 impossible sur le tombereau : il réussit désormais aux six passes à deux processus, T-416 à cinq sur six (le monde prédit bondit au départ à une passe, non résolu, ADR-217 tranche 6). Guides FR et EN (`vehicule`, `PHYSICS`, `RENDERING`).
 - Clôture du chantier de l'air (ADR-214, tranche 9, CAP-17, CAP-63, CAP-83, CAP-89 à CAP-93, CAP-95, CAP-96, CAP-98) : vols
   d'essai d'un avion léger, d'un avion de 20 t et d'un hélicoptère léger, qui décollent, volent et se posent ; coûts
   mesurés par l'exemple `charge_air` (six surfaces, sillage) ; grille D7 relevée axe par axe ; guide « Faire voler un
