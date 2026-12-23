@@ -733,8 +733,69 @@ engine, not through its collider.
 **What players see.** The engine computes each leg's pose, hip to foot, and hands it to every player's renderer: do not
 put an animation on the nodes of a chain.
 
-**Not yet.** Sources, parameters, `VehicleView.legs()`, a step set by a controller, side-stepping from a seat axis,
-walking energy and saving the legs' state come later.
+**Commanding it (schema 18).** By default the driver leads the walker. `vehicle.legs.command` gives a **source** the
+job of commanding a quantity, which makes it walk without a driver (a walker led by a variable, a clock or a controller)
+or gives it what a driver does not have: a side step, a height.
+
+```json
+"schema": 18,
+"vehicle": {
+  "legs": {
+    "list": [ ... ], "gaits": [ ... ], "support": { ... },
+    "command": {
+      "forward": { "source": "var.advance" },
+      "turn":    { "source": "vehicle.steer", "scale": 1.0 },
+      "strafe":  { "source": "var.side" },
+      "height":  { "source": "var.height" },
+      "gait":    { "source": "var.gait" }
+    }
+  }
+}
+```
+
+| `command.<quantity>` | What it commands |
+|---|---|
+| `forward` | advance, −1 to 1: it replaces the driver's throttle minus brake; without `forward` the driver advances it |
+| `turn` | turn, −1 to 1, positive to the right: it replaces steering; without `turn` the driver turns it |
+| `strafe` | the side step, −1 (left) to 1 (right) |
+| `height` | the body height, −1 to 1, over `±height_range` around the rest height |
+| `gait` | the **rank** of the gait (0 is the first of `gaits`); out of range, the engine chooses |
+
+Each link is `{ "source", "scale", "offset" }` (value = source × `scale` + `offset`, clamped to [−1, 1]), like the
+command of a joint or a moving surface. A variable you read must be replicated (`replicate` other than `none`), and a
+per-seat variable is named with its seat (`var.side.pilot`): the client that predicts the walker must compute the same
+command. A source that cannot be read or is not finite keeps the previous tick's value, and the log says so once.
+
+**Tuning.** More optional keys of `vehicle.legs`:
+
+| Key | What it is |
+|---|---|
+| `attitude` | `level` (the default: balance keeps the body upright) or `slope` (it follows the slope under the feet, up to 60% of `balance.fall_angle`) |
+| `get_up` | true: fallen and still for one second, the walker stands up by itself |
+| `height_range` | the range of the height, in meters (0: the body neither rises nor lowers) |
+| `max_force` | the most a foot exerts, support and thrust, in newtons (0: unbounded); tunable per instance, parameter `legs.max_force` |
+| `speed_scale` | a factor on the speed the advance asks for (1 by default); parameter `legs.speed_scale` |
+| `store`, `consumption` | the walking energy, together: the reserve (`energy`) that walking drains, and the speed-load → units-per-hour curve. Empty, the walker stands and no longer advances; once the reserve returns, it walks on |
+
+`balance.assist` and `balance.max_torque` also tune a walker's balance, per instance.
+
+**What you read.** The sources `leg.<leg>.on_ground` (the foot is down: 1, or 0) and `leg.<leg>.phase` (0 to 1 in the
+cycle), `legs.gait` (the rank of the held gait, −1 without) and `legs.speed` (the ground speed, in m/s) feed a procedural
+track, a sound, a HUD or a command. A passenger gets them from the server; the client that predicts the walker reads them
+from its predicted world. In code, `VehicleView.legs()` returns a `LegsView` (the gait by name, the speed, and for each
+leg its contact and phase).
+
+**Leading them from code.** A `VehicleController` can, for one tick, **set a foot** —
+`ControllerOutput.foot("av_g", point)`, in world coordinates: the walker puts that foot there instead of placing it by its
+gait, to climb a ladder or dance — and **set a gait** — `ControllerOutput.gait("trot")`. Both last one tick; the
+controller sets them again as long as it wants them. A leg or gait name the vehicle does not have throws an
+`IllegalArgumentException` that lists what it has. A mod registers a `LegListener` with
+`ContentRegistrar.registerLegListener`: `footDown(assembly, leg, point, block)` and `footUp(assembly, leg, point)`, on the
+server, at every contact change — the sound of a step, dust, a track.
+
+**Saving.** The saved world keeps the legs' state (gait, phase, planted or swinging feet, set steps) with the body's:
+read back, the walker resumes where it was, without a jump. It is read back by leg **rank**: a state with a different
+number of legs than the reloaded definition is discarded, and the walker restarts at rest, feet under its hips.
 
 **Together.** Wheels, tracks, rails and legs are accepted together on one vehicle; a
 definition that declares none of them does not change.

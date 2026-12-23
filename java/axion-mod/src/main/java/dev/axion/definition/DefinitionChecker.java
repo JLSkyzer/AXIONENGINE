@@ -155,6 +155,7 @@ final class DefinitionChecker {
             Envelopes.check(root, checker::invalid);
             SeatGates.check(root, checker::invalid);
             MovingSurfaces.check(root, checker::invalid);
+            LegCommands.check(root, checker::invalid);
         }
         return List.copyOf(checker.issues);
     }

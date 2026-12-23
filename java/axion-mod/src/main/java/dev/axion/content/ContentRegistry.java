@@ -89,6 +89,7 @@ public final class ContentRegistry {
     /** Les écouteurs des sièges et des interactions (ADR-174 D1), avec leur mod, dans l'ordre d'enregistrement. */
     private final List<ListenerEntry<dev.axion.api.assembly.SeatListener>> seatListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.CarryListener>> carryListeners = new ArrayList<>();
+    private final List<ListenerEntry<dev.axion.api.vehicle.LegListener>> legListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> assemblyListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.ContactListener>> contactListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.vehicle.RailListener>> railListeners = new ArrayList<>();
@@ -129,7 +130,12 @@ public final class ContentRegistry {
         return List.copyOf(seatListeners);
     }
 
-    /** {@return les écouteurs de ce qui est porté, dans l'ordre} */
+    /** {@return les écouteurs des pieds d'un marcheur, dans l'ordre (ADR-219 D9)} */
+    public List<ListenerEntry<dev.axion.api.vehicle.LegListener>> legListeners() {
+        return List.copyOf(legListeners);
+    }
+
+    /** {@return les écouteurs de ce que les assemblies portent, dans l'ordre} */
     public List<ListenerEntry<dev.axion.api.assembly.CarryListener>> carryListeners() {
         return List.copyOf(carryListeners);
     }
@@ -529,6 +535,12 @@ public final class ContentRegistry {
         public void registerSeatListener(dev.axion.api.assembly.SeatListener listener) {
             ensureOpen();
             seatListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
+        }
+
+        @Override
+        public void registerLegListener(dev.axion.api.vehicle.LegListener listener) {
+            ensureOpen();
+            legListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
         }
 
         @Override

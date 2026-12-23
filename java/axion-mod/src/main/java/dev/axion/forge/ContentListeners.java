@@ -45,6 +45,22 @@ final class ContentListeners {
         disabled.clear();
     }
 
+    private static volatile List<ListenerEntry<dev.axion.api.vehicle.LegListener>> walkers = List.of();
+
+    /**
+     * Publie les écouteurs des pieds d'un marcheur (ADR-219 D9).
+     *
+     * @param legListeners les écouteurs, dans l'ordre
+     */
+    static synchronized void publishLegs(List<ListenerEntry<dev.axion.api.vehicle.LegListener>> legListeners) {
+        walkers = List.copyOf(legListeners);
+    }
+
+    /** {@return les écouteurs des pieds d'un marcheur actifs} */
+    static List<ListenerEntry<dev.axion.api.vehicle.LegListener>> legListeners() {
+        return walkers;
+    }
+
     private static volatile List<ListenerEntry<dev.axion.api.assembly.CarryListener>> carriers = List.of();
 
     /**

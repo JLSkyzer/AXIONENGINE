@@ -106,4 +106,31 @@ public interface ControllerOutput {
     default void joint(String name, dev.axion.api.assembly.JointCommand command) {
         throw new UnsupportedOperationException("joint : cette sortie ne commande pas les joints");
     }
+
+    /**
+     * Impose, pour ce tick, le point où le pied d'une patte se pose (ADR-219 D9, CAP-64) : le marcheur met ce pied-là
+     * exactement là, au lieu de le placer par son allure, et le dit au journal s'il ne l'atteint pas. Tenu un tick, puis
+     * oublié, comme {@link #wheelTorque} : le contrôleur le repose à chaque tick tant qu'il le veut. Prédit : le client qui
+     * conduit le marcheur la pose aussi dans son monde prédit. Les demandes de plusieurs contrôleurs sur une même patte se
+     * remplacent, la dernière l'emportant.
+     *
+     * @param leg le nom de la patte dans {@code vehicle.legs.list}
+     * @param point le point, en blocs, dans le monde
+     * @throws IllegalArgumentException si le véhicule n'a pas cette patte (le message cite ce qu'il a), ou si une
+     *     composante n'est pas finie
+     */
+    default void foot(String leg, net.minecraft.world.phys.Vec3 point) {
+        throw new UnsupportedOperationException("foot : cette sortie ne place pas les pieds");
+    }
+
+    /**
+     * Impose, pour ce tick, l'allure du marcheur (ADR-219 D9, CAP-64) : elle l'emporte sur la source
+     * {@code legs.command.gait} et sur le choix du moteur ; tenue un tick, puis oubliée.
+     *
+     * @param name le nom de l'allure dans {@code vehicle.legs.gaits}
+     * @throws IllegalArgumentException si le véhicule n'a pas cette allure (le message cite ce qu'il a)
+     */
+    default void gait(String name) {
+        throw new UnsupportedOperationException("gait : cette sortie ne choisit pas l'allure");
+    }
 }

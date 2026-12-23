@@ -71,6 +71,12 @@ public final class LegTrack {
                 (float) ((renderTick - before.tick()) / (after.tick() - before.tick())));
     }
 
+    /** {@return les pattes de la pose la plus récente reçue ; vide avant la première} */
+    public List<LegsMessage.Leg> latest() {
+        Sample last = samples.peekLast();
+        return last == null ? List.of() : last.legs();
+    }
+
     /**
      * {@return les pattes de {@code to}, leurs points liés à ceux de {@code from} à la fraction donnée} Une patte que
      * {@code from} n'a pas, ou dont la chaîne a changé, est prise telle quelle.

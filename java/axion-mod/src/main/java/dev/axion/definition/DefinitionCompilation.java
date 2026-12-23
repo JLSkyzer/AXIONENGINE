@@ -354,6 +354,9 @@ public final class DefinitionCompilation {
             for (String warning : seating.warnings()) {
                 journal.add("AXION : definition " + definition.id() + " : " + warning);
             }
+            for (String warning : LegCommands.warnings(definition.root())) {
+                journal.add("AXION : definition " + definition.id() + " : " + warning);
+            }
         } else if (result.refused()) {
             refuse(definition, "E-" + (-result.code()), encoded.locate(result.reference()), result.message());
         } else {

@@ -128,6 +128,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** Les commandes des contrôleurs pour ce tick, par nom de joint (serveur) ; vide sans contrôleur. */
     private Map<String, JointCommand> controllerJoints = Map.of();
+    /** Ce que les contrôleurs ont demandé des pattes à ce tick : valable un tick (serveur, ADR-219 D9). */
+    private dev.axion.definition.LegCommands.Orders controllerLegs = dev.axion.definition.LegCommands.Orders.NONE;
+    private dev.axion.definition.LegCommands.Spec legSpec = dev.axion.definition.LegCommands.Spec.NONE;
+    private Definition legSpecDefinition;
 
     /** La consigne que chaque moteur commandé applique, par rang de joint (serveur, ADR-216 D4). */
     private Map<Integer, dev.axion.render.Motion.Setpoint> jointSetpoints = Map.of();
@@ -767,6 +771,60 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             surfaceTravelTick = Long.MIN_VALUE;
         }
         return declaredSurfaces;
+    }
+
+    /**
+     * {@return ce que la definition lit pour commander les pattes d'un marcheur, et leurs noms (ADR-219 D3, D9) ;
+     * {@link dev.axion.definition.LegCommands.Spec#NONE} sans}
+     */
+    public dev.axion.definition.LegCommands.Spec legSpec() {
+        Definition definition = document();
+        if (definition != legSpecDefinition) {
+            legSpecDefinition = definition;
+            legSpec = definition == null ? dev.axion.definition.LegCommands.Spec.NONE
+                    : dev.axion.definition.LegCommands.of(definition.root());
+        }
+        return legSpec;
+    }
+
+    /** Ce que les contrôleurs demandent des pattes à ce tick (serveur) : un tick, puis rien. */
+    void controllerLegs(dev.axion.definition.LegCommands.Orders orders) {
+        controllerLegs = orders;
+    }
+
+    /**
+     * {@return la commande des pattes à ce tick (ADR-219 D3, D9)} Les demandes des contrôleurs du tick, puis les sources
+     * de la definition : voir {@link dev.axion.definition.LegCommands#command}. Au serveur comme chez le client qui prédit
+     * ce marcheur.
+     *
+     * @param previous la commande que le monde a reçue en dernier ; {@code null} : le repos
+     * @param orders ce que les contrôleurs ont demandé
+     * @param sources lit les sources du marcheur, à la première lecture
+     * @param ignored reçoit le nom de chaque source illisible
+     */
+    public dev.axion.definition.LegCommands.Command legCommand(dev.axion.definition.LegCommands.Command previous,
+            dev.axion.definition.LegCommands.Orders orders,
+            java.util.function.Supplier<java.util.function.ToDoubleFunction<String>> sources,
+            java.util.function.Consumer<String> ignored) {
+        return dev.axion.definition.LegCommands.command(legSpec(), previous, orders, sources, ignored);
+    }
+
+    /** {@return la commande des pattes à ce tick, au serveur : contrôleurs de ce tick et sources} */
+    dev.axion.definition.LegCommands.Command serverLegCommand(dev.axion.definition.LegCommands.Command previous,
+            java.util.function.Consumer<String> ignored) {
+        AuthoritativeThread.require();
+        return legCommand(previous, controllerLegs, this::sources, ignored);
+    }
+
+    /**
+     * {@return les pattes que ce côté connaît, du dernier pas (ADR-219 D9)} Au serveur, celles que le natif a posées ; au
+     * client, celles du monde prédit pour le véhicule qu'il prédit, sinon celles du serveur.
+     */
+    public List<dev.axion.net.LegsMessage.Leg> currentLegs() {
+        if (!level().isClientSide()) {
+            return legStates;
+        }
+        return predicted != null && predicted.started() && !predictedLegs.isEmpty() ? predictedLegs : legTrack.latest();
     }
 
     /**
@@ -3400,7 +3458,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 : driver.input().toApi();
         return new dev.axion.entity.VehicleSnapshot(speed, vehicleReport == null ? 0.0 : vehicleReport.rpm(),
                 vehicleReport == null ? 0 : vehicleReport.gear(), input, wheels, wetness, variableNames, variableValues,
-                table.tuning().names(), parameterValues).withSources(sources());
+                table.tuning().names(), parameterValues).withSources(sources())
+                .withLegs(legSpec().legs(), legSpec().gaits());
     }
 
     /**
@@ -3471,7 +3530,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                         .withBogies(bogieReports())
                         .withSurfaces(surfaceReports())
                         .withEnvelopes(envelopeReports())
-                        .withMovingSurfaces(movingSurfaceReadings())),
+                        .withMovingSurfaces(movingSurfaceReadings())
+                        .withLegStates(currentLegs(), legSpec().legs().size())),
                         java.util.Map.of())
                 .withGazes(gazes());
     }
@@ -3520,6 +3580,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             }
         }
         controllerJoints = outcome.joints();
+        controllerLegs = outcome.legs();
         dev.axion.entity.AssemblyParameters table = parameters();
         List<String> lines = new ArrayList<>(table == null ? List.of() : table.control(outcome.modifiers()));
         AssemblyVariables held = outcome.writes().isEmpty() ? null : variables();
@@ -7229,7 +7290,77 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     void setLegStates(List<dev.axion.net.LegsMessage.Leg> legs) {
         AuthoritativeThread.require();
+        List<dev.axion.net.LegsMessage.Leg> before = legStates;
         legStates = List.copyOf(legs);
+        tellFeet(before, legStates);
+    }
+
+    /**
+     * Dit aux écouteurs les pieds qui se posent et se lèvent d'un tick à l'autre (ADR-219 D9). Un marcheur qui vient de
+     * se réveiller n'a pas de tick d'avant : ses pieds posés ne comptent pas comme des pas.
+     */
+    private void tellFeet(List<dev.axion.net.LegsMessage.Leg> before, List<dev.axion.net.LegsMessage.Leg> after) {
+        var listeners = ContentListeners.legListeners();
+        if (listeners.isEmpty() || before.isEmpty() || isRemoved()) {
+            return;
+        }
+        List<String> names = legSpec().legs();
+        for (dev.axion.net.LegsMessage.Leg leg : after) {
+            if (leg.index() >= names.size() || names.get(leg.index()) == null) {
+                continue;
+            }
+            boolean was = false;
+            for (dev.axion.net.LegsMessage.Leg old : before) {
+                if (old.index() == leg.index()) {
+                    was = (old.flags() & dev.axion.physics.LegReport.ON_GROUND) != 0;
+                }
+            }
+            boolean is = (leg.flags() & dev.axion.physics.LegReport.ON_GROUND) != 0;
+            if (was == is) {
+                continue;
+            }
+            net.minecraft.world.phys.Vec3 foot = legFootWorld(leg);
+            if (foot == null) {
+                continue;
+            }
+            String name = names.get(leg.index());
+            java.util.UUID id = getUUID();
+            if (is) {
+                net.minecraft.core.BlockPos ground = net.minecraft.core.BlockPos.containing(foot.x, foot.y - 0.05, foot.z);
+                ContentListeners.notify(listeners, listener -> listener.footDown(id, name, foot, ground),
+                        "un pied qui se pose");
+            } else {
+                ContentListeners.notify(listeners, listener -> listener.footUp(id, name, foot), "un pied qui se lève");
+            }
+        }
+    }
+
+    /**
+     * {@return le point du pied d'une patte dans le monde, ou {@code null} si ce côté ne sait pas où est le corps qui la
+     * porte} Le dernier point de sa chaîne, au repère du corps porteur, posé à la pose de ce corps.
+     */
+    private net.minecraft.world.phys.Vec3 legFootWorld(dev.axion.net.LegsMessage.Leg leg) {
+        dev.axion.definition.HeldDefinition tenue = held();
+        List<dev.axion.render.LegPoses.Chain> chains = legChains();
+        if (tenue == null || tenue.summary() == null || leg.index() >= chains.size() || chains.get(leg.index()) == null) {
+            return null;
+        }
+        dev.axion.render.LegPoses.Chain chain = chains.get(leg.index());
+        float[] points = leg.points();
+        int last = chain.nodes().length - 1;
+        if (points.length < (last + 1) * 3) {
+            return null;
+        }
+        int body = tenue.summary().anatomy().body(chain.nodes()[last]);
+        List<SeatPlacement.BodyPose> poses = bodyPoses(tenue.summary());
+        if (body < 0 || body >= poses.size() || poses.get(body) == null) {
+            return null;
+        }
+        SeatPlacement.BodyPose pose = poses.get(body);
+        float[] q = pose.rotation();
+        org.joml.Vector3f at = new org.joml.Vector3f(points[last * 3], points[last * 3 + 1], points[last * 3 + 2])
+                .rotate(new Quaternionf(q[0], q[1], q[2], q[3]));
+        return new net.minecraft.world.phys.Vec3(pose.x() + at.x, pose.y() + at.y, pose.z() + at.z);
     }
 
     /** {@return les pattes du dernier tick où le marcheur était éveillé (serveur), vide sans (ADR-219 D8)} */

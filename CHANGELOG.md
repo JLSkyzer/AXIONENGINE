@@ -10,14 +10,21 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Les pattes d'un marcheur se déclarent, se commandent, se lisent et s'écoutent (ADR-219 tranche 7, amendement A231,
+  R-1126) : au schéma 18, `vehicle.legs` accepte `attitude`, `get_up`, `height_range`, `max_force`, `speed_scale`,
+  `store`, `consumption` et `command` (une source par grandeur : avance, virage, pas de côté, hauteur, allure) ; les
+  sources `leg.<patte>.on_ground`, `leg.<patte>.phase`, `legs.gait` et `legs.speed` se lisent dans une piste, et
+  `VehicleView.legs()` rend `LegsView`. Un contrôleur impose un pied ou une allure (`ControllerOutput.foot`, `.gait`), un
+  mod écoute les pieds qui se posent et se lèvent (`LegListener`), le client qui prédit calcule la même commande. Un
+  bipède sans `balance` et une piste ou une animation sur une chaîne de patte sont signalés.
+
 - Un marcheur reçoit une commande (ADR-219 tranche 6, amendement A230, R-1125) : l'avance et le virage prennent la
   place de ceux du conducteur, le pas de côté et la hauteur du corps s'y ajoutent, une allure peut être imposée, et
   un pied peut l'être, au point d'un monde en `f64`. S'y ajoutent l'énergie de la marche (réserve vide : il se tient
   sans avancer), l'assiette selon la pente (le plan des pieds) et le relèvement d'un marcheur couché (`get_up`), la
   force et la vitesse réglables (`legs.max_force`, `legs.speed_scale`) et l'équilibre réglable (`balance.assist`,
   `balance.max_torque`). Formats : ABI 68, `DEFN` 12, `SIM_OUT` 19, bloc d'état natif 13, opcode `SET_LEG_COMMAND` (91),
-  protocole `AXION-36` (le message des pattes porte la phase et l'allure). Les clés de la definition et l'API suivent
-  à la tranche 7.
+  protocole `AXION-36` (le message des pattes porte la phase et l'allure).
 
 ### Corrige
 

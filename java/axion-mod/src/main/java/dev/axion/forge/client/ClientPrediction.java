@@ -127,6 +127,11 @@ public final class ClientPrediction {
     private static final dev.axion.physics.PropellerSync propellers = new dev.axion.physics.PropellerSync();
     /** Les commandes des surfaces mobiles que le monde prédit a reçues, par handle (ADR-216 D6). */
     private static final dev.axion.physics.SurfaceSync surfaceCommands = new dev.axion.physics.SurfaceSync();
+    /** La commande des pattes que le monde prédit a reçue de chaque marcheur (ADR-219 D9). */
+    private static final dev.axion.physics.LegSync legCommands = new dev.axion.physics.LegSync();
+    /** Ce que les contrôleurs du véhicule ont demandé des pattes à ce pas (ADR-219 D9). */
+    private static dev.axion.definition.LegCommands.Orders controllerLegs =
+            dev.axion.definition.LegCommands.Orders.NONE;
     /** Les consignes des moteurs de joint que le monde prédit a reçues, par handle (ADR-216 D3). */
     private static final dev.axion.physics.MotorSync motors = new dev.axion.physics.MotorSync();
     /** Les commandes des contrôleurs du véhicule prédit pour ce tick, par nom de joint (ADR-216 D2). */
@@ -310,6 +315,8 @@ public final class ClientPrediction {
             // ADR-216 D3 : la consigne des moteurs de joint, calculée comme au serveur après les contrôleurs et les
             // paramètres de ce pas ; seules celles qui changent partent.
             around.merge(jointMotors(driven));
+            // ADR-219 D9 : la commande des pattes, calculée comme au serveur après les contrôleurs de ce pas.
+            around.merge(legCommands(driven));
             // Les proxies au tick du serveur où s'applique l'entrée de ce pas, rejeu compris.
             long stepTick = loop.serverTickOf(sequence);
             if (stepTick >= 0) {
@@ -422,6 +429,7 @@ public final class ClientPrediction {
             torquesUnknown = true;
             motors.invalidate();
             surfaceCommands.invalidate();
+            legCommands.invalidate();
             surfaces.restore(sequence);
             if (variables != null) {
                 variables.restore(sequence);
@@ -595,6 +603,7 @@ public final class ClientPrediction {
                 propellers.forget(id);
                 motors.forget(id);
                 surfaceCommands.forget(id);
+                legCommands.forget(id);
             }
             LOGGER.info("AXION : prédiction : entité {} refaite sur {}", id, definition.id());
         }
@@ -620,6 +629,7 @@ public final class ClientPrediction {
         propellers.forget(world.handle());
         motors.forget(world.handle());
         surfaceCommands.forget(world.handle());
+        legCommands.forget(world.handle());
         stateBefore = null;
         resultBefore = null;
         settled = null;
@@ -975,6 +985,7 @@ public final class ClientPrediction {
                 propellers.forget(gone);
                 motors.forget(gone);
                 surfaceCommands.forget(gone);
+                legCommands.forget(gone);
                 leaving.add(gone);
             }
         }
@@ -1145,6 +1156,8 @@ public final class ClientPrediction {
         propellers.clear();
         motors.clear();
         surfaceCommands.clear();
+        legCommands.clear();
+        controllerLegs = dev.axion.definition.LegCommands.Orders.NONE;
         controllerJoints = java.util.Map.of();
         builds.clear();
         notProxies.clear();
@@ -1288,7 +1301,8 @@ public final class ClientPrediction {
                         vehicle.predictedParameters(values)))
                 .withMotion(() -> vehicle.withWater(predictedMotion().withEnvironment(vehicle.environmentHere(),
                         stepServerTick).withLoads(vehicle.announcedLoadMasses())
-                        .withMovingSurfaces(vehicle.movingSurfaceReadings())),
+                        .withMovingSurfaces(vehicle.movingSurfaceReadings())
+                        .withLegStates(vehicle.currentLegs(), vehicle.legSpec().legs().size())),
                         resultBefore != null ? java.util.Map.of() : vehicle.receivedReadings());
     }
 
@@ -1331,6 +1345,7 @@ public final class ClientPrediction {
     private static SimCommandStream control(VehicleInput input) {
         SimCommandStream out = new SimCommandStream();
         controllerJoints = java.util.Map.of();
+        controllerLegs = dev.axion.definition.LegCommands.Orders.NONE;
         double[] values = tickVariables();
         dev.axion.entity.AssemblyParameters table = vehicle.predictedParameters(values);
         if (table == null) {
@@ -1350,8 +1365,9 @@ public final class ClientPrediction {
         view = view.withSources(vehicle.sources(() -> predictedFrame(seen, values, input)));
         vehicle.predictView(view);
         dev.axion.entity.ControllerRunner.Outcome outcome =
-                control.run(attached, view, vehicle.declaredBodyNames(), vehicle.jointTable());
+                control.run(attached, view, vehicle.declaredBodyNames(), vehicle.jointTable(), vehicle.legSpec());
         controllerJoints = outcome.joints();
+        controllerLegs = outcome.legs();
         if (variables != null) {
             for (dev.axion.entity.ControllerRunner.Write write : outcome.writes()) {
                 int index = variables.variables().declared().indexOf(write.variable());
@@ -1444,6 +1460,34 @@ public final class ClientPrediction {
         return out;
     }
 
+    /**
+     * {@return l'envoi au monde prédit de la commande des pattes de ce pas, si elle a changé (ADR-219 D9) ; vide sinon} La
+     * règle du serveur : pour le véhicule, les demandes de ses contrôleurs et ses sources prédites ; pour chaque autre
+     * assembly de l'ensemble, ses sources telles que le client les connaît — ses contrôleurs ne se prédisent pas.
+     */
+    private static SimCommandStream legCommands(VehicleInput input) {
+        SimCommandStream out = new SimCommandStream();
+        if (vehicle.legSpec().declared()) {
+            double[] values = tickVariables();
+            legCommands.send(out, world.handle(), PredictedWorld.GENERATION,
+                    vehicle.legCommand(legCommands.last(world.handle()), controllerLegs, () -> {
+                        dev.axion.entity.AssemblyParameters table = vehicle.predictedParameters(values);
+                        dev.axion.entity.VehicleSnapshot view = table == null ? null : predictedView(values, table, input);
+                        return view == null ? name -> Double.NaN
+                                : vehicle.sources(() -> predictedFrame(view, values, input));
+                    }, source -> { }));
+        }
+        members.forEach((id, member) -> {
+            AxionEntity entity = member.entity();
+            if (entity.legSpec().declared()) {
+                legCommands.send(out, id, PredictedWorld.GENERATION, entity.legCommand(legCommands.last(id),
+                        dev.axion.definition.LegCommands.Orders.NONE,
+                        () -> entity.sources(() -> memberFrame(id, entity, member.rootNode())), source -> { }));
+            }
+        });
+        return out;
+    }
+
     private static void jointMotors(SimCommandStream out, int handle, AxionEntity assembly,
             dev.axion.entity.AssemblyParameters table,
             java.util.Map<String, dev.axion.api.assembly.JointCommand> controllers,
@@ -1480,7 +1524,8 @@ public final class ClientPrediction {
                 .withMotion(() -> memberMotion(handle, entity, memberRootNode)
                                 .withEnvironment(entity.environmentHere(), stepServerTick)
                                 .withLoads(entity.announcedLoadMasses())
-                                .withMovingSurfaces(entity.movingSurfaceReadings()),
+                                .withMovingSurfaces(entity.movingSurfaceReadings())
+                                .withLegStates(entity.currentLegs(), entity.legSpec().legs().size()),
                         resultBefore != null ? java.util.Map.of() : entity.receivedReadings());
     }
 

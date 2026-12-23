@@ -66,6 +66,8 @@ public final class VehicleSnapshot implements VehicleView {
     private final List<String> parameterNames;
     private final double[] parameterValues;
     private final java.util.function.ToDoubleFunction<String> sources;
+    private final List<String> legNames;
+    private final List<String> gaitNames;
 
     /**
      * @param speed sa vitesse le long de son avant, en m/s
@@ -96,6 +98,24 @@ public final class VehicleSnapshot implements VehicleView {
         this.parameterNames = List.copyOf(parameterNames);
         this.parameterValues = parameterValues.clone();
         this.sources = null;
+        this.legNames = List.of();
+        this.gaitNames = List.of();
+    }
+
+    private VehicleSnapshot(VehicleSnapshot from, List<String> legNames, List<String> gaitNames) {
+        this.speed = from.speed;
+        this.rpm = from.rpm;
+        this.gear = from.gear;
+        this.input = from.input;
+        this.wheels = from.wheels;
+        this.wet = from.wet;
+        this.variableNames = from.variableNames;
+        this.variableValues = from.variableValues;
+        this.parameterNames = from.parameterNames;
+        this.parameterValues = from.parameterValues;
+        this.sources = from.sources;
+        this.legNames = List.copyOf(legNames);
+        this.gaitNames = List.copyOf(gaitNames);
     }
 
     private VehicleSnapshot(VehicleSnapshot from, java.util.function.ToDoubleFunction<String> sources) {
@@ -110,6 +130,48 @@ public final class VehicleSnapshot implements VehicleView {
         this.parameterNames = from.parameterNames;
         this.parameterValues = from.parameterValues;
         this.sources = Objects.requireNonNull(sources, "sources");
+        this.legNames = from.legNames;
+        this.gaitNames = from.gaitNames;
+    }
+
+    /**
+     * {@return la même vue, qui connaît les pattes et les allures de la definition} (ADR-219 D9) {@link #legs()} les lit par
+     * les sources {@code leg.<nom>.*}, {@code legs.gait} et {@code legs.speed}.
+     *
+     * @param legNames les noms de {@code vehicle.legs.list}, dans l'ordre ; {@code null} pour une patte sans nom
+     * @param gaitNames les noms de {@code vehicle.legs.gaits}, dans l'ordre
+     */
+    public VehicleSnapshot withLegs(List<String> legNames, List<String> gaitNames) {
+        return new VehicleSnapshot(this, legNames.stream().map(name -> name == null ? "" : name).toList(),
+                gaitNames.stream().map(name -> name == null ? "" : name).toList());
+    }
+
+    @Override
+    public java.util.Optional<dev.axion.api.vehicle.LegsView> legs() {
+        if (legNames.isEmpty() || sources == null) {
+            return java.util.Optional.empty();
+        }
+        double gait;
+        double speed;
+        List<dev.axion.api.vehicle.LegsView.LegView> legs = new java.util.ArrayList<>(legNames.size());
+        try {
+            gait = sources.applyAsDouble("legs.gait");
+            speed = sources.applyAsDouble("legs.speed");
+            for (String name : legNames) {
+                legs.add(new dev.axion.api.vehicle.LegsView.LegView(name,
+                        sources.applyAsDouble("leg." + name + ".on_ground") > 0.5,
+                        sources.applyAsDouble("leg." + name + ".phase")));
+            }
+        } catch (IllegalArgumentException | UnsupportedOperationException unknown) {
+            return java.util.Optional.empty();
+        }
+        if (Double.isNaN(gait) || Double.isNaN(speed)) {
+            return java.util.Optional.empty();
+        }
+        long rank = Math.round(gait);
+        String name = rank >= 0 && rank < gaitNames.size() ? gaitNames.get((int) rank) : null;
+        return java.util.Optional.of(new dev.axion.api.vehicle.LegsView(
+                java.util.Optional.ofNullable(name == null || name.isEmpty() ? null : name), speed, legs));
     }
 
     /**

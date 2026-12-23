@@ -1,6 +1,7 @@
 package dev.axion.definition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -328,6 +329,91 @@ class LegsTest {
         assertEquals(1, vehicule.get(railsEn), "un bogie à l'en-tête des rails");
         assertEquals(0, vehicule.get(railsEn + 1), "sans rails motorisés");
         assertEquals(2, vehicule.getShort(pattesEn), "deux pattes à l'en-tête des pattes");
+    }
+
+    private static final String COMMANDE = "\"command\": {\"forward\": {\"source\": \"vehicle.throttle\"}, \"turn\": {\"source\":"
+            + " \"vehicle.steer\", \"scale\": -1}, \"strafe\": {\"source\": \"leg.av_g.phase\", \"offset\": -0.5}, \"gait\":"
+            + " {\"source\": \"legs.speed\", \"scale\": 0.5}}";
+
+    @Test
+    @DisplayName("ADR-219 D3, D9, tranche 7 : au schéma 18 les pattes se règlent et se commandent ; au 17 ces clés sont"
+            + " inconnues")
+    void schemaDix8() throws DefinitionException {
+        String reglage = "\"attitude\": \"slope\", \"get_up\": true, \"height_range\": 0.4, \"max_force\": 90000,"
+                + " \"speed_scale\": 1.5";
+        Definition lue = lire(marcheur(18, pattes(PATTES + ", " + EQUILIBRE + ", " + reglage + ", " + COMMANDE)));
+        LegCommands.Spec spec = LegCommands.of(lue.root());
+        assertEquals(List.of("av_g", "av_d"), spec.legs());
+        assertEquals(List.of("marche"), spec.gaits());
+        assertEquals("vehicle.throttle", spec.link("forward").source());
+        assertEquals(-1.0, spec.link("turn").scale());
+        assertEquals(-0.5, spec.link("strafe").offset());
+        assertEquals(0.5, spec.link("gait").scale());
+        assertEquals(null, spec.link("height"), "une grandeur sans source n'en a pas");
+        assertTrue(spec.declared() && spec.linked());
+        assertFalse(LegCommands.of(lire(marcheur(18, pattes(PATTES))).root()).linked());
+        assertEquals(LegCommands.Spec.NONE, LegCommands.of(
+                lire(marcheur(18, "\"wheels\": [{\"node\": \"roue\", \"radius\": 0.3}]")).root()));
+
+        for (String cle : new String[] {"attitude", "get_up", "height_range", "max_force", "speed_scale", "command"}) {
+            String valeur = cle.equals("attitude") ? "\"slope\"" : cle.equals("get_up") ? "true"
+                    : cle.equals("command") ? "{}" : "1";
+            DefinitionException ancien = refus(marcheur(17, pattes(PATTES + ", \"" + cle + "\": " + valeur)));
+            assertEquals("$.vehicle.legs." + cle, ancien.path(), cle);
+            assertTrue(ancien.getMessage().contains("schéma 17"), ancien::getMessage);
+        }
+    }
+
+    @Test
+    @DisplayName("ADR-219 D9, tranche 7 : chaque réglage hors de ses bornes et chaque source inconnue est refusé à son chemin")
+    void refusDix8() {
+        String base = PATTES + ", " + EQUILIBRE;
+        assertEquals("$.vehicle.legs.attitude", refus(marcheur(18, pattes(base + ", \"attitude\": \"tilt\""))).path());
+        assertEquals("$.vehicle.legs.height_range", refus(marcheur(18, pattes(base + ", \"height_range\": 11"))).path());
+        assertEquals("$.vehicle.legs.height_range", refus(marcheur(18, pattes(base + ", \"height_range\": -1"))).path());
+        assertEquals("$.vehicle.legs.max_force", refus(marcheur(18, pattes(base + ", \"max_force\": 1e10"))).path());
+        assertEquals("$.vehicle.legs.speed_scale", refus(marcheur(18, pattes(base + ", \"speed_scale\": 0"))).path());
+        assertEquals("$.vehicle.legs.speed_scale", refus(marcheur(18, pattes(base + ", \"speed_scale\": 101"))).path());
+        assertEquals("$.vehicle.legs.command.forward.source", refus(marcheur(18,
+                pattes(base + ", \"command\": {\"forward\": {\"source\": \"inconnue.x\"}}"))).path());
+        assertEquals("$.vehicle.legs.command.turn.source", refus(marcheur(18,
+                pattes(base + ", \"command\": {\"turn\": {\"source\": \"leg.fantome.phase\"}}"))).path());
+        assertEquals("$.vehicle.legs.command.height.source", refus(marcheur(18,
+                pattes(base + ", \"command\": {\"height\": {\"scale\": 1}}"))).path());
+        assertEquals("$.vehicle.legs.command.vitesse", refus(marcheur(18,
+                pattes(base + ", \"command\": {\"vitesse\": {\"source\": \"speed\"}}"))).path());
+        assertEquals("$.vehicle.legs.store", refus(marcheur(18,
+                pattes(base + ", \"store\": \"fantome\", \"consumption\": [[0, 0], [1, 1]]"))).path());
+        assertEquals("$.vehicle.legs", refus(marcheur(18, pattes(base + ", \"consumption\": [[0, 0], [1, 1]]"))).path());
+    }
+
+    @Test
+    @DisplayName("ADR-219 D9, tranche 7 : une variable non répliquée ne commande pas les pattes — un client ne calculerait"
+            + " pas la même commande")
+    void variableNonRepliquee() throws DefinitionException {
+        String variables = "\"variables\": {\"avance\": {\"type\": \"float\", \"min\": -1, \"max\": 1,"
+                + " \"replicate\": \"%s\"}}, ";
+        String commande = "\"command\": {\"forward\": {\"source\": \"var.avance\"}}";
+        lire(marcheur(18, String.format(variables, "all") + pattes(PATTES + ", " + commande)));
+        DefinitionException muette = refus(marcheur(18, String.format(variables, "none")
+                + pattes(PATTES + ", " + commande)));
+        assertEquals("$.vehicle.legs.command.forward.source", muette.path());
+        assertTrue(muette.getMessage().contains("répliquée"), muette::getMessage);
+    }
+
+    @Test
+    @DisplayName("ADR-219 D9, tranche 7 : les sources leg.<nom>.* et legs.* se lisent dans une piste procédurale au schéma"
+            + " 18, et pas au 17")
+    void sources() throws DefinitionException {
+        String piste = "\"procedural\": [{\"node\": \"hanche_g\", \"channel\": \"translation\", \"axis\": \"y\","
+                + " \"source\": \"%s\"}]";
+        for (String source : List.of("leg.av_g.on_ground", "leg.av_d.phase", "legs.gait", "legs.speed")) {
+            lire(marcheur(18, pattes(PATTES) + ", " + String.format(piste, source)));
+        }
+        DefinitionException inconnue = refus(marcheur(18, pattes(PATTES) + ", " + String.format(piste, "leg.fantome.phase")));
+        assertTrue(inconnue.path().startsWith("$.procedural"), inconnue::path);
+        DefinitionException ancien = refus(marcheur(17, pattes(PATTES) + ", " + String.format(piste, "legs.gait")));
+        assertTrue(ancien.getMessage().contains("legs.gait"), ancien::getMessage);
     }
 
     private static void assertFlottants(ByteBuffer in, int debut, float... attendus) {

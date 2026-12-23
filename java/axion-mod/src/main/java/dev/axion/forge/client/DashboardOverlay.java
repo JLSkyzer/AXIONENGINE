@@ -370,7 +370,8 @@ public final class DashboardOverlay {
                 // ADR-204 D6 : les corps tels qu'ils sont dessinés, et les lectures que le serveur envoie.
                 .withMotion(() -> assembly.withWater(assembly.seenMotion(shown).withEnvironment(
                         assembly.environmentHere(), assembly.environmentTick()).withLoads(assembly.announcedLoadMasses())
-                        .withMovingSurfaces(assembly.movingSurfaceReadings())),
+                        .withMovingSurfaces(assembly.movingSurfaceReadings())
+                        .withLegStates(assembly.currentLegs(), assembly.legSpec().legs().size())),
                         assembly.receivedReadings())
                 .withGazes(SeatAim.gazes(assembly));
     }

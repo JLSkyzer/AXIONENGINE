@@ -4828,11 +4828,17 @@ les commits cités sont ceux de `master`.
       pas de côté, hauteur, allure imposée, pieds imposés), l'énergie, l'assiette selon la pente, le relèvement d'un
       marcheur couché, `legs.max_force`, `legs.speed_scale`, `balance.assist`, `balance.max_torque` ; ABI 68, `DEFN` 12,
       `SIM_OUT` 19, bloc d'état 13, opcode 91, `AXION-36`
-    · [ ] reste : schéma 19 (clés `command`, `store`, `consumption`, `attitude`, `get_up`, `height_range`), sources
-      (`leg.<nom>.on_ground`, `.phase`, `legs.gait`, `legs.speed`), API (`LegsView`, `foot`, `gait`, écouteur),
-      contrôleur et prédiction, sauvegarde NBT, `rename.*`, avertissements ; puis overlay des pieds, niveau de détail,
-      coût, composition (roues, propulseurs, charges, joueur debout, pied qui pousse un sol), prédiction à deux
-      processus, film de clôture
+    · [x] tranche 7 (copie `marcheurs`, A231, R-1126, T-995 à T-999) : au schéma 18 (pas de 19), clés `attitude`,
+      `get_up`, `height_range`, `max_force`, `speed_scale`, `store`, `consumption`, `command` ; sources `leg.<nom>.on_ground`,
+      `.phase`, `legs.gait`, `legs.speed` ; `VehicleView.legs()`, `ControllerOutput.foot` et `.gait`, `LegListener` ;
+      commande calculée comme au serveur dans le monde prédit (`LegSync`) ; avertissements (bipède sans `balance`, piste ou
+      animation sur une chaîne de patte) ; guides FR et EN
+    · [ ] reste : overlay des pieds, niveau de détail, coût mesuré, composition (roues, propulseurs, charges, joueur debout,
+      pied qui pousse un sol), prédiction à deux processus, contenu d'exemple et GameTests de la commande, film de clôture.
+      **Ouverts, proposés** : `rename.legs` et `rename.gaits` (rien n'est sauvegardé par nom : la restauration se fait par
+      rang, un autre nombre de pattes remet le marcheur au repos ; par nom, il faudrait un nom par patte dans le bloc
+      d'état, donc l'ABI) ; la cible du pas et le matériau du sol dans `LegsView` et `LegListener` (la cible n'est pas
+      dans le message réseau : protocole)
   - [ ] hors des chantiers numérotés : CAP-107 (vitesse maximale réglable, A97) et CAP-114 (ADR-220 D2)
     · [ADR-211](../docs/decisions/ADR-211.md) : quatre sources, plafond par dimension, `byId`, `all`, vitesses imposées,
       masse et inertie (`1e98414e`, `04e6b659`, A125 et A127)

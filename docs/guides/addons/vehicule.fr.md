@@ -739,8 +739,70 @@ le moteur, pas par son collider.
 **Ce qu'on voit.** Le moteur calcule la pose de chaque jambe, de la hanche au pied, et la donne au rendu de chaque
 joueur : ne posez pas d'animation sur les nodes d'une chaîne.
 
-**Pas encore.** Les sources, les paramètres, `VehicleView.legs()`, le pas imposé par un contrôleur, la commande du
-pas de côté par un axe de siège, l'énergie de la marche et la sauvegarde de l'état des pattes viendront ensuite.
+**Le commander (schéma 18).** Sans rien d'autre, le conducteur mène le marcheur. `vehicle.legs.command` donne à une
+**source** le soin de commander une grandeur, ce qui le fait marcher sans conducteur — un marcheur que mène une variable,
+une horloge, un contrôleur — ou lui donne ce que le conducteur n'a pas : un pas de côté, une hauteur.
+
+```json
+"schema": 18,
+"vehicle": {
+  "legs": {
+    "list": [ ... ], "gaits": [ ... ], "support": { ... },
+    "command": {
+      "forward": { "source": "var.avance" },
+      "turn":    { "source": "vehicle.steer", "scale": 1.0 },
+      "strafe":  { "source": "var.cote" },
+      "height":  { "source": "var.hauteur" },
+      "gait":    { "source": "var.allure" }
+    }
+  }
+}
+```
+
+| `command.<grandeur>` | Ce qu'elle commande |
+|---|---|
+| `forward` | l'avance, de −1 à 1 : elle prend la place de l'accélérateur moins le frein du conducteur ; sans `forward`, c'est le conducteur qui avance |
+| `turn` | le virage, de −1 à 1, positif à droite : il prend la place de la direction ; sans `turn`, c'est le conducteur qui tourne |
+| `strafe` | le pas de côté, de −1 (gauche) à 1 (droite) |
+| `height` | la hauteur du corps, de −1 à 1, sur `±height_range` autour de la hauteur de repos |
+| `gait` | le **rang** de l'allure (0 la première de `gaits`) ; hors des allures, le moteur choisit |
+
+Chaque lien est `{ "source", "scale", "offset" }` (valeur = source × `scale` + `offset`, bornée à [−1, 1]), comme pour la
+commande d'un joint ou d'une surface mobile. Une variable lue doit être répliquée (`replicate` autre que `none`), et une
+variable par siège se nomme avec son siège (`var.cote.pilote`) : le client qui prédit le marcheur doit calculer la même
+commande. Une source qui ne se lit pas ou n'est pas finie garde la valeur du tick d'avant, et le journal le dit une fois.
+
+**Régler.** D'autres clés de `vehicle.legs`, toutes facultatives :
+
+| Clé | Ce que c'est |
+|---|---|
+| `attitude` | `level` (le défaut : l'équilibre tient le corps droit) ou `slope` (il suit la pente sous les pieds, jusqu'à 60 % de `balance.fall_angle`) |
+| `get_up` | vrai : tombé et immobile depuis une seconde, le marcheur se relève de lui-même |
+| `height_range` | la course de la hauteur, en mètres (0 : le corps ne monte ni ne descend) |
+| `max_force` | ce qu'un pied exerce au plus, soutien et poussée, en newtons (0 : sans borne) ; réglable à l'instance, paramètre `legs.max_force` |
+| `speed_scale` | facteur sur la vitesse que demande l'avance (1 par défaut) ; paramètre `legs.speed_scale` |
+| `store`, `consumption` | l'énergie de la marche, ensemble : la réserve (`energy`) que la marche vide, et la courbe vitesse-charge → unités par heure. Vide, le marcheur se tient et n'avance plus ; la réserve revenue, il repart |
+
+`balance.assist` et `balance.max_torque` règlent aussi l'équilibre d'un marcheur, à l'instance.
+
+**Ce qu'on lit.** Les sources `leg.<patte>.on_ground` (le pied est posé : 1, ou 0) et `leg.<patte>.phase` (de 0 à 1 dans
+le cycle), `legs.gait` (le rang de l'allure tenue, −1 sans) et `legs.speed` (la vitesse au sol, en m/s) alimentent une
+piste procédurale, un son, un HUD ou une commande. Un passager les reçoit du serveur ; le client qui prédit le marcheur
+les lit de son monde prédit. Côté code, `VehicleView.legs()` rend `LegsView` (allure par son nom, vitesse, et pour chaque
+patte son appui et sa phase).
+
+**Les mener depuis le code.** Un `VehicleController` peut, pour un tick, **imposer un pied** —
+`ControllerOutput.foot("av_g", point)`, en coordonnées du monde : le marcheur y pose ce pied-là, au lieu de le placer par
+son allure, pour gravir une échelle ou danser — et **imposer une allure** — `ControllerOutput.gait("trot")`. Les deux
+valent un tick ; le contrôleur les repose tant qu'il les veut. Un nom de patte ou d'allure que le véhicule n'a pas lève une
+`IllegalArgumentException` qui cite ce qu'il a. Un mod enregistre un `LegListener` par
+`ContentRegistrar.registerLegListener` : `footDown(assembly, patte, point, bloc)` et `footUp(assembly, patte, point)`,
+au serveur, à chaque changement d'appui — le pas d'un bruit, d'une poussière, d'une trace.
+
+**La sauvegarde.** Le monde sauvegardé garde l'état des pattes — allure, phase, pieds posés ou en vol, pas imposés —
+avec celui du corps : relu, le marcheur repart là où il était, sans saut. Il se relit par le **rang** des pattes : un état
+d'un autre nombre de pattes que la definition rechargée est écarté, et le marcheur repart au repos, pieds sous les
+hanches.
 
 **Ensemble.** Roues, chenilles, rails et pattes s'acceptent ensemble sur un même véhicule ; une
 definition qui n'en déclare aucun ne change pas.

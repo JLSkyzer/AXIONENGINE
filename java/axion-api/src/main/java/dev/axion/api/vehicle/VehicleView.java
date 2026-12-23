@@ -135,6 +135,15 @@ public interface VehicleView {
     }
 
     /**
+     * {@return ses pattes au début du tick (ADR-219 D9, CAP-64)} : l'allure tenue, la vitesse au sol, l'appui et la phase de
+     * chaque patte ; vide si la definition ne déclare pas {@code vehicle.legs}, ou si ce côté ne les connaît pas (un
+     * client qui ne prédit pas le marcheur, sans source {@code leg.*} affichée).
+     */
+    default java.util.Optional<LegsView> legs() {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * {@return son équilibre au début du tick (ADR-215 D7)} ; vide si la definition ne déclare pas {@code vehicle.balance},
      * ou si ce côté ne le connaît pas (un client qui ne le prédit pas, sans source {@code balance.*} affichée). Un
      * contrôleur qui le remplace pose le paramètre {@code balance.assist} à 0 et son propre couple

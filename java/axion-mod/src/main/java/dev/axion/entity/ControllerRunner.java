@@ -134,10 +134,11 @@ public final class ControllerRunner {
      * @param blamed le mod de chaque ligne du journal (ADR-191 D2)
      * @param forces les forces et les couples sur les corps, dans l'ordre des contrôleurs, au plus {@link #MAX_FORCES}
      * @param joints la commande de chaque joint, par nom (ADR-216 D2)
+     * @param legs ce que les contrôleurs demandent des pattes d'un marcheur : pieds et allure (ADR-219 D9)
      */
     public record Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal,
             Map<String, String> blamed, List<Force> forces,
-            Map<String, dev.axion.api.assembly.JointCommand> joints) {
+            Map<String, dev.axion.api.assembly.JointCommand> joints, dev.axion.definition.LegCommands.Orders legs) {
         /** Copie les listes et le tableau. */
         public Outcome {
             modifiers = List.copyOf(modifiers);
@@ -147,6 +148,14 @@ public final class ControllerRunner {
             journal = List.copyOf(journal);
             forces = List.copyOf(forces);
             joints = Map.copyOf(joints);
+        }
+
+        /** Des sorties sans demande aux pattes. */
+        public Outcome(List<Modifier> modifiers, float[] torques, List<Write> writes, List<String> journal,
+                Map<String, String> blamed, List<Force> forces,
+                Map<String, dev.axion.api.assembly.JointCommand> joints) {
+            this(modifiers, torques, writes, journal, blamed, forces, joints,
+                    dev.axion.definition.LegCommands.Orders.NONE);
         }
 
         /** Des sorties sans force sur les corps. */
@@ -229,6 +238,23 @@ public final class ControllerRunner {
      */
     public Outcome run(List<VehicleExtensions.Controller> controllers, VehicleSnapshot view, List<String> bodies,
             dev.axion.definition.JointMotors.Table jointTable) {
+        return run(controllers, view, bodies, jointTable, dev.axion.definition.LegCommands.Spec.NONE);
+    }
+
+    /**
+     * Fait tourner les contrôleurs d'un véhicule pour un tick, ses corps nommés, ses joints, ses pattes et ses allures
+     * connus (ADR-219 D9).
+     *
+     * @param controllers ses contrôleurs, dans leur ordre : ceux de sa definition, puis ceux de l'API
+     * @param view son état au début du tick
+     * @param bodies les noms des corps de {@code bodies}, rang par rang ; {@code null} pour un corps sans nom
+     * @param jointTable les joints de sa definition
+     * @param legSpec ses pattes et ses allures
+     * @return les sorties assemblées
+     */
+    public Outcome run(List<VehicleExtensions.Controller> controllers, VehicleSnapshot view, List<String> bodies,
+            dev.axion.definition.JointMotors.Table jointTable, dev.axion.definition.LegCommands.Spec legSpec) {
+        dev.axion.definition.LegCommands.Orders orders = dev.axion.definition.LegCommands.Orders.NONE;
         List<Force> forces = new ArrayList<>();
         Map<String, JointCommand> joints = new LinkedHashMap<>();
         List<Modifier> modifiers = new ArrayList<>();
@@ -241,7 +267,7 @@ public final class ControllerRunner {
             if (state.reason != null) {
                 continue;
             }
-            Output out = new Output(controller.id(), controller.owner(), view, bodies, jointTable);
+            Output out = new Output(controller.id(), controller.owner(), view, bodies, jointTable, legSpec);
             Throwable failure = null;
             long prepared = view.preparationNanos();
             long start = clock.getAsLong();
@@ -267,6 +293,7 @@ public final class ControllerRunner {
                 writes.add(new Write(controller.id(), write.getKey(), write.getValue()));
             }
             out.joints.forEach((name, command) -> joints.merge(name, command, ControllerRunner::over));
+            orders = orders.then(new dev.axion.definition.LegCommands.Orders(out.feet, out.gait));
             int kept = Math.max(0, Math.min(out.forces.size(), MAX_FORCES - forces.size()));
             forces.addAll(out.forces.subList(0, kept));
             int dropped = out.forces.size() - kept + out.overflow;
@@ -276,7 +303,7 @@ public final class ControllerRunner {
                 journal.subList(told, journal.size()).forEach(line -> blamed.put(line, controller.owner()));
             }
         }
-        return new Outcome(modifiers, torques, writes, journal, blamed, forces, joints);
+        return new Outcome(modifiers, torques, writes, journal, blamed, forces, joints, orders);
     }
 
     /** {@return une commande de joint, puis la suivante : ce que la suivante commande l'emporte} */
@@ -384,6 +411,9 @@ public final class ControllerRunner {
         private final VehicleSnapshot view;
         private final List<String> bodies;
         private final dev.axion.definition.JointMotors.Table jointTable;
+        private final dev.axion.definition.LegCommands.Spec legSpec;
+        private final Map<String, double[]> feet = new LinkedHashMap<>();
+        private String gait;
         private final Map<String, JointCommand> joints = new LinkedHashMap<>();
         private final Map<String, Modifier> modifiers = new LinkedHashMap<>();
         private final float[] torques;
@@ -394,7 +424,8 @@ public final class ControllerRunner {
         private boolean closed;
 
         private Output(String cause, String owner, VehicleSnapshot view, List<String> bodies,
-                dev.axion.definition.JointMotors.Table jointTable) {
+                dev.axion.definition.JointMotors.Table jointTable, dev.axion.definition.LegCommands.Spec legSpec) {
+            this.legSpec = legSpec;
             this.cause = cause;
             this.owner = owner;
             this.view = view;
@@ -521,6 +552,32 @@ public final class ControllerRunner {
                 throw new IllegalArgumentException("joint « " + name + " » : " + reason(refused));
             }
             joints.merge(name, command, ControllerRunner::over);
+        }
+
+        @Override
+        public void foot(String leg, net.minecraft.world.phys.Vec3 point) {
+            open();
+            Objects.requireNonNull(leg, "leg");
+            Objects.requireNonNull(point, "point");
+            double[] at = {point.x, point.y, point.z};
+            String refused = dev.axion.definition.LegCommands.refusal(legSpec, leg, at, null);
+            if (refused != null) {
+                throw new IllegalArgumentException("foot : " + refused
+                        + (legSpec.declared() ? " ; il a : " + String.join(", ", legSpec.legs()) : ""));
+            }
+            feet.put(leg, at);
+        }
+
+        @Override
+        public void gait(String name) {
+            open();
+            Objects.requireNonNull(name, "name");
+            String refused = dev.axion.definition.LegCommands.refusal(legSpec, null, null, name);
+            if (refused != null) {
+                throw new IllegalArgumentException("gait : " + refused
+                        + (legSpec.declared() ? " ; il a : " + String.join(", ", legSpec.gaits()) : ""));
+            }
+            gait = name;
         }
 
         /** Ce qu'un refus dit à l'auteur d'un contrôleur. */

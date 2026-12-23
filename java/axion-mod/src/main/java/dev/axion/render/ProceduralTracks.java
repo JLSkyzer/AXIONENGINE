@@ -120,6 +120,7 @@ public final class ProceduralTracks {
         THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION,
         LOAD_MASS, LOAD_LEVEL, BALLAST_LEVEL,
         MOVING_SURFACE_SPEED, MOVING_SURFACE_TRAVEL,
+        LEG_ON_GROUND, LEG_PHASE, LEGS_GAIT, LEGS_SPEED,
         BALANCE_FALLEN, BALANCE_LEAN_TARGET,
         RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION,
         SURFACE_DEFLECTION, SURFACE_ALPHA, SURFACE_LIFT, SURFACE_STALLED,
@@ -940,6 +941,17 @@ public final class ProceduralTracks {
                 case "section" -> Source.BOGIE_SECTION;
                 default -> null;
             };
+            // ADR-219 D9 : l'appui et la phase d'une patte nommée, l'allure et la vitesse au sol du marcheur.
+            case "leg" -> !named ? null : switch (field) {
+                case "on_ground" -> Source.LEG_ON_GROUND;
+                case "phase" -> Source.LEG_PHASE;
+                default -> null;
+            };
+            case "legs" -> named ? null : switch (field) {
+                case "gait" -> Source.LEGS_GAIT;
+                case "speed" -> Source.LEGS_SPEED;
+                default -> null;
+            };
             case "balance" -> named ? null : switch (field) {
                 case "fallen" -> Source.BALANCE_FALLEN;
                 case "lean_target" -> Source.BALANCE_LEAN_TARGET;
@@ -1014,6 +1026,10 @@ public final class ProceduralTracks {
             case MOVING_SURFACE_SPEED, MOVING_SURFACE_TRAVEL -> {
                 int surface = named.movingSurfaces().indexOf(element(source));
                 yield surface < 0 ? null : surface;
+            }
+            case LEG_ON_GROUND, LEG_PHASE -> {
+                int leg = named.legs().indexOf(element(source));
+                yield leg < 0 ? null : leg;
             }
             case THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION -> {
                 int thruster = thrusters.indexOf(element(source));
@@ -1300,6 +1316,7 @@ public final class ProceduralTracks {
                     JOINT_POSITION, JOINT_VELOCITY, JOINT_FORCE, JOINT_TORQUE, JOINT_JAMMED, JOINT_BROKEN, JOINT_COMMAND ->
                     motion(track, frame);
             case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> balance(track, frame);
+            case LEG_ON_GROUND, LEG_PHASE, LEGS_GAIT, LEGS_SPEED -> legs(track, frame);
             case LOAD_MASS, LOAD_LEVEL -> load(track, frame);
             // ADR-216 D5 : ce que la trame sait de la surface ; inconnue, pas d'état.
             case MOVING_SURFACE_SPEED, MOVING_SURFACE_TRAVEL -> {
@@ -1528,6 +1545,24 @@ public final class ProceduralTracks {
     }
 
     /**
+     * ADR-219 D9 : une grandeur des pattes d'un marcheur, telle que le natif l'a rapportée au serveur et au client qui
+     * prédit ; chez un passager, la lecture que le serveur a envoyée. {@code null} si ce côté ne la connaît pas.
+     */
+    private static Double legs(Reading track, Frame frame) {
+        Float sent = track.name() == null ? null : frame.received().get(track.name());
+        if (sent != null) {
+            return (double) sent;
+        }
+        Motion motion = frame.motion().get();
+        return known(switch (track.source()) {
+            case LEGS_GAIT -> motion.legGait();
+            case LEGS_SPEED -> motion.legSpeed();
+            case LEG_ON_GROUND -> motion.leg(track.index(), 0);
+            default -> motion.leg(track.index(), 1);
+        });
+    }
+
+    /**
      * ADR-215 D7 : l'équilibre, tel que le natif l'a rapporté au serveur et au client qui prédit ; chez un passager, la
      * lecture que le serveur a envoyée. {@code null} si ce côté ne le connaît pas, ou sans équilibre déclaré.
      */
@@ -1638,10 +1673,11 @@ public final class ProceduralTracks {
      * @param ballasts les noms de {@code water.ballasts} (ADR-213 D6)
      * @param envelopes les noms des enveloppes plus légères que l'air, {@code envelopes} (ADR-214 D7)
      * @param movingSurfaces les noms des surfaces mobiles, {@code moving_surfaces} (ADR-216 D5)
+     * @param legs les noms des pattes d'un marcheur, {@code vehicle.legs.list} (ADR-219 D1)
      */
     record Names(List<String> bodies, List<String> joints, List<Axis> axes, List<String> loads,
             List<String> surfaces, List<String> bogies, List<String> ballasts, List<String> envelopes,
-            List<String> movingSurfaces) {
+            List<String> movingSurfaces, List<String> legs) {
 
         static Names of(JsonObject root) {
             JsonObject rail = root.get("vehicle") instanceof JsonObject vehicle
@@ -1650,7 +1686,7 @@ public final class ProceduralTracks {
             return new Names(names(root, "bodies"), names(root, "joints"), axes(root), names(root, "loads"),
                     dev.axion.definition.Foils.names(root),
                     names(rail, "bogies"), names(water, "ballasts"), dev.axion.definition.Envelopes.names(root),
-                    names(root, "moving_surfaces"));
+                    names(root, "moving_surfaces"), dev.axion.definition.LegCommands.names(root));
         }
 
         private static List<Axis> axes(JsonObject root) {
@@ -1839,6 +1875,17 @@ public final class ProceduralTracks {
                 candidates.add("surface." + surface + ".travel");
             }
         }
+        // ADR-219 D9 : l'allure et la vitesse d'un marcheur, l'appui et la phase de chacune de ses pattes.
+        if (!named.legs().isEmpty()) {
+            candidates.add("legs.gait");
+            candidates.add("legs.speed");
+        }
+        for (String leg : named.legs()) {
+            if (leg != null) {
+                candidates.add("leg." + leg + ".on_ground");
+                candidates.add("leg." + leg + ".phase");
+            }
+        }
         // ADR-218 D10 : la voie et chaque bogie d'un véhicule sur rails.
         if (!named.bogies().isEmpty()) {
             candidates.add("rail.on_track");
@@ -1932,6 +1979,8 @@ public final class ProceduralTracks {
             case SEAT_LOOK_YAW, SEAT_LOOK_PITCH -> true;
             // ADR-215 D7 : seul le natif sait l'équilibre ; le passager le reçoit.
             case BALANCE_FALLEN, BALANCE_LEAN_TARGET -> true;
+            // ADR-219 D9 : seul le natif sait les pieds posés et la phase du cycle.
+            case LEG_ON_GROUND, LEG_PHASE, LEGS_GAIT, LEGS_SPEED -> true;
             // ADR-218 D10 : seul le natif sait les bogies.
             case RAIL_ON_TRACK, BOGIE_SPEED, BOGIE_TRAVEL, BOGIE_GRADE, BOGIE_CURVATURE, BOGIE_DERAILED, BOGIE_SECTION -> true;
             // ADR-214 D4 : seul le natif sait le braquage et l'incidence d'une surface.

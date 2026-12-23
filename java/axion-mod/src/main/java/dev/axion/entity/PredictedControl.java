@@ -238,4 +238,19 @@ public final class PredictedControl {
             List<String> bodies, dev.axion.definition.JointMotors.Table joints) {
         return runner.run(attached, view, bodies, joints);
     }
+
+    /**
+     * {@return ce que les contrôleurs rendent pour ce tick, ses pattes et ses allures connues (ADR-219 D9)}
+     *
+     * @param attached les contrôleurs du véhicule, dans leur ordre
+     * @param view la vue du tick
+     * @param bodies les noms des corps de {@code bodies} ; {@code null} pour un corps sans nom
+     * @param joints les joints de sa definition
+     * @param legs ses pattes et ses allures
+     */
+    public ControllerRunner.Outcome run(List<VehicleExtensions.Controller> attached, VehicleSnapshot view,
+            List<String> bodies, dev.axion.definition.JointMotors.Table joints,
+            dev.axion.definition.LegCommands.Spec legs) {
+        return runner.run(attached, view, bodies, joints, legs);
+    }
 }

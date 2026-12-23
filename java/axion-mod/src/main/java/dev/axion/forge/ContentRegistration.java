@@ -158,6 +158,7 @@ final class ContentRegistration {
         ContentListeners.publishSyncedData(registry.syncedDataListeners());
         ContentListeners.publishCarry(registry.carryListeners());
         ContentListeners.publishRails(registry.railListeners());
+        ContentListeners.publishLegs(registry.legListeners());
         // ADR-187 : la vie des assemblies, leurs chocs et les commandes de leur conducteur.
         ContentListeners.publishAssembly(registry.assemblyListeners());
         ContentListeners.publishContacts(registry.contactListeners());

@@ -8946,6 +8946,297 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code vehicle.legs.command.forward}. */
+    @Experimental
+    public static final class VehicleLegsCommandForward {
+
+        private final Map<String, Object> values;
+
+        private VehicleLegsCommandForward(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.legs.command.forward.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandForward offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.forward.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandForward scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.forward.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandForward source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code vehicle.legs.command.gait}. */
+    @Experimental
+    public static final class VehicleLegsCommandGait {
+
+        private final Map<String, Object> values;
+
+        private VehicleLegsCommandGait(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.legs.command.gait.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandGait offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.gait.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandGait scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.gait.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandGait source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code vehicle.legs.command.height}. */
+    @Experimental
+    public static final class VehicleLegsCommandHeight {
+
+        private final Map<String, Object> values;
+
+        private VehicleLegsCommandHeight(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.legs.command.height.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandHeight offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.height.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandHeight scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.height.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandHeight source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code vehicle.legs.command.strafe}. */
+    @Experimental
+    public static final class VehicleLegsCommandStrafe {
+
+        private final Map<String, Object> values;
+
+        private VehicleLegsCommandStrafe(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.legs.command.strafe.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandStrafe offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.strafe.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandStrafe scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.strafe.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandStrafe source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code vehicle.legs.command.turn}. */
+    @Experimental
+    public static final class VehicleLegsCommandTurn {
+
+        private final Map<String, Object> values;
+
+        private VehicleLegsCommandTurn(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.legs.command.turn.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandTurn offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.turn.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandTurn scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.turn.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommandTurn source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code vehicle.legs.command}. */
+    @Experimental
+    public static final class VehicleLegsCommand {
+
+        private final Map<String, Object> values;
+
+        private VehicleLegsCommand(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code vehicle.legs.command.forward}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommand forward(Consumer<VehicleLegsCommandForward> config) {
+            Map<String, Object> nested = object(values, "forward");
+            Objects.requireNonNull(config, "config").accept(new VehicleLegsCommandForward(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.gait}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommand gait(Consumer<VehicleLegsCommandGait> config) {
+            Map<String, Object> nested = object(values, "gait");
+            Objects.requireNonNull(config, "config").accept(new VehicleLegsCommandGait(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.height}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommand height(Consumer<VehicleLegsCommandHeight> config) {
+            Map<String, Object> nested = object(values, "height");
+            Objects.requireNonNull(config, "config").accept(new VehicleLegsCommandHeight(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.strafe}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommand strafe(Consumer<VehicleLegsCommandStrafe> config) {
+            Map<String, Object> nested = object(values, "strafe");
+            Objects.requireNonNull(config, "config").accept(new VehicleLegsCommandStrafe(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command.turn}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegsCommand turn(Consumer<VehicleLegsCommandTurn> config) {
+            Map<String, Object> nested = object(values, "turn");
+            Objects.requireNonNull(config, "config").accept(new VehicleLegsCommandTurn(nested));
+            return this;
+        }
+    }
+
     /** {@code vehicle.legs.gaits[]}. */
     @Experimental
     public static final class VehicleLegsGait {
@@ -9135,6 +9426,17 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code vehicle.legs.attitude} : parmi {@code level}, {@code slope}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs attitude(String value) {
+            values.put("attitude", Objects.requireNonNull(value, "attitude"));
+            return this;
+        }
+
+        /**
          * {@code vehicle.legs.balance}.
          *
          * @param config règle l'objet ; rappelée, elle complète le même
@@ -9143,6 +9445,29 @@ public final class DefinitionBuilder {
         public VehicleLegs balance(Consumer<VehicleLegsBalance> config) {
             Map<String, Object> nested = object(values, "balance");
             Objects.requireNonNull(config, "config").accept(new VehicleLegsBalance(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.command}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs command(Consumer<VehicleLegsCommand> config) {
+            Map<String, Object> nested = object(values, "command");
+            Objects.requireNonNull(config, "config").accept(new VehicleLegsCommand(nested));
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.consumption}.
+         *
+         * @param rows les lignes, une par élément
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs consumption(double[]... rows) {
+            values.put("consumption", rows(rows));
             return this;
         }
 
@@ -9195,6 +9520,28 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code vehicle.legs.get_up}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs getUp(boolean value) {
+            values.put("get_up", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.height_range} : au moins 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs heightRange(double value) {
+            values.put("height_range", value);
+            return this;
+        }
+
+        /**
          * {@code vehicle.legs.list} : au moins 1 élément ; au plus 32 éléments.
          *
          * @param name le champ obligatoire {@code name}
@@ -9229,6 +9576,39 @@ public final class DefinitionBuilder {
          */
         public VehicleLegs leg(String name, String[] chain, double[] bend, double[] stance, double stepHeight) {
             return leg(name, chain, bend, stance, stepHeight, item -> { });
+        }
+
+        /**
+         * {@code vehicle.legs.max_force} : au moins 0 ; au plus 1000000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs maxForce(double value) {
+            values.put("max_force", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.speed_scale} : plus de 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs speedScale(double value) {
+            values.put("speed_scale", value);
+            return this;
+        }
+
+        /**
+         * {@code vehicle.legs.store} : nom (store) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public VehicleLegs store(String value) {
+            values.put("store", Objects.requireNonNull(value, "store"));
+            return this;
         }
 
         /**

@@ -182,6 +182,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      * illisible ne se dit qu'une fois par definition.
      */
     private final dev.axion.physics.SurfaceSync movingSurfacesSent = new dev.axion.physics.SurfaceSync();
+    /** La commande des pattes que le monde natif a reçue de chaque marcheur (ADR-219 D9). */
+    private final dev.axion.physics.LegSync legCommandsSent = new dev.axion.physics.LegSync();
+    private final java.util.Set<String> legSourcesIgnored = new java.util.HashSet<>();
     private final Set<String> movingSurfaceSourcesIgnored = new HashSet<>();
 
     /**
@@ -669,6 +672,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             waterSent.forget(cmd.index());
             propellersSent.forget(cmd.index());
             movingSurfacesSent.forget(cmd.index());
+            legCommandsSent.forget(cmd.index());
             railsSent.remove(cmd.index());
             // Le natif oublie l'export d'une assembly retirée ; une assembly créée part sans.
             exporting.remove(cmd.index());
@@ -697,6 +701,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         loads(stream);
         water(stream);
         movingSurfaces(stream);
+        legCommands(stream);
         rails(stream);
         wear(stream);
         weather(stream, tick);
@@ -798,6 +803,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         ledger.forEachBody((index, assembly) -> {
             // ADR-216 D2 : la commande d'un contrôleur vaut son tick.
             assembly.controllerJoints(Map.of());
+            assembly.controllerLegs(dev.axion.definition.LegCommands.Orders.NONE);
             List<dev.axion.definition.VehicleExtensions.Controller> attached = assembly.runnableControllers();
             // ADR-204 D2 : un propulseur lié à une source se commande ici, sur l'état du début du tick, comme un
             // contrôleur.
@@ -838,7 +844,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 return;
             }
             dev.axion.entity.ControllerRunner.Outcome outcome = controllers.run(attached, view,
-                    assembly.declaredBodyNames(), assembly.jointTable());
+                    assembly.declaredBodyNames(), assembly.jointTable(), assembly.legSpec());
             assembly.applyControl(outcome);
             // ADR-204 D7 : les forces valent le prochain pas, et s'oublient ; elles partent à chaque tick où il y en a.
             if (!outcome.forces().isEmpty()) {
@@ -977,6 +983,26 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 }
             });
             movingSurfacesSent.send(stream, index, GENERATION, commands);
+        });
+    }
+
+    /**
+     * Calcule la commande des pattes de chaque marcheur — les demandes des contrôleurs de ce tick, puis les sources de la
+     * definition — et pousse au natif celles qui ont changé (ADR-219 D9) : {@code SET_LEG_COMMAND}.
+     */
+    private void legCommands(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            if (!assembly.legSpec().declared()) {
+                return;
+            }
+            dev.axion.definition.LegCommands.Command command = assembly.serverLegCommand(legCommandsSent.last(index),
+                    source -> {
+                        if (legSourcesIgnored.add(assembly.definitionId() + ' ' + source)) {
+                            LOGGER.warn("AXION : {} — la source « {} » de la commande des pattes ne se lit pas ou n'est pas"
+                                    + " finie ; la valeur précédente tient", assembly.definitionId(), source);
+                        }
+                    });
+            legCommandsSent.send(stream, index, GENERATION, command);
         });
     }
 

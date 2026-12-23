@@ -132,6 +132,10 @@ final class SchemaOne {
                     "sideslip", "depth", "fluid_density").since(12)
                     .added(DefinitionRegistry.SCHEMA_FIFTEEN, "airspeed", "angle_of_attack", "sideslip")
                     .added(DefinitionRegistry.SCHEMA_EIGHTEEN, "depth", "fluid_density"),
+            // ADR-219 D9 : au schéma 18, l'appui (0 ou 1) et la phase (0 à 1) de chaque patte nommée, l'allure tenue (son rang,
+            // -1 aucune) et la vitesse au sol d'un marcheur (m/s).
+            named("leg", NameCategory.LEG, "on_ground", "phase").since(DefinitionRegistry.SCHEMA_EIGHTEEN),
+            fixed("legs", "gait", "speed").since(DefinitionRegistry.SCHEMA_EIGHTEEN),
             // ADR-215 D7 : au schéma 16, l'équilibre d'un deux-roues : tombé (0 ou 1) et l'inclinaison de consigne (rad).
             fixed("balance", "fallen", "lean_target").since(DefinitionRegistry.SCHEMA_SIXTEEN),
             // ADR-218 D10 : au schéma 17, un véhicule sur rails : sa voie tient-elle (0 ou 1), et chaque bogie nommé — sa
@@ -627,7 +631,7 @@ final class SchemaOne {
                 }
                 vehicle.opt("rail", rail.build());
                 // ADR-219 D1 : les pattes d'un marcheur.
-                vehicle.opt("legs", legs());
+                vehicle.opt("legs", legs(version));
             }
             root.opt("vehicle", vehicle.build());
         }
@@ -1243,8 +1247,8 @@ final class SchemaOne {
      * qu'un {@code bend} ne soit pas nul et qu'une phase reste sous 1 se jugent avec la definition entière
      * (VehicleSpec.checkLegs).
      */
-    private static SchemaNode legs() {
-        return obj()
+    private static SchemaNode legs(int version) {
+        ObjBuilder legs = obj()
                 .req("list", new Arr(obj()
                         .req("name", declares(NameCategory.LEG))
                         .req("chain", new Arr(refers(NameCategory.NODE), VehicleSpec.LEG_MIN_NODES,
@@ -1272,8 +1276,32 @@ final class SchemaOne {
                         .req("damping", new Num(0, VehicleSpec.BALANCE_MAX_DAMPING, false, false))
                         .req("max_torque", new Num(0, VehicleSpec.BALANCE_MAX_TORQUE, false, false))
                         .req("fall_angle", new Num(0, Math.PI / 2, true, false))
-                        .build())
-                .build();
+                        .build());
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            // ADR-219 D3, D4, D9, tranche 6 : l'assiette selon la pente, le relèvement, la hauteur du corps, la force et la
+            // vitesse réglables, l'énergie de la marche — « store » et « consumption » vont ensemble (VehicleSpec.checkLegs)
+            // — et ce qui commande les pattes : des sources, grandeur par grandeur.
+            SchemaNode link = obj()
+                    .req("source", new Text(new TextRule.Source(version)))
+                    .opt("scale", number())
+                    .opt("offset", number())
+                    .build();
+            legs.opt("attitude", oneOf("level", "slope"))
+                    .opt("get_up", bool())
+                    .opt("height_range", new Num(0, VehicleSpec.LEGS_MAX_HEIGHT_RANGE, false, false))
+                    .opt("max_force", new Num(0, VehicleSpec.LEGS_MAX_FORCE, false, false))
+                    .opt("speed_scale", new Num(0, VehicleSpec.LEGS_MAX_SPEED_SCALE, true, false))
+                    .opt("store", refers(NameCategory.STORE))
+                    .opt("consumption", curve())
+                    .opt("command", obj()
+                            .opt("forward", link)
+                            .opt("turn", link)
+                            .opt("strafe", link)
+                            .opt("height", link)
+                            .opt("gait", link)
+                            .build());
+        }
+        return legs.build();
     }
 
     /**

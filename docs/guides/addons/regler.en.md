@@ -30,6 +30,7 @@ change to AXION.
 | `water.drag.side`, `water.drag.vertical`, `water.drag.forward`, `water.damping` | m², s⁻¹ | the drag [in water](../PHYSICS.en.md#water) on each axis of the body, from 0 to 10,000, and its damping, from 0 to 100 — a definition that declares `water.drag` or `water.damping` |
 | `joint.<name>.max_force`, `joint.<name>.max_speed` | N·m or N; rad/s or m/s | the strongest force and speed of a [commanded joint motor](../PHYSICS.en.md#commanded-motors), from 0 — any definition that has one |
 | `balance.assist`, `balance.max_torque` | ×, N·m | the [balance of a two-wheeler](vehicule.md#a-two-wheeler-balance): its factor, from 0 (nothing holds it up) to 1 (the definition), and its strongest torque, from 0 to 1,000,000 |
+| `legs.max_force`, `legs.speed_scale` | N, × | a [walker's legs](vehicule.md#a-walker-legs): the most a foot exerts (0: unbounded) and the factor on the speed the advance asks for |
 
 **An object only has the parameters its sheet declares.** `mass` only exists if the sheet declares `physics.mass`. The
 engine's parameters only exist for a vehicle with an engine, and there is one gear per entry of `gears`. A wheelless

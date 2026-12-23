@@ -123,6 +123,10 @@ public final class DefinitionRegistry {
      * ({@code control}), et les sources {@code surface.*}.
      * Schéma 18 (ADR-216, tranche 3) : les surfaces mobiles, {@code moving_surfaces}, leurs sources
      * {@code surface.<nom>.speed} et {@code .travel}, et la source {@code joint.<nom>.command}.
+     * Schéma 18 (ADR-219, tranche 7) : la commande, l'énergie, l'assiette et le relèvement d'un marcheur,
+     * {@code vehicle.legs.command}, {@code store}, {@code consumption}, {@code attitude}, {@code get_up},
+     * {@code height_range}, {@code max_force} et {@code speed_scale}, et les sources {@code leg.<nom>.on_ground} et
+     * {@code .phase}, {@code legs.gait} et {@code legs.speed}.
      */
     public static final int SCHEMA_EIGHTEEN = 18;
 

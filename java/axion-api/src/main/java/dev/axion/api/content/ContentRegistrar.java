@@ -265,6 +265,17 @@ public interface ContentRegistrar {
     }
 
     /**
+     * Enregistre un écouteur des pieds d'un marcheur (ADR-219 D9, CAP-64) : au serveur, chaque pied qui se pose ou se lève.
+     * Les écouteurs sont appelés dans l'ordre des mods, puis de leur enregistrement.
+     *
+     * @param listener l'écouteur
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerLegListener(dev.axion.api.vehicle.LegListener listener) {
+        throw new UnsupportedOperationException("registerLegListener : ce registraire ne suit pas les pieds");
+    }
+
+    /**
      * Enregistre un écouteur de la vie des assemblies (ADR-187 D1, CAP-11) : au serveur, chaque apparition et chaque
      * disparition, avec sa cause. Les écouteurs sont appelés dans l'ordre des mods, puis de leur enregistrement.
      *

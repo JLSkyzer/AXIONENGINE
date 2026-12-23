@@ -1411,7 +1411,8 @@ public final class AxionRenderPass {
                 // ADR-204 D6 : les corps tels qu'ils sont dessinés, et les lectures que le serveur envoie.
                 .withMotion(() -> entity.withWater(entity.seenMotion(pose).withEnvironment(entity.environmentHere(),
                         entity.environmentTick()).withLoads(entity.announcedLoadMasses())
-                        .withMovingSurfaces(entity.movingSurfaceReadings())),
+                        .withMovingSurfaces(entity.movingSurfaceReadings())
+                        .withLegStates(entity.currentLegs(), entity.legSpec().legs().size())),
                         entity.receivedReadings())
                 // ADR-208 D4 : le regard du joueur local, sans attendre le serveur.
                 .withGazes(SeatAim.gazes(entity));
