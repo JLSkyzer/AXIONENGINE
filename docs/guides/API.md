@@ -247,6 +247,8 @@ Les véhicules : état, conduite, contrôleurs.
 | `BodyView` | interface | `@Experimental` | L'état d'un corps d'un véhicule au début d'un tick : ce qu'un contrôleur lit de son attitude, de ses vitesses et de son environnement — les mêmes valeurs que les sources `body.*`, typées. |
 | `ControllerOutput` | interface | `@Experimental` | Ce qu'un contrôleur écrit pour un tick : valable pendant son appel seulement. |
 | `DriverInput` | record | `@Experimental` | Ce qui conduit un véhicule : celle d'un joueur au volant, ou celle qu'un mod pose (`VehicleControl#drive`). |
+| `LegListener` | interface | `@Experimental` | Écoute les pieds d'un marcheur qui se posent et se lèvent : le bruit d'un pas, la poussière d'un sol, une trace. |
+| `LegsView` | record | `@Experimental` | Les pattes d'un marcheur au début d'un tick : les mêmes valeurs que les sources `legs.gait`, `legs.speed` et `leg.<nom>.*`, typées. |
 | `Rail` | interface | `@Experimental` | Les rails d'un véhicule : ses bogies tels que le dernier pas les a laissés — les mêmes valeurs que les sources `rail.on_track` et `bogie.<nom>.*` —, et deux gestes. |
 | `RailListener` | interface | `@Experimental` | Suit, au serveur, ce que les bogies d'un véhicule sur rails vivent : une section de voie dont ils entrent en marche ou sortent, une voie qu'ils prennent ou quittent, un déraillement. |
 | `RailProvider` | interface | `@Experimental` | Une source de voie qu'un mod fournit (tranche 4) : un câble, un monorail, une voie générée, ce qu'aucun bloc de rail ne dit. |

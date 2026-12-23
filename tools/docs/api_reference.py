@@ -107,6 +107,8 @@ ANGLAIS = {
     "vehicle/RailTracks": "The tracks an assembly carries: its commanded sections and its switches, read and set.",
     "vehicle/RailProvider": "A mod's source of tracks for rail vehicles, asked for each held 16-block section.",
     "vehicle/RailListener": "Follows, on the server, the sections the bogies of a rail vehicle enter and leave, and their derailments.",
+    "vehicle/LegListener": "Follows, on the server, the feet a walking vehicle plants and lifts, and its change of gait (CAP-64).",
+    "vehicle/LegsView": "The legs of a walking vehicle at one instant (CAP-64): each foot, its contact, the gait and the energy left.",
     "vehicle/BodyView": "The state of one body of a vehicle at the start of a tick: attitude, velocities, contact, immersion.",
     "vehicle/VehicleView": "The state of a vehicle at the start of a tick.",
     "vehicle/WheelView": "The state of one wheel at the start of a tick.",
