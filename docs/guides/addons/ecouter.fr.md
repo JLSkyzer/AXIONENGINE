@@ -81,6 +81,11 @@ registrar.registerAssemblyListener(new AssemblyListener() {
     public void scaled(Assembly assembly, double from, double to) {
         // setScale ou /axion scale : l'assembly lit déjà le facteur `to`, son corps est recréé au tick suivant (ADR-189)
     }
+
+    @Override
+    public void fluidContact(Assembly assembly, FluidContact contact) {
+        // ENTERED ou LEFT : un corps vient de toucher l'eau, ou de la quitter ; vitesse, point, masse volumique du fluide
+    }
 });
 
 registrar.registerContactListener(new ContactListener() {
@@ -111,6 +116,10 @@ registrar.registerDriverInputListener(new DriverInputListener() {
 - **Chaque sortie est dite une fois et une seule**, avec sa cause : `DESTROYED` (`/kill`, `remove()`, tuée ou retirée),
   `UNLOADED` (son chunk se décharge, le joueur qui l'emporte s'en va, son monde se ferme — l'arrêt du serveur compris)
   ou `LEFT_DIMENSION`. Chaque `added` a donc son `removed` : un registre peut s'y fier.
+- **Le contact avec un fluide** (ADR-213, CAP-84) se dit au passage de la part immergée d'un corps par 0 — jamais à
+  l'état : une coque qui flotte n'en redit rien. L'événement porte la vitesse du corps à ce tick (de quoi régler la gerbe, le
+  son ou l'embrun sur la force de l'entrée dans l'eau), son point, la masse volumique du fluide et la part immergée. C'est
+  le **déclencheur** : le moteur ne dessine ni gerbe ni sillage, un mod ou le système d'effets le fait de son côté.
 - Une assembly que le serveur cesse seulement de suivre n'est pas sortie : ni `removed`, ni `added` quand il la suit de
   nouveau.
 - À `UNLOADED` par son chunk, ses données sont déjà écrites sur le disque et son corps de simulation est rendu : lis-la,

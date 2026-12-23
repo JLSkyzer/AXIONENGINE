@@ -4,6 +4,7 @@ import dev.axion.api.assembly.Assembly;
 import dev.axion.api.assembly.AssemblyListener;
 import dev.axion.api.assembly.Contact;
 import dev.axion.api.assembly.ContactListener;
+import dev.axion.api.assembly.FluidContact;
 import dev.axion.content.ContentRegistry.ListenerEntry;
 import dev.axion.physics.PhysicsEvent;
 import dev.axion.physics.PhysicsEventCodes;
@@ -126,6 +127,51 @@ final class AssemblyEvents {
         Assembly view = ForgeAxionApi.view(assembly);
         ContentListeners.notify(listeners, listener -> listener.scaled(view, from, to),
                 "le changement d'échelle d'une assembly");
+    }
+
+    /**
+     * {@return ce qu'un corps fait du fluide entre deux ticks : {@link FluidContact.Kind#ENTERED} quand sa part immergée
+     * passe de 0 à plus de 0, {@link FluidContact.Kind#LEFT} quand elle retombe à 0, {@code null} sinon} Une part inconnue
+     * ({@code NaN}) compte pour 0.
+     *
+     * @param before la part immergée du tick d'avant
+     * @param after la part immergée de ce tick
+     */
+    static FluidContact.Kind fluidEdge(float before, float after) {
+        boolean wasWet = before > 0f;
+        boolean isWet = after > 0f;
+        return wasWet == isWet ? null : isWet ? FluidContact.Kind.ENTERED : FluidContact.Kind.LEFT;
+    }
+
+    /**
+     * Un corps de l'assembly a touché un fluide ou l'a quitté (ADR-213 tranche 6, CAP-84) ; sans écouteur, ou sans
+     * changement, rien n'est lu.
+     *
+     * @param assembly l'assembly
+     * @param node le node racine du corps
+     * @param before la part immergée du tick d'avant
+     * @param after la part immergée de ce tick
+     * @param position l'origine du corps, dans le monde
+     * @param velocity sa vitesse, en m/s
+     */
+    static void fluidContact(AxionEntity assembly, int node, float before, float after, double[] position,
+            float[] velocity) {
+        FluidContact.Kind kind = fluidEdge(before, after);
+        if (kind == null) {
+            return;
+        }
+        var listeners = ContentListeners.assemblyListeners();
+        if (listeners.isEmpty()) {
+            return;
+        }
+        double speed = Math.sqrt((double) velocity[0] * velocity[0] + (double) velocity[1] * velocity[1]
+                + (double) velocity[2] * velocity[2]);
+        double density = assembly.fluidProbe().density(position[0], position[1], position[2]);
+        FluidContact contact = new FluidContact(kind, node, new Vec3(position[0], position[1], position[2]), speed,
+                velocity[1], kind == FluidContact.Kind.ENTERED ? after : 0.0, Double.isNaN(density) ? 0.0 : density);
+        Assembly view = ForgeAxionApi.view(assembly);
+        ContentListeners.notify(listeners, listener -> listener.fluidContact(view, contact),
+                "le contact d'une assembly avec un fluide");
     }
 
     /**

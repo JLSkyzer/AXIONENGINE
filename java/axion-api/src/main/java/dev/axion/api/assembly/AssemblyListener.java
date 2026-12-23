@@ -3,8 +3,8 @@ package dev.axion.api.assembly;
 import dev.axion.api.Experimental;
 
 /**
- * Suit, au serveur, l'apparition, la disparition et le changement d'échelle des assemblies (ADR-187 D1, ADR-189, CAP-11) : un registre de véhicules, un
- * garage, une plaque. Un mod l'enregistre avec {@link dev.axion.api.content.ContentRegistrar#registerAssemblyListener} ;
+ * Suit, au serveur, l'apparition, la disparition, le changement d'échelle et le contact avec un fluide des assemblies
+ * (ADR-187 D1, ADR-189, ADR-213, CAP-11, CAP-84) : un registre de véhicules, un garage, une plaque, une gerbe. Un mod l'enregistre avec {@link dev.axion.api.content.ContentRegistrar#registerAssemblyListener} ;
  * AXION l'appelle sur le thread autoritatif, dans l'ordre des mods puis de leur enregistrement.
  *
  * <p>Chaque méthode a un défaut : un écouteur ne redéfinit que ce qui l'intéresse. Une exception est journalisée en
@@ -67,4 +67,16 @@ public interface AssemblyListener {
      * @param to le facteur d'instance qu'elle tient
      */
     default void scaled(Assembly assembly, double from, double to) {}
+
+    /**
+     * Un corps de l'assembly vient de toucher un fluide, ou de le quitter (ADR-213 tranche 6, CAP-84) : sa part immergée,
+     * lue du natif à chaque tick, passe de 0 à plus de 0, ou retombe à 0. Une coque qui flotte en reste là : l'événement
+     * dit le moment du contact, jamais l'état. Il porte la vitesse du corps à ce tick, pour qu'un mod règle la gerbe, le
+     * son ou l'embrun sur la force de l'entrée dans l'eau. Un corps que sa première pose trouve déjà dans l'eau entre une
+     * fois, au premier tick où le natif le rapporte.
+     *
+     * @param assembly l'assembly
+     * @param contact le contact
+     */
+    default void fluidContact(Assembly assembly, FluidContact contact) {}
 }

@@ -80,6 +80,11 @@ registrar.registerAssemblyListener(new AssemblyListener() {
     public void scaled(Assembly assembly, double from, double to) {
         // setScale or /axion scale: the assembly already reads factor `to`, its body is recreated next tick (ADR-189)
     }
+
+    @Override
+    public void fluidContact(Assembly assembly, FluidContact contact) {
+        // ENTERED or LEFT: a body has just touched the water, or left it; speed, point, fluid density
+    }
 });
 
 registrar.registerContactListener(new ContactListener() {
@@ -109,6 +114,10 @@ registrar.registerDriverInputListener(new DriverInputListener() {
 - **Every exit is told once and only once**, with its cause: `DESTROYED` (`/kill`, `remove()`, killed or removed),
   `UNLOADED` (its chunk unloads, the player carrying it leaves, its world closes — server stop included) or
   `LEFT_DIMENSION`. So every `added` gets its `removed`: a registry can rely on it.
+- **Contact with a fluid** (ADR-213, CAP-84) is told when a body's submerged share passes through 0 — never as a state:
+  a hull that floats says nothing more. The event carries the body's speed at that tick (enough to scale a splash, a sound
+  or a spray to the force of the entry), its point, the fluid density and the submerged share. It is the **trigger**: the
+  engine draws no splash and no wake, a mod or the effects system does that on its side.
 - An assembly the server merely stops tracking has not left: no `removed`, and no `added` when it is tracked again.
 - On `UNLOADED` by its chunk, its data is already written to disk and its simulation body is released: read it, but
   write its data when it changes, not there.

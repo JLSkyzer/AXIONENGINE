@@ -126,6 +126,10 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Une coque qui touche l'eau le dit aux écouteurs d'assembly (ADR-213 tranche 6, amendement A248, CAP-84) :
+  `AssemblyListener.fluidContact` rapporte, une fois par contact, l'entrée d'un corps dans un fluide ou sa sortie, avec sa
+  vitesse, son point et la masse volumique du fluide. C'est le déclencheur d'une gerbe ou d'un son, que le moteur ne
+  dessine pas.
 - La poussée d'un propulseur s'incline selon une entrée du conducteur, sans second corps (ADR-213 tranche 6, amendement
   A247, CAP-119) : `propulsion.thrusters[].gimbal` (`input`, `axis`, `gain`, `max_angle`, schéma 18), commande native
   `SET_GIMBALS` (opcode 97, ABI 68), poussée tournée à chaque sous-pas. Une tuyère de jet, un hors-bord ou un hydrojet

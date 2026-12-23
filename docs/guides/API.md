@@ -207,7 +207,7 @@ Les objets en jeu : créer, lire, agir, écouter.
 | `ActionHandler` | interface | `@Experimental` | Une action qu'un mod ajoute à la liste fermée d'une definition : une étape `{"<modId>:<nom>": {…}}` de la liste `actions` d'une interaction, jouée à son rang, au même tick que les autres. |
 | `AnimationControl` | interface | `@Stable` | Pilotage des animations d'une assembly. |
 | `Assembly` | interface | `@Experimental` | Une assembly runtime : l'objet AXION derrière une `AxionEntity`. |
-| `AssemblyListener` | interface | `@Experimental` | Suit, au serveur, l'apparition, la disparition et le changement d'échelle des assemblies : un registre de véhicules, un garage, une plaque. |
+| `AssemblyListener` | interface | `@Experimental` | Suit, au serveur, l'apparition, la disparition, le changement d'échelle et le contact avec un fluide des assemblies : un registre de véhicules, un garage, une plaque, une gerbe. |
 | `AssemblyService` | interface | `@Experimental` | Création et recherche d'assemblies. |
 | `CarryListener` | interface | `@Experimental` | Suit, au serveur, ce qui monte sur une assembly et en descend : un joueur ou une entité posés sur un de ses corps, qu'elle porte. |
 | `Contact` | record | `@Experimental` | Un choc d'une assembly, tel que le moteur le rapporte à ses écouteurs. |
@@ -217,6 +217,7 @@ Les objets en jeu : créer, lire, agir, écouter.
 | `DriverInputListener` | interface | `@Experimental` | Observe, au serveur, ce que le conducteur d'une assembly commande : un limiteur, un frein de parc automatique, un journal. |
 | `Energy` | interface | `@Experimental` | L'énergie d'un véhicule : ses réserves, telles que le natif les simule — il brûle celle du moteur, décharge et recharge celle du démarreur, arrête le moteur au réservoir vide. |
 | `EnergyStore` | interface | `@Experimental` | Une réserve d'énergie d'une assembly : ce que sa definition nomme dans `energy.stores` — au schéma 7, `fuel` et `battery`. |
+| `FluidContact` | record | `@Experimental` | Le contact d'un corps d'assembly avec un fluide, tel que le serveur le rapporte à ses écouteurs (`AssemblyListener#fluidContact`) : le moment où une coque touche l'eau, ou la quitte. |
 | `InteractionHandler` | interface | `@Experimental` | Une interaction qu'un mod ajoute à la liste fermée d'une definition : une entrée `interaction` dont l'`action` est `<modId>:<nom>`, ou `open_container`, qu'AXION délègue à l'interaction de ce nom qu'un mod enregistre. |
 | `InteractionListener` | interface | `@Experimental` | Suit les interactions des assemblies au serveur, et peut en refuser : le clic d'un joueur sur un node qui porte une interaction de la definition. |
 | `JointCommand` | record | `@Experimental` | Une commande d'un moteur de joint. |

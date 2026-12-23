@@ -5313,9 +5313,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @param node son node racine
      * @param flags ses drapeaux ({@code BodyStateFlags})
      * @param immersion sa part immergée, de 0 à 1
+     * @return sa part immergée au tick d'avant, 0 sans tick d'avant
      */
-    void setBodyEnvironment(boolean root, int node, int flags, float immersion) {
-        bodyEnvironments.put(root ? ROOT_ENVIRONMENT : node, new float[] {flags, immersion});
+    float setBodyEnvironment(boolean root, int node, int flags, float immersion) {
+        float[] before = bodyEnvironments.put(root ? ROOT_ENVIRONMENT : node, new float[] {flags, immersion});
+        return before == null ? 0f : before[1];
     }
 
     /**

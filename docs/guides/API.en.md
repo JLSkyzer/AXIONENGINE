@@ -208,7 +208,7 @@ The objects in the world: create, read, act, listen.
 | `ActionHandler` | interface | `@Experimental` | An action a mod adds to the closed list of a definition's actions. |
 | `AnimationControl` | interface | `@Stable` | Drives an assembly's animations. |
 | `Assembly` | interface | `@Experimental` | A runtime assembly: the AXION object behind an `AxionEntity`. |
-| `AssemblyListener` | interface | `@Experimental` | Follows, on the server, assemblies appearing, disappearing and changing scale. |
+| `AssemblyListener` | interface | `@Experimental` | Follows, on the server, assemblies appearing, disappearing, changing scale and touching a fluid. |
 | `AssemblyService` | interface | `@Experimental` | Spawns and finds assemblies. |
 | `CarryListener` | interface | `@Experimental` | Follows, on the server, what gets onto an assembly and off it. |
 | `Contact` | record | `@Experimental` | A contact of an assembly, as the engine reports it to its listeners. |
@@ -218,6 +218,7 @@ The objects in the world: create, read, act, listen.
 | `DriverInputListener` | interface | `@Experimental` | Observes, on the server, what the driver of an assembly commands. |
 | `Energy` | interface | `@Experimental` | A vehicle's energy: its stores, as the native engine simulates them. |
 | `EnergyStore` | interface | `@Experimental` | One energy store of an assembly, named in `energy.stores`. |
+| `FluidContact` | record | `@Experimental` | A body of an assembly touching a fluid, or leaving it: the trigger of a splash or a spray. |
 | `InteractionHandler` | interface | `@Experimental` | An interaction a mod adds to the closed list of a definition's interactions. |
 | `InteractionListener` | interface | `@Experimental` | Follows the interactions of assemblies on the server, and may refuse them. |
 | `JointCommand` | record | `@Experimental` | A command to a joint motor (CAP-77): a target or a speed, a force and a speed limit; each quantity present is commanded, one absent stays with what is under it. |

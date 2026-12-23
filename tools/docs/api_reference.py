@@ -66,7 +66,7 @@ ANGLAIS = {
     "assembly/ActionHandler": "An action a mod adds to the closed list of a definition's actions.",
     "assembly/AnimationControl": "Drives an assembly's animations.",
     "assembly/Assembly": "A runtime assembly: the AXION object behind an `AxionEntity`.",
-    "assembly/AssemblyListener": "Follows, on the server, assemblies appearing, disappearing and changing scale.",
+    "assembly/AssemblyListener": "Follows, on the server, assemblies appearing, disappearing, changing scale and touching a fluid.",
     "assembly/AssemblyService": "Spawns and finds assemblies.",
     "assembly/CarryListener": "Follows, on the server, what gets onto an assembly and off it.",
     "assembly/Contact": "A contact of an assembly, as the engine reports it to its listeners.",
@@ -76,6 +76,7 @@ ANGLAIS = {
     "assembly/DriverInputListener": "Observes, on the server, what the driver of an assembly commands.",
     "assembly/Energy": "A vehicle's energy: its stores, as the native engine simulates them.",
     "assembly/EnergyStore": "One energy store of an assembly, named in `energy.stores`.",
+    "assembly/FluidContact": "A body of an assembly touching a fluid, or leaving it: the trigger of a splash or a spray.",
     "assembly/InteractionHandler": "An interaction a mod adds to the closed list of a definition's interactions.",
     "assembly/InteractionListener": "Follows the interactions of assemblies on the server, and may refuse them.",
     "assembly/JointCommand": "A command to a joint motor (CAP-77): a target or a speed, a force and a speed limit; each "

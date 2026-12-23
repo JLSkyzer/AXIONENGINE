@@ -1662,7 +1662,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                         new Quaternionf(r[0], r[1], r[2], r[3]), other.linearVelocity(), other.angularVelocity()));
                 suspended.add((other.flags() & BodyStateFlags.SUSPENDED) != 0);
                 // ADR-204 D5 : le contact avec le monde et l'immersion de chaque corps.
-                entity.setBodyEnvironment(false, other.node(), other.flags(), other.immersion());
+                float wasWet = entity.setBodyEnvironment(false, other.node(), other.flags(), other.immersion());
+                AssemblyEvents.fluidContact(entity, other.node(), wasWet, other.immersion(), other.position(),
+                        other.linearVelocity());
             }
             entity.setSecondaryBodies(secondary, suspended);
             if (i < 0) {
@@ -1671,7 +1673,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 continue;
             }
             BodyState state = states.get(i);
-            entity.setBodyEnvironment(true, state.node(), state.flags(), state.immersion());
+            float wasWet = entity.setBodyEnvironment(true, state.node(), state.flags(), state.immersion());
+            AssemblyEvents.fluidContact(entity, state.node(), wasWet, state.immersion(), state.position(),
+                    state.linearVelocity());
             // ADR-207 D5 : l'échelle effective des distances de son ensemble, au dernier tick.
             entity.setDistanceScale(state.distanceScale());
             double[] p = state.position();

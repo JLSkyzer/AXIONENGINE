@@ -63,6 +63,67 @@ public final class ExemplesGameTests {
     }
 
     /**
+     * T-991 (ADR-213, tranche 6) : une coque qui touche l'eau le dit aux écouteurs d'assembly, une fois par contact. Le
+     * radeau d'exemple, lâché de deux blocs au-dessus de l'eau, y entre vite : l'écouteur reçoit une entrée
+     * ({@code ENTERED}) à la vitesse de la chute, dans un fluide de 1 000 kg/m³, puis la suite alterne entrées et sorties
+     * sans en répéter une.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 600)
+    public static void adr213_unContactAvecLEauEstDitAuxEcouteurs(GameTestHelper helper) {
+        bassin(helper);
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, 5.0, 8.0));
+        AxionEntity radeau = AssembliesDeTest.poser(helper, "axion:example/raft", new Vec3(8.0, 7.0, 8.0),
+                new float[] {0f, 0f, 0f, 1f});
+        List<dev.axion.api.assembly.FluidContact> vus = new java.util.concurrent.CopyOnWriteArrayList<>();
+        dev.axion.api.assembly.AssemblyListener ecoute = new dev.axion.api.assembly.AssemblyListener() {
+            @Override
+            public void fluidContact(Assembly assembly, dev.axion.api.assembly.FluidContact contact) {
+                if (assembly.entity() == radeau) {
+                    vus.add(contact);
+                }
+            }
+        };
+        List<dev.axion.content.ContentRegistry.ListenerEntry<dev.axion.api.assembly.AssemblyListener>> avec =
+                new java.util.ArrayList<>(ContentListeners.assemblyListeners());
+        dev.axion.content.ContentRegistry.ListenerEntry<dev.axion.api.assembly.AssemblyListener> entree =
+                new dev.axion.content.ContentRegistry.ListenerEntry<>("essai", ecoute);
+        avec.add(entree);
+        ContentListeners.publishAssembly(avec);
+        Runnable retirer = () -> {
+            List<dev.axion.content.ContentRegistry.ListenerEntry<dev.axion.api.assembly.AssemblyListener>> restants =
+                    new java.util.ArrayList<>(ContentListeners.assemblyListeners());
+            restants.remove(entree);
+            ContentListeners.publishAssembly(restants);
+        };
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(radeau.hasPhysicalBounds(), "le radeau est simulé"))
+                .thenWaitUntil(() -> helper.assertTrue(!vus.isEmpty(), "le radeau touche l'eau"))
+                .thenExecute(() -> {
+                    try {
+                        dev.axion.api.assembly.FluidContact premier = vus.get(0);
+                        helper.assertTrue(premier.kind() == dev.axion.api.assembly.FluidContact.Kind.ENTERED,
+                                "d'abord une entrée : " + premier);
+                        helper.assertTrue(premier.speed() > 3.0 && premier.verticalSpeed() < -3.0,
+                                "à la vitesse de la chute : " + premier);
+                        helper.assertTrue(premier.density() == 1000.0 && premier.immersion() > 0.0,
+                                "dans l'eau : " + premier);
+                    } catch (RuntimeException faute) {
+                        retirer.run();
+                        throw faute;
+                    }
+                })
+                .thenIdle(300)
+                .thenExecute(() -> {
+                    retirer.run();
+                    for (int i = 1; i < vus.size(); i++) {
+                        helper.assertTrue(vus.get(i).kind() != vus.get(i - 1).kind(),
+                                "entrées et sorties alternent : " + vus);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
      * T-510 (ADR-213, tranche 3) : le canot d'exemple, par les gestes du joueur — il y monte au clic et pousse :
      * l'hélice, sous l'eau, pousse et le canot avance vers son avant (−Z) ; il freine : la poussée inverse l'arrête.
      */

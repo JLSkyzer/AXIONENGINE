@@ -4764,9 +4764,11 @@ les commits cités sont ceux de `master`.
     · [ADR-213](../docs/decisions/ADR-213.md) accepté : tranches 1 (flottaison continue, densité par liquide) et 1 bis
       (caisse légère qui pilonnait) faites (`ba5af276`, `2d53a347`, film `a9eaeec2`, A124)
     · tranches 2 à 5 faites le 2026-12-17 et 18 (`5f48976c`, `1d759b23`, `f8a79788`, A152 à A154) ; **tranche 6**
-      (2026-12-23, branche `eau`) : 6.1 la plaque légère à 1/30 s, défaut de la tranche 1 bis levé (A245) ; reste 6.2 le
-      safran et les barres de plongée dans l'eau (A246), 6.3 la poussée vectorielle d'un propulseur (A247, opcode
-      `SET_GIMBALS`), 6.4 les déclencheurs de contact coque-eau, 6.5 les films (moto à eau, radeau, canot, sous-marin)
+      (2026-12-23, branche `eau`) : 6.1 la plaque légère à 1/30 s, défaut de la tranche 1 bis levé (A245) ; 6.2 le
+      safran et les barres de plongée dans l'eau, sous-marin d'exemple équipé (A246, T-989) ; 6.3 la poussée vectorielle
+      d'un propulseur sans second corps, `gimbal` + `SET_GIMBALS` (A247, CAP-119, T-990) ; 6.4 le contact coque-eau dit
+      aux écouteurs d'assembly, déclencheur seul (A248, T-991) ; [ ] reste : les films (moto à eau, radeau, canot,
+      sous-marin) et la passe complète de fin de lot
   - [ ] 7. air (CAP-17, CAP-63, CAP-83 ; CAP-89 à CAP-93, amendement A93 ; CAP-95 et CAP-96, amendement A94) ; CAP-97 (avec le chargement de trajectoire) et CAP-98 (A95)
     - guide des véhicules volants, FR et EN (demande de Killian, 2026-12-13) : recommander une vitesse maximale dans trois cas, sans mod d'optimisation du monde, avec des mods d'optimisation nommés, avec le mod de génération de Killian quand il sortira ; chaque chiffre mesuré en volant en jeu, avec ses conditions (PC, distance d'affichage, terrain neuf ou déjà généré) ; un cas non mesuré est dit non mesuré. Repère de départ, calculé et non volé : 130 à 195 km/h en terrain neuf sans mod, distance 12
     · [ADR-214](../docs/decisions/ADR-214.md) accepté : tranche 1 environnement d'une dimension (`6f402e92`, A120), tranche

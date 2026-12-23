@@ -3756,6 +3756,9 @@ T-990  poussée vectorielle (A247) : la poussée d'un propulseur de poupe s'incl
        châssis du côté qu'elle dit, sans second corps ; le natif juge l'angle à chaque sous-pas et refuse une
        description invalide (comptée) ; au schéma 18 la lecture, l'axe tourné par le node, les refus (schéma 17, axe nul,
        entrée inconnue) et les octets de `SET_GIMBALS` ; le canot d'exemple vire par son hélice orientable
+T-991  contact coque-eau (A248) : la part immergée qui passe par 0 dit une entrée ou une sortie, jamais l'état, un NaN
+       compte pour 0 (JUnit) ; en jeu (GameTest), le radeau lâché de deux blocs entre à la vitesse de la chute dans
+       un fluide de 1 000 kg/m³, puis entrées et sorties alternent
 T-501  surfaces à incidence (A158) : une surface symétrique ne porte rien à incidence nulle et porte avec le signe
        de l'incidence ; au-delà du décrochage la portance tombe ; l'envergure ne porte pas ; la traînée d'une
        surface décentrée fait un moment ; immergée, la densité de son fluide ; deux vols, mêmes bits ; en jeu,
@@ -6121,7 +6124,7 @@ public interface PartView {
 }
 ```
 
-**Écouteurs d'assembly** (ADR-187, A39) : `AssemblyListener` (`added`, `removed`, avec leur cause), `ContactListener` (`contact`, filtré par `minimumImpulse`) et `DriverInputListener` (`driverInput`, observation seule), enregistrés par `ContentRegistrar` ; ils tiennent `AssemblySpawnEvent`, `AssemblyRemoveEvent`, `ContactEvent` et `VehicleInputEvent`.
+**Écouteurs d'assembly** (ADR-187, A39) : `AssemblyListener` (`added`, `removed`, avec leur cause), `ContactListener` (`contact`, filtré par `minimumImpulse`) et `DriverInputListener` (`driverInput`, observation seule), enregistrés par `ContentRegistrar` ; ils tiennent `AssemblySpawnEvent`, `AssemblyRemoveEvent`, `ContactEvent` et `VehicleInputEvent`. **Le contact avec un fluide** (ADR-213 tranche 6, amendement A248, CAP-84) : `AssemblyListener.fluidContact(Assembly, FluidContact)` dit, une fois, qu'un corps de l'assembly touche un fluide (`ENTERED`, sa part immergée passe de 0 à plus de 0) ou le quitte (`LEFT`, elle retombe à 0), avec le node du corps, son point, sa vitesse et sa vitesse verticale, sa part immergée et la masse volumique du fluide ; déclencheur seul, ni effet ni sillage ; sans ABI ni protocole ; test T-991.
 
 **Événements** : `AssemblySpawnEvent`, `AssemblyRemoveEvent`, `ContactEvent`, `SensorEvent`, `ImpactEvent`, `PartStageChangeEvent`, `PartDeformedEvent`, `LinkBrokenEvent`, `PartDetachedEvent`, `DebrisSpawnedEvent`, `RepairEvent`, `AttachEvent`, `DetachEvent`, `SeatEnterEvent`, `SeatExitEvent`, `VehicleInputEvent`, `QualityChangeEvent`, `DegradationEvent`. Il n'y a pas d'`EventBus` : chacun arrive comme un écouteur typé, enregistré par `ContentRegistrar`, avec son composant (ADR-174 Q1, ADR-191 Q4, amendement A43) ; `QualityListener` tient `QualityChangeEvent` et `DegradationEvent` (R-1769).
 
@@ -8738,6 +8741,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A245 | 2026-12-23 | ADR-213, tranche 6 (chantier 6 repris, défaut ouvert de la tranche 1 bis) | 5.30 : R-642 précisée — surface tenue à l'épaisseur que le pas résout ; T-378 et T-385 balaient des plaques légères à 1/30 s | ni format, ni ABI, ni protocole, ni schéma ; défaut mesuré : 0,365 m/s entretenus à 50 kg/m³ et divergence à 20 kg/m³ (3 × 0,1 × 3 m, 1/30 s), levé sans poussée implicite ; `κ` = 2, choisi par balayage natif de 120 cas |
 | A246 | 2026-12-23 | ADR-213, tranche 6.2 : le safran et les barres de plongée dans l'eau (D5) | 5.30 : R-1004 précisée — la loi à incidence porte dans le fluide où elle est, à sa densité ; le sous-marin d'exemple a deux barres de plongée et un gouvernail | ni format, ni ABI, ni protocole, ni schéma ; le moteur ne change pas (la loi lisait déjà le milieu) : quatre essais natifs le jugent (portance à 5 % de la formule, rapport des densités à 10 %, décrochage) |
 | A247 | 2026-12-23 | ADR-213, tranche 6.3 : la poussée vectorielle d'un propulseur sans second corps (D5), CAP-119 | 5.30 : R-1097 précisée — `propulsion.thrusters[].gimbal` (schéma 18), opcode `SET_GIMBALS` (97), ABI 68 ; A.7 : CAP-119 | ni bloc d'état, ni `SIM_OUT`, ni protocole, ni nouveau schéma (le 18 est vivant) ; le canot d'exemple perd son propulseur de lacet et vire par son hélice ; l'angle ne se mène que par une entrée du conducteur |
+| A248 | 2026-12-23 | ADR-213, tranche 6.4 : le contact d'une coque avec l'eau, déclencheur des effets d'eau (CAP-84) | 23.2 : `AssemblyListener.fluidContact` et `FluidContact` (API `@Experimental`) | ni ABI, ni opcode, ni protocole, ni schéma ; le contact est le passage de la part immergée par 0, sans seuil ; l'effet, la gerbe et le sillage restent à M9b et après la 1.0 |
 
 ---
 
