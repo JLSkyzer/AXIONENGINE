@@ -31,9 +31,13 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 71 depuis le rotor d'ADR-214 (tranche 4, CAP-17, CAP-91) : l'opcode {@code SET_ROTORS} (73, 128 octets
+     * {@code E-1002}. 74 depuis le largage et le lancer (ADR-214 D10, CAP-98) : l'opcode {@code SET_PAIR_EXCLUSION} (75) et, au
+     * bloc d'état 15, les paires dont la collision est écartée ; 73 depuis le sillage des corps qui traînent (ADR-214 D8, CAP-90) : la section du sillage du {@code DEFN} 14,
+     * la section des sillages de {@code SIM_OUT} (schéma 22) et {@code physics.wake_max_per_body} ; 72 depuis la température du moteur et des propulseurs (ADR-214 D6, CAP-93) : {@code SET_TEMPERATURES} (74),
+     * la section des températures du {@code DEFN} 13, leur compte au bloc d'état 14 et la section des températures de
+     * {@code SIM_OUT} (schéma 21) ; 71 depuis le rotor d'ADR-214 (tranche 4, CAP-17, CAP-91) : l'opcode {@code SET_ROTORS} (73, 128 octets
      * par propulseur) ; 70 depuis la poussée vectorielle (ADR-213 D5, A247, {@code SET_GIMBALS}) ; 69 depuis les chenilles
-     * lisibles (ADR-217) ; 68 depuis les marcheurs (ADR-219). 67 depuis les surfaces mobiles (ADR-216 D5, D6, CAP-78), réunies après l'air (66, ADR-214) :
+     * lisibles (ADR-217) ; 68 depuis les marcheurs (ADR-219 D8, D9) : {@code SET_LEG_COMMAND} (91), {@code DEFN} 12, {@code SIM_OUT} (schéma 19), bloc d'état 13 ; 67 depuis les surfaces mobiles (ADR-216 D5, D6, CAP-78), réunies après l'air (66, ADR-214) :
      * l'opcode {@code SET_MOVING_SURFACES} (63), la section des surfaces mobiles du {@code DEFN} 11 (drapeau bit 3, à la
      * fin) et leur commande au bloc d'état 12, dont l'en-tête passe à 32 octets ; 65 depuis l'échelle des distances propre à une assembly (ADR-207, A181, CAP-117) :
      * opcode {@code SET_ASSEMBLY_DISTANCE_SCALE} (72) ; 64 depuis le relief des chunks chargés pour l'échelle des distances (ADR-207 D5, A178) :
@@ -98,7 +102,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 71;
+    public static final int EXPECTED_ABI_VERSION = 74;
 
     /** Succès. */
     public static final int OK = 0;

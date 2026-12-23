@@ -231,6 +231,8 @@ pub struct SimSettings {
     pub contact_event_threshold: f32,
     /// `physics.max_events_per_tick` (R-1011).
     pub max_events_per_tick: usize,
+    /// `physics.wake_max_per_body` (ADR-214 D8, CAP-90).
+    pub wake_max_per_body: usize,
     /// `sim.simulation_radius`, en blocs (R-612).
     pub simulation_radius: f32,
     /// `budgets.max_active_bodies` (R-613).
@@ -246,6 +248,7 @@ impl Default for SimSettings {
             physics: PhysicsConfig::default(),
             contact_event_threshold: 0.5,
             max_events_per_tick: 4096,
+            wake_max_per_body: 4,
             simulation_radius: 128.0,
             max_active_bodies: 2048,
             sim_budget_ns: 3_000_000,
@@ -528,6 +531,7 @@ impl SimDriver {
         world.set_mode(self.mode);
         world.set_contact_event_threshold(self.settings.contact_event_threshold);
         world.set_max_events_per_tick(self.settings.max_events_per_tick);
+        world.set_wake_max_per_body(self.settings.wake_max_per_body);
         world.set_degraded_solver(self.governor.level() >= DegradationLevel::Degraded1);
         if let Some(env) = self.envs.get(&dimension) {
             world.set_gravity(env.gravity);
@@ -2586,6 +2590,7 @@ impl SimDriver {
             vehicle: sim.world.vehicle_snapshot(handle),
             bogies: sim.world.rail_snapshot(handle),
             moving_surfaces: sim.world.surface_commands(handle),
+            exclusions: sim.world.exclusion_snapshots(handle),
         };
         for id in bodies {
             let (position, rotation, linvel, angvel) = sim.world.live_body(*id)?;
@@ -2646,6 +2651,7 @@ impl SimDriver {
                             != vehicle.legs.as_ref().map(|legs| legs.feet.len())
                         || live.surfaces.len() != vehicle.surfaces.len()
                         || live.envelopes.len() != vehicle.envelopes.len()
+                        || live.thermals.len() != vehicle.thermals.len()
                 })
             })
             || state.bogies.len() != sim.world.rail_bogie_count(handle)
@@ -2684,6 +2690,8 @@ impl SimDriver {
         }
         // ADR-218 D9 : les bogies, après les poses : sur la voie, ils retrouvent leur place depuis celle de leur corps.
         sim.world.restore_rail(handle, &state.bogies);
+        // ADR-214 D10 : les paires dont la collision est écartée, celles que le serveur tenait.
+        sim.world.restore_pair_exclusions(handle, &state.exclusions);
         // ADR-216 D6 : la commande de chaque surface mobile, celle que le serveur tenait.
         if !state.moving_surfaces.is_empty() {
             sim.world
@@ -3361,6 +3369,46 @@ impl SimDriver {
             .get_mut(&dimension)?
             .world
             .set_gimbals(handle, gimbals)
+    }
+
+    /// Applique `SET_TEMPERATURES` (ADR-214 D6, D7) : les températures qu'une sauvegarde a gardées ; voir
+    /// [`crate::PhysicsWorld::set_temperatures`]. Sans effet pour une assembly inconnue.
+    pub fn apply_set_temperatures(&mut self, handle: Handle, envelopes: &[f32], thermals: &[f32]) {
+        let Some((dimension, _)) = self.routes.get(&handle_key(handle)) else {
+            return;
+        };
+        let dimension = *dimension;
+        if let Some(entry) = self.dimensions.get_mut(&dimension) {
+            entry.world.set_temperatures(handle, envelopes, thermals);
+        }
+    }
+
+    /// Applique `SET_PAIR_EXCLUSION` (ADR-214 D10, CAP-98) : écarte la collision de deux assemblies de la même dimension jusqu'à
+    /// ce qu'elles soient dégagées ; voir [`crate::PhysicsWorld::exclude_pair`]. Rend faux, sans effet, si l'une est inconnue ou
+    /// si elles ne sont pas de la même dimension.
+    pub fn apply_set_pair_exclusion(
+        &mut self,
+        a: Handle,
+        b: Handle,
+        margin: f32,
+        clear_ticks: u16,
+        max_ticks: u16,
+    ) -> bool {
+        let (Some((first, _)), Some((second, _))) = (
+            self.routes.get(&handle_key(a)),
+            self.routes.get(&handle_key(b)),
+        ) else {
+            return false;
+        };
+        if first != second {
+            return false;
+        }
+        let dimension = *first;
+        self.dimensions.get_mut(&dimension).is_some_and(|entry| {
+            entry
+                .world
+                .exclude_pair(a, b, margin, clear_ticks, max_ticks)
+        })
     }
 
     /// Applique `SET_ROTORS` (ADR-214 D5) : le rotor de chaque propulseur d'un véhicule ; voir

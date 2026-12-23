@@ -69,6 +69,16 @@ use ax_physics::{
 /// passe à 48 octets : drapeaux d'attitude et de relèvement, hauteur, force, échelle de vitesse, réserve et consommation),
 /// `SIM_OUT` schéma 19 (`LegReport` de 144 octets : phase, allure, cible et charge de chaque patte), bloc d'état natif
 /// version 13 (la commande du marcheur et le pas imposé de chaque patte : 56 octets par marcheur, 88 par patte).
+/// 74 depuis le largage et le lancer (ADR-214 D10, tranche 8, CAP-98) : l'opcode `SET_PAIR_EXCLUSION` (75, 24 octets : deux
+/// assemblies, la marge de dégagement, les ticks dégagés requis et le plus de ticks) et, au bloc d'état 15, les paires
+/// d'assemblies dont la collision est écartée ; ni `DEFN` ni `SIM_OUT` ne changent.
+/// 73 depuis le sillage des corps qui traînent (ADR-214 D8, tranche 7, CAP-90) : `DEFN` 14 (section du sillage, après les
+/// températures : 4 octets d'en-tête, puis 16 octets s'il y en a un), `SIM_OUT` 22 (section `WakeReport`, 16 octets chacune,
+/// après les températures) et la clé `physics.wake_max_per_body` ; ni opcode, ni bloc d'état ne changent.
+/// 72 depuis la température du moteur et des propulseurs (ADR-214 D6, tranche 6, CAP-93) : `DEFN` 13 (section des
+/// températures, après les enveloppes : 4 octets d'en-tête, puis 160 octets chacune), opcode `SET_TEMPERATURES` (74,
+/// en-tête de 12 octets puis des `f32`), bloc d'état 14 (le `u16` de l'octet 26 compte les températures, 8 octets chacune
+/// après les enveloppes) et `SIM_OUT` 21 (section `ThermalReport`, 20 octets chacune, après les chenilles).
 /// 71 depuis le rotor d'ADR-214 (tranche 4, CAP-17, CAP-91) : opcode `SET_ROTORS` (73), en-tête de 12 octets et
 /// `RotorEntry` de 128 octets — cyclique, effet de sol, autorotation et courbe d'entrée de chaque propulseur — ; ni `DEFN`,
 /// ni bloc d'état, ni `SIM_OUT` ne changent.
@@ -174,7 +184,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 71;
+pub const AXION_ABI_VERSION: u32 = 74;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2829,7 +2839,11 @@ pub unsafe extern "C" fn axion_sim_collect(
                     + EnvelopeReport::SECTION_HEADER_BYTES
                     + reports.envelopes.len() * EnvelopeReport::BYTES
                     + TrackReport::SECTION_HEADER_BYTES
-                    + reports.tracks.len() * TrackReport::BYTES,
+                    + reports.tracks.len() * TrackReport::BYTES
+                    + ax_model::dm::vehicle::ThermalReport::SECTION_HEADER_BYTES
+                    + reports.thermals.len() * ax_model::dm::vehicle::ThermalReport::BYTES
+                    + ax_model::dm::vehicle::WakeReport::SECTION_HEADER_BYTES
+                    + reports.wakes.len() * ax_model::dm::vehicle::WakeReport::BYTES,
             );
             for state in states {
                 state.write_le(&mut sim_out_bytes);
@@ -2865,6 +2879,13 @@ pub unsafe extern "C" fn axion_sim_collect(
             EnvelopeReport::write_section(&reports.envelopes, &mut sim_out_bytes);
             // ADR-217 D6 : les chenilles suivent les enveloppes (schéma 20).
             TrackReport::write_section(&reports.tracks, &mut sim_out_bytes);
+            // ADR-214 D6 : les températures du moteur et des propulseurs suivent (schéma 21).
+            ax_model::dm::vehicle::ThermalReport::write_section(
+                &reports.thermals,
+                &mut sim_out_bytes,
+            );
+            // ADR-214 D8 : les sillages suivent (schéma 22).
+            ax_model::dm::vehicle::WakeReport::write_section(&reports.wakes, &mut sim_out_bytes);
             let mut events_bytes = Vec::new();
             for event in &events {
                 event.write_le(&mut events_bytes);
@@ -3003,11 +3024,12 @@ struct PhysicsOptions {
     position_iterations: u32,
     contact_event_threshold: f32,
     max_events_per_tick: u32,
+    wake_max_per_body: u32,
     max_active_bodies: u32,
 }
 
 /// Chemins des options du monde physique retenues par la frontière (ADR-123 §1).
-const PHYSICS_PATHS: [&str; 9] = [
+const PHYSICS_PATHS: [&str; 10] = [
     "sim.fixed_dt",
     "sim.max_substeps",
     "sim.simulation_radius",
@@ -3016,6 +3038,7 @@ const PHYSICS_PATHS: [&str; 9] = [
     "physics.position_iterations",
     "physics.contact_event_threshold",
     "physics.max_events_per_tick",
+    "physics.wake_max_per_body",
     "budgets.max_active_bodies",
 ];
 
@@ -3057,6 +3080,7 @@ impl AppliedConfig {
                 position_iterations: 0,
                 contact_event_threshold: 0.0,
                 max_events_per_tick: 0,
+                wake_max_per_body: 0,
                 max_active_bodies: 0,
             },
         };
@@ -3107,6 +3131,7 @@ impl AppliedConfig {
             physics,
             contact_event_threshold: options.contact_event_threshold,
             max_events_per_tick: options.max_events_per_tick as usize,
+            wake_max_per_body: options.wake_max_per_body as usize,
             simulation_radius: options.simulation_radius,
             max_active_bodies: options.max_active_bodies as usize,
             sim_budget_ns: self.budgets.get(Budget::SimNsPerTick),
@@ -3136,6 +3161,9 @@ impl AppliedConfig {
             }
             ("physics.max_events_per_tick", ParsedValue::Int(value)) => {
                 options.max_events_per_tick = u32::try_from(*value).unwrap_or(0);
+            }
+            ("physics.wake_max_per_body", ParsedValue::Int(value)) => {
+                options.wake_max_per_body = u32::try_from(*value).unwrap_or(0);
             }
             ("budgets.max_active_bodies", ParsedValue::Int(value)) => {
                 options.max_active_bodies = u32::try_from(*value).unwrap_or(0);
@@ -3372,6 +3400,10 @@ mod tests {
                 ciborium::Value::Integer(1024.into()),
             ),
             (
+                "physics.wake_max_per_body",
+                ciborium::Value::Integer(8.into()),
+            ),
+            (
                 "budgets.max_active_bodies",
                 ciborium::Value::Integer(512.into()),
             ),
@@ -3393,6 +3425,7 @@ mod tests {
         assert_eq!(settings.physics.position_iterations, 2);
         assert_eq!(settings.contact_event_threshold, 2.5);
         assert_eq!(settings.max_events_per_tick, 1024);
+        assert_eq!(settings.wake_max_per_body, 8);
         assert_eq!(settings.simulation_radius, 64.0);
         assert_eq!(settings.max_active_bodies, 512);
         assert_eq!(settings.sim_budget_ns, 5_000_000);

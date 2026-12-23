@@ -437,6 +437,8 @@ public final class AxionForgeEntrypoint {
             // ADR-174 D1 : l'isolement des écouteurs des mods.
             ContentListeners.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
             dev.axion.world.RailProviders.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
+            // ADR-214 D9 : le plafond d'entités que l'aspiration d'un propulseur examine par tick.
+            ThrusterIntakes.limit((int) runtime.outcome().config().getInt("physics.intake_max_entities"));
             dev.axion.render.AddonReads.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
             dev.axion.render.AddonSinks.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
             assemblyRuntime = new AssemblyRuntime(

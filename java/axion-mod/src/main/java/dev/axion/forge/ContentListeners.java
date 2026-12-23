@@ -93,6 +93,23 @@ final class ContentListeners {
         return rails;
     }
 
+    private static volatile List<ListenerEntry<dev.axion.api.assembly.ThrusterIngestListener>> ingests = List.of();
+
+    /**
+     * Publie les écouteurs de ce qu'avale un propulseur (ADR-214 D9).
+     *
+     * @param listeners les écouteurs, dans l'ordre
+     */
+    static synchronized void publishIngests(
+            List<ListenerEntry<dev.axion.api.assembly.ThrusterIngestListener>> listeners) {
+        ingests = List.copyOf(listeners);
+    }
+
+    /** {@return les écouteurs de ce qu'avale un propulseur} */
+    static List<ListenerEntry<dev.axion.api.assembly.ThrusterIngestListener>> ingestListeners() {
+        return ingests;
+    }
+
     private static volatile List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> lives = List.of();
     private static volatile List<ListenerEntry<dev.axion.api.assembly.ContactListener>> contacts = List.of();
     private static volatile List<ListenerEntry<dev.axion.api.assembly.DriverInputListener>> drivers = List.of();

@@ -1393,6 +1393,61 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code aero.wake}. */
+    @Experimental
+    public static final class AeroWake {
+
+        private final Map<String, Object> values;
+
+        private AeroWake(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code aero.wake.downforce} : au moins 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroWake downforce(double value) {
+            values.put("downforce", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.wake.length} : au moins 0 ; au plus 64.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroWake length(double value) {
+            values.put("length", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.wake.radius} : au moins 0 ; au plus 16.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroWake radius(double value) {
+            values.put("radius", value);
+            return this;
+        }
+
+        /**
+         * {@code aero.wake.reduction} : au moins 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public AeroWake reduction(double value) {
+            values.put("reduction", value);
+            return this;
+        }
+    }
+
     /** {@code aero}. */
     @Experimental
     public static final class Aero {
@@ -1476,6 +1531,18 @@ public final class DefinitionBuilder {
          */
         public Aero surface(String name, String node, double area) {
             return surface(name, node, area, item -> { });
+        }
+
+        /**
+         * {@code aero.wake}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Aero wake(Consumer<AeroWake> config) {
+            Map<String, Object> nested = object(values, "wake");
+            Objects.requireNonNull(config, "config").accept(new AeroWake(nested));
+            return this;
         }
     }
 
@@ -6295,6 +6362,72 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code powertrain.engine.thermal}. */
+    @Experimental
+    public static final class PowertrainEngineThermal {
+
+        private final Map<String, Object> values;
+
+        private PowertrainEngineThermal(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code powertrain.engine.thermal.airflow_cooling} : au moins 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PowertrainEngineThermal airflowCooling(double value) {
+            values.put("airflow_cooling", value);
+            return this;
+        }
+
+        /**
+         * {@code powertrain.engine.thermal.cooling} : plus de 0 ; au plus 10000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PowertrainEngineThermal cooling(double value) {
+            values.put("cooling", value);
+            return this;
+        }
+
+        /**
+         * {@code powertrain.engine.thermal.crank} : au plus 6 éléments.
+         *
+         * @param rows les lignes, une par élément
+         * @return ce réglage, pour enchaîner
+         */
+        public PowertrainEngineThermal crank(double[]... rows) {
+            values.put("crank", rows(rows));
+            return this;
+        }
+
+        /**
+         * {@code powertrain.engine.thermal.heat} : au plus 6 éléments.
+         *
+         * @param rows les lignes, une par élément
+         * @return ce réglage, pour enchaîner
+         */
+        public PowertrainEngineThermal heat(double[]... rows) {
+            values.put("heat", rows(rows));
+            return this;
+        }
+
+        /**
+         * {@code powertrain.engine.thermal.power} : au plus 6 éléments.
+         *
+         * @param rows les lignes, une par élément
+         * @return ce réglage, pour enchaîner
+         */
+        public PowertrainEngineThermal power(double[]... rows) {
+            values.put("power", rows(rows));
+            return this;
+        }
+    }
+
     /** {@code powertrain.engine}. */
     @Experimental
     public static final class PowertrainEngine {
@@ -6382,6 +6515,18 @@ public final class DefinitionBuilder {
         public PowertrainEngine starter(Consumer<PowertrainEngineStarter> config) {
             Map<String, Object> nested = object(values, "starter");
             Objects.requireNonNull(config, "config").accept(new PowertrainEngineStarter(nested));
+            return this;
+        }
+
+        /**
+         * {@code powertrain.engine.thermal}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public PowertrainEngine thermal(Consumer<PowertrainEngineThermal> config) {
+            Map<String, Object> nested = object(values, "thermal");
+            Objects.requireNonNull(config, "config").accept(new PowertrainEngineThermal(nested));
             return this;
         }
 
@@ -6808,6 +6953,295 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code propulsion.thrusters[].intake}. */
+    @Experimental
+    public static final class PropulsionThrusterIntake {
+
+        private final Map<String, Object> values;
+
+        private PropulsionThrusterIntake(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].intake.exhaust_speed} : au moins 0 ; au plus 200.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterIntake exhaustSpeed(double value) {
+            values.put("exhaust_speed", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].intake.half_angle} : plus de 0 ; au plus 80.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterIntake halfAngle(double value) {
+            values.put("half_angle", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].intake.length} : plus de 0 ; au plus 32.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterIntake length(double value) {
+            values.put("length", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].intake.node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterIntake node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].intake.pull} : plus de 0 ; au plus 200.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterIntake pull(double value) {
+            values.put("pull", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].intake.radius} : plus de 0 ; au plus 8.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterIntake radius(double value) {
+            values.put("radius", value);
+            return this;
+        }
+    }
+
+    /** {@code propulsion.thrusters[].rotor.cyclic.pitch}. */
+    @Experimental
+    public static final class PropulsionThrusterRotorCyclicPitch {
+
+        private final Map<String, Object> values;
+
+        private PropulsionThrusterRotorCyclicPitch(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].rotor.cyclic.pitch.gain} : au moins -8 ; au plus 8.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterRotorCyclicPitch gain(double value) {
+            values.put("gain", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].rotor.cyclic.pitch.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterRotorCyclicPitch source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code propulsion.thrusters[].rotor.cyclic.roll}. */
+    @Experimental
+    public static final class PropulsionThrusterRotorCyclicRoll {
+
+        private final Map<String, Object> values;
+
+        private PropulsionThrusterRotorCyclicRoll(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].rotor.cyclic.roll.gain} : au moins -8 ; au plus 8.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterRotorCyclicRoll gain(double value) {
+            values.put("gain", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].rotor.cyclic.roll.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterRotorCyclicRoll source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code propulsion.thrusters[].rotor.cyclic}. */
+    @Experimental
+    public static final class PropulsionThrusterRotorCyclic {
+
+        private final Map<String, Object> values;
+
+        private PropulsionThrusterRotorCyclic(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].rotor.cyclic.pitch}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterRotorCyclic pitch(Consumer<PropulsionThrusterRotorCyclicPitch> config) {
+            Map<String, Object> nested = object(values, "pitch");
+            Objects.requireNonNull(config, "config").accept(new PropulsionThrusterRotorCyclicPitch(nested));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].rotor.cyclic.roll}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterRotorCyclic roll(Consumer<PropulsionThrusterRotorCyclicRoll> config) {
+            Map<String, Object> nested = object(values, "roll");
+            Objects.requireNonNull(config, "config").accept(new PropulsionThrusterRotorCyclicRoll(nested));
+            return this;
+        }
+    }
+
+    /** {@code propulsion.thrusters[].rotor}. */
+    @Experimental
+    public static final class PropulsionThrusterRotor {
+
+        private final Map<String, Object> values;
+
+        private PropulsionThrusterRotor(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].rotor.autorotation} : au moins 0 ; au plus 1000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterRotor autorotation(double value) {
+            values.put("autorotation", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].rotor.cyclic}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterRotor cyclic(Consumer<PropulsionThrusterRotorCyclic> config) {
+            Map<String, Object> nested = object(values, "cyclic");
+            Objects.requireNonNull(config, "config").accept(new PropulsionThrusterRotorCyclic(nested));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].rotor.ground_effect} : au plus 6 éléments.
+         *
+         * @param rows les lignes, une par élément
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterRotor groundEffect(double[]... rows) {
+            values.put("ground_effect", rows(rows));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].rotor.max_tilt} : au moins 0 ; au plus 45.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterRotor maxTilt(double value) {
+            values.put("max_tilt", value);
+            return this;
+        }
+    }
+
+    /** {@code propulsion.thrusters[].thermal}. */
+    @Experimental
+    public static final class PropulsionThrusterThermal {
+
+        private final Map<String, Object> values;
+
+        private PropulsionThrusterThermal(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].thermal.airflow_cooling} : au moins 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterThermal airflowCooling(double value) {
+            values.put("airflow_cooling", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].thermal.cooling} : plus de 0 ; au plus 10000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterThermal cooling(double value) {
+            values.put("cooling", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].thermal.heat} : au plus 6 éléments.
+         *
+         * @param rows les lignes, une par élément
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterThermal heat(double[]... rows) {
+            values.put("heat", rows(rows));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].thermal.power} : au plus 6 éléments.
+         *
+         * @param rows les lignes, une par élément
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterThermal power(double[]... rows) {
+            values.put("power", rows(rows));
+            return this;
+        }
+    }
+
     /** {@code propulsion.thrusters[]}. */
     @Experimental
     public static final class PropulsionThruster {
@@ -6908,6 +7342,29 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code propulsion.thrusters[].inlet_curve} : au plus 6 éléments.
+         *
+         * @param rows les lignes, une par élément
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster inletCurve(double[]... rows) {
+            values.put("inlet_curve", rows(rows));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].intake}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster intake(Consumer<PropulsionThrusterIntake> config) {
+            Map<String, Object> nested = object(values, "intake");
+            Objects.requireNonNull(config, "config").accept(new PropulsionThrusterIntake(nested));
+            return this;
+        }
+
+        /**
          * {@code propulsion.thrusters[].max_thrust} : plus de 0 ; au plus 10000000.
          *
          * @param value la valeur
@@ -6996,6 +7453,18 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code propulsion.thrusters[].rotor}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster rotor(Consumer<PropulsionThrusterRotor> config) {
+            Map<String, Object> nested = object(values, "rotor");
+            Objects.requireNonNull(config, "config").accept(new PropulsionThrusterRotor(nested));
+            return this;
+        }
+
+        /**
          * {@code propulsion.thrusters[].shaft_rpm} : plus de 0 ; au plus 100000.
          *
          * @param value la valeur
@@ -7014,6 +7483,18 @@ public final class DefinitionBuilder {
          */
         public PropulsionThruster store(String value) {
             values.put("store", Objects.requireNonNull(value, "store"));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].thermal}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster thermal(Consumer<PropulsionThrusterThermal> config) {
+            Map<String, Object> nested = object(values, "thermal");
+            Objects.requireNonNull(config, "config").accept(new PropulsionThrusterThermal(nested));
             return this;
         }
     }

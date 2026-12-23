@@ -114,10 +114,11 @@ public final class ProceduralTracks {
     private enum Source {
         WHEEL_SPIN, WHEEL_STEER, WHEEL_COMPRESSION, WHEEL_ON_GROUND, WHEEL_WEAR,
         SPEED, FORWARD_SPEED, THROTTLE, BRAKE, STEER, HANDBRAKE, WET, INPUT_PITCH, INPUT_ROLL, INPUT_YAW,
-        RPM, LOAD, RUNNING,
+        RPM, LOAD, RUNNING, ENGINE_TEMPERATURE,
         FUEL, FUEL_RATIO, BATTERY, STORE_AMOUNT, STORE_RATIO,
         MOTOR_RPM, MOTOR_POWER,
-        THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION,
+        THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION, THRUSTER_TEMPERATURE, THRUSTER_INGESTED,
+        WAKE,
         LOAD_MASS, LOAD_LEVEL, BALLAST_LEVEL,
         MOVING_SURFACE_SPEED, MOVING_SURFACE_TRAVEL,
         LEG_ON_GROUND, LEG_PHASE, LEGS_GAIT, LEGS_SPEED,
@@ -865,6 +866,8 @@ public final class ProceduralTracks {
                 case "rpm" -> Source.RPM;
                 case "load" -> Source.LOAD;
                 case "running" -> Source.RUNNING;
+                // ADR-214 D6 : la température du moteur.
+                case "temperature" -> Source.ENGINE_TEMPERATURE;
                 default -> null;
             };
             // ADR-182 D5 : energy.<réserve>.amount et .ratio nomment une réserve ; les autres sont celles du schéma 7.
@@ -896,6 +899,9 @@ public final class ProceduralTracks {
                 case "ratio" -> Source.THRUSTER_RATIO;
                 // ADR-213 D7 : la part immergée de son disque.
                 case "immersion" -> Source.THRUSTER_IMMERSION;
+                // ADR-214 D6, D9 : sa température, et le nombre d'entités qu'il a avalées au dernier tick.
+                case "temperature" -> Source.THRUSTER_TEMPERATURE;
+                case "ingested" -> Source.THRUSTER_INGESTED;
                 default -> null;
             };
             // ADR-213 D7 : le niveau d'un ballast nommé.
@@ -938,6 +944,8 @@ public final class ProceduralTracks {
                 // ADR-213 D7 : la hauteur de fluide au-dessus de l'origine du corps, et la masse volumique du fluide.
                 case "depth" -> Source.BODY_DEPTH;
                 case "fluid_density" -> Source.BODY_FLUID_DENSITY;
+                // ADR-214 D8 : la part de sa traînée que le véhicule perd dans le sillage d'autres ; celle du véhicule, non d'un corps.
+                case "wake" -> named ? null : Source.WAKE;
                 default -> null;
             };
             // ADR-215 D7 : l'équilibre d'un deux-roues.
@@ -1056,7 +1064,7 @@ public final class ProceduralTracks {
                 int leg = named.legs().indexOf(element(source));
                 yield leg < 0 ? null : leg;
             }
-            case THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION -> {
+            case THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION, THRUSTER_TEMPERATURE, THRUSTER_INGESTED -> {
                 int thruster = thrusters.indexOf(element(source));
                 yield thruster < 0 ? null : thruster;
             }
@@ -1370,6 +1378,7 @@ public final class ProceduralTracks {
             case TRACK_SPEED, TRACK_TRAVEL, TRACK_ON_GROUND, TRACK_SLIP, TRACK_SLIP_LATERAL, TRACK_LOAD,
                     TRACK_COMPRESSION -> tracked(track, frame);
             case ENVELOPE_TEMPERATURE, ENVELOPE_LIFT -> envelope(track, frame);
+            case ENGINE_TEMPERATURE, THRUSTER_TEMPERATURE, THRUSTER_INGESTED, WAKE -> thermal(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
             case THRUSTER_IMMERSION -> known(frame.motion().get().thrusterImmersion(track.index()));
             case BALLAST_LEVEL -> known(frame.motion().get().ballast(track.index()));
@@ -1595,6 +1604,25 @@ public final class ProceduralTracks {
             case TRACK_LOAD -> 4;
             default -> 6;
         }));
+    }
+
+    /**
+     * ADR-214 D6, D9 : la température du moteur ou d'un propulseur, telle que le natif l'a rapportée au serveur et au client
+     * qui prédit, et le nombre d'entités qu'un propulseur a avalées, que seul le serveur connaît ; chez un passager, la
+     * lecture que le serveur a envoyée. {@code null} si ce côté ne la connaît pas.
+     */
+    private static Double thermal(Reading track, Frame frame) {
+        Float sent = track.name() == null ? null : frame.received().get(track.name());
+        if (sent != null) {
+            return (double) sent;
+        }
+        Motion motion = frame.motion().get();
+        return switch (track.source()) {
+            case ENGINE_TEMPERATURE -> known(motion.temperature(0));
+            case THRUSTER_TEMPERATURE -> known(motion.temperature(1 + track.index()));
+            case WAKE -> known(motion.wake());
+            default -> known(motion.ingested(track.index()));
+        };
     }
 
     /**
@@ -1907,6 +1935,10 @@ public final class ProceduralTracks {
         for (String field : List.of("rpm", "load", "running")) {
             candidates.add("engine." + field);
         }
+        // ADR-214 D6 : la température du moteur, quand la definition en déclare une.
+        if (dev.axion.definition.Thermals.keys(root).contains(dev.axion.definition.Thermals.ENGINE)) {
+            candidates.add("engine.temperature");
+        }
         candidates.add("transmission.gear");
         candidates.add("transmission.shifting");
         for (String field : List.of("fuel", "fuel_ratio", "battery")) {
@@ -1924,6 +1956,11 @@ public final class ProceduralTracks {
             candidates.add("thruster." + thruster + ".thrust");
             candidates.add("thruster." + thruster + ".ratio");
             candidates.add("thruster." + thruster + ".immersion");
+            // ADR-214 D6, D9 : sa température et ce qu'il avale.
+            if (dev.axion.definition.Thermals.keys(root).contains("thruster." + thruster)) {
+                candidates.add("thruster." + thruster + ".temperature");
+            }
+            candidates.add("thruster." + thruster + ".ingested");
         }
         for (String load : dev.axion.definition.Loads.names(root)) {
             candidates.add("load." + load + ".mass");
@@ -1955,6 +1992,8 @@ public final class ProceduralTracks {
         for (String field : bodyFields) {
             candidates.add("body." + field);
         }
+        // ADR-214 D8 : le sillage subi, quand le véhicule traîne.
+        candidates.add("body.wake");
         Names named = Names.of(root);
         for (String body : named.bodies()) {
             if (body != null) {
@@ -2113,6 +2152,8 @@ public final class ProceduralTracks {
                     TRACK_COMPRESSION -> true;
             // ADR-214 D7 : seul le natif sait la température et la poussée d'une enveloppe.
             case ENVELOPE_TEMPERATURE, ENVELOPE_LIFT -> true;
+            // ADR-214 D6, D9 : seul le natif sait la température ; seul le serveur sait ce qu'un propulseur avale.
+            case ENGINE_TEMPERATURE, THRUSTER_TEMPERATURE, THRUSTER_INGESTED, WAKE -> true;
             // La vitesse du corps racine part avec sa pose ; celle d'un autre corps, non.
             case BODY_LINEAR_SPEED, BODY_ANGULAR_SPEED, BODY_VERTICAL_SPEED, BODY_AIRSPEED, BODY_ANGLE_OF_ATTACK,
                     BODY_SIDESLIP -> index > 0;

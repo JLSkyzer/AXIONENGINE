@@ -218,6 +218,22 @@ public final class ConfigSchema {
                     false,
                     "Plafond d'événements physiques traités par tick."),
             new Option(
+                    "physics.wake_max_per_body",
+                    Kind.INTEGER,
+                    4L,
+                    new Domain(DomainKind.INT_RANGE, 1.0, 64.0, List.of()),
+                    false,
+                    false,
+                    "Sillages d'autres corps que la traînée d'un corps compte au plus (ADR-214 D8) : les plus proches de leur départ ; au-delà, les autres ne la réduisent plus. Valeur de départ, non mesurée."),
+            new Option(
+                    "physics.intake_max_entities",
+                    Kind.INTEGER,
+                    64L,
+                    new Domain(DomainKind.INT_RANGE, 1.0, 1024.0, List.of()),
+                    false,
+                    false,
+                    "Plafond d'entités que l'aspiration d'un propulseur (`intake`) examine par tick et par assembly ; au-delà, le surplus n'est ni tiré ni avalé ce tick-là et le journal le dit à débit limité. Valeur de départ, non mesurée."),
+            new Option(
                     "physics.environment_max_zones",
                     Kind.INTEGER,
                     64L,

@@ -73,6 +73,10 @@ public final class NativeSimulation {
 
     /** Schéma de {@code SIM_OUT} depuis lequel la section des chenilles suit celle des enveloppes (ADR-217 D6). */
     private static final int TRACKS_SINCE_SCHEMA = 20;
+    /** Le schéma de {@code SIM_OUT} qui porte la section des températures, après les chenilles (ADR-214 D6). */
+    private static final int THERMALS_SINCE_SCHEMA = 21;
+    /** Le schéma de {@code SIM_OUT} où la section des sillages apparaît, après les températures (ADR-214 D8). */
+    private static final int WAKES_SINCE_SCHEMA = 22;
 
     private final long context;
 
@@ -217,6 +221,8 @@ public final class NativeSimulation {
                 simOut.surfaces(),
                 simOut.envelopes(),
                 simOut.tracks(),
+                simOut.thermals(),
+                simOut.wakes(),
                 events);
     }
 
@@ -240,7 +246,9 @@ public final class NativeSimulation {
             List<LegReport> legs,
             List<SurfaceReport> surfaces,
             List<EnvelopeReport> envelopes,
-            List<TrackReport> tracks) {}
+            List<TrackReport> tracks,
+            List<ThermalReport> thermals,
+            List<WakeReport> wakes) {}
 
     /**
      * Lit les {@code state_count} états de {@code SIM_OUT}, depuis le schéma 1 leurs emprises
@@ -256,7 +264,7 @@ public final class NativeSimulation {
         ByteBuffer buffer = NativeBridge.acquire(context, BufferKinds.SIM_OUT, 0);
         if (buffer == null) {
             return new SimOut(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                    List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                    List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
         }
         int generation = buffer.getInt(GENERATION_OFFSET);
         int schema = buffer.getInt(SCHEMA_OFFSET);
@@ -274,6 +282,8 @@ public final class NativeSimulation {
         List<SurfaceReport> surfaces = List.of();
         List<EnvelopeReport> envelopes = List.of();
         List<TrackReport> tracks = List.of();
+        List<ThermalReport> thermals = List.of();
+        List<WakeReport> wakes = List.of();
         long available = Math.max(0, buffer.capacity() - BufferKinds.HEADER_BYTES);
         if ((long) count * BodyState.BYTES <= available) {
             for (int i = 0; i < count; i++) {
@@ -348,6 +358,10 @@ public final class NativeSimulation {
                                                                 if (schema >= TRACKS_SINCE_SCHEMA) {
                                                                     tracks = tracksAfter(buffer, surfacesAt);
                                                                 }
+                                                                thermals = schema >= THERMALS_SINCE_SCHEMA
+                                                                        ? thermalsAfter(buffer, surfacesAt) : List.of();
+                                                                wakes = schema >= WAKES_SINCE_SCHEMA
+                                                                        ? wakesAfter(buffer, surfacesAt) : List.of();
                                                             }
                                                         }
                                                     }
@@ -364,7 +378,7 @@ public final class NativeSimulation {
         }
         NativeBridge.release(context, BufferKinds.SIM_OUT, generation);
         return new SimOut(bodies, bounds, joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies,
-                legs, surfaces, envelopes, tracks);
+                legs, surfaces, envelopes, tracks, thermals, wakes);
     }
 
     /**
@@ -394,20 +408,72 @@ public final class NativeSimulation {
      * @param surfacesAt l'octet où commence la section des surfaces
      */
     static List<TrackReport> tracksAfter(ByteBuffer buffer, long surfacesAt) {
-        if (surfacesAt + SurfaceReport.SECTION_HEADER_BYTES > buffer.capacity()) {
+        long at = tracksAt(buffer, surfacesAt);
+        if (at < 0 || at + TrackReport.SECTION_HEADER_BYTES > buffer.capacity()) {
             return List.of();
+        }
+        return TrackReport.decodeSection(buffer, (int) at);
+    }
+
+    /**
+     * {@return les températures du moteur et des propulseurs (ADR-214 D6), dont la section suit celle des chenilles}
+     * Vide si le tampon s'arrête avant : un natif qui ne l'écrit pas n'en a pas (l'appelant a jugé le schéma 21).
+     *
+     * @param buffer {@code SIM_OUT}
+     * @param surfacesAt l'octet où commence la section des surfaces
+     */
+    static List<ThermalReport> thermalsAfter(ByteBuffer buffer, long surfacesAt) {
+        long at = thermalsAt(buffer, surfacesAt);
+        if (at < 0 || at + ThermalReport.SECTION_HEADER_BYTES > buffer.capacity()) {
+            return List.of();
+        }
+        return ThermalReport.decodeSection(buffer, (int) at);
+    }
+
+    /**
+     * {@return les sillages que subissent les véhicules éveillés (ADR-214 D8), dont la section suit celle des températures}
+     * Vide si le tampon s'arrête avant : un natif qui ne l'écrit pas n'en a pas (l'appelant a jugé le schéma 22).
+     *
+     * @param buffer {@code SIM_OUT}
+     * @param surfacesAt l'octet où commence la section des surfaces
+     */
+    static List<WakeReport> wakesAfter(ByteBuffer buffer, long surfacesAt) {
+        long thermalsAt = thermalsAt(buffer, surfacesAt);
+        if (thermalsAt < 0 || thermalsAt + ThermalReport.SECTION_HEADER_BYTES > buffer.capacity()) {
+            return List.of();
+        }
+        long thermals = Integer.toUnsignedLong(buffer.getInt((int) thermalsAt));
+        long at = thermalsAt + ThermalReport.SECTION_HEADER_BYTES + thermals * ThermalReport.BYTES;
+        if (at + WakeReport.SECTION_HEADER_BYTES > buffer.capacity() || at > Integer.MAX_VALUE) {
+            return List.of();
+        }
+        return WakeReport.decodeSection(buffer, (int) at);
+    }
+
+    /** {@return l'octet où commence la section des chenilles, ou -1 si le tampon s'arrête avant} */
+    private static long tracksAt(ByteBuffer buffer, long surfacesAt) {
+        if (surfacesAt + SurfaceReport.SECTION_HEADER_BYTES > buffer.capacity()) {
+            return -1;
         }
         long surfaces = Integer.toUnsignedLong(buffer.getInt((int) surfacesAt));
         long envelopesAt = surfacesAt + SurfaceReport.SECTION_HEADER_BYTES + surfaces * SurfaceReport.BYTES;
         if (envelopesAt + EnvelopeReport.SECTION_HEADER_BYTES > buffer.capacity() || envelopesAt > Integer.MAX_VALUE) {
-            return List.of();
+            return -1;
         }
         long envelopes = Integer.toUnsignedLong(buffer.getInt((int) envelopesAt));
         long at = envelopesAt + EnvelopeReport.SECTION_HEADER_BYTES + envelopes * EnvelopeReport.BYTES;
-        if (at + TrackReport.SECTION_HEADER_BYTES > buffer.capacity() || at > Integer.MAX_VALUE) {
-            return List.of();
+        return at > Integer.MAX_VALUE ? -1 : at;
+    }
+
+    /** {@return l'octet où commence la section des températures, ou -1 si le tampon s'arrête avant} */
+    private static long thermalsAt(ByteBuffer buffer, long surfacesAt) {
+        long tracksAt = tracksAt(buffer, surfacesAt);
+        if (tracksAt < 0 || tracksAt + TrackReport.SECTION_HEADER_BYTES > buffer.capacity()) {
+            return -1;
         }
-        return TrackReport.decodeSection(buffer, (int) at);
+        long tracks = Integer.toUnsignedLong(buffer.getInt((int) tracksAt));
+        long at = tracksAt + TrackReport.SECTION_HEADER_BYTES + tracks * TrackReport.BYTES;
+        return at > Integer.MAX_VALUE ? -1 : at;
     }
 
     /** Lit les {@code event_count} événements d'{@code EVENTS}, puis relâche (R-322). */

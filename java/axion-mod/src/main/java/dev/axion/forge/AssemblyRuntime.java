@@ -698,6 +698,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         speeds(stream);
         distanceScales(stream);
         velocities(stream);
+        pairExclusions(stream);
         impulses(stream);
         moves(stream);
         drives(stream);
@@ -705,6 +706,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         thrusters(stream);
         surfaces(stream);
         envelopes(stream);
+        temperatures(stream);
         motors(stream);
         loads(stream);
         water(stream);
@@ -948,6 +950,19 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             }
             stream.setEnvelopes(index, GENERATION, entries);
             envelopesSent.put(index, entries);
+        });
+    }
+
+    /**
+     * Rend au natif, une fois, les températures qu'une sauvegarde a gardées (ADR-214 D6, D7) : {@code SET_TEMPERATURES},
+     * après la création, avant le premier pas : un moteur et une montgolfière relus repartent chauds.
+     */
+    private void temperatures(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            float[][] kept = assembly.takeTemperaturePush();
+            if (kept != null) {
+                stream.setTemperatures(index, GENERATION, kept[0], kept[1]);
+            }
         });
     }
 
@@ -1216,6 +1231,21 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             float[][] imposed = assembly.takeImposedVelocity();
             if (imposed != null) {
                 stream.setAssemblyVelocity(index, GENERATION, imposed[0], imposed[1]);
+            }
+        });
+    }
+
+    /**
+     * Envoie les écarts de collision que l'API a demandés (ADR-214 D10, CAP-98) dès que les deux assemblies ont un
+     * corps ; les autres attendent.
+     */
+    private void pairExclusions(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            for (AxionEntity.PairExclusionRequest request : assembly.takePairExclusions(
+                    partner -> ledger.hasBody(handleIndexOf(partner)))) {
+                dev.axion.api.attach.Release release = request.release();
+                stream.setPairExclusion(index, GENERATION, handleIndexOf(request.partner()), GENERATION,
+                        (float) release.margin(), release.clearTicks(), release.maxTicks());
             }
         });
     }
@@ -1576,6 +1606,30 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             AxionEntity entity = envelope.handleGeneration() == GENERATION ? ledger.entity(envelope.handleIndex()) : null;
             if (entity != null) {
                 entity.setEnvelopeState(envelope);
+            }
+        }
+    }
+
+    @Override
+    public void applyThermals(long tick, List<dev.axion.physics.ThermalReport> thermals) {
+        AuthoritativeThread.require();
+        // ADR-214 D6 : retenu sur l'entité, comme les enveloppes.
+        for (dev.axion.physics.ThermalReport thermal : thermals) {
+            AxionEntity entity = thermal.handleGeneration() == GENERATION ? ledger.entity(thermal.handleIndex()) : null;
+            if (entity != null) {
+                entity.setThermalState(thermal);
+            }
+        }
+    }
+
+    @Override
+    public void applyWakes(long tick, List<dev.axion.physics.WakeReport> wakes) {
+        AuthoritativeThread.require();
+        // ADR-214 D8 : retenu sur l'entité, comme les températures.
+        for (dev.axion.physics.WakeReport wake : wakes) {
+            AxionEntity entity = wake.handleGeneration() == GENERATION ? ledger.entity(wake.handleIndex()) : null;
+            if (entity != null) {
+                entity.setWakeReduction(wake.reduction());
             }
         }
     }

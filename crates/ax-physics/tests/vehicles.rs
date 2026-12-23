@@ -9,11 +9,12 @@ use ax_model::dm::geometry::WorldTransform;
 use ax_model::dm::physics::{body_state_flags, event_data, event_kind, BodyState};
 use ax_model::dm::scene::NONE_U16;
 use ax_model::dm::vehicle::{
-    differential_kind, motor_coupling, native_input_flags, thruster_drive, thruster_flags,
-    transmission_kind, vehicle_flags, vehicle_report_flags, wheel_flags, wheel_report_flags,
-    AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc, EnergyDesc, EngineDesc, GeneratorDesc,
-    MotorDesc, SteeringDesc, SuspensionDesc, ThrusterDesc, TireCurve, TransmissionDesc,
-    VehicleDesc, VehicleInput, VehicleReport, WheelDesc, NO_STORE,
+    differential_kind, motor_coupling, native_input_flags, thermal_target, thruster_drive,
+    thruster_flags, transmission_kind, vehicle_flags, vehicle_report_flags, wheel_flags,
+    wheel_report_flags, AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc, EnergyDesc, EngineDesc,
+    GeneratorDesc, MotorDesc, SteeringDesc, SuspensionDesc, ThermalDesc, ThermalTable,
+    ThrusterDesc, TireCurve, TransmissionDesc, VehicleDesc, VehicleInput, VehicleReport, WheelDesc,
+    NO_STORE,
 };
 use ax_physics::{
     apply_command_stream, BodyCollider, BodyId, BodyKind, BodyLoad, CellMaterials, CollisionGroups,
@@ -126,6 +127,8 @@ fn description(roues: usize) -> VehicleDesc {
         legs: None,
         foils: Vec::new(),
         envelopes: Vec::new(),
+        thermals: Vec::new(),
+        wake: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 7000.0,
@@ -1895,6 +1898,7 @@ fn adr208_d3_tangage_roulis_et_lacet_reveillent_le_vehicule_et_sont_bornes() {
         vehicle: Some(snapshot),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let relu = ax_physics::state::AssemblyState::decode(&etat.encode()).expect("bloc lisible");
     assert_eq!(relu, etat);
@@ -1982,6 +1986,7 @@ fn adr168_d1_l_etat_du_vehicule_se_relit_et_se_rend() {
         vehicle: Some(etat.clone()),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let relu = ax_physics::state::AssemblyState::decode(&bloc.encode()).expect("lisible");
     assert_eq!(relu.vehicle.as_ref(), Some(&etat));
@@ -2224,6 +2229,7 @@ fn adr176_d1_l_etat_du_moteur_et_le_contact_passent_dans_le_bloc_d_etat() {
         vehicle: Some(etat.clone()),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let relu = ax_physics::state::AssemblyState::decode(&bloc.encode()).expect("lisible");
     assert_eq!(
@@ -2389,6 +2395,7 @@ fn adr176_d3_l_energie_se_relit_dans_le_bloc_d_etat_et_reste_dans_les_capacites(
         vehicle: Some(etat.clone()),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let octets = bloc.encode();
     let relu = ax_physics::state::AssemblyState::decode(&octets).expect("lisible");
@@ -2577,6 +2584,7 @@ fn adr176_d4_l_usure_se_relit_dans_le_bloc_d_etat_et_se_rend() {
         vehicle: Some(etat.clone()),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let octets = bloc.encode();
     assert_eq!(octets.len() % 8, 0, "un bloc reste un multiple de 8");
@@ -2733,6 +2741,7 @@ fn adr176_d5_le_mouille_se_relit_dans_le_bloc_d_etat_et_se_rend() {
         vehicle: Some(etat.clone()),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let octets = bloc.encode();
     assert_eq!(octets.len() % 8, 0, "un bloc reste un multiple de 8");
@@ -4538,11 +4547,12 @@ fn adr204_d3_le_bloc_d_etat_porte_les_propulseurs_et_l_arbre() {
         vehicle: Some(snapshot.clone()),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let octets = etat.encode();
     assert_eq!(
-        STATE_VERSION, 13,
-        "13 depuis la commande des pattes et les pas imposés (ADR-219 D9, tranche 6), 12 depuis le braquage des surfaces (ADR-214 D4) et les surfaces mobiles (ADR-216 D6), 11 depuis les bandes des chenilles (ADR-217), les bogies (ADR-218 D9) et les pattes (ADR-219 D8), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
+        STATE_VERSION, 15,
+        "15 depuis les paires écartées (ADR-214 D10), 14 depuis les températures (ADR-214 D6), 13 depuis la commande des pattes et les pas imposés (ADR-219 D9, tranche 6), 12 depuis le braquage des surfaces (ADR-214 D4) et les surfaces mobiles (ADR-216 D6), 11 depuis les bandes des chenilles (ADR-217), les bogies (ADR-218 D9) et les pattes (ADR-219 D8), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
     );
     assert_eq!(
         u16::from_le_bytes([octets[12], octets[13]]),
@@ -4994,6 +5004,7 @@ fn adr215_d5_tombe_il_reste_couche_puis_un_conducteur_a_l_arret_le_releve() {
         vehicle: Some(couche.clone()),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     assert_eq!(
         ax_physics::state::AssemblyState::decode(&etat.encode()),
@@ -5832,4 +5843,283 @@ fn a247_la_poussee_vectorielle_est_jugee_au_natif() {
         generation: 1,
     };
     assert_eq!(world.set_gimbals(inconnu, &[(0, bon)]), None);
+}
+
+/// Une table thermique de points `(x, y)`.
+fn table_thermique(points: &[[f32; 2]]) -> ThermalTable {
+    let mut table = ThermalTable {
+        count: u8::try_from(points.len()).expect("au plus six points"),
+        ..ThermalTable::default()
+    };
+    table.points[..points.len()].copy_from_slice(points);
+    table
+}
+
+/// La température du moteur de la berline : 5 K/s à pleine charge, retour vers l'air en 40 s, couple réduit à froid.
+fn moteur_thermique(power: &[[f32; 2]], crank: &[[f32; 2]]) -> ThermalDesc {
+    ThermalDesc {
+        target: thermal_target::ENGINE,
+        rank: 0,
+        cooling: 40.0,
+        airflow_cooling: 0.0,
+        heat: table_thermique(&[[0.0, 0.0], [1.0, 5.0]]),
+        power: table_thermique(power),
+        crank: table_thermique(crank),
+    }
+}
+
+#[test]
+fn adr214_d6_le_froid_retire_du_couple_et_la_temperature_monte_sous_charge() {
+    let vitesse = |power: &[[f32; 2]]| {
+        let mut d = berline();
+        d.thermals = vec![moteur_thermique(power, &[])];
+        let (mut world, v) = sur_le_plat(d, [200.0, 200.0], 1.0);
+        conduire(&mut world, entree(1.0, 0.0, 0.0));
+        avancer(&mut world, 3.0);
+        let snapshot = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+        (vers_l_avant(&world, v), snapshot.thermals[0])
+    };
+    let (plein, chaud) = vitesse(&[[200.0, 1.0]]);
+    let (froid, _) = vitesse(&[[200.0, 0.5]]);
+    assert!(
+        froid < 0.8 * plein,
+        "un moteur à la moitié de son couple accélère moins : {froid} m/s contre {plein}"
+    );
+    assert!(
+        chaud > 288.15 + 3.0,
+        "trois secondes à pleine charge l'ont chauffé : {chaud} K"
+    );
+    // Sans la déclarer, la température n'existe pas : rien dans le véhicule, rien rapporté.
+    let (mut world, _) = sur_le_plat(berline(), [200.0, 200.0], 1.0);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 1.0);
+    assert!(world
+        .vehicle_snapshot(ASSEMBLY)
+        .expect("véhicule")
+        .thermals
+        .is_empty());
+    assert!(world.thermal_reports().is_empty());
+}
+
+#[test]
+fn adr214_d6_le_rapport_donne_la_temperature_et_le_facteur_de_puissance() {
+    let mut d = berline();
+    d.thermals = vec![moteur_thermique(&[[273.0, 0.5], [343.0, 1.0]], &[])];
+    let (mut world, _) = sur_le_plat(d, [200.0, 200.0], 1.0);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 1.0);
+    let rapports = world.thermal_reports();
+    assert_eq!(rapports.len(), 1);
+    assert_eq!(rapports[0].index, 0, "le moteur au rang 0");
+    assert!(rapports[0].temperature > 288.15);
+    let attendu = 0.5 + 0.5 * (rapports[0].temperature - 273.0) / 70.0;
+    assert!(
+        (rapports[0].power - attendu).abs() < 1.0e-4,
+        "{} contre {attendu}",
+        rapports[0].power
+    );
+}
+
+#[test]
+fn adr214_d6_le_froid_allonge_le_demarreur() {
+    let demarre_apres = |crank: &[[f32; 2]]| {
+        let mut d = berline();
+        d.engine.starter_time = 1.0;
+        d.thermals = vec![moteur_thermique(&[], crank)];
+        d.energy = EnergyDesc::NONE;
+        let (mut world, _) = sur_le_plat(d, [200.0, 200.0], 1.0);
+        let mut contact = entree(0.0, 0.0, 0.0);
+        contact.native_flags |= native_input_flags::IGNITION;
+        conduire(&mut world, contact);
+        let mut secondes = 0.0;
+        while secondes < 6.0 {
+            world.advance(TICK);
+            secondes += TICK;
+            if world.vehicle_reports()[0].flags & vehicle_report_flags::RUNNING != 0 {
+                return secondes;
+            }
+        }
+        f32::INFINITY
+    };
+    let normal = demarre_apres(&[]);
+    assert!(
+        (normal - 1.0).abs() < 0.1,
+        "sans table, le démarreur du moteur : {normal} s"
+    );
+    // À 288,15 K, la table [[253 K, 4 s], [293 K, 0,8 s]] donne 4 − 3,2 × 35,15 / 40 = 1,19 s.
+    let froid = demarre_apres(&[[253.0, 4.0], [293.0, 0.8]]);
+    assert!(
+        (froid - 1.19).abs() < 0.1,
+        "à l'air standard, la table l'allonge : {froid} s"
+    );
+}
+
+#[test]
+fn adr214_d6_un_vehicule_endormi_refroidit_et_la_temperature_se_rattrape_au_reveil() {
+    let mut d = berline();
+    d.engine.starter_time = 1.0;
+    d.thermals = vec![moteur_thermique(&[], &[])];
+    let (mut world, _) = sur_le_plat(d, [200.0, 200.0], 1.0);
+    // Chauffé à 400 K par une sauvegarde, moteur arrêté (démarreur, contact coupé).
+    assert_eq!(world.set_temperatures(ASSEMBLY, &[], &[400.0]), Some(1));
+    assert_eq!(
+        world.vehicle_snapshot(ASSEMBLY).expect("véhicule").thermals,
+        vec![400.0]
+    );
+    avancer(&mut world, 60.0);
+    // Un conducteur qui bouge réveille le véhicule : le refroidissement dormi se rattrape. exp(−60/40) = 0,2231.
+    conduire(&mut world, entree(0.0, 0.0, 0.5));
+    avancer(&mut world, 0.1);
+    let froid = world.vehicle_snapshot(ASSEMBLY).expect("véhicule").thermals[0];
+    let attendu = 288.15 + (400.0 - 288.15) * (-60.0f32 / 40.0).exp();
+    assert!(
+        (froid - attendu).abs() < 3.0,
+        "60 s plus tard : {froid} K contre {attendu}"
+    );
+    // Un compte qui n'est pas celui du véhicule refuse tout ; un véhicule inconnu n'est pas un véhicule.
+    assert_eq!(world.set_temperatures(ASSEMBLY, &[1.0], &[400.0]), Some(0));
+    assert_eq!(world.set_temperatures(ASSEMBLY, &[], &[f32::NAN]), Some(0));
+    assert_eq!(
+        world.set_temperatures(
+            Handle {
+                index: 9,
+                generation: 1
+            },
+            &[],
+            &[400.0]
+        ),
+        None
+    );
+}
+
+#[test]
+fn adr214_d6_la_temperature_d_un_propulseur_module_sa_poussee() {
+    let poussee = |power: &[[f32; 2]]| {
+        let mut world = monde();
+        let mut d = description(0);
+        d.thrusters = vec![ThrusterDesc {
+            node: 0,
+            drive: thruster_drive::DIRECT,
+            store: NO_STORE,
+            flags: 0,
+            axis: [0.0, 1.0, 0.0],
+            max_thrust: 20_000.0,
+            reverse: 0.0,
+            response: 0.0,
+            max_torque: 0.0,
+            shaft_rpm: 0.0,
+            consumption: Vec::new(),
+        }];
+        d.thermals = vec![ThermalDesc {
+            target: thermal_target::THRUSTER,
+            rank: 0,
+            cooling: 40.0,
+            airflow_cooling: 0.0,
+            heat: ThermalTable::default(),
+            power: table_thermique(power),
+            crank: ThermalTable::default(),
+        }];
+        let chassis = world
+            .add_assembly(
+                BodyKind::Dynamic,
+                Vec3::new(0.0, 100.0, 0.0),
+                Quat::IDENTITY,
+                &[collider(
+                    DEMI,
+                    MASSE / (8.0 * DEMI[0] * DEMI[1] * DEMI[2]),
+                    0.5,
+                )],
+            )
+            .expect("corps");
+        world.set_gravity_scale(chassis, 0.0);
+        world.attach_vehicle(
+            ASSEMBLY,
+            &[chassis],
+            d,
+            &[],
+            &[],
+            &[ThrusterMount {
+                body: 0,
+                point: Vec3::ZERO,
+                axis: Vec3::Y,
+            }],
+            CollisionGroups::ALL,
+        );
+        conduire(&mut world, entree(1.0, 0.0, 0.0));
+        world.advance(TICK);
+        world.advance(TICK);
+        world.thruster_reports()[0].thrust
+    };
+    assert_eq!(poussee(&[]), 20_000.0, "sans table, la poussée entière");
+    let reduite = poussee(&[[200.0, 0.25]]);
+    assert!(
+        (reduite - 5_000.0).abs() < 1.0,
+        "un quart de la poussée à froid : {reduite}"
+    );
+}
+
+#[test]
+fn adr214_d6_le_bloc_d_etat_porte_les_temperatures() {
+    use ax_physics::state::{AssemblyState, StateError};
+    let mut d = berline();
+    d.thermals = vec![moteur_thermique(&[], &[])];
+    let (mut world, _) = sur_le_plat(d, [200.0, 200.0], 1.0);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 2.0);
+    let snapshot = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+    assert_eq!(snapshot.thermals.len(), 1);
+    let etat = AssemblyState {
+        bodies: Vec::new(),
+        joints: Vec::new(),
+        couplings: Vec::new(),
+        vehicle: Some(snapshot.clone()),
+        bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
+    };
+    let octets = etat.encode();
+    assert_eq!(
+        u16::from_le_bytes([octets[26], octets[27]]),
+        1,
+        "les températures au u16 de l'octet 26 de l'en-tête"
+    );
+    assert_eq!(AssemblyState::decode(&octets), Ok(etat.clone()));
+    let mut faux = octets.clone();
+    let fin = faux.len();
+    faux[fin - 8..fin - 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert_eq!(AssemblyState::decode(&faux), Err(StateError::NotFinite));
+    // Rendue au véhicule, la température repart de là.
+    assert_eq!(world.set_temperatures(ASSEMBLY, &[], &[330.0]), Some(1));
+    assert!(world.restore_vehicle(ASSEMBLY, &snapshot));
+    assert_eq!(
+        world.vehicle_snapshot(ASSEMBLY).expect("véhicule").thermals,
+        snapshot.thermals
+    );
+    let mut autre = snapshot;
+    autre.thermals.clear();
+    assert!(
+        !world.restore_vehicle(ASSEMBLY, &autre),
+        "un autre nombre de températures"
+    );
+}
+
+#[test]
+fn adr214_d6_deux_vehicules_chauffes_memes_bits() {
+    let essai = || {
+        let mut d = berline();
+        d.thermals = vec![moteur_thermique(&[[273.0, 0.5], [343.0, 1.0]], &[])];
+        let (mut world, v) = sur_le_plat(d, [200.0, 200.0], 1.0);
+        conduire(&mut world, entree(1.0, 0.0, 0.0));
+        avancer(&mut world, 5.0);
+        (
+            world.vehicle_snapshot(ASSEMBLY).expect("véhicule").thermals[0].to_bits(),
+            world
+                .pose(v)
+                .expect("pose")
+                .translation
+                .to_array()
+                .map(f32::to_bits),
+        )
+    };
+    assert_eq!(essai(), essai());
 }

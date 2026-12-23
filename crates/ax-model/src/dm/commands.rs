@@ -165,6 +165,12 @@ pub mod opcode {
     /// Ce que les propulseurs d'un véhicule ont d'un rotor ou d'une courbe d'air : cyclique, effet de sol, autorotation,
     /// courbe d'entrée ([`super::SetRotors`], puis `count` [`super::RotorEntry`]). ADR-214 D5, CAP-17, CAP-91.
     pub const SET_ROTORS: u32 = 73;
+    /// Les températures qu'une sauvegarde a gardées : celle de chaque enveloppe, puis celle du moteur et de chaque
+    /// propulseur déclarés ([`super::SetTemperatures`], puis les `f32`). ADR-214 D6, D7.
+    pub const SET_TEMPERATURES: u32 = 74;
+    /// Écarte la collision entre deux assemblies jusqu'à ce que leurs boîtes soient dégagées ([`super::SetPairExclusion`]).
+    /// ADR-214 D10, CAP-98.
+    pub const SET_PAIR_EXCLUSION: u32 = 75;
     /// La commande de chaque surface mobile d'une assembly ([`super::SetMovingSurfaces`], puis `count × f32`). CAP-78,
     /// ADR-216 D6.
     pub const SET_MOVING_SURFACES: u32 = 63;
@@ -1252,6 +1258,53 @@ impl SetEnvelopes {
 
     /// Taille d'une enveloppe, en octets.
     pub const ENTRY_BYTES: usize = 8;
+}
+
+/// En-tête de `SET_TEMPERATURES` (ADR-214 D6, D7) : 12 octets, puis `envelopes` `f32` (la température de chaque enveloppe,
+/// dans l'ordre de la definition), puis `thermals` `f32` (celle du moteur et de chaque propulseur déclarés, dans l'ordre
+/// de la definition). Java l'envoie une fois, à la création d'un corps relu d'une sauvegarde. Une valeur non finie ou
+/// nulle est ignorée (l'air la remplace) ; un compte qui n'est pas celui du véhicule refuse tout.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetTemperatures {
+    /// L'assembly du véhicule.
+    pub handle: Handle,
+    /// Nombre de températures d'enveloppe qui suivent.
+    pub envelopes: u16,
+    /// Nombre de températures de moteur et de propulseurs qui suivent.
+    pub thermals: u16,
+}
+
+impl SetTemperatures {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+}
+
+/// `SET_PAIR_EXCLUSION` (ADR-214 D10, CAP-98) : 24 octets. Écarte la collision entre deux assemblies — la charge qu'on
+/// largue et son porteur, l'engin qu'on lance et le sien — jusqu'à ce que leurs boîtes englobantes, la première élargie de
+/// `margin` blocs, soient disjointes pendant `clear_ticks` ticks consécutifs, ou au plus `max_ticks` ticks depuis la
+/// commande : le natif la lève lui-même. Refusée, sans effet, si les deux assemblies ne sont pas de la même dimension ou si
+/// l'une est inconnue ; une paire déjà exclue est remplacée. Le serveur seul l'envoie.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetPairExclusion {
+    /// La première assembly.
+    pub a: Handle,
+    /// La seconde.
+    pub b: Handle,
+    /// La marge de dégagement, en blocs, dans [0 ; 64].
+    pub margin: f32,
+    /// Les ticks consécutifs dégagés qui lèvent l'exclusion, au moins 1.
+    pub clear_ticks: u16,
+    /// Le plus de ticks qu'elle dure, au moins 1.
+    pub max_ticks: u16,
+}
+
+impl SetPairExclusion {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 24;
+    /// La plus grande marge, en blocs.
+    pub const MAX_MARGIN: f32 = 64.0;
 }
 
 /// Le rang de corps qui désigne le corps racine d'une assembly, dans [`ApplyForce`], [`SetKinematic`] et

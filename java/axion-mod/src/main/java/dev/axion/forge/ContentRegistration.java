@@ -162,6 +162,7 @@ final class ContentRegistration {
         // ADR-187 : la vie des assemblies, leurs chocs et les commandes de leur conducteur.
         ContentListeners.publishAssembly(registry.assemblyListeners());
         ContentListeners.publishContacts(registry.contactListeners());
+        ContentListeners.publishIngests(registry.ingestListeners());
         ContentListeners.publishDriverInputs(registry.driverInputListeners());
         // ADR-191 D7 : la qualité.
         QualityNotices.publish(registry.qualityListeners());

@@ -44,6 +44,12 @@
 //!                                 puis EnvelopeDesc[nombre], 28 o — node u32, genre u8 (0 gaz porteur, 1 air chaud),
 //!                                 3 octets à zéro, 5 f32 : volume, densité du gaz, chauffe, refroidissement,
 //!                                 température maximale
+//! températures              4 o, toujours (ADR-214 D6, `DEFN` 13) : nombre u16 (0 à 17), 2 octets à zéro ; puis
+//!                                 ThermalDesc[nombre], 160 o — cible u8 (0 moteur, 1 propulseur), rang u8, 2 octets à
+//!                                 zéro, points de `heat`, `power` et `crank` en u8, 1 octet à zéro, refroidissement et
+//!                                 refroidissement par l'air en f32, puis trois tables de six points (x, y) en f32
+//! sillage                   4 o, toujours (ADR-214 D8, `DEFN` 14) : nombre u16 (0 ou 1), 2 octets à zéro ; puis, s'il
+//!                                 y en a un, WakeDesc, 16 o : longueur, rayon, réduction, part de l'appui en f32
 //! ```
 
 use super::definition::DefnError;
@@ -1410,6 +1416,327 @@ impl EnvelopeReport {
     }
 }
 
+/// Le plus de températures d'un véhicule : celle du moteur et celle de chaque propulseur (ADR-214 D6).
+pub const MAX_THERMALS: usize = 1 + MAX_THRUSTERS;
+
+/// Le plus de points d'une table thermique (ADR-214 D6).
+pub const THERMAL_POINTS: usize = 6;
+
+/// La température qu'une table ou une valeur thermique ne passe pas, en K, et le plus long refroidissement, en s.
+pub const MAX_THERMAL_VALUE: f32 = 1.0e4;
+
+/// Ce que porte une température : le moteur du groupe motopropulseur ou un propulseur (ADR-214 D6).
+pub mod thermal_target {
+    /// `powertrain.engine`.
+    pub const ENGINE: u8 = 0;
+    /// Un propulseur, au rang de sa definition.
+    pub const THRUSTER: u8 = 1;
+}
+
+/// Une table de six points au plus `(x, y)`, `x` strictement croissant (ADR-214 D6) : linéaire entre les points, la
+/// valeur de l'extrémité au-delà. Sans point, elle ne dit rien.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThermalTable {
+    /// Le nombre de points, au plus [`THERMAL_POINTS`].
+    pub count: u8,
+    /// Les points, les `count` premiers.
+    pub points: [[f32; 2]; THERMAL_POINTS],
+}
+
+impl Default for ThermalTable {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            points: [[0.0; 2]; THERMAL_POINTS],
+        }
+    }
+}
+
+impl ThermalTable {
+    /// Taille d'une table sur la frontière, en octets.
+    pub const BYTES: usize = THERMAL_POINTS * 8;
+
+    /// Vrai si la table est saine : au plus six points, finis, `x` dans `[0 ; max_x]` strictement croissant, `y` dans
+    /// `[0 ; max_y]`.
+    #[must_use]
+    pub fn is_sound(&self, max_x: f32, max_y: f32) -> bool {
+        let count = usize::from(self.count);
+        if count > THERMAL_POINTS {
+            return false;
+        }
+        let points = &self.points[..count];
+        points.iter().all(|[x, y]| {
+            x.is_finite() && y.is_finite() && (0.0..=max_x).contains(x) && (0.0..=max_y).contains(y)
+        }) && points.windows(2).all(|pair| pair[0][0] < pair[1][0])
+            && self.points[count..].iter().all(|point| *point == [0.0; 2])
+    }
+
+    /// La valeur en `x` : `None` sans point, celle de l'extrémité hors de la table, l'interpolation linéaire entre
+    /// deux points. `NaN` rend `None`.
+    #[must_use]
+    pub fn at(&self, x: f32) -> Option<f32> {
+        let count = usize::from(self.count).min(THERMAL_POINTS);
+        if count == 0 || x.is_nan() {
+            return None;
+        }
+        let points = &self.points[..count];
+        if x <= points[0][0] {
+            return Some(points[0][1]);
+        }
+        for pair in points.windows(2) {
+            if x <= pair[1][0] {
+                let span = pair[1][0] - pair[0][0];
+                return Some(pair[0][1] + (pair[1][1] - pair[0][1]) * ((x - pair[0][0]) / span));
+            }
+        }
+        Some(points[count - 1][1])
+    }
+}
+
+/// La température d'un moteur ou d'un propulseur (ADR-214 D6, CAP-93, `DEFN` 13) : elle monte avec la charge, revient
+/// vers l'air, et module la puissance et le démarrage.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThermalDesc {
+    /// Voir [`thermal_target`].
+    pub target: u8,
+    /// Le rang du propulseur ; 0 pour le moteur.
+    pub rank: u8,
+    /// Le temps de retour vers la température de l'air, en s, dans ]0 ; [`MAX_THERMAL_VALUE`]].
+    pub cooling: f32,
+    /// Ce que chaque m/s de vitesse de l'air ajoute au refroidissement (`cooling` est divisé par `1 + airflow · v`), dans
+    /// [0 ; 10].
+    pub airflow_cooling: f32,
+    /// La chauffe selon la charge (de 0 à 1), en K/s, dans [0 ; 10³] ; sans point, rien ne chauffe.
+    pub heat: ThermalTable,
+    /// Le facteur de couple ou de poussée selon la température, dans [0 ; 4] ; sans point, 1.
+    pub power: ThermalTable,
+    /// Le temps du démarreur selon la température, en s, dans [0 ; 120] ; sans point, celui du moteur. Le moteur seul.
+    pub crank: ThermalTable,
+}
+
+impl ThermalDesc {
+    /// Taille d'une température, en octets.
+    pub const BYTES: usize = 16 + 3 * ThermalTable::BYTES;
+
+    /// Taille de l'en-tête de la section : leur nombre `u16` et deux octets à zéro.
+    pub const HEADER_BYTES: usize = 4;
+
+    /// La plus forte chauffe, en K/s.
+    pub const MAX_HEAT: f32 = 1.0e3;
+
+    /// Le plus fort refroidissement par l'air, par m/s.
+    pub const MAX_AIRFLOW: f32 = 10.0;
+
+    /// Le plus long démarreur, en s.
+    pub const MAX_CRANK: f32 = 120.0;
+
+    /// Vrai si la température est de forme saine.
+    #[must_use]
+    pub fn is_sound(&self) -> bool {
+        (self.target == thermal_target::ENGINE && self.rank == 0
+            || self.target == thermal_target::THRUSTER && usize::from(self.rank) < MAX_THRUSTERS)
+            && self.cooling.is_finite()
+            && self.cooling > 0.0
+            && self.cooling <= MAX_THERMAL_VALUE
+            && self.airflow_cooling.is_finite()
+            && (0.0..=Self::MAX_AIRFLOW).contains(&self.airflow_cooling)
+            && self.heat.is_sound(1.0, Self::MAX_HEAT)
+            && self.power.is_sound(MAX_THERMAL_VALUE, 4.0)
+            && self.crank.is_sound(MAX_THERMAL_VALUE, Self::MAX_CRANK)
+            && (self.target == thermal_target::ENGINE || self.crank.count == 0)
+    }
+
+    /// Le rang de la température dans les `MAX_THERMALS` du véhicule : 0 le moteur, `1 + rang` un propulseur.
+    #[must_use]
+    pub fn slot(&self) -> usize {
+        if self.target == thermal_target::ENGINE {
+            0
+        } else {
+            1 + usize::from(self.rank)
+        }
+    }
+}
+
+/// Une température au dernier sous-pas (ADR-214 D6), dans la section des températures de `SIM_OUT` : une par
+/// température déclarée d'un véhicule éveillé, dans l'ordre de sa definition. Les sources `engine.temperature` et
+/// `thruster.<n>.temperature`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThermalReport {
+    /// L'assembly du véhicule.
+    pub handle: super::handle::Handle,
+    /// Le rang de la température (0 le moteur, `1 + rang` un propulseur), voir [`ThermalDesc::slot`].
+    pub index: u16,
+    /// Réservé, à zéro.
+    pub flags: u16,
+    /// Sa température, en K.
+    pub temperature: f32,
+    /// Le facteur de puissance que la table `power` donne à cette température ; 1 sans table.
+    pub power: f32,
+}
+
+impl ThermalReport {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 20;
+
+    /// Taille de l'en-tête de la section dans `SIM_OUT` : leur nombre et 4 octets réservés.
+    pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Écrit la température en little-endian, dans sa disposition figée, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.handle.index.to_le_bytes());
+        out.extend_from_slice(&self.handle.generation.to_le_bytes());
+        out.extend_from_slice(&self.index.to_le_bytes());
+        out.extend_from_slice(&self.flags.to_le_bytes());
+        out.extend_from_slice(&self.temperature.to_le_bytes());
+        out.extend_from_slice(&self.power.to_le_bytes());
+    }
+
+    /// Lit une température au début de `bytes` ; `None` s'il en manque.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        Some(Self {
+            handle: super::handle::Handle::new(u32_at(0), u32_at(4)),
+            index: u16::from_le_bytes([bytes[8], bytes[9]]),
+            flags: u16::from_le_bytes([bytes[10], bytes[11]]),
+            temperature: f32::from_bits(u32_at(12)),
+            power: f32::from_bits(u32_at(16)),
+        })
+    }
+
+    /// Écrit la section des températures de `SIM_OUT` à la fin de `out` : leur nombre, 4 octets réservés, puis chacune.
+    ///
+    /// # Panics
+    ///
+    /// Au-delà de `u32::MAX` températures.
+    pub fn write_section(reports: &[Self], out: &mut Vec<u8>) {
+        let count = u32::try_from(reports.len()).expect("au plus u32::MAX températures");
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        for report in reports {
+            report.write_le(out);
+        }
+    }
+
+    /// Lit la section des températures au début de `bytes` ; `None` si elle est tronquée.
+    #[must_use]
+    pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
+        let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
+        let records = bytes.get(Self::SECTION_HEADER_BYTES..)?;
+        (0..count)
+            .map(|rank| Self::read_le(records.get(rank.checked_mul(Self::BYTES)?..)?))
+            .collect()
+    }
+}
+
+/// Le sillage qu'une assembly qui traîne laisse derrière son corps racine (ADR-214 D8, CAP-90) : un cylindre le long de sa
+/// vitesse relative à l'air, dont la réduction décroît avec la distance, et qui réduit la traînée d'un corps qui s'y trouve.
+///
+/// Une longueur ou un rayon à zéro se tire de l'emprise du corps racine, au natif ([`WakeDesc::DEFAULT_REDUCTION`] pour la
+/// réduction quand la definition n'en dit rien). Sans sillage déclaré, un véhicule qui traîne en laisse un, de ces valeurs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WakeDesc {
+    /// La longueur du sillage, en blocs, dans [0 ; [`WakeDesc::MAX_LENGTH`]] ; 0 : tirée de l'emprise.
+    pub length: f32,
+    /// Son rayon, en blocs, dans [0 ; [`WakeDesc::MAX_RADIUS`]] ; 0 : tiré de l'emprise.
+    pub radius: f32,
+    /// La réduction de traînée qu'il impose à son départ, dans [0 ; 1] ; 0 le coupe.
+    pub reduction: f32,
+    /// La part de cette réduction que subit l'appui d'un corps qui s'y trouve, dans [0 ; 1] ; 0 : l'appui n'en dépend pas.
+    pub downforce: f32,
+}
+
+impl WakeDesc {
+    /// Taille d'un sillage dans la section véhicule, en octets.
+    pub const BYTES: usize = 16;
+
+    /// Taille de l'en-tête de la section : leur nombre `u16` et deux octets à zéro.
+    pub const HEADER_BYTES: usize = 4;
+
+    /// La plus longue portée d'un sillage, en blocs.
+    pub const MAX_LENGTH: f32 = 64.0;
+
+    /// Son plus grand rayon, en blocs.
+    pub const MAX_RADIUS: f32 = 16.0;
+
+    /// La réduction d'un sillage dont la definition ne dit rien : une valeur de départ, non mesurée en vol.
+    pub const DEFAULT_REDUCTION: f32 = 0.3;
+
+    /// Vrai si chaque nombre est fini et dans ses bornes.
+    #[must_use]
+    pub fn is_sound(&self) -> bool {
+        let within = |value: f32, max: f32| value.is_finite() && (0.0..=max).contains(&value);
+        within(self.length, Self::MAX_LENGTH)
+            && within(self.radius, Self::MAX_RADIUS)
+            && within(self.reduction, 1.0)
+            && within(self.downforce, 1.0)
+    }
+}
+
+/// La réduction de traînée qu'un corps subit dans le sillage d'autres (ADR-214 D8) : la source `body.wake`.
+///
+/// 16 octets dans `SIM_OUT` (schéma 22) : l'assembly, la réduction de 0 à 1, 4 octets à zéro ; un rapport par véhicule
+/// éveillé dont la réduction a changé depuis le dernier rapporté.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WakeReport {
+    /// L'assembly du véhicule.
+    pub handle: super::handle::Handle,
+    /// La réduction subie, de 0 (hors de tout sillage) à 1.
+    pub reduction: f32,
+}
+
+impl WakeReport {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+
+    /// Taille de l'en-tête de la section dans `SIM_OUT` : leur nombre et 4 octets réservés.
+    pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Écrit le rapport en little-endian, dans sa disposition figée, à la fin de `out`.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.handle.index.to_le_bytes());
+        out.extend_from_slice(&self.handle.generation.to_le_bytes());
+        out.extend_from_slice(&self.reduction.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+    }
+
+    /// Lit un rapport au début de `bytes` ; `None` s'il en manque.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        Some(Self {
+            handle: super::handle::Handle::new(u32_at(0), u32_at(4)),
+            reduction: f32::from_bits(u32_at(8)),
+        })
+    }
+
+    /// Écrit la section de `SIM_OUT` à la fin de `out` : leur nombre, 4 octets réservés, puis chacun.
+    ///
+    /// # Panics
+    ///
+    /// Au-delà de `u32::MAX` rapports.
+    pub fn write_section(reports: &[Self], out: &mut Vec<u8>) {
+        let count = u32::try_from(reports.len()).expect("au plus u32::MAX rapports");
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
+        for report in reports {
+            report.write_le(out);
+        }
+    }
+
+    /// Lit la section au début de `bytes` ; `None` si elle est tronquée.
+    #[must_use]
+    pub fn read_section(bytes: &[u8]) -> Option<Vec<Self>> {
+        let count = u32::from_le_bytes(bytes.get(..4)?.try_into().expect("borne")) as usize;
+        let records = bytes.get(Self::SECTION_HEADER_BYTES..)?;
+        (0..count)
+            .map(|rank| Self::read_le(records.get(rank.checked_mul(Self::BYTES)?..)?))
+            .collect()
+    }
+}
+
 /// Le prolongateur d'autonomie (ADR-182 D4) : le moteur à combustion, découplé des roues, charge une réserve entre deux
 /// seuils.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2074,6 +2401,19 @@ pub struct VehicleDesc {
     pub foils: Vec<FoilDesc>,
     /// Les enveloppes plus légères que l'air, au plus [`MAX_ENVELOPES`], dans l'ordre de la definition (ADR-214 D7).
     pub envelopes: Vec<EnvelopeDesc>,
+    /// Les températures du moteur et des propulseurs, au plus [`MAX_THERMALS`], le moteur d'abord puis les propulseurs
+    /// par rang, chacune une fois (ADR-214 D6).
+    pub thermals: Vec<ThermalDesc>,
+    /// Le sillage que le véhicule laisse (ADR-214 D8) ; `None` : celui de ses valeurs par défaut.
+    pub wake: Option<WakeDesc>,
+}
+
+impl VehicleDesc {
+    /// La température du moteur (rang 0) ou d'un propulseur (rang `1 + n`), si la definition la déclare (ADR-214 D6).
+    #[must_use]
+    pub fn thermal_of(&self, slot: usize) -> Option<&ThermalDesc> {
+        self.thermals.iter().find(|desc| desc.slot() == slot)
+    }
 }
 
 /// Lecteur séquentiel, little-endian.
@@ -2286,6 +2626,51 @@ impl Cursor<'_> {
             return Err(DefnError::Field(FIELD));
         }
         Ok(envelope)
+    }
+
+    /// Une table thermique de six points (ADR-214 D6), `count` points déclarés.
+    fn thermal_table(&mut self, count: u8) -> Result<ThermalTable, DefnError> {
+        const FIELD: &str = "thermals";
+        let mut table = ThermalTable {
+            count,
+            ..ThermalTable::default()
+        };
+        for point in &mut table.points {
+            point[0] = self.f32(FIELD)?;
+            point[1] = self.f32(FIELD)?;
+        }
+        Ok(table)
+    }
+
+    /// Une température du moteur ou d'un propulseur (ADR-214 D6), vérifiée.
+    fn thermal(&mut self) -> Result<ThermalDesc, DefnError> {
+        const FIELD: &str = "thermals";
+        let target = self.u8()?;
+        let rank = self.u8()?;
+        if self.u16()? != 0 {
+            return Err(DefnError::Field(FIELD));
+        }
+        let heat = self.u8()?;
+        let power = self.u8()?;
+        let crank = self.u8()?;
+        if self.u8()? != 0 {
+            return Err(DefnError::Field(FIELD));
+        }
+        let cooling = self.f32(FIELD)?;
+        let airflow_cooling = self.f32(FIELD)?;
+        let thermal = ThermalDesc {
+            target,
+            rank,
+            cooling,
+            airflow_cooling,
+            heat: self.thermal_table(heat)?,
+            power: self.thermal_table(power)?,
+            crank: self.thermal_table(crank)?,
+        };
+        if !thermal.is_sound() {
+            return Err(DefnError::Field(FIELD));
+        }
+        Ok(thermal)
     }
 
     /// Le profil d'une surface à incidence (ADR-214 D4), vérifié.
@@ -2801,6 +3186,31 @@ impl VehicleDesc {
                 ],
             );
         }
+        out.extend_from_slice(&count(self.thermals.len()).to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        for thermal in &self.thermals {
+            out.push(thermal.target);
+            out.push(thermal.rank);
+            out.extend_from_slice(&[0, 0]);
+            out.push(thermal.heat.count);
+            out.push(thermal.power.count);
+            out.push(thermal.crank.count);
+            out.push(0);
+            put(out, &[thermal.cooling, thermal.airflow_cooling]);
+            for table in [&thermal.heat, &thermal.power, &thermal.crank] {
+                for point in &table.points {
+                    put(out, point);
+                }
+            }
+        }
+        out.extend_from_slice(&u16::from(self.wake.is_some()).to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        if let Some(wake) = &self.wake {
+            put(
+                out,
+                &[wake.length, wake.radius, wake.reduction, wake.downforce],
+            );
+        }
     }
 
     /// Lit la section au début de `bytes` et vérifie sa forme ; rend aussi sa taille.
@@ -3078,6 +3488,45 @@ impl VehicleDesc {
         for _ in 0..envelope_count {
             envelopes.push(c.envelope(&is_node)?);
         }
+        // ADR-214 D6 : les températures, le moteur d'abord puis les propulseurs par rang, chacune une fois.
+        let thermal_count = usize::from(c.u16()?);
+        if c.u16()? != 0 || thermal_count > MAX_THERMALS {
+            return Err(DefnError::Field("thermals"));
+        }
+        let mut thermals: Vec<ThermalDesc> = Vec::with_capacity(thermal_count);
+        for _ in 0..thermal_count {
+            let thermal = c.thermal()?;
+            let ordered = thermals
+                .last()
+                .is_none_or(|before| before.slot() < thermal.slot());
+            let known = thermal.target == thermal_target::ENGINE
+                && flags & vehicle_flags::POWERTRAIN != 0
+                || thermal.target == thermal_target::THRUSTER
+                    && usize::from(thermal.rank) < thrusters.len();
+            if !ordered || !known {
+                return Err(DefnError::Field("thermals"));
+            }
+            thermals.push(thermal);
+        }
+        // ADR-214 D8 : le sillage, un au plus.
+        let wake_count = c.u16()?;
+        if c.u16()? != 0 || wake_count > 1 {
+            return Err(DefnError::Field("wake"));
+        }
+        let wake = if wake_count == 1 {
+            let wake = WakeDesc {
+                length: c.f32("wake")?,
+                radius: c.f32("wake")?,
+                reduction: c.f32("wake")?,
+                downforce: c.f32("wake")?,
+            };
+            if !wake.is_sound() {
+                return Err(DefnError::Field("wake"));
+            }
+            Some(wake)
+        } else {
+            None
+        };
         let at = c.at;
         Ok((
             Self {
@@ -3102,6 +3551,8 @@ impl VehicleDesc {
                 legs,
                 foils,
                 envelopes,
+                thermals,
+                wake,
             },
             at,
         ))
@@ -3326,6 +3777,8 @@ mod tests {
             legs: None,
             foils: Vec::new(),
             envelopes: Vec::new(),
+            thermals: Vec::new(),
+            wake: None,
         }
     }
 
@@ -3427,6 +3880,198 @@ mod tests {
         }
     }
 
+    fn table_thermique(points: &[[f32; 2]]) -> ThermalTable {
+        let mut table = ThermalTable {
+            count: u8::try_from(points.len()).expect("six points au plus"),
+            ..ThermalTable::default()
+        };
+        table.points[..points.len()].copy_from_slice(points);
+        table
+    }
+
+    fn moteur_chaud() -> ThermalDesc {
+        ThermalDesc {
+            target: thermal_target::ENGINE,
+            rank: 0,
+            cooling: 40.0,
+            airflow_cooling: 0.02,
+            heat: table_thermique(&[[0.0, 0.2], [1.0, 2.5]]),
+            power: table_thermique(&[[273.0, 0.7], [343.0, 1.0], [430.0, 0.6]]),
+            crank: table_thermique(&[[253.0, 4.0], [293.0, 0.8]]),
+        }
+    }
+
+    #[test]
+    fn adr214_d6_les_temperatures_se_relisent_et_refusent_leurs_bornes() {
+        let sans = a_propulseurs();
+        let nu = octets(&sans);
+        let helice_chaude = ThermalDesc {
+            target: thermal_target::THRUSTER,
+            rank: 0,
+            crank: ThermalTable::default(),
+            ..moteur_chaud()
+        };
+        let avec = VehicleDesc {
+            thermals: vec![moteur_chaud(), helice_chaude],
+            ..sans.clone()
+        };
+        let sans_t = VehicleDesc {
+            thermals: Vec::new(),
+            wake: None,
+            ..avec.clone()
+        };
+        let bytes = octets(&avec);
+        assert_eq!(
+            bytes.len() - octets(&sans_t).len(),
+            2 * ThermalDesc::BYTES,
+            "160 octets par température après l'en-tête"
+        );
+        assert_eq!(ThermalDesc::BYTES, 160);
+        // L'en-tête des températures précède celui du sillage (DEFN 14), qui ferme la section : leur nombre, puis deux octets
+        // à zéro.
+        let tete = nu.len() - ThermalDesc::HEADER_BYTES - WakeDesc::HEADER_BYTES;
+        assert_eq!(&nu[tete..tete + ThermalDesc::HEADER_BYTES], &[0, 0, 0, 0]);
+        let tete = octets(&sans_t).len() - ThermalDesc::HEADER_BYTES - WakeDesc::HEADER_BYTES;
+        assert_eq!(u16::from_le_bytes([bytes[tete], bytes[tete + 1]]), 2);
+        assert_eq!(lire(&bytes), Ok((avec.clone(), bytes.len())));
+        let faute = Err(DefnError::Field("thermals"));
+        let refuse = |thermals: Vec<ThermalDesc>| {
+            lire(&octets(&VehicleDesc {
+                thermals,
+                ..avec.clone()
+            }))
+        };
+        let moteur = moteur_chaud;
+        for (pourquoi, faux) in [
+            (
+                "refroidissement nul",
+                ThermalDesc {
+                    cooling: 0.0,
+                    ..moteur()
+                },
+            ),
+            (
+                "refroidissement non fini",
+                ThermalDesc {
+                    cooling: f32::NAN,
+                    ..moteur()
+                },
+            ),
+            (
+                "refroidissement par l'air négatif",
+                ThermalDesc {
+                    airflow_cooling: -0.1,
+                    ..moteur()
+                },
+            ),
+            (
+                "chauffe selon une charge au-delà de 1",
+                ThermalDesc {
+                    heat: table_thermique(&[[0.0, 0.2], [1.5, 2.5]]),
+                    ..moteur()
+                },
+            ),
+            (
+                "chauffe négative",
+                ThermalDesc {
+                    heat: table_thermique(&[[0.0, -0.2]]),
+                    ..moteur()
+                },
+            ),
+            (
+                "facteur de puissance au-delà de 4",
+                ThermalDesc {
+                    power: table_thermique(&[[273.0, 4.5]]),
+                    ..moteur()
+                },
+            ),
+            (
+                "abscisses qui ne croissent pas",
+                ThermalDesc {
+                    power: table_thermique(&[[300.0, 1.0], [300.0, 0.5]]),
+                    ..moteur()
+                },
+            ),
+            (
+                "démarreur au-delà de 120 s",
+                ThermalDesc {
+                    crank: table_thermique(&[[253.0, 130.0]]),
+                    ..moteur()
+                },
+            ),
+            (
+                "démarreur d'un propulseur",
+                ThermalDesc {
+                    target: thermal_target::THRUSTER,
+                    ..moteur()
+                },
+            ),
+            (
+                "propulseur qui n'existe pas",
+                ThermalDesc {
+                    target: thermal_target::THRUSTER,
+                    rank: 5,
+                    crank: ThermalTable::default(),
+                    ..moteur()
+                },
+            ),
+            (
+                "cible inconnue",
+                ThermalDesc {
+                    target: 7,
+                    ..moteur()
+                },
+            ),
+        ] {
+            assert_eq!(refuse(vec![faux]), faute, "{pourquoi}");
+        }
+        // Deux températures du même propulseur, ou dans le désordre : refusées.
+        assert_eq!(refuse(vec![moteur(), moteur()]), faute, "deux moteurs");
+        let helice0 = ThermalDesc {
+            target: thermal_target::THRUSTER,
+            rank: 1,
+            crank: ThermalTable::default(),
+            ..moteur()
+        };
+        let helice1 = ThermalDesc { rank: 0, ..helice0 };
+        assert_eq!(refuse(vec![helice0, helice1]), faute, "dans le désordre");
+        // Un moteur sans groupe motopropulseur n'a pas de température.
+        let sans_groupe = VehicleDesc {
+            flags: 0,
+            thermals: vec![moteur()],
+            ..vehicule()
+        };
+        assert_eq!(
+            lire(&octets(&sans_groupe)),
+            faute,
+            "sans groupe motopropulseur"
+        );
+        // Les bornes elles-mêmes sont admises, et sans table, rien ne module.
+        let bornes = ThermalDesc {
+            cooling: MAX_THERMAL_VALUE,
+            airflow_cooling: ThermalDesc::MAX_AIRFLOW,
+            heat: table_thermique(&[[0.0, 0.0], [1.0, ThermalDesc::MAX_HEAT]]),
+            power: table_thermique(&[[0.0, 0.0], [MAX_THERMAL_VALUE, 4.0]]),
+            crank: table_thermique(&[[0.0, ThermalDesc::MAX_CRANK]]),
+            ..moteur()
+        };
+        assert!(refuse(vec![bornes]).is_ok());
+        let vide = ThermalDesc {
+            heat: ThermalTable::default(),
+            power: ThermalTable::default(),
+            crank: ThermalTable::default(),
+            ..moteur()
+        };
+        assert!(refuse(vec![vide]).is_ok());
+        // Une table lue : l'interpolation est linéaire, l'extrémité tient au-delà.
+        let table = table_thermique(&[[273.0, 0.7], [343.0, 1.0]]);
+        assert_eq!(table.at(200.0), Some(0.7));
+        assert_eq!(table.at(308.0), Some(0.85));
+        assert_eq!(table.at(500.0), Some(1.0));
+        assert_eq!(ThermalTable::default().at(300.0), None);
+        assert_eq!(table.at(f32::NAN), None);
+    }
+
     #[test]
     fn adr214_les_enveloppes_se_relisent_et_refusent_leurs_bornes() {
         let sans = vehicule();
@@ -3442,8 +4087,15 @@ mod tests {
             "28 octets par enveloppe après l'en-tête"
         );
         // L'en-tête des enveloppes ferme la section : leur nombre, puis deux octets à zéro.
-        let tete = nu.len() - EnvelopeDesc::HEADER_BYTES;
-        assert_eq!(&nu[tete..], &[0, 0, 0, 0]);
+        let tete = nu.len()
+            - WakeDesc::HEADER_BYTES
+            - ThermalDesc::HEADER_BYTES
+            - EnvelopeDesc::HEADER_BYTES;
+        assert_eq!(
+            &nu[tete..tete + EnvelopeDesc::HEADER_BYTES + ThermalDesc::HEADER_BYTES],
+            &[0; 8],
+            "les enveloppes puis les températures, vides"
+        );
         assert_eq!(u16::from_le_bytes([bytes[tete], bytes[tete + 1]]), 2);
         assert_eq!(lire(&bytes), Ok((avec.clone(), bytes.len())));
         let faute = Err(DefnError::Field("envelopes"));
@@ -3668,6 +4320,8 @@ mod tests {
                 + RailDesc::HEADER_BYTES
                 + FoilDesc::HEADER_BYTES
                 + EnvelopeDesc::HEADER_BYTES
+                + ThermalDesc::HEADER_BYTES
+                + WakeDesc::HEADER_BYTES
         );
         assert_eq!(lire(&bytes), Ok((vehicule(), bytes.len())));
     }
@@ -3862,9 +4516,11 @@ mod tests {
                 + 2 * 8
                 + RailDesc::HEADER_BYTES
                 + FoilDesc::HEADER_BYTES
-                + EnvelopeDesc::HEADER_BYTES,
+                + EnvelopeDesc::HEADER_BYTES
+                + ThermalDesc::HEADER_BYTES
+                + WakeDesc::HEADER_BYTES,
             "deux propulseurs de 48 octets, la consommation de la tuyère, l'en-tête des rails (DEFN 10), celui des profils
-             et celui des enveloppes (DEFN 11)"
+             celui des enveloppes (DEFN 11), celui des températures (DEFN 13) et celui du sillage (DEFN 14)"
         );
         // L'en-tête porte leur nombre au rang 172, puis un réservé.
         assert_eq!(u16::from_le_bytes([bytes[172], bytes[173]]), 2);
@@ -4207,20 +4863,32 @@ mod tests {
         );
         // La fin des rails précède l'en-tête des profils et celui des enveloppes (`DEFN` 11).
         let mut bytes = octets(&vehicule());
-        let fin = bytes.len() - FoilDesc::HEADER_BYTES - EnvelopeDesc::HEADER_BYTES;
+        let fin = bytes.len()
+            - FoilDesc::HEADER_BYTES
+            - EnvelopeDesc::HEADER_BYTES
+            - ThermalDesc::HEADER_BYTES
+            - WakeDesc::HEADER_BYTES;
         bytes[fin - 3] = RailDesc::POWERED;
         bytes.splice(fin..fin, [0u8; 16]);
         assert_eq!(lire(&bytes), Err(DefnError::Field("rail")));
         // Un remplissage non nul, un drapeau inconnu, trop de bogies.
         for (rang, octet) in [(2usize, 4u8), (3, 1), (4, 1)] {
             let mut bytes = octets(&vehicule());
-            let fin = bytes.len() - FoilDesc::HEADER_BYTES - EnvelopeDesc::HEADER_BYTES;
+            let fin = bytes.len()
+                - FoilDesc::HEADER_BYTES
+                - EnvelopeDesc::HEADER_BYTES
+                - ThermalDesc::HEADER_BYTES
+                - WakeDesc::HEADER_BYTES;
             let at = fin - RailDesc::HEADER_BYTES + rang - 1;
             bytes[at] = octet;
             assert_eq!(lire(&bytes), Err(DefnError::Field("rail")), "octet {rang}");
         }
         let mut bytes = octets(&vehicule());
-        let fin = bytes.len() - FoilDesc::HEADER_BYTES - EnvelopeDesc::HEADER_BYTES;
+        let fin = bytes.len()
+            - FoilDesc::HEADER_BYTES
+            - EnvelopeDesc::HEADER_BYTES
+            - ThermalDesc::HEADER_BYTES
+            - WakeDesc::HEADER_BYTES;
         bytes[fin - RailDesc::HEADER_BYTES] = 33;
         assert_eq!(lire(&bytes), Err(DefnError::Field("rail")));
     }
@@ -4310,7 +4978,9 @@ mod tests {
         let fin = bytes.len()
             - RailDesc::HEADER_BYTES
             - FoilDesc::HEADER_BYTES
-            - EnvelopeDesc::HEADER_BYTES;
+            - EnvelopeDesc::HEADER_BYTES
+            - ThermalDesc::HEADER_BYTES
+            - WakeDesc::HEADER_BYTES;
         bytes[fin - 1] = 1;
         assert_eq!(lire(&bytes), Err(DefnError::Field("balance")));
         // Les bornes elles-mêmes sont admises.

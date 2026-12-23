@@ -299,6 +299,19 @@ public interface ContentRegistrar {
     }
 
     /**
+     * Enregistre un écouteur de ce qu'avale l'aspiration d'un propulseur (ADR-214 D9, CAP-92) : au serveur, chaque entité
+     * ou item que le cône d'{@code intake} amène à l'entrée, que l'écouteur peut refuser d'avaler. Les écouteurs sont
+     * appelés dans l'ordre des mods, puis de leur enregistrement.
+     *
+     * @param listener l'écouteur
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerThrusterIngestListener(dev.axion.api.assembly.ThrusterIngestListener listener) {
+        throw new UnsupportedOperationException("registerThrusterIngestListener : ce registraire ne suit pas ce que"
+                + " avale un propulseur");
+    }
+
+    /**
      * Enregistre un écouteur des commandes du conducteur (ADR-187 D3, CAP-11) : au serveur, chaque changement de l'entrée
      * appliquée à son siège, sans pouvoir la modifier. Les écouteurs sont appelés dans l'ordre des mods, puis de leur
      * enregistrement.

@@ -1058,7 +1058,9 @@ final class VehicleSpec {
                 + count(rail(root), "bogies") * RAIL_BOGIE_BYTES
                 + legsSize(legs(root))
                 + Foils.size(root)
-                + Envelopes.size(root);
+                + Envelopes.size(root)
+                + Thermals.size(root)
+                + Wakes.size(root);
     }
 
     /** {@return les rails que la definition déclare (ADR-218 D3), {@code null} sans} */
@@ -1270,6 +1272,10 @@ final class VehicleSpec {
         Foils.write(root, out);
         // ADR-214 D7 : les enveloppes plus légères que l'air, après les profils (DEFN 11).
         Envelopes.write(root, references, out);
+        // ADR-214 D6 : la température du moteur et des propulseurs, après les enveloppes (DEFN 13).
+        Thermals.write(root, out);
+        // ADR-214 D8 : le sillage, après les températures (DEFN 14).
+        Wakes.write(root, out);
     }
 
     /**

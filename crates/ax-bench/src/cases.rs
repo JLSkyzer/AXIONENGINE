@@ -469,6 +469,8 @@ pub mod vehicles {
             legs: None,
             foils: Vec::new(),
             envelopes: Vec::new(),
+            thermals: Vec::new(),
+            wake: None,
             engine: EngineDesc {
                 idle_rpm: 800.0,
                 max_rpm: 7000.0,

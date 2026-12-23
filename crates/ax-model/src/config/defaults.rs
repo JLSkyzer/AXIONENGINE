@@ -167,6 +167,12 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Minimum impulse, in N·s, for a contact to produce an event."),
     i("physics.max_events_per_tick", 4096, 256, 65536, "Plafond d'événements physiques traités par tick.")
         .en("Cap on physics events processed per tick."),
+    // ADR-214 D8 : le plafond de sillages qu'un corps compte ; un plafond, pas un retrait.
+    i("physics.wake_max_per_body", 4, 1, 64, "Sillages d'autres corps que la traînée d'un corps compte au plus (ADR-214 D8) : les plus proches de leur départ ; au-delà, les autres ne la réduisent plus. Valeur de départ, non mesurée.")
+        .en("Wakes of other bodies that a body's drag counts at most (ADR-214 D8): those nearest their start; beyond, the others no longer reduce it. Starting value, not measured."),
+    // ADR-214 D9 : le plafond d'entités qu'une aspiration de propulseur examine par tick ; un plafond, pas un retrait.
+    i("physics.intake_max_entities", 64, 1, 1024, "Plafond d'entités que l'aspiration d'un propulseur (`intake`) examine par tick et par assembly ; au-delà, le surplus n'est ni tiré ni avalé ce tick-là et le journal le dit à débit limité. Valeur de départ, non mesurée.")
+        .en("Cap on entities a thruster intake (`intake`) examines per tick and per assembly; beyond it, the surplus is neither pulled nor swallowed that tick and the log says so at a limited rate. Starting value, not measured."),
     // ADR-214 D3 : le plafond des zones d'environnement qu'une dimension tient ; un plafond, pas un retrait.
     i("physics.environment_max_zones", 64, 0, 4096, "Plafond de zones d'environnement (vent, air, gravité, pluie) que les mods déclarent par dimension ; au-delà, une zone est refusée et nommée. Valeur de départ, non mesurée.")
         .en("Cap on environment zones (wind, air, gravity, rain) that mods declare per dimension; beyond it, a zone is refused and named. Starting value, not measured."),

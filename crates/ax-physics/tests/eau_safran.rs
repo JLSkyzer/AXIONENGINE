@@ -79,6 +79,8 @@ fn bateau() -> VehicleDesc {
         }],
         foils: vec![profil()],
         envelopes: Vec::new(),
+        thermals: Vec::new(),
+        wake: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 6000.0,

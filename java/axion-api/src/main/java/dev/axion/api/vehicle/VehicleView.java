@@ -171,4 +171,19 @@ public interface VehicleView {
         }
         return java.util.Optional.of(new BalanceView(fallen > 0.5, target));
     }
+
+    /**
+     * {@return la température de son moteur au début du tick, en K (ADR-214 D6, CAP-93)} ; vide si la definition ne
+     * déclare pas {@code powertrain.engine.thermal}, ou si ce côté ne la connaît pas. La température d'un propulseur se lit
+     * par la source {@code thruster.<nom>.temperature} ({@link #source}).
+     */
+    default java.util.OptionalDouble engineTemperature() {
+        double kelvin;
+        try {
+            kelvin = source("engine.temperature");
+        } catch (IllegalArgumentException | UnsupportedOperationException unknown) {
+            return java.util.OptionalDouble.empty();
+        }
+        return Double.isNaN(kelvin) ? java.util.OptionalDouble.empty() : java.util.OptionalDouble.of(kelvin);
+    }
 }

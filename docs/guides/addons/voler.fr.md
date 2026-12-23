@@ -201,8 +201,8 @@ lest, c'est la masse (`physics.mass`, ou une charge portée). Une enveloppe sous
 flottaison de la coque qui compte.
 
 !!! note "Pas encore"
-    La température de l'air chaud n'est pas sauvegardée : une montgolfière rechargée repart froide. Une enveloppe
-    n'existe que sur un véhicule. Le dirigeable d'exemple n'est pas encore fait.
+    Une enveloppe n'existe que sur un véhicule. Le dirigeable d'exemple n'est pas encore fait. (La température de l'air
+    chaud, elle, est sauvegardée depuis la tranche 6 : une montgolfière rechargée garde sa chaleur, clé `axion:temperatures`.)
 
 L'exemple `axion:example/balloon` est une montgolfière : monte dans la nacelle par un clic droit, tiens **W** pour
 ouvrir le brûleur. Elle devrait quitter le sol au bout d'une douzaine de secondes (un calcul, pas encore une mesure en jeu) ; relâche, elle refroidit et redescend.
@@ -280,3 +280,113 @@ dépôt.
 !!! note "Pas encore"
     Les sources `thruster.<n>.collective`, `tilt_pitch`, `tilt_roll` et `rpm` ne sont pas lues : le collectif se lit
     par `thruster.<n>.ratio`. Le rotor et ses commandes ne sont pas sauvegardés (le cyclique se relit à sa source).
+
+
+## 10. La chaleur et l'aspiration
+
+Un moteur ou un propulseur qui travaille chauffe, et un moteur chaud ne rend plus ce qu'il rendait. Le bloc `thermal`
+(schéma 18) se pose sur `powertrain.engine` et sur n'importe quel propulseur :
+
+```json
+"thermal": { "cooling": 40, "airflow_cooling": 0.05,
+             "heat": [[0, 0], [1, 60]],
+             "power": [[300, 1.0], [900, 0.8], [1300, 0.4]],
+             "crank": [[250, 4.0], [300, 1.0]] }
+```
+
+- **`cooling`** (exigé, en secondes) : le temps que la température met à revenir vers celle de l'air autour du corps
+  racine. **`airflow_cooling`** : chaque m/s d'air qui passe sur le corps le raccourcit (`τ = cooling / (1 + airflow_cooling · v)`).
+- **`heat`** : des couples `[charge, kelvins par seconde]` (six au plus, charge de 0 à 1). La charge d'un moteur est celle
+  qu'il porte, **et seulement quand il tourne** : un moteur calé ne chauffe pas ; celle d'un propulseur est `|poussée| / max_thrust`.
+- **`power`** : des couples `[température en K, facteur]` (de 0 à 4) qui multiplient le couple du moteur ou la poussée du
+  propulseur. Sans table, le facteur est 1. Le frein moteur n'en dépend pas.
+- **`crank`**, au moteur seul : des couples `[température, secondes]`, le temps du démarreur à cette température. Un moteur
+  froid met plus longtemps à partir.
+
+Les abscisses d'une table croissent strictement ; au-delà de ses extrémités, elle est plate. Un véhicule que plus rien n'éveille
+est ramené d'un coup à l'air au réveil, du temps qu'il a dormi. **Ce que ton tableau de bord lit** : `engine.temperature`,
+`thruster.<n>.temperature` (en K), et `VehicleView.engineTemperature()` pour un contrôleur. **Ce qui est sauvegardé** :
+la température du moteur, de chaque propulseur et de chaque enveloppe d'air chaud, par leur nom (`engine`,
+`thruster.<nom>`, `envelope.<nom>`) : une montgolfière rechargée garde son air chaud.
+
+### L'aspiration
+
+Un propulseur qui déclare `intake` tire vers lui ce qui passe devant :
+
+```json
+"intake": { "length": 6, "half_angle": 30, "pull": 60, "radius": 1.0, "exhaust_speed": 25 }
+```
+
+Le cône part du node du propulseur (`node` pour en choisir un autre) et s'ouvre le long de son axe, sur `length` blocs
+(32 au plus) et `half_angle` degrés. Toute entité dedans reçoit une accélération de `pull` blocs/s² (de 0 à 200) à pleine
+poussée, nulle au bout du cône, vers l'entrée. Ce qui atteint le disque d'entrée, de `radius` blocs (plus court que le cône),
+est **avalé** : un item traverse et ressort derrière, à `exhaust_speed` blocs/s (20 par défaut) ; un être vivant est
+retenu à l'entrée, sans dommage. Les dégâts d'ingestion ne sont pas faits (CAP-94).
+
+Un mod voit chaque avalement avec `ContentRegistrar.registerThrusterIngestListener` : `ingesting(assembly, thruster, entity)`
+rend vrai pour **refuser** (l'entité reste tirée, sans traverser) ; c'est là qu'un mod décide de blesser, de détruire ou
+de rendre autre chose. La source `thruster.<n>.ingested` compte ce que le propulseur a avalé au dernier tick. Le serveur
+examine au plus `physics.intake_max_entities` entités (64) par tick et par assembly. L'aspiration n'est pas prédite : ce
+sont des entités de Minecraft, que seul le serveur déplace.
+
+!!! note "Pas encore"
+    Pas de film de la chaleur ni de l'aspiration, et aucun essai à client : les chiffres de chauffe d'une definition
+    sont à régler en jeu, aucun n'est mesuré ici.
+
+
+## 11. Le sillage
+
+Un véhicule qui traîne laisse derrière lui un **sillage** : un cylindre le long de sa vitesse relative à l'air, où la
+traînée d'un autre véhicule baisse. Tu n'as rien à déclarer pour que la course à la file marche — tout véhicule qui a
+`aero.drag_coefficient` et `aero.frontal_area` en laisse un, tiré de son emprise. Pour le régler :
+
+```json
+"aero": {
+  "drag_coefficient": 0.3, "frontal_area": 2.0,
+  "wake": { "length": 20, "radius": 2.5, "reduction": 0.4, "downforce": 0.5 }
+}
+```
+
+- `length` (blocs, 64 au plus) et `radius` (blocs, 16 au plus) : à zéro, ou absents, ils sont tirés de l'emprise du corps
+  racine (rayon d'un disque de l'aire de ses deux plus petites étendues ; longueur, trois fois sa plus grande).
+- `reduction` (de 0 à 1) : la part de traînée qu'un véhicule perd **à l'origine** du sillage ; elle décroît en ligne droite
+  jusqu'à rien au bout. 0,3 sans valeur (valeur de départ, non mesurée en vol) ; **0 coupe le sillage**.
+- `downforce` (de 0 à 1, 0 sans) : la part de cette réduction que subit aussi l'appui (`downforce_front`, `downforce_rear`)
+  d'un véhicule dans le sillage.
+
+Plusieurs sillages se composent (`1 − Π(1 − rᵢ)`), mais au plus `physics.wake_max_per_body` (4) comptent par véhicule : les
+plus proches de leur départ. Un véhicule ne subit jamais le sillage de sa propre assembly, et sous 1 m/s relativement à l'air
+il n'en laisse pas. **Ce que ton tableau de bord lit** : `body.wake`, de 0 (hors de tout sillage) à 1.
+
+!!! note "Pas encore"
+    Pas de film du sillage. Dans le monde prédit d'un client, un véhicule voisin n'est qu'un proxy : son sillage n'y est pas
+    rejoué (le client qui prédit ne le voit qu'au serveur). Aucun chiffre de réduction n'est mesuré en vol.
+
+## 12. Larguer et lancer
+
+Une charge qu'on largue, un engin qu'on lance, **gardent la vitesse de leur porteur** : celle du porteur au point de
+l'attache, `v + ω × r` — un avion qui vire lâche sa bombe avec sa vitesse de rotation aussi. Le moteur ne défait que le
+joint ; chaque corps garde la vitesse qu'il avait.
+
+```java
+// Larguer : la collision avec le porteur est écartée jusqu'à ce que leurs boîtes soient dégagées.
+avion.attachments().detach("soute", Release.noCollisionUntilClear());
+
+// Lancer : l'engin apparaît à la vitesse du porteur en ce point, plus 30 m/s droit devant.
+api.assemblies().spawn(level, missile, pointMonde, rotation,
+        Launch.from(avion, new Vec3(0, -1, 2)).impulse(new Vec3(0, 0, 30)));
+```
+
+- `Release.noCollisionUntilClear()` demande au moteur d'ignorer le contact entre les deux assemblies ; **le moteur lève
+  l'exception lui-même**, quand leurs boîtes englobantes — celle du porteur élargie de `margin` blocs — sont disjointes
+  pendant `clearTicks` ticks de suite, ou au bout de `maxTicks` ticks. Valeurs de départ, non mesurées : 0,5 bloc,
+  5 ticks, 200 ticks ; `withMargin`, `withClearTicks`, `withMaxTicks` les règlent. `Release.plain()` ne touche pas à la
+  collision.
+- `Launch.impulse` ajoute **une vitesse, en m/s**, dans le repère du monde (la masse de l'engin à naître n'est pas encore
+  connue). L'engin reprend aussi la rotation du porteur. `Launch.release(...)` change la règle de collision.
+- `r` part du repère du corps racine du porteur, pas de son centre de masse : l'écart n'est pas compté.
+- La trajectoire d'un largage et les manœuvres d'un engin lancé restent à ton mod.
+- Un client qui prédit reçoit la paire écartée avec l'état de l'assembly : il ne la voit pas se rouvrir avant le serveur.
+
+!!! note "Pas encore"
+    Pas de film du largage, aucun essai à deux clients. La marge, les ticks et la durée de départ n'ont pas été mesurés.

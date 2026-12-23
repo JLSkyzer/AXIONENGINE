@@ -38,6 +38,8 @@ ignored (R-1830).
 | `broadphase_cell_size` | float | `2.0` | `0.5..16.0` | no | no | Broad phase cell size, in blocks. |
 | `contact_event_threshold` | float | `0.5` | `0.0..100.0` | no | no | Minimum impulse, in N·s, for a contact to produce an event. |
 | `max_events_per_tick` | integer | `4096` | `256..65536` | no | no | Cap on physics events processed per tick. |
+| `wake_max_per_body` | integer | `4` | `1..64` | no | no | Wakes of other bodies that a body's drag counts at most (ADR-214 D8): those nearest their start; beyond, the others no longer reduce it. Starting value, not measured. |
+| `intake_max_entities` | integer | `64` | `1..1024` | no | no | Cap on entities a thruster intake (`intake`) examines per tick and per assembly; beyond it, the surplus is neither pulled nor swallowed that tick and the log says so at a limited rate. Starting value, not measured. |
 | `environment_max_zones` | integer | `64` | `0..4096` | no | no | Cap on environment zones (wind, air, gravity, rain) that mods declare per dimension; beyond it, a zone is refused and named. Starting value, not measured. |
 | `entity_push` | boolean | `true` | `true \| false` | no | yes | Assemblies push the vanilla entities they hit, players excepted. |
 | `entity_damage` | boolean | `true` | `true \| false` | no | yes | A hit from an assembly hurts living entities, like a fall at the same speed. |

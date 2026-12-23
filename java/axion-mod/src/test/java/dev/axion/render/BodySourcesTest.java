@@ -222,11 +222,12 @@ class BodySourcesTest {
             double lu = chezLui.get(rang);
             if (Double.isNaN(lu)) {
                 // Ce que la definition n'affiche pas ne part pas : le passager ne le sait pas. Les sources de l'air
-                // (ADR-214 D1) demandent l'environnement, que ces trames ne portent pas : AirSourcesTest les lit.
+                // (ADR-214 D1) demandent l'environnement, que ces trames ne portent pas : AirSourcesTest les lit ; la
+                // traînée lue du sillage (D8, `body.wake`) vient du natif de l'assembly : WakesTest la lit.
                 assertTrue(!envoyees.contains(nom) && List.of("on_ground", "in_fluid", "immersion", "linear_speed",
                         "angular_speed", "vertical_speed", "position", "velocity", "force", "torque", "airspeed",
                         "angle_of_attack", "sideslip", "wind_x", "wind_y", "wind_z", "wind_speed", "air_density",
-                        "air_temperature", "depth", "fluid_density").contains(nom.substring(nom.lastIndexOf('.') + 1)),
+                        "air_temperature", "depth", "fluid_density", "wake").contains(nom.substring(nom.lastIndexOf('.') + 1)),
                         "inconnu chez le passager : " + nom);
                 continue;
             }

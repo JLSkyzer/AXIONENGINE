@@ -1345,6 +1345,12 @@ public final class ClientPrediction {
                         PredictedWorld.GENERATION))
                 // ADR-214 D7 : les enveloppes du pas prédit, comme au serveur.
                 .withEnvelopes(dev.axion.net.PredictedStates.envelopeReports(resultBefore, world.handle(),
+                        PredictedWorld.GENERATION))
+                // ADR-214 D6 : la température du moteur et des propulseurs du pas prédit, comme au serveur.
+                .withThermals(dev.axion.net.PredictedStates.thermalReports(resultBefore, world.handle(),
+                        PredictedWorld.GENERATION))
+                // ADR-214 D8 : le sillage subi au pas prédit, comme au serveur.
+                .withWake(dev.axion.net.PredictedStates.wakeReduction(resultBefore, world.handle(),
                         PredictedWorld.GENERATION));
     }
 

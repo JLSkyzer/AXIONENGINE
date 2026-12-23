@@ -58,6 +58,19 @@ public interface Attachments {
      */
     boolean detach(String socket);
 
+    /**
+     * Défait l'attache d'un socket et dit comment la charge s'en va (ADR-214 D10, CAP-98). La charge garde la vitesse
+     * qu'elle avait, celle du porteur au point de l'attache ; {@link Release#noCollisionUntilClear()} écarte la
+     * collision entre elle et le porteur jusqu'à ce que leurs boîtes soient dégagées.
+     *
+     * @param socket le socket
+     * @param release comment la charge s'en va
+     * @return vrai si une attache le tenait
+     */
+    default boolean detach(String socket, Release release) {
+        throw new UnsupportedOperationException("detach(Release) : ces attaches ne savent pas écarter une collision");
+    }
+
     /** {@return les attaches de cette assembly, dans l'ordre où elles ont été posées} */
     List<Attachment> list();
 

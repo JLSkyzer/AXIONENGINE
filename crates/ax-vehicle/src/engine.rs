@@ -150,10 +150,23 @@ impl EngineState {
 /// donne plus rien à partir de `max_rpm`.
 #[must_use]
 pub fn torque(engine: &EngineDesc, curve: &[[f32; 2]], speed: f32, throttle: f32) -> f32 {
+    torque_at_power(engine, curve, speed, throttle, 1.0)
+}
+
+/// Comme [`torque`], le couple moteur multiplié par `power` : le facteur que la température donne (ADR-214 D6). Le frein
+/// moteur, lui, ne dépend pas de la température.
+#[must_use]
+pub fn torque_at_power(
+    engine: &EngineDesc,
+    curve: &[[f32; 2]],
+    speed: f32,
+    throttle: f32,
+    power: f32,
+) -> f32 {
     let throttle = throttle.clamp(0.0, 1.0);
     let rpm = speed * RPM_PER_RAD_S;
     let drive = if rpm < engine.max_rpm {
-        throttle * curve_torque(curve, rpm)
+        throttle * curve_torque(curve, rpm) * power
     } else {
         0.0
     };

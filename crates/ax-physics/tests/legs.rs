@@ -131,6 +131,8 @@ fn description(legs: Option<LegsDesc>) -> VehicleDesc {
         legs,
         foils: Vec::new(),
         envelopes: Vec::new(),
+        thermals: Vec::new(),
+        wake: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 7000.0,
@@ -839,6 +841,7 @@ fn t382_instantane_puis_restauration() {
         vehicle: world.vehicle_snapshot(ASSEMBLY),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     assert!(etat.vehicle.as_ref().is_some_and(|v| v.legs.is_some()));
     let relu = AssemblyState::decode(&etat.encode()).expect("relu");
@@ -1457,6 +1460,7 @@ fn t6_la_commande_se_sauve_et_se_rejoue_a_l_identique() {
         vehicle: world.vehicle_snapshot(ASSEMBLY),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let relu = AssemblyState::decode(&etat.encode()).expect("relu");
     assert_eq!(

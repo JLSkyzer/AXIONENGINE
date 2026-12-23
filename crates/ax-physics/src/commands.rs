@@ -29,18 +29,19 @@ use ax_model::dm::commands::{
     SetAssemblyDistanceScale, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity,
     SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock,
     SetEnvZones, SetEnvelopes, SetFrozen, SetGimbals, SetJointMotors, SetKinematic, SetLegCommand,
-    SetLoads, SetMovingSurfaces, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted,
-    SetPropellers, SetRailTrack, SetRotors, SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetSurfaces,
-    SetTerrainColumns, SetThrusters, SetTrackTorques, SetVehicleInput, SetWater, SetWear, SetWet,
-    SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader,
-    TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS,
-    MAX_LEG_FOOT_ORDERS, MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_SET_TRACK_TORQUES,
-    MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
+    SetLoads, SetMovingSurfaces, SetObservers, SetPairExclusion, SetParameters,
+    SetPhysicsMaterials, SetPiloted, SetPropellers, SetRailTrack, SetRotors, SetSensor, SetSimMode,
+    SetSpeedLimit, SetStateExport, SetSurfaces, SetTemperatures, SetTerrainColumns, SetThrusters,
+    SetTrackTorques, SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques,
+    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry,
+    MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS, MAX_LEG_FOOT_ORDERS,
+    MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_SET_TRACK_TORQUES, MAX_TERRAIN_CHUNK,
+    MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
 use ax_model::dm::vehicle::VehicleInput;
-use ax_model::dm::vehicle::{MAX_ENVELOPES, MAX_FOILS, MAX_THRUSTERS};
+use ax_model::dm::vehicle::{MAX_ENVELOPES, MAX_FOILS, MAX_THERMALS, MAX_THRUSTERS};
 use ax_vehicle::tuning::Tuning;
 
 /// Plafond de boîtes d'une tuile (collision ou fluide), donnée hostile bornée avant
@@ -770,6 +771,8 @@ fn apply_one(
             if let Some(refused) = driver.apply_set_gimbals(read_handle(payload, 0), &gimbals) {
                 outcome.sanitized += refused;
             }
+            outcome.applied += 1;
+        }
         // ADR-214 D5 : le rotor de chaque propulseur, jugé de nouveau au natif (R-1110).
         opcode::SET_ROTORS => {
             if payload.len() < SetRotors::BYTES {
@@ -1024,6 +1027,45 @@ fn apply_one(
                 .collect();
             driver.apply_set_envelopes(read_handle(payload, 0), &entries);
             outcome.applied += 1;
+        }
+        // ADR-214 D6, D7 : les températures qu'une sauvegarde a gardées.
+        opcode::SET_TEMPERATURES => {
+            if payload.len() < SetTemperatures::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let envelopes = usize::from(read_u16(payload, 8));
+            let thermals = usize::from(read_u16(payload, 10));
+            if envelopes > MAX_ENVELOPES || thermals > MAX_THERMALS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            expect_len(payload, SetTemperatures::BYTES + 4 * (envelopes + thermals))?;
+            let values: Vec<f32> = (0..envelopes + thermals)
+                .map(|rank| read_f32(payload, SetTemperatures::BYTES + 4 * rank))
+                .collect();
+            driver.apply_set_temperatures(
+                read_handle(payload, 0),
+                &values[..envelopes],
+                &values[envelopes..],
+            );
+            outcome.applied += 1;
+        }
+        // ADR-214 D10 : deux assemblies ne se touchent plus jusqu'à ce qu'elles soient dégagées.
+        opcode::SET_PAIR_EXCLUSION => {
+            expect_len(payload, SetPairExclusion::BYTES)?;
+            let margin = read_f32(payload, 16);
+            if margin.is_finite() {
+                driver.apply_set_pair_exclusion(
+                    read_handle(payload, 0),
+                    read_handle(payload, 8),
+                    margin,
+                    read_u16(payload, 20),
+                    read_u16(payload, 22),
+                );
+                outcome.applied += 1;
+            } else {
+                // Une marge qui n'est pas un nombre : la commande est refusée, comme toute valeur hostile (R-1110).
+                outcome.sanitized += 1;
+            }
         }
         // ADR-168 D1 : le rôle des mondes, l'export de l'état complet d'une assembly, sa restauration.
         opcode::SET_SIM_MODE => {

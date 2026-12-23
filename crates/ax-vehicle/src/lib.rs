@@ -17,6 +17,7 @@ pub mod powertrain;
 pub mod rail;
 pub mod steering;
 pub mod suspension;
+pub mod thermal;
 pub mod thruster;
 pub mod tire;
 pub mod transmission;
@@ -90,6 +91,8 @@ mod tests_support {
             legs: None,
             foils: Vec::new(),
             envelopes: Vec::new(),
+            thermals: Vec::new(),
+            wake: None,
             engine: EngineDesc {
                 idle_rpm: 800.0,
                 max_rpm: 7000.0,

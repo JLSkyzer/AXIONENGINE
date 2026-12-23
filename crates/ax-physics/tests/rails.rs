@@ -832,6 +832,7 @@ fn t395_l_etat_des_bogies_passe_le_bloc_d_etat() {
             },
         ],
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let bloc = etat.encode();
     assert_eq!(
@@ -1513,6 +1514,8 @@ fn vehicule_sur_rails() -> VehicleDesc {
         legs: None,
         foils: Vec::new(),
         envelopes: Vec::new(),
+        thermals: Vec::new(),
+        wake: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 9000.0,

@@ -176,7 +176,7 @@ class MovingSurfacesTest {
         List<DefinitionChecker.AssetReference> references = DefinitionChecker.assetReferences(definition.root());
         byte[] defn = DefinitionEncoder.encode(definition, true, CollisionGroupRegistry.empty(), name -> 7).bytes();
         ByteBuffer in = ByteBuffer.wrap(defn).order(ByteOrder.LITTLE_ENDIAN);
-        assertEquals(12, DefinitionEncoder.VERSION);
+        assertEquals(14, DefinitionEncoder.VERSION);
         assertEquals(DefinitionEncoder.VERSION, in.getShort(4));
         assertEquals(DefinitionEncoder.FLAG_MOVING_SURFACES, in.getShort(6) & DefinitionEncoder.FLAG_MOVING_SURFACES);
         int at = defn.length - MovingSurfaces.HEADER_BYTES - 2 * MovingSurfaces.SURFACE_BYTES;

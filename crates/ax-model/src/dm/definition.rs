@@ -42,11 +42,11 @@ use super::vehicle::VehicleDesc;
 /// Signature d'un `DEFN`.
 pub const DEFN_MAGIC: [u8; 4] = *b"DEFN";
 
-/// Version du format : 12 depuis l'en-tête des pattes à 48 octets, l'attitude, la hauteur, la force et la réserve d'un marcheur (ADR-219, tranche 6) ; 11 depuis le profil des surfaces portantes à incidence en fin de section véhicule (ADR-214 D4) et la section des surfaces mobiles, à la fin (ADR-216 D5, drapeau `MOVING_SURFACES`) ; 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
+/// Version du format : 14 depuis la section du sillage, après celle des températures (ADR-214 D8) ; 13 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6) ; 12 depuis l'en-tête des pattes à 48 octets, l'attitude, la hauteur, la force et la réserve d'un marcheur (ADR-219, tranche 6) ; 11 depuis le profil des surfaces portantes à incidence en fin de section véhicule (ADR-214 D4) et la section des surfaces mobiles, à la fin (ADR-216 D5, drapeau `MOVING_SURFACES`) ; 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
 /// (ADR-188 D3), 6 depuis le prolongateur d'autonomie (ADR-182 D4), 5 depuis les moteurs électriques (D3), 4 depuis les 4 réserves d'énergie (D1), 3 depuis
 /// l'antipatinage et le contrôle de stabilité de la section véhicule (ADR-159, tranche 3), 2 depuis la section
 /// véhicule (tranche 1).
-pub const DEFN_VERSION: u16 = 12;
+pub const DEFN_VERSION: u16 = 14;
 
 /// Drapeaux de [`DefinitionHeader`], champ `flags`.
 pub mod definition_flags {
@@ -1018,8 +1018,8 @@ mod tests {
         magic[0] = b'X';
         assert_eq!(Definition::read_le(&magic), Err(DefnError::Magic));
         let mut version = bytes;
-        version[4] = 13;
-        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(13)));
+        version[4] = 15;
+        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(15)));
     }
 
     #[test]

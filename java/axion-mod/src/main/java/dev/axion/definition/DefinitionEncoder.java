@@ -46,12 +46,12 @@ import java.util.function.ToIntFunction;
 public final class DefinitionEncoder {
 
     /**
-     * Version du format : 11 depuis la section des surfaces mobiles, à la fin (ADR-216 D5), 10 depuis la section chenilles (ADR-217), et les rails puis les pattes d'un marcheur en fin de
+     * Version du format : 12 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6), 11 depuis la section des surfaces mobiles, à la fin (ADR-216 D5), 10 depuis la section chenilles (ADR-217), et les rails puis les pattes d'un marcheur en fin de
      * section véhicule (ADR-218, ADR-219), 9 depuis l'équilibre d'un deux-roues (ADR-215), 8 depuis le véhicule
      * sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
      * (ADR-188 D3), 3 depuis les correcteurs de la section véhicule (ADR-159, tranche 3).
      */
-    public static final int VERSION = 12;
+    public static final int VERSION = 14;
 
     /** Taille de l'en-tête, en octets. */
     public static final int HEADER_BYTES = 36 + 2 * BodyDescription.WIRE_BYTES;

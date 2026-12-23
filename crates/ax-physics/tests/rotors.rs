@@ -69,6 +69,8 @@ fn vehicule(propulseurs: Vec<ThrusterDesc>) -> VehicleDesc {
         surfaces: Vec::new(),
         foils: Vec::new(),
         envelopes: Vec::new(),
+        thermals: Vec::new(),
+        wake: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 6000.0,

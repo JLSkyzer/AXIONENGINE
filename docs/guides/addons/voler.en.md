@@ -201,8 +201,8 @@ is mass (`physics.mass`, or a carried load). An envelope under water no longer l
 what counts.
 
 !!! note "Not yet"
-    The hot-air temperature is not saved: a reloaded hot-air balloon starts cold. An envelope only exists on a
-    vehicle. The example airship is not done yet.
+    An envelope only exists on a vehicle. The example airship is not done yet. (The hot-air temperature is saved since
+    slice 6: a reloaded hot-air balloon keeps its heat, key `axion:temperatures`.)
 
 The `axion:example/balloon` example is a hot-air balloon: climb into the basket with a right click, hold **W** to open
 the burner. It should leave the ground after about a dozen seconds (a calculation, not yet measured in game); let go, it cools and comes back down. Its definition and
@@ -278,3 +278,112 @@ definition and model (`tools/assets/exemple_helicoptere.py`) are in the reposito
 !!! note "Not yet"
     The sources `thruster.<n>.collective`, `tilt_pitch`, `tilt_roll` and `rpm` are not read: the collective is read
     through `thruster.<n>.ratio`. The rotor and its commands are not saved (the cyclic is re-read from its source).
+
+
+## 10. Heat and intake
+
+An engine or thruster that works heats up, and a hot engine no longer gives what it gave. The `thermal` block (schema 18)
+goes on `powertrain.engine` and on any thruster:
+
+```json
+"thermal": { "cooling": 40, "airflow_cooling": 0.05,
+             "heat": [[0, 0], [1, 60]],
+             "power": [[300, 1.0], [900, 0.8], [1300, 0.4]],
+             "crank": [[250, 4.0], [300, 1.0]] }
+```
+
+- **`cooling`** (required, in seconds): the time the temperature takes to return to that of the air around the root
+  body. **`airflow_cooling`**: each m/s of air over the body shortens it (`τ = cooling / (1 + airflow_cooling · v)`).
+- **`heat`**: pairs `[load, kelvins per second]` (six at most, load from 0 to 1). An engine's load is the one it carries,
+  **and only while it runs**: a stalled engine does not heat; a thruster's is `|thrust| / max_thrust`.
+- **`power`**: pairs `[temperature in K, factor]` (0 to 4) that multiply the engine's torque or the thruster's thrust.
+  Without a table, the factor is 1. Engine braking does not depend on it.
+- **`crank`**, on the engine only: pairs `[temperature, seconds]`, the starter time at that temperature. A cold engine
+  takes longer to start.
+
+A table's x values strictly increase; beyond its ends it is flat. A vehicle nothing woke is brought back to the air in one
+step when it wakes, for the time it slept. **What your dashboard reads**: `engine.temperature`, `thruster.<n>.temperature`
+(in K), and `VehicleView.engineTemperature()` for a controller. **What is saved**: the temperature of the engine, of each
+thruster and of each hot-air envelope, by name (`engine`, `thruster.<name>`, `envelope.<name>`): a reloaded hot-air
+balloon keeps its hot air.
+
+### Intake
+
+A thruster that declares `intake` pulls what passes in front of it toward itself:
+
+```json
+"intake": { "length": 6, "half_angle": 30, "pull": 60, "radius": 1.0, "exhaust_speed": 25 }
+```
+
+The cone starts at the thruster's node (`node` picks another) and opens along its axis, over `length` blocks (32 at most)
+and `half_angle` degrees. Any entity inside gets an acceleration of `pull` blocks/s² (0 to 200) at full thrust, zero at the
+tip of the cone, toward the entrance. What reaches the entrance disc, of `radius` blocks (shorter than the cone), is
+**swallowed**: an item passes through and comes out behind, at `exhaust_speed` blocks/s (20 by default); a living being is
+held at the entrance, unharmed. Ingestion damage is not done (CAP-94).
+
+A mod sees each swallowing through `ContentRegistrar.registerThrusterIngestListener`: `ingesting(assembly, thruster, entity)`
+returns true to **refuse** (the entity stays pulled, without passing through); that is where a mod decides to hurt,
+destroy or return something else. The source `thruster.<n>.ingested` counts what the thruster swallowed at the last tick.
+The server examines at most `physics.intake_max_entities` entities (64) per tick and per assembly. Intake is not
+predicted: these are Minecraft entities, which only the server moves.
+
+!!! note "Not yet"
+    No film of heat or intake, and no client test: the heating figures of a definition are for you to tune in game, none
+    is measured here.
+
+
+## 11. The wake
+
+A vehicle that drags leaves a **wake** behind it: a cylinder along its velocity relative to the air, where another vehicle's
+drag drops. You declare nothing for slipstreaming to work — any vehicle with `aero.drag_coefficient` and
+`aero.frontal_area` leaves one, derived from its footprint. To tune it:
+
+```json
+"aero": {
+  "drag_coefficient": 0.3, "frontal_area": 2.0,
+  "wake": { "length": 20, "radius": 2.5, "reduction": 0.4, "downforce": 0.5 }
+}
+```
+
+- `length` (blocks, 64 at most) and `radius` (blocks, 16 at most): zero, or absent, they are derived from the root body's
+  footprint (radius of a disc with the area of its two smallest extents; length, three times its largest).
+- `reduction` (0 to 1): the share of drag a vehicle loses **at the origin** of the wake; it falls in a straight line to
+  nothing at the end. 0.3 when absent (a starting value, not measured in flight); **0 turns the wake off**.
+- `downforce` (0 to 1, 0 when absent): the share of that reduction that the downforce (`downforce_front`,
+  `downforce_rear`) of a vehicle in the wake also suffers.
+
+Several wakes compose (`1 − Π(1 − rᵢ)`), but at most `physics.wake_max_per_body` (4) count per vehicle: those nearest their
+origin. A vehicle never feels the wake of its own assembly, and under 1 m/s relative to the air it leaves none. **What your
+dashboard reads**: `body.wake`, from 0 (out of any wake) to 1.
+
+!!! note "Not yet"
+    No film of the wake. In a client's predicted world a neighbouring vehicle is only a proxy: its wake is not replayed there
+    (the predicting client only sees it from the server). No reduction figure is measured in flight.
+
+## 12. Dropping and launching
+
+A load you drop, a craft you launch, **keep their carrier's velocity**: the carrier's velocity at the attachment point,
+`v + ω × r` — a banking aircraft releases its bomb with its rotation too. The engine only removes the joint; each body
+keeps the velocity it had.
+
+```java
+// Drop: collision with the carrier is switched off until their boxes are clear.
+aircraft.attachments().detach("bay", Release.noCollisionUntilClear());
+
+// Launch: the craft appears at the carrier's velocity at that point, plus 30 m/s straight ahead.
+api.assemblies().spawn(level, missile, worldPoint, rotation,
+        Launch.from(aircraft, new Vec3(0, -1, 2)).impulse(new Vec3(0, 0, 30)));
+```
+
+- `Release.noCollisionUntilClear()` asks the engine to ignore contact between the two assemblies; **the engine lifts the
+  exception itself**, once their bounding boxes — the carrier's grown by `margin` blocks — are disjoint for `clearTicks`
+  consecutive ticks, or after `maxTicks` ticks. Starting values, not measured: 0.5 block, 5 ticks, 200 ticks;
+  `withMargin`, `withClearTicks`, `withMaxTicks` tune them. `Release.plain()` leaves collision alone.
+- `Launch.impulse` adds **a velocity, in m/s**, in world space (the mass of a craft that does not exist yet is not known).
+  The craft also takes the carrier's rotation. `Launch.release(...)` changes the collision rule.
+- `r` starts at the carrier's root-body origin, not its centre of mass: the difference is not counted.
+- The trajectory of a drop and the manoeuvres of a launched craft stay with your mod.
+- A predicting client receives the excluded pair with the assembly's state: it does not see it reopen before the server.
+
+!!! note "Not yet"
+    No film of the drop, no two-client test. The starting margin, ticks and duration have not been measured.

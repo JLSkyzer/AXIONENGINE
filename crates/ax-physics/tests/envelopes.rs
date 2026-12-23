@@ -74,6 +74,8 @@ fn nacelle(envelopes: Vec<EnvelopeDesc>, cd_a: f32) -> VehicleDesc {
         surfaces: Vec::new(),
         foils: Vec::new(),
         envelopes,
+        thermals: Vec::new(),
+        wake: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 6000.0,
@@ -415,10 +417,11 @@ fn adr214_le_bloc_d_etat_porte_la_temperature_des_enveloppes() {
         vehicle: Some(snapshot.clone()),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let octets = etat.encode();
     assert_eq!(
-        STATE_VERSION, 13,
+        STATE_VERSION, 15,
         "le format se prolonge sans changer de numéro"
     );
     assert_eq!(

@@ -51,6 +51,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(crate) mod attachments;
 pub use attachments::{AttachEnd, AttachError, AttachmentSpec};
+pub use exclusions::{PairExclusion, MAX_PAIR_EXCLUSIONS};
 mod couplings;
 mod distance;
 mod immersion;
@@ -70,7 +71,9 @@ mod surfaces;
 pub use surfaces::{MovingSurfaceSpec, SurfaceError};
 mod transfer;
 pub use transfer::{AssemblyNode, Migrated, TransferError};
+mod exclusions;
 pub mod vehicles;
+mod wake;
 
 /// Plafond par défaut d'événements par tick (§10.7, `physics.max_events_per_tick`).
 const DEFAULT_MAX_EVENTS_PER_TICK: usize = 4096;
@@ -124,6 +127,12 @@ struct AeroProfile {
     lift_surfaces: Vec<LiftSurface>,
     /// Enveloppes plus légères que l'air (ADR-214 D7), posées par leur véhicule.
     envelopes: Vec<Envelope>,
+    /// Le sillage que ce corps laisse (ADR-214 D8) : posé sur le corps racine d'un véhicule qui traîne.
+    wake: Option<wake::Wake>,
+    /// L'assembly qui porte ce corps : un corps ne subit pas le sillage de la sienne.
+    group: Option<u64>,
+    /// La réduction de traînée que ce corps a subie au dernier sous-pas (ADR-214 D8), de 0 à 1 : la source `body.wake`.
+    wake_reading: f32,
 }
 
 /// Moitié de la plus petite étendue d'une forme, dans son repère (fiche 5.23) ; pour
@@ -163,6 +172,8 @@ struct BodyForcePlan {
     readings: Vec<(usize, FoilReading)>,
     /// Ce que chaque enveloppe a rendu, par rang dans le profil, quand cela a changé (ADR-214 D7).
     envelope_readings: Vec<(usize, EnvelopeReading)>,
+    /// La réduction de traînée que le corps a subie dans des sillages (ADR-214 D8).
+    wake: f32,
 }
 
 /// Identité d'un corps pour les événements (§10.7) : à quelle assembly et quel
@@ -211,6 +222,9 @@ struct ContactHooks<'a> {
     ground_free: &'a HashMap<ColliderHandle, surfaces::GroundFreeHook>,
     /// Les colliders des proxies d'entités du tick, que les surfaces n'entraînent pas.
     proxies: &'a HashMap<ColliderHandle, u32>,
+    /// ADR-214 D10 : les paires d'assemblies qui ne se touchent plus le temps de se dégager, et leurs corps.
+    exclusions: &'a BTreeMap<(u64, u64), exclusions::PairExclusion>,
+    excluded_bodies: &'a HashMap<RigidBodyHandle, u64>,
 }
 
 impl PhysicsHooks for ContactHooks<'_> {
@@ -227,6 +241,14 @@ impl PhysicsHooks for ContactHooks<'_> {
             && a >> PAIR_ASSEMBLY_SHIFT == b >> PAIR_ASSEMBLY_SHIFT;
         if same_assembly && a & PAIR_SELF_COLLIDES == 0 {
             None
+        } else if let (Some(first), Some(second)) = (context.rigid_body1, context.rigid_body2) {
+            // ADR-214 D10 : une charge qu'on largue, un engin qu'on lance, ne touchent pas leur porteur tant qu'ils s'en
+            // dégagent.
+            if exclusions::bodies_excluded(self.exclusions, self.excluded_bodies, first, second) {
+                None
+            } else {
+                Some(SolverFlags::COMPUTE_IMPULSES)
+            }
         } else {
             Some(SolverFlags::COMPUTE_IMPULSES)
         }
@@ -692,6 +714,12 @@ pub struct PhysicsWorld {
     max_events_per_tick: usize,
     /// Seuil d'impulsion sous lequel un CONTACT_IMPULSE ne remonte pas (R-1012).
     contact_event_threshold: f32,
+    /// Sillages comptés au plus par corps (`physics.wake_max_per_body`, ADR-214 D8).
+    wake_max_per_body: usize,
+    /// Les paires d'assemblies dont la collision est écartée le temps de se dégager (ADR-214 D10), par clés d'assembly.
+    exclusions: BTreeMap<(u64, u64), exclusions::PairExclusion>,
+    /// Les corps de ces assemblies, avec la clé de la leur : ce que le crochet de contact consulte.
+    excluded_bodies: HashMap<RigidBodyHandle, u64>,
     /// Compteur cumulé d'événements perdus faute de place (R-1011, aucune perte
     /// silencieuse).
     dropped_events: u64,
@@ -881,6 +909,12 @@ pub struct BodyReports {
     pub envelopes: Vec<ax_model::dm::vehicle::EnvelopeReport>,
     /// Les chenilles des véhicules éveillés, après les enveloppes dans `SIM_OUT` (ADR-217 D6, schéma 20).
     pub tracks: Vec<ax_model::dm::tracks::TrackReport>,
+    /// La température du moteur et des propulseurs des véhicules éveillés, après les chenilles dans `SIM_OUT` (ADR-214 D6,
+    /// schéma 21).
+    pub thermals: Vec<ax_model::dm::vehicle::ThermalReport>,
+    /// La réduction de traînée que chaque véhicule éveillé a subie dans des sillages, après les températures dans `SIM_OUT`
+    /// (ADR-214 D8, schéma 22).
+    pub wakes: Vec<ax_model::dm::vehicle::WakeReport>,
 }
 
 impl BodyReports {
@@ -901,6 +935,8 @@ impl BodyReports {
         self.surfaces.append(&mut other.surfaces);
         self.envelopes.append(&mut other.envelopes);
         self.tracks.append(&mut other.tracks);
+        self.thermals.append(&mut other.thermals);
+        self.wakes.append(&mut other.wakes);
     }
 }
 
@@ -1002,6 +1038,9 @@ impl PhysicsWorld {
             events: Vec::new(),
             max_events_per_tick: DEFAULT_MAX_EVENTS_PER_TICK,
             contact_event_threshold: DEFAULT_CONTACT_EVENT_THRESHOLD,
+            wake_max_per_body: wake::DEFAULT_MAX_PER_BODY,
+            exclusions: BTreeMap::new(),
+            excluded_bodies: HashMap::new(),
             dropped_events: 0,
             aggregated_events: 0,
             event_slots: HashMap::new(),
@@ -1533,6 +1572,8 @@ impl PhysicsWorld {
                 surfaces: &self.moving_surfaces.index,
                 ground_free: &self.moving_surfaces.ground_free,
                 proxies: &self.proxy_colliders,
+                exclusions: &self.exclusions,
+                excluded_bodies: &self.excluded_bodies,
             };
             self.inner.step_with_events(&hooks, &collector);
             // ADR-214 D2 : l'horloge des rafales avance d'un sous-pas.
@@ -1571,6 +1612,8 @@ impl PhysicsWorld {
             self.reset_external_forces();
             self.external.clear();
             self.frozen_targets.clear();
+            // ADR-214 D10 : un tick de plus pour chaque paire écartée ; celles qui se sont dégagées sont levées.
+            self.step_exclusions();
         }
         // R-1011 (ADR-146) : un CONTACT_IMPULSE par paire et par tick, celui du sous-pas le plus fort — avec une
         // entité vanilla, ses impulsions sont celles de tous les sous-pas (ADR-123 §7).
@@ -2626,6 +2669,39 @@ impl PhysicsWorld {
         neighbors
     }
 
+    /// Les sillages de ce sous-pas (ADR-214 D8) : chaque corps qui a un sillage et qui va, relativement à l'air de son centre
+    /// de masse, plus vite que [`wake::MIN_SPEED`] en laisse un derrière lui, le long de cette vitesse. Dans l'ordre des corps
+    /// de `rapier`, qui est déterministe ; un corps cinématique y compte comme les autres, à la vitesse que `rapier` lui tient.
+    fn wake_emitters(&self, field: &AirField<'_>) -> wake::Wakes {
+        if self.aero.values().all(|profile| profile.wake.is_none()) {
+            return wake::Wakes::default();
+        }
+        wake::Wakes::new(self.inner.bodies.iter().filter_map(|(handle, body)| {
+            let profile = self.aero.get(&BodyId::from_handle(handle))?;
+            let origin = body.mass_properties().world_com;
+            let relative = body.linvel() - field.wind_at(origin);
+            let speed = relative.length();
+            // Sous le seuil, ou non fini : pas de direction.
+            if !(speed >= wake::MIN_SPEED && speed.is_finite()) {
+                return None;
+            }
+            Some(wake::Emitter {
+                group: profile.group?,
+                origin,
+                direction: -relative / speed,
+                wake: profile.wake?,
+            })
+        }))
+    }
+
+    /// La réduction de traînée qu'un corps a subie dans les sillages au dernier sous-pas (ADR-214 D8), de 0 à 1 ; 0 pour un corps
+    /// sans profil.
+    pub(crate) fn wake_reading(&self, id: BodyId) -> f32 {
+        self.aero
+            .get(&id)
+            .map_or(0.0, |profile| profile.wake_reading)
+    }
+
     /// Applique les forces environnementales de chaque corps avant un sous-pas
     /// (§10.6) : la traînée de l'air, relative au vent, sur sa part sèche ; la portance ;
     /// et dans un fluide, au point de chaque cellule immergée (ADR-213 D1, D2), la poussée
@@ -2686,6 +2762,9 @@ impl PhysicsWorld {
         let body_water = &self.body_water;
         // Les solides fixes — les tuiles du monde —, pour la part des cellules qui y déborde.
         let solids = self.query_pipeline(RapierQueryFilter::only_fixed().exclude_sensors());
+        // ADR-214 D8 : les sillages de ce sous-pas, rangés dans une grille, lus par chaque corps qui traîne.
+        let wakes = self.wake_emitters(&field);
+        let wake_max = self.wake_max_per_body;
         // Passe 1, en lecture : calcule le plan de chaque corps dans l'ordre
         // déterministe de `rapier`, en consultant son profil par clé. Avec un
         // fluide, **tout** corps dynamique est planifié — même hors de l'eau —
@@ -2734,13 +2813,19 @@ impl PhysicsWorld {
                 let mut torque = Vec3::ZERO;
                 let mut readings = Vec::new();
                 let mut envelope_readings = Vec::new();
+                let mut wake_reduction = 0.0;
                 if let Some(profile) = profile {
                     let center = body.mass_properties().world_com;
+                    // ADR-214 D8 : dans le sillage d'un autre corps, la traînée est réduite d'autant.
+                    if !wakes.is_empty() {
+                        wake_reduction =
+                            wakes.reduction_at(profile.group.unwrap_or(u64::MAX), center, wake_max);
+                    }
                     // L'air ne traîne que la part sèche (ADR-213 D2) ; hors de l'eau, la traînée d'avant au bit près.
                     let drag_cd_a = match &immersion {
                         Some(im) => profile.drag_cd_a * (1.0 - im.fraction),
                         None => profile.drag_cd_a,
-                    };
+                    } * (1.0 - wake_reduction);
                     central = drag_force(
                         body,
                         field.wind_at(center),
@@ -2844,6 +2929,7 @@ impl PhysicsWorld {
                     torque,
                     readings,
                     envelope_readings,
+                    wake: wake_reduction,
                 })
             })
             .collect();
@@ -2855,6 +2941,9 @@ impl PhysicsWorld {
         // de l'eau : un cube au repos que l'eau gagnait tournait jusqu'au plafond de
         // `rapier` (47 rad/s) et traversait le terrain (CI de 6cdc2ec, 2026-10-12).
         for plan in plans {
+            if let Some(profile) = self.aero.get_mut(&BodyId::from_handle(plan.handle)) {
+                profile.wake_reading = plan.wake;
+            }
             if !plan.envelope_readings.is_empty() {
                 if let Some(profile) = self.aero.get_mut(&BodyId::from_handle(plan.handle)) {
                     for (rank, reading) in &plan.envelope_readings {
@@ -3754,6 +3843,12 @@ impl PhysicsWorld {
         self.max_events_per_tick = max.max(1);
     }
 
+    /// Fixe le nombre de sillages qu'un corps compte au plus (`physics.wake_max_per_body`, ADR-214 D8) : les plus proches
+    /// de leur départ. Au moins 1.
+    pub fn set_wake_max_per_body(&mut self, max: usize) {
+        self.wake_max_per_body = max.max(1);
+    }
+
     /// Fixe le seuil d'impulsion des CONTACT_IMPULSE (§10.7, R-1012), en N·s.
     ///
     /// En dessous, un contact ne remonte pas dans le lot (destiné à Java). Une
@@ -4065,6 +4160,8 @@ impl PhysicsWorld {
         reports.surfaces = self.surface_reports();
         reports.envelopes = self.envelope_reports();
         reports.tracks = self.track_reports();
+        reports.thermals = self.thermal_reports();
+        reports.wakes = self.wake_reports();
         reports
     }
 

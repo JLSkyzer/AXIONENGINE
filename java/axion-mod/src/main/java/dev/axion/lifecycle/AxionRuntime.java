@@ -699,6 +699,14 @@ public final class AxionRuntime {
             if (!result.envelopes().isEmpty()) {
                 stateSink.applyEnvelopes(tick, result.envelopes());
             }
+            // ADR-214 D6 : la température du moteur et des propulseurs, avant les états.
+            if (!result.thermals().isEmpty()) {
+                stateSink.applyThermals(tick, result.thermals());
+            }
+            // ADR-214 D8 : le sillage subi, avant les états.
+            if (!result.wakes().isEmpty()) {
+                stateSink.applyWakes(tick, result.wakes());
+            }
             stateSink.applyStates(
                     tick, result.bodies(), result.bounds(), result.joints(), result.wheels(), result.vehicles());
             if (!result.states().isEmpty()) {

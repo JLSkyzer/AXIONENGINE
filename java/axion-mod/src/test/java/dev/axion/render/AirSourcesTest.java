@@ -114,4 +114,35 @@ class AirSourcesTest {
         ProceduralTracks.Frame sansTick = trame(ici, q(new Quaternionf()), new float[3], vent);
         assertEquals(3.0, lecteur.read("env.wind_x", sansTick), 0.0);
     }
+
+    @Test
+    @DisplayName("ADR-214 D8 : body.wake lit la réduction de traînée que le natif a rapportée, rien sans rapport")
+    void sillage() {
+        SourceReader lecteur = new SourceReader(AVION);
+        ProceduralTracks.Frame sans = trame(new double[] {0, 64, 0}, q(new Quaternionf()), new float[3], VENT);
+        assertTrue(Double.isNaN(lecteur.read("body.wake", sans)), "sans rapport du natif, la source ne sait rien");
+        ProceduralTracks.Frame avec = sans.withMotion(() -> new Motion(
+                List.of(new Motion.Body(new double[] {0, 64, 0}, q(new Quaternionf()), new float[3], new float[3], 0f,
+                        0f, 0f)), List.of(), 0f, 0f).withWake(0.25f), Map.of());
+        assertEquals(0.25, lecteur.read("body.wake", avec), 0.0);
+        assertEquals(0.0, lecteur.read("body.wake", avec.withMotion(() -> Motion.NONE.withWake(0f), Map.of())), 0.0,
+                "hors de tout sillage, 0");
+    }
+
+    @Test
+    @DisplayName("ADR-214 D8 : la section des sillages se décode, tronquée ou non finie elle donne moins, jamais plus")
+    void sectionDesSillages() {
+        java.nio.ByteBuffer tampon = java.nio.ByteBuffer.allocate(
+                dev.axion.physics.WakeReport.SECTION_HEADER_BYTES + 2 * dev.axion.physics.WakeReport.BYTES)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        tampon.putInt(2).putInt(0);
+        tampon.putInt(7).putInt(1).putFloat(0.3f).putInt(0);
+        tampon.putInt(8).putInt(1).putFloat(Float.NaN).putInt(0);
+        List<dev.axion.physics.WakeReport> lus = dev.axion.physics.WakeReport.decodeSection(tampon, 0);
+        assertEquals(List.of(new dev.axion.physics.WakeReport(7, 1, 0.3f)), lus, "le non fini est ignoré");
+        // Le nombre annoncé dépasse ce que le tampon porte : rien n'est lu au-delà.
+        tampon.putInt(0, 3);
+        assertEquals(List.of(), dev.axion.physics.WakeReport.decodeSection(tampon, 0));
+        assertEquals(List.of(), dev.axion.physics.WakeReport.decodeSection(tampon, 1 << 20));
+    }
 }

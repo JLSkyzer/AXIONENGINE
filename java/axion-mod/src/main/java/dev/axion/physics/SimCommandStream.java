@@ -645,6 +645,18 @@ public final class SimCommandStream {
     /** Taille d'un rotor ({@code RotorEntry} du natif), en octets. */
     public static final int ROTOR_BYTES = 128;
 
+    /** Opcode {@code SET_PAIR_EXCLUSION} : écarter la collision de deux assemblies jusqu'à leur dégagement (ADR-214 D10). */
+    public static final int OP_SET_PAIR_EXCLUSION = 75;
+
+    /** Taille de {@code SetPairExclusion}, en octets : deux handles, la marge, les deux nombres de ticks. */
+    public static final int SET_PAIR_EXCLUSION_BYTES = 24;
+
+    /** Opcode {@code SET_TEMPERATURES} : les températures qu'une sauvegarde a gardées (ADR-214 D6, D7). */
+    public static final int OP_SET_TEMPERATURES = 74;
+
+    /** Taille de l'en-tête {@code SetTemperatures}, en octets : le handle, les deux nombres. */
+    public static final int SET_TEMPERATURES_BYTES = 12;
+
     /** Opcode {@code SET_WHEEL_TORQUES} : le couple posé sur chaque roue d'un véhicule (R-1082, ADR-167 D9). */
     public static final int OP_SET_WHEEL_TORQUES = 19;
 
@@ -3089,6 +3101,71 @@ public final class SimCommandStream {
                 }
             }
         }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_TEMPERATURES} (ADR-214 D6, D7) : la température gardée de chaque enveloppe plus légère
+     * que l'air, puis celle du moteur et de chaque propulseur qui déclare {@code thermal}, dans l'ordre de la definition ;
+     * un 0 ou une valeur non finie laisse l'air la remplacer. Un véhicule relu d'une sauvegarde repart chaud.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param envelopes la température de chaque enveloppe, en K ; au plus {@link #MAX_ENVELOPES}
+     * @param thermals la température du moteur et des propulseurs déclarés, en K ; au plus
+     *     {@link dev.axion.definition.Thermals#MAX}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de ces nombres
+     */
+    public SimCommandStream setTemperatures(int handleIndex, int handleGeneration, float[] envelopes,
+            float[] thermals) {
+        if (envelopes.length > MAX_ENVELOPES || thermals.length > dev.axion.definition.Thermals.MAX) {
+            throw new IllegalArgumentException(envelopes.length + " enveloppes et " + thermals.length
+                    + " températures : au plus " + MAX_ENVELOPES + " et " + dev.axion.definition.Thermals.MAX);
+        }
+        ByteBuffer command = beginCommand(OP_SET_TEMPERATURES,
+                SET_TEMPERATURES_BYTES + 4 * (envelopes.length + thermals.length));
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) envelopes.length)
+                .putShort((short) thermals.length);
+        for (float value : envelopes) {
+            command.putFloat(value);
+        }
+        for (float value : thermals) {
+            command.putFloat(value);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_PAIR_EXCLUSION} (ADR-214 D10, CAP-98) : écarter la collision de deux assemblies, dans
+     * la même dimension, jusqu'à ce que leurs boîtes englobantes — la première élargie de {@code margin} — soient
+     * disjointes pendant {@code clearTicks} ticks consécutifs, ou au plus {@code maxTicks} ticks ; le natif la lève de
+     * lui-même. Une paire déjà écartée est remplacée.
+     *
+     * @param aIndex rang du handle de la première assembly
+     * @param aGeneration sa génération
+     * @param bIndex rang du handle de la seconde
+     * @param bGeneration sa génération
+     * @param margin la marge de dégagement, en blocs, dans {@code [0 ; 64]}
+     * @param clearTicks les ticks consécutifs dégagés, dans {@code [1 ; 65535]}
+     * @param maxTicks le plus de ticks, dans {@code [1 ; 65535]}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException si une valeur est hors de ses bornes
+     */
+    public SimCommandStream setPairExclusion(int aIndex, int aGeneration, int bIndex, int bGeneration, float margin,
+            int clearTicks, int maxTicks) {
+        if (!(margin >= 0f && margin <= 64f)) {
+            throw new IllegalArgumentException("setPairExclusion : la marge tient dans [0 ; 64] : " + margin);
+        }
+        if (clearTicks < 1 || clearTicks > 0xFFFF || maxTicks < 1 || maxTicks > 0xFFFF) {
+            throw new IllegalArgumentException("setPairExclusion : les ticks tiennent dans [1 ; 65535] : " + clearTicks
+                    + ", " + maxTicks);
+        }
+        ByteBuffer command = beginCommand(OP_SET_PAIR_EXCLUSION, SET_PAIR_EXCLUSION_BYTES);
+        command.putInt(aIndex).putInt(aGeneration).putInt(bIndex).putInt(bGeneration).putFloat(margin)
+                .putShort((short) clearTicks).putShort((short) maxTicks);
         commands.add(command.array());
         return this;
     }

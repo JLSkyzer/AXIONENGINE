@@ -43,6 +43,7 @@ axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), abse
 axion:thrusters compound niveau suivi de chaque propulseur direct, par nom (ADR-204 D8), absente sans propulseur
 axion:loads   compound  masse que l'API tient sur chaque charge portée, en kg, par nom (ADR-217 D7), absente sans elle
 axion:ballasts compound niveau de chaque ballast, de 0 à 1, par nom (ADR-213 D7), absente sans ballast
+axion:temperatures compound température de chaque moteur, propulseur et air chaud, en K, par clé (ADR-214 D6, D7), absente sans elles
 axion:joint_commands compound commande que l'API tient sur chaque moteur de joint, par nom (ADR-216 D4), absente sans elle
 axion:nodes   compound  état de chaque node changé, par nom (ADR-174 D3), absente sans lui
 axion:scale   double    facteur d'échelle de l'instance (ADR-189 D4), de 0,1 à 10, absente : 1
@@ -99,6 +100,15 @@ de l'assembly : un sous-marin relu garde sa flottabilité, puis le niveau suit d
 que la definition ne déclare plus reste. Une valeur non finie ne se lit pas ; une autre est ramenée à [0, 1]. Un
 renommage `ballasts` des `migrations` la suit. Clé optionnelle du schéma 8 : un lecteur d'avant la garde, la réécrit et
 l'ignore (R-1710) — l'assembly y repart ballasts vides.
+
+### `axion:temperatures`
+
+La température de ce qui chauffe (ADR-214 D6, D7), un `double` en kelvins par clé : `engine`, `thruster.<nom>` ou
+`envelope.<nom>` (air chaud seulement : celle d'un gaz porteur est celle de l'air). Relue, elle est reposée avant le
+premier pas de l'assembly : un moteur chaud relu reste chaud, un air chaud relu garde sa flottabilité, puis la
+température suit de nouveau la physique. Celle d'une clé que la definition ne déclare plus reste. Une valeur non finie
+ou négative ne se lit pas ; une autre est ramenée à 10 000 K. Clé optionnelle du schéma 8 : un lecteur d'avant la garde,
+la réécrit et l'ignore (R-1710) — l'assembly y repart à la température de l'air.
 
 ### `axion:joint_commands`
 

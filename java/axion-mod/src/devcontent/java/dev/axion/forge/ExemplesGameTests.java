@@ -632,7 +632,8 @@ public final class ExemplesGameTests {
                     var serveur = helper.getLevel().getServer();
                     int sources = serveur.getCommands().performPrefixedCommand(serveur.createCommandSourceStack(),
                             "axion sources " + luges[1].getUUID() + " thruster.");
-                    helper.assertTrue(sources == 6, "D10 : les six sources de ses propulseurs (ADR-213 D7 : l'immersion) : "
+                    helper.assertTrue(sources == 8, "D10 : les huit sources de ses deux propulseurs (ADR-213 D7 : l'immersion ;"
+                            + " ADR-214 D9 : ce qu'il avale ; la température seulement avec un bloc thermal) : "
                             + sources);
                     fiche.vehicle().orElseThrow().drive(dev.axion.api.vehicle.DriverInput.NONE);
                     reglee.vehicle().orElseThrow().drive(dev.axion.api.vehicle.DriverInput.NONE);

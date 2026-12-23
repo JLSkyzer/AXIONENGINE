@@ -93,6 +93,8 @@ public final class ContentRegistry {
     private final List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> assemblyListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.ContactListener>> contactListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.vehicle.RailListener>> railListeners = new ArrayList<>();
+    private final List<ListenerEntry<dev.axion.api.assembly.ThrusterIngestListener>> ingestListeners =
+            new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.DriverInputListener>> driverInputListeners =
             new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.InteractionListener>> interactionListeners =
@@ -153,6 +155,11 @@ public final class ContentRegistry {
     /** {@return les écouteurs des chocs, dans l'ordre (ADR-187 D2)} */
     public List<ListenerEntry<dev.axion.api.assembly.ContactListener>> contactListeners() {
         return List.copyOf(contactListeners);
+    }
+
+    /** {@return les écouteurs de ce qu'avale un propulseur, dans l'ordre (ADR-214 D9)} */
+    public List<ListenerEntry<dev.axion.api.assembly.ThrusterIngestListener>> ingestListeners() {
+        return List.copyOf(ingestListeners);
     }
 
     /** {@return les écouteurs des commandes du conducteur, dans l'ordre (ADR-187 D3)} */
@@ -565,6 +572,12 @@ public final class ContentRegistry {
         public void registerContactListener(dev.axion.api.assembly.ContactListener listener) {
             ensureOpen();
             contactListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
+        }
+
+        @Override
+        public void registerThrusterIngestListener(dev.axion.api.assembly.ThrusterIngestListener listener) {
+            ensureOpen();
+            ingestListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
         }
 
         @Override

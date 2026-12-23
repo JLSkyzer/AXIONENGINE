@@ -639,6 +639,9 @@ mod tests {
                 drag_cd_a: 1.5,
                 lift_surfaces: Vec::new(),
                 envelopes: Vec::new(),
+                wake: None,
+                group: None,
+                wake_reading: 0.0,
             },
         );
         d.sleep_state.insert(b, true);

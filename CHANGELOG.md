@@ -39,6 +39,9 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- La température d'une montgolfière est sauvegardée : le natif la retenait, mais rien ne l'écrivait au NBT, et une
+  montgolfière rechargée repartait à la température de l'air. Les températures (moteur, propulseurs, enveloppes) vivent
+  sous `axion:temperatures`, par nom (ADR-214, amendement A186).
 - Un marcheur endormi sur un sol qui bouge ne le suivait pas, et un marcheur qui avance ne réveillait pas le sol libre qu'il
   poussait : ses pieds ne touchent le sol que par des rayons, que Rapier ne relie à rien. Plateforme avancée de 1,2 m,
   marcheur de 0,000 m avant, de 1,171 m après (T-1006).
@@ -126,6 +129,25 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Larguer et lancer depuis un porteur (ADR-214 D10, amendement A188, CAP-98) : `Attachments.detach(socket, Release)`
+  défait une attache, la charge gardant la vitesse du porteur au point ; `Release.noCollisionUntilClear()` écarte la collision
+  entre elle et le porteur, par l'opcode `SET_PAIR_EXCLUSION` (75), jusqu'à ce que leurs boîtes soient dégagées — le natif la
+  lève lui-même ; `AssemblyService.spawn(…, Launch.from(porteur, point).impulse(v))` fait apparaître une assembly à la
+  vitesse du porteur en ce point. Marge 0,5 bloc, 5 ticks dégagés, 200 ticks au plus : valeurs de départ non mesurées. Bloc
+  d'état 15, ABI 74.
+- Le sillage des corps qui traînent (schéma 18, ADR-214 D8, amendement A187, CAP-90) : tout véhicule qui traîne laisse
+  derrière lui un cylindre le long de sa vitesse relative à l'air, où la traînée des autres véhicules baisse de `reduction`
+  à son départ, en ligne droite jusqu'à rien ; `aero.wake { length, radius, reduction, downforce }` le règle (0 le coupe),
+  sans lui `length` et `radius` sont tirés de l'emprise et `reduction` vaut 0,3, valeur de départ non mesurée. Plafond
+  `physics.wake_max_per_body` (4), source `body.wake`. `DEFN` 14, `SIM_OUT` 22, ABI 73.
+- La température du moteur et des propulseurs, et l'aspiration d'un propulseur (schéma 18, ADR-214 D6, D9, amendement A186,
+  CAP-92, CAP-93) : un bloc `thermal` sur `powertrain.engine` et sur chaque propulseur (chauffe selon la charge, retour vers
+  l'air en `cooling` secondes, plus vite avec le vent relatif, facteur de puissance selon la température, et, au moteur,
+  temps du démarreur à froid) ; les sources `engine.temperature` et `thruster.<n>.temperature`, `VehicleView.engineTemperature()`.
+  Un bloc `intake` sur un propulseur tire les entités et les items de son cône jusqu'à son entrée : un item avalé ressort
+  derrière à la vitesse du jet, un être vivant est retenu sans dommage ; `ThrusterIngestListener` le voit et peut refuser ;
+  source `thruster.<n>.ingested`, plafond `physics.intake_max_entities` (64). Opcode `SET_TEMPERATURES` (74), ABI 72,
+  `DEFN` 13, bloc d'état 14, `SIM_OUT` 21.
 - Une coque qui touche l'eau le dit aux écouteurs d'assembly (ADR-213 tranche 6, amendement A248, CAP-84) :
   `AssemblyListener.fluidContact` rapporte, une fois par contact, l'entrée d'un corps dans un fluide ou sa sortie, avec sa
   vitesse, son point et la masse volumique du fluide. C'est le déclencheur d'une gerbe ou d'un son, que le moteur ne

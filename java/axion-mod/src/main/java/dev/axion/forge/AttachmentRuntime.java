@@ -380,6 +380,32 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
     }
 
     /**
+     * Défait l'attache d'un socket et dit comment la charge s'en va (ADR-214 D10, CAP-98) : la collision avec l'autre
+     * extrémité est écartée jusqu'à leur dégagement si {@code release} le demande. Un ancrage au monde n'a pas d'autre
+     * extrémité : il n'y a rien à écarter.
+     *
+     * @param a l'assembly
+     * @param socket son socket
+     * @param cause la cause, pour les écouteurs
+     * @param release comment la charge s'en va
+     * @return vrai si une attache le tenait
+     */
+    public boolean detach(AxionEntity a, String socket, String cause, dev.axion.api.attach.Release release) {
+        AuthoritativeThread.require();
+        Optional<AttachmentGraph.Link> link = graph.socketLink(a.getUUID(), socket);
+        if (link.isEmpty()) {
+            return false;
+        }
+        Live held = live.get(link.get().id());
+        AxionEntity other = held == null ? null : held.a == a ? held.b : held.a;
+        drop(link.get().id(), cause, true);
+        if (release.excludesCollision() && other != null && !other.isRemoved()) {
+            a.requestPairExclusion(other, release);
+        }
+        return true;
+    }
+
+    /**
      * Défait les ancres aux blocs de l'ensemble d'une assembly qu'on téléporte (ADR-183 D2), cause {@code teleported}.
      *
      * @param assembly l'assembly téléportée

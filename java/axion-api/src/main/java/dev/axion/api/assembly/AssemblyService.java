@@ -36,6 +36,27 @@ public interface AssemblyService {
     Assembly spawn(Level level, DefinitionRef def, Vec3 pos, Quaternionf rot);
 
     /**
+     * Crée une assembly depuis un porteur (ADR-214 D10, CAP-98) : comme {@link #spawn(Level, DefinitionRef, Vec3,
+     * Quaternionf)}, puis elle prend la vitesse du porteur au point du {@link Launch}, plus la vitesse ajoutée, et, si le
+     * lancer le demande, n'a pas de collision avec lui jusqu'à ce que leurs boîtes soient dégagées.
+     *
+     * <p>Effet : celui de {@code spawn}, et une vitesse imposée à l'assembly (comme
+     * {@link Assembly#setLinearVelocity}) tenue jusqu'à ce que son corps existe. Thread : autoritatif (serveur) seulement.
+     * Échec : celles de {@code spawn}, et {@link IllegalArgumentException} si le porteur n'est pas une assembly du même
+     * monde.
+     *
+     * @param level monde d'apparition, celui du porteur
+     * @param def definition à instancier
+     * @param pos position monde
+     * @param rot orientation
+     * @param launch le porteur, le point, la vitesse ajoutée, la collision
+     * @return l'assembly créée
+     */
+    default Assembly spawn(Level level, DefinitionRef def, Vec3 pos, Quaternionf rot, Launch launch) {
+        throw new UnsupportedOperationException("spawn(Launch) : ce service ne lance pas depuis un porteur");
+    }
+
+    /**
      * {@return l'assembly portée par une entité, si c'en est une}
      *
      * <p>Effet : lecture. Thread : quelconque. Coût : négligeable. Échec : vide

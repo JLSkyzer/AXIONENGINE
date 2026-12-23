@@ -118,6 +118,12 @@ final class AssemblyTags {
     /** Le niveau de chaque ballast, par nom (ADR-213 D7) ; clé facultative. */
     static final String BALLASTS = "axion:ballasts";
 
+    /**
+     * La température du moteur, des propulseurs et de l'air chaud, par clé (ADR-214 D6, D7) : {@code engine},
+     * {@code thruster.<nom>}, {@code envelope.<nom>}, en K ; clé facultative.
+     */
+    static final String TEMPERATURES = "axion:temperatures";
+
     /** ADR-216 D4 : la commande de l'API sur chaque joint, par nom. */
     static final String JOINT_COMMANDS = "axion:joint_commands";
     private static final String TARGET = "target";
@@ -961,6 +967,47 @@ final class AssemblyTags {
                 double value = ballasts.getDouble(name);
                 if (Double.isFinite(value)) {
                     saved.put(name, Math.max(0.0, Math.min(1.0, value)));
+                }
+            }
+        }
+        return saved;
+    }
+
+    /**
+     * Écrit la température de chaque moteur, propulseur et air chaud, par clé (ADR-214 D6, D7) ; sans aucune, la clé est
+     * retirée.
+     *
+     * @param stored les clés gardées
+     * @param temperatures la température en K, par clé
+     */
+    static void putTemperatures(CompoundTag stored, Map<String, Double> temperatures) {
+        if (temperatures.isEmpty()) {
+            stored.remove(TEMPERATURES);
+            return;
+        }
+        CompoundTag tag = new CompoundTag();
+        temperatures.forEach(tag::putDouble);
+        stored.put(TEMPERATURES, tag);
+    }
+
+    /**
+     * {@return la température gardée de chaque moteur, propulseur et air chaud, par clé ; vide sans
+     * {@code axion:temperatures}} Une valeur non finie ou négative est ignorée, une autre ramenée à 10 000 K : un NBT ne
+     * fait pas foi (obligation 3.13).
+     *
+     * @param stored les clés gardées
+     */
+    static Map<String, Double> temperatures(CompoundTag stored) {
+        Map<String, Double> saved = new java.util.TreeMap<>();
+        if (!stored.contains(TEMPERATURES, Tag.TAG_COMPOUND)) {
+            return saved;
+        }
+        CompoundTag tag = stored.getCompound(TEMPERATURES);
+        for (String key : tag.getAllKeys()) {
+            if (tag.contains(key, Tag.TAG_DOUBLE)) {
+                double value = tag.getDouble(key);
+                if (Double.isFinite(value) && value > 0.0) {
+                    saved.put(key, Math.min(1.0e4, value));
                 }
             }
         }

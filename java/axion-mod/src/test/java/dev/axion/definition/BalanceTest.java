@@ -88,8 +88,8 @@ class BalanceTest {
     @Test
     @DisplayName("ADR-215 : depuis le DEFN 9, l'en-tête le dit au rang 174, l'enregistrement de 32 octets termine la section")
     void section() throws DefinitionException {
-        assertEquals(12, DefinitionEncoder.VERSION, "12 depuis la commande et l'énergie des pattes (ADR-219 tranche 6), 11"
-                + " depuis les profils des surfaces (ADR-214) et les surfaces mobiles (ADR-216), 10 depuis les chenilles, les rails et les pattes");
+        assertEquals(14, DefinitionEncoder.VERSION, "14 depuis le sillage (ADR-214 D8), 13 depuis les températures (D6), 12 depuis la commande et l'énergie des pattes (ADR-219 tranche 6), 11 depuis les profils des surfaces (ADR-214) et les surfaces mobiles"
+                + " (ADR-216), 10 depuis les chenilles, les rails et les pattes");
         assertEquals(32, VehicleSpec.BALANCE_BYTES);
         Definition sans = lire(moto(16, ROUES));
         Definition avec = lire(moto(16, ROUES + ", "
@@ -100,7 +100,7 @@ class BalanceTest {
         assertEquals(1, in.get(174));
         assertEquals(0, in.get(175));
         // ADR-218 : l'en-tête des rails, toujours présent, le suit (DEFN 10).
-        int fin = in.remaining() - VehicleSpec.BALANCE_BYTES - VehicleSpec.RAIL_HEADER_BYTES - Foils.HEADER_BYTES - Envelopes.HEADER_BYTES;
+        int fin = in.remaining() - VehicleSpec.BALANCE_BYTES - VehicleSpec.RAIL_HEADER_BYTES - Foils.HEADER_BYTES - Envelopes.HEADER_BYTES - Thermals.HEADER_BYTES - Wakes.HEADER_BYTES;
         float[] attendus = {0.8f, 1.0f, 8f, 1f, 3000f, 1f, 400f};
         for (int rang = 0; rang < attendus.length; rang++) {
             assertEquals(attendus[rang], in.getFloat(fin + 4 * rang), "champ " + rang);

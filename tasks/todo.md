@@ -4779,8 +4779,14 @@ les commits cités sont ceux de `master`.
     · tranches 3 (surfaces, gouvernes, avion : A158) et 5 (enveloppes, ballon : A159) livrées ; tranche 4 (hélice d'air et
       rotor, hélicoptère d'exemple : A185, R-1006, T-1030, opcode 73, ABI 71) livrée le 2026-12-23, sans les sources
       `thruster.<n>.collective|tilt_*|rpm` ni film
-    · [ ] reste : 6 température et aspiration (CAP-92, CAP-93) ; 7 sillage (CAP-90) ; 8 larguer et lancer (CAP-98) ; 9
-      clôture et guide des véhicules volants ; les films du Cessna 172, du F-15E et du MH-6
+    · tranche 6 (température du moteur et des propulseurs, aspiration d'un propulseur, température de montgolfière
+      sauvegardée : A186, R-1007, T-1031, opcode 74, ABI 72, DEFN 13, état 14, SIM_OUT 21) livrée le 2026-12-23, sans film
+      ni essai à client ; chiffres de chauffe non mesurés
+    · tranche 7 (sillage des corps qui traînent : A187, R-1008, T-1032, DEFN 14, SIM_OUT 22, ABI 73) livrée le 2026-12-23,
+      sans film, overlay ni mesure ; valeurs par défaut de départ non mesurées
+    · tranche 8 (larguer et lancer : A188, R-1009, T-1033, opcode 75, ABI 74, état 15) livrée le 2026-12-23, sans film ni essai
+      à deux clients ; marge, ticks dégagés et durée de départ non mesurés
+    · [ ] reste : 9 clôture et guide des véhicules volants ; les films du Cessna 172, du F-15E et du MH-6
     · [ ] non faits : les films des tranches 1 et 2 ; aucun essai à client
   - [x] 8. deux-roues (CAP-19) — clos le 2026-12-17, avec un défaut ouvert
     · [ADR-215](../docs/decisions/ADR-215.md), quatre tranches et grille D7 (`645807c0`, `b977b995`, `6db09de6`) ; forces

@@ -118,6 +118,8 @@ pub struct DriveCommand {
     /// Le moteur tourne (ADR-176 D1). Arrêté, il ne donne aucun couple, le plancher de son régime est 0, et il ne
     /// garde que son frein moteur, que les roues lui rendent par l'embrayage.
     pub running: bool,
+    /// Le facteur de couple que la température du moteur donne (ADR-214 D6), dans [0, 4] ; 1 sans température.
+    pub power: f32,
 }
 
 /// Avance moteur et roues d'un sous-pas de `dt`. `engine_speed` est la vitesse du moteur, en rad/s ;
@@ -237,7 +239,13 @@ pub fn step_with_shaft(
         if no_engine {
             *engine_speed = 0.0;
         } else if !generating {
-            let torque = engine::torque(e, &desc.torque_curve, *engine_speed, throttle);
+            let torque = engine::torque_at_power(
+                e,
+                &desc.torque_curve,
+                *engine_speed,
+                throttle,
+                command.power,
+            );
             *engine_speed =
                 (*engine_speed + (torque - clutch_torque) * h / engine_inertia).clamp(floor, max);
         }
@@ -531,6 +539,7 @@ mod tests {
             clutch: 0.0,
             abs: None,
             running: true,
+            power: 1.0,
         }
     }
 

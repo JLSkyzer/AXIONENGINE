@@ -94,7 +94,9 @@ final class SchemaOne {
             // ADR-208 D3 : au schéma 14, le tangage, le roulis et le lacet que le conducteur commande.
             fixed("vehicle", "speed", "forward_speed", "throttle", "brake", "steer", "handbrake", "wet", "pitch", "roll",
                     "yaw").late("wet").added(DefinitionRegistry.SCHEMA_FOURTEEN, "pitch", "roll", "yaw"),
-            fixed("engine", "rpm", "load", "running"),
+            // ADR-214 D6 : au schéma 18, la température du moteur (K).
+            fixed("engine", "rpm", "load", "running", "temperature").added(DefinitionRegistry.SCHEMA_EIGHTEEN,
+                    "temperature"),
             // ADR-176 D3 : au schéma 7, le réservoir et la batterie d'un véhicule.
             fixed("energy", "fuel", "fuel_ratio", "battery").since(7),
             // ADR-182 D5 : au schéma 8, le contenu d'une réserve nommée, et le régime et la puissance d'un moteur.
@@ -102,8 +104,9 @@ final class SchemaOne {
             named("motor", NameCategory.MOTOR, "rpm", "power").since(8),
             // ADR-204 D5 : au schéma 12, la poussée et le niveau d'un propulseur nommé.
             // ADR-213 D7 : au schéma 18, la part immergée de son disque.
-            named("thruster", NameCategory.THRUSTER, "thrust", "ratio", "immersion").since(12)
-                    .added(DefinitionRegistry.SCHEMA_EIGHTEEN, "immersion"),
+            // ADR-214 D6, D9 : au schéma 18, la température (K) et le nombre d'entités avalées au dernier tick.
+            named("thruster", NameCategory.THRUSTER, "thrust", "ratio", "immersion", "temperature", "ingested")
+                    .since(12).added(DefinitionRegistry.SCHEMA_EIGHTEEN, "immersion", "temperature", "ingested"),
             // ADR-217 D7 : au schéma 17, la masse et le niveau d'une charge portée nommée.
             named("load", NameCategory.LOAD, "mass", "level").since(DefinitionRegistry.SCHEMA_SEVENTEEN),
             // ADR-213 D7 : au schéma 18, le niveau d'un ballast nommé, de 0 à 1.
@@ -760,9 +763,36 @@ final class SchemaOne {
                                     .build())
                             .opt("ground_effect", cap(pair(), Rotors.CURVE_POINTS))
                             .opt("autorotation", new Num(0, Rotors.MAX_AUTOROTATION, false, false))
+                            .build())
+                    // ADR-214 D6 : la température du propulseur, qui module sa poussée ; D9 : son aspiration.
+                    .opt("thermal", thermal(false))
+                    .opt("intake", obj()
+                            .opt("node", refers(NameCategory.NODE))
+                            .req("length", new Num(0, Intakes.MAX_LENGTH, true, false))
+                            .req("half_angle", new Num(0, Intakes.MAX_HALF_ANGLE, true, false))
+                            .req("pull", new Num(0, Intakes.MAX_PULL, true, false))
+                            .req("radius", new Num(0, Intakes.MAX_RADIUS, true, false))
+                            .opt("exhaust_speed", new Num(0, Intakes.MAX_EXHAUST_SPEED, false, false))
                             .build());
         }
         return thruster.build();
+    }
+
+    /**
+     * La température d'un moteur ou d'un propulseur (ADR-214 D6) : {@code cooling} (s), {@code airflow_cooling}, la chauffe
+     * selon la charge ({@code heat}), le facteur de puissance selon la température ({@code power}) et, pour le moteur
+     * seul, le temps du démarreur selon la température ({@code crank}).
+     */
+    private static SchemaNode thermal(boolean engine) {
+        ObjBuilder thermal = obj()
+                .req("cooling", new Num(0, Thermals.MAX_VALUE, true, false))
+                .opt("airflow_cooling", new Num(0, Thermals.MAX_AIRFLOW, false, false))
+                .opt("heat", cap(pair(), Thermals.POINTS))
+                .opt("power", cap(pair(), Thermals.POINTS));
+        if (engine) {
+            thermal.opt("crank", cap(pair(), Thermals.POINTS));
+        }
+        return thermal.build();
     }
 
     /** Le cyclique d'un axe d'un rotor (ADR-214 D5) : un gain sur l'entrée du conducteur, ou une source. */
@@ -958,6 +988,10 @@ final class SchemaOne {
             }
             engine.opt("starter", starter.build());
         }
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            // ADR-214 D6 : la température du moteur, qui module son couple et son démarrage.
+            engine.opt("thermal", thermal(true));
+        }
         if (version >= 8) {
             // ADR-182 D1 : la réserve que le moteur brûle, et sa consommation en unités par heure.
             engine.opt("fuel", obj()
@@ -1076,13 +1110,22 @@ final class SchemaOne {
                         .opt("cl", number())
                         .opt("cd", number())
                         .build();
-        return obj()
+        ObjBuilder aero = obj()
                 .opt("drag_coefficient", number())
                 .opt("frontal_area", number())
                 .opt("downforce_front", number())
                 .opt("downforce_rear", number())
-                .opt("surfaces", version >= DefinitionRegistry.SCHEMA_EIGHTEEN ? cap(surface, Foils.MAX) : list(surface))
-                .build();
+                .opt("surfaces", version >= DefinitionRegistry.SCHEMA_EIGHTEEN ? cap(surface, Foils.MAX) : list(surface));
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            // ADR-214 D8 : le sillage que le véhicule laisse derrière lui.
+            aero.opt("wake", obj()
+                    .opt("length", new Num(0, Wakes.MAX_LENGTH, false, false))
+                    .opt("radius", new Num(0, Wakes.MAX_RADIUS, false, false))
+                    .opt("reduction", new Num(0, 1, false, false))
+                    .opt("downforce", new Num(0, 1, false, false))
+                    .build());
+        }
+        return aero.build();
     }
 
     /** DM-11. */

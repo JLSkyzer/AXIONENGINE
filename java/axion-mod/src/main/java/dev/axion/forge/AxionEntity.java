@@ -3602,6 +3602,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                         .withTracks(trackReports())
                         .withSurfaces(surfaceReports())
                         .withEnvelopes(envelopeReports())
+                        .withThermals(thermalReports())
+                        .withWake(wakeReduction)
+                        .withIngested(ingestedCounts())
                         .withMovingSurfaces(movingSurfaceReadings())
                         .withLegStates(currentLegs(), legSpec().legs().size())),
                         java.util.Map.of())
@@ -5843,6 +5846,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             envelopeVolumes = definition == null ? new double[0]
                     : dev.axion.definition.Envelopes.volumes(definition.root());
             envelopeReports = new dev.axion.physics.EnvelopeReport[0];
+            envelopeTemperatures = new float[0];
         }
     }
 
@@ -5917,11 +5921,211 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             envelopeReports = java.util.Arrays.copyOf(envelopeReports, envelopeNames.size());
         }
         envelopeReports[index] = report;
+        if (index >= envelopeTemperatures.length) {
+            envelopeTemperatures = grownNaN(envelopeTemperatures, envelopeNames.size());
+        }
+        envelopeTemperatures[index] = report.temperature();
     }
 
     /** {@return le dernier rapport du natif sur chaque enveloppe, au rang de la definition ; un rang sans est nul} */
     public List<dev.axion.physics.EnvelopeReport> envelopeReports() {
         return java.util.Collections.unmodifiableList(java.util.Arrays.asList(envelopeReports.clone()));
+    }
+
+    /**
+     * Le dernier rapport du natif sur la température du moteur (rang 0) et de chaque propulseur (rang {@code 1 + n}),
+     * ADR-214 D6 ; un rang sans rapport est nul.
+     */
+    private dev.axion.physics.ThermalReport[] thermalReports = new dev.axion.physics.ThermalReport[0];
+
+    /**
+     * Les températures de {@link #thermalReports}, en K : ce que la sauvegarde lit (R-701, {@code tick()} et ses
+     * redéfinitions n'atteignent pas {@code dev.axion.physics}). {@code NaN} sans rapport.
+     */
+    private float[] thermalTemperatures = new float[0];
+
+    /** Les températures de {@link #envelopeReports}, en K, pour la même raison ; {@code NaN} sans rapport. */
+    private float[] envelopeTemperatures = new float[0];
+
+    /** La réduction de traînée que le natif a rapportée au dernier tick (ADR-214 D8), de 0 à 1 ; {@code NaN} sans rapport. */
+    private float wakeReduction = Float.NaN;
+
+    /**
+     * Retient la réduction de traînée que le natif a rapportée (serveur, thread autoritatif, ADR-214 D8).
+     *
+     * @param reduction de 0 (hors de tout sillage) à 1
+     */
+    void setWakeReduction(float reduction) {
+        AuthoritativeThread.require();
+        wakeReduction = reduction;
+    }
+
+    /**
+     * {@return la part de sa traînée que ce véhicule perd dans le sillage d'autres, de 0 à 1 ; {@code NaN} sans rapport
+     * (ADR-214 D8)}
+     */
+    public float wakeReduction() {
+        return wakeReduction;
+    }
+
+    /**
+     * Les températures qu'une sauvegarde a gardées (ADR-214 D6, D7), par clé : {@code engine}, {@code thruster.<nom>},
+     * {@code envelope.<nom>} ; elles partent une fois au natif ({@code SET_TEMPERATURES}), puis les rapports du natif les
+     * remplacent.
+     */
+    private final Map<String, Double> savedTemperatures = new java.util.TreeMap<>();
+    private boolean temperaturesPending;
+
+    /** Les aspirations de la definition retenue, mises en cache avec elle (ADR-214 D9). */
+    private List<dev.axion.definition.Intakes.Intake> intakeList = List.of();
+    private Definition intakesOf;
+
+    /** {@return les aspirations de ses propulseurs, dans l'ordre de la definition ; vide sans (ADR-214 D9)} */
+    List<dev.axion.definition.Intakes.Intake> intakes() {
+        Definition definition = document();
+        if (definition != intakesOf) {
+            intakesOf = definition;
+            intakeList = definition == null ? List.of() : dev.axion.definition.Intakes.of(definition.root());
+            if (intakeList.isEmpty()) {
+                ingested = new float[0];
+            }
+        }
+        return intakeList;
+    }
+
+    /** {@return le node de ce propulseur dans la definition, {@code ""} s'il n'en déclare pas (ADR-214 D9)} */
+    String thrusterNode(int rank) {
+        Definition definition = document();
+        List<com.google.gson.JsonObject> thrusters = definition == null ? List.of()
+                : dev.axion.definition.Thrusters.declared(definition.root());
+        return rank >= 0 && rank < thrusters.size() && thrusters.get(rank).get("node") != null
+                ? thrusters.get(rank).get("node").getAsString() : "";
+    }
+
+    /** {@return la vitesse du corps racine, en blocs par tick, comme la lit un mouvement d'entité (ADR-214 D9)} */
+    net.minecraft.world.phys.Vec3 linearVelocityBlocksPerTick() {
+        return new net.minecraft.world.phys.Vec3(linearVelocity[0] / 20.0, linearVelocity[1] / 20.0,
+                linearVelocity[2] / 20.0);
+    }
+
+    /** Le nombre d'entités que chaque propulseur a avalées au dernier tick (serveur, ADR-214 D9). */
+    private float[] ingested = new float[0];
+
+    /**
+     * Retient ce que chaque propulseur a avalé au dernier tick (serveur, thread autoritatif, ADR-214 D9).
+     *
+     * @param counts le nombre par propulseur, dans l'ordre de la definition
+     */
+    void setIngested(float[] counts) {
+        AuthoritativeThread.require();
+        ingested = counts.clone();
+    }
+
+    /** {@return le nombre d'entités que chaque propulseur a avalées au dernier tick ; vide sans aspiration (ADR-214 D9)} */
+    public float[] ingestedCounts() {
+        return ingested.clone();
+    }
+
+    /**
+     * Retient ce que le natif a rapporté d'une température (serveur, thread autoritatif, ADR-214 D6).
+     *
+     * @param report le rapport
+     */
+    /** {@return {@code values} portée à {@code size}, les places neuves à {@code NaN} : pas de rapport} */
+    private static float[] grownNaN(float[] values, int size) {
+        float[] grown = java.util.Arrays.copyOf(values, size);
+        java.util.Arrays.fill(grown, values.length, size, Float.NaN);
+        return grown;
+    }
+
+    void setThermalState(dev.axion.physics.ThermalReport report) {
+        AuthoritativeThread.require();
+        int index = report.index();
+        if (index < 0 || index >= dev.axion.render.Motion.MAX_THERMALS) {
+            return;
+        }
+        if (thermalReports.length < dev.axion.render.Motion.MAX_THERMALS) {
+            thermalReports = java.util.Arrays.copyOf(thermalReports, dev.axion.render.Motion.MAX_THERMALS);
+        }
+        thermalReports[index] = report;
+        if (thermalTemperatures.length < dev.axion.render.Motion.MAX_THERMALS) {
+            thermalTemperatures = grownNaN(thermalTemperatures, dev.axion.render.Motion.MAX_THERMALS);
+        }
+        thermalTemperatures[index] = report.temperature();
+    }
+
+    /**
+     * {@return le dernier rapport du natif sur la température du moteur (rang 0) et de chaque propulseur (rang
+     * {@code 1 + n}) ; un rang sans est nul (ADR-214 D6)}
+     */
+    public List<dev.axion.physics.ThermalReport> thermalReports() {
+        return java.util.Collections.unmodifiableList(java.util.Arrays.asList(thermalReports.clone()));
+    }
+
+    /**
+     * {@return la température du moteur au dernier rapport, en K ; {@code NaN} sans rapport ou sans {@code thermal}
+     * (ADR-214 D6)}
+     */
+    public float engineTemperature() {
+        return thermalReports.length > 0 && thermalReports[0] != null ? thermalReports[0].temperature() : Float.NaN;
+    }
+
+    /**
+     * {@return les températures à garder, par clé ({@code engine}, {@code thruster.<nom>}, {@code envelope.<nom>}) : celles
+     * que le natif a rapportées, et pour ce qu'il n'a pas rapporté, celles que la sauvegarde gardait déjà (ADR-214 D6,
+     * D7)} Seul l'air chaud a une température à garder : celle d'un gaz porteur est celle de l'air.
+     */
+    Map<String, Double> temperaturesToSave() {
+        Map<String, Double> kept = new java.util.TreeMap<>(savedTemperatures);
+        Definition definition = document();
+        if (definition == null) {
+            return kept;
+        }
+        List<dev.axion.definition.Envelopes.Envelope> envelopes = dev.axion.definition.Envelopes.of(definition.root());
+        for (int rank = 0; rank < envelopes.size() && rank < envelopeTemperatures.length; rank++) {
+            if (envelopes.get(rank).hotAir() && !Float.isNaN(envelopeTemperatures[rank])) {
+                kept.put("envelope." + envelopes.get(rank).name(), (double) envelopeTemperatures[rank]);
+            }
+        }
+        for (dev.axion.definition.Thermals.Thermal thermal : dev.axion.definition.Thermals.of(definition.root())) {
+            int slot = thermal.slot();
+            if (slot < thermalTemperatures.length && !Float.isNaN(thermalTemperatures[slot])) {
+                kept.put(thermal.key(), (double) thermalTemperatures[slot]);
+            }
+        }
+        return kept;
+    }
+
+    /**
+     * {@return les températures gardées à renvoyer au natif, une fois : d'abord celle de chaque enveloppe (0 pour un gaz
+     * porteur), puis celle de chaque température déclarée (ADR-214 D6, D7) ; {@code null} s'il n'y a rien à renvoyer}
+     */
+    float[][] takeTemperaturePush() {
+        if (!temperaturesPending) {
+            return null;
+        }
+        Definition definition = document();
+        if (definition == null) {
+            return null;
+        }
+        temperaturesPending = false;
+        List<dev.axion.definition.Envelopes.Envelope> envelopes = dev.axion.definition.Envelopes.of(definition.root());
+        List<dev.axion.definition.Thermals.Thermal> thermals = dev.axion.definition.Thermals.of(definition.root());
+        float[] hot = new float[envelopes.size()];
+        float[] others = new float[thermals.size()];
+        boolean any = false;
+        for (int rank = 0; rank < hot.length; rank++) {
+            Double saved = envelopes.get(rank).hotAir() ? savedTemperatures.get("envelope." + envelopes.get(rank).name())
+                    : null;
+            hot[rank] = saved == null ? 0f : saved.floatValue();
+            any |= hot[rank] > 0f;
+        }
+        for (int rank = 0; rank < others.length; rank++) {
+            Double saved = savedTemperatures.get(thermals.get(rank).key());
+            others[rank] = saved == null ? 0f : saved.floatValue();
+            any |= others[rank] > 0f;
+        }
+        return any ? new float[][] {hot, others} : null;
     }
 
     /** {@return vrai si sa definition lie au moins un propulseur à une source (ADR-204 D2)} */
@@ -6926,6 +7130,51 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return taken;
     }
 
+    /** Une collision à écarter entre cette assembly et une autre (ADR-214 D10, CAP-98) : l'autre, et comment. */
+    record PairExclusionRequest(AxionEntity partner, dev.axion.api.attach.Release release) {}
+
+    /** Le plus de demandes d'écart de collision qu'une assembly garde en attente de corps. */
+    private static final int MAX_PAIR_EXCLUSION_REQUESTS = 64;
+
+    /** Les écarts de collision que l'API a demandés, envoyés au natif dès que les deux corps existent. */
+    private final List<PairExclusionRequest> pairExclusionRequests = new ArrayList<>();
+
+    /**
+     * Demande d'écarter la collision avec une autre assembly jusqu'à leur dégagement (ADR-214 D10) ; envoyée au natif dès
+     * que les deux ont un corps. Au-delà de {@value #MAX_PAIR_EXCLUSION_REQUESTS} demandes en attente, la plus ancienne
+     * est oubliée.
+     */
+    void requestPairExclusion(AxionEntity partner, dev.axion.api.attach.Release release) {
+        if (pairExclusionRequests.size() >= MAX_PAIR_EXCLUSION_REQUESTS) {
+            pairExclusionRequests.remove(0);
+        }
+        pairExclusionRequests.add(new PairExclusionRequest(partner, release));
+    }
+
+    /**
+     * {@return les demandes d'écart dont l'autre assembly a un corps, et les oublie ; celles dont l'autre est partie sont
+     * oubliées sans être rendues, les autres attendent} Celle-ci a un corps : l'appelant ne visite que celles-là. Un corps
+     * né ce tick compte, et sa demande part dans le même flux que sa création : le natif applique les créations d'abord,
+     * et l'écart tient dès le premier pas, avant tout contact.
+     *
+     * @param hasBody dit si une assembly a un corps au natif, créé ou en cours de création ce tick
+     */
+    List<PairExclusionRequest> takePairExclusions(java.util.function.Predicate<AxionEntity> hasBody) {
+        if (pairExclusionRequests.isEmpty()) {
+            return List.of();
+        }
+        pairExclusionRequests.removeIf(request -> request.partner().isRemoved());
+        List<PairExclusionRequest> ready = new ArrayList<>();
+        for (Iterator<PairExclusionRequest> each = pairExclusionRequests.iterator(); each.hasNext();) {
+            PairExclusionRequest request = each.next();
+            if (hasBody.test(request.partner())) {
+                ready.add(request);
+                each.remove();
+            }
+        }
+        return ready;
+    }
+
     /** La vitesse linéaire imposée par l'API pour le prochain pas (ADR-211 D10), en m/s ; {@code null} sans. */
     private float[] imposedLinear;
 
@@ -7600,6 +7849,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         rotationO.set(rotation);
         if (!level().isClientSide()) {
             settlePassengers();
+            // ADR-214 D9 : l'aspiration des propulseurs, sur des entités de Minecraft.
+            ThrusterIntakes.pull(this);
         }
         breatheSealedSeats();
         if (interpolation == null) {
@@ -7679,6 +7930,15 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         energyPending = false;
         // ADR-204 D8 : le niveau de chaque propulseur direct, par nom.
         savedThrusters = AssemblyTags.thrusters(stored);
+        // ADR-214 D6, D7 : la température du moteur, des propulseurs et de l'air chaud, par clé ; renvoyée une fois au natif.
+        savedTemperatures.clear();
+        savedTemperatures.putAll(AssemblyTags.temperatures(stored));
+        temperaturesPending = !savedTemperatures.isEmpty();
+        thermalReports = new dev.axion.physics.ThermalReport[0];
+        thermalTemperatures = new float[0];
+        envelopeTemperatures = new float[0];
+        wakeReduction = Float.NaN;
+        envelopeReports = new dev.axion.physics.EnvelopeReport[0];
         // ADR-217 D7 : la masse que l'API tenait sur chaque charge, par nom.
         heldLoads.clear();
         heldLoads.putAll(AssemblyTags.loads(stored));
@@ -7902,6 +8162,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 }
             }
             AssemblyTags.putThrusters(stored, levels);
+        }
+        // ADR-214 D6, D7 : la température du moteur, des propulseurs et de l'air chaud, par clé ; sans, la clé gardée reste.
+        if (!inert) {
+            AssemblyTags.putTemperatures(stored, temperaturesToSave());
         }
         // ADR-217 D7 : la masse que l'API tient sur chaque charge, par nom ; celle d'une charge que la definition ne
         // déclare plus reste.

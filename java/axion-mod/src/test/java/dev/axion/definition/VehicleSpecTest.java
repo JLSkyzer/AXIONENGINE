@@ -126,7 +126,7 @@ class VehicleSpecTest {
     void defauts() throws DefinitionException {
         ByteBuffer in = section(vehicule(ROUE), TireProfiles.empty());
         assertEquals(VehicleSpec.HEADER_BYTES + VehicleSpec.WHEEL_BYTES + VehicleSpec.RAIL_HEADER_BYTES + Foils.HEADER_BYTES
-                + Envelopes.HEADER_BYTES, in.remaining());
+                + Envelopes.HEADER_BYTES + Thermals.HEADER_BYTES + Wakes.HEADER_BYTES, in.remaining());
         assertEquals(1, in.getShort(0), "roues");
         assertEquals(0, in.getShort(8), "ni moteur ni ABS");
         assertEquals(2, in.get(10), "transmission directe");
@@ -227,7 +227,7 @@ class VehicleSpecTest {
         }
         assertEquals(60f, in.getFloat(moteur + VehicleSpec.MOTOR_BYTES + 12), "second point de la courbe");
         assertEquals(moteur + VehicleSpec.MOTOR_BYTES + 16 + VehicleSpec.RAIL_HEADER_BYTES + Foils.HEADER_BYTES
-                + Envelopes.HEADER_BYTES, in.limit());
+                + Envelopes.HEADER_BYTES + Thermals.HEADER_BYTES + Wakes.HEADER_BYTES, in.limit());
 
         String boite = ARRIERE.replace(", \"coupling\": {\"wheels\": [\"b\"], \"ratio\": 8}", "")
                 .replace(", \"regen\": {\"lift_off\": 20, \"brake\": 60}", "");

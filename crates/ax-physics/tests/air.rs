@@ -69,6 +69,8 @@ fn planeur(foils: Vec<FoilDesc>) -> VehicleDesc {
             .collect(),
         foils,
         envelopes: Vec::new(),
+        thermals: Vec::new(),
+        wake: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 6000.0,
@@ -348,9 +350,10 @@ fn adr214_le_bloc_d_etat_porte_le_braquage_des_surfaces() {
         vehicle: Some(snapshot.clone()),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let octets = etat.encode();
-    assert_eq!(STATE_VERSION, 13);
+    assert_eq!(STATE_VERSION, 15);
     assert_eq!(
         u16::from_le_bytes([octets[20], octets[21]]),
         2,
@@ -425,6 +428,7 @@ fn adr214_le_bloc_d_etat_reste_un_multiple_de_8_octets() {
         vehicle: world.vehicle_snapshot(PLANEUR),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let octets = etat.encode();
     assert_eq!(octets.len() % 8, 0, "{} octets", octets.len());

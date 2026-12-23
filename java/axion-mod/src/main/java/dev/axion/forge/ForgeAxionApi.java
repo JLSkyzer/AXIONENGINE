@@ -214,6 +214,38 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public Assembly spawn(Level level, DefinitionRef def, Vec3 pos, Quaternionf rot,
+                dev.axion.api.assembly.Launch launch) {
+            AuthoritativeThread.require();
+            java.util.Objects.requireNonNull(launch, "launch");
+            if (!(launch.carrier().entity() instanceof AxionEntity carrier) || carrier.isRemoved()
+                    || carrier.level() != level) {
+                throw new IllegalArgumentException("le porteur d'un lancer est une assembly de ce monde");
+            }
+            Assembly spawned = spawn(level, def, pos, rot);
+            AxionEntity born = (AxionEntity) spawned.entity();
+            dev.axion.api.assembly.Transform at = launch.carrier().transform();
+            org.joml.Vector3f local = new org.joml.Vector3f((float) launch.point().x, (float) launch.point().y,
+                    (float) launch.point().z).rotate(at.rotation());
+            double[] velocity = dev.axion.physics.PointVelocity.at(
+                    components(launch.carrier().linearVelocity()), components(launch.carrier().angularVelocity()),
+                    new double[] {0.0, 0.0, 0.0}, new double[] {local.x, local.y, local.z});
+            born.imposeVelocity(
+                    new float[] {(float) (velocity[0] + launch.boost().x), (float) (velocity[1] + launch.boost().y),
+                            (float) (velocity[2] + launch.boost().z)},
+                    new float[] {(float) launch.carrier().angularVelocity().x,
+                            (float) launch.carrier().angularVelocity().y, (float) launch.carrier().angularVelocity().z});
+            if (launch.release().excludesCollision()) {
+                born.requestPairExclusion(carrier, launch.release());
+            }
+            return spawned;
+        }
+
+        private static double[] components(Vec3 vector) {
+            return new double[] {vector.x, vector.y, vector.z};
+        }
+
+        @Override
         public Optional<Assembly> byEntity(Entity e) {
             return e instanceof AxionEntity entity ? Optional.of(new View(entity)) : Optional.empty();
         }
@@ -757,6 +789,12 @@ public final class ForgeAxionApi implements AxionApi {
         @Override
         public boolean detach(String socket) {
             return runtime().detach(entity, socket, "detached");
+        }
+
+        @Override
+        public boolean detach(String socket, dev.axion.api.attach.Release release) {
+            java.util.Objects.requireNonNull(release, "release");
+            return runtime().detach(entity, socket, "detached", release);
         }
 
         @Override

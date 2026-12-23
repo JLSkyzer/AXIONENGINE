@@ -10,7 +10,8 @@
 //!            roues u16 | couplages u16 (ADR-201 D1) | propulseurs u16 (ADR-204 D3) | chenilles u16 (ADR-217) |
 //!            bogies u16 (ADR-218 D9) | pattes u16 (ADR-219 D8) | surfaces à incidence u16 (ADR-214 D4, version 12) |
 //!            enveloppes u16 (ADR-214 D7, version 12 prolongée : ce `u16` était à zéro) | surfaces mobiles u16
-//!            (ADR-216 D6, version 12 réunie) | 6 o à 0 : 32 o en tout depuis la version 12 réunie (24 en version 11)
+//!            (ADR-216 D6, version 12 réunie) | températures u16 (ADR-214 D6, version 14) | exclusions u16 (ADR-214 D10,
+//!            version 15) | 2 o à 0 : 32 o en tout depuis la version 12 réunie (24 en version 11)
 //! corps      64 o chacun, dans l'ordre de l'assembly : position monde f64×3 | rotation f32×4 | vitesse f32×3 |
 //!            vitesse angulaire f32×3
 //! joints     24 o chacun, dans l'ordre de la definition : rompu u8 | moteur u8 (bit 0 : commandé, bit 1 : il tient sa
@@ -41,10 +42,15 @@
 //! surfaces    8 o chacune, dans l'ordre de la definition (ADR-214 D4, version 12) : braquage f32, en rad | 4 o à 0
 //! enveloppes  8 o chacune, dans l'ordre de la definition (ADR-214 D7) : température de son gaz f32, en K, positive |
 //!            4 o à 0 ; comme toute entrée du bloc, un multiple de 8 octets, que Java exige du bloc entier
+//! températures 8 o chacune, dans l'ordre de la definition : celle du moteur, puis de chaque propulseur déclaré (ADR-214 D6,
+//!            version 14) : température f32, en K | 4 o à 0
 //! bogies      8 o chacun, dans l'ordre de la definition (ADR-218 D9) : déraillé u8 | 3 o à 0 | parcours f32 ; sa
 //!            place sur la voie se retrouve depuis la pose de son corps
 //! surfaces mobiles 8 o chacune, dans l'ordre de `moving_surfaces` de la definition (ADR-216 D6), véhicule ou non :
 //!            commande f32, dans [-1, 1] | 4 o à 0
+//! exclusions  24 o chacune, dans l'ordre des clés de paire (ADR-214 D10, version 15) : assembly partenaire (index u32,
+//!            génération u32) | marge f32, dans [0, 64] | ticks dégagés requis u16 | ticks au plus u16 | ticks dégagés
+//!            comptés u16 | ticks écoulés u16 | 4 o à 0
 //! ```
 //!
 //! Le bloc ne porte ni les paramètres réglés (ADR-167 D6), que Java renvoie, ni l'état de contact que rapier garde d'un
@@ -61,10 +67,10 @@ use crate::body::BodyId;
 use crate::joint::JointDrive;
 use ax_model::dm::handle::Handle;
 
-/// Version du format : 13 depuis la commande d'un marcheur et les pas qu'elle impose (ADR-219 D8, D9, tranche 6) ; 12 depuis le braquage de chaque surface à incidence (ADR-214 D4), la température des enveloppes (ADR-214 D7) et la commande des surfaces mobiles (ADR-216 D6), comptés dans un en-tête de 32 octets ; 11 depuis la vitesse de la bande de chaque chenille (ADR-217 D3), les bogies d'un véhicule sur rails (ADR-218 D9), les pattes d'un marcheur (ADR-219 D8) et l'en-tête de 24 octets ; 10 depuis la consigne des moteurs de joints (ADR-216) et l'état « tombé » de l'équilibre
+/// Version du format : 15 depuis les paires d'assemblies dont la collision est écartée (ADR-214 D10), comptées dans les quatre derniers octets de l'en-tête ; 14 depuis la température du moteur et des propulseurs (ADR-214 D6), comptée dans l'en-tête de 32 octets ; 13 depuis la commande d'un marcheur et les pas qu'elle impose (ADR-219 D8, D9, tranche 6) ; 12 depuis le braquage de chaque surface à incidence (ADR-214 D4), la température des enveloppes (ADR-214 D7) et la commande des surfaces mobiles (ADR-216 D6), comptés dans un en-tête de 32 octets ; 11 depuis la vitesse de la bande de chaque chenille (ADR-217 D3), les bogies d'un véhicule sur rails (ADR-218 D9), les pattes d'un marcheur (ADR-219 D8) et l'en-tête de 24 octets ; 10 depuis la consigne des moteurs de joints (ADR-216) et l'état « tombé » de l'équilibre
 /// (ADR-215 D5) ; 9 depuis le tangage, le roulis, le lacet et les commandes 9 à 16 de l'entrée (ADR-208 D3) ; 8
 /// depuis les propulseurs (ADR-204 D3).
-pub const STATE_VERSION: u16 = 13;
+pub const STATE_VERSION: u16 = 15;
 /// Octets de l'en-tête (24 depuis la version 11 : chenilles, bogies et pattes ; 32 depuis la version 12 : surfaces à
 /// incidence, enveloppes et surfaces mobiles).
 pub const HEADER_BYTES: usize = 32;
@@ -96,6 +102,10 @@ const MAX_FOILS: usize = ax_model::dm::vehicle::MAX_FOILS;
 pub const ENVELOPE_BYTES: usize = 8;
 /// Le plus d'enveloppes (ADR-214 D7).
 const MAX_ENVELOPES: usize = ax_model::dm::vehicle::MAX_ENVELOPES;
+/// Octets d'une température du moteur ou d'un propulseur (ADR-214 D6).
+pub const THERMAL_BYTES: usize = 8;
+/// Le plus de températures (ADR-214 D6).
+const MAX_THERMALS: usize = ax_model::dm::vehicle::MAX_THERMALS;
 /// Octets d'une surface mobile (ADR-216 D6).
 pub const MOVING_SURFACE_BYTES: usize = 8;
 /// Drapeau d'en-tête : le véhicule a des pattes.
@@ -118,6 +128,10 @@ const MAX_THRUSTERS: usize = ax_model::dm::vehicle::MAX_THRUSTERS;
 const MAX_TRACKS: usize = ax_model::dm::tracks::MAX_TRACKS;
 const MAX_BOGIES: usize = super::rails::MAX_BOGIES;
 const MAX_MOVING_SURFACES: usize = ax_model::dm::surfaces::MAX_MOVING_SURFACES;
+/// Octets d'une paire écartée (ADR-214 D10).
+pub const EXCLUSION_BYTES: usize = 24;
+/// Le plus de paires écartées qu'un état d'assembly porte : ce qu'il y a de plus, il ne le dit pas.
+pub const MAX_EXCLUSIONS: usize = 64;
 
 /// Le plus grand bloc possible, en octets : de quoi borner toute lecture.
 pub const MAX_STATE_BYTES: usize = HEADER_BYTES
@@ -132,8 +146,10 @@ pub const MAX_STATE_BYTES: usize = HEADER_BYTES
     + MAX_LEGS * LEG_BYTES
     + MAX_FOILS * SURFACE_BYTES
     + MAX_ENVELOPES * ENVELOPE_BYTES
+    + MAX_THERMALS * THERMAL_BYTES
     + MAX_BOGIES * BOGIE_BYTES
-    + MAX_MOVING_SURFACES * MOVING_SURFACE_BYTES;
+    + MAX_MOVING_SURFACES * MOVING_SURFACE_BYTES
+    + MAX_EXCLUSIONS * EXCLUSION_BYTES;
 
 /// Pourquoi un état ne se lit pas, ou ne se pose pas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -311,6 +327,9 @@ pub struct VehicleSnapshot {
     pub surfaces: Vec<f32>,
     /// La température du gaz de chaque enveloppe, en K, dans l'ordre de la definition (ADR-214 D7).
     pub envelopes: Vec<f32>,
+    /// La température du moteur et des propulseurs déclarés, en K, dans l'ordre de la definition (ADR-214 D6) ; 0 : pas
+    /// encore posée.
+    pub thermals: Vec<f32>,
 }
 
 /// L'état d'un joint d'une assembly : rompu ou non, et ce que son moteur commandé tient (ADR-216).
@@ -338,6 +357,25 @@ pub struct AssemblyState {
     pub bogies: Vec<super::rails::BogieSnapshot>,
     /// La commande de chacune de ses surfaces mobiles, dans l'ordre de la definition (ADR-216 D6).
     pub moving_surfaces: Vec<f32>,
+    /// Les paires dont elle est une extrémité et dont la collision est écartée (ADR-214 D10), dans l'ordre des clés.
+    pub exclusions: Vec<ExclusionSnapshot>,
+}
+
+/// Une paire d'assemblies dont la collision est écartée, vue d'une de ses extrémités (ADR-214 D10).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExclusionSnapshot {
+    /// L'autre assembly de la paire.
+    pub partner: Handle,
+    /// La marge de dégagement, en blocs.
+    pub margin: f32,
+    /// Les ticks consécutifs dégagés qui lèvent la paire.
+    pub clear_ticks: u16,
+    /// Le plus de ticks qu'elle dure.
+    pub max_ticks: u16,
+    /// Les ticks consécutifs dégagés déjà comptés.
+    pub clear: u16,
+    /// Les ticks écoulés depuis qu'elle est posée.
+    pub age: u16,
 }
 
 impl AssemblyState {
@@ -368,6 +406,10 @@ impl AssemblyState {
             .vehicle
             .as_ref()
             .map_or(0, |vehicle| vehicle.envelopes.len());
+        let thermals = self
+            .vehicle
+            .as_ref()
+            .map_or(0, |vehicle| vehicle.thermals.len());
         let mut out = Vec::with_capacity(
             HEADER_BYTES
                 + self.bodies.len() * BODY_BYTES
@@ -384,8 +426,10 @@ impl AssemblyState {
                 + legs.map_or(0, |legs| WALKER_BYTES + legs.feet.len() * LEG_BYTES)
                 + surfaces * SURFACE_BYTES
                 + envelopes * ENVELOPE_BYTES
+                + thermals * THERMAL_BYTES
                 + self.bogies.len() * BOGIE_BYTES
-                + self.moving_surfaces.len() * MOVING_SURFACE_BYTES,
+                + self.moving_surfaces.len() * MOVING_SURFACE_BYTES
+                + self.exclusions.len().min(MAX_EXCLUSIONS) * EXCLUSION_BYTES,
         );
         out.extend_from_slice(&STATE_VERSION.to_le_bytes());
         let flags = if self.vehicle.is_some() {
@@ -406,11 +450,13 @@ impl AssemblyState {
             surfaces,
             envelopes,
             self.moving_surfaces.len(),
+            thermals,
+            self.exclusions.len().min(MAX_EXCLUSIONS),
         ] {
             out.extend_from_slice(&u16::try_from(count).unwrap_or(u16::MAX).to_le_bytes());
         }
-        // Version 12 réunie : l'en-tête tient sur 32 octets, les six derniers à zéro.
-        out.extend_from_slice(&[0; 6]);
+        // Version 12 réunie : l'en-tête tient sur 32 octets, les deux derniers à zéro depuis la version 15.
+        out.extend_from_slice(&[0; 2]);
         for body in &self.bodies {
             for value in body.position.to_array() {
                 out.extend_from_slice(&value.to_le_bytes());
@@ -535,6 +581,10 @@ impl AssemblyState {
                 out.extend_from_slice(&temperature.to_le_bytes());
                 out.extend_from_slice(&[0; 4]);
             }
+            for temperature in &vehicle.thermals {
+                out.extend_from_slice(&temperature.to_le_bytes());
+                out.extend_from_slice(&[0; 4]);
+            }
         }
         for bogie in &self.bogies {
             out.push(u8::from(bogie.derailed));
@@ -543,6 +593,20 @@ impl AssemblyState {
         }
         for command in &self.moving_surfaces {
             out.extend_from_slice(&command.to_le_bytes());
+            out.extend_from_slice(&[0; 4]);
+        }
+        for exclusion in self.exclusions.iter().take(MAX_EXCLUSIONS) {
+            out.extend_from_slice(&exclusion.partner.index.to_le_bytes());
+            out.extend_from_slice(&exclusion.partner.generation.to_le_bytes());
+            out.extend_from_slice(&exclusion.margin.to_le_bytes());
+            for value in [
+                exclusion.clear_ticks,
+                exclusion.max_ticks,
+                exclusion.clear,
+                exclusion.age,
+            ] {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
             out.extend_from_slice(&[0; 4]);
         }
         out
@@ -571,7 +635,9 @@ impl AssemblyState {
         let surfaces = usize::from(reader.u16()?);
         let envelopes = usize::from(reader.u16()?);
         let moving_surfaces = usize::from(reader.u16()?);
-        reader.skip(6)?;
+        let thermals = usize::from(reader.u16()?);
+        let exclusions = usize::from(reader.u16()?);
+        reader.skip(2)?;
         let walker = flags & FLAG_LEGS != 0;
         if legs > MAX_LEGS {
             return Err(StateError::TooLarge);
@@ -585,7 +651,9 @@ impl AssemblyState {
             || bogies_count > MAX_BOGIES
             || surfaces > MAX_FOILS
             || envelopes > MAX_ENVELOPES
+            || thermals > MAX_THERMALS
             || moving_surfaces > MAX_MOVING_SURFACES
+            || exclusions > MAX_EXCLUSIONS
         {
             return Err(StateError::TooLarge);
         }
@@ -601,6 +669,7 @@ impl AssemblyState {
                     + tracks * TRACK_BYTES
                     + surfaces * SURFACE_BYTES
                     + envelopes * ENVELOPE_BYTES
+                    + thermals * THERMAL_BYTES
             } else {
                 0
             }
@@ -610,7 +679,8 @@ impl AssemblyState {
                 0
             }
             + bogies_count * BOGIE_BYTES
-            + moving_surfaces * MOVING_SURFACE_BYTES;
+            + moving_surfaces * MOVING_SURFACE_BYTES
+            + exclusions * EXCLUSION_BYTES;
         if bytes.len() != expected
             || (!vehicle
                 && (wheels != 0
@@ -618,6 +688,7 @@ impl AssemblyState {
                     || tracks != 0
                     || surfaces != 0
                     || envelopes != 0
+                    || thermals != 0
                     || walker))
             || (!walker && legs != 0)
         {
@@ -630,6 +701,7 @@ impl AssemblyState {
             vehicle: None,
             bogies: Vec::with_capacity(bogies_count),
             moving_surfaces: Vec::with_capacity(moving_surfaces),
+            exclusions: Vec::with_capacity(exclusions),
         };
         for _ in 0..bodies {
             let position = DVec3::new(reader.f64()?, reader.f64()?, reader.f64()?);
@@ -785,6 +857,7 @@ impl AssemblyState {
                 legs: None,
                 surfaces: Vec::with_capacity(surfaces),
                 envelopes: Vec::with_capacity(envelopes),
+                thermals: Vec::with_capacity(thermals),
             };
             for _ in 0..wheels {
                 let wheel = WheelSnapshot {
@@ -859,6 +932,14 @@ impl AssemblyState {
                 }
                 snapshot.envelopes.push(temperature);
             }
+            for _ in 0..thermals {
+                let temperature = reader.f32()?;
+                reader.skip(4)?;
+                if !temperature.is_finite() {
+                    return Err(StateError::NotFinite);
+                }
+                snapshot.thermals.push(temperature);
+            }
             state.vehicle = Some(snapshot);
         }
         for _ in 0..bogies_count {
@@ -884,6 +965,33 @@ impl AssemblyState {
                 return Err(StateError::NotFinite);
             }
             state.moving_surfaces.push(command);
+        }
+        for _ in 0..exclusions {
+            let partner = Handle::new(reader.u32()?, reader.u32()?);
+            let margin = reader.f32()?;
+            let clear_ticks = reader.u16()?;
+            let max_ticks = reader.u16()?;
+            let clear = reader.u16()?;
+            let age = reader.u16()?;
+            reader.skip(4)?;
+            // Une marge hors de ses bornes, ou un compte nul, n'est pas un état que le monde tient.
+            if !margin.is_finite() {
+                return Err(StateError::NotFinite);
+            }
+            if !(0.0..=ax_model::dm::commands::SetPairExclusion::MAX_MARGIN).contains(&margin)
+                || clear_ticks == 0
+                || max_ticks == 0
+            {
+                return Err(StateError::Mismatch);
+            }
+            state.exclusions.push(ExclusionSnapshot {
+                partner,
+                margin,
+                clear_ticks,
+                max_ticks,
+                clear,
+                age,
+            });
         }
         Ok(state)
     }
@@ -1084,6 +1192,10 @@ impl Reader<'_> {
 
     fn u16(&mut self) -> Result<u16, StateError> {
         Ok(u16::from_le_bytes(self.take()?))
+    }
+
+    fn u32(&mut self) -> Result<u32, StateError> {
+        Ok(u32::from_le_bytes(self.take()?))
     }
 
     fn f32(&mut self) -> Result<f32, StateError> {

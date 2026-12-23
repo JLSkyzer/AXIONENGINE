@@ -17,10 +17,11 @@ use ax_model::dm::handle::Handle;
 use ax_model::dm::scene::NONE_U16;
 use ax_model::dm::vehicle::{
     envelope_kind, envelope_report_flags, foil_control, native_input_flags, surface_report_flags,
-    thruster_drive, thruster_flags, transmission_kind, vehicle_flags, vehicle_report_flags,
-    wheel_flags, wheel_report_flags, BalanceDesc, EnvelopeReport, SurfaceReport, ThrusterReport,
-    VehicleDesc, VehicleInput, VehicleReport, WheelReport, MAX_ENVELOPES, MAX_ENVELOPE_VOLUME,
-    MAX_FOILS, MAX_MOTORS, MAX_STORES, MAX_THRUSTERS,
+    thermal_target, thruster_drive, thruster_flags, transmission_kind, vehicle_flags,
+    vehicle_report_flags, wheel_flags, wheel_report_flags, BalanceDesc, EnvelopeReport,
+    SurfaceReport, ThermalReport, ThrusterReport, VehicleDesc, VehicleInput, VehicleReport,
+    WakeReport, WheelReport, MAX_ENVELOPES, MAX_ENVELOPE_VOLUME, MAX_FOILS, MAX_MOTORS, MAX_STORES,
+    MAX_THERMALS, MAX_THRUSTERS,
 };
 use ax_vehicle::balance::{self, BalanceState, Situation};
 use ax_vehicle::energy::{Burn, EnergyState};
@@ -28,6 +29,7 @@ use ax_vehicle::engine::EngineState;
 use ax_vehicle::motor::Motors;
 use ax_vehicle::powertrain::{self, DriveCommand, WheelDrive};
 use ax_vehicle::steering::{self, Geometry, Steering};
+use ax_vehicle::thermal;
 use ax_vehicle::thruster::{self, Gimbal, Propeller, Rotor, Shaft};
 use ax_vehicle::transmission::Gearbox;
 use ax_vehicle::tuning::Tuning;
@@ -272,6 +274,12 @@ pub(super) struct Vehicle {
     /// La température du gaz de chaque enveloppe, en K : un état (bloc d'état) pour l'air chaud, celle de l'air autour
     /// pour un gaz porteur.
     temperatures: [f32; MAX_ENVELOPES],
+    /// La température du moteur (rang 0) et de chaque propulseur (rang `1 + n`), en K (ADR-214 D6) : un état (bloc
+    /// d'état). 0 : pas encore posée, elle prend celle de l'air au premier sous-pas.
+    thermal: [f32; MAX_THERMALS],
+    /// Le temps, en s, que le véhicule a dormi depuis le dernier sous-pas simulé : son refroidissement se rattrape à
+    /// son réveil (ADR-214 D6).
+    thermal_idle: f32,
 }
 
 /// Une commande ou un niveau de propulseur borné : une valeur non finie compte pour zéro.
@@ -588,7 +596,7 @@ impl PhysicsWorld {
         let fronts = front.iter().filter(|f| **f).count() as f32;
         let engine = EngineState::new(desc.engine.starter_time);
         let engine_speed = starting_speed(&desc, &engine);
-        let surface_mounts = self.attach_aero(bodies, &desc, surfaces);
+        let surface_mounts = self.attach_aero(assembly, bodies, &desc, surfaces);
         let wheels = vec![WheelState::default(); count];
         self.vehicles.push(Vehicle {
             assembly,
@@ -647,6 +655,8 @@ impl PhysicsWorld {
             envelope_commands: [0.0; MAX_ENVELOPES],
             envelope_volumes: [0.0; MAX_ENVELOPES],
             temperatures: [0.0; MAX_ENVELOPES],
+            thermal: [0.0; MAX_THERMALS],
+            thermal_idle: 0.0,
             base: desc.clone(),
             desc,
         });
@@ -897,6 +907,51 @@ impl PhysicsWorld {
         Some(())
     }
 
+    /// Mène la température du moteur et des propulseurs d'un véhicule sur `dt` (ADR-214 D6) : elle monte selon la charge
+    /// du sous-pas précédent, revient vers l'air du corps racine en `cooling` s (plus vite quand l'air circule), et se
+    /// borne à `[0 ; 10⁴]` K. Une température non posée prend celle de l'air ; celle d'un véhicule qui a dormi se
+    /// rattrape d'abord : il a refroidi pendant son sommeil, sans charge.
+    fn step_thermals(&mut self, vehicle: &mut Vehicle, dt: f32) {
+        let Some(root) = vehicle
+            .bodies
+            .first()
+            .and_then(|handle| self.inner.bodies.get(*handle))
+        else {
+            return;
+        };
+        let point = root.mass_properties().world_com;
+        let sample = self.air_field().sample(point);
+        let airspeed = (root.velocity_at_point(point) - sample.wind).length();
+        let idle = std::mem::take(&mut vehicle.thermal_idle);
+        let combustion = combustion(&vehicle.desc, &vehicle.engine, vehicle.generating);
+        for thermal_desc in &vehicle.desc.thermals {
+            let slot = thermal_desc.slot();
+            let mut temperature = vehicle.thermal[slot];
+            if temperature.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+                temperature = sample.air_temperature;
+            } else if idle > 0.0 {
+                let retained = crate::forces::det_exp(-idle / thermal::cooling_time(thermal_desc));
+                temperature = thermal::relax(temperature, sample.air_temperature, retained);
+            }
+            let (load, heating) = if thermal_desc.target == thermal_target::ENGINE {
+                (vehicle.load, combustion)
+            } else {
+                let rank = usize::from(thermal_desc.rank);
+                let max = vehicle.desc.thrusters[rank].max_thrust;
+                (vehicle.thrust[rank].abs() / max, true)
+            };
+            vehicle.thermal[slot] = thermal::step(
+                thermal_desc,
+                temperature,
+                load,
+                heating,
+                sample.air_temperature,
+                airspeed,
+                dt,
+            );
+        }
+    }
+
     /// Mène la température de chaque enveloppe à air chaud d'un véhicule sur `dt` (ADR-214 D7) : elle monte de `heat`
     /// fois la commande du brûleur, revient vers l'air qui l'entoure en `cooling` s, et ne passe pas sa température
     /// maximale ; celle d'un gaz porteur est celle de l'air. Pose la température et le volume au profil que la loi lit.
@@ -1113,6 +1168,7 @@ impl PhysicsWorld {
     /// profil ; rend, pour chacune, le corps qui la porte et son rang parmi les surfaces de ce corps.
     fn attach_aero(
         &mut self,
+        assembly: Handle,
         bodies: &[BodyId],
         desc: &VehicleDesc,
         surfaces: &[SurfaceMount],
@@ -1121,6 +1177,19 @@ impl PhysicsWorld {
         if let Some(&root) = bodies.first() {
             if drag > 0.0 {
                 self.set_drag(root, drag, 1.0);
+                // ADR-214 D8 : un véhicule qui traîne laisse un sillage, celui que sa definition déclare ou, sans, celui des
+                // valeurs par défaut tirées de l'emprise de son corps racine.
+                let extents = self
+                    .inner
+                    .bodies
+                    .get(root.handle())
+                    .and_then(|body| self.body_bounds(body))
+                    .map_or(Vec3::ZERO, |bounds| {
+                        Vec3::from_array(bounds.max) - Vec3::from_array(bounds.min)
+                    });
+                if let Some(profile) = self.aero.get_mut(&root) {
+                    profile.wake = Some(super::wake::Wake::resolve(desc.wake.as_ref(), extents));
+                }
             }
         }
         let mut foil_mounts = vec![(RigidBodyHandle::invalid(), 0); desc.foils.len()];
@@ -1155,6 +1224,10 @@ impl PhysicsWorld {
             }
             if !lifts.is_empty() {
                 self.set_lift_surfaces(*body, lifts);
+            }
+            // ADR-214 D8 : un corps ne subit pas le sillage de sa propre assembly.
+            if let Some(profile) = self.aero.get_mut(body) {
+                profile.group = Some(handle_key(assembly));
             }
         }
         foil_mounts
@@ -1363,6 +1436,12 @@ impl PhysicsWorld {
                 .map(|walker| walker.snapshot(&self.inner.bodies)),
             surfaces: vehicle.deflections[..vehicle.desc.foils.len()].to_vec(),
             envelopes: vehicle.temperatures[..vehicle.envelope_mounts.len()].to_vec(),
+            thermals: vehicle
+                .desc
+                .thermals
+                .iter()
+                .map(|desc| vehicle.thermal[desc.slot()])
+                .collect(),
             thrusters: (0..vehicle.desc.thrusters.len())
                 .map(|rank| super::state::ThrusterSnapshot {
                     level: vehicle.thruster_levels[rank],
@@ -1413,9 +1492,19 @@ impl PhysicsWorld {
             || !legs::fits(vehicle.walker.as_ref(), snapshot.legs.as_ref())
             || snapshot.surfaces.len() != vehicle.desc.foils.len()
             || snapshot.envelopes.len() != vehicle.envelope_mounts.len()
+            || snapshot.thermals.len() != vehicle.desc.thermals.len()
         {
             return false;
         }
+        // ADR-214 D6 : la température du moteur et des propulseurs, positive ; 0 la laisse prendre celle de l'air.
+        for (saved, desc) in snapshot.thermals.iter().zip(&vehicle.desc.thermals) {
+            vehicle.thermal[desc.slot()] = if saved.is_finite() && *saved > 0.0 {
+                saved.min(ax_model::dm::vehicle::MAX_THERMAL_VALUE)
+            } else {
+                0.0
+            };
+        }
+        vehicle.thermal_idle = 0.0;
         // ADR-214 D7 : la température de chaque enveloppe, positive et bornée à son maximum pour l'air chaud ; la loi la
         // relit au sous-pas suivant.
         for (rank, (saved, desc)) in snapshot
@@ -1625,6 +1714,85 @@ impl PhysicsWorld {
         reports
     }
 
+    /// La température du moteur et de chaque propulseur de chaque véhicule éveillé qui en déclare, pour Java (ADR-214 D6) :
+    /// celle du dernier sous-pas, et le facteur de puissance qu'elle donne. Une température pas encore posée n'est pas
+    /// rapportée.
+    #[must_use]
+    pub fn thermal_reports(&self) -> Vec<ThermalReport> {
+        let mut reports = Vec::new();
+        for vehicle in self.vehicles.iter().filter(|v| !self.vehicle_asleep(v)) {
+            for desc in &vehicle.desc.thermals {
+                let temperature = vehicle.thermal[desc.slot()];
+                if temperature.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+                    continue;
+                }
+                reports.push(ThermalReport {
+                    handle: vehicle.assembly,
+                    index: u16::try_from(desc.slot()).unwrap_or(u16::MAX),
+                    flags: 0,
+                    temperature,
+                    power: thermal::power_factor(Some(desc), temperature),
+                });
+            }
+        }
+        reports
+    }
+
+    /// La réduction de traînée que chaque véhicule éveillé, qui laisse un sillage, a subie dans ceux des autres au dernier
+    /// sous-pas (ADR-214 D8) : la source `body.wake`. Un véhicule endormi garde, côté Java, le dernier rapport.
+    #[must_use]
+    pub fn wake_reports(&self) -> Vec<WakeReport> {
+        self.vehicles
+            .iter()
+            .filter(|vehicle| !self.vehicle_asleep(vehicle))
+            .filter_map(|vehicle| {
+                let root = BodyId::from_handle(*vehicle.bodies.first()?);
+                self.aero.get(&root)?.wake?;
+                Some(WakeReport {
+                    handle: vehicle.assembly,
+                    reduction: self.wake_reading(root),
+                })
+            })
+            .collect()
+    }
+
+    /// Pose les températures qu'une sauvegarde a gardées (`SET_TEMPERATURES`, ADR-214 D6, D7) : celle de chaque enveloppe,
+    /// puis celle du moteur et de chaque propulseur déclarés, dans l'ordre de la definition. Une valeur non finie ou
+    /// négative ou nulle est laissée telle quelle ; un compte qui n'est pas celui du véhicule refuse tout. Rend le
+    /// nombre de températures posées, `None` si l'assembly n'est pas un véhicule.
+    pub fn set_temperatures(
+        &mut self,
+        assembly: Handle,
+        envelopes: &[f32],
+        thermals: &[f32],
+    ) -> Option<u32> {
+        let vehicle = self
+            .vehicles
+            .iter_mut()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
+        if envelopes.len() != vehicle.desc.envelopes.len()
+            || thermals.len() != vehicle.desc.thermals.len()
+        {
+            return Some(0);
+        }
+        let mut posed = 0;
+        for (rank, (saved, desc)) in envelopes.iter().zip(&vehicle.desc.envelopes).enumerate() {
+            if desc.kind == envelope_kind::HOT_AIR && saved.is_finite() && *saved > 0.0 {
+                vehicle.temperatures[rank] = saved.min(desc.max_temperature);
+                posed += 1;
+            }
+        }
+        for (saved, desc) in thermals.iter().zip(&vehicle.desc.thermals) {
+            if saved.is_finite() && *saved > 0.0 {
+                vehicle.thermal[desc.slot()] = saved.min(ax_model::dm::vehicle::MAX_THERMAL_VALUE);
+                posed += 1;
+            }
+        }
+        let woken = vehicle.bodies.clone();
+        self.wake_vehicle_bodies(&woken);
+        Some(posed)
+    }
+
     /// Arrête les roues d'un véhicule qu'on fige (ADR-183 D3) ; le moteur, la boîte et les réserves restent.
     pub(super) fn still_vehicle(&mut self, assembly: Handle) {
         for vehicle in &mut self.vehicles {
@@ -1780,7 +1948,11 @@ impl PhysicsWorld {
                     self.wake_vehicle_bodies(&pushed);
                 }
             } else if self.vehicle_asleep(vehicle) {
+                vehicle.thermal_idle += dt;
                 continue;
+            }
+            if !vehicle.desc.thermals.is_empty() {
+                self.step_thermals(vehicle, dt);
             }
             self.plan_vehicle(vehicle, dt);
             for (handle, impulse, point) in vehicle.impulses.drain(..) {
@@ -1918,12 +2090,15 @@ impl PhysicsWorld {
             );
         }
         let wanted = generator.is_none() || vehicle.generating;
-        vehicle.engine.step(
+        // ADR-214 D6 : le froid allonge le démarreur, selon la table `crank` de la température du moteur.
+        let starter_time = thermal::crank_time(
+            vehicle.desc.thermal_of(0),
+            vehicle.thermal[0],
             vehicle.desc.engine.starter_time,
-            ignition && wanted,
-            supply,
-            dt,
         );
+        vehicle
+            .engine
+            .step(starter_time, ignition && wanted, supply, dt);
 
         // D8, Q3 : sans conducteur, le frein de stationnement est serré.
         let input = if vehicle.driver {
@@ -2047,6 +2222,8 @@ impl PhysicsWorld {
             brake: demand.brake,
             clutch: input.clutch,
             abs: (desc.flags & vehicle_flags::ABS != 0).then_some(desc.brakes.abs_slip_threshold),
+            // ADR-214 D6 : le facteur de couple de la température du moteur.
+            power: thermal::power_factor(desc.thermal_of(0), vehicle.thermal[0]),
         };
         let mut motors = Motors::new(
             (vehicle.input.native_flags & native_input_flags::MOTORS) >> 1,
@@ -2232,6 +2409,11 @@ impl PhysicsWorld {
             if thrust == 0.0 {
                 continue;
             }
+            // ADR-214 D6 : la poussée suit la température du propulseur, selon sa table `power`.
+            if let Some(thermal_desc) = desc.thermal_of(1 + rank) {
+                thrust *= thermal::power_factor(Some(thermal_desc), vehicle.thermal[1 + rank]);
+                vehicle.thrust[rank] = thrust;
+            }
             let Some(body) = self.inner.bodies.get(carrier) else {
                 continue;
             };
@@ -2308,8 +2490,19 @@ impl PhysicsWorld {
 
         // Les impulsions, et le patinage que l'antipatinage lira au sous-pas suivant.
         vehicle.traction_slip = 0.0;
-        let downforce = [desc.aero.downforce_front, desc.aero.downforce_rear]
-            .map(|coefficient| 0.5 * air_density * coefficient * air_speed * air_speed);
+        // ADR-214 D8 : dans un sillage, l'appui baisse de la part que la definition en déclare (`aero.wake.downforce`).
+        let wake_scale = vehicle
+            .bodies
+            .first()
+            .and_then(|root| self.aero.get(&BodyId::from_handle(*root)))
+            .map_or(1.0, |profile| {
+                profile
+                    .wake
+                    .map_or(1.0, |wake| wake.downforce_scale(profile.wake_reading))
+            });
+        let downforce = [desc.aero.downforce_front, desc.aero.downforce_rear].map(|coefficient| {
+            0.5 * air_density * coefficient * air_speed * air_speed * wake_scale
+        });
         for index in 0..vehicle.wheels.len() {
             let wheel = &desc.wheels[index];
             let drive = &vehicle.drives[index];

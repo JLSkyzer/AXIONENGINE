@@ -214,7 +214,7 @@ class ProceduralTracksTest {
     @DisplayName("ADR-163 D1 : un siège inconnu, une source sans producteur ou une variable non déclarée sont ignorés")
     void sourcesNonPrisesEnCharge() {
         for (String source : new String[] {"seat.absent.occupied", "wheel.roue_g.slip_long", "var.inconnue",
-                "engine.temperature", "world", "vehicle.speed.x"}) {
+                "engine.coolant", "world", "vehicle.speed.x"}) {
             List<String> journal = new ArrayList<>();
             assertSame(ProceduralTracks.NONE, pistesDuVehicule("{\"node\":\"caisse\",\"channel\":\"translation\","
                     + "\"axis\":\"x\",\"source\":\"" + source + "\"}", journal), source);

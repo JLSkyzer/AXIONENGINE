@@ -103,10 +103,10 @@ pub use world::vehicles::{
 pub use world::{
     AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyFloat, BodyLoad, BodyReports,
     BodyWater, BogieId, BogieSnapshot, BogieSpec, BogieState, CellMaterials, Migrated,
-    MovingSurfaceSpec, PhysicsWorld, Pose, RailControls, RailGuideError, RailRetention,
-    RailSection, RailTrackId, RebaseError, SurfaceError, TrackEndMode, TransferError,
-    WorldCounters, AUTO_TRACK_BASE, BUFFER_DECELERATION, JOIN_COS, JOIN_GAP, MAX_AXLES, MAX_BOGIES,
-    MAX_PLACE_GAP, MAX_SECTIONS, SEEK_SUBSTEPS,
+    MovingSurfaceSpec, PairExclusion, PhysicsWorld, Pose, RailControls, RailGuideError,
+    RailRetention, RailSection, RailTrackId, RebaseError, SurfaceError, TrackEndMode,
+    TransferError, WorldCounters, AUTO_TRACK_BASE, BUFFER_DECELERATION, JOIN_COS, JOIN_GAP,
+    MAX_AXLES, MAX_BOGIES, MAX_PAIR_EXCLUSIONS, MAX_PLACE_GAP, MAX_SECTIONS, SEEK_SUBSTEPS,
 };
 pub use zones::{
     sample_zones, EnvironmentZone, ZoneBase, ZoneOp, ZoneSample, ZoneShape, MAX_ZONE_GRAVITY,

@@ -114,6 +114,8 @@ fn engin() -> VehicleDesc {
         legs: None,
         foils: Vec::new(),
         envelopes: Vec::new(),
+        thermals: Vec::new(),
+        wake: None,
         engine: EngineDesc {
             idle_rpm: 800.0,
             max_rpm: 9000.0,
@@ -588,6 +590,7 @@ fn adr217_d3_la_vitesse_des_bandes_passe_le_bloc_d_etat() {
         vehicle: Some(instantane.clone()),
         bogies: Vec::new(),
         moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
     };
     let bloc = etat.encode();
     assert_eq!(

@@ -229,6 +229,46 @@ public final class PredictedStates {
     }
 
     /**
+     * {@return la température du moteur et de chaque propulseur de l'assembly que le pas a rapportée, au rang : 0 le
+     * moteur, {@code 1 + n} le propulseur {@code n} (ADR-214 D6)} ; un rang sans rapport est nul.
+     *
+     * @param result le résultat du pas
+     * @param handle l'index du handle de l'assembly
+     * @param generation la génération de son handle
+     */
+    public static List<dev.axion.physics.ThermalReport> thermalReports(CollectResult result, int handle,
+            int generation) {
+        List<dev.axion.physics.ThermalReport> placed = new java.util.ArrayList<>();
+        for (dev.axion.physics.ThermalReport report : result.thermals()) {
+            if (report.handleIndex() == handle && report.handleGeneration() == generation
+                    && report.index() < dev.axion.render.Motion.MAX_THERMALS) {
+                while (placed.size() <= report.index()) {
+                    placed.add(null);
+                }
+                placed.set(report.index(), report);
+            }
+        }
+        return placed;
+    }
+
+    /**
+     * {@return la réduction de traînée que le pas a rapportée pour l'assembly (ADR-214 D8), de 0 à 1 ; {@code NaN} sans
+     * rapport}
+     *
+     * @param result le résultat du pas
+     * @param handle l'index du handle de l'assembly
+     * @param generation la génération de son handle
+     */
+    public static float wakeReduction(CollectResult result, int handle, int generation) {
+        for (dev.axion.physics.WakeReport report : result.wakes()) {
+            if (report.handleIndex() == handle && report.handleGeneration() == generation) {
+                return report.reduction();
+            }
+        }
+        return Float.NaN;
+    }
+
+    /**
      * {@return les rapports des bogies d'une assembly dans une collecte, au rang de la definition} ; un rang sans rapport
      * est nul (ADR-218 D10).
      *

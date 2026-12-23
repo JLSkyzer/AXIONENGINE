@@ -48,6 +48,10 @@ import java.util.List;
  *     vide si le {@code SIM_OUT} du natif n'en porte pas la section
  * @param tracks chenilles des véhicules éveillés (ADR-217 D6), dans l'ordre du natif ; liste vide si le
  *     {@code SIM_OUT} du natif précède le schéma 20
+ * @param thermals températures du moteur et des propulseurs des véhicules éveillés (ADR-214 D6), dans l'ordre du natif ;
+ *     liste vide si le {@code SIM_OUT} du natif précède le schéma 21
+ * @param wakes réduction de traînée des véhicules éveillés qui laissent un sillage (ADR-214 D8), dans l'ordre du natif ;
+ *     liste vide si le {@code SIM_OUT} du natif précède le schéma 22
  * @param events événements décodés, dans l'ordre d'émission
  */
 public record CollectResult(
@@ -73,7 +77,35 @@ public record CollectResult(
         List<SurfaceReport> surfaces,
         List<EnvelopeReport> envelopes,
         List<TrackReport> tracks,
+        List<ThermalReport> thermals,
+        List<WakeReport> wakes,
         List<PhysicsEvent> events) {
+
+    /** Un résultat sans sillages : ce que rendent les sources qui n'en simulent pas. */
+    public CollectResult(int code, int stateCount, int eventCount, int deformPageCount, int refitCount,
+            int detachCount, int netBytes, int flags, List<BodyState> bodies, List<BodyBounds> bounds,
+            List<JointState> joints, List<WheelReport> wheels, List<VehicleReport> vehicles,
+            List<AssemblyStateReport> states, List<AttachmentReport> attachments, List<CouplingState> couplings,
+            List<ThrusterReport> thrusters, List<BogieReport> bogies, List<LegReport> legs,
+            List<SurfaceReport> surfaces, List<EnvelopeReport> envelopes, List<TrackReport> tracks,
+            List<ThermalReport> thermals, List<PhysicsEvent> events) {
+        this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
+                joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, envelopes,
+                tracks, thermals, List.of(), events);
+    }
+
+    /** Un résultat sans températures ni sillages : ce que rendent les sources qui n'en simulent pas. */
+    public CollectResult(int code, int stateCount, int eventCount, int deformPageCount, int refitCount,
+            int detachCount, int netBytes, int flags, List<BodyState> bodies, List<BodyBounds> bounds,
+            List<JointState> joints, List<WheelReport> wheels, List<VehicleReport> vehicles,
+            List<AssemblyStateReport> states, List<AttachmentReport> attachments, List<CouplingState> couplings,
+            List<ThrusterReport> thrusters, List<BogieReport> bogies, List<LegReport> legs,
+            List<SurfaceReport> surfaces, List<EnvelopeReport> envelopes, List<TrackReport> tracks,
+            List<PhysicsEvent> events) {
+        this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
+                joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, envelopes,
+                tracks, List.of(), List.of(), events);
+    }
 
     /** Un résultat sans chenilles : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction, essais). */
     public CollectResult(int code, int stateCount, int eventCount, int deformPageCount, int refitCount,
@@ -84,7 +116,7 @@ public record CollectResult(
             List<SurfaceReport> surfaces, List<EnvelopeReport> envelopes, List<PhysicsEvent> events) {
         this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
                 joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, envelopes,
-                List.of(), events);
+                List.of(), List.of(), List.of(), events);
     }
 
     /**
@@ -98,7 +130,7 @@ public record CollectResult(
             List<SurfaceReport> surfaces, List<PhysicsEvent> events) {
         this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
                 joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, List.of(),
-                events);
+                List.of(), events);
     }
 
     /**

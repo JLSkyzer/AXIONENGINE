@@ -38,6 +38,8 @@ alors ignorée (R-1830).
 | `broadphase_cell_size` | flottant | `2.0` | `0.5..16.0` | non | non | Taille de cellule de la broad phase, en blocs. |
 | `contact_event_threshold` | flottant | `0.5` | `0.0..100.0` | non | non | Impulsion minimale, en N·s, pour qu'un contact produise un événement. |
 | `max_events_per_tick` | entier | `4096` | `256..65536` | non | non | Plafond d'événements physiques traités par tick. |
+| `wake_max_per_body` | entier | `4` | `1..64` | non | non | Sillages d'autres corps que la traînée d'un corps compte au plus (ADR-214 D8) : les plus proches de leur départ ; au-delà, les autres ne la réduisent plus. Valeur de départ, non mesurée. |
+| `intake_max_entities` | entier | `64` | `1..1024` | non | non | Plafond d'entités que l'aspiration d'un propulseur (`intake`) examine par tick et par assembly ; au-delà, le surplus n'est ni tiré ni avalé ce tick-là et le journal le dit à débit limité. Valeur de départ, non mesurée. |
 | `environment_max_zones` | entier | `64` | `0..4096` | non | non | Plafond de zones d'environnement (vent, air, gravité, pluie) que les mods déclarent par dimension ; au-delà, une zone est refusée et nommée. Valeur de départ, non mesurée. |
 | `entity_push` | booléen | `true` | `true \| false` | non | oui | Les assemblies poussent les entités vanilla qu'elles heurtent, joueurs exceptés. |
 | `entity_damage` | booléen | `true` | `true \| false` | non | oui | Un choc contre une assembly blesse les entités vivantes, comme une chute de même vitesse. |

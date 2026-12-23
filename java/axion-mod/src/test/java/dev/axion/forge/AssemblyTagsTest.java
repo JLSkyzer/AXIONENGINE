@@ -21,6 +21,33 @@ import org.junit.jupiter.api.Test;
 class AssemblyTagsTest {
 
     @Test
+    @DisplayName("A186 : la température d'une montgolfière, du moteur et d'un propulseur se garde par nom, bornée à la lecture")
+    void temperaturesGardees() {
+        CompoundTag stored = new CompoundTag();
+        java.util.Map<String, Double> gardees = java.util.Map.of("envelope.ballon", 412.5, "engine", 363.0,
+                "thruster.tuyere", 910.0);
+        AssemblyTags.putTemperatures(stored, gardees);
+        assertEquals(new java.util.TreeMap<>(gardees), AssemblyTags.temperatures(stored));
+        // Rien à garder : la clé disparaît, un NBT ancien s'ouvre sans.
+        AssemblyTags.putTemperatures(stored, java.util.Map.of());
+        assertFalse(stored.contains(AssemblyTags.TEMPERATURES));
+        assertEquals(java.util.Map.of(), AssemblyTags.temperatures(stored));
+        // Un NBT ne fait pas foi : une valeur non finie ou négative est ignorée, une autre plafonnée à 10 000 K.
+        CompoundTag tag = new CompoundTag();
+        tag.putDouble("engine", Double.NaN);
+        tag.putDouble("thruster.a", -3.0);
+        tag.putDouble("thruster.b", 5.0e9);
+        tag.putString("thruster.c", "chaud");
+        stored.put(AssemblyTags.TEMPERATURES, tag);
+        assertEquals(java.util.Map.of("thruster.b", 1.0e4), AssemblyTags.temperatures(stored));
+        // L'entité les emporte : la clé suit le préfixe `axion:` d'extract et de restore.
+        AssemblyTags.putTemperatures(stored, gardees);
+        CompoundTag entite = new CompoundTag();
+        AssemblyTags.restore(stored, entite);
+        assertEquals(new java.util.TreeMap<>(gardees), AssemblyTags.temperatures(AssemblyTags.extract(entite)));
+    }
+
+    @Test
     @DisplayName("A181 : l'échelle des distances propre se garde dans axion:dscale ; une entrée fautive se lit absente, nommée")
     void echellePropreGardee() {
         dev.axion.api.physics.DistanceScale dix = dev.axion.api.physics.DistanceScale.of(10);

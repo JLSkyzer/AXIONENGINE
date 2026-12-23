@@ -99,4 +99,22 @@ public interface SimStateSink {
      * @param envelopes les enveloppes, dans l'ordre du natif
      */
     default void applyEnvelopes(long tick, List<EnvelopeReport> envelopes) {}
+
+    /**
+     * Reçoit la température du moteur et des propulseurs des véhicules éveillés au tick donné (ADR-214 D6),
+     * <strong>avant</strong> {@link #applyStates}. Par défaut, rien.
+     *
+     * @param tick tick serveur du collect
+     * @param thermals les températures, dans l'ordre du natif
+     */
+    default void applyThermals(long tick, List<ThermalReport> thermals) {}
+
+    /**
+     * Reçoit la réduction de traînée des véhicules éveillés qui laissent un sillage (ADR-214 D8), avant les états ; appelée
+     * seulement s'il y en a.
+     *
+     * @param tick le tick
+     * @param wakes les rapports, dans l'ordre du natif
+     */
+    default void applyWakes(long tick, List<WakeReport> wakes) {}
 }
