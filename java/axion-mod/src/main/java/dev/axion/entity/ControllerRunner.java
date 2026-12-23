@@ -266,6 +266,38 @@ public final class ControllerRunner {
     }
 
     /**
+     * Fait tourner les contrôleurs d'un véhicule pour un tick, ses corps nommés, ses joints et ses pattes connus
+     * (ADR-219 D9).
+     *
+     * @param controllers ses contrôleurs, dans leur ordre : ceux de sa definition, puis ceux de l'API
+     * @param view son état au début du tick
+     * @param bodies les noms des corps de {@code bodies}, rang par rang ; {@code null} pour un corps sans nom
+     * @param jointTable les joints de sa definition
+     * @param legSpec ses pattes et ses allures
+     * @return les sorties assemblées
+     */
+    public Outcome run(List<VehicleExtensions.Controller> controllers, VehicleSnapshot view, List<String> bodies,
+            dev.axion.definition.JointMotors.Table jointTable, dev.axion.definition.LegCommands.Spec legSpec) {
+        return run(controllers, view, bodies, jointTable, legSpec, List.of());
+    }
+
+    /**
+     * Fait tourner les contrôleurs d'un véhicule pour un tick, ses corps nommés, ses joints et ses chenilles connus
+     * (ADR-217 D3).
+     *
+     * @param controllers ses contrôleurs, dans leur ordre : ceux de sa definition, puis ceux de l'API
+     * @param view son état au début du tick
+     * @param bodies les noms des corps de {@code bodies}, rang par rang ; {@code null} pour un corps sans nom
+     * @param jointTable les joints de sa definition
+     * @param tracks les noms de ses chenilles, dans l'ordre de {@code vehicle.tracks.list}
+     * @return les sorties assemblées
+     */
+    public Outcome run(List<VehicleExtensions.Controller> controllers, VehicleSnapshot view, List<String> bodies,
+            dev.axion.definition.JointMotors.Table jointTable, List<String> tracks) {
+        return run(controllers, view, bodies, jointTable, dev.axion.definition.LegCommands.Spec.NONE, tracks);
+    }
+
+    /**
      * Fait tourner les contrôleurs d'un véhicule pour un tick, ses corps nommés, ses joints, ses pattes, ses allures et
      * ses chenilles connus (ADR-219 D9, ADR-217 D3).
      *
