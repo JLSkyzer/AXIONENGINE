@@ -59,6 +59,12 @@ Definition of Done (PARTIE 37.3).
   même niveau de ticket. Mesuré sur le mini PC, un véhicule lancé d'un coup à 40 m/s vers un terrain jamais généré ne
   manque plus aucune colonne (27 et 21 ticks sans elle auparavant).
 
+- Les marcheurs se prédisent à deux processus et leur coût au client se mesure (ADR-219 tranche 9, amendement A335, R-1128,
+  T-1131 à T-1133) : `prediction.py --marcheur {quadrupede,bipede,pilote}` joue le serveur dédié et le client réels, avec un
+  verdict `MARCHE` (pieds, phase, cible, hauteur, allure, appui et commande du monde prédit contre ceux du serveur) ;
+  `AssemblyStateView.walker` lit le marcheur et ses pattes du bloc d'état ; la pose des pattes au client est mesurée
+  (JMH `LegPoseCost`, 2 à 32 pattes) et T-1002 compte six et huit pattes ; deux plans de film, le quadrupède et le
+  bipède sur une marche avec leur passager. Aucune frontière ne change.
 - Les marcheurs se voient, se composent et se mesurent (ADR-219 tranche 8, amendement A232, R-1127) : l'overlay `legs`
   dessine leurs pieds (vert posé, orange levé) et leur polygone d'appui ; le client recompose la pose des pattes moins
   souvent avec la distance (32, 64, 128 blocs), sans rien retirer ; un marcheur se compose avec propulseurs, roues, charge,
@@ -87,6 +93,18 @@ Definition of Done (PARTIE 37.3).
   chez le client avant son chunk, le monde prédit le faisait naître dans une section pleine et l'en expulsait, jusqu'à 2,57 m
   sur le tombereau chenillé, 0,48 m sur l'hélicoptère, 0,31 m sur un véhicule à roues. La prédiction attend maintenant le
   chunk ; d'ici là, le véhicule s'affiche interpolé.
+- Un marcheur dont le corps monte sur une marche ne reporte plus un pied posé de la hauteur de la marche (ADR-219 tranche 9,
+  T-1130) : le pied lève et fait un pas, une fois trois autres pieds portants, au lieu d'être repris sous la hanche (0,619 m avant,
+  0 après ; le film mesurait 0,283 m). Le dernier recours reste pour le plat et la descente.
+- Le monde prédit lisait, pour les sources d'une definition (commande de marche, moteurs de joint, contrôleurs), l'entrée du
+  pas même et la direction brute ; le serveur lit l'état du début du tick : l'entrée du pas d'avant et la direction que le
+  natif a posée (ADR-173 D1, T-1133). Un marcheur commandé par `vehicle.throttle` partait un tick trop tôt, et lisait d'un
+  coup un virage que le serveur rampe.
+- `AssemblyStateView` lisait les chenilles et le marcheur 16 octets trop tôt dès qu'un joint existait (`JOINT_BYTES` 8
+  pour 24 octets écrits depuis ADR-216) ; la constante est comparée au natif.
+- Le guide disait que le monde sauvegardé garde les pattes d'un marcheur : il ne les garde pas, un marcheur relu repart au
+  repos. Le guide, l'ADR-219 et le CDC le disent maintenant ; `rename.legs` et `rename.gaits` ne sont pas faits.
+
 - Banc de rendu, T-478 (ADR-154, amendement A294) : les deux images comparées sont celles de la même scène, copies
   endormies ; le tassement des copies, que la rotation du fil sur 48 bits laisse voir, faisait différer 7 pixels à la CI.
 - La température d'une montgolfière est sauvegardée : le natif la retenait, mais rien ne l'écrivait au NBT, et une

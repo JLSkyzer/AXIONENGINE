@@ -816,6 +816,14 @@ d'allure, le cycle reprend à la phase qui va aux pieds ; un changement d'allure
 couper aucun pas en vol. Une allure plus lente ne se prend qu'une fois le corps ralenti : à l'arrêt depuis le trot, il
 trotte jusqu'à ce qu'il aille assez lentement pour marcher.
 
+**Sur une marche, un bord ou une pente.** Quand le corps monte au-dessus d'un pied resté en bas, que la patte ne peut
+plus atteindre, ce pied ne se reporte pas d'un coup sous la hanche (il sautait alors de la hauteur de la marche, 0,28 m
+mesurés sur le quadrupède d'exemple) : il lève et fait un pas vers le sol plus haut, placé comme un pas de l'allure, en
+0,4 s, le temps d'un pas imposé. Il ne le fait que si trois autres pieds portent
+(tous les autres, s'il y en a moins de quatre) ; en attendant, il reste où il est, la patte tendue, jusqu'à 1,25 fois sa
+portée. Au plat ou en descente, un pied hors de portée — un trot sans équilibre, le premier pas d'un quadrupède sans
+`balance` — reprend l'ancien recours, sous la hanche : donnez-lui une `balance` (T-1130).
+
 **Ses jambes touchent.** Un collider porté par le node où commence un segment, ou par un enfant de ce node hors de la
 chaîne, suit la jambe : modelez-le le long de l'axe Y du segment. Il ne pèse rien de plus, et le pied ne porte que par
 le moteur, pas par son collider.
@@ -856,6 +864,11 @@ commande d'un joint ou d'une surface mobile. Une variable lue doit être répliq
 variable par siège se nomme avec son siège (`var.cote.pilote`) : le client qui prédit le marcheur doit calculer la même
 commande. Une source qui ne se lit pas ou n'est pas finie garde la valeur du tick d'avant, et le journal le dit une fois.
 
+Une source se lit dans l'état du début du tick : un marcheur commandé par `vehicle.throttle` part **un tick après** l'appui, et
+`vehicle.steer` est la direction que le moteur a posée au tick d'avant (elle rampe), non la touche. Le monde prédit les lit de
+la même façon, et le serveur et lui font alors le même pas (T-1133). Sans `command`, le conducteur commande directement le
+marcheur, qui répond dans le tick.
+
 **Régler.** D'autres clés de `vehicle.legs`, toutes facultatives :
 
 | Clé | Ce que c'est |
@@ -883,10 +896,13 @@ valent un tick ; le contrôleur les repose tant qu'il les veut. Un nom de patte 
 `ContentRegistrar.registerLegListener` : `footDown(assembly, patte, point, bloc)` et `footUp(assembly, patte, point)`,
 au serveur, à chaque changement d'appui — le pas d'un bruit, d'une poussière, d'une trace.
 
-**La sauvegarde.** Le monde sauvegardé garde l'état des pattes — allure, phase, pieds posés ou en vol, pas imposés —
-avec celui du corps : relu, le marcheur repart là où il était, sans saut. Il se relit par le **rang** des pattes : un état
-d'un autre nombre de pattes que la definition rechargée est écarté, et le marcheur repart au repos, pieds sous les
-hanches.
+**La sauvegarde.** Le monde sauvegardé garde le corps du marcheur (position, orientation, vitesses), pas l'état de ses
+pattes : relu, le marcheur repart **au repos**, au point où il était, ses pieds posés sous ses hanches par le sol qu'ils
+trouvent, son cycle de marche à zéro et son allure celle d'un départ. Rien ne saute, mais un pas en cours est perdu, et il
+n'y a donc pas de `rename.legs` ni de `rename.gaits` : aucun nom de patte ni d'allure n'est sauvegardé, un renommage n'aurait
+rien à reporter. (Le bloc d'état du natif porte bien les pattes, et le monde prédit les relit — c'est ce qui rend la
+prédiction exacte — mais le monde sauvegardé ne le garde pas.) Sauvegarder les pattes par nom demande un message natif qui
+les reprend, donc l'ABI : ADR-219, tranche 9.
 
 **Les voir.** `/axion debug legs on` (mode développeur) trace le pied de chaque patte en croix — vert s'il porte, orange
 en l'air — et le polygone d'appui des pieds qui portent, cyan : c'est lui que le centre de masse doit garder au-dessus de
@@ -914,13 +930,16 @@ est toujours recomposé à chaque image.
   roulant libre.
 - *Un joueur debout sur son dos* est porté comme sur n'importe quelle assembly, et suit la marche.
 
-**Ce qu'il coûte.** Mesuré au natif, en millisecondes par pas fixe de 1/60 s (trois par tick de Minecraft), au pas, sur une dalle,
-même machine, une machine partagée avec d'autres essais : à un marcheur, le quadrupède coûte 0,005 (0,002 pour la même boîte sans
-pattes), à huit 0,018, à trente-deux 0,061 ; le bipède avec équilibre, 0,004, 0,015 et 0,053. L'équilibre ne se voit pas dans
-la mesure. **Les colliders de pattes sont le poste cher** : deux capsules par patte multiplient le coût par quatre à huit
-(0,020, 0,124 et 0,504 pour le même quadrupède) ; ne les posez que sur les pattes qui doivent heurter quelque chose. Au
-client, la distance fait le reste : sous 32 blocs la pose des pattes se recompose à chaque image, au-delà elle se rafraîchit à
-quatre, deux, puis une fois par tick (64, 128 blocs) — rien n'est retiré, la pose est la même, calculée moins souvent.
+**Ce qu'il coûte.** Mesuré au natif, en `release`, la machine seule, en millisecondes par pas fixe de 1/60 s (trois par tick de Minecraft), au pas,
+sur une dalle de 120 m. À un marcheur, le quadrupède coûte 0,003 (0,001 pour la même boîte sans pattes), l'hexapode 0,003 et l'octopode
+0,003 ; à huit marcheurs, 0,013, 0,014 et 0,016 ; à trente-deux, 0,048, 0,055 et 0,085 ; le bipède avec équilibre, 0,003, 0,011 et 0,041.
+L'équilibre ne se voit pas dans la mesure. **Les colliders de pattes sont le poste cher** : deux capsules par patte multiplient le coût
+par cinq à neuf (0,015, 0,102 et 0,428 pour le même quadrupède) ; ne les posez que sur les pattes qui doivent heurter quelque chose.
+Au client, la distance fait le reste : sous 32 blocs la pose des pattes se recompose à chaque image, au-delà elle se rafraîchit à
+quatre, deux, puis une fois par tick (64, 128 blocs) — rien n'est retiré, la pose est la même, calculée moins souvent. Une
+recomposition (`merge`) coûte, mesurée en JMH, 356 ns à 2 pattes, 696 ns à 4, 1 054 ns à 6, 1 376 ns à 8 et 5 969 ns à 32 ; une pose
+gardée, 89, 163, 237, 319 et 1 328 ns : un quadrupède près de la caméra, recomposé à chaque image à 60 images par seconde, coûte
+environ 42 µs par seconde (60 × 696 ns, un calcul), et loin, environ 20 µs.
 
 **Ensemble.** Roues, chenilles, rails et pattes s'acceptent ensemble sur un même véhicule ; une
 definition qui n'en déclare aucun ne change pas.

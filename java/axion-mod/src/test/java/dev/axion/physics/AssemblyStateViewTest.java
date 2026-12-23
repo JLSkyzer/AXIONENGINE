@@ -169,13 +169,16 @@ class AssemblyStateViewTest {
         assertTrue(AssemblyStateView.errors(blocAUneRoue(0.1), blocAUneRoue(0.1 + 0.003)).within(1, 1, 1, 1, 0.01),
                 "un cran d'écart ne corrige pas");
     }
-    /** Un bloc v7 d'un corps, d'un joint, de deux couplages et d'un véhicule à une roue (ADR-201 D1). */
+    /** Les octets d'un joint, comme le natif les écrit : 24 depuis les moteurs de joints (ADR-216 D3). */
+    private static final int JOINT = NativeStateLayout.bytes("JOINT_BYTES");
+
+    /** Un bloc d'un corps, d'un joint, de deux couplages et d'un véhicule à une roue (ADR-201 D1). */
     private static byte[] blocCouple(double usure) {
-        ByteBuffer b = ByteBuffer.allocate(HEADER + 64 + 8 + 2 * 8 + VEHICULE + 40).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(HEADER + 64 + JOINT + 2 * 8 + VEHICULE + 40).order(ByteOrder.LITTLE_ENDIAN);
         b.putShort((short) 7).putShort((short) 1).putShort((short) 1).putShort((short) 1).putShort((short) 1)
                 .putShort((short) 2);
-        b.putFloat(HEADER + 64 + 8, 0.25f).putFloat(HEADER + 64 + 16, -0.5f);
-        int vehicule = HEADER + 64 + 8 + 16;
+        b.putFloat(HEADER + 64 + JOINT, 0.25f).putFloat(HEADER + 64 + JOINT + 8, -0.5f);
+        int vehicule = HEADER + 64 + JOINT + 16;
         b.putDouble(vehicule + 56, 30.0).putDouble(vehicule + 88, 0.25);
         b.putDouble(vehicule + VEHICULE + 32, usure);
         return b.array();
@@ -190,5 +193,55 @@ class AssemblyStateViewTest {
         assertEquals(1, v.wheels().size());
         assertEquals(0.375, v.wheels().get(0).wear());
         assertEquals(0.25, AssemblyStateView.errors(blocCouple(0.125), blocCouple(0.375)).wear(), 1e-12);
+    }
+
+    private static final int WALKER = NativeStateLayout.bytes("WALKER_BYTES");
+    private static final int LEG = NativeStateLayout.bytes("LEG_BYTES");
+
+    /**
+     * Un bloc de marcheur à deux pattes, un joint et deux roues avant lui : un corps, un joint, un véhicule, deux roues, une
+     * chenille, le marcheur, ses pattes. La phase, le rang de l'allure, l'avance commandée et le pied de chaque patte
+     * s'écrivent aux places que le natif donne.
+     */
+    private static byte[] blocDeMarcheur(float phase, float avance, float piedZ) {
+        int roues = 2;
+        int pattes = 2;
+        int taille = HEADER + 64 + JOINT + VEHICULE + roues * 40 + 8 + WALKER + pattes * LEG;
+        ByteBuffer b = ByteBuffer.allocate(taille).order(ByteOrder.LITTLE_ENDIAN);
+        // version, drapeaux (véhicule + marcheur), corps, joints, roues, couplages, propulseurs, chenilles, bogies, pattes
+        b.putShort((short) 15).putShort((short) 3).putShort((short) 1).putShort((short) 1).putShort((short) roues)
+                .putShort((short) 0).putShort((short) 0).putShort((short) 1).putShort((short) 0).putShort((short) pattes);
+        int marcheur = HEADER + 64 + JOINT + VEHICULE + roues * 40 + 8;
+        b.put(marcheur, (byte) 1).put(marcheur + 1, (byte) 0).put(marcheur + 2, (byte) 0);
+        b.putFloat(marcheur + 4, phase).putFloat(marcheur + 28, 0.5f).putFloat(marcheur + 36, 0.02f);
+        b.putFloat(marcheur + 44, avance).putFloat(marcheur + 48, Float.NaN);
+        for (int i = 0; i < pattes; i++) {
+            int l = marcheur + WALKER + i * LEG;
+            b.put(l, (byte) (i == 0 ? 3 : 0));
+            b.putFloat(l + 4, 0.25f * i).putFloat(l + 8, -0.75f).putFloat(l + 12, piedZ);
+            b.putFloat(l + 16, 0.25f * i).putFloat(l + 20, -0.75f).putFloat(l + 24, piedZ - 0.1f);
+        }
+        return b.array();
+    }
+
+    @Test
+    @DisplayName("ADR-219 D8 : le marcheur se lit après le joint, les roues et la chenille du bloc")
+    void marcheur() {
+        AssemblyStateView.Walker m = AssemblyStateView.walker(blocDeMarcheur(0.375f, 0.5f, -0.25f));
+        assertEquals(1, m.gait());
+        assertFalse(m.resting());
+        assertFalse(m.fallen());
+        assertEquals(0.375f, m.phase());
+        assertEquals(0.5f, m.forward());
+        assertTrue(Float.isNaN(m.turn()), "un virage absent s'écrit NaN : celui du conducteur");
+        assertEquals(0.5f, m.heightCommand());
+        assertEquals(0.02f, m.bodyHeight());
+        assertEquals(2, m.legs().size());
+        assertTrue(m.legs().get(0).stance() && m.legs().get(0).onGround(), "étape 3 : en appui et au sol");
+        assertFalse(m.legs().get(1).stance());
+        assertEquals(-0.25f, m.legs().get(1).foot()[2]);
+        assertEquals(-0.35f, m.legs().get(1).target()[2], 1e-6);
+        assertNull(AssemblyStateView.walker(blocCouple(0.1)), "sans drapeau de marcheur : aucun");
+        assertNull(AssemblyStateView.walker(Arrays.copyOf(blocDeMarcheur(0f, 0f, 0f), HEADER + 70)), "tronqué : aucun");
     }
 }

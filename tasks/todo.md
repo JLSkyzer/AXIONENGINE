@@ -4892,14 +4892,27 @@ les commits cités sont ceux de `master`.
     · [x] tranche 8 (copie `marcheurs`, A232, R-1127, T-1000 à T-1011) : overlay `legs`, niveau de détail de pose (rythme de
       recomposition au client, D8 corrigé), coût mesuré (T-1002), composition essayée (propulseur, roues, charge, remorque,
       plateforme, sol poussé), défaut corrigé (marcheur endormi sur sol mobile), exemples au schéma 18 avec `get_up`,
-      GameTests de la commande, grille D7 axe par axe, film de clôture. Chantier 12 rendu ; CAP-64 reste ouverte par l'axe
-      Évolution et par la prédiction à deux processus, non jouée (l'EULA de Minecraft à accepter dans `.runs/server/eula.txt`,
-      puis `AXION_ESSAI_VEHICULE=axion:example/quadruped python tools/campagne/prediction.py --reglage 100:20` par le lanceur).
-      **Ouverts, proposés** : `rename.legs` et `rename.gaits` (rien n'est sauvegardé par nom : la restauration se fait par
-      rang, un autre nombre de pattes remet le marcheur au repos ; par nom, il faudrait un nom par patte dans le bloc
-      d'état, donc l'ABI) ; la cible du pas et le matériau du sol dans `LegsView` et `LegListener` (la cible n'est pas
-      dans le message réseau : protocole) ; l'affaissement sous une charge portée ; un pied posé qui glisse de 0,28 m sur une
-      contremarche (film, `glissement_pente_m`)
+      GameTests de la commande, grille D7 axe par axe, film de clôture. Chantier 12 rendu.
+    · [x] tranche 9 (copie `marcheurs2`, A335, R-1128, T-1130 à T-1133 ; aucune frontière ne change) : le pied posé qui glissait
+      de 0,283 m sur une contremarche, cause prouvée (le dernier recours « sous la hanche » aux trois marches : 0,619 m en T-1130)
+      et corrigée (pas imposé vers le sol plus haut, trois autres pieds portants, attente jusqu'à 1,25 fois la portée) ; la
+      prédiction à deux processus jouée sur le quadrupède, le bipède et un marcheur à commande du siège (`prediction.py
+      --marcheur`, verdict `MARCHE`) ; la pose des pattes au client mesurée (`LegPoseCost`), T-1002 à six et huit pattes ;
+      le film d'une marche avec passager ; `JOINT_BYTES` de `AssemblyStateView` corrigé (8 pour 24 octets) ; la sauvegarde dite
+      telle qu'elle est (le monde sauvegardé ne garde pas les pattes) ; le verdict `MARCHE` a trouvé que le monde prédit lisait
+      pour ses sources l'entrée du pas même, le serveur celle du pas d'avant et la direction rampée du natif (T-1133) : corrigé,
+      trois passes sur trois pour le marcheur à commande du siège. T-416 frôlait son seuil **au départ** (le corps prédit glissait
+      de 1,3 m au premier tick, tout engin) : c'était le défaut du lot « bond » (A320) ; rejoué sur l'état rebasé de son
+      correctif, plus aucun bond (quadrupède, bipède et marcheur à commande du siège réussissent tout, deux passes chacun).
+      **Ouvert, non prouvé** : sur quatre passes du bipède faites à la suite, machine chargée par d'autres sessions (latence
+      d'acquittement mesurée de 198 à 216 ms pour 120 à 140 configurés), T-415 échoue trois fois (deux fois la prédiction
+      coupée par `net.prediction_max_ping`, une fois rien ne bouge pendant vingt ticks après une coupure suivie d'une
+      réouverture) ; T-416, `DEPART` et `MARCHE` réussissent aux quatre. À rejouer au calme avant de conclure. Reste inexpliqué : la direction rampée diffère de 0,001 à 0,003 d'un monde à
+      l'autre (0,1496 contre 0,150 par tick).
+      **Ouverts, proposés** : sauvegarder les pattes (NBT par nom, message natif de reprise, ABI) et avec lui `rename.legs`
+      et `rename.gaits` ; la cible du pas et le matériau du sol dans `LegsView` et `LegListener` (la cible n'est pas dans le
+      message réseau : protocole) ; l'affaissement sous une charge portée ; le dernier recours qui téléporte un pied (0,7 m) au
+      départ d'un quadrupède sans `balance`
   - [ ] hors des chantiers numérotés : CAP-107 (vitesse maximale réglable, A97) et CAP-114 (ADR-220 D2)
     · [ADR-211](../docs/decisions/ADR-211.md) : quatre sources, plafond par dimension, `byId`, `all`, vitesses imposées,
       masse et inertie (`1e98414e`, `04e6b659`, A125 et A127)

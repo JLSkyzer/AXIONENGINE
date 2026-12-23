@@ -36,6 +36,24 @@ public final class PredictedControl {
     }
 
     /**
+     * {@return l'entrée que lisent les sources d'un pas} Les sources se lisent dans l'état répliqué du début du tick
+     * (ADR-173 D1) : l'accélérateur, le frein, le frein à main et l'attitude sont ceux de l'entrée que le pas d'avant a
+     * appliquée, et la direction celle que le natif a posée à ce pas-là, non celle que le conducteur demande à celui-ci.
+     * Un pas prédit qui lirait l'entrée du pas même avancerait d'un tick sur le serveur, et une direction demandée
+     * d'un coup serait lue d'un coup quand le natif la rampe.
+     *
+     * @param applied l'entrée du pas d'avant, ou {@code null} sans pas d'avant : celle de ce pas tient lieu
+     * @param current l'entrée de ce pas
+     * @param steer la direction du rapport du natif au pas d'avant, ou {@code null} sans rapport : celle de l'entrée
+     *     d'avant tient lieu
+     */
+    public static VehicleInput sourceInput(VehicleInput applied, VehicleInput current, Float steer) {
+        VehicleInput base = applied == null ? current : applied;
+        return new VehicleInput(base.throttle(), base.brake(), steer == null ? base.steer() : steer, base.clutch(),
+                base.handbrake(), base.gear(), base.flags(), base.pitch(), base.roll(), base.yaw());
+    }
+
+    /**
      * {@return la vue d'un tick, ou {@code null} si le bloc ne porte pas de véhicule, ou s'il manque une pièce}
      *
      * @param previous le bloc d'état de la fin du tick précédent

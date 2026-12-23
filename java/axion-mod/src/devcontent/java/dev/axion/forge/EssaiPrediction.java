@@ -723,6 +723,8 @@ public final class EssaiPrediction {
         private static final List<long[]> cumuls = new ArrayList<>();
         private static double[] poseAppui;
         private static int reponsePredite = -1;
+        /** Vrai quand une source de la definition commande la marche : la réponse a le tick des sources de plus. */
+        private static boolean commandeParSource;
         /** T-415 : le déplacement horizontal au tick qui suit l'appui, en mètres ; négatif tant qu'il n'est pas lu. */
         private static double premierPas = -1;
         /** Le niveau prédit du premier propulseur au tick qui suit l'appui ; NaN sans propulseur. */
@@ -858,6 +860,8 @@ public final class EssaiPrediction {
 
         /** L'en-tête d'un bloc d'état, en octets ({@link dev.axion.physics.AssemblyStateView}). */
         private static final int ENTETE = 32;
+        /** Un joint du bloc : 24 octets depuis les moteurs de joints (ADR-216 D3). */
+        private static final int JOINT = 24;
 
         /** Un bloc d'état : l'en-tête, des corps de 64 octets, des joints de 8, des couplages de 8. */
         private static void suivreLeCouplage(byte[] predit, byte[] serveur) {
@@ -884,7 +888,7 @@ public final class EssaiPrediction {
             }
             double ecart = 0;
             for (int i = 0; i < couplages; i++) {
-                int a = ENTETE + corps * 64 + joints * 8 + i * 8;
+                int a = ENTETE + corps * 64 + joints * JOINT + i * 8;
                 ecart = Math.max(ecart, Math.abs(p.getFloat(a) - s.getFloat(a)));
             }
             couplagesSuivis.add(new double[] {rotation, ecart});
@@ -945,6 +949,145 @@ public final class EssaiPrediction {
                     ecart, boucle.matches());
         }
 
+        /**
+         * ADR-219 D8 : à chaque correction d'un marcheur, passé l'attente, ce que le monde prédit et le serveur disent de
+         * ses pattes au même pas : l'allure, la phase du cycle, les pattes en appui, le pied et la cible de chacune, la
+         * commande d'avance et de virage, la hauteur.
+         */
+        private static final List<double[]> pattesSuivies = new ArrayList<>();
+        /** Les corrections où l'allure, l'arrêt du cycle, ou la patte en appui diffère ; celles où la commande diffère. */
+        private static int pattesAllureDifferente;
+        private static int pattesRepos;
+        private static int pattesAppuiDifferent;
+        private static int pattesCommandeDifferente;
+        /** Les premières corrections où la commande diffère : le tick, ce que chaque monde en dit. */
+        private static final List<String> commandesDivergentes = new ArrayList<>();
+        /** Le nombre de pattes lu, l'allure la plus haute vue au serveur et le nombre de changements d'allure. */
+        private static int pattesDuBloc;
+        private static int allureMax = -1;
+        private static int allureChangements;
+        private static int allureDAvant = -2;
+        /** La phase du cycle au serveur au tick d'avant ; la phase doit avancer. */
+        private static boolean marcheurDuBloc;
+
+        private static void suivreLesPattes(byte[] predit, byte[] serveur) {
+            dev.axion.physics.AssemblyStateView.Walker p = dev.axion.physics.AssemblyStateView.walker(predit);
+            dev.axion.physics.AssemblyStateView.Walker s = dev.axion.physics.AssemblyStateView.walker(serveur);
+            if (p == null || s == null || p.legs().size() != s.legs().size()) {
+                return;
+            }
+            marcheurDuBloc = true;
+            pattesDuBloc = s.legs().size();
+            allureMax = Math.max(allureMax, s.gait());
+            if (allureDAvant != -2 && s.gait() != allureDAvant) {
+                allureChangements++;
+            }
+            allureDAvant = s.gait();
+            if (tick < ATTENTE) {
+                return;
+            }
+            double phase = Math.abs(p.phase() - s.phase());
+            phase = Math.min(phase, 1.0 - phase);
+            double pied = 0;
+            double cible = 0;
+            int appuis = 0;
+            for (int i = 0; i < s.legs().size(); i++) {
+                dev.axion.physics.AssemblyStateView.Leg a = p.legs().get(i);
+                dev.axion.physics.AssemblyStateView.Leg b = s.legs().get(i);
+                if (a.stance() != b.stance() || a.onGround() != b.onGround()) {
+                    appuis++;
+                } else if (a.stance() && a.onGround()) {
+                    pied = Math.max(pied, distance(a.foot(), b.foot()));
+                }
+                cible = Math.max(cible, distance(a.target(), b.target()));
+            }
+            if (p.gait() != s.gait()) {
+                pattesAllureDifferente++;
+            }
+            if (p.resting() != s.resting()) {
+                pattesRepos++;
+            }
+            if (appuis > 0) {
+                pattesAppuiDifferent++;
+            }
+            if (!memeCommande(p.forward(), s.forward()) || !memeCommande(p.turn(), s.turn())
+                    || p.strafe() != s.strafe() || p.heightCommand() != s.heightCommand()) {
+                pattesCommandeDifferente++;
+                if (commandesDivergentes.size() < 12) {
+                    commandesDivergentes.add(String.format(Locale.ROOT, "tick %d : avance %.3f prédite, %.3f au serveur ;"
+                            + " virage %.3f, %.3f ; phase %.3f, %.3f", tick, p.forward(), s.forward(), p.turn(), s.turn(),
+                            p.phase(), s.phase()));
+                }
+            }
+            // Tick, écart de phase (cycle), pied posé (m), cible (m), pattes dont l'appui diffère, hauteur du corps (m).
+            pattesSuivies.add(new double[] {tick, phase, pied, cible, appuis, Math.abs(p.bodyHeight() - s.bodyHeight())});
+        }
+
+        private static double distance(float[] a, float[] b) {
+            return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2));
+        }
+
+        /**
+         * La plus grande différence que deux commandes de marche peuvent avoir sans que ce soit un autre tick : la direction
+         * que le natif rampe d'un tiers de pour cent près d'un monde à l'autre (relevé : 0,150 contre 0,150, puis 0,300
+         * contre 0,299 ; un tick d'écart en vaudrait 0,15).
+         */
+        private static final float COMMANDE_PRES = 0.01f;
+
+        /** Deux commandes de marche : égales à {@link #COMMANDE_PRES} près, ou toutes deux « celle du conducteur » (NaN). */
+        private static boolean memeCommande(float a, float b) {
+            return Float.isNaN(a) ? Float.isNaN(b) : Math.abs(a - b) <= COMMANDE_PRES;
+        }
+
+        /** Un pire écart d'une colonne des relevés des pattes, sur une tranche de ticks. */
+        private static double pireDesPattes(int colonne, int depuis, int jusqua) {
+            return pattesSuivies.stream().filter(e -> e[0] >= depuis && e[0] < jusqua).mapToDouble(e -> e[colonne]).max()
+                    .orElse(Double.NaN);
+        }
+
+        /** Le plus grand écart du pied posé, de la phase et de la cible qu'un marcheur peut avoir sans que la prédiction diverge. */
+        private static final double PATTE_PIED_MAX = 0.05;
+        private static final double PATTE_PHASE_MAX = 0.05;
+
+        /**
+         * {@return le verdict MARCHE (ADR-219 D8, CAP-64)} Le monde prédit a porté les pattes comme le serveur : même
+         * allure, phase du cycle, mêmes appuis, pieds posés au même point, même commande, et aucun écart qui grandit — le
+         * pire écart de la seconde moitié de la marche ne passe pas celui de la première de plus d'un tiers, plancher
+         * d'un millimètre.
+         */
+        private static String marche(Prediction boucle) {
+            int n = pattesSuivies.size();
+            int debut = pattesSuivies.isEmpty() ? 0 : (int) pattesSuivies.get(0)[0];
+            int fin = pattesSuivies.isEmpty() ? 0 : (int) pattesSuivies.get(n - 1)[0] + 1;
+            int milieu = (debut + fin) / 2;
+            double[][] pires = new double[3][2];
+            for (int colonne = 1; colonne <= 3; colonne++) {
+                pires[colonne - 1][0] = pireDesPattes(colonne, debut, milieu);
+                pires[colonne - 1][1] = pireDesPattes(colonne, milieu, fin);
+            }
+            double pied = pattesSuivies.stream().mapToDouble(e -> e[2]).max().orElse(Double.NaN);
+            double phase = pattesSuivies.stream().mapToDouble(e -> e[1]).max().orElse(Double.NaN);
+            double cible = pattesSuivies.stream().mapToDouble(e -> e[3]).max().orElse(Double.NaN);
+            double hauteur = pattesSuivies.stream().mapToDouble(e -> e[5]).max().orElse(Double.NaN);
+            boolean cumul = false;
+            for (double[] moitie : pires) {
+                cumul |= moitie[1] > moitie[0] * 4.0 / 3.0 + 0.001;
+            }
+            boolean reussi = n >= 20 && boucle.matches() > 0 && pied <= PATTE_PIED_MAX && phase <= PATTE_PHASE_MAX
+                    && pattesAllureDifferente == 0 && pattesRepos == 0 && pattesCommandeDifferente == 0 && !cumul
+                    && allureMax >= 0;
+            return String.format(Locale.ROOT, "MARCHE : %s — %d patte(s) au bloc d'état, %d correction(s) comparées (au"
+                    + " moins 20) ; pire écart d'un pied posé %.4f m (au plus %.2f), de la phase du cycle %.4f (au plus"
+                    + " %.2f), de la cible d'un pas %.4f m, de la hauteur du corps %.4f m ; corrections où l'allure"
+                    + " diffère %d, l'arrêt du cycle %d, la commande %d, l'appui d'une patte %d ; allure la plus haute"
+                    + " vue %d, %d changement(s) d'allure ; écart d'une moitié à l'autre de la marche (pied %.4f puis"
+                    + " %.4f, phase %.4f puis %.4f, cible %.4f puis %.4f) : %s ; %d correction(s) confirmées",
+                    reussi ? "réussi" : "ÉCHOUÉ", pattesDuBloc, n, pied, PATTE_PIED_MAX, phase, PATTE_PHASE_MAX, cible,
+                    hauteur, pattesAllureDifferente, pattesRepos, pattesCommandeDifferente, pattesAppuiDifferent,
+                    allureMax, allureChangements, pires[1][0], pires[1][1], pires[0][0], pires[0][1], pires[2][0],
+                    pires[2][1], cumul ? "il grandit" : "il ne grandit pas", boucle.matches());
+        }
+
         /** Les ticks du client depuis le début de l'essai. */
         private static long ticksClient;
 
@@ -970,6 +1113,7 @@ public final class EssaiPrediction {
                     dev.axion.physics.AssemblyStateView.Errors e =
                             dev.axion.physics.AssemblyStateView.errors(predit, serveur);
                     suivreLeCouplage(predit, serveur);
+                    suivreLesPattes(predit, serveur);
                     if (BRAS_CLIENT) {
                         suivreLeBras(predit, serveur);
                     }
@@ -1596,8 +1740,11 @@ public final class EssaiPrediction {
                 rotationAppui = racine.rotation().clone();
                 // Sur la seule absence de roues et de chenilles : un propulseur que la prédiction n'allumerait pas fait
                 // échouer le critère de la poussée, sans retomber sur celui des roues. Un engin chenillé n'a pas de roue
-                // ni de propulseur : ses bandes sont ses roues, il se juge comme un véhicule à roues (A307).
-                sansRoue = assembly.wheelNodes().isEmpty() && assembly.trackNames().isEmpty();
+                // ni de propulseur : ses bandes sont ses roues, il se juge comme un véhicule à roues (A307). Un marcheur
+                // non plus : ses pattes le poussent au sol, au premier tick, comme des roues motrices (ADR-219 D2).
+                sansRoue = assembly.wheelNodes().isEmpty() && assembly.trackNames().isEmpty()
+                        && !assembly.legSpec().declared();
+                commandeParSource = assembly.legSpec().declared() && assembly.legSpec().linked();
             }
             // Le bruit au repos des vingt ticks qui précèdent l'appui : ce que le seuil doit dépasser.
             if (tick > ATTENTE - 20 && tick <= ATTENTE && racine != null) {
@@ -1732,6 +1879,10 @@ public final class EssaiPrediction {
             rapport.add(depart());
             if (couplagesDuBloc > 0) {
                 rapport.add(couplage(boucle));
+            }
+            if (marcheurDuBloc) {
+                rapport.add(marche(boucle));
+                commandesDivergentes.forEach(ligne -> rapport.add("  commande divergente, " + ligne));
             }
             rapport.add(vueAuClient);
             if (LONGUE > 0) {
@@ -2168,7 +2319,8 @@ public final class EssaiPrediction {
          * serveur, et la prédiction tient de l'appui jusqu'à une seconde après.
          */
         private static String t415(Prediction boucle) {
-            boolean reussi = poseAppui != null && reponsePredite >= 0 && reponsePredite <= ReponsePredite.TICKS_MAX
+            int ticksMax = commandeParSource ? ReponsePredite.TICKS_MAX_PAR_SOURCE : ReponsePredite.TICKS_MAX;
+            boolean reussi = poseAppui != null && reponsePredite >= 0 && reponsePredite <= ticksMax
                     && predictionTenueApresAppui;
             String detail = poseAppui == null ? "la prédiction ne tournait pas à l'appui"
                     : String.format(Locale.ROOT, "le véhicule prédit répond %s après l'appui (%.2f mm à l'horizontale au"
@@ -2178,6 +2330,10 @@ public final class EssaiPrediction {
                             (sansRoue ? ReponsePredite.SEUIL_POUSSEE_M : ReponsePredite.SEUIL_M) * 1000,
                             boucle.latencyMillis(), boucle.latencyMillis() / dev.axion.net.ServerClock.TICK_MILLIS,
                             predictionTenueApresAppui ? "tenue" : "coupée");
+            if (commandeParSource) {
+                detail += String.format(Locale.ROOT, " ; commande lue à une source : %d tick(s) au plus, les sources lisent"
+                        + " l'état du début du tick comme au serveur", ticksMax);
+            }
             if (!Float.isNaN(niveauPremierPas)) {
                 detail += String.format(Locale.ROOT, " ; premier propulseur prédit au niveau %.3f au tick suivant",
                         niveauPremierPas);

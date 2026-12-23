@@ -148,6 +148,13 @@ public final class ClientPrediction {
     private static final java.util.TreeMap<Long, java.util.List<BodyState>> bodiesAfter = new java.util.TreeMap<>();
     /** Le nombre de pas gardés : plus que ce qu'une correction fait rejouer. */
     private static final int BODIES_KEPT = 128;
+    /**
+     * L'entrée de chaque pas prédit, par séquence : les sources d'un pas lisent l'état du début du tick, donc l'entrée
+     * du pas d'avant (ADR-173 D1, {@link dev.axion.entity.PredictedControl#sourceInput}).
+     */
+    private static final java.util.TreeMap<Long, VehicleInput> appliedInputs = new java.util.TreeMap<>();
+    /** La séquence du pas prédit en cours : {@code -1} hors d'un pas. */
+    private static long stepSequence = -1;
     /** La collecte du tick précédent, quand il a été un pas prédit ; {@code null} juste après une restauration. */
     private static dev.axion.physics.CollectResult resultBefore;
     /** La compression de repos de chaque roue, relevée sur les pas prédits ; {@code null} avant le premier. */
@@ -260,6 +267,7 @@ public final class ClientPrediction {
             // ADR-214 D2 : l'horloge des rafales au tick du serveur que ce pas représente, en direct comme au rejeu —
             // le serveur applique une entrée par tick (ADR-168 D3).
             stepServerTick = serverTickOf(sequence);
+            stepSequence = sequence;
             ClientLevel here = Minecraft.getInstance().level;
             AxionRuntime clockRuntime = RuntimeAccess.get();
             if (here != null && clockRuntime != null) {
@@ -353,6 +361,10 @@ public final class ClientPrediction {
                     rank -> predicted != null && rank < predicted.length ? predicted[rank] : 0.0));
             // ADR-207 D4 : un pas de rejeu ne rebase pas le monde prédit ; celui en direct qui suit le fait.
             lastStep = world.step(stepped, around, replay);
+            appliedInputs.put(sequence, driven);
+            while (appliedInputs.size() > BODIES_KEPT) {
+                appliedInputs.pollFirstEntry();
+            }
             bodiesAfter.put(sequence, lastStep.result().bodies());
             while (bodiesAfter.size() > BODIES_KEPT) {
                 bodiesAfter.pollFirstEntry();
@@ -1163,6 +1175,7 @@ public final class ClientPrediction {
         lastStep = null;
         lastRoot = null;
         bodiesAfter.clear();
+        appliedInputs.clear();
         irreconcilable = false;
         track = new PredictedTrack(Interpolation.of(runtime.outcome().config()));
         pacing = new dev.axion.net.InputPacing();
@@ -1246,6 +1259,7 @@ public final class ClientPrediction {
         lastStep = null;
         lastRoot = null;
         bodiesAfter.clear();
+        appliedInputs.clear();
         if (loop != null) {
             loop.reset();
         }
@@ -1329,11 +1343,17 @@ public final class ClientPrediction {
                     (float) wheel.steer(), wheel.grounded(), wear));
         }
         dev.axion.net.Interpolation.VehiclePose shown = vehicle.renderPose(1f).vehicle();
+        // Les sources lisent l'état du début du tick, comme au serveur (ADR-173 D1) : l'entrée du pas d'avant, et la
+        // direction que le natif a posée à ce pas-là, non celle que le conducteur demande à celui-ci.
+        dev.axion.physics.VehicleReport report = resultBefore == null ? null
+                : dev.axion.net.PredictedStates.vehicleReport(resultBefore, world.handle(), PredictedWorld.GENERATION);
+        VehicleInput read = dev.axion.entity.PredictedControl.sourceInput(appliedInputs.get(stepSequence - 1), input,
+                report == null ? null : report.steer());
         dev.axion.net.Interpolation.VehiclePose pose = new dev.axion.net.Interpolation.VehiclePose((float) view.rpm(),
-                shown.load(), view.gear(), shown.flags(), input.throttle(), input.brake(), input.steer(),
-                input.handbrake(), (float) Math.abs(view.speed()), (float) view.speed(), shown.store0(),
+                shown.load(), view.gear(), shown.flags(), read.throttle(), read.brake(), read.steer(),
+                read.handbrake(), (float) Math.abs(view.speed()), (float) view.speed(), shown.store0(),
                 shown.store1(), shown.store2(), shown.store3(), shown.wet(), shown.motors(), shown.thrusters(),
-                input.pitch(), input.roll(), input.yaw());
+                read.pitch(), read.roll(), read.yaw());
         float[] floats = new float[values.length];
         // ADR-174 D2 : une variable par siège ne se prédit pas ; elle se lit telle que le serveur l'a envoyée.
         dev.axion.net.AssemblyState.VariableValues received = vehicle.receivedVariables();

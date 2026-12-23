@@ -70,6 +70,12 @@ plus de T-415 et T-416, le verdict FORCES dit que le client qui prédit calcule 
 Avec --moto (ADR-215, tranche 3), le véhicule est la moto d'exemple, un deux-roues qui tient par son équilibre déclaré :
 le pilote part, vire et se penche dans le monde prédit comme au serveur ; T-415 et T-416 s'y jugent comme ailleurs.
 
+Avec --marcheur (ADR-219, D8 ; chantier 12, suite), le véhicule est un marcheur d'exemple — le quadrupède, le bipède, ou
+le marcheur à commande (`axion:test/marcheur_pilote`, dont l'avance et le virage viennent de sources que le client calcule
+comme le serveur, `LegSync`) — mené au clavier : il part, passe du pas au trot et vire. T-415 et T-416 s'y jugent comme
+ailleurs ; le verdict MARCHE dit que le monde prédit a porté les pattes comme le serveur au même pas (allure, phase du
+cycle, appuis, pieds posés, commande) et qu'aucun écart ne grandit.
+
 Avec --canot ou --sous-marin (ADR-213, tranche 5), le véhicule est le canot ou le sous-marin d'exemple, sur un canal de
 quatre blocs d'eau, l'obstacle garé de côté : il flotte et avance à l'hélice dans le monde prédit comme au serveur ; T-415
 et T-416 s'y jugent comme ailleurs. L'eau entre dans le monde prédit par les tuiles du client.
@@ -135,6 +141,10 @@ def regler_serveur() -> None:
 CLIENT_MAX_S = 900
 SERVEUR_FIN_S = 60
 VERDICTS = ("T-415", "T-416", "DEPART")
+# Les marcheurs de --marcheur : le quadrupède et le bipède d'exemple, et un marcheur dont l'avance et le virage sont des
+# sources (`vehicle.throttle`, `vehicle.steer`) : le client les calcule comme le serveur (LegSync, ADR-219 D9).
+MARCHEURS = {"quadrupede": "axion:example/quadruped", "bipede": "axion:example/biped",
+             "pilote": "axion:test/marcheur_pilote"}
 
 
 def arreter(processus: subprocess.Popen) -> None:
@@ -154,7 +164,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           couplage: bool = False, luge: bool = False, forces: bool = False,
           remorque: bool = False, loin: int = 0, longue: int = 0, eloigne: bool = False,
           levier: bool = False, souris: bool = False, moto: bool = False, eau: str = "",
-          bras: bool = False, siege: str = "") -> dict[str, str]:
+          bras: bool = False, siege: str = "", marcheur: str = "") -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -166,6 +176,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         pose = "axion:test/luge_attelee" if remorque else "axion:example/jet_sled"
     elif moto:
         pose = "axion:example/moto"
+    elif marcheur:
+        pose = MARCHEURS[marcheur]
     elif eau:
         pose = {"canot": "axion:example/canoe", "sous_marin": "axion:example/submarine"}[eau]
     elif remorque:
@@ -211,6 +223,9 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         environnement["AXION_ESSAI_GLACE"] = "1"
     if moto:
         environnement["AXION_ESSAI_SIEGE"] = "pilote"
+    if marcheur:
+        # Leur siège s'appelle « conducteur », comme celui du véhicule d'essai : le serveur y assoit le joueur.
+        environnement["AXION_ESSAI_SIEGE"] = "conducteur"
     if forces:
         environnement["AXION_ESSAI_CONTROLEUR"] = "axion:test/zigzag"
     if remorque:
@@ -313,7 +328,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                 else ("TP",) if tp else VERDICTS + ("ECHELLE",) if echelle
                 else VERDICTS + ("PASSAGER",) if passager == "1"
                 else VERDICTS + ("COUPLAGE",) if couplage else VERDICTS + ("FORCES",) if forces
-                else VERDICTS + ("ENSEMBLE",) if remorque else VERDICTS + ("LONGUE",) if longue else VERDICTS)
+                else VERDICTS + ("ENSEMBLE",) if remorque else VERDICTS + ("LONGUE",) if longue
+                else VERDICTS + ("MARCHE",) if marcheur else VERDICTS)
     for test in attendus:
         ligne = next((l for l in lignes if l.startswith(test + " : ")), None)
         if ligne is None:
@@ -370,6 +386,9 @@ def main() -> int:
                         help="la luge à réaction d'exemple, sans roue, sur une piste de glace (ADR-204)")
     parser.add_argument("--moto", action="store_true",
                         help="la moto d'exemple, un deux-roues tenu par son équilibre (ADR-215)")
+    parser.add_argument("--marcheur", choices=sorted(MARCHEURS), metavar="NOM",
+                        help="un marcheur d'exemple mené au clavier (quadrupede, bipede, pilote) ; T-415, T-416 et le verdict "
+                             "MARCHE (ADR-219 D8)")
     parser.add_argument("--canot", action="store_const", const="canot", default="", dest="eau",
                         help="le canot d'exemple sur un canal d'eau (ADR-213, tranche 5)")
     parser.add_argument("--sous-marin", action="store_const", const="sous_marin", dest="eau",
@@ -404,7 +423,8 @@ def main() -> int:
                              arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
                              arguments.observateur, arguments.couplage, arguments.luge, arguments.forces,
                              arguments.remorque, arguments.loin, arguments.longue, arguments.eloigne, arguments.levier,
-                             arguments.souris, arguments.moto, arguments.eau, arguments.bras, arguments.siege)
+                             arguments.souris, arguments.moto, arguments.eau, arguments.bras, arguments.siege,
+                             arguments.marcheur or "")
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}")
             echecs += 1

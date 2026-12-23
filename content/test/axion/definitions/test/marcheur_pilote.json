@@ -1,0 +1,195 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/quadruped.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 200.0,
+    "linear_damping": 0.05,
+    "angular_damping": 0.3,
+    "ccd": true,
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "tronc",
+      "root_node": "chassis"
+    }
+  ],
+  "vehicle": {
+    "legs": {
+      "list": [
+        {
+          "name": "av_g",
+          "chain": [
+            "hanche_av_g",
+            "genou_av_g",
+            "pied_av_g"
+          ],
+          "bend": [
+            0,
+            0,
+            1
+          ],
+          "stance": [
+            0.0,
+            0.0
+          ],
+          "step_height": 0.5
+        },
+        {
+          "name": "av_d",
+          "chain": [
+            "hanche_av_d",
+            "genou_av_d",
+            "pied_av_d"
+          ],
+          "bend": [
+            0,
+            0,
+            1
+          ],
+          "stance": [
+            0.0,
+            0.0
+          ],
+          "step_height": 0.5
+        },
+        {
+          "name": "ar_g",
+          "chain": [
+            "hanche_ar_g",
+            "genou_ar_g",
+            "pied_ar_g"
+          ],
+          "bend": [
+            0,
+            0,
+            1
+          ],
+          "stance": [
+            0.0,
+            0.0
+          ],
+          "step_height": 0.5
+        },
+        {
+          "name": "ar_d",
+          "chain": [
+            "hanche_ar_d",
+            "genou_ar_d",
+            "pied_ar_d"
+          ],
+          "bend": [
+            0,
+            0,
+            1
+          ],
+          "stance": [
+            0.0,
+            0.0
+          ],
+          "step_height": 0.5
+        }
+      ],
+      "gaits": [
+        {
+          "name": "marche",
+          "max_speed": 1.0,
+          "period": 1.0,
+          "duty": 0.75,
+          "lift": 0.15,
+          "phase": {
+            "av_g": 0.0,
+            "av_d": 0.5,
+            "ar_g": 0.75,
+            "ar_d": 0.25
+          }
+        },
+        {
+          "name": "trot",
+          "max_speed": 2.5,
+          "period": 0.6,
+          "duty": 0.5,
+          "lift": 0.15,
+          "phase": {
+            "av_g": 0.0,
+            "av_d": 0.5,
+            "ar_g": 0.5,
+            "ar_d": 0.0
+          }
+        }
+      ],
+      "support": {
+        "stiffness": 30,
+        "damping": 11
+      },
+      "turn_rate": 0.5,
+      "balance": {
+        "response": 10,
+        "damping": 1,
+        "max_torque": 20000,
+        "fall_angle": 0.9
+      },
+      "command": {
+        "forward": {
+          "source": "vehicle.throttle",
+          "scale": 1.0
+        },
+        "turn": {
+          "source": "vehicle.steer",
+          "scale": 1.0
+        }
+      },
+      "get_up": true
+    }
+  },
+  "seats": [
+    {
+      "name": "conducteur",
+      "node": "siege",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "brake",
+        "steer"
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "chassis",
+      "action": "sit",
+      "seat": "conducteur"
+    }
+  ],
+  "cameras": [
+    {
+      "name": "pilote",
+      "kind": "cockpit"
+    },
+    {
+      "name": "dehors",
+      "kind": "follow",
+      "distance": 5.0,
+      "height": 2.0
+    }
+  ]
+}

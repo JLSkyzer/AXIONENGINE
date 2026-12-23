@@ -425,6 +425,15 @@ pub(super) fn fits(walker: Option<&Walker>, saved: Option<&LegsSnapshot>) -> boo
 /// La patte se tend au plus de 2 % au-delà de sa longueur avant de lâcher son appui.
 const REACH_SLACK: f32 = 1.02;
 
+/// De combien, en mètres, le sol où la patte retrouve sa portée doit être plus haut que le pied posé pour que ce pied hors de
+/// portée fasse un pas (A335) au lieu de se reporter sous la hanche : le corps est monté sur une marche, un bord ou une
+/// pente. Au plat, les deux sont à la même hauteur.
+const STEP_UP_MIN: f32 = 0.1;
+
+/// Jusqu'à quelle portée, en fois la longueur de la patte, un pied qui attend de faire son pas reste tendu avant que
+/// l'ancien recours, sous la hanche, ne le reprenne.
+const STEP_WAIT_SLACK: f32 = 1.25;
+
 /// Un point du monde au repère d'un corps.
 fn to_frame(body: &rapier3d::prelude::RigidBody, point: Vec3) -> Vec3 {
     let pose = body.position();
@@ -1138,7 +1147,14 @@ impl PhysicsWorld {
                         });
                     }
                     None => {
-                        if let (Some((point, friction, ground)), Ok(())) = probe(neutral) {
+                        // Un pas qui rentre garde le point que son départ a choisi (A335) : le sol qui le porte se juge là,
+                        // et non sous le point neutre, que la hanche a quitté.
+                        let aim = if walker.led[leg].active && walker.led[leg].returning {
+                            horizontal(walker.led[leg].to - hip_ground, up)
+                        } else {
+                            neutral
+                        };
+                        if let (Some((point, friction, ground)), Ok(())) = probe(aim) {
                             destination = Some((point, true, friction, ground));
                         }
                     }
@@ -1323,6 +1339,62 @@ impl PhysicsWorld {
                     }
                 }
             }
+            // Un pied hors de portée qui attend de faire son pas : il ne se reporte pas sous la hanche en attendant.
+            let mut waiting = false;
+            if walker.feet[leg].stance
+                && walker.feet[leg].on_ground
+                && (hip - walker.feet[leg].foot).length() > walker.reaches[leg] * REACH_SLACK
+            {
+                // Hors de portée parce que le corps est monté au-dessus de son pied (une marche, un bord, une pente) : le
+                // sol où la patte retrouve sa portée est plus haut que le pied, et le pied lâche son appui en faisant un
+                // pas, comme le ferait un animal, vers ce point : il va, en l'air, de sa pose à lui (A335). Il se
+                // reportait avant d'un coup sous la hanche, de la hauteur de la marche ; le film de clôture le mesurait à
+                // 0,283 m. Au plat, ou en descente, le sol n'est pas plus haut : le recours est l'ancien, ci-dessous. Un
+                // pied ne se lève que si trois autres portent (tous les autres, quand il y en a moins de quatre) ; en
+                // attendant qu'un pied en vol se pose, il reste où il est, la patte tendue, jusqu'à
+                // `STEP_WAIT_SLACK` fois sa portée.
+                let carrying = walker
+                    .feet
+                    .iter()
+                    .filter(|f| f.stance && f.on_ground)
+                    .count()
+                    - 1;
+                let needed = walker.feet.len().saturating_sub(1).min(3);
+                // Où il se pose : le placement de l'allure (D2), pour un vol de `LED_SWING_TIME`, le même appui ensuite.
+                let aim = gait.map_or(neutral, |gait| {
+                    let stance_time = gait.duty * gait.period;
+                    let swing = GaitDesc {
+                        period: stance_time + LED_SWING_TIME,
+                        duty: stance_time / (stance_time + LED_SWING_TIME),
+                        ..gait
+                    };
+                    plan(swing, 0.0, radius_at(rest)).2
+                });
+                let (found, verdict) = probe(aim);
+                if let (Some((to, _, _)), Ok(())) = (found, verdict) {
+                    if (to - walker.feet[leg].foot).dot(up) > STEP_UP_MIN {
+                        if carrying >= needed {
+                            walker.led[leg] = Led {
+                                active: true,
+                                returning: true,
+                                progress: 0.0,
+                                from: walker.feet[leg].foot,
+                                to,
+                                planted: true,
+                                order: to,
+                            };
+                            walker.feet[leg].stance = false;
+                            walker.feet[leg].on_ground = false;
+                            walker.feet[leg].load = 0.0;
+                            walker.feet[leg].led = true;
+                            walker.landing[leg] = false;
+                            continue;
+                        }
+                        waiting = (hip - walker.feet[leg].foot).length()
+                            <= walker.reaches[leg] * STEP_WAIT_SLACK;
+                    }
+                }
+            }
             let foot = &mut walker.feet[leg];
             if !foot.stance {
                 let progress =
@@ -1335,10 +1407,14 @@ impl PhysicsWorld {
                 foot.load = 0.0;
                 continue;
             }
-            if foot.on_ground && (hip - foot.foot).length() > walker.reaches[leg] * REACH_SLACK {
+            if foot.on_ground
+                && !waiting
+                && (hip - foot.foot).length() > walker.reaches[leg] * REACH_SLACK
+            {
                 // Hors de portée : la patte lâche son appui, et la recherche qui suit repose le pied sous la hanche. Un
-                // dernier recours : le placement tient la foulée à portée (tranche 5) ; il sert encore quand le corps monte
-                // au-dessus de son pied (une marche, un bord, un trot sans équilibre).
+                // dernier recours : le placement tient la foulée à portée (tranche 5), et le pas de secours ci-dessus prend
+                // le corps qui monte au-dessus de son pied (A335) ; il sert encore au plat (un trot sans équilibre), en
+                // descente, et quand trop peu de pieds portent pour en lever un.
                 foot.on_ground = false;
             }
             if !foot.on_ground {

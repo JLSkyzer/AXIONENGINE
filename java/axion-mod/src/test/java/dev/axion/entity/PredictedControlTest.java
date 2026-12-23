@@ -155,4 +155,24 @@ class PredictedControlTest {
         assertEquals(0.4, deLaCollecte.wheels().get(0).wear(), 1e-6);
         assertEquals(0.7, deLaCollecte.wheels().get(1).wear(), 1e-6);
     }
+
+    @Test
+    @DisplayName("T-1133 : les sources d'un pas lisent l'entrée du pas d'avant et la direction du natif, comme au serveur")
+    void lesSourcesLisentLeDebutDuTick() {
+        VehicleInput avant = new VehicleInput(0.5f, 0.25f, 0.1f, 0f, 0.75f, (byte) 2, 3, 0.1f, 0.2f, 0.3f);
+        VehicleInput ce = new VehicleInput(1f, 0f, -1f, 0f, 0f, (byte) 2, 3, 0.9f, 0.8f, 0.7f);
+        // La direction demandée d'un coup à ce pas n'est pas lue d'un coup : celle du natif, posée au pas d'avant.
+        VehicleInput lue = PredictedControl.sourceInput(avant, ce, -0.15f);
+        assertEquals(0.5f, lue.throttle());
+        assertEquals(0.25f, lue.brake());
+        assertEquals(0.75f, lue.handbrake());
+        assertEquals(-0.15f, lue.steer());
+        assertEquals(0.1f, lue.pitch());
+        assertEquals(0.2f, lue.roll());
+        assertEquals(0.3f, lue.yaw());
+        // Sans rapport du natif, la direction de l'entrée d'avant ; sans pas d'avant, celle de ce pas.
+        assertEquals(0.1f, PredictedControl.sourceInput(avant, ce, null).steer());
+        assertEquals(1f, PredictedControl.sourceInput(null, ce, null).throttle());
+        assertEquals(-1f, PredictedControl.sourceInput(null, ce, null).steer());
+    }
 }

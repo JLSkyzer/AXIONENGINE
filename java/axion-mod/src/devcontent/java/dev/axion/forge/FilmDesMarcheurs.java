@@ -68,6 +68,12 @@ public final class FilmDesMarcheurs {
      */
     private static final Vec3 PIED_PENTE_QUADRUPEDE = new Vec3(20.5, SOL + 0.02, 6.0);
     private static final Vec3 PIED_PENTE_BIPEDE = new Vec3(28.5, SOL + 0.02, 6.0);
+    /**
+     * Le pied des marches seules (A335) : une seule dalle de quartz, d'un demi-bloc, que le marcheur franchit puis quitte
+     * sur son plateau. Celle du quadrupède est à x = 36, celle du bipède à x = 44.
+     */
+    private static final Vec3 PIED_MARCHE_QUADRUPEDE = new Vec3(36.5, SOL + 0.02, 6.0);
+    private static final Vec3 PIED_MARCHE_BIPEDE = new Vec3(44.5, SOL + 0.02, 6.0);
     private static final double PENTE_DEBUT_Z = 8.0;
     private static final int PENTE_MARCHES = 3;
     /** Un demi-tour autour de y : l'avant du modèle (-Z) regarde vers +Z. */
@@ -87,6 +93,8 @@ public final class FilmDesMarcheurs {
         BIPEDE_PIEDS(4.0, BIPEDE, 1f, 0f),
         PENTE(9.5, QUADRUPEDE, 0.35f, 0f),
         BIPEDE_PENTE(10.5, BIPEDE, 1f, 0f),
+        UNE_MARCHE(8.0, QUADRUPEDE, 0.35f, 0f),
+        BIPEDE_UNE_MARCHE(7.0, BIPEDE, 1f, 0f),
         COUCHE(8.0, QUADRUPEDE, 0f, 0f),
         BIPEDE_COUCHE(8.0, BIPEDE, 0f, 0f);
 
@@ -102,9 +110,14 @@ public final class FilmDesMarcheurs {
             this.direction = direction;
         }
 
-        /** Sur la pente : la hauteur du corps monte, et ce n'est pas une faute. */
+        /** Sur la pente ou une marche : la hauteur du corps monte, et ce n'est pas une faute. */
         boolean pente() {
-            return this == PENTE || this == BIPEDE_PENTE;
+            return this == PENTE || this == BIPEDE_PENTE || this == UNE_MARCHE || this == BIPEDE_UNE_MARCHE;
+        }
+
+        /** Une marche seule, que le marcheur franchit d'un pas. */
+        boolean marche() {
+            return this == UNE_MARCHE || this == BIPEDE_UNE_MARCHE;
         }
 
         /** Jeté sur le flanc : ni hauteur, ni pieds au sol à juger ; on juge qu'il s'est couché et qu'il s'est relevé. */
@@ -321,8 +334,8 @@ public final class FilmDesMarcheurs {
                 } else {
                     double glisse = Math.hypot(pied.x - releve.ancres[i].x, pied.z - releve.ancres[i].z);
                     if (etape.pente()) {
-                        // Sur les marches, un pied posé au bord d'une contremarche se reporte sur la marche : relevé, non jugé
-                        // (voir le bilan et ADR-219, tranche 8) ; le jugement du glissement reste celui du plat.
+                        // Sur les marches, un pied posé ne se reporte plus sur la marche (A335, T-1130) : le plus grand
+                        // déplacement d'un pied posé y est relevé à part, et jugé plus bas.
                         releve.glissementPente = Math.max(releve.glissementPente, glisse);
                     } else if (glisse > releve.glissement) {
                         releve.glissement = glisse;
@@ -422,7 +435,7 @@ public final class FilmDesMarcheurs {
         ServerLevel level = serveur.overworld();
         level.setDayTime(6000);
         level.setWeatherParameters(20 * 60 * 20, 0, false, false);
-        for (int x = -32; x <= 32; x++) {
+        for (int x = -32; x <= 50; x++) {
             for (int z = -32; z <= 48; z++) {
                 level.setBlockAndUpdate(new BlockPos(x, SOL - 1, z),
                         (Math.floorMod(x + z, 2) == 0 ? Blocks.WHITE_CONCRETE : Blocks.LIGHT_GRAY_CONCRETE)
@@ -431,6 +444,9 @@ public final class FilmDesMarcheurs {
         }
         for (int centre : new int[] {20, 28}) {
             poserLaPente(level, centre);
+        }
+        for (int centre : new int[] {36, 44}) {
+            poserLaMarche(level, centre);
         }
         // Le joueur local ne fait qu'observer : haut, à l'écart, invisible, assez près pour que tout reste simulé.
         ServerPlayer joueur = serveur.getPlayerList().getPlayers().get(0);
@@ -453,6 +469,15 @@ public final class FilmDesMarcheurs {
                 if (demis % 2 == 1) {
                     level.setBlockAndUpdate(new BlockPos(x, SOL + demis / 2, z), Blocks.QUARTZ_SLAB.defaultBlockState());
                 }
+            }
+        }
+    }
+
+    /** Une marche seule : une dalle de quartz d'un demi-bloc, large de cinq blocs autour de {@code x}, puis son plateau. */
+    private static void poserLaMarche(ServerLevel level, int centre) {
+        for (int x = centre - 2; x <= centre + 2; x++) {
+            for (int z = (int) PENTE_DEBUT_Z; z < PENTE_DEBUT_Z + 12; z++) {
+                level.setBlockAndUpdate(new BlockPos(x, SOL, z), Blocks.QUARTZ_SLAB.defaultBlockState());
             }
         }
     }
@@ -516,7 +541,12 @@ public final class FilmDesMarcheurs {
         if (nouvelle.pente()) {
             // Un plan qui commence au pied de la pente : le marcheur y est porté d'un coup, à l'arrêt, avant d'être mené.
             AxionEntity marcheur = MARCHEURS[nouvelle.marcheur];
-            Vec3 pied = nouvelle == Etape.PENTE ? PIED_PENTE_QUADRUPEDE : PIED_PENTE_BIPEDE;
+            Vec3 pied = switch (nouvelle) {
+                case PENTE -> PIED_PENTE_QUADRUPEDE;
+                case UNE_MARCHE -> PIED_MARCHE_QUADRUPEDE;
+                case BIPEDE_UNE_MARCHE -> PIED_MARCHE_BIPEDE;
+                default -> PIED_PENTE_BIPEDE;
+            };
             java.util.Arrays.fill(RELEVES[nouvelle.marcheur].enAppui, false);
             auServeur(Minecraft.getInstance(), () -> ForgeAxionApi.view(marcheur).teleport(
                     new Transform(pied, new Quaternionf(0f, 1f, 0f, 0f), new Vec3(1, 1, 1)), true));
@@ -658,6 +688,8 @@ public final class FilmDesMarcheurs {
             case BIPEDE_PIEDS -> "Caméra fixe : ses pieds, posés puis levés";
             case PENTE -> "Trois marches d'un demi-bloc : chaque pied cherche sa marche, le corps monte avec eux";
             case BIPEDE_PENTE -> "Le bipède gravit la même pente, son équilibre tenu à chaque pas";
+            case UNE_MARCHE -> "Une marche d'un demi-bloc : le pied lève, la patte suit, aucun pied posé ne se reporte";
+            case BIPEDE_UNE_MARCHE -> "Le bipède franchit la même marche, son passager assis";
             case COUCHE -> "Jeté sur le flanc, il ne se rattrape plus ; le passager reste sur son siège, puis il se relève";
             case BIPEDE_COUCHE -> "Le bipède de même : tombé, il attend une seconde immobile, puis se relève";
         };
@@ -688,6 +720,10 @@ public final class FilmDesMarcheurs {
             if (releve.glissement > 0.1) {
                 faute.append(String.format(Locale.ROOT, "%s : un pied posé a glissé de %.3f m ; ", DEFINITIONS[rang],
                         releve.glissement));
+            }
+            if (releve.glissementPente > 0.1) {
+                faute.append(String.format(Locale.ROOT, "%s : un pied posé s'est reporté de %.3f m sur une marche ; ",
+                        DEFINITIONS[rang], releve.glissementPente));
             }
         }
         for (int rang = 0; rang < RELEVES.length; rang++) {

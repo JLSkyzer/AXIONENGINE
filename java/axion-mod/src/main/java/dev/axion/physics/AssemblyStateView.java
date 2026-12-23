@@ -17,7 +17,9 @@ import java.nio.ByteOrder;
  *                  | surfaces mobiles u16 (ADR-216 D6, version 12 réunie ; 8 o chacune en fin de bloc, après les bogies,
  *                  Java ne les lit pas) | 6 o à zéro
  * corps     64 o : position monde f64×3 | rotation f32×4 | vitesse f32×3 | vitesse angulaire f32×3
- * joint      8 o : rompu u8 | 7 o à zéro
+ * joint     24 o : rompu u8 | moteur u8 | 2 o à zéro | position, cible, vitesse, force commandées f32×4 | 4 o à zéro
+ *                  (ADR-216 D3 ; 8 o avant : Java lisait encore cette taille, et le véhicule d'une assembly à joints
+ *                  se lisait seize octets trop tôt)
  * couplage   8 o : écart de position f32 | 4 o à zéro (ADR-201 D1, version 7)
  * véhicule  96 o : entrée f32×5 | rapport demandé i8 | drapeaux u8 | conducteur u8 | contact natif u8 | moteur rad/s f32
  *                  | rapport engagé i8 | visé i8 | phase du moteur u8 | contact du pas précédent u8 | changement f32
@@ -28,13 +30,25 @@ import java.nio.ByteOrder;
  * roue      40 o : rotation f32 | compression f32 | braquage f32 | charge f32 | glissement long f32 | latéral f32
  *                  | couple posé f32 | au sol u8 | 3 o | usure f64 (ADR-176 D4)
  * propulseur 8 o : niveau suivi f32 | commande posée f32 (ADR-204 D3) ; après les roues, Java ne les lit pas
+ * chenille   8 o : vitesse du barbotin f32 | 4 o à zéro (ADR-217 D3) ; après les propulseurs
+ * marcheur  56 o : allure u8 (255 : aucune) | au repos u8 | tombé u8 | arrêté u8 | phase f32 | sens arrêté f32×3 | 4 o
+ *                  | pas de côté f32 | hauteur commandée f32 | allure imposée u8 | 3 o | hauteur du corps f32 | durée couché
+ *                  f32 | avance commandée f32 (NaN : celle du conducteur) | virage commandé f32 | 4 o (ADR-219 D8)
+ * patte      88 o : étape u8 (bit 0 en appui, bit 1 au sol, bit 2 se pose, bit 3 pied imposé, bit 4 pas imposé en cours,
+ *                  bit 5 il rentre, bit 6 posé par ce pas) | pas refusé u8 | 2 o | pied, cible, point levé f32×3 chacun, au
+ *                  repère du corps qui porte la patte | frottement f32 | 4 o | pied imposé, départ, arrivée f32×3 chacun |
+ *                  avancement du pas imposé f32 ; après les chenilles, avant les surfaces
  * </pre>
  */
 public final class AssemblyStateView {
 
     private static final int HEADER_BYTES = 32;
     private static final int BODY_BYTES = 64;
-    private static final int JOINT_BYTES = 8;
+    private static final int JOINT_BYTES = 24;
+    private static final int THRUSTER_BYTES = 8;
+    private static final int TRACK_BYTES = 8;
+    private static final int WALKER_BYTES = 56;
+    private static final int LEG_BYTES = 88;
     private static final int COUPLING_BYTES = 8;
     private static final int VEHICLE_BYTES = 120;
     private static final int WHEEL_BYTES = 40;
@@ -43,6 +57,10 @@ public final class AssemblyStateView {
     private static final int JOINTS_OFFSET = 6;
     private static final int WHEELS_OFFSET = 8;
     private static final int COUPLINGS_OFFSET = 10;
+    private static final int THRUSTERS_OFFSET = 12;
+    private static final int TRACKS_OFFSET = 14;
+    private static final int LEGS_OFFSET = 18;
+    private static final int FLAG_WALKER = 2;
     private static final int FLAG_VEHICLE = 1;
 
     /** {@code ax_vehicle::engine::RPM_PER_RAD_S} : le natif rapporte le régime ainsi, en {@code f32}. */
@@ -158,6 +176,73 @@ public final class AssemblyStateView {
         }
         return new Vehicle(rpm, gear, b.getDouble(at + 56), b.getDouble(at + 64), b.getDouble(at + 72),
                 b.getDouble(at + 80), b.getDouble(at + 88), java.util.List.copyOf(list));
+    }
+
+    /**
+     * Une patte d'un marcheur, telle que le bloc la porte (ADR-219 D8).
+     *
+     * @param stance la patte est en appui
+     * @param onGround le pied pose sur un sol
+     * @param foot le point du pied, au repère du corps qui porte la patte
+     * @param target le point où le pied se posera, dans le même repère
+     */
+    public record Leg(boolean stance, boolean onGround, float[] foot, float[] target) {}
+
+    /**
+     * L'état d'un marcheur d'un bloc (ADR-219 D8).
+     *
+     * @param gait le rang de l'allure, -1 sans allure
+     * @param resting le cycle est arrêté, les pieds chez eux
+     * @param fallen le marcheur est tombé
+     * @param phase la phase du cycle, dans [0, 1)
+     * @param forward l'avance commandée ({@code NaN} : celle du conducteur)
+     * @param turn le virage commandé ({@code NaN} : celui du conducteur)
+     * @param strafe le pas de côté commandé
+     * @param heightCommand la hauteur commandée
+     * @param bodyHeight la hauteur que le corps a prise de cette commande, en mètres
+     * @param legs ses pattes, dans l'ordre de la definition
+     */
+    public record Walker(int gait, boolean resting, boolean fallen, float phase, float forward, float turn,
+            float strafe, float heightCommand, float bodyHeight, java.util.List<Leg> legs) {}
+
+    /**
+     * {@return le marcheur d'un bloc, {@code null} si l'assembly n'a pas de pattes, ou si le bloc est tronqué}
+     *
+     * @param state le bloc
+     */
+    public static Walker walker(byte[] state) {
+        int bodies = bodies(state);
+        if (bodies < 0) {
+            return null;
+        }
+        ByteBuffer b = ByteBuffer.wrap(state).order(ByteOrder.LITTLE_ENDIAN);
+        int flags = b.getShort(FLAGS_OFFSET);
+        if ((flags & FLAG_VEHICLE) == 0 || (flags & FLAG_WALKER) == 0) {
+            return null;
+        }
+        int joints = b.getShort(JOINTS_OFFSET) & 0xFFFF;
+        int wheels = b.getShort(WHEELS_OFFSET) & 0xFFFF;
+        int couplings = b.getShort(COUPLINGS_OFFSET) & 0xFFFF;
+        int thrusters = b.getShort(THRUSTERS_OFFSET) & 0xFFFF;
+        int tracks = b.getShort(TRACKS_OFFSET) & 0xFFFF;
+        int legs = b.getShort(LEGS_OFFSET) & 0xFFFF;
+        int at = HEADER_BYTES + bodies * BODY_BYTES + joints * JOINT_BYTES + couplings * COUPLING_BYTES + VEHICLE_BYTES
+                + wheels * WHEEL_BYTES + thrusters * THRUSTER_BYTES + tracks * TRACK_BYTES;
+        if (state.length < at + WALKER_BYTES + legs * LEG_BYTES) {
+            return null;
+        }
+        java.util.List<Leg> list = new java.util.ArrayList<>(legs);
+        for (int i = 0; i < legs; i++) {
+            int l = at + WALKER_BYTES + i * LEG_BYTES;
+            int stage = b.get(l) & 0xFF;
+            list.add(new Leg((stage & 1) != 0, (stage & 2) != 0,
+                    new float[] {b.getFloat(l + 4), b.getFloat(l + 8), b.getFloat(l + 12)},
+                    new float[] {b.getFloat(l + 16), b.getFloat(l + 20), b.getFloat(l + 24)}));
+        }
+        int gait = b.get(at) & 0xFF;
+        return new Walker(gait == 0xFF ? -1 : gait, b.get(at + 1) != 0, b.get(at + 2) != 0, b.getFloat(at + 4),
+                b.getFloat(at + 44), b.getFloat(at + 48), b.getFloat(at + 24), b.getFloat(at + 28),
+                b.getFloat(at + 36), java.util.List.copyOf(list));
     }
 
     /**

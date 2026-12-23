@@ -13,6 +13,13 @@ public final class ReponsePredite {
     /** La réponse attendue, en ticks après l'appui : le pas même de l'appui, visible au suivant. */
     public static final int TICKS_MAX = 1;
 
+    /**
+     * La réponse attendue d'un marcheur dont la commande se lit à une source de la definition : les sources lisent l'état
+     * du début du tick (ADR-173 D1), le serveur ne voit l'appui qu'un tick plus tard, et le monde prédit fait comme lui
+     * (A335). C'est encore avant l'aller-retour, que le verdict écrit.
+     */
+    public static final int TICKS_MAX_PAR_SOURCE = TICKS_MAX + 1;
+
     /** Le déplacement horizontal qui compte, en blocs : au-dessus du bruit au repos, sous la réponse d'un tick. */
     public static final double SEUIL_M = 0.00025;
 

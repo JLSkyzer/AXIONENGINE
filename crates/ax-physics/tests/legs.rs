@@ -670,6 +670,46 @@ fn bipede(balance: Option<LegsBalance>) -> Marcheur {
     }
 }
 
+/// Un marcheur à `rangees` paires de pattes (2 : quadrupède, 3 : hexapode, 4 : octopode), les hanches sur deux files,
+/// une allure à deux groupes alternés (un trépied pour l'hexapode) : de quoi mesurer le coût par nombre de pattes.
+fn multipode(rangees: usize) -> Marcheur {
+    let patte = LegDesc {
+        nodes: Vec::new(),
+        bend: [0.0, 0.0, 1.0],
+        stance: [0.0, 0.0],
+        step_height: 0.6,
+    };
+    let mut phase = [0.0; MAX_LEGS];
+    let mut hanches = Vec::new();
+    for rangee in 0..rangees {
+        let z = -0.5 + rangee as f32 / (rangees - 1) as f32;
+        for cote in 0..2 {
+            phase[hanches.len()] = if (rangee + cote) % 2 == 0 { 0.0 } else { 0.5 };
+            hanches.push((if cote == 0 { -0.35 } else { 0.35 }, z));
+        }
+    }
+    let legs = LegsDesc {
+        legs: vec![patte; hanches.len()],
+        gaits: vec![GaitDesc {
+            max_speed: MARCHE,
+            period: 0.8,
+            duty: 0.6,
+            lift: 0.15,
+            phase,
+        }],
+        support_stiffness: 30.0,
+        support_damping: 2.0 * 30.0f32.sqrt(),
+        max_turn_rate: LACET,
+        edge_walk: false,
+        balance: None,
+        ..options()
+    };
+    Marcheur {
+        hanches,
+        ..Marcheur::quadrupede(legs)
+    }
+}
+
 #[test]
 fn t374_un_bipede_tient_debout_par_son_equilibre_et_bascule_sans() {
     for (balance, tient) in [(Some(equilibre()), true), (None, false)] {
@@ -1610,6 +1650,8 @@ fn t1002_le_cout_des_marcheurs_se_mesure() {
         m
     };
     let deux_pattes = || bipede(Some(equilibre()));
+    let six_pattes = || multipode(3);
+    let huit_pattes = || multipode(4);
     // Une passe à vide pour chauffer caches et allocateur.
     let _ = cout_de(4, Some(&quadrupede));
     let mut lignes = Vec::new();
@@ -1629,6 +1671,8 @@ fn t1002_le_cout_des_marcheurs_se_mesure() {
             ),
             ("quadrupède + équilibre", &en_equilibre, 4),
             ("bipède + équilibre", &deux_pattes, 2),
+            ("hexapode", &six_pattes, 6),
+            ("octopode", &huit_pattes, 8),
         ] {
             let (ms, avance) = cout_de(n, Some(modele));
             assert!(
@@ -2134,4 +2178,56 @@ fn t1011_il_gravit_une_pente_de_marches_d_un_demi_bloc() {
         }
     }
     println!("T-1011 :\n{rapport}");
+}
+
+/// T-1130 (ADR-219, suite du chantier 12, A335) : sur une pente de marches, un pied posé ne se reporte pas sur la marche du
+/// dessus. Le film de clôture le voyait de 0,283 m sur le quadrupède, le pied posé au pied d'une contremarche étant repris
+/// d'un coup sous la hanche quand le corps montait au-dessus de lui. Il lève maintenant son pied et fait un pas vers la
+/// marche. Même décor que T-1011 : trois marches d'un demi-bloc, de deux blocs chacune, que le quadrupède d'exemple (son
+/// équilibre, `step_height` 0,6) gravit ; la montée est jugée aussi, pour qu'un marcheur qui ne bouge pas ne passe pas
+/// l'essai. Sans équilibre, le départ du marcheur fait aussi sauter des pieds sur le plat (le dernier recours, voir ADR-219).
+#[test]
+fn t1130_un_pied_pose_ne_se_reporte_pas_sur_une_contremarche() {
+    let mut world = monde();
+    dalle(&mut world, -1.5, 10.0, 0.0, 0.8);
+    dalle(&mut world, -3.5, -1.5, 0.5, 0.8);
+    dalle(&mut world, -5.5, -3.5, 1.0, 0.8);
+    dalle(&mut world, -30.0, -5.5, 1.5, 0.8);
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = Some(equilibre());
+    let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR, 0.0));
+    avancer(&mut world, 0.5);
+    conduire(&mut world, PAS, 0.0);
+    let mut avant = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+    let mut pire: f32 = 0.0;
+    let mut ou = String::new();
+    for tick in 0..(14.0 / TICK) as u32 {
+        world.advance(TICK);
+        let pieds = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+        let p = world.pose(corps).expect("pose").translation;
+        for (rang, (a, b)) in avant.iter().zip(&pieds).enumerate() {
+            if a.stance && a.on_ground && b.stance && b.on_ground {
+                let glisse = (b.foot - a.foot).length();
+                if glisse > pire {
+                    pire = glisse;
+                    ou = format!(
+                        "tick {tick}, patte {rang} : pied {:?} -> {:?}, corps z {:.2} y {:.2}",
+                        a.foot, b.foot, p.z, p.y
+                    );
+                }
+            }
+        }
+        avant = pieds;
+    }
+    let p = world.pose(corps).expect("pose").translation;
+    assert!(p.z < -7.0, "il a passé les trois marches : {p:?}");
+    assert!(
+        (p.y - (HAUTEUR + 1.5)).abs() < 0.15,
+        "posé sur le plateau : {p:?}"
+    );
+    println!("T-1130 : pire glissement d'un pied posé {pire:.4} m ({ou})");
+    assert!(
+        pire < 1.0e-3,
+        "un pied posé s'est reporté de {pire} m sur une contremarche ({ou})"
+    );
 }

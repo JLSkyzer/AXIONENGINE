@@ -808,6 +808,14 @@ top speed times `duty` times `period`. Keep the stride under twice the reach, wi
 the feet; a gait change waits, at most half a cycle, until it cuts no step in flight. A slower gait is only taken once the body has slowed down: stopping from a
 trot, it trots until it is slow enough to walk.
 
+**On a step, an edge or a slope.** When the body rises above a foot left below, which the leg can no longer reach, that
+foot does not jump to under the hip all at once (it used to jump by the height of the step, 0.28 m measured on the example
+quadruped): it lifts and steps to the higher ground, placed like a step of the gait, in `0.4 s`, the time of a commanded
+step. It only does so if three other feet carry (all the others, if there are fewer than four); meanwhile it stays where
+it is, the leg stretched, up to 1.25 times its reach. On the flat or going down, a foot out of reach — a trot without
+balance, the first step of a quadruped with no `balance` — falls back on the old recourse, under the hip: give it a
+`balance` (T-1130).
+
 **Its legs collide.** A collider carried by the node where a segment starts, or by a child of that node outside the
 chain, follows the leg: model it along the segment's Y axis. It adds no mass, and the foot carries only through the
 engine, not through its collider.
@@ -848,6 +856,11 @@ command of a joint or a moving surface. A variable you read must be replicated (
 per-seat variable is named with its seat (`var.side.pilot`): the client that predicts the walker must compute the same
 command. A source that cannot be read or is not finite keeps the previous tick's value, and the log says so once.
 
+A source is read in the state at the start of the tick: a walker commanded by `vehicle.throttle` starts **one tick after** the
+press, and `vehicle.steer` is the steering the engine set the tick before (it ramps), not the key. The predicted world reads them
+the same way, so the server and it take the same step (T-1133). Without `command`, the driver commands the walker directly,
+and it responds within the tick.
+
 **Tuning.** More optional keys of `vehicle.legs`:
 
 | Key | What it is |
@@ -875,9 +888,12 @@ controller sets them again as long as it wants them. A leg or gait name the vehi
 `ContentRegistrar.registerLegListener`: `footDown(assembly, leg, point, block)` and `footUp(assembly, leg, point)`, on the
 server, at every contact change — the sound of a step, dust, a track.
 
-**Saving.** The saved world keeps the legs' state (gait, phase, planted or swinging feet, set steps) with the body's:
-read back, the walker resumes where it was, without a jump. It is read back by leg **rank**: a state with a different
-number of legs than the reloaded definition is discarded, and the walker restarts at rest, feet under its hips.
+**Saving.** The saved world keeps the walker's body (position, orientation, velocities), not its legs' state: read back,
+the walker restarts **at rest**, where it was, its feet placed under its hips on whatever ground they find, its gait cycle at
+zero and its gait that of a start. Nothing jumps, but a step in progress is lost, which is why there is no `rename.legs`
+or `rename.gaits`: no leg or gait name is saved, so a rename would have nothing to carry over. (The native state block does
+carry the legs, and the predicted world reads them back — that is what makes prediction exact — but the saved world does
+not keep it.) Saving the legs by name needs a native message that takes them back, hence the ABI: ADR-219, slice 9.
 
 **Seeing them.** `/axion debug legs on` (developer mode) draws each leg's foot as a cross — green when it carries,
 orange in the air — and the support polygon of the feet that carry, in cyan: it is what the centre of mass must stay over.
@@ -903,13 +919,16 @@ would have given; nothing is removed, and the vehicle the player predicts is rec
   nothing holds it: the feet's reaction is handed back to it, like a foot on a free treadmill.
 - *A player standing on its back* is carried as on any assembly, and follows the walk.
 
-**What it costs.** Measured natively, in milliseconds per 1/60 s fixed step (three per Minecraft tick), walking, on a slab, same
-machine, a machine shared with other tests: at one walker, the quadruped costs 0.005 (0.002 for the same box without legs), at
-eight 0.018, at thirty-two 0.061; the biped with balance, 0.004, 0.015 and 0.053. Balance does not show in the measure.
-**Leg colliders are the expensive part**: two capsules per leg multiply the cost by four to eight (0.020, 0.124 and 0.504
-for the same quadruped); put them only on the legs that must hit something. On the client, distance does the rest: under
-32 blocks the legs' pose is recomposed every frame, beyond it refreshes four, two, then once per tick (64, 128 blocks) —
-nothing is removed, the pose is the same, computed less often.
+**What it costs.** Measured natively, in `release`, the machine alone, in milliseconds per 1/60 s fixed step (three per Minecraft tick),
+walking, on a 120 m slab. At one walker the quadruped costs 0.003 (0.001 for the same box without legs), the hexapod 0.003 and the
+octopod 0.003; at eight walkers, 0.013, 0.014 and 0.016; at thirty-two, 0.048, 0.055 and 0.085; the biped with balance, 0.003,
+0.011 and 0.041. Balance does not show in the measure. **Leg colliders are the expensive part**: two capsules per leg multiply
+the cost by five to nine (0.015, 0.102 and 0.428 for the same quadruped); put them only on the legs that must hit something. On
+the client, distance does the rest: under 32 blocks the legs' pose is recomposed every frame, beyond it refreshes four, two,
+then once per tick (64, 128 blocks) — nothing is removed, the pose is the same, computed less often. One recomposition
+(`merge`) costs, measured with JMH, 356 ns at 2 legs, 696 ns at 4, 1,054 ns at 6, 1,376 ns at 8 and 5,969 ns at 32; a kept
+pose, 89, 163, 237, 319 and 1,328 ns: a quadruped near the camera, recomposed every frame at 60 frames per second, costs about
+42 µs per second (60 × 696 ns, a calculation), and far away about 20 µs.
 
 **Together.** Wheels, tracks, rails and legs are accepted together on one vehicle; a
 definition that declares none of them does not change.
