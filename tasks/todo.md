@@ -4845,22 +4845,20 @@ les commits cités sont ceux de `master`.
     · [x] tranche 5 (A216) : quatre exemples (`mine_cart`, `rail_locomotive`, `rail_car`, `coaster_module`, R-1790 à
       vingt-trois), T-521 (rame tirée, attelage à 4 blocs) et T-522 (un tour de grand huit avec boucle et passager), grille
       D7 d'ADR-218 ; GameTests 341 verts
-    · [ ] reste : joueur debout porté dans une rame en mouvement jusqu'à un aiguillage (vu au film, dérive 0,10 m, pas
-      d'assertion), portes ouvrables au clic (boutons `set_variable` ajoutés au modèle local, clic non joué au film)
-    · [ ] défauts du film de la rame locale (mesurés le 2026-12-23, quatre essais) : le tick de 11 à 13 s n'a PAS été
-      reproduit (aucun « Can't keep up », pire tick 27,7 ms) ; FM-22 « assembly #0 agitée sur place » reproduit 2 fois
-      sur 4, toujours à l'arrivée en gare (v ≈ 3,6 m/s, état VERS_ARRIERE : le joueur marche vers l'arrière dans la rame
-      qui freine). Le corps instable est le corps 121 : chemin 5,53 m en une fenêtre pour 0,019 m d'écart net, vitesse
-      rapier −3,6 m/s ; après l'arrêt de la rame il avance de +0,216 m par pas pour une vitesse rapier de −0,0002, soit le
-      pas du joueur dans le repère de la rame (4,3 m/s) : hypothèse la plus probable = un corps posé par position, que
-      `watch_stacking` (monde seul) prend pour un corps agité alors qu'il marche à contre-sens de son support ; non
-      prouvée (identité du corps 121 non établie : le diagnostic de l'essai 4 n'a pas vu l'événement). Piste : mesurer
-      le déplacement net dans le repère du voisin, ou exempter ce qui n'est pas mû par la vitesse. Écartée : une
-      rebase (start et last sont décalés ensemble). Sol du film : pieds 3 cm sous le sol, tolérance du film 2 cm,
-      cause non cherchée
-    · [ ] ouverts : prédiction sur la voie d'une autre assembly ; aucun essai à client distant consigné ; empattement dans
-      un virage de rayon 0,5, roulis sur une voie de modèle rapide et coût non mesurés ; renommer un bogie n'existe pas ;
-      rails d'un mod non essayés en jeu
+    · [x] tranche 6 (A290 à A293, `AXION-37`, T-1035 à T-1044) : voyageur debout au-delà d'un aiguillage (T-1037), portes au
+      clic en jeu et au film (T-1038), voie d'une autre assembly au monde prédit (T-1039, T-1040), voie vrillée, courbe de
+      rayon 0,5, voie d'un mod en jeu, coût mesuré
+    · [x] défauts du film de la rame locale : FM-22 venait du proxy du joueur, marcheur à contre-sens de la rame (A290,
+      T-1035, rouge avant) ; les pieds sous le sol, de la rotation du fil sur 32 bits, qui n'avait pas de zéro (A291,
+      T-1036, rouge avant). Le tick de 11 à 13 s du premier film,
+      reproduit (2 à 9 s, quatre fois en trois films), n'est pas au moteur : le disque D: du PC fixe se bloque 8 s quand on lui
+      écrit 47 Mo/s d'images, essai joué sans le jeu ; sur C:, aucun blocage. Un film s'écrit sur C:
+    · [ ] ouverts : essai à client distant de la voie d'une autre assembly (demande un serveur dédié, donc l'EULA de
+      Minecraft : à Killian de l'accepter) ; un passager assis ne clique rien de sa propre assembly (`canRiderInteract`
+      faux : ni bouton, ni changement de siège) — à décider avec ce qui reste au passager quand l'emprise l'entoure ;
+      `Assembly.rail().place()` ne redresse pas un wagon posé à plat sur une pente, qui déraille ;
+      le heurtoir (20 m/s²) soulève l'essieu arrière d'un wagon `gravity` court et le fait dérailler dès 4 m/s ;
+      renommer un bogie n'existe pas ; l'inverseur de la traction n'est pas sauvegardé
   - [ ] 12. marcheurs (CAP-64)
     · [ADR-219](../docs/decisions/ADR-219.md) accepté : tranches 1 à 5 livrées (`7d7670e7`, `cbeed73a`, `bb05c093`,
       `f9842414`, `d60b9c74`), quadrupède et bipède d'exemple, film ; l'ADR dit le chantier non clos

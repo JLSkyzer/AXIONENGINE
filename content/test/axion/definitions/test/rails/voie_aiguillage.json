@@ -1,0 +1,73 @@
+{
+  "schema": 18,
+  "asset": "axion:models/test/rails/voie_aiguillage.glb",
+  "kind": "static",
+  "variables": {
+    "depart": {
+      "type": "float",
+      "default": 0
+    },
+    "aiguille": {
+      "type": "int",
+      "default": 0
+    }
+  },
+  "rail_tracks": [
+    {
+      "name": "tronc",
+      "points": [
+        "t0",
+        "t1",
+        "t2"
+      ],
+      "sections": [
+        {
+          "name": "lanceur",
+          "from": "t0",
+          "to": "t1",
+          "kind": "boost",
+          "speed": 6,
+          "force": 3000,
+          "command": "var.depart"
+        }
+      ]
+    },
+    {
+      "name": "droite",
+      "points": [
+        "t2",
+        "d1"
+      ]
+    },
+    {
+      "name": "gauche",
+      "points": [
+        "t2",
+        "g1",
+        "g2"
+      ],
+      "sections": [
+        {
+          "name": "frein",
+          "from": "g1",
+          "to": "g2",
+          "kind": "brake",
+          "speed": 0,
+          "force": 3000
+        }
+      ]
+    }
+  ],
+  "rail_switches": [
+    {
+      "name": "aiguille",
+      "track": "tronc",
+      "end": "end",
+      "branches": [
+        "droite",
+        "gauche"
+      ],
+      "command": "var.aiguille"
+    }
+  ]
+}

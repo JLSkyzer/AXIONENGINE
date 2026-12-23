@@ -70,6 +70,10 @@ const LIMIT_FAR: f32 = 1.0e6;
 const STILL: f32 = 0.05;
 /// Le moteur rigide d'un rail motorisé : il vise sa vitesse à chaque sous-pas, plafonné par sa force (ADR-216).
 const RIGID: f32 = f32::MAX;
+/// La part du poids par essieu sous laquelle sa charge ne se compte plus dans le rapport de déraillement (A293) : un
+/// essieu qui ne porte rien encore a une charge et un effort de côté de l'ordre du bruit du solveur, et leur rapport ne
+/// dit rien. Un effort de côté réel dépasse ce plancher et fait toujours dérailler un essieu délesté.
+const LIGHT_AXLE: f32 = 0.01;
 
 /// L'écart, en blocs, sous lequel deux bouts de voie se raccordent au monde (tranche 3). Plus large que celui des
 /// segments d'une voie : une voie de modèle qui bouge s'aligne à la main ou par un joint.
@@ -1892,6 +1896,8 @@ impl PhysicsWorld {
                 continue;
             }
             let body_pose = *body.position();
+            let light_load = LIGHT_AXLE * body.mass() * self.inner.gravity.length()
+                / bogie.axles.len().max(1) as f32;
             let mut derail = false;
             let mut lifted = false;
             for axle in &bogie.axles {
@@ -1927,7 +1933,9 @@ impl PhysicsWorld {
                             .to_track(body_pose.transform_point(bogie.spec.contact(axle.offset)));
                         let frame = track.frame(track.closest(point, axle.abscissa));
                         let lift = (point - frame.position).dot(frame.up);
-                        if lift > flange || (load > 0.0 && lateral > derail_ratio * load) {
+                        if lift > flange
+                            || (load > 0.0 && lateral > derail_ratio * load.max(light_load))
+                        {
                             derail = true;
                         }
                         if load <= 0.0 {

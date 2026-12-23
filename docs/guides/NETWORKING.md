@@ -74,6 +74,11 @@ connexion s'il y en a, puis à chaque changement, dans le débit du joueur ; un 
 message vide dit qu'il n'y en a plus. Le monde prédit du client en porte ses volumes de fluide, qu'il relit à chaque
 changement ; un type absent garde la densité que son type déclare, la même des deux côtés. La déconnexion les oublie.
 
+La **rotation** d'une entrée, et celle de chacun de ses corps, tient sur six octets : la plus grande des quatre composantes
+du quaternion est omise, les trois autres ont 15 bits, avec un zéro exact (protocole 37, descripteur 23). L'erreur reste
+sous 0,009°, soit moins d'un centimètre à 40 blocs de l'origine : le plancher d'une longue rame est chez le client là où
+il est au serveur.
+
 La **vitesse linéaire** d'une entrée voyage sur trois `i16` au pas de 300/32 767 m/s (9,2 mm/s), tant qu'aucune
 composante ne sort de ±300 m/s. Au-delà — un avion, un missile, un engin spatial (CAP-107,
 [ADR-211](../decisions/ADR-211.md) D7, protocole 32, descripteur 22) —, son pas x porte la marque −32 768 (que le bornage

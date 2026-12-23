@@ -575,7 +575,9 @@ le freine sous `off.force`.
 **Le poser.** Son objet, utilisé sur un bloc de rail, le pose dessus, le long de la voie, du côté que le joueur regarde.
 À sa création, chaque bogie cherche la voie la plus proche de ses essieux, à un demi-bloc au plus, pendant une seconde ;
 sans voie, il déraille, et son corps est libre. Les virages de Minecraft sont des quarts de cercle, les pentes se
-raccordent en douceur. Une voie ne charge aucun chunk : elle s'arrête au bord de ce qui est chargé.
+raccordent en douceur. Une voie ne charge aucun chunk : elle s'arrête au bord de ce qui est chargé. Posé
+par l'API sur une pente, un véhicule `gravity` doit déjà y être incliné : à plat, un essieu soulevé de plus que `flange` le
+fait dérailler aussitôt.
 
 **Le lire.** Les sources `rail.on_track` (1 si chaque bogie est sur sa voie) et `bogie.<nom>.speed` (m/s, vers son
 avant), `.travel` (blocs parcourus), `.grade` (la pente, positive en montée), `.curvature` (1/bloc) et `.derailed` (0 ou
@@ -608,6 +610,14 @@ renvoyer.
 
 **Aiguillages.** Au bout d'une voie ouverte, `rail_switches` choisit la branche où continuer ; `command` donne le rang de
 la branche (arrondi : 0 la première). En sens inverse, d'une branche vers le tronc, il n'y a qu'un chemin.
+
+**Chez le client qui conduit**, la voie d'un module est posée dans son monde prédit comme au serveur, aiguillages et
+sections compris : rien à déclarer. La `command` d'une section ou d'un aiguillage peut donc être une variable que le client
+ne lit pas ; le serveur annonce ce qu'elle donne.
+
+**Empattement et dévers.** Un rail courbe de Minecraft a un rayon d'un demi-bloc : un bogie de 0,4 à 1,2 bloc
+d'empattement le passe jusqu'à 8 m/s, essieux à moins d'un centimètre de la voie. Sur une voie qui se vrille, un corps
+rigide ne peut pas suivre deux dévers : c'est le premier essieu du premier bogie du corps qui tient son roulis.
 
 | `sections[].kind` | Ce qu'elle fait au wagon, de `from` vers `to` |
 |---|---|

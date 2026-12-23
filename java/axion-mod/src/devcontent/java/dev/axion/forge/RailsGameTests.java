@@ -315,4 +315,72 @@ public final class RailsGameTests {
                 .thenExecute(() -> RailProviders.publish(List.of()))
                 .thenSucceed();
     }
+
+    /**
+     * T-1043 : un wagonnet roule sur la voie d'un mod, en jeu : posé en haut d'une rampe que le fournisseur rend, il la
+     * descend, passe la courbe et arrive au bout, sur ses rails tout du long. Le choc du heurtoir n'est pas jugé : à 4 m/s, il
+     * soulève l'essieu arrière d'un wagonnet si court de plus que son boudin.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 400, batch = "rails_d_un_mod")
+    public static void t1043UnWagonnetRouleSurLaVoieDUnMod(GameTestHelper helper) {
+        BlockPos coin = helper.absolutePos(new BlockPos(0, RAILS_Y, 0));
+        // De (4, 1) à (4, 7) en descendant d'un bloc, un quart de cercle de rayon 4 vers +X, puis tout droit jusqu'à x = 14.
+        double pente = 1.0 / 6.0;
+        double norme = Math.sqrt(1.0 + pente * pente);
+        double bas = coin.getY() + 0.1;
+        List<RailProvider.Point> points = new ArrayList<>();
+        points.add(new RailProvider.Point(coin.getX() + 4.0, bas + 1.0, coin.getZ() + 1.0, 0, -pente / norme, 1 / norme));
+        points.add(new RailProvider.Point(coin.getX() + 4.0, bas, coin.getZ() + 7.0, 0, 0, 1));
+        points.add(new RailProvider.Point(coin.getX() + 8.0, bas, coin.getZ() + 11.0, 1, 0, 0));
+        points.add(new RailProvider.Point(coin.getX() + 14.0, bas, coin.getZ() + 11.0, 1, 0, 0));
+        java.util.concurrent.atomic.AtomicInteger lectures = new java.util.concurrent.atomic.AtomicInteger();
+        RailProvider rampe = (dimension, minX, minY, minZ, size) -> {
+            lectures.incrementAndGet();
+            return List.of(new RailProvider.Track("rampe", points, false));
+        };
+        RailProviders.publish(List.of(new RailProviderEntry("essai:rampe", "essai", rampe)));
+        // Le bloc du sol changé sous le wagonnet fait relire sa section : elle peut être tenue depuis un essai précédent.
+        helper.setBlock(new BlockPos(4, RAILS_Y - 1, 2), Blocks.GLASS);
+        // À un bloc du départ, la cubique est à 0,81 bloc du bas et descend de 0,205 par bloc de voie. Le wagonnet se pose dans
+        // la pente : à plat, un essieu serait soulevé de 0,12 bloc, plus que son boudin (1/16), et il déraillerait.
+        double demiPente = Math.asin(0.205) / 2.0;
+        float[] dansLaPente = {0f, (float) Math.cos(demiPente), (float) Math.sin(demiPente), 0f};
+        Vec3 ici = new Vec3(4.0, RAILS_Y + 0.1 + 0.81 + 0.1, 2.0);
+        ObservateursDeTest.declarer(helper, ici);
+        AxionEntity wagon = AssembliesDeTest.poser(helper, WAGONNET, ici, dansLaPente);
+        double[] pointe = new double[1];
+        boolean[] pose = new boolean[1];
+        int[] hors = new int[1];
+        Vec3[] auBout = new Vec3[1];
+        helper.onEachTick(() -> {
+            List<BogieReport> rapports = wagon.bogieReports();
+            if (rapports.isEmpty() || rapports.get(0) == null) {
+                return;
+            }
+            if (auBout[0] != null) {
+                return;
+            }
+            Vec3 la = helper.relativeVec(wagon.position());
+            if (la.x > 12.5) {
+                auBout[0] = la;
+            }
+            pose[0] |= rapports.get(0).onTrack();
+            hors[0] += pose[0] && !rapports.get(0).onTrack() ? 1 : 0;
+            pointe[0] = Math.max(pointe[0], Math.abs(rapports.get(0).speed()));
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(pose[0], "pas encore sur la voie du mod : " + lectures.get()
+                        + " lecture(s) de la source, wagonnet en " + helper.relativeVec(wagon.position()) + ", bogies "
+                        + wagon.bogieReports()))
+                .thenIdle(160)
+                .thenExecute(() -> {
+                    RailProviders.publish(List.of());
+                    helper.assertTrue(auBout[0] != null, "au bout de la voie : "
+                            + helper.relativeVec(wagon.position()) + ", bogies " + wagon.bogieReports());
+                    helper.assertTrue(hors[0] == 0, "ticks hors de la voie du mod : " + hors[0]);
+                    helper.assertTrue(pointe[0] > 3.0, "il a descendu la rampe : pointe " + pointe[0]);
+                    helper.assertTrue(Math.abs(auBout[0].z - 11.0) < 0.02, "dans l'axe, passé la courbe : " + auBout[0]);
+                })
+                .thenSucceed();
+    }
 }

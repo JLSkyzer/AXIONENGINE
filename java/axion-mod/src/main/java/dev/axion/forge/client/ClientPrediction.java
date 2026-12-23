@@ -128,6 +128,8 @@ public final class ClientPrediction {
     private static final dev.axion.physics.GimbalSync gimbals = new dev.axion.physics.GimbalSync();
     /** Les commandes des surfaces mobiles que le monde prédit a reçues, par handle (ADR-216 D6). */
     private static final dev.axion.physics.SurfaceSync surfaceCommands = new dev.axion.physics.SurfaceSync();
+    /** Les voies que portent le véhicule et ses membres, telles que le monde prédit les a reçues (ADR-218 D9). */
+    private static final dev.axion.physics.ModelRailSync modelRails = new dev.axion.physics.ModelRailSync();
     /** La commande des pattes que le monde prédit a reçue de chaque marcheur (ADR-219 D9). */
     private static final dev.axion.physics.LegSync legCommands = new dev.axion.physics.LegSync();
     /** Ce que les contrôleurs du véhicule ont demandé des pattes à ce pas (ADR-219 D9). */
@@ -607,6 +609,7 @@ public final class ClientPrediction {
                 gimbals.forget(id);
                 motors.forget(id);
                 surfaceCommands.forget(id);
+                modelRails.forget(id);
                 legCommands.forget(id);
             }
             LOGGER.info("AXION : prédiction : entité {} refaite sur {}", id, definition.id());
@@ -634,6 +637,7 @@ public final class ClientPrediction {
         gimbals.forget(world.handle());
         motors.forget(world.handle());
         surfaceCommands.forget(world.handle());
+        modelRails.forget(world.handle());
         legCommands.forget(world.handle());
         stateBefore = null;
         resultBefore = null;
@@ -992,6 +996,7 @@ public final class ClientPrediction {
                 gimbals.forget(gone);
                 motors.forget(gone);
                 surfaceCommands.forget(gone);
+                modelRails.forget(gone);
                 legCommands.forget(gone);
                 leaving.add(gone);
             }
@@ -1164,6 +1169,7 @@ public final class ClientPrediction {
         gimbals.clear();
         motors.clear();
         surfaceCommands.clear();
+        modelRails.clear();
         legCommands.clear();
         controllerLegs = dev.axion.definition.LegCommands.Orders.NONE;
         controllerJoints = java.util.Map.of();
@@ -1656,6 +1662,9 @@ public final class ClientPrediction {
         surfaceCommands.send(out, world.handle(), PredictedWorld.GENERATION, vehicle.announcedSurfaceCommands());
         members.forEach((id, member) -> surfaceCommands.send(out, id, PredictedWorld.GENERATION,
                 member.entity().announcedSurfaceCommands()));
+        // ADR-218 D9 : et les voies que porte leur modèle, aux commandes annoncées.
+        sendRails(out, world.handle(), vehicle);
+        members.forEach((id, member) -> sendRails(out, id, member.entity()));
         for (java.util.Map.Entry<Integer, Member> entry : members.entrySet()) {
             AxionEntity entity = entry.getValue().entity();
             dev.axion.entity.AssemblyParameters table = entity.predictedParameters(receivedValues(entity));
@@ -1677,6 +1686,11 @@ public final class ClientPrediction {
             sentGears = gears;
         }
         return out;
+    }
+
+    private static void sendRails(SimCommandStream out, int handle, AxionEntity entity) {
+        modelRails.send(out, world.dimension(), handle, PredictedWorld.GENERATION, entity.modelRails(),
+                entity::railGeometry, entity.announcedRailControls(), track -> {});
     }
 
     /** {@return les paramètres envoyés au monde prédit en dernier, copie ; {@code null} avant} Les essais les lisent. */

@@ -22,8 +22,8 @@ class AxionChannelTest {
     @DisplayName("T-419 : seul un pair AXION-4 est accepté ; canal absent et client vanilla sont refusés")
     void t419_unClientSansAxionEstRefuse() {
         assertTrue(NetProtocol.accepts(NetProtocol.VERSION));
-        assertTrue(NetProtocol.accepts("AXION-36"), "ADR-219 : la phase et l'allure des pattes montent le protocole");
-        assertFalse(NetProtocol.accepts("AXION-35"), "protocole de l'échelle propre, antérieur à la phase des pattes");
+        assertTrue(NetProtocol.accepts("AXION-37"), "ADR-150 D6 : les rotations sur 48 bits montent le protocole");
+        assertFalse(NetProtocol.accepts("AXION-36"), "protocole de la phase des pattes, antérieur aux rotations sur 48 bits");
         assertFalse(NetProtocol.accepts("AXION-34"), "protocole du terrain de la dimension, antérieur à l'échelle propre");
         assertFalse(NetProtocol.accepts("AXION-33"), "protocole des bogies et des pattes, antérieur au terrain");
         assertFalse(NetProtocol.accepts("AXION-32"), "protocole des vitesses larges et des rafales, antérieur aux bogies");

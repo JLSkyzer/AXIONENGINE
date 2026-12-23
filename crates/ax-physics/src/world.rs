@@ -2565,10 +2565,15 @@ impl PhysicsWorld {
     ///   endormis, leurs amortissements d'origine rendus ;
     /// - un corps amorti dont l'empilement s'est calmé retrouve son amortissement.
     ///
+    /// Le proxy d'une entité (R-614) compte comme voisin, mais ne se juge ni ne s'amortit : sa place vient du jeu, reposée à
+    /// chaque tick, et non du solveur. Un joueur qui marche à contre-sens d'une rame y ferait 5 m de chemin sur place, et la
+    /// rame entière s'amortirait avec lui (T-1035).
+    ///
     /// Chaque palier émet un `CLAMPED` de code 3 pour le corps instable (ADR-123 §11).
     fn settle_stacking(&mut self) {
         let threshold = self.config.sleep_linear_threshold * STACK_WINDOW_SECONDS;
         let neighbors = self.dynamic_neighbors();
+        let proxies: HashSet<BodyId> = self.proxies.values().map(|proxy| proxy.body).collect();
         let watches = std::mem::take(&mut self.stack_watch);
         let previously_damped = std::mem::take(&mut self.stack_damped);
 
@@ -2580,6 +2585,9 @@ impl PhysicsWorld {
                 continue;
             }
             let id = BodyId::from_handle(handle);
+            if proxies.contains(&id) {
+                continue;
+            }
             let (Some(watch), Some(around)) = (watches.get(&id), neighbors.get(&id)) else {
                 continue;
             };
@@ -2590,7 +2598,12 @@ impl PhysicsWorld {
             unstable.push(id);
             // Le corps instable, ses voisins, et chacun avec toute son assembly (ADR-151 D2).
             let group: Vec<BodyId> = std::iter::once(id)
-                .chain(around.iter().copied())
+                .chain(
+                    around
+                        .iter()
+                        .copied()
+                        .filter(|other| !proxies.contains(other)),
+                )
                 .flat_map(|member| self.assembly_members(member))
                 .collect();
             if previously_damped.contains(&id) {

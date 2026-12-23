@@ -74,6 +74,10 @@ then on every change, within the player's bandwidth; a message replaces the prev
 there are none left. The client's predicted world carries its fluid volumes with them, rereading them on every change;
 an absent type keeps the density its type declares, the same on both sides. Disconnecting forgets them.
 
+An entry's **rotation**, and that of each of its bodies, takes six bytes: the largest of the quaternion's four components is
+left out, the other three get 15 bits each, with an exact zero (protocol 37, descriptor 23). The error stays under 0.009°,
+less than a centimetre 40 blocks from the origin: the floor of a long train is on the client where it is on the server.
+
 An entry's **linear velocity** travels as three `i16` at a step of 300/32,767 m/s (9.2 mm/s), as long as no component
 leaves ±300 m/s. Beyond — a plane, a missile, a spacecraft (CAP-107, [ADR-211](../decisions/ADR-211.md) D7, protocol 32,
 descriptor 22) —, its x step carries the mark −32,768 (which clamping never produces) and its

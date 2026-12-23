@@ -569,7 +569,8 @@ brakes it under `off.force`.
 **Placing it.** Its item, used on a rail block, places it on the rail, along the track, on the side the player faces.
 When it is created, each bogie looks for the track nearest its axles, half a block away at most, for one second;
 without one it derails and its body is free. Minecraft curves are quarter circles, slopes join smoothly. A track loads
-no chunk: it stops at the edge of what is loaded.
+no chunk: it stops at the edge of what is loaded. Placed through the API on a slope, a `gravity` vehicle must
+already be tilted: flat, an axle lifted by more than `flange` derails it at once.
 
 **Reading it.** The sources `rail.on_track` (1 when every bogie is on its track) and `bogie.<name>.speed` (m/s, towards
 its front), `.travel` (blocks travelled), `.grade` (the slope, positive uphill), `.curvature` (1/block) and `.derailed`
@@ -602,6 +603,14 @@ without bouncing it back.
 
 **Switches.** At the end of an open track, `rail_switches` chooses the branch to continue on; `command` gives the branch
 rank (rounded: 0 is the first). The other way, from a branch to the trunk, there is only one path.
+
+**On the driving client**, a module's track is laid in its predicted world as on the server, switches and sections
+included: nothing to declare. The `command` of a section or a switch may therefore be a variable the client cannot read;
+the server announces what it gives.
+
+**Wheelbase and banking.** A curved Minecraft rail has a radius of half a block: a bogie with a wheelbase of 0.4 to 1.2
+blocks takes it at up to 8 m/s, its axles within a centimetre of the track. On a track that twists, a rigid body cannot
+follow two bankings at once: the first axle of the body's first bogie holds its roll.
 
 | `sections[].kind` | What it does to the car, from `from` to `to` |
 |---|---|

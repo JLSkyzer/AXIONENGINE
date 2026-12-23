@@ -468,3 +468,101 @@ fn t304_une_entite_qui_change_de_forme_la_change_en_place() {
     assert_eq!(debuts[0].assembly_b, Handle::new(42, 0));
     assert_eq!(driver.world_mut(0).unwrap().entity_proxy_count(), 1);
 }
+
+// --- FM-22 et les proxies de masse finie (ADR-218, précisions de la suite) -------------------------------------------
+
+/// Le handle de la plate-forme d'essai.
+const PLATEFORME: Handle = Handle::new(9, 1);
+
+/// Une plate-forme de 40 × 0,5 × 3 blocs, face supérieure en y = 0, lancée le long de X.
+fn plateforme(driver: &mut SimDriver, vitesse: f32) -> BodyId {
+    let corps = driver
+        .create_assembly(
+            0,
+            PLATEFORME,
+            WorldTransform {
+                position: [0.0, -0.25, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+            },
+            BodyKind::Dynamic,
+            &[BodyCollider {
+                shape: Shape::Cuboid {
+                    half_extents: [20.0, 0.25, 1.5],
+                },
+                density: 1000.0,
+                material: ContactMaterial::default(),
+                translation: Vec3::ZERO,
+                rotation: Quat::IDENTITY,
+            }],
+        )
+        .expect("une plate-forme est valide");
+    lancer(driver, corps, vitesse);
+    corps
+}
+
+/// Un joueur debout sur la plate-forme, vu comme `EntityPresenceBridge` le déclare : sa boîte à sa place dans le monde, la
+/// vitesse du point qui le porte.
+fn joueur_porte(x: f64, vitesse: f32) -> EntityProxy {
+    EntityProxy {
+        entity: 42,
+        center: DVec3::new(x, 0.899, 0.0),
+        half_extents: [0.3, 0.9, 0.3],
+        velocity: Vec3::new(vitesse, 0.0, 0.0),
+        shape: ProxyShape::Box,
+        mass: 80.0,
+    }
+}
+
+#[test]
+fn t1035_un_joueur_qui_marche_a_contre_sens_de_son_support_n_est_pas_un_empilement_instable() {
+    // FM-22 : une rame qui freine passe par la vitesse d'un joueur qui y marche vers l'arrière, et il ne bouge presque plus
+    // dans le monde. Son proxy, reposé à chaque tick, avance pourtant avec la rame entre deux ticks : 5,6 m de chemin en une
+    // seconde. La fenêtre part du premier sous-pas d'un tick et finit au troisième, soit 2·v/60 de plus que le recul du
+    // joueur : à 4,178 m/s sous un joueur qui marche à 4,317, l'écart net est nul. Rien n'est agité pour autant : ni signal,
+    // ni amortissement de la rame.
+    const VITESSE: f32 = 4.178;
+    const MARCHE: f32 = 4.317;
+    let mut driver = pilote();
+    let rame = plateforme(&mut driver, VITESSE);
+    let origine = driver.world_mut(0).unwrap().damping(rame);
+    let mut touche = false;
+    for pas in 0..60 {
+        let x = f64::from(VITESSE - MARCHE) * f64::from(pas) / 20.0;
+        let evenements = tick(&mut driver, vec![joueur_porte(x, VITESSE)]);
+        touche |= !du_genre(&evenements, event_kind::CONTACT_START).is_empty();
+        let signaux = du_genre(&evenements, event_kind::CLAMPED);
+        assert!(signaux.is_empty(), "le proxy d'un joueur : {signaux:?}");
+        assert_eq!(driver.world_mut(0).unwrap().damping(rame), origine);
+    }
+    assert!(touche, "le joueur doit toucher ce qui le porte");
+    let vitesse = vitesse_x(&mut driver, rame);
+    assert!(
+        (vitesse - VITESSE).abs() < 0.05,
+        "la rame garde son élan : {vitesse}"
+    );
+}
+
+#[test]
+fn t1035_une_assembly_agitee_sous_un_joueur_est_toujours_jugee() {
+    // Le témoin : ce qui s'agite est l'assembly, secouée de ±1 m/s à chaque tick sous un joueur immobile. FM-22 la
+    // signale, elle seule, et l'amortit.
+    let mut driver = pilote();
+    let corps = plateforme(&mut driver, 0.0);
+    let mut signaux = Vec::new();
+    for pas in 0..20 {
+        let cible = if pas % 2 == 0 { 1.0 } else { -1.0 };
+        let vitesse = vitesse_x(&mut driver, corps);
+        lancer(&mut driver, corps, cible - vitesse);
+        let evenements = tick(&mut driver, vec![joueur_porte(0.0, 0.0)]);
+        signaux.extend(du_genre(&evenements, event_kind::CLAMPED));
+    }
+    assert_eq!(signaux.len(), 1, "{signaux:?}");
+    assert_eq!(
+        (signaux[0].assembly_a, signaux[0].data),
+        (PLATEFORME, event_data::CLAMPED_STACKING)
+    );
+    assert_eq!(
+        driver.world_mut(0).unwrap().damping(corps),
+        Some((5.0, 5.0))
+    );
+}

@@ -100,6 +100,19 @@ public final class WireReader {
     }
 
     /**
+     * @return un entier non signé sur 48 bits
+     * @throws MalformedPacketException si le message est épuisé
+     */
+    public long u48() throws MalformedPacketException {
+        need(6, "entier 48 bits");
+        long value = 0;
+        for (int index = 0; index < 6; index++) {
+            value = (value << 8) | (data[position++] & 0xFF);
+        }
+        return value;
+    }
+
+    /**
      * @return un entier signé sur 64 bits
      * @throws MalformedPacketException si le message est épuisé
      */

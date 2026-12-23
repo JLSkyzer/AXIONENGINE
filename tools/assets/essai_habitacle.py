@@ -64,10 +64,11 @@ PORTE = ("porte", (DEMI_LARGEUR + EPAISSEUR, (SOL + PORTE_HAUT) / 2, 0.0),
 SIEGE = (-(DEMI_LARGEUR - 0.45), SOL, 0.0)
 
 
-def gltf():
-    """Le glTF de la cabine."""
+def gltf(pieces=(), reperes=(), generateur="AXION tools/assets/essai_habitacle.py"):
+    """Le glTF de la cabine, avec des pièces de plus — chacune un collider — et des repères, des nodes vides."""
+    pieces = PIECES + list(pieces)
     tailles = []
-    for _, _, demi in PIECES + [PORTE]:
+    for _, _, demi in pieces + [PORTE]:
         if demi not in tailles:
             tailles.append(demi)
     donnees = bytearray()
@@ -112,12 +113,14 @@ def gltf():
         return ajoute({"name": nom, "translation": list(centre), "children": [vue, collideur]})
 
     cabine = ajoute({"name": "cabine", "children": []})
-    for nom, centre, demi in PIECES:
+    for nom, centre, demi in pieces:
         noeuds[cabine]["children"].append(piece(nom, centre, demi))
+    for nom, place in reperes:
+        noeuds[cabine]["children"].append(ajoute({"name": nom, "translation": list(place)}))
     noeuds[cabine]["children"].append(ajoute({"name": "siege", "translation": list(SIEGE)}))
     porte = piece(*PORTE)
     return {
-        "asset": {"version": "2.0", "generator": "AXION tools/assets/essai_habitacle.py"},
+        "asset": {"version": "2.0", "generator": generateur},
         "scene": 0,
         "scenes": [{"nodes": [cabine, porte]}],
         "nodes": noeuds,

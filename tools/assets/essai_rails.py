@@ -159,25 +159,28 @@ def wagonnet():
     return glb.octets([glb.ordonner(racine)])
 
 
-def trace(a, b, sens_a, sens_b):
+def trace(a, b, sens_a, sens_b, rayon=RAYON):
     """Les points d'une voie de ``a`` à ``b`` : une droite, ou le quart de cercle du tronc vers la branche gauche."""
     if sens_a == sens_b:
         pas = max(1, round(math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5))
         return [(a[0] + (b[0] - a[0]) * k / pas, a[1] + (b[1] - a[1]) * k / pas) for k in range(pas + 1)]
-    centre = (a[0] - RAYON, a[1])
+    centre = (a[0] - rayon, a[1])
     pas = 28
-    return [(centre[0] + RAYON * math.cos(math.pi / 2 * k / pas), centre[1] - RAYON * math.sin(math.pi / 2 * k / pas))
+    return [(centre[0] + rayon * math.cos(math.pi / 2 * k / pas), centre[1] - rayon * math.sin(math.pi / 2 * k / pas))
             for k in range(pas + 1)]
 
 
-def module():
+def module(points=None, rayon=RAYON, levier=(0.8, -5.6), socle=(-4.5, -7.0, 5.5, 7.5)):
+    """Un module à aiguillage : ses points, le rayon de la branche gauche, le pied (x, z) du levier, et le socle —
+    centre (x, z), demi-côtés (x, z)."""
+    points = points or POINTS
     glb = Modele()
     voies = [("t0", "t1"), ("t1", "t2"), ("t2", "d1"), ("t2", "g1"), ("g1", "g2")]
     rails = []
     traverses = []
     for debut, fin in voies:
-        (a, sens_a), (b, sens_b) = POINTS[debut], POINTS[fin]
-        ligne = trace(a, b, sens_a, sens_b)
+        (a, sens_a), (b, sens_b) = points[debut], points[fin]
+        ligne = trace(a, b, sens_a, sens_b, rayon)
         for p, q in zip(ligne, ligne[1:]):
             dx, dz = q[0] - p[0], q[1] - p[1]
             longueur = math.hypot(dx, dz)
@@ -189,8 +192,10 @@ def module():
             traverses += poutre((milieu[0] + nx * 0.45, milieu[1] + nz * 0.45),
                                 (milieu[0] - nx * 0.45, milieu[1] - nz * 0.45), 0.0, 0.06, 0.08)
     # Le levier de l'aiguillage, jaune, au bord du tronc.
-    levier = base.boite(0.8, 0.25, -5.6, 0.06, 0.25, 0.06) + base.boite(0.8, 0.52, -5.6, 0.12, 0.05, 0.12)
-    socle = base.boite(-4.5, 0.012, -7.0, 5.5, 0.012, 7.5)
+    lx, lz = levier
+    levier = base.boite(lx, 0.25, lz, 0.06, 0.25, 0.06) + base.boite(lx, 0.52, lz, 0.12, 0.05, 0.12)
+    sx, sz, demi_x, demi_z = socle
+    socle = base.boite(sx, 0.012, sz, demi_x, 0.012, demi_z)
     enfants = [
         glb.node("module_rails", mesh=glb.maillage("module_rails", rails, RAIL)),
         glb.node("module_traverses", mesh=glb.maillage("module_traverses", traverses, BOIS)),
@@ -198,7 +203,7 @@ def module():
         glb.node("module_collider", mesh=glb.maillage("module_collider", socle, BOIS),
                  extras={"axion": {"role": "collider", "shape": "auto_box"}}),
     ]
-    for nom, ((x, z), sens) in POINTS.items():
+    for nom, ((x, z), sens) in points.items():
         point = glb.node(nom, translation=(x, DESSUS, z))
         if sens == "x":
             glb.noeuds[point]["rotation"] = VERS_X

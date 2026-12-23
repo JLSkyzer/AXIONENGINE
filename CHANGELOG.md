@@ -16,6 +16,12 @@ Definition of Done (PARTIE 37.3).
   `static` d'un seul corps a son emprise réelle et porte sur toute sa longueur (R-702) ; un mob ou un item ne reste plus
   enfoncé dans un plateau qui descend puis s'arrête ; un joueur porté qu'on téléporte reste où on l'envoie. Film
   `runFilmPorteurs` ; essais à deux processus `prediction.py --bras`, `portage.py --quai` et `--bande`, écrits, pas joués.
+- Rails, tranche 6 (ADR-218, amendements A290 à A293, protocole `AXION-37`) : un joueur qui marche dans une rame à
+  contre-sens de sa marche ne fait plus amortir la rame entière (FM-22 ne juge plus les proxies) ; la rotation du fil
+  passe à 48 bits et rend zéro exactement, le plancher d'une longue rame est au même endroit chez le client et au
+  serveur ; la voie qu'une autre assembly porte est au monde prédit du client, aiguillages et sections compris. Essais
+  T-1035 à T-1044 : voyageur debout au-delà d'un aiguillage, portes ouvertes au clic, courbe de rayon 0,5, voie vrillée,
+  voie d'un mod en jeu. Un wagon `gravity` posé dans une pente ne déraille plus au premier pas.
 - Clôture du chantier de l'air (ADR-214, tranche 9, CAP-17, CAP-63, CAP-83, CAP-89 à CAP-93, CAP-95, CAP-96, CAP-98) : vols
   d'essai d'un avion léger, d'un avion de 20 t et d'un hélicoptère léger, qui décollent, volent et se posent ; coûts
   mesurés par l'exemple `charge_air` (six surfaces, sillage) ; grille D7 relevée axe par axe ; guide « Faire voler un

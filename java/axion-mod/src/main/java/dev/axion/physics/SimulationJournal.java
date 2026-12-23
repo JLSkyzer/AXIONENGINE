@@ -429,7 +429,8 @@ public final class SimulationJournal {
                     new Entry(false, assembly + " endormie par la dégradation du budget de"
                             + " simulation (FM-21) ; au palier SAFE, figée tant qu'aucun joueur n'est aux commandes");
             case PhysicsEventCodes.Data.CLAMPED_STACKING ->
-                    new Entry(false, assembly + " agitée sur place dans un empilement : amortie,"
+                    new Entry(false, assembly + " agitée sur place dans un empilement (corps du node " + event.nodeA()
+                            + ") : amortie,"
                             + " puis endormie si elle ne se calme pas (FM-22)");
             default -> new Entry(false, assembly + " : grandeur bornée (code " + data + ")");
         };

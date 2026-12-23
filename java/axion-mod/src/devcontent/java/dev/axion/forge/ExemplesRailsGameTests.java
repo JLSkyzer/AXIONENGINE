@@ -52,7 +52,7 @@ public final class ExemplesRailsGameTests {
     }
 
     /** Force les chunks d'un rectangle du test, pour qu'aucun tronçon de la voie ne s'arrête faute de monde. */
-    private static List<Long> charger(GameTestHelper helper, double x0, double z0, double x1, double z1) {
+    static List<Long> charger(GameTestHelper helper, double x0, double z0, double x1, double z1) {
         ServerLevel level = helper.getLevel();
         Vec3 a = helper.absoluteVec(new Vec3(x0, 0.0, z0));
         Vec3 b = helper.absoluteVec(new Vec3(x1, 0.0, z1));
@@ -69,7 +69,7 @@ public final class ExemplesRailsGameTests {
         return chunks;
     }
 
-    private static void lacher(GameTestHelper helper, List<Long> chunks) {
+    static void lacher(GameTestHelper helper, List<Long> chunks) {
         chunks.forEach(c -> helper.getLevel().setChunkForced((int) (c >> 32), (int) (long) c, false));
     }
 

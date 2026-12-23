@@ -346,8 +346,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             return null;
         }
         dev.axion.asset.Anatomy anatomy = summary.anatomy();
-        List<String> names = AxionEntities.nodeNames(definitionId).orElse(List.of());
-        return dev.axion.definition.ModelRails.geometry(track, names, anatomy::body, anatomy::translation,
+        return dev.axion.definition.ModelRails.geometry(track, heldNodeNames(), anatomy::body, anatomy::translation,
                 anatomy::rotation);
     }
 
@@ -425,6 +424,39 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         return dev.axion.definition.ModelRails.branch(sources.applyAsDouble(declared.command()),
                 declared.branches().size());
+    }
+
+    /**
+     * {@return les commandes de ses voies à ce tick, dans l'ordre de {@link dev.axion.physics.ModelRailSync#controls}} Au
+     * serveur (ADR-218 D6, D9) : elles sont annoncées aux joueurs qui suivent l'assembly, dont le monde prédit pose la même
+     * voie, sections et aiguillages compris — ce qu'une source privée ou l'API commande comme le reste.
+     *
+     * @param ignored reçoit le nom de chaque source illisible
+     */
+    int[] railControls(java.util.function.Consumer<String> ignored) {
+        AuthoritativeThread.require();
+        java.util.function.ToDoubleFunction<String> sources = sources();
+        java.util.function.ToDoubleFunction<String> guarded = name -> {
+            try {
+                return sources.applyAsDouble(name);
+            } catch (RuntimeException unreadable) {
+                ignored.accept(name);
+                return Double.NaN;
+            }
+        };
+        int[] controls = dev.axion.physics.ModelRailSync.controls(modelRails(),
+                section -> railSectionActive(section, guarded), declared -> railSwitchBranch(declared, guarded));
+        if (!java.util.Arrays.equals(controls, announcedRailControls())) {
+            CompoundTag tag = new CompoundTag();
+            tag.putIntArray(RAIL_COMMANDS_KEY, controls);
+            entityData.set(RAIL_COMMANDS, tag);
+        }
+        return controls;
+    }
+
+    /** {@return les commandes de ses voies, telles que le serveur les a annoncées en dernier ; vide avant} */
+    public int[] announcedRailControls() {
+        return entityData.get(RAIL_COMMANDS).getIntArray(RAIL_COMMANDS_KEY);
     }
 
     /** {@return les noms des bogies que la definition déclare, dans leur ordre (ADR-218 D3)} */
@@ -1560,6 +1592,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private static final EntityDataAccessor<CompoundTag> SURFACE_COMMANDS =
             SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.COMPOUND_TAG);
 
+    /**
+     * Les commandes des voies que porte le modèle (ADR-218 D6, D9), sous la clé {@link #RAIL_COMMANDS_KEY} : posées au
+     * serveur, annoncées au client, dont le monde prédit les pose.
+     */
+    private static final EntityDataAccessor<CompoundTag> RAIL_COMMANDS =
+            SynchedEntityData.defineId(AxionEntity.class, EntityDataSerializers.COMPOUND_TAG);
+
+    /** Clé des commandes dans {@link #RAIL_COMMANDS}. */
+    private static final String RAIL_COMMANDS_KEY = "c";
+
     /** Clé des commandes dans {@link #SURFACE_COMMANDS}. */
     private static final String SURFACE_COMMANDS_KEY = "c";
 
@@ -1698,6 +1740,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         entityData.define(OWN_DISTANCE_SCALE, new CompoundTag());
         entityData.define(JOINT_COMMANDS, new CompoundTag());
         entityData.define(SURFACE_COMMANDS, new CompoundTag());
+        entityData.define(RAIL_COMMANDS, new CompoundTag());
     }
 
     @Override

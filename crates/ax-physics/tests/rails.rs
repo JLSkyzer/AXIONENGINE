@@ -1889,3 +1889,331 @@ fn t4_une_rame_attelee_suit_son_bogie_moteur_dans_la_courbe() {
     );
     assert!(plus_bas > -0.1, "la rame a reculé : {plus_bas}");
 }
+
+// --- Suite du chantier 11 : la voie d'un corps mené, le dévers, la courbe d'un rail de Minecraft, le coût ---
+
+/// Un socle porteur d'une voie droite de 30 blocs vers +X, d'un genre de corps donné, et un wagon lancé dessus.
+fn socle_a_voie(kind: BodyKind, vitesse: f32) -> (PhysicsWorld, BodyId, BodyId) {
+    let mut world = monde();
+    let socle = world
+        .add_assembly(
+            kind,
+            Vec3::new(0.0, -1.0, 0.0),
+            Quat::IDENTITY,
+            &[BodyCollider {
+                shape: Shape::Cuboid {
+                    half_extents: [30.0, 0.5, 1.0],
+                },
+                density: 1000.0,
+                material: ContactMaterial::default(),
+                translation: Vec3::ZERO,
+                rotation: Quat::IDENTITY,
+            }],
+        )
+        .unwrap();
+    world
+        .set_owned_rail_track(
+            Voie(1 << 30),
+            socle,
+            droite(Vec3::new(0.0, 1.0, 0.0), Vec3::X, 30.0),
+            vec![0],
+        )
+        .unwrap();
+    let wagon = wagon_monde(&mut world, Vec3::new(4.0, HAUTEUR, 0.0), vitesse);
+    world.attach_rail_bogies(ASSEMBLY, &[retenu(wagon)]);
+    (world, socle, wagon)
+}
+
+/// T-1040 (ADR-218 D9) : au monde prédit d'un client, la voie d'une autre assembly est portée par un proxy, un corps
+/// cinématique reposé à chaque pas. Le wagon y roule comme sur le module fixe du serveur ; et si le porteur avance, il
+/// avance avec lui.
+#[test]
+fn t1040_la_voie_d_un_corps_mene_porte_comme_celle_d_un_corps_fixe() {
+    let (mut fixe, _, a) = socle_a_voie(BodyKind::Static, 6.0);
+    let (mut mene, socle, b) = socle_a_voie(BodyKind::Kinematic, 6.0);
+    let mut pire: f32 = 0.0;
+    for _ in 0..60 {
+        fixe.advance(TICK);
+        mene.set_kinematic_pose(socle, Vec3::new(0.0, -1.0, 0.0), Quat::IDENTITY);
+        mene.advance(TICK);
+        let (p, q) = (fixe.pose(a).unwrap(), mene.pose(b).unwrap());
+        pire = pire.max((p.translation - q.translation).length());
+    }
+    eprintln!("T-1040 : écart {pire:.6} bloc sur 3 s à 6 m/s");
+    assert!(fixe.pose(a).unwrap().translation.x > 20.0);
+    assert!(pire < 1.0e-3, "écart {pire}");
+    assert_eq!(voie_du_bogie(&mene).track, Voie(1 << 30));
+
+    // Un navire qui avance à 3 m/s : le wagon à l'arrêt sur lui avance avec lui, sans glisser le long de sa voie.
+    let (mut mene, socle, b) = socle_a_voie(BodyKind::Kinematic, 3.0);
+    let depart = mene.pose(b).unwrap().translation.x;
+    for tick in 1..=60 {
+        mene.set_kinematic_pose(
+            socle,
+            Vec3::new(3.0 * TICK * tick as f32, -1.0, 0.0),
+            Quat::IDENTITY,
+        );
+        mene.advance(TICK);
+    }
+    let glisse = mene.pose(b).unwrap().translation.x - depart - 9.0;
+    eprintln!("T-1040 : glissement sur un porteur à 3 m/s : {glisse:.4} bloc en 9 blocs");
+    assert!(glisse.abs() < 0.1, "glissement {glisse}");
+}
+
+/// L'angle, en degrés, entre le haut du wagon et celui de la voie sous un point de lui.
+fn devers(world: &PhysicsWorld, corps: BodyId, voie: &RailTrack, sous: Vec3) -> f32 {
+    let pose = world.pose(corps).unwrap();
+    let (s, _) = voie.nearest(sous);
+    let haut = pose.rotation * Vec3::Y;
+    haut.angle_between(voie.frame(s).up).to_degrees()
+}
+
+/// T-1041 : une voie qui se vrille — un tour entier de dévers en 24 blocs — tient le roulis du wagon à toute vitesse : sous
+/// l'essieu qui le tient, le haut du wagon est celui de la voie.
+#[test]
+fn t1041_une_voie_vrillee_tient_le_roulis_a_grande_vitesse() {
+    let haut = |i: usize| {
+        let phi = (i as f32 * 30.0).to_radians();
+        Vec3::new(0.0, phi.cos(), phi.sin())
+    };
+    let segments = (0..12)
+        .map(|i| {
+            RailSegment::new(
+                bout(Vec3::new(2.0 * i as f32, 0.0, 0.0), Vec3::X, haut(i)),
+                bout(
+                    Vec3::new(2.0 * (i + 1) as f32, 0.0, 0.0),
+                    Vec3::X,
+                    haut(i + 1),
+                ),
+            )
+            .unwrap()
+        })
+        .collect();
+    let voie = RailTrack::new(segments, false).unwrap();
+    for vise in [5.0_f32, 10.0, 20.0] {
+        let mut world = monde();
+        let id = world.add_rail_track(None, voie.clone()).unwrap();
+        let corps = wagon(&mut world, &voie, 1.5, vise);
+        world.add_bogie(ASSEMBLY, id, &retenu(corps)).unwrap();
+        let mut pire: f32 = 0.0;
+        let mut lache: f32 = 0.0;
+        for _ in 0..(20.0 / vise / TICK) as usize {
+            world.advance(TICK);
+            let pose = world.pose(corps).unwrap();
+            // L'essieu avant tient seul le roulis d'un corps rigide : deux essieux n'ont pas le même sur une voie vrillée.
+            let avant = pose.translation + pose.rotation * Vec3::new(0.0, -HAUTEUR, -0.6);
+            pire = pire.max(devers(&world, corps, &voie, avant));
+            lache = lache.max(ecart(&world, corps, &voie));
+        }
+        eprintln!(
+            "T-1041 : à {vise} m/s, dévers en écart de {pire:.2}°, essieu à {lache:.4} bloc de la voie, {:.2} m/s à la fin",
+            vitesse(&world, corps)
+        );
+        assert!(!voie_du_bogie(&world).derailed);
+        assert!(pire < 0.5, "à {vise} m/s : dévers en écart de {pire}°");
+        assert!(
+            lache < 0.05,
+            "à {vise} m/s : essieu à {lache} bloc de la voie"
+        );
+    }
+}
+
+/// T-1042 : la courbe d'un rail de Minecraft (un quart de cercle de rayon 0,5) selon l'empattement et la vitesse.
+#[test]
+fn t1042_un_bogie_passe_la_courbe_d_un_rail_de_minecraft() {
+    let voie = RailTrack::new(
+        vec![
+            RailSegment::new(
+                bout(Vec3::ZERO, Vec3::X, Vec3::Y),
+                bout(Vec3::new(6.0, 0.0, 0.0), Vec3::X, Vec3::Y),
+            )
+            .unwrap(),
+            RailSegment::new(
+                bout(Vec3::new(6.0, 0.0, 0.0), Vec3::X, Vec3::Y),
+                bout(Vec3::new(6.5, 0.0, 0.5), Vec3::Z, Vec3::Y),
+            )
+            .unwrap(),
+            RailSegment::new(
+                bout(Vec3::new(6.5, 0.0, 0.5), Vec3::Z, Vec3::Y),
+                bout(Vec3::new(6.5, 0.0, 14.5), Vec3::Z, Vec3::Y),
+            )
+            .unwrap(),
+        ],
+        false,
+    )
+    .unwrap();
+    for empattement in [0.4_f32, 0.76, 1.2] {
+        for vise in [2.0_f32, 4.0, 8.0] {
+            let mut world = monde();
+            let id = world.add_rail_track(None, voie.clone()).unwrap();
+            let corps = wagon(&mut world, &voie, 3.0, vise);
+            let mut spec = retenu(corps);
+            spec.axles = vec![empattement / 2.0, -empattement / 2.0];
+            world.add_bogie(ASSEMBLY, id, &spec).unwrap();
+            let mut pire: f32 = 0.0;
+            for _ in 0..(8.0 / vise / DT) as usize {
+                world.advance(DT);
+                let pose = world.pose(corps).unwrap();
+                for a in [empattement / 2.0, -empattement / 2.0] {
+                    let point = pose.translation + pose.rotation * Vec3::new(0.0, -HAUTEUR, -a);
+                    pire = pire.max(voie.nearest(point).1);
+                }
+            }
+            let (etat, fin) = (voie_du_bogie(&world), world.pose(corps).unwrap());
+            eprintln!(
+                "T-1042 : empattement {empattement}, {vise} m/s : écart {pire:.4} bloc, sortie à {:.2} m/s, z {:.2}, déraillé {}",
+                vitesse(&world, corps),
+                fin.translation.z,
+                etat.derailed
+            );
+            assert!(!etat.derailed, "empattement {empattement} à {vise} m/s");
+            assert!(
+                fin.translation.z > 1.0,
+                "il est sorti de la courbe : {fin:?}"
+            );
+            assert!(
+                pire < 0.1,
+                "empattement {empattement} à {vise} m/s : {pire}"
+            );
+        }
+    }
+}
+
+/// La mesure de coût des rails (ADR-218, B-xx) : à lancer seule, machine calme, `--release -- --ignored --nocapture`.
+/// Des wagons de deux essieux sur une voie du monde, selon leur nombre et celui des segments.
+#[test]
+#[ignore = "mesure de coût, machine calme"]
+fn mesure_du_cout_des_rails() {
+    // La construction : un cercle de quatre quarts, refait assez de fois pour 4 096 segments.
+    let mut durees: Vec<f64> = (0..50)
+        .map(|_| {
+            let debut = std::time::Instant::now();
+            for _ in 0..1024 {
+                std::hint::black_box(cercle(Vec3::ZERO, 8.0, Vec3::X, Vec3::Z, false));
+            }
+            debut.elapsed().as_secs_f64() * 1.0e6
+        })
+        .collect();
+    durees.sort_by(f64::total_cmp);
+    eprintln!(
+        "coût : construire 4096 segments courbes : médiane {:.0} µs, p95 {:.0} µs",
+        durees[25], durees[47]
+    );
+    for segments in [16_usize, 256, 4096] {
+        for wagons in [0_u32, 1, 8, 32] {
+            let mut world = monde();
+            for rang in 0..wagons.max(1) {
+                let (origine, voie, genres) = droite_du_monde(
+                    DVec3::new(0.0, 0.0, 4.0 * f64::from(rang)),
+                    segments * 4,
+                    &vec![0; segments],
+                );
+                world
+                    .set_world_rail_track(Voie(rang + 1), origine, voie, genres)
+                    .unwrap();
+                if rang < wagons {
+                    let corps = wagon_monde(
+                        &mut world,
+                        Vec3::new(segments as f32 * 2.0, HAUTEUR, 4.0 * rang as f32),
+                        0.5,
+                    );
+                    let assembly = Handle {
+                        index: 100 + rang,
+                        generation: 1,
+                    };
+                    world.set_body_identity(corps, assembly, 0);
+                    world.attach_rail_bogies(assembly, &[retenu(corps)]);
+                }
+            }
+            for _ in 0..20 {
+                world.advance(TICK);
+            }
+            let mut durees: Vec<f64> = (0..200)
+                .map(|_| {
+                    let debut = std::time::Instant::now();
+                    world.advance(TICK);
+                    debut.elapsed().as_secs_f64() * 1.0e6
+                })
+                .collect();
+            durees.sort_by(f64::total_cmp);
+            eprintln!(
+                "coût : {segments} segments par voie, {wagons} wagons : médiane {:.1} µs par tick, p95 {:.1} µs",
+                durees[100], durees[190]
+            );
+        }
+    }
+}
+
+/// T-1044 : un wagon `gravity` posé dans la pente d'une voie ne déraille pas sur le bruit du solveur : au premier sous-pas
+/// ses essieux ne portent encore rien, et un effort de côté de 0,01 N y dépassait toute charge. Il descend la rampe, passe
+/// la courbe et parcourt la voie. Le choc du heurtoir n'est pas jugé ici : à 4 m/s, il soulève l'essieu arrière d'un wagon
+/// si court (empattement 1,2) de plus que son boudin.
+#[test]
+fn t1044_un_essieu_qui_ne_porte_pas_encore_ne_deraille_pas() {
+    let mut world = monde();
+    let pente = Vec3::new(0.0, -1.0 / 6.0, 1.0).normalize();
+    let bouts = [
+        bout(Vec3::new(4.0, 1.1, 1.0), pente, Vec3::Y),
+        bout(Vec3::new(4.0, 0.1, 7.0), Vec3::Z, Vec3::Y),
+        bout(Vec3::new(8.0, 0.1, 11.0), Vec3::X, Vec3::Y),
+        bout(Vec3::new(14.0, 0.1, 11.0), Vec3::X, Vec3::Y),
+    ]
+    .map(|b| {
+        let haut = (Vec3::Y - b.tangent * b.tangent.dot(Vec3::Y)).normalize();
+        bout(b.position, b.tangent, haut)
+    });
+    let segments = bouts
+        .windows(2)
+        .map(|paire| RailSegment::new(paire[0], paire[1]).unwrap())
+        .collect();
+    let voie = RailTrack::new(segments, false).unwrap();
+    let longueur = voie.length();
+    world
+        .set_world_rail_track(Voie(1), DVec3::ZERO, voie, vec![0; 3])
+        .unwrap();
+    let corps = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(4.0, 1.01, 2.0),
+            Quat::from_rotation_y(std::f32::consts::PI) * Quat::from_rotation_x(-0.205_f32.asin()),
+            &[BodyCollider {
+                shape: Shape::Cuboid {
+                    half_extents: [1.0, 0.25, 1.0],
+                },
+                density: 250.0,
+                material: ContactMaterial::default(),
+                translation: Vec3::new(0.0, 0.25, 0.0),
+                rotation: Quat::IDENTITY,
+            }],
+        )
+        .unwrap();
+    world.set_body_identity(corps, ASSEMBLY, 0);
+    let mut porte = bogie(
+        corps,
+        RailRetention::Gravity {
+            derail_ratio: 1.0,
+            flange: 0.0625,
+        },
+        TrackEndMode::Buffer,
+    );
+    porte.height = 0.1;
+    world.attach_rail_bogies(ASSEMBLY, &[porte]);
+    let b = world.rail_bogies(ASSEMBLY)[0];
+    let mut pointe = 0.0_f32;
+    let mut abscisse = 0.0;
+    for pas in 0..160 {
+        world.advance(TICK);
+        let etat = world.bogie_state(b).unwrap();
+        assert!(!etat.derailed && !etat.seeking, "tick {pas} : {etat:?}");
+        pointe = pointe.max(etat.speed.abs());
+        abscisse = etat.abscissa;
+        if abscisse > longueur - 1.5 {
+            break;
+        }
+    }
+    assert!(pointe > 3.0, "il a descendu la rampe : pointe {pointe} m/s");
+    assert!(
+        abscisse > longueur - 1.5,
+        "au bout : {abscisse} sur {longueur}"
+    );
+}

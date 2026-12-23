@@ -71,6 +71,8 @@ final class ClientProxies {
     private final dev.axion.net.PredictedBuilds builds = new dev.axion.net.PredictedBuilds();
     /** Les commandes des surfaces mobiles des proxies que le monde prédit a reçues (ADR-216 D6). */
     private final dev.axion.physics.SurfaceSync surfaces = new dev.axion.physics.SurfaceSync();
+    /** Les voies que portent les proxies, et les commandes que le monde prédit en a reçues (ADR-218 D9). */
+    private final dev.axion.physics.ModelRailSync rails = new dev.axion.physics.ModelRailSync();
     private List<SimCommandStream.EntityProxy> entities = List.of();
     private List<SimCommandStream.EntityProxy> posed = List.of();
     /** Les entités qu'une assembly du monde prédit porte, par identifiant réseau (R-717). */
@@ -146,6 +148,7 @@ final class ClientProxies {
                 out.removeAssembly(id, PredictedWorld.GENERATION);
                 builds.forget(id);
                 surfaces.forget(id);
+                rails.forget(id);
                 wanted.remove(id);
                 it.remove();
             }
@@ -222,6 +225,10 @@ final class ClientProxies {
             // ADR-216 D6 : un tapis posé en proxy entraîne au monde prédit comme au serveur, à la commande annoncée.
             surfaces.send(out, entry.getKey(), PredictedWorld.GENERATION,
                     entry.getValue().entity().announcedSurfaceCommands());
+            // ADR-218 D9 : un module de voie posé en proxy tient le véhicule prédit sur ses rails, comme au serveur.
+            AxionEntity carrier = entry.getValue().entity();
+            rails.send(out, dimension, entry.getKey(), PredictedWorld.GENERATION, carrier.modelRails(),
+                    carrier::railGeometry, carrier.announcedRailControls(), track -> {});
         }
         if (!entities.isEmpty()) {
             double lead = Math.max(0, stepTick - displayedTick) * ServerClock.TICK_MILLIS / 1000.0;
@@ -314,6 +321,7 @@ final class ClientProxies {
         assemblies.clear();
         builds.clear();
         surfaces.clear();
+        rails.clear();
         entities = List.of();
         posed = List.of();
         carried = Map.of();

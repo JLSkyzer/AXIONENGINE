@@ -93,6 +93,18 @@ public final class WireWriter {
     }
 
     /**
+     * @param value entier dont les 48 bits de poids faible s'écrivent
+     * @return cet écrivain
+     */
+    public WireWriter u48(long value) {
+        ensure(6);
+        for (int shift = 40; shift >= 0; shift -= 8) {
+            buffer[size++] = (byte) (value >>> shift);
+        }
+        return this;
+    }
+
+    /**
      * @param value entier signé sur 64 bits
      * @return cet écrivain
      */

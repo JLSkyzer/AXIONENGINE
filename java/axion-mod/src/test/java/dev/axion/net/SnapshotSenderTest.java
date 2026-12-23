@@ -38,7 +38,7 @@ class SnapshotSenderTest {
         int nombre = random.nextInt(4) == 0 ? AssemblyState.MAX_BODIES : random.nextInt(4);
         for (int index = 0; index < nombre; index++) {
             corps.add(new AssemblyState.Body(index * 200, random.nextInt(), random.nextInt(), random.nextInt(),
-                    random.nextInt()));
+                    random.nextLong() >>> 16));
         }
         return corps;
     }
@@ -117,7 +117,7 @@ class SnapshotSenderTest {
         AssemblyState etat = etat(1_000_000, 64 * 1024, false);
         for (long tick = 1; tick <= 200; tick++) {
             etat = new AssemblyState(etat.x() + random.nextInt(2000) - 1000, etat.y() - random.nextInt(50), 0,
-                    random.nextInt(), etat.velocity(), etat.bounds(), false);
+                    random.nextLong() >>> 16, etat.velocity(), etat.bounds(), false);
             SnapshotMessage snapshot = liaison.tick(tick, List.of(candidat(7, etat)), true);
             SnapshotMessage.Entry entree = snapshot.entries().get(0);
             assertEquals(tick == 1, entree.full(), "tick " + tick);

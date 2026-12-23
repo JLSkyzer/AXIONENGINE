@@ -359,7 +359,7 @@ public final class TrajectoryRuntime {
      */
     private Course onTrack(Course course, AxionEntity vehicle) {
         for (dev.axion.physics.BogieReport bogie : vehicle.bogieReports()) {
-            if (bogie == null || !bogie.onTrack() || bogie.track() < 0 || bogie.track() >= AssemblyRuntime.MODEL_TRACK_BASE) {
+            if (bogie == null || !bogie.onTrack() || bogie.track() < 0 || bogie.track() >= dev.axion.physics.ModelRailSync.TRACK_BASE) {
                 continue;
             }
             dev.axion.world.RailBlockPaths.Path path = railPaths.apply(course.dimension(), bogie.track());

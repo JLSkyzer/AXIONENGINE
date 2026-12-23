@@ -674,7 +674,7 @@ final class DebugOverlayRenderer {
         for (RenderBackend.Assembly assembly : frame.assemblies()) {
             AxionEntity entity = assembly.entity();
             for (dev.axion.physics.BogieReport bogie : entity.bogieReports()) {
-                if (bogie == null || bogie.track() < 0 || bogie.track() >= dev.axion.forge.AssemblyRuntime.MODEL_TRACK_BASE
+                if (bogie == null || bogie.track() < 0 || bogie.track() >= dev.axion.physics.ModelRailSync.TRACK_BASE
                         || !bogie.onTrack() && !bogie.derailed()) {
                     continue;
                 }

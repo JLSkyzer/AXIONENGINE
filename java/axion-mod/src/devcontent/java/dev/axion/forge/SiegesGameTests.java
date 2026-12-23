@@ -71,13 +71,13 @@ public final class SiegesGameTests {
     }
 
     /** {@code point} du modèle, posé par la pose monde de l'assembly. */
-    private static Vec3 duModele(AxionEntity assembly, float x, float y, float z) {
+    static Vec3 duModele(AxionEntity assembly, float x, float y, float z) {
         Vector3f tourne = assembly.bodyRotation().transform(new Vector3f(x, y, z));
         return new Vec3(assembly.getX() + tourne.x, assembly.getY() + tourne.y, assembly.getZ() + tourne.z);
     }
 
     /** Place le joueur à {@code pieds} et lui fait regarder {@code cible}. */
-    private static void viser(ServerPlayer joueur, Vec3 pieds, Vec3 cible) {
+    static void viser(ServerPlayer joueur, Vec3 pieds, Vec3 cible) {
         double dx = cible.x - pieds.x;
         double dy = cible.y - (pieds.y + YEUX);
         double dz = cible.z - pieds.z;

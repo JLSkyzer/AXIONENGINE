@@ -13,11 +13,11 @@ import java.util.Set;
  *
  * <pre>
  * genre u8 = 5 | séquence varuint | tick serveur varulong | descripteur u8 | n varuint | n entrées
- * entrée : handle varuint | drapeaux u16 | [base varuint] | position | rotation i32
+ * entrée : handle varuint | drapeaux u16 | [base varuint] | position | rotation 48 bits
  *          | [vitesses 6 × i16] | [emprise 6 × i16] | [corps] | [joints] | [animation] | [roues] | [véhicule]
  *          | [variables] | [paramètres]
  * position : 3 × i64 absolus (entrée complète) ou 3 × i32 de delta, au 1/1024 de bloc
- * corps : n varuint | n × (node varuint | position 3 × i32 au 1/1024 de bloc | rotation i32)
+ * corps : n varuint | n × (node varuint | position 3 × i32 au 1/1024 de bloc | rotation 48 bits)
  * joints : n varuint | ⌈2n / 8⌉ octets, deux bits par joint
  * animation : masque u8 des couches non vides | par couche : clip + 1 varuint | tick varulong
  *             | temps de clip f32 | vitesse f32 | poids f32 | fondu f32
@@ -68,7 +68,8 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
         java.util.Map<Integer, Float> distanceScales) {
 
     /**
-     * Le descripteur d'états procéduraux (ADR-150 D6) : 22 depuis les vitesses linéaires au-delà de la pleine échelle des
+     * Le descripteur d'états procéduraux (ADR-150 D6) : 23 depuis les rotations sur 48 bits, où zéro
+     * est un pas ; 22 depuis les vitesses linéaires au-delà de la pleine échelle des
      * pas, marquées dans leur pas x et suivies de leurs trois composantes en {@code float} (ADR-211 D7) ; 21 depuis le tangage, le roulis et le lacet dans l'état du
      * véhicule (ADR-208 D3) ; 20 depuis l'échelle effective des distances, en fin de message
      * (ADR-207 D5) ; 19 depuis les lectures envoyées (ADR-204 D6) ; 18 depuis les entités qu'une assembly porte (ADR-184 D1) ;
@@ -81,7 +82,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
      * l'état du véhicule et les drapeaux sur 16 bits (5, ADR-163 D1), les roues (4, ADR-159 D9), l'animation (3,
      * ADR-155), les corps autres que le corps racine et les joints (2, ADR-151 D8).
      */
-    public static final int DESCRIPTOR_VERSION = 22;
+    public static final int DESCRIPTOR_VERSION = 23;
 
     /**
      * La longueur maximale d'une cause ou d'un nom de paramètre sur le fil, en octets : {@link Modifier#MAX_LENGTH}
@@ -165,7 +166,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
             long x,
             long y,
             long z,
-            int rotation,
+            long rotation,
             AssemblyState.Velocity velocity,
             AssemblyState.Bounds bounds,
             boolean sleeping,
@@ -188,7 +189,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
         }
 
         /** Une entrée sans lecture dite : celles de la base, aucune pour une entrée complète. */
-        public Entry(int handle, int base, long x, long y, long z, int rotation, AssemblyState.Velocity velocity,
+        public Entry(int handle, int base, long x, long y, long z, long rotation, AssemblyState.Velocity velocity,
                 AssemblyState.Bounds bounds, boolean sleeping, List<AssemblyState.Body> bodies,
                 AssemblyState.JointBits joints, AnimationLayers animation, AssemblyState.Wheels wheels,
                 AssemblyState.Vehicle vehicle, AssemblyState.VariableValues variables,
@@ -199,7 +200,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
         }
 
         /** Une entrée sans entité portée dite : celles de la base, aucune pour une entrée complète. */
-        public Entry(int handle, int base, long x, long y, long z, int rotation, AssemblyState.Velocity velocity,
+        public Entry(int handle, int base, long x, long y, long z, long rotation, AssemblyState.Velocity velocity,
                 AssemblyState.Bounds bounds, boolean sleeping, List<AssemblyState.Body> bodies,
                 AssemblyState.JointBits joints, AnimationLayers animation, AssemblyState.Wheels wheels,
                 AssemblyState.Vehicle vehicle, AssemblyState.VariableValues variables,
@@ -210,7 +211,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
         }
 
         /** Une entrée sans compte de capteur dit : ceux de la base, aucun pour une entrée complète. */
-        public Entry(int handle, int base, long x, long y, long z, int rotation, AssemblyState.Velocity velocity,
+        public Entry(int handle, int base, long x, long y, long z, long rotation, AssemblyState.Velocity velocity,
                 AssemblyState.Bounds bounds, boolean sleeping, List<AssemblyState.Body> bodies,
                 AssemblyState.JointBits joints, AnimationLayers animation, AssemblyState.Wheels wheels,
                 AssemblyState.Vehicle vehicle, AssemblyState.VariableValues variables,
@@ -240,7 +241,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
          * @param parameters modificateurs des paramètres, ou {@code null}
          * @param links attaches posées, ou {@code null}
          */
-        public Entry(int handle, int base, long x, long y, long z, int rotation, AssemblyState.Velocity velocity,
+        public Entry(int handle, int base, long x, long y, long z, long rotation, AssemblyState.Velocity velocity,
                 AssemblyState.Bounds bounds, boolean sleeping, List<AssemblyState.Body> bodies,
                 AssemblyState.JointBits joints, AnimationLayers animation, AssemblyState.Wheels wheels,
                 AssemblyState.Vehicle vehicle, AssemblyState.VariableValues variables,
@@ -269,7 +270,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
          * @param variables variables de contenu, ou {@code null}
          * @param parameters modificateurs des paramètres, ou {@code null}
          */
-        public Entry(int handle, int base, long x, long y, long z, int rotation, AssemblyState.Velocity velocity,
+        public Entry(int handle, int base, long x, long y, long z, long rotation, AssemblyState.Velocity velocity,
                 AssemblyState.Bounds bounds, boolean sleeping, List<AssemblyState.Body> bodies,
                 AssemblyState.JointBits joints, AnimationLayers animation, AssemblyState.Wheels wheels,
                 AssemblyState.Vehicle vehicle, AssemblyState.VariableValues variables,
@@ -386,7 +387,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
     static int encodedSize(Entry entry) {
         return varintSize(entry.handle()) + Short.BYTES
                 + (entry.full() ? 3 * Long.BYTES : varintSize(entry.base()) + 3 * Integer.BYTES)
-                + Integer.BYTES
+                + SmallestThree.BYTES
                 + (entry.velocity() != null ? 6 * Short.BYTES : 0)
                 // ADR-211 D7 : une vitesse large porte ses trois composantes entières après ses pas.
                 + (entry.velocity() != null && writesWide(entry.velocity()) ? 3 * Float.BYTES : 0)
@@ -454,7 +455,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
     private static int bodiesSize(List<AssemblyState.Body> bodies) {
         int size = varintSize(bodies.size());
         for (AssemblyState.Body body : bodies) {
-            size += varintSize(body.node()) + 4 * Integer.BYTES;
+            size += varintSize(body.node()) + 3 * Integer.BYTES + SmallestThree.BYTES;
         }
         return size;
     }
@@ -519,7 +520,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
             } else {
                 writer.varUInt(entry.base()).i32((int) entry.x()).i32((int) entry.y()).i32((int) entry.z());
             }
-            writer.i32(entry.rotation());
+            writer.u48(entry.rotation());
             if (entry.velocity() != null) {
                 AssemblyState.Velocity v = entry.velocity();
                 // ADR-211 D7 : au-delà de la pleine échelle des pas, le pas x porte la marque WIDE_MARK, que le bornage ne
@@ -537,7 +538,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
             if (entry.bodies() != null) {
                 writer.varUInt(entry.bodies().size());
                 for (AssemblyState.Body body : entry.bodies()) {
-                    writer.varUInt(body.node()).i32(body.x()).i32(body.y()).i32(body.z()).i32(body.rotation());
+                    writer.varUInt(body.node()).i32(body.x()).i32(body.y()).i32(body.z()).u48(body.rotation());
                 }
             }
             if (entry.joints() != null) {
@@ -650,7 +651,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                 y = reader.i32();
                 z = reader.i32();
             }
-            int rotation = reader.i32();
+            long rotation = reader.u48();
             AssemblyState.Velocity velocity = (flags & FLAG_VELOCITY) == 0 ? null : readVelocity(reader, handle);
             AssemblyState.Bounds bounds = (flags & FLAG_BOUNDS) == 0 ? null : new AssemblyState.Bounds(
                     reader.i16(), reader.i16(), reader.i16(), reader.i16(), reader.i16(), reader.i16());
@@ -750,7 +751,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
             if (!nodes.add(node)) {
                 throw new MalformedPacketException("entité " + handle + " : node " + node + " de deux corps");
             }
-            bodies.add(new AssemblyState.Body(node, reader.i32(), reader.i32(), reader.i32(), reader.i32()));
+            bodies.add(new AssemblyState.Body(node, reader.i32(), reader.i32(), reader.i32(), reader.u48()));
         }
         return bodies;
     }

@@ -48,9 +48,14 @@ class SnapshotCodecTest {
         int nombre = random.nextInt(8) == 0 ? AssemblyState.MAX_BODIES : random.nextInt(4);
         for (int index = 0; index < nombre; index++) {
             corps.add(new AssemblyState.Body(index * 3 + random.nextInt(3), random.nextInt(), random.nextInt(),
-                    random.nextInt(), random.nextInt()));
+                    random.nextInt(), rotation(random)));
         }
         return corps;
+    }
+
+    /** Un motif quelconque de rotation, sur ses 48 bits. */
+    private static long rotation(Random random) {
+        return random.nextLong() >>> 16;
     }
 
     /** Aucun à neuf joints, aux drapeaux tirés au hasard. */
@@ -82,7 +87,7 @@ class SnapshotCodecTest {
     }
 
     @Test
-    @DisplayName("Smallest three : rotation unitaire, opposée identique, erreur angulaire sous sa borne théorique de 0,28°")
+    @DisplayName("Smallest three : rotation unitaire, opposée identique, erreur angulaire sous sa borne théorique de 0,0087°")
     void smallestThreeEstFidele() {
         Random random = new Random(150);
         double pire = 0;
@@ -93,27 +98,75 @@ class SnapshotCodecTest {
             for (int c = 0; c < 4; c++) {
                 q[c] /= n;
             }
-            int code = SmallestThree.encode(q[0], q[1], q[2], q[3]);
+            long code = SmallestThree.encode(q[0], q[1], q[2], q[3]);
             assertEquals(code, SmallestThree.encode(-q[0], -q[1], -q[2], -q[3]), "q et -q sont la même rotation");
             float[] lu = SmallestThree.decode(code);
-            double dot = Math.abs(q[0] * lu[0] + q[1] * lu[1] + q[2] * lu[2] + q[3] * lu[3]);
-            pire = Math.max(pire, Math.toDegrees(2 * Math.acos(Math.min(1.0, dot))));
+            // Par la corde, et non par le cosinus : près de 1, l'arrondi des flottants y pèserait plus que l'erreur mesurée.
+            double signe = q[0] * lu[0] + q[1] * lu[1] + q[2] * lu[2] + q[3] * lu[3] < 0 ? -1 : 1;
+            double corde = 0;
+            for (int c = 0; c < 4; c++) {
+                corde += Math.pow(q[c] - signe * lu[c], 2);
+            }
+            pire = Math.max(pire, Math.toDegrees(4 * Math.asin(Math.sqrt(corde) / 2)));
         }
-        System.out.printf("smallest three : erreur angulaire maximale mesurée %.4f° sur 200 000 rotations%n", pire);
-        // Borne théorique : trois composantes à un demi-pas (√2/2046) près, la quatrième reconstituée par
-        // la norme, qui amplifie leur erreur d'au plus √0,75/0,5 — soit 0,274°.
-        assertTrue(pire < 0.275, "erreur angulaire " + pire + "°");
+        System.out.printf("smallest three : erreur angulaire maximale mesurée %.5f° sur 200 000 rotations%n", pire);
+        // Borne théorique : trois composantes à un demi-pas (√0,5/32766) près, la quatrième reconstituée par
+        // la norme, qui amplifie leur erreur d'au plus √0,75/0,5 — soit 0,0086°.
+        assertTrue(pire < 0.0087, "erreur angulaire " + pire + "°");
 
         assertArrayEquals(new float[] {0f, 0f, 0f, 1f}, SmallestThree.decode(SmallestThree.encode(0f, 0f, 0f, 1f)), 1e-3f);
         assertArrayEquals(new float[] {0f, 0f, 0f, 1f},
                 SmallestThree.decode(SmallestThree.encode(Float.NaN, 0f, 0f, 0f)), 1e-3f, "non fini : l'identité");
         assertArrayEquals(new float[] {0f, 0f, 0f, 1f}, SmallestThree.decode(SmallestThree.encode(0f, 0f, 0f, 0f)), 1e-3f);
-        // Tout motif de 32 bits se décode en quaternion unitaire, même hors de ce qu'un émetteur produit.
-        for (int motif : new int[] {-1, 0, 0x3FFFFFFF, 0xC0000000, 0x7FFFFFFF}) {
+        // Tout motif de 48 bits se décode en quaternion unitaire, même hors de ce qu'un émetteur produit.
+        for (long motif : new long[] {0xFFFF_FFFF_FFFFL, 0, 0x1FFF_FFFF_FFFFL, 0x6000_0000_0000L, 0x8000_0000_0000L,
+            0x4000_2000_1000L}) {
             float[] lu = SmallestThree.decode(motif);
             double norme = Math.sqrt(lu[0] * lu[0] + lu[1] * lu[1] + lu[2] * lu[2] + lu[3] * lu[3]);
-            assertEquals(1.0, norme, 1e-5, Integer.toHexString(motif));
+            assertEquals(1.0, norme, 1e-5, Long.toHexString(motif));
         }
+    }
+
+    @Test
+    @DisplayName("T-1036 : à 40 blocs de l'origine d'une longue assembly, la pose reçue est celle du serveur à 1 cm près")
+    void t1036UneLongueAssemblyGardeSonPlancher() {
+        // Une rame à plat : ses corps ne tournent pas. Le plancher que le client voit doit être celui du serveur — un
+        // joueur debout y pose les pieds, et le serveur les juge contre le sien.
+        float[] reste = SmallestThree.decode(SmallestThree.encode(0f, 0f, 0f, 1f));
+        assertArrayEquals(new float[] {0f, 0f, 0f, 1f}, reste, 0f, "aucune rotation se rend sans aucune erreur");
+        Random random = new Random(1035);
+        double pire = 0;
+        for (int index = 0; index < 20_000; index++) {
+            // Un cap quelconque, une pente et un dévers de voie jusqu'à 15 degrés.
+            float[] cap = tour(1, random.nextDouble() * 2 * Math.PI);
+            float[] pente = tour(0, (random.nextDouble() - 0.5) * Math.PI / 6);
+            float[] devers = tour(2, (random.nextDouble() - 0.5) * Math.PI / 6);
+            float[] q = Interpolation.Quaternions.multiply(
+                    Interpolation.Quaternions.multiply(cap, pente), devers);
+            float[] lu = SmallestThree.decode(SmallestThree.encode(q[0], q[1], q[2], q[3]));
+            double[] vrai = auBout(q);
+            double[] vu = auBout(lu);
+            pire = Math.max(pire, Math.sqrt(Math.pow(vrai[0] - vu[0], 2) + Math.pow(vrai[1] - vu[1], 2)
+                    + Math.pow(vrai[2] - vu[2], 2)));
+        }
+        System.out.printf("T-1036 : écart maximal mesuré à 40 blocs : %.4f bloc%n", pire);
+        assertTrue(pire < 0.01, "écart à 40 blocs : " + pire + " bloc");
+    }
+
+    /** Où ce tour mène le point (0, 0, 40). */
+    private static double[] auBout(float[] q) {
+        double x = q[0];
+        double y = q[1];
+        double z = q[2];
+        double w = q[3];
+        return new double[] {80 * (x * z + w * y), 80 * (y * z - w * x), 40 * (1 - 2 * (x * x + y * y))};
+    }
+
+    /** Un tour autour d'un axe du repère : 0 pour x, 1 pour y, 2 pour z. */
+    private static float[] tour(int axe, double radians) {
+        float[] q = {0f, 0f, 0f, (float) Math.cos(radians / 2)};
+        q[axe] = (float) Math.sin(radians / 2);
+        return q;
     }
 
     @Test
@@ -130,7 +183,7 @@ class SnapshotCodecTest {
         for (int sequence = 2; sequence < 400; sequence++) {
             AssemblyState suivant = random.nextInt(4) == 0 ? hasard(random) : new AssemblyState(
                     base.x() + random.nextInt(4096) - 2048, base.y() + random.nextInt(64), base.z() - random.nextInt(4096),
-                    random.nextInt(), random.nextBoolean() ? base.velocity() : hasard(random).velocity(),
+                    rotation(random), random.nextBoolean() ? base.velocity() : hasard(random).velocity(),
                     random.nextBoolean() ? base.bounds() : hasard(random).bounds(), random.nextBoolean())
                     .with(random.nextBoolean() ? base.bodies() : corps(random),
                             random.nextBoolean() ? base.joints() : joints(random));
@@ -245,6 +298,8 @@ class SnapshotCodecTest {
                 "descripteur 18, antérieur aux lectures envoyées (ADR-204 D6)");
         assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(21).varUInt(0).toByteArray(),
                 "autre descripteur");
+        assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(22).varUInt(0).toByteArray(),
+                "descripteur 22, antérieur à la rotation sur 48 bits (ADR-150 D6)");
         assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(v)
                 .varUInt(SnapshotMessage.MAX_ENTRIES + 1).toByteArray(), "trop d'entrées");
         // Sur une entrée complète, que rien d'autre ne fasse refuser.
@@ -253,7 +308,7 @@ class SnapshotCodecTest {
         assertRefuse(entree(9, 0, 0), "base nulle d'un delta");
         WireWriter enDouble = new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(9).varULong(1).u8(v).varUInt(2);
         for (int index = 0; index < 2; index++) {
-            enDouble.varUInt(4).u16(SnapshotMessage.FLAG_FULL).i64(0).i64(0).i64(0).i32(0);
+            enDouble.varUInt(4).u16(SnapshotMessage.FLAG_FULL).i64(0).i64(0).i64(0).u48(0);
         }
         assertRefuse(enDouble.toByteArray(), "entité en double");
         assertRefuse(Arrays.copyOf(bon, bon.length - 1), "tronqué");
@@ -263,11 +318,11 @@ class SnapshotCodecTest {
         // ADR-151 D8 : les corps et les joints d'une entrée, bornés et sans ambiguïté.
         WireWriter trop = complete(SnapshotMessage.FLAG_BODIES).varUInt(AssemblyState.MAX_BODIES + 1);
         for (int index = 0; index <= AssemblyState.MAX_BODIES; index++) {
-            trop.varUInt(index).i32(0).i32(0).i32(0).i32(0);
+            trop.varUInt(index).i32(0).i32(0).i32(0).u48(0);
         }
         assertRefuse(trop.toByteArray(), "plus de corps qu'une assembly n'en a");
-        assertRefuse(complete(SnapshotMessage.FLAG_BODIES).varUInt(2).varUInt(5).i32(0).i32(0).i32(0).i32(0)
-                .varUInt(5).i32(0).i32(0).i32(0).i32(0).toByteArray(), "un node à deux corps");
+        assertRefuse(complete(SnapshotMessage.FLAG_BODIES).varUInt(2).varUInt(5).i32(0).i32(0).i32(0).u48(0)
+                .varUInt(5).i32(0).i32(0).i32(0).u48(0).toByteArray(), "un node à deux corps");
         assertRefuse(complete(SnapshotMessage.FLAG_BODIES).varUInt(1).varUInt(5).i32(0).i32(0).toByteArray(),
                 "corps tronqué");
         assertRefuse(complete(SnapshotMessage.FLAG_JOINTS).varUInt(AssemblyState.JointBits.MAX_JOINTS + 1)
@@ -276,7 +331,7 @@ class SnapshotCodecTest {
         assertRefuse(complete(SnapshotMessage.FLAG_JOINTS).varUInt(3).u8(0b0100_0000).toByteArray(),
                 "bit au-delà du dernier joint");
         // Les mêmes, bien formés, passent : seul ce que chaque cas nomme les fait refuser.
-        assertEquals(1, lu(complete(SnapshotMessage.FLAG_BODIES).varUInt(1).varUInt(5).i32(0).i32(0).i32(0).i32(0)
+        assertEquals(1, lu(complete(SnapshotMessage.FLAG_BODIES).varUInt(1).varUInt(5).i32(0).i32(0).i32(0).u48(0)
                 .varUInt(0).toByteArray()).entries().size());
         assertEquals(1, lu(complete(SnapshotMessage.FLAG_JOINTS).varUInt(3).u8(0b0011_1001).varUInt(0).toByteArray())
                 .entries().size());
@@ -285,13 +340,13 @@ class SnapshotCodecTest {
     /** Le début d'un snapshot à une entrée complète, aux drapeaux donnés, jusqu'à sa rotation. */
     private static WireWriter complete(int flags) {
         return new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(9).varULong(1).u8(SnapshotMessage.DESCRIPTOR_VERSION)
-                .varUInt(1).varUInt(4).u16(flags | SnapshotMessage.FLAG_FULL).i64(0).i64(0).i64(0).i32(0);
+                .varUInt(1).varUInt(4).u16(flags | SnapshotMessage.FLAG_FULL).i64(0).i64(0).i64(0).u48(0);
     }
 
     private static byte[] entree(int sequence, int flags, int base) {
         return new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(sequence).varULong(1)
                 .u8(SnapshotMessage.DESCRIPTOR_VERSION).varUInt(1)
-                .varUInt(4).u16(flags).varUInt(base).i32(0).i32(0).i32(0).i32(0).toByteArray();
+                .varUInt(4).u16(flags).varUInt(base).i32(0).i32(0).i32(0).u48(0).toByteArray();
     }
 
     @Test
@@ -504,7 +559,7 @@ class SnapshotCodecTest {
         lu(bon);
         // Le masque suit l'entrée complète : en-tête, handle, drapeaux (u16, ADR-163 D1), position, rotation,
         // vitesses, emprise.
-        int masque = SnapshotMessage.headerSize(1, 1, 1) - SnapshotMessage.FOOTER_BYTES + 1 + Short.BYTES + 3 * Long.BYTES + Integer.BYTES
+        int masque = SnapshotMessage.headerSize(1, 1, 1) - SnapshotMessage.FOOTER_BYTES + 1 + Short.BYTES + 3 * Long.BYTES + SmallestThree.BYTES
                 + 2 * 6 * Short.BYTES;
         assertEquals(1 << 1, bon[masque], "masque de la couche 1");
 
@@ -663,10 +718,10 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-211 D7 : une vitesse au-delà de 300 m/s traverse le codec entière, une vitesse ordinaire sans un octet de plus")
     void adr211VitessesLarges() throws MalformedPacketException {
-        assertEquals(36, NetProtocol.PROTOCOL_VERSION,
-                "ADR-219 D5 : la pose des pattes, ADR-212 D7 le terrain, A181 l'échelle propre, puis la phase et l'allure"
-                        + " des pattes (ADR-219 tranche 6), montent le protocole");
-        assertEquals(22, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
+        assertEquals(37, NetProtocol.PROTOCOL_VERSION,
+                "ADR-219 D5 : la pose des pattes, ADR-212 D7 le terrain, A181 l'échelle propre, la phase et l'allure"
+                        + " des pattes (ADR-219 tranche 6), puis la rotation sur 48 bits (ADR-150 D6), montent le protocole");
+        assertEquals(23, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         double[] lieu = {10.0, 64.0, -3.0};
         float[] repos = {0f, 0f, 0f, 1f};
         float[] mach10 = {3400.25f, -12.5f, 0.125f};
@@ -743,9 +798,9 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-208 D3 : tangage, roulis et lacet du conducteur se répliquent au 1/127, bornés, NaN à zéro")
     void adr208TangageRoulisLacetRepliques() throws MalformedPacketException {
-        assertEquals(36, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
-                + " bloc d'état 10 ; ADR-213 D3 : 31, les densités de fluide ; ADR-211 D7 et ADR-214 D2 : 32, les vitesses larges et les rafales ; ADR-219 : 33, la pose des pattes ; ADR-212 D7 : 34, le terrain ; A181 : 35, l'échelle propre ; ADR-219 tranche 6 : 36, la phase et l'allure des pattes");
-        assertEquals(22, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
+        assertEquals(37, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
+                + " bloc d'état 10 ; ADR-213 D3 : 31, les densités de fluide ; ADR-211 D7 et ADR-214 D2 : 32, les vitesses larges et les rafales ; ADR-219 : 33, la pose des pattes ; ADR-212 D7 : 34, le terrain ; A181 : 35, l'échelle propre ; ADR-219 tranche 6 : 36, la phase et l'allure des pattes ; ADR-150 D6 : 37, la rotation sur 48 bits");
+        assertEquals(23, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         AssemblyState.Vehicle pilote = AssemblyState.Vehicle.of(0f, 0f, 0, AssemblyState.Vehicle.DRIVER, 0f, 0f, 0f, 0f,
                 new float[4], 0f, MotorStates.NONE, new float[] {0.5f}, -1f, 7f, Float.NaN);
         assertEquals(-1f, pilote.pitch(), 0f);

@@ -86,7 +86,8 @@ class SimulationJournalTest {
         List<String> textes = textes(lignes);
         assertEquals("vitesse de l'assembly #1 bornée (R-180)", textes.get(0));
         assertTrue(textes.get(1).startsWith("l'assembly #2 endormie") && textes.get(1).contains("FM-21"));
-        assertTrue(textes.get(2).startsWith("l'assembly #3 agitée") && textes.get(2).contains("FM-22"));
+        assertTrue(textes.get(2).startsWith("l'assembly #3 agitée") && textes.get(2).contains("FM-22")
+                && textes.get(2).contains("corps du node 0"), "le corps en cause est nommé : " + textes.get(2));
         assertEquals("l'assembly #4 : grandeur bornée (code 99)", textes.get(3));
         assertEquals("l'assembly #5 restaurée à un état valide (code 7)", textes.get(4));
         // Une borne est une correction ordinaire ; une restauration, une anomalie.

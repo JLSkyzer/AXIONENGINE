@@ -40,7 +40,7 @@ public record AssemblyState(
         long x,
         long y,
         long z,
-        int rotation,
+        long rotation,
         Velocity velocity,
         Bounds bounds,
         boolean sleeping,
@@ -176,7 +176,7 @@ public record AssemblyState(
      * @param sensors comptes des capteurs
      * @param carried entités portées
      */
-    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping,
+    public AssemblyState(long x, long y, long z, long rotation, Velocity velocity, Bounds bounds, boolean sleeping,
             List<Body> bodies, JointBits joints, AnimationLayers animation, Wheels wheels, Vehicle vehicle,
             VariableValues variables, Modifiers parameters, Links links, NodeStates nodes, SensorCounts sensors,
             Carried carried) {
@@ -412,7 +412,7 @@ public record AssemblyState(
      * @param z position relative z, au 1/1024 de bloc
      * @param rotation rotation relative « smallest three » ({@link SmallestThree})
      */
-    public record Body(int node, int x, int y, int z, int rotation) {
+    public record Body(int node, int x, int y, int z, long rotation) {
 
         /** Refuse un node négatif : c'est un index d'asset. */
         public Body {
@@ -1511,7 +1511,7 @@ public record AssemblyState(
      * @param bounds emprise relative à la position, ou {@code null}
      * @param sleeping le corps dort
      */
-    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping) {
+    public AssemblyState(long x, long y, long z, long rotation, Velocity velocity, Bounds bounds, boolean sleeping) {
         this(x, y, z, rotation, velocity, bounds, sleeping, List.of(), JointBits.NONE, AnimationLayers.NONE, Wheels.NONE,
                 Vehicle.NONE, VariableValues.NONE);
     }
@@ -1529,7 +1529,7 @@ public record AssemblyState(
      * @param bodies les corps autres que le corps racine
      * @param joints l'état de chaque joint
      */
-    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping,
+    public AssemblyState(long x, long y, long z, long rotation, Velocity velocity, Bounds bounds, boolean sleeping,
             List<Body> bodies, JointBits joints) {
         this(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, AnimationLayers.NONE, Wheels.NONE,
                 Vehicle.NONE, VariableValues.NONE);
@@ -1549,7 +1549,7 @@ public record AssemblyState(
      * @param joints l'état de chaque joint
      * @param animation l'état d'animation
      */
-    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping,
+    public AssemblyState(long x, long y, long z, long rotation, Velocity velocity, Bounds bounds, boolean sleeping,
             List<Body> bodies, JointBits joints, AnimationLayers animation) {
         this(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, Wheels.NONE, Vehicle.NONE,
                 VariableValues.NONE);
@@ -1570,7 +1570,7 @@ public record AssemblyState(
      * @param animation l'état d'animation
      * @param wheels l'état de chaque roue
      */
-    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping,
+    public AssemblyState(long x, long y, long z, long rotation, Velocity velocity, Bounds bounds, boolean sleeping,
             List<Body> bodies, JointBits joints, AnimationLayers animation, Wheels wheels) {
         this(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels, Vehicle.NONE,
                 VariableValues.NONE);
@@ -1592,7 +1592,7 @@ public record AssemblyState(
      * @param wheels l'état de chaque roue
      * @param vehicle l'état du véhicule
      */
-    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping,
+    public AssemblyState(long x, long y, long z, long rotation, Velocity velocity, Bounds bounds, boolean sleeping,
             List<Body> bodies, JointBits joints, AnimationLayers animation, Wheels wheels, Vehicle vehicle) {
         this(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels, vehicle,
                 VariableValues.NONE);
@@ -1615,7 +1615,7 @@ public record AssemblyState(
      * @param vehicle l'état du véhicule
      * @param variables les variables de contenu
      */
-    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping,
+    public AssemblyState(long x, long y, long z, long rotation, Velocity velocity, Bounds bounds, boolean sleeping,
             List<Body> bodies, JointBits joints, AnimationLayers animation, Wheels wheels, Vehicle vehicle,
             VariableValues variables) {
         this(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels, vehicle, variables,
@@ -1640,7 +1640,7 @@ public record AssemblyState(
      * @param variables les variables de contenu
      * @param parameters les modificateurs posés
      */
-    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping,
+    public AssemblyState(long x, long y, long z, long rotation, Velocity velocity, Bounds bounds, boolean sleeping,
             List<Body> bodies, JointBits joints, AnimationLayers animation, Wheels wheels, Vehicle vehicle,
             VariableValues variables, Modifiers parameters) {
         this(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels, vehicle, variables,
@@ -1666,7 +1666,7 @@ public record AssemblyState(
      * @param parameters les modificateurs posés
      * @param links les attaches vivantes
      */
-    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping,
+    public AssemblyState(long x, long y, long z, long rotation, Velocity velocity, Bounds bounds, boolean sleeping,
             List<Body> bodies, JointBits joints, AnimationLayers animation, Wheels wheels, Vehicle vehicle,
             VariableValues variables, Modifiers parameters, Links links) {
         this(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels, vehicle, variables,
@@ -1834,7 +1834,7 @@ public record AssemblyState(
      * @param links attaches vivantes
      * @param nodes état des nodes
      */
-    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping,
+    public AssemblyState(long x, long y, long z, long rotation, Velocity velocity, Bounds bounds, boolean sleeping,
             List<Body> bodies, JointBits joints, AnimationLayers animation, Wheels wheels, Vehicle vehicle,
             VariableValues variables, Modifiers parameters, Links links, NodeStates nodes) {
         this(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels, vehicle, variables,
@@ -1872,7 +1872,7 @@ public record AssemblyState(
      * @param nodes état des nodes
      * @param sensors comptes des capteurs
      */
-    public AssemblyState(long x, long y, long z, int rotation, Velocity velocity, Bounds bounds, boolean sleeping,
+    public AssemblyState(long x, long y, long z, long rotation, Velocity velocity, Bounds bounds, boolean sleeping,
             List<Body> bodies, JointBits joints, AnimationLayers animation, Wheels wheels, Vehicle vehicle,
             VariableValues variables, Modifiers parameters, Links links, NodeStates nodes, SensorCounts sensors) {
         this(x, y, z, rotation, velocity, bounds, sleeping, bodies, joints, animation, wheels, vehicle, variables,
