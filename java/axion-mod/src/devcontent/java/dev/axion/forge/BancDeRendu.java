@@ -2521,6 +2521,12 @@ public final class BancDeRendu {
                 // Aucun siège ni joueur porté dans cette scène : jugés sur le joueur assis (ADR-177 D1) et porté (ADR-178).
                 continue;
             }
+            if (overlay == dev.axion.debug.DebugOverlays.Overlay.RAILS
+                    || overlay == dev.axion.debug.DebugOverlays.Overlay.LEGS) {
+                // Ni voie ni patte dans cette scène : ils tracent les bogies sur rail (ADR-218) et les pieds des
+                // marcheurs (ADR-219), jugés sur leurs exemples (ExemplesRailsGameTests, DebugOverlaysTest).
+                continue;
+            }
             if (overlay == dev.axion.debug.DebugOverlays.Overlay.FORCES) {
                 // Aucune force dans cette scène : jugé sur le bras tenu (ADR-204 D10).
                 continue;
