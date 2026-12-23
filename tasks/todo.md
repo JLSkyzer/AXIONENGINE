@@ -4803,9 +4803,19 @@ les commits cités sont ceux de `master`.
     · [x] tranche 5 (A216) : quatre exemples (`mine_cart`, `rail_locomotive`, `rail_car`, `coaster_module`, R-1790 à
       vingt-trois), T-521 (rame tirée, attelage à 4 blocs) et T-522 (un tour de grand huit avec boucle et passager), grille
       D7 d'ADR-218 ; GameTests 341 verts
-    · [ ] reste : défauts du film de la rame à chercher avec mesures (tick de 11 à 13 s à l'entrée en gare,
-      « assembly agitée sur place » FM-22 : pas encore reproduits), joueur debout porté dans une rame en mouvement
-      jusqu'à un aiguillage, portes ouvrables au clic (deux boutons `set_variable`)
+    · [ ] reste : joueur debout porté dans une rame en mouvement jusqu'à un aiguillage (vu au film, dérive 0,10 m, pas
+      d'assertion), portes ouvrables au clic (boutons `set_variable` ajoutés au modèle local, clic non joué au film)
+    · [ ] défauts du film de la rame locale (mesurés le 2026-12-23, quatre essais) : le tick de 11 à 13 s n'a PAS été
+      reproduit (aucun « Can't keep up », pire tick 27,7 ms) ; FM-22 « assembly #0 agitée sur place » reproduit 2 fois
+      sur 4, toujours à l'arrivée en gare (v ≈ 3,6 m/s, état VERS_ARRIERE : le joueur marche vers l'arrière dans la rame
+      qui freine). Le corps instable est le corps 121 : chemin 5,53 m en une fenêtre pour 0,019 m d'écart net, vitesse
+      rapier −3,6 m/s ; après l'arrêt de la rame il avance de +0,216 m par pas pour une vitesse rapier de −0,0002, soit le
+      pas du joueur dans le repère de la rame (4,3 m/s) : hypothèse la plus probable = un corps posé par position, que
+      `watch_stacking` (monde seul) prend pour un corps agité alors qu'il marche à contre-sens de son support ; non
+      prouvée (identité du corps 121 non établie : le diagnostic de l'essai 4 n'a pas vu l'événement). Piste : mesurer
+      le déplacement net dans le repère du voisin, ou exempter ce qui n'est pas mû par la vitesse. Écartée : une
+      rebase (start et last sont décalés ensemble). Sol du film : pieds 3 cm sous le sol, tolérance du film 2 cm,
+      cause non cherchée
     · [ ] ouverts : prédiction sur la voie d'une autre assembly ; aucun essai à client distant consigné ; empattement dans
       un virage de rayon 0,5, roulis sur une voie de modèle rapide et coût non mesurés ; renommer un bogie n'existe pas ;
       rails d'un mod non essayés en jeu
