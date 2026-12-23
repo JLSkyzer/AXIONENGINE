@@ -45,12 +45,12 @@ ADR-026	ADR	7782	7417	4	ADR-026 — Chemins accélérés GL 4.x optionnels sur u
 ADR-120	ADR		2306	2	5.41 C-50 : Axion Entity
 ADR-123	ADR		2030	3	5.23 C-31 : Physics World
 ADR-134	ADR		8613	1	38.9 Registre des amendements postérieurs au gel
-ADR-137	ADR		9372	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-ADR-143	ADR		9372	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+ADR-137	ADR		9373	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+ADR-143	ADR		9373	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
 ADR-150	ADR		5555	3	21.3 Handshake
 ADR-152	ADR		3343	4	12.1 Positionnement
 ADR-153	ADR		918	3	3.8 DM-08 : BodyDesc et BodyState
-ADR-156	ADR		9361	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+ADR-156	ADR		9362	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
 ADR-158	ADR		2351	3	5.44 C-53 : Interaction & Sièges
 ADR-159	ADR		785	6	3.4 DM-04 : Mesh et vertex
 ADR-160	ADR		146	30	0.4 Identifiants normatifs
@@ -108,7 +108,7 @@ ADR-212	ADR		2107	16	5.30 C-38 : World Collision Provider
 ADR-213	ADR		2103	40	5.30 C-38 : World Collision Provider
 ADR-214	ADR		2024	43	5.23 C-31 : Physics World
 ADR-215	ADR		3347	11	12.1 Positionnement
-ADR-216	ADR		2064	25	5.26 C-34 : Joints & Constraints
+ADR-216	ADR		2064	26	5.26 C-34 : Joints & Constraints
 ADR-217	ADR		2066	23	5.26 C-34 : Joints & Constraints
 ADR-218	ADR		3342	32	12.1 Positionnement
 ADR-219	ADR		3345	20	12.1 Positionnement
@@ -213,125 +213,125 @@ C-80	C	2626	375	10	5.65 C-80 : Ombres AXION
 C-81	C	2632	375	10	5.66 C-81 : Sonde d'environnement & IBL synthétique
 C-82	C	2638	376	12	5.67 C-82 : Occlusion culling logiciel
 C-83	C	2644	376	10	5.68 C-83 : Effets intégrés (tone mapping, SSR)
-CAP-01	CAP	9329	8621	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-02	CAP	9330	8621	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-03	CAP	9331	8626	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-04	CAP	9332	8634	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-05	CAP	9333	8636	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-06	CAP	9334	9334	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-07	CAP	9335	8079	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-08	CAP	9336	8105	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-09	CAP	9337	9337	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-10	CAP	9338	3825	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-11	CAP	9339	3341	24	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-12	CAP	9340	8638	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-13	CAP	9341	8639	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-14	CAP	9342	2067	26	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-15	CAP	9343	8632	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-16	CAP	9344	8636	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-17	CAP	9345	3127	14	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-18	CAP	9346	8696	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-19	CAP	9347	3342	10	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-20	CAP	9348	8638	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-21	CAP	9349	9349	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-22	CAP	9350	9350	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-23	CAP	9351	8105	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-24	CAP	9352	9352	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-25	CAP	9353	9353	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-26	CAP	9354	9354	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-27	CAP	9355	8707	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-28	CAP	9356	9356	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-29	CAP	9357	9357	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-30	CAP	9358	9358	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-31	CAP	9359	9359	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-32	CAP	9360	8617	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-33	CAP	9361	8637	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-34	CAP	9362	3394	20	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-35	CAP	9363	2101	10	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-36	CAP	9364	8633	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-37	CAP	9365	2026	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-38	CAP	9366	3339	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-39	CAP	9367	2505	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-40	CAP	9368	8623	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-41	CAP	9369	8725	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-42	CAP	9370	3338	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-43	CAP	9371	8620	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-44	CAP	9372	8634	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-45	CAP	9373	8635	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-46	CAP	9374	8623	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-47	CAP	9375	9375	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-48	CAP	9376	8625	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-49	CAP	9377	8625	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-50	CAP	9378	8624	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-51	CAP	9379	8623	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-52	CAP	9380	8695	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-53	CAP	9381	5715	15	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-54	CAP	9382	9382	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-55	CAP	9383	9383	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-56	CAP	9384	2566	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-57	CAP	9385	9385	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-58	CAP	9386	9386	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-59	CAP	9387	9387	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-60	CAP	9388	2351	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-61	CAP	9389	3417	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-62	CAP	9390	9390	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-63	CAP	9391	3128	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-64	CAP	9392	3345	10	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-65	CAP	9393	8150	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-66	CAP	9394	3124	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-67	CAP	9395	8707	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-68	CAP	9396	9396	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-69	CAP	9397	9397	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-70	CAP	9398	9398	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-71	CAP	9399	8150	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-72	CAP	9400	943	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-73	CAP	9401	9401	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-74	CAP	9402	9402	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-75	CAP	9403	8135	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-76	CAP	9404	8644	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-77	CAP	9405	2064	8	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-78	CAP	9406	2066	10	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-79	CAP	9407	3340	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-80	CAP	9408	3848	8	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-81	CAP	9409	3555	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-82	CAP	9410	8719	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-83	CAP	9411	3124	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-84	CAP	9412	6172	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-85	CAP	9413	9413	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-86	CAP	9414	9414	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-87	CAP	9415	8106	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-88	CAP	9416	8701	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-89	CAP	9417	3125	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-90	CAP	9418	3131	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-91	CAP	9419	3129	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-92	CAP	9420	3130	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-93	CAP	9421	3130	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-94	CAP	9422	3130	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-95	CAP	9423	3126	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-96	CAP	9424	3127	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-97	CAP	9425	2107	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-98	CAP	9426	3132	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-99	CAP	9427	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-100	CAP	9428	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-101	CAP	9429	3867	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-102	CAP	9430	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-103	CAP	9431	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-104	CAP	9432	9432	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-105	CAP	9433	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-106	CAP	9434	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-107	CAP	9435	922	8	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-108	CAP	9436	8706	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-109	CAP	9437	8080	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-110	CAP	9438	8080	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-111	CAP	9439	8707	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-112	CAP	9440	2108	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-113	CAP	9441	687	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-114	CAP	9442	6026	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-115	CAP	9443	8150	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-116	CAP	9444	8733	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-117	CAP	9445	687	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-118	CAP	9446	2352	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-119	CAP	9447	3339	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-01	CAP	9330	8621	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-02	CAP	9331	8621	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-03	CAP	9332	8626	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-04	CAP	9333	8634	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-05	CAP	9334	8636	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-06	CAP	9335	9335	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-07	CAP	9336	8079	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-08	CAP	9337	8105	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-09	CAP	9338	9338	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-10	CAP	9339	3825	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-11	CAP	9340	3341	24	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-12	CAP	9341	8638	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-13	CAP	9342	8639	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-14	CAP	9343	2067	26	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-15	CAP	9344	8632	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-16	CAP	9345	8636	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-17	CAP	9346	3127	14	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-18	CAP	9347	8696	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-19	CAP	9348	3342	10	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-20	CAP	9349	8638	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-21	CAP	9350	9350	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-22	CAP	9351	9351	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-23	CAP	9352	8105	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-24	CAP	9353	9353	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-25	CAP	9354	9354	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-26	CAP	9355	9355	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-27	CAP	9356	8707	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-28	CAP	9357	9357	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-29	CAP	9358	9358	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-30	CAP	9359	9359	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-31	CAP	9360	9360	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-32	CAP	9361	8617	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-33	CAP	9362	8637	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-34	CAP	9363	3394	20	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-35	CAP	9364	2101	10	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-36	CAP	9365	8633	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-37	CAP	9366	2026	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-38	CAP	9367	3339	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-39	CAP	9368	2505	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-40	CAP	9369	8623	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-41	CAP	9370	8725	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-42	CAP	9371	3338	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-43	CAP	9372	8620	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-44	CAP	9373	8634	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-45	CAP	9374	8635	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-46	CAP	9375	8623	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-47	CAP	9376	9376	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-48	CAP	9377	8625	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-49	CAP	9378	8625	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-50	CAP	9379	8624	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-51	CAP	9380	8623	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-52	CAP	9381	8695	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-53	CAP	9382	5715	15	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-54	CAP	9383	9383	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-55	CAP	9384	9384	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-56	CAP	9385	2566	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-57	CAP	9386	9386	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-58	CAP	9387	9387	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-59	CAP	9388	9388	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-60	CAP	9389	2351	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-61	CAP	9390	3417	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-62	CAP	9391	9391	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-63	CAP	9392	3128	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-64	CAP	9393	3345	10	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-65	CAP	9394	8150	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-66	CAP	9395	3124	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-67	CAP	9396	8707	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-68	CAP	9397	9397	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-69	CAP	9398	9398	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-70	CAP	9399	9399	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-71	CAP	9400	8150	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-72	CAP	9401	943	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-73	CAP	9402	9402	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-74	CAP	9403	9403	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-75	CAP	9404	8135	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-76	CAP	9405	8644	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-77	CAP	9406	2064	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-78	CAP	9407	2066	11	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-79	CAP	9408	3340	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-80	CAP	9409	3848	8	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-81	CAP	9410	3555	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-82	CAP	9411	8719	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-83	CAP	9412	3124	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-84	CAP	9413	6172	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-85	CAP	9414	9414	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-86	CAP	9415	9415	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-87	CAP	9416	8106	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-88	CAP	9417	8701	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-89	CAP	9418	3125	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-90	CAP	9419	3131	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-91	CAP	9420	3129	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-92	CAP	9421	3130	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-93	CAP	9422	3130	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-94	CAP	9423	3130	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-95	CAP	9424	3126	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-96	CAP	9425	3127	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-97	CAP	9426	2107	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-98	CAP	9427	3132	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-99	CAP	9428	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-100	CAP	9429	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-101	CAP	9430	3867	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-102	CAP	9431	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-103	CAP	9432	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-104	CAP	9433	9433	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-105	CAP	9434	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-106	CAP	9435	8705	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-107	CAP	9436	922	8	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-108	CAP	9437	8706	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-109	CAP	9438	8080	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-110	CAP	9439	8080	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-111	CAP	9440	8707	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-112	CAP	9441	2108	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-113	CAP	9442	687	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-114	CAP	9443	6026	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-115	CAP	9444	8150	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-116	CAP	9445	8733	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-117	CAP	9446	687	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-118	CAP	9447	2352	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-119	CAP	9448	3339	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
 DM-01	DM	690	690	1	3.1 DM-01 : identifiants
 DM-02	DM	709	709	1	3.2 DM-02 : Transform
 DM-03	DM	719	719	1	3.3 DM-03 : Node
@@ -363,7 +363,7 @@ E-2000	E		1443	3	4.9 IF-07 : erreurs et panics
 E-2001	E		705	2	3.1 DM-01 : identifiants
 E-2002	E		1343	4	4.4 IF-02 : mémoire partagée et anneaux de transfert
 E-2003	E		1459	2	4.10 Propriété et durée de vie
-E-2004	E		8824	1	ANNEXE A.1 — Codes d'erreur
+E-2004	E		8825	1	ANNEXE A.1 — Codes d'erreur
 E-2010	E		717	2	3.2 DM-02 : Transform
 E-2020	E		850	2	3.6 DM-06 : Collider
 E-2030	E		923	3	3.8 DM-08 : BodyDesc et BodyState
@@ -387,11 +387,11 @@ E-3040	E		851	1	3.6 DM-06 : Collider
 E-3050	E		943	1	3.9 DM-09 : Assembly
 E-3060	E		957	2	3.10 DM-10 : Skeleton et Animation
 E-4001	E		2416	2	5.50 C-63 : Matériaux & Shaders
-E-4002	E		8840	1	ANNEXE A.1 — Codes d'erreur
+E-4002	E		8841	1	ANNEXE A.1 — Codes d'erreur
 E-5001	E		5592	2	21.4 Paquets
-E-5002	E		8842	1	ANNEXE A.1 — Codes d'erreur
-E-6001	E		8843	1	ANNEXE A.1 — Codes d'erreur
-E-6002	E		8844	1	ANNEXE A.1 — Codes d'erreur
+E-5002	E		8843	1	ANNEXE A.1 — Codes d'erreur
+E-6001	E		8844	1	ANNEXE A.1 — Codes d'erreur
+E-6002	E		8845	1	ANNEXE A.1 — Codes d'erreur
 E-7001	E		1903	2	5.20 C-27 : Definitions data-driven
 E-7002	E		3022	2	9.2 États de node (SM-03)
 E-7003	E		6319	2	23.4 Schéma de Definition (normatif)
@@ -444,25 +444,25 @@ IF-05	IF	1400	1400	1	4.7 IF-05 : cycle de rendu
 IF-06	IF	1422	1422	1	4.8 IF-06 : assets, particules, structure
 IF-07	IF	1441	1441	2	4.9 IF-07 : erreurs et panics
 IF-10	IF		1482	1	5.1 C-01 : Forge Integration
-INV-01	INV	8860	316	7	ANNEXE A.2 — Index des invariants
-INV-02	INV	8861	318	8	ANNEXE A.2 — Index des invariants
-INV-03	INV	8862	319	6	ANNEXE A.2 — Index des invariants
-INV-04	INV	8863	320	7	ANNEXE A.2 — Index des invariants
-INV-05	INV	8864	324	4	ANNEXE A.2 — Index des invariants
-INV-06	INV	8865	326	6	ANNEXE A.2 — Index des invariants
-INV-07	INV	8866	548	6	ANNEXE A.2 — Index des invariants
-INV-08	INV	8867	1238	4	ANNEXE A.2 — Index des invariants
-INV-09	INV	8868	1239	3	ANNEXE A.2 — Index des invariants
-INV-10	INV	8869	1240	9	ANNEXE A.2 — Index des invariants
-INV-11	INV	8870	1241	3	ANNEXE A.2 — Index des invariants
-INV-12	INV	8871	539	6	ANNEXE A.2 — Index des invariants
-INV-13	INV	8872	329	10	ANNEXE A.2 — Index des invariants
+INV-01	INV	8861	316	7	ANNEXE A.2 — Index des invariants
+INV-02	INV	8862	318	8	ANNEXE A.2 — Index des invariants
+INV-03	INV	8863	319	6	ANNEXE A.2 — Index des invariants
+INV-04	INV	8864	320	7	ANNEXE A.2 — Index des invariants
+INV-05	INV	8865	324	4	ANNEXE A.2 — Index des invariants
+INV-06	INV	8866	326	6	ANNEXE A.2 — Index des invariants
+INV-07	INV	8867	548	6	ANNEXE A.2 — Index des invariants
+INV-08	INV	8868	1238	4	ANNEXE A.2 — Index des invariants
+INV-09	INV	8869	1239	3	ANNEXE A.2 — Index des invariants
+INV-10	INV	8870	1240	9	ANNEXE A.2 — Index des invariants
+INV-11	INV	8871	1241	3	ANNEXE A.2 — Index des invariants
+INV-12	INV	8872	539	6	ANNEXE A.2 — Index des invariants
+INV-13	INV	8873	329	10	ANNEXE A.2 — Index des invariants
 INV-14	INV	8554	1244	11	Invariants modifiés
-INV-15	INV	8875	330	8	ANNEXE A.2 — Index des invariants
+INV-15	INV	8876	330	8	ANNEXE A.2 — Index des invariants
 INV-16	INV	8555	1246	8	Invariants modifiés
-INV-17	INV	8878	1247	7	ANNEXE A.2 — Index des invariants
-INV-18	INV	8879	1248	5	ANNEXE A.2 — Index des invariants
-INV-19	INV	8880	1249	9	ANNEXE A.2 — Index des invariants
+INV-17	INV	8879	1247	7	ANNEXE A.2 — Index des invariants
+INV-18	INV	8880	1248	5	ANNEXE A.2 — Index des invariants
+INV-19	INV	8881	1249	9	ANNEXE A.2 — Index des invariants
 P-01	P	316	316	5	1.4 Principes directeurs
 P-02	P	317	317	4	1.4 Principes directeurs
 P-03	P	318	318	1	1.4 Principes directeurs
@@ -1228,8 +1228,8 @@ R-2391	R	7962	7962	1	37.1 Règles
 R-2392	R	7963	7963	1	37.1 Règles
 R-2393	R	7964	7964	1	37.1 Règles
 R-2394	R	7965	7965	9	37.1 Règles
-R-2400	R	9154	9154	1	ANNEXE A.3 — Configuration complète (référence normative)
-R-2410	R	9224	8620	3	ANNEXE A.4 — Sources procédurales (liste fermée V1.1, amendement A9)
+R-2400	R	9155	9155	1	ANNEXE A.3 — Configuration complète (référence normative)
+R-2410	R	9225	8620	3	ANNEXE A.4 — Sources procédurales (liste fermée V1.1, amendement A9)
 S-01	S	7154	7154	1	29.7 Tests de stress et d'endurance
 S-02	S	7155	7155	1	29.7 Tests de stress et d'endurance
 S-03	S	7156	7156	1	29.7 Tests de stress et d'endurance

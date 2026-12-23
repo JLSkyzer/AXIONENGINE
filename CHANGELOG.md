@@ -15,7 +15,7 @@ Definition of Done (PARTIE 37.3).
   joueur, le mob ou la caisse qui se tient dessus ; vingt-sept exemples embarqués (R-1790). Corrigés : une assembly
   `static` d'un seul corps a son emprise réelle et porte sur toute sa longueur (R-702) ; un mob ou un item ne reste plus
   enfoncé dans un plateau qui descend puis s'arrête ; un joueur porté qu'on téléporte reste où on l'envoie. Film
-  `runFilmPorteurs` ; essais à deux processus `prediction.py --bras`, `portage.py --quai` et `--bande`, écrits, pas joués.
+  `runFilmPorteurs` ; essais à deux processus `prediction.py --bras`, `portage.py --quai` et `--bande`, joués, verts (A261).
 - Rails, tranche 6 (ADR-218, amendements A290 à A293, protocole `AXION-37`) : un joueur qui marche dans une rame à
   contre-sens de sa marche ne fait plus amortir la rame entière (FM-22 ne juge plus les proxies) ; la rotation du fil
   passe à 48 bits et rend zéro exactement, le plancher d'une longue rame est au même endroit chez le client et au

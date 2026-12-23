@@ -145,6 +145,8 @@ minecraft {
             // ADR-178, essai du portage (essaiClientPorteur) : son propre monde.
             if (System.getenv('AXION_ESSAI_PORTEUR') == '1') {
                 args '--world', 'essai-porteur'
+                // portage.py --quai, --bande (ADR-216) : le poste qui porte le joueur est un exemple.
+                property 'axion.content.examples', 'true'
             }
             // ADR-162 D9 : /axion dev reload, en développement.
             property 'axion.content.dev_reload', 'true'

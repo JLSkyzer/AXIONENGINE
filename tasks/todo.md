@@ -4811,9 +4811,9 @@ les commits cités sont ceux de `master`.
     · [x] reprise du 2026-12-23 (A260, T-1034) : exemple `loading_dock` (plateforme, portillon, rampe qui portent), emprise
       d'un corps statique seul, entité enfoncée à l'arrêt d'une descente, joueur porté téléporté ; mutations (26 sur 26),
       coûts au calme, film : voir la précision du 2026-12-23 d'ADR-216
-    · [ ] reste : essais à deux processus écrits, pas joués : accepter l'EULA dans `.runs/server/eula.txt`, puis par le lanceur
-      `prediction.py --bras --reglage 100:20`, `prediction.py --couplage`, `portage.py --quai`, `--bande` et sans option ;
-      `animations.<nom>.drives_joint` (R-932) non exécuté ; véhicule prédit à racine fixe (grue à pied) absent ;
+    · [x] essais à deux processus joués le 2026-12-23 (A261), cinq verts : `prediction.py --bras`, `--couplage`, `portage.py`
+      `--quai`, `--bande` et sans option
+    · [ ] reste : `animations.<nom>.drives_joint` (R-932) non exécuté ; véhicule prédit à racine fixe (grue à pied) absent ;
       « le proxy ne suit que son point d'appui » attend la validation de Killian ; l'élan d'un saut et la marche à contresens
       non joués en jeu ; T-950 à T-953 (porte déformée, grippée, arrachée) attendent M6 et M7
   - [ ] 10. chenilles et charge portée (CAP-61, CAP-34)
