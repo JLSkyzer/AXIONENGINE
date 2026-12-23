@@ -4786,7 +4786,8 @@ les commits cités sont ceux de `master`.
       sans film, overlay ni mesure ; valeurs par défaut de départ non mesurées
     · tranche 8 (larguer et lancer : A188, R-1009, T-1033, opcode 75, ABI 74, état 15) livrée le 2026-12-23, sans film ni essai
       à deux clients ; marge, ticks dégagés et durée de départ non mesurés
-    · [ ] reste : 9 clôture et guide des véhicules volants ; les films du Cessna 172, du F-15E et du MH-6
+    · tranche 9 (clôture : vols d'essai, coûts mesurés, grille D7, guide §13, mutations) livrée le 2026-12-23
+    · [ ] reste : les films de l'avion léger, de l'avion de 20 t et de l'hélicoptère léger (en cours) ; non faits : film de décrochage, dirigeable d'exemple, overlay `forces`, `aero` hors véhicule (D4), manette analogique et trim au clavier (manque au moteur)
     · [ ] non faits : les films des tranches 1 et 2 ; aucun essai à client
   - [x] 8. deux-roues (CAP-19) — clos le 2026-12-17, avec un défaut ouvert
     · [ADR-215](../docs/decisions/ADR-215.md), quatre tranches et grille D7 (`645807c0`, `b977b995`, `6db09de6`) ; forces

@@ -5,10 +5,10 @@ surfaces** — a wing, a tailplane, a fin — and thrust. At every moment and at
 computes what the air does to it. This page explains how to declare them (schema 18,
 [ADR-214](../../decisions/ADR-214.md)).
 
-!!! info "What is coming"
-    This page grows with the air work: the example airship,
-    engine temperature, wakes, dropping loads. Recommended speeds depending on terrain loading will only be written
-    here once **measured in flight**: none is given yet.
+!!! info "What this page does not say yet"
+    The example airship does not exist yet (the hot-air balloon does, section 8). Recommended speeds depending on terrain
+    loading are only written where they were **measured in flight** (section 14): the other cases are said to be not
+    measured.
 
 ## 1. A lifting surface
 
@@ -280,7 +280,7 @@ definition and model (`tools/assets/exemple_helicoptere.py`) are in the reposito
     through `thruster.<n>.ratio`. The rotor and its commands are not saved (the cyclic is re-read from its source).
 
 
-## 10. Heat and intake
+## 11. Heat and intake
 
 An engine or thruster that works heats up, and a hot engine no longer gives what it gave. The `thermal` block (schema 18)
 goes on `powertrain.engine` and on any thruster:
@@ -332,7 +332,7 @@ predicted: these are Minecraft entities, which only the server moves.
     is measured here.
 
 
-## 11. The wake
+## 12. The wake
 
 A vehicle that drags leaves a **wake** behind it: a cylinder along its velocity relative to the air, where another vehicle's
 drag drops. You declare nothing for slipstreaming to work — any vehicle with `aero.drag_coefficient` and
@@ -360,7 +360,7 @@ dashboard reads**: `body.wake`, from 0 (out of any wake) to 1.
     No film of the wake. In a client's predicted world a neighbouring vehicle is only a proxy: its wake is not replayed there
     (the predicting client only sees it from the server). No reduction figure is measured in flight.
 
-## 12. Dropping and launching
+## 13. Dropping and launching
 
 A load you drop, a craft you launch, **keep their carrier's velocity**: the carrier's velocity at the attachment point,
 `v + ω × r` — a banking aircraft releases its bomb with its rotation too. The engine only removes the joint; each body
@@ -387,3 +387,50 @@ api.assemblies().spawn(level, missile, worldPoint, rotation,
 
 !!! note "Not yet"
     No film of the drop, no two-client test. The starting margin, ticks and duration have not been measured.
+
+## 14. What test flights showed
+
+Three craft flew in game, from an autopilot that presses a player's controls — in a GameTest, on the development server,
+in a flat world — built from **models the repository does not ship** (licence not verified): a light propeller plane, a
+two-engine jet fighter, a light helicopter. Their definitions use only the fields of this guide, with no code specific to a
+craft; only the numbers change. These are the figures of **those flights**, not the limits of those craft.
+
+| Test craft | What the flight gave |
+|---|---|
+| Light plane: 1,100 kg, 2,800 N propeller, two half-wings of 16.2 m² in all | takes off at 33 m/s after a 545-block roll; climbs to 26 m, 39 m/s at most; turns (24° of roll at most), returns, lands and stops: 82 s |
+| Fighter: 20,000 kg, two 79 kN engines, 56 m² of wing | takes off at 105 m/s after 1,430 blocks (a long take-off: that is the test definition, to be retouched — it has no flaps); climbs to 58 m, 119 m/s at most, 23° of roll at most; lands and rolls about 1,400 blocks before stopping |
+| Light helicopter: 17 kN main rotor, tail rotor, pedals | lifts off at the collective (0.63 of the thrust for a hover), climbs to 17 m at most, hovers near 12 m, moves forward at 21 m/s tilting its rotor 12°, brakes, descends and lands |
+
+**What had to be tuned, and what you will meet**:
+
+- **Control direction**: on a plane with its nose toward −Z, left aileron `+1` and right `−1`, elevator `−1`, fin `−1`
+  (see section 3); a reversed sign turns the craft over at the first stick input.
+- **The stick**: on a keyboard, a command is −1, 0 or 1. A craft with a powerful control surface then swings around the wanted
+  attitude; a pilot who doses it (a gamepad, or a key held one tick in two, the modulation the films' autopilot does) holds it.
+  It is not an engine defect: tune the control power (`effectiveness`, `max_deflection`), as the example plane does.
+- **The centre of mass**: `physics.center_of_mass` sets the ground attitude and the pitch stability; foils and nodes sit in
+  the model's frame.
+- **The helicopter**: a rotor's collective reads `vehicle.throttle` (or a source); on a keyboard `W` is 0 or 1, there is no
+  lever that holds 0.63. The autopilot gets it by modulating the key; a keyboard player holds a hover with taps, or your
+  definition gives the rotor a command that keeps its level (a variable your keys raise and lower).
+
+**The top speed this guide can recommend.** Terrain loading bounds a craft's speed, whatever its shape;
+[FLIGHT.md](../FLIGHT.en.md) gives the measurement. Three cases, said as they are:
+
+| Case | Advised speed | Measurement conditions |
+|---|---|---|
+| Without a world-optimisation mod | **80 m/s (288 km/h)** on fresh terrain | measured in flight on 2026-12-17 (`MesureVol`, dedicated server, fresh Overworld, Ryzen 7 5800X, view distance 10, test vehicle simulated at held speed, simulated player at the wheel); up to 120 m/s the craft loses a few percent of its distance in short stops; at 160 m/s, a tenth to a third |
+| With named optimisation mods (C2ME and its ports) | **not measured** | none was installed for a flight measurement |
+| With Killian's generation mod | **not measured** | it is not out |
+
+The test fighter reaches 119 m/s: it exceeds the advised speed of the first case. Its test flights play in a flat world,
+where the test loads the terrain ahead of the craft itself: **they do not measure** terrain loading, and do not apply to it.
+Still not measured (FLIGHT.md): a real client, another machine, a view distance of 12, several vehicles, already generated
+terrain.
+
+**What it costs** (measured, `cargo run --release -p ax-physics --example charge_air`, development mini PC, two runs on
+2026-12-23, other programs may have been running: nothing isolates the cores). A convoy of vehicles each a two-metre cube,
+with no wheel or engine, 30 s of steps at 60 Hz (the physics step alone, no Java): for **100 vehicles**, 0.11 ms per step
+with no surface or wake; 0.19 ms with six lifting surfaces per vehicle (about 0.8 µs more per vehicle, 0.13 µs per
+surface); 0.13 ms with a wake per vehicle; 0.21 ms with both. **Not** measured: the Java cost of a surface (reading
+sources, sending), that of rotors, envelopes and intake (an entity query of the world per tick), environment zones.

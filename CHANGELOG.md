@@ -10,6 +10,12 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Clôture du chantier de l'air (ADR-214, tranche 9, CAP-17, CAP-63, CAP-83, CAP-89 à CAP-93, CAP-95, CAP-96, CAP-98) : vols
+  d'essai d'un avion léger, d'un avion de 20 t et d'un hélicoptère léger, qui décollent, volent et se posent ; coûts
+  mesurés par l'exemple `charge_air` (six surfaces, sillage) ; grille D7 relevée axe par axe ; guide « Faire voler un
+  engin » §14 « Ce que des vols d'essai ont montré » (FR et EN) ; phrases anglaises de `Launch`, `Release` et
+  `ThrusterIngestListener` dans la référence de l'API. L'exemple `axion:example/helicopter` porte à vingt-six les
+  exemples embarqués (R-1790, `validateJar`).
 - `world.trajectory.pending_per_dimension` (16 par défaut, mesuré) borne les chunks de la trajectoire demandés et pas
   encore là, les plus proches gardés (ADR-212, amendement A184) : Minecraft génère au même rang tout ce qui est demandé au
   même niveau de ticket. Mesuré sur le mini PC, un véhicule lancé d'un coup à 40 m/s vers un terrain jamais généré ne

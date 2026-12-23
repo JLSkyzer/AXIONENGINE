@@ -225,6 +225,7 @@ The objects in the world: create, read, act, listen.
 | `JointResult` | enum | `@Experimental` | What became of a request on a joint: the command is held, or the request is refused and changes nothing. |
 | `JointView` | record | `@Experimental` | A joint of an assembly at one instant (CAP-77): its name, type, position and speed. |
 | `Joints` | interface | `@Experimental` | The joints of an assembly and the command of their motors (CAP-77): drive holds a command until release. |
+| `Launch` | record | `@Experimental` | How an assembly is spawned off a carrier: from a point of it, at its velocity there, plus an added velocity. |
 | `Loads` | interface | `@Experimental` | The loads an assembly carries (CAP-34): what the game holds other than as a body, such as the earth in a bucket or an inventory, and that must weigh. |
 | `Modifier` | record | `@Experimental` | A modifier: what one cause does to a parameter of one instance. |
 | `Nodes` | interface | `@Experimental` | The state of an assembly's nodes, by their name in the model. |
@@ -235,6 +236,7 @@ The objects in the world: create, read, act, listen.
 | `SeatResult` | record | `@Experimental` | What became of a request to seat an entity. |
 | `Socket` | interface | `@Experimental` | The place in the world of a socket a definition declares. |
 | `SyncedDataListener` | interface | `@Experimental` | Told, on the client, of a mod's data the server sends. |
+| `ThrusterIngestListener` | interface | `@Experimental` | Sees a thruster take an item or an entity into its intake, and may refuse it. |
 | `Transform` | record | `@Stable` | Position, orientation and scale of an assembly or of a node in the world. |
 | `Variables` | interface | `@Experimental` | The content variables of one assembly, as its definition declares them. |
 
@@ -270,6 +272,7 @@ Attachments.
 | `AttachResult` | record | `@Experimental` | What became of a request to attach. |
 | `AttachmentListener` | interface | `@Experimental` | Follows the attachments of the server, and may refuse them. |
 | `Attachments` | interface | `@Experimental` | The attachments of an assembly: those of its sockets. |
+| `Release` | record | `@Experimental` | How a detached attachment is let go: with or without collision against its carrier until they are clear. |
 
 ### `dev.axion.api.physics`
 

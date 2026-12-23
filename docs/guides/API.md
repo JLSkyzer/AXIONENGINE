@@ -224,6 +224,7 @@ Les objets en jeu : créer, lire, agir, écouter.
 | `JointResult` | enum | `@Experimental` | Ce qu'est devenue une demande sur un joint (`Joints#drive`, `Joints#release`). |
 | `JointView` | record | `@Experimental` | Un joint d'une assembly à un instant. |
 | `Joints` | interface | `@Experimental` | Les joints d'une assembly et la commande de leurs moteurs. |
+| `Launch` | record | `@Experimental` | Comment une assembly naît depuis un porteur : elle apparaît à la vitesse de son porteur en un point, plus une vitesse de départ, avec ou sans collision écartée le temps de s'en dégager. |
 | `Loads` | interface | `@Experimental` | Les charges portées d'une assembly : ce que le jeu représente autrement que par un corps — la terre d'un godet, le contenu d'une benne, un inventaire — et qui doit peser. |
 | `Modifier` | record | `@Experimental` | Un modificateur : ce qu'une cause fait à un paramètre d'une instance. |
 | `Nodes` | interface | `@Experimental` | L'état des nodes d'une assembly, par leur nom dans le modèle : ce que les actions d'interaction font, un mod le fait ici, avec les mêmes bornes, la même sauvegarde (`axion:nodes`) et la même réplication aux joueurs. |
@@ -234,6 +235,7 @@ Les objets en jeu : créer, lire, agir, écouter.
 | `SeatResult` | record | `@Experimental` | Ce qu'est devenue une demande d'asseoir une entité à un siège (`Assembly#seat`). |
 | `Socket` | interface | `@Experimental` | La place dans le monde d'un socket qu'une definition déclare : où attacher, dessiner ou faire partir quelque chose. |
 | `SyncedDataListener` | interface | `@Experimental` | Prévenu, chez le client, des données d'un mod que le serveur lui envoie. |
+| `ThrusterIngestListener` | interface | `@Experimental` | Suit, au serveur, ce que l'aspiration d'un propulseur avale : une entité ou un item que le cône d'`intake` a tiré jusqu'au disque d'entrée. |
 | `Transform` | record | `@Stable` | Position, orientation et échelle d'une assembly ou d'un node dans le monde. |
 | `Variables` | interface | `@Experimental` | Les variables de contenu d'une assembly : celles que sa definition déclare, par instance, que les commandes liées des sièges, les interactions et l'API écrivent, et qu'une piste procédurale lit comme `var.<nom>`. |
 
@@ -269,6 +271,7 @@ Les attaches.
 | `AttachResult` | record | `@Experimental` | Ce qu'est devenue une demande d'attache. |
 | `AttachmentListener` | interface | `@Experimental` | Suit les attaches du serveur, et peut en refuser. |
 | `Attachments` | interface | `@Experimental` | Les attaches d'une assembly : celles de ses sockets, qu'elle soit d'un côté ou de l'autre. |
+| `Release` | record | `@Experimental` | Comment une charge quitte son porteur : ce que `Attachments#detach(String, Release)` et `Launch` ajoutent au simple fait de défaire une attache. |
 
 ### `dev.axion.api.physics`
 

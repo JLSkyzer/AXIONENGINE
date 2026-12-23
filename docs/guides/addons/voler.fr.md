@@ -5,10 +5,10 @@ Un avion, un planeur, un hydroptère : AXION n'a pas de « système avion ». To
 au point de chaque surface, ce que l'air lui fait. Cette page explique comment les déclarer (schéma 18,
 [ADR-214](../../decisions/ADR-214.md)).
 
-!!! info "Ce qui viendra"
-    Cette page grandit avec le chantier de l'air : le dirigeable
-    d'exemple, la température d'un moteur, le sillage, le largage. Les vitesses conseillées selon le chargement
-    du terrain n'y seront écrites qu'une fois **mesurées en vol** : aucune n'est encore donnée.
+!!! info "Ce que cette page ne dit pas encore"
+    Le dirigeable d'exemple n'existe pas encore (la montgolfière, oui, section 8). Les vitesses conseillées selon le
+    chargement du terrain ne sont écrites que là où elles ont été **mesurées en vol** (section 14) : les autres cas y sont
+    dits non mesurés.
 
 ## 1. Une surface portante
 
@@ -282,7 +282,7 @@ dépôt.
     par `thruster.<n>.ratio`. Le rotor et ses commandes ne sont pas sauvegardés (le cyclique se relit à sa source).
 
 
-## 10. La chaleur et l'aspiration
+## 11. La chaleur et l'aspiration
 
 Un moteur ou un propulseur qui travaille chauffe, et un moteur chaud ne rend plus ce qu'il rendait. Le bloc `thermal`
 (schéma 18) se pose sur `powertrain.engine` et sur n'importe quel propulseur :
@@ -334,7 +334,7 @@ sont des entités de Minecraft, que seul le serveur déplace.
     sont à régler en jeu, aucun n'est mesuré ici.
 
 
-## 11. Le sillage
+## 12. Le sillage
 
 Un véhicule qui traîne laisse derrière lui un **sillage** : un cylindre le long de sa vitesse relative à l'air, où la
 traînée d'un autre véhicule baisse. Tu n'as rien à déclarer pour que la course à la file marche — tout véhicule qui a
@@ -362,7 +362,7 @@ il n'en laisse pas. **Ce que ton tableau de bord lit** : `body.wake`, de 0 (hors
     Pas de film du sillage. Dans le monde prédit d'un client, un véhicule voisin n'est qu'un proxy : son sillage n'y est pas
     rejoué (le client qui prédit ne le voit qu'au serveur). Aucun chiffre de réduction n'est mesuré en vol.
 
-## 12. Larguer et lancer
+## 13. Larguer et lancer
 
 Une charge qu'on largue, un engin qu'on lance, **gardent la vitesse de leur porteur** : celle du porteur au point de
 l'attache, `v + ω × r` — un avion qui vire lâche sa bombe avec sa vitesse de rotation aussi. Le moteur ne défait que le
@@ -390,3 +390,53 @@ api.assemblies().spawn(level, missile, pointMonde, rotation,
 
 !!! note "Pas encore"
     Pas de film du largage, aucun essai à deux clients. La marge, les ticks et la durée de départ n'ont pas été mesurés.
+
+## 14. Ce que des vols d'essai ont montré
+
+Trois engins ont volé en jeu, d'un pilote automatique qui presse les commandes d'un joueur — au GameTest, sur le serveur de
+développement, en monde plat — à partir de **modèles que le dépôt ne livre pas** (licence non vérifiée) : un avion léger
+à hélice, un chasseur à deux réacteurs, un hélicoptère léger. Leurs definitions n'emploient que les champs de ce guide, sans
+code propre à un engin ; seuls les nombres changent. Ce sont les chiffres de **ces vols**, pas les limites de ces engins.
+
+| Engin d'essai | Ce que le vol a donné |
+|---|---|
+| Avion léger : 1 100 kg, hélice de 2 800 N, deux demi-ailes de 16,2 m² au total | décolle à 33 m/s après 545 blocs de roulage ; monte à 26 m, 39 m/s au plus ; vire (24° de roulis au plus), revient, se pose et s'arrête : 82 s |
+| Chasseur : 20 000 kg, deux réacteurs de 79 kN, 56 m² d'ailes | décolle à 105 m/s après 1 430 blocs (un décollage long : c'est la definition d'essai, à retoucher — pas de volets dessus) ; monte à 58 m, 119 m/s au plus, 23° de roulis au plus ; se pose et roule environ 1 400 blocs avant de s'arrêter |
+| Hélicoptère léger : rotor principal de 17 kN, anticouple, pédales | décolle au collectif (0,63 de la poussée en stationnaire), monte à 17 m au plus, stationne vers 12 m, avance à 21 m/s en penchant son rotor de 12°, freine, descend et se pose |
+
+**Ce qu'il a fallu régler, et que tu retrouveras** :
+
+- **Le sens des gouvernes** : sur un avion au nez vers −Z, ailerons gauche `+1` et droit `−1`, profondeur `−1`, dérive `−1`
+  (voir section 3) ; un signe inversé retourne l'engin au premier coup de manche.
+- **Le manche** : au clavier, une commande vaut −1, 0 ou 1. Un avion dont la gouverne est puissante oscille alors autour de
+  l'assiette voulue ; un pilote qui dose (une manette, ou une touche tenue un tick sur deux, modulation que fait le pilote
+  automatique des films) la tient. Ce n'est pas un défaut du moteur : c'est la puissance de la gouverne
+  (`effectiveness`, `max_deflection`) qu'on règle, comme l'avion d'exemple.
+- **Le centre de masse** : `physics.center_of_mass` règle l'assiette au sol et la stabilité en tangage ; les foils et les
+  nodes sont posés au repère du modèle.
+- **L'hélicoptère** : le collectif d'un rotor se lit de `vehicle.throttle` (ou d'une source) ; au clavier, `W` vaut 0 ou 1,
+  il n'y a pas de levier qui tienne 0,63. Le pilote automatique l'obtient en modulant la touche ; un joueur au clavier
+  tient un stationnaire par à-coups, ou bien ta definition donne au rotor une commande qui garde son niveau (une variable
+  que tes touches montent et baissent).
+
+**La vitesse maximale que ce guide peut recommander.** Le chargement du terrain borne la vitesse d'un engin, quelle que soit
+sa forme ; [FLIGHT.md](../FLIGHT.md) donne la mesure. Trois cas, dits tels qu'ils sont :
+
+| Cas | Vitesse conseillée | Conditions de la mesure |
+|---|---|---|
+| Sans mod d'optimisation du monde | **80 m/s (288 km/h)** en terrain neuf | mesurée en vol le 2026-12-17 (`MesureVol`, serveur dédié, Overworld neuf, Ryzen 7 5800X, distance d'affichage 10, véhicule d'essai simulé à vitesse tenue, joueur simulé au volant) ; jusqu'à 120 m/s, l'engin perd quelques pour cent de sa distance en arrêts brefs ; à 160 m/s, un dixième à un tiers |
+| Avec des mods d'optimisation nommés (C2ME et ses portages) | **non mesuré** | aucun n'a été installé pour une mesure de vol |
+| Avec le mod de génération de Killian | **non mesuré** | il n'est pas sorti |
+
+Le chasseur d'essai atteint 119 m/s : il dépasse donc la vitesse conseillée du premier cas. Ses vols d'essai se jouent en
+monde plat, où le test charge lui-même le terrain devant l'engin : **ils ne mesurent pas** le chargement du terrain, et ne
+valent pas pour lui. Restent non mesurés (FLIGHT.md) : un vrai client, une autre machine, une distance d'affichage de 12,
+plusieurs véhicules, le terrain déjà généré.
+
+**Ce que ça coûte** (mesuré, `cargo run --release -p ax-physics --example charge_air`, mini PC de développement, deux
+exécutions le 2026-12-23, d'autres programmes pouvant tourner : rien n'isole les cœurs). Un convoi de véhicules d'un cube
+de deux mètres, sans roue ni moteur, 30 s de pas à 60 Hz (le pas physique seul, sans Java) : pour **100 véhicules**, 0,11 ms
+par pas sans surface ni sillage ; 0,19 ms avec six surfaces à incidence par véhicule (environ 0,8 µs de plus par véhicule,
+soit 0,13 µs par surface) ; 0,13 ms avec un sillage par véhicule ; 0,21 ms avec les deux. Ne sont **pas** mesurés : le coût
+Java d'une surface (lecture des sources, envoi), celui des rotors, des enveloppes et de l'aspiration (un examen d'entités du
+monde par tick), des zones d'environnement.
