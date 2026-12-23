@@ -29,7 +29,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Le film des ballasts et du siège étanche (ADR-213, tranche 4) : le joueur monte dans le sous-marin d'exemple
  * {@code axion:example/submarine} ; ses deux ballasts se remplissent et il plonge, l'avant d'abord ; ils s'équilibrent et
- * il avance sous l'eau, son hélice menée par le moteur électrique ; ils se vident et il remonte. La caméra le suit de côté,
+ * il avance sous l'eau, son hélice menée par le moteur électrique ; ses barres de plongée le font cabrer puis piquer et
+ * son gouvernail le fait virer à droite puis à gauche (tranche 6) ; ils se vident et il remonte. La caméra le suit de côté,
  * depuis une galerie sèche derrière une vitre : la profondeur, le niveau des ballasts et l'air du pilote s'affichent. Le
  * film se juge sur la plongée (quatre blocs au moins), la remontée et l'air du pilote, jamais épuisé, écrit
  * {@code termine.json} et s'arrête. Inerte sans {@code -Daxion.film=sous_marin} ; le lancement Gradle
@@ -63,7 +64,7 @@ public final class FilmDuSousMarin {
     private enum Phase { TITRE, CREATION, MONDE, DECOR, POSE, TOURNAGE, FIN }
 
     private enum Etape {
-        POSE(6.0), PLONGE(20.0), AVANCE(12.0), REMONTE(22.0);
+        POSE(6.0), PLONGE(20.0), AVANCE(10.0), BARRES(16.0), GOUVERNAIL(12.0), REMONTE(22.0);
 
         final double duree;
 
@@ -94,12 +95,21 @@ public final class FilmDuSousMarin {
     private static volatile double ballastAvant;
     private static volatile double ballastArriere;
     private static volatile double poussee;
+    private static volatile double vitesse;
+    private static volatile double barre;
 
     private static double profondeurDepart = Double.NaN;
     private static double profondeurMax;
     private static double profondeurFin = Double.NaN;
     private static int airMin = Integer.MAX_VALUE;
     private static int imagesSousLEau;
+
+    /** Les barres de plongée et le gouvernail (ADR-213, tranche 6) : l'assiette atteinte et le cap tourné, relevés au rendu. */
+    private static double assietteMax = -90.0;
+    private static double assietteMin = 90.0;
+    private static double capCumule;
+    private static double capPrecedent = Double.NaN;
+    private static double assiette;
 
     private FilmDuSousMarin() {}
 
@@ -173,6 +183,8 @@ public final class FilmDuSousMarin {
             ballastAvant = api.source("ballast.avant.level");
             ballastArriere = api.source("ballast.arriere.level");
             poussee = api.source("thruster.helice.thrust");
+            vitesse = api.source("body.linear_speed");
+            barre = Math.toDegrees(api.source("surface.barre_babord.deflection"));
         }
     }
 
@@ -186,6 +198,16 @@ public final class FilmDuSousMarin {
                 : sousMarin.getPosition(minecraft.getFrameTime()).add(0.0, 0.9, 0.0);
         double hauteur = Math.max(FOND + 1.6, Math.min(cible.y + 0.8, SOL - 0.6));
         Vec3 oeil = new Vec3(VITRE + 4.0, hauteur, cible.z + 2.0);
+        if ((etape == Etape.BARRES || etape == Etape.GOUVERNAIL) && sousMarin instanceof AxionEntity axion) {
+            // Les barres et le gouvernail : la caméra passe dans l'eau, derrière et à côté, sans la vitre entre eux.
+            org.joml.Vector3f cap = axion.renderPose(minecraft.getFrameTime()).rotation()
+                    .transform(new org.joml.Vector3f(0f, 0f, -1f));
+            Vec3 devant = new Vec3(cap.x, 0.0, cap.z).normalize();
+            Vec3 droite = new Vec3(-devant.z, 0.0, devant.x);
+            cible = cible.add(devant.scale(1.2));
+            oeil = cible.subtract(devant.scale(4.2)).add(droite.scale(-3.2)).add(0.0, 0.9, 0.0);
+            oeil = new Vec3(Math.max(-11.0, Math.min(oeil.x, 4.0)), Math.max(FOND + 0.8, oeil.y), oeil.z);
+        }
         minecraft.options.fov().set(70);
         double pieds = oeil.y - camera.getEyeHeight();
         camera.setPos(oeil.x, pieds, oeil.z);
@@ -260,7 +282,7 @@ public final class FilmDuSousMarin {
                 camera = new ArmorStand(EntityType.ARMOR_STAND, minecraft.level);
                 camera.setInvisible(true);
                 minecraft.setCameraEntity(camera);
-                tournage = new Tournage(dossier(minecraft).resolve("images"), "AXION ENGINE, ADR-213 tranche 4");
+                tournage = new Tournage(dossier(minecraft).resolve("images"), "AXION ENGINE, ADR-213 tranches 4 et 6");
                 debutEtape = 0.0;
                 passer(Phase.TOURNAGE);
             }
@@ -361,12 +383,32 @@ public final class FilmDuSousMarin {
             airMin = Math.min(airMin, minecraft.player.getAirSupply());
             imagesSousLEau++;
         }
-        minecraft.options.keyUp.setDown(aBord && etape == Etape.AVANCE);
+        boolean enRoute = aBord && (etape == Etape.AVANCE || etape == Etape.BARRES || etape == Etape.GOUVERNAIL);
+        minecraft.options.keyUp.setDown(enRoute);
+        // Tangage : cabrer un temps, rendre la main, piquer un temps ; direction : à gauche, puis à droite.
+        dev.axion.forge.client.VehicleKeys.PITCH_UP.setDown(aBord && etape == Etape.BARRES && dansEtape < 5.0);
+        dev.axion.forge.client.VehicleKeys.PITCH_DOWN.setDown(aBord && etape == Etape.BARRES && dansEtape > 8.0
+                && dansEtape < 13.0);
+        minecraft.options.keyLeft.setDown(aBord && etape == Etape.GOUVERNAIL && dansEtape < 5.0);
+        minecraft.options.keyRight.setDown(aBord && etape == Etape.GOUVERNAIL && dansEtape > 6.0 && dansEtape < 11.0);
+        if (aBord && sousMarin instanceof AxionEntity axion) {
+            org.joml.Vector3f cap = axion.renderPose(minecraft.getFrameTime()).rotation()
+                    .transform(new org.joml.Vector3f(0f, 0f, -1f));
+            assiette = Math.toDegrees(Math.asin(Math.max(-1.0, Math.min(1.0, cap.y))));
+            if (etape == Etape.BARRES || etape == Etape.GOUVERNAIL) {
+                assietteMax = Math.max(assietteMax, assiette);
+                assietteMin = Math.min(assietteMin, assiette);
+            }
+            double lacet = Math.toDegrees(Math.atan2(cap.x, -cap.z));
+            if (etape == Etape.GOUVERNAIL && !Double.isNaN(capPrecedent)) {
+                capCumule += Math.abs(Math.IEEEremainder(lacet - capPrecedent, 360.0));
+            }
+            capPrecedent = lacet;
+        }
         if (tournage.imageAttendue()) {
             tournage.capturer(minecraft.getMainRenderTarget(), legende(), String.format(Locale.ROOT,
-                    "profondeur %.1f m   ·   ballasts %.0f %% / %.0f %%   ·   hélice %.0f N   ·   air du pilote %d/%d",
-                    profondeur, 100.0 * ballastAvant, 100.0 * ballastArriere, poussee,
-                    minecraft.player.getAirSupply(), minecraft.player.getMaxAirSupply()),
+                    "profondeur %.1f m   ·   %.1f m/s   ·   ballasts %.0f %% / %.0f %%   ·   hélice %.0f N   ·   barre %+.0f°   ·   assiette %+.0f°",
+                    profondeur, vitesse, 100.0 * ballastAvant, 100.0 * ballastArriere, poussee, barre, assiette),
                     String.format(Locale.ROOT, "%.1f s", secondes));
         }
         if (dansEtape >= etape.duree) {
@@ -374,6 +416,8 @@ public final class FilmDuSousMarin {
                     String.format(Locale.ROOT, "%.1f", secondes), aBord, String.format(Locale.ROOT, "%.2f", profondeur));
             if (etape == Etape.REMONTE) {
                 minecraft.options.keyUp.setDown(false);
+                minecraft.options.keyLeft.setDown(false);
+                minecraft.options.keyRight.setDown(false);
                 profondeurFin = profondeur;
                 terminer(minecraft, tournage.echec() != null ? tournage.echec() : jugement());
                 return;
@@ -395,6 +439,8 @@ public final class FilmDuSousMarin {
             case POSE -> "Le sous-marin d'exemple flotte, ballasts vides ; le pilote monte au siège étanche";
             case PLONGE -> "Les ballasts se remplissent, l'avant plus que l'arrière : il plonge, le nez en bas";
             case AVANCE -> "Ballasts équilibrés, il tient entre deux eaux ; le moteur électrique mène l'hélice";
+            case BARRES -> "Les barres de plongée portent dans l'eau : cabrer, il lève le nez ; piquer, il le baisse";
+            case GOUVERNAIL -> "Le gouvernail porte dans l'eau, avec le propulseur de lacet : à gauche, puis à droite, il vire";
             case REMONTE -> "Les ballasts se vident : il remonte ; sous l'eau, le pilote n'a jamais manqué d'air";
         };
     }
@@ -414,6 +460,10 @@ public final class FilmDuSousMarin {
         if (imagesSousLEau == 0 || airMin < 280) {
             return "air du pilote : " + airMin + " au plus bas, " + imagesSousLEau + " images sous l'eau";
         }
+        if (assietteMax - assietteMin < 3.0 || capCumule < 5.0) {
+            return String.format(Locale.ROOT, "assiette de %.1f° à %.1f°, cap tourné de %.1f°", assietteMin, assietteMax,
+                    capCumule);
+        }
         return null;
     }
 
@@ -429,10 +479,12 @@ public final class FilmDuSousMarin {
         }
         String bilan = String.format(Locale.ROOT, "{\"images\": %d, \"uniques\": %d, \"echec\": %s,"
                         + " \"profondeur_depart\": %.3f, \"profondeur_max\": %.3f, \"profondeur_fin\": %.3f,"
-                        + " \"air_min\": %d, \"images_sous_l_eau\": %d}%n",
+                        + " \"air_min\": %d, \"images_sous_l_eau\": %d, \"assiette_min\": %.2f,"
+                        + " \"assiette_max\": %.2f, \"cap_tourne\": %.2f}%n",
                 tournage == null ? 0 : tournage.images(), tournage == null ? 0 : tournage.uniques(),
                 faute == null ? "null" : "\"" + faute.replace('"', '\'') + "\"", profondeurDepart, profondeurMax,
-                profondeurFin, airMin == Integer.MAX_VALUE ? -1 : airMin, imagesSousLEau);
+                profondeurFin, airMin == Integer.MAX_VALUE ? -1 : airMin, imagesSousLEau, assietteMin, assietteMax,
+                capCumule);
         try {
             Files.createDirectories(dossier(minecraft));
             Files.writeString(dossier(minecraft).resolve("termine.json"), bilan, StandardCharsets.UTF_8);

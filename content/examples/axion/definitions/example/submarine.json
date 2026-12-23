@@ -117,7 +117,7 @@
       "vertical": 9.0,
       "forward": 0.6
     },
-    "damping": 0.4,
+    "damping": 0.1,
     "ballasts": [
       {
         "name": "avant",
@@ -154,7 +154,7 @@
       {
         "name": "barre_babord",
         "node": "barre_babord",
-        "area": 0.5,
+        "area": 0.8,
         "foil": {
           "cl_alpha": 3.5,
           "stall_angle": 14.0,
@@ -172,7 +172,7 @@
       {
         "name": "barre_tribord",
         "node": "barre_tribord",
-        "area": 0.5,
+        "area": 0.8,
         "foil": {
           "cl_alpha": 3.5,
           "stall_angle": 14.0,

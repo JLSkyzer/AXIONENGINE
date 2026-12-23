@@ -29,7 +29,8 @@ import org.slf4j.LoggerFactory;
  * Le film de l'hélice et du masque d'eau (ADR-213, tranche 3) : le joueur monte dans le canot d'exemple
  * {@code axion:example/canoe} au clic (côté serveur, comme un GameTest), pousse l'accélérateur, vire, puis freine. La
  * caméra le suit de derrière et d'en haut : l'intérieur de la coque reste sec, l'eau ne le traverse pas. Le film se juge
- * sur le parcours (au moins six blocs vers l'avant) et la poussée relevée, écrit {@code termine.json} et s'arrête. Inerte
+ * sur le parcours (au moins six blocs vers l'avant), la poussée relevée et le cap tourné (dix degrés au moins), écrit
+ * {@code termine.json} et s'arrête. Inerte
  * sans {@code -Daxion.film=canot} ; le lancement Gradle {@code runFilmCanot} la pose. Rien ici ne part dans le mod livré.
  */
 @Mod.EventBusSubscriber(modid = AxionMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
@@ -79,6 +80,8 @@ public final class FilmDuCanot {
     private static double zDepart = Double.NaN;
     private static double parcours;
     private static double pousseeMax;
+    private static double capCumule;
+    private static double capPrecedent = Double.NaN;
 
     private FilmDuCanot() {}
 
@@ -224,7 +227,7 @@ public final class FilmDuCanot {
                 camera = new ArmorStand(EntityType.ARMOR_STAND, minecraft.level);
                 camera.setInvisible(true);
                 minecraft.setCameraEntity(camera);
-                tournage = new Tournage(dossier(minecraft).resolve("images"), "AXION ENGINE, ADR-213 tranche 3");
+                tournage = new Tournage(dossier(minecraft).resolve("images"), "AXION ENGINE, ADR-213 tranches 3 et 6");
                 debutEtape = 0.0;
                 passer(Phase.TOURNAGE);
             }
@@ -301,12 +304,22 @@ public final class FilmDuCanot {
             poussee = recu == null ? 0f : recu.thruster(0);
         }
         pousseeMax = Math.max(pousseeMax, poussee);
+        if (aBord && canot instanceof AxionEntity axion) {
+            org.joml.Vector3f cap = axion.renderPose(minecraft.getFrameTime()).rotation()
+                    .transform(new org.joml.Vector3f(0f, 0f, -1f));
+            double lacet = Math.toDegrees(Math.atan2(cap.x, -cap.z));
+            if (!Double.isNaN(capPrecedent)) {
+                capCumule += Math.abs(Math.IEEEremainder(lacet - capPrecedent, 360.0));
+            }
+            capPrecedent = lacet;
+        }
         minecraft.options.keyUp.setDown(aBord && (etape == Etape.POUSSE || etape == Etape.VIRE));
         minecraft.options.keyLeft.setDown(aBord && etape == Etape.VIRE);
         minecraft.options.keyDown.setDown(aBord && etape == Etape.FREINE);
         if (tournage.imageAttendue()) {
             tournage.capturer(minecraft.getMainRenderTarget(), legende(), String.format(Locale.ROOT,
-                    "parcours %.1f blocs   ·   hélice %+.0f %%", parcours, 100.0 * poussee),
+                    "parcours %.1f blocs   ·   hélice %+.0f %%   ·   cap tourné %.0f°", parcours, 100.0 * poussee,
+                    capCumule),
                     String.format(Locale.ROOT, "%.1f s", secondes));
         }
         if (dansEtape >= etape.duree) {
@@ -327,7 +340,7 @@ public final class FilmDuCanot {
         return switch (etape) {
             case POSE -> "Le canot d'exemple : quatre flotteurs, une hélice sous la coque qui ne pousse que dans l'eau";
             case POUSSE -> "Plein gaz : l'hélice pousse ; l'intérieur de la coque est un masque d'eau, il reste sec";
-            case VIRE -> "Il vire par son propulseur de lacet, à l'eau lui aussi";
+            case VIRE -> "Il vire par son hélice orientable : poussée et moteur tournent avec la direction";
             case FREINE -> "Au frein, l'hélice pousse en arrière : il s'arrête";
         };
     }
@@ -337,8 +350,9 @@ public final class FilmDuCanot {
         if (!assis) {
             return "le joueur n'a pas été assis";
         }
-        if (parcours < 6.0 || pousseeMax < 0.5) {
-            return String.format(Locale.ROOT, "parcours %.2f, poussée %.2f", parcours, pousseeMax);
+        if (parcours < 6.0 || pousseeMax < 0.5 || capCumule < 10.0) {
+            return String.format(Locale.ROOT, "parcours %.2f, poussée %.2f, cap tourné %.1f°", parcours, pousseeMax,
+                    capCumule);
         }
         return null;
     }
@@ -354,9 +368,10 @@ public final class FilmDuCanot {
             faute = ecriture != null ? ecriture : faute;
         }
         String bilan = String.format(Locale.ROOT, "{\"images\": %d, \"uniques\": %d, \"echec\": %s,"
-                        + " \"parcours\": %.3f, \"poussee_max\": %.3f}%n",
+                        + " \"parcours\": %.3f, \"poussee_max\": %.3f, \"cap_tourne\": %.1f}%n",
                 tournage == null ? 0 : tournage.images(), tournage == null ? 0 : tournage.uniques(),
-                faute == null ? "null" : "\"" + faute.replace('"', '\'') + "\"", parcours, pousseeMax);
+                faute == null ? "null" : "\"" + faute.replace('"', '\'') + "\"", parcours, pousseeMax,
+                capCumule);
         try {
             Files.createDirectories(dossier(minecraft));
             Files.writeString(dossier(minecraft).resolve("termine.json"), bilan, StandardCharsets.UTF_8);

@@ -122,7 +122,7 @@ def axe(nom, haut, bas):
 
 def barre(nom):
     """Une barre de plongée : tout entière braquée (``effectiveness`` 1) par le tangage du pilote, nez en haut positif."""
-    return {"name": nom, "node": nom, "area": 0.5,
+    return {"name": nom, "node": nom, "area": 0.8,
             "foil": {"cl_alpha": 3.5, "stall_angle": 14.0, "cd0": 0.02, "induced_drag": 0.1},
             "control": {"input": "pitch", "gain": 1.0, "rate": 60.0, "max_deflection": 20.0, "effectiveness": 1.0}}
 
@@ -154,7 +154,9 @@ def definition():
             "floats": [{"node": "flotteur_coque", "size": list(COQUE)},
                        {"node": "flotteur_kiosque", "size": list(KIOSQUE)}],
             "drag": {"side": 6.0, "vertical": 9.0, "forward": 0.6},
-            "damping": 0.4,
+            # 0,1 s⁻¹ : l'amortissement linéaire de l'eau (c·m·v) tenait l'hélice à 0,8 m/s, vitesse où une barre ne porte plus
+            # rien (la portance croît comme v²) ; à 0,1 il file à plus de 2 m/s et les barres cabrent et piquent pour de bon.
+            "damping": 0.1,
             "ballasts": [
                 {"name": "avant", "node": "caisse_avant", "capacity": BALLAST, "rate": 0.08, "size": list(CAISSE),
                  "command": {"source": "var.ballast_avant"}},
