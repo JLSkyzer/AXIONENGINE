@@ -101,7 +101,7 @@ class TracksWireTest {
         assertTrue(!lu.get(1).onGround());
         assertArrayEquals(new float[TrackReport.MAX_ROAD_WHEELS - 2],
                 java.util.Arrays.copyOfRange(premiere.compression(), 2, TrackReport.MAX_ROAD_WHEELS));
-        // Un tampon qui s'arrête avant la section (un natif de schéma 18), ou une section tronquée : rien.
+        // Un tampon qui s'arrête avant la section (un natif de schéma 19), ou une section tronquée : rien.
         assertEquals(List.of(), NativeSimulation.tracksAfter(ByteBuffer.allocate(tracks).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(surfaces, 1).putInt(envelopes, 1), surfaces));
         ByteBuffer court = ByteBuffer.allocate(b.capacity() - 1).order(ByteOrder.LITTLE_ENDIAN);

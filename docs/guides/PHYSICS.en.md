@@ -461,7 +461,7 @@ What to take from them:
 
 ### Two tracked examples: a turret excavator and a dumper
 
-[ADR-217](../decisions/ADR-217.md), T-993 to T-995. Written by `tools/assets/exemple_chenilles.py` (a standard-library
+[ADR-217](../decisions/ADR-217.md), T-1016 to T-1018. Written by `tools/assets/exemple_chenilles.py` (a standard-library
 GLB writer, no Blender: a hand-drawn 16 × 64 pixel band texture, a band mesh unfolded over whole turns, return rollers),
 under `content/examples/axion/`.
 
@@ -475,9 +475,9 @@ under `content/examples/axion/`.
   moves its centre of mass; `load.<name>.mass` reports it.
 - The band texture's scrolling comes from `band.repeat`; the band length between two identical patterns is measured on
   the model. Links drawn one by one are not done.
-- Checked by T-995 (JUnit: the definitions declare themselves, each track names its band, its return rollers and its
-  surface) and, in game, by T-993 (the excavator drives, its loaded bucket presses it down, an item resting on its track
-  moves with the band) and T-994 (the bed loads and tips), `ExemplesChenillesGameTests`.
+- Checked by T-1018 (JUnit: the definitions declare themselves, each track names its band, its return rollers and its
+  surface) and, in game, by T-1016 (the excavator drives, its loaded bucket presses it down, an item resting on its track
+  moves with the band) and T-1017 (the bed loads and tips), `ExemplesChenillesGameTests`.
 
 ### Scale of a definition
 

@@ -217,7 +217,7 @@ class MovingSurfacesTest {
     }
 
     @Test
-    @DisplayName("T-992 : ground_contact: false — lu, écrit au drapeau de la surface, et refusé sans chenilles (ADR-217 D5)")
+    @DisplayName("T-1015 : ground_contact: false — lu, écrit au drapeau de la surface, et refusé sans chenilles (ADR-217 D5)")
     void sansSol() {
         // Sans chenilles, la machine ne serait tenue par rien : refusé, au chemin du champ.
         assertEquals("$.moving_surfaces[0].ground_contact",

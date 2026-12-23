@@ -241,7 +241,7 @@ Chenilles : la bande qui porte et deux exemples, tranche 5 d'ADR-217 (amendement
 - Deux exemples livrés, vingt et un en tout : `axion:example/crawler_excavator` (pelleteuse chenillée à tourelle, flèche,
   balancier et godet, charge au godet) et `axion:example/crawler_dumper` (tombereau chenillé, benne qui bascule et se
   charge), générés par `tools/assets/exemple_chenilles.py`.
-- Coût des chenilles mesuré, sur machine partagée : 0,0086 à 0,0195 ms par engin et par pas à plein gaz (T-996).
+- Coût des chenilles mesuré, sur machine partagée : 0,0086 à 0,0195 ms par engin et par pas à plein gaz (T-1019).
 - Essayé à deux processus sur le tombereau (relais à 60 ms) : la réconciliation tient (T-416), la réponse immédiate à
   l'appui (T-415) échoue deux fois, non résolu (ADR-217, clôture).
 - Pas encore : les maillons le long du tracé et leurs niveaux de détail, `idler.travel`, un diagnostic des chenilles
@@ -258,7 +258,7 @@ Chenilles : la bande dessinée qui défile, tranche 4 d'ADR-217 en partie (amend
 Chenilles : sources, couple d'un contrôleur et vue typée, tranche 3 d'ADR-217 (amendement A200, CAP-61) :
 
 - Le natif rend un rapport par chenille (vitesse de la bande, glissements, charge, contact, chemin parcouru, compression
-  de chaque galet) : `SIM_OUT` 19, ABI 68. Sources `track.<nom>.speed | travel | on_ground | slip | slip_lateral |
+  de chaque galet) : `SIM_OUT` 20, ABI 69. Sources `track.<nom>.speed | travel | on_ground | slip | slip_lateral |
   load` et `road_wheel.<node>.compression` (schéma 18), répliquées chez les passagers.
 - Le barbotin, le tendeur et les galets d'une chenille déclarée tournent et montent sans piste écrite ; une piste de la
   definition l'emporte.

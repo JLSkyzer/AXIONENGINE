@@ -4790,7 +4790,7 @@ les commits cités sont ceux de `master`.
   - [ ] 10. chenilles et charge portée (CAP-61, CAP-34)
     · [ADR-217](../docs/decisions/ADR-217.md) accepté : charge portée (`987158e3`, fin `341b8392`), chenille au natif
       (`dd50bc65`), chenilles déclarées au schéma 17, en partie (`341b8392`) ; fusion `bb05c093`
-    · [x] tranche 3, suite (A200, ABI 68, `SIM_OUT` 19, opcode 79) : rapport natif par chenille, sources `track.<nom>.*` et
+    · [x] tranche 3, suite (A200, ABI 69, `SIM_OUT` 20, opcode 79) : rapport natif par chenille, sources `track.<nom>.*` et
       `road_wheel.<node>.compression`, pistes implicites du barbotin, du tendeur et des galets, `trackTorque`, vue
       `TrackView`
     · [ ] reste de la tranche 3 : prédiction à deux processus
@@ -4798,7 +4798,7 @@ les commits cités sont ceux de `master`.
       (`LOOK_FLOATS` 7, uniforme `u_uv_scroll`), pistes implicites des galets, du barbotin, du tendeur et des rouleaux
     · [ ] reste de la tranche 4 : maillons en instances le long du tracé (`band.link`, `pitch`), niveaux de détail,
       `idler.travel`, galets qui suivent le tracé
-    · [x] tranche 5 (A202, T-992 à T-996) : `ground_contact: false` (mot de drapeaux du `DEFN`), bande qui porte, exemples
+    · [x] tranche 5 (A202, T-1015 à T-1019) : `ground_contact: false` (mot de drapeaux du `DEFN`), bande qui porte, exemples
       `crawler_excavator` et `crawler_dumper` (R-1790 : 21), coût mesuré sur machine partagée (0,0086 à 0,0195 ms par
       engin et par pas), grille D7 dans ADR-217, guides FR et EN, film du char local
     · [ ] ouverts de la clôture : prédiction à deux processus (T-416 réussi, T-415 échoué deux fois sur le tombereau :

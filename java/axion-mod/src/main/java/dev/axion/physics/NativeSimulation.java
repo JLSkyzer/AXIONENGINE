@@ -72,7 +72,7 @@ public final class NativeSimulation {
     private static final int SURFACES_SINCE_SCHEMA = 18;
 
     /** Schéma de {@code SIM_OUT} depuis lequel la section des chenilles suit celle des enveloppes (ADR-217 D6). */
-    private static final int TRACKS_SINCE_SCHEMA = 19;
+    private static final int TRACKS_SINCE_SCHEMA = 20;
 
     private final long context;
 

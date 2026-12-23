@@ -505,7 +505,7 @@ class ExampleDefinitionsTest {
     }
 
     @Test
-    @DisplayName("T-995 : axion:example/crawler_excavator — chenilles, tourelle, flèche, balancier et godet qui porte une"
+    @DisplayName("T-1018 : axion:example/crawler_excavator — chenilles, tourelle, flèche, balancier et godet qui porte une"
             + " charge")
     void t995PelleteuseChenillee() throws IOException, DefinitionException {
         verifieChenilles("crawler_excavator", "godet");
@@ -515,7 +515,7 @@ class ExampleDefinitionsTest {
     }
 
     @Test
-    @DisplayName("T-995 : axion:example/crawler_dumper — une benne chenillée qui bascule et porte sa charge")
+    @DisplayName("T-1018 : axion:example/crawler_dumper — une benne chenillée qui bascule et porte sa charge")
     void t995BenneChenillee() throws IOException, DefinitionException {
         verifieChenilles("crawler_dumper", "benne");
         JsonObject racine = JsonParser.parseString(new String(

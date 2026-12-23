@@ -367,7 +367,7 @@ pub mod track_report_flags {
 }
 
 /// L'état d'une chenille pour Java, à la fin d'un tick (ADR-217 D6), dans la section des chenilles de `SIM_OUT`
-/// (schéma 19), après celle des enveloppes : leur nombre (`u32`), 4 octets réservés, puis un enregistrement par chenille,
+/// (schéma 20), après celle des enveloppes : leur nombre (`u32`), 4 octets réservés, puis un enregistrement par chenille,
 /// dans l'ordre des assemblies puis de leur definition.
 ///
 /// **Disposition figée** : 104 octets, alignement 8 : le handle, le rang, les drapeaux, puis la vitesse de la bande, ses

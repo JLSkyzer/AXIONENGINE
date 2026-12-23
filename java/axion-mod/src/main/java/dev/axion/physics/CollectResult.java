@@ -47,7 +47,7 @@ import java.util.List;
  * @param envelopes enveloppes plus légères que l'air des véhicules éveillés (ADR-214 D7), dans l'ordre du natif ; liste
  *     vide si le {@code SIM_OUT} du natif n'en porte pas la section
  * @param tracks chenilles des véhicules éveillés (ADR-217 D6), dans l'ordre du natif ; liste vide si le
- *     {@code SIM_OUT} du natif précède le schéma 19
+ *     {@code SIM_OUT} du natif précède le schéma 20
  * @param events événements décodés, dans l'ordre d'émission
  */
 public record CollectResult(

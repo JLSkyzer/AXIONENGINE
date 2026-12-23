@@ -2857,7 +2857,7 @@ pub unsafe extern "C" fn axion_sim_collect(
             SurfaceReport::write_section(&reports.surfaces, &mut sim_out_bytes);
             // ADR-214 D7 : les enveloppes suivent (schéma 18 prolongé).
             EnvelopeReport::write_section(&reports.envelopes, &mut sim_out_bytes);
-            // ADR-217 D6 : les chenilles suivent les enveloppes (schéma 19).
+            // ADR-217 D6 : les chenilles suivent les enveloppes (schéma 20).
             TrackReport::write_section(&reports.tracks, &mut sim_out_bytes);
             let mut events_bytes = Vec::new();
             for event in &events {

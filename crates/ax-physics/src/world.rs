@@ -879,7 +879,7 @@ pub struct BodyReports {
     pub surfaces: Vec<ax_model::dm::vehicle::SurfaceReport>,
     /// Les enveloppes des véhicules éveillés, après les surfaces dans `SIM_OUT` (ADR-214 D7, schéma 18 prolongé).
     pub envelopes: Vec<ax_model::dm::vehicle::EnvelopeReport>,
-    /// Les chenilles des véhicules éveillés, après les enveloppes dans `SIM_OUT` (ADR-217 D6, schéma 19).
+    /// Les chenilles des véhicules éveillés, après les enveloppes dans `SIM_OUT` (ADR-217 D6, schéma 20).
     pub tracks: Vec<ax_model::dm::tracks::TrackReport>,
 }
 

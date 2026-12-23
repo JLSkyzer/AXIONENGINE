@@ -12,7 +12,7 @@ import java.util.List;
  * et la part des échantillons de sol qui portent ({@code f32}), le chemin parcouru par la bande ({@code f64}), puis la
  * compression de chacun des seize galets ({@code f32}).
  *
- * <p>Dans {@code SIM_OUT} (schéma 19), la section suit celle des enveloppes : le nombre de chenilles ({@code u32}),
+ * <p>Dans {@code SIM_OUT} (schéma 20), la section suit celle des enveloppes : le nombre de chenilles ({@code u32}),
  * 4 octets réservés, puis un enregistrement par chenille ({@link #decodeSection}).
  *
  * @param handleIndex index du handle de l'assembly

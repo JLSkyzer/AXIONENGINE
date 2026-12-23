@@ -13,7 +13,7 @@ import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 /**
- * T-993, T-994 (ADR-217, tranche 5 ; CAP-61, CAP-34, CAP-78) : les deux exemples chenillés se chargent, se compilent au
+ * T-1016, T-1017 (ADR-217, tranche 5 ; CAP-61, CAP-34, CAP-78) : les deux exemples chenillés se chargent, se compilent au
  * natif et font ce qu'ils démontrent.
  *
  * <ul>

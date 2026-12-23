@@ -469,7 +469,7 @@ Ce qu'il faut en retenir :
 
 ### Deux exemples chenillés : une pelleteuse à tourelle, un tombereau
 
-[ADR-217](../decisions/ADR-217.md), T-993 à T-995. Écrits par `tools/assets/exemple_chenilles.py` (GLB à la bibliothèque
+[ADR-217](../decisions/ADR-217.md), T-1016 à T-1018. Écrits par `tools/assets/exemple_chenilles.py` (GLB à la bibliothèque
 standard, sans Blender : une texture de bande de 16 × 64 pixels dessinée à la main, un maillage de bande déplié sur des
 tours entiers, des rouleaux de retour), sous `content/examples/axion/`.
 
@@ -483,9 +483,9 @@ tours entiers, des rouleaux de retour), sous `content/examples/axion/`.
   porte et déplace son centre de masse, `load.<nom>.mass` la dit.
 - Le défilement de la texture de la bande vient de `band.repeat` ; la longueur de bande entre deux motifs identiques se
   mesure sur le modèle. Les maillons dessinés un par un ne sont pas faits.
-- Vérifiés par T-995 (JUnit : les fiches se déclarent, chaque chenille nomme sa bande, ses rouleaux de retour et sa
-  surface) et, en jeu, par T-993 (la pelleteuse roule, son godet chargé l'enfonce, un item posé sur sa chenille avance
-  avec la bande) et T-994 (la benne se charge et bascule), `ExemplesChenillesGameTests`.
+- Vérifiés par T-1018 (JUnit : les fiches se déclarent, chaque chenille nomme sa bande, ses rouleaux de retour et sa
+  surface) et, en jeu, par T-1016 (la pelleteuse roule, son godet chargé l'enfonce, un item posé sur sa chenille avance
+  avec la bande) et T-1017 (la benne se charge et bascule), `ExemplesChenillesGameTests`.
 
 ### Échelle d'une definition
 

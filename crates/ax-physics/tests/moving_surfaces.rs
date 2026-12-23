@@ -1,7 +1,7 @@
 //! T-968 : les surfaces mobiles au banc de physique (CAP-78, ADR-216 D5, D6) — une caisse suit un tapis fixe dans le
 //! sens de sa vitesse et à sa vitesse, le dessous et les flancs n'entraînent rien, un convoyeur libre et léger recule,
 //! un véhicule à roues est entraîné, une commande qui change réveille une caisse endormie, la commande 0 ne fait rien,
-//! le bloc d'état porte la commande ; et le coût du crochet, mesuré. T-992 : un collider `ground_free` (ADR-217 D5) ne
+//! le bloc d'état porte la commande ; et le coût du crochet, mesuré. T-1015 : un collider `ground_free` (ADR-217 D5) ne
 //! tient pas son corps au sol, mais heurte un flanc et porte ce qu'on pose dessus.
 
 use ax_math::{DVec3, Quat, Vec3};
