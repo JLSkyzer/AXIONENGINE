@@ -93,7 +93,12 @@ les attend, et sa tête regarde où il regarde, jusqu'à 85° de chaque côté.
 - Il penche **autour du point du siège**, comme l'échelle.
 - **Son nom** reste droit, au-dessus de sa tête penchée.
 - **Sa boîte de collision** reste droite : les collisions de Minecraft sont des boîtes droites.
-- Sa tête tourne dans le repère du siège ; son tangage reste celui que Minecraft lui donne, dans le corps penché.
+- Sa tête regarde **où le joueur regarde, dans le repère du siège** (amendement A275) : cabré, penché ou sur le dos, le nez de la
+  tête suit la direction du regard, et non un tangage du monde posé sur un corps incliné. Sur un siège droit, rien ne change.
+- Assis ou en `ride`, le dessin d'un occupant que voit un autre client **tourne exactement comme le siège**, pôles de la boucle
+  compris. Debout, le corps porte un écart de lacet au siège que le réseau livre avec un léger retard : au passage d'un pôle
+  (nez à la verticale), un occupant `stand` vu d'un autre client peut tourner un instant sur lui-même — une limite connue,
+  consignée dans [ADR-209](../../decisions/ADR-209.md), « Clôture ».
 
 ## Le mannequin du joueur
 

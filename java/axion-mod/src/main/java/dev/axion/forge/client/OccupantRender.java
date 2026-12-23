@@ -44,6 +44,14 @@ import org.joml.Vector3f;
  * <p>Le buste d'une pose (ADR-209 D4, {@code lean}) penche le dessin entier vers l'avant du corps, autour du même point :
  * le point du siège assis, les pieds debout.
  *
+ * <p>La tête regarde <b>où l'être regarde, dans le repère du corps dessiné</b> (amendement A275) : {@code
+ * HumanoidModelPostureMixin} lui donne, à la fin de {@code setupAnim}, le lacet et le tangage du regard du monde exprimés
+ * dans l'orientation que {@code Pre} a posée, puis le {@code Ry(180° − corps)} de Minecraft ({@link #headAngles}) ; sur
+ * un siège droit, ce sont l'écart du regard au corps et le tangage de Minecraft. Assis, le dessin vaut l'orientation du
+ * siège quel que soit le lacet du corps : un autre client, dont ce lacet n'arrive que par le réseau, en retard, voit
+ * l'occupant passer les pôles d'une boucle sans qu'il tourne sur lui-même. Debout, le corps garde son écart au siège, et
+ * l'écart arrive avec ce retard : c'est la limite que consigne ADR-209, tranche 6.
+ *
  * <p>Tous les clients lisent la même definition et la même pose dessinée : un autre joueur voit l'occupant à la même
  * échelle, penché de même.
  */
@@ -59,21 +67,28 @@ public final class OccupantRender {
         final boolean ride;
         /** L'inclinaison du buste vers l'avant, en degrés. */
         final float lean;
-        /** L'écart du lacet du corps de Minecraft à celui du siège, en degrés, 0 sans siège connu. */
-        final float gap;
+        /** Le lacet du corps que Minecraft dessine, en degrés. */
+        final float bodyYaw;
+        /**
+         * L'orientation du corps dessiné, tête droite : ce que {@code Pre} a posé, puis le {@code Ry(180° − corps)} de
+         * Minecraft ; {@code null} sans siège connu (un écran) : la tête reste alors celle de Minecraft.
+         */
+        final Quaternionf frame;
         /** L'inclinaison posée, {@code null} sans ; {@code null} aussi une fois remplacée pour le nom. */
         Quaternionf tilt;
         /** Le déplacement qui l'a remplacée pour le nom, {@code null} sans. */
         Vector3f shift;
 
-        Drawing(LivingEntity entity, double anchor, float scale, Quaternionf tilt, boolean ride, float lean, float gap) {
+        Drawing(LivingEntity entity, double anchor, float scale, Quaternionf tilt, boolean ride, float lean,
+                float bodyYaw, Quaternionf frame) {
             this.entity = entity;
             this.anchor = anchor;
             this.scale = scale;
             this.tilt = tilt;
             this.ride = ride;
             this.lean = lean;
-            this.gap = gap;
+            this.bodyYaw = bodyYaw;
+            this.frame = frame;
         }
     }
 
@@ -123,7 +138,7 @@ public final class OccupantRender {
             turn(stack, anchor, tilt);
         }
         drawing = new Drawing(entity, anchor, occupant.scale(), tilt, occupant.pose() == Seating.Pose.RIDE,
-                occupant.lean(), seat == null || !seated ? 0f : Mth.wrapDegrees(bodyYaw - SeatPlacement.yaw(seat)));
+                occupant.lean(), bodyYaw, seat == null ? null : bodyFrame(tilt, bodyYaw));
     }
 
     /**
@@ -146,20 +161,22 @@ public final class OccupantRender {
     }
 
     /**
-     * La tête et la posture d'un occupant (ADR-209 D4, tranche 5), à la fin de {@code HumanoidModel.setupAnim}
-     * ({@code HumanoidModelPostureMixin}) : la tête au lacet du regard dans le repère du siège, et en {@code ride} les
-     * bras tendus vers un guidon, les jambes de part et d'autre de la selle. Rien hors du dessin d'un occupant : ni le
-     * bras à la première personne, ni un autre être.
+     * La tête et la posture d'un occupant (ADR-209 D4, tranche 5 ; tête : amendement A275), à la fin de
+     * {@code HumanoidModel.setupAnim} ({@code HumanoidModelPostureMixin}) : la tête tournée vers où l'être regarde, et en
+     * {@code ride} les bras tendus vers un guidon, les jambes de part et d'autre de la selle. Rien hors du dessin d'un
+     * occupant : ni le bras à la première personne, ni un autre être.
      *
      * @param entity l'être dont le modèle s'anime
      * @param model son modèle
+     * @param netHeadYaw l'écart du regard au corps que Minecraft donne à la tête, en degrés
+     * @param headPitch le tangage de son regard, en degrés, positif vers le bas
      */
-    public static void pose(LivingEntity entity, HumanoidModel<?> model) {
+    public static void pose(LivingEntity entity, HumanoidModel<?> model, float netHeadYaw, float headPitch) {
         Drawing shown = drawing;
         if (shown == null || shown.entity != entity) {
             return;
         }
-        posture(model, shown.ride, shown.lean, shown.gap);
+        posture(model, shown.ride, shown.lean, shown.frame, shown.bodyYaw + netHeadYaw, headPitch);
     }
 
     /**
@@ -168,17 +185,55 @@ public final class OccupantRender {
      * @param model son modèle
      * @param ride vrai en posture de pilote
      * @param lean l'inclinaison du buste vers l'avant, en degrés
-     * @param gap l'écart du lacet de son corps à celui du siège, en degrés
+     * @param frame l'orientation du corps dessiné ({@link #bodyFrame}), {@code null} : la tête reste celle de Minecraft
+     * @param headYaw le lacet monde du regard de l'être, en degrés
+     * @param headPitch son tangage, en degrés, positif vers le bas
      */
-    static void posture(HumanoidModel<?> model, boolean ride, float lean, float gap) {
-        // Minecraft tourne la tête de l'écart du regard au corps ; le dessin a mis le corps au lacet du siège : la tête y
-        // reçoit l'écart du corps au siège, et regarde où le joueur regarde, bornée comme sur une monture vivante.
-        float head = Mth.wrapDegrees((float) Math.toDegrees(model.head.yRot) + gap);
-        model.head.yRot = (float) Math.toRadians(Mth.clamp(head, -HEAD_YAW_LIMIT, HEAD_YAW_LIMIT));
-        model.hat.copyFrom(model.head);
+    static void posture(HumanoidModel<?> model, boolean ride, float lean, Quaternionf frame, float headYaw,
+            float headPitch) {
+        if (frame != null) {
+            // Minecraft tourne la tête de l'écart du regard au corps, dans le repère d'un corps droit. Le dessin penche le
+            // corps avec son siège : la tête reçoit l'angle du regard dans le repère du corps dessiné, et regarde où l'être
+            // regarde, bornée comme sur une monture vivante.
+            float[] look = headAngles(frame, headYaw, headPitch);
+            model.head.yRot = (float) Math.toRadians(Mth.clamp(look[0], -HEAD_YAW_LIMIT, HEAD_YAW_LIMIT));
+            model.head.xRot = (float) Math.toRadians(Mth.clamp(look[1], -90f, 90f));
+            model.hat.copyFrom(model.head);
+        }
         if (ride) {
             ride(model, lean);
         }
+    }
+
+    /**
+     * {@return l'orientation du corps que Minecraft dessine pour un occupant : ce que {@code Pre} a posé sur la pile, puis
+     * le {@code Ry(180° − corps)} de Minecraft} Son avant est {@code -Z}, son haut {@code +Y}.
+     *
+     * @param tilt ce que {@code Pre} a posé, {@code null} rien
+     * @param bodyYaw le lacet du corps que Minecraft dessine, en degrés
+     */
+    static Quaternionf bodyFrame(Quaternionf tilt, float bodyYaw) {
+        return (tilt == null ? new Quaternionf() : new Quaternionf(tilt))
+                .rotateY((float) Math.toRadians(180.0 - bodyYaw));
+    }
+
+    /**
+     * {@return le lacet et le tangage, en degrés, que doit prendre la tête d'un corps dessiné dans {@code frame} pour
+     * regarder le long d'une direction du monde} Le lacet est positif vers la droite du corps, le tangage vers le bas :
+     * ceux de {@code ModelPart}. Corps droit, ce sont l'écart du regard au corps et le tangage de Minecraft.
+     *
+     * @param frame l'orientation du corps dessiné ({@link #bodyFrame})
+     * @param yaw le lacet monde du regard, en degrés
+     * @param pitch son tangage monde, en degrés, positif vers le bas
+     */
+    static float[] headAngles(Quaternionf frame, float yaw, float pitch) {
+        double a = Math.toRadians(yaw);
+        double b = Math.toRadians(pitch);
+        Vector3f local = new Quaternionf(frame).invert().transform(
+                new Vector3f((float) (-Math.sin(a) * Math.cos(b)), (float) -Math.sin(b),
+                        (float) (Math.cos(a) * Math.cos(b))));
+        return new float[] {(float) Math.toDegrees(Math.atan2(local.x, -local.z)),
+            (float) -Math.toDegrees(Math.asin(Mth.clamp(local.y, -1f, 1f)))};
     }
 
     /**

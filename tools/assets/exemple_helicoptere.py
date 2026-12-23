@@ -124,7 +124,11 @@ def definition():
              "period": 0.06, "map": [[0, 0], [0.06, 6.283185]], "gate": "seat.pilote.occupied"},
         ],
         "cameras": [{"name": "pilote", "kind": "cockpit"},
-                    {"name": "dehors", "kind": "follow", "distance": 11.0, "height": 3.0}],
+                    {"name": "dehors", "kind": "follow", "distance": 11.0, "height": 3.0},
+                    # Les vues solidaires (ADR-209) : l'horizon tourne avec l'engin, jusqu'au tonneau et à la boucle.
+                    {"name": "pilote_solidaire", "kind": "cockpit", "attitude": "attached"},
+                    {"name": "dehors_solidaire", "kind": "follow", "attitude": "attached", "distance": 11.0,
+                     "height": 3.0}],
         "dashboard": {"default": True, "gauges": [
             {"name": "vitesse", "kind": "bar", "source": "body.airspeed", "min": 0, "max": 50,
              "label": "axion.example.helicopter.vitesse", "anchor": "bottom_left"},

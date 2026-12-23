@@ -2,6 +2,7 @@ package dev.axion.forge.client;
 
 import dev.axion.AxionMod;
 import dev.axion.camera.AttachedLook;
+import dev.axion.camera.RolledCamera;
 import dev.axion.camera.ViewRig;
 import dev.axion.definition.Seating;
 import dev.axion.definition.VehicleViews;
@@ -24,6 +25,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -50,6 +52,10 @@ import org.slf4j.LoggerFactory;
  *   <li>Vue solidaire (ADR-209 D2, {@code attitude: attached}, sauf {@code camera.level_horizon}) : au début de l'image,
  *       le lacet et le tangage du joueur tournent avec son siège, avant la visée ; la caméra n'ajoute que le roulis. Le
  *       regard se tient dans le repère du siège ({@link AttachedLook}).</li>
+ *   <li>Toute vue de véhicule : {@code GameRenderer} ne donne à {@code Camera} que son lacet et son tangage, sans refaire
+ *       son orientation, et pose le roulis sur la seule matrice de vue. L'orientation de {@code Camera} (noms, particules,
+ *       écoute) est donc refaite des trois angles de la vue au premier temps du rendu du monde ({@link RolledCamera},
+ *       amendement A275).</li>
  * </ul>
  */
 @Mod.EventBusSubscriber(modid = AxionMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
@@ -67,6 +73,10 @@ public final class VehicleCamera {
     private static final AttachedLook look = new AttachedLook();
     /** Les angles de la vue solidaire à cette image ; {@code null} à l'horizon tenu. */
     private static AttachedLook.Angles tilt;
+    /** Lacet, tangage et roulis que la vue a donnés à la caméra à cette image, pas encore rendus à son orientation. */
+    private static final float[] viewed = new float[3];
+    /** Vrai si {@link #viewed} attend le premier temps du rendu. */
+    private static boolean toOrient;
     /** Le réglage du joueur qui tient l'horizon sur toutes les vues. */
     private static boolean levelHorizon;
 
@@ -355,6 +365,22 @@ public final class VehicleCamera {
         }
     }
 
+    /**
+     * Le premier temps du rendu du monde (le ciel) : le lacet, le tangage et le roulis que la matrice de vue vient de
+     * prendre refont l'orientation de la caméra que lisent les noms, les particules et l'écoute (amendement A275). Une
+     * fois par image ; l'orientation est refaite par {@code Camera.setup} à la suivante.
+     */
+    @SubscribeEvent
+    public static void onLevelStage(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY || !toOrient) {
+            return;
+        }
+        Camera camera = event.getCamera();
+        RolledCamera.orient(camera.rotation(), camera.getLookVector(), camera.getUpVector(), camera.getLeftVector(),
+                viewed[0], viewed[1], viewed[2]);
+        toOrient = false;
+    }
+
     /** Après tous les autres : si un mod a déplacé la caméra après AXION, AXION s'efface (R-1912). */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onCameraAnglesLast(ViewportEvent.ComputeCameraAngles event) {
@@ -362,6 +388,14 @@ public final class VehicleCamera {
             overridden = true;
             LOGGER.warn("AXION : un autre mod pose la caméra après AXION ; les vues de véhicule s'effacent pour la"
                     + " session (ADR-170 D5, R-1912)");
+        }
+        // Les angles de la vue, tels que la matrice de vue les prendra : ceux d'un autre mod avec eux.
+        toOrient = active != null && !overridden && event.getCamera().getEntity() == Minecraft.getInstance().player
+                && Minecraft.getInstance().player.getVehicle() instanceof AxionEntity;
+        if (toOrient) {
+            viewed[0] = event.getYaw();
+            viewed[1] = event.getPitch();
+            viewed[2] = event.getRoll();
         }
     }
 
@@ -422,6 +456,7 @@ public final class VehicleCamera {
     private static void leave(Minecraft minecraft) {
         active = null;
         tilt = null;
+        toOrient = false;
         placed = null;
         lastTarget = null;
         lastFrameNanos = 0;

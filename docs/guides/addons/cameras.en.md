@@ -92,6 +92,10 @@ seat, through a barrel roll or a loop.
   the centre of the screen, and `look` bounds it.
 - An attached follow view lives in the vehicle's frame: upside down, the camera goes underneath.
 - A `fixed` view also follows its node's roll.
+- **Name tags**, particles and the sound listener turn like the camera, roll included (amendment A275), on every vehicle
+  view: a name seen from an upside-down cockpit is upside down, like the rest of the image.
+- The `axion:example/plane` example (and the helicopter) declares an attached cockpit view and an attached chase view next to
+  its level ones: `F5` cycles through them.
 - The player can keep everything level (section 7).
 
 ## 3. Place a camera on your model, in Blender

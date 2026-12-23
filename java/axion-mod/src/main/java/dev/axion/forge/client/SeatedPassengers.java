@@ -8,7 +8,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import org.joml.Vector3f;
+import org.joml.Quaternionf;
 
 /**
  * Les passagers des assemblies, posés à chaque image (client ; ADR-158 D3, précisé par ADR-159).
@@ -119,7 +119,15 @@ final class SeatedPassengers {
 
     /** {@return le lacet de Minecraft, en degrés, de l'avant de la pose (son {@code -Z}, §6.5)} */
     static float yaw(AxionEntity.RenderPose shown) {
-        Vector3f forward = shown.rotation().transform(new Vector3f(0f, 0f, -1f));
-        return (float) Math.toDegrees(Math.atan2(-forward.x, forward.z));
+        return yaw(shown.rotation());
+    }
+
+    /**
+     * {@return le lacet de Minecraft, en degrés, de l'avant d'une orientation} À la verticale l'avant n'a plus de cap : il
+     * se lit sur le haut, comme celui d'un siège ({@link SeatPlacement#yaw}, amendement A275) — le bruit d'un flottant ne
+     * le jette plus d'un demi-tour au passage d'un pôle.
+     */
+    static float yaw(Quaternionf rotation) {
+        return SeatPlacement.yaw(new float[] {rotation.x, rotation.y, rotation.z, rotation.w});
     }
 }

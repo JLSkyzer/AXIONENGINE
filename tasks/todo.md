@@ -4748,11 +4748,19 @@ les commits cités sont ceux de `master`.
     cube ordinaire au sol ; vert au troisième sans changement de code de production
     · cherché le 2026-12-17 (ADR-192, précision du jour) : cause toujours inconnue, trois passages verts au commit où il
       avait échoué ; son message au rouge dit désormais quand chaque corps est né et ce qu'est devenu l'appui
-  - [ ] 4. assiette vue (CAP-80, CAP-101) — les tranches d'ADR-209 sont livrées, la clôture ne l'est pas
+  - [x] 4. assiette vue (CAP-80, CAP-101) — **clôturé le 2026-12-23** (tranche 6 d'ADR-209, amendement A275)
     · [ADR-209](../docs/decisions/ADR-209.md) accepté : vue solidaire (`3f4290cd`, A118), occupants penchés, poses et
-      `ride` (`002d47aa`, A133 à A135), corps dans le repère du siège (`7d180c32`, A149)
-    · [ ] reste : la grille D7 d'ADR-160 n'est relevée nulle part ; l'occupant qui passe un pôle, vu à deux clients, non
-      vérifié
+      `ride` (`002d47aa`, A133 à A135), corps dans le repère du siège (`7d180c32`, A149), clôture (A275)
+    · [x] grille D7 relevée axe par axe (ADR-209 « Clôture »), capacités CAP-80, CAP-101 (et CAP-81) relues ; trois défauts
+      trouvés à la lecture, chacun avec son essai, rouge sur l'ancien comportement (mutations de la clôture) : la tête d'un occupant dans un siège penché
+      (T-1100), l'orientation de `Camera` que lisent les noms, les particules et l'écoute, qui n'était ni celle des vues de véhicule ni roulée (T-1102), le lacet d'un
+      véhicule à la verticale (T-1103) ; dix mutations rouges ; film `runFilmBoucle`
+    · [ ] **proposé à Killian** : l'occupant **debout** (`stand`) vu d'un autre client tourne sur lui-même au passage d'un
+      pôle de boucle (143° en une image au pire, sur un modèle de retard posé à la main, T-1101 ne le juge que pour
+      l'assis) ; le remède est de répliquer l'azimut de l'occupant relatif à son siège, donc un champ de protocole de plus.
+      Non fait : aucune capacité de l'ANNEXE A.7 ne le nomme
+    · [ ] reste non essayé : deux clients humains (serveur dédié) ; le coût de la tête et de la caméra tournée n'est pas
+      mesuré ; un occupant incliné sur une plateforme de marcheur ou un engin remorqué
   - [x] 5. chargement de la trajectoire (CAP-35) ; vol sans terrain (CAP-112, A101) ; CAP-97 — tranches 2 à 4 d'ADR-212
     faites le 2026-12-17 (A172 à A174, R-647, R-648, protocole 34, guide FLIGHT avec la vitesse mesurée : 80 m/s
     recommandés, serveur dédié et joueur simulé, distance 10) · restent non mesurés : vrai client, distance 12, mods

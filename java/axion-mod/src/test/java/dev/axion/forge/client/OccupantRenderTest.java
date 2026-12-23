@@ -176,6 +176,11 @@ class OccupantRenderTest {
         return stack;
     }
 
+    /** {@return l'orientation du corps que {@code Pre} et Minecraft dessinent : ce que {@code Occupant} reçoit de la tête} */
+    private static Quaternionf repere(float[] siege, float buste, float corps) {
+        return OccupantRender.bodyFrame(OccupantRender.drawing(siege, buste, corps, true), corps);
+    }
+
     /** {@return où le point {@code (x, y, z)} d'une partie, en pixels du modèle, se dessine} */
     private static Vector3f dessine(PoseStack stack, ModelPart partie, float x, float y, float z) {
         stack.pushPose();
@@ -200,8 +205,9 @@ class OccupantRenderTest {
                 for (float buste : new float[] {0f, 30f, -30f}) {
                     String cas = "siège " + lacet + "°, corps à " + ecart + "°, buste " + buste + "°";
                     PlayerModel<LivingEntity> modele = joueur();
-                    OccupantRender.posture(modele, true, buste, ecart);
-                    PoseStack stack = pile(siege, buste, lacet + ecart);
+                    float corps = lacet + ecart;
+                    OccupantRender.posture(modele, true, buste, repere(siege, buste, corps), corps, 0f);
+                    PoseStack stack = pile(siege, buste, corps);
                     Vector3f hancheD = dessine(stack, modele.rightLeg, 0f, 0f, 0f);
                     Vector3f hancheG = dessine(stack, modele.leftLeg, 0f, 0f, 0f);
                     Vector3f piedD = dessine(stack, modele.rightLeg, 0f, 12f, 0f);
@@ -231,7 +237,7 @@ class OccupantRenderTest {
         Vector3f avant = new Vector3f((float) -Math.sin(Math.toRadians(30)), 0f, (float) Math.cos(Math.toRadians(30)));
         for (float ecart : new float[] {0f, 120f}) {
             PlayerModel<LivingEntity> modele = joueur();
-            OccupantRender.posture(modele, true, 0f, ecart);
+            OccupantRender.posture(modele, true, 0f, repere(siege, 0f, 30f + ecart), 30f + ecart, 0f);
             PoseStack stack = pile(siege, 0f, 30f + ecart);
             Vector3f epauleD = dessine(stack, modele.rightArm, 0f, 0f, 0f);
             Vector3f mainD = dessine(stack, modele.rightArm, -1f, 10f, 0f);
@@ -267,9 +273,7 @@ class OccupantRenderTest {
                     PlayerModel<LivingEntity> modele = joueur();
                     // Minecraft : la tête tournée de l'écart du regard au corps.
                     float corps = lacet + ecart;
-                    modele.head.yRot = (float) Math.toRadians(lacet + regard - corps);
-                    modele.hat.copyFrom(modele.head);
-                    OccupantRender.posture(modele, pilote, 0f, ecart);
+                    OccupantRender.posture(modele, pilote, 0f, repere(siege(lacet), 0f, corps), lacet + regard, 0f);
                     PoseStack stack = pile(siege(lacet), 0f, corps);
                     Vector3f nuque = dessine(stack, modele.head, 0f, -4f, 0f);
                     Vector3f nez = dessine(stack, modele.head, 0f, -4f, -4f);
@@ -282,5 +286,144 @@ class OccupantRenderTest {
                 }
             }
         }
+    }
+
+    /** Un siège penché : cap {@code cap}, cabré de {@code cabre}, penché à droite de {@code roulis} (degrés). */
+    private static float[] siegePenche(float cap, float cabre, float roulis) {
+        Quaternionf q = new Quaternionf().rotationY((float) Math.toRadians(180 - cap))
+                .rotateX((float) Math.toRadians(cabre)).rotateZ((float) Math.toRadians(-roulis));
+        return new float[] {q.x, q.y, q.z, q.w};
+    }
+
+    @Test
+    @DisplayName("ADR-209 A275, T-1100 : dans un siège cabré, penché ou renversé, la tête regarde le long du regard du"
+            + " joueur, lacet et tangage — pas le tangage du monde posé sur un corps penché")
+    void laTeteRegardeLeLongDuRegardDansUnSiegePenche() {
+        float[][] sieges = {{0f, 0f, 0f}, {30f, 60f, 0f}, {-70f, 0f, 45f}, {120f, 35f, -30f}, {10f, 130f, 20f},
+            {200f, 170f, 0f}, {0f, 90f, 0f}, {50f, -80f, 160f}, {-20f, 20f, 180f}};
+        for (float[] pose : sieges) {
+            float[] siege = siegePenche(pose[0], pose[1], pose[2]);
+            for (boolean pilote : new boolean[] {true, false}) {
+                for (float corps : new float[] {pose[0] + 15f, pose[0] + 120f}) {
+                    for (float[] regard : new float[][] {{0f, 0f}, {40f, 0f}, {-60f, 20f}, {25f, -45f}, {0f, 60f}}) {
+                        // Le regard d'un joueur en vue solidaire : sa tête dans le siège, composée avec lui.
+                        var vu = dev.axion.camera.AttachedLook.compose(siege, regard[0], regard[1]);
+                        PlayerModel<LivingEntity> modele = joueur();
+                        // Minecraft fournit la tête au corps droit : l'écart du regard monde au corps, son tangage.
+                        OccupantRender.posture(modele, pilote, 0f, repere(siege, 0f, corps), vu.yaw(), vu.pitch());
+                        PoseStack stack = pile(siege, 0f, corps);
+                        Vector3f nuque = dessine(stack, modele.head, 0f, -4f, 0f);
+                        Vector3f nez = dessine(stack, modele.head, 0f, -4f, -4f);
+                        Vector3f vise = nez.sub(nuque).normalize();
+                        double a = Math.toRadians(vu.yaw());
+                        double b = Math.toRadians(vu.pitch());
+                        Vector3f voulu = new Vector3f((float) (-Math.sin(a) * Math.cos(b)), (float) -Math.sin(b),
+                                (float) (Math.cos(a) * Math.cos(b)));
+                        String cas = "siège " + java.util.Arrays.toString(pose) + ", corps " + corps + ", regard "
+                                + java.util.Arrays.toString(regard) + (pilote ? " (ride)" : " (assis)");
+                        assertEquals(1.0, vise.dot(voulu), 1e-3, cas + " : la tête regarde où le joueur regarde ("
+                                + vise + " au lieu de " + voulu + ")");
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("ADR-209 A275, T-1100 : sur un siège droit la tête est celle de Minecraft : écart du regard au corps, tangage")
+    void laTeteDUnSiegeDroitResteCelleDeMinecraft() {
+        for (float corps : new float[] {-150f, 20f, 100f}) {
+            for (float net : new float[] {-60f, 0f, 70f}) {
+                for (float tangage : new float[] {-50f, 0f, 35f}) {
+                    PlayerModel<LivingEntity> modele = joueur();
+                    OccupantRender.posture(modele, false, 0f, OccupantRender.bodyFrame(null, corps), corps + net, tangage);
+                    assertEquals(Math.toRadians(net), modele.head.yRot, 1e-4, "écart " + net + " du corps " + corps);
+                    assertEquals(Math.toRadians(tangage), modele.head.xRot, 1e-4, "tangage " + tangage);
+                }
+            }
+        }
+    }
+
+    /** L'angle, en degrés, de la rotation qui mène {@code a} à {@code b}. */
+    private static double ecartDe(Quaternionf a, Quaternionf b) {
+        double d = Math.min(1.0, Math.abs(new Quaternionf(a).normalize().dot(new Quaternionf(b).normalize())));
+        return Math.toDegrees(2 * Math.acos(d));
+    }
+
+    /** Ce qu'un client reçoit d'un autre : un angle recopié en retard, par le plus court chemin, au pas de 1,4° d'un octet. */
+    private static float recu(float actuel, float envoye) {
+        float retard = actuel + Mth.wrapDegrees(envoye - actuel) * 0.2f;
+        return Math.round(retard * 256f / 360f) * 360f / 256f;
+    }
+
+    @Test
+    @DisplayName("ADR-209 A275, T-1101 : un autre client voit l'occupant assis passer les pôles d'une boucle sans qu'il tourne"
+            + " sur lui-même, son lacet n'arrivant que par le réseau, en retard et à 1,4° près ; sa tête le suit")
+    void unAutreClientVoitLOccupantPasserLesPoles() {
+        for (float roulis : new float[] {0f, 20f}) {
+            float corps = Float.NaN;
+            float tete = Float.NaN;
+            float pitchTete = 0f;
+            Quaternionf dessinAvant = null;
+            Quaternionf siegeAvant = null;
+            Vector3f regardAvant = null;
+            double pire = 0;
+            double pireTete = 0;
+            for (int image = 0; image <= 180; image++) {
+                // Une boucle de 360° en 3 s, vue à 60 images par seconde, cap 40°.
+                float[] siege = siegePenche(40f, 2f * image, roulis);
+                float lacetSiege = dev.axion.seat.SeatPlacement.yaw(siege);
+                // Ce que le serveur donne à un occupant assis : le lacet du siège, qui saute d'un demi-tour au pôle.
+                // Le regard du joueur dans son siège : tout droit, composé avec lui.
+                var regard = dev.axion.camera.AttachedLook.compose(siege, 10f, 5f);
+                if (Float.isNaN(corps)) {
+                    corps = lacetSiege;
+                    tete = regard.yaw();
+                    pitchTete = regard.pitch();
+                }
+                corps = recu(corps, lacetSiege);
+                tete = recu(tete, regard.yaw());
+                pitchTete = recu(pitchTete, regard.pitch());
+                Quaternionf pose = OccupantRender.drawing(siege, 0f, corps, true);
+                Quaternionf dessin = OccupantRender.bodyFrame(pose, corps);
+                Quaternionf siegeQ = new Quaternionf(siege[0], siege[1], siege[2], siege[3]);
+                if (dessinAvant != null) {
+                    // Ce que le dessin tourne d'une image à l'autre est ce que tourne le siège, à rien près.
+                    pire = Math.max(pire, Math.abs(ecartDe(dessinAvant, dessin) - ecartDe(siegeAvant, siegeQ)));
+                }
+                // La tête, de ce que ce client reçoit du regard.
+                PlayerModel<LivingEntity> modele = joueur();
+                OccupantRender.posture(modele, false, 0f, dessin, tete, pitchTete);
+                PoseStack stack = pile(siege, 0f, corps);
+                Vector3f nuque = dessine(stack, modele.head, 0f, -4f, 0f);
+                Vector3f nez = dessine(stack, modele.head, 0f, -4f, -4f);
+                Vector3f vise = nez.sub(nuque).normalize();
+                if (regardAvant != null) {
+                    pireTete = Math.max(pireTete, Math.toDegrees(Math.acos(Math.min(1f, vise.dot(regardAvant)))));
+                }
+                regardAvant = vise;
+                dessinAvant = dessin;
+                siegeAvant = siegeQ;
+            }
+            assertTrue(pire < 0.01, "roulis " + roulis + " : le dessin tourne d'un écart de " + pire + "° de plus que le siège");
+            assertTrue(pireTete < 12.0, "roulis " + roulis + " : la tête saute de " + pireTete + "° en une image");
+        }
+    }
+
+    @Test
+    @DisplayName("ADR-209 A275, T-1103 : le lacet d'un véhicule se lit sur son haut quand son avant est vertical, sans"
+            + " demi-tour à la verticale exacte")
+    void leLacetDuVehiculeALaVerticale() {
+        float cap = 40f;
+        // Le nez monte vers la verticale par le cap 40°, puis la dépasse : nez en haut, le lacet est celui d'où il vient.
+        float avant = SeatedPassengers.yaw(new Quaternionf().rotationY((float) Math.toRadians(180 - cap))
+                .rotateX((float) Math.toRadians(89f)));
+        float verticale = SeatedPassengers.yaw(new Quaternionf().rotationY((float) Math.toRadians(180 - cap))
+                .rotateX((float) Math.toRadians(90f)));
+        assertEquals(cap, avant, 1e-2f, "juste avant la verticale");
+        assertEquals(0f, Mth.wrapDegrees(verticale - cap), 0.5f, "à la verticale exacte : " + verticale);
+        float renverse = SeatedPassengers.yaw(new Quaternionf().rotationY((float) Math.toRadians(180 - cap))
+                .rotateX((float) Math.toRadians(-90f)));
+        assertEquals(0f, Mth.wrapDegrees(renverse - cap), 0.5f, "nez en bas, vertical : " + renverse);
     }
 }

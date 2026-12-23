@@ -22,6 +22,16 @@ Definition of Done (PARTIE 37.3).
   serveur ; la voie qu'une autre assembly porte est au monde prédit du client, aiguillages et sections compris. Essais
   T-1035 à T-1044 : voyageur debout au-delà d'un aiguillage, portes ouvertes au clic, courbe de rayon 0,5, voie vrillée,
   voie d'un mod en jeu. Un wagon `gravity` posé dans une pente ne déraille plus au premier pas.
+- Clôture du chantier de l'assiette vue (ADR-209, tranche 6, amendement A275, CAP-80, CAP-101) : grille D7 relevée axe par
+  axe, trois défauts corrigés, chacun avec son essai (T-1100 à T-1103) et dix mutations rouges. La tête d'un occupant
+  regarde où le joueur regarde dans un siège cabré, penché ou renversé (elle recevait le tangage du monde sur un corps
+  penché) ; les noms, les particules et l'écoute suivent la caméra de toute vue de véhicule, roulis compris
+  (`RolledCamera` : `Camera.rotation()` restait celle du regard du joueur, 179,7° de la vue en poursuite, trouvé par le
+  film) ; le lacet d'un véhicule que lit la caméra à l'horizon tenu ne tourne plus au hasard à la verticale.
+  `axion:example/plane` et `axion:example/helicopter` déclarent une vue solidaire de cockpit et de poursuite (touche
+  `F5`). Guides « occupants » et « caméras » (FR et EN). Film `runFilmBoucle` : un avion fait une boucle complète, le
+  joueur à bord, jugé à chaque image. Limite connue : un occupant debout, vu d'un autre client, tourne sur lui-même au
+  passage d'un pôle de boucle (ADR-209 « Clôture »).
 - Clôture du chantier de l'air (ADR-214, tranche 9, CAP-17, CAP-63, CAP-83, CAP-89 à CAP-93, CAP-95, CAP-96, CAP-98) : vols
   d'essai d'un avion léger, d'un avion de 20 t et d'un hélicoptère léger, qui décollent, volent et se posent ; coûts
   mesurés par l'exemple `charge_air` (six surfaces, sillage) ; grille D7 relevée axe par axe ; guide « Faire voler un

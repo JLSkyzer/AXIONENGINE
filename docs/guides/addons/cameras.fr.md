@@ -93,6 +93,10 @@ siège, jusqu'au tonneau et à la boucle.
   au centre de l'écran, et `look` le borne.
 - Une poursuite solidaire se tient dans le repère du véhicule : sur le toit, la caméra passe dessous.
 - Une vue `fixed` suit aussi le roulis de son node.
+- Les **étiquettes de nom**, les particules et l'écoute des sons se tournent comme la caméra, roulis compris (amendement A275),
+  sur toute vue de véhicule : un nom vu depuis un cockpit à l'envers est à l'envers, comme le reste de l'image.
+- L'exemple `axion:example/plane` (et l'hélicoptère) déclare une vue solidaire de cockpit et de poursuite à côté de ses vues à
+  l'horizon : `F5` les fait défiler.
 - Le joueur peut tout tenir à l'horizon (section 7).
 
 ## 3. Poser une caméra sur ton modèle, dans Blender

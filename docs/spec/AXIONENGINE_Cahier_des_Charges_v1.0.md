@@ -3852,8 +3852,17 @@ Tout se passe chez le client : rien ne se réplique ni ne se sauvegarde, le serv
   la caméra n'ajoute que le roulis (`ComputeCameraAngles.setRoll`). Le regard se tient dans le repère du siège et ne dérive
   pas ; la souris y agit, avant comme après la verticale, sans saut de lacet ; une souris reprise par un axe (R-1117) ne le
   tourne pas. Une vue `fixed` suit la tête et le roulis de son node ; une poursuite se tient dans le repère du véhicule.
-  Sans Mixin, sans réplication ni effet au serveur. Tests : T-455 (`AttachedLookTest`), T-456 (`ViewRigTest`), T-457
-  (`CamerasTest`, `VehicleViewsTest`).
+  **L'orientation de la caméra** (amendement A275) : `GameRenderer` ne donne à `Camera` que le lacet et le tangage de la vue
+  (`setAnglesInternal`, qui ne refait pas son orientation) et ne pose le roulis que sur la matrice de vue ;
+  `Camera.rotation()`, sur laquelle se tournent les étiquettes de nom et les particules, et dont les vecteurs servent
+  l'écoute des sons, restait donc celle du regard du joueur, sans roulis. Au premier temps de rendu de l'image
+  (`RenderLevelStageEvent.AFTER_SKY`), l'orientation de la caméra du joueur local, dans un véhicule à vues, est refaite du
+  lacet, du tangage et du roulis de la vue, ses trois axes recalculés : le haut, la gauche et l'avant de l'écran sont ceux
+  des étiquettes, des particules et de l'écoute, sur toute vue (cockpit, poursuite, fixe). Le lacet d'un véhicule que lit la vue à l'horizon tenu se lit, avant
+  vertical, sur son haut comme celui d'un siège. Sans Mixin, sans réplication ni effet au serveur. Tests : T-455
+  (`AttachedLookTest`), T-456 (`ViewRigTest`), T-457 (`CamerasTest`, `VehicleViewsTest`), T-1102 (`RolledCameraTest` : refaite
+  d'une orientation périmée, l'orientation de la caméra est celle de la matrice de vue, pour 140 poses de lacet, tangage et roulis jusqu'à
+  la verticale et sur le dos), T-1103 (`OccupantRenderTest` : le lacet du véhicule à la verticale).
 - R-1119 : **le dessin d'un occupant penche avec son siège** (ADR-209 D3, amendement A133, CAP-80), quelle que soit la
   vue de son joueur. Avant que Minecraft n'y pose le lacet du corps, `RenderLivingEvent.Pre` (`LOWEST`, sans les dessins
   annulés) pose autour du point du siège `R · Ry(lacet du corps − 180°)` : le corps assis se tient dans le repère du
@@ -3862,8 +3871,16 @@ Tout se passe chez le client : rien ne se réplique ni ne se sauvegarde, le serv
   de la verticale ; l'identité sur un siège droit, le corps à son lacet. Le lacet d'un siège se lit sur son
   haut quand son avant est vertical, et le joueur local tourne avec lui. Le nom affiché reste droit au-dessus de la tête
   penchée (`RenderNameTagEvent`) ; `Post` rend la matrice ; un écran (l'inventaire) ne penche rien. La boîte de
-  collision reste droite. Sans Mixin, au client seul. Tests : T-458 (`OccupantTiltTest`, `SeatPlacementTest`,
-  `OccupantRenderTest`).
+  collision reste droite. **La tête regarde le long du regard du joueur** (amendement A275) : son lacet et son tangage
+  sont ceux du regard exprimés dans le repère du corps dessiné (`R · Ry(180° − corps)`), bornés à ±85° et ±90° ; cabré,
+  penché ou sur le dos, le nez de la tête suit la direction du regard, et sur un siège droit ce sont l'écart du regard au
+  corps et le tangage de Minecraft. **Vu d'un autre client**, un occupant assis (`sit`, `ride`) tourne exactement comme son
+  siège au passage d'un pôle de boucle, quel que soit le retard et la quantification du lacet de son corps que le réseau
+  livre ; un occupant debout (`stand`) garde un écart de lacet au siège que le réseau livre en retard : limite connue,
+  mesurée (ADR-209, tranche 6). Sans Mixin, au client seul. Tests : T-458 (`OccupantTiltTest`, `SeatPlacementTest`,
+  `OccupantRenderTest`), T-1100 (`OccupantRenderTest` : la tête le long du regard dans neuf sièges penchés, la tête
+  d'un siège droit celle de Minecraft), T-1101 (`OccupantRenderTest` : l'occupant assis passe les pôles d'une boucle de 360°
+  à 2° par image, vu avec un lacet reçu en retard et à 1,4° près).
 - R-1122 : **les poses d'un occupant** (ADR-209 D4, amendement A134, CAP-101, schéma 16). `seats[].occupant.poses`
   déclare d'une à huit poses (`pose`, et `lean`, l'inclinaison du buste vers l'avant de −60° à 60°), et
   `pose_variable`, une variable entière par siège que tous reçoivent (`type: int`, `scope: seat`, `replicate: all`),
@@ -3877,7 +3894,7 @@ Tout se passe chez le client : rien ne se réplique ni ne se sauvegarde, le serv
   à la première personne. Un modèle qui réécrit ses bras après (zombie, squelette) les garde. L'API dit `RIDE`. Les
   jambes retirent l'inclinaison du buste : elles restent devant et sous les hanches quel que soit `lean`. Au même
   point, la tête de tout occupant dessiné prend le lacet de son regard dans le repère du siège, borné à ±85°, le chapeau
-  avec elle (amendement A149).
+  avec elle (amendement A149), et regarde le long du regard dans le repère du corps dessiné (amendement A275, R-1119).
   Tests : T-466 (`OccupantRenderTest`, `OccupantPosesTest`) ; client filmé `runFilmAssiette`.
 - R-1114 : **le tableau de bord.** Le défaut (vitesse dans l'unité du joueur, régime, rapport) s'affiche au conducteur
   seul, sauf `dashboard.seats` ; `dashboard.default: false` le retire. Les jauges déclarées (`dial`, `bar`, `text`,
@@ -8790,6 +8807,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A246 | 2026-12-23 | ADR-213, tranche 6.2 : le safran et les barres de plongée dans l'eau (D5) | 5.30 : R-1004 précisée — la loi à incidence porte dans le fluide où elle est, à sa densité ; le sous-marin d'exemple a deux barres de plongée et un gouvernail | ni format, ni ABI, ni protocole, ni schéma ; le moteur ne change pas (la loi lisait déjà le milieu) : quatre essais natifs le jugent (portance à 5 % de la formule, rapport des densités à 10 %, décrochage) |
 | A247 | 2026-12-23 | ADR-213, tranche 6.3 : la poussée vectorielle d'un propulseur sans second corps (D5), CAP-119 | 5.30 : R-1097 précisée — `propulsion.thrusters[].gimbal` (schéma 18), opcode `SET_GIMBALS` (97), ABI 70 ; A.7 : CAP-119 | ni bloc d'état, ni `SIM_OUT`, ni protocole, ni nouveau schéma (le 18 est vivant) ; le canot d'exemple perd son propulseur de lacet et vire par son hélice ; l'angle ne se mène que par une entrée du conducteur |
 | A248 | 2026-12-23 | ADR-213, tranche 6.4 : le contact d'une coque avec l'eau, déclencheur des effets d'eau (CAP-84) | 23.2 : `AssemblyListener.fluidContact` et `FluidContact` (API `@Experimental`) | ni ABI, ni opcode, ni protocole, ni schéma ; le contact est le passage de la part immergée par 0, sans seuil ; l'effet, la gerbe et le sillage restent à M9b et après la 1.0 |
+| A275 | 2026-12-23 | ADR-209, tranche 6 (clôture du chantier 4 de M5b : la grille D7, la tête et le roulis des étiquettes) | 12.10 : R-1118, l'orientation de la caméra (étiquettes, particules, écoute) est refaite des trois angles de la vue et le lacet d'un véhicule se lit sur son haut à la verticale, T-1102, T-1103 ; R-1119 et R-1123, la tête regarde le long du regard dans le repère du corps dessiné, un autre client voit un occupant assis passer les pôles, T-1100, T-1101 ; 23.5 : `axion:example/plane` et `axion:example/helicopter` déclarent une vue solidaire de cockpit et une de poursuite | aucun schéma, `DEFN`, ABI, opcode, protocole ni format persistant changé ; client seul, le dessin et la caméra seuls ; la définition des deux exemples gagne deux vues sans changer sa physique |
 | A185 | 2026-12-23 | ADR-214, tranche 4 (choix recommandés, sous l'autonomie donnée par Killian) | 10.6 : l'hélice d'air et le rotor, R-1006 (densité de l'air au node, `inlet_curve`, cyclique, effet de sol, autorotation) ; 12.9 : T-1030 ; 23.4 : R-1783, `definition-18.json` (clés `rotor` et `inlet_curve` d'un propulseur) ; 23.5 : R-1790, vingt-quatre definitions de démonstration, `axion:example/helicopter` ; A.7 : CAP-91 tenue, CAP-17 tenue pour la propulsion hors roues ; frontières : opcode `SET_ROTORS` (73), ABI 71 ; `DEFN`, bloc d'état et `SIM_OUT` inchangés | ni protocole ni NBT : le rotor se relit de la definition et de la source de son cyclique ; les sources `thruster.<n>.collective`, `tilt_pitch`, `tilt_roll` et `rpm` ne sont pas faites (le collectif est `ratio`) ; aucune clé de configuration nouvelle (A.3 inchangée) |
 | A186 | 2026-12-23 | ADR-214, tranche 6 (choix recommandés, sous l'autonomie donnée par Killian) | 10.6 : la température du moteur et des propulseurs et l'aspiration, R-1007 (`thermal`, `intake`, sauvegarde par nom, écouteur d'ingestion) ; 12.9 : T-1031 ; 23.4 : R-1783, `definition-18.json` (clés `thermal` d'un moteur ou d'un propulseur, `intake` d'un propulseur) ; A.3 : `physics.intake_max_entities` ; A.4 : `engine.temperature`, `thruster.<n>.temperature`, `thruster.<n>.ingested` ; A.7 : CAP-92 et CAP-93 tenues ; frontières : opcode `SET_TEMPERATURES` (74), ABI 72, `DEFN` 13, bloc d'état 14, `SIM_OUT` 21 | pas de protocole nouveau ; NBT : clé `axion:temperatures` (une montgolfière gardait sa température au natif sans l'écrire : défaut corrigé) ; pas de dégâts d'aspiration (CAP-94, M7) ; le renommage de CAP-38 ne migre pas les clés de températures |
 | A187 | 2026-12-23 | ADR-214, tranche 7 (choix recommandés, sous l'autonomie donnée par Killian) | 10.6 : le sillage des corps qui traînent, R-1008 (`aero.wake`, plafond, composition) ; 12.9 : T-1032 ; 23.4 : R-1783, `definition-18.json` (clé `aero.wake`) ; A.3 : `physics.wake_max_per_body` ; A.4 : `body.wake` ; A.7 : CAP-90 tenue ; frontières : `DEFN` 14, `SIM_OUT` 22, ABI 73 | pas d'opcode, pas de bloc d'état, pas de protocole nouveau ; sillage par défaut sur tout véhicule qui traîne (Q5, recommandé) : 0,3 à son départ, valeur de départ non mesurée ; non prédit chez un client pour les véhicules voisins (point 2 non vérifié) |

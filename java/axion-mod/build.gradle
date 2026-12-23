@@ -677,6 +677,24 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmBoucle {
+            // ADR-209, tranche 6 : la boucle (FilmDeLaBoucle). Un avion fige en l'air, mene par le film sur une boucle complete,
+            // le joueur a son bord : cockpit solidaire, poursuite solidaire, le pilote vu de dehors, cockpit a l'horizon tenu.
+            // Juge a la matrice de vue de chaque image, a l'orientation de la camera (etiquettes, particules) et au dessin du
+            // pilote (axion-film/termine.json). -PfilmDefinition en met une autre, -PfilmPassager un zombie au second siege.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-boucle')
+            property 'axion.film', 'boucle'
+            property 'axion.souris.libre', 'true'
+            // L'avion d'exemple est du contenu de demonstration (R-1790), eteint par defaut.
+            property 'axion.content.examples', 'true'
+            // -PfilmDefinition=axion:... en met une autre ; -PfilmPassager=true assoit un zombie au second siege.
+            property 'axion.film.definition', project.findProperty('filmDefinition') ?: 'axion:example/plane'
+            property 'axion.film.passager', project.findProperty('filmPassager') ?: 'false'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmVues {
             // ADR-170, tranche 7b : la scene du film du vehicule, filmee par la camera de vehicule elle-meme (F5).
             parent minecraft.runs.client
@@ -1329,7 +1347,7 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 
 ['runFilmEchelle': 'echelle', 'runFilmEchelleInstance': 'instance', 'runFilmGel': 'gel', 'runFilmParametres': 'parametres', 'runFilmSport': 'sport', 'runFilmLimiteur': 'limiteur', 'runFilmMoteur': 'moteur',
         'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin',
-        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs', 'runFilmCommandes': 'commandes', 'runFilmPorteurs': 'porteurs',
+        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs', 'runFilmCommandes': 'commandes', 'runFilmBoucle': 'boucle', 'runFilmPorteurs': 'porteurs',
         'runFilmExemplesRails': 'exemples-rails'].each { tache, scene ->
     tasks.matching { it.name == tache }.configureEach {
         standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))

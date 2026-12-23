@@ -210,6 +210,18 @@
       "kind": "follow",
       "distance": 9.0,
       "height": 2.5
+    },
+    {
+      "name": "pilote_solidaire",
+      "kind": "cockpit",
+      "attitude": "attached"
+    },
+    {
+      "name": "dehors_solidaire",
+      "kind": "follow",
+      "attitude": "attached",
+      "distance": 9.0,
+      "height": 2.5
     }
   ],
   "dashboard": {
