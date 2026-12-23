@@ -4349,7 +4349,9 @@ impl PhysicsWorld {
             &self.fluid_volumes,
             &self.fluid,
             self.origin.origin().y,
-            immersion::soft_resolution(self.inner.gravity, self.config.fixed_dt()),
+            // La part que l'on rapporte est la part géométrique : la surface tenue à l'épaisseur que le pas résout est un
+            // modèle de la poussée (A245), non une mesure du corps.
+            0.0,
             |p| solids.intersect_point(p).next().is_some(),
         )
         .map_or(0.0, |immersion| immersion.fraction)
