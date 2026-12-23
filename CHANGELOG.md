@@ -270,6 +270,11 @@ Véhicules sur rails, tranche 1 d'ADR-218 (amendement A140, CAP-19), au natif se
   qu'aucun bloc ne porte (pures, validées, une par section de 16 blocs tenue, aucun chunk chargé) ;
   `registerRailListener` suit les sections entrées et quittées, les poses et les déraillements ; la trajectoire d'un
   véhicule (ADR-212) longe la voie de bloc ou de mod qu'il suit ; l'overlay `rails` (31.4) la dessine avec chaque bogie.
+- **Quatre exemples sur rails**, tranche 5 d'ADR-218 (amendement A216, T-521, T-522) : `axion:example/mine_cart`,
+  `rail_locomotive` (deux bogies moteurs, un conducteur), `rail_car` (deux places, attelée derrière la locomotive) et
+  `coaster_module` (un grand huit fermé de 241 blocs : gare tenue par une variable, chaîne de 15 blocs, grande descente,
+  boucle verticale, frein, relance) ; R-1790 passe à vingt-trois. Le générateur de leurs modèles est
+  `tools/assets/exemples_rails.py`. La grille d'ADR-160 D7 de CAP-19 est dans l'ADR, avec ses points ouverts.
 
 Vue solidaire, tranche 1 d'ADR-209 (amendement A118, CAP-80) :
 

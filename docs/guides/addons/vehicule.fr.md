@@ -657,6 +657,28 @@ la ligne brisée de chaque voie, un repère à chaque bout (tangente en bleu, ha
 à son point de la voie, blanc tenu, orange déraillé ou en recherche. Il se publie au serveur et chez le client qui
 prédit ; la légende de l'overlay dit le sens des couleurs.
 
+### Quatre exemples sur rails
+
+Livrés avec le moteur (`content/examples/axion/`, activés par `examples = true` dans `[content]` de `axion-common.toml`,
+puis `/axion spawn <id> ^ ^ ^6`) ; leurs modèles sont écrits par `tools/assets/exemples_rails.py`, sans dépendance, et
+les mêmes octets à chaque exécution.
+
+| Exemple | Ce qu'il montre | Pour le mener |
+|---|---|---|
+| `axion:example/mine_cart` | **Un wagonnet de mine** : un bogie à deux essieux, `captive`, un siège de passager ; les rails motorisés le poussent (`powered_rail`) ; il roule aussi sur la voie du grand huit | poser sur un rail, clic droit pour s'asseoir |
+| `axion:example/rail_locomotive` | **Une locomotive à bogies moteurs** : deux bogies à un essieu `driven`, `vehicle.rail.traction`, un siège de conducteur (`throttle`, `brake`), un socket `arriere` | s'asseoir, accélérateur et frein ; le frein tenu à l'arrêt passe en marche arrière |
+| `axion:example/rail_car` | **Une voiture à deux places**, deux bogies sans moteur, sockets `avant` et `arriere` ; attelée derrière la locomotive, elle suit sur ses bogies | `/axion attach <locomotive> arriere <voiture> avant`, posées à quatre blocs l'une de l'autre |
+| `axion:example/coaster_module` | **Un grand huit** : une voie fermée de 241 blocs — gare, descente douce, chaîne de 35° jusqu'à 15 blocs, grande descente, boucle verticale de 4,5 blocs de rayon (une hélice de 2 blocs : ses deux bouts ne se croisent pas), frein, retour relancé. Quatre sections : `gare` (station, vitesse 0, tenue par `var.arret`), `chaine` (lift), `frein` (brake), `relance` (boost). Deux boutons au quai posent `arret` à 0 (départ) ou 1 (arrêt en gare au prochain tour) | poser le module, un wagonnet en gare (son avant vers −Z), cliquer le bouton vert |
+
+Ce qu'il faut en retenir :
+
+- **Une voie de modèle se dessine le long de sa propre courbe.** Le script calcule la voie en formes closes (droites, arcs,
+  boucle) : elle se referme à 10⁻⁶ bloc, ses nodes sont posés tous les 15° d'arc, et rails, traverses et piliers sont des
+  boîtes orientées le long de la même courbe.
+- **Les sections se nomment par leurs bouts**, les points où commence la pièce qu'elles couvrent ; `gare` s'arrête à
+  l'abscisse où commence la descente douce, qui le lâche vers la chaîne par la seule gravité.
+- **Un exemple de voiture n'a ni roue ni moteur** : seuls `vehicle.rail` et ses bogies la portent.
+
 ### Un marcheur : les pattes
 
 Au schéma 17, `vehicle.legs` fait marcher un véhicule sur des pattes : chaque pied se pose au sol, porte et pousse le

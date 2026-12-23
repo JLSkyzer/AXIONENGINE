@@ -652,6 +652,28 @@ broken line of each track, a mark at each end (tangent in blue, up in green), an
 the track, white when held, orange when derailed or searching. It is published on the server and on the predicting client;
 the overlay legend gives the meaning of the colours.
 
+### Four rail examples
+
+Shipped with the engine (`content/examples/axion/`, enabled by `examples = true` under `[content]` in `axion-common.toml`,
+then `/axion spawn <id> ^ ^ ^6`); their models are written by `tools/assets/exemples_rails.py`, with no dependency, and the
+same bytes on every run.
+
+| Example | What it shows | How to drive it |
+|---|---|---|
+| `axion:example/mine_cart` | **A mine cart**: a two-axle bogie, `captive`, a passenger seat; powered rails push it (`powered_rail`); it also rides the roller-coaster track | place on a rail, right-click to sit |
+| `axion:example/rail_locomotive` | **A locomotive with driven bogies**: two one-axle `driven` bogies, `vehicle.rail.traction`, a driver seat (`throttle`, `brake`), an `arriere` socket | sit, throttle and brake; the brake held at standstill shifts to reverse |
+| `axion:example/rail_car` | **A two-seat car**, two undriven bogies, `avant` and `arriere` sockets; hitched behind the locomotive it follows on its bogies | `/axion attach <locomotive> arriere <car> avant`, placed four blocks apart |
+| `axion:example/coaster_module` | **A roller coaster**: a closed 241-block track — station, gentle descent, 35° chain up to 15 blocks, big drop, a 4.5-block-radius vertical loop (a 2-block helix: its two ends do not cross), brake, boosted return. Four sections: `gare` (station, speed 0, held by `var.arret`), `chaine` (lift), `frein` (brake), `relance` (boost). Two buttons on the platform set `arret` to 0 (go) or 1 (stop in the station next lap) | place the module, a cart in the station (front towards −Z), click the green button |
+
+What to take from it:
+
+- **A model track is drawn along its own curve.** The script computes the track in closed forms (straights, arcs, loop): it
+  closes to 10⁻⁶ block, its nodes are laid every 15° of arc, and rails, ties and pillars are boxes oriented along the same
+  curve.
+- **Sections are named by their ends**, the points where the piece they cover begins; `gare` ends where the gentle descent
+  begins, which lets the cart go towards the chain by gravity alone.
+- **A rail car has neither wheel nor engine**: only `vehicle.rail` and its bogies carry it.
+
 ### A walker: legs
 
 At schema 17, `vehicle.legs` makes a vehicle walk on legs: each foot lands on the ground, carries and pushes the body,

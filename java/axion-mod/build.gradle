@@ -510,6 +510,18 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmExemplesRails {
+            // ADR-218, tranche 5 (FilmDesExemplesRails) : la locomotive et sa voiture attelee sur des rails de Minecraft, puis
+            // le grand huit et son wagonnet : gare, chaine, descente, boucle, frein, relance, arret en gare.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-exemples-rails')
+            property 'axion.film', 'exemples-rails'
+            property 'axion.souris.libre', 'true'
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
         filmMarcheurs {
             // Le film de la fin du chantier des marcheurs (FilmDesMarcheurs, ADR-219) : le quadrupede et le bipede
             // d'exemple, conduits par des joueurs simules, camera basse.
@@ -1298,7 +1310,8 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 
 ['runFilmEchelle': 'echelle', 'runFilmEchelleInstance': 'instance', 'runFilmGel': 'gel', 'runFilmParametres': 'parametres', 'runFilmSport': 'sport', 'runFilmLimiteur': 'limiteur', 'runFilmMoteur': 'moteur',
         'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin',
-        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs', 'runFilmCommandes': 'commandes'].each { tache, scene ->
+        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs', 'runFilmCommandes': 'commandes',
+        'runFilmExemplesRails': 'exemples-rails'].each { tache, scene ->
     tasks.matching { it.name == tache }.configureEach {
         standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
         doFirst {

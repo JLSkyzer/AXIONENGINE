@@ -1,0 +1,106 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/rail_car.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 700.0,
+    "center_of_mass": [
+      0.0,
+      0.6,
+      0.0
+    ]
+  },
+  "vehicle": {
+    "rail": {
+      "bogies": [
+        {
+          "name": "bogie_avant",
+          "node": "bogie_avant",
+          "axles": [
+            0.0
+          ],
+          "height": 0.2,
+          "retention": "captive",
+          "driven": false
+        },
+        {
+          "name": "bogie_arriere",
+          "node": "bogie_arriere",
+          "axles": [
+            0.0
+          ],
+          "height": 0.2,
+          "retention": "captive",
+          "driven": false
+        }
+      ]
+    }
+  },
+  "seats": [
+    {
+      "name": "voyageur1",
+      "node": "siege1",
+      "role": "passenger",
+      "exit_offsets": [
+        [
+          1.2,
+          0.0,
+          0.0
+        ],
+        [
+          -1.2,
+          0.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "name": "voyageur2",
+      "node": "siege2",
+      "role": "passenger",
+      "exit_offsets": [
+        [
+          1.2,
+          0.0,
+          0.0
+        ],
+        [
+          -1.2,
+          0.0,
+          0.0
+        ]
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "rail_car",
+      "action": "sit",
+      "seat": "voyageur1"
+    }
+  ],
+  "sockets": [
+    {
+      "name": "avant",
+      "accepts": [
+        "hitch"
+      ],
+      "tag": "rail_coupler",
+      "max_force": 80000.0,
+      "hitch": {
+        "cone": 40.0
+      }
+    },
+    {
+      "name": "arriere",
+      "accepts": [
+        "hitch"
+      ],
+      "tag": "rail_coupler",
+      "max_force": 80000.0,
+      "hitch": {
+        "cone": 40.0
+      }
+    }
+  ]
+}

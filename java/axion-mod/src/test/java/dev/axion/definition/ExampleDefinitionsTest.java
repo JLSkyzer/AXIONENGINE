@@ -115,10 +115,10 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les dix-neuf definitions de démonstration (R-1790). */
-    private static final List<String> EXEMPLES = List.of("balloon", "barrier", "biped", "buggy", "canoe", "control_post",
-            "conveyor", "crate", "excavator", "ferris_wheel", "flag", "gearbox", "jet_sled", "moto", "plane", "quadruped",
-            "raft", "submarine", "winch_rope");
+    /** Les vingt-trois definitions de démonstration (R-1790). */
+    private static final List<String> EXEMPLES = List.of("balloon", "barrier", "biped", "buggy", "canoe", "coaster_module",
+            "control_post", "conveyor", "crate", "excavator", "ferris_wheel", "flag", "gearbox", "jet_sled", "mine_cart", "moto",
+            "plane", "quadruped", "rail_car", "rail_locomotive", "raft", "submarine", "winch_rope");
 
     @Test
     @DisplayName("ADR-160 D7, Présentation : chaque libellé d'un exemple est une clé, traduite en français et en anglais")
@@ -507,5 +507,78 @@ class ExampleDefinitionsTest {
         for (JsonElement piste : racine.getAsJsonArray("procedural")) {
             assertEquals("surface.bande.travel", piste.getAsJsonObject().get("source").getAsString());
         }
+    }
+
+    private static JsonObject exemple(String nom) throws IOException {
+        return JsonParser.parseString(new String(embarquee("axion/definitions/example/" + nom + ".json"),
+                StandardCharsets.UTF_8)).getAsJsonObject();
+    }
+
+    @Test
+    @DisplayName("T-521 : axion:example/mine_cart, rail_locomotive, rail_car — des bogies sur rails ; seuls ceux de la"
+            + " locomotive sont moteurs, et la traction va avec eux ; les voitures s'attellent par leurs sockets")
+    void t521LaRameSurRails() throws IOException, DefinitionException {
+        verifie("mine_cart", AssemblyKind.VEHICLE);
+        verifie("rail_locomotive", AssemblyKind.VEHICLE);
+        verifie("rail_car", AssemblyKind.VEHICLE);
+        JsonObject locomotive = exemple("rail_locomotive").getAsJsonObject("vehicle").getAsJsonObject("rail");
+        JsonObject voiture = exemple("rail_car").getAsJsonObject("vehicle").getAsJsonObject("rail");
+        JsonObject wagonnet = exemple("mine_cart").getAsJsonObject("vehicle").getAsJsonObject("rail");
+        assertEquals(2, locomotive.getAsJsonArray("bogies").size());
+        for (JsonElement bogie : locomotive.getAsJsonArray("bogies")) {
+            assertTrue(bogie.getAsJsonObject().get("driven").getAsBoolean(), "un bogie moteur à la locomotive");
+        }
+        assertTrue(locomotive.has("traction"), "la traction va avec les bogies moteurs");
+        for (JsonObject sans : List.of(voiture, wagonnet)) {
+            assertTrue(!sans.has("traction"), "ni traction sans bogie moteur");
+            for (JsonElement bogie : sans.getAsJsonArray("bogies")) {
+                assertTrue(!bogie.getAsJsonObject().has("driven") || !bogie.getAsJsonObject().get("driven").getAsBoolean());
+            }
+        }
+        assertEquals("captive", wagonnet.getAsJsonArray("bogies").get(0).getAsJsonObject().get("retention").getAsString(),
+                "le wagonnet de mine reste sur la voie du grand huit, en boucle");
+        // Le socket arrière de la locomotive s'attelle au socket avant de la voiture : chacun est un node annoté socket.
+        for (String nom : List.of("rail_locomotive", "rail_car")) {
+            List<String> sockets = new ArrayList<>();
+            for (JsonElement socket : exemple(nom).getAsJsonArray("sockets")) {
+                sockets.add(socket.getAsJsonObject().get("name").getAsString());
+            }
+            assertEquals(List.of("avant", "arriere"), sockets);
+            assertTrue(noms(embarquee("axion/models/example/" + nom + ".glb")).sockets().containsAll(sockets),
+                    nom + " : un socket déclaré est un node annoté axion.role = socket");
+        }
+    }
+
+    @Test
+    @DisplayName("T-522 : axion:example/coaster_module — une voie fermée de nodes du modèle, quatre sections dont la gare,"
+            + " tenue par la variable que deux boutons posent")
+    void t522LeGrandHuit() throws IOException, DefinitionException {
+        verifie("coaster_module", AssemblyKind.STATIC);
+        JsonObject racine = exemple("coaster_module");
+        JsonObject voie = racine.getAsJsonArray("rail_tracks").get(0).getAsJsonObject();
+        assertTrue(voie.get("closed").getAsBoolean(), "un circuit fermé");
+        Set<String> points = new HashSet<>();
+        voie.getAsJsonArray("points").forEach(point -> points.add(point.getAsString()));
+        assertEquals(voie.getAsJsonArray("points").size(), points.size(), "des points distincts");
+        Set<String> nodes = noms(embarquee("axion/models/example/coaster_module.glb")).nodes();
+        assertTrue(nodes.containsAll(points), "chaque point de la voie est un node du modèle");
+        List<String> genres = new ArrayList<>();
+        for (JsonElement element : voie.getAsJsonArray("sections")) {
+            JsonObject section = element.getAsJsonObject();
+            assertTrue(points.contains(section.get("from").getAsString()) && points.contains(section.get("to").getAsString()),
+                    "les bouts de " + section.get("name").getAsString() + " sont des points de la voie");
+            genres.add(section.get("kind").getAsString());
+            if ("station".equals(section.get("kind").getAsString())) {
+                assertEquals("var.arret", section.get("command").getAsString(), "la gare est tenue par la variable");
+                assertEquals(0.0, section.get("speed").getAsDouble(), "arrêt tenu");
+            }
+        }
+        assertEquals(List.of("station", "lift", "brake", "boost"), genres);
+        List<Double> valeurs = new ArrayList<>();
+        for (JsonElement bouton : racine.getAsJsonArray("interaction")) {
+            assertTrue(nodes.contains(bouton.getAsJsonObject().get("node").getAsString()), "le bouton est dans le modèle");
+            valeurs.add(bouton.getAsJsonObject().get("value").getAsDouble());
+        }
+        assertEquals(List.of(0.0, 1.0), valeurs, "départ, arrêt");
     }
 }

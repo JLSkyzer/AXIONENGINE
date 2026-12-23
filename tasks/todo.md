@@ -4800,8 +4800,10 @@ les commits cités sont ceux de `master`.
     · [x] tranche 4 (A215, schéma 18) : bogies moteurs et `vehicle.rail.traction`, rame attelée (T-515, T-516), voie
       fournie par un mod `registerRailProvider` (T-517), trajectoire sur la voie (T-518), `RailListener` et overlay
       `rails` (T-519) ; GameTests 339 verts
-    · [ ] reste : tranche 5 contenu d'exemple (wagonnet, rame à deux voitures, grand huit à boucle), grille D7, guides,
-      film de clôture ; défauts du film de la rame à chercher avec mesures (tick de 11 à 13 s à l'entrée en gare,
+    · [x] tranche 5 (A216) : quatre exemples (`mine_cart`, `rail_locomotive`, `rail_car`, `coaster_module`, R-1790 à
+      vingt-trois), T-521 (rame tirée, attelage à 4 blocs) et T-522 (un tour de grand huit avec boucle et passager), grille
+      D7 d'ADR-218 ; GameTests 341 verts
+    · [ ] reste : défauts du film de la rame à chercher avec mesures (tick de 11 à 13 s à l'entrée en gare,
       « assembly agitée sur place » FM-22 : pas encore reproduits), joueur debout porté dans une rame en mouvement
       jusqu'à un aiguillage, portes ouvrables au clic (deux boutons `set_variable`)
     · [ ] ouverts : prédiction sur la voie d'une autre assembly ; aucun essai à client distant consigné ; empattement dans

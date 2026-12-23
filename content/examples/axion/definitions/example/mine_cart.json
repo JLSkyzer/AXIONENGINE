@@ -1,0 +1,59 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/mine_cart.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 300.0
+  },
+  "seats": [
+    {
+      "name": "passager",
+      "node": "siege",
+      "role": "passenger",
+      "exit_offsets": [
+        [
+          1.0,
+          0.4,
+          0.0
+        ],
+        [
+          -1.0,
+          0.4,
+          0.0
+        ]
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "mine_cart",
+      "action": "sit",
+      "seat": "passager"
+    }
+  ],
+  "vehicle": {
+    "rail": {
+      "bogies": [
+        {
+          "name": "chassis",
+          "node": "bogie",
+          "axles": [
+            0.38,
+            -0.38
+          ],
+          "height": 0.15,
+          "retention": "captive"
+        }
+      ],
+      "powered_rail": {
+        "on": {
+          "speed": 8,
+          "force": 2000
+        },
+        "off": {
+          "force": 3000
+        }
+      }
+    }
+  }
+}
