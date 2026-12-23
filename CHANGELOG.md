@@ -10,6 +10,12 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Les marcheurs se voient, se composent et se mesurent (ADR-219 tranche 8, amendement A232, R-1127) : l'overlay `legs`
+  dessine leurs pieds (vert posé, orange levé) et leur polygone d'appui ; le client recompose la pose des pattes moins
+  souvent avec la distance (32, 64, 128 blocs), sans rien retirer ; un marcheur se compose avec propulseurs, roues, charge,
+  remorque, plateforme commandée et joueur porté ; son coût est mesuré (T-1002). Le quadrupède et le bipède d'exemple
+  déclarent `get_up`, et un film les montre sur une pente, couchés puis relevés.
+
 - Les pattes d'un marcheur se déclarent, se commandent, se lisent et s'écoutent (ADR-219 tranche 7, amendement A231,
   R-1126) : au schéma 18, `vehicle.legs` accepte `attitude`, `get_up`, `height_range`, `max_force`, `speed_scale`,
   `store`, `consumption` et `command` (une source par grandeur : avance, virage, pas de côté, hauteur, allure) ; les
@@ -27,6 +33,10 @@ Definition of Done (PARTIE 37.3).
   protocole `AXION-36` (le message des pattes porte la phase et l'allure).
 
 ### Corrige
+
+- Un marcheur endormi sur un sol qui bouge ne le suivait pas, et un marcheur qui avance ne réveillait pas le sol libre qu'il
+  poussait : ses pieds ne touchent le sol que par des rayons, que Rapier ne relie à rien. Plateforme avancée de 1,2 m,
+  marcheur de 0,000 m avant, de 1,171 m après (T-1006).
 
 - Un item sur la bande renversée du convoyeur d'exemple ne s'arrête plus après un bloc (T-975, ADR-216 point ouvert 10,
   amendement A183) : le balayage de collision des entités rendait un contact à la fraction 0 pour une boîte qui longe une

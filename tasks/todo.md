@@ -4833,12 +4833,17 @@ les commits cités sont ceux de `master`.
       `.phase`, `legs.gait`, `legs.speed` ; `VehicleView.legs()`, `ControllerOutput.foot` et `.gait`, `LegListener` ;
       commande calculée comme au serveur dans le monde prédit (`LegSync`) ; avertissements (bipède sans `balance`, piste ou
       animation sur une chaîne de patte) ; guides FR et EN
-    · [ ] reste : overlay des pieds, niveau de détail, coût mesuré, composition (roues, propulseurs, charges, joueur debout,
-      pied qui pousse un sol), prédiction à deux processus, contenu d'exemple et GameTests de la commande, film de clôture.
+    · [x] tranche 8 (copie `marcheurs`, A232, R-1127, T-1000 à T-1011) : overlay `legs`, niveau de détail de pose (rythme de
+      recomposition au client, D8 corrigé), coût mesuré (T-1002), composition essayée (propulseur, roues, charge, remorque,
+      plateforme, sol poussé), défaut corrigé (marcheur endormi sur sol mobile), exemples au schéma 18 avec `get_up`,
+      GameTests de la commande, grille D7 axe par axe, film de clôture. Chantier 12 rendu ; CAP-64 reste ouverte par l'axe
+      Évolution et par la prédiction à deux processus, non jouée (l'EULA de Minecraft à accepter dans `.runs/server/eula.txt`,
+      puis `AXION_ESSAI_VEHICULE=axion:example/quadruped python tools/campagne/prediction.py --reglage 100:20` par le lanceur).
       **Ouverts, proposés** : `rename.legs` et `rename.gaits` (rien n'est sauvegardé par nom : la restauration se fait par
       rang, un autre nombre de pattes remet le marcheur au repos ; par nom, il faudrait un nom par patte dans le bloc
       d'état, donc l'ABI) ; la cible du pas et le matériau du sol dans `LegsView` et `LegListener` (la cible n'est pas
-      dans le message réseau : protocole)
+      dans le message réseau : protocole) ; l'affaissement sous une charge portée ; un pied posé qui glisse de 0,28 m sur une
+      contremarche (film, `glissement_pente_m`)
   - [ ] hors des chantiers numérotés : CAP-107 (vitesse maximale réglable, A97) et CAP-114 (ADR-220 D2)
     · [ADR-211](../docs/decisions/ADR-211.md) : quatre sources, plafond par dimension, `byId`, `all`, vitesses imposées,
       masse et inertie (`1e98414e`, `04e6b659`, A125 et A127)

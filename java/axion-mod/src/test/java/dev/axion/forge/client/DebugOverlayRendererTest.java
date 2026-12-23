@@ -267,9 +267,9 @@ class DebugOverlayRendererTest {
                 couleurs.add(DebugOverlayRenderer.colorOf(overlay, 0));
             }
         }
-        assertEquals(19, couleurs.size(),
-                "dix-neuf couleurs distinctes, seats (ADR-177), supports (ADR-178), forces (ADR-204 D10), clusters"
-                        + " (ADR-207 D6), trajectory (ADR-212 D8) et rails (ADR-218 D10) comprises");
+        assertEquals(20, couleurs.size(),
+                "vingt couleurs distinctes, seats (ADR-177), supports (ADR-178), forces (ADR-204 D10), clusters"
+                        + " (ADR-207 D6), trajectory (ADR-212 D8), rails (ADR-218 D10) et legs (ADR-219 D9) comprises");
         assertEquals(
                 DebugOverlayRenderer.STATIC,
                 DebugOverlayRenderer.colorOf(DebugOverlays.Overlay.COLLIDERS, DebugGeometry.BODY_STATIC));

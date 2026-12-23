@@ -7336,6 +7336,39 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
+     * {@return les pieds du marcheur dans le monde, à ces poses de corps ; vide sans pattes ni pose} L'appui est celui du
+     * dernier pas que ce côté connaît ; le point, le dernier de la chaîne, au repère du corps qui porte la patte.
+     *
+     * @param poses la pose de chaque corps, à la queue leu leu ({@link #framePoses}) ; {@code null} : aucune
+     */
+    public List<dev.axion.debug.LegFeet.Foot> legFeet(double[] poses) {
+        dev.axion.definition.HeldDefinition tenue = held();
+        List<String> names = legSpec().legs();
+        List<dev.axion.render.LegPoses.Chain> chains = legChains();
+        if (poses == null || tenue == null || tenue.summary() == null || names.isEmpty()) {
+            return List.of();
+        }
+        List<dev.axion.debug.LegFeet.Foot> feet = new ArrayList<>();
+        for (dev.axion.net.LegsMessage.Leg leg : currentLegs()) {
+            if (leg.index() >= names.size() || leg.index() >= chains.size() || chains.get(leg.index()) == null) {
+                continue;
+            }
+            int last = chains.get(leg.index()).nodes().length - 1;
+            float[] points = leg.points();
+            int body = tenue.summary().anatomy().body(chains.get(leg.index()).nodes()[last]);
+            if (points.length < (last + 1) * 3 || body < 0 || (body + 1) * dev.axion.physics.BodyFrame.POSE > poses.length) {
+                continue;
+            }
+            double[] world = dev.axion.physics.BodyFrame.toWorld(poses, body,
+                    new double[] {points[last * 3], points[last * 3 + 1], points[last * 3 + 2]});
+            feet.add(new dev.axion.debug.LegFeet.Foot(names.get(leg.index()) == null ? "" : names.get(leg.index()),
+                    world, (leg.flags() & dev.axion.physics.LegReport.STANCE) != 0
+                            && (leg.flags() & dev.axion.physics.LegReport.ON_GROUND) != 0));
+        }
+        return feet;
+    }
+
+    /**
      * {@return le point du pied d'une patte dans le monde, ou {@code null} si ce côté ne sait pas où est le corps qui la
      * porte} Le dernier point de sa chaîne, au repère du corps porteur, posé à la pose de ce corps.
      */
@@ -7376,14 +7409,35 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @param tracks la pose des pistes, ou {@code null}
      * @param renderTick le tick de rendu de l'image, fraction comprise
      * @param partialTick la fraction du tick écoulée, entre les deux pas prédits
+     * @param distance la distance du marcheur à la caméra, en blocs : plus il est loin, plus la pose des pattes se garde
+     *     d'une image à l'autre ({@link dev.axion.render.LegPoseLod}, ADR-219 D10) ; le véhicule que le joueur prédit est
+     *     toujours reposé
      */
     public dev.axion.render.ProceduralTracks.Pose legPose(dev.axion.render.ProceduralTracks.Pose tracks,
-            double renderTick, float partialTick) {
-        List<dev.axion.net.LegsMessage.Leg> legs = predicted != null && predicted.started() && !predictedLegs.isEmpty()
+            double renderTick, float partialTick, double distance) {
+        boolean own = predicted != null && predicted.started() && !predictedLegs.isEmpty();
+        if (!own && legPosed != null && !dev.axion.render.LegPoseLod.due(legPosedTick, renderTick, distance)) {
+            return dev.axion.render.LegPoses.merge(tracks, legPosed);
+        }
+        List<dev.axion.net.LegsMessage.Leg> legs = own
                 ? dev.axion.net.LegTrack.between(predictedLegsBefore, predictedLegs, partialTick)
                 : legTrack.at(renderTick);
-        return legs.isEmpty() ? tracks : dev.axion.render.LegPoses.merge(tracks, legChains(), legs);
+        legPosed = legs.isEmpty() ? java.util.Map.of() : dev.axion.render.LegPoses.posed(legChains(), legs);
+        legPosedTick = renderTick;
+        legPoseRefreshed++;
+        return dev.axion.render.LegPoses.merge(tracks, legPosed);
     }
+
+    /** {@return combien de fois la pose des pattes a été recalculée, depuis que cette entité existe (client)} */
+    public long legPoseRefreshes() {
+        return legPoseRefreshed;
+    }
+
+    /** La pose des nodes menés par les pattes à {@link #legPosedTick}, gardée pour les images où le niveau de détail la garde. */
+    private java.util.Map<Integer, float[]> legPosed;
+
+    private double legPosedTick = Double.NaN;
+    private long legPoseRefreshed;
 
     /** {@return la chaîne de chaque patte dans l'asset de la definition tenue (ADR-219 D5), vide sans} */
     private List<dev.axion.render.LegPoses.Chain> legChains() {

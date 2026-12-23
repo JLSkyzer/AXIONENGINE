@@ -404,6 +404,13 @@ impl Walker {
     pub(super) fn busy(&self) -> bool {
         !self.resting || self.unsettled
     }
+
+    /// Les corps sous les pieds (ADR-219 D7) : le sol d'un navire, d'un ascenseur, d'un autre véhicule, d'une plateforme
+    /// que commande un joint. Un pied ne les touche que par un rayon : Rapier ne les relie jamais au marcheur, et c'est
+    /// à lui de les réveiller, et de se réveiller quand ils bougent.
+    pub(super) fn grounds(&self) -> Vec<RigidBodyHandle> {
+        self.ground.iter().flatten().copied().collect()
+    }
 }
 
 /// Un état de pattes va au marcheur : les deux absents, ou autant de pattes, et une allure qu'il déclare.

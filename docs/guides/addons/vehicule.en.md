@@ -705,7 +705,7 @@ vehicle. A walker needs no wheels.
 | `list[].chain` | the model nodes from hip to foot (2 to 9), each **a child of the previous one**, on one body; lengths are read from the model, which shows the walker **standing**, feet on the ground |
 | `list[].bend` | which way the knee bends, in the body frame |
 | `list[].stance` | the neutral foot point under the hip, `[x, z]` (−Z forward) |
-| `list[].step_height` | the highest step a stride climbs or descends, in blocks |
+| `list[].step_height` | the highest step a stride climbs or descends, in blocks; **the step must stay below it**: at 0.5 the example quadruped stops at the foot of a half-block step, at 0.6 it climbs three in a row (T-1011) |
 | `gaits[]` | the gaits (at most 8): top speed, cycle duration, share of the cycle on the ground (`duty`), step height (`lift`), offset of each leg (`phase`, 0 to 1) |
 | `support` | stiffness and damping of the support, per kilogram carried (`2·√stiffness`: no bounce) |
 | `turn_rate` | the fastest yaw, in rad/s (1 by default) |
@@ -796,6 +796,38 @@ server, at every contact change — the sound of a step, dust, a track.
 **Saving.** The saved world keeps the legs' state (gait, phase, planted or swinging feet, set steps) with the body's:
 read back, the walker resumes where it was, without a jump. It is read back by leg **rank**: a state with a different
 number of legs than the reloaded definition is discarded, and the walker restarts at rest, feet under its hips.
+
+**Seeing them.** `/axion debug legs on` (developer mode) draws each leg's foot as a cross — green when it carries,
+orange in the air — and the support polygon of the feet that carry, in cyan: it is what the centre of mass must stay over.
+The polygon lights up with three feet; with two, a single line.
+
+**From afar.** The client solves no leg: the engine did, and it reads their points. What distance lowers is the rate at
+which it recomposes the pose of the chain nodes: every frame under 32 blocks, at most every quarter tick under 64, every
+half tick under 128, once a tick beyond — the server's rate, which sends no more. The kept pose is exactly what recomposing
+would have given; nothing is removed, and the vehicle the player predicts is recomposed every frame.
+
+**What it carries, tows and pushes.** A walker composes with the rest of the engine under no special rule:
+
+- *Thrusters*: a vertical thruster above its weight lifts the walker — every foot leaves the ground — and, cut, it comes
+  back down on its legs, at its height, upright. That is the assisted jump.
+- *Wheels*: free wheels on a walker's side leave it standing and walking; the two supports add up.
+- *A load resting on its back* **sags** it by `load_mass · g / (body_mass · support.stiffness)`: a foot's support is
+  proportional to the body's mass, not to what it carries. To keep its height loaded, set `support.stiffness` higher, or put
+  the load in the body's mass.
+- *A trailer* hitched by an attachment (`hitch`) follows the walker as long as its feet can pull it: a foot's traction does
+  not exceed `friction × carried load`, so a 200 kg walker does not pull 400 kg over a friction-0.5 floor.
+- *A moving floor* — a ship, a lift, a platform a joint commands (`joints[].command`) — carries the walker: its feet are
+  anchored in the floor's frame and take its velocity, even asleep. And the floor **recedes** under a walking walker if
+  nothing holds it: the feet's reaction is handed back to it, like a foot on a free treadmill.
+- *A player standing on its back* is carried as on any assembly, and follows the walk.
+
+**What it costs.** Measured natively, in milliseconds per 1/60 s fixed step (three per Minecraft tick), walking, on a slab, same
+machine, a machine shared with other tests: at one walker, the quadruped costs 0.005 (0.002 for the same box without legs), at
+eight 0.018, at thirty-two 0.061; the biped with balance, 0.004, 0.015 and 0.053. Balance does not show in the measure.
+**Leg colliders are the expensive part**: two capsules per leg multiply the cost by four to eight (0.020, 0.124 and 0.504
+for the same quadruped); put them only on the legs that must hit something. On the client, distance does the rest: under
+32 blocks the legs' pose is recomposed every frame, beyond it refreshes four, two, then once per tick (64, 128 blocks) —
+nothing is removed, the pose is the same, computed less often.
 
 **Together.** Wheels, tracks, rails and legs are accepted together on one vehicle; a
 definition that declares none of them does not change.

@@ -710,7 +710,7 @@ direction, comme un véhicule à roues. Un marcheur n'a pas besoin de roues.
 | `list[].chain` | les nodes du modèle de la hanche au pied (2 à 9), chacun **enfant du précédent**, sur un même corps ; les longueurs se lisent au modèle, qui montre le marcheur **posé**, pieds au sol |
 | `list[].bend` | de quel côté plie le genou, au repère du corps |
 | `list[].stance` | le point neutre du pied sous la hanche, `[x, z]` (−Z avant) |
-| `list[].step_height` | la plus grande marche qu'un pas monte ou descend, en blocs |
+| `list[].step_height` | la plus grande marche qu'un pas monte ou descend, en blocs ; **la marche doit lui rester inférieure** : à 0,5 le quadrupède d'exemple s'arrête au pied d'une marche d'un demi-bloc, à 0,6 il en gravit trois d'affilée (T-1011) |
 | `gaits[]` | les allures (8 au plus) : vitesse maximale, durée d'un cycle, part du cycle au sol (`duty`), hauteur du pas (`lift`), décalage de chaque patte (`phase`, 0 à 1) |
 | `support` | la raideur et l'amortissement du soutien, par kilogramme porté (`2·√stiffness` : sans rebond) |
 | `turn_rate` | le lacet le plus rapide, en rad/s (1 par défaut) |
@@ -803,6 +803,40 @@ au serveur, à chaque changement d'appui — le pas d'un bruit, d'une poussière
 avec celui du corps : relu, le marcheur repart là où il était, sans saut. Il se relit par le **rang** des pattes : un état
 d'un autre nombre de pattes que la definition rechargée est écarté, et le marcheur repart au repos, pieds sous les
 hanches.
+
+**Les voir.** `/axion debug legs on` (mode développeur) trace le pied de chaque patte en croix — vert s'il porte, orange
+en l'air — et le polygone d'appui des pieds qui portent, cyan : c'est lui que le centre de masse doit garder au-dessus de
+lui. Le polygone s'allume avec trois pieds ; avec deux, un trait.
+
+**De loin.** Le client ne résout aucune patte : le moteur les a résolues, il lit leurs points. Ce que la distance baisse,
+c'est le rythme auquel il recompose la pose des nodes des chaînes : à chaque image sous 32 blocs, au plus tous les quarts de
+tick sous 64, toutes les demi-ticks sous 128, une fois par tick au-delà — le rythme du serveur, qui n'envoie pas plus. La
+pose gardée est exactement celle que la recomposition aurait rendue ; rien n'est retiré, et le véhicule que le joueur prédit
+est toujours recomposé à chaque image.
+
+**Ce qu'il porte, ce qu'il tire, ce qu'il pousse.** Un marcheur compose avec le reste du moteur sans règle à part :
+
+- *Des propulseurs* : un propulseur vertical qui dépasse son poids enlève le marcheur — tous les pieds quittent le sol —,
+  et coupé, il retombe sur ses pattes, à sa hauteur, droit. C'est le saut assisté.
+- *Des roues* : des roues libres sur le flanc d'un marcheur le laissent debout et marcher ; les deux soutiens s'ajoutent.
+- *Une charge posée sur le dos* l'**affaisse** de `masse_charge · g / (masse_corps · support.stiffness)` : le soutien d'un pied
+  est proportionnel à la masse du corps, pas à celle de ce qu'il porte. Pour tenir sa hauteur chargé, réglez `support.stiffness`
+  plus haut, ou décrivez la charge dans la masse du corps.
+- *Une remorque* attelée par une attache (`hitch`) suit le marcheur tant que ses pieds ont de quoi la tirer : la traction d'un
+  pied ne dépasse pas `friction × charge portée`, un marcheur de 200 kg ne tire pas 400 kg sur un sol de frottement 0,5.
+- *Un sol qui bouge* — un navire, un ascenseur, une plateforme que commande un joint (`joints[].command`) — emporte le
+  marcheur : ses pieds sont ancrés dans le repère du sol et prennent sa vitesse, même endormi. Et le sol **recule** sous
+  un marcheur qui marche s'il n'est pas tenu : la réaction des pieds lui est rendue, comme la poussée d'un pied sur un tapis
+  roulant libre.
+- *Un joueur debout sur son dos* est porté comme sur n'importe quelle assembly, et suit la marche.
+
+**Ce qu'il coûte.** Mesuré au natif, en millisecondes par pas fixe de 1/60 s (trois par tick de Minecraft), au pas, sur une dalle,
+même machine, une machine partagée avec d'autres essais : à un marcheur, le quadrupède coûte 0,005 (0,002 pour la même boîte sans
+pattes), à huit 0,018, à trente-deux 0,061 ; le bipède avec équilibre, 0,004, 0,015 et 0,053. L'équilibre ne se voit pas dans
+la mesure. **Les colliders de pattes sont le poste cher** : deux capsules par patte multiplient le coût par quatre à huit
+(0,020, 0,124 et 0,504 pour le même quadrupède) ; ne les posez que sur les pattes qui doivent heurter quelque chose. Au
+client, la distance fait le reste : sous 32 blocs la pose des pattes se recompose à chaque image, au-delà elle se rafraîchit à
+quatre, deux, puis une fois par tick (64, 128 blocs) — rien n'est retiré, la pose est la même, calculée moins souvent.
 
 **Ensemble.** Roues, chenilles, rails et pattes s'acceptent ensemble sur un même véhicule ; une
 definition qui n'en déclare aucun ne change pas.

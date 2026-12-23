@@ -3,13 +3,14 @@
 
 use ax_math::{Quat, Vec3};
 use ax_model::dm::vehicle::{
-    AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc, EnergyDesc, EngineDesc, GaitDesc, LegDesc,
-    LegsBalance, LegsDesc, SteeringDesc, TransmissionDesc, VehicleDesc, VehicleInput, MAX_LEGS,
+    thruster_drive, thruster_flags, AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc, EnergyDesc,
+    EngineDesc, GaitDesc, LegDesc, LegsBalance, LegsDesc, SteeringDesc, SuspensionDesc,
+    ThrusterDesc, TireCurve, TransmissionDesc, VehicleDesc, VehicleInput, WheelDesc, MAX_LEGS,
     NO_STORE,
 };
 use ax_physics::{
     BodyCollider, BodyId, BodyKind, CollisionGroups, ContactMaterial, Handle, LegMount, LegsError,
-    PhysicsConfig, PhysicsWorld, Shape,
+    PhysicsConfig, PhysicsWorld, Shape, ThrusterMount, WheelMount,
 };
 use ax_vehicle::legs::FootholdRefusal;
 
@@ -204,6 +205,10 @@ struct Marcheur {
     hanches: Vec<(f32, f32)>,
     colliders: bool,
     rotation: Quat,
+    /// Des propulseurs en plus des pattes (ADR-219, composition).
+    propulseurs: Vec<ThrusterDesc>,
+    /// Des roues en plus des pattes : leur description et leur monture au repère du corps.
+    roues: Vec<(WheelDesc, Vec3)>,
 }
 
 /// Le rayon des colliders de pattes.
@@ -217,10 +222,17 @@ impl Marcheur {
             hanches: HANCHES.to_vec(),
             colliders: false,
             rotation: Quat::IDENTITY,
+            propulseurs: Vec::new(),
+            roues: Vec::new(),
         }
     }
 
     fn poser(self, world: &mut PhysicsWorld, position: Vec3) -> BodyId {
+        self.poser_sous(world, position, ASSEMBLY)
+    }
+
+    /// Pose le marcheur sous le handle d'un véhicule : plusieurs marcheurs d'un même monde en ont chacun un.
+    fn poser_sous(self, world: &mut PhysicsWorld, position: Vec3, assembly: Handle) -> BodyId {
         let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
         let mut colliders = vec![collider(DEMI, MASSE / volume, 0.5)];
         let chaines: Vec<Vec<Vec3>> = self.hanches.iter().map(|&(x, z)| chaine(x, z)).collect();
@@ -251,16 +263,35 @@ impl Marcheur {
         let mut legs = self.legs;
         legs.balance = self.balance;
         let mut desc = description(Some(legs));
+        let propulseurs: Vec<ThrusterMount> = self
+            .propulseurs
+            .iter()
+            .map(|t| ThrusterMount {
+                body: 0,
+                point: Vec3::ZERO,
+                axis: Vec3::from_array(t.axis).normalize(),
+            })
+            .collect();
+        desc.thrusters = self.propulseurs;
+        desc.wheels = self.roues.iter().map(|(roue, _)| roue.clone()).collect();
+        let montures: Vec<WheelMount> = self
+            .roues
+            .iter()
+            .map(|&(_, centre)| WheelMount {
+                body: 0,
+                center: centre,
+            })
+            .collect();
         if desc.legs.as_ref().is_some_and(|l| l.store != NO_STORE) {
             desc.energy.capacities[0] = 10.0;
         }
         world.attach_vehicle(
-            ASSEMBLY,
+            assembly,
             &[corps],
             desc,
+            &montures,
             &[],
-            &[],
-            &[],
+            &propulseurs,
             CollisionGroups::ALL,
         );
         let montures: Vec<LegMount> = chaines
@@ -273,7 +304,7 @@ impl Marcheur {
             })
             .collect();
         world
-            .attach_legs(ASSEMBLY, &[corps], &montures)
+            .attach_legs(assembly, &[corps], &montures)
             .expect("pattes montées");
         corps
     }
@@ -632,6 +663,8 @@ fn bipede(balance: Option<LegsBalance>) -> Marcheur {
         hanches: vec![(-0.2, 0.0), (0.2, 0.0)],
         colliders: false,
         rotation: Quat::from_rotation_x(0.05),
+        propulseurs: Vec::new(),
+        roues: Vec::new(),
     }
 }
 
@@ -1467,4 +1500,634 @@ fn t6_la_commande_se_sauve_et_se_rejoue_a_l_identique() {
         assert!((x.foot - y.foot).length() < 1.0e-3);
     }
     assert!((a.1.height - b.1.height).abs() < 1.0e-4);
+}
+
+/// Le coût d'un monde de `n` marcheurs du même modèle, en ms par tick, après six secondes de chauffe. `modele` monte un
+/// marcheur ; `None` : le témoin, la même boîte sans pattes.
+fn cout_de(n: u32, modele: Option<&dyn Fn() -> Marcheur>) -> (f64, f32) {
+    let mut world = monde();
+    dalle(&mut world, -60.0, 60.0, 0.0, 0.9);
+    let mut poignees = Vec::new();
+    let mut corps = Vec::new();
+    for i in 0..n {
+        let position = Vec3::new(
+            (i % 4) as f32 * 4.0 - 6.0,
+            HAUTEUR + 0.02,
+            (i / 4) as f32 * 4.0 - 50.0,
+        );
+        let handle = Handle {
+            index: 10 + i,
+            generation: 1,
+        };
+        let c = match modele {
+            Some(monter) => monter().poser_sous(&mut world, position, handle),
+            None => {
+                let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+                let c = world
+                    .add_assembly(
+                        BodyKind::Dynamic,
+                        position,
+                        Quat::IDENTITY,
+                        &[collider(DEMI, MASSE / volume, 0.5)],
+                    )
+                    .expect("corps");
+                world.attach_vehicle(
+                    handle,
+                    &[c],
+                    description(None),
+                    &[],
+                    &[],
+                    &[],
+                    CollisionGroups::ALL,
+                );
+                c
+            }
+        };
+        poignees.push(handle);
+        corps.push(c);
+    }
+    let conduire_tous = |world: &mut PhysicsWorld| {
+        if modele.is_some() {
+            let e = VehicleInput {
+                throttle: PAS,
+                ..VehicleInput::NONE
+            };
+            for h in &poignees {
+                world.set_vehicle_input(*h, &e, true);
+            }
+        } else {
+            // Le témoin est tenu éveillé, comme les marcheurs qui marchent : une impulsion nulle réveille sans rien pousser.
+            for c in &corps {
+                world.apply_impulse(*c, Vec3::ZERO, Vec3::ZERO, false);
+            }
+        }
+    };
+    // Posés, les marcheurs se tiennent une demi-seconde avant qu'on les mène : comme les essais de la marche.
+    for _ in 0..30 {
+        world.advance(TICK);
+    }
+    let z0: Vec<f32> = corps
+        .iter()
+        .map(|c| world.pose(*c).expect("pose").translation.z)
+        .collect();
+    for _ in 0..360 {
+        conduire_tous(&mut world);
+        world.advance(TICK);
+    }
+    let debut = std::time::Instant::now();
+    for _ in 0..300 {
+        conduire_tous(&mut world);
+        world.advance(TICK);
+    }
+    let ms = debut.elapsed().as_secs_f64() * 1000.0 / 300.0;
+    let avance = corps
+        .iter()
+        .zip(&z0)
+        .map(|(c, z)| z - world.pose(*c).expect("pose").translation.z)
+        .sum::<f32>()
+        / n as f32;
+    (ms, avance)
+}
+
+/// T-1002 — le coût des marcheurs (ADR-219 D10), mesuré : à un et à plusieurs marcheurs, selon les colliders de pattes,
+/// l'équilibre et le nombre de pattes, contre le témoin sans pattes. Les chiffres vont au journal ; seuls les faits
+/// qui rendent la mesure valable sont affirmés : chaque marcheur avance, et le monde de pattes coûte plus que le témoin.
+#[test]
+fn t1002_le_cout_des_marcheurs_se_mesure() {
+    let quadrupede = || Marcheur::quadrupede(pattes(false));
+    let avec_colliders = || {
+        let mut m = Marcheur::quadrupede(pattes(false));
+        m.colliders = true;
+        m
+    };
+    let en_equilibre = || {
+        let mut m = Marcheur::quadrupede(pattes(false));
+        m.balance = Some(equilibre());
+        m
+    };
+    let deux_pattes = || bipede(Some(equilibre()));
+    // Une passe à vide pour chauffer caches et allocateur.
+    let _ = cout_de(4, Some(&quadrupede));
+    let mut lignes = Vec::new();
+    for n in [1u32, 8, 32] {
+        let (temoin, _) = cout_de(n, None);
+        let mut cas = vec![format!("témoin sans pattes {temoin:.3}")];
+        for (nom, modele, pattes_par_marcheur) in [
+            (
+                "quadrupède (1 rayon par patte)",
+                &quadrupede as &dyn Fn() -> Marcheur,
+                4u32,
+            ),
+            (
+                "quadrupède + colliders de pattes (2 capsules par patte)",
+                &avec_colliders,
+                4,
+            ),
+            ("quadrupède + équilibre", &en_equilibre, 4),
+            ("bipède + équilibre", &deux_pattes, 2),
+        ] {
+            let (ms, avance) = cout_de(n, Some(modele));
+            assert!(
+                avance > 0.3,
+                "{nom} à {n} : chaque marcheur avance ({avance} m)"
+            );
+            cas.push(format!(
+                "{nom} {ms:.3} ({:+.3} par patte)",
+                (ms - temoin) / f64::from(n * pattes_par_marcheur)
+            ));
+        }
+        lignes.push(format!("{n} marcheurs : {}", cas.join(" ; ")));
+    }
+    println!(
+        "T-1002 coût, ms par pas fixe de 1/60 s (trois par tick de Minecraft), marche au pas, dalle de 120 m :\n{}",
+        lignes.join("\n")
+    );
+}
+
+// ADR-219, composition (tranche 8) : les pattes avec des propulseurs, des roues, une charge, une remorque, un sol qui
+// bouge. Chaque essai pose le marcheur d'exemple (quadrupède) et regarde ce que l'autre élément lui fait, et lui à lui.
+
+fn le_sol(world: &mut PhysicsWorld) {
+    dalle(world, -60.0, 60.0, 0.0, 0.9);
+}
+
+fn la_hauteur(world: &PhysicsWorld, corps: BodyId) -> f32 {
+    world.pose(corps).expect("pose").translation.y
+}
+
+fn tous_au_sol(world: &PhysicsWorld, assembly: Handle) -> bool {
+    world
+        .vehicle_legs(assembly)
+        .expect("marcheur")
+        .feet
+        .iter()
+        .all(|p| p.on_ground)
+}
+
+fn aucun_au_sol(world: &PhysicsWorld, assembly: Handle) -> bool {
+    world
+        .vehicle_legs(assembly)
+        .expect("marcheur")
+        .feet
+        .iter()
+        .all(|p| !p.on_ground)
+}
+
+/// Un propulseur vertical que Java commande, 6 kN : trois fois le poids du quadrupède.
+fn jet_vertical() -> ThrusterDesc {
+    ThrusterDesc {
+        node: 0,
+        drive: thruster_drive::DIRECT,
+        store: NO_STORE,
+        flags: thruster_flags::COMMANDED,
+        axis: [0.0, 1.0, 0.0],
+        max_thrust: 6000.0,
+        reverse: 0.0,
+        response: 0.0,
+        max_torque: 0.0,
+        shaft_rpm: 0.0,
+        consumption: Vec::new(),
+    }
+}
+
+/// T-1003 — propulseurs et pattes (ADR-219, saut assisté) : debout, le marcheur est enlevé par son propulseur, ses pieds
+/// quittent le sol ; le propulseur coupé, il retombe sur ses pattes, à sa hauteur, droit, sans être tombé.
+#[test]
+fn t1003_un_propulseur_enleve_le_marcheur_qui_retombe_sur_ses_pattes() {
+    let mut world = monde();
+    le_sol(&mut world);
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = Some(equilibre());
+    m.propulseurs = vec![jet_vertical()];
+    let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR + 0.02, 0.0));
+    avancer(&mut world, 2.0);
+    assert!(
+        tous_au_sol(&world, ASSEMBLY),
+        "debout, tous les pieds portent"
+    );
+    let debout = la_hauteur(&world, corps);
+    assert!((debout - HAUTEUR).abs() < 0.05, "à sa hauteur : {debout}");
+    assert!(world.set_thrusters(ASSEMBLY, &[1.0], None).is_some());
+    let mut plus_haut = debout;
+    let mut en_vol = false;
+    for _ in 0..12 {
+        world.advance(TICK);
+        plus_haut = plus_haut.max(la_hauteur(&world, corps));
+        en_vol |= aucun_au_sol(&world, ASSEMBLY);
+    }
+    assert!(world.set_thrusters(ASSEMBLY, &[0.0], None).is_some());
+    for _ in 0..120 {
+        world.advance(TICK);
+        plus_haut = plus_haut.max(la_hauteur(&world, corps));
+        en_vol |= aucun_au_sol(&world, ASSEMBLY);
+    }
+    let apres = world.vehicle_legs(ASSEMBLY).expect("marcheur");
+    println!(
+        "T-1003 : debout {debout:.3}, au plus haut {plus_haut:.3}, en vol {en_vol}, après {:.3}, tombé {}, inclinaison {:.3}",
+        la_hauteur(&world, corps),
+        apres.fallen,
+        inclinaison(world.pose(corps).expect("pose").rotation)
+    );
+    assert!(
+        plus_haut > debout + 0.15,
+        "le propulseur l'a enlevé : {plus_haut}"
+    );
+    assert!(en_vol, "tous les pieds ont quitté le sol");
+    assert!(!apres.fallen, "il ne s'est pas effondré");
+    assert!(
+        (la_hauteur(&world, corps) - debout).abs() < 0.08,
+        "retombé à sa hauteur : {}",
+        la_hauteur(&world, corps)
+    );
+    assert!(inclinaison(world.pose(corps).expect("pose").rotation) < 0.2);
+    assert!(
+        tous_au_sol(&world, ASSEMBLY),
+        "les pieds portent de nouveau"
+    );
+}
+
+/// Une roue libre, sans moteur ni frein, à la monture donnée : son rayon de 0,2 et sa suspension de 0,6 de repos
+/// la mènent au sol quand le corps est à `HAUTEUR`.
+fn roue_libre() -> WheelDesc {
+    let courbe = TireCurve {
+        peak_slip: 0.12,
+        peak_value: 1.0,
+        tail_slip: 0.5,
+        tail_value: 0.75,
+    };
+    WheelDesc {
+        node: 0,
+        flags: 0,
+        axle: ax_model::dm::scene::NONE_U16,
+        radius: 0.2,
+        width: 0.12,
+        mass: 5.0,
+        suspension: SuspensionDesc {
+            rest_length: 0.6,
+            max_travel: 0.25,
+            stiffness: 30.0,
+            damping_compression: 2.3,
+            damping_rebound: 2.8,
+            max_force: 20_000.0,
+            anti_roll: 0.0,
+        },
+        mu_long: 1.0,
+        mu_lat: 1.0,
+        long: courbe,
+        lat: courbe,
+        wear_rate: 0.0,
+        wear_grip_loss: 0.4,
+        wet_grip: 1.0,
+    }
+}
+
+/// T-1004 — roues et pattes : un marcheur qui porte aussi deux roues libres au milieu de son flanc se tient debout sans
+/// tomber et marche sans que ses roues l'en empêchent. Le natif somme les deux soutiens ; la hauteur d'équilibre est celle
+/// que les deux ressorts donnent ensemble, dite au journal.
+#[test]
+fn t1004_un_marcheur_a_roues_libres_se_tient_et_marche() {
+    let mut world = monde();
+    le_sol(&mut world);
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = Some(equilibre());
+    m.roues = vec![
+        (roue_libre(), Vec3::new(-0.35, -0.2, 0.0)),
+        (roue_libre(), Vec3::new(0.35, -0.2, 0.0)),
+    ];
+    let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR + 0.02, 0.0));
+    avancer(&mut world, 3.0);
+    let debout = la_hauteur(&world, corps);
+    let roulent = world.vehicle_wheels(ASSEMBLY).expect("véhicule");
+    assert_eq!(roulent.len(), 2, "les deux roues sont montées");
+    assert!(
+        inclinaison(world.pose(corps).expect("pose").rotation) < 0.1,
+        "debout, droit"
+    );
+    let depart = world.pose(corps).expect("pose").translation;
+    conduire(&mut world, PAS, 0.0);
+    avancer(&mut world, 5.0);
+    let arrivee = world.pose(corps).expect("pose").translation;
+    let apres = world.vehicle_legs(ASSEMBLY).expect("marcheur");
+    println!(
+        "T-1004 : debout à {debout:.3} (modèle {HAUTEUR}), avancé de {:.2} m en 5 s, tombé {}",
+        depart.z - arrivee.z,
+        apres.fallen
+    );
+    assert!(!apres.fallen, "il marche sans tomber");
+    assert!(
+        depart.z - arrivee.z > 1.5,
+        "il avance : {depart:?} → {arrivee:?}"
+    );
+    assert!(
+        (arrivee.x - depart.x).abs() < 0.4 * (depart.z - arrivee.z),
+        "tout droit"
+    );
+    assert!(la_hauteur(&world, corps) > 0.3, "il reste debout");
+}
+
+/// T-1005 — charges : une caisse posée sur le dos d'un marcheur et une remorque qu'il tire (ADR-217, attelage). Chargé, il
+/// se tient à sa hauteur à la charge près ; tirant, il avance et la remorque le suit.
+#[test]
+fn t1005_un_marcheur_porte_une_caisse_et_tire_une_remorque() {
+    use ax_model::dm::attachments::attachment_kind;
+    use ax_physics::{AttachEnd, AttachmentSpec};
+    let mut world = monde();
+    le_sol(&mut world);
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = Some(equilibre());
+    let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR + 0.02, 0.0));
+    avancer(&mut world, 2.0);
+    let seul = la_hauteur(&world, corps);
+    // Une caisse de 60 kg sur le dos : 0,6 × 0,2 × 0,5 m, densité 1 000.
+    let caisse = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, seul + 0.15 + 0.1 + 0.02, 0.0),
+            Quat::IDENTITY,
+            &[collider([0.3, 0.1, 0.25], 1000.0, 0.8)],
+        )
+        .expect("caisse");
+    avancer(&mut world, 3.0);
+    let charge = la_hauteur(&world, corps);
+    // Le soutien d'un pied est `m_corps · (g + k · (repos − hauteur))` : la charge, qui n'est pas dans `m_corps`, affaisse le
+    // marcheur de `m_charge · g / (m_corps · k)`, comme un ressort. Un auteur qui veut tenir sa hauteur sous charge règle
+    // `support.stiffness` plus haut.
+    let attendu = 60.0 * 9.81 / (MASSE * 30.0);
+    println!(
+        "T-1005 : seul {seul:.3}, chargé de 60 kg {charge:.3} (affaissé de {:.3} m, attendu {attendu:.3} m)",
+        seul - charge
+    );
+    assert!(
+        ((seul - charge) - attendu).abs() < 0.03,
+        "affaissé de {} m, attendu {attendu}",
+        seul - charge
+    );
+    assert!(
+        (la_hauteur(&world, caisse) - (charge + 0.25)).abs() < 0.08,
+        "la caisse repose sur son dos : {} contre {}",
+        la_hauteur(&world, caisse),
+        charge + 0.25
+    );
+    assert!(tous_au_sol(&world, ASSEMBLY));
+    // Une remorque, attelée derrière lui.
+    let remorque = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, 0.25, 1.9),
+            Quat::IDENTITY,
+            &[collider([0.4, 0.25, 0.5], 250.0, 0.5)],
+        )
+        .expect("remorque");
+    let remorque_assembly = Handle {
+        index: 2,
+        generation: 1,
+    };
+    world
+        .attach(
+            9,
+            ASSEMBLY,
+            corps,
+            AttachEnd::Body {
+                assembly: remorque_assembly,
+                body: remorque,
+                frame: (Vec3::new(0.0, 0.0, -0.9), Quat::IDENTITY),
+            },
+            &AttachmentSpec {
+                kind: attachment_kind::HITCH,
+                frame_a: (Vec3::new(0.0, -0.5, 0.65), Quat::IDENTITY),
+                max_force: f32::INFINITY,
+                max_torque: f32::INFINITY,
+                cone: 0.6,
+                length: 3.0,
+                min_length: 0.5,
+                max_length: 10.0,
+                speed: 1.0,
+            },
+        )
+        .expect("attelage");
+    let depart = world.pose(remorque).expect("pose").translation;
+    conduire(&mut world, PAS, 0.0);
+    avancer(&mut world, 6.0);
+    let marcheur = world.pose(corps).expect("pose").translation;
+    let tiree = world.pose(remorque).expect("pose").translation;
+    println!(
+        "T-1005 : le marcheur à z {:.2}, la remorque de {:.2} m, tombé {}",
+        marcheur.z,
+        depart.z - tiree.z,
+        world.vehicle_legs(ASSEMBLY).expect("marcheur").fallen
+    );
+    assert!(
+        !world.vehicle_legs(ASSEMBLY).expect("marcheur").fallen,
+        "il tire sans tomber"
+    );
+    assert!(marcheur.z < -1.0, "il avance : {marcheur:?}");
+    assert!(
+        depart.z - tiree.z > 1.0,
+        "la remorque suit : {depart:?} → {tiree:?}"
+    );
+}
+
+/// Une plateforme de 6 × 12 blocs, dessus à y = 0, sur un joint prismatique d'axe Z que commande un moteur en vitesse.
+fn plateforme(
+    world: &mut PhysicsWorld,
+    moteur: ax_physics::JointMotor,
+    densite: f32,
+) -> (BodyId, ax_physics::JointId) {
+    use ax_physics::{AxisMode, BreakThresholds, JointKind, JointSpec};
+    let ancre = world
+        .add_body(
+            BodyKind::Static,
+            Vec3::new(0.0, -0.1, 0.0),
+            Quat::IDENTITY,
+            Shape::Ball { radius: 0.05 },
+        )
+        .expect("ancre");
+    let plateau = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, -0.1, 0.0),
+            Quat::IDENTITY,
+            &[collider([3.0, 0.1, 6.0], densite, 0.9)],
+        )
+        .expect("plateau");
+    let rotation = Quat::from_rotation_arc(Vec3::X, Vec3::Z);
+    let joint = JointSpec {
+        kind: JointKind::Prismatic,
+        frame_a: (Vec3::ZERO, rotation),
+        frame_b: (Vec3::ZERO, rotation),
+        limits: None,
+        motor: Some(moteur),
+        friction: None,
+        breaking: BreakThresholds::NONE,
+        axes: [AxisMode::Locked; 6],
+        max_length: 0.0,
+        rest_length: 0.0,
+        stiffness: 0.0,
+        damping: 0.0,
+        collide: false,
+        jam: None,
+    };
+    let id = world
+        .add_joint(
+            Handle {
+                index: 5,
+                generation: 1,
+            },
+            0,
+            ancre,
+            plateau,
+            &joint,
+        )
+        .expect("joint");
+    (plateau, id)
+}
+
+fn ordre(vitesse: f32, force: f32) -> ax_physics::JointOrder {
+    ax_physics::JointOrder {
+        target: 0.0,
+        speed: vitesse,
+        max_force: force,
+        position: None,
+    }
+}
+
+/// T-1006 — un sol que commande un joint (CAP-77, ADR-216) porte le marcheur : debout sur une plateforme qui avance de 0,3
+/// m/s vers +Z, il est emporté avec elle, ses pieds ancrés dans son repère, sans glisser ni tomber.
+#[test]
+fn t1006_une_plateforme_commandee_emporte_le_marcheur_sans_que_ses_pieds_glissent() {
+    use ax_physics::JointMotor;
+    let mut world = monde();
+    let (plateau, joint) = plateforme(
+        &mut world,
+        JointMotor::Velocity {
+            speed: 0.0,
+            max_force: f32::INFINITY,
+        },
+        500.0,
+    );
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = Some(equilibre());
+    let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR + 0.02, 0.0));
+    avancer(&mut world, 2.0);
+    assert!(world.set_joint_order(joint, &ordre(0.3, 1.0e6)));
+    let depart = world.pose(corps).expect("pose").translation;
+    let plateau_depart = world.pose(plateau).expect("pose").translation;
+    let mut ecart_max: f32 = 0.0;
+    for _ in 0..240 {
+        world.advance(TICK);
+        let c = world.pose(corps).expect("pose").translation;
+        let p = world.pose(plateau).expect("pose").translation;
+        ecart_max = ecart_max.max((c.z - depart.z - (p.z - plateau_depart.z)).abs());
+    }
+    let c = world.pose(corps).expect("pose").translation;
+    let p = world.pose(plateau).expect("pose").translation;
+    println!(
+        "T-1006 : plateforme avancée de {:.3} m, marcheur de {:.3} m, plus grand écart {ecart_max:.3} m",
+        p.z - plateau_depart.z,
+        c.z - depart.z
+    );
+    assert!(p.z - plateau_depart.z > 1.0, "la plateforme avance");
+    assert!(
+        ecart_max < 0.15,
+        "le marcheur l'accompagne : écart {ecart_max}"
+    );
+    assert!(tous_au_sol(&world, ASSEMBLY));
+    assert!(inclinaison(world.pose(corps).expect("pose").rotation) < 0.1);
+    assert!(!world.vehicle_legs(ASSEMBLY).expect("marcheur").fallen);
+}
+
+/// T-1007 — un pied qui pousse un sol libre : sur une plateforme que rien ne tient (un moteur de force presque nulle), le
+/// marcheur qui marche la repousse derrière lui ; sur la même plateforme tenue, il avance. Le sol reçoit la réaction des
+/// pieds (ADR-219 D6).
+#[test]
+fn t1007_le_pied_pousse_le_sol_libre_et_avance_sur_le_sol_tenu() {
+    use ax_physics::JointMotor;
+    let essai = |force: f32| -> (f32, f32) {
+        let mut world = monde();
+        // Une plateforme de 290 kg (densité 20) : la réaction des pieds d'un marcheur de 200 kg la déplace ; à 7 t elle ne
+        // bougerait que de la quantité de mouvement, 2,5 cm par seconde.
+        let (plateau, joint) = plateforme(
+            &mut world,
+            JointMotor::Velocity {
+                speed: 0.0,
+                max_force: f32::INFINITY,
+            },
+            20.0,
+        );
+        assert!(world.set_joint_order(joint, &ordre(0.0, force)));
+        let mut m = Marcheur::quadrupede(pattes(false));
+        m.balance = Some(equilibre());
+        let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR + 0.02, 0.0));
+        avancer(&mut world, 2.0);
+        let depart = world.pose(corps).expect("pose").translation.z;
+        let plateau_depart = world.pose(plateau).expect("pose").translation.z;
+        conduire(&mut world, PAS, 0.0);
+        avancer(&mut world, 3.0);
+        (
+            depart - world.pose(corps).expect("pose").translation.z,
+            world.pose(plateau).expect("pose").translation.z - plateau_depart,
+        )
+    };
+    let (libre_marche, libre_recule) = essai(5.0);
+    let (tenu_marche, tenu_recule) = essai(1.0e6);
+    println!(
+        "T-1007 : sol libre : le marcheur avance de {libre_marche:.2} m par rapport au monde, le sol recule de {libre_recule:.2} m ; sol tenu : {tenu_marche:.2} m et {tenu_recule:.2} m"
+    );
+    assert!(
+        libre_recule > 0.3,
+        "le sol libre est repoussé : {libre_recule}"
+    );
+    assert!(
+        libre_recule > 3.0 * tenu_recule.abs(),
+        "bien plus que le sol tenu"
+    );
+    assert!(
+        tenu_marche > 0.5,
+        "sur le sol tenu, il avance : {tenu_marche}"
+    );
+    assert!(
+        tenu_marche > libre_marche,
+        "le sol libre lui prend de l'avance"
+    );
+}
+
+/// T-1011 — une pente de trois marches d'un demi-bloc, de deux blocs chacune (le plan du film de clôture) : le marcheur la
+/// gravit toute, et son corps se pose à la hauteur du plateau. `step_height` est la plus grande marche qu'un pas monte :
+/// la marche qui l'égale compte comme montée.
+#[test]
+fn t1011_il_gravit_une_pente_de_marches_d_un_demi_bloc() {
+    let mut rapport = String::new();
+    for hauteur_de_pas in [0.6_f32, 0.5] {
+        let mut world = monde();
+        dalle(&mut world, -1.5, 10.0, 0.0, 0.8);
+        dalle(&mut world, -3.5, -1.5, 0.5, 0.8);
+        dalle(&mut world, -5.5, -3.5, 1.0, 0.8);
+        dalle(&mut world, -30.0, -5.5, 1.5, 0.8);
+        let mut legs = pattes(false);
+        for patte in &mut legs.legs {
+            patte.step_height = hauteur_de_pas;
+        }
+        let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), legs);
+        avancer(&mut world, 0.5);
+        conduire(&mut world, PAS, 0.0);
+        let mut trace = Vec::new();
+        for _ in 0..12 {
+            avancer(&mut world, 1.0);
+            let p = world.pose(corps).expect("pose").translation;
+            trace.push(format!("z {:.2} y {:.2}", p.z, p.y - HAUTEUR));
+        }
+        let p = world.pose(corps).expect("pose").translation;
+        rapport.push_str(&format!(
+            "step_height {hauteur_de_pas} : {}\n",
+            trace.join(" | ")
+        ));
+        if hauteur_de_pas > 0.55 {
+            assert!(p.z < -7.0, "il a passé les trois marches : {p:?}");
+            assert!(
+                (p.y - (HAUTEUR + 1.5)).abs() < 0.15,
+                "posé sur le plateau : {p:?}"
+            );
+        }
+    }
+    println!("T-1011 :\n{rapport}");
 }

@@ -66,4 +66,30 @@ final class EcouteursDeTest {
             ContentListeners.publish(sans, ContentListeners.interactions());
         }
     }
+
+    /**
+     * Ajoute un écouteur de pattes à ceux que la liste tient à cet instant.
+     *
+     * @param ecoute l'écouteur
+     */
+    static void ecouterPattes(dev.axion.api.vehicle.LegListener ecoute) {
+        synchronized (ContentListeners.class) {
+            List<ListenerEntry<dev.axion.api.vehicle.LegListener>> avec = new ArrayList<>(ContentListeners.legListeners());
+            avec.add(new ListenerEntry<>("essai", ecoute));
+            ContentListeners.publishLegs(avec);
+        }
+    }
+
+    /**
+     * Retire cet écouteur de pattes, et lui seul, de la liste du moment.
+     *
+     * @param ecoute l'écouteur
+     */
+    static void oublierPattes(dev.axion.api.vehicle.LegListener ecoute) {
+        synchronized (ContentListeners.class) {
+            List<ListenerEntry<dev.axion.api.vehicle.LegListener>> sans = new ArrayList<>(ContentListeners.legListeners());
+            sans.removeIf(entree -> entree.listener() == ecoute);
+            ContentListeners.publishLegs(sans);
+        }
+    }
 }

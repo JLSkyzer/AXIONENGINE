@@ -1,5 +1,5 @@
 {
-  "schema": 17,
+  "schema": 18,
   "asset": "axion:models/example/biped.glb",
   "kind": "vehicle",
   "physics": {
@@ -40,7 +40,7 @@
             0.0,
             0.0
           ],
-          "step_height": 0.5
+          "step_height": 0.6
         },
         {
           "name": "d",
@@ -58,7 +58,7 @@
             0.0,
             0.0
           ],
-          "step_height": 0.5
+          "step_height": 0.6
         }
       ],
       "gaits": [
@@ -79,6 +79,7 @@
         "damping": 11
       },
       "turn_rate": 0.5,
+      "get_up": true,
       "balance": {
         "response": 10,
         "damping": 1,

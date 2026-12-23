@@ -219,4 +219,154 @@ public final class MarcheursGameTests {
     public static void adr219_leBipedeMarche(GameTestHelper helper) {
         avance(helper, "axion:example/biped", 2, 1.0, 120, 3.0);
     }
+
+    /**
+     * ADR-219 D9 : un contenu entend chaque pied qui se pose et qui se lève, et lit les pattes au début du tick. Au trot,
+     * les quatre pattes se posent et se lèvent, chaque pied se pose sur le bloc de la dalle, à sa hauteur ; la vue dit
+     * l'allure tenue, une vitesse et le nom de chaque patte.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 500)
+    public static void adr219_lesPiedsSeLisentEtSEcoutent(GameTestHelper helper) {
+        Marcheur marcheur = new Marcheur(helper, "axion:example/quadruped", 4, DEPART);
+        java.util.List<String> poses = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.List<String> leves = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.List<String> fautes = new java.util.concurrent.CopyOnWriteArrayList<>();
+        dev.axion.api.vehicle.LegListener ecoute = new dev.axion.api.vehicle.LegListener() {
+            @Override
+            public void footDown(java.util.UUID assembly, String leg, Vec3 point, net.minecraft.core.BlockPos ground) {
+                if (assembly.equals(marcheur.entite.getUUID())) {
+                    poses.add(leg);
+                    double y = helper.relativeVec(point).y;
+                    if (Math.abs(y - DESSUS_DALLE) > 0.1 || helper.relativePos(ground).getY() != (int) DESSUS_DALLE - 1) {
+                        fautes.add(leg + " posé à " + y + " sur " + helper.relativePos(ground));
+                    }
+                }
+            }
+
+            @Override
+            public void footUp(java.util.UUID assembly, String leg, Vec3 point) {
+                if (assembly.equals(marcheur.entite.getUUID())) {
+                    leves.add(leg);
+                }
+            }
+        };
+        String[][] vue = new String[1][];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(marcheur.simule(), "le marcheur est simulé"))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    EcouteursDeTest.ecouterPattes(ecoute);
+                    marcheur.entite.drive(new DriverInput(1.0, 0, 0, 0, 0, 0));
+                })
+                .thenIdle(70)
+                .thenExecute(() -> {
+                    dev.axion.api.vehicle.LegsView pattes = ForgeAxionApi.view(marcheur.entite).vehicle().orElseThrow().state()
+                            .legs().orElseThrow();
+                    vue[0] = new String[] {pattes.gait().orElse("aucune"), String.format(Locale.ROOT, "%.2f", pattes.speed()),
+                        String.join(",", pattes.legs().stream().map(dev.axion.api.vehicle.LegsView.LegView::name).toList())};
+                    marcheur.entite.drive(DriverInput.NONE);
+                })
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    EcouteursDeTest.oublierPattes(ecoute);
+                    LOGGER.info("AXION essai marcheurs : écouteur : {} pieds posés, {} levés ; vue au trot {}", poses.size(),
+                            leves.size(), String.join(" / ", vue[0]));
+                    helper.assertTrue(fautes.isEmpty(), "des pieds posés hors de la dalle : " + fautes);
+                    for (String patte : new String[] {"av_g", "av_d", "ar_g", "ar_d"}) {
+                        helper.assertTrue(poses.contains(patte) && leves.contains(patte),
+                                "la patte " + patte + " s'est levée et posée : posés " + poses + ", levés " + leves);
+                    }
+                    helper.assertTrue(vue[0][0].equals("trot"), "l'allure tenue est le trot : " + vue[0][0]);
+                    helper.assertTrue(Double.parseDouble(vue[0][1]) > 1.0, "il va à plus de 1 m/s : " + vue[0][1]);
+                    helper.assertTrue(vue[0][2].equals("av_g,av_d,ar_g,ar_d"), "les pattes dans l'ordre : " + vue[0][2]);
+                    dev.axion.api.vehicle.LegsView arret = ForgeAxionApi.view(marcheur.entite).vehicle().orElseThrow().state()
+                            .legs().orElseThrow();
+                    helper.assertTrue(arret.legs().stream().allMatch(dev.axion.api.vehicle.LegsView.LegView::onGround),
+                            "arrêté, tous les pieds portent");
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * ADR-219 D3, D9 (tranche 7) : une source commande la hauteur du corps. {@code axion:test/marcheur_commande} lie
+     * {@code legs.command.height} à {@code vehicle.pitch} sur une course de 0,3 bloc : tangage plein bas, le corps descend de
+     * 0,3 ; relâché, il revient.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 400)
+    public static void adr219_uneSourceCommandeLaHauteurDuCorps(GameTestHelper helper) {
+        Marcheur marcheur = new Marcheur(helper, "axion:test/marcheur_commande", 4, DEPART);
+        double[] repos = new double[1];
+        double[] baisse = new double[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(marcheur.simule(), "le marcheur est simulé"))
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    repos[0] = marcheur.hauteur();
+                    marcheur.entite.drive(new DriverInput(0, 0, 0, 0, 0, 0, -1.0, 0, 0));
+                })
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    baisse[0] = marcheur.hauteur();
+                    marcheur.entite.drive(DriverInput.NONE);
+                })
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    LOGGER.info("AXION essai marcheurs : hauteur commandée : repos {}, tangage plein bas {}, relâché {}",
+                            repos[0], baisse[0], marcheur.hauteur());
+                    helper.assertTrue(Math.abs(repos[0]) < 0.05, "au repos, à sa hauteur : " + repos[0]);
+                    helper.assertTrue(Math.abs(repos[0] - baisse[0] - 0.3) < 0.08,
+                            "le corps descend de 0,3 : " + repos[0] + " → " + baisse[0]);
+                    helper.assertTrue(Math.abs(marcheur.hauteur() - repos[0]) < 0.05,
+                            "relâché, il revient : " + marcheur.hauteur());
+                    marcheur.assertPiedsAuSol();
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * ADR-219 D7, composition avec les entités : un joueur qui se tient sur le dos d'un marcheur est porté par son corps, et
+     * le suit quand il marche, comme sur n'importe quelle assembly.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 500)
+    public static void adr219_unJoueurDeboutSurUnMarcheurLeSuit(GameTestHelper helper) {
+        Marcheur marcheur = new Marcheur(helper, "axion:example/quadruped", 4, DEPART);
+        dev.axion.forge.net.JoueurSimule[] joueur = new dev.axion.forge.net.JoueurSimule[1];
+        Vec3[] depart = new Vec3[2];
+        helper.onEachTick(() -> {
+            if (joueur[0] != null && joueur[0].connecte()) {
+                joueur[0].tick();
+            }
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(marcheur.simule(), "le marcheur est simulé"))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    joueur[0] = dev.axion.forge.net.JoueurSimule.rejoindre(helper.getLevel(), "porte_par_un_marcheur",
+                            marcheur.entite.position().add(0.0, 2.5, 0.0));
+                    joueur[0].joueur().setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                    joueur[0].joueur().move(net.minecraft.world.entity.MoverType.SELF, new Vec3(0.0, -3.0, 0.0));
+                })
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    helper.assertTrue(CarrySupports.of(joueur[0].joueur()) != null, "le joueur est porté par le marcheur");
+                    depart[0] = marcheur.entite.position();
+                    depart[1] = joueur[0].joueur().position();
+                    marcheur.entite.drive(new DriverInput(0.35, 0, 0, 0, 0, 0));
+                })
+                .thenIdle(100)
+                .thenExecute(() -> {
+                    double marche = marcheur.entite.position().subtract(depart[0]).horizontalDistance();
+                    double suivi = joueur[0].joueur().position().subtract(depart[1]).horizontalDistance();
+                    boolean porte = CarrySupports.of(joueur[0].joueur()) != null;
+                    marcheur.entite.drive(DriverInput.NONE);
+                    joueur[0].quitter();
+                    LOGGER.info("AXION essai marcheurs : joueur porté : marcheur {} m, joueur {} m, porté à la fin {}", marche,
+                            suivi, porte);
+                    helper.assertTrue(marche > 1.0, "le marcheur avance : " + marche);
+                    helper.assertTrue(porte, "le joueur est toujours porté");
+                    helper.assertTrue(suivi > 0.8 * marche, "le joueur le suit : " + suivi + " pour " + marche);
+                    helper.assertTrue(marcheur.inclinaisonMax < 0.5, "le marcheur ne bascule pas : " + marcheur.inclinaisonMax);
+                })
+                .thenSucceed();
+    }
 }

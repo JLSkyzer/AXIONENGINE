@@ -177,6 +177,7 @@ final class DebugOverlayRenderer {
     private int sensorsDrawn;
     private int seatsDrawn;
     private int supportsDrawn;
+    private int legsDrawn;
     private int clustersDrawn;
     /** Les grappes de la session locale, relues toutes les {@link #CLUSTER_REFRESH_TICKS} ticks (ADR-207 D6). */
     private dev.axion.bridge.SimClusters clusters = dev.axion.bridge.SimClusters.NONE;
@@ -314,6 +315,7 @@ final class DebugOverlayRenderer {
         sensorsDrawn = 0;
         seatsDrawn = 0;
         supportsDrawn = 0;
+        legsDrawn = 0;
         clustersDrawn = 0;
         trajectoryDrawn = 0;
         railsDrawn = 0;
@@ -321,6 +323,7 @@ final class DebugOverlayRenderer {
         thrustDrawn = 0;
         boolean forces = overlays.isOn(DebugOverlays.Overlay.FORCES);
         boolean supports = overlays.isOn(DebugOverlays.Overlay.SUPPORTS);
+        boolean legsOn = overlays.isOn(DebugOverlays.Overlay.LEGS);
         boolean clustersOn = overlays.isOn(DebugOverlays.Overlay.CLUSTERS);
         boolean trajectoryOn = overlays.isOn(DebugOverlays.Overlay.TRAJECTORY);
         boolean railsOn = overlays.isOn(DebugOverlays.Overlay.RAILS);
@@ -332,7 +335,7 @@ final class DebugOverlayRenderer {
         boolean sockets = overlays.isOn(DebugOverlays.Overlay.SOCKETS);
         if (overlays.mask() == 0L || (geometry.ranges().isEmpty() && animation.ranges().isEmpty() && !network && !lod
                 && !culled && !sockets && !sensors && !seats && !supports && !forces && !clustersOn
-                && !trajectoryOn && !railsOn)) {
+                && !trajectoryOn && !railsOn && !legsOn)) {
             return;
         }
         RenderType type = RenderType.lines();
@@ -389,6 +392,9 @@ final class DebugOverlayRenderer {
         }
         if (supports) {
             out = drawSupports(frame, out, type, scratch);
+        }
+        if (legsOn) {
+            out = drawLegs(frame, out, type, scratch);
         }
         if (clustersOn) {
             out = drawClusters(frame, out, type, scratch);
@@ -784,6 +790,33 @@ final class DebugOverlayRenderer {
     }
 
     /**
+     * L'overlay {@code legs} (ADR-219 D9) : le pied de chaque patte d'un marcheur, en croix, vert s'il porte et orange en l'air,
+     * et le polygone d'appui des pieds qui portent, à la pose dessinée de son assembly.
+     */
+    private VertexConsumer drawLegs(RenderBackend.Frame frame, VertexConsumer out, RenderType type, Vector3f scratch) {
+        Vec3 eye = frame.camera();
+        PoseStack.Pose last = frame.pose().last();
+        for (RenderBackend.Assembly assembly : frame.assemblies()) {
+            AxionEntity entity = assembly.entity();
+            List<dev.axion.debug.LegFeet.Foot> feet = entity.legFeet(entity.framePoses(entity.renderPose(frame.partialTick())));
+            if (feet.isEmpty()) {
+                continue;
+            }
+            if (out == null) {
+                out = frame.buffers().getBuffer(type);
+            }
+            emit(out, last.pose(), last.normal(), scratch, dev.axion.debug.LegFeet.crosses(feet, true, eye.x, eye.y, eye.z),
+                    dev.axion.debug.LegFeet.PLANTED_COLOR);
+            emit(out, last.pose(), last.normal(), scratch, dev.axion.debug.LegFeet.crosses(feet, false, eye.x, eye.y, eye.z),
+                    dev.axion.debug.LegFeet.SWINGING_COLOR);
+            emit(out, last.pose(), last.normal(), scratch, dev.axion.debug.LegFeet.polygon(feet, eye.x, eye.y, eye.z),
+                    dev.axion.debug.LegFeet.POLYGON_COLOR);
+            legsDrawn += feet.size();
+        }
+        return out;
+    }
+
+    /**
      * {@return les segments de {@code supports}, relatifs à la caméra : le trait de la place du joueur à l'origine du corps, puis
      * trois traits en croix à sa place}
      */
@@ -1110,6 +1143,11 @@ final class DebugOverlayRenderer {
         };
     }
 
+    /** {@return les pieds de marcheur que {@code legs} a dessinés à la dernière image (ADR-219 D9)} */
+    int legsDrawn() {
+        return legsDrawn;
+    }
+
     /** {@return le nombre d'assemblies que {@code lod} a dessinées à la dernière image} */
     int lodDrawn() {
         return lodDrawn;
@@ -1207,6 +1245,7 @@ final class DebugOverlayRenderer {
             case SENSORS -> SENSOR_COLOR;
             case SEATS -> SEAT_COLOR;
             case SUPPORTS -> SUPPORT_COLOR;
+            case LEGS -> dev.axion.debug.LegFeet.PLANTED_COLOR;
             case CLUSTERS -> dev.axion.debug.ClusterZones.ZONE_COLOR;
             case TRAJECTORY -> dev.axion.debug.TrajectoryColumns.READY_COLOR;
             case RAILS -> dev.axion.debug.RailLines.TRACK_COLOR;
@@ -1260,6 +1299,8 @@ final class DebugOverlayRenderer {
             case SUPPORTS -> "turquoise : de la place du joueur porté à l'origine du corps qui le porte, croix à sa place";
             case CLUSTERS -> "bleu : la zone de rebasage (1 024 blocs) de chaque grappe de simulation autour de son origine,"
                     + " et les axes de cette origine ; or : la boîte de son étendue, la plus grande distance d'un corps";
+            case LEGS -> "vert : un pied qui porte ; orange : un pied en l'air ; cyan : le polygone d'appui des pieds qui portent"
+                    + ", que le centre de masse doit garder au-dessus de lui";
             case TRAJECTORY -> "le couloir des véhicules, une boîte par colonne de chunks à la hauteur de la caméra : vert,"
                     + " tenue et prête ; orange, demandée et pas encore là ; bleu, laissée, vide sans son chunk ;"
                     + " en partie solo ou sur le serveur intégré seulement";

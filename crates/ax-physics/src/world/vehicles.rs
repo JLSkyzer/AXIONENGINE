@@ -1676,6 +1676,19 @@ impl PhysicsWorld {
             let steering = !vehicle.desc.foils.is_empty() && self.steer_surfaces(vehicle, dt);
             // ADR-214 D7 : un brûleur qui chauffe, ou un air chaud qui n'a pas rejoint l'air, le tient éveillé.
             let heating = !vehicle.envelope_mounts.is_empty() && self.heat_envelopes(vehicle, dt);
+            // ADR-219 D7 : un marcheur dont le sol bouge se réveille avec lui — ses pieds ne touchent ce sol que par des
+            // rayons, Rapier ne les relie pas, et un marcheur endormi sur une plateforme qui part resterait en place.
+            let grounds = vehicle
+                .walker
+                .as_ref()
+                .map(legs::Walker::grounds)
+                .unwrap_or_default();
+            let ground_moves = grounds.iter().any(|ground| {
+                self.inner
+                    .bodies
+                    .get(*ground)
+                    .is_some_and(|body| !body.is_fixed() && !body.is_sleeping())
+            });
             if (vehicle.driver && vehicle.input.moves())
                 || driven
                 || charging
@@ -1685,8 +1698,23 @@ impl PhysicsWorld {
                 || vehicle.engine.cranking()
                 // ADR-219 D3 : un marcheur qui n'a pas fini son pas reste éveillé.
                 || vehicle.walker.as_ref().is_some_and(legs::Walker::busy)
+                || ground_moves
             {
                 self.wake_vehicle_bodies(&vehicle.bodies);
+                // Et celui qui marche tient éveillé le sol dynamique qu'il pousse : la réaction de ses pieds n'est pas
+                // posée sur un corps endormi.
+                if vehicle.walker.as_ref().is_some_and(legs::Walker::busy) {
+                    let pushed: Vec<RigidBodyHandle> = grounds
+                        .into_iter()
+                        .filter(|ground| {
+                            self.inner
+                                .bodies
+                                .get(*ground)
+                                .is_some_and(|body| body.is_dynamic())
+                        })
+                        .collect();
+                    self.wake_vehicle_bodies(&pushed);
+                }
             } else if self.vehicle_asleep(vehicle) {
                 continue;
             }

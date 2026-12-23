@@ -365,7 +365,7 @@ joueur avec le snapshot.
 tracés `colliders`, `aabb`, `bodies`, `contacts`, `normals`, `joints`, `limits`, `world_tiles`,
 `center_of_mass`, `network`, `lod` (l'emprise de chaque assembly dessinée, colorée par son niveau) et
 `culling` (retenue en vert, écartée en rouge), et `forces` (la poussée de chaque propulseur, en orange, et les forces
-et couples des contrôleurs du dernier tick, de la couleur du mod qui les a posés et nommés par lui, ADR-204 D10), et `clusters` (pour chaque grappe de simulation de la session locale, en bleu la zone de rebasage de 1 024 blocs autour de son origine flottante et les axes de cette origine, en or la boîte de son étendue, ADR-207 D6 ; relue deux fois par seconde) ; les joints et leurs plages sont décrits dans
+et couples des contrôleurs du dernier tick, de la couleur du mod qui les a posés et nommés par lui, ADR-204 D10), et `clusters` (pour chaque grappe de simulation de la session locale, en bleu la zone de rebasage de 1 024 blocs autour de son origine flottante et les axes de cette origine, en or la boîte de son étendue, ADR-207 D6 ; relue deux fois par seconde), et `legs` (le pied de chaque patte d'un marcheur, vert s'il porte et orange en l'air, et le polygone d'appui des pieds qui portent, ADR-219 D9) ; les joints et leurs plages sont décrits dans
 [PHYSICS.md](PHYSICS.md#erreurs-réseau-et-debug). Pour les assemblies animées, `bones` (chaque os, de
 son os parent à lui), `nodes` (le repère de chaque node) et `pivots` (l'origine de chaque node animé) :
 la pose de la frame, vue à travers la peau, tracée par le contexte de rendu sans attendre la

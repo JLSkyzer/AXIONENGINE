@@ -158,6 +158,18 @@ public final class LegPoses {
      */
     public static ProceduralTracks.Pose merge(ProceduralTracks.Pose tracks, List<Chain> chains,
             List<LegsMessage.Leg> legs) {
+        return merge(tracks, posed(chains, legs));
+    }
+
+    /**
+     * {@return le delta de chaque node mené par une patte, par rang de node} Ce que {@link #merge(ProceduralTracks.Pose, Map)}
+     * pose sur les pistes : calculé une fois, il sert à plusieurs images quand le marcheur est loin (niveau de détail,
+     * {@link LegPoseLod}).
+     *
+     * @param chains la chaîne de chaque patte, à son rang
+     * @param legs les pattes posées
+     */
+    public static Map<Integer, float[]> posed(List<Chain> chains, List<LegsMessage.Leg> legs) {
         Map<Integer, float[]> posed = new LinkedHashMap<>();
         for (LegsMessage.Leg leg : legs) {
             Chain chain = leg.index() < chains.size() ? chains.get(leg.index()) : null;
@@ -172,9 +184,21 @@ public final class LegPoses {
                 posed.put(chain.nodes()[k], delta);
             }
         }
-        if (posed.isEmpty()) {
+        return posed;
+    }
+
+    /**
+     * {@return la pose des pistes, augmentée de celle des nodes que des pattes mènent} Voir
+     * {@link #merge(ProceduralTracks.Pose, List, List)}.
+     *
+     * @param tracks la pose des pistes, ou {@code null}
+     * @param driven le delta de chaque node mené, par rang de node, de {@link #posed} ; non modifié
+     */
+    public static ProceduralTracks.Pose merge(ProceduralTracks.Pose tracks, Map<Integer, float[]> driven) {
+        if (driven.isEmpty()) {
             return tracks;
         }
+        Map<Integer, float[]> posed = new LinkedHashMap<>(driven);
         int kept = tracks == null ? 0 : tracks.nodes().length;
         int added = posed.size();
         for (int slot = 0; slot < kept; slot++) {

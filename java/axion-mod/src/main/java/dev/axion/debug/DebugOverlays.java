@@ -92,6 +92,12 @@ public final class DebugOverlays {
          * En Java seul : les voies viennent du serveur intégré, ou de celles que le client construit pour prédire.
          */
         RAILS("rails", 1L << 41, Source.JAVA),
+        /**
+         * Le pied de chaque patte d'un marcheur, vert s'il porte et orange en l'air, et le polygone d'appui des pieds qui
+         * portent (ADR-219 D9, axe Diagnostic). Rang 42, au bout du §31.4. En Java seul : le client connaît les pieds que le
+         * natif a posés et la pose des corps.
+         */
+        LEGS("legs", 1L << 42, Source.JAVA),
         /** Les tuiles de collision du monde (C-38, A1). Rang 30. */
         WORLD_TILES("world_tiles", NativeBridge.OVERLAY_WORLD_TILES, Source.PHYSICS),
         /** Le centre de masse de chaque corps (A1). Rang 31. */

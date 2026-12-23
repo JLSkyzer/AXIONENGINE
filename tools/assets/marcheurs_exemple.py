@@ -112,7 +112,7 @@ BIPEDE = [(nom, (x, -0.2, 0.0), (0.0, -0.35, 0.2), (0.0, -0.35, -0.2)) for nom, 
 
 def definition(nom, masse, pattes, allures, distance):
     return {
-        "schema": 17,
+        "schema": 18,
         "asset": f"axion:models/example/{nom}.glb",
         "kind": "vehicle",
         "physics": {"mass": masse, "linear_damping": 0.05, "angular_damping": 0.3, "ccd": True,
@@ -121,11 +121,12 @@ def definition(nom, masse, pattes, allures, distance):
         "bodies": [{"name": "tronc", "root_node": "chassis"}],
         "vehicle": {"legs": {
             "list": [{"name": patte_nom, "chain": [f"hanche_{patte_nom}", f"genou_{patte_nom}", f"pied_{patte_nom}"],
-                      "bend": [0, 0, 1], "stance": [0.0, 0.0], "step_height": 0.5}
+                      "bend": [0, 0, 1], "stance": [0.0, 0.0], "step_height": 0.6}
                      for patte_nom, *_ in pattes],
             "gaits": allures,
             "support": {"stiffness": 30, "damping": 11},
             "turn_rate": 0.5,
+            "get_up": True,
             "balance": {"response": 10, "damping": 1, "max_torque": 20000, "fall_angle": 0.9},
         }},
         "seats": [{"name": "conducteur", "node": "siege", "role": "driver",
