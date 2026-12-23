@@ -25,10 +25,12 @@ voir la section M4.
 **Jalon M5 : terminé, Definition of Done prononcée par Killian le 2026-12-12** (ADR-160, « Prononcé de M5 ») —
 voir la section M5.
 **Jalon courant : M5b** (hors roues, avant M6) : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
-séquencé par Killian (A88) ; chantiers 1, 2, 3 et 8 faits, chantier 0 codé mais son ADR reste « proposé », chantiers 4
-à 7 et 9 à 12 ouverts — voir la section M5b (relevé du 2026-12-17 sur `b2b3f376`).
-Valeurs du jour : ABI 63, protocole `AXION-33`, schéma de definition 17, `DEFN` 10, bloc d'état natif 11, schéma NBT 8,
-`SIM_OUT` 17.
+séquencé par Killian (A88) ; chantiers 1, 2, 3, 5 et 8 clos, chantier 0 codé mais son ADR reste « proposé » ; les
+chantiers 6 (eau), 7 (air), 10 (chenilles), 11 (rails) et 12 (marcheurs) ont rendu leur lot le 2026-12-23 avec un reste
+ouvert nommé dans leur section ; chantiers 4 (clôture, grille D7) et 9 (tranches 2 à 5, surface mobile) non clos — voir la
+section M5b (relevé du 2026-12-23 sur `8f9a50ca`, CI verte).
+Valeurs du jour : ABI 74, protocole `AXION-36`, schéma de definition 18, `DEFN` 14, bloc d'état natif 15, schéma NBT 8,
+`SIM_OUT` 22.
 
 **CI disponible de nouveau depuis le 2026-10-03** : le dépôt est public, les jobs GitHub
 Actions sont gratuits sur les quatre plateformes de la matrice (run 37147205392, vert). En
