@@ -61,7 +61,7 @@ use ax_physics::{
 ///
 /// 69 depuis les chenilles lisibles (ADR-217 D3, D6, CAP-61) : opcode `SET_TRACK_TORQUES` (79, en-tête de 12 octets puis un
 /// couple `f32` par chenille) et `SIM_OUT` schéma 20 (section `TrackReport`, 104 octets par chenille, après les enveloppes).
-/// 69 depuis la poussée vectorielle d'un propulseur (ADR-213 D5, A247) : opcode `SET_GIMBALS` (97, en-tête de 12 octets
+/// 70 depuis la poussée vectorielle d'un propulseur (ADR-213 D5, A247) : opcode `SET_GIMBALS` (97, en-tête de 12 octets
 /// puis 24 octets par propulseur orientable : rang, entrée, axe, gain, angle maximal) ; ni `DEFN`, ni bloc d'état, ni
 /// `SIM_OUT` n'y changent.
 /// 68 depuis la tranche 6 des marcheurs (ADR-219, CAP-64) : opcode `SET_LEG_COMMAND` (91, en-tête de 32 octets — avance et virage compris — puis 32
@@ -171,7 +171,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 69;
+pub const AXION_ABI_VERSION: u32 = 70;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

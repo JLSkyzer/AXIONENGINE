@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class FluidContactEdgeTest {
 
     @Test
-    @DisplayName("T-991 : 0 → plus de 0 entre, plus de 0 → 0 sort, le reste ne dit rien")
+    @DisplayName("T-1022 : 0 → plus de 0 entre, plus de 0 → 0 sort, le reste ne dit rien")
     void lesPassagesParZero() {
         assertEquals(FluidContact.Kind.ENTERED, AssemblyEvents.fluidEdge(0f, 0.01f));
         assertEquals(FluidContact.Kind.ENTERED, AssemblyEvents.fluidEdge(0f, 1f));
@@ -23,7 +23,7 @@ class FluidContactEdgeTest {
     }
 
     @Test
-    @DisplayName("T-991 : une part inconnue (NaN) compte pour 0")
+    @DisplayName("T-1022 : une part inconnue (NaN) compte pour 0")
     void lInconnuCompteZero() {
         assertEquals(FluidContact.Kind.ENTERED, AssemblyEvents.fluidEdge(Float.NaN, 0.2f));
         assertEquals(FluidContact.Kind.LEFT, AssemblyEvents.fluidEdge(0.2f, Float.NaN));

@@ -63,7 +63,7 @@ public final class ExemplesGameTests {
     }
 
     /**
-     * T-991 (ADR-213, tranche 6) : une coque qui touche l'eau le dit aux écouteurs d'assembly, une fois par contact. Le
+     * T-1022 (ADR-213, tranche 6) : une coque qui touche l'eau le dit aux écouteurs d'assembly, une fois par contact. Le
      * radeau d'exemple, lâché de deux blocs au-dessus de l'eau, y entre vite : l'écouteur reçoit une entrée
      * ({@code ENTERED}) à la vitesse de la chute, dans un fluide de 1 000 kg/m³, puis la suite alterne entrées et sorties
      * sans en répéter une.

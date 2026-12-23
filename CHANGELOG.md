@@ -132,7 +132,7 @@ Definition of Done (PARTIE 37.3).
   dessine pas.
 - La poussée d'un propulseur s'incline selon une entrée du conducteur, sans second corps (ADR-213 tranche 6, amendement
   A247, CAP-119) : `propulsion.thrusters[].gimbal` (`input`, `axis`, `gain`, `max_angle`, schéma 18), commande native
-  `SET_GIMBALS` (opcode 97, ABI 69), poussée tournée à chaque sous-pas. Une tuyère de jet, un hors-bord ou un hydrojet
+  `SET_GIMBALS` (opcode 97, ABI 70), poussée tournée à chaque sous-pas. Une tuyère de jet, un hors-bord ou un hydrojet
   s'oriente ainsi ; le canot d'exemple n'a plus de propulseur de lacet et vire par son hélice, dont la vue tourne avec
   la direction.
 - Le sous-marin d'exemple (`axion:example/submarine`) plonge et vire par des surfaces portantes dans l'eau : deux barres de
