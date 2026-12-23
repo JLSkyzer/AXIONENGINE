@@ -2,6 +2,8 @@ package dev.axion.forge.client;
 
 import dev.axion.AxionMod;
 import dev.axion.diag.CarryMetrics;
+import dev.axion.entity.BodyFrame;
+import dev.axion.entity.CarriedPlace;
 import dev.axion.forge.AssemblyCollision;
 import dev.axion.forge.AuthoritativeThread;
 import dev.axion.forge.AxionEntities;
@@ -9,8 +11,6 @@ import dev.axion.forge.AxionEntity;
 import dev.axion.forge.CarrySupports;
 import dev.axion.forge.net.AxionNetwork;
 import dev.axion.net.CarriedMessage;
-import dev.axion.physics.BodyFrame;
-import dev.axion.physics.CarriedPlace;
 import dev.axion.physics.SurfaceCarry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;

@@ -68,6 +68,21 @@ A train, a plane, a cabin: you stand in it during the trip, you walk in it, you 
   `axion.seat.exit_blocked`) and the exit is not retried for about a second. At least one bound; `min` ≤ `max`; an assembly
   variable, not a per-seat one. A seat's `exit_offsets` are in **its** frame: positive `z` goes toward the seat back, `y` is
   vertical from the seat node.
+- **Working a button without getting up.** `buttons` on a seat (schema 18) names the nodes its occupant works from there:
+
+  ```json
+  { "name": "voyageur", "node": "siege_3", "buttons": ["bouton_ouvrir", "bouton_fermer"] }
+  ```
+
+  Each named node carries an `interaction` (or a seat, to move to it); a name that is unknown, repeated, or carries nothing refuses the
+  definition and quotes the path. A right click is enough: the client aims at the button even when Minecraft would not aim at the
+  vehicle the player rides — from an open seat or a roof the eye is outside the vehicle's box —, then the server aims again: the
+  player's reach, a wall in front of the button and the seat's list all count there. Every other click stays with the game: placing a
+  block, eating, aiming outside.
+
+  The list **replaces** what Minecraft lets you reach. Without `buttons`, a passenger closed inside their car clicks whatever their
+  look meets within reach, a passenger in the open air nothing; with it, exactly those nodes; `[]`, none. A standing player is not
+  concerned. A button is a visible node and a collider that sticks out of the wall, less than 3 blocks from the eye.
 - **Never trapped.** Only getting off by choice is judged. An ejection (`Assembly.eject`), death, a teleport, a destroyed or
   detached seat are never refused. Leave the driver's seat without a condition unless you want one.
 

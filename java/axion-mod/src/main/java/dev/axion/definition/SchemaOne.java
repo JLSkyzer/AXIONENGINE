@@ -1288,6 +1288,8 @@ final class SchemaOne {
                     .opt("max", number())
                     .opt("message", text())
                     .build());
+            // ADR-218 : ce que son occupant actionne au clic sans se lever.
+            seat.opt("buttons", cap(refers(NameCategory.NODE), SeatButtons.MAX));
         }
         return seat.build();
     }

@@ -136,7 +136,7 @@ public final class HabitacleGameTests {
                     // Il se place devant l'ouverture, au milieu de la cabine, et marche vers la droite.
                     joueur.setPos(cabine.getX() + 0.5, joueur.getY(), cabine.getZ());
                     marcher(joueur, new Vec3(0.2, 0.0, 0.0), 15);
-                    double[] vantail = dev.axion.physics.BodyFrame.toWorld(cabine.collisionPoses(), 1, new double[] {0, 0, 0});
+                    double[] vantail = dev.axion.entity.BodyFrame.toWorld(cabine.collisionPoses(), 1, new double[] {0, 0, 0});
                     helper.assertTrue(joueur.getX() - cabine.getX() > 1.0 + 0.3,
                             "la porte ouverte laisse passer : " + ou(cabine, joueur) + ", vantail à ("
                                     + (vantail[0] - cabine.getX()) + ", " + (vantail[1] - cabine.getY()) + ", "

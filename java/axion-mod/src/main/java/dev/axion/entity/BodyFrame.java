@@ -1,4 +1,4 @@
-package dev.axion.physics;
+package dev.axion.entity;
 
 /**
  * Le repère d'un corps posé (ADR-178 D2, CAP-14) : passer d'un point du monde à sa place dans le corps, et retour — ce
@@ -61,8 +61,18 @@ public final class BodyFrame {
         return (float) Math.toDegrees(Math.atan2(-forward[0], forward[2]));
     }
 
-    /** Un vecteur tourné par un quaternion unitaire {@code (x, y, z, w)} : {@code v + 2w(q×v) + 2q×(q×v)}. */
-    static double[] rotate(double qx, double qy, double qz, double qw, double vx, double vy, double vz) {
+    /**
+     * {@return un vecteur tourné par un quaternion unitaire {@code (x, y, z, w)} : {@code v + 2w(q×v) + 2q×(q×v)}}
+     *
+     * @param qx le quaternion
+     * @param qy le quaternion
+     * @param qz le quaternion
+     * @param qw le quaternion
+     * @param vx le vecteur
+     * @param vy le vecteur
+     * @param vz le vecteur
+     */
+    public static double[] rotate(double qx, double qy, double qz, double qw, double vx, double vy, double vz) {
         double tx = 2.0 * (qy * vz - qz * vy);
         double ty = 2.0 * (qz * vx - qx * vz);
         double tz = 2.0 * (qx * vy - qy * vx);

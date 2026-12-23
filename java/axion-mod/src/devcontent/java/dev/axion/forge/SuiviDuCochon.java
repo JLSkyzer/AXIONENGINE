@@ -1,7 +1,7 @@
 package dev.axion.forge;
 
+import dev.axion.entity.BodyFrame;
 import dev.axion.net.CarriedTrack;
-import dev.axion.physics.BodyFrame;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;

@@ -8341,6 +8341,17 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code seats[].buttons} : au plus 32 éléments ; nom (node) dans le modèle.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public Seat buttons(String... items) {
+            values.put("buttons", texts(items));
+            return this;
+        }
+
+        /**
          * {@code seats[].controls}.
          *
          * @param items les valeurs, dans l'ordre

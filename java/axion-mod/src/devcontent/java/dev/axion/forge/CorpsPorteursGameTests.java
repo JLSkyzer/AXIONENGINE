@@ -2,7 +2,7 @@ package dev.axion.forge;
 
 import dev.axion.api.AxionApi;
 import dev.axion.api.assembly.Assembly;
-import dev.axion.physics.BodyFrame;
+import dev.axion.entity.BodyFrame;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;

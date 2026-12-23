@@ -158,6 +158,7 @@ final class DefinitionChecker {
             Wakes.check(root, checker::invalid);
             Intakes.check(root, checker::invalid);
             SeatGates.check(root, checker::invalid);
+            SeatButtons.check(root, checker::invalid);
             MovingSurfaces.check(root, checker::invalid);
             LegCommands.check(root, checker::invalid);
         }

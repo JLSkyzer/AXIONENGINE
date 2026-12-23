@@ -343,6 +343,7 @@ public final class ClientPrediction {
             around.merge(jointMotors(driven));
             // ADR-219 D9 : la commande des pattes, calculée comme au serveur après les contrôleurs de ce pas.
             around.merge(legCommands(driven));
+            around.merge(proxies.carriers());
             // Les proxies au tick du serveur où s'applique l'entrée de ce pas, rejeu compris.
             long stepTick = loop.serverTickOf(sequence);
             if (stepTick >= 0) {

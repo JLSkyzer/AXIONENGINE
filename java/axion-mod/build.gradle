@@ -207,7 +207,9 @@ minecraft {
             property 'axion.essai.film', project.hasProperty('essaiFilm').toString()
             // -PessaiAscenseur : le plateau mené vers le haut, le bas et de côté (ADR-183 D4).
             property 'axion.essai.ascenseur', project.hasProperty('essaiAscenseur').toString()
-            // -PessaiPoste=quai|bande (portage.py --quai, --bande) : le poste fixe d'exemple qui porte le joueur (ADR-216).
+            // -PessaiPoste=quai|bande (portage.py --quai, --bande) : le poste fixe d'exemple qui porte le joueur (ADR-216) ;
+            // rame, rame-assis, rame-vigie (portage.py --rame, --rame-assis, --rame-vigie) : une voiture sur rails, sa porte
+            // au clic (ADR-218).
             property 'axion.essai.poste', (project.findProperty('essaiPoste') ?: '').toString()
             property 'axion.content.examples', 'true'
             // -PessaiMob (portage.py --mob) : le porté juge aussi le cochon porté avec lui (CAP-14).
@@ -251,6 +253,8 @@ minecraft {
             property 'axion.essai.levier', project.hasProperty('essaiLevier').toString()
             // -PessaiBras (prediction.py --bras) : la fleche de la pelleteuse d'exemple, un joint commande et predit (ADR-216).
             property 'axion.essai.bras', project.hasProperty('essaiBras').toString()
+            // -PessaiRails (prediction.py --rails) : le client conduit sur la voie d'une autre assembly et la juge (ADR-218).
+            property 'axion.essai.rails', project.hasProperty('essaiRails').toString()
             // -PessaiSouris (prediction.py --souris) : le levier se mène à la souris, et le regard libre la rend
             // (ADR-208 D4).
             property 'axion.essai.souris', project.hasProperty('essaiSouris').toString()

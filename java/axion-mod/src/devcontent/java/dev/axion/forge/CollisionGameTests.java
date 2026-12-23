@@ -5,7 +5,7 @@ import dev.axion.api.assembly.CarryListener;
 import dev.axion.api.attach.AttachResult;
 import dev.axion.api.vehicle.DriverInput;
 import dev.axion.content.ContentRegistry.ListenerEntry;
-import dev.axion.physics.BodyFrame;
+import dev.axion.entity.BodyFrame;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;

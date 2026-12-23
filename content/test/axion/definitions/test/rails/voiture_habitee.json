@@ -70,7 +70,40 @@
       "exit_when": {
         "variable": "porte",
         "min": 0.5
-      }
+      },
+      "buttons": [
+        "bouton_ouvrir",
+        "bouton_fermer"
+      ]
+    },
+    {
+      "name": "strapontin",
+      "node": "strapontin",
+      "role": "passenger",
+      "exit_offsets": [
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "buttons": []
+    },
+    {
+      "name": "vigie",
+      "node": "vigie",
+      "role": "passenger",
+      "exit_offsets": [
+        [
+          0.0,
+          0.0,
+          0.5
+        ]
+      ],
+      "buttons": [
+        "toit_ouvrir",
+        "toit_fermer"
+      ]
     }
   ],
   "physics": {
@@ -111,6 +144,18 @@
     },
     {
       "node": "bouton_fermer",
+      "action": "set_variable",
+      "variable": "porte",
+      "value": 0
+    },
+    {
+      "node": "toit_ouvrir",
+      "action": "set_variable",
+      "variable": "porte",
+      "value": 1
+    },
+    {
+      "node": "toit_fermer",
       "action": "set_variable",
       "variable": "porte",
       "value": 0

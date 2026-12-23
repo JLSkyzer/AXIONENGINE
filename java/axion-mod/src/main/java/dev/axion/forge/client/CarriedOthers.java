@@ -2,10 +2,10 @@ package dev.axion.forge.client;
 
 import dev.axion.AxionMod;
 import dev.axion.diag.CarryMetrics;
+import dev.axion.entity.BodyFrame;
 import dev.axion.forge.AuthoritativeThread;
 import dev.axion.forge.AxionEntity;
 import dev.axion.net.CarriedTrack;
-import dev.axion.physics.BodyFrame;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;

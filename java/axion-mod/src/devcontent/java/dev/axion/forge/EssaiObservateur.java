@@ -236,7 +236,7 @@ public final class EssaiObservateur {
                     if (poses == null) {
                         continue;
                     }
-                    double[] place = dev.axion.physics.BodyFrame.toLocal(poses, 0, porte.getX(), porte.getY(), porte.getZ());
+                    double[] place = dev.axion.entity.BodyFrame.toLocal(poses, 0, porte.getX(), porte.getY(), porte.getZ());
                     if (placeDessinee == null) {
                         placeDessinee = place;
                     }

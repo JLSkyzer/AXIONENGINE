@@ -35,6 +35,16 @@ class ReponsePrediteTest {
         }
     }
 
+    private static boolean aAvance(double[] appui, double[] pose, float[] rotation)
+            throws IOException, ReflectiveOperationException {
+        Path classes = Path.of(System.getProperty("axion.devcontent.classes.dir"));
+        try (URLClassLoader chargeur = new URLClassLoader(new URL[] {classes.toUri().toURL()})) {
+            Method methode = Class.forName("dev.axion.forge.ReponsePredite", true, chargeur)
+                    .getMethod("aAvance", double[].class, double[].class, float[].class);
+            return (boolean) methode.invoke(null, appui, pose, rotation);
+        }
+    }
+
     @Test
     @DisplayName("T-415 : un véhicule sans roue répond s'il avance le long de sa poussée, son propulseur prédit allumé")
     void lEnginSansRoueSeJugeSurSaPoussee() throws Exception {
@@ -52,6 +62,18 @@ class ReponsePrediteTest {
                 0.118f));
         // Le bruit au repos n'en est pas une.
         assertEquals(false, aPousse(a(8.5, 201.0, 164.0), a(8.5, 201.0, 163.99998), droit, 0.118f));
+    }
+
+    @Test
+    @DisplayName("T-415 : un engin sur rails répond s'il avance vers son avant, d'autant qu'un véhicule à roues")
+    void lEnginSurRailsSeJugeALAvant() throws Exception {
+        float[] droit = {0f, 0f, 0f, 1f};
+        // La locomotive, relevée le 2026-12-23 : 6,78 mm vers -Z au tick suivant l'appui.
+        assertEquals(true, aAvance(a(8.5, 201.0, 164.0), a(8.5, 201.0, 163.99322), droit));
+        // À reculons, de côté, ou moins que le seuil : pas une réponse.
+        assertEquals(false, aAvance(a(8.5, 201.0, 164.0), a(8.5, 201.0, 164.00678), droit));
+        assertEquals(false, aAvance(a(8.5, 201.0, 164.0), a(8.50678, 201.0, 164.0), droit));
+        assertEquals(false, aAvance(a(8.5, 201.0, 164.0), a(8.5, 201.0, 163.9999), droit));
     }
 
     private static double[] a(double x, double y, double z) {

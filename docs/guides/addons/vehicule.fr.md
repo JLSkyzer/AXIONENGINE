@@ -985,6 +985,7 @@ la forcer par `Assembly.forceMaxSpeed`, et le plafond de la dimension (680 m/s s
 | `axes` | — | jusqu'à 16 [axes de pilotage](#les-axes-de-pilotage) (schéma 14) |
 | `look` | faux | vrai : le [regard de l'occupant](#le-regard-et-la-souris) est envoyé (schéma 14) |
 | `exit_when` | — | `{ variable, min?, max?, message? }` : la [descente voulue](plateaux.md#une-cabine-quon-habite) n'est acceptée que si la variable de l'assembly est dans ces bornes (schéma 18) |
+| `buttons` | — | les nodes que l'occupant [actionne sans se lever](plateaux.md#une-cabine-quon-habite), 32 au plus, noms uniques ; chacun porte une `interaction` ou un siège. Présente, même vide, la liste est tout ce qu'il actionne de cette assembly ; absente, rien ne change (schéma 18) |
 | `occupant` | assis, échelle 1 | [pose, échelle, œil](occupants.md) |
 
 Une **liaison** : `command` (de 1 à 16 au schéma 14, de 1 à 8 avant ; unique par siège), `label` (clé de traduction), `variable`, et `mode`

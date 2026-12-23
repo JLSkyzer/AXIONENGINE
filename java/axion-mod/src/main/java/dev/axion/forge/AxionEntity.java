@@ -1715,6 +1715,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** Au serveur, le lacet du siège de chaque passager non joueur à sa dernière pose, pour le tourner avec lui. */
     private final Map<Integer, Float> riderYaw = new HashMap<>();
 
+    /** Où était le siège de chaque passager quand Minecraft l'y a posé pour la dernière fois (A296). */
+    private final Map<Integer, Vec3> riderSeat = new HashMap<>();
+
     private final List<LostNode> lostNodes = new ArrayList<>();
 
     private SeatEjection lastEjection;
@@ -2520,6 +2523,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (target == null) {
             return InteractionResult.PASS;
         }
+        // ADR-218 : à un siège qui déclare ses boutons, un joueur n'actionne qu'eux, un autre siège compris.
+        if (player.getVehicle() == this && dev.axion.definition.SeatButtons.declared(document().root(), seatOf(player))
+                && !names(seatButtons(player), target)) {
+            return InteractionResult.PASS;
+        }
         if (target.seat() >= 0) {
             return sit(player, target.seat()) ? InteractionResult.CONSUME : InteractionResult.PASS;
         }
@@ -2544,6 +2552,44 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 listener -> listener.interacted(view, node, player, action), "l'interaction " + action + " sur " + node);
         fireTriggers(dev.axion.definition.AnimationTriggers.Kind.INTERACT, node);
         return InteractionResult.CONSUME;
+    }
+
+    /** {@return les nodes que ce joueur actionne de son siège (ADR-218), vide debout, sans siège ou sans liste} */
+    private java.util.Set<String> seatButtons(Player player) {
+        Definition definition = document();
+        return definition == null || player.getVehicle() != this ? java.util.Set.of()
+                : dev.axion.definition.SeatButtons.of(definition.root(), seatOf(player));
+    }
+
+    /**
+     * {@return à quelle distance de son œil un joueur assis ici vise un bouton de son siège, en blocs ; {@code -1} s'il n'en
+     * vise aucun} (ADR-218) Minecraft exclut de sa visée l'entité que le joueur chevauche quand l'œil en sort : le client
+     * cherche ici ce que son clic toucherait, sur les poses qu'il dessine ; le serveur juge ensuite ce clic comme un autre.
+     *
+     * @param player le joueur
+     */
+    public double aimedSeatButton(Player player) {
+        Seating seating = seating();
+        DefinitionCompiler.Summary summary = summaryHeld();
+        java.util.Set<String> buttons = seatButtons(player);
+        if (seating == null || summary == null || buttons.isEmpty()) {
+            return -1.0;
+        }
+        AssemblyRays.Touch touch = AssemblyRays.posed(this, interactionEye(player),
+                player.getViewVector(1.0f).scale(player.getEntityReach()));
+        Seating.Target target = touch == null ? null
+                : seating.target(summary.anatomy().carrier(touch.body(), touch.collider()), summary.anatomy());
+        if (target == null) {
+            return -1.0;
+        }
+        return names(buttons, target) ? touch.distance() : -1.0;
+    }
+
+    /** {@return si cette liste nomme ce qui est visé, par le node de l'interaction ou par celui du siège} */
+    private boolean names(java.util.Set<String> buttons, Seating.Target target) {
+        return target.interaction() >= 0 && buttons.contains(interactionNode(target.interaction()))
+                || target.seat() >= 0
+                        && buttons.contains(dev.axion.definition.SeatButtons.seatNode(document().root(), target.seat()));
     }
 
     /** {@return le nom du node qui porte une interaction, tel que la definition le déclare ; vide sans} */
@@ -4214,19 +4260,67 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /**
      * {@return d'où part le rayon du serveur : l'œil de Minecraft, et pour un passager de cette assembly l'œil que son
-     * siège règle (ADR-177 D1), celui d'où son client regarde à la première personne}
+     * siège règle (ADR-177 D1), celui d'où son client regarde à la première personne} Minecraft pose un passager avant le pas
+     * de la simulation : un clic, lu entre deux ticks, le trouverait un pas en arrière de la voiture. L'œil suit donc ce que
+     * son siège a parcouru depuis (A296).
      */
     private Vec3 interactionEye(Player player) {
-        Vec3 vanilla = player.getEyePosition();
-        if (player.getVehicle() != this) {
-            return vanilla;
-        }
-        SeatPlacement.Pose pose = seatPose(seatOf(player));
+        SeatPlacement.Pose pose = player.getVehicle() == this ? seatPose(seatOf(player)) : null;
         if (pose == null) {
-            return vanilla;
+            return player.getEyePosition();
         }
+        Vec3 seat = new Vec3(pose.x(), pose.y(), pose.z());
+        Vec3 vanilla = player.getEyePosition().add(seat.subtract(riderSeat.getOrDefault(player.getId(), seat)));
         double[] eye = ViewRig.occupantEye(occupantOf(player), pose, new double[] {vanilla.x, vanilla.y, vanilla.z});
         return new Vec3(eye[0], eye[1], eye[2]);
+    }
+
+    /**
+     * {@return les poses où ce joueur voit cette assembly quand il clique : celles d'il y a son retard (ADR-178 D4), ou
+     * {@code null} si elle ne les garde pas} Le regard d'un joueur se donne dans le monde qu'il voit : jugé sur la pose du
+     * moment, un clic dans une voiture qui roule tombait à côté de son bouton. Le conducteur, lui, voit son véhicule à
+     * l'heure du serveur.
+     */
+    private double[] seenPoses(ServerPlayer player) {
+        CarrySupports.Support support = player.getVehicle() == this ? null : CarrySupports.of(player);
+        int lag = support != null && support.assembly() == this && support.lag() >= 0 ? support.lag()
+                : drivenBy(player) ? 0 : ServerCarry.lagOf(player);
+        return carryPoses(Math.min(lag, carryHistory.size() - 1));
+    }
+
+    /**
+     * {@return l'œil du joueur face à ces poses} Assis, ou porté, il suit le corps qui le tient : sa place dans le repère de ce
+     * corps, celle que son client a dite quand sa position la confirme (ADR-185 D2), sinon celle du serveur. Ailleurs, l'œil
+     * tel quel.
+     */
+    private Vec3 eyeAt(ServerPlayer player, Vec3 eye, double[] seen) {
+        int body;
+        double[] local;
+        if (player.getVehicle() == this) {
+            Seating seating = seating();
+            DefinitionCompiler.Summary summary = summaryHeld();
+            double[] now = collisionPoses();
+            int seat = seatOf(player);
+            if (seating == null || summary == null || now == null || seat < 0 || seat >= seating.seats().size()) {
+                return eye;
+            }
+            body = Math.max(summary.anatomy().body(seating.seats().get(seat).node()), 0);
+            local = dev.axion.entity.BodyFrame.toLocal(now, body, eye.x, eye.y, eye.z);
+        } else {
+            CarrySupports.Support support = CarrySupports.of(player);
+            if (support == null || support.assembly() != this) {
+                return eye;
+            }
+            double[] said = ServerCarry.said(player, support);
+            double[] place = said != null ? said : support.local();
+            if (place == null) {
+                return eye;
+            }
+            double[] feet = dev.axion.entity.BodyFrame.toWorld(seen, support.body(), place);
+            return eye.add(feet[0] - player.getX(), feet[1] - player.getY(), feet[2] - player.getZ());
+        }
+        double[] world = dev.axion.entity.BodyFrame.toWorld(seen, body, local);
+        return new Vec3(world[0], world[1], world[2]);
     }
 
     /** {@return ce que vise le joueur, d'après le rayon du serveur, ou {@code null}} */
@@ -4237,6 +4331,13 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         Vec3 eye = interactionEye(player);
         Vec3 look = player.getViewVector(1.0f);
+        double[] seen = player instanceof ServerPlayer remote ? seenPoses(remote) : null;
+        if (seen != null) {
+            AssemblyRays.Touch touch = AssemblyRays.posed(this, seen, eyeAt((ServerPlayer) player, eye, seen),
+                    look.scale(player.getEntityReach()));
+            return touch == null ? null
+                    : seating.target(summary.anatomy().carrier(touch.body(), touch.collider()), summary.anatomy());
+        }
         double[] ray = {eye.x, eye.y, eye.z, look.x, look.y, look.z, player.getEntityReach()};
         double[] hit = new double[dev.axion.bridge.NativeBridge.RAY_OUTPUT];
         int code = AxionEntities.rays().cast(AssemblyRuntime.handleIndexOf(this), AssemblyRuntime.GENERATION, ray, hit);
@@ -4801,6 +4902,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     @Override
     protected void removePassenger(Entity passenger) {
         super.removePassenger(passenger);
+        riderSeat.remove(passenger.getId());
         Seating seating = seating();
         if (level().isClientSide() || seating == null) {
             return;
@@ -4841,6 +4943,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             return;
         }
         move.accept(passenger, pose.x(), pose.y() + riderOffset(passenger), pose.z());
+        riderSeat.put(passenger.getId(), new Vec3(pose.x(), pose.y(), pose.z()));
         if (!level().isClientSide() && !(passenger instanceof Player)) {
             turnRider(passenger, pose);
         } else if (level().isClientSide() && passenger instanceof LivingEntity living) {
@@ -7722,10 +7825,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             int last = chains.get(leg.index()).nodes().length - 1;
             float[] points = leg.points();
             int body = tenue.summary().anatomy().body(chains.get(leg.index()).nodes()[last]);
-            if (points.length < (last + 1) * 3 || body < 0 || (body + 1) * dev.axion.physics.BodyFrame.POSE > poses.length) {
+            if (points.length < (last + 1) * 3 || body < 0 || (body + 1) * dev.axion.entity.BodyFrame.POSE > poses.length) {
                 continue;
             }
-            double[] world = dev.axion.physics.BodyFrame.toWorld(poses, body,
+            double[] world = dev.axion.entity.BodyFrame.toWorld(poses, body,
                     new double[] {points[last * 3], points[last * 3 + 1], points[last * 3 + 2]});
             feet.add(new dev.axion.debug.LegFeet.Foot(names.get(leg.index()) == null ? "" : names.get(leg.index()),
                     world, (leg.flags() & dev.axion.physics.LegReport.STANCE) != 0

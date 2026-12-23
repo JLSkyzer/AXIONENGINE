@@ -391,9 +391,13 @@ final class AssemblyRays {
 
     /** {@return l'impact contre les colliders de la definition posés là où l'assembly est connue, ou {@code null}} */
     static Touch posed(AxionEntity assembly, Vec3 from, Vec3 motion) {
+        return posed(assembly, assembly.collisionPoses(), from, motion);
+    }
+
+    /** {@return l'impact contre les colliders de la definition à ces poses de ses corps, ou {@code null}} */
+    static Touch posed(AxionEntity assembly, double[] poses, Vec3 from, Vec3 motion) {
         long key = assembly.collisionKey();
-        double[] poses = key == 0L ? null : assembly.collisionPoses();
-        if (poses == null) {
+        if (key == 0L || poses == null) {
             return null;
         }
         int count = poses.length / NativeBridge.COLLIDE_POSE;

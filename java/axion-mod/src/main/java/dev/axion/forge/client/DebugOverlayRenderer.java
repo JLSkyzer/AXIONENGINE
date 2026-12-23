@@ -781,8 +781,8 @@ final class DebugOverlayRenderer {
         }
         Vec3 eye = frame.camera();
         PoseStack.Pose last = frame.pose().last();
-        double[] place = dev.axion.physics.BodyFrame.toWorld(poses, support.body(), local);
-        int at = support.body() * dev.axion.physics.BodyFrame.POSE;
+        double[] place = dev.axion.entity.BodyFrame.toWorld(poses, support.body(), local);
+        int at = support.body() * dev.axion.entity.BodyFrame.POSE;
         emit(out, last.pose(), last.normal(), scratch, supportSegments(place,
                 new double[] {poses[at], poses[at + 1], poses[at + 2]}, eye.x, eye.y, eye.z), SUPPORT_COLOR);
         supportsDrawn++;

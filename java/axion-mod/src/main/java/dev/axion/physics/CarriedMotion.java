@@ -1,5 +1,7 @@
 package dev.axion.physics;
 
+import dev.axion.entity.BodyFrame;
+
 /**
  * Où est, et à quelle vitesse va, un point posé sur un corps (ADR-178 D6, R-717) : la place et la vitesse que prend le
  * proxy d'une entité portée, au serveur comme dans le monde prédit du client. Logique pure, sans Forge.

@@ -2,6 +2,7 @@ package dev.axion.forge.client;
 
 import dev.axion.asset.DefinitionCompiler;
 import dev.axion.definition.Definition;
+import dev.axion.entity.BodyFrame;
 import dev.axion.forge.AxionEntity;
 import dev.axion.forge.CarrySupports;
 import dev.axion.forge.EntityPresenceBridge;
@@ -9,7 +10,6 @@ import dev.axion.lifecycle.AxionRuntime;
 import dev.axion.net.CarriedTrack;
 import dev.axion.net.Interpolation;
 import dev.axion.net.ServerClock;
-import dev.axion.physics.BodyFrame;
 import dev.axion.physics.CarriedMotion;
 import dev.axion.physics.EntityProxySelector;
 import dev.axion.physics.PredictedWorld;
@@ -206,6 +206,24 @@ final class ClientProxies {
     }
 
     /**
+     * {@return ce que portent les proxies d'assembly : surfaces mobiles et voies, aux commandes annoncées} À chaque pas, même
+     * avant que le serveur n'ait acquitté une entrée : son tick manque alors à la pose, pas à la voie. Sans elle, une
+     * locomotive qu'un joueur prend sur un module de voie sautait de 1,8 bloc, sans rail sous ses bogies (A295).
+     */
+    SimCommandStream carriers() {
+        SimCommandStream out = new SimCommandStream();
+        for (Map.Entry<Integer, Proxy> entry : assemblies.entrySet()) {
+            // ADR-216 D6 : un tapis posé en proxy entraîne au monde prédit comme au serveur, à la commande annoncée.
+            AxionEntity carrier = entry.getValue().entity();
+            surfaces.send(out, entry.getKey(), PredictedWorld.GENERATION, carrier.announcedSurfaceCommands());
+            // ADR-218 D9 : un module de voie posé en proxy tient le véhicule prédit sur ses rails, comme au serveur.
+            rails.send(out, dimension, entry.getKey(), PredictedWorld.GENERATION, carrier.modelRails(),
+                    carrier::railGeometry, carrier.announcedRailControls(), track -> {});
+        }
+        return out;
+    }
+
+    /**
      * La pose de chaque proxy pour un pas.
      *
      * @param stepTick le tick du serveur où s'applique l'entrée du pas
@@ -222,13 +240,6 @@ final class ClientProxies {
             if (pose != null) {
                 out.setAssemblyPose(entry.getKey(), PredictedWorld.GENERATION, bodies(pose, entry.getValue().rootNode()));
             }
-            // ADR-216 D6 : un tapis posé en proxy entraîne au monde prédit comme au serveur, à la commande annoncée.
-            surfaces.send(out, entry.getKey(), PredictedWorld.GENERATION,
-                    entry.getValue().entity().announcedSurfaceCommands());
-            // ADR-218 D9 : un module de voie posé en proxy tient le véhicule prédit sur ses rails, comme au serveur.
-            AxionEntity carrier = entry.getValue().entity();
-            rails.send(out, dimension, entry.getKey(), PredictedWorld.GENERATION, carrier.modelRails(),
-                    carrier::railGeometry, carrier.announcedRailControls(), track -> {});
         }
         if (!entities.isEmpty()) {
             double lead = Math.max(0, stepTick - displayedTick) * ServerClock.TICK_MILLIS / 1000.0;

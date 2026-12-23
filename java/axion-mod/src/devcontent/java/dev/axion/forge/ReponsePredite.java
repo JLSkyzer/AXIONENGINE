@@ -45,6 +45,18 @@ public final class ReponsePredite {
         return niveau > 0 && selonLAvant(appui, pose, rotation) >= SEUIL_POUSSEE_M;
     }
 
+    /**
+     * {@return si un engin sur rails a répondu} Ses bogies le tirent, sans roue ni propulseur : il a avancé vers son avant,
+     * d'autant qu'on en demande à un véhicule à roues.
+     *
+     * @param appui la position prédite au tick de l'appui : x, y, z, en blocs
+     * @param pose la position prédite à un tick d'après
+     * @param rotation l'orientation à l'appui
+     */
+    public static boolean aAvance(double[] appui, double[] pose, float[] rotation) {
+        return selonLAvant(appui, pose, rotation) >= SEUIL_M;
+    }
+
     /** {@return le déplacement d'une position à l'autre le long de l'avant horizontal de l'engin, en blocs} */
     public static double selonLAvant(double[] appui, double[] pose, float[] rotation) {
         double x = rotation[0];

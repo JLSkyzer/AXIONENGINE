@@ -137,24 +137,50 @@ public final class EssaiPorteur {
 
     /**
      * ADR-216 : le poste fixe d'exemple qui porte le joueur au lieu d'un véhicule — {@code quai}, une plateforme sur joint
-     * commandé ; {@code bande}, une surface mobile. Au serveur par {@code AXION_ESSAI_PORTEUR_POSTE}, au client par
-     * {@code -Daxion.essai.poste}.
+     * commandé ; {@code bande}, une surface mobile. ADR-218 : {@code rame}, une voiture sur rails où il se tient debout
+     * et clique sur les boutons de la porte ; {@code rame-assis}, il y est assis et fait de même ; {@code rame-vigie}, il est
+     * assis sur le toit, l'œil hors de la boîte de la voiture. Au serveur par {@code AXION_ESSAI_PORTEUR_POSTE}, au client par {@code -Daxion.essai.poste}.
      */
     private static final String POSTE = System.getenv().getOrDefault("AXION_ESSAI_PORTEUR_POSTE", "");
     private static final String POSTE_CLIENT = System.getProperty("axion.essai.poste", "");
     private static final boolean QUAI_CLIENT = "quai".equals(POSTE_CLIENT);
     private static final boolean BANDE_CLIENT = "bande".equals(POSTE_CLIENT);
+    private static final boolean VIGIE = "rame-vigie".equals(POSTE);
+    private static final boolean VIGIE_CLIENT = "rame-vigie".equals(POSTE_CLIENT);
+    private static final boolean ASSIS = VIGIE || "rame-assis".equals(POSTE);
+    private static final boolean ASSIS_CLIENT = VIGIE_CLIENT || "rame-assis".equals(POSTE_CLIENT);
+    private static final boolean RAME = ASSIS || "rame".equals(POSTE);
+    private static final boolean RAME_CLIENT = ASSIS_CLIENT || "rame".equals(POSTE_CLIENT);
+    /** La place de la voiture où le voyageur s'assoit : au banc, ou sur le toit. */
+    private static final String BANC = VIGIE ? "vigie" : "banc";
+    private static final String VOITURE = "axion:test/rails/voiture_habitee";
+    private static final String VOIE = "axion:test/rails/voie_aiguillage";
+    /** L'origine de la caisse au-dessus de celle de la voie : le rail, la hauteur d'un bogie, le bogie sous la caisse. */
+    private static final double CAISSE = 0.125 + 0.15 + 0.3;
     /** Où le joueur est lâché, depuis le poste. */
-    private static final Vec3 SUR_LE_POSTE = "quai".equals(POSTE) ? new Vec3(-4.0, 0.6, 0.0) : new Vec3(0.0, 0.8, 3.0);
+    private static final Vec3 SUR_LE_POSTE = "quai".equals(POSTE) ? new Vec3(-4.0, 0.6, 0.0)
+            : RAME ? new Vec3(-0.3, 0.15, -0.2) : new Vec3(0.0, 0.8, 3.0);
     /** Le tick de conduite où la plateforme redescend. */
     private static final int REDESCEND = 180;
     /** Les ticks relevés sur la bande : à deux blocs par seconde, il n'en atteint pas le bout. */
     private static final int MESURE_BANDE = 45;
+    /** Les ticks relevés dans la rame : le trajet, l'aiguillage, la courbe, le frein, puis l'arrêt. */
+    private static final int MESURE_RAME = 320;
+    /**
+     * Les ticks de la mesure où le voyageur clique : ouvrir puis fermer en roulant, le second clic après l'aiguillage ;
+     * ouvrir puis fermer à l'arrêt.
+     */
+    private static final int[] CLICS = {30, 80, 190, 250};
+    /** Les ticks laissés à la porte après un clic : l'aller-retour, la course du vantail, l'interpolation. */
+    private static final int COURSE = 48;
+    /** Les boutons de la paroi droite, ou du toit, dans le repère de la caisse : celui qui ouvre, celui qui ferme. */
+    private static final double[][] BOUTONS = VIGIE_CLIENT ? new double[][] {{0.3, 2.48, -0.8}, {-0.3, 2.48, -0.8}}
+            : new double[][] {{0.96, 1.3, -1.2}, {0.96, 1.0, -1.2}};
 
     /** Ce que la mesure exige : porté, resté à sa place, sur un vrai trajet. */
     private static final double PORTE_MIN = 0.95;
     private static final double DERIVE_MAX = 0.35;
-    private static final double PARCOURS_MIN = QUAI_CLIENT ? 5.0 : BANDE_CLIENT ? 3.8 : 10.0;
+    private static final double PARCOURS_MIN = QUAI_CLIENT ? 5.0 : BANDE_CLIENT ? 3.8 : RAME_CLIENT ? 25.0 : 10.0;
     /** De combien un joueur que la bande emporte peut revenir en arrière en un tick, en blocs. */
     private static final double RECUL_MAX = 0.02;
 
@@ -186,6 +212,10 @@ public final class EssaiPorteur {
         private static Vec3 avant;
         private static Vec3 base;
         private static double joueurAuDepart;
+        private static AxionEntity voie;
+        /** Le dernier ordre de la porte de la rame, et les ticks de conduite où un bogie avait quitté la voie. */
+        private static double ordre;
+        private static int horsVoie;
 
         private Serveur() {}
 
@@ -255,6 +285,44 @@ public final class EssaiPorteur {
             }
         }
 
+        /**
+         * Lance la voiture ({@code depart}) et dit au journal chaque ordre de la porte, ce qu'elle a parcouru, et l'état de
+         * ses bogies.
+         */
+        private static void menerLaRame(int conduite) {
+            var rame = ForgeAxionApi.view(vehicule);
+            if (conduite == 0) {
+                ForgeAxionApi.view(voie).variables().set("depart", 1);
+            }
+            double porte = rame.variables().get("porte");
+            List<dev.axion.physics.BogieReport> bogies = vehicule.bogieReports();
+            boolean surLaVoie = bogies.size() == 2 && bogies.stream().allMatch(b -> b != null && b.onTrack());
+            if (!surLaVoie) {
+                horsVoie++;
+            }
+            if (porte != ordre) {
+                ordre = porte;
+                LOGGER.info(String.format(Locale.ROOT, "[porteur] rame : porte commandée à %.0f au tick %d, à %.2f m/s", porte,
+                        conduite, bogies.isEmpty() || bogies.get(0) == null ? Double.NaN : bogies.get(0).speed()));
+            }
+            CarrySupports.Support support = CarrySupports.of(joueur);
+            if (ASSIS ? joueur.getVehicle() == vehicule : support != null && support.assembly() == vehicule) {
+                portes++;
+            }
+            if (avant != null) {
+                parcours += vehicule.position().distanceTo(avant);
+            }
+            avant = vehicule.position();
+            if (conduite % 20 == 0) {
+                LOGGER.info(String.format(Locale.ROOT, "[porteur] rame %d : %s, parcours %.2f blocs, à (%.2f ; %.2f) de la voie,"
+                        + " %.2f m/s, porte ouverte de %.2f, hors voie %d tick(s)", conduite, support == null
+                        ? joueur.getVehicle() == vehicule ? "assis" : "sans support"
+                        : "corps " + support.body() + ", retard " + support.lag(), parcours, vehicule.getX() - voie.getX(),
+                        vehicule.getZ() - voie.getZ(), bogies.isEmpty() || bogies.get(0) == null ? Double.NaN
+                                : bogies.get(0).speed(), rame.source("joint.coulisse.position"), horsVoie));
+            }
+        }
+
         /** Commande le poste par sa variable, et compte le portage comme la conduite le fait. */
         private static void menerLePoste(int conduite) {
             boolean quai = "quai".equals(POSTE);
@@ -280,9 +348,16 @@ public final class EssaiPorteur {
 
         /**
          * Le sol, en damier de quatre blocs pour que la vitesse se voie, posé dès le premier tick : posé à l'arrivée du joueur,
-         * sa lumière n'était pas encore calculée chez le client, et le film sortait noir.
+         * sa lumière n'était pas encore calculée chez le client, et le film sortait noir. Ses chunks restent chargés : le monde
+         * fait parfois naître le joueur à plus de 176 blocs, hors des chunks d'apparition, et le véhicule posé se déchargeait
+         * avant qu'il n'arrive, pour revenir sous une autre entité que celle que l'essai tenait (2026-12-23).
          */
         private static void poserLeSol(ServerLevel monde) {
+            for (int x = -2; x < SOL_COTE / 16 + 2; x++) {
+                for (int z = -2; z < SOL_COTE / 16 + 2; z++) {
+                    monde.setChunkForced(x, z, true);
+                }
+            }
             for (int x = 0; x < SOL_COTE; x++) {
                 for (int z = 0; z < SOL_COTE; z++) {
                     boolean clair = (x / 4 + z / 4) % 2 == 0;
@@ -351,6 +426,16 @@ public final class EssaiPorteur {
                 joueur.teleportTo(monde, SOL_COTE / 2.0, SOL_Y + 1.0, SOL_COTE / 2.0 + (ATTELAGE ? 14.0 : 5.0), 180f, 15f);
                 try {
                     Vec3 depart = new Vec3(SOL_COTE / 2.0 + 0.5, SOL_Y + 1.3, SOL_COTE / 2.0 + 0.5);
+                    if (RAME) {
+                        voie = AssembliesDeTest.poser(monde, VOIE, new Vec3(depart.x, SOL_Y + 1.0, depart.z),
+                                new float[] {0f, 0f, 0f, 1f});
+                        ForgeAxionApi.view(voie).variables().set("aiguille", 1);
+                        vehicule = AssembliesDeTest.poser(monde, VOITURE, voie.position().add(0.0, CAISSE, -1.5),
+                                new float[] {0f, 0f, 0f, 1f});
+                        plateau = vehicule;
+                        joueur.teleportTo(monde, depart.x, SOL_Y + 1.0, depart.z + 8.0, 180f, 15f);
+                        return;
+                    }
                     if (!POSTE.isEmpty()) {
                         vehicule = AssembliesDeTest.poser(monde, "quai".equals(POSTE) ? "axion:example/loading_dock"
                                 : "axion:example/conveyor", new Vec3(depart.x, SOL_Y + 1.0, depart.z),
@@ -372,6 +457,16 @@ public final class EssaiPorteur {
                 return;
             }
             tick++;
+            if (tick == CHARGEMENT) {
+                for (AxionEntity posee : new AxionEntity[] {vehicule, plateau, voie}) {
+                    if (posee != null && posee.isRemoved()) {
+                        LOGGER.error("[porteur] ÉCHEC : l'assembly posée {} a quitté le monde avant l'essai : {}", posee.getId(),
+                                posee.getRemovalReason());
+                        serveur.halt(false);
+                        return;
+                    }
+                }
+            }
             if (ATTELAGE && !attelee && vehicule != null && plateau != null && vehicule.hasPhysicalBounds()
                     && plateau.hasPhysicalBounds() && AttachmentRuntime.current() != null) {
                 dev.axion.api.attach.AttachResult corde = AttachmentRuntime.current().attach(vehicule, "attelage",
@@ -430,7 +525,11 @@ public final class EssaiPorteur {
             } else if (tick == CHARGEMENT && !POSTE.isEmpty()) {
                 Vec3 la = vehicule.position().add(SUR_LE_POSTE);
                 joueur.teleportTo(monde, la.x, la.y, la.z, 180f, 15f);
-                LOGGER.info("[porteur] joueur lâché au-dessus du poste {}", POSTE);
+                if (ASSIS) {
+                    vehicule.reseat(joueur, BANC);
+                }
+                LOGGER.info("[porteur] joueur lâché au-dessus du poste {}, assis {}", POSTE,
+                        joueur.getVehicle() == vehicule);
             } else if (tick == CHARGEMENT) {
                 joueur.teleportTo(monde, plateau.getX(), plateau.getY() + 2.5, plateau.getZ(), 180f, 15f);
                 LOGGER.info("[porteur] joueur lâché au-dessus du véhicule");
@@ -448,7 +547,9 @@ public final class EssaiPorteur {
                 return;
             }
             if (!POSTE.isEmpty()) {
-                if (conduite < CONDUITE) {
+                if (conduite < CONDUITE && RAME) {
+                    menerLaRame(conduite);
+                } else if (conduite < CONDUITE) {
                     menerLePoste(conduite);
                 }
                 return;
@@ -541,11 +642,69 @@ public final class EssaiPorteur {
         /** Sur la bande, le plus grand retour en arrière d'un tick : elle emporte vers −z. */
         private static double recul;
 
+        /** Ce que le client voit de la porte de la rame avant le premier clic, puis après chacun, en blocs. */
+        private static double porteFermee = Double.NaN;
+        private static final double[] ouvertures = new double[CLICS.length];
+        private static int clicsJustes;
+
         private Client() {}
+
+        /** {@return de combien le vantail de la rame a coulissé, sur les poses du client} */
+        private static double coulisse(double[] poses) {
+            double[] vantail = dev.axion.entity.BodyFrame.toWorld(poses, 1, new double[3]);
+            return dev.axion.entity.BodyFrame.toLocal(poses, 0, vantail[0], vantail[1], vantail[2])[2];
+        }
+
+        /**
+         * Le voyageur vise un bouton de la porte, clique par la touche du jeu, et relève ce qu'il voit du vantail
+         * {@value EssaiPorteur#COURSE} ticks après.
+         */
+        private static void cliquerSurLaPorte(Minecraft minecraft) {
+            double[] poses = porteur.collisionPoses();
+            if (poses == null) {
+                return;
+            }
+            if (Double.isNaN(porteFermee)) {
+                porteFermee = coulisse(poses);
+            }
+            for (int clic = 0; clic < CLICS.length; clic++) {
+                int depuis = mesures - CLICS[clic];
+                if (depuis >= -4 && depuis <= 1) {
+                    double[] bouton = BOUTONS[clic % 2];
+                    double[] la = dev.axion.entity.BodyFrame.toWorld(poses, 0, bouton);
+                    Vec3 vers = new Vec3(la[0], la[1], la[2]).subtract(oeil(minecraft.player, poses));
+                    minecraft.player.setYRot((float) Math.toDegrees(Math.atan2(-vers.x, vers.z)));
+                    minecraft.player.setXRot((float) -Math.toDegrees(Math.atan2(vers.y, Math.hypot(vers.x, vers.z))));
+                }
+                if (depuis == 0) {
+                    LOGGER.info("[porteur] client : clic {} sur {}", clic + 1, minecraft.hitResult == null ? "rien"
+                            : minecraft.hitResult.getType());
+                    net.minecraft.client.KeyMapping.click(minecraft.options.keyUse.getKey());
+                }
+                if (depuis == COURSE) {
+                    ouvertures[clic] = coulisse(poses) - porteFermee;
+                    boolean juste = clic % 2 == 0 ? ouvertures[clic] > 1.1 : Math.abs(ouvertures[clic]) < 0.05;
+                    clicsJustes += juste ? 1 : 0;
+                }
+            }
+        }
+
+        /**
+         * {@return l'œil dont l'image part} Debout, le joueur est à sa place dans la voiture à chaque image ; sa position, elle,
+         * est encore celle du tick d'avant quand l'essai la lit, 0,3 bloc derrière à 6 m/s.
+         */
+        private static Vec3 oeil(net.minecraft.world.entity.player.Player joueur, double[] poses) {
+            CarrySupports.Support support = joueur.getVehicle() != null ? null : CarrySupports.of(joueur);
+            if (support == null || support.local() == null) {
+                return joueur.getEyePosition();
+            }
+            double[] pieds = dev.axion.entity.BodyFrame.toWorld(poses, support.body(), support.local());
+            return new Vec3(pieds[0], pieds[1] + joueur.getEyeHeight(), pieds[2]);
+        }
 
         /** Ce dont le trajet se mesure : le véhicule ; le joueur, quand ce qui le porte est un poste fixe. */
         private static Vec3 lieu(Minecraft minecraft, AxionEntity assembly) {
-            return POSTE_CLIENT.isEmpty() ? assembly.position() : minecraft.player.position();
+            return POSTE_CLIENT.isEmpty() || RAME_CLIENT ? assembly.position() : minecraft.player.position();
         }
 
         private static boolean enToutSens() {
@@ -570,6 +729,19 @@ public final class EssaiPorteur {
                 return;
             }
             CarrySupports.Support support = CarrySupports.of(minecraft.player);
+            if (ASSIS_CLIENT && porteur == null) {
+                // Assis, rien ne le porte : la mesure part avec la voiture où il est.
+                if (minecraft.player.getVehicle() instanceof AxionEntity voiture) {
+                    if (avant != null && voiture.position().distanceTo(avant) > 0.02) {
+                        porteur = voiture;
+                    }
+                    avant = voiture.position();
+                }
+                if (++enJeu > ATTENTE_MAX) {
+                    echec(minecraft, "jamais assis dans une voiture qui part, en " + ATTENTE_MAX / 20 + " s");
+                }
+                return;
+            }
             if (porteur == null) {
                 if (support != null) {
                     Vec3 la = lieu(minecraft, support.assembly());
@@ -598,6 +770,9 @@ public final class EssaiPorteur {
                         "AXION ENGINE, ADR-178");
             }
             mesures++;
+            if (RAME_CLIENT) {
+                cliquerSurLaPorte(minecraft);
+            }
             if (COUT) {
                 dev.axion.diag.CarryMetrics m = dev.axion.diag.CarryMetrics.GLOBAL;
                 long[] maintenant = {m.totalNanos(), m.collideNanos(), m.frameNanos()};
@@ -619,6 +794,9 @@ public final class EssaiPorteur {
             recul = Math.max(recul, la.z - avant.z);
             parcours += enToutSens() ? la.distanceTo(avant) : la.subtract(avant).horizontalDistance();
             avant = la;
+            if (ASSIS_CLIENT && minecraft.player.getVehicle() == porteur) {
+                portes++;
+            }
             if (support != null && support.assembly() == porteur && support.local() != null) {
                 portes++;
                 double[] local = support.local();
@@ -633,7 +811,7 @@ public final class EssaiPorteur {
                 lignes.add(ligne);
                 LOGGER.info("[porteur] client : {}", ligne);
             }
-            if (mesures == (BANDE_CLIENT ? MESURE_BANDE : MESURE)) {
+            if (mesures == (BANDE_CLIENT ? MESURE_BANDE : RAME_CLIENT ? MESURE_RAME : MESURE)) {
                 terminer(minecraft);
             }
         }
@@ -662,7 +840,7 @@ public final class EssaiPorteur {
             if (support != null && support.local() != null) {
                 double[] poses = support.assembly().collisionPoses();
                 if (poses != null) {
-                    double[] place = dev.axion.physics.BodyFrame.toWorld(poses, support.body(), support.local());
+                    double[] place = dev.axion.entity.BodyFrame.toWorld(poses, support.body(), support.local());
                     retard = Math.sqrt(minecraft.player.distanceToSqr(place[0], place[1], place[2]));
                 }
             }
@@ -738,7 +916,13 @@ public final class EssaiPorteur {
             fini = true;
             double part = (double) portes / mesures;
             boolean vert = part >= PORTE_MIN && derive <= DERIVE_MAX && parcours >= PARCOURS_MIN
-                    && (!BANDE_CLIENT || recul <= RECUL_MAX);
+                    && (!BANDE_CLIENT || recul <= RECUL_MAX) && (!RAME_CLIENT || clicsJustes == CLICS.length);
+            if (RAME_CLIENT) {
+                lignes.add(String.format(Locale.ROOT, "PORTES : %s — %d clic(s) suivis d'effet sur %d ; vantail vu à %.3f, %.3f,"
+                        + " %.3f puis %.3f bloc, %d ticks après chaque clic (ouvrir, fermer en roulant ; ouvrir, fermer à l'arrêt)",
+                        clicsJustes == CLICS.length ? "VERT" : "ROUGE", clicsJustes, CLICS.length, ouvertures[0], ouvertures[1],
+                        ouvertures[2], ouvertures[3], COURSE));
+            }
             if (MOB_CLIENT) {
                 lignes.add(cochonVu.verdict());
             }

@@ -171,4 +171,100 @@ public final class VoitureHabiteeGameTests {
                 })
                 .thenSucceed();
     }
+
+    /** Tourne le regard d'un joueur assis vers un point de la caisse, sans le déplacer. */
+    private static void regarder(AxionEntity voiture, ServerPlayer joueur, float x, float y, float z) {
+        Vec3 vers = SiegesGameTests.duModele(voiture, x, y, z).subtract(joueur.getEyePosition());
+        joueur.setYRot((float) Math.toDegrees(Math.atan2(-vers.x, vers.z)));
+        joueur.setYHeadRot(joueur.getYRot());
+        joueur.setXRot((float) -Math.toDegrees(Math.atan2(vers.y, Math.hypot(vers.x, vers.z))));
+    }
+
+    /**
+     * T-1046 : assis au banc, dont la liste {@code buttons} nomme les deux boutons, un voyageur les vise et les actionne ; la
+     * paroi à côté ne lui rend rien. Au strapontin, à la liste vide, le même regard ne vise rien, et le serveur refuse le clic
+     * qu'un client lui enverrait quand même.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 400)
+    public static void t1046UnVoyageurAssisActionneLesBoutonsDeSonSiege(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE + 1.0, 8.0));
+        AxionEntity voiture = AssembliesDeTest.poser(helper, VOITURE, new Vec3(8.5, DESSUS_DALLE + 0.02, 8.5), DROIT);
+        Assembly vue = ForgeAxionApi.view(voiture);
+        ServerPlayer joueur = SiegesGameTests.joueur(helper, "clic_assis");
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(voiture.hasPhysicalBounds(), "la voiture est simulée"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    helper.assertTrue(voiture.reseat(joueur, "strapontin"), "assis au strapontin");
+                    voiture.positionRider(joueur);
+                    regarder(voiture, joueur, BOUTON_X, OUVRIR_Y, BOUTON_Z);
+                    helper.assertTrue(voiture.aimedSeatButton(joueur) < 0.0, "à la liste vide, le strapontin ne vise rien");
+                    helper.assertTrue(voiture.interact(joueur, InteractionHand.MAIN_HAND) != InteractionResult.CONSUME
+                            && vue.variables().get("porte") == 0.0, "et le serveur refuse le clic forgé");
+                    helper.assertTrue(voiture.sit(joueur, 0), "du strapontin au banc");
+                    voiture.positionRider(joueur);
+                    regarder(voiture, joueur, 1.0f, 1.8f, BOUTON_Z);
+                    helper.assertTrue(voiture.aimedSeatButton(joueur) < 0.0, "la paroi n'est pas un bouton");
+                    regarder(voiture, joueur, BOUTON_X, OUVRIR_Y, BOUTON_Z);
+                    double distance = voiture.aimedSeatButton(joueur);
+                    helper.assertTrue(distance > 0.5 && distance < 3.0, "le bouton vert est visé, à " + distance);
+                    helper.assertTrue(voiture.interact(joueur, InteractionHand.MAIN_HAND) == InteractionResult.CONSUME
+                            && vue.variables().get("porte") == 1.0, "le bouton vert commande l'ouverture");
+                })
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    double ouverture = vue.source("joint.coulisse.position");
+                    helper.assertTrue(ouverture > 1.1, "la porte s'est ouverte : " + ouverture);
+                    regarder(voiture, joueur, BOUTON_X, FERMER_Y, BOUTON_Z);
+                    helper.assertTrue(voiture.aimedSeatButton(joueur) > 0.0
+                            && voiture.interact(joueur, InteractionHand.MAIN_HAND) == InteractionResult.CONSUME
+                            && vue.variables().get("porte") == 0.0, "le bouton rouge commande la fermeture");
+                    helper.assertTrue(joueur.getVehicle() == voiture, "il est resté assis");
+                    joueur.stopRiding();
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-1047 : assis au banc d'une voiture lancée à 6 m/s, le même regard qu'à l'arrêt actionne le même bouton. Le clic se
+     * joue comme arrive un paquet, entre deux ticks : la voiture a fait son pas, son passager n'est pas encore reposé.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 900, batch = "voiture_habitee")
+    public static void t1047UnClicAssisTombeSurSonBoutonQuandLaVoitureRoule(GameTestHelper helper) {
+        List<Long> chunks = ExemplesRailsGameTests.charger(helper, -14.0, -14.0, 16.0, 18.0);
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE + 1.0, 8.0));
+        AxionEntity voie = AssembliesDeTest.poser(helper, VOIE, ORIGINE_VOIE, DROIT);
+        AxionEntity voiture = AssembliesDeTest.poser(helper, VOITURE,
+                new Vec3(ORIGINE_VOIE.x, DESSUS_DALLE + CAISSE, ORIGINE_VOIE.z - 1.5), DROIT);
+        ServerPlayer joueur = SiegesGameTests.joueur(helper, "clic_en_marche");
+        InteractionResult[] rendu = new InteractionResult[1];
+        double[] vitesse = new double[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(surLaVoie(voiture), "la voiture n'est pas sur la voie"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    helper.assertTrue(voiture.reseat(joueur, "banc"), "assis au banc");
+                    voiture.positionRider(joueur);
+                    regarder(voiture, joueur, BOUTON_X, OUVRIR_Y, BOUTON_Z);
+                    ForgeAxionApi.view(voie).variables().set("depart", 1);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(voiture.bogieReports().get(0).speed() > 5.5, "la voiture roule"))
+                .thenExecute(() -> {
+                    var serveur = helper.getLevel().getServer();
+                    serveur.tell(new net.minecraft.server.TickTask(serveur.getTickCount(), () -> {
+                        vitesse[0] = voiture.bogieReports().get(0).speed();
+                        rendu[0] = voiture.interact(joueur, InteractionHand.MAIN_HAND);
+                    }));
+                })
+                .thenWaitUntil(() -> helper.assertTrue(rendu[0] != null, "le clic est joué"))
+                .thenExecute(() -> {
+                    double porte = ForgeAxionApi.view(voiture).variables().get("porte");
+                    joueur.stopRiding();
+                    ExemplesRailsGameTests.lacher(helper, chunks);
+                    helper.assertTrue(vitesse[0] > 5.5, "elle roulait au clic : " + vitesse[0]);
+                    helper.assertTrue(rendu[0] == InteractionResult.CONSUME && porte == 1.0,
+                            "le bouton vert commande l'ouverture : " + rendu[0] + ", porte " + porte);
+                })
+                .thenSucceed();
+    }
 }

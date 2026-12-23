@@ -262,6 +262,20 @@ public final class EssaiPrediction {
     /** Où la descente l'arrête : sa borne basse. */
     private static final double MANETTE_BASSE = BRAS_CLIENT ? -0.1 : 0.0;
 
+    /**
+     * ADR-218, le conducteur d'un engin sur rails : sous {@code AXION_ESSAI_RAILS=1}, l'obstacle est remplacé par une voie que
+     * porte une autre assembly, sous le véhicule. Elle est à aiguillage, que le serveur tourne pendant la conduite, puis en
+     * courbe, et finit par un frein. Au client sous {@code -Daxion.essai.rails}.
+     */
+    private static final boolean RAILS = "1".equals(System.getenv("AXION_ESSAI_RAILS"));
+    private static final boolean RAILS_CLIENT = Boolean.getBoolean("axion.essai.rails");
+    private static final String VOIE = "axion:test/rails/voie_aiguillage";
+    /** Le dessus du rail au-dessus de l'origine de la voie, et la place du véhicule derrière cette origine. */
+    private static final double DESSUS_DU_RAIL = 0.125;
+    private static final double SUR_LA_VOIE = -2.0;
+    /** Le tick de conduite où le serveur tourne l'aiguillage. */
+    private static final int AIGUILLE_A = 10;
+
     private EssaiPrediction() {
         throw new AssertionError("classe utilitaire, non instanciable");
     }
@@ -290,6 +304,9 @@ public final class EssaiPrediction {
         private static int conduit;
         /** Les ticks depuis le premier accélérateur du conducteur, pour le gel et la téléportation ; -1 avant. */
         private static int depuisLAccelerateur = -1;
+        /** Les ticks de conduite sur rails, et ceux où un bogie avait quitté la voie. */
+        private static int ticksSurRails;
+        private static int ticksHorsVoie;
 
         private Serveur() {}
 
@@ -325,6 +342,28 @@ public final class EssaiPrediction {
             } else if (GEL && depuisLAccelerateur == AVANT_LE_GEL + GELE) {
                 LOGGER.info("[essai] serveur : véhicule rendu au moteur à {}", vehicule.position());
                 vehicule.setFrozen(false);
+            }
+        }
+
+        /** Tourne l'aiguillage peu après l'accélérateur, et dit au journal l'état des bogies à chaque demi-seconde. */
+        private static void menerSurLaVoie() {
+            int siege = vehicule.seatOf(conducteur);
+            if (ticksSurRails == 0 && (siege < 0 || vehicule.seatInput(siege).throttle() <= 0)) {
+                return;
+            }
+            if (++ticksSurRails == AIGUILLE_A) {
+                ForgeAxionApi.view(obstacle).variables().set("aiguille", 1);
+                LOGGER.info("[essai] serveur : aiguillage tourné au tick de conduite {}", ticksSurRails);
+            }
+            List<dev.axion.physics.BogieReport> bogies = vehicule.bogieReports();
+            if (bogies.size() != 2 || !bogies.stream().allMatch(b -> b != null && b.onTrack())) {
+                ticksHorsVoie++;
+            }
+            if (ticksSurRails % 10 == 0 && bogies.size() == 2 && bogies.get(0) != null) {
+                LOGGER.info(String.format(Locale.ROOT, "[essai] rails %d : hors voie %d tick(s), à (%.2f ; %.2f) de la voie, %.2f"
+                        + " m/s, parcours %.2f, section %d", ticksSurRails, ticksHorsVoie, vehicule.getX() - obstacle.getX(),
+                        vehicule.getZ() - obstacle.getZ(), bogies.get(0).speed(), bogies.get(0).travel(),
+                        bogies.get(0).section()));
             }
         }
 
@@ -509,7 +548,8 @@ public final class EssaiPrediction {
                 conducteur.teleportTo(monde, LOIN + 8.0, SOL_Y + 1.0, SOL_LONGUEUR - 4.0, 180f, 0f);
                 try {
                     vehicule = AssembliesDeTest.poser(monde, VEHICULE,
-                            new Vec3(LOIN + 8.5, SOL_Y + (EAU ? 0.5 : 1.0), SOL_LONGUEUR - 12.0),
+                            new Vec3(LOIN + 8.5, SOL_Y + (EAU ? 0.5 : 1.0) + (RAILS ? DESSUS_DU_RAIL : 0.0),
+                                    SOL_LONGUEUR - 12.0 + (RAILS ? SUR_LA_VOIE : 0.0)),
                             new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
                     LOGGER.error("[essai] ÉCHEC : véhicule non posé — {}", refus.getMessage());
@@ -523,7 +563,9 @@ public final class EssaiPrediction {
                 // le monde prédit ne pousse pas — la poussée prédite est renvoyée en M12 (décision du 2026-12-09) ;
                 // l'écart de 0,30 m qui en venait faisait échouer le verdict sur autre chose que la reliure.
                 try {
-                    obstacle = AssembliesDeTest.poser(monde, VEHICULE,
+                    obstacle = RAILS ? AssembliesDeTest.poser(monde, VOIE,
+                            new Vec3(LOIN + 8.5, SOL_Y + 1.0, SOL_LONGUEUR - 12.0), new float[] {0f, 0f, 0f, 1f})
+                            : AssembliesDeTest.poser(monde, VEHICULE,
                             new Vec3(LOIN + (RECHARGE || GLACE || EAU || LEVIER || LONGUE > 0 || !PASSAGER.isEmpty()
                                     ? 14.0 : 8.5),
                             SOL_Y + (EAU ? 0.5 : 1.0),
@@ -597,6 +639,9 @@ public final class EssaiPrediction {
             if ((GEL || TP || ECHELLE > 0) && assis) {
                 perturber();
             }
+            if (RAILS && assis) {
+                menerSurLaVoie();
+            }
             if (assis && serveur.getTickCount() % 20 == 0) {
                 long[] corrections = dev.axion.forge.net.EssaiReseau.corrections(conducteur.getUUID());
                 int siege = vehicule.seatOf(conducteur);
@@ -651,6 +696,8 @@ public final class EssaiPrediction {
         private static final int ACCELERE = 80;
         private static final int BRAQUE = 30;
         private static final int RELACHE = 40;
+        /** Sur rails : l'engin accélère, puis file ; la section de frein du bout l'arrête. */
+        private static final int TRACTION = 60;
 
         /** Ticks laissés, une fois en jeu, pour se retrouver au volant ; au-delà, l'essai échoue et s'arrête. */
         private static final int VOLANT_MAX = 1200;
@@ -735,6 +782,32 @@ public final class EssaiPrediction {
         private static double bruitRepos;
         /** Un engin sans roue se juge le long de sa poussée ({@link ReponsePredite#aPousse}). */
         private static boolean sansRoue;
+        /** Sur rails : le plus loin que le véhicule prédit est allé de côté, sur la branche déviée, en blocs. */
+        private static double devie;
+        private static double departX = Double.NaN;
+
+        /** L'écart de position accepté entre prédit et serveur sur rails, au p90 et au pire, en blocs. */
+        private static final double ECART_RAILS = 0.05;
+        private static final double ECART_RAILS_MAX = 0.5;
+
+        /**
+         * {@return le verdict RAILS (ADR-218 D9)} Le client a prédit son engin sur la voie d'une autre assembly, à travers un
+         * aiguillage que le serveur a tourné en route, la courbe et la section de frein, à la place où le serveur le tenait.
+         * Un monde prédit sans la voie, ou qui prendrait l'autre branche, s'en écarterait de plusieurs blocs.
+         */
+        private static String rails() {
+            // Toutes les corrections, la montée au siège comprise : c'est là que la voie manquait au monde prédit (A295).
+            double[] positions = ecarts.stream().mapToDouble(e -> e[0]).sorted().toArray();
+            int n = positions.length;
+            double p90 = n == 0 ? Double.NaN : positions[Math.min(n - 1, n * 9 / 10)];
+            double pire = n == 0 ? Double.NaN : positions[n - 1];
+            boolean reussi = n >= 40 && p90 <= ECART_RAILS && pire <= ECART_RAILS_MAX && devie >= 10.0;
+            return String.format(Locale.ROOT, "RAILS : %s — %d correction(s) comparées (au moins 40), écart de position p50"
+                    + " %.4f, p90 %.4f (au plus %.2f), max %.4f bloc (au plus %.1f) ; engin prédit sorti de %.2f blocs sur la"
+                    + " branche déviée (au moins 10)", reussi ? "réussi" : "ÉCHOUÉ", n, n == 0 ? Double.NaN : positions[n / 2],
+                    p90, ECART_RAILS, pire, ECART_RAILS_MAX, devie);
+        }
+
         /** Les ticks de conduite où le client a calculé une force de contrôleur. */
         private static int ticksAvecForce;
         private static boolean predictionTenueApresAppui = true;
@@ -1206,9 +1279,10 @@ public final class EssaiPrediction {
             if (LONGUE > 0) {
                 suivreLaPisteLongue(assembly);
             }
-            boolean avant = !LEVIER_CLIENT && (LONGUE > 0 ? tick >= ATTENTE && tickArrivee < 0
+            boolean avant = RAILS_CLIENT ? tick >= ATTENTE && tick < ATTENTE + TRACTION
+                    : !LEVIER_CLIENT && (LONGUE > 0 ? tick >= ATTENTE && tickArrivee < 0
                     : tick >= ATTENTE && tick < ATTENTE + ACCELERE + BRAQUE);
-            boolean gauche = !LEVIER_CLIENT && LONGUE == 0 && tick >= ATTENTE + ACCELERE
+            boolean gauche = !RAILS_CLIENT && !LEVIER_CLIENT && LONGUE == 0 && tick >= ATTENTE + ACCELERE
                     && tick < ATTENTE + ACCELERE + BRAQUE;
             if (BASCULE < ATTENTE) {
                 minecraft.options.keyJump.setDown(tick < ATTENTE);
@@ -1765,7 +1839,8 @@ public final class EssaiPrediction {
                 ticksAvecForce++;
             }
             if (tick > ATTENTE && poseAppui != null && reponsePredite < 0 && racine != null
-                    && (sansRoue ? ReponsePredite.aPousse(poseAppui, predite, rotationAppui,
+                    && (sansRoue && RAILS_CLIENT ? ReponsePredite.aAvance(poseAppui, predite, rotationAppui)
+                            : sansRoue ? ReponsePredite.aPousse(poseAppui, predite, rotationAppui,
                             assembly.renderPose(1f).vehicle().thrusters().length == 0 ? 0f
                                     : assembly.renderPose(1f).vehicle().thrusters()[0])
                             : ReponsePredite.aRepondu(poseAppui, predite))) {
@@ -1774,6 +1849,10 @@ public final class EssaiPrediction {
             if (tick < ATTENTE && ClientPrediction.predicting() && !Double.isNaN(predite[0])) {
                 ticksDepart++;
                 pireDepart = Math.max(pireDepart, Math.sqrt(assembly.distanceToSqr(predite[0], predite[1], predite[2])));
+            }
+            if (RAILS_CLIENT && racine != null) {
+                departX = Double.isNaN(departX) ? predite[0] : departX;
+                devie = Math.max(devie, departX - predite[0]);
             }
             trajectoire.add(String.format(Locale.ROOT, "%d;%d;%d;%d;%.4f;%.4f;%.4f;%.4f;%.4f;%.4f;%.1f;%d;%d;%d;%d;%.0f;%d;%d;%d",
                     tick, avant ? 1 : 0, gauche ? 1 : 0, ClientPrediction.predicting() ? 1 : 0, predite[0], predite[1],
@@ -1911,6 +1990,9 @@ public final class EssaiPrediction {
             }
             if (BRAS_CLIENT) {
                 rapport.add(bras(boucle));
+            }
+            if (RAILS_CLIENT) {
+                rapport.add(rails());
             }
             if (REMORQUE_CLIENT) {
                 rapport.add(attelage());
@@ -2327,7 +2409,7 @@ public final class EssaiPrediction {
                             + " tick suivant, %.2f demandés) ; sans prédiction, il attendrait l'aller-retour mesuré de %.0f ms, soit %.1f ticks ; prédiction %s pendant la"
                             + " seconde qui suit", reponsePredite < 0 ? "jamais" : reponsePredite + " tick(s)",
                             premierPas * 1000,
-                            (sansRoue ? ReponsePredite.SEUIL_POUSSEE_M : ReponsePredite.SEUIL_M) * 1000,
+                            (sansRoue && !RAILS_CLIENT ? ReponsePredite.SEUIL_POUSSEE_M : ReponsePredite.SEUIL_M) * 1000,
                             boucle.latencyMillis(), boucle.latencyMillis() / dev.axion.net.ServerClock.TICK_MILLIS,
                             predictionTenueApresAppui ? "tenue" : "coupée");
             if (commandeParSource) {

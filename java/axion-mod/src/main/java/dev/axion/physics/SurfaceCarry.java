@@ -2,6 +2,7 @@ package dev.axion.physics;
 
 import dev.axion.asset.Anatomy;
 import dev.axion.definition.MovingSurfaces;
+import dev.axion.entity.BodyFrame;
 import java.util.List;
 
 /**

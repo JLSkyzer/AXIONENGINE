@@ -1,4 +1,4 @@
-package dev.axion.physics;
+package dev.axion.entity;
 
 import java.util.function.IntFunction;
 

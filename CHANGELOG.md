@@ -16,6 +16,10 @@ Definition of Done (PARTIE 37.3).
   `static` d'un seul corps a son emprise réelle et porte sur toute sa longueur (R-702) ; un mob ou un item ne reste plus
   enfoncé dans un plateau qui descend puis s'arrête ; un joueur porté qu'on téléporte reste où on l'envoie. Film
   `runFilmPorteurs` ; essais à deux processus `prediction.py --bras`, `portage.py --quai` et `--bande`, joués, verts (A261).
+- Un siège nomme les boutons que son occupant actionne sans se lever (ADR-218, R-794, amendement A297, CAP-120, schéma 18) :
+  `seats[].buttons`, jusqu'à 32 nodes ; un nom inconnu, en double ou qui ne porte rien est refusé par son chemin. Marche
+  aussi d'un siège découvert ou d'un toit, où Minecraft ne vise pas le véhicule chevauché. Une definition sans cette clé se
+  comporte comme avant. Essais à deux processus `portage.py --rame`, `--rame-assis`, `--rame-vigie` et `prediction.py --rails`.
 - Rails, tranche 6 (ADR-218, amendements A290 à A293, protocole `AXION-37`) : un joueur qui marche dans une rame à
   contre-sens de sa marche ne fait plus amortir la rame entière (FM-22 ne juge plus les proxies) ; la rotation du fil
   passe à 48 bits et rend zéro exactement, le plancher d'une longue rame est au même endroit chez le client et au
@@ -104,6 +108,10 @@ Definition of Done (PARTIE 37.3).
   pour 24 octets écrits depuis ADR-216) ; la constante est comparée au natif.
 - Le guide disait que le monde sauvegardé garde les pattes d'un marcheur : il ne les garde pas, un marcheur relu repart au
   repos. Le guide, l'ADR-219 et le CDC le disent maintenant ; `rename.legs` et `rename.gaits` ne sont pas faits.
+- Un clic sur un bouton de véhicule tombe juste quand le véhicule roule (ADR-218, amendement A296, T-1047) : le serveur vise
+  dans le monde que le joueur voit, et l'œil d'un passager suit son siège. À 6 m/s, aucun clic n'aboutissait, assis ou debout.
+- Un engin posé sur la voie d'une autre assembly ne saute plus quand un joueur y monte (ADR-218 D9, amendement A295) : les voies
+  portées sont au monde prédit dès le premier tick. Mesuré avant : 1,85 bloc d'écart à la première correction.
 
 - Banc de rendu, T-478 (ADR-154, amendement A294) : les deux images comparées sont celles de la même scène, copies
   endormies ; le tassement des copies, que la rotation du fil sur 48 bits laisse voir, faisait différer 7 pixels à la CI.

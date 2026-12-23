@@ -68,6 +68,21 @@ une **porte ouverte** ([ADR-222](../../decisions/ADR-222.md), CAP-118). Rien de 
   `axion.seat.exit_blocked`) et la descente n'est pas retentée avant une seconde environ. Au moins une borne ; `min` ≤ `max` ;
   une variable de l'assembly, pas une variable par siège. Les `exit_offsets` d'un siège sont dans **son** repère : `z` positif va
   vers le dossier, `y` est vertical à partir du node du siège.
+- **Actionner un bouton sans se lever.** `buttons` sur un siège (schéma 18) nomme les nodes que son occupant actionne de sa place :
+
+  ```json
+  { "name": "voyageur", "node": "siege_3", "buttons": ["bouton_ouvrir", "bouton_fermer"] }
+  ```
+
+  Chaque node nommé porte une `interaction` (ou un siège, pour en changer) ; un nom inconnu, en double, ou qui ne porte rien refuse
+  la definition en citant le chemin. Le clic droit suffit : le client vise le bouton même quand Minecraft ne viserait pas le véhicule
+  que le joueur chevauche — l'œil d'un siège ouvert ou d'un toit sort de la boîte du véhicule —, puis le serveur refait la visée :
+  la portée du joueur, une paroi devant le bouton et la liste du siège y comptent. Tout autre clic reste au jeu : poser un bloc,
+  manger, viser dehors.
+
+  La liste **remplace** ce que Minecraft laisse atteindre. Sans `buttons`, un passager enfermé dans sa voiture clique tout ce que son
+  regard touche à portée, un passager à l'air libre rien ; avec, exactement ces nodes ; `[]`, aucun. Un joueur debout n'est pas
+  concerné. Un bouton se fait d'un node visible et d'un collider qui dépasse de la paroi, à moins de 3 blocs de l'œil.
 - **Jamais enfermé.** Seule la descente voulue se juge. Une éjection (`Assembly.eject`), la mort, une téléportation, un siège
   détruit ou détaché ne se refusent jamais. Le siège du conducteur se déclare sans condition tant qu'on ne la demande pas.
 

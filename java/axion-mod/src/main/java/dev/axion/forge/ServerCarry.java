@@ -2,9 +2,9 @@ package dev.axion.forge;
 
 import dev.axion.AxionMod;
 import dev.axion.bridge.NativeBridge;
+import dev.axion.entity.BodyFrame;
+import dev.axion.entity.CarriedPlace;
 import dev.axion.net.AssemblyState;
-import dev.axion.physics.BodyFrame;
-import dev.axion.physics.CarriedPlace;
 import dev.axion.physics.SurfaceCarry;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -165,7 +165,7 @@ public final class ServerCarry {
      * place envoyée pour ce support que la position ne confirme à aucun retard se compte ; l'absence de place, ou une place
      * d'un autre support — le temps d'un changement —, non.
      */
-    private static double[] said(ServerPlayer player, CarrySupports.Support support) {
+    static double[] said(ServerPlayer player, CarrySupports.Support support) {
         AssemblyState.CarriedEntity place =
                 dev.axion.forge.net.AxionNetwork.reportedPlace(player.getUUID(), PLACE_FRESH_TICKS);
         if (place == null || place.entity() != support.assembly().getId() || place.body() != support.body()) {
@@ -185,6 +185,17 @@ public final class ServerCarry {
         return REFUSED_PLACES.get();
     }
 
+    /**
+     * {@return de combien de ticks ce que ce joueur voit des assemblies est en retard sur le serveur, estimé} La latence de
+     * vanilla se mesure toutes les quinze secondes, et vaut zéro à la connexion : l'aller-retour des snapshots d'AXION, lui,
+     * se mesure à chaque acquittement. Un retard trouvé n'est jamais gardé contre la mesure.
+     */
+    static int lagOf(ServerPlayer player) {
+        double measured = dev.axion.forge.net.AxionNetwork.roundTripTicks(player.getUUID());
+        double roundTrip = measured >= 0.0 ? measured : player.latency / TICK_MILLIS;
+        return (int) Math.round(roundTrip + AxionEntities.interpolationDelayMillis() / TICK_MILLIS);
+    }
+
     /** Un joueur : son support se cherche dans les poses gardées, puis il est porté et ses références suivent. */
     private static void carryPlayer(ServerPlayer player, List<AxionEntity> assemblies) {
         // « Au sol » n'est pas demandé : à chaque tick, vanilla fait bouger le joueur dans sa propre simulation puis le remet
@@ -196,11 +207,7 @@ public final class ServerCarry {
             return;
         }
         double tolerance = AxionEntities.carryTolerance();
-        // La latence de vanilla se mesure toutes les quinze secondes, et vaut zéro à la connexion : l'aller-retour des
-        // snapshots d'AXION, lui, se mesure à chaque acquittement. Un retard trouvé n'est jamais gardé contre la mesure.
-        double measured = dev.axion.forge.net.AxionNetwork.roundTripTicks(player.getUUID());
-        double roundTrip = measured >= 0.0 ? measured : player.latency / TICK_MILLIS;
-        int estimate = (int) Math.round(roundTrip + AxionEntities.interpolationDelayMillis() / TICK_MILLIS);
+        int estimate = lagOf(player);
         AABB box = player.getBoundingBox();
         List<AxionEntity> near = new ArrayList<>(assemblies.size());
         for (AxionEntity assembly : assemblies) {

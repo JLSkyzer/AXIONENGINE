@@ -139,12 +139,27 @@ def regler_serveur() -> None:
     PROPRIETES_SERVEUR.parent.mkdir(parents=True, exist_ok=True)
     PROPRIETES_SERVEUR.write_text("\n".join(lignes) + "\n", encoding="utf-8")
 CLIENT_MAX_S = 900
+# Ce que le serveur d'avant peut encore mettre à rendre les fichiers de son monde.
+EFFACEMENT_S = 60
 SERVEUR_FIN_S = 60
 VERDICTS = ("T-415", "T-416", "DEPART")
 # Les marcheurs de --marcheur : le quadrupède et le bipède d'exemple, et un marcheur dont l'avance et le virage sont des
 # sources (`vehicle.throttle`, `vehicle.steer`) : le client les calcule comme le serveur (LegSync, ADR-219 D9).
 MARCHEURS = {"quadrupede": "axion:example/quadruped", "bipede": "axion:example/biped",
              "pilote": "axion:test/marcheur_pilote"}
+
+
+def effacer(monde: Path) -> None:
+    """Efface un monde d'essai en entier, ou lève : un fichier encore tenu par le serveur d'avant y laisserait ses véhicules."""
+    fin = time.monotonic() + EFFACEMENT_S
+    while monde.exists():
+        shutil.rmtree(monde, ignore_errors=True)
+        if not monde.exists():
+            return
+        if time.monotonic() > fin:
+            restes = [str(f.relative_to(monde)) for f in monde.rglob("*") if f.is_file()]
+            raise RuntimeError(f"{monde} n'est pas effacé après {EFFACEMENT_S} s, tenu par un autre processus : {restes[:5]}")
+        time.sleep(1)
 
 
 def arreter(processus: subprocess.Popen) -> None:
@@ -164,7 +179,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           couplage: bool = False, luge: bool = False, forces: bool = False,
           remorque: bool = False, loin: int = 0, longue: int = 0, eloigne: bool = False,
           levier: bool = False, souris: bool = False, moto: bool = False, eau: str = "",
-          bras: bool = False, siege: str = "", marcheur: str = "") -> dict[str, str]:
+          bras: bool = False, siege: str = "", marcheur: str = "",
+          rails: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -178,6 +194,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         pose = "axion:example/moto"
     elif marcheur:
         pose = MARCHEURS[marcheur]
+    elif rails:
+        pose = "axion:example/rail_locomotive"
     elif eau:
         pose = {"canot": "axion:example/canoe", "sous_marin": "axion:example/submarine"}[eau]
     elif remorque:
@@ -189,7 +207,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         fichier.unlink(missing_ok=True)
     # Un monde neuf : les véhicules d'un essai d'avant, que le journal latéral rend, heurtaient le nouveau à sa pose
     # avant que l'essai ne les retire — posé 5 cm à côté, 73 % de corrections démenties (2026-12-05).
-    shutil.rmtree(MONDE, ignore_errors=True)
+    effacer(MONDE)
     # Les défauts du dépôt, pas une configuration générée par un lancement d'avant : un budget de rejeu de 2 ms, resté
     # d'un fichier du 2026-11-13, a faussé une campagne entière. Chaque côté régénère les siens au démarrage.
     for dossier in (RACINE / ".runs/server/config", ESSAI / "config"):
@@ -202,6 +220,9 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     environnement.pop("AXION_ESSAI_LEVIER", None)
     if levier or souris or bras:
         environnement["AXION_ESSAI_LEVIER"] = "1"
+    environnement.pop("AXION_ESSAI_RAILS", None)
+    if rails:
+        environnement["AXION_ESSAI_RAILS"] = "1"
     environnement.pop("AXION_ESSAI_ELOIGNE", None)
     if eloigne:
         environnement["AXION_ESSAI_ELOIGNE"] = "1"
@@ -292,6 +313,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                             ["-PessaiLevier", "-PessaiAttenteStable"] if levier else []) + (
                             ["-PessaiSouris", "-PessaiAttenteStable"] if souris else []) + (
                             ["-PessaiBras", "-PessaiAttenteStable"] if bras else []) + (
+                            ["-PessaiRails", "-PessaiAttenteStable", "-PessaiProlonger=2"] if rails else []) + (
                             ["-PessaiRemorque"] if remorque else []) + (
                             ["-PessaiAttenteStable"] if passager or couplage else []) + (
                             ["-PessaiGel", "-PessaiProlonger=3"] if gel else []) + (
@@ -328,6 +350,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                 else ("TP",) if tp else VERDICTS + ("ECHELLE",) if echelle
                 else VERDICTS + ("PASSAGER",) if passager == "1"
                 else VERDICTS + ("COUPLAGE",) if couplage else VERDICTS + ("FORCES",) if forces
+                else VERDICTS + ("RAILS",) if rails
                 else VERDICTS + ("ENSEMBLE",) if remorque else VERDICTS + ("LONGUE",) if longue
                 else VERDICTS + ("MARCHE",) if marcheur else VERDICTS)
     for test in attendus:
@@ -335,6 +358,14 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         if ligne is None:
             raise RuntimeError(f"{test} absent du rapport")
         verdicts[test] = ligne
+    if rails:
+        journal = JOURNAL_SERVEUR.read_text("utf-8", "replace") if JOURNAL_SERVEUR.exists() else ""
+        (SORTIES / f"journal-serveur-{nom}.log").write_text(journal, encoding="utf-8")
+        dits = re.findall(r"\[essai\] rails (\d+) : hors voie (\d+) tick\(s\), à \((-?[\d.]+) ; (-?[\d.]+)\)", journal)
+        verdicts["VOIE"] = (
+            f"VOIE : {'réussi' if dits and int(dits[-1][1]) == 0 and float(dits[-1][2]) < -10 else 'ÉCHOUÉ'} — au serveur, "
+            + (f"{dits[-1][1]} tick(s) hors voie sur {dits[-1][0]}, engin arrivé à ({dits[-1][2]} ; {dits[-1][3]}) de la voie"
+               if dits else "aucun relevé des bogies"))
     if eloigne:
         journal = JOURNAL_SERVEUR.read_text("utf-8", "replace") if JOURNAL_SERVEUR.exists() else ""
         (SORTIES / f"journal-serveur-{nom}.log").write_text(journal, encoding="utf-8")
@@ -393,6 +424,9 @@ def main() -> int:
                         help="le canot d'exemple sur un canal d'eau (ADR-213, tranche 5)")
     parser.add_argument("--sous-marin", action="store_const", const="sous_marin", dest="eau",
                         help="le sous-marin d'exemple sur un canal d'eau (ADR-213, tranche 5)")
+    parser.add_argument("--rails", action="store_true",
+                        help="la locomotive d'exemple sur la voie d'une autre assembly : aiguillage tourné en route, courbe,"
+                             " section de frein ; T-415, T-416 et les verdicts RAILS et VOIE (ADR-218)")
     parser.add_argument("--forces", action="store_true",
                         help="un contrôleur pousse le véhicule de côté ; T-415, T-416 et le verdict FORCES (ADR-204 D7)")
     parser.add_argument("--remorque", action="store_true",
@@ -424,7 +458,7 @@ def main() -> int:
                              arguments.observateur, arguments.couplage, arguments.luge, arguments.forces,
                              arguments.remorque, arguments.loin, arguments.longue, arguments.eloigne, arguments.levier,
                              arguments.souris, arguments.moto, arguments.eau, arguments.bras, arguments.siege,
-                             arguments.marcheur or "")
+                             arguments.marcheur or "", arguments.rails)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}")
             echecs += 1

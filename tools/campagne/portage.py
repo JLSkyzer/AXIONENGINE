@@ -46,7 +46,7 @@ import subprocess
 import sys
 import time
 
-from prediction import GRADLE, JOURNAL_SERVEUR, RACINE, SERVEUR_FIN_S, SERVEUR_PRET_S, arreter
+from prediction import GRADLE, JOURNAL_SERVEUR, RACINE, SERVEUR_FIN_S, SERVEUR_PRET_S, arreter, effacer
 
 ESSAI = RACINE / ".runs/essai-porteur"
 RAPPORT = ESSAI / "rapport-porteur.txt"
@@ -134,6 +134,16 @@ def poussee_jugee(journal: list[str], latence: int) -> bool:
     return juste
 
 
+def rame_jugee(journal: list[str]) -> bool:
+    """La rame est restée sur sa voie, et le serveur a reçu quatre ordres de porte : ouvrir, fermer, deux fois."""
+    ordres = [int(m.group(1)) for ligne in journal if (m := re.search(r"porte commandée à (\d)", ligne))]
+    hors = [int(m.group(1)) for ligne in journal if (m := re.search(r"hors voie (\d+) tick", ligne))]
+    juste = ordres == [1, 0, 1, 0] and bool(hors) and hors[-1] == 0
+    print(f"rame : ordres de la porte reçus au serveur {ordres}, {hors[-1] if hors else '?'} tick(s) hors voie : "
+          + ("réussi" if juste else "EN ÉCHEC"))
+    return juste
+
+
 def essai(latence: int, film: bool, observateur: bool = False, assis: bool = False, gigue: int = 0,
           ascenseur: bool = False, poussee: bool = False, profil: bool = False, attelage: bool = False,
           mob: bool = False, cout: bool = False, poste: str = "") -> bool:
@@ -148,7 +158,7 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
     for dossier in (RACINE / ".runs/server/config", ESSAI / "config", OBSERVATEUR / "config"):
         for fichier in ("axion-common.toml", "axion-client.toml", "axion-server.toml"):
             (dossier / fichier).unlink(missing_ok=True)
-    shutil.rmtree(RACINE / ".runs/server/essai-porteur", ignore_errors=True)
+    effacer(RACINE / ".runs/server/essai-porteur")
     if film:
         shutil.rmtree((OBSERVATEUR if observateur else ESSAI) / "axion-film", ignore_errors=True)
     environnement = dict(os.environ, AXION_ESSAI_PORTEUR="1")
@@ -244,12 +254,12 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
     part = int(reconnu.group(1)) / max(int(reconnu.group(2)), 1) if reconnu else 0.0
     if not poussee:
         print(f"support reconnu au serveur : {part:.0%} des ticks de conduite (au moins {SUPPORT_MIN:.0%})")
-    vu = True
+    vu = not poste.startswith("rame") or rame_jugee(journal)
     if observateur:
         releve = RAPPORT_OBSERVATEUR.read_text("utf-8").splitlines() if RAPPORT_OBSERVATEUR.exists() else []
         for ligne in releve or ["ÉCHEC : aucun rapport de l'observateur"]:
             print("observateur : " + ligne)
-        vu = bool(releve) and releve[-1].startswith("VERT")
+        vu = bool(releve) and releve[-1].startswith("VERT") and vu
         if mob:
             vu = any(ligne.startswith("MOB : VERT") for ligne in releve) and vu
         if os.environ.get("AXION_ESSAI_VALEURS") == "1":
@@ -277,6 +287,14 @@ def main() -> int:
                         help="la plateforme du quai d'exemple, un joint commandé : elle monte et redescend le joueur (ADR-216)")
     parser.add_argument("--bande", action="store_const", const="bande", dest="poste",
                         help="la bande du convoyeur d'exemple, une surface mobile, sous le joueur (ADR-216)")
+    parser.add_argument("--rame", action="store_const", const="rame", dest="poste",
+                        help="debout dans une voiture sur rails : aiguillage, courbe, frein ; la porte s'ouvre et se ferme au"
+                             " clic, en roulant puis à l'arrêt (ADR-218)")
+    parser.add_argument("--rame-assis", action="store_const", const="rame-assis", dest="poste",
+                        help="la même voiture, le voyageur assis : il ouvre et ferme la porte au clic depuis son siège (ADR-218)")
+    parser.add_argument("--rame-vigie", action="store_const", const="rame-vigie", dest="poste",
+                        help="la même voiture, le voyageur assis sur le toit, l'œil hors de sa boîte : ce que Minecraft seul ne"
+                             " vise pas (ADR-218)")
     parser.add_argument("--attelage", action="store_true",
                         help="une remorque tirée à la corde, le joueur lâché sur elle (CAP-14)")
     parser.add_argument("--mob", action="store_true",

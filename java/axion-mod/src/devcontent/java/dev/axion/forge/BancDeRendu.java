@@ -2972,7 +2972,7 @@ public final class BancDeRendu {
         double[] auServeur = brasPorte.collisionPoses();
         AxionEntity auClient = minecraft.level.getEntity(brasPorte.getId()) instanceof AxionEntity a ? a : null;
         double[] dessine = auClient == null ? null : auClient.collisionPoses();
-        int b = dev.axion.physics.BodyFrame.POSE;
+        int b = dev.axion.entity.BodyFrame.POSE;
         if (auServeur == null || dessine == null || dessine.length < 2 * b) {
             ecartAuClient = Double.POSITIVE_INFINITY;
         } else {

@@ -6,7 +6,8 @@ aiguillage qu'elle parcourt.
 La **voiture** (``test/rails/voiture_habitee.gltf``) est la cabine de ``essai_habitacle.py`` — plancher, toit, parois,
 porte coulissante que commande la variable ``porte`` — sur deux bogies d'un essieu, avec deux **boutons** à l'intérieur de
 la paroi droite, devant la porte : un clic sur ``bouton_ouvrir`` met ``porte`` à 1, sur ``bouton_fermer`` à 0. Chaque bouton
-a son collider : c'est lui que le regard rencontre.
+a son collider : c'est lui que le regard rencontre. Le ``banc`` les nomme dans ses ``buttons`` : on les actionne assis ;
+le ``strapontin`` n'en nomme aucun. La ``vigie``, sur le toit, en a deux à elle.
 
 La **voie** (``test/rails/voie_aiguillage.glb``) est celle de ``essai_rails.py`` en plus longue : 14 blocs de tronc, dont 12
 de lanceur, un aiguillage, la branche droite tout droit, la branche gauche en quart de cercle de rayon 10, puis 14 blocs de
@@ -39,6 +40,9 @@ POINTS = {
 BOUTON_X = habitacle.DEMI_LARGEUR - 0.04
 BOUTON_Z = -1.2
 BOUTON = (0.04, 0.08, 0.08)
+# Les boutons du toit, devant la place du haut : l'œil de son occupant est hors de la boîte de la voiture.
+TOIT = habitacle.HAUT + 2 * habitacle.EPAISSEUR
+BOUTON_TOIT = (0.08, 0.08, 0.08)
 ESSIEU = 1.2
 SOUS_CAISSE = -0.3
 
@@ -52,9 +56,17 @@ def voiture():
     cabine["vehicle"] = {"rail": {"bogies": [
         {"name": nom, "node": nom, "axles": [0.0], "height": 0.15, "retention": "captive", "end": "buffer"}
         for nom in ("bogie_avant", "bogie_arriere")]}}
+    # Le banc actionne les deux boutons de la paroi sans se lever, la vigie ceux du toit ; le strapontin, liste vide, aucun.
+    cabine["seats"][0]["buttons"] = ["bouton_ouvrir", "bouton_fermer"]
+    cabine["seats"].append({"name": "strapontin", "node": "strapontin", "role": "passenger",
+                            "exit_offsets": [[0.0, 0.0, 1.0]], "buttons": []})
+    cabine["seats"].append({"name": "vigie", "node": "vigie", "role": "passenger", "exit_offsets": [[0.0, 0.0, 0.5]],
+                            "buttons": ["toit_ouvrir", "toit_fermer"]})
     cabine["interaction"] = [
         {"node": "bouton_ouvrir", "action": "set_variable", "variable": "porte", "value": 1},
         {"node": "bouton_fermer", "action": "set_variable", "variable": "porte", "value": 0},
+        {"node": "toit_ouvrir", "action": "set_variable", "variable": "porte", "value": 1},
+        {"node": "toit_fermer", "action": "set_variable", "variable": "porte", "value": 0},
     ]
     return cabine
 
@@ -81,8 +93,11 @@ def voie():
 
 def main():
     modele = habitacle.gltf(
-        pieces=[("bouton_ouvrir", (BOUTON_X, 1.3, BOUTON_Z), BOUTON), ("bouton_fermer", (BOUTON_X, 1.0, BOUTON_Z), BOUTON)],
-        reperes=[("bogie_avant", (0.0, SOUS_CAISSE, -ESSIEU)), ("bogie_arriere", (0.0, SOUS_CAISSE, ESSIEU))],
+        pieces=[("bouton_ouvrir", (BOUTON_X, 1.3, BOUTON_Z), BOUTON), ("bouton_fermer", (BOUTON_X, 1.0, BOUTON_Z), BOUTON),
+                ("toit_ouvrir", (0.3, TOIT + 0.08, -0.8), BOUTON_TOIT),
+                ("toit_fermer", (-0.3, TOIT + 0.08, -0.8), BOUTON_TOIT)],
+        reperes=[("bogie_avant", (0.0, SOUS_CAISSE, -ESSIEU)), ("bogie_arriere", (0.0, SOUS_CAISSE, ESSIEU)),
+                 ("strapontin", (-0.55, habitacle.SOL, -1.2)), ("vigie", (0.0, TOIT, 0.6))],
         generateur="AXION tools/assets/essai_voiture_habitee.py")
     (rails.DOSSIER / "voiture_habitee.gltf").write_text(json.dumps(modele, indent=1) + "\n", encoding="utf-8",
                                                         newline="\n")

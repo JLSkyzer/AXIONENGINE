@@ -1796,6 +1796,16 @@
               "variable"
             ],
             "additionalProperties": false
+          },
+          "buttons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[ -~]{1,64}$",
+              "x-axion-refers": "node"
+            },
+            "maxItems": 32,
+            "x-axion-code": "E-3050"
           }
         },
         "required": [
