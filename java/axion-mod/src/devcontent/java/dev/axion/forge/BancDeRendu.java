@@ -423,6 +423,12 @@ public final class BancDeRendu {
 
     /** L'image des copies instanciées, et le seuil d'instancing à rendre après T-478. */
     private static CapturesDuBanc.Capture copiesInstanciees;
+    /** Les poses des copies à cette image : place, puis rotation, telles que le client les tient. */
+    private static List<double[]> posesInstanciees = List.of();
+    /** Les poses des copies au dernier changement, et son tick. */
+    private static List<double[]> posesSuivies = List.of();
+    private static long posesDepuis;
+    private static final int TICKS_IMMOBILES = 20;
     private static int seuilInstancing;
 
     /** Le chemin indirect de la configuration, l'image des copies par lui et ses appels (T-907). */
@@ -1355,16 +1361,22 @@ public final class BancDeRendu {
             jusqua("les copies rendues", 120, mc -> copies.stream().allMatch(c -> mc.level.getEntity(c.getId()) != null)
                     && AxionRenderPass.lastFrame().withAsset() == AxionRenderPass.lastFrame().assemblies()
                     && AxionRenderPass.lastFrame().assemblies() > dessineesSansCopies);
+            // Posées éveillées, elles se tassent une cinquantaine de ticks, de moins d'un pixel : une image immobile dix ticks
+            // ne dit pas que la scène l'est, et la capture suivante la prendrait tassée.
+            jusqua("les copies endormies", 60, BancDeRendu::copiesImmobiles);
             stabiliser("les copies");
             une("juger T-477", mc -> jugerT477());
-            une("capturer les copies instanciées", mc -> copiesInstanciees = capturer(mc, "t478_instancie.png"));
+            une("capturer les copies instanciées", mc -> {
+                copiesInstanciees = capturer(mc, "t478_instancie.png");
+                posesInstanciees = posesDesCopies(mc);
+            });
             une("couper l'instancing", mc -> {
                 seuilInstancing = AxionRenderPass.instancingThreshold();
                 indirectInitial = AxionRenderPass.nativeIndirect();
                 AxionRenderPass.setInstancingThreshold(Integer.MAX_VALUE);
             });
             stabiliser("les copies sans instancing");
-            une("juger T-478", mc -> jugerT478(capturer(mc, "t478_direct.png")));
+            une("juger T-478", mc -> jugerT478(capturer(mc, "t478_direct.png"), posesDesCopies(mc)));
             une("rendre l'instancing", mc -> AxionRenderPass.setInstancingThreshold(seuilInstancing));
             // T-907 (R-782) : sous GL 4.3, le chemin indirect rend l'image du chemin instancié direct. Le
             // contexte se lit quand l'étape s'exécute : à la construction du scénario, aucun backend n'existe.
@@ -2573,14 +2585,59 @@ public final class BancDeRendu {
      * T-478 et T-532 (§19.13, R-781, ADR-154) : le chemin non instancié, forcé par un seuil plus grand que toute série, rend
      * l'image du chemin instancié, pixel pour pixel.
      */
-    private static void jugerT478(CapturesDuBanc.Capture direct) {
+    private static void jugerT478(CapturesDuBanc.Capture direct, List<double[]> poses) {
         CapturesDuBanc.Masque ecart = CapturesDuBanc.masque(copiesInstanciees, direct);
         int appels = AxionRenderPass.nativeDrawCalls();
-        boolean vert = ecart.nombre() == 0 && appels - appelsSansCopies >= copies.size();
+        int bougees = 0;
+        double place = 0;
+        double rotation = 0;
+        for (int i = 0; i < poses.size(); i++) {
+            double[] avant = i < posesInstanciees.size() ? posesInstanciees.get(i) : new double[7];
+            double[] apres = poses.get(i);
+            bougees += java.util.Arrays.equals(avant, apres) ? 0 : 1;
+            for (int k = 0; k < apres.length; k++) {
+                double pas = Math.abs(apres[k] - avant[k]);
+                place = k < 3 ? Math.max(place, pas) : place;
+                rotation = k < 3 ? rotation : Math.max(rotation, pas);
+            }
+        }
+        // Deux chemins ne se comparent que sur la même scène : une copie qui bouge entre les deux images fausse le compte.
+        boolean vert = ecart.nombre() == 0 && appels - appelsSansCopies >= copies.size()
+                && poses.size() == copies.size() && bougees == 0;
         RAPPORT.noter("T-478", vert, String.format(Locale.ROOT,
                 "chemin non instancié : %d appels de dessin (%+d sur la scène sans copies) ; %d pixel(s) différent(s)"
-                        + " de l'image instanciée",
-                appels, appels - appelsSansCopies, ecart.nombre()));
+                        + " de l'image instanciée ; %d copie(s) bougée(s) d'une image à l'autre, de %.6f bloc et %.6f de"
+                        + " quaternion au plus",
+                appels, appels - appelsSansCopies, ecart.nombre(), bougees, place, rotation));
+    }
+
+    /**
+     * {@return si toutes les copies dorment et si, au client, aucune n'a changé de pose depuis {@value #TICKS_IMMOBILES}
+     * ticks} Une assembly endormie part à 2 Hz (R-1662) : deux périodes, et sa dernière pose est arrivée.
+     */
+    private static boolean copiesImmobiles(Minecraft mc) {
+        List<double[]> poses = posesDesCopies(mc);
+        boolean egales = poses.size() == posesSuivies.size();
+        for (int i = 0; egales && i < poses.size(); i++) {
+            egales = java.util.Arrays.equals(poses.get(i), posesSuivies.get(i));
+        }
+        if (!egales || !copies.stream().allMatch(AxionEntity::asleep)) {
+            posesSuivies = poses;
+            posesDepuis = ticks;
+        }
+        return poses.size() == copies.size() && ticks - posesDepuis >= TICKS_IMMOBILES;
+    }
+
+    /** {@return la place et la rotation de chaque copie, telles que le client les tient} */
+    private static List<double[]> posesDesCopies(Minecraft mc) {
+        List<double[]> poses = new ArrayList<>();
+        for (AxionEntity copie : copies) {
+            if (mc.level.getEntity(copie.getId()) instanceof AxionEntity vue) {
+                var q = vue.orientation();
+                poses.add(new double[] {vue.getX(), vue.getY(), vue.getZ(), q.x(), q.y(), q.z(), q.w()});
+            }
+        }
+        return poses;
     }
 
     /**

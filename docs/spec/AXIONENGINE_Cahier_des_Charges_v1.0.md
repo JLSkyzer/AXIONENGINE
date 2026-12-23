@@ -5403,7 +5403,8 @@ T-473  aucun appel GL hors du render thread
 T-474  assembly visible, orientée, éclairée
 T-475  LOD aux distances attendues ; T-476 transparence ordonnée
 T-477  instancing : 200 copies en <= 3 draw calls
-T-478  chemin non instancié visuellement équivalent
+T-478  chemin non instancié visuellement équivalent, sur une scène endormie qu'aucune copie ne
+       quitte d'une image à l'autre (A294)
 T-479  échec de compilation de shader -> bascule vanilla
 T-480  Iris actif -> backend vanilla, objets visibles et éclairés par le shaderpack
 T-481  bascule de backend à chaud sans fuite GPU
@@ -8799,6 +8800,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A291 | 2026-12-23 | ADR-150 D6, précision ; défaut du film de la rame (pieds 3 cm sous le sol) | 21.5 : la rotation passe de 32 à 48 bits, zéro exact ; 12.9 : T-1036 ; frontière : descripteur 23, protocole `AXION-37` | deux octets de plus par rotation envoyée ; l'ancien codage ne savait pas dire zéro : une assembly à plat se lisait tournée de 1,4 mrad par axe, 3 cm à 20 blocs de l'origine |
 | A292 | 2026-12-23 | ADR-218, tranche 6 (choix recommandés sous l'autonomie donnée par Killian) | 12.1 : R-1106 précisée, les voies des modèles au monde prédit ; 12.9 : T-1037 à T-1043 | ni ABI, ni opcode (`SET_RAIL_TRACK` suffit), ni message : une donnée d'entité de plus ; l'essai à deux processus n'est pas joué (EULA du serveur dédié non acceptée) |
 | A293 | 2026-12-23 | ADR-218 D5, précision ; défaut trouvé par T-1043 (wagon `gravity` posé dans une pente, déraillé au premier sous-pas) | 12.1 : R-1106, plancher de charge du rapport de déraillement ; 12.9 : T-1044 | ni format, ni ABI, ni protocole ; mesuré au premier sous-pas : charge 3·10⁻¹⁰ N, effort de côté 0,012 N ; un essieu délesté sous un effort de côté réel déraille toujours |
+| A294 | 2026-12-23 | ADR-154, précision ; T-478 rouge à la CI depuis A291 | 19.13 : T-478, les copies dorment et ne bougent plus avant la première image, et le banc juge aussi qu'aucune ne bouge entre les deux | essai seul, moteur inchangé ; cause mesurée : 200 cubes posés éveillés se tassent une cinquantaine de ticks, et 19 tournaient encore de 4,3·10⁻⁵ entre les deux images, un pas de la rotation sur 48 bits que l'ancien codage arrondissait |
 
 ---
 

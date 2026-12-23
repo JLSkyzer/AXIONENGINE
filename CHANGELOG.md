@@ -60,6 +60,8 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Banc de rendu, T-478 (ADR-154, amendement A294) : les deux images comparées sont celles de la même scène, copies
+  endormies ; le tassement des copies, que la rotation du fil sur 48 bits laisse voir, faisait différer 7 pixels à la CI.
 - La température d'une montgolfière est sauvegardée : le natif la retenait, mais rien ne l'écrivait au NBT, et une
   montgolfière rechargée repartait à la température de l'air. Les températures (moteur, propulseurs, enveloppes) vivent
   sous `axion:temperatures`, par nom (ADR-214, amendement A186).
