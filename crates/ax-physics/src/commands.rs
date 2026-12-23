@@ -36,6 +36,11 @@ use ax_model::dm::commands::{
     TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS,
     MAX_LEG_FOOT_ORDERS, MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_SET_TRACK_TORQUES,
     MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
+    SetTerrainColumns, SetThrusters, SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques,
+    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry,
+    MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS, MAX_LEG_FOOT_ORDERS,
+    MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS,
+    MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
