@@ -198,12 +198,17 @@ const PAIR_ASSEMBLY_SHIFT: u32 = 64;
 ///   contact, devient la vitesse tangentielle relative de ses points. Posé par
 ///   [`PhysicsWorld::attach_moving_surfaces`]. Jamais contre le proxy d'une entité (ADR-216 D7) : son entraînement est
 ///   le portage Java, qui donne la vitesse de la bande au proxy.
+/// - Les colliders de bande d'une chenille (ADR-217 D5), surface `ground_free` : leurs points de contact avec le monde par
+///   le bas du corps sont retirés, le sol étant tenu par les échantillons. Posé par
+///   [`PhysicsWorld::attach_moving_surfaces`].
 struct ContactHooks<'a> {
     cells: &'a HashMap<ColliderHandle, CellMaterials>,
     materials: &'a HashMap<ColliderHandle, ContactMaterial>,
     solids: &'a solids::WorldSolids,
     feet: &'a HashMap<ColliderHandle, Vec3>,
     surfaces: &'a HashMap<ColliderHandle, surfaces::SurfaceHook>,
+    /// Les colliders qui ne tiennent pas leur corps au sol (ADR-217 D5), quelle que soit la commande de leur surface.
+    ground_free: &'a HashMap<ColliderHandle, surfaces::GroundFreeHook>,
     /// Les colliders des proxies d'entités du tick, que les surfaces n'entraînent pas.
     proxies: &'a HashMap<ColliderHandle, u32>,
 }
@@ -231,6 +236,7 @@ impl PhysicsHooks for ContactHooks<'_> {
         self.drop_buried_contacts(context);
         self.drop_foot_contacts(context);
         // ADR-216 D6 : la vitesse d'une surface mobile, sur les points qui restent.
+        surfaces::drop_ground_contacts(self.ground_free, context);
         surfaces::drive_contacts(self.surfaces, self.proxies, context);
         let (field, other, field_is_first) = match (
             self.cells.get(&context.collider1),
@@ -1525,6 +1531,7 @@ impl PhysicsWorld {
                 solids: &self.world_solids,
                 feet: &self.leg_feet,
                 surfaces: &self.moving_surfaces.index,
+                ground_free: &self.moving_surfaces.ground_free,
                 proxies: &self.proxy_colliders,
             };
             self.inner.step_with_events(&hooks, &collector);

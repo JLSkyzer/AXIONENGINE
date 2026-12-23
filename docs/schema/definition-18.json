@@ -2738,6 +2738,9 @@
             "exclusiveMinimum": 0,
             "maximum": 1.5707963267948966
           },
+          "ground_contact": {
+            "type": "boolean"
+          },
           "command": {
             "type": "object",
             "properties": {

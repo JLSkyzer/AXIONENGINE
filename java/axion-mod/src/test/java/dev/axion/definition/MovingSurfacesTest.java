@@ -215,4 +215,31 @@ class MovingSurfacesTest {
                 - (references.size() - DefinitionChecker.assetReferences(nue.root()).size())
                         * DefinitionEncoder.REFERENCE_BYTES, seul.length);
     }
+
+    @Test
+    @DisplayName("T-992 : ground_contact: false — lu, écrit au drapeau de la surface, et refusé sans chenilles (ADR-217 D5)")
+    void sansSol() {
+        // Sans chenilles, la machine ne serait tenue par rien : refusé, au chemin du champ.
+        assertEquals("$.moving_surfaces[0].ground_contact",
+                refus(root -> surface(root, 0).addProperty("ground_contact", false)));
+        // Vrai est le défaut et ne dit rien de plus.
+        assertDoesNotThrow(() -> read(withGround(true)));
+        // Lu et écrit : le drapeau 1 au dernier mot de la surface, 0 pour l'autre.
+        JsonObject root = tapis();
+        surface(root, 0).addProperty("ground_contact", false);
+        List<MovingSurfaces.Surface> surfaces = MovingSurfaces.of(root);
+        assertTrue(surfaces.get(0).groundFree());
+        assertFalse(surfaces.get(1).groundFree());
+        ByteBuffer out = ByteBuffer.allocate(MovingSurfaces.size(root)).order(ByteOrder.LITTLE_ENDIAN);
+        MovingSurfaces.write(root, java.util.Map.of("$.moving_surfaces[0].node", 3, "$.moving_surfaces[1].node", 4), out);
+        int at = MovingSurfaces.HEADER_BYTES;
+        assertEquals(MovingSurfaces.FLAG_GROUND_FREE, out.getInt(at + 20));
+        assertEquals(0, out.getInt(at + MovingSurfaces.SURFACE_BYTES + 20));
+    }
+
+    private static JsonObject withGround(boolean ground) {
+        JsonObject root = tapis();
+        surface(root, 0).addProperty("ground_contact", ground);
+        return root;
+    }
 }

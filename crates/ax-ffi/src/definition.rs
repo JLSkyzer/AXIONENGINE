@@ -367,6 +367,7 @@ fn with_moving_surfaces(
             rotation: Quat::from_array(anatomy.rotation).normalize(),
             velocity: Vec3::from_array(surface.velocity),
             max_angle: surface.max_angle,
+            ground_free: surface.ground_free,
         });
     }
     compiled.moving_surfaces = specs;

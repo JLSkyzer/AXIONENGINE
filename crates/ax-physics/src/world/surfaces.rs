@@ -8,6 +8,10 @@
 //! Le corps qui porte la surface ne bouge pas pour convoyer : le crochet de contact du monde écrit la vitesse de la
 //! surface, projetée sur le plan de contact, dans `SolverContact::tangent_velocity` — la vitesse tangentielle relative
 //! que le frottement doit tenir. Les impulsions vont aux deux corps : un convoyeur libre et léger recule sous sa charge.
+//! Une surface qui se déclare `ground_free` (ADR-217 D5, la bande d'une chenille) ne tient pas son corps au sol : le
+//! crochet retire les points de contact de ses colliders avec le **monde** — un corps fixe ou aucun — dont la normale
+//! sortante est à moins de 60° du bas du corps. Le sol est tenu par les échantillons de la chenille, et un collider qui le
+//! tiendrait aussi le porterait deux fois ; les flancs, le dessus et un engin couché ou retourné heurtent toujours.
 //! Un rayon de roue qui touche une face entraînante y ajoute la vitesse de la surface à celle du corps touché. Le proxy
 //! d'une entité n'est pas entraîné par le solveur : c'est le portage Java qui l'entraîne (ADR-216 D7).
 //!
@@ -40,7 +44,14 @@ pub struct MovingSurfaceSpec {
     pub velocity: Vec3,
     /// Angle maximal entre la normale d'une face entraînante et le +Y du node, en radians, dans ]0 ; π/2].
     pub max_angle: f32,
+    /// Les colliders ne tiennent pas le corps au sol : leurs contacts avec le monde, par le bas du corps, sont retirés
+    /// (ADR-217 D5).
+    pub ground_free: bool,
 }
+
+/// Le cosinus de l'angle, au bas du corps, en deçà duquel une normale sortante d'un collider `ground_free` est un
+/// contact de sol que les échantillons tiennent déjà : 60° (ADR-217 D5).
+const GROUND_FREE_COS: f32 = 0.5;
 
 /// Pourquoi des surfaces ne se posent pas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +81,15 @@ pub(super) struct SurfaceEntry {
     cos_max: f32,
     /// La commande posée, dans [-1, 1].
     command: f32,
+    /// Les colliders ne tiennent pas le corps au sol (ADR-217 D5).
+    ground_free: bool,
+}
+
+/// Ce que le crochet lit d'un collider `ground_free` : son corps, dont le bas se juge dans le repère du monde.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct GroundFreeHook {
+    /// Le corps qui porte le collider.
+    pub body: RigidBodyHandle,
 }
 
 /// Ce que le crochet lit d'un collider entraînant, sa commande appliquée : sa surface ne figure à l'index que si sa
@@ -94,13 +114,27 @@ pub(super) struct MovingSurfaces {
     /// L'index du crochet : chaque collider d'une surface de commande non nulle. Consulté par clé, jamais itéré
     /// (R-1020) ; refait à chaque changement.
     pub index: HashMap<ColliderHandle, SurfaceHook>,
+    /// Les colliders `ground_free`, quelle que soit la commande de leur surface. Consulté par clé, jamais itéré
+    /// (R-1020) ; refait avec l'index.
+    pub ground_free: HashMap<ColliderHandle, GroundFreeHook>,
 }
 
 impl MovingSurfaces {
     fn rebuild(&mut self) {
         self.index.clear();
+        self.ground_free.clear();
         for surfaces in self.entries.values() {
             for surface in surfaces {
+                if surface.ground_free {
+                    for collider in &surface.colliders {
+                        self.ground_free.insert(
+                            *collider,
+                            GroundFreeHook {
+                                body: surface.body.handle(),
+                            },
+                        );
+                    }
+                }
                 if surface.command == 0.0 {
                     continue;
                 }
@@ -166,6 +200,46 @@ pub(super) fn drive_contacts(
     }
 }
 
+/// ADR-217 D5 : retire les points de contact d'un collider `ground_free` avec le monde, par le bas de son corps.
+///
+/// « Le monde » est un collider sans corps ou d'un corps fixe : terrain, tuiles, sols. Un autre corps — une caisse sur le
+/// dessus de la bande, un engin que l'on chevauche — garde son contact. La normale sortante du collider se juge dans le
+/// repère du monde, contre le bas du corps qui le porte : un engin couché sur le flanc ou retourné la voit tourner, et ses
+/// colliders le portent alors.
+pub(super) fn drop_ground_contacts(
+    ground_free: &HashMap<ColliderHandle, GroundFreeHook>,
+    context: &mut ContactModificationContext,
+) {
+    if ground_free.is_empty() {
+        return;
+    }
+    let (hook, other, outward) = match (
+        ground_free.get(&context.collider1),
+        ground_free.get(&context.collider2),
+    ) {
+        (Some(hook), _) => (*hook, context.collider2, *context.normal),
+        (None, Some(hook)) => (*hook, context.collider1, -*context.normal),
+        (None, None) => return,
+    };
+    // Un collider sans corps, ou d'un corps fixe ou disparu, est le monde.
+    let parent = context
+        .colliders
+        .get(other)
+        .and_then(|collider| collider.parent());
+    if let Some(body) = parent.and_then(|parent| context.bodies.get(parent)) {
+        if !body.is_fixed() {
+            return;
+        }
+    }
+    let Some(body) = context.bodies.get(hook.body) else {
+        return;
+    };
+    let down = body.position().rotation * -Vec3::Y;
+    if outward.dot(down) >= GROUND_FREE_COS {
+        context.solver_contacts.clear();
+    }
+}
+
 impl PhysicsWorld {
     /// Pose les surfaces mobiles d'une assembly (ADR-216 D6), dans l'ordre de sa definition, toutes à la commande 0 ;
     /// remplace celles qu'elle avait. `bodies` sont ses corps, dans l'ordre de l'assembly. Chaque collider entraînant
@@ -214,6 +288,7 @@ impl PhysicsWorld {
                 up: rotation * Vec3::Y,
                 cos_max: spec.max_angle.cos(),
                 command: 0.0,
+                ground_free: spec.ground_free,
             });
         }
         for collider in entries.iter().flat_map(|entry| &entry.colliders) {

@@ -390,6 +390,11 @@ Un tapis roulant, un convoyeur ou un escalator **entraîne** ce qui le touche sa
   vitesse de la surface sous chaque roue.
 - Une commande qui change **réveille** ce qui touche la surface : une caisse endormie sur un tapis arrêté repart quand on
   le met en marche. À la commande 0, rien n'est entraîné, et le frottement arrête ce qui roulait.
+- **`"ground_contact": false`** (booléen, vrai par défaut ; `vehicle.tracks` exigé) : les colliders de la surface **ne
+  touchent pas le sol**. Le crochet de contact retire, d'une paire dont l'autre collider est celui du monde, les points
+  dont la normale sortante est à moins de 60° du bas du corps : le dessous du collider traverse le sol ; le dessus, les
+  flancs et ce qu'on y pose restent solides. C'est la bande d'une chenille : le sol la tient par les rayons des galets,
+  non par son collider (voir « Une bande de chenille qui porte »).
 - Les **sources** `surface.<nom>.speed` (blocs/s, signée par la commande) et `surface.<nom>.travel` (blocs parcourus,
   comptés à chaque tick sur la commande) font défiler une bande ou des marches. Le serveur annonce la commande aux
   joueurs ; le conducteur la pose à l'identique dans son monde prédit, sur son véhicule, son ensemble et les tapis
@@ -414,6 +419,27 @@ Un tapis roulant, un convoyeur ou un escalator **entraîne** ce qui le touche sa
   corps n'a pas d'emprise rapportée et garde la boîte provisoire d'un bloc (ADR-120). Posez le convoyeur en
   `rigid_object` sur le sol, ou donnez-lui un second corps, tant que ce défaut n'est pas levé.
 
+### Une bande de chenille qui porte
+
+Une chenille dessine sa bande (`vehicle.tracks[].band`, [Véhicule](addons/vehicule.fr.md#les-chenilles)) ; pour que ce qui
+est **posé** sur elle — un item, un mob, un joueur sur la chenille d'un engin qui roule — avance avec elle, déclare en
+plus la bande comme surface mobile menée par la vitesse de sa chenille :
+
+```json
+"moving_surfaces": [ { "name": "bande_g", "node": "bande_g_collider", "velocity": [0, 0, -40], "max_angle": 0.6,
+                       "ground_contact": false, "command": { "source": "track.gauche.speed", "scale": 0.025 } } ]
+```
+
+- `velocity` vaut 40 blocs/s, le maximum, et la commande est la vitesse de la bande divisée par 40 (`scale` 0,025) : la
+  surface va aussi vite que la bande, jusqu'à 40 blocs/s (la commande est bornée à [−1 ; 1]). Le dessus d'une chenille
+  avance dans le sens de marche : `[0, 0, −40]` pour un engin dont l'avant est −Z.
+- `node` porte un collider qui couvre la longueur du dessus de la bande (une boîte). `ground_contact: false` : ce
+  collider ne retient pas l'engin sur le sol, ce sont les rayons des galets qui le tiennent ; sans cela, il le
+  poserait sur sa boîte.
+- `max_angle` : seules les faces proches de l'horizontale entraînent ; 0,6 rad (34°) garde le dessus de la bande.
+- Ce qui n'est pas fait : le brin du dessous et le contact de la bande avec le sol (le sol est tenu par les rayons) ne
+  sont pas des surfaces mobiles ; une chenille qui n'a pas de collider de bande ne porte rien, sans que le reste change.
+
 ### Trois exemples livrés : pelleteuse, grande roue, convoyeur
 
 Les joints commandés et la surface mobile ont chacun un exemple qui marche, livré avec le moteur
@@ -435,10 +461,31 @@ Ce qu'il faut en retenir :
   va donc pas plus loin que le bras.
 - **Un convoyeur est un `rigid_object`**, pas un `static` : une assembly statique d'un seul corps n'a pas d'emprise
   rapportée (voir plus haut).
-- Le défilement d'une texture de bande est au chantier du rendu ; le convoyeur d'exemple fait tourner ses tambours.
+- Le défilement d'une texture de bande se déclare par les canaux `texture_u` et `texture_v` d'une piste (RENDERING) ; le convoyeur d'exemple fait tourner ses tambours.
+- Deux engins chenillés complètent ces exemples (section suivante).
 - Les trois exemples se vérifient par T-975 : les déclarations (JUnit, `ExampleDefinitionsTest`) et, en jeu, le
   conducteur qui mène le bras, l'opérateur qui démarre et arrête la roue avec un passager, l'item qui suit la bande puis
   s'arrête au bouton (`ExemplesCommandesGameTests`).
+
+### Deux exemples chenillés : une pelleteuse à tourelle, un tombereau
+
+[ADR-217](../decisions/ADR-217.md), T-993 à T-995. Écrits par `tools/assets/exemple_chenilles.py` (GLB à la bibliothèque
+standard, sans Blender : une texture de bande de 16 × 64 pixels dessinée à la main, un maillage de bande déplié sur des
+tours entiers, des rouleaux de retour), sous `content/examples/axion/`.
+
+| Exemple | Ce qu'il montre | Pour le mener |
+|---|---|---|
+| `axion:example/crawler_excavator` | **Un engin chenillé à tourelle, bras et godet** : deux chenilles (bande qui défile, quatre galets, rouleaux de retour) menées par le moteur, une tourelle qui tourne (`azimut`), flèche, balancier et godet menés par des axes `progressive` du siège, et un godet qui se remplit (`loads[godet]`, 1 200 kg, mené par `var.remplissage`) : chargé, il enfonce la suspension et décale l'assiette. Chaque bande est une surface mobile sans contact au sol, menée par `track.<nom>.speed`. | gaz, frein et direction du conducteur ; `G` / `H` : tourelle, `J` / `K` : flèche, `Y` / `U` : balancier, `B` / `N` : godet ; le remplissage est aux commandes 9 et 10, sans touche par défaut (à lier dans les touches du jeu) |
+| `axion:example/crawler_dumper` | **Un tombereau chenillé** : une benne qui bascule (`bascule`) et se charge (`loads[benne]`, 3 000 kg, `chargement`), deux chenilles de même facture. | gaz, frein et direction ; `G` / `H` : bascule, `J` / `K` : chargement |
+
+- Les axes de siège sont `progressive` : la touche monte la variable, une autre la descend, elle reste où on la laisse.
+- Une charge se pose sur un node (`loads`, [ADR-217](../decisions/ADR-217.md) D7) : sa masse s'ajoute au corps qui la
+  porte et déplace son centre de masse, `load.<nom>.mass` la dit.
+- Le défilement de la texture de la bande vient de `band.repeat` ; la longueur de bande entre deux motifs identiques se
+  mesure sur le modèle. Les maillons dessinés un par un ne sont pas faits.
+- Vérifiés par T-995 (JUnit : les fiches se déclarent, chaque chenille nomme sa bande, ses rouleaux de retour et sa
+  surface) et, en jeu, par T-993 (la pelleteuse roule, son godet chargé l'enfonce, un item posé sur sa chenille avance
+  avec la bande) et T-994 (la benne se charge et bascule), `ExemplesChenillesGameTests`.
 
 ### Échelle d'une definition
 

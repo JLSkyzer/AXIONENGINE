@@ -1,0 +1,394 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/crawler_dumper.glb",
+  "kind": "vehicle",
+  "physics": {
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "porteur",
+      "root_node": "porteur",
+      "mass": 3500.0
+    },
+    {
+      "name": "benne",
+      "root_node": "benne",
+      "mass": 700.0
+    }
+  ],
+  "joints": [
+    {
+      "name": "benne",
+      "type": "revolute",
+      "a": "porteur",
+      "b_node": "benne",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "limits": [
+        0.0,
+        1.0
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 500000,
+        "damping": 100000,
+        "max_force": 70000,
+        "max_speed": 0.35,
+        "command": {
+          "target": {
+            "source": "var.bascule"
+          }
+        }
+      }
+    }
+  ],
+  "powertrain": {
+    "engine": {
+      "torque_curve": [
+        [
+          0,
+          0
+        ],
+        [
+          900,
+          560.0
+        ],
+        [
+          1800,
+          700.0
+        ],
+        [
+          2400,
+          595.0
+        ],
+        [
+          2800,
+          420.0
+        ]
+      ],
+      "idle_rpm": 900,
+      "max_rpm": 2800,
+      "inertia": 1.2,
+      "braking_torque": 105.0
+    },
+    "transmission": {
+      "type": "automatic",
+      "gears": [
+        -5.0,
+        0.0,
+        6.0,
+        4.5
+      ],
+      "final_drive": 5.5,
+      "shift_time": 0.4,
+      "auto_shift_up_rpm": 2500,
+      "auto_shift_down_rpm": 1200,
+      "efficiency": 0.85
+    }
+  },
+  "brakes": {
+    "max_torque_front": 9000.0,
+    "max_torque_rear": 9000.0,
+    "handbrake_torque": 14000.0
+  },
+  "aero": {
+    "drag_coefficient": 0.9,
+    "frontal_area": 3.5
+  },
+  "variables": {
+    "bascule": {
+      "type": "float",
+      "min": 0.0,
+      "max": 1.0,
+      "persist": true,
+      "write": "seat"
+    },
+    "chargement": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "persist": true,
+      "write": "seat"
+    }
+  },
+  "vehicle": {
+    "tracks": {
+      "steering": {
+        "mode": "differential",
+        "max_torque": 16000.0,
+        "pivot": true,
+        "pivot_speed": 1.2
+      },
+      "list": [
+        {
+          "name": "gauche",
+          "sprocket": {
+            "node": "barbotin_g",
+            "radius": 0.33
+          },
+          "idler": {
+            "node": "tendeur_g",
+            "radius": 0.29
+          },
+          "road_wheels": [
+            {
+              "node": "galet_g1",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 160.0,
+                "damping_compression": 14.0,
+                "damping_rebound": 16.8,
+                "max_force": 70000.0
+              }
+            },
+            {
+              "node": "galet_g2",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 160.0,
+                "damping_compression": 14.0,
+                "damping_rebound": 16.8,
+                "max_force": 70000.0
+              }
+            },
+            {
+              "node": "galet_g3",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 160.0,
+                "damping_compression": 14.0,
+                "damping_rebound": 16.8,
+                "max_force": 70000.0
+              }
+            }
+          ],
+          "return_rollers": [
+            {
+              "node": "rouleau_g1",
+              "radius": 0.08
+            }
+          ],
+          "inertia": 18.0,
+          "samples_per_gap": 1,
+          "band": {
+            "node": "chenille_g",
+            "repeat": 0.24608,
+            "reverse": false
+          }
+        },
+        {
+          "name": "droite",
+          "sprocket": {
+            "node": "barbotin_d",
+            "radius": 0.33
+          },
+          "idler": {
+            "node": "tendeur_d",
+            "radius": 0.29
+          },
+          "road_wheels": [
+            {
+              "node": "galet_d1",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 160.0,
+                "damping_compression": 14.0,
+                "damping_rebound": 16.8,
+                "max_force": 70000.0
+              }
+            },
+            {
+              "node": "galet_d2",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 160.0,
+                "damping_compression": 14.0,
+                "damping_rebound": 16.8,
+                "max_force": 70000.0
+              }
+            },
+            {
+              "node": "galet_d3",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 160.0,
+                "damping_compression": 14.0,
+                "damping_rebound": 16.8,
+                "max_force": 70000.0
+              }
+            }
+          ],
+          "return_rollers": [
+            {
+              "node": "rouleau_d1",
+              "radius": 0.08
+            }
+          ],
+          "inertia": 18.0,
+          "samples_per_gap": 1,
+          "band": {
+            "node": "chenille_d",
+            "repeat": 0.24608,
+            "reverse": false
+          }
+        }
+      ]
+    }
+  },
+  "moving_surfaces": [
+    {
+      "name": "bande_g",
+      "node": "bande_g_collider",
+      "velocity": [
+        0.0,
+        0.0,
+        -40.0
+      ],
+      "max_angle": 0.6,
+      "ground_contact": false,
+      "command": {
+        "source": "track.gauche.speed",
+        "scale": 0.025
+      }
+    },
+    {
+      "name": "bande_d",
+      "node": "bande_d_collider",
+      "velocity": [
+        0.0,
+        0.0,
+        -40.0
+      ],
+      "max_angle": 0.6,
+      "ground_contact": false,
+      "command": {
+        "source": "track.droite.speed",
+        "scale": 0.025
+      }
+    }
+  ],
+  "loads": [
+    {
+      "name": "benne",
+      "node": "benne",
+      "max_mass": 3000.0,
+      "size": [
+        1.7,
+        0.5,
+        2.2
+      ],
+      "shift": [
+        0.0,
+        0.3,
+        -1.2
+      ],
+      "command": {
+        "source": "var.chargement"
+      }
+    }
+  ],
+  "seats": [
+    {
+      "name": "conducteur",
+      "node": "siege",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          -1.7,
+          0.0,
+          -0.8
+        ],
+        [
+          1.7,
+          0.0,
+          -0.8
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "brake",
+        "steer"
+      ],
+      "axes": [
+        {
+          "name": "bascule",
+          "variable": "bascule",
+          "mode": "progressive",
+          "rate": 0.4,
+          "up": 1,
+          "down": 2,
+          "label": "axion.example.crawler.bascule"
+        },
+        {
+          "name": "chargement",
+          "variable": "chargement",
+          "mode": "progressive",
+          "rate": 0.4,
+          "up": 3,
+          "down": 4,
+          "label": "axion.example.crawler.chargement"
+        }
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "porteur",
+      "action": "sit",
+      "seat": "conducteur"
+    }
+  ],
+  "dashboard": {
+    "default": false,
+    "seats": [
+      "conducteur"
+    ],
+    "gauges": [
+      {
+        "name": "vitesse",
+        "kind": "bar",
+        "source": "vehicle.speed",
+        "min": 0,
+        "max": 5,
+        "label": "axion.example.crawler.vitesse",
+        "anchor": "bottom_left"
+      },
+      {
+        "name": "charge",
+        "kind": "bar",
+        "source": "load.benne.mass",
+        "min": 0,
+        "max": 3000.0,
+        "label": "axion.example.crawler.charge",
+        "anchor": "bottom_right"
+      }
+    ]
+  }
+}

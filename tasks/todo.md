@@ -4798,8 +4798,14 @@ les commits cités sont ceux de `master`.
       (`LOOK_FLOATS` 7, uniforme `u_uv_scroll`), pistes implicites des galets, du barbotin, du tendeur et des rouleaux
     · [ ] reste de la tranche 4 : maillons en instances le long du tracé (`band.link`, `pitch`), niveaux de détail,
       `idler.travel`, galets qui suivent le tracé
-    · [ ] tranche 5 bande en surface mobile, contenu d'exemple, grille D7, guides, film
-    · [ ] charge portée : pas de film consigné, prédiction non essayée à deux processus ; coûts non mesurés
+    · [x] tranche 5 (A202, T-992 à T-996) : `ground_contact: false` (mot de drapeaux du `DEFN`), bande qui porte, exemples
+      `crawler_excavator` et `crawler_dumper` (R-1790 : 21), coût mesuré sur machine partagée (0,0086 à 0,0195 ms par
+      engin et par pas), grille D7 dans ADR-217, guides FR et EN, film du char local
+    · [ ] ouverts de la clôture : prédiction à deux processus (T-416 réussi, T-415 échoué deux fois sur le tombereau :
+      coupure par pic de latence, puis glissement au repos de 1,4 mm par tick dans le monde prédit ; la charge portée n'y est
+      pas essayée), maillons en instances et niveaux
+      de détail, `idler.travel`, `rename.tracks`, diagnostic `/axion wheels` et overlay des chenilles, palier du gouverneur,
+      coût au calme, ballasts (ADR-213), engin chenillé qui remorque, mutation, touches par défaut des commandes 9 à 16
   - [ ] 11. rails (CAP-19)
     · [ADR-218](../docs/decisions/ADR-218.md) accepté : tranche 1 voie et bogies au natif (`0b26c696`), tranche 2 rails de
       Minecraft (`af666d91`, `0f1ad699`), tranche 3 voies des modèles et aiguillages (`6b9c0b03`, film `d2cddbe2`)

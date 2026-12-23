@@ -4428,6 +4428,17 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code moving_surfaces[].ground_contact}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MovingSurface groundContact(boolean value) {
+            values.put("ground_contact", value);
+            return this;
+        }
+
+        /**
          * {@code moving_surfaces[].max_angle} : plus de 0 ; au plus 1.5707963267948966.
          *
          * @param value la valeur

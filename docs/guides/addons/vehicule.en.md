@@ -367,6 +367,11 @@ receive the readings.
   Blender does with a repeating material. A texture whose UVs fit in [0; 1] is packed into an atlas and does not scroll.
 - `return_rollers` (one to eight) turn with the band, like the sprocket.
 - Links drawn one by one along the path are not done: the band is a scrolling texture.
+- **What rests on the band follows it** if you declare the band as a **moving surface with no ground contact**
+  (`moving_surfaces[]` with `ground_contact: false`, driven by `track.<name>.speed`; recipe and limits in
+  [Physics](../PHYSICS.en.md#a-track-band-that-carries)). Two complete machines use it: `axion:example/crawler_excavator`
+  and `axion:example/crawler_dumper`, with their band texture, return rollers and load
+  ([Physics](../PHYSICS.en.md#two-tracked-examples-a-turret-excavator-and-a-dumper)).
 
 ## 4. Engine, gearbox, differential
 

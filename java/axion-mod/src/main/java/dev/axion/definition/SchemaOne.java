@@ -423,6 +423,8 @@ final class SchemaOne {
                     .req("node", refers(NameCategory.NODE))
                     .req("velocity", vec3())
                     .req("max_angle", new Num(0, Math.PI / 2, true, false))
+                    // ADR-217 D5 : faux, les colliders de la surface ne tiennent pas le corps au sol (la bande d'une chenille).
+                    .opt("ground_contact", bool())
                     .opt("command", obj()
                             .req("source", new Text(new TextRule.Source(version)))
                             .opt("scale", number())

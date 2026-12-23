@@ -730,3 +730,96 @@ fn adr217_d3_le_couple_d_un_controleur_fait_tourner_la_chenille_sans_accelerateu
         "sans couple, la bande ralentit"
     );
 }
+
+/// Le coût mesuré des chenilles (ADR-217, « Preuve attendue », tranche 5) : le temps d'un pas de 1/60 s d'un monde de
+/// `n` engins qui roulent à plein gaz sur une dalle — chaque chenille à 0, 1 puis 4 échantillons par intervalle de galet
+/// (le maximum). Un engin posé s'endort et ne coûte plus rien : il faut les faire rouler pour mesurer. Le test ne juge
+/// aucun seuil et écrit ses chiffres, à lire sur une machine au calme ; un autre processus qui calcule en même temps les
+/// fausse, et la ligne le dit en indiquant le nombre de processeurs.
+#[test]
+fn adr217_cout_des_chenilles_mesure() {
+    let mesurer = |n: usize, echantillons: u8| -> f64 {
+        let mut world = monde();
+        dalle(&mut world, Vec3::ZERO, [400.0, 400.0], Quat::IDENTITY, 1.0);
+        let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+        let mut engins = Vec::new();
+        for rang in 0..n {
+            // Des colonnes de 6 blocs, des rangées de 8 : tous roulent vers -Z sans se rejoindre.
+            let position = Vec3::new(
+                (rang % 8) as f32 * 6.0 - 20.0,
+                HAUTEUR,
+                (rang / 8) as f32 * 8.0 + 40.0,
+            );
+            let chassis = world
+                .add_assembly(
+                    BodyKind::Dynamic,
+                    position,
+                    Quat::IDENTITY,
+                    &[collider(DEMI, MASSE / volume, 0.5)],
+                )
+                .expect("châssis");
+            let handle = Handle {
+                index: 10 + rang as u32,
+                generation: 1,
+            };
+            world.attach_vehicle(
+                handle,
+                &[chassis],
+                engin(),
+                &[],
+                &[],
+                &[],
+                CollisionGroups::ALL,
+            );
+            let mut chenilles = vec![chenille(-1.0, true), chenille(1.0, true)];
+            for chenille in &mut chenilles {
+                chenille.samples_per_gap = echantillons;
+            }
+            world
+                .attach_tracks(
+                    handle,
+                    chenilles,
+                    direction(TrackSteeringMode::Differential),
+                )
+                .expect("chenilles");
+            engins.push(handle);
+        }
+        let entree = VehicleInput {
+            throttle: 1.0,
+            ..VehicleInput::NONE
+        };
+        let pas = |world: &mut PhysicsWorld| {
+            for handle in &engins {
+                world.set_vehicle_input(*handle, &entree, true);
+            }
+            world.advance(TICK);
+        };
+        // Le démarrage, puis la mesure : 300 pas, soit cinq secondes de marche.
+        for _ in 0..120 {
+            pas(&mut world);
+        }
+        let debut = std::time::Instant::now();
+        for _ in 0..300 {
+            pas(&mut world);
+        }
+        debut.elapsed().as_secs_f64() * 1000.0 / 300.0
+    };
+    // Une passe à vide d'abord, pour chauffer caches et allocateur.
+    let _ = mesurer(1, 1);
+    let processeurs = std::thread::available_parallelism().map_or(0, usize::from);
+    for n in [1_usize, 4, 16] {
+        let zero = mesurer(n, 0);
+        let un = mesurer(n, 1);
+        let maximum = mesurer(n, ax_model::dm::tracks::MAX_SAMPLES_PER_GAP);
+        println!(
+            "ADR-217 coût, {n} engin(s) à plein gaz, ms par pas de 1/60 s ({processeurs} processeurs) : 0 échantillon \
+             par intervalle {zero:.4} ({:.4} ms par engin) ; 1 échantillon {un:.4} ({:.4} par engin) ; {} \
+             échantillons {maximum:.4} ({:.4} par engin)",
+            zero / n as f64,
+            un / n as f64,
+            ax_model::dm::tracks::MAX_SAMPLES_PER_GAP,
+            maximum / n as f64,
+        );
+        assert!(zero.is_finite() && un.is_finite() && maximum.is_finite());
+    }
+}

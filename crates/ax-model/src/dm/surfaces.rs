@@ -11,7 +11,7 @@
 //! ```text
 //! en-tête    4 o : surfaces u16 (1 à 16) ; 2 octets à zéro
 //! surface   24 o : node (référence u32) ; vitesse f32×3, en blocs par seconde au repère du node ; angle maximal f32,
-//!                  en radians, dans ]0 ; π/2] ; 4 octets à zéro
+//!                  en radians, dans ]0 ; π/2] ; drapeaux u32 : bit 0 = `ground_free`, les autres à zéro
 //! ```
 
 use super::definition::DefnError;
@@ -33,7 +33,14 @@ pub struct MovingSurfaceDesc {
     pub velocity: [f32; 3],
     /// Les faces dont la normale est à moins de cet angle du +Y du node entraînent, en radians.
     pub max_angle: f32,
+    /// Les colliders de la surface ne tiennent pas le véhicule au sol (ADR-217 D5) : leurs points de contact avec le
+    /// monde, dont la normale est près du bas du corps, sont retirés — le sol est tenu par les échantillons de la
+    /// chenille. Drapeau 1 de la section.
+    pub ground_free: bool,
 }
+
+/// Le bit des drapeaux d'une surface qui dit `ground_free`.
+pub const FLAG_GROUND_FREE: u32 = 1;
 
 /// Les surfaces mobiles d'une definition.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,7 +70,12 @@ impl MovingSurfacesDesc {
                 out.extend_from_slice(&value.to_le_bytes());
             }
             out.extend_from_slice(&surface.max_angle.to_le_bytes());
-            out.extend_from_slice(&[0; 4]);
+            let flags = if surface.ground_free {
+                FLAG_GROUND_FREE
+            } else {
+                0
+            };
+            out.extend_from_slice(&flags.to_le_bytes());
         }
     }
 
@@ -73,7 +85,8 @@ impl MovingSurfacesDesc {
     /// # Errors
     ///
     /// [`DefnError`] au premier écart : nombre de surfaces hors de 1 à 16, octet réservé non nul, référence qui n'est pas
-    /// un node, vitesse non finie ou de norme au-delà de [`MAX_SURFACE_SPEED`], angle hors de ]0 ; π/2].
+    /// un node, vitesse non finie ou de norme au-delà de [`MAX_SURFACE_SPEED`], angle hors de ]0 ; π/2], drapeau
+    /// inconnu.
     pub fn read_le(
         bytes: &[u8],
         is_node: impl Fn(u32) -> bool,
@@ -115,13 +128,15 @@ impl MovingSurfacesDesc {
             if !(max_angle > 0.0 && max_angle <= core::f32::consts::FRAC_PI_2) {
                 return Err(DefnError::Field("moving_surfaces.max_angle"));
             }
-            if entry[20..24] != [0; 4] {
-                return Err(DefnError::Field("moving_surfaces.reserved"));
+            let flags = u32::from_le_bytes(entry[20..24].try_into().expect("borne"));
+            if flags & !FLAG_GROUND_FREE != 0 {
+                return Err(DefnError::Field("moving_surfaces.flags"));
             }
             surfaces.push(MovingSurfaceDesc {
                 node,
                 velocity,
                 max_angle,
+                ground_free: flags & FLAG_GROUND_FREE != 0,
             });
         }
         Ok((Self { surfaces }, at))
@@ -139,11 +154,13 @@ mod tests {
                     node: 0,
                     velocity: [0.0, 0.0, -2.0],
                     max_angle: 0.79,
+                    ground_free: false,
                 },
                 MovingSurfaceDesc {
                     node: 1,
                     velocity: [1.5, 0.0, 0.0],
                     max_angle: core::f32::consts::FRAC_PI_2,
+                    ground_free: true,
                 },
             ],
         }
@@ -214,7 +231,17 @@ mod tests {
             MovingSurfacesDesc::read_le(&out, |_| true).unwrap_err(),
             DefnError::Field("moving_surfaces.reserved")
         );
+        // Un drapeau inconnu : le bit 1 de la seconde surface (octets 4 + 24 + 20).
+        let mut out = Vec::new();
+        tapis().write_le(&mut out);
+        out[4 + 24 + 20] |= 2;
+        assert_eq!(
+            MovingSurfacesDesc::read_le(&out, |_| true).unwrap_err(),
+            DefnError::Field("moving_surfaces.flags")
+        );
         // Tronquée.
+        let mut out = Vec::new();
+        tapis().write_le(&mut out);
         out[2] = 0;
         assert_eq!(
             MovingSurfacesDesc::read_le(&out[..10], |_| true).unwrap_err(),

@@ -20,7 +20,18 @@ import java.util.Map;
 public record TrackView(String name, double speed, double travel, boolean onGround, double slip, double slipLateral,
         double load, Map<String, Double> compression) {
 
-    /** Copie la table des compressions. */
+    /**
+     * Copie la table des compressions : l'instantané ne bouge plus.
+     *
+     * @param name son nom
+     * @param speed la vitesse de sa bande
+     * @param travel le chemin de sa bande
+     * @param onGround vrai si le sol la porte
+     * @param slip son glissement longitudinal
+     * @param slipLateral son glissement latéral
+     * @param load la charge que le sol porte sur elle
+     * @param compression la compression de ses galets, par node
+     */
     public TrackView {
         compression = Map.copyOf(compression);
     }

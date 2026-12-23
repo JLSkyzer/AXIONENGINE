@@ -1,0 +1,582 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/crawler_excavator.glb",
+  "kind": "vehicle",
+  "physics": {
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "chassis",
+      "root_node": "chenillee",
+      "mass": 6000.0
+    },
+    {
+      "name": "tourelle",
+      "root_node": "tourelle",
+      "mass": 2200.0
+    },
+    {
+      "name": "fleche",
+      "root_node": "fleche",
+      "mass": 400.0
+    },
+    {
+      "name": "balancier",
+      "root_node": "balancier",
+      "mass": 250.0
+    },
+    {
+      "name": "godet",
+      "root_node": "godet",
+      "mass": 220.0
+    }
+  ],
+  "joints": [
+    {
+      "name": "azimut",
+      "type": "revolute",
+      "a": "chassis",
+      "b_node": "tourelle",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        1,
+        0
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 400000,
+        "damping": 90000,
+        "max_force": 60000,
+        "max_speed": 0.8,
+        "command": {
+          "target": {
+            "source": "var.azimut",
+            "scale": 3.141592653589793
+          }
+        }
+      }
+    },
+    {
+      "name": "fleche",
+      "type": "revolute",
+      "a": "tourelle",
+      "b_node": "fleche",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "limits": [
+        -0.1,
+        0.9
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 600000,
+        "damping": 120000,
+        "max_force": 90000,
+        "max_speed": 0.5,
+        "command": {
+          "target": {
+            "source": "var.fleche"
+          }
+        }
+      }
+    },
+    {
+      "name": "balancier",
+      "type": "revolute",
+      "a": "fleche",
+      "b_node": "balancier",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "limits": [
+        -0.8,
+        0.9
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 260000,
+        "damping": 50000,
+        "max_force": 45000,
+        "max_speed": 0.7,
+        "command": {
+          "target": {
+            "source": "var.balancier"
+          }
+        }
+      }
+    },
+    {
+      "name": "godet",
+      "type": "revolute",
+      "a": "balancier",
+      "b_node": "godet",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "limits": [
+        -0.6,
+        1.0
+      ],
+      "motor": {
+        "target": 0.0,
+        "stiffness": 90000,
+        "damping": 18000,
+        "max_force": 16000,
+        "max_speed": 1.0,
+        "command": {
+          "target": {
+            "source": "var.godet"
+          }
+        }
+      }
+    }
+  ],
+  "powertrain": {
+    "engine": {
+      "torque_curve": [
+        [
+          0,
+          0
+        ],
+        [
+          900,
+          720.0
+        ],
+        [
+          1800,
+          900.0
+        ],
+        [
+          2400,
+          765.0
+        ],
+        [
+          2800,
+          540.0
+        ]
+      ],
+      "idle_rpm": 900,
+      "max_rpm": 2800,
+      "inertia": 1.2,
+      "braking_torque": 135.0
+    },
+    "transmission": {
+      "type": "automatic",
+      "gears": [
+        -5.0,
+        0.0,
+        6.0,
+        4.5
+      ],
+      "final_drive": 5.5,
+      "shift_time": 0.4,
+      "auto_shift_up_rpm": 2500,
+      "auto_shift_down_rpm": 1200,
+      "efficiency": 0.85
+    }
+  },
+  "brakes": {
+    "max_torque_front": 14000.0,
+    "max_torque_rear": 14000.0,
+    "handbrake_torque": 20000.0
+  },
+  "aero": {
+    "drag_coefficient": 1.0,
+    "frontal_area": 4.0
+  },
+  "variables": {
+    "azimut": {
+      "type": "float",
+      "min": -1,
+      "max": 1,
+      "persist": true,
+      "write": "seat"
+    },
+    "fleche": {
+      "type": "float",
+      "min": -0.1,
+      "max": 0.9,
+      "persist": true,
+      "write": "seat"
+    },
+    "balancier": {
+      "type": "float",
+      "min": -0.8,
+      "max": 0.9,
+      "persist": true,
+      "write": "seat"
+    },
+    "godet": {
+      "type": "float",
+      "min": -0.6,
+      "max": 1.0,
+      "persist": true,
+      "write": "seat"
+    },
+    "remplissage": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "persist": true,
+      "write": "seat"
+    }
+  },
+  "vehicle": {
+    "tracks": {
+      "steering": {
+        "mode": "differential",
+        "max_torque": 26000.0,
+        "pivot": true,
+        "pivot_speed": 1.2
+      },
+      "list": [
+        {
+          "name": "gauche",
+          "sprocket": {
+            "node": "barbotin_g",
+            "radius": 0.36
+          },
+          "idler": {
+            "node": "tendeur_g",
+            "radius": 0.3
+          },
+          "road_wheels": [
+            {
+              "node": "galet_g1",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 70.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 60000.0
+              }
+            },
+            {
+              "node": "galet_g2",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 70.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 60000.0
+              }
+            },
+            {
+              "node": "galet_g3",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 70.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 60000.0
+              }
+            },
+            {
+              "node": "galet_g4",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 70.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 60000.0
+              }
+            }
+          ],
+          "return_rollers": [
+            {
+              "node": "rouleau_g1",
+              "radius": 0.09
+            },
+            {
+              "node": "rouleau_g2",
+              "radius": 0.09
+            }
+          ],
+          "inertia": 25.0,
+          "samples_per_gap": 1,
+          "band": {
+            "node": "chenille_g",
+            "repeat": 0.25374,
+            "reverse": false
+          }
+        },
+        {
+          "name": "droite",
+          "sprocket": {
+            "node": "barbotin_d",
+            "radius": 0.36
+          },
+          "idler": {
+            "node": "tendeur_d",
+            "radius": 0.3
+          },
+          "road_wheels": [
+            {
+              "node": "galet_d1",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 70.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 60000.0
+              }
+            },
+            {
+              "node": "galet_d2",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 70.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 60000.0
+              }
+            },
+            {
+              "node": "galet_d3",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 70.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 60000.0
+              }
+            },
+            {
+              "node": "galet_d4",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.15,
+                "max_travel": 0.15,
+                "stiffness": 70.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 60000.0
+              }
+            }
+          ],
+          "return_rollers": [
+            {
+              "node": "rouleau_d1",
+              "radius": 0.09
+            },
+            {
+              "node": "rouleau_d2",
+              "radius": 0.09
+            }
+          ],
+          "inertia": 25.0,
+          "samples_per_gap": 1,
+          "band": {
+            "node": "chenille_d",
+            "repeat": 0.25374,
+            "reverse": false
+          }
+        }
+      ]
+    }
+  },
+  "moving_surfaces": [
+    {
+      "name": "bande_g",
+      "node": "bande_g_collider",
+      "velocity": [
+        0.0,
+        0.0,
+        -40.0
+      ],
+      "max_angle": 0.6,
+      "ground_contact": false,
+      "command": {
+        "source": "track.gauche.speed",
+        "scale": 0.025
+      }
+    },
+    {
+      "name": "bande_d",
+      "node": "bande_d_collider",
+      "velocity": [
+        0.0,
+        0.0,
+        -40.0
+      ],
+      "max_angle": 0.6,
+      "ground_contact": false,
+      "command": {
+        "source": "track.droite.speed",
+        "scale": 0.025
+      }
+    }
+  ],
+  "loads": [
+    {
+      "name": "godet",
+      "node": "godet",
+      "max_mass": 1200.0,
+      "size": [
+        0.7,
+        0.3,
+        0.8
+      ],
+      "shift": [
+        0.0,
+        0.15,
+        -0.45
+      ],
+      "command": {
+        "source": "var.remplissage"
+      }
+    }
+  ],
+  "seats": [
+    {
+      "name": "conducteur",
+      "node": "siege",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          -1.9,
+          0.0,
+          0.3
+        ],
+        [
+          1.9,
+          0.0,
+          0.3
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "brake",
+        "steer"
+      ],
+      "axes": [
+        {
+          "name": "azimut",
+          "variable": "azimut",
+          "mode": "progressive",
+          "rate": 0.5,
+          "up": 1,
+          "down": 2,
+          "label": "axion.example.crawler.azimut"
+        },
+        {
+          "name": "fleche",
+          "variable": "fleche",
+          "mode": "progressive",
+          "rate": 0.5,
+          "up": 3,
+          "down": 4,
+          "label": "axion.example.excavator.fleche"
+        },
+        {
+          "name": "balancier",
+          "variable": "balancier",
+          "mode": "progressive",
+          "rate": 0.6,
+          "up": 5,
+          "down": 6,
+          "label": "axion.example.excavator.balancier"
+        },
+        {
+          "name": "godet",
+          "variable": "godet",
+          "mode": "progressive",
+          "rate": 0.8,
+          "up": 7,
+          "down": 8,
+          "label": "axion.example.excavator.godet"
+        },
+        {
+          "name": "remplissage",
+          "variable": "remplissage",
+          "mode": "progressive",
+          "rate": 0.5,
+          "up": 9,
+          "down": 10,
+          "label": "axion.example.crawler.remplissage"
+        }
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "tourelle",
+      "action": "sit",
+      "seat": "conducteur"
+    }
+  ],
+  "dashboard": {
+    "default": false,
+    "seats": [
+      "conducteur"
+    ],
+    "gauges": [
+      {
+        "name": "vitesse",
+        "kind": "bar",
+        "source": "vehicle.speed",
+        "min": 0,
+        "max": 5,
+        "label": "axion.example.crawler.vitesse",
+        "anchor": "bottom_left"
+      },
+      {
+        "name": "charge",
+        "kind": "bar",
+        "source": "load.godet.mass",
+        "min": 0,
+        "max": 1200.0,
+        "label": "axion.example.crawler.charge",
+        "anchor": "bottom_right"
+      }
+    ]
+  }
+}

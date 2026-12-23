@@ -35,6 +35,9 @@ public final class MovingSurfaces {
     /** Octets d'une surface dans la section du {@code DEFN} 11. */
     static final int SURFACE_BYTES = 24;
 
+    /** Le drapeau de la surface qui dit {@code ground_contact: false} (ADR-217 D5), au dernier mot de la surface. */
+    static final int FLAG_GROUND_FREE = 1;
+
     private MovingSurfaces() {}
 
     /**
@@ -45,12 +48,20 @@ public final class MovingSurfaces {
      * @param velocity sa vitesse pour une commande de 1, {@code x, y, z}, au repère du node
      * @param maxAngle l'angle maximal des faces qui entraînent, en radians
      * @param command la source de sa commande, ou {@code null} : commande 1
+     * @param groundFree vrai si ses colliders ne tiennent pas le corps au sol, le sol étant tenu par les échantillons
+     *     d'une chenille ({@code ground_contact: false}, ADR-217 D5)
      */
-    public record Surface(String name, String node, float[] velocity, double maxAngle, JointMotors.Link command) {
+    public record Surface(String name, String node, float[] velocity, double maxAngle, JointMotors.Link command,
+            boolean groundFree) {
 
         /** Copie le tableau. */
         public Surface {
             velocity = velocity.clone();
+        }
+
+        /** Une surface dont les colliders tiennent le sol, comme avant ADR-217. */
+        public Surface(String name, String node, float[] velocity, double maxAngle, JointMotors.Link command) {
+            this(name, node, velocity, maxAngle, command, false);
         }
 
         @Override
@@ -94,7 +105,8 @@ public final class MovingSurfaces {
                 velocity[i] = values.get(i).getAsFloat();
             }
             surfaces.add(new Surface(surface.get("name").getAsString(), surface.get("node").getAsString(), velocity,
-                    surface.get("max_angle").getAsDouble(), link(surface.get("command"))));
+                    surface.get("max_angle").getAsDouble(), link(surface.get("command")),
+                    surface.get("ground_contact") instanceof JsonPrimitive ground && !ground.getAsBoolean()));
         }
         return List.copyOf(surfaces);
     }
@@ -144,6 +156,12 @@ public final class MovingSurfaces {
                 continue;
             }
             String path = "$.moving_surfaces[" + i + "]";
+            // ADR-217 D5 : retirer le contact du sol de ces colliders ne tient que si des chenilles le tiennent à leur place.
+            if (surface.get("ground_contact") instanceof JsonPrimitive ground && !ground.getAsBoolean()
+                    && !(root.get("vehicle") instanceof JsonObject vehicle && vehicle.get("tracks") != null)) {
+                fault.accept(path + ".ground_contact", "ground_contact: false sans chenilles (vehicle.tracks) : rien ne"
+                        + " tiendrait la machine au sol");
+            }
             if (surface.get("velocity") instanceof JsonArray velocity) {
                 double sum = 0.0;
                 for (JsonElement value : velocity) {
@@ -266,7 +284,7 @@ public final class MovingSurfaces {
                 out.putFloat(value);
             }
             out.putFloat((float) surface.maxAngle());
-            out.putInt(0);
+            out.putInt(surface.groundFree() ? FLAG_GROUND_FREE : 0);
         }
     }
 }

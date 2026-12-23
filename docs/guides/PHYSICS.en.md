@@ -386,6 +386,11 @@ A treadmill, a conveyor or an escalator **drives** what touches it without movin
   under it, momentum kept. A wheeled vehicle is driven: its tyres read the surface speed under each wheel.
 - A command that changes **wakes** what touches the surface: a crate asleep on a stopped belt starts again when the belt
   is switched on. At command 0 nothing is driven, and friction stops what was rolling.
+- **`"ground_contact": false`** (boolean, true by default; `vehicle.tracks` required): the surface's colliders **do not
+  touch the ground**. The contact hook removes, from a pair whose other collider is the world's, the points whose outward
+  normal is within 60° of the body's down: the collider's underside goes through the ground; its top, its flanks and what
+  rests on it stay solid. That is a track's band: the ground holds it by the road wheels' rays, not by its collider (see
+  "A track band that carries").
 - The `surface.<name>.speed` (blocks/s, signed by the command) and `surface.<name>.travel` (blocks travelled, counted
   every tick on the command) **sources** scroll a band or steps. The server announces the command to players; the driver
   applies the same one in their predicted world, on their vehicle, its ensemble and the belts they see as proxies.
@@ -406,6 +411,26 @@ A treadmill, a conveyor or an escalator **drives** what touches it without movin
 - **A single-body `static` belt only carries above its central block**: a static assembly with one body has no reported
   extent and keeps the one-block provisional box (ADR-120). Lay the conveyor as a `rigid_object` on the ground, or give
   it a second body, until this defect is lifted.
+
+### A track band that carries
+
+A track draws its band (`vehicle.tracks[].band`, [Vehicle](addons/vehicule.en.md#tracks)); for what **rests** on it — an
+item, a mob, a player on the track of a moving machine — to move with it, also declare the band as a moving surface driven
+by its track's speed:
+
+```json
+"moving_surfaces": [ { "name": "band_l", "node": "band_l_collider", "velocity": [0, 0, -40], "max_angle": 0.6,
+                       "ground_contact": false, "command": { "source": "track.left.speed", "scale": 0.025 } } ]
+```
+
+- `velocity` is 40 blocks/s, the maximum, and the command is the band's speed divided by 40 (`scale` 0.025): the surface
+  goes as fast as the band, up to 40 blocks/s (the command is clamped to [−1; 1]). The top of a track moves in the
+  direction of travel: `[0, 0, −40]` for a machine whose front is −Z.
+- `node` carries a collider that covers the length of the band's top (a box). `ground_contact: false`: that collider
+  does not hold the machine on the ground, the road wheels' rays do; without it, the machine would rest on its box.
+- `max_angle`: only faces close to horizontal carry; 0.6 rad (34°) keeps the band's top.
+- Not done: the lower strand and the band's contact with the ground (the ground is held by the rays) are not moving
+  surfaces; a track with no band collider carries nothing, the rest unchanged.
 
 ### Three shipped examples: excavator, Ferris wheel, conveyor
 
@@ -428,10 +453,31 @@ What to take from them:
   goes no further than the arm.
 - **A conveyor is a `rigid_object`**, not a `static`: a static single-body assembly has no reported footprint (see
   above).
-- Scrolling a belt texture belongs to the rendering work; the example conveyor turns its drums.
+- A belt texture scrolls through the `texture_u` and `texture_v` channels of a track (RENDERING); the example conveyor turns its drums.
+- Two tracked machines complete these examples (next section).
 - The three examples are checked by T-975: the declarations (JUnit, `ExampleDefinitionsTest`) and, in game, the driver
   who leads the arm, the operator who starts and stops the wheel with a passenger, the item that follows the belt and
   stops at the button (`ExemplesCommandesGameTests`).
+
+### Two tracked examples: a turret excavator and a dumper
+
+[ADR-217](../decisions/ADR-217.md), T-993 to T-995. Written by `tools/assets/exemple_chenilles.py` (a standard-library
+GLB writer, no Blender: a hand-drawn 16 × 64 pixel band texture, a band mesh unfolded over whole turns, return rollers),
+under `content/examples/axion/`.
+
+| Example | What it shows | How to drive it |
+|---|---|---|
+| `axion:example/crawler_excavator` | **A tracked machine with a turret, arm and bucket**: two tracks (scrolling band, four road wheels, return rollers) driven by the engine, a turret that turns (`azimut`), boom, stick and bucket driven by `progressive` seat axes, and a bucket that fills (`loads[godet]`, 1,200 kg, driven by `var.remplissage`): loaded, it presses the suspension down and shifts the attitude. Each band is a moving surface with no ground contact, driven by `track.<name>.speed`. | the driver's throttle, brake and steering; `G` / `H`: turret, `J` / `K`: boom, `Y` / `U`: stick, `B` / `N`: bucket; the fill is on commands 9 and 10, with no default key (bind it in the game's controls) |
+| `axion:example/crawler_dumper` | **A tracked dumper**: a bed that tips (`bascule`) and loads (`loads[benne]`, 3,000 kg, `chargement`), two tracks of the same make. | throttle, brake and steering; `G` / `H`: tipping, `J` / `K`: loading |
+
+- The seat axes are `progressive`: one key raises the variable, another lowers it, and it stays where you leave it.
+- A load sits on a node (`loads`, [ADR-217](../decisions/ADR-217.md) D7): its mass is added to the body that carries it and
+  moves its centre of mass; `load.<name>.mass` reports it.
+- The band texture's scrolling comes from `band.repeat`; the band length between two identical patterns is measured on
+  the model. Links drawn one by one are not done.
+- Checked by T-995 (JUnit: the definitions declare themselves, each track names its band, its return rollers and its
+  surface) and, in game, by T-993 (the excavator drives, its loaded bucket presses it down, an item resting on its track
+  moves with the band) and T-994 (the bed loads and tips), `ExemplesChenillesGameTests`.
 
 ### Scale of a definition
 

@@ -370,6 +370,11 @@ conducteur le prédit, les passagers reçoivent les lectures.
   est rangée dans un atlas et ne défile pas.
 - `return_rollers` (un à huit) tournent avec la bande, comme le barbotin.
 - Les maillons dessinés un par un le long du tracé ne sont pas faits : la bande est une texture qui défile.
+- **Ce qui est posé sur la bande la suit** si tu déclares la bande comme **surface mobile sans contact au sol**
+  (`moving_surfaces[]` avec `ground_contact: false`, menée par `track.<nom>.speed` ; recette et limites dans
+  [Physique](../PHYSICS.md#une-bande-de-chenille-qui-porte)). Deux engins complets s'en servent : `axion:example/crawler_excavator`
+  et `axion:example/crawler_dumper`, avec leur texture de bande, leurs rouleaux de retour et leur charge
+  ([Physique](../PHYSICS.md#deux-exemples-chenillés-une-pelleteuse-à-tourelle-un-tombereau)).
 
 ## 4. Le moteur, la boîte, le différentiel
 

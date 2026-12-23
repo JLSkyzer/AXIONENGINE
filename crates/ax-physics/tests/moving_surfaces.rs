@@ -1,7 +1,8 @@
 //! T-968 : les surfaces mobiles au banc de physique (CAP-78, ADR-216 D5, D6) — une caisse suit un tapis fixe dans le
 //! sens de sa vitesse et à sa vitesse, le dessous et les flancs n'entraînent rien, un convoyeur libre et léger recule,
 //! un véhicule à roues est entraîné, une commande qui change réveille une caisse endormie, la commande 0 ne fait rien,
-//! le bloc d'état porte la commande ; et le coût du crochet, mesuré.
+//! le bloc d'état porte la commande ; et le coût du crochet, mesuré. T-992 : un collider `ground_free` (ADR-217 D5) ne
+//! tient pas son corps au sol, mais heurte un flanc et porte ce qu'on pose dessus.
 
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::geometry::WorldTransform;
@@ -74,6 +75,7 @@ fn surface(rotation: Quat, velocity: Vec3) -> MovingSurfaceSpec {
         rotation,
         velocity,
         max_angle: ANGLE,
+        ground_free: false,
     }
 }
 
@@ -658,4 +660,119 @@ fn t968_cout_du_crochet_mesure() {
     );
     assert!(vz < -1.5, "en marche, les caisses suivent : {vz}");
     assert!(vt < -1.5, "le témoin glisse : {vt}");
+}
+
+const SANS_SOL: Handle = Handle {
+    index: 5,
+    generation: 1,
+};
+
+/// La surface d'un corps dont le premier collider est `ground_free` : immobile, à la commande 1 sans effet.
+fn sans_sol() -> MovingSurfaceSpec {
+    MovingSurfaceSpec {
+        ground_free: true,
+        ..surface(Quat::IDENTITY, Vec3::ZERO)
+    }
+}
+
+/// Un sol fixe de 16 × 16 blocs à y = 0, et une caisse de 50 cm posée dessus, `ground_free` ou non, tournée de
+/// `rotation`.
+fn caisse_sur_sol(libre: bool, rotation: Quat) -> (PhysicsWorld, BodyId) {
+    let mut world = monde();
+    tapis(&mut world, BodyKind::Static, [8.0, 0.5, 8.0], 1000.0);
+    let caisse = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, 0.25, 0.0),
+            rotation,
+            &[boite([0.25; 3], 1000.0, matiere(1.0, CombineRule::Average))],
+        )
+        .expect("caisse");
+    if libre {
+        world
+            .attach_moving_surfaces(SANS_SOL, &[caisse], &[sans_sol()])
+            .expect("surface");
+    }
+    avancer(&mut world, 30);
+    (world, caisse)
+}
+
+#[test]
+fn t992_un_collider_sans_sol_traverse_le_monde_par_le_bas() {
+    let (world, caisse) = caisse_sur_sol(true, Quat::IDENTITY);
+    let y = world.pose(caisse).unwrap().translation.y;
+    assert!(
+        y < -2.0,
+        "sans contact avec le sol par le bas, la caisse tombe : {y}"
+    );
+    // Le témoin, sans le drapeau, repose.
+    let (world, caisse) = caisse_sur_sol(false, Quat::IDENTITY);
+    let y = world.pose(caisse).unwrap().translation.y;
+    assert!((y - 0.25).abs() < 0.02, "le témoin repose sur le sol : {y}");
+}
+
+#[test]
+fn t992_un_corps_retourne_est_porte_par_ses_colliders() {
+    // Le bas du corps est alors vers le haut du monde : la face qui touche le sol n'est plus « le bas », elle porte.
+    let (world, caisse) = caisse_sur_sol(true, Quat::from_rotation_x(core::f32::consts::PI));
+    let y = world.pose(caisse).unwrap().translation.y;
+    assert!(
+        (y - 0.25).abs() < 0.02,
+        "retournée, la caisse repose sur son dessus : {y}"
+    );
+}
+
+#[test]
+fn t992_un_flanc_heurte_toujours() {
+    let mut world = monde();
+    tapis(&mut world, BodyKind::Static, [8.0, 0.5, 8.0], 1000.0);
+    // Un mur fixe à x = 2, très profond : il barre aussi la chute.
+    world
+        .add_assembly(
+            BodyKind::Static,
+            Vec3::new(2.5, -2.0, 0.0),
+            Quat::IDENTITY,
+            &[boite(
+                [0.5, 6.0, 4.0],
+                1000.0,
+                matiere(0.0, CombineRule::Min),
+            )],
+        )
+        .expect("mur");
+    let caisse = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, 0.25, 0.0),
+            Quat::IDENTITY,
+            &[boite([0.25; 3], 1000.0, matiere(0.0, CombineRule::Min))],
+        )
+        .expect("caisse");
+    world
+        .attach_moving_surfaces(SANS_SOL, &[caisse], &[sans_sol()])
+        .expect("surface");
+    // 125 kg à 4 blocs/s vers +X.
+    world.apply_impulse(caisse, Vec3::new(500.0, 0.0, 0.0), Vec3::ZERO, false);
+    avancer(&mut world, 40);
+    let p = world.pose(caisse).unwrap().translation;
+    assert!(
+        p.x < 1.76 && p.x > 1.0,
+        "la caisse bute sur le flanc du mur, face à x = 2 : {p:?}"
+    );
+}
+
+#[test]
+fn t992_ce_qui_est_pose_dessus_est_porte() {
+    // La surface est fixe et sans sol : un corps dynamique posé dessus garde son contact.
+    let mut world = monde();
+    let belt = tapis(&mut world, BodyKind::Static, [8.0, 0.5, 8.0], 1000.0);
+    world
+        .attach_moving_surfaces(TAPIS, &[belt], &[sans_sol()])
+        .expect("surface");
+    let caisse = caisse(&mut world, 0.0, 0.0);
+    avancer(&mut world, 30);
+    let y = world.pose(caisse).unwrap().translation.y;
+    assert!(
+        (y - 0.25).abs() < 0.02,
+        "la caisse repose sur la bande : {y}"
+    );
 }

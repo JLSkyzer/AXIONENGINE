@@ -232,6 +232,21 @@ Deux-roues, tranches 3 et 4 d'ADR-215 (amendements A147 et A148, CAP-19) :
   gaz en virage le couchait vers l'intérieur. Les véhicules sans `vehicle.balance` ne changent pas.
 - Le film `runFilmMoto` (`FilmDeLaMoto`) et le gabarit de GameTest `axion:test/plancher_48`.
 
+Chenilles : la bande qui porte et deux exemples, tranche 5 d'ADR-217 (amendement A202, CAP-61, CAP-34, CAP-78) :
+
+- Une surface mobile déclare `ground_contact: false` : son collider ne touche plus le monde par le dessous, le sol est
+  tenu par les échantillons des galets ; la bande d'une chenille porte et entraîne ce qu'elle touche
+  (`velocity [0, 0, -40]`, commandée par `track.<nom>.speed`). `DEFN` 11 : le mot resté à zéro de l'entrée de surface
+  devient un mot de drapeaux (bit 0), sans octet de plus ; schéma 18.
+- Deux exemples livrés, vingt et un en tout : `axion:example/crawler_excavator` (pelleteuse chenillée à tourelle, flèche,
+  balancier et godet, charge au godet) et `axion:example/crawler_dumper` (tombereau chenillé, benne qui bascule et se
+  charge), générés par `tools/assets/exemple_chenilles.py`.
+- Coût des chenilles mesuré, sur machine partagée : 0,0086 à 0,0195 ms par engin et par pas à plein gaz (T-996).
+- Essayé à deux processus sur le tombereau (relais à 60 ms) : la réconciliation tient (T-416), la réponse immédiate à
+  l'appui (T-415) échoue deux fois, non résolu (ADR-217, clôture).
+- Pas encore : les maillons le long du tracé et leurs niveaux de détail, `idler.travel`, un diagnostic des chenilles
+  (`/axion wheels`, overlay).
+
 Chenilles : la bande dessinée qui défile, tranche 4 d'ADR-217 en partie (amendement A201, CAP-61) :
 
 - Une chenille déclare, au schéma 18, `band { node, repeat, axis?, reverse? }` et `return_rollers` : la texture de la bande

@@ -115,10 +115,11 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les vingt-trois definitions de démonstration (R-1790). */
+    /** Les vingt-cinq definitions de démonstration (R-1790). */
     private static final List<String> EXEMPLES = List.of("balloon", "barrier", "biped", "buggy", "canoe", "coaster_module",
-            "control_post", "conveyor", "crate", "excavator", "ferris_wheel", "flag", "gearbox", "jet_sled", "mine_cart", "moto",
-            "plane", "quadruped", "rail_car", "rail_locomotive", "raft", "submarine", "winch_rope");
+            "control_post", "conveyor", "crate", "crawler_dumper", "crawler_excavator", "excavator", "ferris_wheel", "flag",
+            "gearbox", "jet_sled", "mine_cart", "moto", "plane", "quadruped", "rail_car", "rail_locomotive", "raft",
+            "submarine", "winch_rope");
 
     @Test
     @DisplayName("ADR-160 D7, Présentation : chaque libellé d'un exemple est une clé, traduite en français et en anglais")
@@ -456,6 +457,70 @@ class ExampleDefinitionsTest {
             assertEquals(joint.getAsJsonArray("limits").get(1).getAsDouble(),
                     variables.getAsJsonObject(nom).get("max").getAsDouble(), nom + " : borne haute");
         }
+    }
+
+    /**
+     * Ce que les deux engins chenillés démontrent (ADR-217) : des chenilles à bande défilante et rouleaux de retour, une
+     * charge portée par un node, la bande en surface mobile commandée par la vitesse de sa chenille, sans contact de sol.
+     */
+    private void verifieChenilles(String nom, String charge) throws IOException, DefinitionException {
+        verifie(nom, AssemblyKind.VEHICLE);
+        JsonObject racine = JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/" + nom + ".json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        com.google.gson.JsonArray chenilles = racine.getAsJsonObject("vehicle").getAsJsonObject("tracks")
+                .getAsJsonArray("list");
+        assertEquals(2, chenilles.size());
+        Set<String> noms = noms(embarquee("axion/models/example/" + nom + ".glb")).nodes();
+        Set<String> vitesses = new java.util.HashSet<>();
+        for (JsonElement element : chenilles) {
+            JsonObject chenille = element.getAsJsonObject();
+            JsonObject bande = chenille.getAsJsonObject("band");
+            assertTrue(noms.contains(bande.get("node").getAsString()), nom + " : le node de la bande");
+            assertTrue(bande.get("repeat").getAsDouble() > 0.1 && bande.get("repeat").getAsDouble() < 1.0,
+                    nom + " : un tour de texture de moins d'un mètre de bande");
+            assertTrue(chenille.getAsJsonArray("return_rollers").size() >= 1, nom + " : des rouleaux de retour");
+            vitesses.add("track." + chenille.get("name").getAsString() + ".speed");
+        }
+        // La bande de chaque chenille entraîne ce qui la touche, à la vitesse de sa chenille, sans tenir le sol.
+        com.google.gson.JsonArray surfaces = racine.getAsJsonArray("moving_surfaces");
+        assertEquals(2, surfaces.size());
+        for (JsonElement element : surfaces) {
+            JsonObject surface = element.getAsJsonObject();
+            assertTrue(vitesses.remove(surface.getAsJsonObject("command").get("source").getAsString()),
+                    nom + " : la commande d'une surface est la vitesse d'une chenille");
+            assertEquals(false, surface.get("ground_contact").getAsBoolean());
+            assertTrue(noms.contains(surface.get("node").getAsString()), nom + " : le node de la surface");
+        }
+        assertTrue(vitesses.isEmpty(), nom + " : chaque chenille a sa surface");
+        // La charge est portée par un node du modèle et commandée par une variable que mène un axe du siège.
+        JsonObject load = racine.getAsJsonArray("loads").get(0).getAsJsonObject();
+        assertEquals(charge, load.get("name").getAsString());
+        assertTrue(noms.contains(load.get("node").getAsString()));
+        String variable = load.getAsJsonObject("command").get("source").getAsString().substring("var.".length());
+        boolean mene = false;
+        for (JsonElement axe : racine.getAsJsonArray("seats").get(0).getAsJsonObject().getAsJsonArray("axes")) {
+            mene |= variable.equals(axe.getAsJsonObject().get("variable").getAsString());
+        }
+        assertTrue(mene, nom + " : un axe du siège mène la variable de la charge");
+    }
+
+    @Test
+    @DisplayName("T-995 : axion:example/crawler_excavator — chenilles, tourelle, flèche, balancier et godet qui porte une"
+            + " charge")
+    void t995PelleteuseChenillee() throws IOException, DefinitionException {
+        verifieChenilles("crawler_excavator", "godet");
+        JsonObject racine = JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/crawler_excavator.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(4, racine.getAsJsonArray("joints").size(), "azimut, flèche, balancier, godet");
+    }
+
+    @Test
+    @DisplayName("T-995 : axion:example/crawler_dumper — une benne chenillée qui bascule et porte sa charge")
+    void t995BenneChenillee() throws IOException, DefinitionException {
+        verifieChenilles("crawler_dumper", "benne");
+        JsonObject racine = JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/crawler_dumper.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(1, racine.getAsJsonArray("joints").size(), "la charnière de la benne");
     }
 
     @Test

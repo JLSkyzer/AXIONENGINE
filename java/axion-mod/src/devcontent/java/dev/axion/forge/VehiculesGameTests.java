@@ -388,10 +388,10 @@ public final class VehiculesGameTests {
                     // des contrôleurs mène les barbotins.
                     engin.drive(new dev.axion.api.vehicle.DriverInput(0, 0, 0, 0, 0, 1));
                 })
-                .thenIdle(80)
+                // Dès qu'il a avancé d'un mètre, avant d'atteindre le bord de la dalle (16 blocs) : un engin tombé n'a plus de charge.
+                .thenWaitUntil(() -> helper.assertTrue(engin.position().distanceTo(depart[0]) > 1.0,
+                        "le couple des contrôleurs le fait avancer, sans gaz : " + engin.position().distanceTo(depart[0])))
                 .thenExecute(() -> {
-                    double avance = engin.position().distanceTo(depart[0]);
-                    helper.assertTrue(avance > 1.0, "le couple des contrôleurs le fait avancer, sans gaz : " + avance);
                     java.util.List<dev.axion.api.vehicle.TrackView> chenilles =
                             ForgeAxionApi.view(engin).vehicle().orElseThrow().state().tracks();
                     for (dev.axion.api.vehicle.TrackView chenille : chenilles) {
