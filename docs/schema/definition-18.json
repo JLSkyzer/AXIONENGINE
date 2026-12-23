@@ -2877,6 +2877,43 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1000
+              },
+              "gimbal": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "string",
+                    "enum": [
+                      "steer",
+                      "yaw",
+                      "pitch",
+                      "roll"
+                    ]
+                  },
+                  "axis": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "gain": {
+                    "type": "number",
+                    "minimum": -1,
+                    "maximum": 1
+                  },
+                  "max_angle": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1.5707963267948966
+                  }
+                },
+                "required": [
+                  "input",
+                  "max_angle"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [

@@ -126,6 +126,11 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- La poussée d'un propulseur s'incline selon une entrée du conducteur, sans second corps (ADR-213 tranche 6, amendement
+  A247, CAP-119) : `propulsion.thrusters[].gimbal` (`input`, `axis`, `gain`, `max_angle`, schéma 18), commande native
+  `SET_GIMBALS` (opcode 97, ABI 68), poussée tournée à chaque sous-pas. Une tuyère de jet, un hors-bord ou un hydrojet
+  s'oriente ainsi ; le canot d'exemple n'a plus de propulseur de lacet et vire par son hélice, dont la vue tourne avec
+  la direction.
 - Le sous-marin d'exemple (`axion:example/submarine`) plonge et vire par des surfaces portantes dans l'eau : deux barres de
   plongée à l'avant que le tangage braque, un gouvernail vertical à la poupe que la direction braque, trois pistes qui
   les tournent. La loi à incidence d'ADR-214 lisait déjà le fluide qui couvre la surface ; quatre essais natifs jugent

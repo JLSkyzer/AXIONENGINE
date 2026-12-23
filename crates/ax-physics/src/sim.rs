@@ -3347,6 +3347,22 @@ impl SimDriver {
             .set_propellers(handle, propellers)
     }
 
+    /// Applique `SET_GIMBALS` (ADR-213 D5, A247) : la poussée vectorielle de chaque propulseur d'un véhicule ; voir
+    /// [`crate::PhysicsWorld::set_gimbals`]. `None` pour une assembly inconnue ou qui n'est pas un véhicule ; sinon le
+    /// nombre de refus.
+    pub fn apply_set_gimbals(
+        &mut self,
+        handle: Handle,
+        gimbals: &[(u16, ax_vehicle::thruster::Gimbal)],
+    ) -> Option<u32> {
+        let (dimension, _) = self.routes.get(&handle_key(handle))?;
+        let dimension = *dimension;
+        self.dimensions
+            .get_mut(&dimension)?
+            .world
+            .set_gimbals(handle, gimbals)
+    }
+
     /// Applique `SET_WATER` (ADR-213 D2) : les flotteurs, la traînée et l'amortissement dans l'eau d'une assembly. Chaque
     /// flotteur va au corps de son rang ([`ax_model::dm::commands::ROOT_BODY`] et 0 pour le corps racine) ; un corps
     /// qu'aucun ne nomme garde ses octants. La traînée déclarée se partage entre les corps selon le volume de leurs

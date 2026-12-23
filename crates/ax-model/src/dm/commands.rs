@@ -153,6 +153,9 @@ pub mod opcode {
     /// Ce que les propulseurs d'un véhicule ont d'une hélice : milieu, diamètre, avance, couple de réaction, inertie
     /// ([`super::SetPropellers`], puis `count` [`super::PropellerEntry`]). ADR-213 D4, CAP-17.
     pub const SET_PROPELLERS: u32 = 56;
+    /// La poussée vectorielle de chaque propulseur orientable d'un véhicule : l'entrée qui le braque, son axe de rotation,
+    /// son gain et son angle maximal ([`super::SetGimbals`], puis `count` [`super::GimbalEntry`]). ADR-213 D5, A247.
+    pub const SET_GIMBALS: u32 = 97;
     /// La commande et les facteurs d'instance de chaque surface à incidence d'un véhicule ([`super::SetSurfaces`], puis
     /// `count` fois trois `f32`). ADR-214 D4, CAP-17, CAP-96.
     pub const SET_SURFACES: u32 = 59;
@@ -453,6 +456,50 @@ pub struct SetPropellers {
 impl SetPropellers {
     /// Taille de l'en-tête sur la frontière, en octets.
     pub const BYTES: usize = 12;
+}
+
+/// En-tête de `SET_GIMBALS` (ADR-213 D5, A247) : 12 octets, puis `count` [`GimbalEntry`].
+///
+/// La liste remplace la précédente : un propulseur qu'elle ne nomme pas garde son axe. Java ne l'envoie qu'à la création
+/// d'un corps et quand elle change. `count` ne dépasse pas [`super::vehicle::MAX_THRUSTERS`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetGimbals {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Nombre d'entrées qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro.
+    pub reserved: u16,
+}
+
+impl SetGimbals {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+}
+
+/// La poussée vectorielle d'un propulseur (ADR-213 D5, A247) : 24 octets, alignement 4. Le natif refuse un rang hors des
+/// propulseurs, une entrée inconnue, un axe nul, une valeur non finie ou hors de ses bornes, et compte le refus (R-1110).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GimbalEntry {
+    /// Le rang du propulseur dans `propulsion.thrusters` de la definition.
+    pub thruster: u16,
+    /// L'entrée qui le braque : 0 aucune, 1 direction, 2 lacet, 3 tangage, 4 roulis.
+    pub input: u8,
+    /// Réservé, à zéro.
+    pub reserved: u8,
+    /// L'axe de rotation de sa poussée, dans le repère du corps qui le porte.
+    pub axis: [f32; 3],
+    /// Le gain signé de l'entrée, dans [−1 ; 1].
+    pub gain: f32,
+    /// L'angle à pleine entrée, en rad, dans [0 ; π/2].
+    pub max_angle: f32,
+}
+
+impl GimbalEntry {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 24;
 }
 
 /// L'hélice d'un propulseur (ADR-213 D4) : 20 octets, alignement 4. Le natif refuse un rang hors des propulseurs, un
@@ -2685,6 +2732,20 @@ mod tests {
         assert_eq!(offset_of!(PropellerEntry, advance_speed), 8);
         assert_eq!(offset_of!(PropellerEntry, reaction_torque), 12);
         assert_eq!(offset_of!(PropellerEntry, inertia), 16);
+    }
+
+    #[test]
+    fn dm_poussee_vectorielle_disposition_figee() {
+        // ADR-213 D5 : SET_GIMBALS, en-tête de 12 octets puis des entrées de 24.
+        assert_eq!(opcode::SET_GIMBALS, 97);
+        assert_eq!(size_of::<SetGimbals>(), SetGimbals::BYTES);
+        assert_eq!(offset_of!(SetGimbals, count), 8);
+        assert_eq!(size_of::<GimbalEntry>(), GimbalEntry::BYTES);
+        assert_eq!(align_of::<GimbalEntry>(), 4);
+        assert_eq!(offset_of!(GimbalEntry, input), 2);
+        assert_eq!(offset_of!(GimbalEntry, axis), 4);
+        assert_eq!(offset_of!(GimbalEntry, gain), 16);
+        assert_eq!(offset_of!(GimbalEntry, max_angle), 20);
     }
 
     #[test]

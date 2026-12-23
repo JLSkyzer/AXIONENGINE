@@ -177,6 +177,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     private final dev.axion.physics.LoadSync loadsSent = new dev.axion.physics.LoadSync();
     private final dev.axion.physics.WaterSync waterSent = new dev.axion.physics.WaterSync();
     private final dev.axion.physics.PropellerSync propellersSent = new dev.axion.physics.PropellerSync();
+    private final dev.axion.physics.GimbalSync gimbalsSent = new dev.axion.physics.GimbalSync();
     private final Set<String> loadSourcesIgnored = new HashSet<>();
 
     /**
@@ -674,6 +675,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             loadsSent.forget(cmd.index());
             waterSent.forget(cmd.index());
             propellersSent.forget(cmd.index());
+            gimbalsSent.forget(cmd.index());
             movingSurfacesSent.forget(cmd.index());
             legCommandsSent.forget(cmd.index());
             railsSent.remove(cmd.index());
@@ -982,6 +984,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             }
             // ADR-213 D4 : l'hélice des propulseurs, à la création du corps.
             propellersSent.encode(Map.of(index, assembly.propellers()), GENERATION, stream);
+            // ADR-213 D5 : la poussée vectorielle des propulseurs, de même.
+            gimbalsSent.encode(Map.of(index, assembly.gimbals()), GENERATION, stream);
         });
     }
 

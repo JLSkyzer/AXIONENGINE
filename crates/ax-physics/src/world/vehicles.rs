@@ -28,7 +28,7 @@ use ax_vehicle::engine::EngineState;
 use ax_vehicle::motor::Motors;
 use ax_vehicle::powertrain::{self, DriveCommand, WheelDrive};
 use ax_vehicle::steering::{self, Geometry, Steering};
-use ax_vehicle::thruster::{self, Propeller, Shaft};
+use ax_vehicle::thruster::{self, Gimbal, Propeller, Shaft};
 use ax_vehicle::transmission::Gearbox;
 use ax_vehicle::tuning::Tuning;
 use ax_vehicle::{brakes, differential, engine, suspension, tire};
@@ -235,6 +235,8 @@ pub(super) struct Vehicle {
     shaft: Shaft,
     /// Ce que chaque propulseur a d'une hélice (ADR-213 D4, `SET_PROPELLERS`) ; le défaut : ADR-204 à l'identique.
     propellers: [Propeller; MAX_THRUSTERS],
+    /// La poussée vectorielle de chaque propulseur (ADR-213 D5, A247, `SET_GIMBALS`) ; le défaut : l'axe ne bouge pas.
+    gimbals: [Gimbal; MAX_THRUSTERS],
     /// La poussée de chaque propulseur au dernier sous-pas, en newtons, signée.
     thrust: [f32; MAX_THRUSTERS],
     /// L'état de l'équilibre (ADR-215 D5) ; sans effet sans `balance` déclaré.
@@ -625,6 +627,7 @@ impl PhysicsWorld {
             thruster_levels: [0.0; MAX_THRUSTERS],
             shaft: Shaft::default(),
             propellers: [Propeller::default(); MAX_THRUSTERS],
+            gimbals: [Gimbal::default(); MAX_THRUSTERS],
             thrust: [0.0; MAX_THRUSTERS],
             balance: BalanceState::default(),
             lean_target: 0.0,
@@ -686,6 +689,34 @@ impl PhysicsWorld {
         };
         if vehicle.propellers != posed {
             vehicle.propellers = posed;
+            let woken = vehicle.bodies.clone();
+            self.wake_vehicle_bodies(&woken);
+        }
+        Some(refused)
+    }
+
+    /// Pose la poussée vectorielle de chaque propulseur d'un véhicule (ADR-213 D5, A247, `SET_GIMBALS`) : l'entrée qui
+    /// le braque, l'axe autour duquel sa poussée tourne, le gain et l'angle maximal. La liste remplace la précédente :
+    /// un propulseur qu'elle ne nomme pas garde son axe. Une entrée à rang inconnu ou que [`Gimbal::is_valid`] refuse
+    /// est ignorée et comptée. `None` si l'assembly n'est pas un véhicule ; sinon le nombre de refus.
+    pub fn set_gimbals(&mut self, assembly: Handle, gimbals: &[(u16, Gimbal)]) -> Option<u32> {
+        let vehicle = self
+            .vehicles
+            .iter_mut()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
+        let count = vehicle.desc.thrusters.len();
+        let mut posed = [Gimbal::default(); MAX_THRUSTERS];
+        let mut refused = 0;
+        for (rank, gimbal) in gimbals {
+            let rank = usize::from(*rank);
+            if rank < count && gimbal.is_valid() {
+                posed[rank] = *gimbal;
+            } else {
+                refused += 1;
+            }
+        }
+        if vehicle.gimbals != posed {
+            vehicle.gimbals = posed;
             let woken = vehicle.bodies.clone();
             self.wake_vehicle_bodies(&woken);
         }
@@ -2097,7 +2128,14 @@ impl PhysicsWorld {
                     dt,
                 )
             };
-            let (carrier, point, axis) = vehicle.thruster_mounts[rank];
+            let (carrier, point, mut axis) = vehicle.thruster_mounts[rank];
+            // ADR-213 D5 : la poussée vectorielle, lue sur l'entrée du véhicule ; l'axe tourne autour de celui du braquage.
+            let gimbal = vehicle.gimbals[rank];
+            let deflection = gimbal.angle(&vehicle.input);
+            if deflection != 0.0 {
+                axis =
+                    Quat::from_axis_angle(Vec3::from(gimbal.axis).normalize(), deflection) * axis;
+            }
             let propeller = vehicle.propellers[rank];
             if propeller != Propeller::default() && vehicle.thrust[rank] != 0.0 {
                 // ADR-213 D4 : la part du milieu (déjà dans le pas d'un propulseur d'arbre), puis la perte à l'avance du

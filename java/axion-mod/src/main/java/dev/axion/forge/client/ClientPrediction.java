@@ -125,6 +125,7 @@ public final class ClientPrediction {
     private static final dev.axion.physics.LoadSync loads = new dev.axion.physics.LoadSync();
     private static final dev.axion.physics.WaterSync water = new dev.axion.physics.WaterSync();
     private static final dev.axion.physics.PropellerSync propellers = new dev.axion.physics.PropellerSync();
+    private static final dev.axion.physics.GimbalSync gimbals = new dev.axion.physics.GimbalSync();
     /** Les commandes des surfaces mobiles que le monde prédit a reçues, par handle (ADR-216 D6). */
     private static final dev.axion.physics.SurfaceSync surfaceCommands = new dev.axion.physics.SurfaceSync();
     /** La commande des pattes que le monde prédit a reçue de chaque marcheur (ADR-219 D9). */
@@ -603,6 +604,7 @@ public final class ClientPrediction {
                 loads.forget(id);
                 water.forget(id);
                 propellers.forget(id);
+                gimbals.forget(id);
                 motors.forget(id);
                 surfaceCommands.forget(id);
                 legCommands.forget(id);
@@ -629,6 +631,7 @@ public final class ClientPrediction {
         loads.forget(world.handle());
         water.forget(world.handle());
         propellers.forget(world.handle());
+        gimbals.forget(world.handle());
         motors.forget(world.handle());
         surfaceCommands.forget(world.handle());
         legCommands.forget(world.handle());
@@ -986,6 +989,7 @@ public final class ClientPrediction {
                 loads.forget(gone);
                 water.forget(gone);
                 propellers.forget(gone);
+                gimbals.forget(gone);
                 motors.forget(gone);
                 surfaceCommands.forget(gone);
                 legCommands.forget(gone);
@@ -1157,6 +1161,7 @@ public final class ClientPrediction {
         loads.clear();
         water.clear();
         propellers.clear();
+        gimbals.clear();
         motors.clear();
         surfaceCommands.clear();
         legCommands.clear();
@@ -1620,6 +1625,11 @@ public final class ClientPrediction {
         blades.put(world.handle(), vehicle.propellers());
         members.forEach((id, member) -> blades.put(id, member.entity().propellers()));
         propellers.encode(blades, PredictedWorld.GENERATION, out);
+        // ADR-213 D5 : la poussée vectorielle de ces mêmes propulseurs.
+        java.util.Map<Integer, List<dev.axion.definition.Gimbals.Gimbal>> vectored = new java.util.TreeMap<>();
+        vectored.put(world.handle(), vehicle.gimbals());
+        members.forEach((id, member) -> vectored.put(id, member.entity().gimbals()));
+        gimbals.encode(vectored, PredictedWorld.GENERATION, out);
         // ADR-216 D6 : les surfaces mobiles du véhicule et de chaque membre de son ensemble tournent à la commande que le
         // serveur a annoncée ; celles des proxies, par ClientProxies.
         surfaceCommands.send(out, world.handle(), PredictedWorld.GENERATION, vehicle.announcedSurfaceCommands());

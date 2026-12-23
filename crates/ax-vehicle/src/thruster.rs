@@ -63,6 +63,87 @@ pub mod propeller_medium {
     pub const LAST: u8 = AIR;
 }
 
+/// Ce qui braque la poussée d'un propulseur orientable (ADR-213 D5, A247), champ `input` de [`Gimbal`].
+pub mod gimbal_input {
+    /// Aucune : la poussée garde son axe. Le défaut.
+    pub const NONE: u8 = 0;
+    /// La direction de l'entrée du véhicule (`steer`, positive à droite), fois le gain.
+    pub const STEER: u8 = 1;
+    /// Le lacet de l'entrée (ADR-208 D3), fois le gain.
+    pub const YAW: u8 = 2;
+    /// Le tangage de l'entrée, fois le gain.
+    pub const PITCH: u8 = 3;
+    /// Le roulis de l'entrée, fois le gain.
+    pub const ROLL: u8 = 4;
+    /// La dernière valeur connue.
+    pub const LAST: u8 = ROLL;
+}
+
+/// La poussée vectorielle d'un propulseur (ADR-213 D5, A247) : sa poussée tourne autour de `axis`, dans le
+/// repère du corps qui le porte, d'un angle `gain · entrée · max_angle` — la tuyère d'une moto à eau, le moteur hors-bord
+/// d'un canot, la tuyère d'un sous-marin, sans second corps à articuler. L'angle se lit sur l'entrée du véhicule à chaque
+/// sous-pas : il ne garde aucun état, donc aucun bloc d'état et aucune prédiction de plus.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gimbal {
+    /// Voir [`gimbal_input`].
+    pub input: u8,
+    /// L'axe de rotation, dans le repère du corps qui porte le propulseur ; de norme au moins [`Gimbal::MIN_AXIS`].
+    pub axis: [f32; 3],
+    /// Le gain signé de l'entrée, dans [−1 ; 1].
+    pub gain: f32,
+    /// L'angle à pleine entrée, en rad, dans [0 ; π/2].
+    pub max_angle: f32,
+}
+
+impl Default for Gimbal {
+    fn default() -> Self {
+        Self {
+            input: gimbal_input::NONE,
+            axis: [0.0, 1.0, 0.0],
+            gain: 0.0,
+            max_angle: 0.0,
+        }
+    }
+}
+
+impl Gimbal {
+    /// La plus petite norme d'axe admise.
+    pub const MIN_AXIS: f32 = 1.0e-3;
+
+    /// Vrai pour un braquage que le natif accepte (R-1110) : entrée connue, valeurs finies, axe non nul, gain dans
+    /// [−1 ; 1], angle dans [0 ; π/2].
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        let norm = self.axis.iter().map(|v| v * v).sum::<f32>();
+        self.input <= gimbal_input::LAST
+            && self.axis.iter().all(|v| v.is_finite())
+            && norm.is_finite()
+            && norm >= Self::MIN_AXIS * Self::MIN_AXIS
+            && self.gain.is_finite()
+            && (-1.0..=1.0).contains(&self.gain)
+            && self.max_angle.is_finite()
+            && (0.0..=std::f32::consts::FRAC_PI_2).contains(&self.max_angle)
+    }
+
+    /// L'angle de la poussée pour cette entrée, en rad, signé : `gain · entrée · max_angle`, l'entrée bornée à [−1 ; 1] ;
+    /// zéro sans entrée liée ou pour une entrée non finie.
+    #[must_use]
+    pub fn angle(&self, input: &VehicleInput) -> f32 {
+        let raw = match self.input {
+            gimbal_input::STEER => input.steer,
+            gimbal_input::YAW => input.yaw,
+            gimbal_input::PITCH => input.pitch,
+            gimbal_input::ROLL => input.roll,
+            _ => return 0.0,
+        };
+        if raw.is_finite() {
+            raw.clamp(-1.0, 1.0) * self.gain * self.max_angle
+        } else {
+            0.0
+        }
+    }
+}
+
 /// La masse volumique de référence d'une hélice à l'eau, en kg/m³ : celle où elle donne `max_thrust` (ADR-213 D4).
 pub const REFERENCE_WATER_DENSITY: f32 = 1000.0;
 

@@ -243,8 +243,32 @@ pitch there, from 0 to 1.
 | `reaction_torque` | the torque the propeller gives back to the body around its axis at full thrust, in N·m, signed by its direction of rotation |
 | `inertia` | the shaft inertia, in kg·m², for a shaft thruster with no driven wheel: declared inertias add up and replace the 0.5 kg·m² |
 
-A water jet or a bow thruster is a `direct` thruster in water. The example canoe `axion:example/canoe` has a propeller
-under its hull and a yaw thruster, both in water: placed on dry land at full throttle, it does not move.
+A water jet or a bow thruster is a `direct` thruster in water. The example canoe `axion:example/canoe` has a tilting
+propeller under its hull, in water: placed on dry land at full throttle, it does not move.
+
+**A thrust that steers** (schema 18, ADR-213 slice 6). An outboard, a jet nozzle, a water jet: a thruster can tilt its
+thrust according to a driver input, with no second body or joint:
+
+```json
+{ "name": "helice", "node": "helice", "drive": "direct", "axis": [0, 0, -1], "max_thrust": 900.0,
+  "medium": "water", "diameter": 0.25,
+  "gimbal": { "input": "steer", "axis": [0, 1, 0], "gain": 1.0, "max_angle": 0.45 } }
+```
+
+| Field | Meaning |
+|---|---|
+| `input` | the driver input that tilts the thrust: `steer`, `yaw`, `pitch` or `roll` |
+| `axis` | the axis it tilts about, in the node's frame (+Y without) |
+| `gain` | from −1 to 1 (1 without): the direction |
+| `max_angle` | the tilt at full input, in radians, from 0 (excluded) to π/2 |
+
+The tilt is `input × gain × max_angle`, read by the engine at every sub-step; the thrust, its advance factor and the
+propeller's reaction torque turn with it. A stern thruster that pushes the boat forward, at positive `steer` (right): its
+thrust gains a leftward component, the stern goes that way, the bow turns right. For the engine's **view** to follow,
+make it a child node of the thruster and turn it with a track:
+`{ "node": "helice_vue", "channel": "rotation", "axis": "y", "source": "vehicle.steer", "scale": 0.45 }`. A nozzle that is
+the node of a moving part does not need `gimbal`: it follows the part, which a commanded joint turns. The
+`axion:example/canoe` example steers this way, by its tilting propeller.
 
 **An electric motor on the shaft** (schema 18, ADR-213 D4). On a vehicle without wheels that has a `shaft` thruster, an
 electric motor declared without `coupling` — coupled to the gearbox — drives the shaft, like a combustion engine; it draws

@@ -66,6 +66,9 @@ use ax_physics::{
 /// passe à 48 octets : drapeaux d'attitude et de relèvement, hauteur, force, échelle de vitesse, réserve et consommation),
 /// `SIM_OUT` schéma 19 (`LegReport` de 144 octets : phase, allure, cible et charge de chaque patte), bloc d'état natif
 /// version 13 (la commande du marcheur et le pas imposé de chaque patte : 56 octets par marcheur, 88 par patte).
+/// 68 depuis la poussée vectorielle d'un propulseur (ADR-213 D5, A247) : opcode `SET_GIMBALS` (97, en-tête de 12 octets
+/// puis 24 octets par propulseur orientable : rang, entrée, axe, gain, angle maximal) ; ni `DEFN`, ni bloc d'état, ni
+/// `SIM_OUT` n'y changent.
 /// 67 depuis les surfaces mobiles (ADR-216 D5, D6, CAP-78), réunies après l'air (66) : opcode `SET_MOVING_SURFACES`
 /// (63, en-tête de 12 octets puis une commande `f32` par surface) ; `DEFN` 11 prolongé (drapeau `MOVING_SURFACES`, bit 3 :
 /// une section de 4 + 24 octets par surface après la section chenilles, à la fin) ; bloc d'état natif 12 prolongé

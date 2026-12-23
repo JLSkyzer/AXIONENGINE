@@ -6753,6 +6753,61 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code propulsion.thrusters[].gimbal}. */
+    @Experimental
+    public static final class PropulsionThrusterGimbal {
+
+        private final Map<String, Object> values;
+
+        private PropulsionThrusterGimbal(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].gimbal.axis} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterGimbal axis(double... items) {
+            values.put("axis", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].gimbal.gain} : au moins -1 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterGimbal gain(double value) {
+            values.put("gain", value);
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].gimbal.input} : parmi {@code steer}, {@code yaw}, {@code pitch}, {@code roll}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterGimbal input(String value) {
+            values.put("input", Objects.requireNonNull(value, "input"));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].gimbal.max_angle} : plus de 0 ; au plus 1.5707963267948966.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThrusterGimbal maxAngle(double value) {
+            values.put("max_angle", value);
+            return this;
+        }
+    }
+
     /** {@code propulsion.thrusters[]}. */
     @Experimental
     public static final class PropulsionThruster {
@@ -6826,6 +6881,18 @@ public final class DefinitionBuilder {
          */
         public PropulsionThruster drive(String value) {
             values.put("drive", Objects.requireNonNull(value, "drive"));
+            return this;
+        }
+
+        /**
+         * {@code propulsion.thrusters[].gimbal}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public PropulsionThruster gimbal(Consumer<PropulsionThrusterGimbal> config) {
+            Map<String, Object> nested = object(values, "gimbal");
+            Objects.requireNonNull(config, "config").accept(new PropulsionThrusterGimbal(nested));
             return this;
         }
 

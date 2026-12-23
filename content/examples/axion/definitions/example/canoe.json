@@ -97,23 +97,17 @@
         "medium": "water",
         "diameter": 0.25,
         "advance_speed": 7.0,
-        "reaction_torque": 15.0
-      },
-      {
-        "name": "lacet",
-        "node": "lacet",
-        "drive": "direct",
-        "axis": [
-          -1,
-          0,
-          0
-        ],
-        "max_thrust": 160.0,
-        "reverse": 1.0,
-        "response": 0.3,
-        "command": "vehicle.steer",
-        "medium": "water",
-        "diameter": 0.2
+        "reaction_torque": 15.0,
+        "gimbal": {
+          "input": "steer",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "gain": 1.0,
+          "max_angle": 0.45
+        }
       }
     ]
   },
@@ -146,6 +140,15 @@
       "node": "canot",
       "action": "sit",
       "seat": "pilote"
+    }
+  ],
+  "procedural": [
+    {
+      "node": "helice_vue",
+      "channel": "rotation",
+      "axis": "y",
+      "source": "vehicle.steer",
+      "scale": 0.45
     }
   ],
   "render": {

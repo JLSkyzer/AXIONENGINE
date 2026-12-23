@@ -244,7 +244,31 @@ amphibie). `command` y est le pas, de 0 à 1.
 | `inertia` | l'inertie de l'arbre, en kg·m², pour un propulseur d'arbre sans roue motrice : les inerties déclarées s'additionnent et remplacent les 0,5 kg·m² |
 
 Un hydrojet ou un propulseur d'étrave est un propulseur `direct` à l'eau. Le canot d'exemple `axion:example/canoe` a une
-hélice sous sa coque et un propulseur de lacet, tous deux à l'eau : posé à sec, plein gaz, il ne bouge pas.
+hélice orientable sous sa coque, à l'eau : posé à sec, plein gaz, il ne bouge pas.
+
+**Une poussée qui s'oriente** (schéma 18, ADR-213 tranche 6). Un hors-bord, une tuyère de jet, un hydrojet : un propulseur
+peut incliner sa poussée selon une entrée du conducteur, sans second corps ni joint :
+
+```json
+{ "name": "helice", "node": "helice", "drive": "direct", "axis": [0, 0, -1], "max_thrust": 900.0,
+  "medium": "water", "diameter": 0.25,
+  "gimbal": { "input": "steer", "axis": [0, 1, 0], "gain": 1.0, "max_angle": 0.45 } }
+```
+
+| Champ | Sens |
+|---|---|
+| `input` | l'entrée du conducteur qui incline la poussée : `steer` (direction), `yaw`, `pitch` ou `roll` |
+| `axis` | l'axe autour duquel elle s'incline, dans le repère du node (+Y sans) |
+| `gain` | de −1 à 1 (1 sans) : le sens |
+| `max_angle` | l'inclinaison à pleine entrée, en radians, de 0 (exclu) à π/2 |
+
+L'inclinaison est `entrée × gain × max_angle`, lue par le moteur à chaque sous-pas ; la poussée, son facteur d'avance et le
+couple de réaction de l'hélice tournent avec elle. Un propulseur de poupe qui pousse le bateau vers l'avant, à `steer`
+positif (à droite) : sa poussée prend une composante vers la gauche, la poupe y va, l'étrave tourne à droite. Pour que la
+**vue** du moteur suive, mets-la en node enfant du propulseur et tourne-la d'une piste :
+`{ "node": "helice_vue", "channel": "rotation", "axis": "y", "source": "vehicle.steer", "scale": 0.45 }`. Une tuyère qui
+est le node d'une pièce mobile n'a pas besoin de `gimbal` : elle suit la pièce, qu'un joint commandé tourne.
+Le canot d'exemple `axion:example/canoe` vire ainsi, par son hélice orientable.
 
 **Un moteur électrique à l'arbre** (schéma 18, ADR-213 D4). Sur un véhicule sans roue qui a un propulseur `shaft`, un
 moteur électrique déclaré sans `coupling` — couplé à la boîte — mène l'arbre, comme un moteur à combustion ; il tire sa

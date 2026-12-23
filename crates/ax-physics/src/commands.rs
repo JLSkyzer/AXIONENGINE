@@ -23,19 +23,19 @@ use ax_model::dm::commands::{
     joint_motor_flags, leg_command_flags, leg_foot_flags, move_flags, opcode, rail_track_flags,
     set_thrusters_flags, set_water_flags, sim_mode, terrain_columns_flags, vehicle_input_flags,
     ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, Derail,
-    EntityProxyDesc, EnvZoneDesc, FloatEntry, JamJoint, JointMotorOrder, LegFootOrder, LoadEntry,
-    MoveAssembly, PlaceOnRail, PropellerEntry, RailSectionDesc, RailTrackControls, RailTrackEnd,
-    RailTrackExtra, RemoveAssembly, RemoveRailTrack, RemoveWorldTile, SetAssemblyDistanceScale,
-    SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity, SetBodyForces, SetDimensionEnv,
-    SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones, SetEnvelopes,
-    SetFrozen, SetJointMotors, SetKinematic, SetLegCommand, SetLoads, SetMovingSurfaces,
-    SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted, SetPropellers, SetRailTrack,
-    SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetSurfaces, SetTerrainColumns,
-    SetThrusters, SetTrackTorques, SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques,
-    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry,
-    MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS, MAX_LEG_FOOT_ORDERS,
-    MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_SET_TRACK_TORQUES, MAX_TERRAIN_CHUNK,
-    MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
+    EntityProxyDesc, EnvZoneDesc, FloatEntry, GimbalEntry, JamJoint, JointMotorOrder, LegFootOrder,
+    LoadEntry, MoveAssembly, PlaceOnRail, PropellerEntry, RailSectionDesc, RailTrackControls,
+    RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack, RemoveWorldTile,
+    SetAssemblyDistanceScale, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity,
+    SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock,
+    SetEnvZones, SetEnvelopes, SetFrozen, SetGimbals, SetJointMotors, SetKinematic, SetLegCommand,
+    SetLoads, SetMovingSurfaces, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted,
+    SetPropellers, SetRailTrack, SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetSurfaces,
+    SetTerrainColumns, SetThrusters, SetTrackTorques, SetVehicleInput, SetWater, SetWear, SetWet,
+    SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader,
+    TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS,
+    MAX_LEG_FOOT_ORDERS, MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_SET_TRACK_TORQUES,
+    MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -734,6 +734,40 @@ fn apply_one(
                 .collect();
             if let Some(refused) = driver.apply_set_propellers(read_handle(payload, 0), &propellers)
             {
+                outcome.sanitized += refused;
+            }
+            outcome.applied += 1;
+        }
+        // ADR-213 D5, A247 : la poussée vectorielle de chaque propulseur, jugée de nouveau au natif (R-1110).
+        opcode::SET_GIMBALS => {
+            if payload.len() < SetGimbals::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = read_u16(payload, 8);
+            if usize::from(count) > MAX_THRUSTERS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(count);
+            expect_len(payload, SetGimbals::BYTES + count * GimbalEntry::BYTES)?;
+            let gimbals: Vec<(u16, ax_vehicle::thruster::Gimbal)> = (0..count)
+                .map(|rank| {
+                    let at = SetGimbals::BYTES + rank * GimbalEntry::BYTES;
+                    (
+                        read_u16(payload, at),
+                        ax_vehicle::thruster::Gimbal {
+                            input: payload[at + 2],
+                            axis: [
+                                read_f32(payload, at + 4),
+                                read_f32(payload, at + 8),
+                                read_f32(payload, at + 12),
+                            ],
+                            gain: read_f32(payload, at + 16),
+                            max_angle: read_f32(payload, at + 20),
+                        },
+                    )
+                })
+                .collect();
+            if let Some(refused) = driver.apply_set_gimbals(read_handle(payload, 0), &gimbals) {
                 outcome.sanitized += refused;
             }
             outcome.applied += 1;

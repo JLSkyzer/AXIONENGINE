@@ -5711,3 +5711,125 @@ fn t512_un_moteur_electrique_mene_l_arbre_d_un_vehicule_sans_roue() {
         "sans moteur, il reste"
     );
 }
+
+// ADR-213 D5, A247 : la poussée vectorielle d'un propulseur, sans second corps.
+
+/// Une tuyère qui braque sa poussée autour de +Y, de `angle` rad à pleine entrée `entree`, le gain valant 1.
+fn orientable(entree: u8, angle: f32) -> ax_vehicle::thruster::Gimbal {
+    ax_vehicle::thruster::Gimbal {
+        input: entree,
+        axis: [0.0, 1.0, 0.0],
+        gain: 1.0,
+        max_angle: angle,
+    }
+}
+
+/// Le châssis sans roue, sa tuyère orientable posée, plein gaz deux secondes, la direction à `steer` : sa vitesse de
+/// lacet, sa vitesse, et la poussée que la tuyère a donnée.
+fn virer_a_la_tuyere(gimbal: Option<ax_vehicle::thruster::Gimbal>, steer: f32) -> (f32, Vec3, f32) {
+    let mut world = monde();
+    let v = poser_sans_roue(&mut world, sans_roue(vec![tuyere_franche()]), 0.02);
+    if let Some(gimbal) = gimbal {
+        assert_eq!(world.set_gimbals(ASSEMBLY, &[(0, gimbal)]), Some(0));
+    }
+    conduire(&mut world, entree(1.0, 0.0, steer));
+    avancer(&mut world, 2.0);
+    (
+        world.angular_velocity(v).expect("châssis").y,
+        world.velocity(v).expect("châssis"),
+        world.thruster_reports()[0].thrust,
+    )
+}
+
+#[test]
+fn a247_une_poussee_vectorielle_fait_virer_le_chassis_du_cote_de_la_direction() {
+    use ax_vehicle::thruster::gimbal_input;
+    let (droit, vitesse, poussee) = virer_a_la_tuyere(None, 0.0);
+    assert!(
+        droit.abs() < 1.0e-3 && vitesse.x.abs() < 1.0e-3,
+        "{droit} {vitesse:?}"
+    );
+    // Sans braquage déclaré, la direction ne change rien : ADR-204 à l'identique.
+    let (sans, _, _) = virer_a_la_tuyere(None, 1.0);
+    assert!(
+        sans.abs() < 1.0e-3,
+        "la direction ne braque pas une tuyère sans gimbal : {sans}"
+    );
+    // Direction à droite : la poussée, à l'arrière, part vers la gauche ; l'avant vire à droite (lacet négatif).
+    let (droite, _, poussee_droite) =
+        virer_a_la_tuyere(Some(orientable(gimbal_input::STEER, 0.5)), 1.0);
+    let (gauche, _, _) = virer_a_la_tuyere(Some(orientable(gimbal_input::STEER, 0.5)), -1.0);
+    assert!(droite < -0.05, "à droite : lacet {droite}");
+    assert!(gauche > 0.05, "à gauche : lacet {gauche}");
+    assert!(
+        (droite + gauche).abs() < 0.05 * droite.abs(),
+        "symétrique : {droite} et {gauche}"
+    );
+    // La poussée garde sa norme : seul son sens change.
+    assert!(
+        (poussee_droite - poussee).abs() < 1.0,
+        "{poussee_droite} contre {poussee}"
+    );
+    // À demi-braquage l'angle est la moitié : un demi-radian à pleine entrée, un quart à moitié.
+    let (moitie, _, _) = virer_a_la_tuyere(Some(orientable(gimbal_input::STEER, 0.5)), 0.5);
+    assert!(
+        moitie < 0.0 && moitie > droite,
+        "à moitié : {moitie} entre 0 et {droite}"
+    );
+    // Une tuyère liée à une autre entrée n'écoute pas la direction.
+    let (lacet, _, _) = virer_a_la_tuyere(Some(orientable(gimbal_input::YAW, 0.5)), 1.0);
+    assert!(lacet.abs() < 1.0e-3, "{lacet}");
+}
+
+#[test]
+fn a247_la_poussee_vectorielle_est_jugee_au_natif() {
+    use ax_vehicle::thruster::{gimbal_input, Gimbal};
+    let mut world = monde();
+    poser_sans_roue(&mut world, sans_roue(vec![tuyere_franche()]), 0.02);
+    let bon = orientable(gimbal_input::STEER, 0.5);
+    assert_eq!(world.set_gimbals(ASSEMBLY, &[(0, bon)]), Some(0));
+    for refuse in [
+        (3, bon),
+        (
+            0,
+            Gimbal {
+                max_angle: 2.0,
+                ..bon
+            },
+        ),
+        (
+            0,
+            Gimbal {
+                max_angle: -0.1,
+                ..bon
+            },
+        ),
+        (0, Gimbal { gain: 1.5, ..bon }),
+        (
+            0,
+            Gimbal {
+                axis: [0.0; 3],
+                ..bon
+            },
+        ),
+        (
+            0,
+            Gimbal {
+                axis: [f32::NAN, 0.0, 1.0],
+                ..bon
+            },
+        ),
+        (0, Gimbal { input: 9, ..bon }),
+    ] {
+        assert_eq!(
+            world.set_gimbals(ASSEMBLY, &[refuse]),
+            Some(1),
+            "{refuse:?}"
+        );
+    }
+    let inconnu = Handle {
+        index: 9,
+        generation: 1,
+    };
+    assert_eq!(world.set_gimbals(inconnu, &[(0, bon)]), None);
+}

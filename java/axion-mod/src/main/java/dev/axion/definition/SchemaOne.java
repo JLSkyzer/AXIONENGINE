@@ -717,7 +717,8 @@ final class SchemaOne {
 
     /**
      * Un propulseur (ADR-204 D2) ; au schéma 18, son hélice (ADR-213 D4) : le milieu où il pousse, le diamètre de son
-     * disque, sa vitesse d'avance, son couple de réaction, l'inertie de son arbre.
+     * disque, sa vitesse d'avance, son couple de réaction, l'inertie de son arbre ; et sa poussée vectorielle (ADR-213
+     * D5) : l'entrée qui braque sa poussée, l'axe, le gain et l'angle maximal.
      */
     private static SchemaNode thruster(int version) {
         ObjBuilder thruster = obj()
@@ -740,7 +741,14 @@ final class SchemaOne {
                     .opt("advance_speed", bounded)
                     .opt("reaction_torque",
                             new Num(-Propellers.MAX_REACTION_TORQUE, Propellers.MAX_REACTION_TORQUE, false, false))
-                    .opt("inertia", bounded);
+                    .opt("inertia", bounded)
+                    // ADR-213 D5, A247 : la poussée vectorielle, braquée par une entrée du véhicule.
+                    .opt("gimbal", obj()
+                            .req("input", oneOf(Gimbals.INPUTS.subList(1, Gimbals.INPUTS.size()).toArray(String[]::new)))
+                            .opt("axis", vec3())
+                            .opt("gain", new Num(-1, 1, false, false))
+                            .req("max_angle", new Num(0, Gimbals.MAX_ANGLE, true, false))
+                            .build());
         }
         return thruster.build();
     }

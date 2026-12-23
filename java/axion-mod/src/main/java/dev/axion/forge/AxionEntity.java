@@ -141,6 +141,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private Definition loadsDefinition;
     private List<dev.axion.definition.Propellers.Propeller> declaredPropellers = List.of();
     private Definition propellersDefinition;
+    /** La poussée vectorielle des propulseurs (ADR-213 D5, A247), relue quand la definition ou sa compilation changent. */
+    private List<dev.axion.definition.Gimbals.Gimbal> declaredGimbals = List.of();
+    private Definition gimbalsDefinition;
+    private Object gimbalsSummary;
     /** Les surfaces mobiles de la definition (ADR-216 D5), relues quand elle change. */
     private List<dev.axion.definition.MovingSurfaces.Surface> declaredSurfaces = List.of();
     private Definition surfacesDefinition;
@@ -1321,6 +1325,24 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     : dev.axion.definition.Propellers.of(definition.root());
         }
         return declaredPropellers;
+    }
+
+    /**
+     * {@return la poussée vectorielle des propulseurs de la definition (ADR-213 D5, A247), l'axe de chacune dans le
+     * repère de son corps ; vide sans definition, sans compilation ou sans propulseur orientable}
+     */
+    public List<dev.axion.definition.Gimbals.Gimbal> gimbals() {
+        Definition definition = document();
+        DefinitionCompiler.Summary summary = summaryHeld();
+        if (definition != gimbalsDefinition || summary != gimbalsSummary) {
+            gimbalsDefinition = definition;
+            gimbalsSummary = summary;
+            declaredGimbals = definition == null || summary == null ? List.of()
+                    : dev.axion.definition.Gimbals.of(definition.root(),
+                            dev.axion.definition.Propellers.mounts(definition.root(), summary.nodes(),
+                                    summary.anatomy()));
+        }
+        return declaredGimbals;
     }
 
     /** {@return les moteurs commandés de la definition que l'instance lit (ADR-216 D1) ; vide sans definition} */

@@ -414,6 +414,16 @@ final class VehicleSpec {
                     fault.accept(at + ".axis", "un axe de norme au moins " + MIN_THRUSTER_AXIS);
                 }
             }
+            // ADR-213 D5, A247 : l'axe de rotation d'une poussée vectorielle a, comme celui de la poussée, une norme d'au
+            // moins 10⁻³.
+            if (thruster.get("gimbal") instanceof JsonObject gimbal && gimbal.get("axis") instanceof JsonArray turn) {
+                double x = turn.get(0).getAsDouble();
+                double y = turn.get(1).getAsDouble();
+                double z = turn.get(2).getAsDouble();
+                if (!(Math.sqrt(x * x + y * y + z * z) >= MIN_THRUSTER_AXIS)) {
+                    fault.accept(at + ".gimbal.axis", "un axe de norme au moins " + MIN_THRUSTER_AXIS);
+                }
+            }
             if ("shaft".equals(string(thruster, "drive"))) {
                 for (String key : List.of("max_torque", "shaft_rpm")) {
                     if (thruster.get(key) == null) {

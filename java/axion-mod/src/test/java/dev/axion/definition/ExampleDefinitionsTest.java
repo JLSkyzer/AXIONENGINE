@@ -310,15 +310,23 @@ class ExampleDefinitionsTest {
 
     @Test
     @DisplayName("T-510 : axion:example/canoe — embarquée, chargée si content.examples, schéma 18 sans faute, une hélice"
-            + " à l'eau et un masque d'eau")
+            + " à l'eau, orientable par la direction, et un masque d'eau")
     void t510Canot() throws IOException, DefinitionException {
         verifie("canoe", AssemblyKind.VEHICLE);
         com.google.gson.JsonObject racine = com.google.gson.JsonParser.parseString(new String(
                 embarquee("axion/definitions/example/canoe.json"), java.nio.charset.StandardCharsets.UTF_8))
                 .getAsJsonObject();
-        assertEquals(2, Propellers.of(racine).size());
+        assertEquals(1, Propellers.of(racine).size());
         assertEquals(1, Propellers.of(racine).get(0).medium(), "l'hélice pousse dans l'eau");
         assertEquals(4, Water.floats(racine).size());
+        // ADR-213 D5, A247 : la poussée de l'hélice tourne avec la direction, autour de la verticale, du braquage que la
+        // vue du moteur reprend.
+        List<Gimbals.Gimbal> orientables = Gimbals.of(racine,
+                List.of(new Loads.Mount(0, new float[3], new float[] {0f, 0f, 0f, 1f})));
+        assertEquals(1, orientables.size());
+        assertEquals(1, orientables.get(0).input(), "la direction");
+        assertEquals(0.45f, orientables.get(0).maxAngle());
+        assertEquals(0.45, racine.getAsJsonArray("procedural").get(0).getAsJsonObject().get("scale").getAsDouble());
     }
 
     @Test
