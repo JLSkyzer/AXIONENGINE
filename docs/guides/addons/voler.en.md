@@ -6,7 +6,7 @@ computes what the air does to it. This page explains how to declare them (schema
 [ADR-214](../../decisions/ADR-214.md)).
 
 !!! info "What is coming"
-    This page grows with the air work: propellers that depend on the air, helicopter rotors, the example airship,
+    This page grows with the air work: the example airship,
     engine temperature, wakes, dropping loads. Recommended speeds depending on terrain loading will only be written
     here once **measured in flight**: none is given yet.
 
@@ -228,3 +228,53 @@ equal incidence, eight hundred times as much. Nothing more to declare: a rudder,
 The `axion:example/submarine` example carries two dive planes at the bow (pitch) and a rudder at the stern (steering),
 drawn by `surface.<name>.deflection` tracks; the `axion:example/canoe` example steers its thrust instead of carrying a
 rudder (see [Thrusters](vehicule.md#thrusters)).
+
+## 10. Propellers in the air and the rotor
+
+A thruster that declares `"medium": "air"` (schema 18) pushes according to the air it moves: its thrust is
+`max_thrust · ρ / 1.225`, where `ρ` is the air density **at its node's position**. Higher up, in the thin air of a
+dimension that declares its air, the propeller pulls less; in a mod's weather zone it follows the zone. Without `medium`
+nothing changes. `advance_speed` applies as in water: thrust falls when the aircraft goes faster than the propeller
+can push it.
+
+One key goes on any air thruster:
+
+| Key | What it is |
+|---|---|
+| `inlet_curve` | up to six points, `[air speed, factor]`: thrust is multiplied by the factor read at the speed of the air through the disc, along the axis. A ramjet does not push at standstill: `[[0, 0], [40, 1]]` |
+
+### The rotor
+
+A thruster that carries a `rotor` block becomes a helicopter rotor. It requires `diameter` (the disc, in blocks):
+
+```json
+{ "name": "rotor", "node": "rotor", "drive": "direct", "axis": [0, 1, 0], "max_thrust": 9000,
+  "response": 0.8, "medium": "air", "diameter": 6.0, "reaction_torque": -250,
+  "rotor": { "max_tilt": 10,
+             "cyclic": { "pitch": { "gain": 1 }, "roll": { "gain": 1 } },
+             "ground_effect": [[1, 1.25], [3, 1.1], [6, 1.0]] } }
+```
+
+- **Collective** is the thruster's command: the pilot's throttle by default (`command` to read it elsewhere).
+  `response` sets how slowly the thrust follows.
+- **Cyclic** tilts the thrust axis up to `max_tilt` degrees (45 at most). `pitch` leans the thrust rearwards, `roll`
+  to the right; each reads the pilot's pitch or roll (`gain` from −8 to 8, negative to reverse) or a `source` from your
+  dashboard (−1 to 1) — one or the other, not both. The rotor sits above the centre of mass, so its tilted thrust makes
+  a moment: that is what leans the cabin.
+- **Ground effect**: a `[height, factor]` table (six points at most). The engine casts a ray along the axis against
+  fixed blocks and colliders only, as far as the last point; thrust is multiplied by the factor at the height found,
+  and by the last point's factor if nothing is in reach.
+- **Reaction torque** (`reaction_torque`, signed) turns the cabin around the rotor's axis. With nothing to counter it
+  the helicopter spins; add a **tail rotor**, a transverse thruster whose `command` is `vehicle.yaw`, as the example does.
+- **Autorotation**: a `drive: shaft` rotor that the air crosses from below (the helicopter descends) receives a torque
+  `autorotation · ρ/ρ₀ · descent speed`, which spins it with the engine off. `autorotation` is a factor of yours
+  (0 excluded to 10⁶); tune it in game.
+
+The `axion:example/helicopter` example: right-click the cabin to board; **W** raises the collective, **S** lowers it,
+the numeric keypad tilts the cyclic (2 / 8 pitch, 4 / 6 roll) and keys 7 / 9 drive the tail rotor. Its maximum thrust
+(9,000 N) exceeds its weight (600 kg, 5,886 N): a calculation, not a flight measurement; tune it to taste. Its
+definition and model (`tools/assets/exemple_helicoptere.py`) are in the repository.
+
+!!! note "Not yet"
+    The sources `thruster.<n>.collective`, `tilt_pitch`, `tilt_roll` and `rpm` are not read: the collective is read
+    through `thruster.<n>.ratio`. The rotor and its commands are not saved (the cyclic is re-read from its source).

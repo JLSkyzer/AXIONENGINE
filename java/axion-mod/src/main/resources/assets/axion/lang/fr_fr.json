@@ -235,6 +235,8 @@
   "axion.example.plane.vitesse": "Vitesse air",
   "axion.example.plane.incidence": "Incidence",
   "axion.example.plane.decrochage": "Décrochage",
+  "axion.example.helicopter.vitesse": "Vitesse air",
+  "axion.example.helicopter.collectif": "Collectif",
   "axion.example.balloon.temperature": "Température de l'enveloppe",
   "axion.example.balloon.variometre": "Variomètre",
   "axion.vehicle.axion.example.jet_sled": "Luge à réaction d'exemple",

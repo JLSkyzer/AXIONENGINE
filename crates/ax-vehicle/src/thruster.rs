@@ -38,6 +38,10 @@ pub struct Shaft {
     /// L'inertie de l'arbre sans roue motrice, en kg·m² : [`SHAFT_INERTIA`], ou la somme des `inertia` déclarées par ses
     /// hélices (ADR-213 D4).
     pub inertia: f32,
+    /// Le couple que l'air donne à chaque propulseur mené par l'arbre, en N·m, dans le sens où il tourne : l'autorotation
+    /// d'un rotor qui descend (ADR-214 D5, [`Rotor::autorotation_torque`]). 0 sans rotor ; posé par le monde avant chaque
+    /// sous-pas.
+    pub drive: [f32; MAX_THRUSTERS],
 }
 
 impl Default for Shaft {
@@ -47,6 +51,7 @@ impl Default for Shaft {
             speed: 0.0,
             thrust: [0.0; MAX_THRUSTERS],
             inertia: SHAFT_INERTIA,
+            drive: [0.0; MAX_THRUSTERS],
         }
     }
 }
@@ -57,7 +62,8 @@ pub mod propeller_medium {
     pub const ANY: u8 = 0;
     /// L'eau : la poussée et la charge suivent la part immergée du disque et la masse volumique du fluide.
     pub const WATER: u8 = 1;
-    /// L'air : la poussée et la charge suivent la part sèche du disque.
+    /// L'air : la poussée et la charge suivent la part sèche du disque et la masse volumique de l'air au disque
+    /// (ADR-214 D5).
     pub const AIR: u8 = 2;
     /// La dernière valeur connue.
     pub const LAST: u8 = AIR;
@@ -147,6 +153,10 @@ impl Gimbal {
 /// La masse volumique de référence d'une hélice à l'eau, en kg/m³ : celle où elle donne `max_thrust` (ADR-213 D4).
 pub const REFERENCE_WATER_DENSITY: f32 = 1000.0;
 
+/// La masse volumique de référence d'une hélice ou d'un rotor dans l'air, en kg/m³ : celle où il donne `max_thrust`
+/// (ADR-214 D5). Celle de l'air standard, `STANDARD_AIR_DENSITY` du monde (un essai du monde les tient égales).
+pub const REFERENCE_AIR_DENSITY: f32 = 1.225;
+
 /// Ce qu'une hélice ajoute à un propulseur d'ADR-204 (ADR-213 D4). Le défaut ne change rien.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Propeller {
@@ -193,8 +203,9 @@ impl Propeller {
             && self.reaction_torque.abs() <= Self::MAX_REACTION_TORQUE
     }
 
-    /// Le facteur du milieu (ADR-213 D4) : 1 en tout milieu ; à l'eau, `part · ρ / 1000` ; dans l'air, `1 − part`.
-    /// `part` est la part immergée du disque, de 0 à 1, `density` la masse volumique moyenne du fluide qui la couvre.
+    /// Le facteur du milieu (ADR-213 D4, ADR-214 D5) : 1 en tout milieu ; à l'eau, `part · ρ / 1000` ; dans l'air,
+    /// `(1 − part) · ρ / 1,225`. `part` est la part immergée du disque, de 0 à 1 ; `density` la masse volumique moyenne du
+    /// fluide qui la couvre à l'eau, celle de l'air au disque dans l'air (1,225 : le facteur de `1 − part`, au bit près).
     #[must_use]
     pub fn medium_factor(&self, part: f32, density: f32) -> f32 {
         let part = if part.is_finite() {
@@ -207,7 +218,10 @@ impl Propeller {
                 part * density / REFERENCE_WATER_DENSITY
             }
             propeller_medium::WATER => 0.0,
-            propeller_medium::AIR => 1.0 - part,
+            propeller_medium::AIR if density.is_finite() && density >= 0.0 => {
+                (1.0 - part) * (density / REFERENCE_AIR_DENSITY)
+            }
+            propeller_medium::AIR => 0.0,
             _ => 1.0,
         }
     }
@@ -225,6 +239,196 @@ impl Propeller {
             return 0.0;
         }
         (1.0 - advance / limit).clamp(0.0, 1.0)
+    }
+}
+
+/// Le nombre de points d'une courbe d'un rotor ([`Curve`]).
+pub const CURVE_POINTS: usize = 6;
+
+/// Une courbe linéaire par morceaux, `x` croissant : l'effet de sol d'un rotor (hauteur en blocs, facteur) ou la courbe
+/// d'entrée d'un propulseur (vitesse de l'air en m/s, facteur). Sans point, le facteur est 1 ; hors de ses bornes, il
+/// garde la valeur de l'extrémité.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Curve {
+    /// Le nombre de points, au plus [`CURVE_POINTS`].
+    pub count: u8,
+    /// Les points `(x, facteur)`, les `count` premiers.
+    pub points: [[f32; 2]; CURVE_POINTS],
+}
+
+impl Default for Curve {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            points: [[0.0; 2]; CURVE_POINTS],
+        }
+    }
+}
+
+impl Curve {
+    /// Le plus grand facteur d'une courbe.
+    pub const MAX_FACTOR: f32 = 4.0;
+
+    /// Vrai pour une courbe que le natif accepte (R-1110) : au plus [`CURVE_POINTS`] points, finis, `x` strictement
+    /// croissant, facteur dans `[0, MAX_FACTOR]`, valeurs de `x` d'au plus 10⁶ en valeur absolue.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        let count = usize::from(self.count);
+        if count > CURVE_POINTS {
+            return false;
+        }
+        let points = &self.points[..count];
+        points.iter().all(|[x, factor]| {
+            x.is_finite()
+                && x.abs() <= 1.0e6
+                && factor.is_finite()
+                && (0.0..=Self::MAX_FACTOR).contains(factor)
+        }) && points.windows(2).all(|pair| pair[0][0] < pair[1][0])
+    }
+
+    /// Le facteur en `x` : 1 sans point, la valeur de l'extrémité hors des bornes, l'interpolation linéaire entre deux
+    /// points. `NaN` rend 1.
+    #[must_use]
+    pub fn at(&self, x: f32) -> f32 {
+        let count = usize::from(self.count).min(CURVE_POINTS);
+        if count == 0 || x.is_nan() {
+            return 1.0;
+        }
+        let points = &self.points[..count];
+        if x <= points[0][0] {
+            return points[0][1];
+        }
+        for pair in points.windows(2) {
+            if x <= pair[1][0] {
+                let span = pair[1][0] - pair[0][0];
+                return pair[0][1] + (pair[1][1] - pair[0][1]) * ((x - pair[0][0]) / span);
+            }
+        }
+        points[count - 1][1]
+    }
+
+    /// Le plus grand `x` de la courbe, 0 sans point.
+    #[must_use]
+    pub fn reach(&self) -> f32 {
+        match usize::from(self.count).min(CURVE_POINTS) {
+            0 => 0.0,
+            count => self.points[count - 1][0],
+        }
+    }
+}
+
+/// Ce qu'un rotor ou un propulseur d'air ajoute à une hélice (ADR-214 D5). Le défaut ne change rien : aucun cyclique,
+/// aucun effet de sol, aucune autorotation, aucune courbe d'entrée.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rotor {
+    /// La tangente de l'inclinaison maximale de l'axe de poussée, que le cyclique plein donne ; 0 sans cyclique. Java la
+    /// tire de `max_tilt` par `StrictMath.tan` : le natif n'emploie aucune fonction trigonométrique (R-510).
+    pub tilt_slope: f32,
+    /// Le couple que l'air donne à l'arbre quand le disque descend dans l'air, en N·m par m/s de descente, à la densité de
+    /// référence ; 0 : aucune autorotation.
+    pub autorotation: f32,
+    /// Le gain du cyclique de tangage sur l'entrée `pitch`, signé, dans `[−8, 8]` ; sans effet si [`rotor_flags::PITCH_SOURCE`].
+    pub pitch_gain: f32,
+    /// Le gain du cyclique de roulis sur l'entrée `roll`, signé ; sans effet si [`rotor_flags::ROLL_SOURCE`].
+    pub roll_gain: f32,
+    /// La commande de tangage que Java a lue à sa source, dans `[−1, 1]` ; ne vaut que si [`rotor_flags::PITCH_SOURCE`].
+    pub pitch_command: f32,
+    /// La commande de roulis que Java a lue à sa source ; ne vaut que si [`rotor_flags::ROLL_SOURCE`].
+    pub roll_command: f32,
+    /// Voir [`rotor_flags`].
+    pub flags: u32,
+    /// L'effet de sol : la hauteur du disque au-dessus d'un solide fixe, mesurée le long de l'axe de poussée vers l'arrière
+    /// (blocs), et le facteur de poussée.
+    pub ground: Curve,
+    /// La courbe d'entrée : la vitesse de l'air le long de l'axe au disque (m/s), et le facteur de poussée.
+    pub inlet: Curve,
+}
+
+/// Les drapeaux de [`Rotor`].
+pub mod rotor_flags {
+    /// Le cyclique de tangage se lit à une source (`pitch_command`), non à l'entrée du conducteur.
+    pub const PITCH_SOURCE: u32 = 1;
+    /// Le cyclique de roulis se lit à une source (`roll_command`).
+    pub const ROLL_SOURCE: u32 = 2;
+    /// Tous les drapeaux connus.
+    pub const ALL: u32 = PITCH_SOURCE | ROLL_SOURCE;
+}
+
+impl Default for Rotor {
+    fn default() -> Self {
+        Self {
+            tilt_slope: 0.0,
+            autorotation: 0.0,
+            pitch_gain: 0.0,
+            roll_gain: 0.0,
+            pitch_command: 0.0,
+            roll_command: 0.0,
+            flags: 0,
+            ground: Curve::default(),
+            inlet: Curve::default(),
+        }
+    }
+}
+
+impl Rotor {
+    /// La plus grande pente d'inclinaison : 45°.
+    pub const MAX_TILT_SLOPE: f32 = 1.0;
+    /// Le plus grand gain de cyclique, en valeur absolue.
+    pub const MAX_GAIN: f32 = 8.0;
+    /// Le plus grand couple d'autorotation, en N·m par m/s.
+    pub const MAX_AUTOROTATION: f32 = 1.0e6;
+
+    /// Vrai pour un rotor que le natif accepte (R-1110) : valeurs finies et dans leurs bornes, drapeaux connus, courbes
+    /// valides, l'effet de sol à hauteurs positives.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        let ground_ok = self.ground.is_valid()
+            && self.ground.points[..usize::from(self.ground.count).min(CURVE_POINTS)]
+                .iter()
+                .all(|point| point[0] >= 0.0);
+        (0.0..=Self::MAX_TILT_SLOPE).contains(&self.tilt_slope)
+            && (0.0..=Self::MAX_AUTOROTATION).contains(&self.autorotation)
+            && self.pitch_gain.abs() <= Self::MAX_GAIN
+            && self.roll_gain.abs() <= Self::MAX_GAIN
+            && self.pitch_command.abs() <= 1.0
+            && self.roll_command.abs() <= 1.0
+            && self.flags & !rotor_flags::ALL == 0
+            && ground_ok
+            && self.inlet.is_valid()
+    }
+
+    /// Les commandes du cyclique, `(tangage, roulis)`, dans `[−1, 1]` : l'entrée du conducteur par son gain, ou la
+    /// commande lue à une source.
+    #[must_use]
+    pub fn cyclic(&self, pitch_input: f32, roll_input: f32) -> (f32, f32) {
+        let clean = |value: f32| {
+            if value.is_finite() {
+                value.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let pitch = if self.flags & rotor_flags::PITCH_SOURCE != 0 {
+            self.pitch_command
+        } else {
+            pitch_input * self.pitch_gain
+        };
+        let roll = if self.flags & rotor_flags::ROLL_SOURCE != 0 {
+            self.roll_command
+        } else {
+            roll_input * self.roll_gain
+        };
+        (clean(pitch), clean(roll))
+    }
+
+    /// Le couple d'autorotation, en N·m : `autorotation · ρ/ρ₀ · descente`, `descente` étant la vitesse (m/s) à laquelle le
+    /// disque s'enfonce dans l'air le long de son axe de poussée, nulle en montée.
+    #[must_use]
+    pub fn autorotation_torque(&self, descent: f32, density_ratio: f32) -> f32 {
+        if self.autorotation <= 0.0 || !descent.is_finite() || !density_ratio.is_finite() {
+            return 0.0;
+        }
+        self.autorotation * density_ratio.max(0.0) * descent.max(0.0)
     }
 }
 
@@ -498,10 +702,18 @@ mod tests {
             ..helice
         };
         assert_eq!(
-            air.medium_factor(0.25, 1000.0),
+            air.medium_factor(0.25, REFERENCE_AIR_DENSITY),
             0.75,
-            "dans l'air, la part sèche"
+            "dans l'air standard, la part sèche, au bit près d'avant la densité"
         );
+        assert_eq!(air.medium_factor(0.0, REFERENCE_AIR_DENSITY), 1.0);
+        assert_eq!(
+            air.medium_factor(0.0, 2.0 * REFERENCE_AIR_DENSITY),
+            2.0,
+            "deux fois plus dense, deux fois la poussée"
+        );
+        assert_eq!(air.medium_factor(0.0, 0.0), 0.0, "sans air, rien");
+        assert_eq!(air.medium_factor(0.0, f32::NAN), 0.0);
         assert_eq!(
             Propeller::default().medium_factor(0.0, 0.0),
             1.0,
@@ -567,6 +779,116 @@ mod tests {
             Propeller {
                 reaction_torque: 2.0e6,
                 ..Propeller::default()
+            },
+        ] {
+            assert!(!faute.is_valid(), "{faute:?}");
+        }
+    }
+
+    fn courbe(points: &[[f32; 2]]) -> Curve {
+        let mut courbe = Curve {
+            count: points.len() as u8,
+            ..Curve::default()
+        };
+        courbe.points[..points.len()].copy_from_slice(points);
+        courbe
+    }
+
+    #[test]
+    fn adr214_d5_une_courbe_s_interpole_et_se_borne() {
+        let vide = Curve::default();
+        assert_eq!(vide.at(12.0), 1.0, "sans point, le facteur est 1");
+        assert!(vide.is_valid());
+        let entree = courbe(&[[0.0, 0.0], [40.0, 1.0], [100.0, 1.5]]);
+        assert!(entree.is_valid());
+        assert_eq!(entree.at(-5.0), 0.0, "avant le premier point, sa valeur");
+        assert_eq!(entree.at(0.0), 0.0, "à l'arrêt, rien");
+        assert_eq!(entree.at(20.0), 0.5);
+        assert_eq!(entree.at(40.0), 1.0);
+        assert_eq!(entree.at(70.0), 1.25);
+        assert_eq!(entree.at(500.0), 1.5, "au-delà, la valeur de l'extrémité");
+        assert_eq!(entree.at(f32::NAN), 1.0);
+        assert_eq!(entree.reach(), 100.0);
+        assert!(!courbe(&[[1.0, 1.0], [1.0, 2.0]]).is_valid(), "x croissant");
+        assert!(!courbe(&[[0.0, 5.0]]).is_valid(), "facteur au plus 4");
+        assert!(!courbe(&[[0.0, f32::NAN]]).is_valid());
+        let mut trop = vide;
+        trop.count = 7;
+        assert!(!trop.is_valid());
+    }
+
+    #[test]
+    fn adr214_d5_le_cyclique_suit_l_entree_ou_la_source_et_se_borne() {
+        let rotor = Rotor {
+            tilt_slope: 0.1,
+            pitch_gain: 1.0,
+            roll_gain: -2.0,
+            ..Rotor::default()
+        };
+        assert!(rotor.is_valid());
+        assert_eq!(rotor.cyclic(0.5, 0.25), (0.5, -0.5));
+        assert_eq!(rotor.cyclic(1.0, 1.0), (1.0, -1.0), "borné à ±1");
+        assert_eq!(rotor.cyclic(f32::NAN, 0.0), (0.0, 0.0));
+        let source = Rotor {
+            flags: rotor_flags::PITCH_SOURCE,
+            pitch_command: -0.75,
+            ..rotor
+        };
+        assert_eq!(
+            source.cyclic(1.0, 0.25),
+            (-0.75, -0.5),
+            "le tangage à sa source, le roulis à l'entrée"
+        );
+    }
+
+    #[test]
+    fn adr214_d5_l_autorotation_donne_un_couple_a_la_descente_seulement() {
+        let rotor = Rotor {
+            autorotation: 30.0,
+            ..Rotor::default()
+        };
+        assert_eq!(rotor.autorotation_torque(4.0, 1.0), 120.0);
+        assert_eq!(rotor.autorotation_torque(4.0, 0.5), 60.0, "air moins dense");
+        assert_eq!(rotor.autorotation_torque(-4.0, 1.0), 0.0, "en montée, rien");
+        assert_eq!(rotor.autorotation_torque(f32::NAN, 1.0), 0.0);
+        assert_eq!(Rotor::default().autorotation_torque(9.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn adr214_d5_un_rotor_hors_bornes_est_refuse() {
+        assert!(Rotor::default().is_valid());
+        for faute in [
+            Rotor {
+                tilt_slope: 1.5,
+                ..Rotor::default()
+            },
+            Rotor {
+                tilt_slope: f32::NAN,
+                ..Rotor::default()
+            },
+            Rotor {
+                autorotation: -1.0,
+                ..Rotor::default()
+            },
+            Rotor {
+                pitch_gain: 9.0,
+                ..Rotor::default()
+            },
+            Rotor {
+                roll_command: 2.0,
+                ..Rotor::default()
+            },
+            Rotor {
+                flags: 4,
+                ..Rotor::default()
+            },
+            Rotor {
+                ground: courbe(&[[-1.0, 1.0]]),
+                ..Rotor::default()
+            },
+            Rotor {
+                inlet: courbe(&[[1.0, 1.0], [0.0, 1.0]]),
+                ..Rotor::default()
             },
         ] {
             assert!(!faute.is_valid(), "{faute:?}");

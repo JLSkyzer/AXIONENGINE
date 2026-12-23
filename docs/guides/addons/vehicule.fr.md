@@ -237,7 +237,7 @@ amphibie). `command` y est le pas, de 0 à 1.
 
 | Champ | Sens |
 |---|---|
-| `medium` | `any` (le défaut : il pousse partout, comme avant), `water` ou `air`. À l'eau, la poussée — et pour un propulseur d'arbre la charge qu'il prend — suit la part immergée de son disque et la masse volumique du fluide (`ρ/1000`) : hors de l'eau, il ne pousse plus et le moteur monte en régime. Dans l'air, la part sèche |
+| `medium` | `any` (le défaut : il pousse partout, comme avant), `water` ou `air`. À l'eau, la poussée — et pour un propulseur d'arbre la charge qu'il prend — suit la part immergée de son disque et la masse volumique du fluide (`ρ/1000`) : hors de l'eau, il ne pousse plus et le moteur monte en régime. Dans l'air, la part sèche, puis `ρ/1,225` de la densité de l'air au node (rotor et courbe d'entrée : [voler](voler.fr.md), § 10) |
 | `diameter` | le diamètre du disque, de 0 à 1 000 blocs : sa part immergée se juge sur cette hauteur, autour du node |
 | `advance_speed` | la vitesse, en m/s, du node le long de la poussée et relative à l'eau, où la poussée à pleine commande tombe à zéro ; elle décroît d'autant à mi-régime. 0 : aucune perte |
 | `reaction_torque` | le couple que l'hélice rend au corps autour de son axe à pleine poussée, en N·m, signé par son sens de rotation |

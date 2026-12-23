@@ -31,7 +31,9 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 67 depuis les surfaces mobiles (ADR-216 D5, D6, CAP-78), réunies après l'air (66, ADR-214) :
+     * {@code E-1002}. 71 depuis le rotor d'ADR-214 (tranche 4, CAP-17, CAP-91) : l'opcode {@code SET_ROTORS} (73, 128 octets
+     * par propulseur) ; 70 depuis la poussée vectorielle (ADR-213 D5, A247, {@code SET_GIMBALS}) ; 69 depuis les chenilles
+     * lisibles (ADR-217) ; 68 depuis les marcheurs (ADR-219). 67 depuis les surfaces mobiles (ADR-216 D5, D6, CAP-78), réunies après l'air (66, ADR-214) :
      * l'opcode {@code SET_MOVING_SURFACES} (63), la section des surfaces mobiles du {@code DEFN} 11 (drapeau bit 3, à la
      * fin) et leur commande au bloc d'état 12, dont l'en-tête passe à 32 octets ; 65 depuis l'échelle des distances propre à une assembly (ADR-207, A181, CAP-117) :
      * opcode {@code SET_ASSEMBLY_DISTANCE_SCALE} (72) ; 64 depuis le relief des chunks chargés pour l'échelle des distances (ADR-207 D5, A178) :
@@ -96,7 +98,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 70;
+    public static final int EXPECTED_ABI_VERSION = 71;
 
     /** Succès. */
     public static final int OK = 0;

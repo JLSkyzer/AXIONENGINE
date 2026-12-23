@@ -4776,9 +4776,11 @@ les commits cités sont ceux de `master`.
     - guide des véhicules volants, FR et EN (demande de Killian, 2026-12-13) : recommander une vitesse maximale dans trois cas, sans mod d'optimisation du monde, avec des mods d'optimisation nommés, avec le mod de génération de Killian quand il sortira ; chaque chiffre mesuré en volant en jeu, avec ses conditions (PC, distance d'affichage, terrain neuf ou déjà généré) ; un cas non mesuré est dit non mesuré. Repère de départ, calculé et non volé : 130 à 195 km/h en terrain neuf sans mod, distance 12
     · [ADR-214](../docs/decisions/ADR-214.md) accepté : tranche 1 environnement d'une dimension (`6f402e92`, A120), tranche
       2 rafales et zones d'un mod (`103f2def`, A129 ; CAP-89, CAP-95 et la gravité d'ADR-220 D1)
-    · [ ] reste : 3 surfaces et gouvernes, avion (CAP-96) ; 4 hélice d'air et rotor, hélicoptère (CAP-91) ; 5 enveloppes
-      (CAP-63) ; 6 température et aspiration (CAP-92, CAP-93) ; 7 sillage (CAP-90) ; 8 larguer et lancer (CAP-98) ; 9
-      clôture et guide des véhicules volants
+    · tranches 3 (surfaces, gouvernes, avion : A158) et 5 (enveloppes, ballon : A159) livrées ; tranche 4 (hélice d'air et
+      rotor, hélicoptère d'exemple : A185, R-1006, T-1030, opcode 73, ABI 71) livrée le 2026-12-23, sans les sources
+      `thruster.<n>.collective|tilt_*|rpm` ni film
+    · [ ] reste : 6 température et aspiration (CAP-92, CAP-93) ; 7 sillage (CAP-90) ; 8 larguer et lancer (CAP-98) ; 9
+      clôture et guide des véhicules volants ; les films du Cessna 172, du F-15E et du MH-6
     · [ ] non faits : les films des tranches 1 et 2 ; aucun essai à client
   - [x] 8. deux-roues (CAP-19) — clos le 2026-12-17, avec un défaut ouvert
     · [ADR-215](../docs/decisions/ADR-215.md), quatre tranches et grille D7 (`645807c0`, `b977b995`, `6db09de6`) ; forces

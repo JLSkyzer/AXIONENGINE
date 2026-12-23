@@ -1,0 +1,213 @@
+{
+  "schema": 18,
+  "asset": "axion:models/example/helicopter.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 600.0,
+    "center_of_mass": [
+      0.0,
+      0.9,
+      0.0
+    ],
+    "linear_damping": 0.0,
+    "angular_damping": 1.5,
+    "ccd": true,
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "helico",
+      "root_node": "cabine"
+    }
+  ],
+  "parts": [
+    {
+      "name": "cellule",
+      "root_node": "cabine",
+      "material": "axion:ski",
+      "health": 500.0,
+      "structural_capacity": 30000.0,
+      "mass": 600.0,
+      "flags": [
+        "structural"
+      ]
+    }
+  ],
+  "aero": {
+    "drag_coefficient": 0.9,
+    "frontal_area": 1.8
+  },
+  "propulsion": {
+    "thrusters": [
+      {
+        "name": "rotor",
+        "node": "rotor",
+        "drive": "direct",
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "max_thrust": 9000.0,
+        "reverse": 0.0,
+        "response": 0.8,
+        "medium": "air",
+        "diameter": 6.0,
+        "reaction_torque": -250.0,
+        "rotor": {
+          "max_tilt": 10.0,
+          "cyclic": {
+            "pitch": {
+              "gain": 1.0
+            },
+            "roll": {
+              "gain": 1.0
+            }
+          },
+          "ground_effect": [
+            [
+              1.0,
+              1.25
+            ],
+            [
+              3.0,
+              1.1
+            ],
+            [
+              6.0,
+              1.0
+            ]
+          ]
+        }
+      },
+      {
+        "name": "queue",
+        "node": "rotor_queue",
+        "drive": "direct",
+        "axis": [
+          -1,
+          0,
+          0
+        ],
+        "max_thrust": 700.0,
+        "reverse": 1.0,
+        "response": 0.25,
+        "command": "vehicle.yaw",
+        "medium": "air",
+        "diameter": 1.1
+      }
+    ]
+  },
+  "seats": [
+    {
+      "name": "pilote",
+      "node": "siege",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          1.4,
+          0.0,
+          0.0
+        ],
+        [
+          -1.4,
+          0.0,
+          0.0
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "brake",
+        "pitch",
+        "roll",
+        "yaw"
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "cabine",
+      "action": "sit",
+      "seat": "pilote"
+    }
+  ],
+  "procedural": [
+    {
+      "node": "rotor_vue",
+      "channel": "rotation",
+      "axis": "y",
+      "source": "time.seconds",
+      "period": 0.12,
+      "map": [
+        [
+          0,
+          0
+        ],
+        [
+          0.12,
+          6.283185
+        ]
+      ],
+      "gate": "seat.pilote.occupied"
+    },
+    {
+      "node": "rotor_queue_vue",
+      "channel": "rotation",
+      "axis": "x",
+      "source": "time.seconds",
+      "period": 0.06,
+      "map": [
+        [
+          0,
+          0
+        ],
+        [
+          0.06,
+          6.283185
+        ]
+      ],
+      "gate": "seat.pilote.occupied"
+    }
+  ],
+  "cameras": [
+    {
+      "name": "pilote",
+      "kind": "cockpit"
+    },
+    {
+      "name": "dehors",
+      "kind": "follow",
+      "distance": 11.0,
+      "height": 3.0
+    }
+  ],
+  "dashboard": {
+    "default": true,
+    "gauges": [
+      {
+        "name": "vitesse",
+        "kind": "bar",
+        "source": "body.airspeed",
+        "min": 0,
+        "max": 50,
+        "label": "axion.example.helicopter.vitesse",
+        "anchor": "bottom_left"
+      },
+      {
+        "name": "collectif",
+        "kind": "bar",
+        "source": "thruster.rotor.ratio",
+        "min": 0,
+        "max": 1,
+        "label": "axion.example.helicopter.collectif",
+        "anchor": "bottom"
+      }
+    ]
+  }
+}

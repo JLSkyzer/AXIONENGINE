@@ -237,7 +237,7 @@ pitch there, from 0 to 1.
 
 | Field | Meaning |
 |---|---|
-| `medium` | `any` (the default: it pushes everywhere, as before), `water` or `air`. In water, the thrust — and for a shaft thruster the load it takes — follows the submerged part of its disc and the fluid's density (`ρ/1000`): out of the water, it no longer pushes and the engine revs up. In air, the dry part |
+| `medium` | `any` (the default: it pushes everywhere, as before), `water` or `air`. In water, the thrust — and for a shaft thruster the load it takes — follows the submerged part of its disc and the fluid's density (`ρ/1000`): out of the water, it no longer pushes and the engine revs up. In air, the dry part, then `ρ/1.225` of the air density at the node (rotor and inlet curve: [flying](voler.en.md), § 10) |
 | `diameter` | the disc's diameter, 0 to 1,000 blocks: its submerged part is judged over that height, around the node |
 | `advance_speed` | the speed, in m/s, of the node along the thrust and relative to the water at which full-command thrust falls to zero; it falls as much at half speed. 0: no loss |
 | `reaction_torque` | the torque the propeller gives back to the body around its axis at full thrust, in N·m, signed by its direction of rotation |

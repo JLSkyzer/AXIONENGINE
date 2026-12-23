@@ -6,7 +6,7 @@ au point de chaque surface, ce que l'air lui fait. Cette page explique comment l
 [ADR-214](../../decisions/ADR-214.md)).
 
 !!! info "Ce qui viendra"
-    Cette page grandit avec le chantier de l'air : l'hélice qui dépend de l'air, le rotor d'hélicoptère, le dirigeable
+    Cette page grandit avec le chantier de l'air : le dirigeable
     d'exemple, la température d'un moteur, le sillage, le largage. Les vitesses conseillées selon le chargement
     du terrain n'y seront écrites qu'une fois **mesurées en vol** : aucune n'est encore donnée.
 
@@ -228,3 +228,55 @@ dérive de quille, un hydroptère sont des `aero.surfaces[]` comme une aile.
 Le sous-marin d'exemple `axion:example/submarine` porte deux barres de plongée à l'avant (tangage) et un gouvernail à la
 poupe (direction), dessinés par des pistes `surface.<nom>.deflection` ; le canot `axion:example/canoe` oriente sa
 poussée plutôt que de porter un safran (voir [Les propulseurs](vehicule.md#les-propulseurs)).
+
+## 10. L'hélice dans l'air et le rotor
+
+Un propulseur qui déclare `"medium": "air"` (schéma 18) pousse selon l'air qu'il brasse : sa poussée vaut
+`max_thrust · ρ / 1,225`, où `ρ` est la densité de l'air **au point de son node**. Plus haut, dans l'air raréfié d'une
+dimension qui déclare son air, l'hélice tire moins ; dans une zone de météo d'un mod, elle suit la zone. Sans `medium`,
+rien ne change. `advance_speed` s'y applique comme à l'eau : la poussée tombe quand l'avion va plus vite que l'hélice
+ne peut le pousser.
+
+Deux clés se posent sur n'importe quel propulseur d'air :
+
+| Clé | Ce que c'est |
+|---|---|
+| `inlet_curve` | six points au plus, `[vitesse de l'air, facteur]` : la poussée est multipliée par le facteur lu à la vitesse de l'air qui traverse le disque, le long de l'axe. Un statoréacteur ne pousse pas à l'arrêt : `[[0, 0], [40, 1]]` |
+
+### Le rotor
+
+Un propulseur qui porte un bloc `rotor` devient un rotor d'hélicoptère. Il exige `diameter` (le disque, en blocs) :
+
+```json
+{ "name": "rotor", "node": "rotor", "drive": "direct", "axis": [0, 1, 0], "max_thrust": 9000,
+  "response": 0.8, "medium": "air", "diameter": 6.0, "reaction_torque": -250,
+  "rotor": { "max_tilt": 10,
+             "cyclic": { "pitch": { "gain": 1 }, "roll": { "gain": 1 } },
+             "ground_effect": [[1, 1.25], [3, 1.1], [6, 1.0]] } }
+```
+
+- **Le collectif** est la commande du propulseur : par défaut l'accélérateur du pilote (`command` pour la lire
+  ailleurs). `response` donne la lenteur de la poussée à suivre.
+- **Le cyclique** incline l'axe de poussée jusqu'à `max_tilt` degrés (45 au plus). `pitch` penche la poussée vers
+  l'arrière, `roll` vers la droite ; chacun lit le tangage ou le roulis du pilote (`gain` de −8 à 8, signe inversé pour
+  l'inverser) ou une `source` de ton tableau de bord (de −1 à 1) — l'un des deux, pas les deux. Le rotor étant plus
+  haut que le centre de masse, sa poussée inclinée fait un moment : c'est lui qui penche la cabine.
+- **L'effet de sol** : une table `[hauteur, facteur]` (six points au plus). Le moteur lance un rayon le long de l'axe,
+  vers les seuls blocs et colliders fixes, aussi loin que le dernier point ; la poussée est multipliée par le facteur
+  à la hauteur trouvée, et par celui du dernier point si rien n'est à portée.
+- **Le couple de réaction** (`reaction_torque`, signé) tourne la cabine autour de l'axe du rotor. Sans rien pour le
+  contrer, l'hélicoptère tourne sur lui-même : ajoute un **rotor de queue**, un propulseur transversal dont
+  `command` est `vehicle.yaw`, comme dans l'exemple.
+- **L'autorotation** : un rotor `drive: shaft` que l'air traverse de bas en haut (l'hélicoptère descend) reçoit un
+  couple `autorotation · ρ/ρ₀ · vitesse de descente`, qui le fait tourner moteur coupé. `autorotation` est un facteur à
+  toi (de 0 exclu à 10⁶) ; le règle en jeu.
+
+L'exemple `axion:example/helicopter` : monte par un clic droit sur la cabine ; **W** monte le collectif, **S** le
+baisse, le pavé numérique incline le cyclique (2 / 8 tangage, 4 / 6 roulis) et les touches 7 / 9 pilotent le rotor de
+queue. Sa poussée maximale (9 000 N) passe son poids (600 kg, 5 886 N) : un calcul, pas une mesure en vol ; c'est
+le réglage à retoucher selon ton goût. Sa definition et son modèle (`tools/assets/exemple_helicoptere.py`) sont dans le
+dépôt.
+
+!!! note "Pas encore"
+    Les sources `thruster.<n>.collective`, `tilt_pitch`, `tilt_roll` et `rpm` ne sont pas lues : le collectif se lit
+    par `thruster.<n>.ratio`. Le rotor et ses commandes ne sont pas sauvegardés (le cyclique se relit à sa source).

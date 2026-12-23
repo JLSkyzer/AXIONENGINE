@@ -219,6 +219,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     /** La commande des propulseurs lus de leur source à ce tick, en attente d'envoi (ADR-204 D2). */
     private final Map<Integer, float[]> thrusterCommands = new HashMap<>();
 
+    /** Les rotors de chaque assembly dont un cyclique se lit à une source, lus ce tick (ADR-214 D5). */
+    private final Map<Integer, List<dev.axion.definition.Rotors.Rotor>> rotorOrders = new HashMap<>();
+
     /** La commande et les facteurs de chaque surface à incidence lus ce tick, par assembly (ADR-214 D4). */
     private final Map<Integer, float[]> surfaceEntries = new HashMap<>();
 
@@ -818,6 +821,12 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                     thrusterCommands.put(index, assembly.thrusterCommands(sources::source));
                 }
             }
+            // ADR-214 D5 : le cyclique d'un rotor lié à une source se lit de même.
+            if (assembly.commandsRotors()) {
+                dev.axion.entity.VehicleSnapshot sources = assembly.vehicleSnapshot();
+                rotorOrders.put(index, dev.axion.definition.Rotors.commanded(assembly.rotors(),
+                        sources == null ? source -> 0.0 : sources::source));
+            }
             // ADR-214 D4 : la commande d'une surface liée à une source se lit de même, avec ses facteurs d'instance.
             if (!assembly.surfaceNames().isEmpty()) {
                 dev.axion.entity.VehicleSnapshot sources = assembly.vehicleSnapshot();
@@ -986,6 +995,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             propellersSent.encode(Map.of(index, assembly.propellers()), GENERATION, stream);
             // ADR-213 D5 : la poussée vectorielle des propulseurs, de même.
             gimbalsSent.encode(Map.of(index, assembly.gimbals()), GENERATION, stream);
+            // ADR-214 D5 : le rotor, avec la commande de ses cycliques à source quand il en a.
+            List<dev.axion.definition.Rotors.Rotor> rotors = rotorOrders.remove(index);
+            propellersSent.encodeRotors(Map.of(index, rotors != null ? rotors : assembly.rotors()), GENERATION, stream);
         });
     }
 

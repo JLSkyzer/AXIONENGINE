@@ -145,6 +145,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private List<dev.axion.definition.Gimbals.Gimbal> declaredGimbals = List.of();
     private Definition gimbalsDefinition;
     private Object gimbalsSummary;
+    private List<dev.axion.definition.Rotors.Rotor> declaredRotors = List.of();
+    private Definition rotorsDefinition;
     /** Les surfaces mobiles de la definition (ADR-216 D5), relues quand elle change. */
     private List<dev.axion.definition.MovingSurfaces.Surface> declaredSurfaces = List.of();
     private Definition surfacesDefinition;
@@ -1343,6 +1345,22 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                                     summary.anatomy()));
         }
         return declaredGimbals;
+    }
+
+    /** {@return le rotor et la courbe d'entrée des propulseurs de la definition (ADR-214 D5) ; vide sans}, commandes à 0 */
+    public List<dev.axion.definition.Rotors.Rotor> rotors() {
+        Definition definition = document();
+        if (definition != rotorsDefinition) {
+            rotorsDefinition = definition;
+            declaredRotors = definition == null ? List.of()
+                    : dev.axion.definition.Rotors.of(definition.root());
+        }
+        return declaredRotors;
+    }
+
+    /** {@return vrai si un cyclique de la definition se lit à une source (ADR-214 D5)} */
+    public boolean commandsRotors() {
+        return rotors().stream().anyMatch(rotor -> rotor.flags() != 0);
     }
 
     /** {@return les moteurs commandés de la definition que l'instance lit (ADR-216 D1) ; vide sans definition} */

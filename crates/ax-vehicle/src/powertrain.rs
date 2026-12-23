@@ -255,7 +255,8 @@ pub fn step_with_shaft(
                     continue;
                 }
                 let (torque, thrust) = thruster::shaft_load(spec, shaft.pitch[rank], carrier);
-                load += torque;
+                // ADR-214 D5 : l'air qui traverse un rotor en descente lui rend du couple, dans son sens de rotation.
+                load += torque - shaft.drive[rank] * if carrier < 0.0 { -1.0 } else { 1.0 };
                 shaft.thrust[rank] += thrust * h;
             }
             if free_shaft {

@@ -153,6 +153,7 @@ final class DefinitionChecker {
             Ballasts.check(root, checker::invalid);
             Foils.check(root, checker::invalid);
             Envelopes.check(root, checker::invalid);
+            Rotors.check(root, checker::invalid);
             SeatGates.check(root, checker::invalid);
             MovingSurfaces.check(root, checker::invalid);
             LegCommands.check(root, checker::invalid);

@@ -162,6 +162,9 @@ pub mod opcode {
     /// La commande du brûleur et le volume de chaque enveloppe plus légère que l'air d'un véhicule
     /// ([`super::SetEnvelopes`], puis `count` fois deux `f32`). ADR-214 D7, CAP-63.
     pub const SET_ENVELOPES: u32 = 60;
+    /// Ce que les propulseurs d'un véhicule ont d'un rotor ou d'une courbe d'air : cyclique, effet de sol, autorotation,
+    /// courbe d'entrée ([`super::SetRotors`], puis `count` [`super::RotorEntry`]). ADR-214 D5, CAP-17, CAP-91.
+    pub const SET_ROTORS: u32 = 73;
     /// La commande de chaque surface mobile d'une assembly ([`super::SetMovingSurfaces`], puis `count × f32`). CAP-78,
     /// ADR-216 D6.
     pub const SET_MOVING_SURFACES: u32 = 63;
@@ -1164,6 +1167,67 @@ impl SetSurfaces {
     /// Taille d'une surface, en octets.
     pub const ENTRY_BYTES: usize = 12;
 }
+
+/// En-tête de `SET_ROTORS` (ADR-214 D5) : 12 octets, puis `count` [`RotorEntry`].
+///
+/// La liste remplace la précédente : un propulseur qu'elle ne nomme pas n'a ni cyclique, ni effet de sol, ni autorotation,
+/// ni courbe d'entrée. Java l'envoie à la création d'un corps et quand elle change, y compris quand une commande de
+/// cyclique lue à une source change. `count` ne dépasse pas [`super::vehicle::MAX_THRUSTERS`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetRotors {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Nombre d'entrées qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro.
+    pub reserved: u16,
+}
+
+impl SetRotors {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+}
+
+/// Le rotor d'un propulseur (ADR-214 D5) : 128 octets, alignement 4. Le natif refuse un rang hors des propulseurs, un
+/// nombre de points hors de [`ROTOR_CURVE_POINTS`], une valeur non finie ou hors de ses bornes, un drapeau inconnu, et
+/// compte le refus (R-1110).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RotorEntry {
+    /// Le rang du propulseur dans `propulsion.thrusters` de la definition.
+    pub thruster: u16,
+    /// Le nombre de points de l'effet de sol, au plus [`ROTOR_CURVE_POINTS`].
+    pub ground_count: u8,
+    /// Le nombre de points de la courbe d'entrée, au plus [`ROTOR_CURVE_POINTS`].
+    pub inlet_count: u8,
+    /// Bit 0 : cyclique de tangage à une source ; bit 1 : cyclique de roulis à une source.
+    pub flags: u32,
+    /// La tangente de l'inclinaison maximale de l'axe de poussée ; 0 : pas de cyclique.
+    pub tilt_slope: f32,
+    /// Le couple d'autorotation, en N·m par m/s de descente ; 0 : aucune.
+    pub autorotation: f32,
+    /// Le gain du cyclique de tangage sur l'entrée `pitch`.
+    pub pitch_gain: f32,
+    /// Le gain du cyclique de roulis sur l'entrée `roll`.
+    pub roll_gain: f32,
+    /// La commande de tangage lue à sa source, dans [−1, 1].
+    pub pitch_command: f32,
+    /// La commande de roulis lue à sa source, dans [−1, 1].
+    pub roll_command: f32,
+    /// L'effet de sol : `ground_count` couples (hauteur en blocs, facteur) ; le reste à zéro.
+    pub ground: [[f32; 2]; ROTOR_CURVE_POINTS],
+    /// La courbe d'entrée : `inlet_count` couples (vitesse de l'air en m/s, facteur) ; le reste à zéro.
+    pub inlet: [[f32; 2]; ROTOR_CURVE_POINTS],
+}
+
+impl RotorEntry {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 128;
+}
+
+/// Le nombre de points d'une courbe de [`RotorEntry`] ; le miroir de `ax_vehicle::thruster::CURVE_POINTS`.
+pub const ROTOR_CURVE_POINTS: usize = 6;
 
 /// En-tête de `SET_ENVELOPES` (ADR-214 D7) : 12 octets, puis, pour chaque enveloppe du véhicule dans l'ordre de la
 /// definition, deux `f32` : la commande de son brûleur, dans [0, 1], que seules les enveloppes à air chaud lisent ; puis
@@ -2746,6 +2810,27 @@ mod tests {
         assert_eq!(offset_of!(GimbalEntry, axis), 4);
         assert_eq!(offset_of!(GimbalEntry, gain), 16);
         assert_eq!(offset_of!(GimbalEntry, max_angle), 20);
+    }
+
+    #[test]
+    fn dm_rotors_disposition_figee() {
+        // ADR-214 D5 : SET_ROTORS, en-tête de 12 octets puis des entrées de 128.
+        assert_eq!(opcode::SET_ROTORS, 73);
+        assert_eq!(size_of::<SetRotors>(), SetRotors::BYTES);
+        assert_eq!(offset_of!(SetRotors, count), 8);
+        assert_eq!(size_of::<RotorEntry>(), RotorEntry::BYTES);
+        assert_eq!(align_of::<RotorEntry>(), 4);
+        assert_eq!(offset_of!(RotorEntry, ground_count), 2);
+        assert_eq!(offset_of!(RotorEntry, inlet_count), 3);
+        assert_eq!(offset_of!(RotorEntry, flags), 4);
+        assert_eq!(offset_of!(RotorEntry, tilt_slope), 8);
+        assert_eq!(offset_of!(RotorEntry, autorotation), 12);
+        assert_eq!(offset_of!(RotorEntry, pitch_gain), 16);
+        assert_eq!(offset_of!(RotorEntry, roll_gain), 20);
+        assert_eq!(offset_of!(RotorEntry, pitch_command), 24);
+        assert_eq!(offset_of!(RotorEntry, roll_command), 28);
+        assert_eq!(offset_of!(RotorEntry, ground), 32);
+        assert_eq!(offset_of!(RotorEntry, inlet), 80);
     }
 
     #[test]

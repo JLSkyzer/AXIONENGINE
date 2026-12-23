@@ -1366,7 +1366,8 @@ public final class ClientPrediction {
         List<dev.axion.definition.VehicleExtensions.Controller> attached = vehicle.runnableControllers();
         if (attached.isEmpty() && sentTorques == null && sentTrackTorques == null && !torquesUnknown
                 && !vehicle.commandsThrusters()
-                && vehicle.surfaceNames().isEmpty() && vehicle.envelopeNames().isEmpty()) {
+                && vehicle.surfaceNames().isEmpty() && vehicle.envelopeNames().isEmpty()
+                && !vehicle.commandsRotors()) {
             table.control(List.of());
             return out;
         }
@@ -1441,6 +1442,12 @@ public final class ClientPrediction {
         if (envelopes != null && (torquesUnknown || !java.util.Arrays.equals(sentEnvelopes, envelopes))) {
             out.setEnvelopes(world.handle(), PredictedWorld.GENERATION, envelopes);
             sentEnvelopes = envelopes;
+        }
+        // ADR-214 D5 : le cyclique d'un rotor lié à une source, lu comme au serveur.
+        if (vehicle.commandsRotors()) {
+            propellers.encodeRotors(java.util.Map.of(world.handle(),
+                    dev.axion.definition.Rotors.commanded(vehicle.rotors(), view::source)),
+                    PredictedWorld.GENERATION, out);
         }
         torquesUnknown = false;
         return out;
@@ -1630,6 +1637,14 @@ public final class ClientPrediction {
         vectored.put(world.handle(), vehicle.gimbals());
         members.forEach((id, member) -> vectored.put(id, member.entity().gimbals()));
         gimbals.encode(vectored, PredictedWorld.GENERATION, out);
+        // ADR-214 D5 : le rotor, lui aussi ; celui d'un véhicule dont un cyclique se lit à une source part de `control`,
+        // avec sa commande lue sur l'état du début du tick.
+        java.util.Map<Integer, List<dev.axion.definition.Rotors.Rotor>> spinning = new java.util.TreeMap<>();
+        if (!vehicle.commandsRotors()) {
+            spinning.put(world.handle(), vehicle.rotors());
+        }
+        members.forEach((id, member) -> spinning.put(id, member.entity().rotors()));
+        propellers.encodeRotors(spinning, PredictedWorld.GENERATION, out);
         // ADR-216 D6 : les surfaces mobiles du véhicule et de chaque membre de son ensemble tournent à la commande que le
         // serveur a annoncée ; celles des proxies, par ClientProxies.
         surfaceCommands.send(out, world.handle(), PredictedWorld.GENERATION, vehicle.announcedSurfaceCommands());

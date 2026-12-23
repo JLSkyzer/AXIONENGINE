@@ -25,12 +25,12 @@ use ax_model::dm::commands::{
     ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, Derail,
     EntityProxyDesc, EnvZoneDesc, FloatEntry, GimbalEntry, JamJoint, JointMotorOrder, LegFootOrder,
     LoadEntry, MoveAssembly, PlaceOnRail, PropellerEntry, RailSectionDesc, RailTrackControls,
-    RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack, RemoveWorldTile,
+    RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack, RemoveWorldTile, RotorEntry,
     SetAssemblyDistanceScale, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity,
     SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock,
     SetEnvZones, SetEnvelopes, SetFrozen, SetGimbals, SetJointMotors, SetKinematic, SetLegCommand,
     SetLoads, SetMovingSurfaces, SetObservers, SetParameters, SetPhysicsMaterials, SetPiloted,
-    SetPropellers, SetRailTrack, SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetSurfaces,
+    SetPropellers, SetRailTrack, SetRotors, SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetSurfaces,
     SetTerrainColumns, SetThrusters, SetTrackTorques, SetVehicleInput, SetWater, SetWear, SetWet,
     SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader,
     TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS,
@@ -768,6 +768,51 @@ fn apply_one(
                 })
                 .collect();
             if let Some(refused) = driver.apply_set_gimbals(read_handle(payload, 0), &gimbals) {
+                outcome.sanitized += refused;
+            }
+        // ADR-214 D5 : le rotor de chaque propulseur, jugé de nouveau au natif (R-1110).
+        opcode::SET_ROTORS => {
+            if payload.len() < SetRotors::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(read_u16(payload, 8));
+            if count > MAX_THRUSTERS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            expect_len(payload, SetRotors::BYTES + count * RotorEntry::BYTES)?;
+            let curve = |at: usize, count: u8| {
+                let mut curve = ax_vehicle::thruster::Curve {
+                    count,
+                    ..ax_vehicle::thruster::Curve::default()
+                };
+                for (index, point) in curve.points.iter_mut().enumerate() {
+                    *point = [
+                        read_f32(payload, at + index * 8),
+                        read_f32(payload, at + index * 8 + 4),
+                    ];
+                }
+                curve
+            };
+            let rotors: Vec<(u16, ax_vehicle::thruster::Rotor)> = (0..count)
+                .map(|rank| {
+                    let at = SetRotors::BYTES + rank * RotorEntry::BYTES;
+                    (
+                        read_u16(payload, at),
+                        ax_vehicle::thruster::Rotor {
+                            tilt_slope: read_f32(payload, at + 8),
+                            autorotation: read_f32(payload, at + 12),
+                            pitch_gain: read_f32(payload, at + 16),
+                            roll_gain: read_f32(payload, at + 20),
+                            pitch_command: read_f32(payload, at + 24),
+                            roll_command: read_f32(payload, at + 28),
+                            flags: read_u32(payload, at + 4),
+                            ground: curve(at + 32, payload[at + 2]),
+                            inlet: curve(at + 80, payload[at + 3]),
+                        },
+                    )
+                })
+                .collect();
+            if let Some(refused) = driver.apply_set_rotors(read_handle(payload, 0), &rotors) {
                 outcome.sanitized += refused;
             }
             outcome.applied += 1;

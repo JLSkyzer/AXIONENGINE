@@ -636,6 +636,15 @@ public final class SimCommandStream {
     /** Taille d'une poussée vectorielle ({@code GimbalEntry} du natif), en octets. */
     public static final int GIMBAL_BYTES = 24;
 
+    /** Opcode {@code SET_ROTORS} : le rotor et la courbe d'entrée des propulseurs d'un véhicule (CAP-17, ADR-214 D5). */
+    public static final int OP_SET_ROTORS = 73;
+
+    /** Taille de l'en-tête {@code SetRotors}, en octets : le handle, le nombre. */
+    public static final int SET_ROTORS_BYTES = 12;
+
+    /** Taille d'un rotor ({@code RotorEntry} du natif), en octets. */
+    public static final int ROTOR_BYTES = 128;
+
     /** Opcode {@code SET_WHEEL_TORQUES} : le couple posé sur chaque roue d'un véhicule (R-1082, ADR-167 D9). */
     public static final int OP_SET_WHEEL_TORQUES = 19;
 
@@ -3040,6 +3049,45 @@ public final class SimCommandStream {
             command.putShort((short) gimbal.thruster()).put((byte) gimbal.input()).put((byte) 0)
                     .putFloat(gimbal.axis()[0]).putFloat(gimbal.axis()[1]).putFloat(gimbal.axis()[2])
                     .putFloat(gimbal.gain()).putFloat(gimbal.maxAngle());
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_ROTORS} (CAP-17, ADR-214 D5) : le rotor et la courbe d'entrée des propulseurs de
+     * l'assembly, qui remplacent les précédents ; un propulseur absent de la liste n'a ni cyclique, ni effet de sol, ni
+     * autorotation, ni courbe d'entrée.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param rotors les rotors, au plus {@link #MAX_PROPELLERS}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_PROPELLERS} rotors, ou pour un rang, un nombre de points
+     *     ou des drapeaux hors de leur champ
+     */
+    public SimCommandStream setRotors(int handleIndex, int handleGeneration,
+            List<dev.axion.definition.Rotors.Rotor> rotors) {
+        if (rotors.size() > MAX_PROPELLERS) {
+            throw new IllegalArgumentException("au plus " + MAX_PROPELLERS + " rotors, " + rotors.size() + " reçus");
+        }
+        ByteBuffer command = beginCommand(OP_SET_ROTORS, SET_ROTORS_BYTES + rotors.size() * ROTOR_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) rotors.size()).putShort((short) 0);
+        for (dev.axion.definition.Rotors.Rotor rotor : rotors) {
+            int points = dev.axion.definition.Rotors.CURVE_POINTS;
+            if (rotor.thruster() < 0 || rotor.thruster() > 0xFFFF || rotor.ground().length > points
+                    || rotor.inlet().length > points || rotor.flags() < 0) {
+                throw new IllegalArgumentException("rang, points ou drapeaux hors de leur champ : " + rotor);
+            }
+            command.putShort((short) rotor.thruster()).put((byte) rotor.ground().length)
+                    .put((byte) rotor.inlet().length).putInt(rotor.flags()).putFloat(rotor.tiltSlope())
+                    .putFloat(rotor.autorotation()).putFloat(rotor.pitchGain()).putFloat(rotor.rollGain())
+                    .putFloat(rotor.pitchCommand()).putFloat(rotor.rollCommand());
+            for (float[][] curve : new float[][][] {rotor.ground(), rotor.inlet()}) {
+                for (int i = 0; i < points; i++) {
+                    command.putFloat(i < curve.length ? curve[i][0] : 0f).putFloat(i < curve.length ? curve[i][1] : 0f);
+                }
+            }
         }
         commands.add(command.array());
         return this;

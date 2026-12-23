@@ -141,6 +141,13 @@ Definition of Done (PARTIE 37.3).
   sa portance dans l'eau (à 5 % de la formule, au rapport des densités à 10 %) et son décrochage (ADR-213 D5,
   amendement A246). Le guide « Faire voler un engin » (FR et EN) a sa section sur l'eau.
 
+- L'hélice d'air et le rotor (schéma 18, ADR-214 D5, amendement A185, CAP-17, CAP-91) : un propulseur `medium: air`
+  pousse selon la densité de l'air au point de son node (altitude et zones d'environnement) ; `inlet_curve` multiplie la
+  poussée selon la vitesse de l'air à l'entrée (un statoréacteur ne pousse pas à l'arrêt). Un bloc `rotor` ajoute un
+  cyclique (`max_tilt`, tangage et roulis du pilote ou deux sources), un effet de sol (rayon vers les colliders fixes) et
+  l'autorotation d'un rotor mené par l'arbre ; le collectif est la commande du propulseur. Nouvel exemple
+  `axion:example/helicopter` (rotor principal et rotor de queue), section « L'hélice dans l'air et le rotor » du guide
+  « Faire voler un engin ». Opcode `SET_ROTORS` (73), ABI 71 ; `DEFN`, bloc d'état et `SIM_OUT` inchangés.
 - L'habitacle : un joueur debout dans un véhicule fermé en est arrêté par les parois, le toit, le plancher et les vitres,
   et n'en sort que par une porte ouverte — un vantail est un corps que commande une variable. Assis (schéma 18),
   `seats[].exit_when { variable, min?, max?, message? }` ne laisse accepter la descente voulue que si la variable de

@@ -28,7 +28,7 @@ use ax_vehicle::engine::EngineState;
 use ax_vehicle::motor::Motors;
 use ax_vehicle::powertrain::{self, DriveCommand, WheelDrive};
 use ax_vehicle::steering::{self, Geometry, Steering};
-use ax_vehicle::thruster::{self, Gimbal, Propeller, Shaft};
+use ax_vehicle::thruster::{self, Gimbal, Propeller, Rotor, Shaft};
 use ax_vehicle::transmission::Gearbox;
 use ax_vehicle::tuning::Tuning;
 use ax_vehicle::{brakes, differential, engine, suspension, tire};
@@ -237,6 +237,9 @@ pub(super) struct Vehicle {
     propellers: [Propeller; MAX_THRUSTERS],
     /// La poussée vectorielle de chaque propulseur (ADR-213 D5, A247, `SET_GIMBALS`) ; le défaut : l'axe ne bouge pas.
     gimbals: [Gimbal; MAX_THRUSTERS],
+    /// Ce que chaque propulseur a d'un rotor (ADR-214 D5, `SET_ROTORS`) : cyclique, effet de sol, autorotation, courbe
+    /// d'entrée ; le défaut n'ajoute rien.
+    rotors: [Rotor; MAX_THRUSTERS],
     /// La poussée de chaque propulseur au dernier sous-pas, en newtons, signée.
     thrust: [f32; MAX_THRUSTERS],
     /// L'état de l'équilibre (ADR-215 D5) ; sans effet sans `balance` déclaré.
@@ -628,6 +631,7 @@ impl PhysicsWorld {
             shaft: Shaft::default(),
             propellers: [Propeller::default(); MAX_THRUSTERS],
             gimbals: [Gimbal::default(); MAX_THRUSTERS],
+            rotors: [Rotor::default(); MAX_THRUSTERS],
             thrust: [0.0; MAX_THRUSTERS],
             balance: BalanceState::default(),
             lean_target: 0.0,
@@ -717,6 +721,35 @@ impl PhysicsWorld {
         }
         if vehicle.gimbals != posed {
             vehicle.gimbals = posed;
+            let woken = vehicle.bodies.clone();
+            self.wake_vehicle_bodies(&woken);
+        }
+        Some(refused)
+    }
+
+    /// Pose le rotor de chaque propulseur d'un véhicule (ADR-214 D5, `SET_ROTORS`) : son cyclique (inclinaison maximale,
+    /// gains, commandes lues à une source), son effet de sol, son autorotation et sa courbe d'entrée. La liste remplace la
+    /// précédente : un propulseur qu'elle ne nomme pas revient sans rotor. Une entrée à rang inconnu ou que
+    /// [`Rotor::is_valid`] refuse est ignorée et comptée. Un changement réveille le véhicule. `None` si l'assembly n'est
+    /// pas un véhicule ; sinon le nombre de refus.
+    pub fn set_rotors(&mut self, assembly: Handle, rotors: &[(u16, Rotor)]) -> Option<u32> {
+        let vehicle = self
+            .vehicles
+            .iter_mut()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
+        let count = vehicle.desc.thrusters.len();
+        let mut posed = [Rotor::default(); MAX_THRUSTERS];
+        let mut refused = 0;
+        for (rank, rotor) in rotors {
+            let rank = usize::from(*rank);
+            if rank < count && rotor.is_valid() {
+                posed[rank] = *rotor;
+            } else {
+                refused += 1;
+            }
+        }
+        if vehicle.rotors != posed {
+            vehicle.rotors = posed;
             let woken = vehicle.bodies.clone();
             self.wake_vehicle_bodies(&woken);
         }
@@ -2036,14 +2069,38 @@ impl PhysicsWorld {
                 continue;
             };
             let pose = body.position();
+            let world_point = pose.translation + pose.rotation * point;
             let (part, density) = super::immersion::point_immersion(
                 &self.fluid_volumes,
                 &self.fluid,
                 self.origin.origin().y,
-                pose.translation + pose.rotation * point,
+                world_point,
                 0.5 * propeller.diameter,
             );
+            // ADR-214 D5 : dans l'air, la poussée suit la masse volumique de l'air au disque.
+            let density = if propeller.medium == thruster::propeller_medium::AIR {
+                self.air_density_at(world_point)
+            } else {
+                density
+            };
             medium[rank] = propeller.medium_factor(part, density);
+        }
+        // ADR-214 D5 : le couple que l'air rend à un rotor qui descend (autorotation) ; 0 sans rotor ni autorotation.
+        vehicle.shaft.drive = [0.0; MAX_THRUSTERS];
+        for (rank, rotor) in vehicle.rotors.iter().enumerate().take(desc.thrusters.len()) {
+            if rotor.autorotation <= 0.0 || desc.thrusters[rank].drive != thruster_drive::SHAFT {
+                continue;
+            }
+            let (carrier, point, axis) = vehicle.thruster_mounts[rank];
+            let Some(body) = self.inner.bodies.get(carrier) else {
+                continue;
+            };
+            let pose = body.position();
+            let world_point = pose.translation + pose.rotation * point;
+            let relative = body.velocity_at_point(world_point) - self.wind_at(world_point);
+            let descent = -relative.dot(pose.rotation * axis);
+            let ratio = self.air_density_at(world_point) / thruster::REFERENCE_AIR_DENSITY;
+            vehicle.shaft.drive[rank] = rotor.autorotation_torque(descent, ratio);
         }
         // ADR-204 D2 : le pas de chaque propulseur mené par l'arbre, de sa source ou 1 ; hors de son milieu, l'hélice ne
         // prend plus de charge et le moteur monte en régime (ADR-213 D4).
@@ -2160,13 +2217,18 @@ impl PhysicsWorld {
                 let advance = self.inner.bodies.get(carrier).map_or(0.0, |body| {
                     let pose = body.position();
                     let world_point = pose.translation + pose.rotation * point;
-                    body.velocity_at_point(world_point)
-                        .dot(pose.rotation * axis)
+                    // Dans l'air, l'avance se compte relativement à l'air : vent, rafales et zones compris (ADR-214 D5).
+                    let air = if propeller.medium == thruster::propeller_medium::AIR {
+                        self.wind_at(world_point)
+                    } else {
+                        Vec3::ZERO
+                    };
+                    (body.velocity_at_point(world_point) - air).dot(pose.rotation * axis)
                         * raw.signum()
                 });
                 vehicle.thrust[rank] = scaled * propeller.advance_factor(advance, s);
             }
-            let thrust = vehicle.thrust[rank];
+            let mut thrust = vehicle.thrust[rank];
             if thrust == 0.0 {
                 continue;
             }
@@ -2175,7 +2237,57 @@ impl PhysicsWorld {
             };
             let pose = body.position();
             let world_point = pose.translation + pose.rotation * point;
-            let world_axis = pose.rotation * axis;
+            let mut world_axis = pose.rotation * axis;
+            // ADR-214 D5 : la courbe d'entrée, l'effet de sol et le cyclique d'un rotor ou d'un propulseur d'air.
+            let rotor = vehicle.rotors[rank];
+            if rotor != Rotor::default() {
+                if rotor.inlet.count > 0 {
+                    let inflow = (body.velocity_at_point(world_point) - self.wind_at(world_point))
+                        .dot(world_axis)
+                        * thrust.signum();
+                    thrust *= rotor.inlet.at(inflow);
+                }
+                if rotor.ground.count > 0 {
+                    let reach = rotor.ground.reach();
+                    let solids =
+                        self.query_pipeline(RapierQueryFilter::only_fixed().exclude_sensors());
+                    let height = solids
+                        .cast_ray_and_get_normal(
+                            &Ray::new(world_point, -world_axis * thrust.signum()),
+                            reach,
+                            true,
+                        )
+                        .map_or(reach, |(_, hit)| hit.time_of_impact);
+                    thrust *= rotor.ground.at(height);
+                }
+                if rotor.tilt_slope > 0.0 {
+                    let (pitch, roll) = rotor.cyclic(
+                        if vehicle.driver {
+                            vehicle.input.pitch
+                        } else {
+                            0.0
+                        },
+                        if vehicle.driver {
+                            vehicle.input.roll
+                        } else {
+                            0.0
+                        },
+                    );
+                    let flat = |direction: Vec3| {
+                        let part = direction - world_axis * direction.dot(world_axis);
+                        if part.length_squared() > 1.0e-6 {
+                            part.normalize()
+                        } else {
+                            Vec3::ZERO
+                        }
+                    };
+                    let back = flat(pose.rotation * Vec3::Z);
+                    let right = flat(pose.rotation * Vec3::X);
+                    world_axis =
+                        (world_axis + (back * pitch + right * roll) * rotor.tilt_slope).normalize();
+                }
+                vehicle.thrust[rank] = thrust;
+            }
             vehicle
                 .impulses
                 .push((carrier, world_axis * (thrust * dt), world_point));

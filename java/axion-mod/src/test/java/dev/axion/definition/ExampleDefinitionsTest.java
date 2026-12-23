@@ -115,10 +115,10 @@ class ExampleDefinitionsTest {
         assertTrue(manquants.isEmpty(), nom + " désigne ce que son modèle n'a pas : " + manquants);
     }
 
-    /** Les vingt-cinq definitions de démonstration (R-1790). */
+    /** Les vingt-six definitions de démonstration (R-1790). */
     private static final List<String> EXEMPLES = List.of("balloon", "barrier", "biped", "buggy", "canoe", "coaster_module",
             "control_post", "conveyor", "crate", "crawler_dumper", "crawler_excavator", "excavator", "ferris_wheel", "flag",
-            "gearbox", "jet_sled", "mine_cart", "moto", "plane", "quadruped", "rail_car", "rail_locomotive", "raft",
+            "gearbox", "helicopter", "jet_sled", "mine_cart", "moto", "plane", "quadruped", "rail_car", "rail_locomotive", "raft",
             "submarine", "winch_rope");
 
     @Test
@@ -370,6 +370,22 @@ class ExampleDefinitionsTest {
         assertEquals(Foils.CONTROL_PITCH, surfaces.get(2).control());
         assertEquals(Foils.CONTROL_YAW, surfaces.get(3).control());
         assertEquals(List.of("helice"), Thrusters.names(racine));
+    }
+
+    @Test
+    @DisplayName("ADR-214 D5 : axion:example/helicopter — embarquée, schéma 18 sans faute, un rotor d'air à cyclique et"
+            + " effet de sol, un rotor de queue commandé par le lacet")
+    void adr214Helicoptere() throws IOException, DefinitionException {
+        verifie("helicopter", AssemblyKind.VEHICLE);
+        JsonObject racine = JsonParser.parseString(new String(
+                embarquee("axion/definitions/example/helicopter.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(List.of("rotor", "queue"), Thrusters.names(racine));
+        List<Rotors.Rotor> rotors = Rotors.of(racine);
+        assertEquals(1, rotors.size(), "seul le rotor principal a un cyclique et un effet de sol");
+        assertTrue(rotors.get(0).tiltSlope() > 0 && rotors.get(0).ground().length > 0);
+        // Il se tient en l'air : la poussée du rotor passe le poids, et le couple de queue contre celui du rotor.
+        double masse = racine.getAsJsonObject("physics").get("mass").getAsDouble();
+        assertTrue(Thrusters.maxThrusts(racine)[0] > 1.3 * masse * 9.81);
     }
 
     @Test

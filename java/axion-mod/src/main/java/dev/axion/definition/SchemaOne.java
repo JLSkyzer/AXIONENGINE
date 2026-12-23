@@ -748,9 +748,29 @@ final class SchemaOne {
                             .opt("axis", vec3())
                             .opt("gain", new Num(-1, 1, false, false))
                             .req("max_angle", new Num(0, Gimbals.MAX_ANGLE, true, false))
+                            .build())
+                    // ADR-214 D5 : la courbe d'entrée d'un propulseur d'air (vitesse de l'air le long de l'axe, facteur
+                    // de poussée) et le rotor (cyclique, effet de sol, autorotation).
+                    .opt("inlet_curve", cap(pair(), Rotors.CURVE_POINTS))
+                    .opt("rotor", obj()
+                            .opt("max_tilt", new Num(0, Rotors.MAX_TILT_DEGREES, false, false))
+                            .opt("cyclic", obj()
+                                    .opt("pitch", cyclicAxis(version))
+                                    .opt("roll", cyclicAxis(version))
+                                    .build())
+                            .opt("ground_effect", cap(pair(), Rotors.CURVE_POINTS))
+                            .opt("autorotation", new Num(0, Rotors.MAX_AUTOROTATION, false, false))
                             .build());
         }
         return thruster.build();
+    }
+
+    /** Le cyclique d'un axe d'un rotor (ADR-214 D5) : un gain sur l'entrée du conducteur, ou une source. */
+    private static SchemaNode cyclicAxis(int version) {
+        return obj()
+                .opt("gain", new Num(-Rotors.MAX_GAIN, Rotors.MAX_GAIN, false, false))
+                .opt("source", new Text(new TextRule.Source(version)))
+                .build();
     }
 
     /** DM-08. */

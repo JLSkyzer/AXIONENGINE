@@ -249,6 +249,87 @@ public final class AirGameTests {
                 .thenSucceed();
     }
 
+    /** Le départ de l'hélicoptère, loin de la grille des autres essais, du couloir de l'avion et du ballon. */
+    private static final double HELICO_X = 48_000.5;
+
+    private static final double HELICO_Z = 40_000.5;
+
+    /**
+     * ADR-214 D5 : l'hélicoptère d'exemple décolle au collectif et l'incline au cyclique. Le pilote tient l'accélérateur
+     * (le collectif) : le rotor, plus de poussée que de poids, le décolle de plus de six blocs. Il tient ensuite le
+     * tangage positif : la poussée penche vers l'arrière, et l'hélicoptère glisse vers l'arrière de sa cabine ; puis le
+     * roulis positif : il glisse vers la droite. La vitesse et l'altitude sont journalisées chaque seconde.
+     */
+    @GameTest(template = "test/plancher", batch = "adr214_helico", timeoutTicks = 3000)
+    public static void adr214_lHelicoptereDecolleAuCollectifEtSInclineAuCyclique(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        for (int y = 0; y <= 64; y += 16) {
+            ObservateursDeTest.declarer(level, new Vec3(HELICO_X, SOL_PLAT + y, HELICO_Z));
+        }
+        Set<Long> chunks = new HashSet<>();
+        charger(level, chunks, new Vec3(HELICO_X, SOL_PLAT, HELICO_Z), Vec3.ZERO);
+        ServerPlayer joueur = SiegesGameTests.joueur(helper, "pilote_d_helico");
+        AxionEntity[] helico = new AxionEntity[1];
+        VehicleInput collectif = new VehicleInput(1f, 0f, 0f, 0f, 0f, (byte) 0, 0);
+        VehicleInput cabre = new VehicleInput(1f, 0f, 0f, 0f, 0f, (byte) 0, 0, 1f, 0f, 0f);
+        VehicleInput penche = new VehicleInput(1f, 0f, 0f, 0f, 0f, (byte) 0, 0, 0f, 1f, 0f);
+        VehicleInput[] tenue = {null};
+        double[] sommet = {Double.NEGATIVE_INFINITY};
+        int[] tick = {0};
+        helper.onEachTick(() -> {
+            AxionEntity entite = helico[0];
+            if (entite == null || tenue[0] == null || joueur.getVehicle() != entite) {
+                return;
+            }
+            helper.assertTrue(entite.receiveInput(joueur, 0, tenue[0]) == null, "l'entrée est reçue");
+            sommet[0] = Math.max(sommet[0], entite.position().y - SOL_PLAT);
+            if (tick[0]++ % 20 == 0) {
+                Vec3 v = entite.currentVelocity(false);
+                LOGGER.info(String.format(Locale.ROOT, "[helico] t=%d altitude=%.2f v=(%.2f %.2f %.2f) cabine=%s",
+                        tick[0] / 20, entite.position().y - SOL_PLAT, v.x, v.y, v.z,
+                        localement(entite.bodyRotation(), v)));
+            }
+        });
+        helper.startSequence()
+                .thenExecute(() -> helico[0] = AssembliesDeTest.poser(level, "axion:example/helicopter",
+                        new Vec3(HELICO_X, SOL_PLAT + 0.05, HELICO_Z), new float[] {0f, 0f, 0f, 1f}))
+                .thenWaitUntil(() -> helper.assertTrue(helico[0].hasPhysicalBounds() && helico[0].seatingKnown(),
+                        "l'hélicoptère est simulé"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    helper.assertTrue(helico[0].sit(joueur, 0), "dans la cabine");
+                    tenue[0] = collectif;
+                })
+                .thenWaitUntil(() -> helper.assertTrue(sommet[0] > 6.0,
+                        "plein collectif, il décolle : sommet " + sommet[0] + " blocs"))
+                .thenExecute(() -> tenue[0] = cabre)
+                .thenWaitUntil(() -> {
+                    Vector3f v = localement(helico[0].bodyRotation(), helico[0].currentVelocity(false));
+                    helper.assertTrue(v.z > 1.0, "le tangage positif penche la poussée vers l'arrière : vitesse locale "
+                            + v);
+                })
+                .thenExecute(() -> tenue[0] = penche)
+                .thenWaitUntil(() -> {
+                    Vector3f v = localement(helico[0].bodyRotation(), helico[0].currentVelocity(false));
+                    helper.assertTrue(v.x > 1.0, "le roulis positif penche la poussée vers la droite : vitesse locale "
+                            + v);
+                })
+                .thenExecute(() -> {
+                    LOGGER.info("[helico] sommet {} blocs", sommet[0]);
+                    tenue[0] = null;
+                    joueur.stopRiding();
+                    helico[0].discard();
+                    chunks.forEach(c -> level.setChunkForced((int) (c >> 32), (int) (long) c, false));
+                })
+                .thenSucceed();
+    }
+
+    /** La vitesse dans le repère de la cabine : x à droite, y en haut, z vers l'arrière. */
+    private static Vector3f localement(Quaternionf rotation, Vec3 vitesse) {
+        return new Quaternionf(rotation).invert().transform(new Vector3f((float) vitesse.x, (float) vitesse.y,
+                (float) vitesse.z));
+    }
+
     /** Force les chunks autour de l'avion et là où il sera dans les six secondes, pour qu'aucun mur invisible ne l'arrête. */
     private static void charger(ServerLevel level, Set<Long> chunks, Vec3 position, Vec3 vitesse) {
         for (int pas = 0; pas <= 6; pas++) {

@@ -3363,6 +3363,22 @@ impl SimDriver {
             .set_gimbals(handle, gimbals)
     }
 
+    /// Applique `SET_ROTORS` (ADR-214 D5) : le rotor de chaque propulseur d'un véhicule ; voir
+    /// [`crate::PhysicsWorld::set_rotors`]. `None` pour une assembly inconnue ou qui n'est pas un véhicule ; sinon le
+    /// nombre de refus.
+    pub fn apply_set_rotors(
+        &mut self,
+        handle: Handle,
+        rotors: &[(u16, ax_vehicle::thruster::Rotor)],
+    ) -> Option<u32> {
+        let (dimension, _) = self.routes.get(&handle_key(handle))?;
+        let dimension = *dimension;
+        self.dimensions
+            .get_mut(&dimension)?
+            .world
+            .set_rotors(handle, rotors)
+    }
+
     /// Applique `SET_WATER` (ADR-213 D2) : les flotteurs, la traînée et l'amortissement dans l'eau d'une assembly. Chaque
     /// flotteur va au corps de son rang ([`ax_model::dm::commands::ROOT_BODY`] et 0 pour le corps racine) ; un corps
     /// qu'aucun ne nomme garde ses octants. La traînée déclarée se partage entre les corps selon le volume de leurs

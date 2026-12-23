@@ -29,7 +29,7 @@ public final class ExemplesGameTests {
             "axion:example/biped", "axion:example/buggy", "axion:example/canoe", "axion:example/coaster_module",
             "axion:example/control_post", "axion:example/conveyor", "axion:example/crate", "axion:example/crawler_dumper",
             "axion:example/crawler_excavator", "axion:example/excavator",
-            "axion:example/ferris_wheel", "axion:example/flag", "axion:example/gearbox", "axion:example/jet_sled",
+            "axion:example/ferris_wheel", "axion:example/flag", "axion:example/gearbox", "axion:example/helicopter", "axion:example/jet_sled",
             "axion:example/mine_cart", "axion:example/moto", "axion:example/plane", "axion:example/quadruped",
             "axion:example/rail_car", "axion:example/rail_locomotive", "axion:example/raft", "axion:example/submarine",
             "axion:example/winch_rope");

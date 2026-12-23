@@ -235,6 +235,8 @@
   "axion.example.plane.vitesse": "Airspeed",
   "axion.example.plane.incidence": "Angle of attack",
   "axion.example.plane.decrochage": "Stall",
+  "axion.example.helicopter.vitesse": "Airspeed",
+  "axion.example.helicopter.collectif": "Collective",
   "axion.example.balloon.temperature": "Envelope temperature",
   "axion.example.balloon.variometre": "Vertical speed",
   "axion.vehicle.axion.example.jet_sled": "Example jet sled",
